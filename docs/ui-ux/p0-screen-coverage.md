@@ -13,9 +13,9 @@
 | MEM-002 | Memory Center | Operation Status | memory-correction | MemoryDiff、ForgetConfirm、CleanupProgress | Correcting、Forgetting、Partial Failure、Completed |
 | PER-001 | macOS Settings | Pet Window Permission Indicator | permissions | PermissionRow、ObservationIndicator | Disabled、Active、Paused、Revoked |
 | PER-002 | macOS Pet Window / Settings | User-initiated Share Action | permissions | ShareAction、CaptureScopePreview、PermissionRow | Ready、Capturing、Processing、Expired、Revoked |
-| PRO-001 | macOS Pet Window | macOS Settings / Proactive | proactive (流程待补) | ProactiveToast、QuietHours、ChannelSelector | Pending、Delivered、Suppressed、Expired、DND |
+| PRO-001 | macOS Pet Window | macOS Settings / Proactive | [proactive](user-flows/proactive.md) | ProactiveToast、QuietHours、ChannelSelector | Pending、Delivered、Suppressed、Expired、DND |
 | AVA-001 | Pet Window / Character Studio | Asset Preview | avatar-outfit | AvatarStage、OutfitSelector、MotionPreview | Loading、Ready、Degraded、Unsupported、Failed |
-| DEV-001 | iOS Companion | iOS Settings / Device Center | device-pairing | DeviceStatus、OfflineBanner、ConflictResolver | Awaiting Approval、Paired、Offline、Pending Local、Revoked |
+| DEV-001 | iOS Companion | iOS Settings / [macOS Device Center](screens/macos-device-center.md) | device-pairing | DeviceStatus、OfflineBanner、ConflictResolver | Awaiting Approval、Paired、Offline、Pending Local、Revoked |
 
 ## 2. 当前页面覆盖
 
@@ -24,10 +24,8 @@
 - iOS：Companion、Chat、Memories、Settings。
 
 需要在后续设计轮次补齐：
-- Proactive 专项偏好/频率控制的完整交互流程；
 - Permission Center 中一次性屏幕分享的专门说明与撤权后清理状态；
 - 首次启动流程与 Character Studio 的导航/返回关系；
-- Mac Device Center 的配对批准、设备撤销和恢复流程；
 - 页面级空、错误、离线、权限拒绝、冲突的线框稿。
 
 ## 3. P0 状态覆盖检查
