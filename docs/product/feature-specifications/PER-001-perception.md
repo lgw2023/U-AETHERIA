@@ -19,3 +19,15 @@ OS Provider → Observation(source, observed_at, expires_at, permission_version)
 
 ## 验收
 单次窗口切换不推断情绪；敏感窗口不采集；撤权时迟到截图不能进入 Provider、数据库或记忆。
+
+## 观察来源和边界
+
+L1 仅包括经授权的前台 App 元数据、窗口元数据或空闲状态；L2 屏幕理解由 PER-002 定义。L1 grant 不隐含 L2 权限。观察事件必须包含 source、observed_at、received_at、expires_at、permission_version 和 scope。原始内容不进入通用事件广播。
+
+## UI 状态与失败
+
+Not Authorized、Active、Paused、Provider Unavailable、Sensitive Context Suppressed、Revoked、Cleanup Pending。Provider 不可用不阻断手动聊天；权限撤回后旧版本 Observation 必须被丢弃。
+
+## 关联规格
+
+策略细节见 [macOS Perception Policy](../../backend/perception-policy.md)；屏幕理解见 [PER-002](PER-002-screen-understanding.md)。
