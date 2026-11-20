@@ -17,6 +17,10 @@
 - [进程与回合生命周期](lifecycle.md)
 - [系统状态机](state-machines.md)
 - [关键交互时序图](sequence-diagrams.md)
+- [端到端交互契约](end-to-end-interaction-contract.md)
+- [端到端场景目录](end-to-end-scenario-catalog.md)
+- [E2E API/IPC/Event 映射](e2e-api-ipc-event-map.md)
+- [跨模块故障与恢复矩阵](cross-module-failure-and-recovery-matrix.md)
 - [故障模型](failure-model.md)
 
 ## 维护规则
