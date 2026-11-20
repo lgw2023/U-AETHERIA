@@ -26,6 +26,7 @@
 
 事件 payload Schema 状态为 Proposed；CI 只验证 JSON 和引用存在，不表示 payload 语义已由领域负责人批准。
 - [事件目录](../specifications/event-catalog.md)：事件语义、生产者和消费者。
+- [IPC Command Contract Standard](ipc-command-contract-standard.md)：命令、事件、回执、安全上下文、幂等和重放规则。
 - ADR-0003：持久化、幂等、Outbox 和消费游标语义。
 
 ## 命名规则
