@@ -9,6 +9,7 @@ on:
       - "docs/specifications/**"
       - "docs/quality/**"
       - "docs/ui-ux/**"
+      - "scripts/**"
       - ".github/workflows/docs-contracts.yml"
   push:
     branches: [main]
@@ -59,6 +60,22 @@ jobs:
                       definition = ref.split("#/$defs/", 1)[1]
                       if definition not in definitions:
                           raise SystemExit(f"unknown payload schema ref for {event.get('event_type')}: {ref}")
+              if path.name == "command-registry.json":
+                  commands = data["commands"]
+                  names = [command["command_type"] for command in commands]
+                  if len(names) != len(set(names)):
+                      raise SystemExit("duplicate command_type in command-registry.json")
+                  payloads = json.loads(Path("docs/protocols/command-payloads.schema.json").read_text(encoding="utf-8"))
+                  definitions = payloads.get("$defs", {})
+                  for command in commands:
+                      if not command.get("producer") or not command.get("permissions"):
+                          raise SystemExit(f"incomplete command registry entry: {command.get('command_type')}")
+                      ref = command.get("payload_schema_ref")
+                      if not ref or "#/$defs/" not in ref:
+                          raise SystemExit(f"missing command payload schema ref: {command.get('command_type')}")
+                      definition = ref.split("#/$defs/", 1)[1]
+                      if definition not in definitions:
+                          raise SystemExit(f"unknown command payload schema ref for {command.get('command_type')}: {ref}")
               if path.name == "event-registry.json":
                   events = data["events"]
                   names = [event["event_type"] for event in events]
@@ -88,4 +105,6 @@ jobs:
           if violations:
               raise SystemExit(f"foreign key violations: {violations}")
           print("SQLite draft schema passed syntax and foreign-key checks.")
+      - name: Exercise relational integrity negative fixtures
+        run: python scripts/validate_sqlite_contracts.py
           PY

@@ -29,6 +29,7 @@ paths:
       security: []
       summary: Read API and capability compatibility metadata
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Server compatibility information
           content:
@@ -40,6 +41,7 @@ paths:
       tags: [Devices]
       summary: List devices visible to the authenticated owner
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Device list
           content:
@@ -58,6 +60,7 @@ paths:
       security: []
       summary: Create a short-lived pairing challenge on the Mac Host
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "201":
           description: Pairing challenge created
           content:
@@ -77,6 +80,7 @@ paths:
         - $ref: "#/components/parameters/PairingId"
         - $ref: "#/components/parameters/RequestId"
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Pairing revoked
           content:
@@ -105,12 +109,22 @@ paths:
                 persona: { $ref: "#/components/schemas/Persona" }
                 avatar_package_id: { type: string }
       responses:
-        '201': { description: Character created }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+        '201':
+          description: Character created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CharacterSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
     get:
       tags: [Characters]
       summary: List characters available to the paired device
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Character list
           content:
@@ -144,7 +158,16 @@ paths:
                 display_name: { type: string }
                 description: { type: string }
       responses:
-        '200': { description: Character updated }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+        '200':
+          description: Character updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CharacterSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
     get:
       tags: [Characters]
@@ -152,6 +175,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CharacterId"
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Character
           content:
@@ -182,6 +206,7 @@ paths:
                 conversation_id: { type: string }
                 expected_generation: { type: integer, minimum: 0 }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "202":
           description: Turn accepted; completion is asynchronous
           content:
@@ -193,8 +218,53 @@ paths:
                   request_id: { type: string }
                   turn_id: { type: string }
                   status: { type: string, enum: [accepted, queued] }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/HostUnavailable" }
+  /characters/{character_id}/turns/{turn_id}/cancel:
+    post:
+      tags: [Dialogue]
+      summary: Request cancellation of a running dialogue turn
+      description: Cancels generation and cancellable pending work. It does not roll back already completed external tool side effects; query the original turn and operation for final state.
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - name: turn_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_generation]
+              properties:
+                expected_generation: { type: integer, minimum: 0 }
+                reason: { type: string, maxLength: 160 }
+      responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
+        "202":
+          description: Cancellation accepted; final turn/tool state remains asynchronous
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /characters/{character_id}/turns/{turn_id}:
     get:
       tags: [Dialogue]
@@ -206,6 +276,7 @@ paths:
           required: true
           schema: { type: string }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Turn state
           content:
@@ -235,6 +306,7 @@ paths:
           in: query
           schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Memory page
           content:
@@ -264,6 +336,7 @@ paths:
           required: true
           schema: { type: string }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "202":
           description: Forget operation accepted for processing
           content:
@@ -277,6 +350,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CharacterId"
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Relationship summary
           content:
@@ -295,6 +369,7 @@ paths:
           in: query
           schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Event page
           content:
@@ -315,6 +390,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Current persona and version
           content:
@@ -341,6 +417,7 @@ paths:
                 changes: { $ref: "#/components/schemas/PersonaPatch" }
                 reason: { type: string }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: New persona version created
           content:
@@ -354,6 +431,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Persona version history
           content:
@@ -387,7 +465,15 @@ paths:
                 target_version: { type: integer }
                 expected_version: { type: integer }
       responses:
-        '201': { description: Rollback created as a new version }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+        '201':
+          description: Rollback created as a new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonaVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/experiences:
     get:
@@ -399,6 +485,7 @@ paths:
           in: query
           schema: { type: string }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Experience page
           content:
@@ -411,6 +498,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Current transient state and updated_at
           content:
@@ -427,6 +515,7 @@ paths:
           required: true
           schema: { type: string }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Memory and provenance
           content:
@@ -458,7 +547,15 @@ paths:
                 corrected_content: { type: string }
                 reason: { type: string }
       responses:
-        '200': { description: Corrected memory version }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+        '200':
+          description: Corrected memory version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/relationship/events:
     get:
@@ -470,6 +567,7 @@ paths:
           in: query
           schema: { type: string }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Relationship event page
           content:
@@ -498,6 +596,7 @@ paths:
                 outfit_id: { type: string }
                 expected_version: { type: integer }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '202':
           description: Presentation change requested; renderer receipt pending
           content:
@@ -526,8 +625,15 @@ paths:
                 installation_id: { type: string }
                 device_public_key: { type: string }
       responses:
-        '202': { description: Awaiting explicit approval on Mac }
-        '410': { description: Challenge expired or already used }
+        default: { $ref: '#/components/responses/UnexpectedError' }
+        '202':
+          description: Awaiting explicit approval on Mac
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /devices/pairings/{pairing_id}:
     get:
       tags: [Devices]
@@ -535,6 +641,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PairingId'
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Pairing status
           content:
@@ -551,6 +658,7 @@ paths:
           required: true
           schema: { type: string }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Operation status
           content:
@@ -562,6 +670,7 @@ paths:
       tags: [Meta]
       summary: Read component health states
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Component health summary
           content:
@@ -572,6 +681,7 @@ paths:
       tags: [Meta]
       summary: Read available platform capabilities and authorization state
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Capability matrix for this host
           content:
@@ -584,6 +694,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Proactive preferences
           content:
@@ -613,6 +724,7 @@ paths:
                   items: { type: string, enum: [visual_only, text, voice, reminder] }
                 cooldown_seconds: { type: integer, minimum: 0 }
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Preferences updated
           content:
@@ -626,6 +738,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Permission state and version
           content:
@@ -636,6 +749,7 @@ paths:
       tags: [Meta]
       summary: List locally installed and compatible asset packages
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Asset package list
           content:
@@ -646,6 +760,7 @@ paths:
       tags: [Meta]
       summary: Read non-secret effective configuration
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         '200':
           description: Effective configuration without credentials
           content:
@@ -674,6 +789,49 @@ components:
       required: true
       schema: { type: string }
   responses:
+    BadRequest:
+      description: Request syntax or validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthorized:
+      description: Missing or invalid paired-device authentication
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Gone:
+      description: Challenge, credential, or resource is expired or revoked
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    PayloadTooLarge:
+      description: Request exceeds the configured size limit
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    RateLimited:
+      description: Request rate limit exceeded
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    HostUnavailable:
+      description: Companion Host or required component is unavailable
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unprocessable:
+      description: Request is well-formed but cannot be applied in the current domain state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    UnexpectedError:
+      description: Unexpected server-side failure; details must not contain private content or secrets
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     NotFound:
       description: Resource not found in the caller's visible scope
       content:

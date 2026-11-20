@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "registry_version": "0.1.0-draft",
+  "status": "proposed",
+  "description": "Internal Core IPC command registry. Commands are intents; completion requires an operation receipt.",
+  "payload_schema": "./command-payloads.schema.json",
+  "commands": [
+    {
+      "command_type": "dialogue.turn.cancel",
+      "producer": "Conversation/Core",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/dialogueTurnCancel",
+      "permissions": [
+        "dialogue:write"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Cancel generation and cancellable work; completed external side effects are not rolled back."
+    },
+    {
+      "command_type": "perception.observation.start",
+      "producer": "Permission/Perception",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/perceptionObservationStart",
+      "permissions": [
+        "perception:observe"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Start only explicitly authorized observation types at the supplied permission version."
+    },
+    {
+      "command_type": "perception.observation.stop",
+      "producer": "Permission/Perception",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/perceptionObservationStop",
+      "permissions": [
+        "perception:observe"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Stop acquisition and discard late results whose permission version is stale."
+    },
+    {
+      "command_type": "asset.package.install",
+      "producer": "Asset Manager",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/assetPackageInstall",
+      "permissions": [
+        "assets:install"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Validate staged package hash, manifest, rights and content policy before activation."
+    },
+    {
+      "command_type": "asset.package.disable",
+      "producer": "Asset Manager",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/assetPackageDisable",
+      "permissions": [
+        "assets:manage"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Disable package without deleting character identity or history."
+    },
+    {
+      "command_type": "asset.package.uninstall",
+      "producer": "Asset Manager",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/assetPackageUninstall",
+      "permissions": [
+        "assets:manage"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Uninstall only after reference and dependency checks."
+    }
+  ]
+}
