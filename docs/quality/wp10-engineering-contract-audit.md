@@ -14,7 +14,7 @@ This is a meaningful documentation baseline, but it is not yet a frozen engineer
 
 | Area | Verified fact | Interpretation |
 |---|---|---|
-| OpenAPI | 30 path entries are declared in current OpenAPI draft | Route coverage exists; path count does not prove every request/response schema is complete |
+| OpenAPI | 35 operations across 30 path entries; all have unique operationId values after WP-10 update | Route coverage and operation naming are structurally complete; request/response schema quality still needs per-operation review |
 | Commands | 9 command registry entries | Registry is 0.1.0-draft |
 | Command payload refs | All 9 refs resolve to existing JSON Schema definitions | Structural reference check only; payload semantics remain Proposed |
 | Events | 27 event registry entries | Registry is 0.1.0-draft |
@@ -24,7 +24,7 @@ This is a meaningful documentation baseline, but it is not yet a frozen engineer
 | Core SQL draft | 26 CREATE TABLE statements | Draft schema is not numbered production migrations |
 | Relational reference SQL | 17 CREATE TABLE statements | Includes target _v2 structures; not automatically applied to core schema |
 | DB ownership | README requires composite ownership checks | Some constraints live only in separate reference SQL and need migration integration |
-| API idempotency | Data contract requires general idempotency ledger | Need exact per-operation scope/retention/response mapping and production table |
+| API idempotency | All 13 current mutating operations now declare Idempotency-Key | Per-operation scope, retention, result snapshot strategy and production ledger migration remain Proposed |
 | Sync | Pairing/cursor/snapshot semantics documented | Cache encryption, lost-device and cursor recovery details still require validation |
 | Operations | Backup, restore, upgrade, rollback and diagnostics docs exist | Measured RPO/RTO and restore/rollback drills not evidenced |
 
@@ -32,8 +32,8 @@ This is a meaningful documentation baseline, but it is not yet a frozen engineer
 
 | ID | Priority | Finding | Required closure |
 |---|---|---|---|
-| WP10-API-01 | P0 | OpenAPI has route coverage but some payloads/responses remain broad or generic; exact operationId and response semantics need audit | Freeze schemas and examples for every P0 operation |
-| WP10-API-02 | P0 | Idempotency is described consistently at concept level, but operation-by-operation scope, retention, replay response and ledger migration are not frozen | Add per-operation idempotency matrix and production ledger migration |
+| WP10-API-01 | P0 | OpenAPI now has unique operationId for all 35 operations, but some payloads/responses remain broad or generic | Freeze schemas and examples for every P0 operation |
+| WP10-API-02 | P0 | All 13 write operations declare Idempotency-Key and have a proposed scope matrix; retention, replay response snapshots and production ledger migration are not frozen | Approve scopes/TTL/result mapping and add production ledger migration |
 | WP10-API-03 | P1 | Pagination/cursor maximums, stable sort and expiry are not consistently specified per list endpoint | Define endpoint-specific pagination contract |
 | WP10-IPC-01 | P0 | Command registry and payload refs exist, but IPC transport and sender identity mechanism remain open | Complete Spike A and ADR decision before production IPC |
 | WP10-IPC-02 | P1 | Command envelope required fields do not globally require expires_at, correlation_id, permission_version or generation | Define conditional required-field profiles by command type |
@@ -84,3 +84,12 @@ A secondary document may explain semantics but must not create a competing field
 ## 7. Scope and limitations
 
 This is a static documentation inspection. It does not prove a deployed API, actual SQLite production migration, cryptographic correctness, platform behavior or successful restore. CI currently validates draft structure and selected reference invariants only. All Planned/Proposed states must remain visible until corresponding evidence exists.
+
+## 8. WP-10 changes applied after this audit baseline
+
+- All 35 OpenAPI operations now have unique operationId values.
+- All 13 mutating OpenAPI operations now declare Idempotency-Key.
+- Added API operation/idempotency/pagination matrix and HTTP API engineering standard.
+- Added IPC Command Contract Standard, Database Ownership & Transaction Contract and Identity/Permission/Secret Handling Contract.
+- Added Contract Freeze & Readiness Matrix.
+- These are documentation contract improvements; they do not close the semantic/technical findings above without review, migration and validation evidence.
