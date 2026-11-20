@@ -319,3 +319,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_experiences_owner_experience
 -- Character actor mapping must point to an actor whose type is character.
 -- SQLite CHECK cannot query another table; enforce via migration trigger or
 -- repository transaction and negative integration tests.
+
+-- Parent key required for relationship_events_v2 owner-scoped references.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_relationships_owner_relationship
+  ON relationships_v2(owner_id, relationship_id);
