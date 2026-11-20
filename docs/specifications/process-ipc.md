@@ -86,6 +86,11 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 
 所有命令必须使用统一 RPC Envelope，返回 operation_id 和 accepted/running/completed/failed/unknown 状态。高副作用命令必须有 Idempotency-Key。权限在受理和实际执行前分别检查。命令 accepted 不代表资源安装、观察启动或对话取消已经完成。
 
+
+| consent.grant.request | UI → Consent Core | 资格、渠道、参与者、purpose 和 scope 全部通过后才可提交；授权必须有期限/版本 |
+| consent.grant.revoke | UI/Policy → Consent Core | 立即撤销并使队列、生成和投递任务失效 |
+| content.eligibility.evaluate | Asset Manager/Dialogue Policy → Distribution Policy | 每次按当前 channel/policy version 评估；不传递身份文件或年龄证明 |
+
 ## 9. 感知与资源安全边界
 
 - Perception Provider 只采集 permission grant 明确覆盖的数据类型；屏幕内容仅在用户授权后处理。
