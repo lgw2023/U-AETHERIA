@@ -1,0 +1,46 @@
+# ADR-0015 本地安全、进程认证与密钥管理
+
+**状态：提议。** 依赖 ADR-0001、0002、0011、0012。
+
+## 决策问题
+
+U-AETHERIA 同时运行 Electron、Python Core、感知服务和陪伴专用 DSH，可能接触角色资料、模型凭据、屏幕内容和外部工具。仅靠本机地址或 Prompt 无法证明调用者身份，也不能替代运行时权限检查。
+
+## 提议的安全边界
+
+| 边界 | 必须执行的控制 |
+|---|---|
+| Renderer → Electron Main | contextIsolation、sandbox、禁用 nodeIntegration；preload 暴露窄接口；IPC 校验窗口、参数和来源 |
+| Electron Main → Core | loopback 绑定；每次启动生成高熵临时凭据；握手绑定协议版本、进程代次和随机 nonce；凭据不进入 Renderer |
+| DSH Plugin → Core | 配对实例 ID、短期凭据、明确 capability、角色与数据 scope；默认只读 |
+| Core → DSH | 陪伴专用 DSH_HOME/profile；最小工具集；保留 DSH 审批策略；不复用工作 profile 凭据和历史 |
+| Perception → Core | 采集前检查 OS 与应用授权；事件带授权版本、采集时间、来源、有效期；撤权后拒绝迟到结果 |
+| Core → 外部模型/服务 | 按用途和接收方授权；发送前构建数据清单；密钥由系统凭据库管理 |
+| 本地数据目录 | 目录权限、敏感数据加密、备份加密选项、日志脱敏；不宣称可抵御同一用户完全权限的恶意软件 |
+
+## 认证与授权
+
+认证回答“哪个进程/安装实例在调用”；授权回答“它可以对哪些角色、数据和动作做什么”。两者不能合并为一个布尔开关。
+
+调用应携带 installation_id、principal_id、credential_id、capability、目标 owner_id/character_id、用途、scope、有效期、request_id、correlation_id；必要时携带用户授权版本。Core 在入口认证，并在读取、上下文组装、写入、导出、投递和外部调用前检查授权。
+
+DSH 插件能力按最小权限拆分，例如 memory.read.summary、memory.read.selected、memory.candidate.write、avatar.request。默认不提供任意 SQL、文件系统或跨角色读取接口。模型输出不能授予权限。
+
+## 密钥与敏感数据
+
+- Windows 使用 Credential Manager/DPAPI；macOS 使用 Keychain。具体库和恢复行为经原型验证后选定。
+- API Key 不写入角色卡、Markdown、事件 payload、普通设置文件或诊断日志。
+- 备份默认不含可直接使用的凭据；跨设备恢复时重新授权。
+- 截图、原声、声纹、私密经历和模型请求载荷采用独立留存策略，默认不进入通用日志。
+- 本地加密密钥与数据备份分开管理；密钥不可恢复时明确告知数据不可解密。
+- 诊断包采用脱敏字段和用户预览；不得自动上传聊天原文、截图或密钥。
+
+## 威胁模型范围
+
+首版考虑恶意插件、Renderer 注入、伪造本机请求、日志泄露、跨角色越权、撤权后的迟到请求、工作 DSH 误连接、旧备份复活删除资料、资源包路径穿越，以及提示注入诱发越权工具调用。
+
+首版不承诺抵御已控制用户 OS 账户的恶意软件、内核级攻击、用户主动安装并授予完全权限的恶意程序或外部服务商自身的数据处理行为。
+
+## 验证与重审
+
+未配对进程、过期凭据、错误安装代次和重放 nonce 必须失败；Renderer 无法直接访问 Node、文件系统或密钥；低权限插件不能读取其他角色或私密记忆；撤权后在途请求不得产生新写入/投递；诊断包中合成密钥和隐私标记泄露数为零。两平台分别记录凭据库和权限撤回结果。
