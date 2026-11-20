@@ -668,10 +668,19 @@ components:
   responses:
     NotFound:
       description: Resource not found in the caller's visible scope
+            content:
+              application/json:
+                schema: { $ref: '#/components/schemas/ErrorResponse' }
     Forbidden:
       description: Operation not authorized
+            content:
+              application/json:
+                schema: { $ref: '#/components/schemas/ErrorResponse' }
     Conflict:
       description: Version or idempotency conflict
+            content:
+              application/json:
+                schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
     Meta:
       type: object
