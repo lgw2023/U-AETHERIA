@@ -12,5 +12,6 @@
 - [升级与回滚](upgrade-and-rollback.md)
 - [事故响应](incident-response.md)
 - [故障排查](troubleshooting.md)
+- [发行检查清单](release-checklist.md)
 
 本目录是运维设计基线，不代表已有生产部署。任何自动更新、遥测、云服务和第三方诊断供应商均需另行决策和用户告知。
