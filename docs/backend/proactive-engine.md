@@ -15,3 +15,8 @@ Perception Observation、ScheduledTask、Commitment、用户主动偏好、近�
 
 ## 输出
 silent、visual_only、text、voice、reminder。主动决策和主动送达分开记录。失败、过期、用户忽略不应自动增加关系分。
+
+
+## 领域契约
+
+完整 Trigger/Decision/Delivery 状态和抑制语义见 [Proactive Trigger & Delivery Model](proactive-trigger-and-delivery-model.md)；产品层决策矩阵见 [Proactive Decision Matrix](../product/proactive-decision-matrix.md)。
