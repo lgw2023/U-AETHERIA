@@ -33,6 +33,8 @@
 - [Live2D 集成规范](live2d-integration.md)
 - [音频系统规格](audio-system.md)
 - [角色与媒体资源流水线](asset-pipeline.md)
+- [持久化、幂等与关系完整性](persistence-contracts.md)
+- [Portable Export / Import 格式](portable-export.md)
 
 ## 变更规则
 
