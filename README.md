@@ -21,6 +21,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误与重试语义。
 - [数据库设计](docs/database/README.md)：实体模型、SQLite 草案和数据生命周期。
 - [部署与运维](docs/operations/README.md)：安装、运行、备份、升级、恢复和故障排查。
+- [隐私与数据处理](docs/privacy/README.md)：数据清单和 iOS 隐私发布检查。
 - [实施路线](docs/implementation/roadmap.md)：Spike、里程碑和退出条件。
 - [安全威胁模型](docs/security/threat-model.md)：信任边界与安全控制。
 - [社区入口](docs/community/README.md)：治理、贡献、维护者和资源包规范。
