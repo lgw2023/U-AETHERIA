@@ -33,7 +33,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、工程契约标准和兼容。
 - [数据库设计](docs/database/README.md)：实体到物理表映射、SQLite 迁移顺序、数据生命周期、Mac/iPhone 同步和复合关系约束。
 - [平台工程](docs/platforms/README.md)：macOS Host、iOS Client 和能力矩阵。
-- [部署运维](docs/operations/README.md)：安装、健康、备份、恢复和发布。
+- [部署运维](docs/operations/README.md)：安装、健康、加密备份、恢复、事故响应和安全发行门禁。
 - [质量与 AI 回归](docs/quality/ai-regression.md)：认知质量、长期一致性和回归门禁。
 - [AI 评测场景目录](docs/quality/ai-evaluation-scenarios.md)：记忆、人格、关系、主动行为、表现和同意边界的合成测试。
 - [成人内容与同意机制](docs/product/adult-content-and-consent.md)：渠道策略、资格、同意与边界。
@@ -51,7 +51,9 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
 - [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。
-- [隐私与安全](docs/privacy/README.md) · [安全威胁模型](docs/security/threat-model.md)
+- [隐私与安全](docs/privacy/README.md) · [安全架构与威胁模型](docs/security/README.md)
+- [Provider 数据处理登记册](docs/privacy/provider-processing-register.md)：第三方接收方、处理目的、数据类别和披露要求。
+- [WP-12 安全/隐私/运维验收矩阵](docs/quality/security-privacy-operations-acceptance.md)：计划中的安全与发布测试。
 - [社区治理](docs/community/README.md) · [社区运营](docs/community/operations.md) · [上游复用矩阵](docs/references/upstream-matrix.md) · [规划证据](docs/evidence/README.md)
 
 ## 核心架构原则
