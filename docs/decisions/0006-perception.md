@@ -30,3 +30,11 @@ Windows 和 macOS 的感知适配器分别获取本机允许的信号，并报�
 ## 验证与重审
 
 在 Windows 与 macOS 各用同一组模拟事件和本机授权操作。切换 IDE 后核对模型请求次数为零。在允许主动文字时重发同一条完成事件，最多出现一条可见提示。通话时收到约定提醒，主动语音数为零。截图请求在途时撤权，核对迟到图像未被保存、发送或写入记忆。若某平台只能提供较粗的活动信息，显式报告能力降级，在该平台验证静默行为。
+
+
+## 实施规格映射
+
+- 产品： [PER-001](../product/feature-specifications/PER-001-perception.md)
+- 后端： [主动决策引擎](../backend/proactive-engine.md)
+- UI： [权限流程](../ui-ux/user-flows/permissions.md)
+- 隐私： [数据清单](../privacy/data-inventory.md)

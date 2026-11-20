@@ -52,3 +52,11 @@ iPhone 可查看最近一次成功同步且允许缓存的角色资料、消息�
 ## 验收
 
 配对、刷新凭据、撤销、设备重装、Mac 睡眠、Wi-Fi 切换、局域网断开、重复提交、游标回退、缓存清除和角色删除均有测试。Mac 离线时 iPhone 不显示权威写入成功；Mac 恢复后草稿按幂等规则提交。未配对设备不能枚举角色或设备。
+
+
+## 实施规格映射
+
+- [DEV-001](../product/feature-specifications/DEV-001-device-sync.md)
+- [配对用户流程](../ui-ux/user-flows/device-pairing.md)
+- [iOS 缓存 Schema](../database/ios-cache-schema.sql)
+- [配对威胁模型](../security/device-pairing.md)

@@ -1,0 +1,87 @@
+# 关键交互时序图
+
+以下为逻辑时序，实际进程边界由 ADR-0021 与 Spike 确定。
+
+## 1. 文字对话
+
+```mermaid
+sequenceDiagram
+  participant UI as macOS/iOS UI
+  participant API as Companion API
+  participant Core as Companion Core
+  participant DB as SQLite
+  participant DSH as DSH Runtime
+  UI->>API: POST turn + request_id + idempotency_key
+  API->>Core: authorize + deduplicate
+  Core->>DB: create turn and user message
+  Core->>DSH: invoke with context snapshot
+  DSH-->>Core: stream deltas / tool events
+  Core-->>UI: WebSocket deltas
+  DSH-->>Core: final result
+  Core->>DB: commit assistant message and outbox
+  Core-->>UI: turn.completed
+```
+
+## 2. 记忆纠正/遗忘
+
+```mermaid
+sequenceDiagram
+  participant UI
+  participant Core
+  participant DB
+  participant Index as Search Index
+  participant DSH
+  UI->>Core: correction/forget command + expected_version
+  Core->>DB: transaction: version, tombstone, outbox
+  Core->>Index: invalidate derived entries
+  Core->>DSH: expire or rotate affected context generation
+  Core-->>UI: operation accepted
+  Index-->>Core: invalidation receipt
+  Core-->>UI: operation completed
+```
+
+## 3. 主动搭话
+
+```mermaid
+sequenceDiagram
+  participant P as Perception/Scheduler
+  participant Core
+  participant Policy as Permission/Do-not-disturb
+  participant DSH
+  participant UI as Delivery Client
+  P->>Core: observation/event with expiry and dedupe key
+  Core->>Policy: evaluate current permissions and quiet rules
+  Policy-->>Core: allow / suppress + reason
+  Core->>DSH: generate proactive candidate (if allowed)
+  DSH-->>Core: text / action proposal
+  Core->>Policy: re-check before delivery
+  Core->>UI: deliver or suppress
+  UI-->>Core: actual display/audio receipt
+```
+
+## 4. Mac-iPhone 配对与同步
+
+```mermaid
+sequenceDiagram
+  participant Mac
+  participant Phone
+  participant API
+  participant DB
+  Mac->>API: create short-lived challenge
+  Phone->>API: redeem challenge + device proof
+  API->>Mac: request host approval
+  Mac->>DB: persist pairing
+  API-->>Phone: short-lived credential
+  Phone->>API: GET events?cursor=...
+  API->>DB: authorize pairing and read outbox
+  API-->>Phone: events + next cursor
+  Phone->>Phone: atomic cache apply + cursor commit
+```
+
+## 5. 语音回合
+
+语音采集、ASR、文本回合、TTS、音频播放、口型回执是独立可取消阶段。语音识别未确认的 partial transcript 不创建正式用户消息；TTS 失败不删除已提交文字；打断后旧回合的迟到音频必须被 generation/token 丢弃。
+
+## 6. 工具取消与未知状态
+
+取消请求发给 DSH 后，Core 记录 cancel_requested。只有 DSH 确认取消才变为 cancelled；如果连接中断则为 unknown，恢复后查询原 tool_call_id。不得创建新的工具调用来“重试”一个状态未知的副作用。

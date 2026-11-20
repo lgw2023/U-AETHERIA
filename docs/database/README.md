@@ -4,21 +4,25 @@ SQLite 是 macOS Companion Core 的本地业务权威存储。DSH 的 Agent Sess
 
 ## 当前设计状态
 
-- 逻辑数据模型和 SQL 均为草案，不是已验证的生产迁移。
-- 先验证 SQLite 版本、FTS5、WAL、外键和备份恢复。
+- 核心 Schema、设备扩展和 iOS cache 均为草案，不是生产 migration。
+- 复合外键、Owner/Character/Actor 归属和设备配对约束必须在生产迁移前实现。
 - 向量索引为可选派生索引；不得成为唯一记忆存储。
 - 截图、录音、Live2D 模型和其他大文件放在资源目录，数据库存资源 ID、摘要和授权范围。
-- 多设备扩展采用 Mac-host 单权威写入；离线 iPhone 草稿重连后作为命令提交。
-- 复合外键和设备身份必须在生产迁移前实现，不能只依赖应用层约定。
+- 删除/遗忘水位必须在缓存、备份和 DSH 上下文恢复时优先。
 
 ## 文件
 
-- [entity-model.md](entity-model.md)：实体、键和关系。
-- [schema-draft.sql](schema-draft.sql)：首版核心表草案。
-- [device-sync-schema-draft.sql](device-sync-schema-draft.sql)：设备、配对、游标和入站请求草案。
-- [relational-constraints-draft.sql](relational-constraints-draft.sql)：复合外键和归属约束参考。
-- [relational-integrity.md](relational-integrity.md)：完整性问题和迁移策略。
-- [data-lifecycle.md](data-lifecycle.md)：写入、索引、备份、删除和恢复规则。
+- [实体模型](entity-model.md)
+- [数据字典](data-dictionary.md)
+- [核心 Schema 草案](schema-draft.sql)
+- [设备同步 Schema 草案](device-sync-schema-draft.sql)
+- [iOS 缓存 Schema 草案](ios-cache-schema.sql)
+- [复合约束参考](relational-constraints-draft.sql)
+- [完整性问题](relational-integrity.md)
+- [数据生命周期](data-lifecycle.md)
+- [迁移政策](migration-policy.md)
+- [保留策略待决项](retention-policy.md)
+- [编号迁移规范](migrations/README.md)
 
 ## 不变量
 

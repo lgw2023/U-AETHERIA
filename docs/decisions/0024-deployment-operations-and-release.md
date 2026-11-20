@@ -47,3 +47,10 @@ macOS Companion Host 与 iOS Client 分别构建、签名、发布和回滚。ma
 ## 验收
 
 在干净 macOS 环境安装/升级/回滚；在 TestFlight 安装 iOS 并配对；Mac 离线/恢复；DB 迁移失败；DSH 崩溃；权限撤回；备份恢复；App Store 审核前隐私与资源审计。每个发布候选附 SBOM、签名状态、测试证据和已知问题。
+
+
+## 实施规格映射
+
+- [运维手册](../operations/README.md)
+- [发行检查清单](../operations/release-checklist.md)
+- [开发者指南](../development/README.md)

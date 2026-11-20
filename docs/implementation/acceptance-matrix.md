@@ -31,3 +31,19 @@
 | PKG-01 | 资源包路径穿越/哈希错误 | 安装失败 | 资源校验日志 |
 | PKG-02 | 无授权 YUI 资源进入公开包 | CI 阻断 | 资产扫描 |
 | OPS-01 | Core/Renderer/DSH 任一崩溃 | 其余组件按定义降级并可恢复 | 故障注入报告 |
+
+| UI-01 | 首次启动跳过可选权限 | 可创建角色并进入基本界面，未授权能力标记 unavailable | E2E + permission state |
+| UI-02 | Mac 离线时 iPhone 编辑草稿 | 明确 pending_local，不显示权威保存成功 | iOS E2E |
+| UI-03 | 多窗口打开同一角色 | 共享 character/conversation 状态，无重复回合 | macOS E2E |
+| API-01 | 同 Idempotency-Key 同 payload 重试 | 返回同一 operation/turn，不重复副作用 | API contract |
+| API-02 | 同 Idempotency-Key 不同 payload | 返回 idempotency_conflict | API contract |
+| API-03 | expected_version 过期 | 返回 409，UI 展示冲突，不覆盖 | API + E2E |
+| API-04 | 未知枚举值/新可选字段 | 旧客户端安全降级 | Swift/TypeScript fixtures |
+| GROW-01 | 用户编辑与自动人格候选并发 | 用户编辑优先，旧候选重新评估 | Domain integration |
+| GROW-02 | 人格回滚 | 创建新版本，不删除历史，不复活遗忘事实 | DB + E2E |
+| GROW-03 | 情绪衰减 | 时间推进更新动态状态，不写成长久人格事实 | Fake clock unit |
+| DEV-01 | Host instance ID 改变 | iPhone 触发快照重同步，不沿用旧 cursor | Sync integration |
+| DEV-02 | 撤销配对时客户端离线 | Host 立即拒绝后续请求；客户端下次连接清理缓存 | Security E2E |
+| PRIV-01 | 模型 Provider 切换 | 重新确认接收方和数据用途授权 | Privacy integration |
+| PRIV-02 | 诊断导出 | 预览内容并经用户确认，不默认上传 | UI + privacy test |
+| TEST-01 | Mock DSH 未配置真实密钥 | 可完成所有核心契约测试 | CI |

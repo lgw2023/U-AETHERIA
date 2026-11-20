@@ -42,3 +42,10 @@
 ## 验证与重审
 
 制作合成资源包和本机 YUI 测试包。验证损坏哈希、路径穿越、缺失动作/纹理、重复安装、升级回滚、引用计数、异机重新定位和卸载。检查 CI、安装包和公开仓库中不存在未授权本机资产。
+
+
+## 实施规格映射
+
+- [AVA-001](../product/feature-specifications/AVA-001-avatar.md)
+- [资源包贡献规范](../community/asset-contribution.md)
+- [换装用户流程](../ui-ux/user-flows/avatar-outfit.md)

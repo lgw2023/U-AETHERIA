@@ -47,3 +47,12 @@ OpenAPI Generator 版本、WebSocket 序列化格式、流式 delta 的具体字
 ## 验收
 
 TypeScript 与 Swift 对同一 fixtures 通过 schema 测试；旧客户端遇到新可选字段仍工作；错误版本明确拒绝；断网重连不重复消息和工具；重复写请求不产生重复效果；过期权限不能读取或提交数据。
+
+
+## 实施规格映射
+
+- [OpenAPI](../api/openapi.yaml)
+- [数据契约](../api/data-contracts.md)
+- [WebSocket](../api/websocket.md)
+- [客户端兼容](../api/client-compatibility.md)
+- [前端 API Client](../frontend/api-client.md)

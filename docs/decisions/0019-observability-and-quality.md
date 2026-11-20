@@ -60,3 +60,11 @@ U-AETHERIA 是多进程、事件驱动和多通道系统。普通文本日志无
 ## 验证与重审
 
 每个里程碑提交可复现测试报告，包含提交版本、OS、设备、输入、预期、实际结果、日志关联 ID 和已知差异。
+
+
+## 实施规格映射
+
+- [测试策略](../testing/strategy.md)
+- [AI 质量评测](../testing/ai-evaluation.md)
+- [性能预算](../testing/performance-budgets.md)
+- [故障模型](../architecture/failure-model.md)

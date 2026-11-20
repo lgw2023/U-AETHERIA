@@ -1,0 +1,20 @@
+# 产品规格
+
+本目录把 ADR 决策转化为可实现、可测试的产品需求。优先级表示开发顺序，不代表功能已实现。平台约束以 ADR-0021 至 0027 为准；具体功能状态须在 Feature Catalog 维护。
+
+- [产品概览](product-overview.md)
+- [用户旅程](user-journeys.md)
+- [功能目录](feature-catalog.md)
+- [角色成长规格](character-growth.md)
+- [功能规格模板](feature-spec-template.md)
+- [验收标准](acceptance-criteria.md)
+
+## 产品原则
+
+1. 同一 Character 跨 Mac 与 iPhone 保持身份、人格、记忆和关系连续。
+2. Mac 是首版权威主机；iPhone 是配对客户端。
+3. 角色可以有自主表达、偏好和边界，不是固定剧本播放器。
+4. 记忆和人格变化必须可追溯、可纠正、可回滚。
+5. 感知、保存、外发模型、主动展示分别授权。
+6. 视觉能力失败不能阻断基本文字交流。
+7. 所有功能定义正常路径、权限拒绝、离线、失败和恢复状态。

@@ -59,6 +59,15 @@
 ## 架构与工程文档
 
 - [架构总览](../architecture/overview.md)
+- [系统状态机](../architecture/state-machines.md)
+- [关键交互时序图](../architecture/sequence-diagrams.md)
+- [故障模型](../architecture/failure-model.md)
+- [产品规格](../product/README.md)
+- [UI/UX 规范](../ui-ux/README.md)
+- [前端工程规范](../frontend/README.md)
+- [后端工程规范](../backend/README.md)
+- [开发者指南](../development/README.md)
+- [测试策略](../testing/README.md)
 - [模块边界](../architecture/module-boundaries.md)
 - [进程生命周期](../architecture/lifecycle.md)
 - [平台工程](../platforms/README.md)

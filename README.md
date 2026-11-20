@@ -13,20 +13,22 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - **复用：** Hybrid，按能力决定复用、适配或重写。
 - **人格成长：** 日常习惯、性格和核心人设均可随经历演化，用户可查看、修改和回滚。
 
-## 从这里开始
+## 文档入口
 
-- [架构决策索引](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
-- [架构总览](docs/architecture/overview.md)：进程拓扑、模块职责和互动生命周期。
+- [架构决策](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
+- [产品规格](docs/product/README.md)：用户旅程、功能目录、角色成长和验收。
+- [架构设计](docs/architecture/overview.md)：运行拓扑、模块边界、状态机和时序图。
+- [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、设计系统和用户流程。
+- [前端工程](docs/frontend/README.md)：状态管理、API Client、组件和窗口规范。
+- [后端工程](docs/backend/README.md)：领域层、事务、记忆流水线和 DSH Adapter。
+- [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、数据契约和兼容。
+- [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存和迁移政策。
 - [平台工程](docs/platforms/README.md)：macOS Host、iOS Client 和能力矩阵。
-- [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误与重试语义。
-- [数据库设计](docs/database/README.md)：实体模型、SQLite 草案和数据生命周期。
-- [部署与运维](docs/operations/README.md)：安装、运行、备份、升级、恢复和故障排查。
-- [隐私与数据处理](docs/privacy/README.md)：数据清单和 iOS 隐私发布检查。
-- [实施路线](docs/implementation/roadmap.md)：Spike、里程碑和退出条件。
-- [安全威胁模型](docs/security/threat-model.md)：信任边界与安全控制。
-- [社区入口](docs/community/README.md)：治理、贡献、维护者和资源包规范。
-- [上游复用矩阵](docs/references/upstream-matrix.md)：固定版本、能力边界和许可审计。
-- [规划与源码证据](docs/evidence/README.md)：原始讨论、旧桌宠规划和 N.E.K.O 本地基线。
+- [部署运维](docs/operations/README.md)：安装、健康、备份、恢复和发布。
+- [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
+- [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。
+- [隐私与安全](docs/privacy/README.md) · [安全威胁模型](docs/security/threat-model.md)
+- [社区治理](docs/community/README.md) · [上游复用矩阵](docs/references/upstream-matrix.md) · [规划证据](docs/evidence/README.md)
 
 ## 核心架构原则
 
@@ -40,4 +42,4 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 
 ## 项目状态
 
-当前仓库是架构、证据和开发规范库，尚不是可运行应用。ADR 与 API/SQL 示例明确区分已确认产品方向、架构提议和待验证实现细节。完成 DSH 独立运行、Live2D 双平台、Mac-iPhone 配对和状态/记忆 Spike 后，再冻结生产契约并建立应用 Monorepo。
+当前仓库仍是架构、产品规格、证据和开发规范库，不是可运行应用。API、SQL 和 UI 文档明确区分产品承诺、架构提议和待验证实现细节。完成 DSH、Live2D、Mac-iPhone 配对、记忆与人格 Spike 后，再冻结生产契约并建立应用 Monorepo。

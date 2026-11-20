@@ -1,0 +1,37 @@
+# Data Dictionary（核心字段约定）
+
+本字典定义首版核心字段语义；实际表名/列名以经评审的生产 migration 为准。敏感等级：Public、Private、Sensitive、Intimate、Secret。
+
+| 实体/字段 | 类型 | Nullable | 写入者 | 敏感级别 | 生命周期/规则 |
+|---|---|---|---|---|---|
+| owner_id | UUID/text | No | Identity | Private | 本地资料根；不可由客户端任意指定 |
+| character_id | UUID/text | No | Identity | Private | 永久稳定；改名换装不变 |
+| actor_id | UUID/text | No | Identity | Private | 行为主体；需同 Owner |
+| device_id | UUID/text | No | Pairing | Private | 设备身份；撤销不删除角色 |
+| installation_id | UUID/text | No | Pairing | Private | 安装实例；重装可重建 |
+| pairing_id | UUID/text | No | Pairing | Sensitive | Host 与客户端授权关系 |
+| request_id | string | No | API boundary | Private | 请求追踪和恢复 |
+| idempotency_key | string | No | API boundary | Sensitive | 仅存哈希或受限值；禁止日志明文 |
+| expected_version | integer | Conditional | Application | Public | 并发控制 |
+| permission_version | integer | No | Permission | Sensitive | 撤权后递增，迟到请求失效 |
+| persona_version | integer | No | Personality | Private | 单调递增；回滚创建新版本 |
+| memory_id | UUID/text | No | Memory | Private/Sensitive | 具证据和 scope |
+| source_event_id | UUID/text | Conditional | Event | Private | 追溯事实来源 |
+| visibility_scope | enum/string | No | Domain policy | Sensitive | 每次读取都强制过滤 |
+| content | text/json | Conditional | Domain service | 根据类别 | 不进入普通日志 |
+| confidence | real 0..1 | Conditional | Evaluator | Private | 不是事实真伪的绝对概率 |
+| valid_from/valid_until | UTC datetime | Yes | Domain service | Private | 表示事实适用时间 |
+| cursor | opaque string | Yes | Sync | Sensitive | 与 event_id 分离，按 Pairing 隔离 |
+| tombstone | structured record | Conditional | Deletion service | Sensitive | 旧缓存/备份不得复活数据 |
+
+## 通用列
+
+版本化实体优先包含 created_at、updated_at、version、created_by、source_event_id。审计事件保留 actor、action、target、reason、request_id 和 permission_version。具体保留期限待隐私与法律审查。
+
+## 禁止事项
+
+- 不将 API Key、刷新 Token 或私钥写入业务表明文。
+- 不将原始截图/录音写入普通日志或默认 iPhone 缓存。
+- 不用显示名作为外键。
+- 不允许缺少 owner_id 的角色私有查询。
+- 不用模型生成的时间戳代替服务端 received_at。

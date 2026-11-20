@@ -58,3 +58,10 @@ DSH Session 保存 Agent 执行轨迹；Core 的角色历史和认知状态是�
 ## 验证与重审
 
 对话、工具、视觉、记忆提取、Embedding、ASR/TTS 分别做 Spike，记录请求进程、模型、输入数据、授权、延迟、费用和取消行为。测试模型切换、DSH 离线、Provider 超时和工具未知结果。若后台任务绕开 DSH，须证明独立凭据、日志和授权不会形成第二套失控体系。
+
+
+## 实施规格映射
+
+- [模型路由规范](../backend/model-routing.md)
+- [DSH Adapter](../backend/dsh-adapter.md)
+- [数据处理清单](../privacy/data-inventory.md)

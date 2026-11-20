@@ -33,3 +33,12 @@
 ## 验证与重审
 
 用两个同名测试角色跨三次会话走查。向其中一个角色给出称呼，纠正称呼，再清当前上下文。确认从空窗口开始，仍能召回获准的正确称呼，另一个角色查不到。随后执行遗忘，重建索引并更换模型会话，检查旧称呼不会从原文检索、派生总结或 DSH 会话重新进入提示。尝试关闭亲密设置后重放旧主动候选，确认文字和语音都未投递。
+
+
+## 实施规格映射
+
+- 产品： [MEM-001](../product/feature-specifications/MEM-001-memory.md)、[角色成长](../product/character-growth.md)
+- 后端： [Memory Pipeline](../backend/memory-pipeline.md)
+- UI： [记忆纠正流程](../ui-ux/user-flows/memory-correction.md)
+- API： [数据契约](../api/data-contracts.md)
+- 数据： [数据字典](../database/data-dictionary.md)
