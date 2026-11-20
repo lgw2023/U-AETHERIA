@@ -13,3 +13,8 @@
 8. 过期、撤权或策略不允许时显示 suppressed/expired 原因，不补发过期内容。
 
 关键状态：Enabled、Paused、DND、Quiet Hours、Candidate Pending、Delivered、Suppressed、Expired、Failed。语音渠道需单独启用。
+
+
+## 决策解释
+
+Trigger 不等于投递。用户可查看本次来源、过期时间、所用授权范围、渠道选择和 suppress/defer 原因。DND/忙碌、敏感窗口、撤权和过期优先于角色自主目标。详见 [Proactive Decision Matrix](../../product/proactive-decision-matrix.md)。

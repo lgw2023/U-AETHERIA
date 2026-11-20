@@ -116,3 +116,9 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 
 退出：同一 Character 的身份与表现资源分离；资源能力不足有降级；表现失败不阻断文字对话。
 
+
+
+### WP-07 环境感知与主动行为闭环（本轮深化）
+
+交付：Observation Domain/Lifecycle、感知场景目录、Trigger/Decision/Delivery 模型、主动决策矩阵、Scheduler/Time Policy。  
+退出：L1/L2/L3 边界清晰；每次主动表达有可追溯 Trigger 和 reason；权限撤回/过期后迟到数据被拒绝；DND/忙碌优先；静默是正常结果。

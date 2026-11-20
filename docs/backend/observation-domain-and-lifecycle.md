@@ -1,0 +1,72 @@
+# Observation Domain & Lifecycle
+
+**Module:** MOD-11 · **状态：Proposed domain specification**  
+**关联：** ADR-0006、ADR-0011、ADR-0013；PER-001、PER-002；Permission、Memory、Context、Proactive。
+
+## 1. 目标
+
+定义 macOS 环境观察事件的来源、范围、授权、临时处理和派生数据生命周期。观察是有限的环境信号，不是对用户心理、意图或困难的直接事实判断。
+
+## 2. 能力类别
+
+| 类别 | 示例 | 允许用途 | 默认边界 |
+|---|---|---|---|
+| L1 App Context | 前台 App 身份、前后台变化 | 当前上下文、用户授权的场景判断 | 不读取屏幕像素、不推断用户情绪 |
+| L1 Idle Context | 距上次活动的粗粒度空闲状态 | 休息提醒/忙碌状态参考 | 不记录精确键鼠轨迹 |
+| L1 Window Metadata | 窗口所属 App、用户允许的有限元数据 | 识别当前工作上下文 | 标题可能含敏感内容，必须可单独关闭/过滤 |
+| L2 Screen Understanding | 用户明确选择的窗口/屏幕截图 | 当前请求或明确授权范围内的理解 | 不默认持续截图、不默认保存原图 |
+| L3 Coarse Input Activity | 粗粒度输入活动统计（不含按键内容） | 当前不属于首版默认能力 | 需独立 ADR、单独授权和产品批准 |
+
+系统音频采集是另一项更高影响能力，不等同于 ADR-0006 中提出的 L3 粗粒度输入活动统计；当前不纳入首版默认能力。
+
+L1 授权不包含 L2；允许读取 App 名称不代表允许读取窗口标题；一次性分享不转为持续观察。L3 不属于当前 P0 默认能力；不得把粗粒度活动统计实现为原始键击/文本记录。
+
+## 3. Observation 结构
+
+Observation 建议包含：
+- observation_id、owner_id、host_installation_id、character_id（可为空，若尚未指定角色）；
+- source_provider、source_type、source_instance；
+- observed_at、received_at、expires_at；
+- capture_scope、window/app reference、data_category；
+- permission_id、permission_version、purpose、recipient；
+- minimal_payload_ref、content_hash（适用时）；
+- sensitivity、visibility_scope、processing_status；
+- derived_from、retention_policy_id。
+
+原始内容与摘要分开引用；不要把截图二进制或窗口全文直接广播到通用 Event Bus。
+
+## 4. 观察状态
+
+Requested → Permission Checked → Captured → Processing → Accepted / Suppressed / Rejected → Expired / Cleanup Completed。
+
+- Permission Denied：未开始采集。
+- Sensitive Suppressed：命中敏感应用/窗口或无法确认。
+- Expired：超出使用时限，不再进入新请求。
+- Revoked：权限版本失效，所有迟到结果拒绝。
+- Cleanup Pending：临时媒体或派生数据尚有清理任务。
+- Failed：Provider 错误；不能伪装为“没有观察到变化”。
+
+## 5. 敏感上下文处理
+
+用户可维护敏感 App/窗口排除清单。系统识别为 unknown、排除规则不可用或 scope 不清时，屏幕内容按不采集处理。用户可以手动选择一次性窗口，但只能覆盖本次、指定范围和用途。
+
+窗口标题、文件名、URL、通知内容可能含敏感信息；应按独立 data_category 处理。默认优先使用 App 身份和低敏状态，不为“更聪明”而自动扩展采集范围。
+
+## 6. 处理与派生
+
+Observation 可以用于当前对话、生成临时摘要、形成 MemoryCandidate 或触发 Proactive Candidate，但这些用途分别检查：
+- 是否允许当前 Provider 读取；
+- 是否允许保存摘要/引用；
+- 是否允许提取长期记忆；
+- 是否允许主动行为使用；
+- 当前角色和 scope 是否匹配。
+
+原始截图/录音不因生成摘要而自动长期保存。Observation 过期不必自动删除用户明确保存的 Memory，但 Memory 必须保留合法来源和授权链；撤权/遗忘后按相应传播流程处理。
+
+## 7. 撤权与竞态
+
+撤权先递增 permission_version，再停止 Provider、取消队列、清理临时媒体并标记旧 Observation 无效。每个异步边界（采集完成、发送 Provider、候选提交、Context 注入、主动投递）都重新验证当前版本。旧版本结果不能因为已经进入队列而继续使用。
+
+## 8. 验收
+
+L1 不读取像素；L2 必须有本次授权；窗口敏感状态 unknown 时不采集；撤权后迟到结果不进入 Provider/Memory/Context/Delivery；Observation 到期不再被新回合使用；原始媒体不默认落盘；用户可查看最近观察来源和用途。

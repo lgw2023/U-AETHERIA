@@ -48,3 +48,8 @@ Not Authorized、Ready for One-time Share、Capturing、Processing、Shared with
 - Provider recipient 不匹配时不外发。
 - 撤权后迟到截图/摘要不能进入 DSH、Memory 或 Delivery。
 - 原始图像按策略清理；UI 不显示未完成清理为已完成。
+
+
+## 场景规格
+
+本次屏幕分享的用户场景、敏感窗口边界和不可扩展授权规则见 [Perception Scenarios](../perception-scenarios.md) 与 [Observation Domain & Lifecycle](../../backend/observation-domain-and-lifecycle.md)。

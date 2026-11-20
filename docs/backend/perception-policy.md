@@ -46,3 +46,8 @@ L1 采用事件驱动优先，避免固定高频轮询；具体采样频率待�
 ## 7. 验收
 
 覆盖权限分用途、敏感窗口、临时暂停、撤权竞态、迟到截图、Provider 变更、过期 Observation、原始媒体不落盘和用户查看最近观察记录。
+
+
+## Observation 领域规格
+
+观察对象、状态生命周期、敏感上下文和派生使用规则见 [Observation Domain & Lifecycle](observation-domain-and-lifecycle.md)。用户场景见 [Perception Scenarios](../product/perception-scenarios.md)。

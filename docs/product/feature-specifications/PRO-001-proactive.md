@@ -31,3 +31,8 @@
 ## 关联规格
 
 策略和最终门禁见 [Proactive Decision Policy](../../backend/proactive-decision-policy.md)；UI 交互见 [Pet Window](../../ui-ux/screens/macos-pet-window.md)。
+
+
+## 决策规格
+
+Trigger、Decision、Delivery 的状态语义见 [Proactive Trigger & Delivery Model](../../backend/proactive-trigger-and-delivery-model.md)；具体抑制条件见 [Proactive Decision Matrix](../proactive-decision-matrix.md)；时间和过期处理见 [Scheduler & Time Policy](../../backend/scheduler-and-time-policy.md)。
