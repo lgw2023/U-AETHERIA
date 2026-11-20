@@ -4,6 +4,7 @@ Companion Core 是首版单一权威业务进程。领域模块通过应用服�
 
 - [分层架构](layers.md)
 - [领域模型](domain-model.md)
+- [陪伴认知领域术语表](companion-cognition-glossary.md)
 - [事务与 Repository](transactions-and-repositories.md)
 - [事件处理](event-processing.md)
 - [Memory Pipeline](memory-pipeline.md)
