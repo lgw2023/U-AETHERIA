@@ -19,3 +19,19 @@ cursor 只在缓存事务提交后前进。草稿以原 request_id/idempotency_k
 
 ## 验收
 未配对设备无法读取；撤销凭据失效；Mac 离线显示 pending_local；重连后重复提交不重复效果；host instance 变化触发快照重同步。
+
+## 同步语义
+
+- Snapshot 用于初次配对、Host instance 变化和 cursor 不可恢复。
+- Incremental Events 用于常规追赶；事件应用与 cursor 前进必须在客户端同一事务提交。
+- Offline Draft 保留原 request_id/idempotency_key 和 expected_version。
+- Conflict 不允许 last-write-wins 覆盖人格、记忆、关系和权限；进入用户解决或重新拉取。
+- Pairing revoke 后 Host 立即拒绝新请求；客户端下次连接清理授权缓存。
+
+## 状态与错误
+
+Unpaired、Awaiting Approval、Paired、Connecting、Syncing、Offline、Pending Local、Conflict、Revoked、Cache Cleanup。Host 不可达不等于配对撤销；服务端 401/403/410 的处理应与网络超时区分。
+
+## 关联规格
+
+平台边界见 [Capability Matrix](../../platforms/capability-matrix.md)；进程生命周期见 [Lifecycle](../../architecture/lifecycle.md)；安全协议见 [Device Pairing](../../security/device-pairing.md)。
