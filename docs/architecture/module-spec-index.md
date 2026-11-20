@@ -14,8 +14,8 @@
 | MOD-08 | Goal & Commitment | [Goal & Commitment Domain Model](../backend/goal-and-commitment-domain-model.md)、[目标引擎](../backend/goal-autonomy-engine.md)、[ADR-0017](../decisions/0017-scheduler-and-time.md) | 已有领域规格提案 | 调度协作和承诺验收细则待评审 |
 | MOD-09 | Permission & Distribution Policy | [感知策略](../backend/perception-policy.md)、[ADR-0011](../decisions/0011-data-permissions.md)、[ADR-0027](../decisions/0027-distribution-and-content-policy.md) | 分散 | 形成统一 Policy Decision/Grant 模型和渠道决策流程 |
 | MOD-10 | DSH Adapter | [DSH Adapter](../backend/dsh-adapter.md)、[Spike A](../spikes/spike-a-dsh-runtime.md) | 已有提案 | 补充版本兼容、工具审批、Unknown 对账和故障状态 |
-| MOD-11 | Perception | [感知策略](../backend/perception-policy.md)、[PER-001](../product/feature-specifications/PER-001-perception.md) | 较完整提案 | 补充每种 macOS 观察源的用户场景和数据生命周期 |
-| MOD-12 | Proactive & Delivery | [主动策略](../backend/proactive-decision-policy.md)、[引擎边界](../backend/proactive-engine.md) | 已有提案 | 统一 trigger、decision、delivery receipt 与打扰预算 |
+| MOD-11 | Perception | [Observation Domain](../backend/observation-domain-and-lifecycle.md)、[Perception Policy](../backend/perception-policy.md)、[场景目录](../product/perception-scenarios.md) | 领域和场景提案较完整 | 采样频率、敏感 App 清单、保留策略待产品/隐私评审 |
+| MOD-12 | Proactive & Delivery | [Trigger/Delivery Model](../backend/proactive-trigger-and-delivery-model.md)、[Scheduler Policy](../backend/scheduler-and-time-policy.md)、[Decision Matrix](../product/proactive-decision-matrix.md) | 领域和决策矩阵提案已建立 | 默认频率、冷却、DND 例外需 Founder/用户研究确认 |
 | MOD-13 | Avatar & Asset | [Avatar 行为模型](../specifications/avatar-behavior-model.md)、[资源流水线](../specifications/asset-pipeline.md)、[AVA-001](../product/feature-specifications/AVA-001-avatar.md) | 较完整提案 | 统一资源包、模型能力、表现命令和渠道许可 |
 | MOD-14 | Voice | [音频规格](../specifications/audio-system.md)、[ADR-0009](../decisions/0009-dialogue-and-audio.md) | Proposed P1 | 明确录音、ASR、TTS、播放和口型的优先级与权限 |
 | MOD-15 | Pairing & Sync | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md)、[ADR-0023](../decisions/0023-device-pairing-and-local-sync.md)、[生命周期](lifecycle.md) | 较完整提案 | 统一 installation/device/pairing/session/cursor 术语 |
