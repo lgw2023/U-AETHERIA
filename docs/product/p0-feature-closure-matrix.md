@@ -70,3 +70,18 @@ P0 功能达到 In Review 前，必须具备：
 - 明确未决事项和决策人。
 
 达到 Approved 仍需 Founder 或授权负责人确认；PR 合并和 CI 通过本身不代表产品批准。
+
+## 6. P0 Feature 与端到端场景映射
+
+| Feature ID | E2E 场景 | 关键跨模块链路 |
+|---|---|---|
+| ID-001 | E2E-01 | First Run → Identity → Asset/Policy → Avatar/Capability |
+| DIA-001 / DIA-002 | E2E-02、E2E-09 | UI → API → Conversation → Context → DSH → Core Commit → UI/Renderer |
+| MEM-001 / MEM-002 | E2E-03、E2E-05 | Experience → Evidence → Memory → Context/Index → Sync |
+| PER-001 / PER-002 | E2E-04、E2E-08 | Permission → Observation → Trigger → Policy → Proactive |
+| PRO-001 | E2E-04 | Trigger → Decision → Final Gate → Delivery Receipt |
+| AVA-001 | E2E-01、E2E-02、E2E-06、E2E-09 | Presentation Coordinator → Asset Manifest → Renderer → Receipt |
+| DEV-001 | E2E-05、E2E-07、E2E-08 | Pairing → Snapshot/Events → Client Transaction → Cursor/Cache |
+
+端到端场景详细定义见 [End-to-End Scenario Catalog](../architecture/end-to-end-scenario-catalog.md)；API/IPC/Event 映射见 [E2E Contract Map](../architecture/e2e-api-ipc-event-map.md)。
+
