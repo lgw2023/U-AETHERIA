@@ -30,7 +30,7 @@ Manifest 必须定义：
 - `publisher`
 - `license_spdx`
 - `signature` / package digest
-- `content_rating) 与资源包适用时的 rights evidence
+- `content_rating`、`adult_content`、`depicts_real_person` 与资源包适用时的 `rights_evidence`
 
 字段结构最终由 JSON Schema 定义；本提案不构成已发布 Manifest 契约。
 
@@ -43,7 +43,7 @@ Manifest 必须定义：
 - `audio.microphone.capture`
 - `notification.deliver`
 - `network.provider.request`
-- `memory.read` / `memory.propose)
+- `memory.read` / `memory.propose`
 - `avatar.presentation.request`
 
 权限检查发生在调用时，不只在安装时。用户撤权后递增 permission_version，停止采集、取消排队工作并丢弃迟到结果。
