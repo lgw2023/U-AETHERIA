@@ -54,3 +54,14 @@
 | 资源包签名/信任与更新回滚 | 待安全/资源 Spike | 官方签名、用户本地导入、社区资源的信任等级和撤回策略 | 0018, 0025, 0027 |
 | 社区资源目录是否托管 | Deferred decision | 先完成权利审核、举报、申诉、下架、维护责任和存储成本模型 | 0025–0027 |
 | 公开版 Live2D 模型来源 | 待决定 | 必须取得覆盖 macOS/iOS 目标发行渠道的明确授权；本机 YUI 资源不作为默认公开资源 | 0005, 0018, 0027 |
+
+| API 幂等记录保留期与结果快照 | Proposed | 按各 operation 的重试窗口、外部副作用恢复和隐私要求确定 TTL、响应快照/资源引用及清理策略 | 0003, 0022 |
+| 列表 API 分页参数与 cursor TTL | Proposed | 为 devices/characters/memories/persona versions/experiences/relationship events/assets 定义 page size、稳定排序、filter、cursor 绑定和过期行为 | 0022, 0023 |
+| API If-Match 与 Idempotency-Key 的执行顺序 | Proposed | 同 key 重放应返回原结果；新 key 的 stale If-Match 返回 409；确定授权撤销后的结果访问规则 | 0022 |
+| IPC sender identity 与 transport | 待 Spike A/ADR | 比较 UDS/stdio/loopback 的进程身份、认证、重放保护和跨平台维护成本 | 0021 |
+| Command envelope 条件必填字段 | Proposed | 按命令类别明确 expires_at、correlation_id、permission_version、policy_version、generation 和 principal | 0003, 0015 |
+| Event payload schema approval | Proposed | 对 27 个事件逐项审批 payload、scope、sensitivity、retention、ordering、replay 和兼容窗口 | 0003 |
+| 生产数据库 baseline 与 migration 序列 | 待数据库评审 | 将 schema-draft 与 relational _v2 reference SQL 收敛为编号 migration；定义支持的升级起点和 quarantine | 0008, 0014, 0023 |
+| iPhone 缓存加密与丢失设备清理 | 待安全 Spike | 明确本地缓存密钥、Keychain 生命周期、撤销离线窗口和恢复策略 | 0015, 0023 |
+| 备份加密、RPO/RTO 和恢复目标 | 待 Founder/运维评审 | 明确备份威胁模型、密钥恢复、可接受数据丢失/恢复时长并安排演练 | 0015 |
+| 日志/诊断保留期限和容量上限 | 待隐私/运维评审 | 定义本地滚动容量、保留期、崩溃转储同意和诊断导出脱敏 | 0011, 0015 |
