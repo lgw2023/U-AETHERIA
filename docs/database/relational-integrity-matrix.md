@@ -66,3 +66,8 @@
 ## 5. 当前实现状态
 
 `relational-constraints-draft.sql` 中的 _v2 表仅为目标结构样例；尚未形成编号 migration，也未证明历史数据可迁移。CI 的 SQLite 执行只验证草案语法和声明级外键，不等同于以上负向测试已通过。
+
+
+## 物理表映射与迁移阶段
+
+逻辑实体到现有草案表/目标表的映射见 [Production Entity-to-Table Mapping Plan](production-entity-table-map.md)。建议迁移依赖顺序见 [Production SQLite Migration Sequence Plan](migration-sequence-plan.md)。这些文档仍是 Proposed，不代表编号 migration 已生成。
