@@ -53,3 +53,8 @@ Draft、Active、Archived、Restoring、Conflict、Unavailable。归档不是删
 - 角色复制默认不复制私人经历、权限和配对。
 - 归档后不再触发主动行为；恢复后保留原身份。
 - 离线修改明确标记 pending_local。
+
+
+## 领域深化
+
+Actor 与 subject_actor_id 的语义、角色生命周期、复制和归档边界见 [Identity & Actor Domain Model](../../backend/identity-and-actor-model.md)。

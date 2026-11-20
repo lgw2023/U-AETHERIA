@@ -4,14 +4,14 @@
 
 | Module ID | 模块 | 当前权威/主要规格 | 覆盖判断 | 下一步 |
 |---|---|---|---|---|
-| MOD-01 | Identity & Character | [ADR-0014](../decisions/0014-identity-and-relationship-subjects.md)、[Feature Catalog](../product/feature-catalog.md)、[数据字典](../database/data-dictionary.md) | 分散，缺独立模块规格 | 补充身份生命周期、复制/归档、Actor 类型和唯一约束 |
+| MOD-01 | Identity & Character | [Identity & Actor Model](../backend/identity-and-actor-model.md)、[ADR-0014](../decisions/0014-identity-and-relationship-subjects.md)、[ID-001](../product/feature-specifications/ID-001-identity.md) | 已有领域规格提案 | 后续补全角色复制/归档 API 与 Actor 解析策略 |
 | MOD-02 | Conversation | [生命周期](lifecycle.md)、[时序图](sequence-diagrams.md)、[API](../api/README.md) | 部分覆盖 | 补充完整 turn/message 状态、插话、取消和多端冲突 |
-| MOD-03 | Context Orchestrator | [上下文投影](../backend/companion-state-projections.md)、[ADR-0016](../decisions/0016-model-routing-and-context.md) | 有核心规格 | 补充上下文预算、优先级、裁剪和版本失效策略 |
-| MOD-04 | Memory & Experience | [Memory Pipeline](../backend/memory-pipeline.md)、[生命周期](../specifications/experience-memory-lifecycle.md)、[ADR-0004](../decisions/0004-memory.md) | 较完整但待统一 | 统一分类、证据、冲突、时间和遗忘术语 |
-| MOD-05 | Personality Evolution | [人格演化引擎](../backend/personality-evolution-engine.md)、[角色成长](../product/character-growth.md) | 已有提案 | 补充字段目录、自动演化策略和用户控制默认值 |
-| MOD-06 | Relationship & Consent | [关系引擎](../backend/relationship-engine.md)、[成人内容政策](../product/adult-content-and-consent.md) | 两类概念已有分离 | 补充通用同意模型、关系维度和状态语义 |
-| MOD-07 | Emotion & Behavior | [ADR-0010](../decisions/0010-character-growth.md)、[状态机](state-machines.md) | 部分覆盖 | 单独定义情绪、行为状态、衰减和展示边界 |
-| MOD-08 | Goal & Commitment | [目标引擎](../backend/goal-autonomy-engine.md)、[ADR-0017](../decisions/0017-scheduler-and-time.md) | 已有提案 | 补充用户承诺与角色自主目标的区分及调度协作 |
+| MOD-03 | Context Orchestrator | [Context Assembly](../backend/cognitive-context-assembly.md)、[State Projections](../backend/companion-state-projections.md)、[ADR-0016](../decisions/0016-model-routing-and-context.md) | 已有应用契约提案 | 预算/优先级仍需产品和 ADR 决策 |
+| MOD-04 | Memory & Experience | [Memory Domain Model](../backend/memory-domain-model.md)、[Extraction/Retrieval Policy](../backend/memory-extraction-and-retrieval-policy.md)、[生命周期](../specifications/experience-memory-lifecycle.md)、[ADR-0004](../decisions/0004-memory.md) | 较完整的设计提案 | 阈值、保留期限、摘要策略待评审 |
+| MOD-05 | Personality Evolution | [Persona Schema](../backend/persona-schema-and-evolution.md)、[演化引擎](../backend/personality-evolution-engine.md)、[成长策略](../product/personality-growth-policy.md) | 已有领域规格提案；默认策略存在 ADR 差异 | Founder 决定 Core Persona 默认自动演化范围 |
+| MOD-06 | Relationship & Consent | [Relationship Domain Model](../backend/relationship-domain-model.md)、[关系成长策略](../product/relationship-experience-policy.md)、[成人内容政策](../product/adult-content-and-consent.md) | 关系与同意边界已明确，维度仍 Proposed | 完善通用 Consent 模型和用户可见语义 |
+| MOD-07 | Emotion & Behavior | [Emotion & Behavioral State Model](../backend/emotion-and-behavior-state.md)、[ADR-0010](../decisions/0010-character-growth.md) | 已有领域规格提案 | 维度、衰减和用户可见方式待评审 |
+| MOD-08 | Goal & Commitment | [Goal & Commitment Domain Model](../backend/goal-and-commitment-domain-model.md)、[目标引擎](../backend/goal-autonomy-engine.md)、[ADR-0017](../decisions/0017-scheduler-and-time.md) | 已有领域规格提案 | 调度协作和承诺验收细则待评审 |
 | MOD-09 | Permission & Distribution Policy | [感知策略](../backend/perception-policy.md)、[ADR-0011](../decisions/0011-data-permissions.md)、[ADR-0027](../decisions/0027-distribution-and-content-policy.md) | 分散 | 形成统一 Policy Decision/Grant 模型和渠道决策流程 |
 | MOD-10 | DSH Adapter | [DSH Adapter](../backend/dsh-adapter.md)、[Spike A](../spikes/spike-a-dsh-runtime.md) | 已有提案 | 补充版本兼容、工具审批、Unknown 对账和故障状态 |
 | MOD-11 | Perception | [感知策略](../backend/perception-policy.md)、[PER-001](../product/feature-specifications/PER-001-perception.md) | 较完整提案 | 补充每种 macOS 观察源的用户场景和数据生命周期 |

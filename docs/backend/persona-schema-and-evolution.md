@@ -1,0 +1,76 @@
+# Persona Schema & Evolution Rules
+
+**Module:** MOD-05 · **状态：Proposed domain specification**  
+**关联：** ADR-0004、ADR-0010；Personality Evolution Engine、Memory、Identity、Context Orchestrator。
+
+## 1. 目标
+
+把“角色是什么样的人”表达为可审阅、可追溯、可演化的结构化状态，而不是每轮生成时自由改写的一段 Prompt。
+
+## 2. 概念分层
+
+| 概念 | 定义 | 变化方式 |
+|---|---|---|
+| Identity | 稳定角色身份与基本资料 | 用户明确编辑；不因反思改变 ID |
+| Core Persona | 核心价值观、核心性格、自我定义、重要边界 | 现有产品决策允许经历驱动成长；字段策略细则待统一决策 |
+| Mutable Traits | 兴趣、习惯、表达风格、偏好 | 可依据多次有效证据自动演化 |
+| Dynamic State | 当前情绪、精力、社交意愿等短期状态 | 随事件和时间变化，不写入长期人格版本 |
+| Relationship State | 角色对特定 Actor/scope 的关系认知 | 由 Relationship 模块独立结算 |
+| Goals / Commitments | 角色自主目标与双方约定 | 由 Goal 模块独立管理 |
+
+上述分层是领域语义，不要求每一层使用独立数据库表。
+
+## 3. Persona Field
+
+字段定义建议包括：
+- field_id、display_name、description、value_schema；
+- field_group、mutability、sensitivity、visibility_scope；
+- provenance_policy、evidence_requirements；
+- lock_state、user_override_state；
+- valid_from、valid_until；
+- created_by、created_at、version。
+
+字段值应结构化且有边界。例如“喜欢安静”需要说明适用场景与来源，不应扩展成“永远不希望被打扰”。
+
+## 4. 演化候选
+
+EvolutionCandidate 至少包括 candidate_id、owner_id、character_id、base_persona_version、field_changes、evidence_refs、source_event_ids、subject_actor_id、scope、reason、confidence、created_at、expires_at。
+
+Candidate 不是 PersonaVersion。模型不得自行改变 mutability、lock_state、sensitivity、scope 或 evidence policy。
+
+## 5. 演化决策流程
+
+1. Reflection 只读取当前有效、授权、未遗忘的 Experience/Memory。
+2. 对每个字段分别提出变更，不将多个无关变化捆成一个模糊“人格升级”。
+3. Core 校验来源、主体、scope、重复证据、有效期、权限版本和字段策略。
+4. Core 对照当前 PersonaVersion 与 expected/base version。
+5. 根据最终批准的字段策略，执行 auto-commit、user-confirmation 或 reject。
+6. 提交时在单一事务写入 PersonaVersion、field diff、provenance 和 domain event。
+7. 事件发布失败由 Outbox 重试，不重复创建版本。
+
+## 6. 自动演化与用户编辑冲突
+
+- 用户明确编辑优先于尚未提交的模型候选。
+- 候选基于旧版本时标记 stale，不自动覆盖或盲目 rebase。
+- 用户锁定字段后，自动候选必须拒绝。
+- 用户拒绝候选后，避免同一证据立即重复提示；只有新证据或用户主动重新评估才可再次提出。
+- 暂停自动成长不影响用户手动编辑。
+- 用户可逐字段锁定，也可暂停整个角色的自动演化。
+
+## 7. 回滚语义
+
+回滚不是删除历史或把旧数据库快照覆盖回来。回滚创建新 PersonaVersion，parent 指向当前版本，restored_from 指向目标历史版本。旧版本继续可审阅；遗忘证据、撤回权限、删除资源和已完成外部任务不随人格回滚恢复。
+
+## 8. 未决策略
+
+ADR-0010 已确认日常习惯、性格和核心人设均可随经历自动演化；现有 Personality Evolution Engine 又提出 Core Persona 默认 user_only、用户逐字段启用 auto_with_evidence。两者在默认自动演化范围上存在实质差异。本规格不擅自裁决，需 Founder 明确：
+- Core Persona 是否默认自动演化，还是默认用户确认；
+- 哪些核心字段永远 user_only/immutable；
+- 自动演化的用户控制粒度；
+- 对“核心性格改变”的用户可见解释方式。
+
+在决策完成前，产品文档保留“允许自动演化”的方向，具体字段默认策略保持 Proposed/TBD，不把任一实现默认值写成已批准事实。
+
+## 9. 验收
+
+覆盖字段锁定、用户编辑优先、证据不足拒绝、旧版本候选冲突、字段级变更、回滚创建新版本、遗忘证据不复活、暂停自动演化和跨角色隔离。

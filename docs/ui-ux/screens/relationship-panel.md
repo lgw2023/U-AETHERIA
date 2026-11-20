@@ -32,3 +32,8 @@ GET /characters/{id}/relationship、GET /characters/{id}/relationship/events；R
 ## 验收
 
 同名主体区分、scope 隔离、事件证据可追溯、关系分数不授予权限、撤回同意不扣分、未校准时不展示伪精确数字、离线状态有时间戳。
+
+
+## 领域规则
+
+关系维度、事件归因和 Consent/Permission 隔离见 [Relationship Domain Model](../../backend/relationship-domain-model.md) 与 [Relationship Experience Policy](../../product/relationship-experience-policy.md)。
