@@ -1,0 +1,43 @@
+# 模块规格索引与覆盖状态
+
+**状态：Design inventory。** 本表盘点现有文档与逻辑模块的映射，指出哪些模块已有专门规格、哪些仍只有 ADR/总览描述。链接存在不代表模块已批准或实现。
+
+| Module ID | 模块 | 当前权威/主要规格 | 覆盖判断 | 下一步 |
+|---|---|---|---|---|
+| MOD-01 | Identity & Character | [ADR-0014](../decisions/0014-identity-and-relationship-subjects.md)、[Feature Catalog](../product/feature-catalog.md)、[数据字典](../database/data-dictionary.md) | 分散，缺独立模块规格 | 补充身份生命周期、复制/归档、Actor 类型和唯一约束 |
+| MOD-02 | Conversation | [生命周期](lifecycle.md)、[时序图](sequence-diagrams.md)、[API](../api/README.md) | 部分覆盖 | 补充完整 turn/message 状态、插话、取消和多端冲突 |
+| MOD-03 | Context Orchestrator | [上下文投影](../backend/companion-state-projections.md)、[ADR-0016](../decisions/0016-model-routing-and-context.md) | 有核心规格 | 补充上下文预算、优先级、裁剪和版本失效策略 |
+| MOD-04 | Memory & Experience | [Memory Pipeline](../backend/memory-pipeline.md)、[生命周期](../specifications/experience-memory-lifecycle.md)、[ADR-0004](../decisions/0004-memory.md) | 较完整但待统一 | 统一分类、证据、冲突、时间和遗忘术语 |
+| MOD-05 | Personality Evolution | [人格演化引擎](../backend/personality-evolution-engine.md)、[角色成长](../product/character-growth.md) | 已有提案 | 补充字段目录、自动演化策略和用户控制默认值 |
+| MOD-06 | Relationship & Consent | [关系引擎](../backend/relationship-engine.md)、[成人内容政策](../product/adult-content-and-consent.md) | 两类概念已有分离 | 补充通用同意模型、关系维度和状态语义 |
+| MOD-07 | Emotion & Behavior | [ADR-0010](../decisions/0010-character-growth.md)、[状态机](state-machines.md) | 部分覆盖 | 单独定义情绪、行为状态、衰减和展示边界 |
+| MOD-08 | Goal & Commitment | [目标引擎](../backend/goal-autonomy-engine.md)、[ADR-0017](../decisions/0017-scheduler-and-time.md) | 已有提案 | 补充用户承诺与角色自主目标的区分及调度协作 |
+| MOD-09 | Permission & Distribution Policy | [感知策略](../backend/perception-policy.md)、[ADR-0011](../decisions/0011-data-permissions.md)、[ADR-0027](../decisions/0027-distribution-and-content-policy.md) | 分散 | 形成统一 Policy Decision/Grant 模型和渠道决策流程 |
+| MOD-10 | DSH Adapter | [DSH Adapter](../backend/dsh-adapter.md)、[Spike A](../spikes/spike-a-dsh-runtime.md) | 已有提案 | 补充版本兼容、工具审批、Unknown 对账和故障状态 |
+| MOD-11 | Perception | [感知策略](../backend/perception-policy.md)、[PER-001](../product/feature-specifications/PER-001-perception.md) | 较完整提案 | 补充每种 macOS 观察源的用户场景和数据生命周期 |
+| MOD-12 | Proactive & Delivery | [主动策略](../backend/proactive-decision-policy.md)、[引擎边界](../backend/proactive-engine.md) | 已有提案 | 统一 trigger、decision、delivery receipt 与打扰预算 |
+| MOD-13 | Avatar & Asset | [Avatar 行为模型](../specifications/avatar-behavior-model.md)、[资源流水线](../specifications/asset-pipeline.md)、[AVA-001](../product/feature-specifications/AVA-001-avatar.md) | 较完整提案 | 统一资源包、模型能力、表现命令和渠道许可 |
+| MOD-14 | Voice | [音频规格](../specifications/audio-system.md)、[ADR-0009](../decisions/0009-dialogue-and-audio.md) | Proposed P1 | 明确录音、ASR、TTS、播放和口型的优先级与权限 |
+| MOD-15 | Pairing & Sync | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md)、[ADR-0023](../decisions/0023-device-pairing-and-local-sync.md)、[生命周期](lifecycle.md) | 较完整提案 | 统一 installation/device/pairing/session/cursor 术语 |
+| MOD-16 | macOS Host Shell | [macOS Host](../platforms/macos-host.md)、[进程生命周期](lifecycle.md) | 部分覆盖 | 补充窗口/系统权限/子进程/安装升级职责 |
+| MOD-17 | iPhone Client | [iOS Client](../platforms/ios-client.md)、[iOS 页面规格](../ui-ux/screens/ios-companion.md) | 部分覆盖 | 补充本地缓存、前后台、草稿和同步状态 |
+| MOD-18 | Platform API & IPC | [OpenAPI](../api/openapi.yaml)、[IPC](../specifications/process-ipc.md)、[协议注册表](../protocols/README.md) | 契约已形成草案 | 补充各模块 operation/command 的归属和版本策略 |
+| MOD-19 | Persistence & Event Infrastructure | [数据库](../database/README.md)、[事件处理](../backend/event-processing.md)、[持久化契约](../specifications/persistence-contracts.md) | 设计较完整，迁移未定 | 形成生产 Migration 设计和完整数据生命周期矩阵 |
+| MOD-20 | Security & Diagnostics | [威胁模型](../security/threat-model.md)、[隐私](../privacy/README.md)、[运维](../operations/README.md) | 分散 | 形成统一安全控制、审计事件、诊断包和事故流程 |
+
+## 覆盖状态定义
+
+- **较完整提案：** 主要职责和核心流程已有文档，但仍需跨模块一致性评审。
+- **已有提案：** 有模块核心设计，但存在重要字段、状态或验收细节待补。
+- **部分覆盖/分散：** 相关内容存在于 ADR、API、UI 或其他模块文档，尚未形成单一模块规格。
+- **契约草案：** 已有机器可读契约，但尚未批准/冻结或部署。
+- **已实现/已验证：** 只有在代码、测试和可复现证据支持时才可使用；本表不作此类推断。
+
+## 下一轮模块深化顺序
+
+1. MOD-01 Identity、MOD-02 Conversation、MOD-03 Context：建立产品主干与统一上下文边界。
+2. MOD-04 Memory、MOD-05 Personality、MOD-06 Relationship/Consent、MOD-07 Emotion、MOD-08 Goal：统一陪伴成长模型。
+3. MOD-09 Policy、MOD-11 Perception、MOD-12 Proactive：建立环境感知到主动表达的完整闭环。
+4. MOD-13 Avatar/Asset、MOD-14 Voice：完善具身表达与媒体能力。
+5. MOD-15 Pairing/Sync、MOD-16 Host、MOD-17 iPhone、MOD-18 API/IPC：完善平台协作。
+6. MOD-19 Persistence、MOD-20 Security：完成支撑体系的交叉审计和设计闭环。

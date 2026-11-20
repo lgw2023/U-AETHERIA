@@ -18,7 +18,12 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [产品战略](docs/strategy/README.md)：愿景、目标用户与差异化假设。
 - [架构决策](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
 - [产品规格](docs/product/README.md)：用户旅程、功能目录、角色成长和验收。
-- [架构设计](docs/architecture/overview.md)：运行拓扑、模块边界、状态机和时序图。
+- [架构设计](docs/architecture/README.md)：运行拓扑、模块地图、职责矩阵、依赖关系、状态机和时序图。
+- [全局模块地图](docs/architecture/system-module-map.md)：20 个逻辑模块及四层架构分组。
+- [模块职责矩阵](docs/architecture/module-responsibility-matrix.md)：领域责任、决策权和跨模块协作。
+- [模块依赖关系](docs/architecture/module-dependency-map.md)：依赖图、数据流和禁止依赖。
+- [模块规格模板](docs/architecture/module-spec-template.md)：后续逐模块深化的统一模板。
+- [模块规格索引](docs/architecture/module-spec-index.md)：20 个模块的现有文档覆盖情况和深化顺序。
 - [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约、陪伴流程和 Figma 交付规范。
 - [前端工程](docs/frontend/README.md)：状态管理、API Client、组件和窗口规范。
 - [后端工程](docs/backend/README.md)：领域层、事务、记忆、人格演化、关系、目标自主性、环境感知和主动行为策略。
@@ -33,6 +38,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [契约一致性审计](docs/quality/contract-audit.md)：跨 API、Schema、SQL、事件和 Feature 的问题清单。
 - [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
+- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及工作包。
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
 - [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。

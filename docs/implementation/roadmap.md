@@ -1,5 +1,7 @@
 # 实施路线与退出条件
 
+> 本文描述未来技术验证与正式工程实现顺序，不代表当前立即开始编码。当前产品构思、功能设计、架构分工和文档完善阶段以[产品设计与文档建设路线图](documentation-roadmap.md)为执行基线。
+
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
 ## Gate 0：架构与开源基线
