@@ -6,6 +6,7 @@
 - [macOS Chat](macos-chat.md)
 - [Character Studio](character-studio.md)
 - [Memory Center](memory-center.md)
+- [Relationship Panel](relationship-panel.md)
 - [iOS Companion](ios-companion.md)
 - [iOS Chat](ios-chat.md)
 - [iOS Memories](ios-memories.md)
