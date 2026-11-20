@@ -39,3 +39,8 @@ Ingest → Validate Source → Deduplicate → Expiry → Permission → DND/Bus
 ## 7. 验收
 
 同 trigger 重放不重复投递；过期候选不补发；DND/通话/输入状态阻止不合适渠道；撤权后迟到候选丢弃；拒绝不会降低关系；静默决策不产生空通知。
+
+
+## Trigger、Delivery 与时间规格
+
+Trigger 与 Delivery 的领域对象见 [Proactive Trigger & Delivery Model](proactive-trigger-and-delivery-model.md)；时间任务见 [Scheduler & Time Policy](scheduler-and-time-policy.md)；产品抑制规则见 [Proactive Decision Matrix](../product/proactive-decision-matrix.md)。
