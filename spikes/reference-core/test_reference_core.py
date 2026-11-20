@@ -53,11 +53,11 @@ class ReferenceCoreInvariantTests(unittest.TestCase):
         )
         with self.assertRaises(NotAuthorized):
             self.core.apply_persona_candidate(
-                "owner-1", "character-1", "core_value", "ruthless", 1, "reflection"
+                "owner-1", "character-1", "core_value", "ruthless", 1, "reflection", ["evidence-1"]
             )
         self.assertEqual(
             self.core.apply_persona_candidate(
-                "owner-1", "character-1", "curiosity", "botany", 1, "reflection"
+                "owner-1", "character-1", "curiosity", "botany", 1, "reflection", ["evidence-1"]
             ),
             2,
         )
@@ -69,7 +69,7 @@ class ReferenceCoreInvariantTests(unittest.TestCase):
         self.core.set_field_lock("owner-1", "character-1", "habit", True)
         with self.assertRaises(NotAuthorized):
             self.core.apply_persona_candidate(
-                "owner-1", "character-1", "habit", "coffee", 1, "reflection"
+                "owner-1", "character-1", "habit", "coffee", 1, "reflection", ["evidence-1"]
             )
         self.core.set_field_lock("owner-1", "character-1", "habit", False)
         self.core.apply_persona_candidate(
@@ -77,7 +77,7 @@ class ReferenceCoreInvariantTests(unittest.TestCase):
         )
         with self.assertRaises(Conflict):
             self.core.apply_persona_candidate(
-                "owner-1", "character-1", "habit", "tea", 1, "reflection"
+                "owner-1", "character-1", "habit", "tea", 1, "reflection", ["evidence-2"]
             )
 
     def test_relationship_event_is_idempotent(self):
@@ -136,6 +136,31 @@ class ReferenceCoreInvariantTests(unittest.TestCase):
         self.core.accept_goal("owner-1", "character-1", "goal-1")
         self.assertEqual(
             self.core.goal_status("owner-1", "character-1", "goal-1"), "active"
+        )
+
+
+    def test_auto_persona_evolution_requires_evidence(self):
+        self.core.init_persona(
+            "owner-1", "character-1", {"habit": ("auto_with_evidence", "tea")}
+        )
+        with self.assertRaises(NotAuthorized):
+            self.core.apply_persona_candidate(
+                "owner-1", "character-1", "habit", "coffee", 1, "reflection"
+            )
+
+    def test_memory_context_isolated_between_characters(self):
+        self.core.create_character("owner-1", "character-2")
+        self.core.add_memory(
+            "owner-1", "character-1", "memory-a", "actor-1", "private to A"
+        )
+        self.core.add_memory(
+            "owner-1", "character-2", "memory-b", "actor-1", "private to B"
+        )
+        self.assertEqual(
+            self.core.memory_context("owner-1", "character-1"), ["private to A"]
+        )
+        self.assertEqual(
+            self.core.memory_context("owner-1", "character-2"), ["private to B"]
         )
 
 
