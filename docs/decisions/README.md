@@ -61,6 +61,7 @@
 - [架构总览](../architecture/overview.md) · [状态机](../architecture/state-machines.md) · [时序图](../architecture/sequence-diagrams.md) · [故障模型](../architecture/failure-model.md) · [模块边界](../architecture/module-boundaries.md) · [进程生命周期](../architecture/lifecycle.md)
 - [产品规格](../product/README.md) · [UI/UX](../ui-ux/README.md) · [前端](../frontend/README.md) · [后端](../backend/README.md) · [开发者指南](../development/README.md)
 - [工程规格](../specifications/README.md)：NFR、事件目录、IPC、Extension SDK、Live2D、音频、资源流水线。
+- [契约一致性审计](../quality/contract-audit.md) · [技术 Spike 计划](../spikes/README.md)
 - [平台工程](../platforms/README.md) · [API 契约](../api/README.md) · [数据库](../database/README.md)
 - [部署与运维](../operations/README.md) · [交付与 CI/CD](../delivery/ci-cd.md) · [版本与发行管理](../delivery/release-management.md)
 - [测试策略](../testing/README.md) · [AI 回归计划](../quality/ai-regression.md) · [实施路线](../implementation/roadmap.md) · [验收矩阵](../implementation/acceptance-matrix.md) · [待决事项](../implementation/open-decisions.md)
@@ -75,7 +76,7 @@
 4. 0004、0010、0011：记忆、成长、资料权限。
 5. 0005、0006、0017、0018：表现、感知、调度、资源。
 6. 0024–0027：发布运维、治理、授权与内容策略。
-7. 工程规格：事件、IPC、扩展、NFR、媒体与回归评测。
+7. 契约一致性审计和 Spike 报告：完成命名、Schema、运行时和平台验证。
 
 ## 从评审到实机
 
