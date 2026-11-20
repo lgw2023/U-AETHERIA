@@ -105,8 +105,16 @@ paths:
                 persona: { $ref: "#/components/schemas/Persona" }
                 avatar_package_id: { type: string }
       responses:
-        '201': { description: Character created }
+        '201':
+          description: Character created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CharacterSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '422': { $ref: '#/components/responses/Unprocessable' }
     get:
       tags: [Characters]
       summary: List characters available to the paired device
@@ -144,7 +152,15 @@ paths:
                 display_name: { type: string }
                 description: { type: string }
       responses:
-        '200': { description: Character updated }
+        '200':
+          description: Character updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CharacterSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
     get:
       tags: [Characters]
@@ -193,8 +209,14 @@ paths:
                   request_id: { type: string }
                   turn_id: { type: string }
                   status: { type: string, enum: [accepted, queued] }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/Unprocessable" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/HostUnavailable" }
   /characters/{character_id}/turns/{turn_id}:
     get:
       tags: [Dialogue]
@@ -387,7 +409,14 @@ paths:
                 target_version: { type: integer }
                 expected_version: { type: integer }
       responses:
-        '201': { description: Rollback created as a new version }
+        '201':
+          description: Rollback created as a new version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonaVersion' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/experiences:
     get:
@@ -458,7 +487,14 @@ paths:
                 corrected_content: { type: string }
                 reason: { type: string }
       responses:
-        '200': { description: Corrected memory version }
+        '200':
+          description: Corrected memory version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryDetail' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/relationship/events:
     get:
@@ -526,8 +562,14 @@ paths:
                 installation_id: { type: string }
                 device_public_key: { type: string }
       responses:
-        '202': { description: Awaiting explicit approval on Mac }
-        '410': { description: Challenge expired or already used }
+        '202':
+          description: Awaiting explicit approval on Mac
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /devices/pairings/{pairing_id}:
     get:
       tags: [Devices]
@@ -674,6 +716,44 @@ components:
       required: true
       schema: { type: string }
   responses:
+    BadRequest:
+      description: Request syntax or validation failed
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unauthorized:
+      description: Missing or invalid paired-device authentication
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Gone:
+      description: Challenge, credential, or resource is expired or revoked
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    PayloadTooLarge:
+      description: Request exceeds the configured size limit
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    RateLimited:
+      description: Request rate limit exceeded
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    HostUnavailable:
+      description: Companion Host or required component is unavailable
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    Unprocessable:
+      description: Request is well-formed but cannot be applied in the current domain state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     NotFound:
       description: Resource not found in the caller's visible scope
       content:
