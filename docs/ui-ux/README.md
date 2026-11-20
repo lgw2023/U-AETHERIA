@@ -9,6 +9,7 @@
 - [设计系统](design-system.md)
 - [交互状态](interaction-states.md)
 - [陪伴交互端到端流程](companion-interaction-flows.md)
+- [成人内容设置 UI](adult-content-settings.md)（仅适用渠道）
 - [macOS 交互规范](macos/README.md)
 - [iOS 交互规范](ios/README.md)
 - [核心用户流程](user-flows/README.md)
