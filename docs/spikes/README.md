@@ -9,6 +9,7 @@ Spike 用于回答会改变架构决策的技术问题。Spike 不是生产实�
 - [Spike C：Mac-iPhone 配对与同步](spike-c-pairing-sync.md)
 - [Spike D：记忆、人格与关系状态](spike-d-memory-growth.md)
 - [Spike 验收矩阵](../implementation/acceptance-matrix.md#spike-验收追踪)
+- [Reference Core Invariants](../../spikes/reference-core/README.md)：可执行的领域不变量参考模型（非生产代码）
 
 ## 统一证据模板
 
