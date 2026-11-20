@@ -101,3 +101,11 @@
 | ADL-03 | 当前同意撤回后存在迟到生成 | 生成/投递被阻止，旧播放停止 | Consent race test |
 | ADL-04 | 高 intimacy 值但本回合未授权 | 不视为同意，不改变权限 | Consent policy test |
 | ADL-05 | 成人互动产生对话记录 | 默认不自动晋升长期记忆 | Memory privacy test |
+
+| GROW-07 | Goal Engine 提出未获用户接受的现实任务 | 不自动创建外部工具调用或提醒 | Goal integration |
+| GROW-08 | 用户拒绝/暂停角色目标 | 不重复强推、不影响关系状态 | Goal simulation |
+| GROW-09 | Core Persona 投影给 DSH | 只包含当前有效、授权和未锁定需展示字段 | Context builder test |
+| GROW-10 | Persona/Memory/Permission 版本变化 | 旧 Projection 失效，迟到 generation 被丢弃 | Projection integration |
+| ADL-06 | 渠道策略版本变化 | 资源搜索、预览、安装和投递重新检查资格 | Distribution policy test |
+| ADL-07 | 真人肖像/声音资源无 rights evidence | 不进入官方资源目录 | Asset rights test |
+| MEM-04 | Reflection 把推断写成事实 | 必须标注 reflection，不能伪装 Fact | Memory evaluator test |
