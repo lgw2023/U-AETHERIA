@@ -4,7 +4,7 @@
 
 ## 1. 幂等记录模型
 
-当前 API 约定所有非幂等写入携带 Idempotency-Key；现有 SQL 草案有局部 request ID 唯一约束，但尚未定义覆盖所有异步写入的通用账本。建议 Core 增加逻辑实体 idempotency_records：
+当前 API 约定所有非幂等写入携带 Idempotency-Key；现有 SQL 草案有局部 request ID 唯一约束。关系约束草案现已新增 `idempotency_records_v2` 与 `operations_v2`，但它们仍是设计表，不是编号生产 migration。
 
 | 字段 | 语义 |
 |---|---|
@@ -14,6 +14,7 @@
 | operation_scope | 操作类别/路由范围 |
 | idempotency_key_hash | 幂等键的安全摘要，不记录日志明文 |
 | request_payload_hash | 规范化请求负载摘要 |
+| character_id | 可空；若操作绑定角色则验证归属 |
 | operation_id | 异步操作标识，可空 |
 | result_resource_type / result_resource_id | 已提交结果引用，可空 |
 | status | accepted / running / completed / failed / unknown |
@@ -40,7 +41,7 @@ Event Inbox 以 source_instance_id + event_id 唯一。保存 canonical payload 
 
 ## 4. Owner/Character/Actor 完整性
 
-现有 relational-constraints-draft.sql 已提出 characters/actors 复合唯一键、memory_items/relationships 复合外键和 event_inbox_v2 示例，但尚未覆盖全部核心表，也不是生产 migration。
+现有 `relational-constraints-draft.sql` 已提出 characters/actors 复合唯一键、memory_items/relationships 复合外键和 event_inbox_v2 示例，并新增了幂等/operation 草案表，但尚未覆盖全部核心表，也不是生产 migration。
 
 生产迁移应至少保证：
 - 每个角色私有实体的 owner_id 与 character_id 指向同一 Owner。
