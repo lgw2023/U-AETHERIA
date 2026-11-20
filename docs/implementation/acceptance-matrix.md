@@ -146,3 +146,28 @@
 | COG-16 | Context 构建时 permission_version 已变化 | 旧投影失效，敏感内容不发送给 DSH | MOD-03/MOD-09 |
 | COG-17 | DSH 输出自称“用户喜欢 X”但无证据 | 仅为模型输出，不自动提交为 Memory/Persona | MOD-03/MOD-04/MOD-05 |
 | COG-18 | 新会话/模型切换 | 重新从 Core 权威状态构建 Context；不以旧 DSH session 为记忆权威 | MOD-03/MOD-10 |
+
+## 感知与主动行为领域设计验收
+
+以下用例为 Planned 设计验收，不代表已在 macOS 实机执行。
+
+| ID | 场景 | 预期 | 关联模块/规格 |
+|---|---|---|---|
+| OBS-01 | 仅授予 L1 App Metadata | Provider 不读取屏幕像素 | MOD-11 |
+| OBS-02 | 用户点击一次性窗口分享 | 仅读取本次指定窗口和用途，不扩展为持续观察 | MOD-11/PER-002 |
+| OBS-03 | 敏感窗口识别结果 unknown | 不采集屏幕内容 | MOD-11 |
+| OBS-04 | 用户只允许本地临时处理 | 不发送给 Vision/LLM Provider | MOD-09/MOD-11 |
+| OBS-05 | Observation 已过期 | 不进入新 DSH Context 或新 Trigger | MOD-03/MOD-11 |
+| OBS-06 | 撤权后 Provider 返回迟到图像 | 旧 permission_version 被拒绝，临时资源清理 | MOD-09/MOD-11 |
+| OBS-07 | 仅有前台 App 切换 | 不自动推断用户情绪/困难，不单独触发主动消息 | MOD-07/MOD-11/MOD-12 |
+| PRO-05 | 相同 source_event_id 重放 | dedupe 后最多一条有效 Decision/Delivery | MOD-12 |
+| PRO-06 | 用户正在输入或通话 | 抑制不合适主动渠道；语音不得播放 | MOD-12 |
+| PRO-07 | DND 开启且 Trigger 是普通角色目标 | 不投递；不绕过 DND | MOD-08/MOD-12 |
+| PRO-08 | 用户明确提醒遇到 DND | 默认遵守 DND；只有用户显式配置例外才可按策略投递 | MOD-12/Scheduler |
+| PRO-09 | Trigger expires_at 已过 | 标记 expired，不补发 | MOD-12 |
+| PRO-10 | Character Goal 尚未接受 | 不自动创建用户提醒或外部任务 | MOD-08/MOD-12 |
+| PRO-11 | 用户连续忽略主动消息 | 降低频率/暂停来源，不升级渠道、不改变关系 | MOD-06/MOD-12 |
+| PRO-12 | 候选生成后权限或策略版本变化 | Final Gate 拒绝迟到候选 | MOD-09/MOD-12 |
+| PRO-13 | APNs 请求成功但无客户端显示回执 | 只记提交/accepted，不记 displayed/read | MOD-12/MOD-15 |
+| SCH-02 | 系统睡眠错过多个周期任务 | 按有效期和日历规则处理，不堆积补发 | Scheduler |
+| SCH-03 | 时区/DST 变化 | 按 IANA timezone 和已选歧义策略计算，不静默漂移 | Scheduler |
