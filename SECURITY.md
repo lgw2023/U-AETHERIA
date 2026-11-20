@@ -6,7 +6,9 @@ Security support applies to the latest published stable release unless a release
 
 ## Reporting a vulnerability
 
-Do not open a public issue for an unpatched vulnerability. Use GitHub's private vulnerability reporting feature if enabled for this repository. If it is unavailable, contact the project maintainer through the private contact method published in the repository profile.
+Do not open a public issue for an unpatched vulnerability. Use GitHub's private vulnerability reporting feature if enabled for this repository.
+
+If private vulnerability reporting is unavailable, contact the project maintainer through the GitHub profile at https://github.com/lgw2023 and do not publish exploit details in a public issue. Before the first public release, the project must establish and monitor a dedicated security contact route.
 
 Include:
 - affected version and platform;
