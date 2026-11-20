@@ -22,6 +22,7 @@
 - [E2E API/IPC/Event 映射](e2e-api-ipc-event-map.md)
 - [跨模块故障与恢复矩阵](cross-module-failure-and-recovery-matrix.md)
 - [工程契约冻结与就绪矩阵](../implementation/contract-freeze-and-readiness-matrix.md)
+- [WP-11 数据库与同步设计审计](../quality/wp11-database-sync-audit.md)
 - [故障模型](failure-model.md)
 
 ## 维护规则
