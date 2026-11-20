@@ -171,3 +171,92 @@ sequenceDiagram
 ```
 
 Renderer 仅消费语义意图与资源能力，不读取 Memory/Relationship 正文，也不写回认知状态。用户停止、安全策略或 generation 变化使旧命令失效；Voice 未启用时不产生伪造 lip-sync cue。
+
+## 10. 首次创建角色到可用状态
+
+```mermaid
+sequenceDiagram
+  participant User
+  participant UI as macOS First Run
+  participant API
+  participant ID as Identity Core
+  participant Policy
+  participant Asset as Asset Manager
+  participant Renderer
+  participant DSH
+  UI->>API: create character + idempotency key
+  API->>ID: validate owner + create
+  ID-->>UI: character_id + created receipt
+  UI->>Asset: inspect selected package/outfit
+  Asset->>Policy: rights/channel/compatibility check
+  Policy-->>Asset: allow / restricted
+  Asset->>Renderer: stage validated resource
+  Renderer-->>Asset: first-frame receipt or failure
+  Asset-->>UI: active binding / fallback state
+  UI->>DSH: optional provider setup/health
+  DSH-->>UI: configured / unconfigured / degraded
+  UI-->>User: character home + capability projection
+```
+
+Character 创建、Avatar 加载和 DSH 配置是三个独立结果；Avatar/DSH 失败不应撤销已创建角色。
+
+## 11. 跨模块成长协作
+
+```mermaid
+sequenceDiagram
+  participant Conv as Conversation
+  participant Core
+  participant Exp as Experience
+  participant Mem as Memory
+  participant Reflect as Reflection
+  participant Persona
+  participant Rel as Relationship
+  participant Emotion
+  participant Goal
+  participant Ctx as Context
+  Conv->>Core: committed message event
+  Core->>Exp: record actor/subject/scope/time
+  Exp->>Mem: eligible evidence refs
+  Mem-->>Core: memory committed / no-op
+  Core->>Reflect: request reflection from valid evidence
+  Reflect-->>Persona: persona candidate
+  Reflect-->>Rel: relationship candidate
+  Reflect-->>Goal: goal candidate
+  Core->>Emotion: short-lived state update request
+  Persona-->>Core: committed / rejected / stale
+  Rel-->>Core: committed / rejected / stale
+  Goal-->>Core: committed / rejected / no-op
+  Emotion-->>Core: current dynamic projection
+  Core->>Ctx: refresh source versions
+  Ctx-->>Core: next-turn context manifest
+```
+
+各领域提交独立进行；不要求同步完成。任何领域都可 no-op。用户编辑、scope、permission 和 evidence validation 优先于候选。
+
+## 12. 记忆遗忘与跨设备清理
+
+```mermaid
+sequenceDiagram
+  participant UI as Mac/iPhone UI
+  participant Core
+  participant Mem as Memory Core
+  participant Index
+  participant Ctx as Context
+  participant Sync
+  participant Phone as iPhone Cache
+  UI->>Core: forget + expected_version + idempotency key
+  Core->>Mem: commit tombstone + operation/outbox
+  Mem-->>Core: tombstone committed
+  Core->>Index: invalidate/purge derived entries
+  Core->>Ctx: expire affected snapshots/session generation
+  Core->>Sync: publish tombstone event
+  Sync->>Phone: deliver authorized tombstone
+  Phone->>Phone: atomic cache invalidation + cursor commit
+  Index-->>Core: purge receipt
+  Phone-->>Sync: applied receipt
+  Sync-->>Core: client receipt
+  Core-->>UI: completed or partial cleanup status
+```
+
+Mac 的权威 tombstone 提交不等于 iPhone 已清理。客户端离线时保持 pending cleanup；下次同步必须先应用 tombstone watermark，再允许读取旧缓存。
+
