@@ -53,7 +53,7 @@ class ReferenceCoreInvariantTests(unittest.TestCase):
         )
         with self.assertRaises(NotAuthorized):
             self.core.apply_persona_candidate(
-                "owner-1", "character-1", "core_value", "ruthless", 1, "reflection"
+                "owner-1", "character-1", "core_value", "ruthless", 1, "reflection", ["evidence-1"]
             )
         self.assertEqual(
             self.core.apply_persona_candidate(
