@@ -150,3 +150,15 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 - WP-10 静态工程契约审计与 Contract Freeze Readiness Matrix。
 
 退出：每个 P0 API 有唯一 operationId、精确 Schema、错误/幂等/并发语义；IPC 命令有发送方身份、权限、回执和重放策略；事件 payload 获得领域批准；生产 DB migration 可从支持版本顺序升级并可恢复；密钥和设备身份方案经过安全评审。当前文档新增不代表已达到退出条件。
+
+
+### WP-11 数据库与 Mac/iPhone 同步体系深化（本轮）
+
+交付：
+- 生产实体到物理表映射计划，区分 Authoritative Core、Operational Core、Derived、Device Cache、File Resource 和 External Runtime；
+- SQLite 迁移阶段计划，覆盖 baseline、认知域、权限/感知、幂等/Operation、Outbox/Inbox、资源、配对同步、派生索引和审计保留；
+- Mac/iPhone Snapshot、增量事件、Cursor、离线命令、冲突、Host instance 变化和撤销配对协议；
+- Correct/Forget/Delete/Archive/Revoke/Uninstall 语义与跨索引、Context、缓存、备份传播矩阵；
+- WP-11 静态审计和 35 项 Planned 数据库/同步验收。
+
+退出：唯一 baseline schema 和编号 migration 序列获批；所有 owner-scoped 表有复合约束；Inbox/Outbox/Idempotency/Operation/Tombstone/Sync Cursor 的物理模型无重复权威；离线缓存加密与撤销策略经过安全评审；升级/恢复和跨设备冲突有可执行测试证据。
