@@ -10,3 +10,11 @@
 - [iOS Chat](ios-chat.md)
 - [iOS Memories](ios-memories.md)
 - [iOS Settings](ios-settings.md)
+
+## 页面规格必填项
+
+每个页面应标明 Feature IDs、平台/窗口尺寸、组件清单、数据来源/API operation、用户操作、导航行为，以及 loading/empty/error/offline/permission denied/conflict 状态。组件行为引用 [组件级交互契约](../component-contracts.md)。
+
+## Figma 交付状态
+
+当前没有正式 Figma 文件。建立后，每个页面补充 Figma URL、Page/Frame 名称、设计版本、批准状态和实现 PR。不得以 Markdown 页面说明代替最终视觉稿或可点击原型。
