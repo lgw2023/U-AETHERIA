@@ -19,6 +19,7 @@ SQLite 是 macOS Companion Core 的本地业务权威存储。DSH 的 Agent Sess
 - [iOS 缓存 Schema 草案](ios-cache-schema.sql)
 - [复合约束参考](relational-constraints-draft.sql)
 - [完整性问题](relational-integrity.md)
+- [核心实体关系完整性矩阵](relational-integrity-matrix.md)
 - [数据生命周期](data-lifecycle.md)
 - [迁移政策](migration-policy.md)
 - [保留策略待决项](retention-policy.md)
