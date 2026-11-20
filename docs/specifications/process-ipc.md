@@ -70,3 +70,26 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 ## 7. Spike 退出条件
 
 在 macOS 目标版本上完成冷启动、并发请求、流式输出、Core/DSH 强制退出、睡眠唤醒、端口/socket 冲突、凭据轮换、日志脱敏和关闭恢复测试；结果附环境、版本、脚本和原始证据，并更新 ADR-0001/0002/0015/0021。
+
+## 8. 首批内部命令注册
+
+内部命令不等同于公共 REST API。名称和 payload schema 由 [command-registry.json](../protocols/command-registry.json) 与 [command-payloads.schema.json](../protocols/command-payloads.schema.json) 管理。
+
+| Command | 调用方 → 执行方 | 关键约束 |
+|---|---|---|
+| dialogue.turn.cancel | UI/API → Conversation Core | 仅取消生成和可取消工作；已完成外部副作用不回滚 |
+| perception.observation.start | Host → Perception | 必须携带当前 permission_version 和获准观察类型 |
+| perception.observation.stop | Permission/Core → Perception | 停止采集，丢弃旧 permission_version 的迟到结果 |
+| asset.package.install | UI → Asset Manager | 只接受暂存资源引用；重新校验 hash、manifest、许可和内容策略 |
+| asset.package.disable | UI/Policy → Asset Manager | 禁用资源，不删除角色身份和历史 |
+| asset.package.uninstall | UI → Asset Manager | 检查引用与依赖后卸载；不得留下悬空资源引用 |
+
+所有命令必须使用统一 RPC Envelope，返回 operation_id 和 accepted/running/completed/failed/unknown 状态。高副作用命令必须有 Idempotency-Key。权限在受理和实际执行前分别检查。命令 accepted 不代表资源安装、观察启动或对话取消已经完成。
+
+## 9. 感知与资源安全边界
+
+- Perception Provider 只采集 permission grant 明确覆盖的数据类型；屏幕内容仅在用户授权后处理。
+- 环境观察的原始数据不得作为通用 IPC event payload 广播；优先提交最小化摘要和受控资源引用。
+- 权限撤回时，停止 provider、取消队列、递增权限版本，旧结果不得写入记忆或进入 DSH 上下文。
+- Asset Manager 对导入包做路径、大小、哈希、格式、许可和内容标签校验；资源激活必须等待渲染器首帧/兼容性回执。
+- 安装、禁用和卸载操作都必须可查询；Unknown 状态先对账，不自动重复产生外部副作用。
