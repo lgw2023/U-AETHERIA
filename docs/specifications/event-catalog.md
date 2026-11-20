@@ -4,7 +4,7 @@
 
 ## 1. 通用规则
 
-每个事件必须包含稳定 `event_id`、`event_type`、`schema_version`、`occurred_at`、`received_at`、`owner_id`、可选 `character_id`、`source`、`correlation_id`、`causation_id` 和 payload hash。不得将 cursor 当作事件 ID。
+每个事件必须符合 `docs/protocols/event-envelope.schema.json`：包含稳定 `event_id`、`event_type`、`schema_version`、`occurred_at`、`received_at`、`source`、`payload` 和 `payload_hash`。`owner_id`、`character_id`、`actor_id`、`turn_id` 按事件类型的 payload/注册表 scope 条件要求。不得将 cursor 当作事件 ID。
 
 - 事件由领域唯一写入者产生；消费者不能伪造其他领域的事实。
 - 事件与业务状态、Outbox 在同一 SQLite 事务提交。
@@ -45,7 +45,11 @@
 
 以上名称为提议注册名，正式实现前须与现有代码和 Schema 对齐。
 
-## 3. 事件消费登记
+## 3. 机器可读注册表
+
+[\`event-registry.json\`](../protocols/event-registry.json) 是本目录事件名称、生产者、消费者、敏感级别、scope 和回放策略的机器可读提案。注册表当前的 payload_schema_ref 为 null，代表事件专属 payload schema 尚未冻结；不得将 envelope schema 当作所有事件 payload 的完整定义。事件命名批准后，注册表应成为唯一事件名称清单。
+
+## 4. 事件消费登记
 
 实现时建立 machine-readable registry，字段至少包括：
 - event_type / schema_version
@@ -60,7 +64,7 @@
 - replay_allowed
 - permission_requirements
 
-## 4. 禁止的隐式副作用
+## 5. 禁止的隐式副作用
 
 - 任务完成事件不能直接增加好感或信任。
 - Avatar 播放回执不能修改人格或关系。
@@ -70,6 +74,6 @@
 - APNs/系统通知受理不等于用户已读。
 - 重放事件不得重复执行工具、发送通知或生成关系结算。
 
-## 5. 验收
+## 6. 验收
 
 每个事件至少有 schema validation、重复投递、乱序、未知版本、同 ID 不同 payload、消费者崩溃和权限撤回测试。事件注册表与 JSON Schema 的一致性应进入 CI。
