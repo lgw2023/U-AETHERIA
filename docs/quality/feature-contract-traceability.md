@@ -44,3 +44,10 @@
 ## 3. 维护规则
 
 每次 Feature Catalog 变更都更新此矩阵；CI 后续应检查 Feature ID 引用有效性。未定义的 API、事件或数据库表使用 “待定义”，不虚构 operation ID 或表名。
+
+| ADL-001 | 成人内容资格、同意与边界（Proposed P1） | Eligibility/Consent Core commands（HTTP endpoints TBD；渠道策略本地权威） | consent.grant_changed, content.eligibility.evaluated | consent_grants, content_policy_decisions, audit_events | macOS Adult Content Settings；iOS 不显示成人入口 | ADL-01..05 |
+| GROW-001 | 人格证据驱动演化（Character Growth） | Persona GET/PATCH/versions/rollback | personality.evolution.proposed, personality.version.committed | persona_versions, evolution_candidates, evidence_refs | Character Studio / Evolution Inbox | GROW-01..05 |
+| REL-001 | 多维关系和变化历史 | GET /relationship, GET /relationship/events | relationship.state.changed | relationships, relationship_events | RelationshipPanel | REL-01, GROW-06 |
+| PER-001 | 授权环境感知 | Host → Perception Core IPC | perception.observation.created, permission.grant_changed | permissions, observations, observation_receipts | Permission Center / Pet Window indicator | PRC-01/02, PER-03..06 |
+| PRO-001 | 主动决策与投递 | Proactive settings + internal policy engine | proactive.decision.created, proactive.delivery.completed | proactive_decisions, deliveries, dedupe ledger | Pet Window / Notification Bubble | PRO-01..04 |
+| AVA-001 | Live2D 语义表现 | PUT /avatar/presentation + Renderer IPC | avatar.presentation.requested, avatar.presentation.receipt | asset_packages, presentation_bindings, deliveries | AvatarStage / OutfitSelector | AV-01..05 |
