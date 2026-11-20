@@ -42,3 +42,8 @@ Core Persona 默认 user_only；用户可以明确启用某个字段的 auto_wit
 ## 6. 验收
 
 覆盖字段锁定、Core Persona 不自动修改、用户编辑优先、旧版本候选冲突、证据遗忘后候选失效、回滚创建新版本、重复候选抑制、跨角色 evidence 隔离和模型输出不可信字段注入。
+
+
+## 字段与产品策略
+
+Persona 字段结构和版本规则见 [Persona Schema & Evolution Rules](persona-schema-and-evolution.md)。Core Persona 默认自动演化策略仍待 Founder 决策，不以本引擎当前建议覆盖 ADR-0010。
