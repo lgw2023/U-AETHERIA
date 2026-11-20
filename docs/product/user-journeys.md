@@ -56,3 +56,18 @@ Mac 创建短期配对挑战，iPhone 扫码并在 Mac 确认设备和权限。�
 统一降级规则见 [Cross-Module Failure & Recovery Matrix](../architecture/cross-module-failure-and-recovery-matrix.md) 和 [E2E-09](../architecture/end-to-end-scenario-catalog.md#e2e-09-多模块部分故障下的降级陪伴)。
 
 DSH 不可用时显示后端状态，保留输入草稿，不生成伪造回复。Mac 睡眠恢复后重检 DSH、数据库、权限和过期任务；不补播过期动作或主动语音。
+
+## J09 长期陪伴与角色成长
+
+1. 用户与角色进行自由对话或授权的环境观察进入 Core。
+2. Core 记录 Experience，明确区分行为主体、被描述主体、时间和 scope。
+3. Memory Pipeline 评估是否形成长期记忆；无长期价值时允许 no-op。
+4. Reflection 可提出人格、关系和目标候选；Emotion 更新短期动态状态。
+5. 各领域独立验证证据、版本、用户编辑、权限和锁定策略。
+6. 用户可查看记忆来源、人格差异和关系变化依据；按字段策略确认/拒绝/锁定/纠正。
+7. Context Orchestrator 在后续回合使用最新有效投影。
+8. 角色的表达风格、动作和主动行为可逐步反映成长，但不强制每次互动产生变化。
+
+成功条件：用户能理解“角色为什么这样记得/表达”；不同认知主体不混淆；每项变化可追溯、可纠正；用户拒绝、沉默或离线不受到关系惩罚；角色不依赖固定剧情推进。
+
+端到端场景见 [E2E-03](../architecture/end-to-end-scenario-catalog.md#e2e-03-长期成长共同经历到人格关系变化)。
