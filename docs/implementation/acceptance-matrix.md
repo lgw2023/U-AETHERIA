@@ -70,3 +70,12 @@
 | SPIKE-D-02 | Forgetting | 纠正/遗忘后重建索引和新会话 | 旧内容不再作为有效认知注入 | 检索回归报告 |
 | SPIKE-D-03 | Growth | 人格锁定、并发编辑、回滚 | 用户编辑优先；回滚创建新版本 | 版本差异和 DB 记录 |
 | SPIKE-D-04 | Relationship | 同来源事件重复处理 | 关系变化只结算一次，不能授予权限 | 幂等测试报告 |
+
+| DB-01 | Owner A 的 character_id 与 Owner B 的 owner_id 组合写入 | 数据库拒绝跨 Owner 关联 | SQL negative test |
+| DB-02 | Owner A Actor 被 Owner B Memory/Message/Relationship 引用 | 数据库拒绝跨 Owner Actor 引用 | SQL negative test |
+| DB-03 | Conversation A 的 Turn 被 Character B 引用 | 复合外键拒绝写入 | SQL negative test |
+| DB-04 | Turn A 的 Message 引用其他 Character 的 Actor | 数据库拒绝写入 | SQL negative test |
+| DB-05 | Host/Client installation 属于不同 Owner | Pairing 创建失败 | SQL negative test |
+| DB-06 | 同一 installation 同时作为 Pairing Host/Client | CHECK 约束拒绝 | SQL negative test |
+| DB-07 | 同一 Idempotency-Key 并发提交两次 | 只创建一个 operation | Concurrent integration test |
+| DB-08 | 同 Key 不同 payload hash | 返回 idempotency_conflict | API + DB integration |
