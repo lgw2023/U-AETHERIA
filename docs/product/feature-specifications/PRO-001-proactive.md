@@ -19,3 +19,15 @@
 
 ## 验收
 同一事件重放最多一条有效投递；通话/DND 时不主动语音；撤权后迟到候选被丢弃；忽略或拒绝不增加关系分。
+
+## Trigger 与 Delivery 数据
+
+每个 Trigger 有 source_event_id、dedupe_key、scope、created_at、expires_at。Decision 记录 action、reason_code、policy_version 和被抑制原因。Delivery 记录 delivery_id、channel、status、时间戳和设备回执。候选生成、系统受理、实际显示、音频播放、用户回复是不同事实。
+
+## 用户控制与异常状态
+
+用户可全局暂停、按来源暂停、设置 DND、选择渠道和调整频率。候选过期后不补发；重复事件不重复投递；权限或渠道策略变化后重新评估。忽略/拒绝只调整投递偏好，不产生关系惩罚。
+
+## 关联规格
+
+策略和最终门禁见 [Proactive Decision Policy](../../backend/proactive-decision-policy.md)；UI 交互见 [Pet Window](../../ui-ux/screens/macos-pet-window.md)。
