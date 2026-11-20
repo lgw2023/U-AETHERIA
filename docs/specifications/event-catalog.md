@@ -77,3 +77,27 @@
 ## 6. 验收
 
 每个事件至少有 schema validation、重复投递、乱序、未知版本、同 ID 不同 payload、消费者崩溃和权限撤回测试。事件注册表与 JSON Schema 的一致性应进入 CI。
+
+## 7. 跨模块事件成熟度与回执语义
+
+当前 `event-registry.json` 的 registry_version 为 `0.1.0-draft`，所有已登记事件的 `payload_schema_status` 均为 `proposed`。因此：
+- 事件名称可用于设计讨论和追踪，不应作为已冻结的外部兼容承诺。
+- 每个事件的 producer/consumer/scope/sensitivity/replay policy 需要领域 Owner 审核。
+- payload schema 必须定义 required fields、版本兼容、敏感字段和保留策略。
+- Event Envelope 的合法性不代表业务 payload 的语义已批准。
+
+### Event 与 Receipt 的语义区别
+
+| 事实 | 代表什么 | 不代表什么 |
+|---|---|---|
+| dialogue.message.committed | 消息已由 Conversation Core 提交 | Avatar 已显示、音频已播放 |
+| avatar.presentation.requested | Core 已请求表现 | Renderer 已接受或显示 |
+| avatar.presentation.receipt | Renderer 报告实际状态 | 用户已注意或理解 |
+| proactive.decision.created | 已有投递/抑制决策 | 内容已显示 |
+| proactive.delivery.completed | Delivery 按当前定义完成其投递动作 | 用户已读/已回复 |
+| device.pairing.revoked | Host 侧 Pairing 已撤销 | 离线 iPhone 缓存已立即清理 |
+| sync.cursor.advanced | 客户端已原子应用事件并推进 cursor | 所有设备都已同步 |
+| memory.item.forgotten | Tombstone/遗忘状态已提交 | 所有派生索引和离线缓存已清理完成 |
+
+需要跨多个消费者完成的清理/同步流程，应通过 Operation 和分阶段 Receipt 表达，不能只依赖一个领域事件名称。
+
