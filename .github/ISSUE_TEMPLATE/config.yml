@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/lgw2023/U-AETHERIA/security/advisories/new
+    about: Report security vulnerabilities privately. Do not open a public issue.
+  - name: Architecture and feature discussions
+    url: https://github.com/lgw2023/U-AETHERIA/discussions
+    about: Discuss proposals before opening large implementation pull requests.
