@@ -171,3 +171,34 @@
 | PRO-13 | APNs 请求成功但无客户端显示回执 | 只记提交/accepted，不记 displayed/read | MOD-12/MOD-15 |
 | SCH-02 | 系统睡眠错过多个周期任务 | 按有效期和日历规则处理，不堆积补发 | Scheduler |
 | SCH-03 | 时区/DST 变化 | 按 IANA timezone 和已选歧义策略计算，不静默漂移 | Scheduler |
+
+## Avatar 表现与资源生态设计验收
+
+以下为 Planned 设计验收；除已有历史验证证据外，不代表已在 macOS/iPhone 实机执行。
+
+| ID | 场景 | 预期 | 关联规格 |
+|---|---|---|---|
+| AV-06 | Persona 风格偏好与当前 Dialogue Intent 同时存在 | 表现风格受 Persona 调制，但当前意图可选择不同表现或静默 | Avatar State Mapping |
+| AV-07 | Emotion projection 缺失/过期 | 不推断强制表情；回退到行为状态/中性表现 | Emotion/Avatar Coordinator |
+| AV-08 | text-only 回合 | 不伪造 viseme/lip-sync 播放时间线 | Avatar Coordinator / Audio |
+| AV-09 | 用户点击 Stop/Still | 当前可停止动作取消；低优先级 idle 不自动恢复 | Avatar Interaction |
+| AV-10 | 用户拖动桌宠 | 识别为窗口拖动，不触发角色点击动作 | Avatar Interaction |
+| AV-11 | 用户关闭 Look-at | 不再更新注视目标；其他交互保持可用 | Avatar Interaction |
+| AV-12 | 用户点击 Live2D hit area | 仅产生语义 interaction ID，不自动增加关系或同意 | Avatar Interaction |
+| AV-13 | Motion 与 Expression 同时竞争 | 按 Coordinator 通道规则仲裁，回执准确 | Presentation Coordinator |
+| AV-14 | 旧 presentation_generation 回执迟到 | 丢弃，不覆盖当前角色/衣装 | Presentation Coordinator |
+| AV-15 | Renderer 进程崩溃 | Core/文字聊天继续；重启从当前 active binding 恢复 | Avatar / Host |
+| AV-16 | 资源缺少某个动作/表情 | 返回 unsupported 或静态 fallback，不阻断文字 | AVA-001 |
+| AV-17 | Reduce Motion 开启 | 静态姿态/低动态可用，辅助状态仍可读 | Avatar/UI |
+| AV-18 | iOS 进入后台/锁屏 | 停止非必要渲染和播放；不承诺持续动画 | iOS Avatar Experience |
+| AV-19 | iOS 离线换装 | 仅 pending_local；Mac Core receipt 前不显示权威应用成功 | Presentation Binding / Sync |
+| AV-20 | 新衣装加载失败 | 旧衣装继续显示，当前 binding 不改变 | Outfit Binding |
+| AV-21 | Preview/试穿未点击应用 | 只建立临时预览，不改变 Active Binding | Appearance Studio |
+| AV-22 | 资源包 hash/manifest/依赖不匹配 | 不激活，不覆盖当前资源 | Asset Pipeline |
+| AV-23 | 资源许可不覆盖当前渠道 | 禁止安装/预览/导出对应受限内容 | Asset Policy |
+| AV-24 | 已被角色引用的资源卸载 | 要求先替换/解除引用，避免悬空绑定 | Asset Manager |
+| AV-25 | 无权利证明的社区资源 | 不进入官方托管/发行包 | Community Asset Policy |
+| AV-26 | 成人资源在 iOS App Store/TestFlight 构建 | 不出现入口、远程解锁或资源注入路径 | ADR-0027 |
+| AV-27 | 角色换装后重启 | 恢复最后一次成功首帧确认的衣装和稳定 character_id | AVA-001 |
+| AV-28 | 多套衣装支持能力不同 | 同一语义动作按 manifest 适配；缺失能力不误报成功 | Capability Manifest |
+| AV-29 | 用户停用自动表情/触摸反馈 | 对应表现停止；文字、记忆和角色身份不受影响 | Avatar UX |
