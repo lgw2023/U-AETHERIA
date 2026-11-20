@@ -39,3 +39,8 @@ Core 验证事件来源、主体、scope、重复结算、事件是否已撤回/
 ## 6. 验收
 
 同事件重放不重复结算；跨 Actor/Character/scope 不串线；关系变化可追溯；用户纠正优先；撤回同意不受关系值影响；成人边界独立于亲密维度；关系数值不参与权限判定。
+
+
+## 领域深化
+
+关系主体、候选维度语义和禁止归因见 [Relationship Domain Model](relationship-domain-model.md)；产品体验见 [Relationship Experience Policy](../product/relationship-experience-policy.md)。
