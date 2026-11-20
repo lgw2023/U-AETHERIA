@@ -6,11 +6,11 @@
 |---|---|---|---|---|---|---|
 | ID-001 | 创建/编辑/复制/归档角色 | POST/GET/PATCH /characters | identity.character.created/updated | characters, persona_versions | Character Studio | ID-01..03 |
 | DIA-001 | 文字聊天与历史 | POST/GET /characters/{id}/turns | dialogue.turn.accepted, dialogue.message.committed | conversations, turns, messages, deliveries | macOS/iOS Chat | API-01/02, UI-03 |
-| DIA-002 | 插话、取消、失败恢复 | turn cancel operation（端点待补齐） | dialogue.turn.interrupted, agent.tool.status_changed | turns, operations, deliveries | DialogueTimeline | OPS-01 |
+| DIA-002 | 插话、取消、失败恢复 | POST /characters/{id}/turns/{turn_id}/cancel | dialogue.turn.interrupted, agent.tool.status_changed | turns, operations, deliveries | DialogueTimeline | OPS-01 |
 | MEM-001 | 提取、检索、证据查看 | GET /memories, GET /memories/{id} | memory.candidate.created, memory.item.committed | memory_items, memory_evidence | Memory Center | MEM-01 |
 | MEM-002 | 纠正、遗忘、删除 | PATCH /memories/{id}, POST /forget | memory.item.corrected, memory.item.forgotten | memory_items, tombstones | Memory Center | MEM-02/03, REL-02 |
-| PER-001 | 前台应用/空闲观察 | Capability/permission APIs；观察写入内部 API 待定义 | perception.observation.created | perception_observations, permissions | Permission Center | PRC-01/02 |
-| PER-002 | 用户授权屏幕理解 | 屏幕采集/处理命令 API 待定义 | perception.observation.created | resource refs, permissions | Permission Center | PRC-01 |
+| PER-001 | 前台应用/空闲观察 | Capability/permission APIs；Perception Core IPC command | perception.observation.created | perception_observations, permissions | Permission Center | PRC-01/02 |
+| PER-002 | 用户授权屏幕理解 | Perception Core IPC command（用户授权后） | perception.observation.created | resource refs, permissions | Permission Center | PRC-01 |
 | PRO-001 | 主动决策、勿扰、冷却、去重 | GET/PUT proactive-settings | proactive.decision.created, proactive.delivery.completed | scheduled_tasks, deliveries | Proactive Settings/Toast | PRO-01/02, SCH-01 |
 | AVA-001 | Live2D、动作、表情、衣装 | PUT avatar/presentation | avatar.presentation.requested/receipt | asset_packages, character_presentations | AvatarStage/OutfitSelector | AV-01..03 |
 | DEV-001 | iPhone 配对、撤销、离线缓存 | pairing challenges, pairings, /events | device.pairing.activated/revoked, sync.cursor.advanced | devices, installations, pairings, cursors | Device Settings | DEV-01/02 |
@@ -24,7 +24,7 @@
 2. PER-001/PER-002 的权限和 capability 可读取，但观察命令/上传摘要的 API operation 尚未定义。
 3. VOI-001 仍为 P1 Proposed；音频事件未进入 Event Registry，不能把音频体验视为首发承诺。
 4. EXT-001 为 P2 Proposed；SDK 文档是未来设计，不应在首发 UI 中显示为可用能力。
-5. Asset 管理只有列表/展示端点，安装、校验、卸载和授权撤回的 API 仍待定义。
+5. Asset 管理仅对客户端提供资源列表和表现选择；安装/禁用/卸载通过本地 Asset Manager IPC 命令，命令注册表已建立，具体安装 UI/API 状态仍待实现。
 6. 关系事件有历史读取端点，但用户可见的 relationship dimension 枚举和更新策略尚需领域规格。
 7. iOS 端离线草稿、同步 cursor 和 tombstone 清理需要有可验证的客户端缓存契约。
 
