@@ -43,3 +43,8 @@ GET memories、GET memory detail、PATCH correction、POST forget、GET operatio
 ## 验收
 
 覆盖主体过滤、证据权限、纠正并发、遗忘后检索重建、DSH 旧 session 失效、部分失败提示、重复操作幂等和删除回执。
+
+
+## 领域规则
+
+记忆分类、主体/有效时间、证据、冲突和检索顺序见 [Memory Domain Model](../../backend/memory-domain-model.md) 与 [Memory Extraction & Retrieval Policy](../../backend/memory-extraction-and-retrieval-policy.md)。
