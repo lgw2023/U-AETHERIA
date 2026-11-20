@@ -85,3 +85,34 @@ sequenceDiagram
 ## 6. 工具取消与未知状态
 
 取消请求发给 DSH 后，Core 记录 cancel_requested。只有 DSH 确认取消才变为 cancelled；如果连接中断则为 unknown，恢复后查询原 tool_call_id。不得创建新的工具调用来“重试”一个状态未知的副作用。
+
+## 7. 角色认知与成长闭环
+
+```mermaid
+sequenceDiagram
+  participant Source as Conversation / Authorized Perception
+  participant Core as Companion Core
+  participant Exp as Experience / Evidence
+  participant Mem as Memory Service
+  participant Reflect as Reflection / Personality
+  participant Rel as Relationship / Emotion / Goal
+  participant Ctx as Context Orchestrator
+  participant DSH as DSH Runtime
+  participant UI as UI / Avatar / Delivery
+  Source->>Core: committed interaction / authorized observation
+  Core->>Exp: record event, actor, subject, scope, time
+  Exp->>Mem: eligible evidence references
+  Mem->>Mem: candidate validation / conflict / dedupe
+  Mem-->>Core: committed memory projection or no-op
+  Core->>Reflect: request reflection from valid evidence
+  Reflect-->>Core: persona / relationship / goal candidates
+  Core->>Core: validate versions, policy, user edits and boundaries
+  Core-->>Reflect: commit / reject / stale
+  Core->>Ctx: request current scoped context
+  Ctx->>DSH: versioned minimal context snapshot
+  DSH-->>Core: response and proposed actions
+  Core->>UI: validated response / semantic presentation intent
+  UI-->>Core: actual display / playback receipts
+```
+
+该流程不是每次互动都必须经过所有成长模块。Memory、Personality、Relationship、Emotion 和 Goal 可独立选择 no-op；只有确有证据和产品价值时才更新。DSH 输出仍是候选/执行结果，不直接提交人格、关系或记忆。
