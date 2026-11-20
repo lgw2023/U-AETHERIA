@@ -145,3 +145,29 @@ sequenceDiagram
 ```
 
 观察被接受不代表必须生成主动消息；Trigger 也不代表必须投递。任何阶段都可静默或抑制。撤权后旧 permission_version 的观察、候选和迟到回执不得继续推进新投递。
+
+## 9. Avatar 表现意图与 Renderer 回执
+
+```mermaid
+sequenceDiagram
+  participant Core as Companion Core
+  participant Coord as Presentation Coordinator
+  participant Assets as Asset Manager
+  participant Renderer as Avatar Renderer
+  participant Audio as Playback Service
+  participant UI as Pet Window / iPhone
+  Core->>Coord: semantic state + dialogue intent + user preferences
+  Coord->>Assets: query active binding + capability manifest
+  Assets-->>Coord: package/outfit/mapping + supported capabilities
+  Coord->>Coord: arbitrate channels + generation + expiry
+  Coord->>Renderer: PresentationIntent
+  Renderer-->>Coord: accepted / unsupported / failed
+  Renderer-->>Coord: started / completed receipt
+  Audio-->>Coord: playback progress + playback_id (when Voice enabled)
+  Coord->>Renderer: generation-matched lip-sync cues
+  UI->>Coord: user stop / still / interaction intent
+  Coord->>Renderer: interrupt / cancel old commands
+  Renderer-->>Coord: interrupted / stopped receipt
+```
+
+Renderer 仅消费语义意图与资源能力，不读取 Memory/Relationship 正文，也不写回认知状态。用户停止、安全策略或 generation 变化使旧命令失效；Voice 未启用时不产生伪造 lip-sync cue。
