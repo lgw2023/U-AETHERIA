@@ -10,6 +10,8 @@ Companion Core 是首版单一权威业务进程。领域模块通过应用服�
 - [Experience 与 Memory 生命周期](../specifications/experience-memory-lifecycle.md)
 - [人格演化引擎](personality-evolution-engine.md)
 - [关系状态引擎](relationship-engine.md)
+- [目标与自主性引擎](goal-autonomy-engine.md)
+- [陪伴状态与上下文投影](companion-state-projections.md)
 - [macOS 感知策略](perception-policy.md)
 - [主动行为决策策略](proactive-decision-policy.md)
 - [DSH Adapter](dsh-adapter.md)
