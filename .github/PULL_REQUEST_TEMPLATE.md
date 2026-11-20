@@ -1,0 +1,41 @@
+## Summary
+
+Describe the change and its user impact.
+
+## Related issue / ADR
+
+- Issue:
+- ADR:
+
+## Change type
+
+- [ ] Bug fix
+- [ ] Feature
+- [ ] Documentation
+- [ ] API / protocol
+- [ ] Database migration
+- [ ] Security
+- [ ] Release / operations
+
+## Validation
+
+- [ ] Tests added or updated
+- [ ] Contract/schema validation
+- [ ] macOS validation
+- [ ] iOS validation
+- [ ] Migration and rollback reviewed
+- [ ] Documentation updated
+
+## Compatibility and privacy
+
+- API/schema compatibility impact:
+- Data migration / rollback:
+- Permissions and data scope:
+- Third-party dependencies/assets and licenses:
+- Diagnostic/logging impact:
+
+## Checklist
+
+- [ ] No secrets, private user data or unlicensed assets included
+- [ ] No unsupported platform behavior claimed
+- [ ] ADR updated or linked where required
