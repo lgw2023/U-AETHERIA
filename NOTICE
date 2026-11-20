@@ -1,0 +1,7 @@
+U-AETHERIA
+
+This NOTICE file is reserved for attribution notices required by third-party components distributed with U-AETHERIA.
+
+The presence of the project's Apache-2.0 LICENSE does not relicense third-party dependencies, SDKs, fonts, models, voices, character assets or other media. Their applicable license and attribution notices must be retained separately.
+
+Before each public release, maintainers must regenerate and review the third-party attribution inventory and update this file where required. No third-party component should be assumed to require no notice merely because this file is currently concise.
