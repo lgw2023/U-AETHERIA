@@ -77,7 +77,11 @@ paths:
         - $ref: "#/components/parameters/PairingId"
         - $ref: "#/components/parameters/RequestId"
       responses:
-        "200": { description: Pairing revoked }
+        "200":
+          description: Pairing revoked
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PairingStatus" }
         "404": { $ref: "#/components/responses/NotFound" }
   /characters:
     post:
@@ -260,7 +264,11 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        "202": { description: Forget operation accepted for processing }
+        "202":
+          description: Forget operation accepted for processing
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operation" }
         "404": { $ref: "#/components/responses/NotFound" }
   /characters/{character_id}/relationship:
     get:
@@ -668,19 +676,19 @@ components:
   responses:
     NotFound:
       description: Resource not found in the caller's visible scope
-            content:
-              application/json:
-                schema: { $ref: '#/components/schemas/ErrorResponse' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     Forbidden:
       description: Operation not authorized
-            content:
-              application/json:
-                schema: { $ref: '#/components/schemas/ErrorResponse' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     Conflict:
       description: Version or idempotency conflict
-            content:
-              application/json:
-                schema: { $ref: '#/components/schemas/ErrorResponse' }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
   schemas:
     Meta:
       type: object
