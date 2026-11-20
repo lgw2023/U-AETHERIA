@@ -307,7 +307,11 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
-        '200': { description: Current persona and version }
+        '200':
+          description: Current persona and version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonaVersion' }
     patch:
       tags: [Characters]
       summary: Apply a user-authored persona change
@@ -329,7 +333,11 @@ paths:
                 changes: { $ref: "#/components/schemas/PersonaPatch" }
                 reason: { type: string }
       responses:
-        '200': { description: New persona version created }
+        '200':
+          description: New persona version created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PersonaVersion' }
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/persona/versions:
     get:
@@ -338,7 +346,17 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
-        '200': { description: Persona version history }
+        '200':
+          description: Persona version history
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/PersonaVersion' }
   /characters/{character_id}/persona/rollback:
     post:
       tags: [Characters]
@@ -373,7 +391,11 @@ paths:
           in: query
           schema: { type: string }
       responses:
-        '200': { description: Experience page }
+        '200':
+          description: Experience page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExperiencePage' }
   /characters/{character_id}/emotion:
     get:
       tags: [Characters]
@@ -381,7 +403,11 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
-        '200': { description: Current transient state and updated_at }
+        '200':
+          description: Current transient state and updated_at
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmotionState' }
   /characters/{character_id}/memories/{memory_id}:
     get:
       tags: [Memories]
@@ -393,7 +419,11 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Memory and provenance }
+        '200':
+          description: Memory and provenance
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryDetail' }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
       tags: [Memories]
@@ -432,7 +462,11 @@ paths:
           in: query
           schema: { type: string }
       responses:
-        '200': { description: Relationship event page }
+        '200':
+          description: Relationship event page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RelationshipEventPage' }
   /characters/{character_id}/avatar/presentation:
     put:
       tags: [Characters]
@@ -456,7 +490,11 @@ paths:
                 outfit_id: { type: string }
                 expected_version: { type: integer }
       responses:
-        '202': { description: Presentation change requested; renderer receipt pending }
+        '202':
+          description: Presentation change requested; renderer receipt pending
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Operation' }
         '409': { $ref: '#/components/responses/Conflict' }
   /devices/pairing-challenges/{challenge_id}/redeem:
     post:
@@ -489,7 +527,11 @@ paths:
       parameters:
         - $ref: '#/components/parameters/PairingId'
       responses:
-        '200': { description: Pairing status }
+        '200':
+          description: Pairing status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PairingStatus' }
         '404': { $ref: '#/components/responses/NotFound' }
   /operations/{operation_id}:
     get:
@@ -501,20 +543,32 @@ paths:
           required: true
           schema: { type: string }
       responses:
-        '200': { description: Operation status }
+        '200':
+          description: Operation status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Operation' }
         '404': { $ref: '#/components/responses/NotFound' }
   /system/health:
     get:
       tags: [Meta]
       summary: Read component health states
       responses:
-        '200': { description: Component health summary }
+        '200':
+          description: Component health summary
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HealthSummary' }
   /system/capabilities:
     get:
       tags: [Meta]
       summary: Read available platform capabilities and authorization state
       responses:
-        '200': { description: Capability matrix for this host }
+        '200':
+          description: Capability matrix for this host
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CapabilityReport' }
   /characters/{character_id}/proactive-settings:
     get:
       tags: [Characters]
@@ -522,7 +576,11 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
-        '200': { description: Proactive preferences }
+        '200':
+          description: Proactive preferences
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProactiveSettings' }
     put:
       tags: [Characters]
       summary: Update proactive interaction preferences
@@ -547,7 +605,11 @@ paths:
                   items: { type: string, enum: [visual_only, text, voice, reminder] }
                 cooldown_seconds: { type: integer, minimum: 0 }
       responses:
-        '200': { description: Preferences updated }
+        '200':
+          description: Preferences updated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProactiveSettings' }
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/permissions:
     get:
@@ -556,19 +618,31 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CharacterId'
       responses:
-        '200': { description: Permission state and version }
+        '200':
+          description: Permission state and version
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PermissionPage' }
   /assets:
     get:
       tags: [Meta]
       summary: List locally installed and compatible asset packages
       responses:
-        '200': { description: Asset package list }
+        '200':
+          description: Asset package list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetPage' }
   /system/config:
     get:
       tags: [Meta]
       summary: Read non-secret effective configuration
       responses:
-        '200': { description: Effective configuration without credentials }
+        '200':
+          description: Effective configuration without credentials
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EffectiveConfig' }
 components:
   securitySchemes:
     pairedDeviceBearer:
@@ -735,6 +809,231 @@ components:
           type: array
           uniqueItems: true
           items: { type: integer, minimum: 1, maximum: 7 }
+    Operation:
+      type: object
+      additionalProperties: false
+      required: [operation_id, status, created_at, updated_at]
+      properties:
+        operation_id: { type: string }
+        status: { type: string, enum: [accepted, running, completed, failed, unknown, cancelled] }
+        result_resource_type: { type: string }
+        result_resource_id: { type: string }
+        error_code: { type: string }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+        completed_at: { type: string, format: date-time }
+    PersonaVersion:
+      type: object
+      additionalProperties: false
+      required: [character_id, version, persona, change_source, created_at]
+      properties:
+        character_id: { type: string }
+        version: { type: integer, minimum: 1 }
+        parent_version: { type: integer, minimum: 1 }
+        persona: { $ref: '#/components/schemas/Persona' }
+        change_source: { type: string, enum: [initial, user_edit, reflection, rollback, import] }
+        evidence_refs:
+          type: array
+          items: { type: string }
+        created_at: { type: string, format: date-time }
+    Experience:
+      type: object
+      additionalProperties: false
+      required: [experience_id, summary, participants, created_at, visibility_scope]
+      properties:
+        experience_id: { type: string }
+        summary: { type: string, maxLength: 2000 }
+        participants:
+          type: array
+          items: { type: string }
+        occurred_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+        visibility_scope: { type: string }
+        evidence_refs:
+          type: array
+          items: { type: string }
+    ExperiencePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/Experience' }
+        next_cursor: { type: string }
+    EmotionState:
+      type: object
+      additionalProperties: false
+      required: [state, updated_at]
+      properties:
+        state:
+          type: object
+          additionalProperties: { type: number }
+        updated_at: { type: string, format: date-time }
+        expires_at: { type: string, format: date-time }
+    MemoryDetail:
+      type: object
+      additionalProperties: false
+      required: [memory_id, memory_type, content, version, visibility_scope, evidence]
+      properties:
+        memory_id: { type: string }
+        memory_type: { type: string, enum: [recent, summary, fact, reflection, model] }
+        content: { type: string }
+        version: { type: integer, minimum: 1 }
+        visibility_scope: { type: string }
+        occurred_at: { type: string, format: date-time }
+        evidence:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [source_type, source_id, evidence_role]
+            properties:
+              source_type: { type: string }
+              source_id: { type: string }
+              evidence_role: { type: string }
+    RelationshipEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, dimension, source_event_id, created_at]
+      properties:
+        event_id: { type: string }
+        dimension: { type: string }
+        previous_value: { type: number, minimum: 0, maximum: 100 }
+        current_value: { type: number, minimum: 0, maximum: 100 }
+        source_event_id: { type: string }
+        reason: { type: string }
+        created_at: { type: string, format: date-time }
+    RelationshipEventPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/RelationshipEvent' }
+        next_cursor: { type: string }
+    HealthSummary:
+      type: object
+      additionalProperties: false
+      required: [overall_status, components, checked_at]
+      properties:
+        overall_status: { type: string, enum: [healthy, degraded, unavailable] }
+        components:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [component, status]
+            properties:
+              component: { type: string }
+              status: { type: string, enum: [healthy, degraded, unavailable, disabled] }
+              reason_code: { type: string }
+        checked_at: { type: string, format: date-time }
+    CapabilityReport:
+      type: object
+      additionalProperties: false
+      required: [server_instance_id, capabilities]
+      properties:
+        server_instance_id: { type: string }
+        capabilities:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, status]
+            properties:
+              name: { type: string }
+              status: { type: string, enum: [available, not_authorized, unsupported, temporarily_unavailable, degraded] }
+              reason_code: { type: string }
+    ProactiveSettings:
+      type: object
+      additionalProperties: false
+      required: [enabled, allowed_channels, cooldown_seconds, version]
+      properties:
+        enabled: { type: boolean }
+        do_not_disturb: { $ref: '#/components/schemas/DoNotDisturb' }
+        allowed_channels:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [visual_only, text, voice, reminder] }
+        cooldown_seconds: { type: integer, minimum: 0, maximum: 86400 }
+        version: { type: integer, minimum: 1 }
+    PermissionGrant:
+      type: object
+      additionalProperties: false
+      required: [permission_id, purpose, status, version]
+      properties:
+        permission_id: { type: string }
+        purpose: { type: string }
+        recipient: { type: string }
+        status: { type: string, enum: [unknown, granted, denied, revoked, expired] }
+        version: { type: integer, minimum: 0 }
+        expires_at: { type: string, format: date-time }
+    PermissionPage:
+      type: object
+      additionalProperties: false
+      required: [version, items]
+      properties:
+        version: { type: integer, minimum: 0 }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PermissionGrant' }
+    AssetPackage:
+      type: object
+      additionalProperties: false
+      required: [package_id, version, install_state]
+      properties:
+        package_id: { type: string }
+        version: { type: string }
+        install_state: { type: string, enum: [validating, staged, installed, disabled, failed] }
+        content_rating: { type: string }
+        license_spdx: { type: string }
+    AssetPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/AssetPackage' }
+    PairingStatus:
+      type: object
+      additionalProperties: false
+      required: [pairing_id, status, device_id]
+      properties:
+        pairing_id: { type: string }
+        status: { type: string, enum: [pending_approval, active, revoked, expired] }
+        device_id: { type: string }
+        capabilities:
+          type: array
+          items: { type: string }
+    EffectiveConfig:
+      type: object
+      additionalProperties: false
+      properties:
+        locale: { type: string }
+        theme: { type: string }
+        log_level: { type: string }
+        provider_ids:
+          type: array
+          items: { type: string }
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, request_id, retryable]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        request_id: { type: string }
+        retryable: { type: boolean }
+        details: { type: object }
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error: { $ref: '#/components/schemas/Error' }
     MemorySummary:
       type: object
       required: [memory_id, memory_type, summary, version]
