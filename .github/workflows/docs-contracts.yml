@@ -32,6 +32,7 @@ on:
       - "docs/specifications/**"
       - "docs/quality/**"
       - "docs/ui-ux/**"
+      - "docs/architecture/**"
       - "scripts/**"
       - ".github/workflows/docs-contracts.yml"
 
