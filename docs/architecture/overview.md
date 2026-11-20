@@ -87,6 +87,6 @@ SQLite 是 Mac Core 的本地业务权威数据源。iPhone 只保存最小化�
 
 ## 7. 全局模块蓝图
 
-本总览中的逻辑模块表是快速摘要。完整模块命名、分层、权威职责和首发范围以[全局模块地图](system-module-map.md)为准；模块 Accountable/Responsible 分工以[模块职责矩阵](module-responsibility-matrix.md)为准；依赖方向和禁止依赖以[模块依赖关系图](module-dependency-map.md)为准。
+本总览中的逻辑模块表是快速摘要。完整模块命名、分层、权威职责和首发范围以[全局模块地图](system-module-map.md)为准；模块 Accountable/Responsible 分工以[模块职责矩阵](module-responsibility-matrix.md)为准；依赖方向和禁止依赖以[模块依赖关系图](module-dependency-map.md)为准；现有规格覆盖情况以[模块规格索引](module-spec-index.md)为准。
 
 后续新增或拆分模块必须使用[模块规格模板](module-spec-template.md)，同时更新 Feature Traceability、ADR 和验收矩阵。逻辑模块不自动成为独立进程；进程拆分必须由平台能力、权限隔离或故障隔离需求支持，并经 ADR/Spike 评审。
