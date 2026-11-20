@@ -15,7 +15,8 @@ Character model、Outfit、Motion、Expression、Voice、Portrait、Background�
 - runtime/platform compatibility
 - dependencies
 - license_spdx、license_text_ref、rights_evidence
-- content_rating、adult_content、depicts_real_person
+- content_rating、adult_content、minimum_age、depicts_real_person、voice_likeness_claim
+- rights_evidence、moderation_status、report_contact
 - distribution_targets
 - attribution / NOTICE requirements
 
@@ -39,6 +40,10 @@ Select → Preview Metadata → Validate Manifest → Validate Path/Size/Hash �
 
 macOS、iOS、TestFlight 和社区资源目录分别执行 capability/content policy。App Store 构建不能通过远程开关启用不符合渠道要求的内容。用户本地导入不等于允许再分发。
 
-## 7. 验收
+## 7. 渠道策略与成人资源
+
+资源包安装、搜索、推荐、预览、导出和分享均需检查 distribution_targets 与当前发行渠道 capability policy。成人资源默认关闭；macOS 资格与用户设置单独检查。iOS App Store/TestFlight 不得通过隐藏开关或远程配置开放不符合渠道要求的内容。成人资源必须有适用的年龄分级、权利证明和审核状态；真人肖像/声音须有明确授权证据。用户本地导入不等于官方收录或再分发许可。详细规则见 [ADR-0027](../decisions/0027-distribution-and-content-policy.md) 与 [成人内容和同意机制](../product/adult-content-and-consent.md)。
+
+## 8. 验收
 
 测试路径穿越、超大文件、错误哈希、恶意压缩、缺失许可、平台不兼容、加载失败、资源更新中断、引用删除、导出/导入和渠道策略阻断。
