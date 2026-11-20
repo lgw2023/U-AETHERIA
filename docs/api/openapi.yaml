@@ -98,7 +98,7 @@ paths:
               required: [display_name, persona]
               properties:
                 display_name: { type: string, minLength: 1, maxLength: 120 }
-                persona: { type: object, additionalProperties: true }
+                persona: { $ref: "#/components/schemas/Persona" }
                 avatar_package_id: { type: string }
       responses:
         '201': { description: Character created }
@@ -214,7 +214,7 @@ paths:
                   status: { type: string }
                   messages:
                     type: array
-                    items: { type: object, additionalProperties: true }
+                    items: { $ref: "#/components/schemas/Message" }
   /characters/{character_id}/memories:
     get:
       tags: [Memories]
@@ -274,8 +274,7 @@ paths:
           content:
             application/json:
               schema:
-                type: object
-                additionalProperties: true
+                $ref: "#/components/schemas/RelationshipSummary"
   /events:
     get:
       tags: [Events]
@@ -327,7 +326,7 @@ paths:
               type: object
               required: [changes]
               properties:
-                changes: { type: object, additionalProperties: true }
+                changes: { $ref: "#/components/schemas/PersonaPatch" }
                 reason: { type: string }
       responses:
         '200': { description: New persona version created }
@@ -542,7 +541,7 @@ paths:
               type: object
               properties:
                 enabled: { type: boolean }
-                do_not_disturb: { type: object, additionalProperties: true }
+                do_not_disturb: { $ref: "#/components/schemas/DoNotDisturb" }
                 allowed_channels:
                   type: array
                   items: { type: string, enum: [visual_only, text, voice, reminder] }
@@ -627,6 +626,115 @@ components:
         persona_version: { type: integer }
         avatar_package_id: { type: string }
         updated_at: { type: string, format: date-time }
+    Persona:
+      type: object
+      additionalProperties: false
+      required: [core_traits, mutable_traits, communication_style]
+      properties:
+        core_traits:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 160 }
+        mutable_traits:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [trait, value, stability]
+            properties:
+              trait: { type: string, minLength: 1, maxLength: 80 }
+              value: { type: string, maxLength: 500 }
+              stability: { type: string, enum: [slow, moderate, dynamic] }
+        communication_style:
+          type: object
+          additionalProperties: false
+          properties:
+            tone: { type: string, maxLength: 120 }
+            language: { type: string, maxLength: 32 }
+            preferences:
+              type: array
+              items: { type: string, maxLength: 160 }
+        boundaries:
+          type: array
+          items: { type: string, maxLength: 240 }
+        interests:
+          type: array
+          items: { type: string, maxLength: 120 }
+    PersonaPatch:
+      type: object
+      additionalProperties: false
+      properties:
+        core_traits:
+          type: array
+          items: { type: string, maxLength: 160 }
+        mutable_traits:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [trait, value, stability]
+            properties:
+              trait: { type: string }
+              value: { type: string }
+              stability: { type: string, enum: [slow, moderate, dynamic] }
+        communication_style:
+          type: object
+          additionalProperties: false
+          properties:
+            tone: { type: string }
+            language: { type: string }
+            preferences:
+              type: array
+              items: { type: string }
+        boundaries:
+          type: array
+          items: { type: string }
+        interests:
+          type: array
+          items: { type: string }
+    Message:
+      type: object
+      additionalProperties: false
+      required: [message_id, actor_id, role, content_status, sequence_no, created_at]
+      properties:
+        message_id: { type: string }
+        actor_id: { type: string }
+        role: { type: string, enum: [user, assistant, tool, system] }
+        content: { type: string }
+        content_status: { type: string, enum: [streaming, committed, interrupted, failed] }
+        sequence_no: { type: integer, minimum: 0 }
+        created_at: { type: string, format: date-time }
+        visibility_scope: { type: string }
+    RelationshipSummary:
+      type: object
+      additionalProperties: false
+      required: [relationship_id, subject_actor_id, dimensions, version, updated_at]
+      properties:
+        relationship_id: { type: string }
+        subject_actor_id: { type: string }
+        dimensions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [dimension, value, updated_at]
+            properties:
+              dimension: { type: string }
+              value: { type: number, minimum: 0, maximum: 100 }
+              updated_at: { type: string, format: date-time }
+        version: { type: integer, minimum: 1 }
+        updated_at: { type: string, format: date-time }
+    DoNotDisturb:
+      type: object
+      additionalProperties: false
+      properties:
+        enabled: { type: boolean }
+        start_local: { type: string, pattern: "^[0-2][0-9]:[0-5][0-9]$" }
+        end_local: { type: string, pattern: "^[0-2][0-9]:[0-5][0-9]$" }
+        timezone_id: { type: string }
+        days_of_week:
+          type: array
+          uniqueItems: true
+          items: { type: integer, minimum: 1, maximum: 7 }
     MemorySummary:
       type: object
       required: [memory_id, memory_type, summary, version]
