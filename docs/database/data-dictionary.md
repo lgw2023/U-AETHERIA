@@ -81,3 +81,16 @@
 | ContextManifest | context_id、turn_id、source_versions、permission_version、included_refs、excluded_reasons、provider_recipient、generation | Context Orchestrator | 记录实际注入内容版本；不得保存不必要的完整 Prompt |
 
 这些字段仅为跨模块逻辑模型建议。正式表名、外键、索引、保留期和迁移策略需在后续数据库设计评审中确定。
+
+## 感知与主动行为领域对象补充（逻辑模型，非生产 Schema）
+
+| 对象 | 建议核心字段 | 权威写入者 | 关键约束 |
+|---|---|---|---|
+| Observation | observation_id、source_provider、source_type、observed_at、received_at、expires_at、scope、data_category、permission_version、minimal_payload_ref | Perception/Core | L1/L2/L3 分级；敏感内容不进入通用 Event Bus |
+| ObservationReceipt | observation_id、stage、status、recipient、processed_at、cleanup_status | Perception/Policy | 区分采集、外发、保存、记忆提取和清理结果 |
+| Trigger | trigger_id、trigger_type、source_event_id、dedupe_key、scope、created_at、due_at、expires_at、permission_version | Scheduler/Proactive | Trigger 是评估信号，不是投递命令 |
+| ProactiveDecision | decision_id、trigger_id、action、reason_code、policy_version、evaluated_at | Proactive Core | 记录 allow/suppress/defer/no-op 的依据 |
+| Delivery | delivery_id、decision_id、channel、status、created_at、displayed_at、played_at、receipt_ref | Delivery Core | accepted/displayed/played/dismissed/expired/failed/unknown 分离 |
+| SchedulerTask | task_id、task_type、due_at_utc、timezone_id、expires_at、idempotency_key、status | Scheduler | 绝对时间与日历时区分开；睡眠恢复不补发过期任务 |
+
+以上为逻辑字段建议。Observation 的原始媒体保留、Scheduler 任务期限、Trigger/Decision 枚举和 Delivery Receipt 的最终结构需后续契约评审。
