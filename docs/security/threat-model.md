@@ -36,6 +36,10 @@
 提供本地“停止感知”“停止主动发言”“撤销配对”“禁用插件”“导出诊断”入口。疑似凭据泄露时，撤销对应 Provider/DSH 凭据并记录受影响时间范围。诊断包由用户预览和确认后导出。删除与撤回按 ADR-0011 执行。
 
 
+## 统一安全架构与能力策略
+
+信任区、跨边界数据流门禁见 [Security Architecture & Trust Boundaries](security-architecture-and-trust-boundaries.md)。DSH 工具/插件能力和副作用分级见 [Tool & Plugin Capability Policy](tool-and-plugin-capability-policy.md)。
+
 ## 统一身份与密钥契约
 
 身份认证、Pairing、Authorization、Consent、OS Permission 和 Distribution Policy 的层次，以及权限撤回竞态、Secret Store 和审计字段，见 [Identity, Permission & Secret Handling Contract](identity-permission-and-secret-contract.md)。该规格仍为 Proposed，不代表 TLS/密钥协商协议已选定。
