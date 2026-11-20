@@ -58,13 +58,14 @@
 
 ## 架构与工程文档
 
-- [架构总览](../architecture/overview.md) · [状态机](../architecture/state-machines.md) · [时序图](../architecture/sequence-diagrams.md) · [故障模型](../architecture/failure-model.md) · [模块边界](../architecture/module-boundaries.md) · [进程生命周期](../architecture/lifecycle.md)
+- [架构总览](../architecture/overview.md) · [系统模块地图](../architecture/system-module-map.md) · [模块职责矩阵](../architecture/module-responsibility-matrix.md) · [模块依赖图](../architecture/module-dependency-map.md) · [模块规格模板](../architecture/module-spec-template.md)
+- [状态机](../architecture/state-machines.md) · [时序图](../architecture/sequence-diagrams.md) · [故障模型](../architecture/failure-model.md) · [模块边界](../architecture/module-boundaries.md) · [进程生命周期](../architecture/lifecycle.md)
 - [产品规格](../product/README.md) · [UI/UX](../ui-ux/README.md) · [前端](../frontend/README.md) · [后端](../backend/README.md) · [开发者指南](../development/README.md)
 - [工程规格](../specifications/README.md)：NFR、事件目录、IPC、Extension SDK、Live2D、音频、资源流水线。
 - [契约一致性审计](../quality/contract-audit.md) · [技术 Spike 计划](../spikes/README.md)
 - [平台工程](../platforms/README.md) · [API 契约](../api/README.md) · [数据库](../database/README.md)
 - [部署与运维](../operations/README.md) · [交付与 CI/CD](../delivery/ci-cd.md) · [版本与发行管理](../delivery/release-management.md)
-- [测试策略](../testing/README.md) · [AI 回归计划](../quality/ai-regression.md) · [实施路线](../implementation/roadmap.md) · [验收矩阵](../implementation/acceptance-matrix.md) · [待决事项](../implementation/open-decisions.md)
+- [测试策略](../testing/README.md) · [AI 回归计划](../quality/ai-regression.md) · [文档建设路线](../implementation/documentation-roadmap.md) · [未来实施路线](../implementation/roadmap.md) · [验收矩阵](../implementation/acceptance-matrix.md) · [待决事项](../implementation/open-decisions.md)
 - [隐私](../privacy/README.md) · [安全威胁模型](../security/threat-model.md) · [上游复用矩阵](../references/upstream-matrix.md)
 - [社区治理](../community/README.md) · [社区运营](../community/operations.md) · [ADR 证据索引](../evidence/README.md)
 
