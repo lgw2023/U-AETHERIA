@@ -162,3 +162,17 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 - WP-11 静态审计和 35 项 Planned 数据库/同步验收。
 
 退出：唯一 baseline schema 和编号 migration 序列获批；所有 owner-scoped 表有复合约束；Inbox/Outbox/Idempotency/Operation/Tombstone/Sync Cursor 的物理模型无重复权威；离线缓存加密与撤销策略经过安全评审；升级/恢复和跨设备冲突有可执行测试证据。
+
+
+### WP-12 安全、隐私与运维体系深化（本轮）
+
+交付：
+- Security Architecture & Trust Boundaries：进程/模块/外部服务信任区和数据流安全门禁；
+- DSH Tool & Plugin Capability Policy：能力最小化、工具审批、Prompt Injection 和副作用分级；
+- Provider Processing Register：外部接收方、数据类别、用途、区域、保留条款和用户控制；
+- Backup Encryption & Recovery Policy：备份分类、加密要求、隔离恢复和 RPO/RTO 演练；
+- Release Security & Privacy Gates：macOS/iOS 构建、签名、隐私声明、资源许可和供应链门禁；
+- Security Incident Response Runbook 与 SEC/OPS 验收矩阵；
+- 与 ADR-0011/0015/0024/0027、Privacy Inventory、Operations 和 Release Checklist 对齐。
+
+退出：实际 Provider 名单与数据流可核验；进程和工具权限边界可测试；设备密钥/缓存加密方案获批；备份加密与恢复密钥可验证；RPO/RTO 由 Founder 确认并通过演练；macOS/iOS 发布证据包完整；安全响应责任人与私密披露渠道明确。当前文档新增不代表这些退出条件已达成。
