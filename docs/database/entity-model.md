@@ -2,10 +2,13 @@
 
 ## 主体与身份
 
-- Owner：本地数据所有者。
+- Owner：本地资料所有者。
 - Character：长期角色身份。
 - Actor：用户、角色、Agent 或系统等行为主体。
-- Installation：设备上的应用安装实例。
+- Device：物理/逻辑设备身份，例如 Mac Host 或 iPhone。
+- Installation：设备上的一次应用安装实例；重装可产生新的 installation_id。
+- Pairing：Owner 授权某个 iPhone Installation 连接指定 Mac Host 的关系。
+- DeviceSession：一次连接会话，使用短期凭据并可撤销。
 - DSH Runtime：陪伴专用 DSH 实例，不是角色身份。
 
 ## 认知与经历
@@ -28,7 +31,9 @@
 - ProactiveDecision：候选动作、跳过原因、决策策略版本和送达结果。
 - ScheduledTask：持久化任务和幂等键。
 - Delivery：文字、音频、动作等独立通道的状态和回执。
-- Outbox / ConsumerCheckpoint：可靠事件发布和消费者提交游标。
+- Outbox / EventInbox：可靠事件发布、接收去重和冲突记录。
+- DeviceSyncCursor：每个 Pairing 的最后确认 cursor；cursor 不等同于 event_id。
+- OfflineDraft：iPhone 本地待提交草稿，含 client request ID、创建设备和依赖版本。
 
 ## 资源
 
@@ -42,6 +47,9 @@
 ```text
 Owner 1 ── N Character
 Owner 1 ── N Actor
+Owner 1 ── N Device ── N Installation
+Host Installation 1 ── N Pairing ── 1 Client Installation
+Pairing 1 ── N DeviceSession / DeviceSyncCursor
 Character 1 ── N PersonaVersion
 Character 1 ── N Conversation 1 ── N Turn 1 ── N Message
 Character 1 ── N MemoryItem ── N Evidence
@@ -53,4 +61,4 @@ Turn 1 ── N Delivery
 SourceEvent 1 ── N DerivedCandidate
 ```
 
-关系维度、交互主体和 scope 是复合业务键的一部分。一个角色可以对不同对象形成不同关系；群体经历不意味着每个参与者共享全部私密细节。
+关系维度、交互主体和 scope 是复合业务键的一部分。Owner/Character/Actor 的归属必须由复合外键或等价事务约束证明。群体经历不意味着每个参与者共享全部私密细节。

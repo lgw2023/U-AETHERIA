@@ -6,7 +6,7 @@
 
 | 数据域 | 唯一写入者 | 其他模块如何请求变更 |
 |---|---|---|
-| Owner / Character / Actor | Identity Service | Core command |
+| Owner / Character / Actor / Device / Pairing | Identity & Pairing Service | Core command |
 | 核心人格、习惯和人格版本 | Personality Service | 带证据的 evolution candidate |
 | 原文消息与回合 | Conversation Service | Dialogue Coordinator |
 | 事实、摘要、反思和索引状态 | Memory Service | memory candidate / correction |
@@ -19,19 +19,21 @@
 | 主动决策与送达状态 | Proactive / Delivery Service | event + delivery receipt |
 | DSH Agent 执行轨迹 | DSH | Adapter 只读/关联 |
 | 感知原始事件 | Perception Service | Core 验证并归档获准摘要 |
+| iPhone 缓存与本地草稿 | iOS Client | 本地存储；提交后由 Core 决定是否接受 |
 
-模型输出只能产生候选，不能直接写数据库或执行文件操作。每个候选包含 source_event_id、evidence_refs、expected_version 和 idempotency_key。
+模型输出只能产生候选，不能直接写数据库或执行文件操作。每个候选包含 source_event_id、evidence_refs、expected_version 和 idempotency_key。iPhone 离线草稿不属于权威业务写入。
 
 ## 2. 进程边界建议
 
-首版采用 Electron Main、Renderer、Companion Core、陪伴 DSH 四个运行主体。Perception 可独立进程以满足 OS 权限和故障隔离；不要为每个逻辑模块启动独立微服务。Voice Provider 可作为 Core 管理的子进程或外部服务，按具体引擎决定。
+首版采用 macOS Desktop Shell、Renderer、Companion Core、陪伴 DSH 和 iPhone SwiftUI Client。Perception 可独立进程以满足 OS 权限和故障隔离；不要为每个逻辑模块启动独立微服务。Voice Provider 可作为 Core 管理的子进程或外部服务，按具体引擎决定。
 
 ## 3. 依赖方向
 
-- Renderer → Main preload API → Core public API。
+- macOS Renderer → Main preload API → Core public API。
+- iPhone Client → paired HTTPS/WebSocket API → Core。
 - Core → DSH Adapter interface → DSH SDK/profile。
 - Perception → versioned event contract → Core。
-- Core → semantic avatar command → Renderer。
+- Core → semantic avatar command → 当前客户端 Renderer。
 - Renderer → delivery receipt → Core。
 - 所有模块 → shared contracts；不得反向依赖某个 UI 实现。
 
@@ -45,6 +47,8 @@
 6. 权限提示被查看不等于授权。
 7. 资源下载成功不等于许可允许分发。
 8. 语音重播不创建新对话回合或重复结算关系。
+9. iPhone 缓存更新不代表 Mac 权威状态已更新。
+10. APNs 投递不等同于角色消息已在客户端显示或播放。
 
 ## 5. 故障隔离
 
@@ -54,3 +58,4 @@
 - Perception 失效：关闭该来源，不影响手动聊天。
 - Avatar 失效：文字仍可送达，回执标记表现失败。
 - Voice 失效：保留文字；不自动重播已确认送达内容。
+- Mac Host 离线：iPhone 进入 offline cache 模式，只能浏览允许缓存的数据和保存草稿。

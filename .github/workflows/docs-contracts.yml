@@ -1,0 +1,59 @@
+name: Documentation contracts
+
+on:
+  pull_request:
+    paths:
+      - "docs/api/**"
+      - "docs/protocols/**"
+      - "docs/database/**"
+      - ".github/workflows/docs-contracts.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/api/**"
+      - "docs/protocols/**"
+      - "docs/database/**"
+      - ".github/workflows/docs-contracts.yml"
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lint OpenAPI
+        run: npx --yes @redocly/cli lint docs/api/openapi.yaml
+      - name: Parse JSON Schemas
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for path in Path("docs/protocols").glob("*.schema.json"):
+              json.loads(path.read_text(encoding="utf-8"))
+              print(f"valid JSON: {path}")
+          PY
+      - name: Execute SQLite design drafts
+        run: |
+          python - <<'PY'
+          import sqlite3
+          from pathlib import Path
+          db = sqlite3.connect(":memory:")
+          db.execute("PRAGMA foreign_keys = ON")
+          for name in (
+              "schema-draft.sql",
+              "relational-constraints-draft.sql",
+              "device-sync-schema-draft.sql",
+          ):
+              path = Path("docs/database") / name
+              db.executescript(path.read_text(encoding="utf-8"))
+              print(f"executed SQL draft: {path}")
+          violations = db.execute("PRAGMA foreign_key_check").fetchall()
+          if violations:
+              raise SystemExit(f"foreign key violations: {violations}")
+          print("SQLite draft schema passed syntax and foreign-key checks.")
+          PY
