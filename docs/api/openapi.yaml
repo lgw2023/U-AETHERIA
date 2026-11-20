@@ -1,0 +1,325 @@
+openapi: 3.1.0
+info:
+  title: U-AETHERIA Companion API
+  version: 0.1.0-draft
+  description: >
+    Draft contract for paired macOS Host clients. Not a deployed API.
+    The Mac Companion Core remains the authoritative state writer.
+servers:
+  - url: https://{host}:{port}/api/v1
+    variables:
+      host:
+        default: companion.local
+      port:
+        default: "9443"
+security:
+  - pairedDeviceBearer: []
+tags:
+  - name: Meta
+  - name: Devices
+  - name: Characters
+  - name: Dialogue
+  - name: Memories
+  - name: Relationships
+  - name: Events
+paths:
+  /meta:
+    get:
+      tags: [Meta]
+      security: []
+      summary: Read API and capability compatibility metadata
+      responses:
+        "200":
+          description: Server compatibility information
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Meta"
+  /devices:
+    get:
+      tags: [Devices]
+      summary: List devices visible to the authenticated owner
+      responses:
+        "200":
+          description: Device list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id, items]
+                properties:
+                  request_id: { type: string }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/Device" }
+  /devices/pairing-challenges:
+    post:
+      tags: [Devices]
+      security: []
+      summary: Create a short-lived pairing challenge on the Mac Host
+      responses:
+        "201":
+          description: Pairing challenge created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge_id, expires_at]
+                properties:
+                  challenge_id: { type: string }
+                  pairing_code: { type: string, writeOnly: true }
+                  expires_at: { type: string, format: date-time }
+  /devices/pairings/{pairing_id}/revoke:
+    post:
+      tags: [Devices]
+      summary: Revoke a paired device
+      parameters:
+        - $ref: "#/components/parameters/PairingId"
+        - $ref: "#/components/parameters/RequestId"
+      responses:
+        "200": { description: Pairing revoked }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /characters:
+    get:
+      tags: [Characters]
+      summary: List characters available to the paired device
+      responses:
+        "200":
+          description: Character list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id, items]
+                properties:
+                  request_id: { type: string }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/CharacterSummary" }
+  /characters/{character_id}:
+    get:
+      tags: [Characters]
+      summary: Read a character summary
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "200":
+          description: Character
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CharacterSummary" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /characters/{character_id}/turns:
+    post:
+      tags: [Dialogue]
+      summary: Submit a dialogue turn
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - $ref: "#/components/parameters/RequestId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, client_device_id]
+              properties:
+                text: { type: string, maxLength: 20000 }
+                client_device_id: { type: string }
+                conversation_id: { type: string }
+                expected_generation: { type: integer, minimum: 0 }
+      responses:
+        "202":
+          description: Turn accepted; completion is asynchronous
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id, turn_id, status]
+                properties:
+                  request_id: { type: string }
+                  turn_id: { type: string }
+                  status: { type: string, enum: [accepted, queued] }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /characters/{character_id}/turns/{turn_id}:
+    get:
+      tags: [Dialogue]
+      summary: Read turn state and committed messages
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - name: turn_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Turn state
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [turn_id, status]
+                properties:
+                  turn_id: { type: string }
+                  status: { type: string }
+                  messages:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+  /characters/{character_id}/memories:
+    get:
+      tags: [Memories]
+      summary: Search memories after mandatory scope filtering
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - name: query
+          in: query
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 30 }
+      responses:
+        "200":
+          description: Memory page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id, items]
+                properties:
+                  request_id: { type: string }
+                  next_cursor: { type: string }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/MemorySummary" }
+  /characters/{character_id}/memories/{memory_id}/forget:
+    post:
+      tags: [Memories]
+      summary: Mark a memory and dependent inferences as forgotten
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - name: memory_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      responses:
+        "202": { description: Forget operation accepted for processing }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /characters/{character_id}/relationship:
+    get:
+      tags: [Relationships]
+      summary: Read relationship state for the authenticated owner
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+      responses:
+        "200":
+          description: Relationship summary
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /events:
+    get:
+      tags: [Events]
+      summary: Read committed events after a cursor
+      parameters:
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
+      responses:
+        "200":
+          description: Event page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [request_id, items]
+                properties:
+                  request_id: { type: string }
+                  next_cursor: { type: string }
+                  items:
+                    type: array
+                    items: { type: object, additionalProperties: true }
+components:
+  securitySchemes:
+    pairedDeviceBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-pairing-token
+  parameters:
+    CharacterId:
+      name: character_id
+      in: path
+      required: true
+      schema: { type: string }
+    PairingId:
+      name: pairing_id
+      in: path
+      required: true
+      schema: { type: string }
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: true
+      schema: { type: string }
+  responses:
+    NotFound:
+      description: Resource not found in the caller's visible scope
+    Forbidden:
+      description: Operation not authorized
+    Conflict:
+      description: Version or idempotency conflict
+  schemas:
+    Meta:
+      type: object
+      required: [api_version, server_instance_id, capabilities]
+      properties:
+        api_version: { type: string }
+        minimum_client_version: { type: string }
+        server_instance_id: { type: string }
+        capabilities:
+          type: array
+          items: { type: string }
+    Device:
+      type: object
+      required: [device_id, device_type, display_name, status]
+      properties:
+        device_id: { type: string }
+        device_type: { type: string, enum: [macos_host, ios_client] }
+        display_name: { type: string }
+        status: { type: string, enum: [active, revoked, offline] }
+    CharacterSummary:
+      type: object
+      required: [character_id, display_name, persona_version]
+      properties:
+        character_id: { type: string }
+        display_name: { type: string }
+        persona_version: { type: integer }
+        avatar_package_id: { type: string }
+        updated_at: { type: string, format: date-time }
+    MemorySummary:
+      type: object
+      required: [memory_id, memory_type, summary, version]
+      properties:
+        memory_id: { type: string }
+        memory_type: { type: string }
+        summary: { type: string }
+        version: { type: integer }
+        occurred_at: { type: string, format: date-time }
+        visibility_scope: { type: string }
