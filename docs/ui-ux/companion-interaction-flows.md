@@ -1,45 +1,77 @@
 # Companion Interaction Flows
 
-**状态：Proposed interaction contract；页面视觉稿仍待 Figma 交付。**
+**状态：Proposed interaction contract；页面视觉稿仍待 Figma 交付。**  
+**端到端权威场景：** [E2E Scenario Catalog](../architecture/end-to-end-scenario-catalog.md)。
 
 ## 1. 日常陪伴主流程
 
-Mac Host 启动 → Core/DSH health → 当前角色 projection → Avatar ready/degraded → Perception permission state → Proactive policy state → 用户可聊天或继续工作。
+Mac Host 启动 → Core health → 当前 Character Projection → Avatar ready/degraded → Permission/Capability Projection → Proactive state → 用户可聊天或继续工作。
 
-启动时不自动弹出所有权限请求。未授权感知时仍可文字聊天；模型未配置时显示明确 setup 状态；Avatar 加载失败时显示静态角色/文字界面。
+启动时不自动弹出所有权限请求。未授权感知时仍可文字聊天；DSH 未配置时显示 setup required；Avatar 加载失败时显示静态立绘/头像；可选模块故障不阻断文字主链。
 
-## 2. 主动搭话流程
+## 2. 首次创建角色
 
-Observation/Reminder → Policy Preview → Dedupe/Expiry → Permission & Busy Gate → Candidate Generation → Final Gate → Visual/Text/Voice Delivery → Receipt → User Response/Ignore.
+Welcome → Create/Import Character → Identity/Persona Basics → Asset Preview/Apply → Provider Setup (skippable) → Purpose-specific Permissions (skippable) → Character Home。
 
-UI 必须区分：角色有想法、Core 决定投递、通知已显示、用户已回复。不得把生成候选直接显示为已送达。
+角色创建成功与 DSH、Avatar、Perception 成功状态分离。角色 ID 创建成功后，即使模型未配置或资源失败，也应显示准确的 capability state。
 
-## 3. 记忆纠正流程
+## 3. 日常对话与表现
 
-Memory Center → Memory Detail → Evidence Viewer → Correct → Preview before/after → Confirm → expected_version write → Operation status → Updated version.
+Composer → API/Identity/Permission Gate → Conversation Turn → Context Snapshot → DSH → Core Validation/Message Commit → Text Delivery → Presentation Coordinator → Renderer Receipt。
 
-冲突时显示服务端当前版本和用户编辑草稿；不覆盖。遗忘/删除展示影响范围、派生摘要、搜索索引、缓存和 DSH session 的清理进度。
+文字提交、动作显示、音频播放分别有回执。Renderer/Voice 失败不撤销已提交文字。Voice 未启用时不产生 lip-sync 播放回执。
 
-## 4. 人格演化流程
+## 4. 长期成长
 
-Personality Evolution Inbox → Candidate Diff → Evidence → Accept/Reject/Lock Field → Commit receipt → Version History.
+Committed Conversation/Observation → Experience → Evidence → Memory Candidate → Core Validation → Memory Commit/No-op → Reflection Candidates → Personality/Relationship/Emotion/Goal independent decision → Context Projection refresh。
 
-自动提交字段仍可回看来源和回滚。Core Persona 默认用户控制。回滚是新版本，不会恢复遗忘资料。
+每个领域可以 no-op；用户纠正、锁定、scope 和 permission 优先。Core Persona 默认自动演化策略仍是 Founder 待决事项，不能在 UI 文案中固定为“默认用户控制”或“默认自动提交”。详见 [Open Decisions](../implementation/open-decisions.md)。
 
-## 5. 角色表现流程
+## 5. 主动搭话
 
-Select Outfit → Manifest Validation → Stage Load → Renderer First Frame → Commit Binding → Receipt. 失败保留旧模型/衣装；UI 不提前显示新资源已应用。动作命令可独立失败，不影响对话。
+Observation/Reminder/Commitment/Goal → Trigger Validation → Dedupe/Expiry → Permission/Consent/Busy/DND Gate → Value/Frequency Gate → Candidate Generation → Final Gate → Visual/Text/Voice Delivery → Actual Receipt → User Response/Ignore。
 
-## 6. 感知控制流程
+UI 必须区分角色表达意图、Core 决策、渠道 accepted、实际 displayed/played 和用户回复。静默/no-op 是合法结果。忽略/拒绝只影响来源频率，不影响关系。
 
-Permission Center → Select data category/purpose/recipient → Explain scope → Grant → Active Indicator → Recent Observations → Pause/Revoke.
+## 6. 记忆纠正与遗忘
 
-撤权后 UI 立即显示 revoked/pending cleanup；收到全部清理 receipt 后才显示完成。每项用途分别授权。
+Memory Center → Memory Detail → Evidence Viewer → Correct/Forget → Preview Impact → Confirm → expected_version command → Tombstone/Version Commit → Index/Context/Cache invalidation → Sync → Operation Receipts → Completed/Partial Failure。
 
-## 7. iPhone 与 Mac 离线
+冲突时显示服务端当前版本和用户草稿，不覆盖。跨设备清理未完成时显示清理中/部分完成，不提前显示全部完成。
 
-iPhone 显示 Host Offline、last_synced_at；允许查看缓存、编辑本地草稿。草稿标记 pending_local，重新连接后做 expected_version 冲突检查。不得在离线时显示 Memory/Persona 已写入 Mac。Pairing revoked 时缓存转入清理状态，下次连接清理并要求重新配对。
+## 7. 人格演化
 
-## 8. macOS Pet Window 轻量行为
+Evolution Inbox → Candidate Diff → Evidence/Scope → Accept/Reject/Lock (when required by field policy) → Commit Receipt → Version History。
 
-角色窗口默认低打扰，提供打开完整聊天、静音主动行为、暂停感知、隐藏、恢复和紧急退出。点击角色只触发明确定义的 hit-area intent，不将点击行为直接当作亲密度变化。鼠标穿透模式保留菜单栏/快捷键恢复。
+自动提交字段仍可回看来源、差异和回滚。字段默认策略以最终批准的 Persona Field Policy 为准；回滚创建新版本，不恢复已遗忘资料。
+
+## 8. 角色表现与换装
+
+Select → Preview (temporary only) → Manifest/Rights/Compatibility Validation → Stage Load → Current Generation First Frame → Commit Active Binding → Receipt。
+
+失败保留旧模型/衣装；Preview 不提交；动作命令可独立失败，不影响对话。详见 [E2E-06](../architecture/end-to-end-scenario-catalog.md#e2e-06-角色换装与表现恢复)。
+
+## 9. 感知控制与撤权
+
+Permission Center → Select Data Category/Purpose/Recipient → Explain Scope → Grant → Active Indicator → Recent Observations → Pause/Revoke。
+
+撤权先更新 permission_version 并阻止新采集/外发/投递；迟到结果被拒绝。UI 显示 revoked/cleanup pending；收到适用范围内清理 receipts 后才显示完成。第三方 Provider 已接收的数据按披露的 Provider 规则处理。
+
+## 10. iPhone 与 Mac 离线
+
+iPhone 显示 Host Offline、last_synced_at；允许查看获准缓存和保存本地草稿。草稿标记 pending_local，重连后先取 Mac 权威状态，再按 expected_version 处理。不得在离线时显示 Memory/Persona/Presentation Binding 已写入 Mac。Pairing revoked 时 Host 立即拒绝旧凭据；客户端下次可达时清理缓存并要求重新配对。
+
+## 11. macOS Pet Window 轻量行为
+
+角色窗口默认低打扰，提供打开完整聊天、静音主动行为、暂停感知、隐藏、恢复和紧急退出。点击角色只触发明确 hit-area intent，不直接作为亲密度变化。鼠标穿透模式保留菜单栏/快捷键恢复。
+
+## 12. 全局状态表达
+
+所有页面共同遵守：
+- accepted 不等于 completed；
+- pending_local 不等于 Mac 已保存；
+- Avatar started 不等于 completed；
+- notification accepted 不等于 displayed/read；
+- Memory candidate 不等于已记住；
+- Permission prompt dismissed 不等于 grant；
+- Unknown 必须对账，不能自动重放副作用。
