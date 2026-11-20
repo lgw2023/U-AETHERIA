@@ -27,7 +27,8 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [模块规格索引](docs/architecture/module-spec-index.md)：20 个模块的现有文档覆盖情况和深化顺序。
 - [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约、P0 页面覆盖和设计评审规范。
 - [前端工程](docs/frontend/README.md)：状态管理、API Client、组件和窗口规范。
-- [后端工程](docs/backend/README.md)：领域层、事务、记忆、人格演化、关系、目标自主性、环境感知和主动行为策略。
+- [后端工程](docs/backend/README.md)：领域层、记忆/证据、人格演化、关系、情绪、目标和上下文组装规格。
+- [陪伴认知产品模型](docs/product/companion-cognition-model.md)：角色身份、记忆、人格、关系、情绪、目标与主动表达的整体闭环。
 - [工程规格](docs/specifications/README.md)：NFR、事件目录、进程 IPC、扩展 SDK、Live2D、音频与资源流水线。
 - [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、数据契约和兼容。
 - [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存、复合关系约束和迁移政策。
