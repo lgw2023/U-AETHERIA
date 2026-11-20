@@ -51,3 +51,11 @@ iPhone 通过用户发起的配对流程连接 Mac。首选局域网发现和加
 ## 验收
 
 Mac Core 停止时，iPhone 明确显示离线状态，只展示缓存并允许保存草稿；不得显示“记忆已保存”或“角色已成长”。Mac 恢复后按 ADR-0023 对账。Mac 与 iPhone 同一角色的文本、人格版本、衣装选择和授权状态一致。拒绝系统权限后相关能力显示 unavailable，不阻断基本聊天。App Store 构建不包含桌面专属权限或不支持的后台运行假设。
+
+
+## 实施规格映射
+
+- [产品概览与用户旅程](../product/README.md)
+- [平台能力矩阵](../platforms/capability-matrix.md)
+- [macOS/iOS 信息架构](../ui-ux/information-architecture.md)
+- [前端工程边界](../frontend/architecture.md)
