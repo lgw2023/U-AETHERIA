@@ -11,12 +11,15 @@
 | installation_id | UUID/text | No | Pairing | Private | 安装实例；重装可重建 |
 | pairing_id | UUID/text | No | Pairing | Sensitive | Host 与客户端授权关系 |
 | request_id | string | No | API boundary | Private | 请求追踪和恢复 |
-| idempotency_key | string | No | API boundary | Sensitive | 仅存哈希或受限值；禁止日志明文 |
+| idempotency_key_hash | SHA-256/text | Conditional | API boundary | Sensitive | 幂等键摘要；不保存或记录明文 Key |
+| request_payload_hash | SHA-256/text | Conditional | API boundary | Sensitive | 规范化请求负载摘要，用于冲突检测 |
+| operation_id | UUID/text | Conditional | Core | Private | 异步操作稳定标识，可查询状态 |
 | expected_version | integer | Conditional | Application | Public | 并发控制 |
 | permission_version | integer | No | Permission | Sensitive | 撤权后递增，迟到请求失效 |
 | persona_version | integer | No | Personality | Private | 单调递增；回滚创建新版本 |
 | memory_id | UUID/text | No | Memory | Private/Sensitive | 具证据和 scope |
 | source_event_id | UUID/text | Conditional | Event | Private | 追溯事实来源 |
+| payload_hash | SHA-256/text | No for Event | Event boundary | Sensitive | Event payload canonical hash；相同 event_id 重放必须一致 |
 | visibility_scope | enum/string | No | Domain policy | Sensitive | 每次读取都强制过滤 |
 | content | text/json | Conditional | Domain service | 根据类别 | 不进入普通日志 |
 | confidence | real 0..1 | Conditional | Evaluator | Private | 不是事实真伪的绝对概率 |
@@ -27,6 +30,10 @@
 ## 通用列
 
 版本化实体优先包含 created_at、updated_at、version、created_by、source_event_id。审计事件保留 actor、action、target、reason、request_id 和 permission_version。具体保留期限待隐私与法律审查。
+
+## 幂等与异步操作
+
+`relational-constraints-draft.sql` 中的 `idempotency_records_v2` 和 `operations_v2` 是逻辑模型草案。幂等唯一范围为 owner、principal、operation_scope 和 idempotency_key_hash；具体保留期限、响应快照策略及 character scope 仍待批准。它们不是已发布生产表。
 
 ## 禁止事项
 
