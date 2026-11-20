@@ -1,0 +1,37 @@
+# Data Inventory and Processing Map
+
+## Product defaults
+
+- Companion Core runs locally on the Mac Host.
+- iPhone connects to the paired Mac; no mandatory account or cloud Core in the first release.
+- No default analytics or telemetry upload is specified.
+- User-initiated diagnostics require preview and confirmation.
+- API credentials are stored in OS credential stores, not role exports.
+- Screenshots, recordings, private memories and conversation contents are not included in routine logs.
+
+## Data categories
+
+| Data | Primary location | Processing purpose | Default external transfer |
+|---|---|---|---|
+| Character identity/persona | Mac SQLite | Character continuity | No |
+| Conversation/messages | Mac SQLite | Dialogue history and context | Only content required by selected model provider/DSH route |
+| Memory/evidence | Mac SQLite | Recall and growth | Only selected context required for an authorized inference |
+| Relationship/emotion/goals | Mac SQLite | Character state and behavior | No independent transfer; selected context may enter an authorized model request |
+| Window/app metadata | Mac local event store | Contextual awareness | No by default |
+| Screenshot | Mac temporary/local store per permission | User-authorized visual understanding | Only to the selected authorized vision provider |
+| Voice input/audio | Device/Provider temporary path | ASR and playback | Depends on selected ASR/TTS provider and explicit settings |
+| iPhone cache | iPhone local store | Offline browsing and drafts | Mac only when paired and connected |
+| Pairing credentials | Keychain | Device authentication | Never exported in role backup |
+| Diagnostics | Local export | Troubleshooting | Only after user explicitly shares it |
+
+## Provider disclosure
+
+Every model, vision, ASR, TTS or media provider must have a registry entry with provider name, endpoint, region (if known), data categories sent, retention information, and user authorization state. The UI should disclose the selected recipient before sensitive content is sent.
+
+## Retention and deletion
+
+Retention periods for conversation originals, screenshots, audio, diagnostic logs and iPhone cache are still product decisions. Do not invent a fixed retention promise before implementation. Forgetting and deletion must propagate to derived summaries, embeddings, caches and queued payloads as defined by ADR-0011.
+
+## Public release gate
+
+Before release, compare this inventory to actual network requests, SDK behavior, App Store privacy declarations and the public privacy policy. Any newly introduced analytics, crash reporting or cloud service requires an updated inventory and ADR review.
