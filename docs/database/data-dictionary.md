@@ -63,3 +63,21 @@
 | presentation_generation | integer | No | Core/Renderer bridge | Public | 迟到渲染回执不得覆盖新 generation |
 
 以上是逻辑字段建议，不代表生产 Schema 已包含这些列。正式表结构需在编号 migration 中评审。
+
+## 认知领域对象补充（逻辑模型，非生产 Schema）
+
+| 对象 | 建议核心字段 | 权威写入者 | 关键约束 |
+|---|---|---|---|
+| Experience | experience_id、owner_id、character_id、actor_id、subject_actor_id、source_event_id、occurred_at、received_at、scope_id、permission_version | Experience/Conversation Core | 事件主体与被描述主体分离；同源事件幂等 |
+| EvidenceRef | evidence_id、source_event_id、source_type、source_locator、content_hash、visibility_scope、permission_version | Memory/Evidence Core | 最小必要引用；读取时重新授权 |
+| MemoryCandidate | candidate_id、memory_type、subject_actor_id、evidence_refs、valid_from/until、confidence、importance、expected_version、expires_at | Extractor/Reflection 提议，Core 验证 | Candidate 不具权威性 |
+| MemoryItemVersion | memory_id、version、content/summary、status、source refs、supersedes、scope | Memory Core | 版本化；Fact/Reflection 类型不可混淆 |
+| PersonaVersion | persona_version、parent_version、restored_from、field_diff、provenance、created_by | Personality Core | 回滚创建新版本；不复活遗忘证据 |
+| PersonaField | field_id、field_group、value_schema、mutability、lock_state、sensitivity、visibility_scope | User/Personality Policy | 模型不得修改字段策略 |
+| RelationshipEvent | relationship_id、subject_actor_id、scope_id、dimension、source_event_id、before/after、evidence_refs | Relationship Core | 同来源同维度最多结算一次 |
+| EmotionObservation | observation_id、subject_actor_id、dimension、state/value、confidence、observed_at、valid_until、source_refs | Emotion Core | 角色自身情绪与用户情绪推断分离；不写长期人格 |
+| Goal | goal_id、goal_type、origin、motivation、source refs、subject、scope、status、review_at、expires_at | Goal Core | 目标与现实 Task/Operation 分离 |
+| SharedCommitment | commitment_id、parties、commitment_text、accepted_by、delivery_receipt、success_criteria、status | Commitment Core | 双方承诺需有表达和送达证据 |
+| ContextManifest | context_id、turn_id、source_versions、permission_version、included_refs、excluded_reasons、provider_recipient、generation | Context Orchestrator | 记录实际注入内容版本；不得保存不必要的完整 Prompt |
+
+这些字段仅为跨模块逻辑模型建议。正式表名、外键、索引、保留期和迁移策略需在后续数据库设计评审中确定。
