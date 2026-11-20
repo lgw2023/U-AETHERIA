@@ -86,3 +86,18 @@
 | PER-04 | observation.start 使用旧 permission_version | Core 拒绝命令并记录 permission_stale | IPC contract |
 | PKG-03 | 安装资源包时 manifest/hash 不匹配 | 不激活资源，旧资源保持可用 | Asset Manager integration |
 | PKG-04 | 卸载仍被角色引用的资源包 | 要求先替换/解除引用，不产生悬空资源 | Asset Manager + DB |
+
+| GROW-04 | 用户锁定 Core Persona 字段后自动演化候选到达 | 候选拒绝且记录原因 | Personality integration |
+| GROW-05 | 人格候选基于旧 version 且用户已编辑 | 候选 stale，不覆盖用户版本 | Concurrency integration |
+| GROW-06 | 同一 source_event_id 生成重复关系候选 | 每个 dimension 最多结算一次 | Relationship integration |
+| PER-05 | 用户仅授予 L1 元数据权限 | 不允许读取屏幕内容或上传 Provider | Permission integration |
+| PER-06 | 敏感窗口识别结果为 unknown | 默认不采集屏幕内容 | Perception integration |
+| PRO-03 | 用户连续忽略主动消息 | 降低主动频率，不升级渠道、不影响关系 | Proactive simulation |
+| PRO-04 | 主动候选涉及 intimate 内容但渠道/用户未启用 | 最终门禁抑制，通知不泄漏内容 | Policy integration |
+| AV-04 | speaking 状态被用户打断 | TTS 与 lip-sync 同时停止，旧 generation 失效 | Audio/Renderer integration |
+| AV-05 | Reduce Motion 开启 | 静态/低动态替代可用 | Platform UI test |
+| ADL-01 | iOS App Store/TestFlight 构建 | 不出现成人模式入口或远程解锁路径 | Distribution build scan |
+| ADL-02 | macOS 成人模式资格未知或未启用 | 成人内容生成/资源预览被阻止 | Policy integration |
+| ADL-03 | 当前同意撤回后存在迟到生成 | 生成/投递被阻止，旧播放停止 | Consent race test |
+| ADL-04 | 高 intimacy 值但本回合未授权 | 不视为同意，不改变权限 | Consent policy test |
+| ADL-05 | 成人互动产生对话记录 | 默认不自动晋升长期记忆 | Memory privacy test |
