@@ -30,7 +30,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [后端工程](docs/backend/README.md)：领域层、记忆/证据、人格演化、关系、情绪、目标和上下文组装规格。
 - [陪伴认知产品模型](docs/product/companion-cognition-model.md)：角色身份、记忆、人格、关系、情绪、目标与主动表达的整体闭环。
 - [工程规格](docs/specifications/README.md)：NFR、事件目录、进程 IPC、扩展 SDK、Live2D、音频与资源流水线。
-- [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、数据契约和兼容。
+- [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、工程契约标准和兼容。
 - [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存、复合关系约束和迁移政策。
 - [平台工程](docs/platforms/README.md)：macOS Host、iOS Client 和能力矩阵。
 - [部署运维](docs/operations/README.md)：安装、健康、备份、恢复和发布。
@@ -38,6 +38,8 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [AI 评测场景目录](docs/quality/ai-evaluation-scenarios.md)：记忆、人格、关系、主动行为、表现和同意边界的合成测试。
 - [成人内容与同意机制](docs/product/adult-content-and-consent.md)：渠道策略、资格、同意与边界。
 - [契约一致性审计](docs/quality/contract-audit.md)：跨 API、Schema、SQL、事件和 Feature 的问题清单。
+- [WP-10 工程契约审计](docs/quality/wp10-engineering-contract-audit.md)：当前 API、IPC、Event、DB、安全和运维收敛状态。
+- [工程契约冻结矩阵](docs/implementation/contract-freeze-and-readiness-matrix.md)：Approved、Validated、Frozen、Implemented、Verified 的阶段门槛。
 - [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
 - [E2E 场景目录](docs/architecture/end-to-end-scenario-catalog.md)：九条核心端到端用户体验与模块协作场景。
 - [E2E API/IPC/Event 映射](docs/architecture/e2e-api-ipc-event-map.md)：对照当前真实 OpenAPI 路由和事件注册表。
