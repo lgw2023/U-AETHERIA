@@ -54,6 +54,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [隐私与安全](docs/privacy/README.md) · [安全架构与威胁模型](docs/security/README.md)
 - [Provider 数据处理登记册](docs/privacy/provider-processing-register.md)：第三方接收方、处理目的、数据类别和披露要求。
 - [WP-12 安全/隐私/运维验收矩阵](docs/quality/security-privacy-operations-acceptance.md)：计划中的安全与发布测试。
+- [WP-12 安全/隐私/运维审计](docs/quality/wp12-security-privacy-operations-audit.md)：现有政策基线、关键阻塞项与发布门禁。
 - [社区治理](docs/community/README.md) · [社区运营](docs/community/operations.md) · [上游复用矩阵](docs/references/upstream-matrix.md) · [规划证据](docs/evidence/README.md)
 
 ## 核心架构原则
