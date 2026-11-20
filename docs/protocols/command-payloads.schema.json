@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "U-AETHERIA Internal Command Payloads",
+  "description": "Proposed local Core/IPC command payloads. These are not public HTTP APIs.",
+  "$defs": {
+    "dialogueTurnCancel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expected_generation"
+      ],
+      "properties": {
+        "expected_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 160
+        }
+      }
+    },
+    "perceptionObservationStart": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation_types",
+        "permission_version"
+      ],
+      "properties": {
+        "observation_types": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "frontmost_app",
+              "window_metadata",
+              "idle_state",
+              "user_shared_screen_summary"
+            ]
+          }
+        },
+        "permission_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sampling_profile": {
+          "type": "string",
+          "enum": [
+            "low",
+            "balanced",
+            "user_requested"
+          ]
+        }
+      }
+    },
+    "perceptionObservationStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "permission_version"
+      ],
+      "properties": {
+        "permission_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "assetPackageInstall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "staged_resource_id",
+        "expected_sha256",
+        "reviewed_manifest_version"
+      ],
+      "properties": {
+        "staged_resource_id": {
+          "type": "string"
+        },
+        "expected_sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "reviewed_manifest_version": {
+          "type": "string"
+        },
+        "user_approved_content_rating": {
+          "type": "string"
+        }
+      }
+    },
+    "assetPackageDisable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package_id",
+        "package_version",
+        "reason"
+      ],
+      "properties": {
+        "package_id": {
+          "type": "string"
+        },
+        "package_version": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "assetPackageUninstall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package_id",
+        "package_version",
+        "preserve_references"
+      ],
+      "properties": {
+        "package_id": {
+          "type": "string"
+        },
+        "package_version": {
+          "type": "string"
+        },
+        "preserve_references": {
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}
