@@ -42,3 +42,24 @@
 - 不用显示名作为外键。
 - 不允许缺少 owner_id 的角色私有查询。
 - 不用模型生成的时间戳代替服务端 received_at。
+
+## 陪伴成长领域字段补充（逻辑模型）
+
+| 实体/字段 | 类型 | Nullable | 写入者 | 敏感级别 | 生命周期/规则 |
+|---|---|---|---|---|---|
+| persona_version | integer | No | Personality Core | Private | 单调递增；回滚创建新版本 |
+| mutability | enum | No | User/Core policy | Private | immutable/user_only/auto_with_evidence/dynamic |
+| lock_state | boolean/enum | No | User | Private | 自动演化不得覆盖锁定字段 |
+| evidence_refs | string[]/JSON | Conditional | Memory/Reflection | Sensitive | 必须可追溯且当前可见 |
+| relationship_id | UUID/text | No | Relationship Core | Intimate | owner+character+subject_actor+scope 唯一 |
+| relationship_dimension | enum/string | No | Relationship Core | Intimate | 维度独立，不合并单一好感值 |
+| relationship_version | integer | No | Relationship Core | Intimate | 乐观并发和审计 |
+| goal_id | UUID/text | No | Goal Core | Private | 不等同于剧情节点或用户承诺 |
+| goal_status | enum | No | Goal Core | Private | proposed/active/paused/completed/abandoned/expired |
+| permission_version | integer | No | Permission Core | Sensitive | 采集/Provider/记忆/投递阶段均检查 |
+| consent_id | UUID/text | Conditional | Consent Core | Intimate | scope、participant、purpose、version、expiry |
+| consent_status | enum | Conditional | Consent Core | Intimate | requested/granted/declined/revoked/expired |
+| content_policy_version | string | Conditional | Distribution Policy | Sensitive | 每次资源/生成/投递按渠道检查 |
+| presentation_generation | integer | No | Core/Renderer bridge | Public | 迟到渲染回执不得覆盖新 generation |
+
+以上是逻辑字段建议，不代表生产 Schema 已包含这些列。正式表结构需在编号 migration 中评审。
