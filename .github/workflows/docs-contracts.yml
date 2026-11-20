@@ -9,6 +9,7 @@ on:
       - "docs/specifications/**"
       - "docs/quality/**"
       - "docs/ui-ux/**"
+      - "scripts/**"
       - ".github/workflows/docs-contracts.yml"
   push:
     branches: [main]
