@@ -48,6 +48,7 @@ jobs:
               "schema-draft.sql",
               "relational-constraints-draft.sql",
               "device-sync-schema-draft.sql",
+              "ios-cache-schema.sql",
           ):
               path = Path("docs/database") / name
               db.executescript(path.read_text(encoding="utf-8"))
