@@ -307,7 +307,7 @@ paths:
                   next_cursor: { type: string }
                   items:
                     type: array
-                    items: { type: object, additionalProperties: true }
+                    items: { $ref: "#/components/schemas/EventEnvelope" }
   /characters/{character_id}/persona:
     get:
       tags: [Characters]
@@ -1035,6 +1035,8 @@ components:
         provider_ids:
           type: array
           items: { type: string }
+    EventEnvelope:
+      $ref: ../protocols/event-envelope.schema.json
     Error:
       type: object
       additionalProperties: false
