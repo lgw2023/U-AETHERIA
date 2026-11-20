@@ -1,5 +1,7 @@
 # 模块边界与数据写入所有权
 
+全局模块 ID 与分层见[系统模块地图](system-module-map.md)；责任分工见[模块职责矩阵](module-responsibility-matrix.md)；依赖禁区见[模块依赖关系图](module-dependency-map.md)。本文件聚焦数据写入所有权，不重复定义完整模块目录。
+
 本文把 ADR 中的职责整理为开发接口约束。若与 ADR 冲突，以已确认的 ADR 为准；提议事项需评审后才成为实现要求。
 
 ## 1. 唯一写入所有者
