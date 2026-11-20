@@ -7,8 +7,19 @@ Companion Core 是首版单一权威业务进程。领域模块通过应用服�
 - [事务与 Repository](transactions-and-repositories.md)
 - [事件处理](event-processing.md)
 - [Memory Pipeline](memory-pipeline.md)
+- [Experience 与 Memory 生命周期](../specifications/experience-memory-lifecycle.md)
+- [人格演化引擎](personality-evolution-engine.md)
+- [关系状态引擎](relationship-engine.md)
+- [目标与自主性引擎](goal-autonomy-engine.md)
+- [陪伴状态与上下文投影](companion-state-projections.md)
+- [macOS 感知策略](perception-policy.md)
+- [主动行为决策策略](proactive-decision-policy.md)
 - [DSH Adapter](dsh-adapter.md)
 - [模型路由](model-routing.md)
-- [主动决策引擎](proactive-engine.md)
+- [主动决策引擎实现边界](proactive-engine.md)
 - [插件安全](plugin-security.md)
 - [后台任务](background-jobs.md)
+
+## 权威边界
+
+Core 验证并提交身份、记忆、人格、关系、权限和投递状态。DSH 负责 Agent 执行与工具调用；Perception Provider 负责按授权采集；Renderer 负责表现回执。以上组件均不能绕过 Core 写入权威认知状态。

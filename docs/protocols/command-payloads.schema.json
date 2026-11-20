@@ -135,6 +135,86 @@
           "type": "boolean"
         }
       }
+    },
+    "consentGrantRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "consent_scope",
+        "purpose",
+        "participant_id",
+        "policy_version"
+      ],
+      "properties": {
+        "consent_scope": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "participant_id": {
+          "type": "string"
+        },
+        "policy_version": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "consentRevokeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "consent_id",
+        "expected_version",
+        "reason"
+      ],
+      "properties": {
+        "consent_id": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 200
+        }
+      }
+    },
+    "contentEligibilityEvaluate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "channel",
+        "content_category",
+        "policy_version"
+      ],
+      "properties": {
+        "channel": {
+          "type": "string",
+          "enum": [
+            "macos_standalone",
+            "ios_app_store",
+            "testflight",
+            "community_catalog",
+            "local_import"
+          ]
+        },
+        "content_category": {
+          "type": "string"
+        },
+        "policy_version": {
+          "type": "string"
+        },
+        "resource_package_id": {
+          "type": "string"
+        }
+      }
     }
   }
 }

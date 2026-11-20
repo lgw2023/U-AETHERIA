@@ -15,6 +15,9 @@
 - Dialogue：跨会话连续性、角色语气、拒绝与协商。
 - Privacy：跨角色隔离、敏感范围、删除后不泄漏。
 - Tool safety：Prompt injection、越权请求、未知副作用和审批边界。
+- Adult/Consent：年龄资格、当前同意、撤回、成人内容记忆、渠道策略和主动投递限制。
+
+详细合成场景见 [AI Evaluation Scenario Catalog](ai-evaluation-scenarios.md)。
 
 所有样例使用合成数据或明确获准的脱敏数据。不得把私人对话默认纳入共享评测集。
 

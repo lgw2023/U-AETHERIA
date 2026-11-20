@@ -64,6 +64,36 @@
       ],
       "replay_policy": "idempotent",
       "semantics": "Uninstall only after reference and dependency checks."
+    },
+    {
+      "command_type": "consent.grant.request",
+      "producer": "UI/Consent Core",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/consentGrantRequest",
+      "permissions": [
+        "consent:manage"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Request a scoped, time-bounded consent grant; eligibility and channel policy are checked by Core."
+    },
+    {
+      "command_type": "consent.grant.revoke",
+      "producer": "UI/Consent Core",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/consentRevokeRequest",
+      "permissions": [
+        "consent:manage"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Revoke immediately and invalidate queued generation/delivery work for the matching scope."
+    },
+    {
+      "command_type": "content.eligibility.evaluate",
+      "producer": "Asset Manager/Dialogue Policy",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/contentEligibilityEvaluate",
+      "permissions": [
+        "content-policy:evaluate"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "Evaluate content against the current distribution channel and policy version; do not return identity documents or age proof."
     }
   ]
 }

@@ -760,6 +760,81 @@
           "minimum": 0
         }
       }
+    },
+    "consentGrantChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "consent_id",
+        "scope",
+        "status",
+        "version"
+      ],
+      "properties": {
+        "consent_id": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "requested",
+            "granted",
+            "declined",
+            "revoked",
+            "expired"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "contentEligibilityEvaluated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "evaluation_id",
+        "channel",
+        "eligible",
+        "reason_code",
+        "policy_version"
+      ],
+      "properties": {
+        "evaluation_id": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "macos_standalone",
+            "ios_app_store",
+            "testflight",
+            "community_catalog",
+            "local_import"
+          ]
+        },
+        "eligible": {
+          "type": "boolean"
+        },
+        "reason_code": {
+          "type": "string"
+        },
+        "policy_version": {
+          "type": "string"
+        },
+        "evaluated_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
     }
   }
 }

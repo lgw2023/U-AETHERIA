@@ -33,7 +33,7 @@ Experience/Event → Evidence → Candidate → Validation → Versioned Change 
 
 ## 关系和同意
 
-关系维度可包括 familiarity、trust、intimacy、attachment、respect 和 tension；最终维度、量表与用户可见方式待评测。关系分值不授予权限。成人互动仅适用于成年用户与成年角色，必须检查当前、具体、可撤回的同意；过去同意和高亲密度不构成当前授权。
+关系维度可包括 familiarity、trust、intimacy、attachment、respect 和 tension；最终维度、量表与用户可见方式待评测。关系分值不授予权限。成人互动仅适用于成年用户与成年角色，必须检查当前、具体、可撤回的同意；过去同意和高亲密度不构成当前授权。渠道规则以 ADR-0027 为准：iOS App Store/TestFlight 不承诺成人能力；macOS 成人能力仍为独立提案，需资格、内容分级和边界设置。详见 [成人内容与同意机制](adult-content-and-consent.md)。
 
 ## 用户控制
 

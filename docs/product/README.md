@@ -6,6 +6,7 @@
 - [用户旅程](user-journeys.md)
 - [功能目录](feature-catalog.md)
 - [角色成长规格](character-growth.md)
+- [成人内容与同意机制](adult-content-and-consent.md)
 - [功能规格模板](feature-spec-template.md)
 - [验收标准](acceptance-criteria.md)
 

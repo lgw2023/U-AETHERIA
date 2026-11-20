@@ -378,6 +378,38 @@
       "payload_schema_status": "proposed",
       "replay_policy": "idempotent",
       "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "consent.grant_changed",
+      "producer": "Consent/Boundary Core",
+      "consumers": [
+        "Dialogue Policy",
+        "Proactive Gate",
+        "Audit"
+      ],
+      "sensitivity": "intimate",
+      "scope": "owner+character+participant",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/consentGrantChanged",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Consent metadata only; never include explicit intimate content in this event."
+    },
+    {
+      "event_type": "content.eligibility.evaluated",
+      "producer": "Distribution Policy",
+      "consumers": [
+        "UI",
+        "Asset Manager",
+        "Dialogue Policy"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+channel",
+      "ephemeral": true,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/contentEligibilityEvaluated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "latest-state-only",
+      "notes": "Record eligibility decision and policy version, not age documents or identity evidence."
     }
   ]
 }

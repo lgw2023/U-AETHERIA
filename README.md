@@ -19,15 +19,17 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [架构决策](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
 - [产品规格](docs/product/README.md)：用户旅程、功能目录、角色成长和验收。
 - [架构设计](docs/architecture/overview.md)：运行拓扑、模块边界、状态机和时序图。
-- [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约和 Figma 交付规范。
+- [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约、陪伴流程和 Figma 交付规范。
 - [前端工程](docs/frontend/README.md)：状态管理、API Client、组件和窗口规范。
-- [后端工程](docs/backend/README.md)：领域层、事务、记忆流水线和 DSH Adapter。
+- [后端工程](docs/backend/README.md)：领域层、事务、记忆、人格演化、关系、目标自主性、环境感知和主动行为策略。
 - [工程规格](docs/specifications/README.md)：NFR、事件目录、进程 IPC、扩展 SDK、Live2D、音频与资源流水线。
 - [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、数据契约和兼容。
 - [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存、复合关系约束和迁移政策。
 - [平台工程](docs/platforms/README.md)：macOS Host、iOS Client 和能力矩阵。
 - [部署运维](docs/operations/README.md)：安装、健康、备份、恢复和发布。
 - [质量与 AI 回归](docs/quality/ai-regression.md)：认知质量、长期一致性和回归门禁。
+- [AI 评测场景目录](docs/quality/ai-evaluation-scenarios.md)：记忆、人格、关系、主动行为、表现和同意边界的合成测试。
+- [成人内容与同意机制](docs/product/adult-content-and-consent.md)：渠道策略、资格、同意与边界。
 - [契约一致性审计](docs/quality/contract-audit.md)：跨 API、Schema、SQL、事件和 Feature 的问题清单。
 - [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
