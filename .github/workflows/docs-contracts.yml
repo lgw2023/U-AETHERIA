@@ -88,4 +88,6 @@ jobs:
           if violations:
               raise SystemExit(f"foreign key violations: {violations}")
           print("SQLite draft schema passed syntax and foreign-key checks.")
+      - name: Exercise relational integrity negative fixtures
+        run: python scripts/validate_sqlite_contracts.py
           PY
