@@ -25,3 +25,33 @@ Unloaded → Loading → Ready → Playing；Loading → Failed；Playing → In
 
 ## Permission
 Unknown → Prompted → Granted / Denied；Granted → Revoked / Expired。permission_version 每次改变递增；采集开始、模型发送和投递前都检查版本。
+
+## Cross-Module Operation
+
+任何跨模块异步流程应由稳定 operation_id 表示，并使用以下通用状态语义：
+
+Requested → Accepted → Running → Completed / Failed / Cancelled / Expired / Unknown。
+
+- Accepted：权威接收方已受理，不代表所有下游完成。
+- Running：至少一个必需阶段正在执行。
+- Completed：该 Operation 定义的全部必需阶段均有成功 Receipt。
+- Failed：确定失败，记录可恢复阶段和错误码。
+- Cancelled：执行方确认取消；不推断已发生副作用被回滚。
+- Expired：超过 expires_at，不再执行新的副作用。
+- Unknown：无法确定副作用状态，必须查询原 operation_id。
+
+一个业务流程可以有多个子 Operation。父流程只有在所有必需子阶段完成后才能 Completed；可选能力降级需记录为 Degraded，不阻断核心流程。
+
+## E2E Capability State
+
+用户体验的总体状态由 Core/Client Capability Projection 组合，不应使用单一全局 Online/Offline 代替：
+- Core Ready/Degraded/Unavailable；
+- DSH Configured/Unconfigured/Disconnected；
+- Memory Ready/Degraded/Unavailable；
+- Perception Granted/Denied/Revoked/Unavailable；
+- Avatar Ready/Degraded/Unavailable；
+- Voice Disabled/Ready/Unavailable（P1）；
+- Sync Connected/Offline/Conflict/Revoked；
+- Delivery Available/Restricted/Unknown。
+
+Core Ready 不代表全部可选能力 Ready。UI 应逐能力表达状态，手动文字聊天能力由实际 Core/DSH 状态决定。
