@@ -1,6 +1,6 @@
 # 技术 Spike 与验证计划
 
-Spike 用于回答会改变架构决策的技术问题。Spike 不是生产实现，也不能把 PoC 成功描述为正式功能完成。
+Spike 用于回答会改变架构决策的技术问题。Spike 不是生产实现，也不能把 PoC 成功描述为正式功能完成。当前项目优先进行产品与文档设计；Spike 计划先作为阶段性规划材料维护，执行时机以[文档建设路线图](../implementation/documentation-roadmap.md)和 Founder 决策为准。
 
 ## 计划
 
