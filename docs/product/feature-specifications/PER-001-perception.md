@@ -31,3 +31,8 @@ Not Authorized、Active、Paused、Provider Unavailable、Sensitive Context Supp
 ## 关联规格
 
 策略细节见 [macOS Perception Policy](../../backend/perception-policy.md)；屏幕理解见 [PER-002](PER-002-screen-understanding.md)。
+
+
+## 场景规格
+
+典型使用场景、L1/L2/L3 解释和反模式见 [Perception Scenarios](../perception-scenarios.md)；Observation 生命周期见 [Observation Domain & Lifecycle](../../backend/observation-domain-and-lifecycle.md)。
