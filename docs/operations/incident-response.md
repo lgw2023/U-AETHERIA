@@ -26,3 +26,8 @@
 ## 公开披露
 
 未修复漏洞不得先公开利用细节。严重程度、协调披露窗口和安全公告格式在 SECURITY.md 中维护。
+
+
+## 详细 Runbook
+
+严重度、首轮控制清单、凭据泄露、设备丢失、跨角色泄露、未授权采集、工具误执行、恶意资源和数据损坏的处置步骤见 [Security Incident Response Runbook](security-incident-runbook.md)。本文件保留概览；实际事件按 Runbook 记录 incident_id 和责任人。

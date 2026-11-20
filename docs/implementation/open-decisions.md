@@ -78,3 +78,25 @@
 | Retention classes 与 tombstone horizon | 待产品/隐私评审 | 确定聊天、记忆、观察、诊断、缓存、备份和 tombstone 的保留/清理条件 | 0011, 0008 |
 | Restore 时无法取得最新 tombstone 水位 | Proposed safe behavior：隔离 | 决定可用权威来源、备份携带水位和恢复隔离解除条件 | 0008, 0011, 0023 |
 | Production migration supported-from versions | 待数据库评审 | 明确 M0001-M0009 阶段与正式 migration 编号、基线和升级兼容矩阵 | 0008 |
+
+| Provider Processing Register 的实际接收方与数据条款 | 待实际配置/合同核对 | 从 DSH/Core 运行配置生成；核实端点、区域、数据类别、保留、训练用途、子处理方和用户控制，不允许推测 | 0011, 0015, 0024 |
+| DSH 工具 capability ID 与 side-effect class | Proposed | 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复 | 0002, 0011, 0015 |
+| Electron CSP/preload 与进程隔离基线 | Proposed / 待实现栈验证 | 结合最终 Electron/Native 架构确定 CSP、导航限制、签名校验和窄 IPC API | 0015, 0021 |
+| macOS/iOS 本地数据加密范围 | 待安全 Spike | 区分 DB、WAL、资源、iOS cache、临时媒体、诊断和备份；明确密钥轮换/销毁 | 0015, 0023, 0024 |
+| 备份加密格式与跨设备恢复密钥 | 待安全 ADR/Spike | 确定算法/KDF/密钥包装/恢复方案；Keychain 不能作为可迁移备份的唯一密钥来源 | 0008, 0015, 0024 |
+| RPO/RTO 与备份频率/保留窗口 | 待 Founder 决策与实测 | 以个人数据可接受丢失量、恢复时长、磁盘成本和 tombstone horizon 为依据 | 0008, 0015, 0024 |
+| 安全响应联系人、严重度与响应时限 | 待 Founder/社区治理确认 | 填入 SECURITY.md，明确私密报告渠道、值守人、披露协调和用户通知责任 | 0025, 0026 |
+| 安全公告协调披露窗口 | Proposed | 结合维护者能力、修复复杂度和用户风险确定，不承诺未经确认的固定 SLA | 0025, 0026 |
+| iOS Privacy Manifest / SDK privacy manifest 实际清单 | 待依赖锁定后核对 | 对每个 SDK/Required Reason API 与真实网络行为逐版核对 | 0024, 0027 |
+| macOS entitlements/TCC purpose strings | 待最终平台实现验证 | 最小 entitlement；逐项权限说明与功能一致，拒绝后可用能力明确 | 0015, 0024 |
+| 诊断/崩溃报告默认策略与保留期限 | Proposed：本地、用户主动导出 | 是否引入 crash provider/telemetry 必须单独审批、披露和更新 Data Inventory | 0011, 0024 |
+| 社区安全报告响应能力 | 待社区运营评审 | Founder-led 维护模式下明确安全公告、补丁、撤回资源和维护者替补流程 | 0025, 0026 |
+
+| Security incident commander 与备用响应人 | 待 Founder 确认 | Founder-led 治理需要指定安全报告收件人、不可用时的替代维护者、私密渠道和用户通知责任 | 0025, 0026 |
+| Security disclosure / patch response policy | Proposed | 确定漏洞严重度、协调披露、受影响版本支持期和安全补丁维护窗口 | 0024–0026 |
+| Provider data processing register review cadence | Proposed | Provider/endpoint/region/模型路由变化时重审；固定周期和责任人待确认 | 0011, 0015 |
+| 发行时 Provider 实际流量核验方式 | 待平台/安全 Spike | 用合成标记核对实际 endpoint、数据类别、region 和网络外发，确认 Local-only | 0011, 0015, 0024 |
+| DSH Tool capability mapping | Proposed | 将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency | 0002, 0011, 0015 |
+| 安全日志与审计保留分类 | 待隐私/运维评审 | 区分安全审计最小元数据、普通运行日志、崩溃转储和用户诊断包的期限/删除规则 | 0011, 0015, 0024 |
+| iOS Privacy Manifest 与第三方 SDK Required Reason API 清单 | 待依赖锁定 | 基于最终依赖锁文件和实际二进制逐版审核，不使用通用模板代替 | 0024 |
+| macOS Hardened Runtime / Entitlements / TCC 权限清单 | 待最终平台架构 | 对最终打包产物核对最小权限、用途文案和拒绝后的降级行为 | 0015, 0024 |

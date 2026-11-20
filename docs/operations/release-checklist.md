@@ -37,3 +37,8 @@
 - [ ] Release notes and support matrix published.
 - [ ] Security contact and issue templates functional.
 - [ ] Community assets have rights evidence and content labels.
+
+
+## Security and privacy release evidence
+
+逐项门禁见 [Release Security & Privacy Gates](release-security-and-privacy-gates.md)。正式 RC 必须附真实构建的 Provider Register、网络流量核对、签名/公证证据、隐私声明、SBOM、资源权利和恢复测试记录。勾选清单不能替代实测证据。

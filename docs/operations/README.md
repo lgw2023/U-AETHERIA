@@ -9,8 +9,11 @@
 - [健康检查](health-checks.md)
 - [日志与诊断](logging-and-diagnostics.md)
 - [备份与恢复](backup-and-restore.md)
+- [Backup Encryption & Recovery Policy](backup-encryption-and-recovery-policy.md)
+- [Release Security & Privacy Gates](release-security-and-privacy-gates.md)
 - [升级与回滚](upgrade-and-rollback.md)
 - [事故响应](incident-response.md)
+- [Security Incident Response Runbook](security-incident-runbook.md)
 - [故障排查](troubleshooting.md)
 - [发行检查清单](release-checklist.md)
 
