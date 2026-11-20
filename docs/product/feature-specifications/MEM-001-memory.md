@@ -19,3 +19,15 @@ Evidence → Extractor → Candidate → Core validation → MemoryItem → Sear
 
 ## 验收
 同一来源不重复晋升；用户纠正优先；遗忘后索引、摘要、缓存和 DSH 旧上下文均不再召回；未完成清理不得显示 fully forgotten。
+
+## 数据与检索约束
+
+检索顺序：Owner/Character/Actor/visibility/permission 过滤 → 时间有效性过滤 → 关键词/语义召回 → 排序 → 证据引用附加。过滤必须发生在候选召回前，不能只在最终 UI 隐藏。DSH Context Builder 只接收当前有效版本和允许 scope。
+
+## UI 与异常状态
+
+Loading、Empty、Filtered Empty、Evidence Restricted、Stale、Unavailable、Offline Cached。来源不可见时显示受限提示，不泄漏原文。索引不可用时允许明确标记 degraded 的基础检索路径，不伪装完整语义召回。
+
+## 关联规格
+
+记忆生命周期和 tombstone 见 [Experience/Memory Lifecycle](../../specifications/experience-memory-lifecycle.md)；纠正/遗忘/删除命令见 [MEM-002](MEM-002-memory-correction-forgetting.md)。
