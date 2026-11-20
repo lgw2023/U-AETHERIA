@@ -10,6 +10,7 @@
 - [iOS Chat](ios-chat.md)
 - [iOS Memories](ios-memories.md)
 - [iOS Settings](ios-settings.md)
+- [成人内容设置 UI（仅适用渠道）](../adult-content-settings.md)
 
 ## 页面规格必填项
 
