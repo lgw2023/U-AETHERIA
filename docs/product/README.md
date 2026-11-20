@@ -5,6 +5,8 @@
 - [产品概览](product-overview.md)
 - [用户旅程](user-journeys.md)
 - [功能目录](feature-catalog.md)
+- [按 Feature ID 的功能规格](feature-specifications/README.md)
+- [P0 功能闭环矩阵](p0-feature-closure-matrix.md)
 - [角色成长规格](character-growth.md)
 - [成人内容与同意机制](adult-content-and-consent.md)
 - [功能规格模板](feature-spec-template.md)

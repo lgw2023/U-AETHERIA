@@ -18,6 +18,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [产品战略](docs/strategy/README.md)：愿景、目标用户与差异化假设。
 - [架构决策](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
 - [产品规格](docs/product/README.md)：用户旅程、功能目录、角色成长和验收。
+- [P0 功能闭环矩阵](docs/product/p0-feature-closure-matrix.md)：10 项首发核心功能的产品、UI、API/IPC、数据和验收覆盖。
 - [架构设计](docs/architecture/README.md)：运行拓扑、模块地图、职责矩阵、依赖关系、状态机和时序图。
 - [全局模块地图](docs/architecture/system-module-map.md)：20 个逻辑模块及四层架构分组。
 - [模块职责矩阵](docs/architecture/module-responsibility-matrix.md)：领域责任、决策权和跨模块协作。

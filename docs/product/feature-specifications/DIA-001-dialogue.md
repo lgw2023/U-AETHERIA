@@ -19,3 +19,15 @@ Composer、StreamingText、ToolProgress、Interrupt、Retry/Status query。202 �
 
 ## 验收
 重复请求不重复 turn；断线恢复不重复拼接；用户打断立即停止旧音频和后续 delta；已执行工具不因插话被错误回滚。
+
+## 接口与边界补充
+
+- REST：POST /characters/{character_id}/turns 创建回合；GET 同路径/turn_id 查询状态。
+- WebSocket：仅传输 delta、tool status、turn lifecycle；断线后以 REST 查询和 cursor 恢复。
+- 回合写入由 Conversation/Core 权威提交；DSH 仅提供执行结果。
+- 文字消息提交与音频播放、Avatar 表现分别记录回执；后两者失败不撤销已提交文字。
+- 详细取消语义见 [DIA-002](DIA-002-turn-control.md)。
+
+## 完整状态与异常
+
+Loading、Accepted、Streaming、Tool Running、Completed、Interrupted、Failed、Unknown、Offline Draft、Conflict。客户端重连不得拼接重复 delta；以 sequence_no 去重。Core/DSH 不可用时保留草稿，不能伪造 assistant message。expected_version/idempotency 冲突必须保留用户输入。

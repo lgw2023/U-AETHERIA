@@ -71,6 +71,10 @@
 | SPIKE-D-03 | Growth | 人格锁定、并发编辑、回滚 | 用户编辑优先；回滚创建新版本 | 版本差异和 DB 记录 |
 | SPIKE-D-04 | Relationship | 同来源事件重复处理 | 关系变化只结算一次，不能授予权限 | 幂等测试报告 |
 
+## 数据库关系与幂等验收
+
+| ID | 场景 | 预期 | 证据 |
+|---|---|---|---|
 | DB-01 | Owner A 的 character_id 与 Owner B 的 owner_id 组合写入 | 数据库拒绝跨 Owner 关联 | SQL negative test |
 | DB-02 | Owner A Actor 被 Owner B Memory/Message/Relationship 引用 | 数据库拒绝跨 Owner Actor 引用 | SQL negative test |
 | DB-03 | Conversation A 的 Turn 被 Character B 引用 | 复合外键拒绝写入 | SQL negative test |
@@ -80,6 +84,10 @@
 | DB-07 | 同一 Idempotency-Key 并发提交两次 | 只创建一个 operation | Concurrent integration test |
 | DB-08 | 同 Key 不同 payload hash | 返回 idempotency_conflict | API + DB integration |
 
+## 对话、感知与资源包验收
+
+| ID | 场景 | 预期 | 证据 |
+|---|---|---|---|
 | DIA-03 | 正在生成时取消 turn | 生成停止；已完成工具副作用不回滚；查询原 operation 获得最终状态 | API + DSH integration |
 | DIA-04 | 同 Idempotency-Key 重复取消 | 返回同一取消 operation，不重复发送取消副作用 | API contract |
 | PER-03 | 撤销观察权限时存在排队截图任务 | provider 停止，队列清理，迟到结果不进入记忆/DSH | Permission integration |
@@ -87,6 +95,10 @@
 | PKG-03 | 安装资源包时 manifest/hash 不匹配 | 不激活资源，旧资源保持可用 | Asset Manager integration |
 | PKG-04 | 卸载仍被角色引用的资源包 | 要求先替换/解除引用，不产生悬空资源 | Asset Manager + DB |
 
+## 成长、主动行为、Avatar 与内容边界验收
+
+| ID | 场景 | 预期 | 证据 |
+|---|---|---|---|
 | GROW-04 | 用户锁定 Core Persona 字段后自动演化候选到达 | 候选拒绝且记录原因 | Personality integration |
 | GROW-05 | 人格候选基于旧 version 且用户已编辑 | 候选 stale，不覆盖用户版本 | Concurrency integration |
 | GROW-06 | 同一 source_event_id 生成重复关系候选 | 每个 dimension 最多结算一次 | Relationship integration |
@@ -101,7 +113,6 @@
 | ADL-03 | 当前同意撤回后存在迟到生成 | 生成/投递被阻止，旧播放停止 | Consent race test |
 | ADL-04 | 高 intimacy 值但本回合未授权 | 不视为同意，不改变权限 | Consent policy test |
 | ADL-05 | 成人互动产生对话记录 | 默认不自动晋升长期记忆 | Memory privacy test |
-
 | GROW-07 | Goal Engine 提出未获用户接受的现实任务 | 不自动创建外部工具调用或提醒 | Goal integration |
 | GROW-08 | 用户拒绝/暂停角色目标 | 不重复强推、不影响关系状态 | Goal simulation |
 | GROW-09 | Core Persona 投影给 DSH | 只包含当前有效、授权和未锁定需展示字段 | Context builder test |
@@ -109,3 +120,4 @@
 | ADL-06 | 渠道策略版本变化 | 资源搜索、预览、安装和投递重新检查资格 | Distribution policy test |
 | ADL-07 | 真人肖像/声音资源无 rights evidence | 不进入官方资源目录 | Asset rights test |
 | MEM-04 | Reflection 把推断写成事实 | 必须标注 reflection，不能伪装 Fact | Memory evaluator test |
+

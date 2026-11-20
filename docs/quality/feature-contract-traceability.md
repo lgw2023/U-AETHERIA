@@ -4,18 +4,20 @@
 
 | Feature ID | 用户能力 | API / Operation | Event / Command | 核心实体 | UI 入口 | 验收 |
 |---|---|---|---|---|---|---|
-| ID-001 | 创建/编辑/复制/归档角色 | POST/GET/PATCH /characters | identity.character.created/updated | characters, persona_versions | Character Studio | ID-01..03 |
-| DIA-001 | 文字聊天与历史 | POST/GET /characters/{id}/turns | dialogue.turn.accepted, dialogue.message.committed | conversations, turns, messages | macOS/iOS Chat | API-01/02 |
+| ID-001 | 角色身份与生命周期 | [ID-001](../product/feature-specifications/ID-001-identity.md)：创建/查看/编辑/复制/归档 | POST/GET/PATCH /characters；归档/复制 API TBD | identity.character.created/updated | owners, characters, actors | Character Studio | ID-01..03 |
+| DIA-001 | 文字聊天与历史 | [DIA-001](../product/feature-specifications/DIA-001-dialogue.md) | POST/GET /characters/{id}/turns；WebSocket stream | dialogue.turn.accepted, dialogue.message.committed | conversations, turns, messages | macOS/iOS Chat | API-01/02 |
+| DIA-002 | 插话、取消与失败恢复 | [DIA-002](../product/feature-specifications/DIA-002-turn-control.md) | POST /characters/{id}/turns/{turn_id}/cancel；GET turn/operation | dialogue.turn.interrupted, agent.tool.status_changed | turns, operations, tool refs | DialogueTimeline | DIA-03/04 |
 | DIA-002 | 插话、取消、失败恢复 | POST /characters/{id}/turns/{turn_id}/cancel | dialogue.turn.interrupted, agent.tool.status_changed | turns, operations, deliveries | DialogueTimeline | DIA-03/04 |
-| MEM-001 | 记忆提取、检索、证据查看 | GET memories/detail | memory.candidate.created, memory.item.committed | memory_items, memory_evidence | Memory Center | MEM-01, MEM-04 |
-| MEM-002 | 纠正、遗忘、删除 | PATCH correction, POST forget, GET operation | memory.item.corrected, memory.item.forgotten | memory_items, tombstones | Memory Center | MEM-02/03, REL-02 |
+| MEM-001 | 记忆提取、检索、证据查看 | [MEM-001](../product/feature-specifications/MEM-001-memory.md) | GET /characters/{id}/memories、detail | memory.candidate.created, memory.item.committed | memory_items, memory_evidence | Memory Center | MEM-01, MEM-04 |
+| MEM-002 | 纠正、遗忘、删除 | [MEM-002](../product/feature-specifications/MEM-002-memory-correction-forgetting.md) | PATCH memory、POST forget、GET operation | memory.item.corrected, memory.item.forgotten | memory_items, tombstones, derived refs | Memory Center | MEM-02/03, REL-02 |
 | GROW-001 | 证据驱动人格演化 | Persona GET/PATCH/versions/rollback | personality.evolution.proposed, personality.version.committed | persona_versions, evolution_candidates | Character Studio / Evolution Inbox | GROW-01..05 |
 | REL-001 | 多维关系和变化历史 | GET /relationship, GET /relationship/events | relationship.state.changed | relationships, relationship_events | RelationshipPanel | REL-01, GROW-06 |
-| PER-001 | 前台应用/空闲观察 | Host → Perception Core IPC | perception.observation.created, permission.grant_changed | permissions, observations | Permission Center / Pet Window | PRC-01/02, PER-03..06 |
+| PER-001 | 前台应用/空闲观察 | [PER-001](../product/feature-specifications/PER-001-perception.md) | Host → Perception IPC | perception.observation.created, permission.grant_changed | permissions, observations | Permission Center / Pet Window | PRC-01/02, PER-03..06 |
+| PER-002 | 用户授权屏幕理解 | [PER-002](../product/feature-specifications/PER-002-screen-understanding.md) | User-initiated Perception IPC | perception.observation.created | permissions, temporary resource refs | Permission Center / Share entry | PER-03..06 |
 | PER-002 | 用户授权屏幕理解 | Perception Core IPC（用户授权后） | perception.observation.created | observation refs, permissions | Permission Center | PRC-01 |
-| PRO-001 | 主动决策与投递 | Proactive settings + internal policy engine | proactive.decision.created, proactive.delivery.completed | proactive_decisions, deliveries | Pet Window / Notification Bubble | PRO-01..04 |
-| AVA-001 | Live2D、动作、表情、衣装 | PUT /avatar/presentation + Renderer IPC | avatar.presentation.requested/receipt | asset_packages, presentation_bindings | AvatarStage / OutfitSelector | AV-01..05 |
-| DEV-001 | iPhone 配对、撤销、离线缓存 | pairing challenges, pairings, /events | device.pairing.activated/revoked, sync.cursor.advanced | devices, installations, pairings, cursors | Device Settings | DEV-01/02 |
+| PRO-001 | 主动决策与投递 | [PRO-001](../product/feature-specifications/PRO-001-proactive.md) | GET/PUT proactive-settings + internal policy engine | proactive.decision.created, proactive.delivery.completed | proactive_decisions, deliveries | Pet Window / Notification Bubble | PRO-01..04 |
+| AVA-001 | Live2D、动作、表情、衣装 | [AVA-001](../product/feature-specifications/AVA-001-avatar.md) | PUT /avatar/presentation + Renderer IPC | avatar.presentation.requested/receipt | asset_packages, presentation_bindings | AvatarStage / OutfitSelector | AV-01..05 |
+| DEV-001 | iPhone 配对、撤销、离线缓存 | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md) | pairing challenges, pairings, /events | device.pairing.activated/revoked, sync.cursor.advanced | devices, installations, pairings, cursors | Device Settings | DEV-01/02 |
 | VOI-001 | ASR/TTS 与播放回执（P1 Proposed） | Audio endpoints TBD | Audio events TBD | audio sessions, deliveries | Composer/Audio Controls | AUD-01 |
 | ADL-001 | 成人内容资格、同意与边界（P1 Proposed） | Consent/Eligibility Core commands; public HTTP endpoints TBD | consent.grant_changed, content.eligibility.evaluated | consent grants, policy decisions, audit events | macOS Adult Content Settings；iOS 无入口 | ADL-01..07 |
 | EXT-001 | 第三方扩展（P2 Proposed） | Extension SDK TBD | extension lifecycle TBD | extension manifests, grants | Extension Manager | SEC-02 |
