@@ -19,9 +19,9 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [架构决策](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
 - [产品规格](docs/product/README.md)：用户旅程、功能目录、角色成长和验收。
 - [架构设计](docs/architecture/overview.md)：运行拓扑、模块边界、状态机和时序图。
-- [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约和 Figma 交付规范。
+- [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约、陪伴流程和 Figma 交付规范。
 - [前端工程](docs/frontend/README.md)：状态管理、API Client、组件和窗口规范。
-- [后端工程](docs/backend/README.md)：领域层、事务、记忆流水线和 DSH Adapter。
+- [后端工程](docs/backend/README.md)：领域层、事务、记忆、人格演化、关系、目标自主性、环境感知和主动行为策略。
 - [工程规格](docs/specifications/README.md)：NFR、事件目录、进程 IPC、扩展 SDK、Live2D、音频与资源流水线。
 - [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、数据契约和兼容。
 - [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存、复合关系约束和迁移政策。
