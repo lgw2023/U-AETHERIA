@@ -48,3 +48,10 @@ Memory Center 提供查看证据、纠正、忘记、删除；Personality Evolut
 5. 遗忘后重建索引/新 DSH session 不重新注入旧事实。
 6. 动态情绪随时间衰减，但不自动创建长期人格事实。
 7. 关系状态不改变系统权限和同意状态。
+
+
+## 深化规格索引
+
+本文件定义产品层角色成长范围。具体领域边界分别见：[陪伴认知产品模型](companion-cognition-model.md)、[人格成长策略](personality-growth-policy.md)、[关系成长策略](relationship-experience-policy.md)、[Identity/Actor 模型](../backend/identity-and-actor-model.md)、[Memory Domain Model](../backend/memory-domain-model.md)、[Persona Schema](../backend/persona-schema-and-evolution.md)、[Emotion/Behavior](../backend/emotion-and-behavior-state.md)、[Relationship Domain Model](../backend/relationship-domain-model.md) 和 [Goal/Commitment Domain Model](../backend/goal-and-commitment-domain-model.md)。
+
+ADR-0010 与 Persona Engine 对 Core Persona 自动演化默认策略存在差异，当前不以本文件覆盖该待决事项；详见 [Open Decisions](../implementation/open-decisions.md)。
