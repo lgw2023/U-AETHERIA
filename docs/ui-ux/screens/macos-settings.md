@@ -1,0 +1,35 @@
+# macOS Settings & Permission Center
+
+**Feature IDs:** PER-001, PER-002, PRO-001, DEV-001, AVA-001  
+**状态：Proposed UI contract；视觉稿和导航结构待 Figma 评审。**
+
+## 1. 目的
+
+提供 macOS Host 的系统级设置入口，集中管理感知授权、主动行为、Provider、设备配对、资源和诊断；不把不同用途权限合并成一个总开关。
+
+## 2. 信息架构
+
+- General：启动行为、桌宠窗口、语言、外观和无障碍。
+- Perception：前台 App、窗口元数据、空闲状态、一次性屏幕理解；分别显示授权用途、状态、最近观察和暂停/撤回。
+- Proactive：全局暂停、DND、忙碌状态、允许渠道、静默时段、冷却和来源偏好。
+- Providers：LLM/ASR/TTS/Vision Provider、数据接收方说明、连接状态和凭据配置入口。
+- Devices：已配对 iPhone、设备能力、最后同步时间、撤销和重新配对。
+- Avatar & Assets：当前角色资源、资源包状态、许可/内容标签和管理入口。
+- Privacy & Data：数据目录、导出、备份、诊断预览、缓存清理和删除入口。
+- Advanced：日志级别、诊断状态、版本和 capability report。
+
+## 3. 权限行交互
+
+每项权限行展示能力用途、数据类别、处理位置/接收方、当前状态、permission_version、最近变更时间，以及授权/暂停/撤回/查看最近观察入口。查看说明不等于授权；OS 权限和产品用途授权分别显示。
+
+## 4. 主动行为设置
+
+用户可选择关闭全部主动行为、只保留视觉动作、允许文字、允许语音或用户设定提醒。语音渠道默认关闭。DND 与系统通话/输入状态的优先级需在 Proactive Policy 中定义。忽略/拒绝只影响频率偏好，不改变关系值。
+
+## 5. 状态
+
+Loading、Ready、Provider Unconfigured、Permission Denied、Revoked、Host Degraded、Offline Device、Pending Changes、Conflict。任何设置保存成功必须等待 Core receipt。
+
+## 6. 验收
+
+每个用途单独授权、撤回和展示接收方；L1/L2 权限明确区分；Provider 切换触发数据接收方披露；撤销配对与清理缓存分开说明；关闭主动行为后不产生新投递；Voice Provider 未配置时不显示可用语音能力。
