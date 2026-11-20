@@ -49,3 +49,8 @@ Goal Engine 输出候选给 Proactive Engine；Proactive Engine 决定是否、�
 ## 7. 验收
 
 无固定剧情依赖；拒绝目标不会被重复强推；过期目标不补发；目标不能绕过权限调用工具；完成状态有证据；用户可暂停/删除；目标失败不扣关系；跨角色目标隔离。
+
+
+## 领域深化
+
+Character Goal、User Goal、Shared Commitment 与现实 Task/Operation 的区别见 [Goal & Commitment Domain Model](goal-and-commitment-domain-model.md)。
