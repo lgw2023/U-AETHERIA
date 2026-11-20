@@ -226,6 +226,45 @@ paths:
         "422": { $ref: "#/components/responses/Unprocessable" }
         "429": { $ref: "#/components/responses/RateLimited" }
         "503": { $ref: "#/components/responses/HostUnavailable" }
+  /characters/{character_id}/turns/{turn_id}/cancel:
+    post:
+      tags: [Dialogue]
+      summary: Request cancellation of a running dialogue turn
+      description: Cancels generation and cancellable pending work. It does not roll back already completed external tool side effects; query the original turn and operation for final state.
+      parameters:
+        - $ref: "#/components/parameters/CharacterId"
+        - name: turn_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/RequestId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expected_generation]
+              properties:
+                expected_generation: { type: integer, minimum: 0 }
+                reason: { type: string, maxLength: 160 }
+      responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
+        "202":
+          description: Cancellation accepted; final turn/tool state remains asynchronous
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Operation" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
   /characters/{character_id}/turns/{turn_id}:
     get:
       tags: [Dialogue]
