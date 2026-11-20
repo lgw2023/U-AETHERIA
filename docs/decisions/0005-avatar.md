@@ -29,3 +29,10 @@ Renderer 内以 PixiJS、Cubism 为首选试验组合。Core 提交带角色 ID�
 **第一轮用本机 YUI 验收。** Origin、Lolita、Sister 各自加载对应资源，对照同一台机器上旧桌宠的可见表现。每套分别登记模型摘要、表情与手势映射、自然眨眼、说话口型、听歌表情，以及缺失动作的处理结果。三个结果逐一记录。测试过程中切换衣装并打断播报，再重启确认最后成功显示的衣装、角色 ID 与聊天记录。两种候选渲染实现使用同一组场景比较效果与资源占用。[YUI 衣装清单](https://github.com/lgw2023/N.E.K.O/blob/fbc4c567ac32b90f277bc103ed5cc789af0b6e49/local-desktop-ui/models/yui-outfits.json)
 
 **第二轮用可分发模型验收公开版。** 选定授权覆盖发布渠道的资源，在无本机 YUI 目录的 Windows 与 macOS 上全新安装。验证模型加载、透明窗口、不同缩放、隐藏唤醒、WebGL 恢复及语音打断。核对安装包资源清单，公开版应能仅凭其声明的可分发资源运行。两轮分别记录首帧、换装耗时、空闲 CPU/GPU 和内存变化，公开模型的具体来源仍待确定。
+
+
+## 实施规格映射
+
+- 产品： [AVA-001](../product/feature-specifications/AVA-001-avatar.md)
+- UI： [设计系统](../ui-ux/design-system.md)、[换装流程](../ui-ux/user-flows/avatar-outfit.md)
+- 平台： [能力矩阵](../platforms/capability-matrix.md)
