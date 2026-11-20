@@ -13,6 +13,7 @@ SQLite 是 macOS Companion Core 的本地业务权威存储。DSH 的 Agent Sess
 ## 文件
 
 - [实体模型](entity-model.md)
+- [Ownership & Transaction Contract](ownership-and-transaction-contract.md)：权威写入者、事务边界和跨模块数据所有权。
 - [数据字典](data-dictionary.md)
 - [核心 Schema 草案](schema-draft.sql)
 - [设备同步 Schema 草案](device-sync-schema-draft.sql)
