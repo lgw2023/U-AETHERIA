@@ -1,0 +1,13 @@
+# iOS Chat
+
+## 目的
+提供移动端聊天和前台语音。
+
+## 区域
+Navigation Header、Message Timeline、Composer、Voice Controls、Connection Banner。
+
+## 交互
+REST 创建 turn；WebSocket 流式更新；App 进入后台时保留已提交消息和草稿。重连按原 request/idempotency key 核对，不重复创建 turn。
+
+## 状态
+Online、Sending、Streaming、Tool Running、Interrupted、Offline、Pending Local、Conflict、Host Unavailable。语音播放与 Live2D 口型回执独立记录。
