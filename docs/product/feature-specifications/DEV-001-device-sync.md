@@ -35,3 +35,8 @@ Unpaired、Awaiting Approval、Paired、Connecting、Syncing、Offline、Pending
 ## 关联规格
 
 平台边界见 [Capability Matrix](../../platforms/capability-matrix.md)；进程生命周期见 [Lifecycle](../../architecture/lifecycle.md)；安全协议见 [Device Pairing](../../security/device-pairing.md)。
+
+
+## 详细协议与数据边界
+
+Mac 权威同步、Snapshot/Incremental Event、离线命令、冲突和 Pairing revoke 语义见 [Mac ↔ iPhone Local Sync Protocol](../../database/mac-iphone-sync-protocol.md)。实体/缓存映射见 [Production Entity-to-Table Mapping](../../database/production-entity-table-map.md)。对应验收见 [Database & Sync Acceptance Matrix](../../quality/database-sync-acceptance-matrix.md)。
