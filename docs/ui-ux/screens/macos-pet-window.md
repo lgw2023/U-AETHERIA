@@ -1,19 +1,36 @@
 # macOS Pet Window
 
+**Feature IDs:** AVA-001, PER-001, PER-002, PRO-001  
+**状态：Proposed UI contract。**
+
 ## 目的
+
 常驻展示角色、提供轻量互动和主动表现，不替代完整聊天窗口。
 
 ## 区域
-- Avatar Stage：Live2D 模型、衣装、动作、表情。
-- Status Overlay：当前表现状态、忙碌/休息提示；不显示推断性的心理标签。
-- Quick Actions：打开聊天、静音/暂停主动行为、隐藏/恢复。
-- Notification Bubble：主动文字摘要；私密内容受可见性策略限制。
 
-## 数据与 API
-读取当前 character projection、presentation binding、runtime capability 和 delivery stream。桌宠窗口不直接写人格/记忆；用户操作调用统一 Core API。
+- Avatar Stage：Live2D 模型、衣装、动作、表情和 hit areas。
+- Status Overlay：Host、Avatar、Perception、Proactive 状态；不显示未经证实的心理标签。
+- Quick Actions：打开聊天、静音/暂停主动行为、暂停感知、隐藏/恢复、退出。
+- Notification Bubble：主动文字摘要；锁屏/共享屏幕遵循隐私策略。
+- Permission Indicator：感知能力启用时提供清晰可见状态和快捷撤权入口。
 
 ## 交互
-拖动、缩放、置顶、穿透模式、隐藏和恢复。穿透模式必须保留快捷恢复方式。动作只由语义表现意图驱动。
+
+拖动、缩放、置顶、穿透模式、隐藏和恢复。穿透模式必须保留菜单栏/快捷键恢复方式。角色点击仅触发 manifest 声明的 hit-area action，不直接结算关系变化。动作由语义状态驱动，窗口不直接操作模型参数。
+
+## 主动行为
+
+投递前检查 DND、输入/通话状态、敏感窗口、permission_version 和 expires_at。UI 区分候选、已受理、已显示和用户已回复。用户忽略/拒绝只调整主动偏好，不惩罚关系。
+
+## 感知
+
+L1 前台 App/空闲状态显示低敏活动指示；L2 屏幕理解仅在用户授权范围内执行。暂停/撤权后旧结果不得继续进入记忆。原始截图不在桌宠窗口自动预览。
 
 ## 状态
-Avatar loading/ready/degraded；Host online/offline；proactive paused/enabled；asset missing。窗口关闭不等于退出 Core。
+
+Avatar loading/ready/degraded/unavailable；Host online/offline；Perception disabled/active/paused/revoked；Proactive enabled/paused/DND；Asset missing；Delivery pending/delivered/expired。窗口关闭不等于退出 Core。
+
+## 验收
+
+多显示器与空间切换、鼠标穿透恢复、隐藏时资源释放、敏感窗口抑制、撤权竞态、通知去重、锁屏隐私和 Avatar 故障降级。
