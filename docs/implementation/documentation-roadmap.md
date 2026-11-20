@@ -136,3 +136,17 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 - 用户旅程、UI 交互流程、模块依赖图、时序图和验收矩阵对齐。
 
 退出：每条核心用户旅程可追踪到模块、权威写入者、API/IPC/Event、UI 状态和验收；不存在把候选当事实、accepted 当 completed、通知 accepted 当 displayed、离线草稿当权威写入的语义混淆；跨模块部分失败有可解释恢复路径。
+
+
+### WP-10 工程契约与数据体系收敛（本轮深化）
+
+交付：
+- HTTP API 工程契约标准：认证主体、scope、幂等、版本并发、分页、错误、异步 Operation 和兼容规则；
+- OpenAPI 全部 operationId 唯一化，并为当前全部 13 个写操作补充 Idempotency-Key；
+- API Operation ID / Idempotency / Pagination Matrix；
+- IPC Command Contract Standard：命令、事件、回执、sender identity、replay、expiry 和 generation；
+- Database Ownership & Transaction Contract：唯一写入者、复合约束、事务、Outbox/Inbox、派生数据和迁移门禁；
+- Identity/Permission/Secret Handling Contract；
+- WP-10 静态工程契约审计与 Contract Freeze Readiness Matrix。
+
+退出：每个 P0 API 有唯一 operationId、精确 Schema、错误/幂等/并发语义；IPC 命令有发送方身份、权限、回执和重放策略；事件 payload 获得领域批准；生产 DB migration 可从支持版本顺序升级并可恢复；密钥和设备身份方案经过安全评审。当前文档新增不代表已达到退出条件。
