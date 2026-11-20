@@ -1,54 +1,59 @@
 # 实施路线与退出条件
 
-本路线将 ADR 设计转化为可交付的验证阶段。阶段时间不作为承诺；排期取决于三个 Spike 和双平台实测。
+本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
-## Gate 0：决策与契约冻结
+## Gate 0：架构与开源基线
 
-交付：ADR-0001 至 ADR-0020 状态和依赖明确；进程拓扑、模块写入所有权、身份模型评审完成；Event/Command Schema 由 TypeScript 和 Python 同时验证；数据库草案经 M0 Spike 修订；上游版本和许可证清单完整。
+交付：ADR-0001 至 ADR-0027 状态清晰；macOS/iOS 能力矩阵；API/OpenAPI/事件契约；Owner/Character/Device/Installation 模型；Apache-2.0 LICENSE；贡献、安全、治理和资产规范。
 
-退出条件：无未解决的 P0 边界冲突；所有“已确认”与“待验证”清楚区分。
+退出条件：无未解决的 P0 边界冲突；软件许可证与第三方资产许可分离；Mac 权威写入边界明确。
 
-## Spike A：DSH 专用运行时
+## Spike A：DSH 专用运行时（macOS）
 
-验证陪伴专用 DSH_HOME/profile、SDK 请求、流式输出、插件调用、审批、取消、进程退出和与工作 DSH 隔离。记录实际 DSH commit、profile、插件清单、工具清单和数据目录。退出条件：不依赖开发机全局 PATH；不修改工作 DSH 配置；Agent 工具执行有可核验回执。
+验证陪伴专用 DSH_HOME/profile、SDK 请求、流式输出、插件调用、审批、取消、进程退出和与工作 DSH 隔离。记录实际 DSH commit、profile、插件清单、工具清单和数据目录。
 
-## Spike B：Live2D
+## Spike B：Live2D 双端
 
-先按 ADR-0005 用本机 YUI Origin、Lolita、Sister 做本机验证；公开包测试另用可分发模型。比较候选渲染封装，验证换装代次、首帧确认、动作映射、语音打断、窗口隐藏、睡眠恢复和 GPU/内存。退出条件：本机三套衣装各有结果，公开模型权利和双平台打包路径明确。
+macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以可分发模型验证 Native/Metal 与 Web 渲染候选。记录 Cubism 授权、帧率、内存、换装、动作、口型和前后台生命周期。公开包仅使用可分发资源。
 
-## Spike C：状态与记忆
+## Spike C：Mac-iPhone 配对与 API
 
-验证稳定身份、跨会话召回、证据纠错、关系幂等、Outbox 恢复、遗忘和备份恢复。退出条件：同一事件重放无重复效果；不同 request_id 的相同文本各保留；用户修订优先；删除标记阻止旧备份复活。
+验证配对码、设备身份、加密连接、撤销、断网、cursor、幂等、离线草稿和缓存清理。Mac 离线时 iPhone 不得显示权威写入成功。首版不接云端 Core。
+
+## Spike D：状态与记忆
+
+验证稳定身份、跨会话召回、证据纠错、关系幂等、Outbox 恢复、遗忘和备份恢复。删除标记阻止旧备份复活。
 
 ## M0：工程骨架
 
-Monorepo、CI、Electron Main/Renderer、Core API、DSH Adapter、SQLite Repository、日志/Trace、安装器最小路径。
+建立 Monorepo、CI、macOS Host、iOS SwiftUI App、Core API、DSH Adapter、共享 OpenAPI/JSON Schema、SQLite Repository、日志/Trace 和开发签名流程。
 
 ## M1：角色认知
 
 Identity、Personality、Memory、Relationship、Emotion、Goal、Commitment；先文字交互和模拟事件，再接真实 DSH。
 
-## M2：桌面表现
+## M2：macOS 桌面表现与感知
 
-Live2D Renderer、语义动作、衣装资源管理、Voice Provider、通道回执和桌面窗口。
+Live2D Renderer、语义动作、衣装资源管理、Voice Provider、macOS 前台/窗口感知、权限撤回和主动行为。
 
-## M3：感知
+## M3：iPhone 客户端
 
-Windows/macOS Perception Provider、首次授权、撤权、事件过期、截图理解和敏感窗口排除。
+配对、角色列表、对话、前台 Live2D、语音、记忆/关系浏览、离线缓存和草稿、通知、App Store 隐私要求。
 
-## M4：主动行为
+## M4：主动行为与设备同步
 
-持久化 Scheduler、策略决策、勿扰、冷却、用户插话和任务事件适配。
+持久化 Scheduler、Mac 主动决策、勿扰、冷却、用户插话、iPhone 投递回执和 cursor 同步。
 
-## M5：发布与迁移
+## M5：公开发行与社区
 
-双平台签名安装、DSH 运行时获取、更新回滚、备份/恢复、旧端增量迁移、可分发资源审计。
+macOS 签名/公证；iOS TestFlight/App Store；Apache 许可证与 SBOM；贡献和漏洞流程；资源包审核；备份/恢复；公开发行审计。
 
 ## 发布门禁
 
-- 两个平台分别完成安装、启动、退出、睡眠恢复和权限撤回。
+- macOS 干净环境安装、启动、退出、睡眠恢复和权限撤回通过。
+- iOS TestFlight 配对、断网缓存、恢复同步和权限说明通过。
 - DSH 与工作环境隔离通过。
 - 跨角色、删除、幂等、打断和工具未知状态测试通过。
 - 公开资源清单与许可证核对通过。
-- 空白用户环境可安装运行。
+- App Store 隐私清单、权限用途和内容策略审查完成。
 - 诊断包不包含未授权内容数据。
