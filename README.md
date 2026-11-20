@@ -41,6 +41,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
 - [E2E 场景目录](docs/architecture/end-to-end-scenario-catalog.md)：九条核心端到端用户体验与模块协作场景。
 - [E2E API/IPC/Event 映射](docs/architecture/e2e-api-ipc-event-map.md)：对照当前真实 OpenAPI 路由和事件注册表。
+- [E2E 验收矩阵](docs/quality/end-to-end-acceptance-matrix.md)：九条端到端场景的 Planned 验收集合。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
 - [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及 WP-01 至 WP-09 工作包。
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
