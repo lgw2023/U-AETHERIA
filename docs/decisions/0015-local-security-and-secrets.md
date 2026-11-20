@@ -44,3 +44,10 @@ DSH 插件能力按最小权限拆分，例如 memory.read.summary、memory.read
 ## 验证与重审
 
 未配对进程、过期凭据、错误安装代次和重放 nonce 必须失败；Renderer 无法直接访问 Node、文件系统或密钥；低权限插件不能读取其他角色或私密记忆；撤权后在途请求不得产生新写入/投递；诊断包中合成密钥和隐私标记泄露数为零。两平台分别记录凭据库和权限撤回结果。
+
+
+## 实施规格映射
+
+- [配对威胁模型](../security/device-pairing.md)
+- [API 数据契约](../api/data-contracts.md)
+- [权限与撤权流程](../ui-ux/user-flows/permissions.md)
