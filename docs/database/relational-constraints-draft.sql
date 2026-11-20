@@ -282,6 +282,7 @@ CREATE TABLE pairings_v2 (
   revoked_at TEXT,
   UNIQUE(owner_id, pairing_id),
   UNIQUE(owner_id, host_installation_id, client_installation_id),
+  CHECK(host_installation_id <> client_installation_id),
   FOREIGN KEY(owner_id, host_installation_id)
     REFERENCES installations_v2(owner_id, installation_id),
   FOREIGN KEY(owner_id, client_installation_id)
