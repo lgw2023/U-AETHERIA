@@ -52,3 +52,21 @@
 ## 功能追踪
 
 每条验收用例应关联 Feature ID、ADR、API operation/event、数据库实体、测试层级和报告链接。尚未实现的用例状态为 Planned，不得标记 Passed。
+
+## Spike 验收追踪
+
+| ID | Spike | 场景 | 退出条件 | 证据 |
+|---|---|---|---|---|
+| SPIKE-A-01 | DSH Runtime | Companion DSH 与工作 DSH 并行 | profile、凭据、插件、目录和进程隔离 | 进程树与目录清单 |
+| SPIKE-A-02 | DSH Runtime | Core/DSH 崩溃与恢复 | 操作可查询；Unknown 副作用不自动重放 | 恢复日志与 operation 查询 |
+| SPIKE-A-03 | IPC | loopback/UDS/stdio 候选比较 | 选择有实测证据，认证负向测试通过 | 比较矩阵与安全测试 |
+| SPIKE-B-01 | Live2D | 双端加载、首帧、动作、换装 | 当前 generation 成功后才提交展示状态 | 录屏与 Renderer trace |
+| SPIKE-B-02 | Live2D | 睡眠/前后台/隐藏恢复 | 资源正确释放和恢复，文字交互不受阻 | 平台日志与资源监控 |
+| SPIKE-B-03 | Asset Rights | 开发资源与公开资源区分 | 未授权资源不进入公开包 | 许可清单与 CI 报告 |
+| SPIKE-C-01 | Pairing | 过期/重放/猜测配对挑战 | 无效挑战拒绝，成功配对需 Mac 显式批准 | 安全测试日志 |
+| SPIKE-C-02 | Sync | 断网、重复、乱序、cursor 回退 | 缓存事务成功后推进 cursor | 同步 trace 与本地 DB |
+| SPIKE-C-03 | Revocation | 在线撤销与离线客户端恢复 | Host 立即拒绝；客户端下次连接清理缓存 | Pairing 状态和缓存核验 |
+| SPIKE-D-01 | Memory | 同名主体、时间变化和矛盾事实 | 召回主体正确且来源可追溯 | 合成评测报告 |
+| SPIKE-D-02 | Forgetting | 纠正/遗忘后重建索引和新会话 | 旧内容不再作为有效认知注入 | 检索回归报告 |
+| SPIKE-D-03 | Growth | 人格锁定、并发编辑、回滚 | 用户编辑优先；回滚创建新版本 | 版本差异和 DB 记录 |
+| SPIKE-D-04 | Relationship | 同来源事件重复处理 | 关系变化只结算一次，不能授予权限 | 幂等测试报告 |
