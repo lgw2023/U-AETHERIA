@@ -19,6 +19,8 @@
 - event-envelope.schema.json：事件信封草案。
 - command-envelope.schema.json：命令信封草案。
 - event-registry.json：机器可读事件名称注册表提案。
+- command-registry.json：内部 IPC 命令注册表提案。
+- command-payloads.schema.json：内部命令 payload Schema 提案。
 - event-payloads.schema.json：事件专属 payload Schema 提案；注册表通过 JSON Pointer 引用。
 - [事件注册表](event-registry.json)：事件名、生产者、消费者、敏感级别与回放策略。
 
