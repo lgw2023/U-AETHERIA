@@ -4,16 +4,16 @@
 
 | ID | 功能 | 平台 | 优先级 | 状态 | 规格入口 |
 |---|---|---|---|---|---|
-| ID-001 | 创建/编辑/复制/归档角色 | macOS | P0 | Committed | identity |
-| DIA-001 | 文字聊天、流式输出、历史 | Mac/iPhone | P0 | Committed | dialogue |
-| DIA-002 | 插话、取消、失败恢复 | Mac/iPhone | P0 | Committed | dialogue |
-| MEM-001 | 记忆提取、检索、证据查看 | Mac | P0 | Committed | memory |
-| MEM-002 | 纠正、遗忘、删除和重建索引 | Mac/iPhone 命令 | P0 | Committed | memory |
-| PER-001 | macOS 前台应用/空闲观察 | macOS | P0 | Committed direction | perception |
-| PER-002 | 用户授权的屏幕理解 | macOS | P0 | Committed direction | perception |
-| PRO-001 | 主动决策、勿扰、冷却和去重 | macOS | P0 | Committed direction | proactive |
-| AVA-001 | Live2D 加载、动作、表情、衣装 | Mac/iPhone 前台 | P0 | Committed | avatar |
-| DEV-001 | iPhone 配对、撤销和离线缓存 | Mac/iPhone | P0 | Committed | device-sync |
+| ID-001 | 创建/编辑/复制/归档角色 | macOS | P0 | Committed | [ID-001](feature-specifications/ID-001-identity.md) |
+| DIA-001 | 文字聊天、流式输出、历史 | Mac/iPhone | P0 | Committed | [DIA-001](feature-specifications/DIA-001-dialogue.md) |
+| DIA-002 | 插话、取消、失败恢复 | Mac/iPhone | P0 | Committed | [DIA-002](feature-specifications/DIA-002-turn-control.md) |
+| MEM-001 | 记忆提取、检索、证据查看 | Mac | P0 | Committed | [MEM-001](feature-specifications/MEM-001-memory.md) |
+| MEM-002 | 纠正、遗忘、删除和重建索引 | Mac/iPhone 命令 | P0 | Committed | [MEM-002](feature-specifications/MEM-002-memory-correction-forgetting.md) |
+| PER-001 | macOS 前台应用/空闲观察 | macOS | P0 | Committed direction | [PER-001](feature-specifications/PER-001-perception.md) |
+| PER-002 | 用户授权的屏幕理解 | macOS | P0 | Committed direction | [PER-002](feature-specifications/PER-002-screen-understanding.md) |
+| PRO-001 | 主动决策、勿扰、冷却和去重 | macOS | P0 | Committed direction | [PRO-001](feature-specifications/PRO-001-proactive.md) |
+| AVA-001 | Live2D 加载、动作、表情、衣装 | Mac/iPhone 前台 | P0 | Committed | [AVA-001](feature-specifications/AVA-001-avatar.md) |
+| DEV-001 | iPhone 配对、撤销和离线缓存 | Mac/iPhone | P0 | Committed | [DEV-001](feature-specifications/DEV-001-device-sync.md) |
 | PER-003 | iOS 主动分享内容 | iOS | P1 | Proposed | perception |
 | VOI-001 | 前台 ASR/TTS 和播放回执 | Mac/iPhone | P1 | Proposed | voice |
 | REL-001 | 多维关系和变化历史 | Mac/iPhone | P1 | Committed direction | character-growth |
