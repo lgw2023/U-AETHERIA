@@ -26,6 +26,7 @@ Companion Core 是首版单一权威业务进程。领域模块通过应用服�
 - [Proactive Trigger & Delivery Model](proactive-trigger-and-delivery-model.md)
 - [Scheduler & Time Policy](scheduler-and-time-policy.md)
 - [主动行为决策策略](proactive-decision-policy.md)
+- [Avatar Presentation Coordinator](../specifications/avatar-presentation-coordinator.md)
 - [DSH Adapter](dsh-adapter.md)
 - [模型路由](model-routing.md)
 - [主动决策引擎实现边界](proactive-engine.md)
