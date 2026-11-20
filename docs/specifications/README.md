@@ -35,6 +35,7 @@
 - [音频系统规格](audio-system.md)
 - [角色与媒体资源流水线](asset-pipeline.md)
 - [Experience 与 Memory 生命周期](experience-memory-lifecycle.md)
+- [成人内容与同意机制](../product/adult-content-and-consent.md)
 - [持久化、幂等与关系完整性](persistence-contracts.md)
 - [Portable Export / Import 格式](portable-export.md)
 
