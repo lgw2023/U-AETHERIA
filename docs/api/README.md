@@ -6,6 +6,8 @@ API 是 macOS Core 对受信任客户端提供的唯一产品接口。Renderer �
 
 - [OpenAPI 3.1](openapi.yaml)：REST 路由、请求/响应和通用错误响应。
 - [WebSocket](websocket.md)：流式回合、事件订阅和断线恢复。
+- [工程契约标准](engineering-contract-standard.md)
+- [Operation ID / 幂等 / 分页矩阵](operation-idempotency-pagination-matrix.md)
 - [错误与重试](errors.md)：错误类别、重试与 Unknown 状态语义。
 - [数据契约](data-contracts.md)：request、event、receipt、version 和 idempotency 语义。
 - [交互流程](sequence-flows.md)：对话、人格、遗忘、配对和同步。

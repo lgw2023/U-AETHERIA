@@ -25,6 +25,7 @@ tags:
 paths:
   /meta:
     get:
+      operationId: readApiMetadata
       tags: [Meta]
       security: []
       summary: Read API and capability compatibility metadata
@@ -38,6 +39,7 @@ paths:
                 $ref: "#/components/schemas/Meta"
   /devices:
     get:
+      operationId: listDevices
       tags: [Devices]
       summary: List devices visible to the authenticated owner
       responses:
@@ -56,9 +58,15 @@ paths:
                     items: { $ref: "#/components/schemas/Device" }
   /devices/pairing-challenges:
     post:
+      operationId: createPairingChallenge
       tags: [Devices]
       security: []
       summary: Create a short-lived pairing challenge on the Mac Host
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
       responses:
         default: { $ref: '#/components/responses/UnexpectedError' }
         "201":
@@ -74,9 +82,14 @@ paths:
                   expires_at: { type: string, format: date-time }
   /devices/pairings/{pairing_id}/revoke:
     post:
+      operationId: revokeDevicePairing
       tags: [Devices]
       summary: Revoke a paired device
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: "#/components/parameters/PairingId"
         - $ref: "#/components/parameters/RequestId"
       responses:
@@ -89,6 +102,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
   /characters:
     post:
+      operationId: createCharacter
       tags: [Characters]
       summary: Create a character
       parameters:
@@ -121,6 +135,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Unprocessable' }
     get:
+      operationId: listCharacters
       tags: [Characters]
       summary: List characters available to the paired device
       responses:
@@ -139,9 +154,14 @@ paths:
                     items: { $ref: "#/components/schemas/CharacterSummary" }
   /characters/{character_id}:
     patch:
+      operationId: updateCharacterProfile
       tags: [Characters]
       summary: Update character profile
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - $ref: '#/components/parameters/RequestId'
         - name: If-Match
@@ -170,6 +190,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
     get:
+      operationId: getCharacter
       tags: [Characters]
       summary: Read a character summary
       parameters:
@@ -184,6 +205,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
   /characters/{character_id}/turns:
     post:
+      operationId: submitDialogueTurn
       tags: [Dialogue]
       summary: Submit a dialogue turn
       parameters:
@@ -228,6 +250,7 @@ paths:
         "503": { $ref: "#/components/responses/HostUnavailable" }
   /characters/{character_id}/turns/{turn_id}/cancel:
     post:
+      operationId: cancelDialogueTurn
       tags: [Dialogue]
       summary: Request cancellation of a running dialogue turn
       description: Cancels generation and cancellable pending work. It does not roll back already completed external tool side effects; query the original turn and operation for final state.
@@ -267,6 +290,7 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
   /characters/{character_id}/turns/{turn_id}:
     get:
+      operationId: getDialogueTurn
       tags: [Dialogue]
       summary: Read turn state and committed messages
       parameters:
@@ -292,6 +316,7 @@ paths:
                     items: { $ref: "#/components/schemas/Message" }
   /characters/{character_id}/memories:
     get:
+      operationId: searchCharacterMemories
       tags: [Memories]
       summary: Search memories after mandatory scope filtering
       parameters:
@@ -322,6 +347,7 @@ paths:
                     items: { $ref: "#/components/schemas/MemorySummary" }
   /characters/{character_id}/memories/{memory_id}/forget:
     post:
+      operationId: forgetCharacterMemory
       tags: [Memories]
       summary: Mark a memory and dependent inferences as forgotten
       parameters:
@@ -345,6 +371,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
   /characters/{character_id}/relationship:
     get:
+      operationId: getCharacterRelationship
       tags: [Relationships]
       summary: Read relationship state for the authenticated owner
       parameters:
@@ -359,6 +386,7 @@ paths:
                 $ref: "#/components/schemas/RelationshipSummary"
   /events:
     get:
+      operationId: listEventsAfterCursor
       tags: [Events]
       summary: Read committed events after a cursor
       parameters:
@@ -385,6 +413,7 @@ paths:
                     items: { $ref: "#/components/schemas/EventEnvelope" }
   /characters/{character_id}/persona:
     get:
+      operationId: getCharacterPersona
       tags: [Characters]
       summary: Read current persona and version
       parameters:
@@ -397,9 +426,14 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/PersonaVersion' }
     patch:
+      operationId: updateCharacterPersona
       tags: [Characters]
       summary: Apply a user-authored persona change
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - $ref: '#/components/parameters/RequestId'
         - name: If-Match
@@ -426,6 +460,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/persona/versions:
     get:
+      operationId: listPersonaVersions
       tags: [Characters]
       summary: List persona versions and provenance
       parameters:
@@ -445,6 +480,7 @@ paths:
                     items: { $ref: '#/components/schemas/PersonaVersion' }
   /characters/{character_id}/persona/rollback:
     post:
+      operationId: rollbackCharacterPersona
       tags: [Characters]
       summary: Create a new persona version from a prior version
       parameters:
@@ -477,6 +513,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/experiences:
     get:
+      operationId: listCharacterExperiences
       tags: [Characters]
       summary: List shared experiences with evidence references
       parameters:
@@ -493,6 +530,7 @@ paths:
               schema: { $ref: '#/components/schemas/ExperiencePage' }
   /characters/{character_id}/emotion:
     get:
+      operationId: getCharacterEmotionProjection
       tags: [Characters]
       summary: Read current transient emotional projection
       parameters:
@@ -506,6 +544,7 @@ paths:
               schema: { $ref: '#/components/schemas/EmotionState' }
   /characters/{character_id}/memories/{memory_id}:
     get:
+      operationId: getCharacterMemory
       tags: [Memories]
       summary: Read a memory with evidence and visibility scope
       parameters:
@@ -523,9 +562,14 @@ paths:
               schema: { $ref: '#/components/schemas/MemoryDetail' }
         '404': { $ref: '#/components/responses/NotFound' }
     patch:
+      operationId: correctCharacterMemory
       tags: [Memories]
       summary: Correct a memory using optimistic concurrency
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - name: memory_id
           in: path
@@ -559,6 +603,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/relationship/events:
     get:
+      operationId: listRelationshipEvents
       tags: [Relationships]
       summary: Read relationship change history
       parameters:
@@ -575,6 +620,7 @@ paths:
               schema: { $ref: '#/components/schemas/RelationshipEventPage' }
   /characters/{character_id}/avatar/presentation:
     put:
+      operationId: updateAvatarPresentation
       tags: [Characters]
       summary: Select a presentation package and outfit
       parameters:
@@ -605,10 +651,15 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
   /devices/pairing-challenges/{challenge_id}/redeem:
     post:
+      operationId: redeemPairingChallenge
       tags: [Devices]
       security: []
       summary: Redeem a one-time pairing challenge from an iPhone
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - name: challenge_id
           in: path
           required: true
@@ -636,6 +687,7 @@ paths:
         '429': { $ref: '#/components/responses/RateLimited' }
   /devices/pairings/{pairing_id}:
     get:
+      operationId: getDevicePairing
       tags: [Devices]
       summary: Read pairing status and granted capabilities
       parameters:
@@ -650,6 +702,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
   /operations/{operation_id}:
     get:
+      operationId: getOperation
       tags: [Meta]
       summary: Read asynchronous operation progress and receipt
       parameters:
@@ -667,6 +720,7 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
   /system/health:
     get:
+      operationId: getSystemHealth
       tags: [Meta]
       summary: Read component health states
       responses:
@@ -678,6 +732,7 @@ paths:
               schema: { $ref: '#/components/schemas/HealthSummary' }
   /system/capabilities:
     get:
+      operationId: getSystemCapabilities
       tags: [Meta]
       summary: Read available platform capabilities and authorization state
       responses:
@@ -689,6 +744,7 @@ paths:
               schema: { $ref: '#/components/schemas/CapabilityReport' }
   /characters/{character_id}/proactive-settings:
     get:
+      operationId: getProactiveSettings
       tags: [Characters]
       summary: Read proactive interaction preferences
       parameters:
@@ -701,9 +757,14 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/ProactiveSettings' }
     put:
+      operationId: updateProactiveSettings
       tags: [Characters]
       summary: Update proactive interaction preferences
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - $ref: '#/components/parameters/RequestId'
         - name: If-Match
@@ -733,6 +794,7 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
   /characters/{character_id}/permissions:
     get:
+      operationId: getCharacterPermissions
       tags: [Characters]
       summary: Read purpose-based permission grants
       parameters:
@@ -746,6 +808,7 @@ paths:
               schema: { $ref: '#/components/schemas/PermissionPage' }
   /assets:
     get:
+      operationId: listAssets
       tags: [Meta]
       summary: List locally installed and compatible asset packages
       responses:
@@ -757,6 +820,7 @@ paths:
               schema: { $ref: '#/components/schemas/AssetPage' }
   /system/config:
     get:
+      operationId: getEffectiveConfiguration
       tags: [Meta]
       summary: Read non-secret effective configuration
       responses:

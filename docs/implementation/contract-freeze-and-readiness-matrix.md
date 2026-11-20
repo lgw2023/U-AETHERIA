@@ -1,0 +1,101 @@
+# Engineering Contract Freeze & Readiness Matrix
+
+**状态：Proposed governance gate。** 用于区分文档覆盖、契约批准、技术验证和真实实现。
+
+## 1. Readiness states
+
+| State | Meaning | Evidence |
+|---|---|---|
+| Draft | 有初稿，尚未完成交叉审查 | Document exists |
+| In Review | Domain/architecture/security review underway | Review comments and open issues |
+| Approved | Founder/authorized owner approves semantics | ADR/spec approval record |
+| Validated | Required technical assumptions have reproducible evidence | Spike report/test evidence |
+| Frozen | Canonical machine-readable contract is versioned and compatibility policy set | OpenAPI/Schema/SQL contract version |
+| Implemented | Production code exists | Commit/build artifact |
+| Verified | Required automated/manual tests passed on stated versions | Test report and evidence |
+| Released | Included in a published build | Release record |
+
+PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Verified or Released.
+
+## 2. Contract ownership
+
+| Contract | Canonical source | Owner | Required review |
+|---|---|---|---|
+| Product feature scope | Feature Catalog + Feature Spec | Product/Founder | Product and UX |
+| Architecture decision | ADR | Founder/Architecture | Impact and alternatives |
+| HTTP API | OpenAPI | API/Core | Auth, errors, compatibility, fixtures |
+| IPC command | command-registry + payload Schema | Module Owner | Transport security, replay, side effects |
+| Domain event | event-registry + payload Schema | Producer Domain Owner | Scope, sensitivity, replay, retention |
+| Database schema | Numbered SQL migrations | Data/Core | Ownership, migration, recovery, integrity |
+| Client state | UI state contracts + API models | Client Owner | Offline, unknown, conflict, accessibility |
+| Security/permission | ADR + Permission/Threat Model | Security/Founder | Threat review, negative tests |
+| Operations | Runbooks + Release/Backup policy | Operations Owner | Restore/rollback drill |
+
+## 3. Freeze gates by contract type
+
+### API
+- exact method/path/operationId and Feature ID;
+- request/response/error schemas with examples;
+- auth principal, owner/character scope and capabilities;
+- idempotency scope and retention;
+- expected_version/If-Match semantics;
+- pagination/cursor and stable ordering;
+- async operation and Unknown handling;
+- rate/size limits and compatibility fixtures.
+
+### IPC
+- producer/receiver and process trust boundary;
+- command envelope and payload schema;
+- capability/permission, expiry, generation;
+- replay/idempotency and side-effect class;
+- receipt and operation query semantics;
+- transport-specific authentication decision;
+- negative fixtures and crash/reconnect behavior.
+
+### Event
+- canonical name, producer, consumer and authoritative writer;
+- payload schema, scope and sensitivity;
+- event time/received time and source;
+- idempotency, ordering, replay and retention;
+- schema compatibility and unknown-version behavior;
+- outbox/inbox transaction and dead-letter policy.
+
+### Database
+- owner/writer/readers and primary/composite keys;
+- FK/unique/check/index/trigger;
+- transaction and outbox/inbox boundary;
+- source/evidence/version/tombstone;
+- retention, deletion, backup and restore;
+- migration from supported versions and quarantine strategy;
+- foreign_key_check, integrity_check and domain negative tests.
+
+## 4. Current readiness assessment
+
+| Area | Current baseline | Main gap before freeze |
+|---|---|---|
+| Product/E2E | E2E-01..09 Proposed | Founder review and prioritization |
+| OpenAPI | OpenAPI 3.1 draft; routes exist | Exact schemas, auth, pagination, idempotency mapping |
+| IPC Commands | Registry 0.1.0-draft | Transport Spike, receiver identity, payload approval |
+| Events | Registry 0.1.0-draft; payload refs Proposed | Canonical names, payload schema approval, replay/retention |
+| Database | Core/relational SQL drafts | Production migrations, complete composite constraints, data backfill |
+| Sync | Pairing/cursor model documented | Cursor snapshot protocol, offline cache encryption and lost-device recovery |
+| Security | Threat model and controls drafted | Credential lifecycle, TLS identity, device key rotation validation |
+| Operations | Backup/restore/upgrade docs exist | Measured restore objectives, real restore/rollback drill |
+| UI/UX | Markdown screen/flow specs | Figma components, responsive prototypes and accessibility review |
+| Technical evidence | Spike briefs exist | Founder-authorized execution and reproducible results |
+
+## 5. Freeze blockers and order
+
+1. Resolve domain semantics that affect schemas: Core Persona auto-evolution default, memory retention/deletion scope, consent and permission taxonomy, Voice/Relationship priority.
+2. Choose IPC transport and process identity mechanism after Spike A.
+3. Approve canonical Event names and envelope fields; define event payloads and replay policies.
+4. Freeze API schemas, error codes, pagination, idempotency and operation semantics.
+5. Approve DB entity relationships and production migration sequence.
+6. Complete pairing key lifecycle and encrypted cache design.
+7. Run backup/restore and upgrade/rollback drills; record measured evidence.
+8. Generate Swift/TypeScript clients and shared fixtures from canonical schemas.
+9. Only then mark contracts Frozen and start implementation planning for affected modules.
+
+## 6. Founder decision register references
+
+Use [Open Decisions](open-decisions.md) as the decision backlog. Every blocker needs a decision owner, due/trigger condition, affected Feature IDs, affected contracts and accepted alternatives. No unresolved semantic conflict should be hidden in implementation defaults.
