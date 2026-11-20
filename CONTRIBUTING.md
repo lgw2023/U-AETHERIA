@@ -22,7 +22,7 @@ Use the issue templates. Include app/Core/API versions, OS version, reproduction
 - Record third-party code/assets and their licenses.
 - Do not add binary assets without clear redistribution rights.
 - Ensure CI and applicable platform checks pass.
-- Sign commits with the DCO sign-off line if the repository enables DCO enforcement.
+- Sign off each commit using the DCO statement: Signed-off-by: Your Name <your-email>. The DCO text is in DCO.txt. DCO enforcement automation will be enabled before accepting external code contributions.
 
 ## API and compatibility
 
