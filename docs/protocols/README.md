@@ -6,9 +6,10 @@
 
 - JSON UTF-8；时间戳 RFC 3339，事件同时保存发生时间与接收时间。
 - 所有消息有 schema_version；事件另有 event_id，命令有 request_id。
-- owner_id、character_id、turn_id、session_generation 按事件/命令类型的 Schema 条件要求，不以全局必填假设。
+- Event envelope 必须符合 `event-envelope.schema.json`；payload_hash 为 canonical payload 的 SHA-256。owner_id、character_id、actor_id 等按事件类型 scope 条件要求。
+- 命令必须符合 `command-envelope.schema.json`；owner/character scope 从已认证主体解析并再次授权。
 - Event 是已经发生的事实；Command 是请求执行的意图；Receipt 是执行方报告的结果。三者不可混用。
-- 同一 event_id 重发必须保持规范化 payload 摘要一致；同 ID 不同 payload 是冲突。
+- 同一 event_id 重发必须保持 payload_hash 一致；同 ID 不同 hash 是冲突。
 - 有时效的消息必须有 expires_at；执行方在处理和实际投递前都检查时效。
 - 新增可选字段可向后兼容；改变必需字段语义必须提升主版本或发布新 schema。
 - 传输层认证和业务授权分别处理，见 ADR-0015。
@@ -17,30 +18,13 @@
 
 - event-envelope.schema.json：事件信封草案。
 - command-envelope.schema.json：命令信封草案。
-- [事件目录](../specifications/event-catalog.md)：canonical event 名称、生产者和消费者提案。
+- event-registry.json：机器可读事件名称注册表提案。
+- [事件目录](../specifications/event-catalog.md)：事件语义、生产者和消费者。
 - ADR-0003：持久化、幂等、Outbox 和消费游标语义。
 
-## 事件名称迁移说明
+## 命名规则
 
-本文件历史事件表是早期设计草案。与 Event Catalog 存在命名差异时，不得假设两个名字都已正式支持。当前采用以下处理规则：
-
-- Event Catalog 中的名称是待评审的 canonical proposal。
-- 本文件旧名称保留为 legacy draft alias，仅用于追溯早期设计。
-- 在批准事件命名 ADR/变更记录并添加 payload schema 前，任何名称都不是稳定生产契约。
-- 迁移必须定义旧名到新名的映射、兼容窗口、双读/单写策略和删除旧名的条件。
-
-| Legacy draft name | Canonical proposal | 迁移状态 |
-|---|---|---|
-| dialogue.turn.started | dialogue.turn.accepted | 待批准 |
-| dialogue.message.committed | dialogue.message.committed | 名称一致，payload 待统一 |
-| memory.candidate.created | memory.candidate.created | 名称一致，payload 待统一 |
-| relationship.change.proposed | relationship.state.changed | 语义不同，不得直接别名；需定义 proposed 与 committed 两阶段 |
-| avatar.command.requested | avatar.presentation.requested | 待批准 |
-| avatar.playback.receipt | avatar.presentation.receipt | 待批准 |
-| audio.playback.receipt | audio.playback.receipt | 名称一致，payload 待统一 |
-| permission.revoked | permission.grant_changed | 待定义 grant/revoke 统一语义 |
-| scheduler.task.due | scheduler.task.due | 名称一致，payload 待统一 |
-| agent.task.completed | 无直接映射 | 保留独立工作任务事件，需定义来源和最小化数据 |
+Event Catalog 与 event-registry.json 中的名称是 canonical proposal。本文后续历史表保留旧名用于追溯，不表示旧名与新名同时稳定支持。特别是 relationship.change.proposed（提案）与 relationship.state.changed（已提交状态）是不同生命周期事件，不可简单别名。正式冻结前必须为每个事件定义 payload schema、scope、保留策略和兼容窗口。
 
 ## 历史事件草案（非稳定契约）
 
