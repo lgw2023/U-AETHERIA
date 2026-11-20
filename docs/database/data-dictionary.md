@@ -94,3 +94,19 @@
 | SchedulerTask | task_id、task_type、due_at_utc、timezone_id、expires_at、idempotency_key、status | Scheduler | 绝对时间与日历时区分开；睡眠恢复不补发过期任务 |
 
 以上为逻辑字段建议。Observation 的原始媒体保留、Scheduler 任务期限、Trigger/Decision 枚举和 Delivery Receipt 的最终结构需后续契约评审。
+
+## Avatar & Asset 领域对象补充（逻辑模型，非生产 Schema）
+
+| 对象 | 建议核心字段 | 权威写入者 | 关键约束 |
+|---|---|---|---|
+| AssetPackage | package_id、package_version、publisher、source、manifest_hash、license_expression、rights_evidence_ref、distribution_targets、content_rating、compatibility | Asset Manager | 版本不可变；许可与渠道可追溯 |
+| AssetFile | asset_file_id、package_id、relative_path、media_type、size_bytes、sha256 | Asset Manager | 相对路径；校验 hash/size；禁止路径逃逸 |
+| AssetDependency | package_id、dependency_package_id、version_range/pinned_version | Asset Manager | 依赖必须可解析且兼容 |
+| Outfit | outfit_id、package_id、capability_mapping_version、preview_asset_ref | Asset Manager | 不作为 Character Identity |
+| PresentationBinding | character_id、profile_id、package_id、package_version、outfit_id、mapping_version、generation、activation_receipt | Core Presentation Binding | 仅首帧成功的当前 generation 可成为 active |
+| PresentationIntent | command_id、character_id、turn_id、semantic_state、motion/expression/gaze intent、playback_id、generation、priority、expires_at | Core Coordinator | 不包含任意模型路径/参数；有过期和 generation |
+| RendererReceipt | command_id、generation、status、started_at、completed_at、error_code | Renderer | accepted 不代表显示；迟到 generation 丢弃 |
+| HitArea | package_id、hit_area_id、semantic_interaction_id、bounds/shape_ref | Asset Manager/Renderer | 只产生语义交互，不授予权限/同意 |
+| VoiceProfile | voice_profile_id、package_id、license_ref、consent/rights scope | Voice/Asset Policy | Voice 为 P1；不可从模型资源自动获得授权 |
+
+以上为逻辑模型建议，不代表生产表结构已批准。AssetPackage 与 AssetFile 的 manifest JSON Schema、签名策略、引用计数和垃圾回收规则仍待后续契约评审。

@@ -14,6 +14,8 @@
 - [环境感知产品场景](perception-scenarios.md)
 - [主动陪伴产品策略](proactive-companion-policy.md)
 - [主动行为决策矩阵](proactive-decision-matrix.md)
+- [角色具身体验](avatar-experience.md)
+- [Avatar 资源社区政策](avatar-asset-community-policy.md)
 - [成人内容与同意机制](adult-content-and-consent.md)
 - [功能规格模板](feature-spec-template.md)
 - [验收标准](acceptance-criteria.md)

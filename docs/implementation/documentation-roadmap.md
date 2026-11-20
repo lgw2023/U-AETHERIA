@@ -110,15 +110,17 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 
 退出：任何主动表达都能解释来源和抑制原因；权限撤回/过期后迟到数据不能进入记忆或投递；静默为正常结果。
 
-### WP-08 具身表现与角色表达
+### WP-08 具身表现与角色表达（本轮深化）
 
-交付：角色语义状态、动作/表情/衣装/立绘/口型映射、资源包能力声明、动作抢占/打断、窗口和多显示器交互、iPhone 前台体验。
+交付：
+- Avatar Presentation Coordinator：语义状态、表达意图、表现通道和回执；
+- Persona/Emotion/Behavior/Dialogue 到动作/表情的映射原则；
+- Outfit/Presentation Binding、资源 generation 和失败回退；
+- Avatar Interaction：点击、拖动、注视、静止和触控边界；
+- macOS Appearance Studio、Asset Library、iOS Avatar Experience 页面规格；
+- 资源社区许可、审核、撤回和发行渠道政策；
+- 数据字典、Feature Traceability 和验收矩阵更新。
 
-退出：同一 Character 的身份与表现资源分离；资源能力不足有降级；表现失败不阻断文字对话。
+退出：表现意图不依赖模型参数名；同一 Character 换装不改变身份；动作/口型/表情冲突有协调规则；无 Voice/无模型时有静态降级；iOS 后台限制清晰；资源权利和分发渠道可追溯。
 
 
-
-### WP-07 环境感知与主动行为闭环（本轮深化）
-
-交付：Observation Domain/Lifecycle、感知场景目录、Trigger/Decision/Delivery 模型、主动决策矩阵、Scheduler/Time Policy。  
-退出：L1/L2/L3 边界清晰；每次主动表达有可追溯 Trigger 和 reason；权限撤回/过期后迟到数据被拒绝；DND/忙碌优先；静默是正常结果。

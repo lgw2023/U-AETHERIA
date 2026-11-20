@@ -29,3 +29,24 @@ Core 发送语义动作（idle、listen、think、speak、greet、agree、refuse
 
 ## Accessibility
 颜色对比、键盘焦点、VoiceOver、字幕、动态字体和减少动态效果需要进入验收。Live2D 不得遮挡唯一的交互控件。
+
+## Avatar 表现语义与视觉反馈
+
+Avatar 的视觉表现与应用 UI 动效分开治理：
+
+- UI Motion：导航、控件反馈、页面过渡，遵循系统 Reduce Motion。
+- Avatar Performance：角色待机、动作、表情、注视和口型，由 Presentation Coordinator 管理。
+- Static Presentation：静态立绘/头像/中性占位，是正式可用的降级模式。
+
+Avatar 状态不作为唯一信息表达方式。Listening/Thinking/Speaking/Resting 等状态应有可访问文本说明；Renderer unavailable 时仍保留角色名称、聊天和必要状态。Emotion 不直接映射成固定颜色/表情，不以表情变化暗示用户心理事实。
+
+## Avatar 组件扩展
+
+AvatarStage 需支持：
+- active binding 与临时 preview 的视觉区分；
+- 当前模型/衣装加载状态和失败回退；
+- 语义动作/表情预览，不暴露原始 Cubism 参数作为默认交互；
+- Stop/Still、Reduce Motion 和低动态模式；
+- 可访问的替代文本和不依赖 hit area 的控件。
+
+OutfitSelector/AssetPreview 必须显示许可、内容分级、平台兼容和资源校验状态；试穿不等于应用，资源下载/安装不等于拥有再分发权。

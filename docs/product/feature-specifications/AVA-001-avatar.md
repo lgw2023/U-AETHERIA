@@ -1,33 +1,78 @@
 # AVA-001 Live2D 角色表现
 
-- Status: Committed
-- Priority: P0
-- Platforms: macOS / iOS foreground
-- ADR: 0005, 0018, 0021
+- **Status:** Committed
+- **Priority:** P0
+- **Platforms:** macOS / iOS foreground
+- **ADR:** 0005、0018、0021
+- **Primary module:** MOD-13 Avatar & Asset
+- **UI:** macOS Pet Window、Avatar Appearance Studio、Avatar Asset Library、iOS Avatar Experience
 
-## 目标
-以语义动作、表情、衣装、口型和立绘呈现同一稳定角色。
+## 1. 产品目标
 
-## 资源
-角色绑定 package_id/outfit_id；资源 manifest 声明动作、表情、口型、参数映射、许可、文件 hash 和兼容范围。
+以稳定视觉身份呈现同一 Character，通过立绘/头像、Live2D 模型、动作、表情、衣装和（Voice 启用时）口型建立连续的具身表达。角色视觉表现应受人格风格、当前行为状态、对话语义、用户偏好和资源能力共同影响，而不是随机播放动画。
 
-## 表现命令
-Core 发语义意图，Renderer 映射资源能力。模型不得直接指定任意文件路径或参数。
+## 2. 身份与表现分离
 
-## 换装
-新 generation 加载；旧模型继续显示；新模型首帧成功后提交 receipt；失败保留旧衣装。
+- Character Identity 使用稳定 character_id。
+- Presentation Profile/Binding 引用 package_id、package_version、outfit_id 和 mapping_version。
+- 改名、换装、换模型、切换动作映射不改变 character_id、记忆、关系或人格。
+- 资源缺失不删除角色；静态立绘/头像是正式降级路径。
+- 同一角色多套衣装属于表现资源，不复制角色身份。
 
-## 验收
-改名/换装不改变 character_id；不支持动作返回 unsupported；渲染失败不影响文字聊天；切换中断后迟到 generation 不覆盖最新选择。
+## 3. 语义表现
 
-## 能力协商
+Core 发送语义 intent，Renderer 根据 manifest 能力映射到具体参数、动作和表情。LLM 不得指定任意文件路径或 Cubism 参数。
 
-Renderer 根据资源 manifest 报告 expression、motion、viseme、outfit、hit area 和 runtime capability。Core 发语义 intent，不依赖具体 Cubism 参数名。缺少某项能力返回 unsupported，并允许静态/通用表现降级。
+表现输入分为 Persona 风格、Dynamic Emotion、Behavioral State、Dialogue Intent、User Interaction、Renderer Capability 和 Accessibility Preferences。情绪只是可选调制信号，不强制输出表情；角色可选择静止。详细规则见 [Avatar Presentation Coordinator](../../specifications/avatar-presentation-coordinator.md) 与 [State-to-Expression Mapping](../../specifications/avatar-state-to-expression-mapping.md)。
 
-## 状态与回执
+## 4. 表现通道和协调
 
-Unloaded、Loading、Ready、Playing、Interrupted、Failed、Degraded。每次模型/衣装切换递增 generation；仅当前 generation 首帧成功回执可提交绑定。隐藏/睡眠/前后台变化应释放或暂停非必要资源。
+独立协调 Base Pose/Ambient Motion、Expression、Motion、Gaze、Lip Sync、Outfit/Model Binding 和 Portrait/Static Fallback。动作抢占、打断、恢复和回执由 Presentation Coordinator 处理。Lip Sync 仅与实际播放的 playback_id 关联；Voice 未启用或 text-only 时不伪造音频口型时间线。
 
-## 关联规格
+## 5. 资源与衣装
 
-动作映射见 [Avatar Semantic Behavior Model](../../specifications/avatar-behavior-model.md)；资源校验见 [Asset Pipeline](../../specifications/asset-pipeline.md)；页面行为见 [macOS Pet Window](../../ui-ux/screens/macos-pet-window.md) 和 [Character Studio](../../ui-ux/screens/character-studio.md)。
+资源包 manifest 声明模型入口、动作/表情/口型/hit area 能力、文件 hash、依赖、许可、内容分级和渠道范围。每套衣装可拥有不同映射能力，缺失动作返回 unsupported 或静态替代。
+
+换装使用 generation：
+1. 选择/试穿产生 pending selection；
+2. 校验许可、兼容性、文件与依赖；
+3. Renderer 加载新资源；
+4. 当前 generation 首帧成功后提交 Active Binding；
+5. 失败保留旧衣装。
+
+资源包版本不可变。卸载前检查引用；资源删除不删除角色记忆或聊天历史。
+
+## 6. 用户交互
+
+支持可配置的点击/触摸反馈、拖动、悬停、注视和静止/恢复。交互只产生明确语义事件，不自动授予同意、权限、关系增长或长期记忆。用户可关闭自动表情、注视和动作，并启用 Reduce Motion。
+
+详见 [Avatar Interaction Model](../../specifications/avatar-interaction-model.md)。
+
+## 7. 平台体验
+
+- macOS：常驻桌宠、透明窗口、拖动、多显示器、位置记忆、低功耗待机和快捷聊天。
+- iPhone：仅承诺前台角色表现、聊天、换装预览和触控反馈；后台/锁屏不承诺持续 Live2D 动画。
+- iPhone 离线选择仅为 pending_local，Mac Core receipt 成功后才更新权威绑定。
+- 两端可使用不同 Renderer，但共享 character_id、资源引用和语义表现契约。
+
+## 8. 资源生态与许可
+
+本机 YUI Origin/Lolita/Sister 仅按已确认用途用于本机验证，不默认进入公开仓库、CI artifact 或发行包。公开发行资源必须具备覆盖对应渠道的许可与权利证明。Apache-2.0 软件许可不覆盖模型、美术、声音、字体或 Cubism SDK。社区资源审核见 [Avatar & Asset Community Policy](../avatar-asset-community-policy.md)。
+
+## 9. 状态与回执
+
+Renderer：Unloaded、Loading、Ready、Playing、Interrupted、Failed、Degraded。命令回执区分 accepted、started、completed、interrupted、unsupported、failed、stale_generation。accepted 不代表已显示；播放回执不代表用户已理解。
+
+## 10. 验收
+
+- 换装/换模型不改变 character_id。
+- 快速连续换装只提交最新 generation。
+- 新资源失败时保留旧资源。
+- 不支持动作返回 unsupported，文字交互继续。
+- 用户停止动作后不被低优先级待机动作自动恢复。
+- text-only 不伪造 lip-sync。
+- Voice 打断后旧音频/口型停止。
+- Reduce Motion 提供静态/低动态替代。
+- iOS 后台/锁屏不承诺持续动画。
+- 无许可/渠道不兼容资源不得激活或导出。
+- Renderer 崩溃不影响 Companion Core 和文字聊天。

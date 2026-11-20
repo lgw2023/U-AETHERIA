@@ -20,7 +20,10 @@ UI 组件只发送命令或意图；业务规则和权威写入由 Core 执行�
 
 | 组件 | 输入 | 用户操作 | 主要状态 | 约束 |
 |---|---|---|---|---|
-| AvatarStage | package/outfit、semantic state、generation | 点击、拖动、缩放、隐藏 | unloaded/loading/ready/playing/failed | 不写人格/关系；不支持动作优雅降级 |
+| AvatarStage | active binding、semantic state、presentation intent、generation、capabilities | 点击、拖动、停止、静止、缩放、隐藏 | unloaded/loading/ready/playing/interrupted/degraded/failed | 不写人格/关系；支持静态降级；区分 preview 与 active |
+| AvatarAppearanceStudio | character presentation projection、asset manifest、license、compatibility | 试穿、应用、恢复默认、查看许可 | previewing/applying/applied/unsupported/rights-restricted/failed | 试穿不提交 active binding；首帧 receipt 后才显示应用成功 |
+| AvatarAssetLibrary | package metadata、source、rights evidence、content rating、platform support | 导入、查看、安装、更新、禁用、卸载 | scanning/validating/installed/missing/incompatible/failed | 不把本地导入显示为官方认证；渠道策略优先 |
+| InteractionControls | user preference、hit area capability、behavior state | 点击、触摸、注视开关、静止/恢复 | enabled/disabled/unsupported | 交互不自动授予同意/权限或关系变化 |
 | CharacterHeader | character summary、persona version | 打开资料、切换角色 | loading/ready/archived | 显示稳定角色，不以模型资源作为身份 |
 | DialogueTimeline | messages、turn status、delivery receipts | 发送、重试、复制、引用 | empty/streaming/interrupted/failed/offline | 重试沿用 request identity；不得重复工具副作用 |
 | Composer | text、attachments、capabilities | 输入、提交、取消 | idle/composing/submitting/disabled | 权限与能力状态明确；不伪装离线提交成功 |

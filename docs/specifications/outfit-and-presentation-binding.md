@@ -1,0 +1,44 @@
+# Outfit & Presentation Binding Model
+
+**Module:** MOD-13 · **状态：Proposed resource binding contract**  
+**关联：** ADR-0005、ADR-0018；Identity、Asset Manager、Renderer、Community Asset Policy。
+
+## 1. 目标
+
+将角色身份、模型包、衣装、动作/表情映射和当前展示绑定解耦，使换装不改变角色身份，资源缺失不损坏角色认知数据。
+
+## 2. 绑定层级
+
+- Character：稳定 character_id。
+- Presentation Profile：角色的展示偏好与默认表现配置。
+- Model Package：Live2D 模型/模型资源包。
+- Outfit：衣装标识，可以是模型内衣装、独立模型或资源组合。
+- Capability Mapping：语义动作、表情、口型和 hit area 到资源能力的映射。
+- Asset Dependency：纹理、动作、表情、字体、音效等依赖。
+- Active Binding：当前成功加载并确认的 package/outfit/generation。
+
+Character 可以有多个 Presentation Profile（例如桌宠/聊天头像），但是否首发支持多套 profile 待产品确认；至少应允许多套衣装和用户选择默认衣装。
+
+## 3. 数据语义
+
+Binding 建议记录 character_id、profile_id、package_id、package_version、outfit_id、mapping_version、generation、selected_at、activated_at、activation_receipt、previous_binding_ref。
+
+用户选中衣装只产生 pending selection；Renderer 成功加载并显示首帧后，Core 才更新 active binding。失败时保留旧 binding，并记录失败原因。
+
+## 4. 资源关系
+
+资源包版本不可变。Outfit 可引用同包或依赖包资源，但依赖必须固定版本或有明确兼容范围。模型更新不得原地覆盖已激活文件。资源移除前检查 active/historical references；存在引用时先替换、解除绑定或标记 unavailable，不删除角色记忆或历史消息。
+
+## 5. 换装流程
+
+Select → Inspect Metadata/License → Check Compatibility → Stage → Validate Files/Hash → Renderer Load → First Frame Receipt → Commit Active Binding → Release Old Resources。
+
+如果加载失败，旧衣装继续展示；若没有旧资源，使用静态立绘/占位并允许重新选择。快速连续选择只提交最后一个 generation。应用退出/睡眠时保留最后一次成功绑定，不保留半完成选择。
+
+## 6. 导入/导出
+
+角色卡可仅包含资源引用；导出选项可包含用户有权携带的资源。不可再分发资源只导出引用/元数据，不复制原文件。导入后检查本地资源是否存在、许可是否适用、平台是否兼容；缺失时显示占位和修复入口。
+
+## 7. 验收
+
+换装不变 character_id；加载失败保留旧资源；重复选择不会并发覆盖；资源包版本不可变；删除资源不删除认知数据；异机导入正确显示缺失资源；导出遵守分发许可。
