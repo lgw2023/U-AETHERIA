@@ -102,3 +102,61 @@ Core semantic state → Presentation intent → Asset capability negotiation →
 - 是否影响 iPhone 离线能力；
 - 是否改变 API/Event/DB 兼容性；
 - 是否引入新的测试与恢复责任。
+
+## 7. 跨模块协调补充
+
+```mermaid
+flowchart LR
+  UI["macOS UI / iPhone Client"] --> API["API / IPC"]
+  API --> CORE["Companion Core"]
+  CORE --> ID["Identity"]
+  CORE --> CONV["Conversation"]
+  CONV --> CTX["Context Orchestrator"]
+  CTX --> MEM["Memory"]
+  CTX --> PER["Personality"]
+  CTX --> REL["Relationship / Consent"]
+  CTX --> EMO["Emotion / Behavior"]
+  CTX --> GOAL["Goal / Commitment"]
+  CONV --> DSH["DSH Adapter"]
+  DSH --> DSHRT["DSH Runtime"]
+  OBS["Perception Provider"] --> POLICY["Permission / Policy"]
+  POLICY --> OBSERV["Observation"]
+  OBSERV --> MEM
+  OBSERV --> PRO["Proactive"]
+  GOAL --> PRO
+  PRO --> POLICY
+  PRO --> DSH
+  PRO --> DELIVERY["Delivery"]
+  DELIVERY --> UI
+  CORE --> PRESENT["Presentation Coordinator"]
+  PER --> PRESENT
+  EMO --> PRESENT
+  PRESENT --> ASSET["Asset Manager / Manifest"]
+  ASSET --> RENDER["Avatar Renderer"]
+  RENDER --> CORE
+  CONV --> VOICE["Voice · P1"]
+  VOICE --> PRESENT
+  CORE --> SYNC["Pairing / Sync"]
+  SYNC --> API
+  CORE --> DB["SQLite / Outbox"]
+```
+
+该图强调三个协调边界：
+- **Core Application Coordination：** 编排 Identity、Conversation、Context 和领域提交；领域模块仍拥有自己的权威数据。
+- **Policy Gate：** Perception、DSH 外发、Proactive Delivery、Asset 安装/分发均需经过对应用途/渠道决策。
+- **Presentation Coordination：** Persona/Emotion/Behavior/Dialogue Intent 只提供语义输入，Coordinator 与 Asset Manifest 决定 Renderer 可执行表现。
+
+## 8. 关键协作契约
+
+| 协作边 | 输入 | 输出 | 禁止 |
+|---|---|---|---|
+| Conversation → Context | turn/actor/scope/current policy | versioned Context Snapshot | Context 直接写记忆 |
+| DSH → Core | generated content/tool result/candidate | validated commit or rejection | DSH 直写领域表 |
+| Observation → Memory | authorized Observation/EvidenceRef | Memory Candidate | 原始截图直接广播/长期保存 |
+| Memory → Personality | valid evidence and reflection | Evolution Candidate | 记忆直接修改 Persona |
+| Relationship → Proactive | scoped relationship projection | optional context signal | 关系值授予通知/工具权限 |
+| Emotion → Presentation | short-lived state projection | optional expression modulation | 强制情绪表演 |
+| Asset Manager → Renderer | validated manifest and active binding | capability-resolved resource | Renderer 自行解析任意路径 |
+| Renderer → Core | generation-matched receipt | presentation status projection | 回执修改人格/关系 |
+| Sync → iPhone | authorized snapshot/events | local cache + cursor | iPhone 成为第二权威 Core |
+

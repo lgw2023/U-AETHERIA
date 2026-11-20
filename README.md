@@ -11,7 +11,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - **代码许可：** 自有软件采用 Apache-2.0。第三方代码、SDK、模型、美术、语音和角色资源分别授权。
 - **治理：** Founder-led；社区欢迎贡献，项目方向、官方发布和维护者任命由 Founder 最终负责。
 - **复用：** Hybrid，按能力决定复用、适配或重写。
-- **人格成长：** 日常习惯、性格和核心人设均可随经历演化，用户可查看、修改和回滚。
+- **人格成长：** 产品方向允许日常习惯、性格和核心人设随经历演化；Core Persona 的默认自动提交范围仍待 Founder 决策，用户可查看、修改和回滚。
 
 ## 文档入口
 
@@ -19,7 +19,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [架构决策](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
 - [产品规格](docs/product/README.md)：用户旅程、功能目录、角色成长和验收。
 - [P0 功能闭环矩阵](docs/product/p0-feature-closure-matrix.md)：10 项首发核心功能的产品、UI、API/IPC、数据和验收覆盖。
-- [架构设计](docs/architecture/README.md)：运行拓扑、模块地图、职责矩阵、依赖关系、状态机和时序图。
+- [架构设计](docs/architecture/README.md)：运行拓扑、模块地图、职责矩阵、端到端交互契约、依赖关系、状态机和时序图。
 - [全局模块地图](docs/architecture/system-module-map.md)：20 个逻辑模块及四层架构分组。
 - [模块职责矩阵](docs/architecture/module-responsibility-matrix.md)：领域责任、决策权和跨模块协作。
 - [模块依赖关系](docs/architecture/module-dependency-map.md)：依赖图、数据流和禁止依赖。
@@ -39,8 +39,11 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [成人内容与同意机制](docs/product/adult-content-and-consent.md)：渠道策略、资格、同意与边界。
 - [契约一致性审计](docs/quality/contract-audit.md)：跨 API、Schema、SQL、事件和 Feature 的问题清单。
 - [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
+- [E2E 场景目录](docs/architecture/end-to-end-scenario-catalog.md)：九条核心端到端用户体验与模块协作场景。
+- [E2E API/IPC/Event 映射](docs/architecture/e2e-api-ipc-event-map.md)：对照当前真实 OpenAPI 路由和事件注册表。
+- [E2E 验收矩阵](docs/quality/end-to-end-acceptance-matrix.md)：九条端到端场景的 Planned 验收集合。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
-- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及工作包。
+- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及 WP-01 至 WP-09 工作包。
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
 - [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。

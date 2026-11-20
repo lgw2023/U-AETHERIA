@@ -8,14 +8,14 @@
 | DIA-001 | 文字聊天与历史 | [DIA-001](../product/feature-specifications/DIA-001-dialogue.md) | POST/GET /characters/{id}/turns；WebSocket stream | dialogue.turn.accepted, dialogue.message.committed | conversations, turns, messages | macOS/iOS Chat | API-01/02 |
 | DIA-002 | 插话、取消与失败恢复 | [DIA-002](../product/feature-specifications/DIA-002-turn-control.md) | POST /characters/{id}/turns/{turn_id}/cancel；GET turn/operation | dialogue.turn.interrupted, agent.tool.status_changed | turns, operations, tool refs | DialogueTimeline | DIA-03/04 |
 | MEM-001 | 记忆提取、检索、证据查看 | [MEM-001](../product/feature-specifications/MEM-001-memory.md) | GET /characters/{id}/memories、detail | memory.candidate.created, memory.item.committed | memory_items, memory_evidence | Memory Center | MEM-01, MEM-04 |
-| MEM-002 | 纠正、遗忘、删除 | [MEM-002](../product/feature-specifications/MEM-002-memory-correction-forgetting.md) | PATCH memory、POST forget、GET operation | memory.item.corrected, memory.item.forgotten | memory_items, tombstones, derived refs | Memory Center | MEM-02/03, REL-02 |
-| GROW-001 | 证据驱动人格演化 | [Persona Schema](../backend/persona-schema-and-evolution.md)、[Character Growth](../product/character-growth.md) | Persona GET/PATCH/versions/rollback（部分端点 TBD） | personality.evolution.proposed, personality.version.committed | persona_versions, evolution_candidates | Character Studio / Evolution Inbox | GROW-01..05 |
-| REL-001 | 多维关系和变化历史 | [Relationship Model](../backend/relationship-domain-model.md)、[Relationship Policy](../product/relationship-experience-policy.md) | GET /relationship、GET /relationship/events（细节 TBD） | relationship.state.changed | relationships, relationship_events | RelationshipPanel（P1） | REL-01, GROW-06 |
+| MEM-002 | 纠正、遗忘、删除 | [MEM-002](../product/feature-specifications/MEM-002-memory-correction-forgetting.md) | GET/PATCH /characters/{character_id}/memories/{memory_id}; POST /characters/{character_id}/memories/{memory_id}/forget; GET /operations/{operation_id} | memory.item.corrected, memory.item.forgotten | memory_items, tombstones, derived refs | Memory Center | MEM-02/03, REL-02 |
+| GROW-001 | 证据驱动人格演化 | [Persona Schema](../backend/persona-schema-and-evolution.md)、[Character Growth](../product/character-growth.md) | GET/PATCH /characters/{character_id}/persona; GET .../persona/versions; POST .../persona/rollback | personality.evolution.proposed, personality.version.committed | persona_versions, evolution_candidates | Character Studio / Evolution Inbox | GROW-01..05 |
+| REL-001 | 多维关系和变化历史 | [Relationship Model](../backend/relationship-domain-model.md)、[Relationship Policy](../product/relationship-experience-policy.md) | GET /characters/{character_id}/relationship; GET /characters/{character_id}/relationship/events | relationship.state.changed | relationships, relationship_events | RelationshipPanel（P1） | REL-01, GROW-06 |
 | PER-001 | 前台应用/空闲观察 | [PER-001](../product/feature-specifications/PER-001-perception.md) | Host → Perception IPC | perception.observation.created, permission.grant_changed | permissions, observations | Permission Center / Pet Window | PRC-01/02, PER-03..06 |
 | PER-002 | 用户授权屏幕理解 | [PER-002](../product/feature-specifications/PER-002-screen-understanding.md) | User-initiated Perception IPC | perception.observation.created | permissions, temporary resource refs | Permission Center / Share entry | PER-03..06 |
 | PRO-001 | 主动决策与投递 | [PRO-001](../product/feature-specifications/PRO-001-proactive.md) | GET/PUT proactive-settings + internal policy engine | proactive.decision.created, proactive.delivery.completed | proactive_decisions, deliveries | Pet Window / Notification Bubble | PRO-01..04 |
-| AVA-001 | Live2D、动作、表情、衣装 | [AVA-001](../product/feature-specifications/AVA-001-avatar.md) | PUT /avatar/presentation + Renderer IPC | avatar.presentation.requested/receipt | asset_packages, presentation_bindings | AvatarStage / OutfitSelector | AV-01..05 |
-| DEV-001 | iPhone 配对、撤销、离线缓存 | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md) | pairing challenges, pairings, /events | device.pairing.activated/revoked, sync.cursor.advanced | devices, installations, pairings, cursors | Device Settings | DEV-01/02 |
+| AVA-001 | Live2D、动作、表情、衣装 | [AVA-001](../product/feature-specifications/AVA-001-avatar.md) | PUT /characters/{character_id}/avatar/presentation + Renderer IPC | avatar.presentation.requested/receipt | asset_packages, presentation_bindings | AvatarStage / OutfitSelector | AV-01..05 |
+| DEV-001 | iPhone 配对、撤销、离线缓存 | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md) | POST /devices/pairing-challenges; POST /devices/pairing-challenges/{challenge_id}/redeem; GET /devices/pairings/{pairing_id}; POST /devices/pairings/{pairing_id}/revoke; GET /events | device.pairing.activated/revoked, sync.cursor.advanced | devices, installations, pairings, cursors | Device Settings | DEV-01/02 |
 | VOI-001 | ASR/TTS 与播放回执（P1 Proposed） | [Audio System](../specifications/audio-system.md) | Audio endpoints TBD | Audio events TBD | audio sessions, deliveries | Composer/Audio Controls | AUD-01 |
 | ADL-001 | 成人内容资格、同意与边界（P1 Proposed） | [Adult Content Policy](../product/adult-content-and-consent.md) | Consent/Eligibility Core commands; public HTTP endpoints TBD | consent.grant_changed, content.eligibility.evaluated | consent grants, policy decisions, audit events | macOS Adult Content Settings；iOS 无入口 | ADL-01..07 |
 | EXT-001 | 第三方扩展（P2 Proposed） | [Extension SDK](../specifications/extension-sdk.md) | Extension SDK TBD | extension lifecycle TBD | extension manifests, grants | Extension Manager | SEC-02 |
@@ -35,3 +35,17 @@
 ## 完成标准
 
 每个 Committed P0 Feature 必须具备唯一 Feature ID、明确验收、页面/组件状态、OpenAPI operation 或内部 IPC、事件及 payload schema（如涉及）、数据实体与迁移、正负向/离线/权限测试、实现状态和验证证据。未定义项标记 TBD，不虚构 operation ID 或表名。
+
+## E2E 场景追踪
+
+- [E2E-01 首次创建角色](../architecture/end-to-end-scenario-catalog.md#e2e-01-首次相遇创建并呈现角色)：ID-001、AVA-001。
+- [E2E-02 日常对话与表现](../architecture/end-to-end-scenario-catalog.md#e2e-02-日常陪伴自由对话到视觉表达)：DIA-001、DIA-002、AVA-001、VOI-001（P1）。
+- [E2E-03 长期成长](../architecture/end-to-end-scenario-catalog.md#e2e-03-长期成长共同经历到人格关系变化)：MEM-001、GROW-001、REL-001、GOAL-001。
+- [E2E-04 环境感知与主动搭话](../architecture/end-to-end-scenario-catalog.md#e2e-04-环境感知到主动搭话)：PER-001、PER-002、PRO-001。
+- [E2E-05 记忆遗忘跨设备传播](../architecture/end-to-end-scenario-catalog.md#e2e-05-记忆纠正与遗忘跨设备传播)：MEM-002、DEV-001。
+- [E2E-06 换装与表现恢复](../architecture/end-to-end-scenario-catalog.md#e2e-06-角色换装与表现恢复)：AVA-001。
+- [E2E-07 配对/离线/恢复](../architecture/end-to-end-scenario-catalog.md#e2e-07-maciphone-配对离线和恢复)：DEV-001。
+- [E2E-08 权限撤回与迟到结果](../architecture/end-to-end-scenario-catalog.md#e2e-08-权限撤回与迟到结果)：PER-001、PER-002、PRO-001。
+- [E2E-09 部分故障下的降级陪伴](../architecture/end-to-end-scenario-catalog.md#e2e-09-多模块部分故障下的降级陪伴)：DIA-001、AVA-001、DEV-001。
+
+端到端验收 ID 与结果状态见 [E2E Acceptance Matrix](end-to-end-acceptance-matrix.md)。当前全部场景为 Planned，尚无实现/实机执行结论。
