@@ -1,0 +1,56 @@
+# 数据实体与关系模型
+
+## 主体与身份
+
+- Owner：本地数据所有者。
+- Character：长期角色身份。
+- Actor：用户、角色、Agent 或系统等行为主体。
+- Installation：设备上的应用安装实例。
+- DSH Runtime：陪伴专用 DSH 实例，不是角色身份。
+
+## 认知与经历
+
+- Conversation / Turn / Message：产品对话记录；与 DSH Agent session 通过外部 ID 关联。
+- Experience：由一条或多条来源事件构成的可追溯经历。
+- MemoryItem：Fact、Summary、Reflection 等认知条目，带状态、置信证据、scope 和有效版本。
+- Evidence：指向原始消息、观察摘要或其他事实的来源。
+- PersonaVersion：人格字段快照、父版本、差异、来源和证据。
+- SelfModel：角色对自身的有效认知版本。
+- RelationshipState：character 与 subject actor 之间按维度保存的状态。
+- RelationshipEvent：带旧值、新值、原因、预期版本和幂等键的变化。
+- EmotionState/Event：短期连续状态与触发历史。
+- Goal / Commitment：角色目标与双方约定，状态和实际执行回执分开。
+- Consent / Boundary：私密互动意愿和边界；独立于关系数值。
+
+## 观察、调度与交付
+
+- PerceptionObservation：低敏摘要或受限资源引用，带来源、观测时间、授权版本和过期时间。
+- ProactiveDecision：候选动作、跳过原因、决策策略版本和送达结果。
+- ScheduledTask：持久化任务和幂等键。
+- Delivery：文字、音频、动作等独立通道的状态和回执。
+- Outbox / ConsumerCheckpoint：可靠事件发布和消费者提交游标。
+
+## 资源
+
+- AssetPackage / AssetFile：资源包版本、许可、摘要、文件清单。
+- Outfit / Motion / Expression：资源包声明的能力。
+- CharacterPresentation：角色当前资源绑定。
+- MediaArtifact：截图、录音、生成图片等资源引用及可见范围。
+
+## 关键关联
+
+```text
+Owner 1 ── N Character
+Owner 1 ── N Actor
+Character 1 ── N PersonaVersion
+Character 1 ── N Conversation 1 ── N Turn 1 ── N Message
+Character 1 ── N MemoryItem ── N Evidence
+Character + SubjectActor ── N RelationshipEvent
+Experience N ── N Actor (ExperienceParticipant)
+Character 1 ── N Goal / Commitment / EmotionEvent
+Character 1 ── N Presentation ── N AssetPackage
+Turn 1 ── N Delivery
+SourceEvent 1 ── N DerivedCandidate
+```
+
+关系维度、交互主体和 scope 是复合业务键的一部分。一个角色可以对不同对象形成不同关系；群体经历不意味着每个参与者共享全部私密细节。
