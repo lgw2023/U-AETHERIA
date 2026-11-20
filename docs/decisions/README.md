@@ -65,6 +65,7 @@
 - [API 契约](../api/README.md)
 - [数据库设计](../database/README.md)
 - [部署与运维](../operations/README.md)
+- [隐私与数据处理](../privacy/README.md)
 - [实施路线](../implementation/roadmap.md)
 - [验收矩阵](../implementation/acceptance-matrix.md)
 - [待决事项](../implementation/open-decisions.md)
