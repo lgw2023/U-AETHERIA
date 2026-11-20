@@ -24,11 +24,12 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [后端工程](docs/backend/README.md)：领域层、事务、记忆流水线和 DSH Adapter。
 - [工程规格](docs/specifications/README.md)：NFR、事件目录、进程 IPC、扩展 SDK、Live2D、音频与资源流水线。
 - [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、数据契约和兼容。
-- [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存和迁移政策。
+- [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存、复合关系约束和迁移政策。
 - [平台工程](docs/platforms/README.md)：macOS Host、iOS Client 和能力矩阵。
 - [部署运维](docs/operations/README.md)：安装、健康、备份、恢复和发布。
 - [质量与 AI 回归](docs/quality/ai-regression.md)：认知质量、长期一致性和回归门禁。
 - [契约一致性审计](docs/quality/contract-audit.md)：跨 API、Schema、SQL、事件和 Feature 的问题清单。
+- [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
