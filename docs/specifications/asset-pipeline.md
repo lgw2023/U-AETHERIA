@@ -1,0 +1,44 @@
+# 角色与媒体资源流水线
+
+**状态：Proposed；具体格式白名单和资源市场策略待验证。**
+
+## 1. 资源类型
+
+Character model、Outfit、Motion、Expression、Voice、Portrait、Background、CG、Sound、User-generated media。每类资源需定义 MIME/扩展名白名单、大小上限、平台兼容性、许可和内容分级。
+
+## 2. Manifest
+
+资源包至少描述：
+- package_id、version、publisher、description
+- asset_type、entrypoints、file list
+- 每个文件的相对路径、size、sha256、media_type
+- runtime/platform compatibility
+- dependencies
+- license_spdx、license_text_ref、rights_evidence
+- content_rating、adult_content、depicts_real_person
+- distribution_targets
+- attribution / NOTICE requirements
+
+Manifest 的最终字段由 JSON Schema 固化。不能仅凭上传者声明认定资源拥有分发权。
+
+## 3. 导入流程
+
+Select → Preview Metadata → Validate Manifest → Validate Path/Size/Hash → Malware/Format Scan → Rights/Content Review → Stage → Load Test → Activate。
+
+任何一步失败都不覆盖当前可用资源。解压必须阻止路径穿越、符号链接逃逸、压缩炸弹和重复文件覆盖。可执行内容默认禁止；未来如允许，必须走 Extension SDK 安全流程。
+
+## 4. 存储与引用
+
+数据库保存 asset_id、package_id、相对路径、哈希、许可、可见范围、大小和引用关系；大文件存资源目录。资源引用应可追踪角色、衣装、动作和历史展示。删除前检查引用；采用软禁用与孤儿资源回收策略，避免删除资源导致角色历史损坏。
+
+## 5. 更新与回滚
+
+资源包按不可变版本安装。更新先并行暂存，完成加载验证后切换绑定。失败恢复旧版本。角色导出可选择是否包含资源，并清楚列出外部资源引用和许可限制。
+
+## 6. 分发渠道
+
+macOS、iOS、TestFlight 和社区资源目录分别执行 capability/content policy。App Store 构建不能通过远程开关启用不符合渠道要求的内容。用户本地导入不等于允许再分发。
+
+## 7. 验收
+
+测试路径穿越、超大文件、错误哈希、恶意压缩、缺失许可、平台不兼容、加载失败、资源更新中断、引用删除、导出/导入和渠道策略阻断。
