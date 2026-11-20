@@ -35,3 +35,8 @@ Retention periods for conversation originals, screenshots, audio, diagnostic log
 ## Public release gate
 
 Before release, compare this inventory to actual network requests, SDK behavior, App Store privacy declarations and the public privacy policy. Any newly introduced analytics, crash reporting or cloud service requires an updated inventory and ADR review.
+
+
+## Provider Processing Register
+
+具体外部接收方、端点、区域、数据类别、用途、保留条款和用户控制应维护在 [Provider Processing Register](provider-processing-register.md)。当前没有经本文件确认的具体 Provider 名单或保留承诺；发布前必须从实际运行配置和网络流量生成并核对。
