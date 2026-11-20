@@ -3,6 +3,7 @@
 本目录定义信息架构、导航、页面行为、交互状态和设计系统。当前内容是可供产品/设计评审的基线，不是最终视觉稿。页面结构应先用低保真线框验证，再在 Figma 或实现中固化。
 
 - [信息架构](information-architecture.md)
+- [页面级 UI 规格](screens/README.md)
 - [设计系统](design-system.md)
 - [交互状态](interaction-states.md)
 - [macOS 交互规范](macos/README.md)
