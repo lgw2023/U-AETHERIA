@@ -19,6 +19,7 @@
 - event-envelope.schema.json：事件信封草案。
 - command-envelope.schema.json：命令信封草案。
 - event-registry.json：机器可读事件名称注册表提案。
+- event-payloads.schema.json：事件专属 payload Schema 提案；注册表通过 JSON Pointer 引用。
 - [事件目录](../specifications/event-catalog.md)：事件语义、生产者和消费者。
 - ADR-0003：持久化、幂等、Outbox 和消费游标语义。
 
