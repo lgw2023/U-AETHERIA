@@ -29,6 +29,7 @@ paths:
       security: []
       summary: Read API and capability compatibility metadata
       responses:
+        default: { $ref: '#/components/responses/UnexpectedError' }
         "200":
           description: Server compatibility information
           content:
@@ -751,6 +752,11 @@ components:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     Unprocessable:
       description: Request is well-formed but cannot be applied in the current domain state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    UnexpectedError:
+      description: Unexpected server-side failure; details must not contain private content or secrets
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
