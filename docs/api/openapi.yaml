@@ -62,6 +62,11 @@ paths:
       tags: [Devices]
       security: []
       summary: Create a short-lived pairing challenge on the Mac Host
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
       responses:
         default: { $ref: '#/components/responses/UnexpectedError' }
         "201":
@@ -81,6 +86,10 @@ paths:
       tags: [Devices]
       summary: Revoke a paired device
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: "#/components/parameters/PairingId"
         - $ref: "#/components/parameters/RequestId"
       responses:
@@ -149,6 +158,10 @@ paths:
       tags: [Characters]
       summary: Update character profile
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - $ref: '#/components/parameters/RequestId'
         - name: If-Match
@@ -417,6 +430,10 @@ paths:
       tags: [Characters]
       summary: Apply a user-authored persona change
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - $ref: '#/components/parameters/RequestId'
         - name: If-Match
@@ -549,6 +566,10 @@ paths:
       tags: [Memories]
       summary: Correct a memory using optimistic concurrency
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - name: memory_id
           in: path
@@ -635,6 +656,10 @@ paths:
       security: []
       summary: Redeem a one-time pairing challenge from an iPhone
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - name: challenge_id
           in: path
           required: true
@@ -736,6 +761,10 @@ paths:
       tags: [Characters]
       summary: Update proactive interaction preferences
       parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, minLength: 16, maxLength: 128 }
         - $ref: '#/components/parameters/CharacterId'
         - $ref: '#/components/parameters/RequestId'
         - name: If-Match
