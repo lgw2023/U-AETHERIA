@@ -35,3 +35,17 @@
 ## 完成标准
 
 每个 Committed P0 Feature 必须具备唯一 Feature ID、明确验收、页面/组件状态、OpenAPI operation 或内部 IPC、事件及 payload schema（如涉及）、数据实体与迁移、正负向/离线/权限测试、实现状态和验证证据。未定义项标记 TBD，不虚构 operation ID 或表名。
+
+## E2E 场景追踪
+
+- [E2E-01 首次创建角色](../architecture/end-to-end-scenario-catalog.md#e2e-01-首次相遇创建并呈现角色)：ID-001、AVA-001。
+- [E2E-02 日常对话与表现](../architecture/end-to-end-scenario-catalog.md#e2e-02-日常陪伴自由对话到视觉表达)：DIA-001、DIA-002、AVA-001、VOI-001（P1）。
+- [E2E-03 长期成长](../architecture/end-to-end-scenario-catalog.md#e2e-03-长期成长共同经历到人格关系变化)：MEM-001、GROW-001、REL-001、GOAL-001。
+- [E2E-04 环境感知与主动搭话](../architecture/end-to-end-scenario-catalog.md#e2e-04-环境感知到主动搭话)：PER-001、PER-002、PRO-001。
+- [E2E-05 记忆遗忘跨设备传播](../architecture/end-to-end-scenario-catalog.md#e2e-05-记忆纠正与遗忘跨设备传播)：MEM-002、DEV-001。
+- [E2E-06 换装与表现恢复](../architecture/end-to-end-scenario-catalog.md#e2e-06-角色换装与表现恢复)：AVA-001。
+- [E2E-07 配对/离线/恢复](../architecture/end-to-end-scenario-catalog.md#e2e-07-maciphone-配对离线和恢复)：DEV-001。
+- [E2E-08 权限撤回与迟到结果](../architecture/end-to-end-scenario-catalog.md#e2e-08-权限撤回与迟到结果)：PER-001、PER-002、PRO-001。
+- [E2E-09 部分故障下的降级陪伴](../architecture/end-to-end-scenario-catalog.md#e2e-09-多模块部分故障下的降级陪伴)：DIA-001、AVA-001、DEV-001。
+
+端到端验收 ID 与结果状态见 [E2E Acceptance Matrix](end-to-end-acceptance-matrix.md)。当前全部场景为 Planned，尚无实现/实机执行结论。
