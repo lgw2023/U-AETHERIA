@@ -28,6 +28,8 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [平台工程](docs/platforms/README.md)：macOS Host、iOS Client 和能力矩阵。
 - [部署运维](docs/operations/README.md)：安装、健康、备份、恢复和发布。
 - [质量与 AI 回归](docs/quality/ai-regression.md)：认知质量、长期一致性和回归门禁。
+- [AI 评测场景目录](docs/quality/ai-evaluation-scenarios.md)：记忆、人格、关系、主动行为、表现和同意边界的合成测试。
+- [成人内容与同意机制](docs/product/adult-content-and-consent.md)：渠道策略、资格、同意与边界。
 - [契约一致性审计](docs/quality/contract-audit.md)：跨 API、Schema、SQL、事件和 Feature 的问题清单。
 - [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
