@@ -1,0 +1,39 @@
+# Release Checklist
+
+## Shared
+
+- [ ] Version numbers and compatibility manifest updated.
+- [ ] ADR and changelog changes included.
+- [ ] OpenAPI, JSON Schema and migration checks pass.
+- [ ] Dependency lockfiles and SBOM generated.
+- [ ] License and third-party asset inventory reviewed.
+- [ ] No secrets, personal data or private assets in source/artifacts.
+- [ ] Backup and restore test completed.
+- [ ] Known issues and rollback plan published.
+
+## macOS Host
+
+- [ ] Clean installation test.
+- [ ] Code signature and notarization verified.
+- [ ] Core and DSH version compatibility verified.
+- [ ] Permission grant/deny/revoke tested.
+- [ ] iPhone pairing, revocation and offline behavior tested.
+- [ ] Database migration and rollback tested.
+- [ ] Sleep/wake and process shutdown tested.
+
+## iOS Client
+
+- [ ] TestFlight build installed on supported devices.
+- [ ] API compatibility and Mac offline mode tested.
+- [ ] Keychain credential storage and pairing revocation tested.
+- [ ] Privacy manifest and App Store privacy labels reviewed.
+- [ ] App Review metadata, age rating and content policy reviewed.
+- [ ] Voice, notifications and foreground Live2D tested.
+- [ ] App Store submission package archived.
+
+## Community release
+
+- [ ] LICENSE / NOTICE and DCO status checked.
+- [ ] Release notes and support matrix published.
+- [ ] Security contact and issue templates functional.
+- [ ] Community assets have rights evidence and content labels.
