@@ -15,3 +15,8 @@
 | tombstone | 保留至旧缓存/备份无法复活数据 | 水位合并和恢复检查 |
 
 每项数据必须标注存储位置、外发接收方、保存期限、删除方式和不可删除的法定例外（如适用）。实际默认值在发布前确认。
+
+
+## 删除传播约束
+
+保留期限批准前不写死天数。纠正/遗忘/删除对源数据、派生认知、iPhone 缓存、备份和第三方 Provider 的传播边界见 [Deletion & Propagation Matrix](deletion-and-propagation-matrix.md)。
