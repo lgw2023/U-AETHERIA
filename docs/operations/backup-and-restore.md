@@ -23,3 +23,8 @@
 ## 验收
 
 定期执行实际恢复演练，不能仅以备份文件存在作为成功。旧备份不得复活已删除内容。
+
+
+## 加密备份与恢复策略
+
+备份类别、加密要求、恢复隔离、水位合并和演练门槛见 [Backup Encryption & Recovery Policy](backup-encryption-and-recovery-policy.md)。加密格式、恢复密钥机制及 RPO/RTO 尚未批准，不应在用户文案中承诺具体算法或时间。
