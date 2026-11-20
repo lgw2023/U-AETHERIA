@@ -129,4 +129,4 @@ Feature Catalog 是优先级权威来源。模块存在不代表模块的所有�
 
 ## 7. 设计交付要求
 
-每个模块必须有独立模块规格，至少定义：目标/非目标、职责、数据所有权、输入输出、命令/事件、依赖、状态机、权限、失败模式、UI 触点、验收和阶段。具体责任见 [模块职责矩阵](module-responsibility-matrix.md)，依赖见 [模块依赖关系](module-dependency-map.md)。
+每个模块必须有独立模块规格，至少定义：目标/非目标、职责、数据所有权、输入输出、命令/事件、依赖、状态机、权限、失败模式、UI 触点、验收和阶段。具体责任见 [模块职责矩阵](module-responsibility-matrix.md)，依赖见 [模块依赖关系](module-dependency-map.md)，现有文档覆盖情况见 [模块规格索引](module-spec-index.md)。
