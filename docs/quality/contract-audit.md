@@ -50,3 +50,8 @@
 ## 5. 审计边界
 
 本审计基于文档静态内容，不代表运行代码审计、API 实际部署验证或 SQLite migration 执行验证。所有 Proposed 项目仍需 ADR、Spike 或产品负责人批准。
+
+
+## 6. WP-10 复审状态（2026-11-20）
+
+后续静态审计见 [WP-10 Engineering Contract Audit](wp10-engineering-contract-audit.md)。其中确认旧 CA-002（声称 Event Envelope 缺少 payload_hash）已被当前 `event-envelope.schema.json` 修正/覆盖；当前 schema 已将 payload_hash 列为必填。CA-001 通过将旧协议 README 事件列表明确标记为历史草案而降低命名歧义，但仍需保持 Event Registry 为唯一 canonical proposal。CA-003/004/005/009 仍未完全关闭。
