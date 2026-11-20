@@ -256,6 +256,221 @@ paths:
                   items:
                     type: array
                     items: { type: object, additionalProperties: true }
+  /characters/{character_id}/persona:
+    get:
+      tags: [Characters]
+      summary: Read current persona and version
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200': { description: Current persona and version }
+    patch:
+      tags: [Characters]
+      summary: Apply a user-authored persona change
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - $ref: '#/components/parameters/RequestId'
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [changes]
+              properties:
+                changes: { type: object, additionalProperties: true }
+                reason: { type: string }
+      responses:
+        '200': { description: New persona version created }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /characters/{character_id}/persona/versions:
+    get:
+      tags: [Characters]
+      summary: List persona versions and provenance
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200': { description: Persona version history }
+  /characters/{character_id}/persona/rollback:
+    post:
+      tags: [Characters]
+      summary: Create a new persona version from a prior version
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - $ref: '#/components/parameters/RequestId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [target_version, expected_version]
+              properties:
+                target_version: { type: integer }
+                expected_version: { type: integer }
+      responses:
+        '201': { description: Rollback created as a new version }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /characters/{character_id}/experiences:
+    get:
+      tags: [Characters]
+      summary: List shared experiences with evidence references
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Experience page }
+  /characters/{character_id}/emotion:
+    get:
+      tags: [Characters]
+      summary: Read current transient emotional projection
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200': { description: Current transient state and updated_at }
+  /characters/{character_id}/memories/{memory_id}:
+    get:
+      tags: [Memories]
+      summary: Read a memory with evidence and visibility scope
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - name: memory_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Memory and provenance }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Memories]
+      summary: Correct a memory using optimistic concurrency
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - name: memory_id
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: '#/components/parameters/RequestId'
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [corrected_content, reason]
+              properties:
+                corrected_content: { type: string }
+                reason: { type: string }
+      responses:
+        '200': { description: Corrected memory version }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /characters/{character_id}/relationship/events:
+    get:
+      tags: [Relationships]
+      summary: Read relationship change history
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200': { description: Relationship event page }
+  /characters/{character_id}/avatar/presentation:
+    put:
+      tags: [Characters]
+      summary: Select a presentation package and outfit
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - $ref: '#/components/parameters/RequestId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [package_id, outfit_id]
+              properties:
+                package_id: { type: string }
+                outfit_id: { type: string }
+                expected_version: { type: integer }
+      responses:
+        '202': { description: Presentation change requested; renderer receipt pending }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /devices/pairing-challenges/{challenge_id}/redeem:
+    post:
+      tags: [Devices]
+      security: []
+      summary: Redeem a one-time pairing challenge from an iPhone
+      parameters:
+        - name: challenge_id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_name, installation_id, device_public_key]
+              properties:
+                device_name: { type: string }
+                installation_id: { type: string }
+                device_public_key: { type: string }
+      responses:
+        '202': { description: Awaiting explicit approval on Mac }
+        '410': { description: Challenge expired or already used }
+  /devices/pairings/{pairing_id}:
+    get:
+      tags: [Devices]
+      summary: Read pairing status and granted capabilities
+      parameters:
+        - $ref: '#/components/parameters/PairingId'
+      responses:
+        '200': { description: Pairing status }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /operations/{operation_id}:
+    get:
+      tags: [Meta]
+      summary: Read asynchronous operation progress and receipt
+      parameters:
+        - name: operation_id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        '200': { description: Operation status }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /system/health:
+    get:
+      tags: [Meta]
+      summary: Read component health states
+      responses:
+        '200': { description: Component health summary }
+  /system/capabilities:
+    get:
+      tags: [Meta]
+      summary: Read available platform capabilities and authorization state
+      responses:
+        '200': { description: Capability matrix for this host }
 components:
   securitySchemes:
     pairedDeviceBearer:
