@@ -4,6 +4,8 @@
 
 - [信息架构](information-architecture.md)
 - [页面级 UI 规格](screens/README.md)
+- [Avatar 体验设计](../product/avatar-experience.md)
+- [Avatar 资源社区政策](../product/avatar-asset-community-policy.md)
 - [P0 页面与用户流程覆盖矩阵](p0-screen-coverage.md)
 - [UI/UX 设计评审检查表](design-review-checklist.md)
 - [组件级交互契约](component-contracts.md)
