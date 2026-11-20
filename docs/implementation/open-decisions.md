@@ -91,3 +91,12 @@
 | macOS entitlements/TCC purpose strings | 待最终平台实现验证 | 最小 entitlement；逐项权限说明与功能一致，拒绝后可用能力明确 | 0015, 0024 |
 | 诊断/崩溃报告默认策略与保留期限 | Proposed：本地、用户主动导出 | 是否引入 crash provider/telemetry 必须单独审批、披露和更新 Data Inventory | 0011, 0024 |
 | 社区安全报告响应能力 | 待社区运营评审 | Founder-led 维护模式下明确安全公告、补丁、撤回资源和维护者替补流程 | 0025, 0026 |
+
+| Security incident commander 与备用响应人 | 待 Founder 确认 | Founder-led 治理需要指定安全报告收件人、不可用时的替代维护者、私密渠道和用户通知责任 | 0025, 0026 |
+| Security disclosure / patch response policy | Proposed | 确定漏洞严重度、协调披露、受影响版本支持期和安全补丁维护窗口 | 0024–0026 |
+| Provider data processing register review cadence | Proposed | Provider/endpoint/region/模型路由变化时重审；固定周期和责任人待确认 | 0011, 0015 |
+| 发行时 Provider 实际流量核验方式 | 待平台/安全 Spike | 用合成标记核对实际 endpoint、数据类别、region 和网络外发，确认 Local-only | 0011, 0015, 0024 |
+| DSH Tool capability mapping | Proposed | 将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency | 0002, 0011, 0015 |
+| 安全日志与审计保留分类 | 待隐私/运维评审 | 区分安全审计最小元数据、普通运行日志、崩溃转储和用户诊断包的期限/删除规则 | 0011, 0015, 0024 |
+| iOS Privacy Manifest 与第三方 SDK Required Reason API 清单 | 待依赖锁定 | 基于最终依赖锁文件和实际二进制逐版审核，不使用通用模板代替 | 0024 |
+| macOS Hardened Runtime / Entitlements / TCC 权限清单 | 待最终平台架构 | 对最终打包产物核对最小权限、用途文案和拒绝后的降级行为 | 0015, 0024 |
