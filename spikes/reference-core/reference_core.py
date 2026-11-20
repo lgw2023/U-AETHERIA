@@ -269,7 +269,8 @@ class ReferenceCore:
 
     def apply_persona_candidate(
         self, owner_id: str, character_id: str, field_id: str,
-        new_value: str, base_version: int, source: str
+        new_value: str, base_version: int, source: str,
+        evidence_refs: list[str] | None = None,
     ) -> int:
         import json
         current = self.db.execute(
@@ -288,6 +289,8 @@ class ReferenceCore:
             raise DomainError("unknown persona field")
         if field["locked"]:
             raise NotAuthorized("field is locked")
+        if source == "reflection" and not evidence_refs:
+            raise NotAuthorized("automatic evolution requires evidence references")
         if source == "reflection" and field["mutability"] != "auto_with_evidence":
             raise NotAuthorized("field is not eligible for automatic evolution")
         if source == "user" and field["mutability"] == "immutable":
