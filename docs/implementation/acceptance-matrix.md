@@ -121,3 +121,28 @@
 | ADL-07 | 真人肖像/声音资源无 rights evidence | 不进入官方资源目录 | Asset rights test |
 | MEM-04 | Reflection 把推断写成事实 | 必须标注 reflection，不能伪装 Fact | Memory evaluator test |
 
+
+## 角色认知领域设计验收
+
+以下用例当前为 Planned 设计验收，不代表已在生产应用执行。
+
+| ID | 场景 | 预期 | 关联模块/规格 |
+|---|---|---|---|
+| COG-01 | 用户说“我同事喜欢咖啡” | actor=Owner、subject=External Actor；不得写成 Owner 偏好 | MOD-01 Identity |
+| COG-02 | 两个同名 Character 分别积累记忆 | 两个角色的 Memory/Relationship/Goal 投影互不可见 | MOD-01/MOD-04 |
+| COG-03 | 同一事实在不同时间发生变化 | 旧 valid-time 保留，新事实建立新有效区间 | MOD-04 Memory |
+| COG-04 | 用户明确纠正自动提取事实 | 用户纠正优先，旧候选不可覆盖 | MOD-04 Memory |
+| COG-05 | Reflection 与用户明确事实矛盾 | Reflection 降级/失效，不冒充 Fact | MOD-04 Memory |
+| COG-06 | 记忆遗忘后重建索引 | tombstone 阻止旧认知重新进入检索和 DSH Context | MOD-04/MOD-03 |
+| COG-07 | 单次窗口切换被观察 | 不自动形成用户情绪或人格事实 | MOD-07/MOD-11 |
+| COG-08 | 角色短期情绪随时间衰减 | 不创建 PersonaVersion，不补发睡眠期间旧行为 | MOD-07 |
+| COG-09 | Core Persona 自动演化策略未决 | 不将某个默认自动提交模式误标为 Approved | MOD-05 |
+| COG-10 | 用户锁定人格字段后反思候选到达 | 候选拒绝并记录原因，不覆盖用户设置 | MOD-05 |
+| COG-11 | 用户回滚人格到旧版本 | 创建新版本；不恢复已遗忘证据、权限或资源 | MOD-05/MOD-04 |
+| COG-12 | 用户拒绝角色邀请/目标 | 不扣关系、不重复强推 | MOD-06/MOD-08 |
+| COG-13 | 高 intimacy 但当前 Consent 未授权 | 不视为同意，不改变 Permission | MOD-06/MOD-09 |
+| COG-14 | 角色 Goal 尚未被用户接受 | 不创建现实工具调用或任务副作用 | MOD-08/MOD-10 |
+| COG-15 | Goal 显示完成但无执行回执 | 不宣称现实任务已完成 | MOD-08 |
+| COG-16 | Context 构建时 permission_version 已变化 | 旧投影失效，敏感内容不发送给 DSH | MOD-03/MOD-09 |
+| COG-17 | DSH 输出自称“用户喜欢 X”但无证据 | 仅为模型输出，不自动提交为 Memory/Persona | MOD-03/MOD-04/MOD-05 |
+| COG-18 | 新会话/模型切换 | 重新从 Core 权威状态构建 Context；不以旧 DSH session 为记忆权威 | MOD-03/MOD-10 |
