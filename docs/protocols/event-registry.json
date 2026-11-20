@@ -1,0 +1,383 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "registry_version": "0.1.0-draft",
+  "status": "proposed",
+  "description": "Canonical event name registry proposal. Payload schemas are not frozen; entries explicitly indicate pending schema work.",
+  "envelope_schema": "./event-envelope.schema.json",
+  "events": [
+    {
+      "event_type": "identity.character.created",
+      "producer": "Identity",
+      "consumers": [
+        "UI",
+        "Memory"
+      ],
+      "sensitivity": "private",
+      "scope": "owner",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/identityCharacterCreated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "identity.character.updated",
+      "producer": "Identity",
+      "consumers": [
+        "UI",
+        "Sync"
+      ],
+      "sensitivity": "private",
+      "scope": "owner",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/identityCharacterUpdated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "dialogue.turn.accepted",
+      "producer": "Conversation/Core",
+      "consumers": [
+        "DSH Adapter",
+        "UI"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/dialogueTurnAccepted",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "dialogue.message.committed",
+      "producer": "Conversation",
+      "consumers": [
+        "Memory",
+        "Sync"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/dialogueMessageCommitted",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "dialogue.turn.interrupted",
+      "producer": "Conversation",
+      "consumers": [
+        "UI",
+        "Scheduler"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/dialogueTurnInterrupted",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "agent.tool.status_changed",
+      "producer": "DSH Adapter",
+      "consumers": [
+        "Conversation",
+        "UI"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/agentToolStatusChanged",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "memory.candidate.created",
+      "producer": "Memory pipeline",
+      "consumers": [
+        "Validation"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/memoryCandidateCreated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "memory.item.committed",
+      "producer": "Memory",
+      "consumers": [
+        "Retrieval",
+        "Sync"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/memoryItemCommitted",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "memory.item.corrected",
+      "producer": "Memory",
+      "consumers": [
+        "Retrieval",
+        "UI"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/memoryItemCorrected",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "memory.item.forgotten",
+      "producer": "Memory/Permission",
+      "consumers": [
+        "Retrieval",
+        "Backup",
+        "Sync"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/memoryItemForgotten",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "personality.evolution.proposed",
+      "producer": "Reflection",
+      "consumers": [
+        "Personality"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/personalityEvolutionProposed",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "personality.version.committed",
+      "producer": "Personality",
+      "consumers": [
+        "Context",
+        "UI"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/personalityVersionCommitted",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "relationship.state.changed",
+      "producer": "Relationship",
+      "consumers": [
+        "Context",
+        "UI"
+      ],
+      "sensitivity": "intimate",
+      "scope": "owner+character+subject",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/relationshipStateChanged",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "emotion.state.updated",
+      "producer": "Emotion",
+      "consumers": [
+        "Proactive",
+        "Avatar"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": true,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/emotionStateUpdated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "latest-state-only",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "goal.state.changed",
+      "producer": "Goal",
+      "consumers": [
+        "Scheduler",
+        "UI"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/goalStateChanged",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "perception.observation.created",
+      "producer": "Perception",
+      "consumers": [
+        "Policy",
+        "Proactive"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+permission",
+      "ephemeral": true,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/perceptionObservationCreated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "latest-state-only",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "permission.grant_changed",
+      "producer": "Permission",
+      "consumers": [
+        "Perception",
+        "DSH",
+        "Delivery"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+principal",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/permissionGrantChanged",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "proactive.decision.created",
+      "producer": "Proactive",
+      "consumers": [
+        "Delivery",
+        "Diagnostics"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": true,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/proactiveDecisionCreated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "latest-state-only",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "proactive.delivery.completed",
+      "producer": "Delivery",
+      "consumers": [
+        "Conversation",
+        "LocalAnalytics"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/proactiveDeliveryCompleted",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "avatar.presentation.requested",
+      "producer": "Core/Asset",
+      "consumers": [
+        "Renderer"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": true,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/avatarPresentationRequested",
+      "payload_schema_status": "proposed",
+      "replay_policy": "latest-state-only",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "avatar.presentation.receipt",
+      "producer": "Renderer",
+      "consumers": [
+        "Core",
+        "UI"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+character",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/avatarPresentationReceipt",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "device.pairing.activated",
+      "producer": "Pairing",
+      "consumers": [
+        "Sync",
+        "Audit"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+device",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/devicePairingActivated",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "device.pairing.revoked",
+      "producer": "Pairing",
+      "consumers": [
+        "API",
+        "Sync",
+        "Client"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+device",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/devicePairingRevoked",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "sync.cursor.advanced",
+      "producer": "Sync",
+      "consumers": [
+        "Client"
+      ],
+      "sensitivity": "sensitive",
+      "scope": "owner+device",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/syncCursorAdvanced",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    },
+    {
+      "event_type": "asset.package.installed",
+      "producer": "Asset Manager",
+      "consumers": [
+        "Avatar",
+        "UI"
+      ],
+      "sensitivity": "private",
+      "scope": "owner+package",
+      "ephemeral": false,
+      "payload_schema_ref": "./event-payloads.schema.json#/$defs/assetPackageInstalled",
+      "payload_schema_status": "proposed",
+      "replay_policy": "idempotent",
+      "notes": "Payload schema and retention details require event-specific contract review."
+    }
+  ]
+}

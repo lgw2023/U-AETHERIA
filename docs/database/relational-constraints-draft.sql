@@ -80,3 +80,55 @@ CREATE TABLE event_inbox_v2 (
 -- 3. Run PRAGMA foreign_key_check and application-level cross-owner tests.
 -- 4. Swap tables only after backup and validation.
 -- 5. Preserve tombstones and permission-revocation watermarks.
+
+-- General idempotency ledger proposed for REST commands and asynchronous operations.
+-- The key is stored as a digest; raw Idempotency-Key values must not be logged.
+CREATE TABLE idempotency_records_v2 (
+  idempotency_record_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES owners(owner_id),
+  principal_id TEXT NOT NULL,
+  operation_scope TEXT NOT NULL,
+  idempotency_key_hash TEXT NOT NULL,
+  request_payload_hash TEXT NOT NULL,
+  character_id TEXT,
+  operation_id TEXT,
+  result_resource_type TEXT,
+  result_resource_id TEXT,
+  status TEXT NOT NULL CHECK (
+    status IN ('accepted','running','completed','failed','unknown')
+  ),
+  response_snapshot_ref TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  UNIQUE(owner_id, principal_id, operation_scope, idempotency_key_hash),
+  FOREIGN KEY(owner_id, character_id)
+    REFERENCES characters(owner_id, character_id)
+);
+
+CREATE INDEX idx_idempotency_expiry
+  ON idempotency_records_v2(status, expires_at);
+
+-- Operation status is separately queryable for long-running commands.
+CREATE TABLE operations_v2 (
+  operation_id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL REFERENCES owners(owner_id),
+  character_id TEXT,
+  operation_type TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (
+    status IN ('accepted','running','completed','failed','unknown','cancelled')
+  ),
+  request_id TEXT NOT NULL,
+  result_resource_type TEXT,
+  result_resource_id TEXT,
+  error_code TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT,
+  FOREIGN KEY(owner_id, character_id)
+    REFERENCES characters(owner_id, character_id),
+  UNIQUE(owner_id, request_id)
+);
+
+CREATE INDEX idx_operations_owner_status
+  ON operations_v2(owner_id, status, updated_at);

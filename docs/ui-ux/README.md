@@ -4,6 +4,8 @@
 
 - [信息架构](information-architecture.md)
 - [页面级 UI 规格](screens/README.md)
+- [组件级交互契约](component-contracts.md)
+- [Figma 设计交付规范](design-handoff.md)
 - [设计系统](design-system.md)
 - [交互状态](interaction-states.md)
 - [macOS 交互规范](macos/README.md)
@@ -13,3 +15,7 @@
 ## 设计原则
 
 角色表现优先但不遮挡工作；聊天是完整交互入口；复杂认知数据可审阅但不强制游戏化；权限说明具体到数据用途；离线、等待和失败必须有清晰状态；动效不能成为唯一信息渠道。
+
+## 交付状态
+
+当前页面文档为低保真产品规格；尚无正式 Figma 视觉稿。Figma 文件建立后，每个页面需记录 Feature ID、Figma Page/Frame、设计状态和实现版本。组件行为以 component-contracts.md 为基线，视觉 Token 以批准后的设计 Token 文件为准。

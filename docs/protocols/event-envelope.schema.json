@@ -10,7 +10,8 @@
     "source",
     "occurred_at",
     "received_at",
-    "payload"
+    "payload",
+    "payload_hash"
   ],
   "properties": {
     "schema_version": {
@@ -84,7 +85,12 @@
     },
     "payload": {
       "type": "object"
+    },
+    "payload_hash": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$",
+      "description": "SHA-256 of canonicalized payload bytes; retries with the same event_id must retain this value."
     }
   },
-  "$comment": "Design draft. Event identity is immutable: retries reuse event_id and identical payload."
+  "$comment": "Design draft. event_id is immutable; payload_hash is the SHA-256 of canonicalized payload. owner_id/character_id are conditionally required by event-type schemas, not globally."
 }

@@ -6,6 +6,9 @@ on:
       - "docs/api/**"
       - "docs/protocols/**"
       - "docs/database/**"
+      - "docs/specifications/**"
+      - "docs/quality/**"
+      - "docs/ui-ux/**"
       - ".github/workflows/docs-contracts.yml"
   push:
     branches: [main]
@@ -33,9 +36,37 @@ jobs:
           python - <<'PY'
           import json
           from pathlib import Path
-          for path in Path("docs/protocols").glob("*.schema.json"):
-              json.loads(path.read_text(encoding="utf-8"))
+          for path in Path("docs/protocols").glob("*.json"):
+              data = json.loads(path.read_text(encoding="utf-8"))
               print(f"valid JSON: {path}")
+              if path.name == "event-envelope.schema.json":
+                  required = set(data.get("required", []))
+                  if "payload_hash" not in required:
+                      raise SystemExit("event envelope must require payload_hash")
+              if path.name == "event-registry.json":
+                  events = data["events"]
+                  names = [event["event_type"] for event in events]
+                  if len(names) != len(set(names)):
+                      raise SystemExit("duplicate event_type in event-registry.json")
+                  payloads = json.loads(Path("docs/protocols/event-payloads.schema.json").read_text(encoding="utf-8"))
+                  definitions = payloads.get("$defs", {})
+                  for event in events:
+                      if not event.get("producer") or not event.get("consumers"):
+                          raise SystemExit(f"incomplete event registry entry: {event.get('event_type')}")
+                      ref = event.get("payload_schema_ref")
+                      if not ref or "#/$defs/" not in ref:
+                          raise SystemExit(f"missing payload schema ref: {event.get('event_type')}")
+                      definition = ref.split("#/$defs/", 1)[1]
+                      if definition not in definitions:
+                          raise SystemExit(f"unknown payload schema ref for {event.get('event_type')}: {ref}")
+              if path.name == "event-registry.json":
+                  events = data["events"]
+                  names = [event["event_type"] for event in events]
+                  if len(names) != len(set(names)):
+                      raise SystemExit("duplicate event_type in event-registry.json")
+                  for event in events:
+                      if not event.get("producer") or not event.get("consumers"):
+                          raise SystemExit(f"incomplete event registry entry: {event.get('event_type')}")
           PY
       - name: Execute SQLite design drafts
         run: |

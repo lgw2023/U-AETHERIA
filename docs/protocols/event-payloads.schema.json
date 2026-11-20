@@ -1,0 +1,765 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/lgw2023/U-AETHERIA/blob/main/docs/protocols/event-payloads.schema.json",
+  "title": "U-AETHERIA Event Payload Definitions",
+  "description": "Proposed event-specific payload schemas. Drafts only; each definition requires domain review before production use.",
+  "$defs": {
+    "identityCharacterCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "character_id",
+        "display_name"
+      ],
+      "properties": {
+        "character_id": {
+          "type": "string"
+        },
+        "display_name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "initial_persona_version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "identityCharacterUpdated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "character_id",
+        "changed_fields",
+        "version"
+      ],
+      "properties": {
+        "character_id": {
+          "type": "string"
+        },
+        "changed_fields": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "dialogueTurnAccepted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turn_id",
+        "conversation_id",
+        "status"
+      ],
+      "properties": {
+        "turn_id": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "queued"
+          ]
+        }
+      }
+    },
+    "dialogueMessageCommitted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "message_id",
+        "turn_id",
+        "sequence_no",
+        "actor_id",
+        "role"
+      ],
+      "properties": {
+        "message_id": {
+          "type": "string"
+        },
+        "turn_id": {
+          "type": "string"
+        },
+        "sequence_no": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor_id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "user",
+            "assistant",
+            "tool",
+            "system"
+          ]
+        },
+        "content_ref": {
+          "type": "string"
+        },
+        "visibility_scope": {
+          "type": "string"
+        }
+      }
+    },
+    "dialogueTurnInterrupted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turn_id",
+        "reason",
+        "last_sequence"
+      ],
+      "properties": {
+        "turn_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "last_sequence": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "agentToolStatusChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "turn_id",
+        "tool_call_id",
+        "status"
+      ],
+      "properties": {
+        "turn_id": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "requested",
+            "awaiting_approval",
+            "running",
+            "completed",
+            "failed",
+            "unknown",
+            "cancelled"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryCandidateCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate_id",
+        "memory_type",
+        "source_event_ids",
+        "visibility_scope"
+      ],
+      "properties": {
+        "candidate_id": {
+          "type": "string"
+        },
+        "memory_type": {
+          "type": "string",
+          "enum": [
+            "recent",
+            "summary",
+            "fact",
+            "reflection",
+            "model"
+          ]
+        },
+        "subject_actor_id": {
+          "type": "string"
+        },
+        "source_event_ids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "visibility_scope": {
+          "type": "string"
+        },
+        "confidence": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "memoryItemCommitted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "memory_type",
+        "version",
+        "source_event_ids"
+      ],
+      "properties": {
+        "memory_id": {
+          "type": "string"
+        },
+        "memory_type": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source_event_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "visibility_scope": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryItemCorrected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "previous_version",
+        "version",
+        "reason"
+      ],
+      "properties": {
+        "memory_id": {
+          "type": "string"
+        },
+        "previous_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 2
+        },
+        "reason": {
+          "type": "string"
+        },
+        "superseded_memory_id": {
+          "type": "string"
+        }
+      }
+    },
+    "memoryItemForgotten": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_id",
+        "deletion_scope",
+        "tombstone_id"
+      ],
+      "properties": {
+        "memory_id": {
+          "type": "string"
+        },
+        "deletion_scope": {
+          "type": "string"
+        },
+        "tombstone_id": {
+          "type": "string"
+        },
+        "dependent_inference_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "personalityEvolutionProposed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "candidate_id",
+        "base_version",
+        "proposed_changes",
+        "evidence_refs"
+      ],
+      "properties": {
+        "candidate_id": {
+          "type": "string"
+        },
+        "base_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "proposed_changes": {
+          "type": "object"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "personalityVersionCommitted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "previous_version",
+        "change_source"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "previous_version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "change_source": {
+          "type": "string",
+          "enum": [
+            "user_edit",
+            "reflection",
+            "rollback",
+            "import"
+          ]
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "relationshipStateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "relationship_id",
+        "subject_actor_id",
+        "dimension",
+        "version",
+        "source_event_id"
+      ],
+      "properties": {
+        "relationship_id": {
+          "type": "string"
+        },
+        "subject_actor_id": {
+          "type": "string"
+        },
+        "dimension": {
+          "type": "string"
+        },
+        "previous_value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "current_value": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "source_event_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "emotionStateUpdated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "expires_at"
+      ],
+      "properties": {
+        "state": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "trigger_event_id": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "goalStateChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "goal_id",
+        "status"
+      ],
+      "properties": {
+        "goal_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "proposed",
+            "active",
+            "paused",
+            "completed",
+            "abandoned"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "source_event_id": {
+          "type": "string"
+        }
+      }
+    },
+    "perceptionObservationCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "observation_id",
+        "observation_type",
+        "permission_version",
+        "expires_at"
+      ],
+      "properties": {
+        "observation_id": {
+          "type": "string"
+        },
+        "observation_type": {
+          "type": "string",
+          "enum": [
+            "frontmost_app",
+            "window_metadata",
+            "idle_state",
+            "user_shared_screen_summary"
+          ]
+        },
+        "permission_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "permissionGrantChanged": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "permission_id",
+        "purpose",
+        "status",
+        "version"
+      ],
+      "properties": {
+        "permission_id": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "granted",
+            "denied",
+            "revoked",
+            "expired"
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "recipient": {
+          "type": "string"
+        }
+      }
+    },
+    "proactiveDecisionCreated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision_id",
+        "action",
+        "reason_code",
+        "expires_at"
+      ],
+      "properties": {
+        "decision_id": {
+          "type": "string"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "deliver",
+            "defer",
+            "visual_only",
+            "suppress"
+          ]
+        },
+        "reason_code": {
+          "type": "string"
+        },
+        "source_event_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "proactiveDeliveryCompleted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "delivery_id",
+        "channel",
+        "status"
+      ],
+      "properties": {
+        "delivery_id": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "text",
+            "audio",
+            "avatar",
+            "notification"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "delivered",
+            "failed",
+            "suppressed",
+            "expired"
+          ]
+        },
+        "client_device_id": {
+          "type": "string"
+        },
+        "error_code": {
+          "type": "string"
+        }
+      }
+    },
+    "avatarPresentationRequested": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_id",
+        "presentation_generation",
+        "action"
+      ],
+      "properties": {
+        "command_id": {
+          "type": "string"
+        },
+        "presentation_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "action": {
+          "type": "string"
+        },
+        "expression_id": {
+          "type": "string"
+        },
+        "motion_id": {
+          "type": "string"
+        },
+        "outfit_id": {
+          "type": "string"
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "avatarPresentationReceipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "command_id",
+        "presentation_generation",
+        "status"
+      ],
+      "properties": {
+        "command_id": {
+          "type": "string"
+        },
+        "presentation_generation": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "accepted",
+            "started",
+            "completed",
+            "interrupted",
+            "unsupported",
+            "failed"
+          ]
+        },
+        "error_code": {
+          "type": "string"
+        }
+      }
+    },
+    "devicePairingActivated": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pairing_id",
+        "device_id",
+        "capabilities"
+      ],
+      "properties": {
+        "pairing_id": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "devicePairingRevoked": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pairing_id",
+        "device_id",
+        "revoked_at"
+      ],
+      "properties": {
+        "pairing_id": {
+          "type": "string"
+        },
+        "device_id": {
+          "type": "string"
+        },
+        "revoked_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    },
+    "syncCursorAdvanced": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pairing_id",
+        "cursor"
+      ],
+      "properties": {
+        "pairing_id": {
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string"
+        },
+        "snapshot_required": {
+          "type": "boolean"
+        }
+      }
+    },
+    "assetPackageInstalled": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "package_id",
+        "package_version",
+        "manifest_hash"
+      ],
+      "properties": {
+        "package_id": {
+          "type": "string"
+        },
+        "package_version": {
+          "type": "string"
+        },
+        "manifest_hash": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "installed_assets": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

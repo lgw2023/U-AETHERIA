@@ -1,0 +1,41 @@
+# Engineering Specifications
+
+本目录补充 ADR、产品规格与 API/数据库契约之间的可执行工程规范。本文档是设计提案，不代表实现已经完成。
+
+## 权威来源
+
+- 产品功能及承诺：`docs/product/feature-catalog.md`
+- 架构决策：`docs/decisions/`
+- HTTP 契约：`docs/api/openapi.yaml`
+- 异步事件与命令结构：`docs/protocols/*.schema.json`
+- 数据持久化：生产实现最终以版本化 SQL migrations 为准；当前 `docs/database/*-draft.sql` 均为草案
+- 交付状态：`docs/implementation/roadmap.md` 与验收矩阵
+
+## 规格状态
+
+| 状态 | 含义 |
+|---|---|
+| Proposed | 本目录提出的设计，尚待 ADR/负责人批准 |
+| Approved | 已通过决策流程 |
+| Validated | 已有可复现 Spike 证据 |
+| Implemented | 已进入代码 |
+| Verified | 自动化或实机验收通过 |
+| Released | 已进入正式发行 |
+
+不得将文档存在、ADR 获批或接口草案视为代码实现完成。
+
+## 目录
+
+- [非功能需求与性能预算](nfr.md)
+- [事件目录](event-catalog.md)
+- [进程与 IPC 规范](process-ipc.md)
+- [Extension SDK 规范](extension-sdk.md)
+- [Live2D 集成规范](live2d-integration.md)
+- [音频系统规格](audio-system.md)
+- [角色与媒体资源流水线](asset-pipeline.md)
+- [持久化、幂等与关系完整性](persistence-contracts.md)
+- [Portable Export / Import 格式](portable-export.md)
+
+## 变更规则
+
+跨模块数据语义、事件、权限、身份、同步或兼容性变化必须先更新对应 ADR/契约，再更新实现。任何未验证参数均标记为 TBD，并记录验证方法、责任阶段和退出条件。

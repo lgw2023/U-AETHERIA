@@ -1,5 +1,7 @@
 # 验收矩阵
 
+本矩阵定义可复现验收场景。每条测试应在执行报告中记录平台、OS、应用/Core/DSH 版本、输入、预期、实际结果和证据位置。
+
 | ID | 场景 | 预期 | 证据 |
 |---|---|---|---|
 | ID-01 | 改名、换衣装、换模型 | character_id 不变 | DB 记录与 UI 回执 |
@@ -26,12 +28,11 @@
 | SEC-01 | 未配对进程调用 Core | 拒绝 | 安全日志 |
 | SEC-02 | 插件读取其他角色 | 拒绝 | 权限测试 |
 | MIG-01 | 重复导入快照 | 新增零重复记录 | 导入报告 |
-| MIG-02 | Windows → macOS 恢复 | 身份与记忆保留，OS 权限重授 | 恢复报告 |
+| MIG-02 | 通用数据迁移导入到 macOS | 仅迁移明确支持的通用数据；不代表 Windows 是正式运行平台；OS 权限必须重新授予 | 迁移报告 |
 | REL-02 | 旧备份恢复已删除角色 | tombstone 阻止复活 | 删除水位 |
 | PKG-01 | 资源包路径穿越/哈希错误 | 安装失败 | 资源校验日志 |
 | PKG-02 | 无授权 YUI 资源进入公开包 | CI 阻断 | 资产扫描 |
 | OPS-01 | Core/Renderer/DSH 任一崩溃 | 其余组件按定义降级并可恢复 | 故障注入报告 |
-
 | UI-01 | 首次启动跳过可选权限 | 可创建角色并进入基本界面，未授权能力标记 unavailable | E2E + permission state |
 | UI-02 | Mac 离线时 iPhone 编辑草稿 | 明确 pending_local，不显示权威保存成功 | iOS E2E |
 | UI-03 | 多窗口打开同一角色 | 共享 character/conversation 状态，无重复回合 | macOS E2E |
@@ -47,3 +48,25 @@
 | PRIV-01 | 模型 Provider 切换 | 重新确认接收方和数据用途授权 | Privacy integration |
 | PRIV-02 | 诊断导出 | 预览内容并经用户确认，不默认上传 | UI + privacy test |
 | TEST-01 | Mock DSH 未配置真实密钥 | 可完成所有核心契约测试 | CI |
+
+## 功能追踪
+
+每条验收用例应关联 Feature ID、ADR、API operation/event、数据库实体、测试层级和报告链接。尚未实现的用例状态为 Planned，不得标记 Passed。
+
+## Spike 验收追踪
+
+| ID | Spike | 场景 | 退出条件 | 证据 |
+|---|---|---|---|---|
+| SPIKE-A-01 | DSH Runtime | Companion DSH 与工作 DSH 并行 | profile、凭据、插件、目录和进程隔离 | 进程树与目录清单 |
+| SPIKE-A-02 | DSH Runtime | Core/DSH 崩溃与恢复 | 操作可查询；Unknown 副作用不自动重放 | 恢复日志与 operation 查询 |
+| SPIKE-A-03 | IPC | loopback/UDS/stdio 候选比较 | 选择有实测证据，认证负向测试通过 | 比较矩阵与安全测试 |
+| SPIKE-B-01 | Live2D | 双端加载、首帧、动作、换装 | 当前 generation 成功后才提交展示状态 | 录屏与 Renderer trace |
+| SPIKE-B-02 | Live2D | 睡眠/前后台/隐藏恢复 | 资源正确释放和恢复，文字交互不受阻 | 平台日志与资源监控 |
+| SPIKE-B-03 | Asset Rights | 开发资源与公开资源区分 | 未授权资源不进入公开包 | 许可清单与 CI 报告 |
+| SPIKE-C-01 | Pairing | 过期/重放/猜测配对挑战 | 无效挑战拒绝，成功配对需 Mac 显式批准 | 安全测试日志 |
+| SPIKE-C-02 | Sync | 断网、重复、乱序、cursor 回退 | 缓存事务成功后推进 cursor | 同步 trace 与本地 DB |
+| SPIKE-C-03 | Revocation | 在线撤销与离线客户端恢复 | Host 立即拒绝；客户端下次连接清理缓存 | Pairing 状态和缓存核验 |
+| SPIKE-D-01 | Memory | 同名主体、时间变化和矛盾事实 | 召回主体正确且来源可追溯 | 合成评测报告 |
+| SPIKE-D-02 | Forgetting | 纠正/遗忘后重建索引和新会话 | 旧内容不再作为有效认知注入 | 检索回归报告 |
+| SPIKE-D-03 | Growth | 人格锁定、并发编辑、回滚 | 用户编辑优先；回滚创建新版本 | 版本差异和 DB 记录 |
+| SPIKE-D-04 | Relationship | 同来源事件重复处理 | 关系变化只结算一次，不能授予权限 | 幂等测试报告 |
