@@ -30,3 +30,8 @@
 ## 验证与重审
 
 以合成数据演练五项结果。重复导入同一快照新增零条。两条文字相同、原始 ID 不同的消息各保留一次。清空过的窗口仍为空。新端试用时新增的录音在回退包中可按消息定位。遗忘的事实在恢复后不能被召回。再把 Windows 创建的角色档案恢复到 macOS，核对身份、记忆与资源重映射。本机切换条件由用户逐项评审，尤其是仅清显示、清上下文及近 30 条原文三项旧行为。[功能评审 A03 至 A05](../evidence/desktop-planning/功能对照.md)
+
+
+## 数据库迁移和删除传播深化
+
+生产迁移阶段和 table rebuild 门槛见 [Production SQLite Migration Sequence Plan](../database/migration-sequence-plan.md)；Correct/Forget/Delete/Archive/Revoke 的传播语义见 [Deletion & Propagation Matrix](../database/deletion-and-propagation-matrix.md)。这些均为 Proposed 设计，不构成生产 migration 或固定保留期限。

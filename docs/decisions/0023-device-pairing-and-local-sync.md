@@ -60,3 +60,8 @@ iPhone 可查看最近一次成功同步且允许缓存的角色资料、消息�
 - [配对用户流程](../ui-ux/user-flows/device-pairing.md)
 - [iOS 缓存 Schema](../database/ios-cache-schema.sql)
 - [配对威胁模型](../security/device-pairing.md)
+
+
+## 数据与同步协议深化
+
+Mac/iPhone Snapshot、增量事件、cursor、离线命令、冲突、Host instance 变化和撤销配对的完整提案见 [Mac ↔ iPhone Local Sync Protocol](../database/mac-iphone-sync-protocol.md)。逻辑实体/物理表映射见 [Production Entity-to-Table Mapping](../database/production-entity-table-map.md)。当前配对 SQL 仍是草案，需先完成 canonicalization 和编号 migration。

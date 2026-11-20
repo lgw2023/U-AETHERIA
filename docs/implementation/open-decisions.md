@@ -65,3 +65,16 @@
 | iPhone 缓存加密与丢失设备清理 | 待安全 Spike | 明确本地缓存密钥、Keychain 生命周期、撤销离线窗口和恢复策略 | 0015, 0023 |
 | 备份加密、RPO/RTO 和恢复目标 | 待 Founder/运维评审 | 明确备份威胁模型、密钥恢复、可接受数据丢失/恢复时长并安排演练 | 0015 |
 | 日志/诊断保留期限和容量上限 | 待隐私/运维评审 | 定义本地滚动容量、保留期、崩溃转储同意和诊断导出脱敏 | 0011, 0015 |
+
+| SQLite baseline schema version 与最低运行时 | 待架构/平台评审 | 确认 SQLite 最低版本、WAL/FTS5/backup API 能力和支持升级来源 | 0008, 0021 |
+| Core 与 device-sync schema canonicalization | Proposed | 将 devices/installations/pairings/sessions/cursors/inbox 的多个草案代际收敛为唯一目标模型 | 0023 |
+| Event Inbox 唯一物理模型 | Proposed | 合并 event_inbox/event_inbox_v2 字段，定义 lease、retry、conflict 和 dead-letter | 0003 |
+| Event Outbox envelope persistence | Proposed | 明确 owner/scope、schema_version、payload_hash、correlation/causation、发布租约和保留 | 0003 |
+| Tombstone watermark 与 consumer acknowledgements | Proposed | 定义单调水位、消费者集合、备份合并和旧副本安全清理条件 | 0011, 0020, 0023 |
+| Snapshot manifest 与 iOS cache generation | Proposed | 定义 snapshot_id/watermark、分区 hash、staging/atomic swap、cache generation 和失败回退 | 0023 |
+| iPhone cache encryption/key destruction | 待安全 Spike | 选择 Keychain-backed cache encryption、丢失设备撤销和下次连接清理方案 | 0015, 0023 |
+| Offline command eligibility | Proposed | 按命令副作用/授权/expiry 划分可离线草稿、可重放命令和禁止排队命令 | 0023 |
+| MediaArtifact/AssetFile 物理元数据 | Proposed | 决定 DB metadata 与文件系统 manifest 的权威边界、引用计数和垃圾回收 | 0018, 0027 |
+| Retention classes 与 tombstone horizon | 待产品/隐私评审 | 确定聊天、记忆、观察、诊断、缓存、备份和 tombstone 的保留/清理条件 | 0011, 0008 |
+| Restore 时无法取得最新 tombstone 水位 | Proposed safe behavior：隔离 | 决定可用权威来源、备份携带水位和恢复隔离解除条件 | 0008, 0011, 0023 |
+| Production migration supported-from versions | 待数据库评审 | 明确 M0001-M0009 阶段与正式 migration 编号、基线和升级兼容矩阵 | 0008 |

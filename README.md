@@ -31,7 +31,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [陪伴认知产品模型](docs/product/companion-cognition-model.md)：角色身份、记忆、人格、关系、情绪、目标与主动表达的整体闭环。
 - [工程规格](docs/specifications/README.md)：NFR、事件目录、进程 IPC、扩展 SDK、Live2D、音频与资源流水线。
 - [API 契约](docs/api/README.md)：OpenAPI、WebSocket、错误、工程契约标准和兼容。
-- [数据库设计](docs/database/README.md)：Schema、数据字典、iOS 缓存、复合关系约束和迁移政策。
+- [数据库设计](docs/database/README.md)：实体到物理表映射、SQLite 迁移顺序、数据生命周期、Mac/iPhone 同步和复合关系约束。
 - [平台工程](docs/platforms/README.md)：macOS Host、iOS Client 和能力矩阵。
 - [部署运维](docs/operations/README.md)：安装、健康、备份、恢复和发布。
 - [质量与 AI 回归](docs/quality/ai-regression.md)：认知质量、长期一致性和回归门禁。
@@ -39,13 +39,15 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [成人内容与同意机制](docs/product/adult-content-and-consent.md)：渠道策略、资格、同意与边界。
 - [契约一致性审计](docs/quality/contract-audit.md)：跨 API、Schema、SQL、事件和 Feature 的问题清单。
 - [WP-10 工程契约审计](docs/quality/wp10-engineering-contract-audit.md)：当前 API、IPC、Event、DB、安全和运维收敛状态。
+- [WP-11 数据库与同步审计](docs/quality/wp11-database-sync-audit.md)：数据库草案重叠、迁移链、删除传播和双端同步缺口。
+- [数据库与同步验收矩阵](docs/quality/database-sync-acceptance-matrix.md)：35 项 Planned 数据库与同步场景。
 - [工程契约冻结矩阵](docs/implementation/contract-freeze-and-readiness-matrix.md)：Approved、Validated、Frozen、Implemented、Verified 的阶段门槛。
 - [Feature 契约追踪矩阵](docs/quality/feature-contract-traceability.md)：功能到 API、事件、数据库、UI 和验收的追踪关系。
 - [E2E 场景目录](docs/architecture/end-to-end-scenario-catalog.md)：九条核心端到端用户体验与模块协作场景。
 - [E2E API/IPC/Event 映射](docs/architecture/e2e-api-ipc-event-map.md)：对照当前真实 OpenAPI 路由和事件注册表。
 - [E2E 验收矩阵](docs/quality/end-to-end-acceptance-matrix.md)：九条端到端场景的 Planned 验收集合。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
-- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及 WP-01 至 WP-09 工作包。
+- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及 WP-01 至 WP-11 工作包。
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
 - [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。

@@ -44,3 +44,8 @@
 ## 验证与重审
 
 创建两个同名角色和一个共享资源。确认记忆、关系、主动候选、通知与向量召回不串线。分别导出角色卡和完整档案，恢复到另一平台，检查角色 ID、版本、授权和缺失资源。复制角色时私人经历不随复制。未来若要求后台持续同步，先完成独立 ADR 和双端冲突原型。
+
+
+## 同步边界的实现规格
+
+首版仍仅支持 Mac Host 与已配对 iPhone 的本地连接、缓存刷新和离线草稿提交，不引入云同步。Snapshot/Incremental Event/Conflict/Revocation 细则见 [Mac ↔ iPhone Local Sync Protocol](../database/mac-iphone-sync-protocol.md)。

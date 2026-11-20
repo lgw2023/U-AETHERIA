@@ -23,3 +23,8 @@ FTS、Embedding、摘要缓存、缩略图和搜索缓存都必须记录来源�
 ## 数据库迁移
 
 迁移使用新版本暂存副本执行；完成后跑外键检查、行数/资源摘要核对和应用级不变量测试。失败时保留旧数据库不变。不得在原库上执行不可逆迁移后才尝试备份。
+
+
+## 纠正、遗忘、删除与传播
+
+操作语义、依赖传播、tombstone、离线设备和备份恢复顺序统一见 [Deletion & Propagation Matrix](deletion-and-propagation-matrix.md)。
