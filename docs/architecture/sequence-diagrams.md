@@ -116,3 +116,32 @@ sequenceDiagram
 ```
 
 该流程不是每次互动都必须经过所有成长模块。Memory、Personality、Relationship、Emotion 和 Goal 可独立选择 no-op；只有确有证据和产品价值时才更新。DSH 输出仍是候选/执行结果，不直接提交人格、关系或记忆。
+
+## 8. 感知到主动搭话的决策闭环
+
+```mermaid
+sequenceDiagram
+  participant OS as macOS Observation Provider
+  participant Policy as Permission / Sensitive Context
+  participant Core as Companion Core
+  participant Obs as Observation Store
+  participant Pro as Proactive Engine
+  participant DSH as DSH Runtime
+  participant Client as Pet Window / Delivery
+  OS->>Policy: observation request + scope + permission_version
+  Policy-->>OS: allow / suppress
+  OS->>Core: minimal Observation + expiry + version
+  Core->>Policy: validate current permission/scope
+  Policy-->>Core: accepted / rejected
+  Core->>Obs: store permitted minimal record
+  Core->>Pro: Trigger candidate (if applicable)
+  Pro->>Pro: dedupe / expiry / DND / busy / cooldown / value
+  Pro->>DSH: generate candidate only if allowed
+  DSH-->>Pro: message/action proposal
+  Pro->>Policy: final gate before delivery
+  Policy-->>Pro: allow / suppress + reason
+  Pro->>Client: deliver candidate or remain silent
+  Client-->>Core: displayed / played / dismissed receipt
+```
+
+观察被接受不代表必须生成主动消息；Trigger 也不代表必须投递。任何阶段都可静默或抑制。撤权后旧 permission_version 的观察、候选和迟到回执不得继续推进新投递。
