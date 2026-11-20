@@ -80,6 +80,29 @@ paths:
         "200": { description: Pairing revoked }
         "404": { $ref: "#/components/responses/NotFound" }
   /characters:
+    post:
+      tags: [Characters]
+      summary: Create a character
+      parameters:
+        - $ref: '#/components/parameters/RequestId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [display_name, persona]
+              properties:
+                display_name: { type: string, minLength: 1, maxLength: 120 }
+                persona: { type: object, additionalProperties: true }
+                avatar_package_id: { type: string }
+      responses:
+        '201': { description: Character created }
+        '409': { $ref: '#/components/responses/Conflict' }
     get:
       tags: [Characters]
       summary: List characters available to the paired device
@@ -97,6 +120,28 @@ paths:
                     type: array
                     items: { $ref: "#/components/schemas/CharacterSummary" }
   /characters/{character_id}:
+    patch:
+      tags: [Characters]
+      summary: Update character profile
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - $ref: '#/components/parameters/RequestId'
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display_name: { type: string }
+                description: { type: string }
+      responses:
+        '200': { description: Character updated }
+        '409': { $ref: '#/components/responses/Conflict' }
     get:
       tags: [Characters]
       summary: Read a character summary
@@ -471,6 +516,60 @@ paths:
       summary: Read available platform capabilities and authorization state
       responses:
         '200': { description: Capability matrix for this host }
+  /characters/{character_id}/proactive-settings:
+    get:
+      tags: [Characters]
+      summary: Read proactive interaction preferences
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200': { description: Proactive preferences }
+    put:
+      tags: [Characters]
+      summary: Update proactive interaction preferences
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+        - $ref: '#/components/parameters/RequestId'
+        - name: If-Match
+          in: header
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                enabled: { type: boolean }
+                do_not_disturb: { type: object, additionalProperties: true }
+                allowed_channels:
+                  type: array
+                  items: { type: string, enum: [visual_only, text, voice, reminder] }
+                cooldown_seconds: { type: integer, minimum: 0 }
+      responses:
+        '200': { description: Preferences updated }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /characters/{character_id}/permissions:
+    get:
+      tags: [Characters]
+      summary: Read purpose-based permission grants
+      parameters:
+        - $ref: '#/components/parameters/CharacterId'
+      responses:
+        '200': { description: Permission state and version }
+  /assets:
+    get:
+      tags: [Meta]
+      summary: List locally installed and compatible asset packages
+      responses:
+        '200': { description: Asset package list }
+  /system/config:
+    get:
+      tags: [Meta]
+      summary: Read non-secret effective configuration
+      responses:
+        '200': { description: Effective configuration without credentials }
 components:
   securitySchemes:
     pairedDeviceBearer:
