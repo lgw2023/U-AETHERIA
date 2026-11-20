@@ -124,8 +124,8 @@ jobs:
           if violations:
               raise SystemExit(f"foreign key violations: {violations}")
           print("SQLite draft schema passed syntax and foreign-key checks.")
+          PY
       - name: Exercise relational integrity negative fixtures
         run: python scripts/validate_sqlite_contracts.py
       - name: Run companion reference core invariant tests
         run: python -m unittest discover -s spikes/reference-core -p 'test_*.py' -v
-          PY
