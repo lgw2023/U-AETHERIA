@@ -17,6 +17,7 @@
 | PER-003 | iOS 主动分享内容 | iOS | P1 | Proposed | perception |
 | VOI-001 | 前台 ASR/TTS 和播放回执 | Mac/iPhone | P1 | Proposed | voice |
 | REL-001 | 多维关系和变化历史 | Mac/iPhone | P1 | Committed direction | character-growth |
+| GOAL-001 | 角色自主目标与承诺管理 | macOS | P1 | Proposed | goal-autonomy-engine |
 | ADL-001 | 成人内容资格、同意与边界管理 | macOS independent distribution | P1 | Proposed | adult-content-and-consent |
 | PER-004 | 系统音频感知 | macOS | P2 | Proposed | perception |
 | EXT-001 | 第三方 Extension SDK | macOS | P2 | Proposed | extensions |
