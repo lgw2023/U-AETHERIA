@@ -39,6 +39,18 @@ jobs:
           for path in Path("docs/protocols").glob("*.json"):
               data = json.loads(path.read_text(encoding="utf-8"))
               print(f"valid JSON: {path}")
+              if path.name == "event-envelope.schema.json":
+                  required = set(data.get("required", []))
+                  if "payload_hash" not in required:
+                      raise SystemExit("event envelope must require payload_hash")
+              if path.name == "event-registry.json":
+                  events = data["events"]
+                  names = [event["event_type"] for event in events]
+                  if len(names) != len(set(names)):
+                      raise SystemExit("duplicate event_type in event-registry.json")
+                  for event in events:
+                      if not event.get("producer") or not event.get("consumers"):
+                          raise SystemExit(f"incomplete event registry entry: {event.get('event_type')}")
               if path.name == "event-registry.json":
                   events = data["events"]
                   names = [event["event_type"] for event in events]
