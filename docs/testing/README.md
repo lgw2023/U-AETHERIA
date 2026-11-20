@@ -2,6 +2,7 @@
 
 - [测试策略](strategy.md)
 - [AI 质量评测](ai-evaluation.md)
+- [AI 回归评测计划](../quality/ai-regression.md)
 - [性能预算](performance-budgets.md)
 - [端到端场景](e2e-scenarios.md)
 
