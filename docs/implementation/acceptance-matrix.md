@@ -79,3 +79,10 @@
 | DB-06 | 同一 installation 同时作为 Pairing Host/Client | CHECK 约束拒绝 | SQL negative test |
 | DB-07 | 同一 Idempotency-Key 并发提交两次 | 只创建一个 operation | Concurrent integration test |
 | DB-08 | 同 Key 不同 payload hash | 返回 idempotency_conflict | API + DB integration |
+
+| DIA-03 | 正在生成时取消 turn | 生成停止；已完成工具副作用不回滚；查询原 operation 获得最终状态 | API + DSH integration |
+| DIA-04 | 同 Idempotency-Key 重复取消 | 返回同一取消 operation，不重复发送取消副作用 | API contract |
+| PER-03 | 撤销观察权限时存在排队截图任务 | provider 停止，队列清理，迟到结果不进入记忆/DSH | Permission integration |
+| PER-04 | observation.start 使用旧 permission_version | Core 拒绝命令并记录 permission_stale | IPC contract |
+| PKG-03 | 安装资源包时 manifest/hash 不匹配 | 不激活资源，旧资源保持可用 | Asset Manager integration |
+| PKG-04 | 卸载仍被角色引用的资源包 | 要求先替换/解除引用，不产生悬空资源 | Asset Manager + DB |
