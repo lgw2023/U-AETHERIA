@@ -1,39 +1,49 @@
 # CI/CD 与工程交付规范
 
-**状态：Proposed；具体工具链在 Monorepo 建立时确认。**
+**状态：现有文档检查说明 + Proposed 工程门禁。** 当前实现依据 [.github/workflows/docs-contracts.yml](../../.github/workflows/docs-contracts.yml)；下列目标门禁不代表已经启用。
 
-## 1. Pull Request 检查
+## 1. 当前仓库实际自动检查
 
-每个 PR 至少运行：
-- Markdown 链接与格式检查。
-- OpenAPI lint 与 breaking-change 检查。
-- JSON Schema 校验与样例验证。
-- SQL migration 静态检查。
-- 单元、契约和适用的集成测试。
-- Secret scanning、依赖漏洞扫描。
-- License/NOTICE 检查。
-- 资源包 manifest、哈希和内容标签检查。
+| 检查 | 当前 workflow 行为 | 能证明什么 |
+|---|---|---|
+| OpenAPI lint | Redocly CLI 检查设计草案 | 语法/结构规则；不证明全部产品操作已有路由 |
+| JSON Schema 与 Registry | 解析JSON，检查名称唯一、payload引用、生产者/消费者及指定字段 | 结构关联；不等于领域语义批准 |
+| Payload fixtures | 运行 validate_protocol_contracts.py 生成最小样例并做Schema正/负向检查 | 选定结构约束；不等于跨客户端、权限或全部重放行为验证 |
+| SQLite drafts | 在空内存库执行4份SQL草案并检查FK；运行归属负向样例 | 草案可执行及所列关系不变量；不等于一条生产升级链 |
+| Reference Core | 执行已有实验模型的invariant tests | 该实验模型被测规则；不证明未来应用实现、平台或恢复能力 |
 
-涉及 macOS/iOS 的变更需在对应 Runner 或实机矩阵中执行平台测试；无法在 CI 执行的测试必须在 PR 中附人工实测证据。
+workflow 只由其中列明的 paths 触发；README、部分ADR/平台/运维/前端等路径目前没有单独全覆盖。不能将某次无workflow运行误记为“全部检查通过”。当前工具安装版本也尚未全部锁定。
 
-## 2. 分支与提交
+**当前未自动启用：** 全库Markdown文件/锚点检查、Feature/ADR/验收ID引用检查、OpenAPI breaking-change、Swift/TypeScript兼容fixtures、完整迁移升级、Secret/依赖/许可/资源扫描和平台实机测试。全库引用可以在文档评审中人工或以临时静态工具检查，需逐次记录结果；不因此宣称持续CI门禁已建立。
 
-建议保护 main：PR 合并、必需检查、至少一名授权 Reviewer；安全敏感变更需指定 Reviewer。提交信息和版本标签规则在开发指南中统一。Founder 保留项目方向和正式发行权，日常审查可授权 Maintainer。
+## 2. 未来应用 PR 门禁（目标）
 
-## 3. 构建产物
+Monorepo/M0属于未来D7。届时按获批交付范围启用：
 
-构建需可追溯至 commit、依赖锁文件、工具链版本和构建环境。产物附 SBOM、许可证清单、版本兼容清单和签名验证结果。不得将开发用 YUI 或其他未授权素材打入公开产物。
+- Markdown链接、锚点、定义入口、Feature/ADR/验收追踪。
+- OpenAPI lint、breaking-change、请求/响应/错误样例与客户端兼容。
+- Command/Event Schema、幂等、条件字段和跨进程恢复fixture。
+- 编号migration、支持升级起点、复合归属约束、删除和恢复测试。
+- 对应模块的unit、contract、integration及必要E2E。
+- Secret、依赖漏洞、LICENSE/NOTICE、资源manifest/哈希/分发权检查。
+- 对应macOS/iOS Runner与实机矩阵；CI无法执行的部分附真实证据。
 
-## 4. 签名与秘密
+检查是否已启用以workflow/config及运行记录为准。必须分别记录Planned、Blocked、Passed和Failed。
 
-签名密钥、Apple 证书、Notarization 凭据和发布 Token 只存放在受控 Secret Store。PR workflow 不得暴露发布密钥。正式发布使用受保护环境和最小权限。
+## 3. 分支与提交
 
-## 5. 发布流程
+建议保护main，要求PR及适用检查；具体保护规则与Reviewer配置以实际仓库设置为准。Founder保留项目方向和正式发行权，日常审查可授权Maintainer。DCO sign-off已由CONTRIBUTING要求，自动强制校验仍为[OD-038](../implementation/open-decisions.md#od-038)。
 
-PR → CI → Internal Build → Platform QA → Release Candidate → Release Approval → Signed Artifact → Publish → Post-release Verification。
+跨文档变更按[协同规范](../implementation/documentation-coordination.md)检查定义入口和上下游，不把PR合并视为Approved、Validated或Frozen。
 
-失败时停止推广并按 release-management 与 rollback runbook 执行。数据库迁移必须先在副本验证，禁止把应用二进制回滚视为数据库自动可逆。
+## 4. 构建产物与秘密
 
-## 6. 文档即代码
+未来构建产物应可追溯至commit、依赖锁文件、工具链与环境，附SBOM、许可/资源清单、兼容矩阵和签名验证。私人YUI及用户数据不得进入公开产物。
 
-CI 校验内部链接、ADR 索引、Feature ID、OpenAPI、Schema、SQL 和验收矩阵引用。检查失败时应报告具体文件和行号。文档合同校验不得仅检查链接存在，还应逐步检查状态和权威来源。
+签名密钥、Apple证书、公证凭据与发布Token保存在受控Secret Store。PR workflow不暴露发行秘密；正式发布采用受保护环境和最小权限。
+
+## 5. 目标发布流程
+
+PR评审与适用CI通过后进入内部构建、平台QA、候选发行评审、签名发布及发布后核对。具体证据由[发行管理](release-management.md)和[安全/隐私门禁](../operations/release-security-and-privacy-gates.md)规定。
+
+失败时停止推广并按回滚流程处理。应用二进制回滚不意味着数据库可自动降级；迁移和恢复必须有单独证据。

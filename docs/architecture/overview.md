@@ -20,8 +20,8 @@
 
 | 模块 | 权威职责 | 禁止承担 |
 |---|---|---|
-| macOS Desktop Shell | 窗口、托盘、启动/退出、OS 权限入口、API listener | 写角色记忆和关系 |
-| iPhone Client | 前台交互、Live2D、语音、缓存、配对和通知 | 成为角色状态第二权威 |
+| macOS Desktop Shell | 窗口、托盘、启动/退出、OS 权限入口与组件监督 | 写角色记忆和关系 |
+| iPhone Client | 前台交互、Live2D、缓存、配对；语音/通知按 Feature 阶段与能力开放 | 成为角色状态第二权威 |
 | Companion Core | 角色身份、回合协调、人格、记忆、关系、情绪、目标、权限策略 | 直接执行任意系统命令 |
 | DSH Adapter | 陪伴 DSH profile 生命周期、Agent 回合、工具结果和审批事件 | 成为角色长期记忆唯一存储 |
 | Perception | 产生带来源/时间/授权版本的 macOS 环境观察 | 推断未被观察到的用户心理事实 |
@@ -55,17 +55,17 @@
 └─────────────────────────────────────────────────────────┘
 ```
 
-该图是逻辑拓扑，不要求每个逻辑模块都单独进程。Core 为单一权威写入服务；Perception 是否独立进程以平台权限和故障隔离试验决定。iPhone 不直连 SQLite 或 DSH 私有接口。
+该图是逻辑拓扑，不要求每个逻辑模块都单独进程。Electron/Vue/PixiJS、Python Core 与可选 Swift helper 是 [ADR-0021](../decisions/0021-macos-ios-client-architecture.md) 的候选实现，不表示已经冻结。Core 为单一权威写入服务；Perception 是否独立进程以平台权限和故障隔离验证决定。iPhone 不直连 SQLite 或 DSH 私有接口，图中的 Voice/Share/Notifications 不自动成为 P0 承诺。
 
 ## 4. 一轮互动的责任流
 
 1. 客户端提交输入和稳定 request_id。
-2. Core 校验角色、设备配对、会话代次和授权，创建回合并组装上下文。
+2. Core 校验角色、适用的设备配对、会话代次和授权，提交用户消息/回合受理与 Outbox，再组装上下文。
 3. DSH Adapter 将请求交给陪伴 DSH；DSH 管理模型流、工具和审批。
-4. Core 接收结果、校验候选记忆/表现意图/关系变化。
-5. 当前客户端显示文字、播放语音和动作，并分别返回实际回执。
-6. Core 按送达证据提交消息、承诺、关系和记忆事件。
-7. 事件进入 Outbox；已配对 iPhone 仅接收其获准范围内的同步事件。
+4. Core 校验生成结果并提交 assistant message 与对应 Outbox；流式 delta 可先展示为未完成内容，不代替正式提交。
+5. 当前客户端显示文字，按已启用能力播放语音/动作，分别返回实际回执。文字提交不依赖 Avatar/Voice 成功。
+6. Memory、Personality、Relationship、Goal 各自验证证据并独立提交或 no-op；涉及“已告知/已承诺/已完成”的结论还必须满足其送达、接受或执行证据，不能单凭生成文本推断。
+7. 每次领域变更与自己的 Outbox 原子提交；iPhone 只同步获准投影。消息提交、投递完成、播放完成和用户已读分别记录。
 
 用户打断回复不等同于取消已启动工具；工具状态以 DSH 回执为准。角色切换、设备撤销或权限撤回会使不匹配的迟到表现和数据请求失效。
 

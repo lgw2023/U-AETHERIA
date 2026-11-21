@@ -31,7 +31,7 @@
 | E2E-T11 | Search index 重建期间发起检索 | 不返回 tombstoned 内容 | retrieval trace |
 | E2E-T12 | 换装快速连续选择 A→B→C | 仅 C 当前 generation 可提交 | Renderer generation |
 | E2E-T13 | 试穿衣装后取消 | Active Binding 不变 | binding version |
-| E2E-T14 | iPhone 离线选择衣装 | pending_local，不显示已应用 | client state |
+| E2E-T14 | iPhone 离线预览/申请换装 | 预览不提交；若获准离线排队则pending_local，不显示已应用 | client state |
 | E2E-T15 | Pairing revoke 时 iPhone 离线 | Host 拒绝旧凭据；客户端下次连接清理 | auth result/cache receipt |
 | E2E-T16 | 事件应用成功但 cursor 提交失败 | 本地事务回滚或幂等恢复，不跳过事件 | client DB transaction |
 | E2E-T17 | DSH tool outcome unknown | 查询原 tool_call_id，不重复执行 | operation audit |

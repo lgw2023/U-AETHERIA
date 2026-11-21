@@ -30,7 +30,7 @@ The register is the canonical inventory of third-party recipients that may proce
 ## 3. Product rules
 
 - Provider setup and data permission are separate. Configuring an API key does not authorize every data category.
-- Model, Vision, ASR and TTS recipients are separate processing purposes unless the same endpoint and contract are explicitly verified.
+- Model, Vision, ASR and TTS are separate processing purposes, including when they share a provider or endpoint. A grant may cover several purposes only when each purpose and data category is explicitly disclosed and included in its scope; a shared contract or API key alone does not combine grants.
 - Before first sensitive transfer, disclose recipient, purpose, data category and available controls.
 - Context assembly sends the minimum relevant excerpt; never send the entire memory store by default.
 - A provider change invalidates prior recipient-specific authorization until re-evaluated.

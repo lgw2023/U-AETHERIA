@@ -6,7 +6,7 @@
 
 角色不依赖固定剧本、任务树或线性剧情推进。角色可以基于人格、用户明确偏好、共同经历和承诺形成有限、可解释、可撤销的目标；目标服务于持续陪伴，而不是把用户拖入预设剧情。
 
-角色自主不等于无限制行动。目标只能产生建议、对话意图或经授权的工具命令；执行副作用仍需 Core/DSH 权限门禁。
+目标模块只产生候选目标、建议或对话意图；现实执行由应用用例转交 DSH，并通过独立的 Core/DSH 授权与审批。Goal 本身不直接调用工具或发送通知。
 
 ## 2. 目标来源
 
@@ -29,9 +29,9 @@ GoalCandidate 另带 base_persona_version、confidence、proposed_actions、requ
 Proposed → Accepted/Active → Paused → Completed/Abandoned/Expired。
 
 - Proposed：候选目标，默认不执行。
-- Accepted：用户明确批准，或按已配置的低风险自动目标策略接受。
-- Active：可以安排内部反思或提醒；外部副作用仍需单独审批。
-- Paused：用户暂停、DND 或权限失效。
+- Accepted：用户明确批准；角色内部低风险目标能否自动接纳及其范围仍由 [OD-005](../implementation/open-decisions.md#od-005) 决定，不能假定已有默认自动策略。
+- Active：可以安排内部反思或生成提醒候选；实际投递由 Proactive 独立评估，外部副作用仍需单独审批。
+- Paused：用户暂停或相关权限/目标策略要求暂停。DND 通常抑制投递，不自动改变目标生命周期。
 - Completed：有证据证明完成。
 - Abandoned：用户或角色有理由终止。
 - Expired：超过有效期，不自动复活。
@@ -44,7 +44,7 @@ Goal Engine 输出候选给 Proactive Engine；Proactive Engine 决定是否、�
 
 ## 6. 与关系/人格的隔离
 
-目标完成或未完成不自动增加/降低关系值。用户拒绝目标不视为关系伤害。目标可以成为 Reflection 的证据来源，但不得自动修改 Core Persona。目标状态与角色的短期情绪分开存储。
+目标完成或未完成不自动增加/降低关系值。用户拒绝目标不视为关系伤害。目标的真实经历可以成为 Reflection 候选证据，后续是否形成 PersonaVersion 由人格模块独立校验字段策略；Goal Engine 不直接修改 Core Persona。目标状态与角色的短期情绪独立建模。
 
 ## 7. 验收
 

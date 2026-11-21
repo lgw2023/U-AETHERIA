@@ -73,7 +73,7 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 
 | Area | Current baseline | Main gap before freeze |
 |---|---|---|
-| Product/E2E | E2E-01..09 Proposed | Founder review and prioritization |
+| Product/E2E | Catalog has 10 Committed/Committed-direction P0 features; E2E-01..09 are proposed cross-module scenarios, including optional capabilities | Resolve remaining defaults and GROW priority; review scenario scope without reopening confirmed directions |
 | OpenAPI | OpenAPI 3.1 draft; routes exist | Exact schemas, auth, pagination, idempotency mapping |
 | IPC Commands | Registry 0.1.0-draft | Transport Spike, receiver identity, payload approval |
 | Events | Registry 0.1.0-draft; payload refs Proposed | Canonical names, payload schema approval, replay/retention |
@@ -86,7 +86,7 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 
 ## 5. Freeze blockers and order
 
-1. Resolve domain semantics that affect schemas: Core Persona auto-evolution default, memory retention/deletion scope, consent and permission taxonomy, Voice/Relationship priority.
+1. Resolve domain semantics that affect schemas: Core Persona auto-evolution default, memory retention/deletion scope, consent and permission taxonomy and GROW-001 priority. Voice is already P1 Proposed and Relationship is P1 Committed direction; decide their detailed delivery scope without treating existing priorities as unresolved.
 2. Choose IPC transport and process identity mechanism after Spike A.
 3. Approve canonical Event names and envelope fields; define event payloads and replay policies.
 4. Freeze API schemas, error codes, pagination, idempotency and operation semantics.
@@ -98,4 +98,4 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 
 ## 6. Founder decision register references
 
-Use [Open Decisions](open-decisions.md) as the decision backlog. Every blocker needs a decision owner, due/trigger condition, affected Feature IDs, affected contracts and accepted alternatives. No unresolved semantic conflict should be hidden in implementation defaults.
+Use [Open Decisions](open-decisions.md) as the sole decision backlog, with stable OD IDs, coordinating domains and trigger/checkpoint conditions. Authority and update dependencies are defined in [Documentation Coordination](documentation-coordination.md). Every blocker needs a decision owner, due/trigger condition, affected Feature IDs, affected contracts and accepted alternatives. No unresolved semantic conflict should be hidden in implementation defaults.

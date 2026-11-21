@@ -20,7 +20,7 @@
 
 ## 3. API/协议
 
-- POST /characters/{character_id}/turns/{turn_id}/cancel：携带 expected_generation、request_id 和 Idempotency-Key，返回 202 Operation。
+- POST /characters/{character_id}/turns/{turn_id}/cancel：body 携带 expected_generation（可附 reason），请求追踪 ID 与 Idempotency-Key 使用 OpenAPI 定义的 header，返回 202 Operation；不把 request_id 再写成未定义的 body 字段。
 - GET /characters/{character_id}/turns/{turn_id}：查询原回合状态。
 - GET /operations/{operation_id}：查询异步取消/工具状态。
 - WebSocket 传输 delta、tool status 和 turn lifecycle event。

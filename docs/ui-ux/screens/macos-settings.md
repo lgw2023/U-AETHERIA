@@ -20,7 +20,7 @@
 
 ## 3. 权限行交互
 
-每项权限行展示能力用途、数据类别、处理位置/接收方、当前状态、permission_version、最近变更时间，以及授权/暂停/撤回/查看最近观察入口。查看说明不等于授权；OS 权限和产品用途授权分别显示。
+每项权限行展示能力用途、数据类别、处理位置/接收方、当前状态、最近变更时间，以及授权/暂停/撤回/查看最近观察入口；permission_version 放入高级诊断详情。查看说明不等于授权；OS 权限和产品用途授权分别显示。
 
 ## 4. 主动行为设置
 
@@ -28,7 +28,7 @@
 
 ## 5. 状态
 
-Loading、Ready、Provider Unconfigured、Permission Denied、Revoked、Host Degraded、Offline Device、Pending Changes、Conflict。任何设置保存成功必须等待 Core receipt。
+Loading、Ready、Provider Unconfigured、Permission Denied、Revoked、Host Degraded、Offline Device、Pending Changes、Conflict。角色/授权/Host 业务设置保存成功须等待对应 Core 提交回执；明确属于本机 UI 的偏好按本地持久化结果反馈，不能显示为角色权威保存。
 
 ## 6. 验收
 

@@ -31,7 +31,7 @@ Companion Core 决定角色语义状态与表现意图；Avatar Renderer 负责�
 
 建立独立的语义映射层：
 - Emotion/Behavior → expression preset
-- Dialogue/TTS viseme → mouth parameters
+- Actual TTS playback / viseme → mouth parameters（仅 Voice 已启用且实际播放；文字 delta 不生成伪口型）
 - Motion intent → motion group / priority
 - Outfit selection → resource binding
 - User interaction → hit area / drag / tap event

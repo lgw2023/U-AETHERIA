@@ -1,6 +1,6 @@
 # Companion API
 
-API 是 macOS Core 对受信任客户端提供的唯一产品接口。Renderer 和 iPhone 不直连 SQLite、内部 Repository 或 DSH 私有 API。
+Companion Public API 是 macOS Core 对受信任客户端提供的产品边界。iPhone 使用 HTTPS/REST 与 WebSocket；macOS UI 经 Host 的窄接口访问同一 Core Use Case，具体本机传输见 [Process IPC](../specifications/process-ipc.md)。本机 IPC 不建立第二套业务规则。Renderer 和 iPhone 不直连 SQLite、内部 Repository 或 DSH 私有 API。
 
 ## 契约文件
 
@@ -17,11 +17,13 @@ API 是 macOS Core 对受信任客户端提供的唯一产品接口。Renderer �
 
 ## 通道分工
 
-REST 创建业务命令并查询权威状态；WebSocket 仅传输流式增量、事件和执行状态。断线后通过 REST cursor 恢复。写入使用 Idempotency-Key，版本化资源使用 If-Match/expected_version。异步操作通过 GET /operations/{operation_id} 查询。
+REST 提交业务命令并查询权威状态；WebSocket 传输流式增量、事件、执行状态及客户端回执，不再定义另一套创建/取消回合入口。断线后通过 GET /events 的 cursor 恢复持久事件，通过 GET turn 查询回合。异步操作以响应返回的 turn_id、operation_id 或 pairing_id 查询对应资源，不把不同 ID 互换。
+
+写入幂等、版本控制和分页的目标规则见 [工程契约标准](engineering-contract-standard.md)；当前各 operation 已声明与尚缺字段见 [覆盖矩阵](operation-idempotency-pagination-matrix.md)。目标规则存在不表示 OpenAPI 已逐项表达。
 
 ## 统一错误
 
-每个 OpenAPI operation 使用 default ErrorResponse 兜底；已知业务错误使用可复用组件响应。客户端按 code 判断行为，不解析 message 文本。401 需要重新认证/配对，403 停止该用途，409 拉取最新版本，429 遵循 Retry-After，503 保留草稿并等待 Host 恢复。
+每个 OpenAPI operation 使用 default ErrorResponse 兜底；已知业务错误使用可复用组件响应。客户端按 code 判断行为，不解析 message 文本。401 需要重新认证/配对，403 停止该用途，version_conflict 拉取最新版本，idempotency_conflict 核对原请求与 payload，429 遵循 Retry-After，503 保留草稿并等待 Host 恢复。不能用更换幂等键来掩盖未知副作用或 payload 冲突。
 
 ## 状态
 

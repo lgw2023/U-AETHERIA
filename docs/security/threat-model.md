@@ -8,8 +8,8 @@
 
 ## 信任边界
 
-1. Renderer 与 Main。
-2. Main 与 Core。
+1. UI Renderer 与 Host supervisor（Electron 候选中对应 Renderer/Main）。
+2. Host supervisor 与 Core。
 3. Core 与 DSH。
 4. 配对工作 DSH 与 Companion。
 5. Perception Provider 与 Core。

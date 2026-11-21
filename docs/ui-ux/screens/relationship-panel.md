@@ -27,7 +27,7 @@ Loading、No Relationship Yet、Available、Stale、Evidence Restricted、Confli
 
 ## API / Data
 
-GET /characters/{id}/relationship、GET /characters/{id}/relationship/events；Relationship State 由 Core 权威写入。页面只发起用户明确的纠正/暂停命令。
+GET /characters/{id}/relationship、GET /characters/{id}/relationship/events；Relationship State 由 Core 权威写入。页面只发起用户明确的纠正/暂停意图；这类写入尚无完整公共 OpenAPI 映射，不从两个读取端点推导可写能力，见 [OD-021](../../implementation/open-decisions.md#od-021)。
 
 ## 验收
 

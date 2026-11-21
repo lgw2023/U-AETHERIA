@@ -15,6 +15,10 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 
 ## 文档入口
 
+- [文档协同规范](docs/implementation/documentation-coordination.md)：概念边界、权威来源、变更联动和状态语义。
+- [概念一致性复核](docs/quality/documentation-consistency-review.md)：本轮冲突处理、剩余决策和静态检查结果。
+- [统一待决队列](docs/implementation/open-decisions.md)：稳定决策 ID、责任领域、依赖和完成条件。
+
 - [产品战略](docs/strategy/README.md)：愿景、目标用户与差异化假设。
 - [架构决策](docs/decisions/README.md)：ADR-0001 至 ADR-0027。
 - [产品规格](docs/product/README.md)：用户旅程、功能目录、角色成长和验收。
@@ -47,7 +51,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [E2E API/IPC/Event 映射](docs/architecture/e2e-api-ipc-event-map.md)：对照当前真实 OpenAPI 路由和事件注册表。
 - [E2E 验收矩阵](docs/quality/end-to-end-acceptance-matrix.md)：九条端到端场景的 Planned 验收集合。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
-- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及 WP-01 至 WP-11 工作包。
+- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及 WP-01 至 WP-12 工作包。
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
 - [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。
@@ -69,4 +73,4 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 
 ## 项目状态
 
-当前仓库仍是架构、产品规格、证据和开发规范库，不是可运行应用。API、SQL 和 UI 文档明确区分产品承诺、架构提议和待验证实现细节。完成 DSH、Live2D、Mac-iPhone 配对、记忆与人格 Spike 后，再冻结生产契约并建立应用 Monorepo。
+当前仓库仍是架构、产品规格、证据和开发规范库，不是可运行应用。API、SQL 和 UI 文档明确区分产品承诺、架构提议和待验证实现细节。当前先收敛 D0–D5 产品、交互和契约设计；D6 技术 Spike 按阶段授权执行并取得证据后，再满足契约冻结条件。D7 应用实现按独立阶段门槛启动。

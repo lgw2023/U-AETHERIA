@@ -13,16 +13,16 @@ SQLite 是 macOS Companion Core 的业务权威存储。只有对应 Domain Serv
 | Owner/Character/Actor | Identity | 读取 Projection、提交身份命令 | 按显示名合并 |
 | Conversation/Turn/Message | Conversation | Memory 消费已提交消息 | DSH 直接写 Core 表 |
 | Experience/Evidence/Memory | Memory/Experience | 接收候选和引用 | 未验证候选直接入长期记忆 |
-| Persona Version/Field Policy | Personality + 用户命令 | 接收 Reflection Candidate | DSH/Memory 直接改 Persona |
+| Persona Version/Field Policy | Personality Core | 用户提交编辑命令；接收 Reflection Candidate | DSH/Memory/用户界面直接写 Persona 表 |
 | Relationship | Relationship | 消费证据、提供投影 | 关系值控制权限/同意 |
 | Emotion/Behavior | Emotion/Behavior | 消费事件和投影 | 将短期状态写成长期人格 |
 | Goal/Commitment | Goal | Scheduler/Proactive 只读和触发候选 | Goal 直接执行工具 |
 | Permission/Consent/Policy | 对应 Policy Core | 接收检查请求 | UI/模型自报授权 |
-| Observation | Perception/Core | 提供受控摘要/引用 | 原始媒体进入通用 Event Bus |
+| 已接受 Observation | Core Observation 服务 | Perception Provider 提供受控摘要/引用 | Provider 直写 Core 表；原始媒体进入通用 Event Bus |
 | Proactive Decision/Delivery | Proactive/Delivery | 消费 Trigger、返回实际回执 | 生成候选即视为已送达 |
 | Asset Package/Manifest | Asset Manager | Renderer 读取已验证资源 | Renderer 任意加载路径 |
 | Active Presentation Binding | Presentation/Core | Renderer 返回 receipt | Renderer 回执改写角色认知 |
-| Pairing/Sync Cursor | Pairing/Sync | Client 应用快照/事件 | iPhone 写 Mac 权威表 |
+| Pairing/服务端同步进度 | Pairing/Sync Core | Client 原子应用本地缓存/cursor并报告进度 | iPhone 写 Mac 权威表 |
 | Operation/Idempotency/Outbox | Core Infrastructure | Domain Service 请求登记 | 业务模块自行绕开幂等/事务 |
 
 ## 3. Transaction boundaries
@@ -51,7 +51,7 @@ SQLite 是 macOS Companion Core 的业务权威存储。只有对应 Domain Serv
 
 ## 6. Derived data
 
-FTS、Embedding、摘要缓存、thumbnail、Context Snapshot 和 iPhone cache 均为派生/缓存数据，必须记录来源版本、scope、expiry 和删除水位。派生数据不得成为唯一事实副本。重建前先应用 tombstone/permission watermark。
+FTS、Embedding、摘要缓存、thumbnail、Context Snapshot 和 iPhone cache 均为派生/缓存数据，必须记录来源版本、scope、expiry 和删除水位。已提交 Summary MemoryItem 是权威认知版本，不能与摘要缓存混为一类；重新总结按 Memory 新版本提交。派生数据不得成为唯一事实副本。重建前先应用 tombstone/permission watermark。
 
 ## 7. Deletion and retention
 

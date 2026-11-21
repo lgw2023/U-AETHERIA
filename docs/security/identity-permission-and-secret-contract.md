@@ -35,7 +35,7 @@
 
 ## 4. Revocation semantics
 
-撤销时先提交新 permission/consent/pairing version 或状态，使旧凭据/命令立即失效；再停止 Provider/队列、使 Context/Trigger/Delivery 失效、清理适用缓存并收集 receipt。迟到结果在每个异步边界重新验证版本。部分清理失败显示 pending/partial failure，不伪装全部完成。
+撤销时先提交相应 permission/consent/pairing version 或状态，阻断被撤销 purpose/scope 的后续使用，使依赖该 grant 的在途命令、Context、Trigger 与 Delivery 失效；再停止相关 Provider/队列、清理适用缓存并收集 receipt。迟到结果在每个异步边界重新验证授权版本。其他独立授权不被一并撤销；已按另一用途获准保留的历史是否继续保留或执行 Forget/Delete，由相应用途与用户选择决定。保留原文不授予已经撤回的模型处理/主动使用权。部分清理失败显示 pending/partial failure，不伪装全部完成。
 
 Pairing revoke 立即阻止 Host 后续请求；离线客户端无法即时擦除缓存，必须在下次连接时执行清理。丢失设备的密钥撤销/缓存密钥销毁方案仍待配对安全 Spike 确认。
 

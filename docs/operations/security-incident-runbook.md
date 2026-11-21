@@ -13,7 +13,9 @@
 
 Severity is based on confidentiality, integrity, availability, affected users, exploitability and external side effects. Do not publish unverified impact claims.
 
-## 2. First 30-minute checklist
+## 2. Initial response checklist
+
+These steps define the initial response order, not a committed response-time SLA. Contacts, coverage and timing targets are decided under [OD-035](../implementation/open-decisions.md#od-035).
 
 1. Assign incident commander and private incident channel.
 2. Record discovery time, affected build/commit, component and reporter.

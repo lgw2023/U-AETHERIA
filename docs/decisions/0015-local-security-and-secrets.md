@@ -4,9 +4,11 @@
 
 ## 决策问题
 
-U-AETHERIA 同时运行 Electron、Python Core、感知服务和陪伴专用 DSH，可能接触角色资料、模型凭据、屏幕内容和外部工具。仅靠本机地址或 Prompt 无法证明调用者身份，也不能替代运行时权限检查。
+候选架构包含 Electron、Python Core、感知服务和陪伴专用 DSH；最终技术栈仍见 [OD-014](../implementation/open-decisions.md#od-014)。这些组件可能接触角色资料、模型凭据、屏幕内容和外部工具。仅靠本机地址或 Prompt 无法证明调用者身份，也不能替代运行时权限检查。
 
 ## 提议的安全边界
+
+Electron 专有控制仅适用于该候选实现；本机 IPC transport/sender identity 见 [OD-024](../implementation/open-decisions.md#od-024)。无论最终技术栈如何，最小权限、进程身份和 Core 权威边界不变。
 
 | 边界 | 必须执行的控制 |
 |---|---|
@@ -16,7 +18,7 @@ U-AETHERIA 同时运行 Electron、Python Core、感知服务和陪伴专用 DSH
 | Core → DSH | 陪伴专用 DSH_HOME/profile；最小工具集；保留 DSH 审批策略；不复用工作 profile 凭据和历史 |
 | Perception → Core | 采集前检查 OS 与应用授权；事件带授权版本、采集时间、来源、有效期；撤权后拒绝迟到结果 |
 | Core → 外部模型/服务 | 按用途和接收方授权；发送前构建数据清单；密钥由系统凭据库管理 |
-| 本地数据目录 | 目录权限、敏感数据加密、备份加密选项、日志脱敏；不宣称可抵御同一用户完全权限的恶意软件 |
+| 本地数据目录 | 目录权限、敏感数据加密；含私密资料的可迁移/外部存储备份须加密，格式与恢复机制待定、日志脱敏；不宣称可抵御同一用户完全权限的恶意软件 |
 
 ## 认证与授权
 

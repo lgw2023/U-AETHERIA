@@ -23,7 +23,7 @@ macOS Companion Host 与 iOS Client 分别构建、签名、发布和回滚。ma
 - App Store 元数据、隐私说明、权限用途描述和 Privacy Manifest 随版本审查。
 - 不在 iOS 包内包含 DSH Runtime 或 macOS 感知组件。
 - Keychain 保存配对凭据；缓存加密与清理策略待验证。
-- APNs 用于用户可见通知或有限后台刷新，不作为可靠任务调度器。
+- 若 OD-017 批准 APNs 及发送服务，只用于获准的用户通知或有限刷新；当前不承诺具备该通道，也不将其作为可靠任务调度器。
 - App Store 构建遵守平台内容政策；成人内容策略见 ADR-0027。
 
 ## 版本兼容

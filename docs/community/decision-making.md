@@ -24,7 +24,7 @@ Open a design proposal before implementing changes that affect:
 
 ## Decision authority
 
-The Founder makes final project decisions under the Founder-led governance model. Accepted decisions are recorded as ADRs. A later change should create a superseding ADR and preserve the historical record rather than silently editing an accepted decision.
+The Founder makes final project decisions under the Founder-led governance model. Accepted decisions are recorded as ADRs. A substantive change to an accepted decision requires an explicit superseding decision and preserved history. Correcting a broken reference, distinguishing a proposal from a confirmed decision, or aligning a derivative document with its existing source does not create a new product decision. Unresolved alternatives remain in [Open Decisions](../implementation/open-decisions.md); the [documentation coordination rules](../implementation/documentation-coordination.md) identify the authoritative source and affected documents.
 
 ## Conflict of interest
 

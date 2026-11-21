@@ -19,7 +19,7 @@
 1. 用户浏览已同步或本地安装且兼容的衣装。
 2. Mac 在线时提交选择请求；Mac Core 验证许可、兼容性和 generation。
 3. Mac 确认后同步新的 Active Binding。
-4. Mac 离线时只保存 pending_local，明确显示“仅在此设备暂存”，不显示已应用。
+4. Mac 离线时只保存本地预览/草稿（pending_local），明确显示“仅在此设备暂存”；命令是否允许排队见 [OD-026](../../implementation/open-decisions.md#od-026)，不显示权威已应用。
 5. iPhone 后台/锁屏停止非必要渲染；回到前台重新获取当前 generation。
 
 ## 异常处理

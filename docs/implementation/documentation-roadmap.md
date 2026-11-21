@@ -51,10 +51,13 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 
 ## 4. 文档完成状态
 
+本节为阅读摘要；契约成熟度及证据条件以[冻结矩阵](contract-freeze-and-readiness-matrix.md)为准。Feature产品承诺、ADR决策、文档成熟度、工程交付和验收执行是不同维度，见[文档协同规范](documentation-coordination.md)。
+
 - Draft：初稿，未完成交叉检查。
 - In Review：领域和跨模块评审中。
 - Approved：Founder/授权负责人确认设计基线。
 - Validated：技术证据已支持关键假设。
+- Frozen：对应机器契约已批准、验证、版本化并有兼容规则；当前草案尚未达到。
 - Superseded：被新决策替代，保留历史。
 - Implemented / Verified / Released：仅用于后续真实工程状态。
 
@@ -91,7 +94,7 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 - 只在一组文档形成完整闭环后创建 PR；CI 通过且没有阻断问题时可直接合并。
 - 不为追求文档数量而创建重复说明；每类事实指定唯一权威来源。
 
-### WP-06 角色认知系统深化（当前工作包）
+### WP-06 角色认知系统深化
 
 交付：
 - Identity/Actor 主体模型；
@@ -110,7 +113,7 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 
 退出：任何主动表达都能解释来源和抑制原因；权限撤回/过期后迟到数据不能进入记忆或投递；静默为正常结果。
 
-### WP-08 具身表现与角色表达（本轮深化）
+### WP-08 具身表现与角色表达
 
 交付：
 - Avatar Presentation Coordinator：语义状态、表达意图、表现通道和回执；
@@ -126,7 +129,7 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 
 
 
-### WP-09 跨模块协作与端到端体验（本轮深化）
+### WP-09 跨模块协作与端到端体验
 
 交付：
 - 端到端交互契约：命令、事件、Projection、Operation、Receipt 和唯一权威写入者；
@@ -138,7 +141,9 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 退出：每条核心用户旅程可追踪到模块、权威写入者、API/IPC/Event、UI 状态和验收；不存在把候选当事实、accepted 当 completed、通知 accepted 当 displayed、离线草稿当权威写入的语义混淆；跨模块部分失败有可解释恢复路径。
 
 
-### WP-10 工程契约与数据体系收敛（本轮深化）
+### WP-10 工程契约与数据体系收敛
+
+以下记录该工作包的草案交付，是否批准/验证另由退出条件判断。
 
 交付：
 - HTTP API 工程契约标准：认证主体、scope、幂等、版本并发、分页、错误、异步 Operation 和兼容规则；
@@ -152,7 +157,7 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 退出：每个 P0 API 有唯一 operationId、精确 Schema、错误/幂等/并发语义；IPC 命令有发送方身份、权限、回执和重放策略；事件 payload 获得领域批准；生产 DB migration 可从支持版本顺序升级并可恢复；密钥和设备身份方案经过安全评审。当前文档新增不代表已达到退出条件。
 
 
-### WP-11 数据库与 Mac/iPhone 同步体系深化（本轮）
+### WP-11 数据库与 Mac/iPhone 同步体系深化
 
 交付：
 - 生产实体到物理表映射计划，区分 Authoritative Core、Operational Core、Derived、Device Cache、File Resource 和 External Runtime；
@@ -164,7 +169,7 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 退出：唯一 baseline schema 和编号 migration 序列获批；所有 owner-scoped 表有复合约束；Inbox/Outbox/Idempotency/Operation/Tombstone/Sync Cursor 的物理模型无重复权威；离线缓存加密与撤销策略经过安全评审；升级/恢复和跨设备冲突有可执行测试证据。
 
 
-### WP-12 安全、隐私与运维体系深化（本轮）
+### WP-12 安全、隐私与运维体系深化
 
 交付：
 - Security Architecture & Trust Boundaries：进程/模块/外部服务信任区和数据流安全门禁；
@@ -176,3 +181,8 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 - 与 ADR-0011/0015/0024/0027、Privacy Inventory、Operations 和 Release Checklist 对齐。
 
 退出：实际 Provider 名单与数据流可核验；进程和工具权限边界可测试；设备密钥/缓存加密方案获批；备份加密与恢复密钥可验证；RPO/RTO 由 Founder 确认并通过演练；macOS/iOS 发布证据包完整；安全响应责任人与私密披露渠道明确。当前文档新增不代表这些退出条件已达成。
+
+
+## 7. 跨工作包的文档协同
+
+WP-01–WP-12 按领域分工，不各自维护相冲突的术语、默认值与完成状态。共用[文档协同规范](documentation-coordination.md)、[统一待决队列](open-decisions.md)和[概念一致性复核](../quality/documentation-consistency-review.md)。本轮只收敛设计与引用，不改变 D6/D7 启动条件。

@@ -21,12 +21,14 @@
 
 ## 操作
 
-- Correct：输入更正内容和原因；预览 before/after；携带 expected_version 提交。
+- Correct：输入更正内容和原因；预览 before/after；提交当前资源版本（现有 REST 草案使用 If-Match）。
 - Forget：停止使用该认知，创建 tombstone，并展示派生清理阶段。
 - Delete Source：删除所选原始来源；说明是否影响其他 MemoryItem。
 - Export：仅导出用户选择的数据类别，显示敏感等级和资源引用。
 
-Forget/Delete 返回 operation_id。UI 显示 Requested、Tombstone committed、Derived invalidated、Index purged、Cache invalidated、DSH context rotated、Receipts verified 等阶段。只有完成 receipt 后才显示 fully forgotten/deleted。
+Forget/Delete 的目标交互是关联 operation_id，分别展示“请求已受理”“已停止使用”“相关数据清理中”“部分设备待同步”和适用范围内“清理完成”。高级详情可显示 tombstone、索引、缓存、DSH context 等消费者回执；普通页面不要求用户理解内部阶段名。逻辑失效后即停止自动使用，不能等待所有离线设备上线才生效；清理未齐时也不能声称全部完成。
+
+当前 OpenAPI 的 Operation 只有总体状态，尚未定义上述逐阶段/消费者回执；Delete Source 也没有公开操作。这里定义的是 UX 目标，完整映射由 [OD-021](../../implementation/open-decisions.md#od-021) 收拢。外部 Provider 清理与本机/配对设备清理分别报告。
 
 ## 状态
 
@@ -38,7 +40,15 @@ Evidence Viewer 每次按 owner/character/actor/scope 重新授权。敏感原�
 
 ## API
 
-GET memories、GET memory detail、PATCH correction、POST forget、GET operation status。所有写入使用 Request ID、幂等键/expected_version。
+| 用户动作 | 当前 OpenAPI operationId | 当前映射/缺口 |
+|---|---|---|
+| 搜索/查看 | searchCharacterMemories / getCharacterMemory | 只读取当前获准投影；原始 Evidence 按独立授权获取 |
+| 纠正 | correctCharacterMemory | Idempotency-Key 与 If-Match 已声明；Request ID/版本响应映射仍需按统一标准收敛 |
+| 遗忘 | forgetCharacterMemory | Idempotency-Key 已声明，当前请求没有 If-Match/expected_version；不能由页面自行添加未定义字段 |
+| 查看处理进度 | getOperation | 总体 Operation 已有；逐消费者与跨设备清理进度待建模 |
+| 删除原始来源/按范围导出 | 未完整映射 | 不借用 Forget 代替删除或导出 |
+
+版本、幂等及缺口以 [Operation Matrix](../../api/operation-idempotency-pagination-matrix.md) 与 [OD-022](../../implementation/open-decisions.md#od-022) 为准。
 
 ## 验收
 

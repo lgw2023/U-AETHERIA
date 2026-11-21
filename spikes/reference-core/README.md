@@ -2,7 +2,7 @@
 
 **Status: Experimental reference model, not production code.**
 
-This Python/SQLite prototype turns selected U-AETHERIA domain invariants into executable tests. It is intentionally independent of the eventual macOS Swift/Core implementation and DSH runtime.
+This Python/SQLite prototype turns selected U-AETHERIA domain invariants into executable tests. It is intentionally independent of the eventual macOS Host/Core implementation (the production stack remains undecided) and DSH runtime.
 
 ## Run
 

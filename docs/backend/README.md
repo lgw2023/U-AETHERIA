@@ -1,6 +1,6 @@
 # Backend Engineering
 
-Companion Core 是首版单一权威业务进程。领域模块通过应用服务和 Repository 协作，不为每个模块拆微服务。
+Companion Core 是首版单一权威业务进程。领域模块通过应用服务和 Repository 协作，不为每个模块拆微服务。认知名词见下方术语表；产品范围、ADR、领域规格和机器契约之间的权威与联动更新规则见 [文档协同规范](../implementation/documentation-coordination.md)。
 
 - [分层架构](layers.md)
 - [领域模型](domain-model.md)

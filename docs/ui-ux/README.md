@@ -18,6 +18,10 @@
 - [iOS 交互规范](ios/README.md)
 - [核心用户流程](user-flows/README.md)
 
+## 文档协同
+
+功能范围/优先级由 [Feature Catalog](../product/feature-catalog.md) 定义；业务语义由对应领域规格定义；现有接口按 [API/IPC/Event 映射](../architecture/e2e-api-ipc-event-map.md) 核对。页面和组件只映射这些定义，未映射操作记录缺口，跨域变更按 [文档协同规则](../implementation/documentation-coordination.md) 联动更新。
+
 ## 设计原则
 
 角色表现优先但不遮挡工作；聊天是完整交互入口；复杂认知数据可审阅但不强制游戏化；权限说明具体到数据用途；离线、等待和失败必须有清晰状态；动效不能成为唯一信息渠道。

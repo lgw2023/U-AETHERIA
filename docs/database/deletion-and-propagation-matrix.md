@@ -44,13 +44,15 @@ Requested → Authorized → Tombstone Committed → New Reads Blocked → Deriv
 - Tombstone Committed 后，新检索/Context 必须先过滤。
 - 旧索引可以异步物理清理，但不能继续提供结果。
 - DSH 旧 session 不能成为权威；轮换/清理失败时不得把旧上下文注入新回合。
-- 离线 iPhone 未收到 tombstone 前，Host 不再授权它在线读取；本地离线缓存风险需在 Pairing/Cache policy 中明确。
+- iPhone 重连时先同步/应用所需 tombstone，再开放受影响的私有投影；不能为了阻止旧内容读取而同时阻断清理通知通道。本地离线缓存有效期与撤销行为由 Pairing/Cache policy 定义。
 - 备份不能在恢复时覆盖较新的 tombstone watermark。
 - 删除/遗忘完成状态必须定义 required consumers；可选设备离线时可标记 partial/pending，而不是假报所有副本完成。
 
 ## 4. Operation and receipts
 
 DeletionOperation 建议记录 operation_id、owner_id、target_type/id、scope、requested_by、expected_version、tombstone_id、policy_version、required_consumers、completed_consumers、failed_consumers、backup_watermark、status、created_at、completed_at。
+
+这是领域操作模型。当前 OpenAPI Operation 只有总体 status、结果引用和时间等基础字段，尚无完整 required_consumers/逐阶段回执；Partial Failure、Cleanup Pending 不得直接当作当前 HTTP status，映射缺口见 [OD-021](../implementation/open-decisions.md#od-021)。
 
 每个消费者 receipt 记录 consumer_id、target_ref、watermark/version、status、processed_at、error_code。不得在普通日志写被删除的正文或摘要。
 

@@ -4,22 +4,24 @@
 
 | Feature ID | 用户能力 | 产品规格 | API / Operation | Event / Command | 核心实体 | UI 入口 | 验收 |
 |---|---|---|---|---|---|---|---|
-| ID-001 | 角色身份与生命周期 | [ID-001](../product/feature-specifications/ID-001-identity.md) | POST/GET/PATCH /characters；归档/复制 API TBD | identity.character.created/updated | owners, characters, actors | Character Studio | ID-01..03 |
-| DIA-001 | 文字聊天与历史 | [DIA-001](../product/feature-specifications/DIA-001-dialogue.md) | POST/GET /characters/{id}/turns；WebSocket stream | dialogue.turn.accepted, dialogue.message.committed | conversations, turns, messages | macOS/iOS Chat | API-01/02 |
+| ID-001 | 角色身份与生命周期 | [ID-001](../product/feature-specifications/ID-001-identity.md) | POST/GET /characters；GET/PATCH /characters/{character_id}；复制/归档/恢复公共路由及内部命令映射待 OD-021 | identity.character.created/updated | owners, characters, actors | Character Studio | ID-01..03 |
+| DIA-001 | 文字聊天与历史 | [DIA-001](../product/feature-specifications/DIA-001-dialogue.md) | POST /characters/{character_id}/turns；GET /characters/{character_id}/turns/{turn_id}；历史列表路由待 OD-021；WebSocket stream | dialogue.turn.accepted, dialogue.message.committed | conversations, turns, messages | macOS/iOS Chat | API-01/02、DIA-01/02 |
 | DIA-002 | 插话、取消与失败恢复 | [DIA-002](../product/feature-specifications/DIA-002-turn-control.md) | POST /characters/{id}/turns/{turn_id}/cancel；GET turn/operation | dialogue.turn.interrupted, agent.tool.status_changed | turns, operations, tool refs | DialogueTimeline | DIA-03/04 |
 | MEM-001 | 记忆提取、检索、证据查看 | [MEM-001](../product/feature-specifications/MEM-001-memory.md) | GET /characters/{id}/memories、detail | memory.candidate.created, memory.item.committed | memory_items, memory_evidence | Memory Center | MEM-01, MEM-04 |
 | MEM-002 | 纠正、遗忘、删除 | [MEM-002](../product/feature-specifications/MEM-002-memory-correction-forgetting.md) | GET/PATCH /characters/{character_id}/memories/{memory_id}; POST /characters/{character_id}/memories/{memory_id}/forget; GET /operations/{operation_id} | memory.item.corrected, memory.item.forgotten | memory_items, tombstones, derived refs | Memory Center | MEM-02/03, REL-02 |
-| GROW-001 | 证据驱动人格演化 | [Persona Schema](../backend/persona-schema-and-evolution.md)、[Character Growth](../product/character-growth.md) | GET/PATCH /characters/{character_id}/persona; GET .../persona/versions; POST .../persona/rollback | personality.evolution.proposed, personality.version.committed | persona_versions, evolution_candidates | Character Studio / Evolution Inbox | GROW-01..05 |
+| GROW-001 | 证据驱动人格演化（Proposed / 优先级 TBD） | [Persona Schema](../backend/persona-schema-and-evolution.md)、[Character Growth](../product/character-growth.md) | GET/PATCH /characters/{character_id}/persona; GET .../persona/versions; POST .../persona/rollback | personality.evolution.proposed, personality.version.committed | persona_versions, evolution_candidates | Character Studio / Evolution Inbox | GROW-01..05 |
 | REL-001 | 多维关系和变化历史 | [Relationship Model](../backend/relationship-domain-model.md)、[Relationship Policy](../product/relationship-experience-policy.md) | GET /characters/{character_id}/relationship; GET /characters/{character_id}/relationship/events | relationship.state.changed | relationships, relationship_events | RelationshipPanel（P1） | REL-01, GROW-06 |
 | PER-001 | 前台应用/空闲观察 | [PER-001](../product/feature-specifications/PER-001-perception.md) | Host → Perception IPC | perception.observation.created, permission.grant_changed | permissions, observations | Permission Center / Pet Window | PRC-01/02, PER-03..06 |
 | PER-002 | 用户授权屏幕理解 | [PER-002](../product/feature-specifications/PER-002-screen-understanding.md) | User-initiated Perception IPC | perception.observation.created | permissions, temporary resource refs | Permission Center / Share entry | PER-03..06 |
 | PRO-001 | 主动决策与投递 | [PRO-001](../product/feature-specifications/PRO-001-proactive.md) | GET/PUT proactive-settings + internal policy engine | proactive.decision.created, proactive.delivery.completed | proactive_decisions, deliveries | Pet Window / Notification Bubble | PRO-01..04 |
-| AVA-001 | Live2D、动作、表情、衣装 | [AVA-001](../product/feature-specifications/AVA-001-avatar.md) | PUT /characters/{character_id}/avatar/presentation + Renderer IPC | avatar.presentation.requested/receipt | asset_packages, presentation_bindings | AvatarStage / OutfitSelector | AV-01..05 |
+| AVA-001 | Live2D、动作、表情、衣装 | [AVA-001](../product/feature-specifications/AVA-001-avatar.md) | PUT /characters/{character_id}/avatar/presentation + Renderer IPC | avatar.presentation.requested, avatar.presentation.receipt | asset_packages, presentation_bindings | AvatarStage / OutfitSelector | AV-01..05 |
 | DEV-001 | iPhone 配对、撤销、离线缓存 | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md) | POST /devices/pairing-challenges; POST /devices/pairing-challenges/{challenge_id}/redeem; GET /devices/pairings/{pairing_id}; POST /devices/pairings/{pairing_id}/revoke; GET /events | device.pairing.activated/revoked, sync.cursor.advanced | devices, installations, pairings, cursors | Device Settings | DEV-01/02 |
 | VOI-001 | ASR/TTS 与播放回执（P1 Proposed） | [Audio System](../specifications/audio-system.md) | Audio endpoints TBD | Audio events TBD | audio sessions, deliveries | Composer/Audio Controls | AUD-01 |
 | ADL-001 | 成人内容资格、同意与边界（P1 Proposed） | [Adult Content Policy](../product/adult-content-and-consent.md) | Consent/Eligibility Core commands; public HTTP endpoints TBD | consent.grant_changed, content.eligibility.evaluated | consent grants, policy decisions, audit events | macOS Adult Content Settings；iOS 无入口 | ADL-01..07 |
 | EXT-001 | 第三方扩展（P2 Proposed） | [Extension SDK](../specifications/extension-sdk.md) | Extension SDK TBD | extension lifecycle TBD | extension manifests, grants | Extension Manager | SEC-02 |
 | GOAL-001 | 角色自主目标与承诺 | [Goal Model](../backend/goal-and-commitment-domain-model.md)、[Goal Engine](../backend/goal-autonomy-engine.md) | Goal Core service; public endpoints TBD | goal.state.changed | goals, commitments | Character Studio / Proactive controls | GROW-07/08 |
+
+本矩阵覆盖当前具有跨层契约设计的功能子集，不是另一个功能目录；PER-003、PER-004、MED-001、CLOUD-001 的状态和后续入口仍在 Feature Catalog。实体列为逻辑/目标映射，当前生产物理表尚未冻结。短写只作定位，精确路径/operationId 以 [API 映射](../api/operation-idempotency-pagination-matrix.md) 为准；列表/复制/归档/恢复/删除等缺口集中为 [OD-021](../implementation/open-decisions.md#od-021)。
 
 ## 规格断层与待办
 
@@ -30,7 +32,7 @@
 5. Relationship dimensions and scale remain proposed; UI should prioritize evidence and trend over uncalibrated numerical scores.
 6. Goal autonomy is bounded by Core policy and Proactive Engine; goals cannot directly execute tools or pressure the user.
 7. ADL-001 is proposed for macOS independent distribution only; iOS App Store/TestFlight capability is unavailable under current ADR-0027 baseline.
-8. Core Persona automatic evolution default remains an explicit Founder decision; see [Open Decisions](../implementation/open-decisions.md).
+8. Core Persona automatic evolution default remains an explicit Founder decision; see [OD-001](../implementation/open-decisions.md#od-001).
 
 ## 完成标准
 

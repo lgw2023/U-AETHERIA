@@ -2,7 +2,7 @@
 
 ## 核心模型
 
-人格成长由有来源的经历驱动，不是固定剧情树，也不是模型每轮自由改写 Prompt。Character 的稳定身份与模型、DSH session、设备和 Live2D 资源解耦。
+人格成长由有来源的经历驱动，不是固定剧情树，也不是模型每轮自由改写 Prompt。Character 的稳定身份与模型、DSH session、设备和 Live2D 资源解耦。人格演化归属 GROW-001；优先级/首发范围见 [Feature Catalog](feature-catalog.md)，不由本跨领域概览另行定级。
 
 ## 状态分层
 
@@ -29,6 +29,8 @@ Experience/Event → Evidence → Candidate → Validation → Versioned Change 
 - lock_state。
 - provenance_policy。
 
+`dynamic` 是短期状态分类，不将情绪等 Dynamic State 写入 PersonaVersion；`lock_state` 约束自动改写，字段可见性仍由授权与 visibility_scope 决定。人格中的“边界偏好”不能修改独立的 Permission、Consent 或发行策略。
+
 用户手动修改优先于尚未提交的自动候选。自动候选若基于旧版本，遇到版本冲突必须重新评估。回滚创建一个新的版本，指向目标历史版本，不删除中间历史。回滚不得恢复已遗忘证据、已撤回授权或已删除资源。
 
 ## 关系和同意
@@ -54,4 +56,4 @@ Memory Center 提供查看证据、纠正、忘记、删除；Personality Evolut
 
 本文件定义产品层角色成长范围。具体领域边界分别见：[陪伴认知产品模型](companion-cognition-model.md)、[人格成长策略](personality-growth-policy.md)、[关系成长策略](relationship-experience-policy.md)、[Identity/Actor 模型](../backend/identity-and-actor-model.md)、[Memory Domain Model](../backend/memory-domain-model.md)、[Persona Schema](../backend/persona-schema-and-evolution.md)、[Emotion/Behavior](../backend/emotion-and-behavior-state.md)、[Relationship Domain Model](../backend/relationship-domain-model.md) 和 [Goal/Commitment Domain Model](../backend/goal-and-commitment-domain-model.md)。
 
-ADR-0010 与 Persona Engine 对 Core Persona 自动演化默认策略存在差异，当前不以本文件覆盖该待决事项；详见 [Open Decisions](../implementation/open-decisions.md)。
+Core Persona 默认自动提交范围、字段例外和 GROW-001 首发范围统一由 [OD-001](../implementation/open-decisions.md#od-001) 追踪。相关文档只引用该决定，不各自维护相互冲突的默认值。

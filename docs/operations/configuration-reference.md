@@ -4,7 +4,7 @@
 
 | 配置域 | 示例 | 权威位置 |
 |---|---|---|
-| app | locale、theme、startup | Core/Main 配置 |
+| app | locale、theme、startup | 按字段区分本机 UI 偏好与 Host 配置；不得据此授予 UI 领域写入权 |
 | host | bind policy、data directory、backup policy | macOS Host |
 | device | device name、capabilities、pairing status | Device Registry |
 | character | active persona、avatar、outfit、proactive preferences | Core DB |

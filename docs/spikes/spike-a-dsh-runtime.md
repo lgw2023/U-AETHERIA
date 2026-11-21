@@ -1,21 +1,21 @@
 # Spike A：陪伴专用 DSH Runtime 与 IPC
 
-**目标：** 验证 macOS Host 能否安全、可诊断地管理独立 Companion DSH，并确定 Core/Main/DSH 的通信方式。
+**目标：** 验证 macOS Host 能否安全、可诊断地管理独立 Companion DSH，并确定 Core/Host supervisor/DSH 的通信方式。
 
 ## 关联项
 
-ADR-0001、0002、0015、0016、0021；DSH-001、DIA-001、NFR-001/002/007。
+ADR-0001、0002、0015、0016、0021；模块 MOD-10 DSH Adapter；功能 DIA-001/002；验收 DSH-01/02；NFR-001/002/007。DSH运行时通过模块和上述实际Feature/验收ID追踪。
 
 ## 问题
 
 - 是否能独立设置 DSH_HOME、profile、工作目录、凭据和插件集合？
 - SDK 是否支持所需的流式对话、工具审批、取消、状态查询和退出？
-- Core/Main 与 DSH 的生命周期如何绑定？
+- Core/Host supervisor 与 DSH 的生命周期如何绑定？
 - HTTP loopback、UDS、stdio RPC 哪种 IPC 最适合目标平台？
 
 ## 最小范围
 
-建立可丢弃的 macOS PoC：Main 启停 Core；Core 启停独立 DSH；执行一次流式对话和一次需要审批的工具调用；强制终止并恢复；不连接真实用户数据。
+建立可丢弃的 macOS PoC：Host supervisor（Electron候选中的Main）启停Core；Core 启停独立 DSH；执行一次流式对话和一次需要审批的工具调用；强制终止并恢复；不连接真实用户数据。
 
 ## 测试矩阵
 
@@ -24,7 +24,7 @@ ADR-0001、0002、0015、0016、0021；DSH-001、DIA-001、NFR-001/002/007。
 3. 流式输出、用户打断、工具运行中取消、Unknown 状态查询。
 4. 插件未批准、已批准未加载、加载失败。
 5. IPC 三种候选的认证、流控、日志脱敏、启动/退出和断线恢复。
-6. Main 退出时 Core/DSH 的优雅关闭与强制关闭。
+6. Host supervisor 退出时 Core/DSH 的优雅关闭与强制关闭。
 7. 恢复后按原 operation/tool_call ID 对账，不重复执行副作用。
 
 ## 证据

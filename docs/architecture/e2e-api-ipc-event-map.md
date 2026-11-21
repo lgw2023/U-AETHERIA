@@ -8,8 +8,8 @@
 |---|---|---|
 | Host metadata/capabilities | GET /meta, /system/health, /system/capabilities | Health and capability availability must be separated |
 | Device discovery/list | GET /devices | Does not itself grant access |
-| Pairing challenge | POST /devices/pairing-challenges | Mac Host creates short-lived challenge |
-| Pairing redemption | POST /devices/pairing-challenges/{challenge_id}/redeem | Device proof; Mac approval remains required |
+| Pairing challenge | POST /devices/pairing-challenges | Intended Host-local action; current security: [] still needs bootstrap authorization mapping |
+| Pairing redemption | POST /devices/pairing-challenges/{challenge_id}/redeem | Current body has device name, installation ID and public key; proof/Host approval/credential exchange are not fully modeled |
 | Pairing status/revoke | GET /devices/pairings/{pairing_id}; POST /devices/pairings/{pairing_id}/revoke | Revocation invalidates server-side access immediately |
 | Character create/list | POST/GET /characters | Creation has idempotency key |
 | Character read/update | GET/PATCH /characters/{character_id} | PATCH uses If-Match |
@@ -32,25 +32,27 @@
 ## 2. Explicit API gaps (do not invent endpoints)
 
 - Character archive/restore/copy: not present in current OpenAPI.
+- Conversation/history listing and Clear Context/Delete Source: not present; GET one turn is not paginated history browsing.
 - Permission grant/revoke mutation: current public surface only lists GET permissions; mutation remains internal/OS flow or TBD.
-- Public asset upload/install/disable/uninstall: not present; Asset Manager internal commands remain TBD.
+- Public asset upload/install/disable/uninstall: not present. Internal asset.package.install/disable/uninstall already exist in the proposed Command Registry; their full receipts and lifecycle mapping still need approval.
 - Public proactive delivery trigger/force-send: not present and should not be exposed as an unrestricted client command.
 - Voice capture/ASR/TTS endpoints: not present; VOI-001 remains P1 Proposed.
 - Goal/Commitment public CRUD: not present; GOAL-001 remains Proposed.
 - Consent/Eligibility public endpoints: not present; use Core policy commands until separately approved.
 - iPhone cache purge receipts: part of Sync/Pairing contract; not an independent public endpoint in current OpenAPI.
+- Snapshot/sync ACK, pre-approval pairing status authorization and per-consumer cleanup progress remain incomplete; see [Operation closure gaps](../api/operation-idempotency-pagination-matrix.md#6-product-to-wire-closure-gaps).
 
 ## 3. E2E scenario to contract map
 
 | E2E | HTTP/API surface | Internal event/IPC | Completion evidence |
 |---|---|---|---|
-| E2E-01 Create character | POST /characters; GET /characters/{id}; GET /system/capabilities | identity.character.created; Asset/Renderer IPC | Character receipt + active/fallback presentation state |
+| E2E-01 Create character | POST /characters; GET /characters/{character_id}; GET /system/capabilities | identity.character.created; Asset/Renderer IPC | Character receipt + active/fallback presentation state |
 | E2E-02 Daily dialogue | POST turns; GET turn; POST cancel; GET operation | dialogue.turn.accepted, dialogue.message.committed, agent.tool.status_changed; DSH Adapter | committed message + turn status + separate presentation receipts |
 | E2E-03 Growth | GET memories/persona/relationship/experiences/emotion | memory.item.committed, personality.evolution.proposed, personality.version.committed, relationship.state.changed, goal.state.changed | independent domain versions/decisions |
 | E2E-04 Proactive | GET/PUT proactive-settings; GET permissions | perception.observation.created, proactive.decision.created, proactive.delivery.completed | Decision reason + actual delivery receipt |
-| E2E-05 Forget cross-device | PATCH memory; POST forget; GET operation; GET events | memory.item.corrected/forgotten; sync.cursor.advanced | tombstone + index/context/client receipts |
+| E2E-05 Forget cross-device | PATCH memory; POST forget; GET operation; GET events | memory.item.corrected / memory.item.forgotten; sync.cursor.advanced | correction version or forget tombstone + required cleanup receipts; progress fields incomplete |
 | E2E-06 Avatar | PUT avatar/presentation; GET assets; GET capabilities | avatar.presentation.requested/receipt; asset.package.installed | current generation first-frame receipt |
-| E2E-07 Pair/offline | POST challenge; POST redeem; GET pairings; revoke; GET events | device.pairing.activated/revoked; sync.cursor.advanced | Pairing state + atomic client cursor |
+| E2E-07 Pair/offline | POST challenge; POST redeem; GET single pairing; revoke; GET events | device.pairing.activated / device.pairing.revoked; sync.cursor.advanced | Pairing state + atomic client cursor; snapshot/ACK not yet mapped |
 | E2E-08 Revoke permission | GET permissions; other APIs reject stale requests | permission.grant_changed + internal stop/cleanup IPC | permission version + cleanup operation receipts |
 | E2E-09 Partial failure | GET health/capabilities/operation | module health and operation events | degraded capability projection; no false success |
 

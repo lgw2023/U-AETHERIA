@@ -28,7 +28,7 @@
 - [ ] Keychain credential storage and pairing revocation tested.
 - [ ] Privacy manifest and App Store privacy labels reviewed.
 - [ ] App Review metadata, age rating and content policy reviewed.
-- [ ] Voice, notifications and foreground Live2D tested.
+- [ ] Foreground Live2D and the notification capabilities actually shipped are tested; voice is tested if VOI-001 is included in this release. P1/APNs proposals are not promoted to required P0 features by this checklist.
 - [ ] App Store submission package archived.
 
 ## Community release

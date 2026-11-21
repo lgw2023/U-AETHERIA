@@ -18,6 +18,8 @@
 - Reflection：基于经历的解释或推断，必须标注推断性质。
 - Model：用户与角色的自我/关系认知；其内容受人格字段策略约束。
 
+Recent 是上下文层，不必写成持久 MemoryItem。Summary 经验证提交后是带版本、来源和用户纠正记录的权威 MemoryItem；临时摘要缓存/索引才是可重建投影。Model 是认知模型，不能与 LLM 模型或 Provider 混称。
+
 **领域对象/生命周期层：**
 - Experience：发生过的互动或事件。
 - Evidence：支持某项候选的来源片段或引用。
@@ -46,7 +48,7 @@ Experience 至少表达：
 - delivery/interaction receipt（适用时）；
 - status、version、created_at。
 
-Experience 记录“发生了什么”；Memory 是从一个或多个 Experience 提炼的认知。单纯模型生成的内容不是独立 Experience 证据。
+Experience 记录“发生了什么”；Memory 是从一个或多个 Experience 提炼的认知。已提交的角色发言可以作为“角色表达过该内容”的经历，但发言中的模型猜测不是外部事实证据。消息已提交、用户已看到和双方达成约定分别记录；不得把自身生成内容循环当成新的独立证据。
 
 ## 5. Evidence 结构
 
@@ -86,7 +88,7 @@ MemoryItem 至少包含：
 4. 主体冲突：不同 Actor 的事实不能合并。
 5. Scope 冲突：private conversation 的内容不能自动进入 shared workspace。
 6. 推断与事实冲突：推断不得覆盖明确事实。
-7. 授权撤回/遗忘：来源失效，所有依赖候选重新验证。
+7. 影响该用途的授权撤回/遗忘：相关来源使用失效，依赖候选重新验证；关闭采集不自动删除另行获准保存的历史。
 
 ## 9. 质量与检索边界
 

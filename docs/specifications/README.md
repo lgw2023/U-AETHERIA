@@ -9,7 +9,8 @@
 - HTTP 契约：`docs/api/openapi.yaml`
 - 异步事件与命令结构：`docs/protocols/*.schema.json`
 - 数据持久化：生产实现最终以版本化 SQL migrations 为准；当前 `docs/database/*-draft.sql` 均为草案
-- 交付状态：`docs/implementation/roadmap.md` 与验收矩阵
+- 当前文档阶段：[Documentation Roadmap](../implementation/documentation-roadmap.md)；未来工程交付：[Implementation Roadmap](../implementation/roadmap.md)
+- 跨文档概念、来源与联动变更：[Documentation Coordination](../implementation/documentation-coordination.md)
 
 ## 规格状态
 
@@ -18,11 +19,14 @@
 | Proposed | 本目录提出的设计，尚待 ADR/负责人批准 |
 | Approved | 已通过决策流程 |
 | Validated | 已有可复现 Spike 证据 |
+| Frozen | 经过批准与验证，兼容范围和变更门禁明确 |
 | Implemented | 已进入代码 |
 | Verified | 自动化或实机验收通过 |
 | Released | 已进入正式发行 |
 
 不得将文档存在、ADR 获批或接口草案视为代码实现完成。
+
+完整阶段门槛以 [契约冻结与就绪矩阵](../implementation/contract-freeze-and-readiness-matrix.md) 为准；表中是摘要，不另建状态流。
 
 ## 目录
 

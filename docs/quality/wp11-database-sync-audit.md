@@ -1,5 +1,6 @@
 # WP-11 Database & Sync Design Audit
 
+**历史阶段记录：** 本文保留该工作包的审查基线；当前跨文档修正与未决状态见[概念一致性复核](documentation-consistency-review.md)及[OD队列](../implementation/open-decisions.md)。
 **审计基线：** main at WP-10 merge; static review of core schema, relational reference SQL, device-sync schema, iOS cache schema, entity model, migration/retention policy and ADR-0008/0020/0023.  
 **状态：** Proposed design findings; not a production data audit or migration execution.
 

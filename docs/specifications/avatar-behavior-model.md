@@ -14,9 +14,9 @@
 | attentive | 用户开始输入/呼叫 | look-at / attentive expression |
 | listening | ASR/用户语音输入中 | listening motion |
 | thinking | 模型推理/工具执行 | thinking motion；避免长时间循环夸张动作 |
-| speaking | TTS 或文本回复播放 | speaking motion + viseme |
+| speaking | 正在展示回复或实际播放 TTS | 可选说话动作；viseme 仅由已启用 Voice 的真实播放时间线驱动 |
 | reacting | 有明确互动反馈 | 对应轻量表情/动作 |
-| resting | 用户启用休息/长时间静默 | low-motion/rest |
+| resting | 用户选择休息或明确有效的角色行为状态 | low-motion/rest；长时间静默/窗口隐藏本身不证明角色进入休息 |
 | unavailable | 模型缺失/权限/渲染失败 | 静态占位，不阻断文字交互 |
 
 状态由 Core 组合推导，不能由窗口自行推断人格或关系。
@@ -32,7 +32,7 @@ Expression、Motion、Gaze、LipSync、Outfit 是独立通道。每个命令包�
 ## 5. 动作组合
 
 - idle 可被短暂表情覆盖，结束后恢复当前语义状态。
-- speaking 与 lip sync 共享 playback_id 和 generation。
+- 音频 speaking 与 lip sync 关联同一 playback_id 和播放代次；纯文字 speaking 无音频时不伪造 viseme。
 - 用户打断音频时，lip sync 立即停止。
 - 新 outfit/model generation 成功首帧后再切换，失败保留旧资源。
 - 过期或 generation 不匹配命令直接忽略并回报 stale_generation。

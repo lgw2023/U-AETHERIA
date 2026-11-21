@@ -122,7 +122,8 @@ flowchart TB
 
 Feature Catalog 是优先级权威来源。模块存在不代表模块的所有能力都进入首发。
 
-- 首发主干：Identity、Conversation、Memory、Personality、Perception、Proactive、Avatar、Pairing/Sync、Permission、基础 DSH Adapter。
+- 当前 P0 主干：Identity、Conversation、Memory、Perception、Proactive、Avatar、Pairing/Sync、Permission、基础 DSH Adapter；各模块仅承担对应 P0 Feature 要求的部分。
+- Personality 的初始设定/读取参与角色主干；GROW-001 的自动演化范围和优先级仍待 [OD-001](../implementation/open-decisions.md#od-001)，不能由模块存在推定完整成长能力已列为 P0。
 - P1 需单独确认：Voice、Relationship 的完整用户界面、Goal Autonomy、成人内容能力。
 - P2/后续：通用 Extension SDK、系统音频感知、社区资源市场和其他集成。
 - Deferred：官方云端 Core / Relay。
