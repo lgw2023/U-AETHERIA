@@ -34,3 +34,5 @@ Avatar loading/ready/degraded/unavailable；Host online/offline；Perception dis
 ## 验收
 
 多显示器与空间切换、鼠标穿透恢复、隐藏时资源释放、敏感窗口抑制、撤权竞态、通知去重、锁屏隐私和 Avatar 故障降级。
+
+桌宠缩小时保留可操作的控件命中区域，弹层定位在当前显示器工作区内。完整和紧凑聊天可以共用 Host 状态，取消导航后仍能接收消息。候选静默启动模式在需要时可从 Dock 或托盘唤出进度，并在启动失败时提供恢复入口。见 [E2E-T30](../../quality/end-to-end-acceptance-matrix.md#neko-定制衍生用例)。

@@ -54,6 +54,16 @@ DeletionOperation 建议记录 operation_id、owner_id、target_type/id、scope�
 
 每个消费者 receipt 记录 consumer_id、target_ref、watermark/version、status、processed_at、error_code。不得在普通日志写被删除的正文或摘要。
 
+### 消息单删与批量删除提案
+
+1. 预览所选消息、所属角色、可定位的媒体及预期清理范围。单条是同一流程的一项选择。新操作按 owner、character、conversation、message_id 和预期版本核对整组选项，去掉重复 ID。同文消息各有独立身份。任何选项陈旧或越权时拒绝整批提交。
+2. Core 在同一事务写入已接受目标的 tombstone、一个 operation 和相应 Outbox。已授权的同幂等键、同一规范化目标集合返回原操作，顺序变化不影响集合身份。同键改选其他目标返回冲突。
+3. 提交后拒绝目标的新读取，撤下消息与证据投影，停止关联回放，作废可能继续使用目标的回合和上下文代次。用剩余合规上下文开启新回合。外部工具状态继续对账。
+4. 各消费者按同一 operation 重试清理，覆盖历史与近期窗口、搜索索引、依赖记忆、关联录音、DSH 投影及已配对缓存。共享媒体先解除该消息引用，剩余有效引用都清除后再回收资产。离线设备等待同步确认，外部接收方按可核实的处理状态报告。
+5. 旧档身份经导入映射确认后可参与同一流程。身份无法对齐的记录进入迁移隔离预览。是否提供仅删除隔离归档项的操作及其回执，见 [待决事项](../implementation/open-decisions.md)。
+
+对应 [E2E-T22 和 T23](../quality/end-to-end-acceptance-matrix.md#neko-定制衍生用例)。
+
 ## 5. Backup and restore ordering
 
 1. 将恢复包导入隔离目录。

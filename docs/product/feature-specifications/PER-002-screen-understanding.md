@@ -28,6 +28,8 @@ User Initiated/Explicitly Granted → OS Permission Check → Sensitive Window G
 
 原始图像默认只存在短期内存或受控临时资源；未授权时不保存、不外发、不进入 DSH。敏感窗口识别结果 unknown 时默认不采集。
 
+当前屏幕、指定窗口和限定裁剪共用同一按需理解入口。采集请求绑定目标、有效期、权限版本、回合及唯一采集方。Host 仅接收匹配采集方与请求的回执。多个聊天窗口可以展示同一状态，采集权由 Host 绑定给实际持有系统能力的连接。
+
 ## 4. 撤权与迟到结果
 
 撤权先递增 permission_version，停止 Provider、取消队列、清理临时资源。Core 在 Provider 回调、Provider 请求发送、Memory 提交和主动投递前分别验证版本。旧版本结果直接丢弃并记录最小诊断。
@@ -40,6 +42,8 @@ User Initiated/Explicitly Granted → OS Permission Check → Sensitive Window G
 
 Not Authorized、Ready for One-time Share、Capturing、Processing、Shared with Provider、Saved Summary、Expired、Revoked、Cleanup Pending。用户必须能查看最近观察记录、接收方和保留状态。
 
+工作／娱乐情境提示使用单独偏好。关闭时即时撤下已显示和排队的情境提示。手动屏幕理解仍依据独立授予的授权和当前范围执行。
+
 ## 7. 验收
 
 - L1 元数据授权不能读取屏幕像素。
@@ -48,6 +52,7 @@ Not Authorized、Ready for One-time Share、Capturing、Processing、Shared with
 - Provider recipient 不匹配时不外发。
 - 撤权后迟到截图/摘要不能进入 DSH、Memory 或 Delivery。
 - 原始图像按策略清理；UI 不显示未完成清理为已完成。
+- 聊天镜像窗口先返回时，Host 仍等待唯一采集方的有效回执。权限撤回或请求跨回合后，采集方的迟到回执同样失效。见 [E2E-T27](../../quality/end-to-end-acceptance-matrix.md#neko-定制衍生用例)。
 
 
 ## 场景规格

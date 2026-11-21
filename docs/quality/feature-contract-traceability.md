@@ -31,6 +31,7 @@
 6. Goal autonomy is bounded by Core policy and Proactive Engine; goals cannot directly execute tools or pressure the user.
 7. ADL-001 is proposed for macOS independent distribution only; iOS App Store/TestFlight capability is unavailable under current ADR-0027 baseline.
 8. Core Persona automatic evolution default remains an explicit Founder decision; see [Open Decisions](../implementation/open-decisions.md).
+9. DIA-001 的聊天历史、清当前上下文和批量删除提案待冻结公开接口与回执契约；MEM-002 现有来源传播规则作为删除语义依据。见 [DIA-001](../product/feature-specifications/DIA-001-dialogue.md#历史与当前会话) 及 [Neko 衍生用例](end-to-end-acceptance-matrix.md#neko-定制衍生用例)。
 
 ## 完成标准
 

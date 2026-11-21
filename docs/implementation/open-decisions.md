@@ -57,6 +57,7 @@
 
 | API 幂等记录保留期与结果快照 | Proposed | 按各 operation 的重试窗口、外部副作用恢复和隐私要求确定 TTL、响应快照/资源引用及清理策略 | 0003, 0022 |
 | 列表 API 分页参数与 cursor TTL | Proposed | 为 devices/characters/memories/persona versions/experiences/relationship events/assets 定义 page size、稳定排序、filter、cursor 绑定和过期行为 | 0022, 0023 |
+| 聊天历史、清当前上下文与批量删除接口 | Proposed | 明确历史游标、批次限制、权限、预期版本及幂等，评审 iPhone 发起范围和离线提示。旧档身份无法对齐时，评审隔离归档项删除与回执 | 0008, 0009, 0011, 0022, 0023 |
 | API If-Match 与 Idempotency-Key 的执行顺序 | Proposed | 同 key 重放应返回原结果；新 key 的 stale If-Match 返回 409；确定授权撤销后的结果访问规则 | 0022 |
 | IPC sender identity 与 transport | 待 Spike A/ADR | 比较 UDS/stdio/loopback 的进程身份、认证、重放保护和跨平台维护成本 | 0021 |
 | Command envelope 条件必填字段 | Proposed | 按命令类别明确 expires_at、correlation_id、permission_version、policy_version、generation 和 principal | 0003, 0015 |
