@@ -1,10 +1,10 @@
 # 技术 Spike 与验证计划
 
-Spike 用于回答会改变架构决策的技术问题。Spike 不是生产实现，也不能把 PoC 成功描述为正式功能完成。当前项目优先进行产品与文档设计；Spike 计划先作为阶段性规划材料维护，执行时机以[文档建设路线图](../implementation/documentation-roadmap.md)和 Founder 决策为准。
+Spike 用于回答会改变架构决策的技术问题。Spike 不是生产实现，也不能把 PoC 成功描述为正式功能完成。Spike A 已取得首轮 D6 证据。其余 Spike 的执行时机以[文档建设路线图](../implementation/documentation-roadmap.md)和 Founder 决策为准。
 
 ## 计划
 
-- [Spike A：DSH 专用运行时与 IPC](spike-a-dsh-runtime.md)
+- [Spike A：DSH 专用运行时与 IPC](spike-a-dsh-runtime.md) · [首轮结果](spike-a-results.md)
 - [Spike B：Live2D 双端渲染](spike-b-live2d.md)
 - [Spike C：Mac-iPhone 配对与同步](spike-c-pairing-sync.md)
 - [Spike D：记忆、人格与关系状态](spike-d-memory-growth.md)

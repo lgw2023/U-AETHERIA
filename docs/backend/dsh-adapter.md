@@ -11,6 +11,10 @@ DSH Adapter 是 Core 与独立陪伴 DSH Runtime 之间的唯一集成边界。
 - query unknown operation status；
 - stop only the Companion-owned runtime.
 
+## D6 首轮接口缺口
+
+标准 SDK 的 `session/resume` 恢复会话，`session/wait` 等待空闲。精确的回合取消和工具结果查询仍需适配方案。Core 负责关联 operation、DSH session/message 与 tool call ID。断线后仅凭同一调用的可靠执行回执决议 Unknown。[Spike A 验证报告](../spikes/spike-a-results.md)
+
 ## 不变量
 - DSH session 不等同 Character ID 或 Conversation ID。
 - 角色上下文由 Core 组装；DSH 不成为长期记忆权威。

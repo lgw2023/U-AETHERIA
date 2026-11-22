@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> 本文描述未来技术验证与正式工程实现顺序，不代表当前立即开始编码。当前产品构思、功能设计、架构分工和文档完善阶段以[产品设计与文档建设路线图](documentation-roadmap.md)为执行基线。
+> 当前工程范围为获准执行的 D6 Spike A。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -12,7 +12,7 @@
 
 ## Spike A：DSH 专用运行时（macOS）
 
-验证陪伴专用 DSH_HOME/profile、SDK 请求、流式输出、插件调用、审批、取消、进程退出和与工作 DSH 隔离。记录实际 DSH commit、profile、插件清单、工具清单和数据目录。
+验证陪伴专用 DSH_HOME/profile、SDK 请求、流式输出、插件调用、审批、取消、进程退出和与工作 DSH 隔离。记录实际 DSH commit、profile、插件清单、工具清单和数据目录。首轮执行见 [Spike A 验证报告](../spikes/spike-a-results.md)。
 
 ## Spike B：Live2D 双端
 

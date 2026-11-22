@@ -6,7 +6,7 @@
 
 - 每个 OD-ID 是一组相互依赖的决策，不是已经完成的结论。一个组可分步关闭，须逐项记录选择、决策人、日期、依据、联动文档和剩余事项。
 - 下文“牵头领域”是建议职责，不代表已任命个人。尚无被授权维护者的领域保持未指派；Founder 作最终产品/范围决定，并可授权专业评审。
-- “检查点”是必须解决的触发条件，不是承诺日期；D5只制定交付计划与责任，D6按授权验证技术，真实构建/平台/发行证据在D7相应门禁取得。当前不因该队列而启动 Spike 或 D7。
+- “检查点”是必须解决的触发条件，不是承诺日期；D5只制定交付计划与责任，D6按授权验证技术，真实构建/平台/发行证据在D7相应门禁取得。当前已获准执行 [D6 Spike A](../spikes/spike-a-dsh-runtime.md)。
 - 功能 P0/P1/P2 与决策处理顺序不同。已确认方向、字段定义、代码实现和测试通过也分别记录，见[文档协同规范](documentation-coordination.md)。
 - OD 依赖表示需要联合审阅或先取得相应输入，不表示整个决策组必须等待另一组全部关闭；相互依赖项可共同评审。
 - 云 Core/Relay、L3/系统音频和官方资源托管仅在范围变更提案出现时重启评审；保持现有范围不需要重新批准“不做”。
@@ -342,6 +342,8 @@
 
 **依赖/联动：** [OD-014](#od-014)；定义入口：[相关规范](../specifications/process-ipc.md)。关联 ADR：0015, 0021。
 
+**D6 首轮（2026-11-22）：** Host 私有 stdio RPC 和 Core 所启动的 DSH SDK stdio JSON-RPC 是下一轮原型候选。已取得握手、错误代次、重放、子进程退出和最小 socket 对比证据。保留跨语言、睡眠恢复、压力、签名进程身份及重连语义评审。[验证报告](../spikes/spike-a-results.md)
+
 **完成依据：** 比较 UDS/stdio/loopback 的进程身份、认证、重放保护和跨平台维护成本；结合最终 Electron/Native 架构确定 CSP、导航限制、签名校验和窄 IPC API
 
 <a id="od-025"></a>
@@ -437,6 +439,8 @@
 **待决定：** 逐个实际工具映射capability、scope、目的、参数、DSH审批、side-effect class、幂等与Unknown恢复；不把Core数据授权当作工具执行批准。
 
 **依赖/联动：** [OD-005](#od-005)、[OD-023](#od-023)、[OD-028](#od-028)；定义入口：[相关规范](../security/tool-and-plugin-capability-policy.md)。关联 ADR：0002, 0011, 0015。
+
+**D6 首轮（2026-11-22）：** 在同一回合关联 DSH 的调用和结果，并在 Core 夹具验证按原 ID 查询 Unknown。标准 SDK 缺少按工具调用 ID 查询结果的接口。先验证可识别来源的持久回执，缺少回执的操作保留 Unknown。[验证报告](../spikes/spike-a-results.md)
 
 **完成依据：** 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复；将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency
 
