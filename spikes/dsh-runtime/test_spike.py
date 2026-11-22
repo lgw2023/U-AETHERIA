@@ -148,6 +148,16 @@ class SpikeTests(unittest.TestCase):
             self.start(restored, "chat", "op-3")
             self.operation(restored, "succeeded", "op-3")
 
+    def test_unconfigured_tool_reports_terminal_with_original_call_id(self):
+        with Host(self.root, configured=False) as host:
+            started = self.start(host, "tool")
+            failed = self.operation(host, "model_unconfigured")
+            self.assertTrue(started["tool_call_id"])
+            self.assertEqual(failed["tool_call_id"], started["tool_call_id"])
+            self.assertEqual(host.ask("status", operation_id="op-1")["operation"]["status"],
+                             "model_unconfigured")
+            self.assertEqual(self.effects(self.root), [])
+
     def test_unconfigured_provider_timeout_and_single_writer(self):
         with Host(self.root, configured=False) as host:
             self.start(host, "chat")

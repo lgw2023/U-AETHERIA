@@ -10,7 +10,7 @@
 | --- | --- |
 | 工程基线 | `main` 的 `7a28e4e202c10031e6f4b9be2904ba0ebe53d4f6` |
 | 主机和工具 | macOS 26.5.1（25F80）、Apple Silicon arm64、Python 3.12.13、SQLite 3.53.2、Node.js 26.3.0、npm 11.16.0 |
-| 真正运行的 CLI | npm `@deepseek-ai/dsh@0.2.2-rc.5`，上游发布标签指向 `9c2670d3bce5275e0d1610272958121af87787bb)。本地参考源码为合入同版本发布线后的 `2e39e70496aa02986ca6a820c5d497e816b69d7e)。[上游发布](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.5) |
+| 真正运行的 CLI | npm `@deepseek-ai/dsh@0.2.2-rc.5`，上游发布标签指向 `9c2670d3bce5275e0d1610272958121af87787bb`。本地参考源码为合入同版本发布线后的 `2e39e70496aa02986ca6a820c5d497e816b69d7e`。[上游发布](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.5) |
 | Python SDK | PyPI `deepseek-harness-sdk==0.2.2rc2` 与 `deepseek-harness-runtime-bin==0.2.2rc2`，Python 3.13.11；单独通过公开 `DeepSeekHarness.run` 会话 smoke。[SDK 发布](https://pypi.org/project/deepseek-harness-sdk/0.2.2rc2/) |
 | 运行拓扑 | 夹具为 Host → Core → Companion DSH，工作 DSH 作为独立进程。实际探针为同一个探针进程分别拥有两个 DSH 子进程，同时握手并独立关闭，Core 链路由夹具覆盖。 |
 | 实际 profile | 各自的 `DSH_HOME/profiles/sdk`，分开设置 HOME、DSH_AGENTS_HOME、TMPDIR、XDG 路径、工作目录、Provider 端口及合成 key。采用 `read-only` 预设，关闭遥测。陪伴 profile 先禁用 `tool-bash`，工作 profile 保留，其余工具来自上游标准组合。Provider 只返回文本、`write` 和 `plugin_manager` 三类受控响应。 |

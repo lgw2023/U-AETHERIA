@@ -11,8 +11,6 @@
 | ID-03 | 复制角色 | 私人经历、权限和关系不复制 | 导出清单 |
 | DSH-01 | 陪伴 DSH 与工作 DSH 同时运行 | 进程、配置、凭据和插件隔离 | 进程树/目录快照 |
 | DSH-02 | 插件审批后重启 | 区分已批准、已保存、已加载、可调用 | 插件清单 |
-
-[Spike A 首轮报告](../spikes/spike-a-results.md) 记录 DSH-01/02 的局部证据。正式应用验收按上表条件执行。
 | EVT-01 | 同来源 event_id 同 payload 重发 | 可重复接收；按已认证来源、event_id及consumer幂等，业务效果只提交一次 | Outbox/consumer 表 |
 | EVT-02 | 同 event_id 不同 payload | 拒绝并记录冲突 | 错误事件 |
 | EVT-03 | 提交后发布前崩溃 | 恢复后可重复发布；同来源事件的领域效果只提交一次 | 故障注入日志 |
@@ -52,6 +50,8 @@
 | PRIV-01 | 模型 Provider 切换 | 重新确认接收方和数据用途授权 | Privacy integration |
 | PRIV-02 | 诊断导出 | 预览内容并经用户确认，不默认上传 | UI + privacy test |
 | TEST-01 | Mock DSH 未配置真实密钥 | 可完成所有核心契约测试 | CI |
+
+[Spike A 首轮报告](../spikes/spike-a-results.md) 记录 DSH-01/02 的局部证据。正式应用验收按上表条件执行。
 
 ## 功能追踪
 

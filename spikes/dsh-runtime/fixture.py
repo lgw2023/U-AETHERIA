@@ -67,7 +67,7 @@ def run(profile):
                     scenario = turn["scenario"]
                     if "SPIKE_MODEL_KEY" not in os.environ or scenario == "timeout":
                         status = "model_unconfigured" if "SPIKE_MODEL_KEY" not in os.environ else "provider_timeout"
-                        emit("done", operation_id=op, status=status)
+                        emit("done", operation_id=op, tool_call_id=turn.get("tool_call_id"), status=status)
                         turn = None
                     elif scenario in {"chat", "interrupt"}:
                         next_tick = time.monotonic() + 0.01
