@@ -8,7 +8,8 @@
 
 | 数据域 | 唯一写入者 | 其他模块如何请求变更 |
 |---|---|---|
-| Owner / Character / Actor / Device / Pairing | Identity & Pairing Service | Core command |
+| Owner / Character / Actor | Identity Core | 身份命令 |
+| Device / Installation / Pairing | Pairing Core | 配对命令 |
 | 核心人格、习惯和人格版本 | Personality Service | 带证据的 evolution candidate |
 | 原文消息与回合 | Conversation Service | Dialogue Coordinator |
 | 事实、摘要、反思和索引状态 | Memory Service | memory candidate / correction |
@@ -20,10 +21,11 @@
 | 资源清单与绑定 | Asset Manager | install/select/remove command |
 | 主动决策与送达状态 | Proactive / Delivery Service | event + delivery receipt |
 | DSH Agent 执行轨迹 | DSH | Adapter 只读/关联 |
-| 感知原始事件 | Perception Service | Core 验证并归档获准摘要 |
+| 感知原始临时数据 | Perception Provider | 按授权处理/清理，非角色权威状态 |
+| 已接受的 Observation 记录 | Core 的 Observation 领域服务 | Provider 提交来源、授权版本与最小摘要/引用 |
 | iPhone 缓存与本地草稿 | iOS Client | 本地存储；提交后由 Core 决定是否接受 |
 
-模型输出只能产生候选，不能直接写数据库或执行文件操作。每个候选包含 source_event_id、evidence_refs、expected_version 和 idempotency_key。iPhone 离线草稿不属于权威业务写入。
+上述业务 Service 是 Companion Core 内部的唯一领域写入者；“用户编辑”指用户命令经对应 Service 提交，不是另一个数据库写入者。模型输出只能产生候选，不能直接写 Core 数据库；工具由 DSH 在审批与产品授权通过后执行。候选的来源、证据、版本和幂等身份按领域 Schema 定义。iPhone 离线草稿不属于权威业务写入。
 
 ## 2. 进程边界建议
 
@@ -31,7 +33,7 @@
 
 ## 3. 依赖方向
 
-- macOS Renderer → Main preload API → Core public API。
+- macOS Renderer → Host 窄接口（Electron 候选使用 preload）→ Core public Use Case；传输待 IPC 决策。
 - iPhone Client → paired HTTPS/WebSocket API → Core。
 - Core → DSH Adapter interface → DSH SDK/profile。
 - Perception → versioned event contract → Core。

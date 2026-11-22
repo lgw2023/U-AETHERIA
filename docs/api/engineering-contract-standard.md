@@ -8,7 +8,7 @@
 - Mac Companion Core 是业务状态权威；API Layer 负责认证、授权、输入验证、幂等、路由和响应映射。
 - iPhone 和 macOS UI 不直接访问 SQLite、Repository、DSH 私有 API。
 - REST 用于命令提交和权威状态查询；WebSocket 用于增量流、通知和执行状态，不成为第二套写入 API。
-- 仅在 loopback/LAN 传输不构成认证；每个请求必须绑定认证 principal、installation、pairing 和 scope。
+- 仅在 loopback/LAN 传输不构成认证。角色业务请求必须绑定认证 principal 与作用域；iPhone 请求另校验 installation/pairing，本机用户不凭空创建手机 Pairing。配对前的最小 metadata/challenge 流程使用独立 bootstrap 授权，不能据此开放角色数据。
 - API Version、App Version、Event Schema、DB Schema、DSH Adapter 和 Asset Package 版本分别管理。
 
 ## 2. Request identity
@@ -34,7 +34,7 @@ owner_id、device_id、installation_id、permission scope 从认证/配对上下
 5. 结果 Unknown：保留原 operation_id，查询/对账；不得用新 key 重做未知外部副作用。
 6. 幂等记录保留期限未批准；不得在重试窗口内提前清理。
 
-HTTP 2xx 的具体语义由 operation 定义。202 必须返回 operation_id 或 turn_id；200/201 只有在响应明确描述的状态已提交时才能使用。
+HTTP 2xx 的具体语义由 operation 定义。202 必须返回可查询的受理身份：通常为 operation_id 或 turn_id；当前配对 redeem 返回 pending_approval 的 pairing_id。配对前状态查询的认证和完整握手仍是待补契约。200/201 只有在响应明确描述的状态已提交时才能使用。
 
 ## 4. Resource concurrency
 

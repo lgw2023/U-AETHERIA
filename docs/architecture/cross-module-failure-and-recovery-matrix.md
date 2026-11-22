@@ -30,5 +30,5 @@
 2. 权限、Consent、Policy 或 Character 状态变化优先使旧异步结果失效。
 3. UI 区分 accepted、completed、displayed、played、read；没有回执不推断。
 4. 恢复时重新验证 owner/character/scope、permission_version、policy_version、expiry 和 generation。
-5. 仅在权威写入成功后显示 Saved/Applied/Completed。
-6. 可选能力失败不得阻断手动文字对话，除非 Core 本身不可用。
+5. Saved/Applied 需要相应权威写入成功；Completed 还需要该 Operation 定义的全部必需阶段完成，不能只由数据库提交推断。
+6. Avatar、Voice、Perception 等可选能力失败不阻断手动文字对话；Core/DB、DSH/Provider 或必要授权校验不可用时，保留草稿/历史并显示实际不可用能力，不伪造回复。

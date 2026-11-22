@@ -2,7 +2,7 @@
 
 **Feature ID:** AVA-001  
 **平台：** macOS 主编辑体验；iPhone 提供受限浏览、预览和选择入口。  
-**状态：Proposed UI contract；Figma 视觉稿待完成。
+**状态：Proposed UI contract；Figma 视觉稿待完成。**
 
 ## 1. 页面目标
 

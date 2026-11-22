@@ -21,7 +21,7 @@ Core 保存权威身份、人格版本、记忆、关系、目标、承诺、权
 ## 3. DSH Context 构建
 
 1. 从 Core 获取当前角色 Identity 与 PersonaVersion。
-2. 过滤用户锁定/可见字段，排除过期与未授权数据。
+2. 按字段可见范围、用途授权和有效期筛选；用户锁定只禁止自动改写，不排除仍有效且获准展示的人格字段。
 3. 检索相关 Memory；先做 Owner/Character/Actor/scope 权限过滤，再排序。
 4. 添加当前对话和允许的近期 Experience。
 5. 添加必要关系、Goal、Commitment 摘要，不注入无关历史。

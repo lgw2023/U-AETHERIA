@@ -1,103 +1,621 @@
 # 待决事项与决策门槛
 
-已确认的产品选择不在本表重复作为待决事项。以下项目需通过 Spike、实机测试或单独评审确定。
+**整理日期：2026-11-21。** 将原有 90 条分散记录合并为 38 个有稳定 ID 的决策组，并补入本轮发现的 API 覆盖及 GROW 优先级缺口。合并只消除重复，不批准候选、不改变已确认产品方向。
 
-| 事项 | 当前状态 | 决策依据/门槛 | 关联 ADR |
+## 使用规则
+
+- 每个 OD-ID 是一组相互依赖的决策，不是已经完成的结论。一个组可分步关闭，须逐项记录选择、决策人、日期、依据、联动文档和剩余事项。
+- 下文“牵头领域”是建议职责，不代表已任命个人。尚无被授权维护者的领域保持未指派；Founder 作最终产品/范围决定，并可授权专业评审。
+- “检查点”是必须解决的触发条件，不是承诺日期；D5只制定交付计划与责任，D6按授权验证技术，真实构建/平台/发行证据在D7相应门禁取得。当前不因该队列而启动 Spike 或 D7。
+- 功能 P0/P1/P2 与决策处理顺序不同。已确认方向、字段定义、代码实现和测试通过也分别记录，见[文档协同规范](documentation-coordination.md)。
+- OD 依赖表示需要联合审阅或先取得相应输入，不表示整个决策组必须等待另一组全部关闭；相互依赖项可共同评审。
+- 云 Core/Relay、L3/系统音频和官方资源托管仅在范围变更提案出现时重启评审；保持现有范围不需要重新批准“不做”。
+
+## 决策队列
+
+| ID | 决策组 | 牵头领域（待落实人选） | 检查点 |
 |---|---|---|---|
-| 最低 macOS 版本与 Intel 支持期限 | 待实机验证 | 签名、感知、Live2D、打包和性能矩阵 | 0021, 0024 |
-| 最低 iOS 版本与设备矩阵 | 待实机验证 | SwiftUI、Live2D、网络和 App Review | 0021, 0024 |
-| Live2D iOS Native/Metal 或 Web | 待验证 | 授权、帧率、内存、热管理、资源复用 | 0021, 0027 |
-| macOS Electron + Swift helper 或逐步 SwiftUI | 待验证 | 原生 API、开发成本、稳定性与 UI 复用 | 0021 |
-| OpenAPI Generator 与 Swift SDK 方案 | 待验证 | 类型兼容、生成质量、CI 和版本治理 | 0022 |
-| WebSocket 消息格式、流控和消息上限 | 待验证 | 断线恢复、低带宽、长对话和内存测试 | 0022 |
-| 配对码、证书固定、密钥轮换 | 待安全 Spike | 威胁模型、局域网攻击和设备撤销测试 | 0015, 0023 |
-| 局域网外连接 | 首版不做官方 Relay | 用户自建 VPN 支持边界另行研究 | 0023 |
-| iPhone 缓存内容与加密 | 待产品/安全确认 | 私密记忆最小化、撤销配对后的缓存清理 | 0011, 0023 |
-| SQLite 复合外键和生产迁移 | 待 Spike | owner/character/actor 负向测试、恢复演练 | 0003, 0014, 0023 |
-| Core 运行时打包与自动更新 | 待验证 | 空白环境、原子升级、失败回滚 | 0012, 0024 |
-| APNs 是否需要轻量通知服务 | 待验证 | Mac 在线可达性、用户通知体验、隐私 | 0024 |
-| 备份加密和密钥恢复 | 待验证 | Keychain、跨设备恢复、密钥丢失体验 | 0015, 0024 |
-| 文档许可 CC BY 4.0 | 待决定 | 是否将文档与软件分开授权 | 0026 |
-| DCO 或 CLA | DCO 候选，待启用 | 贡献者权利声明与维护成本 | 0025, 0026 |
-| 商标和官方资源托管 | 待决定 | 品牌政策、版权投诉和运营责任 | 0025–0027 |
-| 社区 UGC 资源审核机制 | 托管服务前必须决定 | 举报、下架、申诉、未成年人保护 | 0027 |
-| 性能门槛 | 待实测 | Mac/iPhone 基线、空闲和交互负载 | 0005, 0019, 0021 |
-| 云端 Core / Relay | 首版明确不做 | 需独立 ADR、端到端加密和冲突原型 | 0020, 0023 |
-| Core Persona 自动演化默认策略 | 待 Founder 决策；现有文档存在差异 | ADR-0010 确认核心人设可随经历自动演化；Personality Engine 提议 Core Persona 默认 user_only。需明确默认模式、字段例外和用户控制粒度 | 0004, 0010 |
-| 记忆候选自动晋升策略 | 待产品评审/评测基线 | 用户明确要求记住、普通事实、敏感信息和模型推断分别定义自动晋升规则；阈值不得臆定 | 0004, 0011 |
-| 关系维度与用户可见形式 | Proposed | 决定是否保留六个候选维度、是否显示趋势/文字/数值以及何时保持未知 | 0010, 0014 |
-| Emotion 维度与衰减模型 | Proposed | 明确角色自身情绪与用户情绪推断的主体隔离、状态维度和时间处理 | 0010 |
-| Goal 与 Shared Commitment 语义 | Proposed | 明确角色自主目标、用户目标、双方约定和现实 Task/Operation 的接受/完成依据 | 0010, 0017 |
-| Context Snapshot 优先级与预算策略 | Proposed | 明确上下文区块优先级、裁剪规则、版本失效和审计字段；不得覆盖权限/同意硬边界 | 0004, 0016 |
+| [OD-001](#od-001) | 人格自动演化默认策略与 GROW-001 范围 | 产品/认知 | 先行：D1、D2、D4 |
+| [OD-002](#od-002) | 记忆候选晋升与用户纠正 | 产品/Memory | 先行：D1、D4 |
+| [OD-003](#od-003) | 关系维度、刻度与用户呈现 | 产品/Relationship/UX | 契约前：D1、D2、D4 |
+| [OD-004](#od-004) | 角色情绪与衰减模型 | 产品/Emotion | 契约前：D1、D4 |
+| [OD-005](#od-005) | Goal、Commitment 与现实执行的接受规则 | 产品/Goal/Policy | 先行：D1、D4 |
+| [OD-006](#od-006) | Context 预算、投影与失效规则 | 认知/Conversation | 契约前：D3、D4 |
+| [OD-007](#od-007) | 感知授权粒度、敏感来源与临时媒体 | 产品/Perception/隐私 | 先行：D1、D2、D4 |
+| [OD-008](#od-008) | 后续感知：L3 输入活动与系统音频 | 产品/Perception | 触发后：进入首发范围前重审 |
+| [OD-009](#od-009) | 主动行为频率、DND、提醒与隐私 | 产品/Proactive/UX | 先行：D1、D2、D4 |
+| [OD-010](#od-010) | Avatar 通道仲裁与互动默认值 | 产品/Avatar/UX | 契约前：D2、D4 |
+| [OD-011](#od-011) | 桌面 Renderer、衣装组织与 Cubism 版本 | Avatar/平台 | 验证前：D6 Spike B |
+| [OD-012](#od-012) | 资产 Manifest、元数据权威与公开模型 | Asset/安全/产品 | 契约前：D4；D5制定计划；D7发行前验证 |
+| [OD-013](#od-013) | 支持的 macOS/iOS 与设备窗口 | 平台/发行 | 验证前：D6；D5制定计划；D7发行前验证 |
+| [OD-014](#od-014) | macOS 应用壳、Core 与原生适配栈 | 架构/平台/Core | 先行设计；验证后冻结 D3/D4 |
+| [OD-015](#od-015) | iOS Live2D 与前后台资源策略 | iOS/Avatar | 验证前：D6 Spike B |
+| [OD-016](#od-016) | 运行时打包、安装与自动更新 | 平台/运维 | 验证前：D6；D5制定计划；D7发行前验证 |
+| [OD-017](#od-017) | APNs 与后台通知的服务依赖 | 产品/iOS/运维 | 先行范围；采用前完成 D3/D4 |
+| [OD-018](#od-018) | 局域网外访问、云 Core 与官方 Relay | 产品/架构/安全 | 触发后：新增产品提案时 |
+| [OD-019](#od-019) | 性能与体验预算 | 产品/质量/平台 | 验证后：D6；D5制定计划；D7发行前验证 |
+| [OD-020](#od-020) | Swift/TypeScript SDK 与生成工具 | API/客户端 | 冻结前：D4/D6 |
+| [OD-021](#od-021) | 产品操作、状态与实际 API/IPC 覆盖 | 产品/API/Core/UX | 先行：D1、D2、D4 |
+| [OD-022](#od-022) | REST 幂等、并发、分页与结果访问 | API/Core/数据 | 冻结前：D4 |
+| [OD-023](#od-023) | WS、Command/Event 字段与重放映射 | 协议/领域生产者/客户端 | 冻结前：D4 |
+| [OD-024](#od-024) | 本机 IPC 传输与进程安全边界 | 架构/平台/安全 | 验证前：D6 Spike A |
+| [OD-025](#od-025) | 唯一数据库模型与编号迁移 | 数据/Core | 冻结前：D4；验证 D6 |
+| [OD-026](#od-026) | Snapshot、cursor 与离线命令资格 | Sync/iOS/Core | 冻结前：D4；验证 D6 |
+| [OD-027](#od-027) | 数据保留、删除水位与恢复隔离 | 产品/隐私/数据/运维 | 先行语义；冻结 D4；D5制定保留/恢复计划；D7发行前验证 |
+| [OD-028](#od-028) | 配对身份、密钥与凭据生命周期 | 安全/平台/Core | 验证前：D6 Spike C |
+| [OD-029](#od-029) | 本地资料、iPhone 缓存与密钥销毁 | 产品/安全/平台 | 先行缓存范围；验证 D6 |
+| [OD-030](#od-030) | 备份加密、恢复密钥与 RPO/RTO | 产品/运维/安全 | 设计 D4/D5；演练 D6 |
+| [OD-031](#od-031) | 实际 Provider、路由与处理登记 | 隐私/模型路由/运维 | 配置变化时；D5制定计划；D7发行前验证 |
+| [OD-032](#od-032) | DSH 工具 capability 与副作用等级 | DSH Adapter/Policy/安全 | 冻结前：D4；验证 D6 |
+| [OD-033](#od-033) | 最终平台权限与发行隐私声明 | 平台/安全/发行 | 依赖锁定后；D5制定计划；D7发行前验证 |
+| [OD-034](#od-034) | 诊断、审计、崩溃报告与保留 | 隐私/运维/安全 | 契约前 D4；D5制定计划；D7发行前验证 |
+| [OD-035](#od-035) | 安全响应、私密渠道与维护承诺 | Founder/安全/社区/发行 | D5明确责任与流程；对外接收报告及D7发行前落实 |
+| [OD-038](#od-038) | DCO 自动门禁与是否增加 CLA | Founder/社区 | D5制定规则；接受外部代码前启用门禁 |
+| [OD-039](#od-039) | 文档许可 | Founder/许可治理 | 文档明确另行授权前 D5 |
+| [OD-040](#od-040) | 品牌、官方资源托管与 UGC 治理 | Founder/社区/资产 | 触发后：官方托管上线前 |
 
-| 感知观察源的默认授权粒度 | 待产品/隐私评审 | App 身份、窗口标题、空闲状态、一次性屏幕分享分别设置；不将 L1 组合授权解释为 L2 | 0006, 0011, 0013 |
-| 敏感 App/窗口清单与 unknown 处理 | Proposed：unknown 默认不采集屏幕内容 | 明确用户可维护的排除清单、平台无法识别时的行为和 UI 提示 | 0006, 0011 |
-| Observation 原始媒体与摘要保留期限 | 待决定 | 区分临时原图、用户保存摘要、Memory 引用和 Provider 副本 | 0006, 0011 |
-| L3 粗粒度输入活动统计 | 首版默认关闭/不纳入 P0 | 是否需要、数据粒度、采样、保存与外发分别评审；不得记录原始按键内容 | 0006 |
-| 系统音频感知 | 首版不默认支持 | 需独立 ADR、平台权限与发行渠道审查 | 0006, 0021, 0027 |
-| Proactive 默认频率、冷却与每日预算 | 待用户研究 | 以用户打扰率、重复率、价值评估和用户控制为依据，不预填未经验证数字 | 0006, 0017 |
-| 用户提醒是否可覆盖 DND | Proposed：默认不覆盖 | 若允许例外，需按提醒类别由用户显式选择 | 0006, 0017 |
-| 忽略/拒绝反馈的频率调整策略 | Proposed | 只降低来源频率，不影响关系/人格；具体阈值待试用 | 0006, 0010 |
-| Proactive 通知与锁屏隐私默认值 | 待产品/隐私评审 | 区分普通提醒、工作上下文、敏感/Intimate 内容和语音渠道 | 0011, 0027 |
-| Observation 到 Trigger 的自动映射规则 | Proposed | 单次 App/窗口切换不直接触发主动发言；必须定义来源、价值和有效期 | 0006, 0017 |
+## 决策内容与完成条件
 
-| Avatar 表现通道并发与抢占优先级 | Proposed，待模型/Renderer 评审 | Base Pose、Expression、Motion、Gaze、Lip Sync 的并发/恢复策略；Safety/Stop/User Action 优先级需明确 | 0005, 0018 |
-| Persona/Emotion 到 Avatar 的表现调制范围 | Proposed | 决定哪些人格字段可影响动作风格、哪些 Emotion 状态可用于表达；不得强制情绪表演或推断用户心理 | 0010, 0005 |
-| 多套衣装的资源组织方式 | 待 Spike B | 模型内衣装、独立模型或组合资源的能力/性能/授权比较 | 0005, 0018, 0021 |
-| Avatar Presentation Profile 数量 | TBD | 首发是否只支持一个默认 Profile，还是允许桌宠/头像等多 Profile | 0005, 0018 |
-| 自动换装策略 | 首版不默认自动换装 | 是否允许按用户明确设置的场景偏好自动切换；需单独授权/关闭入口 | 0005, 0018 |
-| Avatar 动作强度和默认互动偏好 | 待 UI/用户研究 | 默认动作频率、自动表情、注视、触摸反馈和静止模式 | 0005 |
-| 静态立绘/头像资源规格 | Proposed | 默认立绘比例、裁切、透明背景、fallback 资源及多平台尺寸 | 0005, 0018 |
-| iPhone Live2D 后台与低功耗策略 | 平台边界已明确，具体策略待验证 | 后台/锁屏不承诺持续动画；需确定前台热管理、内存和恢复门槛 | 0021 |
-| Live2D Renderer 技术栈与 Cubism SDK 版本 | 待 Spike B | PixiJS/Cubism 等候选、许可、版本兼容、Native/Web 平台表现 | 0005, 0018, 0021 |
-| Avatar 资源 manifest JSON Schema | Proposed | 确定能力字段、文件哈希、依赖、许可、渠道、内容分级和签名字段 | 0018, 0027 |
-| 资源包签名/信任与更新回滚 | 待安全/资源 Spike | 官方签名、用户本地导入、社区资源的信任等级和撤回策略 | 0018, 0025, 0027 |
-| 社区资源目录是否托管 | Deferred decision | 先完成权利审核、举报、申诉、下架、维护责任和存储成本模型 | 0025–0027 |
-| 公开版 Live2D 模型来源 | 待决定 | 必须取得覆盖 macOS/iOS 目标发行渠道的明确授权；本机 YUI 资源不作为默认公开资源 | 0005, 0018, 0027 |
+<a id="od-001"></a>
 
-| API 幂等记录保留期与结果快照 | Proposed | 按各 operation 的重试窗口、外部副作用恢复和隐私要求确定 TTL、响应快照/资源引用及清理策略 | 0003, 0022 |
-| 列表 API 分页参数与 cursor TTL | Proposed | 为 devices/characters/memories/persona versions/experiences/relationship events/assets 定义 page size、稳定排序、filter、cursor 绑定和过期行为 | 0022, 0023 |
-| 聊天历史、清当前上下文与批量删除接口 | Proposed | 明确历史游标、批次限制、权限、预期版本及幂等，评审 iPhone 发起范围和离线提示。旧档身份无法对齐时，评审隔离归档项删除与回执 | 0008, 0009, 0011, 0022, 0023 |
-| API If-Match 与 Idempotency-Key 的执行顺序 | Proposed | 同 key 重放应返回原结果；新 key 的 stale If-Match 返回 409；确定授权撤销后的结果访问规则 | 0022 |
-| IPC sender identity 与 transport | 待 Spike A/ADR | 比较 UDS/stdio/loopback 的进程身份、认证、重放保护和跨平台维护成本 | 0021 |
-| Command envelope 条件必填字段 | Proposed | 按命令类别明确 expires_at、correlation_id、permission_version、policy_version、generation 和 principal | 0003, 0015 |
-| Event payload schema approval | Proposed | 对 27 个事件逐项审批 payload、scope、sensitivity、retention、ordering、replay 和兼容窗口 | 0003 |
-| 生产数据库 baseline 与 migration 序列 | 待数据库评审 | 将 schema-draft 与 relational _v2 reference SQL 收敛为编号 migration；定义支持的升级起点和 quarantine | 0008, 0014, 0023 |
-| iPhone 缓存加密与丢失设备清理 | 待安全 Spike | 明确本地缓存密钥、Keychain 生命周期、撤销离线窗口和恢复策略 | 0015, 0023 |
-| 备份加密、RPO/RTO 和恢复目标 | 待 Founder/运维评审 | 明确备份威胁模型、密钥恢复、可接受数据丢失/恢复时长并安排演练 | 0015 |
-| 日志/诊断保留期限和容量上限 | 待隐私/运维评审 | 定义本地滚动容量、保留期、崩溃转储同意和诊断导出脱敏 | 0011, 0015 |
+### OD-001 人格自动演化默认策略与 GROW-001 范围
 
-| SQLite baseline schema version 与最低运行时 | 待架构/平台评审 | 确认 SQLite 最低版本、WAL/FTS5/backup API 能力和支持升级来源 | 0008, 0021 |
-| Core 与 device-sync schema canonicalization | Proposed | 将 devices/installations/pairings/sessions/cursors/inbox 的多个草案代际收敛为唯一目标模型 | 0023 |
-| Event Inbox 唯一物理模型 | Proposed | 合并 event_inbox/event_inbox_v2 字段，定义 lease、retry、conflict 和 dead-letter | 0003 |
-| Event Outbox envelope persistence | Proposed | 明确 owner/scope、schema_version、payload_hash、correlation/causation、发布租约和保留 | 0003 |
-| Tombstone watermark 与 consumer acknowledgements | Proposed | 定义单调水位、消费者集合、备份合并和旧副本安全清理条件 | 0011, 0020, 0023 |
-| Snapshot manifest 与 iOS cache generation | Proposed | 定义 snapshot_id/watermark、分区 hash、staging/atomic swap、cache generation 和失败回退 | 0023 |
-| iPhone cache encryption/key destruction | 待安全 Spike | 选择 Keychain-backed cache encryption、丢失设备撤销和下次连接清理方案 | 0015, 0023 |
-| Offline command eligibility | Proposed | 按命令副作用/授权/expiry 划分可离线草稿、可重放命令和禁止排队命令 | 0023 |
-| MediaArtifact/AssetFile 物理元数据 | Proposed | 决定 DB metadata 与文件系统 manifest 的权威边界、引用计数和垃圾回收 | 0018, 0027 |
-| Retention classes 与 tombstone horizon | 待产品/隐私评审 | 确定聊天、记忆、观察、诊断、缓存、备份和 tombstone 的保留/清理条件 | 0011, 0008 |
-| Restore 时无法取得最新 tombstone 水位 | Proposed safe behavior：隔离 | 决定可用权威来源、备份携带水位和恢复隔离解除条件 | 0008, 0011, 0023 |
-| Production migration supported-from versions | 待数据库评审 | 明确 M0001-M0009 阶段与正式 migration 编号、基线和升级兼容矩阵 | 0008 |
+**状态：** Open：待对应决策/验证。**牵头：** 产品/认知；人选依治理授权落实。**检查点：** 先行：D1、D2、D4。
 
-| Provider Processing Register 的实际接收方与数据条款 | 待实际配置/合同核对 | 从 DSH/Core 运行配置生成；核实端点、区域、数据类别、保留、训练用途、子处理方和用户控制，不允许推测 | 0011, 0015, 0024 |
-| DSH 工具 capability ID 与 side-effect class | Proposed | 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复 | 0002, 0011, 0015 |
-| Electron CSP/preload 与进程隔离基线 | Proposed / 待实现栈验证 | 结合最终 Electron/Native 架构确定 CSP、导航限制、签名校验和窄 IPC API | 0015, 0021 |
-| macOS/iOS 本地数据加密范围 | 待安全 Spike | 区分 DB、WAL、资源、iOS cache、临时媒体、诊断和备份；明确密钥轮换/销毁 | 0015, 0023, 0024 |
-| 备份加密格式与跨设备恢复密钥 | 待安全 ADR/Spike | 确定算法/KDF/密钥包装/恢复方案；Keychain 不能作为可迁移备份的唯一密钥来源 | 0008, 0015, 0024 |
-| RPO/RTO 与备份频率/保留窗口 | 待 Founder 决策与实测 | 以个人数据可接受丢失量、恢复时长、磁盘成本和 tombstone horizon 为依据 | 0008, 0015, 0024 |
-| 安全响应联系人、严重度与响应时限 | 待 Founder/社区治理确认 | 填入 SECURITY.md，明确私密报告渠道、值守人、披露协调和用户通知责任 | 0025, 0026 |
-| 安全公告协调披露窗口 | Proposed | 结合维护者能力、修复复杂度和用户风险确定，不承诺未经确认的固定 SLA | 0025, 0026 |
-| iOS Privacy Manifest / SDK privacy manifest 实际清单 | 待依赖锁定后核对 | 对每个 SDK/Required Reason API 与真实网络行为逐版核对 | 0024, 0027 |
-| macOS entitlements/TCC purpose strings | 待最终平台实现验证 | 最小 entitlement；逐项权限说明与功能一致，拒绝后可用能力明确 | 0015, 0024 |
-| 诊断/崩溃报告默认策略与保留期限 | Proposed：本地、用户主动导出 | 是否引入 crash provider/telemetry 必须单独审批、披露和更新 Data Inventory | 0011, 0024 |
-| 社区安全报告响应能力 | 待社区运营评审 | Founder-led 维护模式下明确安全公告、补丁、撤回资源和维护者替补流程 | 0025, 0026 |
+**待决定：** 成长能力方向已确认；决定 Core Persona 默认模式、字段例外、锁定和确认粒度，以及独立 GROW-001 的首发优先级。user_only 与自动提交均只是可评审模式。
 
-| Security incident commander 与备用响应人 | 待 Founder 确认 | Founder-led 治理需要指定安全报告收件人、不可用时的替代维护者、私密渠道和用户通知责任 | 0025, 0026 |
-| Security disclosure / patch response policy | Proposed | 确定漏洞严重度、协调披露、受影响版本支持期和安全补丁维护窗口 | 0024–0026 |
-| Provider data processing register review cadence | Proposed | Provider/endpoint/region/模型路由变化时重审；固定周期和责任人待确认 | 0011, 0015 |
-| 发行时 Provider 实际流量核验方式 | 待平台/安全 Spike | 用合成标记核对实际 endpoint、数据类别、region 和网络外发，确认 Local-only | 0011, 0015, 0024 |
-| DSH Tool capability mapping | Proposed | 将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency | 0002, 0011, 0015 |
-| 安全日志与审计保留分类 | 待隐私/运维评审 | 区分安全审计最小元数据、普通运行日志、崩溃转储和用户诊断包的期限/删除规则 | 0011, 0015, 0024 |
-| iOS Privacy Manifest 与第三方 SDK Required Reason API 清单 | 待依赖锁定 | 基于最终依赖锁文件和实际二进制逐版审核，不使用通用模板代替 | 0024 |
-| macOS Hardened Runtime / Entitlements / TCC 权限清单 | 待最终平台架构 | 对最终打包产物核对最小权限、用途文案和拒绝后的降级行为 | 0015, 0024 |
+**依赖/联动：** 无；定义入口：[相关规范](../product/feature-catalog.md)。关联 ADR：0004, 0010。
+
+**完成依据：** 对比字段级自动、需确认、user_only及锁定模式，记录默认选择与用户覆盖方式；在Feature Catalog确定GROW-001优先级，联动产品/Engine/Studio/验收，不由示例替代批准。
+
+<a id="od-002"></a>
+
+### OD-002 记忆候选晋升与用户纠正
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/Memory；人选依治理授权落实。**检查点：** 先行：D1、D4。
+
+**待决定：** 分别决定明确记住请求、普通事实、敏感信息、推断的晋升策略；不以同一阈值覆盖所有来源。
+
+**依赖/联动：** [OD-027](#od-027)；定义入口：[相关规范](../backend/memory-extraction-and-retrieval-policy.md)。关联 ADR：0004, 0011。
+
+**完成依据：** 用户明确要求记住、普通事实、敏感信息和模型推断分别定义自动晋升规则；阈值不得臆定
+
+<a id="od-003"></a>
+
+### OD-003 关系维度、刻度与用户呈现
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/Relationship/UX；人选依治理授权落实。**检查点：** 契约前：D1、D2、D4。
+
+**待决定：** REL-001 为 P1 Committed direction；决定候选维度、未知状态、数值或趋势展示。OpenAPI 的 0–100 草案范围不等于量表获批。
+
+**依赖/联动：** [OD-002](#od-002)；定义入口：[相关规范](../product/relationship-experience-policy.md)。关联 ADR：0010, 0014。
+
+**完成依据：** 决定是否保留六个候选维度、是否显示趋势/文字/数值以及何时保持未知
+
+<a id="od-004"></a>
+
+### OD-004 角色情绪与衰减模型
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/Emotion；人选依治理授权落实。**检查点：** 契约前：D1、D4。
+
+**待决定：** 决定角色自身情绪维度、基准与时间模型；不得当作对用户心理的事实判断。
+
+**依赖/联动：** [OD-006](#od-006)；定义入口：[相关规范](../backend/emotion-and-behavior-state.md)。关联 ADR：0010。
+
+**完成依据：** 明确角色自身情绪与用户情绪推断的主体隔离、状态维度和时间处理
+
+<a id="od-005"></a>
+
+### OD-005 Goal、Commitment 与现实执行的接受规则
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/Goal/Policy；人选依治理授权落实。**检查点：** 先行：D1、D4。
+
+**待决定：** 决定目标建议、双方约定、明确接受、完整送达及完成依据；低风险预授权自动接纳不是现行默认，拟采用时另行批准。
+
+**依赖/联动：** [OD-009](#od-009)、[OD-032](#od-032)；定义入口：[相关规范](../backend/goal-and-commitment-domain-model.md)。关联 ADR：0010, 0017。
+
+**完成依据：** 明确角色自主目标、用户目标、双方约定和现实 Task/Operation 的接受/完成依据
+
+<a id="od-006"></a>
+
+### OD-006 Context 预算、投影与失效规则
+
+**状态：** Open：待对应决策/验证。**牵头：** 认知/Conversation；人选依治理授权落实。**检查点：** 契约前：D3、D4。
+
+**待决定：** 决定区块优先级、裁剪和投影失效映射；锁定限制写入，不排除获准字段进入上下文。
+
+**依赖/联动：** [OD-001](#od-001)、[OD-002](#od-002)、[OD-027](#od-027)；定义入口：[相关规范](../backend/cognitive-context-assembly.md)。关联 ADR：0004, 0016。
+
+**完成依据：** 明确上下文区块优先级、裁剪规则、版本失效和审计字段；不得覆盖权限/同意硬边界
+
+<a id="od-007"></a>
+
+### OD-007 感知授权粒度、敏感来源与临时媒体
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/Perception/隐私；人选依治理授权落实。**检查点：** 先行：D1、D2、D4。
+
+**待决定：** 确认 App 身份、窗口标题、空闲、单次屏幕分享的独立授权、unknown处理及临时原图/摘要留存，不把首次提示当成系统授权。
+
+**依赖/联动：** [OD-027](#od-027)、[OD-031](#od-031)；定义入口：[相关规范](../product/perception-scenarios.md)。关联 ADR：0006, 0011, 0013。
+
+**完成依据：** App 身份、窗口标题、空闲状态、一次性屏幕分享分别设置；不将 L1 组合授权解释为 L2；明确用户可维护的排除清单、平台无法识别时的行为和 UI 提示；区分临时原图、用户保存摘要、Memory 引用和 Provider 副本
+
+<a id="od-008"></a>
+
+### OD-008 后续感知：L3 输入活动与系统音频
+
+**状态：** Deferred：范围提案触发后评审。**牵头：** 产品/Perception；人选依治理授权落实。**检查点：** 触发后：进入首发范围前重审。
+
+**待决定：** L3 专指粗粒度输入活动；系统音频是独立 PER-004 候选。两者均不属于现有 P0，若推进需分别确定采样、保存、外发和平台能力。
+
+**依赖/联动：** [OD-007](#od-007)、[OD-033](#od-033)；定义入口：[相关规范](../backend/perception-policy.md)。关联 ADR：0006, 0021, 0027。
+
+**完成依据：** 是否需要、数据粒度、采样、保存与外发分别评审；不得记录原始按键内容；需独立 ADR、平台权限与发行渠道审查
+
+<a id="od-009"></a>
+
+### OD-009 主动行为频率、DND、提醒与隐私
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/Proactive/UX；人选依治理授权落实。**检查点：** 先行：D1、D2、D4。
+
+**待决定：** 决定观察到触发的规则、频率/冷却/预算、提醒DND例外及锁屏内容。忽略/拒绝不惩罚关系；静默无用户投递。
+
+**依赖/联动：** [OD-005](#od-005)、[OD-007](#od-007)；定义入口：[相关规范](../product/proactive-decision-matrix.md)。关联 ADR：0006, 0010, 0011, 0017, 0027。
+
+**完成依据：** 以用户打扰率、重复率、价值评估和用户控制为依据，不预填未经验证数字；若允许例外，需按提醒类别由用户显式选择；只降低来源频率，不影响关系/人格；具体阈值待试用；区分普通提醒、工作上下文、敏感/Intimate 内容和语音渠道；单次 App/窗口切换不直接触发主动发言；必须定义来源、价值和有效期
+
+<a id="od-010"></a>
+
+### OD-010 Avatar 通道仲裁与互动默认值
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/Avatar/UX；人选依治理授权落实。**检查点：** 契约前：D2、D4。
+
+**待决定：** 决定表现通道抢占、人格/情绪调制、Profile数量、动作偏好、静态资源与自动换装资格；Preview不等于Active。
+
+**依赖/联动：** [OD-001](#od-001)、[OD-004](#od-004)、[OD-012](#od-012)；定义入口：[相关规范](../specifications/avatar-presentation-coordinator.md)。关联 ADR：0005, 0010, 0018。
+
+**完成依据：** Base Pose、Expression、Motion、Gaze、Lip Sync 的并发/恢复策略；Safety/Stop/User Action 优先级需明确；决定哪些人格字段可影响动作风格、哪些 Emotion 状态可用于表达；不得强制情绪表演或推断用户心理；首发是否只支持一个默认 Profile，还是允许桌宠/头像等多 Profile；是否允许按用户明确设置的场景偏好自动切换；需单独授权/关闭入口；默认动作频率、自动表情、注视、触摸反馈和静止模式；默认立绘比例、裁切、透明背景、fallback 资源及多平台尺寸
+
+<a id="od-011"></a>
+
+### OD-011 桌面 Renderer、衣装组织与 Cubism 版本
+
+**状态：** Open：待对应决策/验证。**牵头：** Avatar/平台；人选依治理授权落实。**检查点：** 验证前：D6 Spike B。
+
+**待决定：** 比较模型内换装、独立模型、组合资源及 PixiJS/Cubism 候选；按授权与性能结果选择版本，不提升 Voice 为P0。
+
+**依赖/联动：** [OD-014](#od-014)、[OD-012](#od-012)；定义入口：[相关规范](../specifications/live2d-integration.md)。关联 ADR：0005, 0018, 0021。
+
+**完成依据：** 模型内衣装、独立模型或组合资源的能力/性能/授权比较；PixiJS/Cubism 等候选、许可、版本兼容、Native/Web 平台表现
+
+<a id="od-012"></a>
+
+### OD-012 资产 Manifest、元数据权威与公开模型
+
+**状态：** Open：待对应决策/验证。**牵头：** Asset/安全/产品；人选依治理授权落实。**检查点：** 契约前：D4；D5制定计划；D7发行前验证。
+
+**待决定：** 确定manifest字段、文件/DB元数据权威、引用计数、签名信任和更新回滚；公开模型须有目标渠道分发权，本机YUI不替代公开模型。
+
+**依赖/联动：** [OD-011](#od-011)、[OD-015](#od-015)、[OD-039](#od-039)、[OD-040](#od-040)；定义入口：[相关规范](../specifications/asset-pipeline.md)。关联 ADR：0005, 0018, 0025, 0027。
+
+**完成依据：** 确定能力字段、文件哈希、依赖、许可、渠道、内容分级和签名字段；官方签名、用户本地导入、社区资源的信任等级和撤回策略；必须取得覆盖 macOS/iOS 目标发行渠道的明确授权；本机 YUI 资源不作为默认公开资源；决定 DB metadata 与文件系统 manifest 的权威边界、引用计数和垃圾回收
+
+<a id="od-013"></a>
+
+### OD-013 支持的 macOS/iOS 与设备窗口
+
+**状态：** Open：待对应决策/验证。**牵头：** 平台/发行；人选依治理授权落实。**检查点：** 验证前：D6；D5制定计划；D7发行前验证。
+
+**待决定：** 决定最低OS、Apple Silicon/Intel与iPhone设备矩阵；Windows保留后续规划，不并入当前首发验收。
+
+**依赖/联动：** [OD-011](#od-011)、[OD-014](#od-014)、[OD-015](#od-015)；定义入口：[相关规范](../platforms/capability-matrix.md)。关联 ADR：0021, 0024。
+
+**完成依据：** 签名、感知、Live2D、打包和性能矩阵；SwiftUI、Live2D、网络和 App Review
+
+<a id="od-014"></a>
+
+### OD-014 macOS 应用壳、Core 与原生适配栈
+
+**状态：** Open：待对应决策/验证。**牵头：** 架构/平台/Core；人选依治理授权落实。**检查点：** 先行设计；验证后冻结 D3/D4。
+
+**待决定：** 比较Electron/Vue+Swift helper与SwiftUI路径；Python/FastAPI仍为Core候选。已确认Mac权威主机不等于语言/框架已冻结。
+
+**依赖/联动：** [OD-024](#od-024)；定义入口：[相关规范](../decisions/0021-macos-ios-client-architecture.md)。关联 ADR：0021。
+
+**完成依据：** 原生 API、开发成本、稳定性与 UI 复用
+
+<a id="od-015"></a>
+
+### OD-015 iOS Live2D 与前后台资源策略
+
+**状态：** Open：待对应决策/验证。**牵头：** iOS/Avatar；人选依治理授权落实。**检查点：** 验证前：D6 Spike B。
+
+**待决定：** SwiftUI客户端方向下比较Native/Metal与Web；确定前台热管理、后台停止、内存释放和恢复门槛。
+
+**依赖/联动：** [OD-012](#od-012)、[OD-013](#od-013)；定义入口：[相关规范](../platforms/ios-client.md)。关联 ADR：0021, 0027。
+
+**完成依据：** 授权、帧率、内存、热管理、资源复用；后台/锁屏不承诺持续动画；需确定前台热管理、内存和恢复门槛
+
+<a id="od-016"></a>
+
+### OD-016 运行时打包、安装与自动更新
+
+**状态：** Open：待对应决策/验证。**牵头：** 平台/运维；人选依治理授权落实。**检查点：** 验证前：D6；D5制定计划；D7发行前验证。
+
+**待决定：** 决定Core/DSH运行时获取、锁定依赖、更新框架、原子切换和失败回退。
+
+**依赖/联动：** [OD-013](#od-013)、[OD-014](#od-014)、[OD-025](#od-025)、[OD-030](#od-030)；定义入口：[相关规范](../operations/deployment-overview.md)。关联 ADR：0012, 0024。
+
+**完成依据：** 空白环境、原子升级、失败回滚
+
+<a id="od-017"></a>
+
+### OD-017 APNs 与后台通知的服务依赖
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/iOS/运维；人选依治理授权落实。**检查点：** 先行范围；采用前完成 D3/D4。
+
+**待决定：** 决定是否引入APNs及发送服务、隐私与可达性；未批准前仅描述候选，不承诺Mac离线仍可持续陪伴或可靠推送。
+
+**依赖/联动：** [OD-018](#od-018)、[OD-031](#od-031)、[OD-033](#od-033)；定义入口：[相关规范](../operations/ios-release.md)。关联 ADR：0024。
+
+**完成依据：** Mac 在线可达性、用户通知体验、隐私
+
+<a id="od-018"></a>
+
+### OD-018 局域网外访问、云 Core 与官方 Relay
+
+**状态：** Deferred：范围提案触发后评审。**牵头：** 产品/架构/安全；人选依治理授权落实。**检查点：** 触发后：新增产品提案时。
+
+**待决定：** 首版不做云Core/官方Relay，不开放公网端口；自建VPN指南也需明确支持边界，不能由APNs候选暗含Relay承诺。
+
+**依赖/联动：** [OD-028](#od-028)、[OD-029](#od-029)、[OD-031](#od-031)；定义入口：[相关规范](../decisions/0023-device-pairing-and-local-sync.md)。关联 ADR：0020, 0023。
+
+**完成依据：** 用户自建 VPN 支持边界另行研究；需独立 ADR、端到端加密和冲突原型
+
+<a id="od-019"></a>
+
+### OD-019 性能与体验预算
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/质量/平台；人选依治理授权落实。**检查点：** 验证后：D6；D5制定计划；D7发行前验证。
+
+**待决定：** 建立同设备/OS/模型/数据规模基线后决定门槛，不预填未经实测的启动、帧率、热管理或延迟数字。
+
+**依赖/联动：** [OD-013](#od-013)、[OD-014](#od-014)、[OD-015](#od-015)；定义入口：[相关规范](../testing/performance-budgets.md)。关联 ADR：0005, 0019, 0021。
+
+**完成依据：** Mac/iPhone 基线、空闲和交互负载
+
+<a id="od-020"></a>
+
+### OD-020 Swift/TypeScript SDK 与生成工具
+
+**状态：** Open：待对应决策/验证。**牵头：** API/客户端；人选依治理授权落实。**检查点：** 冻结前：D4/D6。
+
+**待决定：** 决定生成器版本、类型和枚举兼容、fixtures与CI治理；没有已生成生产SDK的事实。
+
+**依赖/联动：** [OD-021](#od-021)、[OD-022](#od-022)、[OD-023](#od-023)；定义入口：[相关规范](../api/client-compatibility.md)。关联 ADR：0022。
+
+**完成依据：** 类型兼容、生成质量、CI 和版本治理
+
+<a id="od-021"></a>
+
+### OD-021 产品操作、状态与实际 API/IPC 覆盖
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/API/Core/UX；人选依治理授权落实。**检查点：** 先行：D1、D2、D4。
+
+**待决定：** 补齐ID复制/归档/恢复、对话历史列表、Delete Source、权限写入、配对批准/凭据流程的传输映射；明确领域Operation/Turn与wire枚举、分阶段删除回执、Presentation并发版本、请求关联和空patch约束。当前缺口不能由文字伪造端点。聊天历史、清当前上下文、消息单删/批删及身份无法对齐的隔离归档项删除，应分别评审权限、传输映射和回执，见 [DIA-001](../product/feature-specifications/DIA-001-dialogue.md#历史与当前会话) 与 [删除传播矩阵](../database/deletion-and-propagation-matrix.md#消息单删与批量删除提案)。
+
+**依赖/联动：** [OD-001](#od-001)、[OD-005](#od-005)、[OD-022](#od-022)、[OD-023](#od-023)；定义入口：[相关规范](../api/operation-idempotency-pagination-matrix.md)。
+
+**完成依据：** 逐个P0操作标明实际HTTP或本地IPC入口/缺口，定义请求、响应、错误、版本和异步回执映射；补受理、提交、送达、部分失败、未知及清理阶段示例；配对流程需安全评审；缺失operation在批准前不得假称已存在。
+
+<a id="od-022"></a>
+
+### OD-022 REST 幂等、并发、分页与结果访问
+
+**状态：** Open：待对应决策/验证。**牵头：** API/Core/数据；人选依治理授权落实。**检查点：** 冻结前：D4。
+
+**待决定：** 确定每operation的幂等scope/TTL/结果快照、同key重放与If-Match顺序、撤权后结果访问、ETag/expected_version映射及列表稳定分页；一律expected_version不代表当前OpenAPI已声明。历史查询需明确稳定游标与过滤绑定；批量删除需确定批次限制、整组版本校验、规范化目标集合及幂等重放规则，与 [OD-021](#od-021) 的操作和回执映射同步。
+
+**依赖/联动：** [OD-025](#od-025)、[OD-027](#od-027)、[OD-028](#od-028)；定义入口：[相关规范](../api/engineering-contract-standard.md)。关联 ADR：0003, 0022, 0023。
+
+**完成依据：** 按各 operation 的重试窗口、外部副作用恢复和隐私要求确定 TTL、响应快照/资源引用及清理策略；为 devices/characters/memories/persona versions/experiences/relationship events/assets 定义 page size、稳定排序、filter、cursor 绑定和过期行为；同 key 重放应返回原结果；新 key 的 stale If-Match 返回 409；确定授权撤销后的结果访问规则
+
+<a id="od-023"></a>
+
+### OD-023 WS、Command/Event 字段与重放映射
+
+**状态：** Open：待对应决策/验证。**牵头：** 协议/领域生产者/客户端；人选依治理授权落实。**检查点：** 冻结前：D4。
+
+**待决定：** 审批当前9命令/27事件的字段、scope、retention、ordering、条件必填、hash规范化、WS序列/流控/消息上限及版本兼容；WS消息与持久域事件分别注册，不直接等同。
+
+**依赖/联动：** [OD-021](#od-021)、[OD-024](#od-024)、[OD-025](#od-025)；定义入口：[相关规范](../protocols/README.md)。关联 ADR：0003, 0015, 0022。
+
+**完成依据：** 断线恢复、低带宽、长对话和内存测试；按命令类别明确 expires_at、correlation_id、permission_version、policy_version、generation 和 principal；对 27 个事件逐项审批 payload、scope、sensitivity、retention、ordering、replay 和兼容窗口
+
+<a id="od-024"></a>
+
+### OD-024 本机 IPC 传输与进程安全边界
+
+**状态：** Open：待对应决策/验证。**牵头：** 架构/平台/安全；人选依治理授权落实。**检查点：** 验证前：D6 Spike A。
+
+**待决定：** 比较UDS/stdio/loopback，验证sender身份、重放与进程代次；Electron CSP/preload仅在采用该栈时细化。
+
+**依赖/联动：** [OD-014](#od-014)；定义入口：[相关规范](../specifications/process-ipc.md)。关联 ADR：0015, 0021。
+
+**完成依据：** 比较 UDS/stdio/loopback 的进程身份、认证、重放保护和跨平台维护成本；结合最终 Electron/Native 架构确定 CSP、导航限制、签名校验和窄 IPC API
+
+<a id="od-025"></a>
+
+### OD-025 唯一数据库模型与编号迁移
+
+**状态：** Open：待对应决策/验证。**牵头：** 数据/Core；人选依治理授权落实。**检查点：** 冻结前：D4；验证 D6。
+
+**待决定：** 收敛Core/relational_v2/device-sync草案和Inbox/Outbox重复模型；明确SQLite最低版本、支持升级起点、复合归属约束、隔离/回填和编号migration。M0001–M0009是计划阶段，不是已存在迁移。
+
+**依赖/联动：** [OD-021](#od-021)、[OD-023](#od-023)、[OD-027](#od-027)；定义入口：[相关规范](../database/migration-sequence-plan.md)。关联 ADR：0003, 0008, 0014, 0021, 0023。
+
+**完成依据：** owner/character/actor 负向测试、恢复演练；将 schema-draft 与 relational _v2 reference SQL 收敛为编号 migration；定义支持的升级起点和 quarantine；确认 SQLite 最低版本、WAL/FTS5/backup API 能力和支持升级来源；将 devices/installations/pairings/sessions/cursors/inbox 的多个草案代际收敛为唯一目标模型；合并 event_inbox/event_inbox_v2 字段，定义 lease、retry、conflict 和 dead-letter；明确 owner/scope、schema_version、payload_hash、correlation/causation、发布租约和保留；明确 M0001-M0009 阶段与正式 migration 编号、基线和升级兼容矩阵
+
+<a id="od-026"></a>
+
+### OD-026 Snapshot、cursor 与离线命令资格
+
+**状态：** Open：待对应决策/验证。**牵头：** Sync/iOS/Core；人选依治理授权落实。**检查点：** 冻结前：D4；验证 D6。
+
+**待决定：** 确定快照watermark/分区hash/staging/原子缓存切换、Host变化恢复、每类离线草稿或命令的资格、权限/expiry和再提交策略。pending_local不是server queued。对聊天历史、清当前上下文和消息删除分别评审 iPhone 发起范围及离线提示；未获准的删除命令不因具备本地草稿能力而自动进入重放队列。
+
+**依赖/联动：** [OD-021](#od-021)、[OD-022](#od-022)、[OD-025](#od-025)、[OD-029](#od-029)；定义入口：[相关规范](../database/mac-iphone-sync-protocol.md)。关联 ADR：0023。
+
+**完成依据：** 定义 snapshot_id/watermark、分区 hash、staging/atomic swap、cache generation 和失败回退；按命令副作用/授权/expiry 划分可离线草稿、可重放命令和禁止排队命令
+
+<a id="od-027"></a>
+
+### OD-027 数据保留、删除水位与恢复隔离
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/隐私/数据/运维；人选依治理授权落实。**检查点：** 先行语义；冻结 D4；D5制定保留/恢复计划；D7发行前验证。
+
+**待决定：** 确定保留类别、tombstone单调水位、消费者回执/清理horizon与备份合并；无法获得最新删除依据时保持隔离。纠正、遗忘、删除、归档与撤权不共用一套事实状态。
+
+**依赖/联动：** [OD-002](#od-002)、[OD-007](#od-007)、[OD-030](#od-030)；定义入口：[相关规范](../database/deletion-and-propagation-matrix.md)。关联 ADR：0008, 0011, 0020, 0023。
+
+**完成依据：** 定义单调水位、消费者集合、备份合并和旧副本安全清理条件；确定聊天、记忆、观察、诊断、缓存、备份和 tombstone 的保留/清理条件；决定可用权威来源、备份携带水位和恢复隔离解除条件
+
+<a id="od-028"></a>
+
+### OD-028 配对身份、密钥与凭据生命周期
+
+**状态：** Open：待对应决策/验证。**牵头：** 安全/平台/Core；人选依治理授权落实。**检查点：** 验证前：D6 Spike C。
+
+**待决定：** 决定挑战证明、Mac批准、TLS身份、密钥派生、配对码、证书固定、短期凭据与轮换/撤销；不由HTTP草案猜测完整安全协议。
+
+**依赖/联动：** [OD-021](#od-021)、[OD-024](#od-024)；定义入口：[相关规范](../security/device-pairing.md)。关联 ADR：0015, 0023。
+
+**完成依据：** 威胁模型、局域网攻击和设备撤销测试
+
+<a id="od-029"></a>
+
+### OD-029 本地资料、iPhone 缓存与密钥销毁
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/安全/平台；人选依治理授权落实。**检查点：** 先行缓存范围；验证 D6。
+
+**待决定：** 分别确定DB/WAL/媒体/缓存/临时文件的加密范围、Keychain生命周期、缓存内容与离线撤销窗口。Host立即拒绝访问不等于离线设备即时擦除。
+
+**依赖/联动：** [OD-027](#od-027)、[OD-028](#od-028)；定义入口：[相关规范](../security/identity-permission-and-secret-contract.md)。关联 ADR：0011, 0015, 0023, 0024。
+
+**完成依据：** 私密记忆最小化、撤销配对后的缓存清理；明确本地缓存密钥、Keychain 生命周期、撤销离线窗口和恢复策略；选择 Keychain-backed cache encryption、丢失设备撤销和下次连接清理方案；区分 DB、WAL、资源、iOS cache、临时媒体、诊断和备份；明确密钥轮换/销毁
+
+<a id="od-030"></a>
+
+### OD-030 备份加密、恢复密钥与 RPO/RTO
+
+**状态：** Open：待对应决策/验证。**牵头：** 产品/运维/安全；人选依治理授权落实。**检查点：** 设计 D4/D5；演练 D6。
+
+**待决定：** 私密可迁移备份需要加密；待定的是格式、算法/KDF、包装和跨设备恢复密钥，以及可接受丢失量/恢复时长、频率/保留窗口。
+
+**依赖/联动：** [OD-025](#od-025)、[OD-027](#od-027)、[OD-029](#od-029)；定义入口：[相关规范](../operations/backup-encryption-and-recovery-policy.md)。关联 ADR：0008, 0015, 0024。
+
+**完成依据：** Keychain、跨设备恢复、密钥丢失体验；明确备份威胁模型、密钥恢复、可接受数据丢失/恢复时长并安排演练；确定算法/KDF/密钥包装/恢复方案；Keychain 不能作为可迁移备份的唯一密钥来源；以个人数据可接受丢失量、恢复时长、磁盘成本和 tombstone horizon 为依据
+
+<a id="od-031"></a>
+
+### OD-031 实际 Provider、路由与处理登记
+
+**状态：** Open：待对应决策/验证。**牵头：** 隐私/模型路由/运维；人选依治理授权落实。**检查点：** 配置变化时；D5制定计划；D7发行前验证。
+
+**待决定：** 从实际配置登记接收方/端点/区域/数据/条款/训练用途/子处理方，确定复审责任与周期，以合成流量核对Local-only或外发声明；不虚填供应商事实。
+
+**依赖/联动：** [OD-007](#od-007)、[OD-034](#od-034)；定义入口：[相关规范](../privacy/provider-processing-register.md)。关联 ADR：0011, 0015, 0024。
+
+**完成依据：** 从 DSH/Core 运行配置生成；核实端点、区域、数据类别、保留、训练用途、子处理方和用户控制，不允许推测；Provider/endpoint/region/模型路由变化时重审；固定周期和责任人待确认；用合成标记核对实际 endpoint、数据类别、region 和网络外发，确认 Local-only
+
+<a id="od-032"></a>
+
+### OD-032 DSH 工具 capability 与副作用等级
+
+**状态：** Open：待对应决策/验证。**牵头：** DSH Adapter/Policy/安全；人选依治理授权落实。**检查点：** 冻结前：D4；验证 D6。
+
+**待决定：** 逐个实际工具映射capability、scope、目的、参数、DSH审批、side-effect class、幂等与Unknown恢复；不把Core数据授权当作工具执行批准。
+
+**依赖/联动：** [OD-005](#od-005)、[OD-023](#od-023)、[OD-028](#od-028)；定义入口：[相关规范](../security/tool-and-plugin-capability-policy.md)。关联 ADR：0002, 0011, 0015。
+
+**完成依据：** 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复；将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency
+
+<a id="od-033"></a>
+
+### OD-033 最终平台权限与发行隐私声明
+
+**状态：** Open：待对应决策/验证。**牵头：** 平台/安全/发行；人选依治理授权落实。**检查点：** 依赖锁定后；D5制定计划；D7发行前验证。
+
+**待决定：** 基于锁定依赖和实际产物核对iOS Privacy Manifest/SDK Required Reason APIs，以及macOS Hardened Runtime/entitlements/TCC用途与拒绝降级。
+
+**依赖/联动：** [OD-013](#od-013)、[OD-014](#od-014)、[OD-015](#od-015)、[OD-017](#od-017)、[OD-031](#od-031)；定义入口：[相关规范](../operations/release-security-and-privacy-gates.md)。关联 ADR：0015, 0024, 0027。
+
+**完成依据：** 对每个 SDK/Required Reason API 与真实网络行为逐版核对；最小 entitlement；逐项权限说明与功能一致，拒绝后可用能力明确；基于最终依赖锁文件和实际二进制逐版审核，不使用通用模板代替；对最终打包产物核对最小权限、用途文案和拒绝后的降级行为
+
+<a id="od-034"></a>
+
+### OD-034 诊断、审计、崩溃报告与保留
+
+**状态：** Open：待对应决策/验证。**牵头：** 隐私/运维/安全；人选依治理授权落实。**检查点：** 契约前 D4；D5制定计划；D7发行前验证。
+
+**待决定：** 区分最小审计元数据、运行日志、崩溃转储和用户诊断包的容量/期限/同意。默认本地诊断不意味着已启用telemetry或crash Provider。
+
+**依赖/联动：** [OD-027](#od-027)、[OD-031](#od-031)；定义入口：[相关规范](../operations/logging-and-diagnostics.md)。关联 ADR：0011, 0015, 0024。
+
+**完成依据：** 定义本地滚动容量、保留期、崩溃转储同意和诊断导出脱敏；是否引入 crash provider/telemetry 必须单独审批、披露和更新 Data Inventory；区分安全审计最小元数据、普通运行日志、崩溃转储和用户诊断包的期限/删除规则
+
+<a id="od-035"></a>
+
+### OD-035 安全响应、私密渠道与维护承诺
+
+**状态：** Open：待对应决策/验证。**牵头：** Founder/安全/社区/发行；人选依治理授权落实。**检查点：** D5明确责任与流程；对外接收报告及D7发行前落实。
+
+**待决定：** 指定实际收件人/事件负责人/备用维护者与通道；确定严重度、响应/披露窗口、支持版本和补丁期限。Runbook步骤不是已承诺SLA。
+
+**依赖/联动：** [OD-033](#od-033)；定义入口：[相关规范](../operations/security-incident-runbook.md)。关联 ADR：0024–0026, 0025, 0026。
+
+**完成依据：** 填入 SECURITY.md，明确私密报告渠道、值守人、披露协调和用户通知责任；结合维护者能力、修复复杂度和用户风险确定，不承诺未经确认的固定 SLA；Founder-led 维护模式下明确安全公告、补丁、撤回资源和维护者替补流程；Founder-led 治理需要指定安全报告收件人、不可用时的替代维护者、私密渠道和用户通知责任；确定漏洞严重度、协调披露、受影响版本支持期和安全补丁维护窗口
+
+<a id="od-038"></a>
+
+### OD-038 DCO 自动门禁与是否增加 CLA
+
+**状态：** Open：待对应决策/验证。**牵头：** Founder/社区；人选依治理授权落实。**检查点：** D5制定规则；接受外部代码前启用门禁。
+
+**待决定：** ADR-0026与CONTRIBUTING已要求DCO sign-off；待办仅为自动校验启用/门禁方式及是否额外增加CLA，不重新把DCO写成候选。
+
+**依赖/联动：** 无；定义入口：[相关规范](../../CONTRIBUTING.md)。关联 ADR：0025, 0026。
+
+**完成依据：** 保持DCO sign-off现行要求；为自动校验记录工具、启用证据和必需检查配置；若引入CLA，另附Founder决定及贡献流程更新。
+
+<a id="od-039"></a>
+
+### OD-039 文档许可
+
+**状态：** Open：待对应决策/验证。**牵头：** Founder/许可治理；人选依治理授权落实。**检查点：** 文档明确另行授权前 D5。
+
+**待决定：** 软件Apache-2.0已确认；文档是否另用CC BY 4.0仍待决定，不能把提议当作已生效许可。
+
+**依赖/联动：** 无；定义入口：[相关规范](../decisions/0026-open-source-licensing-and-assets.md)。关联 ADR：0026。
+
+**完成依据：** 是否将文档与软件分开授权
+
+<a id="od-040"></a>
+
+### OD-040 品牌、官方资源托管与 UGC 治理
+
+**状态：** Deferred：范围提案触发后评审。**牵头：** Founder/社区/资产；人选依治理授权落实。**检查点：** 触发后：官方托管上线前。
+
+**待决定：** 分别决定品牌规则、是否官方托管、版权证据、举报/下架/申诉与审核能力、响应责任和成本；客户端本地导入不隐含官方市场已存在。
+
+**依赖/联动：** [OD-012](#od-012)、[OD-035](#od-035)、[OD-039](#od-039)；定义入口：[相关规范](../community/operations.md)。关联 ADR：0025–0027, 0027。
+
+**完成依据：** 品牌政策、版权投诉和运营责任；举报、下架、申诉、未成年人保护；先完成权利审核、举报、申诉、下架、维护责任和存储成本模型
+
+## 原记录迁移索引
+
+以下保留原事项标题到唯一 OD 的映射，便于检查没有遗漏；旧行不再独立维护状态或默认值。序号只标识整理前行次，不作为新决策 ID。
+
+| 原序号 | 原事项 | 现决策组 |
+|---|---|---|
+| 01 | 最低 macOS 版本与 Intel 支持期限 | [OD-013](#od-013) |
+| 02 | 最低 iOS 版本与设备矩阵 | [OD-013](#od-013) |
+| 03 | Live2D iOS Native/Metal 或 Web | [OD-015](#od-015) |
+| 04 | macOS Electron + Swift helper 或逐步 SwiftUI | [OD-014](#od-014) |
+| 05 | OpenAPI Generator 与 Swift SDK 方案 | [OD-020](#od-020) |
+| 06 | WebSocket 消息格式、流控和消息上限 | [OD-023](#od-023) |
+| 07 | 配对码、证书固定、密钥轮换 | [OD-028](#od-028) |
+| 08 | 局域网外连接 | [OD-018](#od-018) |
+| 09 | iPhone 缓存内容与加密 | [OD-029](#od-029) |
+| 10 | SQLite 复合外键和生产迁移 | [OD-025](#od-025) |
+| 11 | Core 运行时打包与自动更新 | [OD-016](#od-016) |
+| 12 | APNs 是否需要轻量通知服务 | [OD-017](#od-017) |
+| 13 | 备份加密和密钥恢复 | [OD-030](#od-030) |
+| 14 | 文档许可 CC BY 4.0 | [OD-039](#od-039) |
+| 15 | DCO 或 CLA | [OD-038](#od-038) |
+| 16 | 商标和官方资源托管 | [OD-040](#od-040) |
+| 17 | 社区 UGC 资源审核机制 | [OD-040](#od-040) |
+| 18 | 性能门槛 | [OD-019](#od-019) |
+| 19 | 云端 Core / Relay | [OD-018](#od-018) |
+| 20 | Core Persona 自动演化默认策略 | [OD-001](#od-001) |
+| 21 | 记忆候选自动晋升策略 | [OD-002](#od-002) |
+| 22 | 关系维度与用户可见形式 | [OD-003](#od-003) |
+| 23 | Emotion 维度与衰减模型 | [OD-004](#od-004) |
+| 24 | Goal 与 Shared Commitment 语义 | [OD-005](#od-005) |
+| 25 | Context Snapshot 优先级与预算策略 | [OD-006](#od-006) |
+| 26 | 感知观察源的默认授权粒度 | [OD-007](#od-007) |
+| 27 | 敏感 App/窗口清单与 unknown 处理 | [OD-007](#od-007) |
+| 28 | Observation 原始媒体与摘要保留期限 | [OD-007](#od-007) |
+| 29 | L3 粗粒度输入活动统计 | [OD-008](#od-008) |
+| 30 | 系统音频感知 | [OD-008](#od-008) |
+| 31 | Proactive 默认频率、冷却与每日预算 | [OD-009](#od-009) |
+| 32 | 用户提醒是否可覆盖 DND | [OD-009](#od-009) |
+| 33 | 忽略/拒绝反馈的频率调整策略 | [OD-009](#od-009) |
+| 34 | Proactive 通知与锁屏隐私默认值 | [OD-009](#od-009) |
+| 35 | Observation 到 Trigger 的自动映射规则 | [OD-009](#od-009) |
+| 36 | Avatar 表现通道并发与抢占优先级 | [OD-010](#od-010) |
+| 37 | Persona/Emotion 到 Avatar 的表现调制范围 | [OD-010](#od-010) |
+| 38 | 多套衣装的资源组织方式 | [OD-011](#od-011) |
+| 39 | Avatar Presentation Profile 数量 | [OD-010](#od-010) |
+| 40 | 自动换装策略 | [OD-010](#od-010) |
+| 41 | Avatar 动作强度和默认互动偏好 | [OD-010](#od-010) |
+| 42 | 静态立绘/头像资源规格 | [OD-010](#od-010) |
+| 43 | iPhone Live2D 后台与低功耗策略 | [OD-015](#od-015) |
+| 44 | Live2D Renderer 技术栈与 Cubism SDK 版本 | [OD-011](#od-011) |
+| 45 | Avatar 资源 manifest JSON Schema | [OD-012](#od-012) |
+| 46 | 资源包签名/信任与更新回滚 | [OD-012](#od-012) |
+| 47 | 社区资源目录是否托管 | [OD-040](#od-040) |
+| 48 | 公开版 Live2D 模型来源 | [OD-012](#od-012) |
+| 49 | API 幂等记录保留期与结果快照 | [OD-022](#od-022) |
+| 50 | 列表 API 分页参数与 cursor TTL | [OD-022](#od-022) |
+| 51 | API If-Match 与 Idempotency-Key 的执行顺序 | [OD-022](#od-022) |
+| 52 | IPC sender identity 与 transport | [OD-024](#od-024) |
+| 53 | Command envelope 条件必填字段 | [OD-023](#od-023) |
+| 54 | Event payload schema approval | [OD-023](#od-023) |
+| 55 | 生产数据库 baseline 与 migration 序列 | [OD-025](#od-025) |
+| 56 | iPhone 缓存加密与丢失设备清理 | [OD-029](#od-029) |
+| 57 | 备份加密、RPO/RTO 和恢复目标 | [OD-030](#od-030) |
+| 58 | 日志/诊断保留期限和容量上限 | [OD-034](#od-034) |
+| 59 | SQLite baseline schema version 与最低运行时 | [OD-025](#od-025) |
+| 60 | Core 与 device-sync schema canonicalization | [OD-025](#od-025) |
+| 61 | Event Inbox 唯一物理模型 | [OD-025](#od-025) |
+| 62 | Event Outbox envelope persistence | [OD-025](#od-025) |
+| 63 | Tombstone watermark 与 consumer acknowledgements | [OD-027](#od-027) |
+| 64 | Snapshot manifest 与 iOS cache generation | [OD-026](#od-026) |
+| 65 | iPhone cache encryption/key destruction | [OD-029](#od-029) |
+| 66 | Offline command eligibility | [OD-026](#od-026) |
+| 67 | MediaArtifact/AssetFile 物理元数据 | [OD-012](#od-012) |
+| 68 | Retention classes 与 tombstone horizon | [OD-027](#od-027) |
+| 69 | Restore 时无法取得最新 tombstone 水位 | [OD-027](#od-027) |
+| 70 | Production migration supported-from versions | [OD-025](#od-025) |
+| 71 | Provider Processing Register 的实际接收方与数据条款 | [OD-031](#od-031) |
+| 72 | DSH 工具 capability ID 与 side-effect class | [OD-032](#od-032) |
+| 73 | Electron CSP/preload 与进程隔离基线 | [OD-024](#od-024) |
+| 74 | macOS/iOS 本地数据加密范围 | [OD-029](#od-029) |
+| 75 | 备份加密格式与跨设备恢复密钥 | [OD-030](#od-030) |
+| 76 | RPO/RTO 与备份频率/保留窗口 | [OD-030](#od-030) |
+| 77 | 安全响应联系人、严重度与响应时限 | [OD-035](#od-035) |
+| 78 | 安全公告协调披露窗口 | [OD-035](#od-035) |
+| 79 | iOS Privacy Manifest / SDK privacy manifest 实际清单 | [OD-033](#od-033) |
+| 80 | macOS entitlements/TCC purpose strings | [OD-033](#od-033) |
+| 81 | 诊断/崩溃报告默认策略与保留期限 | [OD-034](#od-034) |
+| 82 | 社区安全报告响应能力 | [OD-035](#od-035) |
+| 83 | Security incident commander 与备用响应人 | [OD-035](#od-035) |
+| 84 | Security disclosure / patch response policy | [OD-035](#od-035) |
+| 85 | Provider data processing register review cadence | [OD-031](#od-031) |
+| 86 | 发行时 Provider 实际流量核验方式 | [OD-031](#od-031) |
+| 87 | DSH Tool capability mapping | [OD-032](#od-032) |
+| 88 | 安全日志与审计保留分类 | [OD-034](#od-034) |
+| 89 | iOS Privacy Manifest 与第三方 SDK Required Reason API 清单 | [OD-033](#od-033) |
+| 90 | macOS Hardened Runtime / Entitlements / TCC 权限清单 | [OD-033](#od-033) |
+
+## 决策关闭记录模板
+
+| 字段 | 必填内容 |
+|---|---|
+| OD-ID 与关闭范围 | 明确本次关闭的是哪些子项，未关闭部分继续 Open |
+| 最终选择/未采纳候选 | 写出理由；记录仍需技术验证的假设 |
+| 决策人/授权/日期 | 可核对的 Founder 或授权负责人记录 |
+| 证据 | 产品评审、原型或测试报告链接；只记录实际存在证据 |
+| 联动文档 | ADR、Catalog/Spec、UI、API/IPC/Event、DB、运维和验收受影响项 |
+| 状态 | 决策 Approved 与技术 Validated/契约 Frozen 分开，引用[冻结矩阵](contract-freeze-and-readiness-matrix.md) |

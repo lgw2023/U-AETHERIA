@@ -9,12 +9,14 @@
 
 ## 2. Command / Event / Receipt
 
-- Command：请求执行某个动作；带 command_id/request_id、command_type、schema_version、issued_at、expires_at、correlation_id、causation_id、principal/context 和 payload。
-- Event：已经提交的领域事实；带 event_id、event_type、schema_version、occurred_at、received_at、source、scope、payload 和 payload hash。
+- Command：请求执行某个动作。当前 [Command Envelope](command-envelope.schema.json) 必需字段为 request_id、command_type、schema_version、source、requested_at、payload；source 是含 principal_id/instance_id 的对象。owner_id、character_id、turn_id、correlation_id、expires_at、permission_version、idempotency_key 为当前可选字段，是否按命令必需须由注册表和校验规则补齐。
+- Event：领域提交或来源报告的事实；字段以 [Event Envelope](event-envelope.schema.json) 为准。scope 是授权概念，由 owner/character/actor 与事件类型规则表达，当前没有名为 scope 的通用 envelope 字段。
 - Receipt：执行方报告 accepted/started/completed/rejected/failed/cancelled/unknown/unsupported 等实际阶段。
 - Operation：跨越异步阶段的可查询执行记录；状态以权威执行方为准。
 
 不能将 Command Accepted 伪装成 Event Completed，也不能把 Renderer/Provider 的 accepted receipt 当作真实显示/采集完成。
+
+文档中的 command_id 是领域动作标识，不能擅自添加到 `additionalProperties: false` 的 Command Envelope；当前统一请求身份使用 request_id。issued_at 的当前字段名为 requested_at。causation_id、policy_version、generation、command payload hash 等扩展须先定义明确承载位置和兼容策略，统一由 [OD-023](../implementation/open-decisions.md#od-023) 收敛。
 
 ## 3. Security context
 
@@ -30,17 +32,17 @@ IPC receiver 必须验证：
 
 ## 4. Idempotency and replay
 
-命令必须包含 command_id 或 idempotency_key。重放策略在 registry 中声明：
+当前 envelope 必须包含稳定 request_id；需要可重试副作用的命令还须落实幂等身份与账本，不能用链路追踪替代幂等。重放策略由 registry 声明；现有条目均为 idempotent，以下其他值是后续能力提案：
 - idempotent：同 ID 同 payload 返回原 operation；
 - reject_replay：超过 nonce/expiry 窗口拒绝；
 - query_only：只允许查询既有 operation，不允许重新执行；
 - never_replay：不可自动重放的副作用命令。
 
-同一 command_id 不同 payload hash 是 protocol_conflict。传输重连不得改变 command identity。未知副作用必须查询原 operation。
+同一请求/幂等身份对应不同规范化 payload 时拒绝为 protocol/idempotency conflict；错误码和摘要承载方式仍待冻结。传输重连不得改变逻辑请求身份。未知副作用必须查询原 operation。
 
 ## 5. Version and expiry
 
-涉及授权、资源绑定、上下文、播放或异步采集的命令必须携带对应 permission_version/policy_version/generation/expires_at。Receiver 在接收时和执行副作用前都检查。版本过期返回 stale_permission、stale_policy 或 stale_generation；不得把旧命令自动 rebased 到新状态。
+涉及授权、资源绑定、上下文、播放或异步采集的命令必须验证相应 permission_version/policy_version/generation/expires_at。哪些值放 envelope、payload 或已认证上下文，按当前 Schema 与命令映射分别定义，不能把领域字段全塞入 envelope。Receiver 在接收时和执行副作用前都检查；不得把旧命令自动 rebase 到新状态。stale_permission/stale_policy/stale_generation 是待统一的错误语义。
 
 ## 6. Payload design
 
@@ -48,7 +50,7 @@ Payload 只包含执行所需最小字段，不包含完整 Memory/Persona/Relat
 
 ## 7. Error and receipt fields
 
-Receipt 建议包含 command_id、operation_id、receiver_id、status、accepted_at、started_at、completed_at、error_code、retryable、generation、policy_version 和 result_ref。错误 message 不包含私人内容、凭据或堆栈。
+Receipt 建议关联 request_id、领域动作 ID（如有）、operation_id、receiver_id、status、阶段时间、error_code、retryable、相应 generation/policy_version 和 result_ref。Receipt Schema 尚未统一，不能据此声称所有命令已有这些返回字段。错误 message 不包含私人内容、凭据或堆栈。
 
 ## 8. Registry freeze checklist
 

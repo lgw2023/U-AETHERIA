@@ -32,15 +32,15 @@ macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以�
 
 ## M1：角色认知
 
-Identity、Personality、Memory、Relationship、Emotion、Goal、Commitment；先文字交互和模拟事件，再接真实 DSH。
+先落实P0所需Identity、Conversation、Memory和上下文边界。Personality、Relationship、Emotion、Goal、Commitment按Catalog和OD-001/005批准的范围分批加入；模块在架构上存在不代表全部进入P0。先文字交互和模拟事件，再接真实DSH。
 
 ## M2：macOS 桌面表现与感知
 
-Live2D Renderer、语义动作、衣装资源管理、Voice Provider、macOS 前台/窗口感知、权限撤回和主动行为。
+Live2D Renderer、语义动作、衣装资源管理、macOS 前台/窗口感知、权限撤回和主动行为。Voice Provider 属 VOI-001（P1 Proposed），获批后单列交付，不阻断P0文字/视觉闭环。
 
 ## M3：iPhone 客户端
 
-配对、角色列表、对话、前台 Live2D、语音、记忆/关系浏览、离线缓存和草稿、通知、App Store 隐私要求。
+配对、角色列表、文字对话、前台 Live2D、获准记忆浏览、离线缓存和草稿、App Store 隐私要求。语音、关系面板、iOS主动分享按各Feature优先级交付；APNs及发送服务按OD-017决定。
 
 ## M4：主动行为与设备同步
 

@@ -14,7 +14,7 @@ Perception Observation、ScheduledTask、Commitment、用户主动偏好、近�
 8. 按实际显示/播放回执记录结果。
 
 ## 输出
-silent、visual_only、text、voice、reminder。主动决策和主动送达分开记录。失败、过期、用户忽略不应自动增加关系分。
+silent、visual_only、text、voice，以及用户已设定 reminder 的投递计划。Reminder 表示时间任务类别，仍需选择实际文字、通知或语音渠道；Silent 不创建用户可见通知。主动决策和主动送达分开记录。失败、过期、用户忽略或拒绝本身均不构成关系增减证据。
 
 
 ## 领域契约

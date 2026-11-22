@@ -39,7 +39,7 @@ Core 必须执行硬门槛：Owner/Character/Actor 正确、来源可访问、�
 | 两条来源矛盾 | 保留双方证据，标记 unresolved；必要时询问用户 |
 | 主体不明确 | 保持候选，不归属给 Owner |
 | Reflection 与 Fact 冲突 | 明确事实优先；Reflection 降级/失效 |
-| 来源被遗忘/撤权 | 候选和依赖项失效，重新验证 |
+| 来源被遗忘或该用途授权撤回 | 相关候选和依赖项失效，重新验证；历史保留与后续用途分别判断 |
 | 同事件重复提取 | 幂等去重，不重复晋升 |
 
 ## 5. 检索流程
@@ -62,7 +62,7 @@ Core 必须执行硬门槛：Owner/Character/Actor 正确、来源可访问、�
 
 ## 6. 记忆的生命周期与用户控制
 
-Recent/summary/Fact/Reflection/Model 的认知用途、Experience/Evidence/Candidate/MemoryItem 的领域对象，以及 Forget/Delete 状态机，统一见 [Memory Domain Model](memory-domain-model.md) 和 [Experience/Memory Lifecycle](../specifications/experience-memory-lifecycle.md)。
+Recent/Summary/Fact/Reflection/Model 的认知用途、Experience/Evidence/Candidate/MemoryItem 的领域对象，以及 Forget/Delete 状态机，统一见 [Memory Domain Model](memory-domain-model.md) 和 [Experience/Memory Lifecycle](../specifications/experience-memory-lifecycle.md)。已提交 Summary 的版本/纠正记录不能当成临时摘要缓存随意丢弃重建。
 
 用户可查看证据、纠正、忘记、删除、导出和调整自动记忆偏好。用户明确要求记住不意味着可忽略敏感类别、权限或法定保留要求；需遵循产品授权策略。
 

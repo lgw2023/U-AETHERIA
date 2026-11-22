@@ -22,7 +22,7 @@
 | Boundaries/Permissions | 本轮可用能力、内容边界和同意状态 | Policy/Consent |
 | Environment Context | 当前授权观察的最小摘要 | Perception Projection |
 
-不是每个区块每轮都必须存在。没有相关信息时应省略，不生成虚构默认事实。
+不是每个区块每轮都必须存在。没有相关信息时应省略，不生成虚构默认事实。Persona 的字段锁定是写入约束，不是可见性约束；锁定字段仍按当前授权、有效期和 scope 参与上下文组装。
 
 ## 3. 构建顺序
 

@@ -18,7 +18,7 @@ Pairing challenge, device public keys, refresh credentials, active sessions, own
 | Revoked device reconnects | Server-side pairing/session revocation checked on every request |
 | Client cursor rolled back | Detect stale cursor; require resync; deletion watermarks remain authoritative |
 | Malicious LAN peer impersonates Mac | Authenticated TLS and host identity verification; mDNS is discovery only |
-| Cached data remains after revocation | Define cache scope, remote revoke state and next-open wipe behavior; test offline revocation limits |
+| Cached data remains after revocation | Host blocks subsequent access immediately; client blocks protected cache access and cleans up when it learns revocation through an authenticated response; report offline cleanup separately |
 | Cross-owner resource enumeration | Authorize owner/character scope before existence checks |
 
 ## Open technical questions
@@ -28,6 +28,6 @@ Pairing challenge, device public keys, refresh credentials, active sessions, own
 - Pairing code entropy and retry thresholds.
 - Secure Enclave/Keychain usage and device migration.
 - How to revoke a lost iPhone when it is offline.
-- Whether iPhone caches are encrypted at rest and how cache keys are destroyed.
+- iPhone cache encryption scope and how cache keys are destroyed ([OD-029](../implementation/open-decisions.md#od-029)); revocation discovery and offline handling follow [OD-028](../implementation/open-decisions.md#od-028).
 
 Do not publish a production pairing implementation until these questions are reviewed and tested.

@@ -15,7 +15,7 @@
 - Owner：本地数据所有者。
 - Character：用户创建的稳定陪伴角色。
 - Actor：参与对话/经历的主体，可表示 Owner、Character 或其他参与者。
-- Character Identity：稳定 ID、显示名、称呼、语言、简介和初始设定。
+- Character Identity：稳定 ID 与显示名/简介等基本资料；初始 Persona 和表现资源是独立关联对象，不把整个人格或模型资源当作身份键。
 - Character Presentation：模型、衣装、立绘、声音等可替换资源绑定。
 - Character State：人格版本、记忆、关系、目标和经历等领域状态。
 
@@ -23,7 +23,7 @@
 
 Create → Identity Setup → Initial Persona → Boundary Setup → Optional Asset Selection → Save → Character Home。
 
-编辑采用 expected_version；复制时明确区分 Character Card 与个人副本。默认只复制身份/用户选定的人设初始设定，不复制私人经历、关系、承诺、权限、设备配对和 Provider 凭据。归档停止主动行为和新回合，但按用户选择保留可恢复数据。
+编辑校验当前领域版本；复制必须生成新 character_id，并明确区分 Character Card 与个人副本。默认只复制基本资料/用户选定的人设初始设定，不复制私人经历、关系、承诺、权限、设备配对和 Provider 凭据。归档停止主动行为和新回合，但按用户选择保留可恢复数据；恢复沿用原身份、重新验证当前权限，不补发过期任务。
 
 ## 4. 数据与权威
 
@@ -33,9 +33,9 @@ Core Identity Service 是 Character/Actor 的唯一写入者。稳定键为 owne
 
 - POST /characters：创建角色。
 - GET /characters：列出当前 Owner 可访问角色。
-- GET/PATCH /characters/{character_id}：读取/编辑角色资料，修改携带 expected_version 和幂等键。
+- GET/PATCH /characters/{character_id}：读取/编辑角色资料；当前 PATCH 用 If-Match 表达版本前置条件，并携带幂等键/请求追踪 header，body 只定义 display_name/description。领域 expected_version 与 HTTP If-Match/响应版本的映射仍需契约收敛，不能假定 body 已有 expected_version。
 - 事件：identity.character.created、identity.character.updated。
-- 复制、归档/恢复若未在 OpenAPI 中定义，当前按 Core Use Case/IPC 待补，不得假定已有公共端点。
+- 复制、归档/恢复尚未在 OpenAPI/Command Registry 中定义；产品流程保留，接口与回执属于明确待补项，不得假定已有公共端点或 IPC 命令。
 
 ## 6. 状态
 

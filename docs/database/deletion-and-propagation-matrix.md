@@ -44,13 +44,15 @@ Requested → Authorized → Tombstone Committed → New Reads Blocked → Deriv
 - Tombstone Committed 后，新检索/Context 必须先过滤。
 - 旧索引可以异步物理清理，但不能继续提供结果。
 - DSH 旧 session 不能成为权威；轮换/清理失败时不得把旧上下文注入新回合。
-- 离线 iPhone 未收到 tombstone 前，Host 不再授权它在线读取；本地离线缓存风险需在 Pairing/Cache policy 中明确。
+- iPhone 重连时先同步/应用所需 tombstone，再开放受影响的私有投影；不能为了阻止旧内容读取而同时阻断清理通知通道。本地离线缓存有效期与撤销行为由 Pairing/Cache policy 定义。
 - 备份不能在恢复时覆盖较新的 tombstone watermark。
 - 删除/遗忘完成状态必须定义 required consumers；可选设备离线时可标记 partial/pending，而不是假报所有副本完成。
 
 ## 4. Operation and receipts
 
 DeletionOperation 建议记录 operation_id、owner_id、target_type/id、scope、requested_by、expected_version、tombstone_id、policy_version、required_consumers、completed_consumers、failed_consumers、backup_watermark、status、created_at、completed_at。
+
+这是领域操作模型。当前 OpenAPI Operation 只有总体 status、结果引用和时间等基础字段，尚无完整 required_consumers/逐阶段回执；Partial Failure、Cleanup Pending 不得直接当作当前 HTTP status，映射缺口见 [OD-021](../implementation/open-decisions.md#od-021)。
 
 每个消费者 receipt 记录 consumer_id、target_ref、watermark/version、status、processed_at、error_code。不得在普通日志写被删除的正文或摘要。
 
@@ -60,7 +62,7 @@ DeletionOperation 建议记录 operation_id、owner_id、target_type/id、scope�
 2. Core 在同一事务写入已接受目标的 tombstone、一个 operation 和相应 Outbox。已授权的同幂等键、同一规范化目标集合返回原操作，顺序变化不影响集合身份。同键改选其他目标返回冲突。
 3. 提交后拒绝目标的新读取，撤下消息与证据投影，停止关联回放，作废可能继续使用目标的回合和上下文代次。用剩余合规上下文开启新回合。外部工具状态继续对账。
 4. 各消费者按同一 operation 重试清理，覆盖历史与近期窗口、搜索索引、依赖记忆、关联录音、DSH 投影及已配对缓存。共享媒体先解除该消息引用，剩余有效引用都清除后再回收资产。离线设备等待同步确认，外部接收方按可核实的处理状态报告。
-5. 旧档身份经导入映射确认后可参与同一流程。身份无法对齐的记录进入迁移隔离预览。是否提供仅删除隔离归档项的操作及其回执，见 [待决事项](../implementation/open-decisions.md)。
+5. 旧档身份经导入映射确认后可参与同一流程。身份无法对齐的记录进入迁移隔离预览。是否提供仅删除隔离归档项的操作及其回执，见 [OD-021](../implementation/open-decisions.md#od-021)；批次/版本/幂等约束见 [OD-022](../implementation/open-decisions.md#od-022)，iPhone 发起与离线资格见 [OD-026](../implementation/open-decisions.md#od-026)。
 
 对应 [E2E-T22 和 T23](../quality/end-to-end-acceptance-matrix.md#neko-定制衍生用例)。
 

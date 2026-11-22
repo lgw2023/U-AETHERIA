@@ -31,11 +31,11 @@ User Reminder、Shared Commitment Due、Goal Review、Proactive Cooldown、Syste
 
 ## 5. 状态与幂等
 
-Scheduled → Claimed → Running → Completed / Cancelled / Expired / Failed / Unknown。claim 必须原子化；同一 task_id/idempotency_key 只能产生一次有效投递。外部工具执行与提醒投递分别管理状态。
+Scheduled → Claimed → Running → Completed / Cancelled / Expired / Failed / Unknown。claim 必须原子化；task_id/idempotency_key 标识一次到期任务实例，其重试只能产生一次有效投递。周期规则与每次 occurrence 的身份分开，下一次正常到期不能复用上一实例的幂等键。外部工具执行与提醒投递分别管理状态。
 
 ## 6. 时钟变化
 
-时区旅行、DST 和系统时钟跳变不得静默改变已确认的绝对时间。对本地日历重复规则，按保存的 IANA timezone 重新计算。若本地时间出现歧义或不存在，采用用户已选择的策略；没有策略时需要询问或使用明确的保守默认，并记录结果。
+时区旅行、DST 和系统时钟跳变不得静默改变已确认的绝对时间。对本地日历重复规则，按保存的 IANA timezone 重新计算。若本地时间出现歧义或不存在，采用用户已选择或明确批准的策略；没有策略时保留待确认，不在实现中另设未登记的默认行为。
 
 ## 7. 验收
 

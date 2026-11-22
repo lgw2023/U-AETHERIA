@@ -1,5 +1,7 @@
 # ADR 证据索引
 
+**历史材料定位：** 本目录原始快照保留来源项目与当时假设，不是 U-AETHERIA 当前产品承诺或生产契约。平台范围、功能优先级和字段定义分别以当前 ADR、Feature Catalog 与对应机器契约为准。历史 N.E.K.O/DSH 的测试记录不能转换为 U-AETHERIA 已实现或已验证状态。冲突处理见[文档协同规范](../implementation/documentation-coordination.md)。
+
 | 材料 | 来源 |
 | --- | --- |
 | [原始技术设计](original-design.md) | 2026-11-20 的《仓库功能总结》HTML 导出，正文转存为 Markdown。 |

@@ -31,7 +31,7 @@
 
 ## 3. Design Tokens
 
-颜色、字体、间距、圆角、阴影、层级和动效使用语义 Token。Token 命名不得绑定某一页面。代码侧 Token 导出格式和 Figma Variables 同步方式在 M0 工程骨架阶段确定。
+颜色、字体、间距、圆角、阴影、层级和动效使用语义 Token。Token 命名不得绑定某一页面。代码侧 Token 导出格式和 Figma Variables 同步方式在进入 D7 的 M0 工程骨架阶段确定；当前 D0–D5 先完成定义与交付关系，见 [文档路线图](../implementation/documentation-roadmap.md)。
 
 ## 4. Handoff
 
@@ -47,4 +47,4 @@
 
 ## 5. 评审门槛
 
-Approved 之前完成：产品流程评审、平台交互评审、无障碍检查、权限/隐私文案检查和开发可行性评审。视觉稿通过不代表功能验收通过。
+Approved 之前完成：产品流程评审、平台交互评审、无障碍检查、权限/隐私文案检查和开发可行性评审。视觉稿通过不代表功能验收通过。Figma 的设计状态只适用于该设计产物，不替代 API/数据库的契约状态或测试结果；跨产物状态与变更联动遵循 [文档协同规则](../implementation/documentation-coordination.md)。

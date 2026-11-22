@@ -2,7 +2,9 @@
 
 ## Pipeline
 
-Conversation/authorized Perception → Evidence → Extractor → Evaluator → Candidate → Core Validation → Memory Store → Reflection Candidate → Persona Evolution.
+Conversation/authorized Perception → Experience/Evidence → Extraction Candidate → Evaluation/Core Validation → MemoryItem → Retrieval Projection。
+
+有效 Memory/Experience 可另行触发 Reflection Candidate，再交 Personality/Relationship/Goal 各自校验；这不是每条记忆都必须触发的人格更新步骤。
 
 ## 证据规则
 
@@ -14,7 +16,7 @@ Conversation/authorized Perception → Evidence → Extractor → Evaluator → 
 
 ## 遗忘
 
-Forget 操作生成 tombstone，标记源记录、依赖 summary/reflection、全文/向量索引、缓存和 DSH context generation。每个阶段有 receipt；未完成阶段不能显示 fully forgotten。删除与保留最小审计证明的规则需按 ADR-0011 确定。
+Forget 操作生成 tombstone，使所选认知及相关来源不再用于提取/召回，失效依赖的 Summary/Reflection、全文/向量索引、缓存和 DSH context generation。保留原始对话供历史查看与允许再次提取是不同用途；是否删除源文件由 Delete Source 决定。每个清理阶段有 receipt；未完成阶段不能显示 fully forgotten。已提交 Summary/Reflection 的版本/纠正记录按数据生命周期处理，不与可直接重建的摘要缓存混为一类。
 
 
 ## 详细领域契约

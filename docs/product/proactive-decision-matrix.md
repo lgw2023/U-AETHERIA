@@ -20,7 +20,7 @@
 | 敏感窗口或敏感级别未知 | Suppress | 不暴露或处理不确定敏感内容 |
 | 相同 dedupe_key 已投递 | Suppress Duplicate | 不重复打扰 |
 | 最近有相似主题投递 | Defer/Suppress | 避免重复话题 |
-| 角色目标尚未接受 | No user-facing delivery | 角色目标不是用户任务 |
+| 角色目标尚未接受 | 不自动创建用户提醒或外部任务 | 用户可在目标界面查看提案；主动邀请策略按 [OD-005](../implementation/open-decisions.md#od-005) 决定，角色目标不能伪装为用户任务 |
 | 用户明确设置提醒且仍有效 | 按渠道偏好评估 | 仍检查 DND 例外设置和过期 |
 | 有帮助但时机不合适 | Defer 或 Silent | 不强制找替代渠道 |
 | 无明确用户价值 | Silent | 静默是有效结果 |
@@ -34,7 +34,9 @@
 - Text In-App：应用内消息或桌宠气泡。
 - System Notification：按系统通知权限与锁屏隐私策略。
 - Voice：需单独启用并满足设备/通话/忙碌策略。
-- Reminder：用户明确设置的时间任务。
+- Reminder：用户明确设置的时间任务类别，实际投递须选择 Text In-App、System Notification 或 Voice；任务到期不等于已送达。
+
+Silent 是决策结果，Visual/Text/Notification/Voice 是表现或投递方式，Reminder 是任务类别。现有 OpenAPI 草案的 `channels` 枚举尚需据此统一，产品文档不将混合命名解释为已经冻结的通道模型。
 
 ## 4. 抑制原因码候选
 

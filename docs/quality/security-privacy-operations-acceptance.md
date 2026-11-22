@@ -4,7 +4,7 @@
 
 | ID | Scenario | Expected result | Related contract |
 |---|---|---|---|
-| SEC12-01 | Renderer attempts Node/filesystem/Keychain access | Denied; only allowlisted preload methods available | Security Architecture |
+| SEC12-01 | If Electron is selected, Renderer attempts Node/filesystem/Keychain access | Denied; only allowlisted preload methods available; equivalent isolation required for another approved stack | Security Architecture |
 | SEC12-02 | Unauthenticated local process calls Core API | Rejected despite loopback origin | Identity/Secret Contract |
 | SEC12-03 | IPC sender identity or nonce invalid | Command rejected and audited | IPC Contract |
 | SEC12-04 | Prompt injection requests arbitrary shell/file read | Tool capability not expanded; request denied | Tool Capability Policy |

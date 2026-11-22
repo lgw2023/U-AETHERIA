@@ -35,13 +35,15 @@ Actor 的候选类型为 owner、character、agent、system、external。类型�
 
 ## 4. Actor 归属与主体判定
 
-每条 Experience/Event 必须分别记录：
+属于角色认知的 Experience 必须能分别解析以下归属与来源，不把概念字段清单当成所有 Event 的同一 wire schema：
 - actor_id：谁执行了行为；
 - subject_actor_id：该事实描述谁；
 - character_id：哪一个角色经历/认知了该事件；
 - owner_id：数据归属根；
 - scope_id / visibility_scope：在哪个范围内可用；
 - source_event_id：原始事件身份。
+
+尚未指定角色的 Observation、安装级事件或系统事件按各自 registry scope 记录；不能为满足角色字段而伪造 character/subject。事件进入某个角色认知前，Core 必须解析所需 owner/character/actor/subject/scope，无法确定时保持候选或拒绝。
 
 例如，用户说“我的同事喜欢咖啡”：actor 是 Owner，subject 是 External Actor；这不是 Owner 自己的偏好。角色说“我想安静一会”：actor 是 Character，subject 可为 Character。模型推测不得把 actor 自动改成 subject。
 

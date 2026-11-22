@@ -5,6 +5,7 @@ Thank you for considering a contribution. U-AETHERIA is founder-led; contributio
 ## Before starting
 
 - Read README.md and the relevant ADRs.
+- For documentation changes, follow [Documentation Coordination](docs/implementation/documentation-coordination.md): update the defining source and affected product, UI, contract and acceptance references together. Keep unresolved choices in the OD register; merging a document does not approve its proposed defaults.
 - Read CODE_OF_CONDUCT.md and SECURITY.md.
 - For cross-module changes, API changes, schema changes, permissions or sync semantics, open a discussion/design proposal before implementing.
 - Do not include personal conversation data, screenshots, recordings, API keys, private character assets or machine-specific paths.

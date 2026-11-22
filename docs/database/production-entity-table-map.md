@@ -11,7 +11,7 @@
 
 - **Authoritative Core**：Mac SQLite 中唯一权威业务记录。
 - **Operational Core**：幂等、Operation、Outbox/Inbox、审计等可靠执行基础设施。
-- **Derived**：可重建的 FTS、Embedding、摘要、索引和缓存。
+- **Derived**：可重建的 FTS、Embedding、摘要缓存、索引和上下文投影；不包括已提交的 Summary MemoryItem 版本。
 - **Device Cache**：iPhone 的最小缓存和待提交草稿，不是第二权威。
 - **File Resource**：数据库只存 asset ID、相对路径、hash、许可和 scope；大文件独立存储。
 - **External Runtime**：由 DSH/OS/Provider 管理，Core 只保存关联 ID、回执或最小必要产品记录。

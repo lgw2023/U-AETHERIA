@@ -2,7 +2,7 @@
 
 | Component | 状态 | 检查内容 |
 |---|---|---|
-| Desktop Shell | ready/degraded | Main、窗口、IPC |
+| Desktop Shell | ready/degraded | Host supervisor、窗口、IPC（Electron 候选中含 Main）|
 | Companion Core | ready/degraded/offline | API、数据库、任务队列 |
 | SQLite | ready/readonly/error | schema、WAL、foreign_key_check |
 | DSH | running/ready/model_unconfigured/error | profile、SDK、模型和工具 |

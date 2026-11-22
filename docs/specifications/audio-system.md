@@ -1,6 +1,6 @@
 # 音频系统规格
 
-**状态：Proposed；ASR/TTS Provider、录音保留和端侧处理策略待 Spike 验证。**
+**状态：VOI-001 / P1 Proposed；ASR/TTS Provider、录音保留和端侧处理策略待后续验证。** 音频及其口型协作不是 P0 文字/Avatar 成功的前提，优先级以 [Feature Catalog](../product/feature-catalog.md) 为准。
 
 ## 1. 子系统
 

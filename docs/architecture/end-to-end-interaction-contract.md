@@ -11,7 +11,7 @@
 3. DSH 是 Agent 执行运行时；它输出生成结果、工具状态和候选，不拥有角色记忆/人格/关系。
 4. Perception 只提交经过授权的最小 Observation；Observation 不自动成为 Memory 或主动消息。
 5. Avatar Renderer 只消费语义表现意图与资源能力；表现回执不修改人格/关系。
-6. Event 是已发生事实；Command 是执行请求；Projection 是只读视图；Receipt 是执行方报告结果。
+6. Domain Event 是已提交事实；Observation/Receipt 记录来源报告，仍需验证。Command 是执行请求；Projection 是只读视图；Receipt 不自动证明用户已读或所有阶段成功。
 7. 每条跨模块流程必须携带足够的 correlation、scope、version、expiry 和 idempotency 信息。
 8. 任何流程可在明确节点 no-op、suppress、defer 或 degrade；不要求每个模块都参与每次互动。
 
@@ -30,7 +30,7 @@
 ## 3. 关联标识
 
 跨模块请求按需携带：
-- request_id：单次 API/IPC 请求追踪；
+- request_id：同一次逻辑 API/IPC 请求的稳定追踪 ID，网络重试沿用；
 - correlation_id：跨模块业务流程关联；
 - causation_id：直接触发当前事件/命令的上游 ID；
 - event_id：稳定事件身份；
@@ -52,16 +52,16 @@
 | Character / Actor Identity | Identity Core | 读取 Identity Projection、提交身份命令 |
 | Conversation / Turn / Message | Conversation Core | DSH 返回候选/执行状态；UI 提交用户命令 |
 | Experience / Memory / Evidence | Experience/Memory Core | Perception/DSH 提供带来源候选 |
-| Persona Version / Field Policy | Personality Core + 用户显式编辑 | Reflection 提出候选 |
+| Persona Version / Field Policy | Personality Core | 用户提交显式编辑命令；Reflection 提出候选 |
 | Relationship State | Relationship Core | Memory/Conversation 提供来源证据 |
 | Emotion Projection | Emotion Core | Behavior/Dialogue 提供输入事件 |
 | Goal / Commitment | Goal Core | Scheduler/Proactive 消费到期/状态 |
 | Permission / Consent / Distribution Decision | 对应 Policy/Consent Core | 模块申请判定并消费结果 |
-| Observation | Perception/Core | Provider 采集并提交受控最小记录 |
+| 已接受的 Observation | Core Observation 服务 | Perception Provider 采集临时数据并提交受控最小记录 |
 | Proactive Decision / Delivery | Proactive / Delivery Core | DSH 提供候选，Client 返回实际回执 |
 | Asset Package / Manifest | Asset Manager | Renderer 读取校验后的资源 |
 | Active Presentation Binding | Core Presentation Binding | Renderer 返回首帧/播放回执 |
-| Pairing / Sync Cursor | Pairing/Sync Core | iPhone 应用事件并提交本地 cursor |
+| Pairing / 服务端同步进度 | Pairing/Sync Core | iPhone 原子应用缓存与本地 cursor，再报告已应用进度；不直接写服务端记录 |
 | Context Snapshot | Context Orchestrator | DSH 消费当前回合投影 |
 
 ## 5. 端到端场景协作矩阵
@@ -90,6 +90,8 @@
 9. 回合结束后 Memory 可产生候选；其他成长模块可独立 no-op。
 10. 断线恢复查询原 turn/operation，不重新创建未知副作用。
 
+业务 Message/Turn Commit、各通道 Delivery Receipt、用户接受与现实任务完成是四种不同证据。对话持久化不等待 Avatar/Voice；承诺或关系推断按所属领域另行验证送达、接受与事实，不从 completed 字面推断全部完成。
+
 ## 7. 成长协作契约
 
 Conversation/Observation 的已提交事件先形成 Experience 和 Evidence。Memory、Personality、Relationship、Emotion、Goal 各自接收可用投影并独立判定是否变化。每个候选均需验证主体、scope、证据、版本、授权和用户编辑状态。不得以一次模型输出同时直接写入五个领域。
@@ -105,7 +107,7 @@ Core 只输出 semantic state/intent。Presentation Coordinator 查询 active bi
 - macOS Host：权威 Core、数据库、Perception Provider、DSH Adapter、Asset Manager、桌宠窗口和本地资源。
 - iPhone：配对 API 客户端、前台 UI、有限资源缓存、受限本地草稿。
 - iPhone 不直接访问 Mac 数据目录、SQLite、DSH Runtime 或 Perception Provider。
-- 离线草稿不成为权威认知数据；重连时以原 idempotency identity 提交并做 expected_version 检查。
+- 离线草稿不成为权威认知数据，未发送草稿在重连后仍保留本地。只有用户已明确提交且获准离线排队的命令才以原 idempotency identity 恢复，并做适用的版本和权限检查。
 - Pairing revoke 后 Host 立即拒绝后续请求；离线设备在下次可达时清理缓存。
 
 ## 10. 跨模块变更门槛

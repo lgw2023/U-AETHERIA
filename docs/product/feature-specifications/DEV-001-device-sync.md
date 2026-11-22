@@ -15,7 +15,7 @@ Mac Core 唯一权威写入。iPhone 缓存和草稿不等于角色状态更新�
 Mac 创建短时挑战；iPhone 提交设备证明；Mac 用户确认；创建 Pairing；凭据进入 Keychain。发现协议不是认证。
 
 ## 同步
-cursor 只在缓存事务提交后前进。草稿以原 request_id/idempotency_key 重试。人格、记忆、关系和授权冲突不能 last-write-wins。
+cursor 只在缓存事务提交后前进。未发送草稿保留在本地，重连不自动发送。用户已明确提交、且按 [OD-026](../../implementation/open-decisions.md#od-026) 获准离线排队的命令保留原 request_id/idempotency_key；恢复时先重验权限、版本和有效期，已发送但结果未知时先查询原操作。人格、记忆、关系和授权冲突不能 last-write-wins。
 
 ## 验收
 未配对设备无法读取；撤销凭据失效；Mac 离线显示 pending_local；重连后重复提交不重复效果；host instance 变化触发快照重同步。
@@ -24,7 +24,7 @@ cursor 只在缓存事务提交后前进。草稿以原 request_id/idempotency_k
 
 - Snapshot 用于初次配对、Host instance 变化和 cursor 不可恢复。
 - Incremental Events 用于常规追赶；事件应用与 cursor 前进必须在客户端同一事务提交。
-- Offline Draft 保留原 request_id/idempotency_key 和 expected_version。
+- Offline Draft 是尚未发送的内容，须由用户明确提交；只有获准排队/重试的已提交命令才保留原 request_id/idempotency_key、版本前置条件与有效期。草稿与命令都可显示 pending_local，但不因此获得自动发送资格。
 - Conflict 不允许 last-write-wins 覆盖人格、记忆、关系和权限；进入用户解决或重新拉取。
 - Pairing revoke 后 Host 立即拒绝新请求；客户端下次连接清理授权缓存。
 

@@ -1,7 +1,7 @@
 # Character Studio
 
-**Feature IDs:** ID-001, AVA-001, VOI-001, REL-001  
-**状态：Proposed UI contract；VOI-001 仍为 P1 Proposed。**
+**Feature IDs:** ID-001, AVA-001, GROW-001, VOI-001, REL-001
+**状态：Proposed UI contract；VOI-001 仍为 P1 Proposed，GROW-001 优先级和核心人格默认策略待 OD-001。**
 
 ## 目的
 
@@ -19,11 +19,13 @@
 ## 关键交互
 
 1. 编辑身份/人格时携带 expected_version；冲突时保留本地草稿并展示差异。
-2. Core Persona 字段默认用户控制；自动演化字段逐项显示 mutability 与 lock state。
+2. Core Persona 默认自动提交范围尚待 [OD-001](../../implementation/open-decisions.md#od-001)；不得在页面预设“默认用户控制”或“默认自动提交”。每字段显示当前实际 mutability、锁定状态与变更记录。锁定约束自动改写，不阻止已获准的有效字段进入角色上下文。
 3. 自动演化候选可查看变更前后、理由、证据来源和置信说明；用户可接受、拒绝或锁定字段。
 4. Appearance 选择资源后先验证 manifest/许可/兼容性，再进入暂存加载；Renderer 首帧成功后才更新当前绑定。
 5. 模型不支持某动作/表情时显示 capability unavailable，不把缺失能力显示为加载失败。
-6. 角色复制分“复制角色设定”和“创建角色副本”；默认不复制私人经历、关系、权限、承诺、Provider 凭据和设备配对。
+6. 复制创建新的 character_id，先预览所选身份/初始设定；默认不复制私人经历、关系、权限、承诺、Provider 凭据和设备配对。编辑、改名或换装继续使用原 character_id。
+7. 归档停止该角色的新回合和主动行为，保留所选可恢复资料；恢复沿用原身份并重新检查当前权限，不重放过期任务。归档、删除和从备份恢复是不同操作。
+8. 复制/归档/恢复是 [ID-001](../../product/feature-specifications/ID-001-identity.md) 的产品流程；当前公共 API/IPC 尚未全部映射，见 [OD-021](../../implementation/open-decisions.md#od-021)，页面按钮规格不能被当作已存在的接口。
 
 ## 状态
 

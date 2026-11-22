@@ -14,4 +14,6 @@
 - Memory index rebuild time and storage footprint.
 
 ## Acceptance
+
+语音等可选能力只在对应Feature获批交付时纳入门禁，不因列入测量目录而升为P0；具体规则沿[Feature Catalog](../product/feature-catalog.md)。
 先测 baseline，再由产品负责人确定 P0 门槛。每次 release 对比趋势；不得用不同设备/模型的指标直接比较。

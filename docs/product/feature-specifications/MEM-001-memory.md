@@ -2,17 +2,17 @@
 
 - Status: Committed
 - Priority: P0
-- Platforms: Mac Core / iPhone review commands
+- Platforms: Mac Core；iPhone 获准查询和缓存查看，纠正/遗忘命令归 MEM-002
 - ADR: 0004, 0011, 0022
 
 ## 目标
-角色能够形成可追溯记忆，用户可以查看、纠正、遗忘和删除。
+角色能够形成可追溯记忆，用户可以检索并查看来源。纠正、遗忘与删除是相关但独立的 MEM-002 功能。
 
 ## 流程
 Evidence → Extractor → Candidate → Core validation → MemoryItem → Search index. 模型只能提交 Candidate。
 
 ## 用户操作
-按角色/类型/时间/主体筛选；查看证据；纠正旧值；忘记事实；删除原始对话。忘记与删除必须区分。
+按角色/类型/时间/主体筛选并查看证据；从记忆详情进入 [MEM-002](MEM-002-memory-correction-forgetting.md) 纠正、忘记或删除。查询/证据查看不自动执行写入，忘记与删除必须区分。
 
 ## 权限
 每条记忆有 owner、character、subject_actor、visibility_scope 和来源。跨角色查询必须拒绝。

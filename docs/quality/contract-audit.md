@@ -1,46 +1,37 @@
 # 跨文档契约一致性审计
 
-**审计基线：** `docs/engineering-specification-upgrade` 分支当前版本。  
-**状态：** Findings 已记录；本文不代表所有问题已修复。  
+**审计基线：** 2026-11-20 工程文档升级阶段的历史快照；不是当前main的实时状态。
+**状态：** 历史发现 + 2026-11-21 状态对照。最新跨文档结论见[概念一致性复核](documentation-consistency-review.md)。
 **范围：** OpenAPI、协议 JSON Schema、事件目录、数据库草案、Feature Catalog、UI/UX 和验收矩阵。
 
 ## 1. 审计结论
 
-当前主要风险不是模块缺失，而是多个文件分别定义相同概念，存在命名漂移、契约过宽和权威来源不清。生产实现前必须完成以下 P0/P1 项。
+该阶段发现同一概念多处定义、命名漂移和契约缺口。下表保留CA编号以追踪来源，并更新当前处置状态；审计P0/P1是问题严重度，不是Feature优先级。
 
-## 2. Findings
+## 2. Findings 与当前状态
 
-| ID | 严重度 | 发现 | 证据/影响 | 建议处理 |
-|---|---|---|---|---|
-| CA-001 | P0 | Event Catalog 与 protocols README 使用不同事件名 | Catalog 提出 `dialogue.turn.accepted`、`memory.item.committed`；README 仍列 `dialogue.turn.started`、`memory.candidate.created` 等。若并存会造成消费者分叉 | 建立 canonical registry；旧名标记 legacy draft alias；冻结前选定唯一名称 |
-| CA-002 | P0 | Event Catalog 的 envelope 字段与 JSON Schema 不完全对应 | Catalog 提议 payload hash；现有 envelope schema 没有 payload_hash；owner/character 等字段目前可选 | 决定 hash 放在 envelope 还是由 transport/storage 计算；明确按 event type 的条件必填规则 |
-| CA-003 | P0 | OpenAPI 存在宽泛对象和无 Schema 响应 | `persona`、`relationship`、turn messages、events payload 使用 additionalProperties 或仅描述 | 定义可版本化的具体 schema；不在 Spike 前假定最终字段 |
-| CA-004 | P0 | API 幂等与数据库草案缺少完整持久化映射 | API 要求 Idempotency-Key，但 schema draft 主要有 turns.client_request_id、deliveries.request_id，未见通用 operation/idempotency ledger | 设计 idempotency_records，明确 scope、payload hash、结果引用、保留周期 |
-| CA-005 | P0 | 数据库领域归属与复合约束仍未在主 schema 完整体现 | 多个表仅以 character_id 外键关联；owner/character/actor 归属完整性依赖草案外的约束 | 将复合外键、唯一键和负向测试纳入生产 migration |
-| CA-006 | P1 | Event Catalog 定义的部分事件在现有 envelope/README 中没有映射 | `personality.version.committed`、`asset.package.installed`、`device.pairing.activated` 等 | 建立 event registry 和 payload schema 文件，逐项评审 |
-| CA-007 | P1 | Feature Catalog 状态与产品定位可能存在优先级张力 | Voice 是 P1 Proposed，但产品体验包含语音/口型；REL-001 为 P1 Committed direction | 明确 P0 的语音边界：仅播放、TTS、ASR、口型分别定级 |
-| CA-008 | P1 | UI/UX 当前明确无正式 Figma 文件 | 页面文档是低保真规格，不是可交付视觉稿 | 增加组件契约、设计交接和原型验收规范 |
-| CA-009 | P1 | Process IPC 方案尚未选择 | IPC 文档列 HTTP、UDS、stdio 候选；API 服务与本机 IPC 的安全边界需明确 | Spike A 对比后由 ADR 决策，不提前写死 |
-| CA-010 | P1 | Migration 验收场景与平台承诺已调整，但数据格式仍需规范 | Windows 不属于当前正式运行平台；通用导入格式尚未定义 | 将导入格式独立为版本化 portable export schema |
-| CA-011 | P1 | 资源/成人内容字段存在命名草案与发行策略引用 | Extension/Asset 文档出现 content_rating、adult_content、rights_evidence 等字段，但尚无正式 schema | 与 ADR-0027 和 Asset Manifest Schema 一起冻结 |
-| CA-012 | P1 | API 与 WebSocket 的版本、认证、游标语义需要契约测试 | OpenAPI 仅为 draft；WebSocket 文档定义事件流但缺少 payload schema 注册 | 建立共享 fixtures 和兼容性门禁 |
+| ID | 原严重度 | 原问题 | 当前状态与剩余条件 |
+|---|---|---|---|
+| CA-001 | P0 | Event名称在不同文档漂移 | Registry成为当前唯一名称草案；旧例明确为历史/外部输入，Catalog按27项对齐。领域批准仍待OD-023 |
+| CA-002 | P0 | 早期Envelope缺payload_hash等字段 | 当前Schema已要求payload_hash；原“缺字段”判断已失效。条件scope及hash规范化仍待OD-023 |
+| CA-003 | P0 | API对象/响应不够精确 | 已增加具名Schema，但精度、配对、状态与生命周期缺口仍待OD-021/022；不能称全部产品契约完成 |
+| CA-004 | P0 | API幂等缺通用持久模型 | 已有operation矩阵及reference ledger；保留/响应快照/生产迁移仍待OD-022/025 |
+| CA-005 | P0 | Owner/Character/Actor复合约束未汇入主模型 | reference约束和负向样例存在，单一编号生产迁移仍待OD-025 |
+| CA-006 | P1 | 人格/资源/设备事件缺Schema映射 | 当前27项均有payload ref，结构性缺口已补；语义、兼容和条件字段审批仍待OD-023 |
+| CA-007 | P1 | 目标体验把语音/关系混入P0 | 文档范围已澄清：Voice P1 Proposed、REL P1 Committed direction、GROW TBD；其细节按OD-001/003及Catalog处理 |
+| CA-008 | P1 | Markdown规格被当作完整视觉交付 | 交接和组件规范存在，正式Figma/视觉token及实机无障碍证据仍未交付 |
+| CA-009 | P1 | 本机IPC传输与身份未选定 | 候选写法已统一；选型和验证仍待OD-024 |
+| CA-010 | P1 | 历史双桌面平台与当前范围混用 | 当前macOS/iPhone与历史Windows来源已分层；portable schema/迁移验证仍待冻结 |
+| CA-011 | P1 | 资源/内容字段仅是命名草案 | 渠道规则与资产许可入口已对齐；Manifest具体字段/信任机制仍待OD-012/040 |
+| CA-012 | P1 | API/WS版本、认证、流与事件混同 | REST写入口、WS投影、Event Envelope已区分；WS/Receipt/Snapshot共享fixtures仍待OD-021/023/026 |
 
 ## 3. 当前权威来源规则
 
-| 概念 | 唯一权威来源 | 其他文件允许做什么 |
-|---|---|---|
-| 产品功能承诺 | Feature Catalog | 引用 Feature ID |
-| 架构选择 | ADR | 说明执行状态，不复制决策正文 |
-| HTTP API | OpenAPI | 生成客户端类型和契约测试 |
-| 命令/事件 envelope | JSON Schema | 引用 Schema，不另造字段 |
-| 事件语义/生产者/消费者 | Event Catalog（批准后） | 指向 payload schema |
-| 生产数据库 | 版本化 migration | 数据字典解释字段语义 |
-| UI 视觉 Token/组件 | Figma + token source（建立后） | Markdown 描述意图和交付规则 |
-| 实现状态 | Feature Catalog 状态字段/交付记录 | 不从 ADR 状态推断 |
+统一见[文档协同规范](../implementation/documentation-coordination.md)。Feature Catalog管理产品承诺/优先级；ADR管理决定；Registry/Schema和OpenAPI分别管理当前机器草案；生产数据库以后以批准的编号migration为准。实现、验证与发行必须有对应证据，不能由Feature状态推断。
 
 ## 4. 冻结前处理顺序
 
-1. 先批准 Event Catalog 的 canonical 命名和 envelope 扩展。
+1. 先批准 Event Registry 的 canonical 命名和 Envelope Schema，Catalog同步解释其语义。
 2. 明确 API 的 idempotency ledger、错误响应、分页和异步 operation schema。
 3. 把 owner/character/actor 的复合约束落到生产 migration。
 4. 依据 P0/P1 功能决策细化 voice、relationship、avatar 的契约。
@@ -49,7 +40,7 @@
 
 ## 5. 审计边界
 
-本审计基于文档静态内容，不代表运行代码审计、API 实际部署验证或 SQLite migration 执行验证。所有 Proposed 项目仍需 ADR、Spike 或产品负责人批准。
+本审计基于文档静态内容，不代表运行代码审计、API 实际部署验证或 SQLite migration 执行验证。需要决策的事项统一进入[OD队列](../implementation/open-decisions.md)，技术验证按D6授权推进；文档修订本身不改变其批准状态。
 
 
 ## 6. WP-10 复审状态（2026-11-20）

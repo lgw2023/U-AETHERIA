@@ -23,7 +23,7 @@ ADR-0005、0018、0021、0027；AVA-001；NFR-005/006。
 - idle/listen/think/speak/refuse/rest 等语义动作映射。
 - 表情参数、动作优先级、打断与恢复。
 - 衣装切换 generation 和迟到回执。
-- TTS viseme/口型同步与播放取消。
+- 以合成播放时间线验证viseme/口型与取消；VOI-001真实ASR/TTS能力仍P1 Proposed，测试夹具不构成首发语音承诺。
 - 窗口隐藏、系统睡眠、前后台切换、设备旋转。
 - 单模型与多模型内存/CPU/GPU/热状态。
 - Reduce Motion、动态字体、触控/鼠标命中区域。
