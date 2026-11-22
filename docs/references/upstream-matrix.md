@@ -5,7 +5,7 @@
 | 上游 | 固定证据 | 拟取用能力 | 不直接继承 |
 |---|---|---|---|
 | DeepSeek Harness | ADR-0002 中的 SDK/profile commit | Agent 对话、工具、插件、会话和审批 | 不把 DSH Session 当角色记忆权威 |
-| N.E.K.O. | docs/evidence/neko-local/README.md 指向的本地基线 | Live2D 行为、记忆证据链、旧数据导入参考 | 不默认复制完整产品外壳或全部资源 |
+| N.E.K.O. | [本地定制与官方对照](../evidence/neko-local/customization-audit.md) | Live2D 行为、记忆证据链、历史与删除、读屏及发布验收 | 完整产品外壳和资源整包保持独立 |
 | dsh-pet | ADR-0007 固定 commit | 事件归并、动作调度、静默和播放回执 | 不将视频桌宠作为 Live2D 主渲染器 |
 | Whale Galgame | ADR-0007 固定 commit | 任务分类、来源过滤、里程碑话题 | 不继承 Token 好感结算或第二套历史 |
 | Adult Tension | ADR-0007 固定 commit | 意愿、边界、状态变化机制 | 未确认许可前不复制源码/素材 |

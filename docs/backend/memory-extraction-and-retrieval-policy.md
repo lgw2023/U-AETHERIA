@@ -54,6 +54,12 @@ Core 必须执行硬门槛：Owner/Character/Actor 正确、来源可访问、�
 
 不允许先从全局索引召回其他角色内容，再依靠 Prompt 或 UI 隐藏。检索索引必须支持按 owner/character/scope 约束，或由安全层保证等价隔离。
 
+### 历史原文与整理后的记忆
+
+用户要求回忆时，Core 可并行检索获准的历史原文和 MemoryItem。首路命中后仍评估另一路。两路各报告命中、无结果、超时或不可用，并在同一 Context Budget 内按相关性选择。原文保留时间、发言人和消息引用，记忆保留有效版本、证据引用与纠正状态。内容裁剪或某一路失败时保留相应标记，避免把部分结果解释为完整结论。用户纠正和 tombstone 过滤同时作用于两路。
+
+向量身份包含模型版本和查询／文档编码版本。切换编码时将旧向量隔离，使用兼容索引或显式降级至关键词，在暂存索引完成验证后切换。验收覆盖一侧失败、两路冲突、无向量、索引重建以及旧来源撤回。见 [E2E-T24](../quality/end-to-end-acceptance-matrix.md#neko-定制衍生用例)。
+
 ## 6. 记忆的生命周期与用户控制
 
 Recent/Summary/Fact/Reflection/Model 的认知用途、Experience/Evidence/Candidate/MemoryItem 的领域对象，以及 Forget/Delete 状态机，统一见 [Memory Domain Model](memory-domain-model.md) 和 [Experience/Memory Lifecycle](../specifications/experience-memory-lifecycle.md)。已提交 Summary 的版本/纠正记录不能当成临时摘要缓存随意丢弃重建。

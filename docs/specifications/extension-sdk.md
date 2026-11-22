@@ -81,3 +81,7 @@ SDK 采用显式 API version 和 capability negotiation。破坏性变更通过�
 ## 8. 交付阶段
 
 首版：内部 Adapter + 声明式 Asset Package。后续：Provider/Perception SDK。最后才考虑任意 UI/Tool 扩展。每阶段须通过安全评审和第三方开发者试点。
+
+### 候选用例：本地文档读取
+
+Docling 原型可用于验证本地只读工具的边界。Host 在读取前核对用户选择的文件及授权目录，将解析交给隔离进程，并约束大小、解析时间、输出预算及允许的媒体能力。模型接收带来源引用的有界结果。文件读取、向模型接收方发送正文、保留提取结果分别校验授权，失败时提供明确状态。原型需完成隔离样本、目录权限、取消及实际安装验证。见 [来源记录](../evidence/neko-local/customization-audit.md)。

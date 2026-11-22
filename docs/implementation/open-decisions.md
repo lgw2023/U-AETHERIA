@@ -302,7 +302,7 @@
 
 **状态：** Open：待对应决策/验证。**牵头：** 产品/API/Core/UX；人选依治理授权落实。**检查点：** 先行：D1、D2、D4。
 
-**待决定：** 补齐ID复制/归档/恢复、对话历史列表、Delete Source、权限写入、配对批准/凭据流程的传输映射；明确领域Operation/Turn与wire枚举、分阶段删除回执、Presentation并发版本、请求关联和空patch约束。当前缺口不能由文字伪造端点。
+**待决定：** 补齐ID复制/归档/恢复、对话历史列表、Delete Source、权限写入、配对批准/凭据流程的传输映射；明确领域Operation/Turn与wire枚举、分阶段删除回执、Presentation并发版本、请求关联和空patch约束。当前缺口不能由文字伪造端点。聊天历史、清当前上下文、消息单删/批删及身份无法对齐的隔离归档项删除，应分别评审权限、传输映射和回执，见 [DIA-001](../product/feature-specifications/DIA-001-dialogue.md#历史与当前会话) 与 [删除传播矩阵](../database/deletion-and-propagation-matrix.md#消息单删与批量删除提案)。
 
 **依赖/联动：** [OD-001](#od-001)、[OD-005](#od-005)、[OD-022](#od-022)、[OD-023](#od-023)；定义入口：[相关规范](../api/operation-idempotency-pagination-matrix.md)。
 
@@ -314,7 +314,7 @@
 
 **状态：** Open：待对应决策/验证。**牵头：** API/Core/数据；人选依治理授权落实。**检查点：** 冻结前：D4。
 
-**待决定：** 确定每operation的幂等scope/TTL/结果快照、同key重放与If-Match顺序、撤权后结果访问、ETag/expected_version映射及列表稳定分页；一律expected_version不代表当前OpenAPI已声明。
+**待决定：** 确定每operation的幂等scope/TTL/结果快照、同key重放与If-Match顺序、撤权后结果访问、ETag/expected_version映射及列表稳定分页；一律expected_version不代表当前OpenAPI已声明。历史查询需明确稳定游标与过滤绑定；批量删除需确定批次限制、整组版本校验、规范化目标集合及幂等重放规则，与 [OD-021](#od-021) 的操作和回执映射同步。
 
 **依赖/联动：** [OD-025](#od-025)、[OD-027](#od-027)、[OD-028](#od-028)；定义入口：[相关规范](../api/engineering-contract-standard.md)。关联 ADR：0003, 0022, 0023。
 
@@ -362,7 +362,7 @@
 
 **状态：** Open：待对应决策/验证。**牵头：** Sync/iOS/Core；人选依治理授权落实。**检查点：** 冻结前：D4；验证 D6。
 
-**待决定：** 确定快照watermark/分区hash/staging/原子缓存切换、Host变化恢复、每类离线草稿或命令的资格、权限/expiry和再提交策略。pending_local不是server queued。
+**待决定：** 确定快照watermark/分区hash/staging/原子缓存切换、Host变化恢复、每类离线草稿或命令的资格、权限/expiry和再提交策略。pending_local不是server queued。对聊天历史、清当前上下文和消息删除分别评审 iPhone 发起范围及离线提示；未获准的删除命令不因具备本地草稿能力而自动进入重放队列。
 
 **依赖/联动：** [OD-021](#od-021)、[OD-022](#od-022)、[OD-025](#od-025)、[OD-029](#od-029)；定义入口：[相关规范](../database/mac-iphone-sync-protocol.md)。关联 ADR：0023。
 

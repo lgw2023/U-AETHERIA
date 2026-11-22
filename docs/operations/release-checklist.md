@@ -20,6 +20,8 @@
 - [ ] iPhone pairing, revocation and offline behavior tested.
 - [ ] Database migration and rollback tested.
 - [ ] Sleep/wake and process shutdown tested.
+- [ ] 已安装版本的插件／服务子进程能够启动、取消和退出，验证记录与实际运行版本对应。
+- [ ] 桌面外壳与服务的安装、兼容与回退回执已核对。涉及对话数据的实机验收完成测试记录清理与正常上下文恢复。
 
 ## iOS Client
 
