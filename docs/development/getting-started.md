@@ -6,7 +6,7 @@
 ## 前置工具
 最终版本由 M0 工程骨架锁定：Node/pnpm、Python/uv、Xcode/Swift、SQLite、Git。最低版本待工具链 Spike 决定。
 
-## 上手路径
+## 未来应用工程上手路径（M0/D7 建立后）
 1. Fork 并克隆仓库。
 2. 阅读 README、架构总览、贡献指南和相关 ADR。
 3. 复制 example config，不填写真实密钥。

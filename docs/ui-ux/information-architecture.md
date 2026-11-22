@@ -1,5 +1,7 @@
 # 信息架构
 
+本页覆盖完整设计地图，P0/P1/P2 与 Committed/Proposed 以 [Feature Catalog](../product/feature-catalog.md) 为准。语音、完整关系/目标管理、iOS 主动分享和扩展管理的页面入口不自动成为 P0 交付承诺；按本版本 capability 显示。
+
 ## macOS 导航
 
 主导航：
@@ -20,7 +22,7 @@
 - Companion：角色、当前状态、Live2D 前台展示、主动消息入口。
 - Chat：对话、历史、语音、附件。
 - Memories：重要事实、共同经历、人格变化摘要及纠正入口。
-- Settings：Mac 配对、缓存、通知、隐私和账户/设备操作。
+- Settings：Mac 配对、缓存、通知、隐私和本地 Owner/设备操作；首版不要求云账号。
 
 iPhone 不承载 DSH 插件管理、全局感知设置和完整资源管理器；可提供只读状态及跳转提示。
 

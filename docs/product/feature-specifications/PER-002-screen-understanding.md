@@ -34,7 +34,7 @@ User Initiated/Explicitly Granted → OS Permission Check → Sensitive Window G
 
 ## 5. 接口边界
 
-采集启动/停止通过内部 Perception IPC command；观察摘要通过 Observation event/受控引用进入 Core。公共 REST API 不提供任意屏幕路径或任意文件上传能力。当前 Command Registry 中的 observation.start/stop 是协议提案，需与最终平台实现对齐。
+采集启动/停止通过内部 Perception IPC command；观察摘要通过 Observation event/受控引用进入 Core。公共 REST API 不提供任意屏幕路径或任意文件上传能力。当前 Command Registry 中的 `perception.observation.start` / `perception.observation.stop` 是协议提案，需与最终平台实现对齐，不另用未注册的 `observation.start/stop` 作为协议名。
 
 ## 6. UI 状态
 

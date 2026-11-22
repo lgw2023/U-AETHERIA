@@ -4,7 +4,7 @@
 
 - [愿景与产品原则](vision.md)
 - [目标用户与核心场景](target-users.md)
-- [竞争定位与差异化](competitive-positioning.md)
+- [差异化假设](vision.md#差异化假设)
 
 ## 维护规则
 

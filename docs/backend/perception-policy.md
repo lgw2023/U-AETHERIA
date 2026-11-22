@@ -6,7 +6,9 @@
 
 - L1 Context Metadata：前台 App bundle ID/name、前台状态、idle duration 等低敏元数据。
 - L2 User-initiated Screen Understanding：用户明确触发或预先授权的指定窗口/屏幕内容理解。
-- L3 Audio/System Capture：不属于首版默认能力；另行 ADR、单独权限与产品批准。
+- L3 Coarse Input Activity：粗粒度输入活动统计，不记录按键内容；不属于首版默认能力，需独立产品决策和授权。
+
+L1/L2/L3 采用 [ADR-0006](../decisions/0006-perception.md) 和 [Observation Domain & Lifecycle](observation-domain-and-lifecycle.md) 的同一分类。系统音频是独立能力 PER-004，不是 L3；当前为 P2 Proposed，不能因 L3 授权而启用。窗口标题等敏感元数据也不由 App 身份/idle 授权自动包含。
 
 ## 2. Permission Grant
 
@@ -21,7 +23,7 @@
 
 ## 3. Observation Contract
 
-Observation 包含 observation_id、source、observed_at、received_at、expires_at、permission_version、scope、data_category、minimal_payload_ref。默认仅保留最小化摘要；原始截图使用短期内存/临时资源，不进入通用事件总线。
+Observation 包含 observation_id、source、observed_at、received_at、expires_at、permission_version、scope、data_category、minimal_payload_ref。当前用途只接收最小必要的短期投影；持久保存摘要/引用须另行获得对应授权。原始截图使用短期内存或受控临时资源，不进入通用事件总线，也不因生成摘要而默认长期保存。
 
 ## 4. Policy Gate
 
@@ -31,13 +33,13 @@ Observation 包含 observation_id、source、observed_at、received_at、expires
 3. 当前用户可见性与角色 scope；
 4. observation expiry；
 5. Provider recipient 是否在 grant 范围内；
-6. 当前 DND/忙碌策略。
+6. 对主动触发的处理和投递检查 DND/忙碌策略；DND 是打扰策略，不代替采集授权，也不自动取消用户当前明确发起的屏幕理解请求。
 
 敏感窗口检测无法确认时按不采集处理。用户手动指定一次性窗口时，授权 scope 不扩展到其他窗口。
 
 ## 5. 撤权传播
 
-撤权事务先递增 permission_version 并标记 grant revoked，再通知 Provider 停止采集、取消队列、清理临时媒体、使旧任务失效。所有迟到结果携带旧 version，Core 必须拒绝。若内容已派生为 Memory，执行用户选择的忘记/删除流程并回执各派生存储。
+撤权事务先递增 permission_version 并标记对应 purpose/scope 的 grant revoked，再停止受影响采集/处理、取消队列、清理临时媒体、使相关旧任务失效。属于被撤回授权的迟到结果即使已排队，Core 仍必须拒绝。关闭采集不等于删除全部历史，也不代表历史继续获准外发；已提交 Memory 的保存、模型使用和长期记忆权限分别复核。用户另选忘记/删除时执行相应传播流程并回执各派生存储。
 
 ## 6. 观察节奏与主动行为
 
@@ -45,7 +47,7 @@ L1 采用事件驱动优先，避免固定高频轮询；具体采样频率待�
 
 ## 7. 验收
 
-覆盖权限分用途、敏感窗口、临时暂停、撤权竞态、迟到截图、Provider 变更、过期 Observation、原始媒体不落盘和用户查看最近观察记录。
+覆盖权限分用途、敏感窗口、临时暂停、撤权竞态、迟到截图、Provider 变更、过期 Observation、原始媒体不默认长期保存及临时资源清理、用户查看最近观察记录。
 
 
 ## Observation 领域规格

@@ -93,13 +93,13 @@
 
 主流程：
 1. UI 展示 Memory、来源和影响范围。
-2. 用户 Correct 或 Forget；命令携带 expected_version/idempotency key。
+2. 用户 Correct 或 Forget；领域命令需要并发前置条件和幂等身份。当前 PATCH memory 使用 If-Match，POST forget 尚缺版本前置条件，不把目标要求当作现有字段。
 3. Core 事务提交新版本或 tombstone，并创建 operation/outbox。
 4. Retrieval/summary/derived index 失效；Context Orchestrator 标记相关 snapshot/session 过期。
 5. Sync 向已配对客户端传播新版本/tombstone。
 6. 客户端事务应用事件和 cursor 一并提交。
 7. 每个消费者返回清理/应用 receipt。
-8. Operation 仅在要求的清理范围有足够回执时标记完成；部分失败保持 pending/partial failure。
+8. Operation 仅在要求的清理范围有足够回执时标记完成；部分失败展示清理中/部分失败。当前 HTTP Operation 尚缺对应分阶段字段，不将这些 UI/领域词直接作为已有 status 枚举。
 
 关键不变量：旧备份/缓存/DSH session 不得复活被遗忘内容；不把一个服务的完成回执冒充所有设备清理完成。
 
@@ -121,7 +121,7 @@
 
 **目标：** iPhone 访问同一角色，同时不成为第二权威 Core。
 
-主流程：Mac Challenge → iPhone Redeem → Mac Approval → Pairing Active → Snapshot → Incremental Events → Offline Draft → Reconnect → Version Check → Apply/Conflict Resolution。
+主流程：Mac Challenge → iPhone Redeem → Mac Approval → Pairing Active → Snapshot → Incremental Events → Offline Draft → Reconnect。未发送草稿继续保留；用户已明确提交且获准离线排队的命令再进入 Version/Permission Check → Apply/Conflict Resolution。
 
 关键不变量：Pairing 不等于任意权限；客户端声明能力不等于授权；cache transaction 与 cursor commit 原子化；撤销后 Host 立即拒绝新请求。
 

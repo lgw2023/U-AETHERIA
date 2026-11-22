@@ -10,7 +10,7 @@
 | device_id | UUID/text | No | Pairing | Private | 设备身份；撤销不删除角色 |
 | installation_id | UUID/text | No | Pairing | Private | 安装实例；重装可重建 |
 | pairing_id | UUID/text | No | Pairing | Sensitive | Host 与客户端授权关系 |
-| request_id | string | No | API boundary | Private | 请求追踪和恢复 |
+| request_id | string | No | API boundary | Private | 同一逻辑请求追踪和恢复；网络重试沿用，不代替幂等账本 |
 | idempotency_key_hash | SHA-256/text | Conditional | API boundary | Sensitive | 幂等键摘要；不保存或记录明文 Key |
 | request_payload_hash | SHA-256/text | Conditional | API boundary | Sensitive | 规范化请求负载摘要，用于冲突检测 |
 | operation_id | UUID/text | Conditional | Core | Private | 异步操作稳定标识，可查询状态 |
@@ -49,13 +49,13 @@
 |---|---|---|---|---|---|
 | persona_version | integer | No | Personality Core | Private | 单调递增；回滚创建新版本 |
 | mutability | enum | No | User/Core policy | Private | immutable/user_only/auto_with_evidence/dynamic |
-| lock_state | boolean/enum | No | User | Private | 自动演化不得覆盖锁定字段 |
+| lock_state | boolean/enum | No | Personality Core（用户命令） | Private | 自动演化不得覆盖锁定字段；锁定不排除有效字段进入 Context |
 | evidence_refs | string[]/JSON | Conditional | Memory/Reflection | Sensitive | 必须可追溯且当前可见 |
 | relationship_id | UUID/text | No | Relationship Core | Intimate | owner+character+subject_actor+scope 唯一 |
 | relationship_dimension | enum/string | No | Relationship Core | Intimate | 维度独立，不合并单一好感值 |
 | relationship_version | integer | No | Relationship Core | Intimate | 乐观并发和审计 |
 | goal_id | UUID/text | No | Goal Core | Private | 不等同于剧情节点或用户承诺 |
-| goal_status | enum | No | Goal Core | Private | proposed/active/paused/completed/abandoned/expired |
+| goal_status | enum | No | Goal Core | Private | Proposed/Accepted/Active/Paused/Completed/Abandoned/Expired 为领域阶段；Accepted 与 Active 的存储枚举映射待 OD-005/OD-025，不凭摘要表冻结 |
 | permission_version | integer | No | Permission Core | Sensitive | 采集/Provider/记忆/投递阶段均检查 |
 | consent_id | UUID/text | Conditional | Consent Core | Intimate | scope、participant、purpose、version、expiry |
 | consent_status | enum | Conditional | Consent Core | Intimate | requested/granted/declined/revoked/expired |
@@ -68,12 +68,12 @@
 
 | 对象 | 建议核心字段 | 权威写入者 | 关键约束 |
 |---|---|---|---|
-| Experience | experience_id、owner_id、character_id、actor_id、subject_actor_id、source_event_id、occurred_at、received_at、scope_id、permission_version | Experience/Conversation Core | 事件主体与被描述主体分离；同源事件幂等 |
+| Experience | experience_id、owner_id、character_id、actor_id、subject_actor_id、source_event_id、occurred_at、received_at、scope_id、permission_version | Experience/Memory Core | Conversation 提供已提交来源；事件主体与被描述主体分离；同源事件幂等 |
 | EvidenceRef | evidence_id、source_event_id、source_type、source_locator、content_hash、visibility_scope、permission_version | Memory/Evidence Core | 最小必要引用；读取时重新授权 |
 | MemoryCandidate | candidate_id、memory_type、subject_actor_id、evidence_refs、valid_from/until、confidence、importance、expected_version、expires_at | Extractor/Reflection 提议，Core 验证 | Candidate 不具权威性 |
 | MemoryItemVersion | memory_id、version、content/summary、status、source refs、supersedes、scope | Memory Core | 版本化；Fact/Reflection 类型不可混淆 |
 | PersonaVersion | persona_version、parent_version、restored_from、field_diff、provenance、created_by | Personality Core | 回滚创建新版本；不复活遗忘证据 |
-| PersonaField | field_id、field_group、value_schema、mutability、lock_state、sensitivity、visibility_scope | User/Personality Policy | 模型不得修改字段策略 |
+| PersonaField | field_id、field_group、value_schema、mutability、lock_state、sensitivity、visibility_scope | Personality Core（用户命令/字段策略） | 模型不得修改字段策略 |
 | RelationshipEvent | relationship_id、subject_actor_id、scope_id、dimension、source_event_id、before/after、evidence_refs | Relationship Core | 同来源同维度最多结算一次 |
 | EmotionObservation | observation_id、subject_actor_id、dimension、state/value、confidence、observed_at、valid_until、source_refs | Emotion Core | 角色自身情绪与用户情绪推断分离；不写长期人格 |
 | Goal | goal_id、goal_type、origin、motivation、source refs、subject、scope、status、review_at、expires_at | Goal Core | 目标与现实 Task/Operation 分离 |
@@ -86,7 +86,7 @@
 
 | 对象 | 建议核心字段 | 权威写入者 | 关键约束 |
 |---|---|---|---|
-| Observation | observation_id、source_provider、source_type、observed_at、received_at、expires_at、scope、data_category、permission_version、minimal_payload_ref | Perception/Core | L1/L2/L3 分级；敏感内容不进入通用 Event Bus |
+| Observation | observation_id、source_provider、source_type、observed_at、received_at、expires_at、scope、data_category、permission_version、minimal_payload_ref | Core Observation 服务 | Provider 提供受控输入；L1/L2/L3 分级；敏感内容不进入通用 Event Bus |
 | ObservationReceipt | observation_id、stage、status、recipient、processed_at、cleanup_status | Perception/Policy | 区分采集、外发、保存、记忆提取和清理结果 |
 | Trigger | trigger_id、trigger_type、source_event_id、dedupe_key、scope、created_at、due_at、expires_at、permission_version | Scheduler/Proactive | Trigger 是评估信号，不是投递命令 |
 | ProactiveDecision | decision_id、trigger_id、action、reason_code、policy_version、evaluated_at | Proactive Core | 记录 allow/suppress/defer/no-op 的依据 |

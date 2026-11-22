@@ -1,11 +1,13 @@
 # 权限首次询问与撤回
 
+**Feature IDs:** PER-001、PER-002。页面：[Settings & Permission Center](../screens/macos-settings.md)。场景：E2E-08；验收：PER-03～PER-06，见 [验收矩阵](../../implementation/acceptance-matrix.md)。
+
 1. 说明能力、具体数据、处理位置、外发接收方、保存期限（未确定则明确标记待配置）。
 2. 用户选择允许、拒绝或稍后。
 3. 只请求当前功能必需的 OS 权限。
 4. 每次用途授权形成独立 permission scope 和版本。
-5. 撤回后停止新采集，取消队列中的处理；已在外部 Provider 处理的数据按 Provider 规则说明。
-6. UI 显示权限状态与受影响能力，不将 OS 授权等同于向模型发送授权。
+5. 撤回后阻断相应 purpose/scope 的后续使用，使依赖该 grant 的队列和迟到结果失效；关闭采集不自动删除另行获准保存的历史，保留历史也不保留已撤回的模型使用权。Forget/Delete 单独提供。已被外部 Provider 接收的数据与本地清理分开报告。
+6. UI 显示权限状态、受影响能力与清理进度；OS 授权、设备 Pairing、Provider 配置、互动同意和用途授权互不替代。查看提示、关闭提示或选择稍后均不形成 grant。
 
 
 ## 感知用途补充

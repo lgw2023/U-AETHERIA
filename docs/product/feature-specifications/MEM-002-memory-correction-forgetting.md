@@ -19,17 +19,21 @@
 
 ## 3. 生命周期
 
-Requested → TombstoneCommitted → SourceSuppressed → DerivedInvalidated → SearchIndexPurged → CacheInvalidated → DSHContextRotated → ReceiptsVerified → Completed。
+Correct：Requested → VersionChecked → CorrectedVersionCommitted → AffectedProjectionInvalidated → ReceiptsVerified → Completed；纠正不等同于删除源记录。
+
+Forget/Delete：Requested → TombstoneCommitted → SourceUseSuppressed → DerivedInvalidated → SelectedDataPurged → CacheInvalidated → DSHContextRotated → ReceiptsVerified → Completed。Forget 阻断重新提取/召回，但不自动删除用户选择保留的原始历史；Delete 才对明确选定的源数据/范围执行物理清理。
 
 任何步骤部分失败均保持清理中/部分失败，不显示 fully forgotten/deleted。清理命令有稳定 operation_id 和幂等键。
 
 ## 4. API 与数据
 
-- PATCH /characters/{character_id}/memories/{memory_id}：纠正，携带 expected_version。
+- PATCH /characters/{character_id}/memories/{memory_id}：纠正，当前 HTTP 前置条件为 If-Match，body 为 corrected_content/reason；领域 expected_version 的传输映射以 OpenAPI 收敛结果为准。
 - POST /characters/{character_id}/memories/{memory_id}/forget：遗忘。
 - GET /operations/{operation_id}：查询清理进度。
 - 事件：memory.item.corrected、memory.item.forgotten。
 - 所有派生摘要、FTS/向量索引、iPhone 缓存和 DSH context generation 必须关联来源/版本或 tombstone watermark。
+
+当前 OpenAPI 没有 Delete Source/Full Delete 端点；Forget 的版本前置条件和 Operation 的各消费者清理回执也尚未完整表达。以上是产品/领域需求，接口补齐前不能声称所有动作已经有可调用契约；缺口统一跟踪于 [接口操作矩阵](../../api/operation-idempotency-pagination-matrix.md)。
 
 ## 5. UI 状态
 

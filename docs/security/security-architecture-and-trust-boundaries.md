@@ -11,8 +11,8 @@
 | Zone | Components | Trust level | Allowed access |
 |---|---|---|---|
 | Z0 OS / Hardware | macOS TCC, Keychain, iOS Keychain, filesystem ACL | Platform root of trust | OS-granted capability and credential protection |
-| Z1 UI Presentation | Electron Renderer / iOS UI | Untrusted input surface | Narrow typed IPC/API only |
-| Z2 Host Control | Electron Main, Host supervisor | Privileged broker | Start/stop services, authenticate local caller, no direct domain bypass |
+| Z1 UI Presentation | macOS UI（Electron Renderer 为候选）/ iOS UI | Untrusted input surface | Narrow typed IPC/API only |
+| Z2 Host Control | Host supervisor（Electron 候选中为 Main）| Privileged broker | Start/stop services, authenticate local caller, no direct domain bypass |
 | Z3 Companion Core | API, Domain Services, Policy, SQLite | Product data authority | Authoritative domain operations under principal/scope |
 | Z4 Isolated Runtime | DSH process, plugins, tool workers | Restricted execution | Explicit tool capabilities and scoped context |
 | Z5 Perception | App/window/screen providers | Sensitive source | Minimum permitted observation and short-lived references |
@@ -26,7 +26,7 @@ A process being local, bundled, or first-party does not automatically make every
 ## 3. Mandatory boundary rules
 
 - Renderer cannot access Node APIs, arbitrary filesystem, Keychain, SQLite or raw Core secrets.
-- Main exposes narrow typed IPC and validates sender frame/window identity, schema, size and lifecycle.
+- Host supervisor exposes narrow typed IPC and validates caller identity, schema, size and lifecycle. In the Electron candidate, Main additionally validates sender frame/window identity; these controls do not freeze the shell choice.
 - Core authenticates every local API request; loopback binding is not authentication.
 - DSH receives only the current authorized context and an explicit tool allowlist. It does not directly write Core domain tables.
 - Plugins and tools receive capability-scoped data, not unrestricted database/filesystem access.
@@ -68,7 +68,7 @@ Required gates:
 ## 6. Security invariants
 
 - Deny by default for unknown principal, scope, policy version, permission or channel eligibility.
-- Permission/consent revocation invalidates queued and late-arriving work.
+- Permission/consent revocation invalidates queued and late-arriving work that depends on the revoked purpose/scope; it does not delete unrelated history or revoke independent grants. Retained data still needs current authorization before reuse.
 - A user-visible action is not authorized merely because a model proposed it.
 - Secrets never enter normal logs, exports, prompts or asset manifests.
 - No hidden remote switch may enable a capability excluded by a distribution channel.

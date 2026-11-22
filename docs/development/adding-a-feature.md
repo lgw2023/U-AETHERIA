@@ -1,5 +1,7 @@
 # Adding a Feature
 
+当前执行D0–D5文档设计：完成下列设计、映射与验收计划即可；第5–8项是D7正式实现后的流程，不因修改功能文档自动启动。定义入口与联动规则见[文档协同规范](../implementation/documentation-coordination.md)，未决选择登记[OD队列](../implementation/open-decisions.md)。
+
 1. 在 Feature Catalog 中确认 ID、优先级和状态。
 2. 关联 ADR；若改变架构/API/数据语义先提交设计提案。
 3. 定义用户旅程、权限和失败路径。

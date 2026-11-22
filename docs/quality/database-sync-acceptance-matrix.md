@@ -25,7 +25,7 @@
 | DB11-T19 | iPhone 缓存数据应用成功但 cursor 写入失败 | 本地事务回滚或幂等重放，不跳过事件 | Sync Protocol |
 | DB11-T20 | 同 event_id 同 hash 重放 | 已应用事件不重复变更 | Sync Protocol |
 | DB11-T21 | 同 event_id 不同 hash | 暂停流并报告 protocol conflict | Sync Protocol |
-| DB11-T22 | iPhone 离线时用户编辑人格 | 保存 pending proposal，不显示 Mac 已保存 | DEV-001 |
+| DB11-T22 | 若 OD-026 批准人格离线提案，iPhone 离线编辑 | 只保存本地提案，不显示 Mac 已保存；未发送草稿不自动重试 | DEV-001 |
 | DB11-T23 | pending command 依赖的 permission_version 已过期 | 拒绝提交，不自动刷新旧授权 | Sync Protocol |
 | DB11-T24 | Pairing revoke 时 iPhone 离线 | Host 立即拒绝旧凭据；客户端下次连接先清理再开放缓存 | Pairing |
 | DB11-T25 | Pairing revoke 后旧 refresh credential 重放 | 认证失败，不发放新 session | Security |

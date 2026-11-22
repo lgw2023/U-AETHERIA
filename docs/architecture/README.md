@@ -27,6 +27,8 @@
 
 ## 维护规则
 
+概念定义、分域权威来源与跨文档联动顺序统一见 [Documentation Coordination](../implementation/documentation-coordination.md)。历史 ADR 的适用范围和后续修订必须一并读取，不能仅按文件编号或修改时间覆盖当前基线。
+
 - 架构选择以 ADR 为准；本目录负责呈现当前设计结构和引用关系。
 - 产品功能承诺以 Feature Catalog 为准。
 - API/IPC/Event 契约分别以 OpenAPI 和协议 Schema/Registry 为准。

@@ -12,11 +12,11 @@
 | updateCharacterProfile | PATCH /characters/{character_id} | Required | If-Match | Owner + character_id + profile update |
 | submitDialogueTurn | POST /characters/{character_id}/turns | Required | Turn generation | Owner + character_id + conversation/turn submit |
 | cancelDialogueTurn | POST /characters/{character_id}/turns/{turn_id}/cancel | Required | Turn state | Owner + turn_id + cancel |
-| forgetCharacterMemory | POST /characters/{character_id}/memories/{memory_id}/forget | Required | Memory version / operation state | Owner + character_id + memory_id + forget |
+| forgetCharacterMemory | POST /characters/{character_id}/memories/{memory_id}/forget | Required | Domain requires version policy; current request has no If-Match/expected_version | Owner + character_id + memory_id + forget |
 | updateCharacterPersona | PATCH /characters/{character_id}/persona | Required | If-Match | Owner + character_id + persona update |
 | rollbackCharacterPersona | POST /characters/{character_id}/persona/rollback | Required | Target/current persona version | Owner + character_id + rollback |
 | correctCharacterMemory | PATCH /characters/{character_id}/memories/{memory_id} | Required | If-Match | Owner + character_id + memory_id + correction |
-| updateAvatarPresentation | PUT /characters/{character_id}/avatar/presentation | Required | Binding generation / expected version to be specified | Owner + character_id + presentation selection |
+| updateAvatarPresentation | PUT /characters/{character_id}/avatar/presentation | Required | Current expected_version is optional; binding/generation policy still to align | Owner + character_id + presentation selection |
 | redeemPairingChallenge | POST /devices/pairing-challenges/{challenge_id}/redeem | Required | One-time challenge | Host challenge_id + redeem |
 | updateProactiveSettings | PUT /characters/{character_id}/proactive-settings | Required | If-Match | Owner + character_id + settings update |
 
@@ -39,14 +39,14 @@ For If-Match operations, replay of the same key and same payload must return the
 |---|---|---|
 | readApiMetadata | GET /meta | Single resource |
 | listDevices | GET /devices | Pagination contract TBD |
-| listCharacters | GET /characters | Cursor pagination required; page size TBD |
+| listCharacters | GET /characters | Current draft returns items without cursor parameters; pagination target TBD |
 | getCharacter | GET /characters/{character_id} | Single resource |
 | getDialogueTurn | GET /characters/{character_id}/turns/{turn_id} | Messages may require sequence cursor |
 | searchCharacterMemories | GET /characters/{character_id}/memories | Cursor pagination; stable ranking tie-breaker TBD |
 | getCharacterRelationship | GET /characters/{character_id}/relationship | Single projection |
 | listEventsAfterCursor | GET /events | Opaque per-pairing/server-instance cursor |
 | getCharacterPersona | GET /characters/{character_id}/persona | Single projection |
-| listPersonaVersions | GET /characters/{character_id}/persona/versions | Cursor pagination TBD |
+| listPersonaVersions | GET /characters/{character_id}/persona/versions | Current draft has no cursor parameters; pagination TBD |
 | listCharacterExperiences | GET /characters/{character_id}/experiences | Cursor pagination TBD |
 | getCharacterEmotionProjection | GET /characters/{character_id}/emotion | Single current projection |
 | getCharacterMemory | GET /characters/{character_id}/memories/{memory_id} | Single resource |
@@ -76,7 +76,25 @@ The OpenAPI draft currently contains 35 operations and all 35 now have unique op
 ## 5. Remaining gaps
 
 - Add endpoint-specific page_size/cursor/filter/sort parameters where required.
-- Add If-Match/expected_version to avatar binding if concurrency review confirms it is needed.
+- Resolve whether avatar binding requires its currently optional expected_version, and map it to binding/presentation generation.
+- Add the agreed concurrency precondition for forget; prose requirements must not be treated as existing request fields.
 - Define exact expected version semantics for pairing revoke/redeem and one-time challenge creation.
 - Define idempotency record TTL, response snapshot strategy and cleanup policy in database migration design.
 - Generate Swift/TypeScript clients and shared positive/negative fixtures from OpenAPI only after API approval.
+
+## 6. Product-to-wire closure gaps
+
+| Required behavior | Current machine contract | Closure required |
+|---|---|---|
+| Character copy/archive/restore | No operation | Define lifecycle commands, result states and concurrency; do not invent client routes |
+| Conversation/history browsing | GET one turn only; no list conversations/turns operation | Define history paging, filters and ordering |
+| Forget/delete propagation | Operation has overall status but no required-consumer/stage receipts | Map authority tombstone, pending device cleanup and final completion separately |
+| Delete Source / Clear Context | No public operation | Map distinct domain actions; do not substitute Forget |
+| Pairing bootstrap | Challenge/redeem routes exist, with security: []; proof/Host approval/credential handoff are incomplete | Define Host-local authorization, one-time proof, pre-auth status query and approval protocol |
+| Request/version metadata | X-Request-ID and If-Match are not uniformly declared; response version/ETag mapping is incomplete | Reconcile ADR/API target rules operation by operation |
+| Snapshot and sync ACK | GET /events exists; snapshot/ACK surface absent | Define snapshot identity, watermarks and authenticated acknowledgements |
+| Protocol examples | Current OpenAPI has no example/examples blocks | Add positive/error/conflict/Unknown fixtures before freeze |
+| Reminder intent vs channel | allowed_channels currently includes reminder | Separate reminder purpose from actual Text/Notification/Voice delivery and define compatibility mapping |
+| Pairing response/input validation | pairing_code is writeOnly in a response; PersonaPatch constraints differ from Persona | Resolve response direction and validate patches against resulting resource invariants |
+
+Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-decisions.md#od-021), concurrency/idempotency/pagination by [OD-022](../implementation/open-decisions.md#od-022), and snapshot/offline behavior by [OD-026](../implementation/open-decisions.md#od-026). A product requirement remains valid when its wire contract is missing; the missing mapping is not proof of implementation.

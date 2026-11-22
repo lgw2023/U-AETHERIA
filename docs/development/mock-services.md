@@ -1,5 +1,7 @@
 # Mock DSH and Perception
 
+**状态：未来测试替身规格，尚非可运行服务清单。**
+
 ## Mock DSH
 提供可复现 fixture：流式回复、工具开始/成功/失败/unknown、取消确认、Provider timeout、重复回执、迟到 delta。测试使用固定响应，不请求真实模型。
 

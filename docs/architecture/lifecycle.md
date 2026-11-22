@@ -2,7 +2,7 @@
 
 ## macOS Host 启动
 
-1. Electron Main 确定数据目录、取得单实例锁并初始化安全 IPC。
+1. macOS Host Shell 确定数据目录、取得单实例锁并初始化安全 IPC（Electron Main 为候选实现）。
 2. Main 启动 Companion Core，传递一次性握手信息；Core 校验数据版本并报告健康状态。
 3. Main 启动/连接陪伴 DSH runtime，核对 profile、DSH 版本和插件清单。
 4. 启动 REST/WebSocket listener 和 Pairing Service；只开放受配对授权的接口。
@@ -15,17 +15,17 @@
 2. 通过已配对凭据完成认证；服务端校验 Pairing、Installation、授权版本和能力。
 3. 客户端读取服务端兼容元数据和当前 cursor。
 4. 在本地事务中应用缓存事件并推进 cursor。
-5. 建立 WebSocket 订阅；断线后先按 cursor 补齐，再发送离线草稿。
+5. 建立 WebSocket 订阅；断线后先按 cursor 补齐，再处理用户已明确提交且获准离线排队的命令；未发送草稿不自动发送。
 
 ## 回合
 
-客户端创建稳定 client_request_id；Core 以 owner、character、conversation、pairing 和 request ID 做幂等。Core 分配 turn_id 和 session_generation。DSH 的 session/request/tool IDs 作为外部执行引用保存，不代替产品 turn ID。
+客户端为同一次逻辑操作创建稳定 request_id 和 Idempotency-Key，重试沿用；不是按文本内容去重。Core 按已认证 owner/principal、operation scope 与 key 摘要查幂等账本，character/conversation 的 scope 归属由 [Operation 矩阵](../api/operation-idempotency-pagination-matrix.md) 定义，不能在此另定一种拼接键。Core 分配 turn_id 和 session_generation；DSH 的 session/request/tool IDs 作为外部执行引用保存，不代替产品 turn ID。
 
 iPhone 收到 accepted 只表示 Core 接受请求，不代表消息已经完成。文字、语音和 Avatar 各自回执。用户切换角色时，旧回合表现投递标记为 superseded；已执行工具按 DSH 状态继续对账。
 
 ## Mac 离线时
 
-iPhone 显示离线状态和最后同步时间。只允许浏览本地缓存、编辑草稿和有限本地偏好；所有写操作标记 pending_local。不得本地模拟人格演化、记忆确认或关系结算。Mac 恢复后按幂等键和 expected_version 逐项提交；冲突进入用户可见解决流程。
+iPhone 显示离线状态和最后同步时间。只允许浏览获准缓存、编辑草稿和明确属于设备本地的有限偏好；拟改变 Mac 权威状态的输入标记 pending_local。设备本地偏好保存不等于等待 Mac 提交；草稿也不自动成为可重放业务命令。Mac 恢复后仅处理用户已明确提交且获准离线排队的操作，重新校验原幂等身份、权限与适用版本；未发送草稿保留在本地。冲突进入用户可见流程。不得本地模拟人格演化、记忆确认或关系结算。
 
 ## 退出
 

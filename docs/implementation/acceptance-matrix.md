@@ -1,5 +1,7 @@
 # 验收矩阵
 
+**状态：Planned。** 下文“证据”列是应提交的证据类型，不是已存在报告。功能优先级与可选能力的适用范围以 [Feature Catalog](../product/feature-catalog.md) 为准；Voice/Goal/Growth 等候选场景不自动成为 P0 门禁。
+
 本矩阵定义可复现验收场景。每条测试应在执行报告中记录平台、OS、应用/Core/DSH 版本、输入、预期、实际结果和证据位置。
 
 | ID | 场景 | 预期 | 证据 |
@@ -9,9 +11,9 @@
 | ID-03 | 复制角色 | 私人经历、权限和关系不复制 | 导出清单 |
 | DSH-01 | 陪伴 DSH 与工作 DSH 同时运行 | 进程、配置、凭据和插件隔离 | 进程树/目录快照 |
 | DSH-02 | 插件审批后重启 | 区分已批准、已保存、已加载、可调用 | 插件清单 |
-| EVT-01 | 同 event_id 同 payload 重发 | 只处理一次 | Outbox/consumer 表 |
+| EVT-01 | 同来源 event_id 同 payload 重发 | 可重复接收；按已认证来源、event_id及consumer幂等，业务效果只提交一次 | Outbox/consumer 表 |
 | EVT-02 | 同 event_id 不同 payload | 拒绝并记录冲突 | 错误事件 |
-| EVT-03 | 提交后发布前崩溃 | 恢复后发布一次 | 故障注入日志 |
+| EVT-03 | 提交后发布前崩溃 | 恢复后可重复发布；同来源事件的领域效果只提交一次 | 故障注入日志 |
 | MEM-01 | 多轮后召回事实 | 召回正确主体和证据 | 评测集 |
 | MEM-02 | 用户纠正事实 | 旧事实不再作为有效认知 | 版本差异 |
 | MEM-03 | 遗忘后重建索引 | 不重新召回被忘记内容 | 检索回归 |
@@ -88,6 +90,8 @@
 
 | ID | 场景 | 预期 | 证据 |
 |---|---|---|---|
+| DIA-01 | Core 完成消息提交时 UI 无回执或崩溃 | 消息保留于权威历史；显示/播放状态分别核对，不伪造送达或再次执行工具 | Turn/Message + delivery trace |
+| DIA-02 | 文字对话缺少 Voice/Avatar 能力，随后重连 | 文字链仍可完成；临时delta按message_id + sequence去重，历史按已提交记录恢复，不重播旧表现 | Text-only + reconnect contract |
 | DIA-03 | 正在生成时取消 turn | 生成停止；已完成工具副作用不回滚；查询原 operation 获得最终状态 | API + DSH integration |
 | DIA-04 | 同 Idempotency-Key 重复取消 | 返回同一取消 operation，不重复发送取消副作用 | API contract |
 | PER-03 | 撤销观察权限时存在排队截图任务 | provider 停止，队列清理，迟到结果不进入记忆/DSH | Permission integration |
@@ -115,7 +119,7 @@
 | ADL-05 | 成人互动产生对话记录 | 默认不自动晋升长期记忆 | Memory privacy test |
 | GROW-07 | Goal Engine 提出未获用户接受的现实任务 | 不自动创建外部工具调用或提醒 | Goal integration |
 | GROW-08 | 用户拒绝/暂停角色目标 | 不重复强推、不影响关系状态 | Goal simulation |
-| GROW-09 | Core Persona 投影给 DSH | 只包含当前有效、授权和未锁定需展示字段 | Context builder test |
+| GROW-09 | Core Persona 投影给 DSH | 只包含当前有效、获准且适用的字段；锁定字段仍可按授权注入，锁定只限制自动改写 | Context builder test |
 | GROW-10 | Persona/Memory/Permission 版本变化 | 旧 Projection 失效，迟到 generation 被丢弃 | Projection integration |
 | ADL-06 | 渠道策略版本变化 | 资源搜索、预览、安装和投递重新检查资格 | Distribution policy test |
 | ADL-07 | 真人肖像/声音资源无 rights evidence | 不进入官方资源目录 | Asset rights test |
@@ -146,6 +150,9 @@
 | COG-16 | Context 构建时 permission_version 已变化 | 旧投影失效，敏感内容不发送给 DSH | MOD-03/MOD-09 |
 | COG-17 | DSH 输出自称“用户喜欢 X”但无证据 | 仅为模型输出，不自动提交为 Memory/Persona | MOD-03/MOD-04/MOD-05 |
 | COG-18 | 新会话/模型切换 | 重新从 Core 权威状态构建 Context；不以旧 DSH session 为记忆权威 | MOD-03/MOD-10 |
+| COG-19 | 有效人格字段锁定且当前用途获准 | 仍可进入Context；自动候选不能改写 | MOD-03/MOD-05 |
+| COG-20 | 角色提出承诺但用户未请求或接受 | 可保留已送达的单方表达，不登记Shared Commitment或创建现实任务 | MOD-08 |
+| COG-21 | 关闭后续采集，但既有历史另有保存授权 | 阻断相关采集与依赖grant的在途结果；独立历史按各自用途授权，既不隐含全删也不保留撤回用途 | MOD-09/MOD-11 |
 
 ## 感知与主动行为领域设计验收
 
@@ -160,10 +167,12 @@
 | OBS-05 | Observation 已过期 | 不进入新 DSH Context 或新 Trigger | MOD-03/MOD-11 |
 | OBS-06 | 撤权后 Provider 返回迟到图像 | 旧 permission_version 被拒绝，临时资源清理 | MOD-09/MOD-11 |
 | OBS-07 | 仅有前台 App 切换 | 不自动推断用户情绪/困难，不单独触发主动消息 | MOD-07/MOD-11/MOD-12 |
-| PRO-05 | 相同 source_event_id 重放 | dedupe 后最多一条有效 Decision/Delivery | MOD-12 |
+| PRO-14 | 主动决定为 silent | 不产生“我先不打扰”通知或其他主动投递 | MOD-12 |
+| DEV-03 | Mac 恢复时 iPhone 存在未发送草稿 | 草稿保留且不自动发送；已明确提交的获准离线命令才保留原身份重验 | DEV-001/Sync |
+| PRO-05 | 相同 source_event_id 重放 | 不重复结算/投递；延后重评保留决策历史，每个目标/通道的业务效果幂等 | MOD-12 |
 | PRO-06 | 用户正在输入或通话 | 抑制不合适主动渠道；语音不得播放 | MOD-12 |
 | PRO-07 | DND 开启且 Trigger 是普通角色目标 | 不投递；不绕过 DND | MOD-08/MOD-12 |
-| PRO-08 | 用户明确提醒遇到 DND | 默认遵守 DND；只有用户显式配置例外才可按策略投递 | MOD-12/Scheduler |
+| PRO-08 | 用户明确提醒遇到 DND | 按 OD-009 当前提议遵守 DND；例外资格与类别未批准前不得由实现默认打开，获准后需用户显式配置 | MOD-12/Scheduler |
 | PRO-09 | Trigger expires_at 已过 | 标记 expired，不补发 | MOD-12 |
 | PRO-10 | Character Goal 尚未接受 | 不自动创建用户提醒或外部任务 | MOD-08/MOD-12 |
 | PRO-11 | 用户连续忽略主动消息 | 降低频率/暂停来源，不升级渠道、不改变关系 | MOD-06/MOD-12 |
@@ -191,7 +200,7 @@
 | AV-16 | 资源缺少某个动作/表情 | 返回 unsupported 或静态 fallback，不阻断文字 | AVA-001 |
 | AV-17 | Reduce Motion 开启 | 静态姿态/低动态可用，辅助状态仍可读 | Avatar/UI |
 | AV-18 | iOS 进入后台/锁屏 | 停止非必要渲染和播放；不承诺持续动画 | iOS Avatar Experience |
-| AV-19 | iOS 离线换装 | 仅 pending_local；Mac Core receipt 前不显示权威应用成功 | Presentation Binding / Sync |
+| AV-19 | iOS 离线预览或申请换装 | 预览不改变 Active Binding；如 OD-026 批准该类离线命令则仅 pending_local，Core 与当前表现回执前不显示权威应用成功 | Presentation Binding / Sync |
 | AV-20 | 新衣装加载失败 | 旧衣装继续显示，当前 binding 不改变 | Outfit Binding |
 | AV-21 | Preview/试穿未点击应用 | 只建立临时预览，不改变 Active Binding | Appearance Studio |
 | AV-22 | 资源包 hash/manifest/依赖不匹配 | 不激活，不覆盖当前资源 | Asset Pipeline |

@@ -26,6 +26,13 @@ Describe the change and its user impact.
 - [ ] Migration and rollback reviewed
 - [ ] Documentation updated
 
+## Documentation coordination
+
+- Defining source and affected Feature/Module IDs:
+- Related OD decisions and remaining candidates:
+- Linked product/UI/API/IPC/Event/DB/acceptance documents updated:
+- Actual validation evidence (distinguish Planned from executed):
+
 ## Compatibility and privacy
 
 - API/schema compatibility impact:

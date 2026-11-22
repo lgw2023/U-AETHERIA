@@ -25,7 +25,7 @@ Composer → API/Identity/Permission Gate → Conversation Turn → Context Snap
 
 Committed Conversation/Observation → Experience → Evidence → Memory Candidate → Core Validation → Memory Commit/No-op → Reflection Candidates → Personality/Relationship/Emotion/Goal independent decision → Context Projection refresh。
 
-每个领域可以 no-op；用户纠正、锁定、scope 和 permission 优先。Core Persona 默认自动演化策略仍是 Founder 待决事项，不能在 UI 文案中固定为“默认用户控制”或“默认自动提交”。详见 [Open Decisions](../implementation/open-decisions.md)。
+每个领域可以 no-op；用户纠正、锁定、scope 和 permission 优先。Core Persona 默认自动演化策略仍是 Founder 待决事项，不能在 UI 文案中固定为“默认用户控制”或“默认自动提交”。详见 [OD-001](../implementation/open-decisions.md#od-001)。
 
 ## 5. 主动搭话
 
@@ -55,11 +55,11 @@ Select → Preview (temporary only) → Manifest/Rights/Compatibility Validation
 
 Permission Center → Select Data Category/Purpose/Recipient → Explain Scope → Grant → Active Indicator → Recent Observations → Pause/Revoke。
 
-撤权先更新 permission_version 并阻止新采集/外发/投递；迟到结果被拒绝。UI 显示 revoked/cleanup pending；收到适用范围内清理 receipts 后才显示完成。第三方 Provider 已接收的数据按披露的 Provider 规则处理。
+撤权先更新相应 permission_version，阻断被撤销用途/范围的后续采集、外发或投递，并拒绝依赖旧 grant 的迟到结果。UI 显示受影响能力及 revoked/cleanup pending；收到适用范围内清理 receipts 后才显示完成。独立授权的历史不会因关闭另一采集用途而自动删除，也不能继续用于已撤回的模型处理。Forget/Delete 单独说明与执行；第三方 Provider 已接收的数据按披露的 Provider 规则报告。
 
 ## 10. iPhone 与 Mac 离线
 
-iPhone 显示 Host Offline、last_synced_at；允许查看获准缓存和保存本地草稿。草稿标记 pending_local，重连后先取 Mac 权威状态，再按 expected_version 处理。不得在离线时显示 Memory/Persona/Presentation Binding 已写入 Mac。Pairing revoked 时 Host 立即拒绝旧凭据；客户端下次可达时清理缓存并要求重新配对。
+iPhone 显示 Host Offline、last_synced_at；允许查看获准缓存和保存本地草稿。草稿标记 pending_local，重连后先取 Mac 权威状态；未发送草稿继续保留，用户明确提交且获准排队的命令才按当前权限和 expected_version 处理。不得在离线时显示 Memory/Persona/Presentation Binding 已写入 Mac。Pairing revoked 时 Host 立即拒绝旧凭据；客户端下次可达时清理缓存并要求重新配对。
 
 ## 11. macOS Pet Window 轻量行为
 

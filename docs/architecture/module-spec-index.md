@@ -8,7 +8,7 @@
 | MOD-02 | Conversation | [生命周期](lifecycle.md)、[时序图](sequence-diagrams.md)、[API](../api/README.md) | 部分覆盖 | 补充完整 turn/message 状态、插话、取消和多端冲突 |
 | MOD-03 | Context Orchestrator | [Context Assembly](../backend/cognitive-context-assembly.md)、[State Projections](../backend/companion-state-projections.md)、[ADR-0016](../decisions/0016-model-routing-and-context.md) | 已有应用契约提案 | 预算/优先级仍需产品和 ADR 决策 |
 | MOD-04 | Memory & Experience | [Memory Domain Model](../backend/memory-domain-model.md)、[Extraction/Retrieval Policy](../backend/memory-extraction-and-retrieval-policy.md)、[生命周期](../specifications/experience-memory-lifecycle.md)、[ADR-0004](../decisions/0004-memory.md) | 较完整的设计提案 | 阈值、保留期限、摘要策略待评审 |
-| MOD-05 | Personality Evolution | [Persona Schema](../backend/persona-schema-and-evolution.md)、[演化引擎](../backend/personality-evolution-engine.md)、[成长策略](../product/personality-growth-policy.md) | 已有领域规格提案；默认策略存在 ADR 差异 | Founder 决定 Core Persona 默认自动演化范围 |
+| MOD-05 | Personality Evolution | [Persona Schema](../backend/persona-schema-and-evolution.md)、[演化引擎](../backend/personality-evolution-engine.md)、[成长策略](../product/personality-growth-policy.md) | 已有领域规格提案；默认范围/优先级统一留待 OD-001 | Founder 决定 Core Persona 默认自动演化范围 |
 | MOD-06 | Relationship & Consent | [Relationship Domain Model](../backend/relationship-domain-model.md)、[关系成长策略](../product/relationship-experience-policy.md)、[成人内容政策](../product/adult-content-and-consent.md) | 关系与同意边界已明确，维度仍 Proposed | 完善通用 Consent 模型和用户可见语义 |
 | MOD-07 | Emotion & Behavior | [Emotion & Behavioral State Model](../backend/emotion-and-behavior-state.md)、[ADR-0010](../decisions/0010-character-growth.md) | 已有领域规格提案 | 维度、衰减和用户可见方式待评审 |
 | MOD-08 | Goal & Commitment | [Goal & Commitment Domain Model](../backend/goal-and-commitment-domain-model.md)、[目标引擎](../backend/goal-autonomy-engine.md)、[ADR-0017](../decisions/0017-scheduler-and-time.md) | 已有领域规格提案 | 调度协作和承诺验收细则待评审 |
@@ -23,7 +23,7 @@
 | MOD-17 | iPhone Client | [iOS Client](../platforms/ios-client.md)、[iOS 页面规格](../ui-ux/screens/ios-companion.md) | 部分覆盖 | 补充本地缓存、前后台、草稿和同步状态 |
 | MOD-18 | Platform API & IPC | [OpenAPI](../api/openapi.yaml)、[IPC](../specifications/process-ipc.md)、[协议注册表](../protocols/README.md) | 契约已形成草案 | 补充各模块 operation/command 的归属和版本策略 |
 | MOD-19 | Persistence & Event Infrastructure | [数据库](../database/README.md)、[事件处理](../backend/event-processing.md)、[持久化契约](../specifications/persistence-contracts.md) | 设计较完整，迁移未定 | 形成生产 Migration 设计和完整数据生命周期矩阵 |
-| MOD-20 | Security & Diagnostics | [威胁模型](../security/threat-model.md)、[隐私](../privacy/README.md)、[运维](../operations/README.md) | 分散 | 形成统一安全控制、审计事件、诊断包和事故流程 |
+| MOD-20 | Security & Diagnostics | [信任边界](../security/security-architecture-and-trust-boundaries.md)、[工具权限](../security/tool-and-plugin-capability-policy.md)、[隐私](../privacy/README.md)、[事故流程](../operations/security-incident-runbook.md) | WP-12 已形成跨域设计提案；实现与值守证据待补 | 核对实际 Provider、密钥/缓存、责任人与发行证据 |
 
 ## 覆盖状态定义
 

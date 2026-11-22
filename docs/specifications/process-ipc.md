@@ -24,28 +24,17 @@
 
 Spike A 必须比较启动时间、流式传输、崩溃恢复、安全性、跨语言实现成本和可诊断性。最终选择记录在 ADR，不在本文件预先假定。
 
-## 3. 通用 RPC Envelope
+## 3. 统一请求与回执
 
-请求建议字段：
-- `protocol_version`
-- `request_id`（稳定请求 ID）
-- `correlation_id`
-- `method`
-- `deadline_at`
-- `payload`
+当前请求字段以 [Command Envelope](../protocols/command-envelope.schema.json) 为准：schema_version、request_id、command_type、source、requested_at、payload 为必需；其他字段按命令补充约束。旧稿的 protocol_version/method/deadline_at 只是传输方案示意，不是并行支持的第二套 envelope，不能由客户端自行与 schema_version/command_type/expires_at 互换。
 
-响应建议字段：
-- `protocol_version`
-- `request_id`
-- `status`
-- `result` 或结构化 `error`
-- `server_instance_id)
+响应/Receipt、传输握手和流式 framing 尚未冻结，按 [IPC Command Standard](../protocols/ipc-command-contract-standard.md) 与 [OD-023](../implementation/open-decisions.md#od-023) 收敛。异步受理须关联可查询的 operation 或领域执行身份；accepted 不代表实际完成。
 
-流式响应必须包含稳定 stream/turn ID 和单调 sequence。重连后通过查询状态恢复，不假设旧连接仍有效。
+流式响应使用所属 stream/turn 的稳定 ID 和单调 sequence。重连后查询原执行状态；同步 server_instance_id 与每次启动 process_generation 分开，不假设旧连接仍有效。
 
 ## 4. 安全约束
 
-- Renderer 只能通过窄接口调用 Main preload；禁止暴露任意 Node、shell、文件系统或凭据访问。
+- Renderer 经 Host 的窄接口访问 Core；若采用 Electron，则通过受限 preload。禁止暴露任意 Node、shell、文件系统或凭据访问。
 - Main 与 Core 握手使用一次性随机凭据或 OS 可验证身份；凭据不得写入日志。
 - Core 默认只监听 loopback 或受控本地 socket；局域网访问只能由 Pairing Service 显式开放。
 - IPC 方法采用 allowlist；每个方法声明权限、输入上限和副作用等级。
@@ -87,12 +76,7 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 | consent.grant.revoke | UI/Policy → Consent Core | 立即撤销并使队列、生成和投递任务失效 |
 | content.eligibility.evaluate | Asset Manager/Dialogue Policy → Distribution Policy | 每次按 channel/policy version 评估；不传递身份文件或年龄证明 |
 
-所有命令必须使用统一 RPC Envelope，返回 operation_id 和 accepted/running/completed/failed/unknown 状态。高副作用命令必须有 Idempotency-Key。权限在受理和实际执行前分别检查。命令 accepted 不代表资源安装、观察启动或对话取消已经完成。
-
-
-| consent.grant.request | UI → Consent Core | 资格、渠道、参与者、purpose 和 scope 全部通过后才可提交；授权必须有期限/版本 |
-| consent.grant.revoke | UI/Policy → Consent Core | 立即撤销并使队列、生成和投递任务失效 |
-| content.eligibility.evaluate | Asset Manager/Dialogue Policy → Distribution Policy | 每次按当前 channel/policy version 评估；不传递身份文件或年龄证明 |
+所有命令使用当前 Command Envelope。调用方意图经 Core 校验后，由相应模块按注册表发送内部命令；表中的 UI 不是未经授权的协议生产者。异步命令必须关联可查询 Operation，回执状态按命令单独定义。内部幂等字段为 idempotency_key；Idempotency-Key 是 HTTP header，不能直接混作 IPC 字段。权限在受理和实际执行前分别检查。命令 accepted 不代表资源安装、观察启动或对话取消已经完成。
 
 ## 9. 感知与资源安全边界
 

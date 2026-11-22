@@ -1,14 +1,14 @@
 # 事件目录（Event Catalog）
 
-**状态：Proposed。** 本目录是事件语义注册表；具体 JSON 字段以 `docs/protocols/event-envelope.schema.json` 和各事件 payload schema 为准。新增事件前须检查是否可复用现有事件。
+**状态：Proposed。** 本文解释事件语义；名称、生产者、消费者和 payload 引用以 [Event Registry](../protocols/event-registry.json) 的当前提案为准，具体 JSON 字段以 Envelope 与对应 payload Schema 为准。新增事件须先更新 Registry，再同步本文和消费映射，不能维护两个事件名清单。
 
 ## 1. 通用规则
 
 每个事件必须符合 `docs/protocols/event-envelope.schema.json`：包含稳定 `event_id`、`event_type`、`schema_version`、`occurred_at`、`received_at`、`source`、`payload` 和 `payload_hash`。`owner_id`、`character_id`、`actor_id`、`turn_id` 按事件类型的 payload/注册表 scope 条件要求。不得将 cursor 当作事件 ID。
 
-- 事件由领域唯一写入者产生；消费者不能伪造其他领域的事实。
-- 事件与业务状态、Outbox 在同一 SQLite 事务提交。
-- 消费者按 `event_id + consumer_id` 幂等；相同 ID 不同 payload hash 是协议冲突。
+- 领域提交事件由对应 Core 领域服务产生；Observation/Receipt 事件由采集/执行方报告。报告只证明该来源提交了观察或回执，Core 仍验证身份、权限、scope 和 generation，不能直接提升为长期事实。
+- 持久领域事件与业务状态、Outbox 在同一 SQLite 事务提交。ephemeral 观察/表现有独立时效和保留规则；不得因此把原始媒体长期写入事件日志。
+- 入站事件按已认证 source.instance_id + event_id 识别，消费者按其消费身份幂等。相同来源、同 ID 不同 payload_hash 是协议冲突；不能信任 payload 自报的来源。
 - 事件 schema 采用向前兼容的可选字段策略；语义破坏性变化提升主版本或新增事件类型。
 - 原始感知数据不进入通用事件广播；事件只携带经授权的最小摘要或受控资源引用。
 - 消费失败进入有限重试和 dead-letter 记录；副作用结果 Unknown 时先对账。
@@ -36,22 +36,26 @@
 | `permission.grant_changed` | Permission | Perception、DSH、Delivery | 权限版本递增，迟到结果失效 |
 | `proactive.decision.created` | Proactive | Delivery、Diagnostics | 必须记录 send/suppress 原因 |
 | `proactive.delivery.completed` | Delivery | Conversation、Analytics-local | 真实送达回执，不等于用户已读 |
-| `avatar.presentation.requested` | Core/Asset | Renderer | 语义表现命令 |
+| `avatar.presentation.requested` | Core/Asset | Renderer | 已发出表现请求的事实；不证明 Renderer 已执行 |
 | `avatar.presentation.receipt` | Renderer | Core、UI | generation、状态、错误码 |
 | `device.pairing.activated` | Pairing | Sync、Audit | Mac 端显式批准后生效 |
 | `device.pairing.revoked` | Pairing | API、Sync、Client | 后续请求立即拒绝 |
 | `sync.cursor.advanced` | Sync | Client | 缓存事务成功后推进 |
 | `asset.package.installed` | Asset Manager | Avatar、UI | 校验通过并安装完成 |
+| `consent.grant_changed` | Consent/Boundary Core | Dialogue Policy、Proactive Gate、Audit | 当前参与者/目的/scope 的同意变化；不携带私密内容 |
+| `content.eligibility.evaluated` | Distribution Policy | UI、Asset Manager、Dialogue Policy | 当前渠道与策略版本的资格判定；不等于用户同意 |
 
 以上名称为提议注册名，正式实现前须与现有代码和 Schema 对齐。
 
 ## 3. 机器可读注册表
 
-[\`event-registry.json\`](../protocols/event-registry.json) 是本目录事件名称、生产者、消费者、敏感级别、scope 和回放策略的机器可读提案。注册表当前的 payload_schema_ref 为 null，代表事件专属 payload schema 尚未冻结；不得将 envelope schema 当作所有事件 payload 的完整定义。事件命名批准后，注册表应成为唯一事件名称清单。
+[event-registry.json](../protocols/event-registry.json) 当前为 27 个事件提供非空 payload_schema_ref，指向 [event-payloads.schema.json](../protocols/event-payloads.schema.json) 的具体定义；payload_schema_status 仍为 proposed。有引用不表示语义已经冻结，Envelope 也不能替代每类 payload 的验证。
+
+WebSocket 的 turn.completed 等是连接内流消息 type，不自动成为 Registry 中的事件；当前未登记 dialogue.turn.completed。对照 [WebSocket 消息映射](../api/websocket.md)，新增持久事件统一跟踪 [OD-023](../implementation/open-decisions.md#od-023)。
 
 ## 4. 事件消费登记
 
-实现时建立 machine-readable registry，字段至少包括：
+现有 machine-readable registry 在冻结前须补齐/批准以下字段：
 - event_type / schema_version
 - producer_service / authoritative_owner
 - payload_schema_ref

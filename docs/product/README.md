@@ -1,6 +1,6 @@
 # 产品规格
 
-本目录把 ADR 决策转化为可实现、可测试的产品需求。优先级表示开发顺序，不代表功能已实现。平台约束以 ADR-0021 至 0027 为准；具体功能状态须在 Feature Catalog 维护。
+本目录把 ADR 决策转化为可实现、可测试的产品需求。优先级表示开发顺序，不代表功能已实现。平台约束以 ADR-0021 至 0027 为准；具体功能状态须在 Feature Catalog 维护。产品状态、文档审批、接口冻结和实测结果是不同维度，联动规则见 [文档协同规范](../implementation/documentation-coordination.md)。
 
 - [产品概览](product-overview.md)
 - [用户旅程](user-journeys.md)

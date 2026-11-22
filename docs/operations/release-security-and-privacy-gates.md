@@ -21,7 +21,7 @@ Every release candidate must archive:
 
 - Developer ID signature and notarization verified on the exact distributed artifact.
 - Hardened runtime/entitlements are minimal and reviewed.
-- Electron Renderer sandbox, context isolation, CSP and preload allowlist are checked.
+- For an Electron build, Renderer sandbox, context isolation, CSP and preload allowlist are checked; another approved shell must verify equivalent process/UI privilege boundaries. This gate does not select the shell ([OD-014](../implementation/open-decisions.md#od-014)).
 - Core/DSH/Perception processes have explicit data directories and least-privilege access.
 - Local API listener binds only to the intended interface and requires authenticated sessions.
 - Installation, first launch, TCC prompts, update and uninstall behavior are verified on supported macOS versions.

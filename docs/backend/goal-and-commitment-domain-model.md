@@ -31,9 +31,9 @@ Task/Operation 由执行系统独立保存 tool_call_id、approval、side_effect
 Proposed → Accepted/Active → Paused → Completed / Abandoned / Expired。
 
 - Proposed：候选，不执行、不提醒。
-- Accepted：用户明确接受，或未来经批准的低风险自动策略接受。
+- Accepted：用户明确接受；未来低风险角色内部目标自动接纳的范围由 [OD-005](../implementation/open-decisions.md#od-005) 决定。Shared Commitment 始终需要双方明确表达和相应送达证据。
 - Active：允许内部反思和按策略生成候选提醒；外部副作用仍需单独授权。
-- Paused：用户暂停、权限失效或系统策略暂缓。
+- Paused：用户暂停、相关权限失效或目标策略暂缓。DND 是投递约束，通常只暂缓提醒候选，不等于用户暂停或放弃目标。
 - Completed：满足预先定义的成功条件并有证据。
 - Abandoned：用户或角色终止目标，保留原因。
 - Expired：超过有效期，不自动复活。

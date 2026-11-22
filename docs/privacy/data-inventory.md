@@ -13,7 +13,7 @@
 
 | Data | Primary location | Processing purpose | Default external transfer |
 |---|---|---|---|
-| Character identity/persona | Mac SQLite | Character continuity | No |
+| Character identity/persona | Mac SQLite | Character continuity | Selected persona/context fields only for an authorized model/DSH route; no independent full-profile transfer |
 | Conversation/messages | Mac SQLite | Dialogue history and context | Only content required by selected model provider/DSH route |
 | Memory/evidence | Mac SQLite | Recall and growth | Only selected context required for an authorized inference |
 | Relationship/emotion/goals | Mac SQLite | Character state and behavior | No independent transfer; selected context may enter an authorized model request |
@@ -30,7 +30,7 @@ Every model, vision, ASR, TTS or media provider must have a registry entry with 
 
 ## Retention and deletion
 
-Retention periods for conversation originals, screenshots, audio, diagnostic logs and iPhone cache are still product decisions. Do not invent a fixed retention promise before implementation. Forgetting and deletion must propagate to derived summaries, embeddings, caches and queued payloads as defined by ADR-0011.
+Retention periods for conversation originals, screenshots, audio, diagnostic logs and iPhone cache are still product decisions. Do not invent a fixed retention promise before implementation. Forgetting and deletion must propagate within the selected scope to dependent summaries, embeddings, caches and queued payloads as defined by ADR-0011. Permission revocation stops the affected purpose and invalidates work relying on that grant; it does not itself mean all independently authorized historical records are deleted. Retained records still require a valid grant before any later use.
 
 ## Public release gate
 

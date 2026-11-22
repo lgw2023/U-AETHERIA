@@ -1,6 +1,6 @@
 # ADR-0012 在 Windows 与 macOS 上交付和升级完整桌宠
 
-**状态**　2026-11-20 已确认双平台、桌宠自管 DSH 环境并单独配置。运行时获取方式、系统最低版本和发布渠道待定。依赖 [应用边界](0001-application.md)、[DSH 接入](0002-harness.md) 和 [旧端迁移](0008-migration.md)。
+**状态**　2026-11-20 的 Windows/macOS 双平台范围为历史设计；首发优先级已由 [ADR-0021](0021-macos-ios-client-architecture.md) 调整为 macOS Host + iPhone Client。桌宠自管 DSH 环境并单独配置的决定继续适用。运行时获取方式、系统最低版本和未来 Windows 渠道待定；当前 macOS 独立发行、iOS App Store/TestFlight 渠道已由 ADR-0024/0027 确认。依赖 [应用边界](0001-application.md)、[DSH 接入](0002-harness.md) 和 [旧端迁移](0008-migration.md)。
 
 ## 决策问题
 
@@ -24,7 +24,9 @@
 
 发布清单关联应用、Core、契约、数据格式、DSH 兼容版本和资产清单。升级前取得可读快照，在暂存副本完成库迁移和资源校验。成功后切换应用与数据版本，原版本保留到恢复演练结束。旧程序遇到超出支持范围的库时，使用相容快照回退。试用期间的新记录和撤回按 [迁移与回退](0008-migration.md) 对账。
 
-## 平台验收
+## 历史双桌面平台验收规划
+
+下表保留 Windows/macOS 对照，Windows 列不构成当前首发门禁。当前 macOS/iPhone 的交付与验收以 ADR-0021/0024 和 [平台能力矩阵](../platforms/capability-matrix.md) 为准。
 
 | 环节 | Windows 观察点 | macOS 观察点 | 两端共用的判据 |
 | --- | --- | --- | --- |

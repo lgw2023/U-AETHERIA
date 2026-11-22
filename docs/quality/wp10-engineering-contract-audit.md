@@ -2,7 +2,7 @@
 
 **Audit date:** 2026-11-20  
 **Baseline:** `main` at WP-09 merge, with static inspection of OpenAPI, Command/Event Registries, payload schemas, SQLite drafts, Security and Operations documents.  
-**Status:** Current findings; not a production implementation audit.
+**Status:** Historical WP-10 inspection with later updates; current cross-document reconciliation is in [Documentation Consistency Review](documentation-consistency-review.md). Not a production implementation audit.
 
 ## 1. Executive result
 
@@ -14,7 +14,7 @@ This is a meaningful documentation baseline, but it is not yet a frozen engineer
 
 | Area | Verified fact | Interpretation |
 |---|---|---|
-| OpenAPI | 35 operations across 30 path entries; all have unique operationId values after WP-10 update | Route coverage and operation naming are structurally complete; request/response schema quality still needs per-operation review |
+| OpenAPI | 35 operations across 30 path entries; all have unique operationId values after WP-10 update | Every declared operation is named; this does not mean all product actions have routes. Per-operation coverage/quality remains under review |
 | Commands | 9 command registry entries | Registry is 0.1.0-draft |
 | Command payload refs | All 9 refs resolve to existing JSON Schema definitions | Structural reference check only; payload semantics remain Proposed |
 | Events | 27 event registry entries | Registry is 0.1.0-draft |
@@ -50,7 +50,7 @@ This is a meaningful documentation baseline, but it is not yet a frozen engineer
 
 - CA-002 from the older audit claimed that Event Envelope lacked payload_hash. Current `event-envelope.schema.json` requires payload_hash; mark CA-002 superseded/resolved at schema level. The conditional scope requirements still need event-specific approval.
 - CA-001 remains a naming-governance issue, but the protocol README now identifies its older list as historical/non-stable. Keep the Event Registry as the sole canonical proposed name list.
-- CA-004 remains open: API semantics specify idempotency, and the relational SQL proposes idempotency_records_v2, but there is no approved production migration or per-operation idempotency matrix.
+- CA-004 remains open: API semantics specify idempotency, and the relational SQL proposes idempotency_records_v2, and a per-operation idempotency matrix now exists, but its semantics and the production migration remain unapproved.
 - CA-005 remains open: composite constraints exist as target reference SQL and negative test plans, but are not integrated into numbered production migrations.
 - CA-003 remains open until every operation's schemas and responses are inspected and frozen.
 - CA-009 remains open pending IPC transport and process identity Spike.
@@ -72,7 +72,7 @@ A secondary document may explain semantics but must not create a competing field
 
 ## 6. Recommended closure order
 
-1. Founder resolves semantic blockers that change data shape: Core Persona auto-evolution default, consent taxonomy, memory deletion/retention scope and Voice/Priority boundaries.
+1. Founder resolves semantic blockers that change data shape: Core Persona auto-evolution default, consent taxonomy, memory deletion/retention scope and GROW-001 priority. Voice is already P1 Proposed; it must not be silently promoted by architecture examples.
 2. Freeze principal/permission model and device key lifecycle.
 3. Complete IPC transport/process identity Spike.
 4. Approve canonical event names, conditional envelope fields and event payloads.

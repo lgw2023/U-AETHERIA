@@ -1,5 +1,6 @@
 # WP-12 Security, Privacy & Operations Design Audit
 
+**历史阶段记录：** 本文保留该工作包的审查基线；当前跨文档修正与未决状态见[概念一致性复核](documentation-consistency-review.md)及[OD队列](../implementation/open-decisions.md)。
 **审计日期：** 2026-11-20  
 **基线：** WP-11 merged main; static review of ADR-0011/0015/0024/0027, Threat Model, Pairing Threat Model, Data Inventory, iOS Privacy Checklist, Operations runbooks, CI/CD and release checklist.  
 **状态：** Proposed design audit; not a penetration test, legal review or production release assessment.
@@ -37,20 +38,22 @@ The main remaining gap is evidence and operational ownership, not merely missing
 
 ## 4. Critical open blockers
 
+审计发现使用 SEC12-F01..F12（对应原审计 SEC12-01..12），以免与[验收矩阵](security-privacy-operations-acceptance.md)的 SEC12-01..20 测试ID混淆。审计问题和执行用例是不同对象。
+
 | ID | Priority | Blocker | Required evidence/decision |
 |---|---|---|---|
-| SEC12-01 | P0 | TLS host identity, key agreement, credential rotation and IPC sender identity not selected | Security ADR + pairing/IPC Spike and adversarial tests |
-| SEC12-02 | P0 | iPhone private cache encryption and lost-device key destruction unresolved | Threat review, key lifecycle design and device test |
-| SEC12-03 | P0 | Backup encryption format and portable recovery-key model unresolved | Approved crypto design and cross-device restore test |
-| SEC12-04 | P0 | Actual Provider endpoints, regions, retention/training terms and subprocessors not registered | Generate from real DSH/Core config and verify against agreements/network traffic |
-| SEC12-05 | P0 | Security contact, incident commander backup and coordinated disclosure responsibility not assigned | Founder-approved SECURITY.md and tested private reporting path |
-| SEC12-06 | P1 | DSH tool registry lacks final capability IDs/side-effect classes in the Companion contract | Map every registered tool and approval policy to Core capability |
-| SEC12-07 | P1 | macOS entitlements/TCC strings and Electron CSP/preload not verified against final stack | Final platform implementation review |
-| SEC12-08 | P1 | iOS Privacy Manifest/SDK manifests/required-reason APIs not checked against locked dependency set | Release-candidate artifact audit |
-| SEC12-09 | P1 | RPO/RTO, backup cadence and tombstone retention horizon not decided | Founder decision followed by measured recovery drill |
-| SEC12-10 | P1 | Crash reporting/telemetry policy and retention remain undecided | Default local-only decision or separate provider consent/ADR |
-| SEC12-11 | P1 | Security patch response windows and supported-version policy not approved | Maintenance policy and release branch support matrix |
-| SEC12-12 | P1 | Public UGC moderation/security reporting capacity not operationalized | Founder-led responsibility, escalation and staffing plan |
+| SEC12-F01 | P0 | TLS host identity, key agreement, credential rotation and IPC sender identity not selected | Security ADR + pairing/IPC Spike and adversarial tests |
+| SEC12-F02 | P0 | iPhone private cache encryption and lost-device key destruction unresolved | Threat review, key lifecycle design and device test |
+| SEC12-F03 | P0 | Backup encryption format and portable recovery-key model unresolved | Approved crypto design and cross-device restore test |
+| SEC12-F04 | P0 | Actual Provider endpoints, regions, retention/training terms and subprocessors not registered | Generate from real DSH/Core config and verify against agreements/network traffic |
+| SEC12-F05 | P0 | Security contact, incident commander backup and coordinated disclosure responsibility not assigned | Founder-approved SECURITY.md and tested private reporting path |
+| SEC12-F06 | P1 | DSH tool registry lacks final capability IDs/side-effect classes in the Companion contract | Map every registered tool and approval policy to Core capability |
+| SEC12-F07 | P1 | macOS entitlements/TCC strings and Electron CSP/preload not verified against final stack | Final platform implementation review |
+| SEC12-F08 | P1 | iOS Privacy Manifest/SDK manifests/required-reason APIs not checked against locked dependency set | Release-candidate artifact audit |
+| SEC12-F09 | P1 | RPO/RTO, backup cadence and tombstone retention horizon not decided | Founder decision followed by measured recovery drill |
+| SEC12-F10 | P1 | Crash reporting/telemetry policy and retention remain undecided | Default local-only decision or separate provider consent/ADR |
+| SEC12-F11 | P1 | Security patch response windows and supported-version policy not approved | Maintenance policy and release branch support matrix |
+| SEC12-F12 | P1 | Public UGC moderation/security reporting capacity not operationalized | Founder-led responsibility, escalation and staffing plan |
 
 ## 5. Release blockers
 

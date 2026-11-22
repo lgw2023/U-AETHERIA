@@ -1,5 +1,7 @@
 # 测试策略
 
+**状态：测试设计。** 当前执行覆盖以[实际CI](../../.github/workflows/docs-contracts.yml)与对应报告为准；下列完整测试层次不表示已全部启用。
+
 ## Levels
 - Unit：领域状态机、权限、幂等、记忆规则。
 - Contract：OpenAPI、JSON Schema、Swift/TypeScript fixtures。

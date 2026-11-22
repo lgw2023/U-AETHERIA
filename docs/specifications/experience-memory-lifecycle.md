@@ -16,11 +16,12 @@
 
 | 类型 | 用途 | 晋升/更新原则 |
 |---|---|---|
-| Recent | 短期会话连续性 | 生命周期短，按对话窗口滚动 |
-| Summary | 跨会话摘要 | 由多个有效来源生成，可重建 |
+| Summary | 跨会话摘要 | 由有效来源生成；重算为新的候选版本，保留已提交版本与用户修正 |
 | Fact | 可验证事实与偏好 | 保留主体、时间有效性和来源 |
 | Reflection | 角色对经历的解释 | 明确标注为推断，不伪装事实 |
-| Model | 用户明确允许的角色自我模型 | 受人格字段策略控制，不直接写 Core Persona |
+| Model | 用户/角色的自我与关系认知模型 | 推断性认知，受证据、scope 和人格字段策略约束；不是 LLM/Provider 模型，也不直接写 Core Persona |
+
+Recent 是短期会话上下文层，Fact/Summary/Reflection/Model 是认知条目的用途类型，两者不处于同一分类轴。完整实体和类型定义以 [Memory Domain Model](../backend/memory-domain-model.md) 为准。
 
 ## 3. 候选 Schema
 
@@ -44,7 +45,7 @@ Requested → TombstoneCommitted → SourceSuppressed → DerivedSummaryInvalida
 
 ## 7. 可重建数据
 
-FTS、向量索引、摘要、角色上下文缓存均为派生数据，可从有效源重建。重建必须读取 tombstone watermark；不得复活已遗忘或已删除记录。备份恢复先应用最新 tombstone/permission watermarks，再生成索引。
+FTS、向量索引、摘要缓存和角色上下文缓存是可从有效源重建的派生数据。已提交的 Summary MemoryItem 仍是带版本、来源和用户修正的权威认知记录；重新总结须产生经验证的新版本，不能当缓存直接覆盖。重建必须读取 tombstone watermark；备份恢复先应用最新 tombstone/permission watermarks，再生成索引。
 
 ## 8. 验收
 

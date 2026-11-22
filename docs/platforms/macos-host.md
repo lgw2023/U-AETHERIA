@@ -6,7 +6,7 @@ macOS Host 管理 Electron Main/Renderer（当前候选）、Companion Core、�
 
 ## 进程生命周期
 
-Main 是应用启动/退出协调者；Core 是业务数据唯一写入者；DSH 由独立 adapter 管理；Perception 只在授权有效时启动。每个子进程记录 installation_id、process_generation、版本、健康状态和退出码。退出时只停止本安装启动的进程，不影响用户工作 DSH。
+Host supervisor 是应用启动/退出协调者（Electron 候选中对应 Main）；Core 是业务数据唯一写入者；DSH 由独立 adapter 管理；Perception 只在授权有效时启动。每个子进程记录 installation_id、process_generation、版本、健康状态和退出码。退出时只停止本安装启动的进程，不影响用户工作 DSH。
 
 ## 原生能力
 
@@ -14,7 +14,7 @@ Main 是应用启动/退出协调者；Core 是业务数据唯一写入者；DSH
 
 ## 本机 API
 
-默认只允许配对局域网设备访问。服务发现不作为身份认证。REST/WebSocket 使用加密通道、配对凭据和角色范围授权。具体 listener 绑定、TLS 证书、Bonjour service type、证书轮换待 ADR-0023 Spike。
+本机 UI/内部服务通过受限 IPC 或已认证本机 API 访问 Core；局域网 API 只允许已配对且获准的设备访问。loopback 绑定和服务发现均不作为身份认证。设备 REST/WebSocket 使用加密通道、配对凭据和角色范围授权。具体 listener 绑定、TLS 证书、Bonjour service type、证书轮换待 ADR-0023 Spike。
 
 ## 数据与运维
 

@@ -18,11 +18,11 @@
 
 ## 离线
 
-展示 Offline Banner 和 last_synced_at；允许查看授权缓存、保存草稿。草稿标记 pending_local，恢复连接后按 expected_version 提交。不能在离线状态显示人格已成长或记忆已写入 Mac。
+展示 Offline Banner 和 last_synced_at；允许查看授权缓存、保存草稿。草稿标记 pending_local；恢复连接后先同步权威状态，未发送草稿继续等待用户发送。只有明确提交且获准排队的命令才重新校验权限与 expected_version 后处理。不能在离线状态显示人格已成长或记忆已写入 Mac。
 
 ## 生命周期
 
-App 前台建立连接；进入后台时停止依赖常驻 WebSocket。回到前台重新验证 pairing、host_instance_id、permission watermark 和 cursor。撤销配对后客户端清理缓存，并要求重新配对。
+App 前台建立连接；进入后台时停止依赖常驻 WebSocket。回到前台重新验证 pairing、host_instance_id、permission watermark 和 cursor。Host 撤销后立即拒绝旧凭据；客户端获知撤销后阻断受保护缓存访问并清理，按需由用户重新配对。离线期间不能声称已远程清除该设备。
 
 ## 状态
 
