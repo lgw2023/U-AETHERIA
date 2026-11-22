@@ -12,7 +12,7 @@
 
 ## Spike A：DSH 专用运行时（macOS）
 
-验证陪伴专用 DSH_HOME/profile、SDK 请求、流式输出、插件调用、审批、取消、进程退出和与工作 DSH 隔离。记录实际 DSH commit、profile、插件清单、工具清单和数据目录。首轮执行见 [Spike A 验证报告](../spikes/spike-a-results.md)。
+验证陪伴专用 DSH_HOME/profile、SDK 请求、流式输出、插件调用、审批、取消、进程退出和与工作 DSH 隔离。记录实际 DSH commit、profile、插件清单、工具清单和数据目录。执行见 [首轮报告](../spikes/spike-a-results.md) 与 [第二轮报告及 M0 建议](../spikes/spike-a-round-2.md)。
 
 ## Spike B：Live2D 双端
 

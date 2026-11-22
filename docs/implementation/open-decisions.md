@@ -344,6 +344,8 @@
 
 **D6 首轮（2026-11-22）：** Host 私有 stdio RPC 和 Core 所启动的 DSH SDK stdio JSON-RPC 是下一轮原型候选。已取得握手、错误代次、重放、子进程退出和最小 socket 对比证据。保留跨语言、睡眠恢复、压力、签名进程身份及重连语义评审。[验证报告](../spikes/spike-a-results.md)
 
+**D6 第二轮（2026-11-22）：** Core→DSH 使用标准 SDK stdio 加私有 socketpair 的实验桥接，已实测增量时间链与过期取消拒绝。Host→Core 私有 stdio 继续作为候选。待验证可维护的上游接入面、背压、进程身份和长生命周期。[第二轮报告](../spikes/spike-a-round-2.md)
+
 **完成依据：** 比较 UDS/stdio/loopback 的进程身份、认证、重放保护和跨平台维护成本；结合最终 Electron/Native 架构确定 CSP、导航限制、签名校验和窄 IPC API
 
 <a id="od-025"></a>
@@ -441,6 +443,8 @@
 **依赖/联动：** [OD-005](#od-005)、[OD-023](#od-023)、[OD-028](#od-028)；定义入口：[相关规范](../security/tool-and-plugin-capability-policy.md)。关联 ADR：0002, 0011, 0015。
 
 **D6 首轮（2026-11-22）：** 在同一回合关联 DSH 的调用和结果，并在 Core 夹具验证按原 ID 查询 Unknown。标准 SDK 缺少按工具调用 ID 查询结果的接口。先验证可识别来源的持久回执，缺少回执的操作保留 Unknown。[验证报告](../spikes/spike-a-results.md)
+
+**D6 第二轮（2026-11-22）：** 合成工具在真实 DSH 上通过三处强杀与原调用查询。持久工具回执可恢复，执行证据缺失保持 Unknown，同一 operation 不补跑。待逐工具定义可信回执、可取消性和副作用等级。[第二轮报告](../spikes/spike-a-round-2.md)
 
 **完成依据：** 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复；将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency
 

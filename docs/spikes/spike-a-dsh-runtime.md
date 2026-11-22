@@ -2,7 +2,7 @@
 
 **目标：** 验证 macOS Host 能否安全、可诊断地管理独立 Companion DSH，并确定 Core/Host supervisor/DSH 的通信方式。
 
-**首轮执行：** [运行说明](../../spikes/dsh-runtime/README.md) · [验证报告](spike-a-results.md)
+[运行说明](../../spikes/dsh-runtime/README.md) · [首轮报告](spike-a-results.md) · [第二轮报告](spike-a-round-2.md)
 
 ## 关联项
 

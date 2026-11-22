@@ -51,7 +51,7 @@
 | PRIV-02 | 诊断导出 | 预览内容并经用户确认，不默认上传 | UI + privacy test |
 | TEST-01 | Mock DSH 未配置真实密钥 | 可完成所有核心契约测试 | CI |
 
-[Spike A 首轮报告](../spikes/spike-a-results.md) 记录 DSH-01/02 的局部证据。正式应用验收按上表条件执行。
+[Spike A 首轮报告](../spikes/spike-a-results.md) 记录 DSH-01/02 的局部证据。实时增量、回合取消和故障对账见 [Spike A 第二轮报告](../spikes/spike-a-round-2.md)。正式应用验收按上表条件执行。
 
 ## 功能追踪
 

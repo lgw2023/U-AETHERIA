@@ -15,6 +15,10 @@ DSH Adapter 是 Core 与独立陪伴 DSH Runtime 之间的唯一集成边界。
 
 标准 SDK 的 `session/resume` 恢复会话，`session/wait` 等待空闲。精确的回合取消和工具结果查询仍需适配方案。Core 负责关联 operation、DSH session/message 与 tool call ID。断线后仅凭同一调用的可靠执行回执决议 Unknown。[Spike A 验证报告](../spikes/spike-a-results.md)
 
+## D6 第二轮桥接原型
+
+标准 SDK 负责会话提交和恢复。实验桥接复用 DSH 的实时帧、按运行身份调用原生取消，并提供同一工具调用的持久回执查询。Core 按真实回合终态提交，等待队列和 ID 去重由 Core 管理。未取得持久回执时保留 Unknown。协议及边界见 [Spike A 第二轮报告](../spikes/spike-a-round-2.md)。
+
 ## 不变量
 - DSH session 不等同 Character ID 或 Conversation ID。
 - 角色上下文由 Core 组装；DSH 不成为长期记忆权威。

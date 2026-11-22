@@ -30,3 +30,15 @@ python3 -m venv "$spike_sdk_dir"
 ```
 
 正常完成时，实际运行探针输出 JSON 摘要。实时文本与 turn cancel 的观测值会原样保留。临时运行数据由 Python 清理，两个安装目录可在复测后移除。结果、复测门槛与版本见 [Spike A 验证报告](../../docs/spikes/spike-a-results.md)。
+
+## 第二轮真实运行时桥接
+
+用上面的 npm 安装命令取得相同 CLI，再运行以下集成断言。macOS 采用 Node.js 26.3.0 和 Python 3.12.13 验证。脚本检查固定 CLI 版本，在私有 socket 上加载自有 Cordis 插件，使用本地合成 Provider 和临时工作目录。运行期间会 SIGKILL 脚本自己启动的测试进程。
+
+```sh
+python3 -B spikes/dsh-runtime/probe_bridge.py \
+  --node "$(command -v node)" \
+  --dsh "$spike_cli_dir/node_modules/@deepseek-ai/dsh/lib/bin.js"
+```
+
+输出为脱敏 JSON。场景包含暂停 Provider、按完整身份打断、排队输入保留、工具阶段取消及三处强杀。Core 的测试数据库、物理会话记录与合成副作用文件会随临时目录清理。协议和结果见 [第二轮报告](../../docs/spikes/spike-a-round-2.md)。

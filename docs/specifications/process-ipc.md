@@ -24,6 +24,8 @@
 
 Spike A 必须比较启动时间、流式传输、崩溃恢复、安全性、跨语言实现成本和可诊断性。首轮支持以私有 stdio 继续 Host→Core 原型，UDS 与 loopback 保留为候选。比较范围和待补平台门禁见 [Spike A 验证报告](../spikes/spike-a-results.md) 与 [OD-024](../implementation/open-decisions.md#od-024)。
 
+第二轮将标准 SDK stdio 和实验 socketpair 用于 Core→DSH，验证实时帧、按目标取消与持久执行回执。桥接只服务实验协议。Host→Core 的传输和生产认证仍按 OD-024 评审。[第二轮报告](../spikes/spike-a-round-2.md)
+
 ## 3. 统一请求与回执
 
 当前请求字段以 [Command Envelope](../protocols/command-envelope.schema.json) 为准：schema_version、request_id、command_type、source、requested_at、payload 为必需；其他字段按命令补充约束。旧稿的 protocol_version/method/deadline_at 只是传输方案示意，不是并行支持的第二套 envelope，不能由客户端自行与 schema_version/command_type/expires_at 互换。

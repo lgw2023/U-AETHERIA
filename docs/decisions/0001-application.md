@@ -28,6 +28,8 @@ Main 启动时先确定数据目录和唯一写入实例，取得 Core 的协议
 
 Host 与自有 Core 首选私有 stdio RPC 继续原型验证，利用父子管道传输、独立进程代次和 EOF 收尾。Core 重启后从持久 operation 状态恢复。实验用 Python 代替桌面壳，应用栈仍见 OD-014，生产传输仍见 OD-024。[Spike A 验证报告](../spikes/spike-a-results.md)
 
+第二轮在真实 DSH 验证了 Core Adapter；新增的私有 socketpair 仅用于 Core 与 DSH 插件间的运行能力桥接。Host→Core 仍以私有 stdio 作为原型候选。[第二轮报告](../spikes/spike-a-round-2.md)
+
 ## 取舍
 
 DSH 插件方案能直接使用宿主会话和 UI，但角色的可用性会取决于相应 profile 是否运行。Fork N.E.K.O 能较快沿用本机表现和插件，却也要长期维护上游的运行、数据和发布结构。独立应用最费力的是双平台打包、Python 运行时、子进程收尾和恢复。选择它的理由是桌面交互和角色档案可以独立演进，通用 Agent 能力随兼容的 DSH 版本升级。

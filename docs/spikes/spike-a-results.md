@@ -46,7 +46,9 @@ Core 夹具在发给 DSH 前落盘 operation ID，收取流序号与执行回执
 
 macOS 本地通过 12 项 Spike A 夹具、11 项 Reference Core 测试、27 个事件与 9 个命令的 Schema/信封验证、4 份 SQLite 草案与关系负向夹具、改动文档链接及 `git diff --check`。OpenAPI lint 通过，保留草案原有 27 条警告。CI 的文档契约 workflow 增加 Spike A 合成测试；真实 DSH 与 SDK 通过上述独立命令复现。
 
-## 下一轮验证
+## 首轮提出的验证项
+
+[第二轮报告](spike-a-round-2.md) 记录了后续执行结果。
 
 1. 先实现一个窄 DSH Adapter 原型，保留 Mac Core 权威写入。对比上游 live stream 与运行时取消能力，验证可实时转发文本及按 turn ID 打断。复用本地合成 SSE 的暂停场景和运行中工具；断言增量在 SSE 结束前出现，取消后有独立终态，下一轮仍可运行。
 2. 在同一适配器接入可核验的持久工具回执。用固定 `operation_id`、DSH session/message 及 tool call ID，分别在执行前和执行后、回执送达前注入强杀，查询原调用并核对副作用次数。缺回执的调用保留 Unknown，直至有可靠证据。

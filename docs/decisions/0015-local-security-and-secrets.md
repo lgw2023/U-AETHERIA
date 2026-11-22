@@ -24,6 +24,8 @@ Electron 专有控制仅适用于该候选实现；本机 IPC transport/sender i
 
 私有父子管道配合独立继承的启动凭据。Core 将 capability 绑定到启动身份，拒绝旧代次和重复序列。真实 DSH 双 profile 验证使用单独的 HOME、DSH_HOME、工作目录和合成凭据。签名包、Keychain、同一系统账号的文件和进程边界须按生产威胁模型补测。[Spike A 验证报告](../spikes/spike-a-results.md)
 
+D6 第二轮的 Core→DSH 实验桥接使用启动时继承的私有 socketpair，限定一个会话，取消请求须匹配当前运行身份。生产进程凭据、协议限额和负载门禁仍由 OD-024 评审。[第二轮报告](../spikes/spike-a-round-2.md)
+
 ## 认证与授权
 
 认证回答“哪个进程/安装实例在调用”；授权回答“它可以对哪些角色、数据和动作做什么”。两者不能合并为一个布尔开关。

@@ -1,0 +1,47 @@
+{
+  "bridge": 1,
+  "cancel": {
+    "late_cancel_rejected": true,
+    "next_completed": true,
+    "queued_preserved": true,
+    "terminal": "aborted:user",
+    "turns": [
+      2,
+      3
+    ]
+  },
+  "dsh": "0.2.2-rc.5",
+  "stream_ms": {
+    "bridge_write_ms": 4,
+    "complete_messages": 1,
+    "core_complete_ms": 74,
+    "core_receive_ms": 4,
+    "provider_end_ms": 60,
+    "provider_first_ms": 0,
+    "runtime_frame_ms": 4
+  },
+  "tool_cancel": {
+    "effect_count": 0,
+    "terminal": "aborted:user"
+  },
+  "tool_recovery": {
+    "after_effect": {
+      "duplicate_replayed": false,
+      "effect_count": 1,
+      "receipt_event_seq": null,
+      "recovered": "unknown"
+    },
+    "after_receipt": {
+      "duplicate_replayed": false,
+      "effect_count": 1,
+      "receipt_event_seq": 18,
+      "recovered": "succeeded"
+    },
+    "before_effect": {
+      "duplicate_replayed": false,
+      "effect_count": 0,
+      "receipt_event_seq": null,
+      "recovered": "unknown"
+    }
+  }
+}

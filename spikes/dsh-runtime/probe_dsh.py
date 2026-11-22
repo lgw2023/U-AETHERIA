@@ -23,8 +23,8 @@ def check(condition, label):
 
 
 class Endpoint(ThreadingHTTPServer):
-    def __init__(self, key):
-        super().__init__(("127.0.0.1", 0), Messages)
+    def __init__(self, key, handler=None):
+        super().__init__(("127.0.0.1", 0), handler or Messages)
         self.key = key
         self.observed = []
         self.mode = "chat"
@@ -96,8 +96,8 @@ class Messages(BaseHTTPRequestHandler):
 
 
 @contextmanager
-def provider(label):
-    with Endpoint(f"synthetic-{label}") as endpoint:
+def provider(label, endpoint_type=Endpoint):
+    with endpoint_type(f"synthetic-{label}") as endpoint:
         thread = threading.Thread(target=endpoint.serve_forever)
         thread.start()
         try:
@@ -109,8 +109,9 @@ def provider(label):
 
 
 class DSH:
-    def __init__(self, argv, root, endpoint, *, configured=True, patch=None):
+    def __init__(self, argv, root, endpoint, *, configured=True, patch=None, extra_env=None, pass_fds=()):
         env = isolated_env(root)
+        env.update(extra_env or {})
         env.update({"DEEPSEEK_BASE_URL": endpoint.url, "DSH_PERMISSION_MODE": "read-only"})
         if configured:
             env["DEEPSEEK_API_KEY"] = endpoint.key
@@ -119,7 +120,7 @@ class DSH:
         self.process = subprocess.Popen(
             [*argv, "--profile", "sdk", *(["--patch", str(patch)] if patch else [])], env=env, cwd=self.cwd,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            start_new_session=True, pass_fds=pass_fds,
         )
         self.reader = Reader(self.process.stdout.fileno())
         self.next_id = 0
