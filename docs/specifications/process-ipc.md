@@ -98,3 +98,22 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 - `events` 仍用 `generation` 和 `after` 读取瞬态片段。正式历史同时给出提交序号、产品 Turn/Message ID 及可用的经历来源 ID。没有角色或对话的 M0 命令只读取或操作未分配范围。
 
 该入口供本机验证。公开命令登记、设备身份、对话生命周期和回执映射留待 OD-021 等评审。[接口操作矩阵](../api/operation-idempotency-pagination-matrix.md#7-m10-本机操作证据)
+
+## M1.1 本机记忆命令
+
+所有方法带 `character_id`，由私有 Host socket 解析当前本机 Owner。消息和审核结果走相同的 NDJSON 帧限制。
+
+| 方法 | 主要字段 | 回执 |
+| --- | --- | --- |
+| `memory_extract` | `source_event_id`、`allow=true` | `candidate_id` 或空。重试沿用原结果 |
+| `memory_external_create` | `label` | 稳定 External `subject_actor_id` |
+| `memory_candidates` / `memory_inspect` | 列表用可选 `status`、`after`、`limit`，详情用 `candidate_id` | 候选及可见阻断、冲突、来源摘要 |
+| `memory_evidence` | `candidate_id` 或 `memory_id` 与 `memory_version`，可选 `after`、`limit` | 分页证据引用 |
+| `memory_review` | `target_id`、`request_key`、`change.action`、`change.expected_version` | 接受、拒绝、编辑、时间更新、纠正或局部遗忘 |
+| `memory_audit` | 可选 `target_id`、`after`、`limit` | 分页审核动作与结果 |
+| `memory_search` | 可选 `query`、`cursor`、`limit` | 有权限且满足过滤的版本与证据引用 |
+| `memory_project` | `conversation_id`、`subject_actor_id`、`permission_version`，可选 `keyword`、`limit` | 独立 Context 预览 |
+
+`change.action` 使用 `accept`、`reject`、`edit`、`update`、`correct`、`forget`。 `edit` 可带 `content` 和已确认的 `subject_actor_id`，`correct` 用 `content`，`accept` 和 `update` 可带 `valid_from`、`valid_until`（UTC 毫秒）。 `query` 支持 `subject_actor_id`、`memory_type`、`from`、`until`、`visibility_scope`、`status`、`keyword`。错误通过当前帧返回 `subject_unresolved`、`sensitive`、`evidence_unavailable`、`memory_conflict`、`version_conflict` 等。相同审核键和请求内容返回先前回执。
+
+此入口用于本机验证。公开的审核、证据分页、保留和分阶段清理回执继续按 [接口矩阵](../api/operation-idempotency-pagination-matrix.md#8-m11-本机记忆操作)评审。

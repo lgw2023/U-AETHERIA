@@ -46,3 +46,5 @@ Preview Impact、Confirm、Processing、Partially Failed、Completed。详情页
 - Delete Source 对依赖事实重新评估，不静默保留失去来源的事实。
 - 旧备份/离线缓存不能使 tombstone 之后的内容复活。
 - 部分失败不显示成功，重复命令不重复副作用。
+
+M1.1 本机已验证版本化纠正和 `suppressed_local` 回执。Forget 让记忆及其已知来源退出后续检索和 Context，完整物理清理和多消费者回执继续由 OD-027 评审。[本机回执与恢复](../../implementation/m11-memory-pipeline.md)

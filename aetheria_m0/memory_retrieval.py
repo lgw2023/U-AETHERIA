@@ -1,0 +1,153 @@
+"""Safely scoped keyword retrieval and an opt-in Memory projection."""
+from .identity import Rejected, now_ms
+from .memory import VISIBILITY, digest, time_bound
+
+TYPES = ("fact", "summary", "reflection", "model")
+FILTERS = {"subject_actor_id", "memory_type", "visibility_scope", "status", "keyword", "from", "until"}
+
+
+def filters(query):
+    if not isinstance(query, dict) or query.keys() - FILTERS:
+        raise Rejected("invalid_request")
+    kind, subject, keyword = query.get("memory_type"), query.get("subject_actor_id"), query.get("keyword", "")
+    status, visibility = query.get("status", "active"), query.get("visibility_scope", VISIBILITY)
+    start, end = query.get("from"), query.get("until")
+    if (kind is not None and kind not in TYPES) or (subject is not None and not isinstance(subject, str)):
+        raise Rejected("invalid_request")
+    if status not in ("active", "historical", "forgotten") or visibility != VISIBILITY:
+        raise Rejected("invalid_request")
+    if not isinstance(keyword, str) or len(keyword) > 80 or (status == "forgotten" and keyword):
+        raise Rejected("invalid_request")
+    if start is not None:
+        time_bound(start)
+    if end is not None:
+        time_bound(end)
+    if start is not None and end is not None and start >= end:
+        raise Rejected("invalid_request")
+    return subject, kind, keyword.strip().casefold(), status, visibility, start, end
+
+
+class KeywordRetrieval:
+    """Only the authorized/current CTE is passed to the keyword ranker."""
+
+    def __init__(self, memory):
+        self.memory = memory
+        self.db = memory.db
+
+    def search(self, character, query, cursor, limit, *, context_only=False):
+        scope, permission = self.memory.access(character)
+        subject, kind, keyword, status, visibility, start, end = filters(query)
+        if type(limit) is not int or not 1 <= limit <= 12:
+            raise Rejected("invalid_request")
+        revision = self.db.execute("""
+            SELECT coalesce(max(seq),0) FROM memory_reviews WHERE (owner_id,character_id)=(?,?)
+        """, scope).fetchone()[0]
+        binding = digest([scope, permission, revision, subject, kind, keyword, status, visibility, start, end, context_only])
+        after = None
+        if cursor is not None:
+            if (not isinstance(cursor, dict) or cursor.get("binding") != binding
+                    or not isinstance(cursor.get("after"), list) or len(cursor["after"]) != 4):
+                raise Rejected("invalid_cursor")
+            after = cursor["after"]
+            if (type(after[0]) is not int or not -(2**63) < after[0] <= 0
+                    or type(after[1]) is not int or not -(2**63) < after[1] <= 0
+                    or not isinstance(after[2], str) or type(after[3]) is not int
+                    or not -(2**63) < after[3] <= -1):
+                raise Rejected("invalid_cursor")
+        timestamp = now_ms()
+        rows = self.query(scope, permission, subject, kind, keyword, status, visibility, start, end,
+                          timestamp, after, limit + 1, context_only)
+        items = []
+        for row in rows[:limit]:
+            item = dict(row)
+            for key in ("rank", "time_rank", "version_rank"):
+                del item[key]
+            if item["status"] != "forgotten":
+                refs = self.memory.evidence(scope, memory=item["id"], version=item["version"], limit=9)
+                item["evidence_refs"] = refs[:8]
+                item["more_evidence"] = len(refs) > 8
+            items.append(item)
+        next_cursor = None
+        if len(rows) > limit:
+            row = rows[limit-1]
+            next_cursor = {"binding": binding, "after": [row[key] for key in ("rank", "time_rank", "id", "version_rank")]}
+        return {"items": items, "next_cursor": next_cursor}
+
+    def query(self, scope, permission, subject, kind, keyword, status, visibility, start, end, timestamp,
+              after, limit, context_only):
+        # The materialized boundary guarantees there is no keyword evaluation on
+        # rows outside Owner/Character/Actor/lifecycle/evidence scope.
+        if status == "forgotten":
+            select = """i.id,i.subject_actor_id,i.memory_type,i.topic,i.visibility_scope,
+                        v.version,NULL AS content,'forgotten' AS status,t.created_at AS suppressed_at,
+                        v.valid_from,v.valid_until"""
+            lifecycle = "t.seq IS NOT NULL AND v.status='active'"
+        else:
+            select = """i.id,i.subject_actor_id,i.memory_type,i.topic,i.visibility_scope,
+                        v.version,v.content,v.status,v.sensitivity,v.permission_version,v.occurred_at,v.received_at,
+                        v.valid_from,v.valid_until,v.confidence,v.importance,v.change_reason,v.review_id,v.created_by,v.created_at"""
+            lifecycle = """t.seq IS NULL AND v.permission_version=:permission AND v.status=:status
+                AND (:status!='active' OR (v.valid_from<=:now AND (v.valid_until IS NULL OR v.valid_until>:now)))
+                AND NOT EXISTS (SELECT 1 FROM memory_items f JOIN memory_tombstones ft ON ft.memory_id=f.id
+                    WHERE (f.owner_id,f.character_id,f.subject_actor_id,f.topic)=
+                          (i.owner_id,i.character_id,i.subject_actor_id,i.topic))
+                AND EXISTS (SELECT 1 FROM memory_source_links l WHERE l.memory_id=i.id AND l.version=v.version)
+                AND NOT EXISTS (
+                    SELECT 1 FROM memory_source_links l JOIN memory_evidence e ON e.id=l.evidence_id
+                    JOIN experience_sources x ON x.source_event_id=e.source_event_id
+                    WHERE l.memory_id=i.id AND l.version=v.version AND (e.permission_version<>:permission OR EXISTS (
+                        SELECT 1 FROM memory_suppressed_turns s
+                        WHERE (s.owner_id,s.character_id,s.operation)=(x.owner_id,x.character_id,x.operation)))
+                )"""
+        cursor = after or (None, None, None, None)
+        return self.db.execute(f"""
+            WITH eligible AS MATERIALIZED (
+                SELECT {select}
+                FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+                LEFT JOIN memory_tombstones t ON t.memory_id=i.id
+                WHERE (i.owner_id,i.character_id,i.visibility_scope)=(:owner,:character,:visibility)
+                  AND (:subject IS NULL OR i.subject_actor_id=:subject)
+                  AND (:kind IS NULL OR i.memory_type=:kind)
+                  AND (:start IS NULL OR v.valid_until IS NULL OR v.valid_until>:start)
+                  AND (:end IS NULL OR v.valid_from<:end)
+                  AND {lifecycle}
+            ), ranked AS (
+                SELECT *, CASE WHEN :keyword='' THEN 0 WHEN lower(content)=:keyword THEN -2 ELSE -1 END AS rank,
+                       -valid_from AS time_rank,-version AS version_rank
+                FROM eligible x WHERE (:keyword='' OR instr(lower(content),:keyword)>0)
+                  AND (:context_only=0 OR x.memory_type NOT IN ('reflection','model') OR NOT EXISTS (
+                      SELECT 1 FROM eligible f WHERE f.memory_type='fact'
+                        AND (f.subject_actor_id,f.topic)=(x.subject_actor_id,x.topic)))
+            )
+            SELECT * FROM ranked
+            WHERE :rank IS NULL OR (rank,time_rank,id,version_rank)>(:rank,:time_rank,:id,:version_rank)
+            ORDER BY rank,time_rank,id,version_rank LIMIT :limit
+        """, {"owner": scope[0], "character": scope[1], "permission": permission, "subject": subject,
+              "kind": kind, "keyword": keyword, "status": status, "visibility": visibility,
+              "start": start, "end": end, "now": timestamp, "limit": limit, "context_only": context_only,
+              **dict(zip(("rank", "time_rank", "id", "version_rank"), cursor))}).fetchall()
+
+
+class MemoryProjection:
+    """Read-only Context integration seam. Core does not auto-inject its output."""
+
+    def __init__(self, conversations, retrieval):
+        self.conversations = conversations
+        self.retrieval = retrieval
+
+    def build(self, scope, subject, permission_version, *, keyword="", limit=5):
+        if not self.conversations.active(scope):
+            raise Rejected("archived")
+        actual, permission = self.retrieval.memory.access(scope.character_id)
+        if actual != (scope.owner_id, scope.character_id) or permission_version != permission:
+            raise Rejected("evidence_unavailable")
+        if not isinstance(subject, str) or not subject or type(limit) is not int or not 1 <= limit <= 5:
+            raise Rejected("invalid_request")
+        # Filter an explicit Subject before ranking, even if this role has several subjects.
+        result = self.retrieval.search(scope.character_id, {"subject_actor_id": subject, "keyword": keyword},
+                                       None, limit, context_only=True)
+        return {"projection_version": 1, "permission_version": permission, "character_id": scope.character_id,
+                "conversation_id": scope.conversation_id, "subject_actor_id": subject,
+                "items": [{"memory_id": row["id"], "version": row["version"], "memory_type": row["memory_type"],
+                           "content": row["content"], "evidence_refs": row["evidence_refs"]}
+                          for row in result["items"]]}

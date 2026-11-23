@@ -106,4 +106,5 @@ class Peer:
 
 
 PUBLIC_ERRORS = {"invalid_request", "id_conflict", "queue_full", "unavailable", "stopping", "not_found",
-                 "unsupported_version", "archived", "version_conflict", "invalid_cursor"}
+                 "unsupported_version", "archived", "version_conflict", "invalid_cursor", "evidence_unavailable",
+                 "subject_unresolved", "proposal_unverified", "review_closed", "sensitive", "memory_conflict"}

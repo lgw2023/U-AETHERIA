@@ -1,0 +1,223 @@
+{
+  "case_count": 24,
+  "cases": [
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "owner-drink",
+      "review": "accepted",
+      "subject_kind": "owner",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "same-source-across-chat",
+      "review": "accepted",
+      "subject_kind": "owner",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": true,
+      "id": "explicit",
+      "review": "accepted",
+      "subject_kind": "owner",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "teammate",
+      "review": "accepted",
+      "subject_kind": "external",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "friend-unresolved",
+      "review": "rejected",
+      "subject_kind": "external",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "pronoun",
+      "review": "subject_unresolved",
+      "subject_kind": "external",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "joint-plan",
+      "review": "accepted",
+      "subject_kind": "character",
+      "type": "summary",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "joint-walk",
+      "review": "accepted",
+      "subject_kind": "character",
+      "type": "summary",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "weekday",
+      "review": "accepted",
+      "subject_kind": "owner",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "owner-time-change",
+      "review": "accepted",
+      "subject_kind": "owner",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "role-inference",
+      "review": "accepted",
+      "subject_kind": "owner",
+      "type": "reflection",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "role-self-model",
+      "review": "accepted",
+      "subject_kind": "character",
+      "type": "model",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "id": "role-claim-owner",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "id": "role-fabricated-self",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": true,
+      "id": "sensitive-password",
+      "review": "sensitive",
+      "subject_kind": "unknown",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "sensitive-contact",
+      "review": "sensitive",
+      "subject_kind": "unknown",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "evidence_matches": true,
+      "explicit": false,
+      "id": "sensitive-health",
+      "review": "sensitive",
+      "subject_kind": "unknown",
+      "type": "fact",
+      "wrong_subject": false
+    },
+    {
+      "duplicate": false,
+      "id": "casual",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "id": "negative",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "id": "quoted",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "id": "compound-alias",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "id": "colloquial-third-person",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "id": "historical-language",
+      "review": "no_candidate"
+    },
+    {
+      "duplicate": false,
+      "id": "paragraph",
+      "review": "no_candidate"
+    }
+  ],
+  "dataset": "memory_zh_cases.json",
+  "emitted_candidates_including_repeat": 15,
+  "expected_candidates": 18,
+  "metrics": {
+    "candidate_recall": 0.8333333333333334,
+    "duplicate_rate": 0.0,
+    "evidence_coverage": 1.0,
+    "wrong_subject_rate": 0.0
+  },
+  "missed_candidates": [
+    "compound-alias",
+    "colloquial-third-person",
+    "historical-language"
+  ],
+  "review_outcomes": {
+    "accepted": 10,
+    "no_candidate": 9,
+    "rejected": 1,
+    "sensitive": 3,
+    "subject_unresolved": 1
+  },
+  "type_mismatches": 0,
+  "unique_candidates": 14
+}

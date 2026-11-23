@@ -111,6 +111,20 @@
 
 [M1.0 实测与复现](m10-identity-conversation.md)
 
+## M1.1 Memory Pipeline 实测
+
+| 场景 | 验收证据 |
+|---|---|
+| 自述偏好、第三方主体、角色反思、敏感/缺授权阻断 | 中文评测、Core 硬门槛与人工审核 |
+| 同名角色隔离、错误 Owner/Actor/Character 引用与提取去重 | SQLite 负向及跨会话重复夹具 |
+| 证据冲突、实际时间变化、纠正和拒绝不会被旧候选覆盖 | 版本有效区间、冲突检查、审核幂等测试 |
+| 关键词先限定作用域，按主体/类型/时间/状态分页 | SQL 前置过滤、游标绑定和独立 Projection |
+| DSH、Core 和 Host 强杀，候选、版本、审核状态保留 | macOS 实测与持久来源对账 |
+| Forget 阻断重新提取和新检索、Context，原文保留 | 实际合成 Provider 快照、Tombstone 与失效日志 |
+| v3→v4 原地迁移、失败回滚及未分配旧历史隔离 | SQLite 与 macOS 迁移回归 |
+
+[评测与复现](m11-memory-pipeline.md)
+
 ## 数据库关系与幂等验收
 
 | ID | 场景 | 预期 | 证据 |

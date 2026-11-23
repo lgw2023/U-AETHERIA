@@ -112,3 +112,14 @@ Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-de
 | 回合提交、插话、定向取消 | `submit`、`get`、`cancel`、`events` | `character_id` 和 `conversation_id` 成对出现，提交的 operation 去重。取消返回受理状态，独立查询终态。增量只在内存里保留 | Turn 草案存在，取消 Operation、WS 映射和权限仍待冻结 |
 
 [本机请求字段和进程边界](../specifications/process-ipc.md#m10-本机角色与对话命令) · [运行证据](../implementation/m10-identity-conversation.md)
+
+## 8. M1.1 本机记忆操作
+
+| 操作 | 已验证本机 IPC | 公开契约状态 |
+|---|---|---|
+| 建立来源授权与候选 | `memory_extract` | 待评审候选入口、单次授权与拒绝原因 |
+| 审核、证据、历史 | `memory_candidates`、`memory_inspect`、`memory_evidence`、`memory_review`、`memory_audit` | 公开候选审核和证据分页待定义 |
+| 检索与独立投影 | `memory_search`、`memory_project` | 现有 REST 检索草案待对齐主体/作用域/生命周期及分页 |
+| 纠正与逻辑遗忘 | `memory_review` 的 `correct` / `forget` | 现有 REST 草案待评审版本、异步回执及 OD-027 清理阶段 |
+
+[本机 IPC 字段](../specifications/process-ipc.md#m11-本机记忆命令)

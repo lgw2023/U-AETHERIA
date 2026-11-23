@@ -73,3 +73,5 @@ Recent/Summary/Fact/Reflection/Model 的认知用途、Experience/Evidence/Candi
 ## 8. 验收
 
 候选可解释、主体正确、用户纠正优先、scope 过滤前置、冲突保留、重复不晋升、撤权/遗忘后候选失效、重建索引不复活旧内容、无向量时有明确降级行为。
+
+M1.1 使用本机显式选择的对话来源与闭集中文验证规则，提取后默认进入人工审核。角色发言和工具交互分别按来源种类校验。关键词在限定作用域和生命周期的 SQLite 集合上匹配，分页绑定权限版本与审核修订。可选 Memory Projection 排除同题下与明确 Fact 竞争的推断，正式调用优先级仍由 OD-006 评审。[评测及边界](../implementation/m11-memory-pipeline.md)
