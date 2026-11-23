@@ -451,3 +451,63 @@ class PermissionTests(unittest.TestCase):
             command(service, "_perception_rule", {**rule, "remove": True})["changed"]
         )
         self.assertEqual(service.rules(), [])
+
+    def test_removing_exclusion_rebuilds_all_four_category_bindings(self):
+        s = self.store.perception
+        bundle = "org.example.fixture"
+        window_id = "fixture-main"
+        payloads = {
+            "frontmost_app": {"bundle_id": bundle, "display_name": "合成窗口"},
+            "idle_state": {"state": "active", "idle_bucket_s": 0},
+            "window_metadata": {
+                "bundle_id": bundle,
+                "window_id": window_id,
+                "visible": True,
+                "bounds": [0, 0, 320, 120],
+            },
+            "window_title": {
+                "bundle_id": bundle,
+                "window_id": window_id,
+                "title": "合成窗口",
+            },
+        }
+        s.rule("window_allow", bundle, window_id)
+        for category in payloads:
+            s.change(category, "grant", 0, duration_ms=60000)
+
+        def sample(binding):
+            return s.consume(
+                binding,
+                {
+                    "state": "active",
+                    "observed_at": s.clock(),
+                    "payload": payloads[binding["data_category"]],
+                },
+            )
+
+        original = {cat: s.begin(cat, 1) for cat in payloads}
+        for b in original.values():
+            self.assertTrue(sample(b)["accepted"])
+        s.rule("exclude", bundle)
+        self.assertEqual(s.status()["recent"], [])
+        excluded = {cat: s.begin(cat, 2) for cat in payloads}
+        self.assertEqual(excluded["idle_state"]["guard_version"], 2)
+        for b in excluded.values():
+            s.consume(
+                b,
+                {
+                    "state": "sensitive_context_suppressed",
+                    "reason": "app_excluded",
+                    "observed_at": s.clock(),
+                },
+            )
+        s.rule("exclude", bundle, remove=True)
+        self.assertEqual(s.status()["suppression_reasons"], {})
+        for cat, b in excluded.items():
+            self.assertEqual(sample(b)["reason"], "invalid_grant")
+            current = s.begin(cat, 3)
+            self.assertEqual(current["guard_version"], 0)
+            self.assertTrue(sample(current)["accepted"])
+        self.assertEqual(
+            {row["data_category"] for row in s.status()["recent"]}, set(payloads)
+        )

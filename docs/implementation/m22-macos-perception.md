@@ -21,7 +21,7 @@ Host 向 Helper 发送单类别的 `perception.observation.start`。关闭管道
 
 ## 验证记录
 
-PR #33 在 Linux 上通过 Contracts 和 Avatar 两项检查。本机 Python 回归通过 74 项，含 Helper 入睡和用户会话切换后拒收旧租约的合成用例。合成测试覆盖类别隔离、授权重试及并发版本冲突、批量撤权失败回滚、迟到回调、替换 Helper、Core 重启、TTL、有界缓存、敏感范围和独立用途，检查原有认知投影和业务表。macOS 使用真实原生设置、独立进程和 loopback 合成 DSH 路由。实测数值和未完成项随本 PR 更新。
+PR #33 在 Linux 上通过 Contracts 和 Avatar 两项检查。本机 Python 回归通过 75 项，含 Helper 入睡和用户会话切换后拒收旧租约的合成用例。合成测试覆盖类别隔离、授权重试及并发版本冲突、批量撤权失败回滚、迟到回调、替换 Helper、Core 重启、TTL、有界缓存、敏感范围和独立用途，检查原有认知投影和业务表。macOS 使用真实原生设置、独立进程和 loopback 合成 DSH 路由。实测数值和未完成项随本 PR 更新。
 
 OD-007、OD-008、OD-027、OD-031、OD-033、OD-034 仍开放。试验中的采样值、授权窗口、AX 规则与暂存上限需要 Founder 和隐私评审。M2.3 需单独授权屏幕用途。
 
@@ -60,4 +60,4 @@ M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模�
 
 锁屏后四类采集均显示 suspended。用户解锁后，前台应用和空闲采集回到 active。本次切换前后，macOS 发出的 session_resigned 和 session_activated 数均为零。真实快速用户切换、授权仍有效时的睡眠恢复仍待单独验收。[本次锁屏和解锁](../../spikes/perception/evidence/lock-return.json)
 
-排除合成应用后，四类采集都进入抑制状态。实测发现原生「移除排除」按钮把移除标志序列化为数字 1。修复后，Core 对此字段严格校验 JSON 布尔类型。再次使用原生设置新增和移除该规则，两个操作均已提交，撤权状态和零 Helper 均保持。有效授权下移除规则后的四类重新采集检查超时，独立的无 Bundle ID 应用实测也尚待复跑。[原生设置规则回归](../../spikes/perception/evidence/settings-rules.json)
+排除合成应用后，四类采集都进入抑制状态。实测发现原生「移除排除」按钮把移除标志序列化为数字 1。修复后，Core 对此字段严格校验 JSON 布尔类型。再次使用原生设置新增和移除该规则，两个操作均已提交，撤权状态和零 Helper 均保持。Core 合成回归验证移除排除规则后四类新租约均可接受样本，旧租约被拒。实机在有效授权下移除规则后的四类重新采集检查超时，独立的无 Bundle ID 应用实测也尚待复跑。[原生设置规则回归](../../spikes/perception/evidence/settings-rules.json)

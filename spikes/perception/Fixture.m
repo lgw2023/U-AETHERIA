@@ -59,6 +59,7 @@
       if (!strcmp(buffer, "activate\n"))
         dispatch_async(dispatch_get_main_queue(), ^{
           [_window makeKeyAndOrderFront:nil];
+          [_window makeFirstResponder:_window.contentView];
           [NSApp activateIgnoringOtherApps:YES];
         });
     }

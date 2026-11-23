@@ -164,9 +164,25 @@ async def trial(state, output, *, settings_only=False):
                             await asyncio.sleep(0.1)
                     result["original_exclusion_restored"] = True
                     publish(output, result)
+                before = excluded["perception_helper_pids"]
+                await wait_for(
+                    lambda: request(state, "status"),
+                    lambda s: all(
+                        s["perception_helper_pids"].get(c) not in (None, before[c])
+                        for c in CATEGORIES
+                    ),
+                    12,
+                )
                 known.stdin.write(b"activate\n")
                 await known.stdin.drain()
-                await wait_for(lambda: request(state, "status"), allowed, 12)
+                try:
+                    await wait_for(lambda: request(state, "status"), allowed, 12)
+                except TimeoutError:
+                    result["after_removal_states"] = (await request(state, "status"))[
+                        "perception"
+                    ]
+                    publish(output, result)
+                    raise
             async with fixture(unknown) as proc:
                 identity = await wait_for(
                     lambda: receive(proc.stdout),
