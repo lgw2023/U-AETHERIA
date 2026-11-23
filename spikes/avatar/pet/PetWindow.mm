@@ -279,6 +279,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)restorePlacement {
     NSDictionary *saved = _preferences[@"placement"];
+    if (![saved isKindOfClass:NSDictionary.class] ||
+        ![saved[@"width"] isKindOfClass:NSNumber.class] ||
+        ![saved[@"x"] isKindOfClass:NSNumber.class] || ![saved[@"y"] isKindOfClass:NSNumber.class] ||
+        !std::isfinite([saved[@"x"] doubleValue]) || !std::isfinite([saved[@"y"] doubleValue]) ||
+        !std::isfinite([saved[@"width"] doubleValue]) || [saved[@"width"] doubleValue] <= 0)
+        saved = nil;
     NSScreen *screen = NSScreen.screens.firstObject;
     for (NSScreen *s in NSScreen.screens)
         if ([screenID(s) isEqual:saved[@"screen"]]) {
@@ -401,9 +407,22 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     } else if ([name isEqual:@"chat"]) {
         NSString *app = [NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"];
         if (app)
-            [NSWorkspace.sharedWorkspace openApplicationAtURL:[NSURL fileURLWithPath:app]
-                                                configuration:[NSWorkspaceOpenConfiguration configuration]
-                                            completionHandler:nil];
+            [NSWorkspace.sharedWorkspace
+                openApplicationAtURL:[NSURL fileURLWithPath:app]
+                       configuration:[NSWorkspaceOpenConfiguration configuration]
+                   completionHandler:^(NSRunningApplication *client, NSError *error) {
+                       dispatch_async(dispatch_get_main_queue(), ^{
+                           evidence(
+                               @{@"kind" : @"chat_handoff",
+                                 @"opened" : @(client != nil && error == nil)});
+                           if (error) {
+                               NSAlert *alert = [NSAlert new];
+                               alert.messageText = @"聊天窗口暂时无法打开";
+                               alert.informativeText = @"请检查已配置的本机聊天应用。";
+                               [alert beginSheetModalForWindow:self->_panel completionHandler:nil];
+                           }
+                       });
+                   }];
     } else if ([name isEqual:@"larger"] || [name isEqual:@"smaller"] || [name isEqual:@"move"]) {
         [self savePlacement];
         NSMutableDictionary *p = [_preferences[@"placement"] mutableCopy];

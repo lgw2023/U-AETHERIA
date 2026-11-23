@@ -25,6 +25,12 @@ static id named(id node, NSString *title, int depth) {
 }
 int main(int argc, const char **argv) {
     @autoreleasepool {
+        if ([NSBundle.mainBundle.bundleIdentifier isEqual:@"org.uaetheria.test.chathandoff"]) {
+            NSURL *marker = [[NSBundle.mainBundle.bundleURL URLByDeletingLastPathComponent]
+                URLByAppendingPathComponent:@"chat-opened"];
+            return [@"opened" writeToURL:marker atomically:YES encoding:NSUTF8StringEncoding error:nil] ? 0
+                                                                                                        : 1;
+        }
         if (argc != 3)
             return 2;
         pid_t pid = atoi(argv[1]);

@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+from itertools import groupby
 import json
 import math
 from pathlib import Path
@@ -164,6 +165,30 @@ def residency(rows):
     assert (
         start["pid"] == end["pid"] and end["elapsed_s"] >= start["duration_s"] >= 7200
     )
+    process = next(r for r in rows if r["kind"] == "process_started")
+    assert process["pid"] == start["pid"]
+    visible_frames = [
+        r
+        for r in rows
+        if r["pid"] == start["pid"]
+        and (r.get("stage") == "visible_frame" or r["kind"] == "metal_frame")
+    ]
+    first_frame = visible_frames[0]
+    recoveries = []
+    for r in rows:
+        if r["kind"] == "control_dispatch" and r["action"] == "restore":
+            rebuilt = next(v for v in visible_frames if v["seq"] > r["seq"])
+            recoveries.append(
+                {
+                    "generation": rebuilt["generation"],
+                    "visible_ms": round(rebuilt["elapsed_ms"] - r["elapsed_ms"], 2),
+                }
+            )
+    health = [
+        {k: r[k] for k in ("host_pid", "core_pid", "dsh_pid", "runtime")}
+        for r in rows
+        if r["kind"] == "health" and r["pid"] == start["pid"]
+    ]
     samples = []
     frames = []
     counts = Counter()
@@ -198,7 +223,7 @@ def residency(rows):
         if kind == "suspended":
             live = {
                 "visible": False,
-                "resource_count": r.get("active_canvases", 0),
+                "resource_count": r.get("active_canvases"),
                 "generation": r.get("generation"),
             }
         if kind == "os_sample":
@@ -211,7 +236,7 @@ def residency(rows):
                 **live,
             }
             samples.append(sample)
-    assets = [r for r in rows if r["kind"] == "suspended"]
+    assets = [r for r in rows if r["kind"] == "suspended" and r["seq"] < end["seq"]]
     warm = [s for s in samples if 600 <= s["t_s"] <= 1200 and s.get("visible")]
     last = [
         s for s in samples if s["t_s"] >= end["elapsed_s"] - 600 and s.get("visible")
@@ -222,8 +247,14 @@ def residency(rows):
 
     return {
         "duration_s": end["elapsed_s"],
+        "backend": process["backend"],
         "renderer_pid": end["pid"],
         "pid_continuous": True,
+        "health_transitions": [value for value, _ in groupby(health)],
+        "process_to_first_visible_ms": round(
+            first_frame["elapsed_ms"] - process["elapsed_ms"], 2
+        ),
+        "menu_restore_to_visible": recoveries,
         "os_samples": len(samples),
         "frame_fps": dist(frames),
         "shell_cpu": dist([s["cpu"] for s in samples]),
@@ -231,6 +262,20 @@ def residency(rows):
             [s["whole_gpu_pct"] for s in samples if s["whole_gpu_pct"] is not None]
         ),
         "rss_shell_mib": dist([s["rss_mib"] for s in samples]),
+        "sum_cpu_visible": dist(
+            [
+                s["cpu"] + sum(v["cpu"] for v in s["webkit"].values())
+                for s in samples
+                if s.get("visible") is True
+            ]
+        ),
+        "sum_cpu_hidden": dist(
+            [
+                s["cpu"] + sum(v["cpu"] for v in s["webkit"].values())
+                for s in samples
+                if s.get("visible") is False
+            ]
+        ),
         "sum_rss_mib_early_visible": dist([footprint(s) for s in warm]),
         "sum_rss_mib_final_visible": dist([footprint(s) for s in last]),
         "suspensions": len(assets),
@@ -239,6 +284,7 @@ def residency(rows):
             for r in assets
         ),
         "receipt_states": dict(counts),
+        "distinct_commands": len({(g, i) for g, i, _ in receipts}),
         "duplicate_receipt_states": duplicates,
         "samples": samples,
     }

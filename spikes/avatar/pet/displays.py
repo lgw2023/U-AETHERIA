@@ -85,7 +85,9 @@ async def run(args):
         root = Path(temp)
         args.core_state = root / "core"
         args.state = root
-        (root / "window.plist").write_bytes(plistlib.dumps({"top": True}))
+        (root / "window.plist").write_bytes(
+            plistlib.dumps({"top": True, "placement": "invalid-old-preference"})
+        )
         binary = build(args, root / "app")
         async with host(args.core_state, endpoint, args), fixture(root) as display:
             _, scope = await create(args.core_state, "屏幕合成角色")
@@ -100,7 +102,11 @@ async def run(args):
                     t = Session(rt, proc)
                     await t.see(lambda r: r.get("stage") == "core_receipt")
                     base = await t.action("inspect", by_window("inspect"))
-                    assert base["transparent"] and base["inside_work_area"]
+                    assert (
+                        base["transparent"]
+                        and base["inside_work_area"]
+                        and base["width"] == 384
+                    )
                     if args.single_retina:
                         assert base["screens"] == 1 and base["scale"] == 1
                         await display.command("single2x")

@@ -4,9 +4,9 @@ M2.1 的桌宠可以从仓库命令启动，在透明窗口中显示角色，从
 
 ## 窗口与状态
 
-AppKit 接管角色的完整指针序列。拖动达到 5 点后锁定手势，抬起时只保存位置。穿透模式让下层应用接收输入；菜单栏、Dock 重开及快捷键可以恢复交互。窗口使用逻辑点、屏幕 UUID 与工作区相对坐标。接入、移除、重排显示器时重新投影到可见区域，当前显示器的 backing scale 单独用于画布。透明窗按用户设置选择普通或浮动层级，与全屏应用共享 Space。[Apple 窗口集合行为](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct)
+AppKit 接管角色的完整指针序列。拖动达到 5 点后锁定手势，抬起时只保存位置。穿透模式让下层应用接收输入；菜单栏、Dock 重开及快捷键可以恢复交互。窗口使用逻辑点、屏幕 UUID 与工作区相对坐标。接入、移除、重排显示器时重新投影到可见区域，当前显示器的 backing scale 单独用于画布。旧偏好中的位置字段格式损坏时，窗口恢复到主屏工作区。透明窗按用户设置选择普通或浮动层级，与全屏应用共享 Space。[Apple 窗口集合行为](https://developer.apple.com/documentation/appkit/nswindow/collectionbehavior-swift.struct)
 
-私有窗口偏好独立于 v6 Core 库。Web 与 Metal 使用同一面板和资源清单。Core 按当前角色、会话、operation 与 epoch 发出语义命令，只确认实际收到的有来源回执。隐藏、超时和进程重建均隔离旧 generation。用户手动停止后，即使 Renderer 重启也保持静止，恢复动作后才重新评估 Core 命令。每代 Web 命令缓存有 128 项试验上限，保留有效命令的幂等身份。状态面板显示 Host、Core、Renderer、角色及资产，聊天入口由用户显式指定本机应用。[本机 IPC](../api/operation-idempotency-pagination-matrix.md#m21-本机表现回执)
+私有窗口偏好独立于 v6 Core 库。Web 与 Metal 使用同一面板和资源清单。Core 按当前角色、会话、operation 与 epoch 发出语义命令，只确认实际收到的有来源回执。隐藏、超时和进程重建均隔离旧 generation。用户手动停止后，即使 Renderer 重启也保持静止，恢复动作后才重新评估 Core 命令。每代 Web 命令缓存有 128 项试验上限，保留有效命令的幂等身份。状态面板显示 Host、Core、Renderer、角色及资产。实测经菜单放大、缩小后，重启 Renderer 将窗口恢复到原位置和尺寸，误差在 1 点以内。“聊天窗口”通过 LaunchServices 打开显式配置的本机应用，独立接收进程确认启动。[本机 IPC](../api/operation-idempotency-pagination-matrix.md#m21-本机表现回执)
 
 ## 首帧长尾
 
@@ -51,7 +51,7 @@ M2.0 的约 56 秒样本未留逐阶段时间戳。M2.1 单独记录 Host 就绪
 | 15、16 首帧长尾与静态降级 | 实际 WK 容器分离及确认停滞两类故障，原生超时、静态立绘、恢复闭环 |
 | 17～20 故障隔离与停止 | 正常 launcher 驱动，真实 DSH 在途，Renderer/Core 分别强杀，静止偏好跨重建，窗口关闭后继续文字 |
 | 21 辅助功能 | 通过专用测试进程的 AXMenuBarItem 操作真实菜单，快捷键在穿透状态恢复交互 |
-| 22 基线 | 本机重跑 M0～M1.4 八个真实 DSH 入口、Spike A 真实桥接、M2.0 Mac/模拟器 × Web/Metal、真实 Renderer 强杀、Core/参考/资源和调度套件、50,000 条历史、DSH 冷读及固定 Tokenizer 校准；Linux 在 PR 上运行独立合成门禁 |
+| 22 基线 | 本机重跑 M0～M1.4 八个真实 DSH 入口、Spike A 真实桥接、M2.0 Mac/模拟器 × Web/Metal、真实 Renderer 强杀、Core/参考/资源和调度套件、50,000 条历史、DSH 冷读及固定 Tokenizer 校准；Linux 在 PR 上运行独立合成门禁。[各套件与双平台帧数](../../spikes/avatar/evidence/m21/regressions.json) |
 
 ## 后续决策
 

@@ -1,11 +1,11 @@
 {
   "attached": {
-    "renderer_before": 33174,
-    "renderer_after": 33193,
-    "host_pid": 33110,
-    "core_pid": 33111,
-    "dsh_during_sigkill": 33126,
-    "dsh_after_next_dispatch": 33192,
+    "renderer_before": 35204,
+    "renderer_after": 35240,
+    "host_pid": 35170,
+    "core_pid": 35171,
+    "dsh_during_sigkill": 35186,
+    "dsh_after_next_dispatch": 35239,
     "before_generation": 1,
     "after_generation": 4,
     "sigkill_returncode": -9,
@@ -13,16 +13,18 @@
     "keyboard_recovered_interaction": true,
     "stopped_across_crash": true,
     "menu_opened_settings": true,
+    "geometry_after_restart": true,
+    "external_chat_handoff": true,
     "real_turns_completed": 3,
     "quit_preserved_external_host": true
   },
   "owned": {
     "pids": {
-      "host_pid": 33219,
-      "core_pid": 33221,
-      "dsh_pid": 33222
+      "host_pid": 35283,
+      "core_pid": 35284,
+      "dsh_pid": 35289
     },
-    "renderer_pid": 33223,
+    "renderer_pid": 35290,
     "graceful_quit": true,
     "resource_missing_static": true
   }

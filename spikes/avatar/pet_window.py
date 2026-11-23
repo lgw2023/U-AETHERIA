@@ -79,9 +79,6 @@ class Runtime:
 
     def poll(self):
         health = self.health()
-        if self.last_health != health:
-            self.record({"kind": "health", **health})
-            self.last_health = health
         now = time.monotonic()
         sample = (
             self.trace is not None
@@ -89,6 +86,9 @@ class Runtime:
         )
         if sample:
             self.last_sample = now
+        if sample or self.last_health != health:
+            self.record({"kind": "health", **health})
+            self.last_health = health
         action = self.actions.popleft() if self.actions else None
         if action:
             self.record({"kind": "control_dispatch", "action": action})

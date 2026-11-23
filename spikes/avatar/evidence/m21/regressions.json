@@ -1,0 +1,169 @@
+{
+  "tested_base": "002dbf783ec43379e0a9c664b71813486b84d91e",
+  "macos_dsh": {
+    "m0.tests.cognitive_integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "current_user_input_independent",
+        "default_mode_extra_blocks",
+        "forget_cold_core",
+        "history_retained",
+        "manifest_blocks",
+        "memory_correction_rebuilt",
+        "memory_forget_live",
+        "native_cold_witness",
+        "relationship_correction_live",
+        "restarts",
+        "same_name_and_conversation_isolation",
+        "schema",
+        "unconfigured_emotion_included"
+      ]
+    },
+    "m0.tests.context_integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "dialogue",
+        "migration",
+        "tool_faults"
+      ]
+    },
+    "m0.tests.identity_integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "archive_and_restore",
+        "cancelled_turns",
+        "distinct_same_name_identities",
+        "historical_tool_replayed",
+        "identity_copy_scope_is_empty",
+        "isolated_conversations",
+        "matching_context_hashes",
+        "migration",
+        "no_legacy_prompt",
+        "operation_idempotent",
+        "profile_version_and_permission_scope",
+        "restarts",
+        "source_entries_restored",
+        "stable_actor_and_history",
+        "verified_tool_receipts"
+      ]
+    },
+    "m0.tests.integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "dialogue_and_lifecycle",
+        "tool_faults"
+      ]
+    },
+    "m0.tests.memory_integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "corrected_memory_version",
+        "default_memory_injection",
+        "forgotten_source_in_new_context",
+        "history_retained",
+        "idempotent_extraction_and_review",
+        "kill_recovery",
+        "legacy_extraction_blocked",
+        "migration",
+        "real_scoped_source",
+        "review_states_retained",
+        "source_selection_required"
+      ]
+    },
+    "m0.tests.persona_integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "committed_and_pending_durable",
+        "cross_conversation_persona",
+        "forgotten_rollback_blocked",
+        "late_reply_omitted",
+        "migration",
+        "old_derived_reply_omitted",
+        "old_grant_rollback_blocked",
+        "persona_versions",
+        "reconstructed_matching_persona_hash",
+        "restarts",
+        "revoked_turn",
+        "same_named_character_isolated",
+        "schema",
+        "valid_evidence_per_proposal"
+      ]
+    },
+    "m0.tests.reconciliation_integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "cold_pages",
+        "dialogue",
+        "migration",
+        "tool_faults"
+      ]
+    },
+    "m0.tests.social_integration": {
+      "exit_code": 0,
+      "assertion_groups": [
+        "core_has_social_consent_or_proactive_writes",
+        "expired_behavior_replayed",
+        "expired_during_host_stop",
+        "expired_emotion_in_context",
+        "forgotten_relationship_absent",
+        "ledgers_preserved",
+        "owner_external_and_same_name_isolation",
+        "prior_persona_memory_and_experience_intact",
+        "projection_default_off",
+        "relationship_correction",
+        "restarts",
+        "same_database_file",
+        "schema",
+        "tool_privilege_escalation"
+      ]
+    }
+  },
+  "m20_routes": {
+    "ios-metal": {
+      "environment": "simulator",
+      "backend": "metal",
+      "models": 1,
+      "frames_by_model": [
+        90
+      ],
+      "released_and_rebuilt": true,
+      "cubism_core": 100663297
+    },
+    "ios-web": {
+      "environment": "simulator",
+      "backend": "web",
+      "models": 1,
+      "frames_by_model": [
+        90
+      ],
+      "released_and_rebuilt": true,
+      "cubism_core": 83951616
+    },
+    "macos-metal": {
+      "environment": "mac",
+      "backend": "metal",
+      "models": 4,
+      "frames_by_model": [
+        90,
+        90,
+        90,
+        90
+      ],
+      "released_and_rebuilt": true,
+      "cubism_core": 100663297
+    },
+    "macos-web": {
+      "environment": "mac",
+      "backend": "web",
+      "models": 4,
+      "frames_by_model": [
+        90,
+        90,
+        90,
+        90
+      ],
+      "released_and_rebuilt": true,
+      "cubism_core": 83951616
+    }
+  }
+}

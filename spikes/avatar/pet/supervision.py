@@ -3,6 +3,8 @@
 import asyncio
 import json
 import os
+import plistlib
+import shutil
 from pathlib import Path
 import signal
 import tempfile
@@ -70,6 +72,23 @@ async def run(args):
             ],
             check=True,
         )
+        chat = root / "ChatFixture.app"
+        exe = chat / "Contents/MacOS/ChatFixture"
+        exe.parent.mkdir(parents=True)
+        shutil.copy2(control, exe)
+        (chat / "Contents/Info.plist").write_bytes(
+            plistlib.dumps(
+                {
+                    "CFBundleIdentifier": "org.uaetheria.test.chathandoff",
+                    "CFBundleExecutable": "ChatFixture",
+                    "CFBundleName": "ChatFixture",
+                    "CFBundlePackageType": "APPL",
+                    "CFBundleVersion": "1",
+                    "LSUIElement": True,
+                }
+            )
+        )
+        subprocess.run(["codesign", "--force", "--sign", "-", chat], check=True)
         async with host(core, endpoint, args) as (_, initial):
             _, scope = await create(core, "角色窗口合成验收")
             op = "attached"
@@ -99,6 +118,7 @@ async def run(args):
                 "--sample-interval",
                 "1",
             ]
+            command.extend(["--chat-app", chat])
             for m in args.model:
                 command.extend(["--model", m])
             proc = await asyncio.create_subprocess_exec(*command)
@@ -137,6 +157,15 @@ async def run(args):
                     lambda r: r.get("event") == "restored" and not r["click_through"],
                     seq,
                 )
+                await controlled(control, pid, "放大")
+                enlarged = await event(out, by_window("larger"))
+                assert (
+                    enlarged["width"] > clicked["width"]
+                    and enlarged["inside_work_area"]
+                )
+                await controlled(control, pid, "缩小")
+                smaller = await event(out, by_window("smaller"))
+                assert smaller["width"] < enlarged["width"]
                 await controlled(control, pid, "暂停动作")
                 await event(out, by_window("still"))
                 await controlled(control, pid, "隐藏角色")
@@ -180,6 +209,24 @@ async def run(args):
                 )
                 pids = await request(core, "status")
                 assert all(current[k] == pids[k] for k in ("host_pid", "core_pid"))
+                await controlled(control, new["pid"], "置顶")
+                restored_geometry = await event(
+                    out,
+                    lambda r: (
+                        r["kind"] == "window"
+                        and r.get("event") == "top"
+                        and r["pid"] == new["pid"]
+                    ),
+                )
+                assert all(
+                    abs(restored_geometry[k] - smaller[k]) <= 1
+                    for k in ("x", "y", "width")
+                )
+                await controlled(control, new["pid"], "聊天窗口")
+                await event(out, lambda r: r["kind"] == "chat_handoff" and r["opened"])
+                async with asyncio.timeout(5):
+                    while not (root / "chat-opened").exists():
+                        await asyncio.sleep(0.05)
                 await controlled(control, new["pid"], "状态与设置…")
                 await controlled(control, new["pid"], "退出应用")
                 assert await asyncio.wait_for(proc.wait(), 15) == 0
@@ -204,6 +251,8 @@ async def run(args):
                         "keyboard_recovered_interaction": True,
                         "stopped_across_crash": True,
                         "menu_opened_settings": True,
+                        "geometry_after_restart": True,
+                        "external_chat_handoff": True,
                         "real_turns_completed": 3,
                         "quit_preserved_external_host": True,
                     }

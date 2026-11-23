@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> 当前工程范围为 D7 [M2.0 Live2D Renderer & Asset Foundation](m20-live2d-renderer.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> 当前工程范围为 D7 [M2.1 macOS Pet Window](m21-macos-pet-window.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 

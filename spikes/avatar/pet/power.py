@@ -29,113 +29,125 @@ def system_events(lines):
 
 
 def verify(rows, power):
+    """Join consecutive system power events to a single lifetime of one renderer."""
+    cycles = [
+        (s, w)
+        for (a, s), (b, w) in zip(power, power[1:])
+        if a == "Sleep" and b == "Wake" and s <= w
+    ]
     records = []
-    for index, wake in enumerate(rows):
-        if wake.get("event") != "system_wake":
+    for index, sleep in enumerate(rows):
+        if sleep.get("event") != "system_sleep":
             continue
-        before = rows[:index]
-        after = rows[index + 1 :]
-        sleep = next(
-            (r for r in reversed(before) if r.get("event") == "system_sleep"), None
+        pid = sleep["pid"]
+        before = []
+        for r in reversed(rows[:index]):
+            if r["pid"] != pid:
+                continue
+            if (
+                r["kind"] in ("process_started", "process_ended")
+                or r.get("event") == "system_wake"
+            ):
+                break
+            before.append(r)
+        cycle = []
+        for r in rows[index + 1 :]:
+            if r["pid"] != pid:
+                continue
+            if (
+                r["kind"] in ("process_started", "process_ended")
+                or r.get("event") == "system_sleep"
+            ):
+                break
+            cycle.append(r)
+        wake_index = next(
+            (i for i, r in enumerate(cycle) if r.get("event") == "system_wake"), None
         )
-        if not sleep:
+        if wake_index is None:
             continue
-        # powerd logs whole seconds; the native will-sleep callback may precede hardware sleep.
-        system_sleep = next(
+        wake = cycle[wake_index]
+        pair = next(
             (
-                ts
-                for kind, ts in power
-                if kind == "Sleep" and sleep["wall_ms"] - 15000 <= ts <= wake["wall_ms"]
+                (s, w)
+                for s, w in cycles
+                if abs(s - sleep["wall_ms"]) <= 30000
+                and -90000 <= w - wake["wall_ms"] <= 15000
             ),
             None,
         )
-        system_wake = next(
-            (
-                ts
-                for kind, ts in power
-                if kind == "Wake"
-                and system_sleep is not None
-                and system_sleep <= ts <= wake["wall_ms"] + 15000
-                and ts >= wake["wall_ms"] - 90000
-            ),
-            None,
-        )
-        if system_sleep is None or system_wake is None:
+        if not pair:
             continue
-        release = next(
-            (
-                r
-                for r in reversed(before)
-                if r["kind"] == "suspended"
-                and sleep["wall_ms"] - 2000 <= r["wall_ms"] <= wake["wall_ms"]
-            ),
-            None,
-        )
-        pre = next(
-            (
-                r
-                for r in reversed(before)
-                if r["wall_ms"] <= sleep["wall_ms"]
-                and r["kind"] in ("metal_frame", "binding")
+
+        def bound(r):
+            return (
+                r["kind"] in ("binding", "metal_frame")
                 and r.get("status", "completed") == "completed"
-            ),
-            None,
-        )
-        frame = next(
-            (
-                r
-                for r in after
-                if r["kind"] in ("binding", "metal_frame")
-                and r.get("status", "completed") == "completed"
-            ),
-            None,
-        )
+            )
+
+        def ready(r):
+            return (
+                r["kind"] == "health"
+                and r.get("runtime") == "ready"
+                and all(r.get(k) for k in ("host_pid", "core_pid", "dsh_pid"))
+            )
+
+        pre = next((r for r in before if bound(r)), None)
         health = next(
             (
                 r
-                for r in reversed(before)
-                if r["kind"] == "health" and r.get("core_pid")
+                for r in before
+                if ready(r) and sleep["wall_ms"] - r["wall_ms"] <= 90000
             ),
             None,
         )
-        if not (release and pre and frame and health):
+        releases = [
+            r
+            for r in [*reversed(before), *cycle[:wake_index]]
+            if r["kind"] == "suspended"
+        ]
+        released = pre and any(
+            r["wall_ms"] >= max(pre["wall_ms"], sleep["wall_ms"] - 15000)
+            and (r.get("active_canvases") == 0 or r.get("resources_released") is True)
+            for r in releases
+        )
+        after = [
+            r
+            for r in cycle[wake_index + 1 :]
+            if r["wall_ms"] <= wake["wall_ms"] + 120000
+        ]
+        frame = next((r for r in after if bound(r)), None)
+        post_health = next((r for r in after if ready(r)), None)
+        if not (released and health and post_health and frame):
             continue
-        if not (
-            release.get("active_canvases") == 0
-            or release.get("resources_released") is True
+        if frame["generation"] <= pre["generation"] or frame.get("outfit") != pre.get(
+            "outfit"
         ):
             continue
-        if (
-            frame["pid"] != pre["pid"]
-            or frame["generation"] <= pre["generation"]
-            or pre.get("outfit") != frame.get("outfit")
-        ):
-            continue
-        ack = next(
-            (
-                r
-                for r in after
-                if r.get("stage") == "core_receipt"
-                and r["generation"] == frame["generation"]
-            ),
-            None,
+        ack = any(
+            r.get("stage") == "core_receipt"
+            and r.get("generation") == frame["generation"]
+            and r["wall_ms"] >= frame["wall_ms"]
+            for r in after
         )
         if frame["kind"] == "binding" and not ack:
             continue
         records.append(
             {
-                "sleep_wall_ms": system_sleep,
-                "wake_wall_ms": system_wake,
-                "renderer_pid": frame["pid"],
-                "core_pid_before": health["core_pid"],
-                "dsh_pid_before": health["dsh_pid"],
-                "host_pid_before": health["host_pid"],
+                "sleep_wall_ms": pair[0],
+                "wake_wall_ms": pair[1],
+                "renderer_pid": pid,
+                "pids_before": {
+                    k: health[k] for k in ("host_pid", "core_pid", "dsh_pid")
+                },
+                "pids_after": {
+                    k: post_health[k] for k in ("host_pid", "core_pid", "dsh_pid")
+                },
                 "before_generation": pre["generation"],
                 "after_generation": frame["generation"],
                 "resources_released": True,
                 "outfit": frame["outfit"],
                 "recovery_ms": frame["wall_ms"] - wake["wall_ms"],
-                "core_acknowledged": bool(ack),
+                "core_acknowledged": ack,
             }
         )
     return records
@@ -144,13 +156,22 @@ def verify(rows, power):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("trace", type=Path)
+    p.add_argument(
+        "--health-trace",
+        type=Path,
+        help="additional scoped Core status samples from this residency",
+    )
     args = p.parse_args()
     with subprocess.Popen(
         ["pmset", "-g", "log"], stdout=subprocess.PIPE, text=True
     ) as pm:
         events = system_events(pm.stdout)
-    records = verify(
-        [json.loads(line) for line in args.trace.read_text().splitlines()], events
-    )
+    rows = [json.loads(line) for line in args.trace.read_text().splitlines()]
+    if args.health_trace:
+        rows.extend(
+            json.loads(line) for line in args.health_trace.read_text().splitlines()
+        )
+        rows.sort(key=lambda r: r["wall_ms"])
+    records = verify(rows, events)
     print(json.dumps(records, indent=2))
     raise SystemExit(0 if records else 1)
