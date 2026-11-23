@@ -72,7 +72,7 @@ Spike B 验证 Mac 与 iPhone 模拟器的真实渲染、generation 首帧确认
 
 ### M2.1 macOS Pet Window
 
-透明窗口、快捷操作、窗口位置、真实 Core 回执、故障恢复与双后端驻留通过独立桌宠入口验证。M2.2 感知工程的启动条件按本轮验收记录评审。[运行说明](../../spikes/avatar/pet/README.md) · [证据与未决项](m21-macos-pet-window.md)
+桌宠已验证透明窗口、快捷操作、窗口位置、真实 Core 回执、故障隔离和系统睡眠恢复。M2.2 感知工程可在此基础上启动。双后端的两小时驻留仍列在 M2.1 第 14 项，单独追踪长期资源稳定性。[运行说明](../../spikes/avatar/pet/README.md) · [证据与未决项](m21-macos-pet-window.md)
 
 ## M3：iPhone 客户端
 
