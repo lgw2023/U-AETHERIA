@@ -159,12 +159,21 @@ def displays(rows):
     }
 
 
-def residency(rows):
+def residency(rows, partial=False):
     start = next(r for r in rows if r["kind"] == "residency_start")
-    end = next(r for r in rows if r["kind"] == "residency_end")
-    assert (
-        start["pid"] == end["pid"] and end["elapsed_s"] >= start["duration_s"] >= 7200
-    )
+    end = next((r for r in rows if r["kind"] == "residency_end"), None)
+    if partial:
+        if end:
+            raise ValueError("use residency for a completed run")
+        end = next(r for r in reversed(rows) if r["kind"] == "os_sample")
+        observed = round((end["elapsed_ms"] - start["elapsed_ms"]) / 1000, 2)
+    else:
+        if not end or not end["elapsed_s"] >= start["duration_s"] >= 7200:
+            raise ValueError(
+                "a full residency requires an uninterrupted run of at least 7200 seconds"
+            )
+        observed = end["elapsed_s"]
+    assert start["pid"] == end["pid"]
     process = next(r for r in rows if r["kind"] == "process_started")
     assert process["pid"] == start["pid"]
     visible_frames = [
@@ -238,15 +247,15 @@ def residency(rows):
             samples.append(sample)
     assets = [r for r in rows if r["kind"] == "suspended" and r["seq"] < end["seq"]]
     warm = [s for s in samples if 600 <= s["t_s"] <= 1200 and s.get("visible")]
-    last = [
-        s for s in samples if s["t_s"] >= end["elapsed_s"] - 600 and s.get("visible")
-    ]
+    last = [s for s in samples if s["t_s"] >= observed - 600 and s.get("visible")]
 
     def footprint(s):
         return s["rss_mib"] + sum(p["rss_mib"] for p in s["webkit"].values())
 
     return {
-        "duration_s": end["elapsed_s"],
+        "completed": not partial,
+        "requested_s": start["duration_s"],
+        "observed_s": observed,
         "backend": process["backend"],
         "renderer_pid": end["pid"],
         "pid_continuous": True,
@@ -277,7 +286,7 @@ def residency(rows):
             ]
         ),
         "sum_rss_mib_early_visible": dist([footprint(s) for s in warm]),
-        "sum_rss_mib_final_visible": dist([footprint(s) for s in last]),
+        "sum_rss_mib_last_observed_visible": dist([footprint(s) for s in last]),
         "suspensions": len(assets),
         "suspensions_released": sum(
             r.get("active_canvases") == 0 or r.get("resources_released") is True
@@ -292,11 +301,18 @@ def residency(rows):
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("mode", choices=("startup", "displays", "residency"))
+    p.add_argument(
+        "mode", choices=("startup", "displays", "residency", "residency-partial")
+    )
     p.add_argument("trace", type=Path)
     p.add_argument("output", type=Path)
     args = p.parse_args()
-    functions = {"startup": startup, "displays": displays, "residency": residency}
+    functions = {
+        "startup": startup,
+        "displays": displays,
+        "residency": residency,
+        "residency-partial": lambda rows: residency(rows, partial=True),
+    }
     args.output.write_text(
         json.dumps(functions[args.mode](read(args.trace)), ensure_ascii=False, indent=2)
         + "\n"

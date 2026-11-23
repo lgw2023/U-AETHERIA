@@ -1,0 +1,4193 @@
+{
+  "completed": false,
+  "requested_s": 7200,
+  "observed_s": 4449.27,
+  "backend": "web",
+  "renderer_pid": 33150,
+  "pid_continuous": true,
+  "health_transitions": [
+    {
+      "host_pid": 33120,
+      "core_pid": 33121,
+      "dsh_pid": 33135,
+      "runtime": "ready"
+    }
+  ],
+  "process_to_first_visible_ms": 627.59,
+  "menu_restore_to_visible": [
+    {
+      "generation": 3,
+      "visible_ms": 131.48
+    }
+  ],
+  "os_samples": 149,
+  "frame_fps": {
+    "n": 22646,
+    "p05": 58.82,
+    "p50": 100.0,
+    "p95": 125.0,
+    "max": 1000.0
+  },
+  "shell_cpu": {
+    "n": 149,
+    "p05": 0.0,
+    "p50": 7.4,
+    "p95": 8.2,
+    "max": 24.7
+  },
+  "system_gpu_pct": {
+    "n": 149,
+    "p05": 0,
+    "p50": 12,
+    "p95": 19,
+    "max": 28
+  },
+  "rss_shell_mib": {
+    "n": 149,
+    "p05": 26.47,
+    "p50": 29.72,
+    "p95": 66.7,
+    "max": 76.78
+  },
+  "sum_cpu_visible": {
+    "n": 123,
+    "p05": 15.8,
+    "p50": 50.2,
+    "p95": 54.4,
+    "max": 57.4
+  },
+  "sum_cpu_hidden": {
+    "n": 25,
+    "p05": 0.0,
+    "p50": 0.1,
+    "p95": 43.1,
+    "max": 52.1
+  },
+  "sum_rss_mib_early_visible": {
+    "n": 20,
+    "p05": 101.63,
+    "p50": 104.53,
+    "p95": 112.02,
+    "max": 112.04
+  },
+  "sum_rss_mib_last_observed_visible": {
+    "n": 16,
+    "p05": 110.8,
+    "p50": 127.92,
+    "p95": 221.48,
+    "max": 221.48
+  },
+  "suspensions": 6,
+  "suspensions_released": 6,
+  "receipt_states": {
+    "accepted": 13,
+    "started": 13,
+    "completed": 12,
+    "stale_generation": 1
+  },
+  "distinct_commands": 13,
+  "duplicate_receipt_states": 0,
+  "samples": [
+    {
+      "t_s": 0.06,
+      "cpu": 24.7,
+      "rss_mib": 76.78,
+      "whole_gpu_pct": 17,
+      "webkit": {}
+    },
+    {
+      "t_s": 30.12,
+      "cpu": 4.4,
+      "rss_mib": 75.14,
+      "whole_gpu_pct": 21,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.5,
+          "rss_mib": 108.71875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 14.9,
+          "rss_mib": 26.40625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.8,
+          "rss_mib": 17.4375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 67,
+      "generation": 1
+    },
+    {
+      "t_s": 60.18,
+      "cpu": 7.9,
+      "rss_mib": 75.19,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.2,
+          "rss_mib": 108.9375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 25.5,
+          "rss_mib": 26.453125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.4,
+          "rss_mib": 17.40625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2993,
+      "generation": 1
+    },
+    {
+      "t_s": 90.24,
+      "cpu": 7.2,
+      "rss_mib": 75.23,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 18.6,
+          "rss_mib": 110.390625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 19.9,
+          "rss_mib": 26.515625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 17.4375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 120.28,
+      "cpu": 7.9,
+      "rss_mib": 75.25,
+      "whole_gpu_pct": 22,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.5,
+          "rss_mib": 111.21875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.6,
+          "rss_mib": 26.5625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.5,
+          "rss_mib": 17.453125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 150.33,
+      "cpu": 7.9,
+      "rss_mib": 75.27,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.6,
+          "rss_mib": 111.328125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.1,
+          "rss_mib": 26.609375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 17.46875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 180.39,
+      "cpu": 7.4,
+      "rss_mib": 67.03,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.2,
+          "rss_mib": 76.359375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 20.9,
+          "rss_mib": 22.796875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 15.734375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 210.43,
+      "cpu": 2.8,
+      "rss_mib": 66.7,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.9,
+          "rss_mib": 63.484375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 6.9,
+          "rss_mib": 22.78125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 15.6875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 240.47,
+      "cpu": 2.8,
+      "rss_mib": 63.02,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.9,
+          "rss_mib": 57.671875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 6.7,
+          "rss_mib": 22.15625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 15.390625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3095,
+      "generation": 1
+    },
+    {
+      "t_s": 270.75,
+      "cpu": 4.7,
+      "rss_mib": 27.86,
+      "whole_gpu_pct": 28,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 7.5,
+          "rss_mib": 32.234375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 13.3,
+          "rss_mib": 19.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.90625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3096,
+      "generation": 1
+    },
+    {
+      "t_s": 300.8,
+      "cpu": 2.7,
+      "rss_mib": 22.59,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.7,
+          "rss_mib": 30.390625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 7.2,
+          "rss_mib": 13.5625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.046875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2971,
+      "generation": 1
+    },
+    {
+      "t_s": 330.84,
+      "cpu": 2.8,
+      "rss_mib": 24.97,
+      "whole_gpu_pct": 16,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.7,
+          "rss_mib": 43.984375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 6.6,
+          "rss_mib": 14.421875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.03125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3006,
+      "generation": 1
+    },
+    {
+      "t_s": 360.88,
+      "cpu": 2.7,
+      "rss_mib": 25.05,
+      "whole_gpu_pct": 9,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.6,
+          "rss_mib": 50.25
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 7.4,
+          "rss_mib": 14.484375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.03125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3078,
+      "generation": 1
+    },
+    {
+      "t_s": 390.92,
+      "cpu": 2.9,
+      "rss_mib": 25.09,
+      "whole_gpu_pct": 9,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.8,
+          "rss_mib": 59.796875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 7.4,
+          "rss_mib": 14.59375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.03125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 420.95,
+      "cpu": 2.7,
+      "rss_mib": 25.28,
+      "whole_gpu_pct": 9,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.4,
+          "rss_mib": 59.984375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 7.1,
+          "rss_mib": 14.65625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.2,
+          "rss_mib": 11.03125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 451.0,
+      "cpu": 8.5,
+      "rss_mib": 25.33,
+      "whole_gpu_pct": 10,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.8,
+          "rss_mib": 60.125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.7,
+          "rss_mib": 14.703125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.2,
+          "rss_mib": 11.03125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 481.14,
+      "cpu": 11.5,
+      "rss_mib": 35.16,
+      "whole_gpu_pct": 27,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 7.2,
+          "rss_mib": 28.0
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 11.8,
+          "rss_mib": 14.3125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.0,
+          "rss_mib": 10.546875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 511.2,
+      "cpu": 7.4,
+      "rss_mib": 36.36,
+      "whole_gpu_pct": 18,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.9,
+          "rss_mib": 44.078125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.4,
+          "rss_mib": 14.734375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.9,
+          "rss_mib": 10.890625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2827,
+      "generation": 1
+    },
+    {
+      "t_s": 541.26,
+      "cpu": 7.5,
+      "rss_mib": 36.39,
+      "whole_gpu_pct": 15,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.2,
+          "rss_mib": 44.296875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.0,
+          "rss_mib": 14.796875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.2,
+          "rss_mib": 10.890625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2998,
+      "generation": 1
+    },
+    {
+      "t_s": 571.32,
+      "cpu": 7.8,
+      "rss_mib": 36.41,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.5,
+          "rss_mib": 45.96875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.4,
+          "rss_mib": 14.859375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.2,
+          "rss_mib": 10.890625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 601.38,
+      "cpu": 3.6,
+      "rss_mib": 31.83,
+      "whole_gpu_pct": 23,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 8.0,
+          "rss_mib": 44.171875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 12.2,
+          "rss_mib": 14.75
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.9,
+          "rss_mib": 10.875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 1
+    },
+    {
+      "t_s": 631.41,
+      "cpu": 5.3,
+      "rss_mib": 31.56,
+      "whole_gpu_pct": 19,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 11.3,
+          "rss_mib": 45.03125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 19.5,
+          "rss_mib": 14.78125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.890625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3096,
+      "generation": 1
+    },
+    {
+      "t_s": 661.48,
+      "cpu": 7.4,
+      "rss_mib": 31.58,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.4,
+          "rss_mib": 45.171875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.6,
+          "rss_mib": 14.828125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.890625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2997,
+      "generation": 1
+    },
+    {
+      "t_s": 691.53,
+      "cpu": 5.1,
+      "rss_mib": 31.59,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 10.0,
+          "rss_mib": 45.21875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 17.4,
+          "rss_mib": 14.875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.953125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 721.59,
+      "cpu": 7.7,
+      "rss_mib": 31.62,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.3,
+          "rss_mib": 45.296875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.2,
+          "rss_mib": 14.9375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.953125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 751.65,
+      "cpu": 7.7,
+      "rss_mib": 31.67,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.9,
+          "rss_mib": 45.34375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.0,
+          "rss_mib": 15.0
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.953125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 781.71,
+      "cpu": 6.9,
+      "rss_mib": 31.72,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 14.3,
+          "rss_mib": 45.390625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 25.9,
+          "rss_mib": 15.046875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.953125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 811.77,
+      "cpu": 7.6,
+      "rss_mib": 31.73,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.8,
+          "rss_mib": 45.453125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.7,
+          "rss_mib": 15.109375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.2,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 841.83,
+      "cpu": 5.0,
+      "rss_mib": 31.73,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.8,
+          "rss_mib": 45.515625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 17.1,
+          "rss_mib": 15.15625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.2,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 871.89,
+      "cpu": 8.2,
+      "rss_mib": 31.72,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.1,
+          "rss_mib": 46.59375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.8,
+          "rss_mib": 15.21875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.4,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 901.95,
+      "cpu": 7.6,
+      "rss_mib": 31.72,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.1,
+          "rss_mib": 46.609375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.2,
+          "rss_mib": 15.265625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 932.01,
+      "cpu": 7.7,
+      "rss_mib": 30.8,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.6,
+          "rss_mib": 50.03125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.1,
+          "rss_mib": 15.234375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 1
+    },
+    {
+      "t_s": 962.07,
+      "cpu": 8.0,
+      "rss_mib": 29.53,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 18.1,
+          "rss_mib": 49.859375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.1,
+          "rss_mib": 14.984375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.7,
+          "rss_mib": 10.953125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3001,
+      "generation": 1
+    },
+    {
+      "t_s": 992.13,
+      "cpu": 4.9,
+      "rss_mib": 29.45,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 10.3,
+          "rss_mib": 49.625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 14.3,
+          "rss_mib": 15.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.2,
+          "rss_mib": 10.953125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 1
+    },
+    {
+      "t_s": 1022.19,
+      "cpu": 7.7,
+      "rss_mib": 29.73,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.0,
+          "rss_mib": 55.53125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 22.5,
+          "rss_mib": 15.125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.1,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3001,
+      "generation": 1
+    },
+    {
+      "t_s": 1052.26,
+      "cpu": 8.0,
+      "rss_mib": 29.75,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.4,
+          "rss_mib": 55.59375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.3,
+          "rss_mib": 15.1875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.5,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1082.32,
+      "cpu": 7.9,
+      "rss_mib": 29.75,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.6,
+          "rss_mib": 55.640625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.6,
+          "rss_mib": 15.234375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.7,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 1
+    },
+    {
+      "t_s": 1112.38,
+      "cpu": 7.8,
+      "rss_mib": 29.77,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.1,
+          "rss_mib": 55.984375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 25.7,
+          "rss_mib": 15.265625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.9,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1142.44,
+      "cpu": 4.9,
+      "rss_mib": 29.77,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.8,
+          "rss_mib": 55.984375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 16.5,
+          "rss_mib": 15.25
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1172.5,
+      "cpu": 7.8,
+      "rss_mib": 29.72,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.2,
+          "rss_mib": 54.796875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.8,
+          "rss_mib": 15.109375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1202.57,
+      "cpu": 8.1,
+      "rss_mib": 29.66,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.2,
+          "rss_mib": 51.03125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 25.4,
+          "rss_mib": 15.140625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1232.63,
+      "cpu": 7.8,
+      "rss_mib": 29.66,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.8,
+          "rss_mib": 50.8125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 22.7,
+          "rss_mib": 15.203125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1262.7,
+      "cpu": 7.5,
+      "rss_mib": 29.66,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.2,
+          "rss_mib": 50.84375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 25.2,
+          "rss_mib": 15.25
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1292.75,
+      "cpu": 4.7,
+      "rss_mib": 29.66,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.9,
+          "rss_mib": 53.5
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 16.4,
+          "rss_mib": 15.3125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1322.81,
+      "cpu": 7.8,
+      "rss_mib": 29.27,
+      "whole_gpu_pct": 13,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.0,
+          "rss_mib": 47.890625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.2,
+          "rss_mib": 15.1875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.2,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2999,
+      "generation": 1
+    },
+    {
+      "t_s": 1352.88,
+      "cpu": 8.2,
+      "rss_mib": 29.06,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.9,
+          "rss_mib": 48.40625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.1,
+          "rss_mib": 15.21875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.2,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1382.94,
+      "cpu": 7.6,
+      "rss_mib": 29.02,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 13.8,
+          "rss_mib": 48.453125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 20.6,
+          "rss_mib": 15.28125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.6,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 1
+    },
+    {
+      "t_s": 1413.0,
+      "cpu": 8.6,
+      "rss_mib": 29.02,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.2,
+          "rss_mib": 48.828125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.2,
+          "rss_mib": 15.328125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.9,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3001,
+      "generation": 1
+    },
+    {
+      "t_s": 1443.06,
+      "cpu": 4.5,
+      "rss_mib": 29.02,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.1,
+          "rss_mib": 48.875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 15.8,
+          "rss_mib": 15.59375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.5,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2999,
+      "generation": 1
+    },
+    {
+      "t_s": 1473.12,
+      "cpu": 7.8,
+      "rss_mib": 29.0,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.3,
+          "rss_mib": 48.921875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.1,
+          "rss_mib": 15.65625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1503.19,
+      "cpu": 7.5,
+      "rss_mib": 29.03,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.0,
+          "rss_mib": 48.96875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.5,
+          "rss_mib": 15.765625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1533.25,
+      "cpu": 7.8,
+      "rss_mib": 28.48,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.2,
+          "rss_mib": 48.09375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.5,
+          "rss_mib": 15.640625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.2,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1563.32,
+      "cpu": 7.9,
+      "rss_mib": 28.48,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.8,
+          "rss_mib": 48.84375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.7,
+          "rss_mib": 15.6875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.0,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1593.37,
+      "cpu": 4.7,
+      "rss_mib": 28.48,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.7,
+          "rss_mib": 49.390625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 15.8,
+          "rss_mib": 15.734375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1623.43,
+      "cpu": 8.0,
+      "rss_mib": 28.38,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.0,
+          "rss_mib": 48.34375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.3,
+          "rss_mib": 15.78125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.2,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1653.49,
+      "cpu": 7.7,
+      "rss_mib": 28.39,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.4,
+          "rss_mib": 48.359375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.0,
+          "rss_mib": 15.84375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1683.55,
+      "cpu": 7.7,
+      "rss_mib": 28.38,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.5,
+          "rss_mib": 48.6875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.9,
+          "rss_mib": 15.890625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1713.61,
+      "cpu": 6.7,
+      "rss_mib": 28.38,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 13.2,
+          "rss_mib": 48.71875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.4,
+          "rss_mib": 15.9375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1743.66,
+      "cpu": 5.6,
+      "rss_mib": 28.38,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 11.6,
+          "rss_mib": 48.796875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 19.9,
+          "rss_mib": 16.0
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 1
+    },
+    {
+      "t_s": 1773.72,
+      "cpu": 7.6,
+      "rss_mib": 28.36,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.1,
+          "rss_mib": 47.734375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.6,
+          "rss_mib": 16.0
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 1
+    },
+    {
+      "t_s": 1803.78,
+      "cpu": 7.8,
+      "rss_mib": 29.0,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.1,
+          "rss_mib": 48.40625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.1,
+          "rss_mib": 16.078125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": false,
+      "resource_count": 0,
+      "generation": 2
+    },
+    {
+      "t_s": 1833.85,
+      "cpu": 0.0,
+      "rss_mib": 30.16,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 2.9,
+          "rss_mib": 51.359375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 18.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.140625
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 1863.91,
+      "cpu": 0.7,
+      "rss_mib": 30.25,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 52.640625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 18.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 1893.95,
+      "cpu": 0.1,
+      "rss_mib": 30.28,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.1,
+          "rss_mib": 52.9375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 18.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 1924.02,
+      "cpu": 0.3,
+      "rss_mib": 30.28,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 52.9375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 18.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 1954.08,
+      "cpu": 0.3,
+      "rss_mib": 30.28,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 52.9375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 18.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 1984.15,
+      "cpu": 0.1,
+      "rss_mib": 30.28,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 52.9375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 18.03125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2014.21,
+      "cpu": 0.0,
+      "rss_mib": 30.27,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 52.5625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 17.9375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2044.26,
+      "cpu": 0.2,
+      "rss_mib": 30.23,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 52.515625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 17.9375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2074.32,
+      "cpu": 0.0,
+      "rss_mib": 30.23,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 52.484375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 17.9375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.171875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2104.39,
+      "cpu": 0.1,
+      "rss_mib": 30.2,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 51.9375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 17.9375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.140625
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2134.45,
+      "cpu": 0.0,
+      "rss_mib": 29.36,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 45.9375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 16.21875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.578125
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2164.52,
+      "cpu": 0.0,
+      "rss_mib": 29.23,
+      "whole_gpu_pct": 3,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 45.28125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 15.890625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.515625
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2194.55,
+      "cpu": 6.1,
+      "rss_mib": 30.08,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 13.1,
+          "rss_mib": 110.3125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 22.7,
+          "rss_mib": 21.46875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.2,
+          "rss_mib": 21.46875
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 2
+    },
+    {
+      "t_s": 2224.62,
+      "cpu": 7.6,
+      "rss_mib": 30.08,
+      "whole_gpu_pct": 18,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.1,
+          "rss_mib": 121.78125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.7,
+          "rss_mib": 21.625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.4,
+          "rss_mib": 21.46875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3089,
+      "generation": 3
+    },
+    {
+      "t_s": 2254.68,
+      "cpu": 7.1,
+      "rss_mib": 30.05,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 18.0,
+          "rss_mib": 129.140625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.9,
+          "rss_mib": 21.484375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 21.46875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2284.74,
+      "cpu": 7.8,
+      "rss_mib": 29.72,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.4,
+          "rss_mib": 108.03125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.9,
+          "rss_mib": 20.421875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.3,
+          "rss_mib": 11.546875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2314.8,
+      "cpu": 7.9,
+      "rss_mib": 29.84,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.1,
+          "rss_mib": 108.734375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 30.6,
+          "rss_mib": 20.46875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.546875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 2344.85,
+      "cpu": 7.9,
+      "rss_mib": 29.45,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.9,
+          "rss_mib": 59.859375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.0,
+          "rss_mib": 18.859375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.484375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2374.91,
+      "cpu": 8.6,
+      "rss_mib": 29.42,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.1,
+          "rss_mib": 59.875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.4,
+          "rss_mib": 18.8125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.484375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2404.97,
+      "cpu": 8.1,
+      "rss_mib": 29.36,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.8,
+          "rss_mib": 59.984375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.2,
+          "rss_mib": 18.75
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.453125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 3
+    },
+    {
+      "t_s": 2435.04,
+      "cpu": 8.2,
+      "rss_mib": 27.86,
+      "whole_gpu_pct": 13,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.6,
+          "rss_mib": 56.40625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.7,
+          "rss_mib": 17.953125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.3125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 3
+    },
+    {
+      "t_s": 2465.09,
+      "cpu": 7.5,
+      "rss_mib": 27.88,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.5,
+          "rss_mib": 56.515625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.1,
+          "rss_mib": 18.0
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.328125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2495.13,
+      "cpu": 7.7,
+      "rss_mib": 27.91,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.2,
+          "rss_mib": 56.6875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.9,
+          "rss_mib": 18.046875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2525.2,
+      "cpu": 7.8,
+      "rss_mib": 27.94,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.2,
+          "rss_mib": 57.03125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.1,
+          "rss_mib": 18.109375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.3,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 2555.26,
+      "cpu": 7.4,
+      "rss_mib": 27.94,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.2,
+          "rss_mib": 57.140625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.2,
+          "rss_mib": 18.1875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.4,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2585.33,
+      "cpu": 7.6,
+      "rss_mib": 27.94,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.2,
+          "rss_mib": 57.234375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.9,
+          "rss_mib": 18.25
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2615.39,
+      "cpu": 7.8,
+      "rss_mib": 27.97,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.6,
+          "rss_mib": 57.28125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.2,
+          "rss_mib": 18.296875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 2645.44,
+      "cpu": 7.5,
+      "rss_mib": 27.95,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.0,
+          "rss_mib": 57.328125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.7,
+          "rss_mib": 18.34375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2675.5,
+      "cpu": 7.8,
+      "rss_mib": 27.95,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.2,
+          "rss_mib": 57.390625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.9,
+          "rss_mib": 18.40625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.6,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 2705.56,
+      "cpu": 7.7,
+      "rss_mib": 27.67,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.0,
+          "rss_mib": 57.390625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.4,
+          "rss_mib": 18.421875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.6,
+          "rss_mib": 11.390625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2735.62,
+      "cpu": 8.0,
+      "rss_mib": 26.95,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.0,
+          "rss_mib": 56.5
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.6,
+          "rss_mib": 18.28125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.5,
+          "rss_mib": 11.390625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2765.68,
+      "cpu": 7.8,
+      "rss_mib": 27.0,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.1,
+          "rss_mib": 57.453125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.7,
+          "rss_mib": 18.34375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.390625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 2795.74,
+      "cpu": 7.8,
+      "rss_mib": 27.05,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.6,
+          "rss_mib": 57.46875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.9,
+          "rss_mib": 18.40625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.2,
+          "rss_mib": 11.40625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 3
+    },
+    {
+      "t_s": 2825.81,
+      "cpu": 7.5,
+      "rss_mib": 27.05,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.7,
+          "rss_mib": 57.59375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.9,
+          "rss_mib": 18.453125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.390625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2855.87,
+      "cpu": 7.6,
+      "rss_mib": 27.05,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.3,
+          "rss_mib": 57.65625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 29.4,
+          "rss_mib": 18.515625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2885.94,
+      "cpu": 8.0,
+      "rss_mib": 27.03,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.1,
+          "rss_mib": 57.703125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.6,
+          "rss_mib": 18.5625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.390625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 2915.99,
+      "cpu": 7.7,
+      "rss_mib": 26.56,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.4,
+          "rss_mib": 53.90625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.9,
+          "rss_mib": 16.53125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3001,
+      "generation": 3
+    },
+    {
+      "t_s": 2946.06,
+      "cpu": 8.1,
+      "rss_mib": 26.58,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.2,
+          "rss_mib": 54.46875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.4,
+          "rss_mib": 16.59375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.3,
+          "rss_mib": 11.125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 2976.12,
+      "cpu": 7.8,
+      "rss_mib": 26.58,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.1,
+          "rss_mib": 54.4375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.1,
+          "rss_mib": 16.4375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 3
+    },
+    {
+      "t_s": 3006.19,
+      "cpu": 7.8,
+      "rss_mib": 26.53,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.6,
+          "rss_mib": 52.46875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.4,
+          "rss_mib": 16.375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.3,
+          "rss_mib": 11.125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 3036.25,
+      "cpu": 7.5,
+      "rss_mib": 26.45,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.4,
+          "rss_mib": 48.09375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.2,
+          "rss_mib": 16.25
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3066.32,
+      "cpu": 7.4,
+      "rss_mib": 26.47,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.8,
+          "rss_mib": 47.5625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.7,
+          "rss_mib": 16.25
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.5,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 3096.39,
+      "cpu": 7.5,
+      "rss_mib": 26.47,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.5,
+          "rss_mib": 47.671875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.7,
+          "rss_mib": 16.3125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3126.45,
+      "cpu": 6.8,
+      "rss_mib": 26.58,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 14.4,
+          "rss_mib": 47.71875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 25.0,
+          "rss_mib": 16.359375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.6,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 3156.52,
+      "cpu": 7.4,
+      "rss_mib": 26.58,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.4,
+          "rss_mib": 48.171875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.4,
+          "rss_mib": 16.40625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3186.58,
+      "cpu": 7.3,
+      "rss_mib": 26.59,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.7,
+          "rss_mib": 48.203125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.4,
+          "rss_mib": 16.4375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3216.65,
+      "cpu": 7.4,
+      "rss_mib": 26.55,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.9,
+          "rss_mib": 47.515625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.6,
+          "rss_mib": 16.640625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.5,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3099,
+      "generation": 3
+    },
+    {
+      "t_s": 3246.71,
+      "cpu": 7.1,
+      "rss_mib": 26.58,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.0,
+          "rss_mib": 47.625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.4,
+          "rss_mib": 16.75
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.1,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3001,
+      "generation": 3
+    },
+    {
+      "t_s": 3276.78,
+      "cpu": 7.4,
+      "rss_mib": 27.55,
+      "whole_gpu_pct": 14,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.6,
+          "rss_mib": 47.6875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.5,
+          "rss_mib": 16.8125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.2,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 3306.84,
+      "cpu": 8.0,
+      "rss_mib": 27.55,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.3,
+          "rss_mib": 47.734375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.1,
+          "rss_mib": 16.859375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.9,
+          "rss_mib": 11.109375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2999,
+      "generation": 3
+    },
+    {
+      "t_s": 3336.9,
+      "cpu": 8.2,
+      "rss_mib": 27.55,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.4,
+          "rss_mib": 47.8125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 28.6,
+          "rss_mib": 16.90625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3366.96,
+      "cpu": 8.1,
+      "rss_mib": 27.44,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.4,
+          "rss_mib": 51.71875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.6,
+          "rss_mib": 16.609375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3101,
+      "generation": 3
+    },
+    {
+      "t_s": 3397.03,
+      "cpu": 8.1,
+      "rss_mib": 27.44,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 17.4,
+          "rss_mib": 51.53125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 26.7,
+          "rss_mib": 16.40625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2999,
+      "generation": 3
+    },
+    {
+      "t_s": 3427.1,
+      "cpu": 8.3,
+      "rss_mib": 27.44,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.4,
+          "rss_mib": 51.609375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 24.0,
+          "rss_mib": 16.46875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3457.17,
+      "cpu": 7.8,
+      "rss_mib": 27.48,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.1,
+          "rss_mib": 57.734375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.9,
+          "rss_mib": 16.546875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 3487.24,
+      "cpu": 8.0,
+      "rss_mib": 27.52,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 15.9,
+          "rss_mib": 57.765625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 23.3,
+          "rss_mib": 16.59375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3517.29,
+      "cpu": 3.6,
+      "rss_mib": 32.81,
+      "whole_gpu_pct": 16,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 6.2,
+          "rss_mib": 43.421875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 9.8,
+          "rss_mib": 15.640625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 2826,
+      "generation": 3
+    },
+    {
+      "t_s": 3547.36,
+      "cpu": 7.9,
+      "rss_mib": 35.7,
+      "whole_gpu_pct": 15,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 16.5,
+          "rss_mib": 45.953125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 27.3,
+          "rss_mib": 15.65625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.3,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1902,
+      "generation": 3
+    },
+    {
+      "t_s": 3577.42,
+      "cpu": 2.9,
+      "rss_mib": 34.58,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 6.5,
+          "rss_mib": 45.53125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 9.8,
+          "rss_mib": 15.125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.9375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3000,
+      "generation": 3
+    },
+    {
+      "t_s": 3607.47,
+      "cpu": 6.1,
+      "rss_mib": 33.03,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 12.4,
+          "rss_mib": 48.1875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 20.0,
+          "rss_mib": 15.109375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.3,
+          "rss_mib": 10.9375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 3100,
+      "generation": 3
+    },
+    {
+      "t_s": 3637.53,
+      "cpu": 0.0,
+      "rss_mib": 30.0,
+      "whole_gpu_pct": 19,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.7,
+          "rss_mib": 38.296875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.2,
+          "rss_mib": 19.171875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 8.390625
+        }
+      },
+      "visible": false,
+      "resource_count": 0,
+      "generation": 6
+    },
+    {
+      "t_s": 3667.58,
+      "cpu": 0.0,
+      "rss_mib": 28.25,
+      "whole_gpu_pct": 13,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 42.109375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 18.40625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.375
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 6
+    },
+    {
+      "t_s": 3697.65,
+      "cpu": 0.0,
+      "rss_mib": 28.83,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 42.125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 16.78125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.453125
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 6
+    },
+    {
+      "t_s": 3727.72,
+      "cpu": 0.0,
+      "rss_mib": 27.84,
+      "whole_gpu_pct": 13,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 42.03125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 16.78125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.40625
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 6
+    },
+    {
+      "t_s": 3757.78,
+      "cpu": 5.8,
+      "rss_mib": 31.3,
+      "whole_gpu_pct": 17,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 11.1,
+          "rss_mib": 106.84375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 19.9,
+          "rss_mib": 16.828125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.078125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 129,
+      "generation": 7
+    },
+    {
+      "t_s": 3787.85,
+      "cpu": 1.2,
+      "rss_mib": 53.14,
+      "whole_gpu_pct": 16,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.2,
+          "rss_mib": 36.828125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 14.6875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 9.140625
+        }
+      },
+      "visible": false,
+      "resource_count": 0,
+      "generation": 8
+    },
+    {
+      "t_s": 3817.92,
+      "cpu": 0.8,
+      "rss_mib": 53.22,
+      "whole_gpu_pct": 12,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 36.96875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 14.734375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.5625
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 8
+    },
+    {
+      "t_s": 3847.99,
+      "cpu": 0.9,
+      "rss_mib": 53.22,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 40.078125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 14.734375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.578125
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 8
+    },
+    {
+      "t_s": 3878.05,
+      "cpu": 4.8,
+      "rss_mib": 46.78,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.2,
+          "rss_mib": 144.265625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 15.5,
+          "rss_mib": 18.984375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 11.453125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 131,
+      "generation": 9
+    },
+    {
+      "t_s": 3908.12,
+      "cpu": 0.1,
+      "rss_mib": 47.75,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 101.5
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 19.40625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.34375
+        }
+      },
+      "visible": false,
+      "resource_count": 0,
+      "generation": 10
+    },
+    {
+      "t_s": 3938.19,
+      "cpu": 4.6,
+      "rss_mib": 44.97,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.3,
+          "rss_mib": 125.546875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 14.3,
+          "rss_mib": 18.453125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 437,
+      "generation": 11
+    },
+    {
+      "t_s": 3968.26,
+      "cpu": 5.7,
+      "rss_mib": 44.03,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 9.1,
+          "rss_mib": 42.046875
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 17.1,
+          "rss_mib": 15.28125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.6,
+          "rss_mib": 10.78125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1860,
+      "generation": 11
+    },
+    {
+      "t_s": 3998.32,
+      "cpu": 5.6,
+      "rss_mib": 43.62,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 10.5,
+          "rss_mib": 48.34375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 18.0,
+          "rss_mib": 15.375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.3,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1796,
+      "generation": 11
+    },
+    {
+      "t_s": 4028.39,
+      "cpu": 2.6,
+      "rss_mib": 44.69,
+      "whole_gpu_pct": 15,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 4.8,
+          "rss_mib": 43.109375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 7.5,
+          "rss_mib": 15.390625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 11.0
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1800,
+      "generation": 11
+    },
+    {
+      "t_s": 4058.43,
+      "cpu": 0.0,
+      "rss_mib": 48.72,
+      "whole_gpu_pct": 24,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.1,
+          "rss_mib": 37.890625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 15.921875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": false,
+      "resource_count": 0,
+      "generation": 12
+    },
+    {
+      "t_s": 4088.5,
+      "cpu": 0.0,
+      "rss_mib": 48.55,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 37.359375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 15.984375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.859375
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 12
+    },
+    {
+      "t_s": 4118.55,
+      "cpu": 0.0,
+      "rss_mib": 44.03,
+      "whole_gpu_pct": 14,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 0.0,
+          "rss_mib": 20.78125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 0.0,
+          "rss_mib": 11.65625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 8.484375
+        }
+      },
+      "visible": false,
+      "native_hidden": true,
+      "generation": 12
+    },
+    {
+      "t_s": 4148.62,
+      "cpu": 5.8,
+      "rss_mib": 60.69,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 12.6,
+          "rss_mib": 116.90625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 20.0,
+          "rss_mib": 19.921875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.9,
+          "rss_mib": 11.609375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1278,
+      "generation": 13
+    },
+    {
+      "t_s": 4178.7,
+      "cpu": 5.8,
+      "rss_mib": 60.66,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 11.5,
+          "rss_mib": 104.8125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 19.5,
+          "rss_mib": 19.21875
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.4,
+          "rss_mib": 11.328125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1800,
+      "generation": 13
+    },
+    {
+      "t_s": 4208.77,
+      "cpu": 5.6,
+      "rss_mib": 57.98,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 11.1,
+          "rss_mib": 97.78125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 18.5,
+          "rss_mib": 19.015625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.9,
+          "rss_mib": 11.265625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1860,
+      "generation": 13
+    },
+    {
+      "t_s": 4238.83,
+      "cpu": 4.3,
+      "rss_mib": 46.34,
+      "whole_gpu_pct": 17,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 8.2,
+          "rss_mib": 53.75
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 13.6,
+          "rss_mib": 15.109375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.1,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1860,
+      "generation": 13
+    },
+    {
+      "t_s": 4268.9,
+      "cpu": 3.0,
+      "rss_mib": 46.09,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 5.4,
+          "rss_mib": 48.5625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 8.1,
+          "rss_mib": 15.0
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.8,
+          "rss_mib": 10.953125
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1799,
+      "generation": 13
+    },
+    {
+      "t_s": 4298.96,
+      "cpu": 5.9,
+      "rss_mib": 46.45,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 11.3,
+          "rss_mib": 59.015625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 18.6,
+          "rss_mib": 15.015625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 2.7,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1800,
+      "generation": 13
+    },
+    {
+      "t_s": 4329.02,
+      "cpu": 6.2,
+      "rss_mib": 46.31,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 10.3,
+          "rss_mib": 59.34375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 16.8,
+          "rss_mib": 15.0625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 1.9,
+          "rss_mib": 10.984375
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1860,
+      "generation": 13
+    },
+    {
+      "t_s": 4359.09,
+      "cpu": 6.0,
+      "rss_mib": 46.22,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 10.5,
+          "rss_mib": 57.359375
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 18.5,
+          "rss_mib": 15.078125
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 11.015625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1860,
+      "generation": 13
+    },
+    {
+      "t_s": 4389.14,
+      "cpu": 3.3,
+      "rss_mib": 46.22,
+      "whole_gpu_pct": 11,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 6.0,
+          "rss_mib": 41.0625
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 9.6,
+          "rss_mib": 15.109375
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.96875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1860,
+      "generation": 13
+    },
+    {
+      "t_s": 4419.2,
+      "cpu": 4.3,
+      "rss_mib": 46.09,
+      "whole_gpu_pct": 16,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 8.0,
+          "rss_mib": 47.8125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 13.5,
+          "rss_mib": 15.140625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.0,
+          "rss_mib": 10.890625
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1857,
+      "generation": 13
+    },
+    {
+      "t_s": 4449.27,
+      "cpu": 6.0,
+      "rss_mib": 45.44,
+      "whole_gpu_pct": 0,
+      "webkit": {
+        "web": {
+          "pid": 33154,
+          "cpu": 11.2,
+          "rss_mib": 39.578125
+        },
+        "gpu": {
+          "pid": 33152,
+          "cpu": 19.7,
+          "rss_mib": 14.90625
+        },
+        "network": {
+          "pid": 33153,
+          "cpu": 0.1,
+          "rss_mib": 10.875
+        }
+      },
+      "visible": true,
+      "resource_count": 1,
+      "stopped": false,
+      "ticks_delta": 1860,
+      "generation": 13
+    }
+  ]
+}
