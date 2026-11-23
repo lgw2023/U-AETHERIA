@@ -53,6 +53,8 @@ DSH Session 保存 Agent 执行轨迹；Core 的角色历史和认知状态是�
 
 M0.1 以 Core 近期完整回合快照重新创建运行时，使用估算 token 上限、固定截断顺序和稳定内容 Hash。此实现为对话实验预算，正式 tokenizer、作用域及失效规则仍由 OD-006 评审。[M0.1 初验](../implementation/m01-conversation-history.md)
 
+M0.2 在 V4-Flash 固定修订离线校准实际历史区块，Core 记录当前路由、估算版本和 Tokenizer 使用情况。预算方案按具体模型、Tokenizer 与消息模板版本划分系统、人格和角色、历史、当前输入、工具定义和输出预留。历史按完整回合裁剪，超额必需区块由调用方明确处理。候选预算数值、模型别名映射和生产计量仍待 OD-006 评审。[M0.2 校准](../implementation/m02-context-reconciliation.md#tokenizer-校准与待审预算)
+
 ## 更换模型、重试和故障
 
 模型切换默认从下一回合生效。正在执行的回合记录实际模型；工具执行不因 UI 选择变化自动重启。重试遵循 ADR-0003 幂等规则。结果未知的工具操作先查询状态。DSH 不可用时可读已提交角色状态，但不得绕过 DSH 伪造 Agent 回复。

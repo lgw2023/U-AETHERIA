@@ -86,6 +86,18 @@
 
 以上结论限于 M0.1 单会话和合成 Provider。[验证报告](m01-conversation-history.md)
 
+## M0.2 预算与运行时对账实测
+
+| 场景 | 验收证据 |
+|---|---|
+| 按旧 Session 一次只读取证，隔离当前 Session，多页响应保持身份 | Node 合成单测与 macOS 旧 Session 跨页回归 |
+| 多工具、工具成功但回合 Unknown、缺少回执、重复查询无新副作用 | macOS 真进程与合成 Provider，相同证据幂等写入 |
+| 三种进程强杀、三次重建同 Hash、v1→v2 原地迁移、50,000 回合无丢失或乱序 | macOS 真链路、独立 Core SQLite 基准及 Python 夹具 CI |
+| 1,000、10,000、50,000 条 DSH 事件和可变目标密度 | 真实 DSH V4 Session Persistence 独立冷读基准，记录读取次数、时延、内存和证据摘要 |
+| JSON 历史实测 token 与估算差异，记录路由、版本、裁剪和 Hash | 固定 V4-Flash 发布词表离线实验，正式策略仍由 OD-006 决策 |
+
+[M0.2 验收报告](m02-context-reconciliation.md)
+
 ## 数据库关系与幂等验收
 
 | ID | 场景 | 预期 | 证据 |

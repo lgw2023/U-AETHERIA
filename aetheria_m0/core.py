@@ -1,6 +1,8 @@
 """Independent Mac Core process and automatic serialized turn driver."""
 import asyncio
 from collections import deque
+from contextlib import aclosing
+from itertools import groupby
 import fcntl
 import os
 import re
@@ -8,8 +10,8 @@ import sys
 import time
 import uuid
 
-from .history import build as build_context
-from .adapters import Adapter, DSHAdapter, MockAdapter
+from .history import ESTIMATOR_VERSION, build as build_context
+from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .store import Rejected, Store, VERSION
 from .wire import ProtocolError, receive, send, stdio
 
@@ -56,6 +58,9 @@ class Core:
                     self.backend = adapter
                     await self.reconcile(adapter)
                     history, metadata = build_context(self.store)
+                    route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
+                             if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
+                    metadata.update(route=route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
                     await adapter.seed_history(history)
                     self.store.record_context(session, metadata)
                     self.context = metadata
@@ -73,22 +78,30 @@ class Core:
                 await asyncio.sleep(0.15 * retries)
 
     async def reconcile(self, adapter: Adapter):
-        for row in self.store.turns_to_check():
-            outcome = await adapter.turn_outcome(self.target(row))
-            turn = outcome.get("turn")
-            if type(turn) is not int or row["turn"] not in (None, turn):
-                continue
-            op = row["id"]
-            self.store.turn(op, turn, outcome.get("userSeq"))
-            for call in outcome.get("toolCalls", []):
-                if valid_id(call.get("callId")) and call.get("name") == "spike_effect":
-                    self.store.tool(op, call["callId"], name=call["name"], arguments=call.get("arguments"),
-                                    native_seq=call.get("eventSeq"), source="dsh_session_log")
-            if outcome.get("state") == "known":
-                self.settle(op, outcome, source="dsh_session_log")
-        for row in self.store.receipts_to_check():
-            proof = await adapter.tool_receipt({**self.target(row), "callId": row["call_id"]})
-            self.store.receipt(row["id"], row["call_id"], proof)
+        rows = self.store.reconciliation_targets()
+        for session, group in groupby(rows, key=lambda row: row["session"]):
+            by_message = {row["message"]: row for row in group}
+            targets = [{"messageId": message, "turn": row["turn"], "terminal": row["state"] == "unknown"}
+                       for message, row in by_message.items()]
+            async with aclosing(adapter.reconcile_session(session, targets)) as evidence:
+                async for outcome in evidence:
+                    row = by_message.get(outcome.get("messageId"))
+                    turn = outcome.get("turn")
+                    if row is None or type(turn) is not int or row["turn"] not in (None, turn):
+                        continue
+                    self.apply_evidence(row, turn, outcome)
+
+    def apply_evidence(self, row, turn, outcome):
+        op = row["operation"]
+        self.store.turn(op, turn, outcome.get("userSeq"))
+        for call in outcome.get("toolCalls", []):
+            if valid_id(call.get("callId")) and call.get("name") == "spike_effect":
+                # Both writes use the same DSH identity. Neither grants tool permission.
+                self.store.tool(op, call["callId"], name=call["name"], arguments=call.get("arguments"),
+                                native_seq=call.get("eventSeq"), source="dsh_session_log")
+                self.store.receipt(op, call["callId"], call.get("receipt", {}))
+        if row["state"] == "unknown" and outcome.get("state") == "known":
+            self.settle(op, outcome, source="dsh_session_log")
 
     async def drive(self, adapter: Adapter, session):
         event = asyncio.create_task(adapter.next_event())
@@ -172,6 +185,9 @@ class Core:
             text = "\n".join(m["text"] for m in terminal["messages"])
             # Keep the terminal transaction atomic if its projection would exceed a local frame.
             if len(text) > 8_000:
+                if source == "dsh_session_log":
+                    diagnostic("cold_message_size")
+                    return
                 raise ProtocolError("message_size")
             self.store.settle(op, "completed", terminal["messages"], source=source,
                               native_seq=terminal.get("eventSeq"))

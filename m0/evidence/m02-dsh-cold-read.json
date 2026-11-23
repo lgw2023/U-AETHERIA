@@ -1,0 +1,837 @@
+{
+  "storage": "DSH JSONL+Zstd",
+  "dsh": "0.2.2-rc.5",
+  "sample_runs_per_mode": 3,
+  "session_format": 4,
+  "node": "v26.3.0",
+  "results": [
+    {
+      "mode": "per-item",
+      "events_per_session": 1000,
+      "sessions": 3,
+      "requested_turns_per_session": 4,
+      "stat_calls": 36,
+      "read_opens": 36,
+      "read_calls": 36,
+      "logical_events_returned": 36000,
+      "read_ms": 40.621579999999966,
+      "index_build_ms": 0,
+      "elapsed_ms": 42.147583,
+      "outcomes": {
+        "known": 9,
+        "unknown": 3,
+        "succeeded": 18,
+        "failed": 3,
+        "missing": 3
+      },
+      "evidence_sha256": "a850ca9ce8d6e6d628f4fd4d4dd2255789e066aa0aa08087f7b9fd6c73ec5e4f",
+      "sampled_heap_delta_bytes": 5285440,
+      "max_rss_kib": 84480,
+      "samples": [
+        {
+          "elapsed_ms": 42.147583,
+          "read_ms": 40.621579999999966,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 5285440,
+          "max_rss_kib": 84480
+        },
+        {
+          "elapsed_ms": 40.522958,
+          "read_ms": 39.04537299999993,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 5326504,
+          "max_rss_kib": 84208
+        },
+        {
+          "elapsed_ms": 42.558542,
+          "read_ms": 40.907540999999995,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 5419384,
+          "max_rss_kib": 84160
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 1000,
+      "sessions": 3,
+      "requested_turns_per_session": 4,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 3000,
+      "read_ms": 17.023875000000004,
+      "index_build_ms": 0.25075100000000816,
+      "elapsed_ms": 17.670416000000003,
+      "outcomes": {
+        "known": 9,
+        "unknown": 3,
+        "succeeded": 18,
+        "failed": 3,
+        "missing": 3
+      },
+      "evidence_sha256": "a850ca9ce8d6e6d628f4fd4d4dd2255789e066aa0aa08087f7b9fd6c73ec5e4f",
+      "sampled_heap_delta_bytes": 3818920,
+      "max_rss_kib": 82448,
+      "samples": [
+        {
+          "elapsed_ms": 18.304708000000005,
+          "read_ms": 17.66508299999998,
+          "index_build_ms": 0.2470419999999791,
+          "sampled_heap_delta_bytes": 3819728,
+          "max_rss_kib": 82400
+        },
+        {
+          "elapsed_ms": 17.661917000000003,
+          "read_ms": 17.02104100000001,
+          "index_build_ms": 0.24800000000000466,
+          "sampled_heap_delta_bytes": 3839160,
+          "max_rss_kib": 83824
+        },
+        {
+          "elapsed_ms": 17.670416000000003,
+          "read_ms": 17.023875000000004,
+          "index_build_ms": 0.25075100000000816,
+          "sampled_heap_delta_bytes": 3818920,
+          "max_rss_kib": 82448
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 1000,
+      "sessions": 3,
+      "requested_turns_per_session": 32,
+      "stat_calls": 288,
+      "read_opens": 288,
+      "read_calls": 288,
+      "logical_events_returned": 288000,
+      "read_ms": 154.02650699999987,
+      "index_build_ms": 0,
+      "elapsed_ms": 159.905708,
+      "outcomes": {
+        "known": 57,
+        "unknown": 39,
+        "succeeded": 105,
+        "failed": 84,
+        "missing": 3
+      },
+      "evidence_sha256": "83c8f3301c2ab595d6c2275e32419f573f3c8f8c5def830804a4bfc2c807c69a",
+      "sampled_heap_delta_bytes": 9202576,
+      "max_rss_kib": 94016,
+      "samples": [
+        {
+          "elapsed_ms": 166.8525,
+          "read_ms": 160.8287109999998,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 9329280,
+          "max_rss_kib": 92544
+        },
+        {
+          "elapsed_ms": 159.31575,
+          "read_ms": 153.4342840000004,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 9257016,
+          "max_rss_kib": 92192
+        },
+        {
+          "elapsed_ms": 159.905708,
+          "read_ms": 154.02650699999987,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 9202576,
+          "max_rss_kib": 94016
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 1000,
+      "sessions": 3,
+      "requested_turns_per_session": 32,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 3000,
+      "read_ms": 17.224250999999995,
+      "index_build_ms": 0.23470900000000938,
+      "elapsed_ms": 17.98254200000001,
+      "outcomes": {
+        "known": 57,
+        "unknown": 39,
+        "succeeded": 105,
+        "failed": 84,
+        "missing": 3
+      },
+      "evidence_sha256": "83c8f3301c2ab595d6c2275e32419f573f3c8f8c5def830804a4bfc2c807c69a",
+      "sampled_heap_delta_bytes": 4074672,
+      "max_rss_kib": 83888,
+      "samples": [
+        {
+          "elapsed_ms": 17.98254200000001,
+          "read_ms": 17.224250999999995,
+          "index_build_ms": 0.23470900000000938,
+          "sampled_heap_delta_bytes": 4074672,
+          "max_rss_kib": 83888
+        },
+        {
+          "elapsed_ms": 17.482540999999998,
+          "read_ms": 16.726792000000003,
+          "index_build_ms": 0.23058400000002166,
+          "sampled_heap_delta_bytes": 4016304,
+          "max_rss_kib": 83872
+        },
+        {
+          "elapsed_ms": 18.291917000000012,
+          "read_ms": 17.505539999999996,
+          "index_build_ms": 0.2532489999999825,
+          "sampled_heap_delta_bytes": 4020536,
+          "max_rss_kib": 84064
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 1000,
+      "sessions": 3,
+      "requested_turns_per_session": 100,
+      "stat_calls": 900,
+      "read_opens": 900,
+      "read_calls": 900,
+      "logical_events_returned": 900000,
+      "read_ms": 408.3644149999996,
+      "index_build_ms": 0,
+      "elapsed_ms": 424.33787500000005,
+      "outcomes": {
+        "known": 225,
+        "unknown": 75,
+        "succeeded": 351,
+        "failed": 246,
+        "missing": 3
+      },
+      "evidence_sha256": "e95083fc1849b0a75e97942f0a69ee7b32c3e3a597b674d5b178dd800a881035",
+      "sampled_heap_delta_bytes": 10083448,
+      "max_rss_kib": 104864,
+      "samples": [
+        {
+          "elapsed_ms": 423.246417,
+          "read_ms": 407.8187789999994,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 10150824,
+          "max_rss_kib": 102560
+        },
+        {
+          "elapsed_ms": 424.33787500000005,
+          "read_ms": 408.3644149999996,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 10083448,
+          "max_rss_kib": 104864
+        },
+        {
+          "elapsed_ms": 435.513042,
+          "read_ms": 419.0226530000005,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 9973096,
+          "max_rss_kib": 102080
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 1000,
+      "sessions": 3,
+      "requested_turns_per_session": 100,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 3000,
+      "read_ms": 16.840833999999987,
+      "index_build_ms": 0.2456669999999832,
+      "elapsed_ms": 17.98645900000001,
+      "outcomes": {
+        "known": 225,
+        "unknown": 75,
+        "succeeded": 351,
+        "failed": 246,
+        "missing": 3
+      },
+      "evidence_sha256": "e95083fc1849b0a75e97942f0a69ee7b32c3e3a597b674d5b178dd800a881035",
+      "sampled_heap_delta_bytes": 4417992,
+      "max_rss_kib": 83872,
+      "samples": [
+        {
+          "elapsed_ms": 17.973208,
+          "read_ms": 16.854624999999984,
+          "index_build_ms": 0.23754099999999312,
+          "sampled_heap_delta_bytes": 4460528,
+          "max_rss_kib": 83760
+        },
+        {
+          "elapsed_ms": 17.98645900000001,
+          "read_ms": 16.840833999999987,
+          "index_build_ms": 0.2456669999999832,
+          "sampled_heap_delta_bytes": 4417992,
+          "max_rss_kib": 83872
+        },
+        {
+          "elapsed_ms": 20.344791,
+          "read_ms": 19.018708000000004,
+          "index_build_ms": 0.2881660000000039,
+          "sampled_heap_delta_bytes": 4477704,
+          "max_rss_kib": 83936
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 10000,
+      "sessions": 3,
+      "requested_turns_per_session": 4,
+      "stat_calls": 36,
+      "read_opens": 36,
+      "read_calls": 36,
+      "logical_events_returned": 360000,
+      "read_ms": 124.98204299999995,
+      "index_build_ms": 0,
+      "elapsed_ms": 134.083375,
+      "outcomes": {
+        "known": 9,
+        "unknown": 3,
+        "succeeded": 18,
+        "failed": 3,
+        "missing": 3
+      },
+      "evidence_sha256": "1ceb7cdf811f03bb3775210e3e1fa63df34d2dd110ccc044e475c5631c261082",
+      "sampled_heap_delta_bytes": 16976520,
+      "max_rss_kib": 129072,
+      "samples": [
+        {
+          "elapsed_ms": 142.71037500000003,
+          "read_ms": 134.60945799999988,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 16581080,
+          "max_rss_kib": 128720
+        },
+        {
+          "elapsed_ms": 133.00425,
+          "read_ms": 125.39725099999998,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 16578896,
+          "max_rss_kib": 128576
+        },
+        {
+          "elapsed_ms": 134.083375,
+          "read_ms": 124.98204299999995,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 16976520,
+          "max_rss_kib": 129072
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 10000,
+      "sessions": 3,
+      "requested_turns_per_session": 4,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 30000,
+      "read_ms": 90.405125,
+      "index_build_ms": 2.4887489999999985,
+      "elapsed_ms": 93.457541,
+      "outcomes": {
+        "known": 9,
+        "unknown": 3,
+        "succeeded": 18,
+        "failed": 3,
+        "missing": 3
+      },
+      "evidence_sha256": "1ceb7cdf811f03bb3775210e3e1fa63df34d2dd110ccc044e475c5631c261082",
+      "sampled_heap_delta_bytes": 22266040,
+      "max_rss_kib": 128112,
+      "samples": [
+        {
+          "elapsed_ms": 93.457541,
+          "read_ms": 90.405125,
+          "index_build_ms": 2.4887489999999985,
+          "sampled_heap_delta_bytes": 22266040,
+          "max_rss_kib": 128112
+        },
+        {
+          "elapsed_ms": 110.4615,
+          "read_ms": 107.41704200000005,
+          "index_build_ms": 2.527124999999984,
+          "sampled_heap_delta_bytes": 29527368,
+          "max_rss_kib": 165776
+        },
+        {
+          "elapsed_ms": 90.20737500000001,
+          "read_ms": 86.74870900000002,
+          "index_build_ms": 2.9486670000000004,
+          "sampled_heap_delta_bytes": 22327840,
+          "max_rss_kib": 128000
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 10000,
+      "sessions": 3,
+      "requested_turns_per_session": 32,
+      "stat_calls": 288,
+      "read_opens": 288,
+      "read_calls": 288,
+      "logical_events_returned": 2880000,
+      "read_ms": 279.16483199999954,
+      "index_build_ms": 0,
+      "elapsed_ms": 316.952125,
+      "outcomes": {
+        "known": 81,
+        "unknown": 15,
+        "succeeded": 123,
+        "failed": 66,
+        "missing": 3
+      },
+      "evidence_sha256": "ec1a937d79d51c7f2545735e9b7644ab0b0078ad63dd5cabb268434a678d45b6",
+      "sampled_heap_delta_bytes": 23715896,
+      "max_rss_kib": 131504,
+      "samples": [
+        {
+          "elapsed_ms": 346.613625,
+          "read_ms": 304.8021709999996,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 23648960,
+          "max_rss_kib": 132032
+        },
+        {
+          "elapsed_ms": 316.952125,
+          "read_ms": 279.16483199999954,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 23715896,
+          "max_rss_kib": 131504
+        },
+        {
+          "elapsed_ms": 311.967,
+          "read_ms": 274.4707150000001,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 24981400,
+          "max_rss_kib": 131536
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 10000,
+      "sessions": 3,
+      "requested_turns_per_session": 32,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 30000,
+      "read_ms": 88.1675,
+      "index_build_ms": 2.451334000000003,
+      "elapsed_ms": 91.36329200000002,
+      "outcomes": {
+        "known": 81,
+        "unknown": 15,
+        "succeeded": 123,
+        "failed": 66,
+        "missing": 3
+      },
+      "evidence_sha256": "ec1a937d79d51c7f2545735e9b7644ab0b0078ad63dd5cabb268434a678d45b6",
+      "sampled_heap_delta_bytes": 22333032,
+      "max_rss_kib": 127728,
+      "samples": [
+        {
+          "elapsed_ms": 91.36329200000002,
+          "read_ms": 88.1675,
+          "index_build_ms": 2.451334000000003,
+          "sampled_heap_delta_bytes": 22333032,
+          "max_rss_kib": 127728
+        },
+        {
+          "elapsed_ms": 99.41083300000001,
+          "read_ms": 96.07995800000002,
+          "index_build_ms": 2.567083999999994,
+          "sampled_heap_delta_bytes": 30521408,
+          "max_rss_kib": 162048
+        },
+        {
+          "elapsed_ms": 85.23404199999999,
+          "read_ms": 81.652833,
+          "index_build_ms": 2.8388750000000016,
+          "sampled_heap_delta_bytes": 22174656,
+          "max_rss_kib": 127488
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 10000,
+      "sessions": 3,
+      "requested_turns_per_session": 128,
+      "stat_calls": 1152,
+      "read_opens": 1152,
+      "read_calls": 1152,
+      "logical_events_returned": 11520000,
+      "read_ms": 827.6636810000015,
+      "index_build_ms": 0,
+      "elapsed_ms": 968.13025,
+      "outcomes": {
+        "known": 267,
+        "unknown": 117,
+        "succeeded": 429,
+        "failed": 336,
+        "missing": 3
+      },
+      "evidence_sha256": "6bf4f53ac5c91486ffc5f2c939c2af0bd96e3e15f29e1e96e6a292607962ae7c",
+      "sampled_heap_delta_bytes": 24505888,
+      "max_rss_kib": 144688,
+      "samples": [
+        {
+          "elapsed_ms": 987.386584,
+          "read_ms": 844.6805000000004,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 24013528,
+          "max_rss_kib": 141344
+        },
+        {
+          "elapsed_ms": 968.13025,
+          "read_ms": 827.6636810000015,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 24505888,
+          "max_rss_kib": 144688
+        },
+        {
+          "elapsed_ms": 952.6255840000001,
+          "read_ms": 812.6454040000018,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 24518824,
+          "max_rss_kib": 138944
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 10000,
+      "sessions": 3,
+      "requested_turns_per_session": 128,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 30000,
+      "read_ms": 82.99837500000004,
+      "index_build_ms": 2.3102090000000146,
+      "elapsed_ms": 86.845917,
+      "outcomes": {
+        "known": 267,
+        "unknown": 117,
+        "succeeded": 429,
+        "failed": 336,
+        "missing": 3
+      },
+      "evidence_sha256": "6bf4f53ac5c91486ffc5f2c939c2af0bd96e3e15f29e1e96e6a292607962ae7c",
+      "sampled_heap_delta_bytes": 22877392,
+      "max_rss_kib": 127456,
+      "samples": [
+        {
+          "elapsed_ms": 86.94929199999999,
+          "read_ms": 83.24691700000001,
+          "index_build_ms": 2.269126000000014,
+          "sampled_heap_delta_bytes": 22451408,
+          "max_rss_kib": 127744
+        },
+        {
+          "elapsed_ms": 84.979916,
+          "read_ms": 81.32641700000002,
+          "index_build_ms": 2.2299170000000146,
+          "sampled_heap_delta_bytes": 22451400,
+          "max_rss_kib": 128320
+        },
+        {
+          "elapsed_ms": 86.845917,
+          "read_ms": 82.99837500000004,
+          "index_build_ms": 2.3102090000000146,
+          "sampled_heap_delta_bytes": 22877392,
+          "max_rss_kib": 127456
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 50000,
+      "sessions": 3,
+      "requested_turns_per_session": 4,
+      "stat_calls": 36,
+      "read_opens": 36,
+      "read_calls": 36,
+      "logical_events_returned": 1800000,
+      "read_ms": 356.4185409999999,
+      "index_build_ms": 0,
+      "elapsed_ms": 381.414791,
+      "outcomes": {
+        "known": 9,
+        "unknown": 3,
+        "succeeded": 18,
+        "failed": 3,
+        "missing": 3
+      },
+      "evidence_sha256": "68e349f2d0dea5a8f1dde9d4225563fd37cf8410fb94c28e6b2a6d5a5faa4d86",
+      "sampled_heap_delta_bytes": 69457168,
+      "max_rss_kib": 255040,
+      "samples": [
+        {
+          "elapsed_ms": 386.927041,
+          "read_ms": 361.78983199999993,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 74643360,
+          "max_rss_kib": 255152
+        },
+        {
+          "elapsed_ms": 381.414791,
+          "read_ms": 356.4185409999999,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 69457168,
+          "max_rss_kib": 255040
+        },
+        {
+          "elapsed_ms": 380.10275,
+          "read_ms": 355.1920850000002,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 74455856,
+          "max_rss_kib": 255520
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 50000,
+      "sessions": 3,
+      "requested_turns_per_session": 4,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 150000,
+      "read_ms": 303.844334,
+      "index_build_ms": 5.562125000000037,
+      "elapsed_ms": 309.929292,
+      "outcomes": {
+        "known": 9,
+        "unknown": 3,
+        "succeeded": 18,
+        "failed": 3,
+        "missing": 3
+      },
+      "evidence_sha256": "68e349f2d0dea5a8f1dde9d4225563fd37cf8410fb94c28e6b2a6d5a5faa4d86",
+      "sampled_heap_delta_bytes": 75170136,
+      "max_rss_kib": 249536,
+      "samples": [
+        {
+          "elapsed_ms": 309.929292,
+          "read_ms": 303.844334,
+          "index_build_ms": 5.562125000000037,
+          "sampled_heap_delta_bytes": 75170136,
+          "max_rss_kib": 249536
+        },
+        {
+          "elapsed_ms": 310.24675,
+          "read_ms": 304.30970900000005,
+          "index_build_ms": 5.442748999999992,
+          "sampled_heap_delta_bytes": 75230216,
+          "max_rss_kib": 249728
+        },
+        {
+          "elapsed_ms": 308.676625,
+          "read_ms": 302.7844170000001,
+          "index_build_ms": 5.402958000000012,
+          "sampled_heap_delta_bytes": 75167704,
+          "max_rss_kib": 249664
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 50000,
+      "sessions": 3,
+      "requested_turns_per_session": 32,
+      "stat_calls": 288,
+      "read_opens": 288,
+      "read_calls": 288,
+      "logical_events_returned": 14400000,
+      "read_ms": 716.0084630000007,
+      "index_build_ms": 0,
+      "elapsed_ms": 890.321417,
+      "outcomes": {
+        "known": 69,
+        "unknown": 27,
+        "succeeded": 117,
+        "failed": 72,
+        "missing": 3
+      },
+      "evidence_sha256": "47206bd001c2e248b53de5b5520235e7f6c916a4d910d458dbaa9379561de13e",
+      "sampled_heap_delta_bytes": 109310416,
+      "max_rss_kib": 291024,
+      "samples": [
+        {
+          "elapsed_ms": 932.6815829999999,
+          "read_ms": 751.5612400000001,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 96580056,
+          "max_rss_kib": 290192
+        },
+        {
+          "elapsed_ms": 890.321417,
+          "read_ms": 716.0084630000007,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 109310416,
+          "max_rss_kib": 291024
+        },
+        {
+          "elapsed_ms": 881.1145839999999,
+          "read_ms": 708.175245999999,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 109313096,
+          "max_rss_kib": 289632
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 50000,
+      "sessions": 3,
+      "requested_turns_per_session": 32,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 150000,
+      "read_ms": 302.949958,
+      "index_build_ms": 5.801040999999998,
+      "elapsed_ms": 309.46625,
+      "outcomes": {
+        "known": 69,
+        "unknown": 27,
+        "succeeded": 117,
+        "failed": 72,
+        "missing": 3
+      },
+      "evidence_sha256": "47206bd001c2e248b53de5b5520235e7f6c916a4d910d458dbaa9379561de13e",
+      "sampled_heap_delta_bytes": 75392904,
+      "max_rss_kib": 249440,
+      "samples": [
+        {
+          "elapsed_ms": 309.46625,
+          "read_ms": 302.949958,
+          "index_build_ms": 5.801040999999998,
+          "sampled_heap_delta_bytes": 75392904,
+          "max_rss_kib": 249440
+        },
+        {
+          "elapsed_ms": 313.384083,
+          "read_ms": 307.16704200000004,
+          "index_build_ms": 5.465874999999983,
+          "sampled_heap_delta_bytes": 69830800,
+          "max_rss_kib": 248640
+        },
+        {
+          "elapsed_ms": 307.641834,
+          "read_ms": 301.2850000000001,
+          "index_build_ms": 5.644457999999986,
+          "sampled_heap_delta_bytes": 75183544,
+          "max_rss_kib": 249344
+        }
+      ]
+    },
+    {
+      "mode": "per-item",
+      "events_per_session": 50000,
+      "sessions": 3,
+      "requested_turns_per_session": 128,
+      "stat_calls": 1152,
+      "read_opens": 1152,
+      "read_calls": 1152,
+      "logical_events_returned": 57600000,
+      "read_ms": 1927.0298579999937,
+      "index_build_ms": 0,
+      "elapsed_ms": 2614.453375,
+      "outcomes": {
+        "known": 285,
+        "unknown": 99,
+        "succeeded": 456,
+        "failed": 309,
+        "missing": 3
+      },
+      "evidence_sha256": "bb74a3234bffd8c7aca5a3d2d9c542563c9edc7ea3e8702a4476e5442bcc68b0",
+      "sampled_heap_delta_bytes": 97612600,
+      "max_rss_kib": 313776,
+      "samples": [
+        {
+          "elapsed_ms": 2595.1643750000003,
+          "read_ms": 1910.2764210000037,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 97647832,
+          "max_rss_kib": 312624
+        },
+        {
+          "elapsed_ms": 2641.6609580000004,
+          "read_ms": 1948.1118040000015,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 97643408,
+          "max_rss_kib": 314144
+        },
+        {
+          "elapsed_ms": 2614.453375,
+          "read_ms": 1927.0298579999937,
+          "index_build_ms": 0,
+          "sampled_heap_delta_bytes": 97612600,
+          "max_rss_kib": 313776
+        }
+      ]
+    },
+    {
+      "mode": "indexed",
+      "events_per_session": 50000,
+      "sessions": 3,
+      "requested_turns_per_session": 128,
+      "stat_calls": 0,
+      "read_opens": 3,
+      "read_calls": 3,
+      "logical_events_returned": 150000,
+      "read_ms": 306.9950419999999,
+      "index_build_ms": 5.420833000000016,
+      "elapsed_ms": 313.851625,
+      "outcomes": {
+        "known": 285,
+        "unknown": 99,
+        "succeeded": 456,
+        "failed": 309,
+        "missing": 3
+      },
+      "evidence_sha256": "bb74a3234bffd8c7aca5a3d2d9c542563c9edc7ea3e8702a4476e5442bcc68b0",
+      "sampled_heap_delta_bytes": 75648592,
+      "max_rss_kib": 249104,
+      "samples": [
+        {
+          "elapsed_ms": 312.733292,
+          "read_ms": 305.638083,
+          "index_build_ms": 5.581084000000033,
+          "sampled_heap_delta_bytes": 75691080,
+          "max_rss_kib": 249184
+        },
+        {
+          "elapsed_ms": 316.69050000000004,
+          "read_ms": 309.67529,
+          "index_build_ms": 5.56445800000003,
+          "sampled_heap_delta_bytes": 69681552,
+          "max_rss_kib": 249712
+        },
+        {
+          "elapsed_ms": 313.851625,
+          "read_ms": 306.9950419999999,
+          "index_build_ms": 5.420833000000016,
+          "sampled_heap_delta_bytes": 75648592,
+          "max_rss_kib": 249104
+        }
+      ]
+    }
+  ]
+}

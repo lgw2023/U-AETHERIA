@@ -12,6 +12,8 @@ SQLite 是 macOS Companion Core 的本地业务权威存储。DSH 的 Agent Sess
 
 窄范围 M0.1 已启用 [Core SQLite v1→v2 迁移](../../aetheria_m0/migrations/002.sql)，持久化对话历史、独立工具凭据和上下文快照元数据。此迁移独立于生产 Owner/Character/Device 迁移序列。[M0.1 数据边界](../implementation/m01-conversation-history.md)
 
+M0.2 沿用 SQLite v2。Core 根据会话和原生身份批量选择需对账的回合，账本继续按 `(operation, tool_call_id)` 独立提交可证实的工具结果。`context_builds.metadata` 增加可选 `route`、`budget_policy` 与 `tokenizer`，旧元数据可缺省这些字段。当前 `tokenizer=null` 表示快照采用带版本的估算。历史保留、投影裁剪与内容 Hash 各有独立语义。[M0.2 持久化与验证](../implementation/m02-context-reconciliation.md)
+
 ## 文件
 
 - [实体模型](entity-model.md)
