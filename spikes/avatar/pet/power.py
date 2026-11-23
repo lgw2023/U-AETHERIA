@@ -21,7 +21,8 @@ def system_events(lines):
             continue
         ts, kind, detail = hit.groups()
         if (kind == "Sleep" and "Entering Sleep" in detail) or (
-            kind == "Wake" and "Wake" in detail
+            kind == "Wake"
+            and detail.startswith(("Wake from ", "DarkWake to FullWake from "))
         ):
             dt = datetime.strptime(ts, "%Y-%m-%d %H:%M:%S %z")
             events.append((kind, int(dt.timestamp() * 1000)))

@@ -33,11 +33,20 @@ class WakeEvidenceTest(unittest.TestCase):
             [
                 "2026-11-23 16:10:00 +0800 Sleep  Entering Sleep state due to 'Software Sleep'",
                 "2026-11-23 16:11:00 +0800 DarkWake  DarkWake from Deep Idle",
+                "2026-11-23 16:11:01 +0800 Wake Requests       \tprocess=service info=WakeRequest",
             ]
         )
         self.assertEqual([kind for kind, _ in events], ["Sleep"])
         self.assertFalse(verify(self.rows, []))
         self.assertFalse(verify(self.rows, [("Sleep", 20000)]))
+
+    def test_powerd_full_wake(self):
+        events = system_events(
+            [
+                "2026-11-23 16:11:00 +0800 Wake                \tWake from Deep Idle [CDNVA]"
+            ]
+        )
+        self.assertEqual([kind for kind, _ in events], ["Wake"])
 
     def test_other_process_or_later_cycle_cannot_supply_missing_evidence(self):
         for i in (1, 3, 5, 6, 7):
