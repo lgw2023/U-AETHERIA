@@ -100,7 +100,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [NSMutableDictionary dictionaryWithContentsOfURL:_preferencesURL] ?: [NSMutableDictionary dictionary];
     [self stage:@"renderer_started"];
     _panel = [[PetPanel alloc]
-        initWithContentRect:NSMakeRect(0, 0, 384, 512)
+        initWithContentRect:NSMakeRect(0, 0, Pet::defaultPlacement.width, Pet::defaultPlacement.width / .75)
                   styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel |
                             NSWindowStyleMaskMiniaturizable
                     backing:NSBackingStoreBuffered
@@ -293,9 +293,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         }
     if (!screen)
         return;
-    auto r = Pet::place({saved ? [saved[@"x"] doubleValue] : .9, saved ? [saved[@"y"] doubleValue] : .1,
-                         saved ? [saved[@"width"] doubleValue] : 384},
-                        rect(screen.visibleFrame));
+    Pet::Anchor anchor = Pet::defaultPlacement;
+    if (saved)
+        anchor = {[saved[@"x"] doubleValue], [saved[@"y"] doubleValue], [saved[@"width"] doubleValue]};
+    else if ([config[@"probe"] boolValue] && [config[@"backend"] isEqual:@"metal"])
+        anchor.x = Pet::metalComparisonX;
+    auto r = Pet::place(anchor, rect(screen.visibleFrame));
     _relocating = YES;
     [_panel setFrame:NSMakeRect(r.x, r.y, r.w, r.h) display:YES];
     _relocating = NO;
@@ -341,6 +344,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"window_number" : @(_panel.windowNumber),
         @"hotkey_registered" : @(_hotkey != NULL),
         @"width" : @(f.size.width),
+        @"height" : @(f.size.height),
         @"x" : @(f.origin.x),
         @"y" : @(f.origin.y),
         @"transparent" : @(!_panel.opaque && _panel.backgroundColor.alphaComponent == 0),

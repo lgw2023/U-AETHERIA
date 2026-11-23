@@ -6,6 +6,8 @@
 python3.12 -B spikes/avatar/pet_window.py
 ```
 
+桌宠原型首次启动使用 **186 × 248 个逻辑点**，位于主屏工作区右下角。之后优先恢复已保存的位置与大小。驻留测试使用相同的初始尺寸，Metal 对照窗在 Web 窗口左边稍作错开。启动记录读取 AppKit 的实际宽、高与 backing scale。
+
 首次无模型时显示静态猫咪。有本机授权的模型可沿用 [Spike B 输入与摘要](../README.md)。将 `AVATAR_LIBS` 指向已核准的本机脚本目录，将 `CUBISM_NATIVE_ROOT` 指向仓库外解压的 Cubism SDK for Native 5-r.5。两种后端使用同一个授权样本。可重复给 Web 指定 `--model`，在菜单中切换同一角色的衣装。
 
 ```sh

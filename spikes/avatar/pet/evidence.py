@@ -159,6 +159,75 @@ def displays(rows):
     }
 
 
+def scheduled_cycles(rows, start, end):
+    events = [r for r in rows if r["pid"] == start["pid"] and r["seq"] <= end["seq"]]
+    controls = [
+        r for r in events if r["kind"] == "control_dispatch" and r["seq"] > start["seq"]
+    ]
+    if [r["action"] for r in controls] != ["hide", "restore", "hide", "restore"]:
+        raise ValueError("full residency requires both scheduled hide/restore cycles")
+
+    def frame(r):
+        return r["kind"] == "metal_frame" or r.get("stage") == "visible_frame"
+
+    result = []
+    for hide, restore, limit in zip(controls[::2], controls[1::2], [controls[2], end]):
+        before = next(
+            r for r in reversed(events) if r["seq"] < hide["seq"] and frame(r)
+        )
+        hidden = [r for r in events if hide["seq"] < r["seq"] < restore["seq"]]
+        after = [r for r in events if restore["seq"] < r["seq"] <= limit["seq"]]
+        rebuilt = next(
+            (r for r in after if frame(r) and r["generation"] > before["generation"]),
+            None,
+        )
+        if rebuilt is None:
+            raise ValueError(
+                "no new visible generation in the scheduled restore interval"
+            )
+        ticks = [
+            r["ticks"]
+            for r in hidden
+            if r["kind"] == "sampling" and r.get("visible") is False and "ticks" in r
+        ]
+        cpu = [
+            r["shell_cpu"] + sum(p["cpu"] for p in r["webkit"].values())
+            for r in hidden
+            if r["kind"] == "os_sample"
+            and r["elapsed_ms"] - hide["elapsed_ms"] >= 30000
+        ]
+        result.append(
+            {
+                "hide_s": round((hide["elapsed_ms"] - start["elapsed_ms"]) / 1000, 2),
+                "hidden_s": round(
+                    (restore["elapsed_ms"] - hide["elapsed_ms"]) / 1000, 2
+                ),
+                "generation_before": before["generation"],
+                "generation_after": rebuilt["generation"],
+                "released": any(
+                    r["kind"] == "suspended"
+                    and (
+                        r.get("active_canvases") == 0
+                        or r.get("resources_released") is True
+                    )
+                    for r in hidden
+                ),
+                "settled_hidden_cpu": dist(cpu),
+                "hidden_metal_tick_range": [min(ticks), max(ticks)] if ticks else None,
+                "restore_to_visible_ms": round(
+                    rebuilt["elapsed_ms"] - restore["elapsed_ms"], 2
+                ),
+                "core_receipt": any(
+                    r.get("stage") == "core_receipt"
+                    and r["generation"] == rebuilt["generation"]
+                    and r["seq"] > rebuilt["seq"]
+                    for r in after
+                ),
+            }
+        )
+    return result
+
+
 def residency(rows, partial=False):
     start = next(r for r in rows if r["kind"] == "residency_start")
     end = next((r for r in rows if r["kind"] == "residency_end"), None)
@@ -252,7 +321,7 @@ def residency(rows, partial=False):
     def footprint(s):
         return s["rss_mib"] + sum(p["rss_mib"] for p in s["webkit"].values())
 
-    return {
+    report = {
         "completed": not partial,
         "requested_s": start["duration_s"],
         "observed_s": observed,
@@ -297,6 +366,45 @@ def residency(rows, partial=False):
         "duplicate_receipt_states": duplicates,
         "samples": samples,
     }
+    if not partial:
+        report["initial_panel"] = {
+            k: start[k]
+            for k in ("width_pt", "height_pt", "backing_scale")
+            if k in start
+        }
+        report["observed_panel_sizes_pt"] = sorted(
+            {
+                (r["width"], r["height"])
+                for r in rows
+                if r["pid"] == start["pid"]
+                and r["kind"] == "window"
+                and "height" in r
+                and start["seq"] <= r["seq"] <= end["seq"]
+            }
+        )
+        if not any(
+            r["kind"] == "process_ended"
+            and r["pid"] == start["pid"]
+            and r["seq"] > end["seq"]
+            and r["returncode"] == 0
+            for r in rows
+        ):
+            raise ValueError("full residency requires a clean renderer exit")
+        report["scheduled_cycles"] = scheduled_cycles(rows, start, end)
+        report["visible_rss_mib_per_10min"] = [
+            {
+                "start_s": t,
+                **dist(
+                    [
+                        footprint(s)
+                        for s in samples
+                        if t <= s["t_s"] < t + 600 and s.get("visible")
+                    ]
+                ),
+            }
+            for t in range(0, start["duration_s"], 600)
+        ]
+    return report
 
 
 if __name__ == "__main__":

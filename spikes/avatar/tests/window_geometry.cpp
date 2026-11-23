@@ -3,6 +3,8 @@
 
 int main() {
     using namespace Pet;
+    const auto initial = place(defaultPlacement, {0, 0, 2560, 1400});
+    assert(initial.w == 186 && initial.h == 248 && initial.x > 2200 && initial.y < 20);
     Rect left{-1920, -100, 1920, 1040}, retina{1440, 80, 1440, 860};
     auto anchor = remember({-670, 200, 384, 512}, left);
     auto restored = place(anchor, left);

@@ -54,19 +54,7 @@ async def measure(args, duration, output):
     ):
         root = Path(temp)
         args.state = root
-        # Place the two comparison windows side-by-side using points.
-        (root / "window.plist").write_bytes(
-            plistlib.dumps(
-                {
-                    "top": True,
-                    "placement": {
-                        "x": 0.05 if args.backend == "metal" else 0.88,
-                        "y": 0.60,
-                        "width": 384,
-                    },
-                }
-            )
-        )
+        (root / "window.plist").write_bytes(plistlib.dumps({"top": True}))
         args.core_state = root / "core"
         binary = build(args, root / "bin")
         async with host(args.core_state, endpoint, args) as (_, pids):
@@ -92,8 +80,20 @@ async def measure(args, duration, output):
                         else r["kind"] == "metal_frame"
                     )
                     await until(runtime, proc, ready)
+                    runtime.actions.append("inspect")
+                    panel = await until(
+                        runtime, proc, lambda r: r.get("event") == "inspect"
+                    )
                     started = time.monotonic()
-                    runtime.record({"kind": "residency_start", "duration_s": duration})
+                    runtime.record(
+                        {
+                            "kind": "residency_start",
+                            "duration_s": duration,
+                            "width_pt": panel["width"],
+                            "height_pt": panel["height"],
+                            "backing_scale": panel["scale"],
+                        }
+                    )
                     # Include short hidden intervals, restoring through the actual menu action.
                     schedule = iter(
                         [

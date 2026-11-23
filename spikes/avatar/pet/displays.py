@@ -105,7 +105,8 @@ async def run(args):
                     assert (
                         base["transparent"]
                         and base["inside_work_area"]
-                        and base["width"] == 384
+                        and base["width"] == 186
+                        and base["height"] == 248
                     )
                     if args.single_retina:
                         assert base["screens"] == 1 and base["scale"] == 1

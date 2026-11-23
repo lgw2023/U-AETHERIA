@@ -9,6 +9,9 @@ struct Rect {
 struct Anchor {
     double x, y, width;
 };
+// Window preference in AppKit points and fractions of the remaining visible work area.
+inline constexpr Anchor defaultPlacement{.9743, .00955, 186};
+inline constexpr double metalComparisonX = .94566;
 
 inline double unit(double x, double fallback) { return std::isfinite(x) ? std::clamp(x, 0., 1.) : fallback; }
 inline Anchor remember(Rect r, Rect work) {
@@ -16,10 +19,11 @@ inline Anchor remember(Rect r, Rect work) {
 }
 // Cocoa screen points (including negative origins); backing pixels never enter preferences.
 inline Rect place(Anchor a, Rect work) {
-    double wanted = std::isfinite(a.width) && a.width > 0 ? a.width : 384;
+    double wanted = std::isfinite(a.width) && a.width > 0 ? a.width : defaultPlacement.width;
     double width = std::min({std::clamp(wanted, 144., 840.), work.w, work.h * .75});
     double height = width / .75;
-    return {work.x + unit(a.x, .9) * (work.w - width), work.y + unit(a.y, .1) * (work.h - height), width,
+    return {work.x + unit(a.x, defaultPlacement.x) * (work.w - width),
+            work.y + unit(a.y, defaultPlacement.y) * (work.h - height), width,
             height};
 }
 class Gesture {
