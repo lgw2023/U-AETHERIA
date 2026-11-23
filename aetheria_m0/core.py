@@ -8,6 +8,7 @@ import sys
 import time
 import uuid
 
+from .history import build as build_context
 from .adapters import Adapter, DSHAdapter, MockAdapter
 from .store import Rejected, Store, VERSION
 from .wire import ProtocolError, receive, send, stdio
@@ -40,6 +41,7 @@ class Core:
         self.deltas = deque(maxlen=64)
         self.checkpoint = None
         self.deadline = None
+        self.context = None
 
     async def supervise(self):
         factory = DSHAdapter if self.config.adapter == "dsh" else MockAdapter
@@ -53,6 +55,10 @@ class Core:
                 async with factory.open(self.config, session) as adapter:
                     self.backend = adapter
                     await self.reconcile(adapter)
+                    history, metadata = build_context(self.store)
+                    await adapter.seed_history(history)
+                    self.store.record_context(session, metadata)
+                    self.context = metadata
                     self.runtime_state = "ready"
                     await self.drive(adapter, session)
             except RUNTIME_ERRORS:
@@ -67,16 +73,22 @@ class Core:
                 await asyncio.sleep(0.15 * retries)
 
     async def reconcile(self, adapter: Adapter):
-        for row in self.store.receipts_to_check():
-            proof = await adapter.tool_receipt(self.target(row, tool=True))
-            self.store.receipt(row["id"], row["call_id"], proof)
         for row in self.store.turns_to_check():
-            terminal = await adapter.turn_outcome(self.target(row))
-            if terminal.get("state") == "known":
-                if row["turn"] is None:
-                    self.store.turn(row["id"], terminal["turn"])
-                if row["turn"] is None or row["turn"] == terminal["turn"]:
-                    self.settle(row["id"], terminal)
+            outcome = await adapter.turn_outcome(self.target(row))
+            turn = outcome.get("turn")
+            if type(turn) is not int or row["turn"] not in (None, turn):
+                continue
+            op = row["id"]
+            self.store.turn(op, turn, outcome.get("userSeq"))
+            for call in outcome.get("toolCalls", []):
+                if valid_id(call.get("callId")) and call.get("name") == "spike_effect":
+                    self.store.tool(op, call["callId"], name=call["name"], arguments=call.get("arguments"),
+                                    native_seq=call.get("eventSeq"), source="dsh_session_log")
+            if outcome.get("state") == "known":
+                self.settle(op, outcome, source="dsh_session_log")
+        for row in self.store.receipts_to_check():
+            proof = await adapter.tool_receipt({**self.target(row), "callId": row["call_id"]})
+            self.store.receipt(row["id"], row["call_id"], proof)
 
     async def drive(self, adapter: Adapter, session):
         event = asyncio.create_task(adapter.next_event())
@@ -111,10 +123,8 @@ class Core:
             await asyncio.gather(event, return_exceptions=True)
 
     @staticmethod
-    def target(row, *, tool=False):
+    def target(row):
         ids = {"sessionId": row["session"], "messageId": row["message"], "turn": row["turn"]}
-        if tool:
-            return {**ids, "callId": row["call_id"]}
         return {**ids, "attemptId": row.get("attempt")}
 
     async def event(self, adapter: Adapter, frame):
@@ -124,13 +134,13 @@ class Core:
             raise ProtocolError("unmapped_event")
         op, turn = row["id"], frame["turn"]
         ids_match = turn == row["turn"]
-        if kind == "receipt" and ids_match and frame.get("callId") == row["call_id"]:
-            self.store.receipt(op, row["call_id"], frame)
+        if kind == "receipt" and ids_match and any(call["call_id"] == frame.get("callId") for call in row["tools"]):
+            self.store.receipt(op, frame["callId"], frame)
             return
         if op != self.active:
             raise ProtocolError("inactive_event")
         if kind == "turn" and row["turn"] is None and type(turn) is int:
-            self.store.turn(op, turn)
+            self.store.turn(op, turn, frame.get("eventSeq"))
         elif not ids_match:
             raise ProtocolError("mismatched_turn")
         elif kind == "attempt":
@@ -141,10 +151,14 @@ class Core:
                 for start in range(0, len(text), 512):
                     self.offset += 1
                     self.deltas.append({"offset": self.offset, "id": op, "text": text[start:start + 512]})
-        elif kind == "tool_call" and not row["call_id"] and valid_id(frame.get("callId")):
-            self.store.tool(op, frame["callId"])
-            if row["turn_state"] == "running":
-                await adapter.authorize_tool(self.target(self.store.get(op), tool=True))
+        elif kind == "tool_call" and valid_id(frame.get("callId")) and frame.get("name") == "spike_effect":
+            call = frame["callId"]
+            if len(row["tools"]) >= 8 and all(tool["call_id"] != call for tool in row["tools"]):
+                raise ProtocolError("tool_call_limit")
+            if self.store.tool(op, call, name=frame["name"], arguments=frame.get("arguments"),
+                               native_seq=frame.get("eventSeq")):
+                allowed = row["turn_state"] == "running" and self.store.tool_requested(op, call)
+                await adapter.authorize_tool({**self.target(row), "callId": call, "allow": allowed})
         elif kind == "terminal":
             self.settle(op, frame)
             self.active = self.checkpoint = None
@@ -153,16 +167,18 @@ class Core:
         else:
             raise ProtocolError("unexpected_event")
 
-    def settle(self, op, terminal):
+    def settle(self, op, terminal, *, source="dsh"):
         if terminal["kind"] == "completed":
             text = "\n".join(m["text"] for m in terminal["messages"])
             # Keep the terminal transaction atomic if its projection would exceed a local frame.
             if len(text) > 8_000:
                 raise ProtocolError("message_size")
-            self.store.settle(op, "completed", text)
+            self.store.settle(op, "completed", terminal["messages"], source=source,
+                              native_seq=terminal.get("eventSeq"))
         else:
             state = "cancelled" if terminal["kind"] == "aborted" and terminal["cause"] == "user" else "failed"
-            self.store.settle(op, state, None)
+            self.store.settle(op, state, [], source=source, native_seq=terminal.get("eventSeq"),
+                              cause=terminal.get("cause"))
 
     async def command(self, request):
         method = request.get("method")
@@ -174,7 +190,7 @@ class Core:
             return {"core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter}
+                    "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context": self.context}
         op = request.get("operation")
         if not valid_id(op):
             raise Rejected("invalid_request")

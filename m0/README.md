@@ -45,3 +45,17 @@ python3 -B -m m0.tests.integration \
 ```
 
 第三条在 macOS 启动真实 Host、Core、DSH 及本地合成 Provider，包含三处工具强杀。故障注入只针对回归自身启动的进程和临时目录。D6 探针仍有[独立入口](../spikes/dsh-runtime/README.md)。运行范围、故障语义和证据见 [M0 初验报告](../docs/implementation/m0-runtime.md)。
+
+## M0.1 历史重建
+
+旧 M0 状态目录启动时原地升级至 SQLite v2。新 DSH Session 恢复近期已保存历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、角色投影、多工具和独立终态。
+
+```sh
+python3 -B -m unittest discover -s m0/tests -v
+python3 -B -m m0.tests.context_integration \
+  --node "$(command -v node)" \
+  --dsh m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
+python3 -B -m m0.tests.history_benchmark
+```
+
+第二条在 macOS 上以锁定的真实 DSH 和合成 Provider 强杀测试进程，并验证重建。第三条使用实际 v2 Schema 测量 50,000 个合成回合。M0 原有真实 DSH 回归仍可独立运行。[M0.1 合同与初验](../docs/implementation/m01-conversation-history.md)。

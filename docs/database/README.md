@@ -10,6 +10,8 @@ SQLite 是 macOS Companion Core 的本地业务权威存储。DSH 的 Agent Sess
 - 截图、录音、Live2D 模型和其他大文件放在资源目录，数据库存资源 ID、摘要和授权范围。
 - 删除/遗忘水位必须在缓存、备份和 DSH 上下文恢复时优先。
 
+窄范围 M0.1 已启用 [Core SQLite v1→v2 迁移](../../aetheria_m0/migrations/002.sql)，持久化对话历史、独立工具凭据和上下文快照元数据。此迁移独立于生产 Owner/Character/Device 迁移序列。[M0.1 数据边界](../implementation/m01-conversation-history.md)
+
 ## 文件
 
 - [实体模型](entity-model.md)

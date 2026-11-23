@@ -8,6 +8,9 @@ import threading
 import uuid
 
 
+ARCHIVE_PREFIX = "AETHERIA_HISTORY_V1 "
+
+
 class Provider(ThreadingHTTPServer):
     def __init__(self, port=0):
         super().__init__(("127.0.0.1", port), Handler)
@@ -15,6 +18,7 @@ class Provider(ThreadingHTTPServer):
         self.holds = {}
         self.history = {}
         self.rosters = {}
+        self.archives = {}
 
     def hold(self, text):
         gate = threading.Event()
@@ -44,7 +48,30 @@ class Handler(BaseHTTPRequestHandler):
         text = plain[-1] if plain else users[-1]
         last = data["messages"][-1]["content"]
         tool_result = isinstance(last, list) and any(block["type"] == "tool_result" for block in last)
-        tool = text.startswith("tool:") and not tool_result
+        archived = next((json.loads(line.removeprefix(ARCHIVE_PREFIX))
+                         for piece in users for line in piece.splitlines()
+                         if line.startswith(ARCHIVE_PREFIX)), None)
+        call_ids = []
+        if not tool_result and text.startswith("tool:"):
+            call_ids = [text.removeprefix("tool:")]
+        elif not tool_result and text.startswith("tool-batch:"):
+            call_ids = text.removeprefix("tool-batch:").split(",")
+        elif not tool_result and text == "replay-review":
+            call_ids = ["batch-a"]
+        if text == "fail-request":
+            self.server.requested[text] += 1
+            self.send_error(400)
+            return
+        if text.startswith("recall:"):
+            self.server.archives[text] = archived
+        reply = "synthetic reply"
+        if text.startswith("remember:"):
+            reply = "confirmed:" + text.removeprefix("remember:")
+        elif text.startswith("recall:"):
+            confirmed = [entry["text"].removeprefix("confirmed:") for turn in (archived or {}).get("turns", [])
+                         for entry in turn["entries"] if entry["role"] == "assistant"
+                         and entry["text"].startswith("confirmed:")]
+            reply = "recall: " + ",".join(confirmed)
         if not tool_result:
             self.server.requested[text] += 1
             self.server.rosters[text] = {entry["name"] for entry in data.get("tools", [])}
@@ -61,20 +88,24 @@ class Handler(BaseHTTPRequestHandler):
         try:
             event("message_start", message={"id": uuid.uuid4().hex, "model": "deepseek-v4-flash",
                                             "usage": {"input_tokens": 4, "output_tokens": 0}})
-            if tool:
-                event("content_block_start", index=0, content_block={
-                    "type": "tool_use", "id": text.removeprefix("tool:"), "name": "spike_effect", "input": {},
-                })
-                event("content_block_delta", index=0, delta={"type": "input_json_delta", "partial_json": "{}"})
+            if call_ids:
+                for index, call_id in enumerate(call_ids):
+                    event("content_block_start", index=index, content_block={
+                        "type": "tool_use", "id": call_id, "name": "spike_effect", "input": {},
+                    })
+                    event("content_block_delta", index=index, delta={"type": "input_json_delta", "partial_json": "{}"})
+                    event("content_block_stop", index=index)
             else:
                 event("content_block_start", index=0, content_block={"type": "text", "text": ""})
-                event("content_block_delta", index=0, delta={"type": "text_delta", "text": "synthetic"})
+                first, ending = reply.split(" ", 1) if " " in reply else (reply, "")
+                event("content_block_delta", index=0, delta={"type": "text_delta", "text": first})
                 gate = self.server.holds.get(text)
                 if gate:
                     gate.wait(35)
-                event("content_block_delta", index=0, delta={"type": "text_delta", "text": " reply"})
-            event("content_block_stop", index=0)
-            event("message_delta", delta={"stop_reason": "tool_use" if tool else "end_turn"},
+                if ending:
+                    event("content_block_delta", index=0, delta={"type": "text_delta", "text": " " + ending})
+                event("content_block_stop", index=0)
+            event("message_delta", delta={"stop_reason": "tool_use" if call_ids else "end_turn"},
                   usage={"output_tokens": 4})
             event("message_stop")
         except OSError:

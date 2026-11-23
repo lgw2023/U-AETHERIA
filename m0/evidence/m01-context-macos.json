@@ -1,0 +1,40 @@
+{
+  "dialogue": {
+    "cancelled": true,
+    "core": true,
+    "dsh": true,
+    "failed": true,
+    "historical_tool_replayed": false,
+    "host": true,
+    "markers": 2,
+    "matching_context_hashes": [
+      "586957d316be2aca6ab2a33499da46cff8d8418cab6ecbb7f3c88195d218320a",
+      "586957d316be2aca6ab2a33499da46cff8d8418cab6ecbb7f3c88195d218320a",
+      "586957d316be2aca6ab2a33499da46cff8d8418cab6ecbb7f3c88195d218320a"
+    ],
+    "multi_call_effect_count": 2,
+    "stable_user_entries": 10,
+    "unknown": true
+  },
+  "migration": {
+    "legacy_call_evidence_retained": true,
+    "legacy_context_received": true,
+    "legacy_queue_resumed": true,
+    "same_database_file": true,
+    "schema": 2
+  },
+  "tool_faults": {
+    "after_effect": {
+      "effect_count": 1,
+      "effect_state": "unknown",
+      "replayed": false,
+      "turn_state": "unknown"
+    },
+    "after_receipt": {
+      "effect_count": 1,
+      "effect_state": "succeeded",
+      "replayed": false,
+      "turn_state": "unknown"
+    }
+  }
+}
