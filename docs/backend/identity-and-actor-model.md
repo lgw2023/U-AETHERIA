@@ -67,6 +67,8 @@ Identity Service 是 Character/Actor 元数据唯一写入者。现有公共接�
 
 M1.0 Core 为每个状态目录保留一个 Owner 与 Owner Actor。新角色拥有独立角色 Actor 和执行 Agent Actor，资料版本与身份分离。本机支持 Active/Archived 状态、复制和恢复。模型、衣装作为独立资料引用，正式资源切换和 tombstone 按各自契约推进。[M1.0 实现](../implementation/m10-identity-conversation.md) · [公开接口缺口](../api/operation-idempotency-pagination-matrix.md#7-m10-本机操作证据)
 
+M1.1 为记忆主体新增角色范围内的 External Actor。Owner 确认后获得独立 ID，可在审核中把未解析的第三方候选关联到该 ID。原始发言仍由 Owner Actor 或角色 Actor 标识，已提交 Experience 的归属继续保留。[记忆主体实测](../implementation/m11-memory-pipeline.md)
+
 ## 7. 验收
 
 - 两个同名 Character 的记忆/关系互不可见。

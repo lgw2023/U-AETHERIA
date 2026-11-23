@@ -1,0 +1,26 @@
+{
+  "corrected_memory_version": 2,
+  "default_memory_injection": false,
+  "forgotten_source_in_new_context": false,
+  "history_retained": true,
+  "idempotent_extraction_and_review": true,
+  "kill_recovery": [
+    "dsh",
+    "core",
+    "host"
+  ],
+  "legacy_extraction_blocked": true,
+  "migration": {
+    "from": 3,
+    "same_database_file": true,
+    "source_id_preserved": true,
+    "to": 4
+  },
+  "real_scoped_source": true,
+  "review_states_retained": [
+    "pending",
+    "rejected",
+    "accepted"
+  ],
+  "source_selection_required": true
+}

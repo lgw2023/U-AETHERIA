@@ -99,3 +99,7 @@ Retrieval 顺序：授权与主体过滤 → 生命周期/有效期过滤 → �
 ## 10. 验收
 
 覆盖主体错配、同名角色、时间有效性、矛盾事实、用户纠正优先、Reflection 不冒充 Fact、scope 过滤前置、授权撤回、遗忘后重建索引、旧 DSH session 失效和原始媒体不默认归档。
+
+## M1.1 本机实现
+
+SQLite v4 以 M1.0 Experience Source 为权威原文。Evidence 保存最小来源引用与本次用途权限，候选保存可审查内容与来自多个对话的 Evidence。MemoryItem 按角色、主体、类型和主题持有独立版本，人工审核和修正关联 Owner Actor、原请求和来源版本。External Actor 在本机由 Owner 显式确认，作用域限定到当前角色。Forget 对已知来源及相关版本写入抑制与失效记录。[领域实现与评测](../implementation/m11-memory-pipeline.md)

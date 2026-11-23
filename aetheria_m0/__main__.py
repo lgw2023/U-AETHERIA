@@ -10,6 +10,7 @@ import uuid
 
 from . import core
 from .host import Host, SOCKET, secure_root
+from .memory_commands import COMMANDS as MEMORY_COMMANDS
 from .wire import FRAME, ProtocolError, receive, send
 
 TERMINAL = {"completed", "cancelled", "failed", "unknown"}
@@ -60,6 +61,10 @@ def parser():
         if name == "conversation-history":
             domain.add_argument("--cursor", type=json.loads)
             domain.add_argument("--limit", type=int, default=20)
+    for method in sorted(MEMORY_COMMANDS):
+        memory = commands.add_parser(method.replace("_", "-"))
+        memory.add_argument("character_id")
+        memory.add_argument("--params", type=json.loads, default={})
     return cli
 
 
@@ -125,6 +130,11 @@ async def main(config):
         fields["operation"] = config.operation or uuid.uuid4().hex
     elif config.command == "character-create":
         fields = {"profile": fields}
+    elif config.command.replace("-", "_") in MEMORY_COMMANDS:
+        params = config.params
+        if not isinstance(params, dict) or params.keys() & {"method", "id", "character_id"}:
+            raise ProtocolError("invalid_request")
+        fields = {**params, "character_id": config.character_id}
     result = await request(config.state, config.command.replace("-", "_"), **fields)
     if config.command == "stop":
         async with asyncio.timeout(10):

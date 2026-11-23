@@ -48,7 +48,7 @@ python3 -B -m m0.tests.integration \
 
 ## M0.1 历史重建
 
-M0.1 引入了 SQLite v2 原地升级。当前 Core 在同一迁移链中继续升级至 v3。新 DSH Session 恢复近期已保存历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、消息角色投影、多工具和独立终态。
+M0.1 引入了 SQLite v2 原地升级。当前 Core 在同一迁移链中继续升级至 v4。新 DSH Session 恢复可用的近期历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、消息角色投影、多工具和独立终态。
 
 ```sh
 python3 -B -m unittest discover -s m0/tests -v
@@ -102,7 +102,7 @@ aeth conversation-history "$CHARACTER" "$CONVERSATION" --limit 10
 
 历史可把返回的 `next_cursor` JSON 对象原样传给 `--cursor`。继续原对话使用 `conversation-resume CHARACTER CONVERSATION`。同对话可用 `submit --interrupt` 停止正在生成的回合并提交新输入，或用 `cancel --character … --conversation … OPERATION` 定向取消。角色编辑、归档、恢复使用查询得到的 `--expected-version`。复制只包含基础资料。
 
-当前运行时启动时原地升级 SQLite 至 v3。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。
+M1.0 引入了角色作用域的 SQLite v3，当前运行时继续迁移至 v4。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。
 
 ```sh
 python3 -B -m unittest discover -s m0/tests -v
@@ -112,3 +112,28 @@ python3 -B -m m0.tests.identity_integration \
 ```
 
 第二条在 macOS 运行真实进程故障和迁移回归，先按顶部命令安装锁定的 DSH。报告、原始证据和仍待评审的接口见 [M1.0 初验](../docs/implementation/m10-identity-conversation.md)。
+
+## M1.1 本机记忆流程
+
+启动 Host、创建角色和对话，先发送一条合成输入，例如「我喜欢咖啡」。用 `conversation-history` 取得对应用户消息的 `source_event_id`，再通过本机命令授权该来源、提取和审核。把输出中的候选 ID 填入 `CANDIDATE`，`SOURCE` 与 `CHARACTER` 取前序命令输出。
+
+```sh
+aeth memory-extract "$CHARACTER" --params "{\"source_event_id\":\"$SOURCE\",\"allow\":true}"
+aeth memory-candidates "$CHARACTER"
+aeth memory-inspect "$CHARACTER" --params "{\"candidate_id\":\"$CANDIDATE\"}"
+aeth memory-review "$CHARACTER" --params "{\"target_id\":\"$CANDIDATE\",\"request_key\":\"approve-demo\",\"change\":{\"action\":\"accept\",\"expected_version\":1}}"
+aeth memory-search "$CHARACTER" --params '{"query":{"keyword":"咖啡"}}'
+aeth memory-audit "$CHARACTER"
+```
+
+用 `memory-project` 预览独立投影，参数包括 `conversation_id`、`subject_actor_id` 和当前 `permission_version`。普通对话维持原有历史预算。[本机接口](../docs/specifications/process-ipc.md#m11-本机记忆命令) · [迁移与评测报告](../docs/implementation/m11-memory-pipeline.md)
+
+```sh
+python3 -B -m unittest discover -s m0/tests -v
+python3 -B -m m0.tests.memory_evaluation
+python3 -B -m m0.tests.memory_integration \
+  --node "$(command -v node)" \
+  --dsh m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
+```
+
+前两条适用于 Linux 和 macOS 合成夹具。第三条在 macOS 启动锁定 DSH 和本地合成 Provider，测试三进程故障及 Forget 后的实际新上下文。

@@ -1,0 +1,71 @@
+"""Private Host socket validation for M1.1 Memory commands."""
+from .identity import Rejected
+
+COMMANDS = frozenset({
+    "memory_external_create", "memory_extract", "memory_candidates", "memory_inspect", "memory_evidence",
+    "memory_review", "memory_audit", "memory_search", "memory_project",
+})
+FIELDS = ("label", "allow", "source_event_id", "candidate_id", "memory_id", "memory_version", "target_id",
+          "request_key", "change", "query", "status", "subject_actor_id", "permission_version", "keyword")
+REVIEW_FIELDS = {
+    "accept": {"valid_from", "valid_until"},
+    "update": {"valid_from", "valid_until"},
+    "edit": {"content", "subject_actor_id"},
+    "reject": set(),
+    "correct": {"content"},
+    "forget": set(),
+}
+
+
+def command(store, method, request, valid_id):
+    def identifier(name, optional=False):
+        value = request.get(name)
+        if value is None and optional:
+            return None
+        if not valid_id(value):
+            raise Rejected("invalid_request")
+        return value
+
+    character = identifier("character_id")
+    memory = store.memory
+    if method == "memory_external_create":
+        return store.identity.confirm_external(character, request.get("label"))
+    if method == "memory_extract":
+        if request.get("allow") is not True:
+            raise Rejected("evidence_unavailable")
+        return memory.extract(character, identifier("source_event_id"))
+    if method == "memory_inspect":
+        return memory.inspect(character, identifier("candidate_id"))
+    if method == "memory_candidates":
+        return memory.queue(character, request.get("status", "pending"), identifier("after", optional=True),
+                            request.get("limit", 10))
+    if method == "memory_review":
+        change = request.get("change")
+        if not isinstance(change, dict) or not isinstance(change.get("action"), str):
+            raise Rejected("invalid_request")
+        fields = REVIEW_FIELDS.get(change["action"])
+        if fields is None or change.keys() - (fields | {"action", "expected_version"}):
+            raise Rejected("invalid_request")
+        if "subject_actor_id" in change and not valid_id(change["subject_actor_id"]):
+            raise Rejected("invalid_request")
+        return memory.review(character, identifier("target_id"), identifier("request_key"), change)
+    if method == "memory_audit":
+        return memory.audit(character, identifier("target_id", optional=True),
+                            request.get("after", 0), request.get("limit", 20))
+    if method == "memory_evidence":
+        candidate = identifier("candidate_id", optional=True)
+        item = identifier("memory_id", optional=True)
+        version = request.get("memory_version")
+        if bool(candidate) == bool(item) or (item and (type(version) is not int or not 1 <= version < 2**63)):
+            raise Rejected("invalid_request")
+        return memory.evidence_page(character, candidate, item, version, request.get("after", 0),
+                                    request.get("limit", 20))
+    if method == "memory_search":
+        return store.retrieval.search(character, request.get("query", {}), request.get("cursor"),
+                                      request.get("limit", 10))
+    permission = request.get("permission_version")
+    if type(permission) is not int or permission < 1:
+        raise Rejected("invalid_request")
+    scope = store.conversations.scope(character, identifier("conversation_id"))
+    return store.memory_projection.build(scope, identifier("subject_actor_id"), permission,
+                                         keyword=request.get("keyword", ""), limit=request.get("limit", 5))

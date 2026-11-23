@@ -91,29 +91,33 @@ def build(store, scope=LEGACY):
         metadata.update(scope={key: value for key, value in identity.items()
                                if key not in {"display_name", "description", "language"}},
                         experience_refs=[ref for turn in result for ref in turn["experience_refs"]])
+        suppression_epoch = store.memory.suppression_epoch(scope[:2])
+        if suppression_epoch:
+            metadata["memory_suppression_epoch"] = suppression_epoch
     return document, {**metadata, "hash": sha256(encode(document)).hexdigest()}
 
 
 def scoped_history(store, scope):
-    total = store.db.execute("""
-        SELECT count(*) FROM conversation_turns q LEFT JOIN turns t ON t.operation=q.operation
-        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+    eligible = """(q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
         AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
+                       WHERE (s.owner_id,s.character_id,s.operation)=(q.owner_id,q.character_id,q.operation))"""
+    total = store.db.execute(f"""
+        SELECT count(*) FROM conversation_turns q LEFT JOIN turns t ON t.operation=q.operation
+        WHERE {eligible}
     """, (*scope, *TERMINAL)).fetchone()[0]
     # Build the cutoff from terminal turns only: accepting input for a future turn
     # must not change the hash of the current snapshot.
-    high = store.db.execute("""
+    high = store.db.execute(f"""
         SELECT coalesce(max(h.seq),0) FROM conversation_turns q
         JOIN conversation_history h ON h.operation=q.operation LEFT JOIN turns t ON t.operation=q.operation
-        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
-        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+        WHERE {eligible}
     """, (*scope, *TERMINAL)).fetchone()[0]
-    candidates = store.db.execute("""
+    candidates = store.db.execute(f"""
         SELECT h.seq,h.operation,h.content,coalesce(t.state,'cancelled') AS state
         FROM conversation_turns q JOIN conversation_history h ON h.operation=q.operation
         LEFT JOIN turns t ON t.operation=q.operation
-        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
-        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+        WHERE {eligible} AND h.kind='user'
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
     return total, high, candidates

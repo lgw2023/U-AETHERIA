@@ -66,3 +66,7 @@ SourceEvent 1 ── N DerivedCandidate
 ## M1.0 运行库映射
 
 SQLite v3 中，`owners`、`characters`、`character_profiles` 和 `actors` 保存稳定身份与资料。 `conversations` 绑定 Owner/Character，`conversation_turns` 把产品 Turn 固定到作用域、Operation 和对应 Context。v2 原生回合与完整历史继续保存，新增 Message ID 及其来源通过 `experience_sources` 与历史关联。记录权威发言和验证结果时，Actor 表示发言或执行者，Subject 保留已解析主体，未解析主题为空。旧行缺少新增归属关系并保留为 `legacy/unassigned`。[运行库迁移](../../aetheria_m0/migrations/003.sql)
+
+## M1.1 运行库映射
+
+`memory_subjects` 保留角色范围内的 Owner/Character Actor 引用和经确认的 External Actor。 `memory_evidence` 引用 `experience_sources` 并带用途权限，`memory_extractions` 关联证据、候选和规则版本。 `memory_versions` 和 `memory_source_links` 由审核记录衔接，保留按有效期查询的老版本。 `memory_tombstones`、`memory_suppressed_sources` 与 `memory_invalidations` 记录后续过滤依据。 [实际迁移](../../aetheria_m0/migrations/004.sql)

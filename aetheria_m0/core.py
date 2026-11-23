@@ -13,6 +13,7 @@ import uuid
 from .history import ESTIMATOR_VERSION, build as build_context
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .identity import LEGACY, Scope
+from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
 from .store import Rejected, Store, VERSION
 from .wire import DOMAIN_COMMANDS, ProtocolError, receive, send, stdio
 
@@ -170,8 +171,9 @@ class Core:
             return True
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
-        return all(current[key] == snapshot[key]
-                   for key in ("profile_version", "conversation_version", "permission_version"))
+        return (self.context.get("memory_suppression_epoch", 0) == self.store.memory.suppression_epoch(scope[:2])
+                and all(current[key] == snapshot[key]
+                        for key in ("profile_version", "conversation_version", "permission_version")))
 
     @staticmethod
     def target(row):
@@ -302,6 +304,11 @@ class Core:
                     "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context": self.context}
         if method in DOMAIN_COMMANDS:
             return self.domain_command(method, request)
+        if method in MEMORY_COMMANDS:
+            result = memory_command(self.store, method, request, valid_id)
+            if method == "memory_review":
+                self.wake.set()
+            return result
         op = request.get("operation")
         if not valid_id(op):
             raise Rejected("invalid_request")

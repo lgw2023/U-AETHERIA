@@ -31,3 +31,5 @@ Loading、Empty、Filtered Empty、Evidence Restricted、Stale、Unavailable、O
 ## 关联规格
 
 记忆生命周期和 tombstone 见 [Experience/Memory Lifecycle](../../specifications/experience-memory-lifecycle.md)；纠正/遗忘/删除命令见 [MEM-002](MEM-002-memory-correction-forgetting.md)。
+
+M1.1 已验证从本机获准来源提取候选、人工审核、按作用域查询和查看证据。本机默认保留 Pending Review，自动晋升按 OD-002 评审。[本机流程与实测](../../implementation/m11-memory-pipeline.md)

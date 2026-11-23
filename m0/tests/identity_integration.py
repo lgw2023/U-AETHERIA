@@ -11,6 +11,7 @@ import tempfile
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.history import encode
+from aetheria_m0.store import VERSION
 from aetheria_m0.wire import ProtocolError
 from m0.tests.context_integration import count_effects
 from m0.tests.integration import check, eventually, gone, host, ready
@@ -87,7 +88,7 @@ async def exercised(root, endpoint, config):
     cancel_gate = endpoint.hold("hold-m1-cancel")
     interrupt_gate = endpoint.hold("hold-m1-interrupt")
     async with host(root, endpoint, config) as (proc, initial):
-        check(initial["schema"] == 3, "v2 was not upgraded on launch")
+        check(initial["schema"] == VERSION, "v2 was not upgraded on launch")
         owner = await request(root, "owner")
         a, first = await create(root, "alpha-card")
         b, second = await create(root, "beta-card")
@@ -228,7 +229,7 @@ async def run(config):
             count = db.execute("SELECT count(*) FROM conversation_history WHERE operation='legacy-op'").fetchone()[0]
             check(count == 5 and not db.execute("SELECT 1 FROM conversation_turns WHERE operation='legacy-op'").fetchone(),
                   "legacy rows not preserved exactly in isolation")
-        result["migration"] = {"from": 2, "to": 3, "same_database_file": True, "unassigned_history_rows": count}
+        result["migration"] = {"from": 2, "to": VERSION, "same_database_file": True, "unassigned_history_rows": count}
         print(json.dumps(result, indent=2, sort_keys=True))
 
 

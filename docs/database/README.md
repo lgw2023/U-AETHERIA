@@ -16,6 +16,8 @@ M0.2 沿用 SQLite v2。Core 根据会话和原生身份批量选择需对账的
 
 M1.0 Core 运行库用 [003.sql](../../aetheria_m0/migrations/003.sql) 原地升级至 v3。旧原生账本继续保留。新数据通过 `conversation_turns` 与 `conversation_contexts` 建立复合归属，通过 `experience_sources` 关联消息、工具回执和 Actor。完整生产基线仍沿 OD-025 评审。[迁移实测](../implementation/m10-identity-conversation.md#sqlite-v2--v3)
 
+M1.1 用 [004.sql](../../aetheria_m0/migrations/004.sql) 原地升级至 v4。Memory 的角色、主体、原始来源、审核和版本由复合键关联，Evidence 保存引用及用途授权版本。Tombstone 与 Invalidation 支撑逻辑抑制和后续清理消费者。[v3 迁移、回滚与验证](../implementation/m11-memory-pipeline.md#sqlite-与遗忘)
+
 ## 文件
 
 - [实体模型](entity-model.md)

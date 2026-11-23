@@ -50,3 +50,7 @@ FTS、向量索引、摘要缓存和角色上下文缓存是可从有效源重�
 ## 8. 验收
 
 跨角色隔离、同名主体、时间冲突、纠正优先、重复候选去重、遗忘后索引重建、旧 DSH session 失效、删除回执、过期候选清理和源媒体默认不归档。
+
+## M1.1 已实测阶段
+
+本机 Memory Pipeline 已跑通 `Experience Source → Evidence → Pending → Review → Memory Version`。纠正关闭旧有效区间并追加版本。Forget 提交局部 Tombstone 和版本失效日志，新检索和上下文排除已知来源，原始对话仍可查。后续清理消费者、保留期、物理删除与备份水位继续按 OD-027 评审。[M1.1 实测](../implementation/m11-memory-pipeline.md)

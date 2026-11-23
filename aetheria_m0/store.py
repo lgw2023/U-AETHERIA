@@ -5,8 +5,10 @@ import sqlite3
 
 from .conversation import Conversations
 from .identity import Identity, LEGACY, Rejected, Scope, new_id, now_ms
+from .memory import Memory
+from .memory_retrieval import KeywordRetrieval, MemoryProjection
 
-VERSION = 3
+VERSION = 4
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -25,6 +27,9 @@ class Store:
                 self.migrate(target)
             self.identity = Identity(self.db)
             self.conversations = Conversations(self.db, self.identity)
+            self.memory = Memory(self.db, self.identity)
+            self.retrieval = KeywordRetrieval(self.memory)
+            self.memory_projection = MemoryProjection(self.conversations, self.retrieval)
         except Exception:
             self.db.close()
             raise

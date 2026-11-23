@@ -66,6 +66,18 @@ class Identity:
         """, (self.owner_id,)).fetchone()
         return dict(row)
 
+    def confirm_external(self, character, label):
+        profile = self.get(character)
+        if profile["state"] != "active":
+            raise Rejected("archived")
+        if not isinstance(label, str) or not label.strip() or len(label) > 40:
+            raise Rejected("invalid_request")
+        subject = new_id()
+        with self.db:
+            self.db.execute("INSERT INTO memory_subjects VALUES (?,?,?,'external',NULL,?,?)",
+                            (self.owner_id, character, subject, label.strip(), now_ms()))
+        return {"character_id": character, "subject_actor_id": subject, "kind": "external"}
+
     def get(self, character_id):
         row = self.db.execute("""
             SELECT c.id AS character_id,c.owner_id,c.state,c.permission_version,c.created_at,
