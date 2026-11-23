@@ -74,3 +74,7 @@ Candidate 不是 PersonaVersion。模型不得自行改变 mutability、lock_sta
 ## 10. 表达节奏和时段偏好
 
 角色可选用时段化表达偏好，与长期人格版本和模型线路分别记录。Core 在每轮开始按角色配置的 IANA 时区解析有效偏好，为该轮提供自然的详略与语气提示。当前用户明确的详略要求优先于默认节奏，时段偏好遵循既有权限和内容边界。验证跨午夜、重启、切模型和用户指定详略时的连续性。
+
+## M1.2 本机数据结构
+
+`Persona` 每角色一份，Owner/Character 组成作用域。PersonaVersion 写入父版、回滚目标和引入候选，FieldValue 以原始引入版本保留派生来源，字段差异由独立表和可用快照重建。初始 v1 无派生值，读写稳定身份继续走 Identity。短期状态与关系字段定义只用于标注边界，SQLite 拒绝将其写进 PersonaVersion。字段作用域为角色私有，值包含 `value` 与 `scene`。临时 `review_only` 仅表示本机验证的人工流程。字段默认策略、自动阈值和更广 scope 需批准。[SQLite 运行库映射](../database/entity-model.md#m12-运行库映射)

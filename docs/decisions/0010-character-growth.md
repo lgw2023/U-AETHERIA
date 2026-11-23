@@ -41,3 +41,7 @@
 - 产品： [角色成长规格](../product/character-growth.md)
 - UI： [信息架构](../ui-ux/information-architecture.md)
 - 后端： [领域模型](../backend/domain-model.md)、[Memory Pipeline](../backend/memory-pipeline.md)
+
+## M1.2 实施证据
+
+Core 已在本机 v5 验证按角色写入人格版本、基于获准 MemoryVersion 和独立来源的字段级候选、人工审核与安全回滚。两个会话共用同一人格；新版本保留父版本、可追溯差异和现行可用依据。回滚后继续执行原证据消费约束和当前权限。自动路径只在显式测试策略下执行；OD-001 继续决定产品默认与 GROW-001 范围。OD-006 和 OD-027 分别处理正式投影和数据生命周期。[M1.2 复现与结果](../implementation/m12-personality-growth.md)

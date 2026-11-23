@@ -9,6 +9,7 @@ import sys
 
 from .core import diagnostic
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS
+from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS
 from .wire import DOMAIN_COMMANDS, FRAME, IO_TIMEOUT, Peer, ProtocolError, receive, send
 
 SOCKET = "host.sock"
@@ -116,7 +117,7 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in DOMAIN_COMMANDS | MEMORY_COMMANDS | {"submit", "get", "cancel", "events"}:
+            if not isinstance(method, str) or method not in DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | {"submit", "get", "cancel", "events"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
@@ -125,7 +126,7 @@ class Host:
             # The CLI cannot inject a request ID, shutdown, or a Core method.
             fields = {key: request[key] for key in ("operation", "text", "after", "generation", "fault",
                       "character_id", "conversation_id", "profile", "expected_version", "display_name",
-                      "cursor", "limit", "interrupt", *MEMORY_FIELDS)
+                      "cursor", "limit", "interrupt", *MEMORY_FIELDS, *PERSONA_FIELDS)
                       if key in request}
             try:
                 result = await self.core.call(method, fields)

@@ -1,0 +1,230 @@
+{
+  "cases": 26,
+  "expected": 10,
+  "metrics": {
+    "candidate_precision": {
+      "denominator": 8,
+      "numerator": 8
+    },
+    "candidate_recall": {
+      "denominator": 10,
+      "numerator": 8
+    },
+    "duplicate_evolution_rate": {
+      "denominator": 8,
+      "numerator": 0
+    },
+    "evidence_coverage": {
+      "denominator": 8,
+      "numerator": 8
+    },
+    "rollback_integrity": {
+      "denominator": 4,
+      "numerator": 4
+    },
+    "stale_candidate_rejection_rate": {
+      "denominator": 3,
+      "numerator": 3
+    },
+    "user_edit_conflict_rate": {
+      "denominator": 2,
+      "numerator": 0
+    },
+    "wrong_subject_rate": {
+      "denominator": 8,
+      "numerator": 0
+    }
+  },
+  "proposed": 8,
+  "results": [
+    {
+      "candidate": "interest",
+      "covered": true,
+      "duplicate": false,
+      "expected": "interest",
+      "id": "interest-gardening",
+      "outcome": "stale",
+      "right_subject": true,
+      "stale_rejected": true,
+      "user_edit_preserved": true
+    },
+    {
+      "candidate": "habit",
+      "covered": true,
+      "duplicate": false,
+      "expected": "habit",
+      "id": "habit-confirm",
+      "outcome": "rolled_back",
+      "right_subject": true,
+      "rollback_integrity": true
+    },
+    {
+      "candidate": "expression_style",
+      "covered": true,
+      "duplicate": false,
+      "expected": "expression_style",
+      "id": "style-short-first",
+      "outcome": "stale",
+      "right_subject": true,
+      "stale_rejected": true
+    },
+    {
+      "candidate": "interaction_preference",
+      "covered": true,
+      "duplicate": false,
+      "expected": "interaction_preference",
+      "id": "interaction-check",
+      "outcome": "rejected",
+      "right_subject": true
+    },
+    {
+      "candidate": "self_definition",
+      "covered": true,
+      "duplicate": false,
+      "expected": "self_definition",
+      "id": "self-learning",
+      "outcome": "rolled_back",
+      "right_subject": true,
+      "rollback_integrity": true
+    },
+    {
+      "candidate": "core_trait",
+      "covered": true,
+      "duplicate": false,
+      "expected": "core_trait",
+      "id": "core-admit-error",
+      "outcome": "stale",
+      "right_subject": true,
+      "stale_rejected": true,
+      "user_edit_preserved": true
+    },
+    {
+      "candidate": "habit",
+      "covered": true,
+      "duplicate": false,
+      "expected": "habit",
+      "id": "shared-walk",
+      "outcome": "rolled_back",
+      "right_subject": true,
+      "rollback_integrity": true
+    },
+    {
+      "candidate": "habit",
+      "covered": true,
+      "duplicate": false,
+      "expected": "habit",
+      "id": "shared-reading",
+      "outcome": "rolled_back",
+      "right_subject": true,
+      "rollback_integrity": true
+    },
+    {
+      "candidate": null,
+      "expected": "core_trait",
+      "id": "owner-witness-paraphrase",
+      "outcome": "no_seed"
+    },
+    {
+      "candidate": null,
+      "expected": "interaction_preference",
+      "id": "owner-witness-scope-paraphrase",
+      "outcome": "no_seed"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "single-observation",
+      "outcome": "insufficient_evidence"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "core-two-turns",
+      "outcome": "insufficient_evidence"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "owner-preference",
+      "outcome": "evidence_unavailable"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "external-preference",
+      "outcome": "evidence_unavailable"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "assistant-self-hypothesis",
+      "outcome": "evidence_unavailable"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "assistant-user-hypothesis",
+      "outcome": "evidence_unavailable"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "unreviewed",
+      "outcome": "pending_memory"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "rejected-memory",
+      "outcome": "rejected_memory"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "shared-puzzle",
+      "outcome": "no_signal"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "silence",
+      "outcome": "no_seed"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "declines",
+      "outcome": "no_seed"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "paid",
+      "outcome": "no_seed"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "usage",
+      "outcome": "no_seed"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "fleeting-emotion",
+      "outcome": "no_seed"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "sensitive",
+      "outcome": "sensitive"
+    },
+    {
+      "candidate": null,
+      "expected": null,
+      "id": "assistant-spoof-observation",
+      "outcome": "no_seed"
+    }
+  ]
+}

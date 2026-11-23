@@ -14,6 +14,7 @@ from .history import ESTIMATOR_VERSION, build as build_context
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .identity import LEGACY, Scope
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
+from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .store import Rejected, Store, VERSION
 from .wire import DOMAIN_COMMANDS, ProtocolError, receive, send, stdio
 
@@ -66,7 +67,7 @@ class Core:
                     scope = self.store.next_scope()
                     if scope is None:
                         scope = self.scope if self.store.conversations.active(self.scope) else LEGACY
-                    history, metadata = build_context(self.store, scope)
+                    history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context)
                     route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
                              if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
                     metadata.update(route=route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
@@ -117,7 +118,11 @@ class Core:
                                 native_seq=call.get("eventSeq"), source="dsh_session_log")
                 self.store.receipt(op, call["callId"], call.get("receipt", {}))
         if row["state"] == "unknown" and outcome.get("state") == "known":
-            self.settle(op, outcome, source="dsh_session_log")
+            snapshot = self.store.context_for_turn(op)
+            if snapshot and not self.store.persona.matches_snapshot(*snapshot):
+                self.discard_persona_turn(op)
+            else:
+                self.settle(op, outcome, source="dsh_session_log")
 
     async def drive(self, adapter: Adapter, session, scope):
         event = asyncio.create_task(adapter.next_event())
@@ -141,6 +146,9 @@ class Core:
                             raise ProtocolError("dsh_message_identity")
                         self.store.bound(op, message)
                         used = True
+                if self.active and not self.store.persona.matches_snapshot(scope, self.context):
+                    self.discard_persona_turn(self.active)
+                    return True
                 if self.interrupt_target and self.interrupt_target == self.active:
                     row = self.store.get(self.active)
                     if row["attempt"] is not None:
@@ -155,6 +163,9 @@ class Core:
                     if not done:
                         raise TimeoutError
                     if event in done:
+                        if self.active and not self.store.persona.matches_snapshot(scope, self.context):
+                            self.discard_persona_turn(self.active)
+                            return True
                         await self.event(adapter, event.result())
                         event = asyncio.create_task(adapter.next_event())
                 finally:
@@ -172,8 +183,15 @@ class Core:
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
         return (self.context.get("memory_suppression_epoch", 0) == self.store.memory.suppression_epoch(scope[:2])
+                and self.context["persona_version"] == self.store.persona.current(scope[:2])
+                and self.store.persona.matches_snapshot(scope, self.context)
                 and all(current[key] == snapshot[key]
                         for key in ("profile_version", "conversation_version", "permission_version")))
+
+    def discard_persona_turn(self, operation):
+        # Do not admit a late native answer produced under a revoked projection.
+        self.deltas = deque((delta for delta in self.deltas if delta["id"] != operation), maxlen=64)
+        self.store.settle(operation, "failed", [], source="core", cause="persona_context_invalidated")
 
     @staticmethod
     def target(row):
@@ -304,6 +322,11 @@ class Core:
                     "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context": self.context}
         if method in DOMAIN_COMMANDS:
             return self.domain_command(method, request)
+        if method in PERSONA_COMMANDS:
+            result = persona_command(self.store, method, request, valid_id)
+            if method == "persona_control":
+                self.wake.set()
+            return result
         if method in MEMORY_COMMANDS:
             result = memory_command(self.store, method, request, valid_id)
             if method == "memory_review":
@@ -341,6 +364,10 @@ class Core:
             if request.get("generation") != self.generation:
                 after = 0
             deltas = [d for d in self.deltas if d["offset"] > after and d["id"] == op][:16]
+            if deltas and scope != LEGACY:
+                snapshot = self.store.context_for_turn(op)
+                if snapshot and not self.store.persona.matches_snapshot(*snapshot):
+                    deltas = []
             cursor = deltas[-1]["offset"] if len(deltas) == 16 else self.offset
             return {"generation": self.generation, "deltas": deltas, "state": row["turn_state"], "cursor": cursor,
                     "omitted": bool(self.deltas and after + 1 < self.deltas[0]["offset"])}

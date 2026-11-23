@@ -125,6 +125,19 @@
 
 [评测与复现](m11-memory-pipeline.md)
 
+## M1.2 Personality & Growth 实测
+
+| 场景 | 验收证据 |
+| --- | --- |
+| 相同来源重试、拒绝、回滚后不重复结算，区分 Owner 与角色 | 中文闭集评测、精确批准的 MemoryVersion 与来源消费账本 |
+| 同名角色隔离、同角色跨对话共享、跨角色 Evidence/Persona 引用被拒 | 外键负向、macOS Provider 快照 |
+| 过时或迟到的候选、并发用户编辑、锁定、字段策略和暂停 | Core/SQLite 并发与本机审核夹具 |
+| 纠正、遗忘、撤权使派生值、旧候选与新 Context 失效 | Core 校验、macOS 真 DSH 在途废弃和保留版本回滚 |
+| DSH/Core/Host 分别强杀，候选、审核和人格版本正常恢复 | macOS 所属进程、重建 Persona Hash 和 Provider 快照 |
+| v4→v5 同库迁移、原有证据和记忆保留、失败回滚 | SQLite 逐表比较和 macOS 实际启动 |
+
+[指标、验收与复现](m12-personality-growth.md)
+
 ## 数据库关系与幂等验收
 
 | ID | 场景 | 预期 | 证据 |

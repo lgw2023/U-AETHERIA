@@ -66,3 +66,7 @@ M1.1 的独立 Memory Projection 使用明确 Subject、有效权限版本和经
 ## 7. 验收
 
 每轮可审计注入内容来源；跨角色/Actor/scope 不泄漏；撤权/遗忘后旧 Context 失效；Provider 变更触发重新披露和构建；预算裁剪保留关键边界；Renderer 不接收完整认知上下文；DSH session 不作为权威记忆。
+
+## M1.2 本机 Persona Projection
+
+Core 为有角色的回合记录人格版本。显式 `--persona-context` 把当前获准角色字段加到原有 DSH Context 文档并计入同一预算，快照只在诊断中记录版本和 Hash。两个会话可读同一角色人格，历史和运行时作用域各自保持隔离。派发前检查版本，开始生成后用起始快照重查记忆有效性和权限。证据失效时，本机丢弃相关迟到答复，后续重建不再投影已失效快照下的助手输出。原权威历史保留。仍在生成且只发生普通人格版本变更时，原回合保留起始快照，下一回合读取新版本。[真实 DSH 实测](../implementation/m12-personality-growth.md#macos-真实-dsh)

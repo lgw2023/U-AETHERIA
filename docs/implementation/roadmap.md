@@ -50,6 +50,10 @@ macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以�
 
 已验证经历来源选择、候选、证据、人工审核、版本化记忆、关键词检索、独立投影和本机抑制。M1.2 可复用这一证据和权限边界。默认自动晋升、Context 注入与保留规则分别以 OD-002、OD-006 和 OD-027 的决议为准。[M1.1 实测](m11-memory-pipeline.md)
 
+### M1.2 Personality & Growth Engine
+
+本机验证角色级人格版本、有效证据驱动候选、人工审核、锁定、暂停和安全回滚。显式启用的 Persona 投影验证了真实 DSH 重建与失效；OD-001 和 OD-006 继续决定自动策略、优先级与正式发送。后续 M1.3 可从已验证的证据、权限和只读人格边界起步。[M1.2 实测](m12-personality-growth.md)
+
 ## M2：macOS 桌面表现与感知
 
 Live2D Renderer、语义动作、衣装资源管理、macOS 前台/窗口感知、权限撤回和主动行为。Voice Provider 属 VOI-001（P1 Proposed），获批后单列交付，不阻断P0文字/视觉闭环。

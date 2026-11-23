@@ -85,6 +85,7 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 | Technical evidence | [Narrow M0](m0-runtime.md) verifies recovery on macOS. [M0.2](m02-context-reconciliation.md) verifies batched read-only reconciliation and measures history projection on pinned DSH. | Confirm the supported upstream extension, production process identity, load limits and tool-specific receipt criteria before freezing IPC. Review the production budget under OD-006. |
 | Identity and Conversation | [M1.0](m10-identity-conversation.md) implements the local scoped lifecycle, dialogue, provenance and v3 migration. | Review public lifecycle operations, history pagination, cancellation receipts and authorization under OD-021. Approve the wider migration and retention rules under OD-025 and OD-027. |
 | Memory Pipeline | [M1.1](m11-memory-pipeline.md) verifies reviewed candidates, scoped retrieval, v4 migration and local suppression. | Decide promotion rules, Context injection, retention and cleanup under OD-002, OD-006 and OD-027. Review public evidence and candidate operations under OD-021. |
+| Personality & Growth | [M1.2](m12-personality-growth.md) verifies local evidence-backed suggestions, versioning, review, rollback and opt-in projection on real DSH. | Resolve field defaults and GROW-001 scope under OD-001. Review public commands, events and control semantics under OD-021, production injection under OD-006 and cleanup under OD-027. |
 
 ## 5. Freeze blockers and order
 

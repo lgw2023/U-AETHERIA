@@ -103,3 +103,5 @@ Retrieval 顺序：授权与主体过滤 → 生命周期/有效期过滤 → �
 ## M1.1 本机实现
 
 SQLite v4 以 M1.0 Experience Source 为权威原文。Evidence 保存最小来源引用与本次用途权限，候选保存可审查内容与来自多个对话的 Evidence。MemoryItem 按角色、主体、类型和主题持有独立版本，人工审核和修正关联 Owner Actor、原请求和来源版本。External Actor 在本机由 Owner 显式确认，作用域限定到当前角色。Forget 对已知来源及相关版本写入抑制与失效记录。[领域实现与评测](../implementation/m11-memory-pipeline.md)
+
+M1.2 通过精确的 Memory Projection 查询已审核、当前有效的 Fact 和 Summary，成长用途需另行显式同意。成长证据关联精确 MemoryVersion Source Link 与原始 Experience，借此在纠正、遗忘或撤权后重新判断人格字段是否有效。[人格证据链](../implementation/m12-personality-growth.md#本机写入与证据)

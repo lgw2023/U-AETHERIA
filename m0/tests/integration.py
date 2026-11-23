@@ -46,12 +46,14 @@ async def gone(pid):
 
 
 @asynccontextmanager
-async def host(root, endpoint, config, *, faults=False):
+async def host(root, endpoint, config, *, faults=False, persona=False):
     args = [sys.executable, "-B", "-m", "aetheria_m0", "--state", str(root), "start",
             "--adapter", "dsh", "--node", str(config.node), "--dsh", str(config.dsh),
             "--provider-port", str(endpoint.server_port)]
     if faults:
         args.append("--fixture-faults")
+    if persona:
+        args.append("--persona-context")
     proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL)
     try:
         result = await ready(root)

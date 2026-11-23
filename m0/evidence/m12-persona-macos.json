@@ -1,0 +1,31 @@
+{
+  "committed_and_pending_durable": true,
+  "cross_conversation_persona": true,
+  "forgotten_rollback_blocked": true,
+  "late_reply_omitted": true,
+  "migration": {
+    "existing_memory_preserved": true,
+    "from": 4,
+    "same_file": true,
+    "to": 5
+  },
+  "old_derived_reply_omitted": true,
+  "old_grant_rollback_blocked": true,
+  "persona_versions": [
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "reconstructed_matching_persona_hash": true,
+  "restarts": [
+    "dsh",
+    "core",
+    "host"
+  ],
+  "revoked_turn": "failed",
+  "same_named_character_isolated": true,
+  "schema": 5,
+  "valid_evidence_per_proposal": 2
+}

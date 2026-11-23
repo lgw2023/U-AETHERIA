@@ -3,7 +3,9 @@ from dataclasses import dataclass
 import re
 from typing import Protocol
 
-RULES_VERSION = "zh-fixture-1"
+from .growth_signals import OBSERVATIONS
+
+RULES_VERSION = "zh-fixture-2"
 DRINKS = ("咖啡", "茶", "绿茶", "红茶", "水", "牛奶", "豆浆", "可可")
 DAYS = tuple("周" + day for day in "一二三四五六日")
 ACTIVITIES = ("读书计划", "散步", "拼图")
@@ -59,6 +61,9 @@ def admitted_claim(source):
         text = text[prefix.end():]
     if SENSITIVE.search(text):
         return Claim("fact", "unknown", "restricted", "受限内容已省略", "restricted", explicit)
+    if text in OBSERVATIONS:
+        return Claim("fact", "character", "growth.observation." + OBSERVATIONS[text].field_id,
+                     text, explicit_request=explicit)
     match = re.fullmatch(r"我(?:现在)?喜欢(" + "|".join(DRINKS) + r")", text)
     if match:
         return Claim("fact", "owner", "preference.drink", "喜欢：" + match[1], explicit_request=explicit)
@@ -92,5 +97,7 @@ def allowed_edit(memory_type, topic, content):
         ("reflection", "preference.drink"): ("角色推测偏好：", DRINKS),
         ("model", "self.role"): ("角色自述定位：", ROLES),
     }
+    if memory_type == "fact" and isinstance(content, str) and content in OBSERVATIONS:
+        return topic == "growth.observation." + OBSERVATIONS[content].field_id
     prefix, values = allowed.get((memory_type, topic), ("", ()))
     return isinstance(content, str) and any(content == prefix + value for value in values)

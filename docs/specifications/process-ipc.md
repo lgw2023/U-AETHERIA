@@ -117,3 +117,20 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 `change.action` 使用 `accept`、`reject`、`edit`、`update`、`correct`、`forget`。 `edit` 可带 `content` 和已确认的 `subject_actor_id`，`correct` 用 `content`，`accept` 和 `update` 可带 `valid_from`、`valid_until`（UTC 毫秒）。 `query` 支持 `subject_actor_id`、`memory_type`、`from`、`until`、`visibility_scope`、`status`、`keyword`。错误通过当前帧返回 `subject_unresolved`、`sensitive`、`evidence_unavailable`、`memory_conflict`、`version_conflict` 等。相同审核键和请求内容返回先前回执。
 
 此入口用于本机验证。公开的审核、证据分页、保留和分阶段清理回执继续按 [接口矩阵](../api/operation-idempotency-pagination-matrix.md#8-m11-本机记忆操作)评审。
+
+## M1.2 本机人格命令
+
+在现有私有 Unix socket 上按 `character_id` 定位本机 Owner 的角色。命令沿用 128 KiB NDJSON 帧，无 DSH 写入入口。
+
+| 方法 | 主要字段 | 回执 |
+| --- | --- | --- |
+| `persona_get` | 可选 `persona_version` | 当前或历史版本、可见字段、依据、版本差异和字段策略 |
+| `persona_versions` / `persona_audit` | 可选整数 `after`、`limit` | 版本或审核记录及 `next_cursor` |
+| `persona_evaluate` | `memory_id`、`memory_version`、`permission_version`、`expected_persona_version`、`allow: true` | 原有或新候选，或空候选及原因 |
+| `persona_candidates` | 可选候选 ID `after`、`limit`、`pending_only`（默认 true） | 候选状态和游标。底层一页的候选若都失效，可返回空页与下一页游标 |
+| `persona_inspect` | `candidate_id` | 当前/建议字段值、原因、锁定、候选版本及现行可见证据 |
+| `persona_control` | `request_key`、`change.action`、`change.expected_persona_version` | 审核回执、创建的新版本或控制状态 |
+
+分页每页 1–12 条。控制动作包括角色字段 `edit`、候选 `accept` / `reject` / `edit_candidate`、字段 `lock`、角色 `pause` 和版本 `rollback`。候选操作同时需要 `candidate_id`、`expected_candidate_version`。编辑值为 `{value,scene}`，手动编辑可以用空值清除字段。锁定用 `field_id` 和 `locked`，暂停用 `paused`，回滚用 `target_version`。同作用域审核键重试须携带相同请求；改动请求内容返回 `id_conflict`。他角色候选不可见；过时、失效、只读或已锁定分别由 `version_conflict`、`evidence_unavailable`、`field_read_only`、`field_locked` 表达。
+
+公开命令、移动端授权、版本冲突及游标规范仍按接口矩阵评审。[接口矩阵](../api/operation-idempotency-pagination-matrix.md#9-m12-本机人格操作)

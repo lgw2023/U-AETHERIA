@@ -50,3 +50,7 @@ Core Persona 的默认自动提交范围尚未确定，统一追踪于 [OD-001](
 ## 字段与产品策略
 
 Persona 字段结构和版本规则见 [Persona Schema & Evolution Rules](persona-schema-and-evolution.md)；产品控制语义见 [人格成长策略](../product/personality-growth-policy.md)。默认策略只在 OD-001 关闭并同步 ADR 后更新，不在本引擎中另立默认值。
+
+## M1.2 本机反思与审核
+
+`ReflectionAdapter` 接收当前角色/基线和获准 MemoryVersion 的类型、内容与来源引用，返回单字段建议。Core 对照闭集规则、角色主体及独立回合重新验证；拒绝模型变更身份、权限、锁和字段策略。CPU 本机规则不发网络请求。底层版本、字段差异和审核记录同事务提交。对外 Outbox 及事件契约仍待评审。相同已评估版本沿用旧候选，证据消费账本跨人工拒绝、纠正和回滚保留。候选的权限、记忆版本、证据或有效期变化会重新判断可用性；历史保留失效前后的版本链并按现行权限审阅。[测试与边界](../implementation/m12-personality-growth.md)
