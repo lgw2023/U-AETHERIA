@@ -35,11 +35,11 @@ Core 先持久化 operation，再用标准 `session/prompt` 拿到 DSH message I
 
 探针的工具只向临时文件追加一条合成记录。真实 DSH 流程生成 `tool/call` 和 `tool/result`。Core 绑定原 operation、session、用户 message、turn 和 tool call ID。恢复请求调用 DSH 自己的 `sessionPersistence.open(sessionId, 'read')`，匹配原消息所属 turn 中的 tool call 与后续成功结果，并返回该结果的持久 event sequence。运行时的会话修复可能生成中断结果，查询只接受真实匹配的成功回执。
 
-| 自有 DSH 被 SIGKILL 的位置 | 强杀时副作用数量 | 重启查询 | 重复提交原 ID 的变化 |
+| 自有 DSH 被 SIGKILL 的位置 | 强杀时副作用数量 | 重启后工具执行 / 原回合 | 重复提交原 ID 的变化 |
 | --- | ---: | --- | --- |
-| 工具执行函数内，副作用前 | 0 | Unknown，日志没有成功回执 | 0 |
-| 合成副作用写入并 fsync 后，工具返回前 | 1 | Unknown，日志没有成功回执 | 0 |
-| DSH 持久化屏障已返回、桥接交付可信回执前 | 1 | 恢复为成功，匹配原结果的 event sequence | 0 |
+| 工具执行函数内，副作用前 | 0 | 工具 Unknown，原回合 Unknown。日志没有成功回执 | 0 |
+| 合成副作用写入并 fsync 后，工具返回前 | 1 | 工具 Unknown，原回合 Unknown。日志没有成功回执 | 0 |
+| DSH 持久化屏障已返回、桥接交付可信回执前 | 1 | 工具执行结果恢复成功，原回合仍为 Unknown。证据为原结果的 event sequence | 0 |
 
 恢复路径只读旧执行证据。测试用独立副作用文件计数作为断言，Core 不读取该文件来推断结果。证据不足时，即使测试装置知道副作用是 0 或 1，Core 也保留 Unknown。第一、二处的 Unknown 在标准会话 resume 修复前后保持一致。三处均验证重发同一 operation、查询和 resume 不会再次请求 Provider。第三处的标准 SDK stdout 可能出现未经过持久化屏障的原始 `session.event`，Core 由桥接的可信回执确认工具结果。
 

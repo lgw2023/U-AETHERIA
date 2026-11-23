@@ -231,7 +231,8 @@ def fault_trial(argv, root, point):
             check(channel.rpc("toolReceipt", **wrong_message, callId=call)["state"] == "unknown",
                   "receipt matched a different message ID")
             reconciled = core.reconcile(operation)
-            check(reconciled["effect_state"] == expected_state, "incorrect recovery result")
+            check(reconciled["effect_state"] == expected_state, "incorrect tool recovery result")
+            check(reconciled["turn_state"] == "unknown", "tool receipt settled an interrupted turn")
             check(reconciled["event_seq"] == checkpoint.get("eventSeq"), "wrong durable receipt seq")
             duplicate = core.submit(operation, "tool")
             check(duplicate == reconciled and effects_at(workspace, call) == expected_count,
@@ -241,7 +242,8 @@ def fault_trial(argv, root, point):
             check(after_resume["state"] == expected_state, "session repair promoted a false receipt")
             check(endpoint.request_count == request_count, "query, duplicate, or resume submitted model work")
             runtime.shutdown()
-        return {"effect_count": expected_count, "recovered": expected_state,
+        return {"effect_count": expected_count, "effect_state": reconciled["effect_state"],
+                "turn_state": reconciled["turn_state"],
                 "receipt_event_seq": reconciled["event_seq"], "duplicate_replayed": False}
 
 

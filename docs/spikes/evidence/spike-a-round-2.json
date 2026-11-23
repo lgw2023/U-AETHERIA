@@ -14,7 +14,7 @@
   "stream_ms": {
     "bridge_write_ms": 4,
     "complete_messages": 1,
-    "core_complete_ms": 74,
+    "core_complete_ms": 71,
     "core_receive_ms": 4,
     "provider_end_ms": 60,
     "provider_first_ms": 0,
@@ -28,20 +28,23 @@
     "after_effect": {
       "duplicate_replayed": false,
       "effect_count": 1,
+      "effect_state": "unknown",
       "receipt_event_seq": null,
-      "recovered": "unknown"
+      "turn_state": "unknown"
     },
     "after_receipt": {
       "duplicate_replayed": false,
       "effect_count": 1,
+      "effect_state": "succeeded",
       "receipt_event_seq": 18,
-      "recovered": "succeeded"
+      "turn_state": "unknown"
     },
     "before_effect": {
       "duplicate_replayed": false,
       "effect_count": 0,
+      "effect_state": "unknown",
       "receipt_event_seq": null,
-      "recovered": "unknown"
+      "turn_state": "unknown"
     }
   }
 }
