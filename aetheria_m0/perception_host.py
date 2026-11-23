@@ -81,14 +81,24 @@ class PerceptionSupervisor:
     async def stop_proc(self, proc):
         if not proc:
             return
-        if proc.returncode is None:
-            proc.stdin.close()
-            try:
-                await asyncio.wait_for(proc.wait(), 0.7)
-            except TimeoutError:
-                with suppress(ProcessLookupError):
-                    proc.kill()
-        await proc.wait()
+
+        async def reap():
+            if proc.returncode is None:
+                proc.stdin.close()
+                try:
+                    await asyncio.wait_for(proc.wait(), 0.7)
+                except TimeoutError:
+                    with suppress(ProcessLookupError):
+                        proc.kill()
+            await proc.wait()
+
+        # Revocation may cancel a collector already retiring on an invalid grant.
+        # Keep ownership of the child until EOF or the bounded kill has completed.
+        reaper = asyncio.create_task(reap())
+        try:
+            await asyncio.shield(reaper)
+        finally:
+            await reaper
 
     async def attach(self, core):
         self.core = core
@@ -161,11 +171,13 @@ class PerceptionSupervisor:
             except DISCONNECT:
                 pass
             finally:
-                self.pids.pop(category, None)
-                await self.stop_proc(proc)
-                if binding:
-                    with suppress(*DISCONNECT):
-                        await core.call("_perception_end", {"binding": binding})
+                try:
+                    await self.stop_proc(proc)
+                finally:
+                    self.pids.pop(category, None)
+                    if binding:
+                        with suppress(*DISCONNECT):
+                            await core.call("_perception_end", {"binding": binding})
             if time.time() * 1000 >= grant["expires_at"] or not binding:
                 return
             await asyncio.sleep(delay)

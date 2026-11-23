@@ -6,6 +6,7 @@ from pathlib import Path
 import signal
 import sys
 import tempfile
+from time import time_ns
 import unittest
 
 from aetheria_m0.__main__ import parser, request
@@ -188,3 +189,68 @@ class PrivatePreviewTests(unittest.IsolatedAsyncioTestCase):
                 host.stopping.set()
                 await asyncio.wait_for(run, 15)
             self.assertFalse((root / "host.sock").exists())
+
+    async def test_revocation_waits_for_helper_already_exiting_on_stale_grant(self):
+        from aetheria_m0.perception_host import PerceptionSupervisor
+
+        with tempfile.TemporaryDirectory(dir="/tmp") as temp:
+            config = parser().parse_args(
+                ["--state", temp, "start", "--adapter", "mock", "--perception-preview"]
+            )
+            supervisor = PerceptionSupervisor(config)
+            # This synthetic Helper acknowledges EOF and then stalls during teardown.
+            child = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-B",
+                "-c",
+                "import sys,time; sys.stdin.readline(); print('{}',flush=True); "
+                "sys.stdin.buffer.read(); print('closing',flush=True); time.sleep(30)",
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+            )
+
+            async def spawn(name):
+                return child
+
+            stale_sample = asyncio.Event()
+
+            class RevokingCore:
+                granted = True
+
+                async def call(core, method, fields=None):
+                    if method == "_perception_plan":
+                        grant = {
+                            "data_category": "idle_state",
+                            "version": 1,
+                            "guard_version": 0,
+                            "expires_at": time_ns() // 1_000_000 + 60_000,
+                        }
+                        return {"grants": [grant] if core.granted else []}
+                    if method == "_perception_begin":
+                        return {"lease": "synthetic"}
+                    if method == "_perception_sample":
+                        core.granted = False
+                        stale_sample.set()
+                        return {"accepted": False, "reason": "invalid_grant"}
+                    self.assertEqual(method, "_perception_end")
+                    return {}
+
+            supervisor.spawn = spawn
+            try:
+                await supervisor.attach(RevokingCore())
+                await asyncio.wait_for(stale_sample.wait(), 4)
+                self.assertEqual(
+                    await asyncio.wait_for(child.stdout.readline(), 4), b"closing\n"
+                )
+                self.assertEqual(supervisor.pids.get("idle_state"), child.pid)
+                await supervisor.sync()
+                self.assertIsNotNone(
+                    child.returncode,
+                    "revocation completed before the old Helper exited",
+                )
+                self.assertFalse(supervisor.pids)
+            finally:
+                if child.returncode is None:
+                    child.kill()
+                await child.wait()
+                await supervisor.close()
