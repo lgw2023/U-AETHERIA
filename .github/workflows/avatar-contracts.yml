@@ -22,3 +22,8 @@ jobs:
         run: PYTHONPATH=spikes/avatar python -B -m unittest discover -s spikes/avatar/tests -v
       - name: Exercise presentation generations and independent channels
         run: node --test spikes/avatar/tests/*.test.cjs
+      - name: Exercise pet window placement and gesture boundaries
+        run: |
+          c++ -std=c++17 -Wall -Wextra -pedantic spikes/avatar/tests/window_geometry.cpp -o "$RUNNER_TEMP/window-test"
+          "$RUNNER_TEMP/window-test"
+          node --check spikes/avatar/web/pet.js

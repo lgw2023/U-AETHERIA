@@ -1,14 +1,5 @@
-#import "Spike.h"
-#import <WebKit/WebKit.h>
+#import "Surface.h"
 #import <sys/resource.h>
-#if TARGET_OS_OSX
-#import <AppKit/AppKit.h>
-#define View NSView
-#else
-#import <UIKit/UIKit.h>
-#define View UIView
-#endif
-
 #if TARGET_OS_OSX
 @protocol DisplayProbe <NSObject>
 - (void)measureDisplays;
@@ -43,6 +34,12 @@ void evidence(NSDictionary *body) {
     row[@"thermal_state"] = @(NSProcessInfo.processInfo.thermalState);
     post(@"evidence", row);
 #if TARGET_OS_OSX
+    if ([config[@"pet"] boolValue]) {
+        [NSNotificationCenter.defaultCenter postNotificationName:@"PetEvidence" object:body];
+        return;
+    }
+#endif
+#if TARGET_OS_OSX
     if ([body[@"kind"] isEqual:@"sleep_probe"]) {
         dispatch_async(dispatch_get_main_queue(), ^{
             NSNotificationCenter *nc = NSWorkspace.sharedWorkspace.notificationCenter;
@@ -67,12 +64,6 @@ void evidence(NSDictionary *body) {
 #endif
 }
 
-@interface Surface : NSObject <WKScriptMessageHandler, WKNavigationDelegate>
-@property(nonatomic, strong) View *view;
-@property(nonatomic, strong) WKWebView *web;
-@property(nonatomic, strong) MetalAvatar *metal;
-- (void)show:(BOOL)show;
-@end
 @implementation Surface
 - (instancetype)init {
     if (!(self = [super init]))
@@ -97,13 +88,30 @@ void evidence(NSDictionary *body) {
         WKWebViewConfiguration *wk = [WKWebViewConfiguration new];
         wk.websiteDataStore = WKWebsiteDataStore.nonPersistentDataStore;
         [wk.userContentController addScriptMessageHandler:self name:@"evidence"];
+#if TARGET_OS_OSX
+        if ([config[@"pet"] boolValue])
+            [wk.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"petFrame"];
+#endif
         self.web = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 384, 512) configuration:wk];
         self.web.navigationDelegate = self;
+#if TARGET_OS_OSX
+        if ([config[@"pet"] boolValue]) {
+            self.web.underPageBackgroundColor = NSColor.clearColor;
+            // WKWebView on macOS otherwise paints an opaque document backing.
+            [self.web setValue:@NO forKey:@"drawsBackground"];
+        }
+#endif
         self.view = self.web;
         [self.web
-            loadRequest:[NSURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:@"index.html"]]];
+            loadRequest:[NSURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:[config[@"pet"] boolValue] ? @"pet.html" : @"index.html"]]];
     }
     return self;
+}
+- (void)webView:(WKWebView *)web didStartProvisionalNavigation:(WKNavigation *)navigation {
+    if ([config[@"pet"] boolValue]) evidence(@{@"kind":@"stage", @"stage":@"navigation_started"});
+}
+- (void)webView:(WKWebView *)web didCommitNavigation:(WKNavigation *)navigation {
+    if ([config[@"pet"] boolValue]) evidence(@{@"kind":@"stage", @"stage":@"web_content_ready"});
 }
 - (void)webView:(WKWebView *)web
     decidePolicyForNavigationAction:(WKNavigationAction *)nav
@@ -117,12 +125,41 @@ void evidence(NSDictionary *body) {
     if (msg.frameInfo.isMainFrame && [msg.body isKindOfClass:NSDictionary.class])
         evidence(msg.body);
 }
+- (void)userContentController:(WKUserContentController *)controller didReceiveScriptMessage:(WKScriptMessage *)message
+                 replyHandler:(void (^)(id, NSString *))reply {
+#if TARGET_OS_OSX
+    NSWindow *window = self.web.window;
+    if (message.frameInfo.isMainFrame && [message.name isEqual:@"petFrame"] &&
+        [message.body isKindOfClass:NSNumber.class] && window.visible && !window.miniaturized && !NSApp.hidden &&
+        !self.web.isHiddenOrHasHiddenAncestor && (window.occlusionState & NSWindowOcclusionStateVisible)) {
+        reply(post(@"frame", @{@"generation":message.body}) ?: @NO,nil);
+        return;
+    }
+#endif
+    reply(@NO, nil);
+}
 - (void)webViewWebContentProcessDidTerminate:(WKWebView *)web {
     evidence(@{@"kind" : @"web_process_exit"});
     [web reload];
 }
+- (void)releaseWeb {
+    WKUserContentController *scripts=self.web.configuration.userContentController;
+    [scripts removeScriptMessageHandlerForName:@"evidence"];
+    [scripts removeScriptMessageHandlerForName:@"petFrame" contentWorld:WKContentWorld.pageWorld];
+    self.web.navigationDelegate=nil;
+    [self.web stopLoading]; [self.web removeFromSuperview];
+    self.web=nil; self.view=nil;
+}
 - (void)show:(BOOL)visible {
     [self.metal visible:visible];
+#if TARGET_OS_OSX
+    if ([config[@"pet"] boolValue]) {
+        CGFloat scale=self.view.window.backingScaleFactor ?: 1;
+        NSString *script=[NSString stringWithFormat:@"window.avatarVisibility?.(%@,%g)",visible?@"true":@"false",(double)scale];
+        [self.web evaluateJavaScript:script completionHandler:nil];
+        return;
+    }
+#endif
     [self.web
         evaluateJavaScript:visible ? @"window.avatarVisibility?.(true)" : @"window.avatarVisibility?.(false)"
          completionHandler:nil];
@@ -239,7 +276,7 @@ int main(int argc, char **argv) {
 #if TARGET_OS_OSX
         NSApplication *app = NSApplication.sharedApplication;
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-        __attribute__((objc_precise_lifetime)) Delegate *delegate = [Delegate new];
+        __attribute__((objc_precise_lifetime)) id<NSApplicationDelegate> delegate = [config[@"pet"] boolValue] ? petDelegate() : [Delegate new];
         app.delegate = delegate;
         [app run];
         (void)delegate;

@@ -1,0 +1,29 @@
+{
+  "attached": {
+    "renderer_before": 33174,
+    "renderer_after": 33193,
+    "host_pid": 33110,
+    "core_pid": 33111,
+    "dsh_during_sigkill": 33126,
+    "dsh_after_next_dispatch": 33192,
+    "before_generation": 1,
+    "after_generation": 4,
+    "sigkill_returncode": -9,
+    "menu_recovered_click_through": true,
+    "keyboard_recovered_interaction": true,
+    "stopped_across_crash": true,
+    "menu_opened_settings": true,
+    "real_turns_completed": 3,
+    "quit_preserved_external_host": true
+  },
+  "owned": {
+    "pids": {
+      "host_pid": 33219,
+      "core_pid": 33221,
+      "dsh_pid": 33222
+    },
+    "renderer_pid": 33223,
+    "graceful_quit": true,
+    "resource_missing_static": true
+  }
+}

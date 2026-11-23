@@ -67,3 +67,7 @@ Mac Core 停止时，iPhone 明确显示离线状态，只展示缓存并允许�
 ### 双端表现候选验证
 
 AppKit 与 UIKit 探针通过相同资源清单在 Mac 与 iPhone Simulator 实测 Metal 和 WKWebView。Mac Core 可以在 Renderer 离线时完成下一回合。设备支持窗口、生产壳及真机热管理仍依 OD-013～015。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)
+
+### M2.1 macOS 应用壳候选
+
+桌宠 launcher 可连接已有 Host，也可显式启动并管理 Host。关闭独立角色窗口保留角色会话；退出 launcher 时只收尾自己启动的 Host。AppKit 处理显示器和输入，Core 通过有作用域的本机 IPC 确认表现回执。WKWebView 与 Metal 使用同一窗口生命周期。此实现提供 OD-014 的验证输入。[M2.1 报告](../implementation/m21-macos-pet-window.md)

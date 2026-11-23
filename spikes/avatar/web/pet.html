@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>U-AETHERIA 桌面角色</title>
+<style>
+html,body,#stage {margin:0;width:100%;height:100%;background:transparent;overflow:hidden}
+#stage {position:relative;display:grid;place-items:center}
+canvas {position:absolute;inset:0;width:100%;height:100%}
+#portrait {display:none}
+</style></head><body>
+<main id="stage" aria-label="桌面角色"><span id="portrait" hidden></span></main>
+<script src="pet-start.js"></script>
+<!-- runtime-start --><script src="lib/live2d.min.js"></script><script src="lib/live2dcubismcore.min.js"></script><script src="lib/pixi.min.js"></script><script src="lib/index.min.js"></script><!-- runtime-end -->
+<script src="coordinator.js"></script><script src="renderer.js"></script><script src="pet.js"></script>
+</body></html>

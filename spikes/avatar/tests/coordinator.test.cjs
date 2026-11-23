@@ -89,3 +89,21 @@ test('changing character releases the old role while an outfit is decoding',asyn
   staged.shift()();assert.equal((await old).status,'stale_generation');
   assert.deepEqual([...visible],['three']);assert.equal(c.binding.character_id,'roleB');
 });
+
+test('resident command ledger bounds a long generation and never replays an expired command', async () => {
+  let now=10, plays=0;
+  const a={prepare:async()=>({}),show(){},dispose(){},stop(){},capabilities:()=>['portrait'],
+    play:async (_m,_i,started)=>{plays++;started();return true;}};
+  const c=new Coordinator(a,()=>{},()=>now,2);
+  await c.bind('char','dress');
+  const cmd=id=>({command_id:id,character_id:'char',presentation_generation:c.generation,outfit_id:'dress',
+    expires_at:20,priority:'user',interrupt_policy:'replace',channel:'portrait',
+    required_capabilities:['portrait'],semantic_state:'idle'});
+  for(const id of ['a','b','a']) assert.equal((await c.present(cmd(id))).status,'completed');
+  assert.equal((await c.present(cmd('c'))).reason,'command_capacity');
+  assert.equal(plays,2);
+  now=21;
+  assert.equal((await c.present({...cmd('new'),expires_at:30})).status,'completed');
+  assert.equal((await c.present(cmd('a'))).status,'interrupted');
+  assert.equal(plays,3);
+});

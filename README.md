@@ -82,3 +82,5 @@ M1.0 已验证本机角色身份、角色隔离的文字对话和可恢复经历
 M1.1 已验证本机经历提取、人工审核、版本化记忆和逻辑遗忘。运行库原地升级至 v4。[M1.1 评测与 macOS 实测](docs/implementation/m11-memory-pipeline.md) · [运行命令](m0/README.md#m11-本机记忆流程)
 
 D7 M2.0 已有可独立运行的 macOS 与 iPhone Simulator 角色预览。 [Spike B 双端运行命令](spikes/avatar/README.md) · [实测与许可范围](docs/implementation/m20-live2d-renderer.md)
+
+D7 M2.1 提供 macOS 常驻角色窗口、菜单栏恢复与可选的真实 Core 连接。[桌宠启动与回归](spikes/avatar/pet/README.md) · [本机验收](docs/implementation/m21-macos-pet-window.md)

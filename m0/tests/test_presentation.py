@@ -44,6 +44,18 @@ class PresentationTests(unittest.IsolatedAsyncioTestCase):
             )
         with self.assertRaises(Rejected):
             await core.command(fields | {"generation": False})
+        receipt = fields | {"method": "presentation_receipt", "command_id": item["command_id"],
+                            "core_epoch": item["core_epoch"]}
+        ack = await core.command(receipt)
+        self.assertTrue(ack["acknowledged"])
+        self.assertEqual(await core.command(receipt), ack)
+        for stale in ({"generation": 3}, {"core_epoch": "retired"}, {"command_id": "unknown"}):
+            with self.assertRaises(Rejected):
+                await core.command(receipt | stale)
+        restarted = Core(SimpleNamespace(adapter="mock"), store)
+        with self.assertRaises(Rejected):
+            await restarted.command(receipt)
+        self.assertNotEqual((await restarted.command(fields))["command_id"], item["command_id"])
         store.db.execute("PRAGMA query_only=OFF")
         store.conversations.set_state(scope, "archived", store.withdraw_queued)
         with self.assertRaises(Rejected):

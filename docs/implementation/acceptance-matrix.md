@@ -306,3 +306,7 @@
 ### M2.0 执行记录
 
 AV-01～03、AV-16、AV-27、ID-01 与 PKG-01 已有指定平台的执行结果。双端首帧、换装竞态、降级、原生生命周期、Renderer 强杀后文字继续以及公开资产门禁见 [Spike B 的 20 项对照](m20-live2d-renderer.md#验收覆盖)。
+
+### M2.1 macOS Pet Window
+
+AVA-001 的桌面交互、Host 生命周期、双屏 DPI、全屏 Space、首帧失败降级及驻留见 [M2.1 逐项验收](m21-macos-pet-window.md)。证据分为真实系统事件、专用 WindowServer 屏、故障注入和 Linux 合成约束。

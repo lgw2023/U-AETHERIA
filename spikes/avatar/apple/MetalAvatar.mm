@@ -279,6 +279,7 @@ fragment void mask(Vertex v [[stage_in]],texture2d<float> tex [[texture(0)]]) {
             evidence(@{@"kind" : @"error", @"code" : @"stale_generation"});
             return;
         }
+        if ([config[@"pet"] boolValue]) evidence(@{@"kind":@"metal_frame",@"generation":@(_generation),@"outfit":_outfit,@"first_frame_ms":@(_first)});
         if (_resumeProbe) {
             _done = YES;
             view.paused = YES;
@@ -300,7 +301,7 @@ fragment void mask(Vertex v [[stage_in]],texture2d<float> tex [[texture(0)]]) {
                } mutableCopy]];
     } else {
         [drawable present];
-        if ([config[@"bench"] boolValue])
+        if ([config[@"bench"] boolValue] || ([config[@"pet"] boolValue] && _intervals.size()<180))
             _intervals.push_back(t - _last);
     }
     if ([config[@"bench"] boolValue] && cb.GPUEndTime > cb.GPUStartTime)
@@ -330,6 +331,17 @@ fragment void mask(Vertex v [[stage_in]],texture2d<float> tex [[texture(0)]]) {
         }
     }
 }
+- (void)setStill:(BOOL)flag {
+    _reduce=flag;
+    if(_frames && !_hidden) _view.paused=flag;
+}
+- (void)sample {
+    NSMutableArray *frames=[NSMutableArray new];
+    for(double ms:_intervals) [frames addObject:@(ms)];
+    _intervals.clear();
+    evidence(@{@"kind":@"sampling",@"generation":@(_generation),@"visible":@(!_hidden),@"ticks":@(_frames),
+        @"resource_count":@(_textures.count),@"frames":frames});
+}
 - (void)visible:(BOOL)visible {
     if (_hidden == !visible || _done)
         return;
@@ -356,6 +368,8 @@ fragment void mask(Vertex v [[stage_in]],texture2d<float> tex [[texture(0)]]) {
     evidence(@{@"kind" : @"error", @"code" : @"native_sdk_required"});
     return nil;
 }
+- (void)sample {}
+- (void)setStill:(BOOL)flag {}
 - (void)visible:(BOOL)visible {
 }
 - (void)drawInMTKView:(MTKView *)view {

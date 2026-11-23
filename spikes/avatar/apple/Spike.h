@@ -11,5 +11,7 @@ extern double nowMs(void);
 
 @interface MetalAvatar : NSObject <MTKViewDelegate>
 - (instancetype)initWithView:(MTKView *)view;
+- (void)sample;
+- (void)setStill:(BOOL)flag;
 - (void)visible:(BOOL)visible;
 @end

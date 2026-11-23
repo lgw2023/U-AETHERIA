@@ -41,6 +41,7 @@ class Core:
     def __init__(self, config, store):
         self.config, self.store = config, store
         self.generation = uuid.uuid4().hex
+        self.presentation_deliveries = {}
         self.backend: Adapter | None = None
         self.active = None
         self.interrupt_target = None
@@ -386,12 +387,28 @@ class Core:
             raise Rejected("not_found")
         if method == "get":
             return row
-        if method == "presentation_intent":
+        if method in ("presentation_intent", "presentation_receipt"):
             outfit = request.get("outfit_id")
             if not valid_id(outfit):
                 raise Rejected("invalid_request")
-            return presentation_intent(self.store, scope, row, request.get("generation"), outfit,
-                                       self.recipient, any(d["id"] == op for d in self.deltas))
+            item = presentation_intent(self.store, scope, row, request.get("generation"), outfit,
+                                       self.recipient, any(d["id"] == op for d in self.deltas), self.generation)
+            command_id = item["command_id"]
+            delivery = self.presentation_deliveries.get(command_id)
+            if method == "presentation_intent":
+                if delivery is None:
+                    if len(self.presentation_deliveries) >= 128:
+                        del self.presentation_deliveries[next(iter(self.presentation_deliveries))]
+                    delivery = self.presentation_deliveries[command_id] = {"receipt": None}
+                delivery["expires_at"] = item["expires_at"]
+                return item
+            now = time.time_ns() // 1_000_000
+            if (request.get("core_epoch") != self.generation or request.get("command_id") != command_id
+                    or delivery is None or (delivery["receipt"] is None and now >= delivery["expires_at"])):
+                raise Rejected("stale_presentation")
+            if delivery["receipt"] is None:
+                delivery["receipt"] = now
+            return {"acknowledged": True, "received_at_ms": delivery["receipt"]}
         if method == "events":
             after = request.get("after")
             if type(after) is not int or after < 0:

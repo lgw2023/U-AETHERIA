@@ -1,6 +1,6 @@
 // Spike B renderer boundary. prepare() must draw and verify a first frame offscreen.
 class Coordinator {
-  constructor(adapter, emit = () => {}, clock = Date.now) {
+  constructor(adapter, emit = () => {}, clock = Date.now, commandLimit = Infinity) {
     this.adapter = adapter;
     this.emit = emit;
     this.clock = clock;
@@ -9,6 +9,7 @@ class Coordinator {
     this.stopped = false;
     this.preferences = {reduceMotion: false, expressions: true, gaze: true};
     this.commands = new Map();
+    this.commandLimit = commandLimit;
   }
 
   receipt(intent, status, reason) {
@@ -56,7 +57,7 @@ class Coordinator {
       if (!this.visible) throw Error('hidden');
       if (this.adapter.begin && !await this.adapter.begin(intent, outfit)) return this.receipt(intent, 'stale_generation');
       if (generation !== this.generation) return this.receipt(intent, 'stale_generation');
-      staged = await this.adapter.prepare(outfit);
+      staged = await this.adapter.prepare(outfit, intent);
       if (generation !== this.generation) {
         this.adapter.dispose(staged);
         return this.receipt(intent, 'stale_generation');
@@ -126,6 +127,13 @@ class Coordinator {
     if (!this.visible || !this.model || intent.outfit_id !== this.binding?.outfit_id ||
         this.binding.presentation_generation !== this.generation || intent.expires_at <= this.clock())
       return receipt('interrupted', 'inactive_binding');
+    if (this.commands.size >= this.commandLimit) {
+      const now = this.clock();
+      for (const [id, entry] of this.commands) {
+        if (!entry.active && entry.intent.expires_at <= now) this.commands.delete(id);
+      }
+      if (this.commands.size >= this.commandLimit) return receipt('interrupted', 'command_capacity');
+    }
     const channel = intent.channel;
     const available = this.adapter.capabilities(this.model);
     if (!available.includes(channel) || !intent.required_capabilities.every(name => available.includes(name)))

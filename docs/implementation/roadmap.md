@@ -70,6 +70,10 @@ Live2D Renderer、语义动作、衣装资源管理、macOS 前台/窗口感知�
 
 Spike B 验证 Mac 与 iPhone 模拟器的真实渲染、generation 首帧确认、私有包生命周期及文字独立运行。M2.1 可复用表现接口验证桌宠窗口，设备窗口、许可与生产后端仍需决策。[M2.0 实测](m20-live2d-renderer.md)
 
+### M2.1 macOS Pet Window
+
+透明窗口、快捷操作、窗口位置、真实 Core 回执、故障恢复与双后端驻留通过独立桌宠入口验证。M2.2 感知工程的启动条件按本轮验收记录评审。[运行说明](../../spikes/avatar/pet/README.md) · [证据与未决项](m21-macos-pet-window.md)
+
 ## M3：iPhone 客户端
 
 配对、角色列表、文字对话、前台 Live2D、获准记忆浏览、离线缓存和草稿、App Store 隐私要求。语音、关系面板、iOS主动分享按各Feature优先级交付；APNs及发送服务按OD-017决定。

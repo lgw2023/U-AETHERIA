@@ -683,3 +683,7 @@
 ### Spike B 对 OD-010～015 与 OD-027 的输入
 
 OD-010 已有抢占、停止、口型取消与静态降级夹具。OD-011、OD-014、OD-015 已有官方 Native Core + Metal 和 WKWebView/PixiJS 的双端数据。OD-012 已区分私有 YUI、官方测试模型、运行时和公开源码。OD-013 的测量范围为单台 M4 Mac 与其 iPhone Simulator。OD-027 的资源卸载只覆盖本机缓存。上述决策均保持 Open。[实测与待审项](m20-live2d-renderer.md)
+
+### M2.1 桌宠窗口的决策输入
+
+OD-010 的交互阈值与快捷键、OD-011 的长期渲染后端、OD-014 的正式壳及显示器/Spaces 行为仍待 Founder 评审。本机 UI 偏好与按首帧提交的资源缓存分别提供 OD-012、OD-027 的实现样本。8 秒装载期限仅用于本地验证。官方模型、Cubism SDK 和 AI/Chatbot 发行许可沿用独立审核。[M2.1 窗口验收](m21-macos-pet-window.md)

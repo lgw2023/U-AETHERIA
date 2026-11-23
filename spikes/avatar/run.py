@@ -116,11 +116,19 @@ def prepare(args, catalog):
 
 @contextmanager
 def bridge(args, catalog):
+    prepared_at = time.monotonic()
     routes, packs, packages = prepare(args, catalog)
+    verified_at = time.monotonic()
     epoch = secrets.token_urlsafe(24)
-    catalog.lease(epoch)
-    active = catalog.active(args.character)
+    catalog.lease(epoch, continuous=getattr(args, "pet", False))
+    def active_outfit():
+        active = catalog.active(args.character)
+        return next((name for name, (_, m) in packs.items()
+                     if active == (m["package_id"], m["package_version"])), None)
+
     config = {
+        "pet": getattr(args, "pet", False),
+        "probe": getattr(args, "probe", False),
         "platform": args.platform,
         "backend": args.backend,
         "bench": not args.interactive,
@@ -129,13 +137,13 @@ def bridge(args, catalog):
         "character_id": args.character,
         "packages": packages,
         "model_order": list(packages),
-        "core_link": bool(args.core_state),
-        "active": next(
-            (name for name, (_, m) in packs.items() if active == (m["package_id"], m["package_version"])),
-            None,
-        ),
+        "core_link": bool(args.core_state and args.operation and args.conversation),
     }
     rows, finished = [], threading.Event()
+
+    pet = getattr(args, "pet_runtime", None)
+    if pet:
+        pet.record({"kind":"stage","stage":"asset_verified","duration_ms":round((verified_at-prepared_at)*1000,2)})
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -168,7 +176,7 @@ def bridge(args, catalog):
             try:
                 key = self.path_key()
                 if key == "config.json":
-                    self.reply(json.dumps({**config, "generation": catalog.generation(epoch)}).encode())
+                    self.reply(json.dumps({**config, "active": active_outfit(), "generation": catalog.generation(epoch)}).encode())
                     return
                 if key.startswith("asset/"):
                     _, serial, package, name = key.split("/", 3)
@@ -183,7 +191,7 @@ def bridge(args, catalog):
                 else:
                     path = routes[key]
                 data = path.read_bytes()
-                if key == "index.html" and not packages:
+                if key in ("index.html", "pet.html") and not packages:
                     start = data.index(b"<!-- runtime-start -->")
                     end = data.index(b"<!-- runtime-end -->") + len(b"<!-- runtime-end -->")
                     data = data[:start] + data[end:]
@@ -200,7 +208,13 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if key == "intent" and args.core_state:
+                if key == "retire_window" and pet:
+                    result = catalog.retire_window(epoch, item["generation"])
+                elif key == "pet_control" and pet:
+                    result = pet.poll()
+                elif key in ("intent", "presentation_receipt") and args.core_state:
+                    if pet and not catalog.eligible(epoch,item["generation"]):
+                        raise Invalid("retired surface")
                     from aetheria_m0.__main__ import request
                     from aetheria_m0.wire import ProtocolError
 
@@ -208,7 +222,8 @@ def bridge(args, catalog):
                         result = asyncio.run(
                             request(
                                 args.core_state,
-                                "presentation_intent",
+                                "presentation_intent" if key == "intent" else "presentation_receipt",
+                                **({k:item[k] for k in ("command_id","core_epoch")} if key == "presentation_receipt" else {}),
                                 operation=args.operation,
                                 character_id=args.character,
                                 conversation_id=args.conversation,
@@ -240,7 +255,10 @@ def bridge(args, catalog):
                 elif key == "frame":
                     result = catalog.frame(epoch, item["generation"])
                 elif key == "evidence":
-                    rows.append(item)
+                    if pet:
+                        pet.record(item)
+                    else:
+                        rows.append(item)
                     if item["kind"] in ("complete", "error"):
                         finished.set()
                     result = True
