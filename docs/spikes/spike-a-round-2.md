@@ -6,7 +6,7 @@
 
 - macOS 26.5.1（25F80）、Apple Silicon arm64、Python 3.12.13、Node.js 26.3.0。U-AETHERIA 验证从 PR #22 的修正提交 `e48a5c8cde29f300ca7e54bb0f0050f76362bab4` 继续。[修正提交](https://github.com/lgw2023/U-AETHERIA/commit/e48a5c8cde29f300ca7e54bb0f0050f76362bab4)
 - 真实运行 npm `@deepseek-ai/dsh@0.2.2-rc.5`，上游发布提交 `9c2670d3bce5275e0d1610272958121af87787bb`。在标准 `sdk` profile 加载本仓库的 Cordis 插件。Provider 是 loopback 上可暂停的 Messages SSE 夹具。沿用独立 HOME、DSH_HOME、工作目录、只读默认预设和合成凭据。探针关闭 Bash 和插件管理工具，仅发出固定的测试工具调用。 [DSH 发布](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.2.2-rc.5)
-- Python Core Adapter 直接启停自有 DSH。Core SQLite 持有排队记录、业务 operation、运行身份映射及完整消息，DSH 持有物理执行日志。本轮真实链路从 Core 到 DSH，Host→Core 私有 stdio 候选沿用首轮夹具证据。 [Core Adapter](../../spikes/dsh-runtime/bridge/adapter.py) · [运行时插件](../../spikes/dsh-runtime/bridge/runtime.mjs)
+- Python Core Adapter 直接启停自有 DSH。Core SQLite 持有排队记录、业务 operation、运行身份映射及完整消息，DSH 持有物理执行日志。本轮真实链路从 Core 到 DSH，Host→Core 私有 stdio 候选沿用首轮夹具证据。 [Core Adapter](../../spikes/dsh-runtime/bridge/adapter.py) · [运行时插件](../../aetheria_m0/dsh_bridge.mjs)
 
 ## 实时文本
 

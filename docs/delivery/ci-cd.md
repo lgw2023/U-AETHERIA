@@ -11,6 +11,7 @@
 | Payload fixtures | 运行 validate_protocol_contracts.py 生成最小样例并做Schema正/负向检查 | 选定结构约束；不等于跨客户端、权限或全部重放行为验证 |
 | SQLite drafts | 在空内存库执行4份SQL草案并检查FK；运行归属负向样例 | 草案可执行及所列关系不变量；不等于一条生产升级链 |
 | Reference Core | 执行已有实验模型的invariant tests | 该实验模型被测规则；不证明未来应用实现、平台或恢复能力 |
+| M0 骨架 | Linux runner 执行 Python 标准库的 Host/Core、SQLite 和 IPC 测试 | 骨架命令与状态不变量；[真实 DSH 回归](../../m0/README.md) 在 macOS 独立执行 |
 | Spike A | 在 Linux runner 执行合成 Host/Core/DSH 和本地 socket 测试 | 协议与故障夹具的断言；真实 DSH/macOS 证据见 [Spike A 报告](../spikes/spike-a-results.md) |
 
 workflow 只由其中列明的 paths 触发；README、部分ADR/平台/运维/前端等路径目前没有单独全覆盖。不能将某次无workflow运行误记为“全部检查通过”。当前工具安装版本也尚未全部锁定。

@@ -1,13 +1,13 @@
-// Spike-only Cordis plugin for the pinned DSH npm runtime.
+// Cordis bridge shared by the D6 probe and the M0 controlled runtime.
 import { appendFileSync, closeSync, fsyncSync, openSync } from 'node:fs'
 import { Socket } from 'node:net'
-import { createInterface } from 'node:readline'
 import { setImmediate, setTimeout } from 'node:timers/promises'
 
 export const name = 'aetheria-spike-bridge'
 export const inject = ['agents', 'tools', 'sessionPersistence']
 
 const VERSION = 1
+const FRAME_LIMIT = 128 * 1024
 const TOOL = 'spike_effect'
 const RESULT = 'synthetic effect applied'
 const ID = /^[a-zA-Z0-9_-]{1,64}$/
@@ -30,6 +30,29 @@ function hasReceipt(events, { messageId, turn, callId }) {
     && event.data.message.content.some(block => block.type === 'text' && block.text === RESULT))
 }
 
+function assistantMessage(message) {
+  return {
+    messageId: message.id,
+    text: message.content.filter(block => block.type === 'text').map(block => block.text).join(''),
+  }
+}
+
+function hasTerminal(events, messageId) {
+  const user = events.find(event => event.type === 'user/message'
+    && event.data.id === messageId && event.data.source?.kind === 'user')
+  if (!user) return { state: 'unknown' }
+  const start = events.findLast(event => event.seq < user.seq && event.type === 'turn/start')
+  const turn = start?.data.turn
+  const end = events.find(event => event.seq > user.seq && event.type === 'turn/end' && event.data.turn === turn)
+  if (!end || end.data.reason.kind === 'interrupted') return { state: 'unknown' }
+  return {
+    state: 'known', turn, kind: end.data.reason.kind, cause: end.data.reason.reason?.kind ?? null,
+    messages: events.filter(event => event.type === 'assistant/message'
+      && event.seq > user.seq && event.seq < end.seq && event.data.turn === turn)
+      .map(event => assistantMessage(event.data.message)),
+  }
+}
+
 export function apply(ctx) {
   const fd = Number(process.env.AETHERIA_SPIKE_FD)
   const sessionId = process.env.AETHERIA_SPIKE_SESSION
@@ -38,26 +61,32 @@ export function apply(ctx) {
     throw new Error('Spike bridge requires a private channel and isolated paths')
   }
   const socket = new Socket({ fd, readable: true, writable: true })
-  const input = createInterface({ input: socket, crlfDelay: Infinity })
+  const managed = process.env.AETHERIA_M0 === '1'
+  const eligibleSession = id => id === sessionId || (managed && typeof id === 'string' && /^m0-[a-f0-9]{32}$/.test(id))
   const send = frame => {
-    if (!socket.destroyed) socket.write(JSON.stringify(frame) + '\n')
+    if (socket.destroyed) return
+    const data = Buffer.from(JSON.stringify(frame) + '\n')
+    if (frame.event === 'delta' && socket.writableLength >= FRAME_LIMIT) return
+    if (data.length > FRAME_LIMIT || socket.writableLength > 2 * FRAME_LIMIT) {
+      socket.destroy()
+      return
+    }
+    socket.write(data)
   }
   socket.on('error', () => socket.destroy())
-  ctx.effect(() => () => { input.close(); socket.destroy() })
+  ctx.effect(() => () => socket.destroy())
 
   let active
   let fault
   const calls = new Map()
   const identity = turn => ({ sessionId, messageId: turn.messageId, turn: turn.turn })
-  async function receipt(fields) {
+  async function readSession(id, lookup) {
     try {
-      if (!await ctx.sessionPersistence.stat(sessionId)) return { state: 'unknown' }
-      const reader = await ctx.sessionPersistence.open(sessionId, 'read')
+      if (!await ctx.sessionPersistence.stat(id)) return { state: 'unknown' }
+      const reader = await ctx.sessionPersistence.open(id, 'read')
       try {
         const { events } = await reader.read()
-        const event = hasReceipt(events, fields)
-        return event ? { state: 'succeeded', eventSeq: event.seq, source: 'dsh-session-log' }
-          : { state: 'unknown' }
+        return lookup(events)
       } finally {
         await reader.close()
       }
@@ -66,7 +95,15 @@ export function apply(ctx) {
     }
   }
 
-  input.on('line', async line => {
+  function receipt(fields) {
+    return readSession(fields.sessionId, events => {
+      const event = hasReceipt(events, fields)
+      return event ? { state: 'succeeded', eventSeq: event.seq, source: 'dsh-session-log' }
+        : { state: 'unknown' }
+    })
+  }
+
+  async function command(line) {
     let request
     try {
       request = JSON.parse(line)
@@ -75,7 +112,8 @@ export function apply(ctx) {
       let result
       switch (method) {
         case 'configureFault':
-          if (active || fault || !FAULTS.has(request.point) || !isID(request.callId)) throw Error()
+          if (active || fault || !FAULTS.has(request.point) || !isID(request.callId)
+              || (managed && process.env.AETHERIA_M0_FAULTS !== '1')) throw Error()
           fault = { point: request.point, callId: request.callId }
           result = { configured: true }
           break
@@ -93,7 +131,7 @@ export function apply(ctx) {
           break
         }
         case 'toolReceipt':
-          if (request.sessionId !== sessionId || !isID(request.messageId)
+          if (!eligibleSession(request.sessionId) || !isID(request.messageId)
             || !isID(request.callId) || !Number.isSafeInteger(request.turn)) throw Error()
           try {
             await ctx.sessionPersistence.flush()
@@ -102,6 +140,24 @@ export function apply(ctx) {
             result = { state: 'unknown' }
           }
           break
+        case 'turnOutcome':
+          if (!managed || !eligibleSession(request.sessionId) || !isID(request.messageId)) throw Error()
+          // Core queries old sessions without resuming their native inboxes.
+          result = await readSession(request.sessionId, events => hasTerminal(events, request.messageId))
+          break
+        case 'authorizeTool': {
+          const entry = calls.get(request.callId)
+          const exact = managed && active && !active.cancelling && !active.authorized
+            && entry?.identity.sessionId === request.sessionId && request.sessionId === sessionId
+            && entry.identity.messageId === request.messageId && entry.identity.turn === request.turn
+            && entry.identity.turn === active.turn
+          if (exact) {
+            active.authorized = true
+            entry.permit.resolve(true)
+          }
+          result = { authorized: Boolean(exact) }
+          break
+        }
         default:
           throw Error()
       }
@@ -109,7 +165,26 @@ export function apply(ctx) {
     } catch {
       if (Number.isSafeInteger(request?.id)) send({ id: request.id, error: 'bridge_request_rejected' })
     }
+  }
+
+  let buffer = Buffer.alloc(0)
+  socket.on('data', chunk => {
+    buffer = Buffer.concat([buffer, chunk])
+    let newline
+    while ((newline = buffer.indexOf(10)) !== -1) {
+      if (newline >= FRAME_LIMIT) { socket.destroy(); return }
+      const line = buffer.subarray(0, newline)
+      buffer = buffer.subarray(newline + 1)
+      void command(line.toString('utf8'))
+    }
+    if (buffer.length >= FRAME_LIMIT) socket.destroy()
   })
+
+  if (managed) {
+    ctx.on('agent/created', ({ agent }) => {
+      if (String(agent.session.id) === sessionId) agent.ctx.tools.restrict({ allow: [TOOL] })
+    })
+  }
 
   ctx.on('session/event', (session, event) => {
     if (String(session.id) !== sessionId) return
@@ -133,12 +208,12 @@ export function apply(ctx) {
       case 'tool/call':
         if (active?.messageId && data.turn === active.turn && data.name === TOOL) {
           const call = { ...identity(active), callId: data.callId }
-          calls.set(data.callId, call)
+          calls.set(data.callId, { identity: call, permit: Promise.withResolvers() })
           send({ event: 'tool_call', ...call })
         }
         break
       case 'tool/result': {
-        const call = calls.get(data.message?.toolCallId)
+        const call = calls.get(data.message?.toolCallId)?.identity
         if (!call || call.turn !== data.turn) break
         calls.delete(call.callId)
         void (async () => {
@@ -156,10 +231,7 @@ export function apply(ctx) {
       }
       case 'assistant/message':
         if (active && active.turn === data.turn) {
-          active.messages.push({
-            messageId: data.message.id,
-            text: data.message.content.filter(block => block.type === 'text').map(block => block.text).join(''),
-          })
+          active.messages.push(assistantMessage(data.message))
         }
         break
       case 'turn/end': {
@@ -201,12 +273,20 @@ export function apply(ctx) {
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     async execute(args, exec) {
-      const call = calls.get(exec.callId)
-      if (!call || exec.agent.session.id !== sessionId || fault?.callId !== exec.callId
+      const entry = calls.get(exec.callId)
+      const call = entry?.identity
+      if (!call || exec.agent.session.id !== sessionId || (!managed && fault?.callId !== exec.callId)
           || !args || typeof args !== 'object' || Object.keys(args).length !== 0) {
         throw Error('outside synthetic test scope')
       }
-      if (fault.point === 'before_effect') {
+      if (managed) {
+        if (entry.used) throw Error('single-use Core admission')
+        entry.used = true
+        const admitted = await Promise.race([entry.permit.promise, setTimeout(3500, false, { ref: false })])
+        if (!admitted) throw Error('durable Core admission required')
+      }
+      const faultPoint = fault?.callId === exec.callId ? fault.point : undefined
+      if (faultPoint === 'before_effect') {
         await ctx.sessionPersistence.flush()
         send({ event: 'checkpoint', point: fault.point, ...call })
         await setTimeout(60_000, undefined, { signal: exec.signal })
@@ -220,7 +300,7 @@ export function apply(ctx) {
       } finally {
         closeSync(file)
       }
-      if (fault.point === 'after_effect') {
+      if (faultPoint === 'after_effect') {
         send({ event: 'checkpoint', point: fault.point, ...call })
         await setTimeout(60_000, undefined, { signal: exec.signal })
         throw Error('fault checkpoint expired before test termination')

@@ -16,6 +16,8 @@ on:
       - "docs/ui-ux/**"
       - "docs/architecture/**"
       - "scripts/**"
+      - "aetheria_m0/**"
+      - "m0/**"
       - "spikes/**"
       - ".github/workflows/docs-contracts.yml"
   push:
@@ -34,6 +36,8 @@ on:
       - "docs/ui-ux/**"
       - "docs/architecture/**"
       - "scripts/**"
+      - "aetheria_m0/**"
+      - "m0/**"
       - ".github/workflows/docs-contracts.yml"
 
 jobs:
@@ -133,3 +137,5 @@ jobs:
         run: python -m unittest discover -s spikes/reference-core -p 'test_*.py' -v
       - name: Run DSH runtime and IPC Spike fixtures
         run: python -B -m unittest discover -s spikes/dsh-runtime -v
+      - name: Run M0 Core, Host and IPC tests
+        run: python -B -m unittest discover -s m0/tests -v

@@ -1,0 +1,166 @@
+"""Foreground Host owns the Core process group and the private CLI socket."""
+import asyncio
+from contextlib import suppress
+import fcntl
+import os
+import signal
+import stat
+import sys
+
+from .core import diagnostic
+from .wire import FRAME, IO_TIMEOUT, Peer, ProtocolError, receive, send
+
+SOCKET = "host.sock"
+CLIENT_LIMIT = 12
+
+
+def secure_root(path, *, create):
+    if create:
+        path.mkdir(parents=True, mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ProtocolError("state_directory_must_be_private")
+    socket_path = path / SOCKET
+    # macOS sockaddr_un has room for 103 path bytes plus the terminator.
+    if len(os.fsencode(socket_path)) > 103:
+        raise ProtocolError("socket_path_too_long")
+    return socket_path
+
+
+class Host:
+    def __init__(self, config, core_args):
+        self.config, self.core_args = config, core_args
+        self.stopping = asyncio.Event()
+        self.core = None
+        self.proc = None
+        self.core_restarts = 0
+        self.handlers = set()
+
+    async def launch_core(self):
+        argv = [sys.executable, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
+                "_core", *self.core_args]
+        self.proc = await asyncio.create_subprocess_exec(
+            *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+            start_new_session=True, limit=FRAME,
+        )
+        self.core = Peer(self.proc.stdout, self.proc.stdin)
+        hello = await self.core.call("hello", {"version": 1})
+        if hello["version"] != 1:
+            raise ProtocolError("unsupported_version")
+
+    async def retire_core(self):
+        proc, peer = self.proc, self.core
+        self.proc = self.core = None
+        if proc is None:
+            return
+        if proc.returncode is None and self.stopping.is_set():
+            with suppress(EOFError, OSError, ProtocolError):
+                await peer.call("shutdown", timeout=1)
+        if peer:
+            await peer.close()
+        try:
+            await asyncio.wait_for(proc.wait(), 4)
+        except TimeoutError:
+            pass
+        # A clean Core exit has already reaped DSH. On failure clean up its
+        # descendants before another Core can open the same profile.
+        if proc.returncode != 0:
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            await proc.wait()
+
+    async def supervise(self):
+        for attempt in range(4):
+            try:
+                if self.stopping.is_set():
+                    return
+                await self.launch_core()
+                stop = asyncio.create_task(self.stopping.wait())
+                try:
+                    await asyncio.wait({self.core.reader, stop}, return_when=asyncio.FIRST_COMPLETED)
+                finally:
+                    stop.cancel()
+                    await asyncio.gather(stop, return_exceptions=True)
+            except (EOFError, OSError, ProtocolError):
+                pass
+            finally:
+                await self.retire_core()
+            if self.stopping.is_set():
+                return
+            diagnostic("host_core_lost")
+            self.core_restarts = min(attempt + 1, 3)
+            await asyncio.sleep(0.2 * (attempt + 1))
+
+    async def connection(self, reader, writer):
+        task = asyncio.current_task()
+        if len(self.handlers) >= CLIENT_LIMIT:
+            writer.close()
+            return
+        self.handlers.add(task)
+        try:
+            request = await asyncio.wait_for(receive(reader), IO_TIMEOUT)
+            method = request.get("method")
+            if method == "stop":
+                await send(writer, {"result": {"stopping": True}})
+                self.stopping.set()
+                return
+            if self.stopping.is_set():
+                await send(writer, {"error": "stopping"})
+                return
+            if method == "status":
+                host = {"host_pid": os.getpid(), "core_restarts": self.core_restarts}
+                try:
+                    core = await self.core.call("status") if self.core else {}
+                except (EOFError, OSError, ProtocolError):
+                    core = {}
+                await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
+                return
+            if method not in ("submit", "get", "cancel", "events"):
+                await send(writer, {"error": "invalid_request"})
+                return
+            if not self.core:
+                await send(writer, {"error": "unavailable"})
+                return
+            # The CLI cannot inject a request ID, shutdown, or a Core method.
+            fields = {key: request[key] for key in ("operation", "text", "after", "generation", "fault")
+                      if key in request}
+            try:
+                result = await self.core.call(method, fields)
+                await send(writer, {"result": result})
+            except ProtocolError as exc:
+                await send(writer, {"error": str(exc)})
+            except (EOFError, OSError):
+                await send(writer, {"error": "unavailable"})
+        except (EOFError, OSError, ProtocolError):
+            # Invalid and slow client connections are isolated from the Core.
+            pass
+        finally:
+            self.handlers.discard(task)
+            writer.close()
+
+    async def run(self):
+        path = secure_root(self.config.state, create=True)
+        with (self.config.state / "host.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ProtocolError("host_running") from None
+            if path.exists():
+                path.unlink()
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGTERM, signal.SIGINT):
+                loop.add_signal_handler(sig, self.stopping.set)
+            server = await asyncio.start_unix_server(self.connection, path=path, limit=FRAME)
+            os.chmod(path, 0o600)
+            async with server:
+                supervisor = asyncio.create_task(self.supervise())
+                try:
+                    await self.stopping.wait()
+                finally:
+                    server.close()
+                    if self.handlers:
+                        await asyncio.gather(*list(self.handlers), return_exceptions=True)
+                    try:
+                        await supervisor
+                    finally:
+                        path.unlink(missing_ok=True)

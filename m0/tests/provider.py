@@ -1,0 +1,106 @@
+"""Loopback Messages SSE fixture for the M0 integration run and manual CLI use."""
+import argparse
+from collections import Counter
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import threading
+import uuid
+
+
+class Provider(ThreadingHTTPServer):
+    def __init__(self, port=0):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.requested = Counter()
+        self.holds = {}
+        self.history = {}
+        self.rosters = {}
+
+    def hold(self, text):
+        gate = threading.Event()
+        self.holds[text] = gate
+        return gate
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass
+
+    @staticmethod
+    def texts(content):
+        if isinstance(content, str):
+            return [content]
+        return [block.get("text", "") for block in content if block["type"] == "text"]
+
+    def do_POST(self):
+        if self.path != "/v1/messages" or self.headers.get("x-api-key") != "synthetic-m0":
+            self.send_error(403)
+            return
+        data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        users = [piece for item in data["messages"] if item["role"] == "user"
+                 for piece in self.texts(item["content"])]
+        plain = [piece.strip() for piece in users if piece.strip() and len(piece.strip()) < 160
+                 and "\n" not in piece.strip() and not piece.strip().startswith("<")]
+        text = plain[-1] if plain else users[-1]
+        last = data["messages"][-1]["content"]
+        tool_result = isinstance(last, list) and any(block["type"] == "tool_result" for block in last)
+        tool = text.startswith("tool:") and not tool_result
+        if not tool_result:
+            self.server.requested[text] += 1
+            self.server.rosters[text] = {entry["name"] for entry in data.get("tools", [])}
+            self.server.history[text] = users
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+
+        def event(kind, **fields):
+            payload = json.dumps({"type": kind, **fields})
+            self.wfile.write(f"event: {kind}\ndata: {payload}\n\n".encode())
+            self.wfile.flush()
+
+        try:
+            event("message_start", message={"id": uuid.uuid4().hex, "model": "deepseek-v4-flash",
+                                            "usage": {"input_tokens": 4, "output_tokens": 0}})
+            if tool:
+                event("content_block_start", index=0, content_block={
+                    "type": "tool_use", "id": text.removeprefix("tool:"), "name": "spike_effect", "input": {},
+                })
+                event("content_block_delta", index=0, delta={"type": "input_json_delta", "partial_json": "{}"})
+            else:
+                event("content_block_start", index=0, content_block={"type": "text", "text": ""})
+                event("content_block_delta", index=0, delta={"type": "text_delta", "text": "synthetic"})
+                gate = self.server.holds.get(text)
+                if gate:
+                    gate.wait(35)
+                event("content_block_delta", index=0, delta={"type": "text_delta", "text": " reply"})
+            event("content_block_stop", index=0)
+            event("message_delta", delta={"stop_reason": "tool_use" if tool else "end_turn"},
+                  usage={"output_tokens": 4})
+            event("message_stop")
+        except OSError:
+            pass
+
+
+@contextmanager
+def provider():
+    with Provider() as server:
+        worker = threading.Thread(target=server.serve_forever)
+        worker.start()
+        try:
+            yield server
+        finally:
+            for gate in server.holds.values():
+                gate.set()
+            server.shutdown()
+            worker.join()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8765)
+    with Provider(parser.parse_args().port) as server:
+        print(f"Synthetic Provider listening on 127.0.0.1:{server.server_port}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
