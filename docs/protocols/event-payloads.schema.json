@@ -478,6 +478,7 @@
             "frontmost_app",
             "window_metadata",
             "idle_state",
+            "window_title",
             "user_shared_screen_summary"
           ]
         },
@@ -517,7 +518,8 @@
             "granted",
             "denied",
             "revoked",
-            "expired"
+            "expired",
+            "paused"
           ]
         },
         "version": {

@@ -157,3 +157,7 @@ Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-de
 ### M2.1 本机表现回执
 
 `presentation_intent` 的命令身份包含 Core epoch。私有 `presentation_receipt` 携带相同作用域、operation、衣装、generation、command_id 与 core_epoch。Core 复核当前投影、已签发命令和首次接收期限，返回 `acknowledged` 与 `received_at_ms`。Core 在本次进程内缓存最近 128 个签发项，同一有效命令重试返回第一次接收时间。旧 epoch、未签发、被淘汰或错代的命令返回 `stale_presentation`。这是语义表现的本机交付确认，业务库的回合、工具回执和认知来源仍沿用原契约。[窗口生命周期](../implementation/m21-macos-pet-window.md)
+
+## M2.2 本机 L1 预览
+
+本机 Settings 的 permission.local_capture.change 经 Host 专用管道提交，Core 检查 request_id 和 expected_version。暂停保留有效期，撤权清理在途租约。公开 Host socket 只提供状态、打开设置及暂停。 [M2.2 工程记录](../implementation/m22-macos-perception.md)

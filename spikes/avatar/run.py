@@ -137,6 +137,7 @@ def bridge(args, catalog):
         "character_id": args.character,
         "packages": packages,
         "model_order": list(packages),
+        "perception_preview": getattr(args,"perception_preview",False),
         "core_link": bool(args.core_state and args.operation and args.conversation),
     }
     rows, finished = [], threading.Event()
@@ -210,6 +211,13 @@ def bridge(args, catalog):
                 item = json.loads(self.rfile.read(length))
                 if key == "retire_window" and pet:
                     result = catalog.retire_window(epoch, item["generation"])
+                elif key in ("perception_settings","perception_pause") and pet and config["perception_preview"]:
+                    from aetheria_m0.__main__ import request
+                    from aetheria_m0.wire import ProtocolError
+                    try:
+                        result = asyncio.run(request(args.core_state,key))
+                    except (ProtocolError, OSError, TimeoutError, EOFError):
+                        raise Invalid("perception unavailable") from None
                 elif key == "pet_control" and pet:
                     result = pet.poll()
                 elif key in ("intent", "presentation_receipt") and args.core_state:

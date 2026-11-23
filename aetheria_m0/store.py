@@ -9,12 +9,13 @@ from .emotion import Emotion
 from .identity import Identity, LEGACY, Rejected, Scope, new_id, now_ms
 from .memory import Memory
 from .memory_retrieval import KeywordRetrieval, MemoryProjection
+from .perception import PermissionService
 from .persona import Persona
 from .relationship import Relationship
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 6
+VERSION = 7
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -32,6 +33,7 @@ class Store:
             for target in range(version + 1, VERSION + 1):
                 self.migrate(target)
             self.identity = Identity(self.db)
+            self.perception = PermissionService(self.db, self.identity.owner_id)
             self.conversations = Conversations(self.db, self.identity)
             self.memory = Memory(self.db, self.identity)
             self.retrieval = KeywordRetrieval(self.memory)

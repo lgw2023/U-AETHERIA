@@ -1,6 +1,6 @@
 # 文档协同与概念一致性规范
 
-**整理日期：2026-11-21。** 本页统一已有文档的阅读、引用和变更规则，不批准未决产品默认值，不冻结技术契约。当前工程执行范围为 D7 [M2.1 macOS Pet Window](m21-macos-pet-window.md)，基于 [M2.0 Live2D Renderer & Asset Foundation](m20-live2d-renderer.md)。阶段定义见[文档建设路线图](documentation-roadmap.md)。
+**整理日期：2026-11-21。** 本页统一已有文档的阅读、引用和变更规则，不批准未决产品默认值，不冻结技术契约。当前工程执行范围为 D7 [M2.2 macOS Perception L1](m22-macos-perception.md)，基于 [M2.1 桌宠](m21-macos-pet-window.md)。阶段定义见[文档建设路线图](documentation-roadmap.md)。
 
 ## 1. 每类事实只有一个定义入口
 

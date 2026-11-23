@@ -94,6 +94,16 @@
       ],
       "replay_policy": "idempotent",
       "semantics": "Evaluate content against the current distribution channel and policy version; do not return identity documents or age proof."
+    },
+    {
+      "command_type": "permission.local_capture.change",
+      "producer": "Local Settings / Core",
+      "payload_schema_ref": "./command-payloads.schema.json#/$defs/localPerceptionChange",
+      "permissions": [
+        "permission:manage-local-capture"
+      ],
+      "replay_policy": "idempotent",
+      "semantics": "M2.2 preview. Dedicated Host-owned Settings pipe. Core checks category, expected version and request identity. No provider, storage, memory, consent or delivery authority."
     }
   ]
 }

@@ -1,0 +1,173 @@
+{
+  "off-web": {
+    "panel_pt": [
+      186,
+      248
+    ],
+    "visible": {
+      "samples": 20,
+      "seconds": 21.35,
+      "renderer_cpu_median": 39.099999999999994,
+      "renderer_rss_mib_median": 200.609375,
+      "core_cpu_median": 0.1,
+      "core_rss_mib_median": 26.82,
+      "webkit_service_counts": [
+        3
+      ],
+      "helpers_cpu_median": 0.0,
+      "helpers_rss_mib_median": 0.0,
+      "observations_per_second": 0.0,
+      "statuses": {
+        "frontmost_app": "off",
+        "idle_state": "off",
+        "window_metadata": "off",
+        "window_title": "off"
+      },
+      "helper_counts": [
+        0
+      ]
+    },
+    "hidden": {
+      "samples": 20,
+      "seconds": 21.28,
+      "renderer_cpu_median": 0.45,
+      "renderer_rss_mib_median": 206.5859375,
+      "core_cpu_median": 0.0,
+      "core_rss_mib_median": 26.875,
+      "webkit_service_counts": [
+        3
+      ],
+      "helpers_cpu_median": 0.0,
+      "helpers_rss_mib_median": 0.0,
+      "observations_per_second": 0.0,
+      "statuses": {
+        "frontmost_app": "off",
+        "idle_state": "off",
+        "window_metadata": "off",
+        "window_title": "off"
+      },
+      "helper_counts": [
+        0
+      ]
+    },
+    "renderer_kill": {
+      "core_survived": true,
+      "dsh_survived": true,
+      "helpers_unchanged": true
+    }
+  },
+  "on-web": {
+    "panel_pt": [
+      186,
+      248
+    ],
+    "visible": {
+      "samples": 20,
+      "seconds": 21.57,
+      "renderer_cpu_median": 39.550000000000004,
+      "renderer_rss_mib_median": 255.40625,
+      "core_cpu_median": 0.7,
+      "core_rss_mib_median": 22.531,
+      "webkit_service_counts": [
+        3
+      ],
+      "helpers_cpu_median": 0.0,
+      "helpers_rss_mib_median": 43.8665,
+      "observations_per_second": 0.325,
+      "statuses": {
+        "frontmost_app": "active",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "helper_counts": [
+        4
+      ]
+    },
+    "hidden": {
+      "samples": 20,
+      "seconds": 21.63,
+      "renderer_cpu_median": 0.45,
+      "renderer_rss_mib_median": 258.609375,
+      "core_cpu_median": 0.7,
+      "core_rss_mib_median": 22.547,
+      "webkit_service_counts": [
+        3
+      ],
+      "helpers_cpu_median": 0.0,
+      "helpers_rss_mib_median": 44.094,
+      "observations_per_second": 0.277,
+      "statuses": {
+        "frontmost_app": "active",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "helper_counts": [
+        4
+      ]
+    },
+    "renderer_kill": {
+      "core_survived": true,
+      "dsh_survived": true,
+      "helpers_unchanged": true
+    }
+  },
+  "on-metal": {
+    "panel_pt": [
+      186,
+      248
+    ],
+    "visible": {
+      "samples": 20,
+      "seconds": 21.59,
+      "renderer_cpu_median": 9.0,
+      "renderer_rss_mib_median": 104.671875,
+      "core_cpu_median": 0.8500000000000001,
+      "core_rss_mib_median": 22.344,
+      "webkit_service_counts": [
+        0
+      ],
+      "helpers_cpu_median": 0.0,
+      "helpers_rss_mib_median": 43.75,
+      "observations_per_second": 0.278,
+      "statuses": {
+        "frontmost_app": "active",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "helper_counts": [
+        4
+      ]
+    },
+    "hidden": {
+      "samples": 20,
+      "seconds": 21.53,
+      "renderer_cpu_median": 0.35,
+      "renderer_rss_mib_median": 72.5625,
+      "core_cpu_median": 0.7,
+      "core_rss_mib_median": 22.344,
+      "webkit_service_counts": [
+        0
+      ],
+      "helpers_cpu_median": 0.0,
+      "helpers_rss_mib_median": 44.0235,
+      "observations_per_second": 0.279,
+      "statuses": {
+        "frontmost_app": "active",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "helper_counts": [
+        4
+      ]
+    },
+    "renderer_kill": {
+      "core_survived": true,
+      "dsh_survived": true,
+      "helpers_unchanged": true
+    }
+  }
+}

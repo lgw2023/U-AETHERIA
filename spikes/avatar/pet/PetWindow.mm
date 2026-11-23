@@ -229,6 +229,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
         @[ @"退出应用", @"quit" ]
     ];
+    if ([config[@"perception_preview"] boolValue])
+        rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
     for (NSArray *row in rows) {
         NSMenuItem *i = [menu addItemWithTitle:row[0] action:@selector(menuAction:) keyEquivalent:@""];
         i.target = self;
@@ -386,6 +388,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self action:item.representedObject];
 }
 - (void)action:(NSString *)name {
+    if ([name isEqual:@"perception_settings"] || [name isEqual:@"perception_pause"]) {
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{post(name,@{});});
+        return;
+    }
     if ([name isEqual:@"restore"]) {
         [self restoreInteraction:nil];
         return;
@@ -670,6 +676,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                                                 target:self
                                                 action:@selector(openControls:)];
         [stack addArrangedSubview:controls];
+        if ([config[@"perception_preview"] boolValue])
+            [stack addArrangedSubview:[NSButton buttonWithTitle:@"本机感知设置…" target:self action:@selector(perceptionSettings:)]];
         _settings.contentView = stack;
         [_settings center];
     }
@@ -680,7 +688,27 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (void)openControls:(NSButton *)button {
     [_menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, button.bounds.size.height) inView:button];
 }
+- (void)perceptionSettings:(id)sender { [self action:@"perception_settings"]; }
+- (NSString *)perceptionLabel {
+    NSDictionary *summary = _health[@"perception"];
+    if (!summary) return @"连接受限";
+    NSDictionary *states = @{@"active":@"采集中", @"sensitive_context_suppressed":@"敏感范围已抑制",
+        @"permission_denied":@"系统权限拒绝", @"provider_unavailable":@"采集方不可用",
+        @"degraded":@"连接受限", @"starting":@"检查中", @"suspended":@"会话暂停",
+        @"paused":@"已暂停", @"revoked":@"已撤权", @"expired":@"已到期", @"off":@"关闭"};
+    NSMutableArray *parts = [NSMutableArray new];
+    for (NSString *key in @[@"active",@"permission_denied",@"sensitive_context_suppressed",@"provider_unavailable",@"degraded",
+                              @"starting",@"suspended",@"paused",@"revoked",@"expired"])
+        if ([summary.allValues containsObject:key]) [parts addObject:states[key]];
+    return parts.count ? [parts componentsJoinedByString:@" / "] : @"关闭";
+}
 - (void)updateStatus {
+    if ([config[@"perception_preview"] boolValue]) {
+        NSString *label = [self perceptionLabel];
+        _tray.length = NSVariableStatusItemLength;
+        _tray.button.title = [@" 感知·" stringByAppendingString:label];
+        _tray.button.imagePosition = NSImageLeft;
+    }
     if (!_statusText)
         return;
     _statusText.stringValue = [NSString
@@ -690,6 +718,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                              ? @"Web · 静态降级"
                              : (_surface.web ? (_ready ? @"Web · online" : @"Web · loading") : @"Metal"),
                          _avatar, _asset];
+    if ([config[@"perception_preview"] boolValue])
+        _statusText.stringValue=[_statusText.stringValue stringByAppendingFormat:@"\n感知  %@",[self perceptionLabel]];
 }
 - (void)poll:(NSTimer *)timer {
     if (_polling)

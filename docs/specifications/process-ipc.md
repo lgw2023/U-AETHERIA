@@ -153,3 +153,7 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 ## M1.4 私有认知预览
 
 本机 Host 的 `--cognitive-context-preview` 为角色对话使用统一投影，只接受现有 DSH 合成 loopback 配置。当前消息由原 `submit` 发送。`status.context.cognitive_manifest` 在预览派发后返回 ID、版本、用途、接收方、来源和估算，`conversation_history` 可查硬失效后的失败原因。Manifest 留在 Core，公开 Registry 沿用现稿。[组合与复现](../implementation/m14-cognitive-integration.md)
+
+## M2.2 本机 L1 预览
+
+M2.2 Host 按授权启动 Native Helper，并为本机设置建立独立私有管道。采集帧绑定 grant ID、版本、类别和本代租约。CLI 与 Renderer 无采集帧入口。文档命令映射、退出与限长规则见工程报告。 [M2.2 工程记录](../implementation/m22-macos-perception.md)

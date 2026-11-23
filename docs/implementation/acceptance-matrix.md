@@ -310,3 +310,7 @@ AV-01～03、AV-16、AV-27、ID-01 与 PKG-01 已有指定平台的执行结果�
 ### M2.1 macOS Pet Window
 
 AVA-001 的桌面交互、Host 生命周期、双屏 DPI、全屏 Space、首帧失败降级及驻留见 [M2.1 逐项验收](m21-macos-pet-window.md)。主屏真实睡眠恢复已通过，混合 DPI 使用独立 WindowServer 屏。186 × 248 点窗口的 Web、Metal 两小时驻留均已通过，各取得 241 组系统样本，隐藏与恢复时的资源和代次可复核。
+
+## M2.2 本机 L1 预览
+
+PER-001 的 M2.2 验收分别核对 11 项权限、9 项隐私和 10 项稳定性。合成 Core 回归、真实 macOS 测量以及仍待补测的场景单独列证。 [M2.2 工程记录](m22-macos-perception.md)

@@ -45,3 +45,7 @@
 - [权限用户流程](../ui-ux/user-flows/permissions.md)
 - [数据保留策略](../database/retention-policy.md)
 - [遗忘流水线](../backend/memory-pipeline.md)
+
+## M2.2 本机 L1 预览
+
+v7 将本机采集 grant 绑定 Owner、Installation、类别、范围、用途和接收方。Core 先提交撤权版本再使 Helper 租约失效。系统 TCC、产品采集、Provider 披露和用户 Consent 有各自的检查点。 [M2.2 工程记录](../implementation/m22-macos-perception.md)

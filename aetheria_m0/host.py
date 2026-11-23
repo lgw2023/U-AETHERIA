@@ -7,6 +7,7 @@ import signal
 import stat
 import sys
 
+from .perception_host import PerceptionSupervisor
 from .core import diagnostic
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS
@@ -38,6 +39,7 @@ class Host:
         self.proc = None
         self.core_restarts = 0
         self.handlers = set()
+        self.perception = PerceptionSupervisor(config) if getattr(config, "perception_preview", False) else None
 
     async def launch_core(self):
         argv = [sys.executable, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
@@ -50,8 +52,12 @@ class Host:
         hello = await self.core.call("hello", {"version": 1})
         if hello["version"] != 1:
             raise ProtocolError("unsupported_version")
+        if self.perception:
+            await self.perception.attach(self.core)
 
     async def retire_core(self):
+        if self.perception:
+            await self.perception.detach()
         proc, peer = self.proc, self.core
         self.proc = self.core = None
         if proc is None:
@@ -110,8 +116,17 @@ class Host:
             if self.stopping.is_set():
                 await send(writer, {"error": "stopping"})
                 return
+            if method in ("perception_settings", "perception_pause") and self.perception:
+                try:
+                    result = await self.perception.pause() if method == "perception_pause" else await self.perception.open_settings()
+                    await send(writer, {"result": result or {"opened": True}})
+                except (ProtocolError, OSError, TimeoutError, EOFError):
+                    await send(writer, {"error": "unavailable"})
+                return
             if method == "status":
                 host = {"host_pid": os.getpid(), "core_restarts": self.core_restarts}
+                if self.perception:
+                    host["perception_helper_pids"] = self.perception.pids.copy()
                 try:
                     core = await self.core.call("status") if self.core else {}
                 except (EOFError, OSError, ProtocolError):
@@ -168,4 +183,6 @@ class Host:
                     try:
                         await supervisor
                     finally:
+                        if self.perception:
+                            await self.perception.close()
                         path.unlink(missing_ok=True)

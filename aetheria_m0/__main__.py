@@ -32,7 +32,13 @@ def parser():
         start.add_argument("--social-context", action="store_true", help="opt in to local Relationship and Emotion test projection")
         start.add_argument("--emotion-test-windows", action="store_true", help="enable the M1.3 emotion validation strategies")
         start.add_argument("--cognitive-context-preview", action="store_true", help="compose a scoped context for the synthetic loopback DSH route")
+        start.add_argument("--perception-preview", action="store_true", help="local L1 experiment (requires individual grants in Settings)")
+        start.add_argument("--perception-interval", type=int, default=5, help="preview sampling interval in seconds")
+        start.add_argument("--perception-idle", type=int, default=30, help="preview idle threshold in seconds")
+        start.add_argument("--perception-ttl", type=int, default=15000, help="preview observation lifetime in milliseconds")
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
+    commands.add_parser("perception-settings")
+    commands.add_parser("perception-pause")
     commands.add_parser("status")
     commands.add_parser("stop")
     submit = commands.add_parser("submit")
@@ -123,6 +129,12 @@ async def main(config):
             config.dsh = config.dsh.expanduser().resolve(strict=True)
             args.extend(["--node", str(config.node), "--dsh", str(config.dsh),
                          "--provider-port", str(config.provider_port)])
+        if config.perception_preview:
+            if not (1 <= config.perception_interval <= 120 and 1 <= config.perception_idle <= 3600 and
+                    2*config.perception_interval*1000 <= config.perception_ttl <= 300000):
+                raise ProtocolError("invalid_request")
+            args.extend(["--perception-preview","--perception-interval",str(config.perception_interval),
+                         "--perception-idle",str(config.perception_idle),"--perception-ttl",str(config.perception_ttl)])
         if config.persona_context:
             args.append("--persona-context")
         if config.social_context:

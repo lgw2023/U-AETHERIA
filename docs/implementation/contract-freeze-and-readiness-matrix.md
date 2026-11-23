@@ -112,3 +112,7 @@ Use [Open Decisions](open-decisions.md) as the sole decision backlog, with stabl
 ### M2.1 工程验证
 
 MOD-13、MOD-16、MOD-18 的本机窗口、独立表现进程和 Core 回执已有可复现入口。窗口阈值、首帧期限、恢复按键与后端属于工程候选，正式契约及发行仍待 OD-010、011、012、014、027。[窗口验收与证据](m21-macos-pet-window.md)
+
+## M2.2 本机 L1 预览
+
+本机采集、暂停、撤权和拒绝迟到样本进入 D7 工程验证。本轮的原生接口、采样值和授权呈现属于 Proposed。 [M2.2 工程记录](m22-macos-perception.md)

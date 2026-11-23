@@ -36,3 +36,7 @@ Not Authorized、Active、Paused、Provider Unavailable、Sensitive Context Supp
 ## 场景规格
 
 典型使用场景、L1/L2/L3 解释和反模式见 [Perception Scenarios](../perception-scenarios.md)；Observation 生命周期见 [Observation Domain & Lifecycle](../../backend/observation-domain-and-lifecycle.md)。
+
+## M2.2 本机 L1 预览
+
+桌宠本机预览允许单独授权前台应用、空闲状态、指定窗口元数据和标题。设置显示当前状态、最近的临时观察、接收方、暂停与撤权入口。没有采集权时手动聊天继续工作。 [M2.2 工程记录](../../implementation/m22-macos-perception.md)

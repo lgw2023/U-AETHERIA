@@ -1,0 +1,62 @@
+// A test-owned, text-free document window. Its receipt timestamps only its own
+// activation.
+#import <AppKit/AppKit.h>
+@interface Fixture : NSObject <NSApplicationDelegate>
+@end
+@implementation Fixture {
+  NSWindow *_window;
+}
+- (void)receipt:(NSString *)kind {
+  printf("{\"event\":\"%s\",\"wall_ms\":%.0f}\n", kind.UTF8String,
+         NSDate.date.timeIntervalSince1970 * 1000);
+  fflush(stdout);
+}
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+  _window = [[NSWindow alloc]
+      initWithContentRect:NSMakeRect(80, 80, 330, 120)
+                styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                  backing:NSBackingStoreBuffered
+                    defer:NO];
+  _window.title = @"合成窗口 · L1";
+  [_window setAccessibilityIdentifier:@"fixture-main"];
+  NSButton *button = [NSButton buttonWithTitle:@"记录本次输入时间"
+                                        target:self
+                                        action:@selector(mark:)];
+  button.identifier = @"fixture-button";
+  _window.contentView = button;
+  [_window makeFirstResponder:button];
+  [_window makeKeyAndOrderFront:nil];
+  printf("{\"event\":\"ready\",\"window\":%ld}\n", (long)_window.windowNumber);
+  fflush(stdout);
+  dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    char buffer[64];
+    while (fgets(buffer, sizeof(buffer), stdin)) {
+      if (!strcmp(buffer, "activate\n"))
+        dispatch_async(dispatch_get_main_queue(), ^{
+          [_window makeKeyAndOrderFront:nil];
+          [NSApp activateIgnoringOtherApps:YES];
+        });
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [NSApp terminate:nil];
+    });
+  });
+}
+- (void)applicationDidBecomeActive:(NSNotification *)n {
+  [self receipt:@"activated"];
+}
+- (void)mark:(id)sender {
+  [self receipt:@"user_input"];
+}
+@end
+int main(void) {
+  @autoreleasepool {
+    NSApplication *app = NSApplication.sharedApplication;
+    [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+    Fixture *f = [Fixture new];
+    app.delegate = f;
+    [app run];
+    (void)f;
+    return 0;
+  }
+}

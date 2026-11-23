@@ -33,3 +33,7 @@ Loading、Ready、Provider Unconfigured、Permission Denied、Revoked、Host Deg
 ## 6. 验收
 
 每个用途单独授权、撤回和展示接收方；L1/L2 权限明确区分；Provider 切换触发数据接收方披露；撤销配对与清理缓存分开说明；关闭主动行为后不产生新投递；Voice Provider 未配置时不显示可用语音能力。
+
+## M2.2 本机 L1 预览
+
+本机感知窗口逐项展示授权、系统拒绝、敏感抑制、暂停和撤权。可查看四条最近观察，添加或移除应用排除项及指定窗口允许项。查看设置不创建 grant。 [M2.2 工程记录](../../implementation/m22-macos-perception.md)

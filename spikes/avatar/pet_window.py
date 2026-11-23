@@ -69,6 +69,7 @@ class Runtime:
             except (OSError, ProtocolError, TimeoutError, EOFError):
                 pass
         return {
+            **({"perception": info["perception"]} if getattr(self.args, "perception_preview", False) and "perception" in info else {}),
             "host": "online" if info.get("host_pid") else "unavailable",
             "core": "online" if info.get("core_pid") else "unavailable",
             **{
@@ -154,6 +155,8 @@ def owned_host(args):
             "--adapter",
             args.start_host,
         ]
+        if getattr(args, "perception_preview", False):
+            cmd.append("--perception-preview")
         if args.start_host == "dsh":
             if not all((args.node, args.dsh, args.provider_port)):
                 raise ValueError("DSH requires --node, --dsh and --provider-port")
@@ -223,12 +226,15 @@ def parser():
     p.add_argument(
         "--chat-app", type=Path, help="explicit installed macOS chat application"
     )
+    p.add_argument("--perception-preview", action="store_true", help="show local L1 controls; requires individual grants")
     p.add_argument("--trace", type=Path)
     p.add_argument("--sample-interval", type=float, default=30)
     return p
 
 
 def main(args):
+    if args.perception_preview and not args.core_state:
+        raise ValueError("--perception-preview requires a private --core-state")
     if (
         bool(args.operation) != bool(args.conversation)
         or args.operation
