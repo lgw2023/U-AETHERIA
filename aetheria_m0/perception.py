@@ -507,6 +507,8 @@ def command(service, method, r):
             request_id=r.get("request_id"),
         )
     if method == "_perception_rule":
+        if "remove" in r and type(r["remove"]) is not bool:
+            raise Rejected("invalid_request")
         return service.rule(
             r["rule"],
             r["bundle_id"],

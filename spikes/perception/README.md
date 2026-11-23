@@ -45,3 +45,11 @@ python3.12 -B spikes/perception/pet_cost.py --core-state "$ROOT/core" --backend 
 真实睡眠和快速用户切换可在有效授权下运行 `lifecycle.py sleep`、`lifecycle.py session`，分别传入 `--state`、`--output`。采样启动后执行对应系统操作并返回原会话。有效 grant 应取得新租约。如果授权在睡眠期间到期，使用 `expired_wake.py --state ... --output ...` 核对内核睡眠、powerd 完整唤醒、各 grant 到期时间与已退出的 Helper。解锁前可有多次 DarkWake。
 
 `scoped_trial.py` 与 `macos_trial.py` 使用相同参数，使用已停止 Host 的同一个私有状态目录。先由操作者允许合成窗口并逐项授权，再验证受限元数据、标题、空闲状态、前台应用退出，以及用户撤权后重送的单个真实合成窗口回调。测试管道只允许重送已撤权且来源为专用合成夹具的样本。
+
+四项授权仍有效且桌面处于解锁状态时，可在同一隔离安装运行合成应用排除对照。测试先核对夹具窗口的四个有效状态，再在原生设置临时排除该夹具，结束时恢复原规则。第二个合成进程主动报告自己的 Bundle ID 是否为空，试验只保存布尔值及各类别状态。若安装中已经有该夹具的排除规则，命令会退出并保留用户选择。
+
+```sh
+python3.12 -B spikes/perception/filter_trial.py --state "$OUT/core" --output "$OUT/filters.json"
+```
+
+全部类别都处于 off 或 revoked 时，为上述命令添加 `--settings-only` 可单测原生设置的规则增删。这个入口保持四项授权的原状态，检查采集进程数始终为零。

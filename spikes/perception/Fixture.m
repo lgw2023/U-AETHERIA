@@ -68,7 +68,10 @@
   });
 }
 - (void)applicationDidBecomeActive:(NSNotification *)n {
-  [self receipt:@"activated"];
+  printf("{\"event\":\"activated\",\"wall_ms\":%.0f,\"bundle_known\":%s}\n",
+         NSDate.date.timeIntervalSince1970 * 1000,
+         NSBundle.mainBundle.bundleIdentifier.length ? "true" : "false");
+  fflush(stdout);
 }
 - (void)mark:(id)sender {
   [self receipt:@"user_input"];

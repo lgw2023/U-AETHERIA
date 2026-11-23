@@ -238,7 +238,7 @@ static void request(NSDictionary *value) {
     @"rule" : b.tag < 2 ? @"exclude" : @"window_allow",
     @"bundle_id" : _bundle.stringValue,
     @"window_identifier" : b.tag < 2 ? @"" : _identifier.stringValue,
-    @"remove" : @(b.tag % 2 == 1)
+    @"remove" : b.tag % 2 == 1 ? @YES : @NO
   });
 }
 @end

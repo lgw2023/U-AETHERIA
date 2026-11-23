@@ -436,3 +436,18 @@ class PermissionTests(unittest.TestCase):
                 self.assertNotEqual(old["lease"], fresh["lease"])
                 self.assertTrue(s.consume(fresh, frame)["accepted"])
                 self.assertEqual(s.consume(old, frame)["reason"], "invalid_grant")
+
+    def test_rule_removal_uses_an_explicit_json_boolean(self):
+        from aetheria_m0.identity import Rejected
+        from aetheria_m0.perception import command
+
+        service = self.store.perception
+        rule = {"rule": "exclude", "bundle_id": "org.example.fixture"}
+        command(service, "_perception_rule", {**rule, "remove": False})
+        with self.assertRaises(Rejected):
+            command(service, "_perception_rule", {**rule, "remove": 1})
+        self.assertEqual(len(service.rules()), 1)
+        self.assertTrue(
+            command(service, "_perception_rule", {**rule, "remove": True})["changed"]
+        )
+        self.assertEqual(service.rules(), [])
