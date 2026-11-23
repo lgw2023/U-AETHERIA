@@ -87,3 +87,14 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 - 权限撤回时，停止 provider、取消队列、递增权限版本，旧结果不得写入记忆或进入 DSH 上下文。
 - Asset Manager 对导入包做路径、大小、哈希、格式、许可和内容标签校验；资源激活必须等待渲染器首帧/兼容性回执。
 - 安装、禁用和卸载操作都必须可查询；Unknown 状态先对账，不自动重复产生外部副作用。
+
+## M1.0 本机角色与对话命令
+
+验证入口为同一状态目录内的私有 Unix socket 和 Host→Core stdio NDJSON。Host 过滤方法和字段，Core 根据状态目录解析本机 Owner 并执行所有读写。命令沿用 `{method, ...fields}` 请求与 `{result}` 或 `{error}` 回执。当前报文保留 128 KiB 帧上限。
+
+- `owner` 返回本机 Owner/Actor。角色创建用 `profile`，读取/复制用 `character_id`，复制可带 `display_name`。编辑用 `profile` 和 `expected_version`，归档和恢复也带该版本。冲突返回 `version_conflict`。
+- `conversation_create` 带 `character_id`，继续、归档和历史带 `character_id` 与 `conversation_id`。历史接受 `limit`（1–20）和上一页的 `cursor`，返回 `items` 和 `next_cursor`。错误作用域返回 `not_found`，错游标返回 `invalid_cursor`。
+- 带角色的 `submit`、`get`、`cancel` 和 `events` 都要求 `character_id`、`conversation_id` 和 `operation`。提交还带 `text`，可选 `interrupt`。重复 ID 需匹配原输入、作用域、插话标志，差异返回 `id_conflict`。归档阻止新提交并返回 `archived`。取消响应 `accepted`，真实终态仍由 `get` 查询。
+- `events` 仍用 `generation` 和 `after` 读取瞬态片段。正式历史同时给出提交序号、产品 Turn/Message ID 及可用的经历来源 ID。没有角色或对话的 M0 命令只读取或操作未分配范围。
+
+该入口供本机验证。公开命令登记、设备身份、对话生命周期和回执映射留待 OD-021 等评审。[接口操作矩阵](../api/operation-idempotency-pagination-matrix.md#7-m10-本机操作证据)

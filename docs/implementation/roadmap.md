@@ -42,6 +42,14 @@ macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以�
 
 先落实P0所需Identity、Conversation、Memory和上下文边界。Personality、Relationship、Emotion、Goal、Commitment按Catalog和OD-001/005批准的范围分批加入；模块在架构上存在不代表全部进入P0。先文字交互和模拟事件，再接真实DSH。
 
+### M1.0 身份与对话 Core
+
+交付本机角色生命周期、角色与对话隔离、回合控制和经历来源。v3 原地迁移保留未分配历史，真实 DSH 按角色 Context 快照重建。[M1.0 初验](m10-identity-conversation.md)
+
+### M1.1 Memory Pipeline
+
+先基于已验证经历来源实现候选、证据和审查。默认自动晋升与保留规则分别以 OD-002 和 OD-027 的决议为准。
+
 ## M2：macOS 桌面表现与感知
 
 Live2D Renderer、语义动作、衣装资源管理、macOS 前台/窗口感知、权限撤回和主动行为。Voice Provider 属 VOI-001（P1 Proposed），获批后单列交付，不阻断P0文字/视觉闭环。

@@ -50,6 +50,8 @@ Experience 至少表达：
 
 Experience 记录“发生了什么”；Memory 是从一个或多个 Experience 提炼的认知。已提交的角色发言可以作为“角色表达过该内容”的经历，但发言中的模型猜测不是外部事实证据。消息已提交、用户已看到和双方达成约定分别记录；不得把自身生成内容循环当成新的独立证据。
 
+M1.0 的 `experience_sources` 已覆盖用户发言、已提交角色发言和有持久回执的受控交互，保存稳定来源与发言者或执行者。未解析的发言主题留空，Core 以角色作用域组装和查阅；跨重启保留原始 ID。事实提取、候选评审与晋升在 M1.1 分别实施。[经历来源实测](../implementation/m10-identity-conversation.md#经历来源和上下文)
+
 ## 5. Evidence 结构
 
 EvidenceRef 至少包含 evidence_id、source_event_id、source_type、source_locator、actor/subject、observed_at、received_at、scope、permission_version、content_hash（适用时）、visibility_status。

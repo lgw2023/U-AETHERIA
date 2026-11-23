@@ -38,6 +38,8 @@ Loading、Accepted、Streaming、Tool Running、Completed、Interrupted、Failed
 
 M0.1 已验证 macOS Core 重建近期对话：新 DSH Session 可引用已提交的早期消息。取消、失败和 Unknown 保留各自状态，裁剪后的较早记录仍保存在 Core。[M0.1 初验](../../implementation/m01-conversation-history.md)
 
+M1.0 已验证同名角色分别沿原对话进行文字交流，并可通过本机命令分页访问已提交历史。作用域和历史来源都由 Core 持久化，M0 未分配资料独立保留。公开历史分页和恢复接口仍由 OD-021 评审。[M1.0 初验](../../implementation/m10-identity-conversation.md)
+
 历史浏览以稳定排序和绑定过滤条件的游标加载正式记录。搜索结果按消息 ID 跳转原文，返回结果时恢复阅读位置。仍在授权有效期内的附件可供追问。媒体过期后只展示可获准的附件类型或数量凭据，凭据记录附加行为，缺少来源时显示状态未知。删除消息时关联凭据随来源清理。
 
 | 用户操作 | 结果 |

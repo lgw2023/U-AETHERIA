@@ -11,6 +11,7 @@ import tempfile
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.history import encode
+from aetheria_m0.store import VERSION
 from m0.tests.integration import check, eventually, first_delta, gone, host, ready, state, submit
 from m0.tests.provider import provider
 from m0.tests.test_history import create_v1
@@ -169,7 +170,7 @@ async def rebuild_migrated_v1(root, config):
     inode = path.stat().st_ino
     with provider() as endpoint:
         async with host(root, endpoint, config) as (_, initial):
-            check(initial["schema"] == 2 and path.stat().st_ino == inode, "real startup changed DB identity")
+            check(initial["schema"] == VERSION and path.stat().st_ino == inode, "real startup changed DB identity")
             await state(root, "later", "completed")
             await recall(root, endpoint, "v1", (marker,))
             prior = await request(root, "get", operation="previous")

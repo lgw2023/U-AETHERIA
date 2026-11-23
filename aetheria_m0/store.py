@@ -3,13 +3,12 @@ import json
 from pathlib import Path
 import sqlite3
 
-VERSION = 2
+from .conversation import Conversations
+from .identity import Identity, LEGACY, Rejected, Scope, new_id, now_ms
+
+VERSION = 3
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
-
-
-class Rejected(Exception):
-    pass
 
 
 class Store:
@@ -24,6 +23,8 @@ class Store:
         try:
             for target in range(version + 1, VERSION + 1):
                 self.migrate(target)
+            self.identity = Identity(self.db)
+            self.conversations = Conversations(self.db, self.identity)
         except Exception:
             self.db.close()
             raise
@@ -40,31 +41,63 @@ class Store:
         self.db.close()
 
     def record(self, op, key, kind, source, *, session=None, native_id=None, native_seq=None,
-               content=None, state=None):
-        self.db.execute("""
+               content=None, state=None, occurred_at=None):
+        inserted = self.db.execute("""
             INSERT INTO conversation_history(operation,entry_key,kind,source,native_session,native_id,
                                              native_seq,content,state)
             VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(operation,entry_key) DO NOTHING
         """, (op, key, kind, source, session, native_id, native_seq, content, state))
+        if inserted.rowcount and kind in {"user", "assistant", "tool_result"}:
+            self.conversations.record_experience(op, inserted.lastrowid, kind, occurred_at)
 
-    def submit(self, operation, content, fault=None):
+    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False):
         point = fault["point"] if fault else None
         call = fault["callId"] if fault else None
         with self.db:
-            row = self.db.execute("SELECT input,fixture_point,fixture_call FROM operations WHERE id=?",
-                                  (operation,)).fetchone()
+            row = self.db.execute("""
+                SELECT o.input,o.fixture_point,o.fixture_call,t.owner_id,t.character_id,t.conversation_id,
+                       coalesce(t.interrupt,0)
+                FROM operations o LEFT JOIN conversation_turns t ON t.operation=o.id WHERE o.id=?
+            """, (operation,)).fetchone()
             if row:
-                if tuple(row) != (content, point, call):
+                if tuple(row) != (content, point, call, *scope, interrupt):
                     raise Rejected("id_conflict")
-                return
+                return False
+            if not self.conversations.active(scope):
+                raise Rejected("archived")
             if self.queued() >= QUEUE_LIMIT:
                 raise Rejected("queue_full")
             self.db.execute("INSERT INTO operations VALUES (?,?,?,?)", (operation, content, point, call))
+            if scope != LEGACY:
+                self.db.execute("""
+                    INSERT INTO conversation_turns(id,operation,owner_id,character_id,conversation_id,interrupt)
+                    VALUES (?,?,?,?,?,?)
+                """, (new_id(), operation, *scope, interrupt))
             self.db.execute("INSERT INTO queue(operation) VALUES (?)", (operation,))
             self.record(operation, "user", "user", "core", content=content)
+            return True
 
     def queued(self):
         return self.db.execute("SELECT count(*) FROM queue").fetchone()[0]
+
+    def next_scope(self):
+        row = self.db.execute("""
+            SELECT t.owner_id,t.character_id,t.conversation_id FROM queue q
+            LEFT JOIN conversation_turns t ON t.operation=q.operation ORDER BY q.position LIMIT 1
+        """).fetchone()
+        return Scope(*row) if row is not None else None
+
+    def withdraw_queued(self, owner, character, conversation=None):
+        # Lifecycle callers wrap this in the same transaction as the archive.
+        rows = self.db.execute("""
+            SELECT q.operation FROM queue q JOIN conversation_turns t ON t.operation=q.operation
+            WHERE t.owner_id=? AND t.character_id=? AND (? IS NULL OR t.conversation_id=?)
+            ORDER BY q.position
+        """, (owner, character, conversation, conversation)).fetchall()
+        for (op,) in rows:
+            self.db.execute("UPDATE conversation_turns SET withdrawn_at=? WHERE operation=?", (now_ms(), op))
+            self.db.execute("DELETE FROM queue WHERE operation=?", (op,))
+            self.record(op, "terminal:cancelled", "terminal", "core", state="cancelled", content="archived")
 
     def claim(self, session):
         with self.db:
@@ -73,6 +106,7 @@ class Store:
                 JOIN operations o ON o.id=q.operation ORDER BY q.position LIMIT 1
             """).fetchone()
             if row:
+                self.db.execute("UPDATE conversation_turns SET context_session=? WHERE operation=?", (session, row["id"]))
                 self.db.execute("INSERT INTO turns(operation,session,state) VALUES (?,?,'dispatching')",
                                 (row["id"], session))
                 self.db.execute("DELETE FROM queue WHERE operation=?", (row["id"],))
@@ -136,12 +170,14 @@ class Store:
             if updated:
                 self.record(op, "tool_result:" + call, "tool_result", "dsh_session_log",
                             session=self.native_turn(op)["session"], native_id=call, native_seq=seq,
-                            state=result, content=proof.get("result"))
+                            state=result, content=proof.get("result"), occurred_at=proof.get("occurredAt"))
 
-    def record_context(self, session, metadata):
+    def record_context(self, session, metadata, scope=LEGACY):
         with self.db:
             self.db.execute("INSERT INTO context_builds VALUES (?,?)",
                             (session, json.dumps(metadata, ensure_ascii=True, sort_keys=True)))
+            if scope != LEGACY:
+                self.db.execute("INSERT INTO conversation_contexts VALUES (?,?,?,?)", (session, *scope))
 
     def tool_requested(self, op, call):
         text = self.db.execute("SELECT input FROM operations WHERE id=?", (op,)).fetchone()[0]
@@ -168,7 +204,8 @@ class Store:
                 for message in messages:
                     self.record(op, "assistant:" + message["messageId"], "assistant", source,
                                 session=turn["session"], native_id=message["messageId"],
-                                native_seq=message.get("eventSeq"), content=message["text"])
+                                native_seq=message.get("eventSeq"), content=message["text"],
+                                occurred_at=message.get("occurredAt"))
                 self.db.execute("INSERT INTO messages VALUES (?,?)", (op, "\n".join(m["text"] for m in messages)))
             self.record(op, "terminal:" + state, "terminal", source, session=turn["session"],
                         native_id=turn["message"], native_seq=native_seq, state=state, content=cause)
@@ -192,10 +229,11 @@ class Store:
 
     def get(self, op):
         row = self.db.execute("""
-            SELECT o.id,coalesce(t.state,'queued') AS turn_state,t.session,t.message,t.number AS turn,t.attempt,
-                   m.text AS response
+            SELECT o.id,t.state,t.session,t.message,t.number AS turn,t.attempt,m.text AS response,
+                   q.id AS turn_id,q.owner_id,q.character_id,q.conversation_id,q.withdrawn_at
             FROM operations o LEFT JOIN turns t ON t.operation=o.id
-            LEFT JOIN messages m ON m.operation=o.id WHERE o.id=?
+            LEFT JOIN messages m ON m.operation=o.id LEFT JOIN conversation_turns q ON q.operation=o.id
+            WHERE o.id=?
         """, (op,)).fetchone()
         if not row:
             return None
@@ -204,23 +242,31 @@ class Store:
         effect_state = None if not tools else (
             "succeeded" if all(call["effect_state"] == "succeeded" for call in tools) else "unknown"
         )
-        return {**dict(row), "tools": tools, "call_id": single.get("call_id"),
+        view = dict(row)
+        view["turn_state"] = view.pop("state") or ("cancelled" if view["withdrawn_at"] else "queued")
+        del view["withdrawn_at"]
+        if view["turn_id"] is None:
+            view["ownership"] = "legacy/unassigned"
+            for key in ("turn_id", *Scope._fields):
+                del view[key]
+        return {**view, "tools": tools, "call_id": single.get("call_id"),
                 "effect_state": effect_state, "evidence_seq": single.get("evidence_seq")}
 
-    def reconciliation_targets(self):
+    def reconciliation_targets(self, session=None):
         # Materialize identities only; reconciliation awaits the adapter and
         # Core may accept queued input on the same SQLite connection meanwhile.
-        return self.db.execute("""
+        session_predicate = "t.session=? AND" if session is not None else ""
+        return self.db.execute(f"""
             SELECT t.operation,t.session,t.message,t.number AS turn,t.state
             FROM turns t
-            WHERE t.message IS NOT NULL AND (
+            WHERE {session_predicate} t.message IS NOT NULL AND (
                 t.state='unknown' OR EXISTS (
                     SELECT 1 FROM tool_executions x
                     WHERE x.operation=t.operation AND x.result_state IS NULL
                 )
             )
             ORDER BY t.session,t.operation
-        """).fetchall()
+        """, (session,) if session is not None else ()).fetchall()
 
     def by_message(self, session, message):
         row = self.db.execute("SELECT operation FROM turns WHERE session=? AND message=?", (session, message)).fetchone()

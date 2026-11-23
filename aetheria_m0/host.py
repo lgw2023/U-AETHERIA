@@ -8,7 +8,7 @@ import stat
 import sys
 
 from .core import diagnostic
-from .wire import FRAME, IO_TIMEOUT, Peer, ProtocolError, receive, send
+from .wire import DOMAIN_COMMANDS, FRAME, IO_TIMEOUT, Peer, ProtocolError, receive, send
 
 SOCKET = "host.sock"
 CLIENT_LIMIT = 12
@@ -115,14 +115,16 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if method not in ("submit", "get", "cancel", "events"):
+            if not isinstance(method, str) or method not in DOMAIN_COMMANDS | {"submit", "get", "cancel", "events"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
                 await send(writer, {"error": "unavailable"})
                 return
             # The CLI cannot inject a request ID, shutdown, or a Core method.
-            fields = {key: request[key] for key in ("operation", "text", "after", "generation", "fault")
+            fields = {key: request[key] for key in ("operation", "text", "after", "generation", "fault",
+                      "character_id", "conversation_id", "profile", "expected_version", "display_name",
+                      "cursor", "limit", "interrupt")
                       if key in request}
             try:
                 result = await self.core.call(method, fields)

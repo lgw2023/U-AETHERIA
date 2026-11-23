@@ -98,6 +98,19 @@
 
 [M0.2 验收报告](m02-context-reconciliation.md)
 
+## M1.0 身份与对话 Core 实测
+
+| 场景 | 验收证据 |
+|---|---|
+| 同名角色、复制新 ID、资料更新和归档恢复保持原身份 | Core 单测与 macOS 本机命令 |
+| 两个角色多轮对话，同角色第二个对话隔离 | macOS 真实 DSH，合成 Provider 检查实际收到的上下文 |
+| DSH、Core、Host 分别强杀，角色、经历、顺序和权限版本正确 | macOS 真进程、持久来源分页、同历史 Context Hash |
+| 瞬态/提交分离、插话、取消和队列归档、重复 operation | macOS 真进程和 Linux 夹具 |
+| v2→v3 原位保留与失败回滚，未分配记录不进入新角色投影 | SQLite 逐表对比、外键负向、macOS 迁移 |
+| 角色、Actor、Subject 和对话边界，持久工具结果独立 | 跨角色负向、macOS 已验证回执与经历来源 |
+
+[M1.0 实测与复现](m10-identity-conversation.md)
+
 ## 数据库关系与幂等验收
 
 | ID | 场景 | 预期 | 证据 |

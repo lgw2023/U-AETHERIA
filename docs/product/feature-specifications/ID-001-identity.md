@@ -37,6 +37,8 @@ Core Identity Service 是 Character/Actor 的唯一写入者。稳定键为 owne
 - 事件：identity.character.created、identity.character.updated。
 - 复制、归档/恢复尚未在 OpenAPI/Command Registry 中定义；产品流程保留，接口与回执属于明确待补项，不得假定已有公共端点或 IPC 命令。
 
+M1.0 的角色创建、编辑、基础资料复制、归档和恢复可通过本机验证 CLI 执行。角色资料和权限有版本记录，角色身份可跨 DSH Session 和 Host 重启恢复。[本机运行与接口范围](../../implementation/m10-identity-conversation.md)
+
 ## 6. 状态
 
 Draft、Active、Archived、Restoring、Conflict、Unavailable。归档不是删除；删除/导出按数据生命周期策略单独处理。离线修改只保留 pending_local 草稿。

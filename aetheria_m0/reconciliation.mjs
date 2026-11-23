@@ -16,9 +16,9 @@ export function hasReceipt(events, { messageId, turn, callId }) {
     && event.data.message.source?.kind === 'tool' && event.data.message.source.callId === callId)
 }
 
-export function assistantMessage(message, eventSeq) {
+export function assistantMessage(message, eventSeq, occurredAt) {
   return {
-    messageId: message.id, eventSeq,
+    messageId: message.id, eventSeq, ...(Number.isSafeInteger(occurredAt) ? { occurredAt } : {}),
     text: message.content.filter(block => block.type === 'text').map(block => block.text).join(''),
   }
 }
@@ -62,7 +62,8 @@ export async function readHistory(storage, sessionId, { checkPresence = false } 
 
 export function receiptProof(event, managed = true) {
   if (!event) return { state: 'unknown' }
-  const proof = { eventSeq: event.seq, source: 'dsh-session-log' }
+  const proof = { eventSeq: event.seq, source: 'dsh-session-log',
+    ...(event.time > 0 && Number.isSafeInteger(event.time) ? { occurredAt: event.time } : {}) }
   if (event.data.error || event.data.message.isError === true) {
     return managed ? { ...proof, state: 'unknown', outcome: 'failed',
       result: event.data.error?.code ?? 'tool_error' } : { state: 'unknown' }
@@ -137,6 +138,6 @@ export function lookup(index, target) {
     ...base, state: 'known', kind: end.data.reason.kind, cause: end.data.reason.reason?.kind ?? null,
     eventSeq: end.seq,
     messages: end.data.reason.kind === 'completed'
-      ? entry.messages.map(event => assistantMessage(event.data.message, event.seq)) : [],
+      ? entry.messages.map(event => assistantMessage(event.data.message, event.seq, event.time)) : [],
   }
 }

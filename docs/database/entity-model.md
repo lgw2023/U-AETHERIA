@@ -62,3 +62,7 @@ SourceEvent 1 ── N DerivedCandidate
 ```
 
 关系维度、交互主体和 scope 是复合业务键的一部分。Owner/Character/Actor 的归属必须由复合外键或等价事务约束证明。群体经历不意味着每个参与者共享全部私密细节。
+
+## M1.0 运行库映射
+
+SQLite v3 中，`owners`、`characters`、`character_profiles` 和 `actors` 保存稳定身份与资料。 `conversations` 绑定 Owner/Character，`conversation_turns` 把产品 Turn 固定到作用域、Operation 和对应 Context。v2 原生回合与完整历史继续保存，新增 Message ID 及其来源通过 `experience_sources` 与历史关联。记录权威发言和验证结果时，Actor 表示发言或执行者，Subject 保留已解析主体，未解析主题为空。旧行缺少新增归属关系并保留为 `legacy/unassigned`。[运行库迁移](../../aetheria_m0/migrations/003.sql)

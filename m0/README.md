@@ -48,7 +48,7 @@ python3 -B -m m0.tests.integration \
 
 ## M0.1 历史重建
 
-旧 M0 状态目录启动时原地升级至 SQLite v2。新 DSH Session 恢复近期已保存历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、角色投影、多工具和独立终态。
+M0.1 引入了 SQLite v2 原地升级。当前 Core 在同一迁移链中继续升级至 v3。新 DSH Session 恢复近期已保存历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、消息角色投影、多工具和独立终态。
 
 ```sh
 python3 -B -m unittest discover -s m0/tests -v
@@ -58,7 +58,7 @@ python3 -B -m m0.tests.context_integration \
 python3 -B -m m0.tests.history_benchmark
 ```
 
-第二条在 macOS 上以锁定的真实 DSH 和合成 Provider 强杀测试进程，并验证重建。第三条使用实际 v2 Schema 测量 50,000 个合成回合。M0 原有真实 DSH 回归仍可独立运行。[M0.1 合同与初验](../docs/implementation/m01-conversation-history.md)。
+第二条在 macOS 上以锁定的真实 DSH 和合成 Provider 强杀测试进程，并验证重建。第三条用运行时 Schema 测量 50,000 个合成回合。M0 原有真实 DSH 回归仍可独立运行。[M0.1 合同与初验](../docs/implementation/m01-conversation-history.md)。
 
 ## M0.2 按 Session 冷读与预算校准
 
@@ -85,3 +85,30 @@ curl --fail --location --output "$token_dir/tokenizer.json" \
 ```
 
 [M0.2 报告与基准结果](../docs/implementation/m02-context-reconciliation.md)
+
+## M1.0 角色文字对话
+
+沿用顶部的 Host 和合成 Provider 启动方式。也可用 `--adapter mock` 启动本机夹具。运行时仅在私有 Unix socket 上接受命令。下面的 `CHARACTER` 和 `CONVERSATION` 分别取创建命令输出的 ID。
+
+```sh
+aeth() { python3 -B -m aetheria_m0 --state /tmp/aeth-m0-demo "$@"; }
+aeth character-create '青岚' --description '合成角色卡'
+aeth character-list
+aeth conversation-create "$CHARACTER"
+aeth submit --character "$CHARACTER" --conversation "$CONVERSATION" --id demo-m1 '你好'
+aeth watch --character "$CHARACTER" --conversation "$CONVERSATION" demo-m1
+aeth conversation-history "$CHARACTER" "$CONVERSATION" --limit 10
+```
+
+历史可把返回的 `next_cursor` JSON 对象原样传给 `--cursor`。继续原对话使用 `conversation-resume CHARACTER CONVERSATION`。同对话可用 `submit --interrupt` 停止正在生成的回合并提交新输入，或用 `cancel --character … --conversation … OPERATION` 定向取消。角色编辑、归档、恢复使用查询得到的 `--expected-version`。复制只包含基础资料。
+
+当前运行时启动时原地升级 SQLite 至 v3。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。
+
+```sh
+python3 -B -m unittest discover -s m0/tests -v
+python3 -B -m m0.tests.identity_integration \
+  --node "$(command -v node)" \
+  --dsh m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
+```
+
+第二条在 macOS 运行真实进程故障和迁移回归，先按顶部命令安装锁定的 DSH。报告、原始证据和仍待评审的接口见 [M1.0 初验](../docs/implementation/m10-identity-conversation.md)。
