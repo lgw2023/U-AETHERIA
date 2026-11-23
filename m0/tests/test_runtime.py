@@ -51,7 +51,7 @@ class StoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "test.sqlite"
             db = sqlite3.connect(path)
-            db.execute("PRAGMA user_version=2")
+            db.execute("PRAGMA user_version=3")
             db.close()
             with self.assertRaisesRegex(Rejected, "unsupported_version"):
                 Store(path)

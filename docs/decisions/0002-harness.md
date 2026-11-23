@@ -34,6 +34,8 @@ U-AETHERIA 的完整体验以 DeepSeek Harness（DSH）可用为前提。用户�
 
 M0 由 Core 自动驱动一个运行 session，锁定 DSH CLI 和 npm 依赖。发生中断时冷查旧会话的持久状态，在新运行 session 继续未派发输入。[M0 初验](../implementation/m0-runtime.md)
 
+M0.1 由 Core 保留权威对话历史和工具凭据。Core 启动新 DSH Session，并通过历史投影恢复近期对话。旧 Session 仅用于证据查询。[M0.1 初验](../implementation/m01-conversation-history.md)
+
 ## 桌宠如何接住插件与权限请求
 
 Host、Client 和 Tools 是三种职责。Host 观察已配对的工作事件，停用时释放订阅。Client 可在 DSH 界面显示角色状态或打开桌面窗口，关闭该界面后桌宠仍可使用。Tools 将“查询获准的记忆”“提交反思候选”“请求动作”映射到 Core 的公共接口。扩展以版本、角色范围、读写能力和请求来源登记。读取一次授权范围内的最小结果，修改性请求都关联可查询的回执。三个入口是否分别发布为包，等各自升级需求明确后决定。

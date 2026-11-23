@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> 当前工程范围为获准启动的 D7 窄范围 M0。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> 当前工程范围为获准启动的 D7 M0.1 对话历史与重建。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -29,6 +29,10 @@ macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以�
 ## M0：工程骨架
 
 本轮交付 macOS 命令行 Host、独立 Core、可替换 DSH Adapter、Core 本地 SQLite 和回归入口。其余工程项按各自门槛推进。[M0 初验](m0-runtime.md)
+
+### M0.1 对话历史与重建
+
+原地迁移 Core SQLite，在新 DSH Session 恢复近期历史，按独立调用记录工具凭据。[M0.1 实测](m01-conversation-history.md)
 
 ## M1：角色认知
 

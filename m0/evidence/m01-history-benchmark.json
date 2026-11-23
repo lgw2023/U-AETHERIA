@@ -1,0 +1,28 @@
+{
+  "bounded_build_and_serialize": {
+    "max_ms": 4.003,
+    "median_ms": 3.36
+  },
+  "context": {
+    "as_of_seq": 150000,
+    "estimated_tokens": 8037,
+    "first_seq": 149965,
+    "hash": "bcbef779af9efcb9ee5a33964ba5a3395b5c51503da67af0c02b299d09c83ac2",
+    "included_turns": 12,
+    "last_seq": 149998,
+    "omitted_turns": 49988,
+    "token_budget": 8192,
+    "version": 1
+  },
+  "context_bytes": 7689,
+  "database_bytes": 85549056,
+  "full_scan": {
+    "max_ms": 286.063,
+    "median_ms": 256.95
+  },
+  "rows": 150000,
+  "runs": 7,
+  "schema": 2,
+  "three_hashes_match": true,
+  "turns": 50000
+}

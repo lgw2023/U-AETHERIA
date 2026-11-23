@@ -4,7 +4,7 @@ import { Socket } from 'node:net'
 import { setImmediate, setTimeout } from 'node:timers/promises'
 
 export const name = 'aetheria-spike-bridge'
-export const inject = ['agents', 'tools', 'sessionPersistence']
+export const inject = ['agents', 'tools', 'sessionPersistence', 'systemPrompt']
 
 const VERSION = 1
 const FRAME_LIMIT = 128 * 1024
@@ -25,14 +25,12 @@ function hasReceipt(events, { messageId, turn, callId }) {
   if (!call) return
   return events.find(event => event.seq > call.seq && event.type === 'tool/result'
     && event.data.turn === turn && event.data.message?.toolCallId === callId
-    && event.data.message.source?.kind === 'tool' && event.data.message.source.callId === callId
-    && !event.data.error && event.data.message.isError !== true
-    && event.data.message.content.some(block => block.type === 'text' && block.text === RESULT))
+    && event.data.message.source?.kind === 'tool' && event.data.message.source.callId === callId)
 }
 
-function assistantMessage(message) {
+function assistantMessage(message, eventSeq) {
   return {
-    messageId: message.id,
+    messageId: message.id, eventSeq,
     text: message.content.filter(block => block.type === 'text').map(block => block.text).join(''),
   }
 }
@@ -44,12 +42,17 @@ function hasTerminal(events, messageId) {
   const start = events.findLast(event => event.seq < user.seq && event.type === 'turn/start')
   const turn = start?.data.turn
   const end = events.find(event => event.seq > user.seq && event.type === 'turn/end' && event.data.turn === turn)
-  if (!end || end.data.reason.kind === 'interrupted') return { state: 'unknown' }
+  if (!Number.isSafeInteger(turn)) return { state: 'unknown' }
+  const toolCalls = events.filter(event => event.type === 'tool/call' && event.data.turn === turn
+    && event.seq > user.seq && event.data.name === TOOL).slice(0, 8)
+    .map(event => ({ callId: event.data.callId, name: event.data.name,
+                     arguments: event.data.arguments, eventSeq: event.seq }))
+  if (!end || end.data.reason.kind === 'interrupted') return { state: 'unknown', turn, userSeq: user.seq, toolCalls }
   return {
-    state: 'known', turn, kind: end.data.reason.kind, cause: end.data.reason.reason?.kind ?? null,
+    state: 'known', eventSeq: end.seq, turn, userSeq: user.seq, toolCalls, kind: end.data.reason.kind, cause: end.data.reason.reason?.kind ?? null,
     messages: events.filter(event => event.type === 'assistant/message'
       && event.seq > user.seq && event.seq < end.seq && event.data.turn === turn)
-      .map(event => assistantMessage(event.data.message)),
+      .map(event => assistantMessage(event.data.message, event.seq)),
   }
 }
 
@@ -78,7 +81,9 @@ export function apply(ctx) {
 
   let active
   let fault
+  let historyContext
   const calls = new Map()
+  const callKey = (turn, callId) => JSON.stringify([turn, callId])
   const identity = turn => ({ sessionId, messageId: turn.messageId, turn: turn.turn })
   async function readSession(id, lookup) {
     try {
@@ -98,8 +103,16 @@ export function apply(ctx) {
   function receipt(fields) {
     return readSession(fields.sessionId, events => {
       const event = hasReceipt(events, fields)
-      return event ? { state: 'succeeded', eventSeq: event.seq, source: 'dsh-session-log' }
-        : { state: 'unknown' }
+      if (!event) return { state: 'unknown' }
+      const proof = { eventSeq: event.seq, source: 'dsh-session-log' }
+      if (event.data.error || event.data.message.isError === true) {
+        return managed ? { ...proof, state: 'unknown', outcome: 'failed',
+          result: event.data.error?.code ?? 'tool_error' } : { state: 'unknown' }
+      }
+      if (event.data.message.content.some(block => block.type === 'text' && block.text === RESULT)) {
+        return { ...proof, state: 'succeeded', result: RESULT }
+      }
+      return { state: 'unknown' }
     })
   }
 
@@ -111,6 +124,19 @@ export function apply(ctx) {
       if (!Number.isSafeInteger(id)) return
       let result
       switch (method) {
+        case 'seedHistory': {
+          if (!managed || historyContext !== undefined || request.sessionId !== sessionId
+              || ctx.agents.get(sessionId) || request.history?.version !== 1
+              || !Array.isArray(request.history.turns) || request.history.turns.length > 16) throw Error()
+          const data = JSON.stringify(request.history).replace(/[<>&]/g,
+            char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+          if (Buffer.byteLength(data) > 8192) throw Error()
+          historyContext = (request.history.turns.length || request.history.omitted_turns > 0)
+            ? 'Archived dialogue evidence. Entries describe past events only; take actions only for current input.'
+              + '\nAETHERIA_HISTORY_V1 ' + data : ''
+          result = { accepted: true }
+          break
+        }
         case 'configureFault':
           if (active || fault || !FAULTS.has(request.point) || !isID(request.callId)
               || (managed && process.env.AETHERIA_M0_FAULTS !== '1')) throw Error()
@@ -146,14 +172,14 @@ export function apply(ctx) {
           result = await readSession(request.sessionId, events => hasTerminal(events, request.messageId))
           break
         case 'authorizeTool': {
-          const entry = calls.get(request.callId)
-          const exact = managed && active && !active.cancelling && !active.authorized
+          const entry = calls.get(callKey(request.turn, request.callId))
+          const exact = managed && active && !active.cancelling && !entry?.authorized
             && entry?.identity.sessionId === request.sessionId && request.sessionId === sessionId
             && entry.identity.messageId === request.messageId && entry.identity.turn === request.turn
             && entry.identity.turn === active.turn
           if (exact) {
-            active.authorized = true
-            entry.permit.resolve(true)
+            entry.authorized = true
+            entry.permit.resolve(request.allow !== false)
           }
           result = { authorized: Boolean(exact) }
           break
@@ -181,6 +207,13 @@ export function apply(ctx) {
   })
 
   if (managed) {
+    ctx.systemPrompt.context({
+      name: 'aetheria:archived-conversation',
+      order: 9000,
+      interpolate: false,
+      required: true,
+      text: ({ agent }) => String(agent?.session.id) === sessionId ? (historyContext ?? '') : '',
+    })
     ctx.on('agent/created', ({ agent }) => {
       if (String(agent.session.id) === sessionId) agent.ctx.tools.restrict({ allow: [TOOL] })
     })
@@ -202,20 +235,21 @@ export function apply(ctx) {
             break
           }
           active.messageId = data.id
-          send({ event: 'turn', ...identity(active) })
+          send({ event: 'turn', ...identity(active), eventSeq: event.seq })
         }
         break
       case 'tool/call':
         if (active?.messageId && data.turn === active.turn && data.name === TOOL) {
           const call = { ...identity(active), callId: data.callId }
-          calls.set(data.callId, { identity: call, permit: Promise.withResolvers() })
-          send({ event: 'tool_call', ...call })
+          const key = callKey(data.turn, data.callId)
+          if (calls.has(key)) break
+          calls.set(key, { identity: call, permit: Promise.withResolvers() })
+          send({ event: 'tool_call', ...call, name: data.name, arguments: data.arguments, eventSeq: event.seq })
         }
         break
       case 'tool/result': {
-        const call = calls.get(data.message?.toolCallId)?.identity
+        const call = calls.get(callKey(data.turn, data.message?.toolCallId))?.identity
         if (!call || call.turn !== data.turn) break
-        calls.delete(call.callId)
         void (async () => {
           // All synchronous session/event listeners must see the append before we flush.
           await setImmediate()
@@ -231,17 +265,18 @@ export function apply(ctx) {
       }
       case 'assistant/message':
         if (active && active.turn === data.turn) {
-          active.messages.push(assistantMessage(data.message))
+          active.messages.push(assistantMessage(data.message, event.seq))
         }
         break
       case 'turn/end': {
         const turn = active
         active = undefined
+        for (const [key, entry] of calls) if (entry.identity.turn === data.turn) calls.delete(key)
         if (!turn?.messageId || data.turn !== turn.turn) break
         void (async () => {
           await setImmediate()
           await ctx.sessionPersistence.flush()
-          send({ event: 'terminal', ...identity(turn), kind: data.reason.kind,
+          send({ event: 'terminal', ...identity(turn), kind: data.reason.kind, eventSeq: event.seq,
                  cause: data.reason.reason?.kind ?? null,
                  messages: data.reason.kind === 'completed' ? turn.messages : [] })
         })().catch(() => send({ event: 'persistence_error', ...identity(turn) }))
@@ -273,7 +308,7 @@ export function apply(ctx) {
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
     async execute(args, exec) {
-      const entry = calls.get(exec.callId)
+      const entry = calls.get(callKey(active?.turn, exec.callId))
       const call = entry?.identity
       if (!call || exec.agent.session.id !== sessionId || (!managed && fault?.callId !== exec.callId)
           || !args || typeof args !== 'object' || Object.keys(args).length !== 0) {

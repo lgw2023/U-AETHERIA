@@ -23,6 +23,10 @@ DSH Adapter 是 Core 与独立陪伴 DSH Runtime 之间的唯一集成边界。
 
 异步 Adapter 由独立 Core 调用。包含提交、实时取帧、定向取消、持久结果查询及一次性工具许可。Core 保留跨进程重启的业务队列和 operation 状态，旧运行 session 冷读对账。[M0 初验](../implementation/m0-runtime.md)
 
+## M0.1 历史重建
+
+Core 在派发前经 Adapter 的 `seed_history` 把版本化快照注入新 Session。锁定 DSH 的桥接使用 `systemPrompt.context`。原 Session 仅冷查 tool call 和 turn 证据，独立的工具回执与回合状态以 Core 对账结果为准。[M0.1 初验](../implementation/m01-conversation-history.md)
+
 ## 不变量
 - DSH session 不等同 Character ID 或 Conversation ID。
 - 角色上下文由 Core 组装；DSH 不成为长期记忆权威。

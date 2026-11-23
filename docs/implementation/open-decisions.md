@@ -126,6 +126,8 @@
 
 **依赖/联动：** [OD-001](#od-001)、[OD-002](#od-002)、[OD-027](#od-027)；定义入口：[相关规范](../backend/cognitive-context-assembly.md)。关联 ADR：0004, 0016。
 
+**M0.1：** 已以 16 回合与 8,192 估算 token 验证对话快照，记录截断与 Hash。正式 Provider tokenizer 和失效策略待评审。[实测](m01-conversation-history.md)
+
 **完成依据：** 明确上下文区块优先级、裁剪规则、版本失效和审计字段；不得覆盖权限/同意硬边界
 
 <a id="od-007"></a>
@@ -364,6 +366,8 @@
 
 **M0 初验（2026-11-23）：** Core 运行骨架使用独占写锁与 SQLite `user_version=1`，覆盖 operation、队列、回合、工具与消息。该骨架独立于正式数据库迁移链。[M0 初验](m0-runtime.md)
 
+**M0.1：** 实验库在原 SQLite 文件内升级至版本 2，保留 v1 队列及 operation/turn/tool 身份并回填历史。[迁移证据](m01-conversation-history.md)
+
 **完成依据：** owner/character/actor 负向测试、恢复演练；将 schema-draft 与 relational _v2 reference SQL 收敛为编号 migration；定义支持的升级起点和 quarantine；确认 SQLite 最低版本、WAL/FTS5/backup API 能力和支持升级来源；将 devices/installations/pairings/sessions/cursors/inbox 的多个草案代际收敛为唯一目标模型；合并 event_inbox/event_inbox_v2 字段，定义 lease、retry、conflict 和 dead-letter；明确 owner/scope、schema_version、payload_hash、correlation/causation、发布租约和保留；明确 M0001-M0009 阶段与正式 migration 编号、基线和升级兼容矩阵
 
 <a id="od-026"></a>
@@ -453,6 +457,8 @@
 **D6 第二轮（2026-11-22）：** 合成工具在真实 DSH 上通过三处强杀与原调用查询。持久工具回执可恢复，执行证据缺失保持 Unknown，同一 operation 不补跑。待逐工具定义可信回执、可取消性和副作用等级。[第二轮报告](../spikes/spike-a-round-2.md)
 
 **M0 初验（2026-11-23）：** Core 先持久化原 tool call 再许可合成工具，重启冷查 DSH 原 session 的工具与 turn 终态，分别更新结果。真实工具的审批和回执规则继续按 capability 评审。[M0 初验](m0-runtime.md)
+
+**M0.1：** 每次受控调用按 `(operation, tool_call_id)` 分别许可和对账，工具结果与副作用状态分别建模。真实工具的证明和副作用划分仍待评审。[实测](m01-conversation-history.md)
 
 **完成依据：** 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复；将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency
 

@@ -36,6 +36,8 @@ Loading、Accepted、Streaming、Tool Running、Completed、Interrupted、Failed
 
 以下为设计提案。Core 以已提交的消息 ID、角色、会话和提交顺序恢复聊天与模型近期窗口。本轮输入及获准工具结果遵守 [上下文组装规则](../../backend/cognitive-context-assembly.md)。重连、重启和切模型时按消息 ID 去重，沿用当前上下文代次和清空边界。旧端的 30 条按消息计数，用于导入验收。新端窗口容量由上下文预算评审确定。
 
+M0.1 已验证 macOS Core 重建近期对话：新 DSH Session 可引用已提交的早期消息。取消、失败和 Unknown 保留各自状态，裁剪后的较早记录仍保存在 Core。[M0.1 初验](../../implementation/m01-conversation-history.md)
+
 历史浏览以稳定排序和绑定过滤条件的游标加载正式记录。搜索结果按消息 ID 跳转原文，返回结果时恢复阅读位置。仍在授权有效期内的附件可供追问。媒体过期后只展示可获准的附件类型或数量凭据，凭据记录附加行为，缺少来源时显示状态未知。删除消息时关联凭据随来源清理。
 
 | 用户操作 | 结果 |

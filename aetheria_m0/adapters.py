@@ -17,6 +17,7 @@ BRIDGE = Path(__file__).with_name("dsh_bridge.mjs")
 class Adapter(Protocol):
     pid: int | None
 
+    async def seed_history(self, history: dict) -> None: ...
     async def submit(self, text: str) -> str: ...
     async def next_event(self) -> dict: ...
     async def cancel(self, target: dict) -> bool: ...
@@ -106,6 +107,11 @@ class DSHAdapter:
                 if bridge:
                     await bridge.close()
 
+    async def seed_history(self, history):
+        result = await self.bridge.call("seedHistory", {"sessionId": self.session, "history": history})
+        if not result.get("accepted"):
+            raise ProtocolError("history_seed_rejected")
+
     async def submit(self, text):
         result = await self.sdk.call("session/prompt", {"sessionId": self.session,
                                                        "contentBlocks": [{"type": "text", "text": text}]}, sdk=True)
@@ -162,6 +168,9 @@ class MockAdapter:
                 adapter.task.cancel()
                 await asyncio.gather(adapter.task, return_exceptions=True)
 
+    async def seed_history(self, history):
+        self.history = history
+
     async def submit(self, text):
         self.number += 1
         message = uuid.uuid4().hex
@@ -176,7 +185,7 @@ class MockAdapter:
         await self.events.put({"event": "delta", **self.target, "revision": 2, "text": "mock"})
         try:
             await asyncio.sleep(60 if text == "hold" else 0.03)
-            terminal = {"kind": "completed", "cause": None, "messages": [{"text": "mock reply"}]}
+            terminal = {"kind": "completed", "cause": None, "messages": [{"messageId": uuid.uuid4().hex, "text": "mock reply"}]}
         except asyncio.CancelledError:
             terminal = {"kind": "aborted", "cause": "user", "messages": []}
         await self.events.put({"event": "terminal", **ids, **terminal})
