@@ -1,0 +1,394 @@
+"""Run a private, loopback-only Spike B session. Third-party assets stay outside the app and Git."""
+
+import argparse
+import asyncio
+import sys
+from contextlib import contextmanager
+from hashlib import sha256
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import mimetypes
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import threading
+import time
+from urllib.parse import unquote, urlsplit
+
+from metrics import Samples
+from assets import Catalog, Invalid, describe, member, model_refs
+
+HERE = Path(__file__).resolve().parent
+LIBS = {
+    "live2d.min.js": "96cd98047edc7ff319c35c344ede4dc62a286d3c7e1173e5365e7a7ea6bad69e",
+    "pixi.min.js": "712a3e1943b062a907d86c5bb56b67c7b32a3f03b3654768b00b7016d30a24c6",
+    "live2dcubismcore.min.js": "25ae938cb4fe282ce189b357bcc97e603d1e1f7ec78bf04150d401c23cdc792f",
+    "index.min.js": "c6a16464c7e9295e9d21998e4dc5c6b8baffb17737953f811546e33024391f9e",
+}
+BUNDLE = "org.uaetheria.spikeb.renderer"
+
+
+def prepare(args, catalog):
+    routes = {p.name: p for p in (HERE / "web").iterdir() if p.is_file()}
+    if args.libs and args.backend == "web":
+        for name, expected in LIBS.items():
+            path = args.libs / name
+            if sha256(path.read_bytes()).hexdigest() != expected:
+                raise Invalid("runtime digest mismatch")
+            routes["lib/" + name] = path
+    packs, public = {}, {}
+    inputs = [(path, None) for path in args.model]
+    for spec in getattr(args, "package", []):
+        with member(spec.parent, spec.name) as stream:
+            declared = json.load(stream)
+        entry = declared["entrypoints"]["model"]
+        from assets import relative
+
+        if "/" in relative(entry):
+            raise Invalid("model entry must be at package root")
+        inputs.append((spec.parent / entry, declared))
+    for path, declared in inputs:
+        with member(path.parent, path.name) as stream:
+            data = json.load(stream)
+        refs = data["FileReferences"]
+        paths = model_refs(data) | {path.name}
+        package = path.name.removesuffix(".model3.json").lower()
+        approved = package == "hiyori"
+        if not approved and (
+            args.platform != "macos" or package not in ("yui-origin", "yui-lolita", "yui-sister")
+        ):
+            raise Invalid("outside local model rights")
+        with member(path.parent, refs["DisplayInfo"]) as stream:
+            parameters = {param["Id"] for param in json.load(stream)["Parameters"]}
+        caps = {
+            "motions": list(refs.get("Motions", {})),
+            "expressions": [e["Name"] for e in refs.get("Expressions", [])],
+            "blink": all(k in parameters for k in ("ParamEyeLOpen", "ParamEyeROpen")),
+            "lip": "ParamMouthOpenY" in parameters,
+        }
+        manifest = describe(
+            path.parent,
+            package,
+            "1",
+            path.name,
+            paths,
+            "Live2D" if approved else "local-rights-holder",
+            "Live2D Free Material" if approved else "private local development only",
+            "Live2D Hiyori sample terms" if approved else "Founder-authorized local macOS Spike B",
+            ["macos-local", "ios-simulator-local"] if approved else ["macos-local"],
+            caps,
+        )
+        digest = sha256(json.dumps(manifest["files"], sort_keys=True).encode()).hexdigest()
+        if approved and digest != HIYORI_FILES:
+            raise Invalid("unrecognized Hiyori file inventory")
+        if declared is not None:
+            if (
+                declared["package_id"] != package
+                or declared["files"] != manifest["files"]
+                or declared["entrypoints"] != manifest["entrypoints"]
+                or declared["capabilities"] != caps
+                or set(declared["distribution_targets"]) - set(manifest["distribution_targets"])
+                or not set(declared["platform_compatibility"]) <= set(manifest["platform_compatibility"])
+                or ("macos-local" if args.platform == "macos" else "ios-simulator-local")
+                not in set(declared["distribution_targets"]) & set(declared["platform_compatibility"])
+            ):
+                raise Invalid("manifest exceeds verified scope or model capabilities")
+            manifest = declared
+        root = catalog.install(path.parent, manifest)
+        if manifest["package_version"] != "1":
+            package += "--" + sha256(manifest["package_version"].encode()).hexdigest()[:12]
+        if package in packs:
+            raise Invalid("duplicate outfit entry")
+        packs[package] = (root, manifest)
+        public[package] = {
+            "entry": path.name,
+            "capabilities": caps,
+            "size": manifest["size"],
+            "inventory_sha256": digest,
+            "moc_sha256": manifest["files"][refs["Moc"]]["sha256"],
+        }
+    if packs and not args.libs and args.backend == "web":
+        raise Invalid("supply pinned local runtime with --libs")
+    return routes, packs, public
+
+
+@contextmanager
+def bridge(args, catalog):
+    routes, packs, packages = prepare(args, catalog)
+    epoch = secrets.token_urlsafe(24)
+    catalog.lease(epoch)
+    active = catalog.active(args.character)
+    config = {
+        "platform": args.platform,
+        "backend": args.backend,
+        "bench": not args.interactive,
+        "frames": args.frames,
+        "display_probe": args.display_probe,
+        "character_id": args.character,
+        "packages": packages,
+        "model_order": list(packages),
+        "core_link": bool(args.core_state),
+        "active": next(
+            (name for name, (_, m) in packs.items() if active == (m["package_id"], m["package_version"])),
+            None,
+        ),
+    }
+    rows, finished = [], threading.Event()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def path_key(self):
+            if self.headers.get("Host") != f"127.0.0.1:{self.server.server_port}":
+                raise Invalid("wrong host")
+            prefix = "/" + epoch + "/"
+            path = unquote(urlsplit(self.path).path)
+            if not path.startswith(prefix):
+                raise Invalid("wrong lease")
+            return path[len(prefix) :]
+
+        def reply(self, data, mime="application/json"):
+            self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'unsafe-inline'; "
+                "img-src 'self' blob: data:; connect-src 'self' blob:; frame-ancestors 'none'",
+            )
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            try:
+                key = self.path_key()
+                if key == "config.json":
+                    self.reply(json.dumps({**config, "generation": catalog.generation(epoch)}).encode())
+                    return
+                if key.startswith("asset/"):
+                    _, serial, package, name = key.split("/", 3)
+                    root, manifest = packs[package]
+                    if (
+                        not serial.isdecimal()
+                        or name not in manifest["files"]
+                        or not catalog.enabled(manifest["package_id"], manifest["package_version"])
+                    ):
+                        raise Invalid("undeclared resource")
+                    path = root / name
+                else:
+                    path = routes[key]
+                data = path.read_bytes()
+                if key == "index.html" and not packages:
+                    start = data.index(b"<!-- runtime-start -->")
+                    end = data.index(b"<!-- runtime-end -->") + len(b"<!-- runtime-end -->")
+                    data = data[:start] + data[end:]
+                self.reply(data, mimetypes.guess_type(path)[0] or "application/octet-stream")
+            except (KeyError, ValueError, OSError):
+                self.send_error(404)
+
+        def do_POST(self):
+            try:
+                key = self.path_key()
+                if self.headers.get_content_type() != "application/json":
+                    raise Invalid("invalid request")
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 65536:
+                    raise Invalid("invalid length")
+                item = json.loads(self.rfile.read(length))
+                if key == "intent" and args.core_state:
+                    from aetheria_m0.__main__ import request
+                    from aetheria_m0.wire import ProtocolError
+
+                    try:
+                        result = asyncio.run(
+                            request(
+                                args.core_state,
+                                "presentation_intent",
+                                operation=args.operation,
+                                character_id=args.character,
+                                conversation_id=args.conversation,
+                                generation=item["generation"],
+                                outfit_id=item["outfit"],
+                            )
+                        )
+                    except ProtocolError:
+                        raise Invalid("scoped intent unavailable") from None
+                elif key == "begin" and item["character"] == args.character:
+                    outfit = item["outfit"]
+                    if outfit in packs:
+                        m = packs[outfit][1]
+                        result = catalog.begin(
+                            epoch, item["generation"], args.character, m["package_id"], m["package_version"]
+                        )
+                    else:
+                        catalog.invalidate(epoch, item["generation"])
+                        result = False
+                elif key == "eligible":
+                    result = catalog.eligible(epoch, item["generation"])
+                elif key == "asset_live":
+                    m = packs[item["outfit"]][1]
+                    result = catalog.generation(epoch) > 0 and catalog.enabled(
+                        m["package_id"], m["package_version"]
+                    )
+                elif key == "invalidate":
+                    result = catalog.invalidate(epoch, item["generation"])
+                elif key == "frame":
+                    result = catalog.frame(epoch, item["generation"])
+                elif key == "evidence":
+                    rows.append(item)
+                    if item["kind"] in ("complete", "error"):
+                        finished.set()
+                    result = True
+                else:
+                    raise Invalid("unknown command")
+                self.reply(json.dumps(result).encode())
+            except (KeyError, ValueError, TypeError, RuntimeError, OSError):
+                self.send_error(400)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/{epoch}", packages, rows, finished
+        finally:
+            server.shutdown()
+            thread.join()
+
+
+# Digest of the complete model3 dependency closure in the upstream Hiyori sample.
+HIYORI_FILES = "bb983da70e213a811c0f95cf8b143b0772308cd298a2648e45403a139e465b26"
+
+
+def run(args):
+    if args.core_state and (
+        not args.conversation or not args.operation or args.backend != "web" or args.platform != "macos"
+    ):
+        raise Invalid("Core preview requires macOS Web, Conversation and Operation")
+    if args.backend == "metal" and not os.environ.get("CUBISM_NATIVE_ROOT"):
+        raise Invalid("set CUBISM_NATIVE_ROOT to the extracted SDK 5-r.5")
+    if args.backend == "metal" and not (args.model or args.package):
+        raise Invalid("Metal probe requires a model")
+    if not 8 <= args.frames <= 1800:
+        raise Invalid("frame count out of range")
+    if args.platform == "ios" and not args.sim:
+        raise Invalid("supply the booted simulator UDID")
+    with tempfile.TemporaryDirectory(prefix="aeth-avatar-") as temp:
+        cache = Catalog(args.state or Path(temp) / "cache")
+        build = Path(temp) / "build"
+        build_env = os.environ.copy()
+        if args.backend != "metal":
+            build_env.pop("CUBISM_NATIVE_ROOT", None)
+        subprocess.run([HERE / "apple/build.sh", args.platform, build], env=build_env, check=True)
+        app = build / "AvatarSpike.app"
+        with bridge(args, cache) as (url, packages, rows, finished):
+            samples = Samples()
+            if args.platform == "ios":
+                subprocess.run(["xcrun", "simctl", "install", args.sim, app], check=True)
+                launch = subprocess.check_output(
+                    [
+                        "xcrun",
+                        "simctl",
+                        "launch",
+                        "--terminate-running-process",
+                        args.sim,
+                        BUNDLE,
+                        "-spikeURL",
+                        url,
+                    ],
+                    text=True,
+                )
+                pid = int(launch.strip().rsplit(":", 1)[1])
+                proc = None
+            else:
+                proc = subprocess.Popen([app / "Contents/MacOS/AvatarSpike", "-spikeURL", url])
+                pid = proc.pid
+            try:
+                limit = time.monotonic() + (86400 if args.interactive else 180)
+                backgrounded = False
+                while not finished.wait(0.2):
+                    if not args.interactive:
+                        samples.sample(pid)
+                    if (
+                        args.platform == "ios"
+                        and not backgrounded
+                        and any(r["kind"] == "lifecycle_probe" for r in rows)
+                    ):
+                        backgrounded = True
+                        subprocess.run(
+                            ["xcrun", "simctl", "launch", args.sim, "com.apple.Preferences"],
+                            check=True,
+                            stdout=subprocess.DEVNULL,
+                        )
+                        time.sleep(1.2)
+                        resumed = subprocess.check_output(
+                            ["xcrun", "simctl", "launch", args.sim, BUNDLE], text=True
+                        )
+                        if int(resumed.rsplit(":", 1)[1]) != pid:
+                            raise RuntimeError("simulator process was relaunched instead of resumed")
+                    if proc and proc.poll() is not None:
+                        if args.interactive and proc.returncode == 0:
+                            return
+                        raise RuntimeError("renderer exited before verified frame")
+                    if time.monotonic() > limit:
+                        raise TimeoutError("renderer timed out")
+                rows = list(rows)
+                terminal = next(r for r in rows if r["kind"] in ("complete", "error"))
+                if packages and terminal["kind"] == "complete":
+                    start = {r["package_id"]: r for r in rows if r["kind"] == "model_start"}
+                    for end in (r for r in rows if r["kind"] == "model_end"):
+                        first = start[end["package_id"]]
+                        delta_ms = end["uptime_ms"] - first["uptime_ms"]
+                        target = next(r for r in terminal["rows"] if r["package_id"] == end["package_id"])
+                        target["shell_cpu_percent"] = (
+                            100000 * (end["shell_cpu_s"] - first["shell_cpu_s"]) / delta_ms
+                        )
+                        target["shell_peak_rss_mib"] = end["shell_peak_rss_mib"]
+                result = {
+                    "platform": args.platform,
+                    "environment": "simulator" if args.platform == "ios" else "mac",
+                    "packages": packages,
+                    "events": rows,
+                    "os_samples": samples.report(),
+                    "runtime_sha256": LIBS if args.libs and args.backend == "web" else {},
+                }
+                for row in rows:
+                    row.pop("uptime_ms", None)
+                if args.output:
+                    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+                else:
+                    print(json.dumps(result, indent=2))
+                if terminal["kind"] == "error":
+                    raise RuntimeError(terminal["code"])
+            finally:
+                if proc is not None:
+                    if proc.poll() is None:
+                        proc.terminate()
+                    proc.wait(timeout=10)
+                else:
+                    subprocess.run(["xcrun", "simctl", "terminate", args.sim, BUNDLE], check=False)
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(HERE.parents[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--platform", choices=("ios", "macos"), required=True)
+    parser.add_argument("--backend", choices=("web", "metal"), default="web")
+    parser.add_argument("--sim")
+    parser.add_argument("--package", type=Path, action="append", default=[])
+    parser.add_argument("--model", type=Path, action="append", default=[])
+    parser.add_argument("--libs", type=Path)
+    parser.add_argument("--state", type=Path)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--character", default="synthetic-character")
+    parser.add_argument("--core-state", type=Path)
+    parser.add_argument("--conversation")
+    parser.add_argument("--operation")
+    parser.add_argument("--frames", type=int, default=90)
+    parser.add_argument("--display-probe", action="store_true")
+    parser.add_argument("--interactive", action="store_true")
+    run(parser.parse_args())

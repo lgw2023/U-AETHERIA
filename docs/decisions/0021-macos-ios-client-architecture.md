@@ -63,3 +63,7 @@ Mac Core 停止时，iPhone 明确显示离线状态，只展示缓存并允许�
 - [平台能力矩阵](../platforms/capability-matrix.md)
 - [macOS/iOS 信息架构](../ui-ux/information-architecture.md)
 - [前端工程边界](../frontend/architecture.md)
+
+### 双端表现候选验证
+
+AppKit 与 UIKit 探针通过相同资源清单在 Mac 与 iPhone Simulator 实测 Metal 和 WKWebView。Mac Core 可以在 Renderer 离线时完成下一回合。设备支持窗口、生产壳及真机热管理仍依 OD-013～015。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)

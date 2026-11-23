@@ -1,0 +1,24 @@
+name: Avatar asset boundary
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check complete public source inventory
+        run: python -B spikes/avatar/public_guard.py
+      - name: Exercise package validation and activation
+        run: PYTHONPATH=spikes/avatar python -B -m unittest discover -s spikes/avatar/tests -v
+      - name: Exercise presentation generations and independent channels
+        run: node --test spikes/avatar/tests/*.test.cjs

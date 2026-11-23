@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> 当前工程范围为 D7 [M1.4 Cognitive Integration](m14-cognitive-integration.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> 当前工程范围为 D7 [M2.0 Live2D Renderer & Asset Foundation](m20-live2d-renderer.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -65,6 +65,10 @@ v6 支持对象和作用域隔离的关系事件、审核与纠正，以及角�
 ## M2：macOS 桌面表现与感知
 
 Live2D Renderer、语义动作、衣装资源管理、macOS 前台/窗口感知、权限撤回和主动行为。Voice Provider 属 VOI-001（P1 Proposed），获批后单列交付，不阻断P0文字/视觉闭环。
+
+### M2.0 Live2D Renderer & Asset Foundation
+
+Spike B 验证 Mac 与 iPhone 模拟器的真实渲染、generation 首帧确认、私有包生命周期及文字独立运行。M2.1 可复用表现接口验证桌宠窗口，设备窗口、许可与生产后端仍需决策。[M2.0 实测](m20-live2d-renderer.md)
 
 ## M3：iPhone 客户端
 

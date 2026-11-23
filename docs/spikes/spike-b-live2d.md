@@ -41,3 +41,7 @@ macOS 本机对照使用获准的 Origin、Lolita 和 Sister，并记录各自�
 - 渲染失败不影响文字交互。
 - 公开发行资源许可清单独立通过。
 - 给出 Native/Metal 与 Web 方案的比较，并更新 ADR-0005/0018/0021。
+
+## 第一轮执行结果
+
+[双端实现和运行命令](../../spikes/avatar/README.md) · [硬件、模型、授权、性能与验收报告](../implementation/m20-live2d-renderer.md)

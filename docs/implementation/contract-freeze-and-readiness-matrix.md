@@ -104,3 +104,7 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 ## 6. Founder decision register references
 
 Use [Open Decisions](open-decisions.md) as the sole decision backlog, with stable OD IDs, coordinating domains and trigger/checkpoint conditions. Authority and update dependencies are defined in [Documentation Coordination](documentation-coordination.md). Every blocker needs a decision owner, due/trigger condition, affected Feature IDs, affected contracts and accepted alternatives. No unresolved semantic conflict should be hidden in implementation defaults.
+
+### M2.0 工程验证
+
+表现意图、显示回执、包激活和资源释放在指定 Mac 与 iPhone 模拟器上有运行证据。M2.1 可依这些试验接口开展窗口验证。正式 SDK、壳、支持机型、渲染预算、资源发布和元数据权威保留在 OD-010～015。[工程报告](m20-live2d-renderer.md)

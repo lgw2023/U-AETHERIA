@@ -149,3 +149,7 @@ Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-de
 ## M1.4 私有诊断
 
 认知预览使用既有私有 `submit`、`status`、`events` 与会话历史查询。Manifest 是本机诊断字段，迟到结果沿既有回合失败语义。公开可见字段和来源脱敏范围随 OD-021 评审。[进程接口](../specifications/process-ipc.md#m14-私有认知预览)
+
+### M2.0 本机表现读取
+
+私有 IPC 方法 `presentation_intent` 接受 `character_id`、`conversation_id`、`operation`、`generation` 与 `outfit_id`。Core 复核作用域、归档状态、已提交来源与 M1.4 快照有效性。同一回合、来源、语义状态和绑定代次返回同一 command_id，期限为本次查询后两秒。接收方按 generation 和 command_id 去重。错误包括 `not_found`、`scope_inactive`、`no_committed_source`、`context_invalidated`。该读取由本机 Host 转发。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)

@@ -55,3 +55,7 @@ macOS 与 iOS 分别测 Native/Metal、Web 渲染候选，记录：
 ## 7. 验收
 
 无效/不支持动作不得阻断文字对话；加载失败保留上一个可用模型；快速连续换装只确认最后 generation；撤销资源许可或发现权利问题时可禁用资源包并保留角色身份和记忆。
+
+### Spike B 可执行边界
+
+Web Adapter 实现交互通道和 Core 本机只读意图。Native Adapter 用同一模型入口验证真实网格、运动曲线、纹理和 Metal 首帧。实验定义以运行器的能力为限。前台模拟器与真机验证分别记账。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)

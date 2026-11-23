@@ -80,3 +80,5 @@ M0.2 实测旧 Session 批量对账和 V4-Flash 历史区块的 Tokenizer 校准
 M1.0 已验证本机角色身份、角色隔离的文字对话和可恢复经历来源。SQLite v3 原地保留 M0 未分配历史。[M1.0 初验](docs/implementation/m10-identity-conversation.md) · [运行命令](m0/README.md#m10-角色文字对话)
 
 M1.1 已验证本机经历提取、人工审核、版本化记忆和逻辑遗忘。运行库原地升级至 v4。[M1.1 评测与 macOS 实测](docs/implementation/m11-memory-pipeline.md) · [运行命令](m0/README.md#m11-本机记忆流程)
+
+D7 M2.0 已有可独立运行的 macOS 与 iPhone Simulator 角色预览。 [Spike B 双端运行命令](spikes/avatar/README.md) · [实测与许可范围](docs/implementation/m20-live2d-renderer.md)
