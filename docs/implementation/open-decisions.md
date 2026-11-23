@@ -78,6 +78,8 @@
 
 **依赖/联动：** [OD-027](#od-027)；定义入口：[相关规范](../backend/memory-extraction-and-retrieval-policy.md)。关联 ADR：0004, 0011。
 
+**M1.0：** Core 提供角色隔离的经历来源、稳定原始记录和 Actor/Subject。发言仅形成来源凭据，未解析的主题留空。M1.1 评审明确记忆请求、一般事实、敏感信息、模型推断及 Reflection 的独立策略。[M1.0 报告](m10-identity-conversation.md)
+
 **完成依据：** 用户明确要求记住、普通事实、敏感信息和模型推断分别定义自动晋升规则；阈值不得臆定
 
 <a id="od-003"></a>
@@ -312,6 +314,8 @@
 
 **依赖/联动：** [OD-001](#od-001)、[OD-005](#od-005)、[OD-022](#od-022)、[OD-023](#od-023)；定义入口：[相关规范](../api/operation-idempotency-pagination-matrix.md)。
 
+**M1.0：** 角色复制、归档/恢复，对话创建/继续/分页与回合控制已具备本机验证命令。公开端点、Registry 命令、设备授权、取消 Operation 及 WS 终态映射分别评审。[本机与公开接口矩阵](../api/operation-idempotency-pagination-matrix.md#7-m10-本机操作证据)
+
 **完成依据：** 逐个P0操作标明实际HTTP或本地IPC入口/缺口，定义请求、响应、错误、版本和异步回执映射；补受理、提交、送达、部分失败、未知及清理阶段示例；配对流程需安全评审；缺失operation在批准前不得假称已存在。
 
 <a id="od-022"></a>
@@ -370,6 +374,8 @@
 
 **M0.1：** 实验库在原 SQLite 文件内升级至版本 2，保留 v1 队列及 operation/turn/tool 身份并回填历史。[迁移证据](m01-conversation-history.md)
 
+**M1.0：** 本机运行态使用编号 `003.sql`，将 v2 原位升到 v3。角色、对话、Context 和经历来源有复合归属约束。v2 数据继续独立保留，角色分配和生产基线留待评审。[迁移与回滚](m10-identity-conversation.md#sqlite-v2--v3)
+
 **完成依据：** owner/character/actor 负向测试、恢复演练；将 schema-draft 与 relational _v2 reference SQL 收敛为编号 migration；定义支持的升级起点和 quarantine；确认 SQLite 最低版本、WAL/FTS5/backup API 能力和支持升级来源；将 devices/installations/pairings/sessions/cursors/inbox 的多个草案代际收敛为唯一目标模型；合并 event_inbox/event_inbox_v2 字段，定义 lease、retry、conflict 和 dead-letter；明确 owner/scope、schema_version、payload_hash、correlation/causation、发布租约和保留；明确 M0001-M0009 阶段与正式 migration 编号、基线和升级兼容矩阵
 
 <a id="od-026"></a>
@@ -393,6 +399,8 @@
 **待决定：** 确定保留类别、tombstone单调水位、消费者回执/清理horizon与备份合并；无法获得最新删除依据时保持隔离。纠正、遗忘、删除、归档与撤权不共用一套事实状态。
 
 **依赖/联动：** [OD-002](#od-002)、[OD-007](#od-007)、[OD-030](#od-030)；定义入口：[相关规范](../database/deletion-and-propagation-matrix.md)。关联 ADR：0008, 0011, 0020, 0023。
+
+**M1.0：** 归档阻止新派发并保留既有历史，恢复沿用原 ID。v2 未分配历史有独立查询范围。删除水位、旧资料分配、备份合并及恢复准入规则待评审。[迁移与隔离](m10-identity-conversation.md#sqlite-v2--v3)
 
 **完成依据：** 定义单调水位、消费者集合、备份合并和旧副本安全清理条件；确定聊天、记忆、观察、诊断、缓存、备份和 tombstone 的保留/清理条件；决定可用权威来源、备份携带水位和恢复隔离解除条件
 

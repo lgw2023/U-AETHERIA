@@ -33,6 +33,10 @@ Core 在派发前经 Adapter 的 `seed_history` 把版本化快照注入新 Sess
 
 `openReconciliation`、`reconcilePage` 和 `closeReconciliation` 是 Core 专用桥接 RPC。桥接拒绝当前 Session 和有活跃 Agent 的 Session，用 `SessionPersistence.open(id, 'read')` 读旧 Session 并构建一次索引。页上限为 24 个 operation、128 KiB，超限的单条证据保留 Unknown，其他项继续返回。不可读、身份歧义、回执缺失或修复占位均保留对应未知状态。此流程仅查询旧 Session，恢复在另一个 Session 进行。[实现与实测](../implementation/m02-context-reconciliation.md)
 
+## M1.0 角色作用域
+
+产品 Turn、Message 和 Conversation 由 Core 生成。每个带角色回合的 DSH Session 使用对应 Conversation 的 Core 快照及原生独立身份。当前 Adapter 继续使用同一历史扩展入口，支持可选 Identity 和 Experience References，并将原生 assistant/tool 时间交给 Core 记录来源。计划轮换时冷查刚离开的 Session，异常恢复时按 M0.2 批量查询待定证据。[M1.0 实测](../implementation/m10-identity-conversation.md)
+
 ## 不变量
 - DSH session 不等同 Character ID 或 Conversation ID。
 - 角色上下文由 Core 组装；DSH 不成为长期记忆权威。

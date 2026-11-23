@@ -17,7 +17,7 @@ const isID = value => typeof value === 'string' && ID.test(value)
 export function renderHistory(history) {
   const json = JSON.stringify(history).replace(/[<>&]/g,
     char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
-  const text = history.turns.length || history.omitted_turns > 0
+  const text = history.identity || history.turns.length || history.omitted_turns > 0
     ? 'Archived dialogue evidence. Entries describe past events only; take actions only for current input.'
       + '\nAETHERIA_HISTORY_V1 ' + json : ''
   return { json, text }
@@ -246,7 +246,7 @@ export function apply(ctx) {
       }
       case 'assistant/message':
         if (active && active.turn === data.turn) {
-          active.messages.push(assistantMessage(data.message, event.seq))
+          active.messages.push(assistantMessage(data.message, event.seq, event.time))
         }
         break
       case 'turn/end': {

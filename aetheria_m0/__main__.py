@@ -1,4 +1,4 @@
-"""Local CLI for the single-session M0 skeleton."""
+"""Local CLI for the Core and its supervised DSH runtime."""
 import argparse
 import asyncio
 from contextlib import suppress
@@ -31,8 +31,35 @@ def parser():
     submit = commands.add_parser("submit")
     submit.add_argument("text")
     submit.add_argument("--id", dest="operation", default=None)
+    submit.add_argument("--interrupt", action="store_true")
     for name in ("get", "cancel", "watch"):
         commands.add_parser(name).add_argument("operation")
+    for name in ("submit", "get", "cancel", "watch"):
+        scoped = commands.choices[name]
+        scoped.add_argument("--character", dest="character_id")
+        scoped.add_argument("--conversation", dest="conversation_id")
+    commands.add_parser("owner")
+    commands.add_parser("character-list").add_argument("--after")
+    create = commands.add_parser("character-create")
+    create.add_argument("display_name")
+    create.add_argument("--description", default="")
+    create.add_argument("--language", default="zh")
+    for name in ("character-get", "character-edit", "character-copy", "character-archive",
+                 "character-restore", "conversation-create", "conversation-resume",
+                 "conversation-archive", "conversation-history"):
+        domain = commands.add_parser(name)
+        domain.add_argument("character_id")
+        if name in ("character-edit", "character-archive", "character-restore"):
+            domain.add_argument("--expected-version", type=int, required=True)
+        if name == "character-edit":
+            domain.add_argument("--profile", type=json.loads, required=True)
+        elif name == "character-copy":
+            domain.add_argument("--display-name")
+        elif name in ("conversation-resume", "conversation-archive", "conversation-history"):
+            domain.add_argument("conversation_id")
+        if name == "conversation-history":
+            domain.add_argument("--cursor", type=json.loads)
+            domain.add_argument("--limit", type=int, default=20)
     return cli
 
 
@@ -52,10 +79,10 @@ async def request(state, method, **fields):
                 await writer.wait_closed()
 
 
-async def watch(state, operation):
+async def watch(state, operation, **scope):
     after, generation = 0, None
     while True:
-        status = await request(state, "events", operation=operation, after=after, generation=generation)
+        status = await request(state, "events", operation=operation, after=after, generation=generation, **scope)
         if generation != status["generation"]:
             after, generation = 0, status["generation"]
         if status["omitted"]:
@@ -65,7 +92,7 @@ async def watch(state, operation):
         after = status["cursor"]
         if status["state"] in TERMINAL and len(status["deltas"]) < 16:
             print()
-            print(json.dumps(await request(state, "get", operation=operation), ensure_ascii=False))
+            print(json.dumps(await request(state, "get", operation=operation, **scope), ensure_ascii=False))
             return
         await asyncio.sleep(0.15)
 
@@ -90,15 +117,15 @@ async def main(config):
         else:
             await core.run(config)
         return
+    fields = {key: value for key, value in vars(config).items() if key not in {"state", "command"} and value is not None}
     if config.command == "watch":
-        await watch(config.state, config.operation)
+        await watch(config.state, **fields)
         return
-    fields = {}
     if config.command == "submit":
-        fields = {"text": config.text, "operation": config.operation or uuid.uuid4().hex}
-    elif config.command in ("get", "cancel"):
-        fields = {"operation": config.operation}
-    result = await request(config.state, config.command, **fields)
+        fields["operation"] = config.operation or uuid.uuid4().hex
+    elif config.command == "character-create":
+        fields = {"profile": fields}
+    result = await request(config.state, config.command.replace("-", "_"), **fields)
     if config.command == "stop":
         async with asyncio.timeout(10):
             while (config.state / SOCKET).exists():

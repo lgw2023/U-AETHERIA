@@ -98,3 +98,17 @@ The OpenAPI draft currently contains 35 operations and all 35 now have unique op
 | Pairing response/input validation | pairing_code is writeOnly in a response; PersonaPatch constraints differ from Persona | Resolve response direction and validate patches against resulting resource invariants |
 
 Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-decisions.md#od-021), concurrency/idempotency/pagination by [OD-022](../implementation/open-decisions.md#od-022), and snapshot/offline behavior by [OD-026](../implementation/open-decisions.md#od-026). A product requirement remains valid when its wire contract is missing; the missing mapping is not proof of implementation.
+
+## 7. M1.0 本机操作证据
+
+下表命令通过开发版 Host 私有 socket 使用本机 Owner。公开 REST、Command Registry、设备授权和客户端回执仍按上表评审。
+
+| 操作 | 本机方法 | 已验证语义 | 公开接口状态 |
+|---|---|---|---|
+| 角色创建、读取、编辑 | `character_create`、`character_get`、`character_list`、`character_edit` | 稳定 ID，同名独立，编辑校验 `expected_version` | OpenAPI 草案有 POST/GET/PATCH，版本和回执待冻结 |
+| 角色复制、归档、恢复 | `character_copy`、`character_archive`、`character_restore` | 新复制 ID、开启/关闭派发、原 ID 恢复。归档和恢复校验 `expected_version` | OD-021 待定义端点、Command ID、并发与回执 |
+| 对话创建、继续及归档 | `conversation_create`、`conversation_resume`、`conversation_archive` | 作用域按角色与对话验证，恢复沿用原 ID | OD-021 待定义列表、生命周期操作和结果 |
+| 正式历史分页 | `conversation_history` | 本机游标绑定对话与上界，按提交序号分页 | 公开历史端点、设备游标与有效期按 OD-021/022/026 评审 |
+| 回合提交、插话、定向取消 | `submit`、`get`、`cancel`、`events` | `character_id` 和 `conversation_id` 成对出现，提交的 operation 去重。取消返回受理状态，独立查询终态。增量只在内存里保留 | Turn 草案存在，取消 Operation、WS 映射和权限仍待冻结 |
+
+[本机请求字段和进程边界](../specifications/process-ipc.md#m10-本机角色与对话命令) · [运行证据](../implementation/m10-identity-conversation.md)

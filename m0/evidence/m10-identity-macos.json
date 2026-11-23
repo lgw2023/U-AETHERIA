@@ -1,0 +1,29 @@
+{
+  "archive_and_restore": true,
+  "cancelled_turns": 2,
+  "distinct_same_name_identities": true,
+  "historical_tool_replayed": false,
+  "identity_copy_scope_is_empty": true,
+  "isolated_conversations": 3,
+  "matching_context_hashes": [
+    "97deac3ca835631344a6791a3d19e6ad3fe18e6b12e565334191d3dffded874f",
+    "97deac3ca835631344a6791a3d19e6ad3fe18e6b12e565334191d3dffded874f"
+  ],
+  "migration": {
+    "from": 2,
+    "same_database_file": true,
+    "to": 3,
+    "unassigned_history_rows": 5
+  },
+  "no_legacy_prompt": true,
+  "operation_idempotent": true,
+  "profile_version_and_permission_scope": true,
+  "restarts": [
+    "dsh",
+    "core",
+    "host"
+  ],
+  "source_entries_restored": 16,
+  "stable_actor_and_history": true,
+  "verified_tool_receipts": 1
+}

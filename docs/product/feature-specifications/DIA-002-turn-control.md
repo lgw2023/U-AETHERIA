@@ -26,6 +26,8 @@
 - WebSocket 传输 delta、tool status 和 turn lifecycle event。
 - DSH Adapter 将取消映射到上游运行时能力；上游不支持取消时返回明确的 unsupported/unknown，不伪造成功。
 
+M1.0 本机插话只向同一对话当前活动回合发出定向取消，新输入继续按持久队列派发。Core 读取 DSH 终态后提交取消历史，流式片段单独处理。公开取消 Operation 与回执映射继续评审。[M1.0 实测](../../implementation/m10-identity-conversation.md)
+
 ## 4. 状态
 
 Turn：Created → Accepted → Streaming → Completed / Interrupted / Failed / Unknown。

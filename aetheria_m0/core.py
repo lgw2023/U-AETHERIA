@@ -12,8 +12,9 @@ import uuid
 
 from .history import ESTIMATOR_VERSION, build as build_context
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
+from .identity import LEGACY, Scope
 from .store import Rejected, Store, VERSION
-from .wire import ProtocolError, receive, send, stdio
+from .wire import DOMAIN_COMMANDS, ProtocolError, receive, send, stdio
 
 ID = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
 FAULTS = {"before_effect", "after_effect", "after_receipt"}
@@ -36,6 +37,8 @@ class Core:
         self.generation = uuid.uuid4().hex
         self.backend: Adapter | None = None
         self.active = None
+        self.interrupt_target = None
+        self.scope = LEGACY
         self.runtime_state = "starting"
         self.dsh_restarts = 0
         self.wake = asyncio.Event()
@@ -49,36 +52,48 @@ class Core:
         factory = DSHAdapter if self.config.adapter == "dsh" else MockAdapter
         self.store.interrupted()
         retries = 0
+        retired = None
         while retries <= 3:
             # Keep one active DSH session. A cold read of old sessions cannot admit their native inbox.
             session = "m0-" + uuid.uuid4().hex
             started = time.monotonic()
+            rotated = False
             try:
                 async with factory.open(self.config, session) as adapter:
                     self.backend = adapter
-                    await self.reconcile(adapter)
-                    history, metadata = build_context(self.store)
+                    await self.reconcile(adapter, retired)
+                    scope = self.store.next_scope()
+                    if scope is None:
+                        scope = self.scope if self.store.conversations.active(self.scope) else LEGACY
+                    history, metadata = build_context(self.store, scope)
                     route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
                              if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
                     metadata.update(route=route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
                     await adapter.seed_history(history)
-                    self.store.record_context(session, metadata)
-                    self.context = metadata
+                    self.store.record_context(session, metadata, scope)
+                    self.context, self.scope = metadata, scope
                     self.runtime_state = "ready"
-                    await self.drive(adapter, session)
+                    rotated = await self.drive(adapter, session, scope)
+                    if rotated:
+                        self.runtime_state = "starting"
             except RUNTIME_ERRORS:
                 diagnostic("dsh_runtime_lost")
             finally:
-                self.backend = self.active = self.checkpoint = None
+                self.backend = self.active = self.checkpoint = self.interrupt_target = None
                 self.store.interrupted()
+            if rotated:
+                retired = session
+                retries = 0
+                continue
+            retired = None
             retries = (0 if time.monotonic() - started > 30 else retries) + 1
             self.runtime_state = "recovering" if retries <= 3 else "unavailable"
             if retries <= 3:
                 self.dsh_restarts += 1
                 await asyncio.sleep(0.15 * retries)
 
-    async def reconcile(self, adapter: Adapter):
-        rows = self.store.reconciliation_targets()
+    async def reconcile(self, adapter: Adapter, session_filter=None):
+        rows = self.store.reconciliation_targets(session_filter)
         for session, group in groupby(rows, key=lambda row: row["session"]):
             by_message = {row["message"]: row for row in group}
             targets = [{"messageId": message, "turn": row["turn"], "terminal": row["state"] == "unknown"}
@@ -103,20 +118,33 @@ class Core:
         if row["state"] == "unknown" and outcome.get("state") == "known":
             self.settle(op, outcome, source="dsh_session_log")
 
-    async def drive(self, adapter: Adapter, session):
+    async def drive(self, adapter: Adapter, session, scope):
         event = asyncio.create_task(adapter.next_event())
+        used = False
         try:
             while True:
                 self.wake.clear()
-                if self.active is None and (item := self.store.claim(session)):
-                    op, content, fault = item
-                    if fault:
-                        await adapter.configure_fault(fault)
-                    message = await adapter.submit(content)
-                    if not valid_id(message):
-                        raise ProtocolError("dsh_message_identity")
-                    self.store.bound(op, message)
-                    self.active, self.deadline = op, time.monotonic() + TURN_TIMEOUT
+                if self.active is None:
+                    pending = self.store.next_scope()
+                    if pending is not None and not self.can_dispatch(scope, pending, used):
+                        return True
+                    if not self.store.conversations.active(scope):
+                        return True
+                    if pending is not None:
+                        op, content, fault = self.store.claim(session)
+                        self.active, self.deadline = op, time.monotonic() + TURN_TIMEOUT
+                        if fault:
+                            await adapter.configure_fault(fault)
+                        message = await adapter.submit(content)
+                        if not valid_id(message):
+                            raise ProtocolError("dsh_message_identity")
+                        self.store.bound(op, message)
+                        used = True
+                if self.interrupt_target and self.interrupt_target == self.active:
+                    row = self.store.get(self.active)
+                    if row["attempt"] is not None:
+                        self.interrupt_target = None
+                        await self.cancel_operation(row)
 
                 wake = asyncio.create_task(self.wake.wait())
                 try:
@@ -134,6 +162,16 @@ class Core:
         finally:
             event.cancel()
             await asyncio.gather(event, return_exceptions=True)
+
+    def can_dispatch(self, scope, pending, used):
+        if pending != scope or (scope != LEGACY and used):
+            return False
+        if scope == LEGACY:
+            return True
+        current = self.store.conversations.identity_projection(scope)
+        snapshot = self.context["scope"]
+        return all(current[key] == snapshot[key]
+                   for key in ("profile_version", "conversation_version", "permission_version"))
 
     @staticmethod
     def target(row):
@@ -174,7 +212,7 @@ class Core:
                 await adapter.authorize_tool({**self.target(row), "callId": call, "allow": allowed})
         elif kind == "terminal":
             self.settle(op, frame)
-            self.active = self.checkpoint = None
+            self.active = self.checkpoint = self.interrupt_target = None
         elif kind == "checkpoint" and self.config.fixture_faults:
             self.checkpoint = {"id": op, "point": frame["point"]}
         else:
@@ -196,6 +234,61 @@ class Core:
             self.store.settle(op, state, [], source=source, native_seq=terminal.get("eventSeq"),
                               cause=terminal.get("cause"))
 
+    def request_scope(self, request):
+        character, conversation = request.get("character_id"), request.get("conversation_id")
+        if "character_id" not in request and "conversation_id" not in request:
+            return LEGACY
+        if not valid_id(character) or not valid_id(conversation):
+            raise Rejected("invalid_request")
+        return self.store.conversations.scope(character, conversation)
+
+    @staticmethod
+    def operation_scope(row):
+        return Scope(*(row.get(key) for key in Scope._fields))
+
+    async def cancel_operation(self, row):
+        op = row["id"]
+        if not self.backend or self.active != op or row["turn_state"] != "running" or row["turn"] is None:
+            return False
+        accepted = await self.backend.cancel(self.target(row))
+        if accepted:
+            self.store.cancellation_requested(op)
+        return accepted
+
+    def domain_command(self, method, request):
+        identity, conversations = self.store.identity, self.store.conversations
+        if method == "owner":
+            return identity.owner()
+        if method == "character_list":
+            after = request.get("after")
+            if after is not None and not valid_id(after):
+                raise Rejected("invalid_request")
+            return identity.list(after)
+        if method == "character_create":
+            return identity.create(request.get("profile"))
+        character = request.get("character_id")
+        if not valid_id(character):
+            raise Rejected("invalid_request")
+        if method == "character_get":
+            return identity.get(character)
+        if method == "character_copy":
+            return identity.copy(character, request.get("display_name"))
+        if method == "character_edit":
+            result = identity.edit(character, request.get("profile"), request.get("expected_version"))
+        elif method in ("character_archive", "character_restore"):
+            state = "archived" if method == "character_archive" else "active"
+            result = identity.set_state(character, state, request.get("expected_version"), self.store.withdraw_queued)
+        elif method == "conversation_create":
+            return conversations.create(character)
+        else:
+            scope = self.request_scope(request)
+            if method == "conversation_history":
+                return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
+            state = "archived" if method == "conversation_archive" else "active"
+            result = conversations.set_state(scope, state, self.store.withdraw_queued)
+        self.wake.set()
+        return result
+
     async def command(self, request):
         method = request.get("method")
         if method == "hello":
@@ -207,9 +300,12 @@ class Core:
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
                     "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context": self.context}
+        if method in DOMAIN_COMMANDS:
+            return self.domain_command(method, request)
         op = request.get("operation")
         if not valid_id(op):
             raise Rejected("invalid_request")
+        scope = self.request_scope(request)
         if method == "submit":
             content = request.get("text")
             if not isinstance(content, str) or not content.strip() or len(content) > 4_000:
@@ -218,11 +314,16 @@ class Core:
             if fault is not None and (not self.config.fixture_faults or not isinstance(fault, dict)
                                      or not isinstance(fault.get("point"), str) or fault["point"] not in FAULTS or not valid_id(fault.get("callId"))):
                 raise Rejected("invalid_request")
-            self.store.submit(op, content, fault)
+            interrupt = request.get("interrupt", False)
+            if type(interrupt) is not bool or (interrupt and scope == LEGACY):
+                raise Rejected("invalid_request")
+            created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt)
+            if created and interrupt and self.active and self.scope == scope:
+                self.interrupt_target = self.active
             self.wake.set()
             return self.store.get(op)
         row = self.store.get(op)
-        if not row:
+        if not row or self.operation_scope(row) != scope:
             raise Rejected("not_found")
         if method == "get":
             return row
@@ -237,12 +338,7 @@ class Core:
             return {"generation": self.generation, "deltas": deltas, "state": row["turn_state"], "cursor": cursor,
                     "omitted": bool(self.deltas and after + 1 < self.deltas[0]["offset"])}
         if method == "cancel":
-            if not self.backend or self.active != op or row["turn_state"] != "running" or row["turn"] is None:
-                return {"accepted": False}
-            accepted = await self.backend.cancel(self.target(row))
-            if accepted:
-                self.store.cancellation_requested(op)
-            return {"accepted": accepted}
+            return {"accepted": await self.cancel_operation(row)}
         raise Rejected("invalid_request")
 
 

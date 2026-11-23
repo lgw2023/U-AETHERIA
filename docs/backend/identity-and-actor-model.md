@@ -65,6 +65,8 @@ Draft → Active → Archived → Restoring → Active；Delete 是独立 tombst
 
 Identity Service 是 Character/Actor 元数据唯一写入者。现有公共接口覆盖 POST/GET/PATCH /characters；复制、归档、恢复的公共 API 仍为 TBD，不能假定已经存在。其他模块通过稳定 ID 和只读 Identity Projection 协作，不直接修改身份字段。
 
+M1.0 Core 为每个状态目录保留一个 Owner 与 Owner Actor。新角色拥有独立角色 Actor 和执行 Agent Actor，资料版本与身份分离。本机支持 Active/Archived 状态、复制和恢复。模型、衣装作为独立资料引用，正式资源切换和 tombstone 按各自契约推进。[M1.0 实现](../implementation/m10-identity-conversation.md) · [公开接口缺口](../api/operation-idempotency-pagination-matrix.md#7-m10-本机操作证据)
+
 ## 7. 验收
 
 - 两个同名 Character 的记忆/关系互不可见。

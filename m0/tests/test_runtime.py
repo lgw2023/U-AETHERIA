@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from aetheria_m0.__main__ import request
-from aetheria_m0.store import Rejected, Store
+from aetheria_m0.store import Rejected, Store, VERSION
 from aetheria_m0.wire import FRAME, ProtocolError, receive, send
 
 
@@ -51,7 +51,7 @@ class StoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "test.sqlite"
             db = sqlite3.connect(path)
-            db.execute("PRAGMA user_version=3")
+            db.execute(f"PRAGMA user_version={VERSION + 1}")
             db.close()
             with self.assertRaisesRegex(Rejected, "unsupported_version"):
                 Store(path)
@@ -143,6 +143,30 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"host_core_lost", logs)
         self.assertNotIn(b"sensitive-fixture-text", logs)
         self.assertNotIn(os.fsencode(self.root), logs)
+
+    async def test_scoped_queue_archive_and_runtime_rotation(self):
+        async def scope():
+            character = await request(self.root, "character_create", profile={"display_name": "Same"})
+            chat = await request(self.root, "conversation_create", character_id=character["character_id"])
+            return {key: chat[key] for key in ("character_id", "conversation_id")}
+
+        a, b = await scope(), await scope()
+        await request(self.root, "submit", operation="old", text="hold", **a)
+        await self.poll("events", lambda row: row["deltas"], operation="old", after=0, **a)
+        await request(self.root, "submit", operation="withdrawn", text="kept as history", **a)
+        # The interrupt flag is local to a conversation and cannot stop another role's turn.
+        await request(self.root, "submit", operation="future", text="next", interrupt=True, **b)
+        self.assertEqual((await request(self.root, "get", operation="old", **a))["turn_state"], "running")
+        await request(self.root, "character_archive", character_id=a["character_id"], expected_version=1)
+        self.assertEqual((await request(self.root, "get", operation="withdrawn", **a))["turn_state"], "cancelled")
+        with self.assertRaisesRegex(ProtocolError, "not_found"):
+            await request(self.root, "cancel", operation="old", **b)
+        self.assertTrue((await request(self.root, "cancel", operation="old", **a))["accepted"])
+        first = await self.poll("get", lambda row: row["turn_state"] == "cancelled", operation="old", **a)
+        second = await self.poll("get", lambda row: row["turn_state"] == "completed", operation="future", **b)
+        self.assertNotEqual(first["session"], second["session"])
+        self.assertEqual((await request(self.root, "status"))["context"]["scope"]["conversation_id"],
+                         b["conversation_id"])
 
     async def test_one_host_owns_the_state_directory(self):
         other = await asyncio.create_subprocess_exec(

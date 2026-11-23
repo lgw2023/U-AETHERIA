@@ -5,6 +5,11 @@ import sys
 
 FRAME = 128 * 1024
 IO_TIMEOUT = 2
+DOMAIN_COMMANDS = frozenset({
+    "owner", "character_create", "character_get", "character_list", "character_edit",
+    "character_copy", "character_archive", "character_restore", "conversation_create",
+    "conversation_resume", "conversation_archive", "conversation_history",
+})
 
 
 class ProtocolError(Exception):
@@ -101,4 +106,4 @@ class Peer:
 
 
 PUBLIC_ERRORS = {"invalid_request", "id_conflict", "queue_full", "unavailable", "stopping", "not_found",
-                 "unsupported_version"}
+                 "unsupported_version", "archived", "version_conflict", "invalid_cursor"}

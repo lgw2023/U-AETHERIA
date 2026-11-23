@@ -2,6 +2,8 @@
 from hashlib import sha256
 import json
 
+from .identity import LEGACY
+
 VERSION = 1
 ESTIMATOR_VERSION = "ascii-json-bytes-v1"
 MAX_TURNS = 16
@@ -33,29 +35,85 @@ def project(store, row):
     return {"seq": row["seq"], "state": row["state"], "entries": entries}
 
 
-def build(store):
+def experience_refs(store, row):
+    kinds = {"tool_result"}
+    if row["state"] != "unknown":
+        kinds.add("user")
+    if row["state"] == "completed":
+        kinds.add("assistant")
+    return [source["source_event_id"] for source in store.db.execute("""
+        SELECT e.source_event_id,h.kind FROM experience_sources e
+        JOIN conversation_history h ON h.seq=e.history_seq WHERE e.operation=? ORDER BY h.seq
+    """, (row["operation"],)) if source["kind"] in kinds]
+
+
+def build(store, scope=LEGACY):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
-    total = store.db.execute("""
-        SELECT count(*) FROM turns WHERE state IN (?,?,?,?)
-    """, TERMINAL).fetchone()[0]
-    high = store.db.execute("SELECT coalesce(max(seq),0) FROM conversation_history").fetchone()[0]
-    candidates = store.db.execute("""
-        SELECT h.seq,h.operation,h.content,t.state FROM conversation_history h
-        JOIN turns t ON t.operation=h.operation WHERE h.kind='user' AND t.state IN (?,?,?,?)
-        ORDER BY h.seq DESC LIMIT ?
-    """, (*TERMINAL, MAX_TURNS)).fetchall()
+    scoped = scope != LEGACY
+    identity = store.conversations.identity_projection(scope) if scoped else {}
+    if scoped:
+        total, high, candidates = scoped_history(store, scope)
+    else:
+        total = store.db.execute("""
+            SELECT count(*) FROM turns t WHERE t.state IN (?,?,?,?)
+            AND NOT EXISTS (SELECT 1 FROM conversation_turns q WHERE q.operation=t.operation)
+        """, TERMINAL).fetchone()[0]
+        high = store.db.execute("""
+            SELECT coalesce(max(h.seq),0) FROM conversation_history h
+            WHERE NOT EXISTS (SELECT 1 FROM conversation_turns q WHERE q.operation=h.operation)
+        """).fetchone()[0]
+        candidates = store.db.execute("""
+            SELECT h.seq,h.operation,h.content,t.state FROM conversation_history h
+            JOIN turns t ON t.operation=h.operation WHERE h.kind='user' AND t.state IN (?,?,?,?)
+            AND NOT EXISTS (SELECT 1 FROM conversation_turns q WHERE q.operation=h.operation)
+            ORDER BY h.seq DESC LIMIT ?
+        """, (*TERMINAL, MAX_TURNS)).fetchall()
+    overhead = FRAME_OVERHEAD + (len(encode(identity)) if scoped else 0)
     result = []
     for candidate in candidates:
         group = project(store, candidate)
-        if len(encode([group, *result])) + FRAME_OVERHEAD > TOKEN_BUDGET:
+        if scoped:
+            group["experience_refs"] = experience_refs(store, candidate)
+        if len(encode([group, *result])) + overhead > TOKEN_BUDGET:
             break
         result.insert(0, group)
     document = {"version": VERSION, "as_of_seq": high,
                 "first_seq": result[0]["seq"] if result else None,
                 "last_seq": result[-1]["seq"] if result else None,
                 "included_turns": len(result), "omitted_turns": total - len(result),
-                "token_budget": TOKEN_BUDGET, "estimated_tokens": len(encode(result)) + FRAME_OVERHEAD,
+                "token_budget": TOKEN_BUDGET, "estimated_tokens": len(encode(result)) + overhead,
                 "turns": result}
-    metadata = {key: value for key, value in document.items() if key != "turns"}
+    if scoped:
+        document["identity"] = identity
+    metadata = {key: value for key, value in document.items() if key not in {"turns", "identity"}}
+    if scoped:
+        metadata.update(scope={key: value for key, value in identity.items()
+                               if key not in {"display_name", "description", "language"}},
+                        experience_refs=[ref for turn in result for ref in turn["experience_refs"]])
     return document, {**metadata, "hash": sha256(encode(document)).hexdigest()}
+
+
+def scoped_history(store, scope):
+    total = store.db.execute("""
+        SELECT count(*) FROM conversation_turns q LEFT JOIN turns t ON t.operation=q.operation
+        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+    """, (*scope, *TERMINAL)).fetchone()[0]
+    # Build the cutoff from terminal turns only: accepting input for a future turn
+    # must not change the hash of the current snapshot.
+    high = store.db.execute("""
+        SELECT coalesce(max(h.seq),0) FROM conversation_turns q
+        JOIN conversation_history h ON h.operation=q.operation LEFT JOIN turns t ON t.operation=q.operation
+        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+    """, (*scope, *TERMINAL)).fetchone()[0]
+    candidates = store.db.execute("""
+        SELECT h.seq,h.operation,h.content,coalesce(t.state,'cancelled') AS state
+        FROM conversation_turns q JOIN conversation_history h ON h.operation=q.operation
+        LEFT JOIN turns t ON t.operation=q.operation
+        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
+        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+        ORDER BY h.seq DESC LIMIT ?
+    """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
+    return total, high, candidates

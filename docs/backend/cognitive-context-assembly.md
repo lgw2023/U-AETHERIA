@@ -42,6 +42,8 @@
 
 Manifest 不应包含明文密钥或无必要的原始敏感内容。日志默认只保留 ID、版本、长度和排除原因，不记录完整 Prompt。
 
+M1.0 已验证 Core 按 Owner/Character/Conversation 生成每个文字回合的运行时快照，Identity 包含版本化资料和角色 Actor。近期回合与 Experience References 被同一作用域和预算选择，历史证据保留原始来源 ID。诊断元数据保存作用域、资料/对话/本机权限版本、Hash 和裁剪。在新 DSH Session 中沿用 `systemPrompt.context`，未分配的 M0 历史继续走独立投影。正式预算和完整权限快照分别沿 OD-006 与权限契约评审。[M1.0 初验](../implementation/m10-identity-conversation.md)
+
 ## 5. 版本与失效
 
 以下变化必须使相关 Context/Session 失效或在下一回合重建：
