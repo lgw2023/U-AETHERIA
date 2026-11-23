@@ -1,0 +1,18 @@
+{
+  "powerd_sleep_wall_ms": [
+    1795456019000,
+    1795457001000
+  ],
+  "powerd_full_wake_wall_ms": 1795458251000,
+  "last_kernel_sleep_ms": 1795457005375.451,
+  "last_kernel_wake_ms": 1795457938803.599,
+  "last_kernel_sleep_seconds": 933.428,
+  "expired_grant_versions": {
+    "frontmost_app": 3,
+    "idle_state": 3,
+    "window_metadata": 4,
+    "window_title": 4
+  },
+  "will_sleep_callbacks": 4,
+  "active_helpers_after_full_wake": 0
+}

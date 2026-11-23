@@ -31,6 +31,24 @@
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     char buffer[64];
     while (fgets(buffer, sizeof(buffer), stdin)) {
+      if (!strcmp(buffer, "test-click\n"))
+        dispatch_async(dispatch_get_main_queue(), ^{
+          NSPoint point =
+              NSMakePoint(NSMidX(_window.frame), NSMidY(_window.frame));
+          if (!NSApp.active ||
+              [NSWindow windowNumberAtPoint:point
+                  belowWindowWithWindowNumber:0] != _window.windowNumber)
+            return;
+          NSRect main = NSScreen.screens.firstObject.frame;
+          CGPoint target = CGPointMake(point.x, NSMaxY(main) - point.y);
+          for (NSNumber *type in
+               @[ @(kCGEventLeftMouseDown), @(kCGEventLeftMouseUp) ]) {
+            CGEventRef event = CGEventCreateMouseEvent(
+                NULL, (CGEventType)type.intValue, target, kCGMouseButtonLeft);
+            CGEventPostToPid(getpid(), event);
+            CFRelease(event);
+          }
+        });
       if (!strcmp(buffer, "activate\n"))
         dispatch_async(dispatch_get_main_queue(), ^{
           [_window makeKeyAndOrderFront:nil];

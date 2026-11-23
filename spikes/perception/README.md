@@ -41,3 +41,7 @@ python3.12 -B spikes/perception/macos_trial.py --state "$OUT/core" --output "$OU
 python3.12 -B spikes/perception/pet_cost.py --core-state "$ROOT/core" --backend web \
   --model "$MODEL" --libs "$AVATAR_LIBS" --output "$OUT/web.json" --samples 20
 ```
+
+真实睡眠和快速用户切换可在有效授权下运行 `lifecycle.py sleep`、`lifecycle.py session`，分别传入 `--state`、`--output`。采样启动后执行对应系统操作并返回原会话。有效 grant 应取得新租约。如果授权在睡眠期间到期，使用 `expired_wake.py --state ... --output ...` 核对内核睡眠、powerd 完整唤醒、各 grant 到期时间与已退出的 Helper。解锁前可有多次 DarkWake。
+
+`scoped_trial.py` 与 `macos_trial.py` 使用相同参数，使用已停止 Host 的同一个私有状态目录。先由操作者允许合成窗口并逐项授权，再验证受限元数据、标题、空闲状态、前台应用退出，以及用户撤权后重送的单个真实合成窗口回调。测试管道只允许重送已撤权且来源为专用合成夹具的样本。

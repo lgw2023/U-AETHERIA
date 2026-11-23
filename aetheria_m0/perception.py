@@ -340,7 +340,7 @@ class PermissionService:
         if observed < self.last_observed.get(category, 0):
             return {"accepted": False, "reason": "superseded"}
         self.last_observed[category] = observed
-        if state not in PROVIDER_STATES:
+        if not isinstance(state, str) or state not in PROVIDER_STATES:
             return {"accepted": False, "reason": "invalid_frame"}
         self.suppressions.pop(category, None)
         if state != "active":
@@ -372,6 +372,10 @@ class PermissionService:
             return {"accepted": False, "reason": state}
         p = frame.get("payload")
         if not valid_payload(category, p, self.rules()):
+            self.providers[category] = "degraded"
+            self.recent = deque(
+                (r for r in self.recent if r["data_category"] != category), maxlen=32
+            )
             return {"accepted": False, "reason": "invalid_payload"}
         self.providers[category] = state
         self.recent.append(
@@ -480,6 +484,16 @@ def command(service, method, r):
     if method == "_perception_plan":
         return {"grants": service.plan()}
     if method == "_perception_change":
+        if r.keys() - {
+            "method",
+            "id",
+            "request_id",
+            "category",
+            "action",
+            "expected_version",
+            "duration_ms",
+        }:
+            raise Rejected("invalid_request")
         return service.change(
             r["category"],
             r["action"],

@@ -74,14 +74,31 @@ class PrivatePreviewTests(unittest.IsolatedAsyncioTestCase):
                             action="grant",
                             expected_version=0,
                         )
-                await host.core.call(
-                    "_perception_change",
-                    {
-                        "category": "idle_state",
-                        "action": "grant",
-                        "expected_version": 0,
-                        "duration_ms": 60000,
-                    },
+                attempts = await asyncio.gather(
+                    *(
+                        host.core.call(
+                            "_perception_change",
+                            {
+                                "category": "idle_state",
+                                "action": "grant",
+                                "expected_version": 0,
+                                "duration_ms": 60000,
+                                "request_id": request_id,
+                            },
+                        )
+                        for request_id in ("same-version-a", "same-version-b")
+                    ),
+                    return_exceptions=True,
+                )
+                self.assertEqual(
+                    sum(isinstance(r, dict) and r["version"] == 1 for r in attempts), 1
+                )
+                self.assertEqual(
+                    sum(
+                        isinstance(r, ProtocolError) and str(r) == "version_conflict"
+                        for r in attempts
+                    ),
+                    1,
                 )
                 await host.perception.sync()
                 enabled = await wait(

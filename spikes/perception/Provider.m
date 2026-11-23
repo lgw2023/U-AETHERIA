@@ -220,8 +220,8 @@ static void capture(void) {
 }
 int main(void) {
   @autoreleasepool {
-    char line[32768];
-    if (!fgets(line, sizeof(line), stdin))
+    char line[65537];
+    if (!fgets(line, sizeof(line), stdin) || !strchr(line, '\n'))
       return 1;
     NSDictionary *start = [NSJSONSerialization
         JSONObjectWithData:[NSData dataWithBytes:line length:strlen(line)]

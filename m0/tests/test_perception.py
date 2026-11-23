@@ -349,3 +349,53 @@ class PermissionTests(unittest.TestCase):
         s.change_all("revoke")
         self.assertEqual(s.plan(), [])
         self.assertFalse(s.status()["recent"])
+
+    def test_helper_errors_are_contained_and_capture_cannot_change_purpose(self):
+        from aetheria_m0.perception import command
+        from aetheria_m0.identity import Rejected
+
+        s = self.store.perception
+        req = {
+            "category": "frontmost_app",
+            "action": "grant",
+            "expected_version": 0,
+            "duration_ms": 60000,
+        }
+        for extra in (
+            {"purpose": "provider_processing"},
+            {"recipient": "remote"},
+            {"scope": "all_windows"},
+        ):
+            with self.assertRaises(Rejected):
+                command(s, "_perception_change", {**req, **extra})
+        self.assertFalse(s.plan())
+        command(s, "_perception_change", req)
+        b = s.begin("frontmost_app", 1)
+        self.assertFalse(
+            s.consume(b, {"observed_at": s.clock(), "state": []})["accepted"]
+        )
+        self.assertTrue(
+            s.consume(
+                b,
+                {
+                    "observed_at": s.clock(),
+                    "state": "active",
+                    "payload": {
+                        "bundle_id": "org.example.fixture",
+                        "display_name": "临时",
+                    },
+                },
+            )["accepted"]
+        )
+        self.assertFalse(
+            s.consume(
+                b,
+                {
+                    "observed_at": s.clock(),
+                    "state": "active",
+                    "payload": {"password": "fixture"},
+                },
+            )["accepted"]
+        )
+        self.assertEqual(s.status()["recent"], [])
+        self.assertEqual(s.overview()["frontmost_app"], "degraded")
