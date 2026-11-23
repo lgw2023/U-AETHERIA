@@ -49,3 +49,7 @@
 - [AVA-001](../product/feature-specifications/AVA-001-avatar.md)
 - [资源包贡献规范](../community/asset-contribution.md)
 - [换装用户流程](../ui-ux/user-flows/avatar-outfit.md)
+
+### 本机包原型
+
+Manifest v1、不可变版本、首帧确认、禁用和卸载已在私有表现缓存验证。公开源码清单与本机模型目录独立。签名、公开资产与 Manifest/DB 正式权威仍由 OD-012 决定。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)

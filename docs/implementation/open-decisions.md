@@ -679,3 +679,7 @@
 | 证据 | 产品评审、原型或测试报告链接；只记录实际存在证据 |
 | 联动文档 | ADR、Catalog/Spec、UI、API/IPC/Event、DB、运维和验收受影响项 |
 | 状态 | 决策 Approved 与技术 Validated/契约 Frozen 分开，引用[冻结矩阵](contract-freeze-and-readiness-matrix.md) |
+
+### Spike B 对 OD-010～015 与 OD-027 的输入
+
+OD-010 已有抢占、停止、口型取消与静态降级夹具。OD-011、OD-014、OD-015 已有官方 Native Core + Metal 和 WKWebView/PixiJS 的双端数据。OD-012 已区分私有 YUI、官方测试模型、运行时和公开源码。OD-013 的测量范围为单台 M4 Mac 与其 iPhone Simulator。OD-027 的资源卸载只覆盖本机缓存。上述决策均保持 Open。[实测与待审项](m20-live2d-renderer.md)

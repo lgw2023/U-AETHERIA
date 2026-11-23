@@ -38,3 +38,7 @@ Renderer 内以 PixiJS、Cubism 为首选试验组合。Core 提交带角色 ID�
 - 产品： [AVA-001](../product/feature-specifications/AVA-001-avatar.md)
 - UI： [设计系统](../ui-ux/design-system.md)、[换装流程](../ui-ux/user-flows/avatar-outfit.md)
 - 平台： [能力矩阵](../platforms/capability-matrix.md)
+
+### Spike B 工程证据
+
+Native Core + Metal 与 WKWebView + PixiJS/Cubism 已在 Mac 和 iPhone Simulator 绘制真实模型。三套 YUI 以独立包绑定同一角色。M2.1 窗口验证建议先复用已有回执与通道较完整的 Web Adapter，Native 保留为性能对照。最终栈由 OD-011 评审。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)

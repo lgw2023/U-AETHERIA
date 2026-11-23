@@ -1,0 +1,840 @@
+{
+  "core_isolation": {
+    "adapter": "real_dsh",
+    "core_preview": true,
+    "renderer_sigkill": true,
+    "restored_binding": [
+      "hiyori",
+      "1"
+    ],
+    "same_core": true,
+    "scoped_intents": [
+      "speaking",
+      "idle"
+    ],
+    "source_event_link": true,
+    "text_only_lip_active": false,
+    "text_without_renderer": "completed"
+  },
+  "hardware": "Mac mini Apple M4 (10-core GPU)",
+  "macos": "26.5.1",
+  "measured_date": "2026-11-23",
+  "model_inventory": {
+    "hiyori": {
+      "capabilities": {
+        "blink": true,
+        "expressions": [],
+        "lip": true,
+        "motions": [
+          "Idle",
+          "TapBody"
+        ]
+      },
+      "entry": "Hiyori.model3.json",
+      "inventory_sha256": "bb983da70e213a811c0f95cf8b143b0772308cd298a2648e45403a139e465b26",
+      "moc_sha256": "0323f5f377b9afef54318be09e9b4eea2a8cb266190ff9d2f843f95ecb77716c",
+      "size": 4923918
+    },
+    "yui-lolita": {
+      "capabilities": {
+        "blink": true,
+        "expressions": [
+          "expression2",
+          "expression3",
+          "expression4",
+          "expression5",
+          "expression6",
+          "expression7",
+          "expression8",
+          "expression9",
+          "expression10",
+          "expression11",
+          "expression12",
+          "by",
+          "neutral_bx",
+          "neutral_by",
+          "neutral_bzy",
+          "neutral_k1",
+          "neutral_k2",
+          "neutral_k3",
+          "neutral_s1",
+          "neutral_s2",
+          "neutral_swk",
+          "neutral_wuyu",
+          "neutral_xxy",
+          "neutral_yyy",
+          "常驻_k3"
+        ],
+        "lip": true,
+        "motions": [
+          "happy",
+          "sad",
+          "angry",
+          "neutral",
+          "surprised",
+          "Idle"
+        ]
+      },
+      "entry": "yui-lolita.model3.json",
+      "inventory_sha256": "0cb45dd7c82b0a069070d148bd85d762b9fdb33871634022d8a332fa2e472d0e",
+      "moc_sha256": "6e6a469eb63a14d2bb58573c26236fb3a2504af5abbf453ba5df751c481dc172",
+      "size": 18102223
+    },
+    "yui-origin": {
+      "capabilities": {
+        "blink": true,
+        "expressions": [
+          "001",
+          "by",
+          "bzy",
+          "sbx",
+          "swz",
+          "syhs",
+          "szhs",
+          "wy",
+          "xxy",
+          "yyy",
+          "z1",
+          "z2",
+          "z3",
+          "neutral_001",
+          "neutral_by",
+          "neutral_bzy",
+          "neutral_sbx",
+          "neutral_swz",
+          "neutral_syhs",
+          "neutral_szhs",
+          "neutral_wy",
+          "neutral_xxy",
+          "neutral_yyy",
+          "neutral_z1",
+          "neutral_z2",
+          "neutral_z3"
+        ],
+        "lip": true,
+        "motions": [
+          "happy",
+          "sad",
+          "angry",
+          "neutral",
+          "surprised",
+          "Idle"
+        ]
+      },
+      "entry": "yui-origin.model3.json",
+      "inventory_sha256": "0585c67f16f9d96195574734083b12d58e73f673a276847b86d031ea2732002e",
+      "moc_sha256": "3c384bb881607f7bcd23a7d64b63f2b285a3e3833cb2546f4be56387a0df7811",
+      "size": 42829503
+    },
+    "yui-sister": {
+      "capabilities": {
+        "blink": true,
+        "expressions": [
+          "expression1",
+          "expression2",
+          "expression3",
+          "expression4",
+          "expression5",
+          "expression6",
+          "expression7",
+          "expression8",
+          "expression9",
+          "expression10",
+          "expression11",
+          "expression12",
+          "expression13",
+          "neutral_001",
+          "neutral_by",
+          "neutral_bzy",
+          "neutral_sbx",
+          "neutral_swz",
+          "neutral_syhs",
+          "neutral_szhs",
+          "neutral_wuyu",
+          "neutral_xxy",
+          "neutral_yyy",
+          "neutral_z1",
+          "neutral_z2",
+          "neutral_z3",
+          "listening",
+          "chat-angry",
+          "chat-happy",
+          "chat-neutral",
+          "chat-sad",
+          "chat-surprised",
+          "listening-calm",
+          "listening-intense",
+          "listening-joyful",
+          "listening-sad",
+          "listening-tender"
+        ],
+        "lip": true,
+        "motions": [
+          "happy",
+          "sad",
+          "angry",
+          "neutral",
+          "surprised",
+          "Idle"
+        ]
+      },
+      "entry": "yui-sister.model3.json",
+      "inventory_sha256": "24469b21d5cd277bad6f3d3886bda6433b717d2fa13bda75b0d8bf11a5f38f1a",
+      "moc_sha256": "5d762e5f9c1cd00d6ee18bc6c6a24c7072048eeb8d01b11311ee511ad470c8d4",
+      "size": 19366038
+    }
+  },
+  "native_sdk": "CubismSdkForNative-5-r.5",
+  "native_zip_sha256": "7ff3a4bbc19c0a8728965aa522ab77eb11b252916453e68a8a78d3b71188bb12",
+  "runs": [
+    {
+      "environment": "mac",
+      "events": [
+        {
+          "kind": "model_start",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.08719,
+          "shell_peak_rss_mib": 112.75,
+          "thermal_state": 0
+        },
+        {
+          "app_hidden": false,
+          "kind": "occlusion",
+          "shell_cpu_s": 0.164786,
+          "shell_peak_rss_mib": 123.09375,
+          "thermal_state": 0,
+          "visible": true,
+          "window_visible": true
+        },
+        {
+          "kind": "model_end",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.278907,
+          "shell_peak_rss_mib": 126.796875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_start",
+          "package_id": "yui-origin",
+          "shell_cpu_s": 0.362801,
+          "shell_peak_rss_mib": 268.515625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "yui-origin",
+          "shell_cpu_s": 0.546447,
+          "shell_peak_rss_mib": 268.515625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_start",
+          "package_id": "yui-lolita",
+          "shell_cpu_s": 0.643046,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "yui-lolita",
+          "shell_cpu_s": 0.787941,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_start",
+          "package_id": "yui-sister",
+          "shell_cpu_s": 0.851012,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "yui-sister",
+          "shell_cpu_s": 1.009888,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "lifecycle_probe",
+          "shell_cpu_s": 1.012131,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0
+        },
+        {
+          "height": 1440,
+          "kind": "display",
+          "scale": 1,
+          "shell_cpu_s": 1.014969,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0,
+          "width": 2560
+        },
+        {
+          "height": 1080,
+          "kind": "display",
+          "scale": 1,
+          "shell_cpu_s": 1.019303,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0,
+          "width": 1920
+        },
+        {
+          "kind": "suspended",
+          "resources_released": true,
+          "shell_cpu_s": 1.028366,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0
+        },
+        {
+          "app_hidden": true,
+          "kind": "occlusion",
+          "shell_cpu_s": 1.031411,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0,
+          "visible": false,
+          "window_visible": false
+        },
+        {
+          "app_hidden": false,
+          "kind": "occlusion",
+          "shell_cpu_s": 1.139253,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0,
+          "visible": true,
+          "window_visible": true
+        },
+        {
+          "backend": "metal",
+          "cubism_core": 100663297,
+          "gpu": "Apple M4",
+          "kind": "complete",
+          "released_and_rebuilt": true,
+          "rows": [
+            {
+              "first_frame_ms": 159.34708327054977,
+              "fps_p05": 57.60092156992018,
+              "fps_p50": 60.00135007558188,
+              "fps_p95": 63.822828010580416,
+              "frames": 90,
+              "gpu_ms_p50": 0.29337499290704727,
+              "load_ms": 39.39649999141693,
+              "package_id": "hiyori",
+              "shell_cpu_percent": 11.35068389046603,
+              "shell_peak_rss_mib": 126.796875,
+              "verified_alpha_samples": 7179
+            },
+            {
+              "first_frame_ms": 96.6544583439827,
+              "fps_p05": 58.556294423065545,
+              "fps_p50": 60.006900865705624,
+              "fps_p95": 62.29300568418865,
+              "frames": 90,
+              "gpu_ms_p50": 0.7395000429823995,
+              "load_ms": 88.89004164934158,
+              "package_id": "yui-origin",
+              "shell_cpu_percent": 12.296705236317147,
+              "shell_peak_rss_mib": 268.515625,
+              "verified_alpha_samples": 12516
+            },
+            {
+              "first_frame_ms": 121.14541667699814,
+              "fps_p05": 57.544849281974926,
+              "fps_p50": 60.017405216934606,
+              "fps_p95": 63.28896963322898,
+              "frames": 90,
+              "gpu_ms_p50": 0.44579169480130076,
+              "load_ms": 102.81233334541321,
+              "package_id": "yui-lolita",
+              "shell_cpu_percent": 9.598825047115234,
+              "shell_peak_rss_mib": 319.546875,
+              "verified_alpha_samples": 14965
+            },
+            {
+              "first_frame_ms": 71.57129162549973,
+              "fps_p05": 57.02432785508028,
+              "fps_p50": 60.00660103456601,
+              "fps_p95": 63.85797967197198,
+              "frames": 90,
+              "gpu_ms_p50": 0.3999583423137665,
+              "load_ms": 63.57070833444595,
+              "package_id": "yui-sister",
+              "shell_cpu_percent": 10.578571240110945,
+              "shell_peak_rss_mib": 319.546875,
+              "verified_alpha_samples": 13230
+            }
+          ],
+          "shell_cpu_s": 1.150969,
+          "shell_peak_rss_mib": 319.546875,
+          "thermal_state": 0
+        }
+      ],
+      "os_samples": {
+        "new_webkit_ps_cpu_pct_p50": 0.0,
+        "new_webkit_rss_mib_peak": 0,
+        "samples": 16,
+        "shell_ps_cpu_pct_p50": 12.75,
+        "system_gpu_utilization_pct_p50": 8.0
+      },
+      "platform": "macos",
+      "runtime_sha256": {}
+    },
+    {
+      "environment": "mac",
+      "events": [
+        {
+          "app_hidden": false,
+          "kind": "occlusion",
+          "shell_cpu_s": 0.202419,
+          "shell_peak_rss_mib": 84.96875,
+          "thermal_state": 0,
+          "visible": true,
+          "window_visible": true
+        },
+        {
+          "kind": "model_start",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.301457,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.849464,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_start",
+          "package_id": "yui-origin",
+          "shell_cpu_s": 0.852929,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "yui-origin",
+          "shell_cpu_s": 1.098032,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_start",
+          "package_id": "yui-lolita",
+          "shell_cpu_s": 1.099775,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "yui-lolita",
+          "shell_cpu_s": 1.317117,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_start",
+          "package_id": "yui-sister",
+          "shell_cpu_s": 1.319645,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "yui-sister",
+          "shell_cpu_s": 1.595735,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "kind": "lifecycle_probe",
+          "shell_cpu_s": 1.607644,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "height": 1440,
+          "kind": "display",
+          "scale": 1,
+          "shell_cpu_s": 1.609299,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0,
+          "width": 2560
+        },
+        {
+          "height": 1080,
+          "kind": "display",
+          "scale": 1,
+          "shell_cpu_s": 1.611151,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0,
+          "width": 1920
+        },
+        {
+          "active_canvases": 0,
+          "kind": "suspended",
+          "shell_cpu_s": 1.616215,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "app_hidden": true,
+          "kind": "occlusion",
+          "shell_cpu_s": 1.61827,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0,
+          "visible": false,
+          "window_visible": false
+        },
+        {
+          "app_hidden": false,
+          "kind": "occlusion",
+          "shell_cpu_s": 1.642739,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0,
+          "visible": true,
+          "window_visible": true
+        },
+        {
+          "kind": "sleep_probe",
+          "shell_cpu_s": 1.6537199999999999,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "active_canvases": 0,
+          "kind": "suspended",
+          "shell_cpu_s": 1.655009,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "active_canvases": 0,
+          "kind": "suspended",
+          "shell_cpu_s": 1.6740789999999999,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        },
+        {
+          "backend": "web",
+          "cubism_core": 83951616,
+          "device_pixel_ratio": 1,
+          "display": "v0.5.0-ls-6",
+          "failed_frame_preserved_binding": true,
+          "fallback_visible": false,
+          "kind": "complete",
+          "pixi": "7.4.3",
+          "rapid_switch": true,
+          "released_and_rebuilt": true,
+          "rows": [
+            {
+              "expression": "unsupported",
+              "eye_open_range": [
+                0,
+                1
+              ],
+              "first_frame_ms": 186,
+              "fps_p05": 58.82352941176392,
+              "fps_p50": 58.8235294117647,
+              "fps_p95": 62.5,
+              "frames": 90,
+              "lip_cancel": true,
+              "load_ms": 76,
+              "missing": "unsupported",
+              "motion": "completed",
+              "natural_blink": true,
+              "package_id": "hiyori",
+              "shell_cpu_percent": 5.0112803424292975,
+              "shell_peak_rss_mib": 94.40625,
+              "verified_alpha_samples": 8129
+            },
+            {
+              "expression": "completed",
+              "eye_open_range": [
+                0,
+                1
+              ],
+              "first_frame_ms": 183,
+              "fps_p05": 58.823529411758415,
+              "fps_p50": 58.8235294117647,
+              "fps_p95": 62.5,
+              "frames": 90,
+              "lip_cancel": true,
+              "load_ms": 48.00000000000182,
+              "missing": "unsupported",
+              "motion": "completed",
+              "natural_blink": true,
+              "package_id": "yui-origin",
+              "shell_cpu_percent": 2.1891334811711602,
+              "shell_peak_rss_mib": 94.40625,
+              "verified_alpha_samples": 10791
+            },
+            {
+              "expression": "completed",
+              "eye_open_range": [
+                3.552713678800501e-15,
+                1
+              ],
+              "first_frame_ms": 168,
+              "fps_p05": 55.55555555555556,
+              "fps_p50": 58.8235294117647,
+              "fps_p95": 62.5,
+              "frames": 90,
+              "lip_cancel": true,
+              "load_ms": 24,
+              "missing": "unsupported",
+              "motion": "completed",
+              "natural_blink": true,
+              "package_id": "yui-lolita",
+              "shell_cpu_percent": 2.341593267492228,
+              "shell_peak_rss_mib": 94.40625,
+              "verified_alpha_samples": 12806
+            },
+            {
+              "expression": "completed",
+              "eye_open_range": [
+                0,
+                1
+              ],
+              "first_frame_ms": 182.99999999999636,
+              "fps_p05": 58.82352941173953,
+              "fps_p50": 58.8235294117647,
+              "fps_p95": 62.50000000002842,
+              "frames": 90,
+              "lip_cancel": true,
+              "load_ms": 24,
+              "missing": "unsupported",
+              "motion": "completed",
+              "natural_blink": true,
+              "package_id": "yui-sister",
+              "shell_cpu_percent": 2.4222911764454054,
+              "shell_peak_rss_mib": 94.40625,
+              "verified_alpha_samples": 11376
+            }
+          ],
+          "shell_cpu_s": 1.679522,
+          "shell_peak_rss_mib": 94.40625,
+          "thermal_state": 0
+        }
+      ],
+      "os_samples": {
+        "new_webkit_ps_cpu_pct_p50": 25.700000000000003,
+        "new_webkit_rss_mib_peak": 583.046875,
+        "samples": 100,
+        "shell_ps_cpu_pct_p50": 2.2,
+        "system_gpu_utilization_pct_p50": 8.0
+      },
+      "platform": "macos",
+      "runtime_sha256": {
+        "index.min.js": "c6a16464c7e9295e9d21998e4dc5c6b8baffb17737953f811546e33024391f9e",
+        "live2d.min.js": "96cd98047edc7ff319c35c344ede4dc62a286d3c7e1173e5365e7a7ea6bad69e",
+        "live2dcubismcore.min.js": "25ae938cb4fe282ce189b357bcc97e603d1e1f7ec78bf04150d401c23cdc792f",
+        "pixi.min.js": "712a3e1943b062a907d86c5bb56b67c7b32a3f03b3654768b00b7016d30a24c6"
+      }
+    },
+    {
+      "environment": "simulator",
+      "events": [
+        {
+          "kind": "model_start",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.368987,
+          "shell_peak_rss_mib": 179.546875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.509145,
+          "shell_peak_rss_mib": 179.546875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "lifecycle_probe",
+          "shell_cpu_s": 0.514487,
+          "shell_peak_rss_mib": 179.546875,
+          "thermal_state": 0
+        },
+        {
+          "kind": "suspended",
+          "resources_released": true,
+          "shell_cpu_s": 0.5315,
+          "shell_peak_rss_mib": 179.546875,
+          "thermal_state": 0
+        },
+        {
+          "backend": "metal",
+          "cubism_core": 100663297,
+          "gpu": "Apple iOS simulator GPU",
+          "kind": "complete",
+          "released_and_rebuilt": true,
+          "rows": [
+            {
+              "first_frame_ms": 189.976125061512,
+              "fps_p05": 57.90080635558446,
+              "fps_p50": 60.01695477713248,
+              "fps_p95": 62.26989349205334,
+              "frames": 90,
+              "gpu_ms_p50": 0.19008328672498465,
+              "load_ms": 89.77100002765656,
+              "package_id": "hiyori",
+              "shell_cpu_percent": 8.796368015316846,
+              "shell_peak_rss_mib": 179.546875,
+              "verified_alpha_samples": 7202
+            }
+          ],
+          "shell_cpu_s": 0.599088,
+          "shell_peak_rss_mib": 213.46875,
+          "thermal_state": 0
+        }
+      ],
+      "os_samples": {
+        "new_webkit_ps_cpu_pct_p50": 0,
+        "new_webkit_rss_mib_peak": 0,
+        "samples": 5,
+        "shell_ps_cpu_pct_p50": 12.2,
+        "system_gpu_utilization_pct_p50": 19
+      },
+      "platform": "ios",
+      "runtime_sha256": {}
+    },
+    {
+      "environment": "simulator",
+      "events": [
+        {
+          "kind": "model_start",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.492746,
+          "shell_peak_rss_mib": 177.125,
+          "thermal_state": 0
+        },
+        {
+          "kind": "model_end",
+          "package_id": "hiyori",
+          "shell_cpu_s": 0.83622,
+          "shell_peak_rss_mib": 177.125,
+          "thermal_state": 0
+        },
+        {
+          "kind": "lifecycle_probe",
+          "shell_cpu_s": 0.852564,
+          "shell_peak_rss_mib": 177.125,
+          "thermal_state": 0
+        },
+        {
+          "active_canvases": 0,
+          "kind": "suspended",
+          "shell_cpu_s": 0.908502,
+          "shell_peak_rss_mib": 177.125,
+          "thermal_state": 0
+        },
+        {
+          "active_canvases": 0,
+          "kind": "suspended",
+          "shell_cpu_s": 0.929461,
+          "shell_peak_rss_mib": 177.125,
+          "thermal_state": 0
+        },
+        {
+          "backend": "web",
+          "cubism_core": 83951616,
+          "device_pixel_ratio": 3,
+          "display": "v0.5.0-ls-6",
+          "failed_frame_preserved_binding": true,
+          "fallback_visible": false,
+          "kind": "complete",
+          "pixi": "7.4.3",
+          "rapid_switch": true,
+          "released_and_rebuilt": true,
+          "rows": [
+            {
+              "expression": "unsupported",
+              "eye_open_range": [
+                3.552713678800501e-15,
+                1
+              ],
+              "first_frame_ms": 291,
+              "fps_p05": 58.82352941176392,
+              "fps_p50": 58.8235294117647,
+              "fps_p95": 62.5,
+              "frames": 90,
+              "lip_cancel": true,
+              "load_ms": 108,
+              "missing": "unsupported",
+              "motion": "completed",
+              "natural_blink": true,
+              "package_id": "hiyori",
+              "shell_cpu_percent": 4.8103299256011605,
+              "shell_peak_rss_mib": 177.125,
+              "verified_alpha_samples": 8129
+            }
+          ],
+          "shell_cpu_s": 0.937924,
+          "shell_peak_rss_mib": 177.125,
+          "thermal_state": 0
+        }
+      ],
+      "os_samples": {
+        "new_webkit_ps_cpu_pct_p50": 31.0,
+        "new_webkit_rss_mib_peak": 544.1875,
+        "samples": 21,
+        "shell_ps_cpu_pct_p50": 4.2,
+        "system_gpu_utilization_pct_p50": 15
+      },
+      "platform": "ios",
+      "runtime_sha256": {
+        "index.min.js": "c6a16464c7e9295e9d21998e4dc5c6b8baffb17737953f811546e33024391f9e",
+        "live2d.min.js": "96cd98047edc7ff319c35c344ede4dc62a286d3c7e1173e5365e7a7ea6bad69e",
+        "live2dcubismcore.min.js": "25ae938cb4fe282ce189b357bcc97e603d1e1f7ec78bf04150d401c23cdc792f",
+        "pixi.min.js": "712a3e1943b062a907d86c5bb56b67c7b32a3f03b3654768b00b7016d30a24c6"
+      }
+    }
+  ],
+  "simulator": "iPhone 17 Pro / iOS 26.5",
+  "target_pixels": [
+    384,
+    512
+  ],
+  "without_model": {
+    "environment": "mac",
+    "events": [
+      {
+        "app_hidden": false,
+        "kind": "occlusion",
+        "shell_cpu_s": 0.199966,
+        "shell_peak_rss_mib": 84.84375,
+        "thermal_state": 0,
+        "visible": true,
+        "window_visible": true
+      },
+      {
+        "backend": "web",
+        "cubism_core": null,
+        "device_pixel_ratio": 1,
+        "display": null,
+        "failed_frame_preserved_binding": false,
+        "fallback_visible": true,
+        "kind": "complete",
+        "pixi": null,
+        "rapid_switch": false,
+        "released_and_rebuilt": false,
+        "rows": [],
+        "shell_cpu_s": 0.300584,
+        "shell_peak_rss_mib": 94.5,
+        "thermal_state": 0
+      }
+    ],
+    "os_samples": {
+      "new_webkit_ps_cpu_pct_p50": 16.4,
+      "new_webkit_rss_mib_peak": 179.328125,
+      "samples": 4,
+      "shell_ps_cpu_pct_p50": 13.5,
+      "system_gpu_utilization_pct_p50": 6.5
+    },
+    "packages": {},
+    "platform": "macos",
+    "runtime_sha256": {}
+  },
+  "xcode": "26.6 (17F113)"
+}

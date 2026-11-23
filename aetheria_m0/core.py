@@ -10,6 +10,7 @@ import sys
 import time
 import uuid
 
+from .presentation import intent as presentation_intent
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, ProviderRecipient
@@ -385,6 +386,12 @@ class Core:
             raise Rejected("not_found")
         if method == "get":
             return row
+        if method == "presentation_intent":
+            outfit = request.get("outfit_id")
+            if not valid_id(outfit):
+                raise Rejected("invalid_request")
+            return presentation_intent(self.store, scope, row, request.get("generation"), outfit,
+                                       self.recipient, any(d["id"] == op for d in self.deltas))
         if method == "events":
             after = request.get("after")
             if type(after) is not int or after < 0:

@@ -82,3 +82,7 @@ Renderer Receipt 区分 accepted、started、completed、interrupted、unsupport
 ## 9. 验收
 
 覆盖多通道竞争、动作抢占、用户停止、播放打断、旧 generation 迟到回执、角色切换、Reduce Motion、隐藏/睡眠、模型能力缺失、Renderer 崩溃恢复和静态立绘降级。
+
+### generation 与故障恢复原型
+
+同一 Renderer 租期内，每次选择、隐藏或重建递增 generation。旧 epoch/generation 无权提交绑定。Web 在暂存画布校验像素、切到可见画布并等待刷新后确认。首次加载失败显示静态立绘；更新失败保留先前确认的衣装。停止、被抢占及不支持各自产生独立结果。Core 只读意图关联当前回合和已提交的来源事件，Renderer 回执只进入表现域。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)
