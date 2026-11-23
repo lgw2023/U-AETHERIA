@@ -1,0 +1,121 @@
+"""Local CLI for the single-session M0 skeleton."""
+import argparse
+import asyncio
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+import sys
+import uuid
+
+from . import core
+from .host import Host, SOCKET, secure_root
+from .wire import FRAME, ProtocolError, receive, send
+
+TERMINAL = {"completed", "cancelled", "failed", "unknown"}
+
+
+def parser():
+    cli = argparse.ArgumentParser(prog="python3 -m aetheria_m0")
+    cli.add_argument("--state", type=Path, required=True, help="private directory for a single Host")
+    commands = cli.add_subparsers(dest="command", required=True)
+    for name in ("start", "_core"):
+        start = commands.add_parser(name)
+        start.add_argument("--adapter", choices=("mock", "dsh"), required=True)
+        start.add_argument("--node", type=Path)
+        start.add_argument("--dsh", type=Path)
+        start.add_argument("--provider-port", type=int)
+        start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
+    commands.add_parser("status")
+    commands.add_parser("stop")
+    submit = commands.add_parser("submit")
+    submit.add_argument("text")
+    submit.add_argument("--id", dest="operation", default=None)
+    for name in ("get", "cancel", "watch"):
+        commands.add_parser(name).add_argument("operation")
+    return cli
+
+
+async def request(state, method, **fields):
+    path = secure_root(state, create=False)
+    async with asyncio.timeout(6):
+        reader, writer = await asyncio.open_unix_connection(path, limit=FRAME)
+        try:
+            await send(writer, {"method": method, **fields})
+            response = await receive(reader)
+            if "error" in response:
+                raise ProtocolError(response["error"])
+            return response["result"]
+        finally:
+            writer.close()
+            with suppress(OSError):
+                await writer.wait_closed()
+
+
+async def watch(state, operation):
+    after, generation = 0, None
+    while True:
+        status = await request(state, "events", operation=operation, after=after, generation=generation)
+        if generation != status["generation"]:
+            after, generation = 0, status["generation"]
+        if status["omitted"]:
+            print("[older transient chunks unavailable]", flush=True)
+        for delta in status["deltas"]:
+            print(delta["text"], end="", flush=True)
+        after = status["cursor"]
+        if status["state"] in TERMINAL and len(status["deltas"]) < 16:
+            print()
+            print(json.dumps(await request(state, "get", operation=operation), ensure_ascii=False))
+            return
+        await asyncio.sleep(0.15)
+
+
+async def main(config):
+    config.state = config.state.expanduser().absolute()
+    if config.command in ("start", "_core"):
+        if config.adapter == "dsh" and (
+            not config.node or not config.dsh or not config.provider_port or not 1 <= config.provider_port <= 65535
+        ):
+            raise ProtocolError("dsh_requires_node_bin_and_loopback_port")
+        args = ["--adapter", config.adapter]
+        if config.adapter == "dsh":
+            config.node = config.node.expanduser().resolve(strict=True)
+            config.dsh = config.dsh.expanduser().resolve(strict=True)
+            args.extend(["--node", str(config.node), "--dsh", str(config.dsh),
+                         "--provider-port", str(config.provider_port)])
+        if config.fixture_faults:
+            args.append("--fixture-faults")
+        if config.command == "start":
+            await Host(config, args).run()
+        else:
+            await core.run(config)
+        return
+    if config.command == "watch":
+        await watch(config.state, config.operation)
+        return
+    fields = {}
+    if config.command == "submit":
+        fields = {"text": config.text, "operation": config.operation or uuid.uuid4().hex}
+    elif config.command in ("get", "cancel"):
+        fields = {"operation": config.operation}
+    result = await request(config.state, config.command, **fields)
+    if config.command == "stop":
+        async with asyncio.timeout(10):
+            while (config.state / SOCKET).exists():
+                await asyncio.sleep(0.05)
+    print(json.dumps(result, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        asyncio.run(main(parser().parse_args()))
+    except ProtocolError as exc:
+        core.diagnostic(str(exc))
+        sys.exit(1)
+    except (EOFError, OSError):
+        core.diagnostic("local_runtime_unavailable")
+        sys.exit(1)
+    except Exception:
+        core.diagnostic("local_runtime_failed")
+        sys.exit(1)

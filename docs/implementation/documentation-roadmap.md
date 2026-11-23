@@ -17,7 +17,7 @@
 | D6 技术可行性 | DSH、Live2D、平台、配对和认知 Spike 计划/执行 | Spike Brief、证据报告、ADR 更新 | 高风险技术选择有证据；未通过项有替代方案 |
 | D7 正式实现 | Monorepo、模块实现、集成、Beta 和发行 | 代码、测试、构建、发行产物 | 依据发布门禁完成 |
 
-D6 按授权执行。[Spike A](../spikes/spike-a-dsh-runtime.md) 已进入首轮工程验证。其余 Spike 与 D7 按各自启动条件评审。
+D6 [Spike A](../spikes/spike-a-dsh-runtime.md) 已完成两轮实测。2026-11-23 获准启动 D7 [窄范围 M0](m0-runtime.md)。其余 Spike 和 D7 项目按各自门槛推进。
 
 ## 2. 当前文档成熟度基线
 

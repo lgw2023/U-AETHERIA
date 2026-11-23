@@ -9,7 +9,7 @@ import time
 from probe_dsh import DSH, check
 from wire import Reader, WireError, send
 
-PLUGIN = Path(__file__).with_name("runtime.mjs")
+PLUGIN = Path(__file__).resolve().parents[3] / "aetheria_m0/dsh_bridge.mjs"
 
 
 def now_ms():

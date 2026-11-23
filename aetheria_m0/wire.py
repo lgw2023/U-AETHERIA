@@ -1,0 +1,104 @@
+"""Bounded asynchronous NDJSON and one outstanding RPC per private channel."""
+import asyncio
+import json
+import sys
+
+FRAME = 128 * 1024
+IO_TIMEOUT = 2
+
+
+class ProtocolError(Exception):
+    pass
+
+
+async def receive(reader):
+    try:
+        line = await reader.readline()
+        if not line:
+            raise EOFError
+        if not line.endswith(b"\n") or len(line) > FRAME:
+            raise ProtocolError("frame_size")
+        result = json.loads(line)
+    except (ValueError, RecursionError) as exc:
+        raise ProtocolError("invalid_frame") from exc
+    if not isinstance(result, dict):
+        raise ProtocolError("expected_object")
+    return result
+
+
+async def send(writer, value):
+    data = json.dumps(value, ensure_ascii=True, separators=(",", ":")).encode() + b"\n"
+    if len(data) > FRAME:
+        raise ProtocolError("frame_size")
+    writer.write(data)
+    await asyncio.wait_for(writer.drain(), IO_TIMEOUT)
+
+
+async def stdio():
+    loop = asyncio.get_running_loop()
+    reader = asyncio.StreamReader(limit=FRAME)
+    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), sys.stdin.buffer)
+    transport, protocol = await loop.connect_write_pipe(asyncio.streams.FlowControlMixin, sys.stdout.buffer)
+    return reader, asyncio.StreamWriter(transport, protocol, reader, loop)
+
+
+class Peer:
+    def __init__(self, reader, writer, events=None):
+        self.writer = writer
+        self.events = events
+        self.sequence = 0
+        self.response = None
+        self.lock = asyncio.Lock()
+        self.reader = asyncio.create_task(self.read(reader))
+
+    async def read(self, reader):
+        try:
+            while True:
+                frame = await receive(reader)
+                if self.response is not None and frame.get("id") == self.sequence:
+                    if not self.response.done():
+                        self.response.set_result(frame)
+                elif self.events is not None and "event" in frame:
+                    if frame["event"] == "delta" and self.events.qsize() >= 48:
+                        continue
+                    if self.events.full():
+                        raise ProtocolError("event_overflow")
+                    self.events.put_nowait(frame)
+        except (EOFError, OSError, ProtocolError):
+            pass
+        finally:
+            if self.response is not None and not self.response.done():
+                self.response.set_exception(EOFError())
+
+    async def call(self, method, params=None, *, timeout=4, sdk=False):
+        async with asyncio.timeout(timeout):
+            async with self.lock:
+                if self.reader.done():
+                    raise EOFError
+                self.sequence += 1
+                self.response = asyncio.get_running_loop().create_future()
+                try:
+                    request = {"id": self.sequence, "method": method}
+                    if sdk:
+                        request.update(jsonrpc="2.0", params=params or {})
+                    else:
+                        request.update(params or {})
+                    await send(self.writer, request)
+                    frame = await self.response
+                finally:
+                    self.response.cancel()
+                    self.response = None
+                if "result" not in frame:
+                    error = frame.get("error")
+                    raise ProtocolError(error if isinstance(error, str) and error in PUBLIC_ERRORS
+                                        else "request_rejected")
+                return frame["result"]
+
+    async def close(self):
+        self.reader.cancel()
+        self.writer.close()
+        await asyncio.gather(self.reader, return_exceptions=True)
+
+
+PUBLIC_ERRORS = {"invalid_request", "id_conflict", "queue_full", "unavailable", "stopping", "not_found",
+                 "unsupported_version"}

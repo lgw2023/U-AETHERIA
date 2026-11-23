@@ -6,7 +6,7 @@
 
 - 每个 OD-ID 是一组相互依赖的决策，不是已经完成的结论。一个组可分步关闭，须逐项记录选择、决策人、日期、依据、联动文档和剩余事项。
 - 下文“牵头领域”是建议职责，不代表已任命个人。尚无被授权维护者的领域保持未指派；Founder 作最终产品/范围决定，并可授权专业评审。
-- “检查点”是必须解决的触发条件，不是承诺日期；D5只制定交付计划与责任，D6按授权验证技术，真实构建/平台/发行证据在D7相应门禁取得。当前已获准执行 [D6 Spike A](../spikes/spike-a-dsh-runtime.md)。
+- “检查点”是必须解决的触发条件，不是承诺日期；D5只制定交付计划与责任，D6按授权验证技术，真实构建/平台/发行证据在D7相应门禁取得。D6 Spike A 后已获准启动 D7 [窄范围 M0](m0-runtime.md)。
 - 功能 P0/P1/P2 与决策处理顺序不同。已确认方向、字段定义、代码实现和测试通过也分别记录，见[文档协同规范](documentation-coordination.md)。
 - OD 依赖表示需要联合审阅或先取得相应输入，不表示整个决策组必须等待另一组全部关闭；相互依赖项可共同评审。
 - 云 Core/Relay、L3/系统音频和官方资源托管仅在范围变更提案出现时重启评审；保持现有范围不需要重新批准“不做”。
@@ -222,6 +222,8 @@
 
 **依赖/联动：** [OD-024](#od-024)；定义入口：[相关规范](../decisions/0021-macos-ios-client-architecture.md)。关联 ADR：0021。
 
+**M0 初验（2026-11-23）：** 暂用 Python 3.12 标准库命令行 Host 和独立 Core，真实 DSH 使用 Node.js 26。正式桌面壳和 API 框架保持待评审。[M0 初验](m0-runtime.md)
+
 **完成依据：** 原生 API、开发成本、稳定性与 UI 复用
 
 <a id="od-015"></a>
@@ -346,6 +348,8 @@
 
 **D6 第二轮（2026-11-22）：** Core→DSH 使用标准 SDK stdio 加私有 socketpair 的实验桥接，已实测增量时间链与过期取消拒绝。Host→Core 私有 stdio 继续作为候选。待验证可维护的上游接入面、背压、进程身份和长生命周期。[第二轮报告](../spikes/spike-a-round-2.md)
 
+**M0 初验（2026-11-23）：** CLI 使用 Host 的本地 socket，Host→Core 使用私有 stdio，Core→DSH 使用 SDK stdio 和继承 socketpair。已验证三进程退出、重启和有限 IPC 队列。生产进程身份、流量门禁和正式协议保持待评审。[M0 初验](m0-runtime.md)
+
 **完成依据：** 比较 UDS/stdio/loopback 的进程身份、认证、重放保护和跨平台维护成本；结合最终 Electron/Native 架构确定 CSP、导航限制、签名校验和窄 IPC API
 
 <a id="od-025"></a>
@@ -357,6 +361,8 @@
 **待决定：** 收敛Core/relational_v2/device-sync草案和Inbox/Outbox重复模型；明确SQLite最低版本、支持升级起点、复合归属约束、隔离/回填和编号migration。M0001–M0009是计划阶段，不是已存在迁移。
 
 **依赖/联动：** [OD-021](#od-021)、[OD-023](#od-023)、[OD-027](#od-027)；定义入口：[相关规范](../database/migration-sequence-plan.md)。关联 ADR：0003, 0008, 0014, 0021, 0023。
+
+**M0 初验（2026-11-23）：** Core 运行骨架使用独占写锁与 SQLite `user_version=1`，覆盖 operation、队列、回合、工具与消息。该骨架独立于正式数据库迁移链。[M0 初验](m0-runtime.md)
 
 **完成依据：** owner/character/actor 负向测试、恢复演练；将 schema-draft 与 relational _v2 reference SQL 收敛为编号 migration；定义支持的升级起点和 quarantine；确认 SQLite 最低版本、WAL/FTS5/backup API 能力和支持升级来源；将 devices/installations/pairings/sessions/cursors/inbox 的多个草案代际收敛为唯一目标模型；合并 event_inbox/event_inbox_v2 字段，定义 lease、retry、conflict 和 dead-letter；明确 owner/scope、schema_version、payload_hash、correlation/causation、发布租约和保留；明确 M0001-M0009 阶段与正式 migration 编号、基线和升级兼容矩阵
 
@@ -445,6 +451,8 @@
 **D6 首轮（2026-11-22）：** 在同一回合关联 DSH 的调用和结果，并在 Core 夹具验证按原 ID 查询 Unknown。标准 SDK 缺少按工具调用 ID 查询结果的接口。先验证可识别来源的持久回执，缺少回执的操作保留 Unknown。[验证报告](../spikes/spike-a-results.md)
 
 **D6 第二轮（2026-11-22）：** 合成工具在真实 DSH 上通过三处强杀与原调用查询。持久工具回执可恢复，执行证据缺失保持 Unknown，同一 operation 不补跑。待逐工具定义可信回执、可取消性和副作用等级。[第二轮报告](../spikes/spike-a-round-2.md)
+
+**M0 初验（2026-11-23）：** Core 先持久化原 tool call 再许可合成工具，重启冷查 DSH 原 session 的工具与 turn 终态，分别更新结果。真实工具的审批和回执规则继续按 capability 评审。[M0 初验](m0-runtime.md)
 
 **完成依据：** 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复；将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency
 

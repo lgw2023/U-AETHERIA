@@ -1,0 +1,204 @@
+"""The asynchronous Adapter boundary used by Core and its replaceable implementations."""
+import asyncio
+from contextlib import asynccontextmanager
+import json
+import os
+from pathlib import Path
+import socket
+from typing import Protocol
+import uuid
+
+from .wire import FRAME, Peer, ProtocolError
+
+DSH_VERSION = "0.2.2-rc.5"
+BRIDGE = Path(__file__).with_name("dsh_bridge.mjs")
+
+
+class Adapter(Protocol):
+    pid: int | None
+
+    async def submit(self, text: str) -> str: ...
+    async def next_event(self) -> dict: ...
+    async def cancel(self, target: dict) -> bool: ...
+    async def authorize_tool(self, target: dict) -> bool: ...
+    async def tool_receipt(self, target: dict) -> dict: ...
+    async def turn_outcome(self, target: dict) -> dict: ...
+    async def configure_fault(self, fault: dict) -> None: ...
+
+
+def isolated_environment(root):
+    names = {"HOME": "home", "DSH_HOME": "dsh", "DSH_AGENTS_HOME": "agents",
+             "TMPDIR": "tmp", "XDG_CONFIG_HOME": "config", "XDG_CACHE_HOME": "cache",
+             "XDG_DATA_HOME": "data", "XDG_STATE_HOME": "state"}
+    env = {}
+    for key, value in names.items():
+        folder = root / value
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        env[key] = str(folder)
+    return {**env, "PATH": "/usr/bin:/bin", "DSH_TELEMETRY_DISABLED": "1",
+            "DSH_PERMISSION_MODE": "read-only", "DEEPSEEK_API_KEY": "synthetic-m0"}
+
+
+class DSHAdapter:
+    def __init__(self, proc, sdk, bridge, events, session):
+        self.proc, self.sdk, self.bridge, self.events, self.session = proc, sdk, bridge, events, session
+        self.pid = proc.pid
+
+    @classmethod
+    @asynccontextmanager
+    async def open(cls, config, session):
+        root = config.state / "runtime"
+        env = isolated_environment(root)
+        workspace = root / "workspace"
+        workspace.mkdir(mode=0o700, exist_ok=True)
+        package = json.loads((config.dsh.parent.parent / "package.json").read_text())
+        if package.get("version") != DSH_VERSION or package.get("name") != "@deepseek-ai/dsh":
+            raise ProtocolError("dsh_version")
+        patch = root / "core.patch.yml"
+        patch.write_text(
+            "- {id: tool-bash, disabled: true}\n"
+            "- {id: tool-plugin-manager, disabled: true}\n"
+            "- {id: llm-retry, disabled: true}\n"
+            "- insert:\n    - id: aetheria-m0-bridge\n"
+            f"      name: {json.dumps(str(BRIDGE))}\n"
+        )
+        parent, child = socket.socketpair()
+        events = asyncio.Queue(maxsize=64)
+        with parent, child:
+            env.update(DEEPSEEK_BASE_URL=f"http://127.0.0.1:{config.provider_port}", AETHERIA_M0="1",
+                       AETHERIA_M0_FAULTS="1" if config.fixture_faults else "0",
+                       AETHERIA_SPIKE_FD=str(child.fileno()), AETHERIA_SPIKE_SESSION=session,
+                       AETHERIA_SPIKE_EFFECTS=str(root / "effects.txt"))
+            proc = await asyncio.create_subprocess_exec(
+                config.node, config.dsh, "--profile", "sdk", "--patch", patch,
+                cwd=workspace, env=env, pass_fds=(child.fileno(),),
+                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+                limit=FRAME,
+            )
+            child.close()
+            sdk = Peer(proc.stdout, proc.stdin)
+            bridge = None
+            try:
+                reader, writer = await asyncio.open_connection(sock=parent, limit=FRAME)
+                bridge = Peer(reader, writer, events)
+                adapter = cls(proc, sdk, bridge, events, session)
+                initialized = await sdk.call("initialize", {"cwd": str(workspace), "provider": "deepseek-official",
+                                                               "model": "deepseek-v4-flash"}, timeout=12, sdk=True)
+                ready = await asyncio.wait_for(adapter.next_event(), 3)
+                if initialized.get("serverInfo", {}).get("name") != "deepseek-harness-sdk-runtime" or ready != {
+                    "event": "ready", "version": 1,
+                }:
+                    raise ProtocolError("dsh_handshake")
+                yield adapter
+            finally:
+                if proc.returncode is None:
+                    try:
+                        await sdk.call("shutdown", timeout=1.5, sdk=True)
+                    except (EOFError, OSError, ProtocolError):
+                        pass
+                    try:
+                        await asyncio.wait_for(proc.wait(), 1.5)
+                    except TimeoutError:
+                        if proc.returncode is None:
+                            proc.kill()
+                        await proc.wait()
+                await sdk.close()
+                if bridge:
+                    await bridge.close()
+
+    async def submit(self, text):
+        result = await self.sdk.call("session/prompt", {"sessionId": self.session,
+                                                       "contentBlocks": [{"type": "text", "text": text}]}, sdk=True)
+        return result["messageId"]
+
+    async def next_event(self):
+        # A closed transport invalidates live input; buffered authority is still queryable on disk.
+        event = asyncio.create_task(self.events.get())
+        try:
+            done, _ = await asyncio.wait({event, self.sdk.reader, self.bridge.reader},
+                                         return_when=asyncio.FIRST_COMPLETED)
+            if self.sdk.reader in done or self.bridge.reader in done:
+                raise EOFError
+            return event.result()
+        finally:
+            if not event.done():
+                event.cancel()
+                await asyncio.gather(event, return_exceptions=True)
+
+    async def cancel(self, target):
+        return (await self.bridge.call("cancelTurn", target))["accepted"]
+
+    async def authorize_tool(self, target):
+        return (await self.bridge.call("authorizeTool", target))["authorized"]
+
+    async def turn_outcome(self, target):
+        return await self.bridge.call("turnOutcome", target)
+
+    async def tool_receipt(self, target):
+        return await self.bridge.call("toolReceipt", target)
+
+    async def configure_fault(self, fault):
+        await self.bridge.call("configureFault", fault)
+
+
+class MockAdapter:
+    pid = None
+
+    def __init__(self, session):
+        self.session = session
+        self.number = 0
+        self.events = asyncio.Queue(maxsize=64)
+        self.task = None
+        self.target = None
+
+    @classmethod
+    @asynccontextmanager
+    async def open(cls, _config, session):
+        adapter = cls(session)
+        try:
+            yield adapter
+        finally:
+            if adapter.task:
+                adapter.task.cancel()
+                await asyncio.gather(adapter.task, return_exceptions=True)
+
+    async def submit(self, text):
+        self.number += 1
+        message = uuid.uuid4().hex
+        self.task = asyncio.create_task(self.generate(message, text))
+        return message
+
+    async def generate(self, message, text):
+        ids = {"sessionId": self.session, "messageId": message, "turn": self.number}
+        self.target = {**ids, "attemptId": message}
+        await self.events.put({"event": "turn", **ids})
+        await self.events.put({"event": "attempt", **self.target, "revision": 1})
+        await self.events.put({"event": "delta", **self.target, "revision": 2, "text": "mock"})
+        try:
+            await asyncio.sleep(60 if text == "hold" else 0.03)
+            terminal = {"kind": "completed", "cause": None, "messages": [{"text": "mock reply"}]}
+        except asyncio.CancelledError:
+            terminal = {"kind": "aborted", "cause": "user", "messages": []}
+        await self.events.put({"event": "terminal", **ids, **terminal})
+        self.target = None
+
+    async def next_event(self):
+        return await self.events.get()
+
+    async def cancel(self, target):
+        if self.target != target or self.task.done():
+            return False
+        self.task.cancel()
+        return True
+
+    async def authorize_tool(self, target):
+        return False
+
+    async def tool_receipt(self, target):
+        return {"state": "unknown"}
+
+    async def turn_outcome(self, target):
+        return {"state": "unknown"}
+
+    async def configure_fault(self, fault):
+        raise ProtocolError("invalid_request")

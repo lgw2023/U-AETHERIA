@@ -26,6 +26,8 @@ Electron 专有控制仅适用于该候选实现；本机 IPC transport/sender i
 
 D6 第二轮的 Core→DSH 实验桥接使用启动时继承的私有 socketpair，限定一个会话，取消请求须匹配当前运行身份。生产进程凭据、协议限额和负载门禁仍由 OD-024 评审。[第二轮报告](../spikes/spike-a-round-2.md)
 
+M0 的 CLI socket 仅服务本机用户，Host→Core 私有管道随进程代次更新。定长上限、超时和可丢弃的流式尾部约束本轮 IPC。生产进程身份继续由 OD-024 评审。[M0 初验](../implementation/m0-runtime.md)
+
 ## 认证与授权
 
 认证回答“哪个进程/安装实例在调用”；授权回答“它可以对哪些角色、数据和动作做什么”。两者不能合并为一个布尔开关。

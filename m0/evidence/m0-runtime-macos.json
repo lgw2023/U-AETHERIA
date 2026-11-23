@@ -1,0 +1,37 @@
+{
+  "dialogue_and_lifecycle": {
+    "core_sigkill": true,
+    "dsh_sigkill": true,
+    "graceful_stop": true,
+    "host_interrupted_turn_state": "failed",
+    "host_sigkill_and_restart": true,
+    "live_delta": true,
+    "normal_tool_receipt": true,
+    "same_session_context": true,
+    "targeted_cancel": true,
+    "three_process_parentage": true
+  },
+  "tool_faults": {
+    "after_effect": {
+      "effect_count": 1,
+      "effect_state": "unknown",
+      "evidence_seq": null,
+      "replayed": false,
+      "turn_state": "unknown"
+    },
+    "after_receipt": {
+      "effect_count": 1,
+      "effect_state": "succeeded",
+      "evidence_seq": 17,
+      "replayed": false,
+      "turn_state": "unknown"
+    },
+    "before_effect": {
+      "effect_count": 0,
+      "effect_state": "unknown",
+      "evidence_seq": null,
+      "replayed": false,
+      "turn_state": "unknown"
+    }
+  }
+}

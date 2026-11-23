@@ -73,4 +73,4 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 
 ## 项目状态
 
-当前仓库包含产品规格、工程契约和可运行的参考验证。D6 首轮已启动，范围为陪伴专用 DSH Runtime 与本机 IPC。运行命令和证据见 [Spike A](docs/spikes/spike-a-dsh-runtime.md)。生产契约冻结和 D7 应用实现各自按阶段门槛评审。
+D6 [Spike A](docs/spikes/spike-a-dsh-runtime.md) 已完成两轮验证。D7 已获准进入窄范围 M0，接通 macOS Host、独立 Mac Core 与真实 DSH。 [启动与复现](m0/README.md) · [M0 初验](docs/implementation/m0-runtime.md)
