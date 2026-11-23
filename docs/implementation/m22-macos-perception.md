@@ -21,7 +21,7 @@ Host 向 Helper 发送单类别的 `perception.observation.start`。关闭管道
 
 ## 验证记录
 
-Linux 合成测试覆盖类别隔离、授权重试及并发版本冲突、批量撤权失败回滚、迟到回调、替换 Helper、Core 重启、TTL、有界缓存、敏感范围和独立用途，检查原有认知投影和业务表。macOS 使用真实原生设置、独立进程和 loopback 合成 DSH 路由。实测数值和未完成项随本 PR 更新。
+PR #33 在 Linux 上通过 Contracts 和 Avatar 两项检查。本机 Python 回归通过 73 项，含 Helper 入睡和用户会话切换后拒收旧租约的合成用例。合成测试覆盖类别隔离、授权重试及并发版本冲突、批量撤权失败回滚、迟到回调、替换 Helper、Core 重启、TTL、有界缓存、敏感范围和独立用途，检查原有认知投影和业务表。macOS 使用真实原生设置、独立进程和 loopback 合成 DSH 路由。实测数值和未完成项随本 PR 更新。
 
 OD-007、OD-008、OD-027、OD-031、OD-033、OD-034 仍开放。试验中的采样值、授权窗口、AX 规则与暂存上限需要 Founder 和隐私评审。M2.3 需单独授权屏幕用途。
 
@@ -35,7 +35,7 @@ OD-007、OD-008、OD-027、OD-031、OD-033、OD-034 仍开放。试验中的采�
 
 M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模拟器的 Web/Metal 路径已重跑。M2.1 首帧、设置和进程监督通过。M2.1 虚拟扩展屏、再次驻留、M2.2 的真实会话切换与跨睡眠验证独立记录。[回归摘要](../../spikes/perception/evidence/baseline.json)
 
-睡眠试验中，四个 Native Helper 都收到系统入睡事件。四项 30 分钟授权在机器睡眠期间到期。powerd 记录两个 Sleep 和后台 DarkWake，随后记录完整 Wake。最后一段内核睡眠为 933.428 秒。完整唤醒后 Core 显示四项均 expired，运行中的 Helper 为零。此样本覆盖授权在睡眠中自然到期的分支。[内核、powerd 与 Core 对账](../../spikes/perception/evidence/expired-wake.json)
+睡眠试验中 Core 共收到 4 次来自 Native Helper 的系统入睡通知。该次记录只保留回调总数。四项 30 分钟授权在机器睡眠期间到期。powerd 记录两个 Sleep 和后台 DarkWake，随后记录完整 Wake。最后一段内核睡眠为 933.428 秒。完整唤醒后 Core 显示四项均 expired，运行中的 Helper 为零。此样本覆盖授权在睡眠中自然到期的分支。[内核、powerd 与 Core 对账](../../spikes/perception/evidence/expired-wake.json)
 
 ### 30 项验收的证据范围
 
@@ -43,7 +43,7 @@ M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模�
 |---|---|
 | 1～5 初始关闭及分类授权 | 新安装实际运行时没有 Helper。合成夹具分别检查 App、Idle、元数据和标题的独立 grant 与不同 payload，Idle 的独立授权路径不查看前台应用。 |
 | 6 系统权限拒绝 | 独立原生客户端的 AX / Screen Recording 预检均拒绝。产品 Helper 的 AX 路径显式返回 permission_denied；授权未知窗口时实测返回敏感抑制。 |
-| 7～10 暂停、版本、迟到、Core 恢复 | 真实设置暂停后缓存与 Helper 均归零。Core 在途回调检查类别、grant 版本、租约及有效期。竞争提交只成功一次。原地 v6→v7 故障回滚和 Core 实际强杀恢复分别测试。 |
+| 7～10 暂停、版本、迟到、Core 恢复 | 真实设置暂停后缓存与 Helper 均归零。Core 在途回调检查类别、grant 版本、租约及有效期。睡眠与用户会话退出前台会封存原租约，合成时钟验证携带新时间戳的迟到帧同样被丢弃。竞争提交只成功一次。原地 v6→v7 故障回滚和 Core 实际强杀恢复分别测试。 |
 | 11 撤权后重启 | 合成私有管道端到端验证撤权后强杀 Core，重连仍无采集进程。 |
 | 12～14 像素、原始输入和私密文本 | Native Helper 使用指定 AX 属性、NSWorkspace 和 Quartz 空闲时间。只读窗口编号的 TCC 对照位于独立夹具。密码字段值、文档内容及原始输入没有采集入口。 |
 | 15～17 排除、未知与诊断 | Core 与原生 Helper 分别校验敏感规则；临时样本只在设置界面展示。跨范围、额外字段、控制字符或路径在对应验证中被拒绝。实测记录只含类别、状态、夹具匹配结果、计时和资源值。 |

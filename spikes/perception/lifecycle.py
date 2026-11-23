@@ -19,8 +19,8 @@ def kernel_time(name):
 async def run(state, kind, output, wait):
     before = await request(state, "status")
     services = before["perception_helper_pids"]
-    if not services:
-        raise RuntimeError("requires active user grants")
+    if "frontmost_app" not in services:
+        raise RuntimeError("requires an active frontmost app grant")
     first, second = (
         ("will_sleep", "did_wake")
         if kind == "sleep"
@@ -50,6 +50,11 @@ async def run(state, kind, output, wait):
             second, 0
         ) > counts.get(second, 0)
         new = s["perception_helper_pids"]
+        if (
+            s["host_pid"] != before["host_pid"]
+            or s.get("core_pid") != before["core_pid"]
+        ):
+            raise RuntimeError("Host or Core restarted during native lifecycle trial")
         if (
             changed
             and all(cat in new and new[cat] != pid for cat, pid in services.items())

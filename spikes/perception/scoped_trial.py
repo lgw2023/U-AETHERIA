@@ -121,7 +121,10 @@ async def run(args):
                     )
                     active = await wait_for(
                         lambda: measure(h),
-                        lambda s: sample(s, "idle_state").get("idle_state") == "active",
+                        lambda s: (
+                            sample(s, "idle_state").get("idle_state") == "active"
+                            and sample(s, "idle_state")["observed_at"] >= before
+                        ),
                         5,
                     )
                     idle = await wait_for(
@@ -156,10 +159,21 @@ async def run(args):
                             "timed_transition": False,
                         },
                     )
+                exiting = time.time_ns() // 1000000
                 await terminal(fixture)
                 await wait_for(
                     lambda: measure(h),
-                    lambda s: sample(s, "frontmost_app").get("fixture") != 0,
+                    lambda s: (
+                        (
+                            sample(s, "frontmost_app").get("observed_at", 0) >= exiting
+                            and sample(s, "frontmost_app").get("fixture") != 0
+                        )
+                        or (
+                            s["suppression_reasons"].get("frontmost_app")
+                            == "app_unknown"
+                            and not sample(s, "frontmost_app")
+                        )
+                    ),
                     15,
                 )
                 record("terminated_app_reconciled", True)
@@ -193,6 +207,13 @@ async def run(args):
                     },
                 )
                 assert not revoked["recent"] and not status["perception_helper_pids"]
+                if not (
+                    results["named_window"]["metadata"]
+                    and results["named_window"]["title"]
+                ):
+                    raise RuntimeError("named synthetic window was not observed")
+                if results["idle"].get("idle") != "idle":
+                    raise RuntimeError("timed native idle transition was not observed")
             finally:
                 await terminal(fixture)
 
