@@ -131,3 +131,5 @@ jobs:
         run: python scripts/validate_sqlite_contracts.py
       - name: Run companion reference core invariant tests
         run: python -m unittest discover -s spikes/reference-core -p 'test_*.py' -v
+      - name: Run DSH runtime and IPC Spike fixtures
+        run: python -B -m unittest discover -s spikes/dsh-runtime -v

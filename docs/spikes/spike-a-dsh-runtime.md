@@ -2,6 +2,8 @@
 
 **目标：** 验证 macOS Host 能否安全、可诊断地管理独立 Companion DSH，并确定 Core/Host supervisor/DSH 的通信方式。
 
+[运行说明](../../spikes/dsh-runtime/README.md) · [首轮报告](spike-a-results.md) · [第二轮报告](spike-a-round-2.md)
+
 ## 关联项
 
 ADR-0001、0002、0015、0016、0021；模块 MOD-10 DSH Adapter；功能 DIA-001/002；验收 DSH-01/02；NFR-001/002/007。DSH运行时通过模块和上述实际Feature/验收ID追踪。

@@ -37,6 +37,8 @@ iOS 不提供 macOS 桌面式的全局应用监测能力。屏幕分享、后台
 - 共享层：OpenAPI、JSON Schema、版本化领域模型和测试 fixture。Swift 客户端由 OpenAPI Generator 或等价方案生成/校验，工具选型待验证。
 - Core：沿用 Python Companion Core 的候选方案；iOS 不直接运行 Python Core。
 
+Spike A 首轮验证范围为 macOS Host、Core 与 DSH 的本机进程通信。iPhone 仍由配对服务连接 Mac Core。配对、缓存与离线行为由 Spike C 验证。[Spike A 验证报告](../spikes/spike-a-results.md)
+
 ## 网络与配对
 
 iPhone 通过用户发起的配对流程连接 Mac。首选局域网发现和加密连接；服务发现、证书信任、密钥轮换和跨子网连接方式由 ADR-0023 定义。配对失败时提供手动连接/二维码等候选路径，最终 UX 待 Spike 决定。不得要求用户开放公网端口。

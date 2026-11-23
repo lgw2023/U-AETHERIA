@@ -17,7 +17,7 @@
 | D6 技术可行性 | DSH、Live2D、平台、配对和认知 Spike 计划/执行 | Spike Brief、证据报告、ADR 更新 | 高风险技术选择有证据；未通过项有替代方案 |
 | D7 正式实现 | Monorepo、模块实现、集成、Beta 和发行 | 代码、测试、构建、发行产物 | 依据发布门禁完成 |
 
-D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，只有在产品设计需要且 Founder 同意时才执行。D7 暂不主动启动。
+D6 按授权执行。[Spike A](../spikes/spike-a-dsh-runtime.md) 已进入首轮工程验证。其余 Spike 与 D7 按各自启动条件评审。
 
 ## 2. 当前文档成熟度基线
 
@@ -185,4 +185,4 @@ D0-D5 是当前主要推进范围。D6 先完善验证方案和决策门槛，�
 
 ## 7. 跨工作包的文档协同
 
-WP-01–WP-12 按领域分工，不各自维护相冲突的术语、默认值与完成状态。共用[文档协同规范](documentation-coordination.md)、[统一待决队列](open-decisions.md)和[概念一致性复核](../quality/documentation-consistency-review.md)。本轮只收敛设计与引用，不改变 D6/D7 启动条件。
+WP-01–WP-12 按领域分工，不各自维护相冲突的术语、默认值与完成状态。共用[文档协同规范](documentation-coordination.md)、[统一待决队列](open-decisions.md)和[概念一致性复核](../quality/documentation-consistency-review.md)。各工作包按 D6/D7 启动条件推进。

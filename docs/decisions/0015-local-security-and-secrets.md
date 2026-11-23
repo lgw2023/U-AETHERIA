@@ -13,12 +13,18 @@ Electron 专有控制仅适用于该候选实现；本机 IPC transport/sender i
 | 边界 | 必须执行的控制 |
 |---|---|
 | Renderer → Electron Main | contextIsolation、sandbox、禁用 nodeIntegration；preload 暴露窄接口；IPC 校验窗口、参数和来源 |
-| Electron Main → Core | loopback 绑定；每次启动生成高熵临时凭据；握手绑定协议版本、进程代次和随机 nonce；凭据不进入 Renderer |
+| Electron Main → Core | 传输候选见 OD-024；每次启动生成高熵临时凭据；握手绑定协议版本与进程代次，拒绝重放；凭据不进入 Renderer |
 | DSH Plugin → Core | 配对实例 ID、短期凭据、明确 capability、角色与数据 scope；默认只读 |
 | Core → DSH | 陪伴专用 DSH_HOME/profile；最小工具集；保留 DSH 审批策略；不复用工作 profile 凭据和历史 |
 | Perception → Core | 采集前检查 OS 与应用授权；事件带授权版本、采集时间、来源、有效期；撤权后拒绝迟到结果 |
 | Core → 外部模型/服务 | 按用途和接收方授权；发送前构建数据清单；密钥由系统凭据库管理 |
 | 本地数据目录 | 目录权限、敏感数据加密；含私密资料的可迁移/外部存储备份须加密，格式与恢复机制待定、日志脱敏；不宣称可抵御同一用户完全权限的恶意软件 |
+
+## D6 首轮候选
+
+私有父子管道配合独立继承的启动凭据。Core 将 capability 绑定到启动身份，拒绝旧代次和重复序列。真实 DSH 双 profile 验证使用单独的 HOME、DSH_HOME、工作目录和合成凭据。签名包、Keychain、同一系统账号的文件和进程边界须按生产威胁模型补测。[Spike A 验证报告](../spikes/spike-a-results.md)
+
+D6 第二轮的 Core→DSH 实验桥接使用启动时继承的私有 socketpair，限定一个会话，取消请求须匹配当前运行身份。生产进程凭据、协议限额和负载门禁仍由 OD-024 评审。[第二轮报告](../spikes/spike-a-round-2.md)
 
 ## 认证与授权
 

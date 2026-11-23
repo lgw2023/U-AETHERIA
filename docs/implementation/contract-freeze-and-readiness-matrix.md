@@ -82,7 +82,7 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 | Security | Threat model and controls drafted | Credential lifecycle, TLS identity, device key rotation validation |
 | Operations | Backup/restore/upgrade docs exist | Measured restore objectives, real restore/rollback drill |
 | UI/UX | Markdown screen/flow specs | Figma components, responsive prototypes and accessibility review |
-| Technical evidence | Spike briefs exist | Founder-authorized execution and reproducible results |
+| Technical evidence | [Second Spike A results](../spikes/spike-a-round-2.md) verify live text, targeted turn cancellation and synthetic-tool reconciliation on a pinned DSH runtime | Confirm the supported upstream extension, production process identity, backpressure and tool-specific receipt criteria before freezing IPC |
 
 ## 5. Freeze blockers and order
 
