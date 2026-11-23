@@ -52,7 +52,7 @@ python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/web.jsonl" "$OUT/web
 python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/metal.jsonl" "$OUT/metal.json"
 ```
 
-中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。晚间补测在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 7200` 命令，再用 `evidence.py residency` 核对完整结束标记。
+中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。复现完整试验时，在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 7200` 命令，再用 `evidence.py residency` 核对完整结束标记、退出码和每次实际隐藏／恢复。第 30、90 分钟各隐藏六分钟，采样程序会自动显示窗口。若手动提前恢复，报告会记录实际隐藏时长。
 
 显示器夹具在 WindowServer 注册临时 HiDPI 输出，重排该输出，测试自己的下层窗口及全屏 Space。鼠标输入限制在专用测试显示器内。窗口辅助功能验收只对夹具启动的桌宠 PID 执行操作，需要测试终端已有辅助功能权限。生产桌宠的窗口和快捷键操作通过 AppKit 与 Carbon 完成。单实体屏若提供 HiDPI 模式，给 `displays.py` 加 `--single-retina` 会临时切换该显示器，核对 2× 后恢复原模式。夹具在异常退出清理及独立超时处也恢复原模式。WindowServer 虚拟屏接口仅编入单独测试工具；WebKit 服务 PID 仅在计量构建中查询。
 

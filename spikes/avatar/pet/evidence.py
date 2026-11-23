@@ -159,7 +159,7 @@ def displays(rows):
     }
 
 
-def scheduled_cycles(rows, start, end):
+def window_cycles(rows, start, end):
     events = [r for r in rows if r["pid"] == start["pid"] and r["seq"] <= end["seq"]]
     controls = [
         r for r in events if r["kind"] == "control_dispatch" and r["seq"] > start["seq"]
@@ -171,7 +171,29 @@ def scheduled_cycles(rows, start, end):
         return r["kind"] == "metal_frame" or r.get("stage") == "visible_frame"
 
     result = []
-    for hide, restore, limit in zip(controls[::2], controls[1::2], [controls[2], end]):
+    # Only window transitions measure how long the panel was actually hidden. A user
+    # may show it before a scheduled restore; a later idempotent restore is not a frame.
+    hides = [r for r in events if r.get("event") == "hide" and r["seq"] > start["seq"]]
+    for hide, limit in zip(hides, [*hides[1:], end]):
+        restore = next(
+            (
+                r
+                for r in events
+                if hide["seq"] < r["seq"] < limit["seq"]
+                and r.get("event") == "restored"
+            ),
+            None,
+        )
+        if restore is None:
+            raise ValueError("hidden window did not restore within this cycle")
+        scheduled = next(
+            (
+                (h, r)
+                for h, r in zip(controls[::2], controls[1::2])
+                if h["seq"] < hide["seq"] < r["seq"]
+            ),
+            None,
+        )
         before = next(
             r for r in reversed(events) if r["seq"] < hide["seq"] and frame(r)
         )
@@ -198,6 +220,10 @@ def scheduled_cycles(rows, start, end):
         ]
         result.append(
             {
+                "hide_origin": "scheduled" if scheduled else "additional_window_action",
+                "restored_before_scheduled_action": bool(
+                    scheduled and restore["seq"] < scheduled[1]["seq"]
+                ),
                 "hide_s": round((hide["elapsed_ms"] - start["elapsed_ms"]) / 1000, 2),
                 "hidden_s": round(
                     (restore["elapsed_ms"] - hide["elapsed_ms"]) / 1000, 2
@@ -210,7 +236,8 @@ def scheduled_cycles(rows, start, end):
                         r.get("active_canvases") == 0
                         or r.get("resources_released") is True
                     )
-                    for r in hidden
+                    for r in events
+                    if before["seq"] < r["seq"] < restore["seq"]
                 ),
                 "settled_hidden_cpu": dist(cpu),
                 "hidden_metal_tick_range": [min(ticks), max(ticks)] if ticks else None,
@@ -253,15 +280,16 @@ def residency(rows, partial=False):
     ]
     first_frame = visible_frames[0]
     recoveries = []
-    for r in rows:
-        if r["kind"] == "control_dispatch" and r["action"] == "restore":
-            rebuilt = next(v for v in visible_frames if v["seq"] > r["seq"])
-            recoveries.append(
-                {
-                    "generation": rebuilt["generation"],
-                    "visible_ms": round(rebuilt["elapsed_ms"] - r["elapsed_ms"], 2),
-                }
-            )
+    if partial:
+        for r in rows:
+            if r["kind"] == "control_dispatch" and r["action"] == "restore":
+                rebuilt = next(v for v in visible_frames if v["seq"] > r["seq"])
+                recoveries.append(
+                    {
+                        "generation": rebuilt["generation"],
+                        "visible_ms": round(rebuilt["elapsed_ms"] - r["elapsed_ms"], 2),
+                    }
+                )
     health = [
         {k: r[k] for k in ("host_pid", "core_pid", "dsh_pid", "runtime")}
         for r in rows
@@ -304,6 +332,8 @@ def residency(rows, partial=False):
                 "resource_count": r.get("active_canvases"),
                 "generation": r.get("generation"),
             }
+        if not partial and (kind == "metal_frame" or r.get("stage") == "visible_frame"):
+            live = {"visible": True, "generation": r["generation"]}
         if kind == "os_sample":
             sample = {
                 "t_s": round((r["elapsed_ms"] - start["elapsed_ms"]) / 1000, 2),
@@ -372,6 +402,21 @@ def residency(rows, partial=False):
             for k in ("width_pt", "height_pt", "backing_scale")
             if k in start
         }
+        report["screen_changes"] = [
+            {
+                "at_s": round((r["elapsed_ms"] - start["elapsed_ms"]) / 1000, 2),
+                "screen_width_pt": r["screen_width"],
+                "scale": r["scale"],
+                "screens": r["screens"],
+                "panel_width_pt": r["width"],
+                "panel_height_pt": r.get("height"),
+                "inside_work_area": r["inside_work_area"],
+            }
+            for r in rows
+            if r["pid"] == start["pid"]
+            and r.get("event") == "screens_changed"
+            and r["seq"] <= end["seq"]
+        ]
         report["observed_panel_sizes_pt"] = sorted(
             {
                 (r["width"], r["height"])
@@ -390,7 +435,18 @@ def residency(rows, partial=False):
             for r in rows
         ):
             raise ValueError("full residency requires a clean renderer exit")
-        report["scheduled_cycles"] = scheduled_cycles(rows, start, end)
+        report["start_wall_ms"] = start["wall_ms"]
+        report["end_wall_ms"] = end["wall_ms"]
+        report["renderer_exit_code"] = 0
+        cycles = window_cycles(rows, start, end)
+        report["window_cycles"] = cycles
+        report["menu_restore_to_visible"] = [
+            {
+                "generation": c["generation_after"],
+                "visible_ms": c["restore_to_visible_ms"],
+            }
+            for c in cycles
+        ]
         report["visible_rss_mib_per_10min"] = [
             {
                 "start_s": t,

@@ -39,4 +39,4 @@ Avatar loading/ready/degraded/unavailable；Host online/offline；Perception dis
 
 ## M2.1 可运行窗口
 
-AppKit 无边框面板托管 WKWebView，角色可拖动，菜单栏在隐藏、最小化和点击穿透时仍可操作。置顶、缩放、窗口位置、停止、注视和自动表情属于本机 UI 偏好。菜单可打开独立状态面板和显式指定的聊天客户端。状态来自本机 Host、Core 和 Renderer。全局恢复快捷键的试验值为 ⌘⌥R，应用内为 ⌘R。感知和主动投递留在后续阶段。[运行与验证](../../../spikes/avatar/pet/README.md)
+M2.1 原型首次启动按 186 × 248 逻辑点放置在主屏工作区右下角，后续启动使用本机保存的偏好。AppKit 无边框面板托管 WKWebView，角色可拖动，菜单栏在隐藏、最小化和点击穿透时仍可操作。置顶、缩放、窗口位置、停止、注视和自动表情属于本机 UI 偏好。菜单可打开独立状态面板和显式指定的聊天客户端。状态来自本机 Host、Core 和 Renderer。全局恢复快捷键的试验值为 ⌘⌥R，应用内为 ⌘R。感知和主动投递留在后续阶段。[运行与验证](../../../spikes/avatar/pet/README.md)
