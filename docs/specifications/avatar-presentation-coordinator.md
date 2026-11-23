@@ -86,3 +86,7 @@ Renderer Receipt 区分 accepted、started、completed、interrupted、unsupport
 ### generation 与故障恢复原型
 
 同一 Renderer 租期内，每次选择、隐藏或重建递增 generation。旧 epoch/generation 无权提交绑定。Web 在暂存画布校验像素、切到可见画布并等待刷新后确认。首次加载失败显示静态立绘；更新失败保留先前确认的衣装。停止、被抢占及不支持各自产生独立结果。Core 只读意图关联当前回合和已提交的来源事件，Renderer 回执只进入表现域。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)
+
+### macOS 桌宠可见性
+
+AppKit 撤下窗口或到达试验装载期限时，在私有表现缓存中先递增 generation 并清除待确认绑定。WKWebView 读回非透明像素，在下一次合成机会通过只接受主文档的原生通道提交首帧。窗口附着、可见性和缓存代次同时有效才能更新已确认衣装。重载从最新确认衣装和当前代次开始。认知状态保持由 Core 管理。[桌宠原型](../../spikes/avatar/pet/README.md)

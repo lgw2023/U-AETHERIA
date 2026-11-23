@@ -79,7 +79,7 @@ def public_bundle(app):
             continue
         if name in ("Info.plist", "_CodeSignature/CodeResources"):
             continue
-        if name in ("MacOS/AvatarSpike", "AvatarSpike"):
+        if name in ("MacOS/AvatarSpike", "AvatarSpike", "MacOS/AetheriaPet"):
             names = subprocess.check_output(["nm", path])
             if b"_csmGetVersion" in names:
                 raise Restricted("private native SDK build")

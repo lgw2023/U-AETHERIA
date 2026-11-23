@@ -153,3 +153,7 @@ Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-de
 ### M2.0 本机表现读取
 
 私有 IPC 方法 `presentation_intent` 接受 `character_id`、`conversation_id`、`operation`、`generation` 与 `outfit_id`。Core 复核作用域、归档状态、已提交来源与 M1.4 快照有效性。同一回合、来源、语义状态和绑定代次返回同一 command_id，期限为本次查询后两秒。接收方按 generation 和 command_id 去重。错误包括 `not_found`、`scope_inactive`、`no_committed_source`、`context_invalidated`。该读取由本机 Host 转发。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)
+
+### M2.1 本机表现回执
+
+`presentation_intent` 的命令身份包含 Core epoch。私有 `presentation_receipt` 携带相同作用域、operation、衣装、generation、command_id 与 core_epoch。Core 复核当前投影、已签发命令和首次接收期限，返回 `acknowledged` 与 `received_at_ms`。Core 在本次进程内缓存最近 128 个签发项，同一有效命令重试返回第一次接收时间。旧 epoch、未签发、被淘汰或错代的命令返回 `stale_presentation`。这是语义表现的本机交付确认，业务库的回合、工具回执和认知来源仍沿用原契约。[窗口生命周期](../implementation/m21-macos-pet-window.md)

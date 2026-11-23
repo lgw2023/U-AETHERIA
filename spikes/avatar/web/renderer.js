@@ -6,11 +6,11 @@ class PixiAdapter {
     this.cancel = new Map();
   }
 
-  async prepare(id) {
+  async prepare(id, intent) {
     const pack = this.config.packages[id];
     if (!pack) throw Error('unknown_package');
     const start = performance.now();
-    const app = new PIXI.Application({width: 384, height: 512, resolution: 1, backgroundAlpha: 0,
+    const app = new PIXI.Application({width: 384, height: 512, resolution: this.config.pet ? Math.min(this.config.backing_scale || devicePixelRatio, 2) : 1, backgroundAlpha: 0,
       antialias: true, autoStart: false, sharedTicker: false, preserveDrawingBuffer: true});
     const item = {app, caps: pack.capabilities, ticks: 0, mouth: 0, id};
     try {
@@ -20,6 +20,7 @@ class PixiAdapter {
         autoInteract: false, autoUpdate: false, motionPreload: 'NONE', idleMotionGroup: '__explicit_only'
       });
       item.loadMs = performance.now()-start;
+      this.onStage?.("model_loaded", intent);
       model.anchor.set(.5);
       model.scale.set(Math.min(374 / model.width, 502 / model.height));
       model.position.set(192, 256);
@@ -35,12 +36,14 @@ class PixiAdapter {
       model.update(0);
       app.render();
       const gl = app.renderer.gl;
-      const pixels = new Uint8Array(384 * 512 * 4);
-      gl.readPixels(0, 0, 384, 512, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      const width = gl.drawingBufferWidth, height = gl.drawingBufferHeight;
+      const pixels = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       let ink = 0;
       for (let i = 3; i < pixels.length; i += 16) if (pixels[i] > 32) ++ink;
       if (ink < 50 || gl.isContextLost()) throw Error('empty_frame');
       item.ink = ink;
+      this.onStage?.("nontransparent_frame", intent, {width,height,corner_alpha:pixels[3],ink_samples:ink});
       return item;
     } catch (error) {
       this.dispose(item);
@@ -58,6 +61,7 @@ class PixiAdapter {
     item.app.ticker.add(() => {
       if (!item.frozen) item.model.update(Math.min(100, item.app.ticker.deltaMS));
       item.ticks++;
+      this.observeFrame?.(item,item.app.ticker.elapsedMS);
 
     });
     item.app.ticker.add(() => item.frameSamples?.push(performance.now()), undefined, PIXI.UPDATE_PRIORITY.LOW - 1);

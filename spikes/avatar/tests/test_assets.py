@@ -68,6 +68,25 @@ class Packages(unittest.TestCase):
         with self.assertRaises(OSError):
             self.catalog.install(self.source, self.manifest)
 
+    def test_native_visibility_fences_a_late_web_frame(self):
+        self.catalog.install(self.source, self.manifest)
+        self.catalog.lease("live", continuous=True)
+        self.catalog.begin("live", 4, "char", "portrait", "1")
+        floor = self.catalog.retire_window("live", 3)
+        self.assertGreater(floor, 4)
+        self.assertFalse(self.catalog.frame("live", 4))
+        self.assertIsNone(self.catalog.active("char"))
+        self.assertTrue(self.catalog.begin("live", floor + 1, "char", "portrait", "1"))
+
+    def test_resident_lease_rejects_prior_generation_across_crash(self):
+        self.catalog.install(self.source, self.manifest)
+        self.catalog.lease("first", continuous=True)
+        self.assertTrue(self.catalog.begin("first", 1, "char", "portrait", "1"))
+        self.catalog.lease("next", continuous=True)
+        self.assertFalse(self.catalog.frame("first", 1))
+        self.assertFalse(self.catalog.begin("next", 1, "char", "portrait", "1"))
+        self.assertTrue(self.catalog.begin("next", 3, "char", "portrait", "1"))
+
     def test_upgrade_rollback_uninstall_and_renderer_restart(self):
         import sqlite3
 

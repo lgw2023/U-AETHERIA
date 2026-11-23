@@ -2,13 +2,19 @@
 set -eu
 platform=${1:?macos or ios}
 out=${2:?output directory outside the repository}
+instrumentation=${4:-}
 here=$(cd "$(dirname "$0")" && pwd)
 case "$platform" in
   macos) sdk=macosx; triple="$(uname -m)-apple-macos15.7"; gui=AppKit; platform_name=MacOSX;;
   ios) sdk=iphonesimulator; triple="$(uname -m)-apple-ios26.2-simulator"; gui=UIKit; platform_name=iPhoneSimulator;;
   *) exit 2;;
 esac
-app="$out/AvatarSpike.app"
+case "${3:-spike}" in
+  spike) name=AvatarSpike; bundle=org.uaetheria.spikeb.renderer;;
+  pet) test "$platform" = macos; name=AetheriaPet; bundle=org.uaetheria.petwindow;;
+  *) exit 2;;
+esac
+app="$out/$name.app"
 if [ "$platform" = macos ]; then exe="$app/Contents/MacOS"; meta="$app/Contents"; else exe="$app"; meta="$app"; fi
 mkdir -p "$exe"
 set --
@@ -26,14 +32,16 @@ if [ -n "${CUBISM_NATIVE_ROOT:-}" ]; then
     echo '6f1802780d1eb36ff39705e0764f9eeed9b41c313a13ac155270c6f4ad51d53f  include/Live2DCubismCore.h' | shasum -a 256 --check --status)
   set -- -DSPIKE_NATIVE -I"$CUBISM_NATIVE_ROOT/Core/include" "$CUBISM_NATIVE_ROOT/Core/lib/$lib/libLive2DCubismCore.a"
 fi
+if [ "$instrumentation" = instrumentation ]; then set -- "$@" -DPET_INSTRUMENTATION; fi
+if [ "$platform" = macos ]; then set -- "$@" "$here/../pet/PetWindow.mm" -framework CoreGraphics -framework Carbon; fi
 xcrun --sdk "$sdk" clang++ -arch "$(uname -m)" -target "$triple" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" \
   -fobjc-arc -std=c++17 -O2 -Wno-deprecated-declarations \
   -framework "$gui" -framework Foundation -framework Metal -framework MetalKit -framework QuartzCore \
-  "$@" -framework WebKit "$here/Main.mm" "$here/MetalAvatar.mm" -o "$exe/AvatarSpike"
-python3 - "$meta/Info.plist" "$platform_name" <<'PY'
+  "$@" -framework WebKit "$here/Main.mm" "$here/MetalAvatar.mm" -o "$exe/$name"
+python3 - "$meta/Info.plist" "$platform_name" "$name" "$bundle" <<'PY'
 import plistlib,sys
-info=dict(CFBundleExecutable="AvatarSpike",CFBundleIdentifier="org.uaetheria.spikeb.renderer",
-          CFBundleName="AvatarSpike",CFBundleVersion="1",CFBundleShortVersionString="0.1",
+info=dict(CFBundleExecutable=sys.argv[3],CFBundleIdentifier=sys.argv[4],
+          CFBundleName=sys.argv[3],CFBundleVersion="1",CFBundleShortVersionString="0.1",
           CFBundlePackageType="APPL",CFBundleSupportedPlatforms=[sys.argv[2]],
           NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))
 if sys.argv[2]=="iPhoneSimulator": info.update(UIDeviceFamily=[1,2],MinimumOSVersion="26.2",UILaunchScreen={})

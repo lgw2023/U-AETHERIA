@@ -1,0 +1,778 @@
+#import "../apple/Surface.h"
+#include "Geometry.hpp"
+#import <Carbon/Carbon.h>
+#import <CoreGraphics/CoreGraphics.h>
+#ifdef PET_INSTRUMENTATION
+#import <objc/message.h>
+#endif
+
+static NSString *screenID(NSScreen *screen) {
+    NSNumber *n = screen.deviceDescription[@"NSScreenNumber"];
+    if (!n)
+        return @"";
+    CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(n.unsignedIntValue);
+    if (!uuid)
+        return @"";
+    NSString *value = CFBridgingRelease(CFUUIDCreateString(NULL, uuid));
+    CFRelease(uuid);
+    return value;
+}
+static Pet::Rect rect(NSRect r) { return {r.origin.x, r.origin.y, r.size.width, r.size.height}; }
+static NSString *json(id value) {
+    NSData *d = [NSJSONSerialization dataWithJSONObject:value
+                                                options:NSJSONWritingFragmentsAllowed
+                                                  error:nil];
+    return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+}
+@interface PetPanel : NSPanel
+@property(copy) void (^tap)(NSPoint);
+@property(copy) void (^moved)(void);
+@property(copy) void (^actions)(NSEvent *);
+@end
+@implementation PetPanel {
+    NSPoint _down, _origin;
+    Pet::Gesture _gesture;
+}
+- (BOOL)canBecomeKeyWindow {
+    return YES;
+}
+- (void)sendEvent:(NSEvent *)e {
+    NSPoint screen = [self convertPointToScreen:e.locationInWindow];
+    switch (e.type) {
+    case NSEventTypeLeftMouseDown:
+        _down = screen;
+        _origin = self.frame.origin;
+        _gesture = Pet::Gesture(screen.x, screen.y);
+        return;
+    case NSEventTypeLeftMouseDragged:
+        if (_gesture.move(screen.x, screen.y))
+            [self setFrameOrigin:NSMakePoint(_origin.x + screen.x - _down.x, _origin.y + screen.y - _down.y)];
+        return;
+    case NSEventTypeLeftMouseUp:
+        _gesture.move(screen.x, screen.y);
+        if (_gesture.tap())
+            self.tap(e.locationInWindow);
+        else
+            self.moved();
+        return;
+    case NSEventTypeRightMouseDown:
+        self.actions(e);
+        return;
+    default:
+        [super sendEvent:e];
+    }
+}
+@end
+
+@interface PetController : NSObject <NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate>
+@end
+@implementation PetController {
+    PetPanel *_panel;
+    NSPanel *_settings;
+    NSTextField *_statusText, *_portrait;
+    NSStatusItem *_tray;
+    NSMenu *_menu;
+    Surface *_surface;
+    NSURL *_preferencesURL;
+    NSMutableDictionary *_preferences;
+    NSDictionary *_health;
+    NSString *_avatar, *_asset;
+    NSTimer *_deadline, *_timer;
+    NSInteger _generation;
+    BOOL _sleeping, _hidden, _ready, _showing, _timedOut, _polling, _sampling, _relocating;
+    EventHotKeyRef _hotkey;
+    id _restoreKeyMonitor;
+}
+static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *context) {
+    [(__bridge PetController *)context restoreInteraction:nil];
+    return noErr;
+}
+- (void)stage:(NSString *)name {
+    evidence(@{@"kind" : @"stage", @"stage" : name, @"generation" : @(_generation)});
+}
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+    _avatar = @"loading";
+    _asset = @"loading";
+    _health = @{};
+    NSString *path = [NSUserDefaults.standardUserDefaults stringForKey:@"petPreferences"];
+    _preferencesURL = [NSURL fileURLWithPath:path];
+    _preferences =
+        [NSMutableDictionary dictionaryWithContentsOfURL:_preferencesURL] ?: [NSMutableDictionary dictionary];
+    [self stage:@"renderer_started"];
+    _panel = [[PetPanel alloc]
+        initWithContentRect:NSMakeRect(0, 0, Pet::defaultPlacement.width, Pet::defaultPlacement.width / .75)
+                  styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel |
+                            NSWindowStyleMaskMiniaturizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    _panel.title = @"U-AETHERIA 桌面角色";
+    _panel.opaque = NO;
+    _panel.backgroundColor = NSColor.clearColor;
+    _panel.hasShadow = NO;
+    _panel.hidesOnDeactivate = NO;
+    _panel.releasedWhenClosed = NO;
+    _panel.delegate = self;
+    _panel.collectionBehavior =
+        NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    _panel.level = [_preferences[@"top"] boolValue] ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    _panel.ignoresMouseEvents = [_preferences[@"pass"] boolValue];
+    __weak PetController *weak = self;
+    _panel.tap = ^(NSPoint p) {
+        [weak tap:p];
+    };
+    _panel.moved = ^{
+        [weak savePlacement];
+        [weak restorePlacement];
+        [weak stage:@"drag_finished"];
+    };
+    _panel.actions = ^(NSEvent *e) {
+        PetController *s = weak;
+        [NSMenu popUpContextMenu:s->_menu withEvent:e forView:s->_panel.contentView];
+    };
+    [self restorePlacement];
+    NSView *stage = [NSView new];
+    _panel.contentView = stage;
+    _surface = [Surface new];
+    _surface.view.frame = stage.bounds;
+    _surface.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+    [stage addSubview:_surface.view];
+    _portrait = [NSTextField labelWithString:@"🐈"];
+    _portrait.font = [NSFont systemFontOfSize:96];
+    [_portrait setAccessibilityLabel:@"静态角色立绘"];
+    _portrait.translatesAutoresizingMaskIntoConstraints = NO;
+    [stage addSubview:_portrait];
+    [NSLayoutConstraint activateConstraints:@[
+        [_portrait.centerXAnchor constraintEqualToAnchor:stage.centerXAnchor],
+        [_portrait.centerYAnchor constraintEqualToAnchor:stage.centerYAnchor]
+    ]];
+    [self installMenus];
+    [_panel orderFrontRegardless];
+    NSNotificationCenter *ws = NSWorkspace.sharedWorkspace.notificationCenter;
+    [ws addObserver:self selector:@selector(sleep:) name:NSWorkspaceWillSleepNotification object:nil];
+    [ws addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
+    [ws addObserver:self
+           selector:@selector(space:)
+               name:NSWorkspaceActiveSpaceDidChangeNotification
+             object:nil];
+    [ws addObserver:self
+           selector:@selector(systemPreferences:)
+               name:NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification
+             object:nil];
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(received:)
+                                               name:@"PetEvidence"
+                                             object:nil];
+    [self applyPreferences];
+    [self updateVisibility];
+    [self armDeadline];
+    _timer = [NSTimer scheduledTimerWithTimeInterval:1
+                                              target:self
+                                            selector:@selector(poll:)
+                                            userInfo:nil
+                                             repeats:YES];
+    [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+    _timer.tolerance = .15;
+    [self stage:@"panel_ready"];
+}
+- (void)installMenus {
+    _menu = [NSMenu new];
+    _menu.delegate = self;
+    _tray = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
+    _tray.button.image = [NSImage imageWithSystemSymbolName:@"pawprint.fill"
+                                   accessibilityDescription:@"U-AETHERIA 桌宠操作"];
+    [_tray.button setAccessibilityLabel:@"U-AETHERIA 桌宠操作"];
+    _tray.button.toolTip = @"U-AETHERIA 桌宠操作";
+    _tray.menu = _menu;
+    NSMenu *main = [NSMenu new];
+    NSMenuItem *app = [NSMenuItem new];
+    [main addItem:app];
+    app.submenu = [NSMenu new];
+    for (NSArray *info in @[
+             @[ @"恢复交互", @"restoreInteraction:", @"r" ], @[ @"桌宠设置", @"settings:", @"," ],
+             @[ @"关闭窗口", @"closeKeyWindow:", @"w" ], @[ @"退出", @"quit:", @"q" ]
+         ]) {
+        NSMenuItem *i = [app.submenu addItemWithTitle:info[0]
+                                               action:NSSelectorFromString(info[1])
+                                        keyEquivalent:info[2]];
+        i.target = self;
+    }
+    NSApp.mainMenu = main;
+    __weak PetController *weak = self;
+    _restoreKeyMonitor = [NSEvent
+        addLocalMonitorForEventsMatchingMask:NSEventMaskKeyDown
+                                     handler:^NSEvent *(NSEvent *event) {
+                                         if (event.keyCode == kVK_ANSI_R &&
+                                             (event.modifierFlags &
+                                              (NSEventModifierFlagCommand | NSEventModifierFlagShift |
+                                               NSEventModifierFlagControl | NSEventModifierFlagOption)) ==
+                                                 NSEventModifierFlagCommand) {
+                                             [weak restoreInteraction:nil];
+                                             return nil;
+                                         }
+                                         return event;
+                                     }];
+    EventTypeSpec type = {kEventClassKeyboard, kEventHotKeyPressed};
+    InstallApplicationEventHandler(&restoreKey, 1, &type, (__bridge void *)self, NULL);
+    EventHotKeyID hot = {'UAEP', 1};
+    if (![config[@"probe"] boolValue])
+        RegisterEventHotKey(kVK_ANSI_R, cmdKey | optionKey, hot, GetApplicationEventTarget(),
+                            kEventHotKeyExclusive, &_hotkey);
+}
+- (void)menuNeedsUpdate:(NSMenu *)menu {
+    [menu removeAllItems];
+    menu.autoenablesItems = NO;
+    NSArray *rows = @[
+        @[ @"显示并恢复交互", @"restore" ], @[ @"轻触角色", @"gesture" ], @[ @"聊天窗口", @"chat" ],
+        @[ @"暂停动作", @"still" ], @[ @"减少动态", @"reduce" ], @[ @"自动表情", @"expressions" ],
+        @[ @"注视", @"gaze" ], @[ @"点击穿透", @"pass" ], @[ @"置顶", @"top" ], @[ @"放大", @"larger" ],
+        @[ @"缩小", @"smaller" ], @[ @"移至下一显示器", @"move" ], @[ @"最小化", @"minimize" ],
+        @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
+        @[ @"退出应用", @"quit" ]
+    ];
+    for (NSArray *row in rows) {
+        NSMenuItem *i = [menu addItemWithTitle:row[0] action:@selector(menuAction:) keyEquivalent:@""];
+        i.target = self;
+        i.representedObject = row[1];
+        if ([row[1] isEqual:@"still"] && [self flag:@"still"])
+            i.title = @"恢复动作";
+        if ([row[1] isEqual:@"chat"] && ![NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"]) {
+            i.title = @"聊天窗口（暂未连接）";
+            i.enabled = NO;
+        }
+        if (!_surface.web && [@[ @"expressions", @"gaze" ] containsObject:row[1]])
+            i.enabled = NO;
+        if ([row[1] isEqual:@"move"])
+            i.enabled = NSScreen.screens.count > 1;
+        if ([row[1] isEqual:@"gesture"])
+            i.enabled =
+                [_avatar isEqual:@"ready"] && ![_preferences[@"still"] boolValue] && _surface.web != nil;
+        i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
+    }
+    NSArray *outfits = config[@"model_order"];
+    if (_surface.web && outfits.count) {
+        NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:@"衣装" action:nil keyEquivalent:@""];
+        NSMenu *sub = [NSMenu new];
+        i.submenu = sub;
+        for (NSString *name in outfits) {
+            NSMenuItem *o = [sub addItemWithTitle:name action:@selector(selectOutfit:) keyEquivalent:@""];
+            o.target = self;
+            o.representedObject = name;
+        }
+        [menu insertItem:i atIndex:2];
+    }
+}
+- (BOOL)flag:(NSString *)key {
+    if (!_preferences[key])
+        return [@[ @"expressions", @"gaze" ] containsObject:key];
+    return [_preferences[key] boolValue];
+}
+- (void)save {
+    [_preferences writeToURL:_preferencesURL atomically:YES];
+}
+- (void)savePlacement {
+    if (_relocating || !_panel.screen)
+        return;
+    auto a = Pet::remember(rect(_panel.frame), rect(_panel.screen.visibleFrame));
+    _preferences[@"placement"] =
+        @{@"screen" : screenID(_panel.screen), @"x" : @(a.x), @"y" : @(a.y), @"width" : @(a.width)};
+    [self save];
+}
+- (void)restorePlacement {
+    NSDictionary *saved = _preferences[@"placement"];
+    if (![saved isKindOfClass:NSDictionary.class] ||
+        ![saved[@"width"] isKindOfClass:NSNumber.class] ||
+        ![saved[@"x"] isKindOfClass:NSNumber.class] || ![saved[@"y"] isKindOfClass:NSNumber.class] ||
+        !std::isfinite([saved[@"x"] doubleValue]) || !std::isfinite([saved[@"y"] doubleValue]) ||
+        !std::isfinite([saved[@"width"] doubleValue]) || [saved[@"width"] doubleValue] <= 0)
+        saved = nil;
+    NSScreen *screen = NSScreen.screens.firstObject;
+    for (NSScreen *s in NSScreen.screens)
+        if ([screenID(s) isEqual:saved[@"screen"]]) {
+            screen = s;
+            break;
+        }
+    if (!screen)
+        return;
+    Pet::Anchor anchor = Pet::defaultPlacement;
+    if (saved)
+        anchor = {[saved[@"x"] doubleValue], [saved[@"y"] doubleValue], [saved[@"width"] doubleValue]};
+    else if ([config[@"probe"] boolValue] && [config[@"backend"] isEqual:@"metal"])
+        anchor.x = Pet::metalComparisonX;
+    auto r = Pet::place(anchor, rect(screen.visibleFrame));
+    _relocating = YES;
+    [_panel setFrame:NSMakeRect(r.x, r.y, r.w, r.h) display:YES];
+    _relocating = NO;
+}
+- (void)applicationDidChangeScreenParameters:(NSNotification *)n {
+    [self restorePlacement];
+    [self reportWindow:@"screens_changed"];
+}
+- (void)windowDidChangeBackingProperties:(NSNotification *)n {
+    if (n.object != _panel || !_ready)
+        return;
+    NSNumber *old = n.userInfo[NSBackingPropertyOldScaleFactorKey];
+    if (old && old.doubleValue == _panel.backingScaleFactor)
+        return;
+    if (_surface.web) {
+        if (_showing)
+            [_surface show:YES];
+    } else {
+        [_surface show:NO];
+        _showing = NO;
+        [self updateVisibility];
+    }
+    [self reportWindow:@"backing_changed"];
+}
+- (void)reportWindow:(NSString *)event {
+    NSRect f = _panel.frame;
+    evidence(@{
+        @"kind" : @"window",
+        @"event" : event,
+        @"scale" : @(_panel.backingScaleFactor),
+        @"screens" : @(NSScreen.screens.count),
+        @"inside_work_area" : @(_panel.screen && NSContainsRect(_panel.screen.visibleFrame, f)),
+        @"visible" : @(_panel.visible),
+        @"click_through" : @(_panel.ignoresMouseEvents),
+        @"floating" : @(_panel.level == NSFloatingWindowLevel),
+        @"on_space" : @(_panel.onActiveSpace),
+        @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
+        @"native_portrait" : @(!_portrait.hidden),
+        @"asset" : _asset ?: @"loading",
+        @"avatar" : _avatar ?: @"loading",
+        @"web_hidden" : @(_timedOut || _surface.web.hidden),
+        @"screen_width" : @(_panel.screen.frame.size.width),
+        @"window_number" : @(_panel.windowNumber),
+        @"hotkey_registered" : @(_hotkey != NULL),
+        @"width" : @(f.size.width),
+        @"height" : @(f.size.height),
+        @"x" : @(f.origin.x),
+        @"y" : @(f.origin.y),
+        @"transparent" : @(!_panel.opaque && _panel.backgroundColor.alphaComponent == 0),
+        @"renderer_pid" : @(NSProcessInfo.processInfo.processIdentifier),
+        @"generation" : @(_generation)
+    });
+}
+- (void)js:(NSString *)action value:(id)arg {
+    [_surface.web evaluateJavaScript:[NSString stringWithFormat:@"window.petCommand?.(%@,%@)", json(action),
+                                                                json(arg ?: NSNull.null)]
+                   completionHandler:nil];
+}
+- (void)tap:(NSPoint)p {
+    if (_hidden || _panel.ignoresMouseEvents || !_ready)
+        return;
+    NSSize size = _panel.contentView.bounds.size;
+    [self js:@"tap" value:@{@"x" : @(p.x / size.width), @"y" : @(1. - p.y / size.height)}];
+    [self stage:@"click_finished"];
+}
+- (void)applyPreferences {
+    [_surface.metal setStill:[self flag:@"still"] || [self flag:@"reduce"] ||
+                             NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
+    [self js:@"preferences"
+        value:@{
+            @"still" : @([self flag:@"still"]),
+            @"reduce" : @([self flag:@"reduce"]),
+            @"expressions" : @([self flag:@"expressions"]),
+            @"gaze" : @([self flag:@"gaze"])
+        }];
+}
+- (void)systemPreferences:(NSNotification *)n {
+    [self applyPreferences];
+}
+- (void)selectOutfit:(NSMenuItem *)item {
+    [self armDeadline];
+    [self js:@"select" value:item.representedObject];
+}
+- (void)menuAction:(NSMenuItem *)item {
+    [self action:item.representedObject];
+}
+- (void)action:(NSString *)name {
+    if ([name isEqual:@"restore"]) {
+        [self restoreInteraction:nil];
+        return;
+    }
+    if ([name isEqual:@"quit"]) {
+        [self quit:nil];
+        return;
+    }
+    if ([name isEqual:@"close"]) {
+        [_panel close];
+        return;
+    }
+    if ([name isEqual:@"settings"]) {
+        [self settings:nil];
+        return;
+    }
+    if ([name isEqual:@"hide"]) {
+        _hidden = YES;
+        [_panel orderOut:nil];
+        [self updateVisibility];
+    } else if ([name isEqual:@"minimize"]) {
+        [_panel miniaturize:nil];
+    } else if ([name isEqual:@"chat"]) {
+        NSString *app = [NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"];
+        if (app)
+            [NSWorkspace.sharedWorkspace
+                openApplicationAtURL:[NSURL fileURLWithPath:app]
+                       configuration:[NSWorkspaceOpenConfiguration configuration]
+                   completionHandler:^(NSRunningApplication *client, NSError *error) {
+                       dispatch_async(dispatch_get_main_queue(), ^{
+                           evidence(
+                               @{@"kind" : @"chat_handoff",
+                                 @"opened" : @(client != nil && error == nil)});
+                           if (error) {
+                               NSAlert *alert = [NSAlert new];
+                               alert.messageText = @"聊天窗口暂时无法打开";
+                               alert.informativeText = @"请检查已配置的本机聊天应用。";
+                               [alert beginSheetModalForWindow:self->_panel completionHandler:nil];
+                           }
+                       });
+                   }];
+    } else if ([name isEqual:@"larger"] || [name isEqual:@"smaller"] || [name isEqual:@"move"]) {
+        [self savePlacement];
+        NSMutableDictionary *p = [_preferences[@"placement"] mutableCopy];
+        if (!p)
+            return;
+        if ([name isEqual:@"move"]) {
+            NSArray *all = NSScreen.screens;
+            p[@"screen"] = screenID(all[([all indexOfObject:_panel.screen] + 1) % all.count]);
+        } else
+            p[@"width"] = @([p[@"width"] doubleValue] * ([name isEqual:@"larger"] ? 1.2 : 1. / 1.2));
+        _preferences[@"placement"] = p;
+        [self restorePlacement];
+        [self savePlacement];
+    } else if ([@[ @"top", @"pass", @"still", @"reduce", @"expressions", @"gaze" ] containsObject:name]) {
+        _preferences[name] = @(![self flag:name]);
+        [self save];
+        _panel.level = [self flag:@"top"] ? NSFloatingWindowLevel : NSNormalWindowLevel;
+        _panel.ignoresMouseEvents = [self flag:@"pass"];
+        [self applyPreferences];
+    } else if ([name isEqual:@"gesture"])
+        [self js:@"gesture" value:nil];
+    [self reportWindow:name];
+    [self updateStatus];
+}
+- (void)closeKeyWindow:(id)sender {
+    if (_settings && _settings.keyWindow)
+        [_settings close];
+    else
+        [_panel close];
+}
+- (void)restoreInteraction:(id)sender {
+    _hidden = NO;
+    _panel.ignoresMouseEvents = NO;
+    _preferences[@"pass"] = @NO;
+    [self save];
+    if (_panel.miniaturized)
+        [_panel deminiaturize:nil];
+    [NSApp unhide:nil];
+    [_panel orderFrontRegardless];
+    [self updateVisibility];
+    if (_timedOut) {
+        _timedOut = NO;
+        _ready = NO;
+        _showing = NO;
+        _asset = @"loading";
+        _surface = [Surface new];
+        _surface.view.frame = _panel.contentView.bounds;
+        _surface.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        [_panel.contentView addSubview:_surface.view positioned:NSWindowBelow relativeTo:_portrait];
+        [self armDeadline];
+    }
+    [self reportWindow:@"restored"];
+}
+- (void)retireWeb {
+    if (!_surface.web)
+        return;
+    NSNumber *floor = post(@"retire_window", @{@"generation" : @(_generation)});
+    if ([floor isKindOfClass:NSNumber.class])
+        _generation = MAX(_generation, floor.integerValue);
+    [_surface show:NO];
+}
+- (void)armDeadline {
+    [_deadline invalidate];
+    if (!_surface.web || ![config[@"model_order"] count] || ![self canShow])
+        return;
+    __weak PetController *weak = self;
+    _deadline = [NSTimer scheduledTimerWithTimeInterval:8
+                                                repeats:NO
+                                                  block:^(NSTimer *timer) {
+                                                      PetController *s = weak;
+                                                      if (!s || ![s canShow])
+                                                          return;
+                                                      s->_timedOut = YES;
+                                                      s->_avatar = @"static";
+                                                      s->_asset = @"timeout";
+                                                      s->_portrait.hidden = NO;
+                                                      [s retireWeb];
+                                                      [s->_surface releaseWeb];
+                                                      s->_showing = NO;
+                                                      s->_ready = NO;
+                                                      [s stage:@"frame_deadline"];
+                                                      [s updateStatus];
+                                                  }];
+    [NSRunLoop.mainRunLoop addTimer:_deadline forMode:NSRunLoopCommonModes];
+}
+- (BOOL)canShow {
+    return !_hidden && !_sleeping && !NSApp.hidden && !_panel.miniaturized && _panel.visible &&
+           (_panel.occlusionState & NSWindowOcclusionStateVisible);
+}
+- (void)updateVisibility {
+    if (!_surface)
+        return;
+    if (!_ready && _surface.web) {
+        if (![self canShow]) {
+            [_deadline invalidate];
+            _deadline = nil;
+        } else if (!_deadline.valid && !_timedOut)
+            [self armDeadline];
+        return;
+    }
+    BOOL now = [self canShow] && !_timedOut;
+    if (now == _showing)
+        return;
+    _showing = now;
+    if (now && _surface.web) {
+        NSString *script = [NSString stringWithFormat:@"window.avatarVisibility?.(true,%g,%ld)",
+                                                      _panel.backingScaleFactor, (long)_generation];
+        [_surface.web evaluateJavaScript:script completionHandler:nil];
+    } else if (_surface.web)
+        [self retireWeb];
+    else
+        [_surface show:now];
+    if (now) {
+        _surface.web.hidden = NO;
+        [self armDeadline];
+    } else {
+        [_deadline invalidate];
+        _avatar = @"suspended";
+    }
+}
+- (void)received:(NSNotification *)n {
+    NSDictionary *r = n.object;
+    NSString *kind = r[@"kind"];
+    if ([kind isEqual:@"pet_ready"]) {
+        _ready = YES;
+        _timedOut = NO;
+        _showing = NO;
+        _surface.web.hidden = NO;
+        _asset = [r[@"has_model"] boolValue] ? @"loading" : @"missing";
+        _avatar = @"static";
+        [self applyPreferences];
+        [self updateVisibility];
+    } else if ([kind isEqual:@"receipt"] && [r[@"command_id"] hasPrefix:@"bind-"] &&
+               [r[@"status"] isEqual:@"accepted"]) {
+        _generation = [r[@"presentation_generation"] integerValue];
+        _asset = @"loading";
+        [self armDeadline];
+    } else if ([kind isEqual:@"binding"]) {
+        if (r[@"generation"] && [r[@"generation"] integerValue] < _generation)
+            return;
+        [_deadline invalidate];
+        BOOL ok = [r[@"status"] isEqual:@"completed"] && !_timedOut;
+        BOOL hasPrevious = [r[@"has_model"] boolValue] && !_timedOut;
+        _avatar = ok || hasPrevious ? @"ready" : @"static";
+        _asset = ok ? @"loaded" : r[@"status"];
+        _portrait.hidden = ok || hasPrevious;
+    } else if ([kind isEqual:@"metal_frame"]) {
+        _generation = [r[@"generation"] integerValue];
+        _avatar = @"ready";
+        _asset = @"loaded";
+        _portrait.hidden = YES;
+    } else if ([kind isEqual:@"suspended"] && !_timedOut) {
+        _avatar = @"suspended";
+        _asset = @"released";
+    } else if ([kind isEqual:@"web_process_exit"]) {
+        _ready = NO;
+        _showing = NO;
+        _portrait.hidden = NO;
+        [self armDeadline];
+    }
+    [self updateStatus];
+}
+- (void)sleep:(NSNotification *)n {
+    _sleeping = YES;
+    [self updateVisibility];
+    [self reportWindow:@"system_sleep"];
+}
+- (void)wake:(NSNotification *)n {
+    _sleeping = NO;
+    [self restorePlacement];
+    [self updateVisibility];
+    [self reportWindow:@"system_wake"];
+}
+- (void)space:(NSNotification *)n {
+    [self updateVisibility];
+    [self reportWindow:@"space_changed"];
+}
+- (void)windowDidChangeOcclusionState:(NSNotification *)n {
+    if (n.object == _panel)
+        [self updateVisibility];
+}
+- (void)windowDidMiniaturize:(NSNotification *)n {
+    [self updateVisibility];
+    [self reportWindow:@"miniaturized"];
+}
+- (void)windowDidDeminiaturize:(NSNotification *)n {
+    [self updateVisibility];
+}
+- (void)applicationDidHide:(NSNotification *)n {
+    [self updateVisibility];
+}
+- (void)applicationDidUnhide:(NSNotification *)n {
+    [self updateVisibility];
+}
+- (void)windowWillClose:(NSNotification *)note {
+    if (note.object == _panel) {
+        _hidden = YES;
+        [self updateVisibility];
+        [self reportWindow:@"closed"];
+    }
+}
+- (BOOL)windowShouldClose:(NSWindow *)sender {
+    if (sender == _panel) {
+        [self action:@"hide"];
+        return NO;
+    }
+    return YES;
+}
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)a hasVisibleWindows:(BOOL)visible {
+    [self restoreInteraction:nil];
+    return YES;
+}
+- (void)quit:(id)sender {
+    evidence(@{@"kind" : @"quit_requested"});
+    [NSApp terminate:nil];
+}
+- (void)applicationWillTerminate:(NSNotification *)n {
+    [_timer invalidate];
+    [_deadline invalidate];
+    if (_hotkey)
+        UnregisterEventHotKey(_hotkey);
+    if (_restoreKeyMonitor)
+        [NSEvent removeMonitor:_restoreKeyMonitor];
+}
+- (void)settings:(id)sender {
+    if (!_settings) {
+        _settings = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 360, 245)
+                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
+                                                 backing:NSBackingStoreBuffered
+                                                   defer:NO];
+        _settings.title = @"桌宠状态与设置";
+        _settings.releasedWhenClosed = NO;
+        NSStackView *stack = [NSStackView new];
+        stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+        stack.alignment = NSLayoutAttributeLeading;
+        stack.spacing = 12;
+        stack.edgeInsets = NSEdgeInsetsMake(18, 20, 18, 20);
+        _statusText = [NSTextField wrappingLabelWithString:@""];
+        [stack addArrangedSubview:_statusText];
+        NSButton *controls = [NSButton buttonWithTitle:@"桌宠操作…"
+                                                target:self
+                                                action:@selector(openControls:)];
+        [stack addArrangedSubview:controls];
+        _settings.contentView = stack;
+        [_settings center];
+    }
+    [self updateStatus];
+    [_settings makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+- (void)openControls:(NSButton *)button {
+    [_menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, button.bounds.size.height) inView:button];
+}
+- (void)updateStatus {
+    if (!_statusText)
+        return;
+    _statusText.stringValue = [NSString
+        stringWithFormat:@"Host  %@\nCore  %@\nRenderer  %@\n角色  %@\n资源  %@",
+                         _health[@"host"] ?: @"unavailable", _health[@"core"] ?: @"unavailable",
+                         [_asset isEqual:@"timeout"]
+                             ? @"Web · 静态降级"
+                             : (_surface.web ? (_ready ? @"Web · online" : @"Web · loading") : @"Metal"),
+                         _avatar, _asset];
+}
+- (void)poll:(NSTimer *)timer {
+    if (_polling)
+        return;
+    _polling = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSDictionary *r = post(@"pet_control", @{});
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_polling = NO;
+            self->_health = r[@"health"] ?: @{};
+            [self updateStatus];
+            NSString *action = r[@"action"];
+            if ([config[@"probe"] boolValue] && [action isKindOfClass:NSString.class])
+                [self probe:action];
+            if ([r[@"sample"] boolValue])
+                [self sample];
+        });
+    });
+}
+- (void)sample {
+    if (_sampling)
+        return;
+#ifdef PET_INSTRUMENTATION
+    if (_surface.web) {
+        // Test build only. Attribute WebKit service RSS to this view, even while other apps run.
+        NSMutableDictionary *pids = [NSMutableDictionary new];
+        for (NSString *service in @[ @"web", @"gpu", @"network" ]) {
+            SEL selector = NSSelectorFromString([NSString stringWithFormat:@"_%@ProcessIdentifier", service]);
+            if ([_surface.web respondsToSelector:selector]) {
+                pid_t pid = ((pid_t (*)(id, SEL))objc_msgSend)(_surface.web, selector);
+                if (pid > 0)
+                    pids[service] = @(pid);
+            }
+        }
+        evidence(@{@"kind" : @"webkit_processes", @"services" : pids});
+    }
+#endif
+    if (_surface.metal) {
+        [_surface.metal sample];
+        return;
+    }
+    if (!_showing) {
+        evidence(@{
+            @"kind" : @"sampling",
+            @"visible" : @NO,
+            @"generation" : @(_generation),
+            @"native_hidden" : @YES
+        });
+        return;
+    }
+    _sampling = YES;
+    [_surface.web evaluateJavaScript:@"window.petMetrics?.()"
+                   completionHandler:^(id r, NSError *e) {
+                       self->_sampling = NO;
+                       if ([r isKindOfClass:NSDictionary.class])
+                           evidence(r);
+                   }];
+}
+- (void)probe:(NSString *)action {
+    if ([action hasPrefix:@"select/"])
+        [self js:@"select" value:[action substringFromIndex:7]];
+    else if ([action isEqual:@"burst"])
+        [self js:@"test_burst" value:nil];
+    else if ([action isEqual:@"detach_web"]) {
+        [self armDeadline];
+        [_surface.web removeFromSuperview];
+        [self js:@"select" value:config[@"model_order"][0]];
+    } else if ([action isEqual:@"reattach_web"]) {
+        if (_surface.web) {
+            _surface.web.frame = _panel.contentView.bounds;
+            [_panel.contentView addSubview:_surface.web positioned:NSWindowBelow relativeTo:_portrait];
+            [self retireWeb];
+            _showing = NO;
+        }
+        [self restoreInteraction:nil];
+    } else if ([action isEqual:@"stall"])
+        [self js:@"test_stall" value:nil];
+    else if ([action isEqual:@"close"])
+        [_panel close];
+    else if ([action isEqual:@"inspect"])
+        [self reportWindow:@"inspect"];
+    else
+        [self action:action];
+}
+@end
+id<NSApplicationDelegate> petDelegate(void) { return [PetController new]; }

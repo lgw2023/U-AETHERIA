@@ -227,9 +227,11 @@ class Catalog:
         finally:
             shutil.rmtree(stage, ignore_errors=True)
 
-    def lease(self, epoch):
+    def lease(self, epoch, *, continuous=False):
         with self.transaction() as db:
-            db.execute("INSERT OR REPLACE INTO loading VALUES(1,?,0,NULL,NULL,NULL)", (epoch,))
+            previous = db.execute("SELECT generation FROM loading WHERE singleton=1").fetchone()
+            generation = previous[0] + 1 if continuous and previous else 0
+            db.execute("INSERT OR REPLACE INTO loading VALUES(1,?,?,NULL,NULL,NULL)", (epoch, generation))
 
     def enabled(self, p, v):
         with self.transaction() as db:
@@ -262,6 +264,19 @@ class Catalog:
                     (generation, epoch, generation),
                 ).rowcount
             )
+
+    def retire_window(self, epoch, observed):
+        """Fence pending Web callbacks before AppKit hides the surface or reports a timeout."""
+        if type(observed) is not int or not 0 <= observed < 2**53 - 1:
+            raise Invalid("invalid window generation")
+        with self.transaction() as db:
+            row = db.execute(
+                """UPDATE loading SET generation=MAX(generation,?)+1,character=NULL,p=NULL,v=NULL
+                   WHERE epoch=? RETURNING generation""", (observed, epoch)
+            ).fetchone()
+            if not row:
+                raise Invalid("retired renderer")
+            return row[0]
 
     def eligible(self, epoch, generation):
         with self.transaction() as db:

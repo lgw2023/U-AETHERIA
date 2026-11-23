@@ -108,3 +108,7 @@ Use [Open Decisions](open-decisions.md) as the sole decision backlog, with stabl
 ### M2.0 工程验证
 
 表现意图、显示回执、包激活和资源释放在指定 Mac 与 iPhone 模拟器上有运行证据。M2.1 可依这些试验接口开展窗口验证。正式 SDK、壳、支持机型、渲染预算、资源发布和元数据权威保留在 OD-010～015。[工程报告](m20-live2d-renderer.md)
+
+### M2.1 工程验证
+
+MOD-13、MOD-16、MOD-18 的本机窗口、独立表现进程和 Core 回执已有可复现入口。窗口阈值、首帧期限、恢复按键与后端属于工程候选，正式契约及发行仍待 OD-010、011、012、014、027。[窗口验收与证据](m21-macos-pet-window.md)

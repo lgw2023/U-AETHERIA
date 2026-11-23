@@ -8,7 +8,7 @@ from .identity import LEGACY
 from .store import Rejected
 
 
-def intent(store, scope, row, generation, outfit, recipient, streaming):
+def intent(store, scope, row, generation, outfit, recipient, streaming, core_epoch):
     if scope == LEGACY or type(generation) is not int or not 0 < generation < 2**53:
         raise Rejected("invalid_request")
     if not store.conversations.active(scope):
@@ -33,10 +33,11 @@ def intent(store, scope, row, generation, outfit, recipient, streaming):
         "completed": "idle",
         "cancelled": "idle",
     }.get(row["turn_state"], "unavailable")
-    identity = "\n".join([row["turn_id"], source[0], state, outfit, str(generation)])
+    identity = "\n".join([core_epoch, row["turn_id"], source[0], state, outfit, str(generation)])
     return {
         "command_id": sha256(identity.encode()).hexdigest(),
         "character_id": scope.character_id,
+        "core_epoch": core_epoch,
         "turn_id": row["turn_id"],
         "source_event_id": source[0],
         "presentation_generation": generation,

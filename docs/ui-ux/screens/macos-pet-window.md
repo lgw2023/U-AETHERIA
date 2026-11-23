@@ -36,3 +36,7 @@ Avatar loading/ready/degraded/unavailable；Host online/offline；Perception dis
 多显示器与空间切换、鼠标穿透恢复、隐藏时资源释放、敏感窗口抑制、撤权竞态、通知去重、锁屏隐私和 Avatar 故障降级。
 
 桌宠缩小时保留可操作的控件命中区域，弹层定位在当前显示器工作区内。完整和紧凑聊天可以共用 Host 状态，取消导航后仍能接收消息。候选静默启动模式在需要时可从 Dock 或托盘唤出进度，并在启动失败时提供恢复入口。见 [E2E-T30](../../quality/end-to-end-acceptance-matrix.md#neko-定制衍生用例)。
+
+## M2.1 可运行窗口
+
+M2.1 原型首次启动按 186 × 248 逻辑点放置在主屏工作区右下角，后续启动使用本机保存的偏好。AppKit 无边框面板托管 WKWebView，角色可拖动，菜单栏在隐藏、最小化和点击穿透时仍可操作。置顶、缩放、窗口位置、停止、注视和自动表情属于本机 UI 偏好。菜单可打开独立状态面板和显式指定的聊天客户端。状态来自本机 Host、Core 和 Renderer。全局恢复快捷键的试验值为 ⌘⌥R，应用内为 ⌘R。感知和主动投递留在后续阶段。[运行与验证](../../../spikes/avatar/pet/README.md)

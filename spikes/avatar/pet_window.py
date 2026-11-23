@@ -1,0 +1,286 @@
+"""macOS resident pet launcher. Window preferences and asset bindings live in the private UI directory."""
+
+import argparse
+import asyncio
+from collections import deque
+from contextlib import contextmanager
+import fcntl
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from run import HERE, bridge
+from assets import Catalog
+
+sys.path.insert(0, str(HERE.parents[1]))
+from aetheria_m0.__main__ import request
+from aetheria_m0.wire import ProtocolError
+
+
+class Runtime:
+    """A bounded event view for the current launch. The optional trace has no bridge or asset URLs."""
+
+    def __init__(self, args, trace=None):
+        self.args = args
+        self.trace = trace
+        self.events = deque(maxlen=512)
+        self.actions = deque()
+        self.lock = threading.Lock()
+        self.last_sample = -float("inf")
+        self.last_health = {}
+        self.started = time.monotonic()
+        self.process = None
+        self.quit = False
+        self.sequence = 0
+
+    def record(self, data):
+        with self.lock:
+            self.sequence += 1
+            row = dict(
+                data,
+                seq=self.sequence,
+                elapsed_ms=round(1000 * (time.monotonic() - self.started), 2),
+                wall_ms=time.time_ns() // 1_000_000,
+                pid=self.process.pid if self.process else None,
+            )
+            row.pop("uptime_ms", None)
+            self.events.append(row)
+            if self.trace:
+                self.trace.write(json.dumps(row, separators=(",", ":")) + "\n")
+                self.trace.flush()
+            if data.get("kind") == "quit_requested":
+                self.quit = True
+
+    def recent(self, after=0):
+        with self.lock:
+            return [r for r in self.events if r["seq"] > after]
+
+    def health(self):
+        info = {}
+        if self.args.core_state:
+            try:
+                info = asyncio.run(request(self.args.core_state, "status"))
+            except (OSError, ProtocolError, TimeoutError, EOFError):
+                pass
+        return {
+            "host": "online" if info.get("host_pid") else "unavailable",
+            "core": "online" if info.get("core_pid") else "unavailable",
+            **{
+                key: info.get(key)
+                for key in ("host_pid", "core_pid", "dsh_pid", "runtime")
+            },
+        }
+
+    def poll(self):
+        health = self.health()
+        now = time.monotonic()
+        sample = (
+            self.trace is not None
+            and now - self.last_sample >= self.args.sample_interval
+        )
+        if sample:
+            self.last_sample = now
+        if sample or self.last_health != health:
+            self.record({"kind": "health", **health})
+            self.last_health = health
+        action = self.actions.popleft() if self.actions else None
+        if action:
+            self.record({"kind": "control_dispatch", "action": action})
+        return {"health": health, "sample": sample, "action": action}
+
+
+def build(args, directory):
+    env = os.environ.copy()
+    if args.backend == "web":
+        env.pop("CUBISM_NATIVE_ROOT", None)
+    elif not env.get("CUBISM_NATIVE_ROOT") or not args.model:
+        raise ValueError("Metal requires the pinned SDK and a local model")
+    command = [HERE / "apple/build.sh", "macos", directory, "pet"]
+    if args.probe:
+        command.append("instrumentation")
+    subprocess.run(command, env=env, check=True)
+    return directory / "AetheriaPet.app/Contents/MacOS/AetheriaPet"
+
+
+@contextmanager
+def renderer(args, runtime, binary, catalog):
+    args.pet_runtime = runtime
+    with bridge(args, catalog) as (url, _, _, _):
+        command = [
+            binary,
+            "-spikeURL",
+            url,
+            "-petPreferences",
+            args.state / "window.plist",
+        ]
+        if args.chat_app:
+            command.extend(["-petChatApp", args.chat_app])
+        proc = subprocess.Popen(command)
+        runtime.process = proc
+        runtime.record({"kind": "process_started", "backend": args.backend})
+        try:
+            yield proc
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            runtime.record({"kind": "process_ended", "returncode": proc.returncode})
+
+
+@contextmanager
+def owned_host(args):
+    proc = None
+    if args.start_host:
+        if not args.core_state:
+            raise ValueError("--start-host requires an isolated --core-state")
+        cmd = [
+            sys.executable,
+            "-B",
+            "-m",
+            "aetheria_m0",
+            "--state",
+            args.core_state,
+            "start",
+            "--adapter",
+            args.start_host,
+        ]
+        if args.start_host == "dsh":
+            if not all((args.node, args.dsh, args.provider_port)):
+                raise ValueError("DSH requires --node, --dsh and --provider-port")
+            cmd.extend(
+                [
+                    "--node",
+                    args.node,
+                    "--dsh",
+                    args.dsh,
+                    "--provider-port",
+                    str(args.provider_port),
+                ]
+            )
+        proc = subprocess.Popen(cmd, cwd=HERE.parents[1])
+    try:
+        if proc:
+            end = time.monotonic() + 18
+            while time.monotonic() < end:
+                if proc.poll() is not None:
+                    raise RuntimeError("owned Host could not start")
+                try:
+                    if (
+                        asyncio.run(request(args.core_state, "status")).get("host_pid")
+                        == proc.pid
+                    ):
+                        break
+                except (OSError, TimeoutError, ProtocolError):
+                    pass
+                time.sleep(0.1)
+            else:
+                raise TimeoutError("Host readiness")
+        yield
+    finally:
+        if proc and proc.poll() is None:
+            # Signal exactly the Host we launched. Its normal supervisor shuts down Core/DSH.
+            proc.terminate()
+            proc.wait(timeout=20)
+
+
+def parser():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.set_defaults(
+        platform="macos",
+        pet=True,
+        probe=False,
+        interactive=True,
+        frames=90,
+        display_probe=False,
+    )
+    p.add_argument(
+        "--state",
+        type=Path,
+        default=Path.home() / "Library/Application Support/U-AETHERIA/PetWindow",
+    )
+    p.add_argument("--backend", choices=("web", "metal"), default="web")
+    p.add_argument("--model", type=Path, action="append", default=[])
+    p.add_argument("--package", type=Path, action="append", default=[])
+    p.add_argument("--libs", type=Path)
+    p.add_argument("--core-state", type=Path)
+    p.add_argument("--character", default="local-avatar")
+    p.add_argument("--conversation")
+    p.add_argument("--operation")
+    p.add_argument("--start-host", choices=("mock", "dsh"))
+    p.add_argument("--dsh", type=Path)
+    p.add_argument("--node", type=Path)
+    p.add_argument("--provider-port", type=int)
+    p.add_argument(
+        "--chat-app", type=Path, help="explicit installed macOS chat application"
+    )
+    p.add_argument("--trace", type=Path)
+    p.add_argument("--sample-interval", type=float, default=30)
+    return p
+
+
+def main(args):
+    if (
+        bool(args.operation) != bool(args.conversation)
+        or args.operation
+        and not args.core_state
+    ):
+        raise ValueError(
+            "presentation requires an explicit Core, conversation and operation"
+        )
+    if not 1 <= args.sample_interval <= 600:
+        raise ValueError("--sample-interval must be between 1 and 600 seconds")
+    if args.chat_app and (args.chat_app.suffix != ".app" or not args.chat_app.is_dir()):
+        raise ValueError("chat application unavailable")
+    os.umask(0o077)
+    args.state.mkdir(mode=0o700, exist_ok=True, parents=True)
+    st = args.state.lstat()
+    if args.state.is_symlink() or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise ValueError("window preferences require a private directory")
+    quit_signal = threading.Event()
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: quit_signal.set())
+    with (
+        (args.state / "pet.lock").open("a") as lock,
+        tempfile.TemporaryDirectory(prefix="aeth-pet-") as temp,
+    ):
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        catalog = Catalog(args.state / "assets")
+        binary = build(args, Path(temp))
+        with owned_host(args), (args.trace or Path(os.devnull)).open("w") as stream:
+            runtime = Runtime(args, stream if args.trace else None)
+            runtime.record(
+                {"kind": "stage", "stage": "launcher_ready", **runtime.health()}
+            )
+            failures = deque()
+            while not runtime.quit and not quit_signal.is_set():
+                with renderer(args, runtime, binary, catalog) as proc:
+                    while (
+                        proc.poll() is None
+                        and not quit_signal.wait(0.25)
+                        and not runtime.quit
+                    ):
+                        pass
+                if proc.returncode == 0 or runtime.quit or quit_signal.is_set():
+                    break
+                now = time.monotonic()
+                failures.append(now)
+                while failures and failures[0] < now - 60:
+                    failures.popleft()
+                if len(failures) >= 3:
+                    raise RuntimeError(
+                        "renderer repeatedly exited; last confirmed binding retained"
+                    )
+
+
+if __name__ == "__main__":
+    main(parser().parse_args())

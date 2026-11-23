@@ -42,3 +42,5 @@ Renderer 内以 PixiJS、Cubism 为首选试验组合。Core 提交带角色 ID�
 ### Spike B 工程证据
 
 Native Core + Metal 与 WKWebView + PixiJS/Cubism 已在 Mac 和 iPhone Simulator 绘制真实模型。三套 YUI 以独立包绑定同一角色。M2.1 窗口验证建议先复用已有回执与通道较完整的 Web Adapter，Native 保留为性能对照。最终栈由 OD-011 评审。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)
+
+M2.1 使用独立 AppKit 面板测量 WKWebView 的启动、驻留和恢复，Metal 保留同场景对照。首帧受原生可见性及当前租期约束，恢复后重新确认衣装。OD-010 与 OD-011 继续审阅默认互动、后端与动作策略。[窗口实测](../implementation/m21-macos-pet-window.md)

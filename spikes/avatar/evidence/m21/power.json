@@ -1,0 +1,75 @@
+{
+  "kernel_sleep_wall_ms": 1795432349623.868,
+  "kernel_wake_wall_ms": 1795432521650.841,
+  "kernel_duration_s": 172.027,
+  "powerd_sleep_wake_pairs": 1,
+  "excluded_display_only_attempts": [
+    {
+      "sleep_notice_wall_ms": 1795432072442,
+      "wake_notice_wall_ms": 1795432073342,
+      "powerd_sleep_wake_pair": false,
+      "accepted": false
+    },
+    {
+      "sleep_notice_wall_ms": 1795432222645,
+      "wake_notice_wall_ms": 1795432223267,
+      "powerd_sleep_wake_pair": false,
+      "accepted": false
+    }
+  ],
+  "backends": {
+    "web": {
+      "sleep_wall_ms": 1795432346000,
+      "wake_wall_ms": 1795432522000,
+      "renderer_pid": 33150,
+      "pids_before": {
+        "host_pid": 33120,
+        "core_pid": 33121,
+        "dsh_pid": 33135
+      },
+      "pids_after": {
+        "host_pid": 33120,
+        "core_pid": 33121,
+        "dsh_pid": 33135
+      },
+      "before_generation": 9,
+      "after_generation": 11,
+      "resources_released": true,
+      "outfit": "hiyori",
+      "recovery_ms": 11352,
+      "core_acknowledged": true,
+      "sleep_notice_wall_ms": 1795432341223,
+      "wake_notice_wall_ms": 1795432522279,
+      "first_frame_wall_ms": 1795432533623,
+      "release_wall_ms": 1795432341225,
+      "outfit_before": "hiyori",
+      "core_receipt_wall_ms": 1795432533648
+    },
+    "metal": {
+      "sleep_wall_ms": 1795432346000,
+      "wake_wall_ms": 1795432522000,
+      "renderer_pid": 33156,
+      "pids_before": {
+        "host_pid": 33129,
+        "core_pid": 33130,
+        "dsh_pid": 33149
+      },
+      "pids_after": {
+        "host_pid": 33129,
+        "core_pid": 33130,
+        "dsh_pid": 33149
+      },
+      "before_generation": 5,
+      "after_generation": 6,
+      "resources_released": true,
+      "outfit": "hiyori",
+      "recovery_ms": 11312,
+      "core_acknowledged": false,
+      "sleep_notice_wall_ms": 1795432341198,
+      "wake_notice_wall_ms": 1795432522279,
+      "first_frame_wall_ms": 1795432533591,
+      "release_wall_ms": 1795432341156,
+      "outfit_before": "hiyori"
+    }
+  }
+}
