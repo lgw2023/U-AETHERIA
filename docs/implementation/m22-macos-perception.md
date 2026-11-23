@@ -33,7 +33,7 @@ OD-007、OD-008、OD-027、OD-031、OD-033、OD-034 仍开放。试验中的采�
 
 在 186 × 248 逻辑点的 Hiyori 上每段采样 20 次。四项采集并行时，Web 可见段的 Helper 合计 RSS 中位数为 43.87 MiB，Core 为 0.7% 单核 CPU；Metal 分别为 43.75 MiB 和 0.85%。Helper 的 CPU 在此采样精度下中位数为 0%。Web 可见段 Renderer 加 WebKit 服务的 CPU 从关闭感知的 39.1% 到开启的 39.55%，对应 Core 为 0.1% 到 0.7%。Metal 可见段的 Renderer 从关闭感知的 8.1% 到开启的 9.0%，对应 Core 从 0% 到 0.85%。两后端关闭时的 Helper 数和观察频率均为零；开启时的可见段分别为每秒 0.325 和 0.278 条。M2.1 两小时基线为 Web 36.1% 和 Metal 8.6%。两次运行包含系统并行负载，差值用于描述该次样本。每个后端隐藏后测量了 Renderer、Helper 和 Core，随后强杀 Renderer 并核对其余进程。[同机分段测量](../../spikes/perception/evidence/pet-costs.json)
 
-M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模拟器的 Web/Metal 路径已重跑。M2.1 首帧、设置和进程监督通过。M2.1 虚拟扩展屏、再次驻留、M2.2 的真实会话切换与跨睡眠验证独立记录。[回归摘要](../../spikes/perception/evidence/baseline.json)
+M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模拟器的 Web/Metal 路径已重跑。M2.1 首帧、设置和进程监督通过。按主显示器范围再次启动后，AppKit 报告单屏 1×、透明窗口 186 × 248 点，位于工作区内，Core 已确认首帧。一次虚拟扩展屏复跑等待第二个显示器超时。M2.1 虚拟扩展屏、再次驻留、M2.2 的真实会话切换与跨睡眠验证独立记录。[回归摘要](../../spikes/perception/evidence/baseline.json)
 
 睡眠试验中 Core 共收到 4 次来自 Native Helper 的系统入睡通知。该次记录只保留回调总数。四项 30 分钟授权在机器睡眠期间到期。powerd 记录两个 Sleep 和后台 DarkWake，随后记录完整 Wake。最后一段内核睡眠为 933.428 秒。完整唤醒后 Core 显示四项均 expired，运行中的 Helper 为零。此样本覆盖授权在睡眠中自然到期的分支。[内核、powerd 与 Core 对账](../../spikes/perception/evidence/expired-wake.json)
 

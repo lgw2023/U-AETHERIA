@@ -135,5 +135,14 @@
   "history_schema": 7,
   "history_rows": 150000,
   "m21_startup_and_supervision_exit": 0,
-  "m21_display_retest": "awaiting_extended_virtual_display"
+  "m21_display_retest": "primary_passed; extended_virtual_display_timed_out",
+  "m21_primary_display": {
+    "screens": 1,
+    "width": 186,
+    "height": 248,
+    "scale": 1,
+    "inside_work_area": true,
+    "transparent": true,
+    "core_confirmed": true
+  }
 }
