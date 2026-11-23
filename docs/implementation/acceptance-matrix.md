@@ -138,6 +138,19 @@
 
 [指标、验收与复现](m12-personality-growth.md)
 
+## M1.3 Relationship & Emotion 实测
+
+| 场景 | 验收证据 |
+| --- | --- |
+| Owner、External Actor、同名角色、对话作用域隔离 | Core 单测、跨作用域 FK、真实 Provider 快照 |
+| 重复来源、逐维度根据、人工拒绝或纠正 | 版本事件、审核幂等、14 条关系中文标注用例 |
+| Trust、Intimacy 与工具权限和同意分离 | 真实 DSH 工具拒绝、私有命令与独立 Consent 回归 |
+| 角色短期状态、低精度、未知、停机过期 | 6 条情绪中文标注用例、虚拟时钟两策略、真实 Host 停机和恢复 |
+| 记忆失效、权限代次和在途复验 | SQLite 失效账本、Core 冷对账、macOS 新 Context |
+| v5→v6 原地升级及三进程强杀 | 迁移失败、旧行完整性、真实 DSH 独立回归 |
+
+[验证报告](m13-relationship-emotion.md)
+
 ## 数据库关系与幂等验收
 
 | ID | 场景 | 预期 | 证据 |

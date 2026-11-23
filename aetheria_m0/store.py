@@ -4,12 +4,16 @@ from pathlib import Path
 import sqlite3
 
 from .conversation import Conversations
+from .emotion import Emotion
 from .identity import Identity, LEGACY, Rejected, Scope, new_id, now_ms
 from .memory import Memory
 from .memory_retrieval import KeywordRetrieval, MemoryProjection
 from .persona import Persona
+from .relationship import Relationship
+from .social_evidence import SocialEvidence
+from .social_projection import LocalSocialProjection
 
-VERSION = 5
+VERSION = 6
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -32,6 +36,10 @@ class Store:
             self.retrieval = KeywordRetrieval(self.memory)
             self.memory_projection = MemoryProjection(self.conversations, self.retrieval)
             self.persona = Persona(self.db, self.identity, self.memory_projection)
+            evidence = SocialEvidence(self.memory, self.memory_projection)
+            self.relationship = Relationship(evidence, self.conversations)
+            self.emotion = Emotion(evidence)
+            self.social_projection = LocalSocialProjection(self.relationship, self.emotion)
         except Exception:
             self.db.close()
             raise

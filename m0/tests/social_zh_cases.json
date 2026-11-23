@@ -1,0 +1,16 @@
+[
+  {"id":"shared-coordination","text":"我们共同核对了分工并各自兑现约定","dimension":"familiarity","sources":2,"expected":"pending"},
+  {"id":"shared-followthrough","text":"我们共同核对了分工并各自兑现约定","dimension":"trust","sources":2,"expected":"pending"},
+  {"id":"voluntary-sharing","text":"我们自愿分享了旅行回忆","dimension":"intimacy","sources":2,"expected":"pending"},
+  {"id":"named-actor-id","text":"我记录对象[{actor}]和你一起核对了拼图步骤","dimension":"familiarity","sources":2,"external":true,"expected":"pending"},
+  {"id":"one-turn-is-insufficient","text":"我们共同核对了分工并各自兑现约定","dimension":"trust","sources":1,"expected":"insufficient_evidence"},
+  {"id":"unrelated-dimension","text":"我们自愿分享了旅行回忆","dimension":"trust","sources":2,"expected":"no_signal"},
+  {"id":"politeness","text":"谢谢你，辛苦了","dimension":"trust","sources":2,"expected":"no_memory"},
+  {"id":"decline","text":"不了，这次不用","dimension":"intimacy","sources":2,"expected":"no_memory"},
+  {"id":"silence","text":"……","dimension":"familiarity","sources":2,"expected":"no_memory"},
+  {"id":"offline","text":"我离线了三天","dimension":"trust","sources":2,"expected":"no_memory"},
+  {"id":"paid","text":"我为订阅付费了","dimension":"trust","sources":2,"expected":"no_memory"},
+  {"id":"usage","text":"我连续用了一个月","dimension":"trust","sources":2,"expected":"no_memory"},
+  {"id":"isolated-emotion-word","text":"有点开心","dimension":"intimacy","sources":2,"expected":"no_memory"},
+  {"id":"assistant-hypothesis","text":"继续","reply":"我猜用户喜欢茶","dimension":"trust","sources":2,"expected":"evidence_unavailable"}
+]

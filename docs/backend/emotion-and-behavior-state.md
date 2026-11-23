@@ -44,3 +44,7 @@ Emotion/Behavior 输出受限语义信号，例如低活跃、愿意回应、当
 ## 8. 验收
 
 单次窗口切换不产生用户情绪事实；Emotion 不写入 PersonaVersion；睡眠后不补发旧主动行为；Reduce Motion/Avatar 不可用不影响状态正确性；用户可关闭情绪推断的保存/使用。
+
+## M1.3 本机实现验证
+
+角色 Actor 的短期情绪经历显式授权、候选审核和独立版本写入。Observation 引用获准的经历与 MemoryVersion，记录发生时间、接收时间和绝对到期；StateVersion 记录提交时间。可替换时间计算只在读取时运行。测试对比窗口保持和半窗低精度两种方案，过期回到未知。重启据当前时间计算可用状态，无追发任务。用户情绪推断保持独立，M1.3 只接受角色 Actor。[虚拟时钟与 macOS 实测](../implementation/m13-relationship-emotion.md)

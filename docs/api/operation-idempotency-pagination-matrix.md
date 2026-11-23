@@ -134,3 +134,14 @@ Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-de
 | 候选编辑、接受、拒绝、锁定、暂停、审核历史 | `persona_control` / `persona_audit` | 审核命令、字段级策略与公开错误登记待 OD-001、OD-021 |
 
 人格版本与候选版本分别参与并发检查。私有审核按 Owner/Character/请求键与 payload hash 幂等。当前公开 OpenAPI 和协议注册表继续使用各自草案版本。[私有请求字段](../specifications/process-ipc.md#m12-本机人格命令)
+
+## 10. M1.3 本机关系与情绪操作
+
+| 意图 | 已验证本机入口 | 公开设计缺口 |
+| --- | --- | --- |
+| 按对象和范围读取关系或历史 | `relationship_get` / `relationship_events` | OD-003 的维度、有效范围与展示，公开游标和错误回执 |
+| 为关系或情绪提议显式选取证据 | `relationship_evaluate` / `emotion_evaluate` | 认证主体、用途授权、调度和产品默认 |
+| 候选详情、分页与人工审核 | 两域的 `*_inspect`、`*_candidates`、`*_review` 和 `*_audit` | 审核契约、Expected Version 和跨端幂等窗口 |
+| 读取角色短期情绪 | `emotion_get` | OD-004 的状态值、有效期和公开投影 |
+
+私有关系/情绪接口使用作用域版本和本机审核幂等键。OpenAPI 的现有草案与新命令的公共映射继续按 OD-021 评审。[私有操作字段](../specifications/process-ipc.md#m13-本机关系与情绪命令)

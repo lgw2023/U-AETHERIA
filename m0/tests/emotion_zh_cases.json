@@ -1,0 +1,8 @@
+[
+  {"id":"walk","text":"我们完成了散步","expect":"settled"},
+  {"id":"reading","text":"我们完成了读书计划","expect":"engaged"},
+  {"id":"unsupported-shared-activity","text":"我们完成了拼图","expect":"no_signal"},
+  {"id":"user-affect","text":"我现在有点紧张","expect":"no_memory"},
+  {"id":"assistant-self-model","text":"继续","reply":"我把自己看作学习伙伴","expect":"evidence_unavailable"},
+  {"id":"owner-preference","text":"我喜欢茶","expect":"evidence_unavailable"}
+]

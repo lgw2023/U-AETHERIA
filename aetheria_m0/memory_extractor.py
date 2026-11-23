@@ -4,8 +4,9 @@ import re
 from typing import Protocol
 
 from .growth_signals import OBSERVATIONS
+from .social_signals import relationship_claim
 
-RULES_VERSION = "zh-fixture-2"
+RULES_VERSION = "zh-fixture-3"
 DRINKS = ("咖啡", "茶", "绿茶", "红茶", "水", "牛奶", "豆浆", "可可")
 DAYS = tuple("周" + day for day in "一二三四五六日")
 ACTIVITIES = ("读书计划", "散步", "拼图")
@@ -59,6 +60,11 @@ def admitted_claim(source):
     explicit = prefix is not None
     if prefix:
         text = text[prefix.end():]
+    relation = relationship_claim(text)
+    if relation:
+        # A closed fixture can include a Core-generated Actor ID. Memory checks
+        # that exact identity before it materializes any link or candidate.
+        return Claim("summary", *relation, text, explicit_request=explicit)
     if SENSITIVE.search(text):
         return Claim("fact", "unknown", "restricted", "受限内容已省略", "restricted", explicit)
     if text in OBSERVATIONS:
@@ -99,5 +105,9 @@ def allowed_edit(memory_type, topic, content):
     }
     if memory_type == "fact" and isinstance(content, str) and content in OBSERVATIONS:
         return topic == "growth.observation." + OBSERVATIONS[content].field_id
+    if memory_type == "summary" and isinstance(content, str):
+        relation = relationship_claim(content)
+        if relation:
+            return topic == relation[1]
     prefix, values = allowed.get((memory_type, topic), ("", ()))
     return isinstance(content, str) and any(content == prefix + value for value in values)

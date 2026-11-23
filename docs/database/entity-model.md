@@ -74,3 +74,7 @@ SQLite v3 中，`owners`、`characters`、`character_profiles` 和 `actors` 保�
 ## M1.2 运行库映射
 
 `personas` 持有 Owner/Character 作用域和暂停状态。 `persona_fields` 定义字段组、结构、可变策略、可见性和证据要求。 `persona_versions`、`persona_field_values`、`persona_change_history` 保存版本链、字段快照、引入版本和差异。 `evolution_candidates` 与 `evolution_candidate_changes` 分别保存建议的基线/状态和字段级前后差异。 `evolution_evidence` 同时引用精确的 MemoryVersion Source Link 与原始 Experience Event，还用字段/来源唯一键记录消费。 `persona_reviews` 和 `persona_locks` 记录审核与当前锁定。Identity、Memory、临时状态、关系与目标各自拥有生命周期。[实际迁移](../../aetheria_m0/migrations/005.sql)
+
+## M1.3 运行库映射
+
+SQLite v6 的 `relationship_scopes`、`relationships`、`relationship_versions` 及 `relationship_events` 保存作用域、对象和版本链。 `relationship_candidates`、`relationship_reviews`、`relationship_consumption` 持有待审材料、用户操作和按维度去重的来源。 `emotion_observations`、`emotion_candidates` 与 `emotion_states`、`emotion_state_versions` 分离时效输入、候选和已审核状态，`emotion_reviews` 保留审核。两域通过不同用途的 `social_evidence_sets` 和 `social_evidence_links` 引用相同权威 MemoryVersion、Evidence 与 Experience，域专属视图和失效账本供审阅。[006 迁移](../../aetheria_m0/migrations/006.sql)

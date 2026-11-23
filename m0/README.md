@@ -48,7 +48,7 @@ python3 -B -m m0.tests.integration \
 
 ## M0.1 历史重建
 
-M0.1 引入了 SQLite v2 原地升级。当前 Core 在同一迁移链中继续升级至 v5。新 DSH Session 恢复可用的近期历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、消息角色投影、多工具和独立终态。
+M0.1 引入了 SQLite v2 原地升级。当前 Core 在同一迁移链中继续升级至 v6。新 DSH Session 恢复可用的近期历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、消息角色投影、多工具和独立终态。
 
 ```sh
 python3 -B -m unittest discover -s m0/tests -v
@@ -102,7 +102,7 @@ aeth conversation-history "$CHARACTER" "$CONVERSATION" --limit 10
 
 历史可把返回的 `next_cursor` JSON 对象原样传给 `--cursor`。继续原对话使用 `conversation-resume CHARACTER CONVERSATION`。同对话可用 `submit --interrupt` 停止正在生成的回合并提交新输入，或用 `cancel --character … --conversation … OPERATION` 定向取消。角色编辑、归档、恢复使用查询得到的 `--expected-version`。复制只包含基础资料。
 
-M1.0 引入了角色作用域的 SQLite v3，当前运行时继续迁移至 v5。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。
+M1.0 引入了角色作用域的 SQLite v3，当前运行时继续迁移至 v6。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。
 
 ```sh
 python3 -B -m unittest discover -s m0/tests -v
@@ -164,3 +164,15 @@ python3.12 -B -m m0.tests.persona_integration \
 ```
 
 [私有接口](../docs/specifications/process-ipc.md#m12-本机人格命令) · [实测与证据](../docs/implementation/m12-personality-growth.md)
+
+## M1.3 本机关系与情绪
+
+用 M1.1 命令审核两条不同回合的「我们共同核对了分工并各自兑现约定」。将审核回执的 Memory ID 填入 `MEMORY`，`OWNER_ACTOR` 取 `owner` 的 `actor_id`，`CANDIDATE` 取评估回执。
+
+```sh
+aeth relationship-evaluate "$CHARACTER" --params "{\"subject_actor_id\":\"$OWNER_ACTOR\",\"dimension\":\"trust\",\"expected_version\":0,\"permission_version\":1,\"memory_id\":\"$MEMORY\",\"memory_version\":1,\"allow\":true}"
+aeth relationship-review "$CHARACTER" --params "{\"request_key\":\"approve-rel\",\"change\":{\"action\":\"accept\",\"expected_version\":0,\"candidate_id\":\"$CANDIDATE\"}}"
+aeth relationship-get "$CHARACTER" --params "{\"subject_actor_id\":\"$OWNER_ACTOR\"}"
+```
+
+角色自身情绪用获准共同活动 Memory、角色的 Actor ID、显式 `policy` (`window_hold` 或 `window_fade`) 及 `ttl_ms` 提议，经 `emotion-review` 接受。 `emotion-get` 按当前时间只读计算。用 `--social-context` 启动私有试验。真实 macOS 实测入口为 `python3.12 -B -m m0.tests.social_integration`，沿用顶部安装和 `--node`、`--dsh` 参数。[接口及完整复现](../docs/implementation/m13-relationship-emotion.md)
