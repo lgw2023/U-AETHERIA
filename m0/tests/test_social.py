@@ -13,7 +13,7 @@ from aetheria_m0.core import Core
 from aetheria_m0.history import TOKEN_BUDGET, build, snapshot_live
 from aetheria_m0.identity import now_ms
 from aetheria_m0.memory import VISIBILITY
-from aetheria_m0.social_signals import LocalSocialAdapter
+from aetheria_m0.social_signals import LocalSocialAdapter, TEST_WINDOWS
 from aetheria_m0.store import Rejected, Store, VERSION
 from m0.tests.test_identity_conversation import MIGRATIONS, new_conversation
 from m0.tests.test_memory import scopes_card, source
@@ -24,7 +24,7 @@ SHARING = "我们自愿分享了旅行回忆"
 
 class SocialTests(unittest.TestCase):
     def setUp(self):
-        self.store = Store(":memory:")
+        self.store = Store(":memory:", emotion_policies=TEST_WINDOWS)
         self.addCleanup(self.store.close)
         self.card, self.scope = new_conversation(self.store)
         self.character = self.card["character_id"]
@@ -102,6 +102,10 @@ class SocialTests(unittest.TestCase):
         cue, _ = build(self.store, self.scope, include_social=True)
         self.assertEqual(cue["social"]["relationship"]["subject_actor_id"], self.owner)
         self.assertNotIn(external, str(cue["social"]))
+        self.review(self.rel, "correct", 1, dimension="familiarity", subject_actor_id=self.owner, scope_id=VISIBILITY)
+        self.assertEqual(self.rel.inspect(self.character, owner_candidate)["invalidations"], ["corrected"])
+        for candidate in (external_candidate, scoped):
+            self.assertEqual(self.rel.inspect(self.character, candidate)["invalidations"], [])
 
     def test_dimension_replay_correction_review_and_explicit_denials(self):
         item, refs = self.approved(JOINT, 2)
@@ -167,9 +171,37 @@ class SocialTests(unittest.TestCase):
         self.assertEqual(self.affect.project(self.character)["validity"], "invalid")
         self.assertIn("permission_changed", self.affect.inspect(self.character, effect)["invalidations"])
 
+    def test_relationship_correction_is_atomic_idempotent_and_dimension_scoped(self):
+        item, _ = self.approved(JOINT, 2)
+        trust = self.evaluate(item, "trust")["candidate_id"]
+        self.review(self.rel, "accept", 0, trust)
+        _, old = build(self.store, self.scope, include_social=True)
+
+        familiarity = self.evaluate(item, "familiarity", expected=1)["candidate_id"]
+        self.review(self.rel, "accept", 1, familiarity)
+        self.assertTrue(snapshot_live(self.store, self.scope, old))
+        self.assertFalse(snapshot_live(self.store, self.scope, old, dispatch=True))
+        change = {"action":"correct", "expected_version":2, "dimension":"trust",
+                  "subject_actor_id":self.owner, "scope_id":VISIBILITY}
+        with patch.object(self.rel.evidence, "review", side_effect=sqlite3.IntegrityError):
+            with self.assertRaises(sqlite3.IntegrityError):
+                self.rel.review(self.character, "correct-trust", change)
+        self.assertTrue(snapshot_live(self.store, self.scope, old))
+        self.assertEqual(self.rel.project(self.character, self.owner)["version"], 2)
+
+        fixed = self.rel.review(self.character, "correct-trust", change)
+        self.assertEqual(self.rel.review(self.character, "correct-trust", change), fixed)
+        self.assertFalse(snapshot_live(self.store, self.scope, old))
+        self.assertEqual(self.rel.inspect(self.character, trust)["invalidations"], ["corrected"])
+        self.assertEqual(self.rel.inspect(self.character, familiarity)["invalidations"], [])
+        projected = self.rel.project(self.character, self.owner)
+        self.assertEqual((projected["version"], set(projected["state"])), (3, {"familiarity"}))
+        self.assertEqual([row["action"] for row in self.rel.audit(self.character, 0, 12)["items"]],
+                         ["accept", "accept", "correct"])
+
     def test_emotion_policies_clock_and_no_state_writes_on_expiry(self):
         for policy, halfway in (("window_hold", "settled"), ("window_fade", "fading")):
-            with self.subTest(policy=policy), closing(Store(":memory:")) as store:
+            with self.subTest(policy=policy), closing(Store(":memory:", emotion_policies=TEST_WINDOWS)) as store:
                 card, scope = new_conversation(store)
                 char, actor = card["character_id"], card["actor_id"]
                 event = source(store, scope, "walk", "我们完成了散步")
@@ -209,6 +241,31 @@ class SocialTests(unittest.TestCase):
                 self.assertEqual([r["id"] for r in store.retrieval.search(char, {}, None, 12)["items"]], [memory])
                 self.assertEqual(store.queued(), 0)
                 self.assertEqual(len(store.emotion.audit(char, 0, 12)["items"]), 1)
+
+    def test_emotion_test_windows_need_explicit_configuration(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "emotion.sqlite"
+            with closing(Store(path, emotion_policies=TEST_WINDOWS)) as store:
+                card, scope = new_conversation(store)
+                char, actor = card["character_id"], card["actor_id"]
+                event = source(store, scope, "walk", "我们完成了散步")
+                memory = store.memory.extract(char, event)["candidate_id"]
+                memory = store.memory.review(char, memory, "memory", {"action":"accept", "expected_version":1})
+                args = (char, actor, memory["memory_id"], 1, 1, 0, "window_hold", 3_600_000)
+                candidate = store.emotion.evaluate(*args)["candidate_id"]
+            change = {"action":"accept", "expected_version":0, "candidate_id":candidate}
+            with closing(Store(path)) as store:
+                with self.assertRaisesRegex(Rejected, "invalid_request"):
+                    store.emotion.evaluate(*args)
+                with self.assertRaisesRegex(Rejected, "invalid_request"):
+                    store.emotion.review(char, "emotion", change)
+            with closing(Store(path, emotion_policies=TEST_WINDOWS)) as store:
+                store.emotion.review(char, "emotion", change)
+                self.assertEqual(store.emotion.project(char)["state"], "settled")
+            with closing(Store(path)) as store:
+                affect = store.emotion.project(char)
+                self.assertEqual((affect["state"], affect["version"]), ("unknown", 1))
+                self.assertEqual(store.emotion.audit(char, 0, 12)["items"][0]["action"], "accept")
 
     def test_unverified_adapter_and_database_reject_wrong_actor_relationship_evidence(self):
         memory, _ = self.approved(JOINT, 2)

@@ -16,6 +16,7 @@ from .identity import LEGACY, Scope
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
+from .social_signals import TEST_WINDOWS
 from .store import Rejected, Store, VERSION
 from .wire import DOMAIN_COMMANDS, ProtocolError, receive, send, stdio
 
@@ -394,7 +395,8 @@ async def run(config):
             diagnostic("core_writer_locked")
             return
         try:
-            store = Store(config.state / "core.sqlite")
+            store = Store(config.state / "core.sqlite",
+                          emotion_policies=TEST_WINDOWS if config.emotion_test_windows else None)
         except Rejected:
             diagnostic("unsupported_version")
             return

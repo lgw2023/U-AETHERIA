@@ -46,7 +46,8 @@ class LocalSocialProjection:
                 return False
             for candidate in refs.get("relationship", ()):
                 row = self.relationship.candidate(scope[:2], candidate)
-                if self.relationship.validity(row, permission, self.relationship.clock()):
+                if (self.relationship.was_corrected(row)
+                        or self.relationship.evidence_invalidations(row, permission, self.relationship.clock())):
                     return False
             if "emotion" in refs:
                 row = self.emotion.candidate(scope[:2], refs["emotion"])

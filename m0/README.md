@@ -175,4 +175,4 @@ aeth relationship-review "$CHARACTER" --params "{\"request_key\":\"approve-rel\"
 aeth relationship-get "$CHARACTER" --params "{\"subject_actor_id\":\"$OWNER_ACTOR\"}"
 ```
 
-角色自身情绪用获准共同活动 Memory、角色的 Actor ID、显式 `policy` (`window_hold` 或 `window_fade`) 及 `ttl_ms` 提议，经 `emotion-review` 接受。 `emotion-get` 按当前时间只读计算。用 `--social-context` 启动私有试验。真实 macOS 实测入口为 `python3.12 -B -m m0.tests.social_integration`，沿用顶部安装和 `--node`、`--dsh` 参数。[接口及完整复现](../docs/implementation/m13-relationship-emotion.md)
+用 `--emotion-test-windows` 启动 Host 才会加载本轮情绪验证策略。角色自身情绪用获准共同活动 Memory、角色的 Actor ID、显式 `policy`（`window_hold` 或 `window_fade`）及 `ttl_ms` 提议，经 `emotion-review` 接受。`emotion-get` 按当前时间只读计算。用 `--social-context` 开启 DSH 上下文投影试验。真实 macOS 实测入口为 `python3.12 -B -m m0.tests.social_integration`，沿用顶部安装和 `--node`、`--dsh` 参数。[接口及完整复现](../docs/implementation/m13-relationship-emotion.md)

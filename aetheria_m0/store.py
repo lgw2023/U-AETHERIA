@@ -19,7 +19,7 @@ IN_FLIGHT = ("dispatching", "running", "cancelling")
 
 
 class Store:
-    def __init__(self, path):
+    def __init__(self, path, *, emotion_policies=None):
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
@@ -38,7 +38,7 @@ class Store:
             self.persona = Persona(self.db, self.identity, self.memory_projection)
             evidence = SocialEvidence(self.memory, self.memory_projection)
             self.relationship = Relationship(evidence, self.conversations)
-            self.emotion = Emotion(evidence)
+            self.emotion = Emotion(evidence, policies=emotion_policies)
             self.social_projection = LocalSocialProjection(self.relationship, self.emotion)
         except Exception:
             self.db.close()

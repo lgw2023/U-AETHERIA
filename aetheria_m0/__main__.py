@@ -30,6 +30,7 @@ def parser():
         start.add_argument("--provider-port", type=int)
         start.add_argument("--persona-context", action="store_true", help="opt in to local Persona projection")
         start.add_argument("--social-context", action="store_true", help="opt in to local Relationship and Emotion test projection")
+        start.add_argument("--emotion-test-windows", action="store_true", help="enable the M1.3 emotion validation strategies")
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("status")
     commands.add_parser("stop")
@@ -123,6 +124,8 @@ async def main(config):
             args.append("--persona-context")
         if config.social_context:
             args.append("--social-context")
+        if config.emotion_test_windows:
+            args.append("--emotion-test-windows")
         if config.fixture_faults:
             args.append("--fixture-faults")
         if config.command == "start":

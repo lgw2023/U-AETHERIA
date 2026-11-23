@@ -148,4 +148,4 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 | 两域 `*_inspect` / `*_candidates` / `*_audit` | 详情用 `candidate_id`，候选游标为 ID，审核游标为序号 |
 | 两域 `*_review` | `request_key`、`change.action`、`change.expected_version`；接受和拒绝需要 `candidate_id`。关系纠正需要 `subject_actor_id`、`scope_id` 和 `dimension` |
 
-关系范围默认为 `character_private`，也可指定当前角色的活跃对话 ID。页长度为 1–12。相同审核键及内容重试沿用回执，内容变化返回 `id_conflict`。过时、失效、到期分别由 `version_conflict`、`evidence_unavailable`、`expired` 表达。情绪窗口是夹具显式输入，UTC 时间戳及 TTL 以毫秒计。公开映射待 OD-021。
+关系范围默认为 `character_private`，也可指定当前角色的活跃对话 ID。页长度为 1–12。相同审核键及内容重试沿用回执，内容变化返回 `id_conflict`。过时、失效、到期分别由 `version_conflict`、`evidence_unavailable`、`expired` 表达。纠正过的关系候选在详情中报告 `corrected`，原审核记录保留。`--emotion-test-windows` 加载试验策略，启动时未启用的策略不能用于评估或接受候选。UTC 时间戳及 TTL 以毫秒计。公开映射待 OD-021。

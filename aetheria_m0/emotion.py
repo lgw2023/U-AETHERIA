@@ -2,7 +2,7 @@
 from .identity import Rejected, new_id, now_ms
 from .memory import VISIBILITY, time_bound
 from .social_evidence import expected_version
-from .social_signals import LocalSocialAdapter, TEST_WINDOWS, emotion_proposal
+from .social_signals import LocalSocialAdapter, emotion_proposal
 
 KEY = "(owner_id,character_id,subject_actor_id)=(?,?,?)"
 UNKNOWN = {"state": "unknown", "precision": "unknown"}
@@ -13,7 +13,7 @@ class Emotion:
         self.evidence, self.clock = evidence, clock
         self.db = evidence.db
         self.adapter = adapter if adapter is not None else LocalSocialAdapter()
-        self.policies = TEST_WINDOWS if policies is None else policies
+        self.policies = {} if policies is None else dict(policies)
 
     def access(self, character):
         scope, permission = self.evidence.memory.access(character)
@@ -144,6 +144,8 @@ class Emotion:
             expected_version(change["expected_version"], head)
             action = change["action"]
             if action == "accept":
+                if row["policy"] not in self.policies:
+                    raise Rejected("invalid_request")
                 expected_version(row["base_version"], head)
                 if self.invalidations(row, permission, now):
                     raise Rejected("evidence_unavailable")

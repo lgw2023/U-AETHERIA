@@ -13,13 +13,21 @@
 
 情绪使用角色自己的 Actor。候选基于审核过的共同活动，记录 `observed_at`、`received_at`、提交时间 `updated_at` 和绝对 `valid_until`。同一来源重试沿用原候选，换窗口不能延长旧事件。角色和用户情绪用途的请求按主体区分。
 
-测试调用显式提供策略和窗口。 `window_hold` 在窗口内保留粗粒度标签，`window_fade` 在后半段给出低精度 `fading`，两者在边界返回 `unknown`。两种策略由虚拟时钟验证。读取只计算投影，过期保持原版本和审计。暂停 Host 穿过有效期后，启动不会重放动作或消息，情绪不会进入新 Context。情绪候选和状态使用自己的表，无 MemoryItem、PersonaVersion 或主动投递写入。
+默认 Core Store 的情绪策略表为空。夹具用 `--emotion-test-windows` 加载本轮验证策略，每次评估显式选择策略和窗口。`window_hold` 在窗口内保留粗粒度标签，`window_fade` 在后半段给出低精度 `fading`，两者在边界返回 `unknown`。虚拟时钟覆盖两种策略。读取只计算投影，过期保持原版本和审计。暂停 Host 穿过有效期后，启动不会重放动作或消息，情绪不会进入新 Context。情绪候选和状态使用独立表。生产衰减函数和参数仍由 OD-004 决定。
 
 ## 证据与运行时
 
 Core 复用 M1.1 的精确 Memory Projection，按目的保存授权人、权限代次和出处。M1.2 的只读快照复验模式扩展到本轮。纠正所依赖的记忆、遗忘与权限代次变化会留下失效记录。失效候选仍可审计，状态和证据内容按当前权限屏蔽。已失效的直接依赖用于判断迟到回复与后续对话投影；自然退化在下一回合重建时计算。
 
 正常 DSH 请求维持原有上下文。只有 `--social-context` 试验方式会在现有 8,192 ASCII JSON 字节估算内加入精简标签，范围限定为当前角色的私有 Owner 关系和角色自身有效情绪。独立本机投影携带证据引用，DSH 试验载荷仅需标签和版本等最小字段。正式发送、预算优先级、删除传播和缓存清理由 OD-006、OD-027 审议。[私有 IPC](../specifications/process-ipc.md#m13-本机关系与情绪命令)
+
+## 关系纠正与迟到回复
+
+纠正事件在关系新版本和审核回执的同一事务中提交。Core 按 Owner、Character、Subject Actor、Scope、Dimension 查询该事件，识别当时已接受的旧候选。原关系事件、候选、消费记录和审核历史保留。普通接受更新只影响下一回合。单测在追加纠正事件后注入审核失败，验证原版本和原快照仍有效，再重试并核对同一审核键只产生一个纠正版本。
+
+真实 macOS 回归先在暂停的 Provider 上看见旧 trust Context 产生的增量，再提交纠正并释放生成。Core 报告 `failed`，助手完整消息没有写入，轮询事件流不再返回旧增量。下一次 Provider 请求只含未纠正的 `familiarity` 和 `intimacy`，同名角色及单对话范围的 trust 保持有效。
+
+冷对账回归在纠正事务提交后暂停真实 Core，等待原 DSH Session 持久化旧回复和 `completed` 终态，通过独立的只读 DSH Adapter 查证后强杀 Core。Host 启动新 Core，原回合从 `unknown` 收敛为 `failed`。原助手消息仍未写入，旧 Session 没有重放。[脱敏运行结果](../../m0/evidence/m13-social-macos.json)
 
 ## 审核过的合成样例
 
@@ -29,7 +37,7 @@ Core 复用 M1.1 的精确 Memory Projection，按目的保存授权人、权限
 
 `006.sql` 在同一数据库文件中从 v5 升至 v6。迁移失败注入验证 DDL 与版本号原子回滚，逐表核对原对话、Experience、Persona、Memory、审核和来源链接。复合外键和触发器拒绝跨 Owner、角色、主体及用途拼接。
 
-- **Linux CI** 独立运行文档、协议、关系完整性及合成 Python/Node 夹具，包括虚拟时钟与迁移失败测试。本机同款测试通过 51 项运行库 Python、3 项 Node 对账、13 项 D6 夹具和 11 项参考 Core 夹具。
+- **Linux CI** 独立运行文档、协议、关系完整性及合成 Python/Node 夹具，包括虚拟时钟、迁移失败和纠正事务测试。本机同款测试通过 53 项运行库 Python、3 项 Node 对账、13 项 D6 夹具和 11 项参考 Core 夹具。
 - **macOS 实测** 在 macOS 26.5.1 arm64、Python 3.12.13、Node 26.3.0、固定 DSH 0.2.2-rc.5 与 loopback 合成 Provider 下运行真实 Host/Core/DSH。强杀各进程后账本一致。合成 Provider 核对作用域、默认关闭、遗忘失效和停机过期。M0 至 M1.2 的独立 macOS 回归及 D6 真桥接探针通过。真实经过时间由停机试验验证，睡眠期间的时间跨越由虚拟时钟验证。[脱敏运行结果](../../m0/evidence/m13-social-macos.json)
 
 ```sh

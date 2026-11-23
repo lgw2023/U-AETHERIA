@@ -147,6 +147,7 @@
 | Trust、Intimacy 与工具权限和同意分离 | 真实 DSH 工具拒绝、私有命令与独立 Consent 回归 |
 | 角色短期状态、低精度、未知、停机过期 | 6 条情绪中文标注用例、虚拟时钟两策略、真实 Host 停机和恢复 |
 | 记忆失效、权限代次和在途复验 | SQLite 失效账本、Core 冷对账、macOS 新 Context |
+| 用户纠正已注入的关系维度 | 纠正事务回滚与幂等单测，macOS 暂停 Provider 后验证实时流、Core 强杀后的冷对账、新 Context 和其他维度、角色及范围隔离 |
 | v5→v6 原地升级及三进程强杀 | 迁移失败、旧行完整性、真实 DSH 独立回归 |
 
 [验证报告](m13-relationship-emotion.md)

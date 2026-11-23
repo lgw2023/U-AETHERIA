@@ -95,7 +95,7 @@ class Relationship:
             raise Rejected("not_found")
         return dict(row)
 
-    def validity(self, row, permission, now):
+    def evidence_invalidations(self, row, permission, now):
         reasons = [item[0] for item in self.db.execute("""
             SELECT reason FROM relationship_invalidations WHERE candidate_id=? ORDER BY reason
         """, (row["id"],))]
@@ -103,12 +103,24 @@ class Relationship:
             reasons.append("evidence_unavailable")
         return reasons
 
+    def was_corrected(self, row):
+        if row["status"] != "accepted":
+            return False
+        key = (row["owner_id"], row["character_id"], row["subject_actor_id"], row["scope_id"])
+        # An acceptance appends base_version + 1. A later correction supersedes
+        # every earlier acceptance of this dimension, including older snapshots.
+        return self.db.execute(f"""
+            SELECT 1 FROM relationship_events WHERE {KEY}
+                AND dimension=? AND version>? AND action='correct' LIMIT 1
+        """, (*key, row["dimension"], row["base_version"] + 1)).fetchone() is not None
+
     def inspect(self, character, candidate):
         scope, permission = self.evidence.memory.access(character)
         row = self.candidate(scope, candidate)
         key = (*scope, row["subject_actor_id"], row["scope_id"])
         now = self.clock()
-        invalid = self.validity(row, permission, now)
+        invalid = self.evidence_invalidations(row, permission, now)
+        reasons = sorted([*invalid, "corrected"]) if self.was_corrected(row) else invalid
         current_status = row["status"]
         if current_status == "pending":
             if invalid:
@@ -116,7 +128,7 @@ class Relationship:
             elif row["base_version"] != self.head(key):
                 current_status = "stale"
         past = self.at_version(key, permission, row["base_version"], now)
-        return {**row, "status": current_status, "invalidations": invalid,
+        return {**row, "status": current_status, "invalidations": reasons,
                 "before": past.get(row["dimension"], {}).get("state"),
                 "suggestion": row["suggestion"] if not invalid else None,
                 "reason": row["reason"] if not invalid else None,
@@ -135,7 +147,7 @@ class Relationship:
             if row["action"] == "correct":
                 continue
             candidate = self.candidate(key[:2], row["candidate_id"])
-            if not self.validity(candidate, permission, now):
+            if not self.evidence_invalidations(candidate, permission, now):
                 result[row["dimension"]] = {"state":candidate["suggestion"], "candidate_id":candidate["id"],
                                             "reason":candidate["reason"], "version":row["version"],
                                             "valid_from":candidate["valid_from"], "valid_until":candidate["valid_until"],
@@ -174,7 +186,7 @@ class Relationship:
                     raise Rejected("review_closed")
                 if action == "accept":
                     expected_version(row["base_version"], head)
-                    if self.validity(row, permission, now):
+                    if self.evidence_invalidations(row, permission, now):
                         raise Rejected("evidence_unavailable")
                     self.db.executemany("INSERT INTO relationship_consumption VALUES (?,?,?,?,?,?,?)",
                                         [(*key, dimension, ref["source_event_id"], row["id"])
