@@ -1,0 +1,20 @@
+{
+  "scoped_app": true,
+  "named_window": {
+    "metadata": true,
+    "title": true,
+    "versions": {
+      "window_metadata": 6,
+      "window_title": 6
+    }
+  },
+  "fixture_button_delivered": true,
+  "idle": {
+    "active": "active",
+    "idle": "idle",
+    "threshold_ms": 8000,
+    "lag_after_threshold_ms": 662
+  },
+  "terminated_app_reconciled": true,
+  "loopback_requests_before_manual_chat": 0
+}

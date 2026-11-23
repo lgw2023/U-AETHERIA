@@ -33,19 +33,26 @@
     while (fgets(buffer, sizeof(buffer), stdin)) {
       if (!strcmp(buffer, "test-click\n"))
         dispatch_async(dispatch_get_main_queue(), ^{
-          NSPoint point =
-              NSMakePoint(NSMidX(_window.frame), NSMidY(_window.frame));
+          NSPoint point = [_window
+              convertPointToScreen:
+                  [_window.contentView
+                      convertPoint:NSMakePoint(
+                                       NSMidX(_window.contentView.bounds),
+                                       NSMidY(_window.contentView.bounds))
+                            toView:nil]];
           if (!NSApp.active ||
               [NSWindow windowNumberAtPoint:point
                   belowWindowWithWindowNumber:0] != _window.windowNumber)
             return;
           NSRect main = NSScreen.screens.firstObject.frame;
           CGPoint target = CGPointMake(point.x, NSMaxY(main) - point.y);
-          for (NSNumber *type in
-               @[ @(kCGEventLeftMouseDown), @(kCGEventLeftMouseUp) ]) {
+          for (NSNumber *type in @[
+                 @(kCGEventMouseMoved), @(kCGEventLeftMouseDown),
+                 @(kCGEventLeftMouseUp)
+               ]) {
             CGEventRef event = CGEventCreateMouseEvent(
                 NULL, (CGEventType)type.intValue, target, kCGMouseButtonLeft);
-            CGEventPostToPid(getpid(), event);
+            CGEventPost(kCGHIDEventTap, event);
             CFRelease(event);
           }
         });

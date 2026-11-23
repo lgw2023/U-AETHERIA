@@ -119,6 +119,7 @@ async def run(args):
                         lambda r: r["event"] == "user_input" and r["wall_ms"] >= before,
                         args.input_wait,
                     )
+                    record("fixture_button_delivered", True)
                     active = await wait_for(
                         lambda: measure(h),
                         lambda s: (
