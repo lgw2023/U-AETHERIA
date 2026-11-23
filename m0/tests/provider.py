@@ -62,7 +62,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.requested[text] += 1
             self.send_error(400)
             return
-        if text.startswith(("recall:", "social:")):
+        if text.startswith(("recall:", "social:", "cognitive:")):
             self.server.archives[text] = archived
         reply = "synthetic reply"
         if text.startswith("remember:"):
@@ -75,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
         elif text.startswith("social:"):
             relationship = (archived or {}).get("social", {}).get("relationship", {})
             reply = "trust " + relationship.get("state", {}).get("trust", "unknown")
+        elif text.startswith("cognitive:"):
+            items = (archived or {}).get("memory", ())
+            reply = "preview " + (items[0]["content"] if items else "none")
         if not tool_result:
             self.server.requested[text] += 1
             self.server.rosters[text] = {entry["name"] for entry in data.get("tools", [])}

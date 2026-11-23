@@ -176,3 +176,16 @@ aeth relationship-get "$CHARACTER" --params "{\"subject_actor_id\":\"$OWNER_ACTO
 ```
 
 用 `--emotion-test-windows` 启动 Host 才会加载本轮情绪验证策略。角色自身情绪用获准共同活动 Memory、角色的 Actor ID、显式 `policy`（`window_hold` 或 `window_fade`）及 `ttl_ms` 提议，经 `emotion-review` 接受。`emotion-get` 按当前时间只读计算。用 `--social-context` 开启 DSH 上下文投影试验。真实 macOS 实测入口为 `python3.12 -B -m m0.tests.social_integration`，沿用顶部安装和 `--node`、`--dsh` 参数。[接口及完整复现](../docs/implementation/m13-relationship-emotion.md)
+
+## M1.4 Cognitive Context Preview
+
+在之前的真实 DSH Host 启动命令后加 `--cognitive-context-preview`，可用隔离合成数据验证统一投影。需要角色测试情绪时另加 `--emotion-test-windows`。有角色和对话的 `submit` 保持原用法，`status` 返回本轮 Manifest。
+
+```sh
+python3.12 -B -m m0.tests.test_cognitive -v
+python3.12 -B -m m0.tests.cognitive_integration \
+  --node "$(command -v node)" \
+  --dsh m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
+```
+
+[实测与边界](../docs/implementation/m14-cognitive-integration.md)

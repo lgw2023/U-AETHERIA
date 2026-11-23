@@ -1,0 +1,252 @@
+"""Cognitive preview composition, provenance, admission and budget contracts."""
+from dataclasses import replace
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+
+from aetheria_m0.cognitive import CognitiveContextRequest, ContextBudgetProfile, ProviderRecipient
+from aetheria_m0.core import Core
+from aetheria_m0.history import encode, snapshot_live
+from aetheria_m0.memory import VISIBILITY
+from aetheria_m0.social_signals import TEST_WINDOWS
+from aetheria_m0.store import Rejected, Store
+from m0.tests.test_identity_conversation import complete, new_conversation
+from m0.tests.test_memory import scopes_card, source
+from m0.tests.test_social import JOINT, SHARING
+
+
+class CognitiveTests(unittest.TestCase):
+    def setUp(self):
+        self.store = Store(":memory:", emotion_policies=TEST_WINDOWS)
+        self.addCleanup(self.store.close)
+        self.card, self.scope = new_conversation(self.store)
+        self.peer, self.peer_scope = new_conversation(self.store)
+        self.other = scopes_card(self.store, self.scope.character_id)
+        self.owner = self.store.identity.owner()["actor_id"]
+        self.cognitive = self.store.cognitive
+        self.recipient = ProviderRecipient.loopback(12345)
+        self.seq = 0
+
+    def key(self):
+        self.seq += 1
+        return f"record-{self.seq}"
+
+    def snapshot(self, text="请说说咖啡", *, scope=None, profile=ContextBudgetProfile()):
+        return self.cognitive.build(CognitiveContextRequest(scope or self.scope, text, self.recipient, profile))
+
+    def stage(self, text, count=1, *, scope=None, reply=None):
+        scope = scope or self.scope
+        for _ in range(count):
+            event = source(self.store, scope, self.key(), text, reply=reply or "普通回复",
+                           kind="assistant" if reply else "user")
+            candidate = self.store.memory.extract(scope.character_id, event)["candidate_id"]
+        return candidate, event
+
+    def approve(self, text, count=1, *, scope=None, reply=None, external=None):
+        scope = scope or self.scope
+        cid, _ = self.stage(text, count, scope=scope, reply=reply)
+        version = 1
+        if external:
+            version = self.store.memory.review(scope.character_id, cid, self.key(), {
+                "action": "edit", "expected_version": 1, "subject_actor_id": external,
+            })["version"]
+        return self.store.memory.review(scope.character_id, cid, self.key(), {
+            "action": "accept", "expected_version": version,
+        })["memory_id"]
+
+    def relationship(self, memory, dimension, version, *, subject=None, scope_id=VISIBILITY):
+        character = self.scope.character_id
+        candidate = self.store.relationship.evaluate(character, subject or self.owner, scope_id,
+                                                     dimension, memory, 1, 1, version)["candidate_id"]
+        self.store.relationship.review(character, self.key(), {
+            "action":"accept", "expected_version":version, "candidate_id":candidate,
+        })
+        return candidate
+
+    def edit_persona(self, version):
+        return self.store.persona.control(self.scope.character_id, self.key(), {
+            "action":"edit", "expected_persona_version":version, "field_id":"interest",
+            "value":{"value":"园艺", "scene":"户外"},
+        })
+
+    def emotion(self, memory):
+        cid = self.store.emotion.evaluate(self.scope.character_id, self.card["actor_id"], memory, 1, 1, 0,
+                                         "window_hold", 3_600_000)["candidate_id"]
+        self.store.emotion.review(self.scope.character_id, self.key(), {
+            "action":"accept", "expected_version":0, "candidate_id":cid,
+        })
+
+    def test_combination_is_scoped_and_manifest_identifies_only_used_sources(self):
+        memory = self.approve("我喜欢咖啡")
+        joint = self.approve(JOINT, 2)
+        self.relationship(joint, "trust", 0)
+        self.relationship(joint, "familiarity", 0, scope_id=self.scope.conversation_id)
+        external = self.store.identity.confirm_external(self.scope.character_id, "同事")["subject_actor_id"]
+        external_item = self.approve(f"我记录对象[{external}]和你一起核对了拼图步骤", 2, external=external)
+        self.relationship(external_item, "familiarity", 0, subject=external)
+        self.edit_persona(1)
+        self.emotion(self.approve("我们完成了散步"))
+        complete(self.store, self.scope, self.key(), "SYNTHETIC-PRIVATE-ONLY", "本对话标记")
+        first, second = self.snapshot(), self.snapshot(scope=self.other)
+        for snapshot in (first, second):
+            doc, manifest = snapshot.document, snapshot.manifest
+            self.assertEqual(doc["identity"]["character_id"], self.scope.character_id)
+            self.assertEqual(doc["policy"]["consent"], "no_additional_grant")
+            self.assertEqual(doc["memory"][0]["memory_id"], memory)
+            self.assertEqual(set(doc["social"]["relationship"]["state"]), {"trust"})
+            self.assertEqual(doc["social"]["emotion"]["state"], "settled")
+            self.assertIn("interest", doc["persona"]["fields"])
+            self.assertEqual(set(manifest["included_blocks"]), set(manifest["included_refs"]))
+            self.assertNotIn("喜欢：咖啡", str(manifest))
+            self.assertNotIn("SYNTHETIC-PRIVATE-ONLY", str(manifest))
+            self.assertNotIn(external, str(manifest))
+            self.assertTrue(manifest["included_refs"]["memory"][0]["evidence"])
+        self.assertIn("SYNTHETIC-PRIVATE-ONLY", str(first.document["turns"]))
+        self.assertEqual(second.document["turns"], [])
+        peer = self.snapshot(scope=self.peer_scope)
+        self.assertEqual(peer.document["identity"]["display_name"], self.card["display_name"])
+        self.assertFalse({"persona", "memory", "social"} & peer.document.keys())
+        self.assertEqual(peer.document["turns"], [])
+        self.assertEqual(self.store.db.execute("PRAGMA query_only").fetchone()[0], 0)
+        self.store.db.execute("PRAGMA query_only=ON")
+        self.assertEqual(first.manifest["context_hash"], self.snapshot().manifest["context_hash"])
+
+    def test_chinese_query_cases(self):
+        self.approve("我喜欢咖啡")
+        self.stage("我喜欢牛奶")
+        self.approve("普通对话", reply="我猜用户喜欢绿茶")
+        self.approve("我们完成了散步")
+        external = self.store.identity.confirm_external(self.scope.character_id, "同事")["subject_actor_id"]
+        self.approve("我同事喜欢红茶", external=external)
+        cases = json.loads(Path(__file__).with_name("cognitive_zh_cases.json").read_text())
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                result = self.snapshot(case["input"], scope=self.other)
+                self.assertEqual([row["content"] for row in result.document.get("memory", ())], case["memory"])
+
+    def test_budget_profiles_cut_whole_units_and_hash_ignores_time(self):
+        count, base, limited, small = self.budget_fixture()
+        self.assertIn("policy", limited.document)
+        self.assertIn("memory", limited.document)
+        self.assertGreater(len(base.document["turns"]), len(limited.document["turns"]))
+        self.assertEqual((base.manifest["budget_profile"]["maximum"], base.manifest["budget_profile"]["max_turns"]), (8192, 16))
+        for snap in (base, limited):
+            self.assertLessEqual(snap.manifest["estimated_size"], snap.manifest["budget_profile"]["maximum"])
+            self.assertEqual(snap.manifest["estimated_size"], len(encode(snap.document))+512)
+            self.assertGreater(snap.manifest["blocks"]["conversation"]["trimmed"], 0)
+            self.assertTrue(all(turn["entries"][0]["text"].endswith("历史"*120) and
+                                turn["entries"][1]["text"]=="回复"*120 for turn in snap.document["turns"]))
+        self.cognitive.clock = lambda: base.manifest["generated_at"] + 1_000
+        self.assertEqual(self.snapshot().manifest["context_hash"], base.manifest["context_hash"])
+        self.assertEqual(self.snapshot(profile=small).manifest["context_hash"], limited.manifest["context_hash"])
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM conversation_history").fetchone()[0], count)
+        with self.assertRaisesRegex(Rejected, "context_budget_exceeded"):
+            self.snapshot(profile=replace(small, maximum=10))
+
+    def budget_fixture(self):
+        self.approve("我喜欢咖啡")
+        self.edit_persona(1)
+        for index in range(18):
+            complete(self.store, self.scope, self.key(), f"{index} " + "历史"*120, "回复"*120)
+        count = self.store.db.execute("SELECT count(*) FROM conversation_history").fetchone()[0]
+        base = self.snapshot()
+        small = ContextBudgetProfile("m14-preview-tight", maximum=2200, max_turns=4,
+                                     order=("memory", "persona", "relationship", "emotion", "conversation", "identity_profile"))
+        limited = self.snapshot(profile=small)
+        return count, base, limited, small
+
+    def test_conversation_states_and_subject_admission(self):
+        for terminal in ("cancelled", "failed", "unknown"):
+            self.store.submit(terminal, "消息", scope=self.scope)
+            session = "session-" + terminal
+            self.store.record_context(session, self.snapshot().metadata, self.scope)
+            self.store.claim(session)
+            if terminal == "unknown":
+                self.store.interrupted()
+            else:
+                self.store.settle(terminal, terminal, [])
+        projected = self.snapshot().document["turns"]
+        self.assertEqual([turn["state"] for turn in projected], ["cancelled","failed","unknown"])
+        self.assertEqual(projected[-1]["entries"], [])
+        self.assertFalse(any(entry["role"]=="assistant" for turn in projected for entry in turn["entries"]))
+        bad_route = replace(self.recipient, provider="unapproved")
+        with self.assertRaisesRegex(Rejected, "provider_recipient_unapproved"):
+            self.cognitive.build(CognitiveContextRequest(self.scope, "咖啡", bad_route))
+
+    def test_invalidation_preserves_scope_and_ordinary_versions(self):
+        mem = self.approve("我喜欢咖啡")
+        trust_mem = self.approve(JOINT, 2)
+        trust = self.relationship(trust_mem, "trust", 0)
+        share = self.approve(SHARING, 2)
+        self.edit_persona(1)
+        snap = self.snapshot()
+        peer = self.snapshot(scope=self.peer_scope)
+        self.relationship(share, "intimacy", 1)
+        self.edit_persona(2)
+        dispatch = self.cognitive.check(self.scope, snap.manifest, self.recipient, dispatch=True)
+        self.assertEqual({i.reason for i in dispatch.issues}, {"persona_version_changed","relationship_version_changed"})
+        self.assertTrue(dispatch.allows())
+        self.assertFalse(dispatch.allows(dispatch=True))
+        self.store.relationship.review(self.scope.character_id, self.key(), {
+            "action":"correct", "expected_version":2, "subject_actor_id":self.owner, "scope_id":VISIBILITY,
+            "dimension":"trust",
+        })
+        self.store.memory.review(self.scope.character_id, mem, self.key(), {
+            "action":"correct", "expected_version":1, "content":"喜欢：红茶",
+        })
+        invalidation = self.cognitive.check(self.scope, snap.manifest, self.recipient)
+        self.assertFalse(invalidation.allows())
+        self.assertIn(("relationship_corrected", trust),
+                      [(issue.reason, issue.source.get("candidate_id")) for issue in invalidation.issues])
+        self.assertIn("memory_corrected", {issue.reason for issue in invalidation.issues})
+        updated = self.snapshot("想喝红茶，别喝咖啡")
+        self.assertEqual(updated.document["memory"][0]["content"], "喜欢：红茶")
+        self.assertNotIn("我喜欢咖啡", str(updated.document))
+        self.assertEqual(set(updated.document["social"]["relationship"]["state"]), {"intimacy"})
+        self.assertTrue(self.cognitive.check(self.peer_scope, peer.manifest, self.recipient).allows())
+        changed = self.cognitive.check(self.scope, updated.manifest, replace(self.recipient, port=12346))
+        self.assertEqual(changed.issues[0].reason, "provider_recipient_changed")
+        self.assertFalse(self.cognitive.check(self.other, updated.manifest, self.recipient).allows())
+        self.store.conversations.set_state(self.scope, "archived", self.store.withdraw_queued)
+        self.assertIn("conversation_lifecycle_changed",
+                      {issue.reason for issue in self.cognitive.check(self.scope, updated.manifest).issues})
+        archived = self.store.identity.set_state(self.scope.character_id, "archived", self.card["version"],
+                                                 self.store.withdraw_queued)
+        reasons = {issue.reason for issue in self.cognitive.check(self.scope, updated.manifest).issues}
+        self.assertTrue({"character_archived", "permission_version_changed"} <= reasons)
+        self.assertEqual(archived["state"], "archived")
+
+    def test_expiration_refreshes_future_context_and_forget_blocks_cold_output(self):
+        walk = self.approve("我们完成了散步", 2)
+        self.emotion(walk)
+        proposed = self.store.persona.evaluate(self.scope.character_id, walk, 1, 1, 1)["candidate_id"]
+        self.store.persona.control(self.scope.character_id, self.key(), {
+            "action":"accept", "expected_persona_version":1, "candidate_id":proposed, "expected_candidate_version":1,
+        })
+        snap = self.snapshot()
+        deadline = snap.manifest["expires_at"]
+        self.cognitive.clock = self.store.emotion.clock = lambda: deadline
+        self.assertTrue(self.cognitive.check(self.scope, snap.manifest).allows())
+        self.assertFalse(self.cognitive.check(self.scope, snap.manifest).allows(dispatch=True))
+        self.assertNotIn("emotion", self.snapshot().document.get("social", {}))
+        self.store.record_context("native-session", snap.metadata, self.scope)
+        self.store.submit("late", "稍后回复", scope=self.scope)
+        self.store.claim("native-session")
+        self.store.bound("late", "native-input")
+        self.store.turn("late", 1)
+        self.store.interrupted()
+        self.store.memory.review(self.scope.character_id, walk, self.key(), {"action":"forget", "expected_version":1})
+        self.assertFalse(snapshot_live(self.store, self.scope, snap.metadata))
+        self.assertIn("persona_evidence_invalidated",
+                      {issue.reason for issue in self.cognitive.check(self.scope, snap.manifest).issues})
+        core = Core(SimpleNamespace(adapter="dsh", provider_port=self.recipient.port), self.store)
+        core.apply_evidence(self.store.reconciliation_targets()[0], 1, {
+            "state":"known", "kind":"completed", "messages":[{"messageId":"native-answer","text":"过期资料"}],
+        })
+        self.assertEqual(self.store.get("late")["turn_state"], "failed")
+        self.assertIsNone(self.store.get("late")["response"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,4 +1,6 @@
 """Safely scoped keyword retrieval and an opt-in Memory projection."""
+import json
+
 from .identity import Rejected, now_ms
 from .memory import VISIBILITY, digest, time_bound
 
@@ -74,7 +76,7 @@ class KeywordRetrieval:
         return {"items": items, "next_cursor": next_cursor}
 
     def query(self, scope, permission, subject, kind, keyword, status, visibility, start, end, timestamp,
-              after, limit, context_only, *, exact=None):
+              after, limit, context_only, *, exact=None, preview_terms=None):
         # The materialized boundary guarantees there is no keyword evaluation on
         # rows outside Owner/Character/Actor/lifecycle/evidence scope.
         if status == "forgotten":
@@ -109,6 +111,7 @@ class KeywordRetrieval:
                   AND (:memory_id IS NULL OR (i.id,v.version)=(:memory_id,:memory_version))
                   AND (:subject IS NULL OR i.subject_actor_id=:subject)
                   AND (:kind IS NULL OR i.memory_type=:kind)
+                  AND (:terms IS NULL OR i.memory_type IN ('fact','summary'))
                   AND (:start IS NULL OR v.valid_until IS NULL OR v.valid_until>:start)
                   AND (:end IS NULL OR v.valid_from<:end)
                   AND {lifecycle}
@@ -116,6 +119,7 @@ class KeywordRetrieval:
                 SELECT *, CASE WHEN :keyword='' THEN 0 WHEN lower(content)=:keyword THEN -2 ELSE -1 END AS rank,
                        -valid_from AS time_rank,-version AS version_rank
                 FROM eligible x WHERE (:keyword='' OR instr(lower(content),:keyword)>0)
+                  AND (:terms IS NULL OR EXISTS (SELECT 1 FROM json_each(:terms) WHERE instr(lower(content),value)>0))
                   AND (:context_only=0 OR x.memory_type NOT IN ('reflection','model') OR NOT EXISTS (
                       SELECT 1 FROM eligible f WHERE f.memory_type='fact'
                         AND (f.subject_actor_id,f.topic)=(x.subject_actor_id,x.topic)))
@@ -127,6 +131,7 @@ class KeywordRetrieval:
               "kind": kind, "keyword": keyword, "status": status, "visibility": visibility,
               "start": start, "end": end, "now": timestamp, "limit": limit, "context_only": context_only,
               "memory_id": exact[0] if exact else None, "memory_version": exact[1] if exact else None,
+              "terms": json.dumps(preview_terms) if preview_terms is not None else None,
               **dict(zip(("rank", "time_rank", "id", "version_rank"), cursor))}).fetchall()
 
 
@@ -136,6 +141,11 @@ class MemoryProjection:
     def __init__(self, conversations, retrieval):
         self.conversations = conversations
         self.retrieval = retrieval
+
+    def revision(self, scope):
+        return self.retrieval.db.execute("""
+            SELECT coalesce(max(seq),0) FROM memory_reviews WHERE (owner_id,character_id)=(?,?)
+        """, scope).fetchone()[0]
 
     def approved(self, scope, permission_version, subject, memory_id, version, *, timestamp=None):
         """Exact role-level version for another local cognitive use. The caller grants that use."""
@@ -147,6 +157,47 @@ class MemoryProjection:
         if not rows or rows[0]["memory_type"] not in ("fact", "summary"):
             raise Rejected("evidence_unavailable")
         return dict(rows[0])
+
+    def relevant(self, scope, permission, subject, terms, timestamp):
+        if not terms:
+            return []
+        actual = self.retrieval.memory.access(scope.character_id)
+        if actual != (scope[:2], permission) or not self.conversations.active(scope):
+            raise Rejected("evidence_unavailable")
+        return self.retrieval.query(scope[:2], permission, subject, None, "", "active", VISIBILITY, None, None,
+                                    timestamp, None, 5, True, preview_terms=terms)
+
+    def invalidations(self, scope, permission, subject, memory_id, version, timestamp):
+        reasons = tuple(row[0] for row in self.retrieval.db.execute("""
+            SELECT DISTINCT CASE
+                WHEN i.reason='superseded' AND EXISTS (
+                    SELECT 1 FROM memory_versions v
+                    WHERE (v.owner_id,v.character_id,v.memory_id,v.version)=(i.owner_id,i.character_id,i.memory_id,i.version+1)
+                      AND v.change_reason='user_correction') THEN 'corrected'
+                ELSE i.reason END AS reason
+            FROM memory_invalidations i WHERE (i.owner_id,i.character_id,i.memory_id,i.version)=(?,?,?,?)
+            ORDER BY reason
+        """, (*scope, memory_id, version)))
+        if reasons:
+            return reasons
+        try:
+            self.approved(scope, permission, subject, memory_id, version, timestamp=timestamp)
+        except Rejected:
+            return ("evidence_unavailable",)
+        return ()
+
+    def superseded_turn(self, scope, operation):
+        # The original user statement remains authoritative history. The preview
+        # excludes cited turns whose fact was explicitly corrected later.
+        return self.retrieval.db.execute("""
+            SELECT 1 FROM experience_sources x
+            JOIN memory_evidence e USING(owner_id,character_id,source_event_id)
+            JOIN memory_source_links l ON (l.owner_id,l.character_id,l.evidence_id)=(e.owner_id,e.character_id,e.id)
+            JOIN memory_versions v ON (v.owner_id,v.character_id,v.memory_id,v.version)=
+                                      (l.owner_id,l.character_id,l.memory_id,l.version+1)
+            WHERE (x.owner_id,x.character_id,x.conversation_id,x.operation)=(?,?,?,?)
+              AND v.change_reason='user_correction' LIMIT 1
+        """, (*scope, operation)).fetchone() is not None
 
     def build(self, scope, subject, permission_version, *, keyword="", limit=5):
         if not self.conversations.active(scope):

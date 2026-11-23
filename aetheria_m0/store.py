@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import sqlite3
 
+from .cognitive import CognitiveContextOrchestrator
 from .conversation import Conversations
 from .emotion import Emotion
 from .identity import Identity, LEGACY, Rejected, Scope, new_id, now_ms
@@ -40,6 +41,7 @@ class Store:
             self.relationship = Relationship(evidence, self.conversations)
             self.emotion = Emotion(evidence, policies=emotion_policies)
             self.social_projection = LocalSocialProjection(self.relationship, self.emotion)
+            self.cognitive = CognitiveContextOrchestrator(self)
         except Exception:
             self.db.close()
             raise
@@ -95,12 +97,13 @@ class Store:
     def queued(self):
         return self.db.execute("SELECT count(*) FROM queue").fetchone()[0]
 
-    def next_scope(self):
+    def next_input(self):
         row = self.db.execute("""
-            SELECT t.owner_id,t.character_id,t.conversation_id FROM queue q
+            SELECT t.owner_id,t.character_id,t.conversation_id,o.id,o.input FROM queue q
+            JOIN operations o ON o.id=q.operation
             LEFT JOIN conversation_turns t ON t.operation=q.operation ORDER BY q.position LIMIT 1
         """).fetchone()
-        return Scope(*row) if row is not None else None
+        return (Scope(*row[:3]), row["id"], row["input"]) if row else None
 
     def withdraw_queued(self, owner, character, conversation=None):
         # Lifecycle callers wrap this in the same transaction as the archive.

@@ -44,3 +44,7 @@ Core 在派发前经 Adapter 的 `seed_history` 把版本化快照注入新 Sess
 - 工具副作用结果以 DSH receipt 为准。
 - 模型/插件配置生效状态区分 approved、saved、loaded、available。
 - DSH 不可用时不静默切换其他 Provider。
+
+## M1.4 私有认知预览
+
+Core 为该回合选择投影，用现有 `systemPrompt.context` 传输，SQLite Manifest 留在本机。当前用户输入照常由 `session/prompt` 独立提交。晚到终态按 Core 的原始接收方与实际注入来源复验，DSH 旧日志始终只作为冷读证据。[集成验证](../implementation/m14-cognitive-integration.md)

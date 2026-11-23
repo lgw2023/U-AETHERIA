@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> 当前工程范围为D7 [M1.3 Relationship & Emotion Foundation](m13-relationship-emotion.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> 当前工程范围为 D7 [M1.4 Cognitive Integration](m14-cognitive-integration.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -58,9 +58,9 @@ macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以�
 
 v6 支持对象和作用域隔离的关系事件、审核与纠正，以及角色自己的短期情绪和只读时间投影。macOS 真 DSH 验证试验投影、进程恢复、遗忘和停机过期。[M1.3 实测](m13-relationship-emotion.md)
 
-### M1.4 Cognitive Integration 准备
+### M1.4 Cognitive Integration
 
-复用独立只读投影组合角色上下文，验证用途、作用域、优先级与失效，正式策略依对应 OD 评审。
+显式本机预览组合身份、对话、记忆、人格、关系、情绪及权限。复用 v6 快照绑定，验证 Manifest、语义 Hash、完整单元预算、跨进程重建和迟到输出失效。正式策略依对应 OD 评审。[M1.4 实测](m14-cognitive-integration.md)
 
 ## M2：macOS 桌面表现与感知
 

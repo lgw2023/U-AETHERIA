@@ -31,6 +31,7 @@ def parser():
         start.add_argument("--persona-context", action="store_true", help="opt in to local Persona projection")
         start.add_argument("--social-context", action="store_true", help="opt in to local Relationship and Emotion test projection")
         start.add_argument("--emotion-test-windows", action="store_true", help="enable the M1.3 emotion validation strategies")
+        start.add_argument("--cognitive-context-preview", action="store_true", help="compose a scoped context for the synthetic loopback DSH route")
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("status")
     commands.add_parser("stop")
@@ -110,6 +111,8 @@ async def watch(state, operation, **scope):
 async def main(config):
     config.state = config.state.expanduser().absolute()
     if config.command in ("start", "_core"):
+        if config.cognitive_context_preview and config.adapter != "dsh":
+            raise ProtocolError("cognitive_preview_requires_loopback_dsh")
         if config.adapter == "dsh" and (
             not config.node or not config.dsh or not config.provider_port or not 1 <= config.provider_port <= 65535
         ):
@@ -126,6 +129,8 @@ async def main(config):
             args.append("--social-context")
         if config.emotion_test_windows:
             args.append("--emotion-test-windows")
+        if config.cognitive_context_preview:
+            args.append("--cognitive-context-preview")
         if config.fixture_faults:
             args.append("--fixture-faults")
         if config.command == "start":

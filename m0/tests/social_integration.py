@@ -175,11 +175,11 @@ async def exercise(root, endpoint, config, card, scope, original_event, old_memo
             "prior_persona_memory_and_experience_intact":True}
 
 
-def correction_fault_environment(directory):
-    # Freeze the genuine Core after the correction commits and before it can
+def review_fault_environment(directory, method, key):
+    # Freeze the genuine Core after the review commits and before it can
     # process another frame. The public IPC invocation is otherwise unchanged.
     directory.mkdir()
-    (directory/"sitecustomize.py").write_text('''
+    (directory/"sitecustomize.py").write_text(f'''
 import sys
 if "_core" in sys.argv:
     import os
@@ -190,7 +190,7 @@ if "_core" in sys.argv:
 
     async def stop_after_correction(self, request):
         result = await command(self, request)
-        if request.get("method") == "relationship_review" and request.get("request_key") == "cold-correct-trust":
+        if request.get("method") == {method!r} and request.get("request_key") == {key!r}:
             os.kill(os.getpid(), signal.SIGSTOP)
         return result
 
@@ -200,7 +200,7 @@ if "_core" in sys.argv:
 
 
 async def correction_exercise(root, endpoint, config):
-    env = correction_fault_environment(root.parent/"fault")
+    env = review_fault_environment(root.parent/"fault", "relationship_review", "cold-correct-trust")
     async with host(root, endpoint, config, social=True, env=env):
         owner = (await request(root, "owner"))["actor_id"]
         role = await request(root, "character_create", profile={"display_name":"同名"})

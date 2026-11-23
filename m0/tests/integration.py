@@ -46,7 +46,8 @@ async def gone(pid):
 
 
 @asynccontextmanager
-async def host(root, endpoint, config, *, faults=False, persona=False, social=False, emotion_windows=False, env=None):
+async def host(root, endpoint, config, *, faults=False, persona=False, social=False, emotion_windows=False,
+               cognitive=False, env=None):
     args = [sys.executable, "-B", "-m", "aetheria_m0", "--state", str(root), "start",
             "--adapter", "dsh", "--node", str(config.node), "--dsh", str(config.dsh),
             "--provider-port", str(endpoint.server_port)]
@@ -58,6 +59,8 @@ async def host(root, endpoint, config, *, faults=False, persona=False, social=Fa
         args.append("--social-context")
     if emotion_windows:
         args.append("--emotion-test-windows")
+    if cognitive:
+        args.append("--cognitive-context-preview")
     proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.DEVNULL, env=env)
     try:
         result = await ready(root)

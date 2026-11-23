@@ -87,6 +87,7 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 | Memory Pipeline | [M1.1](m11-memory-pipeline.md) verifies reviewed candidates, scoped retrieval, v4 migration and local suppression. | Decide promotion rules, Context injection, retention and cleanup under OD-002, OD-006 and OD-027. Review public evidence and candidate operations under OD-021. |
 | Personality & Growth | [M1.2](m12-personality-growth.md) verifies local evidence-backed suggestions, versioning, review, rollback and opt-in projection on real DSH. | Resolve field defaults and GROW-001 scope under OD-001. Review public commands, events and control semantics under OD-021, production injection under OD-006 and cleanup under OD-027. |
 | Relationship & Emotion | [M1.3](m13-relationship-emotion.md) verifies private scoped relations, reviewed evidence, v6 migration, timed emotion and opt-in DSH projection. | Resolve OD-003 dimensions and display, OD-004 decay and baseline, OD-006 Context policy, OD-027 data lifecycle and OD-021 public contracts. |
+| Cognitive Context | [M1.4](m14-cognitive-integration.md) verifies local composition, explicit recipient binding, stable provenance and budget profiles, and live/cold invalidation. | Review production priority and recipients under OD-006, public diagnostic visibility under OD-021, retention and cleanup under OD-027. |
 
 ## 5. Freeze blockers and order
 

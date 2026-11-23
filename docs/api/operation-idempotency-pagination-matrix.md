@@ -145,3 +145,7 @@ Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-de
 | 读取角色短期情绪 | `emotion_get` | OD-004 的状态值、有效期和公开投影 |
 
 私有关系/情绪接口使用作用域版本和本机审核幂等键。OpenAPI 的现有草案与新命令的公共映射继续按 OD-021 评审。[私有操作字段](../specifications/process-ipc.md#m13-本机关系与情绪命令)
+
+## M1.4 私有诊断
+
+认知预览使用既有私有 `submit`、`status`、`events` 与会话历史查询。Manifest 是本机诊断字段，迟到结果沿既有回合失败语义。公开可见字段和来源脱敏范围随 OD-021 评审。[进程接口](../specifications/process-ipc.md#m14-私有认知预览)
