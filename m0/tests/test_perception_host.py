@@ -16,8 +16,12 @@ from aetheria_m0.wire import ProtocolError
 PROVIDER = """
 import json,sys,time
 config=json.loads(sys.stdin.readline())
-print(json.dumps({"state":"active","observed_at":time.time_ns()//1000000,
- "payload":{"state":"idle","idle_bucket_s":30}}),flush=True)
+frame = {"observed_at": time.time_ns() // 1000000}
+if config["payload"]["data_category"] == "window_metadata":
+    frame["state"] = "permission_denied"
+else:
+    frame.update(state="active", payload={"state": "idle", "idle_bucket_s": 30})
+print(json.dumps(frame), flush=True)
 sys.stdin.buffer.read()
 """
 
@@ -115,6 +119,29 @@ class PrivatePreviewTests(unittest.IsolatedAsyncioTestCase):
                     )
                 )
                 self.assertEqual(recovered["core_pid"], enabled["core_pid"])
+                await host.core.call(
+                    "_perception_change",
+                    {
+                        "category": "window_metadata",
+                        "action": "grant",
+                        "expected_version": 0,
+                        "duration_ms": 60000,
+                    },
+                )
+                await host.perception.sync()
+                await wait(
+                    lambda s: s["perception"]["window_metadata"] == "permission_denied"
+                )
+                snapshot = await host.core.call("_perception_status")
+                self.assertEqual(
+                    snapshot["grants"]["window_metadata"]["status"], "granted"
+                )
+                self.assertFalse(
+                    any(
+                        r["data_category"] == "window_metadata"
+                        for r in snapshot["recent"]
+                    )
+                )
                 await request(root, "submit", operation="survivor", text="合成手动消息")
                 async with asyncio.timeout(10):
                     while (await request(root, "get", operation="survivor"))[
