@@ -1,5 +1,6 @@
 """The asynchronous Adapter boundary used by Core and its replaceable implementations."""
 import asyncio
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 import json
 import os
@@ -10,6 +11,8 @@ import uuid
 
 from .wire import FRAME, Peer, ProtocolError
 
+DSH_PROVIDER = "deepseek-official"
+DSH_MODEL = "deepseek-v4-flash"
 DSH_VERSION = "0.2.2-rc.5"
 BRIDGE = Path(__file__).with_name("dsh_bridge.mjs")
 
@@ -22,8 +25,7 @@ class Adapter(Protocol):
     async def next_event(self) -> dict: ...
     async def cancel(self, target: dict) -> bool: ...
     async def authorize_tool(self, target: dict) -> bool: ...
-    async def tool_receipt(self, target: dict) -> dict: ...
-    async def turn_outcome(self, target: dict) -> dict: ...
+    def reconcile_session(self, session: str, targets: list[dict]) -> AsyncIterator[dict]: ...
     async def configure_fault(self, fault: dict) -> None: ...
 
 
@@ -83,8 +85,8 @@ class DSHAdapter:
                 reader, writer = await asyncio.open_connection(sock=parent, limit=FRAME)
                 bridge = Peer(reader, writer, events)
                 adapter = cls(proc, sdk, bridge, events, session)
-                initialized = await sdk.call("initialize", {"cwd": str(workspace), "provider": "deepseek-official",
-                                                               "model": "deepseek-v4-flash"}, timeout=12, sdk=True)
+                initialized = await sdk.call("initialize", {"cwd": str(workspace), "provider": DSH_PROVIDER,
+                                                               "model": DSH_MODEL}, timeout=12, sdk=True)
                 ready = await asyncio.wait_for(adapter.next_event(), 3)
                 if initialized.get("serverInfo", {}).get("name") != "deepseek-harness-sdk-runtime" or ready != {
                     "event": "ready", "version": 1,
@@ -137,11 +139,27 @@ class DSHAdapter:
     async def authorize_tool(self, target):
         return (await self.bridge.call("authorizeTool", target))["authorized"]
 
-    async def turn_outcome(self, target):
-        return await self.bridge.call("turnOutcome", target)
-
-    async def tool_receipt(self, target):
-        return await self.bridge.call("toolReceipt", target)
+    async def reconcile_session(self, session, targets):
+        opened = await self.bridge.call("openReconciliation", {"sessionId": session}, timeout=30)
+        try:
+            if not opened.get("available"):
+                return
+            offset = 0
+            while offset < len(targets):
+                requested = targets[offset:offset + 24]
+                response = await self.bridge.call(
+                    "reconcilePage", {"sessionId": session, "targets": requested},
+                )
+                evidence = response.get("evidence")
+                if not isinstance(evidence, list) or not 1 <= len(evidence) <= len(requested):
+                    raise ProtocolError("reconciliation_page")
+                for target, row in zip(requested, evidence):
+                    if not isinstance(row, dict) or row.get("messageId") != target["messageId"]:
+                        raise ProtocolError("reconciliation_identity")
+                    yield row
+                offset += len(evidence)
+        finally:
+            await self.bridge.call("closeReconciliation", {"sessionId": session})
 
     async def configure_fault(self, fault):
         await self.bridge.call("configureFault", fault)
@@ -203,11 +221,9 @@ class MockAdapter:
     async def authorize_tool(self, target):
         return False
 
-    async def tool_receipt(self, target):
-        return {"state": "unknown"}
-
-    async def turn_outcome(self, target):
-        return {"state": "unknown"}
+    async def reconcile_session(self, session, targets):
+        for target in targets:
+            yield {"messageId": target["messageId"], "state": "unknown"}
 
     async def configure_fault(self, fault):
         raise ProtocolError("invalid_request")

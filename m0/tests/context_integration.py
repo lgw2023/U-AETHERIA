@@ -182,14 +182,17 @@ async def rebuild_migrated_v1(root, config):
             "legacy_queue_resumed": True, "legacy_call_evidence_retained": True}
 
 
+async def context_report(root, config):
+    report = {"dialogue": await restart_dialogue(root / "dialogue", config),
+              "migration": await rebuild_migrated_v1(root / "migration", config), "tool_faults": {}}
+    for point, expected in (("after_effect", "unknown"), ("after_receipt", "succeeded")):
+        report["tool_faults"][point] = await rebuild_after_tool_fault(root / point, config, point, expected)
+    return report
+
+
 async def run(config):
     with tempfile.TemporaryDirectory(prefix="aeth-m01-", dir="/tmp") as folder:
-        root = Path(folder)
-        report = {"dialogue": await restart_dialogue(root / "dialogue", config),
-                  "migration": await rebuild_migrated_v1(root / "migration", config), "tool_faults": {}}
-        for point, expected in (("after_effect", "unknown"), ("after_receipt", "succeeded")):
-            report["tool_faults"][point] = await rebuild_after_tool_fault(root / point, config, point, expected)
-        print(json.dumps(report, indent=2, sort_keys=True))
+        print(json.dumps(await context_report(Path(folder), config), indent=2, sort_keys=True))
 
 
 if __name__ == "__main__":

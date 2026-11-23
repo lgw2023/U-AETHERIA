@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 
 VERSION = 1
+ESTIMATOR_VERSION = "ascii-json-bytes-v1"
 MAX_TURNS = 16
 TOKEN_BUDGET = 8_192
 FRAME_OVERHEAD = 512

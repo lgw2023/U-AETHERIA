@@ -1,0 +1,114 @@
+{
+  "candidate_budget": {
+    "sections": {
+      "current_input": 4096,
+      "history": 8192,
+      "output_reserve": 8192,
+      "persona_role": 4096,
+      "system": 4096,
+      "tools": 4096
+    },
+    "status": "proposal_only",
+    "total": 32768
+  },
+  "route": {
+    "model": "deepseek-v4-flash",
+    "provider": "deepseek-official"
+  },
+  "runtime_estimator": "ascii-json-bytes-v1",
+  "samples": {
+    "chinese": {
+      "bridge_history_section_tokens": 1089,
+      "bridge_json_tokens": 1062,
+      "canonical_json_tokens": 3869,
+      "context": {
+        "as_of_seq": 72,
+        "estimated_tokens": 7677,
+        "first_seq": 46,
+        "hash": "b33886ab804ed2433c508599a7c9ceaea382a6a818354446c4bb59644cd13d10",
+        "included_turns": 9,
+        "last_seq": 70,
+        "omitted_turns": 15,
+        "token_budget": 8192,
+        "version": 1
+      },
+      "estimated_history_tokens": 7677,
+      "estimated_minus_local_history_tokens": 6588,
+      "estimated_over_local_history_ratio": 7.05,
+      "sample_fits_candidate": true,
+      "sample_section_tokens": {
+        "current_input": 11,
+        "history": 1089,
+        "output_reserve": 8192,
+        "persona_role": 11,
+        "system": 11,
+        "tools": 18
+      }
+    },
+    "english": {
+      "bridge_history_section_tokens": 1665,
+      "bridge_json_tokens": 1638,
+      "canonical_json_tokens": 1653,
+      "context": {
+        "as_of_seq": 72,
+        "estimated_tokens": 6849,
+        "first_seq": 25,
+        "hash": "4d4dfaa008a161950e83586c8dc2d835f8e6f37e6b3585c2c694bb2757c1628b",
+        "included_turns": 16,
+        "last_seq": 70,
+        "omitted_turns": 8,
+        "token_budget": 8192,
+        "version": 1
+      },
+      "estimated_history_tokens": 6849,
+      "estimated_minus_local_history_tokens": 5184,
+      "estimated_over_local_history_ratio": 4.114,
+      "sample_fits_candidate": true,
+      "sample_section_tokens": {
+        "current_input": 9,
+        "history": 1665,
+        "output_reserve": 8192,
+        "persona_role": 11,
+        "system": 11,
+        "tools": 18
+      }
+    },
+    "mixed_escaping": {
+      "bridge_history_section_tokens": 1913,
+      "bridge_json_tokens": 1886,
+      "canonical_json_tokens": 4197,
+      "context": {
+        "as_of_seq": 72,
+        "estimated_tokens": 8105,
+        "first_seq": 49,
+        "hash": "ca22fe94b8fcebe04953ec39cd5fe749b119311f7d92239ca6ac2ef0f207fdbf",
+        "included_turns": 8,
+        "last_seq": 70,
+        "omitted_turns": 16,
+        "token_budget": 8192,
+        "version": 1
+      },
+      "estimated_history_tokens": 8105,
+      "estimated_minus_local_history_tokens": 6192,
+      "estimated_over_local_history_ratio": 4.237,
+      "sample_fits_candidate": true,
+      "sample_section_tokens": {
+        "current_input": 23,
+        "history": 1913,
+        "output_reserve": 8192,
+        "persona_role": 11,
+        "system": 11,
+        "tools": 18
+      }
+    }
+  },
+  "tokenizer": {
+    "add_special_tokens": false,
+    "library": "tokenizers",
+    "library_version": "0.22.2",
+    "model_family": "BPE",
+    "repository": "deepseek-ai/DeepSeek-V4-Flash",
+    "revision": "60d8d70770c6776ff598c94bb586a859a38244f1",
+    "sha256": "8f9f37ca37fdc4f5fd36d5cf4d3b0e8392edb4e894fd10cc0d70b4957c8633cf"
+  }
+}

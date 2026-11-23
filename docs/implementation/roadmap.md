@@ -34,6 +34,10 @@ macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以�
 
 原地迁移 Core SQLite，在新 DSH Session 恢复近期历史，按独立调用记录工具凭据。[M0.1 实测](m01-conversation-history.md)
 
+### M0.2 上下文预算与运行时对账
+
+按旧 Session 批量只读索引原生终态和回执。用真实 DSH 多会话冷读基准和固定 V4-Flash Tokenizer 校准上下文成本。正式路由预算按 OD-006，实际工具副作用和审批语义按 OD-032 推进。[M0.2 实测](m02-context-reconciliation.md)
+
 ## M1：角色认知
 
 先落实P0所需Identity、Conversation、Memory和上下文边界。Personality、Relationship、Emotion、Goal、Commitment按Catalog和OD-001/005批准的范围分批加入；模块在架构上存在不代表全部进入P0。先文字交互和模拟事件，再接真实DSH。

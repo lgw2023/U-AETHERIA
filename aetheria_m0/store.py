@@ -207,17 +207,21 @@ class Store:
         return {**dict(row), "tools": tools, "call_id": single.get("call_id"),
                 "effect_state": effect_state, "evidence_seq": single.get("evidence_seq")}
 
-    def receipts_to_check(self):
-        return [dict(row) for row in self.db.execute("""
-            SELECT x.operation AS id,t.session,t.message,t.number AS turn,x.call_id FROM tool_executions x
-            JOIN turns t ON t.operation=x.operation WHERE x.result_state IS NULL AND t.message IS NOT NULL AND t.number IS NOT NULL
-        """)]
+    def reconciliation_targets(self):
+        # Materialize identities only; reconciliation awaits the adapter and
+        # Core may accept queued input on the same SQLite connection meanwhile.
+        return self.db.execute("""
+            SELECT t.operation,t.session,t.message,t.number AS turn,t.state
+            FROM turns t
+            WHERE t.message IS NOT NULL AND (
+                t.state='unknown' OR EXISTS (
+                    SELECT 1 FROM tool_executions x
+                    WHERE x.operation=t.operation AND x.result_state IS NULL
+                )
+            )
+            ORDER BY t.session,t.operation
+        """).fetchall()
 
     def by_message(self, session, message):
         row = self.db.execute("SELECT operation FROM turns WHERE session=? AND message=?", (session, message)).fetchone()
         return self.get(row["operation"]) if row else None
-
-    def turns_to_check(self):
-        return [self.get(row["id"]) for row in self.db.execute("""
-            SELECT operation AS id FROM turns WHERE state='unknown' AND message IS NOT NULL
-        """)]

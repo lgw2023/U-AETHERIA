@@ -128,6 +128,8 @@
 
 **M0.1：** 已以 16 回合与 8,192 估算 token 验证对话快照，记录截断与 Hash。正式 Provider tokenizer 和失效策略待评审。[实测](m01-conversation-history.md)
 
+**M0.2：** `deepseek-official/deepseek-v4-flash` 固定词表校准记录了 ASCII JSON、桥接历史区块和估算的差异。评审项补充具体模型修订、消息模板、六类预算区块、输出预留和保守回退。运行时仍沿用 M0.1 预算。启用正式预算前需验证真实 Provider 用量和变更失效规则。[校准与待审方案](m02-context-reconciliation.md#tokenizer-校准与待审预算)
+
 **完成依据：** 明确上下文区块优先级、裁剪规则、版本失效和审计字段；不得覆盖权限/同意硬边界
 
 <a id="od-007"></a>
@@ -459,6 +461,8 @@
 **M0 初验（2026-11-23）：** Core 先持久化原 tool call 再许可合成工具，重启冷查 DSH 原 session 的工具与 turn 终态，分别更新结果。真实工具的审批和回执规则继续按 capability 评审。[M0 初验](m0-runtime.md)
 
 **M0.1：** 每次受控调用按 `(operation, tool_call_id)` 分别许可和对账，工具结果与副作用状态分别建模。真实工具的证明和副作用划分仍待评审。[实测](m01-conversation-history.md)
+
+**M0.2：** 同一旧 Session 的多个 operation 和调用通过单次只读持久日志对账。真实 DSH 验证持久成功回执独立于 Unknown 回合、缺失回执保留 Unknown、索引跨页及重复查询无新增副作用。真实 capability 的可信回执和失败时副作用定义待逐项确认。[运行与基准](m02-context-reconciliation.md)
 
 **完成依据：** 与 DSH 注册表、审批流和 Core 数据授权对齐；逐个工具确定 scope、目的、参数 schema、确认和 Unknown 恢复；将实际注册工具逐项映射到 Core capability、DSH approval、side-effect class、scope 和 idempotency
 

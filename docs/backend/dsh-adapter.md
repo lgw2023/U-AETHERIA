@@ -27,6 +27,12 @@ DSH Adapter 是 Core 与独立陪伴 DSH Runtime 之间的唯一集成边界。
 
 Core 在派发前经 Adapter 的 `seed_history` 把版本化快照注入新 Session。锁定 DSH 的桥接使用 `systemPrompt.context`。原 Session 仅冷查 tool call 和 turn 证据，独立的工具回执与回合状态以 Core 对账结果为准。[M0.1 初验](../implementation/m01-conversation-history.md)
 
+## M0.2 按 Session 批量对账
+
+`reconcile_session(session, targets)` 输入原生用户消息 ID、可选原生回合号和是否需要终态，按输入顺序返回可用证据。Core 分组后由同一个 Adapter 逐 Session 调用，检查两级身份再幂等写入。工具调用和回执关联到同一原生回合与 call ID，回执可在回合 Unknown 时独立恢复。
+
+`openReconciliation`、`reconcilePage` 和 `closeReconciliation` 是 Core 专用桥接 RPC。桥接拒绝当前 Session 和有活跃 Agent 的 Session，用 `SessionPersistence.open(id, 'read')` 读旧 Session 并构建一次索引。页上限为 24 个 operation、128 KiB，超限的单条证据保留 Unknown，其他项继续返回。不可读、身份歧义、回执缺失或修复占位均保留对应未知状态。此流程仅查询旧 Session，恢复在另一个 Session 进行。[实现与实测](../implementation/m02-context-reconciliation.md)
+
 ## 不变量
 - DSH session 不等同 Character ID 或 Conversation ID。
 - 角色上下文由 Core 组装；DSH 不成为长期记忆权威。

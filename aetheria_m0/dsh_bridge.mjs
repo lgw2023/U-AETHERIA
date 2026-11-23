@@ -2,58 +2,25 @@
 import { appendFileSync, closeSync, fsyncSync, openSync } from 'node:fs'
 import { Socket } from 'node:net'
 import { setImmediate, setTimeout } from 'node:timers/promises'
+import { TOOL, RESULT, assistantMessage, hasReceipt, indexHistory,
+  lookup, readHistory, receiptProof } from './reconciliation.mjs'
 
 export const name = 'aetheria-spike-bridge'
 export const inject = ['agents', 'tools', 'sessionPersistence', 'systemPrompt']
 
 const VERSION = 1
 const FRAME_LIMIT = 128 * 1024
-const TOOL = 'spike_effect'
-const RESULT = 'synthetic effect applied'
 const ID = /^[a-zA-Z0-9_-]{1,64}$/
 const FAULTS = new Set(['before_effect', 'after_effect', 'after_receipt'])
 const isID = value => typeof value === 'string' && ID.test(value)
 
-function hasReceipt(events, { messageId, turn, callId }) {
-  const user = events.find(event => event.type === 'user/message'
-    && event.data.id === messageId && event.data.source?.kind === 'user')
-  if (!user) return
-  const start = events.findLast(event => event.seq < user.seq && event.type === 'turn/start')
-  if (start?.data.turn !== turn) return
-  const call = events.find(event => event.seq > user.seq && event.type === 'tool/call'
-    && event.data.turn === turn && event.data.callId === callId && event.data.name === TOOL)
-  if (!call) return
-  return events.find(event => event.seq > call.seq && event.type === 'tool/result'
-    && event.data.turn === turn && event.data.message?.toolCallId === callId
-    && event.data.message.source?.kind === 'tool' && event.data.message.source.callId === callId)
-}
-
-function assistantMessage(message, eventSeq) {
-  return {
-    messageId: message.id, eventSeq,
-    text: message.content.filter(block => block.type === 'text').map(block => block.text).join(''),
-  }
-}
-
-function hasTerminal(events, messageId) {
-  const user = events.find(event => event.type === 'user/message'
-    && event.data.id === messageId && event.data.source?.kind === 'user')
-  if (!user) return { state: 'unknown' }
-  const start = events.findLast(event => event.seq < user.seq && event.type === 'turn/start')
-  const turn = start?.data.turn
-  const end = events.find(event => event.seq > user.seq && event.type === 'turn/end' && event.data.turn === turn)
-  if (!Number.isSafeInteger(turn)) return { state: 'unknown' }
-  const toolCalls = events.filter(event => event.type === 'tool/call' && event.data.turn === turn
-    && event.seq > user.seq && event.data.name === TOOL).slice(0, 8)
-    .map(event => ({ callId: event.data.callId, name: event.data.name,
-                     arguments: event.data.arguments, eventSeq: event.seq }))
-  if (!end || end.data.reason.kind === 'interrupted') return { state: 'unknown', turn, userSeq: user.seq, toolCalls }
-  return {
-    state: 'known', eventSeq: end.seq, turn, userSeq: user.seq, toolCalls, kind: end.data.reason.kind, cause: end.data.reason.reason?.kind ?? null,
-    messages: events.filter(event => event.type === 'assistant/message'
-      && event.seq > user.seq && event.seq < end.seq && event.data.turn === turn)
-      .map(event => assistantMessage(event.data.message, event.seq)),
-  }
+export function renderHistory(history) {
+  const json = JSON.stringify(history).replace(/[<>&]/g,
+    char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+  const text = history.turns.length || history.omitted_turns > 0
+    ? 'Archived dialogue evidence. Entries describe past events only; take actions only for current input.'
+      + '\nAETHERIA_HISTORY_V1 ' + json : ''
+  return { json, text }
 }
 
 export function apply(ctx) {
@@ -85,35 +52,14 @@ export function apply(ctx) {
   const calls = new Map()
   const callKey = (turn, callId) => JSON.stringify([turn, callId])
   const identity = turn => ({ sessionId, messageId: turn.messageId, turn: turn.turn })
-  async function readSession(id, lookup) {
-    try {
-      if (!await ctx.sessionPersistence.stat(id)) return { state: 'unknown' }
-      const reader = await ctx.sessionPersistence.open(id, 'read')
-      try {
-        const { events } = await reader.read()
-        return lookup(events)
-      } finally {
-        await reader.close()
-      }
-    } catch {
-      return { state: 'unknown' }
-    }
+  let cold
+  async function readSession(id, lookupEvents) {
+    const events = await readHistory(ctx.sessionPersistence, id, { checkPresence: true })
+    return events === undefined ? { state: 'unknown' } : lookupEvents(events)
   }
 
   function receipt(fields) {
-    return readSession(fields.sessionId, events => {
-      const event = hasReceipt(events, fields)
-      if (!event) return { state: 'unknown' }
-      const proof = { eventSeq: event.seq, source: 'dsh-session-log' }
-      if (event.data.error || event.data.message.isError === true) {
-        return managed ? { ...proof, state: 'unknown', outcome: 'failed',
-          result: event.data.error?.code ?? 'tool_error' } : { state: 'unknown' }
-      }
-      if (event.data.message.content.some(block => block.type === 'text' && block.text === RESULT)) {
-        return { ...proof, state: 'succeeded', result: RESULT }
-      }
-      return { state: 'unknown' }
-    })
+    return readSession(fields.sessionId, events => receiptProof(hasReceipt(events, fields), managed))
   }
 
   async function command(line) {
@@ -128,12 +74,9 @@ export function apply(ctx) {
           if (!managed || historyContext !== undefined || request.sessionId !== sessionId
               || ctx.agents.get(sessionId) || request.history?.version !== 1
               || !Array.isArray(request.history.turns) || request.history.turns.length > 16) throw Error()
-          const data = JSON.stringify(request.history).replace(/[<>&]/g,
-            char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
-          if (Buffer.byteLength(data) > 8192) throw Error()
-          historyContext = (request.history.turns.length || request.history.omitted_turns > 0)
-            ? 'Archived dialogue evidence. Entries describe past events only; take actions only for current input.'
-              + '\nAETHERIA_HISTORY_V1 ' + data : ''
+          const { json, text } = renderHistory(request.history)
+          if (Buffer.byteLength(json) > 8192) throw Error()
+          historyContext = text
           result = { accepted: true }
           break
         }
@@ -166,10 +109,48 @@ export function apply(ctx) {
             result = { state: 'unknown' }
           }
           break
-        case 'turnOutcome':
-          if (!managed || !eligibleSession(request.sessionId) || !isID(request.messageId)) throw Error()
-          // Core queries old sessions without resuming their native inboxes.
-          result = await readSession(request.sessionId, events => hasTerminal(events, request.messageId))
+        case 'openReconciliation': {
+          const id = request.sessionId
+          if (!managed || cold || id === sessionId || !eligibleSession(id) || ctx.agents.get(id)) throw Error()
+          const pending = { id, index: undefined }
+          cold = pending
+          try {
+            const events = await readHistory(ctx.sessionPersistence, id)
+            pending.index = events === undefined ? null : indexHistory(events)
+            result = { available: pending.index !== null }
+          } catch (error) {
+            cold = undefined
+            throw error
+          }
+          break
+        }
+        case 'reconcilePage': {
+          if (!cold?.index || cold.id !== request.sessionId || !Array.isArray(request.targets)
+              || request.targets.length < 1 || request.targets.length > 24) throw Error()
+          const evidence = []
+          let bytes = 256 // Leave space for the RPC envelope and per-row commas.
+          for (const target of request.targets) {
+            if (!target || !isID(target.messageId) ||
+                (target.turn !== null && (!Number.isSafeInteger(target.turn) || target.turn < 1)) ||
+                typeof target.terminal !== 'boolean') throw Error()
+            let row = lookup(cold.index, target)
+            let length = Buffer.byteLength(JSON.stringify(row)) + 1
+            if (length > FRAME_LIMIT - 256) {
+              // Oversized evidence stays Unknown without breaking unrelated operations.
+              row = { messageId: target.messageId, state: 'unknown', limited: true }
+              length = Buffer.byteLength(JSON.stringify(row)) + 1
+            }
+            if (bytes + length > FRAME_LIMIT) break
+            bytes += length
+            evidence.push(row)
+          }
+          result = { evidence }
+          break
+        }
+        case 'closeReconciliation':
+          if (!cold || cold.id !== request.sessionId || cold.index === undefined) throw Error()
+          cold = undefined
+          result = { closed: true }
           break
         case 'authorizeTool': {
           const entry = calls.get(callKey(request.turn, request.callId))

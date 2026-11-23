@@ -59,3 +59,29 @@ python3 -B -m m0.tests.history_benchmark
 ```
 
 第二条在 macOS 上以锁定的真实 DSH 和合成 Provider 强杀测试进程，并验证重建。第三条使用实际 v2 Schema 测量 50,000 个合成回合。M0 原有真实 DSH 回归仍可独立运行。[M0.1 合同与初验](../docs/implementation/m01-conversation-history.md)。
+
+## M0.2 按 Session 冷读与预算校准
+
+在仓库根目录分别执行。第一条是 Linux CI 同款 Node 单测。第二条在 macOS 跑真实进程和本地合成 Provider，含 M0.1 的故障回归及实际旧 Session 跨页查询。第三条用锁定的 DSH 持久层独立测量冷读，输出合成数据的指标。两项真实 DSH 命令先执行 `npm ci --ignore-scripts --prefix m0/runtime`。
+
+```sh
+node --test m0/tests/test_reconciliation.mjs
+python3 -B -m m0.tests.reconciliation_integration \
+  --node "$(command -v node)" \
+  --dsh m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
+node m0/tests/dsh_history_benchmark.mjs
+```
+
+可选的 Tokenizer 校准使用独立 Python 环境，仅读取发布方的固定版本词表并对合成语料本地计数。脚本校验版本和 SHA-256。
+
+```sh
+token_dir=$(mktemp -d)
+python3 -m venv "$token_dir/env"
+"$token_dir/env/bin/python" -m pip install 'tokenizers==0.22.2'
+curl --fail --location --output "$token_dir/tokenizer.json" \
+  'https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash/resolve/60d8d70770c6776ff598c94bb586a859a38244f1/tokenizer.json'
+"$token_dir/env/bin/python" -B -m m0.tests.token_budget \
+  --node "$(command -v node)" --tokenizer "$token_dir/tokenizer.json"
+```
+
+[M0.2 报告与基准结果](../docs/implementation/m02-context-reconciliation.md)

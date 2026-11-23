@@ -82,7 +82,7 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 | Security | Threat model and controls drafted | Credential lifecycle, TLS identity, device key rotation validation |
 | Operations | Backup/restore/upgrade docs exist | Measured restore objectives, real restore/rollback drill |
 | UI/UX | Markdown screen/flow specs | Figma components, responsive prototypes and accessibility review |
-| Technical evidence | [Narrow M0](m0-runtime.md) verifies the Host/Core/DSH process chain and automatic recovery on macOS; [Spike A](../spikes/spike-a-round-2.md) verifies bridge behavior on pinned DSH | Confirm the supported upstream extension, production process identity, load limits and tool-specific receipt criteria before freezing IPC |
+| Technical evidence | [Narrow M0](m0-runtime.md) verifies recovery on macOS. [M0.2](m02-context-reconciliation.md) verifies batched read-only reconciliation and measures history projection on pinned DSH. | Confirm the supported upstream extension, production process identity, load limits and tool-specific receipt criteria before freezing IPC. Review the production budget under OD-006. |
 
 ## 5. Freeze blockers and order
 
