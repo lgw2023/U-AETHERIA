@@ -48,7 +48,7 @@ python3 -B -m m0.tests.integration \
 
 ## M0.1 历史重建
 
-M0.1 引入了 SQLite v2 原地升级。当前 Core 在同一迁移链中继续升级至 v4。新 DSH Session 恢复可用的近期历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、消息角色投影、多工具和独立终态。
+M0.1 引入了 SQLite v2 原地升级。当前 Core 在同一迁移链中继续升级至 v5。新 DSH Session 恢复可用的近期历史，`status` 的 `context` 显示当前快照版本、序号范围、裁剪和 Hash。完整历史由 Core 保存。测试用例覆盖升级失败回滚、消息角色投影、多工具和独立终态。
 
 ```sh
 python3 -B -m unittest discover -s m0/tests -v
@@ -102,7 +102,7 @@ aeth conversation-history "$CHARACTER" "$CONVERSATION" --limit 10
 
 历史可把返回的 `next_cursor` JSON 对象原样传给 `--cursor`。继续原对话使用 `conversation-resume CHARACTER CONVERSATION`。同对话可用 `submit --interrupt` 停止正在生成的回合并提交新输入，或用 `cancel --character … --conversation … OPERATION` 定向取消。角色编辑、归档、恢复使用查询得到的 `--expected-version`。复制只包含基础资料。
 
-M1.0 引入了角色作用域的 SQLite v3，当前运行时继续迁移至 v4。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。
+M1.0 引入了角色作用域的 SQLite v3，当前运行时继续迁移至 v5。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。
 
 ```sh
 python3 -B -m unittest discover -s m0/tests -v
@@ -137,3 +137,30 @@ python3 -B -m m0.tests.memory_integration \
 ```
 
 前两条适用于 Linux 和 macOS 合成夹具。第三条在 macOS 启动锁定 DSH 和本地合成 Provider，测试三进程故障及 Forget 后的实际新上下文。
+
+## M1.2 本机人格成长
+
+先用 M1.1 流程汇总并审核来自两个不同回合的「我们完成了散步」，取得 `MEMORY`。当前角色以 v1 起步，用 `persona-get` 取得实际人格版本与权限版本。示例中的 `CANDIDATE` 是评估回执返回的 ID。
+
+```sh
+aeth persona-get "$CHARACTER"
+aeth persona-evaluate "$CHARACTER" --params "{\"memory_id\":\"$MEMORY\",\"memory_version\":1,\"expected_persona_version\":1,\"permission_version\":1,\"allow\":true}"
+aeth persona-candidates "$CHARACTER"
+aeth persona-inspect "$CHARACTER" --params "{\"candidate_id\":\"$CANDIDATE\"}"
+aeth persona-control "$CHARACTER" --params "{\"request_key\":\"grow-demo\",\"change\":{\"action\":\"accept\",\"candidate_id\":\"$CANDIDATE\",\"expected_candidate_version\":1,\"expected_persona_version\":1}}"
+aeth persona-versions "$CHARACTER"
+aeth persona-audit "$CHARACTER"
+aeth persona-control "$CHARACTER" --params '{"request_key":"restore-demo","change":{"action":"rollback","expected_persona_version":2,"target_version":1}}'
+```
+
+启动命令加 `--persona-context` 可在隔离测试目录验证 DSH 实际收到的获准字段。普通启动维持原有发送范围，状态仍显示人格版本。
+
+```sh
+python3.12 -B -m unittest discover -s m0/tests -v
+python3.12 -B -m m0.tests.persona_evaluation
+python3.12 -B -m m0.tests.persona_integration \
+  --node "$(command -v node)" \
+  --dsh m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js
+```
+
+[私有接口](../docs/specifications/process-ipc.md#m12-本机人格命令) · [实测与证据](../docs/implementation/m12-personality-growth.md)

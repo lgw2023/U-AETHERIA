@@ -7,8 +7,9 @@ from .conversation import Conversations
 from .identity import Identity, LEGACY, Rejected, Scope, new_id, now_ms
 from .memory import Memory
 from .memory_retrieval import KeywordRetrieval, MemoryProjection
+from .persona import Persona
 
-VERSION = 4
+VERSION = 5
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -30,6 +31,7 @@ class Store:
             self.memory = Memory(self.db, self.identity)
             self.retrieval = KeywordRetrieval(self.memory)
             self.memory_projection = MemoryProjection(self.conversations, self.retrieval)
+            self.persona = Persona(self.db, self.identity, self.memory_projection)
         except Exception:
             self.db.close()
             raise
@@ -183,6 +185,14 @@ class Store:
                             (session, json.dumps(metadata, ensure_ascii=True, sort_keys=True)))
             if scope != LEGACY:
                 self.db.execute("INSERT INTO conversation_contexts VALUES (?,?,?,?)", (session, *scope))
+
+    def context_for_turn(self, operation):
+        row = self.db.execute("""
+            SELECT c.owner_id,c.character_id,c.conversation_id,b.metadata FROM conversation_turns t
+            JOIN conversation_contexts c ON c.session=t.context_session
+            JOIN context_builds b ON b.session=c.session WHERE t.operation=?
+        """, (operation,)).fetchone()
+        return (Scope(*row[:3]), json.loads(row["metadata"])) if row else None
 
     def tool_requested(self, op, call):
         text = self.db.execute("SELECT input FROM operations WHERE id=?", (op,)).fetchone()[0]

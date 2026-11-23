@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 
 from .identity import LEGACY
+from .memory import digest
 
 VERSION = 1
 ESTIMATOR_VERSION = "ascii-json-bytes-v1"
@@ -19,13 +20,13 @@ def encode(value):
     return data.encode("ascii")
 
 
-def project(store, row):
+def project(store, row, *, include_reply=True):
     operation = row["operation"]
     entries = []
     # Uncertain past requests remain in Core; do not present them as current actions.
     if row["state"] in {"completed", "cancelled", "failed"}:
         entries.append({"role": "user", "text": row["content"]})
-    if row["state"] == "completed":
+    if row["state"] == "completed" and include_reply:
         entries.extend({"role": "assistant", "text": message["content"]} for message in store.db.execute("""
             SELECT content FROM conversation_history
             WHERE operation=? AND kind='assistant' ORDER BY seq
@@ -35,11 +36,11 @@ def project(store, row):
     return {"seq": row["seq"], "state": row["state"], "entries": entries}
 
 
-def experience_refs(store, row):
+def experience_refs(store, row, *, include_reply=True):
     kinds = {"tool_result"}
     if row["state"] != "unknown":
         kinds.add("user")
-    if row["state"] == "completed":
+    if row["state"] == "completed" and include_reply:
         kinds.add("assistant")
     return [source["source_event_id"] for source in store.db.execute("""
         SELECT e.source_event_id,h.kind FROM experience_sources e
@@ -47,12 +48,15 @@ def experience_refs(store, row):
     """, (row["operation"],)) if source["kind"] in kinds]
 
 
-def build(store, scope=LEGACY):
+def build(store, scope=LEGACY, *, include_persona=False):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
     identity = store.conversations.identity_projection(scope) if scoped else {}
+    persona = None
     if scoped:
+        if include_persona:
+            persona = store.persona.projection(scope, identity["permission_version"])
         total, high, candidates = scoped_history(store, scope)
     else:
         total = store.db.execute("""
@@ -70,11 +74,15 @@ def build(store, scope=LEGACY):
             ORDER BY h.seq DESC LIMIT ?
         """, (*TERMINAL, MAX_TURNS)).fetchall()
     overhead = FRAME_OVERHEAD + (len(encode(identity)) if scoped else 0)
+    if persona and include_persona:
+        overhead += len(encode({"persona": persona}))
     result = []
     for candidate in candidates:
-        group = project(store, candidate)
+        snapshot = store.context_for_turn(candidate["operation"]) if scoped else None
+        include_reply = not snapshot or store.persona.matches_snapshot(*snapshot)
+        group = project(store, candidate, include_reply=include_reply)
         if scoped:
-            group["experience_refs"] = experience_refs(store, candidate)
+            group["experience_refs"] = experience_refs(store, candidate, include_reply=include_reply)
         if len(encode([group, *result])) + overhead > TOKEN_BUDGET:
             break
         result.insert(0, group)
@@ -86,11 +94,16 @@ def build(store, scope=LEGACY):
                 "turns": result}
     if scoped:
         document["identity"] = identity
-    metadata = {key: value for key, value in document.items() if key not in {"turns", "identity"}}
+        if include_persona:
+            document["persona"] = persona
+    metadata = {key: value for key, value in document.items() if key not in {"turns", "identity", "persona"}}
     if scoped:
         metadata.update(scope={key: value for key, value in identity.items()
                                if key not in {"display_name", "description", "language"}},
                         experience_refs=[ref for turn in result for ref in turn["experience_refs"]])
+        metadata["persona_version"] = persona["version"] if persona else store.persona.current(scope[:2])
+        if include_persona:
+            metadata["persona_hash"] = digest(persona)
         suppression_epoch = store.memory.suppression_epoch(scope[:2])
         if suppression_epoch:
             metadata["memory_suppression_epoch"] = suppression_epoch

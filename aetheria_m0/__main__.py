@@ -11,6 +11,7 @@ import uuid
 from . import core
 from .host import Host, SOCKET, secure_root
 from .memory_commands import COMMANDS as MEMORY_COMMANDS
+from .persona_commands import COMMANDS as PERSONA_COMMANDS
 from .wire import FRAME, ProtocolError, receive, send
 
 TERMINAL = {"completed", "cancelled", "failed", "unknown"}
@@ -26,6 +27,7 @@ def parser():
         start.add_argument("--node", type=Path)
         start.add_argument("--dsh", type=Path)
         start.add_argument("--provider-port", type=int)
+        start.add_argument("--persona-context", action="store_true", help="opt in to local Persona projection")
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("status")
     commands.add_parser("stop")
@@ -61,10 +63,10 @@ def parser():
         if name == "conversation-history":
             domain.add_argument("--cursor", type=json.loads)
             domain.add_argument("--limit", type=int, default=20)
-    for method in sorted(MEMORY_COMMANDS):
-        memory = commands.add_parser(method.replace("_", "-"))
-        memory.add_argument("character_id")
-        memory.add_argument("--params", type=json.loads, default={})
+    for method in sorted(MEMORY_COMMANDS | PERSONA_COMMANDS):
+        local = commands.add_parser(method.replace("_", "-"))
+        local.add_argument("character_id")
+        local.add_argument("--params", type=json.loads, default={})
     return cli
 
 
@@ -115,6 +117,8 @@ async def main(config):
             config.dsh = config.dsh.expanduser().resolve(strict=True)
             args.extend(["--node", str(config.node), "--dsh", str(config.dsh),
                          "--provider-port", str(config.provider_port)])
+        if config.persona_context:
+            args.append("--persona-context")
         if config.fixture_faults:
             args.append("--fixture-faults")
         if config.command == "start":
@@ -130,7 +134,7 @@ async def main(config):
         fields["operation"] = config.operation or uuid.uuid4().hex
     elif config.command == "character-create":
         fields = {"profile": fields}
-    elif config.command.replace("-", "_") in MEMORY_COMMANDS:
+    elif config.command.replace("-", "_") in MEMORY_COMMANDS | PERSONA_COMMANDS:
         params = config.params
         if not isinstance(params, dict) or params.keys() & {"method", "id", "character_id"}:
             raise ProtocolError("invalid_request")

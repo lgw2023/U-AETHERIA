@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from aetheria_m0.history import build
-from aetheria_m0.memory_extractor import Claim
+from aetheria_m0.memory_extractor import Claim, RULES_VERSION
 from aetheria_m0.store import Rejected, Store, VERSION
 from m0.tests.test_identity_conversation import MIGRATIONS, complete, create_v2, new_conversation
 
@@ -128,7 +128,7 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(duplicate, candidate)
         first = self.memory.inspect(self.character, candidate)
         self.assertEqual(len({row["conversation_id"] for row in first["evidence_refs"]}), 2)
-        self.assertTrue(all(row["rules_version"] == "zh-fixture-1" for row in first["evidence_refs"]))
+        self.assertTrue(all(row["rules_version"] == RULES_VERSION for row in first["evidence_refs"]))
         accepted = self.review(candidate, "accept", valid_from=100)
         memory_id = accepted["memory_id"]
         _, conflicting = self.candidate("我现在喜欢绿茶")

@@ -74,7 +74,7 @@ class KeywordRetrieval:
         return {"items": items, "next_cursor": next_cursor}
 
     def query(self, scope, permission, subject, kind, keyword, status, visibility, start, end, timestamp,
-              after, limit, context_only):
+              after, limit, context_only, *, exact=None):
         # The materialized boundary guarantees there is no keyword evaluation on
         # rows outside Owner/Character/Actor/lifecycle/evidence scope.
         if status == "forgotten":
@@ -106,6 +106,7 @@ class KeywordRetrieval:
                 FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
                 LEFT JOIN memory_tombstones t ON t.memory_id=i.id
                 WHERE (i.owner_id,i.character_id,i.visibility_scope)=(:owner,:character,:visibility)
+                  AND (:memory_id IS NULL OR (i.id,v.version)=(:memory_id,:memory_version))
                   AND (:subject IS NULL OR i.subject_actor_id=:subject)
                   AND (:kind IS NULL OR i.memory_type=:kind)
                   AND (:start IS NULL OR v.valid_until IS NULL OR v.valid_until>:start)
@@ -125,6 +126,7 @@ class KeywordRetrieval:
         """, {"owner": scope[0], "character": scope[1], "permission": permission, "subject": subject,
               "kind": kind, "keyword": keyword, "status": status, "visibility": visibility,
               "start": start, "end": end, "now": timestamp, "limit": limit, "context_only": context_only,
+              "memory_id": exact[0] if exact else None, "memory_version": exact[1] if exact else None,
               **dict(zip(("rank", "time_rank", "id", "version_rank"), cursor))}).fetchall()
 
 
@@ -134,6 +136,17 @@ class MemoryProjection:
     def __init__(self, conversations, retrieval):
         self.conversations = conversations
         self.retrieval = retrieval
+
+    def approved(self, scope, permission_version, subject, memory_id, version):
+        """Exact role-level version for another local cognitive use. The caller grants that use."""
+        actual, permission = self.retrieval.memory.access(scope[1])
+        if actual != scope or permission != permission_version:
+            raise Rejected("evidence_unavailable")
+        rows = self.retrieval.query(scope, permission, subject, None, "", "active", VISIBILITY, None, None,
+                                    now_ms(), None, 1, True, exact=(memory_id, version))
+        if not rows or rows[0]["memory_type"] not in ("fact", "summary"):
+            raise Rejected("evidence_unavailable")
+        return dict(rows[0])
 
     def build(self, scope, subject, permission_version, *, keyword="", limit=5):
         if not self.conversations.active(scope):

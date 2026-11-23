@@ -123,3 +123,14 @@ Coverage and lifecycle closure are tracked by [OD-021](../implementation/open-de
 | 纠正与逻辑遗忘 | `memory_review` 的 `correct` / `forget` | 现有 REST 草案待评审版本、异步回执及 OD-027 清理阶段 |
 
 [本机 IPC 字段](../specifications/process-ipc.md#m11-本机记忆命令)
+
+## 9. M1.2 本机人格操作
+
+| 意图 | 已验证私有入口 | 公开设计缺口 |
+| --- | --- | --- |
+| 当前版本、历史详情和版本列表 | `persona_get` / `persona_versions` | 本机字段 Schema、证据屏蔽、版本 keyset 分页尚待映射到公开 GET |
+| 编辑与回滚 | `persona_control` 的 `edit` / `rollback` | 预期版本与公开 If-Match、回滚目标、幂等窗口仍待评审 |
+| 授权一次评估、查看证据和待审候选 | `persona_evaluate` / `persona_inspect` / `persona_candidates` | 公开动作的认证主体、用途授权、分页和错误映射尚待设计 |
+| 候选编辑、接受、拒绝、锁定、暂停、审核历史 | `persona_control` / `persona_audit` | 审核命令、字段级策略与公开错误登记待 OD-001、OD-021 |
+
+人格版本与候选版本分别参与并发检查。私有审核按 Owner/Character/请求键与 payload hash 幂等。当前公开 OpenAPI 和协议注册表继续使用各自草案版本。[私有请求字段](../specifications/process-ipc.md#m12-本机人格命令)

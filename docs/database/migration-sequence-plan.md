@@ -71,3 +71,7 @@ SQLite 需要通过 replacement table 重建添加复合外键时：
 ## 7. Production migration artifact template
 
 每份 migration 至少提交：编号、from/to schema、checksum、关联 ADR、SQL、backfill script、quarantine report schema、index/trigger plan、backup/restore instructions、compatibility window、automated fixtures、failure injection result 和 restore evidence。
+
+## 本机 D7 运行库证据
+
+M1.2 的 `005.sql` 延续本机 001–004 运行库迁移链，用一个原地事务从 v4 升到 v5，回填现有角色空白人格 v1。检查覆盖同文件、旧行逐表相等、跨角色外键、故障事务回滚和重启。生产迁移的发布兼容、备份水位合并以及前向修复验证沿用本计划。[v5 实测](../implementation/m12-personality-growth.md#迁移与回滚)
