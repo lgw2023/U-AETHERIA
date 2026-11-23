@@ -36,6 +36,7 @@ class PermissionService:
         self.suppressions = {}
         self.leases = {}
         self.last_observed = {}
+        self.suspended = set()
         self.counts = Counter()
         self.transitions = Counter()
         self.expiry_timer = None
@@ -239,6 +240,7 @@ class PermissionService:
         return self.grants()[category]
 
     def invalidate(self, category):
+        self.suspended.discard(category)
         self.last_observed.pop(category, None)
         self.leases.pop(category, None)
         self.providers.pop(category, None)
@@ -365,11 +367,14 @@ class PermissionService:
                 "session_activated",
             ):
                 self.transitions[frame["lifecycle"]] += 1
+                self.suspended.add(category)
             self.recent = deque(
                 (r for r in self.recent if r["data_category"] != category), maxlen=32
             )
             self.providers[category] = state
             return {"accepted": False, "reason": state}
+        if category in self.suspended:
+            return {"accepted": False, "reason": "suspended_lease"}
         p = frame.get("payload")
         if not valid_payload(category, p, self.rules()):
             self.providers[category] = "degraded"

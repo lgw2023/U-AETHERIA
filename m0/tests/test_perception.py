@@ -399,3 +399,40 @@ class PermissionTests(unittest.TestCase):
         )
         self.assertEqual(s.status()["recent"], [])
         self.assertEqual(s.overview()["frontmost_app"], "degraded")
+
+    def test_sleep_and_session_switch_require_a_new_lease(self):
+        s = self.store.perception
+        now = 10000
+        s.clock = lambda: now
+        s.change("idle_state", "grant", 0, duration_ms=60000)
+
+        for entering, leaving in (
+            ("will_sleep", "did_wake"),
+            ("session_resigned", "session_activated"),
+        ):
+            with self.subTest(transition=entering):
+                old = s.begin("idle_state", 1)
+                frame = {
+                    "state": "active",
+                    "observed_at": now,
+                    "payload": {"idle_bucket_s": 0, "state": "active"},
+                }
+                self.assertTrue(s.consume(old, frame)["accepted"])
+                for event in (entering, leaving):
+                    now += 1
+                    s.consume(
+                        old,
+                        {"state": "suspended", "lifecycle": event, "observed_at": now},
+                    )
+                    now += 1
+                    frame["observed_at"] = now
+                    self.assertEqual(
+                        s.consume(old, frame),
+                        {"accepted": False, "reason": "suspended_lease"},
+                    )
+                    self.assertFalse(s.status()["recent"])
+                    self.assertEqual(s.transitions[event], 1)
+                fresh = s.begin("idle_state", 1)
+                self.assertNotEqual(old["lease"], fresh["lease"])
+                self.assertTrue(s.consume(fresh, frame)["accepted"])
+                self.assertEqual(s.consume(old, frame)["reason"], "invalid_grant")
