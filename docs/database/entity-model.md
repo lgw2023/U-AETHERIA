@@ -78,3 +78,7 @@ SQLite v3 中，`owners`、`characters`、`character_profiles` 和 `actors` 保�
 ## M1.3 运行库映射
 
 SQLite v6 的 `relationship_scopes`、`relationships`、`relationship_versions` 及 `relationship_events` 保存作用域、对象和版本链。 `relationship_candidates`、`relationship_reviews`、`relationship_consumption` 持有待审材料、用户操作和按维度去重的来源。 `emotion_observations`、`emotion_candidates` 与 `emotion_states`、`emotion_state_versions` 分离时效输入、候选和已审核状态，`emotion_reviews` 保留审核。两域通过不同用途的 `social_evidence_sets` 和 `social_evidence_links` 引用相同权威 MemoryVersion、Evidence 与 Experience，域专属视图和失效账本供审阅。[006 迁移](../../aetheria_m0/migrations/006.sql)
+
+## M1.4 认知快照元数据
+
+SQLite v6 延用 `context_builds.metadata` 中的版本化 JSON。预览新增 `cognitive_manifest`，沿 `conversation_contexts` 与带作用域的回合绑定。只存接收方、用途、稳定来源、版本、裁剪、预算及 Hash，区块内容由既有领域记录负责。旧快照沿旧格式复验，未分配历史与角色作用域继续分开。[验证](../implementation/m14-cognitive-integration.md)

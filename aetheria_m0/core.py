@@ -12,6 +12,7 @@ import uuid
 
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
+from .cognitive import CognitiveContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
@@ -51,6 +52,10 @@ class Core:
         self.checkpoint = None
         self.deadline = None
         self.context = None
+        self.context_operation = None
+        self.preview = getattr(config, "cognitive_context_preview", False)
+        self.recipient = (ProviderRecipient.loopback(config.provider_port) if getattr(config, "adapter", None) == "dsh"
+                          else ProviderRecipient("mock", "", 0))
 
     async def supervise(self):
         factory = DSHAdapter if self.config.adapter == "dsh" else MockAdapter
@@ -66,11 +71,17 @@ class Core:
                 async with factory.open(self.config, session) as adapter:
                     self.backend = adapter
                     await self.reconcile(adapter, retired)
-                    scope = self.store.next_scope()
-                    if scope is None:
-                        scope = self.scope if self.store.conversations.active(self.scope) else LEGACY
-                    history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context,
-                                                     include_social=self.config.social_context)
+                    pending = self.store.next_input()
+                    scope = (pending[0] if pending else
+                             self.scope if self.store.conversations.active(self.scope) else LEGACY)
+                    self.context_operation = None
+                    if self.preview and pending and scope != LEGACY:
+                        snapshot = self.store.cognitive.build(CognitiveContextRequest(scope, pending[2], self.recipient))
+                        history, metadata = snapshot.document, snapshot.metadata
+                        self.context_operation = pending[1]
+                    else:
+                        history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context,
+                                                         include_social=self.config.social_context, recipient=self.recipient)
                     route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
                              if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
                     metadata.update(route=route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
@@ -122,7 +133,7 @@ class Core:
                 self.store.receipt(op, call["callId"], call.get("receipt", {}))
         if row["state"] == "unknown" and outcome.get("state") == "known":
             snapshot = self.store.context_for_turn(op)
-            if snapshot and not snapshot_live(self.store, *snapshot):
+            if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.recipient):
                 self.discard_context_turn(op)
             else:
                 self.settle(op, outcome, source="dsh_session_log")
@@ -134,8 +145,8 @@ class Core:
             while True:
                 self.wake.clear()
                 if self.active is None:
-                    pending = self.store.next_scope()
-                    if pending is not None and not self.can_dispatch(scope, pending, used):
+                    pending = self.store.next_input()
+                    if pending and not self.can_dispatch(scope, pending[0], used, pending[1]):
                         return True
                     if not self.store.conversations.active(scope):
                         return True
@@ -149,7 +160,7 @@ class Core:
                             raise ProtocolError("dsh_message_identity")
                         self.store.bound(op, message)
                         used = True
-                if self.active and not snapshot_live(self.store, scope, self.context):
+                if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.recipient):
                     self.discard_context_turn(self.active)
                     return True
                 if self.interrupt_target and self.interrupt_target == self.active:
@@ -166,7 +177,7 @@ class Core:
                     if not done:
                         raise TimeoutError
                     if event in done:
-                        if self.active and not snapshot_live(self.store, scope, self.context):
+                        if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.recipient):
                             self.discard_context_turn(self.active)
                             return True
                         await self.event(adapter, event.result())
@@ -178,11 +189,14 @@ class Core:
             event.cancel()
             await asyncio.gather(event, return_exceptions=True)
 
-    def can_dispatch(self, scope, pending, used):
+    def can_dispatch(self, scope, pending, used, operation=None):
         if pending != scope or (scope != LEGACY and used):
             return False
         if scope == LEGACY:
             return True
+        if self.preview:
+            return (self.context_operation == operation and "cognitive_manifest" in self.context
+                    and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.recipient))
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
         return (self.context.get("memory_suppression_epoch", 0) == self.store.memory.suppression_epoch(scope[:2])
@@ -195,7 +209,11 @@ class Core:
         # Do not admit a late native answer produced under a revoked projection.
         self.deltas = deque((delta for delta in self.deltas if delta["id"] != operation), maxlen=64)
         snapshot = self.store.context_for_turn(operation)
-        cause = "social_context_invalidated" if snapshot and self.store.persona.matches_snapshot(*snapshot) else "persona_context_invalidated"
+        if snapshot and (manifest := snapshot[1].get("cognitive_manifest")):
+            issues = self.store.cognitive.check(snapshot[0], manifest, self.recipient).issues
+            cause = "cognitive_context_invalidated:" + ",".join(sorted({issue.reason for issue in issues if issue.hard}))
+        else:
+            cause = "social_context_invalidated" if snapshot and self.store.persona.matches_snapshot(*snapshot) else "persona_context_invalidated"
         self.store.settle(operation, "failed", [], source="core", cause=cause)
 
     @staticmethod
@@ -376,7 +394,7 @@ class Core:
             deltas = [d for d in self.deltas if d["offset"] > after and d["id"] == op][:16]
             if deltas and scope != LEGACY:
                 snapshot = self.store.context_for_turn(op)
-                if snapshot and not snapshot_live(self.store, *snapshot):
+                if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.recipient):
                     deltas = []
             cursor = deltas[-1]["offset"] if len(deltas) == 16 else self.offset
             return {"generation": self.generation, "deltas": deltas, "state": row["turn_state"], "cursor": cursor,

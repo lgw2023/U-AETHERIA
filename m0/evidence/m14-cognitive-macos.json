@@ -1,0 +1,31 @@
+{
+  "current_user_input_independent": true,
+  "default_mode_extra_blocks": false,
+  "forget_cold_core": [
+    "unknown",
+    "failed"
+  ],
+  "history_retained": true,
+  "manifest_blocks": [
+    "conversation",
+    "emotion",
+    "identity",
+    "identity_profile",
+    "memory",
+    "persona",
+    "policy",
+    "relationship"
+  ],
+  "memory_correction_rebuilt": true,
+  "memory_forget_live": "failed",
+  "native_cold_witness": "completed",
+  "relationship_correction_live": "failed",
+  "restarts": [
+    "dsh",
+    "core",
+    "host"
+  ],
+  "same_name_and_conversation_isolation": true,
+  "schema": 6,
+  "unconfigured_emotion_included": false
+}

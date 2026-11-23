@@ -79,3 +79,9 @@ Core 为有角色的回合记录人格版本。显式 `--persona-context` 把当
 关系纠正以已经提交的版本事件为依据。相同 Owner、Character、Subject Actor、Scope 和 Dimension 下，纠正前已接受的候选引用即失效。普通接受更新保留在途快照，更新后的状态随下一回合投影。纠正保留旧事件、候选和审核记录，历史审计仍按证据权限读取。
 
 Core 在消费实时帧、返回可见增量及接纳旧 DSH Session 的终态证据时复验起始快照。命中纠正失效的进行中回合或待恢复终态收敛为 `failed`，移出本机事件缓冲的旧增量并丢弃旧 DSH 助手回复。新 Context 用纠正后的投影，已提交历史保持可审计。[纠正回归](../implementation/m13-relationship-emotion.md#关系纠正与迟到回复)
+
+## M1.4 Cognitive Context Orchestrator
+
+显式 `--cognitive-context-preview` 为配置的合成 loopback DSH 路由绑定角色、当前对话、Actor、Owner Subject、权限代次、接收方和用途。Identity 与 Policy 必需，其余只读投影按完整单元预算和版本分配。当前输入由独立运行时消息承载。Memory 先过滤权限、角色和主体，再以输入的有限关键词匹配已审核 Fact/Summary。
+
+Manifest 记录实际选中的来源和版本、区块裁剪、预算和语义 Hash。派发、在途事件、终态及冷对账共享有原因和来源的复验。硬失效阻断迟到输出，普通版本或时间变化触发下一次派发重建。私有预览根据现有授权运行，生产优先级、Consent 流程和接收方披露仍按对应契约评审。[M1.4 验证](../implementation/m14-cognitive-integration.md)

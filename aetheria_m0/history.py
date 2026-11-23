@@ -48,12 +48,14 @@ def experience_refs(store, row, *, include_reply=True):
     """, (row["operation"],)) if source["kind"] in kinds]
 
 
-def snapshot_live(store, scope, metadata, *, dispatch=False):
+def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
+    if manifest := metadata.get("cognitive_manifest"):
+        return store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch)
     return (store.persona.matches_snapshot(scope, metadata)
             and store.social_projection.live(scope, metadata, dispatch=dispatch))
 
 
-def build(store, scope=LEGACY, *, include_persona=False, include_social=False):
+def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
@@ -88,7 +90,7 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False):
     result = []
     for candidate in candidates:
         snapshot = store.context_for_turn(candidate["operation"]) if scoped else None
-        include_reply = not snapshot or snapshot_live(store, *snapshot)
+        include_reply = not snapshot or snapshot_live(store, *snapshot, recipient=recipient)
         group = project(store, candidate, include_reply=include_reply)
         if scoped:
             group["experience_refs"] = experience_refs(store, candidate, include_reply=include_reply)
@@ -139,7 +141,7 @@ def scoped_history(store, scope):
         WHERE {eligible}
     """, (*scope, *TERMINAL)).fetchone()[0]
     candidates = store.db.execute(f"""
-        SELECT h.seq,h.operation,h.content,coalesce(t.state,'cancelled') AS state
+        SELECT h.seq,h.operation,h.content,q.id AS turn_id,coalesce(t.state,'cancelled') AS state
         FROM conversation_turns q JOIN conversation_history h ON h.operation=q.operation
         LEFT JOIN turns t ON t.operation=q.operation
         WHERE {eligible} AND h.kind='user'

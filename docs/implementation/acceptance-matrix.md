@@ -152,6 +152,18 @@
 
 [验证报告](m13-relationship-emotion.md)
 
+## M1.4 Cognitive Context 实测
+
+| 场景 | 验收证据 |
+| --- | --- |
+| 同名角色、两个对话、Owner 与 External Actor | 合成查询集、作用域单测、真实 DSH 收到的角色级投影和各自历史 |
+| 证据和权限复验 | 对精确 MemoryVersion、Persona 字段、关系候选、角色情绪、角色/对话生命周期及接收方绑定返回结构化原因 |
+| 纠正与遗忘后的在途和冷对账 | 暂停 Provider 后纠正信任，强杀 Core 后验证 DSH 持久回复被拒绝且没有重放 |
+| 预算与稳定 Hash | 基线和紧预算、完整单元、必需块溢出、检索词边界和原 SQLite 行数验证 |
+| 平台与兼容 | Linux Contracts、macOS DSH/Core/Host 强杀、既有独立投影和默认关闭回归，复用 v6 |
+
+[验证报告](m14-cognitive-integration.md)
+
 ## 数据库关系与幂等验收
 
 | ID | 场景 | 预期 | 证据 |

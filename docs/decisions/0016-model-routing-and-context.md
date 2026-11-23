@@ -59,6 +59,8 @@ M1.0 的角色回合使用按 Owner、Character 和 Conversation 建立的独立
 
 M1.1 提供独立、只读的 Memory Projection，以角色、对话、主体和权限验证有效版本，附带证据引用。默认会话预算与注入区块延续此前实现，已有遗忘来源在下一份会话投影排除。[M1.1 投影证据](../implementation/m11-memory-pipeline.md)
 
+M1.4 的显式本机预览复用 DSH `systemPrompt.context`。Core 先绑定用途、角色、Actor、对话和合成接收方，再按可替换的试验预算组合只读区块。Manifest 关联实际选中的证据和版本，派发与接收均按结构化失效原因复验。正式默认值继续由 OD-006 审议。[M1.4 验证](../implementation/m14-cognitive-integration.md)
+
 ## 更换模型、重试和故障
 
 模型切换默认从下一回合生效。正在执行的回合记录实际模型；工具执行不因 UI 选择变化自动重启。重试遵循 ADR-0003 幂等规则。结果未知的工具操作先查询状态。DSH 不可用时可读已提交角色状态，但不得绕过 DSH 伪造 Agent 回复。
