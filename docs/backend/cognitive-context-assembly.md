@@ -51,6 +51,7 @@ M1.1 的独立 Memory Projection 使用明确 Subject、有效权限版本和经
 以下变化必须使相关 Context/Session 失效或在下一回合重建：
 - PersonaVersion 更新；
 - Memory correction/forget/delete；
+- 已注入的 Relationship Candidate 被用户纠正；
 - Permission/Consent revoke 或 scope 变化；
 - Character archive/delete；
 - 当前 Actor 或 scope 变化；
@@ -70,3 +71,11 @@ M1.1 的独立 Memory Projection 使用明确 Subject、有效权限版本和经
 ## M1.2 本机 Persona Projection
 
 Core 为有角色的回合记录人格版本。显式 `--persona-context` 把当前获准角色字段加到原有 DSH Context 文档并计入同一预算，快照只在诊断中记录版本和 Hash。两个会话可读同一角色人格，历史和运行时作用域各自保持隔离。派发前检查版本，开始生成后用起始快照重查记忆有效性和权限。证据失效时，本机丢弃相关迟到答复，后续重建不再投影已失效快照下的助手输出。原权威历史保留。仍在生成且只发生普通人格版本变更时，原回合保留起始快照，下一回合读取新版本。[真实 DSH 实测](../implementation/m12-personality-growth.md#macos-真实-dsh)
+
+## M1.3 关系与情绪试验投影
+
+私有读接口分别返回角色、主体、作用域、版本、证据、可用性和权限代次。显式 `--social-context` 将角色私有 Owner 关系与角色自身有效情绪的最小标签放入现有估算预算。派发前重算可用内容；已经开始的回合按起始授权核对失效，不因自然衰减重跑。外部主体与单对话关系由本机 API 显式查询。正式组合与预算优先级留待 OD-006。[试验范围](../implementation/m13-relationship-emotion.md#证据与运行时)
+
+关系纠正以已经提交的版本事件为依据。相同 Owner、Character、Subject Actor、Scope 和 Dimension 下，纠正前已接受的候选引用即失效。普通接受更新保留在途快照，更新后的状态随下一回合投影。纠正保留旧事件、候选和审核记录，历史审计仍按证据权限读取。
+
+Core 在消费实时帧、返回可见增量及接纳旧 DSH Session 的终态证据时复验起始快照。命中纠正失效的进行中回合或待恢复终态收敛为 `failed`，移出本机事件缓冲的旧增量并丢弃旧 DSH 助手回复。新 Context 用纠正后的投影，已提交历史保持可审计。[纠正回归](../implementation/m13-relationship-emotion.md#关系纠正与迟到回复)

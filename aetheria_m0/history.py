@@ -48,15 +48,22 @@ def experience_refs(store, row, *, include_reply=True):
     """, (row["operation"],)) if source["kind"] in kinds]
 
 
-def build(store, scope=LEGACY, *, include_persona=False):
+def snapshot_live(store, scope, metadata, *, dispatch=False):
+    return (store.persona.matches_snapshot(scope, metadata)
+            and store.social_projection.live(scope, metadata, dispatch=dispatch))
+
+
+def build(store, scope=LEGACY, *, include_persona=False, include_social=False):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
     identity = store.conversations.identity_projection(scope) if scoped else {}
-    persona = None
+    persona, social, social_metadata = None, {}, {}
     if scoped:
         if include_persona:
             persona = store.persona.projection(scope, identity["permission_version"])
+        if include_social:
+            social, social_metadata = store.social_projection.build(scope)
         total, high, candidates = scoped_history(store, scope)
     else:
         total = store.db.execute("""
@@ -76,10 +83,12 @@ def build(store, scope=LEGACY, *, include_persona=False):
     overhead = FRAME_OVERHEAD + (len(encode(identity)) if scoped else 0)
     if persona and include_persona:
         overhead += len(encode({"persona": persona}))
+    if social:
+        overhead += len(encode({"social": social}))
     result = []
     for candidate in candidates:
         snapshot = store.context_for_turn(candidate["operation"]) if scoped else None
-        include_reply = not snapshot or store.persona.matches_snapshot(*snapshot)
+        include_reply = not snapshot or snapshot_live(store, *snapshot)
         group = project(store, candidate, include_reply=include_reply)
         if scoped:
             group["experience_refs"] = experience_refs(store, candidate, include_reply=include_reply)
@@ -96,11 +105,14 @@ def build(store, scope=LEGACY, *, include_persona=False):
         document["identity"] = identity
         if include_persona:
             document["persona"] = persona
-    metadata = {key: value for key, value in document.items() if key not in {"turns", "identity", "persona"}}
+        if social:
+            document["social"] = social
+    metadata = {key: value for key, value in document.items() if key not in {"turns", "identity", "persona", "social"}}
     if scoped:
         metadata.update(scope={key: value for key, value in identity.items()
                                if key not in {"display_name", "description", "language"}},
                         experience_refs=[ref for turn in result for ref in turn["experience_refs"]])
+        metadata.update(social_metadata)
         metadata["persona_version"] = persona["version"] if persona else store.persona.current(scope[:2])
         if include_persona:
             metadata["persona_hash"] = digest(persona)

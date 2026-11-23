@@ -1,0 +1,36 @@
+{
+  "core_has_social_consent_or_proactive_writes": false,
+  "expired_behavior_replayed": false,
+  "expired_during_host_stop": true,
+  "expired_emotion_in_context": false,
+  "forgotten_relationship_absent": true,
+  "ledgers_preserved": true,
+  "owner_external_and_same_name_isolation": true,
+  "prior_persona_memory_and_experience_intact": true,
+  "projection_default_off": true,
+  "relationship_correction": {
+    "cold_terminal_history": [
+      "unknown",
+      "failed"
+    ],
+    "live_terminal_history": [
+      "failed"
+    ],
+    "native_cold_terminal": "completed",
+    "native_requests": 1,
+    "old_assistant_and_deltas_visible": false,
+    "other_character_and_conversation_scope_preserved": true,
+    "remaining_dimensions": [
+      "familiarity",
+      "intimacy"
+    ]
+  },
+  "restarts": [
+    "dsh",
+    "core",
+    "host"
+  ],
+  "same_database_file": true,
+  "schema": 6,
+  "tool_privilege_escalation": false
+}

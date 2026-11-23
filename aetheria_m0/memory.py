@@ -109,6 +109,10 @@ class Memory:
 
     def propose(self, scope, permission, raw, claim):
         subject = self.subject(scope, claim.subject_kind) if claim.subject_kind in {"owner", "character"} else None
+        if claim.topic.startswith("relationship.external."):
+            # This closed assertion explicitly names an already confirmed, role-local Actor ID.
+            subject = claim.topic.rsplit(".", 1)[-1]
+            self.ensure_subject(scope, subject, "external")
         current = self.current_for(scope, subject, claim.memory_type, claim.topic) if subject else None
         if self.topic_suppressed(scope, subject, claim.topic):
             return None
@@ -331,6 +335,8 @@ class Memory:
         if row["subject_actor_id"] is not None and subject != row["subject_actor_id"]:
             raise Rejected("subject_unresolved")
         self.ensure_subject(scope, subject, row["subject_kind"])
+        if row["topic"].startswith("relationship.external.") and row["topic"].rsplit(".", 1)[-1] != subject:
+            raise Rejected("subject_unresolved")
         base = row["base_version"]
         if row["subject_actor_id"] is None:
             current = self.current_for(scope, subject, row["memory_type"], row["topic"])

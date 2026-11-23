@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> 当前工程范围为获准启动的 D7 M0.1 对话历史与重建。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> 当前工程范围为D7 [M1.3 Relationship & Emotion Foundation](m13-relationship-emotion.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -53,6 +53,14 @@ macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以�
 ### M1.2 Personality & Growth Engine
 
 本机验证角色级人格版本、有效证据驱动候选、人工审核、锁定、暂停和安全回滚。显式启用的 Persona 投影验证了真实 DSH 重建与失效；OD-001 和 OD-006 继续决定自动策略、优先级与正式发送。后续 M1.3 可从已验证的证据、权限和只读人格边界起步。[M1.2 实测](m12-personality-growth.md)
+
+### M1.3 Relationship & Emotion Foundation
+
+v6 支持对象和作用域隔离的关系事件、审核与纠正，以及角色自己的短期情绪和只读时间投影。macOS 真 DSH 验证试验投影、进程恢复、遗忘和停机过期。[M1.3 实测](m13-relationship-emotion.md)
+
+### M1.4 Cognitive Integration 准备
+
+复用独立只读投影组合角色上下文，验证用途、作用域、优先级与失效，正式策略依对应 OD 评审。
 
 ## M2：macOS 桌面表现与感知
 

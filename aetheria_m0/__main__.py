@@ -12,6 +12,7 @@ from . import core
 from .host import Host, SOCKET, secure_root
 from .memory_commands import COMMANDS as MEMORY_COMMANDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS
+from .social_commands import COMMANDS as SOCIAL_COMMANDS
 from .wire import FRAME, ProtocolError, receive, send
 
 TERMINAL = {"completed", "cancelled", "failed", "unknown"}
@@ -28,6 +29,8 @@ def parser():
         start.add_argument("--dsh", type=Path)
         start.add_argument("--provider-port", type=int)
         start.add_argument("--persona-context", action="store_true", help="opt in to local Persona projection")
+        start.add_argument("--social-context", action="store_true", help="opt in to local Relationship and Emotion test projection")
+        start.add_argument("--emotion-test-windows", action="store_true", help="enable the M1.3 emotion validation strategies")
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("status")
     commands.add_parser("stop")
@@ -63,7 +66,7 @@ def parser():
         if name == "conversation-history":
             domain.add_argument("--cursor", type=json.loads)
             domain.add_argument("--limit", type=int, default=20)
-    for method in sorted(MEMORY_COMMANDS | PERSONA_COMMANDS):
+    for method in sorted(MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS):
         local = commands.add_parser(method.replace("_", "-"))
         local.add_argument("character_id")
         local.add_argument("--params", type=json.loads, default={})
@@ -119,6 +122,10 @@ async def main(config):
                          "--provider-port", str(config.provider_port)])
         if config.persona_context:
             args.append("--persona-context")
+        if config.social_context:
+            args.append("--social-context")
+        if config.emotion_test_windows:
+            args.append("--emotion-test-windows")
         if config.fixture_faults:
             args.append("--fixture-faults")
         if config.command == "start":
@@ -134,7 +141,7 @@ async def main(config):
         fields["operation"] = config.operation or uuid.uuid4().hex
     elif config.command == "character-create":
         fields = {"profile": fields}
-    elif config.command.replace("-", "_") in MEMORY_COMMANDS | PERSONA_COMMANDS:
+    elif config.command.replace("-", "_") in MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS:
         params = config.params
         if not isinstance(params, dict) or params.keys() & {"method", "id", "character_id"}:
             raise ProtocolError("invalid_request")

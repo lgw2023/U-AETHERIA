@@ -55,3 +55,7 @@ Consent 记录参与者、purpose、scope、当前状态、版本和有效期；
 ## 8. 验收
 
 同事件重放不重复结算；跨 Actor/Character/scope 不串线；拒绝/沉默不扣关系；关系不授予权限/同意；用户纠正优先；无证据的维度保持未知；遗忘来源后相关关系候选重新评估。
+
+## M1.3 本机实现验证
+
+Core 以 Owner、Character、Subject Actor、Scope 为关系键，角色私有和单一对话各自版本化。Owner 与已确认的 External Actor 使用独立关系，显式用途授权绑定精确 MemoryVersion。待审候选、审核、来源消费、关系版本和事件分开保存。纠正用新版本清除对应维度，历史依现行证据权限审阅。已结算的原事件不能再次作用于同一关系及维度。Prototype 使用三个 Proposed 无量表标签，每项至少两次明确经历。[端到端报告](../implementation/m13-relationship-emotion.md)

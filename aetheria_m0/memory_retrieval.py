@@ -137,13 +137,13 @@ class MemoryProjection:
         self.conversations = conversations
         self.retrieval = retrieval
 
-    def approved(self, scope, permission_version, subject, memory_id, version):
+    def approved(self, scope, permission_version, subject, memory_id, version, *, timestamp=None):
         """Exact role-level version for another local cognitive use. The caller grants that use."""
         actual, permission = self.retrieval.memory.access(scope[1])
         if actual != scope or permission != permission_version:
             raise Rejected("evidence_unavailable")
         rows = self.retrieval.query(scope, permission, subject, None, "", "active", VISIBILITY, None, None,
-                                    now_ms(), None, 1, True, exact=(memory_id, version))
+                                    now_ms() if timestamp is None else timestamp, None, 1, True, exact=(memory_id, version))
         if not rows or rows[0]["memory_type"] not in ("fact", "summary"):
             raise Rejected("evidence_unavailable")
         return dict(rows[0])

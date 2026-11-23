@@ -134,3 +134,18 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 分页每页 1–12 条。控制动作包括角色字段 `edit`、候选 `accept` / `reject` / `edit_candidate`、字段 `lock`、角色 `pause` 和版本 `rollback`。候选操作同时需要 `candidate_id`、`expected_candidate_version`。编辑值为 `{value,scene}`，手动编辑可以用空值清除字段。锁定用 `field_id` 和 `locked`，暂停用 `paused`，回滚用 `target_version`。同作用域审核键重试须携带相同请求；改动请求内容返回 `id_conflict`。他角色候选不可见；过时、失效、只读或已锁定分别由 `version_conflict`、`evidence_unavailable`、`field_read_only`、`field_locked` 表达。
 
 公开命令、移动端授权、版本冲突及游标规范仍按接口矩阵评审。[接口矩阵](../api/operation-idempotency-pagination-matrix.md#9-m12-本机人格操作)
+
+## M1.3 本机关系与情绪命令
+
+私有 socket 以 `character_id` 和本机 Owner 定界。两域评估接收 `subject_actor_id`、`memory_id`、`memory_version`、`permission_version`、`expected_version` 与 `allow: true`。初始 head 为 0。
+
+| 方法 | 额外参数与回执 |
+| --- | --- |
+| `relationship_evaluate` | `dimension`、可选 `scope_id`，返回候选和状态 |
+| `relationship_get` / `relationship_events` | `subject_actor_id`、可选 `scope_id`，详情可带 `version`，事件页按版本 `after` |
+| `emotion_evaluate` | 角色主体、显式测试 `policy` 与 `ttl_ms`，返回候选或到期状态 |
+| `emotion_get` | 可选角色 `subject_actor_id`，返回当前投影 |
+| 两域 `*_inspect` / `*_candidates` / `*_audit` | 详情用 `candidate_id`，候选游标为 ID，审核游标为序号 |
+| 两域 `*_review` | `request_key`、`change.action`、`change.expected_version`；接受和拒绝需要 `candidate_id`。关系纠正需要 `subject_actor_id`、`scope_id` 和 `dimension` |
+
+关系范围默认为 `character_private`，也可指定当前角色的活跃对话 ID。页长度为 1–12。相同审核键及内容重试沿用回执，内容变化返回 `id_conflict`。过时、失效、到期分别由 `version_conflict`、`evidence_unavailable`、`expired` 表达。纠正过的关系候选在详情中报告 `corrected`，原审核记录保留。`--emotion-test-windows` 加载试验策略，启动时未启用的策略不能用于评估或接受候选。UTC 时间戳及 TTL 以毫秒计。公开映射待 OD-021。
