@@ -144,5 +144,41 @@
     "inside_work_area": true,
     "transparent": true,
     "core_confirmed": true
+  },
+  "m21_residency_rerun": {
+    "web": {
+      "elapsed_seconds": 7200.15,
+      "process_exit": 0,
+      "samples": 240,
+      "hide_cycles": [
+        {
+          "hidden_seconds": 361.0,
+          "restored_generation": 11
+        },
+        {
+          "hidden_seconds": 359.99,
+          "restored_generation": null
+        }
+      ],
+      "full_residency_assertions_passed": false,
+      "assertion_error": "no new visible generation in the scheduled restore interval"
+    },
+    "metal": {
+      "elapsed_seconds": 7200.14,
+      "process_exit": 0,
+      "samples": 240,
+      "hide_cycles": [
+        {
+          "hidden_seconds": 360.98,
+          "restored_generation": 5
+        },
+        {
+          "hidden_seconds": 331.0,
+          "restored_generation": null
+        }
+      ],
+      "full_residency_assertions_passed": false,
+      "assertion_error": "no new visible generation in the scheduled restore interval"
+    }
   }
 }
