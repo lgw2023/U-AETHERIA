@@ -31,7 +31,7 @@ OD-007、OD-008、OD-027、OD-031、OD-033、OD-034 仍开放。试验中的采�
 
 在独立 LaunchServices 应用中，AX 信任和屏幕录制预检均为 false。Quartz 仍能取得指定合成窗口的编号、边界与所有者 PID，未返回标题。桌宠一侧使用 AX 的逐属性接口；获得产品授权后，窗口身份仍须命中用户规则。[系统能力对照](../../spikes/perception/evidence/window-apis.json)
 
-在 186 × 248 逻辑点的 Hiyori 上每段采样 20 次。四项采集并行时，Web 可见段的 Helper 合计 RSS 中位数为 43.87 MiB，Core 为 0.7% 单核 CPU；Metal 分别为 43.75 MiB 和 0.85%。Helper 的 CPU 在此采样精度下中位数为 0%。Web 可见段 Renderer 加 WebKit 服务的 CPU 从关闭感知的 39.1% 到开启的 39.55%，对应 Core 为 0.1% 到 0.7%。开启后的 Metal 可见段为 9.0%。M2.1 两小时基线为 Web 36.1% 和 Metal 8.6%。两次运行包含系统并行负载，差值用于描述该次样本。每个后端隐藏后测量了 Renderer、Helper 和 Core，随后强杀 Renderer 并核对其余进程。[同机分段测量](../../spikes/perception/evidence/pet-costs.json)
+在 186 × 248 逻辑点的 Hiyori 上每段采样 20 次。四项采集并行时，Web 可见段的 Helper 合计 RSS 中位数为 43.87 MiB，Core 为 0.7% 单核 CPU；Metal 分别为 43.75 MiB 和 0.85%。Helper 的 CPU 在此采样精度下中位数为 0%。Web 可见段 Renderer 加 WebKit 服务的 CPU 从关闭感知的 39.1% 到开启的 39.55%，对应 Core 为 0.1% 到 0.7%。Metal 可见段的 Renderer 从关闭感知的 8.1% 到开启的 9.0%，对应 Core 从 0% 到 0.85%。两后端关闭时的 Helper 数和观察频率均为零；开启时的可见段分别为每秒 0.325 和 0.278 条。M2.1 两小时基线为 Web 36.1% 和 Metal 8.6%。两次运行包含系统并行负载，差值用于描述该次样本。每个后端隐藏后测量了 Renderer、Helper 和 Core，随后强杀 Renderer 并核对其余进程。[同机分段测量](../../spikes/perception/evidence/pet-costs.json)
 
 M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模拟器的 Web/Metal 路径已重跑。M2.1 首帧、设置和进程监督通过。M2.1 虚拟扩展屏、再次驻留、M2.2 的真实会话切换与跨睡眠验证独立记录。[回归摘要](../../spikes/perception/evidence/baseline.json)
 
@@ -44,7 +44,7 @@ M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模�
 | 1～5 初始关闭及分类授权 | 新安装实际运行时没有 Helper。合成夹具分别检查 App、Idle、元数据和标题的独立 grant 与不同 payload，Idle 的独立授权路径不查看前台应用。 |
 | 6 系统权限拒绝 | 独立原生客户端的 AX / Screen Recording 预检均拒绝。产品 Helper 的 AX 路径显式返回 permission_denied；授权未知窗口时实测返回敏感抑制。 |
 | 7～10 暂停、版本、迟到、Core 恢复 | 真实设置暂停后缓存与 Helper 均归零。Core 在途回调检查类别、grant 版本、租约及有效期。睡眠与用户会话退出前台会封存原租约，合成时钟验证携带新时间戳的迟到帧同样被丢弃。竞争提交只成功一次。原地 v6→v7 故障回滚和 Core 实际强杀恢复分别测试。 |
-| 11 撤权后重启 | 合成私有管道端到端验证撤权后强杀 Core，重连仍无采集进程。 |
+| 11 撤权后重启 | 在原生设置撤销全部后，前台和空闲授权升至 v4、元数据和标题升至 v5。重新启动 Host，再强杀 Core，逐类版本均保持一致，采集进程和缓存均为零。私有管道合成回归覆盖同一路径。 |
 | 12～14 像素、原始输入和私密文本 | Native Helper 使用指定 AX 属性、NSWorkspace 和 Quartz 空闲时间。只读窗口编号的 TCC 对照位于独立夹具。密码字段值、文档内容及原始输入没有采集入口。 |
 | 15～17 排除、未知与诊断 | Core 与原生 Helper 分别校验敏感规则；临时样本只在设置界面展示。跨范围、额外字段、控制字符或路径在对应验证中被拒绝。实测记录只含类别、状态、夹具匹配结果、计时和资源值。 |
 | 18～20 外发、记忆与主动投递 | 实机手动聊天前，loopback 合成 Provider 接收请求为 0。合成测试验证观察前后认知上下文相同、业务表无候选或操作，SQLite 转储中无观察标记。工程中没有感知到 Delivery 的调用入口。 |

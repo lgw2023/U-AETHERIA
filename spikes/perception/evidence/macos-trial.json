@@ -115,5 +115,32 @@
         2
       ]
     }
+  },
+  "revoked": {
+    "cached": 0,
+    "versions": {
+      "frontmost_app": [
+        "revoked",
+        4
+      ],
+      "idle_state": [
+        "revoked",
+        4
+      ],
+      "window_metadata": [
+        "revoked",
+        5
+      ],
+      "window_title": [
+        "revoked",
+        5
+      ]
+    }
+  },
+  "revoked_host_and_core_restart": {
+    "same_grant_versions": true,
+    "core_replaced": true,
+    "helpers": 0,
+    "cached": 0
   }
 }

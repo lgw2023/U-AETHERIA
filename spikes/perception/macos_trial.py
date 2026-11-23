@@ -233,6 +233,36 @@ def publish(path, data):
     tmp.replace(path)
 
 
+async def verify_revoked_restart(args, port, versions):
+    if not any(state == "revoked" for state, _ in versions.values()) or any(
+        state not in ("off", "revoked") for state, _ in versions.values()
+    ):
+        raise RuntimeError("requires prior revocation from native Settings")
+    async with test_host(args, port) as host:
+
+        async def verify():
+            snapshot = await measure(host)
+            status = await request(args.state, "status")
+            if (
+                snapshot["versions"] != versions
+                or snapshot["recent"]
+                or status["perception_helper_pids"]
+            ):
+                raise RuntimeError("revoked state changed after restart")
+            return status["core_pid"]
+
+        original = await verify()
+        os.kill(original, signal.SIGKILL)
+        await ready(args.state, lambda s: s["core_pid"] != original)
+        replacement = await verify()
+        return {
+            "same_grant_versions": True,
+            "core_replaced": replacement != original,
+            "helpers": 0,
+            "cached": 0,
+        }
+
+
 async def trial(args):
     if sys.platform != "darwin":
         raise SystemExit("macOS GUI session required")
@@ -350,6 +380,10 @@ async def trial(args):
                 "revoked",
                 {"cached": len(final["recent"]), "versions": final["versions"]},
             )
+        record(
+            "revoked_host_and_core_restart",
+            await verify_revoked_restart(args, port, final["versions"]),
+        )
 
 
 if __name__ == "__main__":
