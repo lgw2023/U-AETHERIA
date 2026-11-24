@@ -51,3 +51,7 @@ M1.1 用 [004.sql](../../aetheria_m0/migrations/004.sql) 原地升级至 v4。Me
 7. 同一来源事件的同一效果只能提交一次；同 ID 不同 payload 必须记录冲突。
 8. iPhone cursor 只有在本地缓存事务提交后才能前进。
 9. 索引和缓存可重建；原始有效记录是权威。
+
+## M2.3 屏幕理解数据库草案
+
+[Screen Understanding Schema Draft](screen-understanding-schema-draft.sql) 仅用于评审 purpose-scoped authorization、capture request 和 artifact metadata。它不是编号 migration。M2.2 v7 的 L1 grant 结构不得在未批准 v8 迁移前被悄悄扩展；原图字节和本机文件路径不进入数据库。

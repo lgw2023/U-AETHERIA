@@ -99,3 +99,11 @@ macOS 签名/公证；iOS TestFlight/App Store；Apache 许可证与 SBOM；贡�
 ### M2.2 macOS Perception L1
 
 Core 管理逐类采集授权，Host 监督 Native Helper。桌宠与设置可查看本机状态、暂停和撤权。有效授权跨睡眠、快速用户切换、未知应用抑制及主屏两小时驻留已通过实机验证。M2.3 的屏幕理解另行评审。[实现与验证](m22-macos-perception.md)
+
+### M2.3 Screen Understanding（设计与授权评审）
+
+M2.3 先完成单次屏幕理解的产品边界、系统 picker / ScreenCaptureKit Spike、purpose-scoped 授权、Vision Provider 路由、临时 artifact 生命周期、IPC/DB 草案和验收契约。首期建议单窗口单帧优先，显示器模式须先通过敏感应用排除验证；原图默认不持久化，Provider 每次明确确认，Memory/Proactive 不自动启用。OD-007、OD-027、OD-031、OD-033、OD-034 保持 Open。设计评审 PR 不包含运行时代码；Founder 批准并完成技术 Spike 后再开实现 PR。[M2.3 设计评审](m23-screen-understanding-design.md)
+
+### M2.4 Avatar / Perception Presentation Integration（候选）
+
+在 M2.3 屏幕理解与 M2.2 L1 的权限、scope 和数据生命周期稳定后，再评审如何把获准的 Observation 摘要映射到角色表现意图。不得直接把截图、窗口标题或未经授权的推断交给 Avatar；角色动作/表情与 Core 语义状态、用户偏好和当前 turn generation 仍需独立仲裁。
