@@ -272,7 +272,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 [_avatar isEqual:@"ready"] && ![_preferences[@"still"] boolValue] && _surface.web != nil;
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
-    [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:[self motionAllowed]];
+    [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
     NSArray *outfits = config[@"model_order"];
     if (_surface.web && outfits.count) {
         NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:@"衣装" action:nil keyEquivalent:@""];
