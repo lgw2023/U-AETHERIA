@@ -59,3 +59,9 @@ No provider names, endpoint regions, retention promises or training terms are ha
 ## M2.2 本机 L1 预览
 
 The M2.2 preview registers local_core as the sole observation recipient for local_capture. The synthetic loopback chat endpoint receives only the independent dialogue input. Provider processing, memory extraction, proactive use and local observation storage require separate future decisions. [M2.2 report](../implementation/m22-macos-perception.md)
+
+## M2.3 Vision Provider 处理要求（Proposed）
+
+Vision Provider 是独立 service_category / purpose，不因现有 LLM/DSH 配置或 API key 自动启用。每次屏幕图像发送前，必须登记并披露 provider_id、legal/provider_name、endpoint_host、region（未知则明确 unknown）、model/route version、data_categories（原图或裁剪图、用户问题、必要元数据）、purpose、retention_terms、training_terms、subprocessors 和 user_control。
+
+provider_processing grant 必须绑定本次 capture_id 与具体 recipient/route。Provider、endpoint、region、model 或数据类别变化时，旧 grant 不再适用。当前没有已批准的 Vision Provider 或图像路由；不在本文件中预填供应商、地区或保留承诺。M2.3 技术 Spike 需验证当前 DSH SDK 的图像能力；未验证前使用独立 VisionAdapter 作为候选边界。
