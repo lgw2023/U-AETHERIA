@@ -199,6 +199,7 @@ scenario("CSS scales foot anchor safe area and backgrounds stay consistent", asy
 });
 
 scenario("manual stop persists across controls and a single motion finishes", async page => {
+  await importImage(page);
   await page.locator("#loopMotion").check();
   await page.locator('button[data-motion="walk"]').click();
   await page.locator("#playMotion").click();
@@ -218,6 +219,7 @@ scenario("manual stop persists across controls and a single motion finishes", as
 });
 
 scenario("system reduced motion and visibility preserve an explicit stop", async page => {
+  await importImage(page);
   await page.locator("#loopMotion").check();
   await page.locator("#playMotion").click();
   await expectPlaying(page, true);
