@@ -126,11 +126,13 @@ MOD-13、MOD-16、MOD-18 的本机窗口、独立表现进程和 Core 回执已�
 | Contract | Current state | Freeze blocker |
 |---|---|---|
 | PER-002 product scope | Design baseline merged / In Review | Founder 批准目标模式、单帧范围、外发/保存用途 |
-| ScreenCaptureKit | Proposed | 支持目标和最终候选签名身份需实机验证 picker、TCC、单帧、签名身份和敏感排除 |
+| ScreenCaptureKit | Proposed / Inconclusive；本机验证自有合成窗单帧 | picker 选择/取消及最终身份 TCC、目标 OS 和显示器像素排除 |
 | Permission taxonomy | Proposed | OD-007 / OD-027 的用途、recipient、TTL 与撤权语义 |
-| Vision Provider | Unconfigured | OD-031：真实 endpoint、model、region、terms 和图像能力 |
-| Capture IPC / Event | Candidate only | OD-023 / OD-024：schema、身份、payload transport、幂等和取消 |
+| Vision Provider | Unconfigured；锁定 DSH mock 验证了附件持久化与不同路由的图像行为 | OD-031：独立易失路由和真实 endpoint、model、region、terms |
+| Capture IPC / Event | Candidate only；合成 XPC/FD/短期句柄已实测 | OD-023 / OD-024：schema、身份、payload transport、幂等和取消 |
 | Screen capture DB | Draft SQL only | v7→v8 迁移、backfill、rollback、artifact cleanup 与备份验证 |
 | Implementation | Not started | 上述 Approved / Validated / Frozen 门禁完成前不得宣称实现 |
 
 PR merge 或 CI 通过不代表 M2.3 已批准、验证、冻结或实现。
+
+[Spike A–D 分项证据](m23-screen-understanding-spike-2026-11-24.md) 及剩余技术门槛。

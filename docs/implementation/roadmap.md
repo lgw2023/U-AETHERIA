@@ -106,7 +106,7 @@ Core 管理逐类采集授权，Host 监督 Native Helper。桌宠与设置可�
 
 ### M2.3 Screen Understanding（设计与授权评审）
 
-PR #34 已合并单次屏幕理解的设计基线，包括用途授权、Vision Provider 候选路由、临时 artifact 生命周期和 IPC/DB 草案。系统 picker、ScreenCaptureKit 与各边界的技术验证继续以合成夹具推进。首期建议单窗口单帧优先，显示器模式须先通过敏感应用排除验证；原图默认不持久化，Provider 每次明确确认，Memory/Proactive 不自动启用。OD-007、OD-027、OD-031、OD-033、OD-034 保持 Open。设计评审 PR 不包含运行时代码；Founder 批准并完成技术 Spike 后再开实现 PR。[M2.3 设计评审](m23-screen-understanding-design.md)
+PR #34 已合并单次屏幕理解的设计基线，包括用途授权、Vision Provider 候选路由、临时 artifact 生命周期和 IPC/DB 草案。系统 picker、ScreenCaptureKit 与各边界的技术验证继续以合成夹具推进。首期建议单窗口单帧优先，显示器模式须先通过敏感应用排除验证；原图默认不持久化，Provider 每次明确确认，Memory/Proactive 不自动启用。OD-007、OD-027、OD-031、OD-033、OD-034 保持 Open。设计评审 PR 不包含运行时代码；Founder 批准并完成技术 Spike 后再开实现 PR。[M2.3 设计评审](m23-screen-understanding-design.md) · [Spike A–D 证据与未决项](m23-screen-understanding-spike-2026-11-24.md)
 
 ### M2.4 Avatar / Perception Presentation Integration（候选）
 

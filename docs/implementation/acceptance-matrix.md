@@ -326,6 +326,8 @@ M2.2 实机已核对单独授权的合成窗口标题、8 秒空闲阈值和撤�
 
 ## M2.3 Screen Understanding（生产验收 Planned）
 
+[Spike A–D](m23-screen-understanding-spike-2026-11-24.md) 已取得合成窗口、传输、清理和 DSH 路由的分项证据。系统 picker/TCC、显示器过滤和最终平台矩阵仍待验证。
+
 | ID | 场景 | 预期 | 证据 |
 |---|---|---|---|
 | SCR-01 | 新安装 / 无用户动作 | 无 ScreenCapture Helper、capture request 和图像 | Process + Core trace |

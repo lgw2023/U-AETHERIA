@@ -66,6 +66,6 @@
 | 5 | MEM-002 | [M1.1](../implementation/m11-memory-pipeline.md) 局部失效及逻辑遗忘 | 持久删除传播、保留/备份水位，MEM-02/03，OD-025/027 |
 | 6 | AVA-001 | [M2.0/M2.1](../implementation/m21-macos-pet-window.md) Renderer、回执与驻留；[工坊](avatar-workshop-macos-regression-2026-11-24.md) 本机动作 | 资源发行及支持矩阵，AV-01..05、AV-23，OD-010..015 |
 | 7 | PER-001 | [M2.2](../implementation/m22-macos-perception.md) 主屏 L1 与撤权 | 最终身份、策略和虚拟扩展屏，PRC-01/02，OD-007/033 |
-| 8 | PER-002 | [M2.3](../implementation/m23-screen-understanding-design.md) 合并设计 | 技术 Spike、用途、目标过滤、Provider 和清理，SCR-01..17，OD-007/023/024/027/031/033/034 |
+| 8 | PER-002 | [M2.3](../implementation/m23-screen-understanding-design.md) 合并设计及 [Spike 分项证据](../implementation/m23-screen-understanding-spike-2026-11-24.md) | 技术 Spike、用途、目标过滤、Provider 和清理，SCR-01..17，OD-007/023/024/027/031/033/034 |
 | 9 | DEV-001 | 配对、撤销、游标与缓存为规格 | 独立配对和加密缓存 Spike，DEV-01/02，OD-026/028/029 |
 | 10 | PRO-001 | 调度与交付为规格，已有 L1 输入边界 | 评审默认节律，验证 DND、去重、重验和回执，PRO-01..04，OD-007/009 |

@@ -49,11 +49,11 @@ local_capture grant 只允许一次捕获及必要的易失性预处理（解码
 候选 API：
 
 1. **SCContentSharingPicker**：使用系统提供的 picker，让用户选择窗口或显示器；不自建可任意扩张范围的桌面选择器。
-2. **SCContentSharingPickerConfiguration**：限制允许的选择模式，配置 excludedBundleIDs / excludedWindowIDs（它们用于 picker 选择排除），设置 allowsChangingSelectedContent=false，并显式设置 showsMicrophoneControl=false、showsCameraControl=false。
+2. **SCContentSharingPickerConfiguration**：限制允许的选择模式，配置 excludedBundleIDs / excludedWindowIDs（它们用于 picker 选择排除），设置 allowsChangingSelectedContent=false。当前公开 SDK 没有 picker 麦克风/摄像头开关，音频及麦克风输出由采集配置关闭，采集链路不使用摄像头。
 3. **SCContentSharingPickerObserver**：通过共享系统 picker 的 present() 展示无活动选择的 picker；didUpdateWith 回调返回 SCContentFilter（stream 参数可能为 nil），didCancelFor 处理用户取消。picker exclusions 只限制可选项，不替代最终目标校验。
 4. **SCShareableContent / SCContentFilter**：取得可共享对象并把采集限制到所选目标；显示器模式必须另用 SCContentFilter(display:excludingApplications:exceptingWindows:) 从实际输出中排除敏感应用窗口，不能把 picker exclusions 误当作显示器内容过滤。只读取验证目标所必需的元数据，不顺便收集窗口标题。
 5. **SCScreenshotManager.captureImage**：将 picker 返回并二次校验的 SCContentFilter 与 SCStreamConfiguration 交给 captureImage，一次取得 CGImage。此 API 接收 filter/config，不要求本项目启动 SCStream 或添加 SCRecordingOutput；本项目是否能在目标 macOS 版本上以 picker 的 nil-stream 回调直接执行单帧捕获，仍列为 Spike A 必测项。
-6. **SCStreamConfiguration**：显式关闭 capturesAudio 和 captureMicrophone；picker 也不展示麦克风/摄像头控制。
+6. **SCStreamConfiguration**：显式关闭 capturesAudio 和 captureMicrophone；摄像头不进入该链路。
 
 Apple 官方资料：
 - [ScreenCaptureKit framework](https://developer.apple.com/documentation/screencapturekit)
@@ -184,3 +184,5 @@ OD-034：审计元数据、图像是否进入诊断、崩溃转储与本地日�
 OD-023 / OD-024：内部 IPC/Command/Event schema、图像传输与进程身份。
 
 **本设计 PR 不关闭上述 OD，不冻结 API/DB/IPC，不实现采集代码。** Founder 批准产品边界、授权矩阵和 Provider 路由，并取得必要 Spike 证据后，才进入 M2.3 实现 PR。
+
+本机合成窗口、传输及 DSH 附件的分项结果见 [2026-11-24 技术 Spike](m23-screen-understanding-spike-2026-11-24.md)。用户 picker、实际目标 OS 与屏幕过滤仍需验收。
