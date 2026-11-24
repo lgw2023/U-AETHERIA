@@ -1,0 +1,113 @@
+{
+  "kind": "session",
+  "rows": [
+    {
+      "wall_ms": 1795484083529,
+      "state": {
+        "frontmost_app": "sensitive_context_suppressed",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4
+      },
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795484086349,
+      "state": {
+        "frontmost_app": "active",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4
+      },
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795484173935,
+      "state": {
+        "frontmost_app": "suspended",
+        "idle_state": "suspended",
+        "window_metadata": "suspended",
+        "window_title": "suspended"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4
+      },
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795484174528,
+      "state": {
+        "frontmost_app": "suspended",
+        "idle_state": "suspended",
+        "window_metadata": "suspended",
+        "window_title": "suspended"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4,
+        "session_resigned": 4
+      },
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795484235118,
+      "state": {
+        "frontmost_app": "suspended",
+        "idle_state": "suspended",
+        "window_metadata": "suspended",
+        "window_title": "suspended"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4,
+        "session_resigned": 4,
+        "session_activated": 4
+      },
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795484236443,
+      "state": {
+        "frontmost_app": "starting",
+        "idle_state": "starting",
+        "window_metadata": "starting",
+        "window_title": "starting"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4,
+        "session_resigned": 4,
+        "session_activated": 4
+      },
+      "helpers": 3
+    },
+    {
+      "wall_ms": 1795484236803,
+      "state": {
+        "frontmost_app": "active",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4,
+        "session_resigned": 4,
+        "session_activated": 4
+      },
+      "helpers": 4
+    }
+  ],
+  "same_core": true,
+  "same_host": true,
+  "revalidated_helpers": 4
+}

@@ -33,7 +33,7 @@ OD-007、OD-008、OD-027、OD-031、OD-033、OD-034 仍开放。试验中的采�
 
 在 186 × 248 逻辑点的 Hiyori 上每段采样 20 次。四项采集并行时，Web 可见段的 Helper 合计 RSS 中位数为 43.87 MiB，Core 为 0.7% 单核 CPU；Metal 分别为 43.75 MiB 和 0.85%。Helper 的 CPU 在此采样精度下中位数为 0%。Web 可见段 Renderer 加 WebKit 服务的 CPU 从关闭感知的 39.1% 到开启的 39.55%，对应 Core 为 0.1% 到 0.7%。Metal 可见段的 Renderer 从关闭感知的 8.1% 到开启的 9.0%，对应 Core 从 0% 到 0.85%。两后端关闭时的 Helper 数和观察频率均为零；开启时的可见段分别为每秒 0.325 和 0.278 条。M2.1 两小时基线为 Web 36.1% 和 Metal 8.6%。两次运行包含系统并行负载，差值用于描述该次样本。每个后端隐藏后测量了 Renderer、Helper 和 Core，随后强杀 Renderer 并核对其余进程。[同机分段测量](../../spikes/perception/evidence/pet-costs.json)
 
-M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模拟器的 Web/Metal 路径已重跑。M2.1 首帧、设置和进程监督通过。按主显示器范围再次启动后，AppKit 报告单屏 1×、透明窗口 186 × 248 点，位于工作区内，Core 已确认首帧。一次虚拟扩展屏复跑等待第二个显示器超时。M2.1 虚拟扩展屏、再次驻留、M2.2 的真实会话切换与跨睡眠验证独立记录。[回归摘要](../../spikes/perception/evidence/baseline.json)
+M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模拟器的 Web/Metal 路径已重跑。M2.1 首帧、设置和进程监督通过。按主显示器范围再次启动后，AppKit 报告单屏 1×、透明窗口 186 × 248 点，位于工作区内，Core 已确认首帧。一次虚拟扩展屏复跑等待第二个显示器超时。主屏驻留和感知授权跨睡眠恢复分别取证。[回归摘要](../../spikes/perception/evidence/baseline.json)
 
 睡眠试验中 Core 共收到 4 次来自 Native Helper 的系统入睡通知。该次记录只保留回调总数。四项 30 分钟授权在机器睡眠期间到期。powerd 记录两个 Sleep 和后台 DarkWake，随后记录完整 Wake。最后一段内核睡眠为 933.428 秒。完整唤醒后 Core 显示四项均 expired，运行中的 Helper 为零。此样本覆盖授权在睡眠中自然到期的分支。[内核、powerd 与 Core 对账](../../spikes/perception/evidence/expired-wake.json)
 
@@ -58,12 +58,20 @@ M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模�
 
 在第二次 30 分钟授权有效期间，通过原生设置撤销全部。前台与空闲授权升至 v10，元数据与标题升至 v11。Core 拒绝重送的合成窗口原生回调，原因为 `invalid_grant`。撤权后采集进程和临时观察均为零。[撤权与迟到回调](../../spikes/perception/evidence/scoped-window.json)
 
-锁屏后四类采集均显示 suspended。用户解锁后，前台应用和空闲采集回到 active。本次切换前后，macOS 发出的 session_resigned 和 session_activated 数均为零。真实快速用户切换、授权仍有效时的睡眠恢复仍待单独验收。[本次锁屏和解锁](../../spikes/perception/evidence/lock-return.json)
+锁屏后四类采集均显示 suspended。用户解锁后，前台应用和空闲采集回到 active。本次切换前后，macOS 发出的 session_resigned 和 session_activated 数均为零。这次锁屏样本只用于验证桌面锁定期间的暂停。[本次锁屏和解锁](../../spikes/perception/evidence/lock-return.json)
 
-排除合成应用后，四类采集都进入抑制状态。实测发现原生「移除排除」按钮把移除标志序列化为数字 1。修复后，Core 对此字段严格校验 JSON 布尔类型。再次使用原生设置新增和移除该规则，两个操作均已提交，撤权状态和零 Helper 均保持。Core 合成回归验证移除排除规则后四类新租约均可接受样本，旧租约被拒。实机在有效授权下移除规则后的四类重新采集检查超时，独立的无 Bundle ID 应用实测也尚待复跑。[原生设置规则回归](../../spikes/perception/evidence/settings-rules.json)
+排除合成应用后，四类采集都进入抑制状态。实测发现原生「移除排除」按钮把移除标志序列化为数字 1。修复后，Core 对此字段严格校验 JSON 布尔类型。再次使用原生设置新增和移除该规则，两个操作均已提交，撤权状态和零 Helper 均保持。Core 合成回归验证移除排除规则后四类新租约均可接受样本，旧租约被拒。首次在有效授权下复测时，夹具未能持续保持前台，四类重新采集的联合断言超时。[原生设置规则回归](../../spikes/perception/evidence/settings-rules.json)
+
+11 月 24 日，在同一隔离安装的四项授权仍有效时，内核记录睡眠 **236.357 秒**。Core 收到四次 `will_sleep` 和四次 `did_wake`。四个 Helper 均更换 PID，Host、Core 保持原进程，四项授权版本与睡前一致。返回桌面后前台应用和空闲采集恢复；当前窗口未命中允许规则，元数据与标题均被抑制。[有效授权跨睡眠](../../spikes/perception/evidence/granted-wake.json)
+
+同日重跑窗口过滤。夹具先确认它自己的窗口位于前台，再读取 Core 汇总状态。添加排除项后，四类都报告 `app_excluded`。移除该项后，四个 Helper 更新，允许窗口的四类状态全部恢复为 `active`。将无 Bundle ID 的独立合成进程置于前台后，应用、元数据和标题均报告 `app_unknown`；无应用排除项时，已单独授权的空闲采集继续工作。原允许规则保留。[状态、抑制原因和授权版本](../../spikes/perception/evidence/filters-macos.json)
+
+同一轮授权中，操作者通过 macOS 快速用户切换进入另一个已有账户，再返回原账户。四项采集均进入 `suspended`。Core 分别记录四次 `session_resigned` 和四次 `session_activated`。返回后四个 Helper 全部更换，Host 和 Core 进程连续。前台与空闲采集恢复，窗口两项仍按当前允许规则过滤。记录仅包含原会话的状态与通知计数。[真实用户切换](../../spikes/perception/evidence/user-session-switch.json)
+
+随后在原安装的设置窗口撤销全部授权。前台与空闲为 v16，元数据与标题为 v17；SQLite 只读复核四项均为 `revoked`。结束时有 0 个采集 Helper、0 条临时观察，本轮 loopback Provider 收到 0 次请求。[最终撤权回执](../../spikes/perception/evidence/final-revocation.json)
 
 ### 桌宠驻留复跑与阶段结论
 
 M2.2 分支在主屏以 186 × 248 点窗口重新驻留。Web 连续计时 7,200.15 秒、Metal 7,200.14 秒，各取 240 个系统样本，两项任务退出码均为 0 并已卸载。第一次隐藏分别持续 361.00、360.98 秒，恢复后得到新首帧。第二次隐藏后都收到窗口恢复事件，截至退出均未得到新可见代次，结束前桌面处于锁定状态。严格的完整驻留判据在这次复跑中未通过。[本次复跑分项](../../spikes/perception/evidence/baseline.json) · [M2.1 已合并的完整验收](m21-macos-pet-window.md)
 
-前台应用、粗粒度空闲、受限窗口、撤权及旧回调拒收已有实机证据。快速用户切换、有效授权跨睡眠恢复、移除排除规则后四类采集的实机恢复，以及本次桌宠第二次恢复的可见首帧仍有验收缺口。M2.2 保持待验收，M2.3 屏幕理解另行评审。
+前台应用、粗粒度空闲、受限窗口、撤权及旧回调拒收已有实机证据。本次桌宠驻留的第二次可见首帧仍待复验。M2.2 保持待验收，M2.3 屏幕理解另行评审。

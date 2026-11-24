@@ -31,6 +31,25 @@
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
     char buffer[64];
     while (fgets(buffer, sizeof(buffer), stdin)) {
+      if (!strcmp(buffer, "foreground\n"))
+        dispatch_async(dispatch_get_main_queue(), ^{
+          NSDictionary *session =
+              CFBridgingRelease(CGSessionCopyCurrentDictionary());
+          BOOL available = [session[(__bridge NSString *)kCGSessionOnConsoleKey]
+                               boolValue] &&
+                           ![session[@"CGSSessionScreenIsLocked"] boolValue];
+          BOOL foreground =
+              NSWorkspace.sharedWorkspace.frontmostApplication
+                  .processIdentifier ==
+              NSRunningApplication.currentApplication.processIdentifier;
+          printf("{\"event\":\"foreground\",\"available\":%s,\"frontmost\":%s,"
+                 "\"bundle_known\":%s}\n",
+                 available ? "true" : "false", foreground ? "true" : "false",
+                 NSRunningApplication.currentApplication.bundleIdentifier.length
+                     ? "true"
+                     : "false");
+          fflush(stdout);
+        });
       if (!strcmp(buffer, "test-click\n"))
         dispatch_async(dispatch_get_main_queue(), ^{
           NSPoint point = [_window

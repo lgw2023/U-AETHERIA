@@ -32,11 +32,28 @@ async def fixture(binary):
         await wait_for(
             lambda: receive(proc.stdout), lambda r: r.get("event") == "ready", 10
         )
-        proc.stdin.write(b"activate\n")
-        await proc.stdin.drain()
         yield proc
     finally:
         await terminal(proc)
+
+
+async def foreground_status(proc, state, *, bundled):
+    # AX button presses and helper replacement can change which application is
+    # frontmost. Only count Core states while the test window owns the desktop.
+    proc.stdin.write(b"foreground\n")
+    await proc.stdin.drain()
+    receipt = await wait_for(
+        lambda: receive(proc.stdout), lambda r: r.get("event") == "foreground", 2
+    )
+    if not receipt["available"]:
+        raise RuntimeError("requires the unlocked originating login session")
+    if receipt["bundle_known"] != bundled:
+        raise RuntimeError("fixture application identity differs from trial")
+    if not receipt["frontmost"]:
+        proc.stdin.write(b"activate\n")
+        await proc.stdin.drain()
+        return None
+    return await request(state, "status")
 
 
 async def trial(state, output, *, settings_only=False):
@@ -130,26 +147,25 @@ async def trial(state, output, *, settings_only=False):
             async with fixture(binary) as known:
 
                 def allowed(s):
-                    return all(s["perception"][c] == "active" for c in CATEGORIES)
+                    return s and all(s["perception"][c] == "active" for c in CATEGORIES)
 
                 def suppressed(s):
-                    return all(
+                    return s and all(
                         s["perception"][c] == "sensitive_context_suppressed"
                         for c in CATEGORIES
                     )
 
-                await wait_for(lambda: request(state, "status"), allowed, 12)
+                async def current():
+                    return await foreground_status(known, state, bundled=True)
+
+                await wait_for(current, allowed, 12)
                 result["known_fixture_all_four_active"] = True
                 publish(output, result)
                 try:
                     await asyncio.to_thread(
                         subprocess.run, [driver, settings, "exclude"], check=True
                     )
-                    known.stdin.write(b"activate\n")
-                    await known.stdin.drain()
-                    excluded = await wait_for(
-                        lambda: request(state, "status"), suppressed, 12
-                    )
+                    excluded = await wait_for(current, suppressed, 12)
                     if not fixture_excluded():
                         raise RuntimeError("missing committed fixture exclusion")
                     result["excluded_fixture_states"] = excluded["perception"]
@@ -173,34 +189,36 @@ async def trial(state, output, *, settings_only=False):
                     ),
                     12,
                 )
-                known.stdin.write(b"activate\n")
-                await known.stdin.drain()
                 try:
-                    await wait_for(lambda: request(state, "status"), allowed, 12)
+                    restored = await wait_for(current, allowed, 12)
                 except TimeoutError:
                     result["after_removal_states"] = (await request(state, "status"))[
                         "perception"
                     ]
                     publish(output, result)
                     raise
+                result["after_removal_states"] = restored["perception"]
+                result["replaced_helpers"] = len(before)
+                publish(output, result)
             async with fixture(unknown) as proc:
-                identity = await wait_for(
-                    lambda: receive(proc.stdout),
-                    lambda f: f.get("event") == "activated",
-                    8,
-                )
-                if identity.get("bundle_known") is not False:
-                    raise RuntimeError("fixture is not an unknown application identity")
                 missing = await wait_for(
-                    lambda: request(state, "status"),
-                    lambda s: all(
-                        s["perception"][c] == "sensitive_context_suppressed"
-                        for c in ("frontmost_app", "window_metadata", "window_title")
+                    lambda: foreground_status(proc, state, bundled=False),
+                    lambda s: (
+                        s
+                        and s["perception"]["idle_state"] == "active"
+                        and all(
+                            s["perception"][c] == "sensitive_context_suppressed"
+                            for c in (
+                                "frontmost_app",
+                                "window_metadata",
+                                "window_title",
+                            )
+                        )
                     ),
                     10,
                 )
             result.update(
-                unbundled_frontmost_identity_known=identity["bundle_known"],
+                unbundled_frontmost_identity_known=False,
                 unknown_identity_states=missing["perception"],
             )
             publish(output, result)
