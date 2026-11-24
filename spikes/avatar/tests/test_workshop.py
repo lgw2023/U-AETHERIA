@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from workshop import CLIPS, INDEX, read_workshop
+from workshop import CLIPS, IDLE, INDEX, read_workshop
 
 
 class Workshop(unittest.TestCase):
