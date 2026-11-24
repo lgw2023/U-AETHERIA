@@ -40,7 +40,7 @@ macOS Screen Recording/TCC、系统选择器中的目标选择、U-AETHERIA 产�
 | memory_extraction | 从结果形成长期记忆候选 | 默认关闭，另行确认 |
 | proactive_use | 让观察结果参与主动行为 | M2.3 不开放 |
 
-local_capture grant 只允许一次捕获及必要的易失性预处理，不代表允许 Provider 处理、原图保存、摘要持久化、记忆提取或主动使用。Provider grant 必须绑定 provider_id、endpoint/region（可知时）、model/route version、数据类别、purpose、capture_id 和有效期。接收方、路由或数据类别变化时重新取得选择。
+local_capture grant 只允许一次捕获及必要的易失性预处理（解码、裁剪、缩放、编码和有效性检查）；这些步骤不做语义推理，也不另行保存。若未来增加本机语义推理，应新增并单独评审 purpose。local_capture 不代表允许 Provider 处理、原图保存、摘要持久化、记忆提取或主动使用。Provider grant 必须绑定 provider_id、endpoint/region（可知时）、model/route version、数据类别、purpose、capture_id 和有效期。接收方、路由或数据类别变化时重新取得选择。
 
 用户明确请求“看一下”并不代表授权将图像发送给某个模型。用户可以取消系统选择器，或只完成本机单帧预览而不外发。
 
