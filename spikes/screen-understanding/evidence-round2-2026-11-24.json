@@ -201,7 +201,35 @@
       "other": 0,
       "sha256": "c5af899c1ceced31f81690c048c1313350f264c03d7a6dd9a75f25c1bd049067"
     },
-    "display_capture_enabled": false
+    "display_capture_enabled": false,
+    "fixture_setup": {
+      "initial_frontmost_session_cancel_attempt": {
+        "time": "2026-11-24T17:16:37.817641+08:00",
+        "host_outcome": "fixture_identity_unavailable",
+        "helper_outcome": "fixture_identity_unavailable",
+        "picker_presented": false,
+        "capture_calls": 0
+      },
+      "dynamic_fixture_guest_diagnostic": {
+        "host_status": 100001,
+        "helper_status": 100001,
+        "reported_meaning": "UNIX Operation not permitted"
+      },
+      "static_fixture_code_diagnostic_in_sandbox": {
+        "host_status": -67028,
+        "helper_status": -67028,
+        "reported_meaning": "bundle format unrecognized, invalid, or unsuitable"
+      },
+      "launcher_verified_bundle_and_background_lookup": {
+        "time": "2026-11-24T17:24:49.842605+08:00",
+        "strict_fixture_signature_checks_exit": 0,
+        "host_launch_identity_matches": true,
+        "helper_launch_identity_matches": true,
+        "host_exact_window_records_off_console": 0,
+        "helper_exact_window_records_off_console": 0,
+        "capture_available_off_console": false
+      }
+    }
   },
   "tcc": {
     "status": "Inconclusive",

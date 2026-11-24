@@ -1,7 +1,6 @@
 #import <AppKit/AppKit.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <ScreenCaptureKit/ScreenCaptureKit.h>
-#import <Security/Security.h>
 #include <unistd.h>
 
 #define HOST_ID "org.uaetheria.spike.picker-host"
@@ -28,6 +27,8 @@ static inline void clearBytes(void *bytes, size_t length) {
 
 void report(NSDictionary *row);
 BOOL isolatedConsole(uid_t expected);
+BOOL signedInSession(uid_t expected);
+NSDictionary *fixtureIdentity(pid_t pid, CGWindowID window);
 NSDictionary *processIdentity(void);
 NSDictionary *consumeSyntheticPNG(const void *bytes, size_t length);
 

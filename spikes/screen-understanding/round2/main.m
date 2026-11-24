@@ -90,6 +90,14 @@ static void acceptPeer(xpc_connection_t peer) {
             return;
         }
         uid_t uid = (uid_t)xpc_dictionary_get_uint64(request, "uid");
+        if ([mode isEqualToString:@"fixture-check"] && signedInSession(uid)) {
+            pid_t pid = (pid_t)xpc_dictionary_get_uint64(request, "fixture_pid");
+            CGWindowID window = (CGWindowID)xpc_dictionary_get_uint64(request, "window_id");
+            NSMutableDictionary *row = [fixtureIdentity(pid, window) mutableCopy];
+            [row addEntriesFromDictionary:processIdentity()];
+            reply(client, request, row);
+            return;
+        }
         if (!isolatedConsole(uid)) {
             reply(client, request, @{@"outcome": @"isolated_console_required"});
             return;
@@ -244,6 +252,15 @@ static unsigned int number(NSString *value, unsigned int limit) {
     }
     NSString *mode = self.args[2];
     uid_t uid = number(self.args[3], UINT_MAX);
+    pid_t pid = self.args.count == 6 ? (pid_t)number(self.args[4], INT_MAX) : 0;
+    CGWindowID window = self.args.count == 6 ? number(self.args[5], UINT_MAX) : 0;
+    if ([mode isEqualToString:@"fixture-check"] && pid && window && signedInSession(uid)) {
+        if ([route isEqualToString:@"helper"])
+            [self send:mode uid:uid pid:pid window:window];
+        else
+            [self finish:fixtureIdentity(pid, window)];
+        return;
+    }
     if (!isolatedConsole(uid)) {
         [self finish:@{@"outcome": @"isolated_console_required"}];
         return;
@@ -264,8 +281,6 @@ static unsigned int number(NSString *value, unsigned int limit) {
         [self finish:row];
         return;
     }
-    pid_t pid = self.args.count == 6 ? (pid_t)number(self.args[4], INT_MAX) : 0;
-    CGWindowID window = self.args.count == 6 ? number(self.args[5], UINT_MAX) : 0;
     if (!pid || !window || ![@[@"select", @"cancel", @"reject", @"hold"] containsObject:mode]) {
         [self finish:@{@"outcome": @"fixture_metadata_required"}];
         return;

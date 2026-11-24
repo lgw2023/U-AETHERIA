@@ -33,7 +33,7 @@ PY
 }
 compile() {
   xcrun --sdk macosx clang -target "$(uname -m)-apple-macos15.7" -fobjc-arc -O2 -Wall -Wextra -Werror \
-    -framework AppKit -framework ScreenCaptureKit -framework Security "$@"
+    -framework AppKit -framework ScreenCaptureKit "$@"
 }
 sign() {
   codesign --force --sign "$identity" --entitlements "$output/sandbox.plist" "$1"
@@ -65,17 +65,15 @@ sign "$helper"
 sign "$host"
 host_req=$(requirement "$host")
 helper_req=$(requirement "$helper")
-fixture_req=$(requirement "$fixture")
 team_id=$(team "$host")
 test -n "$team_id" && test "$team_id" != 'not set'
 test "$team_id" = "$(team "$helper")" && test "$team_id" = "$(team "$fixture")" && test "$team_id" = "$(team "$decoy")"
 for target in "$host" "$helper" "$fixture" "$decoy"; do
   codesign -dvvv "$target" 2>&1 | grep -q '^Authority=Apple Development:'
 done
-test -n "$host_req" && test -n "$helper_req" && test -n "$fixture_req"
+test -n "$host_req" && test -n "$helper_req"
 set -- "-DSPIKE_HOST_REQUIREMENT=\"$(quote_c "$host_req")\"" \
-       "-DSPIKE_HELPER_REQUIREMENT=\"$(quote_c "$helper_req")\"" \
-       "-DSPIKE_FIXTURE_REQUIREMENT=\"$(quote_c "$fixture_req")\""
+       "-DSPIKE_HELPER_REQUIREMENT=\"$(quote_c "$helper_req")\""
 if [ "$runtime" = identity-only ]; then set -- "$@" -DSPIKE_IDENTITY_ONLY; fi
 compile "$@" "$here/main.m" "$here/picker.m" -o "$host/Contents/MacOS/PickerHost"
 compile "$@" -DSPIKE_HELPER "$here/main.m" "$here/picker.m" -o "$helper/Contents/MacOS/CaptureHelper"

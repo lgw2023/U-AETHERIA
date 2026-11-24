@@ -1,38 +1,66 @@
 #import "probe.h"
 
-BOOL isolatedConsole(uid_t expected) {
+static BOOL matchingSession(uid_t expected, BOOL requireConsole) {
 #ifdef SPIKE_IDENTITY_ONLY
     (void)expected;
+    (void)requireConsole;
     return NO;
 #else
     if (!expected || expected != geteuid())
         return NO;
     NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
-    return [session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue] &&
+    return (!requireConsole || [session[(__bridge NSString *)kCGSessionOnConsoleKey] boolValue]) &&
            [session[(__bridge NSString *)kCGSessionLoginDoneKey] boolValue] &&
            [session[(__bridge NSString *)kCGSessionUserIDKey] unsignedIntValue] == expected;
 #endif
 }
 
-static BOOL signedFixture(pid_t pid, CGWindowID window) {
-    NSDictionary *attributes = @{(__bridge NSString *)kSecGuestAttributePid: @(pid)};
-    SecCodeRef guest = NULL;
-    SecRequirementRef requirement = NULL;
-    OSStatus resolved = SecCodeCopyGuestWithAttributes(NULL, (__bridge CFDictionaryRef)attributes,
-                                                       kSecCSDefaultFlags, &guest);
-    OSStatus compiled = SecRequirementCreateWithString(CFSTR(SPIKE_FIXTURE_REQUIREMENT),
-                                                         kSecCSDefaultFlags, &requirement);
-    BOOL signedTarget = resolved == errSecSuccess && compiled == errSecSuccess &&
-                        SecCodeCheckValidity(guest, kSecCSDefaultFlags, requirement) == errSecSuccess;
-    if (guest) CFRelease(guest);
-    if (requirement) CFRelease(requirement);
-    if (!signedTarget)
-        return NO;
-    // Retrieve only the pinned fixture's window record and use only its numeric IDs.
-    NSArray *info = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, window));
+BOOL isolatedConsole(uid_t expected) {
+    return matchingSession(expected, YES);
+}
+
+BOOL signedInSession(uid_t expected) {
+    return matchingSession(expected, NO);
+}
+
+static NSURL *fixtureBundleURL(void) {
+    NSURL *host = NSBundle.mainBundle.bundleURL;
+#ifdef SPIKE_HELPER
+    // Capture.xpc is nested under Host.app/Contents/XPCServices.
+    for (NSUInteger level = 0; level < 3; ++level)
+        host = host.URLByDeletingLastPathComponent;
+#endif
+    return [host.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"AetheriaBlueGreen.app"
+                                                              isDirectory:YES].URLByResolvingSymlinksInPath;
+}
+
+static BOOL fixtureLaunchMatches(pid_t pid) {
+    NSURL *fixture = fixtureBundleURL();
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    NSURL *executable = [fixture URLByAppendingPathComponent:@"Contents/MacOS/BlueGreen"];
+    return app && !app.terminated && [app.bundleIdentifier isEqualToString:@FIXTURE_ID] &&
+        [app.bundleURL.URLByResolvingSymlinksInPath.path isEqualToString:fixture.path] &&
+        [app.executableURL.URLByResolvingSymlinksInPath.path isEqualToString:executable.path];
+}
+
+static BOOL fixtureWindowMatches(pid_t pid, CGWindowID window, NSMutableDictionary *diagnostics) {
+    // Request an exact window ID and inspect only the returned numeric IDs.
+    NSArray *ids = @[@(window)];
+    NSArray *info = CFBridgingRelease(CGWindowListCreateDescriptionFromArray((__bridge CFArrayRef)ids));
     NSDictionary *entry = info.count == 1 ? info.firstObject : nil;
-    return [entry[(__bridge NSString *)kCGWindowNumber] unsignedIntValue] == window &&
-           [entry[(__bridge NSString *)kCGWindowOwnerPID] intValue] == pid;
+    BOOL matches = [entry[(__bridge NSString *)kCGWindowNumber] unsignedIntValue] == window &&
+                   [entry[(__bridge NSString *)kCGWindowOwnerPID] intValue] == pid;
+    diagnostics[@"window_record_count"] = @(info.count);
+    diagnostics[@"window_record_matches"] = @(matches);
+    return matches;
+}
+
+NSDictionary *fixtureIdentity(pid_t pid, CGWindowID window) {
+    NSMutableDictionary *identity = [@{@"event": @"fixture_identity"} mutableCopy];
+    BOOL matchesLaunch = fixtureLaunchMatches(pid);
+    identity[@"fixture_launch_matches"] = @(matchesLaunch);
+    identity[@"matches"] = @(matchesLaunch && fixtureWindowMatches(pid, window, identity));
+    return identity;
 }
 
 static NSDictionary *validatePixels(CGImageRef image) {
@@ -109,12 +137,13 @@ static NSDictionary *validatePixels(CGImageRef image) {
     return self;
 }
 
-- (NSString *)invalidReason {
+- (NSString *)invalidReasonRequiringWindow:(BOOL)requiresWindow {
     if (!isolatedConsole(self.uid))
         return @"session_inactive";
     if (CGPreflightScreenCaptureAccess() != self.initialPreflight)
         return @"permission_changed";
-    if (!signedFixture(self.fixturePID, self.windowID))
+    if (!fixtureLaunchMatches(self.fixturePID) ||
+        (requiresWindow && !fixtureWindowMatches(self.fixturePID, self.windowID, nil)))
         return @"fixture_closed_or_changed";
     return nil;
 }
@@ -127,7 +156,9 @@ static NSDictionary *validatePixels(CGImageRef image) {
     }
     self.initialPreflight = CGPreflightScreenCaptureAccess();
     self.event(@{@"event": @"preflight", @"screen_recording": @(self.initialPreflight)});
-    if (!signedFixture(self.fixturePID, self.windowID)) {
+    NSDictionary *identity = fixtureIdentity(self.fixturePID, self.windowID);
+    self.event(identity);
+    if (![identity[@"fixture_launch_matches"] boolValue]) {
         [self stop:@"fixture_identity_unavailable"];
         return;
     }
@@ -140,13 +171,14 @@ static NSDictionary *validatePixels(CGImageRef image) {
         }];
         [self.notifications addObject:token];
     }
-    self.deadline = [NSTimer scheduledTimerWithTimeInterval:100 repeats:NO block:^(NSTimer *timer) {
+    NSTimeInterval timeout = [self.mode isEqualToString:@"cancel"] ? 40 : 100;
+    self.deadline = [NSTimer scheduledTimerWithTimeInterval:timeout repeats:NO block:^(NSTimer *timer) {
         (void)timer;
         [self stop:@"timeout"];
     }];
     self.poll = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) {
         (void)timer;
-        NSString *reason = [self invalidReason];
+        NSString *reason = [self invalidReasonRequiringWindow:self.captureCalls != 0];
         if (reason) [self stop:reason];
     }];
 
@@ -240,7 +272,7 @@ static NSDictionary *validatePixels(CGImageRef image) {
             [self stop:@"capture_disabled_for_negative_case"];
             return;
         }
-        NSString *reason = [self invalidReason];
+        NSString *reason = [self invalidReasonRequiringWindow:YES];
         if (reason) {
             [self stop:reason];
             return;
@@ -270,7 +302,7 @@ static NSDictionary *validatePixels(CGImageRef image) {
                 self.event(@{@"event": @"stale_capture_discarded", @"image_released": @(image != NULL)});
                 return;
             }
-            NSString *reason = [self invalidReason];
+            NSString *reason = [self invalidReasonRequiringWindow:YES];
             if (reason || error || !image) {
                 if (image) CGImageRelease(image);
                 [self finish:reason ?: @"capture_failed" pixels:@{@"error_code": @(error.code)}];

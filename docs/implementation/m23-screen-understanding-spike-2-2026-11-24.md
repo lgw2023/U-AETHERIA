@@ -6,7 +6,7 @@
 
 ## 系统 Picker 和单窗像素
 
-已签名的 Host 和嵌入式 Helper 均具备独立的单窗口 Picker 入口。各自在原进程中向 `SCContentSharingPicker.sharedPicker` 注册观察者、配置 `singleWindow` 并以窗口模式展示。取消和失败回调会结束该代次。选择回调必须具有空 stream、窗口型 filter 和唯一目标。目标必须与预先固定的测试 Window ID、PID、Bundle ID 及签名要求一致，且 WindowServer 的对应记录仍存在。第二个 App 的纯红窗及 Host 通过 Bundle ID 排除。负向模式可以展示这些测试窗口，采集在该模式下关闭。
+已签名的 Host 和嵌入式 Helper 均具备独立的单窗口 Picker 入口。各自在原进程中向 `SCContentSharingPicker.sharedPicker` 注册观察者、配置 `singleWindow` 并以窗口模式展示。取消和失败回调会结束该代次。选择回调必须具有空 stream、窗口型 filter 和唯一目标。启动脚本严格核验两份合成 App 的签名、Apple 签发链、Team ID 与各自 Bundle ID。Picker 展示前，Host 或 Helper 核对蓝绿夹具的 PID、Bundle ID、同包路径及可执行文件路径。实际采集前和完成时继续核对固定 Window ID 对应的 WindowServer 记录。第二个 App 的纯红窗及 Host 通过 Bundle ID 排除。负向模式可以展示这些测试窗口，采集在该模式下关闭。
 
 采集只用本进程收到的原始 filter。每个测试请求最多调用一次 `SCScreenshotManager.captureImage`，音频、麦克风、光标、子窗口和窗口阴影关闭。内存中的 RGBA 必须逐坐标匹配蓝绿夹具，才会生成 SHA-256。320 × 200 的预期输出为蓝色和绿色各 32,000 像素，其他颜色为零，预期哈希为 `c5af899c1ceced31f81690c048c1313350f264c03d7a6dd9a75f25c1bd049067`。在本轮该哈希是根据夹具生成的期望值。[Apple Picker](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker) · [Apple filter](https://developer.apple.com/documentation/screencapturekit/sccontentfilter)
 
@@ -16,6 +16,10 @@
 | 系统授予、撤权、重启后的预检和捕获 | Inconclusive，授权前预检的系统归属为 Host，授予与撤权流程待实测 |
 | 真实 Picker filter 的跨应用像素隔离 | Inconclusive，待采集后核对实际计数及哈希 |
 | 显示器、全桌面、区域、后台或连续流 | 本轮关闭 |
+
+### 夹具启动排查
+
+首次在测试桌面启动时，蓝绿与红色合成窗均已创建。旧台架的 Helper 和 Host 都在注册 Picker 前返回 `fixture_identity_unavailable`，采集调用为零。后续分项诊断中，两端按 PID 获取另一进程动态签名均返回 100001（Operation not permitted），沙盒内直接读取相邻夹具的静态签名均返回 −67028。签名验证移到启动脚本，采集进程核对同一测试分发目录中的运行身份，再核对 Picker 回调和精确窗口记录。测试桌面在后台时，两端都匹配到夹具进程，精确 WindowServer 记录数均为零。这是后台诊断，采集仍要求测试账户处于前台。[Apple 静态签名校验](https://developer.apple.com/documentation/security/static-code-validation-flags)
 
 ## 签名、TCC 与进程边界
 
@@ -51,7 +55,7 @@ python3.12 -B spikes/screen-understanding/vision_lifecycle_probe.py
 python3.12 -B spikes/screen-understanding/transport_probe.py
 ```
 
-在测试用户的图形会话中，把 `apps` 设为 App 所在目录，把 `run` 设为 `run.sh` 的位置。把回执写入本次操作私有目录。每次 Picker 运行至多 100 秒。
+在测试用户的图形会话中，把 `apps` 设为 App 所在目录，把 `run` 设为 `run.sh` 的位置。把回执写入本次操作私有目录。取消用例在前台开始后最多等待 40 秒，其余 Picker 用例最多等待 100 秒。
 
 ```sh
 logs=$(mktemp -d)

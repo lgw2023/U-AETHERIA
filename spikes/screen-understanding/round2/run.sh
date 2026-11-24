@@ -5,7 +5,7 @@ umask 077
 apps=${1:?built capture bundle directory}
 logs=${2:?private evidence directory}
 route=${3:?host or helper}
-mode=${4:?auth, preflight, request, fixtures, select, cancel, reject, or hold}
+mode=${4:?auth, preflight, request, fixtures, fixture-check, select, cancel, reject, or hold}
 case "$route" in host|helper) ;; *) exit 2;; esac
 mkdir -p "$logs"
 host="$apps/AetheriaPickerHost.app"
@@ -17,9 +17,19 @@ run_host() {
   cat "$logs/$label.jsonl"
   exit "$rc"
 }
+verify_fixtures() {
+  team=$(codesign -dv "$host" 2>&1 | sed -n 's/^TeamIdentifier=//p')
+  case "$team" in ""|*[!A-Z0-9]*) exit 4;; esac
+  blue_id=org.uaetheria.spike.picker-blue-green
+  red_id=org.uaetheria.spike.picker-red
+  anchor_requirement="anchor apple generic and certificate leaf[subject.OU] = \"$team\""
+  codesign --verify --strict -R "=identifier \"$blue_id\" and $anchor_requirement" "$apps/AetheriaBlueGreen.app"
+  codesign --verify --strict -R "=identifier \"$red_id\" and $anchor_requirement" "$apps/AetheriaRed.app"
+}
 case "$mode" in
   auth) run_host auth ;;
   fixtures)
+    verify_fixtures
     for app in BlueGreen Red; do
       # Launch each fixture once and retain its current PID and window ID for this session.
       : > "$logs/$app.jsonl"
@@ -34,7 +44,8 @@ case "$mode" in
     done
     ;;
   preflight|request) run_host "$route" "$mode" "$(id -u)" ;;
-  select|cancel|reject|hold)
+  fixture-check|select|cancel|reject|hold)
+    verify_fixtures
     fixture="$logs/BlueGreen.jsonl"
     pid=$(/usr/bin/plutil -extract pid raw -o - "$fixture")
     window=$(/usr/bin/plutil -extract window_id raw -o - "$fixture")
