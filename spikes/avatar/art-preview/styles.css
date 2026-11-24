@@ -93,6 +93,8 @@ h1 span { margin-left: 17px; color: #bdd0ca; font-size: 20px; font-weight: 400; 
 .avatar.outfit-casual .cape-long { fill: #c5d8c3; }
 .artwork-viewport { position: absolute; overflow: hidden; }
 .artwork-viewport img { display: block; position: absolute; max-width: none; max-height: none; user-select: none; }
+.empty-placeholder { position: absolute; inset: 0; display: grid; place-content: center; gap: 8px; color: #546a79; font-size: 13px; text-align: center; padding: 20px; background: repeating-linear-gradient(45deg, rgba(84,106,121,.035) 0 8px, transparent 8px 16px); }
+.empty-placeholder span { font-size: 11px; color: #71818a; }
 .asset-placeholder { position: absolute; inset: 0; display: grid; place-items: center; color: #546a79; font-size: 12px; padding: 20px; text-align: center; }
 .safety-guides { position: absolute; inset: 0; pointer-events: none; }
 .safe-area { position: absolute; left: 4%; top: 4%; width: 92%; height: 92%; border: 1px dashed #aa824c; }

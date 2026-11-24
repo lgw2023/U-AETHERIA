@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#142328">
-  <title>栖光 · 外观检查台</title>
+  <title>U-AETHERIA · 角色素材检查台</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
   <main class="app-shell">
     <header class="topbar">
-      <a class="brand" href="#previewHeading" aria-label="U-AETHERIA 外观检查台">
+      <a class="brand" href="#previewHeading" aria-label="U-AETHERIA 角色素材检查台">
         <span class="brand-mark" aria-hidden="true">✧</span>
         <span><strong>U-AETHERIA</strong><small>AVATAR ART PREVIEW · v0.2</small></span>
       </a>
@@ -19,11 +19,11 @@
 
     <section class="intro" aria-labelledby="previewHeading">
       <div>
-        <p class="eyebrow">CHARACTER STUDY / QIGUANG</p>
-        <h1 id="previewHeading">栖光<span>外观检查台</span></h1>
-        <p>把轮廓、表情与小尺寸可读性放在同一张画布上检查。先看静态，再播放演出示意。</p>
+        <p class="eyebrow">AVATAR ASSET REVIEW</p>
+        <h1 id="previewHeading">角色素材<span>检查台</span></h1>
+        <p>仅检查导入的项目素材。默认不展示自制角色图，避免把测试占位稿误认为正式角色设计。</p>
       </div>
-      <div class="identity-note"><b>三个识别点</b><span>折页翘发 · 错层披肩 · 琥珀书签扣</span></div>
+      <div class="identity-note"><b>素材来源</b><span>优先使用项目 Release 中的正式原图与动作帧</span></div>
     </section>
 
     <div class="workspace">
@@ -81,6 +81,7 @@
                 </svg>
                 <div id="artworkViewport" class="artwork-viewport" hidden><img id="artworkImage" alt="" draggable="false"></div>
               </div>
+              <div id="emptyPlaceholder" class="empty-placeholder">尚未载入角色素材<br><span>请导入项目正式 PNG / WebP / JPEG</span></div>
               <div id="assetPlaceholder" class="asset-placeholder" hidden>正在载入素材…</div>
               <div id="safetyGuides" class="safety-guides" aria-hidden="true">
                 <div id="safeAreaBox" class="safe-area"></div>
@@ -102,8 +103,8 @@
         </div>
         <p class="measurement-note">1× 为 186 × 248 CSS px；浏览器预览不等同于 macOS 实际窗口验收。</p>
         <div class="stage-caption">
-          <div><strong id="expressionLabel">自然微笑</strong><span id="stageMeta">几何测试稿 · 基础配色</span></div>
-          <span id="motionLabel">待机 · 演出示意</span>
+          <div><strong id="expressionLabel">未载入素材</strong><span id="stageMeta">导入正式素材后开始检查</span></div>
+          <span id="motionLabel">未载入素材</span>
         </div>
         <p id="playbackStatus" class="playback-status" role="status" aria-live="polite" aria-atomic="true">静态检查 · 按播放查看演出示意</p>
       </section>
@@ -112,14 +113,14 @@
         <section class="control-group" aria-labelledby="materialHeading">
           <h2 id="materialHeading"><span>01</span>检查素材</h2>
           <label class="field-label" for="artworkSelect">当前素材</label>
-          <select id="artworkSelect"><option value="geometry">几何测试稿（非正式原画）</option></select>
+          <select id="artworkSelect"><option value="geometry">空白检查舞台（不显示角色图）</option></select>
           <label class="field-label" for="artworkFile">导入本地 PNG / WebP / JPEG</label>
           <input id="artworkFile" type="file" accept="image/png,image/webp,image/jpeg,.png,.webp,.jpg,.jpeg">
           <div class="layout-row">
             <label class="field-label" for="layoutSelect">素材布局</label>
             <select id="layoutSelect" disabled><option value="single">单图</option><option value="sheet-4x2">表情板 · 4 列 × 2 行</option></select>
           </div>
-          <p id="assetNotice" class="help" role="status" aria-live="polite">几何稿仅检查构图与控件；正式候选图稿请从本地导入。</p>
+          <p id="assetNotice" class="help" role="status" aria-live="polite">当前为空白舞台，不显示自制角色；请导入项目正式素材进行检查。</p>
           <p class="help">每张不超过 20 MiB。等比居中并保留原图留白；表情板须为无间距的等分画格。</p>
           <p id="importError" class="error-message" role="alert" hidden></p>
           <button id="clearImport" class="text-button" type="button" hidden>移除本地素材</button>
@@ -171,7 +172,7 @@
         </section>
 
         <section class="control-group" id="outfitGroup" aria-labelledby="outfitHeading">
-          <h2 id="outfitHeading"><span>05</span>几何稿配色</h2>
+          <h2 id="outfitHeading"><span>05</span>配色测试</h2>
           <div class="choice-grid three" id="outfits" role="group" aria-label="几何稿配色选择">
             <button type="button" class="choice" data-outfit="base" aria-pressed="true">基础配色</button>
             <button type="button" class="choice" data-outfit="work" aria-pressed="false">工作配色</button>
