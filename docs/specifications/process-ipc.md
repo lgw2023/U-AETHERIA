@@ -157,3 +157,16 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 ## M2.2 本机 L1 预览
 
 M2.2 Host 按授权启动 Native Helper，并为本机设置建立独立私有管道。采集帧绑定 grant ID、版本、类别和本代租约。CLI 与 Renderer 无采集帧入口。文档命令映射、退出与限长规则见工程报告。 [M2.2 工程记录](../implementation/m22-macos-perception.md)
+
+## M2.3 单次屏幕采集候选 IPC（Proposed，不冻结）
+
+候选命令由 Core/Host 内部协调，不向 Renderer 暴露文件路径或任意文件上传：
+
+| 候选命令 | 生产者 → 执行者 | 关键校验 |
+|---|---|---|
+| perception.capture.request | UI → Core/Host Capture Broker | 用户动作、当前 scope、一次性 local_capture grant、request_id、generation、expires_at |
+| perception.capture.cancel | UI/Core → Host Capture Broker | capture_id、expected_generation；立即使旧回调失效 |
+| perception.vision.process | Core → VisionAdapter | capture_id、provider_id、route_version、provider_processing grant |
+| perception.vision.cancel | Core → VisionAdapter | 原 processing_id；取消能力与实际已发送状态分开回执 |
+
+状态事件只含 capture_id、状态、reason_code、generation 和时间；图像字节不进入 Event Bus 或普通 JSON IPC。图像传输不能 Base64 塞入现有 128 KiB NDJSON 帧；XPC、FD 或 Host 私有短期 artifact handle 待 Spike 比较。以上名称和字段是候选，完成 Command/Event Registry 与 schema 审查前不作为可调用协议。

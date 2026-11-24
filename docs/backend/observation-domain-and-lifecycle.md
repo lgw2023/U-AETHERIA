@@ -76,3 +76,11 @@ L1 不读取像素；L2 每次采集必须有适用的一次性或明确受限�
 M2.2 本机观察携带 Owner、Installation、来源、类别、作用域、双时间戳、有效期、grant ID 和版本、用途、接收方、敏感度及处理状态。Core 仅保留有上限的内存缓存，暂停、撤权与 Helper 重新绑定会清除对应样本。 [M2.2 工程记录](../implementation/m22-macos-perception.md)
 
 收到系统入睡或登录会话退出前台的通知时，Core 清除该类别的观察并封存当前 Helper 租约。唤醒或会话重新激活后，Host 重新向 Core 核对有效授权并申请新租约。跨越这段时间的旧回调即使带有更新的时间戳，也无法重新填充缓存。
+
+## M2.3 L2 Screen Image Lifecycle（Proposed）
+
+屏幕图像是独立于 L1 App/Idle/Window Metadata 的高敏 Observation。一次请求只绑定一个 capture_id、一个 Owner/Character/Conversation/Turn scope、一个系统 picker 目标、一个 capture_generation 和短有效期。目标 ID 仅在本次内存请求中使用，不作为长期身份。
+
+建议状态：Requested → Permission Checked → Picker Presented → Target Selected → Capturing → Captured → Awaiting Provider Approval → Sending → Processing → Result Ready → Cleanup Completed；取消、拒绝、过期、撤权和失败为独立终态/中间状态。Provider 上传前必须再次检查 recipient-specific grant。已上传后撤权需标记真实外发状态、尽力取消后续处理并丢弃迟到结果。
+
+原图默认只驻留易失性资源；数据库只可保存必要的请求/清理回执元数据，不保存图像字节或用户路径。保存原图、保存摘要、Memory extraction 和 Proactive use 分别授权。详情见 [M2.3 design](../implementation/m23-screen-understanding-design.md)。
