@@ -11,7 +11,7 @@ M2.3 首期只支持一次性单帧；禁止持续 SCStream、录制、后台周
 
 ## 2. System selection and TCC
 
-使用 ScreenCaptureKit 系统 picker。只允许明确批准的 window/display picker modes；将用户排除的 Bundle ID / Window ID 和 U-AETHERIA 自身窗口加入 picker exclusions，设置 allowsChangingSelectedContent=false、showsMicrophoneControl=false、showsCameraControl=false，并在回调后再次检查目标。picker exclusions 只限制用户可选的 picker 项；显示器采集还必须通过 SCContentFilter(display:excludingApplications:exceptingWindows:) 排除敏感应用窗口。OS Screen Recording/TCC 状态与产品 local_capture grant 分开显示。不要在启动时请求 TCC；仅在用户启动一次屏幕理解时检查/请求。
+使用 ScreenCaptureKit 系统 picker。只允许明确批准的 window/display picker modes；将用户排除的 Bundle ID / Window ID 和 U-AETHERIA 自身窗口加入 picker exclusions，设置 allowsChangingSelectedContent=false，并在回调后再次检查目标。音频和麦克风以采集配置为边界，采集链路不使用摄像头。picker exclusions 只限制用户可选的 picker 项；显示器采集还必须通过 SCContentFilter(display:excludingApplications:exceptingWindows:) 排除敏感应用窗口。OS Screen Recording/TCC 状态与产品 local_capture grant 分开显示。不要在启动时请求 TCC；仅在用户启动一次屏幕理解时检查/请求。
 
 ## 3. Target and sensitivity
 
@@ -33,7 +33,7 @@ SCScreenshotManager 单帧图像只进入 Host 管理的易失性 artifact。原
 
 ## 7. Audio and other capture
 
-capturesAudio=false、captureMicrophone=false；不启用摄像头/麦克风 picker 控件，不采集系统音频或原始输入。PER-004 / L3 不因 M2.3 获得授权。
+capturesAudio=false、captureMicrophone=false；单帧 API 路径不使用摄像头，不采集系统音频或原始输入。PER-004 / L3 不因 M2.3 获得授权。
 
 ## 8. Technical verification references
 
@@ -46,3 +46,5 @@ picker 的 present() / didUpdateWith 回调、stream=nil 时的 SCContentFilter�
 ## 9. Failures and observability
 
 TCC denied、picker cancelled、target unknown、provider unavailable、expired、revoked、cleanup pending 必须是不同状态。诊断只保留 request ID、状态、reason code、尺寸/字节数和时间，不保存图像、标题、URL、文件名或 prompt。
+
+[本机合成 Spike](../implementation/m23-screen-understanding-spike-2026-11-24.md) 记录公开 API 界面、实测和剩余验证。

@@ -1,0 +1,332 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-24",
+  "baseline": "824021525c73c9b3ea38b172386da6142f409a81",
+  "platform": {
+    "arch": "arm64",
+    "os": "macOS 26.5.1",
+    "build": "25F80",
+    "xcode": "26.6 (17F113)",
+    "macos_sdk": "26.5",
+    "deployment_target": "15.7",
+    "python": "3.12.13",
+    "node": "26.3.0"
+  },
+  "window_adhoc": [
+    {
+      "camera_picker_property": false,
+      "display_excluding_applications_api": true,
+      "event": "preflight",
+      "fixture_window_created": 1,
+      "mic_picker_property": false,
+      "screen_recording": false
+    },
+    {
+      "blue_pixels": 32000,
+      "capture_calls": 1,
+      "green_pixels": 32000,
+      "height": 200,
+      "latency_ms": 41.014083311893046,
+      "matches_fixture": 1,
+      "mode": "own-window",
+      "other_pixels": 0,
+      "outcome": "captured_synthetic_window",
+      "peak_rss_bytes": 44072960,
+      "rgba_bytes": 256000,
+      "width": 320
+    }
+  ],
+  "window_apple_development": {
+    "own-window": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "blue_pixels": 32000,
+        "capture_calls": 1,
+        "green_pixels": 32000,
+        "height": 200,
+        "latency_ms": 145.524249994196,
+        "matches_fixture": 1,
+        "mode": "own-window",
+        "other_pixels": 0,
+        "outcome": "captured_synthetic_window",
+        "peak_rss_bytes": 46284800,
+        "rgba_bytes": 256000,
+        "width": 320
+      }
+    ],
+    "require-tcc": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "capture_calls": 0,
+        "mode": "require-tcc",
+        "outcome": "tcc_not_granted"
+      }
+    ],
+    "unknown": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "capture_calls": 0,
+        "mode": "unknown",
+        "outcome": "target_unknown_or_excluded"
+      }
+    ],
+    "closed": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "capture_calls": 0,
+        "mode": "closed",
+        "outcome": "target_closed_or_changed"
+      }
+    ],
+    "expired": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "capture_calls": 0,
+        "mode": "expired",
+        "outcome": "expired"
+      }
+    ],
+    "revoked": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "capture_calls": 0,
+        "mode": "revoked",
+        "outcome": "revoked"
+      }
+    ],
+    "revoke-in-flight": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "capture_calls": 1,
+        "latency_ms": 39.86658330541104,
+        "mode": "revoke-in-flight",
+        "outcome": "revoked",
+        "peak_rss_bytes": 44335104
+      }
+    ],
+    "excluded": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "capture_calls": 0,
+        "mode": "excluded",
+        "outcome": "target_unknown_or_excluded"
+      }
+    ],
+    "picker": [
+      {
+        "camera_picker_property": false,
+        "display_excluding_applications_api": true,
+        "event": "preflight",
+        "fixture_window_created": 1,
+        "mic_picker_property": false,
+        "screen_recording": false
+      },
+      {
+        "bundle_exclusions": 1,
+        "event": "picker_present_called",
+        "window_exclusions": 1
+      },
+      {
+        "capture_calls": 0,
+        "mode": "picker",
+        "outcome": "timeout"
+      }
+    ]
+  },
+  "display_pixels_tested": false,
+  "transport": {
+    "cleanup": {
+      "cancel": true,
+      "core_restart": true,
+      "directory_entries_after_cleanup": 0,
+      "expiry": true,
+      "host_restart": true,
+      "retained_fd_survives_original_close": true,
+      "revocation": true,
+      "scope_and_replay": true,
+      "sigkill_exit": -9,
+      "sleep": true,
+      "user_switch": true
+    },
+    "frame_limit_bytes": 131072,
+    "process_peak_rss_bytes": 35291136,
+    "samples": [
+      {
+        "fd": {
+          "latency_ms": 40.081416,
+          "metadata_bytes": 6,
+          "receiver_rss_bytes": 22904832,
+          "sha256": "dd3156932e42f28aca3fa67f01855e23be0cab7bf6bedcc965c3806fa8c10635"
+        },
+        "height": 360,
+        "host_handle_metadata_bytes": 32,
+        "in_process_handle_and_hash_ms": 0.438375,
+        "rgba_bytes": 921600,
+        "width": 640
+      },
+      {
+        "fd": {
+          "latency_ms": 37.472625,
+          "metadata_bytes": 7,
+          "receiver_rss_bytes": 25706496,
+          "sha256": "3b378d10c92d5467fb778459d783dbbda9027b242e27f4c04c767787ef56ffd2"
+        },
+        "height": 720,
+        "host_handle_metadata_bytes": 32,
+        "in_process_handle_and_hash_ms": 1.153125,
+        "rgba_bytes": 3686400,
+        "width": 1280
+      }
+    ]
+  },
+  "xpc": {
+    "samples": [
+      {
+        "bytes": 921600,
+        "checksum_verified": true,
+        "latency_ms": 25.202875025570393,
+        "service_peak_rss_bytes": 10108928,
+        "host_peak_rss_bytes": 11337728
+      },
+      {
+        "bytes": 3686400,
+        "checksum_verified": true,
+        "latency_ms": 2.1403333521448076,
+        "service_peak_rss_bytes": 12861440,
+        "host_peak_rss_bytes": 17809408
+      }
+    ],
+    "wrong_service_identity_rejected": true
+  },
+  "dsh_loopback": [
+    {
+      "dsh_version": "0.2.2-rc.5",
+      "fixture_pixels": [
+        2,
+        2
+      ],
+      "input_bytes": 72,
+      "input_sha256": "d7071c01ec69cca331b7ddaf77ad62942d7d89667f07c841282df096b86273dc",
+      "invalid_raster_rpc_code": -32603,
+      "isolated_fixture_directory_removed": true,
+      "loopback_requests": [
+        {
+          "base64_image_sha256": [],
+          "image_blocks": 0,
+          "request_bytes": 86648,
+          "source_types": []
+        }
+      ],
+      "mock_route_model_id": "deepseek-v4-flash",
+      "other_mock_requests": [],
+      "persisted_png_byte_counts": [
+        72
+      ],
+      "prompt_admitted": true,
+      "prompt_rpc_code": null,
+      "wait_result": {},
+      "wait_rpc_code": null
+    },
+    {
+      "dsh_version": "0.2.2-rc.5",
+      "fixture_pixels": [
+        2,
+        2
+      ],
+      "input_bytes": 72,
+      "input_sha256": "d7071c01ec69cca331b7ddaf77ad62942d7d89667f07c841282df096b86273dc",
+      "invalid_raster_rpc_code": -32603,
+      "isolated_fixture_directory_removed": true,
+      "loopback_requests": [
+        {
+          "base64_image_sha256": [
+            "d7071c01ec69cca331b7ddaf77ad62942d7d89667f07c841282df096b86273dc"
+          ],
+          "image_blocks": 1,
+          "request_bytes": 87229,
+          "source_types": [
+            "base64"
+          ]
+        }
+      ],
+      "mock_route_model_id": "deepseek-flash",
+      "other_mock_requests": [
+        {
+          "bytes": 487,
+          "kind": "files"
+        }
+      ],
+      "persisted_png_byte_counts": [
+        72
+      ],
+      "prompt_admitted": true,
+      "prompt_rpc_code": null,
+      "wait_result": {},
+      "wait_rpc_code": null
+    }
+  ],
+  "draft_sql": {
+    "applied_to_temporary_copy_only": true,
+    "before_user_version": 7,
+    "after_rollback_user_version": 7,
+    "draft_tables": 4,
+    "foreign_key_errors": 0,
+    "rolled_back": true
+  }
+}
