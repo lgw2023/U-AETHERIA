@@ -12,17 +12,17 @@
 | MOD-06 | Relationship & Consent | [Relationship Domain Model](../backend/relationship-domain-model.md)、[关系成长策略](../product/relationship-experience-policy.md)、[成人内容政策](../product/adult-content-and-consent.md) | M1.3 验证本机对象隔离、关系审核和纠正；维度仍 Proposed | 完善通用 Consent 模型和用户可见语义 |
 | MOD-07 | Emotion & Behavior | [Emotion & Behavioral State Model](../backend/emotion-and-behavior-state.md)、[ADR-0010](../decisions/0010-character-growth.md) | M1.3 验证角色 Actor 短期状态、停机过期和可替换投影 | 维度、衰减和用户可见方式待评审 |
 | MOD-08 | Goal & Commitment | [Goal & Commitment Domain Model](../backend/goal-and-commitment-domain-model.md)、[目标引擎](../backend/goal-autonomy-engine.md)、[ADR-0017](../decisions/0017-scheduler-and-time.md) | 已有领域规格提案 | 调度协作和承诺验收细则待评审 |
-| MOD-09 | Permission & Distribution Policy | [感知策略](../backend/perception-policy.md)、[ADR-0011](../decisions/0011-data-permissions.md)、[ADR-0027](../decisions/0027-distribution-and-content-policy.md) | 分散 | 形成统一 Policy Decision/Grant 模型和渠道决策流程 |
-| MOD-10 | DSH Adapter | [DSH Adapter](../backend/dsh-adapter.md)、[Spike A](../spikes/spike-a-dsh-runtime.md) | 已有提案 | 补充版本兼容、工具审批、Unknown 对账和故障状态 |
-| MOD-11 | Perception | [Observation Domain](../backend/observation-domain-and-lifecycle.md)、[Perception Policy](../backend/perception-policy.md)、[场景目录](../product/perception-scenarios.md) | [M2.2 本机 L1 实现](../implementation/m22-macos-perception.md) | 采样频率、敏感 App 清单、保留策略待产品/隐私评审 |
+| MOD-09 | Permission & Distribution Policy | [感知策略](../backend/perception-policy.md)、[ADR-0011](../decisions/0011-data-permissions.md)、[ADR-0027](../decisions/0027-distribution-and-content-policy.md) | [M2.2](../implementation/m22-macos-perception.md) 验证本机分类 grant 和撤权 | 统一 Policy Decision/Grant、数据用途与渠道权威仍待评审 |
+| MOD-10 | DSH Adapter | [DSH Adapter](../backend/dsh-adapter.md)、[Spike A](../spikes/spike-a-dsh-runtime.md) | [D6](../spikes/spike-a-dsh-runtime.md) 和 [M0.2](../implementation/m02-context-reconciliation.md) 验证专用 DSH 生命周期与历史对账 | 上游扩展支持、工具审批、生产进程身份及资源预算待定 |
+| MOD-11 | Perception | [Observation Domain](../backend/observation-domain-and-lifecycle.md)、[Perception Policy](../backend/perception-policy.md)、[场景目录](../product/perception-scenarios.md) | [M2.2 本机 L1](../implementation/m22-macos-perception.md)；[M2.3 设计基线](../implementation/m23-screen-understanding-design.md) | 虚拟扩展屏、M2.3 技术和隐私验收、采样及保留策略待定 |
 | MOD-12 | Proactive & Delivery | [Trigger/Delivery Model](../backend/proactive-trigger-and-delivery-model.md)、[Scheduler Policy](../backend/scheduler-and-time-policy.md)、[Decision Matrix](../product/proactive-decision-matrix.md) | 领域和决策矩阵提案已建立 | 默认频率、冷却、DND 例外需 Founder/用户研究确认 |
-| MOD-13 | Avatar & Asset | [Presentation Coordinator](../specifications/avatar-presentation-coordinator.md)、[State Mapping](../specifications/avatar-state-to-expression-mapping.md)、[Outfit Binding](../specifications/outfit-and-presentation-binding.md)、[Interaction Model](../specifications/avatar-interaction-model.md)、[AVA-001](../product/feature-specifications/AVA-001-avatar.md) | [M2.0 双端工程实测](../implementation/m20-live2d-renderer.md)、[M2.1 桌宠窗口](../implementation/m21-macos-pet-window.md) | 生产动作混合、支持设备、资源许可与发行门槛待评审 |
+| MOD-13 | Avatar & Asset | [Presentation Coordinator](../specifications/avatar-presentation-coordinator.md)、[State Mapping](../specifications/avatar-state-to-expression-mapping.md)、[Outfit Binding](../specifications/outfit-and-presentation-binding.md)、[Interaction Model](../specifications/avatar-interaction-model.md)、[AVA-001](../product/feature-specifications/AVA-001-avatar.md) | [M2.0 双端工程实测](../implementation/m20-live2d-renderer.md)、[M2.1 桌宠窗口](../implementation/m21-macos-pet-window.md)、[Workshop 本机回归与资源边界](../quality/avatar-workshop-macos-regression-2026-11-24.md) | 生产动作混合、支持设备、资源许可与发行门槛待评审 |
 | MOD-14 | Voice | [音频规格](../specifications/audio-system.md)、[ADR-0009](../decisions/0009-dialogue-and-audio.md) | Proposed P1 | 明确录音、ASR、TTS、播放和口型的优先级与权限 |
 | MOD-15 | Pairing & Sync | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md)、[ADR-0023](../decisions/0023-device-pairing-and-local-sync.md)、[生命周期](lifecycle.md) | 较完整提案 | 统一 installation/device/pairing/session/cursor 术语 |
-| MOD-16 | macOS Host Shell | [macOS Host](../platforms/macos-host.md)、[进程生命周期](lifecycle.md) | 部分覆盖 | 补充窗口/系统权限/子进程/安装升级职责 |
-| MOD-17 | iPhone Client | [iOS Client](../platforms/ios-client.md)、[iOS 页面规格](../ui-ux/screens/ios-companion.md) | 部分覆盖 | 补充本地缓存、前后台、草稿和同步状态 |
-| MOD-18 | Platform API & IPC | [OpenAPI](../api/openapi.yaml)、[IPC](../specifications/process-ipc.md)、[协议注册表](../protocols/README.md) | 契约已形成草案 | 补充各模块 operation/command 的归属和版本策略 |
-| MOD-19 | Persistence & Event Infrastructure | [数据库](../database/README.md)、[事件处理](../backend/event-processing.md)、[持久化契约](../specifications/persistence-contracts.md) | 设计较完整，迁移未定 | 形成生产 Migration 设计和完整数据生命周期矩阵 |
+| MOD-16 | macOS Host Shell | [macOS Host](../platforms/macos-host.md)、[进程生命周期](lifecycle.md) | [M0 Host/Core 监督](../implementation/m0-runtime.md)、[M2.1 AppKit](../implementation/m21-macos-pet-window.md) 和 [M2.2 Helper](../implementation/m22-macos-perception.md) 已本机验证 | 生产签名身份、受支持安装和升级仍待定 |
+| MOD-17 | iPhone Client | [iOS Client](../platforms/ios-client.md)、[iOS 页面规格](../ui-ux/screens/ios-companion.md) | iPhone Simulator 的 Renderer Spike 有证据，配对和 iPhone 产品 UI 仍为规格 | 验证配对、缓存、前后台、草稿与同步状态 |
+| MOD-18 | Platform API & IPC | [OpenAPI](../api/openapi.yaml)、[IPC](../specifications/process-ipc.md)、[协议注册表](../protocols/README.md) | 公共 API、命令和事件为草案；本机 M0 IPC 有试验证据 | 产品传输、scope、身份、版本和重放仍需冻结 |
+| MOD-19 | Persistence & Event Infrastructure | [数据库](../database/README.md)、[事件处理](../backend/event-processing.md)、[持久化契约](../specifications/persistence-contracts.md) | 本机 [Core `v1–v7`](../../aetheria_m0/migrations/) 可执行；公共数据模型、同步和事件草案待决策 | 统一生产 baseline、权威写入方和完整生命周期 |
 | MOD-20 | Security & Diagnostics | [信任边界](../security/security-architecture-and-trust-boundaries.md)、[工具权限](../security/tool-and-plugin-capability-policy.md)、[隐私](../privacy/README.md)、[事故流程](../operations/security-incident-runbook.md) | WP-12 已形成跨域设计提案；实现与值守证据待补 | 核对实际 Provider、密钥/缓存、责任人与发行证据 |
 
 ## 覆盖状态定义
@@ -31,7 +31,7 @@
 - **已有提案：** 有模块核心设计，但存在重要字段、状态或验收细节待补。
 - **部分覆盖/分散：** 相关内容存在于 ADR、API、UI 或其他模块文档，尚未形成单一模块规格。
 - **契约草案：** 已有机器可读契约，但尚未批准/冻结或部署。
-- **已实现/已验证：** 只有在代码、测试和可复现证据支持时才可使用；本表不作此类推断。
+- **已实现/已验证：** 按表中链接记录已实现或验证的本机范围；发布范围另需对应验收。
 
 ## 下一轮模块深化顺序
 

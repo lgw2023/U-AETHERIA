@@ -68,3 +68,7 @@ WP-11 is ready for design review when every logical entity has a physical table 
 ## 7. Scope
 
 Static documentation inspection only. No production DB exists in this audit context; no user data was migrated, no migration was executed against a production database, and no restore drill or iPhone cache encryption test is claimed.
+
+## 8. 2026-11-24 基线复核
+
+现有本机 Core 可顺序执行 `001.sql` 至 `007.sql`。新库达到 `user_version=7`，含 57 张应用表、28 个 trigger，`foreign_key_check` 无违规。四份共存草案与关系负向夹具也通过。生产实体映射、单一升级 baseline、backfill/rollback、Outbox/Inbox、幂等账本、Operation、Tombstone、水位和 Sync Cursor 仍按 OD-025/026/027 及矩阵逐项验证。iPhone 加密缓存、配对/撤销、旧设备重连和备份恢复尚需实际演练。[现场验证和顺序](documentation-consistency-review.md#7-2026-11-24-main-基线校准)

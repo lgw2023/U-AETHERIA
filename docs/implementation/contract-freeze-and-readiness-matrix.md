@@ -74,10 +74,10 @@ PR merge or CI green does not imply Approved, Validated, Frozen, Implemented, Ve
 | Area | Current baseline | Main gap before freeze |
 |---|---|---|
 | Product/E2E | Catalog has 10 Committed/Committed-direction P0 features; E2E-01..09 are proposed cross-module scenarios, including optional capabilities | Resolve remaining defaults and GROW priority; review scenario scope without reopening confirmed directions |
-| OpenAPI | OpenAPI 3.1 draft; routes exist | Exact schemas, auth, pagination, idempotency mapping |
-| IPC Commands | Registry 0.1.0-draft | Transport Spike, receiver identity, payload approval |
-| Events | Registry 0.1.0-draft; payload refs Proposed | Canonical names, payload schema approval, replay/retention |
-| Database | Core/relational SQL drafts | Production migrations, complete composite constraints, data backfill |
+| OpenAPI | OpenAPI 3.1 draft; 35 operations, 30 paths and 13 write operations with Idempotency-Key | Exact schemas, auth, pagination, idempotency mapping |
+| IPC Commands | Registry 0.1.0-draft; 10 command refs validated, including `permission.local_capture.change` | Transport Spike, sender/receiver identity, expiry, permission version, generation and payload approval |
+| Events | Registry 0.1.0-draft; 27 Proposed event payloads | Canonical names, payload schema approval, replay/retention |
+| Database | 26-table Core SQL draft, 17-table relational reference and distinct local v1–v7 runtime migrations | Production baseline, composite constraints, backfill and rollback |
 | Sync | Pairing/cursor model documented | Cursor snapshot protocol, offline cache encryption and lost-device recovery |
 | Security | Threat model and controls drafted | Credential lifecycle, TLS identity, device key rotation validation |
 | Operations | Backup/restore/upgrade docs exist | Measured restore objectives, real restore/rollback drill |
@@ -117,12 +117,16 @@ MOD-13、MOD-16、MOD-18 的本机窗口、独立表现进程和 Core 回执已�
 
 本机采集、暂停、撤权和拒绝迟到样本进入 D7 工程验证。本轮的原生接口、采样值和授权呈现属于 Proposed。 [M2.2 工程记录](m22-macos-perception.md)
 
+## Avatar Workshop
+
+本机形象、动作和表情已在 macOS AppKit 回归。公开资产发行门禁以逐件权利和 OD-012 为准。 [实机回归](../quality/avatar-workshop-macos-regression-2026-11-24.md) · [逐件权利](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)
+
 ## M2.3 Screen Understanding readiness
 
 | Contract | Current state | Freeze blocker |
 |---|---|---|
-| PER-002 product scope | Draft / In Review | Founder 批准目标模式、单帧范围、外发/保存用途 |
-| ScreenCaptureKit | Proposed | macOS 15.7 实机验证 picker、TCC、单帧、签名身份和敏感排除 |
+| PER-002 product scope | Design baseline merged / In Review | Founder 批准目标模式、单帧范围、外发/保存用途 |
+| ScreenCaptureKit | Proposed | 支持目标和最终候选签名身份需实机验证 picker、TCC、单帧、签名身份和敏感排除 |
 | Permission taxonomy | Proposed | OD-007 / OD-027 的用途、recipient、TTL 与撤权语义 |
 | Vision Provider | Unconfigured | OD-031：真实 endpoint、model、region、terms 和图像能力 |
 | Capture IPC / Event | Candidate only | OD-023 / OD-024：schema、身份、payload transport、幂等和取消 |

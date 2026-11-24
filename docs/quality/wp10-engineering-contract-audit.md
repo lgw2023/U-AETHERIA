@@ -6,7 +6,7 @@
 
 ## 1. Executive result
 
-The repository has a substantial draft contract surface: OpenAPI 3.1 routes, command/event envelopes, 9 registered IPC commands, 27 registered domain events, payload schema definitions, 26 core SQL draft tables and 17 relational-constraint reference tables. The static check confirms every current command/event registry payload JSON Pointer resolves to an existing `$defs` entry.
+At the historical WP-10 baseline, the repository had a draft contract surface: OpenAPI 3.1 routes, command/event envelopes, 9 registered IPC commands, 27 registered domain events, payload schema definitions, 26 core SQL draft tables and 17 relational-constraint reference tables. The static check confirms every current command/event registry payload JSON Pointer resolves to an existing `$defs` entry.
 
 This is a meaningful documentation baseline, but it is not yet a frozen engineering contract. The main blockers are semantic approval, full schema precision, transaction/ownership constraints in the canonical DB migration path, transport/security decisions and reproducible cross-client fixtures.
 
@@ -93,3 +93,7 @@ This is a static documentation inspection. It does not prove a deployed API, act
 - Added IPC Command Contract Standard, Database Ownership & Transaction Contract and Identity/Permission/Secret Handling Contract.
 - Added Contract Freeze & Readiness Matrix.
 - These are documentation contract improvements; they do not close the semantic/technical findings above without review, migration and validation evidence.
+
+## 9. 2026-11-24 基线复核
+
+当前 OpenAPI 仍有 35 个 operation、30 个 path 和 13 个带 `Idempotency-Key` 的写操作。Lint 退出 0，27 条警告。请求、错误、分页、幂等和 `expected_version` 的逐操作精度仍按 OD-021/022 收敛。M2.2 新增 `permission.local_capture.change`，当前 **10 个命令和 27 个事件**的 schema 和 fixture 全过，注册表仍为 Proposed。M0 本机私有 IPC 与实际生产 sender identity、Owner/Character scope、permission/version、expiry 和 generation 分层取证。优先级和验收依赖见[复核](documentation-consistency-review.md#7-2026-11-24-main-基线校准)及[冻结矩阵](../implementation/contract-freeze-and-readiness-matrix.md)。

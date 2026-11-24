@@ -320,7 +320,11 @@ M2.2 实机已核对单独授权的合成窗口标题、8 秒空闲阈值和撤�
 
 在感知关闭的同一主屏规格下，Web 与 Metal 分别重新驻留 7,200.16 和 7,200.17 秒，各有两次实际隐藏、资源释放及新首帧，退出码均为 0。[分次恢复数据](../../spikes/perception/evidence/primary-residency.json)
 
-## M2.3 Screen Understanding（Planned；未执行）
+## Avatar Workshop 本机回归
+
+八个形象、六个形象的动作、八种表情和 AppKit 窗口控制见 [2026-11-24 本机报告](../quality/avatar-workshop-macos-regression-2026-11-24.md)。权利结论以[逐件审计](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)为准。
+
+## M2.3 Screen Understanding（生产验收 Planned）
 
 | ID | 场景 | 预期 | 证据 |
 |---|---|---|---|

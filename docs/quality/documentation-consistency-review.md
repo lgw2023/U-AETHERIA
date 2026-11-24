@@ -4,7 +4,7 @@
 
 **输入基线：** `main@36beb96bef77275c7d0c9c11db8d03f8d5a96bdb`。
 
-**工作范围：** 产品构思、功能设计、模块分工、契约与交付规划；当前仍为D0–D5文档工作。
+**历史工作范围：** 2026-11-21 的 D0–D5 产品、模块、契约与交付规划复核。第 7 节记录 2026-11-24 的工程基线。
 
 ## 1. 结论
 
@@ -93,3 +93,32 @@
 ## 6. 后续维护入口
 
 日常变更先读[文档协同规范](../implementation/documentation-coordination.md)，按定义入口及联动表更新；未决内容继续使用OD-ID。完成决策时同步ADR、产品、UI、契约、数据和验收，不再建立相互独立的待决表。历史审计保留编号供追踪，当前问题状态由对应OD与证据更新。
+
+## 7. 2026-11-24 main 基线校准
+
+固定 `main@824021525c73c9b3ea38b172386da6142f409a81`。PR #34 为 M2.3 设计基线，PR #35 为依赖本机私有素材的工作坊。基线的 [Documentation Contracts](https://github.com/lgw2023/U-AETHERIA/actions/runs/45343583416) 和 [Avatar Asset Boundary](https://github.com/lgw2023/U-AETHERIA/actions/runs/45343583400) 均通过。当前进度以 [实施路线](../implementation/roadmap.md) 为准。
+
+| 核对面 | 实际证据与状态 |
+| --- | --- |
+| 20 个逻辑模块 | 20/20 在规格索引中有入口。D6、M0/M0.1/M0.2、M1.0–M1.4、M2.0–M2.2 的本机范围逐条链接实测。M2.2 虚拟扩展屏仍待补测。M2.3 设计已合并，生产实现未开始。 [模块索引](../architecture/module-spec-index.md) |
+| 10 项 P0 | 10/10 具备产品规格、UI、接口/IPC、数据、权限/失败和验收的跨层条目。每项实现证据和待补闭环见 [P0 追踪](feature-contract-traceability.md#p0-执行顺序与本机证据)。 |
+| 9 个 E2E | E2E-01 至 E2E-09 仍为 Planned。活跃 Core/DSH、桌宠回执和主屏 L1 有组件级/本机流程证据。 [产品 E2E](end-to-end-acceptance-matrix.md) |
+| HTTP / IPC / Event | OpenAPI 3.1 草案 30 个 path、35 个唯一 operationId、13 个写操作声明幂等键。当前是 10 个候选命令和 27 个候选事件，全部 schema 指针、payload 与 envelope fixture 通过。第 10 条是 M2.2 的 `permission.local_capture.change`。审批、冻结及跨客户端生产实现证据仍待完成。 [冻结矩阵](../implementation/contract-freeze-and-readiness-matrix.md) |
+| SQLite | 草案分别为 Core 26、relational reference 17、device sync 8、iOS cache 10。独立 M2.3 SQL 有 4 个提议表。本机运行链 `aetheria_m0/migrations/001.sql` 至 `007.sql` 迁到 v7，有 57 张应用表、28 个触发器及零 FK 违规。生产数据模型、完整同步链与恢复演练仍待交付。 [WP-11](wp11-database-sync-audit.md) |
+| 38 组 OD | 35 Open、3 Deferred（008/018/040）。各项牵头领域、检查点和依赖以统一队列为准。保留 OD-007/023/024/027/031/033/034 的原值。 [待决队列](../implementation/open-decisions.md) |
+| UI、设备与发行 | 无正式 Figma 交付记录。iPhone Simulator 有 Renderer 本机证据。iPhone Client、配对 TLS 与密钥、撤销和加密缓存、主动调度和同步、备份及恢复、Provider 实际登记、签名与公证、App Store 隐私验收均待对应生产范围证据。 [WP-12](wp12-security-privacy-operations-audit.md) |
+| Git | 逐项对比 36 条原远端分支与 15 条原本地分支，关联合并记录、祖先与等价 patch。 [分支盘点](git-branch-audit-2026-11-24.md) |
+
+### 本轮执行
+
+macOS 26.5.1、Xcode 26.6、Python 3.12.13、Node 26.3.0、SQLite 3.54.1。`python3.12 -B scripts/validate_protocol_contracts.py` 校验 27 个事件和 10 个命令的 payload/envelope。`python3.12 -B scripts/validate_sqlite_contracts.py` 通过关系负向测试。`npx --yes @redocly/cli lint docs/api/openapi.yaml` 退出 0，27 个草案警告，含通用 4xx 缺失、tag 描述和 info license。依 CI 顺序执行 4 份草案，零外键违规。用 `Store` 另建临时库验证本机编号迁移。全量 Python 124 项、Node 9 项均通过，命令详见 [原生回归记录](avatar-workshop-macos-regression-2026-11-24.md#命令与证据)。
+
+### WP-10、WP-11、WP-12 收敛顺序
+
+1. WP-10 IPC 与 WP-12 身份门禁。先确认每个 sender/receiver 的认证来源、Owner/Character scope、permission/version、expiry 和 generation，执行错误主体、迟到及重放的负向测试。依赖 OD-021/023/024/032 和 SEC12-F01。
+2. WP-10 公共协议。逐个审查 35 个 operation 的请求/成功/错误、分页、幂等、expected_version。绑定 10 个 command 与 27 个 event 的 producer、consumer、authority、重放和留存。依赖 OD-021/022/023/027，先完成文字主线，再挂接权限、表现和同步。
+3. WP-11 单一生产 DB 路径。核对 FK、唯一、check 和 trigger；执行版本矩阵、backfill、rollback 与 `foreign_key_check`。同一事务边界明确 Outbox、Inbox、Idempotency、Operation、Tombstone 和 Sync Cursor 权威及回收。依赖 OD-025/026/027，覆盖 DB11-01 至 DB11-08。
+4. WP-11/12 双端边界。验证配对 proof、可信 Host TLS、iPhone 设备密钥与缓存加密、失窃撤销和重连水位。依赖 OD-026/028/029，覆盖 SEC12-F01/F02。
+5. WP-12 备份和运营。实测加密备份、隔离恢复、删除水位与 RPO/RTO；核对真实 Provider 配置及条款、诊断保留、响应责任和签名/公证/App Store 证据。依赖 OD-027/030/031/033/034/035，覆盖 SEC12-F03 至 F05 和发行门禁。
+
+逐项落地时沿用 [Feature 追踪](feature-contract-traceability.md)、[ADR/OD](../implementation/open-decisions.md) 和[验收矩阵](../implementation/acceptance-matrix.md)的权威引用。
