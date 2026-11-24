@@ -98,4 +98,4 @@ macOS 签名/公证；iOS TestFlight/App Store；Apache 许可证与 SBOM；贡�
 
 ### M2.2 macOS Perception L1
 
-Core 管理逐类采集授权，Host 监督 Native Helper。桌宠与设置可查看本机状态、暂停和撤权。M2.3 的屏幕理解另行评审。[实现与验证](m22-macos-perception.md)
+Core 管理逐类采集授权，Host 监督 Native Helper。桌宠与设置可查看本机状态、暂停和撤权。有效授权跨睡眠、快速用户切换、未知应用抑制及主屏两小时驻留已通过实机验证。M2.3 的屏幕理解另行评审。[实现与验证](m22-macos-perception.md)
