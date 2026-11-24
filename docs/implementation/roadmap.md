@@ -16,7 +16,7 @@
 
 ## Spike B：Live2D 双端
 
-macOS 先以本机 YUI Origin、Lolita、Sister 做获准本机验证；iOS 以可分发模型验证 Native/Metal 与 Web 渲染候选。记录 Cubism 授权、帧率、内存、换装、动作、口型和前后台生命周期。公开包仅使用可分发资源。
+默认 DeepSeek 蓝色大肥鱼。macOS 桌宠验收六款逐帧动作和八款表情切换，Mac 与 iPhone 前台预览验收八款静态拟人形象。Hiyori 独立验证 Native/Metal 与 Web 渲染候选。记录 Cubism 授权、帧率、内存、换装、动作、口型和前后台生命周期。公开包仅使用可分发资源。
 
 ## Spike C：Mac-iPhone 配对与 API
 

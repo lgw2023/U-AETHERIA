@@ -17,6 +17,8 @@ import threading
 import time
 from urllib.parse import unquote, urlsplit
 
+from portraits import DEFAULT, add_appearance_argument, read_portrait
+from workshop import read_workshop
 from metrics import Samples
 from assets import Catalog, Invalid, describe, member, model_refs
 
@@ -55,11 +57,8 @@ def prepare(args, catalog):
         refs = data["FileReferences"]
         paths = model_refs(data) | {path.name}
         package = path.name.removesuffix(".model3.json").lower()
-        approved = package == "hiyori"
-        if not approved and (
-            args.platform != "macos" or package not in ("yui-origin", "yui-lolita", "yui-sister")
-        ):
-            raise Invalid("outside local model rights")
+        if package != "hiyori":
+            raise Invalid("only the Hiyori SDK benchmark model is supported")
         with member(path.parent, refs["DisplayInfo"]) as stream:
             parameters = {param["Id"] for param in json.load(stream)["Parameters"]}
         caps = {
@@ -74,14 +73,14 @@ def prepare(args, catalog):
             "1",
             path.name,
             paths,
-            "Live2D" if approved else "local-rights-holder",
-            "Live2D Free Material" if approved else "private local development only",
-            "Live2D Hiyori sample terms" if approved else "Founder-authorized local macOS Spike B",
-            ["macos-local", "ios-simulator-local"] if approved else ["macos-local"],
+            "Live2D",
+            "Live2D Free Material",
+            "Live2D Hiyori sample terms",
+            ["macos-local", "ios-simulator-local"],
             caps,
         )
         digest = sha256(json.dumps(manifest["files"], sort_keys=True).encode()).hexdigest()
-        if approved and digest != HIYORI_FILES:
+        if digest != HIYORI_FILES:
             raise Invalid("unrecognized Hiyori file inventory")
         if declared is not None:
             if (
@@ -118,6 +117,11 @@ def prepare(args, catalog):
 def bridge(args, catalog):
     prepared_at = time.monotonic()
     routes, packs, packages = prepare(args, catalog)
+    appearance = getattr(args, "appearance", DEFAULT)
+    portrait = read_portrait(appearance)
+    workshop, media = {}, {}
+    if portrait and getattr(args, "pet", False) and not packages:
+        workshop, media = read_workshop(appearance)
     verified_at = time.monotonic()
     epoch = secrets.token_urlsafe(24)
     catalog.lease(epoch, continuous=getattr(args, "pet", False))
@@ -127,6 +131,9 @@ def bridge(args, catalog):
                      if active == (m["package_id"], m["package_version"])), None)
 
     config = {
+        "appearance": appearance,
+        "workshop": workshop,
+        "portrait_available": portrait is not None,
         "pet": getattr(args, "pet", False),
         "probe": getattr(args, "probe", False),
         "platform": args.platform,
@@ -176,6 +183,12 @@ def bridge(args, catalog):
         def do_GET(self):
             try:
                 key = self.path_key()
+                if key in media:
+                    self.reply(*media[key])
+                    return
+                if key == "portrait" and portrait is not None:
+                    self.reply(*portrait)
+                    return
                 if key == "config.json":
                     self.reply(json.dumps({**config, "active": active_outfit(), "generation": catalog.generation(epoch)}).encode())
                     return
@@ -404,6 +417,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--platform", choices=("ios", "macos"), required=True)
     parser.add_argument("--backend", choices=("web", "metal"), default="web")
+    add_appearance_argument(parser)
     parser.add_argument("--sim")
     parser.add_argument("--package", type=Path, action="append", default=[])
     parser.add_argument("--model", type=Path, action="append", default=[])

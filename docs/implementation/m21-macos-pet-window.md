@@ -1,6 +1,20 @@
 # D7 M2.1 · macOS Pet Window
 
+本文记录当时的试验输入与测量。2026-11-24 起默认形象改为 DeepSeek 蓝色大肥鱼，桌宠已接入六款逐帧动作和八款表情，操作与素材覆盖见[桌宠启动说明](../../spikes/avatar/pet/README.md)。
+
 M2.1 的桌宠可以从仓库命令启动，在透明窗口中显示角色，从菜单栏切换衣装、控制动作、移动位置、隐藏或退出。窗口崩溃后 launcher 重建 Renderer，文字对话由原 Host 和 Core 继续处理。测试平台为 Mac mini M4、macOS 26.5.1、Xcode 26.6，使用本地合成 Provider 与 DSH 0.2.2-rc.5。[运行、采样与复现](../../spikes/avatar/pet/README.md)
+
+## 2026-11-24 拟人形象实窗补验
+
+先用默认 DeepSeek 启动 186 × 248 点桌宠，采集该窗口的待机、端碗吃饭、工位等待、惊讶和闭眼轻笑画面。休闲动作进入第 4 帧后停留，随后自动回到待机。通过 macOS 辅助功能操作菜单选中“惊讶”，并用独立窗口状态目录验证暂停动作、减少动态、隐藏与恢复。
+
+在同一 AppKit 窗口入口逐款启动八个角色。六款工坊形象各选中七个动作菜单项（四向行走、休闲、工作、等待确认），Qwen 和 GLM 的动作清单为空。八款各切换八种表情并恢复待机，共覆盖 64 次角色表情选择。DeepSeek 的连续窗口采样保存在本机 `references/桌宠运行验证/DeepSeek_桌宠实窗.gif`。[复现操作](../../spikes/avatar/pet/README.md#播放动作与切换表情)
+
+### 阶段交接与合并顺序
+
+本阶段交付本机素材校验、桌宠菜单、逐帧播放和表情切换。默认 DeepSeek 的整条操作路径可在独立桌宠窗口验证。后续若由对话触发动作，接入点是已有的 Core 表现意图与 Renderer 能力映射。Spike A 的运行时隔离、流式输出和 IPC 验证已随 [PR #22](https://github.com/lgw2023/U-AETHERIA/pull/22) 进入主线。
+
+桌宠改动基于 M2.2 验收提交 `5d956e1`。集成时先合入 [PR #33](https://github.com/lgw2023/U-AETHERIA/pull/33)，再应用桌宠功能提交。两项工作都修改了窗口菜单、启动器和本机资源桥。合并后优先复验同一窗口中的感知设置与角色菜单、DeepSeek 播放中隐藏再恢复，以及素材缺失提示。[M2.2 验收记录](m22-macos-perception.md) · [表现意图与协调](../specifications/avatar-presentation-coordinator.md)
 
 ## 窗口与状态
 

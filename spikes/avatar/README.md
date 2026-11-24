@@ -21,13 +21,12 @@ python3.12 -B spikes/avatar/run.py --platform ios --sim "$SIM" --libs "$AVATAR_L
 默认运行前台基准并退出。`--frames 90` 控制每套模型采样数，`--output /tmp/result.json` 输出脱敏计时。macOS 使用 `--display-probe` 让测试窗口实际移动到每块显示器。Web 基准需要系统允许动态表现，运行中保持窗口可见。它会自行验证停止、减少动态、隐藏和恢复。iOS 基准会前台打开系统设置，再返回同一 Renderer 进程。macOS 睡眠通知夹具使用应用订阅的 NSWorkspace 通知。
 
 ```sh
-# 默认后端为 Web。无模型、无第三方运行时也可以显示静态猫咪。
+# 默认从本机精选包装载 DeepSeek 蓝色大肥鱼
 python3.12 -B spikes/avatar/run.py --platform macos --interactive
-# 这三个变量分别指向已获准的本机 model3.json。只在 macOS 提供它们。
-python3.12 -B spikes/avatar/run.py --platform macos --libs "$AVATAR_LIBS" \
-  --model "$ORIGIN" --model "$LOLITA" --model "$SISTER" --character spike-role \
-  --state "$AVATAR_STATE" --interactive
+python3.12 -B spikes/avatar/run.py --platform macos --appearance Kimi --interactive
 ```
+
+本页的独立前台预览使用静态形象。macOS 常驻桌宠支持六款逐帧动作、八款表情切换，素材目录、菜单与署名见[桌宠启动说明](pet/README.md)。上方 Hiyori 命令专用于显式的 Cubism 基准。
 
 `--state` 应指向私有、独立的表现缓存目录。省略时进程使用临时缓存。菜单切换模型，动作按钮播放当前模型的一个声明动作，表情按钮应用可用预设。开启注视后点击角色可显式指定注视方向。停止会锁住环境动作，直至新的用户动作。关闭 Mac 窗口或在终端按 Ctrl-C 结束预览。
 
@@ -39,8 +38,8 @@ python3.12 -B spikes/avatar/run.py --platform macos --libs "$AVATAR_LIBS" \
 
 ```sh
 python3.12 -B spikes/avatar/assets.py --state "$AVATAR_STATE" active spike-role
-python3.12 -B spikes/avatar/assets.py --state "$AVATAR_STATE" disable yui-origin 1
-python3.12 -B spikes/avatar/assets.py --state "$AVATAR_STATE" uninstall yui-origin 1
+python3.12 -B spikes/avatar/assets.py --state "$AVATAR_STATE" disable hiyori 1
+python3.12 -B spikes/avatar/assets.py --state "$AVATAR_STATE" uninstall hiyori 1
 ```
 
 禁用撤下该版本的所有本地绑定。卸载有引用的版本会失败。卸载移除私有导入副本，源目录及 Core 记录保留。

@@ -1,13 +1,13 @@
 # U-AETHERIA
 
-U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色身份、长期记忆、人格演化和关系成长为核心，通过 Live2D 呈现角色，并使用独立配置的 DeepSeek Harness（DSH）承担 Agent 对话、工具与插件执行。
+U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色身份、长期记忆、人格演化和关系成长为核心，通过模型拟人化形象呈现角色，并使用独立配置的 DeepSeek Harness（DSH）承担 Agent 对话、工具与插件执行。
 
 ## 当前产品基线
 
 - **主机：** macOS Companion Host，拥有 Companion Core、SQLite、感知服务和陪伴专用 DSH 的生命周期。
 - **移动端：** iPhone Client，通过显式配对连接 Mac。Mac 离线时只提供缓存浏览、草稿和有限本地功能，不提供完整云端陪伴。
 - **发行：** macOS 独立发行；iOS 目标渠道为 App Store，使用 TestFlight 测试。
-- **视觉：** Live2D 优先；本机 YUI 资源用于获准的开发验证，公开发行只使用有明确分发授权的资产。
+- **视觉：** 默认显示 DeepSeek 蓝色大肥鱼。macOS 桌宠与前台预览可以从八款拟人形象中选择，桌宠支持六款逐帧动作与全部八款的八种表情。前台预览显示所选角色的静态形象。[启动与切换](spikes/avatar/pet/README.md)
 - **代码许可：** 自有软件采用 Apache-2.0。第三方代码、SDK、模型、美术、语音和角色资源分别授权。
 - **治理：** Founder-led；社区欢迎贡献，项目方向、官方发布和维护者任命由 Founder 最终负责。
 - **复用：** Hybrid，按能力决定复用、适配或重写。

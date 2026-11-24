@@ -12,7 +12,7 @@
 主流程：
 1. Host 展示本地数据归属和 Mac/iPhone 关系。
 2. 用户创建 Character，设置名称、语言、初始 Persona 和边界。
-3. 用户选择已验证的默认立绘/Live2D 资源；未选时使用默认静态占位。
+3. 首次显示 DeepSeek 蓝色大肥鱼。用户可选择其他拟人形象，资源缺失时显示对应角色名与缺图提示。
 4. Identity Core 创建稳定 character_id。
 5. Asset Manager 验证资源许可、文件完整性和平台兼容。
 6. Renderer 加载资源并返回当前 generation 首帧 receipt；失败不回滚角色创建。

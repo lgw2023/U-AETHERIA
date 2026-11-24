@@ -1,5 +1,6 @@
 #import "../apple/Surface.h"
 #include "Geometry.hpp"
+#import "WorkshopPlayer.h"
 #import <Carbon/Carbon.h>
 #import <CoreGraphics/CoreGraphics.h>
 #ifdef PET_INSTRUMENTATION
@@ -69,7 +70,10 @@ static NSString *json(id value) {
 @implementation PetController {
     PetPanel *_panel;
     NSPanel *_settings;
-    NSTextField *_statusText, *_portrait;
+    NSTextField *_statusText;
+    NSView *_portrait;
+    BOOL _hasPortrait;
+    WorkshopPlayer *_workshop;
     NSStatusItem *_tray;
     NSMenu *_menu;
     Surface *_surface;
@@ -136,15 +140,33 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     _surface.view.frame = stage.bounds;
     _surface.view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [stage addSubview:_surface.view];
-    _portrait = [NSTextField labelWithString:@"🐈"];
-    _portrait.font = [NSFont systemFontOfSize:96];
-    [_portrait setAccessibilityLabel:@"静态角色立绘"];
-    _portrait.translatesAutoresizingMaskIntoConstraints = NO;
-    [stage addSubview:_portrait];
-    [NSLayoutConstraint activateConstraints:@[
-        [_portrait.centerXAnchor constraintEqualToAnchor:stage.centerXAnchor],
-        [_portrait.centerYAnchor constraintEqualToAnchor:stage.centerYAnchor]
-    ]];
+    NSString *appearance = config[@"appearance"];
+    NSData *data = [config[@"portrait_available"] boolValue] ? loadAsset(@"portrait") : nil;
+    NSImage *image = data ? [[NSImage alloc] initWithData:data] : nil;
+    _hasPortrait = image != nil;
+    if (image) {
+        NSImageView *view = [NSImageView imageViewWithImage:image];
+        view.imageScaling = NSImageScaleProportionallyUpOrDown;
+        [view setAccessibilityLabel:appearance];
+        view.frame = stage.bounds;
+        view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        _portrait = view;
+        if ([config[@"workshop"] count])
+            _workshop = [[WorkshopPlayer alloc] initWithView:view options:config[@"workshop"]];
+        [stage addSubview:view];
+    } else {
+        NSTextField *label = [NSTextField wrappingLabelWithString:
+            [NSString stringWithFormat:@"%@ 形象素材缺失", appearance]];
+        label.alignment = NSTextAlignmentCenter;
+        label.translatesAutoresizingMaskIntoConstraints = NO;
+        _portrait = label;
+        [stage addSubview:label];
+        [NSLayoutConstraint activateConstraints:@[
+            [label.widthAnchor constraintLessThanOrEqualToAnchor:stage.widthAnchor],
+            [label.centerXAnchor constraintEqualToAnchor:stage.centerXAnchor],
+            [label.centerYAnchor constraintEqualToAnchor:stage.centerYAnchor]
+        ]];
+    }
     [self installMenus];
     [_panel orderFrontRegardless];
     NSNotificationCenter *ws = NSWorkspace.sharedWorkspace.notificationCenter;
@@ -178,7 +200,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     _menu = [NSMenu new];
     _menu.delegate = self;
     _tray = [NSStatusBar.systemStatusBar statusItemWithLength:NSSquareStatusItemLength];
-    _tray.button.image = [NSImage imageWithSystemSymbolName:@"pawprint.fill"
+    _tray.button.image = [NSImage imageWithSystemSymbolName:@"fish.fill"
                                    accessibilityDescription:@"U-AETHERIA 桌宠操作"];
     [_tray.button setAccessibilityLabel:@"U-AETHERIA 桌宠操作"];
     _tray.button.toolTip = @"U-AETHERIA 桌宠操作";
@@ -241,7 +263,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             i.title = @"聊天窗口（暂未连接）";
             i.enabled = NO;
         }
-        if (!_surface.web && [@[ @"expressions", @"gaze" ] containsObject:row[1]])
+        if ((!_surface.web || ![config[@"model_order"] count]) && [@[ @"expressions", @"gaze" ] containsObject:row[1]])
             i.enabled = NO;
         if ([row[1] isEqual:@"move"])
             i.enabled = NSScreen.screens.count > 1;
@@ -250,6 +272,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 [_avatar isEqual:@"ready"] && ![_preferences[@"still"] boolValue] && _surface.web != nil;
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
     NSArray *outfits = config[@"model_order"];
     if (_surface.web && outfits.count) {
         NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:@"衣装" action:nil keyEquivalent:@""];
@@ -338,7 +361,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"floating" : @(_panel.level == NSFloatingWindowLevel),
         @"on_space" : @(_panel.onActiveSpace),
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
-        @"native_portrait" : @(!_portrait.hidden),
+        @"workshop" : [_workshop state] ?: @{},
+        @"native_portrait" : @(_hasPortrait && !_portrait.hidden),
         @"asset" : _asset ?: @"loading",
         @"avatar" : _avatar ?: @"loading",
         @"web_hidden" : @(_timedOut || _surface.web.hidden),
@@ -366,7 +390,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self js:@"tap" value:@{@"x" : @(p.x / size.width), @"y" : @(1. - p.y / size.height)}];
     [self stage:@"click_finished"];
 }
+- (BOOL)motionAllowed {
+    return ![self flag:@"still"] && ![self flag:@"reduce"] &&
+           !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
 - (void)applyPreferences {
+    if (![self motionAllowed])
+        [_workshop cancelMotion];
     [_surface.metal setStill:[self flag:@"still"] || [self flag:@"reduce"] ||
                              NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
     [self js:@"preferences"
@@ -388,6 +418,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self action:item.representedObject];
 }
 - (void)action:(NSString *)name {
+    if ([name hasPrefix:@"workshop/"]) {
+        if ([_workshop select:[name substringFromIndex:9] motionAllowed:([self canShow] && [self motionAllowed])])
+            [self reportWindow:@"workshop_selected"];
+        return;
+    }
     if ([name isEqual:@"perception_settings"] || [name isEqual:@"perception_pause"]) {
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{post(name,@{});});
         return;
@@ -523,6 +558,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            (_panel.occlusionState & NSWindowOcclusionStateVisible);
 }
 - (void)updateVisibility {
+    if (![self canShow])
+        [_workshop cancelMotion];
     if (!_surface)
         return;
     if (!_ready && _surface.web) {
@@ -546,6 +583,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     else
         [_surface show:now];
     if (now) {
+        if (![config[@"model_order"] count])
+            _avatar = @"static";
         _surface.web.hidden = NO;
         [self armDeadline];
     } else {
@@ -561,7 +600,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _timedOut = NO;
         _showing = NO;
         _surface.web.hidden = NO;
-        _asset = [r[@"has_model"] boolValue] ? @"loading" : @"missing";
+        _asset = [r[@"has_model"] boolValue] ? @"loading" : (_hasPortrait ? @"loaded" : @"missing");
         _avatar = @"static";
         [self applyPreferences];
         [self updateVisibility];
@@ -584,9 +623,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _avatar = @"ready";
         _asset = @"loaded";
         _portrait.hidden = YES;
-    } else if ([kind isEqual:@"suspended"] && !_timedOut) {
+    } else if ([kind isEqual:@"suspended"] && !_timedOut && !_showing) {
         _avatar = @"suspended";
-        _asset = @"released";
+        if ([config[@"model_order"] count])
+            _asset = @"released";
     } else if ([kind isEqual:@"web_process_exit"]) {
         _ready = NO;
         _showing = NO;
@@ -650,6 +690,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    [_workshop cancelMotion];
     [_timer invalidate];
     [_deadline invalidate];
     if (_hotkey)

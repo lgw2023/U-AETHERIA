@@ -41,6 +41,8 @@ Avatar loading/ready/degraded/unavailable；Host online/offline；Perception dis
 
 M2.1 原型首次启动按 186 × 248 逻辑点放置在主屏工作区右下角，后续启动使用本机保存的偏好。AppKit 无边框面板托管 WKWebView，角色可拖动，菜单栏在隐藏、最小化和点击穿透时仍可操作。置顶、缩放、窗口位置、停止、注视和自动表情属于本机 UI 偏好。菜单可打开独立状态面板和显式指定的聊天客户端。状态来自本机 Host、Core 和 Renderer。全局恢复快捷键的试验值为 ⌘⌥R，应用内为 ⌘R。感知和主动投递留在后续阶段。[运行与验证](../../../spikes/avatar/pet/README.md)
 
+菜单栏或右键菜单根据当前形象的素材提供“角色动作”和“角色表情”。六款工坊形象支持逐帧动作，Qwen 与 GLM 只提供表情菜单。八款形象均可选八种半身表情与“待机”。系统或窗口开启减少动态时，手动静态切换仍可用。
+
 ## M2.2 本机 L1 预览
 
 显式感知试验在菜单栏显示分类运行状态，提供本机感知设置和快捷暂停。关闭或强杀桌宠维持 Core 的独立授权。 [M2.2 工程记录](../../implementation/m22-macos-perception.md)
