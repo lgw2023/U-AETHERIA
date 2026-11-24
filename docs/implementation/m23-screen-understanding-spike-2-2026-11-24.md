@@ -2,7 +2,7 @@
 
 2026-11-24，基线 `1dd01dfbc7b5b2185fd7b31609d450b4edf419b4`。[Issue #40](https://github.com/lgw2023/U-AETHERIA/issues/40) · [第一轮 A–D](m23-screen-understanding-spike-2026-11-24.md) · [原始证据](../../spikes/screen-understanding/evidence-round2-2026-11-24.json)
 
-本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。系统 Picker、完整 TCC 授权闭环和真实电源/用户切换清理仍为 **Inconclusive**。
+本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。17:30 取得真实 Picker 取消回调。真实选择、完整 TCC 授权闭环和真实电源/用户切换清理仍为 **Inconclusive**。
 
 ## 系统 Picker 和单窗像素
 
@@ -12,7 +12,8 @@
 
 | 试验 | 结果 |
 |---|---|
-| 真实取消、真实选择、目标身份与实际回调 filter | Inconclusive，已建立隔离会话，待实际操作 Picker |
+| 真实取消 | Helper 在隔离账户展示系统 Picker。操作者按 Esc 后收到 `didCancelFor`（nil stream）并结束为 `picker_cancelled`。采集调用、产物、图片 FD 和文件均为零，观察者解绑且代次终止。 |
+| 真实选择、目标身份与实际回调 filter | Inconclusive，等待蓝绿窗口的系统选取及回调 |
 | 系统授予、撤权、重启后的预检和捕获 | Inconclusive，授权前预检的系统归属为 Host，授予与撤权流程待实测 |
 | 真实 Picker filter 的跨应用像素隔离 | Inconclusive，待采集后核对实际计数及哈希 |
 | 显示器、全桌面、区域、后台或连续流 | 本轮关闭 |

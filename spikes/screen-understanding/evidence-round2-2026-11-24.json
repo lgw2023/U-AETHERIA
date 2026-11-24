@@ -188,7 +188,59 @@
   },
   "picker_window_capture": {
     "status": "Inconclusive",
-    "did_cancel_for": null,
+    "did_cancel_for": {
+      "time": "2026-11-24T17:30:35.772634+08:00",
+      "route": "embedded_helper",
+      "interaction": "operator pressed Escape in system Picker",
+      "launch_services_open_exit": 0,
+      "events": [
+        {
+          "bundle_id": "org.uaetheria.spike.picker-host",
+          "filter_secure_coding": true,
+          "pid": 49893,
+          "ppid": 1,
+          "unix_time": 1795512627.351448
+        },
+        {
+          "event": "preflight",
+          "screen_recording": false,
+          "unix_time": 1795512627.4261189
+        },
+        {
+          "event": "fixture_identity",
+          "fixture_launch_matches": true,
+          "matches": 0,
+          "unix_time": 1795512627.443324,
+          "window_record_count": 0,
+          "window_record_matches": false
+        },
+        {
+          "display_enabled": false,
+          "event": "picker_presented",
+          "excluded_bundle_count": 2,
+          "unix_time": 1795512627.446336
+        },
+        {
+          "event": "didCancelFor",
+          "nil_stream": 1,
+          "unix_time": 1795512635.772634
+        },
+        {
+          "artifacts": 0,
+          "capture_calls": 0,
+          "generation_active": false,
+          "held_frame_released": false,
+          "held_frames_remaining": 0,
+          "image_fds_created": 0,
+          "image_files_created": 0,
+          "observer_bound": false,
+          "outcome": "picker_cancelled",
+          "picker_active": false,
+          "unix_time": 1795512635.773557
+        }
+      ],
+      "temporary_cancel_runner_unloaded": true
+    },
     "did_update_with": null,
     "callback_filter": null,
     "capture_image_calls_this_run": 0,
