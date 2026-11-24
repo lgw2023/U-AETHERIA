@@ -79,3 +79,5 @@ python3.12 -B spikes/avatar/pet/power.py "$OUT/metal.jsonl"
 ```
 
 Native 对照覆盖尺寸、位置、显示生命周期与驻留，完整动作仲裁取自 Web 主路径。公开测试使用合成输入。仅本机保存授权样本和运行库，许可范围继续沿用 [M2.0 清单](../../../docs/implementation/m20-live2d-renderer.md)。[M2.1 验收报告](../../../docs/implementation/m21-macos-pet-window.md)
+
+合并后的八形象原生回归、隔离状态和重复运行命令见 [Workshop macOS 回归](../../../docs/quality/avatar-workshop-macos-regression-2026-11-24.md)。私有包查看及发布范围见 [逐件素材审计](../../../docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.md)。

@@ -842,6 +842,25 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [_panel close];
     else if ([action isEqual:@"inspect"])
         [self reportWindow:@"inspect"];
+#ifdef PET_INSTRUMENTATION
+    else if ([action isEqual:@"inspect_workshop_menu"]) {
+        [self menuNeedsUpdate:_menu];
+        NSMutableDictionary *items = [NSMutableDictionary new];
+        for (NSString *group in @[@"角色动作", @"角色表情"]) {
+            NSMenu *submenu = [_menu itemWithTitle:group].submenu;
+            if (!submenu)
+                continue;
+            NSMutableDictionary *enabled = [NSMutableDictionary new];
+            for (NSMenuItem *item in submenu.itemArray)
+                enabled[item.title] = @(item.enabled);
+            items[group] = enabled;
+        }
+        evidence(@{@"kind": @"workshop_menu", @"items": items});
+    } else if ([action isEqual:@"notify_sleep"] || [action isEqual:@"notify_wake"]) {
+        NSString *name = [action isEqual:@"notify_sleep"] ? NSWorkspaceWillSleepNotification : NSWorkspaceDidWakeNotification;
+        [NSWorkspace.sharedWorkspace.notificationCenter postNotificationName:name object:nil];
+    }
+#endif
     else
         [self action:action];
 }
