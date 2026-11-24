@@ -11,8 +11,8 @@
 | MEM-002 | 纠正、遗忘、删除 | [MEM-002](../product/feature-specifications/MEM-002-memory-correction-forgetting.md) | GET/PATCH /characters/{character_id}/memories/{memory_id}; POST /characters/{character_id}/memories/{memory_id}/forget; GET /operations/{operation_id} | memory.item.corrected, memory.item.forgotten | memory_items, tombstones, derived refs | Memory Center | MEM-02/03, REL-02 |
 | GROW-001 | 证据驱动人格演化（Proposed / 优先级 TBD） | [Persona Schema](../backend/persona-schema-and-evolution.md)、[Character Growth](../product/character-growth.md) | GET/PATCH /characters/{character_id}/persona; GET .../persona/versions; POST .../persona/rollback | personality.evolution.proposed, personality.version.committed | persona_versions, evolution_candidates | Character Studio / Evolution Inbox | GROW-01..05 |
 | REL-001 | 多维关系和变化历史 | [Relationship Model](../backend/relationship-domain-model.md)、[Relationship Policy](../product/relationship-experience-policy.md) | GET /characters/{character_id}/relationship; GET /characters/{character_id}/relationship/events | relationship.state.changed | relationships, relationship_events | RelationshipPanel（P1） | REL-01, GROW-06 |
-| PER-001 | 前台应用/空闲观察 | [PER-001](../product/feature-specifications/PER-001-perception.md) | Host → Perception IPC | perception.observation.created, permission.grant_changed | permissions, observations | Permission Center / Pet Window | PRC-01/02, PER-03..06 |
-| PER-002 | 用户授权屏幕理解 | [PER-002](../product/feature-specifications/PER-002-screen-understanding.md) | User-initiated Perception IPC | perception.observation.created | permissions, temporary resource refs | Permission Center / Share entry | PER-03..06 |
+| PER-001 | 前台应用/空闲观察 | [PER-001](../product/feature-specifications/PER-001-perception.md) | Host → Perception IPC；`permission.local_capture.change` 已登记为候选 | perception.observation.created, permission.grant_changed | permissions, observations | Permission Center / Pet Window | PRC-01/02, PER-03..06 |
+| PER-002 | 用户授权屏幕理解 | [PER-002](../product/feature-specifications/PER-002-screen-understanding.md) | 用户显式发起；Capture IPC 候选，尚未登记正式命令 | M2.3 事件候选，当前通用 `perception.observation.created` 不定义原图载荷 | permissions, temporary resource refs | Permission Center / Share entry | PER-03..06 |
 | PRO-001 | 主动决策与投递 | [PRO-001](../product/feature-specifications/PRO-001-proactive.md) | GET/PUT proactive-settings + internal policy engine | proactive.decision.created, proactive.delivery.completed | proactive_decisions, deliveries | Pet Window / Notification Bubble | PRO-01..04 |
 | AVA-001 | Live2D、动作、表情、衣装 | [AVA-001](../product/feature-specifications/AVA-001-avatar.md) | PUT /characters/{character_id}/avatar/presentation + Renderer IPC | avatar.presentation.requested, avatar.presentation.receipt | asset_packages, presentation_bindings | AvatarStage / OutfitSelector | AV-01..05 |
 | DEV-001 | iPhone 配对、撤销、离线缓存 | [DEV-001](../product/feature-specifications/DEV-001-device-sync.md) | POST /devices/pairing-challenges; POST /devices/pairing-challenges/{challenge_id}/redeem; GET /devices/pairings/{pairing_id}; POST /devices/pairings/{pairing_id}/revoke; GET /events | device.pairing.activated/revoked, sync.cursor.advanced | devices, installations, pairings, cursors | Device Settings | DEV-01/02 |
@@ -52,3 +52,20 @@
 - [E2E-09 部分故障下的降级陪伴](../architecture/end-to-end-scenario-catalog.md#e2e-09-多模块部分故障下的降级陪伴)：DIA-001、AVA-001、DEV-001。
 
 端到端验收 ID 与结果状态见 [E2E Acceptance Matrix](end-to-end-acceptance-matrix.md)。当前全部场景为 Planned，尚无实现/实机执行结论。
+
+## P0 执行顺序与本机证据
+
+按依赖排序。发布验收仍按原 Feature、OD 和用例 ID 跟踪。
+
+| 顺序 | P0 | 本机证据 | 下个闭环 |
+| ---: | --- | --- | --- |
+| 1 | ID-001 | [M1.0](../implementation/m10-identity-conversation.md) scoped CRUD/生命周期 | 冻结公开复制、归档和恢复操作与版本，ID-01..03，OD-021/024 |
+| 2 | DIA-001 | [M0.1/M1.0](../implementation/m01-conversation-history.md) 历史重建和本机流式 | 历史游标、公共查询和断线追赶，API-01/02，OD-021/022 |
+| 3 | DIA-002 | [M0.2](../implementation/m02-context-reconciliation.md) 取消、恢复及 Unknown 对账 | 公共回执与副作用语义，DIA-03/04，OD-021/032 |
+| 4 | MEM-001 | [M1.1](../implementation/m11-memory-pipeline.md) 审阅、提取及检索 | 公开证据查询、权限和默认晋升，MEM-01/04，OD-002/021 |
+| 5 | MEM-002 | [M1.1](../implementation/m11-memory-pipeline.md) 局部失效及逻辑遗忘 | 持久删除传播、保留/备份水位，MEM-02/03，OD-025/027 |
+| 6 | AVA-001 | [M2.0/M2.1](../implementation/m21-macos-pet-window.md) Renderer、回执与驻留；[工坊](avatar-workshop-macos-regression-2026-11-24.md) 本机动作 | 资源发行及支持矩阵，AV-01..05、AV-23，OD-010..015 |
+| 7 | PER-001 | [M2.2](../implementation/m22-macos-perception.md) 主屏 L1 与撤权 | 最终身份、策略和虚拟扩展屏，PRC-01/02，OD-007/033 |
+| 8 | PER-002 | [M2.3](../implementation/m23-screen-understanding-design.md) 合并设计 | 技术 Spike、用途、目标过滤、Provider 和清理，SCR-01..17，OD-007/023/024/027/031/033/034 |
+| 9 | DEV-001 | 配对、撤销、游标与缓存为规格 | 独立配对和加密缓存 Spike，DEV-01/02，OD-026/028/029 |
+| 10 | PRO-001 | 调度与交付为规格，已有 L1 输入边界 | 评审默认节律，验证 DND、去重、重验和回执，PRO-01..04，OD-007/009 |

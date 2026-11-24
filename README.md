@@ -2,11 +2,11 @@
 
 U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色身份、长期记忆、人格演化和关系成长为核心，通过模型拟人化形象呈现角色，并使用独立配置的 DeepSeek Harness（DSH）承担 Agent 对话、工具与插件执行。
 
-## 当前产品基线
+## 产品方向与本机预览
 
 - **主机：** macOS Companion Host，拥有 Companion Core、SQLite、感知服务和陪伴专用 DSH 的生命周期。
-- **移动端：** iPhone Client，通过显式配对连接 Mac。Mac 离线时只提供缓存浏览、草稿和有限本地功能，不提供完整云端陪伴。
-- **发行：** macOS 独立发行；iOS 目标渠道为 App Store，使用 TestFlight 测试。
+- **移动端目标：** iPhone Client 通过显式配对连接 Mac，离线范围拟限于缓存浏览、草稿和有限本地功能。配对与产品客户端处于设计/验证准备阶段。
+- **发行目标：** macOS 独立发行，iOS 计划经 TestFlight 测试后进入 App Store。正式发行处于规划阶段。
 - **视觉：** 默认显示 DeepSeek 蓝色大肥鱼。macOS 桌宠与前台预览可以从八款拟人形象中选择，桌宠支持六款逐帧动作与全部八款的八种表情。前台预览显示所选角色的静态形象。[启动与切换](spikes/avatar/pet/README.md)
 - **代码许可：** 自有软件采用 Apache-2.0。第三方代码、SDK、模型、美术、语音和角色资源分别授权。
 - **治理：** Founder-led；社区欢迎贡献，项目方向、官方发布和维护者任命由 Founder 最终负责。
@@ -51,7 +51,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [E2E API/IPC/Event 映射](docs/architecture/e2e-api-ipc-event-map.md)：对照当前真实 OpenAPI 路由和事件注册表。
 - [E2E 验收矩阵](docs/quality/end-to-end-acceptance-matrix.md)：九条端到端场景的 Planned 验收集合。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
-- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：当前 D0-D5 设计阶段及 WP-01 至 WP-12 工作包。
+- [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：D0–D5 的设计与规划及 WP-01 至 WP-12 工作包。
 - [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
 - [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。
@@ -81,6 +81,16 @@ M1.0 已验证本机角色身份、角色隔离的文字对话和可恢复经历
 
 M1.1 已验证本机经历提取、人工审核、版本化记忆和逻辑遗忘。运行库原地升级至 v4。[M1.1 评测与 macOS 实测](docs/implementation/m11-memory-pipeline.md) · [运行命令](m0/README.md#m11-本机记忆流程)
 
+M1.2–M1.4 已在本机验证证据驱动的人格成长、关系和情绪状态以及显式启用的认知组合。Provider 证据限于各报告记录的真实 DSH 运行时和隔离合成端点。 [M1.2](docs/implementation/m12-personality-growth.md) · [M1.3](docs/implementation/m13-relationship-emotion.md) · [M1.4](docs/implementation/m14-cognitive-integration.md)
+
 D7 M2.0 已有可独立运行的 macOS 与 iPhone Simulator 角色预览。 [Spike B 双端运行命令](spikes/avatar/README.md) · [实测与许可范围](docs/implementation/m20-live2d-renderer.md)
 
 D7 M2.1 提供 macOS 常驻角色窗口、菜单栏恢复与可选的真实 Core 连接。[桌宠启动与回归](spikes/avatar/pet/README.md) · [本机验收](docs/implementation/m21-macos-pet-window.md)
+
+M2.2 的本机 L1 预览已验证逐类授权、撤权、Helper 生命周期和主屏两小时驻留。虚拟扩展屏复跑仍待补证。[M2.2 报告](docs/implementation/m22-macos-perception.md)
+
+M2.3 设计基线已合并，Founder/隐私决定和技术 Spike 验收待完成，生产实现未开始。[设计基线](docs/implementation/m23-screen-understanding-design.md) · [契约门禁](docs/implementation/contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)
+
+Avatar Workshop 代码已合并，八形象可以从私有本机包加载。逐件审计已完成，公开发行白名单为空，发行所需权利待补齐。前台预览使用静态形象，桌宠在六个形象上提供原生逐帧动作。[素材权利](docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.md) · [本机回归](docs/quality/avatar-workshop-macos-regression-2026-11-24.md)
+
+M3 iPhone 产品客户端、M4 主动行为与设备同步、M5 正式发行处于规划阶段。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)

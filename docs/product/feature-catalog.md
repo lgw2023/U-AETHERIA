@@ -36,3 +36,5 @@
 P0/P1/P2 是已登记功能的排序；TBD 表示尚未分配优先级，Deferred 表示暂缓。当前仍为 **10 项 P0**。GROW-001 补齐既有追踪 ID，其功能拆分、默认自动提交策略和首发范围由 [OD-001](../implementation/open-decisions.md#od-001) 决定，不因已有 API/领域草案而计入 P0。人格可随经历演化的产品方向继续遵循 ADR-0010。
 
 旧端功能对照中的每一行应关联 Feature ID；尚未映射的旧功能不自动进入承诺范围。UI 页面、API 草案或验收条目不得独立改变这里的优先级和产品承诺。
+
+当前各 P0 功能的本机证据与待补闭环见 [Feature 契约追踪矩阵](../quality/feature-contract-traceability.md#p0-执行顺序与本机证据)。

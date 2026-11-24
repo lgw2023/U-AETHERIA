@@ -76,3 +76,7 @@ The current Founder-led model requires an explicit alternate contact/maintainer 
 ## 7. Scope and limitations
 
 This is a static document review. No cryptographic implementation, penetration test, App Store review, legal opinion, real provider contract verification, backup encryption, restore drill or incident simulation is claimed. All new acceptance tests remain Planned until evidence is attached.
+
+## 8. 2026-11-24 基线复核
+
+M2.2 的本机授权、Helper、敏感应用过滤和撤权证据可用于平台权限评审。隔离合成端点只用于测试。正式 Provider 接收方、Endpoint、Region、保留和训练条款待 OD-031 核实，屏幕图像外发关闭。生产签名、公证、App Store 隐私清单、配对 TLS/密钥和离线缓存、备份加密恢复、RPO/RTO 及安全响应人选仍待相应证据或决定。资产公开发行白名单为空。[素材审计](avatar-workshop-asset-rights-audit-2026-11-24.md) · [执行顺序](documentation-consistency-review.md#7-2026-11-24-main-基线校准)
