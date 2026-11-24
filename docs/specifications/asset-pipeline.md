@@ -51,3 +51,7 @@ macOS、iOS、TestFlight 和社区资源目录分别执行 capability/content po
 ### Spike B 私有资源包
 
 原型保留包版本、依赖文件清单及分发目标，模型内引用也经过路径与许可范围校验。SQLite 比较当前租期和代次后提交绑定。升级、回退与禁用只修改表现缓存。OD-012 与 OD-027 决定产品导入、备份及保留规则。[M2.0 双端实测](../implementation/m20-live2d-renderer.md)
+
+## 9. 美术制作输入
+
+资源制作另交付[角色设定](../art-direction/character-design.md)、[画布与锚点](../art-direction/chibi-design.md)、[动作时序](../art-direction/motion-library.md)和[质量记录](../art-direction/asset-quality-standard.md)。这些制作记录为适配、预览和验收提供依据，不构成新增运行时 manifest 字段。包字段继续由本页与 OD-012 统一定义；官方原创美术与社区导入资源共用兼容及交付检查，画风要求按各自角色设定处理。

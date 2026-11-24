@@ -78,3 +78,9 @@ Renderer：Unloaded、Loading、Ready、Playing、Interrupted、Failed、Degrade
 - iOS 后台/锁屏不承诺持续动画。
 - 无许可/渠道不兼容资源不得激活或导出。
 - Renderer 崩溃不影响 Companion Core 和文字聊天。
+
+## 11. 角色美术与制作交付
+
+造型、Q 版比例、表情、动作分镜、衣装和建模交付以[角色美术目录](../../art-direction/README.md)为制作入口，视觉质量场景集中在[ART-QA](../../art-direction/asset-quality-standard.md)。当前默认 DeepSeek 与八款资源能力沿用第 1 节；原创角色是 [OD-041](../../implementation/open-decisions.md#od-041) 的评审候选。
+
+首轮制作重点为同角色跨 Q 版/半身的识别点、画布与脚底锚点、透明边缘和动作连续性。独立饰品组合、自动视觉成长及多 Profile 的范围分别按既有 OD 评审；美术建议不新增 API/IPC/manifest 字段，也不改变 AVA-001、GROW-001 或 VOI-001 的优先级。交付顺序见[推进计划](../../art-direction/delivery-plan.md)。

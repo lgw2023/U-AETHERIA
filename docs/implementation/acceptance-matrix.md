@@ -324,6 +324,10 @@ M2.2 实机已核对单独授权的合成窗口标题、8 秒空闲阈值和撤�
 
 八个形象、六个形象的动作、八种表情和 AppKit 窗口控制见 [2026-11-24 本机报告](../quality/avatar-workshop-macos-regression-2026-11-24.md)。权利结论以[逐件审计](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)为准。
 
+## 角色美术制作验收（Planned）
+
+[ART-QA 场景](../art-direction/asset-quality-standard.md)集中定义角色识别、画布与透明边缘、缩放、表情/衣装切换、动作连续性、镜像和静止替代等制作验收。它们补充 AV-01..29 与 AVA-PET，不替代运行时回执或既有平台测试。每次执行记录素材版本、客户端/渲染路径、尺寸背景、预期、实际与证据；当前全为 Planned，既有工坊加载通过不自动使美术场景通过。推进见[美术交付计划](../art-direction/delivery-plan.md)，选型归 [OD-041](open-decisions.md#od-041)。
+
 ## M2.3 Screen Understanding（生产验收 Planned）
 
 [Spike A–D](m23-screen-understanding-spike-2026-11-24.md) 已取得合成窗口、传输、清理和 DSH 路由的分项证据。系统 picker/TCC、显示器过滤和最终平台矩阵仍待验证。

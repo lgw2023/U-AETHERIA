@@ -42,6 +42,7 @@
 - [Avatar Interaction Model](avatar-interaction-model.md)
 - [音频系统规格](audio-system.md)
 - [角色与媒体资源流水线](asset-pipeline.md)
+- [角色美术制作与质量验收](../art-direction/README.md)
 - [Experience 与 Memory 生命周期](experience-memory-lifecycle.md)
 - [成人内容与同意机制](../product/adult-content-and-consent.md)
 - [持久化、幂等与关系完整性](persistence-contracts.md)
