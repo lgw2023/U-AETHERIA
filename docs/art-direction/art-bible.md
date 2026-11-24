@@ -10,7 +10,7 @@
 
 本项目明确区分三类视觉身份：蓝色大肥鱼是默认主角；栖光是 U-AETHERIA 原创女性辅助陪伴角色；模型拟人化形象分别遵循各模型既有公开视觉识别与行业/社区美学共识。三者不要求统一发色、物种、身体比例或世界观。社区和用户导入资源也可以保留自己的画风；共享要求是正确显示、能力声明、可操作性及来源信息。
 
-当前默认仍为 DeepSeek 蓝色大肥鱼，八款外观及其能力按 [AVA-001](../product/feature-specifications/AVA-001-avatar.md) 执行。本轮提供文字设计稿；原画、Figma 视觉稿和新资源接入分别记录交付状态。
+当前默认为 DeepSeek 蓝色大肥鱼。其形象与动作必须直接沿用[八模型精选包 Release 草稿](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-5887282df95f6fd0dc90)中的 ZIP 和 `deepseek-pet-window.gif`，不另行设计新鱼形象。栖光的视觉源头则是[栖光女性角色设计参考 Release 草稿](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)的两张 PNG。文字规格只用于解释和衔接已有设计，不得覆盖原图的具体造型。
 
 ## 2. 现有设计输入
 
