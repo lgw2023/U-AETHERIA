@@ -5,7 +5,7 @@ umask 077
 apps=${1:?built capture bundle directory}
 logs=${2:?private evidence directory}
 route=${3:?host or helper}
-mode=${4:?auth, preflight, request, fixtures, fixture-check, select, cancel, reject, or hold}
+mode=${4:?auth, preflight, request, fixtures, fixture-check, select, cancel, reject, hold, or lifecycle}
 case "$route" in host|helper) ;; *) exit 2;; esac
 mkdir -p "$logs"
 host="$apps/AetheriaPickerHost.app"
@@ -44,7 +44,7 @@ case "$mode" in
     done
     ;;
   preflight|request) run_host "$route" "$mode" "$(id -u)" ;;
-  fixture-check|select|cancel|reject|hold)
+  fixture-check|select|cancel|reject|hold|lifecycle)
     verify_fixtures
     fixture="$logs/BlueGreen.jsonl"
     pid=$(/usr/bin/plutil -extract pid raw -o - "$fixture")

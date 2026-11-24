@@ -30,6 +30,7 @@ BOOL isolatedConsole(uid_t expected);
 BOOL signedInSession(uid_t expected);
 NSDictionary *fixtureIdentity(pid_t pid, CGWindowID window);
 NSDictionary *processIdentity(void);
+CGImageRef createSyntheticFrame(void) CF_RETURNS_RETAINED;
 NSDictionary *consumeSyntheticPNG(const void *bytes, size_t length);
 
 @interface PickerProbe : NSObject <SCContentSharingPickerObserver>

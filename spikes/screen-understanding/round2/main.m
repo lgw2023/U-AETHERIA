@@ -46,6 +46,15 @@ static const uint8_t png[] = {
     0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 };
 
+CGImageRef createSyntheticFrame(void) {
+    CGDataProviderRef source = CGDataProviderCreateWithData(NULL, png, sizeof(png), NULL);
+    if (!source)
+        return NULL;
+    CGImageRef image = CGImageCreateWithPNGDataProvider(source, NULL, false, kCGRenderingIntentDefault);
+    CGDataProviderRelease(source);
+    return image;
+}
+
 NSDictionary *consumeSyntheticPNG(const void *bytes, size_t length) {
     if (!bytes || length != sizeof(png) || memcmp(bytes, png, length) != 0)
         return @{@"outcome": @"synthetic_input_rejected"};
@@ -123,7 +132,7 @@ static void acceptPeer(xpc_connection_t peer) {
             return;
         }
         if (activePicker || pickerStarted ||
-            ![@[@"select", @"cancel", @"reject", @"hold"] containsObject:mode]) {
+            ![@[@"select", @"cancel", @"reject", @"hold", @"lifecycle"] containsObject:mode]) {
             reply(client, request, @{@"outcome": @"picker_request_rejected"});
             return;
         }
@@ -284,7 +293,7 @@ static unsigned int number(NSString *value, unsigned int limit) {
         [self finish:row];
         return;
     }
-    if (!pid || !window || ![@[@"select", @"cancel", @"reject", @"hold"] containsObject:mode]) {
+    if (!pid || !window || ![@[@"select", @"cancel", @"reject", @"hold", @"lifecycle"] containsObject:mode]) {
         [self finish:@{@"outcome": @"fixture_metadata_required"}];
         return;
     }

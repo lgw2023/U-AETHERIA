@@ -44,9 +44,13 @@ static BOOL fixtureLaunchMatches(pid_t pid) {
 }
 
 static BOOL fixtureWindowMatches(pid_t pid, CGWindowID window, NSMutableDictionary *diagnostics) {
-    // Request an exact window ID and inspect only the returned numeric IDs.
-    NSArray *ids = @[@(window)];
-    NSArray *info = CFBridgingRelease(CGWindowListCreateDescriptionFromArray((__bridge CFArrayRef)ids));
+    // Quartz encodes CGWindowIDs as pointer-sized values in an array without callbacks.
+    const void *windowID = (const void *)(uintptr_t)window;
+    CFArrayRef ids = CFArrayCreate(kCFAllocatorDefault, &windowID, 1, NULL);
+    if (!ids)
+        return NO;
+    NSArray *info = CFBridgingRelease(CGWindowListCreateDescriptionFromArray(ids));
+    CFRelease(ids);
     NSDictionary *entry = info.count == 1 ? info.firstObject : nil;
     BOOL matches = [entry[(__bridge NSString *)kCGWindowNumber] unsignedIntValue] == window &&
                    [entry[(__bridge NSString *)kCGWindowOwnerPID] intValue] == pid;
@@ -59,7 +63,8 @@ NSDictionary *fixtureIdentity(pid_t pid, CGWindowID window) {
     NSMutableDictionary *identity = [@{@"event": @"fixture_identity"} mutableCopy];
     BOOL matchesLaunch = fixtureLaunchMatches(pid);
     identity[@"fixture_launch_matches"] = @(matchesLaunch);
-    identity[@"matches"] = @(matchesLaunch && fixtureWindowMatches(pid, window, identity));
+    BOOL matches = matchesLaunch && fixtureWindowMatches(pid, window, identity);
+    identity[@"matches"] = @(matches);
     return identity;
 }
 
@@ -182,6 +187,19 @@ static NSDictionary *validatePixels(CGImageRef image) {
         if (reason) [self stop:reason];
     }];
 
+    if ([self.mode isEqualToString:@"lifecycle"]) {
+        self.heldFrame = createSyntheticFrame();
+        if (!self.heldFrame) {
+            [self stop:@"synthetic_fixture_unavailable"];
+            return;
+        }
+        NSMutableDictionary *row = [processIdentity() mutableCopy];
+        row[@"event"] = @"synthetic_frame_held";
+        row[@"held_frames"] = @1;
+        self.event(row);
+        return;
+    }
+
     SCContentSharingPickerConfiguration *config = [SCContentSharingPickerConfiguration new];
     config.allowedPickerModes = SCContentSharingPickerModeSingleWindow;
     config.excludedBundleIDs = [self.mode isEqualToString:@"reject"] ? @[] : @[@HOST_ID, @DECOY_ID];
@@ -216,6 +234,8 @@ static NSDictionary *validatePixels(CGImageRef image) {
     }
     NSMutableDictionary *row = [pixels mutableCopy] ?: [NSMutableDictionary new];
     row[@"outcome"] = reason;
+    if ([self.mode isEqualToString:@"lifecycle"])
+        row[@"synthetic_buffer"] = @YES;
     row[@"capture_calls"] = @(self.captureCalls);
     row[@"artifacts"] = @0;
     row[@"picker_active"] = @NO;

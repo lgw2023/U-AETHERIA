@@ -2,7 +2,7 @@
 
 2026-11-24，基线 `1dd01dfbc7b5b2185fd7b31609d450b4edf419b4`。[Issue #40](https://github.com/lgw2023/U-AETHERIA/issues/40) · [第一轮 A–D](m23-screen-understanding-spike-2026-11-24.md) · [原始证据](../../spikes/screen-understanding/evidence-round2-2026-11-24.json)
 
-本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。17:30 取得真实 Picker 取消回调。真实选择、完整 TCC 授权闭环和真实电源/用户切换清理仍为 **Inconclusive**。
+本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。17:30 取得真实取消回调。随后取得真实选择和 TCC 授予、重启及撤权回执。唯一单帧的像素校验失败，跨应用像素隔离和真实电源/会话生命周期仍为 **Inconclusive**。
 
 ## 系统 Picker 和单窗像素
 
@@ -13,9 +13,9 @@
 | 试验 | 结果 |
 |---|---|
 | 真实取消 | Helper 在隔离账户展示系统 Picker。操作者按 Esc 后收到 `didCancelFor`（nil stream）并结束为 `picker_cancelled`。采集调用、产物、图片 FD 和文件均为零，观察者解绑且代次终止。 |
-| 真实选择、目标身份与实际回调 filter | Inconclusive，等待蓝绿窗口的系统选取及回调 |
-| 系统授予、撤权、重启后的预检和捕获 | Inconclusive，授权前预检的系统归属为 Host，拒绝已取证，授予与撤权流程待实测 |
-| 真实 Picker filter 的跨应用像素隔离 | Inconclusive，待采集后核对实际计数及哈希 |
+| 真实选择及实际回调 filter | 操作者选中蓝绿窗后，Helper 收到 `didUpdateWith`。stream 为 nil，filter 为窗口型，窗口数 1、显示器数 0，目标匹配。 |
+| 系统授予、撤权与重启后的预检 | 隔离账户授权后，重启的 Host 和 Helper 预检均为 true。撤权后新进程均为 false。TCC 在 Helper 请求和预检中把 Host 记为授权主体。 |
+| 真实 Picker filter 的跨应用像素隔离 | Inconclusive。唯一一次采集返回 320 × 200，确切蓝色 3,200、绿色 6,890、其他 53,910。夹具期望蓝、绿各 32,000。台架因 `unexpected_pixels` 丢弃图像并清零 RGBA，哈希和产物均未生成。 |
 | 显示器、全桌面、区域、后台或连续流 | 本轮关闭 |
 
 ### 夹具启动排查
@@ -31,7 +31,7 @@ Host 为 `org.uaetheria.spike.picker-host`，嵌入的 XPC Service 为 `org.uaet
 | 双向匹配 | 带两端 designated requirement 的连接传递 74 字节合成 PNG，两端本机 mock 得到相同 SHA-256 |
 | Host 对服务端要求不匹配 | Host 收到 `peer_code_signing_requirement`，系统日志确认拒绝 |
 | Helper 对客户端要求不匹配 | 同 Team 的另一签名 Bundle ID 发起请求，连接中断，Helper 的系统日志确认因 signing requirement 拒绝，mock 未返回 |
-| TCC 责任主体 | 16:48 在隔离账户中，Host 与 Helper 的 `CGPreflightScreenCaptureAccess` 均返回 `false`。两次 ScreenCapture 预检的 TCC subject 均是 Host。Helper 发起的预检同时记录 Host 为 `responsible`。17:36 Helper 发起真正的 `CGRequestScreenCaptureAccess`，TCC 在非 preflight 请求中再次记录 Host 为 subject 和 responsible。同步系统请求未获授权，操作者随后报告在系统弹窗点了拒绝。系统设置的实际授权条目及授予、撤权和重启闭环仍为 Inconclusive |
+| TCC 责任主体 | 16:48 在隔离账户中，Host 与 Helper 的 `CGPreflightScreenCaptureAccess` 均返回 `false`。两次 ScreenCapture 预检的 TCC subject 均是 Host。Helper 发起的预检同时记录 Host 为 `responsible`。17:36 Helper 发起真正的 `CGRequestScreenCaptureAccess`，TCC 在非 preflight 请求中再次记录 Host 为 subject 和 responsible。同步系统请求未获授权，操作者随后报告在系统弹窗点了拒绝。17:42 系统设置授予后，Host 和 Helper 均以新 PID 返回 true，TCC subject 为 Host。17:46 操作者收回该权限，新进程的预检均为 false。两次切换的 TCC 原始结果分别为 2 和 0。授权属主的结论限于此签名组合、OS 与测试账户 |
 
 两端都观测到 `SCContentFilter` 在本机运行时报出 `NSSecureCoding` conformance。其公开类接口未描述 Picker 权限随 filter 跨进程传递的契约。优先验证 Helper 在当前用户会话直接展示 Picker 和消费同进程回调，Host 的同进程路径保留作对照。若 Helper 无法展示 Picker 或完成授权闭环，记录具体系统失败和归属，再评审 Host 持有 Picker filter 与单帧的路径。[Apple XPC Service](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingXPCServices.html)
 
@@ -39,7 +39,7 @@ Host 为 `org.uaetheria.spike.picker-host`，嵌入的 XPC Service 为 `org.uaet
 
 应用签名启用 App Sandbox，未授予网络客户端或服务端 entitlement。XPC mock 仅接受固定合成 PNG，返回哈希和元数据。Host mock 处理同一固定输入。两端都清零各自持有的临时处理缓冲。macOS XPC 库可能持有自己的序列化副本，Host 不能远程擦除接收端复制过的内存。终止进程由 OS 回收该进程的地址空间和 FD，其他进程已复制的数据仍由各自负责。本轮采集路径只输出合成像素计数和匹配后的摘要，未接到 mock 的 PNG 入口或产品 Core。
 
-Host 一次性句柄的合成生命周期测试分别在传输前、接收端刚建立副本时、处理后和写回前注入撤权。四个用例的结果投递为零，已分配的源和接收缓冲均已清零，旧句柄均失效，未兑付句柄为零。对照用例投递相同的合成 PNG 哈希。既有匿名 FD 探针复跑，子进程被 `SIGKILL` 后退出 −9，临时目录残留为零，已由其他进程保留的 FD 在原 FD 关闭后仍可读。真实睡眠、快速用户切换、签名 App/Helper 和生产 Core 的单独强杀目前为 Inconclusive。
+Host 一次性句柄的合成生命周期测试分别在传输前、接收端刚建立副本时、处理后和写回前注入撤权。四个用例的结果投递为零，已分配的源和接收缓冲均已清零，旧句柄均失效，未兑付句柄为零。对照用例投递相同的合成 PNG 哈希。既有匿名 FD 探针复跑，子进程被 `SIGKILL` 后退出 −9，临时目录残留为零，已由其他进程保留的 FD 在原 FD 关闭后仍可读。真实睡眠、快速用户切换、签名 App/Helper 和生产 Core 的单独强杀目前为 Inconclusive。单帧尝试结束时，Picker、观察者和代次均已关闭。
 
 本轮没有 DSH 图像调用、Files API 请求、Provider 请求、`provider_processing` grant 或 SQLite、Memory、Event Bus 写入路径。第一轮 [Spike D](m23-screen-understanding-spike-2026-11-24.md#spike-d--锁定版-dsh-图像输入) 的持久附件结果继续约束生产设计。
 
@@ -79,4 +79,4 @@ logs=$(mktemp -d)
 - [OD-023](open-decisions.md#od-023) 与 [OD-024](open-decisions.md#od-024) 仍待决定传输、IPC schema、scope、版本和取消语义。
 - [OD-027](open-decisions.md#od-027) 与 [OD-034](open-decisions.md#od-034) 仍待决定 TTL、清理、崩溃与诊断保留。[OD-031](open-decisions.md#od-031) 仍待决定执行端、模型、区域、条款和生命周期。
 
-先在隔离图形会话补齐 Picker、TCC 及真实生命周期证据，再根据系统观察比较 Helper 和 Host 的最终职责。生产验收、批准与冻结状态见[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned)及 [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)。
+先验证回调 filter 的几何、输出范围和像素映射，再比较 Helper 和 Host 的最终职责。实际 TCC 权限归属已在本机观测到，生产平台矩阵须另行验证。生产验收、批准与冻结状态见[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned)及 [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)。

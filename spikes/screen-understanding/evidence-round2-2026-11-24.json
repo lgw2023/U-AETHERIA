@@ -241,9 +241,29 @@
       ],
       "temporary_cancel_runner_unloaded": true
     },
-    "did_update_with": null,
-    "callback_filter": null,
-    "capture_image_calls_this_run": 0,
+    "did_update_with": {
+      "time": "2026-11-24T17:42:40.482676+08:00",
+      "route": "embedded_helper",
+      "interaction": "operator selected the blue-green synthetic window in the system Picker",
+      "event": {
+        "display_count": 0,
+        "event": "didUpdateWith",
+        "filter_style": 1,
+        "nil_stream": 1,
+        "target_matches": true,
+        "window_count": 1,
+        "unix_time": 1795513360.482676
+      },
+      "terminal_outcome": "fixture_closed_or_changed",
+      "capture_calls": 0,
+      "cause_confirmed_in_followup": "Quartz expected CGWindowID values in the CFArray, not NSNumber objects."
+    },
+    "callback_filter": {
+      "scope": "single_window",
+      "display_count": 0,
+      "target_matches": true
+    },
+    "capture_image_calls_this_run": 1,
     "actual_rgba_sha256": null,
     "expected_synthetic_pixels": {
       "width": 320,
@@ -280,7 +300,73 @@
         "host_exact_window_records_off_console": 0,
         "helper_exact_window_records_off_console": 0,
         "capture_available_off_console": false
+      },
+      "corrected_exact_window_lookup": {
+        "time": "2026-11-24T17:44:16.492831+08:00",
+        "host": {
+          "pid": 53688,
+          "window_record_count": 1,
+          "matches": true
+        },
+        "helper": {
+          "pid": 53709,
+          "window_record_count": 1,
+          "matches": true
+        },
+        "helper_red_window_with_blue_pid": {
+          "pid": 53732,
+          "window_record_count": 1,
+          "matches": false
+        },
+        "signed_build": {
+          "host_cdhash": "f808a0573a0aa4de3a40e8fa2ccc1571fa943d0e",
+          "helper_cdhash": "01b35b1c3365f0f44f4085dcd22db76383d2dae7",
+          "same_designated_requirements_as_denial_build": true
+        }
       }
+    },
+    "single_frame": {
+      "recorded_at": "2026-11-24T17:46:15+08:00",
+      "route": "embedded_helper",
+      "expected_window_id": 42284,
+      "expected_fixture_pid": 51521,
+      "callback": {
+        "display_count": 0,
+        "event": "didUpdateWith",
+        "filter_style": 1,
+        "nil_stream": 1,
+        "target_matches": true,
+        "unix_time": 1795513575.711299,
+        "window_count": 1
+      },
+      "capture_called": {
+        "capture_calls": 1,
+        "event": "captureImage_called",
+        "unix_time": 1795513575.7196841
+      },
+      "terminal": {
+        "artifacts": 0,
+        "blue_pixels": 3200,
+        "capture_calls": 1,
+        "generation_active": false,
+        "green_pixels": 6890,
+        "height": 200,
+        "held_frame_released": false,
+        "held_frames_remaining": 0,
+        "image_fds_created": 0,
+        "image_files_created": 0,
+        "matches_fixture": 0,
+        "misplaced_pixels": 53910,
+        "observer_bound": false,
+        "other_pixels": 53910,
+        "outcome": "unexpected_pixels",
+        "picker_active": false,
+        "rgba_buffer_released": true,
+        "unix_time": 1795513575.885433,
+        "width": 320
+      },
+      "image_hash_emitted": false,
+      "disposition": "discarded after failed fixture comparison"
     }
   },
   "tcc": {
@@ -290,7 +376,7 @@
       "helper": false
     },
     "permission_prompt_opened": true,
-    "responsible_identity": null,
+    "responsible_identity": "org.uaetheria.spike.picker-host",
     "user_denial": {
       "recorded_at": "2026-11-24T17:36:20+08:00",
       "requesting_bundle": "org.uaetheria.spike.picker-host.capture",
@@ -319,9 +405,57 @@
         "same_designated_requirements_as_cancel_build": true
       }
     },
-    "grant": null,
-    "restart": null,
-    "revocation": null,
+    "grant": {
+      "recorded_at": "2026-11-24T17:42:21+08:00",
+      "scope": "isolated GUI test user, ScreenCapture settings",
+      "tcc_service": "kTCCServiceScreenCapture",
+      "host_preflight": {
+        "pid": 53071,
+        "screen_recording": true,
+        "msg_id": "53071.2",
+        "auth_value": 2
+      },
+      "helper_preflight": {
+        "pid": 53080,
+        "screen_recording": true,
+        "msg_id": "53080.1",
+        "auth_value": 2,
+        "requesting_bundle": "org.uaetheria.spike.picker-host.capture",
+        "tcc_subject": "org.uaetheria.spike.picker-host",
+        "responsible_bundle": "org.uaetheria.spike.picker-host",
+        "responsible_pid": 53078
+      }
+    },
+    "restart": {
+      "new_host_pid": 53071,
+      "new_helper_pid": 53080,
+      "both_preflights_authorized": true,
+      "prior_denied_host_pid": 51108,
+      "prior_denied_helper_pid": 51109
+    },
+    "revocation": {
+      "recorded_at": "2026-11-24T17:46:31+08:00",
+      "operator_action": "disabled the test app setting in the isolated user session",
+      "last_granted_preflight": {
+        "host_pid": 54440,
+        "helper_pid": 54448
+      },
+      "post_revoke_host": {
+        "pid": 54474,
+        "screen_recording": false,
+        "msg_id": "54474.2",
+        "auth_value": 0
+      },
+      "post_revoke_helper": {
+        "pid": 54483,
+        "screen_recording": false,
+        "msg_id": "54483.1",
+        "auth_value": 0,
+        "responsible_host_pid": 54481,
+        "tcc_subject": "org.uaetheria.spike.picker-host"
+      },
+      "old_and_probe_processes_remaining": []
+    },
     "isolated_gui_preflight": {
       "recorded_at": "2026-11-24T16:48:44+08:00",
       "launch": "LaunchServices from an active dedicated standard-user Aqua session",
