@@ -10,7 +10,7 @@ python3.12 -B spikes/avatar/pet_window.py
 
 默认显示 **DeepSeek 蓝色大肥鱼**，取自深海工坊 DeepSeek 的透明正面待机帧。启动时用 `--appearance` 选择形象，例如 `python3.12 -B spikes/avatar/pet_window.py --appearance Claude`。参数接受 DeepSeek、GPT、Gemini、Claude、Kimi、Qwen、GLM 和 Grok。这项选择只对本次启动生效。Qwen、GLM 使用白底全身立绘，其余六款使用透明 Q 版待机帧。
 
-## 播放动作与切换表情
+## DeepSeek 默认形象的 GIF 演示关键帧\n\n项目 Release 草稿中的 `deepseek-pet-window.gif`（186 × 248，31 帧，8.84 秒，无限循环）是现有蓝色大肥鱼/鲸鱼娘桌宠的实窗演示，不是另一套临时概念图。用户提供的关键帧截图标出了：0.00 秒待机、1.37 秒吃饭、2.09 秒吃饭动作延续、5.99 秒半身表情、7.99 秒回到待机。逐帧审计记录：第 0、26–27、30 帧为待机；第 1–25 帧为钢盆吃饭；第 28–29 帧为半身近景表情。详细帧时长、hash 与来源链见[素材审计](../../../docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json)。\n\n## 播放动作与切换表情
 
 右键点击桌宠，或点菜单栏的鱼形图标。以默认的 DeepSeek 为例。
 
