@@ -1,0 +1,380 @@
+{
+  "issue": 40,
+  "baseline": "1dd01dfbc7b5b2185fd7b31609d450b4edf419b4",
+  "recorded_at": "2026-11-24T16:14:48+08:00",
+  "environment": {
+    "macos": "26.5.1",
+    "macos_build": "25F80",
+    "xcode": [
+      "Xcode 26.6",
+      "Build version 17F113"
+    ],
+    "macos_sdk": "26.5",
+    "arch": "arm64",
+    "ordinary_accounts_found": 1,
+    "isolated_gui_session_available": false
+  },
+  "signatures": {
+    "host": {
+      "bundle_id": "org.uaetheria.spike.picker-host",
+      "team_id": "962554J6D3",
+      "cdhash": "eada49ee9b0d5d7c4630831ef04763bf65c8541c",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-host\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "eada49ee9b0d5d7c4630831ef04763bf65c8541c"
+      }
+    },
+    "helper": {
+      "bundle_id": "org.uaetheria.spike.picker-host.capture",
+      "team_id": "962554J6D3",
+      "cdhash": "6cd482852133c35217f240f80fd85dda81f0f01a",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-host.capture\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "6cd482852133c35217f240f80fd85dda81f0f01a"
+      }
+    },
+    "blue_green": {
+      "bundle_id": "org.uaetheria.spike.picker-blue-green",
+      "team_id": "962554J6D3",
+      "cdhash": "218764866fc7895354f8ec643ce2d8ac98745ba3",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-blue-green\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "218764866fc7895354f8ec643ce2d8ac98745ba3"
+      }
+    },
+    "red_decoy": {
+      "bundle_id": "org.uaetheria.spike.picker-red",
+      "team_id": "962554J6D3",
+      "cdhash": "6e459b8eb0cba8aab075fc2e0bd97cd251971597",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-red\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "6e459b8eb0cba8aab075fc2e0bd97cd251971597"
+      }
+    }
+  },
+  "xpc": {
+    "launch_services_open_exit": 0,
+    "positive_capture_build": [
+      {
+        "bundle_id": "org.uaetheria.spike.picker-host",
+        "filter_secure_coding": true,
+        "pid": 35373,
+        "ppid": 1,
+        "unix_time": 1795507951.118161
+      },
+      {
+        "event": "mock_host",
+        "result": {
+          "attachments_created": 0,
+          "bytes": 74,
+          "network_requests": 0,
+          "outcome": "mock_processed",
+          "receiver_copy_released": true,
+          "sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b"
+        },
+        "unix_time": 1795507951.277042
+      },
+      {
+        "attachments_created": 0,
+        "bundle_id": "org.uaetheria.spike.picker-host.capture",
+        "bytes": 74,
+        "client_pid": 35373,
+        "filter_secure_coding": true,
+        "network_requests": 0,
+        "outcome": "mock_processed",
+        "pid": 35392,
+        "ppid": 1,
+        "receiver_copy_released": true,
+        "sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b",
+        "unix_time": 1795507951.278572
+      }
+    ],
+    "negative_identity_only_build": {
+      "wrong_service": {
+        "open_exit": 0,
+        "events": [
+          {
+            "bundle_id": "org.uaetheria.spike.picker-host",
+            "filter_secure_coding": true,
+            "pid": 34829,
+            "ppid": 1,
+            "unix_time": 1795507850.739407
+          },
+          {
+            "error": "peer_code_signing_requirement",
+            "outcome": "xpc_reply_error",
+            "unix_time": 1795507850.8333821,
+            "wrong_client": false,
+            "wrong_service": true
+          }
+        ],
+        "os": {
+          "local_time": "2026-11-24 16:10:50.836",
+          "process": "PickerHost",
+          "pid": 34829,
+          "subsystem": "com.apple.xpc",
+          "result": "Received message forbidden due to code signing requirement"
+        }
+      },
+      "wrong_client": {
+        "open_exit": 0,
+        "events": [
+          {
+            "bundle_id": "org.uaetheria.spike.picker-host.wrong",
+            "filter_secure_coding": true,
+            "pid": 34830,
+            "ppid": 1,
+            "unix_time": 1795507851.380758
+          },
+          {
+            "error": "connection_interrupted",
+            "outcome": "xpc_reply_error",
+            "unix_time": 1795507851.4588919,
+            "wrong_client": true,
+            "wrong_service": false
+          }
+        ],
+        "os": {
+          "local_time": "2026-11-24 16:10:51.462",
+          "process": "CaptureHelper",
+          "pid": 34835,
+          "subsystem": "com.apple.xpc",
+          "result": "Received message forbidden due to code signing requirement"
+        },
+        "signature": {
+          "bundle_id": "org.uaetheria.spike.picker-host.wrong",
+          "team_id": "962554J6D3",
+          "cdhash": "558adb8bc2925597be73774c36ce64d8ce80da83",
+          "authority": "Apple Development",
+          "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-host.wrong\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+          "entitlements": {
+            "com.apple.security.app-sandbox": true
+          }
+        }
+      }
+    },
+    "cleanup": {
+      "ps_exit": 1,
+      "observed_fixture_pids": [
+        35373,
+        35392,
+        34829,
+        34830,
+        34832,
+        34835
+      ],
+      "still_running": []
+    }
+  },
+  "picker_window_capture": {
+    "status": "Inconclusive",
+    "did_cancel_for": null,
+    "did_update_with": null,
+    "callback_filter": null,
+    "capture_image_calls_this_run": 0,
+    "actual_rgba_sha256": null,
+    "expected_synthetic_pixels": {
+      "width": 320,
+      "height": 200,
+      "blue": 32000,
+      "green": 32000,
+      "other": 0,
+      "sha256": "c5af899c1ceced31f81690c048c1313350f264c03d7a6dd9a75f25c1bd049067"
+    },
+    "display_capture_enabled": false
+  },
+  "tcc": {
+    "status": "Inconclusive",
+    "preflight": {
+      "host": null,
+      "helper": null
+    },
+    "permission_prompt_opened": false,
+    "responsible_identity": null,
+    "user_denial": null,
+    "grant": null,
+    "restart": null,
+    "revocation": null
+  },
+  "real_lifecycle": {
+    "status": "Inconclusive",
+    "sleep_capture_in_progress": null,
+    "sleep_with_held_frame": null,
+    "fast_user_switch": null,
+    "signed_helper_core_host_sigkill": null
+  },
+  "synthetic_lifecycle": {
+    "fixture_bytes": 74,
+    "fixture_sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b",
+    "trials": [
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": null,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer"
+        ],
+        "processed": false,
+        "revoke_at": "before_transfer",
+        "transferred": false
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer",
+          "in_transfer"
+        ],
+        "processed": false,
+        "revoke_at": "in_transfer",
+        "transferred": true
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer",
+          "in_transfer",
+          "after_processing"
+        ],
+        "processed": true,
+        "revoke_at": "after_processing",
+        "transferred": true
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer",
+          "in_transfer",
+          "after_processing",
+          "before_writeback"
+        ],
+        "processed": true,
+        "revoke_at": "before_writeback",
+        "transferred": true
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": {
+          "sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b"
+        },
+        "events": [
+          "before_transfer",
+          "in_transfer",
+          "after_processing",
+          "before_writeback"
+        ],
+        "processed": true,
+        "revoke_at": null,
+        "transferred": true
+      }
+    ]
+  },
+  "synthetic_fd_transport": {
+    "cleanup": {
+      "cancel": true,
+      "core_restart": true,
+      "directory_entries_after_cleanup": 0,
+      "expiry": true,
+      "host_restart": true,
+      "retained_fd_survives_original_close": true,
+      "revocation": true,
+      "scope_and_replay": true,
+      "sigkill_exit": -9,
+      "sleep": true,
+      "user_switch": true
+    },
+    "frame_limit_bytes": 131072,
+    "process_peak_rss_bytes": 35258368,
+    "samples": [
+      {
+        "fd": {
+          "latency_ms": 47.275292,
+          "metadata_bytes": 6,
+          "receiver_rss_bytes": 22921216,
+          "sha256": "dd3156932e42f28aca3fa67f01855e23be0cab7bf6bedcc965c3806fa8c10635"
+        },
+        "height": 360,
+        "host_handle_metadata_bytes": 32,
+        "in_process_handle_and_hash_ms": 0.417458,
+        "rgba_bytes": 921600,
+        "width": 640
+      },
+      {
+        "fd": {
+          "latency_ms": 35.653417,
+          "metadata_bytes": 7,
+          "receiver_rss_bytes": 25657344,
+          "sha256": "3b378d10c92d5467fb778459d783dbbda9027b242e27f4c04c767787ef56ffd2"
+        },
+        "height": 720,
+        "host_handle_metadata_bytes": 32,
+        "in_process_handle_and_hash_ms": 1.359959,
+        "rgba_bytes": 3686400,
+        "width": 1280
+      }
+    ]
+  },
+  "local_command_exit_codes": {
+    "apple_development_capture_build": 0,
+    "apple_development_capture_rebuild": 0,
+    "apple_development_identity_only_build": 0,
+    "macos_avatar_pet_build_and_verify": 0,
+    "vision_lifecycle_probe": 0,
+    "transport_probe": 0,
+    "m0_python": 0,
+    "perception_python": 0,
+    "reconciliation_node": 0,
+    "reference_core_python": 0,
+    "dsh_existing_regression_python": 0,
+    "openapi_lint": 0,
+    "protocol_contracts": 0,
+    "sqlite_contracts": 0,
+    "avatar_guard_python_node_cpp": 0
+  }
+}
