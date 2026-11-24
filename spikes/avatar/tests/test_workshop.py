@@ -51,3 +51,25 @@ class Workshop(unittest.TestCase):
                 index.write_bytes(b"changed")
                 with self.assertLogs(level="WARNING"):
                     self.assertEqual(read_workshop("DeepSeek", root), ({}, {}))
+
+    def test_unsafe_member_is_skipped_without_aborting(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            index = root / INDEX
+            index.parent.mkdir()
+            target = root / "target.png"
+            target.write_bytes(b"synthetic frame")
+            (root / "04_等待确认.png").symlink_to(target)
+            record = {
+                "models": ["DeepSeek"],
+                "path": "04_等待确认.png",
+                "set": "工坊动作帧",
+                "sha256": hashlib.sha256(b"synthetic frame").hexdigest(),
+            }
+            raw = json.dumps({"records": [record]}).encode()
+            index.write_bytes(raw)
+            with patch("workshop.INDEX_HASH", hashlib.sha256(raw).hexdigest()):
+                with self.assertLogs(level="WARNING"):
+                    options, media = read_workshop("DeepSeek", root)
+            self.assertEqual(options, {"clips": [], "expressions": []})
+            self.assertEqual(media, {})
