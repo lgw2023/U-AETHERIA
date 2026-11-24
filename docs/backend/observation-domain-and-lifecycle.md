@@ -70,3 +70,9 @@ Observation 可以用于当前对话、生成临时摘要、形成 MemoryCandida
 ## 8. 验收
 
 L1 不读取像素；L2 每次采集必须有适用的一次性或明确受限预授权；窗口敏感状态 unknown 时不采集；撤权后相关迟到结果不进入 Provider/Memory/Context/Delivery；Observation 到期不再被新回合使用；原始媒体不默认长期保存，受控临时资源按策略清理；用户可查看最近观察来源和用途。
+
+## M2.2 本机 L1 预览
+
+M2.2 本机观察携带 Owner、Installation、来源、类别、作用域、双时间戳、有效期、grant ID 和版本、用途、接收方、敏感度及处理状态。Core 仅保留有上限的内存缓存，暂停、撤权与 Helper 重新绑定会清除对应样本。 [M2.2 工程记录](../implementation/m22-macos-perception.md)
+
+收到系统入睡或登录会话退出前台的通知时，Core 清除该类别的观察并封存当前 Helper 租约。唤醒或会话重新激活后，Host 重新向 Core 核对有效授权并申请新租约。跨越这段时间的旧回调即使带有更新的时间戳，也无法重新填充缓存。

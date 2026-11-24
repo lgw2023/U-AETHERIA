@@ -38,6 +38,7 @@
               "frontmost_app",
               "window_metadata",
               "idle_state",
+              "window_title",
               "user_shared_screen_summary"
             ]
           }
@@ -53,6 +54,73 @@
             "balanced",
             "user_requested"
           ]
+        },
+        "permission_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lease": {
+          "type": "string",
+          "minLength": 1
+        },
+        "data_category": {
+          "enum": [
+            "frontmost_app",
+            "idle_state",
+            "window_metadata",
+            "window_title"
+          ]
+        },
+        "expires_at": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Private L1 pipe uses Unix milliseconds."
+        },
+        "interval_s": {
+          "type": "number",
+          "minimum": 1
+        },
+        "idle_threshold_s": {
+          "type": "number",
+          "minimum": 1
+        },
+        "refresh_s": {
+          "type": "number",
+          "minimum": 1
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bundle_id",
+              "rule",
+              "window_identifier"
+            ],
+            "properties": {
+              "bundle_id": {
+                "type": "string"
+              },
+              "window_identifier": {
+                "type": "string"
+              },
+              "rule": {
+                "enum": [
+                  "exclude",
+                  "window_allow"
+                ]
+              }
+            }
+          }
+        },
+        "guard_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "check_app": {
+          "type": "boolean"
         }
       }
     },
@@ -213,6 +281,47 @@
         },
         "resource_package_id": {
           "type": "string"
+        }
+      }
+    },
+    "localPerceptionChange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "request_id",
+        "category",
+        "action",
+        "expected_version"
+      ],
+      "properties": {
+        "request_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "enum": [
+            "frontmost_app",
+            "idle_state",
+            "window_metadata",
+            "window_title"
+          ]
+        },
+        "action": {
+          "enum": [
+            "grant",
+            "revoke",
+            "pause",
+            "resume"
+          ]
+        },
+        "expected_version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 86400000
         }
       }
     }

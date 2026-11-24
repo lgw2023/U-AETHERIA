@@ -1,0 +1,94 @@
+{
+  "kind": "sleep",
+  "rows": [
+    {
+      "wall_ms": 1795483573092,
+      "state": {
+        "frontmost_app": "active",
+        "idle_state": "active",
+        "window_metadata": "sensitive_context_suppressed",
+        "window_title": "sensitive_context_suppressed"
+      },
+      "transitions": {},
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795483588982,
+      "state": {
+        "frontmost_app": "suspended",
+        "idle_state": "suspended",
+        "window_metadata": "suspended",
+        "window_title": "suspended"
+      },
+      "transitions": {
+        "will_sleep": 4
+      },
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795483834168,
+      "state": {
+        "frontmost_app": "suspended",
+        "idle_state": "suspended",
+        "window_metadata": "suspended",
+        "window_title": "suspended"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4
+      },
+      "helpers": 4
+    },
+    {
+      "wall_ms": 1795483848663,
+      "state": {
+        "frontmost_app": "active",
+        "idle_state": "suspended",
+        "window_metadata": "suspended",
+        "window_title": "suspended"
+      },
+      "transitions": {
+        "will_sleep": 4,
+        "did_wake": 4
+      },
+      "helpers": 4
+    }
+  ],
+  "same_core": true,
+  "same_host": true,
+  "revalidated_helpers": 4,
+  "kernel_sleep_ms": 1795483596941.977,
+  "kernel_wake_ms": 1795483833298.881,
+  "duration_s": 236.357,
+  "after_helpers_settled": {
+    "at": 1795483850313,
+    "providers": {
+      "frontmost_app": "active",
+      "idle_state": "active",
+      "window_metadata": "sensitive_context_suppressed",
+      "window_title": "sensitive_context_suppressed"
+    },
+    "reasons": {
+      "window_title": "window_unknown",
+      "window_metadata": "window_unknown"
+    },
+    "versions": {
+      "frontmost_app": [
+        "granted",
+        11
+      ],
+      "idle_state": [
+        "granted",
+        11
+      ],
+      "window_metadata": [
+        "granted",
+        12
+      ],
+      "window_title": [
+        "granted",
+        12
+      ]
+    }
+  }
+}

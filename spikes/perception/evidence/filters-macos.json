@@ -1,0 +1,68 @@
+{
+  "known_fixture_all_four_active": true,
+  "excluded_fixture_states": {
+    "frontmost_app": "sensitive_context_suppressed",
+    "idle_state": "sensitive_context_suppressed",
+    "window_metadata": "sensitive_context_suppressed",
+    "window_title": "sensitive_context_suppressed"
+  },
+  "original_exclusion_restored": true,
+  "after_removal_states": {
+    "frontmost_app": "active",
+    "idle_state": "active",
+    "window_metadata": "active",
+    "window_title": "active"
+  },
+  "replaced_helpers": 4,
+  "unbundled_frontmost_identity_known": false,
+  "unknown_identity_states": {
+    "frontmost_app": "sensitive_context_suppressed",
+    "idle_state": "active",
+    "window_metadata": "sensitive_context_suppressed",
+    "window_title": "sensitive_context_suppressed"
+  },
+  "core_measurements": [
+    {
+      "at": 1795484072903,
+      "stage": "excluded_fixture_states",
+      "suppression_reasons": {
+        "window_metadata": "app_excluded",
+        "frontmost_app": "app_excluded",
+        "idle_state": "app_excluded",
+        "window_title": "app_excluded"
+      },
+      "grant_versions": {
+        "frontmost_app": 14,
+        "idle_state": 14,
+        "window_metadata": 15,
+        "window_title": 15
+      }
+    },
+    {
+      "at": 1795484073708,
+      "stage": "after_removal_states",
+      "suppression_reasons": {},
+      "grant_versions": {
+        "frontmost_app": 15,
+        "idle_state": 15,
+        "window_metadata": 16,
+        "window_title": 16
+      }
+    },
+    {
+      "at": 1795484074512,
+      "stage": "unknown_identity_states",
+      "suppression_reasons": {
+        "frontmost_app": "app_unknown",
+        "window_metadata": "app_unknown",
+        "window_title": "app_unknown"
+      },
+      "grant_versions": {
+        "frontmost_app": 15,
+        "idle_state": 15,
+        "window_metadata": 16,
+        "window_title": 16
+      }
+    }
+  ]
+}

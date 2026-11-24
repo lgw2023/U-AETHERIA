@@ -40,3 +40,7 @@ Before release, compare this inventory to actual network requests, SDK behavior,
 ## Provider Processing Register
 
 具体外部接收方、端点、区域、数据类别、用途、保留条款和用户控制应维护在 [Provider Processing Register](provider-processing-register.md)。当前没有经本文件确认的具体 Provider 名单或保留承诺；发布前必须从实际运行配置和网络流量生成并核对。
+
+## M2.2 本机 L1 预览
+
+本机 SQLite 保存类别级授权与回执、有效期、用户维护的应用排除项及指定窗口允许项。应用名、空闲桶、窗口边界和可选标题仅驻留在有界内存，按 TTL、撤权及生命周期清除。公开诊断只含数值和状态。 [M2.2 工程记录](../implementation/m22-macos-perception.md)

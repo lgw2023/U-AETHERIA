@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> 当前工程范围为 D7 [M2.1 macOS Pet Window](m21-macos-pet-window.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> 当前工程范围为 D7 [M2.2 macOS Perception L1](m22-macos-perception.md)。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -95,3 +95,7 @@ macOS 签名/公证；iOS TestFlight/App Store；Apache 许可证与 SBOM；贡�
 - 公开资源清单与许可证核对通过。
 - App Store 隐私清单、权限用途和内容策略审查完成。
 - 诊断包不包含未授权内容数据。
+
+### M2.2 macOS Perception L1
+
+Core 管理逐类采集授权，Host 监督 Native Helper。桌宠与设置可查看本机状态、暂停和撤权。有效授权跨睡眠、快速用户切换、未知应用抑制及主屏两小时驻留已通过实机验证。M2.3 的屏幕理解另行评审。[实现与验证](m22-macos-perception.md)

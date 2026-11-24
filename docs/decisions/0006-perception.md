@@ -38,3 +38,7 @@
 - 后端： [主动决策引擎](../backend/proactive-engine.md)
 - UI： [权限流程](../ui-ux/user-flows/permissions.md)
 - 隐私： [数据清单](../privacy/data-inventory.md)
+
+## M2.2 本机 L1 预览
+
+验证使用 NSWorkspace、Core Graphics 空闲时间和逐属性 AX 接口。四项产品授权独立，窗口范围不明时抑制。采样和敏感范围仍由 OD-007 审阅。 [M2.2 工程记录](../implementation/m22-macos-perception.md)

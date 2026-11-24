@@ -55,3 +55,7 @@ For each release candidate, export a provider register generated from actual run
 ## 6. Initial provider inventory status
 
 No provider names, endpoint regions, retention promises or training terms are hard-coded by this document. Populate entries only from actual selected DSH/Core configuration and current provider agreements. Unconfigured provider slots remain inactive.
+
+## M2.2 本机 L1 预览
+
+The M2.2 preview registers local_core as the sole observation recipient for local_capture. The synthetic loopback chat endpoint receives only the independent dialogue input. Provider processing, memory extraction, proactive use and local observation storage require separate future decisions. [M2.2 report](../implementation/m22-macos-perception.md)

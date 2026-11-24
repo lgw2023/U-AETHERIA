@@ -53,3 +53,7 @@ L1 采用事件驱动优先，避免固定高频轮询；具体采样频率待�
 ## Observation 领域规格
 
 观察对象、状态生命周期、敏感上下文和派生使用规则见 [Observation Domain & Lifecycle](observation-domain-and-lifecycle.md)。用户场景见 [Perception Scenarios](../product/perception-scenarios.md)。
+
+## M2.2 本机 L1 预览
+
+M2.2 的逐类 grant 由 Core 版本化，AppKit 设置负责接收用户操作。空闲类别可独立运行。应用排除依赖额外应用授权，窗口类别依赖明确的窗口标识和系统 AX 权限。 [M2.2 工程记录](../implementation/m22-macos-perception.md)

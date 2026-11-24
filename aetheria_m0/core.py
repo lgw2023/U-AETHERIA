@@ -10,6 +10,7 @@ import sys
 import time
 import uuid
 
+from .perception import command as perception_command
 from .presentation import intent as presentation_intent
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
@@ -40,6 +41,9 @@ def diagnostic(code):
 class Core:
     def __init__(self, config, store):
         self.config, self.store = config, store
+        self.perception_preview = getattr(config, "perception_preview", False)
+        if self.perception_preview:
+            store.perception.ttl_ms = config.perception_ttl
         self.generation = uuid.uuid4().hex
         self.presentation_deliveries = {}
         self.backend: Adapter | None = None
@@ -340,8 +344,16 @@ class Core:
             if request.get("version") != 1:
                 raise Rejected("unsupported_version")
             return {"version": 1, "generation": self.generation}
+        if isinstance(method, str) and method.startswith("_perception_") and self.perception_preview:
+            return perception_command(self.store.perception, method, request)
         if method == "status":
-            return {"core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
+            perception = {}
+            if self.perception_preview:
+                service = self.store.perception
+                perception = {"perception": service.overview(), "perception_accepted": dict(service.counts),
+                              "perception_lifecycle": dict(service.transitions)}
+            return {**perception,
+                    "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
                     "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context": self.context}

@@ -242,7 +242,7 @@
       "payload_schema_ref": "./event-payloads.schema.json#/$defs/perceptionObservationCreated",
       "payload_schema_status": "proposed",
       "replay_policy": "latest-state-only",
-      "notes": "Payload schema and retention details require event-specific contract review."
+      "notes": "M2.2 local capture stays in volatile Core memory. No event bus, DSH, Memory or Proactive fan-out. Registry consumers describe proposed later purposes."
     },
     {
       "event_type": "permission.grant_changed",
@@ -258,7 +258,7 @@
       "payload_schema_ref": "./event-payloads.schema.json#/$defs/permissionGrantChanged",
       "payload_schema_status": "proposed",
       "replay_policy": "idempotent",
-      "notes": "Payload schema and retention details require event-specific contract review."
+      "notes": "M2.2 local capture transition is scoped to a single installation and category. Host rechecks the grant on its private pipe. No observation content in receipts."
     },
     {
       "event_type": "proactive.decision.created",

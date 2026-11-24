@@ -1,0 +1,17 @@
+{
+  "observed": "lock_and_unlock",
+  "provider_states_while_locked": {
+    "frontmost_app": "suspended",
+    "idle_state": "suspended",
+    "window_metadata": "suspended",
+    "window_title": "suspended"
+  },
+  "provider_states_after_return": {
+    "frontmost_app": "active",
+    "idle_state": "active"
+  },
+  "helper_count_after_return": 4,
+  "session_resigned": 0,
+  "session_activated": 0,
+  "fast_user_switch_verified": false
+}
