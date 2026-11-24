@@ -1,6 +1,7 @@
 """Pinned local portraits from the eight-character selection (2026-11-24)."""
 
 from hashlib import sha256
+import logging
 from pathlib import Path
 
 from assets import Invalid, member
@@ -51,8 +52,12 @@ def read_portrait(name, root=PACK):
             data = stream.read()
     except FileNotFoundError:
         return None
+    except (Invalid, OSError) as exc:
+        logging.warning("Ignoring unavailable %s portrait %s: %s", name, path, exc)
+        return None
     if sha256(data).hexdigest() != expected:
-        raise Invalid(f"{name} portrait digest mismatch: {path}")
+        logging.warning("Ignoring %s portrait with mismatched digest: %s", name, path)
+        return None
     mime = "image/png" if path.endswith(".png") else "image/jpeg"
     return data, mime
 
