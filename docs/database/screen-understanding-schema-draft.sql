@@ -68,6 +68,8 @@ CREATE TABLE screen_capture_requests (
     failure_code TEXT,
     FOREIGN KEY(owner_id, character_id, conversation_id)
         REFERENCES conversations(owner_id, character_id, id),
+    FOREIGN KEY(turn_id) REFERENCES conversation_turns(id),
+    UNIQUE(owner_id, capture_id),
     FOREIGN KEY(capture_permission_id, owner_id)
         REFERENCES perception_authorizations_v2(permission_id, owner_id),
     FOREIGN KEY(provider_permission_id, owner_id)
@@ -94,8 +96,10 @@ CREATE TABLE screen_capture_artifacts (
 
 CREATE TABLE screen_capture_processing (
     processing_id TEXT PRIMARY KEY,
-    capture_id TEXT NOT NULL REFERENCES screen_capture_requests(capture_id),
+    owner_id TEXT NOT NULL REFERENCES owners(id),
+    capture_id TEXT NOT NULL,
     provider_permission_id TEXT NOT NULL,
+    provider_permission_version INTEGER NOT NULL CHECK (provider_permission_version > 0),
     provider_id TEXT NOT NULL,
     route_version TEXT NOT NULL,
     status TEXT NOT NULL CHECK (
@@ -108,7 +112,10 @@ CREATE TABLE screen_capture_processing (
     result_disposition TEXT NOT NULL CHECK (
         result_disposition IN ('discarded', 'available_to_current_turn', 'unavailable')
     ),
-    FOREIGN KEY(provider_permission_id) REFERENCES perception_authorizations_v2(permission_id)
+    FOREIGN KEY(owner_id, capture_id) REFERENCES screen_capture_requests(owner_id, capture_id),
+    FOREIGN KEY(provider_permission_id, owner_id)
+        REFERENCES perception_authorizations_v2(permission_id, owner_id),
+    UNIQUE(capture_id, provider_permission_id)
 );
 
 -- Migration review must define v7 grant backfill, idempotency, retention,
