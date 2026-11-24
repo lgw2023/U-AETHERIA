@@ -30,7 +30,12 @@
     self.window.hasShadow = NO;
     [self.window orderFrontRegardless];
     [self.window displayIfNeeded];
-    printf("{\"pid\":%d,\"window_id\":%ld}\n", getpid(), (long)self.window.windowNumber);
+    NSView *view = self.window.contentView;
+    NSRect bounds = view.bounds, backing = [view convertRectToBacking:bounds];
+    printf("{\"pid\":%d,\"window_id\":%ld,\"bounds_points\":[%g,%g,%g,%g],"
+           "\"backing_scale\":%g,\"backing_size_pixels\":[%g,%g]}\n",
+           getpid(), (long)self.window.windowNumber, NSMinX(bounds), NSMinY(bounds),
+           NSWidth(bounds), NSHeight(bounds), self.window.backingScaleFactor, NSWidth(backing), NSHeight(backing));
     fflush(stdout);
 }
 @end

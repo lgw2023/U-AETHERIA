@@ -20,9 +20,31 @@
 
 ### 两轮像素校验口径
 
-第一轮 [`window_probe.m`](../../spikes/screen-understanding/window_probe.m) 的 `pixels()` 以颜色范围分类：蓝色要求 R/G < 75、B > 170、A > 230，绿色采用对应阈值；通过条件为蓝、绿各超过 30,000、其他少于 1,500，未校验每个颜色所在的坐标。第二轮 [`round2/picker.m`](../../spikes/screen-understanding/round2/picker.m) 的 `validatePixels()` 要求逐坐标精确匹配 RGBA `(0, 0, 255, 255)` 或 `(0, 255, 0, 255)`。第一轮的 64,000 像素分类结果不能直接等同于第二轮的精确字节匹配。
+第一轮 [`window_probe.m`](../../spikes/screen-understanding/window_probe.m) 的 `pixels()` 以颜色范围分类：蓝色要求 R/G < 75、B > 170、A > 230，绿色采用对应阈值；通过条件为蓝、绿各超过 30,000、其他少于 1,500，未校验每个颜色所在的坐标。第二轮截图回调使用的 [`validatePixels()`](../../spikes/screen-understanding/round2/pixels.m) 要求逐坐标精确匹配 RGBA `(0, 0, 255, 255)` 或 `(0, 255, 0, 255)`。第一轮的 64,000 像素分类结果不能直接等同于第二轮的精确字节匹配。
 
-本轮 `other_pixels` 与 `misplaced_pixels` 同为 53,910；按校验器逻辑，识别为纯蓝、纯绿的 10,090 像素均位于预期半边。这只能说明这些精确匹配像素的位置，尚不能判断其余像素来自颜色转换、几何处理或其他内容。下一步先让纯内存生成的夹具通过与实际截图相同的转换和校验路径，再补充几何、格式及有限偏差统计，保留当前像素合并门槛。
+本轮 `other_pixels` 与 `misplaced_pixels` 同为 53,910；按校验器逻辑，识别为纯蓝、纯绿的 10,090 像素均位于预期半边。这只能说明这些精确匹配像素的位置，尚不能判断其余像素来自颜色转换、几何处理或其他内容。原始回执缺少区分这些原因所需的统计。
+
+### 无录屏台架回归
+
+在 macOS 26.5.1（25F80）、Xcode 26.6、SDK 26.5、arm64 上执行以下命令。测试用带行尾填充的 BGRA 字节生成内存 CGImage，与真实截图共用同一份 Core Graphics 绘制转换、sRGB 预乘 RGBA8 校验和可选持有逻辑。单独编译的测试可执行文件仅链接 Foundation 和 CoreGraphics。每个样本各走一次立即释放和请求持有的分支。[9 条原生测试回执](../../spikes/screen-understanding/evidence-pixel-self-test-2026-11-24.jsonl)
+
+```sh
+spikes/screen-understanding/round2/test_pixels.sh
+```
+
+| 输入 | 实测结果 |
+|---|---|
+| 左蓝右绿 | 蓝、绿各 32,000，全部不透明，错位 0，摘要与期望值一致。申请持有时取得一个引用，测试随后释放。 |
+| 单像素蓝通道从 255 改为 254 或 239 | 各有一个像素落入 1–4 或 5–16 的偏差区间。两次均拒绝。 |
+| 左右互换 | 蓝绿总数仍各 32,000，64,000 个位置错误，拒绝。 |
+| 单个全透明或半透明像素、单个不透明纯红像素 | 对应 alpha 或诱饵红计数为 1，各拒绝。 |
+| 宽度或高度少一像素 | 两例均返回 `validation_error=dimensions`，在分配转换缓冲前拒绝。 |
+
+八个负例均无摘要、无持有引用。真实截图通过严格校验后才能发出 `frame_held`，来源为 `captured_validated_fixture`。内置 PNG 的持有事件为 `synthetic_frame_held`，来源为 `built_in_synthetic`，采集数为零。两条持有路径均在清理终态保留来源。校验失败的真实帧标记为 `captured_unvalidated`，当场释放。
+
+新夹具回执给出视图 bounds（点）、backing scale 和 backing 尺寸（像素）。采集调用回执给出原始 filter 的 contentRect（点）、pointPixelScale 及两者相乘的尺寸，并列出请求的输出尺寸、destinationRect、缩放、宽高比、分辨率及不透明配置。可将这三组尺寸与实际 CGImage 的宽高逐项对照。图像回执记录来源颜色空间分类、颜色模型、位深、行宽、bitmap 和 alpha 格式。转换后按 alpha 为 0、1–254、255 计数。仅对不透明像素，按与所在半边目标颜色的最大 RGB 通道差分为 0、1–4、5–16、17–255 四档，另计不透明纯红。各分箱仅用于归因。唯一通过条件仍是每个坐标的 RGBA 精确匹配。
+
+本机 M0、Reference Core、DSH、Perception、Avatar 共 124 项 Python 测试及 9 项 Node 测试通过。Vision 生命周期、FD transport、协议与 SQLite 契约、Avatar 资源边界及 C++ 几何检查通过。OpenAPI lint 退出 0，报告 27 项警告。Apple Development 签名的两种构建（capture 和 identity-only）及 macOS 桌宠构建、签名检查通过。本次新增真实采集数为零。
 
 ### 夹具启动排查
 
@@ -88,10 +110,41 @@ logs=$(mktemp -d)
 
 以 JSONL 终态判断结果。`open` 退出零表示 LaunchServices 命令成功。复查 PID、签名和系统日志时只保留测试标识与状态，签名证书 CN 需要脱敏。共享原始证据不包含截图、窗口标题、账号名或系统设置截图。
 
+## 下一次获准的隔离账户单帧复测
+
+既有唯一一帧预算已经使用。以下命令仅供下一次明确授权后执行。用本提交的 capture 构建，将签名的三个 app 放在隔离账户可读的同一 `apps/` 目录，将本版 `run.sh` 与 `apps/` 并排放置。进入含这两项的目录，在隔离账户的前台图形会话中运行。上次测试结束时权限已撤回。若预检未通过，停在授权步骤，按前节处理隔离账户中归属 Host 的权限并重启测试进程。点击 Picker 时只选蓝绿夹具。
+
+```sh
+(
+  set -eu
+  umask 077
+  apps="$PWD/apps"
+  run="$PWD/run.sh"
+  logs=$(mktemp -d)
+  echo "$logs"
+  codesign --verify --deep --strict "$apps/AetheriaPickerHost.app"
+  for role in host helper; do
+    "$run" "$apps" "$logs" "$role" preflight > "$logs/$role-preflight-check.jsonl"
+    jq -es 'last | .outcome == "preflight" and .screen_recording == true' "$logs/$role-preflight-check.jsonl"
+  done
+  "$run" "$apps" "$logs" host fixtures
+  "$run" "$apps" "$logs" helper fixture-check > "$logs/fixture-check.jsonl"
+  jq -es 'last | .matches == true' "$logs/fixture-check.jsonl"
+  "$run" "$apps" "$logs" helper select
+)
+```
+
+- 选择回执应为 `didUpdateWith`，nil stream、窗口型 filter、窗口数 1、显示器数 0、目标身份匹配。随后恰好一次 `captureImage_called`，请求 320 × 200。按上述点和像素单位对照实测几何。
+- 通过时终态为 `captured_synthetic_window`，`frame_source=captured_validated_fixture`。蓝、绿各 32,000，其他色、诱饵红和错位均为 0，全部不透明，RGBA 摘要为 `c5af899c1ceced31f81690c048c1313350f264c03d7a6dd9a75f25c1bd049067`。
+- 若实际图像校验失败，终态为 `unexpected_pixels`，`frame_source=captured_unvalidated`，无摘要、无持有事件。保存尺寸、格式和有限计数。尺寸错误时仅有源格式和错误原因。取消、身份不符或系统错误按对应终态记录。
+- `select` 的像素通过和失败两种终态均应为 `capture_calls=1`，`held_frames_remaining=0`，产物、图像文件、图像 FD 均为 0，Picker、观察者和代次均已关闭。有 RGBA 转换缓冲时应有 `rgba_buffer_released=true`。以 JSONL 终态判读，本次调用即消耗该次预算，到此结束。Host 对照和真实帧 hold 均须另行安排。按前节撤回该次测试授权、退出测试进程并核对新进程预检。
+
 ## 评审与下一步
 
 - [OD-007](open-decisions.md#od-007) 与 [OD-033](open-decisions.md#od-033) 仍待确认单窗口范围、系统权限提示、最终发布身份和平台验收结果。
 - [OD-023](open-decisions.md#od-023) 与 [OD-024](open-decisions.md#od-024) 仍待决定传输、IPC schema、scope、版本和取消语义。
 - [OD-027](open-decisions.md#od-027) 与 [OD-034](open-decisions.md#od-034) 仍待决定 TTL、清理、崩溃与诊断保留。[OD-031](open-decisions.md#od-031) 仍待决定执行端、模型、区域、条款和生命周期。
 
-下一阶段先核对 Picker filter 的 `contentRect`、`pointPixelScale` 与输出尺寸的关系，并用程序生成的图案检查 RGBA 转换。下一次获准的合成单帧应确认异常像素来源并复核隔离。嵌入式 Helper 已可在同进程展示 Picker 和消费回调，可保留作优先候选。Host 路径可作为像素验证的对照。实际 TCC 权限归属已在本机观测到，生产平台矩阵须另行验证。生产验收、批准与冻结状态见[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned)及 [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)。
+这个台架只回答桌宠是否拿到了用户选定窗口的内容。建议让其他桌宠功能继续开发，把下次获准的一帧用于定位尺寸或颜色差异；逐像素一致只作为这份固定夹具的隔离判据。后续是否增加屏幕理解投入，取决于能否演示用户选一个窗口后，桌宠能针对其中的文章、报错或表格给出有用回应，并在取消、撤权或切换账户后终止旧任务。这个端到端体验尚未交付。[PER-002 产品规格](../product/feature-specifications/PER-002-screen-understanding.md)
+
+真实帧在采集中、已验证并持有时、处理后至回写前的生命周期仍为 Inconclusive。生产 Core 强杀、重启后旧资源失效另列为 Inconclusive，依赖实际集成。PR 保持 Draft，待真实单窗口像素隔离通过再评审。[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned) · [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)

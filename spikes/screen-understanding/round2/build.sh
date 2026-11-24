@@ -75,8 +75,8 @@ test -n "$host_req" && test -n "$helper_req"
 set -- "-DSPIKE_HOST_REQUIREMENT=\"$(quote_c "$host_req")\"" \
        "-DSPIKE_HELPER_REQUIREMENT=\"$(quote_c "$helper_req")\""
 if [ "$runtime" = identity-only ]; then set -- "$@" -DSPIKE_IDENTITY_ONLY; fi
-compile "$@" "$here/main.m" "$here/picker.m" -o "$host/Contents/MacOS/PickerHost"
-compile "$@" -DSPIKE_HELPER "$here/main.m" "$here/picker.m" -o "$helper/Contents/MacOS/CaptureHelper"
+compile "$@" "$here/main.m" "$here/picker.m" "$here/pixels.m" -o "$host/Contents/MacOS/PickerHost"
+compile "$@" -DSPIKE_HELPER "$here/main.m" "$here/picker.m" "$here/pixels.m" -o "$helper/Contents/MacOS/CaptureHelper"
 sign "$helper"
 sign "$host"
 test "$host_req" = "$(requirement "$host")" && test "$helper_req" = "$(requirement "$helper")"

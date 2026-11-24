@@ -74,45 +74,12 @@ NSDictionary *fixtureIdentity(pid_t pid, CGWindowID window) {
     return identity;
 }
 
-static NSDictionary *validatePixels(CGImageRef image) {
-    size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image);
-    if (width != WIDTH || height != HEIGHT)
-        return @{@"matches_fixture": @NO, @"width": @(width), @"height": @(height)};
-    size_t length = width * height * 4;
-    void *rgba = calloc(1, length);
-    if (!rgba)
-        return @{@"matches_fixture": @NO};
-    CGColorSpaceRef colors = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef context = colors ? CGBitmapContextCreate(rgba, width, height, 8, width * 4, colors,
-                                          kCGImageAlphaPremultipliedLast | kCGBitmapByteOrder32Big) : NULL;
-    if (colors) CGColorSpaceRelease(colors);
-    if (!context) {
-        free(rgba);
-        return @{@"matches_fixture": @NO};
-    }
-    CGContextSetBlendMode(context, kCGBlendModeCopy);
-    CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
-    CGContextRelease(context);
-    NSUInteger blue = 0, green = 0, other = 0, misplaced = 0;
-    for (size_t i = 0; i < width * height; ++i) {
-        const uint8_t *p = (const uint8_t *)rgba + i * 4;
-        BOOL isBlue = p[0] == 0 && p[1] == 0 && p[2] == 255 && p[3] == 255;
-        BOOL isGreen = p[0] == 0 && p[1] == 255 && p[2] == 0 && p[3] == 255;
-        blue += isBlue;
-        green += isGreen;
-        other += !isBlue && !isGreen;
-        misplaced += (i % width < width / 2) ? !isBlue : !isGreen;
-    }
-    NSString *digest = misplaced == 0 ? sha256(rgba, length) : nil;
-    clearBytes(rgba, length);
-    free(rgba);
-    // An unexpected frame never produces a content hash.
-    NSMutableDictionary *row = [@{@"width": @(width), @"height": @(height), @"blue_pixels": @(blue),
-        @"green_pixels": @(green), @"other_pixels": @(other), @"misplaced_pixels": @(misplaced),
-        @"matches_fixture": @(misplaced == 0), @"rgba_buffer_released": @YES} mutableCopy];
-    if (digest)
-        row[@"rgba_sha256"] = digest;
-    return row;
+// CGRectNull and other non-finite SDK values cannot be serialized as JSON numbers.
+static id rectReceipt(CGRect rect) {
+    if (!isfinite(rect.origin.x) || !isfinite(rect.origin.y) ||
+        !isfinite(rect.size.width) || !isfinite(rect.size.height))
+        return NSNull.null;
+    return @[@(rect.origin.x), @(rect.origin.y), @(rect.size.width), @(rect.size.height)];
 }
 
 @interface PickerProbe ()
@@ -128,6 +95,8 @@ static NSDictionary *validatePixels(CGImageRef image) {
 @property(nonatomic, strong) NSTimer *deadline;
 @property(nonatomic, strong) NSTimer *poll;
 @property(nonatomic) CGImageRef heldFrame;
+@property(nonatomic, copy) NSString *frameSource;
+@property(nonatomic, copy) NSDictionary *heldPixels;
 @property(nonatomic) BOOL initialPreflight;
 @property(nonatomic) NSUInteger captureCalls;
 @end
@@ -202,6 +171,8 @@ static NSDictionary *validatePixels(CGImageRef image) {
             return;
         }
         NSMutableDictionary *row = [processIdentity() mutableCopy];
+        self.frameSource = @"built_in_synthetic";
+        row[@"frame_source"] = self.frameSource;
         row[@"event"] = @"synthetic_frame_held";
         row[@"held_frames"] = @1;
         self.event(row);
@@ -240,7 +211,8 @@ static NSDictionary *validatePixels(CGImageRef image) {
         CGImageRelease(self.heldFrame);
         self.heldFrame = NULL;
     }
-    NSMutableDictionary *row = [pixels mutableCopy] ?: [NSMutableDictionary new];
+    NSMutableDictionary *row = [(pixels ?: self.heldPixels) mutableCopy] ?: [NSMutableDictionary new];
+    row[@"frame_source"] = self.frameSource ?: @"none";
     row[@"outcome"] = reason;
     if (usesSyntheticFrame(self.mode))
         row[@"synthetic_buffer"] = @YES;
@@ -323,7 +295,19 @@ static NSDictionary *validatePixels(CGImageRef image) {
     config.ignoreShadowsSingleWindow = YES;
     NSUUID *generation = self.generation;
     ++self.captureCalls;
-    self.event(@{@"event": @"captureImage_called", @"capture_calls": @(self.captureCalls)});
+    CGRect rect = filter.contentRect;
+    CGFloat scale = filter.pointPixelScale;
+    CGFloat pixelWidth = rect.size.width * scale, pixelHeight = rect.size.height * scale;
+    self.event(@{@"event": @"captureImage_called", @"capture_calls": @(self.captureCalls),
+                 @"content_rect_points": rectReceipt(rect),
+                 @"point_pixel_scale": isfinite(scale) ? @(scale) : NSNull.null,
+                 @"content_size_pixels": isfinite(pixelWidth) && isfinite(pixelHeight) ?
+                     @[@(pixelWidth), @(pixelHeight)] : NSNull.null,
+                 @"destination_rect_pixels": rectReceipt(config.destinationRect),
+                 @"should_be_opaque": @(config.shouldBeOpaque),
+                 @"requested_size_pixels": @[@(config.width), @(config.height)],
+                 @"scales_to_fit": @(config.scalesToFit), @"preserves_aspect_ratio": @(config.preservesAspectRatio),
+                 @"capture_resolution": @(config.captureResolution)});
     [SCScreenshotManager captureImageWithFilter:filter configuration:config
                              completionHandler:^(CGImageRef image, NSError *error) {
         if (image) CGImageRetain(image);
@@ -339,15 +323,22 @@ static NSDictionary *validatePixels(CGImageRef image) {
                 [self finish:reason ?: @"capture_failed" pixels:@{@"error_code": @(error.code)}];
                 return;
             }
-            if ([self.mode isEqualToString:@"hold"]) {
-                self.heldFrame = image;
-                self.event(@{@"event": @"frame_held", @"held_frames": @1});
+            BOOL hold = [self.mode isEqualToString:@"hold"];
+            NSDictionary *pixels = validatePixels(image, hold ? &self->_heldFrame : NULL);
+            CGImageRelease(image);
+            if (![pixels[@"matches_fixture"] boolValue]) {
+                self.frameSource = @"captured_unvalidated";
+                [self finish:@"unexpected_pixels" pixels:pixels];
                 return;
             }
-            NSDictionary *pixels = validatePixels(image);
-            CGImageRelease(image);
-            [self finish:[pixels[@"matches_fixture"] boolValue] ? @"captured_synthetic_window" : @"unexpected_pixels"
-                   pixels:pixels];
+            self.frameSource = @"captured_validated_fixture";
+            if (self.heldFrame) {
+                self.heldPixels = pixels;
+                self.event(@{@"event": @"frame_held", @"frame_source": self.frameSource,
+                             @"matches_fixture": @YES, @"held_frames": @1});
+                return;
+            }
+            [self finish:@"captured_synthetic_window" pixels:pixels];
         });
     }];
 }

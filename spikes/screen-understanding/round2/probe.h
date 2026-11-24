@@ -25,6 +25,8 @@ static inline void clearBytes(void *bytes, size_t length) {
         *cursor++ = 0;
 }
 
+// Optional empty output slot receives a retained frame only after an exact match.
+NSDictionary *validatePixels(CGImageRef image, CGImageRef *validatedHold);
 void report(NSDictionary *row);
 BOOL sessionAllowsProbe(uid_t expected, NSString *mode);
 BOOL signedInSession(uid_t expected);
