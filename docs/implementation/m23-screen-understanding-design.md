@@ -49,9 +49,9 @@ local_capture grant 只允许一次捕获及必要的易失性预处理，不代
 候选 API：
 
 1. **SCContentSharingPicker**：使用系统提供的 picker，让用户选择窗口或显示器；不自建可任意扩张范围的桌面选择器。
-2. **SCContentSharingPickerConfiguration**：限制允许的选择模式，配置 excludedBundleIDs / excludedWindowIDs，并关闭运行中切换目标。
-3. **SCShareableContent / SCContentFilter**：取得可共享对象并把采集限制到所选目标；只读取验证目标所必需的元数据，不顺便收集窗口标题。
-4. **SCScreenshotManager.captureImage**：在用户选择完成后获取一帧图像。首期不创建持续 SCStream，不使用录制输出。
+2. **SCContentSharingPickerConfiguration**：限制允许的选择模式，配置 excludedBundleIDs / excludedWindowIDs（它们用于 picker 选择排除），并关闭运行中切换目标。
+3. **SCShareableContent / SCContentFilter**：取得可共享对象并把采集限制到所选目标；显示器模式必须另用 SCContentFilter(display:excludingApplications:exceptingWindows:) 从实际输出中排除敏感应用窗口，不能把 picker exclusions 误当作显示器内容过滤。只读取验证目标所必需的元数据，不顺便收集窗口标题。
+4. **SCScreenshotManager.captureImage**：在用户选择完成后获取一帧图像。首期不创建持续 SCStream，不使用录制输出；picker 返回 filter 后能否直接与单帧 screenshot API 组合、是否必须提供 stream context，列为 Spike A 的验证项。
 5. **SCStreamConfiguration**：显式关闭 capturesAudio 和 captureMicrophone；picker 不展示麦克风/摄像头控制。
 
 Apple 官方资料：
@@ -66,8 +66,8 @@ Apple 的 macOS 示例说明首次使用会触发 Screen Recording 权限流程�
 
 ## 5. 敏感目标与 fail-closed 规则
 
-- 在系统 picker 中排除 U-AETHERIA 自身窗口、设置窗口和用户明确排除的 Bundle ID / Window ID。
-- picker 返回后再次验证所选目标的类型、Bundle ID、Window ID、当前授权版本和排除规则；不能只依赖 UI 选择结果。
+- 在系统 picker 中排除 U-AETHERIA 自身窗口、设置窗口和用户明确排除的 Bundle ID / Window ID。picker exclusion 只限制可选目标，不自动从已选显示器的像素中剔除这些应用。
+- picker 返回后再次验证所选目标的类型、Bundle ID、Window ID、当前授权版本和排除规则；不能只依赖 UI 选择结果。显示器模式另用 SCContentFilter 的 excludingApplications / exceptingWindows 过滤实际输出。
 - Bundle ID、窗口身份或目标范围为 unknown 时不采集。
 - 目标在选择后关闭、改变身份、失去有效租约或权限版本变化时取消本次请求。
 - 单窗口模式只允许所选窗口。显示器模式只允许用户选中的一个显示器，并需验证排除应用能否从显示器 filter 中可靠剔除。
@@ -152,7 +152,7 @@ Settings 展示 Screen Recording OS 权限与产品用途授权两种状态；OS
 
 ## 12. 必须完成的技术 Spike
 
-A. **ScreenCaptureKit / TCC**：系统 picker 回调、单窗口/显示器 filter、单帧 captureImage、拒绝/撤销/重启、签名身份、macOS 15.7 实机和多显示器。
+A. **ScreenCaptureKit / TCC**：系统 picker 回调、picker filter 与 SCScreenshotManager 单帧 API 的组合、单窗口/显示器 filter、显示器 excludingApplications 实际像素排除、拒绝/撤销/重启、签名身份、macOS 15.7 实机和多显示器。picker 选择排除与输出内容排除分别验证。
 
 B. **敏感目标过滤**：excludedBundleIDs / excludedWindowIDs、显示器 filter 排除、unknown target、受保护内容、目标在 picker 后变化；证明失败时不会采集。
 
