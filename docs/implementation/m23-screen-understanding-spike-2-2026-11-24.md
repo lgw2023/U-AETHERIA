@@ -2,7 +2,7 @@
 
 2026-11-24，基线 `1dd01dfbc7b5b2185fd7b31609d450b4edf419b4`。[Issue #40](https://github.com/lgw2023/U-AETHERIA/issues/40) · [第一轮 A–D](m23-screen-understanding-spike-2026-11-24.md) · [原始证据](../../spikes/screen-understanding/evidence-round2-2026-11-24.json)
 
-本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。17:30 取得真实取消回调。随后取得真实选择和 TCC 授予、重启及撤权回执。唯一单帧的像素校验失败，跨应用像素隔离和真实电源/会话生命周期仍为 **Inconclusive**。
+本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。17:30 取得真实取消回调。随后取得真实选择和 TCC 授予、重启及撤权回执。唯一单帧的像素校验失败，跨应用像素隔离仍为 **Inconclusive**。真实电源睡眠、账户切换和签名进程强杀另有合成缓冲清理回执。
 
 ## 系统 Picker 和单窗像素
 
@@ -39,7 +39,16 @@ Host 为 `org.uaetheria.spike.picker-host`，嵌入的 XPC Service 为 `org.uaet
 
 应用签名启用 App Sandbox，未授予网络客户端或服务端 entitlement。XPC mock 仅接受固定合成 PNG，返回哈希和元数据。Host mock 处理同一固定输入。两端都清零各自持有的临时处理缓冲。macOS XPC 库可能持有自己的序列化副本，Host 不能远程擦除接收端复制过的内存。终止进程由 OS 回收该进程的地址空间和 FD，其他进程已复制的数据仍由各自负责。本轮采集路径只输出合成像素计数和匹配后的摘要，未接到 mock 的 PNG 入口或产品 Core。
 
-Host 一次性句柄的合成生命周期测试分别在传输前、接收端刚建立副本时、处理后和写回前注入撤权。四个用例的结果投递为零，已分配的源和接收缓冲均已清零，旧句柄均失效，未兑付句柄为零。对照用例投递相同的合成 PNG 哈希。既有匿名 FD 探针复跑，子进程被 `SIGKILL` 后退出 −9，临时目录残留为零，已由其他进程保留的 FD 在原 FD 关闭后仍可读。真实睡眠、快速用户切换、签名 App/Helper 和生产 Core 的单独强杀目前为 Inconclusive。单帧尝试结束时，Picker、观察者和代次均已关闭。
+Host 一次性句柄的合成生命周期测试分别在传输前、接收端刚建立副本时、处理后和写回前注入撤权。四个用例的结果投递为零，已分配的源和接收缓冲均已清零，旧句柄均失效，未兑付句柄为零。对照用例投递相同的合成 PNG 哈希。既有匿名 FD 探针复跑，子进程被 `SIGKILL` 后退出 −9，临时目录残留为零，已由其他进程保留的 FD 在原 FD 关闭后仍可读。单帧尝试结束时，Picker、观察者和代次均已关闭。
+
+| 真实事件 | 签名台架回执 |
+|---|---|
+| 睡眠和唤醒 | Helper 持有一个由内置 PNG 创建的图像缓冲，收到 `will_sleep` 后释放并结束代次。系统记录 19:02:10 入睡，19:02:50 从 Deep Idle 唤醒，共 40 秒。 |
+| 快速用户切换 | 唤醒后以新的 Host/Helper PID 持有一个合成缓冲。切回主账户时，Helper 收到 `session_inactive` 并释放缓冲。两轮都留下零采集、零剩余缓冲、零图像 FD 和文件的回执。 |
+| Helper 强杀 | 实际发送 `SIGKILL` 后，Host 收到 `connection_interrupted`。随后以新进程执行独立 Host 强杀用例。 |
+| Host 强杀 | 实际发送 `SIGKILL` 后，Helper 日志记录 `connection_invalidated` 与缓冲释放。两组旧进程都已退出。 |
+
+试验结束后，相关进程和临时启动任务已清理。合成图像缓冲覆盖真实系统事件下的进程和资源清理，截图正在采集或持有时跨睡眠的行为及生产 Core 的单独强杀仍为 Inconclusive。
 
 本轮没有 DSH 图像调用、Files API 请求、Provider 请求、`provider_processing` grant 或 SQLite、Memory、Event Bus 写入路径。第一轮 [Spike D](m23-screen-understanding-spike-2026-11-24.md#spike-d--锁定版-dsh-图像输入) 的持久附件结果继续约束生产设计。
 
@@ -67,9 +76,9 @@ logs=$(mktemp -d)
 ```
 
 1. 取消系统 Picker，确认 `didCancelFor`、`picker_cancelled`、零 capture 调用及零 artifact。用 Helper 再复现回调。单窗口选项应排除红窗和 Host。选择阶段仅点选蓝绿夹具。使用 `reject` 可单独检查红窗和合成 Host 窗的回调后拒绝。关闭蓝绿夹具或重开同名夹具后，旧 PID / Window ID 应失败。
-2. 分别从 Helper 和 Host 运行 `request`。记录系统弹窗、拒绝、系统设置显示的条目以及两端新进程的 `preflight`。从当前权限设置授予实际系统提示的主体。遇到 `restart_required` 先退出，并确认旧 Helper PID 已结束或仅终止该测试 PID，再从 LaunchServices 启动。重新预检后优先用 `helper select` 验证单帧。保存回调 style、窗口计数、像素计数和哈希。如果 Helper 路径卡住，保留其结果后再验证 Host 控制路径。
+2. 分别从 Helper 和 Host 运行 `request`。记录系统弹窗、拒绝、系统设置显示的条目以及两端新进程的 `preflight`。从当前权限设置授予实际系统提示的主体。遇到 `restart_required` 先退出，并确认旧 Helper PID 已结束或仅终止该测试 PID，再从 LaunchServices 启动。重新预检后优先用 `helper select` 验证单帧。保存回调 style、窗口计数、像素计数和哈希。如果 Helper 在调用截图前卡住，保留其结果后可用 Host 做控制验证。任一路径一旦调用截图，本轮单帧预算即用完。
 3. 仅撤销测试账户中上述条目的授权。退出 Host 与旧 Helper，再取新进程的 preflight、PID 和系统拒绝证据。检查相关 TCC 日志时限于测试 Bundle ID 及对应时间，保存责任主体、状态和时间。不要查看 TCC 数据库或重置整类权限。
-4. 使用 `hold` 验证已有帧待处理时的真实睡眠和快速用户切换。另开一个测试终端观察对应 JSONL，出现 `frame_held` 后触发电源睡眠或切换并返回。核对 OS 电源/会话时间、`will_sleep` / `session_resigned`、终态与零残留。若单帧 API 先于睡眠完成，将样本记为持帧阶段。锁屏样本与真实账户切换分开记录。仅对测试 PID 做强杀和重启对照，核对旧连接或句柄、FD 和临时目录。该台架未接生产 Core，实际 Core 强杀需在后续隔离集成环境进行。[Apple 快速用户切换](https://support.apple.com/en-ie/guide/mac-help/mchlp2439/mac)
+4. 使用 `helper lifecycle` 保留一个由内置 PNG 创建的内存图像。出现 `synthetic_frame_held` 后触发真实睡眠或快速用户切换，核对 OS 电源/会话时间、`will_sleep` 或会话终态及零残留。唤醒后新启进程，再验证会话切换。用 `helper crash` 在已登录的测试账户持有同一合成缓冲，按 JSONL 中的签名测试进程 PID 分别触发 Helper 或 Host 的 `SIGKILL`。核对 XPC 中断、Helper 清理日志、进程退出及零残留。截图持有阶段和 Core 的故障关闭留待隔离集成测试。[Apple 快速用户切换](https://support.apple.com/en-ie/guide/mac-help/mchlp2439/mac)
 
 以 JSONL 终态判断结果。`open` 退出零表示 LaunchServices 命令成功。复查 PID、签名和系统日志时只保留测试标识与状态，签名证书 CN 需要脱敏。共享原始证据不包含截图、窗口标题、账号名或系统设置截图。
 
@@ -79,4 +88,4 @@ logs=$(mktemp -d)
 - [OD-023](open-decisions.md#od-023) 与 [OD-024](open-decisions.md#od-024) 仍待决定传输、IPC schema、scope、版本和取消语义。
 - [OD-027](open-decisions.md#od-027) 与 [OD-034](open-decisions.md#od-034) 仍待决定 TTL、清理、崩溃与诊断保留。[OD-031](open-decisions.md#od-031) 仍待决定执行端、模型、区域、条款和生命周期。
 
-先验证回调 filter 的几何、输出范围和像素映射，再比较 Helper 和 Host 的最终职责。实际 TCC 权限归属已在本机观测到，生产平台矩阵须另行验证。生产验收、批准与冻结状态见[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned)及 [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)。
+下一阶段先核对 Picker filter 的 `contentRect`、`pointPixelScale` 与输出尺寸的关系，并用程序生成的图案检查 RGBA 转换。下一次获准的合成单帧应确认异常像素来源并复核隔离。嵌入式 Helper 已可在同进程展示 Picker 和消费回调，可保留作优先候选。Host 路径可作为像素验证的对照。实际 TCC 权限归属已在本机观测到，生产平台矩阵须另行验证。生产验收、批准与冻结状态见[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned)及 [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)。

@@ -494,8 +494,99 @@
     "status": "Inconclusive",
     "sleep_capture_in_progress": null,
     "sleep_with_held_frame": null,
-    "fast_user_switch": null,
-    "signed_helper_core_host_sigkill": null
+    "fast_user_switch": {
+      "host_pid": 64806,
+      "helper_pid": 64817,
+      "helper_bundle": "org.uaetheria.spike.picker-host.capture",
+      "held_at": "2026-11-24T19:02:53.164972+08:00",
+      "held_frames_before": 1,
+      "terminal_unix_time": 1795518212.196034,
+      "terminal": {
+        "outcome": "session_inactive",
+        "held_frame_released": true,
+        "held_frames_remaining": 0,
+        "capture_calls": 0,
+        "artifacts": 0,
+        "image_fds_created": 0,
+        "image_files_created": 0,
+        "generation_active": false,
+        "observer_bound": false,
+        "picker_active": false,
+        "synthetic_buffer": true
+      },
+      "operator_action": "returned from the test desktop to the primary account",
+      "before_switch": "new Host and Helper processes in the test session after wake"
+    },
+    "signed_helper_core_host_sigkill": {
+      "buffer": "built-in synthetic PNG",
+      "helper_killed": {
+        "host_pid": 66034,
+        "helper_pid": 66040,
+        "synthetic_frame_held_unix_time": 1795518356.971137,
+        "signal": "SIGKILL",
+        "signal_exit": 0,
+        "launch_services_open_exit": 0,
+        "host_receipt": "xpc_reply_error",
+        "host_error": "connection_interrupted",
+        "receipt_unix_time": 1795518357.9347138,
+        "host_remaining": false,
+        "helper_remaining": false
+      },
+      "host_killed": {
+        "host_pid": 66073,
+        "helper_pid": 66074,
+        "synthetic_frame_held_unix_time": 1795518358.244936,
+        "signal": "SIGKILL",
+        "signal_exit": 0,
+        "launch_services_open_exit": 0,
+        "helper_cleanup_log": {
+          "time": "2026-11-24T19:05:59.046+08:00",
+          "outcome": "connection_invalidated",
+          "frame_released": true
+        },
+        "host_remaining": false,
+        "helper_remaining": false
+      },
+      "production_core": null
+    },
+    "sleep_with_synthetic_buffer": {
+      "host_pid": 64273,
+      "helper_pid": 64332,
+      "helper_bundle": "org.uaetheria.spike.picker-host.capture",
+      "held_at": "2026-11-24T19:01:36.569386+08:00",
+      "held_frames_before": 1,
+      "terminal_unix_time": 1795518114.9916859,
+      "terminal": {
+        "outcome": "will_sleep",
+        "held_frame_released": true,
+        "held_frames_remaining": 0,
+        "capture_calls": 0,
+        "artifacts": 0,
+        "image_fds_created": 0,
+        "image_files_created": 0,
+        "generation_active": false,
+        "observer_bound": false,
+        "picker_active": false,
+        "synthetic_buffer": true
+      },
+      "power_log": {
+        "entering_sleep": "2026-11-24T19:02:10+08:00",
+        "wake_from_deep_idle": "2026-11-24T19:02:50+08:00",
+        "reported_sleep_seconds": 40
+      }
+    },
+    "signed_builds": {
+      "same_designated_requirements_as_single_frame_build": true,
+      "sleep_switch_host_cdhash": "dc03d251c273a1478d442afe4b15947a31cd77aa",
+      "sleep_switch_helper_cdhash": "82dc52efe84093dd9f2ac213981adf9f39a62905",
+      "crash_host_cdhash": "360ce8f979ac106632798f3e39d1dbef251ef9a5",
+      "crash_helper_cdhash": "1b78d6674234ded532a135e640b5117d60d782c1"
+    },
+    "cleanup": {
+      "remaining_probe_and_fixture_pids": [],
+      "image_files_found_in_synthetic_lifecycle_and_crash_output_dirs": 0,
+      "temporary_launch_jobs_unloaded": true
+    }
   },
   "synthetic_lifecycle": {
     "fixture_bytes": 74,
@@ -649,6 +740,8 @@
     "openapi_lint": 0,
     "protocol_contracts": 0,
     "sqlite_contracts": 0,
-    "avatar_guard_python_node_cpp": 0
+    "avatar_guard_python_node_cpp": 0,
+    "apple_development_sleep_switch_build": 0,
+    "apple_development_crash_build": 0
   }
 }

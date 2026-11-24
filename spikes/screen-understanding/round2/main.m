@@ -123,7 +123,7 @@ static void acceptPeer(xpc_connection_t peer) {
             reply(client, request, row);
             return;
         }
-        if (!isolatedConsole(uid)) {
+        if (!sessionAllowsProbe(uid, mode)) {
             reply(client, request, @{@"outcome": @"isolated_console_required"});
             return;
         }
@@ -132,7 +132,7 @@ static void acceptPeer(xpc_connection_t peer) {
             return;
         }
         if (activePicker || pickerStarted ||
-            ![@[@"select", @"cancel", @"reject", @"hold", @"lifecycle"] containsObject:mode]) {
+            ![@[@"select", @"cancel", @"reject", @"hold", @"lifecycle", @"crash"] containsObject:mode]) {
             reply(client, request, @{@"outcome": @"picker_request_rejected"});
             return;
         }
@@ -278,7 +278,7 @@ static unsigned int number(NSString *value, unsigned int limit) {
             [self finish:fixtureIdentity(pid, window)];
         return;
     }
-    if (!isolatedConsole(uid)) {
+    if (!sessionAllowsProbe(uid, mode)) {
         [self finish:@{@"outcome": @"isolated_console_required"}];
         return;
     }
@@ -293,7 +293,7 @@ static unsigned int number(NSString *value, unsigned int limit) {
         [self finish:row];
         return;
     }
-    if (!pid || !window || ![@[@"select", @"cancel", @"reject", @"hold", @"lifecycle"] containsObject:mode]) {
+    if (!pid || !window || ![@[@"select", @"cancel", @"reject", @"hold", @"lifecycle", @"crash"] containsObject:mode]) {
         [self finish:@{@"outcome": @"fixture_metadata_required"}];
         return;
     }

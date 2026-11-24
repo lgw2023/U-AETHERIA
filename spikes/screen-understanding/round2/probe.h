@@ -26,7 +26,7 @@ static inline void clearBytes(void *bytes, size_t length) {
 }
 
 void report(NSDictionary *row);
-BOOL isolatedConsole(uid_t expected);
+BOOL sessionAllowsProbe(uid_t expected, NSString *mode);
 BOOL signedInSession(uid_t expected);
 NSDictionary *fixtureIdentity(pid_t pid, CGWindowID window);
 NSDictionary *processIdentity(void);

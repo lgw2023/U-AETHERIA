@@ -1,4 +1,5 @@
 #import "probe.h"
+#import <os/log.h>
 
 static BOOL matchingSession(uid_t expected, BOOL requireConsole) {
 #ifdef SPIKE_IDENTITY_ONLY
@@ -15,8 +16,13 @@ static BOOL matchingSession(uid_t expected, BOOL requireConsole) {
 #endif
 }
 
-BOOL isolatedConsole(uid_t expected) {
-    return matchingSession(expected, YES);
+BOOL sessionAllowsProbe(uid_t expected, NSString *mode) {
+    // Crash tests hold a built-in PNG and may run in the inactive test Aqua session.
+    return matchingSession(expected, ![mode isEqualToString:@"crash"]);
+}
+
+static BOOL usesSyntheticFrame(NSString *mode) {
+    return [mode isEqualToString:@"lifecycle"] || [mode isEqualToString:@"crash"];
 }
 
 BOOL signedInSession(uid_t expected) {
@@ -143,9 +149,9 @@ static NSDictionary *validatePixels(CGImageRef image) {
 }
 
 - (NSString *)invalidReasonRequiringWindow:(BOOL)requiresWindow {
-    if (!isolatedConsole(self.uid))
+    if (!sessionAllowsProbe(self.uid, self.mode))
         return @"session_inactive";
-    if (CGPreflightScreenCaptureAccess() != self.initialPreflight)
+    if (!usesSyntheticFrame(self.mode) && CGPreflightScreenCaptureAccess() != self.initialPreflight)
         return @"permission_changed";
     if (!fixtureLaunchMatches(self.fixturePID) ||
         (requiresWindow && !fixtureWindowMatches(self.fixturePID, self.windowID, nil)))
@@ -155,12 +161,14 @@ static NSDictionary *validatePixels(CGImageRef image) {
 
 - (void)start {
     self.generation = [NSUUID UUID];
-    if (!isolatedConsole(self.uid)) {
+    if (!sessionAllowsProbe(self.uid, self.mode)) {
         [self stop:@"isolated_console_required"];
         return;
     }
-    self.initialPreflight = CGPreflightScreenCaptureAccess();
-    self.event(@{@"event": @"preflight", @"screen_recording": @(self.initialPreflight)});
+    if (![self.mode isEqualToString:@"crash"]) {
+        self.initialPreflight = CGPreflightScreenCaptureAccess();
+        self.event(@{@"event": @"preflight", @"screen_recording": @(self.initialPreflight)});
+    }
     NSDictionary *identity = fixtureIdentity(self.fixturePID, self.windowID);
     self.event(identity);
     if (![identity[@"fixture_launch_matches"] boolValue]) {
@@ -187,7 +195,7 @@ static NSDictionary *validatePixels(CGImageRef image) {
         if (reason) [self stop:reason];
     }];
 
-    if ([self.mode isEqualToString:@"lifecycle"]) {
+    if (usesSyntheticFrame(self.mode)) {
         self.heldFrame = createSyntheticFrame();
         if (!self.heldFrame) {
             [self stop:@"synthetic_fixture_unavailable"];
@@ -234,7 +242,7 @@ static NSDictionary *validatePixels(CGImageRef image) {
     }
     NSMutableDictionary *row = [pixels mutableCopy] ?: [NSMutableDictionary new];
     row[@"outcome"] = reason;
-    if ([self.mode isEqualToString:@"lifecycle"])
+    if (usesSyntheticFrame(self.mode))
         row[@"synthetic_buffer"] = @YES;
     row[@"capture_calls"] = @(self.captureCalls);
     row[@"artifacts"] = @0;
@@ -245,6 +253,9 @@ static NSDictionary *validatePixels(CGImageRef image) {
     row[@"held_frames_remaining"] = @0;
     row[@"image_files_created"] = @0;
     row[@"image_fds_created"] = @0;
+    if ([self.mode isEqualToString:@"crash"])
+        os_log(OS_LOG_DEFAULT, "U-AETHERIA synthetic cleanup: outcome=%{public}s frame_released=%{public}d",
+               reason.UTF8String, droppedFrame);
     self.done(row);
 }
 
