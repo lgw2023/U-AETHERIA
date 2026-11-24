@@ -326,7 +326,11 @@ M2.2 实机已核对单独授权的合成窗口标题、8 秒空闲阈值和撤�
 
 ## M2.3 Screen Understanding（生产验收 Planned）
 
-[Spike A–D](m23-screen-understanding-spike-2026-11-24.md) 已取得合成窗口、传输、清理和 DSH 路由的分项证据。[Issue #40 第二轮](m23-screen-understanding-spike-2-2026-11-24.md) 实测签名 XPC 和本机合成 PNG 生命周期。SCR-02 已取得两端授权前预检和 Helper 发起实际请求后的拒绝证据。SCR-03 已取得 Helper 的真实取消回调和零采集、零产物回执。SCR-02、SCR-04、SCR-06～07 的真实选择、TCC 完整流程及跨应用像素验证仍为 Inconclusive，SCR-14 已取得真实睡眠、切换及签名 Host/Helper 强杀时的合成缓冲清理证据，实际截图跨事件与生产 Core 清理仍为 Inconclusive。显示器捕获在本轮关闭。
+[Spike A–D](m23-screen-understanding-spike-2026-11-24.md) 已取得合成窗口、传输、清理和 DSH 路由的分项证据。[Issue #40 第二轮](m23-screen-understanding-spike-2-2026-11-24.md) 已实测签名 XPC 双向身份要求和本机合成 PNG 生命周期。
+
+在本机隔离账户及本轮签名组合下，SCR-02 已取得授权前预检、Helper 发起权限请求后的未获授权回执、操作者报告的拒绝，以及授予、新进程重启和撤权后的预检证据；TCC 责任主体为 Host。SCR-03 已取得 Helper 的真实取消回调和零采集、零产物回执。SCR-04 已取得真实选择回调及原始 filter 的唯一一次单帧，但像素校验失败，单窗口像素隔离仍为 Inconclusive。SCR-06 的负向目标矩阵与 SCR-07 的重复回调等完整验收仍待补齐；一次采集调用的实测记录不代表这些生产场景已通过。
+
+SCR-14 已取得真实睡眠、切换及签名 Host/Helper 强杀时的合成缓冲清理证据；实际截图跨事件与生产 Core 清理仍为 Inconclusive。显示器捕获在本轮关闭。上述为 Spike 分项证据，以下生产验收计划保持 Planned。
 
 | ID | 场景 | 预期 | 证据 |
 |---|---|---|---|

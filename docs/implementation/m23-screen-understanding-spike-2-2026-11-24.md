@@ -18,6 +18,12 @@
 | 真实 Picker filter 的跨应用像素隔离 | Inconclusive。唯一一次采集返回 320 × 200，确切蓝色 3,200、绿色 6,890、其他 53,910。夹具期望蓝、绿各 32,000。台架因 `unexpected_pixels` 丢弃图像并清零 RGBA，哈希和产物均未生成。 |
 | 显示器、全桌面、区域、后台或连续流 | 本轮关闭 |
 
+### 两轮像素校验口径
+
+第一轮 [`window_probe.m`](../../spikes/screen-understanding/window_probe.m) 的 `pixels()` 以颜色范围分类：蓝色要求 R/G < 75、B > 170、A > 230，绿色采用对应阈值；通过条件为蓝、绿各超过 30,000、其他少于 1,500，未校验每个颜色所在的坐标。第二轮 [`round2/picker.m`](../../spikes/screen-understanding/round2/picker.m) 的 `validatePixels()` 要求逐坐标精确匹配 RGBA `(0, 0, 255, 255)` 或 `(0, 255, 0, 255)`。第一轮的 64,000 像素分类结果不能直接等同于第二轮的精确字节匹配。
+
+本轮 `other_pixels` 与 `misplaced_pixels` 同为 53,910；按校验器逻辑，识别为纯蓝、纯绿的 10,090 像素均位于预期半边。这只能说明这些精确匹配像素的位置，尚不能判断其余像素来自颜色转换、几何处理或其他内容。下一步先让纯内存生成的夹具通过与实际截图相同的转换和校验路径，再补充几何、格式及有限偏差统计，保留当前像素合并门槛。
+
 ### 夹具启动排查
 
 首次在测试桌面启动时，蓝绿与红色合成窗均已创建。旧台架的 Helper 和 Host 都在注册 Picker 前返回 `fixture_identity_unavailable`，采集调用为零。后续分项诊断中，两端按 PID 获取另一进程动态签名均返回 100001（Operation not permitted），沙盒内直接读取相邻夹具的静态签名均返回 −67028。签名验证移到启动脚本，采集进程核对同一测试分发目录中的运行身份，再核对 Picker 回调和精确窗口记录。测试桌面在后台时，两端都匹配到夹具进程，精确 WindowServer 记录数均为零。这是后台诊断，采集仍要求测试账户处于前台。[Apple 静态签名校验](https://developer.apple.com/documentation/security/static-code-validation-flags)
