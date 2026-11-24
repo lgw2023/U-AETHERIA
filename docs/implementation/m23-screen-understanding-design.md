@@ -49,10 +49,11 @@ local_capture grant 只允许一次捕获及必要的易失性预处理，不代
 候选 API：
 
 1. **SCContentSharingPicker**：使用系统提供的 picker，让用户选择窗口或显示器；不自建可任意扩张范围的桌面选择器。
-2. **SCContentSharingPickerConfiguration**：限制允许的选择模式，配置 excludedBundleIDs / excludedWindowIDs（它们用于 picker 选择排除），并关闭运行中切换目标。
-3. **SCShareableContent / SCContentFilter**：取得可共享对象并把采集限制到所选目标；显示器模式必须另用 SCContentFilter(display:excludingApplications:exceptingWindows:) 从实际输出中排除敏感应用窗口，不能把 picker exclusions 误当作显示器内容过滤。只读取验证目标所必需的元数据，不顺便收集窗口标题。
-4. **SCScreenshotManager.captureImage**：在用户选择完成后获取一帧图像。首期不创建持续 SCStream，不使用录制输出；picker 返回 filter 后能否直接与单帧 screenshot API 组合、是否必须提供 stream context，列为 Spike A 的验证项。
-5. **SCStreamConfiguration**：显式关闭 capturesAudio 和 captureMicrophone；picker 不展示麦克风/摄像头控制。
+2. **SCContentSharingPickerConfiguration**：限制允许的选择模式，配置 excludedBundleIDs / excludedWindowIDs（它们用于 picker 选择排除），设置 allowsChangingSelectedContent=false，并显式设置 showsMicrophoneControl=false、showsCameraControl=false。
+3. **SCContentSharingPickerObserver**：通过共享系统 picker 的 present() 展示无活动选择的 picker；didUpdateWith 回调返回 SCContentFilter（stream 参数可能为 nil），didCancelFor 处理用户取消。picker exclusions 只限制可选项，不替代最终目标校验。
+4. **SCShareableContent / SCContentFilter**：取得可共享对象并把采集限制到所选目标；显示器模式必须另用 SCContentFilter(display:excludingApplications:exceptingWindows:) 从实际输出中排除敏感应用窗口，不能把 picker exclusions 误当作显示器内容过滤。只读取验证目标所必需的元数据，不顺便收集窗口标题。
+5. **SCScreenshotManager.captureImage**：将 picker 返回并二次校验的 SCContentFilter 与 SCStreamConfiguration 交给 captureImage，一次取得 CGImage。此 API 接收 filter/config，不要求本项目启动 SCStream 或添加 SCRecordingOutput；本项目是否能在目标 macOS 版本上以 picker 的 nil-stream 回调直接执行单帧捕获，仍列为 Spike A 必测项。
+6. **SCStreamConfiguration**：显式关闭 capturesAudio 和 captureMicrophone；picker 也不展示麦克风/摄像头控制。
 
 Apple 官方资料：
 - [ScreenCaptureKit framework](https://developer.apple.com/documentation/screencapturekit)
@@ -60,6 +61,7 @@ Apple 官方资料：
 - [SCContentSharingPicker](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpicker)
 - [SCContentSharingPickerConfiguration](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpickerconfiguration)
 - [SCContentSharingPickerObserver](https://developer.apple.com/documentation/screencapturekit/sccontentsharingpickerobserver)
+- [SCContentFilter excluding applications](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init%28display%3Aexcludingapplications%3Aexceptingwindows%3A%29)
 - [SCScreenshotManager.captureImage](https://developer.apple.com/documentation/screencapturekit/scscreenshotmanager/captureimage%28contentfilter%3Aconfiguration%3Acompletionhandler%3A%29)
 
 Apple 的 macOS 示例说明首次使用会触发 Screen Recording 权限流程，并指出授予后可能需要重启应用才能启用采集。M2.3 必须在最终签名身份、Helper 形态和实际打包产物上验证，不得把示例行为当成已验证的本项目行为。
@@ -107,7 +109,7 @@ User Action → Core 创建一次性 CaptureRequest → Host Capture Broker 校�
 
 M2.2 v7 的 perception_grants 固定 purpose=local_capture、recipient=local_core，并以 owner_id + data_category 唯一；它足以支持 L1，但不能表达同一 screen_image 的多个 purpose、不同 recipient 和一次性 capture scope。不得直接把 v7 表语义悄悄扩大。
 
-建议评审 v8 通用 purpose-scoped authorization 表，并增加 capture request / artifact metadata / provider processing receipt。现有 L1 grant 必须保留原 permission_id、version、status 和 expires_at；迁移需原地升级、故障回滚、并发版本冲突和旧回调测试。候选 SQL 见 [screen-understanding-schema-draft.sql](../database/screen-understanding-schema-draft.sql)。该文件是设计草案，不是可执行 migration。
+建议评审 v8 通用 purpose-scoped authorization 表，并增加 capture request / artifact metadata / provider processing receipt。候选 SQL 明确了 Owner/Character/Conversation/Turn 复合 scope、一次性 capture/provider grant 的 purpose、recipient、request_id 和 version 关联，并以触发器防止跨 scope 或错误 recipient 引用。现有 L1 grant 必须保留原 permission_id、version、status 和 expires_at；迁移需原地升级、故障回滚、并发版本冲突和旧回调测试。候选 SQL 见 [screen-understanding-schema-draft.sql](../database/screen-understanding-schema-draft.sql)。该文件是设计草案，不是可执行 migration。
 
 ## 9. 过期、撤权与清理
 
