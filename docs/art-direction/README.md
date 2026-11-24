@@ -21,7 +21,9 @@
 
 当前菜单表情只作用于桌宠窗口；前台预览显示所选静态形象。六款序列帧与 Live2D 是不同的资源实现。Hiyori/YUI 的 Live2D 验证不能当作八款形象已有 Live2D 模型的证据。
 
-**DeepSeek 蓝色大肥鱼的唯一视觉基准是项目已有素材，不得另行重画、替换或自行设计一套。** 原始依据为[八模型精选包 Release 草稿](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-5887282df95f6fd0dc90)：`eight-model-workshop-assets-2026-11-24.zip`（48,224,120 bytes）以及 `deepseek-pet-window.gif`（600,172 bytes）。后续 DeepSeek 的外观、动作和桌宠窗口表现先以这两份既有交付为准；任何派生、补帧或适配必须引用原素材并保留对照，不得另起炉灶。\n\n依据：[AVA-001](../product/feature-specifications/AVA-001-avatar.md)、[本机操作](../../spikes/avatar/pet/README.md)、[WorkshopPlayer](../../spikes/avatar/pet/WorkshopPlayer.mm)、[既有回归](../quality/avatar-workshop-macos-regression-2026-11-24.md)。
+**DeepSeek 蓝色大肥鱼的唯一视觉基准是项目已有素材，不得另行重画、替换或自行设计一套。** 原始依据为[八模型精选包 Release 草稿](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-5887282df95f6fd0dc90)：`eight-model-workshop-assets-2026-11-24.zip`（48,224,120 bytes）以及 `deepseek-pet-window.gif`（600,172 bytes）。后续 DeepSeek 的外观、动作和桌宠窗口表现先以这两份既有交付为准；任何派生、补帧或适配必须引用原素材并保留对照，不得另起炉灶。
+
+依据：[AVA-001](../product/feature-specifications/AVA-001-avatar.md)、[本机操作](../../spikes/avatar/pet/README.md)、[WorkshopPlayer](../../spikes/avatar/pet/WorkshopPlayer.mm)、[既有回归](../quality/avatar-workshop-macos-regression-2026-11-24.md)。
 
 ## 2. 阅读与制作入口
 
