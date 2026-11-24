@@ -1,6 +1,6 @@
 # macOS 常驻桌宠
 
-在仓库根目录运行，环境为 macOS、Xcode 和 Python 3.12。以下命令打开独立的透明 AppKit 窗口，菜单栏的爪印提供恢复、衣装、动作、缩放、移屏和退出入口。
+在仓库根目录运行，环境为 macOS、Xcode 和 Python 3.12。以下命令打开独立的透明 AppKit 窗口，菜单栏的鱼形图标提供恢复、衣装、动作、缩放、移屏和退出入口。
 
 ```sh
 python3.12 -B spikes/avatar/pet_window.py
@@ -8,21 +8,36 @@ python3.12 -B spikes/avatar/pet_window.py
 
 桌宠原型首次启动使用 **186 × 248 个逻辑点**，位于主屏工作区右下角。之后优先恢复已保存的位置与大小。驻留测试使用相同的初始尺寸，Metal 对照窗在 Web 窗口左边稍作错开。启动记录读取 AppKit 的实际宽、高与 backing scale。
 
-首次无模型时显示静态猫咪。有本机授权的模型可沿用 [Spike B 输入与摘要](../README.md)。将 `AVATAR_LIBS` 指向已核准的本机脚本目录，将 `CUBISM_NATIVE_ROOT` 指向仓库外解压的 Cubism SDK for Native 5-r.5。两种后端使用同一个授权样本。可重复给 Web 指定 `--model`，在菜单中切换同一角色的衣装。
+默认显示 **DeepSeek 蓝色大肥鱼**，取自深海工坊 DeepSeek 的透明正面待机帧。启动时用 `--appearance` 选择形象，例如 `python3.12 -B spikes/avatar/pet_window.py --appearance Claude`。参数接受 DeepSeek、GPT、Gemini、Claude、Kimi、Qwen、GLM 和 Grok。这项选择只对本次启动生效。Qwen、GLM 使用白底全身立绘，其余六款使用透明 Q 版待机帧。
 
-```sh
-MODEL="$CUBISM_NATIVE_ROOT/Samples/Resources/Hiyori/Hiyori.model3.json"
-python3.12 -B spikes/avatar/pet_window.py --libs "$AVATAR_LIBS" --model "$MODEL"
-python3.12 -B spikes/avatar/pet_window.py --backend metal --model "$MODEL"
-```
+## 播放动作与切换表情
 
-拖动角色改变位置，右键打开操作菜单。点击落在模型声明的命中区后，Coordinator 按当前偏好处理注视与资源声明的 Tap 动作。菜单里的“轻触角色”提供键盘及辅助功能入口。停止状态持续至用户恢复；系统减少动态和角色自己的减少动态偏好共同生效。通过“点击穿透”让整个窗口让出鼠标。可用菜单栏的“显示并恢复交互”或全局 ⌘⌥R 恢复，快捷键冲突时仍可从菜单栏或 Dock 唤回。桌宠为当前应用时也支持 ⌘R。
+右键点击桌宠，或点菜单栏的鱼形图标。以默认的 DeepSeek 为例。
+
+1. 选“角色动作 → 休闲”。蓝色大肥鱼拿起钢盆吃饭，连续播放四帧，最后一帧多停约三秒，随后回到待机。
+2. 选“角色动作 → 工作”可以看她在工位上操作潮汐仪。“等待确认”单独显示工位等待姿势，持续到下一次选择。
+3. 选“角色表情 → 惊讶”，再选“闭眼轻笑”。窗口显示当前角色的半身表情图。动作或表情菜单中的“待机”都能切回原来的全身形象。
+
+| 本机素材 | 右键菜单 |
+| --- | --- |
+| DeepSeek、GPT、Gemini、Claude、Kimi、Grok | 角色动作提供前后左右四向原地行走、休闲、工作和等待确认。向左行走使用向右序列的水平镜像。 |
+| 以上六款，以及 Qwen、GLM | 角色表情提供自然微笑、平静、惊讶、害羞、鼓腮、闭眼轻笑、认真和委屈。八格均来自当前角色自己的表情板。 |
+
+行走、工作和休闲各播一轮后回到待机。中途选择另一项会立即替换当前画面。表情与等待姿势保持到下次选择。隐藏、睡眠、暂停动作或开启减少动态时，正在播放的序列会结束。静态表情仍可手动选择。这里的菜单控制当前窗口，前台预览器仍显示所选立绘。
+
+### 本地素材与署名
+
+将 2026-11-24 八模型精选 ZIP 解压到仓库的 `references/`，确认目录 `AI角色素材精选_八模型_2026-11-24/` 下可见 `01_立绘_ModelMuses/`、`03_透明动作_深海工坊/`、`04_表情_AI娘设定图集/` 和 `来源与授权/精选素材清单.json`。形象随启动从本机读取，按固定 SHA-256 校验。缺图时窗口显示角色名和素材缺失提示。新检出的仓库需单独准备素材。桌宠只列出帧齐全的动作，有表情板时才显示表情菜单。可选素材校验失败时，对应动作或表情会从菜单中省略。安装依赖为 Xcode 与 Python 3.12。
+
+图库切出的工坊美术沿用上游 CC BY-NC-SA 4.0 条件。默认鲸鱼娘的署名链包括上善（原设）、ZipZipPipe（DeepSeek 女仆改设）、Small-tailqwq / dsh-deep-whale 和 JAdpp / dsh-whale-galgame。表情补全由 lmy414 / AI 娘设定图集提供，使用时按八列裁去图板标题与页脚。补全部分按 CC BY-NC-SA 4.0 记录，保留各角色原始设计署名。各款的原画、派生图及再分发条件见解压包的 `来源与授权/`。[工坊署名](https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/NOTICE.md)
+
+拖动角色改变位置，右键打开操作菜单。在显式加载 Live2D 测试模型时，点击落在模型声明的命中区后，Coordinator 按当前偏好处理注视与资源声明的 Tap 动作。菜单里的“轻触角色”提供键盘及辅助功能入口。停止状态持续至用户恢复；系统减少动态和角色自己的减少动态偏好共同生效。通过“点击穿透”让整个窗口让出鼠标。可用菜单栏的“显示并恢复交互”或全局 ⌘⌥R 恢复，快捷键冲突时仍可从菜单栏或 Dock 唤回。桌宠为当前应用时也支持 ⌘R。
 
 “状态与设置”分别显示 Host、Core、Renderer、角色和资源状态。“聊天窗口”是显式外部窗口入口，可用 `--chat-app /path/to/Chat.app` 设置已安装客户端，调用只打开应用。窗口配置存放于本机私有目录 `~/Library/Application Support/U-AETHERIA/PetWindow`。需要隔离时传 `--state DIR`，目录由当前用户拥有、权限为 0700。偏好保存显示器 UUID、工作区相对位置、窗口宽度和显示控制。衣装沿用有版本和首帧约束的表现缓存。二者都由桌宠单独管理。
 
 ## 连接 Core
 
-已有 Host 可通过 `--core-state` 连接。添加角色、会话及 operation 后读取真实回合的语义表现；关闭、最小化或隐藏桌宠均保留对话。独立启动的 Host 由其所有者管理。若用 `--start-host` 从本入口启动 Host，菜单“退出应用”会沿 Host 原有关闭路径收尾。Renderer 异常退出由 launcher 重新启动，同一私有状态目录只允许一个 launcher。
+以下 Live2D 回归命令中的 MODEL 指向 Hiyori 样本。已有 Host 可通过 `--core-state` 连接。添加角色、会话及 operation 后读取真实回合的语义表现；关闭、最小化或隐藏桌宠均保留对话。独立启动的 Host 由其所有者管理。若用 `--start-host` 从本入口启动 Host，菜单“退出应用”会沿 Host 原有关闭路径收尾。Renderer 异常退出由 launcher 重新启动，同一私有状态目录只允许一个 launcher。
 
 ```sh
 python3.12 -B spikes/avatar/pet_window.py --libs "$AVATAR_LIBS" --model "$MODEL" \
@@ -34,7 +49,7 @@ python3.12 -B spikes/avatar/pet_window.py --state "$PET_STATE" --core-state "$CO
 
 ## 复现验收
 
-`m0/runtime` 使用仓库锁定的 DSH 和 Node。下列命令在 zsh 中执行，输出文件位于私有临时目录。测试自行创建隔离 Host、Core、DSH 和合成 Provider。传入第二个 macOS 已授权模型可验证跨衣装的并发首帧确认；仅有 Hiyori 时仍可验证同包 generation 竞争。
+`m0/runtime` 使用仓库锁定的 DSH 和 Node。下列命令在 zsh 中执行，输出文件位于私有临时目录。测试自行创建隔离 Host、Core、DSH 和合成 Provider。Cubism 回归显式传入 SDK 的 Hiyori 样本，用它验证同包 generation 竞争，模型及依赖配置见 [Spike B](../README.md)。
 
 ```sh
 npm ci --ignore-scripts --prefix m0/runtime

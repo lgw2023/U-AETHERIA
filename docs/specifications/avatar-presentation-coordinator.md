@@ -90,3 +90,7 @@ Renderer Receipt 区分 accepted、started、completed、interrupted、unsupport
 ### macOS 桌宠可见性
 
 AppKit 撤下窗口或到达试验装载期限时，在私有表现缓存中先递增 generation 并清除待确认绑定。WKWebView 读回非透明像素，在下一次合成机会通过只接受主文档的原生通道提交首帧。窗口附着、可见性和缓存代次同时有效才能更新已确认衣装。重载从最新确认衣装和当前代次开始。认知状态保持由 Core 管理。[桌宠原型](../../spikes/avatar/pet/README.md)
+
+### 本机工坊动作和表情
+
+macOS 桌宠收到手动菜单选择时，原生播放器在同一个图像视图中显示一套动作帧或一张表情。每次只保留一个播放计时器。改选动作或表情会取消旧计时器；隐藏、睡眠、暂停和减少动态会终止在播动作并恢复待机。表情和等待确认只绘制一次。角色身份、对话和情绪由 Core 管理。[桌宠菜单与素材覆盖](../../spikes/avatar/pet/README.md)

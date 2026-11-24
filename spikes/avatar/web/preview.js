@@ -34,6 +34,15 @@ document.addEventListener('visibilitychange', () => lifecycle(!document.hidden &
 window.acceptCoreIntent = intent => coordinator.present(intent);
 async function start() {
   config = await (await fetch('config.json')).json();
+  const portrait = document.querySelector('#portrait');
+  if (config.portrait_available) {
+    portrait.alt = config.appearance;
+    portrait.src = 'portrait';
+    await portrait.decode();
+  } else {
+    portrait.alt = config.appearance + ' 形象素材缺失';
+    output.textContent = portrait.alt;
+  }
   const adapter = new PixiAdapter(config);
   adapter.begin = (i, outfit) => post('begin', {generation:i.presentation_generation, character:i.character_id, outfit});
   adapter.invalidate = generation => post("invalidate",{generation}).catch(()=>{});
@@ -192,10 +201,9 @@ async function start() {
     await nextFrame(); await nextFrame();
     requireResult(coordinator.model.ticks === ticks, 'stop_ticks');
   }
-  const portrait=document.querySelector('#portrait');
   if (!ids.length) requireResult(!portrait.hidden && portrait.getBoundingClientRect().width>0 && !document.querySelector('canvas'),'static_portrait');
   report({kind:'complete',backend:'web',rows, cubism_core:ids.length ? Live2DCubismCore.Version.csmGetVersion() : null,
     pixi:window.PIXI?.VERSION ?? null, display:window.PIXI?.live2d?.VERSION ?? null, device_pixel_ratio:devicePixelRatio,
-    fallback_visible:!portrait.hidden, released_and_rebuilt:!!ids.length, rapid_switch:!!ids.length, failed_frame_preserved_binding:!!ids.length});
+    appearance:config.appearance, portrait_loaded:portrait.naturalWidth>0, fallback_visible:!portrait.hidden, released_and_rebuilt:!!ids.length, rapid_switch:!!ids.length, failed_frame_preserved_binding:!!ids.length});
 }
 start().catch(error => report({kind:'error', code:String(error.message).slice(0,100)}));

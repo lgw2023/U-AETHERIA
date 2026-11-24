@@ -1,4 +1,4 @@
-# AVA-001 Live2D 角色表现
+# AVA-001 拟人角色形象与动态表现
 
 - **Status:** Committed
 - **Priority:** P0
@@ -10,6 +10,8 @@
 ## 1. 产品目标
 
 以稳定视觉身份呈现同一 Character，通过立绘/头像、Live2D 模型、动作、表情、衣装和（Voice 启用时）口型建立连续的具身表达。角色视觉表现应受人格风格、当前行为状态、对话语义、用户偏好和资源能力共同影响，而不是随机播放动画。
+
+默认外观为 DeepSeek 蓝色大肥鱼。当前桌宠和前台预览共用八款待机形象。GPT、Gemini、Claude、DeepSeek、Kimi、Grok 使用透明 Q 版待机帧，Qwen、GLM 使用白底全身立绘。macOS 桌宠支持六款工坊角色的四向行走、休闲、工作和等待确认。八款角色都能手动切换八种半身表情。一次性动作播完恢复待机，用户可在播放中随时切换。各角色以实际接入的能力为准。[本机操作](../../../spikes/avatar/pet/README.md)
 
 ## 2. 身份与表现分离
 
@@ -57,7 +59,7 @@ Core 发送语义 intent，Renderer 根据 manifest 能力映射到具体参数�
 
 ## 8. 资源生态与许可
 
-本机 YUI Origin/Lolita/Sister 仅按已确认用途用于本机验证，不默认进入公开仓库、CI artifact 或发行包。公开发行资源必须具备覆盖对应渠道的许可与权利证明。Apache-2.0 软件许可不覆盖模型、美术、声音、字体或 Cubism SDK。社区资源审核见 [Avatar & Asset Community Policy](../avatar-asset-community-policy.md)。
+精选包保留逐件来源与授权，本机图片通过私有桥加载。公开发行资源必须具备覆盖对应渠道的许可与权利证明。Apache-2.0 软件许可不覆盖模型、美术、声音、字体或 Cubism SDK。社区资源审核见 [Avatar & Asset Community Policy](../avatar-asset-community-policy.md)。
 
 ## 9. 状态与回执
 

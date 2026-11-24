@@ -1,5 +1,7 @@
 # D7 M2.0 · Live2D Renderer & Asset Foundation
 
+本文记录当时的试验输入与测量。2026-11-24 起默认形象改为 DeepSeek 蓝色大肥鱼，当前运行方式见[桌宠启动说明](../../spikes/avatar/pet/README.md)。
+
 Spike B 在 Mac mini M4 上分别跑通官方 Cubism Native Core + MetalKit 与 WKWebView + PixiJS/Cubism。macOS 使用 SDK 自带 Hiyori 及本机三套 YUI；iOS 26.5 的 iPhone 17 Pro 模拟器使用同一份 Hiyori。两端均读取真实 MOC3 和纹理并验证非透明首帧。M2.1 macOS Pet Window 的工程接口可启动，建议优先使用已接通通道仲裁和 Mac Core 的 Web Adapter，继续保留 Native 对照。[运行命令](../../spikes/avatar/README.md) · [双端脱敏原始记录](../../spikes/avatar/evidence/spike-b-apple.json)
 
 ## 技术路线与许可清单

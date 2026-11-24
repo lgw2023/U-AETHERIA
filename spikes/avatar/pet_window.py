@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 
+from portraits import add_appearance_argument
 from run import HERE, bridge
 from assets import Catalog
 
@@ -211,6 +212,7 @@ def parser():
         type=Path,
         default=Path.home() / "Library/Application Support/U-AETHERIA/PetWindow",
     )
+    add_appearance_argument(p)
     p.add_argument("--backend", choices=("web", "metal"), default="web")
     p.add_argument("--model", type=Path, action="append", default=[])
     p.add_argument("--package", type=Path, action="append", default=[])

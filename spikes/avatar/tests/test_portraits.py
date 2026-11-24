@@ -1,0 +1,31 @@
+import hashlib
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+from assets import Invalid
+from portraits import DEFAULT, PORTRAITS, read_portrait
+
+
+class Portraits(unittest.TestCase):
+    def test_default_and_selection(self):
+        self.assertEqual(DEFAULT, "DeepSeek")
+        self.assertEqual(set(PORTRAITS), {"GPT", "Gemini", "Claude", "DeepSeek",
+                                         "Kimi", "Qwen", "GLM", "Grok"})
+        self.assertIn("/DeepSeek/待机/", PORTRAITS[DEFAULT][0])
+
+    def test_only_verified_bytes_are_served(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            data = b"synthetic fixture"
+            for suffix, mime in (("png", "image/png"), ("jpg", "image/jpeg")):
+                name = f"portrait.{suffix}"
+                digest = hashlib.sha256(data).hexdigest()
+                with patch.dict(PORTRAITS, {"fixture": (name, digest)}):
+                    self.assertIsNone(read_portrait("fixture", root))
+                    (root / name).write_bytes(data)
+                    self.assertEqual(read_portrait("fixture", root), (data, mime))
+                    (root / name).write_bytes(b"changed")
+                    with self.assertRaises(Invalid):
+                        read_portrait("fixture", root)
