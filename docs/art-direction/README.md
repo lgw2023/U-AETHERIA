@@ -21,7 +21,7 @@
 
 当前菜单表情只作用于桌宠窗口；前台预览显示所选静态形象。六款序列帧与 Live2D 是不同的资源实现。Hiyori/YUI 的 Live2D 验证不能当作八款形象已有 Live2D 模型的证据。
 
-依据：[AVA-001](../product/feature-specifications/AVA-001-avatar.md)、[本机操作](../../spikes/avatar/pet/README.md)、[WorkshopPlayer](../../spikes/avatar/pet/WorkshopPlayer.mm)、[既有回归](../quality/avatar-workshop-macos-regression-2026-11-24.md)。
+**DeepSeek 蓝色大肥鱼的唯一视觉基准是项目已有素材，不得另行重画、替换或自行设计一套。** 原始依据为[八模型精选包 Release 草稿](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-5887282df95f6fd0dc90)：`eight-model-workshop-assets-2026-11-24.zip`（48,224,120 bytes）以及 `deepseek-pet-window.gif`（600,172 bytes）。后续 DeepSeek 的外观、动作和桌宠窗口表现先以这两份既有交付为准；任何派生、补帧或适配必须引用原素材并保留对照，不得另起炉灶。\n\n依据：[AVA-001](../product/feature-specifications/AVA-001-avatar.md)、[本机操作](../../spikes/avatar/pet/README.md)、[WorkshopPlayer](../../spikes/avatar/pet/WorkshopPlayer.mm)、[既有回归](../quality/avatar-workshop-macos-regression-2026-11-24.md)。
 
 ## 2. 阅读与制作入口
 
@@ -36,7 +36,7 @@
 | [视觉成长候选](visual-growth.md) | 用纪念物、习惯动作和偏好表达长期陪伴 |
 | [Live2D 制作交接](live2d-production.md) | 原画分层、遮挡补绘、建模、能力映射和回退 |
 | [美术质量验收](asset-quality-standard.md) | 唯一的 ART-QA 场景、检查方法和证据要求 |
-| [原创角色候选](official-character.md) | 一套可用于首轮概念稿的具体角色 brief |
+| [栖光女性角色设定](official-character.md) | 项目原创女性辅助角色的正式 brief，以用户提供的两张 Release 设计图为视觉基准 |
 | [栖光 v0.2 样张记录](qiguang-review-v0.2.md) | 本轮概念图稿、生成输入与实际观察；图像通过本地导入查看 |
 | [独立演进方式](independent-evolution.md) | 同仓内的制作节奏、工具与资源版本，以及正式接入时的协作点 |
 | [推进与交付计划](delivery-plan.md) | 工作顺序、每步产物、依赖、责任领域和完成条件 |
@@ -73,4 +73,4 @@
 
 ## 6. 当前交付状态
 
-制作基线与栖光女性角色 brief 已更新。本轮 v0.2 图稿为中性历史稿，不能作为最终女性角色成品；下一步先重制女性 Q 版母版与八表情，再补三视图、匹配半身和动作样片。蓝色大肥鱼保持 P0 主线；栖光为 P1 辅助角色；八模型拟人角色暂缓新增制作。ART-QA 场景仍按实际资源逐项验收，角色定位见 OD-041。
+制作基线与栖光女性角色 brief 已更新。栖光的视觉依据以用户上传的[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的两张原始 PNG 为准：`qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）与 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）。此前 v0.2 中性稿仅作历史记录；后续设计必须先核对并遵循这两张图，不得再从旧中性提示词或自行发明的视觉方向重建栖光。蓝色大肥鱼保持 P0 主线；栖光为 P1 辅助角色；八模型拟人角色暂缓新增制作。ART-QA 场景仍按实际资源逐项验收，角色定位见 OD-041。

@@ -1,6 +1,6 @@
 # ADR-0005 用语义动作驱动 Live2D，以回合为单位协调语音
 
-**状态**　2026-11-24 更新角色体系优先级。默认主角为 DeepSeek 蓝色大肥鱼；栖光是 U-AETHERIA 原创女性辅助陪伴形象，不属于模型角色体系；八模型拟人角色保留既有设计，后续独立排期。桌宠在待机帧、工坊动作序列和半身表情图之间切换。Live2D 继续作为具备对应模型文件时的动画实现。[产品规格](../product/feature-specifications/AVA-001-avatar.md) · [角色美术决策 OD-041](../implementation/open-decisions.md#od-041) · [启动与切换](../../spikes/avatar/pet/README.md)
+**状态**　2026-11-24 更新角色体系优先级。默认主角为 DeepSeek 蓝色大肥鱼，视觉基准沿用项目八模型精选包及 `deepseek-pet-window.gif`；不得另起一套大肥鱼设计。栖光是 U-AETHERIA 原创女性辅助陪伴形象，不属于模型角色体系；八模型拟人角色保留既有设计，后续独立排期。桌宠在待机帧、工坊动作序列和半身表情图之间切换。Live2D 继续作为具备对应模型文件时的动画实现。[产品规格](../product/feature-specifications/AVA-001-avatar.md) · [角色美术决策 OD-041](../implementation/open-decisions.md#od-041) · [启动与切换](../../spikes/avatar/pet/README.md)
 
 ## 决策问题
 
