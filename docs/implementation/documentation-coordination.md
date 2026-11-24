@@ -19,6 +19,7 @@
 | 跨模块业务状态怎样解释 | [End-to-End Interaction Contract](../architecture/end-to-end-interaction-contract.md)及领域状态机 | API/WS/IPC/投递/UI 各自给出映射，不强求枚举一一相同 |
 | 实体以后落在哪、如何迁移 | [Entity-to-Table Mapping](../database/production-entity-table-map.md)、[Migration Plan](../database/migration-sequence-plan.md) | 当前 SQL 均为设计草案；生产物理结构需批准后的编号 migration |
 | 页面和组件怎样体现业务状态 | [UI/UX Specs](../ui-ux/README.md) | 交互状态映射权威回执；Figma/token source 建立后管理视觉值 |
+| 角色怎样画、怎样制作和检查视觉连续性 | [Art Direction](../art-direction/README.md) | 管理造型、比例、表情、动作、衣装与美术验收；候选由 OD-041 归口，不替代功能范围、运行时契约或 UI Token |
 | 应验证什么、什么已经通过 | [Acceptance Matrix](acceptance-matrix.md)、各领域验收表与实际证据报告 | 场景定义和执行结果分开；测试名或计划不等于 Passed |
 | 当前 CI 实际做了什么 | [docs-contracts workflow](../../.github/workflows/docs-contracts.yml)及所调用脚本 | [CI/CD 文档](../delivery/ci-cd.md)分别说明已存在检查和目标门禁 |
 | 历史设计、上游行为来自哪里 | [Evidence Index](../evidence/README.md) | 保留来源快照；上游或旧端证据不转换为当前项目实现结果 |
@@ -95,6 +96,7 @@
 | API/IPC/Event 名称或字段 | 先审查机器契约 → Standard/Map → 客户端与模块引用 → fixtures/compatibility计划 → 追踪矩阵 |
 | 平台或技术栈 | ADR → 平台/架构/前端 → 部署与安全 → 能力矩阵 → Spike 计划与平台验收 |
 | UI 状态或文案 | 页面/流程/组件 → 实际业务回执和错误 → 离线/冲突/撤回路径 → E2E；不得用文案补造接口能力 |
+| 角色美术或制作规格 | Art Direction → AVA-001 / Appearance Studio → Asset Pipeline / Handoff → ART-QA；若改变默认形象，联动 OD-041 与 ADR-0005；若改变 Profile 或自动表现，联动 OD-010 |
 | 待决事项关闭 | OD 记录选择/决策人/依据 → 对应 ADR/主规范 → 所有候选表述与引用 → 撤下旧默认；技术验证另记 |
 | CI 或验证能力变化 | 实际 workflow/script → CI/CD 说明 → 验收证据；不能只改文档就宣称自动化已启用 |
 

@@ -13,6 +13,7 @@
 - 05 Flows & Prototypes
 - 06 Accessibility
 - 07 Deprecated
+- 08 Character Art & Animation（与角色美术源文件、样张及播放规格建立链接）
 
 设计稿须标注状态：Exploration、Review、Approved、Implemented、Deprecated。
 
@@ -48,3 +49,9 @@
 ## 5. 评审门槛
 
 Approved 之前完成：产品流程评审、平台交互评审、无障碍检查、权限/隐私文案检查和开发可行性评审。视觉稿通过不代表功能验收通过。Figma 的设计状态只适用于该设计产物，不替代 API/数据库的契约状态或测试结果；跨产物状态与变更联动遵循 [文档协同规则](../implementation/documentation-coordination.md)。
+
+## 6. 角色美术交付
+
+角色资源按 [Art Direction](../art-direction/README.md) 提供设定板、Q 版与立绘对应、表情板、动作分镜/时序、衣装对照和静态替代。每个角色画板关联资源版本及 [ART-QA](../art-direction/asset-quality-standard.md) 检查记录，保留小尺寸和深浅背景样张。
+
+原画分层与模型文件通过[Live2D 制作交接](../art-direction/live2d-production.md)管理；Figma 页面负责设计审阅与应用场景，不替代原画源文件或模型包。原型 186 × 248 逻辑点用作桌面尺寸检查依据；角色比例、锚点、候选色板和表情切换方案按 OD-041/OD-010 记录选择，应用 UI Token 仍由第 3 节管理。

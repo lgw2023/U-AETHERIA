@@ -122,3 +122,9 @@ macOS 26.5.1、Xcode 26.6、Python 3.12.13、Node 26.3.0、SQLite 3.54.1。`pyth
 5. WP-12 备份和运营。实测加密备份、隔离恢复、删除水位与 RPO/RTO；核对真实 Provider 配置及条款、诊断保留、响应责任和签名/公证/App Store 证据。依赖 OD-027/030/031/033/034/035，覆盖 SEC12-F03 至 F05 和发行门禁。
 
 逐项落地时沿用 [Feature 追踪](feature-contract-traceability.md)、[ADR/OD](../implementation/open-decisions.md) 和[验收矩阵](../implementation/acceptance-matrix.md)的权威引用。
+
+## 8. 2026-11-24 角色美术制作文档补充
+
+以 `main@1dd01dfbc7b5b2185fd7b31609d450b4edf419b4` 核对现行工坊代码、产品与表现规范，新增[角色美术制作目录](../art-direction/README.md)和[交付计划](../art-direction/delivery-plan.md)。具体检查及证据范围见[外观文档审查](avatar-art-direction-review-2026-11-24.md)。
+
+本轮新增 OD-041，当前队列为 39 组（36 Open、3 Deferred）；前文 38 组为对应历史基线。默认 DeepSeek 与八款外观保持，原创形象和美术数值为 Proposed；16 项 ART-QA 为 Planned。本次文档合入不增加原画、模型、Figma 或平台实测完成状态。

@@ -74,6 +74,10 @@ Spike B 验证 Mac 与 iPhone 模拟器的真实渲染、generation 首帧确认
 
 桌宠已验证透明窗口、快捷操作、窗口位置、真实 Core 回执、故障隔离和系统睡眠恢复。M2.2 感知工程可在此基础上启动。M2.1 第 14 项已在 186 × 248 点主屏窗口完成，Web 与 Metal 各取得两小时连续驻留证据。[运行说明](../../spikes/avatar/pet/README.md) · [证据与未决项](m21-macos-pet-window.md)
 
+### 角色美术制作（并行设计工作）
+
+[Art Direction](../art-direction/README.md)补齐角色造型、Q 版、表情、动作、衣装、建模及美术质量要求。当前交付为文档与原创文字 brief，样张和视觉验收仍为 Planned。按[制作计划](../art-direction/delivery-plan.md)先完成一套同角色样张，再衔接动作、衣装、模型与 Appearance Studio 视觉稿。默认 DeepSeek、八款外观和现有工程路线保持；新增形象与美术选择归 OD-041，运行策略继续归 OD-010～015。
+
 ## M3：iPhone 客户端
 
 配对、角色列表、文字对话、前台 Live2D、获准记忆浏览、离线缓存和草稿、App Store 隐私要求。语音、关系面板、iOS主动分享按各Feature优先级交付；APNs及发送服务按OD-017决定。

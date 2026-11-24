@@ -15,6 +15,7 @@
 - [主动陪伴产品策略](proactive-companion-policy.md)
 - [主动行为决策矩阵](proactive-decision-matrix.md)
 - [角色具身体验](avatar-experience.md)
+- [角色美术与制作交付](../art-direction/README.md)
 - [Avatar 资源社区政策](avatar-asset-community-policy.md)
 - [成人内容与同意机制](adult-content-and-consent.md)
 - [功能规格模板](feature-spec-template.md)

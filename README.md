@@ -30,6 +30,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [模块规格模板](docs/architecture/module-spec-template.md)：后续逐模块深化的统一模板。
 - [模块规格索引](docs/architecture/module-spec-index.md)：20 个模块的现有文档覆盖情况和深化顺序。
 - [UI/UX](docs/ui-ux/README.md)：信息架构、交互状态、组件契约、P0 页面覆盖和设计评审规范。
+- [宠物外观与角色美术](docs/art-direction/README.md)：美术基准、Q 版比例、表情动作、衣装、建模交付、原创角色候选和视觉验收。
 - [前端工程](docs/frontend/README.md)：状态管理、API Client、组件和窗口规范。
 - [后端工程](docs/backend/README.md)：领域层、记忆/证据、人格演化、关系、情绪、目标和上下文组装规格。
 - [陪伴认知产品模型](docs/product/companion-cognition-model.md)：角色身份、记忆、人格、关系、情绪、目标与主动表达的整体闭环。
@@ -92,5 +93,7 @@ M2.2 的本机 L1 预览已验证逐类授权、撤权、Helper 生命周期和�
 M2.3 设计基线已合并，Founder/隐私决定和技术 Spike 验收待完成，生产实现未开始。[设计基线](docs/implementation/m23-screen-understanding-design.md) · [Spike 分项证据](docs/implementation/m23-screen-understanding-spike-2026-11-24.md) · [契约门禁](docs/implementation/contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)
 
 Avatar Workshop 代码已合并，八形象可以从私有本机包加载。逐件审计已完成，公开发行白名单为空，发行所需权利待补齐。前台预览使用静态形象，桌宠在六个形象上提供原生逐帧动作。[素材权利](docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.md) · [本机回归](docs/quality/avatar-workshop-macos-regression-2026-11-24.md)
+
+角色美术制作基线已起草，包含同角色多形态、表情/动作样张要求及原创角色 brief。默认 DeepSeek 与八款外观沿用现状；新增视觉方案按 OD-041 评审。样张、动画、模型及外观工作室视觉稿的交付顺序见[美术推进计划](docs/art-direction/delivery-plan.md)。
 
 M3 iPhone 产品客户端、M4 主动行为与设备同步、M5 正式发行处于规划阶段。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)
