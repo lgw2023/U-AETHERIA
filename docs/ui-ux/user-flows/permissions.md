@@ -13,3 +13,12 @@
 ## 感知用途补充
 
 前台 App 元数据、空闲状态、窗口元数据、一次性屏幕理解和未来可能的粗粒度输入活动统计是不同能力。L1 不包含屏幕像素；L2 不默认持续采集；L3 不记录按键内容且不属于首版默认能力。系统音频采集另需独立决策。详见 [Perception Scenarios](../../product/perception-scenarios.md)。
+
+## M2.3 单次屏幕理解授权流程（Proposed）
+
+1. 用户主动点击“看一下这个窗口/屏幕”后，先展示本次采集范围、单帧行为和默认不保存原图的说明。
+2. Core 建立短有效期 CaptureRequest 和一次性 local_capture grant；随后才展示 macOS 系统 picker。用户取消 picker 时不产生图像或 Provider 请求。
+3. 系统 Screen Recording/TCC 与产品授权分别检查；OS 权限拒绝或需重启时显示准确状态，不把 OS grant 当作 Provider grant。
+4. 取得图像后，默认只做本机易失性预处理。向指定 Vision Provider 发送前，再显示接收方、数据类别、用途、已知区域/保留条款并取得单次 provider_processing grant。
+5. 原图保存、摘要保存、Memory extraction、Proactive use 分别单独选择；默认全部关闭。M2.3 首期建议不实现原图持久保存。
+6. 撤权先更新版本，再取消 Helper/队列/Provider 请求并清理 artifact。若数据已发送给 Provider，UI 如实显示已发送及可执行的后续清理状态，不宣称能撤回外部副本。

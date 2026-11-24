@@ -37,3 +37,14 @@ Loading、Ready、Provider Unconfigured、Permission Denied、Revoked、Host Deg
 ## M2.2 本机 L1 预览
 
 本机感知窗口逐项展示授权、系统拒绝、敏感抑制、暂停和撤权。可查看四条最近观察，添加或移除应用排除项及指定窗口允许项。查看设置不创建 grant。 [M2.2 工程记录](../../implementation/m22-macos-perception.md)
+
+## M2.3 Screen Understanding 设置（Proposed）
+
+Perception 页面增加 Screen Understanding 区域，分别展示：
+- macOS Screen Recording/TCC 状态；
+- 本次屏幕采集入口与系统权限说明；
+- Vision Provider 是否已配置，以及当前接收方/区域/保留信息是否已知；
+- 原图持久保存（默认关闭）、摘要保存、Memory extraction 和 Proactive use 的独立状态；
+- 最近 capture request 的状态、过期和清理结果。
+
+查看设置不形成 grant。TCC 允许、Provider 已配置或 L1 授权均不自动授权 L2 图像采集或外发。

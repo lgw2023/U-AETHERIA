@@ -58,3 +58,11 @@ Not Authorized、Ready for One-time Share、Capturing、Processing、Shared with
 ## 场景规格
 
 本次屏幕分享的用户场景、敏感窗口边界和不可扩展授权规则见 [Perception Scenarios](../perception-scenarios.md) 与 [Observation Domain & Lifecycle](../../backend/observation-domain-and-lifecycle.md)。
+
+## M2.3 设计评审补充（Proposed）
+
+首期采用用户主动发起的单次屏幕理解：系统 picker 选择一个窗口或一台显示器，ScreenCaptureKit 获取单帧；裁剪如开放，仅在本机内存完成。不得建立后台持续录屏或周期截图。
+
+Screen Recording/TCC、一次性 local_capture、指定 Vision Provider 的 provider_processing、原图 local_storage、摘要保存、memory_extraction 和 proactive_use 是不同授权。默认不保存原图、不外发、不自动提取记忆。L1 四类 grant 不包含 L2 屏幕像素权限。
+
+推荐技术与安全规则见 [M2.3 设计与授权评审](../../implementation/m23-screen-understanding-design.md) 和 [Screen Capture Policy](../../backend/screen-capture-policy.md)。本节为设计提案，Provider、保留期限、目标模式和协议仍待 Founder 审批及 Spike 验证。

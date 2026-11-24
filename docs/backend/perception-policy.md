@@ -57,3 +57,11 @@ L1 采用事件驱动优先，避免固定高频轮询；具体采样频率待�
 ## M2.2 本机 L1 预览
 
 M2.2 的逐类 grant 由 Core 版本化，AppKit 设置负责接收用户操作。空闲类别可独立运行。应用排除依赖额外应用授权，窗口类别依赖明确的窗口标识和系统 AX 权限。 [M2.2 工程记录](../implementation/m22-macos-perception.md)
+
+## M2.3 L2 单次屏幕采集（Proposed）
+
+L2 仅响应用户主动操作。使用系统 picker 选择一个窗口或一个显示器，并在目标确认后取得一帧。不得复用 L1 grant，不得在后台持续采集。系统 Screen Recording/TCC 状态和产品 local_capture grant 分开检查。
+
+Provider 发送前必须有独立、单次、绑定 provider_id / endpoint / model route version 的 provider_processing grant。原图持久保存默认关闭；保存摘要、Memory extraction 和 Proactive use 各自独立授权。显示器 filter 若不能可靠排除用户敏感应用，则关闭显示器模式，回退到单窗口。目标身份 unknown、过期或 generation 不匹配时 fail closed。
+
+M2.2 v7 的 perception_grants 固定 local_capture/local_core 且每个类别唯一，不足以表达 L2 的多 purpose/recipient。M2.3 需评审 v8 通用授权结构；不直接扩大 v7 表语义。详见 [Screen Capture Policy](screen-capture-policy.md) 与 [M2.3 设计评审](../implementation/m23-screen-understanding-design.md)。

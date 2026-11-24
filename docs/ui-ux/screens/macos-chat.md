@@ -28,3 +28,9 @@ Conversation、Turn、Message、Delivery、ToolReceipt。REST 创建回合；Web
 
 ## 状态
 Empty、Loading History、Sending、Accepted、Streaming、Tool Running、Interrupted、Unknown、Offline Draft、Failed。
+
+## M2.3 单次屏幕理解入口（Proposed）
+
+Composer 提供明确的“看一下窗口/屏幕”用户操作。入口先说明单帧采集范围和本机临时处理，再打开 macOS 系统 picker。picker 取消不创建图像。捕获后显示本机预览/范围摘要；发送到 Vision Provider 前另行展示 provider、用途、数据类别和已知处理信息，并取得本次授权。Provider 未配置或未获授权时，不显示“已发送/正在理解”。
+
+聊天消息可显示“本次图像已临时处理”的状态，但原图不自动成为持久附件。文字答复按 Conversation 历史规则保存；原图保存、摘要存入 Memory 和后续主动使用分别提供独立操作与授权。

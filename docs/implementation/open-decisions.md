@@ -696,3 +696,14 @@ OD-010 已有抢占、停止、口型取消与静态降级夹具。OD-011、OD-0
 ### M2.1 桌宠窗口的决策输入
 
 OD-010 的交互阈值与快捷键、OD-011 的长期渲染后端、OD-014 的正式壳及显示器/Spaces 行为仍待 Founder 评审。本机 UI 偏好与按首帧提交的资源缓存分别提供 OD-012、OD-027 的实现样本。8 秒装载期限仅用于本地验证。官方模型、Cubism SDK 和 AI/Chatbot 发行许可沿用独立审核。[M2.1 窗口验收](m21-macos-pet-window.md)
+
+## M2.3 Screen Understanding 评审输入（不关闭任何 OD）
+
+- **OD-007**：一次性 capture scope、单窗口/显示器/裁剪模式、敏感应用与 unknown target 处理、系统 picker 与产品授权文案。
+- **OD-027**：原图是否允许保存、摘要/引用保留、临时 artifact TTL、崩溃清理、备份排除与 cleanup receipt。
+- **OD-031**：实际 Vision Provider、endpoint、region、model route、数据类别、保留/训练条款和子处理方。
+- **OD-033**：Screen Recording/TCC、Helper 签名身份、entitlements、系统权限用途说明、拒绝/重启后的降级。
+- **OD-034**：CaptureRequest 审计元数据、图像是否进入崩溃转储/诊断包、日志保留与脱敏。
+- **OD-023 / OD-024**：capture/vision command 与状态 event schema、图像 payload transport、进程认证和取消/重放语义。
+
+上述决策保持 Open。M2.3 设计稿和候选 SQL 不构成批准、技术验证或协议冻结。

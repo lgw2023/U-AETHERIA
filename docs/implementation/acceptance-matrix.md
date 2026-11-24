@@ -318,3 +318,27 @@ PER-001 的 M2.2 验收分别核对 11 项权限、9 项隐私和 10 项稳定�
 M2.2 实机已核对单独授权的合成窗口标题、8 秒空闲阈值和撤权后重送的原生回调。锁屏时四类采集都暂停，返回桌面后两项会话切换通知的计数均为零。有效授权下，236.357 秒真实睡眠后四个 Helper 均重新验证。前台夹具排除、解除排除和未知应用抑制均有实机证据。真实切换到另一个账户再返回，四项全部暂停，Core 收到四对会话通知，回到原会话后四个 Helper 全部更换。最终撤权并核实 Helper 与缓存均为零。[M2.2 实机证据](m22-macos-perception.md)
 
 在感知关闭的同一主屏规格下，Web 与 Metal 分别重新驻留 7,200.16 和 7,200.17 秒，各有两次实际隐藏、资源释放及新首帧，退出码均为 0。[分次恢复数据](../../spikes/perception/evidence/primary-residency.json)
+
+## M2.3 Screen Understanding（Planned；未执行）
+
+| ID | 场景 | 预期 | 证据 |
+|---|---|---|---|
+| SCR-01 | 新安装 / 无用户动作 | 无 ScreenCapture Helper、capture request 和图像 | Process + Core trace |
+| SCR-02 | TCC 拒绝 / 未授权 | 不采集；手动文字聊天继续可用 | macOS permission test |
+| SCR-03 | 用户取消系统 picker | 不产生 artifact 或 Provider 请求 | Capture trace |
+| SCR-04 | 选择单个窗口 | 只捕获该窗口的一帧 | ScreenCaptureKit fixture |
+| SCR-05 | 选择单个显示器 | 只捕获所选显示器；敏感应用排除有效 | Multi-display fixture |
+| SCR-06 | 自身窗口 / 排除应用 / unknown target | picker 排除或回调后拒绝；不采集 | Negative target tests |
+| SCR-07 | 一次请求 | 只生成一帧；无持续 stream / recording / background capture | Capture count + process trace |
+| SCR-08 | Audio / microphone / camera | 全部关闭 | Config + output inspection |
+| SCR-09 | 未授权 Provider | 网络上传次数为 0 | Synthetic network trace |
+| SCR-10 | Provider / endpoint / route 变化 | 旧 provider grant 被拒绝并要求重新确认 | Route version test |
+| SCR-11 | 上传前撤权 | 零外发，artifact 清理 | Revocation race test |
+| SCR-12 | 上传中撤权 | 尽力取消；迟到结果不进入 Context/Memory/Delivery；如已发送如实记录 | Provider receipt + Core trace |
+| SCR-13 | 原图持久化 | 默认无图像 BLOB/路径/备份副本 | SQLite / filesystem / backup scan |
+| SCR-14 | 取消、过期、崩溃、重启、用户切换 | 临时 artifact 清理，旧 generation 回调失效 | Lifecycle + cleanup evidence |
+| SCR-15 | 多窗口并发发起同一 capture | 只有一个 capture owner / provider request | Concurrency test |
+| SCR-16 | 图像传输 | 不经 Base64 JSON；大小、内存、超时和错误有界 | Transport Spike |
+| SCR-17 | 对话/Memory/Proactive | 仅当前 turn 获准使用；不自动创建 Memory 或主动投递 | Core DB + DSH trace |
+
+以上全部是设计验收计划，不代表 M2.3 已实现或通过。

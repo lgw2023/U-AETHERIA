@@ -116,3 +116,17 @@ MOD-13、MOD-16、MOD-18 的本机窗口、独立表现进程和 Core 回执已�
 ## M2.2 本机 L1 预览
 
 本机采集、暂停、撤权和拒绝迟到样本进入 D7 工程验证。本轮的原生接口、采样值和授权呈现属于 Proposed。 [M2.2 工程记录](m22-macos-perception.md)
+
+## M2.3 Screen Understanding readiness
+
+| Contract | Current state | Freeze blocker |
+|---|---|---|
+| PER-002 product scope | Draft / In Review | Founder 批准目标模式、单帧范围、外发/保存用途 |
+| ScreenCaptureKit | Proposed | macOS 15.7 实机验证 picker、TCC、单帧、签名身份和敏感排除 |
+| Permission taxonomy | Proposed | OD-007 / OD-027 的用途、recipient、TTL 与撤权语义 |
+| Vision Provider | Unconfigured | OD-031：真实 endpoint、model、region、terms 和图像能力 |
+| Capture IPC / Event | Candidate only | OD-023 / OD-024：schema、身份、payload transport、幂等和取消 |
+| Screen capture DB | Draft SQL only | v7→v8 迁移、backfill、rollback、artifact cleanup 与备份验证 |
+| Implementation | Not started | 上述 Approved / Validated / Frozen 门禁完成前不得宣称实现 |
+
+PR merge 或 CI 通过不代表 M2.3 已批准、验证、冻结或实现。

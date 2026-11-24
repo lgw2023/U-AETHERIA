@@ -59,3 +59,11 @@
 ## 4. Protocol maturity
 
 The current Event Registry is `0.1.0-draft`; all registered event payload schemas are Proposed. The HTTP surface is a machine-readable API draft, not a released service. Internal IPC/Command Registry also remains Proposed. Do not describe any row as implemented until code and execution evidence exist.
+
+## M2.3 单次屏幕理解（设计候选，非公共 API）
+
+| E2E | HTTP/API surface | Internal IPC / Event candidate | Completion evidence |
+|---|---|---|---|
+| E2E-10 User-initiated screen understanding | 不新增公共截图上传或任意文件路径端点；从当前 Chat turn 发起 | perception.capture.request/cancel；perception.vision.process/cancel；只传状态和 opaque artifact reference | 单次 capture receipt、目标/权限版本、recipient-specific provider receipt、清理回执；原图字节不进 Event Bus/DB/日志 |
+
+命令名称、payload、幂等、provider unknown 和 artifact transport 均为 Proposed，待 M2.3 评审及 Spike 后再登记 Canonical Registry。
