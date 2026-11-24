@@ -1,6 +1,6 @@
 # CI/CD 与工程交付规范
 
-**状态：现有文档检查说明 + Proposed 工程门禁。** 当前实现依据 [.github/workflows/docs-contracts.yml](../../.github/workflows/docs-contracts.yml)；下列目标门禁不代表已经启用。
+**状态：现有文档检查说明 + Proposed 工程门禁。** 当前实现依据 [docs-contracts](../../.github/workflows/docs-contracts.yml)和 [avatar-contracts](../../.github/workflows/avatar-contracts.yml)；下列目标门禁不代表已经启用。
 
 ## 1. 当前仓库实际自动检查
 
@@ -13,10 +13,12 @@
 | Reference Core | 执行已有实验模型的invariant tests | 该实验模型被测规则；不证明未来应用实现、平台或恢复能力 |
 | M0 骨架 | Linux runner 执行 Python 标准库的 Host/Core、SQLite 和 IPC 测试 | 骨架命令与状态不变量；[真实 DSH 回归](../../m0/README.md) 在 macOS 独立执行 |
 | Spike A | 在 Linux runner 执行合成 Host/Core/DSH 和本地 socket 测试 | 协议与故障夹具的断言；真实 DSH/macOS 证据见 [Spike A 报告](../spikes/spike-a-results.md) |
+| Avatar source / synthetic | 检查公开仓库的源码资源边界，运行 Avatar 的 Python、Node 和几何合成回归 | 当前 source/synthetic inventory 与被测规则；不验证第三方模型或授权资格 |
+| 独立外观预览器 | `art-preview` job 运行 Node 逻辑测试及锁定 Playwright 的 Chromium 浏览器回归，保存截图与 execution.json | file:// 初始化、本地图片/八格导入、比例、控制与减少动态行为；不代表原生 macOS/iPhone 或图稿美术验收，见[运行说明](../../spikes/avatar/art-preview/README.md) |
 
 workflow 只由其中列明的 paths 触发；README、部分ADR/平台/运维/前端等路径目前没有单独全覆盖。不能将某次无workflow运行误记为“全部检查通过”。当前工具安装版本也尚未全部锁定。
 
-**当前未自动启用：** 全库Markdown文件/锚点检查、Feature/ADR/验收ID引用检查、OpenAPI breaking-change、Swift/TypeScript兼容fixtures、完整迁移升级、Secret/依赖/许可/资源扫描和平台实机测试。全库引用可以在文档评审中人工或以临时静态工具检查，需逐次记录结果；不因此宣称持续CI门禁已建立。
+**当前未自动启用：** 全库Markdown文件/锚点检查、Feature/ADR/验收ID引用检查、OpenAPI breaking-change、Swift/TypeScript兼容fixtures、完整迁移升级、完整的 Secret/依赖/许可/生产资源扫描和平台实机测试。Avatar 的 source/synthetic 边界检查只覆盖其脚本明确列出的规则。全库引用可以在文档评审中人工或以临时静态工具检查，需逐次记录结果；不因此宣称持续CI门禁已建立。
 
 ## 2. 未来应用 PR 门禁（目标）
 
@@ -49,3 +51,4 @@ Monorepo/M0属于未来D7。届时按获批交付范围启用：
 PR评审与适用CI通过后进入内部构建、平台QA、候选发行评审、签名发布及发布后核对。具体证据由[发行管理](release-management.md)和[安全/隐私门禁](../operations/release-security-and-privacy-gates.md)规定。
 
 失败时停止推广并按回滚流程处理。应用二进制回滚不意味着数据库可自动降级；迁移和恢复必须有单独证据。
+

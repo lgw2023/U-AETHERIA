@@ -27,3 +27,35 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -pedantic spikes/avatar/tests/window_geometry.cpp -o "$RUNNER_TEMP/window-test"
           "$RUNNER_TEMP/window-test"
           node --check spikes/avatar/web/pet.js
+  art-preview:
+    name: Standalone art preview
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: spikes/avatar/art-preview
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: spikes/avatar/art-preview/package-lock.json
+      - name: Install development-only browser test dependency
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check playback and image-layout contracts
+        run: npm test
+      - name: Install Chromium for the standalone preview checks
+        run: npx playwright install --with-deps chromium
+      - name: Exercise the preview through real browser controls
+        env:
+          AVATAR_PREVIEW_ARTIFACTS: ${{ runner.temp }}/avatar-art-preview
+        run: npm run test:browser
+      - name: Upload preview screenshots and execution metadata
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avatar-art-preview-browser
+          path: ${{ runner.temp }}/avatar-art-preview
+          if-no-files-found: ignore
+          retention-days: 14

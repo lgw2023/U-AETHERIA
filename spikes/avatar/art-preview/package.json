@@ -1,0 +1,16 @@
+{
+  "name": "@u-aetheria/avatar-art-preview",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Development-only regression checks for the standalone appearance preview.",
+  "scripts": {
+    "test": "node --test tests/core.test.cjs",
+    "test:browser": "node --test tests/browser.test.cjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
+  }
+}
