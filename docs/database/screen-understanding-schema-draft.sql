@@ -90,7 +90,8 @@ CREATE TABLE screen_capture_artifacts (
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     cleanup_state TEXT NOT NULL CHECK (cleanup_state IN ('pending', 'completed', 'failed')),
-    cleaned_at INTEGER
+    cleaned_at INTEGER,
+    UNIQUE(capture_id)
     -- No image BLOB, user path, reusable URL, or provider credential is stored here.
 );
 
