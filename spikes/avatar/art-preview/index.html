@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111a35">
+  <title>栖光 · Avatar Art Preview</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="brand"><span class="brand-mark">✦</span><span><strong>U-AETHERIA</strong><small>AVATAR ART PREVIEW · v0.1</small></span></div>
+      <span class="status"><i></i> 本地预览 · 不连接 Core</span>
+    </header>
+    <section class="intro">
+      <div><p class="eyebrow">ORIGINAL CHARACTER / PROPOSED</p><h1>栖光 <span>QIGUANG</span></h1><p>记录日常，陪伴成长的 AI 伙伴。此页面用于评审轮廓、表情、衣装和动作节奏，不代表最终原画或 Live2D 模型。</p></div>
+      <div class="identity-chip"><span>✧</span><div><b>视觉锚点</b><small>折页翘发 · 错层披肩 · 琥珀书签扣</small></div></div>
+    </section>
+    <section class="workspace">
+      <div class="stage-panel">
+        <div class="stage-head"><div><span class="eyebrow">LIVE PREVIEW</span><h2>桌宠构图预览</h2></div><div class="stage-meta" id="stageMeta">待机 · 基础装</div></div>
+        <div class="stage" id="stage">
+          <div class="stage-grid"></div><div class="stage-glow"></div>
+          <svg id="avatar" class="avatar idle outfit-base expression-smile" viewBox="0 0 320 440" role="img" aria-label="栖光原创角色的矢量占位预览">
+            <defs>
+              <linearGradient id="hair" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#273657"/><stop offset=".55" stop-color="#7185a8"/><stop offset="1" stop-color="#263451"/></linearGradient>
+              <linearGradient id="cape" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#f5f0e7"/><stop offset="1" stop-color="#b8c6d9"/></linearGradient>
+              <linearGradient id="book" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#e7bd76"/><stop offset="1" stop-color="#a97842"/></linearGradient>
+            </defs>
+            <ellipse cx="160" cy="411" rx="92" ry="13" fill="#192746" opacity=".12"/>
+            <g class="body">
+              <path class="cape-shape" d="M93 235 Q63 266 55 370 L112 395 L160 370 L208 395 L265 370 Q255 267 227 235 Q195 217 160 225 Q122 217 93 235Z" fill="url(#cape)" stroke="#526482" stroke-width="4"/>
+              <path d="M115 245 L160 287 L205 245 L193 387 L160 366 L127 387Z" fill="#243354"/>
+              <path d="M94 274 Q73 324 82 376 L119 380 L132 301Z M226 274 Q247 324 238 376 L201 380 L188 301Z" fill="#f7f3eb" stroke="#71819b" stroke-width="3"/>
+              <path d="M131 250 L160 282 L189 250 L181 325 L160 345 L139 325Z" fill="#e9c58b"/>
+              <path d="M147 280 L160 295 L173 280 L168 326 L160 335 L152 326Z" fill="#f7f3eb"/>
+              <path d="M115 382 L153 382 L150 411 L108 411Z M167 382 L205 382 L212 411 L170 411Z" fill="#202d49"/>
+              <path d="M104 407 Q127 398 153 408 L155 423 L98 423Z M166 408 Q192 398 215 407 L222 423 L165 423Z" fill="#d6dce5" stroke="#263653" stroke-width="3"/>
+              <path d="M153 281 Q160 289 167 281 L164 301 L156 301Z" fill="#d9a55d"/>
+              <path d="M160 295 L169 312 L160 326 L151 312Z" fill="url(#book)" stroke="#7e5a3b" stroke-width="2"/>
+              <path d="M160 304 L160 318" stroke="#fff1c9" stroke-width="2"/>
+            </g>
+            <g class="head">
+              <path d="M84 145 Q75 61 155 48 Q237 43 242 143 L230 226 Q208 267 160 266 Q110 264 91 222Z" fill="url(#hair)" stroke="#263552" stroke-width="5"/>
+              <path d="M93 145 Q78 92 125 68 Q160 42 193 67 Q239 75 235 148 Q212 118 187 112 Q151 139 98 126Z" fill="url(#hair)"/>
+              <path d="M102 125 Q83 78 126 54 Q143 45 153 30 Q158 58 145 77 Q173 49 182 27 Q194 62 177 88 Q212 63 222 82 Q216 120 183 133Z" fill="url(#hair)" stroke="#263552" stroke-width="4"/>
+              <path d="M105 157 Q125 141 147 157 M173 157 Q197 140 216 157" fill="none" stroke="#273552" stroke-width="7" stroke-linecap="round"/>
+              <g class="eyes"><ellipse cx="128" cy="176" rx="17" ry="22" fill="#fff"/><ellipse cx="194" cy="176" rx="17" ry="22" fill="#fff"/><ellipse class="pupil" cx="131" cy="179" rx="9" ry="15" fill="#b77c3d"/><ellipse class="pupil" cx="191" cy="179" rx="9" ry="15" fill="#b77c3d"/><circle cx="134" cy="172" r="4" fill="#fff"/><circle cx="194" cy="172" r="4" fill="#fff"/></g>
+              <path class="mouth" d="M149 211 Q160 220 172 211" fill="none" stroke="#a85d68" stroke-width="4" stroke-linecap="round"/>
+              <path d="M99 194 Q111 203 123 197 M198 197 Q211 203 222 194" fill="none" stroke="#d68d91" stroke-width="7" opacity=".55" stroke-linecap="round"/>
+              <path d="M216 91 L229 72 L242 91 L229 110Z" fill="#e7b96f" stroke="#fff0c7" stroke-width="3"/>
+              <path d="M229 74 L229 107" stroke="#fff2d0" stroke-width="2"/>
+              <path d="M92 219 Q80 249 101 268 Q111 233 115 220 M224 217 Q245 244 223 267 Q209 236 207 220" fill="#596d91"/>
+              <path d="M87 135 Q65 106 80 76" stroke="#91a4c2" stroke-width="8" fill="none" stroke-linecap="round"/>
+            </g>
+            <g class="prop"><path d="M210 292 Q254 272 277 296 L266 365 Q240 378 215 353Z" fill="url(#book)" stroke="#725338" stroke-width="4"/><path d="M220 300 Q241 288 261 300 L252 355 Q235 361 220 347Z" fill="#fff0d2"/><path d="M237 306 L236 345 M225 316 L249 312 M225 328 L248 324" stroke="#ad8a60" stroke-width="2"/></g>
+          </svg>
+          <div class="anchor-line"><span></span><small>FOOT ANCHOR</small></div>
+          <div class="stage-caption"><b id="expressionLabel">自然微笑</b><span id="motionLabel">轻微呼吸 · 待机循环</span></div>
+        </div>
+        <div class="stage-footer"><span>画布 320 × 440 · 透明背景预览</span><span>示意矢量稿 / 非生产素材</span></div>
+      </div>
+      <aside class="controls">
+        <section class="control-group"><h3>01 / 表情</h3><div class="choice-grid" id="expressions">
+          <button class="choice active" data-expression="smile">自然微笑</button><button class="choice" data-expression="calm">平静</button><button class="choice" data-expression="surprise">惊讶</button><button class="choice" data-expression="shy">害羞</button><button class="choice" data-expression="pout">鼓腮</button><button class="choice" data-expression="laugh">闭眼轻笑</button><button class="choice" data-expression="serious">认真</button><button class="choice" data-expression="sad">委屈</button>
+        </div></section>
+        <section class="control-group"><h3>02 / 动作</h3><div class="choice-grid three" id="motions">
+          <button class="choice active" data-motion="idle">待机</button><button class="choice" data-motion="work">工作</button><button class="choice" data-motion="wait">等待</button><button class="choice" data-motion="walk">行走</button><button class="choice" data-motion="read">阅读</button><button class="choice" data-motion="rest">休闲</button>
+        </div></section>
+        <section class="control-group"><h3>03 / 衣装</h3><div class="choice-grid three" id="outfits">
+          <button class="choice active" data-outfit="base">基础装</button><button class="choice" data-outfit="work">工作装</button><button class="choice" data-outfit="casual">休闲装</button>
+        </div></section>
+        <section class="control-group"><h3>04 / 桌宠尺寸</h3><div class="scale-row"><input id="scale" type="range" min="70" max="130" value="100"><output id="scaleValue">100%</output></div><label class="toggle"><input id="safeArea" type="checkbox" checked> 显示安全区与脚底锚点</label><label class="toggle"><input id="reduceMotion" type="checkbox"> 减少动态</label></section>
+      </aside>
+    </section>
+    <footer><span>ART PREVIEW ONLY · 不调用网络、Core、Renderer 或用户数据</span><span>下一步：替换为经评审的原画分层与真实动作帧</span></footer>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>
