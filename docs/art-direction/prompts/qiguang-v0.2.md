@@ -1,6 +1,6 @@
 # 栖光 v0.2：生成输入与修改链
 
-**日期：** 2026-11-24 · **用途：** 原创角色候选概念制作，关联 ART-W02 / ART-W05。
+**日期：** 2026-11-24 · **用途：** 栖光概念图历史生成记录与女性返修输入，关联 ART-W02 / ART-W05。\n\n**定位更正：** v0.2 生成输入曾将栖光描述为中性角色；该设定已被产品决定撤销。历史提示词保留以追溯已生成图稿，不能继续作为有效制作 brief。当前有效性别设定以[栖光女性角色 brief](../official-character.md)为准。
 
 本次由 OpenAI imagegen 按[角色 brief](../official-character.md)生成新图，再以上一步输出为参考修订。前一轮《栖光：星夜陪伴角色设计板》只取得附件记录，原图未载入本次制作；因此本轮不声称已完成与该原图的视觉一致性对照。
 
@@ -77,7 +77,7 @@ Keep the landscape 3:2 canvas and precisely equal 4 x 2 grid. Each cell is portr
 Remove the entire blurred dark backdrop and any halos or stray flecks so there is absolutely nothing surrounding the characters: actual alpha transparency and clean antialiased cutout edges. Do not draw black, gray, white, or checkerboard in the background. Preserve solid opaque interior character colors. No added ground shadows, outlines around a panel, text, or extra elements. Eight identical-layout full-body characters, changing facial expression only, on pristine transparency.
 ```
 
-## 3. 继续制作时沿用的约束
+## 3. v0.3 女性角色返修输入（当前有效）\n\n以下提示词取代 v0.2 中性设定。以现有识别点为延续基础，但必须输出明确的成年女性角色设计（不幼态、不性化），保持原有画风、配色与构图质量。\n\n```text\nRedesign U-AETHERIA's original companion character Qiguang as a clearly female young adult woman. This is NOT a gender-neutral character and must not read as androgynous. Preserve the established identity: short ink-navy hair, the folded-page-shaped hair tuft on her character-left side, the asymmetrical two-layer mist-teal short cape, warm ivory outfit, one vertical amber bookmark clasp on the chest, and a small folding notebook at her waist.\n\nCreate a polished full-body chibi character, front-facing, about 2.75 heads tall, on a truly transparent portrait 3:4 canvas. Give her a recognizably feminine but natural face: softer cheek and jaw contour, expressive feminine eyes, delicate brows, subtle nose and mouth, a gentle confident expression. Use a feminine silhouette and garment tailoring through proportion, neckline, waist shaping and fabric folds; keep it tasteful, practical, modest, and suitable for an all-ages desktop companion. Do not add exaggerated breasts, sexualized posing, revealing clothing, childish proportions, or generic princess styling.\n\nKeep the three signature features highly legible at 186 x 248 CSS pixels: folded-page hair tuft, layered short cape, amber bookmark clasp. Keep the original palette: ink navy #27364B, mist teal #D9E9E5, warm ivory #F4EEDF, amber #E7B86C, blue-gray #546A79. Her character-left cape side remains slightly longer. The notebook stays stowed at her character-left waist.\n\nComplete hair and both feet inside the frame, feet on one baseline, centered with generous transparent margins. No text, labels, logo, watermark, background, checkerboard, floor, detached ornaments, extra characters, or multiple views. Actual alpha transparency, clean antialiased edges.\n```\n\n八表情板必须引用这张新的女性母版，严格保持同一女性脸型、眼型、发束和服装；八格只改变眉眼口与轻微面部状态，不得回到中性/性别模糊设定。\n\n## 4. 继续制作时沿用的约束
 
 后续修图仍以角色自身左右描述：折页发束、略长披肩和收纳簿都在角色左侧，即正面图的观者右侧。八表情排序保持“自然微笑、平静、惊讶、害羞、鼓腮、闭眼轻笑、认真、委屈”，便于现有本地预览器按 4 × 2 格读取。
 
