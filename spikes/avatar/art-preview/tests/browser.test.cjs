@@ -134,36 +134,27 @@ async function importImage(page, { name = "synthetic.png", type = "image/png", w
   }, { name, width, height });
 }
 
-scenario("SVG initialization expression buttons and keyboard selection", async page => {
-  // Reproduce the exact obsolete operation without modifying the rendered character.
-  execution.previousSvgAssignmentError = await page.evaluate(() => {
-    "use strict";
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    try { svg.className = "avatar expression-calm"; }
-    catch (error) { return `${error.name}: ${error.message}`; }
-    return null;
-  });
-  assert.match(execution.previousSvgAssignmentError, /TypeError/);
+scenario("blank stage never displays invented character art; imported sheet drives expression selection", async page => {
   await expectPlaying(page, false);
-  assert.equal(await page.locator("#expressions [data-expression]").count(), 8);
-  const calm = page.locator('[data-expression="calm"]');
-  await calm.press("Enter");
-  assert.equal(await calm.getAttribute("aria-pressed"), "true");
-  assert.match(await page.locator("#avatar").getAttribute("class"), /expression-calm/);
-  assert.match(await page.locator("#expressionLabel").textContent(), /平静/);
-  for (const expression of ["surprise", "shy", "pout", "laugh", "serious", "sad", "smile"]) {
-    const button = page.locator(`[data-expression="${expression}"]`);
+  assert.equal(await page.locator("#actor").isVisible(), false);
+  assert.equal(await page.locator("#emptyPlaceholder").isVisible(), true);
+  assert.equal(await page.locator("#expressionLabel").textContent(), "未载入素材");
+  assert.equal(await page.locator("#expressions button:enabled").count(), 0);
+  assert.equal(await page.locator("#motions button:enabled").count(), 0);
+  assert.equal(await page.locator("#outfitGroup").isVisible(), false);
+  await importImage(page, { width: 480, height: 320 });
+  await page.locator("#layoutSelect").selectOption("sheet-4x2");
+  assert.equal(await page.locator("#emptyPlaceholder").isVisible(), false);
+  assert.equal(await page.locator("#artworkViewport").isVisible(), true);
+  assert.equal(await page.locator("#expressions button:enabled").count(), 8);
+  const expected = ["smile", "calm", "surprise", "shy", "pout", "laugh", "serious", "sad"];
+  for (let index = 0; index < expected.length; index++) {
+    const button = page.locator(`[data-expression="${expected[index]}"]`);
     await button.click();
     assert.equal(await button.getAttribute("aria-pressed"), "true");
-    assert.match(await page.locator("#avatar").getAttribute("class"), new RegExp(`expression-${expression}`));
+    assert.equal(await page.locator("#artworkViewport").getAttribute("data-frame-index"), String(index));
   }
   assert.equal(await page.locator('#expressions [aria-pressed="true"]').count(), 1);
-  for (const button of await page.locator("#outfits [data-outfit]").all()) {
-    const outfit = await button.getAttribute("data-outfit");
-    await button.click();
-    assert.equal(await button.getAttribute("aria-pressed"), "true");
-    assert.match(await page.locator("#avatar").getAttribute("class"), new RegExp(`outfit-${outfit}`));
-  }
   await expectPlaying(page, false);
 });
 
@@ -208,6 +199,8 @@ scenario("CSS scales foot anchor safe area and backgrounds stay consistent", asy
 });
 
 scenario("manual stop persists across controls and a single motion finishes", async page => {
+  await importImage(page, { width: 480, height: 320 });
+  await page.locator("#layoutSelect").selectOption("sheet-4x2");
   await page.locator("#loopMotion").check();
   await page.locator('button[data-motion="walk"]').click();
   await page.locator("#playMotion").click();
@@ -227,6 +220,7 @@ scenario("manual stop persists across controls and a single motion finishes", as
 });
 
 scenario("system reduced motion and visibility preserve an explicit stop", async page => {
+  await importImage(page);
   await page.locator("#loopMotion").check();
   await page.locator("#playMotion").click();
   await expectPlaying(page, true);
@@ -348,7 +342,8 @@ scenario("late image loads cannot overwrite a newer selection or a cleared previ
   await page.locator("#artworkSelect").selectOption("geometry");
   await page.evaluate(() => window.releaseTestImageLoad());
   assert.equal(await page.locator("#artworkSelect").inputValue(), "geometry");
-  assert.equal(await page.locator("#avatar").isVisible(), true);
+  assert.equal(await page.locator("#actor").isVisible(), false);
+  assert.equal(await page.locator("#emptyPlaceholder").isVisible(), true);
   assert.equal(await page.locator("#artworkViewport").isVisible(), false);
   await page.locator("#clearImport").click();
   assert.equal(await page.locator('#artworkSelect option[value="local-import"]').count(), 0);
@@ -373,8 +368,10 @@ scenario("narrow layouts keep full CSS scale locally scrollable and export a rev
   assert.equal(record.canvas.unit, "CSS px");
   assert.equal(record.canvas.macOSWindowAcceptance, false);
   assert.equal(record.playback.playing, false);
-  assert.equal(record.motion.kind, "geometric-demonstration");
+  assert.equal(record.motion.kind, "not-applicable");
   assert.equal(record.source.kind, "geometry");
+  assert.equal(record.expression, null);
+  assert.equal(record.outfit, null);
   assert.deepEqual(record.guides.footAnchor, { x: 0.5, y: 0.92 });
   if (artifactDirectory) await download.saveAs(path.join(artifactDirectory, "narrow-review.json"));
 }, { viewport: { width: 320, height: 812 } });

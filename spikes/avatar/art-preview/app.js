@@ -28,8 +28,8 @@
   };
 
   const geometryAsset = {
-    id: "geometry", kind: "geometry", name: "qiguang-geometry.svg", label: "几何测试稿",
-    status: "非正式原画", layout: "single", naturalWidth: 300, naturalHeight: 400
+    id: "geometry", kind: "geometry", name: "empty-stage", label: "空白检查舞台",
+    status: "未导入角色素材", layout: "single", naturalWidth: 300, naturalHeight: 400
   };
   let currentAsset = geometryAsset;
   let importedAsset = null;
@@ -76,7 +76,7 @@
     $("artworkSelect").replaceChildren(...entries.map((asset) => {
       const option = document.createElement("option");
       option.value = asset.id;
-      option.textContent = asset.kind === "geometry" ? "几何测试稿（非正式原画）" : (asset.kind === "local-import" ? "本地导入 · " : "候选图稿 · ") + asset.label;
+      option.textContent = asset.kind === "geometry" ? "空白检查舞台（不显示角色图）" : (asset.kind === "local-import" ? "本地导入 · " : "候选图稿 · ") + asset.label;
       return option;
     }));
   }
@@ -123,7 +123,7 @@
 
   function render() {
     const geometry = currentAsset.kind === "geometry";
-    const hasExpressions = geometry || currentAsset.layout === "sheet-4x2";
+    const hasExpressions = !geometry && currentAsset.layout === "sheet-4x2";
     const playback = Core.getPlaybackState(state);
     canvas.style.width = 186 * state.scale + "px";
     canvas.style.height = 248 * state.scale + "px";
@@ -133,19 +133,20 @@
     canvas.dataset.playbackReason = playback.reason;
     actor.style.setProperty("--motion-duration", motionDurations[state.motion] + "s");
     actor.style.setProperty("--motion-iterations", state.loop ? "infinite" : "1");
-    actor.hidden = state.assetLoading;
-    avatar.style.display = geometry ? "" : "none";
+    actor.hidden = geometry || state.assetLoading;
+    avatar.style.display = "none";
     artworkViewport.hidden = geometry;
+    $("emptyPlaceholder").hidden = !geometry || state.assetLoading;
     $("assetPlaceholder").hidden = !state.assetLoading;
     $("safetyGuides").hidden = !state.guides;
     $("canvasSize").textContent = 186 * state.scale + " × " + 248 * state.scale + " CSS px";
     $("scaleValue").textContent = state.scale + "×";
-    $("sourceBadge").textContent = geometry ? "几何测试稿" : currentAsset.kind === "local-import" ? "本地候选图稿" : currentAsset.status;
-    $("expressionLabel").textContent = hasExpressions ? LABELS.expression[state.expression] : "固定原图";
-    $("stageMeta").textContent = currentAsset.label + " · " + (geometry ? LABELS.outfit[state.outfit] : currentAsset.layout === "sheet-4x2" ? "4 × 2 表情板" : "单图等比预览");
-    $("motionLabel").textContent = LABELS.motion[state.motion] + " · 几何演出示意";
-    $("expressionHelp").textContent = hasExpressions ? "表情板顺序与按钮一致：从左到右，先上后下。" : "单图仅显示原图；导入 4 × 2 表情板后可切换八种表情。";
-    $("outfitGroup").hidden = !geometry;
+    $("sourceBadge").textContent = geometry ? "未载入素材" : currentAsset.kind === "local-import" ? "本地候选图稿" : currentAsset.status;
+    $("expressionLabel").textContent = geometry ? "未载入素材" : hasExpressions ? LABELS.expression[state.expression] : "固定原图";
+    $("stageMeta").textContent = geometry ? "导入正式素材后开始检查" : currentAsset.label + " · " + (currentAsset.layout === "sheet-4x2" ? "4 × 2 表情板" : "单图等比预览");
+    $("motionLabel").textContent = geometry ? "未载入素材" : LABELS.motion[state.motion] + " · 图片位移演示";
+    $("expressionHelp").textContent = geometry ? "尚未载入角色素材；导入官方表情板后可逐格检查。" : hasExpressions ? "表情板顺序与按钮一致：从左到右，先上后下。" : "单图仅显示原图；导入 4 × 2 表情板后可切换八种表情。";
+    $("outfitGroup").hidden = true;
     $("artworkSelect").value = pendingAsset ? pendingAsset.id : currentAsset.id;
     $("layoutSelect").value = currentAsset.layout;
     $("layoutSelect").disabled = currentAsset.kind !== "local-import" || state.assetLoading;
@@ -153,7 +154,7 @@
     $("importError").textContent = state.error;
     $("importError").hidden = !state.error;
     $("assetNotice").textContent = state.assetLoading ? "正在载入素材…" : geometry
-      ? "几何稿仅检查构图与控件；正式候选图稿请从本地导入。"
+      ? "当前为空白舞台，不显示自制角色；请导入项目正式素材进行检查。"
       : currentAsset.name + " · " + currentAsset.naturalWidth + " × " + currentAsset.naturalHeight + " px · " + currentAsset.status;
 
     const playbackText = {
@@ -166,13 +167,13 @@
     };
     $("playbackStatus").textContent = playbackText[playback.reason];
     $("playMotion").setAttribute("aria-pressed", String(playback.playing));
-    $("playMotion").disabled = playback.playing || state.systemReducedMotion || state.userReducedMotion || state.assetLoading || state.hidden;
+    $("playMotion").disabled = geometry || playback.playing || state.systemReducedMotion || state.userReducedMotion || state.assetLoading || state.hidden;
     $("stopMotion").disabled = !state.playRequested;
     $("systemMotionStatus").textContent = state.systemReducedMotion ? "系统动态偏好：减少动态（优先于播放设置）" : "系统动态偏好：标准";
     $("exportReview").disabled = state.assetLoading;
     setChoices("expression", state.expression, !hasExpressions || state.assetLoading);
-    setChoices("motion", state.motion);
-    setChoices("outfit", state.outfit, !geometry);
+    setChoices("motion", state.motion, geometry);
+    setChoices("outfit", state.outfit, true);
     setChoices("scale", state.scale);
     setChoices("background", state.background);
     renderFace();
@@ -314,9 +315,9 @@
       canvas: { aspectRatio: "3:4", baseCssSize: { width: 186, height: 248 }, cssSize: { width: 186 * state.scale, height: 248 * state.scale }, scale: state.scale, unit: "CSS px", macOSWindowAcceptance: false },
       background: state.background,
       guides: { visible: state.guides, safeArea: { left: .04, top: .04, right: .96, bottom: .96 }, footAnchor: { x: .5, y: .92 } },
-      expression: geometry || currentAsset.layout === "sheet-4x2" ? state.expression : null,
-      motion: { id: state.motion, kind: "geometric-demonstration" },
-      outfit: geometry ? state.outfit : null,
+      expression: !geometry && currentAsset.layout === "sheet-4x2" ? state.expression : null,
+      motion: { id: state.motion, kind: geometry ? "not-applicable" : "css-image-position-demonstration" },
+      outfit: null,
       playback: { requested: state.playRequested, playing: playback.playing, reason: playback.reason, loop: state.loop, visibility: state.hidden ? "hidden" : "visible" },
       reducedMotion: { user: state.userReducedMotion, system: state.systemReducedMotion, effective: state.userReducedMotion || state.systemReducedMotion },
       source: { kind: currentAsset.kind, name: currentAsset.name, label: currentAsset.label, status: currentAsset.status, layout: currentAsset.layout, naturalSize: { width: currentAsset.naturalWidth, height: currentAsset.naturalHeight }, frame: frame ? frame.sourceRect : null, fit: "contain", expressionOrder: currentAsset.layout === "sheet-4x2" ? EXPRESSION_IDS : null }
@@ -324,7 +325,7 @@
     const url = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2) + "\n"], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = "qiguang-review-" + timestamp.replace(/[:.]/g, "-") + ".json";
+    link.download = "avatar-art-review-" + timestamp.replace(/[:.]/g, "-") + ".json";
     document.body.append(link);
     link.click();
     link.remove();
