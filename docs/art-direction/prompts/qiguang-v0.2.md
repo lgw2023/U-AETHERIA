@@ -1,6 +1,8 @@
 # 栖光 v0.2：生成输入与修改链
 
-**日期：** 2026-11-24 · **用途：** 栖光概念图历史生成记录与女性返修输入，关联 ART-W02 / ART-W05。\n\n**定位更正：** v0.2 生成输入曾将栖光描述为中性角色；该设定已被产品决定撤销。历史提示词保留以追溯已生成图稿，不能继续作为有效制作 brief。当前有效性别设定以[栖光女性角色 brief](../official-character.md)为准。
+**日期：** 2026-11-24 · **用途：** 栖光概念图历史生成记录与女性返修输入，关联 ART-W02 / ART-W05。
+
+**定位更正：** v0.2 生成输入曾将栖光描述为中性角色；该设定已被产品决定撤销。历史提示词保留以追溯已生成图稿，不能继续作为有效制作 brief。当前有效性别设定以[栖光女性角色 brief](../official-character.md)为准。
 
 本次由 OpenAI imagegen 按[角色 brief](../official-character.md)生成新图，再以上一步输出为参考修订。前一轮《栖光：星夜陪伴角色设计板》只取得附件记录，原图未载入本次制作；因此本轮不声称已完成与该原图的视觉一致性对照。
 
@@ -77,7 +79,11 @@ Keep the landscape 3:2 canvas and precisely equal 4 x 2 grid. Each cell is portr
 Remove the entire blurred dark backdrop and any halos or stray flecks so there is absolutely nothing surrounding the characters: actual alpha transparency and clean antialiased cutout edges. Do not draw black, gray, white, or checkerboard in the background. Preserve solid opaque interior character colors. No added ground shadows, outlines around a panel, text, or extra elements. Eight identical-layout full-body characters, changing facial expression only, on pristine transparency.
 ```
 
-## 3. v0.3 正式参考图驱动的制作要求（当前有效）\n\n不得再用纯文字 prompt 自行发明栖光外貌。每次生成必须把 Release 中的两张正式 PNG 作为 image references 输入，优先保持原图的脸型、发型、衣装、配色、配饰、比例和气质。提示词只负责要求目标交付（例如 Q 版透明母版、八表情、正侧背），不能重新设计角色。\n\n```text
+## 3. v0.3 正式参考图驱动的制作要求（当前有效）
+
+不得再用纯文字 prompt 自行发明栖光外貌。每次生成必须把 Release 中的两张正式 PNG 作为 image references 输入，优先保持原图的脸型、发型、衣装、配色、配饰、比例和气质。提示词只负责要求目标交付（例如 Q 版透明母版、八表情、正侧背），不能重新设计角色。
+
+```text
 Use the two supplied official U-AETHERIA Qiguang female character design PNGs as the authoritative visual references. Do not invent a new character design, reinterpret the face, change her hairstyle, redesign clothing, alter the color palette, or replace signature accessories. Preserve the exact identity and established female appearance shown in the references.
 
 Create only the requested production view (for example, a transparent chibi full-body master, a matching eight-expression sheet, or a turnaround sheet). Keep the character visually faithful to the references: same female face, hair silhouette, outfit construction, accessories, proportions, palette, and overall art direction. Any simplification for chibi scale must be a faithful adaptation, not a redesign.
@@ -85,9 +91,13 @@ Create only the requested production view (for example, a transparent chibi full
 For expression sheets, change only the facial expression while preserving the same reference-based female face and body design. For motion sheets, show key poses of the same character without changing her identity or costume. If a requested detail is unclear in the references, leave it unchanged or flag it for review rather than inventing a new detail.
 
 Deliver a clean, production-review image with the requested canvas and transparency. No labels, UI, watermark, extra characters, unrelated props, or decorative redesign.
-```\n\n八表情板必须引用用户提供的正式女性设计 PNG 作为 reference image；八格只改变表情，不改变角色脸型、发型、服装、配色或配饰。\n\n## 4. 继续制作时沿用的约束
+```
 
-后续修图仍以角色自身左右描述：折页发束、略长披肩和收纳簿都在角色左侧，即正面图的观者右侧。八表情排序保持“自然微笑、平静、惊讶、害羞、鼓腮、闭眼轻笑、认真、委屈”，便于现有本地预览器按 4 × 2 格读取。
+八表情板必须引用用户提供的正式女性设计 PNG 作为 reference image；八格只改变表情，不改变角色脸型、发型、服装、配色或配饰。
+
+## 4. 继续制作时沿用的约束
+
+正式参考图中的角色左右侧和局部位置必须以原图为准。v0.2 历史稿曾将折页发束、略长披肩和收纳簿描述为角色左侧；该描述未经对照两张正式 PNG，不得直接沿用到新稿。新稿先核对原图的方向和构图。八表情排序保持“自然微笑、平静、惊讶、害羞、鼓腮、闭眼轻笑、认真、委屈”，便于现有本地预览器按 4 × 2 格读取。
 
 下一次优先统一单图与表情板的角色尺度及脚底位置、区分平静与认真、核对透明边缘，然后补正侧背和分层。生成图不是分层源稿、绑定模型或完成的动画片段；生产交接仍沿用[Live2D 制作交接](../live2d-production.md)。
 
