@@ -1,0 +1,76 @@
+{
+  "testedCommit": "9427a9eff8eb3a5f81f5747bf605e893b52f7753",
+  "workflowRunUrl": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45384857962",
+  "artifactId": 14915961189,
+  "artifactSha256": "93ed2b003e730cbad919e82f487aabed578224ac0ba4eb571319c5e3a47e2028",
+  "execution": {
+    "startedAt": "2026-11-24T11:31:23.717Z",
+    "node": "v22.23.5",
+    "playwright": "1.62.1",
+    "platform": "linux",
+    "pageProtocol": "file:",
+    "scope": "Standalone review tool; not macOS, iPhone, Live2D, or production artwork acceptance.",
+    "checks": [
+      {
+        "name": "SVG initialization expression buttons and keyboard selection",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "svg-initialization-expression-buttons-and-keyboard-selection.png"
+      },
+      {
+        "name": "CSS scales foot anchor safe area and backgrounds stay consistent",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "css-scales-foot-anchor-safe-area-and-backgrounds-stay-consistent.png"
+      },
+      {
+        "name": "manual stop persists across controls and a single motion finishes",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "manual-stop-persists-across-controls-and-a-single-motion-finishes.png"
+      },
+      {
+        "name": "system reduced motion and visibility preserve an explicit stop",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "system-reduced-motion-and-visibility-preserve-an-explicit-stop.png"
+      },
+      {
+        "name": "PNG JPEG and WebP decode locally and single artwork keeps its aspect",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "png-jpeg-and-webp-decode-locally-and-single-artwork-keeps-its-aspect.png"
+      },
+      {
+        "name": "4 by 2 sheets crop every expression and invalid imports preserve the previous image",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "4-by-2-sheets-crop-every-expression-and-invalid-imports-preserve-the-previous-image.png"
+      },
+      {
+        "name": "late image loads cannot overwrite a newer selection or a cleared preview",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "late-image-loads-cannot-overwrite-a-newer-selection-or-a-cleared-preview.png"
+      },
+      {
+        "name": "narrow layouts keep full CSS scale locally scrollable and export a review record",
+        "status": "passed",
+        "pageErrors": [],
+        "externalRequests": [],
+        "screenshot": "narrow-layouts-keep-full-css-scale-locally-scrollable-and-export-a-review-record.png"
+      }
+    ],
+    "chromium": "151.0.7922.34",
+    "previousSvgAssignmentError": "TypeError: Cannot set property className of #<SVGElement> which has only a getter",
+    "visibilityCoverage": "Synthetic visibilitychange with document.hidden; OS lifecycle not measured.",
+    "finishedAt": "2026-11-24T11:31:32.723Z"
+  }
+}
