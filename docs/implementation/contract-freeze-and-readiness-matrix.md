@@ -126,7 +126,7 @@ MOD-13、MOD-16、MOD-18 的本机窗口、独立表现进程和 Core 回执已�
 | Contract | Current state | Freeze blocker |
 |---|---|---|
 | PER-002 product scope | Design baseline merged / In Review | Founder 批准目标模式、单帧范围、外发/保存用途 |
-| ScreenCaptureKit | Proposed / Inconclusive；本机验证自有合成窗单帧 | 已取得真实取消/选择回调。本机签名 TCC 授予、撤权和重启验证归属 Host。纯内存 RGBA 与 hold 门槛回归通过。唯一跨应用单帧的像素校验失败，待隔离账户复测。显示器模式关闭 |
+| ScreenCaptureKit | Proposed / Inconclusive；本机验证自有合成窗单帧 | 已取得真实取消/选择回调。本机签名 TCC 授予、撤权和重启验证归属 Host。纯内存 RGBA 与 hold 门槛回归通过。首次跨应用单帧和获准的 Helper 单帧复测均未通过严格像素校验。复测尺寸一致，64,000 个位置全部偏差至少 17，来源未明。显示器模式关闭 |
 | Permission taxonomy | Proposed | OD-007 / OD-027 的用途、recipient、TTL 与撤权语义 |
 | Vision Provider | Unconfigured；纯本机合成 PNG mock 已有清理回执。DSH 图像路径产生持久附件 | OD-031：独立易失路由和真实 endpoint、model、region、terms |
 | Capture IPC / Event | Candidate only；签名 XPC 双向要求和合成短期句柄已实测 | OD-023 / OD-024：schema、身份、payload transport、幂等和取消 |

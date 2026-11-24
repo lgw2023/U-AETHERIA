@@ -2,7 +2,7 @@
 
 2026-11-24，基线 `1dd01dfbc7b5b2185fd7b31609d450b4edf419b4`。[Issue #40](https://github.com/lgw2023/U-AETHERIA/issues/40) · [第一轮 A–D](m23-screen-understanding-spike-2026-11-24.md) · [原始证据](../../spikes/screen-understanding/evidence-round2-2026-11-24.json)
 
-本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。17:30 取得真实取消回调。随后取得真实选择和 TCC 授予、重启及撤权回执。唯一单帧的像素校验失败，跨应用像素隔离仍为 **Inconclusive**。真实电源睡眠、账户切换和签名进程强杀另有合成缓冲清理回执。
+本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。17:30 取得真实取消回调。随后取得真实选择和 TCC 授予、重启及撤权回执。首次单帧的像素校验失败，跨应用像素隔离仍为 **Inconclusive**。真实电源睡眠、账户切换和签名进程强杀另有合成缓冲清理回执。
 
 ## 系统 Picker 和单窗像素
 
@@ -15,7 +15,7 @@
 | 真实取消 | Helper 在隔离账户展示系统 Picker。操作者按 Esc 后收到 `didCancelFor`（nil stream）并结束为 `picker_cancelled`。采集调用、产物、图片 FD 和文件均为零，观察者解绑且代次终止。 |
 | 真实选择及实际回调 filter | 操作者选中蓝绿窗后，Helper 收到 `didUpdateWith`。stream 为 nil，filter 为窗口型，窗口数 1、显示器数 0，目标匹配。 |
 | 系统授予、撤权与重启后的预检 | 隔离账户授权后，重启的 Host 和 Helper 预检均为 true。撤权后新进程均为 false。TCC 在 Helper 请求和预检中把 Host 记为授权主体。 |
-| 真实 Picker filter 的跨应用像素隔离 | Inconclusive。唯一一次采集返回 320 × 200，确切蓝色 3,200、绿色 6,890、其他 53,910。夹具期望蓝、绿各 32,000。台架因 `unexpected_pixels` 丢弃图像并清零 RGBA，哈希和产物均未生成。 |
+| 真实 Picker filter 的跨应用像素隔离 | Inconclusive。首次采集返回 320 × 200，确切蓝色 3,200、绿色 6,890、其他 53,910。夹具期望蓝、绿各 32,000。台架因 `unexpected_pixels` 丢弃图像并清零 RGBA，哈希和产物均未生成。 |
 | 显示器、全桌面、区域、后台或连续流 | 本轮关闭 |
 
 ### 两轮像素校验口径
@@ -110,9 +110,23 @@ logs=$(mktemp -d)
 
 以 JSONL 终态判断结果。`open` 退出零表示 LaunchServices 命令成功。复查 PID、签名和系统日志时只保留测试标识与状态，签名证书 CN 需要脱敏。共享原始证据不包含截图、窗口标题、账号名或系统设置截图。
 
+## 隔离账户 Helper 单帧复测结果
+
+2026-11-24 19:49（上海时间），使用 `53dd517` 的 Apple Development 签名构建。隔离账户两端预检从未授权变为已授权，Helper 核对蓝绿夹具身份后展示系统 Picker。选择回调为窗口型 filter，nil stream、目标匹配、一个窗口、零显示器。原始 filter 只触发一次 `captureImage_called`。[完整元数据回执](../../spikes/screen-understanding/evidence-helper-retest-2026-11-24.jsonl)
+
+| 观测项 | 实测 |
+|---|---|
+| 尺寸 | 夹具 320 × 200 点，backing scale 1，backing 为 320 × 200 像素。filter 的 320 × 200 点乘以 pointPixelScale 1，等于请求尺寸和返回图像尺寸。 |
+| 格式与颜色 | 源为 RGB、每分量 8 位、每像素 32 位、行宽 1280，来源颜色空间归入 `other`。转成 sRGB RGBA 后，64,000 个像素全部不透明。严格蓝、严格绿及纯红诱饵计数均为 0。每个位置相对预期颜色的最大 RGB 通道偏差都在 17–255 档。 |
+| 终态与清理 | `unexpected_pixels`、`captured_unvalidated`。RGBA 缓冲已释放，无摘要、无持有事件，剩余持有帧、产物、图像文件和图像 FD 均为 0。Picker、观察者与代次均已关闭。 |
+
+19:49:54–55，采集结束后的第一组 Host 和 Helper 新进程预检仍为 `true`，测试脚本在撤权检查处退出 1。19:51:47，系统 TCC 将同一测试 Host 的屏幕录制权限更新为 `Denied (System Set)`，操作者随后确认已完成撤权核对。已归档的两端预检均早于这条系统记录，回执末行只保留 TCC 的时间、主体、服务和结果。
+
+这次记录的源、请求和返回尺寸一致，且没有透明像素。有限分箱无法识别返回的内容，也无法断定颜色空间或窗口合成是根因。严格像素校验失败，单窗口像素隔离仍为 Inconclusive。本次授权已用尽，未重试。PR 保持 Draft，其他桌宠功能可独立推进。
+
 ## 下一次获准的隔离账户单帧复测
 
-既有唯一一帧预算已经使用。以下命令仅供下一次明确授权后执行。用本提交的 capture 构建，将签名的三个 app 放在隔离账户可读的同一 `apps/` 目录，将本版 `run.sh` 与 `apps/` 并排放置。进入含这两项的目录，在隔离账户的前台图形会话中运行。上次测试结束时权限已撤回。若预检未通过，停在授权步骤，按前节处理隔离账户中归属 Host 的权限并重启测试进程。点击 Picker 时只选蓝绿夹具。
+以下为本次复测使用的规程。此次单帧授权已经使用，后续采集须另获授权。用本提交的 capture 构建，将签名的三个 app 放在隔离账户可读的同一 `apps/` 目录，将本版 `run.sh` 与 `apps/` 并排放置。进入含这两项的目录，在隔离账户的前台图形会话中运行。上次测试结束时权限已撤回。若预检未通过，停在授权步骤，按前节处理隔离账户中归属 Host 的权限并重启测试进程。点击 Picker 时只选蓝绿夹具。
 
 ```sh
 (
@@ -145,6 +159,6 @@ logs=$(mktemp -d)
 - [OD-023](open-decisions.md#od-023) 与 [OD-024](open-decisions.md#od-024) 仍待决定传输、IPC schema、scope、版本和取消语义。
 - [OD-027](open-decisions.md#od-027) 与 [OD-034](open-decisions.md#od-034) 仍待决定 TTL、清理、崩溃与诊断保留。[OD-031](open-decisions.md#od-031) 仍待决定执行端、模型、区域、条款和生命周期。
 
-这个台架只回答桌宠是否拿到了用户选定窗口的内容。建议让其他桌宠功能继续开发，把下次获准的一帧用于定位尺寸或颜色差异；逐像素一致只作为这份固定夹具的隔离判据。后续是否增加屏幕理解投入，取决于能否演示用户选一个窗口后，桌宠能针对其中的文章、报错或表格给出有用回应，并在取消、撤权或切换账户后终止旧任务。这个端到端体验尚未交付。[PER-002 产品规格](../product/feature-specifications/PER-002-screen-understanding.md)
+这个台架只回答桌宠是否拿到了用户选定窗口的内容。逐像素一致只作为这份固定夹具的隔离判据。后续是否增加屏幕理解投入，取决于能否演示用户选一个窗口后，桌宠能针对其中的文章、报错或表格给出有用回应，并在取消、撤权或切换账户后终止旧任务。这个端到端体验尚未交付。[PER-002 产品规格](../product/feature-specifications/PER-002-screen-understanding.md)
 
 真实帧在采集中、已验证并持有时、处理后至回写前的生命周期仍为 Inconclusive。生产 Core 强杀、重启后旧资源失效另列为 Inconclusive，依赖实际集成。PR 保持 Draft，待真实单窗口像素隔离通过再评审。[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned) · [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)
