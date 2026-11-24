@@ -5,7 +5,7 @@ import json
 import logging
 from pathlib import PurePosixPath
 
-from assets import member
+from assets import Invalid, member
 from portraits import PACK
 
 INDEX = "来源与授权/精选素材清单.json"
@@ -33,6 +33,9 @@ def read_workshop(name, root=PACK):
             raw = stream.read()
     except FileNotFoundError:
         return {}, {}
+    except (Invalid, OSError) as exc:
+        logging.warning("Workshop inventory is unavailable: %s", exc)
+        return {}, {}
     if sha256(raw).hexdigest() != INDEX_HASH:
         logging.warning("Workshop inventory digest mismatch, using the base portrait")
         return {}, {}
@@ -47,6 +50,9 @@ def read_workshop(name, root=PACK):
             with member(root, record["path"]) as stream:
                 data = stream.read()
         except FileNotFoundError:
+            continue
+        except (Invalid, OSError) as exc:
+            logging.warning("Ignoring unsafe workshop asset %s: %s", record["path"], exc)
             continue
         if sha256(data).hexdigest() != record["sha256"]:
             logging.warning("Ignoring workshop asset with mismatched digest: %s", record["path"])
