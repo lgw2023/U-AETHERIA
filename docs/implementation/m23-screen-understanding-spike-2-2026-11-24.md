@@ -80,7 +80,9 @@ Host 一次性句柄的合成生命周期测试分别在传输前、接收端刚
 
 本轮没有 DSH 图像调用、Files API 请求、Provider 请求、`provider_processing` grant 或 SQLite、Memory、Event Bus 写入路径。第一轮 [Spike D](m23-screen-understanding-spike-2026-11-24.md#spike-d--锁定版-dsh-图像输入) 的持久附件结果继续约束生产设计。
 
-## 在本机隔离账户复现
+## 历史实验环境与操作记录
+
+以下步骤保留用于解释已经取得的回执。本次人工实验已结束。日常开发与回归在当前登录账户中使用合成输入和可控事件。
 
 管理员在「系统设置 → 用户与群组」添加标准测试用户。在测试桌面只运行合成夹具、测试 App 及操作测试所需的系统 UI；保留主用户现有授权。在持有 Apple Development 签名私钥的构建会话生成并核实签名，再把产物与 `run.sh` 放到隔离账户可读的目录。[Apple 添加本机用户](https://support.apple.com/en-gb/guide/mac-help/mchl3e281fc9/26/mac/26)
 
@@ -124,7 +126,7 @@ logs=$(mktemp -d)
 
 这次记录的源、请求和返回尺寸一致，且没有透明像素。有限分箱无法识别返回的内容，也无法断定颜色空间或窗口合成是根因。严格像素校验失败，单窗口像素隔离仍为 Inconclusive。本次授权已用尽，未重试。PR 保持 Draft，其他桌宠功能可独立推进。
 
-## 下一次获准的隔离账户单帧复测
+## 19:49 单帧复测所用命令（历史记录）
 
 以下为本次复测使用的规程。此次单帧授权已经使用，后续采集须另获授权。用本提交的 capture 构建，将签名的三个 app 放在隔离账户可读的同一 `apps/` 目录，将本版 `run.sh` 与 `apps/` 并排放置。进入含这两项的目录，在隔离账户的前台图形会话中运行。上次测试结束时权限已撤回。若预检未通过，停在授权步骤，按前节处理隔离账户中归属 Host 的权限并重启测试进程。点击 Picker 时只选蓝绿夹具。
 
@@ -159,6 +161,6 @@ logs=$(mktemp -d)
 - [OD-023](open-decisions.md#od-023) 与 [OD-024](open-decisions.md#od-024) 仍待决定传输、IPC schema、scope、版本和取消语义。
 - [OD-027](open-decisions.md#od-027) 与 [OD-034](open-decisions.md#od-034) 仍待决定 TTL、清理、崩溃与诊断保留。[OD-031](open-decisions.md#od-031) 仍待决定执行端、模型、区域、条款和生命周期。
 
-这个台架只回答桌宠是否拿到了用户选定窗口的内容。逐像素一致只作为这份固定夹具的隔离判据。后续是否增加屏幕理解投入，取决于能否演示用户选一个窗口后，桌宠能针对其中的文章、报错或表格给出有用回应，并在取消、撤权或切换账户后终止旧任务。这个端到端体验尚未交付。[PER-002 产品规格](../product/feature-specifications/PER-002-screen-understanding.md)
+这个台架只回答桌宠是否拿到了用户选定窗口的内容。逐像素一致只作为这份固定夹具的隔离判据。后续是否增加屏幕理解投入，取决于能否演示用户选一个窗口后，桌宠能针对其中的文章、报错或表格给出有用回应，并在用户取消或撤权后终止旧任务。会话失效可以用注入事件覆盖，人工切换 macOS 用户不列入本轮产品验收。这个端到端体验尚未交付。[PER-002 产品规格](../product/feature-specifications/PER-002-screen-understanding.md)
 
 真实帧在采集中、已验证并持有时、处理后至回写前的生命周期仍为 Inconclusive。生产 Core 强杀、重启后旧资源失效另列为 Inconclusive，依赖实际集成。PR 保持 Draft，待真实单窗口像素隔离通过再评审。[验收矩阵](acceptance-matrix.md#m23-screen-understanding生产验收-planned) · [Readiness Matrix](contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)
