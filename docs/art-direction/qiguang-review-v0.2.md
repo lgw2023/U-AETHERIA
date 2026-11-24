@@ -2,9 +2,20 @@
 
 **日期：** 2026-11-24 · **关联：** ART-W02 / ART-W05 / ART-W08、AVA-001 / MOD-13。
 
-本记录忠实保留 v0.2 的实际产出：一张中性全身 Q 版和一张 4 × 2 八表情板。**该版现已被产品确认的女性角色定位 supersede，不再作为栖光最终性别/造型基准。** 文件和生成过程仍保留供审计与参考；下一轮需按[女性角色 brief](official-character.md)重制女性 Q 版母版与八表情。
+本记录忠实保留 v0.2 的实际产出：一张中性全身 Q 版和一张 4 × 2 八表情板。**该版现已被产品确认的女性角色定位 supersede，不再作为栖光最终性别/造型基准。** 文件和生成过程仍保留供审计与参考；后续正式制作必须以[女性角色 brief](official-character.md)列出的两张 Release PNG 为 image references，重新制作女性 Q 版母版与八表情。
 
-## 1. v0.2 历史样张与正式参考\n\nv0.2 两张图是助手此前生成的中性历史稿，不是用户正式提供的栖光设计图。它们现已被用户提供的两张正式女性角色 PNG 取代，不得用于定义正式角色外貌。正式参考为[栖光女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)：\n\n| 正式原图 | Release 文件 | 大小 | 用途 |\n|---|---|---:|---|\n| 女性陪伴角色设计规格海报-1 | `qiguang-female-companion-design-specification-01.png` | 2,624,129 bytes | 栖光正式造型、设定、风格和识别特征基准 |\n| 栖光角色设定与项目更新板-2 | `qiguang-character-design-and-project-update-02.png` | 2,810,855 bytes | 栖光设定补充、形态/动作/项目优先级参考 |\n\nRelease 草稿仍未发布；后续制作应直接从该 Release 下载原图作为 reference image，不要以本记录中的中性样张替代。\n\n## 1.1 v0.2 历史样张记录
+## 1. v0.2 历史样张与正式参考
+
+v0.2 两张图是助手此前生成的中性历史稿，不是用户正式提供的栖光设计图。它们现已被用户提供的两张正式女性角色 PNG 取代，不得用于定义正式角色外貌。正式参考为[栖光女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)：
+
+| 正式原图 | Release 文件 | 大小 | 用途 |
+|---|---|---:|---|
+| 女性陪伴角色设计规格海报-1 | `qiguang-female-companion-design-specification-01.png` | 2,624,129 bytes | 栖光正式造型、设定、风格和识别特征基准 |
+| 栖光角色设定与项目更新板-2 | `qiguang-character-design-and-project-update-02.png` | 2,810,855 bytes | 栖光设定补充、形态/动作/项目优先级参考 |
+
+Release 草稿仍未发布；后续制作应直接从该 Release 下载原图作为 reference image，不要以本记录中的中性样张替代。
+
+## 1.1 v0.2 历史样张记录
 
 图稿作为本次会话的生成图片单独交付；下表的 ID 是制作记录标识，不是仓库内图片路径。公共源码只保存本页、创作输入和检查工具，不包含图像字节或编码后的图片。
 
