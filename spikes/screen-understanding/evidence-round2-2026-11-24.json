@@ -289,9 +289,36 @@
       "host": false,
       "helper": false
     },
-    "permission_prompt_opened": false,
+    "permission_prompt_opened": true,
     "responsible_identity": null,
-    "user_denial": null,
+    "user_denial": {
+      "recorded_at": "2026-11-24T17:36:20+08:00",
+      "requesting_bundle": "org.uaetheria.spike.picker-host.capture",
+      "requesting_pid": 51109,
+      "responsible_bundle": "org.uaetheria.spike.picker-host",
+      "responsible_pid": 51108,
+      "tcc_subject": "org.uaetheria.spike.picker-host",
+      "operator_action": "reported clicking Deny on the system prompt",
+      "platform_receipt": {
+        "outcome": "request_not_granted",
+        "screen_recording": false,
+        "request_returned": false,
+        "unix_time": 1795512980.356639
+      },
+      "tcc_request_record": {
+        "message_id": "51109.2",
+        "service": "kTCCServiceScreenCapture",
+        "preflight": false,
+        "raw_auth_value": 0,
+        "raw_auth_reason": 5,
+        "timing": "Synchronous result of launching the request. Operator separately reported declining the prompt."
+      },
+      "tested_build": {
+        "host_cdhash": "1bb36b20493014b73bd39455c24c4557374bd685",
+        "helper_cdhash": "63cec0c4248a69fb5f7cbb8bbdfba102f9928185",
+        "same_designated_requirements_as_cancel_build": true
+      }
+    },
     "grant": null,
     "restart": null,
     "revocation": null,

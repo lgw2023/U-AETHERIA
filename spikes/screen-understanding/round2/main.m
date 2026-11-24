@@ -21,6 +21,22 @@ NSDictionary *processIdentity(void) {
              @"filter_secure_coding": @([SCContentFilter conformsToProtocol:@protocol(NSSecureCoding)])};
 }
 
+static NSDictionary *screenRecordingState(NSString *mode) {
+    BOOL preflight = CGPreflightScreenCaptureAccess();
+    NSMutableDictionary *row = [processIdentity() mutableCopy];
+    row[@"outcome"] = @"preflight";
+    row[@"screen_recording"] = @(preflight);
+    if ([mode isEqualToString:@"request"]) {
+        BOOL granted = preflight || CGRequestScreenCaptureAccess();
+        row[@"request_returned"] = @(granted);
+        if (preflight)
+            row[@"outcome"] = @"already_authorized";
+        else
+            row[@"outcome"] = granted ? @"restart_required" : @"request_not_granted";
+    }
+    return row;
+}
+
 // A deterministic 2 × 2 RGBA PNG. Capture bytes never enter this protocol.
 static const uint8_t png[] = {
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
@@ -103,15 +119,7 @@ static void acceptPeer(xpc_connection_t peer) {
             return;
         }
         if ([mode isEqualToString:@"request"] || [mode isEqualToString:@"preflight"]) {
-            NSMutableDictionary *row = [processIdentity() mutableCopy];
-            row[@"outcome"] = @"preflight";
-            BOOL preflight = CGPreflightScreenCaptureAccess();
-            row[@"screen_recording"] = @(preflight);
-            if ([mode isEqualToString:@"request"]) {
-                row[@"request_returned"] = @(preflight || CGRequestScreenCaptureAccess());
-                row[@"outcome"] = preflight ? @"already_authorized" : @"restart_required";
-            }
-            reply(client, request, row);
+            reply(client, request, screenRecordingState(mode));
             return;
         }
         if (activePicker || pickerStarted ||
@@ -270,14 +278,9 @@ static unsigned int number(NSString *value, unsigned int limit) {
             [self send:mode uid:uid pid:0 window:0];
             return;
         }
-        BOOL preflight = CGPreflightScreenCaptureAccess();
-        NSMutableDictionary *row = [@{@"outcome": @"preflight", @"screen_recording": @(preflight)} mutableCopy];
-        if ([mode isEqualToString:@"request"]) {
-            row[@"request_returned"] = @(preflight || CGRequestScreenCaptureAccess());
-            row[@"outcome"] = preflight ? @"already_authorized" : @"restart_required";
-            if (!preflight)
-                showRestartRequired();
-        }
+        NSDictionary *row = screenRecordingState(mode);
+        if ([row[@"outcome"] isEqualToString:@"restart_required"])
+            showRestartRequired();
         [self finish:row];
         return;
     }

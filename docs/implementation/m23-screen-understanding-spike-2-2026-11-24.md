@@ -14,7 +14,7 @@
 |---|---|
 | 真实取消 | Helper 在隔离账户展示系统 Picker。操作者按 Esc 后收到 `didCancelFor`（nil stream）并结束为 `picker_cancelled`。采集调用、产物、图片 FD 和文件均为零，观察者解绑且代次终止。 |
 | 真实选择、目标身份与实际回调 filter | Inconclusive，等待蓝绿窗口的系统选取及回调 |
-| 系统授予、撤权、重启后的预检和捕获 | Inconclusive，授权前预检的系统归属为 Host，授予与撤权流程待实测 |
+| 系统授予、撤权、重启后的预检和捕获 | Inconclusive，授权前预检的系统归属为 Host，拒绝已取证，授予与撤权流程待实测 |
 | 真实 Picker filter 的跨应用像素隔离 | Inconclusive，待采集后核对实际计数及哈希 |
 | 显示器、全桌面、区域、后台或连续流 | 本轮关闭 |
 
@@ -31,7 +31,7 @@ Host 为 `org.uaetheria.spike.picker-host`，嵌入的 XPC Service 为 `org.uaet
 | 双向匹配 | 带两端 designated requirement 的连接传递 74 字节合成 PNG，两端本机 mock 得到相同 SHA-256 |
 | Host 对服务端要求不匹配 | Host 收到 `peer_code_signing_requirement`，系统日志确认拒绝 |
 | Helper 对客户端要求不匹配 | 同 Team 的另一签名 Bundle ID 发起请求，连接中断，Helper 的系统日志确认因 signing requirement 拒绝，mock 未返回 |
-| TCC 责任主体 | 16:48 在隔离账户中，Host 与 Helper 的 `CGPreflightScreenCaptureAccess` 均返回 `false`。两次 ScreenCapture 预检的 TCC subject 均是 Host。Helper 发起的预检同时记录 Host 为 `responsible`。系统设置中实际的授权条目及授权、撤权和重启闭环仍为 Inconclusive |
+| TCC 责任主体 | 16:48 在隔离账户中，Host 与 Helper 的 `CGPreflightScreenCaptureAccess` 均返回 `false`。两次 ScreenCapture 预检的 TCC subject 均是 Host。Helper 发起的预检同时记录 Host 为 `responsible`。17:36 Helper 发起真正的 `CGRequestScreenCaptureAccess`，TCC 在非 preflight 请求中再次记录 Host 为 subject 和 responsible。同步系统请求未获授权，操作者随后报告在系统弹窗点了拒绝。系统设置的实际授权条目及授予、撤权和重启闭环仍为 Inconclusive |
 
 两端都观测到 `SCContentFilter` 在本机运行时报出 `NSSecureCoding` conformance。其公开类接口未描述 Picker 权限随 filter 跨进程传递的契约。优先验证 Helper 在当前用户会话直接展示 Picker 和消费同进程回调，Host 的同进程路径保留作对照。若 Helper 无法展示 Picker 或完成授权闭环，记录具体系统失败和归属，再评审 Host 持有 Picker filter 与单帧的路径。[Apple XPC Service](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingXPCServices.html)
 
