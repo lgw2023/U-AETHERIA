@@ -11,7 +11,7 @@ M2.3 首期只支持一次性单帧；禁止持续 SCStream、录制、后台周
 
 ## 2. System selection and TCC
 
-使用 ScreenCaptureKit 系统 picker。只允许明确批准的 window/display picker modes；将用户排除的 Bundle ID / Window ID 和 U-AETHERIA 自身窗口加入 picker exclusions，并在回调后再次检查目标。注意 picker exclusions 只限制用户可选的 picker 项；显示器采集还必须通过 SCContentFilter(display:excludingApplications:exceptingWindows:) 排除敏感应用窗口。OS Screen Recording/TCC 状态与产品 local_capture grant 分开显示。不要在启动时请求 TCC；仅在用户启动一次屏幕理解时检查/请求。
+使用 ScreenCaptureKit 系统 picker。只允许明确批准的 window/display picker modes；将用户排除的 Bundle ID / Window ID 和 U-AETHERIA 自身窗口加入 picker exclusions，设置 allowsChangingSelectedContent=false、showsMicrophoneControl=false、showsCameraControl=false，并在回调后再次检查目标。picker exclusions 只限制用户可选的 picker 项；显示器采集还必须通过 SCContentFilter(display:excludingApplications:exceptingWindows:) 排除敏感应用窗口。OS Screen Recording/TCC 状态与产品 local_capture grant 分开显示。不要在启动时请求 TCC；仅在用户启动一次屏幕理解时检查/请求。
 
 ## 3. Target and sensitivity
 
@@ -41,7 +41,7 @@ capturesAudio=false、captureMicrophone=false；不启用摄像头/麦克风 pic
 - [SCContentFilter excludingApplications](https://developer.apple.com/documentation/screencapturekit/sccontentfilter/init%28display%3Aexcludingapplications%3Aexceptingwindows%3A%29)：显示器输出中的应用窗口排除。
 - [SCScreenshotManager.captureImage](https://developer.apple.com/documentation/screencapturekit/scscreenshotmanager/captureimage%28contentfilter%3Aconfiguration%3Acompletionhandler%3A%29)：单帧图像 API。
 
-Picker filter 与单帧 screenshot API 的组合方式仍需 M2.3 Spike 实测；不得为了接入 picker 而默认启动持续录屏。
+picker 的 present() / didUpdateWith 回调、stream=nil 时的 SCContentFilter，以及 SCScreenshotManager.captureImage(contentFilter:configuration:) 单帧路径仍需 M2.3 Spike 实测；不得为了接入 picker 而默认启动持续 SCStream 或 SCRecordingOutput。
 
 ## 9. Failures and observability
 
