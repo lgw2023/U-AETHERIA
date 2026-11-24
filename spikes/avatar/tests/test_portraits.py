@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from assets import Invalid
 from portraits import DEFAULT, PORTRAITS, read_portrait
 
 
@@ -27,5 +26,14 @@ class Portraits(unittest.TestCase):
                     (root / name).write_bytes(data)
                     self.assertEqual(read_portrait("fixture", root), (data, mime))
                     (root / name).write_bytes(b"changed")
-                    with self.assertRaises(Invalid):
-                        read_portrait("fixture", root)
+                    self.assertIsNone(read_portrait("fixture", root))
+
+    def test_unsafe_local_member_degrades_to_missing(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "target.png"
+            target.write_bytes(b"synthetic fixture")
+            (root / "portrait.png").symlink_to(target)
+            digest = hashlib.sha256(b"synthetic fixture").hexdigest()
+            with patch.dict(PORTRAITS, {"fixture": ("portrait.png", digest)}):
+                self.assertIsNone(read_portrait("fixture", root))
