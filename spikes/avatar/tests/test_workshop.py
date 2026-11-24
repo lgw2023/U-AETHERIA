@@ -14,7 +14,7 @@ class Workshop(unittest.TestCase):
         self.assertEqual(clips["向左行走"], clips["向右行走"])
         self.assertEqual(clips["向下行走"][0][1::2], ("01_站立待机",) * 2)
         self.assertEqual(clips["向右行走"][1], (150,) * 8)
-        self.assertEqual(clips["休闲"][1][-1], 3390)
+        self.assertEqual(clips["休闲"][1], (370, 360, 360, 3420))\n        self.assertEqual(sum(clips["休闲"][1]), 4510)
         self.assertEqual(clips["等待确认"][1], (0,))
 
     def test_partial_pack_integrity_and_character_scope(self):
