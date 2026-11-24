@@ -199,7 +199,8 @@ scenario("CSS scales foot anchor safe area and backgrounds stay consistent", asy
 });
 
 scenario("manual stop persists across controls and a single motion finishes", async page => {
-  await importImage(page);
+  await importImage(page, { width: 480, height: 320 });
+  await page.locator("#layoutSelect").selectOption("sheet-4x2");
   await page.locator("#loopMotion").check();
   await page.locator('button[data-motion="walk"]').click();
   await page.locator("#playMotion").click();

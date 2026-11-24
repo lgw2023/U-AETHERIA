@@ -315,7 +315,7 @@
       canvas: { aspectRatio: "3:4", baseCssSize: { width: 186, height: 248 }, cssSize: { width: 186 * state.scale, height: 248 * state.scale }, scale: state.scale, unit: "CSS px", macOSWindowAcceptance: false },
       background: state.background,
       guides: { visible: state.guides, safeArea: { left: .04, top: .04, right: .96, bottom: .96 }, footAnchor: { x: .5, y: .92 } },
-      expression: !geometry && currentAsset.layout === "sheet-4x2" ? state.expression : null,
+      expression: geometry || currentAsset.layout === "sheet-4x2" ? state.expression : null,
       motion: { id: state.motion, kind: geometry ? "not-applicable" : "css-image-position-demonstration" },
       outfit: null,
       playback: { requested: state.playRequested, playing: playback.playing, reason: playback.reason, loop: state.loop, visibility: state.hidden ? "hidden" : "visible" },
