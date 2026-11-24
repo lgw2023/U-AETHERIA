@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from workshop import CLIPS, INDEX, read_workshop
+from workshop import CLIPS, IDLE, INDEX, read_workshop
 
 
 class Workshop(unittest.TestCase):
@@ -17,6 +17,34 @@ class Workshop(unittest.TestCase):
         self.assertEqual(clips["休闲"][1], (370, 360, 360, 3420))
         self.assertEqual(sum(clips["休闲"][1]), 4510)
         self.assertEqual(clips["等待确认"][1], (0,))
+
+    def test_deepseek_clips_match_the_audited_release_inventory(self):
+        repository = Path(__file__).resolve().parents[3]
+        audit_path = repository / "docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json"
+        audit = json.loads(audit_path.read_text(encoding="utf-8"))
+        records = [record for record in audit["records"] if record["model"] == "DeepSeek"]
+
+        action_records = [record for record in records if record["asset_type"] == "action_frame"]
+        audited_stems = {Path(record["path"]).stem for record in action_records}
+        configured_stems = {frame for _, frames, _ in CLIPS for frame in frames}
+        self.assertTrue(configured_stems <= audited_stems)
+        self.assertIn(IDLE, audited_stems)
+
+        by_stem = {Path(record["path"]).stem: record for record in action_records}
+        for stem in configured_stems:
+            media = by_stem[stem]["media"]
+            self.assertEqual(media["format"], "PNG", stem)
+            self.assertTrue(media["alpha"], stem)
+            self.assertEqual(media["frames"], 1, stem)
+            self.assertIn((media["width"], media["height"]), {(256, 256), (229, 229)}, stem)
+
+        boards = [record for record in records if record["asset_type"] == "expression_board"]
+        self.assertEqual(len(boards), 1)
+        board = boards[0]
+        self.assertEqual((board["media"]["format"], board["media"]["width"], board["media"]["height"]),
+                         ("JPEG", 4000, 665))
+        self.assertEqual(board["manifest"]["expressions"],
+                         ["自然微笑", "平静", "惊讶", "害羞", "鼓腮", "闭眼轻笑", "认真", "委屈"])
 
     def test_partial_pack_integrity_and_character_scope(self):
         with tempfile.TemporaryDirectory() as temp:

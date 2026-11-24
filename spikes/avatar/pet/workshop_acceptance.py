@@ -88,6 +88,34 @@ def domain_state(core):
                 for name in sorted(tables)}
 
 
+def eating_timing(probe):
+    """Measure the four native eating-frame boundaries against the audited GIF."""
+    started = time.monotonic()
+    probe.select("休闲", True)
+
+    def wait_for_state(selection, frame, playing, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            row = probe.window()
+            state = row["workshop"]
+            if (state["selection"], state["frame"], state["playing"]) == (selection, frame, playing):
+                return time.monotonic() - started
+            time.sleep(0.025)
+        raise AssertionError(f"Expected workshop state {(selection, frame, playing)}, got {probe.window()['workshop']}")
+
+    # Frame boundaries are 370 ms, 730 ms and 1090 ms from clip start.
+    for frame, expected in ((1, 0.370), (2, 0.730), (3, 1.090)):
+        elapsed = wait_for_state("休闲", frame, True, 1.5)
+        assert abs(elapsed - expected) <= 0.220, (frame, expected, elapsed)
+
+    # The final eating pose is intentionally held for 3420 ms.
+    time.sleep(2.0)
+    held = probe.window()["workshop"]
+    assert held == {"selection": "休闲", "frame": 3, "playing": True}, held
+
+    elapsed = wait_for_state("待机", 0, False, 2.2)
+    assert abs(elapsed - 4.510) <= 0.350, (4.510, elapsed)
+
 def lifecycle(probe):
     probe.select("休闲", True)
     probe.select("惊讶", False)
@@ -155,6 +183,7 @@ def run(pack, output):
                             for motion in MOTIONS:
                                 probe.select(motion, motion != "等待确认")
                         if model == "DeepSeek":
+                            eating_timing(probe)
                             lifecycle(probe)
                         probe.select("待机", False)
                         probe.quit()
