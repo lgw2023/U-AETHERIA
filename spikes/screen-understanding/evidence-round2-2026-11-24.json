@@ -11,8 +11,8 @@
     ],
     "macos_sdk": "26.5",
     "arch": "arm64",
-    "ordinary_accounts_found": 1,
-    "isolated_gui_session_available": false
+    "ordinary_accounts_found_at_initial_probe": 1,
+    "isolated_gui_session_available_at_initial_probe": false
   },
   "signatures": {
     "host": {
@@ -206,15 +206,48 @@
   "tcc": {
     "status": "Inconclusive",
     "preflight": {
-      "host": null,
-      "helper": null
+      "host": false,
+      "helper": false
     },
     "permission_prompt_opened": false,
     "responsible_identity": null,
     "user_denial": null,
     "grant": null,
     "restart": null,
-    "revocation": null
+    "revocation": null,
+    "isolated_gui_preflight": {
+      "recorded_at": "2026-11-24T16:48:44+08:00",
+      "launch": "LaunchServices from an active dedicated standard-user Aqua session",
+      "os_service": "kTCCServiceScreenCapture",
+      "scope": "preflight_only",
+      "runs": [
+        {
+          "requesting_bundle": "org.uaetheria.spike.picker-host",
+          "requesting_pid": 40834,
+          "process_ppid": 1,
+          "tcc_message_id": "40834.2",
+          "tcc_subject": "org.uaetheria.spike.picker-host",
+          "tcc_responsible_bundle": null,
+          "tcc_raw_auth_value": 1,
+          "tcc_raw_auth_reason": 5,
+          "screen_recording": false,
+          "preflight_observed_unix_time": 1795510123.857724
+        },
+        {
+          "requesting_bundle": "org.uaetheria.spike.picker-host.capture",
+          "requesting_pid": 40848,
+          "process_ppid": 1,
+          "tcc_message_id": "40848.1",
+          "tcc_subject": "org.uaetheria.spike.picker-host",
+          "tcc_responsible_bundle": "org.uaetheria.spike.picker-host",
+          "tcc_responsible_pid": 40847,
+          "tcc_raw_auth_value": 1,
+          "tcc_raw_auth_reason": 5,
+          "screen_recording": false,
+          "preflight_observed_unix_time": 1795510124.613356
+        }
+      ]
+    }
   },
   "real_lifecycle": {
     "status": "Inconclusive",

@@ -2,7 +2,7 @@
 
 2026-11-24，基线 `1dd01dfbc7b5b2185fd7b31609d450b4edf419b4`。[Issue #40](https://github.com/lgw2023/U-AETHERIA/issues/40) · [第一轮 A–D](m23-screen-understanding-spike-2026-11-24.md) · [原始证据](../../spikes/screen-understanding/evidence-round2-2026-11-24.json)
 
-本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。当前图形会话属于主账户，本机只发现一个普通账户。系统 Picker、TCC 和真实电源/用户切换需在本机独立测试账户或专用 Mac 继续，状态为 **Inconclusive**。
+本轮实测了签名 XPC 的双向身份要求，以及合成 PNG 在 Host 和 Helper 中的短期处理。设备运行 macOS 26.5.1（25F80）、Xcode 26.6（17F113）、macOS SDK 26.5。最初在主账户完成纯合成测试。16:48 在本机新建的独立标准账户进入图形会话，取得两端授权前预检。系统 Picker、完整 TCC 授权闭环和真实电源/用户切换清理仍为 **Inconclusive**。
 
 ## 系统 Picker 和单窗像素
 
@@ -12,8 +12,8 @@
 
 | 试验 | 结果 |
 |---|---|
-| 真实取消、真实选择、目标身份与实际回调 filter | Inconclusive，等待隔离账户中手动操作 |
-| 系统授予、撤权、重启后的预检和捕获 | Inconclusive，责任主体未知 |
+| 真实取消、真实选择、目标身份与实际回调 filter | Inconclusive，已建立隔离会话，待实际操作 Picker |
+| 系统授予、撤权、重启后的预检和捕获 | Inconclusive，授权前预检的系统归属为 Host，授予与撤权流程待实测 |
 | 真实 Picker filter 的跨应用像素隔离 | Inconclusive，待采集后核对实际计数及哈希 |
 | 显示器、全桌面、区域、后台或连续流 | 本轮关闭 |
 
@@ -26,7 +26,7 @@ Host 为 `org.uaetheria.spike.picker-host`，嵌入的 XPC Service 为 `org.uaet
 | 双向匹配 | 带两端 designated requirement 的连接传递 74 字节合成 PNG，两端本机 mock 得到相同 SHA-256 |
 | Host 对服务端要求不匹配 | Host 收到 `peer_code_signing_requirement`，系统日志确认拒绝 |
 | Helper 对客户端要求不匹配 | 同 Team 的另一签名 Bundle ID 发起请求，连接中断，Helper 的系统日志确认因 signing requirement 拒绝，mock 未返回 |
-| TCC 责任主体 | Inconclusive。Bundle ID、TeamIdentifier、PID 和 XPC 日志提供签名和连接证据。实际授权归属待系统设置、两端 preflight、脱敏 TCC 责任日志及单帧结果交叉确认 |
+| TCC 责任主体 | 16:48 在隔离账户中，Host 与 Helper 的 `CGPreflightScreenCaptureAccess` 均返回 `false`。两次 ScreenCapture 预检的 TCC subject 均是 Host。Helper 发起的预检同时记录 Host 为 `responsible`。系统设置中实际的授权条目及授权、撤权和重启闭环仍为 Inconclusive |
 
 两端都观测到 `SCContentFilter` 在本机运行时报出 `NSSecureCoding` conformance。其公开类接口未描述 Picker 权限随 filter 跨进程传递的契约。优先验证 Helper 在当前用户会话直接展示 Picker 和消费同进程回调，Host 的同进程路径保留作对照。若 Helper 无法展示 Picker 或完成授权闭环，记录具体系统失败和归属，再评审 Host 持有 Picker filter 与单帧的路径。[Apple XPC Service](https://developer.apple.com/library/archive/documentation/MacOSX/Conceptual/BPSystemStartup/Chapters/CreatingXPCServices.html)
 
