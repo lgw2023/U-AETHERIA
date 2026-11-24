@@ -45,9 +45,9 @@
 
 ## 3. 独立预览工具
 
-[外观独立预览器](../../spikes/avatar/art-preview/README.md) 是可直接打开的静态 Web 工具。本轮 v0.2 提供本地单图与 4 × 2 表情板导入、固定 3:4 舞台、深浅背景、锚点与安全区、播放/停止/减少动态，以及检查设置导出。186 × 248 CSS px 用于构图对照，放大模式用于看细节；原生窗口与实际屏幕 scale 另行验证。
+[角色素材独立检查台](../../spikes/avatar/art-preview/README.md) 是可直接打开的静态 Web 工具。v0.3 默认显示无角色的空白舞台，不再展示助手自行绘制的几何角色；导入项目正式 PNG/WebP/JPEG 后，才启用表情板、画布、背景、锚点、安全区、播放/停止/减少动态与检查设置导出。186 × 248 CSS px 用于构图对照，放大模式用于看细节；原生窗口与实际屏幕 scale 另行验证。
 
-几何测试稿提供八表情、六种动作姿态和三套示意配色，供交互回归使用；栖光概念图作为另一类素材单独查看。单图不具备未绘制的表情，整图 CSS 运动也不代表已有动画或模型。工具的 6 项逻辑与 8 项 Chromium 回归已通过，见[执行记录](../quality/avatar-art-preview-review-2026-11-24.md)；素材 ART-QA 结果分别记录。
+空白舞台只用于检查画布与交互；所有角色视觉评审必须导入项目正式素材。导入图稿后的 CSS 位移仅用于检查控件，不代表真实逐帧动画或 Live2D 模型。工具回归与素材 ART-QA 分别记录；当前 v0.3 浏览器回归正在修订中。
 
 制作文档、工具代码与概念素材在同仓内按各自版本持续交付。它们可先于 Core 和主应用演进；原画分层、建模、资源打包及正式显示需要对应后端配合，具体分工见[独立演进方式](independent-evolution.md)。
 
@@ -75,4 +75,4 @@
 
 ## 6. 当前交付状态\n\nDeepSeek P0 主线已建立独立资产盘点与验收计划，详见[DeepSeek 蓝色大肥鱼主线计划](deepseek-primary-asset-plan.md)。用户提供的 GIF 关键帧截图已确认与现有审计中的待机→钢盆吃饭→半身表情→回待机时间线一致。后续以精选包原图和 GIF 为基准，不再生成替代形象。\n
 
-制作基线与栖光女性角色 brief 已更新。栖光的视觉依据以用户上传的[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的两张原始 PNG 为准：`qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）与 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）。此前 v0.2 中性稿仅作历史记录；后续设计必须先核对并遵循这两张图，不得再从旧中性提示词或自行发明的视觉方向重建栖光。蓝色大肥鱼保持 P0 主线；栖光为 P1 辅助角色；八模型拟人角色暂缓新增制作。ART-QA 场景仍按实际资源逐项验收，角色定位见 OD-041。
+DeepSeek P0 主线已有独立[资产盘点与完善计划](deepseek-primary-asset-plan.md)，蓝发女仆鲸鱼娘 Q 版形象与现有 GIF 为唯一视觉基准，不再生成替代角色。栖光为 P1 女性辅助形象，视觉依据是用户上传的[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)两张原始 PNG；此前 v0.2 中性稿仅作历史记录。八模型拟人角色暂缓新增制作。所有视觉验收必须使用项目正式素材。
