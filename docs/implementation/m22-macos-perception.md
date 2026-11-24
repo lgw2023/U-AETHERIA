@@ -68,6 +68,8 @@ M0～M1.4 八个真实 DSH 入口、Spike A 桥接、M2.0 macOS 与 iPhone 模�
 
 同一轮授权中，操作者通过 macOS 快速用户切换进入另一个已有账户，再返回原账户。四项采集均进入 `suspended`。Core 分别记录四次 `session_resigned` 和四次 `session_activated`。返回后四个 Helper 全部更换，Host 和 Core 进程连续。前台与空闲采集恢复，窗口两项仍按当前允许规则过滤。记录仅包含原会话的状态与通知计数。[真实用户切换](../../spikes/perception/evidence/user-session-switch.json)
 
+同次切换有一个并行采样器的本机状态请求超时。上述证据的独立探针在过滤实验结束后重新取基线，完整记录了四对通知。复现脚本现会在原截止时间内重试超时请求，并检查原 Host、原 Core、两类通知增量和替换后的进程。两项合成 IPC 测试覆盖短时缺样、仅收到部分通知及 Core 实际换代。
+
 随后在原安装的设置窗口撤销全部授权。前台与空闲为 v16，元数据与标题为 v17；SQLite 只读复核四项均为 `revoked`。结束时有 0 个采集 Helper、0 条临时观察，本轮 loopback Provider 收到 0 次请求。[最终撤权回执](../../spikes/perception/evidence/final-revocation.json)
 
 ### 桌宠驻留复跑与阶段结论

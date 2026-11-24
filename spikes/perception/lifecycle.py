@@ -30,10 +30,17 @@ async def run(state, kind, output, wait):
     counts = before.get("perception_lifecycle", {})
     rows = []
     last = None
+    status_timeouts = 0
     deadline = time.monotonic() + wait
     print("armed", flush=True)
     while time.monotonic() < deadline:
-        s = await request(state, "status")
+        try:
+            s = await request(state, "status")
+        except TimeoutError:
+            # macOS may suspend an in-flight status request while this login
+            # session is inactive. A missing sample is no evidence of a transition.
+            status_timeouts += 1
+            continue
         transition = s.get("perception_lifecycle", {})
         summary = [s["perception"], transition, s["perception_helper_pids"]]
         if summary != last:
@@ -46,9 +53,10 @@ async def run(state, kind, output, wait):
                 }
             )
             last = summary
-        changed = transition.get(first, 0) > counts.get(first, 0) and transition.get(
-            second, 0
-        ) > counts.get(second, 0)
+        changed = all(
+            transition.get(event, 0) - counts.get(event, 0) >= len(services)
+            for event in (first, second)
+        )
         new = s["perception_helper_pids"]
         if (
             s["host_pid"] != before["host_pid"]
@@ -66,6 +74,7 @@ async def run(state, kind, output, wait):
                 "same_core": s["core_pid"] == before["core_pid"],
                 "same_host": s["host_pid"] == before["host_pid"],
                 "revalidated_helpers": len(services),
+                "status_timeouts": status_timeouts,
             }
             if kind == "sleep":
                 sleep, wake = kernel_time("sleeptime"), kernel_time("waketime")
@@ -80,7 +89,15 @@ async def run(state, kind, output, wait):
             print("verified", flush=True)
             return
         await asyncio.sleep(0.35)
-    publish(output, {"kind": kind, "verified": False, "rows": rows})
+    publish(
+        output,
+        {
+            "kind": kind,
+            "verified": False,
+            "rows": rows,
+            "status_timeouts": status_timeouts,
+        },
+    )
     raise TimeoutError("native transition incomplete")
 
 
