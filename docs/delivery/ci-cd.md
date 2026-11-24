@@ -16,7 +16,7 @@
 | Avatar source / synthetic | 检查公开仓库的源码资源边界，运行 Avatar 的 Python、Node 和几何合成回归 | 当前 source/synthetic inventory 与被测规则；不验证第三方模型或授权资格 |
 | 独立外观预览器 | `art-preview` job 运行 Node 逻辑测试及锁定 Playwright 的 Chromium 浏览器回归，保存截图与 execution.json | file:// 初始化、本地图片/八格导入、比例、控制与减少动态行为；不代表原生 macOS/iPhone 或图稿美术验收，见[运行说明](../../spikes/avatar/art-preview/README.md) |
 
-workflow 只由其中列明的 paths 触发；README、部分ADR/平台/运维/前端等路径目前没有单独全覆盖。不能将某次无workflow运行误记为“全部检查通过”。当前工具安装版本也尚未全部锁定。
+docs-contracts 由其中列明的 paths 触发；avatar-contracts 对全部 PR 及 main push 运行，没有 paths 过滤。不同 workflow 的触发与检查覆盖范围分别核对，不能将某次无 workflow 运行误记为“全部检查通过”。当前工具安装版本尚未全部锁定；独立预览器的 Playwright 测试依赖已在模块锁文件中固定。
 
 **当前未自动启用：** 全库Markdown文件/锚点检查、Feature/ADR/验收ID引用检查、OpenAPI breaking-change、Swift/TypeScript兼容fixtures、完整迁移升级、完整的 Secret/依赖/许可/生产资源扫描和平台实机测试。Avatar 的 source/synthetic 边界检查只覆盖其脚本明确列出的规则。全库引用可以在文档评审中人工或以临时静态工具检查，需逐次记录结果；不因此宣称持续CI门禁已建立。
 

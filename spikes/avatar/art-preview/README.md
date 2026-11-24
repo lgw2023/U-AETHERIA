@@ -73,6 +73,8 @@ npm run test:browser
 
 这些依赖仅用于开发检查，直接打开预览页面不需要安装。[Avatar CI](../../../.github/workflows/avatar-contracts.yml)运行相同检查，并以 `avatar-art-preview-browser` artifact 保存场景截图及执行记录。测试覆盖启动、状态与键盘操作、固定画布、播放/减少动态、图片导入和表情裁切、异步加载、窄屏及导出；实际结果以对应提交的执行记录为准。
 
+v0.2 在提交 `9427a9e` 的 CI 中通过 **6 项逻辑测试与 8 项 Chromium 场景**，并已抽查桌面、窄屏、闭眼与图片导入截图。环境、运行链接、JSON 快照和覆盖范围见[工具复核记录](../../../docs/quality/avatar-art-preview-review-2026-11-24.md)。
+
 本轮修复 v0.1 的 SVG 启动与尺寸处理，并补充图片导入和静止控制。原生接入时再验证目标 Renderer 的加载、最新 generation 首帧提交、失败保留旧外观、停止/减少动态和平台显示结果。
 
 工作进度见[ART-W08 交付计划](../../../docs/art-direction/delivery-plan.md)。栖光图稿始终作为概念候选标识；官方采用与默认选择由 OD-041 记录，当前 DeepSeek 默认与八款工坊外观保持现状。

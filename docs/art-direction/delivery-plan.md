@@ -17,7 +17,7 @@ ART-W 是本目录的工作包编号，不是新 Feature 或新决策 ID。责�
 | ART-W05 原创角色评审 | 按原创 brief 制作同规格概念板，记录推荐与选择理由 | 美术 / Founder | 在 OD-041 记录视觉选择和后续制作范围 | 栖光概念样稿已产出；正式采用与默认选择待评审 |
 | ART-W06 制作与接入交接 | 被选中资源的原画源文件、静态回退、序列帧或 Live2D 文件、映射与来源清单 | 美术 / 建模 / Avatar | ART-QA 逐项有实际结果；资源能在指定客户端显示 | Planned |
 | ART-W07 外观工作室视觉稿 | 资源选择、试穿、应用、失败保留旧外观的页面和组件 | UX / 客户端 | Figma/原型入口可复核，页面状态对应实际能力和回执 | Planned |
-| ART-W08 独立交互预览器 | 本地 HTML/CSS/SVG/JS；单图/表情板、固定舞台、背景、锚点、静止控制与检查记录 | Avatar / UX | 本地运行、导入与切换可复现；停止/减少动态有效；导出记录对应实际画面 | v0.2 已实现；修复 v0.1 启动与显示问题，运行检查结果待记录 |
+| ART-W08 独立交互预览器 | 本地 HTML/CSS/SVG/JS；单图/表情板、固定舞台、背景、锚点、静止控制与检查记录 | Avatar / UX | 本地运行、导入与切换可复现；停止/减少动态有效；导出记录对应实际画面 | v0.2 已实现；6 项逻辑与 8 项 Chromium 回归通过，见[工具复核](../quality/avatar-art-preview-review-2026-11-24.md) |
 
 ART-W02 与 ART-W05 可共用同一套原创样张；现有 DeepSeek 作为已实现显示行为的参考。对现有参考做制作适配时记录原件与派生件，不覆盖用于回归的已固定输入。六款 Q 版与 Qwen/GLM 分别记录适配缺口，工作包完成一套不等于八套全部完成。
 
@@ -69,4 +69,4 @@ ART-W02 与 ART-W05 可共用同一套原创样张；现有 DeepSeek 作为已�
 | 技术检查 | 客户端、后端、模型/包版本、实现提交；未运行写明未运行 |
 | 待办 | 具体问题、下一产物和负责领域 |
 
-当前已有的 [macOS 工坊回归](../quality/avatar-workshop-macos-regression-2026-11-24.md) 与[素材审计](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)继续保留原基线；新增样张使用独立交付记录。本轮文档检查结果见[外观文档审查](../quality/avatar-art-direction-review-2026-11-24.md)。
+当前已有的 [macOS 工坊回归](../quality/avatar-workshop-macos-regression-2026-11-24.md) 与[素材审计](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)继续保留原基线；新增样张使用独立交付记录。制作基线的文档检查见[外观文档审查](../quality/avatar-art-direction-review-2026-11-24.md)，本轮新增工具与文档结果见[预览器复核](../quality/avatar-art-preview-review-2026-11-24.md)。
