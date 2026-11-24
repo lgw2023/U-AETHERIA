@@ -49,3 +49,7 @@
 ## M2.2 本机 L1 预览
 
 v7 将本机采集 grant 绑定 Owner、Installation、类别、范围、用途和接收方。Core 先提交撤权版本再使 Helper 租约失效。系统 TCC、产品采集、Provider 披露和用户 Consent 有各自的检查点。 [M2.2 工程记录](../implementation/m22-macos-perception.md)
+
+## M2.3 图像用途授权评审输入（Proposed）
+
+屏幕图像的采集、必要的本机易失性预处理、指定 Provider 处理、原图持久保存、摘要保存、Memory extraction 和 Proactive use 不能合并为一个 grant。Provider 授权需绑定本次 capture_id 与 recipient/route；Provider 已收到图像后，撤权不能被表述为已收回外部副本。M2.3 建议默认不保存原图、不自动提取记忆；OD-007、OD-027、OD-031 保持 Open。

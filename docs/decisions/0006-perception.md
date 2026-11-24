@@ -42,3 +42,7 @@
 ## M2.2 本机 L1 预览
 
 验证使用 NSWorkspace、Core Graphics 空闲时间和逐属性 AX 接口。四项产品授权独立，窗口范围不明时抑制。采样和敏感范围仍由 OD-007 审阅。 [M2.2 工程记录](../implementation/m22-macos-perception.md)
+
+## M2.3 Screen Understanding 评审输入（Proposed）
+
+L2 首期建议为用户主动发起的一次性单帧采集。系统 picker 的目标选择、macOS Screen Recording/TCC、产品 local_capture、指定 Provider 的 provider_processing、原图保存、摘要保存、Memory extraction 和 Proactive use 分别处理。M2.3 不引入持续录屏或自动触发。以上是待评审候选，不改变 ADR 状态；细节见 [M2.3 设计评审](../implementation/m23-screen-understanding-design.md)。
