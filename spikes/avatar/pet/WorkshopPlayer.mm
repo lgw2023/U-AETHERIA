@@ -343,6 +343,20 @@ typedef void (^ClipCompletion)(BOOL finished);
                       (unsigned long)_traceSequence];
     NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     if (![png writeToFile:[_captureDirectory stringByAppendingPathComponent:name] atomically:YES]) return nil;
+    // Request the other density explicitly in a private bitmap. The real window
+    // stays on its existing display and backing scale.
+    NSInteger scale = _view.window.backingScaleFactor == 1 ? 2 : 1;
+    NSSize size = _view.bounds.size;
+    NSBitmapImageRep *scaled = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:lround(size.width * scale) pixelsHigh:lround(size.height * scale)
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
+        bytesPerRow:0 bitsPerPixel:0];
+    if (!scaled) return nil;
+    scaled.size = size;
+    [_view cacheDisplayInRect:_view.bounds toBitmapImageRep:scaled];
+    NSString *alt = [[name stringByDeletingPathExtension] stringByAppendingFormat:@"-offscreen-%ldx.png", (long)scale];
+    NSData *other = [scaled representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (![other writeToFile:[_captureDirectory stringByAppendingPathComponent:alt] atomically:YES]) return nil;
     _captures[key] = name;
     return name;
 }
