@@ -9,6 +9,7 @@ from pathlib import Path
 import plistlib
 import platform
 import sqlite3
+import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -19,12 +20,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from assets import Catalog
 from pet_window import Runtime, build, owned_host, parser, renderer
 from portraits import PORTRAITS, read_portrait
-from workshop import CLIPS, read_workshop
+from workshop import CLIPS, INDEX_HASH, read_workshop
 from pet.workshop_trace import verify_eating, verify_interruption
 
 
 MOTIONS = [name for name, _, _ in CLIPS]
 EXPRESSIONS = ("自然微笑", "平静", "惊讶", "害羞", "鼓腮", "闭眼轻笑", "认真", "委屈")
+
+
+def provenance():
+    """Record the source of an acceptance binary independently of the caller's cwd."""
+    repo = Path(__file__).resolve().parents[3]
+    def command(*args):
+        return subprocess.check_output(args, cwd=repo, text=True).strip()
+    return {"commit": command("git", "rev-parse", "HEAD"),
+            "tracked_changes": bool(command("git", "status", "--porcelain", "--untracked-files=no")),
+            "build": "PET_INSTRUMENTATION", "macos": platform.mac_ver()[0], "arch": platform.machine(),
+            "xcode": command("xcodebuild", "-version"), "python": platform.python_version(),
+            "inventory_sha256": INDEX_HASH}
 
 
 class Probe:
@@ -227,7 +240,7 @@ def run(pack, output, models=None, cycles=1):
     os.umask(0o077)
     output.mkdir(mode=0o700, exist_ok=False)
     selected = list(dict.fromkeys(models or PORTRAITS))
-    summary = {"schema_version": 1, "status": "running", "evidence_scope": "native-image-assignment",
+    summary = {**provenance(), "schema_version": 1, "status": "running", "evidence_scope": "native-image-assignment",
                "visual_review": "not_performed", "platform": platform.platform(),
                "python": platform.python_version(), "requested_models": selected, "requested_cycles": cycles,
                "models": [], "deepseek_cycles": []}

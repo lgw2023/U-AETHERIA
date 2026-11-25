@@ -664,7 +664,7 @@
         "linear_slope_mib_per_hour": -935.8994107659609
       },
       "cpu_percent": {
-        "min": 0.0,
+        "min": 0,
         "max": 1.4,
         "mean": 0.324
       },
@@ -691,7 +691,7 @@
         {
           "frame": 0,
           "image_key": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
-          "boundary_ms": 0.0,
+          "boundary_ms": 0,
           "expected_boundary_ms": 0,
           "duration_ms": 441.003,
           "expected_duration_ms": 370
@@ -736,7 +736,7 @@
         {
           "frame": 0,
           "image_key": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
-          "boundary_ms": 0.0,
+          "boundary_ms": 0,
           "expected_boundary_ms": 0,
           "duration_ms": 423.032,
           "expected_duration_ms": 370
@@ -781,7 +781,7 @@
         {
           "frame": 0,
           "image_key": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
-          "boundary_ms": 0.0,
+          "boundary_ms": 0,
           "expected_boundary_ms": 0,
           "duration_ms": 413.802,
           "expected_duration_ms": 370
@@ -1092,9 +1092,28 @@
     }
   ],
   "original_acceptance": {
-    "visual_review": "planned",
-    "physical_display_scale": "planned",
-    "7200_second_residency": "planned"
+    "visual_review": "completed_by_PR_57",
+    "full_native_residency": "completed_by_PR_57",
+    "physical_display_scale_2x": "not_tested",
+    "iphone": "not_tested"
   },
-  "scope": "Synthetic AppKit playback, offscreen rendering and 120-second native residency; original-art approval and two-hour target-Mac acceptance remain separate."
+  "scope": "Archived pre-A2 synthetic AppKit playback, offscreen rendering and 120-second manual residency. Current A2 visual acceptance and the 1800-second complete-residency criterion are recorded in current_context; integration is separately tracked.",
+  "evidence_phase": "before_PR_57_integration",
+  "current_context": {
+    "main": "92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44",
+    "full_residency_criterion_seconds": 1800,
+    "a2_visual_review": "passed",
+    "a2_sampled_seconds": 2325.037,
+    "a2_status": "complete",
+    "a2_execution_commit": "4e7e2e638b23e14dbb7de94e87f2a51a087f6852",
+    "a2_report": "avatar-a2-native-acceptance.md",
+    "a2_numeric_evidence": "avatar-a2-native-residency.json"
+  },
+  "integration": {
+    "status": "pending",
+    "base": "92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44",
+    "gallery_entry": "workshop_visual_gallery.py",
+    "playback_entry": "workshop_playback_residency.py",
+    "canonical_bound_session_entry": "workshop_residency.py"
+  }
 }

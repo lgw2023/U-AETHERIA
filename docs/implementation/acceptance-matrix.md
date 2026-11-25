@@ -314,6 +314,8 @@ AVA-001 的桌面交互、Host 生命周期、双屏 DPI、全屏 Space、首帧
 
 AVA-A1 的本机端到端验收使用已绑定的角色和会话，核对 AppKit 工坊实际图像摘要与 Core 阶段回执，可重跑多回合抢占、代次失效、重启和缺图降级。见[原生联动验收](../../spikes/avatar/pet/README.md#ava-a1-原生联动验收)。
 
+AVA-A2 已完成 DeepSeek 186 × 248 pt 原生视觉对照及绑定场景回归。本机同类常驻以 30 分钟为完整时长，本次连续实测 2325.037 秒、76 组样本，退出后测试进程残留 0。测量及重启短测见[AVA-A2 验收报告](../quality/avatar-a2-native-acceptance.md)。
+
 ## M2.2 本机 L1 预览
 
 PER-001 的 M2.2 验收分别核对 11 项权限、9 项隐私和 10 项稳定性。合成 Core 回归、真实 macOS 测量以及仍待补测的场景单独列证。 [M2.2 工程记录](m22-macos-perception.md)
@@ -326,9 +328,9 @@ M2.2 实机已核对单独授权的合成窗口标题、8 秒空闲阈值和撤�
 
 八个形象、六个形象的动作、八种表情和 AppKit 窗口控制见 [2026-11-24 本机报告](../quality/avatar-workshop-macos-regression-2026-11-24.md)。权利结论以[逐件审计](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)为准。
 
-## 角色美术制作验收（Planned）
+## 角色美术制作验收
 
-[ART-QA 场景](../art-direction/asset-quality-standard.md)集中定义角色识别、画布与透明边缘、缩放、表情/衣装切换、动作连续性、镜像和静止替代等制作验收。它们补充 AV-01..29 与 AVA-PET，不替代运行时回执或既有平台测试。每次执行记录素材版本、客户端/渲染路径、尺寸背景、预期、实际与证据；当前全为 Planned，既有工坊加载通过不自动使美术场景通过。推进见[美术交付计划](../art-direction/delivery-plan.md)，选型归 [OD-041](open-decisions.md#od-041)。
+[ART-QA 场景](../art-direction/asset-quality-standard.md)集中定义角色识别、画布与透明边缘、缩放、表情/衣装切换、动作连续性、镜像和静止替代等制作验收。它们补充 AV-01..29 与 AVA-PET，不替代运行时回执或既有平台测试。每次执行记录素材版本、客户端/渲染路径、尺寸背景、预期、实际与证据；DeepSeek 的本机原画审阅结果已在目录逐项登记。推进见[美术交付计划](../art-direction/delivery-plan.md)，选型归 [OD-041](open-decisions.md#od-041)。
 
 ## M2.3 Screen Understanding（生产验收 Planned）
 

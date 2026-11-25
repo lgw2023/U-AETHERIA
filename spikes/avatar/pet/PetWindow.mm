@@ -768,6 +768,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_follower configureVisible:NO automatic:NO motion:NO expressions:NO];
     [_timer invalidate];
     [_deadline invalidate];
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue])
+        evidence(@{@"kind": @"workshop_shutdown", @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid),
+                   @"snapshot": [_workshop drainTrace] ?: @{}, @"poll": [_follower pollMetrics] ?: @{}});
+#endif
     if (_hotkey)
         UnregisterEventHotKey(_hotkey);
     if (_restoreKeyMonitor)
@@ -919,7 +924,14 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [self reportWindow:@"inspect"];
 #ifdef PET_INSTRUMENTATION
     else if ([action isEqual:@"inspect_workshop_trace"]) {
-        evidence(@{@"kind": @"workshop_trace", @"snapshot": [_workshop drainTrace] ?: @{}});
+        NSMutableDictionary *snapshot = [[_workshop drainTrace] mutableCopy];
+        snapshot[@"poll"] = [_follower pollMetrics];
+        NSUInteger panels = 0;
+        for (NSWindow *window in NSApp.windows)
+            if ([window isKindOfClass:PetPanel.class]) ++panels;
+        snapshot[@"pet_panels"] = @(panels);
+        snapshot[@"follow_timer"] = @(_followTimer.valid);
+        evidence(@{@"kind": @"workshop_trace", @"snapshot": snapshot ?: @{}});
     } else if ([action isEqual:@"inspect_workshop_menu"]) {
         [self menuNeedsUpdate:_menu];
         NSMutableDictionary *items = [NSMutableDictionary new];

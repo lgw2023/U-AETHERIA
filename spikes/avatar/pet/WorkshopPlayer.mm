@@ -24,6 +24,7 @@ typedef void (^ClipCompletion)(BOOL finished);
     NSArray<NSString *> *_frameKeys;
     NSString *_imageKey;
     BOOL _mirror;
+    NSString *_captureDirectory;
 #endif
 }
 
@@ -37,6 +38,7 @@ typedef void (^ClipCompletion)(BOOL finished);
 #ifdef PET_INSTRUMENTATION
         _trace = [NSMutableArray new];
         _imageKey = @"portrait";
+        _captureDirectory = NSProcessInfo.processInfo.environment[@"AETHERIA_WORKSHOP_CAPTURE"];
 #endif
     }
     return self;
@@ -127,26 +129,42 @@ typedef void (^ClipCompletion)(BOOL finished);
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
 }
 
+// Render derived frames in the source RGB profile. A deferred AppKit drawing
+// image can adopt the display profile when it first rasterizes on a different Mac.
+static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
+    CGImageRef original = [source CGImageForProposedRect:NULL context:nil hints:nil];
+    if (!original) return nil;
+    size_t width = CGImageGetWidth(original), height = CGImageGetHeight(original);
+    CGColorSpaceRef space = CGImageGetColorSpace(original);
+    CGColorSpaceRef rgb = space && CGColorSpaceGetModel(space) == kCGColorSpaceModelRGB
+        ? CGColorSpaceRetain(space) : CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, width, height, 8, 0, rgb, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) return nil;
+    CGContextTranslateCTM(ctx, mirror ? width : 0, -round(drop * height));
+    CGContextScaleCTM(ctx, mirror ? -1 : 1, 1);
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), original);
+    CGImageRef result = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (!result) return nil;
+    NSImage *image = [[NSImage alloc] initWithCGImage:result size:source.size];
+    CGImageRelease(result);
+    return image;
+}
+
 - (NSImage *)frame:(NSString *)route mirror:(BOOL)mirror {
     NSString *key = mirror ? [@"mirror/" stringByAppendingString:route] : route;
     NSImage *image = _images[key];
     if (image)
         return image;
     if (mirror) {
-        NSImage *source = [self frame:route mirror:NO];
-        if (!source)
-            return nil;
-        image = [NSImage imageWithSize:source.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
-            NSAffineTransform *transform = [NSAffineTransform transform];
-            [transform translateXBy:NSWidth(rect) yBy:0];
-            [transform scaleXBy:-1 yBy:1];
-            [transform concat];
-            [source drawInRect:rect];
-            return YES;
-        }];
+        image = placedFrame([self frame:route mirror:NO], YES, 0);
     } else {
         NSData *data = loadAsset(route);
         image = data ? [[NSImage alloc] initWithData:data] : nil;
+        CGFloat drop = [_options[@"frame_drop_fraction"][route] doubleValue];
+        if (drop > 0) image = placedFrame(image, NO, drop);
     }
     if (image)
         _images[key] = image;
@@ -167,6 +185,10 @@ typedef void (^ClipCompletion)(BOOL finished);
     NSMutableArray *images = [NSMutableArray arrayWithCapacity:8];
     for (NSUInteger column = 0; column < 8; column++) {
         CGRect rect = CGRectMake(column * 500 + 30, 86, 440, height - 126);
+        NSArray *cropSpec = _options[@"expression_crop"];
+        if (cropSpec.count == 4 && height == 665)
+            rect = CGRectMake(column * 500 + [cropSpec[0] doubleValue], [cropSpec[1] doubleValue],
+                              [cropSpec[2] doubleValue], [cropSpec[3] doubleValue]);
         CGImageRef crop = CGImageCreateWithImageInRect(board, rect);
         if (!crop)
             return nil;
@@ -313,17 +335,49 @@ typedef void (^ClipCompletion)(BOOL finished);
 }
 
 #ifdef PET_INSTRUMENTATION
+- (NSUInteger)traceSequence { return _traceSequence; }
+
+// An opt-in visual review run exports only this renderer's portrait view. Timed
+// acceptance and residency leave capture disabled so PNG encoding cannot skew playback.
+- (NSString *)captureView {
+    if (!_view.window || NSIsEmptyRect(_view.bounds)) return nil;
+    NSBitmapImageRep *bitmap = [_view bitmapImageRepForCachingDisplayInRect:_view.bounds];
+    if (!bitmap) return nil;
+    [_view cacheDisplayInRect:_view.bounds toBitmapImageRep:bitmap];
+    NSString *name = [NSString stringWithFormat:@"%d-%lu.png", NSProcessInfo.processInfo.processIdentifier,
+                      (unsigned long)_traceSequence];
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (![png writeToFile:[_captureDirectory stringByAppendingPathComponent:name] atomically:YES]) return nil;
+    // Request the other density explicitly in a private bitmap. The real window
+    // stays on its existing display and backing scale.
+    NSInteger scale = _view.window.backingScaleFactor == 1 ? 2 : 1;
+    NSSize size = _view.bounds.size;
+    NSBitmapImageRep *scaled = [[NSBitmapImageRep alloc]
+        initWithBitmapDataPlanes:NULL pixelsWide:lround(size.width * scale) pixelsHigh:lround(size.height * scale)
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace
+        bytesPerRow:0 bitsPerPixel:0];
+    if (!scaled) return nil;
+    scaled.size = size;
+    [_view cacheDisplayInRect:_view.bounds toBitmapImageRep:scaled];
+    NSString *alt = [[name stringByDeletingPathExtension] stringByAppendingFormat:@"-offscreen-%ldx.png", (long)scale];
+    NSData *other = [scaled representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (![other writeToFile:[_captureDirectory stringByAppendingPathComponent:alt] atomically:YES]) return nil;
+    return name;
+}
+
 - (void)recordEvent:(NSString *)event imageKey:(NSString *)key {
-    // No network or disk writes on a frame boundary: exporting is a separate probe action.
     if (key)
         _imageKey = key;
     if (_trace.count == 256) {
         [_trace removeObjectAtIndex:0];
         ++_dropped;
     }
-    [_trace addObject:@{@"seq": @(++_traceSequence), @"playback_id": @(_playbackID),
+    ++_traceSequence;
+    NSMutableDictionary *row = [@{@"seq": @(_traceSequence), @"playback_id": @(_playbackID),
                        @"at_ms": @(nowMs()), @"event": event, @"selection": _selection,
-                       @"frame": @(_index), @"image_key": _imageKey}];
+                       @"frame": @(_index), @"image_key": _imageKey} mutableCopy];
+    if (_captureDirectory.length) row[@"capture"] = [self captureView];
+    [_trace addObject:row];
 }
 
 - (NSDictionary *)drainTrace {

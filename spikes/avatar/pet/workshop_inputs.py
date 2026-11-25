@@ -65,7 +65,9 @@ def _synthetic_inputs():
     clips = [{"name": name, "frames": [frames[stem] for stem in steps],
               "ms": CLIP_TIMING_OVERRIDES.get(("DeepSeek", name), durations),
               "mirror": name == "向左行走"} for name, steps, durations in CLIPS]
-    return {"expressions": list(EXPRESSIONS), "clips": clips}, media
+    return {"expressions": list(EXPRESSIONS), "clips": clips,
+            "expression_crop": [16, 82, 468, 552],
+            "frame_drop_fraction": {frames["背面_并腿过渡"]: 20 / 256}}, media
 
 
 def load_inputs(pack=None, *, synthetic=False):

@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from pet.workshop_inputs import (REPOSITORY, asset_provenance, load_inputs,
                                  prepare_output, review_scenes)
-from pet.workshop_visual import gallery
+from pet.workshop_visual_gallery import gallery
 from workshop import CLIPS
 
 
@@ -42,6 +42,12 @@ class VisualInputs(unittest.TestCase):
         self.assertEqual([row["route"] for row in left], [row["route"] for row in right])
         self.assertTrue(all(row["mirror"] for row in left))
         self.assertFalse(any(row["mirror"] for row in right))
+
+    def test_synthetic_review_uses_the_current_deepseek_presentation_profile(self):
+        self.assertEqual(self.options["expression_crop"], [16, 82, 468, 552])
+        rear = next(clip for clip in self.options["clips"] if clip["name"] == "向上行走")
+        self.assertEqual(self.options["frame_drop_fraction"], {rear["frames"][1]: 20 / 256})
+        self.assertEqual(rear["frames"][1], rear["frames"][3])
 
     def test_pack_is_explicit_and_incomplete_inputs_cannot_be_accepted(self):
         for args in ({}, {"pack": Path("unused"), "synthetic": True}):

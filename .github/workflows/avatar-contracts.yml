@@ -60,10 +60,23 @@ jobs:
         run: sh spikes/avatar/tests/run_portrait_view.sh "$RUNNER_TEMP/workshop-portrait-view"
       - name: Render the synthetic visual-review gallery
         if: ${{ !cancelled() }}
-        run: python3 -B spikes/avatar/pet/workshop_visual.py --synthetic --output "$RUNNER_TEMP/workshop-visual"
+        run: |
+          python3 -B spikes/avatar/pet/workshop_visual_gallery.py --synthetic --output "$RUNNER_TEMP/workshop-visual"
+          python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "workshop-visual/manifest.json").read_text())
+          assert len(report["scenes"]) == 41 and sum(len(s["images"]) for s in report["scenes"]) == 164
+          assert report["source_options"]["expression_crop"] == [16, 82, 468, 552]
+          assert list(report["source_options"]["frame_drop_fraction"].values()) == [20 / 256]
+          expressions = [s for s in report["scenes"] if s["kind"] == "expression"]
+          assert len(expressions) == 8 and all(s["selected_image_pt"] == {"width": 468, "height": 552} for s in expressions)
+          assert report["source_kind"] == "synthetic" and report["visual_status"] == "pending"
+          print("PASS: A2 crop/drop options preserved through the shared native gallery")
+          PY
       - name: Exercise real native workshop residency for 120 wall-clock seconds
         if: ${{ !cancelled() }}
-        run: python3 -B spikes/avatar/pet/workshop_residency.py --synthetic --fixture-system-reduce-motion off --seconds 120 --output "$RUNNER_TEMP/workshop-residency"
+        run: python3 -B spikes/avatar/pet/workshop_playback_residency.py --synthetic --fixture-system-reduce-motion off --seconds 120 --output "$RUNNER_TEMP/workshop-residency"
       - name: Verify that a reduced-motion fixture explicitly refuses residency
         if: ${{ !cancelled() }}
         run: |
@@ -71,7 +84,7 @@ jobs:
           import json, os, subprocess, sys
           from pathlib import Path
           output = Path(os.environ["RUNNER_TEMP"]) / "workshop-motion-policy"
-          process = subprocess.run([sys.executable, "-B", "spikes/avatar/pet/workshop_residency.py",
+          process = subprocess.run([sys.executable, "-B", "spikes/avatar/pet/workshop_playback_residency.py",
                                     "--synthetic", "--fixture-system-reduce-motion", "on",
                                     "--seconds", "1", "--output", str(output)])
           report = json.loads((output / "summary.json").read_text())

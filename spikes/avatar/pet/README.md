@@ -56,34 +56,7 @@ python3 -B spikes/avatar/pet/workshop_acceptance.py \
 bash spikes/avatar/tests/run_workshop_native.sh "$PRIVATE_OUTPUT"
 ```
 
-同一脚本加入 `macos-15` CI，当前执行状态见[2026-11-25 原生回归报告](../../../docs/quality/avatar-workshop-native-regression-2026-11-25.md)。合成图检查裁切与镜像的像素算法；目标 Mac 原画的表情、头饰、锚点和清晰度仍单独验收。本节回归不要求切换账户、修改系统权限或真实睡眠；下方 Live2D 多屏与系统睡眠专项不作为本节的前置条件。
-
-### 原画窗口审阅
-
-使用同一 `PortraitView` 和 `WorkshopPlayer`，将已校验精选包中的待机、八表情和全部动作帧渲染成私有审阅册：
-
-```sh
-python3 -B spikes/avatar/pet/workshop_visual.py \
-  --pack "$AUDITED_PACK" --output "$PRIVATE_VISUAL_OUTPUT"
-open "$PRIVATE_VISUAL_OUTPUT/index.html"
-```
-
-输出 41 个场景、164 张 PNG，覆盖 186 × 248 逻辑点的浅/深背景、1×/2× **离屏渲染密度**；2× 图为 372 × 496 像素。全身动作逐帧展示原配置时长，左行保留运行时镜像。`manifest.json` 记录原素材与输出图的 SHA-256、场景、渲染环境和源码提交。逐项查看脸部与头饰、透明边缘、脚底位置、全身/半身比例、表情辨识和左右差异，在页面选择结果、填观察记录，再导出 `deepseek-visual-review.json`。渲染成功后仍默认“未审阅”。
-
-这是原生视图的离屏图像检查；实际显示器 backing scale、窗口切换过程及动作节奏需要在桌宠窗口继续观察。原画不改写，审阅输出需使用仓库外的新目录。显式 `--synthetic` 可替代 `--pack` 验证工具，页面始终标明合成夹具。
-
-### 独立工坊驻留
-
-```sh
-python3 -B spikes/avatar/pet/workshop_residency.py \
-  --pack "$AUDITED_PACK" --seconds 7200 --output "$PRIVATE_RESIDENCY_OUTPUT"
-```
-
-此入口运行真实 AppKit 工坊窗口、隔离测试 Host 与 Core，先预热全部图像，再按墙钟持续测量。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒只采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。正常结束或运行失败均写 `summary.json`，包含请求/实际时长、场景完成次数、资源趋势、最终计时器与 Core 数据对比。默认 7200 秒，并完成正在执行的场景；资源趋势按实测报告。
-
-脚本先读取原生菜单和动态设置。目标 Mac 已开启系统“减少动态”时，会明确报告动态动作不可用，并保留诊断；原画路径沿用机器的实际设置。
-
-CI 使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时原生运行，再以 `--fixture-system-reduce-motion on` 检查动态动作被正确拒绝。这个显式夹具只提供测试进程的系统动态输入，限合成素材和 instrumentation 构建，不写系统偏好；报告同时保留系统实际值和测试有效值。原画两小时验收需在目标 Mac 另跑上述命令。此入口与下文 Live2D 的 `residency.py` 分开记证；既有 Web/Metal 驻留结果不能替代 WorkshopPlayer 结果。执行记录见[外观进度与验收报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)。
+同一脚本加入 `macos-15` CI，历史执行状态见[2026-11-25 原生回归报告](../../../docs/quality/avatar-workshop-native-regression-2026-11-25.md)。合成图检查裁切与镜像的像素算法；目标 Mac 原画的表情、头饰、锚点和清晰度已在 [AVA-A2](../../../docs/quality/avatar-a2-native-acceptance.md)独立完成审阅。本节回归不要求切换账户、修改系统权限或真实睡眠；下方 Live2D 多屏与系统睡眠专项不作为本节的前置条件。
 
 ## 连接 Core
 
@@ -118,15 +91,15 @@ ARGS=(--node "$(command -v node)" --dsh "$PWD/m0/runtime/node_modules/@deepseek-
 python3.12 -B spikes/avatar/pet/acceptance.py "${ARGS[@]}" --repeat 5 --output "$OUT/start.jsonl"
 python3.12 -B spikes/avatar/pet/supervision.py "${ARGS[@]}" --output "$OUT/supervision.json"
 python3.12 -B spikes/avatar/pet/displays.py "${ARGS[@]}" --repeat 3 --output "$OUT/screens.jsonl"
-python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 7200 --backend web --output "$OUT/web.jsonl"
-python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 7200 --backend metal --output "$OUT/metal.jsonl"
+python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 1800 --backend web --output "$OUT/web.jsonl"
+python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 1800 --backend metal --output "$OUT/metal.jsonl"
 python3.12 -B spikes/avatar/pet/evidence.py startup "$OUT/start.jsonl" "$OUT/start.json"
 python3.12 -B spikes/avatar/pet/evidence.py displays "$OUT/screens.jsonl" "$OUT/screens.json"
 python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/web.jsonl" "$OUT/web.json"
 python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/metal.jsonl" "$OUT/metal.json"
 ```
 
-中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。复现完整试验时，在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 7200` 命令，再用 `evidence.py residency` 核对完整结束标记、退出码和每次实际隐藏／恢复。第 30、90 分钟各隐藏六分钟，采样程序会自动显示窗口。若手动提前恢复，报告会记录实际隐藏时长。
+中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。复现完整试验时，在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 1800` 命令，再用 `evidence.py residency` 核对完整结束标记、退出码和每次实际隐藏／恢复。30 分钟计划在第 7.5 和 22.5 分钟各隐藏 90 秒，采样程序会自动显示窗口。若手动提前恢复，报告会记录实际隐藏时长。
 
 显示器夹具在 WindowServer 注册临时 HiDPI 输出，重排该输出，测试自己的下层窗口及全屏 Space。鼠标输入限制在专用测试显示器内。窗口辅助功能验收只对夹具启动的桌宠 PID 执行操作，需要测试终端已有辅助功能权限。生产桌宠的窗口和快捷键操作通过 AppKit 与 Carbon 完成。单实体屏若提供 HiDPI 模式，给 `displays.py` 加 `--single-retina` 会临时切换该显示器，核对 2× 后恢复原模式。夹具在异常退出清理及独立超时处也恢复原模式。WindowServer 虚拟屏接口仅编入单独测试工具；WebKit 服务 PID 仅在计量构建中查询。
 
@@ -152,3 +125,67 @@ python3.12 -B spikes/avatar/pet/workshop_follow_acceptance.py \
 ```
 
 `workshop_visual` 记录当前 NSImageView 图像的 32 × 32 sRGB RGBA 像素摘要，`workshop_ack` 记录 Core 返回的实际回执。用 command_id 和 stages 对齐两者，可核对动作首帧、中断、结束后的表情和回合完成时的待机。脚本还验证手动优先、停止、减少动态、隐藏及合成睡眠通知、故障重启、缺失素材和会话归档。
+
+## AVA-A2 原生视觉与绑定会话常驻
+
+在仓库根目录设置 `PACK` 为已审计的精选包目录，`DSH` 为锁定版本的 `@deepseek-ai/dsh/lib/bin.js`，`PRIVATE_OUTPUT` 为新建的仓库外私有目录。各命令创建独立子目录。图像、原始事件和 Core 数据留在本机。生成对照图的 Python 环境需要 Pillow 及其 ICC 支持。
+
+```sh
+python3.12 -B spikes/avatar/pet/workshop_visual.py \
+  --pack "$PACK" --output "$PRIVATE_OUTPUT/poses"
+python3.12 -B spikes/avatar/pet/workshop_review_sheet.py \
+  --images "$PRIVATE_OUTPUT/poses" --output "$PRIVATE_OUTPUT/manual-sheets"
+
+mkdir -m 700 "$PRIVATE_OUTPUT/sequence-views"
+AETHERIA_WORKSHOP_CAPTURE="$PRIVATE_OUTPUT/sequence-views" \
+  python3.12 -B spikes/avatar/pet/workshop_residency.py \
+  --pack "$PACK" --dsh "$DSH" --seconds 70 --interval 4 --output "$PRIVATE_OUTPUT/sequence"
+python3.12 -B spikes/avatar/pet/workshop_review_sheet.py \
+  --images "$PRIVATE_OUTPUT/sequence-views" --follow "$PRIVATE_OUTPUT/sequence/first.jsonl" \
+  --output "$PRIVATE_OUTPUT/sequence-sheets"
+```
+
+`poses.json` 记录窗口逻辑尺寸、实际 backing scale 和赋图 trace。PNG 来自该窗口自己的 NSImageView。文件名带 `offscreen` 的图使用指定像素尺寸的 AppKit 位图。拼图先按嵌入 ICC 转为 sRGB，再分别合成浅、深底。自动序列的 `sequence.json` 将赋图序号、图像名与回执阶段、command_id 和 generation 关联。图像导出在独立短跑中启用。
+
+```sh
+env -u AETHERIA_WORKSHOP_CAPTURE caffeinate -di \
+  python3.12 -B spikes/avatar/pet/workshop_residency.py \
+  --pack "$PACK" --dsh "$DSH" --seconds 1800 --interval 30 \
+  --output "$PRIVATE_OUTPUT/residency"
+python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
+  "$PRIVATE_OUTPUT/residency" > "$PRIVATE_OUTPUT/residency-report.json"
+```
+
+驱动创建临时状态目录、合成 Provider、两个隔离角色和会话，启动真实 Host/Core/DSH 和绑定会话的原生窗口。计划在 25% 隐藏、30% 恢复、40% 重启 Core、60% 重启 Renderer、82% 再提交文字回合。`progress.jsonl` 每行带 UTC 与单调经过时间，记录计划阶段、PID、CPU/RSS、窗口、计时器、缓存与轮询计数。`first.jsonl` 和 `second.jsonl` 分属两次 Renderer 生命周期。样本间隔另计读取窗口和清空 trace 的控制通路耗时。
+
+自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。本机各类常驻的完整时长为 30 分钟。默认调度的自动报告要求 `summary.json` 为 `complete`、连续实测满 1800 秒（30 分钟）、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。
+
+A2 原画视觉与绑定会话常驻已经完成：186 × 248 pt、物理 1× 窗口和 2× 离屏图已审阅，连续常驻实测 2325.037 秒。背向并腿帧下移 20 个源像素、镜像颜色和 DeepSeek 表情裁切的修复随 PR #57 合入 `92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44`。实际运行提交、76 组样本、资源指标及收尾过程保留在 A2 报告与[数值摘要](../../../docs/quality/avatar-a2-native-residency.json)中。物理 2× 显示器、WindowServer 呈现时钟和 iPhone 另列专项。
+
+## 独立离屏审阅图库
+
+新增 `workshop_visual_gallery.py` 用于日常逐格审阅，与上面的 `workshop_visual.py` 实窗/逐次赋图入口并存。`PACK` 仍指向已审计精选包，输出必须是仓库外的新目录。
+
+```sh
+python3.12 -B spikes/avatar/pet/workshop_visual_gallery.py \
+  --pack "$PACK" --output "$PRIVATE_OUTPUT/gallery"
+```
+
+输出 `index.html`、`manifest.json` 和 164 张 PNG：待机、八表情及七动作的各帧位置共 41 个场景，每格包含浅/深背景与 1×/2× 离屏原生渲染密度。窗口基准为 186 × 248 逻辑点，使用当前播放器的 DeepSeek 裁切、背向帧放置和镜像实现。这里的 2× 不代表实际显示器 backing scale。
+
+打开 `index.html` 可逐项选择“未审阅 / 通过 / 需修订”、填写观察并导出审阅 JSON。每次生成均默认未审阅，保留资产 SHA-256、代码来源及 `native_offscreen` 范围；不会自动沿用 A2 的美术结论。显式 `--synthetic` 可替代 `--pack` 检查工具，页面与记录始终标记合成来源。原画、导出图和观察记录保留在私有输出目录。
+
+## 独立手动播放驻留
+
+新增 `workshop_playback_residency.py` 运行真实 AppKit 工坊窗口和隔离测试 Host/Core，循环检查手动动作；绑定会话、DSH 与重启场景继续使用上面的主线 `workshop_residency.py`。
+
+```sh
+python3.12 -B spikes/avatar/pet/workshop_playback_residency.py \
+  --pack "$PACK" --seconds 1800 --output "$PRIVATE_OUTPUT/playback-residency"
+```
+
+此入口预热全部图像后按墙钟测量，默认 1800 秒并完成正在执行的场景。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒仅采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。`summary.json` 保存请求/实际时长、场景次数、资源趋势、最终计时器与 Core 数据对比，失败同样保留记录。完整常驻仍要求连续实测达到[项目约定](../../../AGENTS.md)的 1800 秒；更短运行只按实际时长记录。
+
+脚本先检查原生菜单和动态设置。目标 Mac 开启系统“减少动态”时，原画路径沿用实际设置，明确报告动态动作不可用并保留诊断。CI 使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时播放，再以 `--fixture-system-reduce-motion on` 检查正确拒绝。该夹具只向 instrumentation 测试进程提供输入，不写系统偏好；报告同时保留系统真实值与有效测试值，`--pack` 拒绝 fixture 参数。
+
+整合前提交 `ee8dcb1` 已完成 121.97 秒合成驻留、12 类场景共 31 次，并生成 41 场景/164 张图库图像；它是独立工具的历史证据。与 PR #57 修复整合后的最终 CI 尚待运行，按[本轮外观报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)记录实际结果。该短时合成记录与 A2 已完成的 2325.037 秒原画绑定会话常驻分别归档。

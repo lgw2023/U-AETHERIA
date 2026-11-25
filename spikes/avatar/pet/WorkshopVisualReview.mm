@@ -115,6 +115,8 @@ int main(int argc, const char *argv[]) {
             prepareDirectory(directory);
             [NSApplication sharedApplication];
             NSImageView *view = makePortraitView(idle, NSMakeRect(0, 0, 186, 248), @"Native portrait review");
+            // Keep the production expression_crop and per-route frame_drop_fraction.
+            // Only timing is isolated; the real player still applies every visual adjustment.
             NSMutableDictionary *reviewOptions = [options mutableCopy];
             reviewOptions[@"clips"] = clips;
             WorkshopPlayer *player = [[WorkshopPlayer alloc] initWithView:view options:reviewOptions];
