@@ -58,6 +58,15 @@ def native_epoch(rows):
     require(all(r["digest"] and 0 <= r["trace_seq"] <= len(events) for r in visual), "missing native image")
     generations = [r["generation"] for r in acks]
     require(generations == sorted(generations), "retired generation acknowledged after replacement")
+    active = None
+    retired = set()
+    for r in acks:
+        delivery = (r["generation"], r["command_id"])
+        stage = r["stages"][-1]
+        if delivery != active and stage == "accepted":
+            retired.add(active)
+            active = delivery
+        require(delivery not in retired or stage == "interrupted", "superseded delivery acknowledged")
     committed = [r for r in visual if r["stages"][-1] in ("completed", "visual_committed")]
     require(all(r["trace_seq"] and events[r["trace_seq"]-1]["selection"] == r["player"]["selection"]
                 for r in committed), "receipt pose disagrees with native assignment")

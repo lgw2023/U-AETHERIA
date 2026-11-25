@@ -72,7 +72,9 @@ def main(opts):
         linked = {n: [s[:5] for s in sequence if s[-1] == n] for n in events}
         mapping = [{**e, "receipts": linked[n]} for n, e in sorted(events.items())]
         (opts.output / "sequence.json").write_text(json.dumps(mapping, ensure_ascii=False, indent=2))
-        rows = [("Bound session / assignment sequence (see sequence.json)", [e for e in mapping if "capture" in e])]
+        if not mapping or any(not e.get("capture") for e in mapping):
+            raise ValueError("incomplete native view capture")
+        rows = [("Bound session / assignment sequence (see sequence.json)", mapping)]
         backing = next(r["scale"] for r in records if r["kind"] == "window")
     else:
         poses = json.loads((opts.images / "poses.json").read_text())
