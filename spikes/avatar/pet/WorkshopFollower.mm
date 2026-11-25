@@ -54,6 +54,7 @@
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
         evidence(@{@"kind": @"workshop_visual", @"stages": stages, @"command_id": item[@"command_id"],
+                   @"generation": item[@"generation"], @"trace_seq": @([_player traceSequence]),
                    @"state": item[@"semantic_state"], @"operation": item[@"operation"],
                    @"digest": [_player imageDigest] ?: @"", @"player": [_player state] ?: @{}});
 #endif

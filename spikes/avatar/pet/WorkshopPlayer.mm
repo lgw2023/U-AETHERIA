@@ -24,6 +24,8 @@ typedef void (^ClipCompletion)(BOOL finished);
     NSArray<NSString *> *_frameKeys;
     NSString *_imageKey;
     BOOL _mirror;
+    NSString *_captureDirectory;
+    NSMutableDictionary<NSString *, NSString *> *_captures;
 #endif
 }
 
@@ -37,6 +39,8 @@ typedef void (^ClipCompletion)(BOOL finished);
 #ifdef PET_INSTRUMENTATION
         _trace = [NSMutableArray new];
         _imageKey = @"portrait";
+        _captureDirectory = NSProcessInfo.processInfo.environment[@"AETHERIA_WORKSHOP_CAPTURE"];
+        if (_captureDirectory.length) _captures = [NSMutableDictionary new];
 #endif
     }
     return self;
@@ -313,17 +317,37 @@ typedef void (^ClipCompletion)(BOOL finished);
 }
 
 #ifdef PET_INSTRUMENTATION
+- (NSUInteger)traceSequence { return _traceSequence; }
+
+// An opt-in visual review run exports only this renderer's portrait view. Timed
+// acceptance and residency leave capture disabled so PNG encoding cannot skew playback.
+- (NSString *)captureImageKey:(NSString *)key {
+    if (!_captures || !_view.window || NSIsEmptyRect(_view.bounds)) return nil;
+    if (_captures[key]) return _captures[key];
+    NSBitmapImageRep *bitmap = [_view bitmapImageRepForCachingDisplayInRect:_view.bounds];
+    if (!bitmap) return nil;
+    [_view cacheDisplayInRect:_view.bounds toBitmapImageRep:bitmap];
+    NSString *name = [NSString stringWithFormat:@"%d-%lu.png", NSProcessInfo.processInfo.processIdentifier,
+                      (unsigned long)_traceSequence];
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (![png writeToFile:[_captureDirectory stringByAppendingPathComponent:name] atomically:YES]) return nil;
+    _captures[key] = name;
+    return name;
+}
+
 - (void)recordEvent:(NSString *)event imageKey:(NSString *)key {
-    // No network or disk writes on a frame boundary: exporting is a separate probe action.
     if (key)
         _imageKey = key;
     if (_trace.count == 256) {
         [_trace removeObjectAtIndex:0];
         ++_dropped;
     }
-    [_trace addObject:@{@"seq": @(++_traceSequence), @"playback_id": @(_playbackID),
+    ++_traceSequence;
+    NSMutableDictionary *row = [@{@"seq": @(_traceSequence), @"playback_id": @(_playbackID),
                        @"at_ms": @(nowMs()), @"event": event, @"selection": _selection,
-                       @"frame": @(_index), @"image_key": _imageKey}];
+                       @"frame": @(_index), @"image_key": _imageKey} mutableCopy];
+    if (_captures) row[@"capture"] = [self captureImageKey:_imageKey];
+    [_trace addObject:row];
 }
 
 - (NSDictionary *)drainTrace {
