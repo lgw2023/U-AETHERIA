@@ -1,0 +1,55 @@
+{
+  "record_type": "art_production_reference_intake",
+  "runtime_manifest": false,
+  "recorded_on": "2026-11-25",
+  "character": "栖光",
+  "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/61",
+  "repository_baseline": "82c5e0be16970068f0ae0f3845b10fed4aea4173",
+  "release": {
+    "id": 456743641,
+    "draft": true,
+    "url": "https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71",
+    "api_url": "https://api.github.com/repos/lgw2023/U-AETHERIA/releases/456743641",
+    "reported_tag_name": "qiguang-design-references-2026-11-24",
+    "metadata_verified": true
+  },
+  "files": [
+    {
+      "reference_id": "REF-01",
+      "handoff_name": "栖光女性陪伴角色设计规格海报.png",
+      "release_label": "栖光女性陪伴角色设计规格海报-1.png",
+      "asset_name": "qiguang-female-companion-design-specification-01.png",
+      "asset_id": 787140676,
+      "api_url": "https://api.github.com/repos/lgw2023/U-AETHERIA/releases/assets/787140676",
+      "metadata_content_type": "image/png",
+      "metadata_size_bytes": 2624129,
+      "metadata_sha256": "947793a2609a30a439b9b6935b34d9eeaa3ab5ddfc37824d0061121a37310e48",
+      "release_description_dimensions_px": [1536, 1024],
+      "local_bytes_acquired": false,
+      "local_sha256_verified": false,
+      "decoded_dimensions_px": null,
+      "visually_reviewed": false,
+      "visual_evidence_url": null
+    },
+    {
+      "reference_id": "REF-02",
+      "handoff_name": "栖光角色设定与项目更新板.png",
+      "release_label": "栖光角色设定与项目更新板-2.png",
+      "asset_name": "qiguang-character-design-and-project-update-02.png",
+      "asset_id": 787140702,
+      "api_url": "https://api.github.com/repos/lgw2023/U-AETHERIA/releases/assets/787140702",
+      "metadata_content_type": "image/png",
+      "metadata_size_bytes": 2810855,
+      "metadata_sha256": "c40aa4785d455f18c8e16b4075096eac0ef7a36154385dab119e3f563687c50c",
+      "release_description_dimensions_px": [1536, 1024],
+      "local_bytes_acquired": false,
+      "local_sha256_verified": false,
+      "decoded_dimensions_px": null,
+      "visually_reviewed": false,
+      "visual_evidence_url": null
+    }
+  ],
+  "source": "Project owner provided references; Release metadata read through the authorized GitHub connection.",
+  "distribution_status": "No change to the existing internal review use or redistribution decisions.",
+  "next_action": "Obtain both original PNG files, recompute SHA-256, decode dimensions, inspect the images, then complete the visual brief before generating a master candidate."
+}
