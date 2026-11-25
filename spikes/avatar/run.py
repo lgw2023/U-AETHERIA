@@ -253,8 +253,15 @@ def bridge(args, catalog):
                     result = chat.call(key, item)
                 elif native_link and key in ("workshop_state", "workshop_receipt", "workshop_retire"):
                     result = native_link.call(key, item)
-                    if key == "workshop_receipt" and result.get("received_at_ms") and config["probe"]:
-                        pet.record({"kind": "workshop_ack", **result})
+                    if key == "workshop_receipt" and config["probe"]:
+                        # Pre-A4 probes did not number their attempts.
+                        attempt = {"attempt": item["attempt"]} if "attempt" in item else {}
+                        if result.get("received_at_ms"):
+                            pet.record({"kind": "workshop_ack", **result, **attempt})
+                        elif "rejected" in result:
+                            identity = {k: item[k] for k in ("generation", "command_id", "core_epoch",
+                                                             "operation", "turn_id", "stages")}
+                            pet.record({"kind": "workshop_rejected", **identity, **attempt, "reason": result["rejected"]})
                 elif key == "pet_control" and pet:
                     result = pet.poll()
                 elif key in ("intent", "presentation_receipt") and args.core_state:

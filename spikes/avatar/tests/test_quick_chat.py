@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 
 from quick_chat import QuickChat
 from workshop_link import WorkshopLink
+from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
 class QuickChatTests(unittest.TestCase):
@@ -53,9 +54,28 @@ class QuickChatTests(unittest.TestCase):
             self.assertEqual(chat.call(key, wrong), {"error": "stale_binding"})
         for key in ("workshop_state", "workshop_retire"):
             self.assertEqual(link.call(key, {"revision": 99, "binding": wrong}), {"semantic_state": "idle"})
-        with self.assertRaisesRegex(ValueError, "retired window"):
-            link.call("workshop_receipt", {"revision": 99, "binding": wrong})
+        self.assertEqual(link.call("workshop_receipt", {"revision": 99, "binding": wrong}),
+                         {"local_end": "retired_window"})
         self.assertEqual((link.revision, link.generation), (-1, 0))
+
+    def test_receipt_preserves_core_denial_and_transport_outcomes(self):
+        link = WorkshopLink(self.args, None, "epoch")
+        link.rebind(self.scope)
+        link.revision, link.generation = 3, 7
+        body = dict(revision=3, generation=7, binding=self.scope, command_id="issued", core_epoch="core",
+                    operation="op", turn_id="turn", stages=["accepted"])
+        for error, expected in (
+                (RequestRejected("context_invalidated"), {"rejected": "context_invalidated"}),
+                (RequestRejected("stale_presentation"), {"rejected": "stale_presentation"}),
+                (RequestRejected("unavailable"), {"unavailable": "unavailable"}),
+                (EOFError(), {"unavailable": "EOFError"}),
+                (ProtocolError("invalid_frame"), {"unavailable": "invalid_frame"})):
+            with self.subTest(error=error), patch("workshop_link.request", AsyncMock(side_effect=error)):
+                self.assertEqual(link.call("workshop_receipt", body), expected)
+        with patch("workshop_link.request", AsyncMock()) as ipc:
+            self.assertEqual(link.call("workshop_receipt", body | {"binding": {}}), {"local_end": "stale_binding"})
+            self.assertEqual(link.call("workshop_receipt", body | {"generation": 9}), {"local_end": "retired_window"})
+            ipc.assert_not_awaited()
 
     def test_history_watermark_and_delta_cursor_are_scoped(self):
         chat = QuickChat(self.args, lambda _: None)

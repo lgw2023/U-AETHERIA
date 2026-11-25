@@ -1,6 +1,6 @@
 """Read-only local semantic intent. Media and cognitive content stay inside their owning domains."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import time
 
@@ -66,25 +66,33 @@ RECEIPTS = (COMMITTED[:1], COMMITTED[:2], VISUAL, COMMITTED, INTERRUPTED,
 
 @dataclass
 class Delivery:
+    selection: str
     keys: dict
     expires_at: int
-    ack: dict | None = None
+    versions: tuple
+    # At most four distinct prefixes of one legal chain; replay preserves the original timestamp.
+    confirmations: dict = field(default_factory=dict)
 
-    def receive(self, scope, generation, request):
+    def receive(self, scope, generation, latest_operation, request):
         if now_ms() >= self.expires_at or any(request.get(k) != v for k, v in self.keys.items()):
             raise Rejected("stale_presentation")
         stages = request.get("stages")
         if stages not in RECEIPTS:
             raise Rejected("invalid_request")
-        if self.ack:
-            prior = self.ack["stages"]
-            if stages == prior:
-                return self.ack
-            if stages[:len(prior)] != prior:
-                raise Rejected("id_conflict")
-        self.ack = dict(**self.keys, **scope._asdict(), generation=generation, stages=stages,
-                        received_at_ms=now_ms())
-        return self.ack
+        chain = tuple(stages)
+        if chain in self.confirmations:
+            return self.confirmations[chain]
+        prior = next(reversed(self.confirmations), ())
+        if stages == INTERRUPTED:
+            if prior != tuple(VISUAL):
+                raise Rejected("stale_presentation")
+        elif self.keys["operation"] != latest_operation:
+            raise Rejected("stale_presentation")
+        if chain[:len(prior)] != prior:
+            raise Rejected("id_conflict")
+        ack = dict(**self.keys, **scope._asdict(), generation=generation, stages=stages, received_at_ms=now_ms())
+        self.confirmations[chain] = ack
+        return ack
 
 
 @dataclass
@@ -94,25 +102,33 @@ class Surface:
     current: Delivery | None = None
     previous: Delivery | None = None
     retired: bool = False
+    issued: int = 0
 
-    def issue(self, keys, expires_at):
-        if not self.current or self.current.keys != keys:
+    def issue(self, selection, item, operation, versions):
+        if not self.current or self.current.selection != selection:
+            self.issued += 1
+            # Returning to the same pose after replacement is a separate execution.
+            command = sha256(f"{selection}/{self.issued}".encode()).hexdigest()
+            keys = dict(command_id=command, core_epoch=item["core_epoch"], turn_id=item["turn_id"],
+                        operation=operation)
             self.previous = self.current
-            self.current = Delivery(keys, expires_at)
-        self.current.expires_at = expires_at
+            self.current = Delivery(selection, keys, item["expires_at"], versions)
+        self.current.expires_at = item["expires_at"]
+        return self.current.keys
 
-    def receive(self, keys, request):
-        delivery = self.current
-        if request.get("stages") == INTERRUPTED:
-            # A newer submission may already be visible to Core. Only interruption
-            # of an actually committed clip can still settle the superseded delivery.
-            if self.previous and self.previous.keys["command_id"] == request.get("command_id"):
-                delivery = self.previous
-            if not delivery or not delivery.ack or delivery.ack["stages"] not in (VISUAL, INTERRUPTED):
-                raise Rejected("stale_presentation")
-        elif not delivery or delivery.keys != keys:
+    def receive(self, core, latest_operation, versions, request):
+        for delivery in (self.current, self.previous):
+            if delivery and delivery.keys["command_id"] == request.get("command_id"):
+                break
+        else:
             raise Rejected("stale_presentation")
-        return delivery.receive(self.scope, self.generation, request)
+        operation = delivery.keys["operation"]
+        if delivery.versions != versions or delivery.keys["core_epoch"] != core.generation:
+            raise Rejected("stale_presentation")
+        snapshot = core.store.context_for_turn(operation)
+        if snapshot and not snapshot_live(core.store, *snapshot, recipient=core.recipient):
+            raise Rejected("context_invalidated")
+        return delivery.receive(self.scope, self.generation, latest_operation, request)
 
 
 class WorkshopPresentations:
@@ -159,13 +175,12 @@ class WorkshopPresentations:
                 raise Rejected("stale_presentation")
             return {"semantic_state": "idle"}
         op, conversation_version, permission_version = latest
+        versions = (conversation_version, permission_version)
+        if method == "workshop_receipt":
+            return slot.receive(core, op, versions, request)
         item = intent(core.store, scope, core.store.get(op), generation, "DeepSeek", core.recipient,
                       any(d["id"] == op for d in core.deltas), core.generation)
         identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
-        command = sha256(identity.encode()).hexdigest()
-        keys = dict(command_id=command, core_epoch=core.generation, turn_id=item["turn_id"], operation=op)
-        if method == "workshop_receipt":
-            return slot.receive(keys, request)
-        slot.issue(keys, item["expires_at"])
+        keys = slot.issue(identity, item, op, versions)
         return {**keys, **scope._asdict(), "generation": generation,
                 "semantic_state": item["semantic_state"], "expires_at": item["expires_at"]}

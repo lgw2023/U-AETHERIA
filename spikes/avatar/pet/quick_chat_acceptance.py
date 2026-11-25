@@ -14,6 +14,7 @@ import time
 from workshop_acceptance import Catalog, build, owned_host, parser, provenance, session
 from workshop_follow_acceptance import synthetic_art, visual
 from workshop_residency import Recording, utc
+from workshop_residency_report import native_epoch
 from aetheria_m0.__main__ import request
 from aetheria_m0.host import SOCKET
 from m0.tests.integration import gone, ready
@@ -220,8 +221,10 @@ def run(opts):
             ipc(args.core_state, "stop")
             assert host.wait(timeout=15) == 0
         pids = rec.pids | {children[k] for k in ("host_pid","core_pid","dsh_pid")}
+        meta["epochs"] = []
         for name in ("chat", "relaunch"):
             rows = [json.loads(line) for line in (opts.output/(name+".jsonl")).read_text().splitlines()]
+            meta["epochs"].append(native_epoch(rows))
             assert rows[-1]["kind"] == "process_ended" and rows[-1]["returncode"] == 0
             pids.add(rows[-1]["pid"])
             for row in rows:

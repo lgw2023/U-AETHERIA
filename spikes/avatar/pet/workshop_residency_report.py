@@ -16,7 +16,112 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def native_epoch(rows):
+def historical_receipts(rows):
+    """A1/A3 logged only native stages and successful Core replies."""
+    visual = [r for r in rows if r["kind"] == "workshop_visual"]
+    acks = [r for r in rows if r["kind"] == "workshop_ack"]
+
+    def delivery(r):
+        return (r["generation"], r["command_id"], r["operation"])
+
+    def stage(r):
+        return (*delivery(r), tuple(r["stages"]))
+
+    observed = {stage(r) for r in visual}
+    confirmed = {stage(r) for r in acks}
+    require(confirmed <= observed, "Core receipt without native observation")
+    known = {delivery(r): r for r in acks}
+    missing = []
+    for r in visual:
+        if stage(r) not in confirmed:
+            ack = known.get(delivery(r), {})
+            missing.append(dict(seq=r["seq"], generation=r["generation"], command_id=r["command_id"],
+                                operation=r["operation"], core_epoch=ack.get("core_epoch"),
+                                turn_id=ack.get("turn_id"), stages=r["stages"]))
+    return dict(evidence="historical", native_stages=len(visual), core_ack_responses=len(acks),
+                correlated_stages=len(confirmed), duplicate_ack_rows=len(acks)-len(confirmed),
+                unconfirmed=missing, send_attempts=None, core_rejections=None, local_terminations=None,
+                pending_stages=None, unfinished_attempts=None)
+
+
+def receipt_counts(rows):
+    """One ledger per renderer epoch. An attempt and a logical stage have distinct identities."""
+    entries = {}
+    acknowledgments = []
+    progress = {}
+    rejected, ended, retryable = Counter(), Counter(), Counter()
+    for r in rows:
+        kind = r["kind"]
+        if kind not in ("workshop_visual", "workshop_attempt", "workshop_ack", "workshop_rejected",
+                        "workshop_retryable", "workshop_local_end"):
+            continue
+        key = (r["core_epoch"], r["generation"], r["command_id"], r["operation"], r["turn_id"], tuple(r["stages"]))
+        if kind == "workshop_visual":
+            previous = progress.get(key[:-1], ())
+            chain = key[-1]
+            require(chain and chain[:len(previous)] == previous and key not in entries,
+                    "duplicate or conflicting native stage")
+            progress[key[:-1]] = chain
+            entries[key] = dict(seq=r["seq"], attempts={}, local_end=None)
+            continue
+        require(key in entries, "delivery evidence without native observation")
+        entry = entries[key]
+        attempts = entry["attempts"]
+        if kind == "workshop_local_end":
+            require(not entry["local_end"] and r.get("reason"), "invalid local termination")
+            entry["local_end"] = r["reason"]
+            ended[r["reason"]] += 1
+            # A bridge-side fence is a direct reply to the current attempt.
+            if r["reason"] in ("retired_window", "stale_binding"):
+                require(attempts, "bridge fence without attempt")
+                attempts[max(attempts)].add(kind)
+            continue
+        n = r["attempt"]
+        if kind == "workshop_attempt":
+            require(not entry["local_end"] and n == len(attempts) + 1 and n <= 3,
+                    "attempt out of bounds or after local termination")
+            if attempts:
+                require("workshop_retryable" in attempts[n-1] and "workshop_rejected" not in attempts[n-1],
+                        "retry without transient failure")
+            attempts[n] = set()
+            continue
+        require(n in attempts and kind not in attempts[n], "result without matching attempt")
+        if kind in ("workshop_rejected", "workshop_ack"):
+            require(attempts[n].isdisjoint(("workshop_rejected", "workshop_ack")), "conflicting Core results")
+        attempts[n].add(kind)
+        if kind == "workshop_ack":
+            acknowledgments.append((key, r["seq"]))
+        else:
+            require(r.get("reason"), "outcome missing reason")
+            (rejected if kind == "workshop_rejected" else retryable)[r["reason"]] += 1
+
+    direct = {key for key, seq in acknowledgments}
+    classified = Counter()
+    for key, entry in entries.items():
+        if key in direct:
+            outcome = "confirmed"
+        elif any("workshop_rejected" in responses for responses in entry["attempts"].values()):
+            outcome = "rejected"
+        elif entry["local_end"]:
+            outcome = "local_end"
+        # A later cumulative response for the exact issued command can cover
+        # a native prefix. Count the covered stage separately from the response.
+        elif any(other[:-1] == key[:-1] and other[-1][:len(key[-1])] == key[-1]
+                 and seq > entry["seq"] for other, seq in acknowledgments):
+            outcome = "cumulative_only"
+        else:
+            outcome = "pending"
+        classified[outcome] += 1
+    return dict(native_stages=len(entries), send_attempts=sum(len(e["attempts"]) for e in entries.values()),
+                core_ack_responses=len(acknowledgments), correlated_stages=len(direct),
+                duplicate_ack_rows=len(acknowledgments)-len(direct), cumulative_only_stages=classified["cumulative_only"],
+                core_rejections=dict(rejected), local_terminations=dict(ended), retryable_failures=dict(retryable),
+                stage_outcomes=dict(classified), pending_stages=classified["pending"],
+                unfinished_attempts=sum(not outcomes for e in entries.values()
+                                                               for outcomes in e["attempts"].values()))
+
+
+def native_epoch(rows, *, historical=False):
     started, = [r for r in rows if r["kind"] == "process_started"]
     ended, = [r for r in rows if r["kind"] == "process_ended"]
     shutdown, = [r for r in rows if r["kind"] == "workshop_shutdown"]
@@ -36,37 +141,19 @@ def native_epoch(rows):
     visual = [r for r in rows if r["kind"] == "workshop_visual"]
     acks = [r for r in rows if r["kind"] == "workshop_ack"]
 
-    def key(r):
-        return r["generation"], r["command_id"], tuple(r["stages"])
-
-    vis = {key(r) for r in visual}
+    if historical:
+        counts = historical_receipts(rows)
+        require(not counts["unconfirmed"], "unconfirmed legacy stages; inspect with --historical-receipts")
+    else:
+        counts = receipt_counts(rows)
+        require(not counts["pending_stages"] and not counts["unfinished_attempts"], "unsettled native delivery")
     complete = ["accepted", "started", "visual_committed", "completed"]
     valid = [complete[:i] for i in range(1, 5)] + [complete[:3] + ["interrupted"]]
     require(all(r["stages"] in valid for r in visual), "invalid or failed receipt chain")
-    confirmed = {key(r) for r in acks}
-    require(confirmed and confirmed <= vis, "Core receipt without native observation")
-    # These turns gate speaking only. Core may already be speaking by the time
-    # earlier thinking receipts arrive. Report the unconfirmed stages explicitly.
-    missing = [r for r in visual if key(r) not in confirmed]
-    for r in missing:
-        require(r["operation"] in ("first", "after-core", "after-renderer", "final")
-                and r["state"] == "thinking"
-                and any(v["seq"] > r["seq"] and v["operation"] == r["operation"]
-                        and v["generation"] == r["generation"] and v["state"] == "speaking"
-                        and v["stages"][-1] == "completed" and key(v) in confirmed for v in visual),
-                "unconfirmed stage without a verified speaking replacement")
-    require(all(r["digest"] and 0 <= r["trace_seq"] <= len(events) for r in visual), "missing native image")
+    require(acks and all(r["digest"] and 0 <= r["trace_seq"] <= len(events) for r in visual),
+            "missing Core confirmation or native image")
     generations = [r["generation"] for r in acks]
     require(generations == sorted(generations), "retired generation acknowledged after replacement")
-    active = None
-    retired = set()
-    for r in acks:
-        delivery = (r["generation"], r["command_id"])
-        stage = r["stages"][-1]
-        if delivery != active and stage == "accepted":
-            retired.add(active)
-            active = delivery
-        require(delivery not in retired or stage == "interrupted", "superseded delivery acknowledged")
     committed = [r for r in visual if r["stages"][-1] in ("completed", "visual_committed")]
     require(all(r["trace_seq"] and events[r["trace_seq"]-1]["selection"] == r["player"]["selection"]
                 for r in committed), "receipt pose disagrees with native assignment")
@@ -74,9 +161,8 @@ def native_epoch(rows):
     require(poll["reads"] > 0 and poll["peak_in_flight"] == 1, "poll missing or overlapping")
     return dict(renderer_pid=started["pid"], exit_code=ended["returncode"], native_events=len(events),
                 pose_digests=len({r["digest"] for r in committed}), poll=poll,
-                stages=dict(Counter(r["stages"][-1] for r in acks)), correlated_stages=len(confirmed),
-                unconfirmed_transient_stages=len(missing),
-                duplicate_ack_rows=len(acks)-len(confirmed), ended_timers=shutdown["timer_count"],
+                stages=dict(Counter(r["stages"][-1] for r in acks)), **counts,
+                ended_timers=shutdown["timer_count"],
                 surface_resource_counts=sorted({r["resource_count"] for r in rows if "resource_count" in r}),
                 webkit_service_counts=sorted({len(r["services"]) for r in rows if r["kind"] == "webkit_processes"}),
                 renderer_peak_rss_mib=max((r["shell_peak_rss_mib"] for r in rows if "shell_peak_rss_mib" in r),
@@ -99,7 +185,12 @@ def summarize(root):
     require(log[-1]["kind"] == "clean_exit" and log[-1]["host_exit"] == 0
             and log[-1]["remaining_owned_pids"] == [] and log[-1]["renderer_exits"] == [0, 0],
             "incomplete teardown")
-    epochs = [native_epoch(read(root / name)) for name in ("first.jsonl", "second.jsonl")]
+    epochs = []
+    for name in ("first.jsonl", "second.jsonl"):
+        rows = read(root / name)
+        legacy = not any(r["kind"] == "workshop_attempt" or
+                         (r["kind"] == "workshop_visual" and "core_epoch" in r) for r in rows)
+        epochs.append(native_epoch(rows, historical=legacy))
     samples = [r for r in log if r["kind"] == "sample"]
     require(samples and any(not r["visible"] for r in samples) and samples[-1]["visible"], "visibility coverage")
     require({r["processes"]["renderer"]["pid"] for r in samples} == {e["renderer_pid"] for e in epochs}
@@ -152,5 +243,11 @@ def sample_metrics(samples, epochs, elapsed):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("directory", type=Path)
-    print(json.dumps(summarize(cli.parse_args().directory), ensure_ascii=False, indent=2))
+    source = cli.add_mutually_exclusive_group(required=True)
+    source.add_argument("directory", nargs="?", type=Path)
+    source.add_argument("--historical-receipts", nargs="+", type=Path, metavar="JSONL",
+                        help="inspect pre-A4 renderer logs, including stages without a recorded response")
+    args = cli.parse_args()
+    report = ({p.name: historical_receipts(read(p)) for p in args.historical_receipts}
+              if args.historical_receipts else summarize(args.directory))
+    print(json.dumps(report, ensure_ascii=False, indent=2))

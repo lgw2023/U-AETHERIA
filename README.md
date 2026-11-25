@@ -89,6 +89,8 @@ D7 M2.0 已有可独立运行的 macOS 与 iPhone Simulator 角色预览。 [Spi
 
 D7 M2.1 提供 macOS 常驻角色窗口、菜单栏恢复与可选的真实 Core 连接。[桌宠启动与回归](spikes/avatar/pet/README.md) · [本机验收](docs/implementation/m21-macos-pet-window.md)
 
+绑定会话的原生桌宠可在思考转为回复时结算旧动作的赋图和中断，诊断可按命令追溯确认、拒绝及重试结果。[AVA-A4 验收](docs/quality/avatar-a4-receipt-acceptance.md)
+
 M2.2 的本机 L1 预览已验证逐类授权、撤权、Helper 生命周期和主屏两小时驻留。虚拟扩展屏复跑仍待补证。[M2.2 报告](docs/implementation/m22-macos-perception.md)
 
 M2.3 设计基线已合并，Founder/隐私决定和技术 Spike 验收待完成，生产实现未开始。[设计基线](docs/implementation/m23-screen-understanding-design.md) · [Spike 分项证据](docs/implementation/m23-screen-understanding-spike-2026-11-24.md) · [契约门禁](docs/implementation/contract-freeze-and-readiness-matrix.md#m23-screen-understanding-readiness)

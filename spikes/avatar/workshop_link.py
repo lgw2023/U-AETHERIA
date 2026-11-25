@@ -5,7 +5,7 @@ from hashlib import sha256
 from threading import Lock
 
 from aetheria_m0.__main__ import request
-from aetheria_m0.wire import ProtocolError
+from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
 class WorkshopLink:
@@ -31,9 +31,11 @@ class WorkshopLink:
             raise ValueError("invalid surface revision")
         with self.lock:
             if self.closed or revision < self.revision or (method == "workshop_receipt" and revision != self.revision):
-                raise ValueError("retired window")
+                return {"local_end": "retired_window"}
             expected = {k: self.scope[k] for k in ("character_id", "conversation_id")}
             if body.get("binding") != expected or not self.scope["conversation_id"]:
+                if method == "workshop_receipt":
+                    return {"local_end": "stale_binding"}
                 return {"semantic_state": "idle"}
             if revision > self.revision:
                 self.generation = self.catalog.retire_window(self.epoch, 0)
@@ -41,12 +43,17 @@ class WorkshopLink:
             fields = {}
             if method == "workshop_receipt":
                 if body.get("generation") != self.generation:
-                    raise ValueError("retired window")
+                    return {"local_end": "retired_window"}
                 fields = {k: body[k] for k in ("command_id", "core_epoch", "operation", "turn_id", "stages")}
             try:
                 return asyncio.run(request(self.state, method, **self.scope, **fields, generation=self.generation))
-            except (EOFError, ProtocolError, OSError, TimeoutError):
-                return {"unavailable": True}
+            except RequestRejected as exc:
+                reason = str(exc)
+                if reason in ("unavailable", "stopping"):
+                    return {"unavailable": reason}
+                return {"rejected": reason}
+            except (EOFError, ProtocolError, OSError, TimeoutError) as exc:
+                return {"unavailable": str(exc) if isinstance(exc, ProtocolError) else type(exc).__name__}
 
     def close(self):
         with self.lock:

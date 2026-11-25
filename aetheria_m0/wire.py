@@ -16,6 +16,10 @@ class ProtocolError(Exception):
     pass
 
 
+class RequestRejected(ProtocolError):
+    """The peer returned an explicit error envelope."""
+
+
 async def receive(reader):
     try:
         line = await reader.readline()
@@ -105,7 +109,7 @@ class Peer:
         await asyncio.gather(self.reader, return_exceptions=True)
 
 
-PUBLIC_ERRORS = {"invalid_request", "id_conflict", "queue_full", "unavailable", "stopping", "not_found",
+PUBLIC_ERRORS = {"invalid_request", "id_conflict", "queue_full", "context_invalidated", "no_committed_source", "unavailable", "stopping", "not_found",
                  "unsupported_version", "stale_presentation", "scope_inactive", "archived", "version_conflict", "invalid_cursor", "evidence_unavailable",
                  "subject_unresolved", "proposal_unverified", "review_closed", "sensitive", "memory_conflict",
                  "field_read_only", "field_locked", "automatic_unavailable", "expired"}

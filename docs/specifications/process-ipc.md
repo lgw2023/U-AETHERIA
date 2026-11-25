@@ -181,3 +181,9 @@ M2.2 Host 按授权启动 Native Helper，并为本机设置建立独立私有�
 | `conversation_status` | `character_id`、`conversation_id` | 两者须属于同一 owner 和角色。返回会话与角色状态、`history_seq` 及 `current`。有在途回合时返回其 operation 和状态，其次为最早排队项，空闲时为 null。查询归档会话保留其归档状态。 |
 
 窗口以历史水位和 `conversation_history` 游标补读提交记录。生成期间按作用域和 operation 调用 `events`，Core epoch 变化后重新取增量。发送使用 `submit` 的 operation 幂等语义，取消使用 `cancel` 并核对终态。桌宠通过 `workshop_state` 接收 Core 单独选出的最新用户回合，经 `workshop_receipt` 回执，切换或停用时调用 `workshop_retire`。这些方法用于本机 M0，跨平台契约继续按 Proposed 评审。[桌宠复现入口](../../spikes/avatar/pet/README.md#ava-a3-快捷聊天验收)
+
+### AVA-A4 原生执行回执
+
+本机 launcher 在同一串行通道上发送 state、receipt 和 retire。一次 receipt 指向已下发的窗口投递，携带原 core_epoch、generation、command_id、operation、turn_id 及有序 stages。Core 只更新该投递的内存进度。租期与版本校验、累计阶段及跨回合中断规则见[表现协调器](avatar-presentation-coordinator.md#ava-a1-绑定会话的本机原生路径)。
+
+launcher 向原生窗口返回 Core 的确认对象，或带原因的 `rejected`、`unavailable`、`local_end`。明确拒绝随首次响应结束。连接中断、超时、无效帧及 Host 暂不可用可在原租期内重试。launcher 本地的旧窗口、错绑检查有独立的终止原因。AppKit 的串行 FIFO 最多保存 16 个阶段，含队首；每项最多发送 3 次，复用跟随轮询触发重试。队满时明确终止新到阶段。退休先处理已排在栅栏前的工作，对仍待投递的项记录 retired，然后发送 retire。退出等待串行栅栏并清理余项。投递结果没有设置视图或绑定的入口。

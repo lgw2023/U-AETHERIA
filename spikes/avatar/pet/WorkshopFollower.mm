@@ -1,6 +1,21 @@
 #import "WorkshopFollower.h"
 #import "../apple/Spike.h"
 
+// Pending entries and attempt counts belong to the serial I/O queue.
+static const NSUInteger PendingLimit = 16;
+static const NSUInteger AttemptLimit = 3;
+
+static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *details) {
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue]) {
+        NSMutableDictionary *row = [receipt mutableCopy];
+        [row addEntriesFromDictionary:details];
+        row[@"kind"] = kind;
+        post(@"evidence", row);
+    }
+#endif
+}
+
 @implementation WorkshopFollower {
     WorkshopPlayer *_player;
     dispatch_queue_t _io;
@@ -10,13 +25,16 @@
     double _readMs, _longestReadMs;
 #endif
     BOOL _enabled, _motion, _expressions, _polling, _switching;
-    NSDictionary *_current, *_pendingReceipt, *_binding;
+    NSDictionary *_current, *_binding;
+    NSMutableArray<NSDictionary *> *_pending;
+    NSUInteger _attempts;
 }
 
 - (instancetype)initWithPlayer:(WorkshopPlayer *)player binding:(NSDictionary *)binding {
     if ((self = [super init])) {
         _player = player;
         _binding = [binding copy];
+        _pending = [NSMutableArray new];
         _io = dispatch_queue_create("org.uaetheria.pet.workshop", DISPATCH_QUEUE_SERIAL);
     }
     return self;
@@ -27,9 +45,11 @@
     [_player select:@"待机" motionAllowed:NO];
     NSNumber *old = @(_revision++);
     NSDictionary *body = @{@"revision": old, @"binding": _binding};
-    dispatch_async(_io, ^{ post(@"workshop_retire", body); });
+    dispatch_async(_io, ^{
+        [self endPending:@"retired"];
+        post(@"workshop_retire", body);
+    });
     _current = nil;
-    _pendingReceipt = nil;
 }
 
 - (void)configureVisible:(BOOL)visible automatic:(BOOL)automatic motion:(BOOL)motion expressions:(BOOL)expressions {
@@ -42,31 +62,70 @@
     _expressions = expressions;
 }
 
-- (void)sendReceipt:(NSDictionary *)receipt {
-    dispatch_async(_io, ^{
-        NSDictionary *ack = post(@"workshop_receipt", receipt);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (self->_pendingReceipt == receipt && [ack[@"stages"] isEqual:receipt[@"stages"]])
-                self->_pendingReceipt = nil;
-        });
-    });
+- (void)endPending:(NSString *)reason {
+    for (NSDictionary *receipt in _pending)
+        receiptEvent(@"workshop_local_end", receipt, @{@"reason": reason});
+    [_pending removeAllObjects];
+    _attempts = 0;
+}
+
+- (void)flushReceipts {
+    while (_pending.count) {
+        NSDictionary *receipt = _pending.firstObject;
+        NSString *end = nil;
+        if ([receipt[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000) {
+            end = @"lease_expired";
+        } else {
+            NSNumber *attempt = @(++_attempts);
+            receiptEvent(@"workshop_attempt", receipt, @{@"attempt": attempt});
+            NSMutableDictionary *body = [receipt mutableCopy];
+            body[@"attempt"] = attempt;
+            NSDictionary *result = post(@"workshop_receipt", body);
+            if (result[@"local_end"]) {
+                end = result[@"local_end"];
+            } else if (![result[@"stages"] isEqual:receipt[@"stages"]] && !result[@"rejected"]) {
+                NSString *reason = result[@"unavailable"] ?: @"bridge_unavailable";
+                receiptEvent(@"workshop_retryable", receipt, @{@"reason": reason, @"attempt": attempt});
+                if (_attempts < AttemptLimit) return;
+                end = @"attempt_limit";
+            }
+        }
+        if (end) receiptEvent(@"workshop_local_end", receipt, @{@"reason": end});
+        [_pending removeObjectAtIndex:0];
+        _attempts = 0;
+    }
+}
+
+- (void)finish {
+    [self configureVisible:NO automatic:NO motion:NO expressions:NO];
+    // No main-thread callback is required to finish an already queued receipt or fence.
+    dispatch_sync(_io, ^{ [self endPending:@"shutdown"]; });
 }
 
 - (void)record:(NSArray *)stages intent:(NSDictionary *)item revision:(NSUInteger)revision {
     NSMutableDictionary *receipt = [[item dictionaryWithValuesForKeys:
         @[@"generation", @"command_id", @"core_epoch", @"turn_id", @"operation"]] mutableCopy];
+    NSDictionary *lease = [item[@"command_id"] isEqual:_current[@"command_id"]] ? _current : item;
+    receipt[@"expires_at"] = lease[@"expires_at"];
     receipt[@"stages"] = stages;
     receipt[@"binding"] = _binding;
     receipt[@"revision"] = @(revision);
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
         evidence(@{@"kind": @"workshop_visual", @"stages": stages, @"command_id": item[@"command_id"],
+                   @"core_epoch": item[@"core_epoch"], @"turn_id": item[@"turn_id"],
                    @"generation": item[@"generation"], @"trace_seq": @([_player traceSequence]),
                    @"state": item[@"semantic_state"], @"operation": item[@"operation"],
                    @"digest": [_player imageDigest] ?: @"", @"player": [_player state] ?: @{}});
 #endif
-    _pendingReceipt = receipt;
-    [self sendReceipt:receipt];
+    dispatch_async(_io, ^{
+        if (self->_pending.count >= PendingLimit) {
+            receiptEvent(@"workshop_local_end", receipt, @{@"reason": @"queue_full"});
+            return;
+        }
+        [self->_pending addObject:receipt];
+        if (self->_pending.count == 1) [self flushReceipts];
+    });
 }
 
 #ifdef PET_INSTRUMENTATION
@@ -109,6 +168,7 @@
     double start = nowMs();
 #endif
     dispatch_async(_io, ^{
+        [self flushReceipts];
         NSDictionary *item = post(@"workshop_state", body);
         dispatch_async(dispatch_get_main_queue(), ^{
 #ifdef PET_INSTRUMENTATION
@@ -120,7 +180,7 @@
 #endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
-            [self apply:item revision:revision];
+            if (item && !item[@"unavailable"]) [self apply:item revision:revision];
         });
     });
 }
@@ -132,12 +192,10 @@
     }
     if ([item[@"command_id"] isEqual:_current[@"command_id"]]) {
         _current = item;
-        if (_pendingReceipt) [self sendReceipt:_pendingReceipt];
         return;
     }
     BOOL animate = _motion && [_current[@"semantic_state"] isEqual:@"attentive"] &&
         [item[@"turn_id"] isEqual:_current[@"turn_id"]] && [item[@"core_epoch"] isEqual:_current[@"core_epoch"]];
-    _current = item;
     __weak WorkshopFollower *weak = self;
     if (_player) {
         [_player presentState:item[@"semantic_state"] animateThinking:animate expressions:_expressions
@@ -146,5 +204,6 @@
         [self record:@[@"accepted"] intent:item revision:revision];
         [self record:@[@"accepted", @"failed"] intent:item revision:revision];
     }
+    _current = item;
 }
 @end
