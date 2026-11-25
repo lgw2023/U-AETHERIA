@@ -66,6 +66,7 @@ RECEIPTS = (COMMITTED[:1], COMMITTED[:2], VISUAL, COMMITTED, INTERRUPTED,
 
 @dataclass
 class Delivery:
+    selection: str
     keys: dict
     expires_at: int
     versions: tuple
@@ -95,12 +96,19 @@ class Surface:
     current: Delivery | None = None
     previous: Delivery | None = None
     retired: bool = False
+    issued: int = 0
 
-    def issue(self, keys, expires_at, versions):
-        if not self.current or self.current.keys != keys:
+    def issue(self, selection, item, operation, versions):
+        if not self.current or self.current.selection != selection:
+            self.issued += 1
+            # Returning to the same pose after replacement is a separate execution.
+            command = sha256(f"{selection}/{self.issued}".encode()).hexdigest()
+            keys = dict(command_id=command, core_epoch=item["core_epoch"], turn_id=item["turn_id"],
+                        operation=operation)
             self.previous = self.current
-            self.current = Delivery(keys, expires_at, versions)
-        self.current.expires_at = expires_at
+            self.current = Delivery(selection, keys, item["expires_at"], versions)
+        self.current.expires_at = item["expires_at"]
+        return self.current.keys
 
     def receive(self, core, latest_operation, versions, request):
         for delivery in (self.current, self.previous):
@@ -172,8 +180,6 @@ class WorkshopPresentations:
         item = intent(core.store, scope, core.store.get(op), generation, "DeepSeek", core.recipient,
                       any(d["id"] == op for d in core.deltas), core.generation)
         identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
-        command = sha256(identity.encode()).hexdigest()
-        keys = dict(command_id=command, core_epoch=core.generation, turn_id=item["turn_id"], operation=op)
-        slot.issue(keys, item["expires_at"], versions)
+        keys = slot.issue(identity, item, op, versions)
         return {**keys, **scope._asdict(), "generation": generation,
                 "semantic_state": item["semantic_state"], "expires_at": item["expires_at"]}

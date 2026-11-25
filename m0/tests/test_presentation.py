@@ -168,6 +168,77 @@ class WorkshopTests(unittest.IsolatedAsyncioTestCase):
                 if issue_speaking:
                     self.assertEqual(current["command_id"], speaking["command_id"])
 
+    async def test_previous_delivery_validates_its_own_context_lease_and_versions(self):
+        store, core = self.store, self.core
+        store.submit("old", "synthetic", scope=self.scope)
+        store.record_context("old-session", build(store, self.scope)[1], self.scope)
+        store.claim("old-session")
+        old = await core.command(self.binding)
+        visual = self.receipt(old, self.done[:3])
+        interrupted = visual | {"stages": self.done[:3] + ["interrupted"]}
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await core.command(interrupted)
+        await core.command(visual)
+        store.submit("latest", "synthetic", scope=self.scope)
+        current = await core.command(self.binding)
+        with patch("aetheria_m0.presentation.snapshot_live", return_value=False) as live:
+            with self.assertRaisesRegex(Rejected, "context_invalidated"):
+                await core.command(interrupted)
+            live.assert_called_once_with(store, *store.context_for_turn("old"), recipient=core.recipient)
+        with patch("aetheria_m0.presentation.now_ms", return_value=old["expires_at"]):
+            with self.assertRaisesRegex(Rejected, "stale_presentation"):
+                await core.command(interrupted)
+        _, other = new_conversation(store)
+        for wrong in (dict(character_id=other.character_id, conversation_id=other.conversation_id),
+                      dict(core_epoch="retired"), dict(surface_id="c" * 64), dict(generation=2)):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(Rejected, "stale_presentation"):
+                await core.command(interrupted | wrong)
+        ack = await core.command(interrupted)
+        self.assertEqual(ack, await core.command(interrupted))
+        self.assertEqual((await core.command(self.binding))["command_id"], current["command_id"])
+        character = self.scope.character_id
+        archived = store.identity.set_state(character, "archived", 1, store.withdraw_queued)
+        with self.assertRaisesRegex(Rejected, "scope_inactive"):
+            await core.command(interrupted)
+        store.identity.set_state(character, "active", archived["version"], store.withdraw_queued)
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await core.command(interrupted)
+
+    async def test_return_to_attentive_issues_a_distinct_delivery(self):
+        self.store.submit("op", "synthetic", scope=self.scope)
+        queued = await self.core.command(self.binding)
+        await self.core.command(self.receipt(queued, self.done))
+        self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
+        self.store.claim("session")
+        self.store.bound("op", "message")
+        thinking = await self.core.command(self.binding)
+        self.assertEqual(thinking["semantic_state"], "thinking")
+        self.store.cancellation_requested("op")
+        cancelling = await self.core.command(self.binding)
+        self.assertEqual(cancelling["semantic_state"], queued["semantic_state"])
+        self.assertNotEqual(cancelling["command_id"], queued["command_id"])
+        self.assertEqual((await self.core.command(self.binding))["command_id"], cancelling["command_id"])
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await self.core.command(self.receipt(queued, self.done))
+        await self.core.command(self.receipt(cancelling, self.done[:1]))
+
+    async def test_unissued_and_evicted_deliveries_cannot_settle(self):
+        self.store.submit("op", "synthetic", scope=self.scope)
+        first = await self.core.command(self.binding)
+        self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
+        self.store.claim("session")
+        thinking = await self.core.command(self.binding)
+        self.store.bound("op", "message")
+        self.core.deltas.append({"id": "op"})
+        speaking = await self.core.command(self.binding)
+        self.assertEqual(len({x["command_id"] for x in (first, thinking, speaking)}), 3)
+        for r in (self.receipt(first, self.done), self.receipt(speaking, self.done) | {"command_id": "unissued"}):
+            with self.assertRaisesRegex(Rejected, "stale_presentation"):
+                await self.core.command(r)
+        await self.core.command(self.receipt(thinking, self.done))
+        with self.assertRaisesRegex(Rejected, "id_conflict"):
+            await self.core.command(self.receipt(thinking, ["accepted", "failed"]))
+
     async def test_failed_and_cancelled_project_static_fallback(self):
         for state, expected in (("failed", "unavailable"), ("cancelled", "idle")):
             self.store.submit(state, "private", scope=self.scope)
