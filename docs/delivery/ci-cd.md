@@ -15,6 +15,7 @@
 | Spike A | 在 Linux runner 执行合成 Host/Core/DSH 和本地 socket 测试 | 协议与故障夹具的断言；真实 DSH/macOS 证据见 [Spike A 报告](../spikes/spike-a-results.md) |
 | Avatar source / synthetic | 检查公开仓库的源码资源边界，运行 Avatar 的 Python、Node 和几何合成回归 | 当前 source/synthetic inventory 与被测规则；不验证第三方模型或授权资格 |
 | 原生 WorkshopPlayer | `native-workshop` job 在 macOS 15 编译普通及 instrumentation AppKit 桌宠，以内存合成图运行实际播放器并保存 JSON | 吃饭时序、动作取消/替换、表情裁切、镜像、缓存与计时器有界；不替代目标 Mac 的原始角色视觉与长时驻留验收，见[本轮报告](../quality/avatar-workshop-native-regression-2026-11-25.md) |
+| 原生外观与工坊短时驻留 | 同一 macOS job 检查共用 PortraitView 的几何/alpha/镜像/离屏密度，生成 41 场景审阅册，并执行 120 秒实际 AppKit 驻留及减少动态的预期拒绝 | 合成输入使用显式进程内动态夹具，记录实际/有效设置，不写系统偏好；覆盖渲染、生命周期、缓存与资源记录。原画人工结论和两小时驻留另行记证，见[外观验收报告](../quality/avatar-appearance-review-2026-11-25.md) |
 | 独立外观预览器 | `art-preview` job 运行 Node 逻辑测试及锁定 Playwright 的 Chromium 浏览器回归，保存截图与 execution.json | file:// 初始化、本地图片/八格导入、比例、控制与减少动态行为；不代表原生 macOS/iPhone 或图稿美术验收，见[运行说明](../../spikes/avatar/art-preview/README.md) |
 
 docs-contracts 由其中列明的 paths 触发；avatar-contracts 对全部 PR 及 main push 运行，没有 paths 过滤。不同 workflow 的触发与检查覆盖范围分别核对，不能将某次无 workflow 运行误记为“全部检查通过”。当前工具安装版本尚未全部锁定；独立预览器的 Playwright 测试依赖已在模块锁文件中固定。

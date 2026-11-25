@@ -1,8 +1,10 @@
 # DeepSeek 蓝色大肥鱼：主线资产盘点与完善计划
 
-**版本：** v0.5 · **日期：** 2026-11-25 · **状态：** PR #54 真实精选包原生回归已通过；PR #55 整合代码的 macos-15 合成 CI 8 组通过；AVA-A2 已审阅 DeepSeek 原生窗口画面，绑定会话连续实测 2325.037 秒通过
+**版本：** v0.6 · **日期：** 2026-11-25 · **状态：** PR #54 真实精选包原生回归已通过；PR #55 整合代码的 macos-15 合成 CI 8 组通过；PR #57 / AVA-A2 已审阅 DeepSeek 原生窗口画面，绑定会话连续实测 2325.037 秒通过；新增独立工具的最终整合 CI 已通过
 
 **关联：** AVA-001 / MOD-13、ADR-0005、OD-010～012、ART-W09。
+
+当前主线为 `92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44`。[项目开发约定](../../AGENTS.md)以连续实测 1800 秒（30 分钟）作为完整常驻标准；A2 的 2325.037 秒已满足该标准。原画视觉与本机完整常驻不再列为未验事项，物理 2× 屏幕、WindowServer 呈现时钟和 iPhone 另列专项。
 
 ## 1. 角色身份与唯一视觉基准
 
@@ -60,6 +62,8 @@ PR #55 整合 PR #54 后新增的 `macos-15` AppKit 合成原生 CI **8 组全�
 
 DeepSeek 表情板每列取 x=500n+16、y=82、宽 468、高 552 像素。背向并腿过渡帧的放置向下校正 20 个源像素。其余角色继续使用各自既有映射。视觉证据覆盖真实 1× 窗口、2× 离屏位图和两种合成背景。
 
+镜像路径按源 RGB 配置逐像素翻转，A2 已复核左右原画及镜像采样点；该修复与表情留边、背向脚底校正一起保留。A2 的 76 组常驻样本、资源趋势、回执及实际退出过程见[完整报告](../quality/avatar-a2-native-acceptance.md)与[数值摘要](../quality/avatar-a2-native-residency.json)。
+
 ## 5. P0 工作包
 
 | 工作包 | 交付 | 完成条件 | 当前状态 |
@@ -74,9 +78,22 @@ DeepSeek 表情板每列取 x=500n+16、y=82、宽 468、高 552 像素。背向
 
 本计划不要求新绘制 DeepSeek 角色、不要求八模型同步补完、不把栖光制作列为 DeepSeek 主线依赖。
 
+### 本轮独立工具增量
+
+| 入口 | 用途与证据范围 |
+|---|---|
+| [workshop_visual.py](../../spikes/avatar/pet/workshop_visual.py) 与 [workshop_review_sheet.py](../../spikes/avatar/pet/workshop_review_sheet.py) | 保留 PR #57 的实窗取图、ICC 转换、静态/绑定序列对照与逐次赋图记录 |
+| [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py) | 保留真实 Host/Core/DSH、绑定会话、重启与退出的 1800 秒完整常驻入口及 A2 已完成结果 |
+| [workshop_visual_gallery.py](../../spikes/avatar/pet/workshop_visual_gallery.py) | 新增 41 场景/164 张 PNG 的离屏 HTML 审阅图库；1×/2× 为离屏原生密度，每次新记录默认未审阅 |
+| [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py) | 新增独立手动播放场景循环，默认 1800 秒；隔离测试 Host/Core，不替代绑定会话路径 |
+
+最终整合代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 的 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203) 均通过。原生 9 组、PortraitView 8 组、图库 41 场景/164 张 PNG，以及最新 468 × 552 裁切和 `frame_drop` 检查通过；独立手动循环请求 120 秒、实测 123.083205 秒。这是合成短时回归，完整常驻仍引用 A2 的 2325.037 秒。
+
+整合前 `ee8dcb1` 证据在[本轮外观报告](../quality/avatar-appearance-review-2026-11-25.md)中归档；命令与证据范围见[本机操作](../../spikes/avatar/pet/README.md)。本轮工具整合已完成，下一步聚焦栖光 P1 正式女性母版与八表情。
+
 ## 6. 栖光辅助线与模型角色冻结
 
-栖光是 U-AETHERIA 原创女性辅助陪伴形象，后续以用户提供的两张正式女性 PNG 为视觉参考；她不进入 DeepSeek 的资产目录或角色身份。八模型拟人角色保留精选包现有成果，暂停新增设计与补齐工作。DeepSeek 作为默认主角先完成现有资产核对和体验完善。
+栖光是 U-AETHERIA 原创女性辅助陪伴形象，后续以用户提供的两张正式女性 PNG 为视觉参考；她不进入 DeepSeek 的资产目录或角色身份。八模型拟人角色保留精选包现有成果，暂停新增设计与补齐工作。DeepSeek 默认主角的 A2 已完成，后续沿用该基线持续回归；栖光女性母版、正式八表情、跨形态资源与建模仍待制作。
 
 ## 7. 资源权利边界
 
@@ -89,4 +106,4 @@ DeepSeek 表情板每列取 x=500n+16、y=82、宽 468、高 552 像素。背向
 
 ## 8. 当前结论
 
-**正确形象已确认；现有素材与运行时能力已有基础；本阶段目标是忠实沿用、核对、修复与完善，而不是重新创作。** 任何未来补充都必须先给出原素材对照和具体缺口证据，再决定最小改动。
+**正确形象、原画窗口视觉和绑定会话完整常驻已在 A2 验收；独立工具整合及 CI 已完成，后续沿此基线维护原素材一致性。** 任何未来补充都必须先给出原素材对照和具体缺口证据，再决定最小改动。

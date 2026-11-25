@@ -56,7 +56,7 @@ python3 -B spikes/avatar/pet/workshop_acceptance.py \
 bash spikes/avatar/tests/run_workshop_native.sh "$PRIVATE_OUTPUT"
 ```
 
-同一脚本加入 `macos-15` CI，当前执行状态见[2026-11-25 原生回归报告](../../../docs/quality/avatar-workshop-native-regression-2026-11-25.md)。合成图检查裁切与镜像的像素算法；目标 Mac 原画的表情、头饰、锚点和清晰度仍单独验收。本节回归不要求切换账户、修改系统权限或真实睡眠；下方 Live2D 多屏与系统睡眠专项不作为本节的前置条件。
+同一脚本加入 `macos-15` CI，历史执行状态见[2026-11-25 原生回归报告](../../../docs/quality/avatar-workshop-native-regression-2026-11-25.md)。合成图检查裁切与镜像的像素算法；目标 Mac 原画的表情、头饰、锚点和清晰度已在 [AVA-A2](../../../docs/quality/avatar-a2-native-acceptance.md)独立完成审阅。本节回归不要求切换账户、修改系统权限或真实睡眠；下方 Live2D 多屏与系统睡眠专项不作为本节的前置条件。
 
 ## 连接 Core
 
@@ -159,3 +159,35 @@ python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
 驱动创建临时状态目录、合成 Provider、两个隔离角色和会话，启动真实 Host/Core/DSH 和绑定会话的原生窗口。计划在 25% 隐藏、30% 恢复、40% 重启 Core、60% 重启 Renderer、82% 再提交文字回合。`progress.jsonl` 每行带 UTC 与单调经过时间，记录计划阶段、PID、CPU/RSS、窗口、计时器、缓存与轮询计数。`first.jsonl` 和 `second.jsonl` 分属两次 Renderer 生命周期。样本间隔另计读取窗口和清空 trace 的控制通路耗时。
 
 自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。本机各类常驻的完整时长为 30 分钟。默认调度的自动报告要求 `summary.json` 为 `complete`、连续实测满 1800 秒（30 分钟）、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。
+
+A2 原画视觉与绑定会话常驻已经完成：186 × 248 pt、物理 1× 窗口和 2× 离屏图已审阅，连续常驻实测 2325.037 秒。背向并腿帧下移 20 个源像素、镜像颜色和 DeepSeek 表情裁切的修复随 PR #57 合入 `92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44`。实际运行提交、76 组样本、资源指标及收尾过程保留在 A2 报告与[数值摘要](../../../docs/quality/avatar-a2-native-residency.json)中。物理 2× 显示器、WindowServer 呈现时钟和 iPhone 另列专项。
+
+## 独立离屏审阅图库
+
+新增 `workshop_visual_gallery.py` 用于日常逐格审阅，与上面的 `workshop_visual.py` 实窗/逐次赋图入口并存。`PACK` 仍指向已审计精选包，输出必须是仓库外的新目录。
+
+```sh
+python3.12 -B spikes/avatar/pet/workshop_visual_gallery.py \
+  --pack "$PACK" --output "$PRIVATE_OUTPUT/gallery"
+```
+
+输出 `index.html`、`manifest.json` 和 164 张 PNG：待机、八表情及七动作的各帧位置共 41 个场景，每格包含浅/深背景与 1×/2× 离屏原生渲染密度。窗口基准为 186 × 248 逻辑点，使用当前播放器的 DeepSeek 裁切、背向帧放置和镜像实现。这里的 2× 不代表实际显示器 backing scale。
+
+打开 `index.html` 可逐项选择“未审阅 / 通过 / 需修订”、填写观察并导出审阅 JSON。每次生成均默认未审阅，保留资产 SHA-256、代码来源及 `native_offscreen` 范围；不会自动沿用 A2 的美术结论。显式 `--synthetic` 可替代 `--pack` 检查工具，页面与记录始终标记合成来源。原画、导出图和观察记录保留在私有输出目录。
+
+## 独立手动播放驻留
+
+新增 `workshop_playback_residency.py` 运行真实 AppKit 工坊窗口和隔离测试 Host/Core，循环检查手动动作；绑定会话、DSH 与重启场景继续使用上面的主线 `workshop_residency.py`。
+
+```sh
+python3.12 -B spikes/avatar/pet/workshop_playback_residency.py \
+  --pack "$PACK" --seconds 1800 --output "$PRIVATE_OUTPUT/playback-residency"
+```
+
+此入口预热全部图像后按墙钟测量，默认 1800 秒并完成正在执行的场景。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒仅采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。`summary.json` 保存请求/实际时长、场景次数、资源趋势、最终计时器与 Core 数据对比，失败同样保留记录。完整常驻仍要求连续实测达到[项目约定](../../../AGENTS.md)的 1800 秒；更短运行只按实际时长记录。
+
+脚本先检查原生菜单和动态设置。目标 Mac 开启系统“减少动态”时，原画路径沿用实际设置，明确报告动态动作不可用并保留诊断。CI 使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时播放，再以 `--fixture-system-reduce-motion on` 检查正确拒绝。该夹具只向 instrumentation 测试进程提供输入，不写系统偏好；报告同时保留系统真实值与有效测试值，`--pack` 拒绝 fixture 参数。
+
+与 PR #57 修复整合后的代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 已通过 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 的三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203)。原生 9 组、PortraitView 8 组、41 场景/164 张 PNG、最新 468 × 552 表情裁切及 `frame_drop` 检查通过；独立手动循环请求 120 秒、实测 123.083205 秒，属于合成短时回归，完整标准仍为 1800 秒。
+
+A2 已完成的 2325.037 秒原画绑定会话常驻保留独立记录；整合前 `ee8dcb1` 证据在[本轮外观报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)中简要归档。本轮工具整合已完成，后续制作重点为栖光 P1 的正式女性母版与八表情。
