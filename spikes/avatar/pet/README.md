@@ -188,4 +188,6 @@ python3.12 -B spikes/avatar/pet/workshop_playback_residency.py \
 
 脚本先检查原生菜单和动态设置。目标 Mac 开启系统“减少动态”时，原画路径沿用实际设置，明确报告动态动作不可用并保留诊断。CI 使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时播放，再以 `--fixture-system-reduce-motion on` 检查正确拒绝。该夹具只向 instrumentation 测试进程提供输入，不写系统偏好；报告同时保留系统真实值与有效测试值，`--pack` 拒绝 fixture 参数。
 
-整合前提交 `ee8dcb1` 已完成 121.97 秒合成驻留、12 类场景共 31 次，并生成 41 场景/164 张图库图像；它是独立工具的历史证据。与 PR #57 修复整合后的最终 CI 尚待运行，按[本轮外观报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)记录实际结果。该短时合成记录与 A2 已完成的 2325.037 秒原画绑定会话常驻分别归档。
+与 PR #57 修复整合后的代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 已通过 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 的三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203)。原生 9 组、PortraitView 8 组、41 场景/164 张 PNG、最新 468 × 552 表情裁切及 `frame_drop` 检查通过；独立手动循环请求 120 秒、实测 123.083205 秒，属于合成短时回归，完整标准仍为 1800 秒。
+
+A2 已完成的 2325.037 秒原画绑定会话常驻保留独立记录；整合前 `ee8dcb1` 证据在[本轮外观报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)中简要归档。本轮工具整合已完成，后续制作重点为栖光 P1 的正式女性母版与八表情。

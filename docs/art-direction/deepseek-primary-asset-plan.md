@@ -1,6 +1,6 @@
 # DeepSeek 蓝色大肥鱼：主线资产盘点与完善计划
 
-**版本：** v0.6 · **日期：** 2026-11-25 · **状态：** PR #54 真实精选包原生回归已通过；PR #55 整合代码的 macos-15 合成 CI 8 组通过；PR #57 / AVA-A2 已审阅 DeepSeek 原生窗口画面，绑定会话连续实测 2325.037 秒通过；新增独立工具的最终整合 CI 待运行
+**版本：** v0.6 · **日期：** 2026-11-25 · **状态：** PR #54 真实精选包原生回归已通过；PR #55 整合代码的 macos-15 合成 CI 8 组通过；PR #57 / AVA-A2 已审阅 DeepSeek 原生窗口画面，绑定会话连续实测 2325.037 秒通过；新增独立工具的最终整合 CI 已通过
 
 **关联：** AVA-001 / MOD-13、ADR-0005、OD-010～012、ART-W09。
 
@@ -87,7 +87,9 @@ DeepSeek 表情板每列取 x=500n+16、y=82、宽 468、高 552 像素。背向
 | [workshop_visual_gallery.py](../../spikes/avatar/pet/workshop_visual_gallery.py) | 新增 41 场景/164 张 PNG 的离屏 HTML 审阅图库；1×/2× 为离屏原生密度，每次新记录默认未审阅 |
 | [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py) | 新增独立手动播放场景循环，默认 1800 秒；隔离测试 Host/Core，不替代绑定会话路径 |
 
-独立工具整合前提交 `ee8dcb1` 已取得 121.97 秒合成驻留、12 类场景共 31 次、8 组原生视图检查及 164 张图库输出。该结果只证明当时的工具版本；最终合入 A2 修复后的 CI 仍待运行。工具入口和证据范围见[本机操作](../../spikes/avatar/pet/README.md)，实际整合结果归[本轮外观报告](../quality/avatar-appearance-review-2026-11-25.md)。
+最终整合代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 的 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203) 均通过。原生 9 组、PortraitView 8 组、图库 41 场景/164 张 PNG，以及最新 468 × 552 裁切和 `frame_drop` 检查通过；独立手动循环请求 120 秒、实测 123.083205 秒。这是合成短时回归，完整常驻仍引用 A2 的 2325.037 秒。
+
+整合前 `ee8dcb1` 证据在[本轮外观报告](../quality/avatar-appearance-review-2026-11-25.md)中归档；命令与证据范围见[本机操作](../../spikes/avatar/pet/README.md)。本轮工具整合已完成，下一步聚焦栖光 P1 正式女性母版与八表情。
 
 ## 6. 栖光辅助线与模型角色冻结
 
@@ -104,4 +106,4 @@ DeepSeek 表情板每列取 x=500n+16、y=82、宽 468、高 552 像素。背向
 
 ## 8. 当前结论
 
-**正确形象、原画窗口视觉和绑定会话完整常驻已在 A2 验收；当前沿用这些成果整合独立工具，继续维护原素材一致性。** 任何未来补充都必须先给出原素材对照和具体缺口证据，再决定最小改动。
+**正确形象、原画窗口视觉和绑定会话完整常驻已在 A2 验收；独立工具整合及 CI 已完成，后续沿此基线维护原素材一致性。** 任何未来补充都必须先给出原素材对照和具体缺口证据，再决定最小改动。

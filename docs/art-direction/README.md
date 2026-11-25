@@ -6,7 +6,7 @@
 
 ## 1. 当前起点
 
-审查基线为 `main@92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44`（已合并 PR #57）。DeepSeek 原画视觉审阅、手动动作、绑定会话与连续 **2325.037 秒**常驻已完成；完整常驻标准为 **1800 秒（30 分钟）**。当前工作是保留这些主线修复和证据，整合独立审阅图库与合成回归工具，再推进栖光女性母版。下表记录已有资源能力，实际执行环境与范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
+审查基线为 `main@92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44`（已合并 PR #57）。DeepSeek 原画视觉审阅、手动动作、绑定会话与连续 **2325.037 秒**常驻已完成；完整常驻标准为 **1800 秒（30 分钟）**。独立审阅图库与合成回归工具已完成整合，代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 的 CI 已通过，下一步聚焦栖光女性母版与八表情。下表记录已有资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
 
 | 外观 | 桌宠待机资源 | 当前动作 | 当前表情 |
 |---|---|---|---|
@@ -81,14 +81,16 @@
 | 工作 | 已有证据 | 剩余工作 |
 |---|---|---|
 | DeepSeek 原画视觉（P0） | A2 已核对原画、1× 实窗、2× 离屏位图与深浅背景；已修正背向并腿帧下移 20 源像素、镜像颜色和表情裁切 | 后续修订继续使用相同原素材对照；物理 2× 屏幕与 iPhone 另列专项 |
-| 原生动作与切换（P0） | A2 手动三轮吃饭、四向行走、工作/等待、八表情和绑定会话切换通过；9 组 AppKit 专项夹具通过 | 完成独立工具与 PR #57 主线修复整合后的 CI |
+| 原生动作与切换（P0） | A2 手动三轮吃饭、四向行走、工作/等待、八表情和绑定会话切换通过；整合 CI 的 9 组原生与 8 组 PortraitView 检查通过 | 后续代码与资源修订按此基线持续回归 |
 | 绑定会话常驻（P0） | 连续 2325.037 秒、76 组样本；满足 1800 秒完整标准；原生窗口和测试进程已收尾 | 保留完整实测结论，后续回归按 30 分钟标准执行 |
-| 独立预览与合成工具 | Web 导入预览已有实现；新增离屏图库与独立手动播放循环；整合前提交 `ee8dcb1` 合成驻留 121.97 秒已归档 | 最终整合 CI 待运行；短时合成证据与 A2 原画常驻各自归档 |
+| 独立预览与合成工具 | 整合 CI 已通过；图库 41 场景/164 张 PNG；独立手动循环请求 120 秒、实测 123.083205 秒 | 工具可用于后续制作；新图库仍需逐项审阅，短时合成结果单独归档 |
 | 栖光女性辅助角色（P1） | 两张用户提供的正式女性 PNG 已指定 | 女性母版、正式八表情、正侧背、匹配半身与建模均未完成 |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
 
-下一步先完成最终整合 CI，再按两张正式参考图推进栖光女性母版与八表情。命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立工具及整合结果归[本轮外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
+最终整合的 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203) 均通过，最新 468 × 552 表情裁切与 `frame_drop` 检查已覆盖。123.083205 秒是合成短时回归，完整常驻仍以 A2 的 2325.037 秒为证；整合前 `ee8dcb1` 证据在本轮报告中保留。
+
+下一步按两张正式参考图推进栖光女性母版与八表情。命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立工具及整合结果归[本轮外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
 
 栖光制作以[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的 `qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）和 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）为依据。先核对这两张原图，再制作女性母版与八表情；历史 v0.2 中性稿和旧提示词不作为返修底稿。ART-QA 场景仍在[美术质量验收](asset-quality-standard.md)定义，实际结果保留在各执行报告。
