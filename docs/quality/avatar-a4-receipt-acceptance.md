@@ -26,6 +26,7 @@ Launcher 保留 Core 的明确拒绝和传输故障原因。Follower 对待投�
 | A4 连续交付 16 个新命令并断开回执通道 | 76 | 48 | 12 | 16 | 48 | 0 / 0 |
 | A1 五个 Renderer 日志，含故意缺图的 failed 阶段 | 98 | 98 | 98 | 0 | 0 | 0 / 0 |
 | A3 快捷聊天短测 | 92 | 92 | 92 | 0 | 0 | 0 / 0 |
+| A3 连续常驻所带的功能段 | 92 | 92 | 92 | 0 | 0 | 0 / 0 |
 
 在 A4 fixture 的 operation `rapid`、generation 1 上，thinking 命令为 `68428bb28f3b8634c7e1a5adca9faa408faadf80d764146f3f3ea8fd78bf2552`。旧 visual 到达 Core 前，夹具观察到首个文本增量并取得新的 speaking 命令 `70cca8e73d72cf2622d6a550fc779a5c721cf0d7f8124edbb881064fce7ab021`。旧 visual 在 seq 59 获得确认。旧 interrupted 的第一次 Core 响应被夹具丢弃，第二次尝试在 seq 72 取回完全相同的确认对象，原始 `received_at_ms=1795594510013`。新画面保持自然微笑，其像素摘要与工作帧不同。
 
@@ -46,3 +47,16 @@ Launcher 保留 Core 的明确拒绝和传输故障原因。Follower 对待投�
 | 素材边界 | 发布与 instrumentation 应用编译通过，仓库和两种应用包通过 public_guard。 |
 
 本机原始证据按运行分目录存放。A4 故障测量及满载记录见 `rapid-accepted/receipts.jsonl`、`rapid-accepted/pressure.jsonl`，快捷聊天见 `short-accepted/` 与 `accepted/`，A1 见 `a1-accepted/`。较早试跑保存为 partial，各自独立于正式常驻计时。
+
+## 连续常驻与退出
+
+正式测量用同一个重启后的 Renderer，从上海时间 2026-11-25 16:16:18.535 持续到 16:46:21.514，单调时钟实测 **1802.967 秒**。57 组资源样本，最大间隔 33.065 秒。每次均只有一个桌宠面板，聊天窗口保持同一绑定且可发送。跟随轮询峰值并发 1，原生 trace 丢失 0。
+
+| 进程 | CPU 中位 / 采样峰值 | RSS 中位 / 采样峰值（MiB） |
+| --- | ---: | ---: |
+| Renderer | 2.3% / 5.7% | 67.34 / 97.70 |
+| Host | 0.4% / 0.7% | 16.91 / 17.55 |
+| Core | 0.3% / 0.4% | 18.06 / 23.77 |
+| DSH | 0.0% / 0.0% | 40.31 / 180.52 |
+
+两次 Renderer 退出码均为 0。退出检查确认聊天、跟随和动作计时器均已清理，已观测到的 Host、Core、DSH、Renderer 和 WebKit 服务 PID 残留 0。原始记录保存在本机私有证据目录 `ava-a4-20261125`。
