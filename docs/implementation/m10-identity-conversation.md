@@ -24,7 +24,7 @@ Core 对每个有角色的回合从该 Conversation 构建快照，生成独立 
 
 - macOS 26.5.1 arm64、Python 3.12.13、Node 26.3.0，真实 Host、Core、DSH 和隔离的本地合成 Provider。两个同名角色分别引用各自的多轮标记，同角色第二个对话也保持隔离。分别强杀 DSH、Core 和 Host 后，继续从原身份与原对话恢复。两次按同一历史重建得到一致的 Context Hash。一处插话和一次定向取消保留各自取消状态及用户输入。一个已证实工具结果有独立执行 Actor，跨 Host 重启逐行核对了 16 条经历来源，工具执行计数保持不变。 [脱敏记录](../../m0/evidence/m10-identity-macos.json)
 - v2 迁移测试逐表对比原 operation、队列、turn、消息、tool、历史和快照。故意在迁移末尾注入 SQL 错误后确认保留 v2 文件和版本。真实启动保持同一个数据库文件，原始五条历史仍可走旧查询，且完全未进入角色 Prompt。Linux 夹具覆盖跨角色 Actor/Conversation 的拒绝、游标、归档撤出队列及操作去重。
-- 既有 M0 三处工具强杀与 M0.1/M0.2 实测在当前代码重新运行。Linux CI 继续验证 Python 和 Node 合成夹具、数据库草案、OpenAPI 与事件契约。 [启动和复现](../../m0/README.md#m10-角色文字对话)
+- 既有 M0 三处工具强杀与 M0.1/M0.2 实测在当前代码重新运行。本地 contracts 检查 继续验证 Python 和 Node 合成夹具、数据库草案、OpenAPI 与事件契约。 [启动和复现](../../m0/README.md#m10-角色文字对话)
 
 ## 接口与 M1.1
 

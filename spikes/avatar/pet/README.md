@@ -193,7 +193,7 @@ python3.12 -B spikes/avatar/pet/workshop_playback_residency.py \
 
 此入口预热全部图像后按墙钟测量，默认 1800 秒并完成正在执行的场景。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒仅采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。`summary.json` 保存请求/实际时长、场景次数、资源趋势、最终计时器与 Core 数据对比，失败同样保留记录。完整常驻仍要求连续实测达到[项目约定](../../../AGENTS.md)的 1800 秒；更短运行只按实际时长记录。
 
-脚本先检查原生菜单和动态设置。目标 Mac 开启系统“减少动态”时，原画路径沿用实际设置，明确报告动态动作不可用并保留诊断。CI 使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时播放，再以 `--fixture-system-reduce-motion on` 检查正确拒绝。该夹具只向 instrumentation 测试进程提供输入，不写系统偏好；报告同时保留系统真实值与有效测试值，`--pack` 拒绝 fixture 参数。
+脚本先检查原生菜单和动态设置。目标 Mac 开启系统“减少动态”时，原画路径沿用实际设置，明确报告动态动作不可用并保留诊断。本地原生检查使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时播放，再以 `--fixture-system-reduce-motion on` 检查正确拒绝。该夹具只向 instrumentation 测试进程提供输入，不写系统偏好；报告同时保留系统真实值与有效测试值，`--pack` 拒绝 fixture 参数。
 
 与 PR #57 修复整合后的代码头 `7c371a0dc89cc4f97f22adba6a660b13831c68b9` 已通过 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 的三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203)。原生 9 组、PortraitView 8 组、41 场景/164 张 PNG、最新 468 × 552 表情裁切及 `frame_drop` 检查通过；独立手动循环请求 120 秒、实测 123.083205 秒，属于合成短时回归，完整标准仍为 1800 秒。
 

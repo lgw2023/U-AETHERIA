@@ -134,4 +134,4 @@ python3 -B spikes/avatar/public_guard.py
 
 `public_guard.py` 检查 Git 跟踪清单；新文本纳入待提交清单后复查。新增捕获 CLI 执行 `node --check spikes/avatar/art-preview/capture-review.cjs`，用外置候选完成一次实际捕获，并确认仓库内/非空输出目录被拒绝；保留实际结果。仅当进一步改动预览器 UI/布局时运行 `node --test spikes/avatar/art-preview/tests/core.test.cjs` 及该目录的 `npm run test:browser`，合成结果与候选视觉审阅分别记证。本轮不改运行时，完整常驻不属于完成条件；DeepSeek 与 A3 的已验收行为保持原记录。
 
-提交/PR 沿用项目 DCO、适用 CI 与既有合并授权。最终回报：**实际基线与变更 → 实际候选版本/来源/摘要/尺寸/alpha → 8 组审阅和问题部位 → 母版选定或下一修订 → 验证/Issue/PR → 下一阶段任务词**。只按实际完成内容更新状态；结果留在仓库与对应 Issue 中。
+提交/PR 沿用项目 DCO、本地检查 与既有合并授权。最终回报：**实际基线与变更 → 实际候选版本/来源/摘要/尺寸/alpha → 8 组审阅和问题部位 → 母版选定或下一修订 → 验证/Issue/PR → 下一阶段任务词**。只按实际完成内容更新状态；结果留在仓库与对应 Issue 中。

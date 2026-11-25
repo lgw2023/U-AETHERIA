@@ -65,7 +65,7 @@
 
 ## 5. 当前实现状态
 
-`relational-constraints-draft.sql` 中的 _v2 表仅为目标结构样例；尚未形成编号 migration，也未证明历史数据可迁移。当前 CI 除草案 SQL/foreign_key_check 外，还调用 `scripts/validate_sqlite_contracts.py` 检查选定的跨 Owner 引用和配对负向样例；它未覆盖本矩阵全部约束、历史升级和恢复场景。测试脚本存在或本轮文档修改不代表这些目标已经取得完整执行证据。
+`relational-constraints-draft.sql` 中的 _v2 表仅为目标结构样例；尚未形成编号 migration，也未证明历史数据可迁移。本地契约检查 除草案 SQL/foreign_key_check 外，还调用 `scripts/validate_sqlite_contracts.py` 检查选定的跨 Owner 引用和配对负向样例；它未覆盖本矩阵全部约束、历史升级和恢复场景。测试脚本存在或本轮文档修改不代表这些目标已经取得完整执行证据。
 
 
 ## 物理表映射与迁移阶段

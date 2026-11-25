@@ -41,7 +41,7 @@ macOS 26.5.1（25F80）、Apple Silicon arm64、Python 3.12.13、Node.js 26.3.0�
 | 执行后、结果持久化前 | 1 | `unknown` | `unknown` |
 | 结果持久化后、桥接交付前 | 1 | `succeeded` | `unknown` |
 
-无第三方运行时的 M0 检查和首轮 Spike 夹具由 Linux CI 运行。上述真实运行结果由独立 macOS 集成入口产生。 [复现步骤](../../m0/README.md)
+无第三方运行时的 M0 检查和首轮 Spike 夹具由 本地 contracts 检查 运行。上述真实运行结果由独立 macOS 集成入口产生。 [复现步骤](../../m0/README.md)
 
 ## 下一轮
 

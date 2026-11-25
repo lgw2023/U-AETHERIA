@@ -17,7 +17,12 @@ Describe the change and its user impact.
 - [ ] Security
 - [ ] Release / operations
 
-## Validation
+## Local validation
+
+- Final PR head tested (full SHA):
+- OS / architecture and command:
+- Exit codes for contracts / synthetic / art-preview / native-workshop:
+- Local evidence reference (sanitized), additional checks and outstanding items:
 
 - [ ] Tests added or updated
 - [ ] Contract/schema validation

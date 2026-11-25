@@ -38,6 +38,6 @@ Forget 回执为 `suppressed_local`。事务记录 Tombstone、来源抑制和�
 ## 实测与复现
 
 - macOS 26.5.1 arm64，Python 3.12.13，Node 26.3.0，DSH 0.2.2-rc.5。真实 Host、Core、DSH 配合本地合成 Provider，从已提交发言提取、接受、拒绝、纠正并逻辑遗忘。分别强杀三种进程，重启后核对 Candidate、Item 和 Review。v3→v4 保持同一文件和经历 ID，legacy/unassigned 无法提取。核对 Provider 实际收到的两次快照，已审核 Memory 默认不注入，Forget 后已关联的旧来源被排除，正式对话仍可查。[macOS 脱敏运行记录](../../m0/evidence/m11-memory-macos.json)
-- Linux CI 继续执行 SQLite 迁移/回滚、Owner/Character/Actor 外键负向、冲突、分页、权限、审核和合成中文评测。macOS M0/M0.1/M0.2/M1.0 独立真链路，以及原有持久层基准分别重跑。[启动与复现](../../m0/README.md#m11-本机记忆流程)
+- 本地 contracts 检查 继续执行 SQLite 迁移/回滚、Owner/Character/Actor 外键负向、冲突、分页、权限、审核和合成中文评测。macOS M0/M0.1/M0.2/M1.0 独立真链路，以及原有持久层基准分别重跑。[启动与复现](../../m0/README.md#m11-本机记忆流程)
 
 M1.2 可以消费经审核又可失效的受限 Memory Projection。默认自动晋升、敏感与推断处理分别由 OD-002 评审，真实注入优先级和预算按 OD-006，物理删除和保留期限按 OD-027。公开 REST 和 IPC Registry 的审核/证据等扩展仍经 OD-021 对齐。

@@ -22,7 +22,7 @@ Use the issue templates. Include app/Core/API versions, OS version, reproduction
 - Include migration and rollback notes for data changes.
 - Record third-party code/assets and their licenses.
 - Do not add binary assets without clear redistribution rights.
-- Ensure CI and applicable platform checks pass.
+- Run `python3 scripts/local_checks.py` on the clean final PR commit and complete the platform checks required for your change. Include the tested SHA, OS, suite results and a sanitized evidence reference in the PR. Maintainers verify the SHA before merging. The repository uses local machines for testing and keeps GitHub Actions disabled. See [local checks and setup](docs/delivery/ci-cd.md).
 - Sign off each commit using the DCO statement: Signed-off-by: Your Name <your-email>. The DCO text is in DCO.txt. DCO enforcement automation will be enabled before accepting external code contributions.
 
 ## API and compatibility

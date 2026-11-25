@@ -24,7 +24,7 @@
 - event-payloads.schema.json：事件专属 payload Schema 提案；注册表通过 JSON Pointer 引用。
 - [事件注册表](event-registry.json)：事件名、生产者、消费者、敏感级别与回放策略。
 
-事件 payload Schema 状态为 Proposed。当前 CI 检查 JSON/注册表引用，运行 `scripts/validate_protocol_contracts.py` 校验 Schema、自动合成的正向样例和空对象必填约束；这些检查不证明 payload 语义已批准，也未覆盖全部权限、时效、重放和跨语言负向场景。
+事件 payload Schema 状态为 Proposed。本地契约检查 检查 JSON/注册表引用，运行 `scripts/validate_protocol_contracts.py` 校验 Schema、自动合成的正向样例和空对象必填约束；这些检查不证明 payload 语义已批准，也未覆盖全部权限、时效、重放和跨语言负向场景。
 - [事件目录](../specifications/event-catalog.md)：事件语义、生产者和消费者。
 - [IPC Command Contract Standard](ipc-command-contract-standard.md)：命令、事件、回执、安全上下文、幂等和重放规则。
 - ADR-0003：持久化、幂等、Outbox 和消费游标语义。

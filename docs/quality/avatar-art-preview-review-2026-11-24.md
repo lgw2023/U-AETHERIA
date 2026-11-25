@@ -51,5 +51,5 @@ CI artifact `avatar-art-preview-browser` 保存环境/逐场景结果的 `execut
 
 ## 4. 复现
 
-按[预览器 README](../../spikes/avatar/art-preview/README.md)执行 Node 与 Playwright 命令。运行方式和 CI 配置分别见[工具源目录](../../spikes/avatar/art-preview/)与 [avatar-contracts workflow](../../.github/workflows/avatar-contracts.yml)。
+按[预览器 README](../../spikes/avatar/art-preview/README.md)执行 Node 与 Playwright 命令。运行方式和 CI 配置分别见[工具源目录](../../spikes/avatar/art-preview/)与 [avatar-contracts workflow](https://github.com/lgw2023/U-AETHERIA/blob/9427a9eff8eb3a5f81f5747bf605e893b52f7753/.github/workflows/avatar-contracts.yml)。
 
