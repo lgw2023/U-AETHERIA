@@ -55,6 +55,25 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 该 JSON 是预览器自身的工作记录，`schemaVersion` 只表示此记录格式版本。它不属于生产资源 manifest、Core 事件或应用接口；导出也不应用外观到主程序。正式资源的安装和应用继续按[Asset Pipeline](../../../docs/specifications/asset-pipeline.md)与[Binding](../../../docs/specifications/outfit-and-presentation-binding.md)完成。
 
+## 批量保存同一候选的审阅证据
+
+`capture-review.cjs` 复用真实页面的文件导入、尺寸/背景控件和 JSON 导出，固定 DPR 为 1，保持静止，生成两档尺寸 × 四种背景的 **8 张舞台 PNG 与 8 份原始 UI JSON**。默认关闭参考线；`--with-guides` 另加两档浅色背景的参考线对照，归为辅助证据。
+
+运行需本目录已有 Playwright 开发依赖与 Chromium，安装方式见下节。`ARTWORK_PNG` 指向仓库外的候选 PNG，`PRIVATE_REVIEW` 为仓库外的新目录或空目录，其父目录须已存在。在仓库根目录执行：
+
+```sh
+node spikes/avatar/art-preview/capture-review.cjs \
+  --image "$ARTWORK_PNG" --output-dir "$PRIVATE_REVIEW" --with-guides
+```
+
+工具通过 `file:` 打开本目录页面，不启动服务或连接 Core。输入 PNG 限 20 MiB；拒绝仓库内输入、仓库内输出、输出符号链接和非空目录，不覆盖源图或旧证据。失败时保留已有输出及 `manifest.json` 的阶段状态，并关闭浏览器。环境使用已安装的系统 Chromium 时，可设置既有测试同样使用的 `AVATAR_PREVIEW_BROWSER_EXECUTABLE`；默认临时目录不可写时，将 `TMPDIR` 指向本机可写目录，不更改系统权限。
+
+`manifest.json` 记录输入文件名、SHA-256、字节数、实际解码尺寸，代码提交及工具源码摘要，浏览器/Playwright 版本、headless、DPR、实际 CSS 边界，以及每张截图和 UI JSON 的大小与摘要。它不包含图像内容或绝对私有路径。导出源码快照缺少 Git 元数据时，可传 `--source-commit FULL_COMMIT_SHA`；有 Git HEAD 时该值必须一致。工作树有工具改动时如实标记，并以所列源码摘要绑定实际执行版本。
+
+186 × 248 / 372 × 496 始终指 CSS 舞台。页面布局可能让舞台位于分数 CSS 坐标，Playwright 的元素截图会向外取整数像素边界，因此前者可能得到 187 × 249 PNG px，放大档同理，均按 manifest 实测。工具保留原始截图，记录视口 `css_bounds`、文档坐标与滚动量、按 Playwright 1e-3 CSS px 容差算出的 `integer_enclosure_px`、实际 `width_px` / `height_px` 和 `rounding_delta_px`。实际 PNG 尺寸必须与所算外包围一致，每轴差值还须为 0 或 1 px；不对位图重采样、缩放或裁改来匹配标签。
+
+`status: complete` 仅表示 8 组捕获完成；`visual_status` 始终从 `pending` 开始。后续人工或视觉审阅需关联同一输入摘要，单独记录身份、边缘、构图与修订结论。Pillow 等文件检查中的 alpha 测量也单独保留。舞台截图不是原生、物理 2× 显示器、iPhone 或动作验收；现页面只有浅/深/灰/棋盘四种背景，外部合成桌面对照另行注明来源。
+
 ## 验证与后续接入
 
 运行开发测试需 Node.js 22 或更高版本。在仓库根目录执行纯逻辑检查：

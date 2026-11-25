@@ -3,6 +3,10 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const os = require("node:os");
+const { createHash } = require("node:crypto");
+const { execFile } = require("node:child_process");
+const { promisify } = require("node:util");
 const { pathToFileURL } = require("node:url");
 const { before, after, test } = require("node:test");
 const { chromium } = require("playwright");
@@ -375,3 +379,78 @@ scenario("narrow layouts keep full CSS scale locally scrollable and export a rev
   assert.deepEqual(record.guides.footAnchor, { x: 0.5, y: 0.92 });
   if (artifactDirectory) await download.saveAs(path.join(artifactDirectory, "narrow-review.json"));
 }, { viewport: { width: 320, height: 812 } });
+
+scenario("batch capture binds eight UI exports and screenshots to one input and refuses unsafe output", async page => {
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "avatar-review-capture-"));
+  const source = path.join(temporary, "synthetic-candidate.png");
+  const output = path.join(temporary, "review");
+  const capture = path.join(__dirname, "..", "capture-review.cjs");
+  const execute = promisify(execFile);
+  const hash = data => createHash("sha256").update(data).digest("hex");
+  try {
+    const pixels = await makeImage(page, "image/png", 120, 160);
+    await fs.writeFile(source, pixels);
+    const result = await execute(process.execPath, [capture, "--image", source, "--output-dir", output, "--with-guides"], { timeout: 25000 });
+    assert.equal(JSON.parse(result.stdout).scenes, 8);
+    const manifestBytes = await fs.readFile(path.join(output, "manifest.json"));
+    const report = JSON.parse(manifestBytes);
+    assert.equal(report.status, "complete");
+    assert.equal(report.visual_status, "pending");
+    assert.equal(report.browser_closed, true);
+    assert.equal(report.input.file, "synthetic-candidate.png");
+    assert.equal(report.input.sha256, hash(pixels));
+    assert.deepEqual(report.input.natural_size_px, { width: 120, height: 160 });
+    assert.equal(report.environment.actual_device_pixel_ratio, 1);
+    assert.equal(report.scenes.length, 8);
+    assert.equal(report.auxiliary_scenes.length, 2);
+    assert.equal(new Set(report.scenes.map(row => `${row.scale}-${row.background}`)).size, 8);
+    assert.equal(manifestBytes.includes(Buffer.from(temporary)), false);
+    assert.equal(manifestBytes.includes(Buffer.from(path.resolve(__dirname, "../../../.."))), false);
+    for (const row of [...report.scenes, ...report.auxiliary_scenes]) {
+      assert.equal(row.visual_status, "pending");
+      assert.equal(row.css_bounds.width, 186 * row.scale);
+      assert.equal(row.css_bounds.height, 248 * row.scale);
+      for (const artifact of [row.screenshot, row.ui_review]) {
+        const data = await fs.readFile(path.join(output, artifact.file));
+        assert.equal(artifact.sha256, hash(data));
+        assert.equal(artifact.size_bytes, data.length);
+      }
+      const review = JSON.parse(await fs.readFile(path.join(output, row.ui_review.file)));
+      assert.equal(review.source.name, "synthetic-candidate.png");
+      assert.equal(review.background, row.background);
+      assert.equal(review.guides.visible, row.guides);
+      assert.equal(review.playback.playing, false);
+      const screenshot = await fs.readFile(path.join(output, row.screenshot.file));
+      const width = screenshot.readUInt32BE(16), height = screenshot.readUInt32BE(20);
+      assert.equal(width, row.screenshot.width_px);
+      assert.equal(height, row.screenshot.height_px);
+      assert.equal(width, row.screenshot.integer_enclosure_px.width);
+      assert.equal(height, row.screenshot.integer_enclosure_px.height);
+      assert.equal(row.document_css_bounds.x, row.css_bounds.x + row.scroll_offset_css.x);
+      assert.equal(row.document_css_bounds.y, row.css_bounds.y + row.scroll_offset_css.y);
+      assert.equal(width - row.css_bounds.width, row.screenshot.rounding_delta_px.width);
+      assert.equal(height - row.css_bounds.height, row.screenshot.rounding_delta_px.height);
+      assert.ok([0, 1].includes(row.screenshot.rounding_delta_px.width));
+      assert.ok([0, 1].includes(row.screenshot.rounding_delta_px.height));
+    }
+    assert.ok(report.scenes.every(row => row.guides === false));
+    assert.ok(report.auxiliary_scenes.every(row => row.guides === true && row.background === "light"));
+    await assert.rejects(execute(process.execPath, [capture, "--image", source, "--output-dir", output]), /new or empty/);
+    await assert.rejects(execute(process.execPath, [capture, "--image", source, "--output-dir", path.join(__dirname, "capture-must-not-be-created")]), /outside the repository/);
+    assert.equal(hash(await fs.readFile(source)), hash(pixels));
+  } finally {
+    try {
+      const manifestBytes = await fs.readFile(path.join(output, "manifest.json"));
+      const report = JSON.parse(manifestBytes);
+      if (report.failure) console.error("Capture failure evidence:", JSON.stringify(report.failure));
+      if (artifactDirectory) {
+        await fs.writeFile(path.join(artifactDirectory, "capture-review-cli-manifest.json"), manifestBytes);
+        await fs.cp(output, path.join(artifactDirectory, "capture-review-cli"), { recursive: true });
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    } finally {
+      await fs.rm(temporary, { recursive: true, force: true });
+    }
+  }
+});

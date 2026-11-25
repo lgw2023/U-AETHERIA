@@ -2,7 +2,7 @@
 
 **工作包：** ART-W05 / ART-W02 首轮 · **Issue：** [#61](https://github.com/lgw2023/U-AETHERIA/issues/61)
 
-当前交接以第 7 节的本机复核为准。第 1–6 节保留 PR #63 准备阶段的原始记录。
+Release 原件核验以第 7 节为准；本会话上传副本与母版进度见第 8 节。第 1–6 节保留 PR #63 准备阶段的原始记录。
 
 ## 1. 准备阶段结论
 
@@ -77,3 +77,9 @@ DeepSeek A2 的 **2325.037 秒原画绑定会话常驻**已完整验收，PR #58
 两份文件的大小和摘要与[输入登记](../art-direction/qiguang-reference-assets.json)逐项一致。Pillow 的 `verify()` 通过，重新打开并调用 `load()` 完整读取像素。本地 Codex 随后打开两张整图，放大各自的三视图区，逐项查看脸、发饰、衣装及侧背轮廓，并从原图色块取样。两板正面金星发饰同在画面右；图一齐颈短发露出后肩，图二波浪长发垂至腰际。制作取舍和可随原图交给 ChatGPT 的指令见[首轮母版制作 brief](../art-direction/qiguang-master-production-brief.md)。
 
 本次交付为两张原始设计板。女性 Q 版透明母版尚未生成，186 × 248 与 372 × 496 静态审阅、透明边缘及锚点检查均待候选图。Issue #61 继续开放。
+
+## 8. ChatGPT 附件实收与母版制作接续
+
+两张附件已实际取得并查看，均为 1536 × 1024 RGBA；本轮上传副本的字节及 SHA 与第 7 节的 Release 原件不同，独立记入[参考清单](../art-direction/qiguang-reference-assets.json)的 `chat_upload_review`。这不撤销此前本机原件核验，也不把副本冒记为 Release 原字节。
+
+以 REF-01 短发基础装为主参考，已生成 C01、修订比例为 C02，再调整整体位置为 C03。C03 完成十组固定尺寸离线校样的 ChatGPT 目视审阅；实际浏览器复核待本地 Codex。完整修改链、候选摘要、alpha、构图、实际 prompt 及证据范围见[母版制作审阅](qiguang-master-candidate-2026-11-25.md)。本阶段继续沿 #61 跟踪后续复核。

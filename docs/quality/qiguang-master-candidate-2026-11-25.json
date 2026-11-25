@@ -1,0 +1,403 @@
+{
+  "record_type": "art_master_candidate_review",
+  "runtime_manifest": false,
+  "recorded_on": "2026-11-25",
+  "repository_baseline": "3cc280146bb0a213ca71527690321fd5ad0978e9",
+  "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/61",
+  "character": "栖光",
+  "expression": "E02 平静",
+  "reference_record": "../art-direction/qiguang-reference-assets.json",
+  "prompt_record": "../art-direction/prompts/qiguang-master-generation-2026-11-25.md",
+  "generator": "built-in imagegen",
+  "transparent_background_requested": true,
+  "selected_candidate": "C03",
+  "selection_status": "recommended_candidate_not_frozen",
+  "candidates": [
+    {
+      "id": "C01",
+      "file": "qiguang-master-c01-e02-raw.png",
+      "size_bytes": 844312,
+      "sha256": "2899d87aee9559b5274667047bfc97209b6e40ce7ea9236eaf800ea7a1b010cc",
+      "dimensions_px": [
+        1086,
+        1448
+      ],
+      "mode": "RGBA",
+      "reason": "Identity retained; about 2.7 heads, torso and legs too long.",
+      "pixel_edit_after_generation": false,
+      "alpha": {
+        "extrema": [
+          0,
+          255
+        ],
+        "nonzero_bbox_ltrb_exclusive": [
+          19,
+          23,
+          1048,
+          1390
+        ],
+        "gte_128_bbox_ltrb_exclusive": [
+          270,
+          91,
+          815,
+          1364
+        ],
+        "zero_pixels": 1140945,
+        "fully_opaque_pixels": 961,
+        "partially_transparent_pixels": 430622,
+        "most_common_values": [
+          {
+            "alpha": 0,
+            "count": 1140945
+          },
+          {
+            "alpha": 253,
+            "count": 332592
+          },
+          {
+            "alpha": 252,
+            "count": 37828
+          },
+          {
+            "alpha": 1,
+            "count": 14010
+          },
+          {
+            "alpha": 251,
+            "count": 9071
+          },
+          {
+            "alpha": 254,
+            "count": 6678
+          }
+        ]
+      }
+    },
+    {
+      "id": "C02",
+      "file": "qiguang-master-c02-e02-raw.png",
+      "size_bytes": 1077169,
+      "sha256": "a4fbf5fb3b7245345dc5bf30a4fc152fe2c4d19289d8ee2e63d4ce8a20b4b6a0",
+      "dimensions_px": [
+        1086,
+        1448
+      ],
+      "mode": "RGBA",
+      "reason": "Proportions corrected to about 1.9 heads; feet too low.",
+      "pixel_edit_after_generation": false,
+      "alpha": {
+        "extrema": [
+          0,
+          255
+        ],
+        "nonzero_bbox_ltrb_exclusive": [
+          0,
+          100,
+          1066,
+          1392
+        ],
+        "gte_128_bbox_ltrb_exclusive": [
+          145,
+          139,
+          941,
+          1374
+        ],
+        "zero_pixels": 978768,
+        "fully_opaque_pixels": 1011,
+        "partially_transparent_pixels": 592749,
+        "most_common_values": [
+          {
+            "alpha": 0,
+            "count": 978768
+          },
+          {
+            "alpha": 253,
+            "count": 485392
+          },
+          {
+            "alpha": 252,
+            "count": 33827
+          },
+          {
+            "alpha": 254,
+            "count": 33241
+          },
+          {
+            "alpha": 1,
+            "count": 6850
+          },
+          {
+            "alpha": 251,
+            "count": 6176
+          }
+        ]
+      }
+    },
+    {
+      "id": "C03",
+      "file": "qiguang-master-c03-e02-raw.png",
+      "size_bytes": 1081243,
+      "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "dimensions_px": [
+        1086,
+        1448
+      ],
+      "mode": "RGBA",
+      "reason": "Framing corrected, retained for small-size proof review.",
+      "pixel_edit_after_generation": false,
+      "alpha": {
+        "extrema": [
+          0,
+          255
+        ],
+        "nonzero_bbox_ltrb_exclusive": [
+          94,
+          77,
+          951,
+          1398
+        ],
+        "gte_128_bbox_ltrb_exclusive": [
+          144,
+          83,
+          943,
+          1323
+        ],
+        "zero_pixels": 976229,
+        "fully_opaque_pixels": 1375,
+        "partially_transparent_pixels": 594924,
+        "most_common_values": [
+          {
+            "alpha": 0,
+            "count": 976229
+          },
+          {
+            "alpha": 253,
+            "count": 459290
+          },
+          {
+            "alpha": 254,
+            "count": 66294
+          },
+          {
+            "alpha": 252,
+            "count": 34189
+          },
+          {
+            "alpha": 1,
+            "count": 5257
+          },
+          {
+            "alpha": 251,
+            "count": 5163
+          }
+        ]
+      }
+    }
+  ],
+  "offline_proof": {
+    "method": "ReportLab PDF layout, MuPDF render at 96 dpi; source PNG unchanged",
+    "renderer": "MuPDF 1.26.6",
+    "script_file": "proof-layout.py",
+    "script_sha256": "58a84e3cb02a2857d7e373daee3213bd3e3ffaca124b27e740b2975061961c22",
+    "browser_capture": false,
+    "native_acceptance": false,
+    "visual_reviewers": [
+      "ChatGPT",
+      "independent ChatGPT review agent"
+    ],
+    "scene_count": 10,
+    "scenes": [
+      {
+        "id": "1x-light",
+        "proof_size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "1x-light.png",
+        "sha256": "027abc8023ef9bf4967807b17a7c5354b5de8c93b2efda6340e4e31c214a9c88",
+        "size_bytes": 45590
+      },
+      {
+        "id": "1x-dark",
+        "proof_size_px": [
+          186,
+          248
+        ],
+        "background": "dark",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "1x-dark.png",
+        "sha256": "00dab13a59285ffcd9a6eb960831c387c29ab6109a40a5aa0351dc39e07fda96",
+        "size_bytes": 45438
+      },
+      {
+        "id": "1x-gray",
+        "proof_size_px": [
+          186,
+          248
+        ],
+        "background": "gray",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "1x-gray.png",
+        "sha256": "b4d9c8f9376f38e66cfa24d41a11df78123844ab824faedf3f4fcce22cb518b3",
+        "size_bytes": 45846
+      },
+      {
+        "id": "1x-checker",
+        "proof_size_px": [
+          186,
+          248
+        ],
+        "background": "checker",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "1x-checker.png",
+        "sha256": "5cdadc35429f603546da7e20109a3d932f2ee1c60ab4695809db7faac279c944",
+        "size_bytes": 46013
+      },
+      {
+        "id": "1x-complex",
+        "proof_size_px": [
+          186,
+          248
+        ],
+        "background": "complex",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "1x-complex.png",
+        "sha256": "437241575c73f6b0a29b9ad3506ab0dd2af24da1eab20a169ac2ee5a319c5db2",
+        "size_bytes": 46168
+      },
+      {
+        "id": "2x-light",
+        "proof_size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "2x-light.png",
+        "sha256": "0cd749789f7a49a23fec2ba765ae7cd31b153aeede4333cfdd12edd9a00fa9f0",
+        "size_bytes": 163965
+      },
+      {
+        "id": "2x-dark",
+        "proof_size_px": [
+          372,
+          496
+        ],
+        "background": "dark",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "2x-dark.png",
+        "sha256": "5a6e0bf2fb99da515abdb2ff0223441125975e9839262db8d9d5a3858b678173",
+        "size_bytes": 163175
+      },
+      {
+        "id": "2x-gray",
+        "proof_size_px": [
+          372,
+          496
+        ],
+        "background": "gray",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "2x-gray.png",
+        "sha256": "c11bc38a5a54dd33def8b46af54c223a9fdd516a7a5ac3dd1a2839168d57a35f",
+        "size_bytes": 164432
+      },
+      {
+        "id": "2x-checker",
+        "proof_size_px": [
+          372,
+          496
+        ],
+        "background": "checker",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "2x-checker.png",
+        "sha256": "d401c9840356de39dedd3c2a0781dbf09dc56723d2e3521652e0601f523d9d70",
+        "size_bytes": 166517
+      },
+      {
+        "id": "2x-complex",
+        "proof_size_px": [
+          372,
+          496
+        ],
+        "background": "complex",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "method": "unmodified source PNG embedded at fixed size in PDF; PDF rendered at 96 dpi",
+        "visual_status": "passed_in_this_offline_review",
+        "file": "2x-complex.png",
+        "sha256": "ac5a9be6d69d59bf6cc3fae8efd8d19c25a4aa1dbfe4b3b6941ec6b1e0973245",
+        "size_bytes": 164807
+      }
+    ]
+  },
+  "semantic_annotations": {
+    "method": "Approximate manual image landmarks; not pixel segmentation or runtime fields",
+    "foot_anchor_px": [
+      554,
+      1322
+    ],
+    "foot_anchor_normalized_approx": [
+      0.51,
+      0.913
+    ],
+    "main_head_top_y_approx": 198,
+    "chin_y_approx": 793,
+    "head_count_approx": 1.9,
+    "face_work_region_ltrb_approx": [
+      317,
+      480,
+      796,
+      800
+    ],
+    "eye_line_y_approx": 625,
+    "face_center_px_approx": [
+      555,
+      654
+    ]
+  },
+  "browser_candidate_review": {
+    "status": "pending_local_codex",
+    "reason": "No runnable Chromium in cloud workspace; official install returned HTTP 403",
+    "failed_launch_attempts": 2,
+    "successful_candidate_screenshots": 0,
+    "cli": "spikes/avatar/art-preview/capture-review.cjs",
+    "expected_main_scenes": 8,
+    "expected_auxiliary_scenes": 2,
+    "css_sizes": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "device_scale_factor": 1
+  },
+  "native_review": {
+    "status": "not_performed",
+    "full_residency_repeated": false
+  },
+  "distribution_status": "Existing source and distribution decisions unchanged.",
+  "next_handoff": "../art-direction/prompts/qiguang-master-c01-local-codex-2026-11-25.md"
+}
