@@ -18,17 +18,20 @@ Launcher 保留 Core 的明确拒绝和传输故障原因。Follower 对待投�
 
 ## 本轮真实 AppKit 证据
 
-当前登录会话运行 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13、锁定 DSH 0.2.2-rc.5。夹具只使用独立 Host/Core、loopback Provider、合成表情板和工作帧，像素摘要来自测试进程自己的 NSImageView。快捷聊天和生命周期构建为 `c936787`；故障及在途退出验收构建为 `fba8cfb`，两者的产品代码相同。
+当前登录会话运行 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13、锁定 DSH 0.2.2-rc.5。夹具只使用独立 Host/Core、loopback Provider、合成表情板和工作帧，像素摘要来自测试进程自己的 NSImageView。快捷聊天和生命周期构建为 `c936787`；故障、在途退出及队列满载验收构建为 `2cd963d`，两者的产品代码相同。
 
 | 场景 | 原生阶段 | 发送尝试 | 收到 Core 确认 | Core 明确拒绝 | 本地终止 | 未结算阶段 / 无结果尝试 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | A4 快速切换、失效与通信注入 | 64 | 69 | 60 | 1 | 3 | 0 / 0 |
+| A4 连续交付 16 个新命令并断开回执通道 | 76 | 48 | 12 | 16 | 48 | 0 / 0 |
 | A1 五个 Renderer 日志，含故意缺图的 failed 阶段 | 101 | 101 | 101 | 0 | 0 | 0 / 0 |
 | A3 快捷聊天短测 | 88 | 88 | 88 | 0 | 0 | 0 / 0 |
 
-在 A4 fixture 的 operation `rapid`、generation 1 上，thinking 命令为 `3a9fa0e9f969b34d2d776731c5e6cc2cf1946501b955f62b283daa560b6b8ad9`。旧 visual 到达 Core 前，夹具观察到首个文本增量并取得新的 speaking 命令 `4d711d53535d9d540ebd99eac52fa32af320c7010777413c6ead721a8e6c742f`。旧 visual 在 seq 57 获得确认。旧 interrupted 的第一次 Core 响应被夹具丢弃，第二次尝试在 seq 71 取回完全相同的确认对象，原始 `received_at_ms=1795593900940`。新画面保持自然微笑，其像素摘要与工作帧不同。
+在 A4 fixture 的 operation `rapid`、generation 1 上，thinking 命令为 `82bc133ef4bf9335e99bccfe898d9efc3896d7f72da265816171fd896c5cd464`。旧 visual 到达 Core 前，夹具观察到首个文本增量并取得新的 speaking 命令 `ba72cd2e75a48ac8c0e4a28c6bf36432dd937009bd6b2fa70b6bd2ab9fc2894a`。旧 visual 在 seq 57 获得确认。旧 interrupted 的第一次 Core 响应被夹具丢弃，第二次尝试在 seq 71 取回完全相同的确认对象，原始 `received_at_ms=1795594191133`。新画面保持自然微笑，其像素摘要与工作帧不同。
 
 69 次发送的结果为 60 个确认响应、1 个 `stale_presentation` 和 8 次临时通信失败。后者含一次丢失响应与七次连接重置。按逻辑阶段分类，60 项直接确认，1 项在 Core 退休后被拒绝，Stop 和带在途回执退出各终止 1 项，另有 1 项在第 3 次发送失败后以 `attempt_limit` 结束。故障夹具的原生 trace 丢失数和退出计时器数均为 0。
+
+满载夹具在真实 Host 中依次提交 16 个新用户回合，同时中断 receipt 通信。29 个新到阶段以 queue_full 明确结束，15 个等待阶段达到原租期，4 个达到尝试上限。通信恢复时 Core 对已失效的历史投递返回 16 次 stale_presentation。最新回合重新获得画面确认，两个 Renderer 的退出码、剩余计时器和 trace 丢失数均为 0。
 
 统计按 epoch、generation、command、operation、turn 和累计阶段链关联。一次响应只计一次，累计链只可覆盖同一投递已观察到的前缀。以上运行的累计覆盖和重复确认数均为 0。不同命令的 speaking completed 无法填补 thinking 的缺口。旧日志中的未知项与缺失的诊断字段按原样保存。[复现命令与统计口径](../../spikes/avatar/pet/README.md#ava-a4-快速切换与回执诊断)
 
@@ -42,4 +45,4 @@ Launcher 保留 Core 的明确拒绝和传输故障原因。Follower 对待投�
 | A3 | 真实聊天窗口的两轮增量、跨角色会话切换、旧回合隔离、取消、重开、私有 socket 恢复、归档和 Renderer 重启均通过。 |
 | 素材边界 | 发布与 instrumentation 应用编译通过，仓库和两种应用包通过 public_guard。 |
 
-本机原始证据按运行分目录存放。A4 故障测量见 `settlement/receipts.jsonl`，快捷聊天见 `short/` 与 `full/`，A1 见 `a1-final/`。较早试跑保存为 partial，独立于正式常驻计时。
+本机原始证据按运行分目录存放。A4 故障测量及满载记录见 `pressure-final/receipts.jsonl`、`pressure-final/pressure.jsonl`，快捷聊天见 `short/` 与 `full/`，A1 见 `a1-final/`。较早试跑保存为 partial，独立于正式常驻计时。

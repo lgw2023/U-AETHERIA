@@ -235,7 +235,7 @@ python3.12 -B spikes/avatar/pet/workshop_receipt_acceptance.py --dsh "$DSH" --ou
 python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py --dsh "$DSH" --output "$A4_OUT/full" --seconds 1800
 ```
 
-快速夹具在旧 thinking 首帧赋图后、其 visual 回执送达前放行首个文本增量，经 Core 签发 speaking，再递交旧 visual。它还在旧 interrupted 已结算后丢弃响应，核对重试返回的原始确认时间，随后验证 Stop、已退休代次、第三次发送失败和在途退出。快捷聊天长测另行验证切换会话、恢复、渲染器重启和常驻清理。
+快速夹具在旧 thinking 首帧赋图后、其 visual 回执送达前放行首个文本增量，经 Core 签发 speaking，再递交旧 visual。它还在旧 interrupted 已结算后丢弃响应，核对重试返回的原始确认时间，随后验证 Stop、已退休代次、第三次发送失败和在途退出。第二个原生窗口在回执通信中断时连续接收 16 个新命令，校验满队列、原租期到期、恢复与退出。快捷聊天长测另行验证切换会话、恢复、渲染器重启和常驻清理。
 
 读 `receipts.jsonl` 或各 Renderer 的 `chat.jsonl`、`relaunch.jsonl` 时，用 Core epoch、generation、command_id、operation、turn_id 与累计 stages 对齐原生观察和响应。同一阶段的第几次发送由 attempt 标记。
 
