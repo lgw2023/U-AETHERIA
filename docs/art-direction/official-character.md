@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.6 · **日期：** 2026-11-25 · **状态：** 产品定位已确认；正式原图已核验；C03 女性 Q 版候选已制作并完成离线目视，实际浏览器复核与正式选定待完成
+**版本：** v0.6 · **日期：** 2026-11-25 · **状态：** 产品定位已确认；正式原图已核验；C03 女性 Q 版候选已制作并完成离线目视，实际网页复核通过，已选定八表情制作底稿
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -77,4 +77,4 @@
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
 
-本阶段跟踪 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)，配套[本地 Codex 任务](prompts/qiguang-master-c01-local-codex-2026-11-25.md)。已完成原图核验、C01–C03 制作和 C03 两档五背景离线目视；[实际文件、构图与审阅](../quality/qiguang-master-candidate-2026-11-25.md)分别记证。C03 推荐为下一步共同底稿，实际浏览器复核后按同一母版进入八表情试制，正式选型继续由 OD-041 归口。
+本阶段跟踪 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)，配套[本地 Codex 任务](prompts/qiguang-master-c01-local-codex-2026-11-25.md)。已完成原图核验、C01–C03 制作和 C03 两档五背景离线目视；[实际文件、构图与审阅](../quality/qiguang-master-candidate-2026-11-25.md)分别记证。C03 已通过实际网页复核，选作八表情试制的共同底稿，正式选型继续由 OD-041 归口。

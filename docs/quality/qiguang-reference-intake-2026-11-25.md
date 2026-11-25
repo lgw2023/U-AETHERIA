@@ -82,4 +82,4 @@ DeepSeek A2 的 **2325.037 秒原画绑定会话常驻**已完整验收，PR #58
 
 两张附件已实际取得并查看，均为 1536 × 1024 RGBA；本轮上传副本的字节及 SHA 与第 7 节的 Release 原件不同，独立记入[参考清单](../art-direction/qiguang-reference-assets.json)的 `chat_upload_review`。这不撤销此前本机原件核验，也不把副本冒记为 Release 原字节。
 
-以 REF-01 短发基础装为主参考，已生成 C01、修订比例为 C02，再调整整体位置为 C03。C03 完成十组固定尺寸离线校样的 ChatGPT 目视审阅；实际浏览器复核待本地 Codex。完整修改链、候选摘要、alpha、构图、实际 prompt 及证据范围见[母版制作审阅](qiguang-master-candidate-2026-11-25.md)。本阶段继续沿 #61 跟踪后续复核。
+以 REF-01 短发基础装为主参考，已生成 C01、修订比例为 C02，再调整整体位置为 C03。C03 完成十组固定尺寸离线校样的 ChatGPT 目视审阅；同一原件后经本地实际网页复核，选为八表情底稿。完整修改链、候选摘要、alpha、构图、实际 prompt 及证据范围见[母版制作审阅](qiguang-master-candidate-2026-11-25.md)。本阶段复核结论已回写 #61。
