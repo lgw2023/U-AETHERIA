@@ -68,6 +68,7 @@ RECEIPTS = (COMMITTED[:1], COMMITTED[:2], VISUAL, COMMITTED, INTERRUPTED,
 class Delivery:
     keys: dict
     expires_at: int
+    versions: tuple
     ack: dict | None = None
 
     def receive(self, scope, generation, request):
@@ -95,23 +96,29 @@ class Surface:
     previous: Delivery | None = None
     retired: bool = False
 
-    def issue(self, keys, expires_at):
+    def issue(self, keys, expires_at, versions):
         if not self.current or self.current.keys != keys:
             self.previous = self.current
-            self.current = Delivery(keys, expires_at)
+            self.current = Delivery(keys, expires_at, versions)
         self.current.expires_at = expires_at
 
-    def receive(self, keys, request):
-        delivery = self.current
-        if request.get("stages") == INTERRUPTED:
-            # A newer submission may already be visible to Core. Only interruption
-            # of an actually committed clip can still settle the superseded delivery.
-            if self.previous and self.previous.keys["command_id"] == request.get("command_id"):
-                delivery = self.previous
-            if not delivery or not delivery.ack or delivery.ack["stages"] not in (VISUAL, INTERRUPTED):
-                raise Rejected("stale_presentation")
-        elif not delivery or delivery.keys != keys:
+    def receive(self, core, latest_operation, versions, request):
+        for delivery in (self.current, self.previous):
+            if delivery and delivery.keys["command_id"] == request.get("command_id"):
+                break
+        else:
             raise Rejected("stale_presentation")
+        operation = delivery.keys["operation"]
+        if delivery.versions != versions or delivery.keys["core_epoch"] != core.generation:
+            raise Rejected("stale_presentation")
+        if request.get("stages") == INTERRUPTED:
+            if not delivery.ack or delivery.ack["stages"] not in (VISUAL, INTERRUPTED):
+                raise Rejected("stale_presentation")
+        elif operation != latest_operation:
+            raise Rejected("stale_presentation")
+        snapshot = core.store.context_for_turn(operation)
+        if snapshot and not snapshot_live(core.store, *snapshot, recipient=core.recipient):
+            raise Rejected("context_invalidated")
         return delivery.receive(self.scope, self.generation, request)
 
 
@@ -159,13 +166,14 @@ class WorkshopPresentations:
                 raise Rejected("stale_presentation")
             return {"semantic_state": "idle"}
         op, conversation_version, permission_version = latest
+        versions = (conversation_version, permission_version)
+        if method == "workshop_receipt":
+            return slot.receive(core, op, versions, request)
         item = intent(core.store, scope, core.store.get(op), generation, "DeepSeek", core.recipient,
                       any(d["id"] == op for d in core.deltas), core.generation)
         identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
         command = sha256(identity.encode()).hexdigest()
         keys = dict(command_id=command, core_epoch=core.generation, turn_id=item["turn_id"], operation=op)
-        if method == "workshop_receipt":
-            return slot.receive(keys, request)
-        slot.issue(keys, item["expires_at"])
+        slot.issue(keys, item["expires_at"], versions)
         return {**keys, **scope._asdict(), "generation": generation,
                 "semantic_state": item["semantic_state"], "expires_at": item["expires_at"]}

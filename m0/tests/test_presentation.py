@@ -135,6 +135,39 @@ class WorkshopTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Rejected, "stale_presentation"):
             await restarted.command(r)
 
+    async def test_thinking_receipts_after_first_delta(self):
+        self.store.submit("op", "synthetic", scope=self.scope)
+        self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
+        self.store.claim("session")
+        for generation, issue_speaking in enumerate((False, True), 4):
+            with self.subTest(issue_speaking=issue_speaking):
+                self.binding["generation"] = generation
+                self.core.deltas.clear()
+                thinking = await self.core.command(self.binding)
+                self.assertEqual(thinking["semantic_state"], "thinking")
+                for n in (1, 2):
+                    await self.core.command(self.receipt(thinking, self.done[:n]))
+                self.store.bound("op", "synthetic-message")
+                self.core.deltas.append({"id": "op"})
+                if issue_speaking:
+                    speaking = await self.core.command(self.binding)
+                    self.assertEqual(speaking["semantic_state"], "speaking")
+                # Exercise both calls even on the baseline, to preserve both rejection codes.
+                results = []
+                for stages in (self.done[:3], self.done[:3] + ["interrupted"]):
+                    try:
+                        ack = await self.core.command(self.receipt(thinking, stages))
+                    except Rejected as exc:
+                        results.append(str(exc))
+                    else:
+                        results.append(ack["stages"][-1])
+                        self.assertEqual(ack, await self.core.command(self.receipt(thinking, stages)))
+                self.assertEqual(results, ["visual_committed", "interrupted"])
+                current = await self.core.command(self.binding)
+                self.assertEqual(current["semantic_state"], "speaking")
+                if issue_speaking:
+                    self.assertEqual(current["command_id"], speaking["command_id"])
+
     async def test_failed_and_cancelled_project_static_fallback(self):
         for state, expected in (("failed", "unavailable"), ("cancelled", "idle")):
             self.store.submit(state, "private", scope=self.scope)

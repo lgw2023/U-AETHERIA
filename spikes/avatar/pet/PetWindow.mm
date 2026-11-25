@@ -805,7 +805,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_workshop cancelMotion];
     [_chat stop];
     [_followTimer invalidate];
-    [_follower configureVisible:NO automatic:NO motion:NO expressions:NO];
+    [_follower finish];
     [_timer invalidate];
     [_deadline invalidate];
 #ifdef PET_INSTRUMENTATION

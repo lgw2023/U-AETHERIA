@@ -13,7 +13,7 @@ from .host import Host, SOCKET, secure_root
 from .memory_commands import COMMANDS as MEMORY_COMMANDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS
-from .wire import FRAME, ProtocolError, receive, send
+from .wire import FRAME, ProtocolError, RequestRejected, receive, send
 
 TERMINAL = {"completed", "cancelled", "failed", "unknown"}
 
@@ -88,7 +88,7 @@ async def request(state, method, **fields):
             await send(writer, {"method": method, **fields})
             response = await receive(reader)
             if "error" in response:
-                raise ProtocolError(response["error"])
+                raise RequestRejected(response["error"])
             return response["result"]
         finally:
             writer.close()
