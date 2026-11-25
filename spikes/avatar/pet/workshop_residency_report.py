@@ -77,6 +77,10 @@ def native_epoch(rows):
                 stages=dict(Counter(r["stages"][-1] for r in acks)), correlated_stages=len(confirmed),
                 unconfirmed_transient_stages=len(missing),
                 duplicate_ack_rows=len(acks)-len(confirmed), ended_timers=shutdown["timer_count"],
+                surface_resource_counts=sorted({r["resource_count"] for r in rows if "resource_count" in r}),
+                webkit_service_counts=sorted({len(r["services"]) for r in rows if r["kind"] == "webkit_processes"}),
+                renderer_peak_rss_mib=max((r["shell_peak_rss_mib"] for r in rows if "shell_peak_rss_mib" in r),
+                                          default=None),
                 cached_images=shutdown["snapshot"]["cached_images"],
                 expression_images=shutdown["snapshot"]["expression_images"], trace_dropped=0)
 
