@@ -36,6 +36,18 @@ def strip(colors, width, height):
             + chunk(b"IDAT", zlib.compress(row * height)) + chunk(b"IEND", b"")), "image/png"
 
 
+def synthetic_art(stack):
+    idle = strip([(200, 200, 240)], 32, 32)
+    colors = [(18 + i * 30, 128, 200) for i in range(8)]
+    media = {"workshop/expressions": strip(colors, 4000, 220),
+             "workshop/work": strip([(48, 200, 64)], 32, 32)}
+    clips = [{"name": "工作", "frames": ["workshop/work"] * 3, "ms": [360] * 3}]
+    stack.enter_context(patch("run.read_portrait", return_value=idle))
+    stack.enter_context(patch("run.read_workshop", return_value=(
+        {"clips": clips, "expressions": list(EXPRESSIONS)}, media)))
+    return colors
+
+
 def visual(probe, operation, semantic, terminal="completed", after=0):
     r = probe.wait(lambda row: row["kind"] == "workshop_visual" and row["operation"] == operation
                    and row["state"] == semantic and row["stages"][-1] == terminal, after)
@@ -121,14 +133,7 @@ def run(options, root):
             stack.enter_context(patch("run.read_workshop", partial(read_workshop, root=options.pack)))
             stack.enter_context(patch("run.read_portrait", partial(read_portrait, root=options.pack)))
         else:
-            idle = strip([(200, 200, 240)], 32, 32)
-            colors = [(18 + i * 30, 128, 200) for i in range(8)]
-            media = {"workshop/expressions": strip(colors, 4000, 220),
-                     "workshop/work": strip([(48, 200, 64)], 32, 32)}
-            clips = [{"name": "工作", "frames": ["workshop/work"] * 3, "ms": [360] * 3}]
-            stack.enter_context(patch("run.read_portrait", return_value=idle))
-            stack.enter_context(patch("run.read_workshop", return_value=(
-                {"clips": clips, "expressions": list(EXPRESSIONS)}, media)))
+            colors = synthetic_art(stack)
         def submit(op, scope=a):
             asyncio.run(send(core, scope, op, op))
 

@@ -1,6 +1,7 @@
 """Run the instrumented AppKit workshop against the locally audited Issue #36 pack."""
 
 import argparse
+import asyncio
 from contextlib import contextmanager
 from functools import partial
 import json
@@ -21,6 +22,8 @@ from assets import Catalog
 from pet_window import Runtime, build, owned_host, parser, renderer
 from portraits import PORTRAITS, read_portrait
 from workshop import CLIPS, INDEX_HASH, read_workshop
+from aetheria_m0.__main__ import request
+from m0.tests.integration import eventually
 from pet.workshop_trace import verify_eating, verify_interruption
 
 
@@ -98,6 +101,9 @@ def session(args, binary, catalog, output):
 
 def domain_state(core):
     """Snapshot complete rows from the five protected domains without writing Core."""
+    # The Host can answer status before Core has opened and migrated its database.
+    asyncio.run(eventually(lambda: request(core, "owner"), lambda owner: bool(owner.get("owner_id")),
+                           "Core store did not become ready for the protected-domain snapshot"))
     with sqlite3.connect(f"{(core / 'core.sqlite').as_uri()}?mode=ro", uri=True) as db:
         db.execute("BEGIN")
         tables = {name for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")

@@ -104,6 +104,21 @@ class IdentityConversationTests(unittest.TestCase):
         self.assertEqual(store.conversations.set_state(scope, "active", store.withdraw_queued)["conversation_id"],
                          scope.conversation_id)
 
+    def test_conversation_picker_pages_within_character(self):
+        a, scope = new_conversation(self.store)
+        _, other = new_conversation(self.store)
+        ids = {scope.conversation_id}
+        for _ in range(16):
+            ids.add(self.store.conversations.create(a["character_id"])["conversation_id"])
+        page = self.store.conversations.list(a["character_id"], None)
+        tail = self.store.conversations.list(a["character_id"], page["next_cursor"])
+        self.assertEqual(len(page["items"]), 16)
+        self.assertIsNone(tail["next_cursor"])
+        self.assertEqual({row["conversation_id"] for row in page["items"] + tail["items"]}, ids)
+        self.store.conversations.set_state(scope, "archived", self.store.withdraw_queued)
+        self.assertEqual(self.store.conversations.status(scope)["state"], "archived")
+        self.assertEqual(self.store.conversations.status(other)["current"], None)
+
     def test_source_actor_and_subject_are_scoped_and_hash_stable(self):
         store = self.store
         a, scope = new_conversation(store)

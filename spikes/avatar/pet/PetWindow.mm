@@ -2,6 +2,7 @@
 #include "Geometry.hpp"
 #import "PortraitView.h"
 #import "WorkshopFollower.h"
+#import "QuickChat.h"
 #import <Carbon/Carbon.h>
 #import <CoreGraphics/CoreGraphics.h>
 #ifdef PET_INSTRUMENTATION
@@ -74,6 +75,8 @@ static NSString *json(id value) {
     NSTextField *_statusText;
     NSView *_portrait;
     BOOL _hasPortrait;
+    QuickChat *_chat;
+    NSDictionary *_binding;
     WorkshopPlayer *_workshop;
     WorkshopFollower *_follower;
     NSTimer *_followTimer;
@@ -167,6 +170,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             [label.centerYAnchor constraintEqualToAnchor:stage.centerYAnchor]
         ]];
     }
+    _binding = config[@"conversation_id"] ? @{@"character_id": config[@"character_id"],
+        @"conversation_id": config[@"conversation_id"]} : @{};
     if ([config[@"workshop_link"] boolValue]) {
         NSDictionary *manual = _preferences[@"workshop_manual"];
         if ([manual[@"character"] isEqual:config[@"character_id"]] &&
@@ -175,7 +180,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             // A held expression can be reconstructed; a prior one-shot must not replay.
             [_workshop select:manual[@"selection"] motionAllowed:NO];
         }
-        _follower = [[WorkshopFollower alloc] initWithPlayer:_workshop];
+        _follower = [[WorkshopFollower alloc] initWithPlayer:_workshop binding:_binding];
         _followTimer = [NSTimer timerWithTimeInterval:.25 repeats:YES block:^(NSTimer *timer) {
             [weak pollWorkshop];
         }];
@@ -232,6 +237,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                                         keyEquivalent:info[2]];
         i.target = self;
     }
+    NSMenuItem *edit = [NSMenuItem new];
+    [main addItem:edit];
+    edit.submenu = [[NSMenu alloc] initWithTitle:@"编辑"];
+    for (NSArray *item in @[@[@"剪切", @"cut:", @"x"], @[@"复制", @"copy:", @"c"],
+                            @[@"粘贴", @"paste:", @"v"], @[@"全选", @"selectAll:", @"a"]]) {
+        [edit.submenu addItemWithTitle:item[0] action:NSSelectorFromString(item[1]) keyEquivalent:item[2]];
+    }
     NSApp.mainMenu = main;
     __weak PetController *weak = self;
     _restoreKeyMonitor = [NSEvent
@@ -258,7 +270,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [menu removeAllItems];
     menu.autoenablesItems = NO;
     NSArray *rows = @[
-        @[ @"显示并恢复交互", @"restore" ], @[ @"轻触角色", @"gesture" ], @[ @"聊天窗口", @"chat" ],
+        @[ @"显示并恢复交互", @"restore" ], @[ @"轻触角色", @"gesture" ], @[ @"快捷聊天…", @"chat" ],
         @[ @"暂停动作", @"still" ], @[ @"减少动态", @"reduce" ], @[ @"自动表情", @"expressions" ],
         @[ @"注视", @"gaze" ], @[ @"点击穿透", @"pass" ], @[ @"置顶", @"top" ], @[ @"放大", @"larger" ],
         @[ @"缩小", @"smaller" ], @[ @"移至下一显示器", @"move" ], @[ @"最小化", @"minimize" ],
@@ -267,6 +279,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     ];
     if ([config[@"perception_preview"] boolValue])
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
+    if ([NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"])
+        rows = [rows arrayByAddingObject:@[@"打开外部聊天应用", @"external_chat"]];
     if (_follower && _manualWorkshop)
         rows = [rows arrayByAddingObject:@[@"恢复自动表现", @"workshop_resume"]];
     for (NSArray *row in rows) {
@@ -275,10 +289,6 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         i.representedObject = row[1];
         if ([row[1] isEqual:@"still"] && [self flag:@"still"])
             i.title = @"恢复动作";
-        if ([row[1] isEqual:@"chat"] && ![NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"]) {
-            i.title = @"聊天窗口（暂未连接）";
-            i.enabled = NO;
-        }
         if ((!_surface.web || ![config[@"model_order"] count]) && [@[ @"expressions", @"gaze" ] containsObject:row[1]])
             i.enabled = _follower && [row[1] isEqual:@"expressions"];
         if ([row[1] isEqual:@"move"])
@@ -437,7 +447,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            ![self systemReducedMotion];
 }
 - (void)configureWorkshop {
-    [_follower configureVisible:[self canShow] automatic:(!_manualWorkshop && ![self flag:@"still"])
+    [_follower configureVisible:[self canShow] automatic:(_binding.count && !_manualWorkshop && ![self flag:@"still"])
                          motion:[self motionAllowed] expressions:[self flag:@"expressions"]];
 }
 - (void)pollWorkshop {
@@ -464,6 +474,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self armDeadline];
     [self js:@"select" value:item.representedObject];
 }
+- (void)adoptChatBinding:(NSDictionary *)binding {
+    if ([_binding isEqual:binding]) return;
+    [_follower restoreBinding:binding];
+    _binding = binding;
+    _manualWorkshop = NO;
+    [_preferences removeObjectForKey:@"workshop_manual"];
+    [self save];
+}
+
 - (void)menuAction:(NSMenuItem *)item {
     [self action:item.representedObject];
 }
@@ -483,9 +502,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         }
         NSString *selection = [name substringFromIndex:9];
         if ([_workshop select:selection motionAllowed:([self canShow] && [self motionAllowed])]) {
-            if (_follower) {
-                _preferences[@"workshop_manual"] = @{@"selection": selection, @"character": config[@"character_id"],
-                                                      @"conversation": config[@"conversation_id"]};
+            if (_follower && [_binding[@"conversation_id"] isKindOfClass:NSString.class]) {
+                _preferences[@"workshop_manual"] = @{@"selection": selection, @"character": _binding[@"character_id"],
+                                                      @"conversation": _binding[@"conversation_id"]};
                 [self save];
             }
             [self reportWindow:@"workshop_selected"];
@@ -522,6 +541,26 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     } else if ([name isEqual:@"minimize"]) {
         [_panel miniaturize:nil];
     } else if ([name isEqual:@"chat"]) {
+        if (!_chat) {
+            __weak PetController *weak = self;
+            _chat = [[QuickChat alloc] initWithBind:^(NSDictionary *body, ChatBindingCompletion done) {
+                PetController *owner = weak;
+                ChatBindingCompletion finish = ^(NSDictionary *result) {
+                    if (result[@"binding"]) [owner adoptChatBinding:result[@"binding"]];
+                    if (owner->_manualWorkshop)
+                        [owner->_workshop select:owner->_preferences[@"workshop_manual"][@"selection"] motionAllowed:NO];
+                    done(result);
+                };
+                if (owner->_follower) [owner->_follower bind:body completion:finish];
+                else dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+                    NSDictionary *result = post(@"chat_bind", body);
+                    dispatch_async(dispatch_get_main_queue(), ^{ finish(result ?: @{@"error":@"unavailable"}); });
+                });
+            }];
+            _chat.validatedBinding = ^(NSDictionary *binding) { [weak adoptChatBinding:binding]; };
+        }
+        [_chat open];
+    } else if ([name isEqual:@"external_chat"]) {
         NSString *app = [NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"];
         if (app)
             [NSWorkspace.sharedWorkspace
@@ -565,8 +604,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self updateStatus];
 }
 - (void)closeKeyWindow:(id)sender {
-    if (_settings && _settings.keyWindow)
-        [_settings close];
+    if (NSApp.keyWindow && NSApp.keyWindow != _panel)
+        [NSApp.keyWindow performClose:sender];
     else
         [_panel close];
 }
@@ -764,13 +803,14 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
     [_workshop cancelMotion];
+    [_chat stop];
     [_followTimer invalidate];
     [_follower configureVisible:NO automatic:NO motion:NO expressions:NO];
     [_timer invalidate];
     [_deadline invalidate];
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
-        evidence(@{@"kind": @"workshop_shutdown", @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid),
+        evidence(@{@"kind": @"workshop_shutdown", @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid + [_chat timerActive]),
                    @"snapshot": [_workshop drainTrace] ?: @{}, @"poll": [_follower pollMetrics] ?: @{}});
 #endif
     if (_hotkey)
@@ -852,6 +892,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             self->_polling = NO;
             self->_health = r[@"health"] ?: @{};
             [self updateStatus];
+#ifdef PET_INSTRUMENTATION
+            if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
+                NSDictionary *command = r[@"action"];
+                if ([command[@"chat"] isEqual:@"open"]) {
+                    [self menuNeedsUpdate:self->_menu];
+                    [self->_menu performActionForItemAtIndex:[self->_menu indexOfItemWithTitle:@"快捷聊天…"]];
+                } else [self->_chat probe:command];
+            }
+#endif
             NSString *action = r[@"action"];
             if ([config[@"probe"] boolValue] && [action isKindOfClass:NSString.class])
                 [self probe:action];
