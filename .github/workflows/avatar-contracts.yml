@@ -31,8 +31,13 @@ jobs:
     name: AppKit workshop with synthetic pixels
     runs-on: macos-15
     timeout-minutes: 10
+    env:
+      APPEARANCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Compile the production AppKit application
         run: sh spikes/avatar/apple/build.sh macos "$RUNNER_TEMP/workshop-production" pet
       - name: Compile the instrumented AppKit application
@@ -51,12 +56,36 @@ jobs:
           case = next(row for row in report["cases"] if row["name"] == "eating_four_frames_and_idle")
           print(json.dumps(verify_eating(case["trace"], [f"eat/{i}" for i in range(4)]), indent=2))
           PY
+      - name: Exercise native portrait geometry, alpha and offscreen density
+        run: sh spikes/avatar/tests/run_portrait_view.sh "$RUNNER_TEMP/workshop-portrait-view"
+      - name: Render the synthetic visual-review gallery
+        run: python3 -B spikes/avatar/pet/workshop_visual.py --synthetic --output "$RUNNER_TEMP/workshop-visual"
+      - name: Exercise real native workshop residency for 120 wall-clock seconds
+        run: python3 -B spikes/avatar/pet/workshop_residency.py --synthetic --seconds 120 --output "$RUNNER_TEMP/workshop-residency"
       - name: Upload synthetic native execution evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: avatar-workshop-native-synthetic
           path: ${{ runner.temp }}/workshop-native/workshop-native.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload synthetic portrait review evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avatar-workshop-visual-synthetic
+          path: |
+            ${{ runner.temp }}/workshop-portrait-view
+            ${{ runner.temp }}/workshop-visual
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Upload synthetic workshop residency evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avatar-workshop-residency-synthetic
+          path: ${{ runner.temp }}/workshop-residency
           if-no-files-found: ignore
           retention-days: 14
   art-preview:

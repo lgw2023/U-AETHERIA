@@ -1,5 +1,6 @@
 #import "../apple/Surface.h"
 #include "Geometry.hpp"
+#import "PortraitView.h"
 #import "WorkshopFollower.h"
 #import <Carbon/Carbon.h>
 #import <CoreGraphics/CoreGraphics.h>
@@ -148,11 +149,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSImage *image = data ? [[NSImage alloc] initWithData:data] : nil;
     _hasPortrait = image != nil;
     if (image) {
-        NSImageView *view = [NSImageView imageViewWithImage:image];
-        view.imageScaling = NSImageScaleProportionallyUpOrDown;
-        [view setAccessibilityLabel:appearance];
-        view.frame = stage.bounds;
-        view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        NSImageView *view = makePortraitView(image, stage.bounds, appearance);
         _portrait = view;
         if ([config[@"workshop"] count] || [config[@"workshop_link"] boolValue])
             _workshop = [[WorkshopPlayer alloc] initWithView:view options:config[@"workshop"]];

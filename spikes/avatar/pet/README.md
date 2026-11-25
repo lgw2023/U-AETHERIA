@@ -58,6 +58,31 @@ bash spikes/avatar/tests/run_workshop_native.sh "$PRIVATE_OUTPUT"
 
 同一脚本加入 `macos-15` CI，当前执行状态见[2026-11-25 原生回归报告](../../../docs/quality/avatar-workshop-native-regression-2026-11-25.md)。合成图检查裁切与镜像的像素算法；目标 Mac 原画的表情、头饰、锚点和清晰度仍单独验收。本节回归不要求切换账户、修改系统权限或真实睡眠；下方 Live2D 多屏与系统睡眠专项不作为本节的前置条件。
 
+### 原画窗口审阅
+
+使用同一 `PortraitView` 和 `WorkshopPlayer`，将已校验精选包中的待机、八表情和全部动作帧渲染成私有审阅册：
+
+```sh
+python3 -B spikes/avatar/pet/workshop_visual.py \
+  --pack "$AUDITED_PACK" --output "$PRIVATE_VISUAL_OUTPUT"
+open "$PRIVATE_VISUAL_OUTPUT/index.html"
+```
+
+输出 41 个场景、164 张 PNG，覆盖 186 × 248 逻辑点的浅/深背景、1×/2× **离屏渲染密度**；2× 图为 372 × 496 像素。全身动作逐帧展示原配置时长，左行保留运行时镜像。`manifest.json` 记录原素材与输出图的 SHA-256、场景、渲染环境和源码提交。逐项查看脸部与头饰、透明边缘、脚底位置、全身/半身比例、表情辨识和左右差异，在页面选择结果、填观察记录，再导出 `deepseek-visual-review.json`。渲染成功后仍默认“未审阅”。
+
+这是原生视图的离屏图像检查；实际显示器 backing scale、窗口切换过程及动作节奏需要在桌宠窗口继续观察。原画不改写，审阅输出需使用仓库外的新目录。显式 `--synthetic` 可替代 `--pack` 验证工具，页面始终标明合成夹具。
+
+### 独立工坊驻留
+
+```sh
+python3 -B spikes/avatar/pet/workshop_residency.py \
+  --pack "$AUDITED_PACK" --seconds 7200 --output "$PRIVATE_RESIDENCY_OUTPUT"
+```
+
+此入口运行真实 AppKit 工坊窗口、隔离测试 Host 与 Core，先预热全部图像，再按墙钟持续测量。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒只采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。正常结束或运行失败均写 `summary.json`，包含请求/实际时长、场景完成次数、资源趋势、最终计时器与 Core 数据对比。默认 7200 秒，并完成正在执行的场景；资源趋势按实测报告。
+
+CI 使用显式 `--synthetic --seconds 120`，验证短时原生运行。原画两小时验收需在目标 Mac 另跑上述命令。此入口与下文 Live2D 的 `residency.py` 分开记证；既有 Web/Metal 驻留结果不能替代 WorkshopPlayer 结果。执行记录见[外观进度与验收报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)。
+
 ## 连接 Core
 
 默认 DeepSeek 原生窗口可直接跟随已有 Core 中的角色和会话。可从创建角色和会话的返回值取得两个 ID，在聊天端继续向该会话提交文字。

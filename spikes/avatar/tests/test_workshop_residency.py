@@ -1,0 +1,219 @@
+from copy import deepcopy
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+
+from pet.workshop_residency import (
+    Journal, ResourceTrend, TraceLedger, parse_process_sample, parser, sample_process,
+    saved_summary, source_provenance, verify_clip, verify_completion, verify_static,
+)
+
+
+def event(seq, at, kind="static", selection="待机", frame=0, key="portrait", playback=1):
+    return {"seq": seq, "at_ms": at, "event": kind, "selection": selection,
+            "frame": frame, "image_key": key, "playback_id": playback}
+
+
+def snapshot(events, captured=100, selection="待机"):
+    return {"events": events, "capacity": 256, "dropped": 0,
+            "captured_at_ms": captured, "cached_images": 29, "expression_images": 8,
+            "state": {"selection": selection, "frame": 0, "playing": False},
+            "active_timers": False}
+
+
+def warmed_ledger():
+    result = TraceLedger()
+    result.accept(snapshot([event(1, 0)]), warmup=True)
+    return result
+
+
+class ProcessResources(unittest.TestCase):
+    def test_parse_only_the_expected_renderer(self):
+        self.assertEqual(parse_process_sample("  71  12.3  153600\n", 71),
+                         {"pid": 71, "cpu_percent": 12.3, "rss_mib": 150})
+        for raw in ("", "72 2.0 10", "71 nan 10", "71 inf 10", "71 -2 10",
+                    "71 2 -10", "71 2.0 1.5", "71 2 10 extra", "71 2 10\n72 3 20"):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                parse_process_sample(raw, 71)
+
+    def test_sampler_queries_one_pid_without_process_inventory(self):
+        with patch("pet.workshop_residency.subprocess.check_output", return_value="71 2.0 1024") as ps:
+            self.assertEqual(sample_process(71)["rss_mib"], 1)
+        self.assertEqual(ps.call_args.args[0], ["ps", "-p", "71", "-o", "pid=,pcpu=,rss="])
+        self.assertEqual(ps.call_args.kwargs["timeout"], 5)
+
+    def test_online_trend_retains_real_units_and_does_not_create_a_leak_verdict(self):
+        trend = ResourceTrend()
+        for index in range(10000):
+            trend.add({"elapsed_seconds": index * 5, "rss_mib": 100 + index / 10,
+                       "cpu_percent": 4 + index % 3, "pid": 71})
+        result = trend.summary()
+        self.assertEqual(result["sample_count"], 10000)
+        self.assertEqual(result["first"]["elapsed_seconds"], 0)
+        self.assertEqual(result["last"]["elapsed_seconds"], 49995)
+        self.assertAlmostEqual(result["rss_mib"]["last_minus_first"], 999.9)
+        self.assertAlmostEqual(result["rss_mib"]["linear_slope_mib_per_hour"], 72)
+        self.assertEqual(result["cpu_percent"]["min"], 4)
+        self.assertEqual(result["cpu_percent"]["max"], 6)
+        self.assertNotIn("passed", result)
+        self.assertNotIn("leak_free", result)
+
+    def test_invalid_or_nonincreasing_resource_samples_are_rejected(self):
+        trend = ResourceTrend()
+        trend.add({"elapsed_seconds": 1, "rss_mib": 10, "cpu_percent": 1})
+        for sample in ({"elapsed_seconds": 1, "rss_mib": 10, "cpu_percent": 1},
+                       {"elapsed_seconds": 2, "rss_mib": float("inf"), "cpu_percent": 1},
+                       {"elapsed_seconds": 2, "rss_mib": 10, "cpu_percent": -1}):
+            with self.subTest(sample=sample), self.assertRaises(ValueError):
+                trend.add(sample)
+
+
+class NativeResidencyEvidence(unittest.TestCase):
+    def test_cross_drain_sequence_and_cache_checks_allow_quiet_intervals(self):
+        ledger = warmed_ledger()
+        ledger.accept(snapshot([], captured=120))
+        ledger.accept(snapshot([event(2, 130)], captured=200))
+        self.assertEqual(ledger.summary()["validated_snapshots"], 3)
+        self.assertEqual(ledger.summary()["validated_events"], 2)
+        self.assertEqual(ledger.summary()["last_native_sequence"], 2)
+
+    def test_missing_trace_changed_cache_and_clock_regression_fail(self):
+        valid = snapshot([event(2, 150)], captured=200)
+        faults = (("dropped", 1), ("cached_images", 30), ("expression_images", 9),
+                  ("capacity", 0), ("captured_at_ms", float("nan")),
+                  ("captured_at_ms", 140), ("events", [event(3, 150)]),
+                  ("events", [event(2, 99)]), ("events", [event(2, 150, playback=True)]),
+                  ("events", [event(2, 150, frame=True)]))
+        for key, value in faults:
+            with self.subTest(key=key, value=value):
+                bad = deepcopy(valid)
+                bad[key] = value
+                with self.assertRaises(ValueError):
+                    warmed_ledger().accept(bad)
+
+    def test_incomplete_cache_warmup_does_not_establish_a_baseline(self):
+        for key, value in (("expression_images", 7), ("cached_images", 0)):
+            with self.subTest(key=key):
+                bad = snapshot([event(1, 0)])
+                bad[key] = value
+                with self.assertRaises(ValueError):
+                    TraceLedger().accept(bad, warmup=True)
+
+    def test_complete_clip_checks_mirrored_order_and_playback_identity(self):
+        clip = {"name": "向左行走", "frames": ["a", "b"], "ms": [150, 150], "mirror": True}
+        trace = snapshot([
+            event(2, 150, "frame", "向左行走", 0, "mirror/a", 2),
+            event(3, 300, "frame", "向左行走", 1, "mirror/b", 2),
+            event(4, 450, "complete", playback=2),
+        ], captured=500)
+        self.assertEqual(verify_clip(trace, clip)["native_duration_ms"], 300)
+        for fault in ("route", "identity", "stale", "timer"):
+            with self.subTest(fault=fault):
+                bad = deepcopy(trace)
+                if fault == "route":
+                    bad["events"][1]["image_key"] = "b"
+                elif fault == "identity":
+                    bad["events"][-1]["playback_id"] = 3
+                elif fault == "stale":
+                    bad["events"].append(event(5, 460, "frame", "向左行走", 0, "mirror/a", 3))
+                else:
+                    bad["active_timers"] = True
+                with self.assertRaises(ValueError):
+                    verify_clip(bad, clip)
+
+    def test_static_pose_rejects_replay_overwrite_and_active_timer(self):
+        valid = snapshot([event(2, 150, selection="认真", key="expression/6", playback=2)],
+                         captured=1400, selection="认真")
+        self.assertEqual(verify_static(valid, "认真", "expression/6")["native_held_ms"], 1250)
+        for fault in ("stale", "wrong_pose", "timer", "playing"):
+            with self.subTest(fault=fault):
+                bad = deepcopy(valid)
+                if fault == "stale":
+                    bad["events"].append(event(3, 200, "frame", "休闲", key="old-frame"))
+                elif fault == "wrong_pose":
+                    bad["events"][0]["image_key"] = "portrait"
+                elif fault == "timer":
+                    bad["active_timers"] = True
+                else:
+                    bad["state"]["playing"] = True
+                with self.assertRaises(ValueError):
+                    verify_static(bad, "认真", "expression/6")
+
+
+class OutputAndCLI(unittest.TestCase):
+    def test_passing_summary_requires_duration_exit_and_verified_core_domains(self):
+        valid = {"requested_seconds": 120, "actual_elapsed_seconds": 122.5,
+                 "coverage_complete": True, "renderer_exit_code": 0,
+                 "protected_domain_rows_unchanged": True, "protected_domain_tables": 42,
+                 "final_state": {"selection": "待机", "frame": 0, "playing": False},
+                 "final_active_timers": False, "resources": {"sample_count": 25}}
+        verify_completion(valid)
+        for key, value in (("actual_elapsed_seconds", 119.9), ("actual_elapsed_seconds", float("nan")),
+                           ("coverage_complete", False), ("renderer_exit_code", 1),
+                           ("renderer_exit_code", None), ("renderer_exit_code", False),
+                           ("protected_domain_rows_unchanged", False),
+                           ("protected_domain_rows_unchanged", None), ("protected_domain_tables", 0),
+                           ("final_active_timers", True), ("resources", {})):
+            with self.subTest(key=key, value=value):
+                bad = {**valid, key: value}
+                with self.assertRaises(ValueError):
+                    verify_completion(bad)
+        for key in ("renderer_exit_code", "protected_domain_rows_unchanged", "protected_domain_tables"):
+            with self.subTest(missing=key):
+                bad = dict(valid)
+                del bad[key]
+                with self.assertRaises(ValueError):
+                    verify_completion(bad)
+
+    def test_provenance_keeps_checkout_commit_separate_from_pr_head(self):
+        with TemporaryDirectory() as temp:
+            event_path = Path(temp) / "event.json"
+            event_path.write_text(json.dumps({"pull_request": {"head": {"sha": "b" * 40}},
+                                             "irrelevant_private_value": "do-not-copy"}))
+            with patch.dict("os.environ", {"GITHUB_EVENT_PATH": str(event_path)}), patch(
+                "pet.workshop_residency.subprocess.check_output", side_effect=["a" * 40 + "\n", ""]
+            ) as git:
+                provenance = source_provenance()
+            self.assertEqual(provenance, {"source_commit": "a" * 40, "source_tree_dirty": False,
+                                          "pull_request_head": "b" * 40})
+            self.assertEqual(git.call_args_list[0].args[0][-3:], ["rev-parse", "--verify", "HEAD^{commit}"])
+
+    def test_cli_requires_explicit_source_and_positive_seconds(self):
+        parsed = parser().parse_args(["--synthetic", "--output", "some-output"])
+        self.assertEqual(parsed.seconds, 7200)
+        for args in (("--output", "x"), ("--synthetic", "--pack", "x", "--output", "y"),
+                     ("--synthetic", "--seconds", "0", "--output", "x"),
+                     ("--synthetic", "--seconds", "1.5", "--output", "x")):
+            with self.subTest(args=args), patch("sys.stderr", StringIO()), self.assertRaises(SystemExit):
+                parser().parse_args(args)
+
+    def test_failed_and_interrupted_runs_still_save_summary(self):
+        for failure in (ValueError("native evidence failed"), KeyboardInterrupt()):
+            with self.subTest(failure=type(failure).__name__), TemporaryDirectory() as temp:
+                output = Path(temp)
+                summary = {"requested_seconds": 7200, "actual_elapsed_seconds": 12.3}
+                with self.assertRaises(type(failure)):
+                    with saved_summary(output, summary):
+                        raise failure
+                saved = json.loads((output / "summary.json").read_text())
+                self.assertEqual(saved["status"], "failed")
+                self.assertEqual(saved["actual_elapsed_seconds"], 12.3)
+                self.assertEqual(saved["error"]["type"], type(failure).__name__)
+                self.assertFalse((output / "summary.json.tmp").exists())
+
+    def test_streamed_journal_has_an_ordered_sample_sequence(self):
+        stream = StringIO()
+        with patch("pet.workshop_residency.time.monotonic", side_effect=(11, 12)):
+            journal = Journal(stream, 10)
+            journal.write("renderer_resource", sample=1, rss_mib=20)
+            journal.write("scenario_passed", scenario="hide_restore")
+        records = [json.loads(line) for line in stream.getvalue().splitlines()]
+        self.assertEqual([row["sequence"] for row in records], [1, 2])
+        self.assertEqual([row["elapsed_seconds"] for row in records], [1, 2])
+
+
+if __name__ == "__main__":
+    unittest.main()
