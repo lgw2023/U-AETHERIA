@@ -77,11 +77,49 @@ class QuickChatTests(unittest.TestCase):
             self.assertEqual(link.call("workshop_receipt", body | {"generation": 9}), {"local_end": "retired_window"})
             ipc.assert_not_awaited()
 
+    def test_memory_source_must_be_the_user_row_in_this_binding(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        body = dict(self.scope, binding_generation=0, seq=4, source_event_id="selected", allow=True)
+        status = dict(self.active, history_seq=7)
+        for rows in ([], [{"kind": "assistant", "source_event_id": "selected"}],
+                     [{"kind": "user", "source_event_id": "other"}]):
+            with patch("quick_chat.request", AsyncMock(side_effect=[status, {"items": rows}])) as ipc:
+                self.assertEqual(chat.memory_call("memory_extract", body), {"error": "evidence_unavailable"})
+                self.assertEqual(ipc.await_args.kwargs["cursor"],
+                                 dict(conversation_id="first", after=3, as_of=4))
+        with patch("quick_chat.request", AsyncMock()) as ipc:
+            chat.generation += 1
+            self.assertEqual(chat.memory_call("memory_extract", body), {"error": "stale_binding"})
+            ipc.assert_not_awaited()
+
+    def test_memory_read_does_not_hold_chat_lock_or_return_after_rebind(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        entered, release = Event(), Event()
+
+        async def fetch(_, method, **fields):
+            if method == "memory_search":
+                entered.set()
+                self.assertTrue(release.wait(3))
+                return {"items": [{"content": "old role"}]}
+            if method == "cancel":
+                return {"accepted": True}
+            return self.active
+
+        with ThreadPoolExecutor(2) as pool, patch("quick_chat.request", fetch):
+            read = pool.submit(chat.memory_call, "memory_search", dict(self.scope, binding_generation=0))
+            self.assertTrue(entered.wait(3))
+            self.assertTrue(chat.call("chat_cancel", dict(self.scope, operation="op"))["accepted"])
+            chat.call("chat_bind", dict(self.scope, conversation_id="second"))
+            release.set()
+            self.assertEqual(read.result(), {"error": "stale_binding"})
+
     def test_history_watermark_and_delta_cursor_are_scoped(self):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope
         current = {"operation": "next", "state": "running"}
-        row = dict(kind="user", content="新一轮", seq=21, state=None)
+        row = dict(kind="user", content="新一轮", seq=21, state=None, source_event_id="core-source")
         stream = dict(generation="epoch", deltas=[{"text": "新"}], cursor=5)
         results = [{**self.active, "number": 1, "current": current, "history_seq": 29},
                    {"items": [row]}, stream]

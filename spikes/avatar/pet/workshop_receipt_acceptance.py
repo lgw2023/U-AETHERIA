@@ -5,6 +5,7 @@ import asyncio
 from contextlib import ExitStack
 import json
 import os
+import plistlib
 from pathlib import Path
 import shutil
 import tempfile
@@ -119,6 +120,8 @@ def run(opts):
     report.write_text(json.dumps(meta, indent=2))
     with tempfile.TemporaryDirectory(prefix="a4-", dir="/tmp") as tmp, ExitStack() as stack:
         args = parser().parse_args(["--state", tmp, "--start-host", "dsh", "--core-state", tmp + "/core"])
+        # Keep the owned test panel visible while other native windows are open.
+        (Path(tmp) / "window.plist").write_bytes(plistlib.dumps({"top": True, "placement": {"width": 186, "x": .97, "y": .02}}))
         core = args.core_state
         endpoint = stack.enter_context(provider())
         args.probe, args.node, args.dsh, args.provider_port = True, opts.node, opts.dsh, endpoint.server_port
