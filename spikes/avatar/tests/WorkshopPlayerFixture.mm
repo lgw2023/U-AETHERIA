@@ -247,6 +247,30 @@ static void expressionsAndMirror(WorkshopPlayer *player, NSImageView *v) {
     passed(@"eight_expression_crops_and_horizontal_mirror", @{@"expression_count": @8, @"crop_pixels": @[@440, @539]});
 }
 
+static void deepSeekPlacement(void) {
+    NSMutableDictionary *spec = [options() mutableCopy];
+    spec[@"frame_drop_fraction"] = @{@"wait": @(20.0/256)};
+    spec[@"expression_crop"] = @[@16, @82, @468, @552];
+    NSImageView *v = view();
+    WorkshopPlayer *player = [[WorkshopPlayer alloc] initWithView:v options:spec];
+    selected(player, @"等待确认", NO, NO);
+    NSBitmapImageRep *source = pixels([[NSImage alloc] initWithData:assets[@"wait"]]);
+    NSBitmapImageRep *placed = pixels(v.image);
+    check(placed.pixelsWide == 64 && placed.pixelsHigh == 64, @"Anchor correction changed canvas");
+    check([placed colorAtX:32 y:4].alphaComponent == 0, @"Expected cleared top after anchor correction");
+    samePixel(placed, 32, 5, source, 32, 0);
+    samePixel(placed, 32, 63, source, 32, 58);
+    NSBitmapImageRep *board = pixels([[NSImage alloc] initWithData:assets[@"workshop/expressions"]]);
+    for (NSUInteger i = 0; i < 8; ++i) {
+        selected(player, spec[@"expressions"][i], NO, NO);
+        NSBitmapImageRep *crop = pixels(v.image);
+        check(crop.pixelsWide == 468 && crop.pixelsHigh == 552, @"DeepSeek expression dimensions changed");
+        samePixel(crop, 0, 0, board, i*500+16, 82);
+        samePixel(crop, 467, 551, board, i*500+483, 633);
+    }
+    passed(@"deepseek_anchor_and_board", @{@"fixture_drop_px": @5, @"crop_pixels": @[@468, @552]});
+}
+
 static void staticAndFailure(WorkshopPlayer *player, NSImageView *v) {
     selected(player, @"惊讶", NO, NO);
     NSImage *image = v.image;
@@ -444,6 +468,7 @@ int main(int argc, const char *argv[]) {
             NSImageView *v = view();
             WorkshopPlayer *player = [[WorkshopPlayer alloc] initWithView:v options:options()];
             expressionsAndMirror(player, v);
+            deepSeekPlacement();
             staticAndFailure(player, v);
             restartSameClip(player);
             boundedReuse(player);
