@@ -90,7 +90,7 @@ npx playwright install chromium
 npm run test:browser
 ```
 
-这些依赖仅用于开发检查，直接打开预览页面不需要安装。[Avatar CI](../../../.github/workflows/avatar-contracts.yml)运行相同检查，并以 `avatar-art-preview-browser` artifact 保存场景截图及执行记录。测试覆盖启动、状态与键盘操作、固定画布、播放/减少动态、图片导入和表情裁切、异步加载、窄屏及导出；实际结果以对应提交的执行记录为准。
+这些依赖仅用于开发检查，直接打开预览页面不需要安装。[本地检查入口](../../../scripts/local_checks.py)的 `art-preview` 组运行相同检查，并在本次证据目录的 `avatar-art-preview/` 下保存截图及执行记录。测试覆盖启动、状态与键盘操作、固定画布、播放/减少动态、图片导入和表情裁切、异步加载、窄屏及导出；实际结果以对应提交的执行记录为准。
 
 v0.2 在提交 `9427a9e` 的 CI 中通过 **6 项逻辑测试与 8 项 Chromium 场景**，并已抽查桌面、窄屏、闭眼与图片导入截图。环境、运行链接、JSON 快照和覆盖范围见[工具复核记录](../../../docs/quality/avatar-art-preview-review-2026-11-24.md)。
 

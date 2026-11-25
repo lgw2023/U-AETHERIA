@@ -53,7 +53,8 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 - [E2E 验收矩阵](docs/quality/end-to-end-acceptance-matrix.md)：九条端到端场景的 Planned 验收集合。
 - [技术 Spike 计划](docs/spikes/README.md)：DSH、Live2D、设备配对、记忆与成长验证。
 - [产品设计与文档建设路线图](docs/implementation/documentation-roadmap.md)：D0–D5 的设计与规划及 WP-01 至 WP-12 工作包。
-- [交付与 CI/CD](docs/delivery/release-management.md)：版本、发行和交付流水线。
+- [本地检查与合并](docs/delivery/ci-cd.md)：在最终提交运行 `python3 scripts/local_checks.py`，以本地证据验收。
+- [版本与发行](docs/delivery/release-management.md)：版本、发行和交付流程。
 - [测试策略](docs/testing/README.md)：自动化测试、AI 评测和性能基线。
 - [开发者指南](docs/development/README.md)：本地开发、Mock 服务和贡献流程。
 - [隐私与安全](docs/privacy/README.md) · [安全架构与威胁模型](docs/security/README.md)

@@ -27,7 +27,7 @@ Founder-led 不等于单人承担所有日常工作。可以授权领域维护�
 2. 大型功能先开 Discussion 或 Design Proposal；涉及兼容性/安全/数据语义时新增 ADR。
 3. Issue 使用模板，包含版本、平台、复现步骤和脱敏日志。
 4. PR 关联 Issue/ADR，包含测试、迁移、许可证和用户影响。
-5. CI 必须通过；敏感模块需要对应 Code Owner 审核。
+5. 最终提交必须通过[项目本地检查](../delivery/ci-cd.md)，敏感模块需要对应 Code Owner 审核。
 6. Maintainer 给出接受、请求修改或拒绝的明确结论。
 7. 发布说明记录用户可见变化、迁移和已知问题。
 

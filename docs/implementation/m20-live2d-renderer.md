@@ -12,7 +12,7 @@ Spike B 在 Mac mini M4 上分别跑通官方 Cubism Native Core + MetalKit 与 
 | Web | WKWebView，PixiJS 7.4.3，display v0.5.0-ls-6，Cubism Web Core API 返回 5.1.0 | 复用本机固定脚本，PixiJS 标明 MIT。组合 loader 还要求先装入 Cubism 2 兼容脚本。四个摘要记录于运行器；组合包的生产供应链和许可仍待审核 |
 | Hiyori Momose | SDK 完整文件引用闭包经摘要校验，两平台使用同一套输入 | Live2D 原创样本，使用原设计验证 SDK。样本著作权归 Live2D Inc. |
 | YUI Origin / Lolita / Sister | 本机已获准的三个独立模型包 | 当前授权范围为本机 macOS 验证。iOS 输入、公开 Git、CI Artifact、公开安装包均排除 YUI |
-| 公开夹具 | 临时生成的 JSON、合成 Adapter 和系统静态猫咪字形 | 公开 CI 运行源码及合成数据。候选发行包中的外部模型清单当前为空 |
+| 公开夹具 | 临时生成的 JSON、合成 Adapter 和系统静态猫咪字形 | 本地自动检查 运行源码及合成数据。候选发行包中的外部模型清单当前为空 |
 
 官方区分开发验证与发布许可。涉及 AI/Chatbot 和可导入模型的应用，在决定分发方式时须核对 Expandable Application 条款以及具体角色许可。公开发行还需确认发行主体、渠道、署名与模型授权。[SDK 发布许可](https://www.live2d.com/en/sdk/license/) · [Cubism Core 许可](https://docs.live2d.com/en/cubism-sdk-manual/cubism-core/) · [样本及角色条款](https://www.live2d.com/en/learn/sample/model-terms/)
 

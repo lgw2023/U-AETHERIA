@@ -62,7 +62,7 @@ python3 -B -m m0.tests.history_benchmark
 
 ## M0.2 按 Session 冷读与预算校准
 
-在仓库根目录分别执行。第一条是 Linux CI 同款 Node 单测。第二条在 macOS 跑真实进程和本地合成 Provider，含 M0.1 的故障回归及实际旧 Session 跨页查询。第三条用锁定的 DSH 持久层独立测量冷读，输出合成数据的指标。两项真实 DSH 命令先执行 `npm ci --ignore-scripts --prefix m0/runtime`。
+在仓库根目录分别执行。第一条是 本地 contracts 组的 Node 单测。第二条在 macOS 跑真实进程和本地合成 Provider，含 M0.1 的故障回归及实际旧 Session 跨页查询。第三条用锁定的 DSH 持久层独立测量冷读，输出合成数据的指标。两项真实 DSH 命令先执行 `npm ci --ignore-scripts --prefix m0/runtime`。
 
 ```sh
 node --test m0/tests/test_reconciliation.mjs

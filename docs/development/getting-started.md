@@ -6,6 +6,10 @@
 ## 前置工具
 最终版本由 M0 工程骨架锁定：Node/pnpm、Python/uv、Xcode/Swift、SQLite、Git。最低版本待工具链 Spike 决定。
 
+## 当前仓库检查
+
+按[本地验收说明](../delivery/ci-cd.md)准备工具，从仓库根运行 `python3 scripts/local_checks.py`。
+
 ## 未来应用工程上手路径（M0/D7 建立后）
 1. Fork 并克隆仓库。
 2. 阅读 README、架构总览、贡献指南和相关 ADR。
@@ -17,4 +21,4 @@
 8. 运行 unit、integration 和 contract tests。
 
 ## 重要
-当前仓库尚无可运行应用代码。具体命令、Xcode 工程和 lockfile 将在 Monorepo M0 交付后补充；本页不声称当前可以直接运行产品。
+已实现的 Host/Core、夹具与本机集成命令见 [M0 指南](../../m0/README.md)。

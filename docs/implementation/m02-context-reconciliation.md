@@ -43,4 +43,4 @@ macOS 26.5.1 arm64、Node 26.3.0。每组用真实锁定版 Session Persistence 
 ## 回归与复现
 
 - macOS 真 Host、Core、DSH 和本地合成 Provider。覆盖三种进程分别强杀、重复请求、迁移保留旧身份和队列、三个相同的 Context Hash、取消和失败无完整助手回复。跨页查询 27 个目标两次，恢复同一批已知终态和两个工具回执，旧工具执行次数和 Provider 请求次数保持一致。已执行但缺回执时，工具与回合均为 Unknown。有持久成功回执时，工具成功与回合 Unknown 独立保留。既有 M0 回归也通过，包括三处工具强杀。[macOS 运行记录](../../m0/evidence/m02-runtime-macos.json)
-- Linux CI 运行 Python 合成夹具、Node 冷读索引单测和文档契约检查。独立的 Core SQLite 基准保留了 50,000 个回合的 150,000 行有序历史。七次扫描的中位耗时为 264.3 ms，有界投影和序列化中位耗时为 3.1 ms，三次重建 Hash 一致。[回归与复现命令](../../m0/README.md#m02-按-session-冷读与预算校准)
+- 本地 contracts 检查 运行 Python 合成夹具、Node 冷读索引单测和文档契约检查。独立的 Core SQLite 基准保留了 50,000 个回合的 150,000 行有序历史。七次扫描的中位耗时为 264.3 ms，有界投影和序列化中位耗时为 3.1 ms，三次重建 Hash 一致。[回归与复现命令](../../m0/README.md#m02-按-session-冷读与预算校准)
