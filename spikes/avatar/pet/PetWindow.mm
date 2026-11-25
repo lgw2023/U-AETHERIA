@@ -76,6 +76,7 @@ static NSString *json(id value) {
     NSView *_portrait;
     BOOL _hasPortrait;
     QuickChat *_chat;
+    NSNumber *_lastCorePID;
     NSDictionary *_binding;
     WorkshopPlayer *_workshop;
     WorkshopFollower *_follower;
@@ -891,6 +892,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_polling = NO;
             self->_health = r[@"health"] ?: @{};
+            NSNumber *pid = self->_health[@"core_pid"];
+            if ([pid isKindOfClass:NSNumber.class]) {
+                if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) [self->_chat coreRestarted];
+                self->_lastCorePID = pid;
+            }
             [self updateStatus];
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
