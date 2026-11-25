@@ -5,4 +5,7 @@
 - (instancetype)initWithPlayer:(WorkshopPlayer *)player;
 - (void)configureVisible:(BOOL)visible automatic:(BOOL)automatic motion:(BOOL)motion expressions:(BOOL)expressions;
 - (void)poll;
+#ifdef PET_INSTRUMENTATION
+- (NSDictionary *)pollMetrics;
+#endif
 @end

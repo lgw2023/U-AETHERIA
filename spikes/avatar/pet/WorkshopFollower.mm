@@ -5,6 +5,10 @@
     WorkshopPlayer *_player;
     dispatch_queue_t _io;
     NSUInteger _revision;
+#ifdef PET_INSTRUMENTATION
+    NSUInteger _reads, _inFlight, _peakInFlight;
+    double _readMs, _longestReadMs;
+#endif
     BOOL _enabled, _motion, _expressions, _polling;
     NSDictionary *_current, *_pendingReceipt;
 }
@@ -62,6 +66,13 @@
     [self sendReceipt:receipt];
 }
 
+#ifdef PET_INSTRUMENTATION
+- (NSDictionary *)pollMetrics {
+    return @{@"reads": @(_reads), @"total_ms": @(_readMs), @"max_ms": @(_longestReadMs),
+             @"in_flight": @(_inFlight), @"peak_in_flight": @(_peakInFlight)};
+}
+#endif
+
 - (void)poll {
     if (!_enabled) return;
     if (_current && [_current[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000)
@@ -69,9 +80,21 @@
     if (_polling) return;
     NSUInteger revision = _revision;
     _polling = YES;
+#ifdef PET_INSTRUMENTATION
+    ++_inFlight;
+    _peakInFlight = MAX(_inFlight, _peakInFlight);
+    double start = nowMs();
+#endif
     dispatch_async(_io, ^{
         NSDictionary *item = post(@"workshop_state", @{@"revision": @(revision)});
         dispatch_async(dispatch_get_main_queue(), ^{
+#ifdef PET_INSTRUMENTATION
+            double ms = nowMs() - start;
+            ++self->_reads;
+            --self->_inFlight;
+            self->_readMs += ms;
+            self->_longestReadMs = MAX(ms, self->_longestReadMs);
+#endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
             [self apply:item revision:revision];

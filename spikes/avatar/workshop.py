@@ -61,6 +61,8 @@ def read_workshop(name, root=PACK):
             continue
         if kind == "表情板":
             options["expressions"] = record["expressions"]
+            if name == "DeepSeek":
+                options["expression_crop"] = [16, 82, 468, 552]
             assets["workshop/expressions"] = (data, "image/jpeg")
         else:
             route = "workshop/frame-" + record["sha256"]
@@ -73,4 +75,8 @@ def read_workshop(name, root=PACK):
                 "ms": CLIP_TIMING_OVERRIDES.get((name, title), durations),
                 "mirror": title == "向左行走",
             })
+    transition = frames.get("背面_并腿过渡")
+    if name == "DeepSeek" and transition:
+        # The audited 256px rear transition ends at y=230, adjacent soles at 249/251.
+        options["frame_drop_fraction"] = {transition: 20 / 256}
     return options, assets

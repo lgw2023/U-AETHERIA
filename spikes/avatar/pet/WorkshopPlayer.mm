@@ -151,6 +151,14 @@ typedef void (^ClipCompletion)(BOOL finished);
     } else {
         NSData *data = loadAsset(route);
         image = data ? [[NSImage alloc] initWithData:data] : nil;
+        CGFloat drop = [_options[@"frame_drop_fraction"][route] doubleValue];
+        if (image && drop > 0) {
+            NSImage *source = image;
+            image = [NSImage imageWithSize:source.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+                [source drawInRect:NSOffsetRect(rect, 0, -NSHeight(rect) * drop)];
+                return YES;
+            }];
+        }
     }
     if (image)
         _images[key] = image;
@@ -171,6 +179,10 @@ typedef void (^ClipCompletion)(BOOL finished);
     NSMutableArray *images = [NSMutableArray arrayWithCapacity:8];
     for (NSUInteger column = 0; column < 8; column++) {
         CGRect rect = CGRectMake(column * 500 + 30, 86, 440, height - 126);
+        NSArray *cropSpec = _options[@"expression_crop"];
+        if (cropSpec.count == 4 && height == 665)
+            rect = CGRectMake(column * 500 + [cropSpec[0] doubleValue], [cropSpec[1] doubleValue],
+                              [cropSpec[2] doubleValue], [cropSpec[3] doubleValue]);
         CGImageRef crop = CGImageCreateWithImageInRect(board, rect);
         if (!crop)
             return nil;

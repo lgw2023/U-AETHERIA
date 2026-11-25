@@ -189,7 +189,7 @@ def owned_host(args):
                 time.sleep(0.1)
             else:
                 raise TimeoutError("Host readiness")
-        yield
+        yield proc
     finally:
         if proc and proc.poll() is None:
             # Signal exactly the Host we launched. Its normal supervisor shuts down Core/DSH.
