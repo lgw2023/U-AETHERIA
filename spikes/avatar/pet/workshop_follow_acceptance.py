@@ -5,6 +5,7 @@ import asyncio
 from contextlib import ExitStack
 from functools import partial
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -15,7 +16,7 @@ import tempfile
 import zlib
 from unittest.mock import patch
 
-from workshop_acceptance import EXPRESSIONS, session
+from workshop_acceptance import EXPRESSIONS, provenance, session
 from assets import Catalog
 from pet_window import build, owned_host, parser
 from portraits import read_portrait
@@ -98,6 +99,9 @@ def exercise_turns(pet, endpoint, submit, core, a, b, colors=None):
 
 def run(options, root):
     root.mkdir(mode=0o700, exist_ok=True)
+    meta = provenance()
+    meta["material"] = "audited" if options.pack else "synthetic"
+    (root / "provenance.json").write_text(json.dumps(meta, indent=2))
     args = parser().parse_args(["--state", str(root), "--start-host", "dsh", "--core-state", str(root / "core")])
     args.probe = True
     args.node, args.dsh = options.node, options.dsh

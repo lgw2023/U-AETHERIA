@@ -10,7 +10,7 @@ import tempfile
 import time
 from unittest.mock import patch
 
-from workshop_acceptance import EXPRESSIONS, session
+from workshop_acceptance import EXPRESSIONS, provenance, session
 from pet_window import Catalog, build, owned_host, parser
 from portraits import read_portrait
 from workshop import read_workshop
@@ -19,6 +19,7 @@ from workshop import read_workshop
 def capture(pack, output):
     os.umask(0o077)
     output.mkdir(mode=0o700)
+    meta = provenance()
     clips, _ = read_workshop("DeepSeek", root=pack)
     assert len(clips["clips"]) == 7 and tuple(clips["expressions"]) == EXPRESSIONS
     with tempfile.TemporaryDirectory(prefix="a2-visual-", dir="/tmp") as temp:
@@ -46,7 +47,7 @@ def capture(pack, output):
             for clip in clips["clips"]:
                 frames = [e for e in snapshot["events"] if e["selection"] == clip["name"] and e["event"] == "frame"]
                 assert [e["frame"] for e in frames] == list(range(len(clip["frames"])))
-            (output / "poses.json").write_text(json.dumps({"window": window, "trace": snapshot}, ensure_ascii=False))
+            (output / "poses.json").write_text(json.dumps({**meta, "window": window, "trace": snapshot}, ensure_ascii=False))
             pet.quit()
 
 

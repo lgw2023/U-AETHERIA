@@ -8,7 +8,6 @@ from functools import partial
 import json
 import os
 from pathlib import Path
-import platform
 import plistlib
 import shutil
 import signal
@@ -18,10 +17,10 @@ import time
 from unittest.mock import patch
 
 from workshop_follow_acceptance import exercise_turns, visual
-from workshop_acceptance import session
+from workshop_acceptance import provenance, session
 from pet_window import Catalog, build, owned_host, parser
 from portraits import read_portrait
-from workshop import INDEX_HASH, read_workshop
+from workshop import read_workshop
 from aetheria_m0.__main__ import request
 from m0.tests.identity_integration import create, send, state
 from m0.tests.integration import gone
@@ -158,13 +157,10 @@ def measure(opts, args, endpoint, binary, rec):
 def run(opts):
     os.umask(0o077)
     opts.output.mkdir(mode=0o700)
-    provenance = dict(commit=command("git", "rev-parse", "HEAD"), macos=platform.mac_ver()[0],
-                      arch=platform.machine(), xcode=command("xcodebuild", "-version"),
-                      build="PET_INSTRUMENTATION", inventory_sha256=INDEX_HASH,
-                      driver_pid=os.getpid(), requested_s=opts.seconds, interval_s=opts.interval,
-                      started_utc=utc(), status="partial")
+    metadata = dict(provenance(), driver_pid=os.getpid(), requested_s=opts.seconds, interval_s=opts.interval,
+                    started_utc=utc(), status="partial")
     path = opts.output / "summary.json"
-    path.write_text(json.dumps(provenance, indent=2))
+    path.write_text(json.dumps(metadata, indent=2))
     assert len(read_workshop("DeepSeek", root=opts.pack)[0]["clips"]) == 7
     with (tempfile.TemporaryDirectory(prefix="a2-res-", dir="/tmp") as temp,
           provider() as endpoint, (opts.output / "progress.jsonl").open("x") as stream):
@@ -188,8 +184,8 @@ def run(opts):
             assert shutdown["timer_count"] == 0 and not shutdown["snapshot"]["active_timers"]
             assert not shutdown["snapshot"]["dropped"] and rows[-1]["returncode"] == 0
         rec.log("clean_exit", host_exit=host.returncode, renderer_exits=[0, 0], remaining_owned_pids=[])
-    provenance.update(status="complete" if elapsed >= 7200 else "short", elapsed_s=elapsed, ended_utc=utc())
-    path.write_text(json.dumps(provenance, indent=2) + "\n")
+    metadata.update(status="complete" if opts.seconds >= 7200 else "short", elapsed_s=elapsed, ended_utc=utc())
+    path.write_text(json.dumps(metadata, indent=2) + "\n")
 
 
 if __name__ == "__main__":
