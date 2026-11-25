@@ -204,6 +204,23 @@ class WorkshopTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Rejected, "stale_presentation"):
             await core.command(interrupted)
 
+    async def test_retry_of_confirmed_prefix_returns_original_ack_without_rewinding(self):
+        self.store.submit("op", "synthetic", scope=self.scope)
+        item = await self.core.command(self.binding)
+        started = self.receipt(item, self.done[:2])
+        first_ack = await self.core.command(started)
+        terminal = self.receipt(item, self.done)
+        final_ack = await self.core.command(terminal)
+        self.store.submit("next", "synthetic", scope=self.scope)
+        await self.core.command(self.binding)
+        self.assertEqual(await self.core.command(started), first_ack)
+        self.assertEqual(await self.core.command(terminal), final_ack)
+        # No standalone visual response was ever sent for the cumulative completion.
+        with self.assertRaises(Rejected):
+            await self.core.command(self.receipt(item, self.done[:3]))
+        with self.assertRaises(Rejected):
+            await self.core.command(self.receipt(item, self.done[:3] + ["interrupted"]))
+
     async def test_return_to_attentive_issues_a_distinct_delivery(self):
         self.store.submit("op", "synthetic", scope=self.scope)
         queued = await self.core.command(self.binding)

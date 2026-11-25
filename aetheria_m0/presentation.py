@@ -1,6 +1,6 @@
 """Read-only local semantic intent. Media and cognitive content stay inside their owning domains."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from hashlib import sha256
 import time
 
@@ -70,23 +70,29 @@ class Delivery:
     keys: dict
     expires_at: int
     versions: tuple
-    ack: dict | None = None
+    # At most four distinct prefixes of one legal chain; replay preserves the original timestamp.
+    confirmations: dict = field(default_factory=dict)
 
-    def receive(self, scope, generation, request):
+    def receive(self, scope, generation, latest_operation, request):
         if now_ms() >= self.expires_at or any(request.get(k) != v for k, v in self.keys.items()):
             raise Rejected("stale_presentation")
         stages = request.get("stages")
         if stages not in RECEIPTS:
             raise Rejected("invalid_request")
-        if self.ack:
-            prior = self.ack["stages"]
-            if stages == prior:
-                return self.ack
-            if stages[:len(prior)] != prior:
-                raise Rejected("id_conflict")
-        self.ack = dict(**self.keys, **scope._asdict(), generation=generation, stages=stages,
-                        received_at_ms=now_ms())
-        return self.ack
+        chain = tuple(stages)
+        if chain in self.confirmations:
+            return self.confirmations[chain]
+        prior = next(reversed(self.confirmations), ())
+        if stages == INTERRUPTED:
+            if prior != tuple(VISUAL):
+                raise Rejected("stale_presentation")
+        elif self.keys["operation"] != latest_operation:
+            raise Rejected("stale_presentation")
+        if chain[:len(prior)] != prior:
+            raise Rejected("id_conflict")
+        ack = dict(**self.keys, **scope._asdict(), generation=generation, stages=stages, received_at_ms=now_ms())
+        self.confirmations[chain] = ack
+        return ack
 
 
 @dataclass
@@ -119,15 +125,10 @@ class Surface:
         operation = delivery.keys["operation"]
         if delivery.versions != versions or delivery.keys["core_epoch"] != core.generation:
             raise Rejected("stale_presentation")
-        if request.get("stages") == INTERRUPTED:
-            if not delivery.ack or delivery.ack["stages"] not in (VISUAL, INTERRUPTED):
-                raise Rejected("stale_presentation")
-        elif operation != latest_operation:
-            raise Rejected("stale_presentation")
         snapshot = core.store.context_for_turn(operation)
         if snapshot and not snapshot_live(core.store, *snapshot, recipient=core.recipient):
             raise Rejected("context_invalidated")
-        return delivery.receive(self.scope, self.generation, request)
+        return delivery.receive(self.scope, self.generation, latest_operation, request)
 
 
 class WorkshopPresentations:
