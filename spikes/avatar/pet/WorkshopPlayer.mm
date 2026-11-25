@@ -49,6 +49,10 @@
 
 - (void)showFrame {
     _view.image = _frames[_index];
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue])
+        evidence(@{@"kind": @"workshop_frame", @"selection": _selection, @"frame": @(_index), @"ms": @(nowMs())});
+#endif
     NSTimeInterval seconds = _durations[_index].doubleValue / 1000.;
     if (!seconds)
         return;
@@ -58,10 +62,18 @@
         if (!player || player->_timer != timer)
             return;
         if (++player->_index == player->_frames.count) {
+#ifdef PET_INSTRUMENTATION
+            NSString *clip = player->_selection;
+#endif
             void (^ended)(BOOL) = player->_clipEnded;
             player->_clipEnded = nil;
             [player reset];
             if (ended) ended(YES);
+#ifdef PET_INSTRUMENTATION
+            if ([config[@"probe"] boolValue])
+                evidence(@{@"kind": @"workshop_clip_end", @"clip": clip, @"selection": player->_selection,
+                           @"ms": @(nowMs())});
+#endif
         } else
             [player showFrame];
     }];
