@@ -136,6 +136,8 @@ def functional(pet, core, scope, other, faults, endpoint):
     memory(pet, "draft", text="喜欢：茶")
     row = act(pet, "save", double=True)
     assert row["version"] == 2 and row["draft"] == "喜欢：茶"
+    count = len(faults.reviews)
+    assert act(pet, "save")["version"] == 2 and len(faults.reviews) == count
     active, = ipc(core, "memory_search", character_id=char)["items"]
     assert (active["content"], active["version"]) == ("喜欢：茶", 2)
     row = act(pet, "forget")
@@ -167,6 +169,10 @@ def functional(pet, core, scope, other, faults, endpoint):
         assert why in source(pet, text)["summary"]
         assert why in act(pet, "accept")["notice"]
 
+    # Ensure there are at least six active topics regardless of the ID ordering.
+    sid = seed(core, scope, "我们完成了散步")
+    shared = ipc(core, "memory_extract", character_id=char, allow=True, source_event_id=sid)["candidate_id"]
+    review(core, char, shared, "accept")
     candidates = []
     for text in OBSERVATIONS:
         sid = seed(core, scope, text)
@@ -178,19 +184,19 @@ def functional(pet, core, scope, other, faults, endpoint):
     target = row["target"]
     assert target and target not in [original[0]["target_id"], item]
     assert "已拒绝" in act(pet, "reject")["notice"]
+    count = len(faults.reviews)
+    assert not act(pet, "reject")["target"] and len(faults.reviews) == count
     assert ipc(core, "memory_inspect", character_id=char, candidate_id=target)["status"] == "rejected"
     for cid in candidates:
         if cid != target:
             review(core, char, cid, "accept")
-    # Ensure there are at least six active topics regardless of the ID ordering.
-    sid = seed(core, scope, "我们完成了散步")
-    shared = ipc(core, "memory_extract", character_id=char, allow=True, source_event_id=sid)["candidate_id"]
-    review(core, char, shared, "accept")
     first = act(pet, "active")
     assert len(first["items"]) == 5 and first["next"]
     last = act(pet, "next")
     assert 1 <= len(last["items"]) <= 2
-    target = last["target"]
+    row = act(pet, "item", index=last["items"].index("共同完成：散步"))
+    target = row["target"]
+    memory(pet, "draft", text="共同完成：拼图")
     review(core, char, first["target"], "correct", content=first["draft"])
     assert act(pet, "save")["notice"] == "纠正已保存"
     assert any(r["id"] == target and r["version"] == 2 for r in ipc(core, "memory_search", character_id=char)["items"])
@@ -256,6 +262,12 @@ def residency(pet, core, scope, opts, rec):
     row = act(pet, "active")
     assert row["evidence"] and row["version"] == 1
     calls, window = row["calls"], row["window"]
+    # Start measuring after the visible pet has followed at least one real Core state.
+    pet.window("restore", "restored")
+    deadline = time.monotonic() + 15
+    while not pet.trace()["poll"]["reads"]:
+        if time.monotonic() >= deadline:
+            raise AssertionError("owned pet window did not begin following")
     rec.started = time.monotonic()
     rec.log("start", renderer_pid=pet.process.pid, seconds=opts.seconds)
     while True:

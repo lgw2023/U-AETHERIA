@@ -313,9 +313,9 @@ static id cursor(NSDictionary *page) {
 }
 
 - (void)next:(id)sender { if (_listCursor) [self loadPage:_listCursor]; }
-- (void)loadPage:(id)after { [self loadPage:after selectID:nil]; }
+- (void)loadPage:(id)after { [self loadPage:after selectID:nil autoSelect:YES]; }
 
-- (void)loadPage:(id)after selectID:(NSString *)preferred {
+- (void)loadPage:(id)after selectID:(NSString *)preferred autoSelect:(BOOL)autoSelect {
     [self clearPage];
     if (!_online) { _summary.stringValue = @"请连接有效会话后刷新"; [self controls]; return; }
     _summary.stringValue = @"正在读取…";
@@ -325,7 +325,7 @@ static id cursor(NSDictionary *page) {
     [self rpc:self.candidates ? @"memory_candidates" : @"memory_search" fields:fields done:^(NSDictionary *r){
         if (after && [r[@"error"] isEqual:@"invalid_cursor"]) {
             self->_notice.stringValue = @"列表已变化，已从第一页重新读取";
-            [self loadPage:nil selectID:preferred];
+            [self loadPage:nil selectID:preferred autoSelect:autoSelect];
             return;
         }
         if (r[@"error"]) { self->_summary.stringValue = reason(r[@"error"]); return; }
@@ -344,11 +344,15 @@ static id cursor(NSDictionary *page) {
                     return;
                 }
             }
-            if (self->_listCursor) [self loadPage:self->_listCursor selectID:preferred];
+            if (self->_listCursor) [self loadPage:self->_listCursor selectID:preferred autoSelect:autoSelect];
             else {
                 [self->_items selectItem:nil];
                 self->_summary.stringValue = @"该条目已离开当前列表。可选择其他条目或刷新。";
             }
+        } else if (self->_items.numberOfItems && !autoSelect) {
+            [self->_items insertItemWithTitle:@"选择下一条" atIndex:0];
+            [self->_items selectItemAtIndex:0];
+            self->_summary.stringValue = @"请选择要查看的条目";
         } else if (self->_items.numberOfItems) [self selected:nil];
         else self->_summary.stringValue = self.candidates ? @"没有待审候选" : @"没有符合条件的有效记忆";
     }];
@@ -410,6 +414,10 @@ static id cursor(NSDictionary *page) {
 
 - (void)review:(id)sender {
     if (!_target || _busy || _pending) return;
+    if (sender == _save && [_edit.stringValue isEqual:stringValue(_target[@"content"])]) {
+        _notice.stringValue = @"内容未变更";
+        return;
+    }
     NSString *action = sender == _save ? (self.candidates ? @"edit" : @"correct") :
         sender == _accept ? @"accept" : sender == _reject ? @"reject" : @"forget";
     NSMutableDictionary *change = [@{@"action":action, @"expected_version":_target[@"version"]} mutableCopy];
@@ -430,7 +438,7 @@ static id cursor(NSDictionary *page) {
         self->_pending = nil;
         if (error) {
             self->_notice.stringValue = reason(error);
-            if (![error isEqual:@"proposal_unverified"]) [self loadPage:nil selectID:target];
+            if (![error isEqual:@"proposal_unverified"]) [self loadPage:nil selectID:target autoSelect:NO];
             return;
         }
         [self clearPage];
@@ -439,7 +447,7 @@ static id cursor(NSDictionary *page) {
             @"active":@"纠正已保存", @"suppressed_local":@"已在本机停止使用，原始聊天仍保留"};
         self->_notice.stringValue = labels[r[@"status"]] ?: stringValue(r[@"status"]);
         BOOL edited = [r[@"status"] isEqual:@"active"] || [r[@"status"] isEqual:@"pending"];
-        [self loadPage:nil selectID:edited ? target : nil];
+        [self loadPage:nil selectID:edited ? target : nil autoSelect:NO];
     }];
 }
 
