@@ -74,6 +74,43 @@ class ReceiptFixture:
         return await request(core, method, **fields)
 
 
+def queue_pressure(args, binary, catalog, scope, endpoint, output):
+    """Keep one real turn running and issue queued turns while receipt IPC is offline."""
+    held = endpoint.hold("pressure-blocker")
+    start, recover = Event(), Event()
+    submitted = 0
+
+    async def ipc(core, method, **fields):
+        nonlocal submitted
+        if method == "workshop_state" and start.is_set() and submitted < 16:
+            await send(core, scope, f"pressure-{submitted}", "synthetic pressure")
+            submitted += 1
+        if (method == "workshop_receipt" and fields["operation"].startswith("pressure-")
+                and start.is_set() and not recover.is_set()):
+            raise ConnectionResetError
+        return await request(core, method, **fields)
+
+    try:
+        with patch("workshop_link.request", ipc), session(args, binary, catalog, output) as pet:
+            asyncio.run(send(args.core_state, scope, "pressure-blocker", "pressure-blocker"))
+            visual(pet, "pressure-blocker", "speaking")
+            start.set()
+            pet.wait(lambda r: r["kind"] == "workshop_visual" and r["operation"] == "pressure-15")
+            for reason in ("queue_full", "lease_expired"):
+                pet.wait(lambda r: r["kind"] == "workshop_local_end" and r["reason"] == reason)
+            recover.set()
+            asyncio.run(send(args.core_state, scope, "after-pressure", "synthetic recovery"))
+            visual(pet, "after-pressure", "attentive")
+            pet.quit()
+    finally:
+        held.set()
+    counts = native_epoch(read(output))
+    assert set(counts["core_rejections"]) <= {"stale_presentation"}, counts
+    assert set(counts["local_terminations"]) <= {"attempt_limit", "queue_full", "lease_expired"}, counts
+    assert set(counts["retryable_failures"]) == {"ConnectionResetError"}, counts
+    return counts
+
+
 def run(opts):
     os.umask(0o077)
     opts.output.mkdir(mode=0o700)
@@ -98,7 +135,8 @@ def run(opts):
         def submit(op):
             asyncio.run(send(core, scope, op, op))
 
-        with session(args, binary, Catalog(Path(tmp) / "assets"), output) as pet:
+        catalog = Catalog(Path(tmp) / "assets")
+        with session(args, binary, catalog, output) as pet:
             first = endpoint.hold("blocker")
             speaking = endpoint.hold("rapid")
             submit("blocker")
@@ -164,7 +202,8 @@ def run(opts):
         assert counts["local_terminations"] == {"retired": 2, "attempt_limit": 1}, counts
         assert 2 <= fixture.fenced_attempts <= 4
         assert counts["retryable_failures"] == {"EOFError": 1, "ConnectionResetError": 3 + fixture.fenced_attempts}, counts
-        meta.update(status="passed", epoch=counts, recovered_at_ms=interrupted["received_at_ms"],
+        pressure = queue_pressure(args, binary, catalog, scope, endpoint, opts.output / "pressure.jsonl")
+        meta.update(status="passed", epoch=counts, pressure=pressure, recovered_at_ms=interrupted["received_at_ms"],
                     thinking=fixture.thinking, speaking=ack["command_id"], generation=ack["generation"])
     report.write_text(json.dumps(meta, indent=2) + "\n")
     print(report)
