@@ -11,7 +11,7 @@
   "generator": "built-in imagegen",
   "transparent_background_requested": true,
   "selected_candidate": "C03",
-  "selection_status": "recommended_candidate_not_frozen",
+  "selection_status": "selected_as_e01_e08_production_base",
   "candidates": [
     {
       "id": "C01",
@@ -375,13 +375,38 @@
     ]
   },
   "browser_candidate_review": {
-    "status": "pending_local_codex",
-    "reason": "No runnable Chromium in cloud workspace; official install returned HTTP 403",
-    "failed_launch_attempts": 2,
-    "successful_candidate_screenshots": 0,
+    "status": "reviewed",
     "cli": "spikes/avatar/art-preview/capture-review.cjs",
-    "expected_main_scenes": 8,
-    "expected_auxiliary_scenes": 2,
+    "capture_source_commit": "bdf261f22715b4202301c6c7995a38e565848221",
+    "input_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+    "prior_cloud_attempt": {
+      "reason": "No runnable Chromium in cloud workspace; official install returned HTTP 403",
+      "failed_launch_attempts": 2,
+      "successful_candidate_screenshots": 0
+    },
+    "evidence_directory": "qiguang-c03-web-review-2026-11-25/browser-c03",
+    "manifest_sha256": "b7b71903dc4f6bfb624550c212ebdb41d1707783a1bcf6cb8800f79002be87b4",
+    "inspection_file": "candidate-file-inspection.json",
+    "inspection_sha256": "eac3f3a6891653b6f671500b5f528ffe71b976c45dbe290031097f5c13bffc21",
+    "environment": {
+      "os": "macOS 26.5.1 (25F80)",
+      "arch": "arm64",
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "capture_status": "complete",
+    "visual_reviewer": "Local Codex",
+    "visual_status": "passed_static_browser_review",
     "css_sizes": [
       [
         186,
@@ -392,12 +417,74 @@
         496
       ]
     ],
-    "device_scale_factor": 1
+    "png_sizes_px": [
+      [
+        187,
+        249
+      ],
+      [
+        373,
+        497
+      ]
+    ],
+    "scene_files": [
+      {
+        "id": "1x-light",
+        "png_sha256": "baa09b70840f3a4fb743144d7ed01fa71f0f2f5fcf3a0c47934f919607702e40",
+        "ui_json_sha256": "63ae7436eba8a0c6119e1f68980ddc716b2f4afb0e6f1fab23c8da0fa315e73e"
+      },
+      {
+        "id": "1x-dark",
+        "png_sha256": "1d552d4dbb84c227e1ec9b202cddac45438ccdb9b460827db51ab0aa5d043705",
+        "ui_json_sha256": "d138c7a55d70f457f0f907155f7a438197bfac06392969303cc84bb52a016947"
+      },
+      {
+        "id": "1x-gray",
+        "png_sha256": "b42a450a8b737366e34add7028c61f0f16164f0f04323eb1974d5e1c202d966c",
+        "ui_json_sha256": "06f27444e786c74edb28779d51559e558cea788de08e5e5d5c5f3d8ea97673fc"
+      },
+      {
+        "id": "1x-checker",
+        "png_sha256": "20b4d6f0132ad3d9064ccaea53df99034ccc31a61a2208ab8f5fec73a29fc91d",
+        "ui_json_sha256": "5d6371c78cf9360738d00be6653d7c434f3476eb3e3806df4eec015c940b4174"
+      },
+      {
+        "id": "2x-light",
+        "png_sha256": "6a375463a61ee7e42dc858347bd7b289ae5006e3a71463f6041dc31da138fb47",
+        "ui_json_sha256": "96d31ae1fb6d4869a5e55477352f86ed641ad3f7396a6500b440b894ab10049f"
+      },
+      {
+        "id": "2x-dark",
+        "png_sha256": "eb94cc39d03bbc373e9ea3020502555e6ae1d2cfaed8074a5619ecd3ebeaacb7",
+        "ui_json_sha256": "430cb5af4b42f7a00f3ffc2f2af747059f8fedaecdc9058cd4fb3ac9549060d7"
+      },
+      {
+        "id": "2x-gray",
+        "png_sha256": "a804c31de17940b77711b858b07577c5bad3b90782b2e2e1d321e337b6fe8fec",
+        "ui_json_sha256": "9c09716847b22d5fb1c543d351d424491d4b94b8867f59054a8707f88768c4be"
+      },
+      {
+        "id": "2x-checker",
+        "png_sha256": "359d815bc34c0654facbcc88d6d51ba5cf44f75fd4aada25ea22696678378e98",
+        "ui_json_sha256": "0acc7a1c9ff4d76efecfa4de6fcf4b979a0c79974fc45c3afea451d83caab564"
+      },
+      {
+        "id": "1x-light-guides",
+        "png_sha256": "80489e4a99104cced097c61da54695b7d2a93ae9d025379c257aeb3d607a8dc9",
+        "ui_json_sha256": "dad6814b7cc4ea4e98e53dae028038deaa9b0b2d59a94baf6cffad5c8b2f4ff2"
+      },
+      {
+        "id": "2x-light-guides",
+        "png_sha256": "13f4e8202af7c8ca08f19d046651c8b38ec7ee2c15834a61f5e158a93d93bc4c",
+        "ui_json_sha256": "ba69638005376fb692f3bf97352c8e8457a5ffae2013859ce4d2b185bc425833"
+      }
+    ],
+    "next_delivery": "E01–E08 full-body expression set based on the unchanged C03 E02 master"
   },
   "native_review": {
     "status": "not_performed",
     "full_residency_repeated": false
   },
   "distribution_status": "Existing source and distribution decisions unchanged.",
-  "next_handoff": "../art-direction/prompts/qiguang-master-c01-local-codex-2026-11-25.md"
+  "next_handoff": "qiguang-master-candidate-2026-11-25.md#next-delivery"
 }
