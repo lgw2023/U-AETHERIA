@@ -125,3 +125,37 @@ python3.12 -B spikes/avatar/pet/workshop_follow_acceptance.py \
 ```
 
 `workshop_visual` 记录当前 NSImageView 图像的 32 × 32 sRGB RGBA 像素摘要，`workshop_ack` 记录 Core 返回的实际回执。用 command_id 和 stages 对齐两者，可核对动作首帧、中断、结束后的表情和回合完成时的待机。脚本还验证手动优先、停止、减少动态、隐藏及合成睡眠通知、故障重启、缺失素材和会话归档。
+
+## AVA-A2 原生视觉与绑定会话常驻
+
+在仓库根目录设置 `PACK` 为已审计的精选包目录，`DSH` 为锁定版本的 `@deepseek-ai/dsh/lib/bin.js`，`PRIVATE_OUTPUT` 为新建的仓库外私有目录。各命令创建独立子目录。图像、原始事件和 Core 数据留在本机。生成对照图的 Python 环境需要 Pillow 及其 ICC 支持。
+
+```sh
+python3.12 -B spikes/avatar/pet/workshop_visual.py \
+  --pack "$PACK" --output "$PRIVATE_OUTPUT/poses"
+python3.12 -B spikes/avatar/pet/workshop_review_sheet.py \
+  --images "$PRIVATE_OUTPUT/poses" --output "$PRIVATE_OUTPUT/manual-sheets"
+
+mkdir -m 700 "$PRIVATE_OUTPUT/sequence-views"
+AETHERIA_WORKSHOP_CAPTURE="$PRIVATE_OUTPUT/sequence-views" \
+  python3.12 -B spikes/avatar/pet/workshop_residency.py \
+  --pack "$PACK" --dsh "$DSH" --seconds 70 --interval 4 --output "$PRIVATE_OUTPUT/sequence"
+python3.12 -B spikes/avatar/pet/workshop_review_sheet.py \
+  --images "$PRIVATE_OUTPUT/sequence-views" --follow "$PRIVATE_OUTPUT/sequence/first.jsonl" \
+  --output "$PRIVATE_OUTPUT/sequence-sheets"
+```
+
+`poses.json` 记录窗口逻辑尺寸、实际 backing scale 和赋图 trace。PNG 来自该窗口自己的 NSImageView。文件名带 `offscreen` 的图使用指定像素尺寸的 AppKit 位图。拼图先按嵌入 ICC 转为 sRGB，再分别合成浅、深底。自动序列的 `sequence.json` 将赋图序号、图像名与回执阶段、command_id 和 generation 关联。图像导出在独立短跑中启用。
+
+```sh
+env -u AETHERIA_WORKSHOP_CAPTURE caffeinate -di \
+  python3.12 -B spikes/avatar/pet/workshop_residency.py \
+  --pack "$PACK" --dsh "$DSH" --seconds 7200 --interval 30 \
+  --output "$PRIVATE_OUTPUT/residency"
+python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
+  "$PRIVATE_OUTPUT/residency" > "$PRIVATE_OUTPUT/residency-report.json"
+```
+
+驱动创建临时状态目录、合成 Provider、两个隔离角色和会话，启动真实 Host/Core/DSH 和绑定会话的原生窗口。计划在 25% 隐藏、30% 恢复、40% 重启 Core、60% 重启 Renderer、82% 再提交文字回合。`progress.jsonl` 每行带 UTC 与单调经过时间，记录计划阶段、PID、CPU/RSS、窗口、计时器、缓存与轮询计数。`first.jsonl` 和 `second.jsonl` 分属两次 Renderer 生命周期。样本间隔另计读取窗口和清空 trace 的控制通路耗时。
+
+自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。完整验收要求 `summary.json` 为 `complete`、连续实测满 7200 秒、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。
