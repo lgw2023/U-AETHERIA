@@ -32,7 +32,8 @@ class WorkshopLink:
         with self.lock:
             if self.closed or revision < self.revision or (method == "workshop_receipt" and revision != self.revision):
                 raise ValueError("retired window")
-            if not self.scope["conversation_id"]:
+            expected = {k: self.scope[k] for k in ("character_id", "conversation_id")}
+            if body.get("binding") != expected or not self.scope["conversation_id"]:
                 return {"semantic_state": "idle"}
             if revision > self.revision:
                 self.generation = self.catalog.retire_window(self.epoch, 0)

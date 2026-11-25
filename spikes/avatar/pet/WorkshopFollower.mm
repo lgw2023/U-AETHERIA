@@ -10,12 +10,13 @@
     double _readMs, _longestReadMs;
 #endif
     BOOL _enabled, _motion, _expressions, _polling, _switching;
-    NSDictionary *_current, *_pendingReceipt;
+    NSDictionary *_current, *_pendingReceipt, *_binding;
 }
 
-- (instancetype)initWithPlayer:(WorkshopPlayer *)player {
+- (instancetype)initWithPlayer:(WorkshopPlayer *)player binding:(NSDictionary *)binding {
     if ((self = [super init])) {
         _player = player;
+        _binding = [binding copy];
         _io = dispatch_queue_create("org.uaetheria.pet.workshop", DISPATCH_QUEUE_SERIAL);
     }
     return self;
@@ -25,7 +26,8 @@
     // Reset delivers an interruption before the fence on the same serial queue.
     [_player select:@"待机" motionAllowed:NO];
     NSNumber *old = @(_revision++);
-    dispatch_async(_io, ^{ post(@"workshop_retire", @{@"revision": old}); });
+    NSDictionary *body = @{@"revision": old, @"binding": _binding};
+    dispatch_async(_io, ^{ post(@"workshop_retire", body); });
     _current = nil;
     _pendingReceipt = nil;
 }
@@ -54,6 +56,7 @@
     NSMutableDictionary *receipt = [[item dictionaryWithValuesForKeys:
         @[@"generation", @"command_id", @"core_epoch", @"turn_id", @"operation"]] mutableCopy];
     receipt[@"stages"] = stages;
+    receipt[@"binding"] = _binding;
     receipt[@"revision"] = @(revision);
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
@@ -73,12 +76,19 @@
 }
 #endif
 
+- (void)restoreBinding:(NSDictionary *)binding {
+    if ([_binding isEqual:binding]) return;
+    [self retire];
+    _binding = [binding copy];
+}
+
 - (void)bind:(NSDictionary *)body completion:(void (^)(NSDictionary *))completion {
     _switching = YES;
     [self retire];
     dispatch_async(_io, ^{
         NSDictionary *result = post(@"chat_bind", body);
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (result[@"binding"]) self->_binding = result[@"binding"];
             self->_switching = NO;
             completion(result ?: @{@"error": @"unavailable"});
         });
@@ -92,13 +102,14 @@
     if (_polling) return;
     NSUInteger revision = _revision;
     _polling = YES;
+    NSDictionary *body = @{@"revision": @(revision), @"binding": _binding};
 #ifdef PET_INSTRUMENTATION
     ++_inFlight;
     _peakInFlight = MAX(_inFlight, _peakInFlight);
     double start = nowMs();
 #endif
     dispatch_async(_io, ^{
-        NSDictionary *item = post(@"workshop_state", @{@"revision": @(revision)});
+        NSDictionary *item = post(@"workshop_state", body);
         dispatch_async(dispatch_get_main_queue(), ^{
 #ifdef PET_INSTRUMENTATION
             double ms = nowMs() - start;

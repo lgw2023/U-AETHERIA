@@ -224,7 +224,7 @@ static NSString *failure(NSString *code) {
         self->_busy = NO;
         if (!reply[@"binding"]) {
             self->_notice.stringValue = failure(reply[@"error"] ?: @"unavailable");
-            [self controls];
+            [self reload:nil];
             return;
         }
         [self takeScope:reply[@"binding"]];
@@ -248,6 +248,7 @@ static NSString *failure(NSString *code) {
             [self controls];
             return;
         }
+        if (self.validatedBinding) self.validatedBinding(self->_scope);
         [self render:r];
         [self controls];
         if ([r[@"more"] boolValue]) [self refresh];

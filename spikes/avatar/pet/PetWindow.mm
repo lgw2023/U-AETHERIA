@@ -180,7 +180,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             // A held expression can be reconstructed; a prior one-shot must not replay.
             [_workshop select:manual[@"selection"] motionAllowed:NO];
         }
-        _follower = [[WorkshopFollower alloc] initWithPlayer:_workshop];
+        _follower = [[WorkshopFollower alloc] initWithPlayer:_workshop binding:_binding];
         _followTimer = [NSTimer timerWithTimeInterval:.25 repeats:YES block:^(NSTimer *timer) {
             [weak pollWorkshop];
         }];
@@ -474,6 +474,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self armDeadline];
     [self js:@"select" value:item.representedObject];
 }
+- (void)adoptChatBinding:(NSDictionary *)binding {
+    if ([_binding isEqual:binding]) return;
+    [_follower restoreBinding:binding];
+    _binding = binding;
+    _manualWorkshop = NO;
+    [_preferences removeObjectForKey:@"workshop_manual"];
+    [self save];
+}
+
 - (void)menuAction:(NSMenuItem *)item {
     [self action:item.representedObject];
 }
@@ -537,12 +546,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             _chat = [[QuickChat alloc] initWithBind:^(NSDictionary *body, ChatBindingCompletion done) {
                 PetController *owner = weak;
                 ChatBindingCompletion finish = ^(NSDictionary *result) {
-                    if (result[@"binding"] && ![result[@"binding"] isEqual:owner->_binding]) {
-                        owner->_binding = result[@"binding"];
-                        owner->_manualWorkshop = NO;
-                        [owner->_preferences removeObjectForKey:@"workshop_manual"];
-                        [owner save];
-                    }
+                    if (result[@"binding"]) [owner adoptChatBinding:result[@"binding"]];
                     if (owner->_manualWorkshop)
                         [owner->_workshop select:owner->_preferences[@"workshop_manual"][@"selection"] motionAllowed:NO];
                     done(result);
@@ -553,6 +557,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     dispatch_async(dispatch_get_main_queue(), ^{ finish(result ?: @{@"error":@"unavailable"}); });
                 });
             }];
+            _chat.validatedBinding = ^(NSDictionary *binding) { [weak adoptChatBinding:binding]; };
         }
         [_chat open];
     } else if ([name isEqual:@"external_chat"]) {
