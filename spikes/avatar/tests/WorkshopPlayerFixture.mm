@@ -84,7 +84,7 @@ static void samePixel(NSBitmapImageRep *a, NSInteger ax, NSInteger ay,
           std::abs(ca.greenComponent - cb.greenComponent) < 0.012 &&
           std::abs(ca.blueComponent - cb.blueComponent) < 0.012 &&
           std::abs(ca.alphaComponent - cb.alphaComponent) < 0.012,
-          [NSString stringWithFormat:@"Pixel mismatch at (%ld,%ld) and (%ld,%ld)", ax, ay, bx, by]);
+          [NSString stringWithFormat:@"Pixel mismatch at (%ld,%ld) and (%ld,%ld): %@ vs %@", ax, ay, bx, by, ca, cb]);
 }
 
 static NSDictionary *options(void) {

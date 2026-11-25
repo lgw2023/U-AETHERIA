@@ -131,34 +131,42 @@ typedef void (^ClipCompletion)(BOOL finished);
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
 }
 
+// Render derived frames in the source RGB profile. A deferred AppKit drawing
+// image can adopt the display profile when it first rasterizes on a different Mac.
+static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
+    CGImageRef original = [source CGImageForProposedRect:NULL context:nil hints:nil];
+    if (!original) return nil;
+    size_t width = CGImageGetWidth(original), height = CGImageGetHeight(original);
+    CGColorSpaceRef space = CGImageGetColorSpace(original);
+    CGColorSpaceRef rgb = space && CGColorSpaceGetModel(space) == kCGColorSpaceModelRGB
+        ? CGColorSpaceRetain(space) : CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, width, height, 8, 0, rgb, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) return nil;
+    CGContextTranslateCTM(ctx, mirror ? width : 0, -round(drop * height));
+    CGContextScaleCTM(ctx, mirror ? -1 : 1, 1);
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), original);
+    CGImageRef result = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (!result) return nil;
+    NSImage *image = [[NSImage alloc] initWithCGImage:result size:source.size];
+    CGImageRelease(result);
+    return image;
+}
+
 - (NSImage *)frame:(NSString *)route mirror:(BOOL)mirror {
     NSString *key = mirror ? [@"mirror/" stringByAppendingString:route] : route;
     NSImage *image = _images[key];
     if (image)
         return image;
     if (mirror) {
-        NSImage *source = [self frame:route mirror:NO];
-        if (!source)
-            return nil;
-        image = [NSImage imageWithSize:source.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
-            NSAffineTransform *transform = [NSAffineTransform transform];
-            [transform translateXBy:NSWidth(rect) yBy:0];
-            [transform scaleXBy:-1 yBy:1];
-            [transform concat];
-            [source drawInRect:rect];
-            return YES;
-        }];
+        image = placedFrame([self frame:route mirror:NO], YES, 0);
     } else {
         NSData *data = loadAsset(route);
         image = data ? [[NSImage alloc] initWithData:data] : nil;
         CGFloat drop = [_options[@"frame_drop_fraction"][route] doubleValue];
-        if (image && drop > 0) {
-            NSImage *source = image;
-            image = [NSImage imageWithSize:source.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
-                [source drawInRect:NSOffsetRect(rect, 0, -NSHeight(rect) * drop)];
-                return YES;
-            }];
-        }
+        if (drop > 0) image = placedFrame(image, NO, drop);
     }
     if (image)
         _images[key] = image;
