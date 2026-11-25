@@ -25,7 +25,6 @@ typedef void (^ClipCompletion)(BOOL finished);
     NSString *_imageKey;
     BOOL _mirror;
     NSString *_captureDirectory;
-    NSMutableDictionary<NSString *, NSString *> *_captures;
 #endif
 }
 
@@ -40,7 +39,6 @@ typedef void (^ClipCompletion)(BOOL finished);
         _trace = [NSMutableArray new];
         _imageKey = @"portrait";
         _captureDirectory = NSProcessInfo.processInfo.environment[@"AETHERIA_WORKSHOP_CAPTURE"];
-        if (_captureDirectory.length) _captures = [NSMutableDictionary new];
 #endif
     }
     return self;
@@ -341,9 +339,8 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
 
 // An opt-in visual review run exports only this renderer's portrait view. Timed
 // acceptance and residency leave capture disabled so PNG encoding cannot skew playback.
-- (NSString *)captureImageKey:(NSString *)key {
-    if (!_captures || !_view.window || NSIsEmptyRect(_view.bounds)) return nil;
-    if (_captures[key]) return _captures[key];
+- (NSString *)captureView {
+    if (!_view.window || NSIsEmptyRect(_view.bounds)) return nil;
     NSBitmapImageRep *bitmap = [_view bitmapImageRepForCachingDisplayInRect:_view.bounds];
     if (!bitmap) return nil;
     [_view cacheDisplayInRect:_view.bounds toBitmapImageRep:bitmap];
@@ -365,7 +362,6 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
     NSString *alt = [[name stringByDeletingPathExtension] stringByAppendingFormat:@"-offscreen-%ldx.png", (long)scale];
     NSData *other = [scaled representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
     if (![other writeToFile:[_captureDirectory stringByAppendingPathComponent:alt] atomically:YES]) return nil;
-    _captures[key] = name;
     return name;
 }
 
@@ -380,7 +376,7 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
     NSMutableDictionary *row = [@{@"seq": @(_traceSequence), @"playback_id": @(_playbackID),
                        @"at_ms": @(nowMs()), @"event": event, @"selection": _selection,
                        @"frame": @(_index), @"image_key": _imageKey} mutableCopy];
-    if (_captures) row[@"capture"] = [self captureImageKey:_imageKey];
+    if (_captureDirectory.length) row[@"capture"] = [self captureView];
     [_trace addObject:row];
 }
 

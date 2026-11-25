@@ -168,7 +168,9 @@ def run(opts):
         args = parser().parse_args(["--state", temp, "--core-state", str(root / "core"), "--start-host", "dsh"])
         args.node, args.dsh = opts.node, opts.dsh
         args.provider_port, args.probe = endpoint.server_port, True
-        (root / "window.plist").write_bytes(plistlib.dumps({"top": True, "placement": {"width": 186, "x": .04, "y": .02}}))
+        # The long-running panel stays clear of short fixtures at the default right edge.
+        x = .04 if opts.seconds >= 7200 else .97
+        (root / "window.plist").write_bytes(plistlib.dumps({"top": True, "placement": {"width": 186, "x": x, "y": .02}}))
         binary = build(args, opts.output / "build")
         rec = Recording(opts, stream)
         with (owned_host(args) as host, patch("run.read_workshop", partial(read_workshop, root=opts.pack)),
