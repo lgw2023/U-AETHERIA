@@ -9,10 +9,12 @@ from aetheria_m0.wire import ProtocolError
 
 
 class QuickChat:
-    def __init__(self, args):
+    def __init__(self, args, binding_changed):
         self.state = args.core_state
         self.path = args.state / "chat-binding.json"
         self.lock = Lock()
+        self.closed = False
+        self.binding_changed = binding_changed
         self.scope = {}
         if args.conversation:
             self.scope = dict(character_id=args.character, conversation_id=args.conversation)
@@ -62,6 +64,7 @@ class QuickChat:
             temp.write_text(json.dumps(saved))
             temp.replace(self.path)
             self.scope = scope
+            self.binding_changed(scope)
             return {"binding": scope}
         if not self.scope or scope != self.scope:
             return {"error": "stale_binding"}
@@ -100,8 +103,14 @@ class QuickChat:
         if status["state"] != "active" or status["character_state"] != "active":
             raise ProtocolError("archived")
 
+    def close(self):
+        with self.lock:
+            self.closed = True
+
     def call(self, key, item):
         with self.lock:
+            if self.closed:
+                return {"error": "stale_binding"}
             try:
                 return asyncio.run(self.handle(key, item))
             except ProtocolError as exc:

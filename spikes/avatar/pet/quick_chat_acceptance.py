@@ -79,6 +79,8 @@ def exercise(args, opts, endpoint, binary, catalog, rec):
     with session(args, binary, catalog, opts.output / "chat.jsonl") as pet:
         initial = open_chat(pet)
         assert open_chat(pet)["window"] == initial["window"] and initial["windows"] == 1
+        assert not control(pet, "hide")["visible"]
+        assert open_chat(pet)["window"] == initial["window"]
         assert choose(pet, "鲸鲸", f"会话 {first['number']}")["scope"] == a
         idle = pet.window()["image_digest"]
         assert control(pet, "compose")["draft"] == "你\n"

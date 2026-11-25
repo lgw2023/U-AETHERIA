@@ -154,7 +154,12 @@ def bridge(args, catalog):
     chat = None
     if pet:
         from quick_chat import QuickChat
-        chat = QuickChat(args)
+        def binding_changed(scope):
+            if native_link:
+                native_link.rebind(scope)
+            pet.chat_scope = scope
+
+        chat = QuickChat(args, binding_changed)
         if hasattr(pet, "chat_scope"):
             chat.scope = pet.chat_scope
         config.update(chat.scope)
@@ -246,11 +251,6 @@ def bridge(args, catalog):
                         raise Invalid("perception unavailable") from None
                 elif chat and key in ("chat_choices", "chat_bind", "chat_submit", "chat_cancel", "chat_snapshot"):
                     result = chat.call(key, item)
-                    if key == "chat_bind" and "binding" in result:
-                        if native_link:
-                            native_link.rebind(result["binding"])
-                        # The supervised renderer also recovers this explicit selection after a crash.
-                        pet.chat_scope = result["binding"]
                 elif native_link and key in ("workshop_state", "workshop_receipt", "workshop_retire"):
                     result = native_link.call(key, item)
                     if key == "workshop_receipt" and result.get("received_at_ms") and config["probe"]:
@@ -319,6 +319,8 @@ def bridge(args, catalog):
         try:
             yield f"http://127.0.0.1:{server.server_port}/{epoch}", packages, rows, finished
         finally:
+            if chat:
+                chat.close()
             if native_link:
                 native_link.close()
             server.shutdown()

@@ -120,8 +120,8 @@ static NSString *failure(NSString *code) {
     BOOL opening = !_window.visible;
     [NSApp activateIgnoringOtherApps:YES];
     [_window makeKeyAndOrderFront:nil];
-    if (opening) {
-        [self reload:nil];
+    if (opening) [self reload:nil];
+    if (!_timer.valid) {
         __weak QuickChat *weak = self;
         _timer = [NSTimer scheduledTimerWithTimeInterval:.35 repeats:YES block:^(NSTimer *t){ [weak refresh]; }];
         _timer.tolerance = .05;
@@ -136,7 +136,7 @@ static NSString *failure(NSString *code) {
     _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
     _send.enabled = !_busy && _online;
-    _input.editable = !_busy;
+    _input.editable = !_busy && _scope.count;
     _cancel.enabled = !_busy && _online && [_turnState isEqual:@"running"];
 }
 
@@ -154,7 +154,7 @@ static NSString *failure(NSString *code) {
     if (![_scope isEqual:scope]) {
         NSString *old = _scope[@"conversation_id"];
         if (old && _input.string.length)
-            _drafts[old] = @[_input.string, _sendID ?: @"", _sendText ?: @""];
+            _drafts[old] = @[[_input.string copy], _sendID ?: @"", _sendText ?: @""];
         else if (old) [_drafts removeObjectForKey:old];
         NSArray *draft = scope[@"conversation_id"] ? _drafts[scope[@"conversation_id"]] : nil;
         _input.string = draft ? draft[0] : @"";
@@ -344,6 +344,7 @@ static NSString *failure(NSString *code) {
         [popup selectItemWithTitle:command[@"title"]];
         if (popup.action) [NSApp sendAction:popup.action to:popup.target from:popup];
     } else if ([action isEqual:@"close"]) [_window performClose:nil];
+    else if ([action isEqual:@"hide"]) [_window orderOut:nil];
     else if ([action isEqual:@"compose"]) {
         [_window makeFirstResponder:_input];
         [_input setMarkedText:@"ni" selectedRange:NSMakeRange(2,0) replacementRange:NSMakeRange(NSNotFound,0)];
