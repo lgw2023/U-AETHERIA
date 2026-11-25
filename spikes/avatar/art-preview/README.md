@@ -70,6 +70,8 @@ node spikes/avatar/art-preview/capture-review.cjs \
 
 `manifest.json` 记录输入文件名、SHA-256、字节数、实际解码尺寸，代码提交及工具源码摘要，浏览器/Playwright 版本、headless、DPR、实际 CSS 边界，以及每张截图和 UI JSON 的大小与摘要。它不包含图像内容或绝对私有路径。导出源码快照缺少 Git 元数据时，可传 `--source-commit FULL_COMMIT_SHA`；有 Git HEAD 时该值必须一致。工作树有工具改动时如实标记，并以所列源码摘要绑定实际执行版本。
 
+186 × 248 / 372 × 496 始终指 CSS 舞台。页面布局可能让舞台位于分数 CSS 坐标，Playwright 的元素截图会向外取整数像素边界，因此前者可能得到 187 × 249 PNG px，放大档同理，均按 manifest 实测。工具保留原始截图，记录视口 `css_bounds`、文档坐标与滚动量、按 Playwright 1e-3 CSS px 容差算出的 `integer_enclosure_px`、实际 `width_px` / `height_px` 和 `rounding_delta_px`。实际 PNG 尺寸必须与所算外包围一致，每轴差值还须为 0 或 1 px；不对位图重采样、缩放或裁改来匹配标签。
+
 `status: complete` 仅表示 8 组捕获完成；`visual_status` 始终从 `pending` 开始。后续人工或视觉审阅需关联同一输入摘要，单独记录身份、边缘、构图与修订结论。Pillow 等文件检查中的 alpha 测量也单独保留。舞台截图不是原生、物理 2× 显示器、iPhone 或动作验收；现页面只有浅/深/灰/棋盘四种背景，外部合成桌面对照另行注明来源。
 
 ## 验证与后续接入

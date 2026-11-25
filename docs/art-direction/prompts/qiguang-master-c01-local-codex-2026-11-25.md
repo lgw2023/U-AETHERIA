@@ -105,6 +105,8 @@ node spikes/avatar/art-preview/capture-review.cjs \
 
 它经真实 UI 控件导入候选，固定 DPR 1、保持静止，产出 8 组舞台 PNG 与真实导出 JSON，另加 2 组浅底参考线辅助证据。`manifest.json` 关联输入 SHA/尺寸、源码提交与摘要、浏览器版本、实际 CSS 边界及各文件摘要；状态为 `complete` 仍只代表捕获完成，视觉判断默认 `pending`。工具需要 Playwright 与已安装 Chromium；如本轮云端执行未成功，按实际失败阶段记录，由本机运行后补证，不沿用合成截图冒充。
 
+186 × 248 / 372 × 496 始终指 CSS 舞台。元素位于分数 CSS 坐标时，Playwright 截图向外取整数像素边界，PNG 每轴可能多 1 px。核对 manifest 中的实际 `css_bounds`、文档坐标与 `integer_enclosure_px`：PNG 尺寸须与按 1e-3 CSS px 容差计算的外包围一致，`rounding_delta_px` 每轴限 0 或 1。保持原始位图、不重采样；不要把 187 × 249 PNG 标作 186 × 248 PNG。
+
 本轮如已附离线 PDF 固定尺寸校样及目视记录，保留其离线校样范围；它们可以支持对应美术观察，但不填作这个 CLI 的浏览器捕获成功记录。CI 对合成图的捕获同样只证明工具能力。
 
 人工单次复查仍可点击“导出检查记录 JSON”（`#exportReview`）。其 `previewVersion` 保持真实导出值，不手动改号。文件 alpha 检查与美术判断另外保存，并关联同一候选摘要。

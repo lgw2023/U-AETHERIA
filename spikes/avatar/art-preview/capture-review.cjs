@@ -186,18 +186,33 @@ async function run(opts) {
       await stage.scrollIntoViewIfNeeded();
       const captureBounds = await stage.boundingBox();
       if (!captureBounds || captureBounds.width !== 186 * scale || captureBounds.height !== 248 * scale) fail("Capture stage is not visible at the expected size.", { css_bounds: captureBounds });
+      const scrollOffset = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
+      const documentBounds = { ...captureBounds, x: captureBounds.x + scrollOffset.x, y: captureBounds.y + scrollOffset.y };
+      // Match Playwright's enclosingIntRect tolerance, in document CSS pixels at DPR 1.
+      const enclosureX = Math.floor(documentBounds.x + 1e-3), enclosureY = Math.floor(documentBounds.y + 1e-3);
+      const integerEnclosure = { x: enclosureX, y: enclosureY,
+        width: Math.ceil(documentBounds.x + documentBounds.width - 1e-3) - enclosureX,
+        height: Math.ceil(documentBounds.y + documentBounds.height - 1e-3) - enclosureY };
       phase = `${id}:screenshot`;
       const imageBytes = await stage.screenshot({ type: "png", animations: "disabled", scale: "css" });
       const pngWidth = imageBytes.readUInt32BE(16), pngHeight = imageBytes.readUInt32BE(20);
-      const screenshotEvidence = { ...await save(`${id}.png`, imageBytes), width_px: pngWidth, height_px: pngHeight };
+      // Playwright encloses fractional element bounds in an integer pixel rect.
+      // Keep the original bitmap; a 186x248 CSS stage can therefore be 187x249 px.
+      const roundingDelta = { width: pngWidth - captureBounds.width, height: pngHeight - captureBounds.height };
+      const screenshotEvidence = { ...await save(`${id}.png`, imageBytes), width_px: pngWidth, height_px: pngHeight,
+        pixel_extent: "playwright_locator_integer_enclosure", integer_enclosure_px: integerEnclosure,
+        enclosure_tolerance_css_px: 1e-3, rounding_delta_px: roundingDelta };
       const reviewEvidence = await save(`${id}.json`, reviewBytes);
-      if (pngWidth !== 186 * scale || pngHeight !== 248 * scale) fail("Screenshot pixel size does not match the CSS stage.", {
-        css_bounds: captureBounds, png_width_px: pngWidth, png_height_px: pngHeight,
-        expected_width_px: 186 * scale, expected_height_px: 248 * scale,
+      if (pngWidth !== integerEnclosure.width || pngHeight !== integerEnclosure.height ||
+          ![0, 1].includes(roundingDelta.width) || ![0, 1].includes(roundingDelta.height)) fail("Screenshot size does not match the CSS stage integer enclosure.", {
+        css_bounds: captureBounds, document_css_bounds: documentBounds, integer_enclosure_px: integerEnclosure,
+        png_width_px: pngWidth, png_height_px: pngHeight,
+        rounding_delta_px: roundingDelta,
         screenshot: screenshotEvidence, ui_review: reviewEvidence,
       });
       phase = `${id}:save`;
       const row = { id, scale, background, guides, visual_status: "pending", css_bounds: captureBounds,
+        document_css_bounds: documentBounds, scroll_offset_css: scrollOffset,
         screenshot: screenshotEvidence, ui_review: reviewEvidence };
       (auxiliary ? manifest.auxiliary_scenes : manifest.scenes).push(row);
     }

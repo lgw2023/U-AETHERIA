@@ -421,8 +421,17 @@ scenario("batch capture binds eight UI exports and screenshots to one input and 
       assert.equal(review.guides.visible, row.guides);
       assert.equal(review.playback.playing, false);
       const screenshot = await fs.readFile(path.join(output, row.screenshot.file));
-      assert.equal(screenshot.readUInt32BE(16), 186 * row.scale);
-      assert.equal(screenshot.readUInt32BE(20), 248 * row.scale);
+      const width = screenshot.readUInt32BE(16), height = screenshot.readUInt32BE(20);
+      assert.equal(width, row.screenshot.width_px);
+      assert.equal(height, row.screenshot.height_px);
+      assert.equal(width, row.screenshot.integer_enclosure_px.width);
+      assert.equal(height, row.screenshot.integer_enclosure_px.height);
+      assert.equal(row.document_css_bounds.x, row.css_bounds.x + row.scroll_offset_css.x);
+      assert.equal(row.document_css_bounds.y, row.css_bounds.y + row.scroll_offset_css.y);
+      assert.equal(width - row.css_bounds.width, row.screenshot.rounding_delta_px.width);
+      assert.equal(height - row.css_bounds.height, row.screenshot.rounding_delta_px.height);
+      assert.ok([0, 1].includes(row.screenshot.rounding_delta_px.width));
+      assert.ok([0, 1].includes(row.screenshot.rounding_delta_px.height));
     }
     assert.ok(report.scenes.every(row => row.guides === false));
     assert.ok(report.auxiliary_scenes.every(row => row.guides === true && row.background === "light"));
