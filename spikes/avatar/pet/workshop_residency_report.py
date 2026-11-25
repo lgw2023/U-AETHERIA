@@ -16,6 +16,34 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def historical_receipts(rows):
+    """A1/A3 logged only native stages and successful Core replies."""
+    visual = [r for r in rows if r["kind"] == "workshop_visual"]
+    acks = [r for r in rows if r["kind"] == "workshop_ack"]
+
+    def delivery(r):
+        return (r["generation"], r["command_id"], r["operation"])
+
+    def stage(r):
+        return (*delivery(r), tuple(r["stages"]))
+
+    observed = {stage(r) for r in visual}
+    confirmed = {stage(r) for r in acks}
+    require(confirmed <= observed, "Core receipt without native observation")
+    known = {delivery(r): r for r in acks}
+    missing = []
+    for r in visual:
+        if stage(r) not in confirmed:
+            ack = known.get(delivery(r), {})
+            missing.append(dict(seq=r["seq"], generation=r["generation"], command_id=r["command_id"],
+                                operation=r["operation"], core_epoch=ack.get("core_epoch"),
+                                turn_id=ack.get("turn_id"), stages=r["stages"]))
+    return dict(evidence="historical", native_stages=len(visual), core_ack_responses=len(acks),
+                correlated_stages=len(confirmed), duplicate_ack_rows=len(acks)-len(confirmed),
+                unconfirmed=missing, send_attempts=None, core_rejections=None, local_terminations=None,
+                pending_stages=None, unfinished_attempts=None)
+
+
 def receipt_counts(rows):
     """One ledger per renderer epoch. An attempt and a logical stage have distinct identities."""
     entries = {}
@@ -93,7 +121,7 @@ def receipt_counts(rows):
                                                                for outcomes in e["attempts"].values()))
 
 
-def native_epoch(rows):
+def native_epoch(rows, *, historical=False):
     started, = [r for r in rows if r["kind"] == "process_started"]
     ended, = [r for r in rows if r["kind"] == "process_ended"]
     shutdown, = [r for r in rows if r["kind"] == "workshop_shutdown"]
@@ -113,8 +141,12 @@ def native_epoch(rows):
     visual = [r for r in rows if r["kind"] == "workshop_visual"]
     acks = [r for r in rows if r["kind"] == "workshop_ack"]
 
-    counts = receipt_counts(rows)
-    require(not counts["pending_stages"] and not counts["unfinished_attempts"], "unsettled native delivery")
+    if historical:
+        counts = historical_receipts(rows)
+        require(not counts["unconfirmed"], "unconfirmed legacy stages; inspect with --historical-receipts")
+    else:
+        counts = receipt_counts(rows)
+        require(not counts["pending_stages"] and not counts["unfinished_attempts"], "unsettled native delivery")
     complete = ["accepted", "started", "visual_committed", "completed"]
     valid = [complete[:i] for i in range(1, 5)] + [complete[:3] + ["interrupted"]]
     require(all(r["stages"] in valid for r in visual), "invalid or failed receipt chain")
@@ -153,7 +185,12 @@ def summarize(root):
     require(log[-1]["kind"] == "clean_exit" and log[-1]["host_exit"] == 0
             and log[-1]["remaining_owned_pids"] == [] and log[-1]["renderer_exits"] == [0, 0],
             "incomplete teardown")
-    epochs = [native_epoch(read(root / name)) for name in ("first.jsonl", "second.jsonl")]
+    epochs = []
+    for name in ("first.jsonl", "second.jsonl"):
+        rows = read(root / name)
+        legacy = not any(r["kind"] == "workshop_attempt" or
+                         (r["kind"] == "workshop_visual" and "core_epoch" in r) for r in rows)
+        epochs.append(native_epoch(rows, historical=legacy))
     samples = [r for r in log if r["kind"] == "sample"]
     require(samples and any(not r["visible"] for r in samples) and samples[-1]["visible"], "visibility coverage")
     require({r["processes"]["renderer"]["pid"] for r in samples} == {e["renderer_pid"] for e in epochs}
@@ -206,5 +243,11 @@ def sample_metrics(samples, epochs, elapsed):
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("directory", type=Path)
-    print(json.dumps(summarize(cli.parse_args().directory), ensure_ascii=False, indent=2))
+    source = cli.add_mutually_exclusive_group(required=True)
+    source.add_argument("directory", nargs="?", type=Path)
+    source.add_argument("--historical-receipts", nargs="+", type=Path, metavar="JSONL",
+                        help="inspect pre-A4 renderer logs, including stages without a recorded response")
+    args = cli.parse_args()
+    report = ({p.name: historical_receipts(read(p)) for p in args.historical_receipts}
+              if args.historical_receipts else summarize(args.directory))
+    print(json.dumps(report, ensure_ascii=False, indent=2))

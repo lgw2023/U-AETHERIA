@@ -30,10 +30,9 @@ class ReceiptFixture:
         self.speaking = None
         self.lost_reply = None
         self.recovered_reply = None
-        self.stop_command = None
-        self.stop_attempts = 0
-        self.stop_request = Event()
-        self.release = Event()
+        self.fences = {op: (Event(), Event()) for op in ("stop-pending", "quit-pending")}
+        self.fenced_commands = {}
+        self.fenced_attempts = 0
         self.invalidated = False
         self.exhausted_command = None
 
@@ -58,14 +57,12 @@ class ReceiptFixture:
                     raise EOFError  # Core committed, but its reply did not reach WorkshopLink.
                 self.recovered_reply = result
                 return result
-        if op == "stop-pending" and stage == "completed":
-            if self.stop_command is None:
-                self.stop_command = command
-            if command == self.stop_command:
-                self.stop_attempts += 1
-                self.stop_request.set()
-                assert await asyncio.to_thread(self.release.wait, 4)
-                raise ConnectionResetError
+        if op in self.fences and stage == "completed" and self.fenced_commands.setdefault(op, command) == command:
+            entered, release = self.fences[op]
+            self.fenced_attempts += 1
+            entered.set()
+            assert await asyncio.to_thread(release.wait, 4)
+            raise ConnectionResetError
         if op == "invalid" and stage == "completed" and not self.invalidated:
             await request(core, "workshop_retire", **binding)
             self.invalidated = True
@@ -122,11 +119,12 @@ def run(opts):
 
             hold = endpoint.hold("stop-pending")
             submit("stop-pending")
+            entered, release = fixture.fences["stop-pending"]
             try:
-                assert fixture.stop_request.wait(5)
+                assert entered.wait(5)
                 pet.window("still", "still")
             finally:
-                fixture.release.set()
+                release.set()
             stopped = pet.wait(lambda r: r["kind"] == "workshop_local_end" and r["operation"] == "stop-pending"
                                and r["stages"][-1] == "completed" and r["reason"] == "retired")
             pet.window("still", "still")
@@ -151,12 +149,21 @@ def run(opts):
                      and r["reason"] == "attempt_limit")
             hold.set()
             visual(pet, "limit", "idle")
-            pet.quit()
+            hold = endpoint.hold("quit-pending")
+            submit("quit-pending")
+            entered, release = fixture.fences["quit-pending"]
+            try:
+                assert entered.wait(5)
+                pet.send("quit", lambda r: r["kind"] == "quit_requested")
+            finally:
+                release.set()
+            assert pet.process.wait(timeout=8) == 0
+            hold.set()
         counts = native_epoch(read(output))
         assert counts["core_rejections"] == {"stale_presentation": 1}, counts
-        assert counts["local_terminations"] == {"retired": 1, "attempt_limit": 1}, counts
-        assert 1 <= fixture.stop_attempts <= 2
-        assert counts["retryable_failures"] == {"EOFError": 1, "ConnectionResetError": 3 + fixture.stop_attempts}, counts
+        assert counts["local_terminations"] == {"retired": 2, "attempt_limit": 1}, counts
+        assert 2 <= fixture.fenced_attempts <= 4
+        assert counts["retryable_failures"] == {"EOFError": 1, "ConnectionResetError": 3 + fixture.fenced_attempts}, counts
         meta.update(status="passed", epoch=counts, recovered_at_ms=interrupted["received_at_ms"],
                     thinking=fixture.thinking, speaking=ack["command_id"], generation=ack["generation"])
     report.write_text(json.dumps(meta, indent=2) + "\n")

@@ -1,6 +1,6 @@
 import unittest
 
-from pet.workshop_residency_report import native_epoch, receipt_counts
+from pet.workshop_residency_report import historical_receipts, native_epoch, receipt_counts
 
 
 class ResidencyEpoch(unittest.TestCase):
@@ -55,6 +55,19 @@ class ResidencyEpoch(unittest.TestCase):
             report = receipt_counts(rows)
             self.assertEqual(report[field], {"synthetic": 1})
             self.assertEqual((report["pending_stages"], report["unfinished_attempts"]), (0, 0))
+
+    def test_legacy_log_preserves_missing_response_and_attempt_uncertainty(self):
+        rows = [r.copy() for r in self.rows if r["kind"] != "workshop_attempt"]
+        rows[1].pop("core_epoch")
+        rows[1].pop("turn_id")
+        missing = dict(rows[1], seq=1, stages=["accepted", "started"])
+        rows.insert(1, missing)
+        counts = historical_receipts(rows)
+        self.assertEqual((counts["native_stages"], counts["core_ack_responses"], counts["send_attempts"]),
+                         (2, 1, None))
+        self.assertEqual(counts["unconfirmed"][0]["core_epoch"], "core")
+        with self.assertRaisesRegex(ValueError, "unconfirmed legacy"):
+            native_epoch(rows, historical=True)
 
     def test_reject_retired_frame(self):
         self.event["event"] = "cancel"
