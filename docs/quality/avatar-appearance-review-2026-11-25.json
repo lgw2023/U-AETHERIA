@@ -1,0 +1,1848 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-25",
+  "timezone": "Asia/Shanghai",
+  "repository": "lgw2023/U-AETHERIA",
+  "baseline": "eb85fd32d534809b968b8e726535416e9e1d1285",
+  "pull_request": "https://github.com/lgw2023/U-AETHERIA/pull/58",
+  "code_head": "ee8dcb13b6a63414b1527ad7317917b553de1565",
+  "tested_checkout": "e12fa5905ee63c7310d7a1016177437f7e249fb4",
+  "ci": {
+    "avatar_run": 45531643237,
+    "avatar_url": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45531643237",
+    "native_job": 138928135888,
+    "synthetic_job": 138928136296,
+    "browser_job": 138928136116,
+    "documentation_run": 45531643402,
+    "documentation_url": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45531643402",
+    "all_four_checks": "passed"
+  },
+  "checks": {
+    "python_tests": 66,
+    "node_unit_tests": 12,
+    "window_geometry": "passed",
+    "source_inventory": "passed",
+    "local_relative_doc_links_checked": 119,
+    "browser_regression": "passed"
+  },
+  "native_playback": {
+    "commit": "e12fa5905ee63c7310d7a1016177437f7e249fb4",
+    "fixtures": "synthetic in-memory pixels",
+    "os": "Version 15.8.2 (Build 24H232)",
+    "cases": [
+      {
+        "observed_ms": [
+          0,
+          433.83233333332464,
+          862.3688333333266,
+          1297.558874999988,
+          4790.763958333322
+        ],
+        "passed": true,
+        "trace": {
+          "events": [
+            {
+              "at_ms": 92738.4015416667,
+              "selection": "休闲",
+              "playback_id": 1,
+              "event": "frame",
+              "frame": 0,
+              "image_key": "eat/0",
+              "seq": 1
+            },
+            {
+              "at_ms": 93172.23387500002,
+              "selection": "休闲",
+              "playback_id": 1,
+              "event": "frame",
+              "frame": 1,
+              "image_key": "eat/1",
+              "seq": 2
+            },
+            {
+              "at_ms": 93600.77037500002,
+              "selection": "休闲",
+              "playback_id": 1,
+              "event": "frame",
+              "frame": 2,
+              "image_key": "eat/2",
+              "seq": 3
+            },
+            {
+              "at_ms": 94035.96041666668,
+              "selection": "休闲",
+              "playback_id": 1,
+              "event": "frame",
+              "frame": 3,
+              "image_key": "eat/3",
+              "seq": 4
+            },
+            {
+              "at_ms": 97529.16550000002,
+              "selection": "待机",
+              "playback_id": 1,
+              "event": "complete",
+              "frame": 0,
+              "image_key": "portrait",
+              "seq": 5
+            }
+          ],
+          "capacity": 256,
+          "dropped": 0,
+          "active_timers": false,
+          "captured_at_ms": 97529.18654166668,
+          "expression_images": 0,
+          "state": {
+            "frame": 0,
+            "selection": "待机",
+            "playing": false
+          },
+          "cached_images": 4
+        },
+        "name": "eating_four_frames_and_idle",
+        "expected_ms": [
+          0,
+          370,
+          730,
+          1090,
+          4510
+        ]
+      },
+      {
+        "passed": true,
+        "selections": [
+          "惊讶",
+          "等待确认",
+          "待机",
+          "工作"
+        ],
+        "observation_ms": 4700,
+        "name": "cancel_and_replace_without_stale_frames"
+      },
+      {
+        "expression_count": 8,
+        "passed": true,
+        "name": "eight_expression_crops_and_horizontal_mirror",
+        "crop_pixels": [
+          440,
+          539
+        ]
+      },
+      {
+        "name": "static_holds_reduced_motion_and_failed_selection",
+        "passed": true
+      },
+      {
+        "name": "same_clip_restart_has_new_identity_and_frame_zero",
+        "passed": true
+      },
+      {
+        "cycles": 1000,
+        "active_timers": false,
+        "passed": true,
+        "trace_capacity": 256,
+        "expression_images": 8,
+        "overflow_reported": 6744,
+        "name": "1000_selection_cycles_bounded_cache_and_trace",
+        "cached_images": 11
+      },
+      {
+        "name": "release_during_playback",
+        "passed": true
+      },
+      {
+        "passed": true,
+        "work_frames": 3,
+        "cancelled": [
+          [
+            "accepted"
+          ],
+          [
+            "accepted",
+            "started"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed",
+            "interrupted"
+          ]
+        ],
+        "attentive": [
+          [
+            "accepted"
+          ],
+          [
+            "accepted",
+            "started"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed",
+            "completed"
+          ]
+        ],
+        "speaking": [
+          [
+            "accepted"
+          ],
+          [
+            "accepted",
+            "started"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed",
+            "completed"
+          ]
+        ],
+        "thinking": [
+          [
+            "accepted"
+          ],
+          [
+            "accepted",
+            "started"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed",
+            "completed"
+          ]
+        ],
+        "interrupted": [
+          [
+            "accepted"
+          ],
+          [
+            "accepted",
+            "started"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed"
+          ],
+          [
+            "accepted",
+            "started",
+            "visual_committed",
+            "interrupted"
+          ]
+        ],
+        "name": "presentation_receipts_complete_interrupt_and_reentrant_cancel"
+      }
+    ],
+    "platform": "macOS AppKit",
+    "schema_version": 1,
+    "scope": "native image assignments, timer lifecycle, crop pixels and cache reuse; no original-character visual sign-off",
+    "passed": true
+  },
+  "portrait_view": {
+    "cases": [
+      {
+        "name": "shared_factory_matches_pet_configuration",
+        "passed": true
+      },
+      {
+        "alpha_geometry": [
+          {
+            "alpha_threshold": 0.4,
+            "center_x_pt": 93,
+            "center_y_pt": 123.5,
+            "height_pt": 75,
+            "max_x_px": 167,
+            "max_y_px": 160,
+            "min_x_px": 18,
+            "min_y_px": 86,
+            "render_scale": 1,
+            "width_pt": 150
+          }
+        ],
+        "name": "normal_1x_geometry_alpha_backgrounds",
+        "passed": true
+      },
+      {
+        "alpha_geometry": [
+          {
+            "alpha_threshold": 0.4,
+            "center_x_pt": 93,
+            "center_y_pt": 123.5,
+            "height_pt": 75,
+            "max_x_px": 334,
+            "max_y_px": 321,
+            "min_x_px": 37,
+            "min_y_px": 172,
+            "render_scale": 2,
+            "width_pt": 149
+          }
+        ],
+        "name": "normal_2x_geometry_alpha_backgrounds",
+        "passed": true
+      },
+      {
+        "alpha_geometry": [
+          {
+            "alpha_threshold": 0.4,
+            "center_x_pt": 93,
+            "center_y_pt": 123.5,
+            "height_pt": 75,
+            "max_x_px": 167,
+            "max_y_px": 160,
+            "min_x_px": 18,
+            "min_y_px": 86,
+            "render_scale": 1,
+            "width_pt": 150
+          }
+        ],
+        "name": "mirror_1x_geometry_alpha_backgrounds",
+        "passed": true
+      },
+      {
+        "alpha_geometry": [
+          {
+            "alpha_threshold": 0.4,
+            "center_x_pt": 93,
+            "center_y_pt": 123.5,
+            "height_pt": 75,
+            "max_x_px": 335,
+            "max_y_px": 321,
+            "min_x_px": 36,
+            "min_y_px": 172,
+            "render_scale": 2,
+            "width_pt": 150
+          }
+        ],
+        "name": "mirror_2x_geometry_alpha_backgrounds",
+        "passed": true
+      },
+      {
+        "channel_tolerance": 0.025,
+        "edge_tolerance_pt": 2,
+        "name": "cross_scale_interior_pixels",
+        "passed": true
+      },
+      {
+        "alpha_geometry": [
+          {
+            "alpha_threshold": 0.4,
+            "center_x_pt": 93,
+            "center_y_pt": 124,
+            "height_pt": 198,
+            "max_x_px": 142,
+            "max_y_px": 222,
+            "min_x_px": 43,
+            "min_y_px": 25,
+            "render_scale": 1,
+            "width_pt": 100
+          },
+          {
+            "alpha_threshold": 0.4,
+            "center_x_pt": 93,
+            "center_y_pt": 124,
+            "height_pt": 199,
+            "max_x_px": 285,
+            "max_y_px": 446,
+            "min_x_px": 86,
+            "min_y_px": 49,
+            "render_scale": 2,
+            "width_pt": 100
+          }
+        ],
+        "name": "tall_portrait_horizontal_centering",
+        "passed": true
+      },
+      {
+        "name": "unsupported_scale_rejected",
+        "passed": true
+      }
+    ],
+    "commit": "e12fa5905ee63c7310d7a1016177437f7e249fb4",
+    "fixtures": "synthetic in-memory asymmetric transparent pixels",
+    "os": "Version 15.8.2 (Build 24H232)",
+    "passed": true,
+    "pixel_measurement": "Decoded PNG raw 8-bit sRGB channels with explicit alpha ordering and premultiplication",
+    "platform": "macOS AppKit",
+    "render_scale_kind": "offscreen_render_scale",
+    "schema_version": 1,
+    "scope": "NSImageView layout, transparency, compositing and real-player mirroring; no original-character visual sign-off",
+    "viewport_pt": {
+      "height": 248,
+      "width": 186
+    }
+  },
+  "visual_review": {
+    "source_kind": "synthetic",
+    "capture_method": "NSView displayRectIgnoringOpacity:inContext:",
+    "render_scale_kind": "offscreen_render_scale",
+    "viewport_pt": {
+      "height": 248,
+      "width": 186
+    },
+    "scene_count": 41,
+    "image_count": 164,
+    "manifest_sha256": "8d4e85f4b6fcb567a4bb236e598d59879107b3fedad5e426402e6f94ee99efe6",
+    "all_image_hashes_sizes_and_dimensions_verified": true,
+    "visual_status": "pending",
+    "inspected_examples": [
+      "normal-2x-clear.png",
+      "mirror-2x-light.png",
+      "tall-2x-clear.png",
+      "idle-1x-dark.png",
+      "expression-2-2x-light.png"
+    ],
+    "artwork_approval": false
+  },
+  "residency": {
+    "schema": "workshop-residency/v1",
+    "appearance": "DeepSeek",
+    "status": "passed",
+    "generated_at": "2026-11-25T02:16:19.296241+00:00",
+    "platform": "macOS-15.8.2-arm64-arm-64bit",
+    "machine": "arm64",
+    "source": "synthetic",
+    "synthetic": true,
+    "fixture_system_reduce_motion": "off",
+    "scope": "generated pixels; native playback/lifecycle acceptance only; not original-art acceptance",
+    "requested_seconds": 120,
+    "actual_elapsed_seconds": 121.970335,
+    "timing_source": "native image-assignment timestamps; 1 s Probe commands are control only",
+    "resource_interval_seconds": 5,
+    "duration_policy": "after cache warmup; at least one complete scenario sequence; finish the active scenario",
+    "original_art_visual_approval": false,
+    "source_commit": "e12fa5905ee63c7310d7a1016177437f7e249fb4",
+    "source_tree_dirty": false,
+    "pull_request_head": "ee8dcb13b6a63414b1527ad7317917b553de1565",
+    "asset_provenance": [
+      {
+        "route": "portrait",
+        "sha256": "1c5e220a0f5319f49b06dcbe155850d4c128632bc431c5a6d262223f1fe989d5",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/expressions",
+        "sha256": "fe9f950037632496b9e40a36f5f60f6ffce038ee35099b8289d1ab1ff498e513",
+        "size_bytes": 26427,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-0322a60948c54c083318bc42b3af83057a2d37ec82fa833188672f907de1d0bf",
+        "sha256": "0322a60948c54c083318bc42b3af83057a2d37ec82fa833188672f907de1d0bf",
+        "size_bytes": 1533,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-1921d536738fe9b7209c38b6d741d9b413e75606701cb9f8933f3d3848abbc01",
+        "sha256": "1921d536738fe9b7209c38b6d741d9b413e75606701cb9f8933f3d3848abbc01",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-1c5e220a0f5319f49b06dcbe155850d4c128632bc431c5a6d262223f1fe989d5",
+        "sha256": "1c5e220a0f5319f49b06dcbe155850d4c128632bc431c5a6d262223f1fe989d5",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-1f998be19a0ca39a01c8439d827bb4b325d3469e981b37ea65323bc04117aed3",
+        "sha256": "1f998be19a0ca39a01c8439d827bb4b325d3469e981b37ea65323bc04117aed3",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-22df731a9dcce011c045ddf268831d9a788a34ab3a9d4befb339cd54460e3b48",
+        "sha256": "22df731a9dcce011c045ddf268831d9a788a34ab3a9d4befb339cd54460e3b48",
+        "size_bytes": 1666,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-56a891c32086d44fdc2718e8cd7db6b128af1bdaa8a4e4307a64c458abcda4fe",
+        "sha256": "56a891c32086d44fdc2718e8cd7db6b128af1bdaa8a4e4307a64c458abcda4fe",
+        "size_bytes": 1664,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-634eff1cbf30295ff55214001bd5b5a4b948c17bb7fe3a8a803b6fd1cdd432b8",
+        "sha256": "634eff1cbf30295ff55214001bd5b5a4b948c17bb7fe3a8a803b6fd1cdd432b8",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-78afbe9f7bd1a60bb7da1a108074d20d2e2f5b3041781359c1805b0c543d1b09",
+        "sha256": "78afbe9f7bd1a60bb7da1a108074d20d2e2f5b3041781359c1805b0c543d1b09",
+        "size_bytes": 1665,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
+        "sha256": "78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-959937dbab3a7eb81fca5c6083a4ac38adb66a765608a1bf934b2c4b28cf8f22",
+        "sha256": "959937dbab3a7eb81fca5c6083a4ac38adb66a765608a1bf934b2c4b28cf8f22",
+        "size_bytes": 1666,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-9a2d3b3614738c92d2d35ad156469a4970c19ab0a2aa672ed880cb910975d813",
+        "sha256": "9a2d3b3614738c92d2d35ad156469a4970c19ab0a2aa672ed880cb910975d813",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-9d4349d763f36abb63405799785ba63fe1ac9e5d7f2c1256c580fa5f83a015e3",
+        "sha256": "9d4349d763f36abb63405799785ba63fe1ac9e5d7f2c1256c580fa5f83a015e3",
+        "size_bytes": 1533,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-b6f55d30716f26c7cbaf842f65bc9855474e11a46479fcff6ca0a045de32bb45",
+        "sha256": "b6f55d30716f26c7cbaf842f65bc9855474e11a46479fcff6ca0a045de32bb45",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-c1985d4ab44f518f44f5c66490e9ec65a85b3ac5667337814aefb3e119df204e",
+        "sha256": "c1985d4ab44f518f44f5c66490e9ec65a85b3ac5667337814aefb3e119df204e",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-c3d0f7ec95bc9c2c088a95cea78dbd89b42dfefc89a6dc65d955002c4213d000",
+        "sha256": "c3d0f7ec95bc9c2c088a95cea78dbd89b42dfefc89a6dc65d955002c4213d000",
+        "size_bytes": 1531,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-cbc0ea288c42f312ae550eed063ea6d1edd25792d203ab9e1771599000aecf56",
+        "sha256": "cbc0ea288c42f312ae550eed063ea6d1edd25792d203ab9e1771599000aecf56",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-cfbab73a8464d3729fea7e9c42f282d05b3bec52f7182edae6b950dddd8bfe06",
+        "sha256": "cfbab73a8464d3729fea7e9c42f282d05b3bec52f7182edae6b950dddd8bfe06",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-e924939b37505572f7736dbd5528b60e90e81a35b0d5bf695c2197ae56586138",
+        "sha256": "e924939b37505572f7736dbd5528b60e90e81a35b0d5bf695c2197ae56586138",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-ec089422683aba10b5bd6e6d0698bf30db1a3609ac4bc06147b5ef33c5b5be2a",
+        "sha256": "ec089422683aba10b5bd6e6d0698bf30db1a3609ac4bc06147b5ef33c5b5be2a",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      },
+      {
+        "route": "workshop/frame-f99c1d23076ea590451427220c6772d578602e6372446067a0de310357fcfaec",
+        "sha256": "f99c1d23076ea590451427220c6772d578602e6372446067a0de310357fcfaec",
+        "size_bytes": 1534,
+        "mime": "image/png"
+      }
+    ],
+    "preflight": {
+      "window": {
+        "event": "inspect",
+        "native_portrait": true,
+        "visible": true,
+        "occluded": false,
+        "workshop": {
+          "frame": 0,
+          "selection": "待机",
+          "playing": false
+        },
+        "motion_allowed": true,
+        "system_reduce_motion": true,
+        "effective_system_reduce_motion": false,
+        "system_motion_input": "fixture",
+        "user_reduce_motion": false,
+        "paused": false
+      },
+      "menu": {
+        "角色动作": {
+          "向下行走": true,
+          "向左行走": true,
+          "待机": true,
+          "向上行走": true,
+          "等待确认": true,
+          "休闲": true,
+          "向右行走": true,
+          "工作": true
+        },
+        "角色表情": {
+          "平静": true,
+          "惊讶": true,
+          "认真": true,
+          "委屈": true,
+          "闭眼轻笑": true,
+          "自然微笑": true,
+          "鼓腮": true,
+          "待机": true,
+          "害羞": true
+        }
+      }
+    },
+    "measurement_started_at": "2026-11-25T02:17:22.252508+00:00",
+    "scenarios": {
+      "向下行走": 3,
+      "向上行走": 3,
+      "向右行走": 3,
+      "向左行走": 3,
+      "休闲": 3,
+      "工作": 3,
+      "static_wait": 3,
+      "static_expression": 2,
+      "interrupt_expression": 2,
+      "hide_restore": 2,
+      "reduced_motion": 2,
+      "pause_resume": 2
+    },
+    "final_state": {
+      "frame": 0,
+      "selection": "待机",
+      "playing": false
+    },
+    "final_active_timers": false,
+    "coverage_complete": true,
+    "trace": {
+      "validated_snapshots": 33,
+      "validated_events": 199,
+      "last_native_sequence": 199,
+      "dropped_in_validated_snapshots": 0,
+      "warmed_cached_images": 27,
+      "warmed_expression_images": 8
+    },
+    "resources": {
+      "sample_count": 25,
+      "first": {
+        "pid": 2373,
+        "cpu_percent": 0.8,
+        "rss_mib": 104.28125,
+        "elapsed_seconds": 0.005452542000000449
+      },
+      "last": {
+        "pid": 2373,
+        "cpu_percent": 0.2,
+        "rss_mib": 82.703125,
+        "elapsed_seconds": 121.54963670800004
+      },
+      "rss_mib": {
+        "min": 82.65625,
+        "max": 105.3125,
+        "mean": 92.525,
+        "last_minus_first": -21.578125,
+        "linear_slope_mib_per_hour": -935.8994107659609
+      },
+      "cpu_percent": {
+        "min": 0,
+        "max": 1.4,
+        "mean": 0.324
+      },
+      "source": "ps scoped to the owned renderer PID; RSS in MiB; macOS ps %CPU is a lifetime average",
+      "interpretation": "descriptive observations only; no performance threshold or memory-leak verdict"
+    },
+    "journal_records": 88,
+    "renderer_exit_code": 0,
+    "last_observed_state": {
+      "frame": 0,
+      "selection": "待机",
+      "playing": false
+    },
+    "last_observed_active_timers": false,
+    "protected_domain_tables": 42,
+    "protected_domain_rows_unchanged": true,
+    "total_wall_seconds": 186.575454
+  },
+  "residency_eating_measurements": [
+    {
+      "evidence": "native_image_assignment",
+      "playback_id": 21,
+      "frames": [
+        {
+          "frame": 0,
+          "image_key": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
+          "boundary_ms": 0,
+          "expected_boundary_ms": 0,
+          "duration_ms": 441.003,
+          "expected_duration_ms": 370
+        },
+        {
+          "frame": 1,
+          "image_key": "workshop/frame-0322a60948c54c083318bc42b3af83057a2d37ec82fa833188672f907de1d0bf",
+          "boundary_ms": 441.003,
+          "expected_boundary_ms": 370,
+          "duration_ms": 437.339,
+          "expected_duration_ms": 360
+        },
+        {
+          "frame": 2,
+          "image_key": "workshop/frame-cfbab73a8464d3729fea7e9c42f282d05b3bec52f7182edae6b950dddd8bfe06",
+          "boundary_ms": 878.342,
+          "expected_boundary_ms": 730,
+          "duration_ms": 421.05,
+          "expected_duration_ms": 360
+        },
+        {
+          "frame": 3,
+          "image_key": "workshop/frame-f99c1d23076ea590451427220c6772d578602e6372446067a0de310357fcfaec",
+          "boundary_ms": 1299.392,
+          "expected_boundary_ms": 1090,
+          "duration_ms": 3489.61,
+          "expected_duration_ms": 3420
+        }
+      ],
+      "total_ms": 4789.002,
+      "expected_total_ms": 4510,
+      "boundary_tolerance_ms": 220,
+      "total_tolerance_ms": 350,
+      "image_keys_verified": true,
+      "active_timers": 0,
+      "captured_at_ms": 192787.4575416667
+    },
+    {
+      "evidence": "native_image_assignment",
+      "playback_id": 37,
+      "frames": [
+        {
+          "frame": 0,
+          "image_key": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
+          "boundary_ms": 0,
+          "expected_boundary_ms": 0,
+          "duration_ms": 423.032,
+          "expected_duration_ms": 370
+        },
+        {
+          "frame": 1,
+          "image_key": "workshop/frame-0322a60948c54c083318bc42b3af83057a2d37ec82fa833188672f907de1d0bf",
+          "boundary_ms": 423.032,
+          "expected_boundary_ms": 370,
+          "duration_ms": 386.067,
+          "expected_duration_ms": 360
+        },
+        {
+          "frame": 2,
+          "image_key": "workshop/frame-cfbab73a8464d3729fea7e9c42f282d05b3bec52f7182edae6b950dddd8bfe06",
+          "boundary_ms": 809.099,
+          "expected_boundary_ms": 730,
+          "duration_ms": 391.417,
+          "expected_duration_ms": 360
+        },
+        {
+          "frame": 3,
+          "image_key": "workshop/frame-f99c1d23076ea590451427220c6772d578602e6372446067a0de310357fcfaec",
+          "boundary_ms": 1200.516,
+          "expected_boundary_ms": 1090,
+          "duration_ms": 3447.697,
+          "expected_duration_ms": 3420
+        }
+      ],
+      "total_ms": 4648.213,
+      "expected_total_ms": 4510,
+      "boundary_tolerance_ms": 220,
+      "total_tolerance_ms": 350,
+      "image_keys_verified": true,
+      "active_timers": 0,
+      "captured_at_ms": 242746.14166666672
+    },
+    {
+      "evidence": "native_image_assignment",
+      "playback_id": 53,
+      "frames": [
+        {
+          "frame": 0,
+          "image_key": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
+          "boundary_ms": 0,
+          "expected_boundary_ms": 0,
+          "duration_ms": 413.802,
+          "expected_duration_ms": 370
+        },
+        {
+          "frame": 1,
+          "image_key": "workshop/frame-0322a60948c54c083318bc42b3af83057a2d37ec82fa833188672f907de1d0bf",
+          "boundary_ms": 413.802,
+          "expected_boundary_ms": 370,
+          "duration_ms": 366.731,
+          "expected_duration_ms": 360
+        },
+        {
+          "frame": 2,
+          "image_key": "workshop/frame-cfbab73a8464d3729fea7e9c42f282d05b3bec52f7182edae6b950dddd8bfe06",
+          "boundary_ms": 780.533,
+          "expected_boundary_ms": 730,
+          "duration_ms": 431.473,
+          "expected_duration_ms": 360
+        },
+        {
+          "frame": 3,
+          "image_key": "workshop/frame-f99c1d23076ea590451427220c6772d578602e6372446067a0de310357fcfaec",
+          "boundary_ms": 1212.006,
+          "expected_boundary_ms": 1090,
+          "duration_ms": 3487.433,
+          "expected_duration_ms": 3420
+        }
+      ],
+      "total_ms": 4699.439,
+      "expected_total_ms": 4510,
+      "boundary_tolerance_ms": 220,
+      "total_tolerance_ms": 350,
+      "image_keys_verified": true,
+      "active_timers": 0,
+      "captured_at_ms": 290782.6623750001
+    }
+  ],
+  "completed_scenario_executions": 31,
+  "motion_policy_expected_rejection": {
+    "test_passed": true,
+    "underlying_residency_report": {
+      "schema": "workshop-residency/v1",
+      "appearance": "DeepSeek",
+      "status": "failed",
+      "generated_at": "2026-11-25T02:19:26.288887+00:00",
+      "platform": "macOS-15.8.2-arm64-arm-64bit",
+      "machine": "arm64",
+      "source": "synthetic",
+      "synthetic": true,
+      "fixture_system_reduce_motion": "on",
+      "scope": "generated pixels; native playback/lifecycle acceptance only; not original-art acceptance",
+      "requested_seconds": 1,
+      "actual_elapsed_seconds": 0,
+      "timing_source": "native image-assignment timestamps; 1 s Probe commands are control only",
+      "resource_interval_seconds": 5,
+      "duration_policy": "after cache warmup; at least one complete scenario sequence; finish the active scenario",
+      "original_art_visual_approval": false,
+      "source_commit": "e12fa5905ee63c7310d7a1016177437f7e249fb4",
+      "source_tree_dirty": false,
+      "pull_request_head": "ee8dcb13b6a63414b1527ad7317917b553de1565",
+      "asset_provenance": [
+        {
+          "route": "portrait",
+          "sha256": "1c5e220a0f5319f49b06dcbe155850d4c128632bc431c5a6d262223f1fe989d5",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/expressions",
+          "sha256": "fe9f950037632496b9e40a36f5f60f6ffce038ee35099b8289d1ab1ff498e513",
+          "size_bytes": 26427,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-0322a60948c54c083318bc42b3af83057a2d37ec82fa833188672f907de1d0bf",
+          "sha256": "0322a60948c54c083318bc42b3af83057a2d37ec82fa833188672f907de1d0bf",
+          "size_bytes": 1533,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-1921d536738fe9b7209c38b6d741d9b413e75606701cb9f8933f3d3848abbc01",
+          "sha256": "1921d536738fe9b7209c38b6d741d9b413e75606701cb9f8933f3d3848abbc01",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-1c5e220a0f5319f49b06dcbe155850d4c128632bc431c5a6d262223f1fe989d5",
+          "sha256": "1c5e220a0f5319f49b06dcbe155850d4c128632bc431c5a6d262223f1fe989d5",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-1f998be19a0ca39a01c8439d827bb4b325d3469e981b37ea65323bc04117aed3",
+          "sha256": "1f998be19a0ca39a01c8439d827bb4b325d3469e981b37ea65323bc04117aed3",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-22df731a9dcce011c045ddf268831d9a788a34ab3a9d4befb339cd54460e3b48",
+          "sha256": "22df731a9dcce011c045ddf268831d9a788a34ab3a9d4befb339cd54460e3b48",
+          "size_bytes": 1666,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-56a891c32086d44fdc2718e8cd7db6b128af1bdaa8a4e4307a64c458abcda4fe",
+          "sha256": "56a891c32086d44fdc2718e8cd7db6b128af1bdaa8a4e4307a64c458abcda4fe",
+          "size_bytes": 1664,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-634eff1cbf30295ff55214001bd5b5a4b948c17bb7fe3a8a803b6fd1cdd432b8",
+          "sha256": "634eff1cbf30295ff55214001bd5b5a4b948c17bb7fe3a8a803b6fd1cdd432b8",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-78afbe9f7bd1a60bb7da1a108074d20d2e2f5b3041781359c1805b0c543d1b09",
+          "sha256": "78afbe9f7bd1a60bb7da1a108074d20d2e2f5b3041781359c1805b0c543d1b09",
+          "size_bytes": 1665,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
+          "sha256": "78ec56fe2205415318a314aeb2e891583dbd8b118659fae6b497fc59cae7e14a",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-959937dbab3a7eb81fca5c6083a4ac38adb66a765608a1bf934b2c4b28cf8f22",
+          "sha256": "959937dbab3a7eb81fca5c6083a4ac38adb66a765608a1bf934b2c4b28cf8f22",
+          "size_bytes": 1666,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-9a2d3b3614738c92d2d35ad156469a4970c19ab0a2aa672ed880cb910975d813",
+          "sha256": "9a2d3b3614738c92d2d35ad156469a4970c19ab0a2aa672ed880cb910975d813",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-9d4349d763f36abb63405799785ba63fe1ac9e5d7f2c1256c580fa5f83a015e3",
+          "sha256": "9d4349d763f36abb63405799785ba63fe1ac9e5d7f2c1256c580fa5f83a015e3",
+          "size_bytes": 1533,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-b6f55d30716f26c7cbaf842f65bc9855474e11a46479fcff6ca0a045de32bb45",
+          "sha256": "b6f55d30716f26c7cbaf842f65bc9855474e11a46479fcff6ca0a045de32bb45",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-c1985d4ab44f518f44f5c66490e9ec65a85b3ac5667337814aefb3e119df204e",
+          "sha256": "c1985d4ab44f518f44f5c66490e9ec65a85b3ac5667337814aefb3e119df204e",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-c3d0f7ec95bc9c2c088a95cea78dbd89b42dfefc89a6dc65d955002c4213d000",
+          "sha256": "c3d0f7ec95bc9c2c088a95cea78dbd89b42dfefc89a6dc65d955002c4213d000",
+          "size_bytes": 1531,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-cbc0ea288c42f312ae550eed063ea6d1edd25792d203ab9e1771599000aecf56",
+          "sha256": "cbc0ea288c42f312ae550eed063ea6d1edd25792d203ab9e1771599000aecf56",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-cfbab73a8464d3729fea7e9c42f282d05b3bec52f7182edae6b950dddd8bfe06",
+          "sha256": "cfbab73a8464d3729fea7e9c42f282d05b3bec52f7182edae6b950dddd8bfe06",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-e924939b37505572f7736dbd5528b60e90e81a35b0d5bf695c2197ae56586138",
+          "sha256": "e924939b37505572f7736dbd5528b60e90e81a35b0d5bf695c2197ae56586138",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-ec089422683aba10b5bd6e6d0698bf30db1a3609ac4bc06147b5ef33c5b5be2a",
+          "sha256": "ec089422683aba10b5bd6e6d0698bf30db1a3609ac4bc06147b5ef33c5b5be2a",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        },
+        {
+          "route": "workshop/frame-f99c1d23076ea590451427220c6772d578602e6372446067a0de310357fcfaec",
+          "sha256": "f99c1d23076ea590451427220c6772d578602e6372446067a0de310357fcfaec",
+          "size_bytes": 1534,
+          "mime": "image/png"
+        }
+      ],
+      "preflight": {
+        "window": {
+          "event": "inspect",
+          "native_portrait": true,
+          "visible": true,
+          "occluded": false,
+          "workshop": {
+            "frame": 0,
+            "selection": "待机",
+            "playing": false
+          },
+          "motion_allowed": false,
+          "system_reduce_motion": true,
+          "effective_system_reduce_motion": true,
+          "system_motion_input": "fixture",
+          "user_reduce_motion": false,
+          "paused": false
+        },
+        "menu": {
+          "角色动作": {
+            "向下行走": false,
+            "向左行走": false,
+            "待机": true,
+            "向上行走": false,
+            "等待确认": true,
+            "休闲": false,
+            "向右行走": false,
+            "工作": false
+          },
+          "角色表情": {
+            "平静": true,
+            "惊讶": true,
+            "认真": true,
+            "委屈": true,
+            "闭眼轻笑": true,
+            "自然微笑": true,
+            "鼓腮": true,
+            "待机": true,
+            "害羞": true
+          }
+        }
+      },
+      "failure_diagnostics": {
+        "window": {
+          "event": "inspect",
+          "native_portrait": true,
+          "visible": true,
+          "occluded": false,
+          "workshop": {
+            "frame": 0,
+            "selection": "待机",
+            "playing": false
+          },
+          "motion_allowed": false,
+          "system_reduce_motion": true,
+          "effective_system_reduce_motion": true,
+          "system_motion_input": "fixture",
+          "user_reduce_motion": false,
+          "paused": false
+        },
+        "workshop_trace": {
+          "events": [],
+          "capacity": 256,
+          "dropped": 0,
+          "active_timers": false,
+          "captured_at_ms": 350141.2246250001,
+          "expression_images": 0,
+          "state": {
+            "frame": 0,
+            "selection": "待机",
+            "playing": false
+          },
+          "cached_images": 0
+        }
+      },
+      "renderer_exit_code": -15,
+      "last_observed_state": {
+        "frame": 0,
+        "selection": "待机",
+        "playing": false
+      },
+      "last_observed_active_timers": false,
+      "protected_domain_tables": 42,
+      "protected_domain_rows_unchanged": true,
+      "error": {
+        "type": "RuntimeError",
+        "message": "workshop motion preflight failed: {\"unavailable\": {\"角色动作\": [\"向下行走\", \"向上行走\", \"向右行走\", \"向左行走\", \"休闲\", \"工作\"]}, \"window\": {\"event\": \"inspect\", \"native_portrait\": true, \"visible\": true, \"occluded\": false, \"workshop\": {\"frame\": 0, \"selection\": \"待机\", \"playing\": false}, \"motion_allowed\": false, \"system_reduce_motion\": true, \"effective_system_reduce_motion\": true, \"system_motion_input\": \"fixture\", \"user_reduce_motion\": false, \"paused\": false}}"
+      },
+      "total_wall_seconds": 50.873706
+    }
+  },
+  "artifacts": [
+    {
+      "id": 14984832898,
+      "name": "avatar-workshop-native-synthetic",
+      "size_in_bytes": 1322,
+      "sha256": "5493a981adfee3042b011c859598884374ca8c00f378b550709b21985c73caf1",
+      "url": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45531643237/artifacts/14984832898"
+    },
+    {
+      "id": 14984697902,
+      "name": "avatar-workshop-residency-synthetic",
+      "size_in_bytes": 25329,
+      "sha256": "b502786fe339c430dae223d84c32e4a64d5726abae0c606c0f23d15624fb2dc8",
+      "url": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45531643237/artifacts/14984697902"
+    },
+    {
+      "id": 14984697900,
+      "name": "avatar-workshop-visual-synthetic",
+      "size_in_bytes": 210847,
+      "sha256": "49b76a2b6d52cbf258e57ad2e38f1f0ebd6dc30ba6bd743534c47ce1c01491d0",
+      "url": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45531643237/artifacts/14984697900"
+    }
+  ],
+  "original_acceptance": {
+    "visual_review": "completed_by_PR_57",
+    "full_native_residency": "completed_by_PR_57",
+    "physical_display_scale_2x": "not_tested",
+    "iphone": "not_tested"
+  },
+  "scope": "Archived pre-A2 synthetic AppKit playback, offscreen rendering and 120-second manual residency. Current A2 visual acceptance and the 1800-second complete-residency criterion are recorded in current_context; integration is separately tracked.",
+  "evidence_phase": "before_PR_57_integration",
+  "current_context": {
+    "main": "92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44",
+    "full_residency_criterion_seconds": 1800,
+    "a2_visual_review": "passed",
+    "a2_sampled_seconds": 2325.037,
+    "a2_status": "complete",
+    "a2_execution_commit": "4e7e2e638b23e14dbb7de94e87f2a51a087f6852",
+    "a2_report": "avatar-a2-native-acceptance.md",
+    "a2_numeric_evidence": "avatar-a2-native-residency.json"
+  },
+  "integration": {
+    "status": "passed",
+    "base": "92e4f370426b6d0935b9b5cdd2b942ec5e1f2e44",
+    "gallery_entry": "workshop_visual_gallery.py",
+    "playback_entry": "workshop_playback_residency.py",
+    "canonical_bound_session_entry": "workshop_residency.py",
+    "code_head": "7c371a0dc89cc4f97f22adba6a660b13831c68b9",
+    "tested_checkout": "33ea43d543c78b7ee473ee9fbe17dd2c73da6e04",
+    "source_tree_dirty": false,
+    "ci": {
+      "avatar_run_id": 45534662213,
+      "documentation_run_id": 45534662203,
+      "native_job_id": 138938188360,
+      "browser_job_id": 138938188535,
+      "synthetic_job_id": 138938188585,
+      "conclusion": "success"
+    },
+    "checks": {
+      "python_tests": 75,
+      "node_unit_tests": 12,
+      "window_geometry": "passed",
+      "source_inventory": "passed",
+      "browser_regression": "passed",
+      "native_player_cases": 9,
+      "native_portrait_cases": 8
+    },
+    "native_playback": {
+      "commit": "33ea43d543c78b7ee473ee9fbe17dd2c73da6e04",
+      "fixtures": "synthetic in-memory pixels",
+      "os": "Version 15.8.2 (Build 24H232)",
+      "cases": [
+        {
+          "observed_ms": [
+            0,
+            438.3729583333479,
+            865.4922500000102,
+            1295.8979166666686,
+            4735.4100000000035
+          ],
+          "passed": true,
+          "trace": {
+            "events": [
+              {
+                "seq": 1,
+                "selection": "休闲",
+                "playback_id": 1,
+                "event": "frame",
+                "frame": 0,
+                "image_key": "eat/0",
+                "at_ms": 142130.76912500002
+              },
+              {
+                "seq": 2,
+                "selection": "休闲",
+                "playback_id": 1,
+                "event": "frame",
+                "frame": 1,
+                "image_key": "eat/1",
+                "at_ms": 142569.14208333337
+              },
+              {
+                "seq": 3,
+                "selection": "休闲",
+                "playback_id": 1,
+                "event": "frame",
+                "frame": 2,
+                "image_key": "eat/2",
+                "at_ms": 142996.26137500003
+              },
+              {
+                "seq": 4,
+                "selection": "休闲",
+                "playback_id": 1,
+                "event": "frame",
+                "frame": 3,
+                "image_key": "eat/3",
+                "at_ms": 143426.6670416667
+              },
+              {
+                "seq": 5,
+                "selection": "待机",
+                "playback_id": 1,
+                "event": "complete",
+                "frame": 0,
+                "image_key": "portrait",
+                "at_ms": 146866.17912500002
+              }
+            ],
+            "capacity": 256,
+            "dropped": 0,
+            "active_timers": false,
+            "captured_at_ms": 146866.21183333336,
+            "expression_images": 0,
+            "state": {
+              "frame": 0,
+              "selection": "待机",
+              "playing": false
+            },
+            "cached_images": 4
+          },
+          "name": "eating_four_frames_and_idle",
+          "expected_ms": [
+            0,
+            370,
+            730,
+            1090,
+            4510
+          ]
+        },
+        {
+          "passed": true,
+          "selections": [
+            "惊讶",
+            "等待确认",
+            "待机",
+            "工作"
+          ],
+          "observation_ms": 4700,
+          "name": "cancel_and_replace_without_stale_frames"
+        },
+        {
+          "expression_count": 8,
+          "passed": true,
+          "name": "eight_expression_crops_and_horizontal_mirror",
+          "crop_pixels": [
+            440,
+            539
+          ]
+        },
+        {
+          "passed": true,
+          "name": "deepseek_anchor_and_board",
+          "crop_pixels": [
+            468,
+            552
+          ],
+          "fixture_drop_px": 5
+        },
+        {
+          "name": "static_holds_reduced_motion_and_failed_selection",
+          "passed": true
+        },
+        {
+          "name": "same_clip_restart_has_new_identity_and_frame_zero",
+          "passed": true
+        },
+        {
+          "cycles": 1000,
+          "active_timers": false,
+          "passed": true,
+          "trace_capacity": 256,
+          "expression_images": 8,
+          "overflow_reported": 6744,
+          "name": "1000_selection_cycles_bounded_cache_and_trace",
+          "cached_images": 11
+        },
+        {
+          "name": "release_during_playback",
+          "passed": true
+        },
+        {
+          "passed": true,
+          "work_frames": 3,
+          "cancelled": [
+            [
+              "accepted"
+            ],
+            [
+              "accepted",
+              "started"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed",
+              "interrupted"
+            ]
+          ],
+          "attentive": [
+            [
+              "accepted"
+            ],
+            [
+              "accepted",
+              "started"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed",
+              "completed"
+            ]
+          ],
+          "speaking": [
+            [
+              "accepted"
+            ],
+            [
+              "accepted",
+              "started"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed",
+              "completed"
+            ]
+          ],
+          "thinking": [
+            [
+              "accepted"
+            ],
+            [
+              "accepted",
+              "started"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed",
+              "completed"
+            ]
+          ],
+          "interrupted": [
+            [
+              "accepted"
+            ],
+            [
+              "accepted",
+              "started"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed"
+            ],
+            [
+              "accepted",
+              "started",
+              "visual_committed",
+              "interrupted"
+            ]
+          ],
+          "name": "presentation_receipts_complete_interrupt_and_reentrant_cancel"
+        }
+      ],
+      "platform": "macOS AppKit",
+      "schema_version": 1,
+      "scope": "native image assignments, timer lifecycle, crop pixels and cache reuse; no original-character visual sign-off",
+      "passed": true
+    },
+    "portrait_view": {
+      "cases": [
+        {
+          "name": "shared_factory_matches_pet_configuration",
+          "passed": true
+        },
+        {
+          "alpha_geometry": [
+            {
+              "alpha_threshold": 0.4,
+              "center_x_pt": 93,
+              "center_y_pt": 123.5,
+              "height_pt": 75,
+              "max_x_px": 167,
+              "max_y_px": 160,
+              "min_x_px": 18,
+              "min_y_px": 86,
+              "render_scale": 1,
+              "width_pt": 150
+            }
+          ],
+          "name": "normal_1x_geometry_alpha_backgrounds",
+          "passed": true
+        },
+        {
+          "alpha_geometry": [
+            {
+              "alpha_threshold": 0.4,
+              "center_x_pt": 93,
+              "center_y_pt": 123.5,
+              "height_pt": 75,
+              "max_x_px": 334,
+              "max_y_px": 321,
+              "min_x_px": 37,
+              "min_y_px": 172,
+              "render_scale": 2,
+              "width_pt": 149
+            }
+          ],
+          "name": "normal_2x_geometry_alpha_backgrounds",
+          "passed": true
+        },
+        {
+          "alpha_geometry": [
+            {
+              "alpha_threshold": 0.4,
+              "center_x_pt": 93,
+              "center_y_pt": 123.5,
+              "height_pt": 75,
+              "max_x_px": 167,
+              "max_y_px": 160,
+              "min_x_px": 18,
+              "min_y_px": 86,
+              "render_scale": 1,
+              "width_pt": 150
+            }
+          ],
+          "name": "mirror_1x_geometry_alpha_backgrounds",
+          "passed": true
+        },
+        {
+          "alpha_geometry": [
+            {
+              "alpha_threshold": 0.4,
+              "center_x_pt": 93,
+              "center_y_pt": 123.5,
+              "height_pt": 75,
+              "max_x_px": 334,
+              "max_y_px": 321,
+              "min_x_px": 37,
+              "min_y_px": 172,
+              "render_scale": 2,
+              "width_pt": 149
+            }
+          ],
+          "name": "mirror_2x_geometry_alpha_backgrounds",
+          "passed": true
+        },
+        {
+          "channel_tolerance": 0.025,
+          "edge_tolerance_pt": 2,
+          "name": "cross_scale_interior_pixels",
+          "passed": true
+        },
+        {
+          "alpha_geometry": [
+            {
+              "alpha_threshold": 0.4,
+              "center_x_pt": 93,
+              "center_y_pt": 124,
+              "height_pt": 198,
+              "max_x_px": 142,
+              "max_y_px": 222,
+              "min_x_px": 43,
+              "min_y_px": 25,
+              "render_scale": 1,
+              "width_pt": 100
+            },
+            {
+              "alpha_threshold": 0.4,
+              "center_x_pt": 93,
+              "center_y_pt": 124,
+              "height_pt": 199,
+              "max_x_px": 285,
+              "max_y_px": 446,
+              "min_x_px": 86,
+              "min_y_px": 49,
+              "render_scale": 2,
+              "width_pt": 100
+            }
+          ],
+          "name": "tall_portrait_horizontal_centering",
+          "passed": true
+        },
+        {
+          "name": "unsupported_scale_rejected",
+          "passed": true
+        }
+      ],
+      "commit": "33ea43d543c78b7ee473ee9fbe17dd2c73da6e04",
+      "fixtures": "synthetic in-memory asymmetric transparent pixels",
+      "os": "Version 15.8.2 (Build 24H232)",
+      "passed": true,
+      "pixel_measurement": "Decoded PNG raw 8-bit sRGB channels with explicit alpha ordering and premultiplication",
+      "platform": "macOS AppKit",
+      "render_scale_kind": "offscreen_render_scale",
+      "schema_version": 1,
+      "scope": "NSImageView layout, transparency, compositing and real-player mirroring; no original-character visual sign-off",
+      "viewport_pt": {
+        "height": 248,
+        "width": 186
+      }
+    },
+    "visual_review": {
+      "source_kind": "synthetic",
+      "source_commit": "33ea43d543c78b7ee473ee9fbe17dd2c73da6e04",
+      "visual_status": "pending",
+      "scene_count": 41,
+      "image_count": 164,
+      "all_png_sha256_size_dimensions_verified": true,
+      "viewport_pt": {
+        "height": 248,
+        "width": 186
+      },
+      "render_scale_kind": "offscreen_render_scale",
+      "expression_crop": [
+        16,
+        82,
+        468,
+        552
+      ],
+      "expression_native_size_pt": [
+        468,
+        552
+      ],
+      "frame_drop_fraction": {
+        "workshop/frame-9d4349d763f36abb63405799785ba63fe1ac9e5d7f2c1256c580fa5f83a015e3": 0.078125
+      }
+    },
+    "residency": {
+      "schema": "workshop-playback-residency/v1",
+      "run_kind": "manual_playback",
+      "bound_session": false,
+      "native_png_capture": false,
+      "appearance": "DeepSeek",
+      "status": "passed",
+      "generated_at": "2026-11-25T02:41:29.674311+00:00",
+      "platform": "macOS-15.8.2-arm64-arm-64bit",
+      "machine": "arm64",
+      "source": "synthetic",
+      "synthetic": true,
+      "fixture_system_reduce_motion": "off",
+      "scope": "generated pixels; native playback/lifecycle acceptance only; not original-art acceptance",
+      "requested_seconds": 120,
+      "actual_elapsed_seconds": 123.083205,
+      "full_residency_criterion_seconds": 1800,
+      "timing_source": "native image-assignment timestamps; 1 s Probe commands are control only",
+      "resource_interval_seconds": 5,
+      "duration_policy": "after cache warmup; at least one complete scenario sequence; finish the active scenario",
+      "original_art_visual_approval": false,
+      "source_commit": "33ea43d543c78b7ee473ee9fbe17dd2c73da6e04",
+      "source_tree_dirty": false,
+      "pull_request_head": "7c371a0dc89cc4f97f22adba6a660b13831c68b9",
+      "preflight": {
+        "window": {
+          "event": "inspect",
+          "native_portrait": true,
+          "visible": true,
+          "occluded": false,
+          "workshop": {
+            "frame": 0,
+            "selection": "待机",
+            "playing": false
+          },
+          "motion_allowed": true,
+          "system_reduce_motion": true,
+          "effective_system_reduce_motion": false,
+          "system_motion_input": "fixture",
+          "user_reduce_motion": false,
+          "paused": false
+        },
+        "menu": {
+          "角色动作": {
+            "向下行走": true,
+            "向左行走": true,
+            "待机": true,
+            "向上行走": true,
+            "等待确认": true,
+            "休闲": true,
+            "向右行走": true,
+            "工作": true
+          },
+          "角色表情": {
+            "平静": true,
+            "惊讶": true,
+            "认真": true,
+            "委屈": true,
+            "闭眼轻笑": true,
+            "自然微笑": true,
+            "鼓腮": true,
+            "待机": true,
+            "害羞": true
+          }
+        }
+      },
+      "measurement_started_at": "2026-11-25T02:42:34.273201+00:00",
+      "scenarios": {
+        "向下行走": 3,
+        "向上行走": 3,
+        "向右行走": 3,
+        "向左行走": 3,
+        "休闲": 3,
+        "工作": 3,
+        "static_wait": 3,
+        "static_expression": 3,
+        "interrupt_expression": 2,
+        "hide_restore": 2,
+        "reduced_motion": 2,
+        "pause_resume": 2
+      },
+      "final_state": {
+        "frame": 0,
+        "selection": "待机",
+        "playing": false
+      },
+      "final_active_timers": false,
+      "coverage_complete": true,
+      "trace": {
+        "validated_snapshots": 34,
+        "validated_events": 199,
+        "last_native_sequence": 199,
+        "dropped_in_validated_snapshots": 0,
+        "warmed_cached_images": 27,
+        "warmed_expression_images": 8
+      },
+      "resources": {
+        "sample_count": 25,
+        "first": {
+          "pid": 2903,
+          "cpu_percent": 1.0,
+          "rss_mib": 93.328125,
+          "elapsed_seconds": 0.024234833000008393
+        },
+        "last": {
+          "pid": 2903,
+          "cpu_percent": 0.0,
+          "rss_mib": 91.203125,
+          "elapsed_seconds": 121.63059233300001
+        },
+        "rss_mib": {
+          "min": 91.203125,
+          "max": 94.4375,
+          "mean": 93.80312500000001,
+          "last_minus_first": -2.125,
+          "linear_slope_mib_per_hour": -57.493256854133726
+        },
+        "cpu_percent": {
+          "min": 0.0,
+          "max": 1.9,
+          "mean": 0.42
+        },
+        "source": "ps scoped to the owned renderer PID; RSS in MiB; macOS ps %CPU is a lifetime average",
+        "interpretation": "descriptive observations only; no performance threshold or memory-leak verdict"
+      },
+      "journal_records": 90,
+      "renderer_exit_code": 0,
+      "last_observed_state": {
+        "frame": 0,
+        "selection": "待机",
+        "playing": false
+      },
+      "last_observed_active_timers": false,
+      "protected_domain_tables": 42,
+      "protected_domain_rows_unchanged": true,
+      "total_wall_seconds": 189.386309
+    },
+    "completed_scenario_executions": 32,
+    "motion_policy_expected_rejection": {
+      "test_passed": true,
+      "expected_driver_exit": 1,
+      "report": {
+        "schema": "workshop-playback-residency/v1",
+        "run_kind": "manual_playback",
+        "bound_session": false,
+        "native_png_capture": false,
+        "appearance": "DeepSeek",
+        "status": "failed",
+        "generated_at": "2026-11-25T02:44:39.638909+00:00",
+        "platform": "macOS-15.8.2-arm64-arm-64bit",
+        "machine": "arm64",
+        "source": "synthetic",
+        "synthetic": true,
+        "fixture_system_reduce_motion": "on",
+        "scope": "generated pixels; native playback/lifecycle acceptance only; not original-art acceptance",
+        "requested_seconds": 1,
+        "actual_elapsed_seconds": 0,
+        "full_residency_criterion_seconds": 1800,
+        "timing_source": "native image-assignment timestamps; 1 s Probe commands are control only",
+        "resource_interval_seconds": 5,
+        "duration_policy": "after cache warmup; at least one complete scenario sequence; finish the active scenario",
+        "original_art_visual_approval": false,
+        "source_commit": "33ea43d543c78b7ee473ee9fbe17dd2c73da6e04",
+        "source_tree_dirty": false,
+        "pull_request_head": "7c371a0dc89cc4f97f22adba6a660b13831c68b9",
+        "preflight": {
+          "window": {
+            "event": "inspect",
+            "native_portrait": true,
+            "visible": true,
+            "occluded": false,
+            "workshop": {
+              "frame": 0,
+              "selection": "待机",
+              "playing": false
+            },
+            "motion_allowed": false,
+            "system_reduce_motion": true,
+            "effective_system_reduce_motion": true,
+            "system_motion_input": "fixture",
+            "user_reduce_motion": false,
+            "paused": false
+          },
+          "menu": {
+            "角色动作": {
+              "向下行走": false,
+              "向左行走": false,
+              "待机": true,
+              "向上行走": false,
+              "等待确认": true,
+              "休闲": false,
+              "向右行走": false,
+              "工作": false
+            },
+            "角色表情": {
+              "平静": true,
+              "惊讶": true,
+              "认真": true,
+              "委屈": true,
+              "闭眼轻笑": true,
+              "自然微笑": true,
+              "鼓腮": true,
+              "待机": true,
+              "害羞": true
+            }
+          }
+        },
+        "failure_diagnostics": {
+          "window": {
+            "event": "inspect",
+            "native_portrait": true,
+            "visible": true,
+            "occluded": false,
+            "workshop": {
+              "frame": 0,
+              "selection": "待机",
+              "playing": false
+            },
+            "motion_allowed": false,
+            "system_reduce_motion": true,
+            "effective_system_reduce_motion": true,
+            "system_motion_input": "fixture",
+            "user_reduce_motion": false,
+            "paused": false
+          },
+          "workshop_trace": {
+            "events": [],
+            "capacity": 256,
+            "dropped": 0,
+            "active_timers": false,
+            "captured_at_ms": 408633.5241666667,
+            "follow_timer": false,
+            "expression_images": 0,
+            "pet_panels": 1,
+            "state": {
+              "frame": 0,
+              "selection": "待机",
+              "playing": false
+            },
+            "cached_images": 0
+          }
+        },
+        "renderer_exit_code": -15,
+        "last_observed_state": {
+          "frame": 0,
+          "selection": "待机",
+          "playing": false
+        },
+        "last_observed_active_timers": false,
+        "protected_domain_tables": 42,
+        "protected_domain_rows_unchanged": true,
+        "error": {
+          "type": "RuntimeError",
+          "message": "workshop motion preflight failed: {\"unavailable\": {\"角色动作\": [\"向下行走\", \"向上行走\", \"向右行走\", \"向左行走\", \"休闲\", \"工作\"]}, \"window\": {\"event\": \"inspect\", \"native_portrait\": true, \"visible\": true, \"occluded\": false, \"workshop\": {\"frame\": 0, \"selection\": \"待机\", \"playing\": false}, \"motion_allowed\": false, \"system_reduce_motion\": true, \"effective_system_reduce_motion\": true, \"system_motion_input\": \"fixture\", \"user_reduce_motion\": false, \"paused\": false}}"
+        },
+        "total_wall_seconds": 54.978922
+      }
+    },
+    "artifacts": [
+      {
+        "id": 14987126234,
+        "name": "avatar-workshop-native-synthetic",
+        "size_in_bytes": 1352,
+        "sha256": "9ed08f1480d74b3cc389696ad1436b03cd7b239bab6bc1ea98f5e5577a92cc06",
+        "expires_at": "2026-12-09T02:45:35Z",
+        "sha256_verified": true
+      },
+      {
+        "id": 14986952025,
+        "name": "avatar-workshop-visual-synthetic",
+        "size_in_bytes": 185421,
+        "sha256": "9f3ea8660fa489de435fddc4139e6a5d549d80912ec423e2b8ded800235e7be9",
+        "expires_at": "2026-12-09T02:45:36Z",
+        "sha256_verified": true
+      },
+      {
+        "id": 14986907036,
+        "name": "avatar-workshop-residency-synthetic",
+        "size_in_bytes": 25821,
+        "sha256": "58cd00f3bb7059f5265d0bd99b4f5c01c3e1c3745c86c5516080b38678311a6f",
+        "expires_at": "2026-12-09T02:45:39Z",
+        "sha256_verified": true
+      }
+    ],
+    "scope": "Synthetic native AppKit regression after preserving PR #57 original-art fixes. Independent manual playback; not a replacement for A2 original-art visual or full bound-session residency evidence.",
+    "residency_eating_measurements": [
+      {
+        "playback_id": 21,
+        "observed_total_ms": 4613.734,
+        "expected_total_ms": 4510,
+        "total_tolerance_ms": 350
+      },
+      {
+        "playback_id": 37,
+        "observed_total_ms": 4550.749,
+        "expected_total_ms": 4510,
+        "total_tolerance_ms": 350
+      },
+      {
+        "playback_id": 53,
+        "observed_total_ms": 4851.417,
+        "expected_total_ms": 4510,
+        "total_tolerance_ms": 350
+      }
+    ]
+  }
+}
