@@ -237,14 +237,10 @@ def parser():
 def main(args):
     if args.perception_preview and not args.core_state:
         raise ValueError("--perception-preview requires a private --core-state")
-    if (
-        bool(args.operation) != bool(args.conversation)
-        or args.operation
-        and not args.core_state
-    ):
-        raise ValueError(
-            "presentation requires an explicit Core, conversation and operation"
-        )
+    if (args.operation and not args.conversation) or (args.conversation and not args.core_state):
+        raise ValueError("a bound conversation requires a Core and an operation requires a conversation")
+    if args.conversation and args.character == "local-avatar":
+        raise ValueError("a bound conversation requires --character with its Core character ID")
     if not 1 <= args.sample_interval <= 600:
         raise ValueError("--sample-interval must be between 1 and 600 seconds")
     if args.chat_app and (args.chat_app.suffix != ".app" or not args.chat_app.is_dir()):

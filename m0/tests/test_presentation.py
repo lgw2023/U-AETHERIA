@@ -2,8 +2,10 @@
 
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 from aetheria_m0.core import Core
+from aetheria_m0.history import build
 from aetheria_m0.store import Rejected, Store
 from m0.tests.test_identity_conversation import complete, new_conversation
 
@@ -60,3 +62,85 @@ class PresentationTests(unittest.IsolatedAsyncioTestCase):
         store.conversations.set_state(scope, "archived", store.withdraw_queued)
         with self.assertRaises(Rejected):
             await core.command(fields)
+
+
+class WorkshopTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.store = Store(":memory:")
+        self.addCleanup(self.store.close)
+        _, self.scope = new_conversation(self.store)
+        self.core = Core(SimpleNamespace(adapter="mock"), self.store)
+        self.binding = dict(character_id=self.scope.character_id, conversation_id=self.scope.conversation_id,
+                            generation=3, surface_id="a" * 64, method="workshop_state")
+        self.done = ["accepted", "started", "visual_committed", "completed"]
+
+    def receipt(self, item, stages):
+        keys = ("command_id", "core_epoch", "turn_id", "operation")
+        return self.binding | {k: item[k] for k in keys} | dict(method="workshop_receipt", stages=stages)
+
+    async def test_bound_submission_order_and_scope_isolation(self):
+        self.assertEqual(await self.core.command(self.binding), {"semantic_state": "idle"})
+        _, other_character = new_conversation(self.store)
+        other_conversation = self.scope._replace(conversation_id=self.store.conversations.create(
+            self.scope.character_id)["conversation_id"])
+        for idx, scope in enumerate((self.scope, other_character, other_conversation)):
+            self.store.submit("op" + str(idx), "private", scope=scope)
+        first = await self.core.command(self.binding)
+        self.assertEqual((first["operation"], first["semantic_state"]), ("op0", "attentive"))
+        self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
+        self.store.claim("session")
+        self.store.submit("later", "private", scope=self.scope)
+        self.store.settle("op0", "completed", [])
+        newer = await self.core.command(self.binding)
+        self.assertEqual(newer["operation"], "later")
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await self.core.command(self.receipt(first, self.done))
+        self.store.conversations.set_state(self.scope, "archived", self.store.withdraw_queued)
+        with self.assertRaisesRegex(Rejected, "scope_inactive"):
+            await self.core.command(self.receipt(newer, self.done))
+        self.store.conversations.set_state(self.scope, "active", self.store.withdraw_queued)
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await self.core.command(self.receipt(newer, self.done))
+
+    async def test_receipt_phase_scope_expiry_and_generation(self):
+        self.store.submit("op", "private", scope=self.scope)
+        self.store.db.execute("PRAGMA query_only=ON")
+        item = await self.core.command(self.binding)
+        r = self.receipt(item, self.done[:-1])
+        for invalid in ({"command_id": "wrong"}, {"core_epoch": "old"}, {"operation": "other"},
+                        {"turn_id": "other"}, {"generation": 2}, {"generation": 4},
+                        {"stages": ["accepted", "completed"]}, {"surface_id": "b" * 64}):
+            with self.subTest(invalid=invalid), self.assertRaises(Rejected):
+                await self.core.command(r | invalid)
+        ack = await self.core.command(r)
+        self.assertEqual(ack["stages"][-1], "visual_committed")
+        self.assertEqual(ack, await self.core.command(r))
+        done = await self.core.command(r | {"stages": self.done})
+        self.assertEqual(done["stages"][-1], "completed")
+        with self.assertRaisesRegex(Rejected, "id_conflict"):
+            await self.core.command(r | {"stages": ["accepted", "started", "failed"]})
+        with patch("aetheria_m0.presentation.now_ms", return_value=item["expires_at"] + 1):
+            with self.assertRaisesRegex(Rejected, "stale_presentation"):
+                await self.core.command(r)
+        await self.core.command(self.binding | {"method": "workshop_retire"})
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await self.core.command(r)
+        newer = await self.core.command(self.binding | {"generation": 4})
+        self.assertNotEqual(newer["command_id"], item["command_id"])
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await self.core.command(r)
+        restarted = Core(SimpleNamespace(adapter="mock"), self.store)
+        rebuilt = await restarted.command(self.binding)
+        self.assertEqual(rebuilt["turn_id"], item["turn_id"])
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await restarted.command(r)
+
+    async def test_failed_and_cancelled_project_static_fallback(self):
+        for state, expected in (("failed", "unavailable"), ("cancelled", "idle")):
+            self.store.submit(state, "private", scope=self.scope)
+            self.store.record_context("session-" + state, build(self.store, self.scope)[1], self.scope)
+            self.store.claim("session-" + state)
+            self.store.settle(state, state, [])
+            item = await self.core.command(self.binding)
+            self.assertEqual(item["semantic_state"], expected)
+            self.assertEqual((await self.core.command(self.receipt(item, self.done)))["operation"], state)

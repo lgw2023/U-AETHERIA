@@ -342,6 +342,76 @@ static void releaseWhilePlaying(void) {
     passed(@"release_during_playback", @{});
 }
 
+static void receiptChain(NSArray *receipts, NSString *terminal) {
+    NSArray *expected = @[
+        @[@"accepted"], @[@"accepted", @"started"],
+        @[@"accepted", @"started", @"visual_committed"],
+        @[@"accepted", @"started", @"visual_committed", terminal]
+    ];
+    check([receipts isEqual:expected], [@"Unexpected receipt chain ending in " stringByAppendingString:terminal]);
+}
+
+static void presentationReceipts(void) {
+    NSImageView *naturalView = view(), *replacementView = view(), *cancelView = view();
+    WorkshopPlayer *natural = [[WorkshopPlayer alloc] initWithView:naturalView options:options()];
+    WorkshopPlayer *replacement = [[WorkshopPlayer alloc] initWithView:replacementView options:options()];
+    WorkshopPlayer *cancelled = [[WorkshopPlayer alloc] initWithView:cancelView options:options()];
+    NSMutableArray *completed = [NSMutableArray new], *interrupted = [NSMutableArray new];
+    NSMutableArray *speaking = [NSMutableArray new], *cancelReceipts = [NSMutableArray new];
+    NSMutableArray *attentive = [NSMutableArray new];
+    __weak WorkshopPlayer *weakReplacement = replacement, *weakCancelled = cancelled;
+    NSString *replacementIdle = [replacement imageDigest], *cancelIdle = [cancelled imageDigest];
+    [natural presentState:@"thinking" animateThinking:YES expressions:YES receipt:^(NSArray<NSString *> *stages) {
+        [completed addObject:stages];
+    }];
+    [replacement presentState:@"thinking" animateThinking:YES expressions:YES receipt:^(NSArray<NSString *> *stages) {
+        [interrupted addObject:stages];
+        if ([stages.lastObject isEqual:@"interrupted"])
+            check([[weakReplacement state][@"selection"] isEqual:@"待机"] &&
+                  [[weakReplacement imageDigest] isEqual:replacementIdle], @"Interrupted receipt did not describe the assigned idle image");
+    }];
+    [replacement presentState:@"speaking" animateThinking:NO expressions:YES receipt:^(NSArray<NSString *> *stages) {
+        [speaking addObject:stages];
+    }];
+    [cancelled presentState:@"thinking" animateThinking:YES expressions:YES receipt:^(NSArray<NSString *> *stages) {
+        [cancelReceipts addObject:stages];
+        if ([stages.lastObject isEqual:@"interrupted"]) {
+            check([[weakCancelled state][@"selection"] isEqual:@"待机"] &&
+                  [[weakCancelled imageDigest] isEqual:cancelIdle], @"Cancellation receipt was sent before idle assignment");
+            // Re-enter cancellation while delivering the old receipt. Its callback is already detached.
+            [weakCancelled cancelMotion];
+        }
+    }];
+    [cancelled cancelMotion];
+    [cancelled presentState:@"attentive" animateThinking:NO expressions:YES receipt:^(NSArray<NSString *> *stages) {
+        [attentive addObject:stages];
+    }];
+    double deadline = NSProcessInfo.processInfo.systemUptime + 2;
+    while ([[natural state][@"playing"] boolValue] && NSProcessInfo.processInfo.systemUptime < deadline)
+        spin(0.01);
+    spin(0.05); // Also pass the original deadlines of the two slightly later cancelled clips.
+    receiptChain(completed, @"completed");
+    receiptChain(interrupted, @"interrupted");
+    receiptChain(speaking, @"completed");
+    receiptChain(cancelReceipts, @"interrupted");
+    receiptChain(attentive, @"completed");
+    check([[natural state][@"selection"] isEqual:@"认真"] &&
+          [[replacement state][@"selection"] isEqual:@"自然微笑"] &&
+          [[cancelled state][@"selection"] isEqual:@"平静"], @"Presentation completion or interruption restored the wrong pose");
+    NSDictionary *trace = [natural drainTrace];
+    NSUInteger frames = 0;
+    for (NSDictionary *event in trace[@"events"])
+        if ([event[@"event"] isEqual:@"frame"] && [event[@"selection"] isEqual:@"工作"])
+            ++frames;
+    check(frames == 3 && [trace[@"dropped"] integerValue] == 0 &&
+          [trace[@"active_timers"] integerValue] == 0 && [natural imageDigest].length == 64,
+          @"Thinking did not complete all three work frames with a stable final image");
+    passed(@"presentation_receipts_complete_interrupt_and_reentrant_cancel", @{
+        @"thinking": completed, @"interrupted": interrupted, @"speaking": speaking,
+        @"cancelled": cancelReceipts, @"attentive": attentive, @"work_frames": @(frames)
+    });
+}
+
 int main(int argc, const char *argv[]) {
     @autoreleasepool {
         if (argc != 2) {
@@ -378,6 +448,7 @@ int main(int argc, const char *argv[]) {
             restartSameClip(player);
             boundedReuse(player);
             releaseWhilePlaying();
+            presentationReceipts();
             report[@"passed"] = @YES;
         } @catch (NSException *e) {
             report[@"passed"] = @NO;

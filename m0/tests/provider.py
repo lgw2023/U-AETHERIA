@@ -16,13 +16,15 @@ class Provider(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", port), Handler)
         self.requested = Counter()
         self.holds = {}
+        self.before_text = {}
         self.history = {}
         self.rosters = {}
         self.archives = {}
 
-    def hold(self, text):
+    def hold(self, text, *, before_text=False):
         gate = threading.Event()
-        self.holds[text] = gate
+        gates = self.before_text if before_text else self.holds
+        gates[text] = gate
         return gate
 
 
@@ -103,6 +105,8 @@ class Handler(BaseHTTPRequestHandler):
                     event("content_block_stop", index=index)
             else:
                 event("content_block_start", index=0, content_block={"type": "text", "text": ""})
+                if text in self.server.before_text:
+                    self.server.before_text[text].wait(35)
                 first, ending = reply.split(" ", 1) if " " in reply else (reply, "")
                 event("content_block_delta", index=0, delta={"type": "text_delta", "text": first})
                 gate = self.server.holds.get(text)
@@ -126,7 +130,7 @@ def provider():
         try:
             yield server
         finally:
-            for gate in server.holds.values():
+            for gate in (*server.holds.values(), *server.before_text.values()):
                 gate.set()
             server.shutdown()
             worker.join()

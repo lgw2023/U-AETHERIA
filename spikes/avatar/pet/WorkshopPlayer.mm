@@ -1,5 +1,10 @@
 #import "WorkshopPlayer.h"
 #import "../apple/Spike.h"
+#ifdef PET_INSTRUMENTATION
+#import <CommonCrypto/CommonDigest.h>
+#endif
+
+typedef void (^ClipCompletion)(BOOL finished);
 
 @implementation WorkshopPlayer {
     NSImageView *_view;
@@ -10,6 +15,7 @@
     NSArray<NSImage *> *_frames;
     NSArray<NSNumber *> *_durations;
     NSTimer *_timer;
+    ClipCompletion _clipEnded;
     NSString *_selection;
     NSUInteger _index;
 #ifdef PET_INSTRUMENTATION
@@ -40,7 +46,10 @@
     [_timer invalidate];
 }
 
-- (void)stopPlayback {
+- (ClipCompletion)stopPlayback {
+    // Detach the callback before any cleanup or user code can re-enter this player.
+    ClipCompletion ended = _clipEnded;
+    _clipEnded = nil;
 #ifdef PET_INSTRUMENTATION
     if (_timer)
         [self recordEvent:@"cancel" imageKey:nil];
@@ -53,16 +62,33 @@
 #ifdef PET_INSTRUMENTATION
     _frameKeys = nil;
 #endif
+    return ended;
 }
 
-- (void)reset {
-    [self stopPlayback];
+- (void)assignIdle {
     _selection = @"待机";
     _view.image = _idle;
 #ifdef PET_INSTRUMENTATION
     ++_playbackID;
     [self recordEvent:@"static" imageKey:@"portrait"];
 #endif
+}
+
+- (void)interruptPlayback {
+    ClipCompletion ended = [self stopPlayback];
+    if (ended) {
+        // Automatic receipts have always observed the idle image at interruption.
+        // Manual selections have no callback and replace the image directly.
+        [self assignIdle];
+        ended(NO);
+    }
+}
+
+- (void)reset {
+    ClipCompletion ended = [self stopPlayback];
+    [self assignIdle];
+    if (ended)
+        ended(NO);
 }
 
 - (void)cancelMotion {
@@ -86,12 +112,15 @@
             return;
         player->_timer = nil;
         if (++player->_index == player->_frames.count) {
-            [player stopPlayback];
+            ClipCompletion ended = [player stopPlayback];
             player->_selection = @"待机";
             player->_view.image = player->_idle;
 #ifdef PET_INSTRUMENTATION
+            // Finish the original playback before its receipt selects a new static pose.
             [player recordEvent:@"complete" imageKey:@"portrait"];
 #endif
+            if (ended)
+                ended(YES);
         } else
             [player showFrame];
     }];
@@ -159,7 +188,7 @@
         NSImage *image = [self expressionImages][column];
         if (!image)
             return NO;
-        [self stopPlayback];
+        [self interruptPlayback];
         _view.image = image;
         _selection = command;
 #ifdef PET_INSTRUMENTATION
@@ -181,7 +210,7 @@
                 return NO;
             [frames addObject:image];
         }
-        [self stopPlayback];
+        [self interruptPlayback];
         _selection = command;
         _frames = frames;
         _durations = times;
@@ -194,6 +223,67 @@
         return YES;
     }
     return NO;
+}
+
+- (void)presentState:(NSString *)state animateThinking:(BOOL)animate expressions:(BOOL)expressions
+             receipt:(void (^)(NSArray<NSString *> *))receipt {
+    receipt(@[@"accepted"]);
+    NSDictionary *poses = @{@"idle": @"待机", @"unavailable": @"待机", @"attentive": @"平静",
+                            @"thinking": @"认真", @"speaking": @"自然微笑"};
+    NSString *pose = poses[state];
+    if (pose && !expressions) pose = @"待机";
+    NSArray *started = @[@"accepted", @"started"];
+    NSArray *visible = [started arrayByAddingObject:@"visual_committed"];
+    NSArray *done = [visible arrayByAddingObject:@"completed"];
+    NSArray *failed = [started arrayByAddingObject:@"failed"];
+    receipt(started);
+    // Only a newly observed attentive -> thinking transition may start a clip.
+    if (animate && [state isEqual:@"thinking"] && [self select:@"工作" motionAllowed:YES]) {
+        [_view displayIfNeeded];
+        receipt(visible);
+        __weak WorkshopPlayer *weak = self;
+        _clipEnded = ^(BOOL finished) {
+            if (!finished) {
+                receipt([visible arrayByAddingObject:@"interrupted"]);
+                return;
+            }
+            WorkshopPlayer *player = weak;
+            if (!player) return;
+            BOOL restored = [player select:pose motionAllowed:NO];
+            [player->_view displayIfNeeded];
+            receipt(restored ? done : [visible arrayByAddingObject:@"failed"]);
+        };
+        return;
+    }
+    if (pose && [self select:pose motionAllowed:NO] && _view.image) {
+        [_view displayIfNeeded];
+        receipt(visible);
+        receipt(done);
+    } else {
+        [self reset];
+        receipt(failed);
+    }
+}
+
+- (NSString *)imageDigest {
+#ifdef PET_INSTRUMENTATION
+    CGImageRef image = [_view.image CGImageForProposedRect:NULL context:nil hints:nil];
+    if (!image) return nil;
+    unsigned char pixels[32 * 32 * 4] = {};
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(pixels, 32, 32, 8, 128, space, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!ctx) return nil;
+    CGContextDrawImage(ctx, CGRectMake(0, 0, 32, 32), image);
+    CGContextRelease(ctx);
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(pixels, sizeof(pixels), digest);
+    NSMutableString *hex = [NSMutableString new];
+    for (unsigned char byte : digest) [hex appendFormat:@"%02x", byte];
+    return hex;
+#else
+    return nil;
+#endif
 }
 
 - (void)addMenusTo:(NSMenu *)menu target:(id)target action:(SEL)action motionAllowed:(BOOL)allowed {

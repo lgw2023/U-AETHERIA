@@ -63,3 +63,15 @@ macOS 桌宠现有的八种表情由用户在“角色表情”菜单中手动�
 ## 7. 验收
 
 相同输入在相同策略下不会产生重复夸张动作；人格影响风格但不强制表演；情绪不直接写入长期人格；用户停止后动作保持停止；无匹配动作时安全降级；模型参数细节不泄漏到 Core。
+
+### AVA-A1 DeepSeek 原生映射
+
+| Core 观察 | AppKit 已实现的选择 |
+|---|---|
+| queued、cancelling → attentive | 使用原表情板的“平静”。 |
+| dispatching、首段文字前的 running → thinking | 显示“认真”。同一回合刚从 attentive 进入 thinking 且允许动态时，可先播放一轮“工作”，再显示“认真”。重新绑定和断线恢复直接显示静态表情。 |
+| running 且已有文字增量 → speaking | 显示“自然微笑”，直到回合状态变化。 |
+| completed、cancelled → idle | 恢复原始全身待机图。 |
+| failed、unknown → unavailable | 显示待机图，文字错误仍由对话界面处理。 |
+
+Reduce Motion 使用同一套静态表情。关闭自动表情后静态姿势使用待机图。缺少工作序列时直接选择“认真”；缺少请求的表情时恢复待机并报告 failed。手动选择会暂停该窗口的自动表现，菜单“恢复自动表现”重新读取当前回合。“暂停动作”独立保持到用户恢复。原生链路的运行命令和证据说明见[桌宠验收](../../spikes/avatar/pet/README.md#ava-a1-原生联动验收)。

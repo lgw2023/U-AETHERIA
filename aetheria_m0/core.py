@@ -11,7 +11,7 @@ import time
 import uuid
 
 from .perception import command as perception_command
-from .presentation import intent as presentation_intent
+from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, ProviderRecipient
@@ -46,6 +46,7 @@ class Core:
             store.perception.ttl_ms = config.perception_ttl
         self.generation = uuid.uuid4().hex
         self.presentation_deliveries = {}
+        self.workshop = WorkshopPresentations()
         self.backend: Adapter | None = None
         self.active = None
         self.interrupt_target = None
@@ -374,6 +375,8 @@ class Core:
             if method == "memory_review":
                 self.wake.set()
             return result
+        if method in WORKSHOP_METHODS:
+            return self.workshop.command(self, self.request_scope(request), request)
         op = request.get("operation")
         if not valid_id(op):
             raise Rejected("invalid_request")
