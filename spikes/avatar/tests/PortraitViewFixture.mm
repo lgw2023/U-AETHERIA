@@ -56,12 +56,29 @@ static NSData *pattern(NSInteger width, NSInteger height) {
     return [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
 }
 
+struct Pixel { CGFloat red, green, blue, alpha; };
+
+static Pixel pixelAt(NSBitmapImageRep *bitmap, NSInteger x, NSInteger y) {
+    // Measure the encoded PNG's sRGB channel samples. colorAtX:y: can produce
+    // an NSColor in a calibrated color space; converting that color again can
+    // change the already-tagged sRGB values being tested here.
+    NSUInteger raw[4] = {};
+    [bitmap getPixel:raw atX:x y:y];
+    BOOL alphaFirst = bitmap.hasAlpha && (bitmap.bitmapFormat & NSBitmapFormatAlphaFirst);
+    NSUInteger rgb = alphaFirst ? 1 : 0;
+    CGFloat alpha = bitmap.hasAlpha ? raw[alphaFirst ? 0 : 3] / 255. : 1;
+    CGFloat divisor = 255;
+    if (bitmap.hasAlpha && !(bitmap.bitmapFormat & NSBitmapFormatAlphaNonpremultiplied))
+        divisor *= alpha;
+    if (divisor == 0) return {0, 0, 0, 0};
+    return {raw[rgb] / divisor, raw[rgb + 1] / divisor, raw[rgb + 2] / divisor, alpha};
+}
+
 static NSColor *sample(NSBitmapImageRep *bitmap, CGFloat x, CGFloat y, NSInteger scale) {
     NSInteger px = std::min(bitmap.pixelsWide - 1, (NSInteger)std::floor(x * scale));
     NSInteger py = std::min(bitmap.pixelsHigh - 1, (NSInteger)std::floor(y * scale));
-    NSColor *color = [[bitmap colorAtX:px y:py] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
-    check(color != nil, @"Cannot read rendered sRGB pixel");
-    return color;
+    Pixel pixel = pixelAt(bitmap, px, py);
+    return [NSColor colorWithSRGBRed:pixel.red green:pixel.green blue:pixel.blue alpha:pixel.alpha];
 }
 
 static void nearColor(NSColor *actual, NSColor *expected, CGFloat tolerance, NSString *message) {
@@ -69,14 +86,17 @@ static void nearColor(NSColor *actual, NSColor *expected, CGFloat tolerance, NSS
     check(std::abs(actual.redComponent - expected.redComponent) <= tolerance &&
           std::abs(actual.greenComponent - expected.greenComponent) <= tolerance &&
           std::abs(actual.blueComponent - expected.blueComponent) <= tolerance &&
-          std::abs(actual.alphaComponent - expected.alphaComponent) <= tolerance, message);
+          std::abs(actual.alphaComponent - expected.alphaComponent) <= tolerance,
+          [NSString stringWithFormat:@"%@: actual RGBA=(%.6f, %.6f, %.6f, %.6f), expected=(%.6f, %.6f, %.6f, %.6f), tolerance=%.6f",
+              message, actual.redComponent, actual.greenComponent, actual.blueComponent, actual.alphaComponent,
+              expected.redComponent, expected.greenComponent, expected.blueComponent, expected.alphaComponent, tolerance]);
 }
 
 static NSDictionary *alphaGeometry(NSBitmapImageRep *bitmap, NSInteger scale, NSSize sourceSize) {
     NSInteger minX = bitmap.pixelsWide, minY = bitmap.pixelsHigh, maxX = -1, maxY = -1;
     for (NSInteger y = 0; y < bitmap.pixelsHigh; ++y) {
         for (NSInteger x = 0; x < bitmap.pixelsWide; ++x) {
-            if ([[bitmap colorAtX:x y:y] alphaComponent] > 0.4) {
+            if (pixelAt(bitmap, x, y).alpha > 0.4) {
                 minX = std::min(minX, x); minY = std::min(minY, y);
                 maxX = std::max(maxX, x); maxY = std::max(maxY, y);
             }
@@ -104,13 +124,20 @@ static NSBitmapImageRep *capture(NSImageView *view, NSInteger scale, NSColor *ba
     NSImage *image = view.image;
     NSRect frame = view.frame;
     NSBitmapImageRep *bitmap = nativePortraitSnapshot(view, scale, background);
-    writeData([bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}], name);
+    NSData *png = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    writeData(png, name);
     check(bitmap.pixelsWide == 186 * scale && bitmap.pixelsHigh == 248 * scale &&
           NSEqualSizes(bitmap.size, NSMakeSize(186, 248)), @"Wrong bitmap pixel dimensions or point size");
     check(NSGraphicsContext.currentContext == before && view.image == image && NSEqualRects(view.frame, frame),
           @"Snapshot changed the current context or source view");
     check(view.window == nil, @"Offscreen fixture unexpectedly acquired a window");
-    return bitmap;
+    NSBitmapImageRep *decoded = [[NSBitmapImageRep alloc] initWithData:png];
+    check(decoded && decoded.pixelsWide == bitmap.pixelsWide && decoded.pixelsHigh == bitmap.pixelsHigh &&
+          decoded.bitsPerSample == 8 && !decoded.isPlanar &&
+          decoded.samplesPerPixel == (decoded.hasAlpha ? 4 : 3) &&
+          decoded.colorSpace.colorSpaceModel == NSColorSpaceModelRGB,
+          @"Encoded PNG did not decode as the expected 8-bit RGB(A) pixels");
+    return decoded;
 }
 
 static void renderCases(void) {
@@ -136,16 +163,26 @@ static void renderCases(void) {
     NSColor *blue = [NSColor colorWithSRGBRed:30. / 255 green:90. / 255 blue:230. / 255 alpha:1];
     NSColor *yellow = [NSColor colorWithSRGBRed:245. / 255 green:205. / 255 blue:30. / 255 alpha:1];
     NSMutableDictionary<NSString *, NSBitmapImageRep *> *captured = [NSMutableDictionary new];
+    // Produce both scales before assertions so a failed case retains every
+    // normal/mirror PNG needed to diagnose drawing and density independently.
     for (NSInteger mirrored = 0; mirrored <= 1; ++mirrored) {
         NSString *pose = mirrored ? @"mirror" : @"normal";
         check([player select:mirrored ? @"Mirror" : @"待机" motionAllowed:NO], @"Real player could not select fixture pose");
         check(![[player state][@"playing"] boolValue], @"Static visual fixture started a motion timer");
         for (NSInteger scale = 1; scale <= 2; ++scale) {
+            for (NSUInteger b = 0; b < backgrounds.count; ++b) {
+                NSString *name = [NSString stringWithFormat:@"%@-%ldx-%@.png", pose, scale, backgroundNames[b]];
+                captured[name] = capture(view, scale, backgrounds[b], name);
+            }
+        }
+    }
+    for (NSInteger mirrored = 0; mirrored <= 1; ++mirrored) {
+        NSString *pose = mirrored ? @"mirror" : @"normal";
+        for (NSInteger scale = 1; scale <= 2; ++scale) {
             NSMutableArray *geometries = [NSMutableArray new];
             for (NSUInteger b = 0; b < backgrounds.count; ++b) {
                 NSString *name = [NSString stringWithFormat:@"%@-%ldx-%@.png", pose, scale, backgroundNames[b]];
-                NSBitmapImageRep *bitmap = capture(view, scale, backgrounds[b], name);
-                captured[name] = bitmap;
+                NSBitmapImageRep *bitmap = captured[name];
                 nearColor(sample(bitmap, 46.5, 124, scale), mirrored ? blue : red, .025, @"Wrong left-side opaque color or mirror placement");
                 nearColor(sample(bitmap, 139.5, 124, scale), mirrored ? red : blue, .025, @"Wrong right-side opaque color or mirror placement");
                 CGFloat badgeX = mirrored ? 148.8 : 37.2;
@@ -224,6 +261,7 @@ int main(int argc, const char *argv[]) {
         NSMutableDictionary *report = [@{
             @"schema_version": @1, @"platform": @"macOS AppKit", @"fixtures": @"synthetic in-memory asymmetric transparent pixels",
             @"render_scale_kind": @"offscreen_render_scale", @"viewport_pt": @{@"width": @186, @"height": @248},
+            @"pixel_measurement": @"Decoded PNG raw 8-bit sRGB channels with explicit alpha ordering and premultiplication",
             @"scope": @"NSImageView layout, transparency, compositing and real-player mirroring; no original-character visual sign-off",
             @"os": NSProcessInfo.processInfo.operatingSystemVersionString,
             @"commit": NSProcessInfo.processInfo.environment[@"GITHUB_SHA"] ?: @"local", @"cases": results

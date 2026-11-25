@@ -59,8 +59,10 @@ jobs:
       - name: Exercise native portrait geometry, alpha and offscreen density
         run: sh spikes/avatar/tests/run_portrait_view.sh "$RUNNER_TEMP/workshop-portrait-view"
       - name: Render the synthetic visual-review gallery
+        if: ${{ !cancelled() }}
         run: python3 -B spikes/avatar/pet/workshop_visual.py --synthetic --output "$RUNNER_TEMP/workshop-visual"
       - name: Exercise real native workshop residency for 120 wall-clock seconds
+        if: ${{ !cancelled() }}
         run: python3 -B spikes/avatar/pet/workshop_residency.py --synthetic --seconds 120 --output "$RUNNER_TEMP/workshop-residency"
       - name: Upload synthetic native execution evidence
         if: always()
