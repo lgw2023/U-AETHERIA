@@ -74,6 +74,16 @@ python3.12 -B spikes/avatar/pet_window.py --core-state "$CORE_STATE"
 
 launcher 在`--state` 指定的私有目录下的 `chat-binding.json` 中原子保存 Core 目录、角色和会话 ID。显式传入 `--character` 和 `--conversation` 可为该次启动指定绑定。UI 每次恢复都向 Core 校验。切换会话会退休旧原生代次，旧会话的生成可继续独立完成。原生播放器每 250 ms 采样 Core 选择的最新用户回合，短暂状态可能合并。缺少图像时仍可文字聊天。
 
+### 选择消息并管理角色记忆
+
+在已绑定的快捷聊天窗口点 **角色记忆**。标题显示当前角色与会话。候选与有效记忆覆盖该角色的所有会话，上方的消息选择框只列本会话已经提交的用户消息。
+
+1. 发送“我喜欢咖啡”。在记忆窗口按序号和正文选择该条消息，点 **提取候选**。Core 返回候选时会打开详情，普通问候等未命中内容会显示“此消息未产生候选”。
+2. 核对内容、主体、类型、版本和来源会话。**更多来源** 继续读取下一页。点 **接受** 后切换到 **有效记忆** 查看。点 **拒绝** 会结束这条候选的审核。
+3. 修改候选内容后点 **保存编辑（仍待审）**。有效记忆用 **保存纠正** 追加版本。输入时保留主题和完整格式，例如“喜欢：茶”“工作日：周五”“共同完成：散步”。Core 无法校验时会保留窗口内的编辑草稿并说明原因。
+4. 在 **有效记忆** 输入关键词后点 **查询**，用条目选择框和 **下一页** 浏览。清空关键词再查询可查看全部有效条目。点 **停止使用** 并收到本机停止使用回执后，该内容退出新的记忆检索和投影，原始聊天仍可在原会话查看。
+5. 审核结果未确认时，**重试原请求** 会携带同一份修改与原始版本。也可点 **刷新** 读取 Core 当前状态。遇到版本冲突时核对详情中的当前内容和版本，再决定是否保存草稿。重开窗口会重新读取 Core。
+
 手动选动作或表情后，菜单“恢复自动表现”切回当前语义。暂停动作期间恢复自动选择仍须先解除暂停。重开窗口可恢复同一绑定的手动静态选择，已结束的手动动作保留待机姿势。
 
 以下 Live2D 回归命令中的 MODEL 指向 Hiyori 样本。已有 Host 可通过 `--core-state` 连接。添加角色、会话及 operation 后读取真实回合的语义表现；关闭、最小化或隐藏桌宠均保留对话。独立启动的 Host 由其所有者管理。若用 `--start-host` 从本入口启动 Host，菜单“退出应用”会沿 Host 原有关闭路径收尾。Renderer 异常退出由 launcher 重新启动，同一私有状态目录只允许一个 launcher。
@@ -255,3 +265,16 @@ python3.12 -B spikes/avatar/pet/workshop_residency_report.py --historical-receip
 ```
 
 历史与本轮实测对照见 [AVA-A4 验收报告](../../../docs/quality/avatar-a4-receipt-acceptance.md)。
+
+## AVA-A5 原生记忆验收
+
+使用 A3 的本机运行环境和锁定 DSH。短测驱动 AppKit 控件并用独立 Core 请求核验结果。常驻测量让记忆详情、快捷聊天和桌宠在同一 Renderer 中保持打开。输出目录位于仓库外。
+
+```sh
+A5_OUT="$(mktemp -d /tmp/a5-proof-XXXXXX)"
+DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+python3.12 -B spikes/avatar/pet/memory_acceptance.py --dsh "$DSH" --output "$A5_OUT/functional"
+python3.12 -B spikes/avatar/pet/memory_acceptance.py --dsh "$DSH" --output "$A5_OUT/resident" --seconds 1800
+```
+
+专项范围、进程清理和最终提交的证据索引见[原生记忆验收报告](../../../docs/quality/avatar-a5-memory-acceptance.md)。

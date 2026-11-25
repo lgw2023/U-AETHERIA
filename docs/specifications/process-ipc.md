@@ -116,6 +116,10 @@ Main 启动顺序、Core Ready、DSH 可用状态和 Renderer 可交互状态必
 
 `change.action` 使用 `accept`、`reject`、`edit`、`update`、`correct`、`forget`。 `edit` 可带 `content` 和已确认的 `subject_actor_id`，`correct` 用 `content`，`accept` 和 `update` 可带 `valid_from`、`valid_until`（UTC 毫秒）。 `query` 支持 `subject_actor_id`、`memory_type`、`from`、`until`、`visibility_scope`、`status`、`keyword`。错误通过当前帧返回 `subject_unresolved`、`sensitive`、`evidence_unavailable`、`memory_conflict`、`version_conflict` 等。相同审核键和请求内容返回先前回执。
 
+AVA-A5 的 Renderer 通过 launcher 的私有窗口通道调用上述方法。聊天快照带当前绑定代次，历史行保留 Core 的 `seq` 和 `source_event_id`。提取请求携带角色、会话、绑定代次、消息序号、来源和显式的 `allow=true`。launcher 用有界的单行 `conversation_history` 读回校验同一会话的用户来源，再调用 Core。其余记忆操作校验当前绑定并按角色请求。候选证据页结合 `memory_inspect.blocks` 校验当前可见性。
+
+原生审核把目标、原始版本、动作、内容和请求键作为一次意图保存在窗口内。传输中断返回未确认状态。手动重试沿用原载荷。窗口重开、Core 或 Renderer 恢复时从 Core 重读。审核审计可按目标和序号读取；当前回执字段仅足以核对动作和结果，精确重试依赖原审核键。
+
 此入口用于本机验证。公开的审核、证据分页、保留和分阶段清理回执继续按 [接口矩阵](../api/operation-idempotency-pagination-matrix.md#8-m11-本机记忆操作)评审。
 
 ## M1.2 本机人格命令

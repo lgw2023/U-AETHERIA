@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> D7 已验证 [M2.2 macOS Perception L1](m22-macos-perception.md) 主屏范围。当前推进 [M2.3](m23-screen-understanding-design.md) 技术 Spike，设计基线已合并，Founder/隐私决策和 Spike 验收待完成，生产实现未开始。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> D7 已验证 [M2.2 macOS Perception L1](m22-macos-perception.md) 主屏范围。[M2.3 技术验证](m23-screen-understanding-spike-2026-11-24.md)已结束，生产范围和隐私决策待定。桌宠已完成 AVA-A1 至 A4，AVA-A5 接通本机角色记忆审阅。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -104,13 +104,15 @@ macOS 签名/公证；iOS TestFlight/App Store；Apache 许可证与 SBOM；贡�
 
 PR #35 已合并。本机私有素材支持八个原生形象，六个形象有逐帧动作，八个均有静态表情板。发行权利继续按逐件证据审查，公开发行白名单为空。[本机回归](../quality/avatar-workshop-macos-regression-2026-11-24.md) · [权利结论](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)
 
+AVA-A1 完成会话跟随与手动接管，A2 验证原生视觉与常驻，A3 交付快捷聊天，A4 完成快速阶段切换与回执恢复。A5 交付原生记忆提取、人工审核、来源查看、纠正和本机停止使用。独立栖光美术继续沿原制作线程推进。[A2](../quality/avatar-a2-native-acceptance.md) · [A3](../quality/avatar-a3-quick-chat-acceptance.md) · [A4](../quality/avatar-a4-receipt-acceptance.md) · [A5](../quality/avatar-a5-memory-acceptance.md)
+
 ### M2.2 macOS Perception L1
 
 Core 管理逐类采集授权，Host 监督 Native Helper。桌宠与设置可查看本机状态、暂停和撤权。有效授权跨睡眠、快速用户切换、未知应用抑制及主屏两小时驻留已通过实机验证。虚拟扩展屏复跑仍待补证。M2.3 的屏幕理解另行评审。[实现与验证](m22-macos-perception.md)
 
 ### M2.3 Screen Understanding（设计与授权评审）
 
-PR #34 已合并单次屏幕理解的设计基线，包括用途授权、Vision Provider 候选路由、临时 artifact 生命周期和 IPC/DB 草案。系统 picker、ScreenCaptureKit 与各边界的技术验证继续以合成夹具推进。首期建议单窗口单帧优先，显示器模式须先通过敏感应用排除验证；原图默认不持久化，Provider 每次明确确认，Memory/Proactive 不自动启用。OD-007、OD-027、OD-031、OD-033、OD-034 保持 Open。设计评审 PR 不包含运行时代码；Founder 批准并完成技术 Spike 后再开实现 PR。[M2.3 设计评审](m23-screen-understanding-design.md) · [Spike A–D 证据与未决项](m23-screen-understanding-spike-2026-11-24.md)
+PR #34 已合并单次屏幕理解的设计基线。技术验证已结束，分项证据与未验证的系统交互记录在 Spike 报告中。#40 已关闭，#41 保留历史 Draft。生产实现仍待用途授权、Founder 与隐私决策。单窗口单帧为首期候选，显示器模式须先验证敏感应用排除。OD-007、OD-027、OD-031、OD-033、OD-034 保持 Open。[M2.3 设计评审](m23-screen-understanding-design.md) · [Spike A–D 证据与未决项](m23-screen-understanding-spike-2026-11-24.md)
 
 ### M2.4 Avatar / Perception Presentation Integration（候选）
 
