@@ -1,6 +1,6 @@
 import unittest
 
-from pet.evidence import window_cycles
+from pet.evidence import full_residency, window_cycles
 
 
 class ResidencyCyclesTest(unittest.TestCase):
@@ -37,6 +37,12 @@ class ResidencyCyclesTest(unittest.TestCase):
                     event=name,
                 )
             )
+
+    def test_complete_residency_duration(self):
+        self.assertTrue(full_residency(1800))
+        self.assertTrue(full_residency(2325.037))
+        self.assertFalse(full_residency(1799.99))
+        self.assertFalse(full_residency(60))
 
     def summarize(self):
         ordered = sorted(self.rows, key=lambda r: r["seq"])

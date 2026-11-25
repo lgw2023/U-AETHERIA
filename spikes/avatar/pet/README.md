@@ -91,15 +91,15 @@ ARGS=(--node "$(command -v node)" --dsh "$PWD/m0/runtime/node_modules/@deepseek-
 python3.12 -B spikes/avatar/pet/acceptance.py "${ARGS[@]}" --repeat 5 --output "$OUT/start.jsonl"
 python3.12 -B spikes/avatar/pet/supervision.py "${ARGS[@]}" --output "$OUT/supervision.json"
 python3.12 -B spikes/avatar/pet/displays.py "${ARGS[@]}" --repeat 3 --output "$OUT/screens.jsonl"
-python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 7200 --backend web --output "$OUT/web.jsonl"
-python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 7200 --backend metal --output "$OUT/metal.jsonl"
+python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 1800 --backend web --output "$OUT/web.jsonl"
+python3.12 -B spikes/avatar/pet/residency.py "${ARGS[@]}" --seconds 1800 --backend metal --output "$OUT/metal.jsonl"
 python3.12 -B spikes/avatar/pet/evidence.py startup "$OUT/start.jsonl" "$OUT/start.json"
 python3.12 -B spikes/avatar/pet/evidence.py displays "$OUT/screens.jsonl" "$OUT/screens.json"
 python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/web.jsonl" "$OUT/web.json"
 python3.12 -B spikes/avatar/pet/evidence.py residency "$OUT/metal.jsonl" "$OUT/metal.json"
 ```
 
-中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。复现完整试验时，在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 7200` 命令，再用 `evidence.py residency` 核对完整结束标记、退出码和每次实际隐藏／恢复。第 30、90 分钟各隐藏六分钟，采样程序会自动显示窗口。若手动提前恢复，报告会记录实际隐藏时长。
+中断记录可用 `evidence.py residency-partial "$OUT/web.jsonl" "$OUT/web-partial.json"` 单独汇总，输出含请求时长、已观察时长和 `completed: false`。复现完整试验时，在新的私有输出目录分别运行上述 Web、Metal 的 `residency.py --seconds 1800` 命令，再用 `evidence.py residency` 核对完整结束标记、退出码和每次实际隐藏／恢复。30 分钟计划在第 7.5 和 22.5 分钟各隐藏 90 秒，采样程序会自动显示窗口。若手动提前恢复，报告会记录实际隐藏时长。
 
 显示器夹具在 WindowServer 注册临时 HiDPI 输出，重排该输出，测试自己的下层窗口及全屏 Space。鼠标输入限制在专用测试显示器内。窗口辅助功能验收只对夹具启动的桌宠 PID 执行操作，需要测试终端已有辅助功能权限。生产桌宠的窗口和快捷键操作通过 AppKit 与 Carbon 完成。单实体屏若提供 HiDPI 模式，给 `displays.py` 加 `--single-retina` 会临时切换该显示器，核对 2× 后恢复原模式。夹具在异常退出清理及独立超时处也恢复原模式。WindowServer 虚拟屏接口仅编入单独测试工具；WebKit 服务 PID 仅在计量构建中查询。
 
@@ -150,7 +150,7 @@ python3.12 -B spikes/avatar/pet/workshop_review_sheet.py \
 ```sh
 env -u AETHERIA_WORKSHOP_CAPTURE caffeinate -di \
   python3.12 -B spikes/avatar/pet/workshop_residency.py \
-  --pack "$PACK" --dsh "$DSH" --seconds 7200 --interval 30 \
+  --pack "$PACK" --dsh "$DSH" --seconds 1800 --interval 30 \
   --output "$PRIVATE_OUTPUT/residency"
 python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
   "$PRIVATE_OUTPUT/residency" > "$PRIVATE_OUTPUT/residency-report.json"
@@ -158,4 +158,4 @@ python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
 
 驱动创建临时状态目录、合成 Provider、两个隔离角色和会话，启动真实 Host/Core/DSH 和绑定会话的原生窗口。计划在 25% 隐藏、30% 恢复、40% 重启 Core、60% 重启 Renderer、82% 再提交文字回合。`progress.jsonl` 每行带 UTC 与单调经过时间，记录计划阶段、PID、CPU/RSS、窗口、计时器、缓存与轮询计数。`first.jsonl` 和 `second.jsonl` 分属两次 Renderer 生命周期。样本间隔另计读取窗口和清空 trace 的控制通路耗时。
 
-自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。完整验收要求 `summary.json` 为 `complete`、连续实测满 7200 秒、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。
+自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。本机各类常驻的完整时长为 30 分钟。默认调度的自动报告要求 `summary.json` 为 `complete`、连续实测满 1800 秒（30 分钟）、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。

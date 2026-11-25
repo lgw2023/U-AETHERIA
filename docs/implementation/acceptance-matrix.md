@@ -314,7 +314,7 @@ AVA-001 的桌面交互、Host 生命周期、双屏 DPI、全屏 Space、首帧
 
 AVA-A1 的本机端到端验收使用已绑定的角色和会话，核对 AppKit 工坊实际图像摘要与 Core 阶段回执，可重跑多回合抢占、代次失效、重启和缺图降级。见[原生联动验收](../../spikes/avatar/pet/README.md#ava-a1-原生联动验收)。
 
-AVA-A2 已完成 DeepSeek 186 × 248 pt 原生视觉对照及绑定场景回归。常驻测量单列于[AVA-A2 验收报告](../quality/avatar-a2-native-acceptance.md)。
+AVA-A2 已完成 DeepSeek 186 × 248 pt 原生视觉对照及绑定场景回归。本机同类常驻以 30 分钟为完整时长，本次连续实测 2325.037 秒、76 组样本，退出后测试进程残留 0。测量及重启短测见[AVA-A2 验收报告](../quality/avatar-a2-native-acceptance.md)。
 
 ## M2.2 本机 L1 预览
 

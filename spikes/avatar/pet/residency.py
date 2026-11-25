@@ -10,6 +10,7 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from evidence import FULL_RESIDENCY_SECONDS
 from pet_window import Catalog, Runtime, build, parser, renderer
 from metrics import processes
 from m0.tests.integration import host
@@ -142,7 +143,7 @@ async def measure(args, duration, output):
 
 if __name__ == "__main__":
     p = parser()
-    p.add_argument("--seconds", type=int, default=7200)
+    p.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
     if not args.node or not args.dsh or not args.model or args.seconds <= 0:

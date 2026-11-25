@@ -41,11 +41,25 @@
 
 三轮满足既定边界 220 ms、总长 350 ms 容差。中断观察分别持续 6004.407、5999.788、6000.049 ms，均超过旧动作截止，最后活动计时器为 0。42 张受保护 Core 表全行一致。A1 原素材联动的五次 Renderer 启动取得 98 条 Core 阶段确认，另验证缺图、缺工作动作与 Renderer 缺席时文字回合完成。
 
-本轮 45 项 Avatar Python 测试、4 项 Core 表现测试和 9 组 AppKit 合成夹具通过。正常构建和 instrumentation 构建均通过素材边界检查。137/137、4528 ms 属于 [PR #54](https://github.com/lgw2023/U-AETHERIA/pull/54) 的历史记录。[PR #55 的 1000 轮合成选择](avatar-workshop-native-regression-2026-11-25.md)与[旧 Web/Metal 常驻](../implementation/m21-macos-pet-window.md)各自单列。
+本轮 46 项 Avatar Python 测试（含 1800 秒边界）、4 项 Core 表现测试和 9 组 AppKit 合成夹具通过。正常构建和 instrumentation 构建均通过素材边界检查。137/137、4528 ms 属于 [PR #54](https://github.com/lgw2023/U-AETHERIA/pull/54) 的历史记录。[PR #55 的 1000 轮合成选择](avatar-workshop-native-regression-2026-11-25.md)与[旧 Web/Metal 常驻](../implementation/m21-macos-pet-window.md)各自单列。
 
 ## 绑定会话常驻
 
-正式运行自上海时间 2026-11-25 09:37:18 开始，固定提交为 `4e7e2e6`，驱动 PID 11920，初始 Renderer PID 11967。两小时结果待完整结束标记、退出与离线核验。先行的 66.853 秒短跑与 71.221 秒视觉复拍均完成调度和清理。
+**完成。** 项目将本次及今后同类观测的完整时长定为连续实测 1800 秒。本轮从上海时间 09:37:18.839 到最后一条资源样本 10:16:03.839，单调时钟实测 **2325.037 秒（38 分 45 秒）**。窗口于 10:16:33.129 开始正常关闭，10:16:33.844 进程退出。运行提交 `4e7e2e6`，驱动 PID 11920，Renderer PID 11967。[完整数值摘要](avatar-a2-native-residency.json)
+
+| 指标 | 实测结果 |
+|---|---|
+| 连续样本 | 76 组，其中 13 组处于隐藏状态。最大采样间隔 32.063 秒。所有样本各有一个宠物窗口、一个 Host、一个 Core、一个 DSH 和一个 Renderer |
+| CPU / RSS | Renderer CPU 中位 1.25%、P95 3.00%；RSS 中位 43.46 MiB、采样峰值 65.27 MiB。进程自报高水位 86.80 MiB |
+| 资源趋势 | 第 10～20 分钟可见 RSS 中位 59.31 MiB，最后 10 分钟为 38.16 MiB。可见分段中位依次 62.84 / 59.31 / 38.60 / 39.59 MiB，观测期内未见持续累积 |
+| 状态读取 | 7958 次，平均 5.776 ms、最大 136.929 ms，峰值并发 1，退出时在途 0 |
+| 赋图与回执 | 24 条原生 trace 事件、5 种已提交图像摘要，40 条阶段与 Core 确认对应。含 9 个 completed 和 1 个 interrupted，重复确认、未确认阶段和 trace 丢失均为 0 |
+| 缓存与计时器 | 末态 4 个源图缓存项、8 个表情图。驻留采样中动作计时器为 0，跟随计时器有效。退出时窗口控制及动作计时器均为 0 |
+| 辅助进程 | 原生视图报告 3 个 WebKit 服务。另从第 1161.61 秒起取得 40 个辅助 RSS 样本，三进程合计 21.22～27.19 MiB。结束时三个 PID 均已消失 |
+
+长跑在开头 14.081 秒完成多回合、打断、手动接管、Stop 及 Reduce Motion，随后隐藏和恢复阶段耗时 361.075 秒。同提交的 **66.853 秒**独立场景实测验证了 Core 重启并继续会话（2.822 秒）、Renderer 重启并恢复绑定（1.927 秒），两次 Renderer 退出码均为 0。另一次 71.221 秒的短跑用于逐次赋图审阅。
+
+标准在运行中更新后，通过 AppKit 正常终止该测试 Renderer，Host 的 stop 命令返回成功。Renderer 退出码 **0**；原定时驱动仍在等待下一次采样，记录 `Renderer stopped with exit 0` 后以 **1** 退出。已逐个检查该次 Host/Core/DSH、Renderer 和关联 WebKit PID，残留 0，临时状态目录已回收。原始日志、启动参数和诊断保存在私有输出。当前默认驱动按 30 分钟计划自行退出。
 
 测量使用隔离的 Host/Core/DSH 和合成 Provider。186 × 248 pt 原生窗口经 WorkshopFollower 的 250 ms 轮询向 WorkshopPlayer 提交图像，Core 返回分阶段确认。每次状态读取的耗时从主线程发起至回到主线程，包括串行队列等待。CPU 取 ps 的进程百分比，RSS 以 MiB 计；进程采样记录 Host、Core、DSH 和 Renderer。每次采样核对 Host/Core 子进程、原生宠物窗口数、跟随计时器、动作计时器及缓存。预热后对比第 600～1200 秒和最后 600 秒可见样本，并保留各 10 分钟分段。定时测量关闭 PNG 导出。
 

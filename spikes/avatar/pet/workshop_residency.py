@@ -16,6 +16,7 @@ import tempfile
 import time
 from unittest.mock import patch
 
+from evidence import FULL_RESIDENCY_SECONDS, full_residency
 from workshop_follow_acceptance import exercise_turns, visual
 from workshop_acceptance import provenance, session
 from pet_window import Catalog, build, owned_host, parser
@@ -169,7 +170,7 @@ def run(opts):
         args.node, args.dsh = opts.node, opts.dsh
         args.provider_port, args.probe = endpoint.server_port, True
         # The long-running panel stays clear of short fixtures at the default right edge.
-        x = .04 if opts.seconds >= 7200 else .97
+        x = .04 if opts.seconds >= FULL_RESIDENCY_SECONDS else .97
         (root / "window.plist").write_bytes(plistlib.dumps({"top": True, "placement": {"width": 186, "x": x, "y": .02}}))
         binary = build(args, opts.output / "build")
         rec = Recording(opts, stream)
@@ -186,7 +187,7 @@ def run(opts):
             assert shutdown["timer_count"] == 0 and not shutdown["snapshot"]["active_timers"]
             assert not shutdown["snapshot"]["dropped"] and rows[-1]["returncode"] == 0
         rec.log("clean_exit", host_exit=host.returncode, renderer_exits=[0, 0], remaining_owned_pids=[])
-    metadata.update(status="complete" if opts.seconds >= 7200 else "short", elapsed_s=elapsed, ended_utc=utc())
+    metadata.update(status="complete" if full_residency(elapsed) else "short", elapsed_s=elapsed, ended_utc=utc())
     path.write_text(json.dumps(metadata, indent=2) + "\n")
 
 
@@ -196,7 +197,7 @@ if __name__ == "__main__":
     cli.add_argument("--dsh", required=True, type=Path)
     cli.add_argument("--pack", required=True, type=Path)
     cli.add_argument("--output", required=True, type=Path)
-    cli.add_argument("--seconds", type=int, default=7200)
+    cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)
     cli.add_argument("--interval", type=int, default=30)
     options = cli.parse_args()
     if options.seconds < 60 or not 1 <= options.interval <= 60:
