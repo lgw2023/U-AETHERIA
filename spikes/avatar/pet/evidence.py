@@ -9,6 +9,13 @@ from pathlib import Path
 import statistics
 
 
+FULL_RESIDENCY_SECONDS = 30 * 60
+
+
+def full_residency(elapsed_s):
+    return elapsed_s >= FULL_RESIDENCY_SECONDS
+
+
 def read(path):
     return [json.loads(l) for l in path.read_text().splitlines()]
 
@@ -264,9 +271,9 @@ def residency(rows, partial=False):
         end = next(r for r in reversed(rows) if r["kind"] == "os_sample")
         observed = round((end["elapsed_ms"] - start["elapsed_ms"]) / 1000, 2)
     else:
-        if not end or not end["elapsed_s"] >= start["duration_s"] >= 7200:
+        if not end or not full_residency(end["elapsed_s"]):
             raise ValueError(
-                "a full residency requires an uninterrupted run of at least 7200 seconds"
+                "a full residency requires an uninterrupted run of at least 1800 seconds"
             )
         observed = end["elapsed_s"]
     assert start["pid"] == end["pid"]

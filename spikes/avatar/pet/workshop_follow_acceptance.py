@@ -5,6 +5,7 @@ import asyncio
 from contextlib import ExitStack
 from functools import partial
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import plistlib
@@ -15,7 +16,7 @@ import tempfile
 import zlib
 from unittest.mock import patch
 
-from workshop_acceptance import EXPRESSIONS, session
+from workshop_acceptance import EXPRESSIONS, provenance, session
 from assets import Catalog
 from pet_window import build, owned_host, parser
 from portraits import read_portrait
@@ -44,8 +45,63 @@ def visual(probe, operation, semantic, terminal="completed", after=0):
     return r, ack
 
 
+def exercise_turns(pet, endpoint, submit, core, a, b, colors=None):
+    idle = pet.window()["image_digest"]
+    first = endpoint.hold("first")
+    second = endpoint.hold("second", before_text=True)
+    third = endpoint.hold("third", before_text=True)
+    speaking = endpoint.hold("third")
+    submit("first")
+    smile, _ = visual(pet, "first", "speaking")
+    submit("second")
+    calm, _ = visual(pet, "second", "attentive")
+    first.set()
+    work, _ = visual(pet, "second", "thinking", "visual_committed")
+    submit("third")
+    visual(pet, "second", "thinking", "interrupted")
+    visual(pet, "third", "attentive")
+    second.set()
+    visual(pet, "third", "thinking", "visual_committed")
+    serious, ack = visual(pet, "third", "thinking")
+    assert serious["player"]["selection"] == "认真"
+    phases = [row["stages"][-1] for row in pet.runtime.recent() if row["kind"] == "workshop_ack"
+              and row["command_id"] == ack["command_id"]]
+    assert list(dict.fromkeys(phases)) == ["accepted", "started", "visual_committed", "completed"], phases
+    digests = [idle, smile["digest"], calm["digest"], work["digest"], serious["digest"]]
+    assert len(set(digests)) == 5
+    if colors is not None:
+        expected = [(200, 200, 240), colors[0], colors[1], (48, 200, 64), colors[6]]
+        assert digests == [sha256(bytes((*rgb, 255)) * 1024).hexdigest() for rgb in expected]
+    assert ack["character_id"] == a["character_id"] and ack["conversation_id"] == a["conversation_id"]
+    submit("isolated", b)
+    after = pet.runtime.sequence
+    pet.window("reduce", "reduce")
+    reduced, _ = visual(pet, "third", "thinking", after=after)
+    assert reduced["digest"] == serious["digest"] and not reduced["player"]["playing"]
+    third.set()
+    speaking_row, _ = visual(pet, "third", "speaking")
+    assert speaking_row["digest"] == smile["digest"]
+    pet.select("惊讶", False)
+    manual = pet.window()["image_digest"]
+    speaking.set()
+    asyncio.run(state(core, a, "third", "completed"))
+    assert pet.window()["image_digest"] == manual
+    pet.window("still", "still")
+    pet.runtime.actions.append("workshop_resume")
+    assert pet.window()["image_digest"] == manual
+    after = pet.runtime.sequence
+    pet.window("still", "still")
+    restored, _ = visual(pet, "third", "idle", after=after)
+    assert restored["digest"] == idle
+    assert not any(r.get("operation") == "isolated" for r in pet.runtime.recent())
+    return idle, serious, manual, ack
+
+
 def run(options, root):
     root.mkdir(mode=0o700, exist_ok=True)
+    meta = provenance()
+    meta["material"] = "audited" if options.pack else "synthetic"
+    (root / "provenance.json").write_text(json.dumps(meta, indent=2))
     args = parser().parse_args(["--state", str(root), "--start-host", "dsh", "--core-state", str(root / "core")])
     args.probe = True
     args.node, args.dsh = options.node, options.dsh
@@ -77,54 +133,8 @@ def run(options, root):
             asyncio.run(send(core, scope, op, op))
 
         with session(args, binary, catalog, root / "follow.jsonl") as pet:
-            idle = pet.window()["image_digest"]
-            first = endpoint.hold("first")
-            second = endpoint.hold("second", before_text=True)
-            third = endpoint.hold("third", before_text=True)
-            speaking = endpoint.hold("third")
-            submit("first")
-            smile, _ = visual(pet, "first", "speaking")
-            submit("second")
-            calm, _ = visual(pet, "second", "attentive")
-            first.set()
-            work, _ = visual(pet, "second", "thinking", "visual_committed")
-            submit("third")
-            visual(pet, "second", "thinking", "interrupted")
-            visual(pet, "third", "attentive")
-            second.set()
-            visual(pet, "third", "thinking", "visual_committed")
-            serious, ack = visual(pet, "third", "thinking")
-            assert serious["player"]["selection"] == "认真"
-            phases = [row["stages"][-1] for row in pet.runtime.recent() if row["kind"] == "workshop_ack"
-                      and row["command_id"] == ack["command_id"]]
-            assert list(dict.fromkeys(phases)) == ["accepted", "started", "visual_committed", "completed"], phases
-            digests = [idle, smile["digest"], calm["digest"], work["digest"], serious["digest"]]
-            assert len(set(digests)) == 5
-            if not options.pack:
-                expected = [(200, 200, 240), colors[0], colors[1], (48, 200, 64), colors[6]]
-                assert digests == [sha256(bytes((*rgb, 255)) * 1024).hexdigest() for rgb in expected]
-            assert ack["character_id"] == args.character and ack["conversation_id"] == args.conversation
-            submit("isolated", b)
-            after = pet.runtime.sequence
-            pet.window("reduce", "reduce")
-            reduced, _ = visual(pet, "third", "thinking", after=after)
-            assert reduced["digest"] == serious["digest"] and not reduced["player"]["playing"]
-            third.set()
-            speaking_row, _ = visual(pet, "third", "speaking")
-            assert speaking_row["digest"] == smile["digest"]
-            pet.select("惊讶", False)
-            manual = pet.window()["image_digest"]
-            speaking.set()
-            asyncio.run(state(core, a, "third", "completed"))
-            assert pet.window()["image_digest"] == manual
-            pet.window("still", "still")
-            pet.runtime.actions.append("workshop_resume")
-            assert pet.window()["image_digest"] == manual
-            after = pet.runtime.sequence
-            pet.window("still", "still")
-            restored, _ = visual(pet, "third", "idle", after=after)
-            assert restored["digest"] == idle
-            assert not any(r.get("operation") == "isolated" for r in pet.runtime.recent())
+            idle, serious, manual, ack = exercise_turns(
+                pet, endpoint, submit, core, a, b, None if options.pack else colors)
             after = pet.runtime.sequence
             pet.window("hide", "hide")
             pet.window("restore", "restored")

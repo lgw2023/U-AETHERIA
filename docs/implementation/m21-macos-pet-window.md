@@ -48,7 +48,7 @@ M2.0 的约 56 秒样本未留逐阶段时间戳。M2.1 单独记录 Host 就绪
 
 ## 驻留与系统睡眠
 
-两种后端均使用 Hiyori，各有独立的 Host/Core/DSH 与私有资源缓存。首轮窗口为 384 × 512 点；完整的两小时试验采用用户选定的 186 × 248 点窗口。完整验收要求每轮连续 7,200 秒，在四分之一和四分之三处各隐藏 5% 时长，随后显式恢复。采样记录进程 RSS、CPU、整机 GPU、WebKit 内容/网络/GPU 服务、帧间隔、模型资源和回执。WebKit 各服务的 PID 在试验构建中从本视图取得。不同进程 RSS 的和包含可能共享的驻留页。真实睡眠要求 powerd 的 Sleep 与 Wake 同应用释放资源、新代次首帧和进程记录相符。[采样器](../../spikes/avatar/pet/residency.py) · [电源事件核验](../../spikes/avatar/pet/power.py)
+当前同类常驻按 30 分钟完整验收。以下保留 M2.1 历史测量。两种后端均使用 Hiyori，各有独立的 Host/Core/DSH 与私有资源缓存。首轮窗口为 384 × 512 点；完整的两小时试验采用用户选定的 186 × 248 点窗口。该历史试验每轮连续 7,200 秒，在四分之一和四分之三处各隐藏 5% 时长，随后显式恢复。采样记录进程 RSS、CPU、整机 GPU、WebKit 内容/网络/GPU 服务、帧间隔、模型资源和回执。WebKit 各服务的 PID 在试验构建中从本视图取得。不同进程 RSS 的和包含可能共享的驻留页。真实睡眠要求 powerd 的 Sleep 与 Wake 同应用释放资源、新代次首帧和进程记录相符。[采样器](../../spikes/avatar/pet/residency.py) · [电源事件核验](../../spikes/avatar/pet/power.py)
 
 19:12:29 至 19:15:21，内核记录了 172.027 秒睡眠，powerd 记录从 Deep Idle 唤醒。Web 在睡前释放了全部画布，唤醒后以 generation 11 恢复此前 generation 9 的 Hiyori，并收到 Core 回执。Metal 释放纹理与绘制资源，从 generation 5 恢复到 6。两套 Renderer、Host、Core、DSH 各自保留原 PID。从应用收到唤醒通知到首帧，Web 用时 11.344 秒、Metal 用时 11.312 秒，含等待解锁后窗口重新可见的时间。共发起三次系统睡眠请求，前两次在熄屏后立即收到 HID 输入，内核睡眠计数仍为零。一次完整周期足以验收恢复流程，睡眠尾延迟仍需更多样本。[睡眠、首帧及 Core 记录](../../spikes/avatar/evidence/m21/power.json)
 

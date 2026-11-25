@@ -14,5 +14,6 @@
 #ifdef PET_INSTRUMENTATION
 // Bounded, in-memory native assignment events. Reading drains the buffer.
 - (NSDictionary *)drainTrace;
+- (NSUInteger)traceSequence;
 #endif
 @end
