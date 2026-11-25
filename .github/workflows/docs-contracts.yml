@@ -141,5 +141,7 @@ jobs:
         run: python -B -m unittest discover -s m0/tests -v
       - name: Check perception lifecycle acceptance criteria with synthetic IPC
         run: python -B -m unittest discover -s spikes/perception -v
+      - name: Check one-shot synthetic vision revocation
+        run: python -B spikes/screen-understanding/vision_lifecycle_probe.py
       - name: Run DSH reconciliation index fixtures
         run: node --test m0/tests/test_reconciliation.mjs

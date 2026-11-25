@@ -126,13 +126,15 @@ MOD-13、MOD-16、MOD-18 的本机窗口、独立表现进程和 Core 回执已�
 | Contract | Current state | Freeze blocker |
 |---|---|---|
 | PER-002 product scope | Design baseline merged / In Review | Founder 批准目标模式、单帧范围、外发/保存用途 |
-| ScreenCaptureKit | Proposed / Inconclusive；本机验证自有合成窗单帧 | picker 选择/取消及最终身份 TCC、目标 OS 和显示器像素排除 |
+| ScreenCaptureKit | Proposed / Inconclusive；本机验证自有合成窗单帧 | 已取得真实取消/选择回调。本机签名 TCC 授予、撤权和重启验证归属 Host。纯内存 RGBA 与 hold 门槛回归通过。首次跨应用单帧和获准的 Helper 单帧复测均未通过严格像素校验。复测尺寸一致，64,000 个位置全部偏差至少 17，来源未明。显示器模式关闭 |
 | Permission taxonomy | Proposed | OD-007 / OD-027 的用途、recipient、TTL 与撤权语义 |
-| Vision Provider | Unconfigured；锁定 DSH mock 验证了附件持久化与不同路由的图像行为 | OD-031：独立易失路由和真实 endpoint、model、region、terms |
-| Capture IPC / Event | Candidate only；合成 XPC/FD/短期句柄已实测 | OD-023 / OD-024：schema、身份、payload transport、幂等和取消 |
+| Vision Provider | Unconfigured；纯本机合成 PNG mock 已有清理回执。DSH 图像路径产生持久附件 | OD-031：独立易失路由和真实 endpoint、model、region、terms |
+| Capture IPC / Event | Candidate only；签名 XPC 双向要求和合成短期句柄已实测 | OD-023 / OD-024：schema、身份、payload transport、幂等和取消 |
+| Capture lifecycle | Inconclusive。真实睡眠、切换及签名 Host/Helper 强杀已有内置 PNG 缓冲证据 | 实际截帧在采集中、已验证并持有时、回写前的跨事件清理与迟到回调 |
+| Production Core cleanup | Inconclusive，待集成 | 实际 Core 强杀、重启后验证旧 generation、句柄与 FD 的失效 |
 | Screen capture DB | Draft SQL only | v7→v8 迁移、backfill、rollback、artifact cleanup 与备份验证 |
 | Implementation | Not started | 上述 Approved / Validated / Frozen 门禁完成前不得宣称实现 |
 
 PR merge 或 CI 通过不代表 M2.3 已批准、验证、冻结或实现。
 
-[Spike A–D 分项证据](m23-screen-understanding-spike-2026-11-24.md) 及剩余技术门槛。
+[Spike A–D 分项证据](m23-screen-understanding-spike-2026-11-24.md) 与 [Issue #40 第二轮](m23-screen-understanding-spike-2-2026-11-24.md)。

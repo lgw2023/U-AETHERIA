@@ -1,0 +1,747 @@
+{
+  "issue": 40,
+  "baseline": "1dd01dfbc7b5b2185fd7b31609d450b4edf419b4",
+  "recorded_at": "2026-11-24T16:14:48+08:00",
+  "environment": {
+    "macos": "26.5.1",
+    "macos_build": "25F80",
+    "xcode": [
+      "Xcode 26.6",
+      "Build version 17F113"
+    ],
+    "macos_sdk": "26.5",
+    "arch": "arm64",
+    "ordinary_accounts_found_at_initial_probe": 1,
+    "isolated_gui_session_available_at_initial_probe": false
+  },
+  "signatures": {
+    "host": {
+      "bundle_id": "org.uaetheria.spike.picker-host",
+      "team_id": "962554J6D3",
+      "cdhash": "eada49ee9b0d5d7c4630831ef04763bf65c8541c",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-host\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "eada49ee9b0d5d7c4630831ef04763bf65c8541c"
+      }
+    },
+    "helper": {
+      "bundle_id": "org.uaetheria.spike.picker-host.capture",
+      "team_id": "962554J6D3",
+      "cdhash": "6cd482852133c35217f240f80fd85dda81f0f01a",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-host.capture\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "6cd482852133c35217f240f80fd85dda81f0f01a"
+      }
+    },
+    "blue_green": {
+      "bundle_id": "org.uaetheria.spike.picker-blue-green",
+      "team_id": "962554J6D3",
+      "cdhash": "218764866fc7895354f8ec643ce2d8ac98745ba3",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-blue-green\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "218764866fc7895354f8ec643ce2d8ac98745ba3"
+      }
+    },
+    "red_decoy": {
+      "bundle_id": "org.uaetheria.spike.picker-red",
+      "team_id": "962554J6D3",
+      "cdhash": "6e459b8eb0cba8aab075fc2e0bd97cd251971597",
+      "authority": "Apple Development",
+      "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-red\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+      "entitlements": {
+        "com.apple.security.app-sandbox": true
+      },
+      "rebuild": {
+        "same_designated_requirement": true,
+        "cdhash": "6e459b8eb0cba8aab075fc2e0bd97cd251971597"
+      }
+    }
+  },
+  "xpc": {
+    "launch_services_open_exit": 0,
+    "positive_capture_build": [
+      {
+        "bundle_id": "org.uaetheria.spike.picker-host",
+        "filter_secure_coding": true,
+        "pid": 35373,
+        "ppid": 1,
+        "unix_time": 1795507951.118161
+      },
+      {
+        "event": "mock_host",
+        "result": {
+          "attachments_created": 0,
+          "bytes": 74,
+          "network_requests": 0,
+          "outcome": "mock_processed",
+          "receiver_copy_released": true,
+          "sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b"
+        },
+        "unix_time": 1795507951.277042
+      },
+      {
+        "attachments_created": 0,
+        "bundle_id": "org.uaetheria.spike.picker-host.capture",
+        "bytes": 74,
+        "client_pid": 35373,
+        "filter_secure_coding": true,
+        "network_requests": 0,
+        "outcome": "mock_processed",
+        "pid": 35392,
+        "ppid": 1,
+        "receiver_copy_released": true,
+        "sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b",
+        "unix_time": 1795507951.278572
+      }
+    ],
+    "negative_identity_only_build": {
+      "wrong_service": {
+        "open_exit": 0,
+        "events": [
+          {
+            "bundle_id": "org.uaetheria.spike.picker-host",
+            "filter_secure_coding": true,
+            "pid": 34829,
+            "ppid": 1,
+            "unix_time": 1795507850.739407
+          },
+          {
+            "error": "peer_code_signing_requirement",
+            "outcome": "xpc_reply_error",
+            "unix_time": 1795507850.8333821,
+            "wrong_client": false,
+            "wrong_service": true
+          }
+        ],
+        "os": {
+          "local_time": "2026-11-24 16:10:50.836",
+          "process": "PickerHost",
+          "pid": 34829,
+          "subsystem": "com.apple.xpc",
+          "result": "Received message forbidden due to code signing requirement"
+        }
+      },
+      "wrong_client": {
+        "open_exit": 0,
+        "events": [
+          {
+            "bundle_id": "org.uaetheria.spike.picker-host.wrong",
+            "filter_secure_coding": true,
+            "pid": 34830,
+            "ppid": 1,
+            "unix_time": 1795507851.380758
+          },
+          {
+            "error": "connection_interrupted",
+            "outcome": "xpc_reply_error",
+            "unix_time": 1795507851.4588919,
+            "wrong_client": true,
+            "wrong_service": false
+          }
+        ],
+        "os": {
+          "local_time": "2026-11-24 16:10:51.462",
+          "process": "CaptureHelper",
+          "pid": 34835,
+          "subsystem": "com.apple.xpc",
+          "result": "Received message forbidden due to code signing requirement"
+        },
+        "signature": {
+          "bundle_id": "org.uaetheria.spike.picker-host.wrong",
+          "team_id": "962554J6D3",
+          "cdhash": "558adb8bc2925597be73774c36ce64d8ce80da83",
+          "authority": "Apple Development",
+          "designated_requirement_redacted": "identifier \"org.uaetheria.spike.picker-host.wrong\" and anchor apple generic and certificate leaf[subject.CN] = \"Apple Development: [redacted]\" and certificate 1[field.1.2.840.113635.100.6.2.1] /* exists */",
+          "entitlements": {
+            "com.apple.security.app-sandbox": true
+          }
+        }
+      }
+    },
+    "cleanup": {
+      "ps_exit": 1,
+      "observed_fixture_pids": [
+        35373,
+        35392,
+        34829,
+        34830,
+        34832,
+        34835
+      ],
+      "still_running": []
+    }
+  },
+  "picker_window_capture": {
+    "status": "Inconclusive",
+    "did_cancel_for": {
+      "time": "2026-11-24T17:30:35.772634+08:00",
+      "route": "embedded_helper",
+      "interaction": "operator pressed Escape in system Picker",
+      "launch_services_open_exit": 0,
+      "events": [
+        {
+          "bundle_id": "org.uaetheria.spike.picker-host",
+          "filter_secure_coding": true,
+          "pid": 49893,
+          "ppid": 1,
+          "unix_time": 1795512627.351448
+        },
+        {
+          "event": "preflight",
+          "screen_recording": false,
+          "unix_time": 1795512627.4261189
+        },
+        {
+          "event": "fixture_identity",
+          "fixture_launch_matches": true,
+          "matches": 0,
+          "unix_time": 1795512627.443324,
+          "window_record_count": 0,
+          "window_record_matches": false
+        },
+        {
+          "display_enabled": false,
+          "event": "picker_presented",
+          "excluded_bundle_count": 2,
+          "unix_time": 1795512627.446336
+        },
+        {
+          "event": "didCancelFor",
+          "nil_stream": 1,
+          "unix_time": 1795512635.772634
+        },
+        {
+          "artifacts": 0,
+          "capture_calls": 0,
+          "generation_active": false,
+          "held_frame_released": false,
+          "held_frames_remaining": 0,
+          "image_fds_created": 0,
+          "image_files_created": 0,
+          "observer_bound": false,
+          "outcome": "picker_cancelled",
+          "picker_active": false,
+          "unix_time": 1795512635.773557
+        }
+      ],
+      "temporary_cancel_runner_unloaded": true
+    },
+    "did_update_with": {
+      "time": "2026-11-24T17:42:40.482676+08:00",
+      "route": "embedded_helper",
+      "interaction": "operator selected the blue-green synthetic window in the system Picker",
+      "event": {
+        "display_count": 0,
+        "event": "didUpdateWith",
+        "filter_style": 1,
+        "nil_stream": 1,
+        "target_matches": true,
+        "window_count": 1,
+        "unix_time": 1795513360.482676
+      },
+      "terminal_outcome": "fixture_closed_or_changed",
+      "capture_calls": 0,
+      "cause_confirmed_in_followup": "Quartz expected CGWindowID values in the CFArray, not NSNumber objects."
+    },
+    "callback_filter": {
+      "scope": "single_window",
+      "display_count": 0,
+      "target_matches": true
+    },
+    "capture_image_calls_this_run": 1,
+    "actual_rgba_sha256": null,
+    "expected_synthetic_pixels": {
+      "width": 320,
+      "height": 200,
+      "blue": 32000,
+      "green": 32000,
+      "other": 0,
+      "sha256": "c5af899c1ceced31f81690c048c1313350f264c03d7a6dd9a75f25c1bd049067"
+    },
+    "display_capture_enabled": false,
+    "fixture_setup": {
+      "initial_frontmost_session_cancel_attempt": {
+        "time": "2026-11-24T17:16:37.817641+08:00",
+        "host_outcome": "fixture_identity_unavailable",
+        "helper_outcome": "fixture_identity_unavailable",
+        "picker_presented": false,
+        "capture_calls": 0
+      },
+      "dynamic_fixture_guest_diagnostic": {
+        "host_status": 100001,
+        "helper_status": 100001,
+        "reported_meaning": "UNIX Operation not permitted"
+      },
+      "static_fixture_code_diagnostic_in_sandbox": {
+        "host_status": -67028,
+        "helper_status": -67028,
+        "reported_meaning": "bundle format unrecognized, invalid, or unsuitable"
+      },
+      "launcher_verified_bundle_and_background_lookup": {
+        "time": "2026-11-24T17:24:49.842605+08:00",
+        "strict_fixture_signature_checks_exit": 0,
+        "host_launch_identity_matches": true,
+        "helper_launch_identity_matches": true,
+        "host_exact_window_records_off_console": 0,
+        "helper_exact_window_records_off_console": 0,
+        "capture_available_off_console": false
+      },
+      "corrected_exact_window_lookup": {
+        "time": "2026-11-24T17:44:16.492831+08:00",
+        "host": {
+          "pid": 53688,
+          "window_record_count": 1,
+          "matches": true
+        },
+        "helper": {
+          "pid": 53709,
+          "window_record_count": 1,
+          "matches": true
+        },
+        "helper_red_window_with_blue_pid": {
+          "pid": 53732,
+          "window_record_count": 1,
+          "matches": false
+        },
+        "signed_build": {
+          "host_cdhash": "f808a0573a0aa4de3a40e8fa2ccc1571fa943d0e",
+          "helper_cdhash": "01b35b1c3365f0f44f4085dcd22db76383d2dae7",
+          "same_designated_requirements_as_denial_build": true
+        }
+      }
+    },
+    "single_frame": {
+      "recorded_at": "2026-11-24T17:46:15+08:00",
+      "route": "embedded_helper",
+      "expected_window_id": 42284,
+      "expected_fixture_pid": 51521,
+      "callback": {
+        "display_count": 0,
+        "event": "didUpdateWith",
+        "filter_style": 1,
+        "nil_stream": 1,
+        "target_matches": true,
+        "unix_time": 1795513575.711299,
+        "window_count": 1
+      },
+      "capture_called": {
+        "capture_calls": 1,
+        "event": "captureImage_called",
+        "unix_time": 1795513575.7196841
+      },
+      "terminal": {
+        "artifacts": 0,
+        "blue_pixels": 3200,
+        "capture_calls": 1,
+        "generation_active": false,
+        "green_pixels": 6890,
+        "height": 200,
+        "held_frame_released": false,
+        "held_frames_remaining": 0,
+        "image_fds_created": 0,
+        "image_files_created": 0,
+        "matches_fixture": 0,
+        "misplaced_pixels": 53910,
+        "observer_bound": false,
+        "other_pixels": 53910,
+        "outcome": "unexpected_pixels",
+        "picker_active": false,
+        "rgba_buffer_released": true,
+        "unix_time": 1795513575.885433,
+        "width": 320
+      },
+      "image_hash_emitted": false,
+      "disposition": "discarded after failed fixture comparison"
+    }
+  },
+  "tcc": {
+    "status": "Inconclusive",
+    "preflight": {
+      "host": false,
+      "helper": false
+    },
+    "permission_prompt_opened": true,
+    "responsible_identity": "org.uaetheria.spike.picker-host",
+    "user_denial": {
+      "recorded_at": "2026-11-24T17:36:20+08:00",
+      "requesting_bundle": "org.uaetheria.spike.picker-host.capture",
+      "requesting_pid": 51109,
+      "responsible_bundle": "org.uaetheria.spike.picker-host",
+      "responsible_pid": 51108,
+      "tcc_subject": "org.uaetheria.spike.picker-host",
+      "operator_action": "reported clicking Deny on the system prompt",
+      "platform_receipt": {
+        "outcome": "request_not_granted",
+        "screen_recording": false,
+        "request_returned": false,
+        "unix_time": 1795512980.356639
+      },
+      "tcc_request_record": {
+        "message_id": "51109.2",
+        "service": "kTCCServiceScreenCapture",
+        "preflight": false,
+        "raw_auth_value": 0,
+        "raw_auth_reason": 5,
+        "timing": "Synchronous result of launching the request. Operator separately reported declining the prompt."
+      },
+      "tested_build": {
+        "host_cdhash": "1bb36b20493014b73bd39455c24c4557374bd685",
+        "helper_cdhash": "63cec0c4248a69fb5f7cbb8bbdfba102f9928185",
+        "same_designated_requirements_as_cancel_build": true
+      }
+    },
+    "grant": {
+      "recorded_at": "2026-11-24T17:42:21+08:00",
+      "scope": "isolated GUI test user, ScreenCapture settings",
+      "tcc_service": "kTCCServiceScreenCapture",
+      "host_preflight": {
+        "pid": 53071,
+        "screen_recording": true,
+        "msg_id": "53071.2",
+        "auth_value": 2
+      },
+      "helper_preflight": {
+        "pid": 53080,
+        "screen_recording": true,
+        "msg_id": "53080.1",
+        "auth_value": 2,
+        "requesting_bundle": "org.uaetheria.spike.picker-host.capture",
+        "tcc_subject": "org.uaetheria.spike.picker-host",
+        "responsible_bundle": "org.uaetheria.spike.picker-host",
+        "responsible_pid": 53078
+      }
+    },
+    "restart": {
+      "new_host_pid": 53071,
+      "new_helper_pid": 53080,
+      "both_preflights_authorized": true,
+      "prior_denied_host_pid": 51108,
+      "prior_denied_helper_pid": 51109
+    },
+    "revocation": {
+      "recorded_at": "2026-11-24T17:46:31+08:00",
+      "operator_action": "disabled the test app setting in the isolated user session",
+      "last_granted_preflight": {
+        "host_pid": 54440,
+        "helper_pid": 54448
+      },
+      "post_revoke_host": {
+        "pid": 54474,
+        "screen_recording": false,
+        "msg_id": "54474.2",
+        "auth_value": 0
+      },
+      "post_revoke_helper": {
+        "pid": 54483,
+        "screen_recording": false,
+        "msg_id": "54483.1",
+        "auth_value": 0,
+        "responsible_host_pid": 54481,
+        "tcc_subject": "org.uaetheria.spike.picker-host"
+      },
+      "old_and_probe_processes_remaining": []
+    },
+    "isolated_gui_preflight": {
+      "recorded_at": "2026-11-24T16:48:44+08:00",
+      "launch": "LaunchServices from an active dedicated standard-user Aqua session",
+      "os_service": "kTCCServiceScreenCapture",
+      "scope": "preflight_only",
+      "runs": [
+        {
+          "requesting_bundle": "org.uaetheria.spike.picker-host",
+          "requesting_pid": 40834,
+          "process_ppid": 1,
+          "tcc_message_id": "40834.2",
+          "tcc_subject": "org.uaetheria.spike.picker-host",
+          "tcc_responsible_bundle": null,
+          "tcc_raw_auth_value": 1,
+          "tcc_raw_auth_reason": 5,
+          "screen_recording": false,
+          "preflight_observed_unix_time": 1795510123.857724
+        },
+        {
+          "requesting_bundle": "org.uaetheria.spike.picker-host.capture",
+          "requesting_pid": 40848,
+          "process_ppid": 1,
+          "tcc_message_id": "40848.1",
+          "tcc_subject": "org.uaetheria.spike.picker-host",
+          "tcc_responsible_bundle": "org.uaetheria.spike.picker-host",
+          "tcc_responsible_pid": 40847,
+          "tcc_raw_auth_value": 1,
+          "tcc_raw_auth_reason": 5,
+          "screen_recording": false,
+          "preflight_observed_unix_time": 1795510124.613356
+        }
+      ]
+    }
+  },
+  "real_lifecycle": {
+    "status": "Inconclusive",
+    "sleep_capture_in_progress": null,
+    "sleep_with_held_frame": null,
+    "fast_user_switch": {
+      "host_pid": 64806,
+      "helper_pid": 64817,
+      "helper_bundle": "org.uaetheria.spike.picker-host.capture",
+      "held_at": "2026-11-24T19:02:53.164972+08:00",
+      "held_frames_before": 1,
+      "terminal_unix_time": 1795518212.196034,
+      "terminal": {
+        "outcome": "session_inactive",
+        "held_frame_released": true,
+        "held_frames_remaining": 0,
+        "capture_calls": 0,
+        "artifacts": 0,
+        "image_fds_created": 0,
+        "image_files_created": 0,
+        "generation_active": false,
+        "observer_bound": false,
+        "picker_active": false,
+        "synthetic_buffer": true
+      },
+      "operator_action": "returned from the test desktop to the primary account",
+      "before_switch": "new Host and Helper processes in the test session after wake"
+    },
+    "signed_helper_core_host_sigkill": {
+      "buffer": "built-in synthetic PNG",
+      "helper_killed": {
+        "host_pid": 66034,
+        "helper_pid": 66040,
+        "synthetic_frame_held_unix_time": 1795518356.971137,
+        "signal": "SIGKILL",
+        "signal_exit": 0,
+        "launch_services_open_exit": 0,
+        "host_receipt": "xpc_reply_error",
+        "host_error": "connection_interrupted",
+        "receipt_unix_time": 1795518357.9347138,
+        "host_remaining": false,
+        "helper_remaining": false
+      },
+      "host_killed": {
+        "host_pid": 66073,
+        "helper_pid": 66074,
+        "synthetic_frame_held_unix_time": 1795518358.244936,
+        "signal": "SIGKILL",
+        "signal_exit": 0,
+        "launch_services_open_exit": 0,
+        "helper_cleanup_log": {
+          "time": "2026-11-24T19:05:59.046+08:00",
+          "outcome": "connection_invalidated",
+          "frame_released": true
+        },
+        "host_remaining": false,
+        "helper_remaining": false
+      },
+      "production_core": null
+    },
+    "sleep_with_synthetic_buffer": {
+      "host_pid": 64273,
+      "helper_pid": 64332,
+      "helper_bundle": "org.uaetheria.spike.picker-host.capture",
+      "held_at": "2026-11-24T19:01:36.569386+08:00",
+      "held_frames_before": 1,
+      "terminal_unix_time": 1795518114.9916859,
+      "terminal": {
+        "outcome": "will_sleep",
+        "held_frame_released": true,
+        "held_frames_remaining": 0,
+        "capture_calls": 0,
+        "artifacts": 0,
+        "image_fds_created": 0,
+        "image_files_created": 0,
+        "generation_active": false,
+        "observer_bound": false,
+        "picker_active": false,
+        "synthetic_buffer": true
+      },
+      "power_log": {
+        "entering_sleep": "2026-11-24T19:02:10+08:00",
+        "wake_from_deep_idle": "2026-11-24T19:02:50+08:00",
+        "reported_sleep_seconds": 40
+      }
+    },
+    "signed_builds": {
+      "same_designated_requirements_as_single_frame_build": true,
+      "sleep_switch_host_cdhash": "dc03d251c273a1478d442afe4b15947a31cd77aa",
+      "sleep_switch_helper_cdhash": "82dc52efe84093dd9f2ac213981adf9f39a62905",
+      "crash_host_cdhash": "360ce8f979ac106632798f3e39d1dbef251ef9a5",
+      "crash_helper_cdhash": "1b78d6674234ded532a135e640b5117d60d782c1"
+    },
+    "cleanup": {
+      "remaining_probe_and_fixture_pids": [],
+      "image_files_found_in_synthetic_lifecycle_and_crash_output_dirs": 0,
+      "temporary_launch_jobs_unloaded": true
+    }
+  },
+  "synthetic_lifecycle": {
+    "fixture_bytes": 74,
+    "fixture_sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b",
+    "trials": [
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": null,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer"
+        ],
+        "processed": false,
+        "revoke_at": "before_transfer",
+        "transferred": false
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer",
+          "in_transfer"
+        ],
+        "processed": false,
+        "revoke_at": "in_transfer",
+        "transferred": true
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer",
+          "in_transfer",
+          "after_processing"
+        ],
+        "processed": true,
+        "revoke_at": "after_processing",
+        "transferred": true
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": null,
+        "events": [
+          "before_transfer",
+          "in_transfer",
+          "after_processing",
+          "before_writeback"
+        ],
+        "processed": true,
+        "revoke_at": "before_writeback",
+        "transferred": true
+      },
+      {
+        "cleanup": {
+          "old_handle_rejected": true,
+          "outstanding_handles": 0,
+          "receiver_zeroed": true,
+          "source_zeroed": true
+        },
+        "delivered": {
+          "sha256": "4633b7e35eb23a70a9b87323fb8a2d5339d4f80b3d31465537004b5e7895d24b"
+        },
+        "events": [
+          "before_transfer",
+          "in_transfer",
+          "after_processing",
+          "before_writeback"
+        ],
+        "processed": true,
+        "revoke_at": null,
+        "transferred": true
+      }
+    ]
+  },
+  "synthetic_fd_transport": {
+    "cleanup": {
+      "cancel": true,
+      "core_restart": true,
+      "directory_entries_after_cleanup": 0,
+      "expiry": true,
+      "host_restart": true,
+      "retained_fd_survives_original_close": true,
+      "revocation": true,
+      "scope_and_replay": true,
+      "sigkill_exit": -9,
+      "sleep": true,
+      "user_switch": true
+    },
+    "frame_limit_bytes": 131072,
+    "process_peak_rss_bytes": 35258368,
+    "samples": [
+      {
+        "fd": {
+          "latency_ms": 47.275292,
+          "metadata_bytes": 6,
+          "receiver_rss_bytes": 22921216,
+          "sha256": "dd3156932e42f28aca3fa67f01855e23be0cab7bf6bedcc965c3806fa8c10635"
+        },
+        "height": 360,
+        "host_handle_metadata_bytes": 32,
+        "in_process_handle_and_hash_ms": 0.417458,
+        "rgba_bytes": 921600,
+        "width": 640
+      },
+      {
+        "fd": {
+          "latency_ms": 35.653417,
+          "metadata_bytes": 7,
+          "receiver_rss_bytes": 25657344,
+          "sha256": "3b378d10c92d5467fb778459d783dbbda9027b242e27f4c04c767787ef56ffd2"
+        },
+        "height": 720,
+        "host_handle_metadata_bytes": 32,
+        "in_process_handle_and_hash_ms": 1.359959,
+        "rgba_bytes": 3686400,
+        "width": 1280
+      }
+    ]
+  },
+  "local_command_exit_codes": {
+    "apple_development_capture_build": 0,
+    "apple_development_capture_rebuild": 0,
+    "apple_development_identity_only_build": 0,
+    "macos_avatar_pet_build_and_verify": 0,
+    "vision_lifecycle_probe": 0,
+    "transport_probe": 0,
+    "m0_python": 0,
+    "perception_python": 0,
+    "reconciliation_node": 0,
+    "reference_core_python": 0,
+    "dsh_existing_regression_python": 0,
+    "openapi_lint": 0,
+    "protocol_contracts": 0,
+    "sqlite_contracts": 0,
+    "avatar_guard_python_node_cpp": 0,
+    "apple_development_sleep_switch_build": 0,
+    "apple_development_crash_build": 0
+  }
+}

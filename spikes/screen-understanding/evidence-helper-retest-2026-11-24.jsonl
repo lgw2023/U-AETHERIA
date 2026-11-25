@@ -1,0 +1,24 @@
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71156,"ppid":1,"unix_time":1795520907.5744419,"phase":"host-before"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"outcome":"preflight","pid":71156,"ppid":1,"screen_recording":false,"unix_time":1795520907.578994,"phase":"host-before"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71166,"ppid":1,"unix_time":1795520907.7678099,"phase":"helper-before"}
+{"bundle_id":"org.uaetheria.spike.picker-host.capture","filter_secure_coding":true,"outcome":"preflight","pid":71169,"ppid":1,"screen_recording":false,"unix_time":1795520907.8734488,"phase":"helper-before"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71619,"ppid":1,"unix_time":1795520969.653208,"phase":"host-granted"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"outcome":"preflight","pid":71619,"ppid":1,"screen_recording":true,"unix_time":1795520969.6587591,"phase":"host-granted"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71629,"ppid":1,"unix_time":1795520969.8726258,"phase":"helper-granted"}
+{"bundle_id":"org.uaetheria.spike.picker-host.capture","filter_secure_coding":true,"outcome":"preflight","pid":71630,"ppid":1,"screen_recording":true,"unix_time":1795520969.923867,"phase":"helper-granted"}
+{"pid":71646,"window_id":43346,"bounds_points":[0,0,320,200],"backing_scale":1,"backing_size_pixels":[320,200],"phase":"fixtures"}
+{"pid":71659,"window_id":43351,"bounds_points":[0,0,320,200],"backing_scale":1,"backing_size_pixels":[320,200],"phase":"fixtures"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71682,"ppid":1,"unix_time":1795520976.085798,"phase":"target"}
+{"bundle_id":"org.uaetheria.spike.picker-host.capture","event":"fixture_identity","filter_secure_coding":true,"fixture_launch_matches":true,"matches":true,"pid":71685,"ppid":1,"unix_time":1795520976.139746,"window_record_count":1,"window_record_matches":true,"phase":"target"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71707,"ppid":1,"unix_time":1795520976.3436708,"phase":"select"}
+{"event":"preflight","screen_recording":true,"unix_time":1795520976.382576,"phase":"select"}
+{"event":"fixture_identity","fixture_launch_matches":true,"matches":true,"unix_time":1795520976.3930931,"window_record_count":1,"window_record_matches":true,"phase":"select"}
+{"display_enabled":false,"event":"picker_presented","excluded_bundle_count":2,"unix_time":1795520976.3973908,"phase":"select"}
+{"display_count":0,"event":"didUpdateWith","filter_style":1,"nil_stream":1,"target_matches":true,"unix_time":1795520980.0945148,"window_count":1,"phase":"select"}
+{"capture_calls":1,"capture_resolution":0,"content_rect_points":[100,890,320,200],"content_size_pixels":[320,200],"destination_rect_pixels":[0,0,0,0],"event":"captureImage_called","point_pixel_scale":1,"preserves_aspect_ratio":true,"requested_size_pixels":[320,200],"scales_to_fit":false,"should_be_opaque":false,"unix_time":1795520980.7608399,"phase":"select"}
+{"alpha_pixels":{"opaque":64000,"partial":0,"zero":0},"artifacts":0,"blue_pixels":0,"capture_calls":1,"decoy_red_pixels":0,"frame_source":"captured_unvalidated","generation_active":false,"green_pixels":0,"height":200,"held_frame_released":false,"held_frames_remaining":0,"image_fds_created":0,"image_files_created":0,"matches_fixture":false,"misplaced_pixels":64000,"observer_bound":false,"opaque_rgb_max_delta":{"0":0,"1_4":0,"5_16":0,"17_255":64000},"other_pixels":64000,"outcome":"unexpected_pixels","picker_active":false,"rgba_buffer_released":true,"rgba_format":"sRGB_RGBA8_premultiplied_last_32Big","source_alpha_info":2,"source_bitmap_info":8194,"source_bits_per_component":8,"source_bits_per_pixel":32,"source_bytes_per_row":1280,"source_color_model":1,"source_color_space":"other","unix_time":1795520980.7935262,"width":320,"phase":"select"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71760,"ppid":1,"unix_time":1795520994.803184,"phase":"host-after"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"outcome":"preflight","pid":71760,"ppid":1,"screen_recording":true,"unix_time":1795520994.8084311,"phase":"host-after"}
+{"bundle_id":"org.uaetheria.spike.picker-host","filter_secure_coding":true,"pid":71770,"ppid":1,"unix_time":1795520994.969171,"phase":"helper-after"}
+{"bundle_id":"org.uaetheria.spike.picker-host.capture","filter_secure_coding":true,"outcome":"preflight","pid":71771,"ppid":1,"screen_recording":true,"unix_time":1795520995.0105581,"phase":"helper-after"}
+{"phase":"system-revocation","source":"com.apple.TCC","timestamp":"2026-11-24 19:51:47.999553+0800","service":"kTCCServiceScreenCapture","bundle_id":"org.uaetheria.spike.picker-host","event":"Update Access Record","state":"Denied (System Set)"}
