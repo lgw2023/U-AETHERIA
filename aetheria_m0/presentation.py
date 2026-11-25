@@ -1,10 +1,11 @@
 """Read-only local semantic intent. Media and cognitive content stay inside their owning domains."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 import time
 
 from .history import snapshot_live
-from .identity import LEGACY
+from .identity import LEGACY, Scope, now_ms
 from .store import Rejected
 
 
@@ -52,3 +53,119 @@ def intent(store, scope, row, generation, outfit, recipient, streaming, core_epo
         "required_capabilities": ["portrait"],
         "playback_id": None,
     }
+
+
+# Private M0 read model for the resident native surface. Core restart discards deliveries.
+WORKSHOP_METHODS = frozenset({"workshop_state", "workshop_receipt", "workshop_retire"})
+COMMITTED = ["accepted", "started", "visual_committed", "completed"]
+VISUAL = COMMITTED[:-1]
+INTERRUPTED = [*VISUAL, "interrupted"]
+RECEIPTS = (COMMITTED[:1], COMMITTED[:2], VISUAL, COMMITTED, INTERRUPTED,
+            ["accepted", "failed"], ["accepted", "started", "failed"], [*VISUAL, "failed"])
+
+
+@dataclass
+class Delivery:
+    keys: dict
+    expires_at: int
+    ack: dict | None = None
+
+    def receive(self, scope, generation, request):
+        if now_ms() >= self.expires_at or any(request.get(k) != v for k, v in self.keys.items()):
+            raise Rejected("stale_presentation")
+        stages = request.get("stages")
+        if stages not in RECEIPTS:
+            raise Rejected("invalid_request")
+        if self.ack:
+            prior = self.ack["stages"]
+            if stages == prior:
+                return self.ack
+            if stages[:len(prior)] != prior:
+                raise Rejected("id_conflict")
+        self.ack = dict(**self.keys, **scope._asdict(), generation=generation, stages=stages,
+                        received_at_ms=now_ms())
+        return self.ack
+
+
+@dataclass
+class Surface:
+    generation: int
+    scope: Scope
+    current: Delivery | None = None
+    previous: Delivery | None = None
+    retired: bool = False
+
+    def issue(self, keys, expires_at):
+        if not self.current or self.current.keys != keys:
+            self.previous = self.current
+            self.current = Delivery(keys, expires_at)
+        self.current.expires_at = expires_at
+
+    def receive(self, keys, request):
+        delivery = self.current
+        if request.get("stages") == INTERRUPTED:
+            # A newer submission may already be visible to Core. Only interruption
+            # of an actually committed clip can still settle the superseded delivery.
+            if self.previous and self.previous.keys["command_id"] == request.get("command_id"):
+                delivery = self.previous
+            if not delivery or not delivery.ack or delivery.ack["stages"] not in (VISUAL, INTERRUPTED):
+                raise Rejected("stale_presentation")
+        elif not delivery or delivery.keys != keys:
+            raise Rejected("stale_presentation")
+        return delivery.receive(self.scope, self.generation, request)
+
+
+class WorkshopPresentations:
+    def __init__(self):
+        self.surfaces = {}
+
+    def command(self, core, scope, request):
+        surface = request.get("surface_id")
+        generation = request.get("generation")
+        method = request["method"]
+        if (not isinstance(surface, str) or len(surface) != 64 or not surface.isascii()
+                or not surface.isalnum() or type(generation) is not int or not 0 < generation < 2**53
+                or scope == LEGACY):
+            raise Rejected("invalid_request")
+        slot = self.surfaces.get(surface)
+        if not slot or generation > slot.generation:
+            if method == "workshop_receipt":
+                raise Rejected("stale_presentation")
+            if not slot and len(self.surfaces) >= 128:
+                raise Rejected("queue_full")
+            slot = self.surfaces[surface] = Surface(generation, scope)
+        if generation != slot.generation or scope != slot.scope:
+            raise Rejected("stale_presentation")
+        if method == "workshop_retire":
+            slot.retired = True
+            slot.current = slot.previous = None
+            return {"retired": True}
+        if slot.retired:
+            raise Rejected("stale_presentation")
+        if not core.store.conversations.active(scope):
+            raise Rejected("scope_inactive")
+
+        # A late assistant/tool result from an older turn cannot move the binding backwards.
+        latest = core.store.db.execute("""
+            SELECT e.operation, d.version, c.permission_version FROM experience_sources e
+            JOIN conversation_history h ON h.seq=e.history_seq
+            JOIN conversations d ON d.id=e.conversation_id
+            JOIN characters c ON c.id=e.character_id
+            WHERE e.owner_id=? AND e.character_id=? AND e.conversation_id=? AND h.kind='user'
+            ORDER BY e.history_seq DESC LIMIT 1
+        """, scope).fetchone()
+        if not latest:
+            if method == "workshop_receipt":
+                raise Rejected("stale_presentation")
+            return {"semantic_state": "idle"}
+        op, conversation_version, permission_version = latest
+        item = intent(core.store, scope, core.store.get(op), generation, "DeepSeek", core.recipient,
+                      any(d["id"] == op for d in core.deltas), core.generation)
+        identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
+        command = sha256(identity.encode()).hexdigest()
+        keys = dict(command_id=command, core_epoch=core.generation, turn_id=item["turn_id"], operation=op)
+        if method == "workshop_receipt":
+            return slot.receive(keys, request)
+        slot.issue(keys, item["expires_at"])
+        return {**keys, **scope._asdict(), "generation": generation,
+                "semantic_state": item["semantic_state"], "expires_at": item["expires_at"]}

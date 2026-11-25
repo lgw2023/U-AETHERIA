@@ -1,6 +1,6 @@
 #import "../apple/Surface.h"
 #include "Geometry.hpp"
-#import "WorkshopPlayer.h"
+#import "WorkshopFollower.h"
 #import <Carbon/Carbon.h>
 #import <CoreGraphics/CoreGraphics.h>
 #ifdef PET_INSTRUMENTATION
@@ -74,6 +74,9 @@ static NSString *json(id value) {
     NSView *_portrait;
     BOOL _hasPortrait;
     WorkshopPlayer *_workshop;
+    WorkshopFollower *_follower;
+    NSTimer *_followTimer;
+    BOOL _manualWorkshop;
     NSStatusItem *_tray;
     NSMenu *_menu;
     Surface *_surface;
@@ -151,7 +154,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         view.frame = stage.bounds;
         view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         _portrait = view;
-        if ([config[@"workshop"] count])
+        if ([config[@"workshop"] count] || [config[@"workshop_link"] boolValue])
             _workshop = [[WorkshopPlayer alloc] initWithView:view options:config[@"workshop"]];
         [stage addSubview:view];
     } else {
@@ -166,6 +169,20 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             [label.centerXAnchor constraintEqualToAnchor:stage.centerXAnchor],
             [label.centerYAnchor constraintEqualToAnchor:stage.centerYAnchor]
         ]];
+    }
+    if ([config[@"workshop_link"] boolValue]) {
+        NSDictionary *manual = _preferences[@"workshop_manual"];
+        if ([manual[@"character"] isEqual:config[@"character_id"]] &&
+            [manual[@"conversation"] isEqual:config[@"conversation_id"]]) {
+            _manualWorkshop = YES;
+            // A held expression can be reconstructed; a prior one-shot must not replay.
+            [_workshop select:manual[@"selection"] motionAllowed:NO];
+        }
+        _follower = [[WorkshopFollower alloc] initWithPlayer:_workshop];
+        _followTimer = [NSTimer timerWithTimeInterval:.25 repeats:YES block:^(NSTimer *timer) {
+            [weak pollWorkshop];
+        }];
+        [NSRunLoop.mainRunLoop addTimer:_followTimer forMode:NSRunLoopCommonModes];
     }
     [self installMenus];
     [_panel orderFrontRegardless];
@@ -253,6 +270,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     ];
     if ([config[@"perception_preview"] boolValue])
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
+    if (_follower && _manualWorkshop)
+        rows = [rows arrayByAddingObject:@[@"恢复自动表现", @"workshop_resume"]];
     for (NSArray *row in rows) {
         NSMenuItem *i = [menu addItemWithTitle:row[0] action:@selector(menuAction:) keyEquivalent:@""];
         i.target = self;
@@ -264,7 +283,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             i.enabled = NO;
         }
         if ((!_surface.web || ![config[@"model_order"] count]) && [@[ @"expressions", @"gaze" ] containsObject:row[1]])
-            i.enabled = NO;
+            i.enabled = _follower && [row[1] isEqual:@"expressions"];
         if ([row[1] isEqual:@"move"])
             i.enabled = NSScreen.screens.count > 1;
         if ([row[1] isEqual:@"gesture"])
@@ -362,6 +381,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"on_space" : @(_panel.onActiveSpace),
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
         @"workshop" : [_workshop state] ?: @{},
+        @"image_digest" : _follower && [config[@"probe"] boolValue] ? ([_workshop imageDigest] ?: @"") : @"",
         @"native_portrait" : @(_hasPortrait && !_portrait.hidden),
         @"asset" : _asset ?: @"loading",
         @"avatar" : _avatar ?: @"loading",
@@ -394,7 +414,16 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     return ![self flag:@"still"] && ![self flag:@"reduce"] &&
            !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
 }
+- (void)configureWorkshop {
+    [_follower configureVisible:[self canShow] automatic:(!_manualWorkshop && ![self flag:@"still"])
+                         motion:[self motionAllowed] expressions:[self flag:@"expressions"]];
+}
+- (void)pollWorkshop {
+    [self configureWorkshop];
+    [_follower poll];
+}
 - (void)applyPreferences {
+    [self configureWorkshop];
     if (![self motionAllowed])
         [_workshop cancelMotion];
     [_surface.metal setStill:[self flag:@"still"] || [self flag:@"reduce"] ||
@@ -418,9 +447,31 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self action:item.representedObject];
 }
 - (void)action:(NSString *)name {
+    if ([name isEqual:@"workshop_resume"]) {
+        [_preferences removeObjectForKey:@"workshop_manual"];
+        [self save];
+        _manualWorkshop = NO;
+        [self pollWorkshop];
+        return;
+    }
     if ([name hasPrefix:@"workshop/"]) {
-        if ([_workshop select:[name substringFromIndex:9] motionAllowed:([self canShow] && [self motionAllowed])])
+        BOOL wasManual = _manualWorkshop;
+        if (_follower) {
+            _manualWorkshop = YES;
+            [self configureWorkshop];
+        }
+        NSString *selection = [name substringFromIndex:9];
+        if ([_workshop select:selection motionAllowed:([self canShow] && [self motionAllowed])]) {
+            if (_follower) {
+                _preferences[@"workshop_manual"] = @{@"selection": selection, @"character": config[@"character_id"],
+                                                      @"conversation": config[@"conversation_id"]};
+                [self save];
+            }
             [self reportWindow:@"workshop_selected"];
+        } else {
+            _manualWorkshop = wasManual;
+            [self configureWorkshop];
+        }
         return;
     }
     if ([name isEqual:@"perception_settings"] || [name isEqual:@"perception_pause"]) {
@@ -558,6 +609,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            (_panel.occlusionState & NSWindowOcclusionStateVisible);
 }
 - (void)updateVisibility {
+    [self configureWorkshop];
     if (![self canShow])
         [_workshop cancelMotion];
     if (!_surface)
@@ -691,6 +743,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
     [_workshop cancelMotion];
+    [_followTimer invalidate];
+    [_follower configureVisible:NO automatic:NO motion:NO expressions:NO];
     [_timer invalidate];
     [_deadline invalidate];
     if (_hotkey)

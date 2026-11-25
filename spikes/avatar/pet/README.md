@@ -37,6 +37,15 @@ python3.12 -B spikes/avatar/pet_window.py
 
 ## 连接 Core
 
+默认 DeepSeek 原生窗口可直接跟随已有 Core 中的角色和会话。可从创建角色和会话的返回值取得两个 ID，在聊天端继续向该会话提交文字。
+
+```sh
+python3.12 -B spikes/avatar/pet_window.py --core-state "$CORE_STATE" \
+  --character "$CHARACTER" --conversation "$CONVERSATION"
+```
+
+手动选动作或表情后，菜单“恢复自动表现”切回当前语义。暂停动作期间恢复自动选择仍须先解除暂停。重开窗口可恢复同一绑定的手动静态选择，已结束的手动动作保留待机姿势。
+
 以下 Live2D 回归命令中的 MODEL 指向 Hiyori 样本。已有 Host 可通过 `--core-state` 连接。添加角色、会话及 operation 后读取真实回合的语义表现；关闭、最小化或隐藏桌宠均保留对话。独立启动的 Host 由其所有者管理。若用 `--start-host` 从本入口启动 Host，菜单“退出应用”会沿 Host 原有关闭路径收尾。Renderer 异常退出由 launcher 重新启动，同一私有状态目录只允许一个 launcher。
 
 ```sh
@@ -81,3 +90,15 @@ python3.12 -B spikes/avatar/pet/power.py "$OUT/metal.jsonl"
 Native 对照覆盖尺寸、位置、显示生命周期与驻留，完整动作仲裁取自 Web 主路径。公开测试使用合成输入。仅本机保存授权样本和运行库，许可范围继续沿用 [M2.0 清单](../../../docs/implementation/m20-live2d-renderer.md)。[M2.1 验收报告](../../../docs/implementation/m21-macos-pet-window.md)
 
 合并后的八形象原生回归、隔离状态和重复运行命令见 [Workshop macOS 回归](../../../docs/quality/avatar-workshop-macos-regression-2026-11-24.md)。私有包查看及发布范围见 [逐件素材审计](../../../docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.md)。
+
+### AVA-A1 原生联动验收
+
+在 macOS 登录会话和 Xcode 环境下，从仓库根目录运行。脚本会构建带测试探针的 AppKit 应用，启动独立 Host、Core、DSH 和可控的本地 Messages Provider。默认在内存中生成八列表情板和逐帧图像。额外传入 `--pack "$PACK"` 可使用已审计的真实 DeepSeek 素材，`--output /tmp/新的目录名` 可保留各次窗口运行的 JSONL。
+
+```sh
+npm ci --ignore-scripts --prefix m0/runtime
+python3.12 -B spikes/avatar/pet/workshop_follow_acceptance.py \
+  --dsh "$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+```
+
+`workshop_visual` 记录当前 NSImageView 图像的 32 × 32 sRGB RGBA 像素摘要，`workshop_ack` 记录 Core 返回的实际回执。用 command_id 和 stages 对齐两者，可核对动作首帧、中断、结束后的表情和回合完成时的待机。脚本还验证手动优先、停止、减少动态、隐藏及合成睡眠通知、故障重启、缺失素材和会话归档。

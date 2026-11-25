@@ -1,5 +1,8 @@
 #import "WorkshopPlayer.h"
 #import "../apple/Spike.h"
+#ifdef PET_INSTRUMENTATION
+#import <CommonCrypto/CommonDigest.h>
+#endif
 
 @implementation WorkshopPlayer {
     NSImageView *_view;
@@ -10,6 +13,7 @@
     NSArray<NSImage *> *_frames;
     NSArray<NSNumber *> *_durations;
     NSTimer *_timer;
+    void (^_clipEnded)(BOOL finished);
     NSString *_selection;
     NSUInteger _index;
 }
@@ -26,6 +30,8 @@
 }
 
 - (void)reset {
+    void (^ended)(BOOL) = _clipEnded;
+    _clipEnded = nil;
     [_timer invalidate];
     _timer = nil;
     _frames = nil;
@@ -33,6 +39,7 @@
     _index = 0;
     _selection = @"待机";
     _view.image = _idle;
+    if (ended) ended(NO);
 }
 
 - (void)cancelMotion {
@@ -42,6 +49,10 @@
 
 - (void)showFrame {
     _view.image = _frames[_index];
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue])
+        evidence(@{@"kind": @"workshop_frame", @"selection": _selection, @"frame": @(_index), @"ms": @(nowMs())});
+#endif
     NSTimeInterval seconds = _durations[_index].doubleValue / 1000.;
     if (!seconds)
         return;
@@ -50,9 +61,20 @@
         WorkshopPlayer *player = weak;
         if (!player || player->_timer != timer)
             return;
-        if (++player->_index == player->_frames.count)
+        if (++player->_index == player->_frames.count) {
+#ifdef PET_INSTRUMENTATION
+            NSString *clip = player->_selection;
+#endif
+            void (^ended)(BOOL) = player->_clipEnded;
+            player->_clipEnded = nil;
             [player reset];
-        else
+            if (ended) ended(YES);
+#ifdef PET_INSTRUMENTATION
+            if ([config[@"probe"] boolValue])
+                evidence(@{@"kind": @"workshop_clip_end", @"clip": clip, @"selection": player->_selection,
+                           @"ms": @(nowMs())});
+#endif
+        } else
             [player showFrame];
     }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
@@ -145,6 +167,67 @@
         return YES;
     }
     return NO;
+}
+
+- (void)presentState:(NSString *)state animateThinking:(BOOL)animate expressions:(BOOL)expressions
+             receipt:(void (^)(NSArray<NSString *> *))receipt {
+    receipt(@[@"accepted"]);
+    NSDictionary *poses = @{@"idle": @"待机", @"unavailable": @"待机", @"attentive": @"平静",
+                            @"thinking": @"认真", @"speaking": @"自然微笑"};
+    NSString *pose = poses[state];
+    if (pose && !expressions) pose = @"待机";
+    NSArray *started = @[@"accepted", @"started"];
+    NSArray *visible = [started arrayByAddingObject:@"visual_committed"];
+    NSArray *done = [visible arrayByAddingObject:@"completed"];
+    NSArray *failed = [started arrayByAddingObject:@"failed"];
+    receipt(started);
+    // Only a newly observed attentive -> thinking transition may start a clip.
+    if (animate && [state isEqual:@"thinking"] && [self select:@"工作" motionAllowed:YES]) {
+        [_view displayIfNeeded];
+        receipt(visible);
+        __weak WorkshopPlayer *weak = self;
+        _clipEnded = ^(BOOL finished) {
+            if (!finished) {
+                receipt([visible arrayByAddingObject:@"interrupted"]);
+                return;
+            }
+            WorkshopPlayer *player = weak;
+            if (!player) return;
+            BOOL restored = [player select:pose motionAllowed:NO];
+            [player->_view displayIfNeeded];
+            receipt(restored ? done : [visible arrayByAddingObject:@"failed"]);
+        };
+        return;
+    }
+    if (pose && [self select:pose motionAllowed:NO] && _view.image) {
+        [_view displayIfNeeded];
+        receipt(visible);
+        receipt(done);
+    } else {
+        [self reset];
+        receipt(failed);
+    }
+}
+
+- (NSString *)imageDigest {
+#ifdef PET_INSTRUMENTATION
+    CGImageRef image = [_view.image CGImageForProposedRect:NULL context:nil hints:nil];
+    if (!image) return nil;
+    unsigned char pixels[32 * 32 * 4] = {};
+    CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(pixels, 32, 32, 8, 128, space, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(space);
+    if (!ctx) return nil;
+    CGContextDrawImage(ctx, CGRectMake(0, 0, 32, 32), image);
+    CGContextRelease(ctx);
+    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(pixels, sizeof(pixels), digest);
+    NSMutableString *hex = [NSMutableString new];
+    for (unsigned char byte : digest) [hex appendFormat:@"%02x", byte];
+    return hex;
+#else
+    return nil;
+#endif
 }
 
 - (void)addMenusTo:(NSMenu *)menu target:(id)target action:(SEL)action motionAllowed:(BOOL)allowed {

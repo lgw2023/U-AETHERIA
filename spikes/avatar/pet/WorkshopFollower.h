@@ -1,0 +1,8 @@
+#import "WorkshopPlayer.h"
+
+// Main-thread state. Blocking private bridge calls run on the serial I/O queue.
+@interface WorkshopFollower : NSObject
+- (instancetype)initWithPlayer:(WorkshopPlayer *)player;
+- (void)configureVisible:(BOOL)visible automatic:(BOOL)automatic motion:(BOOL)motion expressions:(BOOL)expressions;
+- (void)poll;
+@end

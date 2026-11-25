@@ -90,31 +90,22 @@ def domain_state(core):
 
 def eating_timing(probe):
     """Measure the four native eating-frame boundaries against the audited GIF."""
-    started = time.monotonic()
+    after = probe.runtime.sequence
     probe.select("休闲", True)
+    # A 1 s control poll can skip both 360 ms frames. Use the player's monotonic
+    # timestamps after NSImageView assignment and natural clip completion.
+    end = probe.wait(lambda r: r["kind"] == "workshop_clip_end" and r["clip"] == "休闲", after)
+    frames = [r for r in probe.runtime.recent(after) if r["kind"] == "workshop_frame" and r["selection"] == "休闲"]
+    assert [r["frame"] for r in frames] == [0, 1, 2, 3], frames
+    start = frames[0]["ms"]
+    boundaries = [r["ms"] - start for r in frames]
+    for actual, expected in zip(boundaries[1:], (370, 730, 1090), strict=True):
+        assert abs(actual - expected) <= 220, (expected, actual)
+    assert end["selection"] == "待机"
+    assert abs(end["ms"] - frames[-1]["ms"] - 3420) <= 350
+    assert abs(end["ms"] - start - 4510) <= 350
+    print("DeepSeek eating frame boundaries (ms):", boundaries, "end:", end["ms"] - start, flush=True)
 
-    def wait_for_state(selection, frame, playing, timeout):
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            row = probe.window()
-            state = row["workshop"]
-            if (state["selection"], state["frame"], state["playing"]) == (selection, frame, playing):
-                return time.monotonic() - started
-            time.sleep(0.025)
-        raise AssertionError(f"Expected workshop state {(selection, frame, playing)}, got {probe.window()['workshop']}")
-
-    # Frame boundaries are 370 ms, 730 ms and 1090 ms from clip start.
-    for frame, expected in ((1, 0.370), (2, 0.730), (3, 1.090)):
-        elapsed = wait_for_state("休闲", frame, True, 1.5)
-        assert abs(elapsed - expected) <= 0.220, (frame, expected, elapsed)
-
-    # The final eating pose is intentionally held for 3420 ms.
-    time.sleep(2.0)
-    held = probe.window()["workshop"]
-    assert held == {"selection": "休闲", "frame": 3, "playing": True}, held
-
-    elapsed = wait_for_state("待机", 0, False, 2.2)
-    assert abs(elapsed - 4.510) <= 0.350, (4.510, elapsed)
 
 def lifecycle(probe):
     probe.select("休闲", True)
