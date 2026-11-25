@@ -37,7 +37,7 @@ python3.12 -B spikes/avatar/pet_window.py
 
 拖动角色改变位置，右键打开操作菜单。在显式加载 Live2D 测试模型时，点击落在模型声明的命中区后，Coordinator 按当前偏好处理注视与资源声明的 Tap 动作。菜单里的“轻触角色”提供键盘及辅助功能入口。停止状态持续至用户恢复；系统减少动态和角色自己的减少动态偏好共同生效。通过“点击穿透”让整个窗口让出鼠标。可用菜单栏的“显示并恢复交互”或全局 ⌘⌥R 恢复，快捷键冲突时仍可从菜单栏或 Dock 唤回。桌宠为当前应用时也支持 ⌘R。
 
-“状态与设置”分别显示 Host、Core、Renderer、角色和资源状态。“聊天窗口”是显式外部窗口入口，可用 `--chat-app /path/to/Chat.app` 设置已安装客户端，调用只打开应用。窗口配置存放于本机私有目录 `~/Library/Application Support/U-AETHERIA/PetWindow`。需要隔离时传 `--state DIR`，目录由当前用户拥有、权限为 0700。偏好保存显示器 UUID、工作区相对位置、窗口宽度和显示控制。衣装沿用有版本和首帧约束的表现缓存。二者都由桌宠单独管理。
+“状态与设置”分别显示 Host、Core、Renderer、角色和资源状态。“快捷聊天…”打开桌宠自己的文字窗口。设置 `--chat-app /path/to/Chat.app` 后，菜单另有“打开外部聊天应用”。窗口配置存放于本机私有目录 `~/Library/Application Support/U-AETHERIA/PetWindow`。需要隔离时传 `--state DIR`，目录由当前用户拥有、权限为 0700。偏好保存显示器 UUID、工作区相对位置、窗口宽度和显示控制。衣装沿用有版本和首帧约束的表现缓存。二者都由桌宠单独管理。
 
 ## 原生工坊验收
 
@@ -58,14 +58,21 @@ bash spikes/avatar/tests/run_workshop_native.sh "$PRIVATE_OUTPUT"
 
 同一脚本加入 `macos-15` CI，当前执行状态见[2026-11-25 原生回归报告](../../../docs/quality/avatar-workshop-native-regression-2026-11-25.md)。合成图检查裁切与镜像的像素算法；目标 Mac 原画的表情、头饰、锚点和清晰度仍单独验收。本节回归不要求切换账户、修改系统权限或真实睡眠；下方 Live2D 多屏与系统睡眠专项不作为本节的前置条件。
 
-## 连接 Core
+## 从桌宠进入绑定会话
 
-默认 DeepSeek 原生窗口可直接跟随已有 Core 中的角色和会话。可从创建角色和会话的返回值取得两个 ID，在聊天端继续向该会话提交文字。
+已有本机 Host/Core、角色和 Provider 配置时，在仓库根目录启动桌宠。将 `CORE_STATE` 设为该 Host 的私有状态目录。
 
 ```sh
-python3.12 -B spikes/avatar/pet_window.py --core-state "$CORE_STATE" \
-  --character "$CHARACTER" --conversation "$CONVERSATION"
+python3.12 -B spikes/avatar/pet_window.py --core-state "$CORE_STATE"
 ```
+
+1. 右键桌宠或打开菜单栏鱼形图标，选“快捷聊天…”。再次选择会聚焦同一个窗口。
+2. 选择角色和“会话 N”，点“绑定”。要开始新对话，选好角色后点“新建会话”。上方标题显示实际绑定，下拉框用于挑选。M0 会话用本机编号显示。DeepSeek 是桌宠外观，回复沿用 Host 配置的 Provider。
+3. 输入文字，点“发送”。回车确认中文候选或换行。历史区先显示收到的增量，终态到达后展示 Core 已提交的消息。点“取消回复”可向 Core 请求取消正在生成的回合，窗口会分别显示请求结果和实际终态。
+4. 关闭聊天后，桌宠继续跟随绑定会话。再次打开会重新加载历史与正在生成的回复。桌宠重启后使用同一 `--state` 和 `--core-state` 即可恢复。菜单中的“暂停动作”只控制表现。
+5. 连接中断时，确认 Host 已启动，点“重新连接”。归档或失效时，重新选择角色和可用会话并绑定。提交失败时草稿保留在当前窗口，修正输入或恢复连接后再点“发送”。
+
+launcher 在私有 `--state/chat-binding.json` 中原子保存 Core 目录、角色和会话 ID。显式传入 `--character` 和 `--conversation` 可为该次启动指定绑定。UI 每次恢复都向 Core 校验。切换会话会退休旧原生代次，旧会话的生成可继续独立完成。原生播放器每 250 ms 采样 Core 选择的最新用户回合，短暂状态可能合并。缺少图像时仍可文字聊天。
 
 手动选动作或表情后，菜单“恢复自动表现”切回当前语义。暂停动作期间恢复自动选择仍须先解除暂停。重开窗口可恢复同一绑定的手动静态选择，已结束的手动动作保留待机姿势。
 
@@ -159,3 +166,25 @@ python3.12 -B spikes/avatar/pet/workshop_residency_report.py \
 驱动创建临时状态目录、合成 Provider、两个隔离角色和会话，启动真实 Host/Core/DSH 和绑定会话的原生窗口。计划在 25% 隐藏、30% 恢复、40% 重启 Core、60% 重启 Renderer、82% 再提交文字回合。`progress.jsonl` 每行带 UTC 与单调经过时间，记录计划阶段、PID、CPU/RSS、窗口、计时器、缓存与轮询计数。`first.jsonl` 和 `second.jsonl` 分属两次 Renderer 生命周期。样本间隔另计读取窗口和清空 trace 的控制通路耗时。
 
 自然结束后，驱动退出两个窗口、请求 Host 关闭、检查已采样的测试 PID 消失并回收临时状态。手动中断可对驱动使用 Ctrl-C，保留独立输出目录供排查。本机各类常驻的完整时长为 30 分钟。默认调度的自动报告要求 `summary.json` 为 `complete`、连续实测满 1800 秒（30 分钟）、`clean_exit` 及离线核验成功。短跑标记为 `short`，中断或失败保留 `partial`。执行记录见[AVA-A2 报告](../../../docs/quality/avatar-a2-native-acceptance.md)。
+
+## AVA-A3 快捷聊天验收
+
+需要当前登录的 macOS 会话、Xcode、Python 3.12、Node 和锁定版本 DSH。驱动创建自己的窗口、0700 状态目录、Host/Core 和 loopback Provider。合成表情板和工作帧在内存中生成。以下命令从仓库根目录执行，输出子目录须为新路径。
+
+```sh
+npm ci --ignore-scripts --prefix m0/runtime
+DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+A3_PRIVATE_OUTPUT="$(mktemp -d /tmp/a3-proof-XXXXXX)"
+python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py \
+  --dsh "$DSH" --output "$A3_PRIVATE_OUTPUT/short"
+python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py \
+  --dsh "$DSH" --output "$A3_PRIVATE_OUTPUT/full" --seconds 1800
+```
+
+短测通过真实菜单、选择框、NSTextView、发送和取消按钮驱动两个角色，校验两轮增量、权威历史、AppKit 赋图、Core 回执、切换与重启。测试对组合输入设置 marked text 并确认、插入换行、重复触发发送，也覆盖超长输入拒绝、私有 socket 短暂断连和归档恢复。常驻命令先执行相同闭环，再保持重启后的聊天和桌宠同时打开至少 1800 秒。
+
+- `chat.jsonl`、`relaunch.jsonl` 包含测试窗口读数。按 operation 对齐 `chat_probe` 与 `workshop_visual`，再按 command_id、generation、stages 对齐 `workshop_ack`。digest 取自原生 NSImageView。
+- `resources.jsonl` 记录常驻起止、单调时长、CPU、RSS、子进程、窗口与跟随计时器。测试退出后检查两次 Renderer 正常退出、计时器清理和已观测的 Host/Core/DSH/Renderer PID。
+- 脚本退出码 0 且 `summary.json` 的 `status` 为 `passed` 表示通过。完整模式还须有 `elapsed_s >= 1800`、资源样本和空的 `remaining_owned_pids`。原始日志只存本机。
+
+私有 M0 IPC 使用 `character_list`、`conversation_create`、`conversation_history`、`submit`、`events`、`cancel` 及既有三个 workshop 方法。新增只读 `conversation_list(character_id, after?)` 按当前 owner 和角色分页，及 `conversation_status(character_id, conversation_id)` 返回角色/会话状态、历史序号和该作用域的执行中或待处理回合。恢复已归档会话时显示重新选择入口。跨平台契约继续保持 Proposed。
