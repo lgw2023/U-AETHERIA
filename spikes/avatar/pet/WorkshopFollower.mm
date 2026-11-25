@@ -30,6 +30,7 @@
     BOOL enabled = visible && automatic;
     if (enabled == _enabled && motion == _motion && expressions == _expressions) return;
     if (_enabled) [self retire];
+    else if (enabled) [_player select:@"待机" motionAllowed:NO];
     _enabled = enabled;
     _motion = motion;
     _expressions = expressions;

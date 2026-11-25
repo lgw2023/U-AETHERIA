@@ -183,8 +183,15 @@ def run(options, root):
             assert fallback["digest"] == serious["digest"]
             assert not any(r.get("player", {}).get("playing") for r in pet.runtime.recent())
             asyncio.run(request(core, "conversation_archive", **a))
-            assert pet.window()["image_digest"] == idle
+            assert any(pet.window()["image_digest"] == idle for _ in range(4))
             second.set()
+            pet.select("惊讶", False)
+            pet.process.kill()
+            pet.process.wait(timeout=5)
+        with session(args, binary, catalog, root / "manual-hold.jsonl") as pet:
+            assert pet.window()["image_digest"] == manual
+            pet.runtime.actions.append("workshop_resume")
+            assert pet.window()["image_digest"] == idle
             pet.quit()
     print("Native follow acceptance passed", flush=True)
 
