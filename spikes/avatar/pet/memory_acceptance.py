@@ -283,7 +283,8 @@ def run(opts):
     with (tempfile.TemporaryDirectory(prefix="a5-", dir="/tmp") as tmp, ExitStack() as stack,
           (opts.output / "resources.jsonl").open("x") as stream):
         root = Path(tmp)
-        (root / "window.plist").write_bytes(plistlib.dumps({"top": True, "placement": {"width":186,"x":.04,"y":.02}}))
+        placement = {"width": 186, "x": .04 if opts.seconds else .97, "y": .02}
+        (root / "window.plist").write_bytes(plistlib.dumps({"top": True, "placement": placement}))
         args = parser().parse_args(["--state", tmp, "--core-state", str(root/"core"), "--start-host", "dsh"])
         endpoint = stack.enter_context(provider())
         args.probe, args.node, args.dsh, args.provider_port = True, shutil.which("node"), opts.dsh, endpoint.server_port
