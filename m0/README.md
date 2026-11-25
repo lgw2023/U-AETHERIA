@@ -100,6 +100,8 @@ aeth watch --character "$CHARACTER" --conversation "$CONVERSATION" demo-m1
 aeth conversation-history "$CHARACTER" "$CONVERSATION" --limit 10
 ```
 
+已配置 Host 可直接从桌宠按名称选择角色、绑定会话和发送文字。[快捷聊天](../spikes/avatar/pet/README.md#从桌宠进入绑定会话) · [私有 M0 查询](../docs/specifications/process-ipc.md#ava-a3-本机快捷聊天查询)
+
 历史可把返回的 `next_cursor` JSON 对象原样传给 `--cursor`。继续原对话使用 `conversation-resume CHARACTER CONVERSATION`。同对话可用 `submit --interrupt` 停止正在生成的回合并提交新输入，或用 `cancel --character … --conversation … OPERATION` 定向取消。角色编辑、归档、恢复使用查询得到的 `--expected-version`。复制只包含基础资料。
 
 M1.0 引入了角色作用域的 SQLite v3，当前运行时继续迁移至 v6。旧无角色数据保留为 `legacy/unassigned`，沿用无作用域查询并保持独立。

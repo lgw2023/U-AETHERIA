@@ -170,3 +170,14 @@ M2.2 Host 按授权启动 Native Helper，并为本机设置建立独立私有�
 | perception.vision.cancel | Core → VisionAdapter | 原 processing_id；取消能力与实际已发送状态分开回执 |
 
 状态事件只含 capture_id、状态、reason_code、generation 和时间；图像字节不进入 Event Bus 或普通 JSON IPC。图像传输不能 Base64 塞入现有 128 KiB NDJSON 帧；XPC、FD 或 Host 私有短期 artifact handle 待 Spike 比较。以上名称和字段是候选，完成 Command/Event Registry 与 schema 审查前不作为可调用协议。
+
+## AVA-A3 本机快捷聊天查询
+
+已配置的 Host 在私有 Unix socket 上向 Core 转发下列只读方法。角色列表沿用 `character_list`，显式新建会话沿用 `conversation_create`。
+
+| 方法 | 请求 | 返回与作用域 |
+| --- | --- | --- |
+| `conversation_list` | `character_id`，可选 `after` | 校验当前 owner 的角色，每页最多 16 项。每项含 `conversation_id`、本机显示编号 `number` 和 `state`。`next_cursor` 为空表示结束。 |
+| `conversation_status` | `character_id`、`conversation_id` | 两者须属于同一 owner 和角色。返回会话与角色状态、`history_seq` 及 `current`。有在途回合时返回其 operation 和状态，其次为最早排队项，空闲时为 null。查询归档会话保留其归档状态。 |
+
+窗口以历史水位和 `conversation_history` 游标补读提交记录。生成期间按作用域和 operation 调用 `events`，Core epoch 变化后重新取增量。发送使用 `submit` 的 operation 幂等语义，取消使用 `cancel` 并核对终态。桌宠通过 `workshop_state` 接收 Core 单独选出的最新用户回合，经 `workshop_receipt` 回执，切换或停用时调用 `workshop_retire`。这些方法用于本机 M0，跨平台契约继续按 Proposed 评审。[桌宠复现入口](../../spikes/avatar/pet/README.md#ava-a3-快捷聊天验收)

@@ -72,7 +72,7 @@ python3.12 -B spikes/avatar/pet_window.py --core-state "$CORE_STATE"
 4. 关闭聊天后，桌宠继续跟随绑定会话。再次打开会重新加载历史与正在生成的回复。桌宠重启后使用同一 `--state` 和 `--core-state` 即可恢复。菜单中的“暂停动作”只控制表现。
 5. 连接中断时，确认 Host 已启动，点“重新连接”。归档或失效时，重新选择角色和可用会话并绑定。提交失败时草稿保留在当前窗口，修正输入或恢复连接后再点“发送”。
 
-launcher 在私有 `--state/chat-binding.json` 中原子保存 Core 目录、角色和会话 ID。显式传入 `--character` 和 `--conversation` 可为该次启动指定绑定。UI 每次恢复都向 Core 校验。切换会话会退休旧原生代次，旧会话的生成可继续独立完成。原生播放器每 250 ms 采样 Core 选择的最新用户回合，短暂状态可能合并。缺少图像时仍可文字聊天。
+launcher 在`--state` 指定的私有目录下的 `chat-binding.json` 中原子保存 Core 目录、角色和会话 ID。显式传入 `--character` 和 `--conversation` 可为该次启动指定绑定。UI 每次恢复都向 Core 校验。切换会话会退休旧原生代次，旧会话的生成可继续独立完成。原生播放器每 250 ms 采样 Core 选择的最新用户回合，短暂状态可能合并。缺少图像时仍可文字聊天。
 
 手动选动作或表情后，菜单“恢复自动表现”切回当前语义。暂停动作期间恢复自动选择仍须先解除暂停。重开窗口可恢复同一绑定的手动静态选择，已结束的手动动作保留待机姿势。
 
@@ -220,3 +220,5 @@ python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py \
 - 脚本退出码 0 且 `summary.json` 的 `status` 为 `passed` 表示通过。完整模式还须有 `elapsed_s >= 1800`、资源样本和空的 `remaining_owned_pids`。原始日志只存本机。
 
 私有 M0 IPC 使用 `character_list`、`conversation_create`、`conversation_history`、`submit`、`events`、`cancel` 及既有三个 workshop 方法。新增只读 `conversation_list(character_id, after?)` 按当前 owner 和角色分页，及 `conversation_status(character_id, conversation_id)` 返回角色/会话状态、历史序号和该作用域的执行中或待处理回合。恢复已归档会话时显示重新选择入口。跨平台契约继续保持 Proposed。
+
+本机控速短测、连续 1802.919 秒常驻及退出清理见 [AVA-A3 验收报告](../../../docs/quality/avatar-a3-quick-chat-acceptance.md)。
