@@ -85,7 +85,7 @@
 | 栖光女性辅助角色（P1） | 两张用户提供的正式女性 PNG 已指定 | 女性母版、正式八表情、正侧背、匹配半身与建模均未完成 |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
-下一步先用 [workshop_visual.py](../../spikes/avatar/pet/workshop_visual.py)生成固定原图的离屏原生审阅图，再用 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)执行独立工坊驻留。审阅图的 1×/2× 表示离屏原生渲染密度，实际屏幕 backing scale 另行检查。本轮 CI 计划执行 120 秒合成素材驻留；两小时原画驻留仍待使用真实精选包以 `--seconds 7200` 执行。
+下一步先用 [workshop_visual.py](../../spikes/avatar/pet/workshop_visual.py)生成固定原图的离屏原生审阅图，再用 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)执行独立工坊驻留。审阅图的 1×/2× 表示离屏原生渲染密度，实际屏幕 backing scale 另行检查。本轮 CI 已完成 121.97 秒合成素材驻留，12 类场景共 31 次，另通过 8 组原生视图检查和 164 张审阅图生成；两小时原画驻留仍待使用真实精选包以 `--seconds 7200` 执行。
 
 命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，新增结果归[本轮外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。发现具体视觉缺口后按原素材最小修正；合成回归通过不代替原画视觉判断或数小时驻留结论。
 
