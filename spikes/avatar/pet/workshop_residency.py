@@ -273,6 +273,48 @@ def verify_static(snapshot, selection, image_key):
             "native_held_ms": snapshot["captured_at_ms"] - events[0]["at_ms"]}
 
 
+def window_status(row):
+    fields = ("event", "native_portrait", "visible", "occluded", "workshop",
+              "motion_allowed", "system_reduce_motion", "user_reduce_motion", "paused")
+    return {key: row[key] for key in fields if key in row}
+
+
+def verify_preflight(window, menu, options):
+    """Reject unavailable motions explicitly instead of waiting for a selection event."""
+    groups = {"角色动作": ["待机", *(clip["name"] for clip in options["clips"])],
+              "角色表情": ["待机", *EXPRESSIONS]}
+    unavailable = {group: [name for name in names if menu.get(group, {}).get(name) is not True]
+                   for group, names in groups.items()}
+    unavailable = {group: names for group, names in unavailable.items() if names}
+    if unavailable or window.get("motion_allowed") is False:
+        detail = {"unavailable": unavailable, "window": window_status(window)}
+        raise RuntimeError("workshop motion preflight failed: " + json.dumps(detail, ensure_ascii=False))
+
+
+@contextmanager
+def failure_diagnostics(probe, summary):
+    """On failure, observe the owned window without retrying the failed scenario."""
+    try:
+        yield
+    except BaseException:
+        diagnostics = summary["failure_diagnostics"] = {}
+        for action, kind in (("inspect", "window"), ("inspect_workshop_trace", "workshop_trace")):
+            if probe.process.poll() is not None:
+                diagnostics["renderer_exit_code"] = probe.process.returncode
+                break
+            after = probe.runtime.sequence
+            probe.runtime.actions.append(action)
+            try:
+                row = probe.wait(lambda row, expected=kind: row.get("kind") == expected and (
+                    expected != "window" or row.get("event") == "inspect"), after, timeout=3)
+                diagnostics[kind] = window_status(row) if kind == "window" else row["snapshot"]
+            except Exception as exc:
+                diagnostics["unanswered_probe"] = action
+                diagnostics["error"] = {"type": type(exc).__name__, "message": str(exc)}
+                break
+        raise
+
+
 def _warm(probe, options, ledger):
     for expression in EXPRESSIONS:
         probe.select(expression, False)
@@ -361,13 +403,16 @@ def exercise(options, media, seconds, output, summary):
             try:
                 with patch("run.read_portrait", return_value=media["portrait"]), patch(
                     "run.read_workshop", return_value=(options, {k: v for k, v in media.items() if k != "portrait"})
-                ), session(args, binary, catalog, output / "native.jsonl") as probe:
+                ), session(args, binary, catalog, output / "native.jsonl") as probe, failure_diagnostics(probe, summary):
                     process = probe.process
                     initial = probe.window()
                     if not initial["native_portrait"] or not initial["visible"]:
                         raise ValueError("the DeepSeek native portrait is not visible")
                     if (initial["width"], initial["height"]) != (186, 248):
                         raise ValueError("the native panel did not retain the expected logical size")
+                    menu = probe.menu()
+                    summary["preflight"] = {"window": window_status(initial), "menu": menu}
+                    verify_preflight(initial, menu, options)
                     ledger = TraceLedger()
                     summary["warmup"] = _warm(probe, options, ledger)
                     origin = time.monotonic()

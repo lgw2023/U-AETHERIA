@@ -378,6 +378,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"on_space" : @(_panel.onActiveSpace),
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
         @"workshop" : [_workshop state] ?: @{},
+#ifdef PET_INSTRUMENTATION
+        @"motion_allowed" : @([self motionAllowed]),
+        @"system_reduce_motion" : @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
+        @"user_reduce_motion" : @([self flag:@"reduce"]),
+        @"paused" : @([self flag:@"still"]),
+#endif
         @"image_digest" : _follower && [config[@"probe"] boolValue] ? ([_workshop imageDigest] ?: @"") : @"",
         @"native_portrait" : @(_hasPortrait && !_portrait.hidden),
         @"asset" : _asset ?: @"loading",

@@ -1,14 +1,17 @@
 from copy import deepcopy
+from collections import deque
 from io import StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from pet.workshop_residency import (
     Journal, ResourceTrend, TraceLedger, parse_process_sample, parser, sample_process,
     saved_summary, source_provenance, verify_clip, verify_completion, verify_static,
+    EXPRESSIONS, failure_diagnostics, verify_preflight,
 )
 
 
@@ -72,6 +75,53 @@ class ProcessResources(unittest.TestCase):
 
 
 class NativeResidencyEvidence(unittest.TestCase):
+    def test_preflight_exposes_motion_policy_instead_of_silent_selection_timeout(self):
+        window = {"native_portrait": True, "visible": True, "occluded": False,
+                  "motion_allowed": True, "system_reduce_motion": False,
+                  "user_reduce_motion": False, "paused": False}
+        options = {"clips": [{"name": "向下行走"}]}
+        menu = {"角色动作": {"待机": True, "向下行走": True},
+                "角色表情": dict.fromkeys(["待机", *EXPRESSIONS], True)}
+        verify_preflight(window, menu, options)
+        reduced = {**window, "motion_allowed": False, "system_reduce_motion": True}
+        disabled = {**menu, "角色动作": {"待机": True, "向下行走": False}}
+        with self.assertRaisesRegex(RuntimeError, '"system_reduce_motion": true'):
+            verify_preflight(reduced, disabled, options)
+        with self.assertRaisesRegex(RuntimeError, "向下行走"):
+            verify_preflight(window, {**menu, "角色动作": {}}, options)
+
+    def test_failure_diagnostics_observe_window_and_trace_without_retrying_motion(self):
+        runtime = SimpleNamespace(sequence=10, actions=deque())
+        process = SimpleNamespace(poll=lambda: None, returncode=None)
+        state = {"kind": "window", "event": "inspect", "motion_allowed": False,
+                 "system_reduce_motion": True}
+        trace = {"kind": "workshop_trace", "snapshot": snapshot([])}
+        probe = SimpleNamespace(runtime=runtime, process=process,
+                                wait=Mock(side_effect=[state, trace]))
+        summary = {}
+        with self.assertRaisesRegex(ValueError, "original failure"):
+            with failure_diagnostics(probe, summary):
+                raise ValueError("original failure")
+        self.assertEqual(list(runtime.actions), ["inspect", "inspect_workshop_trace"])
+        self.assertTrue(summary["failure_diagnostics"]["window"]["system_reduce_motion"])
+        self.assertEqual(summary["failure_diagnostics"]["workshop_trace"], trace["snapshot"])
+        for call, row in zip(probe.wait.call_args_list, (state, trace)):
+            self.assertTrue(call.args[0](row))
+            self.assertEqual(call.kwargs["timeout"], 3)
+
+    def test_unresponsive_renderer_diagnostic_preserves_original_error_and_stops(self):
+        runtime = SimpleNamespace(sequence=10, actions=deque())
+        process = SimpleNamespace(poll=lambda: None, returncode=None)
+        probe = SimpleNamespace(runtime=runtime, process=process,
+                                wait=Mock(side_effect=TimeoutError("no response")))
+        summary = {}
+        with self.assertRaisesRegex(ValueError, "original failure"):
+            with failure_diagnostics(probe, summary):
+                raise ValueError("original failure")
+        self.assertEqual(list(runtime.actions), ["inspect"])
+        self.assertEqual(summary["failure_diagnostics"]["unanswered_probe"], "inspect")
+        self.assertEqual(summary["failure_diagnostics"]["error"]["type"], "TimeoutError")
+
     def test_cross_drain_sequence_and_cache_checks_allow_quiet_intervals(self):
         ledger = warmed_ledger()
         ledger.accept(snapshot([], captured=120))
