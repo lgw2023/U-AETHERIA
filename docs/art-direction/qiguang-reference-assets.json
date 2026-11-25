@@ -25,11 +25,11 @@
       "metadata_size_bytes": 2624129,
       "metadata_sha256": "947793a2609a30a439b9b6935b34d9eeaa3ab5ddfc37824d0061121a37310e48",
       "release_description_dimensions_px": [1536, 1024],
-      "local_bytes_acquired": false,
-      "local_sha256_verified": false,
-      "decoded_dimensions_px": null,
-      "visually_reviewed": false,
-      "visual_evidence_url": null
+      "local_bytes_acquired": true,
+      "local_sha256_verified": true,
+      "decoded_dimensions_px": [1536, 1024],
+      "visually_reviewed": true,
+      "visual_evidence_url": "../quality/qiguang-reference-intake-2026-11-25.md"
     },
     {
       "reference_id": "REF-02",
@@ -42,14 +42,14 @@
       "metadata_size_bytes": 2810855,
       "metadata_sha256": "c40aa4785d455f18c8e16b4075096eac0ef7a36154385dab119e3f563687c50c",
       "release_description_dimensions_px": [1536, 1024],
-      "local_bytes_acquired": false,
-      "local_sha256_verified": false,
-      "decoded_dimensions_px": null,
-      "visually_reviewed": false,
-      "visual_evidence_url": null
+      "local_bytes_acquired": true,
+      "local_sha256_verified": true,
+      "decoded_dimensions_px": [1536, 1024],
+      "visually_reviewed": true,
+      "visual_evidence_url": "../quality/qiguang-reference-intake-2026-11-25.md"
     }
   ],
   "source": "Project owner provided references; Release metadata read through the authorized GitHub connection.",
   "distribution_status": "No change to the existing internal review use or redistribution decisions.",
-  "next_action": "Obtain both original PNG files, recompute SHA-256, decode dimensions, inspect the images, then complete the visual brief before generating a master candidate."
+  "next_action": "Use both verified PNG originals and the production brief to draw the first female chibi master candidate, then review it at target size."
 }

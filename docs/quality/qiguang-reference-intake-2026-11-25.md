@@ -2,7 +2,9 @@
 
 **工作包：** ART-W05 / ART-W02 首轮 · **Issue：** [#61](https://github.com/lgw2023/U-AETHERIA/issues/61)
 
-## 1. 结论
+当前交接以第 7 节的本机复核为准。第 1–6 节保留 PR #63 准备阶段的原始记录。
+
+## 1. 准备阶段结论
 
 本轮已核对最新主线、项目规则、正式参考资产记录与后续制作入口，并新增[母版制作 brief](../art-direction/qiguang-master-production-brief.md)、[输入登记](../art-direction/qiguang-reference-assets.json)和[本地 Codex 阶段任务](../art-direction/prompts/qiguang-master-local-codex-2026-11-25.md)。
 
@@ -62,3 +64,16 @@ DeepSeek A2 的 **2325.037 秒原画绑定会话常驻**已完整验收，PR #58
 ## 6. 下一次接续
 
 取得两张原图后，复用 #61，不重复建单。先填完整性与目视对照，再更新 `official-character.md` 的正式识别点和本轮 brief，制作透明母版候选，保留实际 prompt、版本、来源与对照证据。完成小尺寸静态审阅后，再决定是否进入正式八表情；后续每个工程阶段同时提供 Issue 与可直接执行的本地 Codex 任务。
+
+## 7. 本机取得、解码与目视结果
+
+2026-11-25，本地 Codex 使用 macOS 26.5.1、已认证的 gh 2.76.2，从第 3 节两个资产 ID 分别下载原始二进制，按 Release 文件名保存到仓库外。制作准备 PR #63 的四项 CI 通过，已合并至 `4c533866f688e58369073b232a07939219e04d69`，包含此前 PR #60。
+
+| 原件 | 本机字节数 | 本机计算的 SHA-256 | Pillow 12.1.1 完整解码 |
+|---|---:|---|---|
+| REF-01 | 2624129 | `947793a2609a30a439b9b6935b34d9eeaa3ab5ddfc37824d0061121a37310e48` | PNG · RGBA · 1536 × 1024 |
+| REF-02 | 2810855 | `c40aa4785d455f18c8e16b4075096eac0ef7a36154385dab119e3f563687c50c` | PNG · RGBA · 1536 × 1024 |
+
+两份文件的大小和摘要与[输入登记](../art-direction/qiguang-reference-assets.json)逐项一致。Pillow 的 `verify()` 通过，重新打开并调用 `load()` 完整读取像素。本地 Codex 随后打开两张整图，放大各自的三视图区，逐项查看脸、发饰、衣装及侧背轮廓，并从原图色块取样。两板正面金星发饰同在画面右；图一齐颈短发露出后肩，图二波浪长发垂至腰际。制作取舍和可随原图交给 ChatGPT 的指令见[首轮母版制作 brief](../art-direction/qiguang-master-production-brief.md)。
+
+本次交付为两张原始设计板。女性 Q 版透明母版尚未生成，186 × 248 与 372 × 496 静态审阅、透明边缘及锚点检查均待候选图。Issue #61 继续开放。
