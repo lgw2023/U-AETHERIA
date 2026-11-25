@@ -36,6 +36,8 @@ PR #54 的原素材吃饭起点 **0 / 374 / 738 / 1104 ms**、结束 **4528 ms**
 
 原画入口默认 7200 秒；本轮 CI 使用显式合成输入、120 秒墙钟区间。至少执行一轮完整场景，并完成当前场景，因此实际时长可略长于请求值。
 
+本轮实际取证发现 CI 机器 `system_reduce_motion=true`，桌宠正确禁止六个动态片段。原画路径保留系统实际值；合成 CI 显式使用仅作用于测试进程、仅编入 instrumentation 的 `--fixture-system-reduce-motion off` 完成播放驻留，并另用 `on` 验证拒绝路径。原始设置与有效测试输入分别记入报告。该夹具不写系统偏好。
+
 ### 文档进度同步
 
 已更新[外观总览](../art-direction/README.md)、[交付计划](../art-direction/delivery-plan.md)及[独立演进说明](../art-direction/independent-evolution.md)：去除字面量 `\n`、已撤下几何稿、动作仅菜单触发等旧状态，明确 DeepSeek P0、栖光 P1 与当前冻结范围。

@@ -381,6 +381,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
         @"motion_allowed" : @([self motionAllowed]),
         @"system_reduce_motion" : @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
+        @"effective_system_reduce_motion" : @([self systemReducedMotion]),
+        @"system_motion_input" : [self fixtureSystemReducedMotion] ? @"fixture" : @"workspace",
         @"user_reduce_motion" : @([self flag:@"reduce"]),
         @"paused" : @([self flag:@"still"]),
 #endif
@@ -413,9 +415,26 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self js:@"tap" value:@{@"x" : @(p.x / size.width), @"y" : @(1. - p.y / size.height)}];
     [self stage:@"click_finished"];
 }
+#ifdef PET_INSTRUMENTATION
+- (NSNumber *)fixtureSystemReducedMotion {
+    if (![config[@"probe"] boolValue]) return nil;
+    // Explicit per-process synthetic input; never changes the workspace preference.
+    NSString *value = NSProcessInfo.processInfo.environment[@"AETHERIA_TEST_SYSTEM_REDUCE_MOTION"];
+    if ([value isEqual:@"0"]) return @NO;
+    if ([value isEqual:@"1"]) return @YES;
+    return nil;
+}
+#endif
+- (BOOL)systemReducedMotion {
+#ifdef PET_INSTRUMENTATION
+    NSNumber *fixture = [self fixtureSystemReducedMotion];
+    if (fixture) return fixture.boolValue;
+#endif
+    return NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+}
 - (BOOL)motionAllowed {
     return ![self flag:@"still"] && ![self flag:@"reduce"] &&
-           !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+           ![self systemReducedMotion];
 }
 - (void)configureWorkshop {
     [_follower configureVisible:[self canShow] automatic:(!_manualWorkshop && ![self flag:@"still"])
@@ -429,8 +448,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self configureWorkshop];
     if (![self motionAllowed])
         [_workshop cancelMotion];
-    [_surface.metal setStill:[self flag:@"still"] || [self flag:@"reduce"] ||
-                             NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion];
+    [_surface.metal setStill:[self flag:@"still"] || [self flag:@"reduce"] || [self systemReducedMotion]];
     [self js:@"preferences"
         value:@{
             @"still" : @([self flag:@"still"]),

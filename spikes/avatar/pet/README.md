@@ -81,7 +81,9 @@ python3 -B spikes/avatar/pet/workshop_residency.py \
 
 此入口运行真实 AppKit 工坊窗口、隔离测试 Host 与 Core，先预热全部图像，再按墙钟持续测量。循环包含六个完整动态片段、静态等待/表情、表情打断、隐藏恢复、减少动态与暂停恢复；原生 trace 检查旧帧覆盖、恢复重播、事件连续性和缓存计数。每 5 秒只采样本次 Renderer 的 CPU/RSS，流式写入 `residency.jsonl`，原生事件另存 `native.jsonl`。正常结束或运行失败均写 `summary.json`，包含请求/实际时长、场景完成次数、资源趋势、最终计时器与 Core 数据对比。默认 7200 秒，并完成正在执行的场景；资源趋势按实测报告。
 
-CI 使用显式 `--synthetic --seconds 120`，验证短时原生运行。原画两小时验收需在目标 Mac 另跑上述命令。此入口与下文 Live2D 的 `residency.py` 分开记证；既有 Web/Metal 驻留结果不能替代 WorkshopPlayer 结果。执行记录见[外观进度与验收报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)。
+脚本先读取原生菜单和动态设置。目标 Mac 已开启系统“减少动态”时，会明确报告动态动作不可用，并保留诊断；原画路径沿用机器的实际设置。
+
+CI 使用 `--synthetic --fixture-system-reduce-motion off --seconds 120` 验证短时原生运行，再以 `--fixture-system-reduce-motion on` 检查动态动作被正确拒绝。这个显式夹具只提供测试进程的系统动态输入，限合成素材和 instrumentation 构建，不写系统偏好；报告同时保留系统实际值和测试有效值。原画两小时验收需在目标 Mac 另跑上述命令。此入口与下文 Live2D 的 `residency.py` 分开记证；既有 Web/Metal 驻留结果不能替代 WorkshopPlayer 结果。执行记录见[外观进度与验收报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)。
 
 ## 连接 Core
 

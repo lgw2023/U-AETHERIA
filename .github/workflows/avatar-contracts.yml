@@ -63,7 +63,27 @@ jobs:
         run: python3 -B spikes/avatar/pet/workshop_visual.py --synthetic --output "$RUNNER_TEMP/workshop-visual"
       - name: Exercise real native workshop residency for 120 wall-clock seconds
         if: ${{ !cancelled() }}
-        run: python3 -B spikes/avatar/pet/workshop_residency.py --synthetic --seconds 120 --output "$RUNNER_TEMP/workshop-residency"
+        run: python3 -B spikes/avatar/pet/workshop_residency.py --synthetic --fixture-system-reduce-motion off --seconds 120 --output "$RUNNER_TEMP/workshop-residency"
+      - name: Verify that a reduced-motion fixture explicitly refuses residency
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -B - <<'PY'
+          import json, os, subprocess, sys
+          from pathlib import Path
+          output = Path(os.environ["RUNNER_TEMP"]) / "workshop-motion-policy"
+          process = subprocess.run([sys.executable, "-B", "spikes/avatar/pet/workshop_residency.py",
+                                    "--synthetic", "--fixture-system-reduce-motion", "on",
+                                    "--seconds", "1", "--output", str(output)])
+          report = json.loads((output / "summary.json").read_text())
+          window = report["preflight"]["window"]
+          assert process.returncode == 1 and report["status"] == "failed", report
+          assert report["actual_elapsed_seconds"] == 0, report
+          assert report["protected_domain_rows_unchanged"] is True, report
+          assert window["system_motion_input"] == "fixture", window
+          assert window["effective_system_reduce_motion"] is True and window["motion_allowed"] is False, window
+          assert report["failure_diagnostics"]["workshop_trace"]["active_timers"] in (0, False), report
+          print("PASS: reduced-motion input refused dynamic playback before residency; no system preferences changed")
+          PY
       - name: Upload synthetic native execution evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -87,7 +107,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: avatar-workshop-residency-synthetic
-          path: ${{ runner.temp }}/workshop-residency
+          path: |
+            ${{ runner.temp }}/workshop-residency
+            ${{ runner.temp }}/workshop-motion-policy
           if-no-files-found: ignore
           retention-days: 14
   art-preview:

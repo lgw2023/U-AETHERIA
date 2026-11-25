@@ -2,6 +2,7 @@ from copy import deepcopy
 from collections import deque
 from io import StringIO
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -11,7 +12,8 @@ from unittest.mock import Mock, patch
 from pet.workshop_residency import (
     Journal, ResourceTrend, TraceLedger, parse_process_sample, parser, sample_process,
     saved_summary, source_provenance, verify_clip, verify_completion, verify_static,
-    EXPRESSIONS, failure_diagnostics, verify_preflight,
+    EXPRESSIONS, SYSTEM_MOTION_FIXTURE_ENV, failure_diagnostics, main,
+    renderer_fixture_environment, run, validate_fixture_input, verify_preflight, window_status,
 )
 
 
@@ -89,6 +91,17 @@ class NativeResidencyEvidence(unittest.TestCase):
             verify_preflight(reduced, disabled, options)
         with self.assertRaisesRegex(RuntimeError, "向下行走"):
             verify_preflight(window, {**menu, "角色动作": {}}, options)
+        fixture = {**window, "system_reduce_motion": True,
+                   "effective_system_reduce_motion": False, "system_motion_input": "fixture"}
+        verify_preflight(fixture, menu, options, fixture_system_reduce_motion="off")
+        self.assertTrue(window_status(fixture)["system_reduce_motion"])
+        self.assertFalse(window_status(fixture)["effective_system_reduce_motion"])
+        self.assertEqual(window_status(fixture)["system_motion_input"], "fixture")
+        with self.assertRaisesRegex(RuntimeError, "fixture was not applied"):
+            verify_preflight(fixture, menu, options, fixture_system_reduce_motion="on")
+        with self.assertRaisesRegex(RuntimeError, "fixture was not applied"):
+            verify_preflight({**fixture, "system_motion_input": "workspace"}, menu, options,
+                             fixture_system_reduce_motion="off")
 
     def test_failure_diagnostics_observe_window_and_trace_without_retrying_motion(self):
         runtime = SimpleNamespace(sequence=10, actions=deque())
@@ -194,6 +207,35 @@ class NativeResidencyEvidence(unittest.TestCase):
 
 
 class OutputAndCLI(unittest.TestCase):
+    def test_fixture_input_requires_explicit_synthetic_source(self):
+        validate_fixture_input(False, None)
+        validate_fixture_input(True, "on")
+        validate_fixture_input(True, "off")
+        for synthetic, value in ((False, "on"), (False, "off"), (True, "0"), (True, True)):
+            with self.subTest(synthetic=synthetic, value=value), self.assertRaises(ValueError):
+                validate_fixture_input(synthetic, value)
+        with self.assertRaisesRegex(ValueError, "requires --synthetic"):
+            run(Path("unused-pack"), False, 120, Path("must-not-create"),
+                fixture_system_reduce_motion="off")
+
+    def test_cli_rejects_pack_fixture_before_starting_or_reading_assets(self):
+        with patch("sys.argv", ["residency", "--pack", "unused-pack", "--output", "unused-output",
+                                "--fixture-system-reduce-motion", "off"]), patch(
+            "sys.stderr", StringIO()
+        ), patch("pet.workshop_residency.run") as execute, self.assertRaises(SystemExit) as error:
+            main()
+        self.assertEqual(error.exception.code, 2)
+        execute.assert_not_called()
+
+    def test_renderer_fixture_is_scoped_and_does_not_inherit_an_outside_override(self):
+        for choice, expected in ((None, None), ("on", "1"), ("off", "0")):
+            with self.subTest(choice=choice), patch.dict(os.environ, {SYSTEM_MOTION_FIXTURE_ENV: "outside"}):
+                with self.assertRaisesRegex(RuntimeError, "renderer exit"):
+                    with renderer_fixture_environment(choice):
+                        self.assertEqual(os.environ.get(SYSTEM_MOTION_FIXTURE_ENV), expected)
+                        raise RuntimeError("renderer exit")
+                self.assertEqual(os.environ[SYSTEM_MOTION_FIXTURE_ENV], "outside")
+
     def test_passing_summary_requires_duration_exit_and_verified_core_domains(self):
         valid = {"requested_seconds": 120, "actual_elapsed_seconds": 122.5,
                  "coverage_complete": True, "renderer_exit_code": 0,
@@ -234,9 +276,15 @@ class OutputAndCLI(unittest.TestCase):
     def test_cli_requires_explicit_source_and_positive_seconds(self):
         parsed = parser().parse_args(["--synthetic", "--output", "some-output"])
         self.assertEqual(parsed.seconds, 7200)
+        self.assertIsNone(parsed.fixture_system_reduce_motion)
+        for value in ("on", "off"):
+            parsed = parser().parse_args(["--synthetic", "--fixture-system-reduce-motion", value,
+                                          "--output", "some-output"])
+            self.assertEqual(parsed.fixture_system_reduce_motion, value)
         for args in (("--output", "x"), ("--synthetic", "--pack", "x", "--output", "y"),
                      ("--synthetic", "--seconds", "0", "--output", "x"),
-                     ("--synthetic", "--seconds", "1.5", "--output", "x")):
+                     ("--synthetic", "--seconds", "1.5", "--output", "x"),
+                     ("--synthetic", "--fixture-system-reduce-motion", "yes", "--output", "x")):
             with self.subTest(args=args), patch("sys.stderr", StringIO()), self.assertRaises(SystemExit):
                 parser().parse_args(args)
 

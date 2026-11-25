@@ -32,6 +32,7 @@ from pet.workshop_trace import EXPRESSIONS, verify_eating, verify_interruption
 
 RESOURCE_INTERVAL_SECONDS = 5
 IDLE = {"selection": "待机", "frame": 0, "playing": False}
+SYSTEM_MOTION_FIXTURE_ENV = "AETHERIA_TEST_SYSTEM_REDUCE_MOTION"
 
 
 def positive_seconds(value):
@@ -49,6 +50,8 @@ def parser():
     source = result.add_mutually_exclusive_group(required=True)
     source.add_argument("--pack", type=Path, help="complete, locally audited character pack")
     source.add_argument("--synthetic", action="store_true", help="generated pixels; not original-art acceptance")
+    result.add_argument("--fixture-system-reduce-motion", choices=("on", "off"),
+                        help="synthetic only: explicit system-motion input for this instrumented renderer; does not change system preferences")
     result.add_argument("--seconds", type=positive_seconds, default=7200,
                         help="minimum measured wall-clock seconds after warmup (default: 7200)")
     result.add_argument("--output", required=True, type=Path,
@@ -275,12 +278,18 @@ def verify_static(snapshot, selection, image_key):
 
 def window_status(row):
     fields = ("event", "native_portrait", "visible", "occluded", "workshop",
-              "motion_allowed", "system_reduce_motion", "user_reduce_motion", "paused")
+              "motion_allowed", "system_reduce_motion", "effective_system_reduce_motion",
+              "system_motion_input", "user_reduce_motion", "paused")
     return {key: row[key] for key in fields if key in row}
 
 
-def verify_preflight(window, menu, options):
+def verify_preflight(window, menu, options, *, fixture_system_reduce_motion=None):
     """Reject unavailable motions explicitly instead of waiting for a selection event."""
+    if fixture_system_reduce_motion is not None and (
+        window.get("system_motion_input") != "fixture"
+        or window.get("effective_system_reduce_motion") is not (fixture_system_reduce_motion == "on")
+    ):
+        raise RuntimeError("the requested renderer system-motion fixture was not applied")
     groups = {"角色动作": ["待机", *(clip["name"] for clip in options["clips"])],
               "角色表情": ["待机", *EXPRESSIONS]}
     unavailable = {group: [name for name in names if menu.get(group, {}).get(name) is not True]
@@ -378,7 +387,24 @@ def _scenario(probe, name, clips, expression):
     return snapshot, detail
 
 
-def exercise(options, media, seconds, output, summary):
+def validate_fixture_input(synthetic, value):
+    if value not in (None, "on", "off"):
+        raise ValueError("fixture system reduce motion must be on or off")
+    if value is not None and not synthetic:
+        raise ValueError("--fixture-system-reduce-motion requires --synthetic and cannot be used with --pack")
+
+
+@contextmanager
+def renderer_fixture_environment(value):
+    """Scope the explicit fixture to this renderer; never inherit an outside input."""
+    with patch.dict(os.environ):
+        os.environ.pop(SYSTEM_MOTION_FIXTURE_ENV, None)
+        if value is not None:
+            os.environ[SYSTEM_MOTION_FIXTURE_ENV] = {"on": "1", "off": "0"}[value]
+        yield
+
+
+def exercise(options, media, seconds, output, summary, *, fixture_system_reduce_motion=None):
     # AppKit and Core are deliberately lazy: --help and analysis tests run on Linux.
     if sys.platform != "darwin":
         raise RuntimeError("native workshop residency requires macOS / AppKit")
@@ -403,7 +429,9 @@ def exercise(options, media, seconds, output, summary):
             try:
                 with patch("run.read_portrait", return_value=media["portrait"]), patch(
                     "run.read_workshop", return_value=(options, {k: v for k, v in media.items() if k != "portrait"})
-                ), session(args, binary, catalog, output / "native.jsonl") as probe, failure_diagnostics(probe, summary):
+                ), renderer_fixture_environment(fixture_system_reduce_motion), session(
+                    args, binary, catalog, output / "native.jsonl"
+                ) as probe, failure_diagnostics(probe, summary):
                     process = probe.process
                     initial = probe.window()
                     if not initial["native_portrait"] or not initial["visible"]:
@@ -412,7 +440,8 @@ def exercise(options, media, seconds, output, summary):
                         raise ValueError("the native panel did not retain the expected logical size")
                     menu = probe.menu()
                     summary["preflight"] = {"window": window_status(initial), "menu": menu}
-                    verify_preflight(initial, menu, options)
+                    verify_preflight(initial, menu, options,
+                                     fixture_system_reduce_motion=fixture_system_reduce_motion)
                     ledger = TraceLedger()
                     summary["warmup"] = _warm(probe, options, ledger)
                     origin = time.monotonic()
@@ -533,7 +562,8 @@ def verify_completion(summary):
         raise ValueError("renderer OS resource measurements are missing")
 
 
-def run(pack, synthetic, seconds, output):
+def run(pack, synthetic, seconds, output, *, fixture_system_reduce_motion=None):
+    validate_fixture_input(synthetic, fixture_system_reduce_motion)
     from pet.workshop_inputs import asset_provenance, load_inputs, prepare_output
 
     output = prepare_output(output)
@@ -542,6 +572,7 @@ def run(pack, synthetic, seconds, output):
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "platform": platform.platform(), "machine": platform.machine(),
         "source": "synthetic" if synthetic else "audited_pack", "synthetic": synthetic,
+        "fixture_system_reduce_motion": fixture_system_reduce_motion,
         "scope": ("generated pixels; native playback/lifecycle acceptance only; not original-art acceptance"
                   if synthetic else "audited local pack; native image-assignment and lifecycle acceptance"),
         "requested_seconds": seconds, "actual_elapsed_seconds": 0,
@@ -554,20 +585,27 @@ def run(pack, synthetic, seconds, output):
         summary.update(source_provenance())
         options, media = load_inputs(pack=pack, synthetic=synthetic)
         summary["asset_provenance"] = asset_provenance(media)
-        exercise(options, media, seconds, output, summary)
+        exercise(options, media, seconds, output, summary,
+                 fixture_system_reduce_motion=fixture_system_reduce_motion)
         verify_completion(summary)
     return summary
 
 
 def main():
-    args = parser().parse_args()
+    cli = parser()
+    args = cli.parse_args()
+    try:
+        validate_fixture_input(args.synthetic, args.fixture_system_reduce_motion)
+    except ValueError as exc:
+        cli.error(str(exc))
     def terminated(signum, _frame):
         # SIGINT already raises KeyboardInterrupt; preserve the report on SIGTERM too.
         raise SystemExit(128 + signum)
 
     previous_term = signal.signal(signal.SIGTERM, terminated)
     try:
-        summary = run(args.pack, args.synthetic, args.seconds, args.output)
+        summary = run(args.pack, args.synthetic, args.seconds, args.output,
+                      fixture_system_reduce_motion=args.fixture_system_reduce_motion)
     except Exception as exc:
         print(f"workshop residency failed: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
