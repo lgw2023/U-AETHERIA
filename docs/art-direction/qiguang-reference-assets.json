@@ -24,10 +24,16 @@
       "metadata_content_type": "image/png",
       "metadata_size_bytes": 2624129,
       "metadata_sha256": "947793a2609a30a439b9b6935b34d9eeaa3ab5ddfc37824d0061121a37310e48",
-      "release_description_dimensions_px": [1536, 1024],
+      "release_description_dimensions_px": [
+        1536,
+        1024
+      ],
       "local_bytes_acquired": true,
       "local_sha256_verified": true,
-      "decoded_dimensions_px": [1536, 1024],
+      "decoded_dimensions_px": [
+        1536,
+        1024
+      ],
       "visually_reviewed": true,
       "visual_evidence_url": "../quality/qiguang-reference-intake-2026-11-25.md"
     },
@@ -41,15 +47,54 @@
       "metadata_content_type": "image/png",
       "metadata_size_bytes": 2810855,
       "metadata_sha256": "c40aa4785d455f18c8e16b4075096eac0ef7a36154385dab119e3f563687c50c",
-      "release_description_dimensions_px": [1536, 1024],
+      "release_description_dimensions_px": [
+        1536,
+        1024
+      ],
       "local_bytes_acquired": true,
       "local_sha256_verified": true,
-      "decoded_dimensions_px": [1536, 1024],
+      "decoded_dimensions_px": [
+        1536,
+        1024
+      ],
       "visually_reviewed": true,
       "visual_evidence_url": "../quality/qiguang-reference-intake-2026-11-25.md"
     }
   ],
   "source": "Project owner provided references; Release metadata read through the authorized GitHub connection.",
   "distribution_status": "No change to the existing internal review use or redistribution decisions.",
-  "next_action": "Use both verified PNG originals and the production brief to draw the first female chibi master candidate, then review it at target size."
+  "next_action": "Review the generated C03 master candidate and record small-size results; use the selected common master for the next expression stage.",
+  "chat_upload_review": {
+    "recorded_on": "2026-11-25",
+    "repository_baseline": "3cc280146bb0a213ca71527690321fd5ad0978e9",
+    "visually_reviewed_by": "ChatGPT, direct viewing of both attached PNGs",
+    "byte_identity_to_release": false,
+    "note": "The attachments have different file hashes and sizes from the previously verified Release originals. They are recorded as separate uploaded copies; the cause of the difference and pixel identity to the Release originals were not measured. Existing original-verification results are preserved.",
+    "files": [
+      {
+        "reference_id": "REF-01",
+        "uploaded_name": "栖光女性陪伴角色设计规格海报-1.png",
+        "size_bytes": 3269543,
+        "sha256": "17b4b768222bb58663c203e13391038739cd609f0cd652c2dd81e6063825002e",
+        "decoded_dimensions_px": [
+          1536,
+          1024
+        ],
+        "mode": "RGBA",
+        "visually_reviewed": true
+      },
+      {
+        "reference_id": "REF-02",
+        "uploaded_name": "栖光角色设定与项目更新板-2.png",
+        "size_bytes": 3415605,
+        "sha256": "bd0389b9071c14aeb6370b1afb7d81295fe7b3aaacaac965094840ab17e2eaaf",
+        "decoded_dimensions_px": [
+          1536,
+          1024
+        ],
+        "mode": "RGBA",
+        "visually_reviewed": true
+      }
+    ]
+  }
 }
