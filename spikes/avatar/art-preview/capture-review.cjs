@@ -21,7 +21,13 @@ are produced at 186x248 / 372x496 CSS px with four backgrounds, DPR 1.
 --with-guides adds two auxiliary light-background captures with guides visible.
 `;
 
-function fail(message) { throw new Error(message); }
+function fail(message, details = null) {
+  const error = new Error(message);
+  // Only our controlled messages and numeric observations may enter evidence.
+  error.captureReason = message;
+  error.captureDetails = details;
+  throw error;
+}
 function digest(data) { return createHash("sha256").update(data).digest("hex"); }
 function inside(root, candidate) {
   const relative = path.relative(root, candidate);
@@ -160,7 +166,8 @@ async function run(opts) {
             .getAnimations({ subtree: true }).filter(a => a.playState === "running").length };
       });
       if (measurement.css_bounds.width !== 186 * scale || measurement.css_bounds.height !== 248 * scale ||
-          measurement.playing !== "false" || measurement.active_animations !== 0) fail("Stage geometry or static playback check failed.");
+          measurement.playing !== "false" || measurement.active_animations !== 0) fail("Stage geometry or static playback check failed.", measurement);
+      phase = `${id}:ui-export`;
       const [download] = await Promise.all([
         page.waitForEvent("download"),
         page.locator("#exportReview").click(),
@@ -178,13 +185,20 @@ async function run(opts) {
           review.background !== background || review.guides.visible !== guides || review.playback.playing !== false) fail("UI export does not match captured settings.");
       await stage.scrollIntoViewIfNeeded();
       const captureBounds = await stage.boundingBox();
-      if (!captureBounds || captureBounds.width !== 186 * scale || captureBounds.height !== 248 * scale) fail("Capture stage is not visible at the expected size.");
+      if (!captureBounds || captureBounds.width !== 186 * scale || captureBounds.height !== 248 * scale) fail("Capture stage is not visible at the expected size.", { css_bounds: captureBounds });
+      phase = `${id}:screenshot`;
       const imageBytes = await stage.screenshot({ type: "png", animations: "disabled", scale: "css" });
       const pngWidth = imageBytes.readUInt32BE(16), pngHeight = imageBytes.readUInt32BE(20);
-      if (pngWidth !== 186 * scale || pngHeight !== 248 * scale) fail("Screenshot pixel size does not match the CSS stage.");
+      const screenshotEvidence = { ...await save(`${id}.png`, imageBytes), width_px: pngWidth, height_px: pngHeight };
+      const reviewEvidence = await save(`${id}.json`, reviewBytes);
+      if (pngWidth !== 186 * scale || pngHeight !== 248 * scale) fail("Screenshot pixel size does not match the CSS stage.", {
+        css_bounds: captureBounds, png_width_px: pngWidth, png_height_px: pngHeight,
+        expected_width_px: 186 * scale, expected_height_px: 248 * scale,
+        screenshot: screenshotEvidence, ui_review: reviewEvidence,
+      });
+      phase = `${id}:save`;
       const row = { id, scale, background, guides, visual_status: "pending", css_bounds: captureBounds,
-        screenshot: { ...await save(`${id}.png`, imageBytes), width_px: pngWidth, height_px: pngHeight },
-        ui_review: await save(`${id}.json`, reviewBytes) };
+        screenshot: screenshotEvidence, ui_review: reviewEvidence };
       (auxiliary ? manifest.auxiliary_scenes : manifest.scenes).push(row);
     }
 
@@ -202,7 +216,8 @@ async function run(opts) {
     failure = error;
     manifest.status = "failed";
     // Never persist Playwright errors or filesystem paths in shareable evidence.
-    manifest.failure = { phase, error_type: error.name, interrupted };
+    manifest.failure = { phase, error_type: error.name, interrupted,
+      reason: error.captureReason || null, details: error.captureDetails || null };
   } finally {
     try { if (browser) await browser.close(); manifest.browser_closed = browser ? true : null; }
     catch { manifest.browser_closed = false; manifest.status = "failed"; failure ||= new Error("Browser cleanup failed."); }
@@ -211,7 +226,7 @@ async function run(opts) {
     manifest.finished_at = new Date().toISOString();
     await fs.writeFile(path.join(input.output, "manifest.json"), JSON.stringify(manifest, null, 2) + "\n", { flag: "wx" });
   }
-  if (failure) fail(`Capture failed during ${phase}; see manifest.json. Check PNG decoding and the installed Chromium if appropriate.`);
+  if (failure) fail(`Capture failed during ${phase}${failure.captureReason ? ": " + failure.captureReason : ""}; see manifest.json.`);
   console.log(JSON.stringify({ status: manifest.status, visual_status: manifest.visual_status,
     scenes: manifest.scenes.length, auxiliary_scenes: manifest.auxiliary_scenes.length,
     input_sha256: manifest.input.sha256, manifest: "manifest.json" }, null, 2));

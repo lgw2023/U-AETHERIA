@@ -429,8 +429,19 @@ scenario("batch capture binds eight UI exports and screenshots to one input and 
     await assert.rejects(execute(process.execPath, [capture, "--image", source, "--output-dir", output]), /new or empty/);
     await assert.rejects(execute(process.execPath, [capture, "--image", source, "--output-dir", path.join(__dirname, "capture-must-not-be-created")]), /outside the repository/);
     assert.equal(hash(await fs.readFile(source)), hash(pixels));
-    if (artifactDirectory) await fs.writeFile(path.join(artifactDirectory, "capture-review-cli-manifest.json"), manifestBytes);
   } finally {
-    await fs.rm(temporary, { recursive: true, force: true });
+    try {
+      const manifestBytes = await fs.readFile(path.join(output, "manifest.json"));
+      const report = JSON.parse(manifestBytes);
+      if (report.failure) console.error("Capture failure evidence:", JSON.stringify(report.failure));
+      if (artifactDirectory) {
+        await fs.writeFile(path.join(artifactDirectory, "capture-review-cli-manifest.json"), manifestBytes);
+        await fs.cp(output, path.join(artifactDirectory, "capture-review-cli"), { recursive: true });
+      }
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    } finally {
+      await fs.rm(temporary, { recursive: true, force: true });
+    }
   }
 });
