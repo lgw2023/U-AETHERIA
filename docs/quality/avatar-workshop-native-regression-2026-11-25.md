@@ -32,8 +32,8 @@
 | 验证层 | 状态 | 证据范围 |
 |---|---|---|
 | Linux Python 回归 | 本轮 38 项通过 | 资源映射、六角色时序隔离、trace 正负向验证；另有 12 项 Node 逻辑测试及 C++ 几何夹具通过 |
-| macOS AppKit 合成回归 | 待 CI 执行 | 常规与 instrumentation 应用编译；真实播放器的合成像素与计时器行为 |
-| 既有 Web 预览与契约 CI | 待本轮运行 | 当前源码已有的浏览器、几何及文档契约检查 |
+| macOS AppKit 合成回归 | 8 组全部通过 | 常规与 instrumentation 应用编译通过；真实播放器的合成像素与计时器行为通过 |
+| 既有 Web 预览与契约 CI | 通过 | 同一提交的 synthetic、Standalone art preview 与 Documentation contracts 均 success |
 | 原表情板字节与目视核对 | 已完成本轮源图核对 | 固定上游 JPEG 与精选包审计 SHA-256 一致；八表情标签顺序及蓝发女仆角色一致 |
 | PR #54 目标 Mac + 完整私有包 | 主线已有执行记录，见下节 | 吃饭时序、八模型手动回归及会话联动；不冒充本轮 PR #55 代码的重跑 |
 | 原角色专项视觉 | 待执行 | 小窗口比例、头饰/脸部裁切、脚底锚点、1×/2×、深浅背景 |
@@ -43,7 +43,20 @@
 
 `native-workshop` job 在 `macos-15` 上直接链接真实 `WorkshopPlayer.mm`，只生成内存合成像素，不加载私有角色包、读取桌面或改变系统权限。八组用例覆盖完整吃饭、切换到表情/等待/待机/工作、八格裁切与左右镜像、减少动态与失败选择、同名重选、1000 轮切换、播放中释放对象，以及 PR #54 自动表现的 completed / interrupted 回执与结束姿势。吃饭与工作验证实际时间；重复切换检查固定缓存、读取次数、计时器清理和 trace 容量，不据此宣称长期内存或功耗验收通过。
 
-CI 仅上传 `avatar-workshop-native-synthetic` 的 JSON 结果，不上传角色图片。实际结果、运行链接及提交在本轮 CI 完成后补入本节。
+本轮执行绑定 PR head `dc82b7af657ae2225f092864e6330d2e88e46e0d`，GitHub 测试合并提交 `71fe173481710bee6c7806b7ef38067f53dfa455`；环境为 **macOS 15.8.2 (24H232) / arm64**。普通与 instrumentation AppKit 应用均编译成功，八组原生检查和独立 Python trace 分析器全部通过。[原生 CI job](https://github.com/lgw2023/U-AETHERIA/actions/runs/45523460967/job/138900851887) · [同轮 Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45523460967) · [文档契约 CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45523461001)。
+
+| 合成原生结果 | 实际值 |
+|---|---|
+| 四帧起点及回待机 | 0 / 446.044 / 861.977 / 1255.120 / 4750.483 ms |
+| 四帧保持 | 446.044 / 415.933 / 393.143 / 3495.363 ms |
+| 总长误差 | +240.483 ms，满足既定 350 ms 容差；最大中间边界误差 165.120 ms，满足 220 ms 容差 |
+| 中断后观察 | 4700 ms，旧动作不再推进或完成覆盖 |
+| 重复切换 | 1000 轮；缓存维持 11 个图像项、8 个表情图，源图读取次数不再增加 |
+| 退出时计时器 | 0 |
+| trace 上限 | 256 条；压力测试主动产生的 6744 条淘汰被明确计数，独立完整吃饭 trace 丢失为 0 |
+| 自动表现兼容 | 工作三帧完成后认真、取消/替换的 interrupted、回调内再次取消均通过 |
+
+已下载并核对 CI artifact ZIP SHA-256 `118c66c6877262b420210608efdd73382edd0189ba629fbb0c390495b3b39d1b`，将合成数值结果保存为[可复核 JSON](avatar-workshop-native-regression-2026-11-25.json)。JSON 保留测试提交、八组结果及原始吃饭 trace；不含角色图像。以上合成 CI 实测与下面的原素材 Mac 实测分别列示，保持各自环境和提交归属。
 
 ### 同期主线原素材证据
 
