@@ -49,8 +49,8 @@ after(async () => {
   }
 });
 
-function scenario(name, run, contextOptions = {}) {
-  test(name, { timeout: 30000 }, async () => {
+function scenario(name, run, contextOptions = {}, timeout = 30000) {
+  test(name, { timeout }, async () => {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 960 },
       reducedMotion: "no-preference",
@@ -398,6 +398,7 @@ scenario("batch capture binds eight UI exports and screenshots to one input and 
     assert.equal(report.visual_status, "pending");
     assert.equal(report.browser_closed, true);
     assert.equal(report.input.file, "synthetic-candidate.png");
+    assert.equal(report.input.layout, "single");
     assert.equal(report.input.sha256, hash(pixels));
     assert.deepEqual(report.input.natural_size_px, { width: 120, height: 160 });
     assert.equal(report.environment.actual_device_pixel_ratio, 1);
@@ -435,6 +436,7 @@ scenario("batch capture binds eight UI exports and screenshots to one input and 
     }
     assert.ok(report.scenes.every(row => row.guides === false));
     assert.ok(report.auxiliary_scenes.every(row => row.guides === true && row.background === "light"));
+    assert.ok(report.scenes.every(row => row.id === `${row.scale}x-${row.background}`), "default single filenames stay compatible");
     await assert.rejects(execute(process.execPath, [capture, "--image", source, "--output-dir", output]), /new or empty/);
     await assert.rejects(execute(process.execPath, [capture, "--image", source, "--output-dir", path.join(__dirname, "capture-must-not-be-created")]), /outside the repository/);
     assert.equal(hash(await fs.readFile(source)), hash(pixels));
@@ -454,3 +456,112 @@ scenario("batch capture binds eight UI exports and screenshots to one input and 
     }
   }
 });
+
+scenario("sheet capture preserves eight distinct source cells across all static views", async page => {
+  const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "avatar-review-sheet-"));
+  const source = path.join(temporary, "synthetic-eight-cells.png");
+  const output = path.join(temporary, "review");
+  const rejectedOutput = path.join(temporary, "rejected-sheet");
+  const capture = path.join(__dirname, "..", "capture-review.cjs");
+  const execute = promisify(execFile);
+  const hash = data => createHash("sha256").update(data).digest("hex");
+  // Independent expected order and pixels: do not derive assertions from the tool's frame helper.
+  const expressions = ["smile", "calm", "surprise", "shy", "pout", "laugh", "serious", "sad"];
+  const colors = [[244, 63, 94, 255], [249, 115, 22, 255], [234, 179, 8, 255], [34, 197, 94, 255],
+    [20, 184, 166, 255], [59, 130, 246, 255], [139, 92, 246, 255], [217, 70, 239, 255]];
+  try {
+    const pixels = await makeImage(page, "image/png", 480, 320);
+    await fs.writeFile(source, pixels);
+    const result = await execute(process.execPath, [capture, "--image", source, "--output-dir", output,
+      "--layout", "sheet-4x2", "--with-guides"], { timeout: 90000 });
+    assert.equal(JSON.parse(result.stdout).scenes, 64);
+    const manifestBytes = await fs.readFile(path.join(output, "manifest.json"));
+    const report = JSON.parse(manifestBytes);
+    assert.equal(report.status, "complete");
+    assert.equal(report.visual_status, "pending");
+    assert.equal(report.browser_closed, true);
+    assert.equal(report.input.sha256, hash(pixels));
+    assert.equal(report.input.layout, "sheet-4x2");
+    assert.deepEqual(report.input.natural_size_px, { width: 480, height: 320 });
+    assert.deepEqual(report.input.cell_size_px, { width: 120, height: 160 });
+    assert.deepEqual(report.input.expression_order, expressions);
+    assert.equal(report.environment.actual_device_pixel_ratio, 1);
+    assert.equal(manifestBytes.includes(Buffer.from(temporary)), false);
+    assert.equal(report.scenes.length, 64);
+    assert.equal(report.auxiliary_scenes.length, 16);
+    const expectedIds = expressions.flatMap(expression => [1, 2].flatMap(scale =>
+      ["light", "dark", "gray", "checker"].map(background => `${expression}-${scale}x-${background}`)));
+    assert.deepEqual(report.scenes.map(row => row.id), expectedIds);
+    assert.deepEqual(report.auxiliary_scenes.map(row => row.id), expressions.flatMap(expression =>
+      [1, 2].map(scale => `${expression}-${scale}x-light-guides`)));
+    for (const row of [...report.scenes, ...report.auxiliary_scenes]) {
+      const index = expressions.indexOf(row.expression);
+      assert.ok(index >= 0);
+      const frame = { x: (index % 4) * 120, y: Math.floor(index / 4) * 160, width: 120, height: 160 };
+      assert.equal(row.expression_index, index);
+      assert.deepEqual(row.source_frame, frame);
+      assert.equal(row.visual_status, "pending");
+      assert.equal(row.css_bounds.width, 186 * row.scale);
+      assert.equal(row.css_bounds.height, 248 * row.scale);
+      const screenshot = await fs.readFile(path.join(output, row.screenshot.file));
+      const reviewBytes = await fs.readFile(path.join(output, row.ui_review.file));
+      for (const [artifact, data] of [[row.screenshot, screenshot], [row.ui_review, reviewBytes]]) {
+        assert.equal(artifact.sha256, hash(data));
+        assert.equal(artifact.size_bytes, data.length);
+      }
+      const review = JSON.parse(reviewBytes);
+      assert.equal(review.source.layout, "sheet-4x2");
+      assert.equal(review.source.name, "synthetic-eight-cells.png");
+      assert.deepEqual(review.source.naturalSize, { width: 480, height: 320 });
+      assert.deepEqual(review.source.frame, frame);
+      assert.deepEqual(review.source.expressionOrder, expressions);
+      assert.equal(review.expression, row.expression);
+      assert.equal(review.background, row.background);
+      assert.equal(review.guides.visible, row.guides);
+      assert.equal(review.playback.playing, false);
+      assert.equal(screenshot.readUInt32BE(16), row.screenshot.width_px);
+      assert.equal(screenshot.readUInt32BE(20), row.screenshot.height_px);
+      assert.equal(row.screenshot.width_px, row.screenshot.integer_enclosure_px.width);
+      assert.equal(row.screenshot.height_px, row.screenshot.integer_enclosure_px.height);
+      const centerPixel = await page.evaluate(async base64 => {
+        const image = new Image();
+        image.src = "data:image/png;base64," + base64;
+        await image.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        return [...context.getImageData(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2), 1, 1).data];
+      }, screenshot.toString("base64"));
+      assert.deepEqual(centerPixel, colors[index], `${row.id} must display its actual source cell`);
+    }
+    assert.ok(report.scenes.every(row => row.guides === false));
+    assert.ok(report.auxiliary_scenes.every(row => row.guides && row.background === "light"));
+    assert.equal(hash(await fs.readFile(source)), hash(pixels));
+
+    const invalid = path.join(temporary, "indivisible-sheet.png");
+    await fs.writeFile(invalid, await makeImage(page, "image/png", 481, 321));
+    await assert.rejects(execute(process.execPath, [capture, "--image", invalid, "--output-dir", rejectedOutput,
+      "--layout", "sheet-4x2"], { timeout: 15000 }), /Sheet width must be divisible by 4 and height by 2/);
+    const rejected = JSON.parse(await fs.readFile(path.join(rejectedOutput, "manifest.json")));
+    assert.equal(rejected.status, "failed");
+    assert.equal(rejected.failure.phase, "layout-select");
+    assert.equal(rejected.browser_closed, true);
+    assert.equal(rejected.scenes.length, 0, "invalid sheet must not silently fall back to single");
+    assert.deepEqual(rejected.failure.details.natural_size_px, { width: 481, height: 321 });
+  } finally {
+    try {
+      for (const [directory, name] of [[output, "capture-review-sheet-cli"], [rejectedOutput, "capture-review-sheet-invalid"]]) {
+        let manifestBytes;
+        try { manifestBytes = await fs.readFile(path.join(directory, "manifest.json")); }
+        catch (error) { if (error.code === "ENOENT") continue; throw error; }
+        const report = JSON.parse(manifestBytes);
+        if (report.failure) console.error("Sheet capture evidence:", JSON.stringify(report.failure));
+        if (artifactDirectory) await fs.cp(directory, path.join(artifactDirectory, name), { recursive: true });
+      }
+    } finally {
+      await fs.rm(temporary, { recursive: true, force: true });
+    }
+  }
+}, {}, 120000);
