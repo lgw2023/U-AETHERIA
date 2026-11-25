@@ -33,7 +33,7 @@ if [ -n "${CUBISM_NATIVE_ROOT:-}" ]; then
   set -- -DSPIKE_NATIVE -I"$CUBISM_NATIVE_ROOT/Core/include" "$CUBISM_NATIVE_ROOT/Core/lib/$lib/libLive2DCubismCore.a"
 fi
 if [ "$instrumentation" = instrumentation ]; then set -- "$@" -DPET_INSTRUMENTATION; fi
-if [ "$platform" = macos ]; then set -- "$@" "$here/../pet/PetWindow.mm" "$here/../pet/WorkshopPlayer.mm" -framework CoreGraphics -framework Carbon; fi
+if [ "$platform" = macos ]; then set -- "$@" "$here/../pet/PetWindow.mm" "$here/../pet/WorkshopPlayer.mm" "$here/../pet/WorkshopFollower.mm" -framework CoreGraphics -framework Carbon; fi
 xcrun --sdk "$sdk" clang++ -arch "$(uname -m)" -target "$triple" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" \
   -fobjc-arc -std=c++17 -O2 -Wno-deprecated-declarations \
   -framework "$gui" -framework Foundation -framework Metal -framework MetalKit -framework QuartzCore \

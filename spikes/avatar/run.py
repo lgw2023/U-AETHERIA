@@ -150,6 +150,13 @@ def bridge(args, catalog):
     rows, finished = [], threading.Event()
 
     pet = getattr(args, "pet_runtime", None)
+    native_link = None
+    if pet and args.core_state and args.conversation and appearance == DEFAULT and not packages:
+        from workshop_link import WorkshopLink
+        native_link = WorkshopLink(args, catalog, epoch)
+    config["workshop_link"] = native_link is not None
+    if native_link:
+        config["conversation_id"] = args.conversation
     if pet:
         pet.record({"kind":"stage","stage":"asset_verified","duration_ms":round((verified_at-prepared_at)*1000,2)})
 
@@ -231,6 +238,10 @@ def bridge(args, catalog):
                         result = asyncio.run(request(args.core_state,key))
                     except (ProtocolError, OSError, TimeoutError, EOFError):
                         raise Invalid("perception unavailable") from None
+                elif native_link and key in ("workshop_state", "workshop_receipt", "workshop_retire"):
+                    result = native_link.call(key, item)
+                    if key == "workshop_receipt" and result.get("received_at_ms") and config["probe"]:
+                        pet.record({"kind": "workshop_ack", **result})
                 elif key == "pet_control" and pet:
                     result = pet.poll()
                 elif key in ("intent", "presentation_receipt") and args.core_state:
@@ -295,6 +306,8 @@ def bridge(args, catalog):
         try:
             yield f"http://127.0.0.1:{server.server_port}/{epoch}", packages, rows, finished
         finally:
+            if native_link:
+                native_link.close()
             server.shutdown()
             thread.join()
 

@@ -94,3 +94,17 @@ AppKit 撤下窗口或到达试验装载期限时，在私有表现缓存中先�
 ### 本机工坊动作和表情
 
 macOS 桌宠收到手动菜单选择时，原生播放器在同一个图像视图中显示一套动作帧或一张表情。每次只保留一个播放计时器。改选动作或表情会取消旧计时器；隐藏、睡眠、暂停和减少动态会终止在播动作并恢复待机。表情和等待确认只绘制一次。角色身份、对话和情绪由 Core 管理。[桌宠菜单与素材覆盖](../../spikes/avatar/pet/README.md)
+
+### AVA-A1 绑定会话的本机原生路径
+
+默认 DeepSeek 工坊窗口以启动参数绑定一个角色和一个会话。AppKit 的 WorkshopFollower 每 250 ms 至多发起一次状态读取，上一请求结束后才会再读。launcher 将绑定附到 Host 的私有 IPC。Core 按本地 Owner、角色和会话过滤已提交的 user 历史，以最大的 history_seq 选择 operation，再用原有投影生成语义。较旧回合的工具结果、回复或终态晚到时，绑定继续指向较新的用户提交。两次读取之间已经结束的短暂状态会被合并。空会话显示待机。
+
+| 私有 M0 方法 | 输入与效果 |
+|---|---|
+| `workshop_state` | launcher 提供角色、会话、窗口标识和 generation。窗口标识取自私有窗口目录路径的摘要。Core 返回可续期的两秒表现意图，包含 core_epoch、operation、turn_id、command_id 和语义。 |
+| `workshop_receipt` | 同一绑定附带上述标识及有序 stages。Core 重新检查会话有效性、最新回合和命令、代次、到期时间及回执进度。相同进度重试返回首次确认。 |
+| `workshop_retire` | 终止这一窗口代次的投递。隐藏、关闭、静止、手动接管、偏好变化和过期均可触发。新代次由 launcher 的私有表现缓存分配。 |
+
+WorkshopPlayer 受理后报告 accepted，开始执行图像选择时报告 started。将目标图像赋给 NSImageView 并请求显示后报告 visual_committed。静态选择此时可以完成；逐帧动作须待最后一帧的显示时长结束，并恢复当前思考表情后才能报告 completed。被替换的在播动作报告 interrupted，缺图时回到可用的待机图并报告 failed。每条回执携带截至该阶段的完整顺序，所以传输重试可补齐中间进度。测试从该视图的 CGImage 归一化采样并计算 SHA-256。[映射与降级](avatar-state-to-expression-mapping.md#ava-a1-deepseek-原生映射)
+
+Core 在内存中为最多 128 个窗口保留代次下界，每个窗口保留当前及前一条投递。上一条已提交画面的动作在原代次、原有效期内可补报中断。新进程使用新的 Core epoch，依据已提交会话历史重建状态。Renderer 恢复时直接显示当前静态姿势。传输身份与生产回执契约仍属 OD-023、OD-024 的 Proposed 范围。上述方法仅用于本机 Host 到 Core 的原型通道。
