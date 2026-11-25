@@ -222,3 +222,36 @@ python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py \
 私有 M0 IPC 使用 `character_list`、`conversation_create`、`conversation_history`、`submit`、`events`、`cancel` 及既有三个 workshop 方法。新增只读 `conversation_list(character_id, after?)` 按当前 owner 和角色分页，及 `conversation_status(character_id, conversation_id)` 返回角色/会话状态、历史序号和该作用域的执行中或待处理回合。恢复已归档会话时显示重新选择入口。跨平台契约继续保持 Proposed。
 
 本机控速短测、连续 1802.919 秒常驻及退出清理见 [AVA-A3 验收报告](../../../docs/quality/avatar-a3-quick-chat-acceptance.md)。
+
+## AVA-A4 快速切换与回执诊断
+
+在 A3 的同一套本机环境中执行。以下两项只使用本次启动的 Host、Core、DSH、原生窗口与合成素材。输出目录由脚本新建。
+
+```sh
+A4_OUT="$(mktemp -d /tmp/a4-proof-XXXXXX)"
+DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+python3.12 -B -m unittest m0.tests.test_presentation
+python3.12 -B spikes/avatar/pet/workshop_receipt_acceptance.py --dsh "$DSH" --output "$A4_OUT/rapid"
+python3.12 -B spikes/avatar/pet/quick_chat_acceptance.py --dsh "$DSH" --output "$A4_OUT/full" --seconds 1800
+```
+
+快速夹具在旧 thinking 首帧赋图后、其 visual 回执送达前放行首个文本增量，经 Core 签发 speaking，再递交旧 visual。它还在旧 interrupted 已结算后丢弃响应，核对重试返回的原始确认时间，随后验证 Stop、已退休代次、第三次发送失败和在途退出。快捷聊天长测另行验证切换会话、恢复、渲染器重启和常驻清理。
+
+读 `receipts.jsonl` 或各 Renderer 的 `chat.jsonl`、`relaunch.jsonl` 时，用 Core epoch、generation、command_id、operation、turn_id 与累计 stages 对齐原生观察和响应。同一阶段的第几次发送由 attempt 标记。
+
+| 指标 | 计数口径 |
+| --- | --- |
+| native_stages / send_attempts | 原生阶段条数 / 实际发出的投递尝试次数。通信重试只增加后者。 |
+| core_ack_responses / correlated_stages | launcher 实际收到的确认响应数 / 直接确认的不同阶段数。重复确认另计 duplicate_ack_rows。 |
+| core_rejections / retryable_failures / local_terminations | 按原因分别汇总 Core 拒绝、可重试故障和本地终止事件。判断投递完成时保留三类证据。 |
+| stage_outcomes | 每个原生阶段归入一个结果。优先取直接确认、明确拒绝、本地终止。其余阶段只有在同一投递的后续确认链包含其完整前缀时才记 cumulative_only。缺少这些证据的阶段记 pending。 |
+| pending_stages / unfinished_attempts | 缺结算证据的逻辑阶段 / 缺结果的发送尝试。任一非零，当前验收失败。 |
+
+一次累计响应只计一次 Core 确认。新命令的完成不能覆盖旧命令的缺口。分析器还核对原生 trace 序号、丢失数、赋图和退出时的计时器。旧格式没有发送尝试与拒绝记录，以下命令按原始文件列出已观察到的确认和未确认阶段。
+
+```sh
+python3.12 -B spikes/avatar/pet/workshop_residency_report.py --historical-receipts \
+  "$A3_EVIDENCE/accepted/chat.jsonl" "$A3_EVIDENCE/accepted/relaunch.jsonl"
+```
+
+历史与本轮实测对照见 [AVA-A4 验收报告](../../../docs/quality/avatar-a4-receipt-acceptance.md)。
