@@ -27,6 +27,38 @@ jobs:
           c++ -std=c++17 -Wall -Wextra -pedantic spikes/avatar/tests/window_geometry.cpp -o "$RUNNER_TEMP/window-test"
           "$RUNNER_TEMP/window-test"
           node --check spikes/avatar/web/pet.js
+  native-workshop:
+    name: AppKit workshop with synthetic pixels
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile the production AppKit application
+        run: sh spikes/avatar/apple/build.sh macos "$RUNNER_TEMP/workshop-production" pet
+      - name: Compile the instrumented AppKit application
+        run: sh spikes/avatar/apple/build.sh macos "$RUNNER_TEMP/workshop-instrumented" pet instrumentation
+      - name: Exercise native timing, cancellation, crops and bounded reuse
+        run: sh spikes/avatar/tests/run_workshop_native.sh "$RUNNER_TEMP/workshop-native"
+      - name: Verify the exported native trace with the acceptance analyzer
+        env:
+          WORKSHOP_REPORT: ${{ runner.temp }}/workshop-native/workshop-native.json
+        run: |
+          PYTHONPATH=spikes/avatar python3 -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          from pet.workshop_trace import verify_eating
+          report = json.loads(Path(os.environ["WORKSHOP_REPORT"]).read_text())
+          case = next(row for row in report["cases"] if row["name"] == "eating_four_frames_and_idle")
+          print(json.dumps(verify_eating(case["trace"], [f"eat/{i}" for i in range(4)]), indent=2))
+          PY
+      - name: Upload synthetic native execution evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: avatar-workshop-native-synthetic
+          path: ${{ runner.temp }}/workshop-native/workshop-native.json
+          if-no-files-found: ignore
+          retention-days: 14
   art-preview:
     name: Standalone art preview
     runs-on: ubuntu-latest

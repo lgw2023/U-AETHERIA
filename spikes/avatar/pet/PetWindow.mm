@@ -843,7 +843,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     else if ([action isEqual:@"inspect"])
         [self reportWindow:@"inspect"];
 #ifdef PET_INSTRUMENTATION
-    else if ([action isEqual:@"inspect_workshop_menu"]) {
+    else if ([action isEqual:@"inspect_workshop_trace"]) {
+        evidence(@{@"kind": @"workshop_trace", @"snapshot": [_workshop drainTrace] ?: @{}});
+    } else if ([action isEqual:@"inspect_workshop_menu"]) {
         [self menuNeedsUpdate:_menu];
         NSMutableDictionary *items = [NSMutableDictionary new];
         for (NSString *group in @[@"角色动作", @"角色表情"]) {

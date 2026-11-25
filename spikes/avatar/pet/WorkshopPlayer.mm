@@ -12,6 +12,13 @@
     NSTimer *_timer;
     NSString *_selection;
     NSUInteger _index;
+#ifdef PET_INSTRUMENTATION
+    NSMutableArray<NSDictionary *> *_trace;
+    NSUInteger _traceSequence, _playbackID, _dropped;
+    NSArray<NSString *> *_frameKeys;
+    NSString *_imageKey;
+    BOOL _mirror;
+#endif
 }
 
 - (instancetype)initWithView:(NSImageView *)view options:(NSDictionary *)options {
@@ -21,18 +28,41 @@
         _options = options;
         _images = [NSMutableDictionary new];
         _selection = @"待机";
+#ifdef PET_INSTRUMENTATION
+        _trace = [NSMutableArray new];
+        _imageKey = @"portrait";
+#endif
     }
     return self;
 }
 
-- (void)reset {
+- (void)dealloc {
+    [_timer invalidate];
+}
+
+- (void)stopPlayback {
+#ifdef PET_INSTRUMENTATION
+    if (_timer)
+        [self recordEvent:@"cancel" imageKey:nil];
+#endif
     [_timer invalidate];
     _timer = nil;
     _frames = nil;
     _durations = nil;
     _index = 0;
+#ifdef PET_INSTRUMENTATION
+    _frameKeys = nil;
+#endif
+}
+
+- (void)reset {
+    [self stopPlayback];
     _selection = @"待机";
     _view.image = _idle;
+#ifdef PET_INSTRUMENTATION
+    ++_playbackID;
+    [self recordEvent:@"static" imageKey:@"portrait"];
+#endif
 }
 
 - (void)cancelMotion {
@@ -42,6 +72,10 @@
 
 - (void)showFrame {
     _view.image = _frames[_index];
+#ifdef PET_INSTRUMENTATION
+    NSString *key = _frameKeys[_index];
+    [self recordEvent:@"frame" imageKey:(_mirror ? [@"mirror/" stringByAppendingString:key] : key)];
+#endif
     NSTimeInterval seconds = _durations[_index].doubleValue / 1000.;
     if (!seconds)
         return;
@@ -50,9 +84,15 @@
         WorkshopPlayer *player = weak;
         if (!player || player->_timer != timer)
             return;
-        if (++player->_index == player->_frames.count)
-            [player reset];
-        else
+        player->_timer = nil;
+        if (++player->_index == player->_frames.count) {
+            [player stopPlayback];
+            player->_selection = @"待机";
+            player->_view.image = player->_idle;
+#ifdef PET_INSTRUMENTATION
+            [player recordEvent:@"complete" imageKey:@"portrait"];
+#endif
+        } else
             [player showFrame];
     }];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
@@ -119,9 +159,13 @@
         NSImage *image = [self expressionImages][column];
         if (!image)
             return NO;
-        [self reset];
+        [self stopPlayback];
         _view.image = image;
         _selection = command;
+#ifdef PET_INSTRUMENTATION
+        ++_playbackID;
+        [self recordEvent:@"static" imageKey:[NSString stringWithFormat:@"expression/%lu", (unsigned long)column]];
+#endif
         return YES;
     }
     for (NSDictionary *clip in _options[@"clips"]) {
@@ -137,10 +181,15 @@
                 return NO;
             [frames addObject:image];
         }
-        [self reset];
+        [self stopPlayback];
         _selection = command;
         _frames = frames;
         _durations = times;
+#ifdef PET_INSTRUMENTATION
+        ++_playbackID;
+        _frameKeys = clip[@"frames"];
+        _mirror = [clip[@"mirror"] boolValue];
+#endif
         [self showFrame];
         return YES;
     }
@@ -172,4 +221,29 @@
 - (NSDictionary *)state {
     return @{@"selection": _selection, @"frame": @(_index), @"playing": @(_timer != nil)};
 }
+
+#ifdef PET_INSTRUMENTATION
+- (void)recordEvent:(NSString *)event imageKey:(NSString *)key {
+    // No network or disk writes on a frame boundary: exporting is a separate probe action.
+    if (key)
+        _imageKey = key;
+    if (_trace.count == 256) {
+        [_trace removeObjectAtIndex:0];
+        ++_dropped;
+    }
+    [_trace addObject:@{@"seq": @(++_traceSequence), @"playback_id": @(_playbackID),
+                       @"at_ms": @(nowMs()), @"event": event, @"selection": _selection,
+                       @"frame": @(_index), @"image_key": _imageKey}];
+}
+
+- (NSDictionary *)drainTrace {
+    NSDictionary *snapshot = @{@"events": [_trace copy], @"capacity": @256, @"dropped": @(_dropped),
+                               @"captured_at_ms": @(nowMs()), @"state": [self state],
+                               @"cached_images": @(_images.count), @"expression_images": @(_expressions.count),
+                               @"active_timers": @(_timer != nil)};
+    [_trace removeAllObjects];
+    _dropped = 0;
+    return snapshot;
+}
+#endif
 @end

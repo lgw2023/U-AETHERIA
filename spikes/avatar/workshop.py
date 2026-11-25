@@ -20,10 +20,12 @@ CLIPS = (
     ("向上行走", ("背面_左脚在前", "背面_并腿过渡", "背面_右脚在前", "背面_并腿过渡"), (180,) * 4),
     ("向右行走", SIDE, (150,) * 8),
     ("向左行走", SIDE, (150,) * 8),
-    ("休闲", ("01_休闲", "02_休闲", "03_休闲", "04_休闲"), (370, 360, 360, 3420)),
+    ("休闲", ("01_休闲", "02_休闲", "03_休闲", "04_休闲"), (390, 390, 390, 3390)),
     ("工作", ("01_工作", "02_工作", "03_工作"), (360,) * 3),
     ("等待确认", ("04_等待确认",), (0,)),
 )
+# The recorded DeepSeek demo establishes timing only for this character's clip.
+CLIP_TIMING_OVERRIDES = {("DeepSeek", "休闲"): (370, 360, 360, 3420)}
 
 
 def read_workshop(name, root=PACK):
@@ -68,6 +70,7 @@ def read_workshop(name, root=PACK):
         if all(step in frames for step in steps):
             options["clips"].append({
                 "name": title, "frames": [frames[step] for step in steps],
-                "ms": durations, "mirror": title == "向左行走",
+                "ms": CLIP_TIMING_OVERRIDES.get((name, title), durations),
+                "mirror": title == "向左行走",
             })
     return options, assets

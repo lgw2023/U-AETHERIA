@@ -7,4 +7,8 @@
 - (BOOL)select:(NSString *)command motionAllowed:(BOOL)allowed;
 - (void)cancelMotion;
 - (NSDictionary *)state;
+#ifdef PET_INSTRUMENTATION
+// Bounded, in-memory native assignment events. Reading drains the buffer.
+- (NSDictionary *)drainTrace;
+#endif
 @end
