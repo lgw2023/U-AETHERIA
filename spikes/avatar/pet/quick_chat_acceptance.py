@@ -57,6 +57,19 @@ def send_from_field(pet, text):
     control(pet, "doubleSend")
 
 
+def held_turn(pet, endpoint, text):
+    # Hold the actual provider before its first delta so Core can acknowledge
+    # the thinking image (including the work clip's return to serious).
+    thinking = endpoint.hold(text, before_text=True)
+    speaking = endpoint.hold(text)
+    send_from_field(pet, text)
+    op = inspect(pet, lambda r: bool(r["operation"]))["operation"]
+    row, _ = visual(pet, op, "thinking")
+    assert row["player"]["selection"] == "认真"
+    thinking.set()
+    return op, speaking
+
+
 def history(core, scope):
     return ipc(core, "conversation_history", **scope)["items"]
 
@@ -87,10 +100,9 @@ def exercise(args, opts, endpoint, binary, catalog, rec):
         assert history(core, a) == []
         checks.append("menu_singleton_select_marked_text_newline")
         for i, text in enumerate(("你好", "再聊一轮")):
-            gate = endpoint.hold(text)
-            send_from_field(pet, text)
+            op, gate = held_turn(pet, endpoint, text)
             live = inspect(pet, lambda r: r["cancel_enabled"] and r["history"].endswith("回复　synthetic"))
-            op = live["operation"]
+            assert live["operation"] == op
             assert ipc(core, "get", **a, operation=op)["response"] is None
             row, ack = visual(pet, op, "speaking")
             assert ack["conversation_id"] == a["conversation_id"] and row["digest"] != idle
@@ -100,10 +112,9 @@ def exercise(args, opts, endpoint, binary, catalog, rec):
             assert row["digest"] == idle
             assert_history(pet, core, a, ["你好", "再聊一轮"][:i+1])
         checks.append("two_turns_partial_final_history_image_receipts")
-        gate = endpoint.hold("remember:A专属")
-        send_from_field(pet, "remember:A专属")
+        old, gate = held_turn(pet, endpoint, "remember:A专属")
         live = inspect(pet, lambda r: r["cancel_enabled"] and "confirmed:A专属" in r["history"])
-        old = live["operation"]
+        assert live["operation"] == old
         _, prior = visual(pet, old, "speaking")
         b = choose(pet, "星星")["scope"]
         fence = pet.runtime.sequence
@@ -211,6 +222,8 @@ def run(opts):
             assert rows[-1]["kind"] == "process_ended" and rows[-1]["returncode"] == 0
             pids.add(rows[-1]["pid"])
             for row in rows:
+                if row["kind"] == "webkit_processes":
+                    pids.update(row["services"].values())
                 if row["kind"] == "health":
                     pids.update(row[k] for k in ("host_pid", "core_pid", "dsh_pid") if row.get(k))
             shutdown, = [r for r in rows if r["kind"] == "workshop_shutdown"]
