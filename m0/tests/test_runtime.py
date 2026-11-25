@@ -154,6 +154,16 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         await request(self.root, "submit", operation="old", text="hold", **a)
         await self.poll("events", lambda row: row["deltas"], operation="old", after=0, **a)
         await request(self.root, "submit", operation="withdrawn", text="kept as history", **a)
+        listed = await request(self.root, "conversation_list", character_id=a["character_id"])
+        self.assertEqual([r["conversation_id"] for r in listed["items"]], [a["conversation_id"]])
+        with self.assertRaisesRegex(ProtocolError, "not_found"):
+            await request(self.root, "conversation_status", character_id=b["character_id"],
+                          conversation_id=a["conversation_id"])
+        with self.assertRaisesRegex(ProtocolError, "invalid_request"):
+            await request(self.root, "conversation_list", character_id=a["character_id"], after=1)
+        current = await request(self.root, "conversation_status", **a)
+        self.assertEqual(current["current"], {"operation": "old", "state": "running"})
+        self.assertGreater(current["history_seq"], 0)
         # The interrupt flag is local to a conversation and cannot stop another role's turn.
         await request(self.root, "submit", operation="future", text="next", interrupt=True, **b)
         self.assertEqual((await request(self.root, "get", operation="old", **a))["turn_state"], "running")

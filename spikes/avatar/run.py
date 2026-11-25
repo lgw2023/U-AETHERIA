@@ -151,12 +151,18 @@ def bridge(args, catalog):
 
     pet = getattr(args, "pet_runtime", None)
     native_link = None
-    if pet and args.core_state and args.conversation and appearance == DEFAULT and not packages:
+    chat = None
+    if pet:
+        from quick_chat import QuickChat
+        chat = QuickChat(args)
+        if hasattr(pet, "chat_scope"):
+            chat.scope = pet.chat_scope
+        config.update(chat.scope)
+    if pet and args.core_state and appearance == DEFAULT and not packages:
         from workshop_link import WorkshopLink
         native_link = WorkshopLink(args, catalog, epoch)
+        native_link.scope.update(chat.scope)
     config["workshop_link"] = native_link is not None
-    if native_link:
-        config["conversation_id"] = args.conversation
     if pet:
         pet.record({"kind":"stage","stage":"asset_verified","duration_ms":round((verified_at-prepared_at)*1000,2)})
 
@@ -238,6 +244,13 @@ def bridge(args, catalog):
                         result = asyncio.run(request(args.core_state,key))
                     except (ProtocolError, OSError, TimeoutError, EOFError):
                         raise Invalid("perception unavailable") from None
+                elif chat and key in ("chat_choices", "chat_bind", "chat_submit", "chat_cancel", "chat_snapshot"):
+                    result = chat.call(key, item)
+                    if key == "chat_bind" and "binding" in result:
+                        if native_link:
+                            native_link.rebind(result["binding"])
+                        # The supervised renderer also recovers this explicit selection after a crash.
+                        pet.chat_scope = result["binding"]
                 elif native_link and key in ("workshop_state", "workshop_receipt", "workshop_retire"):
                     result = native_link.call(key, item)
                     if key == "workshop_receipt" and result.get("received_at_ms") and config["probe"]:

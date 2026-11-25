@@ -328,10 +328,17 @@ class Core:
         elif method in ("character_archive", "character_restore"):
             state = "archived" if method == "character_archive" else "active"
             result = identity.set_state(character, state, request.get("expected_version"), self.store.withdraw_queued)
+        elif method == "conversation_list":
+            after = request.get("after")
+            if after is not None and not valid_id(after):
+                raise Rejected("invalid_request")
+            return conversations.list(character, after)
         elif method == "conversation_create":
             return conversations.create(character)
         else:
             scope = self.request_scope(request)
+            if method == "conversation_status":
+                return conversations.status(scope)
             if method == "conversation_history":
                 return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
             state = "archived" if method == "conversation_archive" else "active"

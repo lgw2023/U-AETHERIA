@@ -8,7 +8,7 @@ IO_TIMEOUT = 2
 DOMAIN_COMMANDS = frozenset({
     "owner", "character_create", "character_get", "character_list", "character_edit",
     "character_copy", "character_archive", "character_restore", "conversation_create",
-    "conversation_resume", "conversation_archive", "conversation_history",
+    "conversation_list", "conversation_status", "conversation_resume", "conversation_archive", "conversation_history",
 })
 
 

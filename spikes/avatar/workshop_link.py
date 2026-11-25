@@ -19,6 +19,12 @@ class WorkshopLink:
         self.generation = 0
         self.lock = Lock()
 
+    def rebind(self, scope):
+        # The AppKit follower drains its old receipt/retire queue before this call.
+        with self.lock:
+            self.scope.update(scope)
+            self.generation = 0
+
     def call(self, method, body):
         revision = body["revision"]
         if type(revision) is not int or not 0 <= revision < 2**53:
@@ -26,6 +32,8 @@ class WorkshopLink:
         with self.lock:
             if self.closed or revision < self.revision or (method == "workshop_receipt" and revision != self.revision):
                 raise ValueError("retired window")
+            if not self.scope["conversation_id"]:
+                return {"semantic_state": "idle"}
             if revision > self.revision:
                 self.generation = self.catalog.retire_window(self.epoch, 0)
                 self.revision = revision

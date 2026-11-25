@@ -9,7 +9,7 @@
     NSUInteger _reads, _inFlight, _peakInFlight;
     double _readMs, _longestReadMs;
 #endif
-    BOOL _enabled, _motion, _expressions, _polling;
+    BOOL _enabled, _motion, _expressions, _polling, _switching;
     NSDictionary *_current, *_pendingReceipt;
 }
 
@@ -73,8 +73,20 @@
 }
 #endif
 
+- (void)bind:(NSDictionary *)body completion:(void (^)(NSDictionary *))completion {
+    _switching = YES;
+    [self retire];
+    dispatch_async(_io, ^{
+        NSDictionary *result = post(@"chat_bind", body);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_switching = NO;
+            completion(result ?: @{@"error": @"unavailable"});
+        });
+    });
+}
+
 - (void)poll {
-    if (!_enabled) return;
+    if (_switching || !_enabled) return;
     if (_current && [_current[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000)
         [self apply:nil revision:_revision];
     if (_polling) return;

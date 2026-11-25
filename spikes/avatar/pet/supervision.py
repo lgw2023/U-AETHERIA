@@ -222,7 +222,7 @@ async def run(args):
                     abs(restored_geometry[k] - smaller[k]) <= 1
                     for k in ("x", "y", "width")
                 )
-                await controlled(control, new["pid"], "聊天窗口")
+                await controlled(control, new["pid"], "打开外部聊天应用")
                 await event(out, lambda r: r["kind"] == "chat_handoff" and r["opened"])
                 async with asyncio.timeout(5):
                     while not (root / "chat-opened").exists():

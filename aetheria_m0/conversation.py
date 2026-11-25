@@ -22,6 +22,32 @@ class Conversations:
                             (scope.conversation_id, scope.owner_id, character, now_ms()))
         return self.get(scope)
 
+    def list(self, character, after):
+        self.identity.get(character)
+        rows = self.db.execute("""
+            SELECT id AS conversation_id, rowid AS number, state FROM conversations
+            WHERE owner_id=? AND character_id=? AND id>? ORDER BY id LIMIT 17
+        """, (self.identity.owner_id, character, after or "")).fetchall()
+        return {"items": [dict(r) for r in rows[:16]],
+                "next_cursor": rows[15]["conversation_id"] if len(rows) > 16 else None}
+
+    def status(self, scope):
+        result = self.get(scope)
+        result["history_seq"] = self.db.execute("""
+            SELECT coalesce(max(h.seq),0) FROM conversation_turns q
+            JOIN conversation_history h ON h.operation=q.operation
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+        """, scope).fetchone()[0]
+        # Report the executing turn first, then the oldest pending submission.
+        row = self.db.execute("""
+            SELECT q.operation, coalesce(t.state,'queued') AS state FROM conversation_turns q
+            LEFT JOIN turns t ON t.operation=q.operation
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND q.withdrawn_at IS NULL
+              AND (t.state IS NULL OR t.state IN ('dispatching','running','cancelling'))
+            ORDER BY t.state IS NULL,q.rowid LIMIT 1
+        """, scope).fetchone()
+        return {**result, "current": dict(row) if row else None}
+
     def scope(self, character, conversation):
         scope = Scope(self.identity.owner_id, character, conversation)
         self.get(scope)
@@ -29,7 +55,7 @@ class Conversations:
 
     def get(self, scope):
         row = self.db.execute("""
-            SELECT d.id AS conversation_id,d.owner_id,d.character_id,d.state,d.version,d.created_at,
+            SELECT d.id AS conversation_id,d.rowid AS number,d.owner_id,d.character_id,d.state,d.version,d.created_at,
                    c.state AS character_state
             FROM conversations d JOIN characters c ON (c.owner_id,c.id)=(d.owner_id,d.character_id)
             WHERE (d.owner_id,d.character_id,d.id)=(?,?,?)
