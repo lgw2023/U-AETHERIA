@@ -14,9 +14,37 @@ class Workshop(unittest.TestCase):
         self.assertEqual(clips["向左行走"], clips["向右行走"])
         self.assertEqual(clips["向下行走"][0][1::2], ("01_站立待机",) * 2)
         self.assertEqual(clips["向右行走"][1], (150,) * 8)
-        self.assertEqual(clips["休闲"][1], (370, 360, 360, 3420))
-        self.assertEqual(sum(clips["休闲"][1]), 4510)
+        self.assertEqual(clips["休闲"][1], (390, 390, 390, 3390))
+        self.assertEqual(sum(clips["休闲"][1]), 4560)
         self.assertEqual(clips["等待确认"][1], (0,))
+
+    def test_deepseek_leisure_timing_does_not_change_other_characters(self):
+        names = ("GPT", "Gemini", "Claude", "DeepSeek", "Kimi", "Grok")
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            index = root / INDEX
+            index.parent.mkdir()
+            records = []
+            for name in names:
+                (root / name).mkdir()
+                for frame in range(1, 5):
+                    path = f"{name}/{frame:02d}_休闲.png"
+                    data = f"synthetic {name} leisure frame {frame}".encode()
+                    (root / path).write_bytes(data)
+                    records.append({
+                        "models": [name], "path": path, "set": "工坊动作帧",
+                        "sha256": hashlib.sha256(data).hexdigest(),
+                    })
+            raw = json.dumps({"records": records}).encode()
+            index.write_bytes(raw)
+            with patch("workshop.INDEX_HASH", hashlib.sha256(raw).hexdigest()):
+                for name in names:
+                    with self.subTest(character=name):
+                        options, _ = read_workshop(name, root)
+                        self.assertEqual([clip["name"] for clip in options["clips"]], ["休闲"])
+                        expected = ((370, 360, 360, 3420) if name == "DeepSeek"
+                                    else (390, 390, 390, 3390))
+                        self.assertEqual(options["clips"][0]["ms"], expected)
 
     def test_deepseek_clips_match_the_audited_release_inventory(self):
         repository = Path(__file__).resolve().parents[3]
@@ -36,7 +64,8 @@ class Workshop(unittest.TestCase):
             self.assertEqual(media["format"], "PNG", stem)
             self.assertTrue(media["alpha"], stem)
             self.assertEqual(media["frames"], 1, stem)
-            self.assertIn((media["width"], media["height"]), {(256, 256), (229, 229)}, stem)
+            side = 229 if stem.endswith("_工作") or stem == "04_等待确认" else 256
+            self.assertEqual((media["width"], media["height"]), (side, side), stem)
 
         boards = [record for record in records if record["asset_type"] == "expression_board"]
         self.assertEqual(len(boards), 1)

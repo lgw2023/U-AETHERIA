@@ -10,11 +10,15 @@ python3.12 -B spikes/avatar/pet_window.py
 
 默认显示 **DeepSeek 蓝色大肥鱼**，取自深海工坊 DeepSeek 的透明正面待机帧。启动时用 `--appearance` 选择形象，例如 `python3.12 -B spikes/avatar/pet_window.py --appearance Claude`。参数接受 DeepSeek、GPT、Gemini、Claude、Kimi、Qwen、GLM 和 Grok。这项选择只对本次启动生效。Qwen、GLM 使用白底全身立绘，其余六款使用透明 Q 版待机帧。
 
-## DeepSeek 默认形象的 GIF 演示关键帧\n\n项目 Release 草稿中的 `deepseek-pet-window.gif`（186 × 248，31 帧，8.84 秒，无限循环）是现有蓝色大肥鱼/鲸鱼娘桌宠的实窗演示，不是另一套临时概念图。用户提供的关键帧截图标出了：0.00 秒待机、1.37 秒吃饭、2.09 秒吃饭动作延续、5.99 秒半身表情、7.99 秒回到待机。逐帧审计记录：第 0、26–27、30 帧为待机；第 1–25 帧为钢盆吃饭；第 28–29 帧为半身近景表情。详细帧时长、hash 与来源链见[素材审计](../../../docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json)。\n\n## 播放动作与切换表情
+## DeepSeek 默认形象的 GIF 演示关键帧
+
+项目 Release 草稿中的 `deepseek-pet-window.gif`（186 × 248，31 帧，8.84 秒，无限循环）是现有蓝色大肥鱼/鲸鱼娘桌宠的实窗演示，不是另一套临时概念图。用户提供的关键帧截图标出了：0.00 秒待机、1.37 秒吃饭、2.09 秒吃饭动作延续、5.99 秒半身表情、7.99 秒回到待机。逐帧审计记录：第 0、26–27、30 帧为待机；第 1–25 帧为钢盆吃饭；第 28–29 帧为半身近景表情。详细帧时长、hash 与来源链见[素材审计](../../../docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json)。
+
+## 播放动作与切换表情
 
 右键点击桌宠，或点菜单栏的鱼形图标。以默认的 DeepSeek 为例。
 
-1. 选“角色动作 → 休闲”。蓝色大肥鱼拿起钢盆吃饭，四帧依次播放 **370 / 360 / 360 / 3420 ms**，总计 4510 ms；最后一帧保持约 3.42 秒，随后回到待机。该时序由 PR #48 按已审计 GIF 的四个不同吃饭画面时长聚合修正。
+1. 选“角色动作 → 休闲”。蓝色大肥鱼拿起钢盆吃饭，四帧依次播放 **370 / 360 / 360 / 3420 ms**，总计 4510 ms；最后一帧保持约 3.42 秒，随后回到待机。该时序来自已审计 GIF，仅覆盖 DeepSeek 的休闲动作；其他角色保持原有时长。
 2. 选“角色动作 → 工作”可以看她在工位上操作潮汐仪。“等待确认”单独显示工位等待姿势，持续到下一次选择。
 3. 选“角色表情 → 惊讶”，再选“闭眼轻笑”。窗口显示当前角色的半身表情图。动作或表情菜单中的“待机”都能切回原来的全身形象。
 
@@ -34,6 +38,25 @@ python3.12 -B spikes/avatar/pet_window.py
 拖动角色改变位置，右键打开操作菜单。在显式加载 Live2D 测试模型时，点击落在模型声明的命中区后，Coordinator 按当前偏好处理注视与资源声明的 Tap 动作。菜单里的“轻触角色”提供键盘及辅助功能入口。停止状态持续至用户恢复；系统减少动态和角色自己的减少动态偏好共同生效。通过“点击穿透”让整个窗口让出鼠标。可用菜单栏的“显示并恢复交互”或全局 ⌘⌥R 恢复，快捷键冲突时仍可从菜单栏或 Dock 唤回。桌宠为当前应用时也支持 ⌘R。
 
 “状态与设置”分别显示 Host、Core、Renderer、角色和资源状态。“聊天窗口”是显式外部窗口入口，可用 `--chat-app /path/to/Chat.app` 设置已安装客户端，调用只打开应用。窗口配置存放于本机私有目录 `~/Library/Application Support/U-AETHERIA/PetWindow`。需要隔离时传 `--state DIR`，目录由当前用户拥有、权限为 0700。偏好保存显示器 UUID、工作区相对位置、窗口宽度和显示控制。衣装沿用有版本和首帧约束的表现缓存。二者都由桌宠单独管理。
+
+## 原生工坊验收
+
+在当前 macOS 会话下，可仅检查 DeepSeek。`AUDITED_PACK` 指向已审计精选包的根目录，`PRIVATE_OUTPUT` 指向本次新建的私有输出路径；脚本创建隔离状态和测试 Host。
+
+```sh
+python3 -B spikes/avatar/pet/workshop_acceptance.py \
+  --pack "$AUDITED_PACK" --output "$PRIVATE_OUTPUT" --model DeepSeek --cycles 3
+```
+
+`--model` 可多次指定，不传时检查全部八款形象。`--cycles` 默认 1，控制 DeepSeek 完整吃饭播放与中断后保持检查的重复次数。`summary.json` 保存原生图像赋值 trace 的时长和缓存计数，用于检查四帧顺序、回待机、旧动作是否覆盖新选择及重复操作后的缓存稳定性。trace 从首帧赋值计时，取代 PR #51 的轮询测时；它记录 `NSImageView` 图像赋值，不是屏幕实际呈现回执。
+
+不依赖私有原画的 AppKit 合成测试可独立运行。每次运行使用独立输出路径：
+
+```sh
+bash spikes/avatar/tests/run_workshop_native.sh "$PRIVATE_OUTPUT"
+```
+
+同一脚本加入 `macos-15` CI，当前执行状态见[2026-11-25 原生回归报告](../../../docs/quality/avatar-workshop-native-regression-2026-11-25.md)。合成图检查裁切与镜像的像素算法；目标 Mac 原画的表情、头饰、锚点和清晰度仍单独验收。本节回归不要求切换账户、修改系统权限或真实睡眠；下方 Live2D 多屏与系统睡眠专项不作为本节的前置条件。
 
 ## 连接 Core
 

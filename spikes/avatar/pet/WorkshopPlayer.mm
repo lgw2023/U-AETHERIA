@@ -4,6 +4,8 @@
 #import <CommonCrypto/CommonDigest.h>
 #endif
 
+typedef void (^ClipCompletion)(BOOL finished);
+
 @implementation WorkshopPlayer {
     NSImageView *_view;
     NSImage *_idle;
@@ -13,9 +15,16 @@
     NSArray<NSImage *> *_frames;
     NSArray<NSNumber *> *_durations;
     NSTimer *_timer;
-    void (^_clipEnded)(BOOL finished);
+    ClipCompletion _clipEnded;
     NSString *_selection;
     NSUInteger _index;
+#ifdef PET_INSTRUMENTATION
+    NSMutableArray<NSDictionary *> *_trace;
+    NSUInteger _traceSequence, _playbackID, _dropped;
+    NSArray<NSString *> *_frameKeys;
+    NSString *_imageKey;
+    BOOL _mirror;
+#endif
 }
 
 - (instancetype)initWithView:(NSImageView *)view options:(NSDictionary *)options {
@@ -25,21 +34,61 @@
         _options = options;
         _images = [NSMutableDictionary new];
         _selection = @"待机";
+#ifdef PET_INSTRUMENTATION
+        _trace = [NSMutableArray new];
+        _imageKey = @"portrait";
+#endif
     }
     return self;
 }
 
-- (void)reset {
-    void (^ended)(BOOL) = _clipEnded;
+- (void)dealloc {
+    [_timer invalidate];
+}
+
+- (ClipCompletion)stopPlayback {
+    // Detach the callback before any cleanup or user code can re-enter this player.
+    ClipCompletion ended = _clipEnded;
     _clipEnded = nil;
+#ifdef PET_INSTRUMENTATION
+    if (_timer)
+        [self recordEvent:@"cancel" imageKey:nil];
+#endif
     [_timer invalidate];
     _timer = nil;
     _frames = nil;
     _durations = nil;
     _index = 0;
+#ifdef PET_INSTRUMENTATION
+    _frameKeys = nil;
+#endif
+    return ended;
+}
+
+- (void)assignIdle {
     _selection = @"待机";
     _view.image = _idle;
-    if (ended) ended(NO);
+#ifdef PET_INSTRUMENTATION
+    ++_playbackID;
+    [self recordEvent:@"static" imageKey:@"portrait"];
+#endif
+}
+
+- (void)interruptPlayback {
+    ClipCompletion ended = [self stopPlayback];
+    if (ended) {
+        // Automatic receipts have always observed the idle image at interruption.
+        // Manual selections have no callback and replace the image directly.
+        [self assignIdle];
+        ended(NO);
+    }
+}
+
+- (void)reset {
+    ClipCompletion ended = [self stopPlayback];
+    [self assignIdle];
+    if (ended)
+        ended(NO);
 }
 
 - (void)cancelMotion {
@@ -50,8 +99,8 @@
 - (void)showFrame {
     _view.image = _frames[_index];
 #ifdef PET_INSTRUMENTATION
-    if ([config[@"probe"] boolValue])
-        evidence(@{@"kind": @"workshop_frame", @"selection": _selection, @"frame": @(_index), @"ms": @(nowMs())});
+    NSString *key = _frameKeys[_index];
+    [self recordEvent:@"frame" imageKey:(_mirror ? [@"mirror/" stringByAppendingString:key] : key)];
 #endif
     NSTimeInterval seconds = _durations[_index].doubleValue / 1000.;
     if (!seconds)
@@ -61,19 +110,17 @@
         WorkshopPlayer *player = weak;
         if (!player || player->_timer != timer)
             return;
+        player->_timer = nil;
         if (++player->_index == player->_frames.count) {
+            ClipCompletion ended = [player stopPlayback];
+            player->_selection = @"待机";
+            player->_view.image = player->_idle;
 #ifdef PET_INSTRUMENTATION
-            NSString *clip = player->_selection;
+            // Finish the original playback before its receipt selects a new static pose.
+            [player recordEvent:@"complete" imageKey:@"portrait"];
 #endif
-            void (^ended)(BOOL) = player->_clipEnded;
-            player->_clipEnded = nil;
-            [player reset];
-            if (ended) ended(YES);
-#ifdef PET_INSTRUMENTATION
-            if ([config[@"probe"] boolValue])
-                evidence(@{@"kind": @"workshop_clip_end", @"clip": clip, @"selection": player->_selection,
-                           @"ms": @(nowMs())});
-#endif
+            if (ended)
+                ended(YES);
         } else
             [player showFrame];
     }];
@@ -141,9 +188,13 @@
         NSImage *image = [self expressionImages][column];
         if (!image)
             return NO;
-        [self reset];
+        [self interruptPlayback];
         _view.image = image;
         _selection = command;
+#ifdef PET_INSTRUMENTATION
+        ++_playbackID;
+        [self recordEvent:@"static" imageKey:[NSString stringWithFormat:@"expression/%lu", (unsigned long)column]];
+#endif
         return YES;
     }
     for (NSDictionary *clip in _options[@"clips"]) {
@@ -159,10 +210,15 @@
                 return NO;
             [frames addObject:image];
         }
-        [self reset];
+        [self interruptPlayback];
         _selection = command;
         _frames = frames;
         _durations = times;
+#ifdef PET_INSTRUMENTATION
+        ++_playbackID;
+        _frameKeys = clip[@"frames"];
+        _mirror = [clip[@"mirror"] boolValue];
+#endif
         [self showFrame];
         return YES;
     }
@@ -255,4 +311,29 @@
 - (NSDictionary *)state {
     return @{@"selection": _selection, @"frame": @(_index), @"playing": @(_timer != nil)};
 }
+
+#ifdef PET_INSTRUMENTATION
+- (void)recordEvent:(NSString *)event imageKey:(NSString *)key {
+    // No network or disk writes on a frame boundary: exporting is a separate probe action.
+    if (key)
+        _imageKey = key;
+    if (_trace.count == 256) {
+        [_trace removeObjectAtIndex:0];
+        ++_dropped;
+    }
+    [_trace addObject:@{@"seq": @(++_traceSequence), @"playback_id": @(_playbackID),
+                       @"at_ms": @(nowMs()), @"event": event, @"selection": _selection,
+                       @"frame": @(_index), @"image_key": _imageKey}];
+}
+
+- (NSDictionary *)drainTrace {
+    NSDictionary *snapshot = @{@"events": [_trace copy], @"capacity": @256, @"dropped": @(_dropped),
+                               @"captured_at_ms": @(nowMs()), @"state": [self state],
+                               @"cached_images": @(_images.count), @"expression_images": @(_expressions.count),
+                               @"active_timers": @(_timer != nil)};
+    [_trace removeAllObjects];
+    _dropped = 0;
+    return snapshot;
+}
+#endif
 @end

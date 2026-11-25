@@ -1,0 +1,245 @@
+{
+  "commit": "71fe173481710bee6c7806b7ef38067f53dfa455",
+  "fixtures": "synthetic in-memory pixels",
+  "os": "Version 15.8.2 (Build 24H232)",
+  "cases": [
+    {
+      "observed_ms": [
+        0,
+        446.04370833333815,
+        861.97695833334,
+        1255.1202916666807,
+        4750.483125000013
+      ],
+      "passed": true,
+      "trace": {
+        "events": [
+          {
+            "at_ms": 68488.69854166667,
+            "selection": "休闲",
+            "playback_id": 1,
+            "event": "frame",
+            "frame": 0,
+            "image_key": "eat/0",
+            "seq": 1
+          },
+          {
+            "at_ms": 68934.74225000001,
+            "selection": "休闲",
+            "playback_id": 1,
+            "event": "frame",
+            "frame": 1,
+            "image_key": "eat/1",
+            "seq": 2
+          },
+          {
+            "at_ms": 69350.67550000001,
+            "selection": "休闲",
+            "playback_id": 1,
+            "event": "frame",
+            "frame": 2,
+            "image_key": "eat/2",
+            "seq": 3
+          },
+          {
+            "at_ms": 69743.81883333335,
+            "selection": "休闲",
+            "playback_id": 1,
+            "event": "frame",
+            "frame": 3,
+            "image_key": "eat/3",
+            "seq": 4
+          },
+          {
+            "at_ms": 73239.18166666669,
+            "selection": "待机",
+            "playback_id": 1,
+            "event": "complete",
+            "frame": 0,
+            "image_key": "portrait",
+            "seq": 5
+          }
+        ],
+        "capacity": 256,
+        "dropped": 0,
+        "active_timers": false,
+        "captured_at_ms": 73239.47516666669,
+        "expression_images": 0,
+        "state": {
+          "frame": 0,
+          "selection": "待机",
+          "playing": false
+        },
+        "cached_images": 4
+      },
+      "name": "eating_four_frames_and_idle",
+      "expected_ms": [
+        0,
+        370,
+        730,
+        1090,
+        4510
+      ]
+    },
+    {
+      "passed": true,
+      "selections": [
+        "惊讶",
+        "等待确认",
+        "待机",
+        "工作"
+      ],
+      "observation_ms": 4700,
+      "name": "cancel_and_replace_without_stale_frames"
+    },
+    {
+      "expression_count": 8,
+      "passed": true,
+      "name": "eight_expression_crops_and_horizontal_mirror",
+      "crop_pixels": [
+        440,
+        539
+      ]
+    },
+    {
+      "name": "static_holds_reduced_motion_and_failed_selection",
+      "passed": true
+    },
+    {
+      "name": "same_clip_restart_has_new_identity_and_frame_zero",
+      "passed": true
+    },
+    {
+      "cycles": 1000,
+      "active_timers": false,
+      "passed": true,
+      "trace_capacity": 256,
+      "expression_images": 8,
+      "overflow_reported": 6744,
+      "name": "1000_selection_cycles_bounded_cache_and_trace",
+      "cached_images": 11
+    },
+    {
+      "name": "release_during_playback",
+      "passed": true
+    },
+    {
+      "passed": true,
+      "work_frames": 3,
+      "cancelled": [
+        [
+          "accepted"
+        ],
+        [
+          "accepted",
+          "started"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed",
+          "interrupted"
+        ]
+      ],
+      "attentive": [
+        [
+          "accepted"
+        ],
+        [
+          "accepted",
+          "started"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed",
+          "completed"
+        ]
+      ],
+      "speaking": [
+        [
+          "accepted"
+        ],
+        [
+          "accepted",
+          "started"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed",
+          "completed"
+        ]
+      ],
+      "thinking": [
+        [
+          "accepted"
+        ],
+        [
+          "accepted",
+          "started"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed",
+          "completed"
+        ]
+      ],
+      "interrupted": [
+        [
+          "accepted"
+        ],
+        [
+          "accepted",
+          "started"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed"
+        ],
+        [
+          "accepted",
+          "started",
+          "visual_committed",
+          "interrupted"
+        ]
+      ],
+      "name": "presentation_receipts_complete_interrupt_and_reentrant_cancel"
+    }
+  ],
+  "platform": "macOS AppKit",
+  "schema_version": 1,
+  "scope": "native image assignments, timer lifecycle, crop pixels and cache reuse; no original-character visual sign-off",
+  "passed": true,
+  "source": {
+    "pull_request": 55,
+    "head_sha": "dc82b7af657ae2225f092864e6330d2e88e46e0d",
+    "run_url": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45523460967",
+    "job_url": "https://github.com/lgw2023/U-AETHERIA/actions/runs/45523460967/job/138900851887",
+    "runner_image": "macos-15-arm64",
+    "artifact_id": 14981132096,
+    "artifact_zip_sha256": "118c66c6877262b420210608efdd73382edd0189ba629fbb0c390495b3b39d1b"
+  }
+}

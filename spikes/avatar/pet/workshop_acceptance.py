@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import platform
 import sqlite3
 import sys
 from tempfile import TemporaryDirectory
@@ -19,6 +20,7 @@ from assets import Catalog
 from pet_window import Runtime, build, owned_host, parser, renderer
 from portraits import PORTRAITS, read_portrait
 from workshop import CLIPS, read_workshop
+from pet.workshop_trace import verify_eating, verify_interruption
 
 
 MOTIONS = [name for name, _, _ in CLIPS]
@@ -56,6 +58,9 @@ class Probe:
     def menu(self):
         return self.send("inspect_workshop_menu", lambda r: r["kind"] == "workshop_menu")["items"]
 
+    def trace(self):
+        return self.send("inspect_workshop_trace", lambda r: r["kind"] == "workshop_trace")["snapshot"]
+
     def denied(self, name):
         after = self.runtime.sequence
         self.runtime.actions.extend((f"workshop/{name}", "inspect"))
@@ -88,28 +93,29 @@ def domain_state(core):
                 for name in sorted(tables)}
 
 
-def eating_timing(probe):
-    """Measure the four native eating-frame boundaries against the audited GIF."""
-    after = probe.runtime.sequence
+def eating_timing(probe, expected_keys):
+    """Measure native image assignments; control polling is not a frame clock."""
+    probe.select("待机", False)
+    probe.trace()
     probe.select("休闲", True)
-    # A 1 s control poll can skip both 360 ms frames. Use the player's monotonic
-    # timestamps after NSImageView assignment and natural clip completion.
-    end = probe.wait(lambda r: r["kind"] == "workshop_clip_end" and r["clip"] == "休闲", after)
-    frames = [r for r in probe.runtime.recent(after) if r["kind"] == "workshop_frame" and r["selection"] == "休闲"]
-    assert [r["frame"] for r in frames] == [0, 1, 2, 3], frames
-    start = frames[0]["ms"]
-    boundaries = [r["ms"] - start for r in frames]
-    for actual, expected in zip(boundaries[1:], (370, 730, 1090), strict=True):
-        assert abs(actual - expected) <= 220, (expected, actual)
-    assert end["selection"] == "待机"
-    assert abs(end["ms"] - frames[-1]["ms"] - 3420) <= 350
-    assert abs(end["ms"] - start - 4510) <= 350
-    print("DeepSeek eating frame boundaries (ms):", boundaries, "end:", end["ms"] - start, flush=True)
+    # Timers record to memory while the renderer is left undisturbed.
+    time.sleep(4.7)
+    snapshot = probe.trace()
+    result = verify_eating(snapshot, expected_keys=expected_keys)
+    return {**result, "cached_images": snapshot["cached_images"],
+            "expression_images": snapshot["expression_images"]}
 
 
-def lifecycle(probe):
+def interruption(probe):
+    probe.select("待机", False)
+    probe.trace()
     probe.select("休闲", True)
     probe.select("惊讶", False)
+    # Observe beyond the cancelled clip's original deadline, not just its replacement receipt.
+    time.sleep(4.6)
+    return verify_interruption(probe.trace())
+
+def lifecycle(probe):
     probe.select("休闲", True)
     hidden = probe.window("hide", "hide")
     assert not hidden["visible"] and hidden["workshop"]["selection"] == "待机", hidden
@@ -131,6 +137,12 @@ def lifecycle(probe):
     probe.select("等待确认", False)
     assert probe.window()["workshop"]["selection"] == "等待确认"
     probe.window("reduce", "reduce")
+    probe.select("休闲", True)
+    paused = probe.window("still", "still")
+    assert paused["workshop"] == {"selection": "待机", "frame": 0, "playing": False}, paused
+    probe.denied("休闲")
+    probe.window("still", "still")
+    assert probe.window()["workshop"] == {"selection": "待机", "frame": 0, "playing": False}
     probe.select("向下行走", True)
     time.sleep(0.85)
     assert probe.window()["workshop"]["selection"] == "待机"
@@ -138,9 +150,7 @@ def lifecycle(probe):
     assert not probe.window("restore", "restored")["click_through"]
 
 
-def run(pack, output):
-    os.umask(0o077)
-    output.mkdir(mode=0o700, exist_ok=False)
+def exercise(pack, output, models, cycles, summary):
     with TemporaryDirectory(prefix="aeth-workshop-") as temp:
         root = Path(temp)
         args = parser().parse_args(["--state", str(root), "--start-host", "mock",
@@ -156,7 +166,7 @@ def run(pack, output):
             with patch("run.read_portrait", partial(read_portrait, root=pack)), patch(
                 "run.read_workshop", partial(read_workshop, root=pack)
             ):
-                for model in PORTRAITS:
+                for model in models:
                     args.appearance = model
                     with session(args, binary, catalog, output / f"{model}.jsonl") as probe:
                         row = probe.window()
@@ -174,11 +184,23 @@ def run(pack, output):
                             for motion in MOTIONS:
                                 probe.select(motion, motion != "等待确认")
                         if model == "DeepSeek":
-                            eating_timing(probe)
+                            options, _ = read_workshop(model, root=pack)
+                            expected_keys = next(c["frames"] for c in options["clips"] if c["name"] == "休闲")
+                            warmed_cache = None
+                            for cycle in range(cycles):
+                                eating = eating_timing(probe, expected_keys)
+                                interrupted = interruption(probe)
+                                cache = (eating["cached_images"], eating["expression_images"])
+                                if warmed_cache is None:
+                                    warmed_cache = cache
+                                assert cache == warmed_cache, (warmed_cache, cache)
+                                summary["deepseek_cycles"].append({"cycle": cycle + 1, "eating": eating,
+                                                                   "interruption": interrupted})
                             lifecycle(probe)
                         probe.select("待机", False)
                         probe.quit()
                     print(f"{model}: portrait, workshop menus, selections and quit passed", flush=True)
+                    summary["models"].append(model)
                 args.appearance = "DeepSeek"
                 with session(args, binary, catalog, output / "relaunch.jsonl") as probe:
                     row = probe.window()
@@ -192,12 +214,40 @@ def run(pack, output):
                     assert not probe.menu()
                     probe.quit()
             assert before == domain_state(args.core_state), "Protected Core rows changed"
+            summary["unchanged_core_tables"] = len(before)
+            summary["relaunch_and_missing_assets"] = "passed"
             print(f"Relaunch, missing-pack fallback and {len(before)} unchanged Core tables passed", flush=True)
+
+
+def run(pack, output, models=None, cycles=1):
+    if sys.platform != "darwin":
+        raise RuntimeError("The native acceptance runner requires macOS")
+    if cycles < 1:
+        raise ValueError("cycles must be positive")
+    os.umask(0o077)
+    output.mkdir(mode=0o700, exist_ok=False)
+    selected = list(dict.fromkeys(models or PORTRAITS))
+    summary = {"schema_version": 1, "status": "running", "evidence_scope": "native-image-assignment",
+               "visual_review": "not_performed", "platform": platform.platform(),
+               "python": platform.python_version(), "requested_models": selected, "requested_cycles": cycles,
+               "models": [], "deepseek_cycles": []}
+    try:
+        exercise(pack, output, selected, cycles, summary)
+        summary["status"] = "passed"
+    except BaseException as error:
+        summary.update(status="failed", error_type=type(error).__name__, error=str(error))
+        raise
+    finally:
+        (output / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--pack", required=True, type=Path, help="Local directory from the verified Draft ZIP")
     cli.add_argument("--output", required=True, type=Path, help="New private evidence directory")
+    cli.add_argument("--model", action="append", choices=tuple(PORTRAITS), help="Limit model checks; repeat to select more")
+    cli.add_argument("--cycles", type=int, default=1, help="DeepSeek complete-playback and interruption repetitions")
     options = cli.parse_args()
-    run(options.pack, options.output)
+    if options.cycles < 1:
+        cli.error("--cycles must be positive")
+    run(options.pack, options.output, options.model, options.cycles)
