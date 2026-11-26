@@ -2,7 +2,7 @@
 
 **Issue：** [#77](https://github.com/lgw2023/U-AETHERIA/issues/77) · **分支：** `art/qiguang-keyposes-timing-20261126`。
 **启动 main：** `565b551d141a31b92dee28e27f73ae200455311d`（PR #74 已合并）。
-**输入与状态入口：** [本阶段 brief](../qiguang-keyposes-timing-production-brief.md)及[阶段报告](../../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)。六张原图和无标签 3 × 2 对照表已交付，两档 72 格离线目视完成；当前没有候选阻断修订，真实网页与工程收尾待本机。
+**输入与状态入口：** [本阶段 brief](../qiguang-keyposes-timing-production-brief.md)及[阶段报告](../../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)。六张原图和无标签 3 × 2 对照表已交付，两档 72 格离线目视完成；本任务的本机执行结果见阶段报告，最终工程证据见 [PR #78](https://github.com/lgw2023/U-AETHERIA/pull/78)。
 
 ## 可直接粘贴的任务
 

@@ -7,7 +7,7 @@
   "start_main": "565b551d141a31b92dee28e27f73ae200455311d",
   "branch": "art/qiguang-keyposes-timing-20261126",
   "art_revision": "C03 key poses R01",
-  "status": "candidates_generated_offline_review_complete_local_browser_pending",
+  "status": "local_original_art_static_and_animatic_review_passed",
   "accepted_previous_stages": [
     {
       "issue": 61,
@@ -924,7 +924,7 @@
     "record_kind": "key-pose-animatic",
     "runtime_integration": false,
     "loop": false,
-    "durations_are": "configured_not_measured",
+    "durations_are": "configured; local_review.measured_segments_ms records actual playback",
     "scripts": [
       {
         "id": "response",
@@ -1050,7 +1050,7 @@
       "reduced_motion": "cancel and show script-specific static pose; clearing stays static"
     },
     "source_commit_field": "user_supplied_not_verified_by_page; outer capture must bind actual Git SHA and source hashes",
-    "actual_character_playback_review": "pending_local"
+    "actual_character_playback_review": "passed_at_both_css_sizes"
   },
   "capability_gaps": [
     "P03 downward gaze and head motion have not been drawn.",
@@ -1059,7 +1059,7 @@
     "E06 laugh is not used as a blink frame."
   ],
   "engineering_verification": {
-    "status": "pure_logic_and_source_recheck_passed_browser_pending",
+    "status": "local_development_art_preview_passed",
     "pure_logic": {
       "command": "npm test (spikes/avatar/art-preview)",
       "exit_code": 0,
@@ -1068,22 +1068,9 @@
       "old_core": 6,
       "new_pose_core": 5
     },
-    "synthetic_browser": {
-      "status": "not_executed_runtime_unavailable",
-      "attempt_exit_code": 1,
-      "reason": "Playwright Chromium headless shell and system Chromium binary unavailable",
-      "planned_new_groups": 6,
-      "planned_existing_groups": 10
-    },
     "final_clean_head_four_groups": {
-      "status": "pending_local",
-      "tested_head": null,
-      "clean_commit": null,
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null,
-      "summary_sha256": null
+      "record": "https://github.com/lgw2023/U-AETHERIA/pull/78",
+      "binding": "Post-commit summary and SHA recorded in PR."
     },
     "source_binding": "working tree source SHA-256; not a final-clean-head gate",
     "source_sha256": {
@@ -1103,20 +1090,34 @@
       "sha256": "52327b1ae320c617aec37a612ab5c407d78569a6c1a2c88055a63039973921bf",
       "passed": 3,
       "scope": "actual source functions in a controlled Node VM; not browser acceptance"
+    },
+    "cloud_synthetic_browser": {
+      "status": "not_executed_runtime_unavailable",
+      "attempt_exit_code": 1,
+      "reason": "Playwright Chromium headless shell and system Chromium binary unavailable",
+      "planned_new_groups": 6,
+      "planned_existing_groups": 10
+    },
+    "synthetic_browser": {
+      "status": "passed",
+      "existing": 10,
+      "pose": 6,
+      "test_fix": "poll asynchronous import conditions independently of the controlled animation clock",
+      "development_summary_sha256": "9c95bfa705eef3f10a7e72c3ffd2ee40c646dc0e82e51e0826a48dffbb0b9426"
     }
   },
   "required_local_work": {
     "static_capture": {
-      "status": "pending",
+      "status": "passed",
       "images": 6,
       "main_scenes_per_image": 8,
       "guide_scenes_per_image": 2,
       "expected_png_count": 60,
       "expected_ui_json_count": 60,
-      "actual_count": null
+      "actual_count": 60
     },
     "actual_art_animatic_and_lifecycle": {
-      "status": "pending",
+      "status": "passed",
       "complete_scripts": [
         "response",
         "thinking",
@@ -1137,7 +1138,8 @@
         "hold",
         "exit"
       ],
-      "P00_same_page_pixel_return_check": true
+      "P00_same_page_pixel_return_check": true,
+      "png_ui_pairs": 87
     },
     "native_integration": "later_stage",
     "physical_2x_display": "later_platform_review",
@@ -1165,12 +1167,404 @@
       "dpi": 96
     }
   },
-  "next_delivery": "Local-browser static and actual-art timing review, then evidence-led book transitions, gaze and needed in-between artwork.",
+  "next_delivery": "先补 P00 空手伸向书、双手接住书脊并落到 P04，再补 P04 合书、放下、松手回 P00。固定书宽、托手与脚底基准，随后补 P03 视线落页。",
   "integrated_main": "65b461a7f2d319206905c7f22421ca1494c38339",
   "upstream_preserved": {
     "pull_request": 76,
     "changed_paths": 15,
     "overlap_with_stage_paths": 0,
     "art_and_packaged_source_modified": false
+  },
+  "local_review": {
+    "evidence_root": "qiguang-keyposes-20261126",
+    "static_commit": "aa4dba4c89e38c1d6c53f64074a40b2177d994ec",
+    "playback_commit": "80012c49975122ee898a9782395b4ab257ff7e8b",
+    "environment": {
+      "os": "macOS 26.5.1 arm64",
+      "node": "v26.3.0",
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "dpr": 1,
+      "zoom": 1,
+      "visibility": "visible",
+      "systemReduce": false
+    },
+    "playback_source_sha256": {
+      "pose-preview.html": "63c9bfefa224befa32bd1afee8296c2ac92aff04ac98e61f75bc0f942fb18c9b",
+      "pose-preview.js": "ac07b85038e55998cc2627b920f881d2a7c7ada622206415b213b00da463a1f2",
+      "pose-preview-core.js": "c13e953e2449438c29ae058283cf4ad6af38cc906ffa6450e36f0b7715724080",
+      "pose-preview.css": "cce2691acb59f58a5c76a3b077ca3fddd9df6e27b0bf8f057e46fb72145c1002",
+      "styles.css": "a5507bb5c3216f51d8f227cbea7d34c36a3176b9e7e9971897575268349da348",
+      "preview-core.js": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0"
+    },
+    "evidence_index": "review-index.json",
+    "evidence_index_sha256": "19dd2ea076b8450eb9efc560b7b57f130863acabefe142553826219b9b400971",
+    "static": {
+      "p00-idle": {
+        "sha256": "0dd7d66495a54acf5b683a4d555070dac59486250710e622c68ce57d3d4710de",
+        "source_commit": "aa4dba4c89e38c1d6c53f64074a40b2177d994ec",
+        "png_sizes": [
+          [
+            187,
+            249
+          ],
+          [
+            373,
+            497
+          ]
+        ]
+      },
+      "p01-respond": {
+        "sha256": "d6653f4b35067525ab7e83143112de38e3bbd77b90a60aebf365dd8fd7dd5814",
+        "source_commit": "aa4dba4c89e38c1d6c53f64074a40b2177d994ec",
+        "png_sizes": [
+          [
+            187,
+            249
+          ],
+          [
+            373,
+            497
+          ]
+        ]
+      },
+      "p02-think": {
+        "sha256": "6f9d27185aecb7c63e296f0b7bac726317df28d54edc6196828263c592512434",
+        "source_commit": "aa4dba4c89e38c1d6c53f64074a40b2177d994ec",
+        "png_sizes": [
+          [
+            187,
+            249
+          ],
+          [
+            373,
+            497
+          ]
+        ]
+      },
+      "p03-work": {
+        "sha256": "fc1914b14d3d86ed9ae880a3f127e8d065c22b337aaf305a721338a4ee7d58bb",
+        "source_commit": "aa4dba4c89e38c1d6c53f64074a40b2177d994ec",
+        "png_sizes": [
+          [
+            187,
+            249
+          ],
+          [
+            373,
+            497
+          ]
+        ]
+      },
+      "p04-wait": {
+        "sha256": "500830b1750622d45faa1c6685ed83bc11f2a73b886a414c4cfe6d88ae04ff68",
+        "source_commit": "aa4dba4c89e38c1d6c53f64074a40b2177d994ec",
+        "png_sizes": [
+          [
+            187,
+            249
+          ],
+          [
+            373,
+            497
+          ]
+        ]
+      },
+      "p05-relax": {
+        "sha256": "755609bbe6a065d2d898857982c03991f6afff944647b7590d65875e7be0e0c5",
+        "source_commit": "aa4dba4c89e38c1d6c53f64074a40b2177d994ec",
+        "png_sizes": [
+          [
+            187,
+            249
+          ],
+          [
+            373,
+            497
+          ]
+        ]
+      }
+    },
+    "animatic_manifest_sha256": "e9477a0335e7e5d1134b6fa0761439ec608fea38cd7f6e5f21eb7b8c8dddcc1f",
+    "animatic_png_ui_pairs": 87,
+    "dimensions": [
+      [
+        1,
+        187,
+        249
+      ],
+      [
+        2,
+        373,
+        497
+      ]
+    ],
+    "pixel_identical_P00_returns": [
+      "1x-response-complete",
+      "1x-return-response",
+      "1x-thinking-complete",
+      "1x-return-thinking",
+      "1x-return-work",
+      "1x-return-wait",
+      "1x-leisure-complete",
+      "1x-return-leisure",
+      "2x-response-complete",
+      "2x-return-response",
+      "2x-thinking-complete",
+      "2x-return-thinking",
+      "2x-return-work",
+      "2x-return-wait",
+      "2x-leisure-complete",
+      "2x-return-leisure",
+      "resumed-completed",
+      "rapid-completed",
+      "final-return"
+    ],
+    "event_indices": [
+      1,
+      259
+    ],
+    "last_export_dropped": 9,
+    "events_sha256": "88523df9c668cc7b8a7282fb49a5f8f9b1f439aa98bc92beba238db35a9b67d2",
+    "intake_sha256": "cd86eb6d84aba2a6bc3a478a4cba45bbab7b1910d58e16e04925cc3102b79c3d",
+    "measured_segments_ms": [
+      {
+        "scale": 1,
+        "script": "response",
+        "poses": [
+          "P00",
+          "P01",
+          "P00",
+          "P00"
+        ],
+        "configured": [
+          240,
+          900,
+          260
+        ],
+        "actual": [
+          247.5,
+          900,
+          266.6
+        ],
+        "total": 1414.1
+      },
+      {
+        "scale": 1,
+        "script": "thinking",
+        "poses": [
+          "P00",
+          "P02",
+          "P00",
+          "P00"
+        ],
+        "configured": [
+          240,
+          1800,
+          260
+        ],
+        "actual": [
+          252.2,
+          1800,
+          250
+        ],
+        "total": 2302.2
+      },
+      {
+        "scale": 1,
+        "script": "work",
+        "poses": [
+          "P04",
+          "P03",
+          "P04",
+          "P04"
+        ],
+        "configured": [
+          300,
+          1400,
+          300
+        ],
+        "actual": [
+          304,
+          1400.5,
+          300.1
+        ],
+        "total": 2004.6
+      },
+      {
+        "scale": 1,
+        "script": "wait",
+        "poses": [
+          "P03",
+          "P04",
+          "P04",
+          "P04"
+        ],
+        "configured": [
+          180,
+          1800,
+          220
+        ],
+        "actual": [
+          180.7,
+          1800.1,
+          233.3
+        ],
+        "total": 2214.1
+      },
+      {
+        "scale": 1,
+        "script": "leisure",
+        "poses": [
+          "P00",
+          "P05",
+          "P00",
+          "P00"
+        ],
+        "configured": [
+          300,
+          1600,
+          300
+        ],
+        "actual": [
+          315.6,
+          1600,
+          299.2
+        ],
+        "total": 2214.8
+      },
+      {
+        "scale": 2,
+        "script": "response",
+        "poses": [
+          "P00",
+          "P01",
+          "P00",
+          "P00"
+        ],
+        "configured": [
+          240,
+          900,
+          260
+        ],
+        "actual": [
+          242.3,
+          900,
+          266.6
+        ],
+        "total": 1408.9
+      },
+      {
+        "scale": 2,
+        "script": "thinking",
+        "poses": [
+          "P00",
+          "P02",
+          "P00",
+          "P00"
+        ],
+        "configured": [
+          240,
+          1800,
+          260
+        ],
+        "actual": [
+          253.1,
+          1800,
+          249.5
+        ],
+        "total": 2302.6
+      },
+      {
+        "scale": 2,
+        "script": "work",
+        "poses": [
+          "P04",
+          "P03",
+          "P04",
+          "P04"
+        ],
+        "configured": [
+          300,
+          1400,
+          300
+        ],
+        "actual": [
+          308.3,
+          1400,
+          299.2
+        ],
+        "total": 2007.5
+      },
+      {
+        "scale": 2,
+        "script": "wait",
+        "poses": [
+          "P03",
+          "P04",
+          "P04",
+          "P04"
+        ],
+        "configured": [
+          180,
+          1800,
+          220
+        ],
+        "actual": [
+          186.3,
+          1800,
+          216.7
+        ],
+        "total": 2203
+      },
+      {
+        "scale": 2,
+        "script": "leisure",
+        "poses": [
+          "P00",
+          "P05",
+          "P00",
+          "P00"
+        ],
+        "configured": [
+          300,
+          1600,
+          300
+        ],
+        "actual": [
+          308.4,
+          1600.8,
+          299.4
+        ],
+        "total": 2208.6
+      }
+    ],
+    "observations": {
+      "P00": "E02 正视，双手垂在身侧，右侧金星、垂牌和两只靴尖完整。两档各自返回同一舞台的 P00 时，基准像素复原。",
+      "P01": "画面左侧摊开的手掌靠近发梢，深色袖口把手腕和披肩分开，小档也能看出招呼姿势。",
+      "P02": "同一只手转向下巴外缘，指尖低于嘴，眼睛和星饰均露出；与 P01 外翻的手掌容易区分。",
+      "P03": "画面左侧的手提起内页，书页形成斜角，另一只手托住深色书封。眼睛仍正视前方。",
+      "P04": "操作手落至页边，书页放平；往返 P03 时书脊、下沿和托手位置稳定。小档差异集中在指尖与页角，大档可见书页厚度。",
+      "P05": "两手空着叠在腰前，双袖向内收，与 P00 的垂手轮廓清楚可分。回待机时头部和脚底没有可见跳动。"
+    },
+    "visibility_method": "controlled document.hidden and visibilitychange; actual visibilityState recorded separately",
+    "reduced_motion": "real checkbox and emulated browser media preference",
+    "rapid_import": "original P01 bytes with distinguishable filenames; first decode deliberately released last",
+    "exit_probe": [
+      {
+        "persisted": false,
+        "urls": 0,
+        "background": "light",
+        "status": "pagehide",
+        "pose": "P03",
+        "phase": "static",
+        "run": "111",
+        "schedulerActive": "false"
+      }
+    ],
+    "browser_closed": true,
+    "page_errors": [],
+    "external_requests": [],
+    "blocking_art_revisions": []
   }
 }
