@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.10 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 / #77 / #81 已完成；#83 六张接触新图与两条局部分镜通过本机复核，见[当前报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)
+**版本：** v0.11 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 已完成；#86 书本下沿原图/192格离线完成，待本机，见[当前报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -79,11 +79,12 @@
 4. #73 / PR #74 已完成侧视 S04、背视 B02 与完整八张固定视窗半身的网页目视、同舞台切换及最终四组本地验收，正面复用 C03；
 5. #77 / PR #78 已完成待机原件及轻回应、思考、工作翻页、同书等待、空手放松五张新姿势，两档静态、五段实播与最终四组本地检查通过；
 6. #81 / PR #82 已完成取书、合书放下和视线落页六张补图，P00/P03/P04 保留原件；九图、三段时序、237 对网页证据与最终四组验收通过，B04 第五稿已接受；
-7. 当前 #83 六张接书和离手接触图已选稿，P00/B01/B02/B05 四原件字节保留；十格像素核验与 120 格离线目视完成，接触组和两条局部分镜已完成本机复核；书本来源与完整离场尚未指定；
-8. 各阶段按 OD-012 登记源稿、作者、来源和发行许可。
+7. #83 / PR #84 已完成六张接触图、四原件与两条局部分镜，297 对网页证据、15 项逻辑/21 组浏览器及最终四组通过，接受原件横移、回撤和靴底差异；
+8. 当前 #86 通过固定下沿画外通道已补十一张 U/D 出入图，保留 P00/B01/T01/T06/B05；书在腿靴前、人物完整，不附加新衣装或世界观持物来源；
+9. 各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
 
 母版 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)与八表情 [Issue #69](https://github.com/lgw2023/U-AETHERIA/issues/69)均已完成，成果分别保留于[母版记录](../quality/qiguang-master-candidate-2026-11-25.md)、[R01 报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)和 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)；对应[母版本地任务](prompts/qiguang-master-c01-local-codex-2026-11-25.md)与[八表情任务](prompts/qiguang-expressions-local-codex-2026-11-25.md)保留为复现入口。
 
-已完成跨形态结果见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)，[#77 关键姿势记录](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)与[#81 书本记录](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)保留各自已完成验收。当前 [Issue #83](https://github.com/lgw2023/U-AETHERIA/issues/83)、[接触中间图 brief](qiguang-book-contact-production-brief.md)和[本地 Codex 提示词](prompts/qiguang-book-contact-local-codex-2026-11-26.md)跟踪六张接触图与局部分镜。新图沿用 C03/E02 身份、B02 闭书体积和既定手侧别，不替换或重新认定已验收八表情；正式选型继续由 OD-041 归口。
+已完成跨形态见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)，[#77 关键姿势](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)、[#81 书本过渡](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)、[#83 接触图](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)保留各自验收。当前 [Issue #86](https://github.com/lgw2023/U-AETHERIA/issues/86)、[下沿 brief](qiguang-book-boundary-production-brief.md)与[本地 Codex 简版/完整任务](prompts/qiguang-book-boundary-local-codex-2026-11-26.md)跟踪十一补图及边界分镜；30次实际调用见[制作追溯](prompts/qiguang-book-boundary-imagegen-2026-11-26.md)。新图沿用 C03/E02、T01/T06 书形与已验收角色识别点，不重认八表情。十六原图与192格两档离线已实看，工具工作树16项逻辑与3组源码VM已通过；23组浏览器、网页原画与实播待本机；正式选型继续由 OD-041 归口。

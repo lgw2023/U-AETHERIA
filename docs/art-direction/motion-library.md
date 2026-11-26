@@ -95,4 +95,6 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 [#81](https://github.com/lgw2023/U-AETHERIA/issues/81) 已随 PR #82 完成：六张书本补图与 P00/P03/P04 原件、取书/合书放下/落页三段分镜通过本机静态及实播复核，B04 第五稿的轻微下沉已接受。三段配置、静态替代和实际结果保留于[书本 brief](qiguang-book-transitions-production-brief.md)与[报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)。
 
-当前 [#83](https://github.com/lgw2023/U-AETHERIA/issues/83) 保留 P00/B01/B02/B05，六张 T 接近/首次接触/环握/下降/单手松开/离手后回撤图已选稿并完成 120 格离线目视。可选接触组为接收 1780 ms、离手 1800 ms 两条五段分镜；正常与减少动态终态分别 B02/B05，Stop 回 P00。本机正常速度实播可见 T01 横移、T06 离手回撤及轻微靴底差异，制作和验证要求归[接触 brief](qiguang-book-contact-production-brief.md)，实际状态归[接触报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)。B01→T01 的书本来源、T06→B05 的完整离场仍未指定；局部关键图切镜不计为完整连续道具动画，也不修改上表既有工坊行为。
+[#83](https://github.com/lgw2023/U-AETHERIA/issues/83) 已随 PR #84 完成，六张 T 图、四原件和两条五段分镜通过 297 对本机证据及最终四组验收。T01 横移、T06 回撤和轻微靴底差异已接受，保留[接触 brief](qiguang-book-contact-production-brief.md)与[报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)。
+
+当前 [#86](https://github.com/lgw2023/U-AETHERIA/issues/86) 采用固定源 y=1448 下沿画外通道，让书在腿靴前方进入/离开；五原件保留，十一张U/D图经30次真实调用选定，同尺度表及两档192格离线实看完成。下沿进入八段 1240 ms 到 T01，下沿离开七段 1120 ms 到 B05；减少动态同终态，Stop P00，播放也需要 P00。固定完整画布与参考锚点，书可部分越界、人物须完整；左右靴外侧 ROI 与底行道具分开检查。工具工作树 16 项逻辑与 3 组源码 VM 通过，23 组浏览器定义未执行，160对网页原画静态、两段正常速度实播及最终四组待本机。规格归[下沿 brief](qiguang-book-boundary-production-brief.md)，实际状态归[报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)。该路径是独立分镜决定，不改变上表原生工坊或生产外部道具能力。

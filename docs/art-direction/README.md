@@ -1,12 +1,12 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 / #81 已完成；#83 六张接触新图和两段局部分镜通过本机复核；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 / #81 / #83 已完成；#86 书本下沿 R01 原图/离线实看完成，待本机；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
 ## 1. 当前起点
 
-本轮制作起点为 `main@62f10bbf39891ada57ecf125e12895fff70bf865`（PR #82 已合并），包含 [PR #72](https://github.com/lgw2023/U-AETHERIA/pull/72) 的 [AVA-A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)实现与证据。DeepSeek 原画视觉审阅、手动动作、绑定会话与连续 **2325.037 秒**常驻已完成；完整常驻标准为 **1800 秒（30 分钟）**。PR #57/#58 的原画与工具成果、[A3](../quality/avatar-a3-quick-chat-acceptance.md)和[A4](../quality/avatar-a4-receipt-acceptance.md)继续分别保留各自实测证据。
+本轮制作起点为 `main@4dd28ec601bede9627ae1b2d44e555b3e9c95696`（PR #84 已合并，包含 [A7](../quality/avatar-a7-live-dialogue-acceptance.md)），保留 [PR #72](https://github.com/lgw2023/U-AETHERIA/pull/72) 的 [AVA-A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)实现与证据。DeepSeek 原画视觉审阅、手动动作、绑定会话与连续 **2325.037 秒**常驻已完成；完整常驻标准为 **1800 秒（30 分钟）**。PR #57/#58 的原画与工具成果、[A3](../quality/avatar-a3-quick-chat-acceptance.md)和[A4](../quality/avatar-a4-receipt-acceptance.md)继续分别保留各自实测证据。
 
 栖光母版 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)与八表情 [Issue #69](https://github.com/lgw2023/U-AETHERIA/issues/69)均已完成。C03 原件保留为 E02，八表情 R01 的 64 组主视图、16 组参考线与同舞台 13 步切换均通过实际网页审阅；最终干净提交的四组本地检查均为 0，依据见[八表情报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)与 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)。
 
@@ -18,7 +18,9 @@
 
 [Issue #81](https://github.com/lgw2023/U-AETHERIA/issues/81) 已随 [PR #82](https://github.com/lgw2023/U-AETHERIA/pull/82) 完成：九张书本输入、三段时序与控制通过 237 对本机 PNG/UI JSON、14 项纯逻辑、19 组 Chromium 及最终四组检查。保留 B04 第五稿及已接受的轻微下沉，实际结论归[书本过渡报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)。
 
-当前 [Issue #83](https://github.com/lgw2023/U-AETHERIA/issues/83) 已经 13 次生成选出六张接近、首次接触、握稳、下降、松开托手及离手后回撤图，P00/B01/B02/B05 四原件字节保留。十格表逐像素核验和两档 120 格离线实际目视完成。本机 100 对静态和 197 对实播与控制记录通过复核。T01 横移、T06 回撤及最大 +8 源 px 靴底差异可见，局部接触顺序清楚。新图、独立接触组、离线和本机结果分别归[接触阶段报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)，执行入口为[制作 brief](qiguang-book-contact-production-brief.md)与[本地 Codex 任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md)。本轮已整合 A7 的 PR #80。
+[Issue #83](https://github.com/lgw2023/U-AETHERIA/issues/83) 已随 [PR #84](https://github.com/lgw2023/U-AETHERIA/pull/84) 完成：六张接触新图、四原件、120 格离线和 297 对网页证据通过，48/48 基准恢复、40 次中断、15 项逻辑/21 组 Chromium 与最终四组门禁通过。T01 横移、T06 回撤及最大 +8 源 px 靴底差异按局部分镜接受，结论归[接触阶段报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)。
+
+当前 [Issue #86](https://github.com/lgw2023/U-AETHERIA/issues/86) 决定书从固定源 y=1448 下沿画外通道、在腿靴前方进出，30 次真实生成已选十一张 U/D 新图，与 P00/B01/T01/T06/B05 五原件组成十六图；4×4 表与 192 格两档离线技术/实际目视完成。工具工作树 16 项逻辑与 3 组源码 VM 通过；23 组浏览器、160 对网页静态、两条八/七段实播及最终门禁待本机。规格与本机执行归[下沿 brief](qiguang-book-boundary-production-brief.md)和[简版/完整 Codex 任务](prompts/qiguang-book-boundary-local-codex-2026-11-26.md)，实际素材/工具/审阅状态归[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)。此画外通道不代表生产外部桌面道具系统。
 
 下表记录已有工坊资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
 
@@ -54,7 +56,11 @@
 | [美术质量验收](asset-quality-standard.md) | 唯一的 ART-QA 场景、检查方法和证据要求 |
 | [DeepSeek 蓝色大肥鱼主线计划](deepseek-primary-asset-plan.md) | 默认 Q 版鲸鱼娘/女仆形象的现有素材盘点、原生能力、证据与 P0 剩余任务 |
 | [栖光女性角色设定](official-character.md) | 项目原创女性辅助角色的正式 brief，以用户提供的两张 Release 设计图为视觉基准 |
-| [栖光接触中间图 brief](qiguang-book-contact-production-brief.md) | 当前 #83：六张接近/接触/离手图、四原件与两条局部分镜 |
+| [栖光书本下沿出入 brief](qiguang-book-boundary-production-brief.md) | 当前 #86：下沿画外通道、十一补图、五原件、遮挡与两条时序 |
+| [栖光书本下沿 R01 记录](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md) | 30 次生成、十六图摘要、192 格离线实看；160 对网页及实播待本机 |
+| [栖光下沿实际制作追溯](prompts/qiguang-book-boundary-imagegen-2026-11-26.md) | 30 次真实调用、11 选稿、19 弃稿与完整提示词/来源链 |
+| [栖光书本下沿本地 Codex 任务](prompts/qiguang-book-boundary-local-codex-2026-11-26.md) | 可复制简版和完整版；原图、边界/靴 ROI、实播/控制、最终四组与回写 |
+| [栖光接触中间图 brief](qiguang-book-contact-production-brief.md) | 已完成 #83：六张接近/接触/离手图、四原件与两条局部分镜 |
 | [栖光接触中间图 R01 记录](../quality/qiguang-book-contact-c03-r01-2026-11-26.md) | 13 次生成与六选稿、十图摘要、120 格离线实看、本机审阅及工程结果 |
 | [栖光接触阶段本地 Codex 任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md) | 十图 100 对静态、两段实播/控制与最终四组门禁复核步骤 |
 | [栖光书本过渡 brief](qiguang-book-transitions-production-brief.md) | 已完成 #81：取书、合书放下、视线落页补图与三段离散时序 |
@@ -122,19 +128,20 @@
 | 栖光正侧背与匹配半身（P1） | #73 / PR #74 已完成；S04、B02、八张半身的逐像素派生、网页目视、同舞台切换与最终本地检查通过 | 保留[已验收跨形态基线](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md) |
 | 栖光关键姿势与时序（P1） | #77 / PR #78 已完成；六图、五段实播、控制及最终四组本地检查通过 | 保留原六图及五段分镜的验收基线 |
 | 栖光书本过渡（P1） | #81 / PR #82 已完成；九图、三段时序、237 对本机证据、14 项纯逻辑/19 组浏览器及最终四组通过 | 保留[已验收书本基线](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)与 B04 第五稿 |
-| 栖光接触中间图（P1） | #83：六张 T 图选稿、四原件核验与 120 格离线目视完成；接触组及两条五段时序已实现，15 项纯逻辑/2 组源码 VM 通过 | 本机 100 对静态、197 对同台及控制、21 组 Chromium 通过，见[报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md) |
+| 栖光接触中间图（P1） | #83 / PR #84 已完成；十图、297 对网页证据、48/48 恢复、40 次中断及最终四组通过 | 保留[接触报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)与全部端点原件及接受差异 |
+| 栖光书本下沿出入（P1） | #86：十一 U/D 图＋五原件、4×4 表与192格离线技术/实看完成 | 工作树 16 逻辑＋3 源码 VM 通过；23 浏览器、160 对网页、八/七段实播与最终门禁待验，见[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md) |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
 
 最终整合的 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203) 均通过，最新 468 × 552 表情裁切与 `frame_drop` 检查已覆盖。123.083205 秒是合成短时回归，完整常驻仍以 A2 的 2325.037 秒为证；整合前 `ee8dcb1` 证据在本轮报告中保留。
 
-当前按[接触 brief](qiguang-book-contact-production-brief.md)补 B01→B02 与 B02→B05 的手指接触/遮挡，书本来源与完整离场另待确定。原生命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立原生工具及整合结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
+当前按[下沿 brief](qiguang-book-boundary-production-brief.md)验证已制作的 B01→T01 入画和 T06→B05 离画，保持固定画布及人物完整，前景书与靴测量分开。原生命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立原生工具及整合结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
 
 栖光制作以[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的 `qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）和 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）为依据。首轮八张全身图均为 1086 × 1448 RGBA，E02 与 C03 字节一致，另外七种表情已制作；E07 首稿眉势偏怒，选用重做的第二稿。无标签 4 × 2 表为 4344 × 2896，各格解码 RGBA 与单件一致。十张同尺度八格离线页覆盖两档、五背景共 80 次呈现，离线与实际网页目视均通过。历史 v0.2 中性稿和旧提示词不作为返修底稿。ART-QA 场景仍在[美术质量验收](asset-quality-standard.md)定义，实际结果保留在各执行报告。
 
-2026-11-25 本机已下载并核验两张原件，完成短发与长发等造型差异的目视对照，详见[栖光输入核对](../quality/qiguang-reference-intake-2026-11-25.md)。#61、#69、#73、#77、#81 的素材、审阅记录及对应本地任务均作为已完成阶段保留。当前 [#83](https://github.com/lgw2023/U-AETHERIA/issues/83)配套[接触阶段本地任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md)。现有 DeepSeek 原生图库尚不接受栖光任意 PNG，本阶段新素材使用独立预览器审阅。
+2026-11-25 本机已下载并核验两张原件，完成短发与长发等造型差异的目视对照，详见[栖光输入核对](../quality/qiguang-reference-intake-2026-11-25.md)。#61、#69、#73、#77、#81、#83 的素材、审阅记录及对应本地任务均作为已完成阶段保留。当前 [#86](https://github.com/lgw2023/U-AETHERIA/issues/86)配套[下沿出入本地任务](prompts/qiguang-book-boundary-local-codex-2026-11-26.md)。现有 DeepSeek 原生图库尚不接受栖光任意 PNG，本阶段新素材使用独立预览器审阅。
 
-[capture-review.cjs](../../spikes/avatar/art-preview/capture-review.cjs) 支持单图 8+2 组及 4 × 2 表情板 64+16 组实际网页取证，并绑定输入及输出摘要。C03、R01 八表情、S04/B02、八张半身、六张关键姿势和九张书本输入已分别完成实际目视；十张接触组输入已逐图捕获并实看 100 对静态证据，两段时序已在独立接触组完成实播。
+[capture-review.cjs](../../spikes/avatar/art-preview/capture-review.cjs) 支持单图 8+2 组及 4 × 2 表情板 64+16 组实际网页取证，并绑定输入及输出摘要。C03、R01 八表情、S04/B02、八张半身、六张关键姿势、九张书本及十张接触输入均保留已完成实看。当前下沿组十六原图与192格离线已实看，下一步捕获160对网页静态并复核八/七段正常速度实播，按实际本机结果回写。
 
 以上 CI 链接保留历史整合证据。当前及后续 PR 按[本地检查与工程交付](../delivery/ci-cd.md)执行，GitHub Actions 保持关闭；工具通过、原图目视与平台专项分别记录。
