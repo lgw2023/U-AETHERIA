@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 / #81 / #83 / #86 已完成；#89 完整取放书节奏审阅进行中；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 已完成本机原画与节奏验收；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -22,7 +22,7 @@
 
 已完成 [Issue #86 / PR #88](https://github.com/lgw2023/U-AETHERIA/pull/88)：书从固定源 y=1448 下沿画外通道、在腿靴前方进出，十一 U/D 新图与五原件、4×4 表及 192 格离线实看完成；本机 430 对证据、70/70 基准恢复、60 次改选/Stop 与最终四组通过。规格归[下沿 brief](qiguang-book-boundary-production-brief.md)，实际结论归[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)，旧差异按原结论保留。
 
-当前 [Issue #89](https://github.com/lgw2023/U-AETHERIA/issues/89) 复用 26 原件，P03 仅静态对照，25 图组织完整取书、放书和一轮节奏。三段配置为 3480/3180/8360 ms，十二处接缝与 B05→P00 是本轮首次整段审阅重点；离线校样/视频、网页实播和工程检查分别记证。规格归[完整节奏 brief](qiguang-book-cycle-production-brief.md)，实际进度归[阶段报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)，接续见[简版/完整本地任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md)。
+已完成 [Issue #89](https://github.com/lgw2023/U-AETHERIA/issues/89)：复用 26 原件，P03 仅静态对照，25 图组织完整取书、放书和一轮节奏。三段配置为 3480/3180/8360 ms，两档 96 面板静态、两份离线 MP4、本机 25 组 Chromium、两档 6 次正常速度实播与 389 对网页证据均通过，下一轮平滑补帧优先 `J12（B05→P00）` 与 `J03（U06→T01）`。规格归[完整节奏 brief](qiguang-book-cycle-production-brief.md)，实际结果归[阶段报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)，复现见[简版/完整本地任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md)。
 
 下表记录已有工坊资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
 
@@ -58,8 +58,8 @@
 | [美术质量验收](asset-quality-standard.md) | 唯一的 ART-QA 场景、检查方法和证据要求 |
 | [DeepSeek 蓝色大肥鱼主线计划](deepseek-primary-asset-plan.md) | 默认 Q 版鲸鱼娘/女仆形象的现有素材盘点、原生能力、证据与 P0 剩余任务 |
 | [栖光女性角色设定](official-character.md) | 项目原创女性辅助角色的正式 brief，以用户提供的两张 Release 设计图为视觉基准 |
-| [栖光完整取放书节奏 brief](qiguang-book-cycle-production-brief.md) | 当前 #89：复用 26 原件，三条整段时序、十二接缝和回待机 |
-| [栖光完整节奏 R01 记录](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md) | 输入追溯、离线校样/视频、工程检查及本机实播的实际结果 |
+| [栖光完整取放书节奏 brief](qiguang-book-cycle-production-brief.md) | 已完成 #89：复用 26 原件，三条整段时序、十二接缝和回待机 |
+| [栖光完整节奏 R01 记录](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md) | 输入追溯、离线校样/视频、本机 25 组 Chromium、两档三段实播与 389 对证据结果 |
 | [栖光完整节奏本地 Codex 任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md) | 可复制简版和完整版；两档三段实播、接缝、控制与最终四组 |
 | [栖光书本下沿出入 brief](qiguang-book-boundary-production-brief.md) | 已完成 #86：下沿画外通道、十一补图、五原件、遮挡与两条时序 |
 | [栖光书本下沿 R01 记录](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md) | 30 次生成、十六图摘要、192 格离线实看；160 对网页静态与四次正常速度实播已验收 |
@@ -135,7 +135,7 @@
 | 栖光书本过渡（P1） | #81 / PR #82 已完成；九图、三段时序、237 对本机证据、14 项纯逻辑/19 组浏览器及最终四组通过 | 保留[已验收书本基线](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)与 B04 第五稿 |
 | 栖光接触中间图（P1） | #83 / PR #84 已完成；十图、297 对网页证据、48/48 恢复、40 次中断及最终四组通过 | 保留[接触报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)与全部端点原件及接受差异 |
 | 栖光书本下沿出入（P1） | #86：十一 U/D 图＋五原件、4×4 表与192格离线技术/实看完成 | 工作树 16 逻辑＋3 源码 VM 通过；本机 23 组浏览器、160 对静态与八/七段实播通过，见[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md) |
-| 栖光完整取放书节奏（P1） | #89 复用 26 原件，P03 静态对照；三段 15/14/30 段、3480/3180/8360 ms | 十二接缝、两档正常速度与回待机首次整段审阅，见[完整节奏报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md) |
+| 栖光完整取放书节奏（P1） | #89 复用 26 原件，P03 静态对照；三段 15/14/30 段、3480/3180/8360 ms，两档 96 面板静态与两份离线 MP4 完成 | 本机 18 逻辑/25 Chromium、两档 6 次正常速度实播与 389 对网页证据通过，下一轮优先补 J12/J03，见[完整节奏报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md) |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。

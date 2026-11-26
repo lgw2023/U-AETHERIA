@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.12 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 / #86 已完成；#89 复用原图审阅完整取放书节奏，见[当前报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)
+**版本：** v0.12 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 已完成本机原画与整段节奏验收，见[当前报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -81,7 +81,7 @@
 6. #81 / PR #82 已完成取书、合书放下和视线落页六张补图，P00/P03/P04 保留原件；九图、三段时序、237 对网页证据与最终四组验收通过，B04 第五稿已接受；
 7. #83 / PR #84 已完成六张接触图、四原件与两条局部分镜，297 对网页证据、15 项逻辑/21 组浏览器及最终四组通过，接受原件横移、回撤和靴底差异；
 8. #86 / PR #88 已完成固定下沿画外通道的十一张 U/D 图、五原件及两段本机验收；书在腿靴前、人物完整，原色边/书位/靴底差异按既有结论接受；
-9. 当前 #89 复用 26 原件审阅完整取书、阅读、放书及 B05→P00，P03 仅静态对照；先观察十二接缝和整段节奏，再决定补帧；
+9. #89 已复用 26 原件完成完整取书、阅读、放书及 B05→P00 的两档正常速度实播与十二接缝复核，P03 仅静态对照，下一轮平滑补帧优先 J12 空手收手与 J03 上移桥接；
 10. 各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
@@ -90,4 +90,4 @@
 
 已完成跨形态见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)，[#77 关键姿势](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)、[#81 书本过渡](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)、[#83 接触图](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)和[#86 下沿出入](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)保留各自验收。下沿十一补图的 30 次调用见[制作追溯](prompts/qiguang-book-boundary-imagegen-2026-11-26.md)，C03/E02、T01/T06 书形和角色识别点保持。
 
-当前 [Issue #89](https://github.com/lgw2023/U-AETHERIA/issues/89)、[完整节奏 brief](qiguang-book-cycle-production-brief.md)与[本地 Codex 简版/完整任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md)跟踪三条 3480/3180/8360 ms 整段分镜。复用已有 26 原件，实际播放使用 25 图，P03 只作视线对照；原图静态基线、离线接缝/视频和网页实播各自记证。正式选型继续由 OD-041 归口。
+已完成 [Issue #89](https://github.com/lgw2023/U-AETHERIA/issues/89)、[完整节奏 brief](qiguang-book-cycle-production-brief.md)与[本地 Codex 简版/完整任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md)所跟踪的三条 3480/3180/8360 ms 整段分镜：复用已有 26 原件，实际播放使用 25 图，P03 只作视线对照；两档 96 面板离线接缝、本机 25 组 Chromium、两档 6 次正常速度实播与 389 对网页证据均通过，详见[完整节奏报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)。正式选型继续由 OD-041 归口。

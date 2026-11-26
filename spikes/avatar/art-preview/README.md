@@ -170,7 +170,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 新增阶段名 `read` 表示 B06 低头阅读，`idle-return` 表示末尾 P00 回待机；其余沿用既有阶段名。重复出现的 B02/B03/B04/P04 及多个 U/D 图通过 `phaseIndex` 区分。完成索引为 15、14、30。播放、导入、暂停/取消、换组和清理继续使用同一实现；Stop 始终回 P00，选组或选脚本不自动播放。
 
-本轮重点同台复核 P00→B01、U06→T01→T02、T03→B02→B04→B03→P04、P04→B06→P04、B02→T04→T05→T06、T06→D01、D04→D05→B05 和 B05→P00。以上毫秒数为 R01 配置，整段原画实播、完整节奏与补帧决定须另行记证，不能从旧局部验收直接推导。端点持时的来源、两档串看与本机接续按[整段制作说明](../../../docs/art-direction/qiguang-book-cycle-production-brief.md)执行。
+本轮重点同台复核 P00→B01、U06→T01→T02、T03→B02→B04→B03→P04、P04→B06→P04、B02→T04→T05→T06、T06→D01、D04→D05→B05 和 B05→P00。小档实测取书 3481.3 ms、放书 3182.5 ms、完整轮 8365.3 ms，大档 3481.9 / 3181.7 / 8365.3 ms；[阶段报告](../../../docs/quality/qiguang-book-cycle-c03-r01-2026-11-26.md)记录逐段事件、接缝观察与下一轮补帧优先级，端点持时来源与方法见[整段制作说明](../../../docs/art-direction/qiguang-book-cycle-production-brief.md)。
 
 ### 通用控制
 
