@@ -8,11 +8,13 @@
 
   // Review-only labels and timings. These are not production motion capabilities.
   const POSES = Object.freeze({ P00: "待机", P01: "轻回应", P02: "思考", P03: "工作翻页", P04: "同书等待", P05: "空手休闲" });
+  const BOOK_POSES = Object.freeze({ B01: "空手伸手", B02: "低位接书 / 放书", B03: "腰前半开书", B04: "腰前闭书", B05: "空手松手", B06: "工作视线落页" });
+  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES });
   const CANVAS = Object.freeze({ width: 1086, height: 1448 });
   const MAX_FILE_BYTES = 20 * 1024 * 1024;
-  function script(label, poses, durations, fallback) {
-    return Object.freeze({ label, fallback, finalPose: poses[2], totalMs: durations.reduce((a, b) => a + b, 0),
-      segments: Object.freeze(poses.map((pose, index) => Object.freeze({ pose, phase: ["enter", "hold", "exit"][index], durationMs: durations[index] }))) });
+  function script(label, poses, durations, fallback, phases = ["enter", "hold", "exit"]) {
+    return Object.freeze({ label, fallback, finalPose: poses.at(-1), totalMs: durations.reduce((a, b) => a + b, 0),
+      segments: Object.freeze(poses.map((pose, index) => Object.freeze({ pose, phase: phases[index], durationMs: durations[index] }))) });
   }
   const SCRIPTS = Object.freeze({
     response: script("轻回应 · 单次切镜", ["P00", "P01", "P00"], [240, 900, 260], "P01"),
@@ -21,20 +23,42 @@
     wait: script("工作姿势 → 静态等待", ["P03", "P04", "P04"], [180, 1800, 220], "P04"),
     leisure: script("空手休闲 · 单次切镜", ["P00", "P05", "P00"], [300, 1600, 300], "P05")
   });
+  const BOOK_SCRIPTS = Object.freeze({
+    pickup: script("伸手 → 接书 → 打开", ["P00", "B01", "B02", "B04", "B03", "P04"], [240, 240, 320, 240, 280, 500], "P04", ["enter", "reach", "receive", "lift", "open", "hold"]),
+    putdown: script("合书 → 放下 → 松手", ["P04", "B03", "B04", "B02", "B05", "P00"], [300, 240, 300, 320, 240, 300], "P00", ["enter", "close", "closed", "lower", "release", "exit"]),
+    reading: script("持书 → 视线落页 → 等待", ["P04", "B06", "P04"], [300, 1600, 400], "P04")
+  });
+  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS });
+  const REVIEW_SETS = Object.freeze({
+    keyposes: Object.freeze({ label: "关键姿势 R01", poseIds: Object.freeze(Object.keys(POSES)), scriptIds: Object.freeze(Object.keys(SCRIPTS)),
+      description: "六张关键姿势原图的离散切镜，保留 R01 五段分镜。此组没有取书、放书或视线落页补图。",
+      scope: "Static R01 key-pose cuts; no drawn pickup/put-away or gaze changes in this review set." }),
+    book: Object.freeze({ label: "书本过渡 R01", poseIds: Object.freeze(["P00", "P03", "P04", ...Object.keys(BOOK_POSES)]), scriptIds: Object.freeze(Object.keys(BOOK_SCRIPTS)),
+      description: "三张已验收基准与六张补图，用于取书、放书和视线落页的离散时序。道具出入遮挡、连续中间帧与眨眼尚未制作。",
+      scope: "Book transition key-pose cuts and a downward-gaze pose; no continuous animation, prop entrance/exit occlusion or blink frames." })
+  });
 
   function getScript(id) {
-    if (!Object.hasOwn(SCRIPTS, id)) throw new RangeError("未知分镜。");
-    return SCRIPTS[id];
+    if (!Object.hasOwn(ALL_SCRIPTS, id)) throw new RangeError("未知分镜。");
+    return ALL_SCRIPTS[id];
   }
   function getPose(id) {
-    if (!Object.hasOwn(POSES, id)) throw new RangeError("未知姿势。");
+    if (!Object.hasOwn(ALL_POSES, id)) throw new RangeError("未知姿势。");
     return id;
+  }
+  function getReviewSet(id) {
+    if (!Object.hasOwn(REVIEW_SETS, id)) throw new RangeError("未知审阅组。");
+    return REVIEW_SETS[id];
+  }
+  function requiredPoseIds(id) {
+    const selected = getScript(id);
+    return [...new Set(["P00", selected.fallback, ...selected.segments.map(segment => segment.pose)])];
   }
   function sample(scriptId, elapsedMs) {
     const selected = getScript(scriptId);
     if (!Number.isFinite(elapsedMs) || elapsedMs < 0) throw new RangeError("经过时间须为非负有限数。");
     const elapsed = Math.min(elapsedMs, selected.totalMs);
-    if (elapsed === selected.totalMs) return { pose: selected.finalPose, phase: "complete", elapsedMs: elapsed, totalMs: selected.totalMs, phaseIndex: 3, phaseElapsedMs: 0, complete: true };
+    if (elapsed === selected.totalMs) return { pose: selected.finalPose, phase: "complete", elapsedMs: elapsed, totalMs: selected.totalMs, phaseIndex: selected.segments.length, phaseElapsedMs: 0, complete: true };
     let start = 0;
     for (let index = 0; index < selected.segments.length; index++) {
       const segment = selected.segments[index];
@@ -99,14 +123,14 @@
   }
   function poseIdFromName(name) {
     if (name === "qiguang-master-c03-e02-raw.png") return "P00";
-    const matches = [...String(name).matchAll(/(?:^|[-_. ])(P0[0-5])(?=[-_. ]|$)/gi)];
+    const matches = [...String(name).matchAll(/(?:^|[-_. ])(P0[0-5]|B0[1-6])(?=[-_. ]|$)/gi)];
     return matches.length === 1 ? matches[0][1].toUpperCase() : null;
   }
   function validatePoseFile(file) {
     if (!file || !/\.png$/i.test(file.name || "") || (file.type && file.type !== "image/png")) return "请选择 PNG 原图。";
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_FILE_BYTES) return "每张 PNG 须大于 0 且不超过 20 MiB。";
-    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05；C03 原始文件名可直接作为 P00。";
+    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05 或 B01–B06；C03 原始文件名可直接作为 P00。";
     return null;
   }
-  return Object.freeze({ POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
+  return Object.freeze({ POSES, BOOK_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
 });

@@ -55,15 +55,17 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 该 JSON 是预览器自身的工作记录，`schemaVersion` 只表示此记录格式版本。它不属于生产资源 manifest、Core 事件或应用接口；导出也不应用外观到主程序。正式资源的安装和应用继续按[Asset Pipeline](../../../docs/specifications/asset-pipeline.md)与[Binding](../../../docs/specifications/outfit-and-presentation-binding.md)完成。
 
-## 关键姿势分镜页（pose-0.1）
+## 关键姿势分镜页（pose-0.2）
 
-直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 [ART-W03 / #77](https://github.com/lgw2023/U-AETHERIA/issues/77) 的独立制作入口。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
+直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 ART-W03 的独立制作入口，保留 [#77 的六姿势 R01](https://github.com/lgw2023/U-AETHERIA/issues/77)，并增加显式可选的书本过渡审阅组。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
 
-默认空白、无自动播放或重复。页面不生成中间帧，不做交叉淡化、整图摇摆或缩放呼吸。取书、收书、眨眼和视线动画尚未提供；“进入/保持/退出”是分镜阶段标签，不能当作已画完的连续动作。六张身体候选均以 C03 的 E02 平静脸为制作基准；本页不改画表情，也不接入 Core、生产 Binding 或原生播放器。
+默认选择“关键姿势 R01”、舞台空白、无自动播放或重复。原六图和五段时间表无需任何新增素材即可继续使用。选择“书本过渡 R01”后显示其九张图和三段时间表；换组取消旧分镜并回 P00，已确认素材保留，隐藏与减少动态标志保留。
+
+页面不生成中间帧，不做交叉淡化、整图摇摆或缩放呼吸。书本组包含取书、放书及视线落页的静态补图；道具出入遮挡、眨眼和连续中间帧仍待制作。“进入/保持/退出”或具体段名表示切镜停留，不能当作完整连续动画。原六姿势以 C03 的 E02 平静脸为制作基准；本页不改画表情，也不接入 Core、生产 Binding 或原生播放器。
 
 ### 输入与静态检查
 
-一次或分批选择本地 PNG。文件名用独立的 `P00`–`P05` 片段，例如 `qiguang-P03-r01.png`；原始 `qiguang-master-c03-e02-raw.png` 直接识别为 P00，不必改名。每张最多 20 MiB，同一批次不能包含同一姿势的两个版本。已选择的整批文件均解码并计算 SHA-256 后才一起生效。每次非空选择立即使前一待载入批次失效，即使新选择的格式、命名或重复检查不通过；失败保留先前已确认素材，旧批次稍后完成也不能覆盖。
+一次或分批选择本地 PNG。文件名用唯一的 `P00`–`P05` 或本阶段 `B01`–`B06` 片段，例如 `qiguang-P03-r01.png`；原始 `qiguang-master-c03-e02-raw.png` 直接识别为 P00，不必改名。每张最多 20 MiB，同一批次不能包含同一姿势的两个版本。已选择的整批文件均解码并计算 SHA-256 后才一起生效。每次非空选择立即使前一待载入批次失效，即使新选择的格式、命名或重复检查不通过；失败保留先前已确认素材，旧批次稍后完成也不能覆盖。
 
 | ID | 制作姿势 | 本轮用途 |
 |---|---|---|
@@ -90,34 +92,58 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 | `wait` | P03 · 180 ms | P04 · 1800 ms | P04 · 220 ms | 2200 ms / P04 |
 | `leisure` | P00 · 300 ms | P05 · 1600 ms | P00 · 300 ms | 2200 ms / P00 |
 
-工作从已持书的 P04 开始，等待结束也保留书。静态点选 P00 与持书姿势之间仍是切镜，不表示取书/收书原画已经完成。当前没有工作预备的额外帧；后续补帧按实际美术交付单独登记。
+原组的工作从已持书的 P04 开始，等待结束也保留书。这五段时间表不改写为新补帧时序；需要检查补图时，明确选择下述书本过渡组。
+
+### 书本过渡审阅组
+
+`#poseReviewSet` 的 `book` 选项展示 P00、P03、P04 与 B01–B06 共九张。P00、P03、P04 保持已验收文件；P03 可与 B06 静态往返检查视线差异。B 编号只在此次书本补图阶段内使用，与历史背视候选 B02 无关。
+
+| ID | 姿势 | 用途 |
+|---|---|---|
+| B01 | 空手低位伸手 | 取书前伸手 |
+| B02 | 双手托住低位闭书 | 取书接住、放书降低共用 |
+| B03 | 腰前半开书 | 打开、收拢共用 |
+| B04 | 腰前闭书 | 抬起或合书保持 |
+| B05 | 空手低位松手 | 放书后松手 |
+| B06 | 工作翻页姿势、视线落页 | 对照 P03；原 P03 不替换 |
+
+| 脚本 ID | 逐段姿势与配置时长（ms） | 总时长 | 自然终态 / 减少动态替代 |
+|---|---|---:|---|
+| `pickup` | P00 240 → B01 240 → B02 320 → B04 240 → B03 280 → P04 500 | 1820 | P04 / P04 |
+| `putdown` | P04 300 → B03 240 → B04 300 → B02 320 → B05 240 → P00 300 | 1700 | P00 / P00 |
+| `reading` | P04 300 → B06 1600 → P04 400 | 2300 | P04 / P04 |
+
+以上为配置时长，实际帧调度时间以本机 UI 导出记录为准。取书与放书均为六段，结束索引为 6；落页为三段，结束索引为 3。B02/B03 复用相同原图，按方向排列。道具在空手与接书/松手之间的出现和离开仍以切镜表达，本轮不将其记为连续出入遮挡已经完成。
+
+播放依实际分镜依赖启用，不要求九张全部齐全。`reading` 只需 P00、P04、B06；P00 始终为停止回退。界面列出当前分镜缺失 ID。可在任一组分批导入其他组素材；顶部计数和静态按钮只显示当前组，导出的 `sources` 保留所有已确认文件。换组保留文件，清除按钮则清除所有组的文件。
 
 | 控制 | 本页行为 |
 |---|---|
 | 暂停 / 恢复 | 暂停保留当前姿势和游标，清除调度器；明确恢复后从该游标继续。 |
-| 改选姿势或脚本 | 取消旧分镜；旧回调不能提交画面。选择脚本本身不开始播放。 |
-| Stop | 清除播放请求和暂停游标，回 P00；改变背景、尺寸等不会重新播放。 |
+| 改选姿势、脚本或审阅组 | 取消旧分镜；旧回调不能提交画面。选脚本不开始播放；换组回 P00、选中该组首段且保留文件。 |
+| Stop | P00 未载入时禁用；已载入时清除播放请求和暂停游标，回 P00；改变背景、尺寸等不会重新播放。 |
 | 隐藏 / 重新可见 | 隐藏时取消分镜，保留当时静态姿势；重新可见不自动续播。 |
-| 用户 / 系统减少动态 | 取消分镜，静态替代依次为 P01/P02/P04/P04/P05；关闭设置不自动续播。系统要求仍开启时不能播放。 |
+| 用户 / 系统减少动态 | 取消分镜，原组静态替代依次为 P01/P02/P04/P04/P05，书本组依次为 P04/P00/P04；关闭设置不自动续播。系统要求仍开启时不能播放。 |
 | 自然结束 / 退出页面 | 结束后静态保持表中终态，无循环；退出清理调度器及本地 Blob URL。 |
 
 此暂停游标用于审阅分镜，不改变原生 WorkshopPlayer 的既有停止、暂停或隐藏规则。
 
 ### 导出与实际页面取证
 
-导出为 `kind: key-pose-animatic`、`previewVersion: pose-0.1` 的工作记录，包含以下内容：
+导出为 `kind: key-pose-animatic`、`previewVersion: pose-0.2` 的工作记录，包含以下内容：
 
-- `sources`：姿势、原文件名、字节数、SHA-256、实际尺寸和画布匹配标记。
+- `reviewSet`：组 ID、名称、该组姿势、已载入姿势和脚本 ID；`requiredPoseIds` / `missingPoseIds`：当前脚本依赖与缺图。
+- `sources`：所有已确认姿势的原文件名、字节数、SHA-256、实际尺寸和画布匹配标记，包含暂未显示的另一组素材。
 - `currentSource`：当前姿势的摘要与完整源矩形；`canvas`：CSS 尺寸、contain、背景及参考线。
-- `script`：所选分镜的计划段落；`playback`：实际姿势、阶段、游标、控制状态、播放代次、可见性、减少动态和调度器状态。
-- `events`：最多最近 250 条初始、载入、阶段与控制记录，同时标明总数与丢弃数。`atMs` 为页面内单调时钟；`timelineElapsedMs` 到达计划终点时截断，`observedElapsedMs` 保留本页实际观测时间。
+- `script`：所选分镜的计划段落，支持三段或六段；`playback`：实际姿势、阶段、游标、控制状态、播放代次、可见性、减少动态和调度器状态。
+- `events`：最多最近 250 条初始、载入、阶段与控制记录，同时标明总数与丢弃数。每条事件包含 `reviewSet` 和 `phaseIndex`，用于区分换组及多个相邻段。`atMs` 为页面内单调时钟；`timelineElapsedMs` 到达计划终点时截断，`observedElapsedMs` 保留本页实际观测时间。
 - `environment`：浏览器 UA、DPR、页面协议。可选 `sourceCommit` 是取证者填写的 40 位 SHA，页面不会自行验证 Git，需外层证据清单另行绑定实际提交和源码摘要。
 
 记录不包含图像、Blob URL 或绝对本机路径，`visualStatus` 始终为 `pending`。原图目视和阶段完成结论另行填写。不要把“存在一张可显示图”当作角色识别点或原画合格的自动判断。
 
-没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本，按实际显示的阶段截图并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。稳定控件为 `#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-scheduler-active`。
+没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本，按实际显示的阶段截图并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。稳定控件为 `#poseReviewSet`（`keyposes` / `book`）、`#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-review-set`、`data-scheduler-active`。
 
-实际取证至少保存完整单次分镜，以及进入/保持/退出阶段的改选和 Stop；另验证暂停恢复、隐藏恢复、用户与系统减少动态。采用合成 `visibilitychange` 或浏览器媒体模拟时，明确标为模拟，不写成真实 OS 睡眠/显示器验收。截图保留整数外包围原尺寸，取证清单绑定源图和源码摘要。
+实际取证至少保存完整单次分镜，以及各阶段的改选和 Stop；书本组还需检查六段所有边界、P03 ↔ B06 静态差异和播放/暂停时换组；另验证暂停恢复、隐藏恢复、用户与系统减少动态。采用合成 `visibilitychange` 或浏览器媒体模拟时，明确标为模拟，不写成真实 OS 睡眠/显示器验收。截图保留整数外包围原尺寸，取证清单绑定源图和源码摘要。
 
 ### 开发验证
 
@@ -133,7 +159,7 @@ node --test spikes/avatar/art-preview/tests/pose-preview-core.test.cjs
 node --test spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs
 ```
 
-`npm test` 和 `npm run test:browser` 已同时纳入原入口与分镜入口测试，因此既有 `scripts/local_checks.py art-preview` 无需更改框架即可覆盖新增测试。新浏览器检查使用合成 PNG 与可控时钟，核对真实页面的导入、切图、暂停/停止/隐藏/减少动态、批次竞态、导出及 Blob 清理；它不评价原画，也不代替正常速度的实际分镜目视。设置 `AVATAR_PREVIEW_ARTIFACTS` 时，新测试写入其 `key-pose/` 子目录，避免覆盖原入口证据。测试实际结果以对应提交的执行记录为准；缺少 Chromium 时检查失败，不静默跳过。
+`npm test` 和 `npm run test:browser` 已同时纳入原入口与分镜入口测试，因此既有 `scripts/local_checks.py art-preview` 无需更改框架即可覆盖新增测试。新浏览器检查使用合成 PNG 与可控时钟，核对真实页面的导入、切图、暂停/停止/隐藏/减少动态、批次竞态、导出及 Blob 清理；它不评价原画，也不代替正常速度的实际分镜目视。设置 `AVATAR_PREVIEW_ARTIFACTS` 时，新测试写入其 `key-pose/` 子目录，避免覆盖原入口证据。当前测试定义为原入口 6 项加分镜入口 8 项纯逻辑，以及原入口 10 组加分镜入口 9 组 Chromium 场景。新增内容覆盖六段终点、分组依赖、部分导入、组间切换、原文件保留与清理。#78 的 20 ms 轮询修复保留，异步解码等待不依赖手动动画时钟。测试实际结果以对应提交的执行记录为准；缺少 Chromium 时检查失败，不静默跳过。
 
 ## 批量保存同一候选的审阅证据
 

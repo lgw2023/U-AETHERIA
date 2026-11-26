@@ -8,6 +8,7 @@
   let image = $("poseImage");
   let state = Core.initialState({ hidden: document.hidden, systemReducedMotion: preference.matches });
   let assets = new Map();
+  let reviewSet = "keyposes";
   let selectedScript = "response";
   let scale = 1;
   let background = "light";
@@ -23,12 +24,12 @@
   const pendingBatches = new Map();
   const downloadUrls = new Set();
   const beganAt = performance.now();
-  const phaseLabels = { static: "静态", enter: "进入切镜", hold: "主姿势停留", exit: "退出切镜 / 停留", complete: "本轮完成" };
+  const phaseLabels = { static: "静态", enter: "进入切镜", hold: "主姿势停留", exit: "退出切镜 / 停留", complete: "本轮完成", reach: "空手伸手", receive: "低位接书", lift: "抬起闭书", open: "打开书页", close: "收拢书页", closed: "合书保持", lower: "低位放书", release: "空手松手" };
   const rounded = value => Math.round(value * 1000) / 1000;
 
   function record(type, detail = {}) {
     eventCount += 1;
-    events.push({ index: eventCount, atMs: rounded(performance.now() - beganAt), type, run: state.run, scriptId: state.scriptId, pose: state.pose, phase: state.phase, status: state.status, timelineElapsedMs: rounded(state.elapsedMs), observedElapsedMs: rounded(observedElapsedMs), ...detail });
+    events.push({ index: eventCount, atMs: rounded(performance.now() - beganAt), type, reviewSet, run: state.run, scriptId: state.scriptId, pose: state.pose, phase: state.phase, phaseIndex: state.phaseIndex, status: state.status, timelineElapsedMs: rounded(state.elapsedMs), observedElapsedMs: rounded(observedElapsedMs), ...detail });
     if (events.length > 250) events.shift();
   }
   function stopScheduler() {
@@ -41,7 +42,7 @@
     const previous = state;
     state = Core.transition(state, { type: "tick", run: state.run, elapsedMs: observedElapsedMs });
     if (state.status !== "playing") stopScheduler();
-    if (state.phase !== previous.phase || state.pose !== previous.pose || state.status !== previous.status) record("phase");
+    if (state.phaseIndex !== previous.phaseIndex || state.phase !== previous.phase || state.pose !== previous.pose || state.status !== previous.status) record("phase");
   }
   function schedule() {
     if (raf !== null || state.status !== "playing") return;
@@ -68,11 +69,11 @@
     render();
   }
   function hasScriptAssets(id) {
-    const selected = Core.SCRIPTS[id];
-    return ["P00", selected.fallback, ...selected.segments.map(segment => segment.pose)].every(pose => assets.has(pose));
+    return Core.requiredPoseIds(id).every(pose => assets.has(pose));
   }
   function render() {
     const asset = assets.get(state.pose);
+    const activeSet = Core.getReviewSet(reviewSet);
     canvas.style.width = 186 * scale + "px";
     canvas.style.height = 248 * scale + "px";
     canvas.dataset.background = background;
@@ -80,6 +81,7 @@
     canvas.dataset.pose = state.pose;
     canvas.dataset.phase = state.phase;
     canvas.dataset.run = String(state.run);
+    canvas.dataset.reviewSet = reviewSet;
     canvas.dataset.schedulerActive = String(raf !== null);
     if (asset) {
       if (image !== asset.image) {
@@ -90,15 +92,15 @@
       }
       const frame = Fit.getArtworkFrame({ width: asset.width, height: asset.height, layout: "single", expression: "calm" });
       for (const key of ["left", "top", "width", "height"]) image.style[key] = frame.viewport[key] + "%";
-      image.alt = state.pose + " · " + Core.POSES[state.pose] + "，完整静态原图";
+      image.alt = state.pose + " · " + Core.ALL_POSES[state.pose] + "，完整静态原图";
       image.hidden = false;
     } else image.hidden = true;
     $("posePlaceholder").hidden = Boolean(asset);
     $("poseSafetyGuides").hidden = !guides;
     $("poseCanvasSize").textContent = 186 * scale + " × " + 248 * scale + " CSS px";
-    $("poseLabel").textContent = state.pose + " · " + Core.POSES[state.pose];
+    $("poseLabel").textContent = state.pose + " · " + Core.ALL_POSES[state.pose];
     $("poseSourceName").textContent = asset ? asset.name + " · " + asset.width + " × " + asset.height + " px" : "此姿势尚未载入";
-    $("poseSourceBadge").textContent = loading ? "正在核对新素材…" : assets.size + " / 6 张已载入";
+    $("poseSourceBadge").textContent = loading ? "正在核对新素材…" : activeSet.poseIds.filter(id => assets.has(id)).length + " / " + activeSet.poseIds.length + " 张已载入";
     $("posePhase").textContent = phaseLabels[state.phase];
     $("poseProgress").value = state.totalMs ? state.elapsedMs / state.totalMs : 0;
     $("poseElapsed").textContent = Math.round(state.elapsedMs) + " / " + state.totalMs + " ms";
@@ -107,12 +109,15 @@
     $("playSequence").disabled = loading || Core.blocked(state) || state.status === "playing" || !hasScriptAssets(selectedScript);
     $("pauseSequence").disabled = state.status !== "playing";
     $("resumeSequence").disabled = loading || Core.blocked(state) || state.status !== "paused";
-    $("stopSequence").disabled = !assets.size;
+    $("stopSequence").disabled = !assets.has("P00");
     $("exportPoseReview").disabled = loading;
     $("scriptSelect").disabled = loading;
+    $("poseReviewSet").disabled = loading;
     $("poseSystemMotion").textContent = state.systemReducedMotion ? "系统减少动态已开启，优先于播放。" : "系统动态偏好：标准。";
-    const selected = Core.SCRIPTS[selectedScript];
+    const selected = Core.getScript(selectedScript);
     $("poseScriptTiming").textContent = selected.segments.map(segment => segment.pose + " " + segment.durationMs + " ms").join(" → ") + "；共 " + selected.totalMs + " ms，终态 " + selected.finalPose + "。";
+    const missing = Core.requiredPoseIds(selectedScript).filter(id => !assets.has(id));
+    $("poseScriptMissing").textContent = missing.length ? "此分镜还需载入：" + missing.join("、") + "。可分批导入。" : "此分镜素材齐全；点击播放才开始。";
     document.querySelectorAll("[data-pose]").forEach(button => {
       if (button.tagName !== "BUTTON") return;
       button.disabled = loading || !assets.has(button.dataset.pose);
@@ -121,10 +126,10 @@
     for (const [attribute, value] of [["scale", scale], ["background", background]]) document.querySelectorAll("button[data-" + attribute + "]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset[attribute] === String(value))));
   }
   function renderInventory() {
-    $("poseInventory").replaceChildren(...Object.entries(Core.POSES).map(([id, label]) => {
+    $("poseInventory").replaceChildren(...Core.getReviewSet(reviewSet).poseIds.map(id => {
       const li = document.createElement("li");
       const asset = assets.get(id);
-      li.textContent = id + " " + label + " · " + (asset ? asset.name + " · " + asset.width + "×" + asset.height : "未载入");
+      li.textContent = id + " " + Core.ALL_POSES[id] + " · " + (asset ? asset.name + " · " + asset.width + "×" + asset.height : "未载入");
       if (asset && !asset.matchesCanvas) { li.className = "dimension-warning"; li.textContent += " · 与制作画布基线不同，尚不能记为统一画布通过"; }
       return li;
     }));
@@ -194,13 +199,33 @@
       }
     }
   }
-  for (const [id, label] of Object.entries(Core.POSES)) {
-    const button = document.createElement("button");
-    button.type = "button"; button.className = "choice"; button.dataset.pose = id; button.textContent = id + " " + label;
-    button.addEventListener("click", () => dispatch({ type: "pose", pose: id }));
-    $("poseChoices").append(button);
+  function renderReviewSet() {
+    const selected = Core.getReviewSet(reviewSet);
+    $("poseScope").textContent = selected.description;
+    $("poseInputTitle").textContent = "载入原图 · " + selected.poseIds.length + " 张";
+    $("poseChoices").replaceChildren(...selected.poseIds.map(id => {
+      const button = document.createElement("button");
+      button.type = "button"; button.className = "choice"; button.dataset.pose = id; button.textContent = id + " " + Core.ALL_POSES[id];
+      button.addEventListener("click", () => dispatch({ type: "pose", pose: id }));
+      return button;
+    }));
+    $("scriptSelect").replaceChildren(...selected.scriptIds.map(id => {
+      const option = document.createElement("option"); option.value = id; option.textContent = Core.getScript(id).label; return option;
+    }));
+    $("scriptSelect").value = selectedScript;
+    renderInventory();
   }
-  for (const [id, selected] of Object.entries(Core.SCRIPTS)) { const option = document.createElement("option"); option.value = id; option.textContent = selected.label; $("scriptSelect").append(option); }
+  for (const [id, selected] of Object.entries(Core.REVIEW_SETS)) { const option = document.createElement("option"); option.value = id; option.textContent = selected.label; $("poseReviewSet").append(option); }
+  $("poseReviewSet").addEventListener("change", event => {
+    const selected = Core.getReviewSet(event.target.value);
+    // Synchronize/cancel against the old group before changing its event label.
+    dispatch({ type: "pose", pose: "P00" });
+    reviewSet = event.target.value;
+    selectedScript = selected.scriptIds[0];
+    renderReviewSet();
+    render();
+    record("review-set");
+  });
   $("poseFiles").addEventListener("change", event => { const files = Array.from(event.target.files); event.target.value = ""; loadFiles(files); });
   $("scriptSelect").addEventListener("change", event => { selectedScript = event.target.value; dispatch({ type: "script", scriptId: selectedScript }); });
   $("playSequence").addEventListener("click", () => dispatch({ type: "play", scriptId: selectedScript }));
@@ -228,13 +253,14 @@
     synchronize(); render(); record("export");
     const asset = assets.get(state.pose);
     const report = {
-      schemaVersion: 1, previewVersion: "pose-0.1", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
+      schemaVersion: 1, previewVersion: "pose-0.2", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
       sourceCommit: commit || null, sourceCommitProvenance: commit ? "reviewer-supplied; not verified by this page" : "not provided",
-      scope: "Offline static key-pose cuts; no drawn in-betweens, book pickup/put-away, blink, gaze animation, native binding or model acceptance.",
+      scope: Core.getReviewSet(reviewSet).scope + " No native binding or model acceptance.",
+      reviewSet: { id: reviewSet, label: Core.getReviewSet(reviewSet).label, poseIds: Core.getReviewSet(reviewSet).poseIds, loadedPoseIds: Core.getReviewSet(reviewSet).poseIds.filter(id => assets.has(id)), scriptIds: Core.getReviewSet(reviewSet).scriptIds },
       canvas: { expectedSourceSize: Core.CANVAS, cssSize: { width: 186 * scale, height: 248 * scale }, scale, unit: "CSS px", fit: "contain", background, guides, footAnchor: { x: .5, y: .92 }, safeArea: { left: .04, top: .04, right: .96, bottom: .96 } },
       sources: Array.from(assets.values()).map(({ id, name, bytes, sha256, width, height, matchesCanvas }) => ({ pose: id, name, bytes, sha256, width, height, matchesCanvas })),
       currentSource: asset ? { pose: state.pose, name: asset.name, sha256: asset.sha256, sourceRect: { x: 0, y: 0, width: asset.width, height: asset.height } } : null,
-      selectedScript, script: Core.SCRIPTS[selectedScript], playback: { ...state, observedElapsedMs: rounded(observedElapsedMs), schedulerActive: raf !== null, loop: false },
+      selectedScript, script: Core.getScript(selectedScript), requiredPoseIds: Core.requiredPoseIds(selectedScript), missingPoseIds: Core.requiredPoseIds(selectedScript).filter(id => !assets.has(id)), playback: { ...state, observedElapsedMs: rounded(observedElapsedMs), schedulerActive: raf !== null, loop: false },
       events: { total: eventCount, dropped: eventCount - events.length, entries: events.slice() }, environment: { userAgent: navigator.userAgent, dpr: window.devicePixelRatio, pageProtocol: location.protocol }
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2) + "\n"], { type: "application/json" }));
@@ -253,5 +279,5 @@
     assets.forEach(asset => URL.revokeObjectURL(asset.url));
     downloadUrls.forEach(url => URL.revokeObjectURL(url));
   });
-  renderInventory(); render(); record("initial");
+  renderReviewSet(); render(); record("initial");
 })();

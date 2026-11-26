@@ -99,3 +99,64 @@ test("pose imports have explicit unambiguous names and preserve the accepted C03
   for (const value of [-1, NaN, Infinity]) assert.throws(() => Core.sample("work", value), RangeError);
   assert.throws(() => Core.sample("missing", 0), RangeError);
 });
+
+test("book cuts consume all six segments and retain their final pose without looping", () => {
+  assert.equal(Core.BOOK_SCRIPTS.pickup.totalMs, 1820);
+  assert.equal(Core.BOOK_SCRIPTS.putdown.totalMs, 1700);
+  assert.equal(Core.BOOK_SCRIPTS.reading.totalMs, 2300);
+  assert.equal(Core.sample("pickup", 1040).pose, "B03");
+  assert.equal(Core.sample("pickup", 1819.999).phaseIndex, 5);
+  assert.equal(Core.sample("pickup", 1820).phaseIndex, 6);
+  assert.equal(Core.sample("pickup", 1820).pose, "P04");
+  assert.equal(Core.sample("putdown", 1399.999).pose, "B05");
+  assert.equal(Core.sample("putdown", 1400).pose, "P00");
+  for (const [id, script] of Object.entries(Core.BOOK_SCRIPTS)) {
+    let elapsed = 0;
+    for (const [index, segment] of script.segments.entries()) {
+      const frame = Core.sample(id, elapsed);
+      assert.equal(frame.phaseIndex, index);
+      assert.equal(frame.pose, segment.pose);
+      assert.equal(Core.sample(id, elapsed + segment.durationMs - .001).complete, false);
+      elapsed += segment.durationMs;
+    }
+    const completed = tick(play(id), elapsed);
+    assert.equal(completed.pose, script.finalPose);
+    assert.equal(completed.status, "completed");
+    assert.equal(tick(completed, elapsed + 10000), completed);
+  }
+});
+
+test("optional book assets do not change R01 requirements or permit ambiguous names", () => {
+  assert.deepEqual(Core.getReviewSet("keyposes").poseIds, Object.keys(Core.POSES));
+  assert.deepEqual(Core.getReviewSet("keyposes").scriptIds, Object.keys(Core.SCRIPTS));
+  assert.deepEqual(Core.getReviewSet("book").poseIds, ["P00", "P03", "P04", "B01", "B02", "B03", "B04", "B05", "B06"]);
+  assert.deepEqual(Core.requiredPoseIds("response"), ["P00", "P01"]);
+  assert.deepEqual(Core.requiredPoseIds("reading"), ["P00", "P04", "B06"]);
+  assert.ok(!Core.requiredPoseIds("pickup").includes("P03"), "forward-gaze comparison is optional for pickup playback");
+  assert.ok(!Core.requiredPoseIds("putdown").includes("B01"), "reaching is not needed to review putting down");
+  for (const name of ["qiguang-c03-book-r01-b01-reach.png", "B06.png"]) assert.equal(Core.validatePoseFile({ name, type: "image/png", size: 1 }), null);
+  for (const name of ["B00.png", "B07.png", "xB01.png", "P03-B06.png", "B01_B02.png", "B01-B01.png"]) assert.equal(Core.poseIdFromName(name), null, name);
+  assert.throws(() => Core.getReviewSet("missing"), RangeError);
+});
+
+test("book pause and cancellation keep old ticks dead in every added segment", () => {
+  for (const [id, script] of Object.entries(Core.BOOK_SCRIPTS)) {
+    let elapsed = 0;
+    for (const segment of script.segments) {
+      const playing = tick(play(id), elapsed + 1);
+      const paused = step(playing, { type: "pause" });
+      assert.equal(paused.pose, segment.pose);
+      assert.equal(tick(paused, 9999, playing.run), paused);
+      const resumed = step(paused, { type: "resume" });
+      assert.equal(resumed.elapsedMs, elapsed + 1);
+      assert.equal(tick(resumed, 9999, playing.run), resumed);
+      const reduced = step(playing, { type: "reduce", source: "user", value: true });
+      assert.equal(reduced.pose, script.fallback);
+      assert.equal(step(reduced, { type: "reduce", source: "user", value: false }).status, "reduced");
+      const stopped = step(playing, { type: "stop" });
+      assert.equal(stopped.pose, "P00");
+      assert.equal(tick(stopped, 9999, playing.run), stopped);
+      elapsed += segment.durationMs;
+    }
+  }
+});
