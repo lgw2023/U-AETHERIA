@@ -468,6 +468,11 @@ static NSString *failure(NSString *code) {
         [storage replaceCharactersInRange:NSMakeRange(storage.length,0)
                                withString:[@"回复　" stringByAppendingString:_delta]];
     [storage endEditing];
+#ifdef PET_INSTRUMENTATION
+    if (_window.visible && op && _delta.length && [stream[@"deltas"] count])
+        evidence(@{@"kind":@"chat_stream_rendered", @"operation":op, @"cursor":_offset,
+                   @"utf16_length":@(_delta.length)});
+#endif
     if (atEnd) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
 }
 

@@ -19,8 +19,8 @@ from workshop_acceptance import Catalog, build, owned_host, parser, provenance, 
 from workshop_follow_acceptance import synthetic_art, visual
 from workshop_residency import Recording
 from aetheria_m0.live import read_route
-from m0.tests.identity_integration import state
-from m0.tests.integration import gone, ready
+from aetheria_m0.__main__ import request
+from m0.tests.integration import eventually, gone, ready
 from m0.tests.live_integration import configure
 from m0.tests.provider import provider
 
@@ -87,10 +87,16 @@ def run(opts):
         args.probe, args.node, args.dsh = True, shutil.which("node"), opts.dsh.resolve()
         (root / "window.plist").write_bytes(plistlib.dumps({"top": True, "placement": {"width": 186, "x": .04, "y": .02}}))
         synthetic_art(stack)
+        # Only the owned Host and its descendants need the selected credential.
+        stack.enter_context(patch.dict(os.environ))
+        ref = route.public["credential_ref"]
+        credential = os.environ.pop(ref)
         binary = build(args, out / "build")
-        with owned_host(args):
+        with ExitStack() as host:
+            with patch.dict(os.environ, {ref: credential}):
+                host.enter_context(owned_host(args))
             status = asyncio.run(ready(core))
-            char = ipc(core, "character_create", profile={"display_name": "试航员", "description": "虚构的文字伙伴"})
+            ipc(core, "character_create", profile={"display_name": "试航员", "description": "虚构的文字伙伴"})
             catalog = Catalog(root / "assets")
             with session(args, binary, catalog, out / "native.jsonl") as pet:
                 open_chat(pet)
@@ -100,12 +106,13 @@ def run(opts):
                 initial = pet.trace()
                 assert visible(before)
                 texts = (["remember:violet", "recall:color"] if endpoint else
-                         ["请记住本次会话的合成代号是紫贝壳。请用一句话确认。", "刚才的代号是什么？只回复代号。"])
+                         ["本次虚构试航的代号是紫贝壳。请用五句话写一段约一百四十字的航行日记，写出代号与三处虚构景物。",
+                          "沿用上轮的试航代号和一处景物，写五句约一百四十字的虚构返航日记。要写出代号。"])
                 for index, text in enumerate(texts):
                     gate = endpoint.hold(text) if endpoint and index == 0 else None
                     try:
                         send_from_field(pet, text)
-                        if index == 0:
+                        if endpoint and index == 0:
                             row = inspect(pet, lambda r: bool(r["operation"]) and "回复　" in r["history"])
                             v, ack = visual(pet, row["operation"], "speaking")
                             after = pet.window()
@@ -120,10 +127,25 @@ def run(opts):
                             gate.set()
                     inspect(pet, lambda r: text in r["history"])
                     turn = user_turn(core, scope, text)
-                    result = asyncio.run(state(core, scope, turn["operation"], "completed"))
+                    result = asyncio.run(eventually(
+                        lambda: request(core, "get", operation=turn["operation"], **scope),
+                        lambda r: r["turn_state"] in {"completed", "failed", "cancelled", "unknown"},
+                        "submitted turn did not settle", timeout=90))
+                    assert result["turn_state"] == "completed", (turn["operation"], result["turn_state"])
                     native = inspect(pet, lambda r: not r["operation"] and "回复　" + result["response"] in r["history"])
                     assert "已完成文字回合" in native["mode"] and route.public["model"] in native["mode"]
                     assert result["route"] == route.snapshot()
+                    if not endpoint or index == 0:
+                        rendered = pet.wait(lambda r: r["kind"] == "chat_stream_rendered" and
+                                            r["operation"] == turn["operation"])
+                        ack = pet.wait(lambda r: r["kind"] == "workshop_ack" and r["operation"] == turn["operation"]
+                                       and r["turn_id"] == turn["turn_id"] and r["conversation_id"] == scope["conversation_id"]
+                                       and "visual_committed" in r["stages"])
+                        assigned = pet.wait(lambda r: r["kind"] == "workshop_visual" and r["command_id"] == ack["command_id"]
+                                            and r["stages"] == ack["stages"])
+                        assert 0 < rendered["utf16_length"] < len(result["response"].encode("utf-16-le")) // 2
+                        save(out / f"native-turn-{index + 1}.json",
+                             dict(stream=rendered, visual=assigned, ack=ack, final=native))
                     assert route.public["endpoint"] in basis(pet, turn, route.public["model"])
                     prefix = route.runtime_root(core) / "witness" / result["session"]
                     payload = json.loads(prefix.with_suffix(".request.json").read_text())

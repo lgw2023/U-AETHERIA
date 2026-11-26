@@ -1,6 +1,6 @@
 # AVA-A7 快捷聊天文字路由
 
-真实试运行待项目用户选择外部服务并在本机启用。锁定版本支持通过 `deepseek-official` 调用兼容 DeepSeek Messages 的服务。仓库模板中的服务、endpoint 与模型均留空。[Provider 登记及官方依据](../privacy/provider-processing-register.md#ava-a7-原生快捷聊天)
+本次正式试航由用户选择 DeepSeek 官方 API，模型 `deepseek-flash`，最多两次推理，每次最多 256 输出 tokens。锁定版本支持通过 `deepseek-official` 调用兼容 DeepSeek Messages 的服务。仓库模板中的服务、endpoint 与模型均留空。[Provider 登记及官方依据](../privacy/provider-processing-register.md#ava-a7-原生快捷聊天)
 
 ## 在本机选择与启用
 
@@ -26,7 +26,7 @@ python3.12 -Bm aetheria_m0 --state "$CORE_STATE" route-check
 
 ## 两轮有限试运行
 
-配置完毕后，在仅含 `live-route.json` 的新状态目录运行下一条命令。它编译 AppKit 验收版本，创建虚构角色和新会话，用真实输入框发送合成代号，再在同一会话询问代号。每轮使用稳定 operation；脚本不自动补发。保留输出目录和 Core 状态目录。若服务响应太快而没观察到原生增量，专项会留下部分证据，此次调用仍计入额度。
+配置完毕后，在仅含 `live-route.json` 的新状态目录运行下一条命令。它编译 AppKit 验收版本，创建虚构角色和新会话，用真实输入框发送合成代号，再在同一会话要求沿用代号续写。每轮使用稳定 operation；脚本不自动补发。保留输出目录和 Core 状态目录。若服务响应太快而没观察到原生增量，专项会留下部分证据，此次调用仍计入额度。
 
 ```sh
 caffeinate -di python3.12 -B spikes/avatar/pet/live_dialogue_acceptance.py \
@@ -63,7 +63,7 @@ python3 scripts/local_checks.py
 | Core SQLite 的 live_admissions、conversation_turns、context_builds 与 conversation_history | 接纳的路由、operation/turn、绑定的 DSH session、终态和取消原因 |
 | live-runtime 下该授权的 witness 目录 | 每个 session 的 request.json 是客户端交给 fetch 的实际序列化正文；单凭这一文件不能确认外部服务收件 |
 | 同一 session 的 response.json 与 sse | 实际 HTTP 状态、服务返回的请求标识、原始响应流；汇总区分 message ID 与请求 ID，缺失字段记为 null |
-| native.jsonl、preflight.json、summary.json | 原生增量、终态文字、选中的旧回合、赋图及 Core 回执、实际两轮的路由和用量 |
+| native.jsonl、本机夹具 preflight.json、正式试航 native-turn-*.json、summary.json | 原生增量、终态文字、选中的旧回合、赋图及 Core 回执、实际两轮的路由和用量 |
 | resources.jsonl、window-links.json | 同一 Renderer 的资源样本、进程树、窗口与原生追踪记录关联 |
 | 本地四组 summary.json | 提交、平台、各组退出码及 clean_commit |
 
