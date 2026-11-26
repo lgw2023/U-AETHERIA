@@ -187,9 +187,11 @@ def functional(pet, core, scope, other, faults, endpoint):
     count = len(faults.reviews)
     assert not act(pet, "reject")["target"] and len(faults.reviews) == count
     assert ipc(core, "memory_inspect", character_id=char, candidate_id=target)["status"] == "rejected"
-    for cid in candidates:
+    accepted_observations = []
+    for text, cid in zip(OBSERVATIONS, candidates, strict=True):
         if cid != target:
             review(core, char, cid, "accept")
+            accepted_observations.append(text)
     first = act(pet, "active")
     assert len(first["items"]) == 5 and first["next"]
     last = act(pet, "next")
@@ -204,9 +206,11 @@ def functional(pet, core, scope, other, faults, endpoint):
     first = act(pet, "refresh")
     review(core, char, first["target"], "correct", first["version"], content=first["draft"])
     assert "第一页" in act(pet, "next")["notice"]
-    memory(pet, "keyword", text="园艺")
+    # The rejected candidate on page two varies with the generated IDs.
+    expected = accepted_observations[0]
+    memory(pet, "keyword", text=expected.removeprefix("我观察到你"))
     row = act(pet, "search")
-    assert len(row["items"]) == 1 and "园艺" in row["draft"]
+    assert row["items"] == [expected] and row["draft"] == expected
 
     second = choose(pet, "甲鱼")["scope"]
     assert second != scope and second["character_id"] == char
