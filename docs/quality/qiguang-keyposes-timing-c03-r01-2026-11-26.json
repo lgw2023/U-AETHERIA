@@ -1,0 +1,1176 @@
+{
+  "record_type": "qiguang_keyposes_timing_c03_r01_review",
+  "runtime_manifest": false,
+  "date": "2026-11-26",
+  "issue": 77,
+  "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/77",
+  "start_main": "565b551d141a31b92dee28e27f73ae200455311d",
+  "branch": "art/qiguang-keyposes-timing-20261126",
+  "art_revision": "C03 key poses R01",
+  "status": "candidates_generated_offline_review_complete_local_browser_pending",
+  "accepted_previous_stages": [
+    {
+      "issue": 61,
+      "status": "Completed",
+      "scope": "C03 master"
+    },
+    {
+      "issue": 69,
+      "status": "Completed",
+      "scope": "C03 full-body expressions R01",
+      "merge_commit": "812587f61b607251bb82bf61053dffee4e28cf92"
+    },
+    {
+      "issue": 73,
+      "status": "Completed",
+      "scope": "S04/B02 and all eight matching half-body images",
+      "pr": 74,
+      "tested_head": "b113177f3bcc6356e19771642482259bc1b3a497",
+      "merge_commit": "565b551d141a31b92dee28e27f73ae200455311d"
+    }
+  ],
+  "file_audit": {
+    "record": {
+      "file": "docs/asset-audit.json",
+      "bytes": 5981,
+      "sha256": "674718ec93858fd1d5b9773f95d0784c727e806784139f6553109fdaf2d16351"
+    },
+    "snapshot": {
+      "schema": "qiguang_keypose_art_audit_v1",
+      "runtime_manifest": false,
+      "canvas": [
+        1086,
+        1448
+      ],
+      "date": "2026-11-26",
+      "base_commit": "565b551d141a31b92dee28e27f73ae200455311d",
+      "readonly": true,
+      "note": "BBox and ROI metrics are read-only diagnostics; no alpha thresholding, recentering, resampling or source edits are applied. New pose faces are generative interpretations of E02, not its pixel copies.",
+      "assets": [
+        {
+          "file": "qiguang-c03-keyposes-r01-p00-idle-e02.png",
+          "bytes": 1081243,
+          "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "rgba_sha256": "f7cd7ebf5df445e6f297c97257a457e9714c70483d83938b2c716133c4679cee",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "alpha_nonzero_bbox": [
+            94,
+            77,
+            951,
+            1398
+          ],
+          "alpha128_bbox": [
+            144,
+            83,
+            943,
+            1323
+          ],
+          "alpha128_head_width_y70_730": 799,
+          "boot_band_bbox_y1190_1340": [
+            369,
+            1190,
+            730,
+            1323
+          ],
+          "boot_range_center_x": 549.5,
+          "boot_bottom_y_exclusive": 1323,
+          "eye_roi_exact_pixels_fraction": 1.0,
+          "eye_roi_rgba_mean_abs_delta": 0.0,
+          "corner_alpha": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "file": "qiguang-c03-keyposes-r01-p01-respond-e02.png",
+          "bytes": 1090203,
+          "sha256": "2e674a28d732179a5c68ed26921529924d4b269ce2c0aa5ff22e830ca37eaaba",
+          "rgba_sha256": "d849a6d4a0266fdac79a0242a9604b231fc09e2e79fbedceeda5b9a52bc501b4",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "alpha_nonzero_bbox": [
+            118,
+            49,
+            1066,
+            1376
+          ],
+          "alpha128_bbox": [
+            143,
+            82,
+            944,
+            1325
+          ],
+          "alpha128_head_width_y70_730": 801,
+          "boot_band_bbox_y1190_1340": [
+            368,
+            1190,
+            732,
+            1325
+          ],
+          "boot_range_center_x": 550.0,
+          "boot_bottom_y_exclusive": 1325,
+          "eye_roi_exact_pixels_fraction": 0.010329896907216495,
+          "eye_roi_rgba_mean_abs_delta": 3.765425257731959,
+          "corner_alpha": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "file": "qiguang-c03-keyposes-r01-p02-think-e02.png",
+          "bytes": 1067691,
+          "sha256": "72eeefd0a419acfe471a9c85352d4130a12f47008c6cd5860e7127018ff69f56",
+          "rgba_sha256": "2142381ce26405bbf049e3fa98e0a5bc9ea82534d4857ed2f0e44b6478ae88ce",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "alpha_nonzero_bbox": [
+            33,
+            45,
+            1052,
+            1344
+          ],
+          "alpha128_bbox": [
+            144,
+            81,
+            943,
+            1325
+          ],
+          "alpha128_head_width_y70_730": 799,
+          "boot_band_bbox_y1190_1340": [
+            368,
+            1190,
+            732,
+            1325
+          ],
+          "boot_range_center_x": 550.0,
+          "boot_bottom_y_exclusive": 1325,
+          "eye_roi_exact_pixels_fraction": 0.010237113402061855,
+          "eye_roi_rgba_mean_abs_delta": 3.5149896907216496,
+          "corner_alpha": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "file": "qiguang-c03-keyposes-r01-p03-work-e02.png",
+          "bytes": 1090041,
+          "sha256": "4dbc28b923ba6157a344682f0c76efbc4d09172ef2307f55bbd058280d41cfc0",
+          "rgba_sha256": "1e669a816dd883b26734d90a9a7ee0d12321636c2da5e78b9060c2cfa36d3d92",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "alpha_nonzero_bbox": [
+            131,
+            71,
+            1072,
+            1384
+          ],
+          "alpha128_bbox": [
+            143,
+            80,
+            944,
+            1324
+          ],
+          "alpha128_head_width_y70_730": 801,
+          "boot_band_bbox_y1190_1340": [
+            368,
+            1190,
+            730,
+            1324
+          ],
+          "boot_range_center_x": 549.0,
+          "boot_bottom_y_exclusive": 1324,
+          "eye_roi_exact_pixels_fraction": 0.00545360824742268,
+          "eye_roi_rgba_mean_abs_delta": 3.541827319587629,
+          "corner_alpha": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "file": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+          "bytes": 1094493,
+          "sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+          "rgba_sha256": "8b093f35c83e990e4cf9d41700d3ad10abdaf963d814811490623ccdc9b542f7",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "alpha_nonzero_bbox": [
+            122,
+            29,
+            1039,
+            1424
+          ],
+          "alpha128_bbox": [
+            144,
+            80,
+            942,
+            1324
+          ],
+          "alpha128_head_width_y70_730": 798,
+          "boot_band_bbox_y1190_1340": [
+            368,
+            1190,
+            730,
+            1324
+          ],
+          "boot_range_center_x": 549.0,
+          "boot_bottom_y_exclusive": 1324,
+          "eye_roi_exact_pixels_fraction": 0.0027731958762886597,
+          "eye_roi_rgba_mean_abs_delta": 5.704505154639175,
+          "corner_alpha": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "file": "qiguang-c03-keyposes-r01-p05-relax-e02.png",
+          "bytes": 1081244,
+          "sha256": "353df5fc5b6d63159efb8b0d59366e3548339b8259ebf42c5a460c8197c5f6ef",
+          "rgba_sha256": "823edcbf5e595cdb7841d978ac52a13da99c703708bb5fa8122ae2c324e79d86",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "alpha_nonzero_bbox": [
+            0,
+            48,
+            1056,
+            1398
+          ],
+          "alpha128_bbox": [
+            143,
+            82,
+            943,
+            1325
+          ],
+          "alpha128_head_width_y70_730": 800,
+          "boot_band_bbox_y1190_1340": [
+            368,
+            1190,
+            731,
+            1325
+          ],
+          "boot_range_center_x": 549.5,
+          "boot_bottom_y_exclusive": 1325,
+          "eye_roi_exact_pixels_fraction": 0.01331958762886598,
+          "eye_roi_rgba_mean_abs_delta": 3.574311855670103,
+          "corner_alpha": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      ]
+    },
+    "verification": {
+      "file": "docs/evidence-file-verification.json",
+      "bytes": 2900,
+      "sha256": "dc4b948c55b910b3f4a4364667dab47f67c494b4f5b7ce0bb02e2bcc243bb3c6"
+    },
+    "verified_raw_count": 6,
+    "verified_raw_sha256_bytes_png_dimensions": true,
+    "source_images_modified": false
+  },
+  "generation": [
+    {
+      "pose_id": "P00",
+      "method": "byte_identical_copy",
+      "source_file": "qiguang-master-c03-e02-raw.png",
+      "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "output_file": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+      "output_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "byte_identical_to_C03": true
+    },
+    {
+      "pose_id": "P01",
+      "method": "reference_based_image_generation",
+      "attempts": 1,
+      "selected_revision": "R01",
+      "reference_file": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+      "reference_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "output_file": "raw/qiguang-c03-keyposes-r01-p01-respond-e02.png",
+      "output_sha256": "2e674a28d732179a5c68ed26921529924d4b269ce2c0aa5ff22e830ca37eaaba",
+      "prompt": {
+        "file": "prompts/p01-respond-r01.txt",
+        "bytes": 1230,
+        "sha256": "f32dd6f1ccb1dfd5fe3f190750c1f8e07f40a2c1602b99b0469e25e48c27ff41"
+      },
+      "edit_intent": "Create the specified body key pose from C03.",
+      "postprocessing": "none",
+      "source_alpha_preserved": true,
+      "face_family": "E02 visual interpretation",
+      "face_pixel_inheritance": false
+    },
+    {
+      "pose_id": "P02",
+      "method": "reference_based_image_generation",
+      "attempts": 1,
+      "selected_revision": "R01",
+      "reference_file": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+      "reference_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "output_file": "raw/qiguang-c03-keyposes-r01-p02-think-e02.png",
+      "output_sha256": "72eeefd0a419acfe471a9c85352d4130a12f47008c6cd5860e7127018ff69f56",
+      "prompt": {
+        "file": "prompts/p02-think-r01.txt",
+        "bytes": 1251,
+        "sha256": "cfe0bc72ecefcd4ff6b2f0dbc63df3e9ba6feec3c78d90adf636e808162181b8"
+      },
+      "edit_intent": "Create the specified body key pose from C03.",
+      "postprocessing": "none",
+      "source_alpha_preserved": true,
+      "face_family": "E02 visual interpretation",
+      "face_pixel_inheritance": false
+    },
+    {
+      "pose_id": "P03",
+      "method": "reference_based_image_generation",
+      "attempts": 1,
+      "selected_revision": "R01",
+      "reference_file": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+      "reference_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "output_file": "raw/qiguang-c03-keyposes-r01-p03-work-e02.png",
+      "output_sha256": "4dbc28b923ba6157a344682f0c76efbc4d09172ef2307f55bbd058280d41cfc0",
+      "prompt": {
+        "file": "prompts/p03-work-r01.txt",
+        "bytes": 1612,
+        "sha256": "89e7457abfa2198545ab1677cab7bd630edd7c3772905cf9df03fbb74d446e70"
+      },
+      "edit_intent": "Create the specified body key pose from C03.",
+      "postprocessing": "none",
+      "source_alpha_preserved": true,
+      "face_family": "E02 visual interpretation",
+      "face_pixel_inheritance": false
+    },
+    {
+      "pose_id": "P04",
+      "method": "reference_based_image_generation",
+      "attempts": 1,
+      "selected_revision": "R01",
+      "reference_file": "raw/qiguang-c03-keyposes-r01-p03-work-e02.png",
+      "reference_sha256": "4dbc28b923ba6157a344682f0c76efbc4d09172ef2307f55bbd058280d41cfc0",
+      "output_file": "raw/qiguang-c03-keyposes-r01-p04-wait-e02.png",
+      "output_sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+      "prompt": {
+        "file": "prompts/p04-wait-r01.txt",
+        "bytes": 1149,
+        "sha256": "f80ed85b3be0f8de3a706e6aea5e39ad88b683969ccb9340e61a53c602fd3829"
+      },
+      "edit_intent": "Lower page-turning hand and settle page; retain the same book and supporting hand.",
+      "postprocessing": "none",
+      "source_alpha_preserved": true,
+      "face_family": "E02 visual interpretation",
+      "face_pixel_inheritance": false
+    },
+    {
+      "pose_id": "P05",
+      "method": "reference_based_image_generation",
+      "attempts": 1,
+      "selected_revision": "R01",
+      "reference_file": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+      "reference_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "output_file": "raw/qiguang-c03-keyposes-r01-p05-relax-e02.png",
+      "output_sha256": "353df5fc5b6d63159efb8b0d59366e3548339b8259ebf42c5a460c8197c5f6ef",
+      "prompt": {
+        "file": "prompts/p05-relax-r01.txt",
+        "bytes": 1225,
+        "sha256": "f6bbaafe98fd132d2bb0b510d0451cd51e2f6ac0e8df9eec4d178ca97bdc1fd2"
+      },
+      "edit_intent": "Create the specified body key pose from C03.",
+      "postprocessing": "none",
+      "source_alpha_preserved": true,
+      "face_family": "E02 visual interpretation",
+      "face_pixel_inheritance": false
+    }
+  ],
+  "sheet_assembly": {
+    "record": {
+      "file": "docs/sheet-manifest.json",
+      "bytes": 2921,
+      "sha256": "4234708d84808a245ed38f9f14eb59e7148fbbaa3872150b0ce97582808b3b9b"
+    },
+    "snapshot": {
+      "record_type": "qiguang_keypose_review_sheet",
+      "runtime_manifest": false,
+      "source_unmodified": true,
+      "file": "qiguang-c03-keyposes-r01-sheet-3x2.png",
+      "width": 3258,
+      "height": 2896,
+      "mode": "RGBA",
+      "layout": "3x2",
+      "sha256": "33d6798b00810ea801b0a5ea4a62886b06545fa9dd175d586b8744926045e65a",
+      "bytes": 6284021,
+      "cells": [
+        {
+          "pose_id": "P00",
+          "source": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+          "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "source_rgba_sha256": "f7cd7ebf5df445e6f297c97257a457e9714c70483d83938b2c716133c4679cee",
+          "rect_xywh": [
+            0,
+            0,
+            1086,
+            1448
+          ]
+        },
+        {
+          "pose_id": "P01",
+          "source": "raw/qiguang-c03-keyposes-r01-p01-respond-e02.png",
+          "source_sha256": "2e674a28d732179a5c68ed26921529924d4b269ce2c0aa5ff22e830ca37eaaba",
+          "source_rgba_sha256": "d849a6d4a0266fdac79a0242a9604b231fc09e2e79fbedceeda5b9a52bc501b4",
+          "rect_xywh": [
+            1086,
+            0,
+            1086,
+            1448
+          ]
+        },
+        {
+          "pose_id": "P02",
+          "source": "raw/qiguang-c03-keyposes-r01-p02-think-e02.png",
+          "source_sha256": "72eeefd0a419acfe471a9c85352d4130a12f47008c6cd5860e7127018ff69f56",
+          "source_rgba_sha256": "2142381ce26405bbf049e3fa98e0a5bc9ea82534d4857ed2f0e44b6478ae88ce",
+          "rect_xywh": [
+            2172,
+            0,
+            1086,
+            1448
+          ]
+        },
+        {
+          "pose_id": "P03",
+          "source": "raw/qiguang-c03-keyposes-r01-p03-work-e02.png",
+          "source_sha256": "4dbc28b923ba6157a344682f0c76efbc4d09172ef2307f55bbd058280d41cfc0",
+          "source_rgba_sha256": "1e669a816dd883b26734d90a9a7ee0d12321636c2da5e78b9060c2cfa36d3d92",
+          "rect_xywh": [
+            0,
+            1448,
+            1086,
+            1448
+          ]
+        },
+        {
+          "pose_id": "P04",
+          "source": "raw/qiguang-c03-keyposes-r01-p04-wait-e02.png",
+          "source_sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+          "source_rgba_sha256": "8b093f35c83e990e4cf9d41700d3ad10abdaf963d814811490623ccdc9b542f7",
+          "rect_xywh": [
+            1086,
+            1448,
+            1086,
+            1448
+          ]
+        },
+        {
+          "pose_id": "P05",
+          "source": "raw/qiguang-c03-keyposes-r01-p05-relax-e02.png",
+          "source_sha256": "353df5fc5b6d63159efb8b0d59366e3548339b8259ebf42c5a460c8197c5f6ef",
+          "source_rgba_sha256": "823edcbf5e595cdb7841d978ac52a13da99c703708bb5fa8122ae2c324e79d86",
+          "rect_xywh": [
+            2172,
+            1448,
+            1086,
+            1448
+          ]
+        }
+      ],
+      "all_cells_match_source_rgba": true,
+      "node": "v24.22.3",
+      "pngjs": "7.0.0",
+      "script_sha256": "d7c9f6f109af2af45cee0388a4ca3487151d5f21da3fd8fe69d453d1aef16020",
+      "note": "Unlabelled review sheet; six full canvases, no cropping, scaling or art edits. Not the 4x2 expression sheet format. Use six individual PNGs in the pose preview."
+    },
+    "supported_as_existing_expression_sheet": false,
+    "pose_preview_input": "six_individual_pngs"
+  },
+  "geometry_review": {
+    "measurement_only": true,
+    "alpha_threshold_applied_to_source": false,
+    "diagnostic_alpha_threshold": 128,
+    "head_source_rows_half_open": [
+      70,
+      730
+    ],
+    "boot_source_rows_half_open": [
+      1190,
+      1340
+    ],
+    "bbox_right_bottom_exclusive": true,
+    "head_width_source_px_range": [
+      798,
+      801
+    ],
+    "C03_head_width_source_px": 799,
+    "new_pose_boot_bottom_delta_source_px_range": [
+      1,
+      2
+    ],
+    "exact_anchor_or_face_pixel_identity_claimed": false,
+    "note": "Compare actual stage switching; read-only geometry is not a zero-drift or browser-animation acceptance."
+  },
+  "offline_proof": {
+    "record": {
+      "file": "offline-proof/manifest.json",
+      "bytes": 42559,
+      "sha256": "643a048f520c913858ba7f7da357c86616e659970fcd4241cb5ca2768f08af23"
+    },
+    "record_preserved_byte_identical": true,
+    "renderer": "MuPDF 1.26.6",
+    "python": "3.12.14",
+    "layout_engine": "ReportLab",
+    "dpi": 96,
+    "script_file": "tools/render-offline-proofs.py",
+    "script_sha256": "1202a06f12c5eef64e8681ec549c9773174486dd7d6db9ac9c06ddffa4ec74de",
+    "source_unmodified": true,
+    "browser_capture": false,
+    "native_acceptance": false,
+    "physical_DPR_acceptance": false,
+    "document_stage_sizes_px": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "backgrounds": [
+      "light",
+      "dark",
+      "gray",
+      "checker",
+      "complex"
+    ],
+    "complex_background": "synthetic_document_fixture",
+    "background_scene_count": 60,
+    "guide_scene_count": 12,
+    "total_scene_count": 72,
+    "overview_count": 12,
+    "document_count": 2,
+    "pages_per_document": 6,
+    "documents": [
+      {
+        "file": "qiguang-c03-keyposes-r01-proof-1x.pdf",
+        "pages": 6,
+        "sha256": "b05df5eda171e44d2c25a07ce8a9673e64ff657e0a55ff0c195e468fd58043da",
+        "bytes": 9464711
+      },
+      {
+        "file": "qiguang-c03-keyposes-r01-proof-2x.pdf",
+        "pages": 6,
+        "sha256": "5572d5a0830b2f0c49d799757f64e265ed17895c5f618fd22d9c381ef40b5064",
+        "bytes": 9471346
+      }
+    ],
+    "overviews": [
+      {
+        "file": "offline-proof/overview-1x-checker.png",
+        "bytes": 296253,
+        "sha256": "f8c8ea1ea4d55caef6e7a487416804f088c40fc930c8b00c1eb6c4f5277ddd93",
+        "size_px": [
+          650,
+          702
+        ]
+      },
+      {
+        "file": "offline-proof/overview-1x-complex.png",
+        "bytes": 295234,
+        "sha256": "09efb8dbfbeecf098a09667e8f388bb570fdb28947d9f96068c97760b0b8ef75",
+        "size_px": [
+          650,
+          702
+        ]
+      },
+      {
+        "file": "offline-proof/overview-1x-dark.png",
+        "bytes": 291743,
+        "sha256": "ec54be4ea56867897709df81dc09caa1af86082935a54c6e692861122bdf70e6",
+        "size_px": [
+          650,
+          702
+        ]
+      },
+      {
+        "file": "offline-proof/overview-1x-gray.png",
+        "bytes": 290622,
+        "sha256": "e4ba2543ba37fd8ad4089195e47735a77eb548b00225078b9492105e0b4c515a",
+        "size_px": [
+          650,
+          702
+        ]
+      },
+      {
+        "file": "offline-proof/overview-1x-guides.png",
+        "bytes": 293758,
+        "sha256": "796602528b34d5bd3ac5275e31c2b4db8358dbe853a4800cc4434f9bdf06691b",
+        "size_px": [
+          650,
+          702
+        ]
+      },
+      {
+        "file": "offline-proof/overview-1x-light.png",
+        "bytes": 292953,
+        "sha256": "61c3a5170f730310eaf4bbdac350ac0f0e73b62cfeeefa223f3d86d2cf6462e8",
+        "size_px": [
+          650,
+          702
+        ]
+      },
+      {
+        "file": "offline-proof/overview-2x-checker.png",
+        "bytes": 1020959,
+        "sha256": "51b83fbbe11c988030a31bc34025faacee3f66b78da05b694be7e458314e9db1",
+        "size_px": [
+          1208,
+          1198
+        ]
+      },
+      {
+        "file": "offline-proof/overview-2x-complex.png",
+        "bytes": 1008880,
+        "sha256": "5df77d9cef6eb982461e4fd57a613fba360e072164f52aad9374045533497e2d",
+        "size_px": [
+          1208,
+          1198
+        ]
+      },
+      {
+        "file": "offline-proof/overview-2x-dark.png",
+        "bytes": 998755,
+        "sha256": "7a23ae20ea9092a6250ef5510059f35fb2457a4a0d35fa42dd228cd01d967451",
+        "size_px": [
+          1208,
+          1198
+        ]
+      },
+      {
+        "file": "offline-proof/overview-2x-gray.png",
+        "bytes": 999133,
+        "sha256": "d6349665b21686ddd7647af46c9b09015d050ae869be8535c873d425f0d409a6",
+        "size_px": [
+          1208,
+          1198
+        ]
+      },
+      {
+        "file": "offline-proof/overview-2x-guides.png",
+        "bytes": 1006191,
+        "sha256": "affdf0133ec1c0cb9eb41253cdb4534aaf78b9adb8275329d7da6531885f8e03",
+        "size_px": [
+          1208,
+          1198
+        ]
+      },
+      {
+        "file": "offline-proof/overview-2x-light.png",
+        "bytes": 1004901,
+        "sha256": "36528c7ddc56230af549c83a0427e5373bc93fb912c887b006a859d8d762fe0f",
+        "size_px": [
+          1208,
+          1198
+        ]
+      }
+    ],
+    "file_verification": {
+      "raw_count": 6,
+      "scene_count": 72,
+      "document_count": 2,
+      "result": "all_recorded_sha256_bytes_and_png_dimensions_match"
+    },
+    "scene_sha256": {
+      "p00-1x-light.png": "027abc8023ef9bf4967807b17a7c5354b5de8c93b2efda6340e4e31c214a9c88",
+      "p01-1x-light.png": "b28267de1b32c56601c9d8665b476a7167e8242fdd4a01f5113715cb11dd0539",
+      "p02-1x-light.png": "f103e47ad5a7be4e5f06cacabaca12e4ac6e8767ab22b13ae59676fde53fb0d0",
+      "p03-1x-light.png": "88d71287c0c5a8add6b9697cbc06f2908daffe39dcb823e2a2528576f7ca70df",
+      "p04-1x-light.png": "798d26f94f262747c8274624cdeac0ae39755149dab9ef3fbf41c83d12362629",
+      "p05-1x-light.png": "7c916b20959fc897387f16f822f06c14e301a901790f3f60d3bdf06ad68c8682",
+      "p00-1x-dark.png": "00dab13a59285ffcd9a6eb960831c387c29ab6109a40a5aa0351dc39e07fda96",
+      "p01-1x-dark.png": "e395c32b382a32b84a9e9ebc78d74625c8f11b9115d276bbea7d9f9adf6246f1",
+      "p02-1x-dark.png": "89f039b4ec23deac0126980ba246f811368da291000f2fa764ca47dcb95ff11c",
+      "p03-1x-dark.png": "8b9827de2d17bb887a1e3af1a8d8b7d4341079a34723c4e4a53b1d98d7630dae",
+      "p04-1x-dark.png": "0b87f33b8eed3a0d74dccc449b66002687bdc9c2d0cff1bb49e033b8a65fec0f",
+      "p05-1x-dark.png": "793e2c1a08022855988e20ac72e060a144181ab5ee20643a99cdbe37704f2c92",
+      "p00-1x-gray.png": "b4d9c8f9376f38e66cfa24d41a11df78123844ab824faedf3f4fcce22cb518b3",
+      "p01-1x-gray.png": "8d0139b21939199f3fe31972217d4ea0f0f46cba57e67f9b448f7b82c9704322",
+      "p02-1x-gray.png": "04cdd3377b3206461d2a5070fa13a6e6357cf71ad628925a64931e8de51ce89c",
+      "p03-1x-gray.png": "66f396652f284fdd843554a9f8c8206e9474861a8087b47a415a46ad0bc3048e",
+      "p04-1x-gray.png": "37ddae00144f27a2fe8addf4282e205df5e7267fafa0d4d90b983e4542868642",
+      "p05-1x-gray.png": "4d78999b414e5c4a036d1c0af3d737e3fa58c4175c2e51327a20c4d192af391c",
+      "p00-1x-checker.png": "5cdadc35429f603546da7e20109a3d932f2ee1c60ab4695809db7faac279c944",
+      "p01-1x-checker.png": "c7439a8be0b86ebbce8409d8945534ae445f1eab9092ddf51b1b38fb8028cb78",
+      "p02-1x-checker.png": "d0889ed5955e6b06606305bbbb4400cecf92ed9a76d54ca951c6f7db154fb5f1",
+      "p03-1x-checker.png": "654d1dad41b0047dc4803e3420377a99bd1998ff8cd394302c059ff5e94e3400",
+      "p04-1x-checker.png": "114bdb5924985a391d663df39cbe2442fa9dd44ddffb529467855c99558a4685",
+      "p05-1x-checker.png": "015a8bc0d07fbeb7d3213372d4853f0b07a16af1d02d7a16e5d286277699f564",
+      "p00-1x-complex.png": "5b5fcb5e9dc9aafdf07c175add9f2853ff56f4fc95ba5e8bcc8faa6068d29036",
+      "p01-1x-complex.png": "d64859472f71f4946aced74e71e6d44a1146b7576cdb48bf91562e5db11255a0",
+      "p02-1x-complex.png": "c262dcfb582b68c6fca7133ca4ce910ce8a3686d48aa13423338122865205696",
+      "p03-1x-complex.png": "639bb84a433ba6bd34901ec29c0f5467207259263ba6353e405acf3154403ed7",
+      "p04-1x-complex.png": "81fb11dc280cfa58c3cb08a6088434c97cee68a0eb7cddb3621719f6f0fe68e0",
+      "p05-1x-complex.png": "c53ca11b1625d31b0e342018ae30e3ac8231c1929981d100805e6ea3886c69d9",
+      "p00-1x-guides.png": "4b69c18de1d2f1fa4dd2273af386e9bd0a862f868cfd66f89b672e0c01b5f21a",
+      "p01-1x-guides.png": "de3773ef770c59aae4c590b7980e19f8800363bd89d79872fca8957300387f15",
+      "p02-1x-guides.png": "4ef9977b327194ae818d847b613d50c1c2a51f9fa6cf9a3e32f8947252676ec5",
+      "p03-1x-guides.png": "dde87506c506d96aae69bae92173e138859e7220213b2f35d490181005a94b78",
+      "p04-1x-guides.png": "b5a5cb7ae811bde8dbe5d71c5f82e3c14b7ed841932c08178323bbaa8b676745",
+      "p05-1x-guides.png": "9247b6d145d24c5ce3919b7f6edf59747af96e4162d77e3046bbe11a81c091bf",
+      "p00-2x-light.png": "0cd749789f7a49a23fec2ba765ae7cd31b153aeede4333cfdd12edd9a00fa9f0",
+      "p01-2x-light.png": "0845ccc9153a463a03821062d6aa563fc2dd332ff74f4b911a2ea65601a8d564",
+      "p02-2x-light.png": "d8d69571b4cc0ffe6949bacead90f9ad7a40e0c25bf0efc406fe9b589a149c76",
+      "p03-2x-light.png": "1b83eaef7147f1a2ddd2cff54d7669860589d4b0f89ca3f52c72e54aed5305c1",
+      "p04-2x-light.png": "e322721d30131f68c7d217ac626a6daf0051a0b5d807976c665adfd7205747bc",
+      "p05-2x-light.png": "d0558dbba0748ea06f12493c74b5c42d78007516e1f98d4878695a1df0028798",
+      "p00-2x-dark.png": "5a6e0bf2fb99da515abdb2ff0223441125975e9839262db8d9d5a3858b678173",
+      "p01-2x-dark.png": "0a2344576c27e12d37d4478110eaa7f3d0cf5971caf55ac461b742233e347d55",
+      "p02-2x-dark.png": "4e19aad66524aab967ee2f68cfe5be33d52605c8fe7d7ec01caed0085aad3bfe",
+      "p03-2x-dark.png": "bd23b93e100fa52438af5d1c4da8d2bab5531724a7fa2b99e7ca2180294341e1",
+      "p04-2x-dark.png": "5db21c6c075ab792bd705b4aeea3de35cc1abe31d7c9c9b3a913e46fbef5c1a9",
+      "p05-2x-dark.png": "fbf63206a3a43029afd35786f1b6f8ccbe5e0b65510bcae5743fc53715ba5160",
+      "p00-2x-gray.png": "c11bc38a5a54dd33def8b46af54c223a9fdd516a7a5ac3dd1a2839168d57a35f",
+      "p01-2x-gray.png": "49b915984036028eb621de80cb3ec469112c670fdb47f6ed4d608e57ef724008",
+      "p02-2x-gray.png": "8b58d40b11fa69ceb0c051abb6ff27580c1d681dc8ef7fca3bb1720f3fdc2f88",
+      "p03-2x-gray.png": "078e25191c82e03cbc5d89caa5c4acc0a34ad0778550a82d6d8ba3c47608637c",
+      "p04-2x-gray.png": "b42ba3e7d45ee638c510afdd2fd6489378842099c42ef763d6a4fa245613ef5a",
+      "p05-2x-gray.png": "d495d31c0f760fa04f212f4568f293401d3c79dc8335f4d5d0f121db841fcff4",
+      "p00-2x-checker.png": "d401c9840356de39dedd3c2a0781dbf09dc56723d2e3521652e0601f523d9d70",
+      "p01-2x-checker.png": "5b5575220eef9e7f06903ea8d08a9380ca6b5b30368a2b9341879375fc290d7d",
+      "p02-2x-checker.png": "2b49b82704d77e07fc8e72339e6adbc25b50bb9c3b632deb4a7e7947823528cf",
+      "p03-2x-checker.png": "3fd587d171f5a104a6d12a270607aa60e6d7ce8e504e07f0ade2f870b17bda59",
+      "p04-2x-checker.png": "478306935815e03db478e97ef60a5390c6b7031385ed3ddabd324d6bb6243ef9",
+      "p05-2x-checker.png": "52021a970ed597675e74deeadfc2502ea7c4cda9a1dd19e99d6673c24620bf38",
+      "p00-2x-complex.png": "b41ed6fe9ffe03656623dd09c88a508cb7d29a7aaaa8b705a1b1dbb5188003fc",
+      "p01-2x-complex.png": "27854a695955088efb25f44530c2219252923a6097db99a188e8e137afdea7b5",
+      "p02-2x-complex.png": "db30477881ac700f5ca3baa0205dd0b83fdc4730fb60609332332334c7c8d56c",
+      "p03-2x-complex.png": "09a517212707def851ec368e94f61a738d3b4118432adf6045b1a8c4dcf5146c",
+      "p04-2x-complex.png": "edb38e6dd0dec4ccecbc27fb3c771a7a12c8fead2cc525956bfd487ae9badcec",
+      "p05-2x-complex.png": "4fa4075c5c29bdfb7ae5aca91c64942a4d19a81b007d6e60e347c915e5b27883",
+      "p00-2x-guides.png": "cdc7680b7a914b9f093adb21b00b05e775a0cc4bbee417720b247eac3f7363d4",
+      "p01-2x-guides.png": "03c47d9d5daa63b0be5b1eef946f68cab01389409b655c1ddaf1a53da267dfa6",
+      "p02-2x-guides.png": "fa461f9ff2d9055a4ed8ab926b4b57aa2e1d38763c98c3a5338837d38d97abea",
+      "p03-2x-guides.png": "97519b75acbfd7b24eadd3ae6af1951ab12884d6c78e3ef6b76cd27e876338da",
+      "p04-2x-guides.png": "00fe79719185f288acd51cbaf8068dbd51044e8955c795437d034073df86d915",
+      "p05-2x-guides.png": "41a323ba3a4eb5d5f0e2e169fb5bba44820fce8351a3d3043a40e0c800acf53c"
+    },
+    "scene_details_record": {
+      "file": "offline-proof/manifest.json",
+      "sha256": "643a048f520c913858ba7f7da357c86616e659970fcd4241cb5ca2768f08af23",
+      "json_path": "scenes",
+      "note": "Full per-cell source, placement, size and bytes preserved in the archive; hashes indexed here without duplicating the manifest."
+    }
+  },
+  "offline_visual_review": {
+    "status": "complete",
+    "reviewer": "ChatGPT",
+    "basis": "Actual viewing of all 36 small-stage cells and all six large-stage pages containing 36 cells.",
+    "reviewed_scene_count": 72,
+    "reviewed_scene_ids": [
+      "p00-1x-light",
+      "p01-1x-light",
+      "p02-1x-light",
+      "p03-1x-light",
+      "p04-1x-light",
+      "p05-1x-light",
+      "p00-1x-dark",
+      "p01-1x-dark",
+      "p02-1x-dark",
+      "p03-1x-dark",
+      "p04-1x-dark",
+      "p05-1x-dark",
+      "p00-1x-gray",
+      "p01-1x-gray",
+      "p02-1x-gray",
+      "p03-1x-gray",
+      "p04-1x-gray",
+      "p05-1x-gray",
+      "p00-1x-checker",
+      "p01-1x-checker",
+      "p02-1x-checker",
+      "p03-1x-checker",
+      "p04-1x-checker",
+      "p05-1x-checker",
+      "p00-1x-complex",
+      "p01-1x-complex",
+      "p02-1x-complex",
+      "p03-1x-complex",
+      "p04-1x-complex",
+      "p05-1x-complex",
+      "p00-1x-guides",
+      "p01-1x-guides",
+      "p02-1x-guides",
+      "p03-1x-guides",
+      "p04-1x-guides",
+      "p05-1x-guides",
+      "p00-2x-light",
+      "p01-2x-light",
+      "p02-2x-light",
+      "p03-2x-light",
+      "p04-2x-light",
+      "p05-2x-light",
+      "p00-2x-dark",
+      "p01-2x-dark",
+      "p02-2x-dark",
+      "p03-2x-dark",
+      "p04-2x-dark",
+      "p05-2x-dark",
+      "p00-2x-gray",
+      "p01-2x-gray",
+      "p02-2x-gray",
+      "p03-2x-gray",
+      "p04-2x-gray",
+      "p05-2x-gray",
+      "p00-2x-checker",
+      "p01-2x-checker",
+      "p02-2x-checker",
+      "p03-2x-checker",
+      "p04-2x-checker",
+      "p05-2x-checker",
+      "p00-2x-complex",
+      "p01-2x-complex",
+      "p02-2x-complex",
+      "p03-2x-complex",
+      "p04-2x-complex",
+      "p05-2x-complex",
+      "p00-2x-guides",
+      "p01-2x-guides",
+      "p02-2x-guides",
+      "p03-2x-guides",
+      "p04-2x-guides",
+      "p05-2x-guides"
+    ],
+    "scale_1": {
+      "stage_px": [
+        186,
+        248
+      ],
+      "reviewed_scene_count": 36,
+      "status": "complete"
+    },
+    "scale_2": {
+      "stage_px": [
+        372,
+        496
+      ],
+      "reviewed_scene_count": 36,
+      "status": "complete"
+    },
+    "observations": [
+      {
+        "pose_id": "P00",
+        "observation": "C03/E02 原件，正视、星饰、基础装和双靴完整，作为返回姿势基准。"
+      },
+      {
+        "pose_id": "P01",
+        "observation": "角色自身右手在画面左侧外举，掌形与袖口连接可读，未遮脸和星饰。"
+      },
+      {
+        "pose_id": "P02",
+        "observation": "同一右手扶下巴外缘，与P01位置明显不同，眉眼口保持平静，脸部主体可见。"
+      },
+      {
+        "pose_id": "P03",
+        "observation": "翻页手更高并举起页角，托手在书下；身体与脸正视，低头/视线落页未绘制。"
+      },
+      {
+        "pose_id": "P04",
+        "observation": "页角放平，操作手落到页边；与P03的手高/页角差异细但可辨，书封与托手视觉同位，非像素相同声明。"
+      },
+      {
+        "pose_id": "P05",
+        "observation": "双手在腰前自然叠放，空手肩臂放松，与P00垂手可区分，衣摆和双靴完整。"
+      }
+    ],
+    "shared_observations": [
+      "头脸、短发、星饰、衣摆和双靴完整，候选身份与整体尺度可读。",
+      "深底发尖和靴边局部对比偏低，轮廓仍连续。",
+      "P03与P04页角/手高差异细但两档可辨；都保持正视，正常速度仍待真实原画试播。"
+    ],
+    "blocking_art_revisions": [],
+    "decision": "Ready for local-browser review; no pre-review redraw blocker.",
+    "browser_or_native_passed": false,
+    "generated_manifest_visual_status": "The preserved generation manifest remains pending; this separate review binds the same scene hashes."
+  },
+  "timing_draft": {
+    "entry": "spikes/avatar/art-preview/pose-preview.html",
+    "core": "spikes/avatar/art-preview/pose-preview-core.js",
+    "preview_version": "pose-0.1",
+    "record_kind": "key-pose-animatic",
+    "runtime_integration": false,
+    "loop": false,
+    "durations_are": "configured_not_measured",
+    "scripts": [
+      {
+        "id": "response",
+        "segments": [
+          {
+            "pose": "P00",
+            "phase": "enter",
+            "duration_ms": 240
+          },
+          {
+            "pose": "P01",
+            "phase": "hold",
+            "duration_ms": 900
+          },
+          {
+            "pose": "P00",
+            "phase": "exit",
+            "duration_ms": 260
+          }
+        ],
+        "total_ms": 1400,
+        "final_pose": "P00",
+        "reduced_motion_pose": "P01"
+      },
+      {
+        "id": "thinking",
+        "segments": [
+          {
+            "pose": "P00",
+            "phase": "enter",
+            "duration_ms": 240
+          },
+          {
+            "pose": "P02",
+            "phase": "hold",
+            "duration_ms": 1800
+          },
+          {
+            "pose": "P00",
+            "phase": "exit",
+            "duration_ms": 260
+          }
+        ],
+        "total_ms": 2300,
+        "final_pose": "P00",
+        "reduced_motion_pose": "P02"
+      },
+      {
+        "id": "work",
+        "segments": [
+          {
+            "pose": "P04",
+            "phase": "enter",
+            "duration_ms": 300
+          },
+          {
+            "pose": "P03",
+            "phase": "hold",
+            "duration_ms": 1400
+          },
+          {
+            "pose": "P04",
+            "phase": "exit",
+            "duration_ms": 300
+          }
+        ],
+        "total_ms": 2000,
+        "final_pose": "P04",
+        "reduced_motion_pose": "P04"
+      },
+      {
+        "id": "wait",
+        "segments": [
+          {
+            "pose": "P03",
+            "phase": "enter",
+            "duration_ms": 180
+          },
+          {
+            "pose": "P04",
+            "phase": "hold",
+            "duration_ms": 1800
+          },
+          {
+            "pose": "P04",
+            "phase": "exit",
+            "duration_ms": 220
+          }
+        ],
+        "total_ms": 2200,
+        "final_pose": "P04",
+        "reduced_motion_pose": "P04"
+      },
+      {
+        "id": "leisure",
+        "segments": [
+          {
+            "pose": "P00",
+            "phase": "enter",
+            "duration_ms": 300
+          },
+          {
+            "pose": "P05",
+            "phase": "hold",
+            "duration_ms": 1600
+          },
+          {
+            "pose": "P00",
+            "phase": "exit",
+            "duration_ms": 300
+          }
+        ],
+        "total_ms": 2200,
+        "final_pose": "P00",
+        "reduced_motion_pose": "P05"
+      }
+    ],
+    "controls": {
+      "pause_resume": "preserve remaining time only while paused cursor remains valid",
+      "selection": "cancel prior sequence",
+      "stop": "cancel and return P00 static",
+      "hidden": "cancel and retain current pose; visible remains static",
+      "reduced_motion": "cancel and show script-specific static pose; clearing stays static"
+    },
+    "source_commit_field": "user_supplied_not_verified_by_page; outer capture must bind actual Git SHA and source hashes",
+    "actual_character_playback_review": "pending_local"
+  },
+  "capability_gaps": [
+    "P03 downward gaze and head motion have not been drawn.",
+    "Taking out and putting away the book have no transitional artwork; a hard cut to P00 is not a completed stow animation.",
+    "Intermediate frames, independent blinking, expression overlays, layered model and native integration are not delivered in this package.",
+    "E06 laugh is not used as a blink frame."
+  ],
+  "engineering_verification": {
+    "status": "pure_logic_and_source_recheck_passed_browser_pending",
+    "pure_logic": {
+      "command": "npm test (spikes/avatar/art-preview)",
+      "exit_code": 0,
+      "tests": 11,
+      "passed": 11,
+      "old_core": 6,
+      "new_pose_core": 5
+    },
+    "synthetic_browser": {
+      "status": "not_executed_runtime_unavailable",
+      "attempt_exit_code": 1,
+      "reason": "Playwright Chromium headless shell and system Chromium binary unavailable",
+      "planned_new_groups": 6,
+      "planned_existing_groups": 10
+    },
+    "final_clean_head_four_groups": {
+      "status": "pending_local",
+      "tested_head": null,
+      "clean_commit": null,
+      "contracts": null,
+      "synthetic": null,
+      "art-preview": null,
+      "native-workshop": null,
+      "summary_sha256": null
+    },
+    "source_binding": "working tree source SHA-256; not a final-clean-head gate",
+    "source_sha256": {
+      "spikes/avatar/art-preview/pose-preview-core.js": "c13e953e2449438c29ae058283cf4ad6af38cc906ffa6450e36f0b7715724080",
+      "spikes/avatar/art-preview/pose-preview.js": "ac07b85038e55998cc2627b920f881d2a7c7ada622206415b213b00da463a1f2",
+      "spikes/avatar/art-preview/pose-preview.html": "63c9bfefa224befa32bd1afee8296c2ac92aff04ac98e61f75bc0f942fb18c9b",
+      "spikes/avatar/art-preview/pose-preview.css": "cce2691acb59f58a5c76a3b077ca3fddd9df6e27b0bf8f057e46fb72145c1002",
+      "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs": "d24570c278b499e98f4f480c728bc19eb86726c3a139cbd37f4141089a79aca1",
+      "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs": "a4c6bc286b4784486e5a933bd0c7ca9a15d6171d40cbc6bdc6e80f0ba0fb8dbf"
+    },
+    "cloud_evidence": {
+      "file": "docs/cloud-engineering.json",
+      "sha256": "726f461269622aba5c81b9a641f5b2546a23b67599c02cc5230970e4fc99e101"
+    },
+    "code_review_rechecks": {
+      "source": "evidence/code-review/result.json",
+      "sha256": "52327b1ae320c617aec37a612ab5c407d78569a6c1a2c88055a63039973921bf",
+      "passed": 3,
+      "scope": "actual source functions in a controlled Node VM; not browser acceptance"
+    }
+  },
+  "required_local_work": {
+    "static_capture": {
+      "status": "pending",
+      "images": 6,
+      "main_scenes_per_image": 8,
+      "guide_scenes_per_image": 2,
+      "expected_png_count": 60,
+      "expected_ui_json_count": 60,
+      "actual_count": null
+    },
+    "actual_art_animatic_and_lifecycle": {
+      "status": "pending",
+      "complete_scripts": [
+        "response",
+        "thinking",
+        "work",
+        "wait",
+        "leisure"
+      ],
+      "controls": [
+        "select",
+        "pause",
+        "resume",
+        "stop",
+        "hidden_visible",
+        "reduced_motion_enable_disable"
+      ],
+      "phases_for_interrupt": [
+        "enter",
+        "hold",
+        "exit"
+      ],
+      "P00_same_page_pixel_return_check": true
+    },
+    "native_integration": "later_stage",
+    "physical_2x_display": "later_platform_review",
+    "iphone": "later_platform_review",
+    "additional_1800s_native_residency": "not_triggered_no_native_or_residency_changes",
+    "github_actions": "disabled"
+  },
+  "delivery": {
+    "directory_name": "qiguang-keyposes-timing-c03-r01-delivery",
+    "binary_assets_outside_git": true,
+    "zip_status": "created_crc_and_manifest_verified",
+    "zip_sha256": "2e9886171c1e39b787431c089307decb826c2e0c2ac112654399a3df56b3ebf9",
+    "zip_file": "qiguang-keyposes-timing-c03-r01-2026-11-26.zip",
+    "zip_bytes": 50006120,
+    "zip_files_including_manifest": 129,
+    "verified_files_excluding_manifest": 128,
+    "manifest_sha256": "6bf6f67ade47e3bf263af4a6ea4c006ec9f2360e5a54f53a78db953c3f049bdb",
+    "loose_copy_verification": {
+      "record_file": "qiguang-keyposes-r01-delivery-copy-verification.json",
+      "sha256": "badd3fa40c69ac37b302844b993b456fdb03a8451bf4683c0a68baa87d4abafc",
+      "archive_byte_identical": true,
+      "pdf_pages_rendered": 12,
+      "pdf_render_pixel_identical": true,
+      "renderer": "MuPDF 1.26.6",
+      "dpi": 96
+    }
+  },
+  "next_delivery": "Local-browser static and actual-art timing review, then evidence-led book transitions, gaze and needed in-between artwork.",
+  "integrated_main": "65b461a7f2d319206905c7f22421ca1494c38339",
+  "upstream_preserved": {
+    "pull_request": 76,
+    "changed_paths": 15,
+    "overlap_with_stage_paths": 0,
+    "art_and_packaged_source_modified": false
+  }
+}

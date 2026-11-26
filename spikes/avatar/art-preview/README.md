@@ -55,6 +55,86 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 该 JSON 是预览器自身的工作记录，`schemaVersion` 只表示此记录格式版本。它不属于生产资源 manifest、Core 事件或应用接口；导出也不应用外观到主程序。正式资源的安装和应用继续按[Asset Pipeline](../../../docs/specifications/asset-pipeline.md)与[Binding](../../../docs/specifications/outfit-and-presentation-binding.md)完成。
 
+## 关键姿势分镜页（pose-0.1）
+
+直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 [ART-W03 / #77](https://github.com/lgw2023/U-AETHERIA/issues/77) 的独立制作入口。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
+
+默认空白、无自动播放或重复。页面不生成中间帧，不做交叉淡化、整图摇摆或缩放呼吸。取书、收书、眨眼和视线动画尚未提供；“进入/保持/退出”是分镜阶段标签，不能当作已画完的连续动作。六张身体候选均以 C03 的 E02 平静脸为制作基准；本页不改画表情，也不接入 Core、生产 Binding 或原生播放器。
+
+### 输入与静态检查
+
+一次或分批选择本地 PNG。文件名用独立的 `P00`–`P05` 片段，例如 `qiguang-P03-r01.png`；原始 `qiguang-master-c03-e02-raw.png` 直接识别为 P00，不必改名。每张最多 20 MiB，同一批次不能包含同一姿势的两个版本。已选择的整批文件均解码并计算 SHA-256 后才一起生效。每次非空选择立即使前一待载入批次失效，即使新选择的格式、命名或重复检查不通过；失败保留先前已确认素材，旧批次稍后完成也不能覆盖。
+
+| ID | 制作姿势 | 本轮用途 |
+|---|---|---|
+| P00 | C03 / E02 待机原件 | 站姿基准和 Stop 回退 |
+| P01 | 轻回应 | 静态回应关键姿势 |
+| P02 | 思考 | 静态思考关键姿势 |
+| P03 | 工作翻页 | 手与书的操作姿势，不宣称已完成翻页动画 |
+| P04 | 同书等待 | 保留 P03 的书和持物位置 |
+| P05 | 空手休闲 | 静态放松姿势 |
+
+制作画布基线为 **1086 × 1448 px**。工具完整 contain 原图，不裁透明区、不重定位、不重新导出图像。其他尺寸仍可检查，但清单会显示尺寸差异，导出 `matchesCanvas: false`；不能因此将统一画布验收标为通过。单独点选任一已载入姿势会取消旧分镜，并无限静态保持，播放调度器为零。
+
+舞台为 186 × 248 / 372 × 496 CSS px；背景为浅、深、灰、棋盘格；参考线沿用原预览器。放大舞台仍不等于原生 backing scale 或物理 2× 屏。新 PNG 的两档四背景与参考线捕获继续使用下文 `capture-review.cjs --layout single --with-guides`，不新增第二套静态截图入口。
+
+### 固定单次时间表
+
+下列毫秒数是首轮分镜试播值，定义在 `pose-preview-core.js`。图像在相邻阶段边界硬切；退出段可能只保持同一张静态图。播放前须载入分镜使用的姿势及 P00。
+
+| 脚本 ID | 进入段 | 主姿势保持 | 退出段 | 总时长 / 自然终态 |
+|---|---|---|---|---|
+| `response` | P00 · 240 ms | P01 · 900 ms | P00 · 260 ms | 1400 ms / P00 |
+| `thinking` | P00 · 240 ms | P02 · 1800 ms | P00 · 260 ms | 2300 ms / P00 |
+| `work` | P04 · 300 ms | P03 · 1400 ms | P04 · 300 ms | 2000 ms / P04 |
+| `wait` | P03 · 180 ms | P04 · 1800 ms | P04 · 220 ms | 2200 ms / P04 |
+| `leisure` | P00 · 300 ms | P05 · 1600 ms | P00 · 300 ms | 2200 ms / P00 |
+
+工作从已持书的 P04 开始，等待结束也保留书。静态点选 P00 与持书姿势之间仍是切镜，不表示取书/收书原画已经完成。当前没有工作预备的额外帧；后续补帧按实际美术交付单独登记。
+
+| 控制 | 本页行为 |
+|---|---|
+| 暂停 / 恢复 | 暂停保留当前姿势和游标，清除调度器；明确恢复后从该游标继续。 |
+| 改选姿势或脚本 | 取消旧分镜；旧回调不能提交画面。选择脚本本身不开始播放。 |
+| Stop | 清除播放请求和暂停游标，回 P00；改变背景、尺寸等不会重新播放。 |
+| 隐藏 / 重新可见 | 隐藏时取消分镜，保留当时静态姿势；重新可见不自动续播。 |
+| 用户 / 系统减少动态 | 取消分镜，静态替代依次为 P01/P02/P04/P04/P05；关闭设置不自动续播。系统要求仍开启时不能播放。 |
+| 自然结束 / 退出页面 | 结束后静态保持表中终态，无循环；退出清理调度器及本地 Blob URL。 |
+
+此暂停游标用于审阅分镜，不改变原生 WorkshopPlayer 的既有停止、暂停或隐藏规则。
+
+### 导出与实际页面取证
+
+导出为 `kind: key-pose-animatic`、`previewVersion: pose-0.1` 的工作记录，包含以下内容：
+
+- `sources`：姿势、原文件名、字节数、SHA-256、实际尺寸和画布匹配标记。
+- `currentSource`：当前姿势的摘要与完整源矩形；`canvas`：CSS 尺寸、contain、背景及参考线。
+- `script`：所选分镜的计划段落；`playback`：实际姿势、阶段、游标、控制状态、播放代次、可见性、减少动态和调度器状态。
+- `events`：最多最近 250 条初始、载入、阶段与控制记录，同时标明总数与丢弃数。`atMs` 为页面内单调时钟；`timelineElapsedMs` 到达计划终点时截断，`observedElapsedMs` 保留本页实际观测时间。
+- `environment`：浏览器 UA、DPR、页面协议。可选 `sourceCommit` 是取证者填写的 40 位 SHA，页面不会自行验证 Git，需外层证据清单另行绑定实际提交和源码摘要。
+
+记录不包含图像、Blob URL 或绝对本机路径，`visualStatus` 始终为 `pending`。原图目视和阶段完成结论另行填写。不要把“存在一张可显示图”当作角色识别点或原画合格的自动判断。
+
+没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本，按实际显示的阶段截图并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。稳定控件为 `#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-scheduler-active`。
+
+实际取证至少保存完整单次分镜，以及进入/保持/退出阶段的改选和 Stop；另验证暂停恢复、隐藏恢复、用户与系统减少动态。采用合成 `visibilitychange` 或浏览器媒体模拟时，明确标为模拟，不写成真实 OS 睡眠/显示器验收。截图保留整数外包围原尺寸，取证清单绑定源图和源码摘要。
+
+### 开发验证
+
+纯时序检查：
+
+```sh
+node --test spikes/avatar/art-preview/tests/pose-preview-core.test.cjs
+```
+
+安装过现有 Playwright / Chromium 后，在仓库根目录可执行新页面专项：
+
+```sh
+node --test spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs
+```
+
+`npm test` 和 `npm run test:browser` 已同时纳入原入口与分镜入口测试，因此既有 `scripts/local_checks.py art-preview` 无需更改框架即可覆盖新增测试。新浏览器检查使用合成 PNG 与可控时钟，核对真实页面的导入、切图、暂停/停止/隐藏/减少动态、批次竞态、导出及 Blob 清理；它不评价原画，也不代替正常速度的实际分镜目视。设置 `AVATAR_PREVIEW_ARTIFACTS` 时，新测试写入其 `key-pose/` 子目录，避免覆盖原入口证据。测试实际结果以对应提交的执行记录为准；缺少 Chromium 时检查失败，不静默跳过。
+
 ## 批量保存同一候选的审阅证据
 
 `capture-review.cjs` 复用真实页面的文件导入、尺寸/背景/表情控件和 JSON 导出，固定 DPR 为 1，保持静止。默认 `--layout single` 生成两档尺寸 × 四种背景的 **8 张舞台 PNG 与 8 份原始 UI JSON**，文件名保持 `1x-light.png` 等原有形式。默认关闭参考线；`--with-guides` 另加两档浅色背景的参考线对照，归为辅助证据。

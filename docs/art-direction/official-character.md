@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.7 · **日期：** 2026-11-26 · **状态：** #61 / #69 已完成，PR #71 实际网页及最终四组本地验收通过；#73 S04、B02 及固定视窗派生的八张半身已通过两档网页目视与同舞台切换复核，见[新阶段报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)
+**版本：** v0.8 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 已完成；#77 六类关键姿势首包与离线初审完成，真实网页时序复核待执行，见[本阶段报告](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -76,12 +76,12 @@
 1. 已完成两张正式 PNG 的逐项审阅与图文对照，保留真实发型、脸型、服装、饰品、色板、比例与气质的来源；
 2. 已完成女性 Q 版 C01–C03 制作，C03 经离线和本地网页审阅选为共同底稿；
 3. R01 全身八表情与对照板已完成，保留 C03 / E02；离线、实际网页 64+16 组与 13 步切换通过，PR #71 已合并；
-4. 当前 #73 的侧视 S04、背视 B02 和 E02 固定视窗首样已制作及离线目视；正面复用 C03，完整八张半身派生及网页复核通过；
-5. 待跨形态素材稳定后，再补待机与工作关键姿态、时序，决定分层、序列帧或 Live2D 交接；
+4. #73 / PR #74 已完成侧视 S04、背视 B02 与完整八张固定视窗半身的网页目视、同舞台切换及最终四组本地验收，正面复用 C03；
+5. 当前 #77 已制作待机原件及轻回应、思考、工作翻页、同书等待、空手放松五张新姿势，离线初审完成；本机时序复核后再补过渡、取收书和视线，决定分层、序列帧或 Live2D 交接；
 6. 各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
 
 母版 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)与八表情 [Issue #69](https://github.com/lgw2023/U-AETHERIA/issues/69)均已完成，成果分别保留于[母版记录](../quality/qiguang-master-candidate-2026-11-25.md)、[R01 报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)和 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)；对应[母版本地任务](prompts/qiguang-master-c01-local-codex-2026-11-25.md)与[八表情任务](prompts/qiguang-expressions-local-codex-2026-11-25.md)保留为复现入口。
 
-当前由 [Issue #73](https://github.com/lgw2023/U-AETHERIA/issues/73)、[正侧背/半身 brief](qiguang-turnaround-halfbody-production-brief.md)和[本地 Codex 提示词](prompts/qiguang-turnaround-halfbody-local-codex-2026-11-26.md)记录完整半身派生与本机审阅，结果见[本阶段报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。正式选型继续由 OD-041 归口。
+已完成跨形态结果见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。当前 [Issue #77](https://github.com/lgw2023/U-AETHERIA/issues/77)、[关键姿势 brief](qiguang-keyposes-timing-production-brief.md)和[本地 Codex 提示词](prompts/qiguang-keyposes-timing-local-codex-2026-11-26.md)记录六类关键姿势与时序。新生成姿势以 E02 为视觉基准，不替换或重新认定已验收八表情；正式选型继续由 OD-041 归口。
