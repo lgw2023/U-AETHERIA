@@ -180,3 +180,30 @@ test("contact imports and dependencies stay local to each receiving or releasing
     assert.equal(reduced.pose, Core.CONTACT_SCRIPTS[id].finalPose);
   }
 });
+
+test("boundary fragments keep direction-local inputs and consume their eighth or seventh final hold", () => {
+  assert.deepEqual(Core.getReviewSet("boundary").poseIds, ["P00", "B01", "T01", "T06", "B05", "U01", "U02", "U03", "U04", "U05", "U06", "D01", "D02", "D03", "D04", "D05"]);
+  assert.deepEqual(Core.requiredPoseIds("boundary-enter"), ["P00", "T01", "B01", "U01", "U02", "U03", "U04", "U05", "U06"]);
+  assert.deepEqual(Core.requiredPoseIds("boundary-exit"), ["P00", "B05", "T06", "D01", "D02", "D03", "D04", "D05"]);
+  for (const id of Core.getReviewSet("contact").scriptIds) assert.ok(Core.requiredPoseIds(id).every(pose => !/^[UD]/.test(pose)));
+  for (const name of ["qiguang-c03-boundary-r01-u01.png", "D05.png"]) assert.equal(Core.validatePoseFile({ name, type: "image/png", size: 1 }), null);
+  for (const name of ["U00.png", "U07.png", "D00.png", "D06.png", "xU01.png", "U01-T01.png", "U01_D01.png"]) assert.equal(Core.poseIdFromName(name), null, name);
+  for (const [id, total, count, terminal] of [["boundary-enter", 1240, 8, "T01"], ["boundary-exit", 1120, 7, "B05"]]) {
+    const script = Core.getScript(id);
+    assert.equal(script.totalMs, total);
+    let elapsed = 0;
+    for (const [index, segment] of script.segments.entries()) {
+      assert.equal(Core.sample(id, elapsed).phaseIndex, index);
+      assert.equal(Core.sample(id, elapsed).pose, segment.pose);
+      assert.equal(Core.sample(id, elapsed + segment.durationMs - .001).phaseIndex, index);
+      elapsed += segment.durationMs;
+    }
+    assert.equal(Core.sample(id, total - .001).complete, false);
+    const completed = tick(play(id), total);
+    assert.equal(completed.phaseIndex, count);
+    assert.equal(completed.pose, terminal);
+    assert.equal(completed.status, "completed");
+    assert.equal(step(completed, { type: "stop" }).pose, "P00");
+    assert.equal(step(play(id), { type: "reduce", source: "system", value: true }).pose, terminal);
+  }
+});

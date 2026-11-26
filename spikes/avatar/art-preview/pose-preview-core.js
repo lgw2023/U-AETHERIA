@@ -10,7 +10,8 @@
   const POSES = Object.freeze({ P00: "待机", P01: "轻回应", P02: "思考", P03: "工作翻页", P04: "同书等待", P05: "空手休闲" });
   const BOOK_POSES = Object.freeze({ B01: "空手伸手", B02: "低位接书 / 放书", B03: "腰前半开书", B04: "腰前闭书", B05: "空手松手", B06: "工作视线落页" });
   const CONTACT_POSES = Object.freeze({ T01: "接近留隙", T02: "首次触碰", T03: "握合遮边", T04: "双手下降", T05: "松开托手", T06: "末指离边" });
-  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES, ...CONTACT_POSES });
+  const BOUNDARY_POSES = Object.freeze({ U01: "下沿入场 1", U02: "下沿入场 2", U03: "下沿入场 3", U04: "下沿入场 4", U05: "下沿入场 5", U06: "下沿入场 6", D01: "下沿离场 1", D02: "下沿离场 2", D03: "下沿离场 3", D04: "下沿离场 4", D05: "下沿离场 5" });
+  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES, ...CONTACT_POSES, ...BOUNDARY_POSES });
   const CANVAS = Object.freeze({ width: 1086, height: 1448 });
   const MAX_FILE_BYTES = 20 * 1024 * 1024;
   function script(label, poses, durations, fallback, phases = ["enter", "hold", "exit"]) {
@@ -33,7 +34,11 @@
     "contact-receive": script("接近 → 触碰 → 握合", ["B01", "T01", "T02", "T03", "B02"], [260, 300, 360, 360, 500], "B02", ["enter", "approach", "touch", "grip", "hold"]),
     "contact-release": script("下降 → 松开 → 离边", ["B02", "T04", "T05", "T06", "B05"], [300, 360, 360, 360, 420], "B05", ["enter", "lower-hands", "open-hand", "last-touch", "exit"])
   });
-  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS });
+  const BOUNDARY_SCRIPTS = Object.freeze({
+    "boundary-enter": script("下沿入场 → 双掌前", ["B01", "U01", "U02", "U03", "U04", "U05", "U06", "T01"], [260, 100, 100, 100, 100, 100, 120, 360], "T01", ["enter", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "hold"]),
+    "boundary-exit": script("离手后 → 下沿离场", ["T06", "D01", "D02", "D03", "D04", "D05", "B05"], [240, 100, 100, 100, 100, 120, 360], "B05", ["enter", "boundary-out", "boundary-out", "boundary-out", "boundary-out", "boundary-out", "exit"])
+  });
+  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS });
   const REVIEW_SETS = Object.freeze({
     keyposes: Object.freeze({ label: "关键姿势 R01", poseIds: Object.freeze(Object.keys(POSES)), scriptIds: Object.freeze(Object.keys(SCRIPTS)),
       description: "六张关键姿势原图的离散切镜，保留 R01 五段分镜。此组没有取书、放书或视线落页补图。",
@@ -43,7 +48,10 @@
       scope: "Book transition key-pose cuts and a downward-gaze pose; no continuous animation, prop entrance/exit occlusion or blink frames." }),
     contact: Object.freeze({ label: "书本接触 R01", poseIds: Object.freeze(["P00", "B01", "B02", "B05", ...Object.keys(CONTACT_POSES)]), scriptIds: Object.freeze(Object.keys(CONTACT_SCRIPTS)),
       description: "四张已验收端点与六张接触补图，局部检查接近、触碰、握合和松手。书体来源、最终离场与完整连续动作不属于本组。",
-      scope: "Local receiving/releasing contact cuts with accepted endpoints; not the book's origin, final departure or a complete continuous action." })
+      scope: "Local receiving/releasing contact cuts with accepted endpoints; not the book's origin, final departure or a complete continuous action." }),
+    boundary: Object.freeze({ label: "书本下沿出入 R01", poseIds: Object.freeze(["P00", "B01", "T01", "T06", "B05", ...Object.keys(BOUNDARY_POSES)]), scriptIds: Object.freeze(Object.keys(BOUNDARY_SCRIPTS)),
+      description: "五张已验收基准与十一张补图，在固定画布下沿审阅书体出入。书的部分触底属于图稿内容；人物保持完整，不由页面裁切或移动原图制造。",
+      scope: "Book entry/exit through the fixed source-canvas bottom y=1448. Partial book visibility at that edge is intentional artwork; the character and full source rectangle stay intact. No external desktop prop system or continuous interpolation is implied." })
   });
 
   function getScript(id) {
@@ -131,14 +139,14 @@
   }
   function poseIdFromName(name) {
     if (name === "qiguang-master-c03-e02-raw.png") return "P00";
-    const matches = [...String(name).matchAll(/(?:^|[-_. ])(P0[0-5]|B0[1-6]|T0[1-6])(?=[-_. ]|$)/gi)];
+    const matches = [...String(name).matchAll(/(?:^|[-_. ])(P0[0-5]|B0[1-6]|T0[1-6]|U0[1-6]|D0[1-5])(?=[-_. ]|$)/gi)];
     return matches.length === 1 ? matches[0][1].toUpperCase() : null;
   }
   function validatePoseFile(file) {
     if (!file || !/\.png$/i.test(file.name || "") || (file.type && file.type !== "image/png")) return "请选择 PNG 原图。";
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_FILE_BYTES) return "每张 PNG 须大于 0 且不超过 20 MiB。";
-    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06 或 T01–T06；C03 原始文件名可直接作为 P00。";
+    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06、T01–T06、U01–U06 或 D01–D05；C03 原始文件名可直接作为 P00。";
     return null;
   }
-  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
+  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, BOUNDARY_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, BOUNDARY_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
 });

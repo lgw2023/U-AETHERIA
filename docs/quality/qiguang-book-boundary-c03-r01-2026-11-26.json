@@ -1,0 +1,1526 @@
+{
+  "schema_version": 1,
+  "stage": "qiguang-book-boundary-c03-r01",
+  "date": "2026-11-26",
+  "status": "local-art-accepted",
+  "issue": "https://github.com/lgw2023/U-AETHERIA/issues/86",
+  "branch": "art/qiguang-book-boundary-20261126",
+  "base_commit": "4dd28ec601bede9627ae1b2d44e555b3e9c95696",
+  "prior_acceptance": {
+    "issue": 83,
+    "pr": 84,
+    "status": "completed",
+    "tested_head": "0dbf5c76cb9bad8dbb785a23e164097854fc559b",
+    "merged_main": "4dd28ec601bede9627ae1b2d44e555b3e9c95696",
+    "A7_integrated_main": "d8b6df542f8b617c0cb6f4842ebf4328ee185fd2",
+    "total_pairs": 297,
+    "pixel_returns": 48,
+    "phase_interruptions": 40,
+    "logic_passed": 15,
+    "browser_passed": 21,
+    "four_local_exits": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "summary_sha256": "595b5e96c65c829443509c4e5ab4cf528c2f780885c07b77d359119b10a1e89c",
+    "review_index_sha256": "974a2c15c79b37850d835271681b3a21ece084792f021555cf3dcf841992b4f2",
+    "report": "qiguang-book-contact-c03-r01-2026-11-26.md",
+    "accepted_endpoint_differences_reopened": false
+  },
+  "path_decision": {
+    "coordinate_space": "source canvas",
+    "canvas": [
+      1086,
+      1448
+    ],
+    "boundary": "bottom",
+    "boundary_y": 1448,
+    "book_layer": "in front of legs and boots",
+    "entry_endpoint": "T01",
+    "exit_start": "T06",
+    "origin_and_destination": "off-canvas presentation channel",
+    "new_world_props": false,
+    "production_external_prop_system_implemented": false,
+    "full_source_rect": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "alpha_fit_normalization": false,
+    "target_coordinates_are_measurements": false
+  },
+  "asset_intake": {
+    "status": "verified",
+    "expected_count": 16,
+    "canvas": [
+      1086,
+      1448
+    ],
+    "mode": "RGBA",
+    "audit": {
+      "file": "docs/asset-audit.json",
+      "bytes": 50763,
+      "sha256": "0d9732594185fb613d654c7095d42411795dbeeb18ceeefd60fb38f581e6fed5"
+    },
+    "actual_count": 16,
+    "bit_depth": 8,
+    "complete_png_decodes": 16,
+    "preserved_original_count": 5,
+    "preserved_original_byte_matches": 5,
+    "final_inputs": {
+      "file": "docs/final-inputs.json",
+      "bytes": 8725,
+      "sha256": "7481baa1d96f20a25faef449ff6775904e74d56d3e5527b4ed2cedef834f93de"
+    }
+  },
+  "preserved_assets": [
+    {
+      "id": "P00",
+      "file": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+      "expected_bytes": 1081243,
+      "expected_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "status": "byte-identical-to-accepted-original",
+      "bytes": 1081243,
+      "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "byte_match": true
+    },
+    {
+      "id": "B01",
+      "file": "raw/qiguang-c03-book-r01-b01-reach.png",
+      "expected_bytes": 1078915,
+      "expected_sha256": "f0c5ed727deae8aee7beeb5db57086001dcdcbb4e73047ea31af35c58f3ef8b8",
+      "status": "byte-identical-to-accepted-original",
+      "bytes": 1078915,
+      "sha256": "f0c5ed727deae8aee7beeb5db57086001dcdcbb4e73047ea31af35c58f3ef8b8",
+      "byte_match": true
+    },
+    {
+      "id": "T01",
+      "file": "raw/qiguang-c03-contact-r01-t01-approach-gap.png",
+      "expected_bytes": 1121455,
+      "expected_sha256": "834830ef2527398406dff206f611305735c02b772cd7fc0ff14791083a5a083c",
+      "status": "byte-identical-to-accepted-original",
+      "bytes": 1121455,
+      "sha256": "834830ef2527398406dff206f611305735c02b772cd7fc0ff14791083a5a083c",
+      "byte_match": true
+    },
+    {
+      "id": "T06",
+      "file": "raw/qiguang-c03-contact-r01-t06-fingertip-clear.png",
+      "expected_bytes": 1117472,
+      "expected_sha256": "eaf51ca049cb0768d104419a59cb062211d0ce2ee70107636ed42f7140840e22",
+      "status": "byte-identical-to-accepted-original",
+      "bytes": 1117472,
+      "sha256": "eaf51ca049cb0768d104419a59cb062211d0ce2ee70107636ed42f7140840e22",
+      "byte_match": true
+    },
+    {
+      "id": "B05",
+      "file": "raw/qiguang-c03-book-r01-b05-release.png",
+      "expected_bytes": 1113636,
+      "expected_sha256": "6e9ffa449b80e6059d12d17d01396496e261668a476d3f4be6e091f6c9629a34",
+      "status": "byte-identical-to-accepted-original",
+      "bytes": 1113636,
+      "sha256": "6e9ffa449b80e6059d12d17d01396496e261668a476d3f4be6e091f6c9629a34",
+      "byte_match": true
+    }
+  ],
+  "new_assets": [
+    {
+      "id": "U01",
+      "target_book_top_source_y": 1428,
+      "measured_book_top_source_y": 1423,
+      "file": "raw/qiguang-c03-boundary-r01-u01-enter-tip.png",
+      "bytes": 1100200,
+      "sha256": "4663bb0f5e63688d8735e738c6dd8c3a5b8f6b75e7d96e9c900b78cb14f93555",
+      "selected_attempt": 6,
+      "status": "selected-original-and-offline-reviewed",
+      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector.",
+      "local_visual_position": "书页与金边在两靴下方露出窄条，接底。"
+    },
+    {
+      "id": "U02",
+      "target_book_top_source_y": 1342,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-u02-clear-edge.png",
+      "bytes": 1123932,
+      "sha256": "29245a7bd7fda9eb03f8f28999274624d6cc427057b8f621eba38a86c6b69bc7",
+      "selected_attempt": 3,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "闭书已完整可见，书顶在靴底以下，书底与舞台下沿留细缝。",
+      "local_visual_top_y_range_source_px": [
+        1330,
+        1345
+      ]
+    },
+    {
+      "id": "U03",
+      "target_book_top_source_y": 1256,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-u03-rise-boots.png",
+      "bytes": 1091488,
+      "sha256": "03bbaae1869a4f9346372a3b46038e6ac1bf245f02fdda5592f5b530ec0d45d5",
+      "selected_attempt": 1,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书盖住双靴内侧及鞋底之间的空隙，外侧金底可见。",
+      "local_visual_top_y_range_source_px": [
+        1220,
+        1240
+      ]
+    },
+    {
+      "id": "U04",
+      "target_book_top_source_y": 1170,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-u04-rise-shins.png",
+      "bytes": 1092935,
+      "sha256": "96f6c32f2be7317ed4acfaa8359777b3cc2f3792ba9614e1fb415b836c4cd85b",
+      "selected_attempt": 1,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书升至膝前，书顶在短裤以下，双掌仍留空。",
+      "local_visual_top_y_range_source_px": [
+        1135,
+        1150
+      ]
+    },
+    {
+      "id": "U05",
+      "target_book_top_source_y": 1084,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-u05-rise-thighs.png",
+      "bytes": 1104498,
+      "sha256": "cd069864ca88fb1b74b843fbee123a9d3b8404e1d712b740e67056fd045f0042",
+      "selected_attempt": 3,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书顶贴近裤腿翻边，双掌分开，两侧前襟的灰蓝块显出。",
+      "local_visual_top_y_range_source_px": [
+        1085,
+        1105
+      ]
+    },
+    {
+      "id": "U06",
+      "target_book_top_source_y": 1032,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-u06-near-palms.png",
+      "bytes": 1101877,
+      "sha256": "555683277a4332473253396506124fcb8e880fd2d6a5fd3dbaa7285d0b694067",
+      "selected_attempt": 4,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书顶升入短裤前方，两掌仍未握书，接 T01 时书上移距离明显增大。",
+      "local_visual_top_y_range_source_px": [
+        1060,
+        1075
+      ]
+    },
+    {
+      "id": "D01",
+      "target_book_top_source_y": 1154,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-d01-descend-thighs.png",
+      "bytes": 1131134,
+      "sha256": "16673d043e1561be9a3022b8224176006bfcd16e6faf3ae623e77a6667e02c91",
+      "selected_attempt": 3,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "双掌已离书，书位降至大腿下部与靴口之间。",
+      "local_visual_top_y_range_source_px": [
+        1125,
+        1140
+      ]
+    },
+    {
+      "id": "D02",
+      "target_book_top_source_y": 1228,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-d02-descend-boots.png",
+      "bytes": 1124173,
+      "sha256": "facb7773ee30b7017c95d49369c6ea0c273ccb815d941bd704b069b747d6ac64",
+      "selected_attempt": 1,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书跨过靴面，书底低于两侧金色鞋底。",
+      "local_visual_top_y_range_source_px": [
+        1235,
+        1250
+      ]
+    },
+    {
+      "id": "D03",
+      "target_book_top_source_y": 1302,
+      "measured_book_top_source_y": null,
+      "file": "raw/qiguang-c03-boundary-r01-d03-near-edge.png",
+      "bytes": 1148878,
+      "sha256": "1e8873b0013b5dbef7d7172167587525de1408f5871a0d663924bca9724d6b5a",
+      "selected_attempt": 1,
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书顶仍在靴底上方，书底与舞台下沿之间可见空隙。",
+      "local_visual_top_y_range_source_px": [
+        1275,
+        1290
+      ]
+    },
+    {
+      "id": "D04",
+      "target_book_top_source_y": 1376,
+      "measured_book_top_source_y": 1364,
+      "file": "raw/qiguang-c03-boundary-r01-d04-cross-edge.png",
+      "bytes": 1139729,
+      "sha256": "de24d0d83656448fbbc1291bf022181296f33d44550dfeff3e3d15f7a833847f",
+      "selected_attempt": 1,
+      "status": "selected-original-and-offline-reviewed",
+      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector.",
+      "local_visual_position": "鞋底已完全露出，书身下半越过舞台底边。"
+    },
+    {
+      "id": "D05",
+      "target_book_top_source_y": 1428,
+      "measured_book_top_source_y": 1419,
+      "file": "raw/qiguang-c03-boundary-r01-d05-last-tip.png",
+      "bytes": 1112306,
+      "sha256": "06b2bc5d91f2084c168f6d316248aae156bc373f8195b0370164f30b27e96350",
+      "selected_attempt": 5,
+      "status": "selected-original-and-offline-reviewed",
+      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector.",
+      "local_visual_position": "底行只剩书顶和页块，位置较 D04 偏左，下一帧 B05 空手。"
+    }
+  ],
+  "generation": {
+    "status": "completed-and-traced",
+    "calls": 30,
+    "chain_call_counts": {
+      "U": 19,
+      "D": 11
+    },
+    "selected_generated_count": 11,
+    "unselected_count": 19,
+    "selected_attempts": {
+      "U01": 6,
+      "U02": 3,
+      "U03": 1,
+      "U04": 1,
+      "U05": 3,
+      "U06": 4,
+      "D01": 3,
+      "D02": 1,
+      "D03": 1,
+      "D04": 1,
+      "D05": 5
+    },
+    "provenance": {
+      "file": "docs/generation-provenance.json",
+      "bytes": 78616,
+      "sha256": "1dd6aed04d8b390d099759ea024eb5e5d05e2c6d5bbaff050df3be12aed520a0"
+    },
+    "prompt_record": "../art-direction/prompts/qiguang-book-boundary-imagegen-2026-11-26.md",
+    "retained_intermediate_inputs": [
+      {
+        "call_id": "U01/3",
+        "package_file": "generation-inputs/qiguang-c03-boundary-r01-u01-attempt-03.png",
+        "bytes": 1078590,
+        "sha256": "21b687b2826c02debdd1ba3cb52d896f6822327879ee09b35a0a1fbe57c40831",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "complete_png_decode": true,
+        "role": "unselected_original_retained_only_as_final_derivation_input",
+        "byte_identical_to_original_output": true
+      },
+      {
+        "call_id": "U05/1",
+        "package_file": "generation-inputs/qiguang-c03-boundary-r01-u05-attempt-01.png",
+        "bytes": 1100276,
+        "sha256": "80e05a9d97a42fe25475f6ffb07027228df31c324e3566294152af14ee53caed",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "complete_png_decode": true,
+        "role": "unselected_original_retained_only_as_final_derivation_input",
+        "byte_identical_to_original_output": true
+      }
+    ],
+    "rejected_wrong_canvas_outputs": 11,
+    "rejected_correct_canvas_outputs": 8,
+    "artwork_resampled_or_repaired": false,
+    "pixel_identity_to_edit_target_claimed": false
+  },
+  "sheet": {
+    "status": "verified",
+    "layout": "4x4",
+    "width": 4344,
+    "height": 5792,
+    "order": [
+      "B01",
+      "U01",
+      "U02",
+      "U03",
+      "U04",
+      "U05",
+      "U06",
+      "T01",
+      "T06",
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D05",
+      "B05",
+      "P00"
+    ],
+    "exact_cells": 16,
+    "manifest": {
+      "file": "docs/sheet-manifest.json",
+      "bytes": 7359,
+      "sha256": "584ebc18cd380c4509f474ba6f678a5efa970243d02653cc96b34d2d1a3e2eac"
+    },
+    "file": "qiguang-c03-boundary-r01-sheet-4x4.png",
+    "bytes": 17206577,
+    "sha256": "d8b7b678d9c32e2ccc60e8da22b33a6f670d700fb15a5db758d0952024adf407"
+  },
+  "readonly_geometry": {
+    "status": "measured-and-visually-attributed",
+    "alpha_threshold": 128,
+    "left_boot_outer_roi_xyxy": [
+      400,
+      1250,
+      475,
+      1350
+    ],
+    "right_boot_outer_roi_xyxy": [
+      640,
+      1250,
+      720,
+      1350
+    ],
+    "old_full_width_boot_band_usable_as_boot_bottom": false,
+    "occluded_roi_policy": "Mark occlusion; do not infer hidden boot bottom from mixed alpha.",
+    "bottom_row_source_y": 1447,
+    "bottom_row_prop_pixels": {
+      "U01": {
+        "source_y": 1447,
+        "canvas_bottom_y_exclusive": 1448,
+        "nonzero_count": 141,
+        "alpha128_count": 120,
+        "nonzero_span_x": [
+          472,
+          613
+        ],
+        "alpha128_span_x": [
+          483,
+          603
+        ],
+        "nonzero_runs_x": [
+          [
+            472,
+            613
+          ]
+        ],
+        "alpha128_runs_x": [
+          [
+            483,
+            603
+          ]
+        ],
+        "semantic_classification": "not_inferred_from_alpha"
+      },
+      "D04": {
+        "source_y": 1447,
+        "canvas_bottom_y_exclusive": 1448,
+        "nonzero_count": 150,
+        "alpha128_count": 144,
+        "nonzero_span_x": [
+          486,
+          638
+        ],
+        "alpha128_span_x": [
+          489,
+          633
+        ],
+        "nonzero_runs_x": [
+          [
+            486,
+            487
+          ],
+          [
+            488,
+            634
+          ],
+          [
+            635,
+            638
+          ]
+        ],
+        "alpha128_runs_x": [
+          [
+            489,
+            633
+          ]
+        ],
+        "semantic_classification": "not_inferred_from_alpha"
+      },
+      "D05": {
+        "source_y": 1447,
+        "canvas_bottom_y_exclusive": 1448,
+        "nonzero_count": 147,
+        "alpha128_count": 137,
+        "nonzero_span_x": [
+          471,
+          618
+        ],
+        "alpha128_span_x": [
+          479,
+          616
+        ],
+        "nonzero_runs_x": [
+          [
+            471,
+            618
+          ]
+        ],
+        "alpha128_runs_x": [
+          [
+            479,
+            616
+          ]
+        ],
+        "semantic_classification": "not_inferred_from_alpha"
+      }
+    },
+    "source_unmodified": true,
+    "coordinate_convention": "Half-open xyxy ROI and exclusive bottom y; differs from previous full-width foot-band method.",
+    "audit": {
+      "file": "docs/asset-audit.json",
+      "bytes": 50763,
+      "sha256": "0d9732594185fb613d654c7095d42411795dbeeb18ceeefd60fb38f581e6fed5"
+    },
+    "outer_boot_rois": {
+      "B01": {
+        "left": {
+          "visible_bottom_y_exclusive": 1324,
+          "delta_from_p00": 2,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1323,
+          "delta_from_p00": 2,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "U01": {
+        "left": {
+          "visible_bottom_y_exclusive": 1325,
+          "delta_from_p00": 3,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1324,
+          "delta_from_p00": 3,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "U02": {
+        "left": {
+          "visible_bottom_y_exclusive": 1326,
+          "delta_from_p00": 4,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1325,
+          "delta_from_p00": 4,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "U03": {
+        "left": {
+          "visible_bottom_y_exclusive": 1326,
+          "delta_from_p00": 4,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1325,
+          "delta_from_p00": 4,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "U04": {
+        "left": {
+          "visible_bottom_y_exclusive": 1327,
+          "delta_from_p00": 5,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1326,
+          "delta_from_p00": 5,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "U05": {
+        "left": {
+          "visible_bottom_y_exclusive": 1329,
+          "delta_from_p00": 7,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1328,
+          "delta_from_p00": 7,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "U06": {
+        "left": {
+          "visible_bottom_y_exclusive": 1331,
+          "delta_from_p00": 9,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1331,
+          "delta_from_p00": 10,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "T01": {
+        "left": {
+          "visible_bottom_y_exclusive": 1326,
+          "delta_from_p00": 4,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1325,
+          "delta_from_p00": 4,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "T06": {
+        "left": {
+          "visible_bottom_y_exclusive": 1331,
+          "delta_from_p00": 9,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1330,
+          "delta_from_p00": 9,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "D01": {
+        "left": {
+          "visible_bottom_y_exclusive": 1333,
+          "delta_from_p00": 11,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1333,
+          "delta_from_p00": 12,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "D02": {
+        "left": {
+          "visible_bottom_y_exclusive": 1333,
+          "delta_from_p00": 11,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1332,
+          "delta_from_p00": 11,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "D03": {
+        "left": {
+          "visible_bottom_y_exclusive": 1333,
+          "delta_from_p00": 11,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1333,
+          "delta_from_p00": 12,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "D04": {
+        "left": {
+          "visible_bottom_y_exclusive": 1334,
+          "delta_from_p00": 12,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1334,
+          "delta_from_p00": 13,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "D05": {
+        "left": {
+          "visible_bottom_y_exclusive": 1326,
+          "delta_from_p00": 4,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1324,
+          "delta_from_p00": 3,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "B05": {
+        "left": {
+          "visible_bottom_y_exclusive": 1325,
+          "delta_from_p00": 3,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1323,
+          "delta_from_p00": 2,
+          "review_status": "visible",
+          "occluded": false
+        }
+      },
+      "P00": {
+        "left": {
+          "visible_bottom_y_exclusive": 1322,
+          "delta_from_p00": 0,
+          "review_status": "visible",
+          "occluded": false
+        },
+        "right": {
+          "visible_bottom_y_exclusive": 1321,
+          "delta_from_p00": 0,
+          "review_status": "visible",
+          "occluded": false
+        }
+      }
+    },
+    "isolated_book_regions": {
+      "U01": {
+        "roi_xyxy": [
+          0,
+          1350,
+          1086,
+          1448
+        ],
+        "alpha_threshold": 128,
+        "bbox_xyxy": [
+          480,
+          1423,
+          604,
+          1448
+        ],
+        "attribution": "Actually viewed isolated bottom-region book pixels; not a general object-segmentation result."
+      },
+      "D04": {
+        "roi_xyxy": [
+          0,
+          1350,
+          1086,
+          1448
+        ],
+        "alpha_threshold": 128,
+        "bbox_xyxy": [
+          489,
+          1364,
+          633,
+          1448
+        ],
+        "attribution": "Actually viewed isolated bottom-region book pixels; not a general object-segmentation result."
+      },
+      "D05": {
+        "roi_xyxy": [
+          0,
+          1350,
+          1086,
+          1448
+        ],
+        "alpha_threshold": 128,
+        "bbox_xyxy": [
+          479,
+          1419,
+          616,
+          1448
+        ],
+        "attribution": "Actually viewed isolated bottom-region book pixels; not a general object-segmentation result."
+      }
+    },
+    "max_visible_bottom_delta_from_p00_source_px": {
+      "left": 12,
+      "right": 13
+    },
+    "max_visible_bottom_delta_document_px": {
+      "1x": 2.227,
+      "2x": 4.453
+    },
+    "U06_to_T01_visible_bottom_delta_source_px": {
+      "left": -5,
+      "right": -6
+    },
+    "D04_to_D05_visible_bottom_delta_source_px": {
+      "left": -8,
+      "right": -10
+    },
+    "D04_to_D05_bottom_book_center_delta_source_px": -13.5,
+    "normal_speed_effect": "Visible smaller U05 to U06 rise, larger cut to T01, and small leftward book tip and upward boot shift at D05. Accepted for this animatic."
+  },
+  "offline_art": {
+    "status": "technical-and-visual-review-completed",
+    "planned_cells": 192,
+    "planned_scales": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "backgrounds": [
+      "light",
+      "dark",
+      "gray",
+      "checker",
+      "complex"
+    ],
+    "guide_variant": true,
+    "actual_reviewed_cells": 192,
+    "proof_manifest": {
+      "file": "offline-proof/manifest.json",
+      "bytes": 170492,
+      "sha256": "c765a30f80a4ffa09cd7a8faa30781ce1b2c7530757e3f9b0980e1760b6eee27"
+    },
+    "small_review": {
+      "file": "docs/offline-visual-review-1x.json",
+      "bytes": 50422,
+      "sha256": "5487231e3cafc75646b1a67107acfcf03ae105f21e86447ff4ea7bdc6a1c8be5",
+      "reviewed_cells": 96,
+      "overview_count": 6
+    },
+    "large_review": {
+      "file": "docs/offline-visual-review-2x.json",
+      "bytes": 43050,
+      "sha256": "a1e4785af169c1e2010ddb0705e1717a2ef0a14b07153e645fa3bf1b728362d8",
+      "reviewed_cells": 96,
+      "overview_count": 6
+    },
+    "overview_count": 12,
+    "source_originals_reviewed": 16,
+    "proof_integrity": {
+      "file": "docs/proof-integrity.json",
+      "bytes": 102917,
+      "sha256": "32f0dfc397fd573748afeff938179cd2b66d35b9f24fec99c6aae597fb5fc699"
+    },
+    "documents": [
+      {
+        "file": "qiguang-c03-boundary-r01-proof-1x.pdf",
+        "scale": 1,
+        "pages": 6,
+        "page_size_px": [
+          854,
+          1326
+        ],
+        "sha256": "38f7b5a392c8af3f328b711d5be2bd53ccd5e1de280aab03e2441a2438cb09bf",
+        "bytes": 26389603
+      },
+      {
+        "file": "qiguang-c03-boundary-r01-proof-2x.pdf",
+        "scale": 2,
+        "pages": 6,
+        "page_size_px": [
+          1598,
+          2318
+        ],
+        "sha256": "c0abc41b83883c2a4beab8af0e80625ceb9ca03cfc4c2a13b6227b519d27510f",
+        "bytes": 26407738
+      }
+    ],
+    "result": "No additional static redraw blocker before local browser review.",
+    "retained_local_observations": [
+      "U05/U06 outer-front costume color and gold-edge differences",
+      "Nonuniform source-book displacement, especially U05-U06-T01",
+      "D04-D05 book-center shift and visible boot-bottom return"
+    ],
+    "browser_or_physical_dpr_acceptance": false
+  },
+  "tool": {
+    "status": "local-logic-and-browser-passed",
+    "entry": "spikes/avatar/art-preview/pose-preview.html",
+    "preview_version": "pose-0.4",
+    "review_groups": [
+      "keyposes",
+      "book",
+      "contact",
+      "boundary"
+    ],
+    "legacy_ten_scripts_preserved": true,
+    "stop_requires_loaded_P00": true,
+    "P00_required_for_playback": true,
+    "imports_auto_switch_group": false,
+    "playback_requires_actual_script_dependencies": true,
+    "schema_version": 1,
+    "kind": "key-pose-animatic",
+    "export_field_structure_changed": false,
+    "phase_lists": {
+      "boundary-enter": [
+        "enter",
+        "boundary-in",
+        "boundary-in",
+        "boundary-in",
+        "boundary-in",
+        "boundary-in",
+        "boundary-in",
+        "hold"
+      ],
+      "boundary-exit": [
+        "enter",
+        "boundary-out",
+        "boundary-out",
+        "boundary-out",
+        "boundary-out",
+        "boundary-out",
+        "exit"
+      ]
+    },
+    "repeated_phase_discriminator": "phaseIndex"
+  },
+  "configured_sequences": [
+    {
+      "id": "boundary-enter",
+      "frames": [
+        [
+          "B01",
+          260
+        ],
+        [
+          "U01",
+          100
+        ],
+        [
+          "U02",
+          100
+        ],
+        [
+          "U03",
+          100
+        ],
+        [
+          "U04",
+          100
+        ],
+        [
+          "U05",
+          100
+        ],
+        [
+          "U06",
+          120
+        ],
+        [
+          "T01",
+          360
+        ]
+      ],
+      "total_ms": 1240,
+      "segments": 8,
+      "end": "T01",
+      "reduced": "T01",
+      "stop": "P00"
+    },
+    {
+      "id": "boundary-exit",
+      "frames": [
+        [
+          "T06",
+          240
+        ],
+        [
+          "D01",
+          100
+        ],
+        [
+          "D02",
+          100
+        ],
+        [
+          "D03",
+          100
+        ],
+        [
+          "D04",
+          100
+        ],
+        [
+          "D05",
+          120
+        ],
+        [
+          "B05",
+          360
+        ]
+      ],
+      "total_ms": 1120,
+      "segments": 7,
+      "end": "B05",
+      "reduced": "B05",
+      "stop": "P00"
+    }
+  ],
+  "cloud_engineering": {
+    "status": "working-tree-checks-passed-browser-pending",
+    "head_during_working_tree_review": "4dd28ec601bede9627ae1b2d44e555b3e9c95696",
+    "platform": "linux",
+    "node": "v24.22.3",
+    "final_clean_head_gate": false,
+    "logic": {
+      "status": "passed",
+      "count": 16,
+      "original_entry": 6,
+      "pose_entry": 10,
+      "exit_code": 0,
+      "command": "node --test --test-reporter=tap spikes/avatar/art-preview/tests/core.test.cjs spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+      "log": "boundary-code-review/node-unit-tests.txt",
+      "log_sha256": "ed98cbaccc1f10f0ac404d6d68e581a0d899a3be63ae3fcb6498a8086e0a49a1"
+    },
+    "browser_synthetic": {
+      "status": "pending-local",
+      "defined_scenarios": 23,
+      "original_entry": 10,
+      "pose_entry": 13,
+      "executed": false,
+      "reason": "No available Chromium binary in this environment."
+    },
+    "source_review": {
+      "status": "passed",
+      "vm_groups": 3,
+      "checks": [
+        {
+          "name": "boundary-direction-local-dependencies-and-missing-P00",
+          "status": "passed"
+        },
+        {
+          "name": "boundary-shared-T01-T06-and-cancelled-cursors",
+          "status": "passed"
+        },
+        {
+          "name": "boundary-eight-seven-segments-terminal-export-and-reduction",
+          "status": "passed"
+        }
+      ],
+      "missing_dependency_cases": 17,
+      "scope": "Actual page source functions under controlled Node VM dependencies. Fake decoder and minimal nodes; not PNG decoding, browser rendering, real-art playback or platform acceptance. Working-tree hashes bind these checks.",
+      "first_harness_attempt": "Default Node reporter count parsing failed; explicit TAP rerun passed. Original failure script and record retained."
+    },
+    "evidence": {
+      "file": "boundary-code-review/result.json",
+      "bytes": 7542,
+      "sha256": "25c0baca2876e5860c2669325548e7a46bb86316a369eea442483fb41f2f87ca"
+    },
+    "source_sha256": {
+      "spikes/avatar/art-preview/pose-preview-core.js": "27e98a03a4a9d8f541033ba86c0ac1aeff54e3f304adab31e94057021e172dc9",
+      "spikes/avatar/art-preview/pose-preview.js": "68c550e137b5fb5c16a53bc0032f8d62daf5a8f91379b3c4859178ee2e71d160",
+      "spikes/avatar/art-preview/pose-preview.html": "2c97bc33a9223412847141b51a0a8237cb16b6508fd26fd363f59f7fb23c489e",
+      "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs": "568184e23d59e1a4d43f2b012643135d5f90bf7d3a6fb29847817a101ae9e04a",
+      "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs": "7e34f944827172f491ac6cd21fbd676ee1a3627dc6d74d89463d9a19f6136cae",
+      "spikes/avatar/art-preview/README.md": "e6d49519de55b6e8d9ca68fae43fe89ce3a77aac8673e120e2d4442b19668308"
+    },
+    "independent_protection_review": {
+      "status": "passed",
+      "file": "boundary-doc-review/result.json",
+      "bytes": 2602,
+      "sha256": "1d5138be69ca3ce3def7fa099e412b6e75ca332b2cc2f5c48b167fbcbefd2fb8",
+      "six_source_hashes_and_log_verified": true,
+      "legacy_catalogs": {
+        "POSES": true,
+        "BOOK_POSES": true,
+        "CONTACT_POSES": true,
+        "SCRIPTS": true,
+        "BOOK_SCRIPTS": true,
+        "CONTACT_SCRIPTS": true
+      },
+      "legacy_review_sets": {
+        "keyposes": true,
+        "book": true,
+        "contact": true
+      },
+      "unchanged_core_functions": [
+        "getScript",
+        "getReviewSet",
+        "requiredPoseIds",
+        "sample",
+        "initialState",
+        "blocked",
+        "transition"
+      ],
+      "page_renderer_scheduler_importer_cleanup_unchanged": true,
+      "A7_native_Core_public_contracts_changed": false,
+      "accepted_reports_changed": false,
+      "browser_or_native_executed": false
+    }
+  },
+  "browser_art": {
+    "status": "accepted-with-observed-cut-differences",
+    "planned_static": {
+      "four_background_pairs": 128,
+      "guide_pairs": 32,
+      "total_pairs": 160
+    },
+    "actual_static_pairs": 160,
+    "actual_playback_control_pairs": 270,
+    "actual_durations": [
+      {
+        "scale": 1,
+        "script": "boundary-enter",
+        "configured": 1240,
+        "observed": 1255.8,
+        "events": [
+          {
+            "index": 73,
+            "pose": "B01",
+            "ms": 0,
+            "atMs": 9713.8
+          },
+          {
+            "index": 75,
+            "pose": "U01",
+            "ms": 272.5,
+            "atMs": 9986.5
+          },
+          {
+            "index": 77,
+            "pose": "U02",
+            "ms": 372.5,
+            "atMs": 10086.5
+          },
+          {
+            "index": 79,
+            "pose": "U03",
+            "ms": 472.5,
+            "atMs": 10186.5
+          },
+          {
+            "index": 81,
+            "pose": "U04",
+            "ms": 572.6,
+            "atMs": 10286.5
+          },
+          {
+            "index": 83,
+            "pose": "U05",
+            "ms": 672.6,
+            "atMs": 10386.5
+          },
+          {
+            "index": 85,
+            "pose": "U06",
+            "ms": 771.6,
+            "atMs": 10485.7
+          },
+          {
+            "index": 87,
+            "pose": "T01",
+            "ms": 889.2,
+            "atMs": 10603.2
+          },
+          {
+            "index": 89,
+            "pose": "T01",
+            "ms": 1255.8,
+            "atMs": 10969.8
+          }
+        ]
+      },
+      {
+        "scale": 1,
+        "script": "boundary-exit",
+        "configured": 1120,
+        "observed": 1121.3,
+        "events": [
+          {
+            "index": 94,
+            "pose": "T06",
+            "ms": 0,
+            "atMs": 11048.3
+          },
+          {
+            "index": 96,
+            "pose": "D01",
+            "ms": 254.2,
+            "atMs": 11302.7
+          },
+          {
+            "index": 98,
+            "pose": "D02",
+            "ms": 354.7,
+            "atMs": 11403.2
+          },
+          {
+            "index": 100,
+            "pose": "D03",
+            "ms": 454.7,
+            "atMs": 11503.2
+          },
+          {
+            "index": 102,
+            "pose": "D04",
+            "ms": 554.7,
+            "atMs": 11603.2
+          },
+          {
+            "index": 104,
+            "pose": "D05",
+            "ms": 654.7,
+            "atMs": 11703.2
+          },
+          {
+            "index": 106,
+            "pose": "B05",
+            "ms": 771.4,
+            "atMs": 11819.9
+          },
+          {
+            "index": 108,
+            "pose": "B05",
+            "ms": 1121.3,
+            "atMs": 12169.8
+          }
+        ]
+      },
+      {
+        "scale": 2,
+        "script": "boundary-enter",
+        "configured": 1240,
+        "observed": 1253.1,
+        "events": [
+          {
+            "index": 73,
+            "pose": "B01",
+            "ms": 0,
+            "atMs": 10298.6
+          },
+          {
+            "index": 75,
+            "pose": "U01",
+            "ms": 269.8,
+            "atMs": 10568.6
+          },
+          {
+            "index": 77,
+            "pose": "U02",
+            "ms": 369.8,
+            "atMs": 10668.5
+          },
+          {
+            "index": 79,
+            "pose": "U03",
+            "ms": 469.8,
+            "atMs": 10768.6
+          },
+          {
+            "index": 81,
+            "pose": "U04",
+            "ms": 569.8,
+            "atMs": 10868.6
+          },
+          {
+            "index": 83,
+            "pose": "U05",
+            "ms": 669.8,
+            "atMs": 10968.5
+          },
+          {
+            "index": 85,
+            "pose": "U06",
+            "ms": 769.8,
+            "atMs": 11068.5
+          },
+          {
+            "index": 87,
+            "pose": "T01",
+            "ms": 886.4,
+            "atMs": 11185.2
+          },
+          {
+            "index": 89,
+            "pose": "T01",
+            "ms": 1253.1,
+            "atMs": 11551.9
+          }
+        ]
+      },
+      {
+        "scale": 2,
+        "script": "boundary-exit",
+        "configured": 1120,
+        "observed": 1129.1,
+        "events": [
+          {
+            "index": 94,
+            "pose": "T06",
+            "ms": 0,
+            "atMs": 11655.1
+          },
+          {
+            "index": 96,
+            "pose": "D01",
+            "ms": 246.7,
+            "atMs": 11902
+          },
+          {
+            "index": 98,
+            "pose": "D02",
+            "ms": 346.7,
+            "atMs": 12001.9
+          },
+          {
+            "index": 100,
+            "pose": "D03",
+            "ms": 446.7,
+            "atMs": 12101.9
+          },
+          {
+            "index": 102,
+            "pose": "D04",
+            "ms": 546.5,
+            "atMs": 12201.6
+          },
+          {
+            "index": 104,
+            "pose": "D05",
+            "ms": 646.7,
+            "atMs": 12301.8
+          },
+          {
+            "index": 106,
+            "pose": "B05",
+            "ms": 763.4,
+            "atMs": 12418.5
+          },
+          {
+            "index": 108,
+            "pose": "B05",
+            "ms": 1129.1,
+            "atMs": 12784.2
+          }
+        ]
+      }
+    ],
+    "observations": {
+      "U01": "书页与金边在两靴下方露出窄条，接底。",
+      "U02": "闭书已完整可见，书顶在靴底以下，书底与舞台下沿留细缝。",
+      "U03": "书盖住双靴内侧及鞋底之间的空隙，外侧金底可见。",
+      "U04": "书升至膝前，书顶在短裤以下，双掌仍留空。",
+      "U05": "书顶贴近裤腿翻边，双掌分开，两侧前襟的灰蓝块显出。",
+      "U06": "书顶升入短裤前方，两掌仍未握书，接 T01 时书上移距离明显增大。",
+      "D01": "双掌已离书，书位降至大腿下部与靴口之间。",
+      "D02": "书跨过靴面，书底低于两侧金色鞋底。",
+      "D03": "书顶仍在靴底上方，书底与舞台下沿之间可见空隙。",
+      "D04": "鞋底已完全露出，书身下半越过舞台底边。",
+      "D05": "底行只剩书顶和页块，位置较 D04 偏左，下一帧 B05 空手。"
+    },
+    "source_sha256": {
+      "pose-preview.html": "2c97bc33a9223412847141b51a0a8237cb16b6508fd26fd363f59f7fb23c489e",
+      "pose-preview.js": "68c550e137b5fb5c16a53bc0032f8d62daf5a8f91379b3c4859178ee2e71d160",
+      "pose-preview-core.js": "27e98a03a4a9d8f541033ba86c0ac1aeff54e3f304adab31e94057021e172dc9",
+      "pose-preview.css": "e344e58a1fe43b16eb0990b17f955b2efbf044cb2eb697be6dd7f2364188eccd",
+      "styles.css": "a5507bb5c3216f51d8f227cbea7d34c36a3176b9e7e9971897575268349da348",
+      "preview-core.js": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0"
+    },
+    "evidence": {
+      "root": "qiguang-boundary-pr88-local-20261126",
+      "index": "review-index.json",
+      "sha256": "887208f76b6244152f25e02020f477d74c83556c4cf22c781de6a57477f71139",
+      "capture_head": "09d972cc03a291306b340f904529270072fd9d34",
+      "pair_counts": {
+        "playback-v2": {
+          "pairs": 102,
+          "index_sha256": "b83a07b1edb84d3c32bdfe2d19fe6ebcd1d9696832d1bfa3ffb6d3112bc41895",
+          "browser_closed": true
+        },
+        "controls": {
+          "pairs": 108,
+          "index_sha256": "adacbca9aa012bc72f508bb9b3ea71cba7eebc40b433893030e1ea50a44ff643",
+          "browser_closed": true
+        },
+        "imports-v2": {
+          "pairs": 52,
+          "index_sha256": "ac933b9bc271887c32ded52eaa07c1c42b88e1d29641fdbf066b975ac5306020",
+          "browser_closed": true
+        },
+        "scope": {
+          "pairs": 8,
+          "index_sha256": "ba930b8c850b1c9b9ebb1241a434daa6a65c4308346cd91561f1ccf2e1bf6a0c",
+          "browser_closed": true
+        }
+      },
+      "events": {
+        "1x": {
+          "first": 1,
+          "last": 111,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "2x": {
+          "first": 1,
+          "last": 111,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "1x-boundary-enter": {
+          "first": 1,
+          "last": 185,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "1x-boundary-exit": {
+          "first": 1,
+          "last": 162,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "2x-boundary-enter": {
+          "first": 1,
+          "last": 185,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "2x-boundary-exit": {
+          "first": 1,
+          "last": 162,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "imports-v2": {
+          "first": 1,
+          "last": 277,
+          "max_export_dropped": 27,
+          "missing_after_union": 0
+        },
+        "reloaded": {
+          "first": 1,
+          "last": 2,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "scope": {
+          "first": 1,
+          "last": 51,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        }
+      },
+      "same_page_pixel_comparisons": {
+        "count": 70,
+        "all_equal": true
+      },
+      "all_phase_interruptions": 60,
+      "verified_legacy_sequences": 10,
+      "reload": [
+        {
+          "persisted": false,
+          "urls": 0,
+          "background": "light",
+          "status": "pagehide",
+          "pose": "B01",
+          "phase": "static",
+          "run": "163",
+          "reviewSet": "boundary",
+          "schedulerActive": "false"
+        }
+      ]
+    },
+    "platform": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "errors": 0,
+    "external_requests": 0,
+    "browser_closed": true
+  },
+  "final_local_checks": {
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/88",
+    "suites": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "binding": "Final tested commit, before/after cleanliness, exit codes, evidence path and digest are recorded on the PR after the commit exists."
+  },
+  "package": {
+    "status": "sealed-and-verified",
+    "filename": "qiguang-book-boundary-c03-r01-2026-11-26.zip",
+    "bytes": 120972317,
+    "sha256": "1a80e2a2217dcaef37fc17ae9a9ec3ed7b63ee4a9fccd41a9de96af91a11f8d2",
+    "files_including_manifest": 305,
+    "verified_files_excluding_manifest": 304,
+    "crc": "passed",
+    "all_item_hashes": "passed",
+    "manifest": {
+      "file": "FILE-MANIFEST.json",
+      "bytes": 51004,
+      "sha256": "34b3600b390bca175edbe3d88c475e31cafc736476a9ea563bba5857df891102"
+    },
+    "archive_verification": "qiguang-book-boundary-c03-r01-archive-verification.json",
+    "self_hash_embedded": false
+  },
+  "not_covered": [
+    "production-external-desktop-prop-system",
+    "complete-physical-animation",
+    "native-new-art-integration",
+    "physical-2x-display",
+    "iphone-device",
+    "layering-rigging-model"
+  ],
+  "publication": {
+    "issue": "https://github.com/lgw2023/U-AETHERIA/issues/86",
+    "pull_request": "https://github.com/lgw2023/U-AETHERIA/pull/88",
+    "merge_receipt": "https://github.com/lgw2023/U-AETHERIA/pull/88"
+  },
+  "local_synthetic": {
+    "capture_head": "09d972cc03a291306b340f904529270072fd9d34",
+    "logic_passed": 16,
+    "chromium_passed": 23,
+    "summary_sha256": "09e673480875554e1c26586aa93e52ed366c79114c7bebe54a71c2da43c5b403"
+  }
+}
