@@ -66,6 +66,10 @@ function scenario(name, run) {
     }
   });
 }
+// Decode and import work runs independently of the manually advanced animation frames.
+function waitForFixture(page, predicate) {
+  return page.waitForFunction(predicate, undefined, { polling: 20, timeout: 5000 });
+}
 async function fixture(page, id, color = "#334455", width = 1086, height = 1448, suffix = "") {
   const base64 = await page.evaluate(({ color, width, height }) => {
     const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
@@ -79,7 +83,7 @@ async function importAll(page) {
   const files = [];
   for (const [index, id] of Object.keys(Core.POSES).entries()) files.push(await fixture(page, id, colors[index]));
   await page.locator("#poseFiles").setInputFiles(files);
-  await page.waitForFunction(() => document.querySelector("#poseSourceBadge").textContent === "6 / 6 张已载入");
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "6 / 6 张已载入");
   return files;
 }
 async function advance(page, ms) { await page.evaluate(ms => window.__poseTestAdvance(ms), ms); }
@@ -188,7 +192,7 @@ scenario("failed and superseded batches retain confirmed images and release obje
   const before = await exportRecord(page);
   const replacement = await fixture(page, "P01", "#112233", 1086, 1448, "-replacement");
   await page.locator("#poseFiles").setInputFiles([replacement, { name: "broken-P02.png", mimeType: "image/png", buffer: Buffer.from("not a PNG") }]);
-  await page.waitForFunction(() => !document.querySelector("#poseImportError").hidden);
+  await waitForFixture(page, () => !document.querySelector("#poseImportError").hidden);
   assert.equal((await exportRecord(page)).currentSource.sha256, before.currentSource.sha256);
   await page.evaluate(() => {
     const original = HTMLImageElement.prototype.decode;
@@ -199,17 +203,17 @@ scenario("failed and superseded batches retain confirmed images and release obje
     };
   });
   await page.locator("#poseFiles").setInputFiles(replacement);
-  await page.waitForFunction(() => typeof window.__poseTestReleaseDecode === "function");
+  await waitForFixture(page, () => typeof window.__poseTestReleaseDecode === "function");
   const latest = await fixture(page, "P01", "#445566", 1086, 1448, "-latest");
   await page.locator("#poseFiles").setInputFiles(latest);
-  await page.waitForFunction(() => document.querySelector("#poseSourceName").textContent.includes("latest"));
+  await waitForFixture(page, () => document.querySelector("#poseSourceName").textContent.includes("latest"));
   await page.evaluate(() => window.__poseTestReleaseDecode());
-  await page.waitForFunction(() => window.__poseTestUrls.size === 7);
+  await waitForFixture(page, () => window.__poseTestUrls.size === 7);
   const report = await exportRecord(page);
   assert.equal(report.currentSource.sha256, createHash("sha256").update(latest.buffer).digest("hex"));
   const different = await fixture(page, "P05", "#776655", 100, 120, "-different-size");
   await page.locator("#poseFiles").setInputFiles(different);
-  await page.waitForFunction(() => document.querySelector(".dimension-warning") !== null);
+  await waitForFixture(page, () => document.querySelector(".dimension-warning") !== null);
   assert.equal((await exportRecord(page)).sources.find(source => source.pose === "P05").matchesCanvas, false);
   await page.locator("#clearPoseFiles").click();
   assert.equal(await page.locator("#poseImage").isVisible(), false);
@@ -240,16 +244,16 @@ scenario("invalid latest selection cancels older decoding for MIME and duplicate
     await advance(page, 500);
     await page.locator("#pauseSequence").click();
     await page.locator("#poseFiles").setInputFiles(pending);
-    await page.waitForFunction(() => typeof window.__poseTestReleaseDecode === "function");
+    await waitForFixture(page, () => typeof window.__poseTestReleaseDecode === "function");
     const invalid = invalidKind === "mime"
       ? [{ ...pending, name: "invalid-P01.png", mimeType: "image/jpeg" }]
       : [{ ...pending, name: "duplicate-P01-a.png" }, { ...pending, name: "duplicate-P01-b.png" }];
     await page.locator("#poseFiles").setInputFiles(invalid);
-    await page.waitForFunction(() => !document.querySelector("#poseImportError").hidden && document.querySelector("#poseSourceBadge").textContent === "6 / 6 张已载入");
+    await waitForFixture(page, () => !document.querySelector("#poseImportError").hidden && document.querySelector("#poseSourceBadge").textContent === "6 / 6 张已载入");
     assert.equal(await page.locator("#exportPoseReview").isDisabled(), false, "invalid latest selection must finish loading");
     assert.equal(await page.locator("#resumeSequence").isDisabled(), true, "a replaced load must not revive the old paused cursor");
     await page.evaluate(() => window.__poseTestReleaseDecode());
-    await page.waitForFunction(() => window.__poseTestUrls.size === 7);
+    await waitForFixture(page, () => window.__poseTestUrls.size === 7);
     const result = await exportRecord(page);
     assert.equal(result.currentSource.sha256, confirmed.currentSource.sha256, invalidKind);
     assert.equal(result.sources.length, 6);
