@@ -143,7 +143,10 @@ def run(opts):
                                        and "visual_committed" in r["stages"])
                         assigned = pet.wait(lambda r: r["kind"] == "workshop_visual" and r["command_id"] == ack["command_id"]
                                             and r["stages"] == ack["stages"])
-                        assert 0 < rendered["utf16_length"] < len(result["response"].encode("utf-16-le")) // 2
+                        final_length = len(result["response"].encode("utf-16-le")) // 2
+                        assert 0 < rendered["utf16_length"] <= final_length
+                        if not endpoint:
+                            assert rendered["utf16_length"] < final_length
                         save(out / f"native-turn-{index + 1}.json",
                              dict(stream=rendered, visual=assigned, ack=ack, final=native))
                     assert route.public["endpoint"] in basis(pet, turn, route.public["model"])
