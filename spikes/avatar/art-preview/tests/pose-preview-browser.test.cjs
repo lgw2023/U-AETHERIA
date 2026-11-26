@@ -261,3 +261,115 @@ scenario("invalid latest selection cancels older decoding for MIME and duplicate
     assert.equal(await page.locator("#poseImportError").isVisible(), true, "late older completion must not clear the latest error");
   }
 });
+
+scenario("optional book group enables only complete scripts and exports the active group", async page => {
+  assert.equal(await page.locator("#poseReviewSet").inputValue(), "keyposes");
+  assert.equal(await page.locator("#poseChoices button").count(), 6);
+  assert.equal(await page.locator("#scriptSelect option").count(), 5);
+  await page.locator("#poseFiles").setInputFiles(await fixture(page, "B01", "#336655"));
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "0 / 6 张已载入");
+  assert.equal(await page.locator("#poseReviewSet").inputValue(), "keyposes", "importing another group's file does not switch the review group");
+  await page.locator("#poseReviewSet").selectOption("book");
+  await page.locator('button[data-pose="B01"]').click();
+  assert.equal(await page.locator("#stopSequence").isDisabled(), true, "Stop must have P00 loaded before promising a return to idle");
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  await page.locator("#poseReviewSet").selectOption("keyposes");
+  const original = await importAll(page);
+  assert.equal(await page.locator("#playSequence").isDisabled(), false, "R01 remains usable without requiring the book set");
+  await page.locator("#poseReviewSet").selectOption("book");
+  assert.equal(await page.locator("#poseChoices button").count(), 9);
+  assert.equal(await page.locator("#scriptSelect option").count(), 3);
+  assert.equal(await page.locator("#poseSourceBadge").textContent(), "4 / 9 张已载入");
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  await page.locator("#scriptSelect").selectOption("reading");
+  assert.match(await page.locator("#poseScriptMissing").textContent(), /B06/);
+  const gaze = await fixture(page, "B06", "#224488");
+  await page.locator("#poseFiles").setInputFiles(gaze);
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "5 / 9 张已载入");
+  assert.equal(await page.locator("#playSequence").isDisabled(), false, "reading needs only P00, P04 and B06");
+  await page.locator('button[data-pose="B06"]').click();
+  const report = await exportRecord(page);
+  assert.equal(report.previewVersion, "pose-0.2");
+  assert.equal(report.reviewSet.id, "book");
+  assert.deepEqual(report.reviewSet.loadedPoseIds, ["P00", "P03", "P04", "B01", "B06"]);
+  assert.deepEqual(report.requiredPoseIds, ["P00", "P04", "B06"]);
+  assert.deepEqual(report.missingPoseIds, []);
+  assert.equal(report.currentSource.sha256, createHash("sha256").update(gaze.buffer).digest("hex"));
+  assert.deepEqual(report.currentSource.sourceRect, { x: 0, y: 0, width: 1086, height: 1448 });
+  await page.locator("#poseReviewSet").selectOption("keyposes");
+  await checkPose(page, "P00", "static");
+  const returned = await exportRecord(page);
+  assert.equal(returned.reviewSet.id, "keyposes");
+  assert.equal(returned.currentSource.sha256, createHash("sha256").update(original[0].buffer).digest("hex"));
+  assert.equal(returned.sources.length, 8, "changing groups retains confirmed sources");
+  assert.equal(await page.locator("#poseSourceBadge").textContent(), "6 / 6 张已载入");
+});
+
+scenario("book scripts display all six cuts and finish with no pending scheduler", async page => {
+  await page.locator("#poseReviewSet").selectOption("book");
+  const files = [];
+  for (const [index, id] of Core.REVIEW_SETS.book.poseIds.entries()) files.push(await fixture(page, id, `hsl(${index * 37} 40% 50%)`));
+  await page.locator("#poseFiles").setInputFiles(files);
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "9 / 9 张已载入");
+  for (const [id, script] of Object.entries(Core.BOOK_SCRIPTS)) {
+    await page.locator("#scriptSelect").selectOption(id);
+    await page.locator("#playSequence").click();
+    for (const segment of script.segments) {
+      await checkPose(page, segment.pose, segment.phase);
+      await advance(page, segment.durationMs - 1);
+      await checkPose(page, segment.pose, segment.phase);
+      await advance(page, 1);
+    }
+    await checkPose(page, script.finalPose, "complete");
+    const report = await exportRecord(page);
+    assert.equal(report.playback.phaseIndex, script.segments.length);
+    assert.equal(report.playback.schedulerActive, false);
+    assert.equal(report.playback.elapsedMs, script.totalMs);
+    assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+    await advance(page, 5000);
+    await checkPose(page, script.finalPose, "complete");
+  }
+  // Finishing a six-cut sequence through export also clears the waiting RAF.
+  await page.locator("#scriptSelect").selectOption("putdown");
+  await page.locator("#playSequence").click();
+  await page.evaluate(() => window.__poseTestElapseWithoutFrame(1700));
+  assert.equal((await exportRecord(page)).playback.phaseIndex, 6);
+  assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+});
+
+scenario("group replacement cancels playing and paused book cursors without releasing retained art", async page => {
+  const files = [];
+  for (const [index, id] of Object.keys(Core.ALL_POSES).entries()) files.push(await fixture(page, id, `hsl(${index * 29} 50% 50%)`));
+  await page.locator("#poseFiles").setInputFiles(files);
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "6 / 6 张已载入");
+  for (const paused of [false, true]) {
+    await page.locator("#poseReviewSet").selectOption("book");
+    await page.locator("#playSequence").click();
+    await advance(page, 1100);
+    await checkPose(page, "B03", "open");
+    if (paused) await page.locator("#pauseSequence").click();
+    await page.locator("#poseReviewSet").selectOption("keyposes");
+    await advance(page, 5000);
+    await checkPose(page, "P00", "static");
+    assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+    assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+    assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 12, "all confirmed images stay available across group changes");
+  }
+  await page.locator("#poseReviewSet").selectOption("book");
+  await page.locator("#scriptSelect").selectOption("putdown");
+  await page.locator("#playSequence").click();
+  await advance(page, 1000);
+  await page.locator("#poseReduceMotion").check();
+  await checkPose(page, "P00", "static");
+  await page.locator("#poseReviewSet").selectOption("keyposes");
+  await page.locator("#poseReviewSet").selectOption("book");
+  assert.equal(await page.locator("#playSequence").isDisabled(), true, "group replacement retains the user's reduced-motion preference");
+  await page.locator("#poseReduceMotion").uncheck();
+  await advance(page, 5000);
+  await checkPose(page, "P00", "static");
+  await page.locator("#clearPoseFiles").click();
+  assert.equal(await page.locator("#poseSourceBadge").textContent(), "0 / 9 张已载入");
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
+  await page.locator("#poseReviewSet").selectOption("keyposes");
+  assert.equal(await page.locator("#poseSourceBadge").textContent(), "0 / 6 张已载入");
+});
