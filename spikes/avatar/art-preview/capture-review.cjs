@@ -8,17 +8,19 @@ const path = require("node:path");
 const { createHash } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
 const { pathToFileURL } = require("node:url");
+const { EXPRESSION_IDS } = require("./preview-core.js");
 
 const SOURCE_FILES = ["capture-review.cjs", "index.html", "app.js", "preview-core.js", "styles.css", "artwork.js"];
 const BACKGROUNDS = ["light", "dark", "gray", "checker"];
 const HELP = `Usage: node spikes/avatar/art-preview/capture-review.cjs
   --image /private/path/candidate.png --output-dir /private/path/new-review
-  [--source-commit FULL_COMMIT_SHA] [--with-guides]
+  [--layout single|sheet-4x2] [--source-commit FULL_COMMIT_SHA] [--with-guides]
 
 The PNG and output directory must be outside the repository. The output parent
-must exist; the output directory must be new or empty. Eight static UI captures
-are produced at 186x248 / 372x496 CSS px with four backgrounds, DPR 1.
---with-guides adds two auxiliary light-background captures with guides visible.
+must exist; the output directory must be new or empty. The default single layout
+produces eight static UI captures at 186x248 / 372x496 CSS px with four backgrounds,
+DPR 1. sheet-4x2 captures all eight expressions in row-major order (64 captures).
+--with-guides adds two auxiliary light-background captures per expression.
 `;
 
 function fail(message, details = null) {
@@ -43,11 +45,13 @@ function options(argv) {
     const key = argv[i];
     if (key === "--help" || key === "-h") return { help: true };
     if (key === "--with-guides") { result.guides = true; continue; }
-    if (!["--image", "--output-dir", "--source-commit"].includes(key)) fail("Unknown argument; use --help.");
+    if (!["--image", "--output-dir", "--source-commit", "--layout"].includes(key)) fail("Unknown argument; use --help.");
     if (result[key] !== undefined || !argv[i + 1] || argv[i + 1].startsWith("--")) fail("Missing or duplicate argument; use --help.");
     result[key] = argv[++i];
   }
   if (!result["--image"] || !result["--output-dir"]) fail("Both --image and --output-dir are required.");
+  result["--layout"] ??= "single";
+  if (!["single", "sheet-4x2"].includes(result["--layout"])) fail("--layout must be single or sheet-4x2.");
   if (result["--source-commit"] && !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(result["--source-commit"])) fail("--source-commit must be a full hexadecimal commit SHA.");
   return result;
 }
@@ -94,13 +98,14 @@ async function prepare(opts) {
 
 async function run(opts) {
   const input = await prepare(opts);
+  const layout = opts["--layout"];
   const manifest = {
     schema_version: 1, record_type: "art_preview_capture", runtime_manifest: false,
     status: "running", visual_status: "pending", capture_scope: "browser_static_review", browser_launched: false,
     started_at: new Date().toISOString(), source_commit: input.head,
     tool_source_dirty: input.dirty, tool_source_files: input.sources,
     entrypoint: "spikes/avatar/art-preview/index.html", page_protocol: "file:",
-    input: await fileEvidence(path.basename(input.image), input.data),
+    input: { ...await fileEvidence(path.basename(input.image), input.data), layout },
     environment: { node: process.version, platform: process.platform, headless: true,
       requested_device_scale_factor: 1, viewport_css: { width: 1280, height: 1100 } },
     scenes: [], auxiliary_scenes: [],
@@ -138,10 +143,19 @@ async function run(opts) {
         document.querySelector("#assetNotice").textContent.startsWith(name + " · ") &&
         image.complete && image.naturalWidth > 0;
     }, path.basename(input.image));
-    await page.locator("#layoutSelect").selectOption("single");
-    if (await page.locator("#stopMotion").isEnabled()) await page.locator("#stopMotion").click();
     const dimensions = await page.locator("#artworkImage").evaluate(image => ({ width: image.naturalWidth, height: image.naturalHeight }));
     manifest.input.natural_size_px = dimensions;
+    phase = "layout-select";
+    if (layout === "sheet-4x2") {
+      if (dimensions.width % 4 || dimensions.height % 2) fail("Sheet width must be divisible by 4 and height by 2.", {
+        natural_size_px: dimensions, columns: 4, rows: 2,
+      });
+      manifest.input.expression_order = [...EXPRESSION_IDS];
+      manifest.input.cell_size_px = { width: dimensions.width / 4, height: dimensions.height / 2 };
+    }
+    await page.locator("#layoutSelect").selectOption(layout);
+    if (await page.locator("#layoutSelect").inputValue() !== layout) fail("Preview did not accept the requested layout.");
+    if (await page.locator("#stopMotion").isEnabled()) await page.locator("#stopMotion").click();
     const display = await page.evaluate(() => ({ actual_device_pixel_ratio: devicePixelRatio, visual_viewport_scale: visualViewport?.scale ?? 1 }));
     Object.assign(manifest.environment, display);
     if (display.actual_device_pixel_ratio !== 1 || display.visual_viewport_scale !== 1) fail("Unexpected browser scale.");
@@ -150,10 +164,11 @@ async function run(opts) {
       await fs.writeFile(path.join(input.output, file), data, { flag: "wx" });
       return fileEvidence(file, data);
     }
-    async function capture(scale, background, guides, auxiliary) {
+    async function capture(scale, background, guides, auxiliary, expression) {
       if (interrupted) fail("Capture interrupted.");
-      const id = `${scale}x-${background}${guides ? "-guides" : ""}`;
+      const id = `${expression ? expression + "-" : ""}${scale}x-${background}${guides ? "-guides" : ""}`;
       phase = id;
+      if (expression) await page.locator(`#expressions button[data-expression="${expression}"]`).click();
       await page.locator(`button[data-scale="${scale}"]`).click();
       await page.locator(`#backgrounds button[data-background="${background}"]`).click();
       await page.locator("#safeArea").setChecked(guides);
@@ -179,8 +194,16 @@ async function run(opts) {
       for await (const chunk of stream) chunks.push(chunk);
       const reviewBytes = Buffer.concat(chunks);
       const review = JSON.parse(reviewBytes.toString("utf8"));
-      if (review.source.name !== manifest.input.file || review.source.layout !== "single" || review.source.fit !== "contain" ||
+      const expressionIndex = expression === null ? 0 : EXPRESSION_IDS.indexOf(expression);
+      const expectedFrame = expression === null
+        ? { x: 0, y: 0, width: dimensions.width, height: dimensions.height }
+        : { x: (expressionIndex % 4) * dimensions.width / 4, y: Math.floor(expressionIndex / 4) * dimensions.height / 2,
+          width: dimensions.width / 4, height: dimensions.height / 2 };
+      if (review.source.name !== manifest.input.file || review.source.layout !== layout || review.source.fit !== "contain" ||
           review.source.naturalSize.width !== dimensions.width || review.source.naturalSize.height !== dimensions.height ||
+          review.expression !== expression ||
+          JSON.stringify(review.source.expressionOrder) !== JSON.stringify(expression === null ? null : EXPRESSION_IDS) ||
+          Object.entries(expectedFrame).some(([key, value]) => review.source.frame?.[key] !== value) ||
           review.canvas.cssSize.width !== 186 * scale || review.canvas.cssSize.height !== 248 * scale ||
           review.background !== background || review.guides.visible !== guides || review.playback.playing !== false) fail("UI export does not match captured settings.");
       await stage.scrollIntoViewIfNeeded();
@@ -214,11 +237,17 @@ async function run(opts) {
       const row = { id, scale, background, guides, visual_status: "pending", css_bounds: captureBounds,
         document_css_bounds: documentBounds, scroll_offset_css: scrollOffset,
         screenshot: screenshotEvidence, ui_review: reviewEvidence };
+      if (expression) Object.assign(row, { expression, expression_index: expressionIndex, source_frame: review.source.frame });
       (auxiliary ? manifest.auxiliary_scenes : manifest.scenes).push(row);
     }
 
-    for (const scale of [1, 2]) for (const background of BACKGROUNDS) await capture(scale, background, false, false);
-    if (opts.guides) for (const scale of [1, 2]) await capture(scale, "light", true, true);
+    const expressions = layout === "sheet-4x2" ? EXPRESSION_IDS : [null];
+    for (const expression of expressions) for (const scale of [1, 2]) {
+      for (const background of BACKGROUNDS) await capture(scale, background, false, false, expression);
+    }
+    if (opts.guides) for (const expression of expressions) {
+      for (const scale of [1, 2]) await capture(scale, "light", true, true, expression);
+    }
     phase = "final-check";
     if (pageErrors || externalRequests) fail("Preview emitted an error or attempted an external request.");
     if (digest(await fs.readFile(input.image)) !== manifest.input.sha256) fail("Input image changed during capture.");

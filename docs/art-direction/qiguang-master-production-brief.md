@@ -83,4 +83,4 @@
 
 图片、参考及含角色截图按现有独立素材方式交付；仓库保留规格、prompt、摘要、入口和执行记录。`public_guard.py` 扫描全部受 Git 跟踪的文件，仍不允许将 PNG 或编码后的私有图像塞入源码。美术质量、工具能力、平台表现、来源与发行资格分别记录。
 
-本阶段完成须同时具备：两张原图的实际核验和对照、可复核的母版候选、静态小尺寸审阅、具体修订结论、更新后的 Issue 与下一本地 Codex 任务。两张原图核验、造型对照、C01–C03 制作、离线校样及实际网页审阅已完成。[#61](https://github.com/lgw2023/U-AETHERIA/issues/61) 记录本轮结论，下一交付为 C03 同底稿八表情。DeepSeek A2、PR #58 与 A3 的既有证据继续独立保留。
+本阶段完成须同时具备：两张原图的实际核验和对照、可复核的母版候选、静态小尺寸审阅、具体修订结论、更新后的 Issue 与下一本地 Codex 任务。两张原图核验、造型对照、C01–C03 制作、离线校样及实际网页审阅已完成。[#61](https://github.com/lgw2023/U-AETHERIA/issues/61) 记录本轮结论，下一交付按 [#69](https://github.com/lgw2023/U-AETHERIA/issues/69) 的[八表情说明](qiguang-expression-production-brief.md)与[本地阶段任务](prompts/qiguang-expressions-local-codex-2026-11-25.md)推进，保留 C03 为 E02。DeepSeek A2、PR #58、A3 与 A4 的既有证据继续独立保留。
