@@ -1,4 +1,5 @@
 #import "QuickChat.h"
+#import "MemoryWindow.h"
 #import "../apple/Spike.h"
 
 static NSString *failure(NSString *code) {
@@ -15,6 +16,8 @@ static NSString *failure(NSString *code) {
 
 @implementation QuickChat {
     NSWindow *_window;
+    MemoryWindow *_memory;
+    NSButton *_memoryButton;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
     NSTextField *_heading, *_status, *_notice;
@@ -35,6 +38,7 @@ static NSString *failure(NSString *code) {
 - (instancetype)initWithBind:(ChatBind)bind {
     if ((self = [super init])) {
         _bind = [bind copy];
+        _memory = [MemoryWindow new];
         _io = dispatch_queue_create("org.uaetheria.pet.chat", DISPATCH_QUEUE_SERIAL);
         _drafts = [NSMutableDictionary new];
     }
@@ -94,7 +98,8 @@ static NSString *failure(NSString *code) {
     _status = [NSTextField wrappingLabelWithString:@""];
     _notice = [NSTextField wrappingLabelWithString:@""];
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
-    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry]];
+    _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
+    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
     NSScrollView *history = [self editor:NO], *input = [self editor:YES];
     NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,choices,_status,history,input,buttons,_notice]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -128,19 +133,28 @@ static NSString *failure(NSString *code) {
     }
 }
 
-- (void)stop { [_timer invalidate]; _timer = nil; }
+- (void)coreRestarted {
+    [_memory connectionLost:@"unavailable"];
+    [self resetHistory];
+    [self controls];
+    [self refresh];
+}
+- (void)openMemory:(id)sender { [_memory open]; }
+- (void)stop { [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { [self stop]; }
 
 - (void)controls {
     _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
     _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
+    _memoryButton.enabled = !_busy && _online;
     _send.enabled = !_busy && _online;
     _input.editable = !_busy && _scope.count;
     _cancel.enabled = !_busy && _online && [_turnState isEqual:@"running"];
 }
 
 - (void)resetHistory {
+    [_memory clearSources];
     ++_revision;
     _operation = _epoch = _turnState = nil;
     _seq = _offset = @0;
@@ -152,6 +166,7 @@ static NSString *failure(NSString *code) {
 
 - (void)takeScope:(NSDictionary *)scope {
     if (![_scope isEqual:scope]) {
+        [_memory bind:@{} title:@"正在校验角色与会话"];
         NSString *old = _scope[@"conversation_id"];
         if (old && _input.string.length)
             _drafts[old] = @[[_input.string copy], _sendID ?: @"", _sendText ?: @""];
@@ -191,6 +206,7 @@ static NSString *failure(NSString *code) {
         self->_busy = NO;
         if (r[@"error"]) {
             self->_online = NO;
+            [self->_memory connectionLost:r[@"error"]];
             self->_status.stringValue = failure(r[@"error"]);
         } else {
             NSDictionary *binding = r[@"binding"];
@@ -217,6 +233,7 @@ static NSString *failure(NSString *code) {
     if (sender == _create) body[@"create"] = @YES;
     else if (_conversations.selectedItem.representedObject) body[@"conversation_id"] = _conversations.selectedItem.representedObject;
     else return;
+    [_memory bind:@{} title:@"正在切换会话"];
     _busy = YES;
     ++_revision;
     [self controls];
@@ -244,6 +261,9 @@ static NSString *failure(NSString *code) {
         if (revision != self->_revision || !self->_window.visible) return;
         self->_online = r[@"error"] == nil;
         if (!self->_online) {
+            [self->_memory connectionLost:r[@"error"]];
+            if ([r[@"error"] isEqual:@"archived"] || [r[@"error"] isEqual:@"not_found"])
+                [self resetHistory];
             self->_status.stringValue = failure(r[@"error"]);
             [self controls];
             return;
@@ -257,9 +277,14 @@ static NSString *failure(NSString *code) {
 
 - (void)render:(NSDictionary *)r {
     NSMutableString *added = [NSMutableString new];
-    if ([r[@"reset"] boolValue]) _committedLength = 0;
+    NSMutableDictionary *binding = [_scope mutableCopy];
+    binding[@"binding_generation"] = r[@"binding_generation"];
+    [_memory bind:binding title:_heading.stringValue];
+    if ([r[@"reset"] boolValue]) { _committedLength = 0; [_memory clearSources]; }
     for (NSDictionary *row in r[@"rows"]) {
         NSString *kind = row[@"kind"], *content = row[@"content"];
+        if ([kind isEqual:@"user"] && [row[@"source_event_id"] isKindOfClass:NSString.class])
+            [_memory addSource:row];
         if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"])
             [added appendFormat:@"%@　%@\n\n", [kind isEqual:@"user"] ? @"我" : @"回复", content];
         else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
@@ -339,6 +364,11 @@ static NSString *failure(NSString *code) {
 - (BOOL)timerActive { return _timer.valid; }
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"chat"];
+    if ([action isEqual:@"memory"]) {
+        if ([command[@"memory"] isEqual:@"open"] && _memoryButton.enabled) [_memoryButton performClick:nil];
+        evidence(@{@"kind":@"chat_probe", @"action":action, @"memory":[_memory probe:command]});
+        return;
+    }
     if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
         NSPopUpButton *popup = [action isEqual:@"character"] ? _characters : _conversations;
         [popup selectItemWithTitle:command[@"title"]];

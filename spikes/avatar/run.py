@@ -153,7 +153,7 @@ def bridge(args, catalog):
     native_link = None
     chat = None
     if pet:
-        from quick_chat import QuickChat
+        from quick_chat import MEMORY_FIELDS, QuickChat
         def binding_changed(scope):
             if native_link:
                 native_link.rebind(scope)
@@ -251,6 +251,8 @@ def bridge(args, catalog):
                         raise Invalid("perception unavailable") from None
                 elif chat and key in ("chat_choices", "chat_bind", "chat_submit", "chat_cancel", "chat_snapshot"):
                     result = chat.call(key, item)
+                elif chat and key in MEMORY_FIELDS:
+                    result = chat.memory_call(key, item)
                 elif native_link and key in ("workshop_state", "workshop_receipt", "workshop_retire"):
                     result = native_link.call(key, item)
                     if key == "workshop_receipt" and config["probe"]:

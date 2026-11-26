@@ -5,7 +5,18 @@ import json
 from threading import Lock
 
 from aetheria_m0.__main__ import request
-from aetheria_m0.wire import ProtocolError
+from aetheria_m0.wire import ProtocolError, RequestRejected
+
+
+# Only the controls exposed by the native memory window cross this bridge.
+MEMORY_FIELDS = {
+    "memory_candidates": ("after", "limit"),
+    "memory_search": ("cursor", "query", "limit"),
+    "memory_inspect": ("candidate_id",),
+    "memory_evidence": ("candidate_id", "memory_id", "memory_version", "after", "limit"),
+    "memory_review": ("target_id", "request_key", "change"),
+    "memory_extract": ("source_event_id", "allow"),
+}
 
 
 class QuickChat:
@@ -13,6 +24,8 @@ class QuickChat:
         self.state = args.core_state
         self.path = args.state / "chat-binding.json"
         self.lock = Lock()
+        self.memory_lock = Lock()
+        self.generation = 0
         self.closed = False
         self.binding_changed = binding_changed
         self.scope = {}
@@ -64,6 +77,7 @@ class QuickChat:
             temp.write_text(json.dumps(saved))
             temp.replace(self.path)
             self.scope = scope
+            self.generation += 1
             self.binding_changed(scope)
             return {"binding": scope}
         if not self.scope or scope != self.scope:
@@ -86,7 +100,8 @@ class QuickChat:
         if high > after:
             page = await request(self.state, "conversation_history", **scope,
                                  cursor=dict(conversation_id=scope["conversation_id"], after=after, as_of=high))
-            rows = [{k: r[k] for k in ("kind", "content", "state", "seq")} for r in page["items"]]
+            fields = ("kind", "content", "state", "seq", "source_event_id")
+            rows = [{k: r[k] for k in fields} for r in page["items"]]
             after = rows[-1]["seq"] if rows else high
         current = status["current"]
         stream = {}
@@ -95,8 +110,66 @@ class QuickChat:
             stream = await request(self.state, "events", **scope, operation=current["operation"],
                                    after=item.get("offset", 0) if same else 0,
                                    generation=item.get("epoch") if same else None)
-        return {"rows": rows, "seq": after, "more": after < high, "reset": reset, "current": current,
+        return {"binding_generation": self.generation, "rows": rows, "seq": after,
+                "more": after < high, "reset": reset, "current": current,
                 "stream": stream, "number": status["number"]}
+
+    async def memory(self, method, item):
+        scope = self.scope
+
+        def bound():
+            return (not self.closed and scope and self.scope is scope
+                    and item.get("binding_generation") == self.generation
+                    and all(item.get(k) == v for k, v in scope.items()))
+
+        if not bound():
+            return {"error": "stale_binding"}
+        status = await request(self.state, "conversation_status", **scope)
+        self.require_active(status)
+        fields = {k: item[k] for k in MEMORY_FIELDS[method] if k in item}
+        if method == "memory_extract":
+            seq = item.get("seq")
+            if type(seq) is not int or not 1 <= seq <= status["history_seq"]:
+                return {"error": "evidence_unavailable"}
+            page = await request(self.state, "conversation_history", **scope, limit=1,
+                                 cursor=dict(conversation_id=scope["conversation_id"], after=seq-1, as_of=seq))
+            rows = page["items"]
+            if (not rows or rows[0]["kind"] != "user" or not rows[0].get("source_event_id")
+                    or rows[0]["source_event_id"] != fields.get("source_event_id")):
+                return {"error": "evidence_unavailable"}
+        if not bound():
+            return {"error": "stale_binding"}
+        character = scope["character_id"]
+        if method == "memory_review":
+            change = fields.get("change")
+            if not isinstance(change, dict) or change.get("action") not in (
+                    "accept", "reject", "edit", "correct", "forget"):
+                return {"error": "invalid_request"}
+        result = await request(self.state, method, character_id=character, **fields)
+        # Evidence is loaded through its own checked, paginated route.
+        if method == "memory_inspect":
+            result.pop("evidence_refs", None)
+        if method == "memory_search":
+            for row in result["items"]:
+                row.pop("evidence_refs", None)
+        if method == "memory_evidence" and "candidate_id" in fields:
+            # Candidate evidence pages include metadata even after revocation. Apply
+            # the same current eligibility gate as the candidate detail before display.
+            detail = await request(self.state, "memory_inspect", character_id=character,
+                                   candidate_id=fields["candidate_id"])
+            if "evidence_unavailable" in detail["blocks"]:
+                return {"error": "evidence_unavailable"}
+        return result if bound() else {"error": "stale_binding"}
+
+    def memory_call(self, method, item):
+        # Independent of chat I/O. A dispatched write still belongs to its original role.
+        with self.memory_lock:
+            try:
+                return asyncio.run(self.memory(method, item))
+            except RequestRejected as exc:
+                return {"error": str(exc)}
+            except (ProtocolError, EOFError, OSError, TimeoutError):
+                return {"error": "unavailable"}
 
     @staticmethod
     def require_active(status):
@@ -106,6 +179,8 @@ class QuickChat:
     def close(self):
         with self.lock:
             self.closed = True
+        with self.memory_lock:
+            pass  # Drain a dispatched memory command before retiring the renderer.
 
     def call(self, key, item):
         with self.lock:

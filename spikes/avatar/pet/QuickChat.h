@@ -8,6 +8,7 @@ typedef void (^ChatBind)(NSDictionary *selection, ChatBindingCompletion completi
 @property (nonatomic, copy) void (^validatedBinding)(NSDictionary *binding);
 - (void)open;
 - (void)stop;
+- (void)coreRestarted;
 #ifdef PET_INSTRUMENTATION
 - (BOOL)timerActive;
 - (void)probe:(NSDictionary *)command;
