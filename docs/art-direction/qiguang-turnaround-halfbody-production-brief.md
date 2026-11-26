@@ -4,7 +4,7 @@
 **启动主线：** `812587f61b607251bb82bf61053dffee4e28cf92`（PR #71 已合并）。
 **提交前整合主线：** `9605ac7a25df529e71a3c2f74532a82146f11bee`（PR #72 / AVA-A5，16 个上游变更文件已保留，与本轮 8 份文档无路径重叠）。
 **工作分支：** `art/qiguang-turnaround-halfbody-20261126`。
-**状态：** 四张首包素材已齐；E02 首样离线构图确认，完整八张半身与真实网页审阅待本机执行。首样结论不等于整组裁切或新增侧背已完成正式验收。
+**状态**　S04、B02 及固定视窗派生的八张半身已通过两档网页目视与同舞台切换复核。[本机审阅报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)
 
 ## 1. 本阶段目的与已完成前提
 
@@ -86,7 +86,7 @@ R01 的 `raw/qiguang-c03-r01-e02-raw.png` 与它字节相同。本阶段正面�
 
 工作目录拟为 `qiguang-turnaround-halfbody-c03-r01-delivery/`，首轮包名为 `qiguang-turnaround-halfbody-c03-r01-2026-11-26.zip`，均位于仓库外。
 
-首包已具备以下四张 raw；其余七张半身仍待本机派生。完整半身补齐后提供新的文件清单和包摘要，保留首样及其证据，不将首包描述为已经具有完整八张半身。
+首包已具备以下四张 raw；本机已从 R01 八件父图导出完整半身组。完整半身补齐后提供新的文件清单和包摘要，保留首样及其证据，不将首包描述为已经具有完整八张半身。
 
 | 文件（均在 `raw/`） | 实际尺寸 | bytes | SHA-256 |
 |---|---|---:|---|
@@ -95,7 +95,7 @@ R01 的 `raw/qiguang-c03-r01-e02-raw.png` 与它字节相同。本阶段正面�
 | `qiguang-c03-r01-back.png` | 1086 × 1448 | 905,484 | `4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a` |
 | `qiguang-c03-r01-halfbody-e02.png` | 1086 × 1024 | 854,674 | `c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb` |
 
-E02 首样由交付工具 `tools/derive-halfbody.cjs --only-e02` 技术导出，父图处理前后摘要未变，输出解码 RGBA 与源图行 0–1023 逐字节相同。交付中的 `raw/HALFBODY-DERIVATION.json` 保留实际工具摘要与 `partial_e02` 范围；不据此声称八张已导出。
+E02 首样由交付工具 `tools/derive-halfbody.cjs --only-e02` 技术导出，父图处理前后摘要未变，输出解码 RGBA 与源图行 0–1023 逐字节相同。交付中的 `HALFBODY-DERIVATION.json` 保留实际工具摘要与 `partial_e02` 范围；不据此声称八张已导出。
 
 完整半身组另装配无标签 `qiguang-c03-r01-halfbody-sheet-4x2.png`。按当前 1086 × 1024 视窗，整表为 **4344 × 2048**；每格原样复制，顺序仍为 `smile/calm/surprise/shy/pout/laugh/serious/sad`，即 E01–E04 / E05–E08。每格解码 RGBA 必须与对应半身单件一致。表中没有标题、编号、页脚、边框或间隔。
 

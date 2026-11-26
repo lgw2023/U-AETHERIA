@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.7 · **日期：** 2026-11-26 · **状态：** #61 / #69 已完成，PR #71 实际网页及最终四组本地验收通过；#73 的侧视 S04、背视 B02 与 E02 半身首样已制作及离线目视，完整半身与新素材本机验收待执行，见[新阶段报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)
+**版本：** v0.7 · **日期：** 2026-11-26 · **状态：** #61 / #69 已完成，PR #71 实际网页及最终四组本地验收通过；#73 S04、B02 及固定视窗派生的八张半身已通过两档网页目视与同舞台切换复核，见[新阶段报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -47,7 +47,7 @@
 
 正式参考核对、女性 Q 版母版和 R01 全身八表情均已完成。C03 原件保留为 E02，E07 采用眉势修订后的第二稿；八张全身图和无标签 4 × 2 表已通过离线及本机实际网页 64+16 组审阅、同舞台 13 步切换，最终四组本地验收见 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)。具体制作与结果见[八表情 brief](qiguang-expression-production-brief.md)及[R01 报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)，表情名称与含义沿用[表情库](expression-library.md)。
 
-当前[正侧背与匹配半身](qiguang-turnaround-halfbody-production-brief.md)已产出侧视 S04、背视 B02 和 E02 固定视窗半身首样，离线目视完成；正面复用 C03。完整八张半身派生、新素材实际网页与最终四组本地验收待本机执行。其余七张父图仍在用户本机已验收 R01 包，当前云端缺件，不改变 R01 的完成状态；半身全组继续按同一视窗派生。
+当前[正侧背与匹配半身](qiguang-turnaround-halfbody-production-brief.md)已产出侧视 S04、背视 B02 和 E02 固定视窗半身首样，离线目视完成；正面复用 C03。全部半身已从本机验收的 R01 派生并逐格复核，侧背与半身均通过实际网页审阅。
 
 | 小样 | 画面建议 | 检查重点 |
 |---|---|---|
@@ -76,7 +76,7 @@
 1. 已完成两张正式 PNG 的逐项审阅与图文对照，保留真实发型、脸型、服装、饰品、色板、比例与气质的来源；
 2. 已完成女性 Q 版 C01–C03 制作，C03 经离线和本地网页审阅选为共同底稿；
 3. R01 全身八表情与对照板已完成，保留 C03 / E02；离线、实际网页 64+16 组与 13 步切换通过，PR #71 已合并；
-4. 当前 #73 的侧视 S04、背视 B02 和 E02 固定视窗首样已制作及离线目视；正面复用 C03，完整八张半身派生、新素材网页和最终四组验收待本机执行；
+4. 当前 #73 的侧视 S04、背视 B02 和 E02 固定视窗首样已制作及离线目视；正面复用 C03，完整八张半身派生及网页复核通过；
 5. 待跨形态素材稳定后，再补待机与工作关键姿态、时序，决定分层、序列帧或 Live2D 交接；
 6. 各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
@@ -84,4 +84,4 @@
 
 母版 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)与八表情 [Issue #69](https://github.com/lgw2023/U-AETHERIA/issues/69)均已完成，成果分别保留于[母版记录](../quality/qiguang-master-candidate-2026-11-25.md)、[R01 报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)和 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)；对应[母版本地任务](prompts/qiguang-master-c01-local-codex-2026-11-25.md)与[八表情任务](prompts/qiguang-expressions-local-codex-2026-11-25.md)保留为复现入口。
 
-当前由 [Issue #73](https://github.com/lgw2023/U-AETHERIA/issues/73)、[正侧背/半身 brief](qiguang-turnaround-halfbody-production-brief.md)和[本地 Codex 提示词](prompts/qiguang-turnaround-halfbody-local-codex-2026-11-26.md)继续跟踪完整半身派生与本机审阅，侧背/首样的已完成离线结果及未完成项归[本阶段报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。正式选型继续由 OD-041 归口。
+当前由 [Issue #73](https://github.com/lgw2023/U-AETHERIA/issues/73)、[正侧背/半身 brief](qiguang-turnaround-halfbody-production-brief.md)和[本地 Codex 提示词](prompts/qiguang-turnaround-halfbody-local-codex-2026-11-26.md)记录完整半身派生与本机审阅，结果见[本阶段报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。正式选型继续由 OD-041 归口。

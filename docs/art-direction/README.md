@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-26 · 状态：#61 / #69 已完成；#73 侧背与 E02 半身首样已制作、离线目视完成，完整半身及本机验收待执行；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-26 · 状态：#61 / #69 已完成；#73 S04、B02 及固定视窗派生的八张半身已通过两档网页目视与同舞台切换复核；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -10,7 +10,7 @@
 
 栖光母版 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)与八表情 [Issue #69](https://github.com/lgw2023/U-AETHERIA/issues/69)均已完成。C03 原件保留为 E02，八表情 R01 的 64 组主视图、16 组参考线与同舞台 13 步切换均通过实际网页审阅；最终干净提交的四组本地检查均为 0，依据见[八表情报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)与 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)。
 
-当前 [Issue #73](https://github.com/lgw2023/U-AETHERIA/issues/73)已制作侧视 S04、背视 B02 和 E02 固定视窗半身首样，并完成离线目视；正面继续复用 C03。完整八张半身派生、新素材实际网页审阅与最终四组本地验收待本机执行。其余七张全身父图仍在用户本机已验收 R01 包，当前云端缺件；该输入分工不改变 #69 的完成状态。本阶段实际进度见[新报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。下表记录已有资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
+当前 [Issue #73](https://github.com/lgw2023/U-AETHERIA/issues/73)已制作侧视 S04、背视 B02 和 E02 固定视窗半身首样，并完成离线目视；正面继续复用 C03。全部半身已从本机验收的 R01 派生并逐格复核，侧背与半身均通过实际网页审阅。本阶段实际进度见[新报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。下表记录已有资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
 
 | 外观 | 桌宠待机资源 | 当前动作 | 当前表情 |
 |---|---|---|---|
@@ -99,14 +99,14 @@
 | 绑定会话常驻（P0） | 连续 2325.037 秒、76 组样本；满足 1800 秒完整标准；原生窗口和测试进程已收尾 | 保留完整实测结论，后续回归按 30 分钟标准执行 |
 | 独立预览与合成工具 | 整合 CI 已通过；图库 41 场景/164 张 PNG；独立手动循环请求 120 秒、实测 123.083205 秒 | 工具可用于后续制作；新图库仍需逐项审阅，短时合成结果单独归档 |
 | 栖光母版与全身八表情（P1） | #61 / #69 已完成；C03 / E02 原件保留；R01 离线、实际网页 64+16 组与 13 步切换通过；最终四组本地检查通过 | 保留 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71) 的原图及验收基线，后续资源派生继续逐件记录 |
-| 栖光正侧背与匹配半身（P1） | [#73](https://github.com/lgw2023/U-AETHERIA/issues/73)的侧视 S04、背视 B02 与 E02 固定视窗半身首样已制作，离线目视完成；正面复用 C03 | 本机从已验收 R01 包统一派生完整八张半身，再做新素材实际网页审阅及最终四组验收；本阶段结果见[新报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md) |
+| 栖光正侧背与匹配半身（P1） | [#73](https://github.com/lgw2023/U-AETHERIA/issues/73)的侧视 S04、背视 B02 与 E02 固定视窗半身首样已制作，离线目视完成；正面复用 C03 | 下一交付为关键姿势与时序；本阶段结果见[新报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md) |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
 
 最终整合的 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203) 均通过，最新 468 × 552 表情裁切与 `frame_drop` 检查已覆盖。123.083205 秒是合成短时回归，完整常驻仍以 A2 的 2325.037 秒为证；整合前 `ee8dcb1` 证据在本轮报告中保留。
 
-下一步按[#73 制作说明](qiguang-turnaround-halfbody-production-brief.md)完成本机统一半身派生、新素材实际网页审阅和最终四组验收。侧背与首样的离线结论不代替这些执行结果。命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立工具及整合结果归[本轮外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
+下一步以已验收的三视图和半身组制作关键姿势。命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立工具及整合结果归[本轮外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
 
 栖光制作以[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的 `qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）和 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）为依据。首轮八张全身图均为 1086 × 1448 RGBA，E02 与 C03 字节一致，另外七种表情已制作；E07 首稿眉势偏怒，选用重做的第二稿。无标签 4 × 2 表为 4344 × 2896，各格解码 RGBA 与单件一致。十张同尺度八格离线页覆盖两档、五背景共 80 次呈现，离线与实际网页目视均通过。历史 v0.2 中性稿和旧提示词不作为返修底稿。ART-QA 场景仍在[美术质量验收](asset-quality-standard.md)定义，实际结果保留在各执行报告。
 

@@ -7,12 +7,12 @@
   "art_revision": "C03 turnaround and matching halfbody R01 first delivery",
   "status": {
     "front_c03": "preserved_byte_for_byte",
-    "side_s04_and_back_b02": "selected_static_candidates",
+    "side_s04_and_back_b02": "passed_static_browser_review",
     "e02_halfbody": "exported_pixel_identical_source_region_offline_composition_confirmed",
     "offline_visual_review": "complete_no_blocking_rework",
-    "complete_eight_halfbody": "pending_local_accepted_r01_sources",
-    "actual_browser_review": "pending_local",
-    "final_clean_head_four_suites": "pending_local",
+    "complete_eight_halfbody": "verified_source_regions_and_sheet_cells",
+    "actual_browser_review": "passed",
+    "final_clean_head_four_suites": "see_exact_head_summary_in_PR_74",
     "cloud_executable_checks": "recorded_in_pr_against_exact_tested_head",
     "native_integration": "not_in_scope",
     "physical_display_and_iphone": "not_verified"
@@ -1799,5 +1799,897 @@
     "overlap_with_this_stage_documents": 0,
     "staged_art_documents_preserved": 8,
     "rules_changed": false
+  },
+  "local_review": {
+    "source_commit": "6ec698827122881bbdd0029321ae6361cecf9988",
+    "host": "macOS 26.5.1 arm64",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "evidence_directory": "qiguang-turnaround-20261126",
+    "complete_package": {
+      "file": "qiguang-turnaround-halfbody-c03-r01-complete.zip",
+      "bytes": 44926270,
+      "sha256": "1833ff8b9621846d535b3403dc2b9158e03ea52a2bf969e55d70a7d70eb30c8d"
+    },
+    "derivation_manifest_sha256": "4241ca4fd9080bf391ff3afb79a8fff076ad3cbdab664eb6fff06fb2d3d64753",
+    "outputs": [
+      {
+        "id": "E01",
+        "expression": "smile",
+        "name_cn": "自然微笑",
+        "source": {
+          "file": "qiguang-c03-r01-e01-raw.png",
+          "sha256": "0642d700cfec4f20051bf3ef2044a9b25014dca7fa069e947c8e8ac8fc628e3a",
+          "size_bytes": 1094343,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "ca3ee0fe40320f963029fab789a58d095a28e184ca94fdb9f5a346ca1cfb985f",
+          "sha256_after": "0642d700cfec4f20051bf3ef2044a9b25014dca7fa069e947c8e8ac8fc628e3a",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "5e43256b1522f24b5cae2d0a0cdb3aa091b9a7cb645fd607a9fc7bd850f70db2",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e01.png",
+          "sha256": "d7848bee86bc2c90e13032211aa20b84848bc1d7c30816e240f2ecb835020518",
+          "size_bytes": 863646,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "5e43256b1522f24b5cae2d0a0cdb3aa091b9a7cb645fd607a9fc7bd850f70db2"
+        },
+        "output_matches_source_region": true
+      },
+      {
+        "id": "E02",
+        "expression": "calm",
+        "name_cn": "平静",
+        "source": {
+          "file": "qiguang-c03-r01-e02-raw.png",
+          "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "size_bytes": 1081243,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "f7cd7ebf5df445e6f297c97257a457e9714c70483d83938b2c716133c4679cee",
+          "sha256_after": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "2ef080395b0b5a39354c48ec652c6ab4325b2a9bcd2960dfa190ad3f77990929",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e02.png",
+          "sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+          "size_bytes": 854674,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "2ef080395b0b5a39354c48ec652c6ab4325b2a9bcd2960dfa190ad3f77990929"
+        },
+        "output_matches_source_region": true
+      },
+      {
+        "id": "E03",
+        "expression": "surprise",
+        "name_cn": "惊讶",
+        "source": {
+          "file": "qiguang-c03-r01-e03-raw.png",
+          "sha256": "be0a55a5ea251fdadcd49e454c690d5a6232a2818e1d328b7d9c1947dbd23633",
+          "size_bytes": 1103557,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "27c01420d98aab7a170fb0713c742e8f3c7b0f07199fd8e6b0854f41d3f952b6",
+          "sha256_after": "be0a55a5ea251fdadcd49e454c690d5a6232a2818e1d328b7d9c1947dbd23633",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "993b85da92e55ded5c929beaa44e04fbb5fcabfbafbf695c3ca06fcdd43e42eb",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e03.png",
+          "sha256": "cf12379593cf821f4a90bf50f81a82491d04eea03672ea5db201a7d55644b7b8",
+          "size_bytes": 874925,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "993b85da92e55ded5c929beaa44e04fbb5fcabfbafbf695c3ca06fcdd43e42eb"
+        },
+        "output_matches_source_region": true
+      },
+      {
+        "id": "E04",
+        "expression": "shy",
+        "name_cn": "害羞",
+        "source": {
+          "file": "qiguang-c03-r01-e04-raw.png",
+          "sha256": "b3a3b7934bfcdc9208ccb51209327af0009afb8263efebec4556618a62c7c0a9",
+          "size_bytes": 1098402,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "59198b0578c6a79b9d98344f5c8a48365b98a81bf7e24a574e9a1a2400924c43",
+          "sha256_after": "b3a3b7934bfcdc9208ccb51209327af0009afb8263efebec4556618a62c7c0a9",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "004b6ad98586919b3a7f8cf251f9037098266ccb59f506d88c230e3679ab42e8",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e04.png",
+          "sha256": "8785d9fec02cd7699d9172d05f6942b4d38d07d9c9c37b329294c37874c7ebe7",
+          "size_bytes": 867745,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "004b6ad98586919b3a7f8cf251f9037098266ccb59f506d88c230e3679ab42e8"
+        },
+        "output_matches_source_region": true
+      },
+      {
+        "id": "E05",
+        "expression": "pout",
+        "name_cn": "鼓腮",
+        "source": {
+          "file": "qiguang-c03-r01-e05-raw.png",
+          "sha256": "847e7cdfc97822b753c3c2e84c41c797574576995a09b801a32ff628b7e360ca",
+          "size_bytes": 1099609,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "646f71ef029c8c446f21efdc803553b81b22c82bef16b76fa0be9e7256f03927",
+          "sha256_after": "847e7cdfc97822b753c3c2e84c41c797574576995a09b801a32ff628b7e360ca",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "24d1c29d18062ff1caf2418957282cf85913f9f70e5334b9bfd886f69ce67211",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e05.png",
+          "sha256": "fffb23e0ad45ce96f53db3b510db21cdfcd068f952020ee19d167dcd2ed851d2",
+          "size_bytes": 869316,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "24d1c29d18062ff1caf2418957282cf85913f9f70e5334b9bfd886f69ce67211"
+        },
+        "output_matches_source_region": true
+      },
+      {
+        "id": "E06",
+        "expression": "laugh",
+        "name_cn": "闭眼轻笑",
+        "source": {
+          "file": "qiguang-c03-r01-e06-raw.png",
+          "sha256": "71b3416bed735c042917bdab9bb709f00975031634fa40bd1a0fc79a52590972",
+          "size_bytes": 1081388,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "f57c08af02e882fb7bf3ce4b9875430f73ece221e321b3058af72a7eb0d99f88",
+          "sha256_after": "71b3416bed735c042917bdab9bb709f00975031634fa40bd1a0fc79a52590972",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "9dc5a852757bead87a5360ff5b581ea8087c4dcba9c44dfdce6fcdd2bdee971c",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e06.png",
+          "sha256": "da4a60f1c958a2e75c437303d3d60a2058004ff4745ca2d5c0d4c1f6b811f830",
+          "size_bytes": 848595,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "9dc5a852757bead87a5360ff5b581ea8087c4dcba9c44dfdce6fcdd2bdee971c"
+        },
+        "output_matches_source_region": true
+      },
+      {
+        "id": "E07",
+        "expression": "serious",
+        "name_cn": "认真",
+        "source": {
+          "file": "qiguang-c03-r01-e07-raw.png",
+          "sha256": "a95f205ef8415ee9625cd0896d4b0f0d0a3af654ab6e479ff502b7c1eacc2c34",
+          "size_bytes": 1110042,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "6a90c075be9501d30f5939556401edcd6d24207c9c0c0c1bad45563ac34ac6da",
+          "sha256_after": "a95f205ef8415ee9625cd0896d4b0f0d0a3af654ab6e479ff502b7c1eacc2c34",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "bc9d1cf7fc655182f881808eb9fb4ba55a1af99180aace2448c781779b84c7ab",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e07.png",
+          "sha256": "3a0f31d7ac71218481962b55ee1c05790abc2f71eb3a455ff7d635a1a3780915",
+          "size_bytes": 875408,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "bc9d1cf7fc655182f881808eb9fb4ba55a1af99180aace2448c781779b84c7ab"
+        },
+        "output_matches_source_region": true
+      },
+      {
+        "id": "E08",
+        "expression": "sad",
+        "name_cn": "委屈",
+        "source": {
+          "file": "qiguang-c03-r01-e08-raw.png",
+          "sha256": "03891e5e4a7e9feb6ddac4384943432d9fd000ea9314a07fe62181e2e4b2ae7e",
+          "size_bytes": 1105844,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "cd611a003913c0d8859acb270d1763944dc1d13e6680c7e54eae23d9748e907c",
+          "sha256_after": "03891e5e4a7e9feb6ddac4384943432d9fd000ea9314a07fe62181e2e4b2ae7e",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "ef47624ac751f1df2d20819db244068afc0bb0355c7138c097fa0dfa584ecb08",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e08.png",
+          "sha256": "f026063ed98b52a121dba6d438436e641a1bcd5211ad70782b64a4fb53d83f05",
+          "size_bytes": 873133,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "ef47624ac751f1df2d20819db244068afc0bb0355c7138c097fa0dfa584ecb08"
+        },
+        "output_matches_source_region": true
+      }
+    ],
+    "sheet": {
+      "file": "qiguang-c03-r01-halfbody-sheet-4x2.png",
+      "sha256": "cd475f304d36c6a230a1c2c778bc543b8bffa445e805366745277520744c0e1d",
+      "size_bytes": 6911218,
+      "layout": "sheet-4x2",
+      "natural_size_px": {
+        "width": 4344,
+        "height": 2048
+      },
+      "rgba_sha256": "cec050b238eec026f115d6d57d54063fe5ebf61bdce7260df6350db9b64c45b8",
+      "expression_order": [
+        "smile",
+        "calm",
+        "surprise",
+        "shy",
+        "pout",
+        "laugh",
+        "serious",
+        "sad"
+      ],
+      "cells": [
+        {
+          "id": "E01",
+          "expression": "smile",
+          "source_frame": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "5e43256b1522f24b5cae2d0a0cdb3aa091b9a7cb645fd607a9fc7bd850f70db2",
+          "matches_output": true
+        },
+        {
+          "id": "E02",
+          "expression": "calm",
+          "source_frame": {
+            "x": 1086,
+            "y": 0,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "2ef080395b0b5a39354c48ec652c6ab4325b2a9bcd2960dfa190ad3f77990929",
+          "matches_output": true
+        },
+        {
+          "id": "E03",
+          "expression": "surprise",
+          "source_frame": {
+            "x": 2172,
+            "y": 0,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "993b85da92e55ded5c929beaa44e04fbb5fcabfbafbf695c3ca06fcdd43e42eb",
+          "matches_output": true
+        },
+        {
+          "id": "E04",
+          "expression": "shy",
+          "source_frame": {
+            "x": 3258,
+            "y": 0,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "004b6ad98586919b3a7f8cf251f9037098266ccb59f506d88c230e3679ab42e8",
+          "matches_output": true
+        },
+        {
+          "id": "E05",
+          "expression": "pout",
+          "source_frame": {
+            "x": 0,
+            "y": 1024,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "24d1c29d18062ff1caf2418957282cf85913f9f70e5334b9bfd886f69ce67211",
+          "matches_output": true
+        },
+        {
+          "id": "E06",
+          "expression": "laugh",
+          "source_frame": {
+            "x": 1086,
+            "y": 1024,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "9dc5a852757bead87a5360ff5b581ea8087c4dcba9c44dfdce6fcdd2bdee971c",
+          "matches_output": true
+        },
+        {
+          "id": "E07",
+          "expression": "serious",
+          "source_frame": {
+            "x": 2172,
+            "y": 1024,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "bc9d1cf7fc655182f881808eb9fb4ba55a1af99180aace2448c781779b84c7ab",
+          "matches_output": true
+        },
+        {
+          "id": "E08",
+          "expression": "sad",
+          "source_frame": {
+            "x": 3258,
+            "y": 1024,
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "ef47624ac751f1df2d20819db244068afc0bb0355c7138c097fa0dfa584ecb08",
+          "matches_output": true
+        }
+      ]
+    },
+    "captures": {
+      "side": {
+        "manifest_sha256": "3cfa69c5161a31138ad6a763708c62cbbd9c18a93728b344912dbf85361f6e0e",
+        "primary": 8,
+        "guides": 2,
+        "scenes": {
+          "1x-light": {
+            "png": "272c4841c928a2ef14a41e349d840c2bc9f5c3a02dd450e59d825a6da44c02a5",
+            "ui_json": "956bda6283b85f640921ffc898766f2d486a5d8542a105c58fd07b85749a6d11"
+          },
+          "1x-dark": {
+            "png": "31ff961a71870831990a6fd6102f57aad9566c03fb00e1d2a14babc682c5e78a",
+            "ui_json": "7d1e200d8eb192c32b9065e1facc7c524cf23ab6bdcefdf02f1742feade155d7"
+          },
+          "1x-gray": {
+            "png": "78f4d84fadc5fa3afc14ad4f0118049a774c544cf5735a89146d8ed246dfedb1",
+            "ui_json": "240f1f54bd08612a1158f1a2168fe5c90030feda7c12603cd7c415f540474497"
+          },
+          "1x-checker": {
+            "png": "06dbf8fd7fb93e2c5124894268689755e6bc3bba6f9eb0542c7627c39d03e904",
+            "ui_json": "41356ba297d6ec0e134aebfbfd96e6050bde61126abc20df5b6f30696762303b"
+          },
+          "2x-light": {
+            "png": "65067a1ed6f21b121c6b289ce80d70de2cce12d28f615b44695e1665d08ce7eb",
+            "ui_json": "e9dfbcfddbbf8bd439216fea9c6bb0ad0a4b77a381a7912a2cea3e66cb110720"
+          },
+          "2x-dark": {
+            "png": "9ab13f1226d3804ea6ddc321fe83b112ab7b363c28c3e6ae0370fdbadc441a8c",
+            "ui_json": "c2105a5084a93ac2ca88571674cec7cf764187d7a20c8c79d5cb6cbe39451c69"
+          },
+          "2x-gray": {
+            "png": "19eb6696733585d01e49f23389d718b1a54a2cc52447e3278b9c5d48c478bcab",
+            "ui_json": "9912a6a36f4364d5f275445e308053a93358c8e7cb980c46035568c638a69876"
+          },
+          "2x-checker": {
+            "png": "cc26f450da3781cbd8aa1ebcf820a86ae427f86dd6c077d1f97b65f737646619",
+            "ui_json": "5800a67d0e643204afcd64e023ba0121840689f761ed4789954e29943c9d4ff4"
+          },
+          "1x-light-guides": {
+            "png": "0bf34b5cf09ba497e7574f09aa0011a6e44b93837f764f2b335df55da42d1325",
+            "ui_json": "f6929d5370f1193c2d32a2591db832cb39c8a19a391b2c250ac25072b60683e1"
+          },
+          "2x-light-guides": {
+            "png": "5c9b53d399190a175db2fc3c33c7be71234193d9769dd39cb1605d11cbd1685e",
+            "ui_json": "9353c058f9487db89aec1c10d1d6517af960cb90dc386e5594d86f072657c32b"
+          }
+        }
+      },
+      "back": {
+        "manifest_sha256": "daa7cd7196d84df6ab7fb4cdd3c0a417ff747108ae9b63b0977f7e306f9f7de8",
+        "primary": 8,
+        "guides": 2,
+        "scenes": {
+          "1x-light": {
+            "png": "4756c2601f3aae31dae61c80ff4329ba3bdce42488aa8cae6209241bacbfa703",
+            "ui_json": "32c0e1cd27fcf3cad5a42c53251dc603ca50db5a20f2905e4c6b646d1c66295e"
+          },
+          "1x-dark": {
+            "png": "dca046740af7bff8371c201a8931812ab06323d69f09b537c87e741fe6ef27a1",
+            "ui_json": "ffdc1d04b403bd5d51d2b69b3cd4dc0b9bad9c5502cf24c9bf523cf8467b09c0"
+          },
+          "1x-gray": {
+            "png": "fa66d62db56227856bb5b9c5b1e1f2a628b09a28962eac2ee044bddabcd6d030",
+            "ui_json": "0f8f0005618cbbb47177b481f955cf01b0ecabd0fe0c2a82a00c295ff544a964"
+          },
+          "1x-checker": {
+            "png": "906e04877d0fcde6c2fd36660afa69fe95b84b39becd9f7dc82bb7e79bdc6c5a",
+            "ui_json": "0dc59eba43d9e7b684d9a640b7ab36a129c19579d210a263590000569e7b39de"
+          },
+          "2x-light": {
+            "png": "3b6def1faa9adc5efb975a9e363c9077e07ad203a252187738524908e479964d",
+            "ui_json": "e2f67c475dd28ad5bdfa4587d72e998bc0567acec65b89fc7d052b802ee30227"
+          },
+          "2x-dark": {
+            "png": "2cec6c8d767668336b95ee64dc91516192281866ea059d53aeab07f5bf33303d",
+            "ui_json": "a24fdc286346777afb92721877508960d2966982a91807db6a96e0abfefe8084"
+          },
+          "2x-gray": {
+            "png": "0334f8d5838cd28be7646a672a5e0dcbf340e32e61dc5b9321ae12e33c8f2c9a",
+            "ui_json": "53a98bf878b266aa953dda0054dc7770915f5f07379486eda8248c6ca9ebf1ca"
+          },
+          "2x-checker": {
+            "png": "a4238d94878e21a09bf5b73e4618376ec4e699689cb5f312194852cfc680734e",
+            "ui_json": "9536b28f074a17aa9a1bd2e7efda7869f8fe47cc8a200aace396cc7bec96e4ad"
+          },
+          "1x-light-guides": {
+            "png": "ff53c3fc4fa977a05b5747592b6a9eb41990f43405a3369bdc779f9921e4d7a8",
+            "ui_json": "c381cbba5684c04e5036748c0c867d9e5df081f79417826ab1f2c4f6e22c0c90"
+          },
+          "2x-light-guides": {
+            "png": "cd97ea807f325b0aa932f018ab9cb7d28b53843309ca6021497dbabcffa6c1d7",
+            "ui_json": "e8e36dd4612afd3027f95c1a8cf87642932ded191a53cc2f1b6b652d20212d97"
+          }
+        }
+      },
+      "half": {
+        "manifest_sha256": "a2562408361e25791687a1c1c3f93f7fea97d17f20c60b20fd8d0ec844ab4f24",
+        "primary": 64,
+        "guides": 16,
+        "scenes": {
+          "smile-1x-light": {
+            "png": "4dff943717208b7ac2531dbee52f95f25360f98ae3fdb25ef18db9afa6f8a7d5",
+            "ui_json": "d8216fc6a9c7fe3d78c639f7515cbe2580fb5ec417e07091d7793fc09e772722"
+          },
+          "smile-1x-dark": {
+            "png": "903e8c012cde10429bae121f91ffd22c068085d02565fcdd913f5e09de31b11f",
+            "ui_json": "acd2421a242c5640fd5710a240a8a06b67bee97471e368120a1153065e896ce2"
+          },
+          "smile-1x-gray": {
+            "png": "355ab3912c0da279993174a5c2939ce4ff714d2ade5dd97a80bd0d03c1b7c7fb",
+            "ui_json": "f9bda073900285ee5eaa2cf4f6d3695761fde892485c1fcba359e5463906a208"
+          },
+          "smile-1x-checker": {
+            "png": "8dbb552210afe5625097213c21ed527a405da17d73f43ac3bd1ff722166fc518",
+            "ui_json": "ddf748f2fb5311d8077ff04d6b0867516ca43024f8f503041fd0b06148360fd7"
+          },
+          "smile-2x-light": {
+            "png": "855772956cf7839cfdd278050ed3999c2df4fc17455e4bd992aa830598f81fc8",
+            "ui_json": "e95f1059217fa1bd32183051f7fb0f9e4359d67bb1a7d57ad6a450d735fca8f9"
+          },
+          "smile-2x-dark": {
+            "png": "fdbfe58370006a79701e031e70658ae65a5b8a6dcd9e7656005a3c3f8ef01bad",
+            "ui_json": "ffaab6d096f5458d534618bf4751e97da46b11e5872faebc6c5523102ddf63fb"
+          },
+          "smile-2x-gray": {
+            "png": "817cbad7233b08260f7de5b4798de74482c6f14433f2b74c3cc624b3aa300b41",
+            "ui_json": "d4984a69745bbe7fb3333a8f6414d19c5c37cf02c63b8cc8cf8b497d0a2a1d5c"
+          },
+          "smile-2x-checker": {
+            "png": "6f4a1d45eb8e9726d04be98fc3b4548cc662eee8a412906429daa18785b092f6",
+            "ui_json": "0e76f6184a0bacb7973a9d785e2483845768db4223f42dde42b02a0bdfef7376"
+          },
+          "calm-1x-light": {
+            "png": "4edbfa36d2be4e3c4bee061f0134829fbb4d55f30698b7e0ea89c05783d4846c",
+            "ui_json": "0d837ad5fc3d1ce07f9a71d1e68d0bd4251dd5c986cca3e8bfcc9acba129139b"
+          },
+          "calm-1x-dark": {
+            "png": "c24468e5ee6f9281329ddaac8598f473548a5c04d4c3c3028fb41b761388a773",
+            "ui_json": "df875bb2e07a346f8a4e90869c62e900661ba2edc633f177adb9ef64617a296e"
+          },
+          "calm-1x-gray": {
+            "png": "1bed31d877a6a6d60f1ddae0ec6a3c1fc072e707c92498236e940379896d343b",
+            "ui_json": "27ffb2d2dbf2933ccf53161541d14752b693ed3957ac5add1d46ab090a96e0d2"
+          },
+          "calm-1x-checker": {
+            "png": "08b81563f41e9153304b55379b29cfa07bcb42c940696f4494dd1f4c3f1bdf6b",
+            "ui_json": "8133c40c003c0d9c793c26d389d2c3140298455a1843dd2ad2a450754b3bbb11"
+          },
+          "calm-2x-light": {
+            "png": "0574038c3aaa5c1411001d463dada505dd8b2aeb107156cdcc71b7ec92b62d30",
+            "ui_json": "1fa8dc70c2c5fcf524a0d2653b6f3b1b0fa012ad5c4cf50b7c81e9c2957944c9"
+          },
+          "calm-2x-dark": {
+            "png": "ee4fa22599afb2858d161ce2ac581223de2e14a7e2740d6d16e64adb04738a79",
+            "ui_json": "1453f14e82b404d8bc91df83bd048a05c6d6bfa57bd254ed9e6acf9de8a30461"
+          },
+          "calm-2x-gray": {
+            "png": "885be948948262d06832eff36498de47623ef28b95f7bce53b1c0f180b99b7f0",
+            "ui_json": "c58a1b9972ad9f7b96c0db81c05f6abb19685d794ef4d6b750d15b712a5a79ac"
+          },
+          "calm-2x-checker": {
+            "png": "7de755d1e4b28dfbc4509cbee0465c0236764d43fd8fe2f7938fd6c5e911d2d2",
+            "ui_json": "80e8cb009c37e586bf5476f2eeb1386c55a896a340d30c3a9f765ebae4dfd69d"
+          },
+          "surprise-1x-light": {
+            "png": "35c886ab5147ffe662432d774a37e4bf6adce394aa969d4de9d7390dc1618fe8",
+            "ui_json": "c621db098535a071ade44bae5836ba924b24723b88847efd53c495ad48652545"
+          },
+          "surprise-1x-dark": {
+            "png": "c23dfae8f857d9ce7fbc3d33ded2a82b761d6bb96d44fe70987395ca93b1fa44",
+            "ui_json": "2cc0565bf154f4efcfb61ad58f6160f9f81b945031e8a37c7bbf9a2ab0cc770e"
+          },
+          "surprise-1x-gray": {
+            "png": "7c65894cf0ee4678dfa878f11a7109dc10da76fb4c51793e3edda3f7754995d2",
+            "ui_json": "3f831663b85834e187af7ad2399e13ecdef326af90edd45151440e6f63d61d9b"
+          },
+          "surprise-1x-checker": {
+            "png": "847137759d8cbf6891c812d5899c2299fbe866e29c5c259857ca55faf8a72aba",
+            "ui_json": "8230a2e103907cea1ed95e8a514b1c272fcb4ebf01efd7ad751166b7583b7333"
+          },
+          "surprise-2x-light": {
+            "png": "4182a2654921671fa3518d7a501bffe928617b6c669dc42a6f830da92bade2dd",
+            "ui_json": "863437439ac8b208d166481b2d102ac30993ecc188626bf4df142ba0ea4b705a"
+          },
+          "surprise-2x-dark": {
+            "png": "ad5feffb909344ec8ec839990283957102a86bc7d564f734c20f5d2535f78bcd",
+            "ui_json": "80f6be29e19f23f7425772af0053ed9fe45d0596ed8eca0ad3db1e70e2f432b7"
+          },
+          "surprise-2x-gray": {
+            "png": "bb719a74dc9edfe5b5121e428ed1f3fe6b3507d090ee5016144fc56eac0ce455",
+            "ui_json": "1e6e5d781a5b09cce54ef23810029d567d92fcf2ca1a2ee467ca9da2e8a891aa"
+          },
+          "surprise-2x-checker": {
+            "png": "11aec5c3fe70c3e00ea7ffd2d26a8d7a4f517d4f2963588af588d8c7515b5dd1",
+            "ui_json": "a3312bea7520a46c1b83eff63b8034772344ed1c0d3165b13d9baea14f404510"
+          },
+          "shy-1x-light": {
+            "png": "48b1c15443134fa5a3eea47c0a026cafd750271a39317544657032d3fa94b767",
+            "ui_json": "0868e349876e1a3c6d935d72f2788e11ab9e400fcbfc1327a08f1082d9a1f32a"
+          },
+          "shy-1x-dark": {
+            "png": "cb2e2e4de90c7ec467d2ec79f2acb7b984e1da43c87f8e32fe5dfb31fc22d064",
+            "ui_json": "1efb10e047bfa42b7981d2deecb541f5b26bde7a869b885baa44aed28abdfec4"
+          },
+          "shy-1x-gray": {
+            "png": "a73f6131894e0b84acd405bf11aed6fac4ec39070d26d2e6f23e190ed08991e2",
+            "ui_json": "cda1a028354a6c95f21dc40c7a56e61ec3ce254689d4d39f36c666dd0744d9b2"
+          },
+          "shy-1x-checker": {
+            "png": "c3d3d5213ae2e8fadcfee1ee8eeb8b1ce8c3a2da448300ce6cd426bcfc7f5893",
+            "ui_json": "57921f91cdcdee482b6f1aa06eed8581d0a4a9fcdfbb36b21ab139b460625f63"
+          },
+          "shy-2x-light": {
+            "png": "c00597f8a70d6c3ca0cc8cf5ef64418bb65a02e10646d3352f8ea4f9e2a564cc",
+            "ui_json": "54c2e3c31fba12f958e934e9c466a6dc8cba7360731725a8450df0ef3aedfd01"
+          },
+          "shy-2x-dark": {
+            "png": "a70ed1344b987b660f4106e866322f11a15da6802091ce3764ac4c9469caf3ef",
+            "ui_json": "43cb3b23a36fc92ce125919a7254008f981783e4c684709918246e7e116bc775"
+          },
+          "shy-2x-gray": {
+            "png": "8aa7729fd1d59e17d045a9217f1cdf1e46413e60b0c2d6a13b006ae765969203",
+            "ui_json": "c982e05fc7b513e21b997aca1d24195e3405d8fdfef90e3dec9a9d04ec5595cd"
+          },
+          "shy-2x-checker": {
+            "png": "5f0ca43ec599d394e8365827bfa0f0b7a525a4aec1620a6f583371d78f16032a",
+            "ui_json": "8d30cb9f7989ab465f2d0f99c34867259c848061c7eb62a2c561f19c06928ef1"
+          },
+          "pout-1x-light": {
+            "png": "b544fc3b205fe0942df6191d58eea74299f6be65ed629371ae4d56680ae813a6",
+            "ui_json": "97bdacf6900447635aa399e9b75bae5b59efca4e35b7395ed7ecd7eb25e9c93a"
+          },
+          "pout-1x-dark": {
+            "png": "a3130f3f8fb976614e755ad32204bd7ddb842ad3d856781eb56ac8a512352611",
+            "ui_json": "a9b7fbcfc6878c5a29240ba9d1ffd4a8e2631f86a792e7225b5e7a43dcb98be1"
+          },
+          "pout-1x-gray": {
+            "png": "b04ffe097bb994df03466841addf9747e3d92415b5f6bb2c6ccb33febb70a84f",
+            "ui_json": "2f0e8b35bab9ca9c4bd06c1a5425b9a6f42561119dfd31c5aaeba8b148f759f2"
+          },
+          "pout-1x-checker": {
+            "png": "c7ae7d4d6a712148fea0ae774143555a1be2232d174320ff645abd6780ad7da5",
+            "ui_json": "9daf140cd326e0a8e3e8451d2e5e9180a0f04071a1b0250bd570eb81697831d6"
+          },
+          "pout-2x-light": {
+            "png": "57e0676a5ab8cee54d85a7fa057ef49efed8b7008da64295432c88ed8ffe2e1b",
+            "ui_json": "d42e609480dae415b997639172a806e5483cabed39ea5d9dc9512970ec18e62d"
+          },
+          "pout-2x-dark": {
+            "png": "4f884d85522fd63a9acda96f9b392983e7a0081e820605f996d5bec109533681",
+            "ui_json": "db505d53415a5c2b17a37dfcb3b91a519533dc5839404306efe666d49421abcc"
+          },
+          "pout-2x-gray": {
+            "png": "62561036a7fc648875b81c4f5c66d8fe333355b0c0cb6a1b9c57bcfda09fc3d0",
+            "ui_json": "0abd4d370b46cc32d2cf5990459a14d2bb07d59546f341ff3f82cc933bdf1392"
+          },
+          "pout-2x-checker": {
+            "png": "6d379d27979c7f09a5bb7fcbd162d8ba8c74aa6ce7776aba2c72fa9aa0c2c918",
+            "ui_json": "ad0fad5d052e254c4270d3f9b0ce215d5ed3b1d3e301451472877e19a9acf879"
+          },
+          "laugh-1x-light": {
+            "png": "31467bed2acba4681d6a59ac24c222030bab4a18e658e8ad31ddedba617fd564",
+            "ui_json": "9e0a0b418e065c16f791b805d7147c66d5e3e271a1e1b4e02d38aa400f9f625e"
+          },
+          "laugh-1x-dark": {
+            "png": "b148183efa93f2a21cadc6dbeb1850a916c6029743f77c45ae6718dc094e902a",
+            "ui_json": "f0cdd7bcfa0aadaa3b84220a46fe093d06b95d69e8fb6970c9525df1409a55e7"
+          },
+          "laugh-1x-gray": {
+            "png": "17cf3454a7ede902658f4f70c8bb82752a4f7ecd35226bf5d840cbcfed053d85",
+            "ui_json": "67a03f75c1b0baeb7de6b5eacfbbb26589b89d3d5b8aadf54e6ff6626978df3b"
+          },
+          "laugh-1x-checker": {
+            "png": "f8420938ab911feeb16b560e5393fdb288884275ddd576f2271bf0d8d34a4288",
+            "ui_json": "db45a8b68874d8f3284201f090f7c89c1d23363464b029661daca296b747c0c8"
+          },
+          "laugh-2x-light": {
+            "png": "f386aed5e2c668dd1fa5e642610a800f3570ca07453971f5ad0b25663ed89990",
+            "ui_json": "e7c333161640e1d772f5029f62e790867f3b1f0bb3579e0c77cd4ceea47ff801"
+          },
+          "laugh-2x-dark": {
+            "png": "7d53051b75522de231ca5af83f574c0b0820298f8e3ea37cd48a05781f5d0d17",
+            "ui_json": "deb6c4018dc9708210c7a7fa2abb3dcfe8c7fa8e744779ee9a5bae4af98ade94"
+          },
+          "laugh-2x-gray": {
+            "png": "6b09c995faaf76db1663b1114af875154df2564b0dc2cd96961e4d228fdc8d22",
+            "ui_json": "73d09fef3bad28680bc9790cefcc32e53576957566639cea4786e46702dffafa"
+          },
+          "laugh-2x-checker": {
+            "png": "96c132a44a5792adb3708b30bd90196e02d9eecafad8538bad3b258cf7f81640",
+            "ui_json": "abb84d7f6f4225a8e1c0b785f8a7f7e079336572a83994bee75b3dbc550f6f71"
+          },
+          "serious-1x-light": {
+            "png": "136dc4b99ac05030b80667df52f41b8bd8d0600d8a96f25529ec2c5b9d918c8b",
+            "ui_json": "a8b721e6af86a2ab83b7ad3efdfd4b1f377865130c11259f4c5059ef4e0a9c09"
+          },
+          "serious-1x-dark": {
+            "png": "355cb8348c50c3d072f2139804ff77b19e665d15552314fd10064f9f73d6c731",
+            "ui_json": "f7f121bfc433b06b43e99aa37faeddd72a2e8671011da25d299d28dac88930cd"
+          },
+          "serious-1x-gray": {
+            "png": "359881691c669e838fca39b7b32c8b401ed8cb92c6849e9fec7519cbdf24a6ac",
+            "ui_json": "71049eb623ef4f3a67259cb2d48517f95ca59b1eeb149b195d56745e69f7b590"
+          },
+          "serious-1x-checker": {
+            "png": "89449284556af9ec2a021eca1e41c6e3a6ca0bc1e8ee3d4f4737e22abb4c13ac",
+            "ui_json": "1d98e84a1909cf6b6fe0f6c20f439077bd52368e9359b2f923b09991acb72a2e"
+          },
+          "serious-2x-light": {
+            "png": "16092ed114cecd1f2683885e9f575ec736f91e6d624fa22a0cc2109820663ce6",
+            "ui_json": "92b1cbeed467ca9b75b12aff7baad8a139a22d34f95acac5d5f8014a34cbff81"
+          },
+          "serious-2x-dark": {
+            "png": "9001ae6f23f77eae6bcbf8c63db6b54a2b970ee77c4b0090cdf8f9ff54407fd4",
+            "ui_json": "9fd453997b95c56a3148e52c97ff6ea5b3ade0466e663562d927b5e4f457ad12"
+          },
+          "serious-2x-gray": {
+            "png": "b3adbd9693c343e8c82dbc30b80c66cad99cbf35505daac9e5eaf94f4756b6a8",
+            "ui_json": "f9398b36d0efe50cf862f8ae689ba1c3332b93c411d2419fbe09f3963c02424c"
+          },
+          "serious-2x-checker": {
+            "png": "78e3df082490eb790a32b9e1408f79540a2c83767f9092f447fee2f0ec326441",
+            "ui_json": "9bde8b10cceec7cdba4bb0c889028f7cccb14cea4efd79e3c13170cc2d555f74"
+          },
+          "sad-1x-light": {
+            "png": "f19eea0e0e9171d7efdf18928693d1e0db685134ebb64f6f44a9c7bdbe5d5e7f",
+            "ui_json": "9cc80516c5459979fdf87354e8a558d431c64f69b7717ad24149b1b95189ee23"
+          },
+          "sad-1x-dark": {
+            "png": "c1ace60be8eb2c78deb1e2e3fbfd34bf1a845a5596ab5797b63b3927720d876b",
+            "ui_json": "ca96a6f03831de8af18732b597aaacc00a4e333a26d35ab09f65a4b23428cafb"
+          },
+          "sad-1x-gray": {
+            "png": "d48714bb29bce9c0096e97aa4bfa9ab8c5aff9608f70577c25f14ed19bca8dfc",
+            "ui_json": "bed4843118edf0397d2dfe39236742f991515854e83c1d2b6d971d4c3b519bee"
+          },
+          "sad-1x-checker": {
+            "png": "3544230766fdca7713d658e8112f894b34d04e8869f64dee7ef3e91ac4463b52",
+            "ui_json": "74bde037662db1cc7ec626adb1e5c547cf0fe423a34e29cce81d38924b9227e3"
+          },
+          "sad-2x-light": {
+            "png": "1cfeee2ba12ec98a1defebe99e1aa828056aed6241bda19a546f7ca8b0924b58",
+            "ui_json": "50b5b1b92a3b8ec5cd7617b29b17bac427ccf828343c6f0483ae5254f496ae9f"
+          },
+          "sad-2x-dark": {
+            "png": "17d4281d70837198e7e0d57c24e1689c34a6adec5d0669d3c837b462fd65ac05",
+            "ui_json": "7f57d34c11e7b7d8c6bf87e9bf853d3ab37273392cc864d7b8e1591c7eea744c"
+          },
+          "sad-2x-gray": {
+            "png": "3a7ba458796b79fbaff3d2f91a8d68c00db07ba05f727661d275b8469e165d7e",
+            "ui_json": "09c8e8ac36dae4f8d16409c15ed904869f255a6342555401c37a9338bc1b98e7"
+          },
+          "sad-2x-checker": {
+            "png": "2018ec176ef988a4666e62fedaa54a809458bdaaf419b6b202687137c39c8101",
+            "ui_json": "2c4c1dd8c11dec9d9f27a1283586f935cd7cac4d58cc1ef01e88d3b2c4f771d2"
+          },
+          "smile-1x-light-guides": {
+            "png": "555e84f40944619cb5ea70245c218de6af4760fc0324585eb6801e94c68ce7e5",
+            "ui_json": "cba1797bb2de46503b82508aa3e6f7530e3fdc814133be28faf56ec7450413e1"
+          },
+          "smile-2x-light-guides": {
+            "png": "69c354292e194834eac63e6ae70f9b97e2895a81de2d305394a70feccf67c20b",
+            "ui_json": "cd3a5a82f15f12612d2251b539207482ab078ad1aa36cbe7596fbc61332fade6"
+          },
+          "calm-1x-light-guides": {
+            "png": "720e6172c0f034a9c0f0e0bcd3a06d3712b8ba78db71bacb557ca946c5f57390",
+            "ui_json": "e71e855e133429760ebb4f3a997ab079793e4df61ff7e2468bf7f85c0684d549"
+          },
+          "calm-2x-light-guides": {
+            "png": "64a23fdf7623fb84691f28e5583f438c81676aa2a48f6dd1c25a4c745eec6487",
+            "ui_json": "4a3abc275626fe1c2590edd242f09ad2d1e808e5c2a99a33d2715c4b54449b4d"
+          },
+          "surprise-1x-light-guides": {
+            "png": "b1d0e37c754c1b22646af4f17838fbb45047c6560f034410d009e5a00f5d83f7",
+            "ui_json": "431a20d9af854cc4b500562b46c21e19ea1bfe33f0ee89f6bec5f3807c18d552"
+          },
+          "surprise-2x-light-guides": {
+            "png": "e635cb3c30b2e1673153234d5ee4d4469d74f98be71285ae6d2f9554c95fe785",
+            "ui_json": "24e6becda11b19cb09c50a78e53eb59cf88e37c879ff89a580248656499ccb81"
+          },
+          "shy-1x-light-guides": {
+            "png": "f9c78991cc0fd62a4bfbc7b031c07cf21dfcf0d2ee86bdc654db4ed6f7a6dd2c",
+            "ui_json": "ecffdfb2e52ffff6995961f332cfdcc93fd8ea9e12f2cf231c6587a42f09a953"
+          },
+          "shy-2x-light-guides": {
+            "png": "ee1ee12b1be1894f34f9ed20adb1de3095d3d4dbbd3a21001dca35d03d6a4a3e",
+            "ui_json": "07fea9984ab991a863564c63b44950a218e43b82b302f28d0f1a400bf534ba18"
+          },
+          "pout-1x-light-guides": {
+            "png": "6e4a3390f913c4c018fd555989f13f04d2d92942c0ef4a35c2ece43f74d9afaa",
+            "ui_json": "9b7e1b39880e028ca33456cb52594aa3b3578bb24403c774bf936eb2b2c9c876"
+          },
+          "pout-2x-light-guides": {
+            "png": "19aa3aa79d8a31815acf02ed8d027997e3c0aca6a33470189c22d96eca1ec395",
+            "ui_json": "b0bd31dbc568c155720407f2e41c6e5b51bce8521faa49543f9d17ec2a6a797a"
+          },
+          "laugh-1x-light-guides": {
+            "png": "9e514d1b73088949715c0981cca8b1fd1c6f3bebed82e72c2657143795f5ec6a",
+            "ui_json": "76df81e07c186bfdcb0f2b8dfdca70b0f184779ac0f57d019a4fa5d3edd30a4c"
+          },
+          "laugh-2x-light-guides": {
+            "png": "408939d8c729592674a955e672c7b24913dd000ffe197922dc257d0f9cb59fcc",
+            "ui_json": "4dd6510335ef1e9e8f3a6b2ee475b2b3fdc87ea8c84e146437fc552b39789376"
+          },
+          "serious-1x-light-guides": {
+            "png": "d7ba8bee68dfaa17de06da77238bb36792612e1b9c783cbafb11ab00e442b946",
+            "ui_json": "7f2dca96f08e1ba8ec6c4b05fa9873bea35e105520b5e8bebb4b734219e3465f"
+          },
+          "serious-2x-light-guides": {
+            "png": "6b9e8d030af87ad8bb337c3282bbe9e9c481f1c62214ab8d7407402ae2a60c46",
+            "ui_json": "ecf6f1c059890041cf51af535211ea4394ee3ee3460695b3d2b02e4c96faa003"
+          },
+          "sad-1x-light-guides": {
+            "png": "c87f3598e934a60144cd37179c59cf0d5ecd6b4646c64cc5ca2a1b01510e5f72",
+            "ui_json": "f9e4eb1602cbb1795bd3cb52f1dd1568cde347e2b3cd5d382a9b1ee5f11d3766"
+          },
+          "sad-2x-light-guides": {
+            "png": "de25b4e338988f3c44909d420e9872c10ad157f4eb2bbe3a043e9c892948a611",
+            "ui_json": "d554c5555c61585678a9b41b0ab0f4fd3d5259229ef1565e2d3e15b4f939a8ef"
+          }
+        }
+      }
+    },
+    "sequence": {
+      "file": "switch-review/manifest.json",
+      "sha256": "6429e24db173bf40e8733cefe251f190296215b419b349c7b8588d74347f8a3d",
+      "order": [
+        "front",
+        "side",
+        "back",
+        "front",
+        "calm",
+        "front",
+        "calm",
+        "smile",
+        "laugh",
+        "smile",
+        "calm",
+        "serious",
+        "calm",
+        "surprise",
+        "sad",
+        "surprise",
+        "smile",
+        "calm",
+        "surprise",
+        "shy",
+        "pout",
+        "laugh",
+        "serious",
+        "sad",
+        "calm"
+      ],
+      "pixel_matches": 25
+    },
+    "observations": [
+      "E01 睁眼微笑",
+      "E02 放松闭口",
+      "E03 圆眼 O 口",
+      "E04 偏视浅笑",
+      "E05 抿嘴腮纹",
+      "E06 闭眼张口笑",
+      "E07 低平眼睑、凝视",
+      "E08 内眉上提、嘴角下垂"
+    ],
+    "rework": []
   }
 }
