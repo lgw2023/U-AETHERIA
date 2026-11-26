@@ -1,0 +1,507 @@
+{
+  "schema_version": 1,
+  "stage": "qiguang-book-cycle-c03-r01",
+  "date": "2026-11-26",
+  "status": "offline-static-review-and-logic-completed-pending-local-acceptance",
+  "issue": "https://github.com/lgw2023/U-AETHERIA/issues/89",
+  "branch": "art/qiguang-book-cycle-20261126",
+  "base_commit": "a31fe81e9985207063e20dbb037a880389304eb0",
+  "prior_acceptance": {
+    "issue": 86,
+    "pr": 88,
+    "status": "completed",
+    "tested_head": "d2ba30d45e698409d74919b33b73478ff3aa4093",
+    "merged_main": "7d35d3efdfe4a700339bd3ae108087e48cf44481",
+    "tested_and_merged_trees_equal": true,
+    "real_png_ui_pairs": 430,
+    "pixel_returns": 70,
+    "interruptions": 60,
+    "logic_passed": 16,
+    "chromium_passed": 23,
+    "four_local_exits": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "native_short_residency_seconds": 125.02,
+    "summary_sha256": "515b02ead71ce7af41259721bab469e18adbf460a146f00cd6090e3deacca6d0",
+    "review_index_sha256": "887208f76b6244152f25e02020f477d74c83556c4cf22c781de6a57477f71139",
+    "import_last_export_dropped": 27,
+    "reconstructed_from_real_exports_event_range": [
+      1,
+      277
+    ],
+    "accepted_differences_reopened": false
+  },
+  "scope": {
+    "new_art_generation": false,
+    "original_artwork_modified": false,
+    "source_canvas": [
+      1086,
+      1448
+    ],
+    "source_rect": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "book_boundary_source_y": 1448,
+    "book_layer": "in front of legs and boots",
+    "alpha_fit_normalization": false,
+    "crossfade_or_interpolation": false,
+    "production_binding_changes": false,
+    "A8_preserved": true
+  },
+  "inputs": {
+    "expected_count": 26,
+    "playback_distinct_ids": 25,
+    "optional_static_id": "P03",
+    "ids": [
+      "P00",
+      "P03",
+      "P04",
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06",
+      "T01",
+      "T02",
+      "T03",
+      "T04",
+      "T05",
+      "T06",
+      "U01",
+      "U02",
+      "U03",
+      "U04",
+      "U05",
+      "U06",
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D05"
+    ],
+    "source_manifest": {
+      "file": "docs/asset-intake.json",
+      "bytes": 20767,
+      "sha256": "870d95ef8cccbe45a30e779a27cd7123a8a1d544378598437b7d35f037137bd1"
+    },
+    "original_review": {
+      "status": "completed",
+      "images_opened": 26,
+      "complete_rgba_decodes": 26,
+      "accepted_hash_matches": 26,
+      "shared_endpoint_copies_matched": 9,
+      "record": "cycle-motion-review/review.json",
+      "bytes": 37827,
+      "sha256": "1092008171359d4ae8b90ba43683d56b260ba1b059ad71945e0f440a1e1841a3",
+      "conclusion": "Can form the first joined candidate; no new static redraw prerequisite. Rhythm and real browser playback are pending.",
+      "delivery_record": "docs/original-seam-review.json",
+      "delivery_record_metadata": {
+        "file": "docs/original-seam-review.json",
+        "bytes": 37827,
+        "sha256": "1092008171359d4ae8b90ba43683d56b260ba1b059ad71945e0f440a1e1841a3"
+      }
+    },
+    "source_entries_verified": 35,
+    "unique_raw_files_verified": 26,
+    "shared_copies_verified": 9
+  },
+  "tool": {
+    "review_set": "cycle",
+    "preview_version": "pose-0.5",
+    "schema_version": 1,
+    "new_phase_labels": [
+      "read",
+      "idle-return"
+    ],
+    "legacy_review_sets": [
+      "keyposes",
+      "book",
+      "contact",
+      "boundary"
+    ],
+    "legacy_script_count": 12,
+    "legacy_script_values_changed": false,
+    "shared_scheduler_changed": false,
+    "stop_pose": "P00",
+    "P00_required_for_play": true,
+    "P03_required_for_play": false,
+    "timing_export": {
+      "file": "timing-r01.json",
+      "bytes": 36861,
+      "sha256": "58d1dd32b4750d4090734f1e0b558a2e68b712671638bafbb023718bf9f096fc"
+    },
+    "source_index": {
+      "file": "docs/tool-source-index.json",
+      "bytes": 3163,
+      "sha256": "e04549a539e58c1312debb6feb0be8f4ada5734e733ee3781e3504f15a4f90d3"
+    }
+  },
+  "configured_sequences": [
+    {
+      "id": "cycle-pickup",
+      "segments": 15,
+      "total_ms": 3480,
+      "required_distinct_ids": 15,
+      "final_pose": "P04",
+      "reduced_pose": "P04",
+      "measured_ms": null
+    },
+    {
+      "id": "cycle-putdown",
+      "segments": 14,
+      "total_ms": 3180,
+      "required_distinct_ids": 14,
+      "final_pose": "P00",
+      "reduced_pose": "P00",
+      "measured_ms": null
+    },
+    {
+      "id": "cycle-full",
+      "segments": 30,
+      "total_ms": 8360,
+      "required_distinct_ids": 25,
+      "final_pose": "P00",
+      "reduced_pose": "P00",
+      "measured_ms": null
+    }
+  ],
+  "focus_seams": [
+    {
+      "id": "J01",
+      "from": "P00",
+      "to": "B01"
+    },
+    {
+      "id": "J02",
+      "from": "B01",
+      "to": "U01"
+    },
+    {
+      "id": "J03",
+      "from": "U06",
+      "to": "T01"
+    },
+    {
+      "id": "J04",
+      "from": "T03",
+      "to": "B02"
+    },
+    {
+      "id": "J05",
+      "from": "B02",
+      "to": "B04"
+    },
+    {
+      "id": "J06",
+      "from": "B03",
+      "to": "P04"
+    },
+    {
+      "id": "J07",
+      "from": "P04",
+      "to": "B06"
+    },
+    {
+      "id": "J08",
+      "from": "B06",
+      "to": "P04"
+    },
+    {
+      "id": "J09",
+      "from": "B02",
+      "to": "T04"
+    },
+    {
+      "id": "J10",
+      "from": "T06",
+      "to": "D01"
+    },
+    {
+      "id": "J11",
+      "from": "D05",
+      "to": "B05"
+    },
+    {
+      "id": "J12",
+      "from": "B05",
+      "to": "P00"
+    }
+  ],
+  "offline_art": {
+    "source_intake": "passed",
+    "seam_proof_status": "produced-and-technically-verified",
+    "planned_seams": 12,
+    "planned_backgrounds": [
+      "light",
+      "dark"
+    ],
+    "document_stages": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "proof_manifest": {
+      "file": "offline-proof/manifest.json",
+      "bytes": 169891,
+      "sha256": "3ddbe653e52a56501527da2a54cbf18d2da262a6b7bd1f6c2c551078abb28e6d"
+    },
+    "visual_review": {
+      "status": "completed-static-only",
+      "overview_pages_actually_viewed": 8,
+      "pairs_actually_viewed": 48,
+      "panels_actually_viewed": 96,
+      "records": [
+        {
+          "scale": 1,
+          "overview_pages": 4,
+          "pairs": 24,
+          "panels": 48,
+          "json": {
+            "file": "docs/seam-visual-review-1x.json",
+            "bytes": 82618,
+            "sha256": "455befbe7c656cfcc62b69ccbe8dc9b5a3a30a67ea9129ffe9e3ddfaae3d9a8e"
+          },
+          "markdown": {
+            "file": "docs/seam-visual-review-1x.md",
+            "bytes": 5434,
+            "sha256": "41c7e9bc747b4d8920491e502e06908bcfcc5913d7c5ff90e3db98467bd9e1f1"
+          }
+        },
+        {
+          "scale": 2,
+          "overview_pages": 4,
+          "pairs": 24,
+          "panels": 48,
+          "json": {
+            "file": "docs/seam-visual-review-2x.json",
+            "bytes": 43568,
+            "sha256": "a91fa5ef3902f2cd4a5744aa68c2f9d03235b330d044941ae695cce886a7cc05"
+          },
+          "markdown": {
+            "file": "docs/seam-visual-review-2x.md",
+            "bytes": 3740,
+            "sha256": "4195b3907ae413408034243b421350370c01f2cbde44bc524e36eb8b2c35ac69"
+          }
+        }
+      ],
+      "conclusion": "All 12 seams are readable in both sizes and backgrounds; no new prerequisite redraw identified. Normal-speed rhythm and B05 to P00 relaxation remain for local playback.",
+      "technical_pages_counted_as_extra_art_review": false
+    },
+    "video_status": "rendered-and-technically-verified",
+    "planned_video_fps": 50,
+    "planned_video_duration_ms": 8360,
+    "video_manifest": {
+      "file": "offline-video/manifest.json",
+      "bytes": 54586,
+      "sha256": "c5b5e83d310cfab3738282b3fe924c3c677f259b82abdefa29be7caf88631054"
+    },
+    "browser_playback_evidence": false,
+    "seam_index": {
+      "file": "docs/seam-index.json",
+      "bytes": 16838,
+      "sha256": "1a1d2d7ac9f56c218371bd7dc37ed0fd8225411c0ff5c1accf539efa05e7f8b6"
+    },
+    "proof_integrity_record": {
+      "file": "docs/seam-proof-integrity.json",
+      "bytes": 80574,
+      "sha256": "3b1288e5299a8931d63d3d01accc2e8deb9e544c13300a366f290103a3a80eae"
+    },
+    "proof_counts": {
+      "documents": 2,
+      "pages_each": 4,
+      "overviews": 8,
+      "pair_cards": 48,
+      "panels": 96
+    },
+    "proof_integrity": {
+      "exact_clip_matches": 144,
+      "pdf_embedded_full_canvas_images": 32,
+      "distinct_embedded_originals": 16,
+      "pdf_pages_rerendered": 8,
+      "independent_poppler_pages": 8,
+      "originals_preserved": 26
+    },
+    "pdf_files": [
+      {
+        "file": "offline-proof/qiguang-c03-cycle-r01-seams-1x.pdf",
+        "bytes": 25779344,
+        "sha256": "dd1f0530260e642fdeaddb2146ecfb32ae9573b0b4f028338da183492fa6228b",
+        "scale": 1,
+        "pages": 4
+      },
+      {
+        "file": "offline-proof/qiguang-c03-cycle-r01-seams-2x.pdf",
+        "bytes": 25779338,
+        "sha256": "9a8c9bc6263725498cd99e2f2f339805844cc8eae8aa87b3e936f5b4b90db57a",
+        "scale": 2,
+        "pages": 4
+      }
+    ],
+    "video_build_review": {
+      "file": "docs/offline-video-build-review.json",
+      "bytes": 2710,
+      "sha256": "223d097f40d08a070fb56facd8bbfd794a8fb5148fc86d3114a9a8c9c53d0a96"
+    },
+    "video_files": [
+      {
+        "file": "offline-video/qiguang-c03-cycle-r01-offline-1x.mp4",
+        "bytes": 280929,
+        "sha256": "30f36aa4d2af9fe6a0a3d656ccdf7dc5b4ee1be169cbe09dd1a1be4895c9c77d",
+        "size": [
+          444,
+          400
+        ],
+        "document_stage": [
+          186,
+          248
+        ],
+        "scale": 1,
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "frame_rate": 50,
+        "frame_count": 418,
+        "duration_ms": 8360
+      },
+      {
+        "file": "offline-video/qiguang-c03-cycle-r01-offline-2x.mp4",
+        "bytes": 771165,
+        "sha256": "eb24cec1f03c0eb0b1ed8d0ee488115fcb010bb1f65f9599942265234ac15bec",
+        "size": [
+          816,
+          648
+        ],
+        "document_stage": [
+          372,
+          496
+        ],
+        "scale": 2,
+        "backgrounds": [
+          "light",
+          "dark"
+        ],
+        "frame_rate": 50,
+        "frame_count": 418,
+        "duration_ms": 8360
+      }
+    ],
+    "video_verification": {
+      "full_frame_timestamps_checked": true,
+      "timestamp_range_seconds": [
+        0,
+        8.34
+      ],
+      "proof_stills_actually_viewed": 2,
+      "decoded_video_stills_actually_viewed": 1,
+      "decoded_return_seconds": 8.06,
+      "human_normal_speed_video_review": false,
+      "lossy_encoding": "H.264 CRF 18 yuv420p",
+      "browser_runtime_measured": false
+    }
+  },
+  "engineering": {
+    "node_logic_status": "passed",
+    "expected_node_logic_tests": 18,
+    "source_vm_status": "not_run",
+    "chromium_status": "not_run",
+    "chromium_definitions": 25,
+    "chromium_blocker": "Launcher exists but Chromium binary is absent; launcher exits 127.",
+    "record": {
+      "file": "evidence/code/result.json",
+      "bytes": 7413,
+      "sha256": "8cd0d372d2a91fc163ff207caf00038901124eaff085b420c07d00f27031c2d0"
+    },
+    "actual_node_logic_tests": 18,
+    "actual_node_logic_passed": 18,
+    "node_exit_code": 0,
+    "node_version": "v24.22.3",
+    "platform": "linux",
+    "new_vm_checks_executed": false,
+    "source_protection_status": "passed",
+    "legacy_values_preserved": true,
+    "changed_preview_paths": 5,
+    "html_changed": false,
+    "evidence_index": {
+      "file": "docs/code-evidence-index.json",
+      "bytes": 1071,
+      "sha256": "7486a257e37a55a9a67e54a3262044cd5ad06053144ef86d088ff65474a9ee94"
+    },
+    "final_clean_head_gate": false
+  },
+  "local_art": {
+    "status": "pending",
+    "planned_stage_css_px": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "planned_complete_runs": 6,
+    "planned_focus_seams": 12,
+    "prior_full_static_acceptance_repeated": false,
+    "actual_png_ui_pairs": null,
+    "actual_control_points": null,
+    "review_index_sha256": null
+  },
+  "final_local_checks": {
+    "status": "pending",
+    "tested_head": null,
+    "clean_commit": null,
+    "exits": {
+      "contracts": null,
+      "synthetic": null,
+      "art-preview": null,
+      "native-workshop": null
+    },
+    "summary_sha256": null
+  },
+  "package": {
+    "status": "sealed_verified",
+    "filename": "qiguang-book-cycle-c03-r01-2026-11-26.zip",
+    "bytes": 121350524,
+    "sha256": "f50c0ba72be34fc5f9efb34892332a2382969f17c9495b360a4a797598856c18",
+    "files_including_manifest": 299,
+    "verified_files_excluding_manifest": 298,
+    "crc": "passed",
+    "all_item_hashes": "passed",
+    "source_files_unchanged": true,
+    "manifest": {
+      "file": "FILE-MANIFEST.json",
+      "bytes": 52844,
+      "sha256": "83622be7afe2b43b7ca46370f58acfac94066a31aa406104bbebac14255a8f57"
+    },
+    "verification": {
+      "file": "qiguang-book-cycle-c03-r01-archive-verification.json",
+      "bytes": 439,
+      "sha256": "797b47f23eb93116f3066a1d5ae2ca01207aabaae16ac580a1f9903854e08198"
+    }
+  },
+  "publication": {
+    "issue_status": "open",
+    "delivery_mode": "draft-pr",
+    "binding": "See actual Issue/PR record."
+  },
+  "not_covered": [
+    "physical 2x display",
+    "iPhone hardware",
+    "Qiguang native resource binding",
+    "new 30-minute residency"
+  ]
+}

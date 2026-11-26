@@ -38,7 +38,26 @@
     "boundary-enter": script("下沿入场 → 双掌前", ["B01", "U01", "U02", "U03", "U04", "U05", "U06", "T01"], [260, 100, 100, 100, 100, 100, 120, 360], "T01", ["enter", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "hold"]),
     "boundary-exit": script("离手后 → 下沿离场", ["T06", "D01", "D02", "D03", "D04", "D05", "B05"], [240, 100, 100, 100, 100, 120, 360], "B05", ["enter", "boundary-out", "boundary-out", "boundary-out", "boundary-out", "boundary-out", "exit"])
   });
-  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS });
+  // Joined review timings have one explicit hold at each shared endpoint.
+  // Keep the accepted local fragments above unchanged for direct comparison.
+  const cyclePickup = script("完整取书 · 下沿 → 接住 → 打开",
+    ["P00", "B01", "U01", "U02", "U03", "U04", "U05", "U06", "T01", "T02", "T03", "B02", "B04", "B03", "P04"],
+    [240, 260, 100, 100, 100, 100, 100, 120, 300, 360, 360, 320, 240, 280, 500], "P04",
+    ["enter", "reach", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "boundary-in", "approach", "touch", "grip", "receive", "lift", "open", "hold"]);
+  const cyclePutdown = script("完整放书 · 合拢 → 离场 → 待机",
+    ["P04", "B03", "B04", "B02", "T04", "T05", "T06", "D01", "D02", "D03", "D04", "D05", "B05", "P00"],
+    [300, 240, 300, 320, 360, 360, 240, 100, 100, 100, 100, 120, 240, 300], "P00",
+    ["enter", "close", "closed", "lower", "lower-hands", "open-hand", "last-touch", "boundary-out", "boundary-out", "boundary-out", "boundary-out", "boundary-out", "release", "idle-return"]);
+  const cycleFullSegments = [...cyclePickup.segments,
+    { pose: "B06", phase: "read", durationMs: 1600 }, { pose: "P04", phase: "hold", durationMs: 400 },
+    ...cyclePutdown.segments.slice(1)];
+  const CYCLE_SCRIPTS = Object.freeze({
+    "cycle-pickup": cyclePickup,
+    "cycle-putdown": cyclePutdown,
+    "cycle-full": script("完整一轮 · 取书 → 阅读 → 放书 → 待机", cycleFullSegments.map(segment => segment.pose),
+      cycleFullSegments.map(segment => segment.durationMs), "P00", cycleFullSegments.map(segment => segment.phase))
+  });
+  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS, ...CYCLE_SCRIPTS });
   const REVIEW_SETS = Object.freeze({
     keyposes: Object.freeze({ label: "关键姿势 R01", poseIds: Object.freeze(Object.keys(POSES)), scriptIds: Object.freeze(Object.keys(SCRIPTS)),
       description: "六张关键姿势原图的离散切镜，保留 R01 五段分镜。此组没有取书、放书或视线落页补图。",
@@ -51,7 +70,10 @@
       scope: "Local receiving/releasing contact cuts with accepted endpoints; not the book's origin, final departure or a complete continuous action." }),
     boundary: Object.freeze({ label: "书本下沿出入 R01", poseIds: Object.freeze(["P00", "B01", "T01", "T06", "B05", ...Object.keys(BOUNDARY_POSES)]), scriptIds: Object.freeze(Object.keys(BOUNDARY_SCRIPTS)),
       description: "五张已验收基准与十一张补图，在固定画布下沿审阅书体出入。书的部分触底属于图稿内容；人物保持完整，不由页面裁切或移动原图制造。",
-      scope: "Book entry/exit through the fixed source-canvas bottom y=1448. Partial book visibility at that edge is intentional artwork; the character and full source rectangle stay intact. No external desktop prop system or continuous interpolation is implied." })
+      scope: "Book entry/exit through the fixed source-canvas bottom y=1448. Partial book visibility at that edge is intentional artwork; the character and full source rectangle stay intact. No external desktop prop system or continuous interpolation is implied." }),
+    cycle: Object.freeze({ label: "书本整段节奏 R01", poseIds: Object.freeze(["P00", "P03", "P04", ...Object.keys(BOOK_POSES), ...Object.keys(CONTACT_POSES), ...Object.keys(BOUNDARY_POSES)]), scriptIds: Object.freeze(Object.keys(CYCLE_SCRIPTS)),
+      description: "复用已验收原图，串看取书、阅读、放书和回待机的完整节奏。P03 仅作静态视线对照，缺少它不影响三条分镜；整段接缝与持时需实际审阅后再决定补帧。",
+      scope: "Joined timing review using accepted artwork with explicit shared-endpoint holds. P03 is an optional static gaze comparison, not a playback dependency. No new in-between drawings, interpolation or production binding is implied." })
   });
 
   function getScript(id) {
@@ -148,5 +170,5 @@
     if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06、T01–T06、U01–U06 或 D01–D05；C03 原始文件名可直接作为 P00。";
     return null;
   }
-  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, BOUNDARY_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, BOUNDARY_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
+  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, BOUNDARY_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, BOUNDARY_SCRIPTS, CYCLE_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
 });
