@@ -2,7 +2,7 @@
   "schema_version": 1,
   "stage": "qiguang-book-cycle-c03-r02",
   "date": "2026-11-26",
-  "status": "pending_sources",
+  "status": "offline_reviewed_pending_local_acceptance",
   "issue": 92,
   "branch": "art/qiguang-book-cycle-r02-20261126",
   "base_commit": "b21eae39235bf9c73c077de2c53ca7e191a8cede",
@@ -32,8 +32,8 @@
   },
   "reference_inputs": {
     "required_count": 4,
-    "available_count": 1,
-    "awaiting_attachment_count": 3,
+    "available_count": 4,
+    "awaiting_attachment_count": 0,
     "inputs": [
       {
         "id": "P00",
@@ -64,8 +64,8 @@
           255
         ],
         "bytes_preserved_after_decode": true,
-        "visual_method": "view_image on actual complete source PNG",
-        "observation": "正面 E02 平静脸、画面右侧金星与垂饰、墨蓝短发、月白披肩外衣、蓝短裤、画面左侧腿带和双靴均完整。双手在袖口下方自然下垂并略向外，手指放松微曲；手与身体仍有自然间隙，收手补帧终态应沿用此姿势。",
+        "visual_method": "view_image complete original PNG, no derived crop or recoloring",
+        "observation": "E02平静正脸。双手自然下垂并略外张，手指放松微曲，手与腿/衣摆有自然间隙。",
         "status": "verified_available"
       },
       {
@@ -79,10 +79,27 @@
         ],
         "expected_mode": "RGBA",
         "expected_bit_depth": 8,
-        "local_file_available": false,
-        "local_digest_verified": false,
-        "actually_viewed": false,
-        "status": "awaiting_attachment"
+        "local_file_available": true,
+        "local_digest_verified": true,
+        "actually_viewed": true,
+        "status": "verified_available",
+        "actual_bytes": 1113636,
+        "actual_sha256": "6e9ffa449b80e6059d12d17d01396496e261668a476d3f4be6e091f6c9629a34",
+        "complete_decode_verified": true,
+        "actual_size": [
+          1086,
+          1448
+        ],
+        "actual_mode": "RGBA",
+        "actual_bit_depth": 8,
+        "rgba_sha256": "722789108db322c75829b4be78112b00da0896feea3de6d8e5d7bd852c0ab321",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "bytes_preserved_after_decode": true,
+        "visual_method": "view_image complete original PNG, no derived crop or recoloring",
+        "observation": "双手空着向画面左右外摊，指尖延伸更远且略低于P00；袖口较圆，掌面可见。收手需要腕部旋转、手指逐步弯曲，不是握拳或贴腿。"
       },
       {
         "id": "U06",
@@ -95,10 +112,27 @@
         ],
         "expected_mode": "RGBA",
         "expected_bit_depth": 8,
-        "local_file_available": false,
-        "local_digest_verified": false,
-        "actually_viewed": false,
-        "status": "awaiting_attachment"
+        "local_file_available": true,
+        "local_digest_verified": true,
+        "actually_viewed": true,
+        "status": "verified_available",
+        "actual_bytes": 1101877,
+        "actual_sha256": "555683277a4332473253396506124fcb8e880fd2d6a5fd3dbaa7285d0b694067",
+        "complete_decode_verified": true,
+        "actual_size": [
+          1086,
+          1448
+        ],
+        "actual_mode": "RGBA",
+        "actual_bit_depth": 8,
+        "rgba_sha256": "37ab4f20e2adfd362c02c16d879bd3427c67a2b4b985682ba36b6cfd502a8dfb",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "bytes_preserved_after_decode": true,
+        "visual_method": "view_image complete original PNG, no derived crop or recoloring",
+        "observation": "正面闭书位于短裤下缘至大腿前，画面左侧为金色书脊，顶部白色页块清楚；双掌已内收且与书体分离，左侧留隙较宽。前襟灰蓝色边属旧图。"
       },
       {
         "id": "T01",
@@ -111,38 +145,463 @@
         ],
         "expected_mode": "RGBA",
         "expected_bit_depth": 8,
-        "local_file_available": false,
-        "local_digest_verified": false,
-        "actually_viewed": false,
-        "status": "awaiting_attachment"
+        "local_file_available": true,
+        "local_digest_verified": true,
+        "actually_viewed": true,
+        "status": "verified_available",
+        "actual_bytes": 1121455,
+        "actual_sha256": "834830ef2527398406dff206f611305735c02b772cd7fc0ff14791083a5a083c",
+        "complete_decode_verified": true,
+        "actual_size": [
+          1086,
+          1448
+        ],
+        "actual_mode": "RGBA",
+        "actual_bit_depth": 8,
+        "rgba_sha256": "31938f84c5a478db013c2da4ab0955d5d848c7fe724e926abb274ef2533430c3",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "bytes_preserved_after_decode": true,
+        "visual_method": "view_image complete original PNG, no derived crop or recoloring",
+        "observation": "相同闭书已升到腰带下/短裤前，左金书脊、深色正封面和白页顶保持；左手与书脊有较宽留隙，右指靠近书右下角仍有窄缝。没有提前接触/包握。"
       }
     ],
     "readiness_record": {
+      "file": "r02-intake-20261127/intake.json",
+      "bytes": 6148,
+      "sha256": "5059526c612b68de1c718de578d6a9632d51572c26c9975aee886bcd096390a7"
+    },
+    "attachment_archive": {
+      "bytes": 3138508,
+      "sha256": "42bec7477ae96501c3b75ea0c5d48616e103fec87a75b9607c5ae05f78b06c8d",
+      "crc_pass": true,
+      "total_entries": 8,
+      "png_files": 3,
+      "macos_metadata_entries": 4,
+      "embedded_verification_manifest_present": false,
+      "file": "qiguang-r02-originals-issue92-pr93-2026-11-27.zip"
+    },
+    "preparation_readiness_record": {
       "file": "r02-art-review/input-readiness.json",
       "bytes": 5204,
       "sha256": "7aff4df52d80b84e9ce55229d4f72c801ca3fb8c73d5887e28cc90bd86e9c807"
-    }
+    },
+    "visual_notes_record": {
+      "file": "r02-intake-20261127/visual-notes.md",
+      "bytes": 4208,
+      "sha256": "be7fbf3458692de5b4f6a9da06f2f4eea4cb259c81ec3570bf46bca5cc80c286"
+    },
+    "measurements_record": {
+      "file": "r02-intake-20261127/measurements.json",
+      "bytes": 2628,
+      "sha256": "0fa7d9caa78a264cc39592e740945e5233af69a0f7da41b54dcfc94ae0443e04"
+    },
+    "source_measurements": {
+      "P00": {
+        "left_boot": {
+          "roi": [
+            410,
+            1210,
+            550,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            429,
+            1210,
+            541,
+            1323
+          ],
+          "bottom_y_inclusive": 1322
+        },
+        "right_boot": {
+          "roi": [
+            550,
+            1210,
+            700,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            564,
+            1210,
+            675,
+            1323
+          ],
+          "bottom_y_inclusive": 1322
+        }
+      },
+      "B05": {
+        "left_boot": {
+          "roi": [
+            410,
+            1210,
+            550,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            428,
+            1210,
+            542,
+            1325
+          ],
+          "bottom_y_inclusive": 1324
+        },
+        "right_boot": {
+          "roi": [
+            550,
+            1210,
+            700,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            563,
+            1210,
+            676,
+            1325
+          ],
+          "bottom_y_inclusive": 1324
+        }
+      },
+      "U06": {
+        "left_boot": {
+          "roi": [
+            410,
+            1210,
+            550,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            426,
+            1210,
+            542,
+            1332
+          ],
+          "bottom_y_inclusive": 1331
+        },
+        "right_boot": {
+          "roi": [
+            550,
+            1210,
+            700,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            559,
+            1210,
+            678,
+            1333
+          ],
+          "bottom_y_inclusive": 1332
+        },
+        "book_gold_largest_component": {
+          "roi": [
+            460,
+            980,
+            635,
+            1200
+          ],
+          "gold_rule": "R>120 G>65 B<150 R>1.15G G>1.1B alpha>=128, 4-connected largest",
+          "pixels": 3091,
+          "bbox": [
+            489,
+            1070,
+            610,
+            1184
+          ]
+        }
+      },
+      "T01": {
+        "left_boot": {
+          "roi": [
+            410,
+            1210,
+            550,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            428,
+            1210,
+            543,
+            1327
+          ],
+          "bottom_y_inclusive": 1326
+        },
+        "right_boot": {
+          "roi": [
+            550,
+            1210,
+            700,
+            1390
+          ],
+          "alpha_threshold": 128,
+          "bbox": [
+            563,
+            1210,
+            677,
+            1327
+          ],
+          "bottom_y_inclusive": 1326
+        },
+        "book_gold_largest_component": {
+          "roi": [
+            460,
+            985,
+            630,
+            1110
+          ],
+          "gold_rule": "R>120 G>65 B<150 R>1.15G G>1.1B alpha>=128, 4-connected largest",
+          "pixels": 2560,
+          "bbox": [
+            486,
+            992,
+            610,
+            1095
+          ]
+        }
+      }
+    },
+    "measurement_notes": [
+      "Pixel coordinates use source 1086x1448 canvas. Bboxes are half-open; bottom_y_inclusive is explicitly inclusive.",
+      "Boot bottoms use fixed separate left/right ROIs and alpha>=128, not the global nonzero-alpha bbox.",
+      "Book bounds are a thresholded largest gold-color component for an approximate movement reference, not exact complete object segmentation."
+    ],
+    "viewed_count": 4
   },
   "artwork": {
-    "status": "pending_sources",
-    "new_generated_images": 0,
-    "generation_calls": 0,
-    "selected_new_images": 0,
+    "status": "selected_for_local_review",
+    "new_generated_images": 5,
+    "generation_calls": 5,
+    "selected_new_images": 2,
     "originals_modified": false,
     "frames": [
       {
         "id": "M01",
+        "attempt": 4,
+        "file": "raw/qiguang-c03-cycle-r02-m01-half-return.png",
+        "generated_original": "m01-attempt04.png",
         "before": "B05",
         "after": "P00",
-        "purpose": "empty-hand wrist rotation / half-closed relaxed fingers",
-        "status": "pending_sources"
+        "bytes": 1105447,
+        "sha256": "2158d26a0779aecb4021b768f7330d29f86ad47baf7c994e0b53903406d1bf9a",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "rgba_sha256": "7a7e5e9e071c3df0b45ae5d9564b6178860783d03578ecc82ee17c73d119e3c4",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "complete_decode_verified": true,
+        "generated_original_bytes_preserved": true,
+        "status": "selected_for_local_review"
       },
       {
         "id": "M02",
+        "attempt": 1,
+        "file": "raw/qiguang-c03-cycle-r02-m02-palm-bridge.png",
+        "generated_original": "m02-attempt01.png",
         "before": "U06",
         "after": "T01",
-        "purpose": "closed-book upward bridge before palm contact",
-        "status": "pending_sources"
+        "bytes": 1114513,
+        "sha256": "e709617d39a1531e2963d3938fc20020f4d650dae86a654d49aa5ea8943842bc",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "rgba_sha256": "d76c16240adea50d15f3a63816a0f3dc33981d2d10631f9b017ee513d938e417",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "complete_decode_verified": true,
+        "generated_original_bytes_preserved": true,
+        "status": "selected_for_local_review"
+      }
+    ],
+    "postprocess": "none; selected imagegen bytes copied unchanged",
+    "rejected_attempts": [
+      {
+        "id": "M01",
+        "attempt": 1,
+        "reason": "1055x1491 canvas and figure placement/proportions drift"
+      },
+      {
+        "id": "M01",
+        "attempt": 2,
+        "reason": "forward-facing fan-shaped hands too open"
+      },
+      {
+        "id": "M01",
+        "attempt": 3,
+        "reason": "fingers curled too far, loose-fist reading"
+      }
+    ],
+    "generation_log": {
+      "file": "r02-generation-20261127/generation-log.json",
+      "bytes": 11737,
+      "sha256": "df34f0fe65b0bbdf2e8484d0351cf4dd36a3ffb66a48548d4c3d4f63d397500d"
+    },
+    "review_records": [
+      {
+        "file": "r02-intake-20261127/candidate-review-01.md",
+        "bytes": 2922,
+        "sha256": "33d10c804913aecba9d72d79d0cd4f9f5d0e7d2f54274afee0450fe038f1846d"
+      },
+      {
+        "file": "r02-intake-20261127/candidate-review-02.md",
+        "bytes": 2955,
+        "sha256": "f2531e29c66325d8b6d51db8b41b720c3ceebe8f0059db40704cf991a4c5d906"
+      },
+      {
+        "file": "r02-intake-20261127/m01-a03-a04-measurements.json",
+        "bytes": 17748,
+        "sha256": "f3eefdc96bf44d17e0bb909e47da7826f89eac0a0461082f5b6fcfb135ee2fba"
+      },
+      {
+        "file": "r02-intake-20261127/m02-a01-measurements.json",
+        "bytes": 3617,
+        "sha256": "f525d5ae35e5b3f8e4967f44ddf8e0b834981a29ffa2e8e3d6569891800fb72a"
+      }
+    ],
+    "selection_observations": {
+      "M01": "Selected attempt04: palms rotate toward side view, fingers gather and curve naturally; empty hands, cuffs slightly relax. Visible skin lower extent dips 6/7 source px below B05 before return; this is a slight drooping arc rather than linear midpoint. Boot bottoms are y1326/1326, 2px below B05 and 4px below P00; check actual 120ms normal-speed return.",
+      "M02": "Selected attempt01: closed book remains separate from both hands, gold spine on viewer-left, cover forward. Gold-component top y1070→1025→992 gives upward steps45/33 source px. Boots y1331/1332 match U06; local full-cycle comparison pending."
+    },
+    "measurement_scope": "ROI thresholded visible-skin/book-gold components and boot alpha>=128; not exact anatomical/object segmentation or pixel identity",
+    "generation_outputs": [
+      {
+        "id": "M01",
+        "attempt": 1,
+        "tool": "image_gen.imagegen",
+        "transparent_background": true,
+        "input_files": [
+          "qiguang-c03-book-r01-b05-release.png",
+          "qiguang-master-c03-e02-raw.png"
+        ],
+        "output_file": "m01-attempt01.png",
+        "output_bytes": 1135478,
+        "output_sha256": "97f14c6e1abdfec4378cd67b68e08b0e66ec523f5b8009f446ea5a8e7eed1e4f",
+        "size": [
+          1055,
+          1491
+        ],
+        "mode": "RGBA",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "status": "rejected: canvas1055x1491 and whole-figure placement/proportions drift",
+        "tool_output_basename": "exec-4bdf1c91-eacc-4d79-a9ab-53da7df346ec.png",
+        "delivered_output": "discarded/m01-attempt01.png"
+      },
+      {
+        "id": "M01",
+        "attempt": 2,
+        "tool": "image_gen.imagegen",
+        "transparent_background": true,
+        "input_files": [
+          "qiguang-master-c03-e02-raw.png"
+        ],
+        "output_file": "m01-attempt02.png",
+        "output_bytes": 1104235,
+        "output_sha256": "5f15762600f0ef2ce30d8300f9a639ad8a69877ba48ed50d4ee7d9ac39ce38aa",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "status": "rejected: fingers spread into a forward-facing fan instead of half-return",
+        "tool_output_basename": "exec-1c9888b7-a994-467c-a219-df1b0afad8bc.png",
+        "delivered_output": "discarded/m01-attempt02.png"
+      },
+      {
+        "id": "M02",
+        "attempt": 1,
+        "tool": "image_gen.imagegen",
+        "transparent_background": true,
+        "input_files": [
+          "qiguang-c03-boundary-r01-u06-near-palms.png"
+        ],
+        "output_file": "m02-attempt01.png",
+        "output_bytes": 1114513,
+        "output_sha256": "e709617d39a1531e2963d3938fc20020f4d650dae86a654d49aa5ea8943842bc",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "status": "selected_for_local_review",
+        "tool_output_basename": "exec-1acfdb23-c072-4161-b90a-45213c2f0ac8.png",
+        "delivered_output": "raw/qiguang-c03-cycle-r02-m02-palm-bridge.png"
+      },
+      {
+        "id": "M01",
+        "attempt": 3,
+        "tool": "image_gen.imagegen",
+        "transparent_background": true,
+        "input_files": [
+          "m01-attempt02.png"
+        ],
+        "output_file": "m01-attempt03.png",
+        "output_bytes": 1123074,
+        "output_sha256": "52830c8c1d9c87c13f3aa6a2a27c146ee238c3f3f4af00eb9f8dc9d4e33efb6a",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "status": "rejected: fingers curl too far and read as loose fists",
+        "tool_output_basename": "exec-05562360-9bce-40df-8794-d604e230d704.png",
+        "delivered_output": "discarded/m01-attempt03.png"
+      },
+      {
+        "id": "M01",
+        "attempt": 4,
+        "tool": "image_gen.imagegen",
+        "transparent_background": true,
+        "input_files": [
+          "qiguang-c03-book-r01-b05-release.png"
+        ],
+        "output_file": "m01-attempt04.png",
+        "output_bytes": 1105447,
+        "output_sha256": "2158d26a0779aecb4021b768f7330d29f86ad47baf7c994e0b53903406d1bf9a",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "status": "selected_for_local_review",
+        "tool_output_basename": "exec-48225823-64fb-4a44-9e75-6815a47cbbbf.png",
+        "delivered_output": "raw/qiguang-c03-cycle-r02-m01-half-return.png"
       }
     ]
   },
@@ -318,17 +777,328 @@
       "record": "verify-attempt-01.json",
       "cause": "Counted base browser scenario registrations with the wrong test() pattern; corrected without changing app code."
     },
-    "final_clean_head_acceptance": false
+    "final_clean_head_acceptance": false,
+    "published_head_supported_checks": {
+      "tested_head": "83f4710917fbf87a2cfa4ef20fa521526b04b7e0",
+      "head_after": "83f4710917fbf87a2cfa4ef20fa521526b04b7e0",
+      "clean_before": true,
+      "clean_after": true,
+      "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+      "python": "3.12.14",
+      "node": "v24.22.3",
+      "synthetic_exit": 0,
+      "synthetic_python_tests": 86,
+      "synthetic_node_tests": 6,
+      "art_preview_node_tests": {
+        "tests": 20,
+        "pass": 20,
+        "fail": 0
+      },
+      "synthetic_summary_sha256": "ad1cb8c31dafc4c3dcbd82d4935480a182d285be6cbf502db369e9b11671604b",
+      "receipt": {
+        "file": "r02-final-checks/cloud-final-checks.json",
+        "bytes": 2259,
+        "sha256": "b087a22c0f4c9eea621fe2247f2f7dc624aa95613d6aeb94c40993b96902cce5"
+      },
+      "scope": "2026-11-26 published preparation head; not the future final macOS four-group gate"
+    },
+    "source_files_capture_commit": "83f4710917fbf87a2cfa4ef20fa521526b04b7e0",
+    "source_files_scope": "Six source hashes belong to the preparation capture/working-tree receipt preserved in commit83f4710. README is updated in the 2026-11-27 docs continuation and is not asserted byte-identical.",
+    "runtime_sources_unchanged": {
+      "baseline_commit": "83f4710917fbf87a2cfa4ef20fa521526b04b7e0",
+      "count": 5,
+      "files": [
+        {
+          "path": "spikes/avatar/art-preview/pose-preview-core.js",
+          "bytes": 16731,
+          "sha256": "365627ec638feba581b106e1270267c54d4376e96182a2cdec1d96d7f0ee0268",
+          "matches_preparation_commit": true
+        },
+        {
+          "path": "spikes/avatar/art-preview/pose-preview.js",
+          "bytes": 18515,
+          "sha256": "545e2c17f6784bf9c25d7457ea62d5441f9f882646c96075b0b190d0a5f38075",
+          "matches_preparation_commit": true
+        },
+        {
+          "path": "spikes/avatar/art-preview/pose-preview.html",
+          "bytes": 6783,
+          "sha256": "f2b0c74b33f6e323b5d991ffde88b84add61119c60201ebdfb97ac01173adc23",
+          "matches_preparation_commit": true
+        },
+        {
+          "path": "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+          "bytes": 20295,
+          "sha256": "b9126975341d6e5bd0cbaa56bc070f29b2d3cd4891bc34cfabead2c9151230ec",
+          "matches_preparation_commit": true
+        },
+        {
+          "path": "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs",
+          "bytes": 53567,
+          "sha256": "4bc517e9cf576fc11ccd9a797685a3b3d75245b3bd843a1cc488158a570c5ed8",
+          "matches_preparation_commit": true
+        }
+      ],
+      "README_included": false,
+      "executed_tests_inferred": false
+    }
   },
   "offline_art": {
-    "status": "pending_sources",
-    "proofs": 0,
-    "pdfs": 0,
-    "videos": 0,
-    "new_art_reviewed": 0
+    "status": "static_passed_for_local_review",
+    "proofs": 12,
+    "character_presentations": 36,
+    "seams": 2,
+    "stage_sizes_px": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "backgrounds": [
+      "light",
+      "dark",
+      "gray"
+    ],
+    "pdfs": 2,
+    "pdf_pages_rendered_and_viewed": 4,
+    "videos": 8,
+    "new_art_reviewed": 2,
+    "raw_images_verified": 6,
+    "proof_review_count_not_doubled_by_multiple_reviewers": true,
+    "raw_checks": [
+      {
+        "id": "P00",
+        "file": "raw/qiguang-c03-keyposes-r01-p00-idle-e02.png",
+        "bytes": 1081243,
+        "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "rgba_sha256": "f7cd7ebf5df445e6f297c97257a457e9714c70483d83938b2c716133c4679cee",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "complete_decode_verified": true,
+        "expected_source_bytes_matched": true,
+        "bytes_unchanged_after_read": true,
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "fully_transparent_pixel_count": 976229,
+        "fully_opaque_pixel_count": 1375
+      },
+      {
+        "id": "B05",
+        "file": "raw/qiguang-c03-book-r01-b05-release.png",
+        "bytes": 1113636,
+        "sha256": "6e9ffa449b80e6059d12d17d01396496e261668a476d3f4be6e091f6c9629a34",
+        "rgba_sha256": "722789108db322c75829b4be78112b00da0896feea3de6d8e5d7bd852c0ab321",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "complete_decode_verified": true,
+        "expected_source_bytes_matched": true,
+        "bytes_unchanged_after_read": true,
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "fully_transparent_pixel_count": 967412,
+        "fully_opaque_pixel_count": 1601
+      },
+      {
+        "id": "U06",
+        "file": "raw/qiguang-c03-boundary-r01-u06-near-palms.png",
+        "bytes": 1101877,
+        "sha256": "555683277a4332473253396506124fcb8e880fd2d6a5fd3dbaa7285d0b694067",
+        "rgba_sha256": "37ab4f20e2adfd362c02c16d879bd3427c67a2b4b985682ba36b6cfd502a8dfb",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "complete_decode_verified": true,
+        "expected_source_bytes_matched": true,
+        "bytes_unchanged_after_read": true,
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "fully_transparent_pixel_count": 970943,
+        "fully_opaque_pixel_count": 1902
+      },
+      {
+        "id": "T01",
+        "file": "raw/qiguang-c03-contact-r01-t01-approach-gap.png",
+        "bytes": 1121455,
+        "sha256": "834830ef2527398406dff206f611305735c02b772cd7fc0ff14791083a5a083c",
+        "rgba_sha256": "31938f84c5a478db013c2da4ab0955d5d848c7fe724e926abb274ef2533430c3",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "complete_decode_verified": true,
+        "expected_source_bytes_matched": true,
+        "bytes_unchanged_after_read": true,
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "fully_transparent_pixel_count": 974830,
+        "fully_opaque_pixel_count": 1259
+      },
+      {
+        "id": "M01",
+        "file": "raw/qiguang-c03-cycle-r02-m01-half-return.png",
+        "bytes": 1105447,
+        "sha256": "2158d26a0779aecb4021b768f7330d29f86ad47baf7c994e0b53903406d1bf9a",
+        "rgba_sha256": "7a7e5e9e071c3df0b45ae5d9564b6178860783d03578ecc82ee17c73d119e3c4",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "complete_decode_verified": true,
+        "expected_source_bytes_matched": true,
+        "bytes_unchanged_after_read": true,
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "fully_transparent_pixel_count": 968790,
+        "fully_opaque_pixel_count": 1525
+      },
+      {
+        "id": "M02",
+        "file": "raw/qiguang-c03-cycle-r02-m02-palm-bridge.png",
+        "bytes": 1114513,
+        "sha256": "e709617d39a1531e2963d3938fc20020f4d650dae86a654d49aa5ea8943842bc",
+        "rgba_sha256": "d76c16240adea50d15f3a63816a0f3dc33981d2d10631f9b017ee513d938e417",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "complete_decode_verified": true,
+        "expected_source_bytes_matched": true,
+        "bytes_unchanged_after_read": true,
+        "alpha_extrema": [
+          0,
+          255
+        ],
+        "fully_transparent_pixel_count": 969091,
+        "fully_opaque_pixel_count": 1676
+      }
+    ],
+    "static_review": {
+      "file": "r02-intake-20261127/final-offline-review.json",
+      "bytes": 14036,
+      "sha256": "a30a20e95b32b8e5fca382a4b53de25eb0dd3e8cb2f93dc6b6035e38293fd0fb"
+    },
+    "static_review_notes": {
+      "file": "r02-intake-20261127/final-offline-review.md",
+      "bytes": 3825,
+      "sha256": "57dd79ae12202591e601c8016f9052a7287992963c575ddb5b0bfdd0faaa27b9"
+    },
+    "source_manifest": {
+      "file": "qiguang-book-cycle-c03-r02-incremental-2026-11-27/offline-proof/manifest.json",
+      "bytes": 27989,
+      "sha256": "f18a4a83666e06a81cdf2b99a1af6e7dceb01dc76f8bef925d8e613486cd4be1"
+    },
+    "pdf_manifest": {
+      "file": "qiguang-book-cycle-c03-r02-incremental-2026-11-27/offline-proof/pdf-manifest.json",
+      "bytes": 982,
+      "sha256": "b8578f5bccee8f9cf324a5d87cfc7f58b0d20be0337df3e6a9cd702a2c75d668"
+    },
+    "delivery_qa": {
+      "file": "qiguang-book-cycle-c03-r02-incremental-2026-11-27/offline-proof/delivery-qa.json",
+      "bytes": 6182,
+      "sha256": "76a6fcb6fd4cc26c48cfdf2a615e834aec462fb4080e5fa97e3afdd378630fc8"
+    },
+    "pdf_files": [
+      {
+        "file": "pdf/qiguang-c03-r02-seams-1x.pdf",
+        "bytes": 1267859,
+        "sha256": "9fb393c305fcbc960f60edca6ca90143290b15df45d8c32f7aacbadca7bb0133",
+        "pages": 2,
+        "pagePixelsAt96dpi": [
+          702,
+          1240
+        ],
+        "pagePoints": [
+          526.5,
+          930.0
+        ],
+        "panelPixelsAt96dpi": [
+          186,
+          248
+        ]
+      },
+      {
+        "file": "pdf/qiguang-c03-r02-seams-2x.pdf",
+        "bytes": 4160087,
+        "sha256": "c648b9002aead3470e83dcc029e87b3c3bc69fae3cde460df1a8155e49cb14d1",
+        "pages": 2,
+        "pagePixelsAt96dpi": [
+          1260,
+          1984
+        ],
+        "pagePoints": [
+          945.0,
+          1488.0
+        ],
+        "panelPixelsAt96dpi": [
+          372,
+          496
+        ]
+      }
+    ],
+    "video_checks": {
+      "complete_decodes": 8,
+      "sample_frames_actually_viewed": 8,
+      "sample_seconds": 0.74,
+      "whole_movie_normal_speed_observation": false,
+      "actual_browser_playback": false,
+      "fps": 50,
+      "seam_configurations_ms": {
+        "J12": 540,
+        "J03": 420
+      },
+      "lead_and_tail_ms": [
+        600,
+        600
+      ],
+      "encoded_total_ms": {
+        "J12": 1740,
+        "J03": 1620
+      },
+      "crossfade": false,
+      "interpolation": false,
+      "runtime_clock_acceptance": false
+    },
+    "conclusion": "Both selected images may enter local actual-browser comparison; no blocking static revision. New original-art browser pairs remain zero.",
+    "manifest_status_notes": "Artifact-generation manifests keep their initial pending visual flags; actual completed visual/layout checks are recorded in separate static review and delivery QA.",
+    "delivery_status_record": {
+      "file": "qiguang-book-cycle-c03-r02-incremental-2026-11-27/DELIVERY-STATUS.json",
+      "bytes": 1806,
+      "sha256": "bf88e9133773d2e034365dd297a1ed164ff528bda516f99aa8706fb153929848"
+    }
   },
   "local_art": {
-    "status": "pending_sources",
+    "status": "pending",
     "png_ui_pairs": 0,
     "real_playback_runs": 0
   },
@@ -346,14 +1116,52 @@
   },
   "publication": {
     "issue_status": "open",
-    "delivery_mode": "draft_preparation",
+    "delivery_mode": "draft_art_increment",
     "art_completion_required_before_merge": true
   },
-  "next_action": "Receive original B05/U06/T01 PNG attachments with exact accepted bytes, then inspect and produce M01/M02.",
+  "next_action": "Verify the six-image incremental ZIP and merge M01/M02 with accepted local R01 raw files, then perform actual-browser R01/R02 comparisons and final clean-head four groups.",
   "not_covered": [
     "physical_2x_display",
     "iphone_device",
     "qiguang_native_resource_integration",
     "new_30_minute_residency"
-  ]
+  ],
+  "updated_at": "2026-11-27",
+  "pr": 93,
+  "delivery": {
+    "kind": "six-image-incremental",
+    "name": "qiguang-book-cycle-c03-r02-incremental-2026-11-27",
+    "raw_images": 6,
+    "retained_endpoints": 4,
+    "new_selected_images": 2,
+    "local_R01_input_count": 26,
+    "combined_directory_count": 28,
+    "full_cycle_required_count": 27,
+    "archive_status": "verified",
+    "archive": {
+      "archive": "qiguang-book-cycle-c03-r02-incremental-2026-11-27.zip",
+      "bytes": 24981097,
+      "sha256": "2345f1a35ce800e4a0ba67a43d15f0e68d37fcdd1b4906d19f6999a5ea9d0868",
+      "crc": "passed",
+      "fileCountIncludingManifest": 68,
+      "verifiedFilesExcludingManifest": 67,
+      "manifestBytes": 11662,
+      "manifestSha256": "b308ee430188a56d8ccdb978ea32c0260dbde567c9b5f6f7e25b373a165214c5",
+      "verification_record": {
+        "file": "qiguang-book-cycle-c03-r02-incremental-2026-11-27.zip.verification.json",
+        "bytes": 383,
+        "sha256": "47b62cd0d43d4d5edd620e7bfd6595fc4111c9a5af9f30ea41a0560545fcbd5d"
+      }
+    },
+    "status_record": {
+      "file": "qiguang-book-cycle-c03-r02-incremental-2026-11-27/DELIVERY-STATUS.json",
+      "bytes": 1806,
+      "sha256": "bf88e9133773d2e034365dd297a1ed164ff528bda516f99aa8706fb153929848"
+    },
+    "manifest": {
+      "file": "FILE-MANIFEST.json",
+      "bytes": 11662,
+      "sha256": "b308ee430188a56d8ccdb978ea32c0260dbde567c9b5f6f7e25b373a165214c5"
+    }
+  }
 }
