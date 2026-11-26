@@ -437,7 +437,9 @@ static NSString *failure(NSString *code) {
                 [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" :
                 (@{@"authentication":@"回复失败 · 鉴权失败", @"model_unavailable":@"回复失败 · 模型不可用",
                    @"rate_limit":@"回复失败 · 服务限流", @"timeout":@"回复失败 · 超时",
-                   @"disconnected":@"回复失败 · 断连", @"connection_failed":@"回复失败 · 连接失败"}[content ?: @""] ?: @"回复失败 · 原因未知")];
+                   @"disconnected":@"回复失败 · 断连", @"connection_failed":@"回复失败 · 连接失败",
+                   @"quota":@"回复失败 · 额度不足", @"server_error":@"回复失败 · 服务错误",
+                   @"unknown_service_error":@"回复失败 · 原因未知"}[content ?: @""] ?: @"回复失败")];
     }
     _seq = r[@"seq"];
     NSDictionary *current = [r[@"current"] isKindOfClass:NSDictionary.class] ? r[@"current"] : nil;

@@ -154,6 +154,9 @@ def run(opts):
                     reopened.quit()
             if endpoint:
                 shutil.copytree(route.runtime_root(core) / "witness", out / "witness")
+        if endpoint:
+            # Copy only after orderly shutdown has closed the SQLite writer.
+            shutil.copyfile(core / "core.sqlite", out / "core.sqlite")
         for key in ("host_pid", "core_pid", "dsh_pid"):
             asyncio.run(gone(status[key]))
     if opts.residency:

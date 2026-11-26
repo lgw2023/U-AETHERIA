@@ -379,6 +379,8 @@ class Core:
         if not self.backend or self.active != op or row["turn_state"] != "running" or row["turn"] is None:
             return False
         accepted = await self.backend.cancel(self.target(row))
+        if accepted and self.live and self.active != op:
+            return self.store.get(op)["turn_state"] == "cancelled"
         if accepted:
             self.store.cancellation_requested(op)
             if self.live:
