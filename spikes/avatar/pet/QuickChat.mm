@@ -40,6 +40,9 @@ static NSString *failure(NSString *code) {
     NSString *_operation, *_epoch, *_turnState, *_sendID, *_sendText;
     NSNumber *_seq, *_offset;
     NSUInteger _revision;
+#ifdef PET_INSTRUMENTATION
+    BOOL _traceStream, _pauseStream;
+#endif
     BOOL _busy, _polling, _online;
 }
 
@@ -382,6 +385,9 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)refresh {
+#ifdef PET_INSTRUMENTATION
+    if (_pauseStream) return;
+#endif
     if (!_window.visible || !_scope.count || _busy || _polling) return;
     _polling = YES;
     NSUInteger revision = _revision;
@@ -469,6 +475,9 @@ static NSString *failure(NSString *code) {
                                withString:[@"回复　" stringByAppendingString:_delta]];
     [storage endEditing];
 #ifdef PET_INSTRUMENTATION
+    if (_traceStream && _window.visible && op && _delta.length)
+        evidence(@{@"kind":@"chat_prefix_probe", @"operation":op, @"cursor":_offset,
+                   @"visible_text":[storage.string substringFromIndex:_committedLength + [@"回复　" length]]});
     if (_window.visible && op && _delta.length && [stream[@"deltas"] count])
         evidence(@{@"kind":@"chat_stream_rendered", @"operation":op, @"cursor":_offset,
                    @"utf16_length":@(_delta.length)});
@@ -526,7 +535,10 @@ static NSString *failure(NSString *code) {
         evidence(@{@"kind":@"chat_probe", @"action":action, @"memory":[_memory probe:command]});
         return;
     }
-    if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
+    if ([action isEqual:@"traceStream"]) _traceStream = YES;
+    else if ([action isEqual:@"pauseStream"]) _pauseStream = YES;
+    else if ([action isEqual:@"resumeStream"]) _pauseStream = NO;
+    else if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
         NSPopUpButton *popup = [action isEqual:@"character"] ? _characters : _conversations;
         [popup selectItemWithTitle:command[@"title"]];
         if (popup.action) [NSApp sendAction:popup.action to:popup.target from:popup];
