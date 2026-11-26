@@ -334,7 +334,8 @@ class CognitiveContextOrchestrator:
 
         checked = self.check(scope, manifest, recipient, include_history=False)
         blocked = any(i.block in ("policy", "identity", "conversation") and i.hard for i in checked.issues)
-        blocked |= "local_cognitive_preview" not in manifest.get("authorized_purposes", ())
+        allowed_purposes = manifest.get("authorized_purposes", ())
+        blocked = blocked or not {"conversation", "local_cognitive_preview"}.issubset(allowed_purposes)
         refs = manifest["included_refs"].get("memory", ())
         items = []
         for ref in refs:
@@ -350,12 +351,18 @@ class CognitiveContextOrchestrator:
                 elif reasons <= {"memory_corrected", "memory_superseded"}:
                     entry["status"] = "updated"
                 continue
-            item = self.store.memory_projection.approved(scope[:2], manifest["permission_version"],
-                                                         ref["subject_actor_id"], memory, version)
+            try:
+                item = self.store.memory_projection.approved(scope[:2], manifest["permission_version"],
+                                                             ref["subject_actor_id"], memory, version)
+            except Rejected:
+                # Expiration can cross the boundary between validation and reading.
+                continue
             evidence = self.store.memory.evidence(scope[:2], memory=memory, version=version, limit=9)
-            sources = [{"conversation": self.store.conversations.get(scope._replace(
-                            conversation_id=r["conversation_id"]))["number"], "message": r["history_seq"]}
-                       for r in evidence[:8]]
+            sources = []
+            for source in evidence[:8]:
+                source_scope = scope._replace(conversation_id=source["conversation_id"])
+                number = self.store.conversations.get(source_scope)["number"]
+                sources.append({"conversation": number, "message": source["history_seq"]})
             entry.update(status="current", content=item["content"], type=item["memory_type"],
                          sources=sources, more_sources=len(evidence)>8)
         return {"bound": True, "turn_mode": "cognitive_preview", "items": items,

@@ -147,6 +147,12 @@ class CognitiveTests(unittest.TestCase):
             self.assertEqual(changed["items"], [{"memory_id": memory, "version": 1, "status": "unavailable"}])
         finally:
             self.store.db.execute("PRAGMA query_only=OFF")
+        restricted = dict(snap.manifest, authorized_purposes=["conversation"])
+        self.store.record_context("restricted-purpose", dict(snap.metadata, cognitive_manifest=restricted), scope)
+        self.store.submit("another-question", "工作日？", scope=scope)
+        self.store.claim("restricted-purpose")
+        denied = self.cognitive.turn_memory(scope, "another-question", self.recipient)
+        self.assertEqual(denied["items"], [{"memory_id": memory, "version": 1, "status": "unavailable"}])
         self.store.memory.review(scope.character_id, memory, self.key(), {
             "action": "correct", "expected_version": 1, "content": "工作日：周二",
         })

@@ -115,6 +115,15 @@ class QuickChatTests(unittest.TestCase):
             release.set()
             self.assertEqual(read.result(), {"error": "stale_binding"})
 
+    def test_older_host_keeps_chat_available_with_unreported_preview_mode(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        status = dict(self.active, number=1, current=None, history_seq=0)
+        with patch("quick_chat.request", AsyncMock(return_value=status)):
+            result = chat.call("chat_snapshot", self.scope)
+        self.assertIsNone(result["context_mode"])
+        self.assertEqual(result["rows"], [])
+
     def test_history_watermark_and_delta_cursor_are_scoped(self):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope

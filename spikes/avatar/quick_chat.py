@@ -8,7 +8,7 @@ from aetheria_m0.__main__ import request
 from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
-# Only the controls exposed by the native memory window cross this bridge.
+# Only the on-demand memory controls cross this independent bridge.
 MEMORY_FIELDS = {
     "turn_memory_context": ("operation", "turn_id"),
     "memory_candidates": ("after", "limit"),
@@ -114,7 +114,7 @@ class QuickChat:
                                    generation=item.get("epoch") if same else None)
         return {"binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
-                "stream": stream, "number": status["number"], "context_mode": status["context_mode"]}
+                "stream": stream, "number": status["number"], "context_mode": status.get("context_mode")}
 
     async def memory(self, method, item):
         scope = self.scope
