@@ -1,0 +1,1803 @@
+{
+  "record_type": "qiguang_turnaround_halfbody_art_review",
+  "runtime_manifest": false,
+  "date": "2026-11-26",
+  "issue": "https://github.com/lgw2023/U-AETHERIA/issues/73",
+  "start_main": "812587f61b607251bb82bf61053dffee4e28cf92",
+  "art_revision": "C03 turnaround and matching halfbody R01 first delivery",
+  "status": {
+    "front_c03": "preserved_byte_for_byte",
+    "side_s04_and_back_b02": "selected_static_candidates",
+    "e02_halfbody": "exported_pixel_identical_source_region_offline_composition_confirmed",
+    "offline_visual_review": "complete_no_blocking_rework",
+    "complete_eight_halfbody": "pending_local_accepted_r01_sources",
+    "actual_browser_review": "pending_local",
+    "final_clean_head_four_suites": "pending_local",
+    "cloud_executable_checks": "recorded_in_pr_against_exact_tested_head",
+    "native_integration": "not_in_scope",
+    "physical_display_and_iphone": "not_verified"
+  },
+  "accepted_previous_stages": {
+    "master_issue_61": "completed",
+    "expressions_issue_69": "completed",
+    "pr_71_tested_head": "0590b622a4ea74e2912f578021c43f50e0190e08",
+    "pr_71_merge": "812587f61b607251bb82bf61053dffee4e28cf92",
+    "original_r01_zip_sha256": "959494ab0992db7377812b8ddb4e304eb1d15b98a2738bdc21aff5fbd50628ad"
+  },
+  "file_audit": {
+    "record_type": "qiguang_turnaround_file_audit",
+    "runtime_manifest": false,
+    "date": "2026-11-26",
+    "source_main": "812587f61b607251bb82bf61053dffee4e28cf92",
+    "bbox_right_bottom_exclusive": true,
+    "method": "read-only complete PNG RGBA decode; source files are not edited",
+    "files": [
+      {
+        "file": "raw/qiguang-c03-r01-back.png",
+        "bytes": 905484,
+        "sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "size_px": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "rgba_sha256": "c0ed6e180c0a22d4bae523fc066544940eebf9e0ba5b171be47d287b1d2f826b",
+        "alpha_counts": {
+          "transparent": 1033124,
+          "partial": 537998,
+          "opaque": 1406
+        },
+        "alpha_ge_128_bbox_xyxy": [
+          181,
+          78,
+          904,
+          1318
+        ],
+        "boot_base_band_y": [
+          1295,
+          1340
+        ],
+        "boot_base_band_bbox_xyxy": [
+          418,
+          1295,
+          668,
+          1318
+        ],
+        "boot_base_band_x_midpoint": 543.0,
+        "head_zone_y": [
+          0,
+          900
+        ],
+        "head_zone_bbox_xyxy": [
+          181,
+          78,
+          904,
+          900
+        ]
+      },
+      {
+        "file": "raw/qiguang-c03-r01-front-e02.png",
+        "bytes": 1081243,
+        "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "size_px": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "rgba_sha256": "f7cd7ebf5df445e6f297c97257a457e9714c70483d83938b2c716133c4679cee",
+        "alpha_counts": {
+          "transparent": 976229,
+          "partial": 594924,
+          "opaque": 1375
+        },
+        "alpha_ge_128_bbox_xyxy": [
+          144,
+          83,
+          943,
+          1323
+        ],
+        "boot_base_band_y": [
+          1295,
+          1340
+        ],
+        "boot_base_band_bbox_xyxy": [
+          432,
+          1295,
+          673,
+          1323
+        ],
+        "boot_base_band_x_midpoint": 552.5,
+        "head_zone_y": [
+          0,
+          900
+        ],
+        "head_zone_bbox_xyxy": [
+          144,
+          83,
+          943,
+          900
+        ]
+      },
+      {
+        "file": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "bytes": 854674,
+        "sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "size_px": [
+          1086,
+          1024
+        ],
+        "mode": "RGBA",
+        "rgba_sha256": "2ef080395b0b5a39354c48ec652c6ab4325b2a9bcd2960dfa190ad3f77990929",
+        "alpha_counts": {
+          "transparent": 614449,
+          "partial": 496703,
+          "opaque": 912
+        },
+        "alpha_ge_128_bbox_xyxy": [
+          144,
+          83,
+          943,
+          1024
+        ]
+      },
+      {
+        "file": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "bytes": 801211,
+        "sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "size_px": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "rgba_sha256": "1fc9e9f994473520e2be96e6f7e967164da4014d9c228c1cec4a574008c04443",
+        "alpha_counts": {
+          "transparent": 1142211,
+          "partial": 429053,
+          "opaque": 1264
+        },
+        "alpha_ge_128_bbox_xyxy": [
+          254,
+          82,
+          913,
+          1323
+        ],
+        "boot_base_band_y": [
+          1295,
+          1340
+        ],
+        "boot_base_band_bbox_xyxy": [
+          402,
+          1295,
+          557,
+          1323
+        ],
+        "boot_base_band_x_midpoint": 479.5,
+        "head_zone_y": [
+          0,
+          900
+        ],
+        "head_zone_bbox_xyxy": [
+          254,
+          82,
+          913,
+          900
+        ]
+      }
+    ],
+    "reference_upload_copies": [
+      {
+        "file": "references/qiguang-ref01-upload-copy.png",
+        "kind": "previously_registered_upload_copy_not_release_original",
+        "bytes": 3269543,
+        "sha256": "17b4b768222bb58663c203e13391038739cd609f0cd652c2dd81e6063825002e",
+        "role": "primary short-haired back/side construction"
+      },
+      {
+        "file": "references/qiguang-ref02-upload-copy.png",
+        "kind": "previously_registered_upload_copy_not_release_original",
+        "bytes": 3415605,
+        "sha256": "bd0389b9071c14aeb6370b1afb7d81295fe7b3aaacaac965094840ab17e2eaaf",
+        "role": "supporting face/ornament/color; long-hair variant excluded"
+      }
+    ],
+    "unselected_drafts": [
+      {
+        "file": "drafts/qiguang-c03-back-b01.png",
+        "bytes": 924253,
+        "sha256": "2354d8e18413c62d07ee62f964275840d6c96c859043f7084891430c2a751da8",
+        "size_px": [
+          1086,
+          1448
+        ],
+        "selected": false
+      },
+      {
+        "file": "drafts/qiguang-c03-left-profile-s01.png",
+        "bytes": 726556,
+        "sha256": "1998bd531bf48667d46942e6dcc786c4c4f74efe1b589bd1936891aaf4401272",
+        "size_px": [
+          1086,
+          1448
+        ],
+        "selected": false
+      },
+      {
+        "file": "drafts/qiguang-c03-left-profile-s02.png",
+        "bytes": 867482,
+        "sha256": "e0beb6e958324b644ff55aeccf0b17fcf7861368e7f832940bc5a833a9c925fd",
+        "size_px": [
+          1055,
+          1491
+        ],
+        "selected": false
+      },
+      {
+        "file": "drafts/qiguang-c03-left-profile-s03.png",
+        "bytes": 823926,
+        "sha256": "82cf1de2819aa63e532e03622c628ade63c2d987932fe4dc5ed8ea08c8f318f9",
+        "size_px": [
+          1055,
+          1491
+        ],
+        "selected": false
+      }
+    ]
+  },
+  "generation": {
+    "tool": "built-in imagegen",
+    "transparent_background": true,
+    "call_count": 6,
+    "front_generated": false,
+    "halfbody_generated_by_model": false,
+    "selected_side": "S04",
+    "selected_back": "B02",
+    "input_chain": {
+      "S01": [
+        "C03",
+        "REF-01 upload copy"
+      ],
+      "S02": [
+        "S01",
+        "C03"
+      ],
+      "S03": [
+        "S01"
+      ],
+      "S04": [
+        "C03"
+      ],
+      "B01": [
+        "C03",
+        "REF-01 upload copy"
+      ],
+      "B02": [
+        "B01"
+      ]
+    },
+    "unselected_reasons": {
+      "S01": "chin/shoulder/waist too high; long leg segment",
+      "S02": "overcorrected proportions and 1055x1491 canvas",
+      "S03": "1055x1491 canvas and vertical proportions still mismatched",
+      "B01": "large center diamond and boot baseline too low"
+    },
+    "prompt_files": [
+      {
+        "file": "prompts/back-b01.txt",
+        "bytes": 2918,
+        "sha256": "b49ab8e0ca2afcecffad4f2e1623ced49547dfa05b111fff3507256a865a43ca"
+      },
+      {
+        "file": "prompts/back-b02-selected.txt",
+        "bytes": 1403,
+        "sha256": "3f9d38dc71fc02bc3df394ddd6011f8d52b5c56a0fdd9b3810ad6c834d6f349f"
+      },
+      {
+        "file": "prompts/side-s01.txt",
+        "bytes": 2614,
+        "sha256": "823363b7e93b368eb6c35fdc76e661a824781d929974868def007d07e6a45a34"
+      },
+      {
+        "file": "prompts/side-s02.txt",
+        "bytes": 1897,
+        "sha256": "0c30bd372a369822ec925afd1df3f7fe24bd94cc7bd9261fcf2e0bffd8ec6b93"
+      },
+      {
+        "file": "prompts/side-s03.txt",
+        "bytes": 1629,
+        "sha256": "6672367f054dcf29881992cb574bbbc4d98478f26dc0a69e2ed51f93006ecdcc"
+      },
+      {
+        "file": "prompts/side-s04-selected.txt",
+        "bytes": 1752,
+        "sha256": "e03a8e305420d4d11ea2b8d8a443f0e407363df66124e478703127dacc6ac932"
+      }
+    ]
+  },
+  "reference_vs_inference": {
+    "visible_reference": "REF-01 short bob, white cowl fold, navy V shoulder band, white coat hem, small blue/gold center diamond",
+    "inferred_for_turnaround": [
+      "hidden head and torso depth",
+      "rear seam construction",
+      "small rear gold motifs",
+      "amount of accessory occlusion"
+    ],
+    "side_orientation": "faces screen left, anatomical left side near viewer",
+    "star_anatomical_side": "left",
+    "thigh_strap_anatomical_side": "right"
+  },
+  "halfbody_derivation": {
+    "record_type": "qiguang_fixed_window_halfbody_derivation",
+    "runtime_manifest": false,
+    "mode": "partial_e02",
+    "status": "exported",
+    "visual_status": "pending",
+    "crop_rect_px": {
+      "x": 0,
+      "y": 0,
+      "width": 1086,
+      "height": 1024
+    },
+    "crop_coordinates": "zero-based x/y/width/height; right and bottom exclusive",
+    "crop_acceptance": "not asserted by this technical export",
+    "resampled": false,
+    "repainted": false,
+    "alpha_tightened": false,
+    "expression_count": 1,
+    "missing_expression_ids": [
+      "E01",
+      "E03",
+      "E04",
+      "E05",
+      "E06",
+      "E07",
+      "E08"
+    ],
+    "missing_definition": "Expressions not exported in this delivery mode; not a claim about other files present in source-dir.",
+    "source_report": {
+      "file": "docs/quality/qiguang-expressions-c03-r01-2026-11-25.json",
+      "sha256": "58e5d0deac46a9476326f42dfd014117e42ddf9ade093d894678b0846238bca7",
+      "size_bytes": 146675,
+      "source_commit": "812587f61b607251bb82bf61053dffee4e28cf92",
+      "report_dirty": false
+    },
+    "sources_unmodified": true,
+    "outputs": [
+      {
+        "id": "E02",
+        "expression": "calm",
+        "name_cn": "平静",
+        "source": {
+          "file": "qiguang-c03-r01-e02-raw.png",
+          "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "size_bytes": 1081243,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1448
+          },
+          "rgba_sha256": "f7cd7ebf5df445e6f297c97257a457e9714c70483d83938b2c716133c4679cee",
+          "sha256_after": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "unmodified": true
+        },
+        "crop_rect_px": {
+          "x": 0,
+          "y": 0,
+          "width": 1086,
+          "height": 1024
+        },
+        "source_region_rgba_sha256": "2ef080395b0b5a39354c48ec652c6ab4325b2a9bcd2960dfa190ad3f77990929",
+        "output": {
+          "file": "qiguang-c03-r01-halfbody-e02.png",
+          "sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+          "size_bytes": 854674,
+          "natural_size_px": {
+            "width": 1086,
+            "height": 1024
+          },
+          "rgba_sha256": "2ef080395b0b5a39354c48ec652c6ab4325b2a9bcd2960dfa190ad3f77990929"
+        },
+        "output_matches_source_region": true
+      }
+    ],
+    "sheet": null,
+    "tool": {
+      "file": "derive-halfbody.cjs",
+      "sha256": "c98d4ea1479a19006d96ef3eb8e337b759b4efb3aa811a6e5daeb532b1687274",
+      "node": "v24.22.3",
+      "pngjs": "7.0.0"
+    },
+    "note": "Fixed-window RGBA copying and lossless encoding only. Partial E02 mode never creates substitutes or a sheet. No artwork or browser acceptance is asserted."
+  },
+  "halfbody_offline_composition": {
+    "crop_xywh": [
+      0,
+      0,
+      1086,
+      1024
+    ],
+    "state": "E02 offline composition confirmed; proceed to full-eight local verification",
+    "keeps": [
+      "full ahoge",
+      "star accessory",
+      "face",
+      "shoulders",
+      "chest ornament",
+      "complete belt"
+    ],
+    "bottom_edge": "below belt",
+    "output_size_px": [
+      1086,
+      1024
+    ],
+    "complete_sheet_expected_size_px": [
+      4344,
+      2048
+    ],
+    "fullbody_to_halfbody_presentation_change": true,
+    "contain_stage_size_px": [
+      186,
+      248
+    ],
+    "halfbody_display_height_px": 175.38121546961327,
+    "vertical_centering_offset_px": 36.30939226519337
+  },
+  "offline_proof": {
+    "record_type": "offline_static_art_proof",
+    "runtime_manifest": false,
+    "browser_capture": false,
+    "native_acceptance": false,
+    "date": "2026-11-26",
+    "source_unmodified": true,
+    "renderer": "MuPDF 1.26.6",
+    "python": "3.12.14",
+    "dpi": 96,
+    "script_sha256": "7a8d2922a4e0c963b988f5c4b044da260dcc95ae596712a4ca865aaf0b942d9c",
+    "documents": [
+      {
+        "file": "qiguang-c03-turnaround-halfbody-proof-1x.pdf",
+        "pages": 6,
+        "sha256": "816dad526b9eaf07fc20c08d121341a670731995010a2959b83bcf4204129e0a",
+        "bytes": 5284909
+      },
+      {
+        "file": "qiguang-c03-turnaround-halfbody-proof-2x.pdf",
+        "pages": 6,
+        "sha256": "9ba3c9f87e3a4b5c09257c40f00da60e691ef48eb7614e371558ba3a33d26ed3",
+        "bytes": 5289379
+      }
+    ],
+    "scenes": [
+      {
+        "id": "front-1x-light",
+        "file": "front-1x-light.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "027abc8023ef9bf4967807b17a7c5354b5de8c93b2efda6340e4e31c214a9c88",
+        "bytes": 45590,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-1x-light",
+        "file": "left-profile-1x-light.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          232.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "e1cc449e990c252fd3d115488e2b9e96d4e4c8fb1d11adce00073d263aab05f1",
+        "bytes": 34442,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-1x-light",
+        "file": "back-1x-light.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          436.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "42d972a493d93283053dd11043b5cb1bb49a65c56b3f32df519fbbf90b98b65b",
+        "bytes": 37106,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-1x-light",
+        "file": "halfbody-e02-1x-light.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          640.0,
+          108.30939226519337,
+          186.0,
+          175.38121546961327
+        ],
+        "sha256": "7e6786c1e880853ec2e86b7aaf75d29915e5ef21a537ff0c72ae13123fef5373",
+        "bytes": 37572,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-1x-dark",
+        "file": "front-1x-dark.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "00dab13a59285ffcd9a6eb960831c387c29ab6109a40a5aa0351dc39e07fda96",
+        "bytes": 45438,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-1x-dark",
+        "file": "left-profile-1x-dark.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          232.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "b517ba885d155c5c804c4288ff98d3ac269f9d394617b7db9daba4ac4ddff6c1",
+        "bytes": 34283,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-1x-dark",
+        "file": "back-1x-dark.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          436.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "e8b9b087f46bb77726dfe98219b8d9146d06ded6734ebf49dd39e70c27ebfd41",
+        "bytes": 36677,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-1x-dark",
+        "file": "halfbody-e02-1x-dark.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          640.0,
+          108.30939226519337,
+          186.0,
+          175.38121546961327
+        ],
+        "sha256": "b7392f10f04f50dfc129d18d3bb9b061257d945263b0fe9b103b70aaf8282635",
+        "bytes": 37626,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-1x-gray",
+        "file": "front-1x-gray.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "b4d9c8f9376f38e66cfa24d41a11df78123844ab824faedf3f4fcce22cb518b3",
+        "bytes": 45846,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-1x-gray",
+        "file": "left-profile-1x-gray.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          232.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "b1de3ec9d88a47df72cb3fb58f126e48a486dde3e126f60033b857c58d60c877",
+        "bytes": 34844,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-1x-gray",
+        "file": "back-1x-gray.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          436.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "1250f69ef9dd754ec8dd8eccb734b4405983852b81aeaad50ba2d1d529fc992b",
+        "bytes": 37013,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-1x-gray",
+        "file": "halfbody-e02-1x-gray.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          640.0,
+          108.30939226519337,
+          186.0,
+          175.38121546961327
+        ],
+        "sha256": "20cc192e85f17bc61638e9227f12279bfbc47be52c1fe880898e1bcd170d6f38",
+        "bytes": 37885,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-1x-checker",
+        "file": "front-1x-checker.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "5cdadc35429f603546da7e20109a3d932f2ee1c60ab4695809db7faac279c944",
+        "bytes": 46013,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-1x-checker",
+        "file": "left-profile-1x-checker.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          232.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "89bf5f4df42caf5ad43e6143d918bb61e98f98b56861e9147ef49423c32aa9ab",
+        "bytes": 34885,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-1x-checker",
+        "file": "back-1x-checker.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          436.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "227aa38c55ee991368317217ddf4f3adf96171beceadfa2f9d47631ad28d70cb",
+        "bytes": 37530,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-1x-checker",
+        "file": "halfbody-e02-1x-checker.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          640.0,
+          108.30939226519337,
+          186.0,
+          175.38121546961327
+        ],
+        "sha256": "a4b446d368174d73b4e59f4b77ab4bfdb8b4abfb3212d63aad52d6152ee08940",
+        "bytes": 37989,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-1x-complex",
+        "file": "front-1x-complex.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "171937800e8f16a2e8898c69a8175842d91a5c841f647901d257fe4276407f79",
+        "bytes": 46166,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-1x-complex",
+        "file": "left-profile-1x-complex.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          232.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "dcbd44d18c8489285e74d724c6f647d978557b431da5551daf25a00d9293a233",
+        "bytes": 34909,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-1x-complex",
+        "file": "back-1x-complex.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          436.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "c319ecbddb32909bdc65ff948e0c02bdd1bdd92a584c4fc66cfd101be98c4072",
+        "bytes": 37602,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-1x-complex",
+        "file": "halfbody-e02-1x-complex.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          640.0,
+          108.30939226519337,
+          186.0,
+          175.38121546961327
+        ],
+        "sha256": "71593fb4fb7374b4147edbd3ab7e2f755f5f5aa2a8f7d943a043dd9efb3c988a",
+        "bytes": 38283,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-1x-guides",
+        "file": "front-1x-guides.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "4b69c18de1d2f1fa4dd2273af386e9bd0a862f868cfd66f89b672e0c01b5f21a",
+        "bytes": 45763,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-1x-guides",
+        "file": "left-profile-1x-guides.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          232.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "1f67216df6b930c51304c24e3aab9c156d362530b9fdf4b05830b2c5e25bae12",
+        "bytes": 34589,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-1x-guides",
+        "file": "back-1x-guides.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          436.0,
+          72.0,
+          186.0,
+          248.0
+        ],
+        "sha256": "20c700c9d77ed460d764035a2fb204161a2997f589140f04b3cb9c26697bda65",
+        "bytes": 37289,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-1x-guides",
+        "file": "halfbody-e02-1x-guides.png",
+        "size_px": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          640.0,
+          108.30939226519337,
+          186.0,
+          175.38121546961327
+        ],
+        "sha256": "be3ea0b977ada17051ade5d90044fbee1dcadb3d24848a9f4801404166df0779",
+        "bytes": 37627,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-1x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-2x-light",
+        "file": "front-2x-light.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "0cd749789f7a49a23fec2ba765ae7cd31b153aeede4333cfdd12edd9a00fa9f0",
+        "bytes": 163965,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-2x-light",
+        "file": "left-profile-2x-light.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          418.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "cde49ee7fd08b52de6e4f8637db7c32df8de131a21eb2b4ca56e33c0c005ada8",
+        "bytes": 123794,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-2x-light",
+        "file": "back-2x-light.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          808.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "b0d17edd95a7125b73c59f1561c00336e85f092993db5f8a361d5039bc8a630b",
+        "bytes": 130351,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-2x-light",
+        "file": "halfbody-e02-2x-light.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          1198.0,
+          144.61878453038673,
+          372.0,
+          350.76243093922653
+        ],
+        "sha256": "80bb311cad1cf98b06e67239db3e640d313a223e82a281e7d2b54cced7a9ede0",
+        "bytes": 135475,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-light.png",
+        "visual_note": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-2x-dark",
+        "file": "front-2x-dark.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "5a6e0bf2fb99da515abdb2ff0223441125975e9839262db8d9d5a3858b678173",
+        "bytes": 163175,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-2x-dark",
+        "file": "left-profile-2x-dark.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          418.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "cf508c56c03aeb30e0628e8146ba0c28fff40eb43e73933b2c7237ef7cafd337",
+        "bytes": 122813,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-2x-dark",
+        "file": "back-2x-dark.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          808.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "5efcbd96419f45f78058d81e492bad7989768c413f40106eb24a37e8375594ca",
+        "bytes": 128527,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-2x-dark",
+        "file": "halfbody-e02-2x-dark.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "dark",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          1198.0,
+          144.61878453038673,
+          372.0,
+          350.76243093922653
+        ],
+        "sha256": "7badf3080cd8d27e2f846dda9d309a71195177d9841ce4b3f9962f77d92b3c0e",
+        "bytes": 135045,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-dark.png",
+        "visual_note": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-2x-gray",
+        "file": "front-2x-gray.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "c11bc38a5a54dd33def8b46af54c223a9fdd516a7a5ac3dd1a2839168d57a35f",
+        "bytes": 164432,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-2x-gray",
+        "file": "left-profile-2x-gray.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          418.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "7de9b786df6e70f126586c7b86282404900963eaeda3d216c72feae4b5bd6613",
+        "bytes": 124032,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-2x-gray",
+        "file": "back-2x-gray.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          808.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "a22845ed889d9663d9af7b7a6f303ae69b30494db7c8325fdfebf0511c8daa82",
+        "bytes": 129449,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-2x-gray",
+        "file": "halfbody-e02-2x-gray.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "gray",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          1198.0,
+          144.61878453038673,
+          372.0,
+          350.76243093922653
+        ],
+        "sha256": "b7c83e95dd083cce7108e146e70c39daf84ccafee7c7e46c5fca441d46e99995",
+        "bytes": 136116,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-gray.png",
+        "visual_note": "发色层次、白披肩和背部小蓝纹可读。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-2x-checker",
+        "file": "front-2x-checker.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "d401c9840356de39dedd3c2a0781dbf09dc56723d2e3521652e0601f523d9d70",
+        "bytes": 166517,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-2x-checker",
+        "file": "left-profile-2x-checker.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          418.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "1ec9e136fe9131c9e018e127fd640b66cc9befd9db97b3260fce334be33e23b1",
+        "bytes": 126210,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-2x-checker",
+        "file": "back-2x-checker.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          808.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "06800d826f3af57e29fd7be7e3c4043e0687fafb1f21093cd7af3f9412f7a536",
+        "bytes": 132641,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-2x-checker",
+        "file": "halfbody-e02-2x-checker.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "checker",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          1198.0,
+          144.61878453038673,
+          372.0,
+          350.76243093922653
+        ],
+        "sha256": "8f84098611e07b74471fead6d2c279270b81bab81b1e801113895ee97a39b685",
+        "bytes": 137773,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-checker.png",
+        "visual_note": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-2x-complex",
+        "file": "front-2x-complex.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "934e8e7cbeb201053bd0e0c781dc5b33946b2b6956db62ef4836b5524fc7d557",
+        "bytes": 164805,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-2x-complex",
+        "file": "left-profile-2x-complex.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          418.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "feb4a0843ef4776f1d4b539165762a21d71c47839c194a4255fdaa30fcabb8ad",
+        "bytes": 124089,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-2x-complex",
+        "file": "back-2x-complex.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          808.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "883a17bf11a52cc4822824af7f7c81cfac69415d3d1f7b1a7d2a3b8665619882",
+        "bytes": 130597,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-2x-complex",
+        "file": "halfbody-e02-2x-complex.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "complex",
+        "guides": false,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          1198.0,
+          144.61878453038673,
+          372.0,
+          350.76243093922653
+        ],
+        "sha256": "702656f92b881a9b6d24a0effe05ef35cfb46f2941ac6734c23dee51f274a135",
+        "bytes": 136665,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-complex.png",
+        "visual_note": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "front-2x-guides",
+        "file": "front-2x-guides.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-front-e02.png",
+        "source_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "display_rect_px_xywh": [
+          28.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "cdc7680b7a914b9f093adb21b00b05e775a0cc4bbee417720b247eac3f7363d4",
+        "bytes": 164279,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "left-profile-2x-guides",
+        "file": "left-profile-2x-guides.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-left-profile-e02.png",
+        "source_sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+        "display_rect_px_xywh": [
+          418.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "4744f5ea921e8266219b93069b8a045d91aa6fdf9a5260a76d4b9dc9d5538256",
+        "bytes": 124065,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "back-2x-guides",
+        "file": "back-2x-guides.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-back.png",
+        "source_sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+        "display_rect_px_xywh": [
+          808.0,
+          72.0,
+          372.0,
+          496.0
+        ],
+        "sha256": "1e6b4394b4754e99b69f707124fbd08269b3538365c19edcbac7fb64b0659e1a",
+        "bytes": 130654,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      },
+      {
+        "id": "halfbody-e02-2x-guides",
+        "file": "halfbody-e02-2x-guides.png",
+        "size_px": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": true,
+        "source": "raw/qiguang-c03-r01-halfbody-e02.png",
+        "source_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+        "display_rect_px_xywh": [
+          1198.0,
+          144.61878453038673,
+          372.0,
+          350.76243093922653
+        ],
+        "sha256": "90966b86e3bd19bfb8b8c1b05b06cc89b8b67c44232caaa5fc18ba9630a05592",
+        "bytes": 135547,
+        "visual_review": "reviewed_offline_no_blocking_rework",
+        "reviewed_in_overview": "overview-2x-guides.png",
+        "visual_note": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。",
+        "cell_matches_overview_pixels": true
+      }
+    ],
+    "note": "PDF embeds the selected source files without asset edits. 1x/2x refer to document render size; not physical display DPR. Halfbody preserves source pixels and uses its original 1086x1024 aspect ratio.",
+    "visual_review": {
+      "status": "complete_offline_no_blocking_rework",
+      "reviewer": "ChatGPT; independent review of all six 1x pages and E02 source",
+      "overview_pages_seen": 12,
+      "artworks_per_page": 4,
+      "browser_review": "not_performed_here",
+      "halfbody_viewport_decision": "E02 offline sample confirmed; same crop proceeds to local full-eight verification",
+      "observations_by_page_type": {
+        "light": "三视身份、衣装与短发一致；半身完整保留头饰、肩线、胸饰和腰带。",
+        "dark": "发梢、披肩和金底边连续；翘发与深靴对比较低，未见新增明显白边或矩形残底。",
+        "gray": "发色层次、白披肩和背部小蓝纹可读。",
+        "checker": "透明区域清楚，未见明显残底或主体异常穿透。",
+        "complex": "合成窗口块和线条下，脸部、星饰与衣装仍可辨认。",
+        "guides": "三视纵向关系可接受；半身眼线变化来自固定窗contain，横向站立中心留给网页切换观察。"
+      }
+    },
+    "document_font_check": {
+      "latin_fonts": "embedded Bitstream Vera regular/bold",
+      "separators": "ASCII slash; removed unsupported middle dot",
+      "art_scene_pngs_unchanged_after_document_font_fix": 48,
+      "poppler_first_page_2x_96dpi": "visually checked; Chinese labels and ASCII separators legible",
+      "poppler_version": "pdftoppm version 26.05.0"
+    }
+  },
+  "local_focus_measurements": {
+    "alpha_threshold": 128,
+    "bbox_right_bottom_exclusive": true,
+    "front_side_back_bottom_edges": [
+      1323,
+      1323,
+      1318
+    ],
+    "boot_measurement_source_y_half_open": [
+      1295,
+      1340
+    ],
+    "front_side_back_boot_x_midpoints": [
+      552.5,
+      479.5,
+      543
+    ],
+    "side_minus_front_boot_midpoint_source_px": -73,
+    "side_minus_front_boot_midpoint_at_186px": -12.502762430939226,
+    "front_side_back_head_zone_widths": [
+      799,
+      659,
+      723
+    ],
+    "back_head_width_relative_to_front": 0.904881101376721,
+    "side_chin_visual_estimate_offset_source_px": -18,
+    "interpretation": "boot range includes leftward toe projection, not a measured common pivot; observe torso and standing center in actual UI"
+  },
+  "delivery_tool_verification": {
+    "record_type": "delivery_tool_execution_verification",
+    "runtime_manifest": false,
+    "date": "2026-11-26",
+    "tool_file": "tools/derive-halfbody.cjs",
+    "tool_sha256": "c98d4ea1479a19006d96ef3eb8e337b759b4efb3aa811a6e5daeb532b1687274",
+    "source_report_sha256": "58e5d0deac46a9476326f42dfd014117e42ddf9ade093d894678b0846238bca7",
+    "tool_environment": {
+      "file": "derive-halfbody.cjs",
+      "sha256": "c98d4ea1479a19006d96ef3eb8e337b759b4efb3aa811a6e5daeb532b1687274",
+      "node": "v24.22.3",
+      "pngjs": "7.0.0"
+    },
+    "actual_mode": "partial_e02",
+    "source_sha256_before": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+    "source_sha256_after": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+    "output_file": "staging-halfbody-reviewed/qiguang-c03-r01-halfbody-e02.png",
+    "output_sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+    "output_size_bytes": 854674,
+    "output_dimensions_px": [
+      1086,
+      1024
+    ],
+    "derivation_manifest_sha256": "13a26ba845be73d49820ee85e2ab3c5b7fad9953ed2886feef7d7cc865e5fd0e",
+    "checks": [
+      {
+        "check": "actual_e02_independent_pillow_region_comparison",
+        "status": "passed"
+      },
+      {
+        "check": "default_complete_mode_requires_missing_seven",
+        "status": "passed",
+        "controlled_reason": "derive-halfbody: E01 source is missing or inaccessible."
+      },
+      {
+        "check": "source_sha_failure_creates_no_output",
+        "status": "passed",
+        "controlled_reason": "derive-halfbody: E02 source SHA-256 or byte size does not match the accepted report."
+      },
+      {
+        "check": "source_symlink_rejected",
+        "status": "passed",
+        "controlled_reason": "derive-halfbody: Source directory must not contain a symlink."
+      },
+      {
+        "check": "output_symlink_rejected_target_unchanged",
+        "status": "passed"
+      },
+      {
+        "check": "nonempty_output_rejected_existing_evidence_unchanged",
+        "status": "passed"
+      },
+      {
+        "check": "repository_output_rejected",
+        "status": "passed",
+        "controlled_reason": "derive-halfbody: Output must be outside the repository."
+      },
+      {
+        "check": "repository_source_directory_rejected",
+        "status": "passed",
+        "controlled_reason": "derive-halfbody: Source directory must be outside the repository."
+      },
+      {
+        "check": "existing_empty_directory_accepts_actual_e02",
+        "status": "passed"
+      }
+    ],
+    "complete_8_positive_run": "not_run; seven accepted source files are absent in this workspace",
+    "visual_status": "pending"
+  },
+  "production_scripts": [
+    {
+      "file": "tools/derive-halfbody.cjs",
+      "bytes": 14194,
+      "sha256": "c98d4ea1479a19006d96ef3eb8e337b759b4efb3aa811a6e5daeb532b1687274"
+    },
+    {
+      "file": "tools/render-offline-proofs.py",
+      "bytes": 7480,
+      "sha256": "7a8d2922a4e0c963b988f5c4b044da260dcc95ae596712a4ca865aaf0b942d9c"
+    }
+  ],
+  "expected_local_work": {
+    "source_e01_e03_to_e08": "recover from locally accepted R01 ZIP; never regenerate accepted expressions",
+    "side_scenes": {
+      "primary": 8,
+      "guides": 2
+    },
+    "back_scenes": {
+      "primary": 8,
+      "guides": 2
+    },
+    "halfbody_sheet_scenes": {
+      "primary": 64,
+      "guides": 16
+    },
+    "same_stage_sequences": [
+      "front -> left-profile -> back -> front",
+      "fullbody E02 -> halfbody E02 -> fullbody E02",
+      "halfbody E01/E06, E02/E07, E03/E08, all eight and return E02"
+    ],
+    "four_suites": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "github_actions": "disabled"
+  },
+  "delivery": {
+    "file": "qiguang-turnaround-halfbody-c03-r01-2026-11-26.zip",
+    "bytes": 30689424,
+    "sha256": "64079c9039bd41be36d7b21975cc234d2099c698decb9359fb28c1260dd56449",
+    "file_count_including_manifest": 88,
+    "manifest_sha256": "080839e78bd496fad62be9cfb372f0cd64b5875feb192ddff1698e3871b93b52",
+    "crc": "passed",
+    "individual_file_hashes": "passed",
+    "manifest_entries": 87
+  },
+  "integrated_main_before_submission": {
+    "sha": "9605ac7a25df529e71a3c2f74532a82146f11bee",
+    "tree": "c6a89f16c81197ab2124c4919165ece2c50054f8",
+    "merged_pr": 72,
+    "upstream_changed_files": 16,
+    "overlap_with_this_stage_documents": 0,
+    "staged_art_documents_preserved": 8,
+    "rules_changed": false
+  }
+}
