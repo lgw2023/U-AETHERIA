@@ -9,6 +9,8 @@ static NSString *failure(NSString *code) {
         @"stale_binding": @"绑定已更改，请重新连接",
         @"no_core": @"未配置 Core，请用 --core-state 指定已配置的 Host 后重开桌宠",
         @"invalid_request": @"提交未获接受，请检查输入（最多 4000 字）后重试",
+        @"live_budget_exhausted": @"本次试运行额度已用完",
+        @"live_unavailable": @"文字路由未就绪，请检查上方连接状态",
         @"queue_full": @"队列已满，请稍后重试"
     };
     return messages[code] ?: @"连接或请求失败，请确认 Host 已启动后重试";
@@ -88,8 +90,35 @@ static NSString *failure(NSString *code) {
 - (void)turnChanged:(id)sender { [self clearBasis]; }
 
 - (void)setMode:(NSString *)mode {
+    _mode.toolTip = nil;
     _mode.stringValue = [mode isEqual:@"cognitive_preview"] ? @"当前连接 · 本机认知预览" :
         [mode isEqual:@"ordinary"] ? @"当前连接 · 普通模式" : @"当前连接 · 模式待确认";
+}
+
+- (void)showRoute:(NSDictionary *)reply {
+    [self setMode:reply[@"context_mode"]];
+    NSDictionary *route = reply[@"route"];
+    if (![route isKindOfClass:NSDictionary.class]) return;
+    if ([route[@"mode"] isEqual:@"synthetic"]) {
+        _mode.stringValue = [NSString stringWithFormat:@"%@ · 合成 %@ / %@ · %@", _mode.stringValue, route[@"service"], route[@"model"],
+            [route[@"status"] isEqual:@"ready"] ? @"可用" : @"正在连接或不可用"];
+        return;
+    }
+    NSDictionary *states = @{@"disabled":@"已配置，未启用", @"unconfigured":@"未配置",
+        @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
+        @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
+        @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
+        @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合", @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
+        @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断",
+        @"route_disabled_or_changed":@"路由已停用或更改", @"user":@"已取消"};
+    NSString *status = route[@"status"];
+    _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ / %@ · %@",
+        [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"真实文字",
+        route[@"service"] ?: @"待选服务", route[@"model"] ?: @"待选模型", states[status] ?: @"连接失败或结果未知"];
+    NSString *disclosure = @"发送当前输入、角色名称/描述/语言及本会话近期问答。将本机配置 enabled 改为 false 可停用。";
+    _mode.toolTip = [NSString stringWithFormat:@"%@ · %@", route[@"endpoint"] ?: @"", disclosure];
+    if ([status isEqual:@"disabled"] || [status isEqual:@"approval_required"])
+        _mode.stringValue = [_mode.stringValue stringByAppendingFormat:@"\n%@", disclosure];
 }
 
 - (void)showBasis:(id)sender {
@@ -133,6 +162,11 @@ static NSString *failure(NSString *code) {
     NSDictionary *states = @{@"queued":@"已排队", @"dispatching":@"正在准备", @"running":@"正在回复",
         @"cancelling":@"正在取消", @"completed":@"已完成", @"cancelled":@"已取消", @"failed":@"失败", @"unknown":@"结果未知"};
     NSString *heading = [NSString stringWithFormat:@"所选回合 · %@\n", states[r[@"turn_state"]] ?: @"状态待确认"];
+    NSDictionary *route = r[@"route"];
+    if ([route[@"model"] isKindOfClass:NSString.class]) {
+        return [heading stringByAppendingFormat:@"本回合接收方 %@ · %@\n%@\n未纳入长期记忆",
+                route[@"service"], route[@"model"], route[@"endpoint"]];
+    }
     if (![r[@"bound"] boolValue]) return [heading stringByAppendingString:@"本回合尚无已绑定的上下文"];
     if ([r[@"turn_mode"] isEqual:@"ordinary"]) return [heading stringByAppendingString:@"本回合使用普通模式，未纳入长期记忆"];
     if (![r[@"items"] count]) return [heading stringByAppendingString:@"本回合使用本机认知预览，未纳入记忆"];
@@ -181,7 +215,7 @@ static NSString *failure(NSString *code) {
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
-    _mode = [NSTextField labelWithString:@"当前连接 · 模式待确认"];
+    _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
     _turns = [NSPopUpButton new];
     _turns.target = self;
     _turns.action = @selector(turnChanged:);
@@ -201,6 +235,7 @@ static NSString *failure(NSString *code) {
         [stack.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-14],
         [stack.topAnchor constraintEqualToAnchor:root.topAnchor constant:14],
         [stack.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-14],
+        [_mode.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [history.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [input.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [input.heightAnchor constraintEqualToConstant:80],
@@ -306,7 +341,7 @@ static NSString *failure(NSString *code) {
         } else {
             NSDictionary *binding = r[@"binding"];
             if (!candidate) [self takeScope:binding];
-            [self setMode:r[@"context_mode"]];
+            [self showRoute:r];
             [self fill:self->_characters items:r[@"characters"] selected:r[@"character"]];
             [self fill:self->_conversations items:r[@"conversations"] selected:binding[@"conversation_id"]];
             if (!candidate && binding[@"conversation_id"]) {
@@ -377,7 +412,7 @@ static NSString *failure(NSString *code) {
 - (void)render:(NSDictionary *)r {
     NSMutableString *added = [NSMutableString new];
     NSMutableDictionary *binding = [_scope mutableCopy];
-    [self setMode:r[@"context_mode"]];
+    [self showRoute:r];
     _bindingGeneration = r[@"binding_generation"];
     binding[@"binding_generation"] = _bindingGeneration;
     [_memory bind:binding title:_heading.stringValue];
@@ -399,7 +434,12 @@ static NSString *failure(NSString *code) {
             [added appendFormat:@"%@　%@\n\n", [kind isEqual:@"user"] ? @"我" : @"回复", content];
         else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
             [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
-                [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" : @"回复失败"];
+                [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" :
+                (@{@"authentication":@"回复失败 · 鉴权失败", @"model_unavailable":@"回复失败 · 模型不可用",
+                   @"rate_limit":@"回复失败 · 服务限流", @"timeout":@"回复失败 · 超时",
+                   @"disconnected":@"回复失败 · 断连", @"connection_failed":@"回复失败 · 连接失败",
+                   @"quota":@"回复失败 · 额度不足", @"server_error":@"回复失败 · 服务错误",
+                   @"unknown_service_error":@"回复失败 · 原因未知"}[content ?: @""] ?: @"回复失败")];
     }
     _seq = r[@"seq"];
     NSDictionary *current = [r[@"current"] isKindOfClass:NSDictionary.class] ? r[@"current"] : nil;
@@ -428,6 +468,11 @@ static NSString *failure(NSString *code) {
         [storage replaceCharactersInRange:NSMakeRange(storage.length,0)
                                withString:[@"回复　" stringByAppendingString:_delta]];
     [storage endEditing];
+#ifdef PET_INSTRUMENTATION
+    if (_window.visible && op && _delta.length && [stream[@"deltas"] count])
+        evidence(@{@"kind":@"chat_stream_rendered", @"operation":op, @"cursor":_offset,
+                   @"utf16_length":@(_delta.length)});
+#endif
     if (atEnd) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
 }
 

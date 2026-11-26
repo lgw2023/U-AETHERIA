@@ -15,7 +15,7 @@ from .relationship import Relationship
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 7
+VERSION = 8
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -69,7 +69,7 @@ class Store:
         if inserted.rowcount and kind in {"user", "assistant", "tool_result"}:
             self.conversations.record_experience(op, inserted.lastrowid, kind, occurred_at)
 
-    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False):
+    def submit(self, operation, content, fault=None, *, scope=LEGACY, interrupt=False, live=None):
         point = fault["point"] if fault else None
         call = fault["callId"] if fault else None
         with self.db:
@@ -87,6 +87,13 @@ class Store:
             if self.queued() >= QUEUE_LIMIT:
                 raise Rejected("queue_full")
             self.db.execute("INSERT INTO operations VALUES (?,?,?,?)", (operation, content, point, call))
+            if live is not None:
+                count = self.db.execute("SELECT count(*) FROM live_admissions WHERE grant_id=?",
+                                        (live.grant,)).fetchone()[0]
+                if count >= live.public["max_calls"]:
+                    raise Rejected("live_budget_exhausted")
+                self.db.execute("INSERT INTO live_admissions VALUES (?,?,?)",
+                                (operation, live.grant, json.dumps(live.snapshot())))
             if scope != LEGACY:
                 self.db.execute("""
                     INSERT INTO conversation_turns(id,operation,owner_id,character_id,conversation_id,interrupt)
@@ -118,6 +125,26 @@ class Store:
             self.db.execute("UPDATE conversation_turns SET withdrawn_at=? WHERE operation=?", (now_ms(), op))
             self.db.execute("DELETE FROM queue WHERE operation=?", (op,))
             self.record(op, "terminal:cancelled", "terminal", "core", state="cancelled", content="archived")
+
+    def retire_queue(self, grant, cause):
+        """A missing admission belongs to a synthetic Host (including pre-A7 queues)."""
+        with self.db:
+            rows = self.db.execute("""
+                SELECT q.operation FROM queue q LEFT JOIN live_admissions a USING(operation)
+                WHERE a.grant_id IS NOT ?
+            """, (grant,)).fetchall()
+            for (op,) in rows:
+                self.db.execute("DELETE FROM queue WHERE operation=?", (op,))
+                self.db.execute("UPDATE conversation_turns SET withdrawn_at=? WHERE operation=?", (now_ms(), op))
+                self.record(op, "terminal:cancelled", "terminal", "core", state="cancelled", content=cause)
+                # Legacy input lacks a conversation_turns row to carry withdrawal.
+                if not self.db.execute("SELECT 1 FROM conversation_turns WHERE operation=?", (op,)).fetchone():
+                    self.db.execute("INSERT INTO turns(operation,session,state) VALUES (?,?,'cancelled')",
+                                    (op, "retired"))
+
+    def live_route(self, op):
+        row = self.db.execute("SELECT route FROM live_admissions WHERE operation=?", (op,)).fetchone()
+        return json.loads(row[0]) if row else None
 
     def claim(self, session):
         with self.db:
@@ -271,6 +298,8 @@ class Store:
             "succeeded" if all(call["effect_state"] == "succeeded" for call in tools) else "unknown"
         )
         view = dict(row)
+        if route := self.live_route(op):
+            view["route"] = route
         view["turn_state"] = view.pop("state") or ("cancelled" if view["withdrawn_at"] else "queued")
         del view["withdrawn_at"]
         if view["turn_id"] is None:

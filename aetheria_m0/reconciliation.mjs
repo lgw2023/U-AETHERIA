@@ -1,3 +1,14 @@
+// Only fixed public reason codes cross the private channel; provider messages may contain input.
+export function terminalCause(reason) {
+  if (reason.kind !== 'error') return reason.reason?.kind ?? null
+  const error = reason.error ?? {}
+  if (['model_not_found', 'model_unavailable', 'Model Not Exist'].includes(error.message)) return 'model_unavailable'
+  const codes = { AUTH: 'authentication', RATE_LIMIT: 'rate_limit', MODEL_UNSUPPORTED: 'model_unavailable',
+    UNKNOWN_MODEL: 'model_unavailable', TIMEOUT: 'timeout', STREAM_CLOSED: 'disconnected',
+    TRANSPORT: 'connection_failed', QUOTA: 'quota', SERVER: 'server_error' }
+  return codes[error.code] ?? 'unknown_service_error'
+}
+
 // Cold-only indexing and shared evidence shapes for the pinned DSH bridge.
 export const TOOL = 'spike_effect'
 export const RESULT = 'synthetic effect applied'
@@ -38,7 +49,7 @@ export function hasTerminal(events, messageId) {
                      arguments: event.data.arguments, eventSeq: event.seq }))
   if (!end || end.data.reason.kind === 'interrupted') return { state: 'unknown', turn, userSeq: user.seq, toolCalls }
   return {
-    state: 'known', eventSeq: end.seq, turn, userSeq: user.seq, toolCalls, kind: end.data.reason.kind, cause: end.data.reason.reason?.kind ?? null,
+    state: 'known', eventSeq: end.seq, turn, userSeq: user.seq, toolCalls, kind: end.data.reason.kind, cause: terminalCause(end.data.reason),
     messages: events.filter(event => event.type === 'assistant/message'
       && event.seq > user.seq && event.seq < end.seq && event.data.turn === turn)
       .map(event => assistantMessage(event.data.message, event.seq)),
@@ -135,7 +146,7 @@ export function lookup(index, target) {
   if (!terminal || !entry.terminal) return { ...base, state: 'unknown' }
   const end = entry.terminal
   return {
-    ...base, state: 'known', kind: end.data.reason.kind, cause: end.data.reason.reason?.kind ?? null,
+    ...base, state: 'known', kind: end.data.reason.kind, cause: terminalCause(end.data.reason),
     eventSeq: end.seq,
     messages: end.data.reason.kind === 'completed'
       ? entry.messages.map(event => assistantMessage(event.data.message, event.seq, event.time)) : [],
