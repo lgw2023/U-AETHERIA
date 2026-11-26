@@ -49,7 +49,7 @@ def read_route(directory):
             raise ValueError
         endpoint = urlsplit(data["endpoint"])
         fixture = endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port
-        if (not re.fullmatch(r"(?:https://[a-z0-9.-]+|http://127\.0\.0\.1)(?::[0-9]{1,5})?(?:/anthropic)?(?:/v1)?", data["endpoint"])
+        if (not re.fullmatch(r"(?:https://[a-z0-9.-]+|http://127\.0\.0\.1)(?::[0-9]{1,5})?(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*", data["endpoint"])
                 or endpoint.port == 0 or not (fixture or endpoint.scheme == "https")
                 or data["provider"] != "deepseek-official"
                 or not re.fullmatch(r"[\w .-]{1,60}", data["service"])

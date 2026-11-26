@@ -90,6 +90,7 @@ static NSString *failure(NSString *code) {
 - (void)turnChanged:(id)sender { [self clearBasis]; }
 
 - (void)setMode:(NSString *)mode {
+    _mode.toolTip = nil;
     _mode.stringValue = [mode isEqual:@"cognitive_preview"] ? @"当前连接 · 本机认知预览" :
         [mode isEqual:@"ordinary"] ? @"当前连接 · 普通模式" : @"当前连接 · 模式待确认";
 }
@@ -114,8 +115,10 @@ static NSString *failure(NSString *code) {
     _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ / %@ · %@",
         [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"真实文字",
         route[@"service"] ?: @"待选服务", route[@"model"] ?: @"待选模型", states[status] ?: @"连接失败或结果未知"];
-    _mode.toolTip = [NSString stringWithFormat:@"%@ · 发送当前输入、角色身份和本会话近期对话文字。停用请停止 Host 并关闭本机配置。",
-                     route[@"endpoint"] ?: @""];
+    NSString *disclosure = @"发送当前输入、角色名称/描述/语言及本会话近期问答。将本机配置 enabled 改为 false 可停用。";
+    _mode.toolTip = [NSString stringWithFormat:@"%@ · %@", route[@"endpoint"] ?: @"", disclosure];
+    if ([status isEqual:@"disabled"] || [status isEqual:@"approval_required"])
+        _mode.stringValue = [_mode.stringValue stringByAppendingFormat:@"\n%@", disclosure];
 }
 
 - (void)showBasis:(id)sender {
@@ -212,7 +215,7 @@ static NSString *failure(NSString *code) {
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
-    _mode = [NSTextField labelWithString:@"当前连接 · 模式待确认"];
+    _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
     _turns = [NSPopUpButton new];
     _turns.target = self;
     _turns.action = @selector(turnChanged:);
@@ -232,6 +235,7 @@ static NSString *failure(NSString *code) {
         [stack.trailingAnchor constraintEqualToAnchor:root.trailingAnchor constant:-14],
         [stack.topAnchor constraintEqualToAnchor:root.topAnchor constant:14],
         [stack.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-14],
+        [_mode.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [history.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [input.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [input.heightAnchor constraintEqualToConstant:80],

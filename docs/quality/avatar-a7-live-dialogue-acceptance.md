@@ -15,7 +15,7 @@ DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
 cp m0/live-route.example.json "$CORE_STATE/live-route.json"
 ```
 
-1. 编辑上述配置，填写服务名称、服务方指定的 HTTPS Messages base URL 和明确选择的模型 ID。客户端在该 base 下访问 `/v1/messages`。支持独立域名、端口、`/anthropic` 和已有的 `/v1` 后缀。唯一的明文入口是标为合成服务的 IPv4 loopback 夹具。
+1. 编辑上述配置，填写服务名称、服务方指定的 HTTPS Messages base URL 和明确选择的模型 ID。客户端在该 base 下访问 `/v1/messages`。支持独立域名、端口及网关路径。若 base 已以 `/v1` 结尾，只追加 `/messages`。唯一的明文入口是标为合成服务的 IPv4 loopback 夹具。
 2. 阅读并确认发送范围。每轮发送当前输入、角色名称/描述/语言，以及该角色在当前会话和同一授权下近期已完成回合的实际问答文字。历史最多 16 回合，并受 8192 字节估算预算约束。A5 记忆管理可继续使用。A6 预览、Persona、Social 及感知试验须在独立合成 Host 启动。
 3. 设置专用环境变量（模板使用 `AETHERIA_DIALOGUE_KEY`），由本机安全输入或已有的项目秘密管理器提供值。Key 不写入 JSON。核对 `max_calls` 和 `max_output_tokens`；模板提出 **2 次、每次 256 tokens**，启用该范围后才可发送。Core 对每个新 operation 预留一次额度，取消、失败和 Unknown 均占用；重复 operation 与进程重启沿用原记录。
 4. 运行离线检查，查看服务、模型、endpoint、类别、凭据是否存在、额度和 `grant`。确认后把该值写入 `approved_scope`，设置 `enabled: true` 并再次检查，状态应为 `enabled`。若出现 `approval_required`，请重新核对变更的字段；若为 `credential_source_mismatch`，请检查此次陪伴运行目录中覆盖环境的凭据来源。
