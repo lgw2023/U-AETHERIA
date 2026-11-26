@@ -160,3 +160,23 @@ test("book pause and cancellation keep old ticks dead in every added segment", (
     }
   }
 });
+
+test("contact imports and dependencies stay local to each receiving or releasing fragment", () => {
+  assert.deepEqual(Core.getReviewSet("contact").poseIds, ["P00", "B01", "B02", "B05", "T01", "T02", "T03", "T04", "T05", "T06"]);
+  assert.deepEqual(Core.requiredPoseIds("contact-receive"), ["P00", "B02", "B01", "T01", "T02", "T03"]);
+  assert.deepEqual(Core.requiredPoseIds("contact-release"), ["P00", "B05", "B02", "T04", "T05", "T06"]);
+  assert.deepEqual(Core.requiredPoseIds("pickup"), ["P00", "P04", "B01", "B02", "B04", "B03"], "existing book scripts do not acquire T dependencies");
+  for (const name of ["qiguang-c03-contact-r01-t01-approach.png", "T06.png"]) assert.equal(Core.validatePoseFile({ name, type: "image/png", size: 1 }), null);
+  for (const name of ["T00.png", "T07.png", "xT01.png", "B02-T03.png", "P00-T06.png", "T01_T02.png"]) assert.equal(Core.poseIdFromName(name), null, name);
+  const received = tick(play("contact-receive"), 1780);
+  assert.equal(received.pose, "B02");
+  assert.equal(received.phaseIndex, 5);
+  assert.equal(step(received, { type: "stop" }).pose, "P00");
+  const released = tick(play("contact-release"), 1800);
+  assert.equal(released.pose, "B05");
+  assert.equal(released.phaseIndex, 5);
+  for (const id of ["contact-receive", "contact-release"]) {
+    const reduced = step(play(id), { type: "reduce", source: "user", value: true });
+    assert.equal(reduced.pose, Core.CONTACT_SCRIPTS[id].finalPose);
+  }
+});
