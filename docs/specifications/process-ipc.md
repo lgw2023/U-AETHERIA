@@ -191,3 +191,11 @@ M2.2 Host 按授权启动 Native Helper，并为本机设置建立独立私有�
 本机 launcher 在同一串行通道上发送 state、receipt 和 retire。一次 receipt 指向已下发的窗口投递，携带原 core_epoch、generation、command_id、operation、turn_id 及有序 stages。Core 只更新该投递的内存进度。租期与版本校验、累计阶段及跨回合中断规则见[表现协调器](avatar-presentation-coordinator.md#ava-a1-绑定会话的本机原生路径)。
 
 launcher 向原生窗口返回 Core 的确认对象，或带原因的 `rejected`、`unavailable`、`local_end`。明确拒绝随首次响应结束。连接中断、超时、无效帧及 Host 暂不可用可在原租期内重试。launcher 本地的旧窗口、错绑检查有独立的终止原因。AppKit 的串行 FIFO 最多保存 16 个阶段，含队首；每项最多发送 3 次，复用跟随轮询触发重试。队满时明确终止新到阶段。退休先处理已排在栅栏前的工作，对仍待投递的项记录 retired，然后发送 retire。退出等待串行栅栏并清理余项。投递结果没有设置视图或绑定的入口。
+
+### AVA-A6 已绑定回合的记忆依据
+
+Core 的 `status.context_mode` 和 `conversation_status.context_mode` 表示当前 Host 连接的统一预览模式，取值为 `ordinary` 或 `cognitive_preview`。快捷聊天随已提交用户消息保留 Core 的 `operation` 和 `turn_id`，可在回合结束后继续选择。
+
+只读方法 `turn_memory_context` 接受 `character_id`、`conversation_id`、`operation`、`turn_id`。Owner 取自本地身份，如另传 `owner_id` 必须一致。Core 检查完整作用域、目标回合与归档状态，通过持久的上下文 session 关联读取派发清单。结果含当前模式、当时模式、回合状态、绑定状态及该清单的 Memory 版本。待派发时 `bound=false`、`turn_mode=null`。普通快照与没有 Memory 命中的预览快照各自保留当时模式。
+
+展开依据时，Core 重查接收方、用途、权限、主体、精确版本及证据。获准条目提供摘要、类型和至多八处来源位置。已纠正或停止使用的旧版本只展示当时版本及当前状态。launcher 在返回原生显示字段前复核绑定，保留内部 ID 于 Core 诊断。此读操作不会提交模型请求。Provider 的接收以其请求归档核验。[A6 专项](../quality/avatar-a6-context-preview-acceptance.md)

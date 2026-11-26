@@ -119,9 +119,9 @@ class QuickChatTests(unittest.TestCase):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope
         current = {"operation": "next", "state": "running"}
-        row = dict(kind="user", content="新一轮", seq=21, state=None, source_event_id="core-source")
+        row = dict(kind="user", content="新一轮", seq=21, state=None, source_event_id="core-source", operation="next", turn_id="durable")
         stream = dict(generation="epoch", deltas=[{"text": "新"}], cursor=5)
-        results = [{**self.active, "number": 1, "current": current, "history_seq": 29},
+        results = [{**self.active, "number": 1, "context_mode": "ordinary", "current": current, "history_seq": 29},
                    {"items": [row]}, stream]
         with patch("quick_chat.request", AsyncMock(side_effect=results)) as ipc:
             result = chat.call("chat_snapshot", {**self.scope, "seq": 20, "operation": "old",

@@ -134,14 +134,14 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"submit", "get", "cancel", "events", "presentation_intent", "presentation_receipt"}:
+            if not isinstance(method, str) or method not in WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_memory_context", "submit", "get", "cancel", "events", "presentation_intent", "presentation_receipt"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
                 await send(writer, {"error": "unavailable"})
                 return
             # The CLI cannot inject a request ID, shutdown, or a Core method.
-            fields = {key: request[key] for key in ("operation", "text", "after", "generation", "fault", "outfit_id", "surface_id", "turn_id", "stages", "command_id", "core_epoch",
+            fields = {key: request[key] for key in ("operation", "owner_id", "text", "after", "generation", "fault", "outfit_id", "surface_id", "turn_id", "stages", "command_id", "core_epoch",
                       "character_id", "conversation_id", "profile", "expected_version", "display_name",
                       "cursor", "limit", "interrupt", "version", *MEMORY_FIELDS, *PERSONA_FIELDS, *SOCIAL_FIELDS)
                       if key in request}

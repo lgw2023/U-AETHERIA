@@ -278,3 +278,29 @@ python3.12 -B spikes/avatar/pet/memory_acceptance.py --dsh "$DSH" --output "$A5_
 ```
 
 专项范围、进程清理和最终提交的证据索引见[原生记忆验收报告](../../../docs/quality/avatar-a5-memory-acceptance.md)。
+
+## AVA-A6 本机认知预览
+
+在已有的角色和会话中打开快捷聊天。窗口上方会显示 Core 报告的当前模式。要让桌宠启动带统一认知预览的 Host，准备已配置的私有状态目录、锁定 DSH 和正在监听的本机合成 Provider，执行以下命令。
+
+```sh
+DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+python3.12 -B spikes/avatar/pet_window.py --state "$PET_STATE" --core-state "$CORE_STATE" \
+  --start-host dsh --node "$(command -v node)" --dsh "$DSH" --provider-port "$PORT" \
+  --cognitive-context-preview
+```
+
+连接既有 Host 时只需指定其 `--core-state` 和桌宠的 `--state`。模式由启动该 Host 的进程决定。统一预览沿用 M1.4 的身份、历史、记忆、人格、关系、情绪过滤与预算。
+
+1. 在会话一发送“我的工作日是周一”，打开 **角色记忆**，选中已提交消息，提取并接受候选。
+2. 在同一角色下点 **新建会话**，发送 `cognitive:workday-1 我的工作日是哪天？`。本机合成 Provider 按它收到的 Memory 区块回复。
+3. 在聊天历史下方选择该回合，点 **查看回合记忆依据**。可查看当时模式、获准记忆的精确版本、内容、来源会话编号和消息序号。点开时会重新核验当前权限。
+4. 在 **角色记忆** 中保存“工作日：周二”，再发起新回合。新回合可使用 v2，旧回合仍标示当时的 v1 和已更新状态。停止使用后，新回合排除该条目。
+
+```sh
+A6_OUT="$(mktemp -d /tmp/a6-proof-XXXXXX)"
+caffeinate -di python3.12 -B spikes/avatar/pet/context_preview_acceptance.py --dsh "$DSH" --output "$A6_OUT/functional"
+caffeinate -di python3.12 -B spikes/avatar/pet/context_preview_residency.py --dsh "$DSH" --output "$A6_OUT/resident"
+```
+
+[原生、Core 和 Provider 的核对方法](../../../docs/quality/avatar-a6-context-preview-acceptance.md)

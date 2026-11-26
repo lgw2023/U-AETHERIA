@@ -125,6 +125,35 @@ class CognitiveTests(unittest.TestCase):
                 result = self.snapshot(case["input"], scope=self.other)
                 self.assertEqual([row["content"] for row in result.document.get("memory", ())], case["memory"])
 
+    def test_turn_memory_reads_only_the_bound_session_and_rechecks_disclosure(self):
+        memory = self.approve("我的工作日是周一")
+        snap = self.snapshot("我的工作日是哪天？", scope=self.other)
+        scope = self.other
+        self.store.submit("question", "我的工作日是哪天？", scope=scope)
+        def read():
+            return self.cognitive.turn_memory(scope, "question", self.recipient)
+
+        self.assertEqual(read(), {"bound": False, "turn_mode": None, "items": []})
+        self.store.record_context("accepted", snap.metadata, scope)
+        self.store.claim("accepted")
+        self.store.db.execute("PRAGMA query_only=ON")
+        try:
+            item, = read()["items"]
+            self.assertEqual((item["memory_id"], item["version"], item["content"]), (memory, 1, "工作日：周一"))
+            self.assertEqual(item["sources"][0]["conversation"], self.store.conversations.get(self.scope)["number"])
+            with self.assertRaisesRegex(Rejected, "not_found"):
+                self.cognitive.turn_memory(self.peer_scope, "question", self.recipient)
+            changed = self.cognitive.turn_memory(scope, "question", replace(self.recipient, port=23456))
+            self.assertEqual(changed["items"], [{"memory_id": memory, "version": 1, "status": "unavailable"}])
+        finally:
+            self.store.db.execute("PRAGMA query_only=OFF")
+        self.store.memory.review(scope.character_id, memory, self.key(), {
+            "action": "correct", "expected_version": 1, "content": "工作日：周二",
+        })
+        self.assertEqual(read()["items"], [{"memory_id": memory, "version": 1, "status": "updated"}])
+        self.store.memory.review(scope.character_id, memory, self.key(), {"action": "forget", "expected_version": 2})
+        self.assertEqual(read()["items"], [{"memory_id": memory, "version": 1, "status": "forgotten"}])
+
     def test_budget_profiles_cut_whole_units_and_hash_ignores_time(self):
         count, base, limited, small = self.budget_fixture()
         self.assertIn("policy", limited.document)

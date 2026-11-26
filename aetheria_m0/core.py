@@ -338,13 +338,17 @@ class Core:
         else:
             scope = self.request_scope(request)
             if method == "conversation_status":
-                return conversations.status(scope)
+                return {**conversations.status(scope), "context_mode": self.context_mode}
             if method == "conversation_history":
                 return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
             state = "archived" if method == "conversation_archive" else "active"
             result = conversations.set_state(scope, state, self.store.withdraw_queued)
         self.wake.set()
         return result
+
+    @property
+    def context_mode(self):
+        return "cognitive_preview" if self.preview else "ordinary"
 
     async def command(self, request):
         method = request.get("method")
@@ -364,7 +368,7 @@ class Core:
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context": self.context}
+                    "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context_mode": self.context_mode, "context": self.context}
         if method in DOMAIN_COMMANDS:
             return self.domain_command(method, request)
         if method in SOCIAL_COMMANDS:
@@ -407,6 +411,15 @@ class Core:
         row = self.store.get(op)
         if not row or self.operation_scope(row) != scope:
             raise Rejected("not_found")
+        if method == "turn_memory_context":
+            if (scope == LEGACY or request.get("owner_id", scope.owner_id) != scope.owner_id
+                    or request.get("turn_id") != row["turn_id"]):
+                raise Rejected("not_found")
+            if not self.store.conversations.active(scope):
+                raise Rejected("archived")
+            evidence = self.store.cognitive.turn_memory(scope, op, self.recipient)
+            return {**evidence, "context_mode": self.context_mode, "operation": op,
+                    "turn_id": row["turn_id"], "turn_state": row["turn_state"]}
         if method == "get":
             return row
         if method in ("presentation_intent", "presentation_receipt"):

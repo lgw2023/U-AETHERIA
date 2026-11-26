@@ -17,7 +17,13 @@ static NSString *failure(NSString *code) {
 @implementation QuickChat {
     NSWindow *_window;
     MemoryWindow *_memory;
-    NSButton *_memoryButton;
+    NSButton *_memoryButton, *_basisButton;
+    NSPopUpButton *_turns;
+    NSTextField *_mode;
+    NSPopover *_basis;
+    NSTextView *_basisText;
+    NSNumber *_bindingGeneration;
+    NSUInteger _basisRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
     NSTextField *_heading, *_status, *_notice;
@@ -73,6 +79,81 @@ static NSString *failure(NSString *code) {
     return scroll;
 }
 
+- (void)clearBasis {
+    ++_basisRevision;
+    [_basis close];
+    _basisText.string = @"";
+}
+
+- (void)turnChanged:(id)sender { [self clearBasis]; }
+
+- (void)setMode:(NSString *)mode {
+    _mode.stringValue = [mode isEqual:@"cognitive_preview"] ? @"当前连接 · 本机认知预览" :
+        [mode isEqual:@"ordinary"] ? @"当前连接 · 普通模式" : @"当前连接 · 模式待确认";
+}
+
+- (void)showBasis:(id)sender {
+    NSDictionary *turn = _turns.selectedItem.representedObject;
+    if (!turn || !_online || !_bindingGeneration) return;
+    [self clearBasis];
+    if (!_basis) {
+        _basis = [NSPopover new];
+        _basis.behavior = NSPopoverBehaviorTransient;
+        NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,380,190)];
+        scroll.hasVerticalScroller = YES;
+        _basisText = [[NSTextView alloc] initWithFrame:scroll.bounds];
+        _basisText.editable = NO;
+        _basisText.font = [NSFont systemFontOfSize:14];
+        _basisText.textContainerInset = NSMakeSize(10,8);
+        _basisText.autoresizingMask = NSViewWidthSizable;
+        _basisText.textContainer.widthTracksTextView = YES;
+        scroll.documentView = _basisText;
+        _basis.contentViewController = [NSViewController new];
+        _basis.contentViewController.view = scroll;
+        _basis.contentSize = scroll.frame.size;
+    }
+    _basisText.string = @"正在核对本回合的上下文…";
+    [_basis showRelativeToRect:_basisButton.bounds ofView:_basisButton preferredEdge:NSRectEdgeMaxY];
+    NSUInteger revision = _basisRevision;
+    NSMutableDictionary *body = [_scope mutableCopy];
+    [body addEntriesFromDictionary:turn];
+    body[@"binding_generation"] = _bindingGeneration;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
+        NSDictionary *reply = post(@"turn_memory_context", body);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (revision != self->_basisRevision || !self->_basis.shown || !self->_window.visible ||
+                ![turn isEqual:self->_turns.selectedItem.representedObject]) return;
+            self->_basisText.string = [self basisDescription:reply];
+        });
+    });
+}
+
+- (NSString *)basisDescription:(NSDictionary *)r {
+    if (!r || r[@"error"]) return @"无法读取此回合，请重新选择或连接";
+    NSDictionary *states = @{@"queued":@"已排队", @"dispatching":@"正在准备", @"running":@"正在回复",
+        @"cancelling":@"正在取消", @"completed":@"已完成", @"cancelled":@"已取消", @"failed":@"失败", @"unknown":@"结果未知"};
+    NSString *heading = [NSString stringWithFormat:@"所选回合 · %@\n", states[r[@"turn_state"]] ?: @"状态待确认"];
+    if (![r[@"bound"] boolValue]) return [heading stringByAppendingString:@"本回合尚无已绑定的上下文"];
+    if ([r[@"turn_mode"] isEqual:@"ordinary"]) return [heading stringByAppendingString:@"本回合使用普通模式，未纳入长期记忆"];
+    if (![r[@"items"] count]) return [heading stringByAppendingString:@"本回合使用本机认知预览，未纳入记忆"];
+    NSMutableArray *lines = [NSMutableArray arrayWithObject:[heading stringByAppendingString:@"本回合上下文纳入的记忆（本机认知预览）"]];
+    for (NSDictionary *row in r[@"items"]) {
+        NSString *status = row[@"status"];
+        if (![status isEqual:@"current"]) {
+            NSString *reason = [status isEqual:@"updated"] ? @"已更新，此版本已失效" :
+                [status isEqual:@"forgotten"] ? @"已在本机停止使用" : @"当前无权查看内容或来源";
+            [lines addObject:[NSString stringWithFormat:@"当时 v%@ · %@",row[@"version"],reason]];
+            continue;
+        }
+        [lines addObject:[NSString stringWithFormat:@"%@ · v%@ · 当前有效\n%@",
+            [row[@"type"] isEqual:@"fact"] ? @"事实" : @"摘要", row[@"version"], row[@"content"]]];
+        for (NSDictionary *source in row[@"sources"])
+            [lines addObject:[NSString stringWithFormat:@"来源 · 会话 %@，消息 #%@",source[@"conversation"],source[@"message"]]];
+        if ([row[@"more_sources"] boolValue]) [lines addObject:@"另有来源，可在角色记忆中查看"];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+
 - (void)buildWindow {
     _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,500)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
@@ -100,8 +181,15 @@ static NSString *failure(NSString *code) {
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
+    _mode = [NSTextField labelWithString:@"当前连接 · 模式待确认"];
+    _turns = [NSPopUpButton new];
+    _turns.target = self;
+    _turns.action = @selector(turnChanged:);
+    [_turns setAccessibilityLabel:@"选择要核对的回合"];
+    _basisButton = [self button:@"查看回合记忆依据" action:@selector(showBasis:)];
+    NSStackView *basisRow = [NSStackView stackViewWithViews:@[_turns,_basisButton]];
     NSScrollView *history = [self editor:NO], *input = [self editor:YES];
-    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,choices,_status,history,input,buttons,_notice]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,choices,_mode,_status,history,basisRow,input,buttons,_notice]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -139,14 +227,15 @@ static NSString *failure(NSString *code) {
     [self controls];
     [self refresh];
 }
-- (void)openMemory:(id)sender { [_memory open]; }
-- (void)stop { [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
+- (void)stop { [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { [self stop]; }
 
 - (void)controls {
     _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
     _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
+    _turns.enabled = _basisButton.enabled = !_busy && _online && _turns.numberOfItems > 0;
     _memoryButton.enabled = !_busy && _online;
     _send.enabled = !_busy && _online;
     _input.editable = !_busy && _scope.count;
@@ -154,6 +243,10 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)resetHistory {
+    [self clearBasis];
+    [_turns removeAllItems];
+    _bindingGeneration = nil;
+    [self setMode:nil];
     [_memory clearSources];
     ++_revision;
     _operation = _epoch = _turnState = nil;
@@ -198,6 +291,7 @@ static NSString *failure(NSString *code) {
 - (void)characterChanged:(id)sender { [self choices:_characters.selectedItem.representedObject]; }
 - (void)choices:(NSString *)candidate {
     if (_busy) return;
+    [self clearBasis];
     _busy = YES;
     ++_revision;
     _status.stringValue = @"正在连接…";
@@ -206,11 +300,13 @@ static NSString *failure(NSString *code) {
         self->_busy = NO;
         if (r[@"error"]) {
             self->_online = NO;
+            [self setMode:nil];
             [self->_memory connectionLost:r[@"error"]];
             self->_status.stringValue = failure(r[@"error"]);
         } else {
             NSDictionary *binding = r[@"binding"];
             if (!candidate) [self takeScope:binding];
+            [self setMode:r[@"context_mode"]];
             [self fill:self->_characters items:r[@"characters"] selected:r[@"character"]];
             [self fill:self->_conversations items:r[@"conversations"] selected:binding[@"conversation_id"]];
             if (!candidate && binding[@"conversation_id"]) {
@@ -233,6 +329,7 @@ static NSString *failure(NSString *code) {
     if (sender == _create) body[@"create"] = @YES;
     else if (_conversations.selectedItem.representedObject) body[@"conversation_id"] = _conversations.selectedItem.representedObject;
     else return;
+    [self clearBasis];
     [_memory bind:@{} title:@"正在切换会话"];
     _busy = YES;
     ++_revision;
@@ -261,6 +358,8 @@ static NSString *failure(NSString *code) {
         if (revision != self->_revision || !self->_window.visible) return;
         self->_online = r[@"error"] == nil;
         if (!self->_online) {
+            [self clearBasis];
+            [self setMode:nil];
             [self->_memory connectionLost:r[@"error"]];
             if ([r[@"error"] isEqual:@"archived"] || [r[@"error"] isEqual:@"not_found"])
                 [self resetHistory];
@@ -278,11 +377,22 @@ static NSString *failure(NSString *code) {
 - (void)render:(NSDictionary *)r {
     NSMutableString *added = [NSMutableString new];
     NSMutableDictionary *binding = [_scope mutableCopy];
-    binding[@"binding_generation"] = r[@"binding_generation"];
+    [self setMode:r[@"context_mode"]];
+    _bindingGeneration = r[@"binding_generation"];
+    binding[@"binding_generation"] = _bindingGeneration;
     [_memory bind:binding title:_heading.stringValue];
-    if ([r[@"reset"] boolValue]) { _committedLength = 0; [_memory clearSources]; }
+    if ([r[@"reset"] boolValue]) { _committedLength = 0; [_memory clearSources]; [self clearBasis]; [_turns removeAllItems]; }
     for (NSDictionary *row in r[@"rows"]) {
         NSString *kind = row[@"kind"], *content = row[@"content"];
+        if ([kind isEqual:@"user"] && row[@"turn_id"] && row[@"operation"]) {
+            NSString *snippet = [content substringWithRange:[content rangeOfComposedCharacterSequencesForRange:
+                NSMakeRange(0,MIN(content.length,18u))]];
+            NSString *label = [NSString stringWithFormat:@"#%@　%@",row[@"seq"],snippet];
+            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:label action:nil keyEquivalent:@""];
+            item.representedObject = @{@"operation":row[@"operation"], @"turn_id":row[@"turn_id"]};
+            [_turns.menu addItem:item];
+            if (!_basis.shown) [_turns selectItem:item];
+        }
         if ([kind isEqual:@"user"] && [row[@"source_event_id"] isKindOfClass:NSString.class])
             [_memory addSource:row];
         if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"])
@@ -326,6 +436,7 @@ static NSString *failure(NSString *code) {
     NSString *text = [_input.string copy];
     if (!_sendID || ![_sendText isEqual:text]) _sendID = NSUUID.UUID.UUIDString;
     _sendText = text;
+    [self clearBasis];
     _busy = YES;
     ++_revision;
     [self controls];
@@ -347,6 +458,7 @@ static NSString *failure(NSString *code) {
 
 - (void)cancel:(id)sender {
     if (!_cancel.enabled || !_operation) return;
+    [self clearBasis];
     _busy = YES;
     ++_revision;
     [self controls];
@@ -373,6 +485,12 @@ static NSString *failure(NSString *code) {
         NSPopUpButton *popup = [action isEqual:@"character"] ? _characters : _conversations;
         [popup selectItemWithTitle:command[@"title"]];
         if (popup.action) [NSApp sendAction:popup.action to:popup.target from:popup];
+    } else if ([action isEqual:@"turn"]) {
+        NSInteger index = [command[@"index"] integerValue];
+        if (index >= 0 && index < _turns.numberOfItems) [_turns selectItemAtIndex:index];
+        [self turnChanged:nil];
+    } else if ([action isEqual:@"basis"]) {
+        if (_basisButton.enabled) [_basisButton performClick:nil];
     } else if ([action isEqual:@"close"]) [_window performClose:nil];
     else if ([action isEqual:@"hide"]) [_window orderOut:nil];
     else if ([action isEqual:@"compose"]) {
@@ -397,6 +515,8 @@ static NSString *failure(NSString *code) {
     evidence(@{@"kind":@"chat_probe", @"action":action, @"visible":@(_window.visible),
         @"windows":@(count), @"window":@(_window.windowNumber), @"busy":@(_busy),
         @"heading":_heading.stringValue, @"status":_status.stringValue, @"notice":_notice.stringValue,
+        @"mode":_mode.stringValue, @"turns":_turns.itemTitles, @"selected_turn":_turns.selectedItem.representedObject ?: @{},
+        @"basis":_basis.shown ? _basisText.string : @"",
         @"history":_history.string, @"draft":_input.string, @"operation":_operation ?: @"",
         @"scope":_scope ?: @{}, @"seq":_seq ?: @0, @"send_enabled":@(_send.enabled),
         @"cancel_enabled":@(_cancel.enabled), @"timer":@(_timer.valid),
