@@ -31,7 +31,7 @@ python3 scripts/local_checks.py
 | Avatar source / synthetic | 检查公开仓库的源码资源边界，运行 Avatar 的 Python、Node 和几何合成回归 | 当前 source/synthetic inventory 与被测规则；不验证第三方模型或授权资格 |
 | 原生 WorkshopPlayer | `native-workshop` 在当前 Mac 编译普通及 instrumentation AppKit 桌宠，以内存合成图运行实际播放器并保存 JSON | 吃饭时序、动作取消/替换、表情裁切、镜像、缓存与计时器有界；不替代目标 Mac 的原始角色视觉与长时驻留验收，见[本轮报告](../quality/avatar-workshop-native-regression-2026-11-25.md) |
 | 原生外观与工坊短时驻留 | 同一原生检查组验证共用 PortraitView 的几何/alpha/镜像/离屏密度，生成 41 场景审阅册，并执行 120 秒实际 AppKit 驻留及减少动态的预期拒绝 | 合成输入使用显式进程内动态夹具，记录实际/有效设置，不写系统偏好；覆盖渲染、生命周期、缓存与资源记录。原画人工结论和完整 1800 秒常驻另行记证，见[外观验收报告](../quality/avatar-appearance-review-2026-11-25.md) |
-| 独立外观预览器 | `art-preview` 组运行 Node 逻辑测试及锁定 Playwright 的 Chromium 回归，保存截图与 execution.json；本轮工作树 16 项逻辑通过、23 组浏览器已定义未运行，另 3 组源码 VM 通过，见[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md) | file:// 初始化、单图/八格导入、比例、控制与减少动态；关键姿势另覆盖分段切镜、分组/部分依赖、共享来源、暂停取消、后发导入和清理。本轮增加下沿边缘与八/七段回归；旧三组十段保留。192格离线技术/人工实看已完成，160对网页原画及实播另交本机。工作树/VM 不代替最终 clean head 四组、PNG 解码或原画/原生/物理平台验收，见[运行说明](../../spikes/avatar/art-preview/README.md) |
+| 独立外观预览器 | `art-preview` 组运行 Node 逻辑测试及锁定 Playwright 的 Chromium 回归，保存截图与 execution.json；下沿验收中 16 项逻辑、23 组本机 Chromium 均通过，另 3 组源码 VM 通过，见[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md) | file:// 初始化、单图/八格导入、比例、控制与减少动态；关键姿势另覆盖分段切镜、分组/部分依赖、共享来源、暂停取消、后发导入和清理。本轮增加下沿边缘与八/七段回归；旧三组十段保留。192格离线技术/人工实看已完成，本机另完成 160 对原画静态、两档实播与控制复核。工作树/VM 不代替最终 clean head 四组、PNG 解码或原画/原生/物理平台验收，见[运行说明](../../spikes/avatar/art-preview/README.md) |
 
 **当前未自动启用：** 全库Markdown文件/锚点检查、Feature/ADR/验收ID引用检查、OpenAPI breaking-change、Swift/TypeScript兼容fixtures、完整迁移升级、完整的 Secret/依赖/许可/生产资源扫描和平台实机测试。Avatar 的 source/synthetic 边界检查只覆盖其脚本明确列出的规则。全库引用可以在文档评审中人工或以临时静态工具检查，需逐次记录结果；不因此宣称持续CI门禁已建立。
 

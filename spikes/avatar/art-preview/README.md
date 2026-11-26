@@ -148,7 +148,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 | `boundary-enter` | B01 260 → U01 100 → U02 100 → U03 100 → U04 100 → U05 100 → U06 120 → T01 360 | 1240 | T01 / T01 |
 | `boundary-exit` | T06 240 → D01 100 → D02 100 → D03 100 → D04 100 → D05 120 → B05 360 | 1120 | B05 / B05 |
 
-入场八段、离场七段，最后一段完整停留后完成索引分别为 8、7。U 帧采用阶段名 `boundary-in`，D 帧采用 `boundary-out`；同名阶段通过姿势 ID 和 `phaseIndex` 区分。以上为配置时长，实际时序和可读性需本机原画实播。
+入场八段、离场七段，最后一段完整停留后完成索引分别为 8、7。U 帧采用阶段名 `boundary-in`，D 帧采用 `boundary-out`；同名阶段通过姿势 ID 和 `phaseIndex` 区分。小档实测入场 1255.8 ms、离场 1121.3 ms，大档 1253.1 / 1129.1 ms。[阶段报告](../../../docs/quality/qiguang-book-boundary-c03-r01-2026-11-26.md)记录阶段事件和切镜差异。
 
 入场只需 P00/B01/T01/U01–U06，离场只需 P00/T06/B05/D01–D05；P00 同时是播放与 Stop 的必需图。仅缺另一方向素材不阻止当前片段。T01/T06 与 contact 组共享同一确认来源；导入、替换、换组和清空沿用通用规则。
 

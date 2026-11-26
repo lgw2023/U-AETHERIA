@@ -2,7 +2,7 @@
   "schema_version": 1,
   "stage": "qiguang-book-boundary-c03-r01",
   "date": "2026-11-26",
-  "status": "art-offline-reviewed-pending-local-acceptance",
+  "status": "local-art-accepted",
   "issue": "https://github.com/lgw2023/U-AETHERIA/issues/86",
   "branch": "art/qiguang-book-boundary-20261126",
   "base_commit": "4dd28ec601bede9627ae1b2d44e555b3e9c95696",
@@ -138,7 +138,8 @@
       "sha256": "4663bb0f5e63688d8735e738c6dd8c3a5b8f6b75e7d96e9c900b78cb14f93555",
       "selected_attempt": 6,
       "status": "selected-original-and-offline-reviewed",
-      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector."
+      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector.",
+      "local_visual_position": "书页与金边在两靴下方露出窄条，接底。"
     },
     {
       "id": "U02",
@@ -148,7 +149,12 @@
       "bytes": 1123932,
       "sha256": "29245a7bd7fda9eb03f8f28999274624d6cc427057b8f621eba38a86c6b69bc7",
       "selected_attempt": 3,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "闭书已完整可见，书顶在靴底以下，书底与舞台下沿留细缝。",
+      "local_visual_top_y_range_source_px": [
+        1330,
+        1345
+      ]
     },
     {
       "id": "U03",
@@ -158,7 +164,12 @@
       "bytes": 1091488,
       "sha256": "03bbaae1869a4f9346372a3b46038e6ac1bf245f02fdda5592f5b530ec0d45d5",
       "selected_attempt": 1,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书盖住双靴内侧及鞋底之间的空隙，外侧金底可见。",
+      "local_visual_top_y_range_source_px": [
+        1220,
+        1240
+      ]
     },
     {
       "id": "U04",
@@ -168,7 +179,12 @@
       "bytes": 1092935,
       "sha256": "96f6c32f2be7317ed4acfaa8359777b3cc2f3792ba9614e1fb415b836c4cd85b",
       "selected_attempt": 1,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书升至膝前，书顶在短裤以下，双掌仍留空。",
+      "local_visual_top_y_range_source_px": [
+        1135,
+        1150
+      ]
     },
     {
       "id": "U05",
@@ -178,7 +194,12 @@
       "bytes": 1104498,
       "sha256": "cd069864ca88fb1b74b843fbee123a9d3b8404e1d712b740e67056fd045f0042",
       "selected_attempt": 3,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书顶贴近裤腿翻边，双掌分开，两侧前襟的灰蓝块显出。",
+      "local_visual_top_y_range_source_px": [
+        1085,
+        1105
+      ]
     },
     {
       "id": "U06",
@@ -188,7 +209,12 @@
       "bytes": 1101877,
       "sha256": "555683277a4332473253396506124fcb8e880fd2d6a5fd3dbaa7285d0b694067",
       "selected_attempt": 4,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书顶升入短裤前方，两掌仍未握书，接 T01 时书上移距离明显增大。",
+      "local_visual_top_y_range_source_px": [
+        1060,
+        1075
+      ]
     },
     {
       "id": "D01",
@@ -198,7 +224,12 @@
       "bytes": 1131134,
       "sha256": "16673d043e1561be9a3022b8224176006bfcd16e6faf3ae623e77a6667e02c91",
       "selected_attempt": 3,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "双掌已离书，书位降至大腿下部与靴口之间。",
+      "local_visual_top_y_range_source_px": [
+        1125,
+        1140
+      ]
     },
     {
       "id": "D02",
@@ -208,7 +239,12 @@
       "bytes": 1124173,
       "sha256": "facb7773ee30b7017c95d49369c6ea0c273ccb815d941bd704b069b747d6ac64",
       "selected_attempt": 1,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书跨过靴面，书底低于两侧金色鞋底。",
+      "local_visual_top_y_range_source_px": [
+        1235,
+        1250
+      ]
     },
     {
       "id": "D03",
@@ -218,7 +254,12 @@
       "bytes": 1148878,
       "sha256": "1e8873b0013b5dbef7d7172167587525de1408f5871a0d663924bca9724d6b5a",
       "selected_attempt": 1,
-      "status": "selected-original-and-offline-reviewed"
+      "status": "selected-original-and-offline-reviewed",
+      "local_visual_position": "书顶仍在靴底上方，书底与舞台下沿之间可见空隙。",
+      "local_visual_top_y_range_source_px": [
+        1275,
+        1290
+      ]
     },
     {
       "id": "D04",
@@ -229,7 +270,8 @@
       "sha256": "de24d0d83656448fbbc1291bf022181296f33d44550dfeff3e3d15f7a833847f",
       "selected_attempt": 1,
       "status": "selected-original-and-offline-reviewed",
-      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector."
+      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector.",
+      "local_visual_position": "鞋底已完全露出，书身下半越过舞台底边。"
     },
     {
       "id": "D05",
@@ -240,7 +282,8 @@
       "sha256": "06b2bc5d91f2084c168f6d316248aae156bc373f8195b0370164f30b27e96350",
       "selected_attempt": 5,
       "status": "selected-original-and-offline-reviewed",
-      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector."
+      "measurement_scope": "Isolated bottom book ROI, alpha>=128, visually attributed; not a general semantic book detector.",
+      "local_visual_position": "底行只剩书顶和页块，位置较 D04 偏左，下一帧 B05 空手。"
     }
   ],
   "generation": {
@@ -748,7 +791,7 @@
       "right": -10
     },
     "D04_to_D05_bottom_book_center_delta_source_px": -13.5,
-    "normal_speed_effect": "pending-local-observation"
+    "normal_speed_effect": "Visible smaller U05 to U06 rise, larger cut to T01, and small leftward book tip and upward boot shift at D05. Accepted for this animatic."
   },
   "offline_art": {
     "status": "technical-and-visual-review-completed",
@@ -831,7 +874,7 @@
     "browser_or_physical_dpr_acceptance": false
   },
   "tool": {
-    "status": "implemented-working-tree-browser-pending",
+    "status": "local-logic-and-browser-passed",
     "entry": "spikes/avatar/art-preview/pose-preview.html",
     "preview_version": "pose-0.4",
     "review_groups": [
@@ -1046,34 +1089,403 @@
     }
   },
   "browser_art": {
-    "status": "pending-local",
+    "status": "accepted-with-observed-cut-differences",
     "planned_static": {
       "four_background_pairs": 128,
       "guide_pairs": 32,
       "total_pairs": 160
     },
-    "actual_static_pairs": null,
-    "actual_playback_control_pairs": null,
-    "actual_durations": null,
-    "observations": null,
-    "source_sha256": null,
-    "evidence": null,
-    "platform": null,
-    "errors": null,
-    "external_requests": null,
-    "browser_closed": null
+    "actual_static_pairs": 160,
+    "actual_playback_control_pairs": 270,
+    "actual_durations": [
+      {
+        "scale": 1,
+        "script": "boundary-enter",
+        "configured": 1240,
+        "observed": 1255.8,
+        "events": [
+          {
+            "index": 73,
+            "pose": "B01",
+            "ms": 0,
+            "atMs": 9713.8
+          },
+          {
+            "index": 75,
+            "pose": "U01",
+            "ms": 272.5,
+            "atMs": 9986.5
+          },
+          {
+            "index": 77,
+            "pose": "U02",
+            "ms": 372.5,
+            "atMs": 10086.5
+          },
+          {
+            "index": 79,
+            "pose": "U03",
+            "ms": 472.5,
+            "atMs": 10186.5
+          },
+          {
+            "index": 81,
+            "pose": "U04",
+            "ms": 572.6,
+            "atMs": 10286.5
+          },
+          {
+            "index": 83,
+            "pose": "U05",
+            "ms": 672.6,
+            "atMs": 10386.5
+          },
+          {
+            "index": 85,
+            "pose": "U06",
+            "ms": 771.6,
+            "atMs": 10485.7
+          },
+          {
+            "index": 87,
+            "pose": "T01",
+            "ms": 889.2,
+            "atMs": 10603.2
+          },
+          {
+            "index": 89,
+            "pose": "T01",
+            "ms": 1255.8,
+            "atMs": 10969.8
+          }
+        ]
+      },
+      {
+        "scale": 1,
+        "script": "boundary-exit",
+        "configured": 1120,
+        "observed": 1121.3,
+        "events": [
+          {
+            "index": 94,
+            "pose": "T06",
+            "ms": 0,
+            "atMs": 11048.3
+          },
+          {
+            "index": 96,
+            "pose": "D01",
+            "ms": 254.2,
+            "atMs": 11302.7
+          },
+          {
+            "index": 98,
+            "pose": "D02",
+            "ms": 354.7,
+            "atMs": 11403.2
+          },
+          {
+            "index": 100,
+            "pose": "D03",
+            "ms": 454.7,
+            "atMs": 11503.2
+          },
+          {
+            "index": 102,
+            "pose": "D04",
+            "ms": 554.7,
+            "atMs": 11603.2
+          },
+          {
+            "index": 104,
+            "pose": "D05",
+            "ms": 654.7,
+            "atMs": 11703.2
+          },
+          {
+            "index": 106,
+            "pose": "B05",
+            "ms": 771.4,
+            "atMs": 11819.9
+          },
+          {
+            "index": 108,
+            "pose": "B05",
+            "ms": 1121.3,
+            "atMs": 12169.8
+          }
+        ]
+      },
+      {
+        "scale": 2,
+        "script": "boundary-enter",
+        "configured": 1240,
+        "observed": 1253.1,
+        "events": [
+          {
+            "index": 73,
+            "pose": "B01",
+            "ms": 0,
+            "atMs": 10298.6
+          },
+          {
+            "index": 75,
+            "pose": "U01",
+            "ms": 269.8,
+            "atMs": 10568.6
+          },
+          {
+            "index": 77,
+            "pose": "U02",
+            "ms": 369.8,
+            "atMs": 10668.5
+          },
+          {
+            "index": 79,
+            "pose": "U03",
+            "ms": 469.8,
+            "atMs": 10768.6
+          },
+          {
+            "index": 81,
+            "pose": "U04",
+            "ms": 569.8,
+            "atMs": 10868.6
+          },
+          {
+            "index": 83,
+            "pose": "U05",
+            "ms": 669.8,
+            "atMs": 10968.5
+          },
+          {
+            "index": 85,
+            "pose": "U06",
+            "ms": 769.8,
+            "atMs": 11068.5
+          },
+          {
+            "index": 87,
+            "pose": "T01",
+            "ms": 886.4,
+            "atMs": 11185.2
+          },
+          {
+            "index": 89,
+            "pose": "T01",
+            "ms": 1253.1,
+            "atMs": 11551.9
+          }
+        ]
+      },
+      {
+        "scale": 2,
+        "script": "boundary-exit",
+        "configured": 1120,
+        "observed": 1129.1,
+        "events": [
+          {
+            "index": 94,
+            "pose": "T06",
+            "ms": 0,
+            "atMs": 11655.1
+          },
+          {
+            "index": 96,
+            "pose": "D01",
+            "ms": 246.7,
+            "atMs": 11902
+          },
+          {
+            "index": 98,
+            "pose": "D02",
+            "ms": 346.7,
+            "atMs": 12001.9
+          },
+          {
+            "index": 100,
+            "pose": "D03",
+            "ms": 446.7,
+            "atMs": 12101.9
+          },
+          {
+            "index": 102,
+            "pose": "D04",
+            "ms": 546.5,
+            "atMs": 12201.6
+          },
+          {
+            "index": 104,
+            "pose": "D05",
+            "ms": 646.7,
+            "atMs": 12301.8
+          },
+          {
+            "index": 106,
+            "pose": "B05",
+            "ms": 763.4,
+            "atMs": 12418.5
+          },
+          {
+            "index": 108,
+            "pose": "B05",
+            "ms": 1129.1,
+            "atMs": 12784.2
+          }
+        ]
+      }
+    ],
+    "observations": {
+      "U01": "书页与金边在两靴下方露出窄条，接底。",
+      "U02": "闭书已完整可见，书顶在靴底以下，书底与舞台下沿留细缝。",
+      "U03": "书盖住双靴内侧及鞋底之间的空隙，外侧金底可见。",
+      "U04": "书升至膝前，书顶在短裤以下，双掌仍留空。",
+      "U05": "书顶贴近裤腿翻边，双掌分开，两侧前襟的灰蓝块显出。",
+      "U06": "书顶升入短裤前方，两掌仍未握书，接 T01 时书上移距离明显增大。",
+      "D01": "双掌已离书，书位降至大腿下部与靴口之间。",
+      "D02": "书跨过靴面，书底低于两侧金色鞋底。",
+      "D03": "书顶仍在靴底上方，书底与舞台下沿之间可见空隙。",
+      "D04": "鞋底已完全露出，书身下半越过舞台底边。",
+      "D05": "底行只剩书顶和页块，位置较 D04 偏左，下一帧 B05 空手。"
+    },
+    "source_sha256": {
+      "pose-preview.html": "2c97bc33a9223412847141b51a0a8237cb16b6508fd26fd363f59f7fb23c489e",
+      "pose-preview.js": "68c550e137b5fb5c16a53bc0032f8d62daf5a8f91379b3c4859178ee2e71d160",
+      "pose-preview-core.js": "27e98a03a4a9d8f541033ba86c0ac1aeff54e3f304adab31e94057021e172dc9",
+      "pose-preview.css": "e344e58a1fe43b16eb0990b17f955b2efbf044cb2eb697be6dd7f2364188eccd",
+      "styles.css": "a5507bb5c3216f51d8f227cbea7d34c36a3176b9e7e9971897575268349da348",
+      "preview-core.js": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0"
+    },
+    "evidence": {
+      "root": "qiguang-boundary-pr88-local-20261126",
+      "index": "review-index.json",
+      "sha256": "887208f76b6244152f25e02020f477d74c83556c4cf22c781de6a57477f71139",
+      "capture_head": "09d972cc03a291306b340f904529270072fd9d34",
+      "pair_counts": {
+        "playback-v2": {
+          "pairs": 102,
+          "index_sha256": "b83a07b1edb84d3c32bdfe2d19fe6ebcd1d9696832d1bfa3ffb6d3112bc41895",
+          "browser_closed": true
+        },
+        "controls": {
+          "pairs": 108,
+          "index_sha256": "adacbca9aa012bc72f508bb9b3ea71cba7eebc40b433893030e1ea50a44ff643",
+          "browser_closed": true
+        },
+        "imports-v2": {
+          "pairs": 52,
+          "index_sha256": "ac933b9bc271887c32ded52eaa07c1c42b88e1d29641fdbf066b975ac5306020",
+          "browser_closed": true
+        },
+        "scope": {
+          "pairs": 8,
+          "index_sha256": "ba930b8c850b1c9b9ebb1241a434daa6a65c4308346cd91561f1ccf2e1bf6a0c",
+          "browser_closed": true
+        }
+      },
+      "events": {
+        "1x": {
+          "first": 1,
+          "last": 111,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "2x": {
+          "first": 1,
+          "last": 111,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "1x-boundary-enter": {
+          "first": 1,
+          "last": 185,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "1x-boundary-exit": {
+          "first": 1,
+          "last": 162,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "2x-boundary-enter": {
+          "first": 1,
+          "last": 185,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "2x-boundary-exit": {
+          "first": 1,
+          "last": 162,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "imports-v2": {
+          "first": 1,
+          "last": 277,
+          "max_export_dropped": 27,
+          "missing_after_union": 0
+        },
+        "reloaded": {
+          "first": 1,
+          "last": 2,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        },
+        "scope": {
+          "first": 1,
+          "last": 51,
+          "max_export_dropped": 0,
+          "missing_after_union": 0
+        }
+      },
+      "same_page_pixel_comparisons": {
+        "count": 70,
+        "all_equal": true
+      },
+      "all_phase_interruptions": 60,
+      "verified_legacy_sequences": 10,
+      "reload": [
+        {
+          "persisted": false,
+          "urls": 0,
+          "background": "light",
+          "status": "pagehide",
+          "pose": "B01",
+          "phase": "static",
+          "run": "163",
+          "reviewSet": "boundary",
+          "schedulerActive": "false"
+        }
+      ]
+    },
+    "platform": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "errors": 0,
+    "external_requests": 0,
+    "browser_closed": true
   },
   "final_local_checks": {
-    "status": "pending",
-    "tested_head": null,
-    "clean_commit": null,
-    "exits": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "summary_sha256": null
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/88",
+    "suites": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "binding": "Final tested commit, before/after cleanliness, exit codes, evidence path and digest are recorded on the PR after the commit exists."
   },
   "package": {
     "status": "sealed-and-verified",
@@ -1101,8 +1513,14 @@
     "layering-rigging-model"
   ],
   "publication": {
-    "issue_status": "open",
-    "delivery_mode": "draft-pr",
-    "binding": "See the actual Issue/PR record; local acceptance remains pending."
+    "issue": "https://github.com/lgw2023/U-AETHERIA/issues/86",
+    "pull_request": "https://github.com/lgw2023/U-AETHERIA/pull/88",
+    "merge_receipt": "https://github.com/lgw2023/U-AETHERIA/pull/88"
+  },
+  "local_synthetic": {
+    "capture_head": "09d972cc03a291306b340f904529270072fd9d34",
+    "logic_passed": 16,
+    "chromium_passed": 23,
+    "summary_sha256": "09e673480875554e1c26586aa93e52ed366c79114c7bebe54a71c2da43c5b403"
   }
 }

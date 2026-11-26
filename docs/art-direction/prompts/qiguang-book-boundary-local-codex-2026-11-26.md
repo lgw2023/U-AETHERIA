@@ -4,11 +4,13 @@
 **分支：** `art/qiguang-book-boundary-20261126` · **Issue：** [#86](https://github.com/lgw2023/U-AETHERIA/issues/86)。\
 **依据：** [制作 brief](../qiguang-book-boundary-production-brief.md)、[实际制作追溯](qiguang-book-boundary-imagegen-2026-11-26.md)、[阶段报告](../../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)、[机器记录](../../quality/qiguang-book-boundary-c03-r01-2026-11-26.json)。
 
+本机已完成原画专项和 23 组 Chromium，430 对原始证据及切镜差异见阶段报告。以下保留接手时的复验步骤。最终提交回执归 [PR #88](https://github.com/lgw2023/U-AETHERIA/pull/88)。
+
 ## 简版：可直接粘贴
 
 请接手 U-AETHERIA #86「栖光 C03 书本下沿出入 R01」本机核验与收尾。先读最新 AGENTS、CONTRIBUTING、ci-cd 和本阶段 brief/报告，核对 main、PR head 与交付清单，保留 A7、DeepSeek 和 #83 全部已验收结果。仅导入 raw/ 十六件：P00/B01/T01/T06/B05 五原件＋U01–U06/D01–D05 十一新图。书从固定源 y=1448 下沿在腿靴前进出，不能裁紧/缩放归一化；旧全宽 alpha 不能当靴底，分别看左右外侧 ROI 与底行道具。
 
-十六张最终原图、4×4 同尺度表及 **192 格两档离线实际目视已完成**，没有先行静态重画阻断；30 次生成/十一选稿已追溯。工具 `pose-0.4` 工作树 **16 项逻辑＋3 组源码 VM** 通过，**23 组浏览器尚未执行**。请完成十六图两档四背景＋参考线的 **160 对静态计划**、boundary-enter **1240 ms 八段**与 boundary-exit **1120 ms 七段**正常速度实播、同台端点/遮挡、各阶段改选和 Stop、暂停/换组/隐藏/两种减少动态、部分/跨组/失败/快速导入与重载清理。终态/减少动态分别 T01、B05；播放与 Stop 都需要 P00，Stop 回 P00。旧三组十段继续复核。真实时长、PNG/UI JSON、源码/素材摘要及实际数分别记录。最后在干净最终 head 跑 `python3 scripts/local_checks.py` 四组；全部 0、clean_commit=true、SHA 一致且专项通过后更新文档、#86 和 PR，按已有授权合并。Actions 关闭，本轮不新增 30 分钟常驻。按下方完整版执行与回报，未执行项目不能写通过。
+十六张最终原图、4×4 同尺度表及 **192 格两档离线实际目视已完成**，没有先行静态重画阻断；30 次生成/十一选稿已追溯。工具 `pose-0.4` 工作树 **16 项逻辑＋3 组源码 VM** 通过，**制作端未运行的 23 组浏览器已在本机通过**。请完成十六图两档四背景＋参考线的 **160 对静态计划**、boundary-enter **1240 ms 八段**与 boundary-exit **1120 ms 七段**正常速度实播、同台端点/遮挡、各阶段改选和 Stop、暂停/换组/隐藏/两种减少动态、部分/跨组/失败/快速导入与重载清理。终态/减少动态分别 T01、B05；播放与 Stop 都需要 P00，Stop 回 P00。旧三组十段继续复核。真实时长、PNG/UI JSON、源码/素材摘要及实际数分别记录。最后在干净最终 head 跑 `python3 scripts/local_checks.py` 四组；全部 0、clean_commit=true、SHA 一致且专项通过后更新文档、#86 和 PR，按已有授权合并。Actions 关闭，本轮不新增 30 分钟常驻。按下方完整版执行与回报，未执行项目不能写通过。
 
 ## 完整版
 
@@ -69,7 +71,7 @@ node spikes/avatar/art-preview/capture-review.cjs \
 
 当前工作树 **16 项逻辑（6＋10）与 3 组源码 VM 已通过**，绑定 `boundary-code-review/result.json`，7,542 bytes，SHA-256 `25c0baca2876e5860c2669325548e7a46bb86316a369eea442483fb41f2f87ca`。六份当前源码和逻辑日志摘要已独立复核；旧六目录/三组、共用时序函数及页面渲染/调度/导入/清理均保持。VM 使用替代解码器和受控节点，不是浏览器、PNG 解码或原画运行证据，也不是最终 clean head 门禁。
 
-**23 组 Chromium（原入口 10＋分镜 13）定义已齐，本轮尚未运行**，由本机执行并记录实际结果。检查数量随实际源码与输出回写，不用 #83 历史 15/21 代替本轮结果。已完成的离线 192 格、待本机的网页原画、合成测试和原生门禁分别记证。最终干净 PR head 从仓库根运行：
+**23 组 Chromium（原入口 10＋分镜 13）已在本机通过**，由本机执行并记录实际结果。检查数量随实际源码与输出回写，不用 #83 历史 15/21 代替本轮结果。已完成的离线 192 格、本机的网页原画、合成测试和原生门禁分别记证。最终干净 PR head 从仓库根运行：
 
 ```sh
 git diff --check

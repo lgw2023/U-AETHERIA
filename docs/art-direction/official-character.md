@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.11 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 已完成；#86 书本下沿原图/192格离线完成，待本机，见[当前报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)
+**版本：** v0.11 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 已完成；#86 书本下沿原图、192 格离线与本机原画验收完成，见[当前报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -87,4 +87,4 @@
 
 母版 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)与八表情 [Issue #69](https://github.com/lgw2023/U-AETHERIA/issues/69)均已完成，成果分别保留于[母版记录](../quality/qiguang-master-candidate-2026-11-25.md)、[R01 报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)和 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)；对应[母版本地任务](prompts/qiguang-master-c01-local-codex-2026-11-25.md)与[八表情任务](prompts/qiguang-expressions-local-codex-2026-11-25.md)保留为复现入口。
 
-已完成跨形态见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)，[#77 关键姿势](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)、[#81 书本过渡](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)、[#83 接触图](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)保留各自验收。当前 [Issue #86](https://github.com/lgw2023/U-AETHERIA/issues/86)、[下沿 brief](qiguang-book-boundary-production-brief.md)与[本地 Codex 简版/完整任务](prompts/qiguang-book-boundary-local-codex-2026-11-26.md)跟踪十一补图及边界分镜；30次实际调用见[制作追溯](prompts/qiguang-book-boundary-imagegen-2026-11-26.md)。新图沿用 C03/E02、T01/T06 书形与已验收角色识别点，不重认八表情。十六原图与192格两档离线已实看，工具工作树16项逻辑与3组源码VM已通过；23组浏览器、网页原画与实播待本机；正式选型继续由 OD-041 归口。
+已完成跨形态见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)，[#77 关键姿势](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)、[#81 书本过渡](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)、[#83 接触图](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)保留各自验收。当前 [Issue #86](https://github.com/lgw2023/U-AETHERIA/issues/86)、[下沿 brief](qiguang-book-boundary-production-brief.md)与[本地 Codex 简版/完整任务](prompts/qiguang-book-boundary-local-codex-2026-11-26.md)跟踪十一补图及边界分镜；30次实际调用见[制作追溯](prompts/qiguang-book-boundary-imagegen-2026-11-26.md)。新图沿用 C03/E02、T01/T06 书形与已验收角色识别点，不重认八表情。十六原图与192格两档离线已实看，工具工作树16项逻辑与3组源码VM已通过；本机 23 组浏览器、160 对静态及两档实播通过；正式选型继续由 OD-041 归口。
