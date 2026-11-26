@@ -50,7 +50,11 @@ class DSHAdapter:
     @classmethod
     @asynccontextmanager
     async def open(cls, config, session):
+        live = getattr(config, "live", None)
         root = config.state / "runtime"
+        if live:
+            live.check(config.state)
+            root = live.runtime_root(config.state)
         env = isolated_environment(root)
         workspace = root / "workspace"
         workspace.mkdir(mode=0o700, exist_ok=True)
@@ -58,7 +62,29 @@ class DSHAdapter:
         if package.get("version") != DSH_VERSION or package.get("name") != "@deepseek-ai/dsh":
             raise ProtocolError("dsh_version")
         patch = root / "core.patch.yml"
-        patch.write_text(
+        model_options = {"provider": DSH_PROVIDER, "model": DSH_MODEL}
+        base = f"http://127.0.0.1:{config.provider_port}"
+        live_patch = ""
+        preload = []
+        if live:
+            route = live.public
+            ref = route["credential_ref"]
+            base = route["endpoint"]
+            model_options = {"provider": route["provider"], "model": route["model"],
+                             "maxTokens": route["max_output_tokens"], "reasoningEffort": "off"}
+            # A one-entry text catalog disables official listing and its idle refresh.
+            options = {"apiKeyEnv": ref, "baseURL": base, "models": [{"id": route["model"]}],
+                       "modelsMaxAgeMs": 0, "streamIdleTimeoutMs": 30000, "retryPolicy": {"mode": "normal", "maxRetries": 0}}
+            live_patch = "- " + json.dumps({"id": "llm-deepseek", "config": options}) + "\n"
+            del env["DEEPSEEK_API_KEY"]
+            witness = root / "witness"
+            witness.mkdir(mode=0o700, exist_ok=True)
+            env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
+                       AETHERIA_LIVE_TOKENS=str(route["max_output_tokens"]), AETHERIA_LIVE_REVISION=live.revision,
+                       AETHERIA_LIVE_CONFIG=str(config.state / "live-route.json"),
+                       AETHERIA_LIVE_WITNESS=str(witness / session))
+            preload = ["--import", BRIDGE.with_name("live_transport.mjs").as_uri()]
+        patch.write_text(live_patch +
             "- {id: tool-bash, disabled: true}\n"
             "- {id: tool-plugin-manager, disabled: true}\n"
             "- {id: llm-retry, disabled: true}\n"
@@ -68,12 +94,12 @@ class DSHAdapter:
         parent, child = socket.socketpair()
         events = asyncio.Queue(maxsize=64)
         with parent, child:
-            env.update(DEEPSEEK_BASE_URL=f"http://127.0.0.1:{config.provider_port}", AETHERIA_M0="1",
+            env.update(DEEPSEEK_BASE_URL=base, AETHERIA_M0="1",
                        AETHERIA_M0_FAULTS="1" if config.fixture_faults else "0",
                        AETHERIA_SPIKE_FD=str(child.fileno()), AETHERIA_SPIKE_SESSION=session,
                        AETHERIA_SPIKE_EFFECTS=str(root / "effects.txt"))
             proc = await asyncio.create_subprocess_exec(
-                config.node, config.dsh, "--profile", "sdk", "--patch", patch,
+                config.node, *preload, config.dsh, "--profile", "sdk", "--patch", patch,
                 cwd=workspace, env=env, pass_fds=(child.fileno(),),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                 limit=FRAME,
@@ -85,13 +111,17 @@ class DSHAdapter:
                 reader, writer = await asyncio.open_connection(sock=parent, limit=FRAME)
                 bridge = Peer(reader, writer, events)
                 adapter = cls(proc, sdk, bridge, events, session)
-                initialized = await sdk.call("initialize", {"cwd": str(workspace), "provider": DSH_PROVIDER,
-                                                               "model": DSH_MODEL}, timeout=12, sdk=True)
+                adapter.live = live
+                if live:
+                    live.check(config.state)
+                initialized = await sdk.call("initialize", {"cwd": str(workspace), **model_options}, timeout=12, sdk=True)
                 ready = await asyncio.wait_for(adapter.next_event(), 3)
                 if initialized.get("serverInfo", {}).get("name") != "deepseek-harness-sdk-runtime" or ready != {
                     "event": "ready", "version": 1,
                 }:
                     raise ProtocolError("dsh_handshake")
+                if live and not (await bridge.call("credentialSource"))["selected"]:
+                    raise ProtocolError("credential_source_mismatch")
                 yield adapter
             finally:
                 if proc.returncode is None:
@@ -115,6 +145,8 @@ class DSHAdapter:
             raise ProtocolError("history_seed_rejected")
 
     async def submit(self, text):
+        if self.live:
+            await self.bridge.call("admitText", {"text": text})
         result = await self.sdk.call("session/prompt", {"sessionId": self.session,
                                                        "contentBlocks": [{"type": "text", "text": text}]}, sdk=True)
         return result["messageId"]

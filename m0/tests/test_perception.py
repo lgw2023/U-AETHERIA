@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from aetheria_m0.store import Store
+from aetheria_m0.store import Store, VERSION
 
 
 class PermissionTests(unittest.TestCase):
@@ -237,7 +237,7 @@ class PermissionTests(unittest.TestCase):
         with closing(Store(path)) as updated:
             self.assertFalse(updated.perception.plan())
         with closing(sqlite3.connect(path)) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], VERSION)
             self.assertEqual(all_rows(db, names), before)
             self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
         self.assertEqual(path.stat().st_ino, inode)

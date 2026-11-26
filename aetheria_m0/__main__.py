@@ -9,6 +9,7 @@ import sys
 import uuid
 
 from . import core
+from .live import read_route
 from .host import Host, SOCKET, secure_root
 from .memory_commands import COMMANDS as MEMORY_COMMANDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS
@@ -24,7 +25,7 @@ def parser():
     commands = cli.add_subparsers(dest="command", required=True)
     for name in ("start", "_core"):
         start = commands.add_parser(name)
-        start.add_argument("--adapter", choices=("mock", "dsh"), required=True)
+        start.add_argument("--adapter", choices=("mock", "dsh", "live"), required=True)
         start.add_argument("--node", type=Path)
         start.add_argument("--dsh", type=Path)
         start.add_argument("--provider-port", type=int)
@@ -39,6 +40,7 @@ def parser():
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("perception-settings")
     commands.add_parser("perception-pause")
+    commands.add_parser("route-check")
     commands.add_parser("status")
     commands.add_parser("stop")
     submit = commands.add_parser("submit")
@@ -116,7 +118,17 @@ async def watch(state, operation, **scope):
 
 async def main(config):
     config.state = config.state.expanduser().absolute()
+    if config.command == "route-check":
+        route = read_route(config.state)
+        ref = route.public.get("credential_ref")
+        print(json.dumps({**route.snapshot(), "status": route.state,
+                          "credential_present": bool(ref and os.environ.get(ref, "").strip())}, ensure_ascii=False))
+        return
     if config.command in ("start", "_core"):
+        if config.adapter == "live" and any((config.provider_port is not None, config.cognitive_context_preview,
+                                             config.persona_context, config.social_context, config.fixture_faults,
+                                             config.perception_preview, config.emotion_test_windows)):
+            raise ProtocolError("live_route_conflicting_options")
         if config.cognitive_context_preview and config.adapter != "dsh":
             raise ProtocolError("cognitive_preview_requires_loopback_dsh")
         if config.adapter == "dsh" and (
@@ -124,11 +136,14 @@ async def main(config):
         ):
             raise ProtocolError("dsh_requires_node_bin_and_loopback_port")
         args = ["--adapter", config.adapter]
-        if config.adapter == "dsh":
+        if config.adapter in ("live", "dsh"):
+            if not config.node or not config.dsh:
+                raise ProtocolError("dsh_requires_node_and_bin")
             config.node = config.node.expanduser().resolve(strict=True)
             config.dsh = config.dsh.expanduser().resolve(strict=True)
-            args.extend(["--node", str(config.node), "--dsh", str(config.dsh),
-                         "--provider-port", str(config.provider_port)])
+            args.extend(["--node", str(config.node), "--dsh", str(config.dsh)])
+            if config.adapter == "dsh":
+                args.extend(["--provider-port", str(config.provider_port)])
         if config.perception_preview:
             if not (1 <= config.perception_interval <= 120 and 1 <= config.perception_idle <= 3600 and
                     2*config.perception_interval*1000 <= config.perception_ttl <= 300000):

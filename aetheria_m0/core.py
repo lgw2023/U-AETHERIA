@@ -12,6 +12,7 @@ import uuid
 
 from .perception import command as perception_command
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
+from .live import read_route
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, ProviderRecipient
@@ -61,12 +62,28 @@ class Core:
         self.context = None
         self.context_operation = None
         self.preview = getattr(config, "cognitive_context_preview", False)
-        self.recipient = (ProviderRecipient.loopback(config.provider_port) if getattr(config, "adapter", None) == "dsh"
-                          else ProviderRecipient("mock", "", 0))
+        self.live = read_route(config.state) if getattr(config, "adapter", None) == "live" else None
+        config.live = self.live
+        self.connection = self.live.state if self.live else None
+        self.retire_session = False
+        if self.live:
+            self.recipient = ProviderRecipient(self.live.public.get("provider", ""), self.live.public.get("model", ""), 0)
+        elif getattr(config, "adapter", None) == "dsh":
+            self.recipient = ProviderRecipient.loopback(config.provider_port)
+        else:
+            self.recipient = ProviderRecipient("mock", "", 0)
+
 
     async def supervise(self):
-        factory = DSHAdapter if self.config.adapter == "dsh" else MockAdapter
+        factory = DSHAdapter if self.config.adapter in ("dsh", "live") else MockAdapter
         self.store.interrupted()
+        queued_grant = None  # Pre-A7 and ordinary synthetic admissions have no live grant.
+        if self.live:
+            queued_grant = self.live.grant if self.live.enabled else ""
+        self.store.retire_queue(queued_grant, "route_changed")
+        if self.live and not self.live.enabled:
+            self.runtime_state = self.live.state
+            return
         retries = 0
         retired = None
         while retries <= 3:
@@ -75,6 +92,9 @@ class Core:
             started = time.monotonic()
             rotated = False
             try:
+                if self.live:
+                    self.live.check(self.config.state)
+                    self.retire_session = False
                 async with factory.open(self.config, session) as adapter:
                     self.backend = adapter
                     await self.reconcile(adapter, retired)
@@ -88,22 +108,40 @@ class Core:
                         self.context_operation = pending[1]
                     else:
                         history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context,
-                                                         include_social=self.config.social_context, recipient=self.recipient)
+                                                         include_social=self.config.social_context, recipient=self.recipient, live=self.live)
                     route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
                              if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
-                    metadata.update(route=route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
+                    metadata.update(route=self.live.snapshot() if self.live else route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
                     await adapter.seed_history(history)
                     self.store.record_context(session, metadata, scope)
                     self.context, self.scope = metadata, scope
                     self.runtime_state = "ready"
+                    if self.live and self.connection == "enabled":
+                        self.connection = "sdk_ready"
                     rotated = await self.drive(adapter, session, scope)
                     if rotated:
                         self.runtime_state = "starting"
-            except RUNTIME_ERRORS:
+            except RUNTIME_ERRORS as exc:
                 diagnostic("dsh_runtime_lost")
+                if self.live:
+                    changed = read_route(self.config.state) != self.live
+                    reason = "unavailable"
+                    if changed:
+                        reason = "route_disabled_or_changed"
+                    elif isinstance(exc, TimeoutError):
+                        reason = "timeout"
+                    elif isinstance(exc, EOFError):
+                        reason = "connection_lost"
+                    elif str(exc) == "credential_source_mismatch":
+                        reason = "credential_source_mismatch"
+                    self.connection = self.runtime_state = reason
+                    self.stop_live(reason, revoked=changed)
+                    return
             finally:
                 self.backend = self.active = self.checkpoint = self.interrupt_target = None
                 self.store.interrupted()
+            if self.live and not rotated:
+                return
             if rotated:
                 retired = session
                 retries = 0
@@ -114,6 +152,12 @@ class Core:
             if retries <= 3:
                 self.dsh_restarts += 1
                 await asyncio.sleep(0.15 * retries)
+
+    def stop_live(self, cause, *, revoked):
+        self.store.retire_queue("", cause)
+        if self.active:
+            self.store.settle(self.active, "cancelled" if revoked else "unknown", [], source="core", cause=cause)
+            self.deltas = deque((d for d in self.deltas if d["id"] != self.active), maxlen=64)
 
     async def reconcile(self, adapter: Adapter, session_filter=None):
         rows = self.store.reconciliation_targets(session_filter)
@@ -151,6 +195,12 @@ class Core:
         try:
             while True:
                 self.wake.clear()
+                if self.live:
+                    self.live.check(self.config.state)
+                    if self.runtime_state == "unavailable":
+                        return False
+                    if self.retire_session:
+                        return True
                 if self.active is None:
                     pending = self.store.next_input()
                     if pending and not self.can_dispatch(scope, pending[0], used, pending[1]):
@@ -162,6 +212,9 @@ class Core:
                         self.active, self.deadline = op, time.monotonic() + TURN_TIMEOUT
                         if fault:
                             await adapter.configure_fault(fault)
+                        if self.live:
+                            self.live.check(self.config.state)
+                            self.connection = "authenticating"
                         message = await adapter.submit(content)
                         if not valid_id(message):
                             raise ProtocolError("dsh_message_identity")
@@ -179,9 +232,17 @@ class Core:
                 wake = asyncio.create_task(self.wake.wait())
                 try:
                     timeout = max(0, self.deadline - time.monotonic()) if self.active else None
+                    if self.live:
+                        timeout = min(timeout if timeout is not None else 0.5, 0.5)
                     done, _ = await asyncio.wait({event, wake}, timeout=timeout,
                                                  return_when=asyncio.FIRST_COMPLETED)
+                    if self.live:
+                        self.live.check(self.config.state)
+                    if self.live and self.retire_session:
+                        return True
                     if not done:
+                        if self.live and (not self.active or time.monotonic() < self.deadline):
+                            continue
                         raise TimeoutError
                     if event in done:
                         if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.recipient):
@@ -249,6 +310,8 @@ class Core:
         elif kind == "delta":
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]
+                if self.live:
+                    self.connection = "streaming"
                 for start in range(0, len(text), 512):
                     self.offset += 1
                     self.deltas.append({"offset": self.offset, "id": op, "text": text[start:start + 512]})
@@ -269,6 +332,9 @@ class Core:
             raise ProtocolError("unexpected_event")
 
     def settle(self, op, terminal, *, source="dsh"):
+        live_route = self.store.live_route(op)
+        if live_route and terminal["kind"] == "completed" and not any(m["text"] for m in terminal["messages"]):
+            terminal = {**terminal, "kind": "failed", "cause": "unknown_service_error"}
         if terminal["kind"] == "completed":
             text = "\n".join(m["text"] for m in terminal["messages"])
             # Keep the terminal transaction atomic if its projection would exceed a local frame.
@@ -277,10 +343,22 @@ class Core:
                     diagnostic("cold_message_size")
                     return
                 raise ProtocolError("message_size")
+            if live_route and self.live:
+                self.connection = "completed"
             self.store.settle(op, "completed", terminal["messages"], source=source,
                               native_seq=terminal.get("eventSeq"))
         else:
             state = "cancelled" if terminal["kind"] == "aborted" and terminal["cause"] == "user" else "failed"
+            if live_route and self.live:
+                cause = terminal.get("cause")
+                safe = {"authentication", "rate_limit", "model_unavailable", "timeout", "disconnected",
+                        "connection_failed", "quota", "server_error", "user"}
+                cause = cause if cause in safe else "unknown_service_error"
+                self.connection = cause
+                terminal = {**terminal, "cause": cause}
+                if cause in ("authentication", "model_unavailable"):
+                    self.runtime_state = "unavailable"
+                    self.store.retire_queue("", cause)
             self.store.settle(op, state, [], source=source, native_seq=terminal.get("eventSeq"),
                               cause=terminal.get("cause"))
 
@@ -301,8 +379,16 @@ class Core:
         if not self.backend or self.active != op or row["turn_state"] != "running" or row["turn"] is None:
             return False
         accepted = await self.backend.cancel(self.target(row))
+        if accepted and self.live and self.active != op:
+            return self.store.get(op)["turn_state"] == "cancelled"
         if accepted:
             self.store.cancellation_requested(op)
+            if self.live:
+                self.store.settle(op, "cancelled", [], source="core", cause="user")
+                self.active = None
+                self.connection = "user"
+                self.retire_session = True
+                self.wake.set()
         return accepted
 
     def domain_command(self, method, request):
@@ -338,7 +424,7 @@ class Core:
         else:
             scope = self.request_scope(request)
             if method == "conversation_status":
-                return {**conversations.status(scope), "context_mode": self.context_mode}
+                return {**conversations.status(scope), "context_mode": self.context_mode, "route": self.route_status}
             if method == "conversation_history":
                 return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
             state = "archived" if method == "conversation_archive" else "active"
@@ -347,8 +433,15 @@ class Core:
         return result
 
     @property
+    def route_status(self):
+        if self.live:
+            return {**self.live.snapshot(), "status": self.connection, "runtime": self.runtime_state}
+        return {"mode": "synthetic", "service": "loopback" if self.config.adapter == "dsh" else "mock",
+                "model": DSH_MODEL if self.config.adapter == "dsh" else "mock", "status": self.runtime_state}
+
+    @property
     def context_mode(self):
-        return "cognitive_preview" if self.preview else "ordinary"
+        return "live" if self.live else "cognitive_preview" if self.preview else "ordinary"
 
     async def command(self, request):
         method = request.get("method")
@@ -368,7 +461,7 @@ class Core:
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "context_mode": self.context_mode, "context": self.context}
+                    "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
         if method in DOMAIN_COMMANDS:
             return self.domain_command(method, request)
         if method in SOCIAL_COMMANDS:
@@ -403,7 +496,13 @@ class Core:
             interrupt = request.get("interrupt", False)
             if type(interrupt) is not bool or (interrupt and scope == LEGACY):
                 raise Rejected("invalid_request")
-            created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt)
+            if self.live and not self.store.get(op):
+                if scope == LEGACY:
+                    raise Rejected("scoped_conversation_required")
+                if self.runtime_state != "ready":
+                    raise Rejected("live_unavailable")
+                self.live.check(self.config.state)
+            created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live)
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()
@@ -418,6 +517,8 @@ class Core:
             if not self.store.conversations.active(scope):
                 raise Rejected("archived")
             evidence = self.store.cognitive.turn_memory(scope, op, self.recipient)
+            if (route := row.get("route")):
+                evidence.update(turn_mode=route["mode"], route=route)
             return {**evidence, "context_mode": self.context_mode, "operation": op,
                     "turn_id": row["turn_id"], "turn_state": row["turn_state"]}
         if method == "get":
@@ -503,6 +604,8 @@ async def run(config):
         except (EOFError, OSError, ProtocolError):
             pass
         finally:
+            if core.live:
+                core.stop_live("host_stopped", revoked=True)
             runtime.cancel()
             await asyncio.gather(runtime, return_exceptions=True)
             store.close()

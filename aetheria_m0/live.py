@@ -1,0 +1,76 @@
+"""Local, recipient-bound authorization for the pinned DSH Messages route."""
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import os
+import re
+from urllib.parse import urlsplit
+
+from .wire import ProtocolError
+
+CATEGORIES = ["current_input", "character_identity", "recent_conversation_text"]
+FIELDS = {"version", "service", "endpoint", "provider", "model", "credential_ref",
+          "data_categories", "max_calls", "max_output_tokens", "enabled", "approved_scope"}
+
+
+@dataclass(frozen=True)
+class LiveRoute:
+    public: dict
+    grant: str
+    revision: str
+    state: str
+
+    @property
+    def enabled(self):
+        return self.state == "enabled"
+
+    def snapshot(self):
+        return {**self.public, "grant": self.grant}
+
+    def check(self, directory):
+        if not self.enabled or read_route(directory) != self:
+            raise ProtocolError("route_disabled_or_changed")
+
+    def runtime_root(self, directory):
+        return directory / "live-runtime" / self.grant
+
+
+def read_route(directory):
+    path = directory / "live-route.json"
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return LiveRoute({}, "", "", "unconfigured")
+    except OSError:
+        return LiveRoute({}, "", "", "invalid_configuration")
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or set(data) != FIELDS or type(data["version"]) is not int or data["version"] != 1:
+            raise ValueError
+        endpoint = urlsplit(data["endpoint"])
+        fixture = endpoint.scheme == "http" and endpoint.hostname == "127.0.0.1" and endpoint.port
+        if (not re.fullmatch(r"(?:https://[a-z0-9.-]+|http://127\.0\.0\.1)(?::[0-9]{1,5})?(?:/[A-Za-z0-9_-][A-Za-z0-9_.-]*)*", data["endpoint"])
+                or endpoint.port == 0 or not (fixture or endpoint.scheme == "https")
+                or data["provider"] != "deepseek-official"
+                or not re.fullmatch(r"[\w .-]{1,60}", data["service"])
+                or not re.fullmatch(r"[\w.-]{1,100}", data["model"], re.ASCII)
+                or not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", data["credential_ref"])
+                or data["data_categories"] != CATEGORIES or type(data["enabled"]) is not bool
+                or not isinstance(data["approved_scope"], str)
+                or type(data["max_calls"]) is not int or not 1 <= data["max_calls"] <= 64
+                or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= 2048):
+            raise ValueError
+    except (TypeError, AttributeError, KeyError, ValueError):
+        return LiveRoute({}, "", "", "invalid_configuration")
+    enabled, approved = data.pop("enabled"), data.pop("approved_scope")
+    data["mode"] = "local_fixture" if fixture else "live"
+    grant = sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+    state = "disabled"
+    if enabled:
+        if approved != grant:
+            state = "approval_required"
+        elif not os.environ.get(data["credential_ref"], "").strip():
+            state = "credential_missing"
+        else:
+            state = "enabled"
+    return LiveRoute(data, grant, sha256(raw).hexdigest(), state)

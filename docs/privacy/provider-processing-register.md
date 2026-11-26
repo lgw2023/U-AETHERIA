@@ -65,3 +65,18 @@ The M2.2 preview registers local_core as the sole observation recipient for loca
 Vision Provider 是独立 service_category / purpose，不因现有 LLM/DSH 配置或 API key 自动启用。每次屏幕图像发送前，必须登记并披露 provider_id、legal/provider_name、endpoint_host、region（未知则明确 unknown）、model/route version、data_categories（原图或裁剪图、用户问题、必要元数据）、purpose、retention_terms、training_terms、subprocessors 和 user_control。
 
 provider_processing grant 必须绑定本次 capture_id 与具体 recipient/route。Provider、endpoint、region、model 或数据类别变化时，旧 grant 不再适用。当前没有已批准的 Vision Provider 或图像路由；不在本文件中预填供应商、地区或保留承诺。M2.3 技术 Spike 需验证当前 DSH SDK 的图像能力；未验证前使用独立 VisionAdapter 作为候选边界。
+
+## AVA-A7 原生快捷聊天
+
+| 项目 | 2026-11-26 登记 |
+|---|---|
+| 外部服务、endpoint、模型 | DeepSeek 官方 API，base URL `https://api.deepseek.com/anthropic`，实际请求 `POST /anthropic/v1/messages`，模型 `deepseek-flash`。[官方 Messages 接口说明](https://api-docs.deepseek.com/guides/anthropic_api/) |
+| 日常回归接收方 | 本机 A7 fixture，在 127.0.0.1 的临时端口接收 `POST /v1/messages`，模型 `a7-text-fixture`。运行时记录实际端口。 |
+| 接口与用途 | 锁定 DSH 0.2.2-rc.5 的 `deepseek-official` API-key Messages 路由，用于原生快捷聊天的流式文字回复。 |
+| 发送范围 v1 | 当前输入、角色名称/描述/语言、同角色同会话同授权范围内近期已完成回合的用户与助手文字。每次请求还含固定文字指令和推理参数。 |
+| 用户控制 | 本次授权限一个隔离合成角色的新会话，最多两次请求，每次最多 256 输出 tokens。离线核对后显式启用。修改文件使在运行的旧授权失效。停用步骤见下方操作说明。 |
+| 凭据 | 本次试航使用本机环境引用 `AETHERIA_DIALOGUE_KEY`。锁定 DSH 通过其凭据服务解析，Core/桥接检查选定来源，客户端在出站前核对所用值。配置、UI 和共享证据仅含引用或状态。 |
+| 地区、留存、训练、下游处理方 | 处理地区、适用的留存与训练条款、下游处理方均为 unknown。 |
+| 实际路由记录 | `route-check` 离线输出候选；Core 按 operation 持久记录接纳时的路由。每次试运行按服务响应填写请求标识、用量和实测状态。 |
+
+SDK 的 `initialize` 校验 provider/model 并接受 `maxTokens`。定制单模型目录关闭官方 listing 和后台刷新。存储文件、启动环境、项目及 DSH home 的 dotenv 依次参与上游凭据解析。A7 接纳启动环境来源。此登记保留 OD-006 / OD-031 总项的原有状态。[SDK](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/sdk/server/README.md) · [API-key 路由](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/llm/llm-deepseek-api-key/README.md) · [凭据来源](https://github.com/deepseek-ai/deepseek-harness/blob/9c2670d3bce5275e0d1610272958121af87787bb/packages/credentials/credentials-local/README.md) · [操作与验收](../quality/avatar-a7-live-dialogue-acceptance.md)

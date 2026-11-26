@@ -304,3 +304,7 @@ caffeinate -di python3.12 -B spikes/avatar/pet/context_preview_residency.py --ds
 ```
 
 [原生、Core 和 Provider 的核对方法](../../../docs/quality/avatar-a6-context-preview-acceptance.md)
+
+## AVA-A7 文字服务
+
+使用 `--start-host live` 启动绑定明确接收方的 Host。快捷聊天显示 Core 的实际服务、模型及当前连接状态；已提交回合可查看当时接收方。启动、离线检查、停用及两轮试运行见[AVA-A7 配置与验收](../../../docs/quality/avatar-a7-live-dialogue-acceptance.md)。
