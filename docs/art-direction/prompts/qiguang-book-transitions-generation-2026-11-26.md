@@ -198,4 +198,3 @@ Do not change the closed book or either hand at all. Keep its existing small sin
 
 Preserve the exact original 1086 x 1448 full transparent RGBA canvas and all framing. No crop, zoom, shift, resize, recenter, background, text or additional object.
 ```
-

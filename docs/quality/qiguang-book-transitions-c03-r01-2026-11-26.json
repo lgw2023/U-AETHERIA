@@ -608,18 +608,185 @@
     }
   },
   "browser_art": {
-    "status": "pending",
+    "status": "passed_key_storyboard",
     "planned_static": {
       "four_background_pairs": 72,
       "guide_pairs": 18,
       "total_pairs": 90
     },
-    "actual_static_pairs": null,
-    "actual_playback_pairs": null,
-    "observations": [],
-    "visibility_method": null,
-    "media_method": null,
-    "actual_durations": [],
+    "actual_static_pairs": 90,
+    "actual_playback_pairs": 147,
+    "observations": {
+      "P00": "双手垂下，金星在画面右侧。头脚完整，作为空手终点。",
+      "B01": "两手向身体中线收拢，掌间留空，准备承接。",
+      "B02": "闭书立于腰带下方，页块上缘与金边可见，双手已接触书。",
+      "B04": "闭书上提到腰前，书宽与低位图接近。靴底略下沉，大档往返可见，脚的水平站位稳定。",
+      "B03": "书封张成窄 V，书脊在身前，翻页手与下方托手分工可辨。",
+      "P04": "书在腰前展开，页块比 B03 更宽，作为持书终点。",
+      "P03": "正视，翻页手提起页角，托手留在书下。",
+      "B06": "上眼睑压低，瞳孔下移，小档也能看出目光转向书页；头仍正面，翻页姿势和书位延续 P03。",
+      "B05": "两手向外下方打开，书已离手，袖口外能看清指尖，与 B01 的内收承接不同。"
+    },
+    "visibility_method": "controlled document.hidden + visibilitychange, actual visibilityState visible",
+    "media_method": "page checkbox and Chromium emulated media tested separately",
+    "actual_durations": [
+      {
+        "scale": 1,
+        "script": "pickup",
+        "poses": [
+          "P00",
+          "B01",
+          "B02",
+          "B04",
+          "B03",
+          "P04"
+        ],
+        "configured": [
+          240,
+          240,
+          320,
+          240,
+          280,
+          500
+        ],
+        "actual": [
+          254.5,
+          233.3,
+          316.6,
+          250,
+          266.7,
+          500.1
+        ],
+        "total": 1821.2
+      },
+      {
+        "scale": 1,
+        "script": "putdown",
+        "poses": [
+          "P04",
+          "B03",
+          "B04",
+          "B02",
+          "B05",
+          "P00"
+        ],
+        "configured": [
+          300,
+          240,
+          300,
+          320,
+          240,
+          300
+        ],
+        "actual": [
+          306.3,
+          250,
+          300,
+          316.7,
+          233.3,
+          300
+        ],
+        "total": 1706.3
+      },
+      {
+        "scale": 1,
+        "script": "reading",
+        "poses": [
+          "P04",
+          "B06",
+          "P04"
+        ],
+        "configured": [
+          300,
+          1600,
+          400
+        ],
+        "actual": [
+          303.3,
+          1600,
+          405.6
+        ],
+        "total": 2308.9
+      },
+      {
+        "scale": 2,
+        "script": "pickup",
+        "poses": [
+          "P00",
+          "B01",
+          "B02",
+          "B04",
+          "B03",
+          "P04"
+        ],
+        "configured": [
+          240,
+          240,
+          320,
+          240,
+          280,
+          500
+        ],
+        "actual": [
+          242.8,
+          250.9,
+          316.7,
+          233.3,
+          283.4,
+          499.9
+        ],
+        "total": 1827
+      },
+      {
+        "scale": 2,
+        "script": "putdown",
+        "poses": [
+          "P04",
+          "B03",
+          "B04",
+          "B02",
+          "B05",
+          "P00"
+        ],
+        "configured": [
+          300,
+          240,
+          300,
+          320,
+          240,
+          300
+        ],
+        "actual": [
+          308.4,
+          233.4,
+          300,
+          333.3,
+          233.3,
+          300.1
+        ],
+        "total": 1708.5
+      },
+      {
+        "scale": 2,
+        "script": "reading",
+        "poses": [
+          "P04",
+          "B06",
+          "P04"
+        ],
+        "configured": [
+          300,
+          1600,
+          400
+        ],
+        "actual": [
+          308.6,
+          1600,
+          398.9
+        ],
+        "total": 2307.5
+      }
+    ],
     "focus": [
       "B02/B04 closed-book volume and lift/lower position",
       "B04 head width 808 vs P00 799 source px",
@@ -627,19 +794,100 @@
       "P03/B06 gaze difference; B06 is gaze-down, not head-down",
       "P04/B03/B04 page-block and hand occlusion",
       "same-page P00/P04 return screenshots pixel identical to their own baseline"
-    ]
+    ],
+    "platform": "macOS 26.5.1 arm64",
+    "node": "v26.3.0",
+    "playwright": "1.62.1",
+    "chromium": "151.0.7922.34",
+    "environment": {
+      "dpr": 1,
+      "zoom": 1,
+      "visibility": "visible",
+      "systemReduce": false
+    },
+    "capture_source_sha256": {
+      "pose-preview.html": "1d07fd6aa2a74791dfed0647ebc93f7ed900fa7368b7154c34607300b24295e8",
+      "pose-preview.js": "b3886521c37f73218da9384c02db01c71ec32fbb3638e344ce2bf4afea459ab8",
+      "pose-preview-core.js": "e141e0d8cd178c52b0060a1ee51f1388fc6054fd14c4f50c96250008bc9cfc95",
+      "pose-preview.css": "e344e58a1fe43b16eb0990b17f955b2efbf044cb2eb697be6dd7f2364188eccd",
+      "styles.css": "a5507bb5c3216f51d8f227cbea7d34c36a3176b9e7e9971897575268349da348",
+      "preview-core.js": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0"
+    },
+    "evidence_root": "qiguang-book-20261126",
+    "evidence_index_sha256": "edd05bab95ab5589be285febed51d9e245bc3eed8538f032d4e582cdd7698c52",
+    "evidence": {
+      "playback_dir": "verified",
+      "capture_commit": "3fc7dbfd2457ee494a082d68e2a9882da97cebc5",
+      "static_pairs": 90,
+      "playback_control_pairs": 147,
+      "static_manifests": {
+        "p00": "3527220886e1633deac990e6e9afa09a2a067b53df9f4e2b64ebdce3134b367b",
+        "b01": "e223fe5f3b89130e86207ea982dd3d210323e7dbf4dc33bdd1a67d07733cc9dc",
+        "b02": "d60043bd82c76c7175b0dd8efd850a4bbca54cba28f9e5b8b8cdc70293fa4fbd",
+        "b04": "146140295cd1da820bf50e267c33e66f5497fdd3c6e460bd916bb3268b5cd2fb",
+        "b03": "809da0755c57cd689f242aa241e620736d127e354dd214e2eabba6c137ce8f5b",
+        "p04": "ad3c1a0fa807a3bc34792aed042481550c077ea7f9aa60cacb3f3e9933923229",
+        "p03": "7ff187868c0e74aaee1eb1fb940fdff873d36398478a3f45f4a6b20f9f877215",
+        "b06": "270d4ee1262e59f9fc0e77443ccd377a6786a590a32e8a0552ff381b47f79be7",
+        "b05": "0bc71d102eeb8f41e59c64cb4ad426e6705547c7c5f17180aaab72bcaed583b3"
+      },
+      "playback_manifest_sha256": "3db6e6922cb7dcd279a553fd3812adfa2fe04d706bf1c40747dbd9dfacd69336",
+      "intake_sha256": "d09222845d80764ff76593cc96ecc018cb83028bc31cf1d9647163829476a2e7",
+      "event_range": [
+        1,
+        465
+      ],
+      "events_sha256": "275aa27fa2762fc98405887d9a7dbaf501f4469aabe6f163dd818d9350038cb0",
+      "dropped_in_last_export": 215,
+      "return_pixel_checks": {
+        "P00": [
+          "1x-switch-12-P00",
+          "1x-switch-16-P00",
+          "1x-stop-pickup",
+          "1x-putdown-complete",
+          "1x-stop-putdown",
+          "1x-stop-reading",
+          "2x-switch-12-P00",
+          "2x-switch-16-P00",
+          "2x-stop-pickup",
+          "2x-putdown-complete",
+          "2x-stop-putdown",
+          "2x-stop-reading"
+        ],
+        "P04": [
+          "1x-switch-3-P04",
+          "1x-switch-6-P04",
+          "1x-switch-11-P04",
+          "1x-pickup-complete",
+          "1x-reading-complete",
+          "2x-switch-3-P04",
+          "2x-switch-6-P04",
+          "2x-switch-11-P04",
+          "2x-pickup-complete",
+          "2x-reading-complete"
+        ]
+      },
+      "end_state": {
+        "persisted": false,
+        "urls": 0,
+        "background": "light",
+        "status": "pagehide",
+        "pose": "B06",
+        "phase": "static",
+        "run": "203",
+        "reviewSet": "book",
+        "schedulerActive": "false"
+      }
+    },
+    "errors": [],
+    "external_requests": [],
+    "browser_closed": true,
+    "download_files_byte_checked": 141,
+    "next_art": "先补 B01→B02 中书边进入双掌、指尖首次接触及手指遮住封面边缘的原画；再补 B02→B05 中书继续下降、支撑手松开、最后指尖离开书边的原画。沿用既有书宽、托手侧别与站立基准。"
   },
   "final_local_checks": {
-    "status": "pending",
-    "tested_head": null,
-    "clean_commit": null,
-    "suites": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "summary_sha256": null
+    "record": "https://github.com/lgw2023/U-AETHERIA/pull/82",
+    "binding": "Post-commit tested SHA, clean status, four exits and summary digest."
   },
   "package": {
     "status": "sealed-verified",
@@ -821,5 +1069,11 @@
       "file": "docs/sheet-manifest.json",
       "sha256": "992d956f3ac28b58dfb69b285da829b1b50e93c401087b3060125708a8ff3560"
     }
+  },
+  "local_synthetic": {
+    "logic_passed": 14,
+    "browser_passed": 19,
+    "logic_log_sha256": "8c841670027d1999f5e7385fbedc22daec0fd33551247b3719d6235091ab98e8",
+    "browser_log_sha256": "d33fdebf0c7bc82bc8805b037ab68650e62e0342ce09cabfc2ca5475478e5c0e"
   }
 }

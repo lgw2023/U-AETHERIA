@@ -1,11 +1,11 @@
 # 本地 Codex 阶段任务：栖光 C03 书本过渡 R01
 
-**启动 main：** `07d9b95edd3bd0a1bf1f4db6e5e65750bf34807d`（PR #78 已合并）。  
-**分支：** `art/qiguang-book-transitions-20261126`。  
-**Issue：** [#81](https://github.com/lgw2023/U-AETHERIA/issues/81)。  
+**启动 main：** `07d9b95edd3bd0a1bf1f4db6e5e65750bf34807d`（PR #78 已合并）。\
+**分支：** `art/qiguang-book-transitions-20261126`。\
+**Issue：** [#81](https://github.com/lgw2023/U-AETHERIA/issues/81)。\
 **输入与实际状态：** [制作 brief](../qiguang-book-transitions-production-brief.md)、[阶段报告](../../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)和[机器记录](../../quality/qiguang-book-transitions-c03-r01-2026-11-26.json)。
 
-九图和两档 108 格离线校样已交付并实际目视，无阻断静态修订。15 次生成调用及所选六稿可查[完整生成提示词](qiguang-book-transitions-generation-2026-11-26.md)。14 项纯逻辑和 4 组实际源码函数 VM 复验通过，19 组 Chromium 合成场景、真实原画网页和最终四组仍待执行；这不是本机验收结论。
+九图和两档 108 格离线校样已交付并实际目视，无阻断静态修订。15 次生成调用及所选六稿可查[完整生成提示词](qiguang-book-transitions-generation-2026-11-26.md)。14 项纯逻辑和 4 组实际源码函数 VM 复验通过，本机另完成 19 组 Chromium 回归与原画实播，结果见阶段报告，最终提交证据见 [PR #82](https://github.com/lgw2023/U-AETHERIA/pull/82)。
 
 ## 可直接粘贴的任务
 

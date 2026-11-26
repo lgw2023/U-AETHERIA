@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 已完成；#81 书本过渡六张补图已制作，审阅状态见阶段报告；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 已完成；#81 书本过渡九图与三段时序已通过本机原画复核；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -53,7 +53,7 @@
 | [DeepSeek 蓝色大肥鱼主线计划](deepseek-primary-asset-plan.md) | 默认 Q 版鲸鱼娘/女仆形象的现有素材盘点、原生能力、证据与 P0 剩余任务 |
 | [栖光女性角色设定](official-character.md) | 项目原创女性辅助角色的正式 brief，以用户提供的两张 Release 设计图为视觉基准 |
 | [栖光书本过渡 brief](qiguang-book-transitions-production-brief.md) | 当前 #81：取书、合书放下、视线落页补图与三段离散时序 |
-| [栖光书本过渡 R01 记录](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md) | 选稿、原图摘要、离线审阅、源码检查与待本机验证项 |
+| [栖光书本过渡 R01 记录](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md) | 选稿、原图摘要、网页目视、三段实测与控制清理 |
 | [栖光书本过渡本地 Codex 任务](prompts/qiguang-book-transitions-local-codex-2026-11-26.md) | 九图 90 组静态捕获、真实时序与换组复核、最终四组检查及回写 |
 | [栖光关键姿势与时序 brief](qiguang-keyposes-timing-production-brief.md) | 已完成 #77：六类身体关键姿势、同书连续性、离散时序与实际缺帧 |
 | [栖光关键姿势 R01 记录](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md) | 原件与候选摘要、离线目视、本机静态截图、实播时长及控制事件 |
@@ -116,14 +116,14 @@
 | 栖光母版与全身八表情（P1） | #61 / #69 已完成；C03 / E02 原件保留；R01 离线、实际网页 64+16 组与 13 步切换通过；最终四组本地检查通过 | 保留 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71) 的原图及验收基线，后续资源派生继续逐件记录 |
 | 栖光正侧背与匹配半身（P1） | #73 / PR #74 已完成；S04、B02、八张半身的逐像素派生、网页目视、同舞台切换与最终本地检查通过 | 保留[已验收跨形态基线](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md) |
 | 栖光关键姿势与时序（P1） | #77 / PR #78 已完成；六图、五段实播、控制及最终四组本地检查通过 | 保留原六图及五段分镜的验收基线 |
-| 栖光书本过渡（P1） | #81：六张补图已制作；书本可选组、三段时间表与 14 项纯逻辑、4 组源码 VM 检查完成 | 离线与本机原图状态见[报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)；19 组浏览器及最终四组待本机执行 |
+| 栖光书本过渡（P1） | #81：六张补图已制作；书本可选组、三段时间表与 14 项纯逻辑、4 组源码 VM 检查完成 | 离线与本机原图状态见[报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)；19 组 Chromium 回归通过，最终四组见 PR #82 |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
 
 最终整合的 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203) 均通过，最新 468 × 552 表情裁切与 `frame_drop` 检查已覆盖。123.083205 秒是合成短时回归，完整常驻仍以 A2 的 2325.037 秒为证；整合前 `ee8dcb1` 证据在本轮报告中保留。
 
-下一步按[书本过渡任务](prompts/qiguang-book-transitions-local-codex-2026-11-26.md)复核九图、三段时序及换组控制，再据实际画面继续制作道具出入遮挡与连续中间帧。原生命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立原生工具及整合结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
+下一步按[网页实播记录](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)补 B01→B02 接书接触和 B02→B05 放书离手时的手指遮挡。原生命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立原生工具及整合结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
 
 栖光制作以[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的 `qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）和 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）为依据。首轮八张全身图均为 1086 × 1448 RGBA，E02 与 C03 字节一致，另外七种表情已制作；E07 首稿眉势偏怒，选用重做的第二稿。无标签 4 × 2 表为 4344 × 2896，各格解码 RGBA 与单件一致。十张同尺度八格离线页覆盖两档、五背景共 80 次呈现，离线与实际网页目视均通过。历史 v0.2 中性稿和旧提示词不作为返修底稿。ART-QA 场景仍在[美术质量验收](asset-quality-standard.md)定义，实际结果保留在各执行报告。
 
