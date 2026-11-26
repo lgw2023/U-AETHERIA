@@ -206,4 +206,4 @@ Core 的 `status.context_mode` 和 `conversation_status.context_mode` 表示当�
 
 DSH 私有 `readPrefix` 按精确 session/message/turn/attempt 从活动 attempt 读取 `text` 和 `cursor`。cursor 为 text 的 UTF-16 长度。实测诊断字段 `bridge_skipped` 统计本 attempt 达到 socket 待写阈值时跳过的 delta，`peer_skipped` 统计本次 DSH bridge 连接中 Peer 队列达到 48 项时跳过的 delta。mock 适配器只返回正文和水位。既有 `events.after` 使用 Core 片段序号，每页至多 16 项、缓存至多 64 项。
 
-bridge 每个活动 attempt 最多保存前 8,000 个 Unicode 码点，超限后临时水位封顶。终态沿用 Core 的 8,000 码点结算检查和既有错误/只读对账路径。私有 NDJSON 帧上限 128 KiB。每次原生轮询最多发起一次只读前缀请求，空闲时仅查会话状态与必要的历史页。新 attempt 重建前缀，结束或回收 DSH 时释放，Core 不持久化该缓冲。归档、授权变动及 A6 投影失效时，Core 拒绝提供其正文。跨平台 IPC 契约仍为 Proposed。
+bridge 每个活动 attempt 最多保存前 8,000 个 Unicode 码点，超限后临时水位封顶。终态沿用 Core 的 8,000 码点结算检查和既有错误/只读对账路径。私有 NDJSON 帧上限 128 KiB。每次原生轮询最多发起一次只读前缀请求，空闲时仅查会话状态与必要的历史页。新 attempt 重建前缀，结束或回收 DSH 时释放，Core 不持久化该缓冲。恢复已归档的角色或会话会推进对应权限或会话版本，旧 attempt 的临时正文继续撤下。归档、授权变动及 A6 投影失效时，Core 拒绝提供其正文。跨平台 IPC 契约仍为 Proposed。

@@ -381,10 +381,15 @@ class Core:
         envelope = {"operation": op, "turn_id": row["turn_id"], "generation": self.generation}
 
         def eligible(current):
-            return (adapter is not None and adapter is self.backend and self.active == op
-                    and self.scope == scope and self.store.conversations.active(scope)
-                    and current["turn_state"] == "running" and target["attemptId"] is not None
-                    and self.target(current) == target
+            if (adapter is None or adapter is not self.backend or self.active != op or self.scope != scope
+                    or current["turn_state"] != "running" or target["attemptId"] is None
+                    or self.target(current) != target):
+                return False
+            # Archive/restore advances these versions even if the original turn is still running.
+            identity = self.store.conversations.identity_projection(scope)
+            admitted = self.context["scope"]
+            return (identity["permission_version"] == admitted["permission_version"]
+                    and identity["conversation_version"] == admitted["conversation_version"]
                     and (not self.live or read_route(self.config.state) == self.live)
                     and snapshot_live(self.store, scope, self.context, recipient=self.recipient))
 
