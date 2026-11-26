@@ -5,7 +5,7 @@
 **Issue：** [#83](https://github.com/lgw2023/U-AETHERIA/issues/83)。\
 **输入与实际进度：** [制作 brief](../qiguang-book-contact-production-brief.md)、[阶段报告](../../quality/qiguang-book-contact-c03-r01-2026-11-26.md)、[机器记录](../../quality/qiguang-book-contact-c03-r01-2026-11-26.json)。
 
-十张最终图已交付：13 次生成选出六张新图，四旧图字节保持；无标签 5×2 表的十格与源 RGBA 一致。两档 120 格离线校样均已技术核验并实际目视，没有进入本机前的静态重画阻断项。15 项纯逻辑及 2 组实际源码 VM 已通过；本机 21 组浏览器、原画静态/实播与最终四组门禁仍待执行。下面 100 对网页静态是计划数，须回报实际结果。[完整生成记录](qiguang-book-contact-generation-2026-11-26.md)
+十张最终图已交付：13 次生成选出六张新图，四旧图字节保持；无标签 5×2 表的十格与源 RGBA 一致。两档 120 格离线校样均已技术核验并实际目视，没有进入本机前的静态重画阻断项。15 项纯逻辑及 2 组实际源码 VM 已通过；本机 21 组浏览器通过，100 对静态、197 对实播与控制证据已归入阶段报告。最终运行记录归 [PR #84](https://github.com/lgw2023/U-AETHERIA/pull/84)。下文保留复核步骤。[完整生成记录](qiguang-book-contact-generation-2026-11-26.md)
 
 ## 可直接粘贴的任务
 

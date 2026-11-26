@@ -2,7 +2,7 @@
   "schema_version": 1,
   "stage": "qiguang-book-contact-c03-r01",
   "date": "2026-11-26",
-  "status": "ready-for-local-browser-review",
+  "status": "local-contact-art-and-browser-accepted",
   "issue": "https://github.com/lgw2023/U-AETHERIA/issues/83",
   "branch": "art/qiguang-book-contact-20261126",
   "base_commit": "62f10bbf39891ada57ecf125e12895fff70bf865",
@@ -86,7 +86,7 @@
       "sha256": "834830ef2527398406dff206f611305735c02b772cd7fc0ff14791083a5a083c",
       "rgba_sha256": "31938f84c5a478db013c2da4ab0955d5d848c7fe724e926abb274ef2533430c3",
       "selected_attempt": 4,
-      "status": "selected-offline-reviewed-local-browser-pending"
+      "status": "selected-local-browser-reviewed"
     },
     {
       "id": "T02",
@@ -95,7 +95,7 @@
       "sha256": "a382dfa877206581b823c753b37fa8cf3d5fbb1546d3f71c13dcc113581d51dd",
       "rgba_sha256": "5214210c7803bc2e4e8e8082338ef9e9fd3314cc11c6ab37642df792d9363411",
       "selected_attempt": 3,
-      "status": "selected-offline-reviewed-local-browser-pending"
+      "status": "selected-local-browser-reviewed"
     },
     {
       "id": "T03",
@@ -104,7 +104,7 @@
       "sha256": "07054b8b7f0c8676104f2360a622eb9388c6f258c068d3558522ecb002b99361",
       "rgba_sha256": "1692f2413ff7f3224fcec03bd336684d017a940bdd927920204a8dd4f65e5c13",
       "selected_attempt": 1,
-      "status": "selected-offline-reviewed-local-browser-pending"
+      "status": "selected-local-browser-reviewed"
     },
     {
       "id": "T04",
@@ -113,7 +113,7 @@
       "sha256": "534326da55cf42a1e66c53309c8de02758f1d5c6de541962cb1c6d7308240358",
       "rgba_sha256": "7abf4837725c1c4160356c43621050bc5bd4cc9f344ec29742ce04df48bb9bbe",
       "selected_attempt": 1,
-      "status": "selected-offline-reviewed-local-browser-pending"
+      "status": "selected-local-browser-reviewed"
     },
     {
       "id": "T05",
@@ -122,7 +122,7 @@
       "sha256": "ab5cccc24e512baeaba73598318583b75f17821add8912d230a6fcd6bdcd9088",
       "rgba_sha256": "c5f50039155c151f97e099fac35ba0f9d0d2b5fbd44cae7c45f37ea862217406",
       "selected_attempt": 3,
-      "status": "selected-offline-reviewed-local-browser-pending"
+      "status": "selected-local-browser-reviewed"
     },
     {
       "id": "T06",
@@ -131,7 +131,7 @@
       "sha256": "eaf51ca049cb0768d104419a59cb062211d0ce2ee70107636ed42f7140840e22",
       "rgba_sha256": "44fe0374b08638a4202dca4c5a542ac9ad6c52b58ba54c6826ca1300dbd4e29f",
       "selected_attempt": 1,
-      "status": "selected-offline-reviewed-local-browser-pending"
+      "status": "selected-local-browser-reviewed"
     }
   ],
   "generation": {
@@ -612,34 +612,282 @@
     "scope": "Actual page source functions under controlled Node VM dependencies. Fake decoder and minimal nodes; not PNG decoding, browser rendering, real-art playback or platform acceptance. Working-tree hashes bind these checks."
   },
   "browser_art": {
-    "status": "pending-local",
+    "status": "passed",
     "planned_static": {
       "four_background_pairs": 80,
       "guide_pairs": 20,
       "total_pairs": 100
     },
-    "actual_static_pairs": null,
-    "actual_playback_control_pairs": null,
-    "actual_durations": null,
-    "observations": null,
-    "source_sha256": null,
-    "evidence": null,
-    "platform": null,
-    "errors": null,
-    "external_requests": null,
-    "browser_closed": null
+    "actual_static_pairs": 100,
+    "actual_playback_control_pairs": 197,
+    "actual_durations": [
+      {
+        "scale": 1,
+        "script": "contact-receive",
+        "configured": 1780,
+        "observed": 1795.6,
+        "events": [
+          {
+            "index": 49,
+            "pose": "B01",
+            "ms": 0,
+            "atMs": 6957.3
+          },
+          {
+            "index": 51,
+            "pose": "T01",
+            "ms": 262.8,
+            "atMs": 7220.6
+          },
+          {
+            "index": 53,
+            "pose": "T02",
+            "ms": 562.4,
+            "atMs": 7520.1
+          },
+          {
+            "index": 55,
+            "pose": "T03",
+            "ms": 929.5,
+            "atMs": 7887.2
+          },
+          {
+            "index": 57,
+            "pose": "B02",
+            "ms": 1295.8,
+            "atMs": 8253.5
+          },
+          {
+            "index": 59,
+            "pose": "B02",
+            "ms": 1795.6,
+            "atMs": 8753.2
+          }
+        ]
+      },
+      {
+        "scale": 1,
+        "script": "contact-release",
+        "configured": 1800,
+        "observed": 1803.5,
+        "events": [
+          {
+            "index": 64,
+            "pose": "B02",
+            "ms": 0,
+            "atMs": 8916.7
+          },
+          {
+            "index": 66,
+            "pose": "T04",
+            "ms": 303.4,
+            "atMs": 9220.3
+          },
+          {
+            "index": 68,
+            "pose": "T05",
+            "ms": 670.2,
+            "atMs": 9587.2
+          },
+          {
+            "index": 70,
+            "pose": "T06",
+            "ms": 1020.1,
+            "atMs": 9937
+          },
+          {
+            "index": 72,
+            "pose": "B05",
+            "ms": 1385.8,
+            "atMs": 10302.9
+          },
+          {
+            "index": 74,
+            "pose": "B05",
+            "ms": 1803.5,
+            "atMs": 10720.3
+          }
+        ]
+      },
+      {
+        "scale": 2,
+        "script": "contact-receive",
+        "configured": 1780,
+        "observed": 1786.2,
+        "events": [
+          {
+            "index": 49,
+            "pose": "B01",
+            "ms": 0,
+            "atMs": 7257.5
+          },
+          {
+            "index": 51,
+            "pose": "T01",
+            "ms": 268.7,
+            "atMs": 7526.6
+          },
+          {
+            "index": 53,
+            "pose": "T02",
+            "ms": 569.3,
+            "atMs": 7827
+          },
+          {
+            "index": 55,
+            "pose": "T03",
+            "ms": 936.3,
+            "atMs": 8194.1
+          },
+          {
+            "index": 57,
+            "pose": "B02",
+            "ms": 1286.3,
+            "atMs": 8544
+          },
+          {
+            "index": 59,
+            "pose": "B02",
+            "ms": 1786.2,
+            "atMs": 9044.1
+          }
+        ]
+      },
+      {
+        "scale": 2,
+        "script": "contact-release",
+        "configured": 1800,
+        "observed": 1805.4,
+        "events": [
+          {
+            "index": 64,
+            "pose": "B02",
+            "ms": 0,
+            "atMs": 9234.9
+          },
+          {
+            "index": 66,
+            "pose": "T04",
+            "ms": 308.9,
+            "atMs": 9544.1
+          },
+          {
+            "index": 68,
+            "pose": "T05",
+            "ms": 675.5,
+            "atMs": 9910.7
+          },
+          {
+            "index": 70,
+            "pose": "T06",
+            "ms": 1025.5,
+            "atMs": 10260.9
+          },
+          {
+            "index": 72,
+            "pose": "B05",
+            "ms": 1391.2,
+            "atMs": 10626.4
+          },
+          {
+            "index": 74,
+            "pose": "B05",
+            "ms": 1805.4,
+            "atMs": 11040.7
+          }
+        ]
+      }
+    ],
+    "observations": {
+      "T01": "双掌张开，完整闭书在掌间。左侧留隙宽，右手指与书角之间的缝较窄。",
+      "T02": "书体相对 T01 向画面右侧小跳。左食指伸向金脊，右指尖到书底，尚未合握。",
+      "T03": "左手多指越过书脊，遮住封面左缘金线，右掌承底。小档能分出伸指和握拳，大档能读到被遮住的金线。",
+      "T04": "书和双手较 B02 下移，左握右托仍相连，脸和靴子留在各自参考区。",
+      "T05": "书再降到短裤下方，右托手张开，书底出现空隙，左指腹仍搭书脊。",
+      "T06": "书完整可见，两手已向外回撤。T05 到 T06 的间隙一下拉开，回撤偏快，先单手再双手离开的次序清楚。"
+    },
+    "source_sha256": {
+      "pose-preview.html": "832e863c928d3a6f783e44a96cc3c727e97598258d742c389bdd14c9ef8820dc",
+      "pose-preview.js": "487622bea6eedc41226621102ce31d0e9a93113ae8cd37a7857867985aee01a6",
+      "pose-preview-core.js": "bea424a0143cae9a00292f204a8ffc84fd26dda71fb9b55275b82cd99aabd64b",
+      "pose-preview.css": "e344e58a1fe43b16eb0990b17f955b2efbf044cb2eb697be6dd7f2364188eccd",
+      "styles.css": "a5507bb5c3216f51d8f227cbea7d34c36a3176b9e7e9971897575268349da348",
+      "preview-core.js": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0"
+    },
+    "evidence": {
+      "root": "qiguang-contact-pr84-local-20261126",
+      "index": "review-index.json",
+      "sha256": "974a2c15c79b37850d835271681b3a21ece084792f021555cf3dcf841992b4f2",
+      "intake_sha256": "0f9d0ba40b9db6edf03086833846309d22eedabb023831af24ac8523ffbbbda7",
+      "static_index_sha256": "d7f93da769c9d00599fd57b3913f6e45c6e57a8b576f2106f3bbd5d86ebe5a7e",
+      "sessions": {
+        "playback": {
+          "pairs": 68,
+          "index_sha256": "970d1acb40d6ff4cb8e9a653298d680f7b6726d1e8ed08d34c99bdee312b0da8"
+        },
+        "controls": {
+          "pairs": 92,
+          "index_sha256": "7f37b4e8271b6d120c816da1246338ac4845e6bda3ee66250f79fa2d18f48aa8"
+        },
+        "imports": {
+          "pairs": 37,
+          "index_sha256": "5be67df6f34c1b175b6c2deec563ed3a3926fd9451007c05d2cb8890854c9814"
+        }
+      },
+      "excluded_partial_attempts": [
+        "playback",
+        "playback-v2"
+      ]
+    },
+    "platform": {
+      "os": "macOS 26.5.1 arm64",
+      "node": "26.3.0",
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "dpr": 1,
+      "zoom": 1,
+      "headless": true
+    },
+    "errors": 0,
+    "external_requests": 0,
+    "browser_closed": true,
+    "source_commit": "a6d6f8020963317b991977b8ac84ab8846f8b1e8",
+    "pair_breakdown": {
+      "backgrounds": 80,
+      "guides": 20,
+      "forward_reverse": 40,
+      "normal_phases_endpoints_and_stop": 28,
+      "controls": 92,
+      "imports_compatibility_reload": 37
+    },
+    "same_page_pixel_matches": 48,
+    "full_page_event_ranges_from_1": {
+      "1x": 77,
+      "2x": 77,
+      "1x-contact-receive": 123,
+      "1x-contact-release": 123,
+      "2x-contact-receive": 123,
+      "2x-contact-release": 123,
+      "import": 189,
+      "reloaded": 2
+    },
+    "events_dropped": 0,
+    "pagehide": {
+      "persisted": false,
+      "urls": 0,
+      "background": "light",
+      "status": "pagehide",
+      "pose": "B01",
+      "phase": "static",
+      "run": "109",
+      "reviewSet": "contact",
+      "schedulerActive": "false"
+    },
+    "repaint_blockers": []
   },
   "final_local_checks": {
-    "status": "pending",
-    "tested_head": null,
-    "clean_commit": null,
-    "exits": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "summary_sha256": null
+    "record": "https://github.com/lgw2023/U-AETHERIA/pull/84",
+    "binding": "最终受测提交、运行前后 SHA、四组退出码、clean_commit、仓库外 summary 摘要及合并记录在提交后绑定。"
   },
   "package": {
     "status": "sealed-verified",
@@ -771,5 +1019,102 @@
       }
     ],
     "interpretation": "Observed static differences, not a no-jump conclusion. T01 book has lateral offset; T06 shows clear release-and-withdrawal with a larger gap."
+  },
+  "integrated_main": "d8b6df542f8b617c0cb6f4842ebf4328ee185fd2",
+  "local_synthetic": {
+    "tested_head": "a6d6f8020963317b991977b8ac84ab8846f8b1e8",
+    "logic_passed": 15,
+    "chromium_passed": 21,
+    "summary_sha256": "c00a63e1b9feb0e06bbeeccd28a952a49f0f57cbbcdb093269a4f7615ba1be6f",
+    "checks": {
+      "preview": [
+        {
+          "name": "blank stage never displays invented character art; imported sheet drives expression selection",
+          "status": "passed"
+        },
+        {
+          "name": "CSS scales foot anchor safe area and backgrounds stay consistent",
+          "status": "passed"
+        },
+        {
+          "name": "manual stop persists across controls and a single motion finishes",
+          "status": "passed"
+        },
+        {
+          "name": "system reduced motion and visibility preserve an explicit stop",
+          "status": "passed"
+        },
+        {
+          "name": "PNG JPEG and WebP decode locally and single artwork keeps its aspect",
+          "status": "passed"
+        },
+        {
+          "name": "4 by 2 sheets crop every expression and invalid imports preserve the previous image",
+          "status": "passed"
+        },
+        {
+          "name": "late image loads cannot overwrite a newer selection or a cleared preview",
+          "status": "passed"
+        },
+        {
+          "name": "narrow layouts keep full CSS scale locally scrollable and export a review record",
+          "status": "passed"
+        },
+        {
+          "name": "batch capture binds eight UI exports and screenshots to one input and refuses unsafe output",
+          "status": "passed"
+        },
+        {
+          "name": "sheet capture preserves eight distinct source cells across all static views",
+          "status": "passed"
+        }
+      ],
+      "pose": [
+        {
+          "name": "blank startup local imports fixed geometry and exact source export",
+          "status": "passed"
+        },
+        {
+          "name": "all scripts display their drawn key poses and complete without looping",
+          "status": "passed"
+        },
+        {
+          "name": "pause resumes its cursor while every stop phase and replacement stay stopped",
+          "status": "passed"
+        },
+        {
+          "name": "hidden and user or system reduced motion cancel instead of automatically resuming",
+          "status": "passed"
+        },
+        {
+          "name": "failed and superseded batches retain confirmed images and release object URLs",
+          "status": "passed"
+        },
+        {
+          "name": "invalid latest selection cancels older decoding for MIME and duplicate pose errors",
+          "status": "passed"
+        },
+        {
+          "name": "optional book group enables only complete scripts and exports the active group",
+          "status": "passed"
+        },
+        {
+          "name": "book scripts display all six cuts and finish with no pending scheduler",
+          "status": "passed"
+        },
+        {
+          "name": "group replacement cancels playing and paused book cursors without releasing retained art",
+          "status": "passed"
+        },
+        {
+          "name": "contact fragments need only their own half and consume the complete final hold",
+          "status": "passed"
+        },
+        {
+          "name": "contact and book share replaced endpoint sources without reviving paused cursors",
+          "status": "passed"
+        }
+      ]
+    }
   }
 }

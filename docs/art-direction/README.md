@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 / #81 已完成；#83 六张接触新图与 120 格离线目视完成，本机待验；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-26 · 状态：#61 / #69 / #73 / #77 / #81 已完成；#83 六张接触新图和两段局部分镜通过本机复核；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -18,7 +18,7 @@
 
 [Issue #81](https://github.com/lgw2023/U-AETHERIA/issues/81) 已随 [PR #82](https://github.com/lgw2023/U-AETHERIA/pull/82) 完成：九张书本输入、三段时序与控制通过 237 对本机 PNG/UI JSON、14 项纯逻辑、19 组 Chromium 及最终四组检查。保留 B04 第五稿及已接受的轻微下沉，实际结论归[书本过渡报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)。
 
-当前 [Issue #83](https://github.com/lgw2023/U-AETHERIA/issues/83) 已经 13 次生成选出六张接近、首次接触、握稳、下降、松开托手及离手后回撤图，P00/B01/B02/B05 四原件字节保留。十格表逐像素核验和两档 120 格离线实际目视完成，无本机前静态重画阻断项；T01 横移、T06 较大间隙与最大 +8 源 px 靴底差异留本机切换观察。新图、独立接触组、离线和本机结果分别归[接触阶段报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)，执行入口为[制作 brief](qiguang-book-contact-production-brief.md)与[本地 Codex 任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md)。并行 A7 与后续主线更新继续保留。
+当前 [Issue #83](https://github.com/lgw2023/U-AETHERIA/issues/83) 已经 13 次生成选出六张接近、首次接触、握稳、下降、松开托手及离手后回撤图，P00/B01/B02/B05 四原件字节保留。十格表逐像素核验和两档 120 格离线实际目视完成。本机 100 对静态和 197 对实播与控制记录通过复核。T01 横移、T06 回撤及最大 +8 源 px 靴底差异可见，局部接触顺序清楚。新图、独立接触组、离线和本机结果分别归[接触阶段报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)，执行入口为[制作 brief](qiguang-book-contact-production-brief.md)与[本地 Codex 任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md)。本轮已整合 A7 的 PR #80。
 
 下表记录已有工坊资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
 
@@ -55,8 +55,8 @@
 | [DeepSeek 蓝色大肥鱼主线计划](deepseek-primary-asset-plan.md) | 默认 Q 版鲸鱼娘/女仆形象的现有素材盘点、原生能力、证据与 P0 剩余任务 |
 | [栖光女性角色设定](official-character.md) | 项目原创女性辅助角色的正式 brief，以用户提供的两张 Release 设计图为视觉基准 |
 | [栖光接触中间图 brief](qiguang-book-contact-production-brief.md) | 当前 #83：六张接近/接触/离手图、四原件与两条局部分镜 |
-| [栖光接触中间图 R01 记录](../quality/qiguang-book-contact-c03-r01-2026-11-26.md) | 13 次生成与六选稿、十图摘要、120 格离线实看、本机待验及工程实际结果 |
-| [栖光接触阶段本地 Codex 任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md) | 十图 100 组静态计划、两段实播/控制与最终四组门禁 |
+| [栖光接触中间图 R01 记录](../quality/qiguang-book-contact-c03-r01-2026-11-26.md) | 13 次生成与六选稿、十图摘要、120 格离线实看、本机审阅及工程结果 |
+| [栖光接触阶段本地 Codex 任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md) | 十图 100 对静态、两段实播/控制与最终四组门禁复核步骤 |
 | [栖光书本过渡 brief](qiguang-book-transitions-production-brief.md) | 已完成 #81：取书、合书放下、视线落页补图与三段离散时序 |
 | [栖光书本过渡 R01 记录](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md) | 选稿、原图摘要、网页目视、三段实测与控制清理 |
 | [栖光书本过渡本地 Codex 任务](prompts/qiguang-book-transitions-local-codex-2026-11-26.md) | 九图 90 组静态捕获、真实时序与换组复核、最终四组检查及回写 |
@@ -122,7 +122,7 @@
 | 栖光正侧背与匹配半身（P1） | #73 / PR #74 已完成；S04、B02、八张半身的逐像素派生、网页目视、同舞台切换与最终本地检查通过 | 保留[已验收跨形态基线](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md) |
 | 栖光关键姿势与时序（P1） | #77 / PR #78 已完成；六图、五段实播、控制及最终四组本地检查通过 | 保留原六图及五段分镜的验收基线 |
 | 栖光书本过渡（P1） | #81 / PR #82 已完成；九图、三段时序、237 对本机证据、14 项纯逻辑/19 组浏览器及最终四组通过 | 保留[已验收书本基线](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)与 B04 第五稿 |
-| 栖光接触中间图（P1） | #83：六张 T 图选稿、四原件核验与 120 格离线目视完成；接触组及两条五段时序已实现，15 项纯逻辑/2 组源码 VM 通过 | 本机静态 100 对计划、两段实播、21 组浏览器和最终四组待验，见[报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md) |
+| 栖光接触中间图（P1） | #83：六张 T 图选稿、四原件核验与 120 格离线目视完成；接触组及两条五段时序已实现，15 项纯逻辑/2 组源码 VM 通过 | 本机 100 对静态、197 对同台及控制、21 组 Chromium 通过，见[报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md) |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
@@ -135,6 +135,6 @@
 
 2026-11-25 本机已下载并核验两张原件，完成短发与长发等造型差异的目视对照，详见[栖光输入核对](../quality/qiguang-reference-intake-2026-11-25.md)。#61、#69、#73、#77、#81 的素材、审阅记录及对应本地任务均作为已完成阶段保留。当前 [#83](https://github.com/lgw2023/U-AETHERIA/issues/83)配套[接触阶段本地任务](prompts/qiguang-book-contact-local-codex-2026-11-26.md)。现有 DeepSeek 原生图库尚不接受栖光任意 PNG，本阶段新素材使用独立预览器审阅。
 
-[capture-review.cjs](../../spikes/avatar/art-preview/capture-review.cjs) 支持单图 8+2 组及 4 × 2 表情板 64+16 组实际网页取证，并绑定输入及输出摘要。C03、R01 八表情、S04/B02、八张半身、六张关键姿势和九张书本输入已分别完成实际目视；当前十张接触组输入计划逐图捕获 100 对静态证据，时序在独立接触组实际审阅，未执行项不计通过。
+[capture-review.cjs](../../spikes/avatar/art-preview/capture-review.cjs) 支持单图 8+2 组及 4 × 2 表情板 64+16 组实际网页取证，并绑定输入及输出摘要。C03、R01 八表情、S04/B02、八张半身、六张关键姿势和九张书本输入已分别完成实际目视；十张接触组输入已逐图捕获并实看 100 对静态证据，两段时序已在独立接触组完成实播。
 
 以上 CI 链接保留历史整合证据。当前及后续 PR 按[本地检查与工程交付](../delivery/ci-cd.md)执行，GitHub Actions 保持关闭；工具通过、原图目视与平台专项分别记录。

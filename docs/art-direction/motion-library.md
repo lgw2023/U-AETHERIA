@@ -95,4 +95,4 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 [#81](https://github.com/lgw2023/U-AETHERIA/issues/81) 已随 PR #82 完成：六张书本补图与 P00/P03/P04 原件、取书/合书放下/落页三段分镜通过本机静态及实播复核，B04 第五稿的轻微下沉已接受。三段配置、静态替代和实际结果保留于[书本 brief](qiguang-book-transitions-production-brief.md)与[报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)。
 
-当前 [#83](https://github.com/lgw2023/U-AETHERIA/issues/83) 保留 P00/B01/B02/B05，六张 T 接近/首次接触/环握/下降/单手松开/离手后回撤图已选稿并完成 120 格离线目视。可选接触组为接收 1780 ms、离手 1800 ms 两条五段分镜；正常与减少动态终态分别 B02/B05，Stop 回 P00。T01 横移、T06 较大离手间隙及靴底差异留本机正常速度观察，制作和验证要求归[接触 brief](qiguang-book-contact-production-brief.md)，实际状态归[接触报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)。B01→T01 的书本来源、T06→B05 的完整离场仍未指定；局部关键图切镜不计为完整连续道具动画，也不修改上表既有工坊行为。
+当前 [#83](https://github.com/lgw2023/U-AETHERIA/issues/83) 保留 P00/B01/B02/B05，六张 T 接近/首次接触/环握/下降/单手松开/离手后回撤图已选稿并完成 120 格离线目视。可选接触组为接收 1780 ms、离手 1800 ms 两条五段分镜；正常与减少动态终态分别 B02/B05，Stop 回 P00。本机正常速度实播可见 T01 横移、T06 离手回撤及轻微靴底差异，制作和验证要求归[接触 brief](qiguang-book-contact-production-brief.md)，实际状态归[接触报告](../quality/qiguang-book-contact-c03-r01-2026-11-26.md)。B01→T01 的书本来源、T06→B05 的完整离场仍未指定；局部关键图切镜不计为完整连续道具动画，也不修改上表既有工坊行为。
