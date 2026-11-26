@@ -24,7 +24,7 @@
   const pendingBatches = new Map();
   const downloadUrls = new Set();
   const beganAt = performance.now();
-  const phaseLabels = { static: "静态", enter: "进入切镜", hold: "主姿势停留", exit: "退出切镜 / 停留", complete: "本轮完成", reach: "空手伸手", receive: "低位接书", lift: "抬起闭书", open: "打开书页", close: "收拢书页", closed: "合书保持", lower: "低位放书", release: "空手松手" };
+  const phaseLabels = { static: "静态", enter: "进入切镜", hold: "主姿势停留", exit: "退出切镜 / 停留", complete: "本轮完成", reach: "空手伸手", receive: "低位接书", lift: "抬起闭书", open: "打开书页", close: "收拢书页", closed: "合书保持", lower: "低位放书", release: "空手松手", approach: "接近留隙", touch: "首次触碰", grip: "握合遮边", "lower-hands": "双手下降", "open-hand": "松开托手", "last-touch": "末指离边" };
   const rounded = value => Math.round(value * 1000) / 1000;
 
   function record(type, detail = {}) {
@@ -253,7 +253,7 @@
     synchronize(); render(); record("export");
     const asset = assets.get(state.pose);
     const report = {
-      schemaVersion: 1, previewVersion: "pose-0.2", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
+      schemaVersion: 1, previewVersion: "pose-0.3", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
       sourceCommit: commit || null, sourceCommitProvenance: commit ? "reviewer-supplied; not verified by this page" : "not provided",
       scope: Core.getReviewSet(reviewSet).scope + " No native binding or model acceptance.",
       reviewSet: { id: reviewSet, label: Core.getReviewSet(reviewSet).label, poseIds: Core.getReviewSet(reviewSet).poseIds, loadedPoseIds: Core.getReviewSet(reviewSet).poseIds.filter(id => assets.has(id)), scriptIds: Core.getReviewSet(reviewSet).scriptIds },

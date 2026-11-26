@@ -9,7 +9,8 @@
   // Review-only labels and timings. These are not production motion capabilities.
   const POSES = Object.freeze({ P00: "待机", P01: "轻回应", P02: "思考", P03: "工作翻页", P04: "同书等待", P05: "空手休闲" });
   const BOOK_POSES = Object.freeze({ B01: "空手伸手", B02: "低位接书 / 放书", B03: "腰前半开书", B04: "腰前闭书", B05: "空手松手", B06: "工作视线落页" });
-  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES });
+  const CONTACT_POSES = Object.freeze({ T01: "接近留隙", T02: "首次触碰", T03: "握合遮边", T04: "双手下降", T05: "松开托手", T06: "末指离边" });
+  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES, ...CONTACT_POSES });
   const CANVAS = Object.freeze({ width: 1086, height: 1448 });
   const MAX_FILE_BYTES = 20 * 1024 * 1024;
   function script(label, poses, durations, fallback, phases = ["enter", "hold", "exit"]) {
@@ -28,14 +29,21 @@
     putdown: script("合书 → 放下 → 松手", ["P04", "B03", "B04", "B02", "B05", "P00"], [300, 240, 300, 320, 240, 300], "P00", ["enter", "close", "closed", "lower", "release", "exit"]),
     reading: script("持书 → 视线落页 → 等待", ["P04", "B06", "P04"], [300, 1600, 400], "P04")
   });
-  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS });
+  const CONTACT_SCRIPTS = Object.freeze({
+    "contact-receive": script("接近 → 触碰 → 握合", ["B01", "T01", "T02", "T03", "B02"], [260, 300, 360, 360, 500], "B02", ["enter", "approach", "touch", "grip", "hold"]),
+    "contact-release": script("下降 → 松开 → 离边", ["B02", "T04", "T05", "T06", "B05"], [300, 360, 360, 360, 420], "B05", ["enter", "lower-hands", "open-hand", "last-touch", "exit"])
+  });
+  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS });
   const REVIEW_SETS = Object.freeze({
     keyposes: Object.freeze({ label: "关键姿势 R01", poseIds: Object.freeze(Object.keys(POSES)), scriptIds: Object.freeze(Object.keys(SCRIPTS)),
       description: "六张关键姿势原图的离散切镜，保留 R01 五段分镜。此组没有取书、放书或视线落页补图。",
       scope: "Static R01 key-pose cuts; no drawn pickup/put-away or gaze changes in this review set." }),
     book: Object.freeze({ label: "书本过渡 R01", poseIds: Object.freeze(["P00", "P03", "P04", ...Object.keys(BOOK_POSES)]), scriptIds: Object.freeze(Object.keys(BOOK_SCRIPTS)),
       description: "三张已验收基准与六张补图，用于取书、放书和视线落页的离散时序。道具出入遮挡、连续中间帧与眨眼尚未制作。",
-      scope: "Book transition key-pose cuts and a downward-gaze pose; no continuous animation, prop entrance/exit occlusion or blink frames." })
+      scope: "Book transition key-pose cuts and a downward-gaze pose; no continuous animation, prop entrance/exit occlusion or blink frames." }),
+    contact: Object.freeze({ label: "书本接触 R01", poseIds: Object.freeze(["P00", "B01", "B02", "B05", ...Object.keys(CONTACT_POSES)]), scriptIds: Object.freeze(Object.keys(CONTACT_SCRIPTS)),
+      description: "四张已验收端点与六张接触补图，局部检查接近、触碰、握合和松手。书体来源、最终离场与完整连续动作不属于本组。",
+      scope: "Local receiving/releasing contact cuts with accepted endpoints; not the book's origin, final departure or a complete continuous action." })
   });
 
   function getScript(id) {
@@ -123,14 +131,14 @@
   }
   function poseIdFromName(name) {
     if (name === "qiguang-master-c03-e02-raw.png") return "P00";
-    const matches = [...String(name).matchAll(/(?:^|[-_. ])(P0[0-5]|B0[1-6])(?=[-_. ]|$)/gi)];
+    const matches = [...String(name).matchAll(/(?:^|[-_. ])(P0[0-5]|B0[1-6]|T0[1-6])(?=[-_. ]|$)/gi)];
     return matches.length === 1 ? matches[0][1].toUpperCase() : null;
   }
   function validatePoseFile(file) {
     if (!file || !/\.png$/i.test(file.name || "") || (file.type && file.type !== "image/png")) return "请选择 PNG 原图。";
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_FILE_BYTES) return "每张 PNG 须大于 0 且不超过 20 MiB。";
-    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05 或 B01–B06；C03 原始文件名可直接作为 P00。";
+    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06 或 T01–T06；C03 原始文件名可直接作为 P00。";
     return null;
   }
-  return Object.freeze({ POSES, BOOK_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
+  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
 });
