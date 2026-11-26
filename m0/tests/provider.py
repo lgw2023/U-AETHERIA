@@ -20,6 +20,10 @@ class Provider(ThreadingHTTPServer):
         self.history = {}
         self.rosters = {}
         self.archives = {}
+        self.key = "synthetic-m0"
+        self.requests = []
+        self.failures = {}
+        self.discovery_requests = 0
 
     def hold(self, text, *, before_text=False):
         gate = threading.Event()
@@ -38,11 +42,16 @@ class Handler(BaseHTTPRequestHandler):
             return [content]
         return [block.get("text", "") for block in content if block["type"] == "text"]
 
+    def do_GET(self):
+        self.server.discovery_requests += 1
+        self.send_error(404)
+
     def do_POST(self):
-        if self.path != "/v1/messages" or self.headers.get("x-api-key") != "synthetic-m0":
+        if self.path != "/v1/messages" or self.headers.get("x-api-key") != self.server.key:
             self.send_error(403)
             return
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.requests.append(data)
         users = [piece for item in data["messages"] if item["role"] == "user"
                  for piece in self.texts(item["content"])]
         plain = [piece.strip() for piece in users if piece.strip() and len(piece.strip()) < 160
@@ -60,6 +69,13 @@ class Handler(BaseHTTPRequestHandler):
             call_ids = text.removeprefix("tool-batch:").split(",")
         elif not tool_result and text == "replay-review":
             call_ids = ["batch-a"]
+        if text in self.server.failures:
+            status, code = self.server.failures[text]
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": {"type": code, "code": code, "message": code}}).encode())
+            return
         if text == "fail-request":
             self.server.requested[text] += 1
             self.send_error(400)
@@ -85,6 +101,7 @@ class Handler(BaseHTTPRequestHandler):
             self.server.rosters[text] = {entry["name"] for entry in data.get("tools", [])}
             self.server.history[text] = users
         self.send_response(200)
+        self.send_header("request-id", uuid.uuid4().hex)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
 
@@ -94,7 +111,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
 
         try:
-            event("message_start", message={"id": uuid.uuid4().hex, "model": "deepseek-v4-flash",
+            event("message_start", message={"id": uuid.uuid4().hex, "model": data["model"],
                                             "usage": {"input_tokens": 4, "output_tokens": 0}})
             if call_ids:
                 for index, call_id in enumerate(call_ids):
@@ -115,6 +132,8 @@ class Handler(BaseHTTPRequestHandler):
                 if ending:
                     event("content_block_delta", index=0, delta={"type": "text_delta", "text": " " + ending})
                 event("content_block_stop", index=0)
+            if text == "a7-fixture-disconnect":
+                return
             event("message_delta", delta={"stop_reason": "tool_use" if call_ids else "end_turn"},
                   usage={"output_tokens": 4})
             event("message_stop")

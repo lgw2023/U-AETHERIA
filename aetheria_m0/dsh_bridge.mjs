@@ -1,9 +1,10 @@
 // Cordis bridge shared by the D6 probe and the M0 controlled runtime.
 import { appendFileSync, closeSync, fsyncSync, openSync } from 'node:fs'
+import { admit } from './live_transport.mjs'
 import { Socket } from 'node:net'
 import { setImmediate, setTimeout } from 'node:timers/promises'
 import { TOOL, RESULT, assistantMessage, hasReceipt, indexHistory,
-  lookup, readHistory, receiptProof } from './reconciliation.mjs'
+  lookup, readHistory, receiptProof, terminalCause } from './reconciliation.mjs'
 
 export const name = 'aetheria-spike-bridge'
 export const inject = ['agents', 'tools', 'sessionPersistence', 'systemPrompt']
@@ -46,6 +47,13 @@ export function apply(ctx) {
   socket.on('error', () => socket.destroy())
   ctx.effect(() => () => socket.destroy())
 
+  const live = Boolean(process.env.AETHERIA_LIVE_CONFIG)
+  async function selectedSource() {
+    const ref = process.env.AETHERIA_LIVE_REF
+    const service = ctx.get('credentials')
+    const info = service ? await service.describe(ref) : { source: 'env', configured: Boolean(process.env[ref]) }
+    return live && info.configured && info.source === 'env'
+  }
   let active
   let fault
   let historyContext
@@ -70,6 +78,14 @@ export function apply(ctx) {
       if (!Number.isSafeInteger(id)) return
       let result
       switch (method) {
+        case 'credentialSource':
+          result = { selected: await selectedSource() }
+          break
+        case 'admitText':
+          if (!live || typeof request.text !== 'string' || !historyContext) throw Error()
+          admit(request.text, historyContext, selectedSource)
+          result = { admitted: true }
+          break
         case 'seedHistory': {
           if (!managed || historyContext !== undefined || request.sessionId !== sessionId
               || ctx.agents.get(sessionId) || request.history?.version !== 1
@@ -196,7 +212,7 @@ export function apply(ctx) {
       text: ({ agent }) => String(agent?.session.id) === sessionId ? (historyContext ?? '') : '',
     })
     ctx.on('agent/created', ({ agent }) => {
-      if (String(agent.session.id) === sessionId) agent.ctx.tools.restrict({ allow: [TOOL] })
+      if (String(agent.session.id) === sessionId) agent.ctx.tools.restrict({ allow: live ? [] : [TOOL] })
     })
   }
 
@@ -258,7 +274,7 @@ export function apply(ctx) {
           await setImmediate()
           await ctx.sessionPersistence.flush()
           send({ event: 'terminal', ...identity(turn), kind: data.reason.kind, eventSeq: event.seq,
-                 cause: data.reason.reason?.kind ?? null,
+                 cause: terminalCause(data.reason),
                  messages: data.reason.kind === 'completed' ? turn.messages : [] })
         })().catch(() => send({ event: 'persistence_error', ...identity(turn) }))
         break
@@ -283,7 +299,7 @@ export function apply(ctx) {
     }
   })
 
-  ctx.tools.register({
+  if (!live) ctx.tools.register({
     name: TOOL,
     description: 'Append one synthetic marker in an isolated D6 test workspace.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },

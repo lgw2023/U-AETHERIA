@@ -55,7 +55,7 @@ def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
             and store.social_projection.live(scope, metadata, dispatch=dispatch))
 
 
-def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None):
+def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
@@ -89,6 +89,8 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
         overhead += len(encode({"social": social}))
     result = []
     for candidate in candidates:
+        if live and (candidate["state"] != "completed" or store.live_route(candidate["operation"]) != live.snapshot()):
+            continue
         snapshot = store.context_for_turn(candidate["operation"]) if scoped else None
         include_reply = not snapshot or snapshot_live(store, *snapshot, recipient=recipient)
         group = project(store, candidate, include_reply=include_reply)
@@ -121,6 +123,11 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
         suppression_epoch = store.memory.suppression_epoch(scope[:2])
         if suppression_epoch:
             metadata["memory_suppression_epoch"] = suppression_epoch
+    if live:
+        document = {"version": VERSION,
+                    "identity": {k: identity[k] for k in ("display_name", "description", "language")} if scoped else {},
+                    "turns": [{"entries": [e for e in turn["entries"] if e["role"] in ("user", "assistant")]}
+                              for turn in result]}
     return document, {**metadata, "hash": sha256(encode(document)).hexdigest()}
 
 

@@ -160,19 +160,12 @@ def owned_host(args):
             cmd.append("--perception-preview")
         if getattr(args, "cognitive_context_preview", False):
             cmd.append("--cognitive-context-preview")
-        if args.start_host == "dsh":
-            if not all((args.node, args.dsh, args.provider_port)):
-                raise ValueError("DSH requires --node, --dsh and --provider-port")
-            cmd.extend(
-                [
-                    "--node",
-                    args.node,
-                    "--dsh",
-                    args.dsh,
-                    "--provider-port",
-                    str(args.provider_port),
-                ]
-            )
+        if args.start_host in ("dsh", "live"):
+            if not (args.node and args.dsh):
+                raise ValueError("DSH requires --node and --dsh")
+            cmd.extend(["--node", args.node, "--dsh", args.dsh])
+            if args.provider_port is not None:
+                cmd.extend(["--provider-port", str(args.provider_port)])
         proc = subprocess.Popen(cmd, cwd=HERE.parents[1])
     try:
         if proc:
@@ -223,7 +216,7 @@ def parser():
     p.add_argument("--character", default="local-avatar")
     p.add_argument("--conversation")
     p.add_argument("--operation")
-    p.add_argument("--start-host", choices=("mock", "dsh"))
+    p.add_argument("--start-host", choices=("mock", "dsh", "live"))
     p.add_argument("--dsh", type=Path)
     p.add_argument("--node", type=Path)
     p.add_argument("--provider-port", type=int)
