@@ -114,7 +114,8 @@ async def run(root, dsh, endpoint):
         await seeing_delta(root, scope, "cut")
         pid = (await request(root, "status"))["dsh_pid"]
         os.kill(pid, signal.SIGKILL)
-        await state(root, scope, "cut", "unknown")
+        cut = await state(root, scope, "cut", "unknown")
+        assert (await request(root, "stream_prefix", **scope, operation="cut", turn_id=cut["turn_id"]))["prefix"] is None
         await gone(pid)
         gate.set()
     with host(root, dsh, env):
@@ -125,7 +126,11 @@ async def run(root, dsh, endpoint):
         await seeing_delta(root, scope, "inflight")
         await send(root, scope, "queued", "must-never-arrive")
         pid = (await request(root, "status"))["dsh_pid"]
+        row = await request(root, "get", operation="inflight", **scope)
+        target = dict(operation="inflight", turn_id=row["turn_id"], **scope)
+        assert (await request(root, "stream_prefix", **target))["prefix"]["text"] == "synthetic"
         (root / "live-route.json").write_text(json.dumps({**cfg, "enabled": False}))
+        assert (await request(root, "stream_prefix", **target))["prefix"] is None
         await gone(pid)
         gate.set()
         await state(root, scope, "inflight", "cancelled")

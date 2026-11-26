@@ -124,12 +124,12 @@ class QuickChatTests(unittest.TestCase):
         self.assertIsNone(result["context_mode"])
         self.assertEqual(result["rows"], [])
 
-    def test_history_watermark_and_delta_cursor_are_scoped(self):
+    def test_history_watermark_and_prefix_read_are_scoped(self):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope
-        current = {"operation": "next", "state": "running"}
+        current = {"operation": "next", "turn_id": "durable", "state": "running"}
         row = dict(kind="user", content="新一轮", seq=21, state=None, source_event_id="core-source", operation="next", turn_id="durable")
-        stream = dict(generation="epoch", deltas=[{"text": "新"}], cursor=5)
+        stream = dict(generation="epoch", attempt="first", prefix={"text": "新", "cursor": 1})
         results = [{**self.active, "number": 1, "context_mode": "ordinary", "current": current, "history_seq": 29},
                    {"items": [row]}, stream]
         with patch("quick_chat.request", AsyncMock(side_effect=results)) as ipc:
@@ -141,4 +141,5 @@ class QuickChatTests(unittest.TestCase):
         self.assertEqual(result["stream"], stream)
         page, events = ipc.await_args_list[1:]
         self.assertEqual(page.kwargs, {**self.scope, "cursor": {"conversation_id": "first", "after": 20, "as_of": 29}})
-        self.assertEqual(events.kwargs, {**self.scope, "operation": "next", "after": 0, "generation": None})
+        self.assertEqual(events.args[1], "stream_prefix")
+        self.assertEqual(events.kwargs, {**self.scope, "operation": "next", "turn_id": "durable"})

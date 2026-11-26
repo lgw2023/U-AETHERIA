@@ -134,7 +134,7 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_memory_context", "submit", "get", "cancel", "events", "presentation_intent", "presentation_receipt"}:
+            if not isinstance(method, str) or method not in WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:

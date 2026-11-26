@@ -38,8 +38,12 @@ static NSString *failure(NSString *code) {
     NSMutableString *_delta;
     NSUInteger _committedLength;
     NSString *_operation, *_epoch, *_turnState, *_sendID, *_sendText;
+    id _attempt;
     NSNumber *_seq, *_offset;
     NSUInteger _revision;
+#ifdef PET_INSTRUMENTATION
+    BOOL _traceStream, _pauseStream;
+#endif
     BOOL _busy, _polling, _online;
 }
 
@@ -264,7 +268,7 @@ static NSString *failure(NSString *code) {
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
 - (void)stop { [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
-- (void)windowWillClose:(NSNotification *)note { [self stop]; }
+- (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
 
 - (void)controls {
     _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
@@ -285,6 +289,7 @@ static NSString *failure(NSString *code) {
     [_memory clearSources];
     ++_revision;
     _operation = _epoch = _turnState = nil;
+    _attempt = nil;
     _seq = _offset = @0;
     _committedLength = 0;
     _delta = [NSMutableString new];
@@ -382,15 +387,23 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)refresh {
+#ifdef PET_INSTRUMENTATION
+    if (_pauseStream) return;
+#endif
     if (!_window.visible || !_scope.count || _busy || _polling) return;
     _polling = YES;
     NSUInteger revision = _revision;
     NSMutableDictionary *body = [_scope mutableCopy];
-    [body addEntriesFromDictionary:@{@"seq":_seq, @"operation":_operation ?: @"",
-        @"offset":_offset, @"epoch":_epoch ?: @""}];
+    body[@"seq"] = _seq;
     [self rpc:@"chat_snapshot" body:body done:^(NSDictionary *r){
         self->_polling = NO;
-        if (revision != self->_revision || !self->_window.visible) return;
+        if (revision != self->_revision || !self->_window.visible) {
+#ifdef PET_INSTRUMENTATION
+            if (self->_traceStream) evidence(@{@"kind":@"chat_prefix_retired", @"request_revision":@(revision),
+                                                @"window_revision":@(self->_revision)});
+#endif
+            return;
+        }
         self->_online = r[@"error"] == nil;
         if (!self->_online) {
             [self clearBasis];
@@ -446,18 +459,25 @@ static NSString *failure(NSString *code) {
     NSDictionary *stream = r[@"stream"];
     NSString *op = current[@"operation"];
     BOOL changed = _operation != op && ![_operation isEqual:op];
-    BOOL resetStream = changed || (_epoch && ![_epoch isEqual:stream[@"generation"]]);
-    if (resetStream) [_delta setString:@""];
-    if ([stream[@"omitted"] boolValue]) [_delta setString:@"…"];
-    for (NSDictionary *chunk in stream[@"deltas"]) [_delta appendString:chunk[@"text"]];
+    id attempt = stream[@"attempt"];
+    BOOL resetStream = changed || (_epoch && ![_epoch isEqual:stream[@"generation"]])
+                               || (_attempt != attempt && ![_attempt isEqual:attempt]);
+    if (resetStream) { [_delta setString:@""]; _offset = @0; }
+    NSDictionary *prefix = [stream[@"prefix"] isKindOfClass:NSDictionary.class] ? stream[@"prefix"] : nil;
+    NSString *text = prefix[@"text"];
+    NSNumber *cursor = prefix[@"cursor"];
+    BOOL advances = [op isEqual:stream[@"operation"]] && [current[@"turn_id"] isEqual:stream[@"turn_id"]]
+        && text.length == cursor.unsignedIntegerValue && text.length > _offset.unsignedIntegerValue
+        && (!_delta.length || [text hasPrefix:_delta]);
+    if (advances) { [_delta setString:text]; _offset = cursor; }
     _operation = op;
     _turnState = current[@"state"];
-    _offset = stream[@"cursor"] ?: @0;
+    _attempt = attempt;
     _epoch = stream[@"generation"];
     NSDictionary *states = @{@"queued":@"已排队", @"dispatching":@"正在准备回复", @"running":@"正在回复",
                               @"cancelling":@"正在取消回复"};
     _status.stringValue = op ? states[_turnState] ?: @"正在同步" : @"已连接";
-    if (!added.length && !resetStream && ![stream[@"deltas"] count] && ![r[@"reset"] boolValue]) return;
+    if (!added.length && !resetStream && !advances && ![r[@"reset"] boolValue]) return;
     NSTextStorage *storage = _history.textStorage;
     BOOL atEnd = NSMaxY(_history.visibleRect) >= NSMaxY(_history.bounds) - 2;
     [storage beginEditing];
@@ -469,7 +489,10 @@ static NSString *failure(NSString *code) {
                                withString:[@"回复　" stringByAppendingString:_delta]];
     [storage endEditing];
 #ifdef PET_INSTRUMENTATION
-    if (_window.visible && op && _delta.length && [stream[@"deltas"] count])
+    if (_traceStream && _window.visible && op && _delta.length)
+        evidence(@{@"kind":@"chat_prefix_probe", @"operation":op, @"cursor":_offset,
+                   @"visible_text":[storage.string substringFromIndex:_committedLength + [@"回复　" length]]});
+    if (_window.visible && op && _delta.length && advances)
         evidence(@{@"kind":@"chat_stream_rendered", @"operation":op, @"cursor":_offset,
                    @"utf16_length":@(_delta.length)});
 #endif
@@ -526,7 +549,10 @@ static NSString *failure(NSString *code) {
         evidence(@{@"kind":@"chat_probe", @"action":action, @"memory":[_memory probe:command]});
         return;
     }
-    if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
+    if ([action isEqual:@"traceStream"]) _traceStream = YES;
+    else if ([action isEqual:@"pauseStream"]) _pauseStream = YES;
+    else if ([action isEqual:@"resumeStream"]) _pauseStream = NO;
+    else if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
         NSPopUpButton *popup = [action isEqual:@"character"] ? _characters : _conversations;
         [popup selectItemWithTitle:command[@"title"]];
         if (popup.action) [NSApp sendAction:popup.action to:popup.target from:popup];

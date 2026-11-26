@@ -374,6 +374,32 @@ class Core:
     def operation_scope(row):
         return Scope(*(row.get(key) for key in Scope._fields))
 
+    async def stream_prefix(self, scope, row):
+        op = row["id"]
+        target = self.target(row)
+        adapter = self.backend
+        envelope = {"operation": op, "turn_id": row["turn_id"], "generation": self.generation}
+
+        def eligible(current):
+            if (adapter is None or adapter is not self.backend or self.active != op or self.scope != scope
+                    or current["turn_state"] != "running" or target["attemptId"] is None
+                    or self.target(current) != target):
+                return False
+            # Archive/restore advances these versions even if the original turn is still running.
+            identity = self.store.conversations.identity_projection(scope)
+            admitted = self.context["scope"]
+            return (identity["permission_version"] == admitted["permission_version"]
+                    and identity["conversation_version"] == admitted["conversation_version"]
+                    and (not self.live or read_route(self.config.state) == self.live)
+                    and snapshot_live(self.store, scope, self.context, recipient=self.recipient))
+
+        if eligible(row):
+            prefix = await adapter.read_prefix(target)
+            # The driver can settle, revoke or rotate the attempt during bridge I/O.
+            if eligible(self.store.get(op)):
+                return {**envelope, "attempt": target["attemptId"], "prefix": prefix}
+        return {**envelope, "attempt": None, "prefix": None}
+
     async def cancel_operation(self, row):
         op = row["id"]
         if not self.backend or self.active != op or row["turn_state"] != "running" or row["turn"] is None:
@@ -510,6 +536,11 @@ class Core:
         row = self.store.get(op)
         if not row or self.operation_scope(row) != scope:
             raise Rejected("not_found")
+        if method == "stream_prefix":
+            if (scope == LEGACY or request.get("owner_id", scope.owner_id) != scope.owner_id
+                    or request.get("turn_id") != row["turn_id"]):
+                raise Rejected("not_found")
+            return await self.stream_prefix(scope, row)
         if method == "turn_memory_context":
             if (scope == LEGACY or request.get("owner_id", scope.owner_id) != scope.owner_id
                     or request.get("turn_id") != row["turn_id"]):

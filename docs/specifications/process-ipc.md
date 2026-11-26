@@ -182,9 +182,9 @@ M2.2 Host 按授权启动 Native Helper，并为本机设置建立独立私有�
 | 方法 | 请求 | 返回与作用域 |
 | --- | --- | --- |
 | `conversation_list` | `character_id`，可选 `after` | 校验当前 owner 的角色，每页最多 16 项。每项含 `conversation_id`、本机显示编号 `number` 和 `state`。`next_cursor` 为空表示结束。 |
-| `conversation_status` | `character_id`、`conversation_id` | 两者须属于同一 owner 和角色。返回会话与角色状态、`history_seq` 及 `current`。有在途回合时返回其 operation 和状态，其次为最早排队项，空闲时为 null。查询归档会话保留其归档状态。 |
+| `conversation_status` | `character_id`、`conversation_id` | 两者须属于同一 owner 和角色。返回会话与角色状态、`history_seq` 及 `current`。有在途回合时返回其 operation、turn_id 和状态，其次为最早排队项，空闲时为 null。查询归档会话保留其归档状态。 |
 
-窗口以历史水位和 `conversation_history` 游标补读提交记录。生成期间按作用域和 operation 调用 `events`，Core epoch 变化后重新取增量。发送使用 `submit` 的 operation 幂等语义，取消使用 `cancel` 并核对终态。桌宠通过 `workshop_state` 接收 Core 单独选出的最新用户回合，经 `workshop_receipt` 回执，切换或停用时调用 `workshop_retire`。这些方法用于本机 M0，跨平台契约继续按 Proposed 评审。[桌宠复现入口](../../spikes/avatar/pet/README.md#ava-a3-快捷聊天验收)
+窗口以历史水位和 `conversation_history` 游标补读提交记录。生成期间使用下述 A8 只读前缀。发送使用 `submit` 的 operation 幂等语义，取消使用 `cancel` 并核对终态。桌宠通过 `workshop_state` 接收 Core 单独选出的最新用户回合，经 `workshop_receipt` 回执，切换或停用时调用 `workshop_retire`。这些方法用于本机 M0，跨平台契约继续按 Proposed 评审。[桌宠复现入口](../../spikes/avatar/pet/README.md#ava-a3-快捷聊天验收)
 
 ### AVA-A4 原生执行回执
 
@@ -199,3 +199,11 @@ Core 的 `status.context_mode` 和 `conversation_status.context_mode` 表示当�
 只读方法 `turn_memory_context` 接受 `character_id`、`conversation_id`、`operation`、`turn_id`。Owner 取自本地身份，如另传 `owner_id` 必须一致。Core 检查完整作用域、目标回合与归档状态，通过持久的上下文 session 关联读取派发清单。结果含当前模式、当时模式、回合状态、绑定状态及该清单的 Memory 版本。待派发时 `bound=false`、`turn_mode=null`。普通快照与没有 Memory 命中的预览快照各自保留当时模式。
 
 展开依据时，Core 重查接收方、用途、权限、主体、精确版本及证据。获准条目提供摘要、类型和至多八处来源位置。已纠正或停止使用的旧版本只展示当时版本及当前状态。launcher 在返回原生显示字段前复核绑定，保留内部 ID 于 Core 诊断。此读操作不会提交模型请求。Provider 的接收以其请求归档核验。[A6 专项](../quality/avatar-a6-context-preview-acceptance.md)
+
+### AVA-A8 本机正文前缀
+
+私有 `stream_prefix(character_id, conversation_id, operation, turn_id)` 读取一个已绑定回合。Core 在 bridge 往返前后校验当前角色和会话、活动 operation、Adapter、原生 session/message/turn/attempt、上下文和本机路由授权。返回 `generation`、`operation`、`turn_id`、`attempt`、`prefix`。已失效或已结算时后两项为 null。当前 attempt 在 bridge 已结束、Core 尚在处理终态时，prefix 可为空。身份不符返回 `not_found`。
+
+DSH 私有 `readPrefix` 按精确 session/message/turn/attempt 从活动 attempt 读取 `text` 和 `cursor`。cursor 为 text 的 UTF-16 长度。实测诊断字段 `bridge_skipped` 统计本 attempt 达到 socket 待写阈值时跳过的 delta，`peer_skipped` 统计本次 DSH bridge 连接中 Peer 队列达到 48 项时跳过的 delta。mock 适配器只返回正文和水位。既有 `events.after` 使用 Core 片段序号，每页至多 16 项、缓存至多 64 项。
+
+bridge 每个活动 attempt 最多保存前 8,000 个 Unicode 码点，超限后临时水位封顶。终态沿用 Core 的 8,000 码点结算检查和既有错误/只读对账路径。私有 NDJSON 帧上限 128 KiB。每次原生轮询最多发起一次只读前缀请求，空闲时仅查会话状态与必要的历史页。新 attempt 重建前缀，结束或回收 DSH 时释放，Core 不持久化该缓冲。恢复已归档的角色或会话会推进对应权限或会话版本，旧 attempt 的临时正文继续撤下。归档、授权变动及 A6 投影失效时，Core 拒绝提供其正文。跨平台 IPC 契约仍为 Proposed。

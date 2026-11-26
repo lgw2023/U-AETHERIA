@@ -39,9 +39,12 @@ def response_metadata(prefix):
     return {**response, "message_id": message.get("id"), "reported_model": message.get("model"), "usage": usage or None}
 
 
-def measure(pet, core, out, opts):
+def measure(pet, core, out, opts, prefix_stats):
     window = pet.window("restore", "restored")
     assert visible(window)
+    baseline = dict(prefix_stats)
+    assert baseline["reads"] and baseline["peak_utf16"] and baseline["peak_in_flight"] == 1
+    samples = []
     with (out / "resources.jsonl").open("x") as stream:
         rec = Recording(opts, stream)
         rec.started = time.monotonic()
@@ -52,11 +55,15 @@ def measure(pet, core, out, opts):
             assert visible(sample) and sample["window_number"] == window["window_number"]
             chat = control(pet, "inspect")
             assert chat["timer"] and chat["visible"] and "本机合成服务" in chat["mode"]
+            assert prefix_stats == baseline
+            samples.append(dict(window_seq=sample["seq"], renderer_pid=pet.process.pid,
+                                window_number=window["window_number"], **prefix_stats))
             remaining = rec.started + 1800 - time.monotonic()
             if remaining <= 0:
                 break
             time.sleep(min(30, remaining))
         rec.log("measurement_end", elapsed_s=time.monotonic() - rec.started)
+    save(out / "prefix-samples.json", samples)
 
 
 def run(opts):
@@ -67,6 +74,22 @@ def run(opts):
     save(out / "summary.json", meta)
     with tempfile.TemporaryDirectory(prefix="a7ui-", dir="/tmp") as tmp, ExitStack() as stack:
         root = Path(tmp)
+        prefix_stats = dict(reads=0, in_flight=0, peak_in_flight=0, peak_utf16=0)
+        if opts.residency:
+            async def counted_request(state, method, **fields):
+                if method != "stream_prefix":
+                    return await request(state, method, **fields)
+                prefix_stats["reads"] += 1
+                prefix_stats["in_flight"] += 1
+                prefix_stats["peak_in_flight"] = max(prefix_stats["peak_in_flight"], prefix_stats["in_flight"])
+                try:
+                    result = await request(state, method, **fields)
+                    size = (result["prefix"] or {}).get("cursor", 0)
+                    prefix_stats["peak_utf16"] = max(prefix_stats["peak_utf16"], size)
+                    return result
+                finally:
+                    prefix_stats["in_flight"] -= 1
+            stack.enter_context(patch("quick_chat.request", counted_request))
         core = opts.live_state.resolve() if opts.live_state else root / "core"
         endpoint = None
         if opts.live_state:
@@ -166,7 +189,7 @@ def run(opts):
                                               service_response=response_metadata(prefix)))
                     save(out / "summary.json", meta)
                 if opts.residency:
-                    measure(pet, core, out, opts)
+                    measure(pet, core, out, opts, prefix_stats)
                 if endpoint:
                     assert len(endpoint.requests) == 2 and endpoint.discovery_requests == 0
                 pet.quit()

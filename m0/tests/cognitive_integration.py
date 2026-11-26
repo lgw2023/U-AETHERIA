@@ -43,6 +43,8 @@ async def discarded(root, scope, operation, reason):
     rows = [row for row in await history(root, scope) if row["operation"]==operation]
     check(result["response"] is None and all(row["kind"]!="assistant" for row in rows), "stale reply was stored")
     check(not (await request(root, "events", operation=operation, after=0, **scope))["deltas"], "stale delta visible")
+    prefix = await request(root, "stream_prefix", operation=operation, turn_id=result["turn_id"], **scope)
+    check(prefix["prefix"] is None and prefix["attempt"] is None, "revoked prefix visible")
     terminal = [row for row in rows if row["kind"]=="terminal"]
     check(reason in terminal[-1]["content"], "wrong authority for failure")
     return [row["state"] for row in terminal]

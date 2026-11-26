@@ -162,12 +162,22 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ProtocolError, "invalid_request"):
             await request(self.root, "conversation_list", character_id=a["character_id"], after=1)
         current = await request(self.root, "conversation_status", **a)
-        self.assertEqual(current["current"], {"operation": "old", "state": "running"})
+        turn_id = (await request(self.root, "get", operation="old", **a))["turn_id"]
+        self.assertEqual(current["current"], {"operation": "old", "turn_id": turn_id, "state": "running"})
+        fields = dict(operation="old", turn_id=turn_id, **a)
+        self.assertEqual((await request(self.root, "stream_prefix", **fields))["prefix"], {"text": "mock", "cursor": 4})
+        for wrong in (fields | b, fields | {"turn_id": "unrelated"}):
+            with self.assertRaisesRegex(ProtocolError, "not_found"):
+                await request(self.root, "stream_prefix", **wrong)
         self.assertGreater(current["history_seq"], 0)
         # The interrupt flag is local to a conversation and cannot stop another role's turn.
         await request(self.root, "submit", operation="future", text="next", interrupt=True, **b)
         self.assertEqual((await request(self.root, "get", operation="old", **a))["turn_state"], "running")
-        await request(self.root, "character_archive", character_id=a["character_id"], expected_version=1)
+        archived = await request(self.root, "character_archive", character_id=a["character_id"], expected_version=1)
+        self.assertIsNone((await request(self.root, "stream_prefix", **fields))["prefix"])
+        await request(self.root, "character_restore", character_id=a["character_id"], expected_version=archived["version"])
+        self.assertEqual((await request(self.root, "get", operation="old", **a))["turn_state"], "running")
+        self.assertIsNone((await request(self.root, "stream_prefix", **fields))["prefix"])
         self.assertEqual((await request(self.root, "get", operation="withdrawn", **a))["turn_state"], "cancelled")
         with self.assertRaisesRegex(ProtocolError, "not_found"):
             await request(self.root, "cancel", operation="old", **b)
@@ -177,6 +187,18 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(first["session"], second["session"])
         self.assertEqual((await request(self.root, "status"))["context"]["scope"]["conversation_id"],
                          b["conversation_id"])
+
+    async def test_conversation_resume_does_not_restore_archived_prefix(self):
+        char = await request(self.root, "character_create", profile={"display_name": "stream"})
+        conv = await request(self.root, "conversation_create", character_id=char["character_id"])
+        scope = {key: conv[key] for key in ("character_id", "conversation_id")}
+        turn = await request(self.root, "submit", operation="resume", text="hold", **scope)
+        target = dict(operation="resume", turn_id=turn["turn_id"], **scope)
+        await self.poll("stream_prefix", lambda row: row["prefix"], **target)
+        await request(self.root, "conversation_archive", **scope)
+        await request(self.root, "conversation_resume", **scope)
+        self.assertIsNone((await request(self.root, "stream_prefix", **target))["prefix"])
+        self.assertEqual((await request(self.root, "get", operation="resume", **scope))["turn_state"], "running")
 
     async def test_one_host_owns_the_state_directory(self):
         other = await asyncio.create_subprocess_exec(

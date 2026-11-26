@@ -23,6 +23,7 @@ class Provider(ThreadingHTTPServer):
         self.key = "synthetic-m0"
         self.requests = []
         self.failures = {}
+        self.streams = {}
         self.discovery_requests = 0
 
     def hold(self, text, *, before_text=False):
@@ -124,13 +125,17 @@ class Handler(BaseHTTPRequestHandler):
                 event("content_block_start", index=0, content_block={"type": "text", "text": ""})
                 if text in self.server.before_text:
                     self.server.before_text[text].wait(35)
-                first, ending = reply.split(" ", 1) if " " in reply else (reply, "")
-                event("content_block_delta", index=0, delta={"type": "text_delta", "text": first})
-                gate = self.server.holds.get(text)
-                if gate:
-                    gate.wait(35)
-                if ending:
-                    event("content_block_delta", index=0, delta={"type": "text_delta", "text": " " + ending})
+                if text in self.server.streams:
+                    for piece in self.server.streams[text]():
+                        event("content_block_delta", index=0, delta={"type": "text_delta", "text": piece})
+                else:
+                    first, ending = reply.split(" ", 1) if " " in reply else (reply, "")
+                    event("content_block_delta", index=0, delta={"type": "text_delta", "text": first})
+                    gate = self.server.holds.get(text)
+                    if gate:
+                        gate.wait(35)
+                    if ending:
+                        event("content_block_delta", index=0, delta={"type": "text_delta", "text": " " + ending})
                 event("content_block_stop", index=0)
             if text == "a7-fixture-disconnect":
                 return
