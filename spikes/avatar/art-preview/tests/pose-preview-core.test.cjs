@@ -207,3 +207,60 @@ test("boundary fragments keep direction-local inputs and consume their eighth or
     assert.equal(step(play(id), { type: "reduce", source: "system", value: true }).pose, terminal);
   }
 });
+
+test("joined book review has local dependencies and one budget at each cross-fragment seam", () => {
+  assert.equal(Core.getReviewSet("cycle").poseIds.length, 26);
+  for (const [id, count, total, terminal] of [["cycle-pickup", 15, 3480, "P04"], ["cycle-putdown", 14, 3180, "P00"], ["cycle-full", 25, 8360, "P00"]]) {
+    const required = Core.requiredPoseIds(id);
+    assert.equal(required.length, count);
+    assert.ok(required.includes("P00"));
+    assert.ok(!required.includes("P03"), "the forward-gaze comparison must never block playback");
+    const selected = Core.getScript(id);
+    assert.equal(selected.totalMs, total);
+    assert.equal(selected.finalPose, terminal);
+    assert.equal(selected.fallback, terminal);
+    assert.ok(selected.segments.every((segment, index, all) => index === 0 || segment.pose !== all[index - 1].pose), "shared endpoint holds are not stacked as adjacent duplicate cuts");
+  }
+  assert.ok(Core.requiredPoseIds("cycle-pickup").every(id => !id.startsWith("D") && !["T04", "T05", "T06", "B05", "B06"].includes(id)));
+  assert.ok(Core.requiredPoseIds("cycle-putdown").every(id => !id.startsWith("U") && !["T01", "T02", "T03", "B01", "B06"].includes(id)));
+  // These times express the agreed seam budgets, independent of how the full
+  // sequence is assembled. Doubling either endpoint hold moves a later seam.
+  for (const [at, before, after, index] of [[500, "B01", "U01", 2], [1120, "U06", "T01", 8], [2140, "T03", "B02", 11], [3480, "P04", "B06", 15], [5080, "B06", "P04", 16], [5480, "P04", "B03", 17], [7300, "T06", "D01", 23], [7820, "D05", "B05", 28], [8060, "B05", "P00", 29]]) {
+    assert.equal(Core.sample("cycle-full", at - .001).pose, before);
+    assert.equal(Core.sample("cycle-full", at).pose, after);
+    assert.equal(Core.sample("cycle-full", at).phaseIndex, index);
+  }
+  assert.equal(Core.sample("cycle-full", 8359.999).complete, false, "the final idle drawing still consumes its full 300 ms hold");
+  const completed = tick(play("cycle-full"), 8360);
+  assert.equal(completed.phaseIndex, 30);
+  assert.equal(completed.status, "completed");
+  assert.equal(completed.pose, "P00");
+  assert.equal(tick(completed, 20000), completed);
+});
+
+test("joined seams keep paused cursors exact and discard old runs through return to idle", () => {
+  for (const elapsed of [500, 1120, 2140, 2980, 3480, 5080, 5480, 6340, 7300, 7820, 8060]) {
+    const playing = tick(play("cycle-full"), elapsed);
+    const paused = step(playing, { type: "pause" });
+    assert.equal(tick(paused, 20000, playing.run), paused);
+    const resumed = step(paused, { type: "resume" });
+    assert.equal(resumed.elapsedMs, elapsed);
+    assert.equal(resumed.phaseIndex, playing.phaseIndex);
+    assert.equal(tick(resumed, 20000, playing.run), resumed);
+    const stopped = step(resumed, { type: "stop" });
+    assert.equal(stopped.pose, "P00");
+    assert.equal(tick(stopped, 20000, resumed.run), stopped);
+    const replaced = step(paused, { type: "script", scriptId: "cycle-putdown" });
+    assert.equal(replaced.pose, "P04");
+    assert.equal(replaced.status, "ready");
+    assert.equal(step(replaced, { type: "resume" }), replaced);
+    assert.equal(tick(replaced, 20000, playing.run), replaced);
+    for (const source of ["user", "system"]) {
+      const reduced = step(playing, { type: "reduce", source, value: true });
+      assert.equal(reduced.pose, "P00");
+      assert.equal(tick(reduced, 20000, playing.run), reduced);
+      assert.equal(step(reduced, { type: "reduce", source, value: false }).status, "reduced");
+    }
+  }
+  assert.equal(step(play("cycle-pickup"), { type: "reduce", source: "system", value: true }).pose, "P04");
+});

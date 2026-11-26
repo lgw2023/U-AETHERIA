@@ -55,11 +55,11 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 该 JSON 是预览器自身的工作记录，`schemaVersion` 只表示此记录格式版本。它不属于生产资源 manifest、Core 事件或应用接口；导出也不应用外观到主程序。正式资源的安装和应用继续按[Asset Pipeline](../../../docs/specifications/asset-pipeline.md)与[Binding](../../../docs/specifications/outfit-and-presentation-binding.md)完成。
 
-## 关键姿势分镜页（pose-0.4）
+## 关键姿势分镜页（pose-0.5）
 
-直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 ART-W03 的独立制作入口，保留 [#77 的六姿势 R01](https://github.com/lgw2023/U-AETHERIA/issues/77)，并提供书本过渡、[#83 接触补帧](https://github.com/lgw2023/U-AETHERIA/issues/83) 和 [#86 下沿出入](https://github.com/lgw2023/U-AETHERIA/issues/86) 显式可选组。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
+直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 ART-W03 的独立制作入口，保留 [#77 的六姿势 R01](https://github.com/lgw2023/U-AETHERIA/issues/77)，并提供书本过渡、[#83 接触补帧](https://github.com/lgw2023/U-AETHERIA/issues/83)、[#86 下沿出入](https://github.com/lgw2023/U-AETHERIA/issues/86) 和 [#89 整段节奏](https://github.com/lgw2023/U-AETHERIA/issues/89) 显式可选组。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
 
-默认选择“关键姿势 R01”、舞台空白、无自动播放或重复。原六图和五段时间表无需任何新增素材即可继续使用。“书本过渡 R01”显示九图三条时间表；“书本接触 R01”显示十图两条局部时间表；“书本下沿出入 R01”显示十六图两条时间表。换组取消旧分镜并回 P00，已确认素材保留，隐藏与减少动态标志保留。
+默认选择“关键姿势 R01”、舞台空白、无自动播放或重复。原六图和五段时间表无需任何新增素材即可继续使用。“书本过渡 R01”显示九图三条时间表；“书本接触 R01”显示十图两条局部时间表；“书本下沿出入 R01”显示十六图两条时间表；“书本整段节奏 R01”复用二十六张原图，提供完整取书、完整放书与整轮三条时间表，P03 仅作静态对照。换组取消旧分镜并回 P00，已确认素材保留，隐藏与减少动态标志保留。
 
 页面不生成中间帧，不做交叉淡化、整图摇摆或缩放呼吸。书本组包含取书、放书及视线落页的静态补图；道具出入遮挡、眨眼和连续中间帧仍待制作。“进入/保持/退出”或具体段名表示切镜停留，不能当作完整连续动画。原六姿势以 C03 的 E02 平静脸为制作基准；本页不改画表情，也不接入 Core、生产 Binding 或原生播放器。
 
@@ -154,6 +154,24 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 书从固定源画布下沿 **y=1448** 出入；部分书体触底是原始图稿的明确内容，人物仍须完整。页面始终完整 contain 1086×1448 原图，不根据 alpha 边界重居中，不通过 CSS 裁切、平移或插值生成出入。每帧导出的 `currentSource.sourceRect` 应为完整真实源矩形；`footAnchor` 与 `safeArea` 继续作为人物构图参考，不是自动量测结果。书边的可见范围和人物实际脚底须在美术审阅中分别记录，不能把经过脚区的书计作靴底漂移。此舞台出入不声明真实桌面外部道具系统已接入。
 
+### 书本整段节奏审阅组
+
+`#poseReviewSet` 的 `cycle` 选项复用已验收的 P00/P03/P04、B01–B06、T01–T06、U01–U06 和 D01–D05 共二十六张原图，不引入新图稿。原四组及十二条时间表保持不变，新增组用于串看局部片段之间的接缝，再决定需要补画的位置。完整源画布、下沿 y=1448、既有原图和已经接受的局部差异继续保留。
+
+| 脚本 ID | 逐段姿势与配置时长（ms） | 段数 / 总时长 | 自然终态 / 减少动态 |
+|---|---|---|---|
+| `cycle-pickup` | P00 240 → B01 260 → U01–U05 各 100 → U06 120 → T01 300 → T02 360 → T03 360 → B02 320 → B04 240 → B03 280 → P04 500 | 15 / 3480 ms | P04 / P04 |
+| `cycle-putdown` | P04 300 → B03 240 → B04 300 → B02 320 → T04 360 → T05 360 → T06 240 → D01–D04 各 100 → D05 120 → B05 240 → P00 300 | 14 / 3180 ms | P00 / P00 |
+| `cycle-full` | `cycle-pickup` 全部十五段 → B06 1600 → P04 400 → `cycle-putdown` 去掉首个 P04 段 | 30 / 8360 ms | P00 / P00 |
+
+完整段从两条新子段及明确的阅读停留组成，不拼接旧片段的重复首尾保持。B01 使用 260 ms，T01 使用 300 ms，接书后的 B02 使用 320 ms，T06 使用下沿离场起段的 240 ms，B05 使用原回待机前的 240 ms。阅读前 P04 保留取书末尾的 500 ms，阅读后 P04 保持 400 ms，后面直接进入 B03 合书，不叠加另一个 P04 300 ms。末尾 P00 仍完整保持 300 ms 后才完成。
+
+三条播放分别只需 **15、14、25** 张唯一原图（均含 P00）。P03 是朝前视线的静态对照，三条脚本都不使用它，缺少 P03 不禁播；取书无需 B06 或放书侧补图，放书无需 B06 或入场侧补图。完整段沿用 P04→B06→P04 的阅读关系，不为凑齐目录插入未设计的翻页/注视动作。
+
+新增阶段名 `read` 表示 B06 低头阅读，`idle-return` 表示末尾 P00 回待机；其余沿用既有阶段名。重复出现的 B02/B03/B04/P04 及多个 U/D 图通过 `phaseIndex` 区分。完成索引为 15、14、30。播放、导入、暂停/取消、换组和清理继续使用同一实现；Stop 始终回 P00，选组或选脚本不自动播放。
+
+本轮重点同台复核 P00→B01、U06→T01→T02、T03→B02→B04→B03→P04、P04→B06→P04、B02→T04→T05→T06、T06→D01、D04→D05→B05 和 B05→P00。小档实测取书 3481.3 ms、放书 3182.5 ms、完整轮 8365.3 ms，大档 3481.9 / 3181.7 / 8365.3 ms；[阶段报告](../../../docs/quality/qiguang-book-cycle-c03-r01-2026-11-26.md)记录逐段事件、接缝观察与下一轮补帧优先级，端点持时来源与方法见[整段制作说明](../../../docs/art-direction/qiguang-book-cycle-production-brief.md)。
+
 ### 通用控制
 
 | 控制 | 本页行为 |
@@ -162,14 +180,14 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 | 改选姿势、脚本或审阅组 | 取消旧分镜；旧回调不能提交画面。选脚本不开始播放；换组回 P00、选中该组首段且保留文件。 |
 | Stop | P00 未载入时禁用；已载入时清除播放请求和暂停游标，回 P00；改变背景、尺寸等不会重新播放。 |
 | 隐藏 / 重新可见 | 隐藏时取消分镜，保留当时静态姿势；重新可见不自动续播。 |
-| 用户 / 系统减少动态 | 取消分镜，原组静态替代依次为 P01/P02/P04/P04/P05，书本组依次为 P04/P00/P04，接触组依次为 B02/B05，下沿组依次为 T01/B05；关闭设置不自动续播。系统要求仍开启时不能播放。 |
+| 用户 / 系统减少动态 | 取消分镜，原组静态替代依次为 P01/P02/P04/P04/P05，书本组依次为 P04/P00/P04，接触组依次为 B02/B05，下沿组依次为 T01/B05，整段组依次为 P04/P00/P00；关闭设置不自动续播。系统要求仍开启时不能播放。 |
 | 自然结束 / 退出页面 | 结束后静态保持表中终态，无循环；退出清理调度器及本地 Blob URL。 |
 
 此暂停游标用于审阅分镜，不改变原生 WorkshopPlayer 的既有停止、暂停或隐藏规则。
 
 ### 导出与实际页面取证
 
-导出为 `kind: key-pose-animatic`、`previewVersion: pose-0.4` 的工作记录，`schemaVersion=1`、字段结构不变，包含以下内容：
+导出为 `kind: key-pose-animatic`、`previewVersion: pose-0.5` 的工作记录，`schemaVersion=1`、字段结构不变，包含以下内容：
 
 - `reviewSet`：组 ID、名称、该组姿势、已载入姿势和脚本 ID；`requiredPoseIds` / `missingPoseIds`：当前脚本依赖与缺图。
 - `sources`：所有已确认姿势的原文件名、字节数、SHA-256、实际尺寸和画布匹配标记，包含暂未显示的另一组素材。
@@ -180,7 +198,7 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 记录不包含图像、Blob URL 或绝对本机路径，`visualStatus` 始终为 `pending`。原图目视和阶段完成结论另行填写。不要把“存在一张可显示图”当作角色识别点或原画合格的自动判断。
 
-没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本，按实际显示的阶段截图并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。稳定控件为 `#poseReviewSet`（`keyposes` / `book` / `contact` / `boundary`）、`#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-review-set`、`data-scheduler-active`。
+没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本，按实际显示的阶段截图并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。稳定控件为 `#poseReviewSet`（`keyposes` / `book` / `contact` / `boundary` / `cycle`）、`#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-review-set`、`data-scheduler-active`。
 
 实际取证至少保存完整单次分镜，以及各阶段的改选和 Stop；书本组还需检查六段所有边界、P03 ↔ B06 静态差异；接触组检查五段局部次序、手书接触及自然终态与 Stop 的区别；下沿组检查八段/七段次序、书体经过底边、完整源矩形及 T01/T06 连接点。各组均需检查播放/暂停时换组；另验证暂停恢复、隐藏恢复、用户与系统减少动态。采用合成 `visibilitychange` 或浏览器媒体模拟时，明确标为模拟，不写成真实 OS 睡眠/显示器验收。截图保留整数外包围原尺寸，取证清单绑定源图和源码摘要。
 
@@ -198,7 +216,7 @@ node --test spikes/avatar/art-preview/tests/pose-preview-core.test.cjs
 node --test spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs
 ```
 
-`npm test` 和 `npm run test:browser` 已同时纳入原入口与分镜入口测试，因此既有 `scripts/local_checks.py art-preview` 无需更改框架即可覆盖新增测试。新浏览器检查使用合成 PNG 与可控时钟，核对真实页面的导入、切图、暂停/停止/隐藏/减少动态、批次竞态、导出及 Blob 清理；它不评价原画，也不代替正常速度的实际分镜目视。设置 `AVATAR_PREVIEW_ARTIFACTS` 时，新测试写入其 `key-pose/` 子目录，避免覆盖原入口证据。当前测试定义为原入口 6 项加分镜入口 10 项纯逻辑（共 16 项），以及原入口 10 组加分镜入口 13 组 Chromium 场景（共 23 组）。下沿新增内容检查方向独立依赖、触底像素的完整画布显示、八段/七段终点及 T01/T06 共享替换和取消。旧组测试输入保持原集合，避免新目录扩大原有场景。#78 的 20 ms 轮询修复保留，异步解码等待不依赖手动动画时钟。测试实际结果以对应提交的执行记录为准；缺少 Chromium 时检查失败，不静默跳过。
+`npm test` 和 `npm run test:browser` 已同时纳入原入口与分镜入口测试，因此既有 `scripts/local_checks.py art-preview` 无需更改框架即可覆盖新增测试。新浏览器检查使用合成 PNG 与可控时钟，核对真实页面的导入、切图、暂停/停止/隐藏/减少动态、批次竞态、导出及 Blob 清理；它不评价原画，也不代替正常速度的实际分镜目视。设置 `AVATAR_PREVIEW_ARTIFACTS` 时，新测试写入其 `key-pose/` 子目录，避免覆盖原入口证据。当前测试定义为原入口 6 项加分镜入口 12 项纯逻辑（共 18 项），以及原入口 10 组加分镜入口 15 组 Chromium 场景（共 25 组）。整段新增内容检查 15/14/25 张局部依赖、P03 选配、接缝的单份持时、三十段完整消费、末尾待机保持、共享 P04 替换和暂停回待机的游标取消。原下沿边缘与旧组测试继续保留，输入不随新目录扩大。#78 的 20 ms 轮询修复保留，异步解码等待不依赖手动动画时钟。测试实际结果以对应提交的执行记录为准；缺少 Chromium 时检查失败，不静默跳过。
 
 ## 批量保存同一候选的审阅证据
 
