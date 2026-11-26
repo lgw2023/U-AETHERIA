@@ -1,0 +1,825 @@
+{
+  "schema_version": 1,
+  "kind": "qiguang-book-transitions-review",
+  "date": "2026-11-26",
+  "issue": {
+    "number": 81,
+    "url": "https://github.com/lgw2023/U-AETHERIA/issues/81",
+    "state": "open"
+  },
+  "baseline": {
+    "main": "07d9b95edd3bd0a1bf1f4db6e5e65750bf34807d",
+    "tree": "9570ce15754a9b479b6fcb6e135e4616a7df3ab2",
+    "prior_tested_head": "4cfb5071f99430021e485518f78f25220d369e5d",
+    "prior_pr": 78,
+    "prior_issue": 77,
+    "prior_issue_state": "completed",
+    "prior_summary_sha256": "e7f8a29eb47a139432eba50697f5296e62ab58db5c9d04c3575f2f4cf125d2a6"
+  },
+  "branch": "art/qiguang-book-transitions-20261126",
+  "scope": {
+    "preserved": [
+      "P00",
+      "P03",
+      "P04"
+    ],
+    "new": [
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06"
+    ],
+    "canvas": {
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA"
+    },
+    "art_stage": "discrete-key-frames",
+    "production_contracts_changed": false,
+    "native_runtime_changed": false
+  },
+  "assets": {
+    "status": "verified",
+    "source_unmodified": true,
+    "count": 9,
+    "items": [
+      {
+        "id": "P00",
+        "file": "qiguang-c03-keyposes-r01-p00-idle-e02.png",
+        "bytes": 1081243,
+        "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "rgba_sha256": "f7cd7ebf5df445e6f297c97257a457e9714c70483d83938b2c716133c4679cee",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": true,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 799,
+          "boot_range_center_x": 549.5,
+          "boot_bottom_y_exclusive": 1323,
+          "boot_bottom_delta_from_p00": 0
+        }
+      },
+      {
+        "id": "B01",
+        "file": "qiguang-c03-book-r01-b01-reach.png",
+        "bytes": 1078915,
+        "sha256": "f0c5ed727deae8aee7beeb5db57086001dcdcbb4e73047ea31af35c58f3ef8b8",
+        "rgba_sha256": "c2f20c159d360ab9ae020b8a91ac6e53037beb4bcc337b98a59dba5ec469654a",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": false,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 799,
+          "boot_range_center_x": 549.0,
+          "boot_bottom_y_exclusive": 1325,
+          "boot_bottom_delta_from_p00": 2
+        }
+      },
+      {
+        "id": "B02",
+        "file": "qiguang-c03-book-r01-b02-catch-low.png",
+        "bytes": 1057102,
+        "sha256": "737ed5e7fb0f6f14aedd00d1d31541d2a6c43a50041657badbfd421aced69c10",
+        "rgba_sha256": "34d7a57c00733c7a982b83b98a3d7419e6b5928fa5bcc90712b38205b746abcf",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": false,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 800,
+          "boot_range_center_x": 550.5,
+          "boot_bottom_y_exclusive": 1324,
+          "boot_bottom_delta_from_p00": 1
+        }
+      },
+      {
+        "id": "B04",
+        "file": "qiguang-c03-book-r01-b04-closed-waist.png",
+        "bytes": 1085872,
+        "sha256": "2f32c3e0e62577f1391e82cf3cfffe525db8cc0b80c8b71005d4f3fa51f93743",
+        "rgba_sha256": "5a21cc7865741f8bb84973316ff444cea478997c95f9f9f1fc838daedec4a26e",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": false,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 808,
+          "boot_range_center_x": 551.0,
+          "boot_bottom_y_exclusive": 1330,
+          "boot_bottom_delta_from_p00": 7
+        }
+      },
+      {
+        "id": "B03",
+        "file": "qiguang-c03-book-r01-b03-half-open.png",
+        "bytes": 1097026,
+        "sha256": "52e0fd4a90eb11ecafd54de727a1cb27c7ab5466146ba2a8a99e6a219f5c9c67",
+        "rgba_sha256": "05dd237854c5d0c142e66f42523fd9876ea970633468f94cfdb3a549bde3f808",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": false,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 797,
+          "boot_range_center_x": 549.5,
+          "boot_bottom_y_exclusive": 1325,
+          "boot_bottom_delta_from_p00": 2
+        }
+      },
+      {
+        "id": "P04",
+        "file": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+        "bytes": 1094493,
+        "sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+        "rgba_sha256": "8b093f35c83e990e4cf9d41700d3ad10abdaf963d814811490623ccdc9b542f7",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": true,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 798,
+          "boot_range_center_x": 549.0,
+          "boot_bottom_y_exclusive": 1324,
+          "boot_bottom_delta_from_p00": 1
+        }
+      },
+      {
+        "id": "P03",
+        "file": "qiguang-c03-keyposes-r01-p03-work-e02.png",
+        "bytes": 1090041,
+        "sha256": "4dbc28b923ba6157a344682f0c76efbc4d09172ef2307f55bbd058280d41cfc0",
+        "rgba_sha256": "1e669a816dd883b26734d90a9a7ee0d12321636c2da5e78b9060c2cfa36d3d92",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": true,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 801,
+          "boot_range_center_x": 549.0,
+          "boot_bottom_y_exclusive": 1324,
+          "boot_bottom_delta_from_p00": 1
+        }
+      },
+      {
+        "id": "B06",
+        "file": "qiguang-c03-book-r01-b06-reading-gaze.png",
+        "bytes": 1098661,
+        "sha256": "ea5a4d87333e71ca00d9daf0c8a2184b53b47e3a590556ec9f9ce061d5154ccf",
+        "rgba_sha256": "438d8bae3288388239fd7e5567407e89567ddffc574be0694830f59c6265c517",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": false,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 799,
+          "boot_range_center_x": 549.5,
+          "boot_bottom_y_exclusive": 1324,
+          "boot_bottom_delta_from_p00": 1
+        }
+      },
+      {
+        "id": "B05",
+        "file": "qiguang-c03-book-r01-b05-release.png",
+        "bytes": 1113636,
+        "sha256": "6e9ffa449b80e6059d12d17d01396496e261668a476d3f4be6e091f6c9629a34",
+        "rgba_sha256": "722789108db322c75829b4be78112b00da0896feea3de6d8e5d7bd852c0ab321",
+        "size": [
+          1086,
+          1448
+        ],
+        "mode": "RGBA",
+        "bit_depth": 8,
+        "preserved_original": false,
+        "readonly_geometry": {
+          "alpha128_head_width_y70_730": 801,
+          "boot_range_center_x": 550.0,
+          "boot_bottom_y_exclusive": 1325,
+          "boot_bottom_delta_from_p00": 2
+        }
+      }
+    ],
+    "audit": {
+      "file": "docs/asset-audit.json",
+      "bytes": 10618,
+      "sha256": "a32eedff7afdb205ef7bc9b4feb23e207270ec800cdc2d734e3821e9b7be1c36"
+    },
+    "note": "Full alpha and ROI diagnostics remain in the referenced audit. Selected raw files retain generated bytes; new art visually inherits E02, not parent pixels."
+  },
+  "offline_review": {
+    "status": "reviewed-no-static-blocker",
+    "browser_capture": false,
+    "native_acceptance": false,
+    "actual_cells_reviewed": 108,
+    "small_cells": 54,
+    "large_cells": 54,
+    "raw_sources_reviewed": 9,
+    "backgrounds": [
+      "light",
+      "dark",
+      "gray",
+      "checker",
+      "complex",
+      "guides"
+    ],
+    "document_stage_sizes_px": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "dpi": 96,
+    "renderer": "MuPDF 1.26.6",
+    "proof_manifest": {
+      "file": "offline-proof/manifest.json",
+      "bytes": 67834,
+      "sha256": "cbe7abb47952973e5105054708424896bf3ad78173a3aa5acc51de86b91f912c",
+      "generator_visual_pending_preserved": true,
+      "scenes": 108,
+      "overviews": 12
+    },
+    "documents": [
+      {
+        "file": "qiguang-c03-book-r01-proof-1x.pdf",
+        "pages": 6,
+        "sha256": "e3ffb1cea9bf0cb30385153fdf2174c4c1025289265377aafc93d7c425e2f554",
+        "bytes": 14347587
+      },
+      {
+        "file": "qiguang-c03-book-r01-proof-2x.pdf",
+        "pages": 6,
+        "sha256": "ef0a8997a5a301478252967bbff171e3806ba1c517bc88399e5ec11a7bba878d",
+        "bytes": 14357559
+      }
+    ],
+    "actual_review_records": [
+      {
+        "record": "docs/offline-small-review.json",
+        "bytes": 25842,
+        "sha256": "7f70089d9831dae88982c8bf25b492547bc5236e107bec51dc29cdee8b7ddc95",
+        "reviewer": "ChatGPT independent art review / book_art_review",
+        "overviews": 6,
+        "cells": 54
+      },
+      {
+        "record": "docs/offline-review-large.json",
+        "bytes": 2457,
+        "sha256": "e4ca57bb3f9ed353acd6b81b22f03e0e069d0df124d814d0b0dc927c2ff8c806",
+        "reviewer": "root",
+        "overviews": 6,
+        "cells": 54
+      }
+    ],
+    "observations": [
+      {
+        "id": "P00",
+        "observation": "C03原件。平静正视、双手下垂，星饰、衣摆与双靴完整，是返回基准。"
+      },
+      {
+        "id": "B01",
+        "observation": "双手空着内收于下腹前，画面右掌朝上、左手略弯成接近姿势；与P00下垂手、B05向外张掌可区分。原多扣腰带与长胸坠保留。"
+      },
+      {
+        "id": "B02",
+        "observation": "低位闭书，画面左手握金色书脊、右手托下沿；小档书封面和手部接触可读，腰带在书上方可见。与最终B04相比闭书单面尺度接近。"
+      },
+      {
+        "id": "B04",
+        "observation": "采用r05。闭书抬至腰胸前，书脊握手与下沿托手关系保持，原腰带被书和袖手遮挡，未见额外低腰带或白裙片。头部略宽、靴底略低已由只读测量登记；小档参考线下无裁切，真实同舞台切换仍需复核。"
+      },
+      {
+        "id": "B03",
+        "observation": "半开书呈较窄V形，左手控制左上缘、右手托右下；与闭书B04和展开P04可区分，封面/页块形成同一本书的开合变化。"
+      },
+      {
+        "id": "P04",
+        "observation": "已验收同书等待原件。书页平放、左操作手停在页边，右托手位置可用于开合对照。"
+      },
+      {
+        "id": "P03",
+        "observation": "已验收正视翻页原件。画面左侧页角上举、同侧手较高，脸仍面向前方。"
+      },
+      {
+        "id": "B06",
+        "observation": "双眼仍睁开，瞳孔向下、上眼睑略低，落视读向书页；小档和P03并排可分辨，翻页角/书封/托手保持对应。不构成低头动作或独立眼睛图层。"
+      },
+      {
+        "id": "B05",
+        "observation": "双掌张开朝侧下，手腕回撤，和B01腹前接近姿势明显不同；空手、衣摆、双靴完整，幅度比P00略大。"
+      }
+    ],
+    "background_observations": {
+      "light": "各姿势手势、金边、书封面和双靴清楚，B01/B05空手语义和三种书开合程度可读。",
+      "dark": "深色书封、发梢和靴筒对比偏低，金边与轮廓保持连续；未见影响小档识别的明显残底、光边或孤立块。",
+      "gray": "角色和手部/书的轮廓均可分辨，无新增裁切。",
+      "checker": "透明留白自然显示棋盘；衣装、书封及发丝边缘没有明显矩形残底。",
+      "complex": "合成背景线条未使眼口或动作主体失去辨识，双靴和金边仍可读。",
+      "guides": "B04靴底稍低、头部略宽可对照；9张保留共同画布，均未触边或裁去识别部位。"
+    },
+    "geometry_note": {
+      "B04HeadWidth": 808,
+      "P00HeadWidth": 799,
+      "unit": "source px at alpha>=128",
+      "B04BootBottomExclusive": 1330,
+      "P00BootBottomExclusive": 1323,
+      "deltaSourcePx": 7,
+      "deltaAt186x248CssPx": 1.1988950276243093,
+      "B04BootRangeMidpointX": 551,
+      "P00BootRangeMidpointX": 549.5,
+      "measurementSource": "docs/asset-audit.json",
+      "interpretation": "Documented nonzero difference. Still proofs do not establish no visible jump in timed browser switching."
+    },
+    "continuity_observations": [
+      "B02与最终B04的同一本闭书单面尺度在小档并排接近，原先低位书较旧B04小一圈的问题已不突出；实际抬升切镜仍须本机复核。",
+      "B03窄V形到P04宽展开有清楚的开合进程，书脊位置随手势小幅变动；未宣称所有书脊或手部逐像素同位。",
+      "B01→B02的书本进入/接触过程和B02→B05的放下/离手过程尚无实际出入遮挡帧，不能记为完整连续取收书动画。"
+    ],
+    "technical_integrity": {
+      "file": "docs/proof-integrity.json",
+      "sha256": "78460f109f4f0a8cf54921c91b21719747a377db4be3bd674c697c0be206b5ed",
+      "source_count": 9,
+      "exact_sheet_cells": 9,
+      "verified_scenes": 108,
+      "scene_to_overview_regions_pixel_identical": 108,
+      "verified_overviews": 12,
+      "pdf_pages": [
+        6,
+        6
+      ]
+    },
+    "pdf_layout_spot_check": {
+      "file": "docs/pdf-layout-check.json",
+      "sha256": "37da045f34f5778d95ce8e81d8804718c40b67dc49659dbaa8f998e5812a3da4",
+      "renderer": "Poppler 26.05.0",
+      "page": 1,
+      "document": "qiguang-c03-book-r01-proof-1x.pdf",
+      "effective_dpi": 96,
+      "status": "passed"
+    },
+    "conclusion": "Six supplement images are ready for actual browser review. B04 geometry difference and known prop-entry/release gaps remain explicit; no continuous-motion or zero-drift claim."
+  },
+  "tool": {
+    "status": "implemented",
+    "entry": "spikes/avatar/art-preview/pose-preview.html",
+    "default_prior_group_preserved": true,
+    "preview_version": "pose-0.2",
+    "review_groups": [
+      "keyposes",
+      "book"
+    ],
+    "accepts_known_ids_across_groups": true,
+    "imports_auto_switch_group": false,
+    "confirmed_assets_preserved_across_groups": true,
+    "stop_requires_loaded_P00": true,
+    "playback_requires_actual_script_dependencies": true,
+    "clear_releases_all_groups": true
+  },
+  "configured_sequences": [
+    {
+      "id": "pickup",
+      "frames": [
+        [
+          "P00",
+          240
+        ],
+        [
+          "B01",
+          240
+        ],
+        [
+          "B02",
+          320
+        ],
+        [
+          "B04",
+          240
+        ],
+        [
+          "B03",
+          280
+        ],
+        [
+          "P04",
+          500
+        ]
+      ],
+      "total_ms": 1820,
+      "end": "P04",
+      "reduced": "P04"
+    },
+    {
+      "id": "putdown",
+      "frames": [
+        [
+          "P04",
+          300
+        ],
+        [
+          "B03",
+          240
+        ],
+        [
+          "B04",
+          300
+        ],
+        [
+          "B02",
+          320
+        ],
+        [
+          "B05",
+          240
+        ],
+        [
+          "P00",
+          300
+        ]
+      ],
+      "total_ms": 1700,
+      "end": "P00",
+      "reduced": "P00"
+    },
+    {
+      "id": "reading",
+      "frames": [
+        [
+          "P04",
+          300
+        ],
+        [
+          "B06",
+          1600
+        ],
+        [
+          "P04",
+          400
+        ]
+      ],
+      "total_ms": 2300,
+      "end": "P04",
+      "reduced": "P04"
+    }
+  ],
+  "known_art_gaps": [
+    {
+      "transition": [
+        "B01",
+        "B02"
+      ],
+      "gap": "书本进入接触及遮挡连续中间图未提供"
+    },
+    {
+      "transition": [
+        "B02",
+        "B05"
+      ],
+      "gap": "放下离手路径与遮挡连续中间图未提供"
+    }
+  ],
+  "cloud_engineering": {
+    "status": "source_bound_working_tree_checks_passed",
+    "final_clean_head_gate": false,
+    "environment": {
+      "platform": "linux",
+      "node": "v24.22.3"
+    },
+    "head_during_review": "07d9b95edd3bd0a1bf1f4db6e5e65750bf34807d",
+    "scope": "Actual source functions under controlled Node VM dependencies. Fake decoder/minimal nodes; not PNG decoding, browser rendering, real-art playback or platform acceptance. Working-tree hashes bind the checks.",
+    "source_sha256": {
+      "spikes/avatar/art-preview/pose-preview-core.js": "e141e0d8cd178c52b0060a1ee51f1388fc6054fd14c4f50c96250008bc9cfc95",
+      "spikes/avatar/art-preview/pose-preview.js": "b3886521c37f73218da9384c02db01c71ec32fbb3638e344ce2bf4afea459ab8",
+      "spikes/avatar/art-preview/pose-preview.html": "1d07fd6aa2a74791dfed0647ebc93f7ed900fa7368b7154c34607300b24295e8",
+      "spikes/avatar/art-preview/pose-preview.css": "e344e58a1fe43b16eb0990b17f955b2efbf044cb2eb697be6dd7f2364188eccd",
+      "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs": "4a53c4932a320b1333307059f26413f42746757e58b839b395b029b2a20f5bc1",
+      "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs": "f75e1c11d02503e10df7837f75bab5c0ad2d0cf40a1c6455d3905bec4d5022be"
+    },
+    "result": {
+      "path": "evidence/code-review/result.json",
+      "sha256": "c5b2841329127ec952b2c39c9de5ab407aedd51b4cee233d4e0294e00cfa6e03"
+    },
+    "checks": [
+      {
+        "kind": "node_unit",
+        "status": "passed",
+        "count": 14,
+        "exit_code": 0,
+        "log": "evidence/code-review/node-unit-tests.txt"
+      },
+      {
+        "kind": "source_functions_controlled_vm",
+        "status": "passed",
+        "count": 4,
+        "cases": [
+          {
+            "name": "partial-cross-group-imports-and-missing-P00",
+            "status": "passed",
+            "sourceCount": 4,
+            "requiredPoseIds": [
+              "P00",
+              "P04",
+              "B06"
+            ],
+            "missingPoseIds": []
+          },
+          {
+            "name": "playing-and-paused-group-replacement",
+            "status": "passed",
+            "retainedSources": 12,
+            "oldEventsKeepTheirGroup": true,
+            "activeSchedulers": 0
+          },
+          {
+            "name": "book-pending-batch-invalidated-by-latest-error",
+            "status": "passed",
+            "retainedSource": "controlled-B06.png",
+            "pendingBatches": 0,
+            "activeSchedulers": 0,
+            "revoked": 1
+          },
+          {
+            "name": "last-segment-and-export-before-RAF",
+            "status": "passed",
+            "scripts": [
+              {
+                "id": "pickup",
+                "totalMs": 1820,
+                "finalPose": "P04",
+                "completeIndex": 6
+              },
+              {
+                "id": "putdown",
+                "totalMs": 1700,
+                "finalPose": "P00",
+                "completeIndex": 6
+              },
+              {
+                "id": "reading",
+                "totalMs": 2300,
+                "finalPose": "P04",
+                "completeIndex": 3
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "fix": {
+      "problem": "Stop enabled with only B assets and no P00 could select a missing image",
+      "change": "Disable Stop unless confirmed P00 is loaded",
+      "before_fix_record": "evidence/code-review/stop-missing-p00-before-fix.json",
+      "recheck": "passed"
+    },
+    "browser_synthetic": {
+      "status": "pending",
+      "defined_scenarios": 19,
+      "legacy_page_scenarios": 10,
+      "pose_page_scenarios": 9
+    }
+  },
+  "browser_art": {
+    "status": "pending",
+    "planned_static": {
+      "four_background_pairs": 72,
+      "guide_pairs": 18,
+      "total_pairs": 90
+    },
+    "actual_static_pairs": null,
+    "actual_playback_pairs": null,
+    "observations": [],
+    "visibility_method": null,
+    "media_method": null,
+    "actual_durations": [],
+    "focus": [
+      "B02/B04 closed-book volume and lift/lower position",
+      "B04 head width 808 vs P00 799 source px",
+      "B04 boot bottom 1330 vs P00 1323, +7 source px",
+      "P03/B06 gaze difference; B06 is gaze-down, not head-down",
+      "P04/B03/B04 page-block and hand occlusion",
+      "same-page P00/P04 return screenshots pixel identical to their own baseline"
+    ]
+  },
+  "final_local_checks": {
+    "status": "pending",
+    "tested_head": null,
+    "clean_commit": null,
+    "suites": {
+      "contracts": null,
+      "synthetic": null,
+      "art-preview": null,
+      "native-workshop": null
+    },
+    "summary_sha256": null
+  },
+  "package": {
+    "status": "sealed-verified",
+    "filename": "qiguang-book-transitions-c03-r01-2026-11-26.zip",
+    "bytes": 75168631,
+    "files_including_manifest": 190,
+    "verified_files_excluding_manifest": 189,
+    "sha256": "f98cca89b559e6fa76738bfbe2978fd97c7c7d10ba7f7411d1d97b8c5c602524",
+    "manifest_bytes": 31815,
+    "manifest_sha256": "13ee56ea9b11f494f87f920bb282a207e74962eb41d78428582a04ef3f104a59",
+    "crc": "passed",
+    "all_item_hashes": "passed",
+    "source_index": "docs/tool-source-index.json",
+    "final_head_evidence": "Recorded separately in the PR after publishing; not included in the sealed ZIP."
+  },
+  "not_covered": [
+    "native-new-art-integration",
+    "physical-2x-display",
+    "iphone-device",
+    "continuous-inbetweens",
+    "neutral-blink",
+    "eight-expression-overlay",
+    "layering-rigging-model"
+  ],
+  "generation": {
+    "tool": "built-in imagegen",
+    "transparent_background": true,
+    "calls": 15,
+    "selected_new_images": 6,
+    "selected_attempts": {
+      "B06": 1,
+      "B02": 2,
+      "B01": 1,
+      "B03": 1,
+      "B05": 1,
+      "B04": 5
+    },
+    "records_summary": [
+      {
+        "id": "B06/1",
+        "inputs": [
+          "P03"
+        ],
+        "selection": "selected"
+      },
+      {
+        "id": "B04/1",
+        "inputs": [
+          "P04"
+        ],
+        "selection": "rejected-canvas"
+      },
+      {
+        "id": "B04/2",
+        "inputs": [
+          "P04"
+        ],
+        "selection": "retained-reference"
+      },
+      {
+        "id": "B02/1",
+        "inputs": [
+          "B04/2"
+        ],
+        "selection": "rejected-clothing"
+      },
+      {
+        "id": "B02/2",
+        "inputs": [
+          "P00",
+          "B04/2"
+        ],
+        "selection": "selected"
+      },
+      {
+        "id": "B01/1",
+        "inputs": [
+          "P00"
+        ],
+        "selection": "selected"
+      },
+      {
+        "id": "B02/3",
+        "inputs": [
+          "B02/2",
+          "B04/2"
+        ],
+        "selection": "rejected-canvas"
+      },
+      {
+        "id": "B02/4",
+        "inputs": [
+          "B02/2"
+        ],
+        "selection": "not-selected-size"
+      },
+      {
+        "id": "B03/1",
+        "inputs": [
+          "P04"
+        ],
+        "selection": "selected"
+      },
+      {
+        "id": "B04/3",
+        "inputs": [
+          "B02/2"
+        ],
+        "selection": "retained-intermediate"
+      },
+      {
+        "id": "B05/1",
+        "inputs": [
+          "B01/1"
+        ],
+        "selection": "selected"
+      },
+      {
+        "id": "B04/4",
+        "inputs": [
+          "B04/3",
+          "P00"
+        ],
+        "selection": "retained-intermediate"
+      },
+      {
+        "id": "B02/5",
+        "inputs": [
+          "B02/2"
+        ],
+        "selection": "not-selected-size"
+      },
+      {
+        "id": "B02/6",
+        "inputs": [
+          "B02/5"
+        ],
+        "selection": "not-selected-size"
+      },
+      {
+        "id": "B04/5",
+        "inputs": [
+          "B04/4"
+        ],
+        "selection": "selected"
+      }
+    ],
+    "provenance": {
+      "file": "docs/provenance.json",
+      "bytes": 15349,
+      "sha256": "1fab349fffee3bbfe7c5401ae7f2b1a263494a74ebbeb65b8b55ed83a174b1ab"
+    },
+    "prompt_record": "docs/art-direction/prompts/qiguang-book-transitions-generation-2026-11-26.md",
+    "retained_intermediates_are_accepted_frames": false,
+    "postprocessing": "none; selected generated PNGs copied byte-for-byte"
+  },
+  "sheet": {
+    "file": "qiguang-c03-book-r01-sheet-3x3.png",
+    "width": 3258,
+    "height": 4344,
+    "mode": "RGBA",
+    "layout": "3x3",
+    "order": [
+      "P00",
+      "B01",
+      "B02",
+      "B04",
+      "B03",
+      "P04",
+      "P03",
+      "B06",
+      "B05"
+    ],
+    "sha256": "a2552bbfe573dd7b4569cb50e5e358a5531e1bb38c0d79309ec734b7790519b5",
+    "bytes": 9464148,
+    "all_cells_match_source_rgba": true,
+    "exact_cells": 9,
+    "manifest": {
+      "file": "docs/sheet-manifest.json",
+      "sha256": "992d956f3ac28b58dfb69b285da829b1b50e93c401087b3060125708a8ff3560"
+    }
+  }
+}

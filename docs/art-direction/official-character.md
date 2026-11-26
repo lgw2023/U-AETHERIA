@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.8 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 已完成；#77 六姿势已通过静态网页与五段真实原画实播，见[本阶段报告](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)
+**版本：** v0.9 · **日期：** 2026-11-26 · **状态：** #61 / #69 / #73 / #77 已完成；#81 书本过渡六张补图已制作，离线与本机审阅状态见[当前报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -77,11 +77,12 @@
 2. 已完成女性 Q 版 C01–C03 制作，C03 经离线和本地网页审阅选为共同底稿；
 3. R01 全身八表情与对照板已完成，保留 C03 / E02；离线、实际网页 64+16 组与 13 步切换通过，PR #71 已合并；
 4. #73 / PR #74 已完成侧视 S04、背视 B02 与完整八张固定视窗半身的网页目视、同舞台切换及最终四组本地验收，正面复用 C03；
-5. 当前 #77 已制作待机原件及轻回应、思考、工作翻页、同书等待、空手放松五张新姿势，两档实播通过；接续取收书和视线补帧，决定分层、序列帧或 Live2D 交接；
-6. 各阶段按 OD-012 登记源稿、作者、来源和发行许可。
+5. #77 / PR #78 已完成待机原件及轻回应、思考、工作翻页、同书等待、空手放松五张新姿势，两档静态、五段实播与最终四组本地检查通过；
+6. 当前 #81 已制作取书、合书放下和视线落页六张补图，P00/P03/P04 继续保留原件；按阶段报告复核九图与三段时序，再推进出入遮挡、连续中间帧及建模交接；
+7. 各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
 
 母版 [Issue #61](https://github.com/lgw2023/U-AETHERIA/issues/61)与八表情 [Issue #69](https://github.com/lgw2023/U-AETHERIA/issues/69)均已完成，成果分别保留于[母版记录](../quality/qiguang-master-candidate-2026-11-25.md)、[R01 报告](../quality/qiguang-expressions-c03-r01-2026-11-25.md)和 [PR #71](https://github.com/lgw2023/U-AETHERIA/pull/71)；对应[母版本地任务](prompts/qiguang-master-c01-local-codex-2026-11-25.md)与[八表情任务](prompts/qiguang-expressions-local-codex-2026-11-25.md)保留为复现入口。
 
-已完成跨形态结果见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。当前 [Issue #77](https://github.com/lgw2023/U-AETHERIA/issues/77)、[关键姿势 brief](qiguang-keyposes-timing-production-brief.md)和[本地 Codex 提示词](prompts/qiguang-keyposes-timing-local-codex-2026-11-26.md)记录六类关键姿势与时序。新生成姿势以 E02 为视觉基准，不替换或重新认定已验收八表情；正式选型继续由 OD-041 归口。
+已完成跨形态结果见[#73 报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)。[#77 关键姿势记录](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)保留已完成验收。当前 [Issue #81](https://github.com/lgw2023/U-AETHERIA/issues/81)、[书本过渡 brief](qiguang-book-transitions-production-brief.md)和[本地 Codex 提示词](prompts/qiguang-book-transitions-local-codex-2026-11-26.md)跟踪六张补图与书本组。新姿势沿用 C03 身份与已验收持书比例，B06 单独记录落页视线；不替换或重新认定已验收八表情；正式选型继续由 OD-041 归口。

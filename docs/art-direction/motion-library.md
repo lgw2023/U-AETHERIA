@@ -91,4 +91,6 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 评审结果按 [资源质量标准](asset-quality-standard.md) 记录，分镜选择和角色特色动作归 [OD-041](../implementation/open-decisions.md#od-041)。本页为制作要求，具体执行顺序见 [制作计划](delivery-plan.md)。
 
-2026-11-26 栖光 [#77](https://github.com/lgw2023/U-AETHERIA/issues/77) 已交付六类身体关键姿势候选与离线初审，时序在独立 `pose-preview.html` 中以离散切图审阅。实际顺序、停留、静态替代与缺帧归[本阶段 brief](qiguang-keyposes-timing-production-brief.md)，两档原画实播与控制事件归[报告](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)。此首包不修改上表既有工坊行为，也不将关键图硬切记为完整序列帧动画。
+2026-11-26 栖光 [#77 / PR #78](https://github.com/lgw2023/U-AETHERIA/pull/78) 已完成六类身体关键姿势、两档网页目视及五段原画实播与控制验收。实际顺序和证据保留于[关键姿势 brief](qiguang-keyposes-timing-production-brief.md)及[报告](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)。
+
+当前 [#81](https://github.com/lgw2023/U-AETHERIA/issues/81) 的六张书本补图已制作，覆盖取书、合书放下及工作视线落页；复用 P00/P03/P04，使用独立 `pose-preview.html` 的可选书本组。三段配置时序、静态替代和逐帧制作范围归[书本 brief](qiguang-book-transitions-production-brief.md)，离线/本机实看与控制结果归[阶段报告](../quality/qiguang-book-transitions-c03-r01-2026-11-26.md)。道具出入遮挡与连续中间帧仍待补齐；关键图切镜不计为完整序列帧动画，也不修改上表既有工坊行为。
