@@ -4,8 +4,8 @@
   "private": true,
   "description": "Development-only regression checks for the standalone appearance preview.",
   "scripts": {
-    "test": "node --test tests/core.test.cjs",
-    "test:browser": "node --test tests/browser.test.cjs"
+    "test": "node --test tests/core.test.cjs tests/pose-preview-core.test.cjs",
+    "test:browser": "node --test tests/browser.test.cjs tests/pose-preview-browser.test.cjs"
   },
   "engines": {
     "node": ">=22"

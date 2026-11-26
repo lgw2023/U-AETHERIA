@@ -89,4 +89,6 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 在 186 × 248 pt 的 1×、2× 预览以及浅、深背景下检查轮廓、透明边缘和动作幅度。序列帧先核对实际时长，持续等待与有意停顿不能仅凭静帧重复就判为卡顿；运行时性能另取平台测量。
 
-评审结果按 [资源质量标准](asset-quality-standard.md) 记录，分镜选择和角色特色动作归 [OD-041](../implementation/open-decisions.md#od-041)。本页新增动作和测试场景均为 Planned，执行顺序见 [制作计划](delivery-plan.md)。
+评审结果按 [资源质量标准](asset-quality-standard.md) 记录，分镜选择和角色特色动作归 [OD-041](../implementation/open-decisions.md#od-041)。本页为制作要求，具体执行顺序见 [制作计划](delivery-plan.md)。
+
+2026-11-26 栖光 [#77](https://github.com/lgw2023/U-AETHERIA/issues/77) 已交付六类身体关键姿势候选与离线初审，时序在独立 `pose-preview.html` 中以离散切图审阅。实际顺序、停留、静态替代与缺帧归[本阶段 brief](qiguang-keyposes-timing-production-brief.md)，两档原画实播与控制事件归[报告](../quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md)。此首包不修改上表既有工坊行为，也不将关键图硬切记为完整序列帧动画。

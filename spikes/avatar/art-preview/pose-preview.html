@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>栖光关键姿势分镜 · U-AETHERIA</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="pose-preview.css">
+  <script src="preview-core.js" defer></script>
+  <script src="pose-preview-core.js" defer></script>
+  <script src="pose-preview.js" defer></script>
+</head>
+<body>
+<main class="app-shell">
+  <header class="topbar"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">✦</span><span><strong>U-AETHERIA</strong><small>外观独立制作 · ART-W03</small></span></a><span class="local-badge">本地关键姿势审阅</span></header>
+  <section class="intro"><div><p class="eyebrow">QIGUANG · C03 · KEY-POSE ANIMATIC</p><h1>栖光关键姿势分镜</h1><p>六张独立原图、同一画布、离散切镜。先静态检查每个姿势，再查看单次分镜与控制结果。</p></div></section>
+  <p class="pose-scope">本页是静态关键姿势的时序演示。取书、收书、中间动作帧、眨眼与视线动画尚未提供；进入和退出段表示切镜停留，不表示已绘制过渡。六姿势以 E02 平静脸为身体制作基准。</p>
+  <div class="workspace">
+    <section class="stage-panel" aria-labelledby="poseStageTitle">
+      <div class="stage-head"><h2 id="poseStageTitle">同尺度检查舞台</h2><span class="source-badge" id="poseSourceBadge">0 / 6 张已载入</span></div>
+      <div class="stage" tabindex="0" aria-label="固定尺寸舞台；窄屏时可横向滚动">
+        <div class="preview-mount">
+          <div class="canvas-meta"><span id="poseCanvasSize">186 × 248 CSS px</span><span>原画完整 contain</span></div>
+          <div class="preview-canvas" id="poseCanvas" data-background="light" data-status="static" data-pose="P00">
+            <img id="poseImage" class="pose-image" alt="" hidden>
+            <div class="empty-placeholder" id="posePlaceholder">尚未载入此姿势<span>选择本地 PNG 后开始检查</span></div>
+            <div class="safety-guides" id="poseSafetyGuides"><div class="safe-area"></div><div class="head-reference"></div><div class="foot-reference"></div><div class="foot-anchor"></div></div>
+          </div>
+          <div class="canvas-legend"><span>脚底参考 (0.50, 0.92)</span><span>安全区 0.04–0.96</span></div>
+        </div>
+      </div>
+      <div class="stage-tools"><div class="segmented" aria-label="舞台尺寸"><button type="button" data-scale="1" aria-pressed="true">1×</button><button type="button" data-scale="2" aria-pressed="false">2×</button></div><label class="toggle"><input type="checkbox" id="poseGuides" checked>参考线</label></div>
+      <p class="measurement-note">1× / 2× 是 CSS 舞台大小，不能替代原生 backing scale、物理显示器或 iPhone 验收。</p>
+      <div class="stage-caption"><div><strong id="poseLabel">P00 · 待机</strong><span id="poseSourceName">未载入</span></div><span id="posePhase">静态</span></div>
+      <div class="pose-progress"><progress id="poseProgress" max="1" value="0" aria-label="分镜进度"></progress><output id="poseElapsed">0 / 0 ms</output></div>
+      <p class="playback-status" id="poseStatus" role="status">静态检查，尚未播放。</p>
+    </section>
+    <aside class="controls" aria-label="分镜检查控件">
+      <section class="control-group"><h2>01 <span>载入六张原图</span></h2><label class="field-label" for="poseFiles">PNG 文件，可分批选择</label><input id="poseFiles" type="file" accept=".png,image/png" multiple><p class="help">文件名使用 P00–P05，例如 qiguang-P03-r01.png。原始 qiguang-master-c03-e02-raw.png 可直接作 P00。每张最多 20 MiB。</p><p class="help">制作画布基线为 1086 × 1448；不同尺寸原图仍完整显示并明确标记，不自动缩放导出、裁切或补透明边。</p><p class="error-message" id="poseImportError" role="alert" hidden></p><ul class="pose-inventory" id="poseInventory"></ul><button class="text-button" id="clearPoseFiles" type="button">清除本地素材</button></section>
+      <section class="control-group"><h2>02 <span>静态姿势</span></h2><div class="choice-grid three" id="poseChoices"></div><p class="help">选择姿势会取消旧分镜。静态保持不运行播放计时器。</p></section>
+      <section class="control-group"><h2>03 <span>单次分镜</span></h2><label class="field-label" for="scriptSelect">选择分镜</label><select id="scriptSelect"></select><p class="help" id="poseScriptTiming"></p><div class="playback-controls"><button class="primary-button" id="playSequence" type="button">播放一次</button><button class="secondary-button" id="pauseSequence" type="button">暂停</button><button class="secondary-button" id="resumeSequence" type="button">恢复</button><button class="secondary-button" id="stopSequence" type="button">停止 · 回待机</button></div><label class="toggle"><input type="checkbox" id="poseReduceMotion">减少动态</label><p class="help" id="poseSystemMotion"></p><p class="help">隐藏或减少动态会取消旧分镜；恢复可见或关闭减少动态后保持静止。只有“暂停”可由“恢复”接续。无自动循环。</p></section>
+      <section class="control-group"><h2>04 <span>背景与记录</span></h2><div class="choice-grid" id="poseBackgrounds"><button class="choice" type="button" data-background="light">浅色</button><button class="choice" type="button" data-background="dark">深色</button><button class="choice" type="button" data-background="gray">中灰</button><button class="choice" type="button" data-background="checker">棋盘</button></div><label class="field-label" for="poseSourceCommit">取证源码 SHA（可选，40 位）</label><input class="pose-commit" id="poseSourceCommit" placeholder="由取证者填写；本页不会自行验证 Git" autocomplete="off" spellcheck="false"><button class="secondary-button" type="button" id="exportPoseReview">导出当前记录 JSON</button><p class="help" id="poseExportStatus">记录包含原图摘要、实际姿势与控制事件；人工目视结论另行填写。</p></section>
+    </aside>
+  </div>
+  <footer class="footer"><p>本页不连接 Core、DSH 或 Renderer；不改变 DeepSeek、生产资源能力或已确认 Binding。<a href="index.html">返回单图 / 八表情预览</a></p></footer>
+</main>
+</body>
+</html>
