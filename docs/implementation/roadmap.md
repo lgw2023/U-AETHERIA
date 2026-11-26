@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> D7 已验证 [M2.2 macOS Perception L1](m22-macos-perception.md) 主屏范围。[M2.3 技术验证](m23-screen-understanding-spike-2026-11-24.md)已结束，生产范围和隐私决策待定。桌宠已完成 AVA-A1 至 A4，AVA-A5 接通本机角色记忆审阅，AVA-A6 接通本机认知预览和按回合查看依据。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> D7 已验证 [M2.2 macOS Perception L1](m22-macos-perception.md) 主屏范围。[M2.3 技术验证](m23-screen-understanding-spike-2026-11-24.md)已结束，生产范围和隐私决策待定。桌宠已完成 AVA-A1 至 A4，AVA-A5 接通本机角色记忆审阅，AVA-A6 接通本机认知预览和按回合查看依据。[AVA-A7](../quality/avatar-a7-live-dialogue-acceptance.md) 已完成获准的两轮真实文字试航并合并，试航配置已停用。[AVA-A8](../quality/avatar-a8-stream-continuity-acceptance.md) 已在本机合成服务验证缓存淘汰、上下游丢片后的完整前缀恢复与持久历史交接。真实路由长期记忆接入留待独立功能包。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 

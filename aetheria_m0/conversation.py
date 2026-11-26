@@ -40,7 +40,7 @@ class Conversations:
         """, scope).fetchone()[0]
         # Report the executing turn first, then the oldest pending submission.
         row = self.db.execute("""
-            SELECT q.operation, coalesce(t.state,'queued') AS state FROM conversation_turns q
+            SELECT q.operation, q.id AS turn_id, coalesce(t.state,'queued') AS state FROM conversation_turns q
             LEFT JOIN turns t ON t.operation=q.operation
             WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND q.withdrawn_at IS NULL
               AND (t.state IS NULL OR t.state IN ('dispatching','running','cancelling'))

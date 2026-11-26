@@ -162,12 +162,19 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ProtocolError, "invalid_request"):
             await request(self.root, "conversation_list", character_id=a["character_id"], after=1)
         current = await request(self.root, "conversation_status", **a)
-        self.assertEqual(current["current"], {"operation": "old", "state": "running"})
+        turn_id = (await request(self.root, "get", operation="old", **a))["turn_id"]
+        self.assertEqual(current["current"], {"operation": "old", "turn_id": turn_id, "state": "running"})
+        fields = dict(operation="old", turn_id=turn_id, **a)
+        self.assertEqual((await request(self.root, "stream_prefix", **fields))["prefix"], {"text": "mock", "cursor": 4})
+        for wrong in (fields | b, fields | {"turn_id": "unrelated"}):
+            with self.assertRaisesRegex(ProtocolError, "not_found"):
+                await request(self.root, "stream_prefix", **wrong)
         self.assertGreater(current["history_seq"], 0)
         # The interrupt flag is local to a conversation and cannot stop another role's turn.
         await request(self.root, "submit", operation="future", text="next", interrupt=True, **b)
         self.assertEqual((await request(self.root, "get", operation="old", **a))["turn_state"], "running")
         await request(self.root, "character_archive", character_id=a["character_id"], expected_version=1)
+        self.assertIsNone((await request(self.root, "stream_prefix", **fields))["prefix"])
         self.assertEqual((await request(self.root, "get", operation="withdrawn", **a))["turn_state"], "cancelled")
         with self.assertRaisesRegex(ProtocolError, "not_found"):
             await request(self.root, "cancel", operation="old", **b)

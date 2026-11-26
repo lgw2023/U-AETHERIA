@@ -37,7 +37,10 @@ export function apply(ctx) {
   const send = frame => {
     if (socket.destroyed) return
     const data = Buffer.from(JSON.stringify(frame) + '\n')
-    if (frame.event === 'delta' && socket.writableLength >= FRAME_LIMIT) return
+    if (frame.event === 'delta' && socket.writableLength >= FRAME_LIMIT) {
+      active.bridgeSkipped++
+      return
+    }
     if (data.length > FRAME_LIMIT || socket.writableLength > 2 * FRAME_LIMIT) {
       socket.destroy()
       return
@@ -78,6 +81,14 @@ export function apply(ctx) {
       if (!Number.isSafeInteger(id)) return
       let result
       switch (method) {
+        case 'readPrefix': {
+          const exact = managed && active?.messageId && !active.cancelling &&
+            request.sessionId === sessionId && request.messageId === active.messageId &&
+            request.turn === active.turn && request.attemptId === active.attemptId &&
+            typeof active.prefix === 'string'
+          result = exact ? { text: active.prefix, cursor: active.prefix.length, bridge_skipped: active.bridgeSkipped } : null
+          break
+        }
         case 'credentialSource':
           result = { selected: await selectedSource() }
           break
@@ -288,9 +299,21 @@ export function apply(ctx) {
       if (frame.turn !== active.turn) return
       active.attemptId = frame.attemptId
       active.streamOpen = true
+      active.prefix = ''
+      active.prefixChars = 0
+      active.bridgeSkipped = 0
       send({ event: 'attempt', ...identity(active), attemptId: frame.attemptId, revision: frame.revision })
     } else if (active.streamOpen && frame.attemptId === active.attemptId && frame.type === 'chunk'
                && frame.chunk.type === 'text-delta') {
+      // Capture at the source, before either best-effort transport can shed a delta.
+      if (managed && active.prefixChars < 8000) {
+        let units = 0
+        for (const character of frame.chunk.text) {
+          units += character.length
+          if (++active.prefixChars === 8000) break
+        }
+        active.prefix += frame.chunk.text.slice(0, units)
+      }
       send({ event: 'delta', ...identity(active), attemptId: frame.attemptId,
              revision: frame.revision, index: frame.index, text: frame.chunk.text,
              runtimeMs: frame.time, bridgeMs: Date.now() })

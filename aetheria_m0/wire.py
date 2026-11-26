@@ -55,6 +55,7 @@ class Peer:
     def __init__(self, reader, writer, events=None):
         self.writer = writer
         self.events = events
+        self.skipped_deltas = 0
         self.sequence = 0
         self.response = None
         self.lock = asyncio.Lock()
@@ -69,6 +70,7 @@ class Peer:
                         self.response.set_result(frame)
                 elif self.events is not None and "event" in frame:
                     if frame["event"] == "delta" and self.events.qsize() >= 48:
+                        self.skipped_deltas += 1
                         continue
                     if self.events.full():
                         raise ProtocolError("event_overflow")

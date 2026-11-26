@@ -107,11 +107,9 @@ class QuickChat:
             after = rows[-1]["seq"] if rows else high
         current = status["current"]
         stream = {}
-        if current:
-            same = current["operation"] == item.get("operation")
-            stream = await request(self.state, "events", **scope, operation=current["operation"],
-                                   after=item.get("offset", 0) if same else 0,
-                                   generation=item.get("epoch") if same else None)
+        if current and current.get("turn_id") and current["state"] == "running":
+            stream = await request(self.state, "stream_prefix", **scope, operation=current["operation"],
+                                   turn_id=current["turn_id"])
         return {"binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
                 "stream": stream, "number": status["number"], "context_mode": status.get("context_mode"), "route": status.get("route")}

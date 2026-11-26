@@ -23,6 +23,7 @@ class Adapter(Protocol):
     async def seed_history(self, history: dict) -> None: ...
     async def submit(self, text: str) -> str: ...
     async def next_event(self) -> dict: ...
+    async def read_prefix(self, target: dict) -> dict | None: ...
     async def cancel(self, target: dict) -> bool: ...
     async def authorize_tool(self, target: dict) -> bool: ...
     def reconcile_session(self, session: str, targets: list[dict]) -> AsyncIterator[dict]: ...
@@ -165,6 +166,12 @@ class DSHAdapter:
                 event.cancel()
                 await asyncio.gather(event, return_exceptions=True)
 
+    async def read_prefix(self, target):
+        prefix = await self.bridge.call("readPrefix", target)
+        if prefix is not None:
+            prefix["peer_skipped"] = self.bridge.skipped_deltas
+        return prefix
+
     async def cancel(self, target):
         return (await self.bridge.call("cancelTurn", target))["accepted"]
 
@@ -243,6 +250,9 @@ class MockAdapter:
 
     async def next_event(self):
         return await self.events.get()
+
+    async def read_prefix(self, target):
+        return {"text": "mock", "cursor": 4} if self.target == target else None
 
     async def cancel(self, target):
         if self.target != target or self.task.done():

@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import tempfile
 from threading import Event
 import time
@@ -20,6 +21,64 @@ from m0.tests.provider import provider
 
 PROMPT = "合成连续显示"
 PIECES = ["起点🌊\n" * 24] + [f"{i:03}舟" for i in range(1, 126)] + ["\n终点🪸"]
+
+
+def transport(opts, args, binary, catalog, endpoint, core):
+    # Suspend only this fixture's Core. The independent provider and DSH keep producing.
+    prompt = "合成传输压力"
+    batches = [["首行🌊\n"], ["舟🌊\n"[i % 3] for i in range(192)],
+               ["潮🪸\n"[i % 3] for i in range(4000)]]
+    allow = [Event() for _ in batches]
+    sent = [Event() for _ in batches]
+    finish = Event()
+
+    def generate():
+        for i, pieces in enumerate(batches):
+            if not allow[i].wait(20):
+                return
+            yield from pieces
+            sent[i].set()
+        finish.wait(20)
+
+    endpoint.streams[prompt] = generate
+    stats = []
+    source = ""
+    pid = ipc(core, "status")["core_pid"]
+    with session(args, binary, catalog, opts.output / "native.jsonl") as pet:
+        open_chat(pet)
+        scope = choose(pet, "连续性")["scope"]
+        control(pet, "traceStream")
+        allow[0].set()
+        send_from_field(pet, prompt)
+        try:
+            for i, batch in enumerate(batches):
+                source += "".join(batch)
+                if i:
+                    os.kill(pid, signal.SIGSTOP)
+                    try:
+                        allow[i].set()
+                        assert sent[i].wait(3)
+                        time.sleep(.75)  # Let DSH drain the burst while its socket reader is stopped.
+                    finally:
+                        os.kill(pid, signal.SIGCONT)
+                row = inspect(pet, lambda r: r["history"].endswith("回复　" + source))
+                current = ipc(core, "conversation_status", **scope)["current"]
+                result = ipc(core, "stream_prefix", **scope, operation=row["operation"], turn_id=current["turn_id"])
+                prefix = result["prefix"]
+                assert prefix["text"] == source
+                stats.append({k: prefix[k] for k in ("cursor", "bridge_skipped", "peer_skipped")})
+            assert stats[1]["peer_skipped"] > 0 and stats[1]["bridge_skipped"] == 0, stats
+            assert stats[2]["bridge_skipped"] > 0, stats
+        finally:
+            for gate in allow:
+                gate.set()
+            finish.set()
+        final = inspect(pet, lambda r: not r["operation"] and source in r["history"])
+        assert final["history"].count("回复　" + source) == len(endpoint.requests) == 1
+        pet.quit()
+    rows = check_renders(opts.output, source, baseline=False)
+    (opts.output / "summary.json").write_text(json.dumps(dict(provenance(), stats=stats, renders=rows, calls=1),
+                                                        ensure_ascii=False, indent=2))
 
 
 def run(opts):
@@ -51,6 +110,8 @@ def run(opts):
         asyncio.run(ready(core))
         ipc(core, "character_create", profile={"display_name": "连续性"})
         catalog = Catalog(Path(tmp) / "assets")
+        if opts.transport:
+            return transport(opts, args, binary, catalog, endpoint, core)
         samples = []
         held = {}
         original = QuickChat.handle
@@ -140,23 +201,31 @@ def run(opts):
                 pet.quit()
         gates[len(PIECES)].set()
         assert len(endpoint.requests) == 1
+    rows = check_renders(out, source, opts.baseline)
+    (out / "summary.json").write_text(json.dumps(dict(provenance(), baseline=opts.baseline,
+        pages=samples, source=source, renders=rows, calls=1), ensure_ascii=False, indent=2))
+
+
+def check_renders(out, source, baseline):
     rows = [r for line in (out / "native.jsonl").read_text().splitlines()
             if (r := json.loads(line))["kind"] == "chat_prefix_probe"]
     previous = ""
     for row in rows:
         body = row["visible_text"]
         row["source_prefix"] = source.startswith(body)
-        if not opts.baseline:
+        if not baseline:
             assert row["source_prefix"] and body.startswith(previous)
             assert row["cursor"] == len(body.encode("utf-16-le")) // 2
         previous = body
-    (out / "summary.json").write_text(json.dumps(dict(provenance(), baseline=opts.baseline,
-        pages=samples, source=source, renders=rows, calls=1), ensure_ascii=False, indent=2))
+    assert rows
+    return rows
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--dsh", required=True, type=Path)
     cli.add_argument("--output", required=True, type=Path)
-    cli.add_argument("--baseline", action="store_true")
+    mode = cli.add_mutually_exclusive_group()
+    mode.add_argument("--baseline", action="store_true")
+    mode.add_argument("--transport", action="store_true")
     run(cli.parse_args())
