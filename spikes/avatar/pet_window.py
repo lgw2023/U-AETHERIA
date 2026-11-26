@@ -158,6 +158,8 @@ def owned_host(args):
         ]
         if getattr(args, "perception_preview", False):
             cmd.append("--perception-preview")
+        if getattr(args, "cognitive_context_preview", False):
+            cmd.append("--cognitive-context-preview")
         if args.start_host == "dsh":
             if not all((args.node, args.dsh, args.provider_port)):
                 raise ValueError("DSH requires --node, --dsh and --provider-port")
@@ -225,6 +227,7 @@ def parser():
     p.add_argument("--dsh", type=Path)
     p.add_argument("--node", type=Path)
     p.add_argument("--provider-port", type=int)
+    p.add_argument("--cognitive-context-preview", action="store_true", help="enable cognitive context on the owned loopback DSH Host")
     p.add_argument(
         "--chat-app", type=Path, help="explicit installed macOS chat application"
     )

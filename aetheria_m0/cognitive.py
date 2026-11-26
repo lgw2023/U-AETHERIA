@@ -321,6 +321,53 @@ class CognitiveContextOrchestrator:
                     "included_turns": len(document["turns"]), "omitted_turns": conversation.available-len(document["turns"])}
         return CognitiveContextSnapshot(document, manifest, metadata)
 
+    def turn_memory(self, scope, operation, recipient):
+        """Read the bridge-accepted session bound to this turn, without building another projection."""
+        snapshot = self.store.context_for_turn(operation)
+        if snapshot is None:
+            return {"bound": False, "turn_mode": None, "items": []}
+        if snapshot[0] != scope:
+            raise Rejected("not_found")
+        manifest = snapshot[1].get("cognitive_manifest")
+        if manifest is None:
+            return {"bound": True, "turn_mode": "ordinary", "items": []}
+
+        checked = self.check(scope, manifest, recipient, include_history=False)
+        blocked = any(i.block in ("policy", "identity", "conversation") and i.hard for i in checked.issues)
+        allowed_purposes = manifest.get("authorized_purposes", ())
+        blocked = blocked or not {"conversation", "local_cognitive_preview"}.issubset(allowed_purposes)
+        refs = manifest["included_refs"].get("memory", ())
+        items = []
+        for ref in refs:
+            memory, version = ref["memory_id"], ref["version"]
+            entry = {"memory_id": memory, "version": version, "status": "unavailable"}
+            items.append(entry)
+            if blocked or ref["subject_actor_id"] != manifest["subject_actor_id"]:
+                continue
+            reasons = {i.reason for i in checked.issues if i.block == "memory" and i.source == ref}
+            if reasons:
+                if "memory_forgotten" in reasons:
+                    entry["status"] = "forgotten"
+                elif reasons <= {"memory_corrected", "memory_superseded"}:
+                    entry["status"] = "updated"
+                continue
+            try:
+                item = self.store.memory_projection.approved(scope[:2], manifest["permission_version"],
+                                                             ref["subject_actor_id"], memory, version)
+            except Rejected:
+                # Expiration can cross the boundary between validation and reading.
+                continue
+            evidence = self.store.memory.evidence(scope[:2], memory=memory, version=version, limit=9)
+            sources = []
+            for source in evidence[:8]:
+                source_scope = scope._replace(conversation_id=source["conversation_id"])
+                number = self.store.conversations.get(source_scope)["number"]
+                sources.append({"conversation": number, "message": source["history_seq"]})
+            entry.update(status="current", content=item["content"], type=item["memory_type"],
+                         sources=sources, more_sources=len(evidence)>8)
+        return {"bound": True, "turn_mode": "cognitive_preview", "items": items,
+                "excluded_reasons": manifest["excluded_reasons"].get("memory", {})}
+
     def check(self, scope, manifest, recipient=None, *, dispatch=False, include_history=True):
         """Return typed causes. A refresh affects dispatch, while revocation affects output."""
         if manifest.get("orchestrator_version") != VERSION:

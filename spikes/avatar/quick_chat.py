@@ -8,8 +8,9 @@ from aetheria_m0.__main__ import request
 from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
-# Only the controls exposed by the native memory window cross this bridge.
+# Only the on-demand memory controls cross this independent bridge.
 MEMORY_FIELDS = {
+    "turn_memory_context": ("operation", "turn_id"),
     "memory_candidates": ("after", "limit"),
     "memory_search": ("cursor", "query", "limit"),
     "memory_inspect": ("candidate_id",),
@@ -65,7 +66,8 @@ class QuickChat:
             if char not in {row["id"] for row in chars}:
                 char = chars[0]["id"] if chars else None
             convs = await self.choices("conversation_list", character_id=char) if char else []
-            return {"characters": chars, "character": char, "conversations": convs, "binding": self.scope}
+            mode = (await request(self.state, "status")).get("context_mode")
+            return {"context_mode": mode, "characters": chars, "character": char, "conversations": convs, "binding": self.scope}
         scope = {k: item[k] for k in ("character_id", "conversation_id") if k in item}
         if key == "chat_bind":
             if item.get("create") is True:
@@ -100,7 +102,7 @@ class QuickChat:
         if high > after:
             page = await request(self.state, "conversation_history", **scope,
                                  cursor=dict(conversation_id=scope["conversation_id"], after=after, as_of=high))
-            fields = ("kind", "content", "state", "seq", "source_event_id")
+            fields = ("kind", "content", "state", "seq", "source_event_id", "operation", "turn_id")
             rows = [{k: r[k] for k in fields} for r in page["items"]]
             after = rows[-1]["seq"] if rows else high
         current = status["current"]
@@ -112,7 +114,7 @@ class QuickChat:
                                    generation=item.get("epoch") if same else None)
         return {"binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
-                "stream": stream, "number": status["number"]}
+                "stream": stream, "number": status["number"], "context_mode": status.get("context_mode")}
 
     async def memory(self, method, item):
         scope = self.scope
@@ -139,6 +141,15 @@ class QuickChat:
                 return {"error": "evidence_unavailable"}
         if not bound():
             return {"error": "stale_binding"}
+        if method == "turn_memory_context":
+            result = await request(self.state, method, **scope, **fields)
+            if not bound() or any(result[k] != fields[k] for k in ("operation", "turn_id")):
+                return {"error": "stale_binding"}
+            # Native selection already identifies the turn. Keep manifest identifiers in Core diagnostics.
+            return {"turn_mode": result["turn_mode"], "bound": result["bound"], "turn_state": result["turn_state"],
+                    "items": [{k: v for k, v in row.items() if k in
+                               ("version", "status", "type", "content", "sources", "more_sources")}
+                              for row in result["items"]]}
         character = scope["character_id"]
         if method == "memory_review":
             change = fields.get("change")

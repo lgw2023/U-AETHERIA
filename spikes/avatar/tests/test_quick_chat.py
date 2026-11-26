@@ -115,13 +115,22 @@ class QuickChatTests(unittest.TestCase):
             release.set()
             self.assertEqual(read.result(), {"error": "stale_binding"})
 
+    def test_older_host_keeps_chat_available_with_unreported_preview_mode(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        status = dict(self.active, number=1, current=None, history_seq=0)
+        with patch("quick_chat.request", AsyncMock(return_value=status)):
+            result = chat.call("chat_snapshot", self.scope)
+        self.assertIsNone(result["context_mode"])
+        self.assertEqual(result["rows"], [])
+
     def test_history_watermark_and_delta_cursor_are_scoped(self):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope
         current = {"operation": "next", "state": "running"}
-        row = dict(kind="user", content="新一轮", seq=21, state=None, source_event_id="core-source")
+        row = dict(kind="user", content="新一轮", seq=21, state=None, source_event_id="core-source", operation="next", turn_id="durable")
         stream = dict(generation="epoch", deltas=[{"text": "新"}], cursor=5)
-        results = [{**self.active, "number": 1, "current": current, "history_seq": 29},
+        results = [{**self.active, "number": 1, "context_mode": "ordinary", "current": current, "history_seq": 29},
                    {"items": [row]}, stream]
         with patch("quick_chat.request", AsyncMock(side_effect=results)) as ipc:
             result = chat.call("chat_snapshot", {**self.scope, "seq": 20, "operation": "old",
