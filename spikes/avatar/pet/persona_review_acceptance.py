@@ -12,11 +12,13 @@ import signal
 import sqlite3
 import tempfile
 import time
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 from character_editor_acceptance import INITIAL, all_cards, profile, save_fields, selected
-from context_preview_acceptance import save
+from context_preview_acceptance import save, user_turn
 from context_preview_residency import audit, visible
 from memory_acceptance import act, memory, review, seed
 from quick_chat_acceptance import control, inspect, ipc, open_chat, send_from_field
@@ -27,11 +29,8 @@ from m0.tests.integration import gone, ready
 from m0.tests.cognitive_integration import cold_forget, discarded
 from m0.tests.social_integration import approved_memory, review_fault_environment
 from m0.tests.identity_integration import create as create_scope, expect_rejected
-from aetheria_m0.host import SOCKET
-from threading import Event
 from aetheria_m0.__main__ import request
-from types import SimpleNamespace
-from context_preview_acceptance import user_turn
+from aetheria_m0.host import SOCKET
 from m0.tests.provider import provider
 from quick_chat import QuickChat, PERSONA_FIELDS
 
@@ -383,6 +382,70 @@ def recovery(pet, core, endpoint, out, dropped, calls):
          audit=ipc(core,"persona_audit",character_id=char), identity=card, other=other))
 
 
+def correction(out, pet, core, endpoint):
+    char = create(pet,core)["character_id"]
+    scope = new_conversation(pet)
+    mid = asyncio.run(approved_memory(core,scope,"walk","我们完成了散步",count=2))
+    action(pet,"open")
+    action(pet,"pane",index=1)
+    assert action(pet,"item",index=1)["selected"]["id"] == mid
+    row = action(pet,"evaluate")
+    cid = row["selected"]["id"]
+    action(pet,"fill",value="一起散步",scene="安排活动时")
+    # A second client edits this suggestion without advancing the persona version.
+    ipc(core,"persona_control",character_id=char,request_key="competing-edit",
+          change=dict(action="edit_candidate",expected_persona_version=1,candidate_id=cid,
+                      expected_candidate_version=1,value=dict(value="考虑户外",scene="休闲时")))
+    conflict = action(pet,"save")
+    assert conflict["conflict"] and conflict["value"] == "一起散步" and "考虑户外" in conflict["detail"]
+    action(pet,"rebase")
+    assert not action(pet,"save")["selected"]
+    action(pet,"item",index=1)
+    assert action(pet,"accept")["version"] == 2
+    action(pet,"pane",index=4)
+    assert "一起散步" in item(pet,"v2 ·")["detail"]
+    act(pet,"open")
+    assert act(pet,"active")["target"] == mid
+    text = "cognitive:纠正进行中"
+    endpoint.responder = lambda text, archive: "旧依据前缀 迟到回复"
+    held = endpoint.hold(text)
+    try:
+        send_from_field(pet,text)
+        inspect(pet,lambda r:r["history"].endswith("回复　旧依据前缀"))
+        turn = user_turn(core,scope,text)
+        assert endpoint.archives[text]["persona"]["fields"]["habit"]["value"] == "一起散步"
+        entered, release = Event(), Event()
+        original = QuickChat.handle
+        async def delayed(chat,key,body):
+            result = await original(chat,key,body)
+            if key == "persona_get" and body.get("persona_version") == 2 and not entered.is_set():
+                entered.set()
+                assert release.wait(12)
+            return result
+        with patch.object(QuickChat,"handle",delayed):
+            probe(pet,"refresh")
+            try:
+                assert entered.wait(4)
+                memory(pet,"draft",text="共同完成：读书计划")
+                assert act(pet,"save")["version"] == 2
+                assert "一起散步" not in probe(pet)["detail"]
+            finally:
+                release.set()
+            row = action(pet,"inspect")
+            assert row["selected"]["version"] == 2 and not row["selected"]["fields"]
+            assert not row["selected"]["evidence_refs"] and "一起散步" not in row["detail"]
+        assert ipc(core,"stream_prefix",**scope,operation=turn["operation"],turn_id=turn["turn_id"])["prefix"] is None
+    finally:
+        held.set()
+    asyncio.run(discarded(core,scope,turn["operation"],"persona_evidence_invalidated"))
+    inspect(pet,lambda r:not r["operation"] and "旧依据前缀" not in r["history"] and "迟到回复" not in r["history"])
+    action(pet,"pane",index=3)
+    row = action(pet,"item",index=1)
+    assert row["selected"]["after"] is None and row["selected"]["reason"] is None and not row["selected"]["evidence_refs"]
+    save(out/"correction.json",dict(conflict=conflict,old_turn=turn,redacted=row,actual_provider=endpoint.archives[text]))
+    assert endpoint.requested[text] == 1 and len(endpoint.requests) == 3
+
+
 async def cold(core, endpoint, args):
     _, scope = await create_scope(core, "冷对账角色")
     char = scope["character_id"]
@@ -493,6 +556,8 @@ def native(args, binary, catalog, out, opts, core, endpoint, calls, traffic, dro
             chat_turn(pet, endpoint, scope, "cognitive:常驻预检", out)
             residency(opts, out, pet, core, calls, traffic)
             assert len(endpoint.requests) == 1
+        elif opts.mode == "correction":
+            correction(out, pet, core, endpoint)
         elif opts.mode == "review":
             recovery(pet, core, endpoint, out, dropped, calls)
         else:
@@ -504,5 +569,5 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", required=True, type=Path)
     cli.add_argument("--dsh", required=True, type=Path)
-    cli.add_argument("--mode", required=True, choices=("functional", "resident", "cold", "review"))
+    cli.add_argument("--mode", required=True, choices=("functional", "resident", "cold", "review", "correction"))
     run(cli.parse_args())

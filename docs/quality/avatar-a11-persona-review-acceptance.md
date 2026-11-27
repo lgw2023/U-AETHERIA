@@ -23,7 +23,7 @@
 export PYTHONPATH="$PWD:$PWD/spikes/avatar"
 DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
 OUT="$(mktemp -d /tmp/ava-a11-evidence-XXXXXX)"
-for mode in functional review cold resident; do
+for mode in functional review correction cold resident; do
   caffeinate -di python3.12 -B spikes/avatar/pet/persona_review_acceptance.py \
     --dsh "$DSH" --mode "$mode" --output "$OUT/$mode" || break
 done
@@ -31,3 +31,9 @@ python3 scripts/local_checks.py
 ```
 
 专项的 summary.json 记录代码版本和平台。functional 目录按 operation 保存回合核对，first.jsonl、native.jsonl、received.json 和 core.sqlite 可追溯原生操作及服务端结果。cold 记录 Unknown 冷对账，resident 的 preflight.json、resources.jsonl、window-links.json 和 persona-samples.json 用于核对同进程、同窗口、时间、并发和退出清理。合并 PR 记录最终实测和门禁退出码。
+
+## 已核对的本机结果
+
+在 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13 与 DSH 0.2.2-rc.5 上，新建角色尚无会话时显示空白 v1。丢失手动编辑回执后，Core 和 Renderer 重启，原键回放后显示第二客户端写入的 v3。清除字段得到 v4；锁定后手动保存得到 v5。两来源建议编辑后仍待审，接受生成 v6。审核增量为零次模型请求。
+
+两个会话分别绑定 v6、v7。按回合核对的两条来源 ID 同时出现在 AppKit 建议和持久 Manifest 中，本机接收的字段、场景及版本匹配。普通编辑期间原回合仍正常完成。A5 纠正及停止使用分别撤下在途前缀，迟到终态被丢弃；延迟返回的历史读取也未恢复失效字段。冷启动时 DSH 已持久化旧终态，Core 留下 Unknown、Failed 两条终态记录，同一输入只发送一次。correction.json、final-manifest-links.json 与各组 summary.json 保留逐项核对结果。长时资源及最终提交见关联 PR 的脱敏实测记录。
