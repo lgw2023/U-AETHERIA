@@ -55,7 +55,7 @@
           <div class="preview-controls">
             <div class="appearance-fields"><label for="form-select">形态<select id="form-select" disabled><option value="full">全身</option><option value="half">半身</option></select></label><label for="expression-select">表情<select id="expression-select" disabled><option value="E01">E01 · 自然微笑</option><option value="E02" selected>E02 · 平静</option><option value="E03">E03 · 惊讶</option><option value="E04">E04 · 害羞</option><option value="E05">E05 · 鼓腮</option><option value="E06">E06 · 闭眼轻笑</option><option value="E07">E07 · 认真</option><option value="E08">E08 · 委屈</option></select></label></div>
             <div class="motion-row"><div><strong>完整取放书</strong><span id="motion-capability">完整样本载入后可播放</span></div><div class="motion-buttons"><button id="play-cycle" class="button button-secondary" type="button" disabled><span aria-hidden="true">▷</span> 播放一次</button><button id="stop-playback" class="button button-quiet" type="button" disabled>停止</button></div></div>
-            <div class="motion-progress"><progress id="cycle-progress" max="8360" value="0" aria-label="完整取放书播放进度"></progress><output id="cycle-elapsed">0 / 8360 ms</output></div>
+            <div id="motion-progress" class="motion-progress" hidden><progress id="cycle-progress" max="8360" value="0" aria-label="完整取放书播放进度"></progress><output id="cycle-elapsed"></output></div>
             <div class="motion-options"><label class="checkbox"><input id="reduce-motion" type="checkbox">减少动态</label><span id="motion-preference">单次播放，结束回平静待机</span></div>
           </div>
           <p id="import-status" class="import-status" role="status">图片只在当前页面读取，离开后释放。</p><p id="import-error" class="inline-error" role="alert" hidden></p>

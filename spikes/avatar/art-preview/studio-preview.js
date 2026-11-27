@@ -143,9 +143,10 @@
     const isPlaying = playback.status === "playing";
     const blocked = Pose.blocked(playback);
     byId("play-cycle").disabled = !preview?.cycle || state.loading || blocked || isPlaying;
-    byId("stop-playback").disabled = !preview || state.loading;
     const motion = preview?.cycle;
-    setText("motion-capability", motion ? `${motion.segments.length} 段 · 8360 ms · 不自动循环` : preview ? "单图未包含动作，请导入完整样本" : "完整样本载入后可播放");
+    byId("stop-playback").disabled = !motion || state.loading;
+    byId("motion-progress").hidden = !motion;
+    setText("motion-capability", motion ? `${motion.segments.length} 段 · ${motion.total_ms} ms · 不自动循环` : preview ? "单图未包含动作，请导入完整样本" : "完整样本载入后可播放");
     const status = isPlaying ? `正在播放 · ${playback.phaseIndex + 1} / ${motion?.segments.length || 32}`
       : playback.status === "completed" ? "播放完成 · 已回待机" : "静态预览";
     setText("playback-status", status);
@@ -154,7 +155,7 @@
     byId("reduce-motion").checked = playback.userReducedMotion;
     const progress = byId("cycle-progress");
     if (progress.value !== playback.elapsedMs) progress.value = playback.elapsedMs;
-    setText("cycle-elapsed", `${Math.round(playback.elapsedMs)} / 8360 ms`);
+    setText("cycle-elapsed", motion ? `${Math.round(playback.elapsedMs)} / ${motion.total_ms} ms` : "");
   }
   function renderApplication() {
     const preview = state.preview;
@@ -162,7 +163,7 @@
     const confirmed = state.confirmed;
     byId("current-dot").classList.toggle("active", !!confirmed);
     setText("current-name", confirmed ? confirmed.label : "尚未确认外观");
-    setText("current-detail", confirmed ? `${confirmed.inputKind === "synthetic" ? "合成测试 · " : ""}C03 基础装 · E02 平静` : "预览不会改变这里");
+    setText("current-detail", confirmed ? `${confirmed.inputKind === "synthetic" ? "合成测试 · " : ""}${confirmed.kind === "single" ? "单图" : "完整样本"} · E02 平静` : "预览不会改变这里");
     setText("current-note", confirmed ? "此处保留最后一次完成两阶段回执的演示外观。" : "完成“首帧”和“绑定确认”两个演示步骤后，这里才会更新。");
     byId("demo-apply").disabled = !Core.canApply(state);
     byId("cancel-apply").disabled = !pending;
@@ -187,7 +188,7 @@
     if (receiptNote) message = receiptNote;
     setText("application-status", message);
     byId("application-status").className = "application-status" + (state.error?.scope === "apply" || blockedText[state.availability] ? " error" : state.phase === "applied" ? " success" : "");
-    setText("apply-description", !preview ? "先导入基础装，看看小尺寸下的样子。" : pending ? "确认回执到达前，右上方保留上一次演示外观。" : "预览表情独立于应用首帧。确认基础装后，当前使用展示 E02 平静。");
+    setText("apply-description", !preview ? "先导入基础装，看看小尺寸下的样子。" : pending ? "确认回执到达前，“当前使用”保留上一次演示外观。" : "预览表情独立于应用首帧。确认基础装后，当前使用展示 E02 平静。");
   }
   function render() {
     const preview = state.preview;

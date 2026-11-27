@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const { test, before, after } = require("node:test");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const Core = require("../studio-core.js");
@@ -15,7 +16,7 @@ let temporary, source, manifest;
 before(() => {
   // Use the existing W06 producer. These geometric files are deliberately
   // synthetic; no checked artwork or invented original hash is used by tests.
-  temporary = fs.mkdtempSync(path.join(path.dirname(root), "studio-core-test-"));
+  temporary = fs.mkdtempSync(path.join(os.tmpdir(), "studio-core-test-"));
   const bundle = path.join(temporary, "sample");
   execFileSync("python3", ["-B", path.join(root, "spikes/avatar/pet/qiguang_sample.py"),
     "prepare", "--synthetic", "--output", bundle], { cwd: root, stdio: "pipe" });

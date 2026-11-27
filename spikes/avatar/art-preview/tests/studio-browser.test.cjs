@@ -209,6 +209,7 @@ scenario("empty local studio loads no artwork and cannot apply", async page => {
   assertReleased(state);
   assert.equal(await page.locator("#demo-apply").isDisabled(), true);
   assert.equal(await page.locator("#play-cycle").isDisabled(), true);
+  assert.equal(await page.locator("#motion-progress").isVisible(), false);
   assert.equal(await page.locator("#allow-synthetic").isChecked(), false);
   assert.equal(await page.locator("#stage-image").evaluate(image => image.hasAttribute("src")), false);
   const localImages = await page.locator("img[src]").evaluateAll(images => images.map(image => image.getAttribute("src")));
@@ -229,6 +230,7 @@ scenario("synthetic W06 bundle needs explicit opt in and keeps its synthetic ide
   assert.equal(state.preview.metadata.uniquePng, 42);
   assert.equal(state.preview.metadata.originalArtReviewedByThisTool, false);
   assert.equal(state.resources.activeObjectUrls, 42);
+  assert.equal(await page.locator("#motion-progress").isVisible(), true);
   assert.equal(state.confirmed, null);
   assert.equal(await page.locator("#synthetic-banner").isVisible(), true);
   assert.match(await page.locator("#synthetic-banner").innerText(), /合成|synthetic/i);
@@ -503,45 +505,45 @@ scenario("export downloads a real sanitized UI receipt with ordered events", asy
   if (output) await fs.writeFile(path.join(output, "downloaded-ui-receipt.json"), bytes);
 });
 
-scenario("actual reload and close clean timers sources and pending demo application", async (page, record) => {
+scenario("actual reload and close clean timers sources and pending demo application", async (page, record, context) => {
   await importBundle(page);
   await manualReceipts(page);
   await page.locator("#demo-apply").click();
   await page.locator("#play-cycle").click();
-  const exits = [];
-  page.on("console", message => {
-    const text = message.text();
-    if (text.startsWith("studio-test-pagehide:")) exits.push(JSON.parse(text.slice("studio-test-pagehide:".length)));
-  });
-  const attachLifecycle = () => page.evaluate(() => {
+  // A closing renderer can drop console messages. Persist the test observation
+  // synchronously within this isolated browser context and read it after exit.
+  const attachLifecycle = key => page.evaluate(key => {
     window.addEventListener("pagehide", event => {
-      console.log("studio-test-pagehide:" + JSON.stringify({
+      localStorage.setItem(key, JSON.stringify({
         persisted: event.persisted, state: window.AppearanceStudioReview.snapshot()
       }));
-    });
-  });
-  await attachLifecycle();
+    }, { once: true });
+  }, key);
+  const readExit = async (reader, key) => {
+    await reader.waitForFunction(key => localStorage.getItem(key) !== null, key);
+    const exit = await reader.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
+    assert.equal(exit.persisted, false);
+    assertReleased(exit.state);
+    return exit;
+  };
+  await attachLifecycle("test-reload");
   await page.reload();
   await page.waitForFunction(() => Boolean(window.AppearanceStudioReview));
-  assert.equal(exits.length, 1, "actual navigation must deliver pagehide after application cleanup");
-  assert.equal(exits[0].persisted, false);
-  assertReleased(exits[0].state);
+  record.reload = await readExit(page, "test-reload");
   const reloaded = await snapshot(page);
   assert.equal(reloaded.preview, null);
   assert.equal(reloaded.confirmed, null);
   assertReleased(reloaded);
+  const observer = await context.newPage();
+  await observer.goto(previewUrl);
+  await page.bringToFront();
   await importBundle(page);
   await page.locator("#play-cycle").click();
-  await attachLifecycle();
+  await attachLifecycle("test-close");
   await Promise.all([page.waitForEvent("close"), page.close({ runBeforeUnload: true })]);
   assert.equal(page.isClosed(), true);
-  record.reload = exits[0];
+  record.close = await readExit(observer, "test-close");
   record.closed = true;
-  // Chromium may terminate a closing renderer before forwarding its console packet.
-  if (exits.length > 1) {
-    assertReleased(exits[1].state);
-    record.close = exits[1];
-  }
 });
 
 scenario("narrow layout has no page overflow and essential controls are keyboard reachable", async page => {
