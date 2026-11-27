@@ -128,4 +128,4 @@ macOS 桌宠接入 M1.2 人工流程。快捷聊天的角色选择框确定目�
 
 ### AVA-A12 真实文字路由使用获准角色人格
 
-Mac Core 和 AppKit 按独立 grant 接入已提交的人格字段及所选回合依据。三次隔离真实试航待新授权。OD-001 的自动默认策略、GROW-001 的产品优先级及公共契约冻结继续按现有决策跟踪。[本机验收与有限试航](../quality/avatar-a12-live-persona-acceptance.md)
+Mac Core 和 AppKit 按独立 grant 接入已提交的人格字段及所选回合依据。已完成三轮获准的隔离真实试航，逐轮核对手动编辑和成长来源停用后的实际出站字段，配置已停用，额度已用完。OD-001 的自动默认策略、GROW-001 的产品优先级及公共契约冻结继续按现有决策跟踪。[本机验收与有限试航](../quality/avatar-a12-live-persona-acceptance.md)

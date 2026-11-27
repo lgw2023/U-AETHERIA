@@ -72,18 +72,26 @@ Persona-only 与组合路由均通过纠正、停止使用及热回合与 Unknow
 
 依据首开读取 1 次，空闲增量 0 次，依据和跟随读取各自的峰值并发均为 1。原生图像缓存 2、表情缓存 8，全程恒定。trace 丢弃 0，退出计时器 0，Renderer 退出码 0，所属进程全部退出。
 
-本机仓库外证据目录为 `avatar-a12-108-20261127`。其中 `accepted-matrix/`、`accepted-prefix-*/`、`accepted-rehearsal/`、`steady/`、`upgrade.log`、`head-a12-recovery.log` 和 `gates/` 分别保存四组合、在途竞争、三轮预演、完整常驻、旧程序升级、路由恢复和四组门禁记录。正式服务离线检查为 disabled，剩余 3 次。
+本机仓库外证据目录为 `avatar-a12-108-20261127`。其中 `accepted-matrix/`、`accepted-prefix-*/`、`accepted-rehearsal/`、`steady/`、`upgrade.log`、`head-a12-recovery.log` 和 `gates/` 分别保存四组合、在途竞争、三轮预演、完整常驻、旧程序升级、路由恢复和四组门禁记录。正式试航前的离线检查为 disabled，剩余 3 次。
 
-## 有限试航登记
+## 已完成的有限真实试航
 
-待确认接收方为 DeepSeek 官方 API，`POST https://api.deepseek.com/anthropic/v1/messages`，provider `deepseek-official`，model `deepseek-flash`，凭据引用 `AETHERIA_DIALOGUE_KEY`。隔离角色「星笺试航员」，语言 `zh`，描述「虚构的观察记录伙伴」。配置为基础三类加 Persona，最多三次、每次最多 256 输出 tokens。该提案 grant 为 `8b446b0c2e1cd9bc75fcd65b9aacd0dbae9c889c2950e517beaa6935d47405e7`。
+2026-11-27 获准的接收方为 DeepSeek 官方 API，`POST https://api.deepseek.com/anthropic/v1/messages`，provider `deepseek-official`，model `deepseek-flash`，凭据引用 `AETHERIA_DIALOGUE_KEY`。隔离角色「星笺试航员」，语言 `zh`，描述「虚构的观察记录伙伴」。配置为基础三类加 Persona，最多三次、每次最多 256 输出 tokens。本次 grant 为 `8b446b0c2e1cd9bc75fcd65b9aacd0dbae9c889c2950e517beaa6935d47405e7`。
 
-| 轮次 | 当前输入 | 预期人格字段 |
+| 轮次 | 当前输入 | 客户端实际发送的人格字段 |
 | --- | --- | --- |
 | 1 | 写观察记录时，你会怎么开始？ | `habit` 记下日期，写观察记录时。`expression_style` 先给短结论，解释复杂问题时 |
 | 2 | 写今天的观察记录，你会先做什么？ | `habit` 先写天气，写观察记录时。同一表达风格 |
 | 3 | 请简短说明你现在写观察记录的习惯。 | `habit` 先写天气，写观察记录时 |
 
-三个新会话均预期 `turns=[]`。成长证据仅在本机复验。正式运行入口为 `live_persona_trial.py --mode trial`，沿用准备库、已核对配置与本机环境凭据。脚本在完成或中止后停用配置。客户端 witness 保存实际交给 fetch 的字节，服务端 HTTP/SSE、message ID、usage、回答和原生中间帧分别记录。
+在受验提交 `e6621c64360a1673d95377a532d4c959d59cd32b` 上，以准备记录中的角色 ID 核对原库后执行 `live_persona_trial.py --mode trial`。三个新会话的客户端请求均为 `turns=[]`，工具清单为空，Memory 区块省略。三份出站字节摘要分别对上原 operation、持久 Manifest 和原生所选回合的人格依据。成长字段依赖的两个来源只在本机复验。供应商分别返回 HTTP 200、SSE `message_stop` 和 `end_turn`，报告模型均为 `deepseek-flash`。逐轮拼接的 SSE 正文与 Core 账本、AppKit 最终显示一致。
 
-本次新增真实调用为 **0**，真实配置为 **disabled**。真实试航结果、最终合并与 Issue 完成状态待授权后登记。工程和常驻的受验 SHA、实测时长、资源及门禁见关联 PR 的本机证据索引。[主任务 #108](https://github.com/lgw2023/U-AETHERIA/issues/108)
+| 轮次 | Persona 版本 | 出站字节 | 供应商输入 / 输出 tokens | SSE 文本事件 / 原生可见中间帧 | 原生最终显示 |
+| --- | --- | ---: | ---: | ---: | --- |
+| 1 | v3 | 825 | 137 / 5 | 5 / 0 | 先写下今天的日期。 |
+| 2 | v4，A11 手动编辑后 | 831 | 137 / 15 | 15 / 1 | 先写天气。今天的观察记录从天气开始，再写别的。 |
+| 3 | v4，A5 停用成长来源并重启后 | 735 | 117 / 10 | 10 / 1 | 写观察记录时，我会先写天气。 |
+
+同库重启时已用 2 次，三轮完成后持久准入 **3** 次，实际请求 **3** 次，供应商合计 **391 输入 / 30 输出 tokens**。第四次提交在本机返回 `live_budget_exhausted`。停用后离线核对为 `enabled=false`、剩余 **0/3**、`persona_available=false`。每轮均取得供应商 message ID，响应头未提供 request ID。
+
+仓库外的 `official-execution/reconciliation.json` 保存逐轮 message ID、出站 SHA-256、供应商 usage 与原生结果。`official-trial/` 保存所选回合依据和两阶段原生日志，`trial-ready/` 保存原数据库及逐轮客户端请求、供应商响应和 SSE。`official-execution/before.json` 与 `after.json` 记录启停和额度。最终干净提交的门禁和专项源码一致性见 [PR #113](https://github.com/lgw2023/U-AETHERIA/pull/113)。
