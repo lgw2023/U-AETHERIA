@@ -80,4 +80,4 @@
 
 项目现按[本地检查与工程交付](../delivery/ci-cd.md)在最终干净提交完成四组检查与适用专项，GitHub Actions 保持关闭。上文托管 CI 链接仅保留历史证据；图稿目视与合成工具结果分别记录。
 
-**工作装后续：** #109/#110的WP01已完成验收；[#111阅读WP02](qiguang-work-reading-production-brief.md)第一稿已返回，当前待执行环境恢复或[本机续做](prompts/qiguang-work-reading-local-codex-2026-11-27.md)完成15板、ZIP和34对实际网页审阅。见[阶段记录](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)。
+工作装 WP02 已通过本机静态阅读验收。WP01 ↔ WP02 与 W01 ↔ WP02 在两档浅深底均可往返，8 次返回旧图的截图逐像素恢复。下一制作项为取放书过渡。[阶段记录](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)

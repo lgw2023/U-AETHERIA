@@ -4,7 +4,7 @@
   "date": "2026-11-27",
   "work_package": "ART-W04",
   "issue": 111,
-  "status": "candidate_generated_packaging_interrupted",
+  "status": "accepted_static_reading_pose",
   "base_commit": "030e643736f226f8c467bf9a5e996bb3e39597ed",
   "base_tree": "67bbe81ba6eda15fe1535632ce9c445780f6a858",
   "accepted_predecessor": {
@@ -59,13 +59,13 @@
         "color_type": 6
       },
       "png_chunk_crc_passed": 4,
-      "full_rgba_decode": "not run; execution environment unavailable",
+      "full_rgba_decode": "passed",
       "source": "built-in imagegen returned PNG bytes",
-      "local_file_copy_verified": false
+      "local_file_copy_verified": true
     }
   },
   "preview_observation": {
-    "scope": "single returned image displayed in conversation",
+    "scope": "historical first look at returned image, before local handoff",
     "observations": [
       "眼睑和瞳孔降低，视线转向页上；头部仍正面。",
       "左手轻抬一处浅色页角，右手继续托住书底。",
@@ -91,8 +91,8 @@
     "github_documents_saved_separately": true
   },
   "offline_review": {
-    "status": "not_run",
-    "actual_boards": 0,
+    "status": "passed",
+    "actual_boards": 15,
     "planned_boards": 15,
     "planned_breakdown": {
       "source_sheet": 1,
@@ -100,27 +100,371 @@
       "guides": 2,
       "face_details": 2,
       "hand_book_details": 2
-    }
+    },
+    "selected_candidate": "WP02-v1",
+    "observations": [
+      "三图保持正面站姿。两档中，WP01 的圆眼正视和 WP02 的低眼睑、下移瞳孔可区分。双眼均见虹膜及高光，眉形平缓，小闭口中性。结合持书姿势读作专注。",
+      "左侧单页从指尖弯回页块，右掌叠在封面前并托住下沿。短袖、前臂及腕带分界在大档清楚，小档能辨搭页与托底，单页弧线较细。中央金脊连续。",
+      "源图 y=975 行两侧金边的外端相距 WP01 250、WP02 252 像素（x=416…666 与 415…667），y=990 行中脊金色段均为 x=534…560。此为固定行比较。",
+      "alpha≥128 的半开框从 WP01 [142,78,945,1324] 变为 WP02 [141,77,946,1326]，左右靴底均低 2 个源像素。两档看不到明显跳位，深底靴缘对比较低，金边可追踪。WP02 四边 alpha 最大值均为 0。"
+    ],
+    "measurements": [
+      {
+        "id": "W01",
+        "alphaBBox": {
+          "1": [
+            58,
+            21,
+            1048,
+            1392
+          ],
+          "16": [
+            141,
+            78,
+            946,
+            1324
+          ],
+          "128": [
+            142,
+            79,
+            945,
+            1323
+          ]
+        },
+        "feetAlpha128": {
+          "left": [
+            431,
+            1220,
+            541,
+            1323
+          ],
+          "right": [
+            563,
+            1220,
+            673,
+            1323
+          ]
+        },
+        "edgeAlphaMax": {
+          "top": 0,
+          "bottom": 0,
+          "left": 0,
+          "right": 0
+        },
+        "alphaExtrema": [
+          0,
+          255
+        ],
+        "rgbaSha256": "0eb9ed5c70dab75b735dc090ed18064d4f438d89eeb7c7f3a512523d3ec2f2f4",
+        "sourceBytesUnchangedAfterDecode": true
+      },
+      {
+        "id": "WP01",
+        "alphaBBox": {
+          "1": [
+            0,
+            22,
+            1044,
+            1424
+          ],
+          "16": [
+            141,
+            78,
+            946,
+            1325
+          ],
+          "128": [
+            142,
+            78,
+            945,
+            1324
+          ]
+        },
+        "feetAlpha128": {
+          "left": [
+            431,
+            1220,
+            542,
+            1324
+          ],
+          "right": [
+            564,
+            1220,
+            674,
+            1324
+          ]
+        },
+        "edgeAlphaMax": {
+          "top": 0,
+          "bottom": 0,
+          "left": 1,
+          "right": 0
+        },
+        "alphaExtrema": [
+          0,
+          255
+        ],
+        "rgbaSha256": "b2317b5d2934d8253cc5394c5cfbdfd6843e33f3f5766ea13bd14e6562a13ac0",
+        "sourceBytesUnchangedAfterDecode": true
+      },
+      {
+        "id": "WP02",
+        "alphaBBox": {
+          "1": [
+            137,
+            55,
+            987,
+            1331
+          ],
+          "16": [
+            140,
+            76,
+            947,
+            1327
+          ],
+          "128": [
+            141,
+            77,
+            946,
+            1326
+          ]
+        },
+        "feetAlpha128": {
+          "left": [
+            430,
+            1220,
+            543,
+            1326
+          ],
+          "right": [
+            563,
+            1220,
+            675,
+            1326
+          ]
+        },
+        "edgeAlphaMax": {
+          "top": 0,
+          "bottom": 0,
+          "left": 0,
+          "right": 0
+        },
+        "alphaExtrema": [
+          0,
+          255
+        ],
+        "rgbaSha256": "d029a51be91c67f844673ee70a09f50b6408ef9b0f137011634fd40351d5c988",
+        "sourceBytesUnchangedAfterDecode": true
+      }
+    ]
   },
   "package": {
-    "proposed_file": "qiguang-work-reading-c03-r01-2026-11-27.zip",
-    "status": "not_generated",
-    "sha256": null
+    "file": "qiguang-work-reading-c03-r01-2026-11-27.zip",
+    "bytes": 14506296,
+    "sha256": "0d1fca778a01aa1c94a36dbaca7ae8fe2c3febc410d6cafa1d9ad2ab56e8724c",
+    "crc": "passed",
+    "members": 31,
+    "status": "verified_after_extraction",
+    "mode": "complete-package",
+    "manifest_files": 30,
+    "source_pngs": 3,
+    "decoded_sources": 3,
+    "offline_pngs": 15,
+    "source_cells_equal": 3,
+    "source_cells_total": 3,
+    "mutation": false,
+    "verifier_exit": 0
   },
   "local_web": {
-    "status": "not_run",
-    "actual_pairs": 0,
+    "status": "passed",
+    "actual_pairs": 34,
     "planned_pairs": {
       "wp02_static": 10,
       "wp01_round_trip": 12,
       "w01_round_trip": 12,
       "total": 34
     },
-    "planned_return_pixel_comparisons": 8
+    "planned_return_pixel_comparisons": 8,
+    "actual_breakdown": {
+      "wp02_static": 10,
+      "wp01_round_trip": 12,
+      "w01_round_trip": 12
+    },
+    "capture_commit": "ff82881aecd1df62bce04b7243543bac4ac8b2ce",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "round_trips": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 16638,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "w01",
+        "changed_pixels": 17075,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 16454,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "w01",
+        "changed_pixels": 16952,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 65647,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "w01",
+        "changed_pixels": 67283,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 64890,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "w01",
+        "changed_pixels": 66704,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      }
+    ],
+    "return_pixel_equal": 8,
+    "source_frame": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "expression": null,
+    "expression_order": null,
+    "lifecycle": {
+      "page_errors": [],
+      "external_requests": 0,
+      "reduced_motion_blocks_play": true,
+      "failed_import_message": "载入失败：浏览器无法解码这张图片。",
+      "failed_import_retained_wp02": true,
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "status": "passed",
+      "browser_closed": true
+    },
+    "page_errors": 0,
+    "external_requests": 0
   },
   "final_four_suites": {
-    "status": "not_run"
+    "record": "https://github.com/lgw2023/U-AETHERIA/pull/112",
+    "binding": "clean final DCO head; execution receipt recorded on PR after commit"
   },
-  "next_action": "Download the returned WP02 PNG, verify the recorded byte identity and full RGBA decoding on a working local environment, finish the 15 offline boards and package, then perform actual browser review and final clean-head suites.",
-  "github_actions": "remain_disabled"
+  "next_action": "后续制作取放书过渡。",
+  "github_actions": "remain_disabled",
+  "evidence": {
+    "local_root": "art-w04-wp02-pr112-local",
+    "sha256": {
+      "archive.json": "77c4070e5f7ba0420a0426cdcbb23d2f2265dcdfd51275ea82cc90211ef017e1",
+      "verification.json": "3cb7c358f3ebb64311ff2a9a5d54114c231217e018a984c1c76efce47e10ba4b",
+      "package/INPUT-REVIEW.json": "3da59ececa1f3f52faf522353a8397d84988fe3a0d6255e5f27504e282ecd195",
+      "package/OFFLINE-REVIEW.json": "e80d777a3e5922cfacc641cda50b2004d5fc3024b58571ee6781c4deb6b937ff",
+      "wp02-static/manifest.json": "fb835093773ae180e4dd5a54d4689d41364a349e427970235c3bec29c95115d7",
+      "rounds-final/manifest.json": "e154ad1c44057272378820653eb146d33bab0ec2ca3d8c9ecfea3d0a1b0211a8",
+      "pixel-comparison.json": "cb8ddd105fe40c3b501479ee34e66126d2f8ec901444720c04daf3ac182e7b3d",
+      "lifecycle/manifest.json": "77100f501dc89247b183f630260159f6497dab0c9cee538ad5dcdde83972b39c"
+    }
+  },
+  "scope_limits": [
+    "physical 2x",
+    "iPhone",
+    "native work-outfit integration",
+    "continuous page-turn animation",
+    "new 1800-second residency",
+    "independent second art reviewer"
+  ]
 }

@@ -2,6 +2,8 @@
 
 **日期：** 2026-11-27 · **Issue：** [#111](https://github.com/lgw2023/U-AETHERIA/issues/111)。
 
+本页保留制作环境中断时的接手任务。已完成的本机验收见[阶段报告](../../quality/qiguang-work-reading-c03-r01-2026-11-27.md)。
+
 ## 可直接粘贴的简版
 
 ```text
