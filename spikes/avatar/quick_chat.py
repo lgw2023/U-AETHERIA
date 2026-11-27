@@ -11,8 +11,8 @@ from aetheria_m0.wire import ProtocolError, RequestRejected
 
 PROFILE_METHODS = {
     "profile_get": "character_get",
-    "profile_create": "character_create",
-    "profile_edit": "character_edit",
+    "profile_create": "character_create_receipted",
+    "profile_edit": "character_edit_receipted",
 }
 PROFILE_KEYS = {"display_name", "description", "language"}
 
@@ -80,7 +80,8 @@ class QuickChat:
             convs = await self.choices("conversation_list", character_id=char) if char else []
             status = await request(self.state, "status")
             owner = await request(self.state, "owner")
-            return {"owner_id": owner["owner_id"], "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": self.scope}
+            return {"owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
+                    "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": self.scope}
         scope = {k: item[k] for k in ("character_id", "conversation_id") if k in item}
         if key == "chat_bind":
             if item.get("create") is True:

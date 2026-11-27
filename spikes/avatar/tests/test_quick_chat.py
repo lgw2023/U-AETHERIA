@@ -37,6 +37,7 @@ class QuickChatTests(unittest.TestCase):
             self.assertEqual(reply["current"]["display_name"], "较新")
             self.assertEqual(reply["receipt"]["version"], 1)
             self.assertNotIn("model_ref", reply["current"])
+            self.assertEqual(ipc.await_args_list[0].args[1], "character_create_receipted")
             self.assertEqual(ipc.await_args_list[0].kwargs, body)
             self.assertEqual(ipc.await_args_list[1].kwargs, {"character_id":"a"})
         self.assertEqual(chat.scope, {})
