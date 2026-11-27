@@ -95,7 +95,7 @@ def session(args, binary, catalog, output):
         runtime = Runtime(args, stream)
         with renderer(args, runtime, binary, catalog) as process:
             probe = Probe(runtime, process)
-            probe.wait(lambda r: r["kind"] == "pet_ready")
+            probe.wait(lambda r: r["kind"] == "pet_ready", timeout=40)
             yield probe
 
 

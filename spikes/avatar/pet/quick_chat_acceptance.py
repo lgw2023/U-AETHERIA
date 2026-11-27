@@ -27,11 +27,13 @@ def control(pet, action, **fields):
 
 
 def inspect(pet, check):
-    for _ in range(10):
+    deadline = time.monotonic() + 12
+    while True:
         row = control(pet, "inspect")
         if check(row):
             return row
-    raise AssertionError(row)
+        if time.monotonic() >= deadline:
+            raise AssertionError(row)
 
 
 def open_chat(pet):
