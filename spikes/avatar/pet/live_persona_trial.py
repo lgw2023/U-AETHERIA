@@ -67,7 +67,7 @@ def record(core, pet, scope, prompt, out, *, persona, version=None, memory_items
     if version:
         assert manifest["composition_strategy"] == "live_persona_v1"
         assert manifest["route_grant"] == route.grant and manifest["persona_version"] == version
-        for i, (value, ref, mapping) in enumerate(zip(persona, manifest["included_refs"]["persona"],
+        for i, (value, ref, mapping) in enumerate(zip(persona, manifest["included_refs"].get("persona", ()),
                                                       manifest["outbound_mapping"]["persona"], strict=True)):
             assert ref["field_id"] == value["field"] and ref["slot"] == i and mapping["outbound_path"] == f"persona[{i}]"
             assert ref["content_sha256"] == mapping["content_sha256"] == sha256(encode(value)).hexdigest()
@@ -162,6 +162,21 @@ def matrix(opts, core, out, endpoint):
                           endpoint=endpoint)
             if route.persona_enabled:
                 stale_read(pet, core, turn, scope)
+            if name == "both":
+                old_scope, old_turn, _, _ = previous[-1]
+                choose(pet, ROLE, scope_number(core, old_scope))
+                old_ui = persona_basis(pet, old_turn, "当前无权查看")
+                assert GROWTH["value"] not in old_ui and MANUAL["value"] not in old_ui and "消息 #" not in old_ui
+                peer = ipc(core, "character_create", profile=dict(display_name=ROLE, description="虚构的观察记录伙伴"))["character_id"]
+                control(pet, "retry")
+                inspect(pet, lambda r: not r["busy"])
+                control(pet, "character", id=peer)
+                inspect(pet, lambda r: r["character_id"] == peer and not r["busy"])
+                control(pet, "create")
+                empty = inspect(pet, lambda r: r["scope"].get("character_id") == peer and r["send_enabled"])["scope"]
+                empty_turn = record(core, pet, empty, "同名角色的空人格", folder/"empty.json",
+                                    persona=[], version=1, endpoint=endpoint)
+                assert "本回合未纳入人格字段" in persona_basis(pet, empty_turn, "本回合未纳入人格字段")
             previous.append((scope, turn, route.grant, route.persona_enabled))
             grants.append(route.grant)
     assert len(set(grants)) == 4
@@ -247,9 +262,11 @@ def trial(opts, core, out, endpoint):
     if endpoint:
         expected_config.update(endpoint=f"http://127.0.0.1:{endpoint.server_port}", service="A12 rehearsal",
                                credential_ref="AETHERIA_TRIAL_KEY")
-    if route.public != {**expected_config, "mode": "local_fixture" if endpoint else "live"} or not route.enabled:
+    if route.public != {**expected_config, "mode": "local_fixture" if endpoint else "live"}:
         raise ValueError("trial requires the exact approved recipient, persona-only grant and 3 × 256 budget")
     try:
+        if not route.enabled:
+            raise ValueError("grant or credential unavailable")
         assert db_count(core) == 0
         with sqlite3.connect(f"file:{core}/core.sqlite?mode=ro", uri=True) as db:
             character, = db.execute("SELECT id FROM characters WHERE state='active'").fetchall()
