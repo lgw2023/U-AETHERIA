@@ -65,4 +65,4 @@ Figma/原型须附资源版本、实际尺寸对照和 [ART-QA](../../art-direct
 
 入口为 [`studio-preview.html`](../../../spikes/avatar/art-preview/studio-preview.html)，见[制作brief](../../art-direction/appearance-studio-production-brief.md)及[执行记录](../../quality/appearance-studio-prototype-r01-2026-11-27.md)。本轮用C03基础装的实际能力核对页面关系；全身/半身是显示形态，其他衣装和Live2D未提供。默认空舞台，导入已验收单图仅开放E02；完整W06样本开放16路表情与一次R02完整轮。
 
-原型将“正在预览”与“当前使用（演示）”分开。演示首帧后仍显示等待确认，只有匹配当前请求的演示确认才能更新当前使用；失败、取消与迟到回执保留旧确认。状态面板可重现缺图、不支持和许可受限。它不连接Core或写Active Binding，也不修改本页Proposed状态。角色创建和档案编辑由AVA-A10独立推进。窄屏原型检查不计iPhone实机验收。
+原型将“正在预览”与“当前使用（演示）”分开。演示首帧后仍显示等待确认，只有匹配当前请求的演示确认才能更新当前使用；失败、取消与迟到回执保留旧确认。状态面板可重现缺图、不支持和许可受限。它不连接Core或写Active Binding，也不修改本页Proposed状态。角色创建和档案编辑已随 AVA-A10 / PR #102 合入主线。窄屏原型检查不计iPhone实机验收。

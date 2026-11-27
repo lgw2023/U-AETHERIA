@@ -2,11 +2,12 @@
   "record_type": "appearance_studio_prototype_review",
   "date": "2026-11-27",
   "issue": 101,
-  "status": "implemented_pending_local_browser_and_final_gates",
+  "status": "local_prototype_acceptance_complete",
   "baseline": {
     "main": "1544b57312fe83db0989facb55d6802899cb9cea",
     "tree": "43da69735e7bc43ef66b462335b85aca758483f5",
-    "w06_tested_head": "7b49d28f8b9a2c7a5e6903cb1f4b532fd5e7f352"
+    "w06_tested_head": "7b49d28f8b9a2c7a5e6903cb1f4b532fd5e7f352",
+    "integrated_main": "5020fd8d7d1af76489a3ef53eec6f09d11958d4d"
   },
   "scope": {
     "new_artwork": false,
@@ -62,9 +63,28 @@
       ],
       "scope": "full-png-decode-only"
     },
-    "complete_original_bundle": "not_available_in_this_workspace"
+    "complete_original_bundle": {
+      "status": "verified_on_mac",
+      "manifest_sha256": "0ecc7446c06eb6476cc25ddd7d6392efb8b53527c7b8fa4adb3b92a495a0c2a7",
+      "source_commit": "423e7f07830f74e527b295277a24f3e967d7f1a8",
+      "semantic_routes": 43,
+      "unique_pngs": 42
+    }
   },
-  "worktree_checks": {
+  "final_clean_head_checks": {
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/103",
+    "required_suites": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "scope": "Post-documentation clean SHA, original rerun, exact results and summary SHA are recorded on the PR."
+  },
+  "next": [
+    "Production Binding integration and separate target-platform acceptance follow their own delivery scope."
+  ],
+  "portable_worktree_checks": {
     "platform": "Linux x86_64",
     "python": "3.12.14",
     "node": "24.22.3",
@@ -107,22 +127,80 @@
       "runs": 0
     }
   },
-  "final_clean_head_checks": {
-    "status": "pending_local_codex",
-    "required_suites": [
-      "contracts",
-      "synthetic",
-      "art-preview",
-      "native-workshop"
+  "mac_review": {
+    "code_head": "61dac440b5e00af3e094e8509c0da501298c8f17",
+    "platform": "macOS 26.5.1 arm64",
+    "chromium": "151.0.7922.34",
+    "playwright": "1.62.1",
+    "node": "26.3.0",
+    "browser_zoom_percent": 100,
+    "dpr": 1,
+    "viewports_css": [
+      [
+        1440,
+        1000
+      ],
+      [
+        390,
+        844
+      ]
     ],
-    "receipt_location": "Issue #101 and associated PR"
-  },
-  "next": [
-    "new-page original single and complete W06 input review",
-    "16 expressions and two CSS stages",
-    "R02 real-clock playback in both sizes",
-    "application feedback and control/cleanup review",
-    "wide/narrow layout and keyboard review",
-    "clean final head four suites and merge"
-  ]
+    "original": {
+      "stages_css": [
+        [
+          186,
+          248
+        ],
+        [
+          372,
+          496
+        ]
+      ],
+      "backgrounds": [
+        "light",
+        "dark"
+      ],
+      "full_expressions": 8,
+      "half_expressions": 8,
+      "rendered_expression_views": 64,
+      "playback_ms": [
+        8374.9,
+        8374.3
+      ],
+      "phases_per_run": [
+        32,
+        32
+      ],
+      "terminal_pose": "P00",
+      "single_available": [
+        "full/E02"
+      ],
+      "negative_import_codes": [
+        "bundle-count",
+        "file-hash",
+        "png-format"
+      ],
+      "confirmed_and_preview_live_urls": [
+        1,
+        43,
+        42,
+        0
+      ],
+      "pagehide_reload_and_close": "observed zero resources, no pending application or frame request",
+      "visibility": "controlled document.hidden and visibilitychange",
+      "system_motion": "emulated prefers-reduced-motion",
+      "events_dropped": 0
+    },
+    "synthetic_browser": {
+      "studio_passed": 14,
+      "existing_passed": 27
+    },
+    "evidence": {
+      "raw_png": 70,
+      "ui_downloads": 35,
+      "exit_probes": 2,
+      "video": 2,
+      "index_sha256": "06897e11f686158cc61695d1a6f391cbaeeacd43c374a707bf0198b4557848d0"
+    }
+  }
 }

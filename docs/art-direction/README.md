@@ -6,7 +6,7 @@
 
 ## 1. 当前起点
 
-当前ART-W07启动基线为 `main@1544b57312fe83db0989facb55d6802899cb9cea`（PR #99）。[Issue #101](https://github.com/lgw2023/U-AETHERIA/issues/101)推进[外观工作室原型](appearance-studio-production-brief.md)：导入C03单图或完整W06样本，按实际能力预览，并演示“首帧→绑定确认→当前使用”的反馈。实施与本机验收范围分别见[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)和[Codex任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
+当前ART-W07启动基线为 `main@1544b57312fe83db0989facb55d6802899cb9cea`（PR #99）。[Issue #101](https://github.com/lgw2023/U-AETHERIA/issues/101)已完成[外观工作室原型](appearance-studio-production-brief.md)：导入C03单图或完整W06样本，按实际能力预览，并演示“首帧→绑定确认→当前使用”的反馈。本机原件和合成验收结果见[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，复现步骤见[Codex任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
 
 [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)已完成仓库外素材准备器、共用播放器/视图的独立AppKit入口及macOS原件专项；复现步骤见[原生brief](qiguang-native-sample-production-brief.md)，实际证据见[原生记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。其1×实窗、双形态八表情、32段原件播放和退出清理均保留已验收结论。
 
