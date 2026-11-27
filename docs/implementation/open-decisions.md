@@ -621,6 +621,8 @@ M2.2 只验证 L1。原始输入、系统音频和后续层级维持原范围。
 
 **当前替代衣装：** [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)交付 C03「书桌工作装」E02 首稿 W01 与基础装同尺度对照，已通过本机两档四背景及同台往返审阅。造型依据、参考取舍和能力差异见[brief](../art-direction/qiguang-work-outfit-production-brief.md)，实际结果见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)。本切片不关闭 ART-W04 的完整衣装制作，也不替换上述基础装已验收版本。
 
+**工作装持书准备：** [Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109)以 W01 和已验收 P04 为输入，制作 WP01 静态持书等待，重点核对托手、短袖和书脊遮挡。当前等待 P04 原件回传，尚未生成新图；见[brief](../art-direction/qiguang-work-book-production-brief.md)与[准备记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
+
 **仍开放的技术/美术细节：** 工作装表情、侧背与持物动作、独立头像尚未完成相应制作与验收；原画分层/遮挡补绘、建模、生产资源包和绑定尚待后续交接。物理2×显示器与iPhone按各自平台专项验证，发行资格归OD-012。已验收的网页尺寸为186×248 / 372×496 CSS px，不用于推导这些平台或生产能力。基础装的比例、色板与已完成跨形态/动作继续使用上述版本；新的修改需要独立修订和实际审阅。
 
 **依赖/联动：** [OD-010](#od-010) 管理 Profile、运行时展示与自动表现策略；[OD-011](#od-011)/[OD-015](#od-015) 管理渲染技术；[OD-012](#od-012) 管理资源与渠道；[OD-001](#od-001) 管理视觉成长涉及的人格范围。定义入口：[角色美术](../art-direction/README.md)、[栖光女性角色 brief](../art-direction/official-character.md)、[交付计划](../art-direction/delivery-plan.md)。关联 ADR：0005、0018。

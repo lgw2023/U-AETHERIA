@@ -6,6 +6,8 @@
 
 ## 1. 当前起点
 
+当前制作基线为 `main@0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 W01 [PR #107](https://github.com/lgw2023/U-AETHERIA/pull/107) 与 A11。下一切片 [Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109) 制作工作装持书 WP01：身份取已验收 W01，书形和托手取 P04。当前等待 P04 原件回传后实看开画，见[持书 brief](qiguang-work-book-production-brief.md)、[本地回传／后续审阅任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)及[准备记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
+
 W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）。[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)推进 ART-W04「书桌工作装」E02 首稿：以已验收 C03 和两张正式参考为输入，交付透明全身候选与基础装同尺度对照。规格见[工作装 brief](qiguang-work-outfit-production-brief.md)，实际制作与审阅状态见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，复验步骤见[简版／完整 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。
 
 [Issue #101 / PR #103](https://github.com/lgw2023/U-AETHERIA/pull/103)已完成并合并[外观工作室原型](appearance-studio-production-brief.md)：导入 C03 单图或完整 W06 样本，按实际能力预览，并演示“首帧→绑定确认→当前使用”的反馈。本机原件和合成验收结果保留在[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，复现步骤见[Codex 任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
@@ -65,6 +67,8 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | [表情库](expression-library.md) | 八表情的眉眼口设计、强度、用途和静态替代 |
 | [动作库](motion-library.md) | 分镜、时序、循环、打断、镜像与恢复 |
 | [衣装体系](outfit-system.md) | 衣装主题、层次、识别点和交付粒度 |
+| [ART-W04 工作装持书 brief](qiguang-work-book-production-brief.md) | #109：WP01 持书等待、P04 输入、短袖／手／书遮挡和后续审阅 |
+| [ART-W04 持书本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md) | 当前先核对并回传 P04 原件，候选完成后执行网页验收 |
 | [ART-W04 工作装首稿 brief](qiguang-work-outfit-production-brief.md) | #105：C03 同角色换装、正式参考取舍、W01 与能力差异 |
 | [ART-W04 工作装阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md) | 原件、生成候选、同尺度对照与本机审阅的实际状态 |
 | [ART-W04 本地 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md) | 两张单图两档四背景、同台往返、回写与最终门禁 |

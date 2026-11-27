@@ -1,0 +1,101 @@
+{
+  "kind": "qiguang-work-book-production-review",
+  "schema_version": 1,
+  "date": "2026-11-27",
+  "work_package": "ART-W04",
+  "issue": 109,
+  "status": "awaiting_p04_reference",
+  "base_commit": "0e459a69de5452f13c2673d3bf44df617a190cb2",
+  "base_tree": "77de412444ceb4c65aa59f22eea9ef5e607bd0b0",
+  "accepted_predecessor": {
+    "issue": 105,
+    "pull_request": 107,
+    "tested_head": "ad8534036597af837e3f93a38496db2c4440bb0a",
+    "status": "completed",
+    "web_pairs": 32,
+    "round_trip_pixel_identity": 4,
+    "source_report": "qiguang-work-outfit-c03-r01-2026-11-27.md",
+    "reexecuted_here": false
+  },
+  "inputs": [
+    {
+      "id": "work.W01",
+      "file": "qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "canvas": [
+        1086,
+        1448
+      ],
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "available_here": true,
+      "digest_checked_here": true,
+      "decoded_here": true,
+      "role": "accepted work-outfit identity and pose baseline"
+    },
+    {
+      "id": "keypose.P04",
+      "file": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+      "expected_bytes": 1094493,
+      "expected_sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+      "expected_canvas": [
+        1086,
+        1448
+      ],
+      "expected_mode": "RGBA",
+      "expected_bit_depth": 8,
+      "available_here": false,
+      "digest_checked_here": false,
+      "decoded_here": false,
+      "viewed_here": false,
+      "registry_checked": true,
+      "registry": "../art-direction/qiguang-c03-review-index.json",
+      "role": "required book geometry and hand support visual reference"
+    }
+  ],
+  "workspace_intake": {
+    "scope": "current conversation workspace only",
+    "png_files_hashed": 123,
+    "archives_checked": 3,
+    "archive_pngs_hashed": 33,
+    "p04_p03_b06_matches": 0,
+    "synthetic_files_excluded_as_art": true
+  },
+  "release_intake": {
+    "draft_releases_checked": 2,
+    "assets_listed": 4,
+    "p04_asset_listed": false
+  },
+  "generation": {
+    "calls": 0,
+    "new_artworks": 0,
+    "candidate": null
+  },
+  "planned_candidate": {
+    "id": "WP01",
+    "meaning": "工作装双手持书，E02正视等待",
+    "canvas": [
+      1086,
+      1448
+    ],
+    "format": "8-bit RGBA PNG",
+    "type": "single static key pose",
+    "book_geometry": "measure from P04 after receipt",
+    "runtime_enum": false
+  },
+  "offline_review": {
+    "status": "not_run",
+    "boards": 0
+  },
+  "local_web": {
+    "status": "not_run",
+    "pairs": 0
+  },
+  "final_four_suites": {
+    "status": "not_run",
+    "required_after_art_review": true
+  },
+  "next_action": "Local Codex copies and verifies the original P04; user attaches that PNG to this production conversation.",
+  "github_actions": "remain_disabled"
+}
