@@ -51,7 +51,7 @@
 
 一次切片至少包含：明确的制作目标、带版本的图稿/源文件入口、可运行预览器、复现设置，以及实际执行记录。记录中区分已发现的问题、尚未执行的检查和下一次具体修订，不用“已交付”概括所有完成度。
 
-每个工程阶段同步维护 Issue 与可直接复制给本地 Codex 的阶段任务，已有对应单则更新。任务列出目的、最新 main 与输入、必读资料、范围/步骤、交付物、验证、完成条件及回报格式。母版 #61、八表情 #69、跨形态 #73、六姿势 #77、书本 #81、接触 #83、下沿 #86、整轮 #89 与补帧 #92 均已完成。当前由 [Issue #94](https://github.com/lgw2023/U-AETHERIA/issues/94) 跟踪，入口为[C03 选型证据与制作基线](qiguang-c03-selection-review.md)、[审阅索引](qiguang-c03-review-index.json)与[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)。
+每个工程阶段同步维护 Issue 与可直接复制给本地 Codex 的阶段任务，已有对应单则更新。任务列出目的、最新 main 与输入、必读资料、范围/步骤、交付物、验证、完成条件及回报格式。母版 #61、八表情 #69、跨形态 #73、六姿势 #77、书本 #81、接触 #83、下沿 #86、整轮 #89 与补帧 #92 均已完成。[Issue #94](https://github.com/lgw2023/U-AETHERIA/issues/94) 的基础装本机核对已完成，下一项为 ART-W06 静态回退、表情与首个原生序列样本，入口为[C03 选型证据与制作基线](qiguang-c03-selection-review.md)、[审阅索引](qiguang-c03-review-index.json)与[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)。
 
 | 阶段 | 本轮拿得出的证据 | 下一阶段所需补充 |
 |---|---|---|

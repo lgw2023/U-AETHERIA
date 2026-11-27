@@ -321,4 +321,4 @@ python3 -B spikes/avatar/art-preview/verify-review-index.py \
 
 来源字段或文件摘要不匹配、同名不同字节冲突退出1；指定`--require-assets`后，必需缺件也退出1。参数/索引格式错误或输出无法新建退出2。未要求全量时允许部分盘点并如实列`missing`；R02的P03为可选，完整轮必需27项。文件核验不生成美术判断，实际对照按[本地任务](../../../docs/art-direction/prompts/qiguang-c03-selection-local-codex-2026-11-27.md)记录。
 
-`art-preview`本地检查组先执行来源核验与8项Python工具专项，保存`avatar-art-review-index.json`，再执行原有Node逻辑和Chromium回归。该自动组不读取本机私有原画；本阶段完整原件核对与新编排对照另交本地Codex执行。
+`art-preview`本地检查组先执行来源核验与8项Python工具专项，保存`avatar-art-review-index.json`，再执行原有Node逻辑和Chromium回归。该自动组不读取本机私有原画；本阶段显式目录核对与两档对照见[本机记录](../../../docs/quality/qiguang-c03-selection-2026-11-27.md)。

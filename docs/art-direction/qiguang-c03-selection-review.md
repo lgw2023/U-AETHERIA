@@ -2,7 +2,7 @@
 
 **版本：** C03 selection R01 · **日期：** 2026-11-27 · **任务：** [#94](https://github.com/lgw2023/U-AETHERIA/issues/94)。
 
-**启动基线：** `main@a08f5db2fb177c8a7a6d310c14166396ab4f5702`。本页归集已验收原画与网页样片，供 [OD-041](../implementation/open-decisions.md#od-041) 和 ART-W06 制作交接使用。本阶段的新索引、本机资料核对及最终提交门禁分别记入[执行记录](../quality/qiguang-c03-selection-2026-11-27.md)，历史验收不重复计为本轮执行。
+**启动基线：** `main@a08f5db2fb177c8a7a6d310c14166396ab4f5702`。本页归集已验收原画与网页样片，供 [OD-041](../implementation/open-decisions.md#od-041) 和 ART-W06 制作交接使用。本机已从七个目录核对全部 51 个语义对象（50 个唯一摘要），完成两档选型对照。逐项观察与证据摘要见[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)，最终提交的四组结果见[PR #95](https://github.com/lgw2023/U-AETHERIA/pull/95)。
 
 ## 1. 本次使用的制作基线
 

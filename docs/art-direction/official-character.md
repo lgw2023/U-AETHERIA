@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.15 · **日期：** 2026-11-27 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 已完成并合并；当前 [#94](https://github.com/lgw2023/U-AETHERIA/issues/94) 归集 [C03 基础装选型证据与制作基线](qiguang-c03-selection-review.md)，R02 见[已验收报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
+**版本：** v0.15 · **日期：** 2026-11-27 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 已完成并合并；[#94](https://github.com/lgw2023/U-AETHERIA/issues/94) 已在本机核对 [C03 基础装选型证据与制作基线](qiguang-c03-selection-review.md)，R02 见[已验收报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -83,7 +83,7 @@
 8. #86 / PR #88 已完成固定下沿画外通道的十一张 U/D 图、五原件及两段本机验收；书在腿靴前、人物完整，原色边/书位/靴底差异按既有结论接受；
 9. #89 / PR #91 已复用 26 原件完成完整取书、阅读、放书及 B05→P00 的两档正常速度实播与十二接缝复核，P03 仅静态对照；其 J12/J03 补帧建议已由 R02 完成；
 10. #92 / PR #93 已完成：M01 第四稿空手半收与 M02 第一稿闭书入掌桥接均为 1086×1448 RGBA 原始输出，各保持 120 ms；两档六次 R02 与六次 R01 正常速度比较、123 对证据、20 逻辑/27 Chromium 及最终四组通过；
-11. 当前 [#94](https://github.com/lgw2023/U-AETHERIA/issues/94) 按[选型材料](qiguang-c03-selection-review.md)、[逐件审阅索引](qiguang-c03-review-index.json)和[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)归集来源与能力，更新 OD-041 已完成子项，准备后续资源交接；
+11. [#94](https://github.com/lgw2023/U-AETHERIA/issues/94) 按[选型材料](qiguang-c03-selection-review.md)、[逐件审阅索引](qiguang-c03-review-index.json)和[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)已核齐原件并完成两档对照，ART-W06 交接输入见[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)；
 12. 替代衣装、独立头像、新增动作、分层/遮挡补绘、建模及栖光原生接入保留独立制作与验收状态；物理 2× 与 iPhone 另列专项，各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。

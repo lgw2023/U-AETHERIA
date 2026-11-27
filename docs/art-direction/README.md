@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-27 · 状态：#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 已完成并合并；当前归集 OD-041 的 C03 基础装选型证据与制作基线；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-27 · 状态：#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 已完成并合并；C03 基础装本机核对完成，下一交付为 ART-W06 原生样本；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -26,7 +26,7 @@
 
 已完成 [Issue #92 / PR #93](https://github.com/lgw2023/U-AETHERIA/pull/93)：M01 第四稿空手半收、M02 第一稿闭书入掌桥接各保留 120 ms，R02 三段仍为 3480/3180/8360 ms。两档六次 R02 与六次 R01 对照、123 对原画证据、64/64 同页像素比较和 16 次选定阶段中断通过；最终受测 `603a1c1` 的四组均为 0，合并树与受测树相同。规格与复现入口保留在 [R02 brief](qiguang-book-cycle-r02-production-brief.md)、[R02 记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)和[阶段任务](prompts/qiguang-book-cycle-r02-local-codex-2026-11-26.md)。
 
-当前 [Issue #94](https://github.com/lgw2023/U-AETHERIA/issues/94) 按[栖光 C03 选型证据与制作基线](qiguang-c03-selection-review.md)汇入母版、八表情、跨形态、六姿势和 R02 样片；[审阅索引](qiguang-c03-review-index.json)记录各阶段输入，[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)负责本机材料核对与新编排审阅。复用已验收原件和证据，后续分层、建模、原生接入分别排期。
+[Issue #94](https://github.com/lgw2023/U-AETHERIA/issues/94) 已完成 C03 原件核对与两档选型对照。ART-W06 使用[制作基线第 6 节](qiguang-c03-selection-review.md#6-下一交付art-w06-最小资源交接)准备静态回退、表情及首个可结束的动作样本。逐件来源见[审阅索引](qiguang-c03-review-index.json)，观察与证据摘要见[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)。
 
 下表记录已有工坊资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
 
@@ -158,7 +158,7 @@
 
 栖光制作以[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的 `qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）和 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）为依据。首轮八张全身图均为 1086 × 1448 RGBA，E02 与 C03 字节一致，另外七种表情已制作；E07 首稿眉势偏怒，选用重做的第二稿。无标签 4 × 2 表为 4344 × 2896，各格解码 RGBA 与单件一致。十张同尺度八格离线页覆盖两档、五背景共 80 次呈现，离线与实际网页目视均通过。历史 v0.2 中性稿和旧提示词不作为返修底稿。ART-QA 场景仍在[美术质量验收](asset-quality-standard.md)定义，实际结果保留在各执行报告。
 
-2026-11-25 本机已下载并核验两张原件，完成短发与长发等造型差异的目视对照，详见[栖光输入核对](../quality/qiguang-reference-intake-2026-11-25.md)。#61、#69、#73、#77、#81、#83、#86、#89、#92 的素材、审阅记录及对应本地任务均作为已完成阶段保留。当前执行入口为[C03 选型本地任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)。现有 DeepSeek 原生图库尚不接受栖光任意 PNG，栖光整段继续使用独立预览器审阅。
+2026-11-25 本机已下载并核验两张原件，完成短发与长发等造型差异的目视对照，详见[栖光输入核对](../quality/qiguang-reference-intake-2026-11-25.md)。#61、#69、#73、#77、#81、#83、#86、#89、#92 的素材、审阅记录及对应本地任务均作为已完成阶段保留。C03 选型核对结果见[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)。现有 DeepSeek 原生图库尚不接受栖光任意 PNG，栖光整段继续使用独立预览器审阅。
 
 [capture-review.cjs](../../spikes/avatar/art-preview/capture-review.cjs) 支持单图 8+2 组及 4 × 2 表情板 64+16 组实际网页取证，并绑定输入及输出摘要。C03、R01 八表情、S04/B02、八张半身、六张关键姿势、九张书本及十张接触输入均保留已完成实看。已验收下沿组十六原图与192格离线已实看，160 对网页静态与两档八/七段正常速度实播已完成；完整节奏阶段聚焦首次整段接缝与时长，不重计旧静态证据。
 
