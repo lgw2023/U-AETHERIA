@@ -2,7 +2,7 @@
   "schema_version": 1,
   "stage": "qiguang-book-cycle-c03-r02",
   "date": "2026-11-26",
-  "status": "offline_reviewed_pending_local_acceptance",
+  "status": "local_art_accepted",
   "issue": 92,
   "branch": "art/qiguang-book-cycle-r02-20261126",
   "base_commit": "b21eae39235bf9c73c077de2c53ca7e191a8cede",
@@ -1098,28 +1098,192 @@
     }
   },
   "local_art": {
-    "status": "pending",
-    "png_ui_pairs": 0,
-    "real_playback_runs": 0
+    "status": "accepted",
+    "capture_head": "92f1e54f41e128ab722b0d9beec17ab1857d3ced",
+    "platform": "macOS 26.5.1 arm64",
+    "chromium": "151.0.7922.34",
+    "png_ui_pairs": 123,
+    "real_playback_runs": 6,
+    "r01_comparison_runs": 6,
+    "observed": [
+      {
+        "scale": 1,
+        "script": "cycle-pickup",
+        "observed": 3486.4
+      },
+      {
+        "scale": 1,
+        "script": "cycle-putdown",
+        "observed": 3180.4
+      },
+      {
+        "scale": 1,
+        "script": "cycle-full",
+        "observed": 8366.4
+      },
+      {
+        "scale": 1,
+        "script": "cycle-r02-pickup",
+        "observed": 3486.8
+      },
+      {
+        "scale": 1,
+        "script": "cycle-r02-putdown",
+        "observed": 3186.8
+      },
+      {
+        "scale": 1,
+        "script": "cycle-r02-full",
+        "observed": 8361.3
+      },
+      {
+        "scale": 2,
+        "script": "cycle-pickup",
+        "observed": 3487.1
+      },
+      {
+        "scale": 2,
+        "script": "cycle-putdown",
+        "observed": 3183.5
+      },
+      {
+        "scale": 2,
+        "script": "cycle-full",
+        "observed": 8365.4
+      },
+      {
+        "scale": 2,
+        "script": "cycle-r02-pickup",
+        "observed": 3481.2
+      },
+      {
+        "scale": 2,
+        "script": "cycle-r02-putdown",
+        "observed": 3184.2
+      },
+      {
+        "scale": 2,
+        "script": "cycle-r02-full",
+        "observed": 8364.2
+      }
+    ],
+    "pixel_return_checks": 64,
+    "interruptions": [
+      "controls-cycle-r02-pickup-7-U06-stop",
+      "controls-cycle-r02-pickup-7-U06-replace",
+      "controls-cycle-r02-pickup-8-M02-stop",
+      "controls-cycle-r02-pickup-8-M02-replace",
+      "controls-cycle-r02-pickup-9-T01-stop",
+      "controls-cycle-r02-pickup-9-T01-replace",
+      "controls-cycle-r02-putdown-12-B05-stop",
+      "controls-cycle-r02-putdown-12-B05-replace",
+      "controls-cycle-r02-putdown-13-M01-stop",
+      "controls-cycle-r02-putdown-13-M01-replace",
+      "controls-cycle-r02-putdown-14-P00-stop",
+      "controls-cycle-r02-putdown-14-P00-replace",
+      "controls-cycle-r02-full-16-B06-stop",
+      "controls-cycle-r02-full-16-B06-replace",
+      "controls-cycle-r02-full-31-P00-stop",
+      "controls-cycle-r02-full-31-P00-replace"
+    ],
+    "events": {
+      "playback": {
+        "1x": {
+          "maxDropped": 0,
+          "unique": 193,
+          "gaps": [],
+          "through": 193
+        },
+        "2x": {
+          "maxDropped": 0,
+          "unique": 193,
+          "gaps": [],
+          "through": 193
+        }
+      },
+      "controls-final": {
+        "main": {
+          "maxDropped": 236,
+          "unique": 486,
+          "gaps": [],
+          "through": 486
+        }
+      },
+      "imports": {
+        "main": {
+          "maxDropped": 0,
+          "unique": 117,
+          "gaps": [],
+          "through": 117
+        },
+        "fresh": {
+          "maxDropped": 0,
+          "unique": 2,
+          "gaps": [],
+          "through": 2
+        }
+      }
+    },
+    "reload": [
+      {
+        "persisted": false,
+        "urls": 0,
+        "background": "light",
+        "status": "pagehide",
+        "pose": "M02",
+        "phase": "static",
+        "run": "86",
+        "reviewSet": "cycle-r02",
+        "schedulerActive": "false"
+      }
+    ],
+    "evidence": "qiguang-r02-pr93-local/art-index.json",
+    "sha256": "fce8337c9b2292b39d6fdd83ef8718066ea5c78cf1e2845030052422be79165f",
+    "intake_sha256": "628af902a5badaa2ace169b8e1627b06984e5a15172c6895eb29c886e8bc9f66",
+    "video_review_sha256": "da7cbf3fef9e043af3829accd6e65022b14fca274686ae4935a8671ac722a0e7",
+    "combined_ids": [
+      "B01",
+      "B02",
+      "B03",
+      "B04",
+      "B05",
+      "B06",
+      "D01",
+      "D02",
+      "D03",
+      "D04",
+      "D05",
+      "M01",
+      "M02",
+      "P00",
+      "P03",
+      "P04",
+      "T01",
+      "T02",
+      "T03",
+      "T04",
+      "T05",
+      "T06",
+      "U01",
+      "U02",
+      "U03",
+      "U04",
+      "U05",
+      "U06"
+    ],
+    "J12": "Accept M01 v4. Open fingers turn inward with a slight dip before idle. Boot shift is visible at large scale, within 1.37 CSS px.",
+    "J03": "Accept M02 v1. Book top rises in two steps (45/33 source pixels) with an open gap at both palms."
   },
   "final_local_checks": {
-    "status": "pending",
-    "tested_head": null,
-    "clean_commit": null,
-    "exits": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "summary_sha256": null
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/93",
+    "binding": "Final tested commit, exit codes, clean_commit and summary digest are recorded together in the PR receipt."
   },
   "publication": {
-    "issue_status": "open",
-    "delivery_mode": "draft_art_increment",
-    "art_completion_required_before_merge": true
+    "issue": 92,
+    "pr": 93,
+    "closure_receipt": "https://github.com/lgw2023/U-AETHERIA/pull/93"
   },
-  "next_action": "Verify the six-image incremental ZIP and merge M01/M02 with accepted local R01 raw files, then perform actual-browser R01/R02 comparisons and final clean-head four groups.",
+  "next_action": "Use accepted web R02 as the comparison for OD-041 character review. Schedule native resource integration separately.",
   "not_covered": [
     "physical_2x_display",
     "iphone_device",

@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-27 · 状态：#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 已完成本机原画与节奏验收；#92 R02 两张补帧已选作本机审阅交付，网页专项待执行；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-27 · 状态：#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 已完成本机原画与节奏验收；#92 R02 两张补帧已通过本机原画验收；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -24,7 +24,7 @@
 
 已完成 [Issue #89](https://github.com/lgw2023/U-AETHERIA/issues/89)：复用 26 原件，P03 仅静态对照，25 图组织完整取书、放书和一轮节奏。三段配置为 3480/3180/8360 ms，两档 96 面板静态、两份离线 MP4、本机 25 组 Chromium、两档 6 次正常速度实播与 389 对网页证据均通过，下一轮平滑补帧优先 `J12（B05→P00）` 与 `J03（U06→T01）`。规格归[完整节奏 brief](qiguang-book-cycle-production-brief.md)，实际结果归[阶段报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)，复现见[简版/完整本地任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md)。
 
-当前 [Issue #92](https://github.com/lgw2023/U-AETHERIA/issues/92) 已制作 M01 空手半收、M02 闭书入掌桥接；R02 三段仍为3480/3180/8360 ms，新增图占用原保持段内部时长。四参考已核验并实际查看；5次生成选M01第四稿与M02第一稿，六图增量与12板离线静态审阅完成，本机原画专项待执行。规格见[R02 brief](qiguang-book-cycle-r02-production-brief.md)，实际状态见[R02记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，接续见[本地任务](prompts/qiguang-book-cycle-r02-local-codex-2026-11-26.md)。
+当前 [Issue #92](https://github.com/lgw2023/U-AETHERIA/issues/92) 已制作 M01 空手半收、M02 闭书入掌桥接；R02 三段仍为3480/3180/8360 ms，新增图占用原保持段内部时长。四参考已核验并实际查看；5次生成选M01第四稿与M02第一稿，六图增量与12板离线静态审阅完成，本机原画专项已通过，两档六次 R02 实播与 R01 同台比较完成。规格见[R02 brief](qiguang-book-cycle-r02-production-brief.md)，实际状态见[R02记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，接续见[本地任务](prompts/qiguang-book-cycle-r02-local-codex-2026-11-26.md)。
 
 下表记录已有工坊资源能力，原画实测范围见 [AVA-A2 报告](../quality/avatar-a2-native-acceptance.md)。
 
@@ -148,7 +148,7 @@
 
 最终整合的 [Avatar CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662213) 三个 job 与 [Docs CI](https://github.com/lgw2023/U-AETHERIA/actions/runs/45534662203) 均通过，最新 468 × 552 表情裁切与 `frame_drop` 检查已覆盖。123.083205 秒是合成短时回归，完整常驻仍以 A2 的 2325.037 秒为证；整合前 `ee8dcb1` 证据在本轮报告中保留。
 
-当前按[R02 brief](qiguang-book-cycle-r02-production-brief.md)交付两处补帧，完整R01已验收；四参考已齐，两补帧已选作本机审阅交付，接续R01/R02同台比较。完整画布、人物完整与前景书/靴诊断沿用旧基线。原生命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立原生工具及整合结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
+当前按[R02 brief](qiguang-book-cycle-r02-production-brief.md)交付两处补帧，完整R01已验收；四参考已齐，两补帧已通过 R01/R02 同台比较。完整画布、人物完整与前景书/靴诊断沿用旧基线。原生命令与参数归[本机操作](../../spikes/avatar/pet/README.md)，A2 实测归[原生验收报告](../quality/avatar-a2-native-acceptance.md)，独立原生工具及整合结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)，P0 明细归[DeepSeek 主线计划](deepseek-primary-asset-plan.md)，整体工作包归[交付计划](delivery-plan.md)。
 
 栖光制作以[女性角色设计参考 Release](https://github.com/lgw2023/U-AETHERIA/releases/tag/untagged-eb05dfe7a0daed5a6e71)中的 `qiguang-female-companion-design-specification-01.png`（2,624,129 bytes）和 `qiguang-character-design-and-project-update-02.png`（2,810,855 bytes）为依据。首轮八张全身图均为 1086 × 1448 RGBA，E02 与 C03 字节一致，另外七种表情已制作；E07 首稿眉势偏怒，选用重做的第二稿。无标签 4 × 2 表为 4344 × 2896，各格解码 RGBA 与单件一致。十张同尺度八格离线页覆盖两档、五背景共 80 次呈现，离线与实际网页目视均通过。历史 v0.2 中性稿和旧提示词不作为返修底稿。ART-QA 场景仍在[美术质量验收](asset-quality-standard.md)定义，实际结果保留在各执行报告。
 
