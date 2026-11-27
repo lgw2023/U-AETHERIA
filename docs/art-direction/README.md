@@ -1,14 +1,16 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-27 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；#105 工作装正面 E02 已通过本机原画审阅，ART-W04 继续制作持书姿势；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-27 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；工作装 W01、WP01、WP02 及腰前合书 WP03 均已通过本机静态原画审阅；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
 ## 1. 当前起点
 
-工作装制作以 `main@030e643736f226f8c467bf9a5e996bb3e39597ed` 的 WP01 为基线。WP02 第一稿已验收为垂眸提页的静态阅读姿势，交付 15 板及原件 ZIP。[制作 brief](qiguang-work-reading-production-brief.md) · [本机验收](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
+当前制作基线为 `main@048091e3782b6f18d44f6795634546b73ef643ba`，已含 WP02 [PR #112](https://github.com/lgw2023/U-AETHERIA/pull/112) 及 A12 [PR #113](https://github.com/lgw2023/U-AETHERIA/pull/113)。[Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 接续取放书过渡，先从 WP01 绘制腰前合书静态姿势 WP03，核查左手握脊、右掌托底和短袖遮挡。15 张离线板和 34 对网页证据已审阅，8 次返回逐像素恢复。[合书 brief](qiguang-work-book-close-production-brief.md) · [本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) · [阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)
 
-当前制作基线为 `main@0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 W01 [PR #107](https://github.com/lgw2023/U-AETHERIA/pull/107) 与 A11。[Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109) 制作工作装持书 WP01：身份取已验收 W01，书形和托手取 P04。本次上传的 P04 参考副本已实看，WP01 第一稿已通过本机 30 对网页原画审阅，另有 4 对历史原件补拍。见[持书 brief](qiguang-work-book-production-brief.md)、[本地验包／原画审阅任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)及[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
+WP02 第一稿已验收为垂眸提页的静态阅读姿势，交付 15 板及原件 ZIP，34 对网页证据和 8 次旧端点恢复保留已通过结论。[阅读 brief](qiguang-work-reading-production-brief.md) · [本机验收](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
+
+WP01 启动基线为 `main@0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 W01 [PR #107](https://github.com/lgw2023/U-AETHERIA/pull/107) 与 A11。[Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109) 已完成工作装持书 WP01：身份取已验收 W01，书形和托手取 P04。本次上传的 P04 参考副本已实看，WP01 第一稿已通过本机 30 对网页原画审阅，另有 4 对历史原件补拍。见[持书 brief](qiguang-work-book-production-brief.md)、[本地验包／原画审阅任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)及[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
 
 W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）。[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)推进 ART-W04「书桌工作装」E02 首稿：以已验收 C03 和两张正式参考为输入，交付透明全身候选与基础装同尺度对照。规格见[工作装 brief](qiguang-work-outfit-production-brief.md)，实际制作与审阅状态见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，复验步骤见[简版／完整 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。
 
@@ -69,6 +71,10 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | [表情库](expression-library.md) | 八表情的眉眼口设计、强度、用途和静态替代 |
 | [动作库](motion-library.md) | 分镜、时序、循环、打断、镜像与恢复 |
 | [衣装体系](outfit-system.md) | 衣装主题、层次、识别点和交付粒度 |
+| [ART-W04 腰前合书 WP03 brief](qiguang-work-book-close-production-brief.md) | #114：闭书体积、双手接触与遮挡、同尺度对照 |
+| [ART-W04 WP03 本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) | 15 板与包核验、34 对网页及 8 次恢复、最终门禁 |
+| [ART-W04 WP03 阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md) | 原件、候选、离线和本机各自的实际状态 |
+| [ART-W04 WP02 阅读验收](../quality/qiguang-work-reading-c03-r01-2026-11-27.md) | #111 / PR #112 已完成静态原画与网页审阅 |
 | [ART-W04 工作装持书 brief](qiguang-work-book-production-brief.md) | #109：WP01 持书等待、P04 输入、短袖／手／书遮挡和后续审阅 |
 | [ART-W04 持书本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md) | 先核验交付及 P04 副本，再执行 WP01 原画网页验收 |
 | [ART-W04 工作装首稿 brief](qiguang-work-outfit-production-brief.md) | #105：C03 同角色换装、正式参考取舍、W01 与能力差异 |
@@ -172,6 +178,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | 栖光 C03 制作基线（P1） | #94 / PR #95 已完成；51语义对象/50唯一摘要、9张静态与6张录像取样对照板已有实际核对 | 按该基线准备原生样本输入，旧原画结论保留 |
 | ART-W06 原生样本（P1） | #97 / PR #99已完成：43路/42文件的准备器、原件与独立 AppKit 窗口已核验 | [实测记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；生产绑定另行交接 |
 | ART-W07 外观工作室原型 | #101：C03单图/完整样本导入、资源选择、预览与应用状态演示 | [执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)区分工程、合成与原画状态；[本地任务](prompts/appearance-studio-local-codex-2026-11-27.md) |
+| ART-W04 工作装静态与取放过渡 | W01、WP01、WP02 已通过本机原画审阅；#114 WP03 合书静态端点已通过本机审阅 | [WP03 本机任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md)：34对网页、8次恢复与最终门禁；随后补合拢和下放中间图 |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
