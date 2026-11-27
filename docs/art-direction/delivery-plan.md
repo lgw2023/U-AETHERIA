@@ -1,8 +1,8 @@
 # 宠物外观推进与交付计划
 
-**日期：2026-11-27 · 状态：DeepSeek、A2–A11 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101 已验收并合并；ART-W04 #105 正面 E02 首稿已通过本机审阅；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**日期：2026-11-27 · 状态：DeepSeek、A2–A12 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101 已验收并合并；ART-W04 W01、WP01、WP02 静态原画已验收，当前推进 WP03 腰前合书；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
-当前 ART-W04 持书 WP01 启动基线为 `main@0e459a69de5452f13c2673d3bf44df617a190cb2`，已包含 W01 #107 与 A11；交付入口为[持书 brief](qiguang-work-book-production-brief.md)、[本地验包／原画审阅任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)及[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。W01 的[工作装记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)、W07 的[工作室记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)和 W06 的[原生记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)保留已完成结论。
+当前 ART-W04 以 `main@048091e3782b6f18d44f6795634546b73ef643ba` 为整合 A12 后的交付基线；[#114](https://github.com/lgw2023/U-AETHERIA/issues/114) 从 WP01 制作腰前合书 WP03，交付入口为[合书 brief](qiguang-work-book-close-production-brief.md)、[本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md)及[阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)。W01、WP01、WP02、W06/W07 与 A11/A12 各自的已验收结论保留。
 
 本轮选型材料以 `main@a08f5db2fb177c8a7a6d310c14166396ab4f5702` 为基线，已包含 #93 / #91 并整合 [A8](../quality/avatar-a8-stream-continuity-acceptance.md) 和 #88，保留 [A7](../quality/avatar-a7-live-dialogue-acceptance.md)、[A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)、[A3 快捷聊天](../quality/avatar-a3-quick-chat-acceptance.md)与 [A4 回执结算](../quality/avatar-a4-receipt-acceptance.md)。DeepSeek A2 原画视觉、手动及绑定会话回归、2325.037 秒常驻已完成；完整常驻标准为 1800 秒（30 分钟）。离屏图库与独立手动播放工具已按[独立演进方式](independent-evolution.md)完成整合和历史 CI。栖光母版 #61、全身八表情 #69、跨形态 #73、关键姿势 #77、书本 #81、接触 #83 和下沿 #86 均已完成各自验收。R01 整段已由 #89 / #91 完成；R02 两补帧及整轮已由 [#92 / PR #93](https://github.com/lgw2023/U-AETHERIA/pull/93) 完成本机原画、最终四组与合并。已通过[C03 选型证据与制作基线](qiguang-c03-selection-review.md)、[审阅索引](qiguang-c03-review-index.json)和[本地任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)归集已验收材料，并完成[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)。此计划与感知工程分别维护验收记录和交付节奏。
 
@@ -17,7 +17,7 @@ ART-W 是本目录的工作包编号，不是新 Feature 或新决策 ID。责�
 | ART-W01 制作基线 | 美术、造型、Q 版、表情、动作、衣装、建模、验收、原创 brief 和交付索引 | 文档协调 / 产品 / 美术 | 内部链接与现行规格一致；建议和实现可区分 | 已成文；本轮归集 C03 至 R02 的已验收材料，对齐 OD-041 子项与后续资源交接 |
 | ART-W02 同角色样张 | 一套 Q 版正侧背、匹配半身、八表情及显示模式对照 | 角色美术 / UX | 在目标尺寸上确认识别点、脚底锚点、脸部位置和背景表现 | #61 / #69 / #73 已完成；C03、八表情、S04/B02、八张固定视窗半身的实际网页与最终本地验收通过 |
 | ART-W03 新角色动作样片 | 栖光等新制作角色的待机、轻回应、思考、工作、等待、休闲关键姿势与时序；需要时补四向行走 | 动画 / Avatar | 入口、保持、出口、打断及静止姿态齐全；资源能力可说明 | #77 / #81 / #83 / #86 / #89 已完成；完整取放书三段与回待机通过本机实播审阅，#92 / PR #93 已完成两处接缝、整轮网页与最终四组验收；DeepSeek 归 ART-W09 |
-| ART-W04 衣装样例 | 同角色一套基准衣装与一套替代衣装，附识别点和遮挡对照 | 角色美术 / 建模 | 两套可辨认为同一角色，预览和应用交接清楚 | 进行中；#105 W01 已验收，#109 持书 WP01 第一稿通过本机原画审阅；表情、视角、过渡和分层后续分项制作 |
+| ART-W04 衣装样例 | 同角色一套基准衣装与一套替代衣装，附识别点和遮挡对照 | 角色美术 / 建模 | 两套可辨认为同一角色，预览和应用交接清楚 | 进行中；#105 W01、#109 WP01、#111 WP02 静态原画已验收，#114 当前制作 WP03 合书端点；表情、视角、过渡和分层继续分项制作 |
 | ART-W05 栖光女性辅助角色制作 | 依据两张正式女性 PNG 制作女性 Q 版母版、八表情与跨形态对照 | 美术 / UX | 与正式参考图一致；跨形态保持已核验的身份识别点；不替换默认主角 | #61 / #69 / #73 已完成；[跨形态报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)保留实际结果，新增动作归 ART-W03 |
 | ART-W06 新制作资源交接 | 被选中资源的原画源文件、静态回退、序列帧或 Live2D 文件、映射与来源清单 | 美术 / 建模 / Avatar | ART-QA 逐项有实际结果；资源能在指定客户端显示 | #97 已实现独立样本：中性首帧、双形态八表情、R02完整轮；Mac 原件运行与目视均通过。分层建模及生产绑定另行交付，DeepSeek归ART-W09 |
 | ART-W07 外观工作室视觉稿 | 资源选择、试穿、应用、失败保留旧外观的页面和组件 | UX / 客户端 | Figma/原型入口可复核，页面状态对应实际能力和回执 | #101 / PR #103 已验收并合并；代码、浏览器、原件与最终门禁按[执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)分别记证；应用结果限于演示回执 |
@@ -125,15 +125,19 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 
 ### 3.10 ART-W04 书桌工作装 E02 首稿
 
-[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)从正式参考中的短袖衬衣／深色马甲工作装开始，保留 C03 的脸型、短发、金星与腿带侧别、比例和空手站姿，交付 W01 透明全身候选及基础装同尺度对照。正面空手 E02 已通过本机两档四背景、参考线和四轮往返审阅。规格见[brief](qiguang-work-outfit-production-brief.md)，事实见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，复现见[Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。首稿稳定后补持书姿势、手袖遮挡、表情和侧背，ART-W04 总项继续跟踪。
+[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)从正式参考中的短袖衬衣／深色马甲工作装开始，保留 C03 的脸型、短发、金星与腿带侧别、比例和空手站姿，交付 W01 透明全身候选及基础装同尺度对照。正面空手 E02 已通过本机两档四背景、参考线和四轮往返审阅。规格见[brief](qiguang-work-outfit-production-brief.md)，事实见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，复现见[Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。持书与阅读静态姿势已续交 WP01/WP02，取放过渡、表情和侧背继续分项制作，ART-W04 总项继续跟踪。
 
 ### 3.11 ART-W04 工作装持书 WP01（静态原画已验收）
 
-[#109](https://github.com/lgw2023/U-AETHERIA/issues/109)从已验收 W01 与基础装 P04 制作同角色持书等待关键姿势。启动主线为 `0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 A11 与 #107。W01 原件和本次上传的 P04 参考副本已实看，WP01 第一稿已完成短袖、前臂、托手与书脊遮挡绘制；P04 副本摘要与历史原件不同，分别登记并由本机核对像素。按[本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)核验交付、执行实际单图／同台审阅，再运行最终干净提交四组。规格见[brief](qiguang-work-book-production-brief.md)，事实见[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。本机已完成 30 对计划内证据及 4 对历史补拍，四轮返回 W01 均为零像素差。
+[#109](https://github.com/lgw2023/U-AETHERIA/issues/109)从已验收 W01 与基础装 P04 制作同角色持书等待关键姿势。启动主线为 `0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 A11 与 #107。W01 原件和本次上传的 P04 参考副本已实看，WP01 第一稿已完成短袖、前臂、托手与书脊遮挡绘制；P04 副本摘要与历史原件不同，分别登记并由本机核对像素。已按[本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)核验交付、完成实际单图／同台审阅及最终干净提交四组。规格见[brief](qiguang-work-book-production-brief.md)，事实见[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。本机已完成 30 对计划内证据及 4 对历史补拍，四轮返回 W01 均为零像素差。
 
 ### 3.12 ART-W04 阅读 WP02 本机原画验收
 
 已交付 WP02 垂眸阅读第一稿、15 张离线板和逐件验过的 ZIP。网页实收 10 对静态及 24 对同台往返，8 次旧图恢复均为零像素差。启动 main 为 `030e643736f226f8c467bf9a5e996bb3e39597ed`。[原画报告](../quality/qiguang-work-reading-c03-r01-2026-11-27.md) · [最终门禁与合并回执](https://github.com/lgw2023/U-AETHERIA/pull/112)
+
+### 3.13 ART-W04 腰前合书 WP03
+
+[Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 接续取放书过渡，先以 WP01 为唯一编辑目标绘制合书后仍持于腰前的静态端点，W01 只作空手对照。候选及 15 张离线板已产出，实际本机 single 计划 34 对 PNG/UI JSON、8 次旧端点恢复及生命周期；实际进展见[阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)。[制作 brief](qiguang-work-book-close-production-brief.md)和[本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md)规定闭书体积、左握右托、短袖遮挡及完成条件。此静态端点稳定后再补合拢和下放中间图。
 
 ## 4. 先行处理的具体缺口
 
@@ -142,7 +146,7 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 | 物理 2× 屏幕与 iPhone 未实测 | 单独的平台观察记录，注明实际设备与 backing scale | OD-011 / OD-015；ART-QA |
 | DeepSeek 本机绑定会话 | WorkshopFollower 自动映射最新回合，手动与 Stop 优先。跨平台映射继续评审 | OD-010；[表现映射](../specifications/avatar-state-to-expression-mapping.md) |
 | 栖光原生资源交接 | #97独立样本已实现，已完成 Mac 原画验收，后续安排生产绑定 | OD-041 / ART-W01 / ART-W06；原画与网页已验收子项保持 |
-| 工作装资源尚未齐全 | #105 已验收正面 E02，接续持书、表情与视角 | ART-W04 / OD-041；单图能力和完整衣装分开记录 |
+| 工作装资源尚未齐全 | #105 W01、#109 WP01、#111 WP02 已验收；#114 制作合书端点，随后补过渡、表情与视角 | ART-W04 / OD-041；单图能力和完整衣装分开记录 |
 | 外观生产绑定 | #101 / PR #103 工作室演示已完成；后续另做生产 Core Binding 接入 | ART-W07 / Proposed UI与Binding；原件页面结论保留 |
 | 六款透明 Q 版与 Qwen/GLM 白底立绘的能力差异 | 保留现状记录，新增透明 Q 版与动作后续独立排期 | OD-041；不纳入当前完成条件 |
 | 可用素材与可发行资源不同 | 对选中成品建立逐件来源与渠道记录 | OD-012；[资产政策](../product/avatar-asset-community-policy.md) |
@@ -171,4 +175,4 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 
 当前真实原画与绑定会话的完成证据以 [AVA-A2](../quality/avatar-a2-native-acceptance.md)为准；离屏图库和独立合成循环按[本轮外观报告](../quality/avatar-appearance-review-2026-11-25.md)保留自己的提交与运行环境。短时合成结果不代替完整常驻，工具通过也不计为栖光正式女性资源制作完成。
 
-每个后续工程阶段同时维护对应 Issue 和可直接粘贴的本地 Codex 提示词。已有对应 Issue 时更新原单；任务写明目的、最新基线、输入、必读文档、范围步骤、产物、验证命令、完成条件和回报格式。本轮复现入口为[ART-W04 brief](qiguang-work-outfit-production-brief.md)及[本地 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 / #97 / #101 均作为完成基线保留；R02 事实归[报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，选型事实归[C03 制作基线](qiguang-c03-selection-review.md)。
+每个后续工程阶段同时维护对应 Issue 和可直接粘贴的本地 Codex 提示词。已有对应 Issue 时更新原单；任务写明目的、最新基线、输入、必读文档、范围步骤、产物、验证命令、完成条件和回报格式。本轮复现入口为[WP03 brief](qiguang-work-book-close-production-brief.md)及[本地 Codex 任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md)。#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 / #97 / #101 / #105 / #109 / #111 均作为完成基线保留；R02 事实归[报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，选型事实归[C03 制作基线](qiguang-c03-selection-review.md)。
