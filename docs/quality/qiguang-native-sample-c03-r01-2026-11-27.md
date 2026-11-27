@@ -82,4 +82,6 @@
 
 仓库外证据根为 `qiguang-native-pr99-local/`。`evidence-index.json` 逐件索引两套原生回执、静态图与实际查看的窗口取样。主专项为 `fixed-original/summary.json` 与 `fixed-synthetic/summary.json`，视觉记录为 `window-review/matched-window-samples.json`，控制扩测为 `visual-fixed/cross-controls.json` 和 `failure-fixed/report.json`。最终 DCO 提交的受测 SHA、四组退出码、合并 SHA 与证据摘要归 [PR #99](https://github.com/lgw2023/U-AETHERIA/pull/99)。
 
+最初从上级不可写的检出运行专项单测时，夹具创建目录失败。移至仓库外、上级可写的独立检出后，33 项全部通过。
+
 物理 2×、iPhone、Core 生产绑定、分层建模和发行仍由各自专项验收。本轮只执行既有短驻留，完整常驻沿用 1800 秒标准。
