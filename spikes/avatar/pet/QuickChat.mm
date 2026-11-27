@@ -441,7 +441,7 @@ static NSString *failure(NSString *code) {
     _manage.enabled = !_busy && _managerOwner != nil;
     _newCharacter.enabled = !_busy && _ownerID != nil;
     _openPersona.enabled = !_busy && _personaOwner && _characters.selectedItem.representedObject;
-    _editProfile.enabled = _newCharacter.enabled && _characters.selectedItem.representedObject != nil;
+    _editProfile.enabled = _newCharacter.enabled && _managerOwner && _characters.selectedItem.representedObject != nil;
     _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
     _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
@@ -540,7 +540,8 @@ static NSString *failure(NSString *code) {
             self->_personaOwner = [r[@"persona_review"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
-            self->_newCharacter.toolTip = self->_editProfile.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
+            self->_newCharacter.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
+            self->_editProfile.toolTip = managerOwner ? nil : @"请升级本机 Core 以校验编辑时的角色状态";
             NSDictionary *binding = r[@"binding"];
             if (!candidate) [self takeScope:binding];
             [self showRoute:r];

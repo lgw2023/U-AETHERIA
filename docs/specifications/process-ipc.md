@@ -257,3 +257,5 @@ Launcher 在往返 Core 前后检验绑定代次，AppKit 再核对窗口修订�
 | `character_archive_receipted`、`character_restore_receipted` | `owner_id`、目标 `character_id`、`expected_version`、`request_key` | 首次操作完成时的资料 |
 
 迁移 010 保留 009 的两类回执并扩展方法约束。新摘要包含 Owner、方法及实际参数，已有 A10 摘要可在原 Owner 下重放。同键冲突返回 `id_conflict`。版本冲突返回 `version_conflict`。已归档角色的新资料编辑返回 `archived`。同版本重复达到目标状态的请求取得无变化回执。状态检查、版本更新、排队撤销、身份初始化和回执插入按各操作的范围使用同一写事务。launcher 收到回执后用返回 ID 读取当前资料，向原生分别返回 `receipt` 和 `current`。
+
+A13 原生资料编辑调用 `character_edit_active_receipted`。它与 A10 编辑共享 `character_edit` 回执命名空间，并在同一事务中要求角色在用。旧 Host 遇到新方法时拒绝请求。

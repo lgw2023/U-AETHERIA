@@ -466,10 +466,10 @@ class Core:
                     raise Rejected("invalid_request")
                 return identity.list(after, request["filter_state"], start_at=start_at)
             return identity.list(after)
-        if method in ("character_create_receipted", "character_edit_receipted"):
+        if method in ("character_create_receipted", "character_edit_receipted", "character_edit_active_receipted"):
             if "request_key" not in request or not valid_id(request.get("owner_id")):
                 raise Rejected("invalid_request")
-            method = method.removesuffix("_receipted")
+            method = "character_edit" if method == "character_edit_active_receipted" else method.removesuffix("_receipted")
         if method == "character_create":
             if "request_key" in request:
                 return identity.write_profile(method, request)

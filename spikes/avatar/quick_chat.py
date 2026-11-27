@@ -20,7 +20,7 @@ LIFECYCLE_METHODS = {
 PROFILE_METHODS = {
     "profile_get": "character_get",
     "profile_create": "character_create_receipted",
-    "profile_edit": "character_edit_receipted",
+    "profile_edit": "character_edit_active_receipted",
 }
 PERSONA_FIELDS = {
     "persona_get": ("persona_version",),

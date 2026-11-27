@@ -148,7 +148,7 @@ def run(opts):
         dropped = set()
         hold, release = threading.Event(), threading.Event()
         async def counted_request(state, method, **fields):
-            if method in {"character_get", "character_create_receipted", "character_edit_receipted", "character_list"}:
+            if method in {"character_get", "character_create_receipted", "character_edit_active_receipted", "character_list"}:
                 calls[method] += 1
             return await request(state, method, **fields)
         stack.enter_context(patch("quick_chat.request", counted_request))
