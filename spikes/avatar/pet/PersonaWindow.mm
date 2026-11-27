@@ -46,7 +46,7 @@ static BOOL writable(NSDictionary *schema) {
     NSURL *_file;
     NSDictionary *_current, *_selected, *_pending;
     NSMutableDictionary *_drafts, *_selections, *_pages;
-    NSString *_evaluatedID;
+    NSString *_focusCandidate;
     id _next, _sourceNext;
     BOOL _busy, _blocked, _conflict;
     Pane _pane;
@@ -174,7 +174,7 @@ static BOOL writable(NSDictionary *schema) {
     }
     if (_blocked) record = nil;
     _busy = NO;
-    _evaluatedID = nil;
+    _focusCandidate = nil;
     _current = nil;
     _pending = record[@"pending"];
     _drafts = [record[@"drafts"] mutableCopy] ?: [NSMutableDictionary new];
@@ -330,8 +330,20 @@ static BOOL writable(NSDictionary *schema) {
     }
     if (!pick && _pane == Fields && rows.count) pick = 1;
     [_items selectItemAtIndex:pick];
-    if (_evaluatedID && self.candidatePane && !pick && _next) { [self loadPage:_next]; return; }
-    _evaluatedID = nil;
+    NSString *focus = _focusCandidate;
+    _focusCandidate = nil;
+    if (focus && self.candidatePane && !pick) {
+        [self rpc:@"persona_inspect" fields:@{@"candidate_id":focus} done:^(NSDictionary *r) {
+            if ([self failed:r]) return;
+            NSString *title = [NSString stringWithFormat:@"%@ · %@ · %@",label(r[@"field_id"]),label(r[@"status"]),focus];
+            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+            item.representedObject = r;
+            [self->_items.menu addItem:item];
+            [self->_items selectItem:item];
+            [self displayCandidate:r];
+        }];
+        return;
+    }
     if (pick) [self selectRow:nil];
     else _detail.string = rows.count ? @"选择条目查看详情" : _next ? @"本页没有可用条目，请继续下一页" : @"暂无条目";
 }
@@ -495,12 +507,17 @@ static BOOL writable(NSDictionary *schema) {
             for (NSNumber *p in @[@(Candidates),@(AllCandidates)])
                 [self->_selections removeObjectForKey:p.stringValue];
         }
+        if (candidate && [error isEqual:@"version_conflict"]) {
+            [self setPane:AllCandidates];
+            self->_focusCandidate = candidate;
+            self->_selections[self.paneKey] = candidate;
+        }
         if ([method isEqual:@"persona_evaluate"] && (error || [r[@"candidate_id"] isKindOfClass:NSString.class])) {
             [self setPane:AllCandidates];
             [self->_pages removeObjectForKey:self.paneKey];
             if (!error) {
-                self->_evaluatedID = r[@"candidate_id"];
-                self->_selections[self.paneKey] = self->_evaluatedID;
+                self->_focusCandidate = r[@"candidate_id"];
+                self->_selections[self.paneKey] = self->_focusCandidate;
             }
             else [self->_selections removeObjectForKey:self.paneKey];
         }
