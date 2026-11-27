@@ -1,0 +1,126 @@
+{
+  "kind": "qiguang-work-reading-production-review",
+  "schema_version": 1,
+  "date": "2026-11-27",
+  "work_package": "ART-W04",
+  "issue": 111,
+  "status": "candidate_generated_packaging_interrupted",
+  "base_commit": "030e643736f226f8c467bf9a5e996bb3e39597ed",
+  "base_tree": "67bbe81ba6eda15fe1535632ce9c445780f6a858",
+  "accepted_predecessor": {
+    "issue": 109,
+    "pull_request": 110,
+    "tested_head": "5407459f0842ea218594c5e385de0695e4e94d74",
+    "merge_commit": "030e643736f226f8c467bf9a5e996bb3e39597ed",
+    "tree": "67bbe81ba6eda15fe1535632ce9c445780f6a858",
+    "planned_web_pairs_completed": 30,
+    "historical_p04_extra_pairs": 4,
+    "return_pixel_equal": 4,
+    "source_report": "qiguang-work-book-c03-r01-2026-11-27.md",
+    "reexecuted_here": false
+  },
+  "inputs": [
+    {
+      "id": "WP01",
+      "file": "qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "role": "sole imagegen edit target",
+      "hash_checked_before_interruption": true,
+      "full_rgba_decode_before_interruption": true
+    },
+    {
+      "id": "W01",
+      "file": "qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "role": "comparison only, not imagegen input",
+      "hash_checked_before_interruption": true,
+      "full_rgba_decode_before_interruption": true
+    }
+  ],
+  "generation": {
+    "mode": "built-in image_gen edit",
+    "calls": 1,
+    "outputs_returned": 1,
+    "edit_input_ids": [
+      "WP01"
+    ],
+    "transparent_background_requested": true,
+    "prompt": "Use case: identity-preserve / precise-object-edit.\nAsset type: U-AETHERIA Qiguang C03 work-outfit WP02, a single static \"reading with a lightly lifted page corner\" pose.\nThe attached image is the accepted WP01 edit target. Create its next pose on exactly the SAME 1086 x 1448 transparent full canvas.\n\nChange only two small action areas:\n1) The gaze: keep her head and face front-on in the exact same placement, but have BOTH eyes visibly look DOWN toward the book. Lower both irises/pupils and their focus toward the page by a modest but readable amount, around 14–18 source pixels; lower the upper eyelids slightly so the reading gaze is clear even when displayed at 186 x 248. Eyes remain visibly open with the same violet-over-gold irises and catchlights. Keep the lower eyelid contour, eyebrow mood, face shape, blush and tiny closed neutral mouth. Expression is quietly attentive and calm, not sad, annoyed, sleepy, smiling or blinking. Do not tilt, bow, shrink or turn the head.\n2) On the viewer-left, move only the fingertips a little to gently lift ONE small upper-left page corner, with a subtle curved ivory page edge about 15–25 source pixels above its previous position. Make the fingertip/page contact clear; the thumb supports the page edge and the index fingertip lifts it. This is an early restrained page-turn gesture, not a tall upright sheet, a large flying page or a finished flip. The page remains visibly attached to the left page block at the binding. Keep the left wrist and forearm in their existing positions.\n\nPreserve everything else from WP01 aggressively:\n- Same dark-blue open book, cover width and position, gold rims and central vertical gold spine, same shallow V opening and ivory right page block. Do not move or resize the book.\n- Same viewer-right supporting hand cupping the bottom/front right cover, same fingers, wristband, elbow and forearm. No change to its support.\n- Same white short sleeves with gold/navy cuffs, navy V waistcoat and gold buttons, collar and gold star pendant, brown belt/side hardware, navy shorts, viewer-left thigh strap, gold-detailed dark boots.\n- Same round face, short indigo hair with mist-blue tips, ahoge, large gold star and hanging tag on the viewer-right; do not mirror.\n- Same body proportions, shoulder placement, legs, stance, head outline and complete visible margins. Boot soles remain on the WP01 baseline around source y1324; ahoge top around y78. No camera, scale, crop or recentering change.\n- Match the original crisp anime lines and restrained cel shading.\n\nThe downward gaze must be visibly distinct from the forward-facing WP01 while still clearly the same character. Do not add a new facial expression design or change the pupil shape/color.\nGenuine transparent alpha background. No floor, background, shadow, caption, text, grid, extra prop or watermark. Exactly one character and one full-body production PNG.",
+    "returned_png": {
+      "file_proposed": "qiguang-work-reading-c03-wp02-read-raw.png",
+      "bytes": 1046096,
+      "sha256": "640b1bf72ad4c09026760baf54eb6a9ce828fc0fbe52b35fd7f848c4dfcab5b7",
+      "png": {
+        "width": 1086,
+        "height": 1448,
+        "bit_depth": 8,
+        "color_type": 6
+      },
+      "png_chunk_crc_passed": 4,
+      "full_rgba_decode": "not run; execution environment unavailable",
+      "source": "built-in imagegen returned PNG bytes",
+      "local_file_copy_verified": false
+    }
+  },
+  "preview_observation": {
+    "scope": "single returned image displayed in conversation",
+    "observations": [
+      "眼睑和瞳孔降低，视线转向页上；头部仍正面。",
+      "左手轻抬一处浅色页角，右手继续托住书底。",
+      "工作装、星饰、腿带和双靴在返回大图中可辨。"
+    ],
+    "small_size_review": "not_run",
+    "independent_art_review": "not_run"
+  },
+  "execution_interruption": {
+    "status": "workspace_unavailable",
+    "artifact_copy": "not verified",
+    "source_copy_logs_before_loss": [
+      "W01 copied without reencoding",
+      "WP01 copied without reencoding"
+    ],
+    "local_tools_prepared_before_loss": [
+      "build-offline-proof.cjs",
+      "measure-inputs.py",
+      "verify-package.py"
+    ],
+    "adapted_tools_executed": false,
+    "local_draft_write_confirmed": false,
+    "github_documents_saved_separately": true
+  },
+  "offline_review": {
+    "status": "not_run",
+    "actual_boards": 0,
+    "planned_boards": 15,
+    "planned_breakdown": {
+      "source_sheet": 1,
+      "backgrounds": 8,
+      "guides": 2,
+      "face_details": 2,
+      "hand_book_details": 2
+    }
+  },
+  "package": {
+    "proposed_file": "qiguang-work-reading-c03-r01-2026-11-27.zip",
+    "status": "not_generated",
+    "sha256": null
+  },
+  "local_web": {
+    "status": "not_run",
+    "actual_pairs": 0,
+    "planned_pairs": {
+      "wp02_static": 10,
+      "wp01_round_trip": 12,
+      "w01_round_trip": 12,
+      "total": 34
+    },
+    "planned_return_pixel_comparisons": 8
+  },
+  "final_four_suites": {
+    "status": "not_run"
+  },
+  "next_action": "Download the returned WP02 PNG, verify the recorded byte identity and full RGBA decoding on a working local environment, finish the 15 offline boards and package, then perform actual browser review and final clean-head suites.",
+  "github_actions": "remain_disabled"
+}
