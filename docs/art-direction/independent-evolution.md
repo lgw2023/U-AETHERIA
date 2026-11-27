@@ -22,7 +22,7 @@
 | 工作 | 现在可独立推进的产物 | 何时需要其他模块 | 对接依据 |
 |---|---|---|---|
 | 蓝色大肥鱼主线 | 使用精选包中的鲸鱼娘/女仆 Q 版原素材，检查原生构图、动作切换与持续运行 | 原生能力已有实现；新的自动语义或展示 Profile 改动才进入对应协调流程 | [DeepSeek 主线计划](deepseek-primary-asset-plan.md)、AVA-001、ADR-0005、OD-010/011/015 |
-| 栖光女性辅助角色 | 维护已验收C03基线；#97独立原生样本复用共用播放器/视图，接收双形态表情及R02完整轮 | 原生专项实际执行；分层、建模与生产绑定分别交接 | [原生样本brief](qiguang-native-sample-production-brief.md)、[选型材料](qiguang-c03-selection-review.md)、OD-041 |
+| 栖光女性辅助角色 | 维护已验收C03基线；#97独立原生样本复用共用播放器/视图，接收双形态表情及R02完整轮 | 原生专项已通过；分层、建模与生产绑定分别交接 | [原生样本brief](qiguang-native-sample-production-brief.md)、[选型材料](qiguang-c03-selection-review.md)、OD-041 |
 | 模型拟人化角色 | 保留已有八款设计与资源，新增制作暂缓 | 后续独立排期，逐角色核对公开视觉来源和资源能力 | AVA-001、OD-012、OD-041 |
 | 构图与透明素材 | 统一画布、脚底线、深浅背景与小尺寸对照 | 原生窗口、实际屏幕 scale、纹理限制和平台显示验收 | [Q 版规范](chibi-design.md)、OD-010 / OD-011 / OD-015 |
 | 表情和动作设计 | 现有动作时序、打断、恢复与静态替代的实现和复核；新角色关键姿势设计 | 新动作格式、通道并发、自动触发语义、口型和恢复策略变更 | [Coordinator](../specifications/avatar-presentation-coordinator.md)及既有表现映射 |
@@ -51,7 +51,7 @@
 
 一次切片至少包含：明确的制作目标、带版本的图稿/源文件入口、可运行预览器、复现设置，以及实际执行记录。记录中区分已发现的问题、尚未执行的检查和下一次具体修订，不用“已交付”概括所有完成度。
 
-每个工程阶段同步维护 Issue 与可直接复制给本地 Codex 的阶段任务，已有对应单则更新。任务列出目的、最新 main 与输入、必读资料、范围/步骤、交付物、验证、完成条件及回报格式。母版 #61、八表情 #69、跨形态 #73、六姿势 #77、书本 #81、接触 #83、下沿 #86、整轮 #89、补帧 #92 与选型 #94 均已完成。当前 [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)已实现ART-W06静态回退、双形态表情与首个原生序列样本，本机接续见[brief](qiguang-native-sample-production-brief.md)和[Codex任务](prompts/qiguang-native-sample-local-codex-2026-11-27.md)，输入沿用[C03制作基线](qiguang-c03-selection-review.md)与[索引](qiguang-c03-review-index.json)。
+每个工程阶段同步维护 Issue 与可直接复制给本地 Codex 的阶段任务，已有对应单则更新。任务列出目的、最新 main 与输入、必读资料、范围/步骤、交付物、验证、完成条件及回报格式。母版 #61、八表情 #69、跨形态 #73、六姿势 #77、书本 #81、接触 #83、下沿 #86、整轮 #89、补帧 #92 与选型 #94 均已完成。当前 [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)已完成 ART-W06 静态回退、双形态表情与首个原生序列的本机验收，复现见[brief](qiguang-native-sample-production-brief.md)和[Codex任务](prompts/qiguang-native-sample-local-codex-2026-11-27.md)，输入沿用[C03制作基线](qiguang-c03-selection-review.md)与[索引](qiguang-c03-review-index.json)。
 
 | 阶段 | 本轮拿得出的证据 | 下一阶段所需补充 |
 |---|---|---|

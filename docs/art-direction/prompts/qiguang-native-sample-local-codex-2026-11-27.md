@@ -2,6 +2,8 @@
 
 **日期：** 2026-11-27 · **任务：** [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97) · **分支：** `art/qiguang-native-sample-20261127`。
 
+本机执行结果见[阶段报告](../../quality/qiguang-native-sample-c03-r01-2026-11-27.md)，最终受测与合并提交见 [PR #99](https://github.com/lgw2023/U-AETHERIA/pull/99)。以下保留原任务以供复现。
+
 ## 可直接粘贴的简版任务
 
 ```text

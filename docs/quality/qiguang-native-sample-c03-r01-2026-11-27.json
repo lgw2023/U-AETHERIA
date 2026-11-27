@@ -2,7 +2,7 @@
   "schema": "qiguang-native-sample-review/v1",
   "date": "2026-11-27",
   "issue": 97,
-  "status": "implemented_pending_macos_acceptance",
+  "status": "macos_native_and_original_visual_review_passed",
   "baseline": {
     "main": "0da802af2180a61f7af492335640ee83b2f0b762",
     "integrated_main": "3b9572aa34ecb7ca3e46d9ca912d509810e18162",
@@ -10,7 +10,8 @@
     "previous_pr": 95,
     "previous_issue": 94,
     "previous_tested_head": "0370057d6d8c8990c271153c39335deda57f8967",
-    "previous_merged_tree": "7fa4d95a39936706c2c89d6e7434f3424ea209fa"
+    "previous_merged_tree": "7fa4d95a39936706c2c89d6e7434f3424ea209fa",
+    "incoming_pr_head": "423e7f07830f74e527b295277a24f3e967d7f1a8"
   },
   "implementation": {
     "shared_player_modified": false,
@@ -32,7 +33,7 @@
     "timing_source": "spikes/avatar/art-preview/pose-preview-core.js",
     "input_originals_modified": false,
     "source_sha256": {
-      "spikes/avatar/pet/QiguangNativeSample.mm": "6b93b5f2e9e4459e1c63561ba5f6a7b9de4ade473d68b184da7e581973437138",
+      "spikes/avatar/pet/QiguangNativeSample.mm": "15a617ea0a36180b4ca8f186704529f813d21cc6beae46658209ac2542217b1b",
       "spikes/avatar/pet/build_qiguang_native_sample.sh": "b349097b711afa6da1d9917553f3be598add3bca59dce4ca7e5714c478aa718d",
       "spikes/avatar/pet/qiguang_sample.py": "d5dbdf78b8d574adc2a5a17dccad55ea1af5e0cda61fdf59ffe5835f63b98068",
       "spikes/avatar/tests/run_qiguang_native.py": "c8582ed8a73a17d40fcd8c00c8d62c06d12cc32c2ea0e9d95bbc89a5bbaab534",
@@ -103,28 +104,818 @@
     "native_appkit_runs": 0
   },
   "macos_native_synthetic": {
-    "status": "not_run"
+    "input_kind": "synthetic",
+    "status": "passed",
+    "checkout": {
+      "head": "beccc8859126b58089efa8a97a4c5c0813798f00",
+      "dirty": false
+    },
+    "clean_commit": true,
+    "binary": {
+      "sha256": "e1ea07bd816e89bfd2622c98c85d229d2c32d670cc8cc7e44a9c034c8cbf936d",
+      "prebuilt": false
+    },
+    "started_at": "2026-11-27T03:26:26.323239+00:00",
+    "finished_at": "2026-11-27T03:27:01.227236+00:00",
+    "elapsed_s": 34.936,
+    "resources": {
+      "cache_unit": "WorkshopPlayer route entries",
+      "cache_limit": 43,
+      "asset_routes": 43,
+      "unique_png": 42,
+      "rss_samples": [
+        {
+          "checkpoint": "initial-neutral",
+          "sampled_at": "2026-11-27T03:26:29.476557+00:00",
+          "source": "ps_rss",
+          "unit": "KiB",
+          "status": "measured",
+          "value": 61232
+        },
+        {
+          "checkpoint": "after-full-cycle-neutral",
+          "sampled_at": "2026-11-27T03:26:38.382480+00:00",
+          "source": "ps_rss",
+          "unit": "KiB",
+          "status": "measured",
+          "value": 99040
+        }
+      ],
+      "peak_by_generation": [
+        {
+          "player_generation": 1,
+          "cached_images_peak": 43,
+          "expression_images_peak": 0,
+          "active_timers_peak": 1,
+          "trace_batches": 122
+        },
+        {
+          "player_generation": 2,
+          "cached_images_peak": 0,
+          "expression_images_peak": 0,
+          "active_timers_peak": 0,
+          "trace_batches": 2
+        }
+      ]
+    },
+    "shutdown": {
+      "reason": "quit",
+      "exit_code": 0,
+      "active_timers": 0,
+      "trace_timer_active": false,
+      "surviving_processes": 0,
+      "messages": 187,
+      "events": 129,
+      "trace_dropped": 0,
+      "journal_matches_stdout": true
+    },
+    "controls": [
+      {
+        "control": "stop",
+        "requested_frame": 8,
+        "actual_frame": 8,
+        "route": "full/E02",
+        "image_digest": "b8c2409065abcd03bad8e031b848f80c8e8e97443a04ed111b320d2e7e2088eb",
+        "player_generation": 1,
+        "playback_id": 20,
+        "assigned_frames": 9,
+        "cancelled_frame": 8,
+        "cancelled_pose": "M02",
+        "cancelled_after_ms": 1127.937,
+        "observed_after_start_ms": 22372.446,
+        "stale_events": 0
+      },
+      {
+        "control": "select",
+        "requested_frame": 16,
+        "actual_frame": 16,
+        "route": "half/E08",
+        "image_digest": "9e66f2dbe3aa0b1bb02f6f6871ad9221a51e045a4433cf6847c11fb4bb722091",
+        "player_generation": 1,
+        "playback_id": 22,
+        "assigned_frames": 17,
+        "cancelled_frame": 16,
+        "cancelled_pose": "B06",
+        "cancelled_after_ms": 3494.454,
+        "observed_after_start_ms": 21060.457,
+        "stale_events": 0
+      },
+      {
+        "control": "hide",
+        "requested_frame": 1,
+        "actual_frame": 1,
+        "route": "full/E02",
+        "image_digest": "b8c2409065abcd03bad8e031b848f80c8e8e97443a04ed111b320d2e7e2088eb",
+        "player_generation": 1,
+        "playback_id": 24,
+        "assigned_frames": 2,
+        "cancelled_frame": 1,
+        "cancelled_pose": "B01",
+        "cancelled_after_ms": 254.264,
+        "observed_after_start_ms": 17379.612,
+        "stale_events": 0
+      },
+      {
+        "control": "reduce",
+        "requested_frame": 30,
+        "actual_frame": 30,
+        "route": "full/E02",
+        "image_digest": "b8c2409065abcd03bad8e031b848f80c8e8e97443a04ed111b320d2e7e2088eb",
+        "static_expression_while_reduced": "full/E03",
+        "player_generation": 1,
+        "playback_id": 27,
+        "assigned_frames": 31,
+        "cancelled_frame": 30,
+        "cancelled_pose": "M01",
+        "cancelled_after_ms": 7965.359,
+        "observed_after_start_ms": 16910.012,
+        "stale_events": 0
+      },
+      {
+        "control": "reload",
+        "requested_frame": 2,
+        "route": "full/E02",
+        "player_generation": 1,
+        "playback_id": 32,
+        "assigned_frames": 3,
+        "cancelled_frame": 2,
+        "cancelled_pose": "U01",
+        "cancelled_after_ms": 537.494,
+        "observed_after_start_ms": 8712.122,
+        "stale_events": 0
+      }
+    ],
+    "failed_reload": {
+      "confirmed_route": "full/E07",
+      "image_preserved": true,
+      "generation_preserved": true,
+      "trace_unchanged": true
+    },
+    "summary": {
+      "file": "fixed-synthetic/summary.json",
+      "sha256": "bbf53a864bb697983d198d069f4ea438569ac1bfa1f412eedcf57a50d778e864"
+    },
+    "journal": {
+      "file": "fixed-synthetic/native/session.ndjson",
+      "sha256": "fb0f92bc2977125cde89b42aee1f178b3a7c45278679d4f4fc5ceab56a07a5bc"
+    },
+    "static_states": 17,
+    "static_png": 68,
+    "full_cycle": {
+      "evidence": "native_image_assignment",
+      "player_generation": 1,
+      "playback_id": 19,
+      "configured_ms": 8360,
+      "measured_ms": 8380.698,
+      "hold_tolerance_ms": {
+        "early": 15,
+        "late": 150
+      },
+      "total_tolerance_ms": {
+        "early": 30,
+        "late": 650
+      }
+    },
+    "system_reduced_fixture": {
+      "input": "synthetic_override",
+      "actual_system_reduce_motion": false,
+      "effective_system_reduce_motion": true,
+      "static_expression": "half/E06",
+      "fallback": "full/E02",
+      "shutdown": {
+        "reason": "eof",
+        "exit_code": 0,
+        "active_timers": 0,
+        "trace_timer_active": false,
+        "surviving_processes": 0,
+        "messages": 10,
+        "events": 4,
+        "trace_dropped": 0,
+        "journal_matches_stdout": true
+      },
+      "peak_by_generation": [
+        {
+          "player_generation": 1,
+          "cached_images_peak": 1,
+          "expression_images_peak": 0,
+          "active_timers_peak": 0,
+          "trace_batches": 4
+        }
+      ]
+    }
   },
   "original_intake": {
-    "status": "not_run",
-    "original_files_read": 0
+    "counts": {
+      "conflict": 0,
+      "mismatch": 0,
+      "missing": 0,
+      "verified": 43
+    },
+    "files_checked": 43,
+    "files_read": 43,
+    "required_missing": 0,
+    "required_semantic_assets": 43,
+    "roots_supplied": 3,
+    "selected_groups": [
+      "native-sample"
+    ],
+    "semantic_assets": 43,
+    "status": "verified",
+    "unique_sha256": 42,
+    "manifest": {
+      "file": "original-bundle/sample.json",
+      "sha256": "0ecc7446c06eb6476cc25ddd7d6392efb8b53527c7b8fa4adb3b92a495a0c2a7"
+    },
+    "index": {
+      "file": "index.json",
+      "sha256": "6060eece6020f157e9d71adc0e5d783f161bcdab4edb3f82680184cdcf7f8460"
+    },
+    "neutral_and_p00_same_path": true,
+    "timing_source": {
+      "export": "getScript('cycle-r02-full')",
+      "path": "spikes/avatar/art-preview/pose-preview-core.js",
+      "sha256": "365627ec638feba581b106e1270267c54d4376e96182a2cdec1d96d7f0ee0268"
+    }
   },
   "original_native_playback": {
-    "status": "not_run",
-    "actual_runs": 0
+    "input_kind": "original",
+    "status": "passed",
+    "checkout": {
+      "head": "beccc8859126b58089efa8a97a4c5c0813798f00",
+      "dirty": false
+    },
+    "clean_commit": true,
+    "binary": {
+      "sha256": "e1ea07bd816e89bfd2622c98c85d229d2c32d670cc8cc7e44a9c034c8cbf936d",
+      "prebuilt": false
+    },
+    "started_at": "2026-11-27T03:27:01.336547+00:00",
+    "finished_at": "2026-11-27T03:27:37.401089+00:00",
+    "elapsed_s": 36.096,
+    "resources": {
+      "cache_unit": "WorkshopPlayer route entries",
+      "cache_limit": 43,
+      "asset_routes": 43,
+      "unique_png": 42,
+      "rss_samples": [
+        {
+          "checkpoint": "initial-neutral",
+          "sampled_at": "2026-11-27T03:27:04.844962+00:00",
+          "source": "ps_rss",
+          "unit": "KiB",
+          "status": "measured",
+          "value": 114480
+        },
+        {
+          "checkpoint": "after-full-cycle-neutral",
+          "sampled_at": "2026-11-27T03:27:14.602641+00:00",
+          "source": "ps_rss",
+          "unit": "KiB",
+          "status": "measured",
+          "value": 156832
+        }
+      ],
+      "peak_by_generation": [
+        {
+          "player_generation": 1,
+          "cached_images_peak": 43,
+          "expression_images_peak": 0,
+          "active_timers_peak": 1,
+          "trace_batches": 122
+        },
+        {
+          "player_generation": 2,
+          "cached_images_peak": 0,
+          "expression_images_peak": 0,
+          "active_timers_peak": 0,
+          "trace_batches": 2
+        }
+      ]
+    },
+    "shutdown": {
+      "reason": "quit",
+      "exit_code": 0,
+      "active_timers": 0,
+      "trace_timer_active": false,
+      "surviving_processes": 0,
+      "messages": 187,
+      "events": 129,
+      "trace_dropped": 0,
+      "journal_matches_stdout": true
+    },
+    "controls": [
+      {
+        "control": "stop",
+        "requested_frame": 8,
+        "actual_frame": 8,
+        "route": "full/E02",
+        "image_digest": "32fe66aa3b583e1eb9ef9712d2243fa75d319d41ad672b3ddae3af9df033bb03",
+        "player_generation": 1,
+        "playback_id": 20,
+        "assigned_frames": 9,
+        "cancelled_frame": 8,
+        "cancelled_pose": "M02",
+        "cancelled_after_ms": 1172.002,
+        "observed_after_start_ms": 22756.396,
+        "stale_events": 0
+      },
+      {
+        "control": "select",
+        "requested_frame": 16,
+        "actual_frame": 16,
+        "route": "half/E08",
+        "image_digest": "92c9c9d5c2c6fffa2b02b9ee4c43aa92062c64e98ef9ec9b977befd3b0c1a64e",
+        "player_generation": 1,
+        "playback_id": 22,
+        "assigned_frames": 17,
+        "cancelled_frame": 16,
+        "cancelled_pose": "B06",
+        "cancelled_after_ms": 3505.413,
+        "observed_after_start_ms": 21397.738,
+        "stale_events": 0
+      },
+      {
+        "control": "hide",
+        "requested_frame": 1,
+        "actual_frame": 1,
+        "route": "full/E02",
+        "image_digest": "32fe66aa3b583e1eb9ef9712d2243fa75d319d41ad672b3ddae3af9df033bb03",
+        "player_generation": 1,
+        "playback_id": 24,
+        "assigned_frames": 2,
+        "cancelled_frame": 1,
+        "cancelled_pose": "B01",
+        "cancelled_after_ms": 255.97,
+        "observed_after_start_ms": 17708.538,
+        "stale_events": 0
+      },
+      {
+        "control": "reduce",
+        "requested_frame": 30,
+        "actual_frame": 30,
+        "route": "full/E02",
+        "image_digest": "32fe66aa3b583e1eb9ef9712d2243fa75d319d41ad672b3ddae3af9df033bb03",
+        "static_expression_while_reduced": "full/E03",
+        "player_generation": 1,
+        "playback_id": 27,
+        "assigned_frames": 31,
+        "cancelled_frame": 30,
+        "cancelled_pose": "M01",
+        "cancelled_after_ms": 7965.236,
+        "observed_after_start_ms": 17237.52,
+        "stale_events": 0
+      },
+      {
+        "control": "reload",
+        "requested_frame": 2,
+        "route": "full/E02",
+        "player_generation": 1,
+        "playback_id": 32,
+        "assigned_frames": 3,
+        "cancelled_frame": 2,
+        "cancelled_pose": "U01",
+        "cancelled_after_ms": 998.645,
+        "observed_after_start_ms": 8729.936,
+        "stale_events": 0
+      }
+    ],
+    "failed_reload": {
+      "confirmed_route": "full/E07",
+      "image_preserved": true,
+      "generation_preserved": true,
+      "trace_unchanged": true
+    },
+    "summary": {
+      "file": "fixed-original/summary.json",
+      "sha256": "92c1f54a262716c8432da4a3084535ccff4fa2365113f4004201309374bf7eb4"
+    },
+    "journal": {
+      "file": "fixed-original/native/session.ndjson",
+      "sha256": "c3a81975d819dcd9c274b782ddcd7fb5bab23ca493f7789a381e89c80353ff16"
+    },
+    "static_states": 17,
+    "static_png": 68,
+    "full_cycle": {
+      "evidence": "native_image_assignment",
+      "player_generation": 1,
+      "playback_id": 19,
+      "configured_ms": 8360,
+      "measured_ms": 8379.378,
+      "hold_tolerance_ms": {
+        "early": 15,
+        "late": 150
+      },
+      "total_tolerance_ms": {
+        "early": 30,
+        "late": 650
+      }
+    },
+    "system_reduce_motion": false,
+    "segments": [
+      {
+        "frame": 0,
+        "pose": "P00",
+        "phase": "enter",
+        "route": "cycle/P00",
+        "configured_ms": 240,
+        "measured_ms": 240.784,
+        "configured_boundary_ms": 0,
+        "measured_boundary_ms": 0.0
+      },
+      {
+        "frame": 1,
+        "pose": "B01",
+        "phase": "reach",
+        "route": "cycle/B01",
+        "configured_ms": 260,
+        "measured_ms": 261.128,
+        "configured_boundary_ms": 240,
+        "measured_boundary_ms": 240.784
+      },
+      {
+        "frame": 2,
+        "pose": "U01",
+        "phase": "boundary-in",
+        "route": "cycle/U01",
+        "configured_ms": 100,
+        "measured_ms": 100.114,
+        "configured_boundary_ms": 500,
+        "measured_boundary_ms": 501.912
+      },
+      {
+        "frame": 3,
+        "pose": "U02",
+        "phase": "boundary-in",
+        "route": "cycle/U02",
+        "configured_ms": 100,
+        "measured_ms": 101.091,
+        "configured_boundary_ms": 600,
+        "measured_boundary_ms": 602.027
+      },
+      {
+        "frame": 4,
+        "pose": "U03",
+        "phase": "boundary-in",
+        "route": "cycle/U03",
+        "configured_ms": 100,
+        "measured_ms": 100.19,
+        "configured_boundary_ms": 700,
+        "measured_boundary_ms": 703.117
+      },
+      {
+        "frame": 5,
+        "pose": "U04",
+        "phase": "boundary-in",
+        "route": "cycle/U04",
+        "configured_ms": 100,
+        "measured_ms": 100.222,
+        "configured_boundary_ms": 800,
+        "measured_boundary_ms": 803.307
+      },
+      {
+        "frame": 6,
+        "pose": "U05",
+        "phase": "boundary-in",
+        "route": "cycle/U05",
+        "configured_ms": 100,
+        "measured_ms": 100.683,
+        "configured_boundary_ms": 900,
+        "measured_boundary_ms": 903.53
+      },
+      {
+        "frame": 7,
+        "pose": "U06",
+        "phase": "boundary-in",
+        "route": "cycle/U06",
+        "configured_ms": 120,
+        "measured_ms": 121.126,
+        "configured_boundary_ms": 1000,
+        "measured_boundary_ms": 1004.213
+      },
+      {
+        "frame": 8,
+        "pose": "M02",
+        "phase": "palm-bridge",
+        "route": "cycle/M02",
+        "configured_ms": 120,
+        "measured_ms": 121.187,
+        "configured_boundary_ms": 1120,
+        "measured_boundary_ms": 1125.339
+      },
+      {
+        "frame": 9,
+        "pose": "T01",
+        "phase": "approach",
+        "route": "cycle/T01",
+        "configured_ms": 180,
+        "measured_ms": 181.114,
+        "configured_boundary_ms": 1240,
+        "measured_boundary_ms": 1246.526
+      },
+      {
+        "frame": 10,
+        "pose": "T02",
+        "phase": "touch",
+        "route": "cycle/T02",
+        "configured_ms": 360,
+        "measured_ms": 360.426,
+        "configured_boundary_ms": 1420,
+        "measured_boundary_ms": 1427.641
+      },
+      {
+        "frame": 11,
+        "pose": "T03",
+        "phase": "grip",
+        "route": "cycle/T03",
+        "configured_ms": 360,
+        "measured_ms": 360.338,
+        "configured_boundary_ms": 1780,
+        "measured_boundary_ms": 1788.067
+      },
+      {
+        "frame": 12,
+        "pose": "B02",
+        "phase": "receive",
+        "route": "cycle/B02",
+        "configured_ms": 320,
+        "measured_ms": 321.155,
+        "configured_boundary_ms": 2140,
+        "measured_boundary_ms": 2148.405
+      },
+      {
+        "frame": 13,
+        "pose": "B04",
+        "phase": "lift",
+        "route": "cycle/B04",
+        "configured_ms": 240,
+        "measured_ms": 240.636,
+        "configured_boundary_ms": 2460,
+        "measured_boundary_ms": 2469.56
+      },
+      {
+        "frame": 14,
+        "pose": "B03",
+        "phase": "open",
+        "route": "cycle/B03",
+        "configured_ms": 280,
+        "measured_ms": 280.435,
+        "configured_boundary_ms": 2700,
+        "measured_boundary_ms": 2710.197
+      },
+      {
+        "frame": 15,
+        "pose": "P04",
+        "phase": "hold",
+        "route": "cycle/P04",
+        "configured_ms": 500,
+        "measured_ms": 500.189,
+        "configured_boundary_ms": 2980,
+        "measured_boundary_ms": 2990.631
+      },
+      {
+        "frame": 16,
+        "pose": "B06",
+        "phase": "read",
+        "route": "cycle/B06",
+        "configured_ms": 1600,
+        "measured_ms": 1600.222,
+        "configured_boundary_ms": 3480,
+        "measured_boundary_ms": 3490.82
+      },
+      {
+        "frame": 17,
+        "pose": "P04",
+        "phase": "hold",
+        "route": "cycle/P04",
+        "configured_ms": 400,
+        "measured_ms": 400.272,
+        "configured_boundary_ms": 5080,
+        "measured_boundary_ms": 5091.041
+      },
+      {
+        "frame": 18,
+        "pose": "B03",
+        "phase": "close",
+        "route": "cycle/B03",
+        "configured_ms": 240,
+        "measured_ms": 240.38,
+        "configured_boundary_ms": 5480,
+        "measured_boundary_ms": 5491.313
+      },
+      {
+        "frame": 19,
+        "pose": "B04",
+        "phase": "closed",
+        "route": "cycle/B04",
+        "configured_ms": 300,
+        "measured_ms": 300.351,
+        "configured_boundary_ms": 5720,
+        "measured_boundary_ms": 5731.693
+      },
+      {
+        "frame": 20,
+        "pose": "B02",
+        "phase": "lower",
+        "route": "cycle/B02",
+        "configured_ms": 320,
+        "measured_ms": 320.397,
+        "configured_boundary_ms": 6020,
+        "measured_boundary_ms": 6032.044
+      },
+      {
+        "frame": 21,
+        "pose": "T04",
+        "phase": "lower-hands",
+        "route": "cycle/T04",
+        "configured_ms": 360,
+        "measured_ms": 360.293,
+        "configured_boundary_ms": 6340,
+        "measured_boundary_ms": 6352.442
+      },
+      {
+        "frame": 22,
+        "pose": "T05",
+        "phase": "open-hand",
+        "route": "cycle/T05",
+        "configured_ms": 360,
+        "measured_ms": 360.563,
+        "configured_boundary_ms": 6700,
+        "measured_boundary_ms": 6712.734
+      },
+      {
+        "frame": 23,
+        "pose": "T06",
+        "phase": "last-touch",
+        "route": "cycle/T06",
+        "configured_ms": 240,
+        "measured_ms": 240.667,
+        "configured_boundary_ms": 7060,
+        "measured_boundary_ms": 7073.297
+      },
+      {
+        "frame": 24,
+        "pose": "D01",
+        "phase": "boundary-out",
+        "route": "cycle/D01",
+        "configured_ms": 100,
+        "measured_ms": 100.641,
+        "configured_boundary_ms": 7300,
+        "measured_boundary_ms": 7313.964
+      },
+      {
+        "frame": 25,
+        "pose": "D02",
+        "phase": "boundary-out",
+        "route": "cycle/D02",
+        "configured_ms": 100,
+        "measured_ms": 100.801,
+        "configured_boundary_ms": 7400,
+        "measured_boundary_ms": 7414.605
+      },
+      {
+        "frame": 26,
+        "pose": "D03",
+        "phase": "boundary-out",
+        "route": "cycle/D03",
+        "configured_ms": 100,
+        "measured_ms": 100.147,
+        "configured_boundary_ms": 7500,
+        "measured_boundary_ms": 7515.406
+      },
+      {
+        "frame": 27,
+        "pose": "D04",
+        "phase": "boundary-out",
+        "route": "cycle/D04",
+        "configured_ms": 100,
+        "measured_ms": 100.636,
+        "configured_boundary_ms": 7600,
+        "measured_boundary_ms": 7615.554
+      },
+      {
+        "frame": 28,
+        "pose": "D05",
+        "phase": "boundary-out",
+        "route": "cycle/D05",
+        "configured_ms": 120,
+        "measured_ms": 120.559,
+        "configured_boundary_ms": 7700,
+        "measured_boundary_ms": 7716.189
+      },
+      {
+        "frame": 29,
+        "pose": "B05",
+        "phase": "release",
+        "route": "cycle/B05",
+        "configured_ms": 120,
+        "measured_ms": 121.012,
+        "configured_boundary_ms": 7820,
+        "measured_boundary_ms": 7836.749
+      },
+      {
+        "frame": 30,
+        "pose": "M01",
+        "phase": "hand-return",
+        "route": "cycle/M01",
+        "configured_ms": 120,
+        "measured_ms": 121.041,
+        "configured_boundary_ms": 7940,
+        "measured_boundary_ms": 7957.761
+      },
+      {
+        "frame": 31,
+        "pose": "P00",
+        "phase": "idle-return",
+        "route": "cycle/P00",
+        "configured_ms": 300,
+        "measured_ms": 300.576,
+        "configured_boundary_ms": 8060,
+        "measured_boundary_ms": 8078.802
+      }
+    ],
+    "extra_controls": {
+      "file": "visual-fixed/cross-controls.json",
+      "sha256": "083ab184cfa54e3a6d2be2be2e9de133e7c6e78c51fb7e5e1e256f8622d6c92e"
+    },
+    "invalid_bundles": {
+      "missing": {
+        "reason": "Asset bytes or digest mismatch: full/E07",
+        "kept": "full/E07",
+        "cold_exit": 1,
+        "ready_events": 0
+      },
+      "corrupt": {
+        "reason": "Expected an 8-bit RGBA PNG stream",
+        "kept": "full/E07",
+        "cold_exit": 1,
+        "ready_events": 0
+      },
+      "digest": {
+        "reason": "Asset bytes or digest mismatch: full/E07",
+        "kept": "full/E07",
+        "cold_exit": 1,
+        "ready_events": 0
+      },
+      "eof": {
+        "reason": "eof",
+        "exit_code": 0,
+        "active_timers": 0,
+        "trace_timer_active": false,
+        "surviving_processes": 0,
+        "messages": 9,
+        "events": 3,
+        "trace_dropped": 0,
+        "journal_matches_stdout": true
+      }
+    }
   },
   "original_visual_review": {
-    "status": "not_run",
-    "new_observations": 0
+    "status": "passed",
+    "reviewer": "local Codex visual inspection",
+    "viewport_pt": [
+      186,
+      248
+    ],
+    "physical_backing_scale": 1,
+    "offscreen_scales": [
+      1,
+      2
+    ],
+    "backgrounds": [
+      "light",
+      "dark"
+    ],
+    "window_only_samples": 310,
+    "matched_cycle_segments": 32,
+    "actual_window_expression_selections": 16,
+    "static_native_png": 68,
+    "normal_timing_capture": false,
+    "window_index": {
+      "file": "window-review/matched-window-samples.json",
+      "sha256": "b48a47ba46ddca8b3a83d30588ebb10da9f06b9b9acaf6afe24977c3eb0d0f9d"
+    },
+    "observations": {
+      "首帧": "全身 E02 居中。头顶呆毛、右侧金星及吊牌、两侧发梢、披风下摆和两只金边短靴均完整。浅底可分开深发束，深底仍能沿紫色外缘追到发梢，未见白色矩形底或白边。",
+      "E01 / E06": "E01 睁眼，嘴角轻扬。E06 双眼闭成弧，张嘴笑，两种形态在小窗都容易辨认。",
+      "E02 / E07": "两张都闭口直视。E02 眼形较圆，E07 第二稿的上眼睑压低，嘴线稍平。1× 时这组最接近。",
+      "E03 / E08": "E03 睁圆眼并张成小圆口。E08 上眼睑下垂，嘴角向下，半身也能看出委屈。",
+      "E04 / E05": "E04 轻抿笑、双颊泛红，E05 嘴唇收拢，脸颊鼓起。深底 2× 能看清 E05 口边的小折线。",
+      "半身构图": "切到半身时，脸宽与星饰大小一致，头顶与眼线随固定裁窗居中下移约 36 pt。画面下缘齐在上身，返回全身 P00 后双靴重新落在首帧位置。",
+      "入掌": "书的金边先从窗底露出，经过双靴前方。U06 时书仍在手下，M02 把书托高一小步，T01 时书进入双手之间。书封边线可连续追踪，保留 R02 已接受的步幅。",
+      "阅读与回视": "B06 眼睑压低，视线落在摊开的书上，一只手抬起页角。P04 书仍托在胸前，目光先抬回正面，短停后合书。",
+      "收手与结束": "下行的书越过双靴、从窗底消失。B05 空手向外张，M01 双手往身侧收，末 P00 手臂放松、双靴落定。既有轻微靴底起伏可见，本轮未见新裁切或回闪。"
+    }
   },
   "final_clean_head_checks": {
-    "status": "pending_macos",
-    "tested_head": null,
-    "clean_commit": null,
-    "contracts": null,
-    "synthetic": null,
-    "art-preview": null,
-    "native-workshop": null
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/99",
+    "summary_location": "final-checks/u-aetheria-checks-*/summary.json",
+    "required_suites": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "binding": "The post-commit PR receipt carries the final tested head, tree, exit codes and summary SHA-256."
   },
   "new_full_residency_seconds": null,
   "github_actions_enabled_by_this_work": false,
@@ -135,5 +926,39 @@
     "layered_art",
     "modeling",
     "release"
-  ]
+  ],
+  "evidence_directory": "qiguang-native-pr99-local",
+  "macos_environment": {
+    "os": "macOS 26.5.1 (25F80)",
+    "arch": "arm64",
+    "xcode": "26.6 (17F113)",
+    "clang": "21.0.0",
+    "python": "3.12.13",
+    "node": "26.3.0"
+  },
+  "evidence_index": {
+    "file": "evidence-index.json",
+    "sha256": "15be43a48434bbfaf029086fb3d1564b482c03efa3b15d6c1d0be453292d3fd9"
+  },
+  "macos_source_commit": "beccc8859126b58089efa8a97a4c5c0813798f00",
+  "idle_control_refresh": {
+    "change": "refresh status and selection only for a nonempty player trace",
+    "before": {
+      "file": "visual/idle-before/result.json",
+      "sha256": "f3b538a5439137f7966ac21fa0e3f9e6e4112e7060f28f0770cded9baaab4cbb"
+    },
+    "after": {
+      "file": "visual-fixed/idle-after/result.json",
+      "sha256": "42248d8408ed5ad5736567604b769b5df2ece22dc9da23555cc62e6be144833e"
+    },
+    "capture_frames_before_after": [
+      87,
+      11
+    ],
+    "seconds_before_after": [
+      2.001,
+      2.004
+    ],
+    "scope": "window capture delivery during a static interval, not display refresh rate"
+  }
 }

@@ -1,8 +1,8 @@
 # ART-W06：栖光 C03 原生样本制作说明
 
-**日期：** 2026-11-27 · **跟踪：** [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97) · **阶段：** 原生样本实现与本机验收交接。
+**日期：** 2026-11-27 · **跟踪：** [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97) · **阶段：** 原生样本已完成本机验收。
 
-**当前状态：** 素材准备器、独立 AppKit 入口和专项驱动已实现；本次环境为 Linux，macOS 编译、合成运行与原画目视留待本机执行。[执行记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)按证据更新，不从既有网页结论推导原生通过。
+**当前状态：** 43 路原件、双形态八表情及 R02 完整轮均已在 macOS 独立 AppKit 窗口验收。修复了静止时重复刷新控件的问题。实窗观察、各段实测和退出结果见[执行记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。
 
 ## 1. 目标与制作基线
 

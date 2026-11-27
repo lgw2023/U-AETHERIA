@@ -120,4 +120,4 @@ R02 最终四组和干净提交依据为 [PR #93](https://github.com/lgw2023/U-A
 
 ### ART-W06 原生样本的独立执行
 
-[#97](https://github.com/lgw2023/U-AETHERIA/issues/97)已交付共用Player/View的独立原生样本，Mac编译/合成/原件运行/人工目视尚待本机执行，状态归[专门记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。本轮按02/03/04/05/07/08/09/11/12/13/14核对原生边缘与构图、双形态表情、完整轮、改选/Stop/隐藏/减少动态、包失败保留及输入闭包；具体范围见[brief](qiguang-native-sample-production-brief.md)。1×/2×离屏PNG只表示共用视图密度，实际窗口backing scale与物理平台另记；自动捕获成功不自动完成原画审阅。这里没有Core Binding、Live2D或新常驻通过结论。
+[#97](https://github.com/lgw2023/U-AETHERIA/issues/97)已交付共用Player/View的独立原生样本，已在 macOS 26.5.1 完成编译、合成与原件运行，并目视 1× 实窗及浅深底两档离屏图，逐项结果见[专门记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。本轮按02/03/04/05/07/08/09/11/12/13/14核对原生边缘与构图、双形态表情、完整轮、改选/Stop/隐藏/减少动态、包失败保留及输入闭包；具体范围见[brief](qiguang-native-sample-production-brief.md)。1×/2×离屏PNG只表示共用视图密度，实际窗口backing scale与物理平台另记；自动捕获成功不自动完成原画审阅。这里没有Core Binding、Live2D或新常驻通过结论。
