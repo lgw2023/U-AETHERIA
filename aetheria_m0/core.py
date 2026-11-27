@@ -448,13 +448,19 @@ class Core:
     def domain_command(self, method, request):
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
-            return identity.owner()
+            return {**identity.owner(), "profile_receipts": 1}
         if method == "character_list":
             after = request.get("after")
             if after is not None and not valid_id(after):
                 raise Rejected("invalid_request")
             return identity.list(after)
+        if method in ("character_create_receipted", "character_edit_receipted"):
+            if "request_key" not in request or not valid_id(request.get("owner_id")):
+                raise Rejected("invalid_request")
+            method = method.removesuffix("_receipted")
         if method == "character_create":
+            if "request_key" in request:
+                return identity.write_profile(method, request)
             return identity.create(request.get("profile"))
         character = request.get("character_id")
         if not valid_id(character):
@@ -464,7 +470,10 @@ class Core:
         if method == "character_copy":
             return identity.copy(character, request.get("display_name"))
         if method == "character_edit":
-            result = identity.edit(character, request.get("profile"), request.get("expected_version"))
+            if "request_key" in request:
+                result = identity.write_profile(method, request)
+            else:
+                result = identity.edit(character, request.get("profile"), request.get("expected_version"))
         elif method in ("character_archive", "character_restore"):
             state = "archived" if method == "character_archive" else "active"
             result = identity.set_state(character, state, request.get("expected_version"), self.store.withdraw_queued)

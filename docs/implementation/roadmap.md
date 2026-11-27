@@ -117,3 +117,7 @@ PR #34 已合并单次屏幕理解的设计基线。技术验证已结束，分�
 ### M2.4 Avatar / Perception Presentation Integration（候选）
 
 在 M2.3 屏幕理解与 M2.2 L1 的权限、scope 和数据生命周期稳定后，再评审如何把获准的 Observation 摘要映射到角色表现意图。不得直接把截图、窗口标题或未经授权的推断交给 Avatar；角色动作/表情与 Core 语义状态、用户偏好和当前 turn generation 仍需独立仲裁。
+
+### AVA-A10 原生角色创建与基本资料编辑
+
+本机快捷聊天现已接入 ID-001 的角色创建、三字段编辑、资料版本竞争与请求恢复。后续阶段继续跟踪 Persona 编辑与成长建议、角色生命周期管理、外观选择和 Provider 配置。[本机交付与复现](../quality/avatar-a10-character-editor-acceptance.md)

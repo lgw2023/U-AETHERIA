@@ -60,3 +60,7 @@ Draft、Active、Archived、Restoring、Conflict、Unavailable。归档不是删
 ## 领域深化
 
 Actor 与 subject_actor_id 的语义、角色生命周期、复制和归档边界见 [Identity & Actor Domain Model](../../backend/identity-and-actor-model.md)。
+
+## macOS 本机已实现切片
+
+AVA-A10 在快捷聊天接通空状态建角和三项资料编辑。角色身份、Actor 和空白 Persona v1 由 Core 初始化，名称可以相同。原生编辑固定角色 ID 和打开时的资料版本，另一个客户端保存后由用户核对草稿和新版本。创建及编辑都有 Owner 作用域的持久回执。iPhone 和公共 HTTP 接口仍按第 5 节的契约范围跟踪。[本机验收](../../quality/avatar-a10-character-editor-acceptance.md)

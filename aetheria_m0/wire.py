@@ -7,6 +7,7 @@ FRAME = 128 * 1024
 IO_TIMEOUT = 2
 DOMAIN_COMMANDS = frozenset({
     "owner", "character_create", "character_get", "character_list", "character_edit",
+    "character_create_receipted", "character_edit_receipted",
     "character_copy", "character_archive", "character_restore", "conversation_create",
     "conversation_list", "conversation_status", "conversation_resume", "conversation_archive", "conversation_history",
 })
@@ -111,7 +112,7 @@ class Peer:
         await asyncio.gather(self.reader, return_exceptions=True)
 
 
-PUBLIC_ERRORS = {"live_budget_exhausted", "live_unavailable", "scoped_conversation_required", "invalid_request", "id_conflict", "queue_full", "context_invalidated", "no_committed_source", "unavailable", "stopping", "not_found",
+PUBLIC_ERRORS = {"stale_owner", "live_budget_exhausted", "live_unavailable", "scoped_conversation_required", "invalid_request", "id_conflict", "queue_full", "context_invalidated", "no_committed_source", "unavailable", "stopping", "not_found",
                  "unsupported_version", "stale_presentation", "scope_inactive", "archived", "version_conflict", "invalid_cursor", "evidence_unavailable",
                  "subject_unresolved", "proposal_unverified", "review_closed", "sensitive", "memory_conflict",
                  "field_read_only", "field_locked", "automatic_unavailable", "expired"}
