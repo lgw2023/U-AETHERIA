@@ -1,0 +1,1577 @@
+{
+  "schema_version": 1,
+  "stage": "ART-W04 WP03 closed-book key pose R01",
+  "date": "2026-11-27",
+  "issue": 114,
+  "status": "accepted_local_static_pose",
+  "base_commit": "eae9efb5b8f3adfd0dd43bcd0ec1bc3f9caf818c",
+  "base_tree": "d0167d8ce0148275ab63334847682cd1c8b80a00",
+  "accepted_predecessor": {
+    "issue": 111,
+    "pull_request": 112,
+    "tested_head": "e5577bedd818b5f3e3dc8a658d084bec1758a3a7",
+    "merge_commit": "eae9efb5b8f3adfd0dd43bcd0ec1bc3f9caf818c",
+    "state": "completed",
+    "static_browser_pairs": 34,
+    "return_comparisons_equal": 8,
+    "four_local_suites": "accepted on predecessor; not counted as WP03 tests"
+  },
+  "sources": [
+    {
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "label": "W01 / WORK / EMPTY HANDS",
+      "role": "accepted_work_outfit_neutral"
+    },
+    {
+      "id": "WP01",
+      "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "label": "WP01 / HOLD / FORWARD GAZE",
+      "role": "accepted_work_outfit_book_hold"
+    },
+    {
+      "id": "WP03",
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "label": "WP03 / CLOSED BOOK / WAIST HEIGHT",
+      "role": "new_work_outfit_closed_book_candidate",
+      "inputStatus": "generated_original_verified"
+    }
+  ],
+  "generation": {
+    "schema_version": 1,
+    "stage": "ART-W04 WP03 closed-book key pose R01",
+    "date": "2026-11-27",
+    "source_base_commit": "eae9efb5b8f3adfd0dd43bcd0ec1bc3f9caf818c",
+    "issue": 114,
+    "mode": "built-in imagegen edit",
+    "input": {
+      "role": "sole edit target",
+      "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7"
+    },
+    "comparison_only": {
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "sent_to_imagegen": false
+    },
+    "calls": 1,
+    "candidates": 1,
+    "selected_candidate": 1,
+    "transparent_background_requested": true,
+    "output": {
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "original_name": "exec-10c92c74-d684-4157-9a23-c91235aac1f8.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "full_decode": true,
+      "raw_byte_copy": true
+    },
+    "prompt": "Use case: identity-preserve, precise-object-edit.\nAsset: U-AETHERIA Qiguang C03 work outfit, WP03 CLOSED-BOOK HOLD key pose. Edit the single attached WP01 artwork, which is the ONLY image input and the identity/linework/color reference.\n\nReturn ONE complete full-body character on actual transparent background, in the SAME 1086 x 1448 portrait canvas and framing as the input. Keep the same chibi girl, the same scale, head position, face proportions, neutral forward-facing E02 eyes and small closed mouth, indigo bob and ahoge, viewer-right gold star and dangling tag, white short sleeves with navy/gold cuffs, navy waistcoat and buttons, star pendant, brown belt, blue shorts, viewer-left thigh strap, wristbands and boots. Keep the complete hair tips and boots inside the existing margins, with the same standing stance and foot baseline.\n\nChange ONLY the arms/hands and the book as needed to show this next key pose:\nShe has finished closing the SAME small navy hardback and holds it upright in front of her waist, below the star pendant. Two covers have met around one compact ivory page block. Its plain navy front cover faces the viewer at a very slight three-quarter angle; its gold spine is on the VIEWER-LEFT edge, its existing thin gold cover border remains. A narrow ivory strip of the closed page block can be visible along the top/outer edge. It should clearly read as one closed book, not a partly opened V or two books. Preserve the physical size of the existing book: a closed cover is approximately one half of the former spread, with comparable page height and thickness; do not turn it into a large tablet or oversized folio. No new cover emblem, title, clasps or decorations.\n\nThe VIEWER-LEFT hand now wraps gently around the book's left gold spine edge: thumb/fingers visibly touch and partly occlude the edge, a natural secure side grip. The VIEWER-RIGHT hand continues supporting the bottom edge, palm underneath and a few fingertips gently curling over the lower front/right corner. Both hands belong clearly to their original arms. Elbows are relaxed; the bare forearms connect continuously to the short sleeves and wristbands. Show legible hand/book contact and honest occlusion; do not fuse fingers into the cover or let the book float. Small natural hand repositioning is allowed to close and center the book.\n\nStyle: preserve the input's polished soft-shaded anime chibi painting, precise dark contours and restrained gold highlights. Preserve neutral E02 expression exactly, forward gaze and upright head. No cape, no long sleeves, no expression change, no pose tilt, no ground shadow, no scenery, no text, no panel, no checkerboard, no second character. Keep all existing transparent margins and actual alpha. This is a single static CLOSED-BOOK key pose; do not draw motion lines or intermediate ghosts.",
+    "postprocess": "Byte-for-byte copy only for raw PNG; resizing, compositing and labeled cropping limited to review derivatives.",
+    "acceptance": "Offline candidate review; actual macOS browser and final clean-head four-group gates remain pending."
+  },
+  "measurements": {
+    "kind": "work-book-close-input-review",
+    "schema_version": 1,
+    "mutation": false,
+    "bboxConvention": "left/top inclusive, right/bottom exclusive; source pixels",
+    "feetRegions": {
+      "left": [
+        350,
+        1220,
+        552,
+        1360
+      ],
+      "right": [
+        552,
+        1220,
+        750,
+        1360
+      ]
+    },
+    "detailCrops": {
+      "brows-eyes": [
+        300,
+        460,
+        805,
+        800
+      ],
+      "hands-sleeves-book": [
+        250,
+        780,
+        850,
+        1160
+      ]
+    },
+    "sources": [
+      {
+        "id": "W01",
+        "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+        "role": "accepted_work_outfit_neutral",
+        "bytes": 1029511,
+        "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "pngIHDR": {
+          "bitDepth": 8,
+          "colorType": 6,
+          "compression": 0,
+          "filter": 0,
+          "interlace": 0
+        },
+        "fullDecode": true,
+        "alphaExtrema": [
+          0,
+          255
+        ],
+        "alphaBBox": {
+          "1": [
+            58,
+            21,
+            1048,
+            1392
+          ],
+          "16": [
+            141,
+            78,
+            946,
+            1324
+          ],
+          "128": [
+            142,
+            79,
+            945,
+            1323
+          ]
+        },
+        "feetAlpha128": {
+          "left": [
+            431,
+            1220,
+            541,
+            1323
+          ],
+          "right": [
+            563,
+            1220,
+            673,
+            1323
+          ]
+        },
+        "rgbaSha256": "0eb9ed5c70dab75b735dc090ed18064d4f438d89eeb7c7f3a512523d3ec2f2f4",
+        "sourceBytesUnchangedAfterDecode": true,
+        "alpha128BBoxDeltaVsW01": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "alpha128BBoxDeltaVsWP01": [
+          0,
+          1,
+          0,
+          -1
+        ],
+        "feetAlpha128DeltaVsWP01": {
+          "left": [
+            0,
+            0,
+            -1,
+            -1
+          ],
+          "right": [
+            -1,
+            0,
+            -1,
+            -1
+          ]
+        }
+      },
+      {
+        "id": "WP01",
+        "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+        "role": "accepted_work_outfit_book_hold",
+        "bytes": 1049694,
+        "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "pngIHDR": {
+          "bitDepth": 8,
+          "colorType": 6,
+          "compression": 0,
+          "filter": 0,
+          "interlace": 0
+        },
+        "fullDecode": true,
+        "alphaExtrema": [
+          0,
+          255
+        ],
+        "alphaBBox": {
+          "1": [
+            0,
+            22,
+            1044,
+            1424
+          ],
+          "16": [
+            141,
+            78,
+            946,
+            1325
+          ],
+          "128": [
+            142,
+            78,
+            945,
+            1324
+          ]
+        },
+        "feetAlpha128": {
+          "left": [
+            431,
+            1220,
+            542,
+            1324
+          ],
+          "right": [
+            564,
+            1220,
+            674,
+            1324
+          ]
+        },
+        "rgbaSha256": "b2317b5d2934d8253cc5394c5cfbdfd6843e33f3f5766ea13bd14e6562a13ac0",
+        "sourceBytesUnchangedAfterDecode": true,
+        "alpha128BBoxDeltaVsW01": [
+          0,
+          -1,
+          0,
+          1
+        ],
+        "alpha128BBoxDeltaVsWP01": [
+          0,
+          0,
+          0,
+          0
+        ],
+        "feetAlpha128DeltaVsWP01": {
+          "left": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "right": [
+            0,
+            0,
+            0,
+            0
+          ]
+        }
+      },
+      {
+        "id": "WP03",
+        "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+        "role": "new_work_outfit_closed_book_candidate",
+        "bytes": 1022614,
+        "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "pngIHDR": {
+          "bitDepth": 8,
+          "colorType": 6,
+          "compression": 0,
+          "filter": 0,
+          "interlace": 0
+        },
+        "fullDecode": true,
+        "alphaExtrema": [
+          0,
+          255
+        ],
+        "alphaBBox": {
+          "1": [
+            96,
+            71,
+            1066,
+            1335
+          ],
+          "16": [
+            140,
+            76,
+            947,
+            1327
+          ],
+          "128": [
+            141,
+            77,
+            946,
+            1326
+          ]
+        },
+        "feetAlpha128": {
+          "left": [
+            430,
+            1220,
+            543,
+            1326
+          ],
+          "right": [
+            562,
+            1220,
+            675,
+            1326
+          ]
+        },
+        "rgbaSha256": "7cf1c940e972edcb244220846f40eaf4f48a9aa7179b5a304bcd09d0d2746e5e",
+        "sourceBytesUnchangedAfterDecode": true,
+        "alpha128BBoxDeltaVsW01": [
+          -1,
+          -2,
+          1,
+          3
+        ],
+        "alpha128BBoxDeltaVsWP01": [
+          -1,
+          -1,
+          1,
+          2
+        ],
+        "feetAlpha128DeltaVsWP01": {
+          "left": [
+            -1,
+            0,
+            1,
+            2
+          ],
+          "right": [
+            -2,
+            0,
+            1,
+            2
+          ]
+        }
+      }
+    ],
+    "wp01ToWp03RegionDifferences": {
+      "purpose": "descriptive change measurements, not a zero-change acceptance gate",
+      "comparison": "all four RGBA channels, including transparent pixels",
+      "regions": {
+        "fullCanvas": {
+          "sourceRectXYXY": [
+            0,
+            0,
+            1086,
+            1448
+          ],
+          "totalPixels": 1572528,
+          "differentPixels": 574785,
+          "equalPixels": 997743,
+          "differentPixelBBox": [
+            0,
+            22,
+            1066,
+            1424
+          ],
+          "maximumChannelDifference": 255
+        },
+        "browsEyes": {
+          "sourceRectXYXY": [
+            300,
+            460,
+            805,
+            800
+          ],
+          "totalPixels": 171700,
+          "differentPixels": 170970,
+          "equalPixels": 730,
+          "differentPixelBBox": [
+            300,
+            460,
+            805,
+            800
+          ],
+          "maximumChannelDifference": 143
+        },
+        "handsSleevesBook": {
+          "sourceRectXYXY": [
+            250,
+            780,
+            850,
+            1160
+          ],
+          "totalPixels": 228000,
+          "differentPixels": 134561,
+          "equalPixels": 93439,
+          "differentPixelBBox": [
+            250,
+            780,
+            850,
+            1160
+          ],
+          "maximumChannelDifference": 255
+        },
+        "upperHead": {
+          "sourceRectXYXY": [
+            0,
+            0,
+            1086,
+            460
+          ],
+          "totalPixels": 499560,
+          "differentPixels": 155234,
+          "equalPixels": 344326,
+          "differentPixelBBox": [
+            0,
+            22,
+            1066,
+            460
+          ],
+          "maximumChannelDifference": 255
+        },
+        "lowerBody": {
+          "sourceRectXYXY": [
+            250,
+            1160,
+            850,
+            1360
+          ],
+          "totalPixels": 120000,
+          "differentPixels": 37513,
+          "equalPixels": 82487,
+          "differentPixelBBox": [
+            355,
+            1160,
+            811,
+            1359
+          ],
+          "maximumChannelDifference": 255
+        }
+      }
+    },
+    "status": "passed"
+  },
+  "offline_review": {
+    "board_count": 15,
+    "source_images_viewed": 3,
+    "independent_review": {
+      "kind": "qiguang-work-book-close-independent-offline-art-review",
+      "date": "2026-11-27",
+      "reviewer": "work_close_art_review",
+      "issue": 114,
+      "scope": "Three full source images plus 15 offline proof boards viewed with image viewer; no browser playback, native or device acceptance.",
+      "source_inputs": [
+        {
+          "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb"
+        },
+        {
+          "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+          "bytes": 1049694,
+          "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7"
+        },
+        {
+          "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "bytes": 1022614,
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c"
+        }
+      ],
+      "viewed_offline_boards": [
+        {
+          "file": "offline-proof/1x-light.png",
+          "bytes": 168878,
+          "sha256": "a0116fa400c5cfc6fdedacc9881d75eb99bf9660bcc5c17034072c6cb23c3d55",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/1x-dark.png",
+          "bytes": 166979,
+          "sha256": "d9694d2cc69c26babd34d61df143d9bfc8a71f205fe0eaff41e4b86d64e2b6a0",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/1x-gray.png",
+          "bytes": 167768,
+          "sha256": "ebfaf3799f6a3c71705b8050ff9fb9c1ce0eedc0ba1f29070ef8a2d6f8cd0489",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/1x-checker.png",
+          "bytes": 171535,
+          "sha256": "d073a6e0d525c1fd6bdaf329783431367e7d52c393be07af7230a51ed020ee7e",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/1x-light-guides.png",
+          "bytes": 170637,
+          "sha256": "db23954bf24fe2c2c1c9bc5e96c50f43d282b46522b71d0058efbfa14b46e3d1",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/2x-light.png",
+          "bytes": 551409,
+          "sha256": "96091838532bf391001ef202bb4cf44509c635ad2bf7a4b46b7775dd60815aa7",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/2x-dark.png",
+          "bytes": 544373,
+          "sha256": "ac7b82f90bd83dfeef893cf256b473d87f900c2f8ae9d40d4f6a76936a5fdf7a",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/2x-gray.png",
+          "bytes": 548594,
+          "sha256": "a72750ed39d8ffd4ee0063d4b2b6fdc29c5b0d78a9a3db3740ff594b041962b8",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/2x-checker.png",
+          "bytes": 559709,
+          "sha256": "f97caa18982ed8f5b62ad5b31bfe52e17fca4e6ca73b868f848b71ddde5710e4",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/2x-light-guides.png",
+          "bytes": 554731,
+          "sha256": "c27b26c3e043d6ccb5e3d89bf02894c298a74c001a56c0bb39907b59a4c283da",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/source-comparison-3x1.png",
+          "bytes": 3940137,
+          "sha256": "36193df69b271450741e72e8dea81e5103adbd8ed6d94796670b0d2eb6f66430",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/detail-brows-eyes-light.png",
+          "bytes": 1057597,
+          "sha256": "285e2809617d7da9d4f11bbf5380d32bea0432f38082ffeb545157b1585a8507",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/detail-brows-eyes-dark.png",
+          "bytes": 1066747,
+          "sha256": "9327e598760b7de4cd7693e3d29b98dae7d003a10d26e2627de3734f4038c785",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/detail-hands-sleeves-book-light.png",
+          "bytes": 989765,
+          "sha256": "18b5e9dac689509dd91571138a227c57faad5d02b3e81c9f30769a5ea414a855",
+          "viewed": true
+        },
+        {
+          "file": "offline-proof/detail-hands-sleeves-book-dark.png",
+          "bytes": 981279,
+          "sha256": "238be8edd1db165cc6d4e61e45a1d3327e6c2ee7e244a4d60db40e0ee57d4cf3",
+          "viewed": true
+        }
+      ],
+      "viewed_board_count": 15,
+      "browser_capture_count": 0,
+      "runtime_playback_count": 0,
+      "observations": [
+        {
+          "topic": "identity_and_expression",
+          "result": "W01/WP01/WP03 read as the same Qiguang. Indigo bob, ahoge, viewer-right gold star/tag, viewer-left thigh strap, short sleeves and navy waistcoat remain legible. WP03 retains forward-looking open eyes and a small closed neutral mouth; no change to a different expression is apparent in the source crops."
+        },
+        {
+          "topic": "closed_book",
+          "result": "WP03 clearly shows one closed hardback at the waist, with one dark-blue front cover, gold border/spine on viewer-left and a narrow ivory page block along the top. The open V and spread pages in WP01 are replaced by a narrower, more upright book. No duplicate book, floating page or new emblem is visible."
+        },
+        {
+          "topic": "left_hand_contact",
+          "result": "Viewer-left fingers cross in front of the gold spine and part of the front cover edge, with the spine occluded by the grip. Fingers and wrist remain separated from the cover by outline/shading; the visible grip reads as contact."
+        },
+        {
+          "topic": "right_hand_support",
+          "result": "Viewer-right palm meets the lower edge and fingertips extend across the lower front. The lower cover corner is partly hidden by the hand, so support remains readable at large detail size."
+        },
+        {
+          "topic": "sleeve_arm_wrist",
+          "result": "Short white sleeves, navy/gold cuff edges, bare forearms and dark wristbands connect continuously. Both elbows bend inward for the closed book. No visible arm discontinuity or extra hand was found."
+        },
+        {
+          "topic": "small_offline_size",
+          "result": "At the nominal 186x248 offline cells the open spread in WP01 and upright closed cover in WP03 are immediately distinguishable. The left-side grip and right lower support read as two separate hands. Fine finger anatomy is clearer in the 372x496 cells and source crops."
+        },
+        {
+          "topic": "backgrounds",
+          "result": "All four offline backgrounds retain full hair, star/tag and boots. Dark hair tips and navy boot edges have lower contrast on the dark background, but contours remain continuous. No obvious background slab, checkerboard baked into the source, or distracting halo was visible in the viewed boards."
+        },
+        {
+          "topic": "anchors_visual_only",
+          "result": "Full source and guide boards show a consistent forward stance, complete boots and similar head placement. The fine measured head/foot offsets are recorded separately; this review did not perform same-stage switching."
+        }
+      ],
+      "measurement_source": {
+        "file": "INPUT-REVIEW.json",
+        "bytes": 7283,
+        "sha256": "fd69dafc574cc83a7e6692dde2254fc64be73efa881c3bbaebb7d2b95e896f0a",
+        "producer": "measure-inputs.py executed by engineering agent",
+        "measurements_independently_recomputed": false
+      },
+      "reported_measurements": {
+        "alpha_threshold": 128,
+        "bbox_convention": "left/top inclusive, right/bottom exclusive",
+        "WP01_bbox": [
+          142,
+          78,
+          945,
+          1324
+        ],
+        "WP03_bbox": [
+          141,
+          77,
+          946,
+          1326
+        ],
+        "head_top_delta_vs_WP01_source_px": -1,
+        "left_boot_bottom_delta_vs_WP01_source_px": 2,
+        "right_boot_bottom_delta_vs_WP01_source_px": 2,
+        "boot_bottom_delta_vs_W01_source_px": 3
+      },
+      "findings": {
+        "blocking_static_delivery_items": [],
+        "accepted_for_next_step": "Candidate is ready for local static/same-stage review; this is an independent offline visual assessment, not final original-art acceptance.",
+        "follow_up": [
+          "Local single-page comparison should confirm the small head/boot differences remain unobtrusive at both stage sizes.",
+          "Future WP01-to-WP03 motion needs intermediate poses for the cover closing, hand regrip and book pitch changing; the current static pair does not establish continuous closing animation."
+        ]
+      },
+      "mutated_original_images": false
+    },
+    "root_review_board_count": 5,
+    "browser_captures": 0
+  },
+  "proof": {
+    "kind": "offline-work-book-close-proof",
+    "schema_version": 1,
+    "browserCapture": false,
+    "canvas": [
+      1086,
+      1448
+    ],
+    "sampling": "full canvas, Lanczos3; no trimming or alignment",
+    "detailCrops": [
+      {
+        "id": "brows-eyes",
+        "sourceCropXYXY": [
+          300,
+          460,
+          805,
+          800
+        ]
+      },
+      {
+        "id": "hands-sleeves-book",
+        "sourceCropXYXY": [
+          250,
+          780,
+          850,
+          1160
+        ]
+      }
+    ],
+    "detailSampling": "source-pixel crop, no resize",
+    "sharp": {
+      "aom": "3.15.1",
+      "archive": "3.8.9",
+      "cairo": "1.18.6",
+      "cgif": "0.5.4",
+      "exif": "0.6.26",
+      "expat": "2.8.5",
+      "ffi": "3.8.0",
+      "fontconfig": "2.18.3",
+      "freetype": "2.14.3",
+      "fribidi": "1.0.17",
+      "glib": "2.90.0",
+      "harfbuzz": "14.5.0",
+      "heif": "1.23.5",
+      "highway": "1.4.0",
+      "imagequant": "2.4.1",
+      "lcms": "2.19.1",
+      "mozjpeg": "0826579",
+      "pango": "1.58.2",
+      "pixman": "0.46.4",
+      "png": "1.6.58",
+      "proxy-libintl": "0.5",
+      "rsvg": "2.63.2",
+      "tiff": "4.7.2",
+      "uhdr": "2.0.2",
+      "vips": "8.18.7",
+      "webp": "1.6.0",
+      "xml2": "2.15.4",
+      "zlib-ng": "2.3.3",
+      "sharp": "0.35.5"
+    },
+    "inputs": [
+      {
+        "id": "W01",
+        "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+        "bytes": 1029511,
+        "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "width": 1086,
+        "height": 1448,
+        "role": "accepted_work_outfit_neutral"
+      },
+      {
+        "id": "WP01",
+        "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+        "bytes": 1049694,
+        "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+        "width": 1086,
+        "height": 1448,
+        "role": "accepted_work_outfit_book_hold"
+      },
+      {
+        "id": "WP03",
+        "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+        "bytes": 1022614,
+        "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+        "width": 1086,
+        "height": 1448,
+        "role": "new_work_outfit_closed_book_candidate"
+      }
+    ],
+    "outputs": [
+      {
+        "file": "source-comparison-3x1.png",
+        "bytes": 3940137,
+        "sha256": "36193df69b271450741e72e8dea81e5103adbd8ed6d94796670b0d2eb6f66430",
+        "width": 3258,
+        "height": 1448,
+        "kind": "exact-source-sheet",
+        "cell": [
+          1086,
+          1448
+        ],
+        "ids": [
+          "W01",
+          "WP01",
+          "WP03"
+        ],
+        "rgbaIdentity": true,
+        "viewerInput": false
+      },
+      {
+        "file": "1x-light.png",
+        "bytes": 168878,
+        "sha256": "a0116fa400c5cfc6fdedacc9881d75eb99bf9660bcc5c17034072c6cb23c3d55",
+        "width": 646,
+        "height": 368,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP01",
+            "x": 230,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP03",
+            "x": 440,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-light-guides.png",
+        "bytes": 170637,
+        "sha256": "db23954bf24fe2c2c1c9bc5e96c50f43d282b46522b71d0058efbfa14b46e3d1",
+        "width": 646,
+        "height": 368,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": true,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP01",
+            "x": 230,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP03",
+            "x": 440,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-dark.png",
+        "bytes": 166979,
+        "sha256": "d9694d2cc69c26babd34d61df143d9bfc8a71f205fe0eaff41e4b86d64e2b6a0",
+        "width": 646,
+        "height": 368,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "dark",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP01",
+            "x": 230,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP03",
+            "x": 440,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-gray.png",
+        "bytes": 167768,
+        "sha256": "ebfaf3799f6a3c71705b8050ff9fb9c1ce0eedc0ba1f29070ef8a2d6f8cd0489",
+        "width": 646,
+        "height": 368,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "gray",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP01",
+            "x": 230,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP03",
+            "x": 440,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-checker.png",
+        "bytes": 171535,
+        "sha256": "d073a6e0d525c1fd6bdaf329783431367e7d52c393be07af7230a51ed020ee7e",
+        "width": 646,
+        "height": 368,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "checker",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP01",
+            "x": 230,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "WP03",
+            "x": 440,
+            "y": 84,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "2x-light.png",
+        "bytes": 551409,
+        "sha256": "96091838532bf391001ef202bb4cf44509c635ad2bf7a4b46b7775dd60815aa7",
+        "width": 1204,
+        "height": 616,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP01",
+            "x": 416,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP03",
+            "x": 812,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-light-guides.png",
+        "bytes": 554731,
+        "sha256": "c27b26c3e043d6ccb5e3d89bf02894c298a74c001a56c0bb39907b59a4c283da",
+        "width": 1204,
+        "height": 616,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": true,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP01",
+            "x": 416,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP03",
+            "x": 812,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-dark.png",
+        "bytes": 544373,
+        "sha256": "ac7b82f90bd83dfeef893cf256b473d87f900c2f8ae9d40d4f6a76936a5fdf7a",
+        "width": 1204,
+        "height": 616,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "dark",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP01",
+            "x": 416,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP03",
+            "x": 812,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-gray.png",
+        "bytes": 548594,
+        "sha256": "a72750ed39d8ffd4ee0063d4b2b6fdc29c5b0d78a9a3db3740ff594b041962b8",
+        "width": 1204,
+        "height": 616,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "gray",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP01",
+            "x": 416,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP03",
+            "x": 812,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-checker.png",
+        "bytes": 559709,
+        "sha256": "f97caa18982ed8f5b62ad5b31bfe52e17fca4e6ca73b868f848b71ddde5710e4",
+        "width": 1204,
+        "height": 616,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "checker",
+        "guides": false,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP01",
+            "x": 416,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "WP03",
+            "x": 812,
+            "y": 84,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "detail-brows-eyes-light.png",
+        "bytes": 1057597,
+        "sha256": "285e2809617d7da9d4f11bbf5380d32bea0432f38082ffeb545157b1585a8507",
+        "width": 1603,
+        "height": 460,
+        "kind": "detail-board",
+        "background": "light",
+        "sourceCropXYXY": [
+          300,
+          460,
+          805,
+          800
+        ],
+        "sourcePixelScale": 1,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 505,
+            "height": 340
+          },
+          {
+            "id": "WP01",
+            "x": 549,
+            "y": 84,
+            "width": 505,
+            "height": 340
+          },
+          {
+            "id": "WP03",
+            "x": 1078,
+            "y": 84,
+            "width": 505,
+            "height": 340
+          }
+        ]
+      },
+      {
+        "file": "detail-brows-eyes-dark.png",
+        "bytes": 1066747,
+        "sha256": "9327e598760b7de4cd7693e3d29b98dae7d003a10d26e2627de3734f4038c785",
+        "width": 1603,
+        "height": 460,
+        "kind": "detail-board",
+        "background": "dark",
+        "sourceCropXYXY": [
+          300,
+          460,
+          805,
+          800
+        ],
+        "sourcePixelScale": 1,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 505,
+            "height": 340
+          },
+          {
+            "id": "WP01",
+            "x": 549,
+            "y": 84,
+            "width": 505,
+            "height": 340
+          },
+          {
+            "id": "WP03",
+            "x": 1078,
+            "y": 84,
+            "width": 505,
+            "height": 340
+          }
+        ]
+      },
+      {
+        "file": "detail-hands-sleeves-book-light.png",
+        "bytes": 989765,
+        "sha256": "18b5e9dac689509dd91571138a227c57faad5d02b3e81c9f30769a5ea414a855",
+        "width": 1888,
+        "height": 500,
+        "kind": "detail-board",
+        "background": "light",
+        "sourceCropXYXY": [
+          250,
+          780,
+          850,
+          1160
+        ],
+        "sourcePixelScale": 1,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 600,
+            "height": 380
+          },
+          {
+            "id": "WP01",
+            "x": 644,
+            "y": 84,
+            "width": 600,
+            "height": 380
+          },
+          {
+            "id": "WP03",
+            "x": 1268,
+            "y": 84,
+            "width": 600,
+            "height": 380
+          }
+        ]
+      },
+      {
+        "file": "detail-hands-sleeves-book-dark.png",
+        "bytes": 981279,
+        "sha256": "238be8edd1db165cc6d4e61e45a1d3327e6c2ee7e244a4d60db40e0ee57d4cf3",
+        "width": 1888,
+        "height": 500,
+        "kind": "detail-board",
+        "background": "dark",
+        "sourceCropXYXY": [
+          250,
+          780,
+          850,
+          1160
+        ],
+        "sourcePixelScale": 1,
+        "slots": [
+          {
+            "id": "W01",
+            "x": 20,
+            "y": 84,
+            "width": 600,
+            "height": 380
+          },
+          {
+            "id": "WP01",
+            "x": 644,
+            "y": 84,
+            "width": 600,
+            "height": 380
+          },
+          {
+            "id": "WP03",
+            "x": 1268,
+            "y": 84,
+            "width": 600,
+            "height": 380
+          }
+        ]
+      }
+    ]
+  },
+  "archive": {
+    "filename": "qiguang-work-book-close-c03-r01-2026-11-27.zip",
+    "bytes": 14516990,
+    "sha256": "9b0620550bab5ec6ae9b73cec4c86f8152175236503069120111b271bc1d53d2",
+    "crc": "passed",
+    "zip_files_including_manifest": 32,
+    "manifest_verified_files": 31,
+    "manifest": {
+      "bytes": 5296,
+      "sha256": "6a67af2f341657e52782a17f764954ee6e23b17ee6e18c548683f09ef1ffc855"
+    },
+    "package_verifier": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 31,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 15,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "mutation": false
+    },
+    "commands_exit_code": 0
+  },
+  "tool_files": [
+    {
+      "file": "tools/measure-inputs.py",
+      "bytes": 4721,
+      "sha256": "23d64080f189bc4def481f66c01fbf52998a5a75b38de6b0832fc6d3869574bc"
+    },
+    {
+      "file": "tools/build-offline-proof.cjs",
+      "bytes": 7118,
+      "sha256": "e13b19d8e31d6575a9788b3226007338d84294847f522d05c52c808708b378ea"
+    },
+    {
+      "file": "tools/verify-package.py",
+      "bytes": 4177,
+      "sha256": "5483d390543f514a6d90709a23e70879448822ae913eb9adfbff7fa49b982ac3"
+    }
+  ],
+  "tool_runs": {
+    "measure_inputs": 0,
+    "build_offline_proof": 0,
+    "verify_art_only": 0,
+    "verify_complete_package": 0,
+    "attempts_each": 1,
+    "raw_images_mutated": false
+  },
+  "local_web": {
+    "status": "passed",
+    "actual_pairs": 34,
+    "plan": {
+      "wp03_static": 10,
+      "wp01_roundtrips": 12,
+      "w01_roundtrips": 12,
+      "total_pairs": 34,
+      "return_pixel_comparisons": 8
+    },
+    "stage_css_pixels": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "life_cycle": [
+      "single import",
+      "bad image retains source and stage",
+      "reduced motion",
+      "actual reload",
+      "close cleanup"
+    ],
+    "capture_commit": "6d1dca314234161401b0716f75f7c7bf1e82e3bf",
+    "capture_tree": "7fd4907fb7b703bba8fbead2071f9acaa2317bcb",
+    "actual_by_scene": {
+      "wp03_static": 10,
+      "wp01_roundtrips": 12,
+      "w01_roundtrips": 12
+    },
+    "failed_local_capture_batches": 0,
+    "os": "macOS 26.5.1 (25F80), arm64",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "roundtrips": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 16693,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "w01",
+        "changed_pixels": 16938,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 16498,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "w01",
+        "changed_pixels": 16779,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 65871,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "w01",
+        "changed_pixels": 66782,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 65081,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "w01",
+        "changed_pixels": 66114,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      }
+    ],
+    "lifecycle_result": {
+      "started": "2026-11-27T12:48:27.193Z",
+      "chromium": "151.0.7922.34",
+      "page_errors": [],
+      "external_requests": 0,
+      "steps": [],
+      "display": {
+        "dpr": 1,
+        "zoom": 1
+      },
+      "reduced_motion_blocks_play": true,
+      "failed_import_message": "载入失败：浏览器无法解码这张图片。",
+      "failed_import_retained_wp03": true,
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "status": "passed",
+      "browser_closed": true,
+      "finished": "2026-11-27T12:48:28.119Z"
+    },
+    "offline_boards_viewed": 15,
+    "web_pairs_viewed": 34,
+    "visual_verdict": "接受腰前合书静态姿势，头脚无可见跳位；左指遮金脊，右掌托底。",
+    "external_requests": 0,
+    "page_errors": 0,
+    "evidence_directory": "art-w04-wp03-pr116-local",
+    "receipts_sha256": {
+      "intake.json": "541e64d351f2da9cc6b6878bacdef10e3e8a0c5aeda9478f13ce5a9decc084a0",
+      "verification.json": "943d9510ccef05cf91f8b89c53ddb109e629c4c9d18067f7fc260d3231c436bc",
+      "wp03-static/manifest.json": "3f5de4c7471ad7ebd3d2ebcfd57d77d1f57dc9da8176da71560ddcb8f5461e90",
+      "rounds-final/manifest.json": "8e3ef8335e7700627b8b77ebd24797de9efc0256314084c0ff50b22bedccd46b",
+      "lifecycle/manifest.json": "1545b662e240f6cae0bb6e045a937193f238fc1f39e684607e7c87086a977712",
+      "pixel-comparison.json": "7ada5c486c267bf9092ee6efe78589efe8e259a765c3f8fd9b16ec13e955e77a"
+    }
+  },
+  "engineering": {
+    "runtime_changed": false,
+    "cloud_portable_evidence": "Record final commit, results and summary hash in associated PR; not a substitute for macOS gates.",
+    "final_macos_four_suites": "Final clean-head receipt, tested SHA and merge tree recorded on PR #116.",
+    "github_actions": "remain disabled",
+    "native_original_work_outfit": "not run",
+    "physical_2x": "not run",
+    "iphone": "not run",
+    "new_1800_second_residency": "not run"
+  },
+  "next_art": "After WP03 static acceptance, draw cover-closing, hand-regrip and book-pitch intermediate pose(s) between WP01 and WP03, then low held-book pose.",
+  "integrated_delivery_base": {
+    "commit": "048091e3782b6f18d44f6795634546b73ef643ba",
+    "tree": "6036c2d3b8f89ae42f285153f7977e1f64ebfe9f",
+    "parallel_pull_request": 113,
+    "parallel_paths": 30,
+    "overlap_with_wp03_documents": 0,
+    "raw_and_archive_bytes_changed": false
+  }
+}
