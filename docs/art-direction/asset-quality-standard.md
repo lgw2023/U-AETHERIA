@@ -99,7 +99,7 @@ ART-QA 编号以本表为唯一目录。执行时逐项附记录；`Planned` 只
 
 | ART-QA | 已有证据与适用范围 | 后续独立事项 |
 |---|---|---|
-| 01 身份一致性 | [母版](../quality/qiguang-master-candidate-2026-11-25.md)、[正侧背/半身](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)已核对同一基础装识别点 | 独立头像、替代衣装未制作 |
+| 01 身份一致性 | [母版](../quality/qiguang-master-candidate-2026-11-25.md)、[正侧背/半身](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)已核对同一基础装识别点；[#105 工作装 W01](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)已通过本机两档四背景与同台往返审阅 | 工作装其他姿势与独立头像另制 |
 | 02 透明边缘 | 母版、八表情和跨形态已有网页四背景审阅；[R02](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)两补帧有离线三背景及本机接缝审阅 | 新平台、新素材按自身背景重新记录 |
 | 03 画布/落脚 | 全身统一1086×1448；网页接缝差异已记录并接受；W06原生首帧、完整轮与返回P00已目视 | 后续展示入口按实际几何核对，保留已有接受差异 |
 | 04 八表情 | [E01–E08](../quality/qiguang-expressions-c03-r01-2026-11-25.md)网页通过，E07第二稿；W06全身/半身各八表情已在1×实窗与两档离屏图核对 | 新平台与生产映射单独验收 |
@@ -123,3 +123,7 @@ R02 最终四组和干净提交依据为 [PR #93](https://github.com/lgw2023/U-A
 ### ART-W06 原生样本的独立执行
 
 [#97](https://github.com/lgw2023/U-AETHERIA/issues/97)已交付共用Player/View的独立原生样本，已在 macOS 26.5.1 完成编译、合成与原件运行，并目视 1× 实窗及浅深底两档离屏图，逐项结果见[专门记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。本轮按02/03/04/05/07/08/09/11/12/13/14核对原生边缘与构图、双形态表情、完整轮、改选/Stop/隐藏/减少动态、包失败保留及输入闭包；具体范围见[brief](qiguang-native-sample-production-brief.md)。1×/2×离屏PNG只表示共用视图密度，实际窗口backing scale与物理平台另记；自动捕获成功不自动完成原画审阅。这里没有Core Binding、Live2D或新常驻通过结论。
+
+### ART-W04 工作装首稿的独立执行
+
+[#105](https://github.com/lgw2023/U-AETHERIA/issues/105)的 W01 为全身 E02 静态候选，已完成两档四背景和参考线的离线对照，实际范围按[专门记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)登记。对应 ART-QA-01/02/03/14/15；本机网页 20 对静态和 12 对往返已实看，四次返回 C03 均为零像素差。W01 尚无其余表情、半身、动作和模型，基础装能力不转记给工作装；当前没有新增换装运行时、生产回退或平台验收结论。

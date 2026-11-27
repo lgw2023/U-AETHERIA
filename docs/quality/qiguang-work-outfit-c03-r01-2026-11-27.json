@@ -1,0 +1,699 @@
+{
+  "kind": "qiguang-work-outfit-c03-r01-review",
+  "schema_version": 1,
+  "date": "2026-11-27",
+  "issue": 105,
+  "work_package": "ART-W04",
+  "status": "local_web_review_passed",
+  "start_main": "08326e5dc72da95d2d9323781e8e83a411b17ffe",
+  "baseline": {
+    "art_w07": {
+      "issue": 101,
+      "pull_request": 103,
+      "tested_head": "a4284e0f8b8d4b1b7ee1a46d405fc91877715f4b",
+      "merge_commit": "08326e5dc72da95d2d9323781e8e83a411b17ffe",
+      "tree": "80dfc53854dc7a635a94f9f9c97f99021aaea2ab",
+      "status": "completed"
+    },
+    "preserved": [
+      "ART-W06 #99/#97",
+      "C03/R02 #93/#92 and #95/#94",
+      "DeepSeek/A9",
+      "A10 #102"
+    ]
+  },
+  "inputs": [
+    {
+      "role": "base",
+      "file": "raw/qiguang-master-c03-e02-raw.png",
+      "bytes": 1081243,
+      "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "png_bit_depth": 8,
+      "png_color_type": 6,
+      "decoded": true,
+      "alpha_extrema": [
+        0,
+        255
+      ],
+      "alpha_bounds": {
+        "1": [
+          94,
+          77,
+          951,
+          1398
+        ],
+        "16": [
+          143,
+          82,
+          943,
+          1324
+        ],
+        "128": [
+          144,
+          83,
+          943,
+          1323
+        ]
+      },
+      "feet_alpha128": {
+        "left": [
+          431,
+          1220,
+          541,
+          1323
+        ],
+        "right": [
+          564,
+          1220,
+          673,
+          1323
+        ]
+      },
+      "sha256_after_decode": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63"
+    },
+    {
+      "role": "work",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "png_bit_depth": 8,
+      "png_color_type": 6,
+      "decoded": true,
+      "alpha_extrema": [
+        0,
+        255
+      ],
+      "alpha_bounds": {
+        "1": [
+          58,
+          21,
+          1048,
+          1392
+        ],
+        "16": [
+          141,
+          78,
+          946,
+          1324
+        ],
+        "128": [
+          142,
+          79,
+          945,
+          1323
+        ]
+      },
+      "feet_alpha128": {
+        "left": [
+          431,
+          1220,
+          541,
+          1323
+        ],
+        "right": [
+          563,
+          1220,
+          673,
+          1323
+        ]
+      },
+      "sha256_after_decode": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb"
+    },
+    {
+      "role": "ref-01-chat-upload",
+      "file": "references/ref-01-chat-upload.png",
+      "bytes": 3269543,
+      "sha256": "17b4b768222bb58663c203e13391038739cd609f0cd652c2dd81e6063825002e",
+      "width": 1536,
+      "height": 1024,
+      "mode": "RGBA",
+      "png_bit_depth": 8,
+      "png_color_type": 6,
+      "decoded": true
+    },
+    {
+      "role": "ref-02-chat-upload",
+      "file": "references/ref-02-chat-upload.png",
+      "bytes": 3415605,
+      "sha256": "bd0389b9071c14aeb6370b1afb7d81295fe7b3aaacaac965094840ab17e2eaaf",
+      "width": 1536,
+      "height": 1024,
+      "mode": "RGBA",
+      "png_bit_depth": 8,
+      "png_color_type": 6,
+      "decoded": true
+    }
+  ],
+  "generation": {
+    "tool": "built-in imagegen",
+    "mode": "identity-preserve",
+    "calls": 1,
+    "candidates": 1,
+    "transparent_background": true,
+    "selected": "W01",
+    "selected_file": "qiguang-work-outfit-c03-e02-w01-raw.png",
+    "postprocess": "byte-preserving rename/copy only; no raster edits",
+    "prompt": "../art-direction/prompts/qiguang-work-outfit-imagegen-2026-11-27.md"
+  },
+  "measurements": {
+    "coordinate_convention": "integer pixels, left/top inclusive and right/bottom exclusive",
+    "body_alpha_threshold": 128,
+    "top_delta_source_px": -4,
+    "bottom_delta_source_px": 0,
+    "top_delta_at_186x248_px": -0.6850828729281768,
+    "top_delta_at_372x496_px": -1.3701657458563536,
+    "right_boot_left_delta_source_px": -1,
+    "source_identity": "visual identity retained; not pixel-identical"
+  },
+  "offline_proof": {
+    "status": "generated_and_visually_reviewed",
+    "browser_capture": false,
+    "source_pair": {
+      "width": 2172,
+      "height": 1448,
+      "cell_width": 1086,
+      "cell_height": 1448,
+      "exact_rgba_cells": 2,
+      "cell_count": 2,
+      "viewer_import": false
+    },
+    "backgrounds": [
+      "light",
+      "dark",
+      "gray",
+      "checker"
+    ],
+    "stage_pixels": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "background_boards_reviewed": 8,
+    "guide_boards_reviewed": 2,
+    "visual_panels_reviewed": 20,
+    "output_pngs": 11,
+    "manifest_sha256": "c457da6726c7dee4a3339cf08f10aa500410b37d97e216d1db055b5c3f7d4f83",
+    "files": [
+      {
+        "file": "source-pair-2x1.png",
+        "bytes": 2661082,
+        "sha256": "f8baa8336e1c8611d7538c6adc3cf44196a306c0a38990d95ec9655521ac06ba",
+        "width": 2172,
+        "height": 1448,
+        "kind": "exact-source-sheet",
+        "cell": [
+          1086,
+          1448
+        ],
+        "rgbaIdentity": true,
+        "viewerInput": false
+      },
+      {
+        "file": "1x-light.png",
+        "bytes": 112985,
+        "sha256": "69ea650883eb2955b3894dcb039c59d2919e2e048f2b2392fcd52a26712c3987",
+        "width": 436,
+        "height": 340,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "W01",
+            "x": 230,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-light-guides.png",
+        "bytes": 114374,
+        "sha256": "10faa8b03279d552c9384ffdbee4542277b07622c13279a7d111b96ce15e6b76",
+        "width": 436,
+        "height": 340,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "light",
+        "guides": true,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "W01",
+            "x": 230,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-dark.png",
+        "bytes": 112044,
+        "sha256": "b7f1395fa477ebb751ec6e5f097f9e44c3f7ee035c3759631c9afbe85b9247bb",
+        "width": 436,
+        "height": 340,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "dark",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "W01",
+            "x": 230,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-gray.png",
+        "bytes": 112401,
+        "sha256": "aa31d5092bbc8c25322942b910f3046a88039e4630df87b68ad0ce1f873ffa0d",
+        "width": 436,
+        "height": 340,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "gray",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "W01",
+            "x": 230,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "1x-checker.png",
+        "bytes": 115346,
+        "sha256": "dd641e7ad2f5a87490fa83bfdf34b9ba0eccf696d3f1b5ed50bab2abf48d7006",
+        "width": 436,
+        "height": 340,
+        "kind": "offline-board",
+        "scaleLabel": "1x",
+        "stagePixels": [
+          186,
+          248
+        ],
+        "background": "checker",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          },
+          {
+            "id": "W01",
+            "x": 230,
+            "y": 66,
+            "width": 186,
+            "height": 248
+          }
+        ]
+      },
+      {
+        "file": "2x-light.png",
+        "bytes": 371747,
+        "sha256": "4192305362d0cee52e11b3f651ee54754db748a96db17261c47e0701b5f59cc7",
+        "width": 808,
+        "height": 588,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "W01",
+            "x": 416,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-light-guides.png",
+        "bytes": 374908,
+        "sha256": "a311c0d1d2dfc57abf20ae8f58fabdaff5f4320db10245effc62abd1a7434f98",
+        "width": 808,
+        "height": 588,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "light",
+        "guides": true,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "W01",
+            "x": 416,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-dark.png",
+        "bytes": 367513,
+        "sha256": "df3ec0ff2f981f9ca1e4e18c330ee3234a59c55b843a031f6fe70985b2d77195",
+        "width": 808,
+        "height": 588,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "dark",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "W01",
+            "x": 416,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-gray.png",
+        "bytes": 370075,
+        "sha256": "839ad58e94109032d572b83b904cbc78bb0b34d24d36c5897d22e3492c64dd52",
+        "width": 808,
+        "height": 588,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "gray",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "W01",
+            "x": 416,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      },
+      {
+        "file": "2x-checker.png",
+        "bytes": 378474,
+        "sha256": "d5f11249643cd993b01cf79aeae2f277462e7ea5349dd3a22e8f7db6867661eb",
+        "width": 808,
+        "height": 588,
+        "kind": "offline-board",
+        "scaleLabel": "2x",
+        "stagePixels": [
+          372,
+          496
+        ],
+        "background": "checker",
+        "guides": false,
+        "slots": [
+          {
+            "id": "C03",
+            "x": 20,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          },
+          {
+            "id": "W01",
+            "x": 416,
+            "y": 66,
+            "width": 372,
+            "height": 496
+          }
+        ]
+      }
+    ]
+  },
+  "visual_findings": [
+    {
+      "id": "identity",
+      "result": "pass_for_local_review",
+      "observation": "圆脸、短发、紫金眼与E02短平口可辨；金星/垂牌在画面右、腿带在画面左。"
+    },
+    {
+      "id": "outfit",
+      "result": "pass_for_local_review",
+      "observation": "白短袖、墨蓝V马甲、金扣、腰带和腰挂片可读；去掉披肩长摆，双手仍空着。"
+    },
+    {
+      "id": "silhouette",
+      "result": "pass_for_local_review",
+      "observation": "小档能分出两套衣装；深底发梢和暗靴对比较低但轮廓连续，双靴落点齐平。"
+    },
+    {
+      "id": "alpha_edges",
+      "result": "pass_for_local_review",
+      "observation": "两档四底未见明显残底、彩色光圈或脱离角色的碎点；未改动原始alpha。"
+    },
+    {
+      "id": "alignment",
+      "result": "observe_in_local_switch",
+      "observation": "alpha>=128头顶上移4源px，主体下边界同为1323 exclusive；原脸和靴像素有重绘差异。"
+    }
+  ],
+  "capabilities": {
+    "new_work_outfit": {
+      "fullbody": [
+        "E02"
+      ],
+      "halfbody": [],
+      "motions": [],
+      "views": [
+        "front"
+      ],
+      "layered_source": false,
+      "runtime_binding": false
+    },
+    "base_outfit": "Existing accepted capabilities retained, not inherited by W01."
+  },
+  "local_web": {
+    "status": "passed",
+    "required_background_pairs": 16,
+    "required_guide_pairs": 4,
+    "required_same_stage_round_trips": 4,
+    "actual_png_ui_json_pairs": 32,
+    "entrypoint": "spikes/avatar/art-preview/index.html",
+    "input_layout": "single",
+    "source_commit": "33fc3fdc0f760e27acefa980fcd7c03f2a5243f9",
+    "actual_background_pairs": 16,
+    "actual_guide_pairs": 4,
+    "actual_same_stage_round_trips": 4,
+    "actual_round_trip_pairs": 12,
+    "visually_reviewed_screenshots": 32,
+    "evidence_directory": "art-w04-w01-20261127-GZVwKE",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "os": "macOS 26.5.1 (25F80) arm64",
+    "round_trip_pixels": {
+      "1x-light": {
+        "png_size": [
+          187,
+          249
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 17734
+      },
+      "1x-dark": {
+        "png_size": [
+          187,
+          249
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 17601
+      },
+      "2x-light": {
+        "png_size": [
+          373,
+          497
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 69992
+      },
+      "2x-dark": {
+        "png_size": [
+          373,
+          497
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 69451
+      }
+    },
+    "receipt_sha256": {
+      "base/manifest.json": "95eca0d84b13a9cd0075e81ae112ad21bcae7455a5b46ba19dd58a3738973298",
+      "work/manifest.json": "ec9761f468fdf031c3b6f34c7087f92b9cc775900c4ca1fabaa8f2d4010f6924",
+      "rounds/manifest.json": "8618063be7917c0032cbdf1130ec5d55a3a8d8073e085e4f81b6d9cd42222f9a",
+      "rounds/pixel-comparison.json": "3ee388f9d214e355f113154c59ee743647f9a714b3d58eecca801181acb361e4",
+      "lifecycle/manifest.json": "33a24071c1861d4b18d065379c5eda9ac9ad892ee88f034e2d233ec91d41c63b",
+      "verify-package.json": "8db8dd9a5a09c72b30b0d35f7099913e703940fcdae13003d0eda354d09ee0db"
+    },
+    "findings": [
+      "E02脸型、短发、画面右星饰及左腿带可辨为同一角色。",
+      "小档白短袖和深马甲分明，大档腕带、手指、前臂及靴缘连续。",
+      "两档四底透明间隙清楚，深底发梢与靴缘对比较低。",
+      "头顶高4源像素，脚底同高；四轮首尾像素相同。"
+    ],
+    "runtime": {
+      "page_errors": 0,
+      "external_requests": 0,
+      "reduced_motion_toggle_static": true,
+      "invalid_png_retains_c03": true,
+      "first_reload_assertion": "timed_out_waiting_for_loading_indicator",
+      "reload_empty_recheck": "passed",
+      "page_closed_on_recheck": true,
+      "browsers_closed": true
+    }
+  },
+  "engineering": {
+    "runtime_code_changed": false,
+    "final_clean_head_four_suites": "https://github.com/lgw2023/U-AETHERIA/pull/107",
+    "github_actions": "remain_disabled",
+    "precommit_checks": {
+      "git_diff_check": 0,
+      "public_guard": 0,
+      "local_markdown_links": 507,
+      "missing_links": 0,
+      "json_parse": "passed",
+      "full_four_suites": false
+    }
+  },
+  "origin": {
+    "authoring": "OpenAI imagegen using user-provided official reference copies and accepted C03",
+    "private_art_in_git": false,
+    "distribution_review": "OD-012 unchanged"
+  },
+  "next": "工作装持书姿势与手袖书遮挡；其余表情、侧背和分层分项制作。",
+  "delivery": {
+    "file": "qiguang-work-outfit-c03-r01-2026-11-27.zip",
+    "bytes": 13742739,
+    "sha256": "7460a23a5423ee8da5ce80c309866d44c630313fefdf4211338c8716dfe54421",
+    "members_including_manifest": 23,
+    "manifest_items": 22,
+    "zip_crc": "passed",
+    "manifest_sha256": "c0dc32664c254d4311a481f5f7d8be5545e86ef00f7a8f36a224a6f741d0f628",
+    "package_verification": {
+      "manifest_files_passed": 22,
+      "png_decode_passed": 2,
+      "source_sheet_cells_equal": 2,
+      "status": "passed"
+    }
+  }
+}

@@ -35,6 +35,8 @@ AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 
 ## 一次检查怎样进行
 
+**当前 ART-W04 衣装审阅：** [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105) 使用下述单图入口，分别导入 C03 基础装与工作装 W01。每张沿用 `capture-review.cjs --layout single --with-guides`，两格并排板仅供离线查看，不能当作4×2表情表。W01 已通过全身 E02 静态原画审阅，详情见[制作 brief](../../../docs/art-direction/qiguang-work-outfit-production-brief.md)及[本地任务](../../../docs/art-direction/prompts/qiguang-work-outfit-local-codex-2026-11-27.md)；W07 固定资源目录与原有播放器保持各自能力。
+
 1. 页面初始为空白舞台，不展示任何自制角色。导入项目 Release 中的正式 PNG、WebP、JPEG 图片；按素材选择“单图”或“4 × 2 表情板”。
 2. 先在 **186 × 248 CSS px** 舞台查看，再使用 **372 × 496 CSS px** 放大视图看细节。舞台始终是 3:4，图像保持原比例完整放入。
 3. 切换浅色、深色、中灰、棋盘背景，打开安全区与脚底参考，观察轮廓、留白和透明边缘。
