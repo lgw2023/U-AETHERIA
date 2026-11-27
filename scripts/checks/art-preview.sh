@@ -1,6 +1,10 @@
 #!/bin/sh
 set -eu
 
+python3 -B spikes/avatar/art-preview/verify-review-index.py \
+  --output "$CHECK_OUTPUT/avatar-art-review-index.json"
+python3 -B spikes/avatar/art-preview/tests/test_verify_review_index.py
+
 cd spikes/avatar/art-preview
 npm ci --ignore-scripts --no-audit --no-fund
 npm test

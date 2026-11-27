@@ -1,0 +1,977 @@
+{
+  "schema_version": 1,
+  "record_type": "art_review_input_index",
+  "runtime_manifest": false,
+  "recorded_on": "2026-11-27",
+  "repository_baseline": "a08f5db2fb177c8a7a6d310c14166396ab4f5702",
+  "issue": 94,
+  "purpose": "OD-041 栖光 C03 基础装选型证据与制作基线；仅归集已有输入和报告，不定义生产 Asset manifest。",
+  "acceptance_scope": "来源字段和文件字节核对不等于新增目视、原生接入、建模或发行验收。历史原画验收由各源报告负责。",
+  "filename_policy": "每项保留历史登记文件名；可使用同 SHA 的已登记别名，不重命名或复制原件。仅在显式给定目录的直接子文件中查找，工具不递归。",
+  "counts": {
+    "semantic_assets": 51,
+    "unique_sha256": 50
+  },
+  "sources": {
+    "references": {
+      "path": "docs/art-direction/qiguang-reference-assets.json",
+      "acceptance_report": "docs/quality/qiguang-reference-intake-2026-11-25.md"
+    },
+    "master": {
+      "path": "docs/quality/qiguang-master-candidate-2026-11-25.json",
+      "acceptance_report": "docs/quality/qiguang-master-candidate-2026-11-25.md"
+    },
+    "expressions": {
+      "path": "docs/quality/qiguang-expressions-c03-r01-2026-11-25.json",
+      "acceptance_report": "docs/quality/qiguang-expressions-c03-r01-2026-11-25.md"
+    },
+    "views": {
+      "path": "docs/quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.json",
+      "acceptance_report": "docs/quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md"
+    },
+    "keyposes": {
+      "path": "docs/quality/qiguang-keyposes-timing-c03-r01-2026-11-26.json",
+      "acceptance_report": "docs/quality/qiguang-keyposes-timing-c03-r01-2026-11-26.md"
+    },
+    "book": {
+      "path": "docs/quality/qiguang-book-transitions-c03-r01-2026-11-26.json",
+      "acceptance_report": "docs/quality/qiguang-book-transitions-c03-r01-2026-11-26.md"
+    },
+    "contact": {
+      "path": "docs/quality/qiguang-book-contact-c03-r01-2026-11-26.json",
+      "acceptance_report": "docs/quality/qiguang-book-contact-c03-r01-2026-11-26.md"
+    },
+    "boundary": {
+      "path": "docs/quality/qiguang-book-boundary-c03-r01-2026-11-26.json",
+      "acceptance_report": "docs/quality/qiguang-book-boundary-c03-r01-2026-11-26.md"
+    },
+    "cycle-r02": {
+      "path": "docs/quality/qiguang-book-cycle-c03-r02-2026-11-26.json",
+      "acceptance_report": "docs/quality/qiguang-book-cycle-c03-r02-2026-11-26.md"
+    }
+  },
+  "assets": [
+    {
+      "id": "reference.REF-01",
+      "label_cn": "栖光女性陪伴角色设计规格海报.png",
+      "filename": "qiguang-female-companion-design-specification-01.png",
+      "bytes": 2624129,
+      "sha256": "947793a2609a30a439b9b6935b34d9eeaa3ab5ddfc37824d0061121a37310e48",
+      "provenance": {
+        "source": "references",
+        "fields": {
+          "filename": "/files/0/asset_name",
+          "bytes": "/files/0/metadata_size_bytes",
+          "sha256": "/files/0/metadata_sha256"
+        }
+      }
+    },
+    {
+      "id": "reference.REF-02",
+      "label_cn": "栖光角色设定与项目更新板.png",
+      "filename": "qiguang-character-design-and-project-update-02.png",
+      "bytes": 2810855,
+      "sha256": "c40aa4785d455f18c8e16b4075096eac0ef7a36154385dab119e3f563687c50c",
+      "provenance": {
+        "source": "references",
+        "fields": {
+          "filename": "/files/1/asset_name",
+          "bytes": "/files/1/metadata_size_bytes",
+          "sha256": "/files/1/metadata_sha256"
+        }
+      }
+    },
+    {
+      "id": "expression.E01",
+      "label_cn": "自然微笑",
+      "filename": "qiguang-c03-r01-e01-raw.png",
+      "bytes": 1094343,
+      "sha256": "0642d700cfec4f20051bf3ef2044a9b25014dca7fa069e947c8e8ac8fc628e3a",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/0/file",
+          "bytes": "/file_audit/files/0/bytes",
+          "sha256": "/file_audit/files/0/sha256"
+        }
+      }
+    },
+    {
+      "id": "expression.E02",
+      "label_cn": "平静",
+      "filename": "qiguang-c03-r01-e02-raw.png",
+      "bytes": 1081243,
+      "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/1/file",
+          "bytes": "/file_audit/files/1/bytes",
+          "sha256": "/file_audit/files/1/sha256"
+        }
+      },
+      "aliases": [
+        {
+          "filename": "qiguang-master-c03-e02-raw.png",
+          "bytes": 1081243,
+          "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "provenance": {
+            "source": "master",
+            "fields": {
+              "filename": "/candidates/2/file",
+              "bytes": "/candidates/2/size_bytes",
+              "sha256": "/candidates/2/sha256"
+            }
+          }
+        },
+        {
+          "filename": "qiguang-c03-r01-front-e02.png",
+          "bytes": 1081243,
+          "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "provenance": {
+            "source": "views",
+            "fields": {
+              "filename": "/file_audit/files/1/file",
+              "bytes": "/file_audit/files/1/bytes",
+              "sha256": "/file_audit/files/1/sha256"
+            }
+          }
+        }
+      ],
+      "notes": "母版 C03、正面 E02 与 keypose.P00 逐字节一致；工具允许使用已登记的任一同字节文件名。"
+    },
+    {
+      "id": "expression.E03",
+      "label_cn": "惊讶",
+      "filename": "qiguang-c03-r01-e03-raw.png",
+      "bytes": 1103557,
+      "sha256": "be0a55a5ea251fdadcd49e454c690d5a6232a2818e1d328b7d9c1947dbd23633",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/2/file",
+          "bytes": "/file_audit/files/2/bytes",
+          "sha256": "/file_audit/files/2/sha256"
+        }
+      }
+    },
+    {
+      "id": "expression.E04",
+      "label_cn": "害羞",
+      "filename": "qiguang-c03-r01-e04-raw.png",
+      "bytes": 1098402,
+      "sha256": "b3a3b7934bfcdc9208ccb51209327af0009afb8263efebec4556618a62c7c0a9",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/3/file",
+          "bytes": "/file_audit/files/3/bytes",
+          "sha256": "/file_audit/files/3/sha256"
+        }
+      }
+    },
+    {
+      "id": "expression.E05",
+      "label_cn": "鼓腮",
+      "filename": "qiguang-c03-r01-e05-raw.png",
+      "bytes": 1099609,
+      "sha256": "847e7cdfc97822b753c3c2e84c41c797574576995a09b801a32ff628b7e360ca",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/4/file",
+          "bytes": "/file_audit/files/4/bytes",
+          "sha256": "/file_audit/files/4/sha256"
+        }
+      }
+    },
+    {
+      "id": "expression.E06",
+      "label_cn": "闭眼轻笑",
+      "filename": "qiguang-c03-r01-e06-raw.png",
+      "bytes": 1081388,
+      "sha256": "71b3416bed735c042917bdab9bb709f00975031634fa40bd1a0fc79a52590972",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/5/file",
+          "bytes": "/file_audit/files/5/bytes",
+          "sha256": "/file_audit/files/5/sha256"
+        }
+      }
+    },
+    {
+      "id": "expression.E07",
+      "label_cn": "认真（第二稿）",
+      "filename": "qiguang-c03-r01-e07-raw.png",
+      "bytes": 1110042,
+      "sha256": "a95f205ef8415ee9625cd0896d4b0f0d0a3af654ab6e479ff502b7c1eacc2c34",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/6/file",
+          "bytes": "/file_audit/files/6/bytes",
+          "sha256": "/file_audit/files/6/sha256"
+        }
+      }
+    },
+    {
+      "id": "expression.E08",
+      "label_cn": "委屈",
+      "filename": "qiguang-c03-r01-e08-raw.png",
+      "bytes": 1105844,
+      "sha256": "03891e5e4a7e9feb6ddac4384943432d9fd000ea9314a07fe62181e2e4b2ae7e",
+      "provenance": {
+        "source": "expressions",
+        "fields": {
+          "filename": "/file_audit/files/7/file",
+          "bytes": "/file_audit/files/7/bytes",
+          "sha256": "/file_audit/files/7/sha256"
+        }
+      }
+    },
+    {
+      "id": "turnaround.S04",
+      "label_cn": "朝画面左侧侧视 S04",
+      "filename": "qiguang-c03-r01-left-profile-e02.png",
+      "bytes": 801211,
+      "sha256": "a3a1c959da73494e204fbb490ca5f496fe9c25f18605ac7c0e5864728b804488",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/file_audit/files/3/file",
+          "bytes": "/file_audit/files/3/bytes",
+          "sha256": "/file_audit/files/3/sha256"
+        }
+      }
+    },
+    {
+      "id": "turnaround.B02",
+      "label_cn": "背视 B02（与 book.B02 区分）",
+      "filename": "qiguang-c03-r01-back.png",
+      "bytes": 905484,
+      "sha256": "4fd76a79a3fefeb225c664593aae2518b276efceec4d8658fe313328563e733a",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/file_audit/files/0/file",
+          "bytes": "/file_audit/files/0/bytes",
+          "sha256": "/file_audit/files/0/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E01",
+      "label_cn": "自然微笑半身",
+      "filename": "qiguang-c03-r01-halfbody-e01.png",
+      "bytes": 863646,
+      "sha256": "d7848bee86bc2c90e13032211aa20b84848bc1d7c30816e240f2ecb835020518",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/0/output/file",
+          "bytes": "/local_review/outputs/0/output/size_bytes",
+          "sha256": "/local_review/outputs/0/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E02",
+      "label_cn": "平静半身",
+      "filename": "qiguang-c03-r01-halfbody-e02.png",
+      "bytes": 854674,
+      "sha256": "c5f36de63c687000bd0c1531625d98c78f1c58270a72faa84f403740e7fd5beb",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/1/output/file",
+          "bytes": "/local_review/outputs/1/output/size_bytes",
+          "sha256": "/local_review/outputs/1/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E03",
+      "label_cn": "惊讶半身",
+      "filename": "qiguang-c03-r01-halfbody-e03.png",
+      "bytes": 874925,
+      "sha256": "cf12379593cf821f4a90bf50f81a82491d04eea03672ea5db201a7d55644b7b8",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/2/output/file",
+          "bytes": "/local_review/outputs/2/output/size_bytes",
+          "sha256": "/local_review/outputs/2/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E04",
+      "label_cn": "害羞半身",
+      "filename": "qiguang-c03-r01-halfbody-e04.png",
+      "bytes": 867745,
+      "sha256": "8785d9fec02cd7699d9172d05f6942b4d38d07d9c9c37b329294c37874c7ebe7",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/3/output/file",
+          "bytes": "/local_review/outputs/3/output/size_bytes",
+          "sha256": "/local_review/outputs/3/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E05",
+      "label_cn": "鼓腮半身",
+      "filename": "qiguang-c03-r01-halfbody-e05.png",
+      "bytes": 869316,
+      "sha256": "fffb23e0ad45ce96f53db3b510db21cdfcd068f952020ee19d167dcd2ed851d2",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/4/output/file",
+          "bytes": "/local_review/outputs/4/output/size_bytes",
+          "sha256": "/local_review/outputs/4/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E06",
+      "label_cn": "闭眼轻笑半身",
+      "filename": "qiguang-c03-r01-halfbody-e06.png",
+      "bytes": 848595,
+      "sha256": "da4a60f1c958a2e75c437303d3d60a2058004ff4745ca2d5c0d4c1f6b811f830",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/5/output/file",
+          "bytes": "/local_review/outputs/5/output/size_bytes",
+          "sha256": "/local_review/outputs/5/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E07",
+      "label_cn": "认真（第二稿）半身",
+      "filename": "qiguang-c03-r01-halfbody-e07.png",
+      "bytes": 875408,
+      "sha256": "3a0f31d7ac71218481962b55ee1c05790abc2f71eb3a455ff7d635a1a3780915",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/6/output/file",
+          "bytes": "/local_review/outputs/6/output/size_bytes",
+          "sha256": "/local_review/outputs/6/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "halfbody.E08",
+      "label_cn": "委屈半身",
+      "filename": "qiguang-c03-r01-halfbody-e08.png",
+      "bytes": 873133,
+      "sha256": "f026063ed98b52a121dba6d438436e641a1bcd5211ad70782b64a4fb53d83f05",
+      "provenance": {
+        "source": "views",
+        "fields": {
+          "filename": "/local_review/outputs/7/output/file",
+          "bytes": "/local_review/outputs/7/output/size_bytes",
+          "sha256": "/local_review/outputs/7/output/sha256"
+        }
+      }
+    },
+    {
+      "id": "keypose.P00",
+      "label_cn": "待机 E02",
+      "filename": "qiguang-c03-keyposes-r01-p00-idle-e02.png",
+      "bytes": 1081243,
+      "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "provenance": {
+        "source": "keyposes",
+        "fields": {
+          "filename": "/file_audit/snapshot/assets/0/file",
+          "bytes": "/file_audit/snapshot/assets/0/bytes",
+          "sha256": "/file_audit/snapshot/assets/0/sha256"
+        }
+      },
+      "equivalent_to": "expression.E02"
+    },
+    {
+      "id": "keypose.P01",
+      "label_cn": "轻回应",
+      "filename": "qiguang-c03-keyposes-r01-p01-respond-e02.png",
+      "bytes": 1090203,
+      "sha256": "2e674a28d732179a5c68ed26921529924d4b269ce2c0aa5ff22e830ca37eaaba",
+      "provenance": {
+        "source": "keyposes",
+        "fields": {
+          "filename": "/file_audit/snapshot/assets/1/file",
+          "bytes": "/file_audit/snapshot/assets/1/bytes",
+          "sha256": "/file_audit/snapshot/assets/1/sha256"
+        }
+      }
+    },
+    {
+      "id": "keypose.P02",
+      "label_cn": "思考",
+      "filename": "qiguang-c03-keyposes-r01-p02-think-e02.png",
+      "bytes": 1067691,
+      "sha256": "72eeefd0a419acfe471a9c85352d4130a12f47008c6cd5860e7127018ff69f56",
+      "provenance": {
+        "source": "keyposes",
+        "fields": {
+          "filename": "/file_audit/snapshot/assets/2/file",
+          "bytes": "/file_audit/snapshot/assets/2/bytes",
+          "sha256": "/file_audit/snapshot/assets/2/sha256"
+        }
+      }
+    },
+    {
+      "id": "keypose.P03",
+      "label_cn": "工作正视对照",
+      "filename": "qiguang-c03-keyposes-r01-p03-work-e02.png",
+      "bytes": 1090041,
+      "sha256": "4dbc28b923ba6157a344682f0c76efbc4d09172ef2307f55bbd058280d41cfc0",
+      "provenance": {
+        "source": "keyposes",
+        "fields": {
+          "filename": "/file_audit/snapshot/assets/3/file",
+          "bytes": "/file_audit/snapshot/assets/3/bytes",
+          "sha256": "/file_audit/snapshot/assets/3/sha256"
+        }
+      }
+    },
+    {
+      "id": "keypose.P04",
+      "label_cn": "等待／持书回视",
+      "filename": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+      "bytes": 1094493,
+      "sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+      "provenance": {
+        "source": "keyposes",
+        "fields": {
+          "filename": "/file_audit/snapshot/assets/4/file",
+          "bytes": "/file_audit/snapshot/assets/4/bytes",
+          "sha256": "/file_audit/snapshot/assets/4/sha256"
+        }
+      }
+    },
+    {
+      "id": "keypose.P05",
+      "label_cn": "休闲",
+      "filename": "qiguang-c03-keyposes-r01-p05-relax-e02.png",
+      "bytes": 1081244,
+      "sha256": "353df5fc5b6d63159efb8b0d59366e3548339b8259ebf42c5a460c8197c5f6ef",
+      "provenance": {
+        "source": "keyposes",
+        "fields": {
+          "filename": "/file_audit/snapshot/assets/5/file",
+          "bytes": "/file_audit/snapshot/assets/5/bytes",
+          "sha256": "/file_audit/snapshot/assets/5/sha256"
+        }
+      }
+    },
+    {
+      "id": "book.B01",
+      "label_cn": "书本 B01",
+      "filename": "qiguang-c03-book-r01-b01-reach.png",
+      "bytes": 1078915,
+      "sha256": "f0c5ed727deae8aee7beeb5db57086001dcdcbb4e73047ea31af35c58f3ef8b8",
+      "provenance": {
+        "source": "book",
+        "fields": {
+          "filename": "/assets/items/1/file",
+          "bytes": "/assets/items/1/bytes",
+          "sha256": "/assets/items/1/sha256"
+        }
+      }
+    },
+    {
+      "id": "book.B02",
+      "label_cn": "书本 B02",
+      "filename": "qiguang-c03-book-r01-b02-catch-low.png",
+      "bytes": 1057102,
+      "sha256": "737ed5e7fb0f6f14aedd00d1d31541d2a6c43a50041657badbfd421aced69c10",
+      "provenance": {
+        "source": "book",
+        "fields": {
+          "filename": "/assets/items/2/file",
+          "bytes": "/assets/items/2/bytes",
+          "sha256": "/assets/items/2/sha256"
+        }
+      }
+    },
+    {
+      "id": "book.B04",
+      "label_cn": "书本 B04",
+      "filename": "qiguang-c03-book-r01-b04-closed-waist.png",
+      "bytes": 1085872,
+      "sha256": "2f32c3e0e62577f1391e82cf3cfffe525db8cc0b80c8b71005d4f3fa51f93743",
+      "provenance": {
+        "source": "book",
+        "fields": {
+          "filename": "/assets/items/3/file",
+          "bytes": "/assets/items/3/bytes",
+          "sha256": "/assets/items/3/sha256"
+        }
+      },
+      "notes": "已验收第五稿；保留已接受的轻微下沉。"
+    },
+    {
+      "id": "book.B03",
+      "label_cn": "书本 B03",
+      "filename": "qiguang-c03-book-r01-b03-half-open.png",
+      "bytes": 1097026,
+      "sha256": "52e0fd4a90eb11ecafd54de727a1cb27c7ab5466146ba2a8a99e6a219f5c9c67",
+      "provenance": {
+        "source": "book",
+        "fields": {
+          "filename": "/assets/items/4/file",
+          "bytes": "/assets/items/4/bytes",
+          "sha256": "/assets/items/4/sha256"
+        }
+      }
+    },
+    {
+      "id": "book.B06",
+      "label_cn": "书本 B06",
+      "filename": "qiguang-c03-book-r01-b06-reading-gaze.png",
+      "bytes": 1098661,
+      "sha256": "ea5a4d87333e71ca00d9daf0c8a2184b53b47e3a590556ec9f9ce061d5154ccf",
+      "provenance": {
+        "source": "book",
+        "fields": {
+          "filename": "/assets/items/7/file",
+          "bytes": "/assets/items/7/bytes",
+          "sha256": "/assets/items/7/sha256"
+        }
+      }
+    },
+    {
+      "id": "book.B05",
+      "label_cn": "书本 B05",
+      "filename": "qiguang-c03-book-r01-b05-release.png",
+      "bytes": 1113636,
+      "sha256": "6e9ffa449b80e6059d12d17d01396496e261668a476d3f4be6e091f6c9629a34",
+      "provenance": {
+        "source": "book",
+        "fields": {
+          "filename": "/assets/items/8/file",
+          "bytes": "/assets/items/8/bytes",
+          "sha256": "/assets/items/8/sha256"
+        }
+      }
+    },
+    {
+      "id": "contact.T01",
+      "label_cn": "接触／离手 T01",
+      "filename": "qiguang-c03-contact-r01-t01-approach-gap.png",
+      "bytes": 1121455,
+      "sha256": "834830ef2527398406dff206f611305735c02b772cd7fc0ff14791083a5a083c",
+      "provenance": {
+        "source": "contact",
+        "fields": {
+          "filename": "/new_assets/0/file",
+          "bytes": "/new_assets/0/bytes",
+          "sha256": "/new_assets/0/sha256"
+        }
+      }
+    },
+    {
+      "id": "contact.T02",
+      "label_cn": "接触／离手 T02",
+      "filename": "qiguang-c03-contact-r01-t02-first-touch.png",
+      "bytes": 1102872,
+      "sha256": "a382dfa877206581b823c753b37fa8cf3d5fbb1546d3f71c13dcc113581d51dd",
+      "provenance": {
+        "source": "contact",
+        "fields": {
+          "filename": "/new_assets/1/file",
+          "bytes": "/new_assets/1/bytes",
+          "sha256": "/new_assets/1/sha256"
+        }
+      }
+    },
+    {
+      "id": "contact.T03",
+      "label_cn": "接触／离手 T03",
+      "filename": "qiguang-c03-contact-r01-t03-grip-occlusion.png",
+      "bytes": 1070054,
+      "sha256": "07054b8b7f0c8676104f2360a622eb9388c6f258c068d3558522ecb002b99361",
+      "provenance": {
+        "source": "contact",
+        "fields": {
+          "filename": "/new_assets/2/file",
+          "bytes": "/new_assets/2/bytes",
+          "sha256": "/new_assets/2/sha256"
+        }
+      }
+    },
+    {
+      "id": "contact.T04",
+      "label_cn": "接触／离手 T04",
+      "filename": "qiguang-c03-contact-r01-t04-lower-held.png",
+      "bytes": 1070905,
+      "sha256": "534326da55cf42a1e66c53309c8de02758f1d5c6de541962cb1c6d7308240358",
+      "provenance": {
+        "source": "contact",
+        "fields": {
+          "filename": "/new_assets/3/file",
+          "bytes": "/new_assets/3/bytes",
+          "sha256": "/new_assets/3/sha256"
+        }
+      }
+    },
+    {
+      "id": "contact.T05",
+      "label_cn": "接触／离手 T05",
+      "filename": "qiguang-c03-contact-r01-t05-support-release.png",
+      "bytes": 1091265,
+      "sha256": "ab5cccc24e512baeaba73598318583b75f17821add8912d230a6fcd6bdcd9088",
+      "provenance": {
+        "source": "contact",
+        "fields": {
+          "filename": "/new_assets/4/file",
+          "bytes": "/new_assets/4/bytes",
+          "sha256": "/new_assets/4/sha256"
+        }
+      }
+    },
+    {
+      "id": "contact.T06",
+      "label_cn": "接触／离手 T06",
+      "filename": "qiguang-c03-contact-r01-t06-fingertip-clear.png",
+      "bytes": 1117472,
+      "sha256": "eaf51ca049cb0768d104419a59cb062211d0ce2ee70107636ed42f7140840e22",
+      "provenance": {
+        "source": "contact",
+        "fields": {
+          "filename": "/new_assets/5/file",
+          "bytes": "/new_assets/5/bytes",
+          "sha256": "/new_assets/5/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.U01",
+      "label_cn": "下沿出入 U01",
+      "filename": "qiguang-c03-boundary-r01-u01-enter-tip.png",
+      "bytes": 1100200,
+      "sha256": "4663bb0f5e63688d8735e738c6dd8c3a5b8f6b75e7d96e9c900b78cb14f93555",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/0/file",
+          "bytes": "/new_assets/0/bytes",
+          "sha256": "/new_assets/0/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.U02",
+      "label_cn": "下沿出入 U02",
+      "filename": "qiguang-c03-boundary-r01-u02-clear-edge.png",
+      "bytes": 1123932,
+      "sha256": "29245a7bd7fda9eb03f8f28999274624d6cc427057b8f621eba38a86c6b69bc7",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/1/file",
+          "bytes": "/new_assets/1/bytes",
+          "sha256": "/new_assets/1/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.U03",
+      "label_cn": "下沿出入 U03",
+      "filename": "qiguang-c03-boundary-r01-u03-rise-boots.png",
+      "bytes": 1091488,
+      "sha256": "03bbaae1869a4f9346372a3b46038e6ac1bf245f02fdda5592f5b530ec0d45d5",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/2/file",
+          "bytes": "/new_assets/2/bytes",
+          "sha256": "/new_assets/2/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.U04",
+      "label_cn": "下沿出入 U04",
+      "filename": "qiguang-c03-boundary-r01-u04-rise-shins.png",
+      "bytes": 1092935,
+      "sha256": "96f6c32f2be7317ed4acfaa8359777b3cc2f3792ba9614e1fb415b836c4cd85b",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/3/file",
+          "bytes": "/new_assets/3/bytes",
+          "sha256": "/new_assets/3/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.U05",
+      "label_cn": "下沿出入 U05",
+      "filename": "qiguang-c03-boundary-r01-u05-rise-thighs.png",
+      "bytes": 1104498,
+      "sha256": "cd069864ca88fb1b74b843fbee123a9d3b8404e1d712b740e67056fd045f0042",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/4/file",
+          "bytes": "/new_assets/4/bytes",
+          "sha256": "/new_assets/4/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.U06",
+      "label_cn": "下沿出入 U06",
+      "filename": "qiguang-c03-boundary-r01-u06-near-palms.png",
+      "bytes": 1101877,
+      "sha256": "555683277a4332473253396506124fcb8e880fd2d6a5fd3dbaa7285d0b694067",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/5/file",
+          "bytes": "/new_assets/5/bytes",
+          "sha256": "/new_assets/5/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.D01",
+      "label_cn": "下沿出入 D01",
+      "filename": "qiguang-c03-boundary-r01-d01-descend-thighs.png",
+      "bytes": 1131134,
+      "sha256": "16673d043e1561be9a3022b8224176006bfcd16e6faf3ae623e77a6667e02c91",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/6/file",
+          "bytes": "/new_assets/6/bytes",
+          "sha256": "/new_assets/6/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.D02",
+      "label_cn": "下沿出入 D02",
+      "filename": "qiguang-c03-boundary-r01-d02-descend-boots.png",
+      "bytes": 1124173,
+      "sha256": "facb7773ee30b7017c95d49369c6ea0c273ccb815d941bd704b069b747d6ac64",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/7/file",
+          "bytes": "/new_assets/7/bytes",
+          "sha256": "/new_assets/7/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.D03",
+      "label_cn": "下沿出入 D03",
+      "filename": "qiguang-c03-boundary-r01-d03-near-edge.png",
+      "bytes": 1148878,
+      "sha256": "1e8873b0013b5dbef7d7172167587525de1408f5871a0d663924bca9724d6b5a",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/8/file",
+          "bytes": "/new_assets/8/bytes",
+          "sha256": "/new_assets/8/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.D04",
+      "label_cn": "下沿出入 D04",
+      "filename": "qiguang-c03-boundary-r01-d04-cross-edge.png",
+      "bytes": 1139729,
+      "sha256": "de24d0d83656448fbbc1291bf022181296f33d44550dfeff3e3d15f7a833847f",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/9/file",
+          "bytes": "/new_assets/9/bytes",
+          "sha256": "/new_assets/9/sha256"
+        }
+      }
+    },
+    {
+      "id": "boundary.D05",
+      "label_cn": "下沿出入 D05",
+      "filename": "qiguang-c03-boundary-r01-d05-last-tip.png",
+      "bytes": 1112306,
+      "sha256": "06b2bc5d91f2084c168f6d316248aae156bc373f8195b0370164f30b27e96350",
+      "provenance": {
+        "source": "boundary",
+        "fields": {
+          "filename": "/new_assets/10/file",
+          "bytes": "/new_assets/10/bytes",
+          "sha256": "/new_assets/10/sha256"
+        }
+      }
+    },
+    {
+      "id": "cycle-r02.M01",
+      "label_cn": "空手半收（第四稿）",
+      "filename": "qiguang-c03-cycle-r02-m01-half-return.png",
+      "bytes": 1105447,
+      "sha256": "2158d26a0779aecb4021b768f7330d29f86ad47baf7c994e0b53903406d1bf9a",
+      "provenance": {
+        "source": "cycle-r02",
+        "fields": {
+          "filename": "/artwork/frames/0/file",
+          "bytes": "/artwork/frames/0/bytes",
+          "sha256": "/artwork/frames/0/sha256"
+        }
+      },
+      "notes": "本机两档原画验收通过，保持120 ms；本索引复用证据，不新增原画审阅计数。"
+    },
+    {
+      "id": "cycle-r02.M02",
+      "label_cn": "闭书入掌桥接（第一稿）",
+      "filename": "qiguang-c03-cycle-r02-m02-palm-bridge.png",
+      "bytes": 1114513,
+      "sha256": "e709617d39a1531e2963d3938fc20020f4d650dae86a654d49aa5ea8943842bc",
+      "provenance": {
+        "source": "cycle-r02",
+        "fields": {
+          "filename": "/artwork/frames/1/file",
+          "bytes": "/artwork/frames/1/bytes",
+          "sha256": "/artwork/frames/1/sha256"
+        }
+      },
+      "notes": "本机两档原画验收通过，保持120 ms；本索引复用证据，不新增原画审阅计数。"
+    }
+  ],
+  "groups": [
+    {
+      "id": "references",
+      "label_cn": "两张正式 Release 参考原件",
+      "assets": [
+        "reference.REF-01",
+        "reference.REF-02"
+      ]
+    },
+    {
+      "id": "master",
+      "label_cn": "C03 基础装母版",
+      "assets": [
+        "expression.E02"
+      ]
+    },
+    {
+      "id": "expressions",
+      "label_cn": "全身八表情 R01",
+      "assets": [
+        "expression.E01",
+        "expression.E02",
+        "expression.E03",
+        "expression.E04",
+        "expression.E05",
+        "expression.E06",
+        "expression.E07",
+        "expression.E08"
+      ]
+    },
+    {
+      "id": "turnaround",
+      "label_cn": "正侧背 C03 / S04 / B02",
+      "assets": [
+        "expression.E02",
+        "turnaround.S04",
+        "turnaround.B02"
+      ]
+    },
+    {
+      "id": "halfbody",
+      "label_cn": "固定窗八表情半身 R01",
+      "assets": [
+        "halfbody.E01",
+        "halfbody.E02",
+        "halfbody.E03",
+        "halfbody.E04",
+        "halfbody.E05",
+        "halfbody.E06",
+        "halfbody.E07",
+        "halfbody.E08"
+      ]
+    },
+    {
+      "id": "keyposes",
+      "label_cn": "六张关键姿势 R01",
+      "assets": [
+        "keypose.P00",
+        "keypose.P01",
+        "keypose.P02",
+        "keypose.P03",
+        "keypose.P04",
+        "keypose.P05"
+      ]
+    },
+    {
+      "id": "cycle-r02",
+      "label_cn": "完整取放书 R02",
+      "assets": [
+        "book.B01",
+        "book.B02",
+        "book.B03",
+        "book.B04",
+        "book.B05",
+        "book.B06",
+        "boundary.D01",
+        "boundary.D02",
+        "boundary.D03",
+        "boundary.D04",
+        "boundary.D05",
+        "cycle-r02.M01",
+        "cycle-r02.M02",
+        "keypose.P00",
+        "keypose.P03",
+        "keypose.P04",
+        "contact.T01",
+        "contact.T02",
+        "contact.T03",
+        "contact.T04",
+        "contact.T05",
+        "contact.T06",
+        "boundary.U01",
+        "boundary.U02",
+        "boundary.U03",
+        "boundary.U04",
+        "boundary.U05",
+        "boundary.U06"
+      ],
+      "optional_assets": [
+        "keypose.P03"
+      ],
+      "membership_source": {
+        "source": "cycle-r02",
+        "pointer": "/local_art/combined_ids"
+      },
+      "optional_source": {
+        "source": "cycle-r02",
+        "pointer": "/configuration/optional_static_id"
+      },
+      "required_count_source": {
+        "source": "cycle-r02",
+        "pointer": "/configuration/sequences/2/dependency_count"
+      }
+    }
+  ],
+  "not_included": [
+    "新增／替代衣装",
+    "分层PSD和遮挡补绘",
+    "Live2D建模",
+    "栖光原生资源接入",
+    "物理2×显示器",
+    "iPhone真机",
+    "资源发行资格"
+  ]
+}

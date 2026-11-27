@@ -294,4 +294,31 @@ v0.2 在提交 `9427a9e` 的 CI 中通过 **6 项逻辑测试与 8 项 Chromium 
 
 本轮修复 v0.1 的 SVG 启动与尺寸处理，并补充图片导入和静止控制。原生接入时再验证目标 Renderer 的加载、最新 generation 首帧提交、失败保留旧外观、停止/减少动态和平台显示结果。
 
-工作进度见[ART-W08 交付计划](../../../docs/art-direction/delivery-plan.md)。栖光图稿始终作为概念候选标识；官方采用与默认选择由 OD-041 记录，当前 DeepSeek 默认与八款工坊外观保持现状。
+工作进度见[ART-W08 交付计划](../../../docs/art-direction/delivery-plan.md)。栖光C03基础装、表情、跨形态和R02网页样片已有实际验收，作为[后续制作基线](../../../docs/art-direction/qiguang-c03-selection-review.md)；生产接入与其他角色美术决策由OD-041各子项记录，DeepSeek仍为默认主角。
+
+## OD-041 制作资料索引核验
+
+`verify-review-index.py` 用于 [Issue #94](https://github.com/lgw2023/U-AETHERIA/issues/94) 的资料归集。它核对[审阅索引](../../../docs/art-direction/qiguang-c03-review-index.json)与已有报告的文件名、字节数、SHA-256及分组，不加载原生资源或改变播放状态。
+
+从仓库根运行默认来源检查及专用测试：
+
+```sh
+python3 -B spikes/avatar/art-preview/verify-review-index.py
+python3 -B spikes/avatar/art-preview/tests/test_verify_review_index.py
+```
+
+默认检查51个语义对象、50个唯一摘要、9份来源JSON和162处字段绑定；原件检查明确为`not_run`。`master`/`expressions`/`turnaround`/`halfbody`/`keyposes`/`cycle-r02`等分组可共享同字节原件；背视`turnaround.B02`与书本`book.B02`始终分别识别。
+
+核对当前账户已保存的R02目录时，显式传入含PNG的目录及一个新的仓库外回执文件：
+
+```sh
+python3 -B spikes/avatar/art-preview/verify-review-index.py \
+  --group cycle-r02 --asset-root "$OD041_CYCLE" \
+  --require-assets --output "$OD041_OUT/cycle-review.json"
+```
+
+支持重复`--asset-root`、重复`--group`和自定义`--index`。只读取给定根目录直接匹配的原文件名，不递归、不读符号链接、不修改原图；`--output`拒绝覆盖已有文件。多目录可使用已登记的字节相同别名，回执只写目录序号和文件名。
+
+来源字段或文件摘要不匹配、同名不同字节冲突退出1；指定`--require-assets`后，必需缺件也退出1。参数/索引格式错误或输出无法新建退出2。未要求全量时允许部分盘点并如实列`missing`；R02的P03为可选，完整轮必需27项。文件核验不生成美术判断，实际对照按[本地任务](../../../docs/art-direction/prompts/qiguang-c03-selection-local-codex-2026-11-27.md)记录。
+
+`art-preview`本地检查组先执行来源核验与8项Python工具专项，保存`avatar-art-review-index.json`，再执行原有Node逻辑和Chromium回归。该自动组不读取本机私有原画；本阶段完整原件核对与新编排对照另交本地Codex执行。

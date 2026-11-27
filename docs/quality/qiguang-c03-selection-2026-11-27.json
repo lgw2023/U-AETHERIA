@@ -1,0 +1,69 @@
+{
+  "record_type": "qiguang_c03_selection_preparation",
+  "date": "2026-11-27",
+  "issue": 94,
+  "status": "prepared_pending_local_intake_review_and_final_gate",
+  "baseline": {
+    "main": "a08f5db2fb177c8a7a6d310c14166396ab4f5702",
+    "r02_tested_head": "603a1c132941d1e3de179ec3afec8c07cdc1f960",
+    "r02_capture_head": "92f1e54f41e128ab722b0d9beec17ab1857d3ced",
+    "shared_tree": "77a2689bcf47fc6fb23c23ebb9353246e882c96e",
+    "r02_pr": 93,
+    "r02_pr_state": "merged",
+    "r02_issue": 92,
+    "r02_issue_state_reason": "completed"
+  },
+  "index": {
+    "path": "docs/art-direction/qiguang-c03-review-index.json",
+    "bytes": 31406,
+    "sha256": "cc8e0500d1b19dd2b06ee4e360ee38ce46bc5f58ecc7f6ebb80eb59780428abf",
+    "source_records": 9,
+    "field_bindings": 162,
+    "semantic_assets": 51,
+    "unique_sha256": 50,
+    "runtime_manifest": false,
+    "source_check": "passed",
+    "default_asset_check": "not_run",
+    "cycle_r02_members": 28,
+    "cycle_r02_required": 27,
+    "cycle_r02_optional": "keypose.P03"
+  },
+  "actual_input": {
+    "scope": "one existing C03 original in this workspace",
+    "files_checked": 1,
+    "files_read": 1,
+    "unique_files_verified": 1,
+    "file": "qiguang-master-c03-e02-raw.png",
+    "bytes": 1081243,
+    "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+    "bytes_unchanged": true,
+    "remaining_unique_files_not_read_here": 49,
+    "visual_reviews_performed": 0
+  },
+  "tool_validation": {
+    "execution_scope": "preparation working tree; published-head receipts are recorded with SHA in linked PR",
+    "python_unit_tests": {"tests": 8, "passed": 8, "failed": 0},
+    "source_cli_exit": 0,
+    "master_cli_exit": 0,
+    "files_read_count_fix": "count only status=read; keep files_checked for all candidates",
+    "independent_synthetic_review": "27-required input, aliases, optional/required cross-group selection and conflicting files verified",
+    "original_files_modified": false,
+    "files": [
+      {"path": "spikes/avatar/art-preview/verify-review-index.py", "bytes": 14407, "sha256": "fe6c75a97eddb6ee26a71c163f1b2c47f10d46b9a108ba64378b02fa4de116e0"},
+      {"path": "spikes/avatar/art-preview/tests/test_verify_review_index.py", "bytes": 6384, "sha256": "6ac7e68ae847eb733665d6ff7029dcc75ec8bc50efd435e58aae1b70e918ab96"}
+    ],
+    "receipts": [
+      {"file": "od041-index-checks/final-source-records.json", "bytes": 814, "sha256": "6060eece6020f157e9d71adc0e5d783f161bcdab4edb3f82680184cdcf7f8460"},
+      {"file": "od041-index-checks/final-actual-master.json", "bytes": 1414, "sha256": "a9eefaa1d1abc5554f298132cd00383e57ffdbc516174ddc1490aecace307c39"}
+    ]
+  },
+  "local_acceptance": {
+    "all_originals": "pending",
+    "new_comparison_review": "pending",
+    "final_clean_head_four_suites": "pending",
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/issues/94"
+  },
+  "next_delivery": "Local input verification and arranged comparison, then ART-W06 static fallback/expression/first sequence handoff.",
+  "od041_overall_closed": false,
+  "new_30_minute_residency": false
+}
