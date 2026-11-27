@@ -36,7 +36,7 @@ static NSString *failure(NSString *code) {
     NSPopover *_basis;
     NSTextView *_basisText;
     NSNumber *_bindingGeneration;
-    NSUInteger _basisRevision;
+    NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
     NSTextField *_heading, *_status, *_notice;
@@ -362,7 +362,16 @@ static NSString *failure(NSString *code) {
     [self refresh];
 }
 - (void)memoryChanged:(NSString *)character {
-    if ([_scope[@"character_id"] isEqual:character]) [self clearBasis];
+    if ([_scope[@"character_id"] isEqual:character]) {
+        ++_sourceRevision;
+        [self clearBasis];
+        if (_delta.length && _history.string.length >= _committedLength) {
+            [_history.textStorage deleteCharactersInRange:NSMakeRange(_committedLength, _history.string.length - _committedLength)];
+            [_delta setString:@""];
+            _offset = @0;
+        }
+        [self refresh];
+    }
     [_persona memoryChanged:character];
 }
 - (void)openPersona:(id)sender {
@@ -528,10 +537,11 @@ static NSString *failure(NSString *code) {
     _polling = YES;
     NSUInteger revision = _revision;
     NSMutableDictionary *body = [_scope mutableCopy];
+    NSUInteger sourceRevision = _sourceRevision;
     body[@"seq"] = _seq;
     [self rpc:@"chat_snapshot" body:body done:^(NSDictionary *r){
         self->_polling = NO;
-        if (revision != self->_revision || !self->_window.visible) {
+        if (revision != self->_revision || sourceRevision != self->_sourceRevision || !self->_window.visible) {
 #ifdef PET_INSTRUMENTATION
             if (self->_traceStream) evidence(@{@"kind":@"chat_prefix_retired", @"request_revision":@(revision),
                                                 @"window_revision":@(self->_revision)});
