@@ -149,6 +149,7 @@ class PersonaTests(unittest.TestCase):
         self.review("pause", 2, paused=False)
         self.review("auto", 2, candidate_id=next_candidate, expected_candidate_version=1)
         self.assertEqual(self.persona.get(self.character)["action"], "auto")
+        self.assertEqual(set(self.persona.live_fields(self.scope, 1, 3)), {"boundaries"})
         self.assertNotEqual(self.persona.get(self.character)["created_by"], self.store.identity.owner()["actor_id"])
 
     def test_correction_and_revoked_permission_redact_old_derived_persona(self):

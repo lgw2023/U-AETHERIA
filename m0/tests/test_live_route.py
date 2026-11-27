@@ -13,7 +13,7 @@ from unittest.mock import patch
 from aetheria_m0.__main__ import main, parser
 from aetheria_m0.core import Core
 from aetheria_m0.history import build as build_context
-from aetheria_m0.live import BASE_CATEGORIES, MEMORY_CATEGORIES, read_route
+from aetheria_m0.live import BASE_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES, read_route
 from aetheria_m0.store import Store
 from aetheria_m0.wire import ProtocolError
 from m0.tests.live_integration import configure
@@ -113,6 +113,31 @@ class LiveGateTests(unittest.TestCase):
             self.assertEqual(template["model"], "")
             self.assertEqual(template["max_calls"], expected_calls)
             self.assertEqual(template["data_categories"], expected_cats)
+
+    def test_four_grants_preserve_the_two_pre_a12_fingerprints(self):
+        endpoint = SimpleNamespace(server_port=9527)
+        grants = []
+        for cats, memory, persona in ((BASE_CATEGORIES, False, False), (MEMORY_CATEGORIES, True, False),
+                                      (PERSONA_CATEGORIES, False, True), (COMBINED_CATEGORIES, True, True)):
+            cfg = configure(self.root, endpoint, categories=cats)
+            with patch.dict(os.environ, {cfg["credential_ref"]: "synthetic-key"}):
+                live = read_route(self.root)
+                grants.append(live.grant)
+                self.assertEqual((live.memory_enabled, live.persona_enabled), (memory, persona))
+                self.assertTrue(live.enabled)
+                self.file.write_text(json.dumps({**cfg, "enabled": False}))
+                disabled = read_route(self.root)
+                self.assertEqual(disabled.grant, live.grant)
+                status = disabled.categories_status(disabled.enabled, disabled.remaining(self.store.db))
+                self.assertFalse(status["memory_available"] or status["persona_available"])
+                for other in (BASE_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES):
+                    if other != cats:
+                        self.file.write_text(json.dumps({**cfg, "data_categories": other}))
+                        self.assertEqual(read_route(self.root).state, "approval_required")
+        self.assertEqual(len(set(grants)), 4)
+        # Origin/main before A12, same fixture endpoint/model/limits.
+        self.assertEqual(grants[:2], ["f8353ec443a38bddc29bb021b9047dd5266ca6ed12d90666a095ceddf816187d",
+                                      "750ff79257d238cd7155a15d3187eb35f37f7f418866e5509b3faecc4f1e0d79"])
 
     def test_modes_conflict_at_both_entry_points(self):
         for command in ("start", "_core"):
