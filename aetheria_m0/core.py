@@ -448,12 +448,16 @@ class Core:
     def domain_command(self, method, request):
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
-            return identity.owner()
+            return {**identity.owner(), "profile_receipts": 1}
         if method == "character_list":
             after = request.get("after")
             if after is not None and not valid_id(after):
                 raise Rejected("invalid_request")
             return identity.list(after)
+        if method in ("character_create_receipted", "character_edit_receipted"):
+            if "request_key" not in request or not valid_id(request.get("owner_id")):
+                raise Rejected("invalid_request")
+            method = method.removesuffix("_receipted")
         if method == "character_create":
             if "request_key" in request:
                 return identity.write_profile(method, request)

@@ -177,6 +177,14 @@
     });
 }
 
+- (BOOL)hasDraft {
+    NSDictionary *fields = [self fields];
+    NSDictionary *base = _baseline ?: @{@"display_name":@"", @"description":@"", @"language":@"zh"};
+    for (NSString *key in fields)
+        if (![fields[key] isEqual:base[key]]) return YES;
+    return NO;
+}
+
 - (void)read {
     _notice.stringValue = @"正在读取资料…";
     [self rpc:@"profile_get" body:@{@"owner_id":_owner, @"character_id":_target} done:^(NSDictionary *r) {
@@ -185,10 +193,7 @@
             self->_notice.stringValue = @"无法读取角色资料，请确认 Core 连接后重试";
             return;
         }
-        NSDictionary *draft = [self fields];
-        BOOL dirty = NO;
-        for (NSString *key in draft)
-            if (self->_baseline && ![draft[key] isEqual:self->_baseline[key]]) dirty = YES;
+        BOOL dirty = self->_baseline && [self hasDraft];
         if (dirty && ![self->_version isEqual:current[@"version"]]) {
             self->_conflict = current;
             self->_notice.stringValue = @"资料已更新。上方保留了你的草稿，请核对当前资料";
@@ -267,7 +272,9 @@
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)notification {
     ++_revision;
-    if (!_finished && (_pending || !_target || _baseline)) [self persist];
+    if (_finished) return;
+    if (_pending || [self hasDraft]) [self persist];
+    else [[NSFileManager defaultManager] removeItemAtURL:_file error:nil];
 }
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)probe:(NSDictionary *)c {

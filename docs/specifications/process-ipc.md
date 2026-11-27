@@ -223,8 +223,10 @@ Renderer 通过独立于会话绑定的三个桥接方法访问本机 Core。快
 | 桥接方法 | 请求字段 | Core 操作 |
 | --- | --- | --- |
 | `profile_get` | `owner_id, character_id` | `character_get`，核对返回的 Owner |
-| `profile_create` | `owner_id, request_key, profile` | `character_create` 后按返回 ID 读取当前资料 |
-| `profile_edit` | `owner_id, character_id, expected_version, request_key, profile` | `character_edit` 后按原 ID 读取当前资料 |
+| `profile_create` | `owner_id, request_key, profile` | `character_create_receipted` 后按返回 ID 读取当前资料 |
+| `profile_edit` | `owner_id, character_id, expected_version, request_key, profile` | `character_edit_receipted` 后按原 ID 读取当前资料 |
+
+Core 的私有 `owner` 响应用 `profile_receipts: 1` 声明支持。两种带回执的方法名独立于旧方法，均要求 Owner ID 和请求键。旧 Host 会拒绝未知方法。
 
 Core 在迁移 009 新建 `identity_receipts`。主键为 Owner 与请求键，摘要为方法及实际提交字段的规范 JSON 的 SHA-256，编辑摘要还包含目标角色和预期资料版本。写事务内先查回执，再创建身份或推进资料版本，并持久保存原操作结果。同键内容变化返回 `id_conflict`。已有调用可以省略请求键，沿用原方法语义。
 

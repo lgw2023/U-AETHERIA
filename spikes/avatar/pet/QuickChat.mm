@@ -411,7 +411,8 @@ static NSString *failure(NSString *code) {
             if ((self->_ownerID && ![self->_ownerID isEqual:r[@"owner_id"]]) ||
                 (self->_characters.selectedItem && ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]]))
                 [self->_profile close];
-            self->_ownerID = r[@"owner_id"];
+            self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
+            self->_newCharacter.toolTip = self->_editProfile.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
             NSDictionary *binding = r[@"binding"];
             if (!candidate) [self takeScope:binding];
             [self showRoute:r];
