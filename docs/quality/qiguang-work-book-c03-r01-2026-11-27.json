@@ -1,0 +1,635 @@
+{
+  "kind": "qiguang-work-book-production-review",
+  "schema_version": 1,
+  "date": "2026-11-27",
+  "work_package": "ART-W04",
+  "issue": 109,
+  "pull_request": 110,
+  "status": "wp01_r01_accepted_local_single_web",
+  "base_commit": "0e459a69de5452f13c2673d3bf44df617a190cb2",
+  "base_tree": "77de412444ceb4c65aa59f22eea9ef5e607bd0b0",
+  "preparation_commit": "3818f95563c974b984fce3378d74a07977cf9de7",
+  "accepted_predecessor": {
+    "issue": 105,
+    "pull_request": 107,
+    "tested_head": "ad8534036597af837e3f93a38496db2c4440bb0a",
+    "status": "completed",
+    "web_pairs": 32,
+    "round_trip_pixel_identity": 4,
+    "source_report": "qiguang-work-outfit-c03-r01-2026-11-27.md",
+    "reexecuted_here": false
+  },
+  "pre_attachment_intake": {
+    "workspace": {
+      "scope": "current conversation workspace only",
+      "png_files_hashed": 123,
+      "archives_checked": 3,
+      "archive_pngs_hashed": 33,
+      "p04_p03_b06_matches": 0,
+      "synthetic_files_excluded_as_art": true
+    },
+    "release": {
+      "draft_releases_checked": 2,
+      "assets_listed": 4,
+      "p04_asset_listed": false
+    }
+  },
+  "inputs": [
+    {
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "role": "accepted_work_outfit_neutral",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "pngIHDR": {
+        "bitDepth": 8,
+        "colorType": 6,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "fullDecode": true,
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "alphaBBox": {
+        "1": [
+          58,
+          21,
+          1048,
+          1392
+        ],
+        "16": [
+          141,
+          78,
+          946,
+          1324
+        ],
+        "128": [
+          142,
+          79,
+          945,
+          1323
+        ]
+      },
+      "feetAlpha128": {
+        "left": [
+          431,
+          1220,
+          541,
+          1323
+        ],
+        "right": [
+          563,
+          1220,
+          673,
+          1323
+        ]
+      },
+      "rgbaSha256": "0eb9ed5c70dab75b735dc090ed18064d4f438d89eeb7c7f3a512523d3ec2f2f4",
+      "sourceBytesUnchangedAfterDecode": true,
+      "alpha128BBoxDeltaVsW01": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "id": "P04-upload",
+      "file": "references/qiguang-c03-p04-chat-reference.png",
+      "role": "current_chat_visual_reference",
+      "bytes": 1298463,
+      "sha256": "fd91ae1f773e1cbeed70b00b57be07b1fabf0da5cb29948b49b89462433ec773",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "pngIHDR": {
+        "bitDepth": 8,
+        "colorType": 6,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "fullDecode": true,
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "alphaBBox": {
+        "1": [
+          122,
+          29,
+          1039,
+          1424
+        ],
+        "16": [
+          143,
+          79,
+          943,
+          1325
+        ],
+        "128": [
+          144,
+          80,
+          942,
+          1324
+        ]
+      },
+      "feetAlpha128": {
+        "left": [
+          431,
+          1220,
+          542,
+          1324
+        ],
+        "right": [
+          564,
+          1220,
+          674,
+          1324
+        ]
+      },
+      "rgbaSha256": "db53bb453db2702f42fb14206155f1884fbe77d32634b49b2b75ee0a977d8921",
+      "sourceBytesUnchangedAfterDecode": true,
+      "alpha128BBoxDeltaVsW01": [
+        2,
+        1,
+        -3,
+        1
+      ]
+    },
+    {
+      "id": "WP01",
+      "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "role": "new_work_outfit_book_candidate",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "pngIHDR": {
+        "bitDepth": 8,
+        "colorType": 6,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "fullDecode": true,
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "alphaBBox": {
+        "1": [
+          0,
+          22,
+          1044,
+          1424
+        ],
+        "16": [
+          141,
+          78,
+          946,
+          1325
+        ],
+        "128": [
+          142,
+          78,
+          945,
+          1324
+        ]
+      },
+      "feetAlpha128": {
+        "left": [
+          431,
+          1220,
+          542,
+          1324
+        ],
+        "right": [
+          564,
+          1220,
+          674,
+          1324
+        ]
+      },
+      "rgbaSha256": "b2317b5d2934d8253cc5394c5cfbdfd6843e33f3f5766ea13bd14e6562a13ac0",
+      "sourceBytesUnchangedAfterDecode": true,
+      "alpha128BBoxDeltaVsW01": [
+        0,
+        -1,
+        0,
+        1
+      ]
+    }
+  ],
+  "historical_p04": {
+    "id": "keypose.P04",
+    "file": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+    "expected_bytes": 1094493,
+    "expected_sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+    "registry": "../art-direction/qiguang-c03-review-index.json",
+    "registry_checked": true,
+    "available_here": true,
+    "upload_byte_identity": false,
+    "upload_pixel_comparison": {
+      "kind": "p04-reference-pixel-comparison",
+      "schema_version": 1,
+      "mutation": false,
+      "acceptedOriginal": {
+        "file_name": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+        "bytes": 1094493,
+        "sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+        "registered_identity_match": true
+      },
+      "chatReference": {
+        "file_name": "qiguang-c03-p04-chat-reference.png",
+        "bytes": 1298463,
+        "sha256": "fd91ae1f773e1cbeed70b00b57be07b1fabf0da5cb29948b49b89462433ec773",
+        "registered_identity_match": true
+      },
+      "byteEqual": false,
+      "pixelComparisonPerformed": true,
+      "pixelEqual": false,
+      "dimensions": [
+        1086,
+        1448
+      ],
+      "differingPixels": 25253,
+      "totalPixels": 1572528,
+      "differingPixelBBox": [
+        142,
+        77,
+        943,
+        1328
+      ],
+      "maximumChannelDifference": 5,
+      "rgbaSha256Accepted": "8b093f35c83e990e4cf9d41700d3ad10abdaf963d814811490623ccdc9b542f7",
+      "rgbaSha256Reference": "db53bb453db2702f42fb14206155f1884fbe77d32634b49b2b75ee0a977d8921",
+      "sourceBytesUnchanged": true,
+      "status": "pixel_difference_measured"
+    },
+    "byte_difference_cause": "RGB sample values differ; specific cause undetermined",
+    "source_category": "accepted R02 raw",
+    "comparison_exit": 1,
+    "alpha_identical": true
+  },
+  "generation": {
+    "kind": "qiguang-work-book-image-generation",
+    "date": "2026-11-27",
+    "mode": "built-in image_gen edit",
+    "calls": 1,
+    "edit_target": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+    "supporting_input": "references/qiguang-c03-p04-chat-reference.png",
+    "prompt_file": "IMAGEGEN-PROMPT.txt",
+    "selected_output": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+    "selected_output_bytes": 1049694,
+    "selected_output_sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+    "tool_output_file": "exec-11bf54ba-0829-4896-99d5-df47c3ce9856.png",
+    "canvas": [
+      1086,
+      1448
+    ],
+    "mode_output": "RGBA",
+    "bit_depth": 8,
+    "transparent_background_requested": true,
+    "copy_without_reencoding": true,
+    "pixel_retouching": false,
+    "alignment_or_rescale_of_raw": false,
+    "rejected_candidates": []
+  },
+  "offline_review": {
+    "kind": "qiguang-work-book-offline-art-review",
+    "schema_version": 1,
+    "date": "2026-11-27",
+    "status": "candidate_ready_for_local_web_review",
+    "selected_candidate": "WP01-v1",
+    "generated_candidates": 1,
+    "viewed_source_images": 3,
+    "viewed_offline_pngs": 13,
+    "offline_board_breakdown": {
+      "source_sheet": 1,
+      "backgrounds": 8,
+      "guides": 2,
+      "detail": 2
+    },
+    "viewed_files": [
+      "source-comparison-3x1.png",
+      "1x-light.png",
+      "1x-light-guides.png",
+      "1x-dark.png",
+      "1x-gray.png",
+      "1x-checker.png",
+      "2x-light.png",
+      "2x-light-guides.png",
+      "2x-dark.png",
+      "2x-gray.png",
+      "2x-checker.png",
+      "detail-hands-sleeves-book-light.png",
+      "detail-hands-sleeves-book-dark.png"
+    ],
+    "independent_second_view": {
+      "source_images": 3,
+      "offline_pngs": 6,
+      "files": [
+        "1x-light.png",
+        "1x-dark.png",
+        "2x-light.png",
+        "2x-dark.png",
+        "detail-hands-sleeves-book-light.png",
+        "detail-hands-sleeves-book-dark.png"
+      ],
+      "blocking_revisions": []
+    },
+    "observations": [
+      {
+        "item": "identity",
+        "finding": "E02 自然睁眼、短平闭口，墨蓝短发、画面右金星垂牌、画面左腿带与双靴保持可辨认的 W01 身份。"
+      },
+      {
+        "item": "viewer_left_hand",
+        "finding": "手指搭在左页上缘前方；腕带与裸前臂相连，短袖位于上臂，指尖未穿入书脊。"
+      },
+      {
+        "item": "viewer_right_hand",
+        "finding": "拇指在右侧封面前，多指和掌部覆盖下沿承托，手／腕带／前臂的顺序可读。"
+      },
+      {
+        "item": "book",
+        "finding": "浅色页块在中缝汇合，中央金色书脊连接深蓝封面，金边在未被手指遮住处连续。"
+      },
+      {
+        "item": "outfit_occlusion",
+        "finding": "白短袖、金边深色袖口、裸前臂和独立星纹腕带保留；未带入基础装披肩或长袖。书自然遮住下部马甲与腰带。"
+      },
+      {
+        "item": "small_stage",
+        "finding": "186×248 离线板可读出 E02、短袖与整体搭页／托书；372×496 及局部板确认细指线与遮边。"
+      },
+      {
+        "item": "backgrounds",
+        "finding": "浅／深／灰／棋盘四底下角色完整；深底发梢和靴筒对比较低但轮廓连续，未见影响目标尺寸辨认的光边或碎点。"
+      }
+    ],
+    "blocking_revisions": [],
+    "metrics_source": "INPUT-REVIEW.json",
+    "metrics_convention": "alpha>=128; half-open source pixel bounding boxes",
+    "wp01_bbox_delta_vs_w01": [
+      0,
+      -1,
+      0,
+      1
+    ],
+    "feet_bottom_delta_source_px": {
+      "left": 1,
+      "right": 1
+    },
+    "feet_bottom_delta_at_target_pixels": {
+      "186x248": 0.1712707182320442,
+      "372x496": 0.3425414364640884
+    },
+    "browser_review": {
+      "executed": false,
+      "png_ui_pairs": 0
+    },
+    "historical_p04_rgba_comparison": {
+      "status": "pending_local_source",
+      "byte_identity": false,
+      "cause_of_byte_difference": "not established"
+    },
+    "native_review_executed": false
+  },
+  "package": {
+    "file": "qiguang-work-book-c03-r01-2026-11-27.zip",
+    "bytes": 13147529,
+    "sha256": "bf2b727841119f23a711cc310df2dd159d6d60af07f3b75c8ebec35f66868a71",
+    "crc": "passed",
+    "files_including_manifest": 30,
+    "verified_manifest_files": 29,
+    "manifest_bytes": 4974,
+    "manifest_sha256": "7b8ca98c4bfbd6d55908d1966f4947f0f447657c7097a855d1ae79dec6a75457",
+    "package_verifier_exit": 0,
+    "package_verifier": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 29,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 13,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "historicalP04PixelComparison": "not performed by this tool",
+      "mutation": false
+    }
+  },
+  "local_web": {
+    "status": "passed",
+    "actual_png_ui_pairs": 30,
+    "planned_pairs": {
+      "wp01_static": 10,
+      "w01_round_trip": 12,
+      "uploaded_p04_and_wp01": 8,
+      "total": 30
+    },
+    "additional_historical_p04_review": {
+      "pairs": 4,
+      "purpose": "Historical original under each matching size/background; compared to the uploaded P04 and WP01."
+    },
+    "capture_commit": "3eb99daa59c6e600e747836e50af14670f9606c1",
+    "platform": "macOS 26.5.1 (25F80) arm64",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "actual_breakdown": {
+      "wp01_static": 10,
+      "w01_round_trip": 12,
+      "uploaded_p04_and_wp01": 8
+    },
+    "reviewed_pairs_including_history": 34,
+    "excluded_first_attempt": {
+      "pairs_saved": 10,
+      "reason": "Download event timed out on step 11; repeated each complete size/background sequence on its own single page."
+    },
+    "png_sizes": [
+      [
+        187,
+        249
+      ],
+      [
+        373,
+        497
+      ]
+    ],
+    "single_frame": {
+      "x": 0,
+      "y": 0,
+      "width": 1086,
+      "height": 1448
+    },
+    "expression": null,
+    "expression_order": null,
+    "pixel_comparisons": {
+      "p04_channel_delta_max": [
+        5,
+        5,
+        5,
+        0
+      ],
+      "p04_pixels_by_channel": [
+        11402,
+        12884,
+        11699,
+        0
+      ],
+      "p04_detail_crop": {
+        "pixels": 8104,
+        "maxChannel": 5
+      },
+      "rounds": {
+        "1x-light": {
+          "w01_wp01": {
+            "pixels": 17017,
+            "maxChannel": 225
+          },
+          "w01_return": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "uploaded_historical": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "wp01_repeated": {
+            "pixels": 0,
+            "maxChannel": 0
+          }
+        },
+        "1x-dark": {
+          "w01_wp01": {
+            "pixels": 16816,
+            "maxChannel": 227
+          },
+          "w01_return": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "uploaded_historical": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "wp01_repeated": {
+            "pixels": 0,
+            "maxChannel": 0
+          }
+        },
+        "2x-light": {
+          "w01_wp01": {
+            "pixels": 67121,
+            "maxChannel": 226
+          },
+          "w01_return": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "uploaded_historical": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "wp01_repeated": {
+            "pixels": 0,
+            "maxChannel": 0
+          }
+        },
+        "2x-dark": {
+          "w01_wp01": {
+            "pixels": 66332,
+            "maxChannel": 230
+          },
+          "w01_return": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "uploaded_historical": {
+            "pixels": 0,
+            "maxChannel": 0
+          },
+          "wp01_repeated": {
+            "pixels": 0,
+            "maxChannel": 0
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "started": "2026-11-27T08:26:47.783Z",
+      "chromium": "151.0.7922.34",
+      "page_errors": [],
+      "external_requests": 0,
+      "reduced_motion_blocks_play": true,
+      "failed_import_message": "载入失败：浏览器无法解码这张图片。",
+      "failed_import_retained_wp01": true,
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": []
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": []
+      },
+      "status": "passed",
+      "browser_closed": true,
+      "finished": "2026-11-27T08:26:48.591Z"
+    },
+    "page_errors": 0,
+    "external_requests": 0,
+    "visual_findings": [
+      "小档可读 E02、短袖、搭页与托底。大档可见左指压住左页上沿，右手遮住右封面下沿，腕饰与袖缘之间有裸前臂。",
+      "两侧页块向中央金脊收拢。书在胸饰下、腰带前。深底靴侧对比低，金色靴底连续。",
+      "同台往返脸宽和脚底平稳，两靴略高于参考线。历史与上传 P04 在四次同设置比较中均为零截图像素差。"
+    ],
+    "blocking_revisions": []
+  },
+  "native_work_outfit_review": {
+    "status": "not_run"
+  },
+  "final_four_suites": {
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/110",
+    "required_on_clean_final_head": true
+  },
+  "next_action": "工作装阅读目光及取放书过渡分项制作。",
+  "github_actions": "remain_disabled",
+  "local_evidence": {
+    "directory": "art-w04-wp01-pr110-local",
+    "sha256": {
+      "archive.json": "44d33ab450ad82177900239ded67862cb8893c7d8694a9f93fae53b5905edfef",
+      "package-verification.json": "e19a41e5dc96a26d5295ef213ee95f396c4c63d106e9c83ee99fa20dd436b333",
+      "p04-reference-comparison.json": "a4fc1419557874c599a5df3d9d7aadcb0d4e9cb4f354f59437d92758de1f587b",
+      "input-measurements.json": "d3e67e48fe35cf95e540edc09e8a186a5c349413ac4ae612c52dea28084e43e4",
+      "wp01-static/manifest.json": "427c58f80cd9e298ab760f65fb6b2c978271cee448d4bd2554829589b68e094f",
+      "rounds-final/manifest.json": "5a1cd6bec346697f3a8df9a03c403861a70475db28626031f8d2cf1d4e45ce97",
+      "lifecycle/manifest.json": "c7b56d2dfa9b6afea7b066561bb59737b0a6eab03c241e3fcf4a51733c494acb",
+      "pixel-comparison.json": "c9a1bb8ac763e3b17fd6a673221be4491e525116fdec17b0fc3b6221594f9c5f",
+      "rounds/manifest.json": "ca2fd81978fca549ff28b52995d99920c5ba4b9dd86d08af31dacdfceb3a1613"
+    }
+  }
+}
