@@ -1,6 +1,6 @@
 # ART-W04 · 栖光 C03 工作装首稿本地 Codex 任务
 
-**日期：** 2026-11-27 · **Issue：** [#105](https://github.com/lgw2023/U-AETHERIA/issues/105)。  
+**日期：** 2026-11-27 · **Issue：** [#105](https://github.com/lgw2023/U-AETHERIA/issues/105)。
 **当前状态：** W01 已生成并完成离线两档四底及参考线审阅，交付事实见[阶段报告](../../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)；本机原画验收和最终四组尚待本任务执行。
 
 ## 可直接粘贴的简版
