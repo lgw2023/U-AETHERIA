@@ -14,6 +14,23 @@ PROFILE_METHODS = {
     "profile_create": "character_create_receipted",
     "profile_edit": "character_edit_receipted",
 }
+PERSONA_FIELDS = {
+    "persona_get": ("persona_version",),
+    "persona_versions": ("after", "limit"),
+    "persona_candidates": ("after", "limit", "pending_only"),
+    "persona_inspect": ("candidate_id",),
+    "persona_control": ("request_key", "change"),
+    "persona_evaluate": ("memory_id", "memory_version", "permission_version", "expected_persona_version", "allow"),
+    "persona_audit": ("after", "limit"),
+    "persona_memories": ("cursor", "limit"),
+    "persona_sources": ("memory_id", "memory_version", "after", "limit"),
+}
+REVIEW_TARGET = {"candidate_id", "expected_candidate_version"}
+PERSONA_CHANGES = {
+    "edit": {"field_id", "value"}, "edit_candidate": REVIEW_TARGET | {"value"},
+    "accept": REVIEW_TARGET, "reject": REVIEW_TARGET, "lock": {"field_id", "locked"},
+    "pause": {"paused"}, "rollback": {"target_version"},
+}
 PROFILE_KEYS = {"display_name", "description", "language"}
 
 
@@ -36,6 +53,7 @@ class QuickChat:
         self.lock = Lock()
         self.memory_lock = Lock()
         self.profile_lock = Lock()
+        self.persona_lock = Lock()
         self.generation = 0
         self.closed = False
         self.binding_changed = binding_changed
@@ -70,6 +88,8 @@ class QuickChat:
     async def handle(self, key, item):
         if not self.state:
             return {"error": "no_core"}
+        if key in PERSONA_FIELDS:
+            return await self.persona(key, item)
         if key in PROFILE_METHODS:
             return await self.profile(key, item)
         if key == "chat_choices":
@@ -81,6 +101,7 @@ class QuickChat:
             status = await request(self.state, "status")
             owner = await request(self.state, "owner")
             return {"owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
+                    "persona_review": owner.get("persona_review", 0),
                     "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": self.scope}
         scope = {k: item[k] for k in ("character_id", "conversation_id") if k in item}
         if key == "chat_bind":
@@ -127,6 +148,38 @@ class QuickChat:
         return {"binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
                 "stream": stream, "number": status["number"], "context_mode": status.get("context_mode"), "route": status.get("route")}
+
+    async def persona(self, method, item):
+        scope_keys = {"owner_id", "character_id"}
+        if not isinstance(item, dict) or not scope_keys <= item.keys() or item.keys() - scope_keys - set(PERSONA_FIELDS[method]):
+            return {"error": "invalid_request"}
+        owner = await request(self.state, "owner")
+        if owner["owner_id"] != item["owner_id"]:
+            return {"error": "stale_owner"}
+        if owner.get("persona_review") != 1:
+            return {"error": "persona_unavailable"}
+        if method == "persona_control":
+            change = item.get("change")
+            if not isinstance(change, dict) or not isinstance(change.get("action"), str):
+                return {"error": "invalid_request"}
+            keys = PERSONA_CHANGES.get(change["action"])
+            if keys is None or change.keys() != keys | {"action", "expected_persona_version"}:
+                return {"error": "invalid_request"}
+        if method not in ("persona_memories", "persona_sources"):
+            return await request(self.state, method, **item)
+        character = item["character_id"]
+        scope = {"owner_id": owner["owner_id"], "character_id": character}
+        card = await request(self.state, "character_get", character_id=character)
+        if card["owner_id"] != item["owner_id"] or card["state"] != "active":
+            return {"error": "evidence_unavailable"}
+        fields = {key: item[key] for key in PERSONA_FIELDS[method] if key in item}
+        if method == "persona_sources":
+            return await request(self.state, "memory_evidence", **scope,
+                                 subject_actor_id=card["actor_id"], **fields)
+        page = await request(self.state, "memory_search", **scope,
+                             query={"subject_actor_id": card["actor_id"]}, **fields)
+        return {**page, "items": [{k: row[k] for k in ("id", "version", "permission_version", "content")}
+                                  for row in page["items"] if row["memory_type"] in ("fact", "summary")]}
 
     async def profile(self, key, item):
         method = PROFILE_METHODS[key]
@@ -242,13 +295,16 @@ class QuickChat:
     def close(self):
         with self.lock:
             self.closed = True
+        with self.persona_lock:
+            pass  # Drain the role-scoped operation before retiring its bridge.
         with self.profile_lock:
             pass  # Drain an already dispatched profile write.
         with self.memory_lock:
             pass  # Drain a dispatched memory command before retiring the renderer.
 
     def call(self, key, item):
-        with self.profile_lock if key in PROFILE_METHODS else self.lock:
+        lock = self.persona_lock if key in PERSONA_FIELDS else self.profile_lock if key in PROFILE_METHODS else self.lock
+        with lock:
             if self.closed:
                 return {"error": "stale_binding"}
             try:

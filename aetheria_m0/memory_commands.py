@@ -26,6 +26,8 @@ def command(store, method, request, valid_id):
             raise Rejected("invalid_request")
         return value
 
+    if request.get("owner_id", store.identity.owner_id) != store.identity.owner_id:
+        raise Rejected("stale_owner")
     character = identifier("character_id")
     memory = store.memory
     if method == "memory_external_create":
@@ -58,6 +60,9 @@ def command(store, method, request, valid_id):
         version = request.get("memory_version")
         if bool(candidate) == bool(item) or (item and (type(version) is not int or not 1 <= version < 2**63)):
             raise Rejected("invalid_request")
+        if "subject_actor_id" in request:
+            scope, permission = memory.access(character)
+            store.memory_projection.approved(scope, permission, identifier("subject_actor_id"), item, version)
         return memory.evidence_page(character, candidate, item, version, request.get("after", 0),
                                     request.get("limit", 20))
     if method == "memory_search":

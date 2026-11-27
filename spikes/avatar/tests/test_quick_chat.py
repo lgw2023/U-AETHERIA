@@ -22,6 +22,37 @@ class QuickChatTests(unittest.TestCase):
         self.scope = {"character_id": "a", "conversation_id": "first"}
         self.active = {"state": "active", "character_state": "active"}
 
+    def test_persona_requires_its_own_capability_and_exact_owner(self):
+        chat = QuickChat(self.args, lambda _: self.fail("Persona rebound the chat"))
+        target = dict(owner_id="owner", character_id="a")
+        owner = dict(owner_id="owner", profile_receipts=1)
+        with patch("quick_chat.request", AsyncMock(return_value=owner)) as ipc:
+            self.assertEqual(chat.call("persona_get", target), {"error":"persona_unavailable"})
+            owner["persona_review"] = 1
+            self.assertEqual(chat.call("persona_get", dict(target, owner_id="peer")), {"error":"stale_owner"})
+            self.assertEqual(chat.call("persona_get", dict(target, conversation_id="other")), {"error":"invalid_request"})
+            for change in ({"action":"auto"}, {"action":"accept", "candidate_id":"c"},
+                           {"action":"pause", "paused":True, "expected_persona_version":1, "extra":False}):
+                self.assertEqual(chat.call("persona_control", dict(target, change=change, request_key="k")),
+                                 {"error":"invalid_request"})
+            self.assertEqual({call.args[1] for call in ipc.await_args_list}, {"owner"})
+        self.assertEqual(chat.scope, {})
+
+    def test_picker_uses_authoritative_character_actor_and_preserves_empty_page_cursor(self):
+        chat = QuickChat(self.args, lambda _: None)
+        target = dict(owner_id="owner", character_id="a")
+        owner = dict(owner_id="owner", persona_review=1)
+        character = dict(owner_id="owner", state="active", actor_id="role-actor")
+        cursor = {"binding":"bound", "after":[0,0,"m",1]}
+        page = {"items":[{"memory_type":"reflection"}], "next_cursor":cursor}
+        with patch("quick_chat.request", AsyncMock(side_effect=[owner,character,page])) as ipc:
+            self.assertEqual(chat.call("persona_memories", target), {"items":[], "next_cursor":cursor})
+            self.assertEqual(ipc.await_args.kwargs, dict(**target, query={"subject_actor_id":"role-actor"}))
+        with patch("quick_chat.request", AsyncMock(side_effect=[owner,character,{"items":[]}])) as ipc:
+            chat.call("persona_sources", dict(target, memory_id="m", memory_version=2))
+            self.assertEqual(ipc.await_args.kwargs, dict(**target, subject_actor_id="role-actor",
+                                                        memory_id="m", memory_version=2))
+
     def test_profile_allowlist_without_binding(self):
         chat = QuickChat(self.args, lambda _: None)
         profile = dict(display_name="资料", description="简介", language="zh")
