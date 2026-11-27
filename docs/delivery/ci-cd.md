@@ -33,7 +33,9 @@ python3 scripts/local_checks.py
 | 原生外观与工坊短时驻留 | 同一原生检查组验证共用 PortraitView 的几何/alpha/镜像/离屏密度，生成 41 场景审阅册，并执行 120 秒实际 AppKit 驻留及减少动态的预期拒绝 | 合成输入使用显式进程内动态夹具，记录实际/有效设置，不写系统偏好；覆盖渲染、生命周期、缓存与资源记录。原画人工结论和完整 1800 秒常驻另行记证，见[外观验收报告](../quality/avatar-appearance-review-2026-11-25.md) |
 | 独立外观预览器 | `art-preview` 组运行 Node 逻辑测试及锁定 Playwright 的 Chromium 回归，保存截图与 execution.json；完整节奏验收中 18 项逻辑、25 组本机 Chromium 均通过，见[完整节奏报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md) | file:// 初始化、单图/八格导入、比例、控制与减少动态；分镜另覆盖完整时长、分组/局部依赖、共享来源、暂停取消、后发导入和清理。旧四组十二条保留，cycle 新增 15/14/30 段、P03 可选和整段接缝检查，本机另完成两档 6 次正常速度实播与 389 对原画网页证据。工作树/源码 VM、离线原画和 MP4 均不代替最终 clean head 四组或真实网页/平台验收；历史接受结论见[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)，命令见[运行说明](../../spikes/avatar/art-preview/README.md) |
 
-R02新增`cycle-r02`三条配置与M01/M02依赖，保持旧五组十五条；准备提交83f4710已实际通过synthetic（86 Python＋6 Node）与20项预览Node逻辑。四参考已齐，两新图选稿用于本机审阅；两档六次 R02 原画实播通过，最终干净 head 的 27 组 Chromium 与四组门禁回执见 PR #93，见[R02记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
+R02新增`cycle-r02`三条配置与M01/M02依赖，保持旧五组十五条；20项预览Node逻辑、27组Chromium及两档六次R02原画实播已通过，最终干净head四组门禁见[PR #93](https://github.com/lgw2023/U-AETHERIA/pull/93)及[R02记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。上表完整节奏R01的18/25保留为该历史版本结果。
+
+2026-11-27 [Issue #94](https://github.com/lgw2023/U-AETHERIA/issues/94)为`art-preview`组增加只读审阅索引来源核验和8项Python专项，随后执行既有Node/Chromium检查；回执名为`avatar-art-review-index.json`。默认只比较公开仓库的登记字段，`asset_checks.status=not_run`。实际原件可通过显式`--asset-root`另行核对，命令见[预览器说明](../../spikes/avatar/art-preview/README.md#od-041-制作资料索引核验)。此工具不改变生产资源契约，自动索引通过不计美术验收。本阶段实际运行范围与最终门禁状态见[执行记录](../quality/qiguang-c03-selection-2026-11-27.md)。
 
 **当前未自动启用：** 全库Markdown文件/锚点检查、Feature/ADR/验收ID引用检查、OpenAPI breaking-change、Swift/TypeScript兼容fixtures、完整迁移升级、完整的 Secret/依赖/许可/生产资源扫描和平台实机测试。Avatar 的 source/synthetic 边界检查只覆盖其脚本明确列出的规则。全库引用可以在文档评审中人工或以临时静态工具检查，需逐次记录结果；不因此宣称持续CI门禁已建立。
 

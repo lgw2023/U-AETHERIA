@@ -1,0 +1,213 @@
+{
+  "record_type": "qiguang_c03_selection_review",
+  "date": "2026-11-27",
+  "issue": 94,
+  "status": "local_intake_and_comparison_passed",
+  "baseline": {
+    "main": "a08f5db2fb177c8a7a6d310c14166396ab4f5702",
+    "r02_tested_head": "603a1c132941d1e3de179ec3afec8c07cdc1f960",
+    "r02_capture_head": "92f1e54f41e128ab722b0d9beec17ab1857d3ced",
+    "shared_tree": "77a2689bcf47fc6fb23c23ebb9353246e882c96e",
+    "r02_pr": 93,
+    "r02_pr_state": "merged",
+    "r02_issue": 92,
+    "r02_issue_state_reason": "completed"
+  },
+  "index": {
+    "path": "docs/art-direction/qiguang-c03-review-index.json",
+    "bytes": 31406,
+    "sha256": "cc8e0500d1b19dd2b06ee4e360ee38ce46bc5f58ecc7f6ebb80eb59780428abf",
+    "source_records": 9,
+    "field_bindings": 162,
+    "semantic_assets": 51,
+    "unique_sha256": 50,
+    "runtime_manifest": false,
+    "source_check": "passed",
+    "default_asset_check": "not_run",
+    "cycle_r02_members": 28,
+    "cycle_r02_required": 27,
+    "cycle_r02_optional": "keypose.P03"
+  },
+  "actual_input": {
+    "scope": "preparation environment only; full macOS intake below",
+    "files_checked": 1,
+    "files_read": 1,
+    "unique_files_verified": 1,
+    "file": "qiguang-master-c03-e02-raw.png",
+    "bytes": 1081243,
+    "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+    "bytes_unchanged": true,
+    "remaining_unique_files_not_read_here": 49,
+    "visual_reviews_performed": 0
+  },
+  "tool_validation": {
+    "execution_scope": "preparation working tree; published-head receipts are recorded with SHA in linked PR",
+    "python_unit_tests": {"tests": 8, "passed": 8, "failed": 0},
+    "source_cli_exit": 0,
+    "master_cli_exit": 0,
+    "files_read_count_fix": "count only status=read; keep files_checked for all candidates",
+    "independent_synthetic_review": "27-required input, aliases, optional/required cross-group selection and conflicting files verified",
+    "original_files_modified": false,
+    "files": [
+      {"path": "spikes/avatar/art-preview/verify-review-index.py", "bytes": 14407, "sha256": "fe6c75a97eddb6ee26a71c163f1b2c47f10d46b9a108ba64378b02fa4de116e0"},
+      {"path": "spikes/avatar/art-preview/tests/test_verify_review_index.py", "bytes": 6384, "sha256": "6ac7e68ae847eb733665d6ff7029dcc75ec8bc50efd435e58aae1b70e918ab96"}
+    ],
+    "receipts": [
+      {"file": "od041-index-checks/final-source-records.json", "bytes": 814, "sha256": "6060eece6020f157e9d71adc0e5d783f161bcdab4edb3f82680184cdcf7f8460"},
+      {"file": "od041-index-checks/final-actual-master.json", "bytes": 1414, "sha256": "a9eefaa1d1abc5554f298132cd00383e57ffdbc516174ddc1490aecace307c39"}
+    ]
+  },
+  "local_acceptance": {
+    "platform": "macOS 26.5.1 (25F80), arm64",
+    "review_head": "7db693b8d2e3e6944ca7ca92bbc765c6f5a9bc1e",
+    "evidence_root": "qiguang-c03-pr95-local",
+    "source_checks": {
+      "status": "passed",
+      "source_records": 9,
+      "field_bindings": 162,
+      "semantic_assets": 51,
+      "unique_sha256": 50,
+      "errors": []
+    },
+    "all_originals": {
+      "status": "verified",
+      "selected_groups": [
+        "references",
+        "master",
+        "expressions",
+        "turnaround",
+        "halfbody",
+        "keyposes",
+        "cycle-r02"
+      ],
+      "semantic_assets": 51,
+      "required_semantic_assets": 51,
+      "unique_sha256": 50,
+      "roots_supplied": 7,
+      "files_checked": 57,
+      "files_read": 57,
+      "counts": {
+        "verified": 51,
+        "missing": 0,
+        "mismatch": 0,
+        "conflict": 0
+      },
+      "required_missing": 0
+    },
+    "cycle_r02": {
+      "status": "verified",
+      "selected_groups": [
+        "cycle-r02"
+      ],
+      "semantic_assets": 28,
+      "required_semantic_assets": 27,
+      "unique_sha256": 28,
+      "roots_supplied": 1,
+      "files_checked": 28,
+      "files_read": 28,
+      "counts": {
+        "verified": 28,
+        "missing": 0,
+        "mismatch": 0,
+        "conflict": 0
+      },
+      "required_missing": 0
+    },
+    "aliases": "C03 master, front E02, expression E02 and P00 share one digest across five candidate paths.",
+    "receipts_sha256": {
+      "source.json": "6060eece6020f157e9d71adc0e5d783f161bcdab4edb3f82680184cdcf7f8460",
+      "input-review.json": "0093ec89374a952af9fe103d8ff65d3d495cc84f9d8b7de733fe1fa0211b6904",
+      "cycle-review.json": "d2d6b0e27496824b66c2e3da2c8b35237aa5c7257b10b84c39ebf22d44e2adb6",
+      "review/index.json": "68e26ce90349ba373b26774fb93f8e6c72a6b010e76abe6ea869c57b0d2078f8"
+    },
+    "reused_evidence": {
+      "source": "#93 / qiguang-r02-pr93-local",
+      "capture_head": "92f1e54f41e128ab722b0d9beec17ab1857d3ced",
+      "sha256": {
+        "playback/index.json": "09025da4835655b930eddc4903a1612127ee91c246e19e585c296bcf7afcfbbe",
+        "playback/page@01a099e4f133bcdf2a9d5880427232a9.webm": "06dec49b881224d4ed2271ab87a7b31f4ad453b3398a65ce752688a2d4eada04",
+        "playback/page@9611e5023d31ee8184fe64195d2bf2a2.webm": "8aaffc5cc7ff462e53322948a2c14790c9e52ee78f4300a02584089654e7c8a3",
+        "art-index.json": "fce8337c9b2292b39d6fdd83ef8718066ea5c78cf1e2845030052422be79165f",
+        "movie-review.json": "da7cbf3fef9e043af3829accd6e65022b14fca274686ae4935a8671ac722a0e7"
+      }
+    },
+    "new_observation": {
+      "boards": 15,
+      "archived_video_frames_sampled": 36,
+      "review_sizes_px": [
+        [
+          186,
+          248
+        ],
+        [
+          372,
+          496
+        ]
+      ],
+      "observations": [
+        {
+          "item": "两张参考与正侧背",
+          "boards": ["references.png", "views-1.png", "views-2.png"],
+          "finding": "REF-01 的短发露出后肩，REF-02 的长发盖住后背。C03 的浅蓝发梢停在披肩上方。S04 朝画面左，金星和垂牌在可见侧。转到背视 B02，金饰露在画面左缘、腿带换到右侧，披肩下摆中央可见蓝菱形。回到正面，金星与腿带回到原侧。侧视鞋尖靠左、背视靴底略高，沿用 #74 的投影与落脚记录。"
+        },
+        {
+          "item": "E01 / E06",
+          "boards": ["faces-01-06-02-07-1.png", "faces-01-06-02-07-2.png"],
+          "finding": "小档可直接分出 E01 睁眼、闭口微笑与 E06 弧形闭眼、张口笑。半身保留同一眼口形状。"
+        },
+        {
+          "item": "E02 / E07",
+          "boards": ["faces-01-06-02-07-1.png", "faces-01-06-02-07-2.png"],
+          "finding": "两张均闭口。E02 的眼睛较圆，E07 第二稿上睑较低、较平。小档并排能辨出认真脸，单看嘴线不足以区分。"
+        },
+        {
+          "item": "E03 / E08",
+          "boards": ["faces-03-08-04-05-1.png", "faces-03-08-04-05-2.png"],
+          "finding": "E03 眼睛圆睁，嘴呈小 O 形。E08 内眉抬起、眼睑压低、嘴角向下。全身与半身的小档都能读出惊讶与委屈。"
+        },
+        {
+          "item": "E04 / E05",
+          "boards": ["faces-03-08-04-05-1.png", "faces-03-08-04-05-2.png"],
+          "finding": "E04 目光偏向一侧，嘴角轻抬。E05 直视、抿嘴，两侧腮纹在大档更清楚。"
+        },
+        {
+          "item": "八张半身的构图",
+          "boards": ["faces-01-06-02-07-1.png", "faces-01-06-02-07-2.png", "faces-03-08-04-05-1.png", "faces-03-08-04-05-2.png"],
+          "finding": "同宽容纳完整画布时，全身换半身后脸宽相近，眼线下移，腰带下方出现平直切边。八张半身的星饰和肩线位置一致。固定窗 [0,0,1086,1024] 可直接交接。"
+        },
+        {
+          "item": "P00–P05",
+          "boards": ["poses-1.png", "poses-2.png"],
+          "finding": "P00 两手垂下，P01 抬掌轻回应，P02 指尖靠近下巴。P03 与 P04 均持打开的书，画面左手分别提至书页上方和落近页沿。P05 空手在腰前交叠。P03 留作与阅读姿势比较的静态图。"
+        },
+        {
+          "item": "R02 取书",
+          "boards": ["r02-pickup-1.png", "r02-pickup-2.png"],
+          "finding": "书从双掌下方上移，M02 仍留掌书间隙，随后指尖遮住封面边缘，最后持开书回看。沿用 J03 两步 45/33 源像素的既有评定。"
+        },
+        {
+          "item": "R02 放书",
+          "boards": ["r02-putdown-1.png", "r02-putdown-2.png"],
+          "finding": "由持开书开始，合书后手与书分开，书降至双靴前再出画。M01 手指已向内收，末帧两臂回到 P00。沿用 J12 已接受的小幅靴底起伏。"
+        },
+        {
+          "item": "R02 完整轮",
+          "boards": ["r02-full-1.png", "r02-full-2.png"],
+          "finding": "书角从画面下沿出现。低位持闭书 book.B02、B06 俯眼阅读与 P04 抬眼回视可以分辨，出书后双手回到空手待机。两档均能读出这段动作。"
+        }
+      ],
+      "original_art_live_runs": 0
+    },
+    "index_unit_tests": {
+      "passed": 8,
+      "failed": 0
+    },
+    "final_clean_head_four_suites": {
+      "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/95",
+      "binding": "Final SHA, four exit codes, clean snapshots and summary digest are published together after commit."
+    }
+  },
+  "next_delivery": "ART-W06: native static fallback from C03/E02/P00, full/half expression mapping, one finite R02 sequence with completion, Stop and reduced-motion static target.",
+  "od041_overall_closed": false,
+  "new_30_minute_residency": false
+}
