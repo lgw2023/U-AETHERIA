@@ -15,7 +15,7 @@ from aetheria_m0.history import encode
 from aetheria_m0.live import BASE_CATEGORIES, COMBINED_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, read_route
 from context_preview_acceptance import select_turn, user_turn
 from live_memory_acceptance import ask_live, read_bound_manifest, witness_metadata
-from live_persona_acceptance import OBSERVATION, MANUAL, PROMPTS, PUBLIC, ROLE, UPDATED, edit, native, persona_basis
+from live_persona_acceptance import MANUAL, PROMPTS, PUBLIC, ROLE, UPDATED, edit, native, persona_basis
 from memory_acceptance import act, choose, control, inspect, ipc, memory, open_chat, send_from_field
 from m0.tests.cognitive_integration import discarded
 from m0.tests.identity_integration import expect_rejected
@@ -29,7 +29,7 @@ from context_preview_acceptance import save
 GROWTH = dict(field="expression_style", value="先给短结论", scene="解释复杂问题时")
 
 
-def record(core, pet, scope, prompt, out, *, persona, version=None, memory_items=(), endpoint=None):
+def record(core, pet, scope, prompt, out, *, persona, version=None, memory_items=(), endpoint=None, manual_field="habit"):
     assert not ipc(core, "conversation_history", **scope)["items"]
     control(pet, "traceStream")
     turn, operation = ask_live(pet, core, scope, prompt)
@@ -72,7 +72,7 @@ def record(core, pet, scope, prompt, out, *, persona, version=None, memory_items
             assert ref["field_id"] == value["field"] and ref["slot"] == i and mapping["outbound_path"] == f"persona[{i}]"
             assert ref["content_sha256"] == mapping["content_sha256"] == sha256(encode(value)).hexdigest()
             assert value["value"] in ui and value["scene"] in ui and f"当时人格 v{version}" in ui
-            if value["field"] == "expression_style":
+            if value["field"] != manual_field:
                 assert ref["origin"] == "growth" and len(ref["evidence"]) == 2 and "人工接受成长" in ui
             else:
                 assert ref["origin"] == "manual" and not ref["evidence"] and "手动" in ui
@@ -173,8 +173,25 @@ def race(opts, core, out, endpoint):
     categories = COMBINED_CATEGORIES if combined else PERSONA_CATEGORIES
     with native(opts, core, out, endpoint=endpoint, categories=categories) as pet:
         scope = choose(pet, ROLE)["scope"]
+        char = scope["character_id"]
+        manual_field, growth, version = "habit", GROWTH, 3
+        expected = [dict(field=manual_field, **MANUAL), growth]
+        if not combined:
+            # The observation vocabulary has one admissible expression-style assertion.
+            # Use a shared activity with two distinct admissible values for a genuine A5 correction.
+            mid = asyncio.run(approved_memory(core, scope, "walk", "我们完成了散步", count=2))
+            manual_field = "expression_style"
+            ipc(core, "persona_control", character_id=char, request_key="style", change=dict(
+                action="edit", field_id=manual_field, value=MANUAL, expected_persona_version=3))
+            candidate = ipc(core, "persona_evaluate", character_id=char, memory_id=mid, memory_version=1,
+                            permission_version=1, expected_persona_version=4, allow=True)
+            ipc(core, "persona_control", character_id=char, request_key="accept-walk", change=dict(
+                action="accept", candidate_id=candidate["candidate_id"], expected_persona_version=4, expected_candidate_version=1))
+            growth = dict(field="habit", value="愿意陪伴散步", scene="共同安排户外活动时")
+            expected, version = [growth, dict(field=manual_field, **MANUAL)], 5
+            scope = choose(pet, ROLE)["scope"]
         first = record(core, pet, scope, PROMPTS[0], out/"before.json",
-                       persona=[dict(field="habit", **MANUAL), GROWTH], version=3, endpoint=endpoint)
+                       persona=expected, version=version, endpoint=endpoint, manual_field=manual_field)
         prompt = "按本回合依据写一句话"
         endpoint.responder = lambda text, archive: "旧字段增量 迟到终态"
         held = endpoint.hold(prompt)
@@ -194,14 +211,18 @@ def race(opts, core, out, endpoint):
             turn = user_turn(core, scope, prompt)
             assert row["operation"] == turn["operation"]
             act(pet, "open")
-            assert act(pet, "active")["version"] == 1
+            active = act(pet, "active")
+            if not combined and active["target"] != mid:
+                memory(pet, "keyword", text="共同完成")
+                active = act(pet, "search")
+            assert active["version"] == 1 and (combined or active["target"] == mid)
             with patch.object(QuickChat, "handle", hold_prefix):
                 assert entered.wait(4)
                 try:
                     if combined:
                         assert "已在本机停止使用" in act(pet, "forget")["notice"]
                     else:
-                        memory(pet, "draft", text=OBSERVATION)
+                        memory(pet, "draft", text="共同完成：读书计划")
                         assert act(pet, "save")["version"] == 2
                     bound = {k: turn[k] for k in ("operation", "turn_id")}
                     assert ipc(core, "stream_prefix", **scope, **bound)["prefix"] is None
@@ -214,8 +235,8 @@ def race(opts, core, out, endpoint):
         asyncio.run(discarded(core, scope, turn["operation"], "persona_evidence_invalidated"))
         inspect(pet, lambda r: not r["operation"] and "旧字段增量" not in r["history"] and "迟到终态" not in r["history"])
         ui = persona_basis(pet, first, "来源已失效")
-        assert MANUAL["value"] in ui and GROWTH["value"] not in ui and "消息 #" not in ui
-        assert current_fields(core, scope["character_id"]) == (3, dict(habit=MANUAL))
+        assert MANUAL["value"] in ui and growth["value"] not in ui and "消息 #" not in ui
+        assert current_fields(core, char) == (version, {manual_field: MANUAL})
         save(out/"after.json", dict(native_basis=ui, original_turn=first, invalidated_turn=turn))
     return dict(external_requests=0, fixture_requests=len(endpoint.requests))
 
