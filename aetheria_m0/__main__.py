@@ -121,7 +121,7 @@ async def main(config):
     if config.command == "route-check":
         route = read_route(config.state)
         ref = route.public.get("credential_ref")
-        print(json.dumps({**route.snapshot(), "memory_enabled": route.memory_enabled, "status": route.state,
+        print(json.dumps({**route.snapshot(), **route.categories_status(route.enabled), "status": route.state,
                           "credential_present": bool(ref and os.environ.get(ref, "").strip())}, ensure_ascii=False))
         return
     if config.command in ("start", "_core"):

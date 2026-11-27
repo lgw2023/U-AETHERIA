@@ -9,6 +9,10 @@ from .memory_extractor import Source, admitted_claim
 SCOPE = "(owner_id,character_id)=(?,?)"
 
 
+LIVE_FIELDS = ("values", "core_trait", "self_definition", "boundaries", "interest", "habit",
+               "expression_style", "interaction_preference")
+
+
 def value_json(value):
     if (not isinstance(value, dict) or value.keys() != {"value", "scene"}
             or any(not isinstance(text, str) or not text.strip() or any(ord(ch) < 32 for ch in text)
@@ -248,6 +252,64 @@ class Persona:
         return {"version": version, "fields": {
             key: json.loads(value) for key, (value, _) in self.values(actual, permission, version).items()
         }}
+
+    def live_fields(self, scope, permission, version, *, fields=LIVE_FIELDS):
+        """Project human-authored origins at this version under current evidence permissions."""
+        actual, current_permission = self.access(scope.character_id)
+        if actual != scope[:2] or permission != current_permission:
+            raise Rejected("evidence_unavailable")
+        subject = self.identity.get(scope.character_id)["actor_id"]
+        rows = self.db.execute("""
+            SELECT f.field_id,f.value,f.origin_version,v.action,v.candidate_id
+            FROM persona_field_values f JOIN persona_versions v
+              ON (v.owner_id,v.character_id,v.version)=(f.owner_id,f.character_id,f.origin_version)
+            WHERE (f.owner_id,f.character_id,f.version)=(?,?,?)
+        """, (*actual, version))
+        values = {row["field_id"]: row for row in rows}
+        result = {}
+        for field in LIVE_FIELDS:
+            if field not in values or field not in fields:
+                continue
+            row = values[field]
+            candidate = row["candidate_id"]
+            evidence, expiry = [], None
+            if candidate and row["action"] == "accept":
+                reviewed = self.candidate(actual, candidate)
+                if (reviewed["subject_actor_id"] != subject or reviewed["field_id"] != field
+                        or reviewed["status"] != "accepted" or reviewed["permission_version"] != permission):
+                    continue
+                try:
+                    evidence, expiry = self.live_evidence(actual, permission, subject, candidate)
+                except Rejected:
+                    continue
+            elif candidate or row["action"] != "edit":
+                continue
+            value = json.loads(row["value"])
+            value_json(value)
+            reference = {"field_id": field, "version": version, "origin_version": row["origin_version"],
+                         "origin": "growth" if candidate else "manual", "subject_actor_id": subject,
+                         "evidence": evidence, "valid_until": expiry}
+            result[field] = {"field": field, **value}, reference
+        return result
+
+    def live_evidence(self, scope, permission, subject, candidate):
+        sources = self.evidence(scope, candidate)
+        if not sources:
+            raise Rejected("evidence_unavailable")
+        deps, expires = [], []
+        for memory, version in sorted({(r["memory_id"], r["memory_version"]) for r in sources}):
+            item = self.memory_projection.approved(scope, permission, subject, memory, version)
+            if item["valid_until"] is not None:
+                expires.append(item["valid_until"])
+            linked = self.memory_projection.retrieval.memory.evidence(scope, memory=memory, version=version, limit=-1)
+            valid = {(r["evidence_id"], r["source_event_id"]) for r in linked
+                     if not r["suppressed"] and r["permission_version"] == permission}
+            for ref in sources:
+                if (ref["memory_id"], ref["memory_version"]) == (memory, version):
+                    if (ref["evidence_id"], ref["source_event_id"]) not in valid:
+                        raise Rejected("evidence_unavailable")
+                    deps.append({k: ref[k] for k in ("memory_id", "memory_version", "evidence_id", "source_event_id")})
+        return deps, min(expires, default=None)
 
     def matches_snapshot(self, scope, context):
         if "persona_hash" not in context:

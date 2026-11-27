@@ -36,6 +36,7 @@ PROFILE_KEYS = {"display_name", "description", "language"}
 
 # Only the on-demand memory controls cross this independent bridge.
 MEMORY_FIELDS = {
+    "turn_persona_context": ("operation", "turn_id"),
     "turn_memory_context": ("operation", "turn_id"),
     "memory_candidates": ("after", "limit"),
     "memory_search": ("cursor", "query", "limit"),
@@ -147,7 +148,7 @@ class QuickChat:
                                    turn_id=current["turn_id"])
         return {"binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
-                "stream": stream, "number": status["number"], "context_mode": status.get("context_mode"), "route": status.get("route")}
+                "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "context_mode": status.get("context_mode"), "route": status.get("route")}
 
     async def persona(self, method, item):
         scope_keys = {"owner_id", "character_id"}
@@ -245,10 +246,13 @@ class QuickChat:
                 return {"error": "evidence_unavailable"}
         if not bound():
             return {"error": "stale_binding"}
-        if method == "turn_memory_context":
+        if method in ("turn_memory_context", "turn_persona_context"):
             result = await request(self.state, method, **scope, **fields)
             if not bound() or any(result[k] != fields[k] for k in ("operation", "turn_id")):
                 return {"error": "stale_binding"}
+            if method == "turn_persona_context":
+                return {k: result[k] for k in ("route", "persona_enabled", "bound", "version", "items",
+                                                "trimmed", "excluded", "expires_at", "basis_revision") if k in result}
             # Native selection already identifies the turn. Keep manifest identifiers in Core diagnostics.
             return {"route": result.get("route", {}), "memory_enabled": bool(result.get("memory_enabled")),
                     "turn_mode": result["turn_mode"], "bound": result["bound"], "turn_state": result["turn_state"],
