@@ -119,11 +119,19 @@ def prepare(opts, core, out, endpoint):
 
 def residency(opts, core, out, endpoint):
     calls = Counter()
+    traffic = {"active": 0, "peak": 0}
     original = QuickChat.memory_call
 
     def count(chat, method, args):
         calls[method] += 1
-        return original(chat, method, args)
+        if method != "turn_persona_context":
+            return original(chat, method, args)
+        traffic["active"] += 1
+        traffic["peak"] = max(traffic["peak"], traffic["active"])
+        try:
+            return original(chat, method, args)
+        finally:
+            traffic["active"] -= 1
 
     with patch.object(QuickChat, "memory_call", count), native(opts, core, out, endpoint=endpoint,
                                                                categories=PERSONA_CATEGORIES) as pet:
@@ -135,7 +143,7 @@ def residency(opts, core, out, endpoint):
         ui = persona_basis(pet, turn, MANUAL["value"])
         assert "人工接受成长" in ui and "当时人格 v3" in ui
         baseline = calls.copy()
-        assert baseline["turn_persona_context"] == 1
+        assert baseline["turn_persona_context"] == 1 and traffic == {"active": 0, "peak": 1}
         w = pet.window()
         assert visible(w)
         with (out/"resources.jsonl").open("x") as stream:
@@ -145,15 +153,18 @@ def residency(opts, core, out, endpoint):
             while True:
                 rec.sample(pet, core)
                 chat = control(pet, "inspect")
-                assert chat["basis"] == ui and chat["timer"] and calls == baseline
+                assert chat["basis"] == ui and chat["timer"] and calls == baseline, (chat["basis"], dict(calls))
                 remaining = rec.started + opts.seconds - time.monotonic()
                 if remaining <= 0:
                     break
                 time.sleep(min(remaining, 30))
             rec.log("measurement_end", elapsed_s=time.monotonic()-rec.started,
-                    persona_basis_reads=baseline["turn_persona_context"], idle_basis_reads=0)
+                    persona_basis_reads=baseline["turn_persona_context"], idle_basis_reads=0, basis_traffic=traffic)
     result = audit(out) if opts.seconds >= 1800 else {}
-    return dict(**result, persona_basis_reads=1, idle_basis_reads=0)
+    samples = [r for r in map(json.loads, (out/"resources.jsonl").read_text().splitlines()) if r["kind"] == "sample"]
+    cache = {(r["cached_images"], r["expression_images"]) for r in samples}
+    assert len(cache) == 1
+    return dict(**result, persona_basis_reads=1, idle_basis_reads=0, basis_traffic=traffic, cache=cache.pop())
 
 
 def run(opts):
