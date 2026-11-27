@@ -43,6 +43,18 @@ caffeinate -di python3.12 -B spikes/avatar/pet/live_memory_acceptance.py \
   --dsh "$DSH" --live-state "$CORE_STATE" --output "$A9_OUT/trial"
 ```
 
+### 2026-11-27 三轮正式试航结果（脱敏）
+
+在 macOS 26.5.1 arm64、Python 3.12.13、Xcode 26.6（17F113）和 DSH `0.2.2-rc.5` 上，针对受验实现 `4a3f69fffddceb19d34749fc8bc62f61989ba45b` 执行获准的三次有限试航：接收方为 DeepSeek 官方 API（base URL `https://api.deepseek.com/anthropic`，实际请求 `POST /anthropic/v1/messages`，`deepseek-official` / `deepseek-flash`，本机凭据引用 `AETHERIA_DIALOGUE_KEY`），限隔离虚构角色“试航员”，最多 3 次推理、每次最多 256 输出 tokens。准备期通过本机合成 Host 与 AppKit 控件接受 `v1`，消耗真实调用 0 次；试航完成后配置已停用（`enabled: false`），第 4 次提交按持久额度被 `live_budget_exhausted` 拒绝。
+
+| 轮次 | 前置与操作 | HTTP / 终态 | 服务 SSE 文字事件 | AppKit 可见流式刷新 | 供应商输入 / 输出 tokens | 客户端出站 `request.json` SHA-256 | 核对结果 |
+| :---: | --- | --- | ---: | ---: | ---: | --- | --- |
+| 1 | 已接受 v1，新空会话 B | 200 / completed | 5 | 0 | 116 / 5 | `d81a705685b2674ceb7a77bab77fbe46e7b4a158f739a167ea82a959cf710544` | 出站 `memory` 为 v1、`turns` 为空、工具数 0；原生依据显示当时接收方与 `事实 · v1 · 当前有效`，模型回答采用 v1。 |
+| 2 | A5 控件纠正为 v2，新空会话 C | 200 / completed | 5 | 0 | 116 / 5 | `86acf6d24b6791a5f02bda270ced9b400f9ae6c747259baf035f4e8837905579` | 出站 `memory` 更新为 v2；会话 B 第 1 轮依据显示 `当时 v1 · 已更新，此版本已失效`；模型回答反映纠正后的 v2。 |
+| 3 | A5 停止使用，保留同一 SQLite 与额度重启 Host/Renderer，新空会话 D | 200 / completed | 9 | 0 | 106 / 9 | `8cd85e9c1c27d16a6b7a6e6d612110507fd5662d158577e32903127d0e9b32ce` | 出站 `AETHERIA_HISTORY_V1` 不含 `memory` 键且不含新旧记忆值，Manifest 记录 `memory_versions=[]` 与 `no_relevant_approved_item`；原生依据显示 `本回合已启用角色记忆，未纳入记忆`，旧第 1 轮依据显示 `当时 v1 · 已在本机停止使用`，原会话 1 用户消息仍可查；模型如实回复无相关记录。 |
+
+三轮均为简短单句回答（5–9 输出 tokens），在单次 350 ms 原生轮询周期内完成并收到供应商 `message_stop` 与 message ID（检查的请求 ID 响应头未提供），按约定如实记录 `visible_stream_renders = 0`，未为捕捉中间帧追加调用；流式落后与丢片连续性由本机确定性夹具验证。客户端 `request.json` 证明本机交给 `fetch` 的出站字节，与供应商 HTTP/SSE 响应分开记录。
+
 ## 本机验收、常驻与门禁命令
 
 以下命令全部使用本机合成服务与合成数据，不访问外部供应商：

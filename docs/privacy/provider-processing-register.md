@@ -83,12 +83,13 @@ SDK 的 `initialize` 校验 provider/model 并接受 `maxTokens`。定制单模�
 
 ## AVA-A9 真实文字路由的角色记忆范围
 
-| 项目 | 2026-11-26 登记 |
+| 项目 | 2026-11-27 登记 |
 | --- | --- |
+| 外部服务、endpoint、模型 | DeepSeek 官方 API，base URL `https://api.deepseek.com/anthropic`（实际请求 `POST /anthropic/v1/messages`），provider `deepseek-official`，model `deepseek-flash`。已完成获准的三次有限试航并恢复 `disabled`。 |
 | 日常回归接收方 | 本机 A9 loopback fixture（`127.0.0.1` 临时端口 `POST /v1/messages`，模型 `a9-memory-fixture` / `a9-trial-rehearsal`），日常回归与 1800 秒常驻仅使用本机合成服务。 |
-| 真实试航候选提案（待确认启用） | DeepSeek 官方 API，base URL `https://api.deepseek.com/anthropic`（实际请求 `POST /anthropic/v1/messages`），provider `deepseek-official`，model `deepseek-flash`，本机凭据引用 `AETHERIA_DIALOGUE_KEY`。未获本次明确授权前保持 `disabled`，A7 已消费的旧授权不自动覆盖本范围。 |
 | 显式发送范围 | 在原 A7 三类数据基础上显式加入 `approved_character_memory`：当前角色与 Owner 主体范围内最多五条相关、已审核且当前有效的 `fact`/`summary` 最小正文（仅 `type` 与 `content`）。内部 `memory_id`、证据来源链、权限版本及 Persona/Relationship/Emotion 均留在本地，不进入出站正文。 |
-| 接收方绑定与用户控制 | 新增 `approved_character_memory` 改变 `grant` 指纹；接收方同时绑定 `provider`、`model`、`mode`、`endpoint` 与 `grant`。接受记忆属于本机审核，外发由路由显式授权独立控制。提案限隔离虚构角色最多 3 次推理、每次最多 256 输出 tokens，完成后停用配置；在途纠正或本机停止使用立即撤回本地可见增量与终态提交，但不构成供应商侧副本删除承诺。 |
+| 接收方绑定与用户控制 | 新增 `approved_character_memory` 改变 `grant` 指纹；接收方同时绑定 `provider`、`model`、`mode`、`endpoint` 与 `grant`。接受记忆属于本机审核，外发由路由显式授权独立控制。本次正式授权限隔离虚构角色最多 3 次推理、每次最多 256 输出 tokens（实测 3 次均 HTTP 200 完成，结束后已停用）；在途纠正或本机停止使用立即撤回本地可见增量与终态提交，但不构成供应商侧副本删除承诺。 |
+| 凭据 | 本次试航使用本机环境引用 `AETHERIA_DIALOGUE_KEY`，仅由子进程环境传入，配置、UI、日志和共享证据仅含引用或状态。 |
 | 地区、留存、训练、下游处理方 | 处理地区、适用的留存与训练条款、下游处理方均为 unknown。客户端 witness 仅证明本机交给 `fetch` 的出站字节，与供应商 HTTP/SSE 响应分开记录。 |
 
-此登记仅记录 AVA-A9 的显式范围与本机技术控制，OD-006 与 OD-031 总项继续保持 Open。[A9 操作与验收](../quality/avatar-a9-live-memory-acceptance.md)
+此登记仅记录 AVA-A9 的显式范围、单次试航与本机技术控制，OD-006 与 OD-031 总项继续保持 Open。[A9 操作与验收](../quality/avatar-a9-live-memory-acceptance.md)
