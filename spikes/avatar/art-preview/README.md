@@ -12,6 +12,27 @@ python3 -m http.server 8080 --bind 127.0.0.1 --directory spikes/avatar/art-previ
 
 然后访问 `http://127.0.0.1:8080`。页面不连接 Core、DSH 或应用 Renderer。
 
+## 外观工作室原型（ART-W07）
+
+独立入口为 [studio-preview.html](studio-preview.html)，或访问上述本地服务的 `/studio-preview.html`。对应 [Issue #101](https://github.com/lgw2023/U-AETHERIA/issues/101)，规格见[制作brief](../../../docs/art-direction/appearance-studio-production-brief.md)。原 `index.html` 和 `pose-preview.html` 继续各自负责素材构图与分镜审阅。
+
+页面默认空白。选择 ART-W06 准备器生成的完整样本目录（`sample.json`及`images/`内42张PNG），或在多文件入口同时选择清单和42张图。工具按已验收来源、SHA-256、字节数、PNG画布、43路映射和共享R02时序核对，全批解码成功后再更新预览。也可只导入已验收C03原件；该方式只开放全身E02静态，不开放未导入表情、半身或动作。合成包须在折叠状态面板显式允许，页面持续显示合成标记。
+
+完整样本开放全身/半身各八表情及R02完整轮。舞台186×248 / 372×496 CSS px，浅深背景切换；全图等比包含，不裁透明区。完整轮复用`pose-preview-core.js`的27图、32段、8360ms；Stop、减少动态和隐藏回中性静止，恢复可见不自动重播。
+
+“正在预览”与“当前使用（演示）”分别显示。主操作为“演示应用”；自动或手动演示均先收到首帧、再收到当前请求的确认。首帧本身不会更新当前使用，失败、取消与迟到回执保留旧确认。页面不写Core Binding。折叠面板的许可、缺失和不支持状态为故障场景演示，不是实际许可核准。
+
+导出JSON记录实际来源摘要、显示形态、调度、请求代次与事件，省略图片字节、本机路径和Blob URL。静态时无持续RAF，已确认资源保留到引用结束；清空或离开时释放。`window.AppearanceStudioReview.snapshot()`为只读取证入口，普通验收优先使用页面的真实JSON下载。
+
+```sh
+python3 -B spikes/avatar/art-preview/export-studio-reference.py --check
+cd spikes/avatar/art-preview
+npm test
+AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
+```
+
+`studio-reference.js`由现有C03索引及W06准备器生成，只含公开元数据；更新源登记后执行`export-studio-reference.py`再用`--check`核对。浏览器测试使用明确的合成包，包含一次真实时钟完整轮。默认使用锁定Playwright的Chromium；已有浏览器可通过`AVATAR_PREVIEW_BROWSER_EXECUTABLE`指定（工作室专项另接受`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`），记录实际版本。代码、合成、原画目视与最终四组状态见[阶段报告](../../../docs/quality/appearance-studio-prototype-r01-2026-11-27.md)，本机步骤见[Codex任务](../../../docs/art-direction/prompts/appearance-studio-local-codex-2026-11-27.md)。
+
 ## 一次检查怎样进行
 
 1. 页面初始为空白舞台，不展示任何自制角色。导入项目 Release 中的正式 PNG、WebP、JPEG 图片；按素材选择“单图”或“4 × 2 表情板”。

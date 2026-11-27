@@ -23,6 +23,7 @@
 |---|---|---|---|
 | 蓝色大肥鱼主线 | 使用精选包中的鲸鱼娘/女仆 Q 版原素材，检查原生构图、动作切换与持续运行 | 原生能力已有实现；新的自动语义或展示 Profile 改动才进入对应协调流程 | [DeepSeek 主线计划](deepseek-primary-asset-plan.md)、AVA-001、ADR-0005、OD-010/011/015 |
 | 栖光女性辅助角色 | 维护已验收C03基线；#97独立原生样本复用共用播放器/视图，接收双形态表情及R02完整轮 | 原生专项已通过；分层、建模与生产绑定分别交接 | [原生样本brief](qiguang-native-sample-production-brief.md)、[选型材料](qiguang-c03-selection-review.md)、OD-041 |
+| 外观工作室原型 | #101在本地页面中复用C03输入、双形态表情和R02时序，演示预览与两阶段应用反馈 | 生产Core Binding与AVA-A10身份编辑各自交接 | [工作室brief](appearance-studio-production-brief.md)、ART-W07、Proposed UI |
 | 模型拟人化角色 | 保留已有八款设计与资源，新增制作暂缓 | 后续独立排期，逐角色核对公开视觉来源和资源能力 | AVA-001、OD-012、OD-041 |
 | 构图与透明素材 | 统一画布、脚底线、深浅背景与小尺寸对照 | 原生窗口、实际屏幕 scale、纹理限制和平台显示验收 | [Q 版规范](chibi-design.md)、OD-010 / OD-011 / OD-015 |
 | 表情和动作设计 | 现有动作时序、打断、恢复与静态替代的实现和复核；新角色关键姿势设计 | 新动作格式、通道并发、自动触发语义、口型和恢复策略变更 | [Coordinator](../specifications/avatar-presentation-coordinator.md)及既有表现映射 |
@@ -69,7 +70,8 @@
 1. **保留栖光静态基线（P1）。** #61 C03、#69 八表情、#73 S04/B02 与八张固定视窗半身均已完成本机网页审阅；C03 原件保留为 E02。各版本继续保留原图、来源及实际证据，不重复列为待完成。
 2. **归集 C03 基础装选型证据。** [R01](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)和 [R02](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)均已验收。R02 两档六次真实运行及六次 R01 对照、123 对原画证据、64/64 同页像素比较、20 逻辑/27 Chromium 与最终四组通过；M01 第四稿与 M02 第一稿各保持 120 ms，已接受的站位与书位变化保留。本轮将它们与已验收静态资源汇入[选型材料](qiguang-c03-selection-review.md)，复用来源证据并只记录本轮实际新编排审阅，不重做旧全量静态验收。
 3. **持续使用已完成的工具基线。** PR #57 原生修复与新增图库/手动循环的整合 CI 已通过。图库每次默认未审阅，独立循环默认 1800 秒，短时合成 CI 与主线绑定会话常驻分别记证。
-4. **专项与后续制作。** 栖光基于已验收C03基础装完成#97原生样本的本机运行与目视；代码检查、合成运行和原画审阅按[记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)分开更新。生产绑定、替代衣装、分层建模分别落实。物理2×屏幕、WindowServer呈现时钟与iPhone独立排期，八模型扩展继续暂缓。
+4. **当前ART-W07。** 在已完成#97原生样本的基础上推进[#101工作室原型](appearance-studio-production-brief.md)，展示C03实际能力和预览/应用反馈。代码、浏览器与原画专项按[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)分别登记；本机验证见[Codex任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
+5. **其他专项。** 生产绑定、替代衣装、分层建模分别落实。物理2×屏幕、WindowServer呈现时钟与iPhone独立排期，八模型扩展继续暂缓。#97的[原生运行及原画目视](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)保留完成状态。
 
 [本地预览器](../../spikes/avatar/art-preview/README.md)默认空舞台，导入角色原图后用于构图对照；旧几何角色与栖光中性提示词均不再作为当前角色制作入口。工作包进度归[交付计划](delivery-plan.md)，DeepSeek 细项归[主线计划](deepseek-primary-asset-plan.md)，操作归[本机说明](../../spikes/avatar/pet/README.md)，本轮结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)。场景定义仍在[美术质量验收](asset-quality-standard.md)，事实归口遵循[文档协调规范](../implementation/documentation-coordination.md)。
 

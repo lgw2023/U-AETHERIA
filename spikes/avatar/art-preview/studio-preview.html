@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>栖光 · 外观工作室 — U-AETHERIA</title>
+  <link rel="stylesheet" href="studio-preview.css">
+  <script src="pose-preview-core.js" defer></script>
+  <script src="studio-reference.js" defer></script>
+  <script src="studio-core.js" defer></script>
+  <script src="studio-preview.js" defer></script>
+</head>
+<body>
+  <div class="studio-shell">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="U-AETHERIA，返回外观预览首页"><span class="brand-star" aria-hidden="true">✦</span><span>U-AETHERIA<small>陪伴，拥有自己的模样</small></span></a>
+      <div class="topbar-actions"><span class="prototype-badge"><span aria-hidden="true"></span>本地交互原型</span><button id="export-review" class="button button-quiet" type="button">导出审阅记录 <span aria-hidden="true">↗</span></button></div>
+    </header>
+
+    <main>
+      <section class="page-heading" aria-labelledby="page-title">
+        <div><p class="eyebrow">APPEARANCE STUDIO · ART-W07</p><h1 id="page-title">外观工作室</h1><p class="page-description">先看一看，再决定使用。预览中的变化会一直留在这里，直到你明确确认。</p></div>
+        <div class="character-identity"><span class="identity-mark" aria-hidden="true">栖</span><div><strong>栖光</strong><span>原创辅助角色 · 资料只读</span></div></div>
+      </section>
+
+      <div class="scope-note"><span aria-hidden="true">◈</span><p>此页演示本地素材的选择、预览与应用状态。<strong>“当前使用”和应用回执均为演示</strong>，不会更改主应用中的角色或外观。</p></div>
+      <p id="studio-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+
+      <div class="workspace">
+        <aside class="library-panel panel" aria-labelledby="library-title">
+          <div class="panel-heading"><div><p class="section-kicker">01 / WARDROBE</p><h2 id="library-title">外观资料</h2></div><span class="count-pill">1 款</span></div>
+          <div class="outfit-list">
+            <button id="outfit-c03" class="outfit-card selected" type="button" aria-pressed="true">
+              <span class="outfit-art"><img id="outfit-thumbnail" alt="C03 基础装缩略图" hidden><span id="outfit-placeholder" class="outfit-placeholder"><span aria-hidden="true">✧</span><span>导入后查看</span></span></span>
+              <span class="outfit-name">C03 基础装 <span class="selected-mark" aria-hidden="true">✓</span></span>
+              <span class="outfit-description">短发 · 月白披肩 · 星金饰件</span><span id="outfit-status" class="outfit-status">本机素材待导入</span>
+            </button>
+            <div class="unavailable-card" aria-disabled="true"><span class="unavailable-mark" aria-hidden="true">—</span><div><strong>工作装</strong><span>尚未提供</span></div></div>
+            <div class="unavailable-card" aria-disabled="true"><span class="unavailable-mark" aria-hidden="true">—</span><div><strong>休闲装</strong><span>尚未提供</span></div></div>
+          </div>
+          <div class="import-box"><h3>载入本机素材</h3><button id="import-directory-trigger" class="button button-secondary" type="button">导入完整样本目录</button><div class="import-links"><button id="import-single-trigger" class="text-button" type="button">C03 单图</button><span aria-hidden="true">/</span><button id="import-files-trigger" class="text-button" type="button">选择样本文件</button></div><p>完整样本含 sample.json 与 images 文件夹。单图仅提供平静全身预览。</p>
+            <input id="studio-directory" type="file" webkitdirectory multiple hidden aria-label="选择 ART-W06 样本目录">
+            <input id="studio-import" type="file" accept=".json,.png,application/json,image/png" multiple hidden aria-label="选择 sample.json 与样本 PNG 文件">
+            <input id="studio-single" type="file" accept=".png,image/png" hidden aria-label="选择已验收 C03 中性原图">
+          </div>
+        </aside>
+
+        <section class="preview-panel panel" aria-labelledby="preview-title">
+          <div class="panel-heading preview-heading"><div><p class="section-kicker">02 / PREVIEW</p><h2 id="preview-title">正在预览</h2></div><span id="preview-source-badge" class="source-badge">尚未载入</span></div>
+          <div id="synthetic-banner" class="synthetic-banner" role="status" hidden>合成测试素材 · 当前图形用于验证工具，不是栖光原画</div>
+          <div class="stage-toolbar"><div class="select-pair"><label for="stage-scale">舞台</label><select id="stage-scale"><option value="1">1× · 实际小尺寸</option><option value="2">2× · 放大查看</option></select></div><div class="select-pair"><label for="stage-theme">背景</label><select id="stage-theme"><option value="light">浅色</option><option value="dark">深色</option></select></div></div>
+          <div class="stage-surround" id="stage-surround" data-theme="light"><div class="stage-scroll" tabindex="0" aria-label="角色预览；窄屏放大时可横向滚动"><div class="stage-mount"><div id="studio-stage" class="studio-stage" data-theme="light" data-status="empty"><img id="stage-image" alt="" hidden><div id="stage-empty" class="stage-empty"><span class="empty-emblem" aria-hidden="true">✦</span><strong>让栖光来到这里</strong><span>导入已验收的本机素材<br>开始预览基础装</span><button id="empty-import" class="button button-primary" type="button">导入 C03 原图</button></div></div></div></div><div class="stage-baseline"><span id="stage-size">186 × 248 CSS px</span><span>完整画布 · 等比显示</span></div></div>
+          <div class="preview-caption"><div><strong id="preview-artwork-title">C03 · 基础装</strong><span id="preview-route-label">等待导入</span></div><span id="playback-status" class="playback-status">静态预览</span></div>
+          <div class="preview-controls">
+            <div class="appearance-fields"><label for="form-select">形态<select id="form-select" disabled><option value="full">全身</option><option value="half">半身</option></select></label><label for="expression-select">表情<select id="expression-select" disabled><option value="E01">E01 · 自然微笑</option><option value="E02" selected>E02 · 平静</option><option value="E03">E03 · 惊讶</option><option value="E04">E04 · 害羞</option><option value="E05">E05 · 鼓腮</option><option value="E06">E06 · 闭眼轻笑</option><option value="E07">E07 · 认真</option><option value="E08">E08 · 委屈</option></select></label></div>
+            <div class="motion-row"><div><strong>完整取放书</strong><span id="motion-capability">完整样本载入后可播放</span></div><div class="motion-buttons"><button id="play-cycle" class="button button-secondary" type="button" disabled><span aria-hidden="true">▷</span> 播放一次</button><button id="stop-playback" class="button button-quiet" type="button" disabled>停止</button></div></div>
+            <div id="motion-progress" class="motion-progress" hidden><progress id="cycle-progress" max="8360" value="0" aria-label="完整取放书播放进度"></progress><output id="cycle-elapsed"></output></div>
+            <div class="motion-options"><label class="checkbox"><input id="reduce-motion" type="checkbox">减少动态</label><span id="motion-preference">单次播放，结束回平静待机</span></div>
+          </div>
+          <p id="import-status" class="import-status" role="status">图片只在当前页面读取，离开后释放。</p><p id="import-error" class="inline-error" role="alert" hidden></p>
+        </section>
+
+        <aside class="binding-panel" aria-label="当前使用与应用状态">
+          <section class="current-card panel" aria-labelledby="current-title"><div class="panel-heading"><div><p class="section-kicker">03 / CURRENT</p><h2 id="current-title">当前使用 <span>（演示）</span></h2></div><span class="current-dot" id="current-dot" aria-hidden="true"></span></div><div class="current-summary"><div class="current-art"><img id="current-thumbnail" alt="当前演示外观的中性首帧" hidden><span id="current-placeholder" aria-hidden="true">—</span></div><div><strong id="current-name">尚未确认外观</strong><span id="current-detail">预览不会改变这里</span></div></div><p id="current-note">完成“首帧”和“绑定确认”两个演示步骤后，这里才会更新。</p></section>
+
+          <section class="apply-card panel" aria-labelledby="apply-title"><p class="section-kicker">MAKE IT YOURS</p><h2 id="apply-title">确认这次选择</h2><p id="apply-description">先导入基础装，看看小尺寸下的样子。</p><div class="apply-steps" aria-label="应用演示流程"><div id="step-preview"><span>1</span>预览</div><i aria-hidden="true"></i><div id="step-first-frame"><span>2</span>首帧</div><i aria-hidden="true"></i><div id="step-confirm"><span>3</span>确认</div></div><button id="demo-apply" class="button button-primary apply-button" type="button" disabled>演示应用 <span aria-hidden="true">→</span></button><button id="cancel-apply" class="text-button cancel-button" type="button" disabled>取消本次演示</button><div id="application-status" class="application-status" role="status" aria-live="polite">尚未开始应用演示</div><p class="demo-note">这是界面流程演示，不会提交 Core 绑定。</p></section>
+
+          <section class="capability-card"><h3>这套外观提供什么</h3><ul><li><span>中性首帧</span><strong id="cap-neutral">待载入</strong></li><li><span>全身 / 半身表情</span><strong id="cap-expressions">待载入</strong></li><li><span>完整取放书</span><strong id="cap-cycle">待载入</strong></li><li><span>Live2D 模型</span><strong class="muted">未提供</strong></li></ul></section>
+        </aside>
+      </div>
+
+      <details id="review-panel" class="review-panel"><summary><span><span aria-hidden="true">⌘</span> 状态演示与审阅</span><small>模拟回执 · 失败保留 · 输入摘要</small></summary><div class="review-content"><div class="fixture-controls"><label class="field-label" for="fixture-select">应用场景<select id="fixture-select"><option value="success">正常完成</option><option value="first-frame-failure">首帧失败</option><option value="confirmation-failure">确认失败</option><option value="restricted">许可受限</option><option value="unsupported">能力不支持</option><option value="missing">缺少资源</option></select></label><label class="checkbox"><input id="manual-receipts" type="checkbox">手动推进演示回执</label><div class="receipt-buttons"><button id="receipt-first-frame" class="button button-secondary" type="button" disabled>送达首帧回执</button><button id="receipt-confirm" class="button button-secondary" type="button" disabled>送达绑定回执</button><button id="receipt-stale" class="button button-quiet" type="button" disabled>送达过期确认</button></div><p class="review-help">图片解码只用于预览。这里的首帧和确认均为模拟回执；过期回执不会改变当前使用。</p></div><div class="review-input"><label class="checkbox synthetic-option"><input id="allow-synthetic" type="checkbox">允许显式合成样本用于工具检查</label><p>默认只接受已登记原件。允许后，合成输入会始终显示明确标识。</p><dl class="review-facts"><div><dt>预览资源</dt><dd id="review-inventory">0 路 / 0 张</dd></div><div><dt>输入摘要</dt><dd id="review-digest">—</dd></div><div><dt>事件</dt><dd id="review-event-count">0</dd></div></dl><button id="clear-assets" class="text-button destructive-text" type="button" disabled>清空本地素材与演示</button></div></div></details>
+      <p id="export-status" class="export-status" role="status"></p>
+      <footer class="footer"><span>U-AETHERIA · 栖光 C03 基础装</span><nav aria-label="相关制作工具"><a href="index.html">单图与表情预览</a><a href="pose-preview.html">姿势与时序审阅</a></nav><span>1× / 2× 为 CSS 舞台大小</span></footer>
+    </main>
+  </div>
+</body>
+</html>
