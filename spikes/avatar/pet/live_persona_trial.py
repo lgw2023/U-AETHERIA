@@ -113,17 +113,27 @@ def stale_read(pet, core, turn, scope):
             assert release.wait(10)
         return res
 
-    with patch.object(QuickChat, "memory_call", delayed):
-        select_turn(pet, turn)
-        control(pet, "persona_basis")
-        try:
-            assert entered.wait(4)
-            control(pet, "close")
+    number = scope_number(core, scope)
+    for change in ("close", "create"):
+        entered.clear()
+        release.clear()
+        with patch.object(QuickChat, "memory_call", delayed):
+            select_turn(pet, turn)
+            seq = pet.runtime.recent()[-1]["seq"]
+            control(pet, "persona_basis")
+            try:
+                assert entered.wait(3)
+                control(pet, change)
+            finally:
+                release.set()
+            retired = pet.wait(lambda r: r["kind"] == "persona_basis_retired", after=seq)
+            assert retired["received"]
+        if change == "close":
             open_chat(pet)
-            assert choose(pet, ROLE)["scope"] != scope
-        finally:
-            release.set()
-    assert not control(pet, "inspect")["basis"]
+            assert choose(pet, ROLE, number)["scope"] == scope
+            assert MANUAL["value"] in persona_basis(pet, turn, MANUAL["value"])
+        else:
+            assert inspect(pet, lambda r: r["send_enabled"] and not r["busy"] and r["scope"] != scope)["basis"] == ""
 
 
 def matrix(opts, core, out, endpoint):

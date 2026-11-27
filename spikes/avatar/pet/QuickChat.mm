@@ -202,7 +202,13 @@ static NSString *failure(NSString *code) {
         NSDictionary *reply = post(method, body);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (revision != self->_basisRevision || !self->_basis.shown || !self->_window.visible ||
-                ![turn isEqual:self->_turns.selectedItem.representedObject]) return;
+                ![turn isEqual:self->_turns.selectedItem.representedObject]) {
+#ifdef PET_INSTRUMENTATION
+                if ([method isEqual:@"turn_persona_context"])
+                    evidence(@{@"kind":@"persona_basis_retired", @"received":@(reply[@"items"] != nil)});
+#endif
+                return;
+            }
             if (self->_personaBasis && !reply[@"error"]) {
                 if (![self->_basisEligibility isEqual:reply[@"basis_revision"]]) { [self clearBasis]; return; }
                 self->_basisExpires = [reply[@"expires_at"] isKindOfClass:NSNumber.class] ? reply[@"expires_at"] : nil;
