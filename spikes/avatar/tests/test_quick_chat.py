@@ -22,6 +22,16 @@ class QuickChatTests(unittest.TestCase):
         self.scope = {"character_id": "a", "conversation_id": "first"}
         self.active = {"state": "active", "character_state": "active"}
 
+    def test_manage_without_binding_requires_separate_capability(self):
+        chat = QuickChat(self.args, lambda _: self.fail("management changed binding"))
+        owner = dict(owner_id="owner", profile_receipts=1)
+        with patch("quick_chat.request", AsyncMock(return_value=owner)) as ipc:
+            for key in ("manage_list","manage_copy","manage_archive","manage_restore"):
+                self.assertEqual(chat.call(key, dict(owner_id="owner")), {"error":"lifecycle_unavailable"})
+            self.assertEqual(chat.call("manage_list",dict(owner_id="peer")),{"error":"stale_owner"})
+            self.assertEqual({call.args[1] for call in ipc.await_args_list},{"owner"})
+        self.assertEqual(chat.scope,{})
+
     def test_persona_requires_its_own_capability_and_exact_owner(self):
         chat = QuickChat(self.args, lambda _: self.fail("Persona rebound the chat"))
         target = dict(owner_id="owner", character_id="a")
@@ -57,7 +67,7 @@ class QuickChatTests(unittest.TestCase):
         chat = QuickChat(self.args, lambda _: None)
         profile = dict(display_name="资料", description="简介", language="zh")
         body = dict(profile=profile, owner_id="owner", request_key="create-key")
-        receipt = dict(profile, version=1, character_id="a", owner_id="owner", model_ref="private")
+        receipt = dict(profile, version=1, character_id="a", owner_id="owner", state="active", model_ref="private")
         current = dict(receipt, version=2, display_name="较新")
         with patch("quick_chat.request", AsyncMock(side_effect=[receipt, current])) as ipc:
             for item in (dict(body, conversation_id="unexpected"), dict(body, profile={"model_ref":"x"}),

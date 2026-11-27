@@ -1,6 +1,7 @@
 #import "QuickChat.h"
 #import "MemoryWindow.h"
 #import "ProfileWindow.h"
+#import "LifecycleWindow.h"
 #import "PersonaWindow.h"
 #import "../apple/Spike.h"
 
@@ -22,6 +23,11 @@ static NSString *failure(NSString *code) {
     NSWindow *_window;
     MemoryWindow *_memory;
     ProfileWindow *_profile;
+    LifecycleWindow *_manager;
+    NSButton *_manage;
+    NSString *_managerOwner;
+    BOOL _archived;
+    NSNumber *_permission;
     PersonaWindow *_persona;
     NSString *_personaOwner;
     NSButton *_openPersona;
@@ -64,7 +70,15 @@ static NSString *failure(NSString *code) {
         _memory = [MemoryWindow new];
         _persona = [PersonaWindow new];
         _profile = [ProfileWindow new];
+        _manager = [LifecycleWindow new];
         __weak QuickChat *weak = self;
+        _manager.changed = ^(NSDictionary *current, NSString *method) {
+            [weak lifecycleChanged:current method:method];
+        };
+        _manager.inspectProfile = ^(NSString *character) {
+            QuickChat *chat = weak;
+            if (chat) [chat->_profile openForOwner:chat->_managerOwner character:character];
+        };
         _memory.changed = ^(NSString *character) { [weak memoryChanged:character]; };
         _profile.saved = ^(NSString *character, BOOL created) {
             QuickChat *chat = weak;
@@ -316,7 +330,8 @@ static NSString *failure(NSString *code) {
     _newCharacter = [self button:@"新建角色…" action:@selector(openProfile:)];
     _editProfile = [self button:@"编辑资料…" action:@selector(openProfile:)];
     _openPersona = [self button:@"角色人格…" action:@selector(openPersona:)];
-    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona]];
+    _manage = [self button:@"管理角色…" action:@selector(openManager:)];
+    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona,_manage]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
     _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
@@ -380,6 +395,31 @@ static NSString *failure(NSString *code) {
     }
     [_persona memoryChanged:character];
 }
+- (void)openManager:(id)sender { [_manager openForOwner:_managerOwner]; }
+
+- (void)lifecycleChanged:(NSDictionary *)current method:(NSString *)method {
+    NSString *character = current[@"character_id"];
+    if (![method isEqual:@"manage_copy"]) {
+        [_profile invalidateCharacter:character];
+        [_persona closeForCharacter:character];
+        if ([_scope[@"character_id"] isEqual:character]) {
+            ++_sourceRevision;
+            [self clearBasis];
+            [_memory connectionLost:@"archived"];
+            if (_history.string.length > _committedLength)
+                [_history.textStorage deleteCharactersInRange:NSMakeRange(_committedLength, _history.string.length - _committedLength)];
+            [_delta setString:@""];
+            _offset = @0;
+            _online = NO;
+            _archived = [current[@"state"] isEqual:@"archived"];
+            if (self.bindingArchived) self.bindingArchived(_scope, _archived);
+        }
+    }
+    NSString *candidate = [method isEqual:@"manage_copy"] ? character : _characters.selectedItem.representedObject;
+    if (_busy) _refreshCandidate = candidate ?: @"";
+    else [self choices:candidate ?: @""];
+}
+
 - (void)openPersona:(id)sender {
     [_persona openForOwner:_personaOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
 }
@@ -387,7 +427,7 @@ static NSString *failure(NSString *code) {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)stop { [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
 
 - (void)controls {
@@ -397,6 +437,7 @@ static NSString *failure(NSString *code) {
         [self choices:candidate];
         return;
     }
+    _manage.enabled = !_busy && _managerOwner != nil;
     _newCharacter.enabled = !_busy && _ownerID != nil;
     _openPersona.enabled = !_busy && _personaOwner && _characters.selectedItem.representedObject;
     _editProfile.enabled = _newCharacter.enabled && _characters.selectedItem.representedObject != nil;
@@ -413,7 +454,7 @@ static NSString *failure(NSString *code) {
 - (void)resetHistory {
     [self clearBasis];
     [_turns removeAllItems];
-    _bindingGeneration = nil;
+    _bindingGeneration = _permission = nil;
     [self setMode:nil];
     [_memory clearSources];
     ++_revision;
@@ -476,6 +517,8 @@ static NSString *failure(NSString *code) {
             return;
         }
         if (r[@"error"]) {
+            [self->_manager close];
+            self->_managerOwner = nil;
             self->_personaOwner = nil;
             [self->_persona close];
             self->_ownerID = nil;
@@ -489,6 +532,10 @@ static NSString *failure(NSString *code) {
                 [self->_profile close];
             if (![self->_personaOwner isEqual:r[@"owner_id"]] || [r[@"persona_review"] integerValue] != 1 ||
                 ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]]) [self->_persona close];
+            NSString *managerOwner = [r[@"lifecycle_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
+            if (![self->_managerOwner isEqual:managerOwner]) [self->_manager close];
+            self->_managerOwner = managerOwner;
+            self->_manage.toolTip = managerOwner ? nil : @"本机 Core 未提供角色生命周期回执";
             self->_personaOwner = [r[@"persona_review"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
@@ -565,8 +612,34 @@ static NSString *failure(NSString *code) {
             [self controls];
             return;
         }
+        BOOL archived = [r[@"archived"] boolValue];
+        NSNumber *permission = r[@"permission_version"];
+        BOOL rotated = self->_permission && ![self->_permission isEqual:permission];
+        if (rotated || (archived && !self->_archived && [r[@"character_state"] isEqual:@"archived"])) {
+            [self->_profile invalidateCharacter:self->_scope[@"character_id"]];
+            [self->_persona closeForCharacter:self->_scope[@"character_id"]];
+        }
+        if (rotated) {
+            [self->_memory connectionLost:@"archived"];
+            [self resetHistory];
+            self->_permission = permission;
+            self->_archived = archived;
+            if (self.bindingArchived) self.bindingArchived(self->_scope, YES);
+            [self controls];
+            [self refresh];
+            return;
+        }
+        self->_permission = permission;
+        self->_archived = archived;
         if (self.validatedBinding) self.validatedBinding(self->_scope);
+        if (self.bindingArchived) self.bindingArchived(self->_scope, archived);
         [self render:r];
+        if (archived) {
+            self->_online = NO;
+            [self clearBasis];
+            [self->_memory connectionLost:@"archived"];
+            self->_status.stringValue = @"角色或会话已归档，已保留历史与草稿";
+        }
         [self controls];
         if ([r[@"more"] boolValue]) [self refresh];
     }];
@@ -581,7 +654,8 @@ static NSString *failure(NSString *code) {
     [self showRoute:r];
     _bindingGeneration = r[@"binding_generation"];
     binding[@"binding_generation"] = _bindingGeneration;
-    [_memory bind:binding title:_heading.stringValue];
+    if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
+    if (!_archived) [_memory bind:binding title:_heading.stringValue];
     if ([r[@"reset"] boolValue]) { _committedLength = 0; [_memory clearSources]; [self clearBasis]; [_turns removeAllItems]; }
     for (NSDictionary *row in r[@"rows"]) {
         NSString *kind = row[@"kind"], *content = row[@"content"];
@@ -697,6 +771,11 @@ static NSString *failure(NSString *code) {
 - (BOOL)timerActive { return _timer.valid; }
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"chat"];
+    if ([action isEqual:@"manager"]) {
+        if ([command[@"manager"] isEqual:@"open"] && _manage.enabled) [_manage performClick:nil];
+        evidence(@{@"kind":@"chat_probe", @"action":action, @"manager":[_manager probe:command]});
+        return;
+    }
     if ([action isEqual:@"persona"]) {
         if ([command[@"persona"] isEqual:@"open"] && _openPersona.enabled) [_openPersona performClick:nil];
         evidence(@{@"kind":@"chat_probe", @"action":action, @"persona":[_persona probe:command]});

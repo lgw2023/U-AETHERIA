@@ -176,13 +176,12 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         archived = await request(self.root, "character_archive", character_id=a["character_id"], expected_version=1)
         self.assertIsNone((await request(self.root, "stream_prefix", **fields))["prefix"])
         await request(self.root, "character_restore", character_id=a["character_id"], expected_version=archived["version"])
-        self.assertEqual((await request(self.root, "get", operation="old", **a))["turn_state"], "running")
+        first = await self.poll("get", lambda row: row["turn_state"] == "failed", operation="old", **a)
         self.assertIsNone((await request(self.root, "stream_prefix", **fields))["prefix"])
         self.assertEqual((await request(self.root, "get", operation="withdrawn", **a))["turn_state"], "cancelled")
         with self.assertRaisesRegex(ProtocolError, "not_found"):
             await request(self.root, "cancel", operation="old", **b)
-        self.assertTrue((await request(self.root, "cancel", operation="old", **a))["accepted"])
-        first = await self.poll("get", lambda row: row["turn_state"] == "cancelled", operation="old", **a)
+        self.assertFalse((await request(self.root, "cancel", operation="old", **a))["accepted"])
         second = await self.poll("get", lambda row: row["turn_state"] == "completed", operation="future", **b)
         self.assertNotEqual(first["session"], second["session"])
         self.assertEqual((await request(self.root, "status"))["context"]["scope"]["conversation_id"],

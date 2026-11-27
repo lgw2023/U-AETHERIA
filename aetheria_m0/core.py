@@ -13,7 +13,7 @@ import uuid
 from .perception import command as perception_command
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .live import read_route, route_memory_enabled, route_persona_enabled
-from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
+from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope
@@ -201,7 +201,7 @@ class Core:
                 self.store.receipt(op, call["callId"], call.get("receipt", {}))
         if row["state"] == "unknown" and outcome.get("state") == "known":
             snapshot = self.store.context_for_turn(op)
-            if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
+            if snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
                 self.discard_context_turn(op)
             else:
                 self.settle(op, outcome, source="dsh_session_log")
@@ -239,7 +239,7 @@ class Core:
                         used = True
                 if self.active and self.live:
                     self.live.check(self.config.state)
-                if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient):
+                if self.active and not turn_snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient):
                     self.discard_context_turn(self.active)
                     return True
                 if self.interrupt_target and self.interrupt_target == self.active:
@@ -264,7 +264,7 @@ class Core:
                             continue
                         raise TimeoutError
                     if event in done:
-                        if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient):
+                        if self.active and not turn_snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient):
                             self.discard_context_turn(self.active)
                             return True
                         await self.event(adapter, event.result())
@@ -299,6 +299,9 @@ class Core:
         if snapshot and (manifest := snapshot[1].get("cognitive_manifest")):
             issues = self.store.cognitive.check(snapshot[0], manifest, self.effective_recipient).issues
             cause = "cognitive_context_invalidated:" + ",".join(sorted({issue.reason for issue in issues if issue.hard}))
+        elif (snapshot and snapshot[1].get("scope", {}).get("permission_version")
+              != self.store.identity.get(snapshot[0].character_id)["permission_version"]):
+            cause = "permission_version_changed"
         else:
             cause = "social_context_invalidated" if snapshot and self.store.persona.matches_snapshot(*snapshot) else "persona_context_invalidated"
         if self.live and self.active == operation:
@@ -358,7 +361,7 @@ class Core:
             terminal = {**terminal, "kind": "failed", "cause": "unknown_service_error"}
         if terminal["kind"] == "completed":
             snapshot = self.store.context_for_turn(op)
-            if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
+            if snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
                 self.discard_context_turn(op)
                 return
             text = "\n".join(m["text"] for m in terminal["messages"])
@@ -448,11 +451,20 @@ class Core:
     def domain_command(self, method, request):
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
-            return {**identity.owner(), "profile_receipts": 1, "persona_review": 1}
-        if method == "character_list":
+            return {**identity.owner(), "lifecycle_receipts": 1, "profile_receipts": 1, "persona_review": 1}
+        if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
                 raise Rejected("invalid_request")
+            if method == "character_manage_list":
+                if request.get("owner_id") != identity.owner_id:
+                    raise Rejected("stale_owner")
+                if request.get("filter_state") not in ("active", "archived"):
+                    raise Rejected("invalid_request")
+                start_at = request.get("start_at")
+                if start_at is not None and (after is not None or not valid_id(start_at)):
+                    raise Rejected("invalid_request")
+                return identity.list(after, request["filter_state"], start_at=start_at)
             return identity.list(after)
         if method in ("character_create_receipted", "character_edit_receipted"):
             if "request_key" not in request or not valid_id(request.get("owner_id")):
@@ -465,6 +477,12 @@ class Core:
         character = request.get("character_id")
         if not valid_id(character):
             raise Rejected("invalid_request")
+        if method in ("character_copy_receipted", "character_archive_receipted", "character_restore_receipted"):
+            if not valid_id(request.get("owner_id")):
+                raise Rejected("invalid_request")
+            result = identity.write_profile(method.removesuffix("_receipted"), request, self.store.withdraw_queued)
+            self.wake.set()
+            return result
         if method == "character_get":
             return identity.get(character)
         if method == "character_copy":
@@ -641,7 +659,7 @@ class Core:
             deltas = [d for d in self.deltas if d["offset"] > after and d["id"] == op][:16]
             if deltas and scope != LEGACY:
                 snapshot = self.store.context_for_turn(op)
-                if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
+                if snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
                     deltas = []
             cursor = deltas[-1]["offset"] if len(deltas) == 16 else self.offset
             return {"generation": self.generation, "deltas": deltas, "state": row["turn_state"], "cursor": cursor,

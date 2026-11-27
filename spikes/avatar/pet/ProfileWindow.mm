@@ -13,7 +13,7 @@
     NSDictionary *_baseline, *_pending, *_conflict;
     NSURL *_file;
     NSUInteger _revision;
-    BOOL _busy, _finished;
+    BOOL _busy, _finished, _archived, _needsRead;
     dispatch_queue_t _io;
 }
 
@@ -92,10 +92,10 @@
 }
 
 - (void)controls {
-    BOOL editable = !_busy && !_pending && (!_target || _version);
+    BOOL editable = !_needsRead && !_archived && !_busy && !_pending && (!_target || _version);
     _name.editable = _description.editable = _language.editable = editable;
-    _save.enabled = !_busy && !_conflict;
-    _save.title = _pending ? @"恢复保存结果" : _target && !_version ? @"重新读取" : @"保存";
+    _save.enabled = !_busy && !_conflict && (!_archived || _pending || _needsRead);
+    _save.title = _pending ? @"恢复保存结果" : _target && (_needsRead || !_version) ? @"重新读取" : @"保存";
     _useDraft.hidden = _useCurrent.hidden = !_conflict;
     _authorityBox.hidden = !_conflict;
     if (_conflict)
@@ -126,7 +126,7 @@
     }
     [self close];
     ++_revision;
-    _finished = NO;
+    _finished = _archived = _needsRead = NO;
     _owner = [owner copy];
     _target = [character copy];
     NSString *root = [[NSUserDefaults.standardUserDefaults stringForKey:@"petPreferences"] stringByDeletingLastPathComponent];
@@ -186,11 +186,23 @@
 }
 
 - (void)read {
+    _needsRead = YES;
     _notice.stringValue = @"正在读取资料…";
     [self rpc:@"profile_get" body:@{@"owner_id":_owner, @"character_id":_target} done:^(NSDictionary *r) {
         NSDictionary *current = r[@"current"];
         if (![current[@"character_id"] isEqual:self->_target]) {
             self->_notice.stringValue = @"无法读取角色资料，请确认 Core 连接后重试";
+            return;
+        }
+        self->_needsRead = NO;
+        self->_archived = [current[@"state"] isEqual:@"archived"];
+        if (self->_archived) {
+            if (!self->_baseline) [self fill:current];
+            self->_notice.stringValue = @"角色已归档。草稿与待确认请求已保留";
+            return;
+        }
+        if (self->_pending) {
+            self->_notice.stringValue = @"草稿已保留，可用原请求核对保存结果";
             return;
         }
         BOOL dirty = self->_baseline && [self hasDraft];
@@ -222,7 +234,8 @@
     id responder = _window.firstResponder;
     if ([responder respondsToSelector:@selector(hasMarkedText)] && [responder hasMarkedText]) return;
     if (_pending) { [self dispatchSave]; return; }
-    if (_target && !_version) { [self read]; return; }
+    if (_target && (_needsRead || !_version)) { [self read]; return; }
+    if (_archived) return;
     NSMutableDictionary *body = [@{@"owner_id":_owner, @"request_key":NSUUID.UUID.UUIDString,
                                    @"profile":[self fields]} mutableCopy];
     if (_target) {
@@ -250,6 +263,9 @@
             self->_finished = YES;
             [self close];
             if (self.saved) self.saved(character, created);
+        } else if ([r[@"current"][@"state"] isEqual:@"archived"]) {
+            self->_archived = YES;
+            self->_notice.stringValue = @"角色已归档。已保留草稿和原请求，可核对原回执";
         } else if ([r[@"error"] isEqual:@"version_conflict"] && [r[@"current"][@"character_id"] isEqual:self->_target]) {
             self->_pending = nil;
             self->_conflict = r[@"current"];
@@ -269,6 +285,13 @@
     }];
 }
 
+- (void)invalidateCharacter:(NSString *)character {
+    if (!_window.visible || ![_target isEqual:character]) return;
+    ++_revision;
+    _busy = NO;
+    _conflict = nil;
+    [self read];
+}
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)notification {
     ++_revision;
@@ -296,7 +319,7 @@
     if ([action isEqual:@"close"]) [self close];
     return @{@"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
              @"target":_target ?: @"", @"fields":_window ? [self fields] : @{}, @"pending":@(_pending != nil),
-             @"current":_conflict ?: @{}, @"version":_version ?: @0, @"notice":_notice.stringValue ?: @""};
+             @"editable":@(_name.editable), @"archived":@(_archived), @"current":_conflict ?: @{}, @"version":_version ?: @0, @"notice":_notice.stringValue ?: @""};
 }
 #endif
 @end

@@ -9,6 +9,14 @@ from aetheria_m0.identity import Rejected, profile_fields
 from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
+LIFECYCLE_METHODS = {
+    "manage_list": "character_manage_list",
+    "manage_copy": "character_copy_receipted",
+    "manage_archive": "character_archive_receipted",
+    "manage_restore": "character_restore_receipted",
+}
+
+
 PROFILE_METHODS = {
     "profile_get": "character_get",
     "profile_create": "character_create_receipted",
@@ -47,6 +55,10 @@ MEMORY_FIELDS = {
 }
 
 
+def basic_card(card):
+    return {k: card[k] for k in (*PROFILE_KEYS, "version", "character_id", "state")}
+
+
 class QuickChat:
     def __init__(self, args, binding_changed):
         self.state = args.core_state
@@ -54,6 +66,7 @@ class QuickChat:
         self.lock = Lock()
         self.memory_lock = Lock()
         self.profile_lock = Lock()
+        self.lifecycle_lock = Lock()
         self.persona_lock = Lock()
         self.generation = 0
         self.closed = False
@@ -89,6 +102,8 @@ class QuickChat:
     async def handle(self, key, item):
         if not self.state:
             return {"error": "no_core"}
+        if key in LIFECYCLE_METHODS:
+            return await self.lifecycle(key, item)
         if key in PERSONA_FIELDS:
             return await self.persona(key, item)
         if key in PROFILE_METHODS:
@@ -102,6 +117,7 @@ class QuickChat:
             status = await request(self.state, "status")
             owner = await request(self.state, "owner")
             return {"owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
+                    "lifecycle_receipts": owner.get("lifecycle_receipts", 0),
                     "persona_review": owner.get("persona_review", 0),
                     "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": self.scope}
         scope = {k: item[k] for k in ("character_id", "conversation_id") if k in item}
@@ -121,7 +137,9 @@ class QuickChat:
         if not self.scope or scope != self.scope:
             return {"error": "stale_binding"}
         status = await request(self.state, "conversation_status", **scope)
-        self.require_active(status)
+        archived = status["character_state"] != "active" or status["state"] != "active"
+        if key != "chat_snapshot":
+            self.require_active(status)
         if key == "chat_submit":
             row = await request(self.state, "submit", **scope, operation=item["operation"], text=item["text"])
             return {"submitted": row["id"]}
@@ -141,12 +159,15 @@ class QuickChat:
             fields = ("kind", "content", "state", "seq", "source_event_id", "operation", "turn_id")
             rows = [{k: r[k] for k in fields} for r in page["items"]]
             after = rows[-1]["seq"] if rows else high
-        current = status["current"]
+        current = None if archived else status["current"]
         stream = {}
         if current and current.get("turn_id") and current["state"] == "running":
             stream = await request(self.state, "stream_prefix", **scope, operation=current["operation"],
                                    turn_id=current["turn_id"])
-        return {"binding_generation": self.generation, "rows": rows, "seq": after,
+        revision = status.get("basis_revision")
+        return {"archived": archived, "character_state": status["character_state"], "owner_id": status.get("owner_id"),
+                "permission_version": revision[2] if revision else None,
+                "binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
                 "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "context_mode": status.get("context_mode"), "route": status.get("route")}
 
@@ -182,6 +203,34 @@ class QuickChat:
         return {**page, "items": [{k: row[k] for k in ("id", "version", "permission_version", "content")}
                                   for row in page["items"] if row["memory_type"] in ("fact", "summary")]}
 
+    async def lifecycle(self, key, item):
+        if not isinstance(item, dict):
+            return {"error": "invalid_request"}
+        owner = await request(self.state, "owner")
+        if owner["owner_id"] != item.get("owner_id"):
+            return {"error": "stale_owner"}
+        if owner.get("lifecycle_receipts") != 1:
+            return {"error": "lifecycle_unavailable"}
+        if key == "manage_list":
+            if item.keys() - {"owner_id", "filter_state", "after", "start_at"}:
+                return {"error": "invalid_request"}
+            page = await request(self.state, LIFECYCLE_METHODS[key], **item)
+            return {**page, "items": [basic_card(card) for card in page["items"]]}
+        required = {"owner_id", "character_id", "expected_version", "request_key"}
+        if key == "manage_copy":
+            required.add("display_name")
+        if item.keys() != required:
+            return {"error": "invalid_request"}
+        try:
+            receipt = await request(self.state, LIFECYCLE_METHODS[key], **item)
+        except RequestRejected as exc:
+            if str(exc) not in ("version_conflict", "archived"):
+                raise
+            current = await self.profile("profile_get", {k: item[k] for k in ("character_id", "owner_id")})
+            return {"error": str(exc), **current}
+        current = await self.profile("profile_get", dict(character_id=receipt["character_id"], owner_id=item["owner_id"]))
+        return {"receipt": basic_card(receipt), **current}
+
     async def profile(self, key, item):
         method = PROFILE_METHODS[key]
         allowed = {"owner_id"}
@@ -197,13 +246,11 @@ class QuickChat:
             fields = item["profile"]
             if not isinstance(fields, dict) or not fields or fields.keys() - PROFILE_KEYS:
                 return {"error": "invalid_request"}
-        def public(profile):
-            return {k: profile[k] for k in (*PROFILE_KEYS, "version", "character_id")}
         if key == "profile_get":
             profile = await request(self.state, method, character_id=item["character_id"])
             if profile["owner_id"] != item["owner_id"]:
                 return {"error": "stale_owner"}
-            return {"current": public(profile)}
+            return {"current": basic_card(profile)}
         try:
             result = await request(self.state, method, **item)
         except RequestRejected as exc:
@@ -213,13 +260,13 @@ class QuickChat:
                         profile_fields({field: value})
                     except Rejected:
                         return {"error": "invalid_request", "field": field}
-            if str(exc) != "version_conflict":
+            if str(exc) not in ("version_conflict", "archived"):
                 raise
             current = await self.profile("profile_get", {k: item[k] for k in ("owner_id", "character_id")})
-            return {**current, "error": current.get("error", "version_conflict")}
+            return {**current, "error": current.get("error", str(exc))}
         current = await self.profile("profile_get", {"owner_id": item["owner_id"],
                                                       "character_id": result["character_id"]})
-        return {**current, "receipt": public(result)}
+        return {**current, "receipt": basic_card(result)}
 
     async def memory(self, method, item):
         scope = self.scope
@@ -232,6 +279,8 @@ class QuickChat:
         if not bound():
             return {"error": "stale_binding"}
         status = await request(self.state, "conversation_status", **scope)
+        if "owner_id" in item and item["owner_id"] != status.get("owner_id"):
+            return {"error": "stale_owner"}
         self.require_active(status)
         fields = {k: item[k] for k in MEMORY_FIELDS[method] if k in item}
         if method == "memory_extract":
@@ -299,6 +348,8 @@ class QuickChat:
     def close(self):
         with self.lock:
             self.closed = True
+        with self.lifecycle_lock:
+            pass  # Drain the pending lifecycle receipt.
         with self.persona_lock:
             pass  # Drain the role-scoped operation before retiring its bridge.
         with self.profile_lock:
@@ -307,7 +358,13 @@ class QuickChat:
             pass  # Drain a dispatched memory command before retiring the renderer.
 
     def call(self, key, item):
-        lock = self.persona_lock if key in PERSONA_FIELDS else self.profile_lock if key in PROFILE_METHODS else self.lock
+        lock = self.lock
+        if key in LIFECYCLE_METHODS:
+            lock = self.lifecycle_lock
+        elif key in PROFILE_METHODS:
+            lock = self.profile_lock
+        elif key in PERSONA_FIELDS:
+            lock = self.persona_lock
         with lock:
             if self.closed:
                 return {"error": "stale_binding"}

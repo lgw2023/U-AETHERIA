@@ -181,7 +181,7 @@ class WorkshopTests(unittest.IsolatedAsyncioTestCase):
         await core.command(visual)
         store.submit("latest", "synthetic", scope=self.scope)
         current = await core.command(self.binding)
-        with patch("aetheria_m0.presentation.snapshot_live", return_value=False) as live:
+        with patch("aetheria_m0.presentation.turn_snapshot_live", return_value=False) as live:
             with self.assertRaisesRegex(Rejected, "context_invalidated"):
                 await core.command(interrupted)
             live.assert_called_once_with(store, *store.context_for_turn("old"), recipient=core.recipient)

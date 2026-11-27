@@ -6,6 +6,7 @@ import sys
 FRAME = 128 * 1024
 IO_TIMEOUT = 2
 DOMAIN_COMMANDS = frozenset({
+    "character_manage_list", "character_copy_receipted", "character_archive_receipted", "character_restore_receipted",
     "owner", "character_create", "character_get", "character_list", "character_edit",
     "character_create_receipted", "character_edit_receipted",
     "character_copy", "character_archive", "character_restore", "conversation_create",
