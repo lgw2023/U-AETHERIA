@@ -69,12 +69,14 @@ def resident(opts, out, core, endpoint):
         create_source(pet, core)
         control(pet, "create")
         scope = inspect(pet, lambda r: r["send_enabled"])["scope"]
-        pet.window("restore", "restored")
-        chat_turn(pet, endpoint, scope, "常驻赋图核对", out)
         opened = manager(pet, "open")
         assert opened["visible"] and opened["selected"]["character_id"] == scope["character_id"]
+        preflight = pet.window("restore", "restored")
+        save(out/"visibility.json", dict(window=preflight, manager=opened))
+        assert visible(preflight), "owned pet window is occluded or off Space before measurement"
+        chat_turn(pet, endpoint, scope, "常驻赋图核对", out)
         window = pet.window()
-        assert visible(window)
+        assert visible(window) and window["window_number"] == preflight["window_number"]
         initial = counts.copy()
         assert initial == dict(total=1, active=0, peak=1)
         links = []

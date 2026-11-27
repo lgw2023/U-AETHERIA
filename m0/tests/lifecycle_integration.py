@@ -41,6 +41,11 @@ async def exercise(root, dsh, endpoint):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--dsh",type=Path,required=True)
+    cli.add_argument("--state",type=Path,help="Retain the synthetic database and DSH witness in a new directory")
     args = cli.parse_args()
     with tempfile.TemporaryDirectory(prefix="a13-cold-",dir="/tmp") as tmp, provider() as endpoint:
-        asyncio.run(exercise(Path(tmp), args.dsh.resolve(), endpoint))
+        root = args.state or Path(tmp)
+        if args.state:
+            os.umask(0o077)
+            root.mkdir(mode=0o700)
+        asyncio.run(exercise(root, args.dsh.resolve(), endpoint))
