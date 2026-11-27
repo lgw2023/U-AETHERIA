@@ -79,3 +79,5 @@
 栖光单图与八表情继续复用既有预览/捕获；多姿势使用独立 `pose-preview.html`。R01 `cycle` 三条与原四组十二条已验收配置保持，复用同一调度、来源缓存与完整画布；R01依赖分别15/14/25，P03可缺省。已验收 `cycle-r02` 在相同总时长中插入 M01/M02，依赖 16/15/27；六图增量与已验收 R01 的 26 原件已在本机组合为 28 图目录并通过审阅。换组取消旧时序并保留确认原图，制作标签/审阅 JSON 不写入公共契约。A8、DeepSeek 与原生路径保留；实际工程、离线和本机状态见[R02 报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)；[R01 报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)保留 18 逻辑/25 Chromium 等历史证据，历史 16 逻辑/23 浏览器与下沿实看见[下沿报告](../quality/qiguang-book-boundary-c03-r01-2026-11-26.md)。现有原生图库和手动播放循环固定支持已审计 DeepSeek 输入，不能将栖光单图改名塞入 `--pack`，也不能继承 DeepSeek 的通过状态。原件核验归[输入记录](../quality/qiguang-reference-intake-2026-11-25.md)，C01–C03 制作、离线校样及浏览器任务归[母版执行记录](../quality/qiguang-master-candidate-2026-11-25.md)。
 
 项目现按[本地检查与工程交付](../delivery/ci-cd.md)在最终干净提交完成四组检查与适用专项，GitHub Actions 保持关闭。上文托管 CI 链接仅保留历史证据；图稿目视与合成工具结果分别记录。
+
+工作装 WP02 已通过本机静态阅读验收。WP01 ↔ WP02 与 W01 ↔ WP02 在两档浅深底均可往返，8 次返回旧图的截图逐像素恢复。下一制作项为取放书过渡。[阶段记录](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)

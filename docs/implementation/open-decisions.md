@@ -623,6 +623,8 @@ M2.2 只验证 L1。原始输入、系统音频和后续层级维持原范围。
 
 **工作装持书候选：** [Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109)已以 W01 与用户上传的 P04 参考副本生成 WP01 静态持书等待第一稿，重点核对托手、短袖和书脊遮挡。本次 P04 副本与历史登记原件字节不同，已保留两套身份与像素比较回执。WP01 第一稿通过本机静态原画验收。见[brief](../art-direction/qiguang-work-book-production-brief.md)与[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
 
+工作装阅读 WP02 已按静态原画验收。既有八表情 ID 与运行时资源映射沿用现状。single 页面实收 34 对证据，8 次返回旧端点均为零像素差。[Issue #111](https://github.com/lgw2023/U-AETHERIA/issues/111) · [验收记录](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
+
 **仍开放的技术/美术细节：** 工作装表情、侧背与持物动作、独立头像尚未完成相应制作与验收；原画分层/遮挡补绘、建模、生产资源包和绑定尚待后续交接。物理2×显示器与iPhone按各自平台专项验证，发行资格归OD-012。已验收的网页尺寸为186×248 / 372×496 CSS px，不用于推导这些平台或生产能力。基础装的比例、色板与已完成跨形态/动作继续使用上述版本；新的修改需要独立修订和实际审阅。
 
 **依赖/联动：** [OD-010](#od-010) 管理 Profile、运行时展示与自动表现策略；[OD-011](#od-011)/[OD-015](#od-015) 管理渲染技术；[OD-012](#od-012) 管理资源与渠道；[OD-001](#od-001) 管理视觉成长涉及的人格范围。定义入口：[角色美术](../art-direction/README.md)、[栖光女性角色 brief](../art-direction/official-character.md)、[交付计划](../art-direction/delivery-plan.md)。关联 ADR：0005、0018。
