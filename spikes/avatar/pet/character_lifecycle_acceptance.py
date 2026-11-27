@@ -77,6 +77,7 @@ def resident(opts, out, core, endpoint):
         assert visible(window)
         initial = counts.copy()
         assert initial == dict(total=1, active=0, peak=1)
+        links = []
         with (out/"resources.jsonl").open("x") as stream:
             rec = Recording(opts, stream)
             rec.started = time.monotonic()
@@ -86,13 +87,22 @@ def resident(opts, out, core, endpoint):
                 rec.sample(pet, core)
                 w = next(r for r in reversed(pet.runtime.recent()) if r["kind"] == "window")
                 assert visible(w) and w["window_number"] == window["window_number"]
-                assert manager(pet) == opened and counts == initial
+                current = manager(pet)
+                assert current == opened and counts == initial
+                links.append(dict(wall_ms=w["wall_ms"],window_seq=w["seq"],renderer_pid=pet.process.pid,
+                                  window_number=w["window_number"],on_space=w["on_space"],occluded=w["occluded"],
+                                  visible=w["visible"],manager_window=current["window"],manager_reads=counts["total"]))
                 remaining = rec.started + opts.seconds - time.monotonic()
                 if remaining <= 0:
                     break
                 time.sleep(min(30, remaining))
             rec.log("measurement_end", elapsed_s=time.monotonic()-rec.started, manager_counts=counts)
+        save(out/"manager-samples.json",links)
     report = audit(out) if opts.seconds >= 1800 else {}
+    samples = [r for r in map(json.loads, (out/"resources.jsonl").read_text().splitlines()) if r["kind"] == "sample"]
+    cache = {(r["cached_images"],r["expression_images"]) for r in samples}
+    assert len(cache) == 1
+    report["image_cache"], report["expression_cache"] = cache.pop()
     return dict(**report, idle_manager_requests=0, manager_reads=counts["total"], manager_peak=counts["peak"])
 
 
