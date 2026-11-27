@@ -264,3 +264,70 @@ test("joined seams keep paused cursors exact and discard old runs through return
   }
   assert.equal(step(play("cycle-pickup"), { type: "reduce", source: "system", value: true }).pose, "P04");
 });
+
+test("R02 in-between imports are directional dependencies and never become R01 requirements", () => {
+  assert.equal(Core.getReviewSet("cycle-r02").poseIds.length, 28);
+  assert.equal(Object.keys(Core.ALL_POSES).length, 31);
+  assert.deepEqual(Object.keys(Core.CYCLE_R02_POSES), ["M01", "M02"]);
+  for (const [id, count, added, absent] of [["cycle-r02-pickup", 16, "M02", "M01"], ["cycle-r02-putdown", 15, "M01", "M02"]]) {
+    const required = Core.requiredPoseIds(id);
+    assert.equal(required.length, count);
+    assert.ok(required.includes(added));
+    assert.ok(!required.includes(absent));
+    assert.ok(!required.includes("P03"));
+    assert.ok(required.includes("P00"));
+  }
+  assert.equal(Core.requiredPoseIds("cycle-r02-full").length, 27);
+  assert.ok(!Core.requiredPoseIds("cycle-r02-full").includes("P03"));
+  for (const group of ["keyposes", "book", "contact", "boundary", "cycle"]) {
+    assert.ok(Core.getReviewSet(group).poseIds.every(id => !id.startsWith("M")));
+    for (const script of Core.getReviewSet(group).scriptIds) assert.ok(Core.requiredPoseIds(script).every(id => !id.startsWith("M")), script);
+  }
+  for (const [name, id] of [["qiguang-c03-cycle-r02-m01-half-return.png", "M01"], ["qiguang-c03-cycle-r02-m02-palm-bridge.png", "M02"]]) {
+    assert.equal(Core.poseIdFromName(name), id);
+    assert.equal(Core.validatePoseFile({ name, type: "image/png", size: 1 }), null);
+  }
+  for (const name of ["M00.png", "M03.png", "xM01.png", "M01-M02.png", "M01-P00.png", "M02-T01.png", "M01_M01.png"]) assert.equal(Core.poseIdFromName(name), null, name);
+});
+
+test("R02 allocates new cuts inside accepted seam budgets without moving reading or idle completion", () => {
+  for (const [at, before, after, phase, index] of [[1120, "U06", "M02", "palm-bridge", 8], [1240, "M02", "T01", "approach", 9], [1420, "T01", "T02", "touch", 10], [3480, "P04", "B06", "read", 16], [5080, "B06", "P04", "hold", 17], [5480, "P04", "B03", "close", 18], [7820, "D05", "B05", "release", 29], [7940, "B05", "M01", "hand-return", 30], [8060, "M01", "P00", "idle-return", 31]]) {
+    assert.equal(Core.sample("cycle-r02-full", at - .001).pose, before);
+    const frame = Core.sample("cycle-r02-full", at);
+    assert.equal(frame.pose, after);
+    assert.equal(frame.phase, phase);
+    assert.equal(frame.phaseIndex, index);
+  }
+  assert.equal(Core.sample("cycle-r02-putdown", 2640).pose, "B05");
+  assert.equal(Core.sample("cycle-r02-putdown", 2760).pose, "M01");
+  assert.equal(Core.sample("cycle-r02-putdown", 2880).pose, "P00");
+  for (const [id, count, total, terminal] of [["cycle-r02-pickup", 16, 3480, "P04"], ["cycle-r02-putdown", 15, 3180, "P00"], ["cycle-r02-full", 32, 8360, "P00"]]) {
+    assert.equal(Core.getScript(id).totalMs, total);
+    assert.equal(Core.sample(id, total - .001).complete, false);
+    const completed = tick(play(id), total);
+    assert.equal(completed.phaseIndex, count);
+    assert.equal(completed.pose, terminal);
+    assert.equal(completed.status, "completed");
+    assert.equal(tick(completed, 20000), completed);
+    for (const source of ["user", "system"]) assert.equal(step(play(id), { type: "reduce", source, value: true }).pose, terminal);
+  }
+  for (const [at, following] of [[1239, "T01"], [8059, "P00"]]) {
+    const playing = tick(play("cycle-r02-full"), at);
+    const paused = step(playing, { type: "pause" });
+    assert.equal(tick(paused, 20000, playing.run), paused);
+    const resumed = step(paused, { type: "resume" });
+    assert.equal(resumed.elapsedMs, at);
+    assert.equal(tick(resumed, at + 1, playing.run), resumed, "a superseded run cannot cross the new drawing boundary");
+    assert.equal(tick(resumed, at + 1).pose, following);
+    const stopped = step(resumed, { type: "stop" });
+    assert.equal(stopped.pose, "P00");
+    assert.equal(tick(stopped, 20000, resumed.run), stopped);
+    const replaced = step(paused, { type: "script", scriptId: "cycle-full" });
+    assert.equal(replaced.status, "ready");
+    assert.equal(step(replaced, { type: "resume" }), replaced);
+    assert.equal(tick(replaced, 20000, playing.run), replaced);
+    const hidden = step(playing, { type: "hidden", value: true });
+    assert.equal(tick(hidden, 20000, playing.run), hidden);
+    assert.equal(step(hidden, { type: "hidden", value: false }).status, "hidden");
+  }
+});

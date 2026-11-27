@@ -289,7 +289,7 @@ scenario("optional book group enables only complete scripts and exports the acti
   assert.equal(await page.locator("#playSequence").isDisabled(), false, "reading needs only P00, P04 and B06");
   await page.locator('button[data-pose="B06"]').click();
   const report = await exportRecord(page);
-  assert.equal(report.previewVersion, "pose-0.5");
+  assert.equal(report.previewVersion, "pose-0.6");
   assert.equal(report.reviewSet.id, "book");
   assert.deepEqual(report.reviewSet.loadedPoseIds, ["P00", "P03", "P04", "B01", "B06"]);
   assert.deepEqual(report.requiredPoseIds, ["P00", "P04", "B06"]);
@@ -395,7 +395,7 @@ scenario("contact fragments need only their own half and consume the complete fi
   assert.equal(await page.locator("#poseCanvas").getAttribute("data-status"),"playing");
   await advance(page,1); await checkPose(page,"B02","complete");
   const received=await exportRecord(page);
-  assert.equal(received.previewVersion,"pose-0.5");
+  assert.equal(received.previewVersion,"pose-0.6");
   assert.equal(received.reviewSet.id,"contact");
   assert.deepEqual(received.requiredPoseIds,["P00","B02","B01","T01","T02","T03"]);
   assert.deepEqual(received.missingPoseIds,[]);
@@ -507,7 +507,7 @@ scenario("boundary entry keeps bottom-edge source pixels and requires only its o
   await advance(page,359); assert.equal(await page.locator("#poseCanvas").getAttribute("data-status"),"playing");
   await advance(page,1);
   const complete=await exportRecord(page);
-  assert.equal(complete.previewVersion,"pose-0.5");
+  assert.equal(complete.previewVersion,"pose-0.6");
   assert.equal(complete.playback.phaseIndex,8);
   assert.equal(complete.playback.pose,"T01");
   assert.equal(complete.playback.schedulerActive,false);
@@ -603,7 +603,7 @@ scenario("joined review enables pickup and putdown separately while P03 stays op
   assert.equal(await page.locator("#playSequence").isDisabled(), false);
   assert.equal(await page.locator('button[data-pose="P03"]').isDisabled(), true);
   const ready = await exportRecord(page);
-  assert.equal(ready.previewVersion, "pose-0.5");
+  assert.equal(ready.previewVersion, "pose-0.6");
   assert.equal(ready.reviewSet.id, "cycle");
   assert.equal(ready.requiredPoseIds.length, 25);
   assert.deepEqual(ready.missingPoseIds, []);
@@ -687,6 +687,112 @@ scenario("joined playback consumes all thirty cuts and cancels shared endpoint o
   assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
   await page.locator("#playSequence").click(); await advance(page, 1120);
   await page.locator("#poseReviewSet").selectOption("boundary");
+  await advance(page, 10000); await checkPose(page, "P00", "static");
+  assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
+  assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
+});
+
+scenario("R02 missing in-betweens block only their direction while accepted R01 still plays", async page => {
+  await page.locator("#poseReviewSet").selectOption("cycle-r02");
+  assert.equal(await page.locator("#poseChoices button").count(), 28);
+  assert.equal(await page.locator("#scriptSelect option").count(), 3);
+  const files = [];
+  for (const id of Core.requiredPoseIds("cycle-full")) files.push(await fixture(page, id));
+  await page.locator("#poseFiles").setInputFiles(files);
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "25 / 28 张已载入");
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  assert.deepEqual((await exportRecord(page)).missingPoseIds, ["M02"]);
+  await page.locator("#scriptSelect").selectOption("cycle-r02-putdown");
+  assert.deepEqual((await exportRecord(page)).missingPoseIds, ["M01"]);
+  await page.locator("#poseReviewSet").selectOption("cycle");
+  await page.locator("#scriptSelect").selectOption("cycle-full");
+  assert.equal(await page.locator("#playSequence").isDisabled(), false);
+  await page.locator("#playSequence").click(); await advance(page, 8360);
+  await checkPose(page, "P00", "complete");
+  assert.equal((await exportRecord(page)).playback.phaseIndex, 30);
+  await page.locator("#poseReviewSet").selectOption("cycle-r02");
+  const bridge = await fixture(page, "M02", "#772244");
+  await page.locator("#poseFiles").setInputFiles(bridge);
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "26 / 28 张已载入");
+  assert.equal(await page.locator("#playSequence").isDisabled(), false, "pickup needs M02 but not M01");
+  await page.locator("#scriptSelect").selectOption("cycle-r02-putdown");
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  await page.locator("#scriptSelect").selectOption("cycle-r02-full");
+  assert.deepEqual((await exportRecord(page)).missingPoseIds, ["M01"]);
+  await page.locator("#poseFiles").setInputFiles(await fixture(page, "M01", "#227744"));
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "27 / 28 张已载入");
+  assert.equal(await page.locator("#playSequence").isDisabled(), false);
+  assert.equal(await page.locator('button[data-pose="P03"]').isDisabled(), true);
+  const ready = await exportRecord(page);
+  assert.equal(ready.previewVersion, "pose-0.6");
+  assert.equal(ready.reviewSet.id, "cycle-r02");
+  assert.equal(ready.requiredPoseIds.length, 27);
+  assert.deepEqual(ready.missingPoseIds, []);
+  assert.equal(ready.playback.schedulerActive, false);
+  await page.locator('button[data-pose="M02"]').click();
+  const shown = await exportRecord(page);
+  assert.equal(shown.currentSource.sha256, createHash("sha256").update(bridge.buffer).digest("hex"));
+  assert.deepEqual(shown.currentSource.sourceRect, { x: 0, y: 0, width: 1086, height: 1448 });
+  await page.locator("#clearPoseFiles").click();
+  assert.equal((await exportRecord(page)).sources.length, 0);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
+});
+
+scenario("R02 spends both seam budgets once and cancels replaced in-between cursors", async page => {
+  await page.locator("#poseReviewSet").selectOption("cycle-r02");
+  const files = [];
+  for (const [index, id] of Core.requiredPoseIds("cycle-r02-full").entries()) files.push(await fixture(page, id, `hsl(${index * 29} 45% 50%)`));
+  await page.locator("#poseFiles").setInputFiles(files);
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "27 / 28 张已载入");
+  for (const [id, count, total, terminal] of [["cycle-r02-pickup", 16, 3480, "P04"], ["cycle-r02-putdown", 15, 3180, "P00"], ["cycle-r02-full", 32, 8360, "P00"]]) {
+    await page.locator("#scriptSelect").selectOption(id);
+    assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+    await page.locator("#playSequence").click();
+    for (const segment of Core.getScript(id).segments) {
+      await checkPose(page, segment.pose, segment.phase);
+      await advance(page, segment.durationMs - 1);
+      await checkPose(page, segment.pose, segment.phase);
+      await advance(page, 1);
+    }
+    const completed = await exportRecord(page);
+    assert.equal(completed.playback.phaseIndex, count);
+    assert.equal(completed.playback.elapsedMs, total);
+    assert.equal(completed.playback.observedElapsedMs, total);
+    assert.equal(completed.playback.pose, terminal);
+    assert.equal(completed.playback.status, "completed");
+    assert.equal(completed.playback.schedulerActive, false);
+    const phases = completed.events.entries.filter(event => event.run === completed.playback.run && ["play", "phase"].includes(event.type));
+    assert.deepEqual(phases.map(event => event.phaseIndex), Array.from({ length: count + 1 }, (_, index) => index));
+    assert.equal(completed.events.dropped, 0);
+  }
+  for (const [at, current, phase, next] of [[1239, "M02", "palm-bridge", "T01"], [8059, "M01", "hand-return", "P00"]]) {
+    await page.locator("#playSequence").click(); await advance(page, at);
+    await checkPose(page, current, phase);
+    await page.locator("#pauseSequence").click(); await advance(page, 400);
+    assert.equal((await exportRecord(page)).playback.elapsedMs, at);
+    await page.locator("#resumeSequence").click(); await advance(page, 1);
+    await checkPose(page, next);
+    await page.locator("#stopSequence").click(); await checkPose(page, "P00", "static");
+  }
+  await page.locator("#playSequence").click(); await advance(page, 7940);
+  await page.locator("#pauseSequence").click();
+  const replaced = await fixture(page, "M01", "#553377", 1086, 1448, "-replacement");
+  await page.locator("#poseFiles").setInputFiles(replaced);
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "27 / 28 张已载入");
+  assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+  await page.locator('button[data-pose="M01"]').click();
+  assert.equal((await exportRecord(page)).currentSource.sha256, createHash("sha256").update(replaced.buffer).digest("hex"));
+  await page.locator("#poseReviewSet").selectOption("cycle");
+  assert.equal(await page.locator("#poseChoices button").count(), 26);
+  assert.ok((await exportRecord(page)).requiredPoseIds.every(id => !id.startsWith("M")));
+  await page.locator("#poseReviewSet").selectOption("cycle-r02");
+  await page.locator("#scriptSelect").selectOption("cycle-r02-full");
+  await page.locator("#playSequence").click(); await advance(page, 1120);
+  await checkPose(page, "M02", "palm-bridge");
+  await page.locator("#poseReviewSet").selectOption("cycle");
   await advance(page, 10000); await checkPose(page, "P00", "static");
   assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));

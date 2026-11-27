@@ -1,8 +1,8 @@
 # 宠物外观推进与交付计划
 
-**日期：2026-11-26 · 状态：DeepSeek 与 A2–A8 成果保留；#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 已完成本机验收；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**日期：2026-11-27 · 状态：DeepSeek 与 A2–A8 成果保留；#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 已完成本机验收；#92 R02两补帧已通过本机原画审阅；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
-本轮完整节奏审阅从 `main@a31fe81e9985207063e20dbb037a880389304eb0` 启动，已整合 [A8](../quality/avatar-a8-stream-continuity-acceptance.md) 和 #88，保留 [A7](../quality/avatar-a7-live-dialogue-acceptance.md)、[A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)、[A3 快捷聊天](../quality/avatar-a3-quick-chat-acceptance.md)与 [A4 回执结算](../quality/avatar-a4-receipt-acceptance.md)。DeepSeek A2 原画视觉、手动及绑定会话回归、2325.037 秒常驻已完成；完整常驻标准为 1800 秒（30 分钟）。离屏图库与独立手动播放工具已按[独立演进方式](independent-evolution.md)完成整合和历史 CI。栖光母版 #61、全身八表情 #69、跨形态 #73、关键姿势 #77、书本 #81、接触 #83 和下沿 #86 均已完成各自验收。本轮由 [#89](https://github.com/lgw2023/U-AETHERIA/issues/89) 与[完整节奏本地 Codex 任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md)跟踪，复用原图检查整段接缝与回待机。此计划与感知工程分别维护验收记录和交付节奏。
+本轮R02准备从 `main@b21eae39235bf9c73c077de2c53ca7e191a8cede` 启动，已包含#91并整合 [A8](../quality/avatar-a8-stream-continuity-acceptance.md) 和 #88，保留 [A7](../quality/avatar-a7-live-dialogue-acceptance.md)、[A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)、[A3 快捷聊天](../quality/avatar-a3-quick-chat-acceptance.md)与 [A4 回执结算](../quality/avatar-a4-receipt-acceptance.md)。DeepSeek A2 原画视觉、手动及绑定会话回归、2325.037 秒常驻已完成；完整常驻标准为 1800 秒（30 分钟）。离屏图库与独立手动播放工具已按[独立演进方式](independent-evolution.md)完成整合和历史 CI。栖光母版 #61、全身八表情 #69、跨形态 #73、关键姿势 #77、书本 #81、接触 #83 和下沿 #86 均已完成各自验收。R01整段已由#89/#91完成；当前由[#92](https://github.com/lgw2023/U-AETHERIA/issues/92)与[R02本地任务](prompts/qiguang-book-cycle-r02-local-codex-2026-11-26.md)跟踪M01/M02增量交付。四参考已齐，5次生成选定两图，已完成本机原画比较。此计划与感知工程分别维护验收记录和交付节奏。
 
 ## 1. 工作包与完成条件
 
@@ -14,7 +14,7 @@ ART-W 是本目录的工作包编号，不是新 Feature 或新决策 ID。责�
 |---|---|---|---|---|
 | ART-W01 制作基线 | 美术、造型、Q 版、表情、动作、衣装、建模、验收、原创 brief 和交付索引 | 文档协调 / 产品 / 美术 | 内部链接与现行规格一致；建议和实现可区分 | 已成文；本轮对齐 PR #57 完成状态、30 分钟标准及新旧工具分工 |
 | ART-W02 同角色样张 | 一套 Q 版正侧背、匹配半身、八表情及显示模式对照 | 角色美术 / UX | 在目标尺寸上确认识别点、脚底锚点、脸部位置和背景表现 | #61 / #69 / #73 已完成；C03、八表情、S04/B02、八张固定视窗半身的实际网页与最终本地验收通过 |
-| ART-W03 新角色动作样片 | 栖光等新制作角色的待机、轻回应、思考、工作、等待、休闲关键姿势与时序；需要时补四向行走 | 动画 / Avatar | 入口、保持、出口、打断及静止姿态齐全；资源能力可说明 | #77 / #81 / #83 / #86 / #89 已完成；完整取放书三段与回待机通过本机实播审阅，下一轮平滑补帧优先 J12/J03；DeepSeek 归 ART-W09 |
+| ART-W03 新角色动作样片 | 栖光等新制作角色的待机、轻回应、思考、工作、等待、休闲关键姿势与时序；需要时补四向行走 | 动画 / Avatar | 入口、保持、出口、打断及静止姿态齐全；资源能力可说明 | #77 / #81 / #83 / #86 / #89 已完成；完整取放书三段与回待机通过本机实播审阅，当前#92已完成两处接缝和整轮网页验收，最终工程回执见 PR #93；DeepSeek 归 ART-W09 |
 | ART-W04 衣装样例 | 同角色一套基准衣装与一套替代衣装，附识别点和遮挡对照 | 角色美术 / 建模 | 两套可辨认为同一角色，预览和应用交接清楚 | Planned；不作为 DeepSeek A2 完成的前置条件 |
 | ART-W05 栖光女性辅助角色制作 | 依据两张正式女性 PNG 制作女性 Q 版母版、八表情与跨形态对照 | 美术 / UX | 与正式参考图一致；跨形态保持已核验的身份识别点；不替换默认主角 | #61 / #69 / #73 已完成；[跨形态报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)保留实际结果，新增动作归 ART-W03 |
 | ART-W06 新制作资源交接 | 被选中资源的原画源文件、静态回退、序列帧或 Live2D 文件、映射与来源清单 | 美术 / 建模 / Avatar | ART-QA 逐项有实际结果；资源能在指定客户端显示 | Planned；栖光建模与交接未完成；DeepSeek 原生接入归 ART-W09 |
@@ -102,13 +102,19 @@ T01 横移、T06 已离手后回撤及最大 +8 源 px 靴底差异按本轮局�
 
 两档浅深校样、PDF 与离线硬切视频单独记证；本机已完成两档三段正常速度实播（6 次完整运行）、十二处接缝同台返回、389 对网页证据、选定控制/依赖/导入/清理及 25 组 Chromium，确定下一轮平滑补帧优先 `J12（B05→P00）` 空手收手与 `J03（U06→T01）` 上移桥接。规格归[完整节奏 brief](qiguang-book-cycle-production-brief.md)，执行归[本地任务](prompts/qiguang-book-cycle-local-codex-2026-11-26.md)，实际结果归[阶段报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)。
 
+### 3.6 两处平滑补帧 R02（本机审阅交付）
+
+[#92](https://github.com/lgw2023/U-AETHERIA/issues/92)已取得并查看四参考，5次真实生成选M01第四稿空手半收与M02第一稿闭书入掌桥接。两图均为1086×1448 RGBA原始输出，未作后处理；四旧端点加两补帧形成六图增量，12板/36次呈现离线静态、两份PDF版式及8接缝视频解码/抽帧检查完成。本机与已验收R01原26件组合成28目录，P03可选，两档网页专项通过，最终四组回执见 PR #93。
+
+R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1600、P04回视400、末P00 300。旧五组十五条保持，两选稿已与 R01 同台比较通过。规格见[R02 brief](qiguang-book-cycle-r02-production-brief.md)，增量接收与验收见[本地任务](prompts/qiguang-book-cycle-r02-local-codex-2026-11-26.md)，实际证据见[R02记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
+
 ## 4. 先行处理的具体缺口
 
 | 缺口 | 下一步设计产物 | 对应决策/验收 |
 |---|---|---|
 | 物理 2× 屏幕与 iPhone 未实测 | 单独的平台观察记录，注明实际设备与 backing scale | OD-011 / OD-015；ART-QA |
 | DeepSeek 本机绑定会话 | WorkshopFollower 自动映射最新回合，手动与 Stop 优先。跨平台映射继续评审 | OD-010；[表现映射](../specifications/avatar-state-to-expression-mapping.md) |
-| 整段接缝与节奏 | #86 已完成并接受局部差异；#89 已完成取书、阅读、放书与 B05→P00 整段实播验收，下一轮平滑补帧优先 J12 空手收手与 J03 上移桥接 | OD-041 / ART-W03；已完成的八个制作阶段保持 |
+| 整段接缝与节奏 | #86 已完成并接受局部差异；#89 已完成取书、阅读、放书与 B05→P00 整段实播验收，当前#92已通过 M01/M02 的两档正常速度比较 | OD-041 / ART-W03；已完成的八个制作阶段保持 |
 | 六款透明 Q 版与 Qwen/GLM 白底立绘的能力差异 | 保留现状记录，新增透明 Q 版与动作后续独立排期 | OD-041；不纳入当前完成条件 |
 | 可用素材与可发行资源不同 | 对选中成品建立逐件来源与渠道记录 | OD-012；[资产政策](../product/avatar-asset-community-policy.md) |
 
