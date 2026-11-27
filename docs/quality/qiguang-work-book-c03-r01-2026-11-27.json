@@ -4,9 +4,11 @@
   "date": "2026-11-27",
   "work_package": "ART-W04",
   "issue": 109,
-  "status": "awaiting_p04_reference",
+  "pull_request": 110,
+  "status": "candidate_delivered_pending_local_art_review",
   "base_commit": "0e459a69de5452f13c2673d3bf44df617a190cb2",
   "base_tree": "77de412444ceb4c65aa59f22eea9ef5e607bd0b0",
+  "preparation_commit": "3818f95563c974b984fce3378d74a07977cf9de7",
   "accepted_predecessor": {
     "issue": 105,
     "pull_request": 107,
@@ -17,85 +19,393 @@
     "source_report": "qiguang-work-outfit-c03-r01-2026-11-27.md",
     "reexecuted_here": false
   },
+  "pre_attachment_intake": {
+    "workspace": {
+      "scope": "current conversation workspace only",
+      "png_files_hashed": 123,
+      "archives_checked": 3,
+      "archive_pngs_hashed": 33,
+      "p04_p03_b06_matches": 0,
+      "synthetic_files_excluded_as_art": true
+    },
+    "release": {
+      "draft_releases_checked": 2,
+      "assets_listed": 4,
+      "p04_asset_listed": false
+    }
+  },
   "inputs": [
     {
-      "id": "work.W01",
-      "file": "qiguang-work-outfit-c03-e02-w01-raw.png",
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "role": "accepted_work_outfit_neutral",
       "bytes": 1029511,
       "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
-      "canvas": [
-        1086,
-        1448
-      ],
+      "width": 1086,
+      "height": 1448,
       "mode": "RGBA",
-      "bit_depth": 8,
-      "available_here": true,
-      "digest_checked_here": true,
-      "decoded_here": true,
-      "role": "accepted work-outfit identity and pose baseline"
+      "pngIHDR": {
+        "bitDepth": 8,
+        "colorType": 6,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "fullDecode": true,
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "alphaBBox": {
+        "1": [
+          58,
+          21,
+          1048,
+          1392
+        ],
+        "16": [
+          141,
+          78,
+          946,
+          1324
+        ],
+        "128": [
+          142,
+          79,
+          945,
+          1323
+        ]
+      },
+      "feetAlpha128": {
+        "left": [
+          431,
+          1220,
+          541,
+          1323
+        ],
+        "right": [
+          563,
+          1220,
+          673,
+          1323
+        ]
+      },
+      "rgbaSha256": "0eb9ed5c70dab75b735dc090ed18064d4f438d89eeb7c7f3a512523d3ec2f2f4",
+      "sourceBytesUnchangedAfterDecode": true,
+      "alpha128BBoxDeltaVsW01": [
+        0,
+        0,
+        0,
+        0
+      ]
     },
     {
-      "id": "keypose.P04",
-      "file": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
-      "expected_bytes": 1094493,
-      "expected_sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
-      "expected_canvas": [
-        1086,
-        1448
+      "id": "P04-upload",
+      "file": "references/qiguang-c03-p04-chat-reference.png",
+      "role": "current_chat_visual_reference",
+      "bytes": 1298463,
+      "sha256": "fd91ae1f773e1cbeed70b00b57be07b1fabf0da5cb29948b49b89462433ec773",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "pngIHDR": {
+        "bitDepth": 8,
+        "colorType": 6,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "fullDecode": true,
+      "alphaExtrema": [
+        0,
+        255
       ],
-      "expected_mode": "RGBA",
-      "expected_bit_depth": 8,
-      "available_here": false,
-      "digest_checked_here": false,
-      "decoded_here": false,
-      "viewed_here": false,
-      "registry_checked": true,
-      "registry": "../art-direction/qiguang-c03-review-index.json",
-      "role": "required book geometry and hand support visual reference"
+      "alphaBBox": {
+        "1": [
+          122,
+          29,
+          1039,
+          1424
+        ],
+        "16": [
+          143,
+          79,
+          943,
+          1325
+        ],
+        "128": [
+          144,
+          80,
+          942,
+          1324
+        ]
+      },
+      "feetAlpha128": {
+        "left": [
+          431,
+          1220,
+          542,
+          1324
+        ],
+        "right": [
+          564,
+          1220,
+          674,
+          1324
+        ]
+      },
+      "rgbaSha256": "db53bb453db2702f42fb14206155f1884fbe77d32634b49b2b75ee0a977d8921",
+      "sourceBytesUnchangedAfterDecode": true,
+      "alpha128BBoxDeltaVsW01": [
+        2,
+        1,
+        -3,
+        1
+      ]
+    },
+    {
+      "id": "WP01",
+      "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "role": "new_work_outfit_book_candidate",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "pngIHDR": {
+        "bitDepth": 8,
+        "colorType": 6,
+        "compression": 0,
+        "filter": 0,
+        "interlace": 0
+      },
+      "fullDecode": true,
+      "alphaExtrema": [
+        0,
+        255
+      ],
+      "alphaBBox": {
+        "1": [
+          0,
+          22,
+          1044,
+          1424
+        ],
+        "16": [
+          141,
+          78,
+          946,
+          1325
+        ],
+        "128": [
+          142,
+          78,
+          945,
+          1324
+        ]
+      },
+      "feetAlpha128": {
+        "left": [
+          431,
+          1220,
+          542,
+          1324
+        ],
+        "right": [
+          564,
+          1220,
+          674,
+          1324
+        ]
+      },
+      "rgbaSha256": "b2317b5d2934d8253cc5394c5cfbdfd6843e33f3f5766ea13bd14e6562a13ac0",
+      "sourceBytesUnchangedAfterDecode": true,
+      "alpha128BBoxDeltaVsW01": [
+        0,
+        -1,
+        0,
+        1
+      ]
     }
   ],
-  "workspace_intake": {
-    "scope": "current conversation workspace only",
-    "png_files_hashed": 123,
-    "archives_checked": 3,
-    "archive_pngs_hashed": 33,
-    "p04_p03_b06_matches": 0,
-    "synthetic_files_excluded_as_art": true
-  },
-  "release_intake": {
-    "draft_releases_checked": 2,
-    "assets_listed": 4,
-    "p04_asset_listed": false
+  "historical_p04": {
+    "id": "keypose.P04",
+    "file": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+    "expected_bytes": 1094493,
+    "expected_sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+    "registry": "../art-direction/qiguang-c03-review-index.json",
+    "registry_checked": true,
+    "available_here": false,
+    "upload_byte_identity": false,
+    "upload_pixel_comparison": "pending_local_source",
+    "byte_difference_cause": "not established"
   },
   "generation": {
-    "calls": 0,
-    "new_artworks": 0,
-    "candidate": null
-  },
-  "planned_candidate": {
-    "id": "WP01",
-    "meaning": "工作装双手持书，E02正视等待",
+    "kind": "qiguang-work-book-image-generation",
+    "date": "2026-11-27",
+    "mode": "built-in image_gen edit",
+    "calls": 1,
+    "edit_target": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+    "supporting_input": "references/qiguang-c03-p04-chat-reference.png",
+    "prompt_file": "IMAGEGEN-PROMPT.txt",
+    "selected_output": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+    "selected_output_bytes": 1049694,
+    "selected_output_sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+    "tool_output_file": "exec-11bf54ba-0829-4896-99d5-df47c3ce9856.png",
     "canvas": [
       1086,
       1448
     ],
-    "format": "8-bit RGBA PNG",
-    "type": "single static key pose",
-    "book_geometry": "measure from P04 after receipt",
-    "runtime_enum": false
+    "mode_output": "RGBA",
+    "bit_depth": 8,
+    "transparent_background_requested": true,
+    "copy_without_reencoding": true,
+    "pixel_retouching": false,
+    "alignment_or_rescale_of_raw": false,
+    "rejected_candidates": []
   },
   "offline_review": {
-    "status": "not_run",
-    "boards": 0
+    "kind": "qiguang-work-book-offline-art-review",
+    "schema_version": 1,
+    "date": "2026-11-27",
+    "status": "candidate_ready_for_local_web_review",
+    "selected_candidate": "WP01-v1",
+    "generated_candidates": 1,
+    "viewed_source_images": 3,
+    "viewed_offline_pngs": 13,
+    "offline_board_breakdown": {
+      "source_sheet": 1,
+      "backgrounds": 8,
+      "guides": 2,
+      "detail": 2
+    },
+    "viewed_files": [
+      "source-comparison-3x1.png",
+      "1x-light.png",
+      "1x-light-guides.png",
+      "1x-dark.png",
+      "1x-gray.png",
+      "1x-checker.png",
+      "2x-light.png",
+      "2x-light-guides.png",
+      "2x-dark.png",
+      "2x-gray.png",
+      "2x-checker.png",
+      "detail-hands-sleeves-book-light.png",
+      "detail-hands-sleeves-book-dark.png"
+    ],
+    "independent_second_view": {
+      "source_images": 3,
+      "offline_pngs": 6,
+      "files": [
+        "1x-light.png",
+        "1x-dark.png",
+        "2x-light.png",
+        "2x-dark.png",
+        "detail-hands-sleeves-book-light.png",
+        "detail-hands-sleeves-book-dark.png"
+      ],
+      "blocking_revisions": []
+    },
+    "observations": [
+      {
+        "item": "identity",
+        "finding": "E02 自然睁眼、短平闭口，墨蓝短发、画面右金星垂牌、画面左腿带与双靴保持可辨认的 W01 身份。"
+      },
+      {
+        "item": "viewer_left_hand",
+        "finding": "手指搭在左页上缘前方；腕带与裸前臂相连，短袖位于上臂，指尖未穿入书脊。"
+      },
+      {
+        "item": "viewer_right_hand",
+        "finding": "拇指在右侧封面前，多指和掌部覆盖下沿承托，手／腕带／前臂的顺序可读。"
+      },
+      {
+        "item": "book",
+        "finding": "浅色页块在中缝汇合，中央金色书脊连接深蓝封面，金边在未被手指遮住处连续。"
+      },
+      {
+        "item": "outfit_occlusion",
+        "finding": "白短袖、金边深色袖口、裸前臂和独立星纹腕带保留；未带入基础装披肩或长袖。书自然遮住下部马甲与腰带。"
+      },
+      {
+        "item": "small_stage",
+        "finding": "186×248 离线板可读出 E02、短袖与整体搭页／托书；372×496 及局部板确认细指线与遮边。"
+      },
+      {
+        "item": "backgrounds",
+        "finding": "浅／深／灰／棋盘四底下角色完整；深底发梢和靴筒对比较低但轮廓连续，未见影响目标尺寸辨认的光边或碎点。"
+      }
+    ],
+    "blocking_revisions": [],
+    "metrics_source": "INPUT-REVIEW.json",
+    "metrics_convention": "alpha>=128; half-open source pixel bounding boxes",
+    "wp01_bbox_delta_vs_w01": [
+      0,
+      -1,
+      0,
+      1
+    ],
+    "feet_bottom_delta_source_px": {
+      "left": 1,
+      "right": 1
+    },
+    "feet_bottom_delta_at_target_pixels": {
+      "186x248": 0.1712707182320442,
+      "372x496": 0.3425414364640884
+    },
+    "browser_review": {
+      "executed": false,
+      "png_ui_pairs": 0
+    },
+    "historical_p04_rgba_comparison": {
+      "status": "pending_local_source",
+      "byte_identity": false,
+      "cause_of_byte_difference": "not established"
+    },
+    "native_review_executed": false
+  },
+  "package": {
+    "file": "qiguang-work-book-c03-r01-2026-11-27.zip",
+    "bytes": 13147529,
+    "sha256": "bf2b727841119f23a711cc310df2dd159d6d60af07f3b75c8ebec35f66868a71",
+    "crc": "passed",
+    "files_including_manifest": 30,
+    "verified_manifest_files": 29,
+    "manifest_bytes": 4974,
+    "manifest_sha256": "7b8ca98c4bfbd6d55908d1966f4947f0f447657c7097a855d1ae79dec6a75457",
+    "package_verifier_exit": 0,
+    "package_verifier": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 29,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 13,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "historicalP04PixelComparison": "not performed by this tool",
+      "mutation": false
+    }
   },
   "local_web": {
     "status": "not_run",
-    "pairs": 0
+    "actual_png_ui_pairs": 0,
+    "planned_pairs": {
+      "wp01_static": 10,
+      "w01_round_trip": 12,
+      "uploaded_p04_and_wp01": 8,
+      "total": 30
+    },
+    "additional_historical_p04_review": "record actual extras if pixels or visible geometry differ"
+  },
+  "native_work_outfit_review": {
+    "status": "not_run"
   },
   "final_four_suites": {
     "status": "not_run",
     "required_after_art_review": true
   },
-  "next_action": "Local Codex copies and verifies the original P04; user attaches that PNG to this production conversation.",
+  "next_action": "Local Codex verifies the package, compares the uploaded P04 reference with the accepted local original, reviews WP01 in the actual single-image browser stage, then runs final clean-head suites and reports results.",
   "github_actions": "remain_disabled"
 }
