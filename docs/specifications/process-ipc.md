@@ -245,3 +245,15 @@ Host 的 `owner.persona_review == 1` 声明支持角色人格桥接。Renderer �
 私有只读命令 `turn_persona_context` 采用 `character_id`、`conversation_id`、`operation` 和 `turn_id`。Core 核对当前角色/会话和操作归属，沿回合的 context session 查找持久 Manifest。返回当时路由、类别开关、版本和逐字段状态。当前仍有资格的字段附值、场景、来源类型及成长来源所在会话和消息位置。旧 A7/A9 回合返回当时未启用。原记忆命令继续按 Memory 类别独立解释组合回合。
 
 Launcher 在往返 Core 前后检验绑定代次，AppKit 再核对窗口修订号与选择项。现有聊天状态附 Core 代次、记忆审核修订、权限版本和有效接收方 grant，供撤下打开的依据。有效期随依据返回。空闲时只读既有聊天状态。人格依据查询由点击触发。启动新 Host 或连接已有 Host 均显示 Core 状态。[操作与验收](../quality/avatar-a12-live-persona-acceptance.md)
+
+### AVA-A13 私有角色生命周期
+
+`owner.lifecycle_receipts = 1` 表示本机 Core 支持此切片。管理窗单独检查此能力。Renderer 经 launcher bridge 访问以下 M0 方法。
+
+| 方法 | 请求参数 | 结果 |
+| --- | --- | --- |
+| `character_manage_list` | `owner_id`、`filter_state`（active 或 archived），可选互斥的 `after` 或 `start_at` | 按 ID 升序的同状态资料，最多 16 项及 `next_cursor`。after 为开区间，start_at 用于定位刚操作的 ID |
+| `character_copy_receipted` | `owner_id`、源 `character_id`、`expected_version`、`display_name`、`request_key` | 首次创建的副本资料 |
+| `character_archive_receipted`、`character_restore_receipted` | `owner_id`、目标 `character_id`、`expected_version`、`request_key` | 首次操作完成时的资料 |
+
+迁移 010 保留 009 的两类回执并扩展方法约束。新摘要包含 Owner、方法及实际参数，已有 A10 摘要可在原 Owner 下重放。同键冲突返回 `id_conflict`。版本冲突返回 `version_conflict`。已归档角色的新资料编辑返回 `archived`。同版本重复达到目标状态的请求取得无变化回执。状态检查、版本更新、排队撤销、身份初始化和回执插入按各操作的范围使用同一写事务。launcher 收到回执后用返回 ID 读取当前资料，向原生分别返回 `receipt` 和 `current`。
