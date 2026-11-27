@@ -239,3 +239,9 @@ Host 的 `owner.persona_review == 1` 声明支持角色人格桥接。Renderer �
 私有选择器 `persona_memories` 从 `character_get` 获取角色 Actor，再按该主体调用 `memory_search`。选择精确版本后，`persona_sources` 使用带 Actor 的 `memory_evidence`，Core 先核对当前获准投影，再返回来源位置。分页以返回的游标为准。评估另需明确许可、记忆与权限版本及预期人格版本。
 
 控制请求在派发前持久保存 Owner、Character、request_key 和完整 change。候选动作冻结候选版本。未知结果重试原载荷，取得回执后重新读当前视图。评估没有请求键，版本冲突转为只读核对。查看回合记忆依据仍使用 `turn_memory_context`；A6 本机认知预览的 Persona 来源见指定 operation/turn 的持久 Manifest。[验收](../quality/avatar-a11-persona-review-acceptance.md)
+
+## AVA-A12 本机按回合人格依据
+
+私有只读命令 `turn_persona_context` 采用 `character_id`、`conversation_id`、`operation` 和 `turn_id`。Core 核对当前角色/会话和操作归属，沿回合的 context session 查找持久 Manifest。返回当时路由、类别开关、版本和逐字段状态。当前仍有资格的字段附值、场景、来源类型及成长来源所在会话和消息位置。旧 A7/A9 回合返回当时未启用。原记忆命令继续按 Memory 类别独立解释组合回合。
+
+Launcher 在往返 Core 前后检验绑定代次，AppKit 再核对窗口修订号与选择项。现有聊天状态附 Core 代次、记忆审核修订、权限版本和有效接收方 grant，供撤下打开的依据。有效期随依据返回。空闲时只读既有聊天状态。人格依据查询由点击触发。启动新 Host 或连接已有 Host 均显示 Core 状态。[操作与验收](../quality/avatar-a12-live-persona-acceptance.md)

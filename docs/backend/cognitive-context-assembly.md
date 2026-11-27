@@ -85,3 +85,9 @@ Core 在消费实时帧、返回可见增量及接纳旧 DSH Session 的终态�
 显式 `--cognitive-context-preview` 为配置的合成 loopback DSH 路由绑定角色、当前对话、Actor、Owner Subject、权限代次、接收方和用途。Identity 与 Policy 必需，其余只读投影按完整单元预算和版本分配。当前输入由独立运行时消息承载。Memory 先过滤权限、角色和主体，再以输入的有限关键词匹配已审核 Fact/Summary。
 
 Manifest 记录实际选中的来源和版本、区块裁剪、预算和语义 Hash。派发、在途事件、终态及冷对账共享有原因和来源的复验。硬失效阻断迟到输出，普通版本或时间变化触发下一次派发重建。私有预览根据现有授权运行，生产优先级、Consent 流程和接收方披露仍按对应契约评审。[M1.4 验证](../implementation/m14-cognitive-integration.md)
+
+## AVA-A12 真实文字路由局部策略
+
+`live_persona_v1` 在路由包含 `approved_character_persona` 时生效。预算采用 8192 ASCII JSON 字节估算，含 512 字节包装预留。必需最小身份优先，依次容纳描述、人格、已获准的相关 Memory、至多 16 个同角色同会话同 grant 的近期问答。按完整字段、记忆或问答裁剪。人格固定顺序为 values、core_trait、self_definition、boundaries、interest、habit、expression_style、interaction_preference。空块省略。出站单元只含 `field`、`value`、`scene`，工具清单为空。
+
+Core 将人格版本、字段 origin、确切 MemoryVersion 与来源、摘要、slot、排除与预算裁剪原因保存在回合 Manifest。Memory 块使用 Owner 主体，派生人格使用 Character 主体和人工接受的不可变 origin。Persona-only 只在本机复验来源。锁和暂停控制写入。普通更新影响下次派发。来源资格丧失时撤回受影响的增量、前缀和迟到答复，后续投影过滤受影响的历史助手回复。已派发回合及 Unknown 冷对账沿原操作查找历史绑定。预览和 A9 沿用原策略与编排版本。[专项验收](../quality/avatar-a12-live-persona-acceptance.md)

@@ -93,3 +93,9 @@ SDK 的 `initialize` 校验 provider/model 并接受 `maxTokens`。定制单模�
 | 地区、留存、训练、下游处理方 | 处理地区、适用的留存与训练条款、下游处理方均为 unknown。客户端 witness 仅证明本机交给 `fetch` 的出站字节，与供应商 HTTP/SSE 响应分开记录。 |
 
 此登记仅记录 AVA-A9 的显式范围、单次试航与本机技术控制，OD-006 与 OD-031 总项继续保持 Open。[A9 操作与验收](../quality/avatar-a9-live-memory-acceptance.md)
+
+## AVA-A12 角色人格有限试航提案
+
+待确认的新授权为 A7 三类加 `approved_character_persona`。接收方为 DeepSeek 官方 API，HTTPS base 为 `https://api.deepseek.com/anthropic`，provider 为 `deepseek-official`，model 为 `deepseek-flash`。凭据引用 `AETHERIA_DIALOGUE_KEY`。限隔离虚构角色、三个新会话、最多三次调用、单次最多 256 输出 tokens。当前配置 disabled，本次新增外部推理 0 次。A7 和 A9 的历史额度均已使用完毕。
+
+本机 loopback 验收使用相同 DSH 传输路径。新增外发类别限八个已提交有效人格字段及其场景，每项只含 field、value、scene。证据、审核、候选、origin 及版本仅保存在本机。处理地区、适用留存和训练条款、下游处理方仍为 unknown。OD-006、OD-031 继续按原记录跟踪。[精确 grant、输入、验收及停用流程](../quality/avatar-a12-live-persona-acceptance.md)
