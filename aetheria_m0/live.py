@@ -1,9 +1,11 @@
 """Local, recipient-bound authorization for the pinned DSH Messages route."""
 from dataclasses import dataclass
+from contextlib import closing
 from hashlib import sha256
 import json
 import os
 import re
+import sqlite3
 from urllib.parse import urlsplit
 
 from .wire import ProtocolError
@@ -47,8 +49,25 @@ class LiveRoute:
     def persona_enabled(self):
         return route_persona_enabled(self.public)
 
-    def categories_status(self, available):
-        return {"memory_enabled": self.memory_enabled, "persona_enabled": self.persona_enabled,
+    def remaining(self, db):
+        if not self.grant:
+            return 0
+        used = db.execute("SELECT count(*) FROM live_admissions WHERE grant_id=?", (self.grant,)).fetchone()[0]
+        return max(0, self.public["max_calls"] - used)
+
+    def offline_remaining(self, directory):
+        database = directory / "core.sqlite"
+        if not database.exists():
+            return self.public.get("max_calls", 0)
+        try:
+            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                return self.remaining(db)
+        except sqlite3.Error:
+            return None
+
+    def categories_status(self, available, remaining):
+        available = available and remaining is not None and remaining > 0
+        return {"remaining_calls": remaining, "memory_enabled": self.memory_enabled, "persona_enabled": self.persona_enabled,
                 "memory_available": available and self.memory_enabled,
                 "persona_available": available and self.persona_enabled}
 

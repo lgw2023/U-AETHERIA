@@ -504,7 +504,7 @@ class Core:
     def route_status(self):
         if self.live:
             available = self.runtime_state == "ready" and self.effective_recipient == self.recipient and self.live.enabled
-            return {**self.live.snapshot(), **self.live.categories_status(available),
+            return {**self.live.snapshot(), **self.live.categories_status(available, self.live.remaining(self.store.db)),
                     "status": self.connection, "runtime": self.runtime_state}
         return {"mode": "synthetic", "service": "loopback" if self.config.adapter == "dsh" else "mock",
                 "model": DSH_MODEL if self.config.adapter == "dsh" else "mock", "status": self.runtime_state}

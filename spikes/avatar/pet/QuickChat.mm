@@ -139,7 +139,7 @@ static NSString *failure(NSString *code) {
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
         @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
         @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合",
-        @"context_invalidated":@"记忆已变更，原回复已撤回",
+        @"context_invalidated":@"上下文依据已变更，原回复已撤回",
         @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
         @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断",
         @"route_disabled_or_changed":@"路由已停用或更改", @"user":@"已取消"};
@@ -156,6 +156,8 @@ static NSString *failure(NSString *code) {
         [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"真实文字",
         route[@"service"] ?: @"待选服务", route[@"model"] ?: @"待选模型",
         memoryStatus, personaStatus, states[status] ?: @"连接失败或结果未知"];
+    if (route[@"remaining_calls"] && [route[@"remaining_calls"] integerValue] == 0 && route[@"model"])
+        _mode.stringValue = [_mode.stringValue stringByAppendingString:@" · 本次额度已用完"];
     NSString *disclosure = memoryConfigured
         ? @"发送当前输入、角色名称/描述/语言、本会话同授权近期问答及最多五条相关已审核角色记忆；接受记忆为本机审核，外发由当前路由显式授权控制。将本机配置 enabled 改为 false 可停用。"
         : @"发送当前输入、角色名称/描述/语言及本会话近期问答；本机已接受记忆不会外发。将本机配置 enabled 改为 false 可停用。";
@@ -225,6 +227,8 @@ static NSString *failure(NSString *code) {
             else [lines addObject:[NSString stringWithFormat:@"%@ · %@", item[@"field"],
                 [item[@"status"] isEqual:@"invalid"] ? @"来源已失效" : @"当前无权查看"]];
         }
+        for (NSString *field in [reply[@"ineligible"] allKeys])
+            [lines addObject:[NSString stringWithFormat:@"%@ · 当时未纳入（来源未获准或已失效）", field]];
         if ([reply[@"trimmed"] count]) [lines addObject:[NSString stringWithFormat:@"字节预算裁剪 · %@",
             [reply[@"trimmed"] componentsJoinedByString:@"、"]]];
     }
@@ -353,7 +357,10 @@ static NSString *failure(NSString *code) {
     [self controls];
     [self refresh];
 }
-- (void)memoryChanged:(NSString *)character { [_persona memoryChanged:character]; }
+- (void)memoryChanged:(NSString *)character {
+    if ([_scope[@"character_id"] isEqual:character]) [self clearBasis];
+    [_persona memoryChanged:character];
+}
 - (void)openPersona:(id)sender {
     [_persona openForOwner:_personaOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
 }

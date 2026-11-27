@@ -252,7 +252,7 @@ class QuickChat:
                 return {"error": "stale_binding"}
             if method == "turn_persona_context":
                 return {k: result[k] for k in ("route", "persona_enabled", "bound", "version", "items",
-                                                "trimmed", "excluded", "expires_at", "basis_revision") if k in result}
+                                                "trimmed", "excluded", "ineligible", "expires_at", "basis_revision") if k in result}
             # Native selection already identifies the turn. Keep manifest identifiers in Core diagnostics.
             return {"route": result.get("route", {}), "memory_enabled": bool(result.get("memory_enabled")),
                     "turn_mode": result["turn_mode"], "bound": result["bound"], "turn_state": result["turn_state"],

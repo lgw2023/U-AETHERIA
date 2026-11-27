@@ -253,7 +253,7 @@ class Persona:
             key: json.loads(value) for key, (value, _) in self.values(actual, permission, version).items()
         }}
 
-    def live_fields(self, scope, permission, version, *, fields=LIVE_FIELDS):
+    def live_fields(self, scope, permission, version, *, fields=LIVE_FIELDS, excluded=None):
         """Project human-authored origins at this version under current evidence permissions."""
         actual, current_permission = self.access(scope.character_id)
         if actual != scope[:2] or permission != current_permission:
@@ -271,6 +271,8 @@ class Persona:
             if field not in values or field not in fields:
                 continue
             row = values[field]
+            if excluded is not None:
+                excluded[field] = "origin_unapproved"
             candidate = row["candidate_id"]
             evidence, expiry = [], None
             if candidate and row["action"] == "accept":
@@ -281,6 +283,8 @@ class Persona:
                 try:
                     evidence, expiry = self.live_evidence(actual, permission, subject, candidate)
                 except Rejected:
+                    if excluded is not None:
+                        excluded[field] = "evidence_invalid"
                     continue
             elif candidate or row["action"] != "edit":
                 continue
@@ -290,6 +294,8 @@ class Persona:
                          "origin": "growth" if candidate else "manual", "subject_actor_id": subject,
                          "evidence": evidence, "valid_until": expiry}
             result[field] = {"field": field, **value}, reference
+            if excluded is not None:
+                del excluded[field]
         return result
 
     def live_evidence(self, scope, permission, subject, candidate):

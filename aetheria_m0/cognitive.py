@@ -465,7 +465,9 @@ class CognitiveContextOrchestrator:
         persona_version = None
         if persona_on:
             persona_version = self.store.persona.current(scope[:2])
-            fields = self.store.persona.live_fields(scope, policy["permission_version"], persona_version)
+            excluded_fields = {}
+            fields = self.store.persona.live_fields(scope, policy["permission_version"], persona_version,
+                                                   excluded=excluded_fields)
             optional["persona"] = block("persona", (
                 ContextUnit(payload, {**ref, "content_sha256": sha256(history.encode(payload)).hexdigest()})
                 for payload, ref in fields.values()
@@ -592,6 +594,7 @@ class CognitiveContextOrchestrator:
         }
         if persona_on:
             manifest["persona_version"] = persona_version
+            manifest["excluded_persona_fields"] = excluded_fields
             manifest["trimmed_persona_fields"] = [unit.reference["field_id"] for unit in optional["persona"].units
                                                  if unit not in selected["persona"]]
         scope_meta = {key: val for key, val in identity.items() if key not in {"display_name", "description", "language"}}
@@ -663,11 +666,12 @@ class CognitiveContextOrchestrator:
         blocked = any(i.hard and i.block in ("policy", "identity", "conversation") for i in issues)
         version = manifest["persona_version"]
         result.update(version=version, excluded=manifest["excluded_reasons"].get("persona", {}),
-                      trimmed=manifest["trimmed_persona_fields"])
+                      trimmed=manifest["trimmed_persona_fields"], ineligible=manifest.get("excluded_persona_fields", {}))
         expires = []
+        refs = manifest["included_refs"].get("persona", ())
         fields = {} if blocked else self.store.persona.live_fields(
-            scope, manifest["permission_version"], version, fields={r["field_id"] for r in manifest["included_refs"].get("persona", ())})
-        for ref in manifest["included_refs"].get("persona", ()):
+            scope, manifest["permission_version"], version, fields={r["field_id"] for r in refs})
+        for ref in refs:
             field = ref["field_id"]
             item = {"field": field, "status": "unavailable" if blocked else "invalid"}
             if field in fields and not any(i.block == "persona" and i.source == ref for i in issues):
@@ -710,6 +714,11 @@ class CognitiveContextOrchestrator:
         if live_mode and (not saved_recipient.get("grant") or manifest.get("route_grant") != saved_recipient.get("grant")
                           or not saved_recipient.get("endpoint")):
             issues.append(ContextIssue("policy", "provider_recipient_unapproved", saved_recipient))
+        if strategy == LIVE_PERSONA_STRATEGY:
+            purposes = manifest.get("authorized_purposes", ())
+            if (PERSONA_CATEGORY not in purposes or
+                    (manifest["included_refs"].get("memory") and MEMORY_CATEGORY not in purposes)):
+                issues.append(ContextIssue("policy", "category_unapproved", {}))
         if recipient is not None and asdict(recipient) != saved_recipient:
             issues.append(ContextIssue("policy", "provider_recipient_changed", saved_recipient))
         if issues:
