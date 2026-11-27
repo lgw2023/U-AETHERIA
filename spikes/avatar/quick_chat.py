@@ -260,6 +260,12 @@ class QuickChat:
                         profile_fields({field: value})
                     except Rejected:
                         return {"error": "invalid_request", "field": field}
+                if key == "profile_edit":
+                    owner = await request(self.state, "owner")
+                    if owner["owner_id"] != item["owner_id"]:
+                        return {"error": "stale_owner"}
+                    if owner.get("lifecycle_receipts") != 1:
+                        return {"error": "lifecycle_unavailable"}
             if str(exc) not in ("version_conflict", "archived"):
                 raise
             current = await self.profile("profile_get", {k: item[k] for k in ("owner_id", "character_id")})

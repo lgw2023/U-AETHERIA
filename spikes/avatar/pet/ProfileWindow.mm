@@ -271,6 +271,8 @@
             self->_conflict = r[@"current"];
             self->_notice.stringValue = @"资料已更新。上方保留了你的草稿，请核对当前资料";
             [self persist];
+        } else if ([r[@"error"] isEqual:@"lifecycle_unavailable"]) {
+            self->_notice.stringValue = @"本机 Core 不支持在用状态校验，已保留草稿和原请求";
         } else if ([r[@"error"] isEqual:@"invalid_request"]) {
             self->_pending = nil;
             NSDictionary *hints = @{@"display_name":@"名称不能为空，JSON 转义后最多 80 个 ASCII 字节",

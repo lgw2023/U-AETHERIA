@@ -52,9 +52,11 @@ class QuickChatTests(unittest.TestCase):
         chat = QuickChat(self.args, lambda _: self.fail("edit changed binding"))
         body = dict(owner_id="owner", character_id="a", profile={"display_name":"name"},
                     expected_version=1, request_key="edit")
-        with patch("quick_chat.request", AsyncMock(side_effect=RequestRejected("invalid_request"))) as ipc:
-            self.assertEqual(chat.call("profile_edit",body), {"error":"invalid_request"})
-            ipc.assert_awaited_once_with(chat.state, "character_edit_active_receipted", **body)
+        with patch("quick_chat.request", AsyncMock(side_effect=[
+            RequestRejected("invalid_request"), dict(owner_id="owner", profile_receipts=1)
+        ])) as ipc:
+            self.assertEqual(chat.call("profile_edit",body), {"error":"lifecycle_unavailable"})
+            self.assertEqual([call.args[1] for call in ipc.await_args_list], ["character_edit_active_receipted","owner"])
 
     def test_picker_uses_authoritative_character_actor_and_preserves_empty_page_cursor(self):
         chat = QuickChat(self.args, lambda _: None)
