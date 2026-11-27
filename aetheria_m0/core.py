@@ -12,10 +12,10 @@ import uuid
 
 from .perception import command as perception_command
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
-from .live import read_route
+from .live import read_route, route_memory_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
-from .cognitive import CognitiveContextRequest, ProviderRecipient
+from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
@@ -67,11 +67,22 @@ class Core:
         self.connection = self.live.state if self.live else None
         self.retire_session = False
         if self.live:
-            self.recipient = ProviderRecipient(self.live.public.get("provider", ""), self.live.public.get("model", ""), 0)
+            self.recipient = ProviderRecipient.from_live(self.live)
         elif getattr(config, "adapter", None) == "dsh":
             self.recipient = ProviderRecipient.loopback(config.provider_port)
         else:
-            self.recipient = ProviderRecipient("mock", "", 0)
+            self.recipient = ProviderRecipient("mock", "", 0, "mock")
+
+    @property
+    def live_memory(self):
+        return bool(self.live and self.live.enabled and self.live.memory_enabled)
+
+    @property
+    def effective_recipient(self):
+        if self.live:
+            current = read_route(self.config.state)
+            return self.recipient if current == self.live and current.enabled else ProviderRecipient.from_live(None)
+        return self.recipient
 
 
     async def supervise(self):
@@ -104,6 +115,12 @@ class Core:
                     self.context_operation = None
                     if self.preview and pending and scope != LEGACY:
                         snapshot = self.store.cognitive.build(CognitiveContextRequest(scope, pending[2], self.recipient))
+                        history, metadata = snapshot.document, snapshot.metadata
+                        self.context_operation = pending[1]
+                    elif self.live_memory and pending and scope != LEGACY:
+                        snapshot = self.store.cognitive.build_live_memory(
+                            LiveMemoryContextRequest(scope, pending[2], self.recipient, self.live.snapshot()),
+                        )
                         history, metadata = snapshot.document, snapshot.metadata
                         self.context_operation = pending[1]
                     else:
@@ -184,7 +201,7 @@ class Core:
                 self.store.receipt(op, call["callId"], call.get("receipt", {}))
         if row["state"] == "unknown" and outcome.get("state") == "known":
             snapshot = self.store.context_for_turn(op)
-            if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.recipient):
+            if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
                 self.discard_context_turn(op)
             else:
                 self.settle(op, outcome, source="dsh_session_log")
@@ -220,7 +237,9 @@ class Core:
                             raise ProtocolError("dsh_message_identity")
                         self.store.bound(op, message)
                         used = True
-                if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.recipient):
+                if self.active and self.live:
+                    self.live.check(self.config.state)
+                if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient):
                     self.discard_context_turn(self.active)
                     return True
                 if self.interrupt_target and self.interrupt_target == self.active:
@@ -245,7 +264,7 @@ class Core:
                             continue
                         raise TimeoutError
                     if event in done:
-                        if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.recipient):
+                        if self.active and not snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient):
                             self.discard_context_turn(self.active)
                             return True
                         await self.event(adapter, event.result())
@@ -262,9 +281,9 @@ class Core:
             return False
         if scope == LEGACY:
             return True
-        if self.preview:
+        if self.preview or self.live_memory:
             return (self.context_operation == operation and "cognitive_manifest" in self.context
-                    and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.recipient))
+                    and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
         return (self.context.get("memory_suppression_epoch", 0) == self.store.memory.suppression_epoch(scope[:2])
@@ -278,10 +297,12 @@ class Core:
         self.deltas = deque((delta for delta in self.deltas if delta["id"] != operation), maxlen=64)
         snapshot = self.store.context_for_turn(operation)
         if snapshot and (manifest := snapshot[1].get("cognitive_manifest")):
-            issues = self.store.cognitive.check(snapshot[0], manifest, self.recipient).issues
+            issues = self.store.cognitive.check(snapshot[0], manifest, self.effective_recipient).issues
             cause = "cognitive_context_invalidated:" + ",".join(sorted({issue.reason for issue in issues if issue.hard}))
         else:
             cause = "social_context_invalidated" if snapshot and self.store.persona.matches_snapshot(*snapshot) else "persona_context_invalidated"
+        if self.live and self.active == operation:
+            self.connection = "context_invalidated"
         self.store.settle(operation, "failed", [], source="core", cause=cause)
 
     @staticmethod
@@ -336,6 +357,10 @@ class Core:
         if live_route and terminal["kind"] == "completed" and not any(m["text"] for m in terminal["messages"]):
             terminal = {**terminal, "kind": "failed", "cause": "unknown_service_error"}
         if terminal["kind"] == "completed":
+            snapshot = self.store.context_for_turn(op)
+            if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
+                self.discard_context_turn(op)
+                return
             text = "\n".join(m["text"] for m in terminal["messages"])
             # Keep the terminal transaction atomic if its projection would exceed a local frame.
             if len(text) > 8_000:
@@ -391,10 +416,13 @@ class Core:
             return (identity["permission_version"] == admitted["permission_version"]
                     and identity["conversation_version"] == admitted["conversation_version"]
                     and (not self.live or read_route(self.config.state) == self.live)
-                    and snapshot_live(self.store, scope, self.context, recipient=self.recipient))
+                    and snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient))
 
         if eligible(row):
-            prefix = await adapter.read_prefix(target)
+            try:
+                prefix = await adapter.read_prefix(target)
+            except RUNTIME_ERRORS:
+                return {**envelope, "attempt": None, "prefix": None}
             # The driver can settle, revoke or rotate the attempt during bridge I/O.
             if eligible(self.store.get(op)):
                 return {**envelope, "attempt": target["attemptId"], "prefix": prefix}
@@ -461,13 +489,16 @@ class Core:
     @property
     def route_status(self):
         if self.live:
-            return {**self.live.snapshot(), "status": self.connection, "runtime": self.runtime_state}
+            return {**self.live.snapshot(), "memory_enabled": self.live.memory_enabled,
+                    "status": self.connection, "runtime": self.runtime_state}
         return {"mode": "synthetic", "service": "loopback" if self.config.adapter == "dsh" else "mock",
                 "model": DSH_MODEL if self.config.adapter == "dsh" else "mock", "status": self.runtime_state}
 
     @property
     def context_mode(self):
-        return "live" if self.live else "cognitive_preview" if self.preview else "ordinary"
+        if self.live:
+            return "live_memory" if self.live.memory_enabled else "live"
+        return "cognitive_preview" if self.preview else "ordinary"
 
     async def command(self, request):
         method = request.get("method")
@@ -547,9 +578,10 @@ class Core:
                 raise Rejected("not_found")
             if not self.store.conversations.active(scope):
                 raise Rejected("archived")
-            evidence = self.store.cognitive.turn_memory(scope, op, self.recipient)
+            evidence = self.store.cognitive.turn_memory(scope, op, self.effective_recipient)
             if (route := row.get("route")):
-                evidence.update(turn_mode=route["mode"], route=route)
+                mem_on = evidence["turn_mode"] == "live_memory" or route_memory_enabled(route)
+                evidence.update(turn_mode="live_memory" if mem_on else route["mode"], route=route, memory_enabled=mem_on)
             return {**evidence, "context_mode": self.context_mode, "operation": op,
                     "turn_id": row["turn_id"], "turn_state": row["turn_state"]}
         if method == "get":
@@ -559,7 +591,7 @@ class Core:
             if not valid_id(outfit):
                 raise Rejected("invalid_request")
             item = presentation_intent(self.store, scope, row, request.get("generation"), outfit,
-                                       self.recipient, any(d["id"] == op for d in self.deltas), self.generation)
+                                       self.effective_recipient, any(d["id"] == op for d in self.deltas), self.generation)
             command_id = item["command_id"]
             delivery = self.presentation_deliveries.get(command_id)
             if method == "presentation_intent":
@@ -585,7 +617,7 @@ class Core:
             deltas = [d for d in self.deltas if d["offset"] > after and d["id"] == op][:16]
             if deltas and scope != LEGACY:
                 snapshot = self.store.context_for_turn(op)
-                if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.recipient):
+                if snapshot and not snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
                     deltas = []
             cursor = deltas[-1]["offset"] if len(deltas) == 16 else self.offset
             return {"generation": self.generation, "deltas": deltas, "state": row["turn_state"], "cursor": cursor,

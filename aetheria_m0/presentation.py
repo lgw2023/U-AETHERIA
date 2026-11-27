@@ -126,7 +126,8 @@ class Surface:
         if delivery.versions != versions or delivery.keys["core_epoch"] != core.generation:
             raise Rejected("stale_presentation")
         snapshot = core.store.context_for_turn(operation)
-        if snapshot and not snapshot_live(core.store, *snapshot, recipient=core.recipient):
+        recipient = getattr(core, "effective_recipient", core.recipient)
+        if snapshot and not snapshot_live(core.store, *snapshot, recipient=recipient):
             raise Rejected("context_invalidated")
         return delivery.receive(self.scope, self.generation, latest_operation, request)
 
@@ -178,7 +179,8 @@ class WorkshopPresentations:
         versions = (conversation_version, permission_version)
         if method == "workshop_receipt":
             return slot.receive(core, op, versions, request)
-        item = intent(core.store, scope, core.store.get(op), generation, "DeepSeek", core.recipient,
+        recipient = getattr(core, "effective_recipient", core.recipient)
+        item = intent(core.store, scope, core.store.get(op), generation, "DeepSeek", recipient,
                       any(d["id"] == op for d in core.deltas), core.generation)
         identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
         keys = slot.issue(identity, item, op, versions)

@@ -155,6 +155,8 @@
 
 **M1.4：** 仅显式合成预览执行统一编排。基线 8,192 ASCII JSON 字节、最多 16 回合，另验证紧预算。Manifest 按实际来源记录裁剪和失效。生产优先级、模型预算、Tokenizer 和接收方披露保持待决。[验证](m14-cognitive-integration.md)
 
+**AVA-A9：** 显式启用 `approved_character_memory` 的文字路由采用独立 `live_memory_v1` 组合：必需最小身份与指令优先，其次纳入角色描述、至多五条已审核有效 `fact`/`summary` 最小正文，再按完整单元容纳同角色同会话同 `grant` 的已完成问答；不构建 Persona/Relationship/Emotion，纠正与停止使用同步失效在途流、A8 前缀与旧历史回复投影。全产品统一预算、Tokenizer 与正式披露策略仍保持 Open。[验收](../quality/avatar-a9-live-memory-acceptance.md)
+
 **完成依据：** 明确上下文区块优先级、裁剪规则、版本失效和审计字段；不得覆盖权限/同意硬边界
 
 <a id="od-007"></a>
@@ -487,6 +489,8 @@ M2.2 只验证 L1。原始输入、系统音频和后续层级维持原范围。
 **待决定：** 从实际配置登记接收方/端点/区域/数据/条款/训练用途/子处理方，确定复审责任与周期，以合成流量核对Local-only或外发声明；不虚填供应商事实。
 
 **依赖/联动：** [OD-007](#od-007)、[OD-034](#od-034)；定义入口：[相关规范](../privacy/provider-processing-register.md)。关联 ADR：0011, 0015, 0024。
+
+**AVA-A7 / AVA-A9：** 本机私有路由按实际 `service`、`endpoint`、`provider`、`model`、`data_categories`、额度和 `grant` 指纹绑定单次准入与客户端出站 witness；新增 `approved_character_memory` 必须重新确认授权指纹，供应商地区、留存、训练与下游处理方未核实前保持 `unknown`。总项继续保持 Open。[处理登记](../privacy/provider-processing-register.md#ava-a9-真实文字路由的角色记忆范围)
 
 **完成依据：** 从 DSH/Core 运行配置生成；核实端点、区域、数据类别、保留、训练用途、子处理方和用户控制，不允许推测；Provider/endpoint/region/模型路由变化时重审；固定周期和责任人待确认；用合成标记核对实际 endpoint、数据类别、region 和网络外发，确认 Local-only
 

@@ -24,6 +24,7 @@ class Provider(ThreadingHTTPServer):
         self.requests = []
         self.failures = {}
         self.streams = {}
+        self.responder = None
         self.discovery_requests = 0
 
     def hold(self, text, *, before_text=False):
@@ -81,10 +82,14 @@ class Handler(BaseHTTPRequestHandler):
             self.server.requested[text] += 1
             self.send_error(400)
             return
-        if text.startswith(("recall:", "social:", "cognitive:")):
+        if text.startswith(("recall:", "social:", "cognitive:")) or self.server.responder:
             self.server.archives[text] = archived
         reply = "synthetic reply"
-        if text.startswith("remember:"):
+        if self.server.responder:
+            custom = self.server.responder(text, archived)
+            if custom is not None:
+                reply = custom
+        elif text.startswith("remember:"):
             reply = "confirmed:" + text.removeprefix("remember:")
         elif text.startswith("recall:"):
             confirmed = [entry["text"].removeprefix("confirmed:") for turn in (archived or {}).get("turns", [])

@@ -1,6 +1,6 @@
 # 实施路线与退出条件
 
-> D7 已验证 [M2.2 macOS Perception L1](m22-macos-perception.md) 主屏范围。[M2.3 技术验证](m23-screen-understanding-spike-2026-11-24.md)已结束，生产范围和隐私决策待定。桌宠已完成 AVA-A1 至 A4，AVA-A5 接通本机角色记忆审阅，AVA-A6 接通本机认知预览和按回合查看依据。[AVA-A7](../quality/avatar-a7-live-dialogue-acceptance.md) 已完成获准的两轮真实文字试航并合并，试航配置已停用。[AVA-A8](../quality/avatar-a8-stream-continuity-acceptance.md) 已在本机合成服务验证缓存淘汰、上下游丢片后的完整前缀恢复与持久历史交接。真实路由长期记忆接入留待独立功能包。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
+> D7 已验证 [M2.2 macOS Perception L1](m22-macos-perception.md) 主屏范围。[M2.3 技术验证](m23-screen-understanding-spike-2026-11-24.md)已结束，生产范围和隐私决策待定。桌宠已完成 AVA-A1 至 A4，AVA-A5 接通本机角色记忆审阅，AVA-A6 接通本机认知预览和按回合查看依据。[AVA-A7](../quality/avatar-a7-live-dialogue-acceptance.md) 已完成获准的两轮真实文字试航并合并，试航配置已停用。[AVA-A8](../quality/avatar-a8-stream-continuity-acceptance.md) 已在本机合成服务验证缓存淘汰、上下游丢片后的完整前缀恢复与持久历史交接。[AVA-A9](../quality/avatar-a9-live-memory-acceptance.md) 接通显式获准的角色记忆文字路由、独立 Memory-only 组合、在途与前缀失效及原生按回合核对，有限真实试航按独立授权执行。产品设计与其余阶段见[产品设计与文档建设路线图](documentation-roadmap.md)。
 
 本路线按已确认的 macOS Host + iPhone Client、App Store、Apache-2.0 和 Founder-led 约束制定。阶段时间不作为承诺；排期取决于 Spike 和平台实测。
 
@@ -104,7 +104,7 @@ macOS 签名/公证；iOS TestFlight/App Store；Apache 许可证与 SBOM；贡�
 
 PR #35 已合并。本机私有素材支持八个原生形象，六个形象有逐帧动作，八个均有静态表情板。发行权利继续按逐件证据审查，公开发行白名单为空。[本机回归](../quality/avatar-workshop-macos-regression-2026-11-24.md) · [权利结论](../quality/avatar-workshop-asset-rights-audit-2026-11-24.md)
 
-AVA-A1 完成会话跟随与手动接管，A2 验证原生视觉与常驻，A3 交付快捷聊天，A4 完成快速阶段切换与回执恢复。A5 交付原生记忆提取、人工审核、来源查看、纠正和本机停止使用。A6 在显式启用的统一预览中提供按回合核对记忆版本和来源的入口。独立栖光美术继续沿原制作线程推进。[A2](../quality/avatar-a2-native-acceptance.md) · [A3](../quality/avatar-a3-quick-chat-acceptance.md) · [A4](../quality/avatar-a4-receipt-acceptance.md) · [A5](../quality/avatar-a5-memory-acceptance.md) · [A6](../quality/avatar-a6-context-preview-acceptance.md)
+AVA-A1 完成会话跟随与手动接管，A2 验证原生视觉与常驻，A3 交付快捷聊天，A4 完成快速阶段切换与回执恢复。A5 交付原生记忆提取、人工审核、来源查看、纠正和本机停止使用。A6 在显式启用的统一预览中提供按回合核对记忆版本和来源的入口。A7 交付受控文字路由与两轮试航，A8 修复流式落后与丢片恢复，A9 在显式路由授权下接入最小已审核角色记忆与按回合接收方核对。独立栖光美术继续沿原制作线程推进。[A2](../quality/avatar-a2-native-acceptance.md) · [A3](../quality/avatar-a3-quick-chat-acceptance.md) · [A4](../quality/avatar-a4-receipt-acceptance.md) · [A5](../quality/avatar-a5-memory-acceptance.md) · [A6](../quality/avatar-a6-context-preview-acceptance.md) · [A7](../quality/avatar-a7-live-dialogue-acceptance.md) · [A8](../quality/avatar-a8-stream-continuity-acceptance.md) · [A9](../quality/avatar-a9-live-memory-acceptance.md)
 
 ### M2.2 macOS Perception L1
 

@@ -143,3 +143,23 @@ class QuickChatTests(unittest.TestCase):
         self.assertEqual(page.kwargs, {**self.scope, "cursor": {"conversation_id": "first", "after": 20, "as_of": 29}})
         self.assertEqual(events.args[1], "stream_prefix")
         self.assertEqual(events.kwargs, {**self.scope, "operation": "next", "turn_id": "durable"})
+
+    def test_turn_memory_context_forwards_live_memory_flag_and_strips_internal_ids(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        route = {"service": "DeepSeek 官方", "model": "deepseek-flash", "endpoint": "https://api.deepseek.com/anthropic"}
+        reply = {
+            "operation": "op-1", "turn_id": "turn-1", "turn_state": "completed", "bound": True,
+            "turn_mode": "live_memory", "memory_enabled": True, "route": route,
+            "items": [{"memory_id": "internal-mem-id", "version": 1, "status": "current", "type": "fact",
+                       "content": "工作日：周一", "sources": [{"conversation": 1, "message": 1}], "more_sources": False}],
+        }
+        with patch("quick_chat.request", AsyncMock(side_effect=[self.active, reply])):
+            result = chat.memory_call("turn_memory_context",
+                                      {**self.scope, "binding_generation": 0, "operation": "op-1", "turn_id": "turn-1"})
+        self.assertTrue(result["memory_enabled"])
+        self.assertEqual(result["turn_mode"], "live_memory")
+        self.assertEqual(result["route"], route)
+        self.assertEqual(result["items"], [{"version": 1, "status": "current", "type": "fact",
+                                            "content": "工作日：周一", "sources": [{"conversation": 1, "message": 1}],
+                                            "more_sources": False}])

@@ -314,3 +314,9 @@ caffeinate -di python3.12 -B spikes/avatar/pet/context_preview_residency.py --ds
 窗口每次刷新最多读取一次正在生成的正文。即使跳过多次刷新，下一次也可以直接显示到最新水位。关闭聊天窗口会停止轮询，重开窗口或重启桌宠可从原绑定继续查看，已完成的回复由 Core 历史呈现。取消、切换回合、归档和上下文失效会撤下临时正文。
 
 锁定 DSH 在发送片段前保留当前 attempt 的前 8,000 个 Unicode 码点。窗口以 UTF-16 单元核对水位及可见文本前缀。只读恢复沿用原回合，临时正文保存在内存中。复现命令、逐次文本摘要和传输压力记录见 [A8 验收](../../../docs/quality/avatar-a8-stream-continuity-acceptance.md)。
+
+## AVA-A9 真实文字路由使用获准角色记忆
+
+当 `live-route.json` 的 `data_categories` 显式加入 `approved_character_memory`（模板 `m0/live-memory-route.example.json`）并经离线 `route-check` 确认新 `grant` 后，`--start-host live` 允许当前接收方在同角色会话中使用至多五条相关、已审核且当前有效的角色记忆。原 A7 三类配置不会因本机存在已接受记忆而自动开启外发。
+
+快捷聊天顶部显示当前连接的实际模式、服务／模型与“角色记忆已启用 / 待启用 / 未启用”状态；点击 **查看回合记忆依据** 可读取所选回合持久绑定的实际接收方、是否启用／纳入角色记忆、当时版本、来源位置与当前有效性。纠正为 v2 后旧回合显示“当时 v1 · 已更新，此版本已失效”；点 **停止使用**、关闭角色记忆或更换接收方后撤下旧依据的正文和来源，同时保留旧回合当时的模式与接收方事实。本机合成验收、连续可见常驻及“本机准备 → 获准后三次有限试航”入口见 [AVA-A9 配置与验收](../../../docs/quality/avatar-a9-live-memory-acceptance.md)。

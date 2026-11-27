@@ -82,6 +82,7 @@ class DSHAdapter:
             witness.mkdir(mode=0o700, exist_ok=True)
             env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
                        AETHERIA_LIVE_TOKENS=str(route["max_output_tokens"]), AETHERIA_LIVE_REVISION=live.revision,
+                       AETHERIA_LIVE_MEMORY="1" if live.memory_enabled else "0",
                        AETHERIA_LIVE_CONFIG=str(config.state / "live-route.json"),
                        AETHERIA_LIVE_WITNESS=str(witness / session))
             preload = ["--import", BRIDGE.with_name("live_transport.mjs").as_uri()]
