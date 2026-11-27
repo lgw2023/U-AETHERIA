@@ -15,7 +15,7 @@ from aetheria_m0.live import COMBINED_CATEGORIES, PERSONA_CATEGORIES, read_route
 from m0.tests.cognitive_integration import cold_forget, discarded
 from m0.tests.identity_integration import create, expect_rejected, history, seeing_delta, send, state
 from m0.tests.integration import ready
-from m0.tests.live_integration import configure, host
+from m0.tests.live_integration import configure, host, run as route_recovery
 from m0.tests.provider import provider
 from m0.tests.social_integration import approved_memory, review_fault_environment
 
@@ -100,6 +100,9 @@ async def exercise(root, dsh, endpoint, categories, mutation, cold):
 
 
 async def main(dsh):
+    with tempfile.TemporaryDirectory(prefix="a12-recovery-", dir="/tmp") as tmp, provider() as endpoint:
+        await route_recovery(Path(tmp), dsh, endpoint, PERSONA_CATEGORIES)
+        print("PASS persona route cancellation, recovery, service failures, recipient change and durable quota", flush=True)
     for categories in (PERSONA_CATEGORIES, COMBINED_CATEGORIES):
         for mutation in ("correct", "forget"):
             for cold in (False, True):
