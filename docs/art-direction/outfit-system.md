@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-24。衣装主题和制作组合用于评审；当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-27。ART-W04 已启动栖光 C03 工作装 E02 首稿；衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -78,4 +78,12 @@
 4. 输出两套静态回退图和能力差异表，再选择是否进入 Live2D 制作。
 5. 按[美术质量验收](asset-quality-standard.md)完成视觉检查；应用、失败恢复和缺失能力另走现有运行时验收。
 
-造型选择汇入 [OD-041](../implementation/open-decisions.md#od-041)，交付顺序见[推进计划](delivery-plan.md)。本轮交付的是规范与任务说明，尚未制作上述衣装原画。
+造型选择汇入 [OD-041](../implementation/open-decisions.md#od-041)，交付顺序见[推进计划](delivery-plan.md)。
+
+## 8. 当前试制：栖光 C03 书桌工作装
+
+[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)将上面的第二套候选落实为 E02 正面静态首稿。两张正式角色板的工作装已经给出月白短袖、深色短马甲、金扣与深蓝短裤，因此本稿按参考制作，不采用主题表中的围裙等通用候选。保留 C03 的短发、脸型、星饰与腿带侧别、双靴和空手站姿，衣装变化集中在躯干及袖口。
+
+W01 已生成并完成两档四底与参考线的离线审阅，本机原画审阅待执行；交付规格见[brief](qiguang-work-outfit-production-brief.md)，实际状态见[记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，操作见[本地任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。当前只声明全身 E02 候选，基础装的表情、半身、视角与动作不自动成为工作装能力。
+
+本次用通用单图预览进行基础／替代装同尺度对照。W07 固定样本目录和生产 Binding 保持各自范围；首稿稳定后继续交付持书姿势、手袖遮挡、表情、侧背和真实分层源稿，ART-W04 总项仍在进行中。

@@ -617,7 +617,11 @@ M2.2 只验证 L1。原始输入、系统音频和后续层级维持原范围。
 
 **当前 ART-W06：** [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)已实现独立AppKit样本、43路/42文件的原件准备器和原生驱动；中性首帧、双形态八表情及32段/8360ms完整轮使用共用WorkshopPlayer/PortraitView。Mac 编译、原件完整轮与双形态目视已通过，见[brief](../art-direction/qiguang-native-sample-production-brief.md)与[实际记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。该实现不更新默认主角或生产绑定决策。
 
-**仍开放的技术/美术细节：** 替代衣装、独立头像及新增动作尚未完成相应制作与验收；原画分层/遮挡补绘、建模、生产资源包和绑定尚待后续交接。物理2×显示器与iPhone按各自平台专项验证，发行资格归OD-012。已验收的网页尺寸为186×248 / 372×496 CSS px，不用于推导这些平台或生产能力。基础装的比例、色板与已完成跨形态/动作继续使用上述版本；新的修改需要独立修订和实际审阅。
+**ART-W07 已完成：** [Issue #101 / PR #103](https://github.com/lgw2023/U-AETHERIA/pull/103)完成独立工作室的本机原画、交互与最终门禁，结果限于资源预览和两阶段应用演示，见[报告](../quality/appearance-studio-prototype-r01-2026-11-27.md)。生产 Core Binding 继续独立交接。
+
+**当前替代衣装：** [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)交付 C03「书桌工作装」E02 首稿 W01 与基础装同尺度对照，已生成并完成离线审阅，本机原画审阅待执行。造型依据、参考取舍和能力差异见[brief](../art-direction/qiguang-work-outfit-production-brief.md)，实际结果见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)。本切片不关闭 ART-W04 的完整衣装制作，也不替换上述基础装已验收版本。
+
+**仍开放的技术/美术细节：** 工作装表情、侧背与持物动作、独立头像尚未完成相应制作与验收；原画分层/遮挡补绘、建模、生产资源包和绑定尚待后续交接。物理2×显示器与iPhone按各自平台专项验证，发行资格归OD-012。已验收的网页尺寸为186×248 / 372×496 CSS px，不用于推导这些平台或生产能力。基础装的比例、色板与已完成跨形态/动作继续使用上述版本；新的修改需要独立修订和实际审阅。
 
 **依赖/联动：** [OD-010](#od-010) 管理 Profile、运行时展示与自动表现策略；[OD-011](#od-011)/[OD-015](#od-015) 管理渲染技术；[OD-012](#od-012) 管理资源与渠道；[OD-001](#od-001) 管理视觉成长涉及的人格范围。定义入口：[角色美术](../art-direction/README.md)、[栖光女性角色 brief](../art-direction/official-character.md)、[交付计划](../art-direction/delivery-plan.md)。关联 ADR：0005、0018。
 

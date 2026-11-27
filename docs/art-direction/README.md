@@ -1,12 +1,14 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-27 · 状态：#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 已完成并合并；#97 ART-W06 原生样本已通过 macOS 运行和原画目视；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-27 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；当前 #105 ART-W04 工作装 E02 首稿待本机审阅；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
 ## 1. 当前起点
 
-当前ART-W07启动基线为 `main@1544b57312fe83db0989facb55d6802899cb9cea`（PR #99）。[Issue #101](https://github.com/lgw2023/U-AETHERIA/issues/101)已完成[外观工作室原型](appearance-studio-production-brief.md)：导入C03单图或完整W06样本，按实际能力预览，并演示“首帧→绑定确认→当前使用”的反馈。本机原件和合成验收结果见[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，复现步骤见[Codex任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
+当前制作基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）。[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)推进 ART-W04「书桌工作装」E02 首稿：以已验收 C03 和两张正式参考为输入，交付透明全身候选与基础装同尺度对照。规格见[工作装 brief](qiguang-work-outfit-production-brief.md)，实际制作与审阅状态见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，本机交接见[简版／完整 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。
+
+[Issue #101 / PR #103](https://github.com/lgw2023/U-AETHERIA/pull/103)已完成并合并[外观工作室原型](appearance-studio-production-brief.md)：导入 C03 单图或完整 W06 样本，按实际能力预览，并演示“首帧→绑定确认→当前使用”的反馈。本机原件和合成验收结果保留在[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，复现步骤见[Codex 任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
 
 [Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)已完成仓库外素材准备器、共用播放器/视图的独立AppKit入口及macOS原件专项；复现步骤见[原生brief](qiguang-native-sample-production-brief.md)，实际证据见[原生记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。其1×实窗、双形态八表情、32段原件播放和退出清理均保留已验收结论。
 
@@ -63,6 +65,9 @@
 | [表情库](expression-library.md) | 八表情的眉眼口设计、强度、用途和静态替代 |
 | [动作库](motion-library.md) | 分镜、时序、循环、打断、镜像与恢复 |
 | [衣装体系](outfit-system.md) | 衣装主题、层次、识别点和交付粒度 |
+| [ART-W04 工作装首稿 brief](qiguang-work-outfit-production-brief.md) | #105：C03 同角色换装、正式参考取舍、W01 与能力差异 |
+| [ART-W04 工作装阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md) | 原件、生成候选、同尺度对照与本机审阅的实际状态 |
+| [ART-W04 本地 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md) | 两张单图两档四背景、同台往返、回写与最终门禁 |
 | [视觉成长候选](visual-growth.md) | 用纪念物、习惯动作和偏好表达长期陪伴 |
 | [Live2D 制作交接](live2d-production.md) | 原画分层、遮挡补绘、建模、能力映射和回退 |
 | [外观工作室原型](appearance-studio-production-brief.md) | C03真实资源能力、预览与当前使用、两阶段应用反馈演示及本机交接 |

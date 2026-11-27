@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.16 · **日期：** 2026-11-27 · **状态：** #61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 已完成并合并；[#97 ART-W06原生样本](qiguang-native-sample-production-brief.md)已通过 macOS 原件专项与实窗目视。C03基线与R02原画结论保持[既有报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
+**版本：** v0.17 · **日期：** 2026-11-27 · **状态：** C03 基础装至 [ART-W06](qiguang-native-sample-production-brief.md)、[ART-W07](appearance-studio-production-brief.md)已验收并合并；#105 工作装 E02 首稿进入本机审阅。C03 基线与 R02 原画结论保持[既有报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -26,6 +26,8 @@
 两张正式图均可见柔和圆颊、小下巴、上紫下金的眼睛、墨蓝发与浅蓝发梢。正面金星发饰和垂带在画面右（角色自身左），大腿细深色绑带在画面左（角色自身右）。基础装由月白披肩式外衣、深蓝肩缘和袖口、金色饰边、腰带、深蓝短裤与深色短靴构成。
 
 两板在发长上有明确差异。REF-01 的齐颈短发露出白色后肩，REF-02 的波浪长发覆盖后背。已验收 C03 沿用 REF-01 短发基础装，制作起点采用其约两头身示例；当前实际比例以 C03 原件及跨形态审阅为准。逐部位出处、两图色板取样和首版取舍见[母版制作 brief](qiguang-master-production-brief.md)，下载与解码结果见[输入核对记录](../quality/qiguang-reference-intake-2026-11-25.md)。
+
+两板的工作装人物均为短发，衣装共同结构是浅色短袖衬衣、深蓝 V 形短马甲、金扣、腰带、深蓝短裤与深靴。ART-W04 首稿以 REF-01 衣装结构和已验收 C03 身份为主，具体取舍、W01 状态及能力差异见[工作装 brief](qiguang-work-outfit-production-brief.md)。该候选不覆盖基础装 E02，也不直接继承基础装的八表情和动作资源。
 
 ## 3. 色板与历史版本
 
@@ -71,7 +73,7 @@
 
 ## 7. 当前制作范围
 
-本节记录已完成制作链及当前交接。原生样本已随PR #99完成，ART-W07启动主线为 `1544b57312fe83db0989facb55d6802899cb9cea`。八模型新增制作仍暂缓；栖光分层、建模、生产绑定与平台验收分别推进：
+本节记录已完成制作链及当前交接。原生样本随 PR #99 完成，工作室原型随 PR #103 完成；当前工作装首稿基线为 `08326e5dc72da95d2d9323781e8e83a411b17ffe`。八模型新增制作仍暂缓；栖光分层、建模、生产绑定与平台验收分别推进：
 
 1. 已完成两张正式 PNG 的逐项审阅与图文对照，保留真实发型、脸型、服装、饰品、色板、比例与气质的来源；
 2. 已完成女性 Q 版 C01–C03 制作，C03 经离线和本地网页审阅选为共同底稿；
@@ -85,8 +87,9 @@
 10. #92 / PR #93 已完成：M01 第四稿空手半收与 M02 第一稿闭书入掌桥接均为 1086×1448 RGBA 原始输出，各保持 120 ms；两档六次 R02 与六次 R01 正常速度比较、123 对证据、20 逻辑/27 Chromium 及最终四组通过；
 11. [#94](https://github.com/lgw2023/U-AETHERIA/issues/94) 按[选型材料](qiguang-c03-selection-review.md)、[逐件审阅索引](qiguang-c03-review-index.json)和[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)已核齐原件并完成两档对照，ART-W06 交接输入见[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)；
 12. [#97](https://github.com/lgw2023/U-AETHERIA/issues/97)交付显式启动的原生样本：中性首帧、全/半身各八表情和R02完整轮。映射与行为见[brief](qiguang-native-sample-production-brief.md)，Mac 实测时长、实窗表情与两处接缝见[验收记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；
-13. [#101](https://github.com/lgw2023/U-AETHERIA/issues/101)复用C03基线制作[外观工作室原型](appearance-studio-production-brief.md)，区分资源预览与两阶段应用反馈演示；实际工程与本机状态见[执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，操作见[Codex任务](prompts/appearance-studio-local-codex-2026-11-27.md)。本轮不改变角色造型或生产绑定。
-13. 替代衣装、独立头像、新增动作、分层/遮挡补绘、建模及生产绑定保留独立制作与验收状态；物理2×与iPhone另列专项，各阶段按OD-012登记源稿、作者、来源和发行许可。
+13. [#101 / PR #103](https://github.com/lgw2023/U-AETHERIA/pull/103)已完成[外观工作室原型](appearance-studio-production-brief.md)，区分资源预览与两阶段应用反馈演示；实际工程与本机结论见[执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，操作见[Codex 任务](prompts/appearance-studio-local-codex-2026-11-27.md)。该轮没有改变角色造型或生产绑定。
+14. [#105](https://github.com/lgw2023/U-AETHERIA/issues/105)制作[工作装 E02 首稿](qiguang-work-outfit-production-brief.md)，保留 C03 的同角色识别点与站姿；W01 已生成并完成离线两档四底及参考线审阅，本机原画审阅待执行，事实见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)。
+15. 工作装表情、侧背与持物动作、独立头像、分层／遮挡补绘、建模及生产绑定保留独立制作与验收状态；物理 2× 与 iPhone 另列专项，各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
 
