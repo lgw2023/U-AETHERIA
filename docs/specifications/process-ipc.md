@@ -207,3 +207,11 @@ Core 的 `status.context_mode` 和 `conversation_status.context_mode` 表示当�
 DSH 私有 `readPrefix` 按精确 session/message/turn/attempt 从活动 attempt 读取 `text` 和 `cursor`。cursor 为 text 的 UTF-16 长度。实测诊断字段 `bridge_skipped` 统计本 attempt 达到 socket 待写阈值时跳过的 delta，`peer_skipped` 统计本次 DSH bridge 连接中 Peer 队列达到 48 项时跳过的 delta。mock 适配器只返回正文和水位。既有 `events.after` 使用 Core 片段序号，每页至多 16 项、缓存至多 64 项。
 
 bridge 每个活动 attempt 最多保存前 8,000 个 Unicode 码点，超限后临时水位封顶。终态沿用 Core 的 8,000 码点结算检查和既有错误/只读对账路径。私有 NDJSON 帧上限 128 KiB。每次原生轮询最多发起一次只读前缀请求，空闲时仅查会话状态与必要的历史页。新 attempt 重建前缀，结束或回收 DSH 时释放，Core 不持久化该缓冲。恢复已归档的角色或会话会推进对应权限或会话版本，旧 attempt 的临时正文继续撤下。归档、授权变动及 A6 投影失效时，Core 拒绝提供其正文。跨平台 IPC 契约仍为 Proposed。
+
+### AVA-A9 真实文字路由使用获准角色记忆
+
+本机私有配置 `live-route.json` 在原三类数据基础上支持显式第四类 `approved_character_memory`（模板见 `m0/live-memory-route.example.json`）。原 A7 配置保持三类范围，不自动外发本机已接受记忆。离线 `route-check` 与 Core `status.route`、`conversation_status.route` 额外返回布尔 `memory_enabled`，`context_mode` 在启用角色记忆的路由下报告 `live_memory`（未启用时为 `live`）。
+
+启用 `approved_character_memory` 时，Core 按回合构建独立的 `live_memory_v1` 快照，接收方指纹同时绑定 `provider`、`model`、`mode`、`endpoint` 与 `grant`，不构建或校验 Persona、Relationship、Emotion。出站 `AETHERIA_HISTORY_V1` 仅含 `version`、最小 `identity`（`display_name`、`description`、`language`）、可选 `memory`（至多五条仅含 `type` 与 `content` 的已审核相关 `fact`/`summary`）及同角色同会话同 `grant` 的已完成 `turns`。完整 `memory_id`、版本、证据链、权限版本与 `outbound_mapping` 保留在本地 `context_builds.metadata.cognitive_manifest`。
+
+`turn_memory_context` 对路由回合返回当时的持久 `route`、布尔 `memory_enabled`、`turn_mode`（启用记忆时为 `live_memory`）、`bound`、`turn_state` 与脱敏 `items`。展开依据时校验当前有效接收方与精确记忆版本；纠正、停止使用、配置切换或失去当前接收方资格时撤下正文与来源，同时保留所选回合当时的接收方与模式事实。在途记忆纠正、停止使用或证据失效复用 Core 硬失效结算与 `stream_prefix` 前后复核，Unknown 冷对账复查同一绑定 Manifest。跨平台契约继续保持 Proposed。[A9 验收说明](../quality/avatar-a9-live-memory-acceptance.md)

@@ -144,7 +144,8 @@ class QuickChat:
             if not bound() or any(result[k] != fields[k] for k in ("operation", "turn_id")):
                 return {"error": "stale_binding"}
             # Native selection already identifies the turn. Keep manifest identifiers in Core diagnostics.
-            return {"route": result.get("route", {}), "turn_mode": result["turn_mode"], "bound": result["bound"], "turn_state": result["turn_state"],
+            return {"route": result.get("route", {}), "memory_enabled": bool(result.get("memory_enabled")),
+                    "turn_mode": result["turn_mode"], "bound": result["bound"], "turn_state": result["turn_state"],
                     "items": [{k: v for k, v in row.items() if k in
                                ("version", "status", "type", "content", "sources", "more_sources")}
                               for row in result["items"]]}

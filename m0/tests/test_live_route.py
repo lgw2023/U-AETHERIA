@@ -1,7 +1,9 @@
 """Offline authorization and pre-spawn gates. These tests never instantiate DSH."""
 import asyncio
+import io
 import json
 import os
+from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -10,9 +12,13 @@ from unittest.mock import patch
 
 from aetheria_m0.__main__ import main, parser
 from aetheria_m0.core import Core
+from aetheria_m0.history import build as build_context
+from aetheria_m0.live import BASE_CATEGORIES, MEMORY_CATEGORIES, read_route
 from aetheria_m0.store import Store
 from aetheria_m0.wire import ProtocolError
 from m0.tests.live_integration import configure
+from m0.tests.test_identity_conversation import new_conversation
+from m0.tests.test_memory import source
 
 
 class LiveGateTests(unittest.TestCase):
@@ -41,17 +47,72 @@ class LiveGateTests(unittest.TestCase):
         self.file.write_text(json.dumps({**data, "enabled": False}))
         self.stopped("disabled")
         for field, value in (("endpoint", "https://example.org/anthropic"), ("model", "other-text"),
-                             ("max_calls", 1), ("credential_ref", "AETHERIA_OTHER_KEY")):
+                             ("max_calls", 1), ("credential_ref", "AETHERIA_OTHER_KEY"),
+                             ("data_categories", MEMORY_CATEGORIES)):
             with self.subTest(field=field):
                 self.file.write_text(json.dumps({**data, field: value}))
                 self.stopped("approval_required")
         for field, value in (("endpoint", "http://example.org"), ("endpoint", "https://user@host"),
                              ("endpoint", "https://host?key=test"), ("provider", "unsupported"),
-                             ("data_categories", ["memory"]), ("enabled", 1), ("max_output_tokens", 0),
+                             ("data_categories", ["memory"]),
+                             ("data_categories", list(reversed(MEMORY_CATEGORIES))),
+                             ("data_categories", [*MEMORY_CATEGORIES, "approved_character_memory"]),
+                             ("data_categories", [*BASE_CATEGORIES, "persona"]),
+                             ("enabled", 1), ("max_output_tokens", 0),
                              ("credential_ref", "DEEPSEEK_API_KEY")):
             with self.subTest(field=field):
                 self.file.write_text(json.dumps({**data, field: value}))
                 self.stopped("invalid_configuration")
+
+    def test_v1_config_does_not_auto_enable_memory_and_memory_scope_changes_grant(self):
+        base = configure(self.root, SimpleNamespace(server_port=9527))
+        base_route = read_route(self.root)
+        self.assertFalse(base_route.memory_enabled)
+
+        _, scope = new_conversation(self.store)
+        event = source(self.store, scope, "seed-workday", "我的工作日是周一")
+        cid = self.store.memory.extract(scope.character_id, event)["candidate_id"]
+        self.store.memory.review(scope.character_id, cid, "accept-workday", {"action": "accept", "expected_version": 1})
+
+        doc, meta = build_context(self.store, scope, live=base_route)
+        self.assertEqual(set(doc), {"version", "identity", "turns"})
+        self.assertNotIn("memory", doc)
+        self.assertNotIn("cognitive_manifest", meta)
+
+        expanded = {**base, "data_categories": MEMORY_CATEGORIES}
+        self.file.write_text(json.dumps(expanded))
+        pending_route = read_route(self.root)
+        self.assertEqual(pending_route.state, "approval_required")
+        self.assertTrue(pending_route.memory_enabled)
+        self.assertNotEqual(pending_route.grant, base_route.grant)
+
+        with patch.dict(os.environ, {base["credential_ref"]: "secret-value"}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                asyncio.run(main(parser().parse_args(["--state", str(self.root), "route-check"])))
+            checked = json.loads(buf.getvalue())
+            self.assertEqual(checked["status"], "approval_required")
+            self.assertTrue(checked["memory_enabled"])
+            self.assertTrue(checked["credential_present"])
+
+            self.file.write_text(json.dumps({**expanded, "approved_scope": pending_route.grant}))
+            enabled_route = read_route(self.root)
+            self.assertTrue(enabled_route.enabled)
+            self.assertTrue(enabled_route.memory_enabled)
+
+        repo_root = Path(__file__).resolve().parents[2]
+        for name, expected_calls, expected_cats in (
+            ("live-route.example.json", 2, BASE_CATEGORIES),
+            ("live-memory-route.example.json", 3, MEMORY_CATEGORIES),
+        ):
+            template = json.loads((repo_root / "m0" / name).read_text())
+            self.assertFalse(template["enabled"])
+            self.assertEqual(template["approved_scope"], "")
+            self.assertEqual(template["service"], "")
+            self.assertEqual(template["endpoint"], "")
+            self.assertEqual(template["model"], "")
+            self.assertEqual(template["max_calls"], expected_calls)
+            self.assertEqual(template["data_categories"], expected_cats)
 
     def test_modes_conflict_at_both_entry_points(self):
         for command in ("start", "_core"):
@@ -60,3 +121,7 @@ class LiveGateTests(unittest.TestCase):
                 with self.subTest(command=command, option=option), self.assertRaisesRegex(ProtocolError, "conflicting"):
                     asyncio.run(main(parser().parse_args(["--state", str(self.root), command,
                                                           "--adapter", "live", option])))
+
+
+if __name__ == "__main__":
+    unittest.main()

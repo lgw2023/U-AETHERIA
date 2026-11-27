@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "service": "",
+  "endpoint": "",
+  "provider": "deepseek-official",
+  "model": "",
+  "credential_ref": "AETHERIA_DIALOGUE_KEY",
+  "data_categories": [
+    "current_input",
+    "character_identity",
+    "recent_conversation_text",
+    "approved_character_memory"
+  ],
+  "max_calls": 3,
+  "max_output_tokens": 256,
+  "enabled": false,
+  "approved_scope": ""
+}

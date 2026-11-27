@@ -96,6 +96,8 @@ static NSString *failure(NSString *code) {
 - (void)setMode:(NSString *)mode {
     _mode.toolTip = nil;
     _mode.stringValue = [mode isEqual:@"cognitive_preview"] ? @"当前连接 · 本机认知预览" :
+        [mode isEqual:@"live_memory"] ? @"当前连接 · 角色记忆路由" :
+        [mode isEqual:@"live"] ? @"当前连接 · 文字路由" :
         [mode isEqual:@"ordinary"] ? @"当前连接 · 普通模式" : @"当前连接 · 模式待确认";
 }
 
@@ -112,14 +114,28 @@ static NSString *failure(NSString *code) {
         @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
         @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
-        @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合", @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
+        @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合",
+        @"context_invalidated":@"记忆已变更，原回复已撤回",
+        @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
         @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断",
         @"route_disabled_or_changed":@"路由已停用或更改", @"user":@"已取消"};
     NSString *status = route[@"status"];
-    _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ / %@ · %@",
+    NSArray *categories = [route[@"data_categories"] isKindOfClass:NSArray.class] ? route[@"data_categories"] : @[];
+    BOOL memoryConfigured = [route[@"memory_enabled"] boolValue] || [categories containsObject:@"approved_character_memory"];
+    BOOL inactive = [status isEqual:@"disabled"] || [status isEqual:@"approval_required"] ||
+        [status isEqual:@"unconfigured"] || [status isEqual:@"invalid_configuration"] ||
+        [status isEqual:@"credential_missing"] || [status isEqual:@"credential_source_mismatch"] ||
+        [status isEqual:@"route_disabled_or_changed"];
+    NSString *memoryStatus = !memoryConfigured ? @"角色记忆未启用" :
+        (inactive ? @"角色记忆待启用" : @"角色记忆已启用");
+    _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ · %@ / %@ · %@ · %@",
+        _mode.stringValue,
         [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"真实文字",
-        route[@"service"] ?: @"待选服务", route[@"model"] ?: @"待选模型", states[status] ?: @"连接失败或结果未知"];
-    NSString *disclosure = @"发送当前输入、角色名称/描述/语言及本会话近期问答。将本机配置 enabled 改为 false 可停用。";
+        route[@"service"] ?: @"待选服务", route[@"model"] ?: @"待选模型",
+        memoryStatus, states[status] ?: @"连接失败或结果未知"];
+    NSString *disclosure = memoryConfigured
+        ? @"发送当前输入、角色名称/描述/语言、本会话同授权近期问答及最多五条相关已审核角色记忆；接受记忆为本机审核，外发由当前路由显式授权控制。将本机配置 enabled 改为 false 可停用。"
+        : @"发送当前输入、角色名称/描述/语言及本会话近期问答；本机已接受记忆不会外发。将本机配置 enabled 改为 false 可停用。";
     _mode.toolTip = [NSString stringWithFormat:@"%@ · %@", route[@"endpoint"] ?: @"", disclosure];
     if ([status isEqual:@"disabled"] || [status isEqual:@"approval_required"])
         _mode.stringValue = [_mode.stringValue stringByAppendingFormat:@"\n%@", disclosure];
@@ -166,15 +182,27 @@ static NSString *failure(NSString *code) {
     NSDictionary *states = @{@"queued":@"已排队", @"dispatching":@"正在准备", @"running":@"正在回复",
         @"cancelling":@"正在取消", @"completed":@"已完成", @"cancelled":@"已取消", @"failed":@"失败", @"unknown":@"结果未知"};
     NSString *heading = [NSString stringWithFormat:@"所选回合 · %@\n", states[r[@"turn_state"]] ?: @"状态待确认"];
-    NSDictionary *route = r[@"route"];
-    if ([route[@"model"] isKindOfClass:NSString.class]) {
-        return [heading stringByAppendingFormat:@"本回合接收方 %@ · %@\n%@\n未纳入长期记忆",
-                route[@"service"], route[@"model"], route[@"endpoint"]];
+    NSDictionary *route = [r[@"route"] isKindOfClass:NSDictionary.class] ? r[@"route"] : nil;
+    BOOL hasLiveRoute = [route[@"model"] isKindOfClass:NSString.class];
+    NSArray *categories = [route[@"data_categories"] isKindOfClass:NSArray.class] ? route[@"data_categories"] : @[];
+    BOOL liveMemory = [r[@"turn_mode"] isEqual:@"live_memory"] || [r[@"memory_enabled"] boolValue] ||
+        [categories containsObject:@"approved_character_memory"];
+    if (hasLiveRoute) {
+        heading = [heading stringByAppendingFormat:@"本回合接收方 %@ · %@\n%@\n",
+                   route[@"service"], route[@"model"], route[@"endpoint"]];
+        if (!liveMemory)
+            return [heading stringByAppendingString:@"本回合未启用角色记忆，未纳入长期记忆"];
+        if (![r[@"bound"] boolValue])
+            return [heading stringByAppendingString:@"本回合已启用角色记忆，尚无已绑定的上下文"];
+        if (![r[@"items"] count])
+            return [heading stringByAppendingString:@"本回合已启用角色记忆，未纳入记忆"];
+    } else {
+        if (![r[@"bound"] boolValue]) return [heading stringByAppendingString:@"本回合尚无已绑定的上下文"];
+        if ([r[@"turn_mode"] isEqual:@"ordinary"]) return [heading stringByAppendingString:@"本回合使用普通模式，未纳入长期记忆"];
+        if (![r[@"items"] count]) return [heading stringByAppendingString:@"本回合使用本机认知预览，未纳入记忆"];
     }
-    if (![r[@"bound"] boolValue]) return [heading stringByAppendingString:@"本回合尚无已绑定的上下文"];
-    if ([r[@"turn_mode"] isEqual:@"ordinary"]) return [heading stringByAppendingString:@"本回合使用普通模式，未纳入长期记忆"];
-    if (![r[@"items"] count]) return [heading stringByAppendingString:@"本回合使用本机认知预览，未纳入记忆"];
-    NSMutableArray *lines = [NSMutableArray arrayWithObject:[heading stringByAppendingString:@"本回合上下文纳入的记忆（本机认知预览）"]];
+    NSString *modeLabel = hasLiveRoute ? @"已审核角色记忆" : @"本机认知预览";
+    NSMutableArray *lines = [NSMutableArray arrayWithObject:[heading stringByAppendingFormat:@"本回合上下文纳入的记忆（%@）", modeLabel]];
     for (NSDictionary *row in r[@"items"]) {
         NSString *status = row[@"status"];
         if (![status isEqual:@"current"]) {

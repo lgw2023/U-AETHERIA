@@ -16,16 +16,18 @@ import uuid
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.adapters import DSHAdapter
-from aetheria_m0.live import CATEGORIES, read_route
+from aetheria_m0.live import CATEGORIES, MEMORY_CATEGORIES, read_route
+from m0.tests.cognitive_integration import discarded
 from m0.tests.identity_integration import create, expect_rejected, history, send, seeing_delta, state
 from m0.tests.integration import eventually, gone, ready
 from m0.tests.provider import provider
+from m0.tests.social_integration import approved_memory, review_fault_environment
 
 
-def configure(root, endpoint, *, calls=16):
+def configure(root, endpoint, *, calls=16, categories=CATEGORIES, model="a7-text-fixture"):
     data = dict(version=1, service="A7 fixture", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
-                model="a7-text-fixture", provider="deepseek-official", credential_ref="AETHERIA_TRIAL_KEY",
-                data_categories=CATEGORIES, max_calls=calls, max_output_tokens=128, enabled=False, approved_scope="")
+                model=model, provider="deepseek-official", credential_ref="AETHERIA_TRIAL_KEY",
+                data_categories=categories, max_calls=calls, max_output_tokens=128, enabled=False, approved_scope="")
     path = root / "live-route.json"
     path.write_text(json.dumps(data))
     data.update(enabled=True, approved_scope=read_route(root).grant)
@@ -152,6 +154,132 @@ async def run(root, dsh, endpoint):
             await expect_rejected(root, "live_budget_exhausted", "submit", operation="again", text="no", **scope)
         assert len(replacement.requests) == 1
     assert endpoint.requested["cut-dsh"] == 1 and not endpoint.requested["must-never-arrive"]
+    await exercise_live_memory(root / "a9-live-memory", dsh)
+
+
+async def exercise_live_memory(root, dsh):
+    root.mkdir(mode=0o700)
+    with provider() as endpoint:
+        endpoint.key = uuid.uuid4().hex
+        base_cfg = configure(root, endpoint, calls=8, categories=CATEGORIES)
+        env = {**os.environ, base_cfg["credential_ref"]: endpoint.key}
+        with host(root, dsh, env):
+            await ready(root)
+            card, first = await create(root, "A9 记忆角色")
+            mem = await approved_memory(root, first, "seed-workday", "我的工作日是周一")
+            second = {"character_id": card["character_id"],
+                      "conversation_id": (await request(root, "conversation_create", character_id=card["character_id"]))["conversation_id"]}
+            # Original A7 v1 config must not send approved memory even when one exists in SQLite.
+            await send(root, second, "a7-only", "cognitive:a7-only 我的工作日是哪天？")
+            res = await state(root, second, "a7-only", "completed")
+            assert res["response"] == "preview none"
+            assert "memory" not in endpoint.archives["cognitive:a7-only 我的工作日是哪天？"]
+            basis_a7 = await request(root, "turn_memory_context", **second, operation="a7-only", turn_id=res["turn_id"])
+            assert basis_a7["memory_enabled"] is False and basis_a7["items"] == []
+
+        # Adding approved_character_memory without updating approved_scope blocks spawn.
+        unapproved = {**base_cfg, "data_categories": MEMORY_CATEGORIES}
+        (root / "live-route.json").write_text(json.dumps(unapproved))
+        with host(root, dsh, env):
+            await eventually(lambda: request(root, "status"), lambda r: r["runtime"] == "approval_required",
+                             "memory category expansion did not require approval")
+
+        mem_cfg = configure(root, endpoint, calls=12, categories=MEMORY_CATEGORIES, model="a9-memory-fixture")
+        fault_env = {**env, **review_fault_environment(root / "a9-fault", "memory_review", "cold-forget-live")}
+        with host(root, dsh, fault_env):
+            await ready(root)
+            # Old A7 turn preserves its non-memory historical fact even after Memory route is enabled.
+            old_basis = await request(root, "turn_memory_context", **second, operation="a7-only", turn_id=res["turn_id"])
+            assert old_basis["memory_enabled"] is False and old_basis["route"]["grant"] == base_cfg["approved_scope"]
+
+            # Round 1: adopts v1 with minimal outbound memory structure.
+            q1 = "cognitive:a9-v1 我的工作日是哪天？"
+            await send(root, second, "a9-v1", q1)
+            one = await state(root, second, "a9-v1", "completed")
+            assert one["response"] == "preview 工作日：周一"
+            arch1 = endpoint.archives[q1]
+            assert set(arch1) == {"version", "identity", "memory", "turns"}
+            assert arch1["memory"] == [{"type": "fact", "content": "工作日：周一"}]
+            assert arch1["turns"] == []
+            b1 = await request(root, "turn_memory_context", **second, operation="a9-v1", turn_id=one["turn_id"])
+            assert b1["turn_mode"] == "live_memory" and b1["memory_enabled"] is True
+            assert b1["items"][0]["status"] == "current" and b1["items"][0]["version"] == 1
+
+            # In-flight correction withdraws stream_prefix and settles failed without storing stale reply.
+            q_hold = "cognitive:a9-inflight 我的工作日是哪天？"
+            gate = endpoint.hold(q_hold)
+            try:
+                await send(root, second, "a9-inflight", q_hold)
+                await seeing_delta(root, second, "a9-inflight")
+                running = await request(root, "get", **second, operation="a9-inflight")
+                pref = await request(root, "stream_prefix", **second, operation="a9-inflight", turn_id=running["turn_id"])
+                assert pref["prefix"]["text"] == "preview"
+                await request(root, "memory_review", character_id=card["character_id"], target_id=mem,
+                              request_key="correct-v2", change={"action": "correct", "expected_version": 1, "content": "工作日：周二"})
+            finally:
+                gate.set()
+            await discarded(root, second, "a9-inflight", "memory_corrected")
+            await ready(root)
+            assert (await request(root, "turn_memory_context", **second, operation="a9-v1", turn_id=one["turn_id"]))["items"][0]["status"] == "updated"
+
+            # Next turn in SAME conversation adopts v2 and strips v1's invalidated assistant reply from turns.
+            q2 = "cognitive:a9-v2 现在我的工作日是哪天？"
+            await send(root, second, "a9-v2", q2)
+            two = await state(root, second, "a9-v2", "completed")
+            assert two["response"] == "preview 工作日：周二"
+            arch2 = endpoint.archives[q2]
+            assert arch2["memory"] == [{"type": "fact", "content": "工作日：周二"}]
+            assert "周一" not in json.dumps(arch2, ensure_ascii=False)
+
+            # Cold reconciliation after Core stop + forget + SIGKILL: re-checks bound Manifest without re-sending prompt!
+            q_cold = "cognitive:a9-cold 我的工作日是哪天？"
+            cold_gate = endpoint.hold(q_cold)
+            await send(root, second, "a9-cold", q_cold)
+            await seeing_delta(root, second, "a9-cold")
+            old_turn = await request(root, "get", **second, operation="a9-cold")
+            core_pid = (await request(root, "status"))["core_pid"]
+            forget_task = asyncio.create_task(request(
+                root, "memory_review", character_id=card["character_id"], target_id=mem,
+                request_key="cold-forget-live", change={"action": "forget", "expected_version": 2},
+            ))
+            killed = False
+            try:
+                async def core_stopped():
+                    return subprocess.check_output(["/bin/ps", "-o", "state=", "-p", str(core_pid)]).strip()
+
+                await eventually(core_stopped, lambda s: s.startswith(b"T"), "Core did not pause after forget")
+                cold_gate.set()
+                with patch.dict(os.environ, {mem_cfg["credential_ref"]: endpoint.key}):
+                    runtime = SimpleNamespace(live=read_route(root), state=root, dsh=dsh, node=shutil.which("node"),
+                                              provider_port=None, fixture_faults=False)
+                    target = [{"messageId": old_turn["message"], "turn": old_turn["turn"], "terminal": True}]
+                    async with DSHAdapter.open(runtime, "m0-" + uuid.uuid4().hex) as witness:
+                        async def persisted():
+                            rows = [r async for r in witness.reconcile_session(old_turn["session"], target)]
+                            return rows[0] if rows else {}
+
+                        saved = await eventually(persisted, lambda r: r.get("state") == "known",
+                                                 "DSH did not persist stale live terminal")
+                assert saved["kind"] == "completed" and [m["text"] for m in saved["messages"]] == ["preview 工作日：周二"]
+                os.kill(core_pid, signal.SIGKILL)
+                killed = True
+                await ready(root, lambda r: r["core_pid"] != core_pid)
+                terminals = await discarded(root, second, "a9-cold", "memory_forgotten")
+                assert terminals == ["unknown", "failed"] and endpoint.requested[q_cold] == 1
+            finally:
+                cold_gate.set()
+                if not killed:
+                    with suppress(ProcessLookupError):
+                        os.kill(core_pid, signal.SIGCONT)
+                with suppress(Exception):
+                    await forget_task
+
+            # Post-forget & post-recovery turn excludes forgotten memory; original source message remains queryable.
+            q3 = "cognitive:a9-after 我的工作日是哪天？"
+            await send(root, second, "a9-after", q3)
+            three = await state(root, second, "a9-after", "completed")
+            assert three["response"] == "preview none" and "memory" not in endpoint.archives[q3]
+            assert any(r["content"] == "我的工作日是周一" for r in await history(root, first))
 
 
 async def failure(root, scope, op, reason, *, timeout=22):

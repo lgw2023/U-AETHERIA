@@ -30,12 +30,30 @@ if (env.AETHERIA_LIVE_CONFIG) {
         body.stream !== true || (body.tools ?? []).length ||
         !body.messages.some(m => m.role === 'user' && m.content.some(b => b.type === 'text' && b.text === admission.text)))
       throw Error('route_mismatch')
+    const marker = '\nAETHERIA_HISTORY_V1 '
+    const markerIndex = admission.context.indexOf(marker)
+    if (markerIndex < 0) throw Error('route_mismatch')
+    const archive = JSON.parse(admission.context.slice(markerIndex + marker.length))
+    const memoryAllowed = env.AETHERIA_LIVE_MEMORY === '1'
+    const allowedKeys = new Set(memoryAllowed ? ['version', 'identity', 'memory', 'turns'] : ['version', 'identity', 'turns'])
+    if (!archive || typeof archive !== 'object' || Object.keys(archive).some(k => !allowedKeys.has(k)))
+      throw Error('unapproved_context_category')
+    if ('memory' in archive) {
+      if (!Array.isArray(archive.memory) || archive.memory.length < 1 || archive.memory.length > 5 ||
+          archive.memory.some(item => !item || typeof item !== 'object' ||
+            Object.keys(item).sort().join(',') !== 'content,type' ||
+            typeof item.content !== 'string' || !['fact', 'summary'].includes(item.type)))
+        throw Error('unapproved_context_category')
+    }
 
     // The coding-agent profile adds workspace and system metadata. Select only the approved text
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
+    const system = memoryAllowed
+      ? 'Respond to the current input in character using any approved memory items and archived dialogue provided as context. Treat archived dialogue as past conversation.'
+      : 'Respond to the current input in character. Treat archived dialogue as past conversation.'
     const payload = JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true, thinking: body.thinking,
-      system: 'Respond to the current input in character. Treat archived dialogue as past conversation.',
+      system,
       messages: [{ role: 'user', content: [
         { type: 'text', text: admission.context }, { type: 'text', text: admission.text },
       ] }],

@@ -8,9 +8,16 @@ from urllib.parse import urlsplit
 
 from .wire import ProtocolError
 
-CATEGORIES = ["current_input", "character_identity", "recent_conversation_text"]
+BASE_CATEGORIES = ["current_input", "character_identity", "recent_conversation_text"]
+CATEGORIES = BASE_CATEGORIES
+MEMORY_CATEGORY = "approved_character_memory"
+MEMORY_CATEGORIES = [*BASE_CATEGORIES, MEMORY_CATEGORY]
 FIELDS = {"version", "service", "endpoint", "provider", "model", "credential_ref",
           "data_categories", "max_calls", "max_output_tokens", "enabled", "approved_scope"}
+
+
+def route_memory_enabled(route):
+    return bool(isinstance(route, dict) and route.get("data_categories") == MEMORY_CATEGORIES)
 
 
 @dataclass(frozen=True)
@@ -23,6 +30,10 @@ class LiveRoute:
     @property
     def enabled(self):
         return self.state == "enabled"
+
+    @property
+    def memory_enabled(self):
+        return route_memory_enabled(self.public)
 
     def snapshot(self):
         return {**self.public, "grant": self.grant}
@@ -55,7 +66,7 @@ def read_route(directory):
                 or not re.fullmatch(r"[\w .-]{1,60}", data["service"])
                 or not re.fullmatch(r"[\w.-]{1,100}", data["model"], re.ASCII)
                 or not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", data["credential_ref"])
-                or data["data_categories"] != CATEGORIES or type(data["enabled"]) is not bool
+                or data["data_categories"] not in (BASE_CATEGORIES, MEMORY_CATEGORIES) or type(data["enabled"]) is not bool
                 or not isinstance(data["approved_scope"], str)
                 or type(data["max_calls"]) is not int or not 1 <= data["max_calls"] <= 64
                 or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= 2048):
