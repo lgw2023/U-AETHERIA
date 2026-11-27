@@ -1,6 +1,6 @@
 # AVA-A13 原生角色生命周期验收
 
-2026-11-27 在 macOS 26.5.1 arm64、Xcode 26.6（17F113）、Python 3.12.13 上使用隔离数据库、合成像素、本机 DSH 与 loopback HTTP 验证。新增真实 Provider 请求为 **0**。基线为 `048091e3782b6f18d44f6795634546b73ef643ba`。四项 A13 原生功能短测在干净实现提交 `d5e0a8ea31170b5c95dfad279f2869ffe3a668f3` 上重跑，均退出 0。可见常驻受到当前登录会话锁屏阻挡，PR 保留 Draft。[Issue #115](https://github.com/lgw2023/U-AETHERIA/issues/115) · [PR #117 与最终 SHA 门禁](https://github.com/lgw2023/U-AETHERIA/pull/117)
+2026-11-27 至 11-28 在 macOS 26.5.1 arm64、Xcode 26.6（17F113）、Python 3.12.13 上使用隔离数据库、合成像素、本机 DSH 与 loopback HTTP 验证。新增真实 Provider 请求为 **0**。基线为 `048091e3782b6f18d44f6795634546b73ef643ba`。四项 A13 原生功能短测在干净实现提交 `d5e0a8ea31170b5c95dfad279f2869ffe3a668f3` 上重跑，均退出 0。解锁后在干净提交 `e28aed9a63affc6b3bec4736718e19d7996bf272` 上完成受阻原生专项与连续可见常驻。[Issue #115](https://github.com/lgw2023/U-AETHERIA/issues/115) · [PR #117 与最终 SHA 门禁](https://github.com/lgw2023/U-AETHERIA/pull/117)
 
 ## 用户路径与实测
 
@@ -31,20 +31,40 @@
 
 ## 连续常驻
 
-上海时间 18:13:24.833，原生预检记录 Renderer PID 36792、桌宠窗口 15907、管理窗口 15915。桌宠报告 `visible=true`、`on_space=true`、`occluded=true`。系统会话报告 `CGSSessionScreenIsLocked=Yes`。管理列表读取 1 次。预检退出 1，夹具终止 Renderer（退出码 −15），复查 Host、Core、DSH、Renderer PID 均已退出。
+上海时间 2026-11-27 23:37:08.537 至 2026-11-28 00:07:09.427，单调时钟连续 **1800.878 秒**。正式计时前已打开管理窗，窗口上的图像摘要与同一命令的原生赋图一致，Core 回执的命令 ID 为 `9c222505eb3b05899db64eaa3b62dec2d868c89d496373af3ab613c209a46d72`。独立 20 秒短测单独归档。
 
-**合格测量段为 0 秒。** 没有可报告的 1800 秒跟随增长、CPU/RSS、缓存、trace 或正常退出计时器统计。独立短测曾对上同一命令的原生赋图与 Core 回执；另一次管理窗空闲 20 秒，管理查询增量为 0。这些记录各自保留。完整常驻需从可见窗口与同回合回执预检开始重新计时。
+全段使用 Renderer PID 81429、桌宠窗口 16562、管理窗口 16576。56 个资源样本各自关联原生窗口及 trace 序号，最大时间差 75.982 毫秒。56 条窗口记录均在当前 Space，`visible=true`、`occluded=false`。跟随读取从 55 到 7247，相邻样本最小增量 128，并发峰值 1。管理窗打开时读取 1 次，空闲请求增量 0，请求并发峰值 1。
+
+| 进程 | CPU 中位 / 峰值（%） | RSS 中位 / 峰值（MiB） |
+| --- | ---: | ---: |
+| renderer | 2.35 / 5.00 | 91.59 / 109.22 |
+| host | 0.40 / 0.90 | 17.69 / 17.97 |
+| core | 0.30 / 0.60 | 18.64 / 24.91 |
+| dsh | 0.00 / 0.00 | 49.75 / 313.22 |
+
+图像及表情缓存全段分别为 1、8，trace 丢失 0。Renderer 正常退出码 0，退出时计时器 0，已观测的所属进程全部退出。
+
+此前锁屏时，18:13 与 20:48 两次预检均记录桌宠位于当前 Space 且遭遮挡，合格时长为 0。两次夹具均终止 Renderer（退出码 −15）。随后一次已解锁测量于 23:22:42 开始，675.607 秒后首次记录遮挡，最后采样为 688.009 秒，Renderer 由夹具终止（−15）。该次的 22 个样本与五项已通过专项收录在 `visible-u3QNqK/index.json`，合格常驻段从新一轮预检后单独计时。
 
 ## 回归与自审
 
 | 范围 | 本次执行与结果 |
 | --- | --- |
-| Core / bridge | Identity、cognitive、live、live_persona 与 A13 冷恢复集成通过。Core 单元测试 106 项通过。针对最终的 active 编辑兼容调整，生命周期与 quick_chat 共 20 项通过。Node 本机 transport 通过。 |
-| A3 / A4 | 两个原生专项均退出 1，等候同回合 thinking / speaking 的原生赋图超时。A3 的窗口记录包含遮挡。A4 超时现场只记录到运行健康信息。本次未取得完整 A4 阶段分类统计。 |
+| Core / bridge | Identity、cognitive、live、live_persona 与 A13 冷恢复集成通过。Core 单元测试 106 项通过。针对最终的 active 编辑兼容调整，生命周期与 quick_chat 共 20 项通过。本次重跑 quick_chat 13 项、Node 本机 transport 1 项，均通过。 |
+| A3 / A4 | A3 快捷聊天、A4 回执交错与压力专项均退出 0。原遮挡与赋图超时记录保留。 |
 | A5 / A6 / A8 / A9 | 原生记忆、上下文依据、流式连续性、A8 transport、本机 live-memory 专项通过。 |
-| A7 / A10 | A7 本机对话、A10 的 A7/A9 模式在桌宠可见性断言退出 1。A13 专项已独立执行丢资料回执、重启和迟到响应。 |
+| A7 / A10 | A7 合成本机对话、A10 的 A7 与 A9 两种路由均退出 0，每种路由使用独立状态目录。 |
 | A11 / A12 | A11 functional、cold、review、correction 通过。A12 使用本机 prepare、四路由 matrix、prefix-correct、prefix-forget 及 loopback rehearsal，均退出 0。预演持久准入 3 次，新增真实调用 0。 |
-| 门禁 | 干净报告提交上的四组结果和完整 SHA 记录于 PR。当前会话中工坊原生动作预检观察到遮挡，阻断合并。 |
+| 门禁 | 完整报告提交上的 contracts、synthetic、art-preview、native-workshop 结果、受验 SHA 和 clean_commit 见 PR 正文与仓库外索引。 |
+
+**A4 回执分类**
+
+| 场景 | 原生阶段 | Core 确认 | Core 拒绝 | 本地终止 | 待结束阶段 | 未完成尝试 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 回执交错 | 64 | 60 | 1 | 3 | 0 | 0 |
+| 队列压力 | 80 | 12 | 20 | 48 | 0 | 0 |
+
+四项 A13 短测与 A12 loopback rehearsal 均在 `d5e0a8ea31170b5c95dfad279f2869ffe3a668f3` 上通过，至本轮受验提交只新增本报告。美术 PR #116 合入 main 后，本分支整合了 `e3e9b7ecfe69a2aac95cdcdefcf70214c37397a7` 的 9 个文档及证据文件。对 A5、A6、A8、A9，原运行记录注明工作区有修改。A8 transport、A11 四种模式、A12 准备、路由矩阵及两种前缀交错的原提交与本轮实现也有源码差异。这些专项均已在本轮受验提交上重新运行，逐项 SHA 和退出记录见索引。
 
 自审沿三条调用链核对。Core 写事务先按 Owner 和键读回执，再检查版本与状态，提交后才唤醒 driver。原生先保存冻结载荷，重放后按返回 ID 再读资料。运行中回合检查权限代次，历史读取继续使用已完成记录的投影规则。Identity 回归曾发现历史投影受影响，修正后重跑通过。A10 已发布的迁移、公共 OpenAPI 和 Command Registry 保持原版本。GitHub 仓库设置读取结果为 Actions disabled。
 
@@ -59,6 +79,14 @@ DSH="$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
 OUT="$(mktemp -d /tmp/a13-XXXXXX)"
 python3.12 -Bm unittest m0.tests.test_lifecycle_receipts m0.tests.test_profile_receipts spikes.avatar.tests.test_quick_chat
 python3.12 -Bm m0.tests.lifecycle_integration --state "$OUT/cold-db" --dsh "$DSH"
+for entry in quick_chat workshop_receipt live_dialogue; do
+  caffeinate -di python3.12 -B "spikes/avatar/pet/${entry}_acceptance.py" \
+    --output "$OUT/$entry" --dsh "$DSH" || exit 1
+done
+for mode in a7 a9; do
+  caffeinate -di python3.12 -B spikes/avatar/pet/character_editor_acceptance.py \
+    --mode "$mode" --output "$OUT/editor-$mode" --dsh "$DSH" || exit 1
+done
 for mode in functional races stream windows resident; do
   caffeinate -di python3.12 -B spikes/avatar/pet/character_lifecycle_acceptance.py \
     --mode "$mode" --core "$OUT/$mode-db" --output "$OUT/$mode" --dsh "$DSH" || exit 1
@@ -77,3 +105,6 @@ python3 scripts/local_checks.py
 | `a3/` 至 `a12-*/`、`native-results*`、`native-extra` | 各原生专项、失败现场、实际退出码 |
 | `steady/preflight.json`、`residency/visibility.json`、`residency/preflight-cleanup.json` | 短测赋图回执与独立可见性预检、所属进程退出核查 |
 | `gates/` | 各次门禁的完整 SHA、平台、clean_commit、各组日志与退出码；最终运行目录见 PR |
+| `visible-mlliB2/index.json` | 逐项受验 SHA、复用与重跑记录、真实试航开关、最终门禁目录 |
+| `visible-mlliB2/probe/`、`visible-mlliB2/resident/`、`visible-mlliB2/resident-run.json` | 独立短测、正式预检回执、原生事件、按窗口关联的资源样本、正常退出与所属 PID |
+| `visible-u3QNqK/a4/summary.json`、同级各专项及 `*-run.json` | 交错与压力的阶段、结算与重试统计，各专项输出、执行命令及退出码 |
