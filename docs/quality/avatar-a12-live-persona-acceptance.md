@@ -53,6 +53,27 @@ python3 scripts/local_checks.py
 | 三轮预演的 `stage-1/one.json`、`two.json` 和 `stage-2/three.json` | 三个空历史会话。先发送两类字段，再编辑手动字段，最后停止使用成长来源并重启。第四次提交在本机额度检查处终止 |
 | 常驻的 `preflight.json`、`resources.jsonl`、`native.jsonl`、`window-links.json`、`summary.json` | 赋图与同命令回执、当前 Space 和可见性、逐样本进程与窗口、持续跟随、依据按需读取、退出计时器与进程清理 |
 
+## 本机实测记录
+
+2026-11-27 在 macOS 26.5.1 arm64、Xcode 26.6（17F113）、Python 3.12.13 和 DSH 0.2.2-rc.5 上运行。四种路由的实际 HTTP 请求分别含 Memory / Persona 项数 0 / 0、1 / 0、0 / 2、1 / 2。相同显示名的另一角色发出空投影。两类有字段的请求均核对了原生依据、持久 Manifest、出站位置和内容摘要。
+
+三轮 loopback 预演的版本依次为 v3、v4、v4，实际发送的人格字段数为 2、2、1。同库重启后保留已用两次的记录，第三次请求排除了失效来源。三轮均有 HTTP 200、SSE 终态和回合回执，观察到的可见流式中间帧均为 0。第四次提交由 Core 阻断，预演配置已停用。
+
+Persona-only 与组合路由均通过纠正、停止使用及热回合与 Unknown 冷恢复的八组交叉测试。A8 前缀与迟到终态按实际字段依赖撤下。另用基线提交 `0e459a69de5452f13c2673d3bf44df617a190cb2` 的程序创建 A7 和 A9 Unknown 回合，再用本版本冷恢复，两组均取得原终态，重发为 0，原持久上下文元数据逐字节一致。
+
+上海时间 16:25:59 至 16:56:02，同一 Renderer（PID 87251、窗口 13822）打开回合人格依据并连续可见 1803.063 秒。57 条资源样本逐条关联当前 Space、无窗口遮挡、PID、窗口与时间。跟随读取从 80 增至 7274，每次采样均有增长。预检查核对了原生赋图和同一命令的 Core 回执。
+
+| 进程 | CPU 中位 / 峰值（%） | RSS 中位 / 峰值（MiB） |
+| --- | --- | --- |
+| host | 0.30 / 1.10 | 13.72 / 14.42 |
+| core | 0.80 / 1.90 | 17.72 / 18.28 |
+| dsh | 0.00 / 0.00 | 4.50 / 11.19 |
+| renderer | 1.60 / 8.90 | 33.20 / 53.70 |
+
+依据首开读取 1 次，空闲增量 0 次，依据和跟随读取各自的峰值并发均为 1。原生图像缓存 2、表情缓存 8，全程恒定。trace 丢弃 0，退出计时器 0，Renderer 退出码 0，所属进程全部退出。
+
+本机仓库外证据目录为 `avatar-a12-108-20261127`。其中 `accepted-matrix/`、`accepted-prefix-*/`、`accepted-rehearsal/`、`steady/`、`upgrade.log`、`head-a12-recovery.log` 和 `gates/` 分别保存四组合、在途竞争、三轮预演、完整常驻、旧程序升级、路由恢复和四组门禁记录。正式服务离线检查为 disabled，剩余 3 次。
+
 ## 有限试航登记
 
 待确认接收方为 DeepSeek 官方 API，`POST https://api.deepseek.com/anthropic/v1/messages`，provider `deepseek-official`，model `deepseek-flash`，凭据引用 `AETHERIA_DIALOGUE_KEY`。隔离角色「星笺试航员」，语言 `zh`，描述「虚构的观察记录伙伴」。配置为基础三类加 Persona，最多三次、每次最多 256 输出 tokens。该提案 grant 为 `8b446b0c2e1cd9bc75fcd65b9aacd0dbae9c889c2950e517beaa6935d47405e7`。
