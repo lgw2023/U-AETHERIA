@@ -1,0 +1,139 @@
+{
+  "schema": "qiguang-native-sample-review/v1",
+  "date": "2026-11-27",
+  "issue": 97,
+  "status": "implemented_pending_macos_acceptance",
+  "baseline": {
+    "main": "0da802af2180a61f7af492335640ee83b2f0b762",
+    "integrated_main": "3b9572aa34ecb7ca3e46d9ca912d509810e18162",
+    "integrated_pr": 96,
+    "previous_pr": 95,
+    "previous_issue": 94,
+    "previous_tested_head": "0370057d6d8c8990c271153c39335deda57f8967",
+    "previous_merged_tree": "7fa4d95a39936706c2c89d6e7434f3424ea209fa"
+  },
+  "implementation": {
+    "shared_player_modified": false,
+    "shared_portrait_view_modified": false,
+    "default_pet_modified": false,
+    "public_contracts_modified": false,
+    "new_original_art": 0,
+    "sample_schema": "qiguang-native-sample/v1",
+    "semantic_routes": 43,
+    "unique_png": 42,
+    "expression_routes": 16,
+    "cycle_required_png": 27,
+    "optional_p03_required": false,
+    "neutral": "full/E02",
+    "neutral_original_sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+    "cycle_id": "cycle-r02-full",
+    "cycle_segments": 32,
+    "cycle_configured_ms": 8360,
+    "timing_source": "spikes/avatar/art-preview/pose-preview-core.js",
+    "input_originals_modified": false,
+    "source_sha256": {
+      "spikes/avatar/pet/QiguangNativeSample.mm": "6b93b5f2e9e4459e1c63561ba5f6a7b9de4ade473d68b184da7e581973437138",
+      "spikes/avatar/pet/build_qiguang_native_sample.sh": "b349097b711afa6da1d9917553f3be598add3bca59dce4ca7e5714c478aa718d",
+      "spikes/avatar/pet/qiguang_sample.py": "d5dbdf78b8d574adc2a5a17dccad55ea1af5e0cda61fdf59ffe5835f63b98068",
+      "spikes/avatar/tests/run_qiguang_native.py": "c8582ed8a73a17d40fcd8c00c8d62c06d12cc32c2ea0e9d95bbc89a5bbaab534",
+      "spikes/avatar/tests/test_qiguang_sample.py": "04567196f5aa82b37e6f8af46b75825cb4953279090d34b3c3071c474ee83182",
+      "spikes/avatar/tests/test_qiguang_native_driver.py": "f66950974ec0991281373db4475c5f89891f0cb22ff7bfec70ebb92e5894c927",
+      "scripts/checks/native-workshop.sh": "e44ea8519891ec2351fa1accb11ae13ef0f188330cc52b188ab30c5c32078ae1"
+    }
+  },
+  "portable_checks": {
+    "status": "passed",
+    "scope": "development_worktree_portable_checks_not_final_macos_gate",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "python": "3.12.14",
+    "node": "v24.22.3",
+    "evidence_directory": "w06-integration-20261127",
+    "evidence": [
+      {
+        "file": "sample-tests.log",
+        "tests_passed": 12,
+        "exit_code": 0,
+        "sha256": "026a20f2f996826cd6ee5ec5fedc2cdfff2c041ab5cfbfece97534a52af8683c"
+      },
+      {
+        "file": "native-driver-tests.log",
+        "tests_passed": 21,
+        "exit_code": 0,
+        "sha256": "ffb4a63e3b5d4f30862476907d5254c08e89a41eea9f3ae7173f236e3e866ece"
+      },
+      {
+        "file": "review-index-tests.log",
+        "tests_passed": 8,
+        "exit_code": 0,
+        "sha256": "66ba68c3216bb2bea5ff2bd72155ffb35499cc31f47a159c4f7bafef7c975fa2"
+      },
+      {
+        "file": "pose-logic.log",
+        "tests_passed": 14,
+        "exit_code": 0,
+        "sha256": "e16117a5636724aeead813a3383db519b9c0a5c96cf5c7203abb1778daa9e9d8"
+      },
+      {
+        "file": "preview-core-logic.log",
+        "tests_passed": 6,
+        "exit_code": 0,
+        "sha256": "fea5666d7e36e942dda8733b44abddadb8b41854f85ae3097424daec0d560693"
+      },
+      {
+        "file": "review-index.log",
+        "exit_code": 0,
+        "sha256": "6060eece6020f157e9d71adc0e5d783f161bcdab4edb3f82680184cdcf7f8460"
+      },
+      {
+        "file": "synthetic-smoke.json",
+        "exit_code": 0,
+        "sha256": "b9d428c1cab33bc71a29f8f319554183bdd45ba6649331b9fe7d4354bf16d4aa"
+      },
+      {
+        "file": "static-checks.json",
+        "exit_code": 0,
+        "sha256": "c46c5ab1abcdde61197c148898a722180e10e4a146063413a2041cbe51537e8e"
+      }
+    ],
+    "sample_unit_tests": 12,
+    "native_driver_logic_tests": 21,
+    "review_index_tests": 8,
+    "web_logic_tests": 20,
+    "original_files_read": 0,
+    "native_appkit_runs": 0
+  },
+  "macos_native_synthetic": {
+    "status": "not_run"
+  },
+  "original_intake": {
+    "status": "not_run",
+    "original_files_read": 0
+  },
+  "original_native_playback": {
+    "status": "not_run",
+    "actual_runs": 0
+  },
+  "original_visual_review": {
+    "status": "not_run",
+    "new_observations": 0
+  },
+  "final_clean_head_checks": {
+    "status": "pending_macos",
+    "tested_head": null,
+    "clean_commit": null,
+    "contracts": null,
+    "synthetic": null,
+    "art-preview": null,
+    "native-workshop": null
+  },
+  "new_full_residency_seconds": null,
+  "github_actions_enabled_by_this_work": false,
+  "separate_followups": [
+    "physical_2x",
+    "iphone",
+    "core_production_binding",
+    "layered_art",
+    "modeling",
+    "release"
+  ]
+}

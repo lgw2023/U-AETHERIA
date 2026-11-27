@@ -10,6 +10,36 @@ python3.12 -B spikes/avatar/pet_window.py
 
 默认显示 **DeepSeek 蓝色大肥鱼**，取自深海工坊 DeepSeek 的透明正面待机帧。启动时用 `--appearance` 选择形象，例如 `python3.12 -B spikes/avatar/pet_window.py --appearance Claude`。参数接受 DeepSeek、GPT、Gemini、Claude、Kimi、Qwen、GLM 和 Grok。这项选择只对本次启动生效。Qwen、GLM 使用白底全身立绘，其余六款使用透明 Q 版待机帧。
 
+## ART-W06 栖光 C03 原生样本
+
+独立入口使用共用 `WorkshopPlayer` 和 `PortraitView`，显示C03中性首帧、全身/半身各八表情及R02完整取放书一轮。默认桌宠仍按上面的入口启动。当前样本代码已实现，Mac实际运行与原画审阅见[阶段记录](../../../docs/quality/qiguang-native-sample-c03-r01-2026-11-27.md)。
+
+`W06_OUT`是新建的仓库外输出目录；三个素材变量指向已验收全身八图、半身八图和R02原图目录。按[完整任务](../../../docs/art-direction/prompts/qiguang-native-sample-local-codex-2026-11-27.md)在当前Mac账户执行：
+
+```sh
+python3 -B spikes/avatar/pet/qiguang_sample.py prepare \
+  --asset-root "$W06_FULL" --asset-root "$W06_HALF" \
+  --asset-root "$W06_CYCLE" --output "$W06_OUT/original-bundle"
+python3 -B spikes/avatar/pet/qiguang_sample.py verify "$W06_OUT/original-bundle/sample.json"
+sh spikes/avatar/pet/build_qiguang_native_sample.sh "$W06_OUT/build"
+"$W06_OUT/build/qiguang-native-sample" \
+  "$W06_OUT/original-bundle/sample.json" "$W06_OUT/manual"
+```
+
+准备器按来源索引核验并逐字节复制，保留43路/42唯一PNG，E02/P00共用原件。时序直接导出现有网页core的32段/8360ms；中性首帧、自然完成、Stop、隐藏与减少动态落回全身P00。静态表情保持到下一次选择。失败reload保留已确认包；成功reload取消旧序列并回中性。该本机私有包不改变生产资源契约，也不接Core自动状态。
+
+自动专项使用同一窗口和真实播放器事件：
+
+```sh
+python3 -B spikes/avatar/tests/run_qiguang_native.py --synthetic --output "$W06_OUT/synthetic"
+python3 -B spikes/avatar/tests/run_qiguang_native.py \
+  --sample "$W06_OUT/original-bundle/sample.json" --output "$W06_OUT/original"
+```
+
+驱动默认在其新输出目录编译；已有本轮二进制可显式传`--binary`。合成系统动态夹具只在合成进程使用，实际/有效值均记录，原件模式尊重真实系统设置。自动运行写事件、静态PNG/配对JSON和summary；正常计时期间不截图，snapshot拒绝播放中的舞台。1×/2×是共用视图离屏密度，窗口186×248pt与实际backing scale分别记录。
+
+直接自动化时，二进制加`--automation`，stdin按行传JSON，带`request_id`和`op`。命令包括`select`（`form`+`expression`或`pose`）、`play`、`stop`、`reduce`/`hide`（`value`）、`snapshot`（`label`）、`state`、`reload`（绝对`sample`路径）及`quit`。stdout与`session.ndjson`输出真实回执/追踪，`message_seq`和`player_generation`用于完整性核对；EOF也清理并退出。此入口未提供暂停/续播，隐藏恢复保持静止。
+
 ## DeepSeek 默认形象的 GIF 演示关键帧
 
 项目 Release 草稿中的 `deepseek-pet-window.gif`（186 × 248，31 帧，8.84 秒，无限循环）是现有蓝色大肥鱼/鲸鱼娘桌宠的实窗演示，不是另一套临时概念图。用户提供的关键帧截图标出了：0.00 秒待机、1.37 秒吃饭、2.09 秒吃饭动作延续、5.99 秒半身表情、7.99 秒回到待机。逐帧审计记录：第 0、26–27、30 帧为待机；第 1–25 帧为钢盆吃饭；第 28–29 帧为半身近景表情。详细帧时长、hash 与来源链见[素材审计](../../../docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json)。

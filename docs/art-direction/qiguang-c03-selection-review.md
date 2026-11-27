@@ -95,6 +95,8 @@ python3 -B spikes/avatar/art-preview/verify-review-index.py \
 
 ## 6. 下一交付：ART-W06 最小资源交接
 
+2026-11-27 已由[Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)承接：原件准备器、独立原生入口和专项驱动已实现，执行见[原生样本brief](qiguang-native-sample-production-brief.md)和[本地任务](prompts/qiguang-native-sample-local-codex-2026-11-27.md)。本节继续定义已验收制作输入；新原生结果归[独立报告](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。
+
 以下是下一工程阶段的输入要求；本轮完成资料归集后可直接据此开工。
 
 | 交接内容 | 现有输入 | 下一阶段需产出的具体项 |
