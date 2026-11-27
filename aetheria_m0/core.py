@@ -455,6 +455,8 @@ class Core:
                 raise Rejected("invalid_request")
             return identity.list(after)
         if method == "character_create":
+            if "request_key" in request:
+                return identity.write_profile(method, request)
             return identity.create(request.get("profile"))
         character = request.get("character_id")
         if not valid_id(character):
@@ -464,7 +466,10 @@ class Core:
         if method == "character_copy":
             return identity.copy(character, request.get("display_name"))
         if method == "character_edit":
-            result = identity.edit(character, request.get("profile"), request.get("expected_version"))
+            if "request_key" in request:
+                result = identity.write_profile(method, request)
+            else:
+                result = identity.edit(character, request.get("profile"), request.get("expected_version"))
         elif method in ("character_archive", "character_restore"):
             state = "archived" if method == "character_archive" else "active"
             result = identity.set_state(character, state, request.get("expected_version"), self.store.withdraw_queued)

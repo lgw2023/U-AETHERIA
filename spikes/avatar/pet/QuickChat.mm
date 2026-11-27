@@ -1,5 +1,6 @@
 #import "QuickChat.h"
 #import "MemoryWindow.h"
+#import "ProfileWindow.h"
 #import "../apple/Spike.h"
 
 static NSString *failure(NSString *code) {
@@ -19,6 +20,9 @@ static NSString *failure(NSString *code) {
 @implementation QuickChat {
     NSWindow *_window;
     MemoryWindow *_memory;
+    ProfileWindow *_profile;
+    NSString *_ownerID, *_refreshCandidate;
+    NSButton *_newCharacter, *_editProfile;
     NSButton *_memoryButton, *_basisButton;
     NSPopUpButton *_turns;
     NSTextField *_mode;
@@ -51,6 +55,15 @@ static NSString *failure(NSString *code) {
     if ((self = [super init])) {
         _bind = [bind copy];
         _memory = [MemoryWindow new];
+        _profile = [ProfileWindow new];
+        __weak QuickChat *weak = self;
+        _profile.saved = ^(NSString *character, BOOL created) {
+            QuickChat *chat = weak;
+            if (!chat) return;
+            NSString *candidate = created ? character : chat->_characters.selectedItem.representedObject;
+            if (chat->_busy) chat->_refreshCandidate = candidate;
+            else [chat choices:candidate];
+        };
         _io = dispatch_queue_create("org.uaetheria.pet.chat", DISPATCH_QUEUE_SERIAL);
         _drafts = [NSMutableDictionary new];
     }
@@ -245,6 +258,9 @@ static NSString *failure(NSString *code) {
     _status = [NSTextField wrappingLabelWithString:@""];
     _notice = [NSTextField wrappingLabelWithString:@""];
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
+    _newCharacter = [self button:@"新建角色…" action:@selector(openProfile:)];
+    _editProfile = [self button:@"编辑资料…" action:@selector(openProfile:)];
+    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
     _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
@@ -255,7 +271,7 @@ static NSString *failure(NSString *code) {
     _basisButton = [self button:@"查看回合记忆依据" action:@selector(showBasis:)];
     NSStackView *basisRow = [NSStackView stackViewWithViews:@[_turns,_basisButton]];
     NSScrollView *history = [self editor:NO], *input = [self editor:YES];
-    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,choices,_mode,_status,history,basisRow,input,buttons,_notice]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,choices,profiles,_mode,_status,history,basisRow,input,buttons,_notice]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -294,11 +310,22 @@ static NSString *failure(NSString *code) {
     [self controls];
     [self refresh];
 }
+- (void)openProfile:(id)sender {
+    [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
+}
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)stop { [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
 
 - (void)controls {
+    if (!_busy && _refreshCandidate) {
+        NSString *candidate = _refreshCandidate;
+        _refreshCandidate = nil;
+        [self choices:candidate];
+        return;
+    }
+    _newCharacter.enabled = !_busy && _ownerID != nil;
+    _editProfile.enabled = _newCharacter.enabled && _characters.selectedItem.representedObject != nil;
     _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
     _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
@@ -344,9 +371,13 @@ static NSString *failure(NSString *code) {
 
 - (void)fill:(NSPopUpButton *)popup items:(NSArray *)items selected:(NSString *)selected {
     [popup removeAllItems];
+    NSCountedSet *names = [[NSCountedSet alloc] initWithArray:[items valueForKey:@"name"]];
     for (NSDictionary *row in items) {
         // NSMenu accepts duplicate display names; each item retains its own scoped identifier.
-        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:row[@"name"] action:nil keyEquivalent:@""];
+        NSString *title = row[@"name"];
+        if ([names countForObject:title] > 1)
+            title = [NSString stringWithFormat:@"%@ · %@", title, row[@"id"]];
+        NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
         item.representedObject = row[@"id"];
         [popup.menu addItem:item];
     }
@@ -356,28 +387,37 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)reload:(id)sender { [self choices:nil]; }
-- (void)characterChanged:(id)sender { [self choices:_characters.selectedItem.representedObject]; }
+- (void)characterChanged:(id)sender { [_profile close]; [self choices:_characters.selectedItem.representedObject]; }
 - (void)choices:(NSString *)candidate {
     if (_busy) return;
     [self clearBasis];
     _busy = YES;
-    ++_revision;
+    NSUInteger revision = ++_revision;
     _status.stringValue = @"正在连接…";
     [self controls];
     [self rpc:@"chat_choices" body:candidate ? @{@"character_id":candidate} : @{} done:^(NSDictionary *r){
         self->_busy = NO;
+        if (!self->_window.visible || revision != self->_revision) {
+            if (self->_window.visible) [self reload:nil];
+            return;
+        }
         if (r[@"error"]) {
+            self->_ownerID = nil;
             self->_online = NO;
             [self setMode:nil];
             [self->_memory connectionLost:r[@"error"]];
             self->_status.stringValue = failure(r[@"error"]);
         } else {
+            if ((self->_ownerID && ![self->_ownerID isEqual:r[@"owner_id"]]) ||
+                (self->_characters.selectedItem && ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]]))
+                [self->_profile close];
+            self->_ownerID = r[@"owner_id"];
             NSDictionary *binding = r[@"binding"];
             if (!candidate) [self takeScope:binding];
             [self showRoute:r];
             [self fill:self->_characters items:r[@"characters"] selected:r[@"character"]];
             [self fill:self->_conversations items:r[@"conversations"] selected:binding[@"conversation_id"]];
-            if (!candidate && binding[@"conversation_id"]) {
+            if (binding[@"conversation_id"] && [binding[@"character_id"] isEqual:r[@"character"]]) {
                 NSInteger i = [self->_characters indexOfItemWithRepresentedObject:binding[@"character_id"]];
                 NSString *name = i >= 0 ? [self->_characters itemAtIndex:i].title : @"已失效角色";
                 self->_heading.stringValue = [NSString stringWithFormat:@"%@ · %@", name,
@@ -572,6 +612,13 @@ static NSString *failure(NSString *code) {
 - (BOOL)timerActive { return _timer.valid; }
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"chat"];
+    if ([action isEqual:@"profile"]) {
+        NSButton *entry = [command[@"profile"] isEqual:@"new"] ? _newCharacter :
+            [command[@"profile"] isEqual:@"edit"] ? _editProfile : nil;
+        if (entry.enabled) [entry performClick:nil];
+        evidence(@{@"kind":@"chat_probe", @"action":action, @"profile":[_profile probe:command]});
+        return;
+    }
     if ([action isEqual:@"memory"]) {
         if ([command[@"memory"] isEqual:@"open"] && _memoryButton.enabled) [_memoryButton performClick:nil];
         evidence(@{@"kind":@"chat_probe", @"action":action, @"memory":[_memory probe:command]});
@@ -582,7 +629,8 @@ static NSString *failure(NSString *code) {
     else if ([action isEqual:@"resumeStream"]) _pauseStream = NO;
     else if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
         NSPopUpButton *popup = [action isEqual:@"character"] ? _characters : _conversations;
-        [popup selectItemWithTitle:command[@"title"]];
+        if (command[@"id"]) [popup selectItemAtIndex:[popup indexOfItemWithRepresentedObject:command[@"id"]]];
+        else [popup selectItemWithTitle:command[@"title"]];
         if (popup.action) [NSApp sendAction:popup.action to:popup.target from:popup];
     } else if ([action isEqual:@"turn"]) {
         NSInteger index = [command[@"index"] integerValue];
@@ -619,6 +667,7 @@ static NSString *failure(NSString *code) {
         @"history":_history.string, @"draft":_input.string, @"operation":_operation ?: @"",
         @"scope":_scope ?: @{}, @"seq":_seq ?: @0, @"send_enabled":@(_send.enabled),
         @"cancel_enabled":@(_cancel.enabled), @"timer":@(_timer.valid),
+        @"character_id":_characters.selectedItem.representedObject ?: @"",
         @"character":_characters.titleOfSelectedItem ?: @"", @"conversations":_conversations.itemTitles});
 }
 #endif

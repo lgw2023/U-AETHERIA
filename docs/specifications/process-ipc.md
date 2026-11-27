@@ -215,3 +215,17 @@ bridge 每个活动 attempt 最多保存前 8,000 个 Unicode 码点，超限后
 启用 `approved_character_memory` 时，Core 按回合构建独立的 `live_memory_v1` 快照，接收方指纹同时绑定 `provider`、`model`、`mode`、`endpoint` 与 `grant`，不构建或校验 Persona、Relationship、Emotion。出站 `AETHERIA_HISTORY_V1` 仅含 `version`、最小 `identity`（`display_name`、`description`、`language`）、可选 `memory`（至多五条仅含 `type` 与 `content` 的已审核相关 `fact`/`summary`）及同角色同会话同 `grant` 的已完成 `turns`。完整 `memory_id`、版本、证据链、权限版本与 `outbound_mapping` 保留在本地 `context_builds.metadata.cognitive_manifest`。
 
 `turn_memory_context` 对路由回合返回当时的持久 `route`、布尔 `memory_enabled`、`turn_mode`（启用记忆时为 `live_memory`）、`bound`、`turn_state` 与脱敏 `items`。展开依据时校验当前有效接收方与精确记忆版本；纠正、停止使用、配置切换或失去当前接收方资格时撤下正文与来源，同时保留所选回合当时的接收方与模式事实。在途记忆纠正、停止使用或证据失效复用 Core 硬失效结算与 `stream_prefix` 前后复核，Unknown 冷对账复查同一绑定 Manifest。跨平台契约继续保持 Proposed。[A9 验收说明](../quality/avatar-a9-live-memory-acceptance.md)
+
+### AVA-A10 macOS 私有角色资料写入
+
+Renderer 通过独立于会话绑定的三个桥接方法访问本机 Core。快捷聊天从当前 Owner 的角色列表选择目标。桥接逐项检查顶层字段，只允许资料中的 `display_name`、`description`、`language`。
+
+| 桥接方法 | 请求字段 | Core 操作 |
+| --- | --- | --- |
+| `profile_get` | `owner_id, character_id` | `character_get`，核对返回的 Owner |
+| `profile_create` | `owner_id, request_key, profile` | `character_create` 后按返回 ID 读取当前资料 |
+| `profile_edit` | `owner_id, character_id, expected_version, request_key, profile` | `character_edit` 后按原 ID 读取当前资料 |
+
+Core 在迁移 009 新建 `identity_receipts`。主键为 Owner 与请求键，摘要为方法及实际提交字段的规范 JSON 的 SHA-256，编辑摘要还包含目标角色和预期资料版本。写事务内先查回执，再创建身份或推进资料版本，并持久保存原操作结果。同键内容变化返回 `id_conflict`。已有调用可以省略请求键，沿用原方法语义。
+
+桥接成功响应的 `receipt` 是原操作结果，`current` 是随后读取的权威资料，两者都只返回三个可见字段、资料版本及角色 ID。真实版本竞争返回 `version_conflict` 和 `current`。传输结果未知时保留原始请求，再次提交可恢复已提交的结果。该约定适用于本机桌宠与 Core 的私有通道。

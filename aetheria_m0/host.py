@@ -142,7 +142,7 @@ class Host:
                 return
             # The CLI cannot inject a request ID, shutdown, or a Core method.
             fields = {key: request[key] for key in ("operation", "owner_id", "text", "after", "generation", "fault", "outfit_id", "surface_id", "turn_id", "stages", "command_id", "core_epoch",
-                      "character_id", "conversation_id", "profile", "expected_version", "display_name",
+                      "character_id", "conversation_id", "profile", "expected_version", "display_name", "request_key",
                       "cursor", "limit", "interrupt", "version", *MEMORY_FIELDS, *PERSONA_FIELDS, *SOCIAL_FIELDS)
                       if key in request}
             try:

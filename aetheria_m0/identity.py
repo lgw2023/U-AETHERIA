@@ -1,4 +1,5 @@
 """Local Owner, Character, Profile and Actor authority."""
+from hashlib import sha256
 import json
 import time
 from typing import NamedTuple
@@ -99,16 +100,19 @@ class Identity:
                 "next_cursor": ids[15] if len(ids) > 16 else None}
 
     def create(self, fields):
+        with self.db:
+            return self._create(fields)
+
+    def _create(self, fields):
         profile = profile_fields(fields, create=True)
         character = new_id()
         timestamp = now_ms()
-        with self.db:
-            self.db.execute("INSERT INTO characters(id,owner_id,state,created_at) VALUES (?,?,'active',?)",
-                            (character, self.owner_id, timestamp))
-            self.db.execute("INSERT INTO character_profiles VALUES (?,?,1,?,?,?,?,?,?)",
-                            (character, self.owner_id, *(profile[key] for key in PROFILE_FIELDS), timestamp))
-            self.db.executemany("INSERT INTO actors VALUES (?,?,?,?)",
-                                [(new_id(), self.owner_id, character, kind) for kind in ("character", "agent")])
+        self.db.execute("INSERT INTO characters(id,owner_id,state,created_at) VALUES (?,?,'active',?)",
+                        (character, self.owner_id, timestamp))
+        self.db.execute("INSERT INTO character_profiles VALUES (?,?,1,?,?,?,?,?,?)",
+                        (character, self.owner_id, *(profile[key] for key in PROFILE_FIELDS), timestamp))
+        self.db.executemany("INSERT INTO actors VALUES (?,?,?,?)",
+                            [(new_id(), self.owner_id, character, kind) for kind in ("character", "agent")])
         return self.get(character)
 
     def copy(self, character, name):
@@ -119,16 +123,50 @@ class Identity:
         return self.create(fields)
 
     def edit(self, character, fields, expected):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return self._edit(character, fields, expected)
+
+    def _edit(self, character, fields, expected):
         current = self.get(character)
         version_check(expected, current["version"])
         patch = profile_fields(fields)
         profile = {**current, **patch}
-        with self.db:
-            self.db.execute("""
-                UPDATE character_profiles SET version=version+1,display_name=?,description=?,language=?,
-                       model_ref=?,outfit_ref=?,updated_at=? WHERE character_id=?
-            """, (*(profile[key] for key in PROFILE_FIELDS), now_ms(), character))
+        self.db.execute("""
+            UPDATE character_profiles SET version=version+1,display_name=?,description=?,language=?,
+                   model_ref=?,outfit_ref=?,updated_at=? WHERE character_id=?
+        """, (*(profile[key] for key in PROFILE_FIELDS), now_ms(), character))
         return self.get(character)
+
+    def write_profile(self, method, request):
+        key = request.get("request_key")
+        if not isinstance(key, str) or not key.strip() or len(key) > 128:
+            raise Rejected("invalid_request")
+        if request.get("owner_id", self.owner_id) != self.owner_id:
+            raise Rejected("stale_owner")
+        fields = request.get("profile")
+        creating = method == "character_create"
+        character = request.get("character_id")
+        expected = request.get("expected_version")
+        payload = {"method": method, "profile": fields}
+        if not creating:
+            payload.update(character_id=character, expected_version=expected)
+        digest = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            receipt = self.db.execute("""
+                SELECT digest,result FROM identity_receipts WHERE owner_id=? AND request_key=?
+            """, (self.owner_id, key)).fetchone()
+            if receipt:
+                if receipt["digest"] != digest:
+                    raise Rejected("id_conflict")
+                return json.loads(receipt["result"])
+            result = self._create(fields) if creating else self._edit(character, fields, expected)
+            self.db.execute("""
+                INSERT INTO identity_receipts(owner_id, request_key, method, digest, character_id, result)
+                VALUES (?,?,?,?,?,?)
+            """, (self.owner_id, key, method, digest, result["character_id"], json.dumps(result)))
+            return result
 
     def set_state(self, character, state, expected, withdraw):
         current = self.get(character)
