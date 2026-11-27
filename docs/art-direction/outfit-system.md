@@ -88,4 +88,4 @@ W01 已通过两档四底、参考线及四轮同台往返的本机原画审阅�
 
 本次用通用单图预览进行基础／替代装同尺度对照。W07 固定样本目录和生产 Binding 保持各自范围；首稿稳定后继续交付持书姿势、手袖遮挡、表情、侧背和真实分层源稿，ART-W04 总项仍在进行中。
 
-工作装持书切片 [#109](https://github.com/lgw2023/U-AETHERIA/issues/109) 已生成 WP01 第一稿：以 W01 服装和本次上传的 P04 参考副本绘制双手持书、E02 正视等待，短袖、裸露前臂与腕饰分别可见。副本身份与候选实际状态见[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)，制作与本机复核见[brief](qiguang-work-book-production-brief.md)和[本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)。当前新增的是静态候选，取放过渡和阅读目光仍待分别制作。
+工作装持书切片 [#109](https://github.com/lgw2023/U-AETHERIA/issues/109) 已生成 WP01 第一稿：以 W01 服装和本次上传的 P04 参考副本绘制双手持书、E02 正视等待，短袖、裸露前臂与腕饰分别可见。副本身份与候选实际状态见[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)，制作与本机复核见[brief](qiguang-work-book-production-brief.md)和[本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)。该静态姿势已通过本机 30 对网页审阅及 4 对历史补拍，取放过渡和阅读目光仍待分别制作。

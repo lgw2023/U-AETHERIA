@@ -6,7 +6,7 @@
 
 ## 1. 当前起点
 
-当前制作基线为 `main@0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 W01 [PR #107](https://github.com/lgw2023/U-AETHERIA/pull/107) 与 A11。下一切片 [Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109) 制作工作装持书 WP01：身份取已验收 W01，书形和托手取 P04。本次上传的 P04 参考副本已实看，WP01 第一稿与 13 张离线板初审已完成，待本机验收；副本与历史原件的字节差异分别登记。见[持书 brief](qiguang-work-book-production-brief.md)、[本地验包／原画审阅任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)及[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
+当前制作基线为 `main@0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 W01 [PR #107](https://github.com/lgw2023/U-AETHERIA/pull/107) 与 A11。[Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109) 制作工作装持书 WP01：身份取已验收 W01，书形和托手取 P04。本次上传的 P04 参考副本已实看，WP01 第一稿已通过本机 30 对网页原画审阅，另有 4 对历史原件补拍。见[持书 brief](qiguang-work-book-production-brief.md)、[本地验包／原画审阅任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)及[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
 
 W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）。[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)推进 ART-W04「书桌工作装」E02 首稿：以已验收 C03 和两张正式参考为输入，交付透明全身候选与基础装同尺度对照。规格见[工作装 brief](qiguang-work-outfit-production-brief.md)，实际制作与审阅状态见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，复验步骤见[简版／完整 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。
 
