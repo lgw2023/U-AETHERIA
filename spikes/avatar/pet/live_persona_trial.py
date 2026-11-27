@@ -262,9 +262,9 @@ def trial(opts, core, out, endpoint):
     if endpoint:
         expected_config.update(endpoint=f"http://127.0.0.1:{endpoint.server_port}", service="A12 rehearsal",
                                credential_ref="AETHERIA_TRIAL_KEY")
-    if route.public != {**expected_config, "mode": "local_fixture" if endpoint else "live"}:
-        raise ValueError("trial requires the exact approved recipient, persona-only grant and 3 × 256 budget")
     try:
+        if route.public != {**expected_config, "mode": "local_fixture" if endpoint else "live"}:
+            raise ValueError("trial requires the exact approved recipient, persona-only grant and 3 × 256 budget")
         if not route.enabled:
             raise ValueError("grant or credential unavailable")
         assert db_count(core) == 0
