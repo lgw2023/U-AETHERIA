@@ -239,11 +239,11 @@ static NSDictionary *readBundle(NSString *path) {
 
 - (void)drain {
     NSDictionary *snapshot = [_player drainTrace];
-    if ([snapshot[@"events"] count] || [snapshot[@"dropped"] unsignedIntegerValue]) {
-        NSMutableDictionary *row = [snapshot mutableCopy]; row[@"kind"] = @"trace";
-        [self emit:row];
-    }
-    NSDictionary *state = [_player state];
+    // Reassigning the popup selection and label invalidates even a static window.
+    if (![snapshot[@"events"] count] && ![snapshot[@"dropped"] unsignedIntegerValue]) return;
+    NSMutableDictionary *row = [snapshot mutableCopy]; row[@"kind"] = @"trace";
+    [self emit:row];
+    NSDictionary *state = snapshot[@"state"];
     _status.stringValue = [state[@"playing"] boolValue] ?
         [NSString stringWithFormat:@"取放书 · %lu / 32", (unsigned long)[state[@"frame"] unsignedIntegerValue] + 1] :
         [state[@"selection"] isEqual:@"待机"] ? @"待机" : state[@"selection"];
