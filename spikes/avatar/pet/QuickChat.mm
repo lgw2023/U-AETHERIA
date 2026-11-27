@@ -134,19 +134,19 @@ static NSString *failure(NSString *code) {
             [route[@"status"] isEqual:@"ready"] ? @"可用" : @"正在连接或不可用"];
         return;
     }
+    BOOL personaConfigured = [route[@"persona_enabled"] boolValue];
     NSDictionary *states = @{@"disabled":@"已配置，未启用", @"unconfigured":@"未配置",
         @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
         @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
         @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合",
-        @"context_invalidated":@"上下文依据已变更，原回复已撤回",
+        @"context_invalidated":personaConfigured ? @"上下文依据已变更，原回复已撤回" : @"记忆已变更，原回复已撤回",
         @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
         @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断",
         @"route_disabled_or_changed":@"路由已停用或更改", @"user":@"已取消"};
     NSString *status = route[@"status"];
     NSArray *categories = [route[@"data_categories"] isKindOfClass:NSArray.class] ? route[@"data_categories"] : @[];
     BOOL memoryConfigured = [route[@"memory_enabled"] boolValue] || [categories containsObject:@"approved_character_memory"];
-    BOOL personaConfigured = [route[@"persona_enabled"] boolValue];
     NSString *personaStatus = !personaConfigured ? @"角色人格未启用" :
         ([route[@"persona_available"] boolValue] ? @"角色人格已启用" : @"角色人格待启用");
     NSString *memoryStatus = !memoryConfigured ? @"角色记忆未启用" :
