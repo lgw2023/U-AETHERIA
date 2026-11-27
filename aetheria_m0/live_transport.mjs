@@ -38,7 +38,7 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
     throw Error('unapproved_context_category')
   for (const item of archive.persona) {
     if (!exact(item, ['field', 'value', 'scene']) || !fields.has(item.field) || seen.has(item.field) ||
-        [item.value, item.scene].some(s => typeof s !== 'string' || !s.trim() || s !== s.trim() ||
+        [item.value, item.scene].some(s => typeof s !== 'string' || !s.length || /^\p{White_Space}|\p{White_Space}$/u.test(s) ||
           /[\u0000-\u001f]/u.test(s))) throw Error('unapproved_context_category')
     // Python value_json uses ensure_ascii=True and default comma/colon spacing.
     const ascii = JSON.stringify({scene: item.scene, value: item.value})

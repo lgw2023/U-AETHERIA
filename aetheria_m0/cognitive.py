@@ -676,6 +676,14 @@ class CognitiveContextOrchestrator:
             item = {"field": field, "status": "unavailable" if blocked else "invalid"}
             if field in fields and not any(i.block == "persona" and i.source == ref for i in issues):
                 item.update(fields[field][0], origin=ref["origin"], status="current")
+                if ref["evidence"]:
+                    item["sources"] = [dict(row) for row in self.store.db.execute("""
+                        SELECT c.rowid AS conversation,x.history_seq AS message
+                        FROM experience_sources x JOIN conversations c ON c.id=x.conversation_id
+                        WHERE (x.owner_id,x.character_id)=(?,?)
+                          AND x.source_event_id IN (SELECT value FROM json_each(?))
+                        ORDER BY c.rowid,x.history_seq
+                    """, (*scope[:2], history.encode([r["source_event_id"] for r in ref["evidence"]]).decode()))]
                 if ref["valid_until"] is not None:
                     expires.append(ref["valid_until"])
             result["items"].append(item)
@@ -726,6 +734,9 @@ class CognitiveContextOrchestrator:
 
         selected, now = manifest["included_refs"], self.clock()
         for ref in selected.get("memory", ()):
+            if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
+                issues.append(ContextIssue("memory", "memory_subject_changed", ref))
+                continue
             issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in
                           self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
                                                                     ref["memory_id"], ref["version"], now))
@@ -763,7 +774,16 @@ class CognitiveContextOrchestrator:
                     issues.append(ContextIssue("emotion", "emotion_expired", ref, hard=False))
 
         if include_history:
-            for ref in selected.get("conversation", ()):
+            # An included reply can itself quote older replies. Walk the A12 dependency graph once
+            # per turn/role, including chains older than the current sixteen projected exchanges.
+            pending = list(selected.get("conversation", ()))
+            seen = set()
+            while pending:
+                ref = pending.pop()
+                key = (ref["turn_id"], ref["assistant_included"])
+                if key in seen:
+                    continue
+                seen.add(key)
                 row = self.store.db.execute("""
                     SELECT operation FROM conversation_turns
                     WHERE (owner_id,character_id,conversation_id,id)=(?,?,?,?)
@@ -789,6 +809,8 @@ class CognitiveContextOrchestrator:
                                 if original else history.snapshot_live(self.store, *prior, recipient=recipient))
                         if not live:
                             issues.append(ContextIssue("conversation", "conversation_reply_invalidated", ref))
+                        elif strategy == LIVE_PERSONA_STRATEGY and original:
+                            pending.extend(original["included_refs"].get("conversation", ()))
 
         if dispatch:
             if self.store.memory_projection.revision(scope[:2]) != manifest["memory_review_revision"]:

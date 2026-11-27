@@ -170,10 +170,11 @@ static NSString *failure(NSString *code) {
 - (void)showBasis:(id)sender {
     NSDictionary *turn = _turns.selectedItem.representedObject;
     if (!turn || !_online || !_bindingGeneration) return;
+    BOOL closing = _basis.shown && _personaBasis && sender == _personaBasisButton;
     [self clearBasis];
+    if (closing) return;
     if (!_basis) {
         _basis = [NSPopover new];
-        _basis.behavior = NSPopoverBehaviorTransient;
         NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,380,190)];
         scroll.hasVerticalScroller = YES;
         _basisText = [[NSTextView alloc] initWithFrame:scroll.bounds];
@@ -189,6 +190,7 @@ static NSString *failure(NSString *code) {
     }
     _basisText.string = @"正在核对本回合的上下文…";
     _personaBasis = sender == _personaBasisButton;
+    _basis.behavior = _personaBasis ? NSPopoverBehaviorApplicationDefined : NSPopoverBehaviorTransient;
     NSButton *anchor = _personaBasis ? _personaBasisButton : _basisButton;
     NSString *method = _personaBasis ? @"turn_persona_context" : @"turn_memory_context";
     [_basis showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSRectEdgeMaxY];
@@ -226,6 +228,8 @@ static NSString *failure(NSString *code) {
                     [item[@"origin"] isEqual:@"manual"] ? @"手动" : @"人工接受成长", item[@"value"], item[@"scene"]]];
             else [lines addObject:[NSString stringWithFormat:@"%@ · %@", item[@"field"],
                 [item[@"status"] isEqual:@"invalid"] ? @"来源已失效" : @"当前无权查看"]];
+            for (NSDictionary *source in item[@"sources"])
+                [lines addObject:[NSString stringWithFormat:@"来源 · 会话 %@，消息 #%@", source[@"conversation"], source[@"message"]]];
         }
         for (NSString *field in [reply[@"ineligible"] allKeys])
             [lines addObject:[NSString stringWithFormat:@"%@ · 当时未纳入（来源未获准或已失效）", field]];
