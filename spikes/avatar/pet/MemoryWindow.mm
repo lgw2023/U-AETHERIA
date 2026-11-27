@@ -35,7 +35,7 @@ static id cursor(NSDictionary *page) {
     NSTextView *_evidence;
     NSButton *_extract, *_next, *_search, *_accept, *_reject, *_save, *_forget, *_more, *_retry, *_refresh;
     NSDictionary *_binding, *_target, *_pending;
-    NSMutableDictionary *_drafts;
+    NSMutableDictionary *_drafts, *_roleDrafts;
     NSString *_title, *_query;
     NSMutableArray *_sources;
     dispatch_queue_t _io;
@@ -51,6 +51,7 @@ static id cursor(NSDictionary *page) {
     if ((self = [super init])) {
         _io = dispatch_queue_create("org.uaetheria.pet.memory", DISPATCH_QUEUE_SERIAL);
         _sources = [NSMutableArray new];
+        _roleDrafts = [NSMutableDictionary new];
         _drafts = [NSMutableDictionary new];
         _query = @"";
     }
@@ -179,7 +180,13 @@ static id cursor(NSDictionary *page) {
         _busy = NO;
         [self clearPage];
         [self clearSources];
-        [_drafts removeAllObjects];
+        NSArray *role = binding[@"owner_id"] && binding[@"character_id"]
+            ? @[binding[@"owner_id"],binding[@"character_id"]] : nil;
+        _drafts = role ? _roleDrafts[role] : nil;
+        if (!_drafts) {
+            _drafts = [NSMutableDictionary new];
+            if (role) _roleDrafts[role] = _drafts;
+        }
         _pending = nil;
         _query = _keyword.stringValue = @"";
         _section.selectedSegment = 0;

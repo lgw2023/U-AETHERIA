@@ -6,6 +6,7 @@ typedef void (^ChatBind)(NSDictionary *selection, ChatBindingCompletion completi
 @interface QuickChat : NSObject <NSWindowDelegate>
 - (instancetype)initWithBind:(ChatBind)bind;
 @property (nonatomic, copy) void (^validatedBinding)(NSDictionary *binding);
+@property (nonatomic, copy) void (^bindingArchived)(NSDictionary *binding, BOOL archived);
 - (void)open;
 - (void)stop;
 - (void)coreRestarted;

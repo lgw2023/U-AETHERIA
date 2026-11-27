@@ -64,3 +64,5 @@ Actor 与 subject_actor_id 的语义、角色生命周期、复制和归档边�
 ## macOS 本机已实现切片
 
 AVA-A10 在快捷聊天接通空状态建角和三项资料编辑。角色身份、Actor 和空白 Persona v1 由 Core 初始化，名称可以相同。原生编辑固定角色 ID 和打开时的资料版本，另一个客户端保存后由用户核对草稿和新版本。创建及编辑都有 Owner 作用域的持久回执。iPhone 和公共 HTTP 接口仍按第 5 节的契约范围跟踪。[本机验收](../../quality/avatar-a10-character-editor-acceptance.md)
+
+AVA-A13 接通按 Owner 与状态分页的原生管理窗。复制读取确认时固定的源版本，仅继承名称、简介和语言。归档保留会话与草稿，撤销排队任务并使在途回合的权限代次失效。恢复沿用原身份，当前投影重新校验 Memory 与 Persona。三个操作共享 Owner 作用域的持久请求键。[A13 本机验收](../../quality/avatar-a13-character-lifecycle-acceptance.md)
