@@ -53,3 +53,7 @@ assert window["effective_system_reduce_motion"] is True and window["motion_allow
 assert report["failure_diagnostics"]["workshop_trace"]["active_timers"] in (0, False), report
 print("PASS: reduced-motion input refused dynamic playback before residency; no system preferences changed")
 PY
+
+# ART-W06: a separate sample, using the same actual player/view and explicit
+# synthetic PNGs. Original art and native visual review remain a separate run.
+python3 -B spikes/avatar/tests/run_qiguang_native.py --synthetic --output "$CHECK_OUTPUT/qiguang-native-sample"
