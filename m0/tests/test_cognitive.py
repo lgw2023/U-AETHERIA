@@ -18,7 +18,8 @@ from aetheria_m0.cognitive import (
 )
 from aetheria_m0.core import Core
 from aetheria_m0.history import encode, snapshot_live
-from aetheria_m0.live import BASE_CATEGORIES, MEMORY_CATEGORIES, read_route
+from aetheria_m0.live import BASE_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES, read_route
+from aetheria_m0.persona import LIVE_FIELDS
 from aetheria_m0.memory import VISIBILITY
 from aetheria_m0.social_signals import TEST_WINDOWS
 from aetheria_m0.store import Rejected, Store
@@ -398,6 +399,45 @@ class CognitiveTests(unittest.TestCase):
             )
             self.assertNotIn("memory", no_hit.document)
             self.assertEqual(no_hit.manifest["excluded_reasons"]["memory"], {"no_relevant_approved_item": 1})
+
+    def test_eight_persona_fields_whole_unit_trimming_and_independent_categories(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            route = self.live_route(root, categories=PERSONA_CATEGORIES)
+            recipient = ProviderRecipient.from_live(route)
+            request = LiveMemoryContextRequest(self.other, "我的工作日", recipient, route.snapshot())
+            with patch.object(self.store.memory_projection, "relevant", side_effect=AssertionError("memory queried")):
+                empty = self.cognitive.build_live_memory(request)
+                self.assertNotIn("persona", empty.document)
+                self.assertEqual(empty.manifest["excluded_reasons"]["persona"], {"no_eligible_field": 1})
+                for version, field in enumerate(LIVE_FIELDS, 1):
+                    self.store.persona.control(self.scope.character_id, self.key(), dict(action="edit",
+                        expected_persona_version=version, field_id=field, value=dict(value="甲" * 8, scene="讨论时")))
+                for action, controls in (("lock", dict(field_id="values", locked=True)), ("pause", dict(paused=True))):
+                    self.store.persona.control(self.scope.character_id, self.key(), dict(action=action,
+                        expected_persona_version=9, **controls))
+                full = self.cognitive.build_live_memory(request)
+                self.assertEqual([p["field"] for p in full.document["persona"]], list(LIVE_FIELDS))
+                self.assertEqual(full.manifest["persona_version"], 9)
+                self.assertTrue(self.cognitive.check(self.other, full.manifest, recipient, dispatch=True).allows(dispatch=True))
+                self.assertNotIn("persona", self.cognitive.build_live_memory(replace(request, scope=self.peer_scope)).document)
+                tight = self.cognitive.build_live_memory(replace(request, budget=LiveMemoryBudgetProfile(maximum=900)))
+                kept = tight.document["persona"]
+                self.assertTrue(0 < len(kept) < 8)
+                self.assertTrue(all(p in full.document["persona"] for p in kept))
+                self.assertEqual(set(tight.manifest["trimmed_persona_fields"]), set(LIVE_FIELDS) - {p["field"] for p in kept})
+                self.assertLessEqual(tight.manifest["estimated_size"], 900)
+            both = self.live_route(root, categories=COMBINED_CATEGORIES)
+            combined = replace(request, route=both.snapshot(), recipient=ProviderRecipient.from_live(both))
+            self.approve("我的工作日是周一")
+            doc = self.cognitive.build_live_memory(combined)
+            self.assertEqual(doc.document["memory"], [dict(type="fact", content="工作日：周一")])
+            self.assertEqual(doc.document["persona"], full.document["persona"])
+            self.assertEqual(tuple(doc.manifest["budget_profile"]["order"]),
+                             ("identity_profile", "persona", "memory", "conversation"))
+            ref, = doc.manifest["included_refs"]["memory"]
+            ref["subject_actor_id"] = self.card["actor_id"]
+            self.assertFalse(self.cognitive.check(self.other, doc.manifest, combined.recipient).allows())
 
     def test_live_memory_history_scoping_reply_invalidation_and_whole_unit_budget(self):
         with TemporaryDirectory() as temp:

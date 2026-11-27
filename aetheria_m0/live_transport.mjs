@@ -13,6 +13,41 @@ export function admit(text, context, selectedSource) {
   permit = { text, context, selectedSource }
 }
 
+const fields = new Set(['values', 'core_trait', 'self_definition', 'boundaries', 'interest', 'habit',
+  'expression_style', 'interaction_preference'])
+
+function exact(item, keys) {
+  return item && typeof item === 'object' && !Array.isArray(item) &&
+    Object.keys(item).length === keys.length && keys.every(k => Object.hasOwn(item, k))
+}
+
+export function validateArchive(archive, memoryAllowed, personaAllowed) {
+  const keys = ['version', 'identity', 'turns']
+  if (memoryAllowed && archive?.memory !== undefined) keys.push('memory')
+  if (personaAllowed && archive?.persona !== undefined) keys.push('persona')
+  if (!exact(archive, keys) || archive.version !== 1 ||
+      !exact(archive.identity, ['display_name', 'description', 'language']) ||
+      Object.values(archive.identity).some(v => typeof v !== 'string') ||
+      !Array.isArray(archive.turns) || archive.turns.length > 16 ||
+      archive.turns.some(t => !exact(t, ['entries']) || !Array.isArray(t.entries) ||
+        t.entries.some(e => !exact(e, ['role', 'text']) || !['user', 'assistant'].includes(e.role) ||
+          typeof e.text !== 'string'))) throw Error('unapproved_context_category')
+  if (!('persona' in archive)) return
+  const seen = new Set()
+  if (!Array.isArray(archive.persona) || !archive.persona.length || archive.persona.length > fields.size)
+    throw Error('unapproved_context_category')
+  for (const item of archive.persona) {
+    if (!exact(item, ['field', 'value', 'scene']) || !fields.has(item.field) || seen.has(item.field) ||
+        [item.value, item.scene].some(s => typeof s !== 'string' || !s.length || /^\p{White_Space}|\p{White_Space}$/u.test(s) ||
+          /[\u0000-\u001f]/u.test(s))) throw Error('unapproved_context_category')
+    // Python value_json uses ensure_ascii=True and default comma/colon spacing.
+    const ascii = JSON.stringify({scene: item.scene, value: item.value})
+      .replace(/[^\x20-\x7e]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'))
+    if (ascii.length + 3 > 240) throw Error('unapproved_context_category')
+    seen.add(item.field)
+  }
+}
+
 if (env.AETHERIA_LIVE_CONFIG) {
   globalThis.fetch = async (url, options = {}) => {
     const expected = env.DEEPSEEK_BASE_URL.replace(/(?:\/v1)?$/, '/v1/messages')
@@ -20,8 +55,9 @@ if (env.AETHERIA_LIVE_CONFIG) {
     const admission = permit
     used = true
     permit = undefined
-    if (!await admission.selectedSource() ||
-        createHash('sha256').update(readFileSync(env.AETHERIA_LIVE_CONFIG)).digest('hex') !== env.AETHERIA_LIVE_REVISION)
+    if (!await admission.selectedSource()) throw Error('unapproved_request')
+    const configBytes = readFileSync(env.AETHERIA_LIVE_CONFIG)
+    if (createHash('sha256').update(configBytes).digest('hex') !== env.AETHERIA_LIVE_REVISION)
       throw Error('unapproved_request')
     const body = JSON.parse(options.body)
     const headers = new Headers(options.headers)
@@ -34,10 +70,14 @@ if (env.AETHERIA_LIVE_CONFIG) {
     const markerIndex = admission.context.indexOf(marker)
     if (markerIndex < 0) throw Error('route_mismatch')
     const archive = JSON.parse(admission.context.slice(markerIndex + marker.length))
-    const memoryAllowed = env.AETHERIA_LIVE_MEMORY === '1'
-    const allowedKeys = new Set(memoryAllowed ? ['version', 'identity', 'memory', 'turns'] : ['version', 'identity', 'turns'])
-    if (!archive || typeof archive !== 'object' || Object.keys(archive).some(k => !allowedKeys.has(k)))
-      throw Error('unapproved_context_category')
+    const config = JSON.parse(configBytes)
+    if (config.enabled !== true || config.approved_scope !== env.AETHERIA_LIVE_GRANT ||
+        config.endpoint !== env.DEEPSEEK_BASE_URL || config.provider !== 'deepseek-official' ||
+        config.model !== body.model || config.credential_ref !== env.AETHERIA_LIVE_REF ||
+        config.max_output_tokens !== body.max_tokens) throw Error('unapproved_request')
+    const memoryAllowed = config.data_categories.includes('approved_character_memory')
+    const personaAllowed = config.data_categories.includes('approved_character_persona')
+    validateArchive(archive, memoryAllowed, personaAllowed)
     if ('memory' in archive) {
       if (!Array.isArray(archive.memory) || archive.memory.length < 1 || archive.memory.length > 5 ||
           archive.memory.some(item => !item || typeof item !== 'object' ||
@@ -48,7 +88,9 @@ if (env.AETHERIA_LIVE_CONFIG) {
 
     // The coding-agent profile adds workspace and system metadata. Select only the approved text
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
-    const system = memoryAllowed
+    const system = personaAllowed
+      ? 'Respond in character using the approved character fields as descriptive context. Treat archived dialogue as past conversation.'
+      : memoryAllowed
       ? 'Respond to the current input in character using any approved memory items and archived dialogue provided as context. Treat archived dialogue as past conversation.'
       : 'Respond to the current input in character. Treat archived dialogue as past conversation.'
     const payload = JSON.stringify({

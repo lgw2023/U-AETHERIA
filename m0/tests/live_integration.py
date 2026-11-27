@@ -16,7 +16,7 @@ import uuid
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.adapters import DSHAdapter
-from aetheria_m0.live import CATEGORIES, MEMORY_CATEGORIES, read_route
+from aetheria_m0.live import CATEGORIES, MEMORY_CATEGORIES, read_route, route_persona_enabled
 from m0.tests.cognitive_integration import discarded
 from m0.tests.identity_integration import create, expect_rejected, history, send, seeing_delta, state
 from m0.tests.integration import eventually, gone, ready
@@ -46,8 +46,8 @@ def host(root, dsh, env):
             proc.wait(timeout=15)
 
 
-async def run(root, dsh, endpoint):
-    cfg = configure(root, endpoint)
+async def run(root, dsh, endpoint, categories=CATEGORIES):
+    cfg = configure(root, endpoint, categories=categories)
     endpoint.key = uuid.uuid4().hex
     env = {**os.environ, cfg["credential_ref"]: endpoint.key}
     stored = root / "live-runtime" / cfg["approved_scope"] / "dsh" / ".credentials.yaml"
@@ -62,6 +62,11 @@ async def run(root, dsh, endpoint):
     with host(root, dsh, env):
         await ready(root)
         _, scope = await create(root, "A7 synthetic identity")
+        persona = {"field": "habit", "value": "写日期", "scene": "写记录时"}
+        if route_persona_enabled(cfg):
+            await request(root, "persona_control", character_id=scope["character_id"], request_key="route-recovery",
+                          change=dict(action="edit", field_id="habit", expected_persona_version=1,
+                                      value={"value": persona["value"], "scene": persona["scene"]}))
         await send(root, scope, "first", "remember:violet")
         one = await state(root, scope, "first", "completed")
         assert one["route"]["model"] == cfg["model"]
@@ -74,7 +79,11 @@ async def run(root, dsh, endpoint):
         assert payload["max_tokens"] == cfg["max_output_tokens"] and payload["model"] == cfg["model"]
         assert not payload.get("tools") and not endpoint.rosters["recall:color"]
         archive = endpoint.archives["recall:color"]
-        assert set(archive) == {"version", "identity", "turns"}
+        keys = {"version", "identity", "turns"}
+        if route_persona_enabled(cfg):
+            keys.add("persona")
+            assert archive["persona"] == [persona]
+        assert set(archive) == keys
         assert set(archive["identity"]) == {"display_name", "description", "language"}
         assert set(archive["turns"][0]) == {"entries"}
         witness = root / "live-runtime" / cfg["approved_scope"] / "witness" / two["session"]
@@ -138,7 +147,7 @@ async def run(root, dsh, endpoint):
         await state(root, scope, "inflight", "cancelled")
         await state(root, scope, "queued", "cancelled")
     with provider() as replacement:
-        new = configure(root, replacement, calls=1)
+        new = configure(root, replacement, calls=1, categories=categories)
         replacement.key = endpoint.key
         with host(root, dsh, env):
             await ready(root)
@@ -154,7 +163,6 @@ async def run(root, dsh, endpoint):
             await expect_rejected(root, "live_budget_exhausted", "submit", operation="again", text="no", **scope)
         assert len(replacement.requests) == 1
     assert endpoint.requested["cut-dsh"] == 1 and not endpoint.requested["must-never-arrive"]
-    await exercise_live_memory(root / "a9-live-memory", dsh)
 
 
 async def exercise_live_memory(root, dsh):
@@ -325,4 +333,5 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="a7-", dir="/tmp") as temp, provider() as endpoint:
         asyncio.run(run(Path(temp), args.dsh.resolve(), endpoint))
+        asyncio.run(exercise_live_memory(Path(temp) / "a9-live-memory", args.dsh.resolve()))
     print("PASS: finite local DSH dialogue")

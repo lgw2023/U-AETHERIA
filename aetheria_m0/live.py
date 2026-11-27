@@ -1,9 +1,11 @@
 """Local, recipient-bound authorization for the pinned DSH Messages route."""
 from dataclasses import dataclass
+from contextlib import closing
 from hashlib import sha256
 import json
 import os
 import re
+import sqlite3
 from urllib.parse import urlsplit
 
 from .wire import ProtocolError
@@ -12,12 +14,20 @@ BASE_CATEGORIES = ["current_input", "character_identity", "recent_conversation_t
 CATEGORIES = BASE_CATEGORIES
 MEMORY_CATEGORY = "approved_character_memory"
 MEMORY_CATEGORIES = [*BASE_CATEGORIES, MEMORY_CATEGORY]
+PERSONA_CATEGORY = "approved_character_persona"
+PERSONA_CATEGORIES = [*BASE_CATEGORIES, PERSONA_CATEGORY]
+COMBINED_CATEGORIES = [*MEMORY_CATEGORIES, PERSONA_CATEGORY]
+VALID_CATEGORIES = (BASE_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, COMBINED_CATEGORIES)
 FIELDS = {"version", "service", "endpoint", "provider", "model", "credential_ref",
           "data_categories", "max_calls", "max_output_tokens", "enabled", "approved_scope"}
 
 
 def route_memory_enabled(route):
-    return bool(isinstance(route, dict) and route.get("data_categories") == MEMORY_CATEGORIES)
+    return bool(isinstance(route, dict) and route.get("data_categories") in (MEMORY_CATEGORIES, COMBINED_CATEGORIES))
+
+
+def route_persona_enabled(route):
+    return isinstance(route, dict) and route.get("data_categories") in (PERSONA_CATEGORIES, COMBINED_CATEGORIES)
 
 
 @dataclass(frozen=True)
@@ -34,6 +44,32 @@ class LiveRoute:
     @property
     def memory_enabled(self):
         return route_memory_enabled(self.public)
+
+    @property
+    def persona_enabled(self):
+        return route_persona_enabled(self.public)
+
+    def remaining(self, db):
+        if not self.grant:
+            return 0
+        used = db.execute("SELECT count(*) FROM live_admissions WHERE grant_id=?", (self.grant,)).fetchone()[0]
+        return max(0, self.public["max_calls"] - used)
+
+    def offline_remaining(self, directory):
+        database = directory / "core.sqlite"
+        if not database.exists():
+            return self.public.get("max_calls", 0)
+        try:
+            with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as db:
+                return self.remaining(db)
+        except sqlite3.Error:
+            return None
+
+    def categories_status(self, available, remaining):
+        available = available and remaining is not None and remaining > 0
+        return {"remaining_calls": remaining, "memory_enabled": self.memory_enabled, "persona_enabled": self.persona_enabled,
+                "memory_available": available and self.memory_enabled,
+                "persona_available": available and self.persona_enabled}
 
     def snapshot(self):
         return {**self.public, "grant": self.grant}
@@ -66,7 +102,7 @@ def read_route(directory):
                 or not re.fullmatch(r"[\w .-]{1,60}", data["service"])
                 or not re.fullmatch(r"[\w.-]{1,100}", data["model"], re.ASCII)
                 or not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", data["credential_ref"])
-                or data["data_categories"] not in (BASE_CATEGORIES, MEMORY_CATEGORIES) or type(data["enabled"]) is not bool
+                or data["data_categories"] not in VALID_CATEGORIES or type(data["enabled"]) is not bool
                 or not isinstance(data["approved_scope"], str)
                 or type(data["max_calls"]) is not int or not 1 <= data["max_calls"] <= 64
                 or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= 2048):

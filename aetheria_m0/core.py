@@ -12,7 +12,7 @@ import uuid
 
 from .perception import command as perception_command
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
-from .live import read_route, route_memory_enabled
+from .live import read_route, route_memory_enabled, route_persona_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
@@ -74,8 +74,8 @@ class Core:
             self.recipient = ProviderRecipient("mock", "", 0, "mock")
 
     @property
-    def live_memory(self):
-        return bool(self.live and self.live.enabled and self.live.memory_enabled)
+    def live_cognition(self):
+        return bool(self.live and self.live.enabled and (self.live.memory_enabled or self.live.persona_enabled))
 
     @property
     def effective_recipient(self):
@@ -117,7 +117,7 @@ class Core:
                         snapshot = self.store.cognitive.build(CognitiveContextRequest(scope, pending[2], self.recipient))
                         history, metadata = snapshot.document, snapshot.metadata
                         self.context_operation = pending[1]
-                    elif self.live_memory and pending and scope != LEGACY:
+                    elif self.live_cognition and pending and scope != LEGACY:
                         snapshot = self.store.cognitive.build_live_memory(
                             LiveMemoryContextRequest(scope, pending[2], self.recipient, self.live.snapshot()),
                         )
@@ -281,7 +281,7 @@ class Core:
             return False
         if scope == LEGACY:
             return True
-        if self.preview or self.live_memory:
+        if self.preview or self.live_cognition:
             return (self.context_operation == operation and "cognitive_manifest" in self.context
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
         current = self.store.conversations.identity_projection(scope)
@@ -487,7 +487,8 @@ class Core:
         else:
             scope = self.request_scope(request)
             if method == "conversation_status":
-                return {**conversations.status(scope), "context_mode": self.context_mode, "route": self.route_status}
+                return {**conversations.status(scope), "context_mode": self.context_mode, "route": self.route_status,
+                        "basis_revision": self.basis_revision(scope, self.effective_recipient)}
             if method == "conversation_history":
                 return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
             state = "archived" if method == "conversation_archive" else "active"
@@ -495,10 +496,15 @@ class Core:
         self.wake.set()
         return result
 
+    def basis_revision(self, scope, recipient):
+        return [self.generation, self.store.memory_projection.revision(scope[:2]),
+                self.store.identity.get(scope.character_id)["permission_version"], recipient.grant]
+
     @property
     def route_status(self):
         if self.live:
-            return {**self.live.snapshot(), "memory_enabled": self.live.memory_enabled,
+            available = self.runtime_state == "ready" and self.effective_recipient == self.recipient and self.live.enabled
+            return {**self.live.snapshot(), **self.live.categories_status(available, self.live.remaining(self.store.db)),
                     "status": self.connection, "runtime": self.runtime_state}
         return {"mode": "synthetic", "service": "loopback" if self.config.adapter == "dsh" else "mock",
                 "model": DSH_MODEL if self.config.adapter == "dsh" else "mock", "status": self.runtime_state}
@@ -506,6 +512,8 @@ class Core:
     @property
     def context_mode(self):
         if self.live:
+            if self.live.persona_enabled:
+                return "live_persona"
             return "live_memory" if self.live.memory_enabled else "live"
         return "cognitive_preview" if self.preview else "ordinary"
 
@@ -581,15 +589,22 @@ class Core:
                     or request.get("turn_id") != row["turn_id"]):
                 raise Rejected("not_found")
             return await self.stream_prefix(scope, row)
-        if method == "turn_memory_context":
+        if method in ("turn_memory_context", "turn_persona_context"):
             if (scope == LEGACY or request.get("owner_id", scope.owner_id) != scope.owner_id
                     or request.get("turn_id") != row["turn_id"]):
                 raise Rejected("not_found")
             if not self.store.conversations.active(scope):
                 raise Rejected("archived")
+            if method == "turn_persona_context":
+                recipient = self.effective_recipient
+                evidence = self.store.cognitive.turn_persona(scope, op, recipient)
+                route = row.get("route") or {}
+                return {**evidence, "route": route, "persona_enabled": route_persona_enabled(route),
+                        "basis_revision": self.basis_revision(scope, recipient), "operation": op,
+                        "turn_id": row["turn_id"], "turn_state": row["turn_state"]}
             evidence = self.store.cognitive.turn_memory(scope, op, self.effective_recipient)
             if (route := row.get("route")):
-                mem_on = evidence["turn_mode"] == "live_memory" or route_memory_enabled(route)
+                mem_on = route_memory_enabled(route)
                 evidence.update(turn_mode="live_memory" if mem_on else route["mode"], route=route, memory_enabled=mem_on)
             return {**evidence, "context_mode": self.context_mode, "operation": op,
                     "turn_id": row["turn_id"], "turn_state": row["turn_state"]}

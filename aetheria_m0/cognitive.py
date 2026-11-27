@@ -8,13 +8,15 @@ from urllib.parse import urlsplit
 from . import history
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
-from .live import route_memory_enabled
+from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
 from .memory import VISIBILITY
 
 VERSION = 1
 PREVIEW_STRATEGY = "cognitive_preview_v1"
 LIVE_MEMORY_STRATEGY = "live_memory_v1"
 BLOCKS = ("identity_profile", "conversation", "memory", "persona", "relationship", "emotion")
+LIVE_PERSONA_STRATEGY = "live_persona_v1"
+LIVE_STRATEGIES = (LIVE_MEMORY_STRATEGY, LIVE_PERSONA_STRATEGY)
 LIVE_MEMORY_BLOCKS = ("identity_profile", "memory", "conversation")
 TERM_PATTERN = re.compile(r"[a-z][a-z0-9-]{1,23}|[\u3400-\u9fff]+")
 COMMON_TERMS = frozenset("我们 你们 他们 今天 现在 什么 怎么 如何 可以 一起 一下 这个 那个 有关 关于 我想 想问 的吗 了吗 喜欢".split())
@@ -368,7 +370,7 @@ class CognitiveContextOrchestrator:
         return CognitiveContextSnapshot(document, manifest, metadata)
 
     def live_permission(self, scope, recipient, route):
-        if (not recipient.allowed(live_memory=True) or not route_memory_enabled(route)
+        if (not recipient.allowed(live_memory=True) or not (route_memory_enabled(route) or route_persona_enabled(route))
                 or any(route.get(k) != getattr(recipient, k) for k in ("provider", "model", "mode", "endpoint", "grant"))):
             raise Rejected("provider_recipient_unapproved")
         identity = self.store.conversations.identity_projection(scope)
@@ -383,7 +385,8 @@ class CognitiveContextOrchestrator:
             "scope_id": scope.conversation_id, "subject_actor_id": owner["actor_id"],
             "permission_version": identity["permission_version"], "provider_recipient": asdict(recipient),
             "route_grant": recipient.grant,
-            "authorized_purposes": ["conversation", "approved_character_memory"],
+            "authorized_purposes": ["conversation", *(c for c in route["data_categories"]
+                                                     if c in (MEMORY_CATEGORY, PERSONA_CATEGORY))],
             "tool_authorization": "none",
             "consent": "explicit_route_grant", "policy_version": 1,
         }
@@ -441,22 +444,36 @@ class CognitiveContextOrchestrator:
         return block("memory", units, reason="no_reliable_query" if not terms else "no_relevant_approved_item")
 
     def build_live_memory(self, request: LiveMemoryContextRequest):
-        """Compose a minimal live context using only identity, approved Memory, and same-grant completed Q&A."""
+        """Compose the independently authorized live blocks and same-grant conversation."""
         timestamp = self.clock()
         scope, budget = request.scope, request.budget
         identity, policy = self.live_permission(scope, request.recipient, request.route)
         conversation, cutoff, skipped, reply_stripped = self.live_conversation_block(
             scope, request.recipient, request.route, budget.max_turns,
         )
+        persona_on = route_persona_enabled(request.route)
+        strategy = LIVE_PERSONA_STRATEGY if persona_on else LIVE_MEMORY_STRATEGY
         optional = {
-            item.name: item for item in (
-                block("identity_profile", (ContextUnit(identity["description"], {"version": identity["profile_version"]}),)
-                      if identity["description"] else ()),
-                self.live_memory_block(request, policy, timestamp),
-                conversation,
-            )
+            "identity_profile": block("identity_profile", (
+                ContextUnit(identity["description"], {"version": identity["profile_version"]}),
+            ) if identity["description"] else ()),
+            "conversation": conversation,
         }
-        selected = {name: [] for name in LIVE_MEMORY_BLOCKS}
+        if route_memory_enabled(request.route):
+            optional["memory"] = self.live_memory_block(request, policy, timestamp)
+        order = budget.order
+        persona_version = None
+        if persona_on:
+            persona_version = self.store.persona.current(scope[:2])
+            excluded_fields = {}
+            fields = self.store.persona.live_fields(scope, policy["permission_version"], persona_version,
+                                                   excluded=excluded_fields)
+            optional["persona"] = block("persona", (
+                ContextUnit(payload, {**ref, "content_sha256": sha256(history.encode(payload)).hexdigest()})
+                for payload, ref in fields.values()
+            ), reason="no_eligible_field")
+            order = tuple(name for name in ("identity_profile", "persona", "memory", "conversation") if name in optional)
+        selected = {name: [] for name in order}
         base_identity = {"display_name": identity["display_name"], "description": "", "language": identity["language"]}
 
         def render():
@@ -468,8 +485,9 @@ class CognitiveContextOrchestrator:
                 "identity": ident,
                 "turns": [unit.value for unit in reversed(selected["conversation"])],
             }
-            if selected["memory"]:
-                doc["memory"] = [unit.value for unit in selected["memory"]]
+            for name in ("persona", "memory"):
+                if selected.get(name):
+                    doc[name] = [unit.value for unit in selected[name]]
             return doc
 
         def size(document):
@@ -489,7 +507,7 @@ class CognitiveContextOrchestrator:
         diagnostics["policy"] = {"estimated_size": 0, "included": 1, "trimmed": 0,
                                  "included_reason": "local_gate", "excluded_reasons": {}}
         omitted = []
-        for name in budget.order:
+        for name in order:
             section = optional[name]
             initial = size(document)
             budget_trimmed = 0
@@ -521,7 +539,7 @@ class CognitiveContextOrchestrator:
                 ordered = list(reversed(selected[name])) if name == "conversation" else list(selected[name])
                 included[name] = (
                     [{"slot": idx, **unit.reference} for idx, unit in enumerate(ordered)]
-                    if name in ("memory", "conversation") else [unit.reference for unit in ordered]
+                    if name in ("persona", "memory", "conversation") else [unit.reference for unit in ordered]
                 )
             else:
                 omitted.append(name)
@@ -535,8 +553,12 @@ class CognitiveContextOrchestrator:
                    if ref.get("valid_until") is not None]
         budget_record = asdict(budget) | {"estimator": history.ESTIMATOR_VERSION, "tokenizer": None,
                                          "frame_reserve": history.FRAME_OVERHEAD}
-        semantic = {"strategy": LIVE_MEMORY_STRATEGY, "document": document, "references": included,
+        if persona_on:
+            budget_record.update(name="a12-live-persona-baseline", order=order)
+        semantic = {"strategy": strategy, "document": document, "references": included,
                     "policy": policy, "budget": budget_record, "orchestrator": VERSION}
+        if persona_on:
+            semantic["persona_version"] = persona_version
         context_hash = sha256(history.encode(semantic)).hexdigest()
         outbound_mapping = {
             "identity": "identity.{display_name,description,language}",
@@ -551,9 +573,14 @@ class CognitiveContextOrchestrator:
                 for ref in included.get("conversation", ())
             ],
         }
+        if persona_on:
+            outbound_mapping["persona"] = [
+                {"outbound_path": f"persona[{ref['slot']}]", "field_id": ref["field_id"],
+                 "content_sha256": ref["content_sha256"]} for ref in included.get("persona", ())
+            ]
         manifest = {
             **policy,
-            "composition_strategy": LIVE_MEMORY_STRATEGY,
+            "composition_strategy": strategy,
             "context_id": context_hash, "context_hash": context_hash, "orchestrator_version": VERSION,
             "generated_at": timestamp, "expires_at": min(expires, default=None),
             "identity_version": identity["profile_version"], "conversation_version": identity["conversation_version"],
@@ -567,6 +594,11 @@ class CognitiveContextOrchestrator:
             "history_as_of_seq": cutoff, "query_version": getattr(self.query, "version", "custom"),
             "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
         }
+        if persona_on:
+            manifest["persona_version"] = persona_version
+            manifest["excluded_persona_fields"] = excluded_fields
+            manifest["trimmed_persona_fields"] = [unit.reference["field_id"] for unit in optional["persona"].units
+                                                 if unit not in selected["persona"]]
         scope_meta = {key: val for key, val in identity.items() if key not in {"display_name", "description", "language"}}
         metadata = {"hash": context_hash, "cognitive_manifest": manifest, "scope": scope_meta,
                     "token_budget": budget.maximum, "estimated_tokens": size(document),
@@ -586,7 +618,7 @@ class CognitiveContextOrchestrator:
             return {"bound": True, "turn_mode": "ordinary", "items": []}
 
         strategy = manifest.get("composition_strategy", PREVIEW_STRATEGY)
-        live_mode = strategy == LIVE_MEMORY_STRATEGY
+        live_mode = strategy in LIVE_STRATEGIES
         checked = self.check(scope, manifest, recipient, include_history=False)
         blocked = any(i.block in ("policy", "identity", "conversation") and i.hard for i in checked.issues)
         allowed_purposes = manifest.get("authorized_purposes", ())
@@ -624,14 +656,50 @@ class CognitiveContextOrchestrator:
         return {"bound": True, "turn_mode": "live_memory" if live_mode else "cognitive_preview", "items": items,
                 "excluded_reasons": manifest["excluded_reasons"].get("memory", {})}
 
+    def turn_persona(self, scope, operation, recipient):
+        snapshot = self.store.context_for_turn(operation)
+        if snapshot and snapshot[0] != scope:
+            raise Rejected("not_found")
+        manifest = snapshot[1].get("cognitive_manifest", {}) if snapshot else {}
+        result = {"bound": bool(snapshot), "items": []}
+        if manifest.get("composition_strategy") != LIVE_PERSONA_STRATEGY:
+            return result
+        issues = self.check(scope, manifest, recipient, include_history=False).issues
+        blocked = any(i.hard and i.block in ("policy", "identity", "conversation") for i in issues)
+        version = manifest["persona_version"]
+        result.update(version=version, excluded=manifest["excluded_reasons"].get("persona", {}),
+                      trimmed=manifest["trimmed_persona_fields"], ineligible=manifest.get("excluded_persona_fields", {}))
+        expires = []
+        refs = manifest["included_refs"].get("persona", ())
+        fields = {} if blocked else self.store.persona.live_fields(
+            scope, manifest["permission_version"], version, fields={r["field_id"] for r in refs})
+        for ref in refs:
+            field = ref["field_id"]
+            item = {"field": field, "status": "unavailable" if blocked else "invalid"}
+            if field in fields and not any(i.block == "persona" and i.source == ref for i in issues):
+                item.update(fields[field][0], origin=ref["origin"], status="current")
+                if ref["evidence"]:
+                    item["sources"] = [dict(row) for row in self.store.db.execute("""
+                        SELECT c.rowid AS conversation,x.history_seq AS message
+                        FROM experience_sources x JOIN conversations c ON c.id=x.conversation_id
+                        WHERE (x.owner_id,x.character_id)=(?,?)
+                          AND x.source_event_id IN (SELECT value FROM json_each(?))
+                        ORDER BY c.rowid,x.history_seq
+                    """, (*scope[:2], history.encode([r["source_event_id"] for r in ref["evidence"]]).decode()))]
+                if ref["valid_until"] is not None:
+                    expires.append(ref["valid_until"])
+            result["items"].append(item)
+        result["expires_at"] = min(expires, default=None)
+        return result
+
     def check(self, scope, manifest, recipient=None, *, dispatch=False, include_history=True):
         """Return typed causes. A refresh affects dispatch, while revocation affects output."""
         if manifest.get("orchestrator_version") != VERSION:
             return ContextInvalidationResult((ContextIssue("policy", "orchestrator_version_unsupported", {}),))
         strategy = manifest.get("composition_strategy", PREVIEW_STRATEGY)
-        if strategy not in (PREVIEW_STRATEGY, LIVE_MEMORY_STRATEGY):
+        if strategy not in (PREVIEW_STRATEGY, *LIVE_STRATEGIES):
             return ContextInvalidationResult((ContextIssue("policy", "composition_strategy_unsupported", {}),))
-        live_mode = strategy == LIVE_MEMORY_STRATEGY
+        live_mode = strategy in LIVE_STRATEGIES
         binding = {key: value for key, value in zip(Scope._fields, scope)}
         if (any(manifest.get(key) != value for key, value in binding.items())
                 or manifest["scope_id"] != scope.conversation_id):
@@ -656,6 +724,11 @@ class CognitiveContextOrchestrator:
         if live_mode and (not saved_recipient.get("grant") or manifest.get("route_grant") != saved_recipient.get("grant")
                           or not saved_recipient.get("endpoint")):
             issues.append(ContextIssue("policy", "provider_recipient_unapproved", saved_recipient))
+        if strategy == LIVE_PERSONA_STRATEGY:
+            purposes = manifest.get("authorized_purposes", ())
+            if (PERSONA_CATEGORY not in purposes or
+                    (manifest["included_refs"].get("memory") and MEMORY_CATEGORY not in purposes)):
+                issues.append(ContextIssue("policy", "category_unapproved", {}))
         if recipient is not None and asdict(recipient) != saved_recipient:
             issues.append(ContextIssue("policy", "provider_recipient_changed", saved_recipient))
         if issues:
@@ -663,9 +736,20 @@ class CognitiveContextOrchestrator:
 
         selected, now = manifest["included_refs"], self.clock()
         for ref in selected.get("memory", ()):
+            if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
+                issues.append(ContextIssue("memory", "memory_subject_changed", ref))
+                continue
             issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in
                           self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
                                                                     ref["memory_id"], ref["version"], now))
+        if strategy == LIVE_PERSONA_STRATEGY:
+            fields = self.store.persona.live_fields(scope, revision, manifest["persona_version"],
+                                                   fields={ref["field_id"] for ref in selected.get("persona", ())})
+            for ref in selected.get("persona", ()):
+                current = fields.get(ref["field_id"])
+                if (not current or any(ref.get(k) != v for k, v in current[1].items())
+                        or sha256(history.encode(current[0])).hexdigest() != ref["content_sha256"]):
+                    issues.append(ContextIssue("persona", "persona_evidence_invalidated", ref))
         if not live_mode:
             fields = selected.get("persona", ())
             if fields:
@@ -692,7 +776,16 @@ class CognitiveContextOrchestrator:
                     issues.append(ContextIssue("emotion", "emotion_expired", ref, hard=False))
 
         if include_history:
-            for ref in selected.get("conversation", ()):
+            # An included reply can itself quote older replies. Walk the A12 dependency graph once
+            # per turn/role, including chains older than the current sixteen projected exchanges.
+            pending = list(selected.get("conversation", ()))
+            seen = set()
+            while pending:
+                ref = pending.pop()
+                key = (ref["turn_id"], ref["assistant_included"])
+                if key in seen:
+                    continue
+                seen.add(key)
                 row = self.store.db.execute("""
                     SELECT operation FROM conversation_turns
                     WHERE (owner_id,character_id,conversation_id,id)=(?,?,?,?)
@@ -718,15 +811,19 @@ class CognitiveContextOrchestrator:
                                 if original else history.snapshot_live(self.store, *prior, recipient=recipient))
                         if not live:
                             issues.append(ContextIssue("conversation", "conversation_reply_invalidated", ref))
+                        elif strategy == LIVE_PERSONA_STRATEGY and original:
+                            pending.extend(original["included_refs"].get("conversation", ()))
 
         if dispatch:
-            if self.store.memory_projection.revision(scope[:2]) != manifest["memory_review_revision"]:
+            queries_memory = strategy != LIVE_PERSONA_STRATEGY or MEMORY_CATEGORY in manifest["authorized_purposes"]
+            if queries_memory and self.store.memory_projection.revision(scope[:2]) != manifest["memory_review_revision"]:
                 issues.append(ContextIssue("memory", "memory_review_revision_changed", {}, hard=False))
             if identity["profile_version"] != manifest["identity_version"]:
                 issues.append(ContextIssue("identity", "identity_version_changed", binding, hard=False))
-            if not live_mode:
+            if strategy != LIVE_MEMORY_STRATEGY:
                 if self.store.persona.current(scope[:2]) != manifest["persona_version"]:
                     issues.append(ContextIssue("persona", "persona_version_changed", {"version": manifest["persona_version"]}, hard=False))
+            if not live_mode:
                 relationship = self.store.relationship.project(scope.character_id, manifest["subject_actor_id"])
                 if relationship["version"] != manifest["relationship_version"]:
                     issues.append(ContextIssue("relationship", "relationship_version_changed",

@@ -67,7 +67,7 @@ async def cold_forget(root, endpoint, config, scope, forget, *, expected_reply="
         await eventually(stopped, lambda row: row.startswith(b"T"), "Core did not stop after forgetting")
         hold.set()
         runtime = SimpleNamespace(node=config.node.resolve(), dsh=config.dsh.resolve(), state=root,
-                                  fixture_faults=False, provider_port=endpoint.server_port)
+                                  fixture_faults=False, provider_port=endpoint.server_port, live=getattr(config, "live", None))
         target = [{"messageId":old["message"], "turn":old["turn"], "terminal":True}]
         async with DSHAdapter.open(runtime, "m0-"+uuid4().hex) as witness:
             async def read_native():

@@ -51,6 +51,11 @@ def experience_refs(store, row, *, include_reply=True):
 def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
     if manifest := metadata.get("cognitive_manifest"):
         return store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch)
+    route = metadata.get("route") or {}
+    if recipient is not None and route.get("grant") and any(
+        route.get(k) != getattr(recipient, k) for k in ("mode", "endpoint", "provider", "model", "grant")
+    ):
+        return False
     return (store.persona.matches_snapshot(scope, metadata)
             and store.social_projection.live(scope, metadata, dispatch=dispatch))
 

@@ -27,13 +27,16 @@ static NSString *failure(NSString *code) {
     NSButton *_openPersona;
     NSString *_ownerID, *_refreshCandidate;
     NSButton *_newCharacter, *_editProfile;
-    NSButton *_memoryButton, *_basisButton;
+    NSButton *_memoryButton, *_basisButton, *_personaBasisButton;
+    NSArray *_basisEligibility;
+    NSNumber *_basisExpires;
+    BOOL _personaBasis;
     NSPopUpButton *_turns;
     NSTextField *_mode;
     NSPopover *_basis;
     NSTextView *_basisText;
     NSNumber *_bindingGeneration;
-    NSUInteger _basisRevision;
+    NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
     NSTextField *_heading, *_status, *_notice;
@@ -105,6 +108,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)clearBasis {
+    _basisExpires = nil;
     ++_basisRevision;
     [_basis close];
     _basisText.string = @"";
@@ -115,6 +119,7 @@ static NSString *failure(NSString *code) {
 - (void)setMode:(NSString *)mode {
     _mode.toolTip = nil;
     _mode.stringValue = [mode isEqual:@"cognitive_preview"] ? @"当前连接 · 本机认知预览" :
+        [mode isEqual:@"live_persona"] ? @"当前连接 · 角色人格路由" :
         [mode isEqual:@"live_memory"] ? @"当前连接 · 角色记忆路由" :
         [mode isEqual:@"live"] ? @"当前连接 · 文字路由" :
         [mode isEqual:@"ordinary"] ? @"当前连接 · 普通模式" : @"当前连接 · 模式待确认";
@@ -129,32 +134,34 @@ static NSString *failure(NSString *code) {
             [route[@"status"] isEqual:@"ready"] ? @"可用" : @"正在连接或不可用"];
         return;
     }
+    BOOL personaConfigured = [route[@"persona_enabled"] boolValue];
     NSDictionary *states = @{@"disabled":@"已配置，未启用", @"unconfigured":@"未配置",
         @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
         @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
         @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合",
-        @"context_invalidated":@"记忆已变更，原回复已撤回",
+        @"context_invalidated":personaConfigured ? @"上下文依据已变更，原回复已撤回" : @"记忆已变更，原回复已撤回",
         @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
         @"rate_limit":@"服务限流", @"timeout":@"超时", @"disconnected":@"连接中断",
         @"route_disabled_or_changed":@"路由已停用或更改", @"user":@"已取消"};
     NSString *status = route[@"status"];
     NSArray *categories = [route[@"data_categories"] isKindOfClass:NSArray.class] ? route[@"data_categories"] : @[];
     BOOL memoryConfigured = [route[@"memory_enabled"] boolValue] || [categories containsObject:@"approved_character_memory"];
-    BOOL inactive = [status isEqual:@"disabled"] || [status isEqual:@"approval_required"] ||
-        [status isEqual:@"unconfigured"] || [status isEqual:@"invalid_configuration"] ||
-        [status isEqual:@"credential_missing"] || [status isEqual:@"credential_source_mismatch"] ||
-        [status isEqual:@"route_disabled_or_changed"];
+    NSString *personaStatus = !personaConfigured ? @"角色人格未启用" :
+        ([route[@"persona_available"] boolValue] ? @"角色人格已启用" : @"角色人格待启用");
     NSString *memoryStatus = !memoryConfigured ? @"角色记忆未启用" :
-        (inactive ? @"角色记忆待启用" : @"角色记忆已启用");
-    _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ · %@ / %@ · %@ · %@",
+        ([route[@"memory_available"] boolValue] ? @"角色记忆已启用" : @"角色记忆待启用");
+    _mode.stringValue = [NSString stringWithFormat:@"%@ · %@ · %@ / %@ · %@ · %@ · %@",
         _mode.stringValue,
         [route[@"mode"] isEqual:@"local_fixture"] ? @"本机合成服务" : @"真实文字",
         route[@"service"] ?: @"待选服务", route[@"model"] ?: @"待选模型",
-        memoryStatus, states[status] ?: @"连接失败或结果未知"];
+        memoryStatus, personaStatus, states[status] ?: @"连接失败或结果未知"];
+    if (route[@"remaining_calls"] && [route[@"remaining_calls"] integerValue] == 0 && route[@"model"])
+        _mode.stringValue = [_mode.stringValue stringByAppendingString:@" · 本次额度已用完"];
     NSString *disclosure = memoryConfigured
         ? @"发送当前输入、角色名称/描述/语言、本会话同授权近期问答及最多五条相关已审核角色记忆；接受记忆为本机审核，外发由当前路由显式授权控制。将本机配置 enabled 改为 false 可停用。"
         : @"发送当前输入、角色名称/描述/语言及本会话近期问答；本机已接受记忆不会外发。将本机配置 enabled 改为 false 可停用。";
+    if (personaConfigured) disclosure = [disclosure stringByAppendingString:@" 人格范围包含最多八个有效字段的值和场景。"];
     _mode.toolTip = [NSString stringWithFormat:@"%@ · %@", route[@"endpoint"] ?: @"", disclosure];
     if ([status isEqual:@"disabled"] || [status isEqual:@"approval_required"])
         _mode.stringValue = [_mode.stringValue stringByAppendingFormat:@"\n%@", disclosure];
@@ -163,10 +170,11 @@ static NSString *failure(NSString *code) {
 - (void)showBasis:(id)sender {
     NSDictionary *turn = _turns.selectedItem.representedObject;
     if (!turn || !_online || !_bindingGeneration) return;
+    BOOL closing = _basis.shown && _personaBasis && sender == _personaBasisButton;
     [self clearBasis];
+    if (closing) return;
     if (!_basis) {
         _basis = [NSPopover new];
-        _basis.behavior = NSPopoverBehaviorTransient;
         NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,0,380,190)];
         scroll.hasVerticalScroller = YES;
         _basisText = [[NSTextView alloc] initWithFrame:scroll.bounds];
@@ -181,19 +189,60 @@ static NSString *failure(NSString *code) {
         _basis.contentSize = scroll.frame.size;
     }
     _basisText.string = @"正在核对本回合的上下文…";
-    [_basis showRelativeToRect:_basisButton.bounds ofView:_basisButton preferredEdge:NSRectEdgeMaxY];
+    _personaBasis = sender == _personaBasisButton;
+    _basis.behavior = _personaBasis ? NSPopoverBehaviorApplicationDefined : NSPopoverBehaviorTransient;
+    NSButton *anchor = _personaBasis ? _personaBasisButton : _basisButton;
+    NSString *method = _personaBasis ? @"turn_persona_context" : @"turn_memory_context";
+    [_basis showRelativeToRect:anchor.bounds ofView:anchor preferredEdge:NSRectEdgeMaxY];
     NSUInteger revision = _basisRevision;
     NSMutableDictionary *body = [_scope mutableCopy];
     [body addEntriesFromDictionary:turn];
     body[@"binding_generation"] = _bindingGeneration;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0), ^{
-        NSDictionary *reply = post(@"turn_memory_context", body);
+        NSDictionary *reply = post(method, body);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (revision != self->_basisRevision || !self->_basis.shown || !self->_window.visible ||
-                ![turn isEqual:self->_turns.selectedItem.representedObject]) return;
-            self->_basisText.string = [self basisDescription:reply];
+                ![turn isEqual:self->_turns.selectedItem.representedObject]) {
+#ifdef PET_INSTRUMENTATION
+                if ([method isEqual:@"turn_persona_context"])
+                    evidence(@{@"kind":@"persona_basis_retired", @"received":@(reply[@"items"] != nil)});
+#endif
+                return;
+            }
+            if (self->_personaBasis && !reply[@"error"]) {
+                if (![self->_basisEligibility isEqual:reply[@"basis_revision"]]) { [self clearBasis]; return; }
+                self->_basisExpires = [reply[@"expires_at"] isKindOfClass:NSNumber.class] ? reply[@"expires_at"] : nil;
+                self->_basisText.string = [self personaBasisDescription:reply];
+            } else self->_basisText.string = [self basisDescription:reply];
         });
     });
+}
+
+- (NSString *)personaBasisDescription:(NSDictionary *)reply {
+    NSDictionary *route = reply[@"route"];
+    NSMutableArray *lines = [NSMutableArray array];
+    if (route[@"model"]) [lines addObject:[NSString stringWithFormat:@"本回合接收方 %@ · %@\n%@",
+        route[@"service"], route[@"model"], route[@"endpoint"]]];
+    if (![reply[@"persona_enabled"] boolValue]) [lines addObject:@"本回合未启用角色人格"];
+    else if (!reply[@"version"]) [lines addObject:@"本回合已启用角色人格，尚无已绑定的上下文"];
+    else {
+        [lines addObject:[NSString stringWithFormat:@"当时人格 v%@", reply[@"version"]]];
+        if (![reply[@"items"] count]) [lines addObject:@"本回合未纳入人格字段"];
+        for (NSDictionary *item in reply[@"items"]) {
+            if ([item[@"status"] isEqual:@"current"])
+                [lines addObject:[NSString stringWithFormat:@"%@ · %@ · 当前有效\n%@（%@）", item[@"field"],
+                    [item[@"origin"] isEqual:@"manual"] ? @"手动" : @"人工接受成长", item[@"value"], item[@"scene"]]];
+            else [lines addObject:[NSString stringWithFormat:@"%@ · %@", item[@"field"],
+                [item[@"status"] isEqual:@"invalid"] ? @"来源已失效" : @"当前无权查看"]];
+            for (NSDictionary *source in item[@"sources"])
+                [lines addObject:[NSString stringWithFormat:@"来源 · 会话 %@，消息 #%@", source[@"conversation"], source[@"message"]]];
+        }
+        for (NSString *field in [reply[@"ineligible"] allKeys])
+            [lines addObject:[NSString stringWithFormat:@"%@ · 当时未纳入（来源未获准或已失效）", field]];
+        if ([reply[@"trimmed"] count]) [lines addObject:[NSString stringWithFormat:@"字节预算裁剪 · %@",
+            [reply[@"trimmed"] componentsJoinedByString:@"、"]]];
+    }
+    return [lines componentsJoinedByString:@"\n"];
 }
 
 - (NSString *)basisDescription:(NSDictionary *)r {
@@ -276,7 +325,8 @@ static NSString *failure(NSString *code) {
     _turns.action = @selector(turnChanged:);
     [_turns setAccessibilityLabel:@"选择要核对的回合"];
     _basisButton = [self button:@"查看回合记忆依据" action:@selector(showBasis:)];
-    NSStackView *basisRow = [NSStackView stackViewWithViews:@[_turns,_basisButton]];
+    _personaBasisButton = [self button:@"查看回合人格依据" action:@selector(showBasis:)];
+    NSStackView *basisRow = [NSStackView stackViewWithViews:@[_turns,_basisButton,_personaBasisButton]];
     NSScrollView *history = [self editor:NO], *input = [self editor:YES];
     NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,choices,profiles,_mode,_status,history,basisRow,input,buttons,_notice]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -317,7 +367,19 @@ static NSString *failure(NSString *code) {
     [self controls];
     [self refresh];
 }
-- (void)memoryChanged:(NSString *)character { [_persona memoryChanged:character]; }
+- (void)memoryChanged:(NSString *)character {
+    if ([_scope[@"character_id"] isEqual:character]) {
+        ++_sourceRevision;
+        [self clearBasis];
+        if (_delta.length && _history.string.length >= _committedLength) {
+            [_history.textStorage deleteCharactersInRange:NSMakeRange(_committedLength, _history.string.length - _committedLength)];
+            [_delta setString:@""];
+            _offset = @0;
+        }
+        [self refresh];
+    }
+    [_persona memoryChanged:character];
+}
 - (void)openPersona:(id)sender {
     [_persona openForOwner:_personaOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
 }
@@ -341,7 +403,7 @@ static NSString *failure(NSString *code) {
     _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
     _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
-    _turns.enabled = _basisButton.enabled = !_busy && _online && _turns.numberOfItems > 0;
+    _turns.enabled = _personaBasisButton.enabled = _basisButton.enabled = !_busy && _online && _turns.numberOfItems > 0;
     _memoryButton.enabled = !_busy && _online;
     _send.enabled = !_busy && _online;
     _input.editable = !_busy && _scope.count;
@@ -481,10 +543,11 @@ static NSString *failure(NSString *code) {
     _polling = YES;
     NSUInteger revision = _revision;
     NSMutableDictionary *body = [_scope mutableCopy];
+    NSUInteger sourceRevision = _sourceRevision;
     body[@"seq"] = _seq;
     [self rpc:@"chat_snapshot" body:body done:^(NSDictionary *r){
         self->_polling = NO;
-        if (revision != self->_revision || !self->_window.visible) {
+        if (revision != self->_revision || sourceRevision != self->_sourceRevision || !self->_window.visible) {
 #ifdef PET_INSTRUMENTATION
             if (self->_traceStream) evidence(@{@"kind":@"chat_prefix_retired", @"request_revision":@(revision),
                                                 @"window_revision":@(self->_revision)});
@@ -512,6 +575,9 @@ static NSString *failure(NSString *code) {
 - (void)render:(NSDictionary *)r {
     NSMutableString *added = [NSMutableString new];
     NSMutableDictionary *binding = [_scope mutableCopy];
+    if (_personaBasis && _basis.shown && (![_basisEligibility isEqual:r[@"basis_revision"]] ||
+        (_basisExpires && NSDate.date.timeIntervalSince1970 * 1000 >= _basisExpires.doubleValue))) [self clearBasis];
+    _basisEligibility = r[@"basis_revision"];
     [self showRoute:r];
     _bindingGeneration = r[@"binding_generation"];
     binding[@"binding_generation"] = _bindingGeneration;
@@ -660,6 +726,8 @@ static NSString *failure(NSString *code) {
         NSInteger index = [command[@"index"] integerValue];
         if (index >= 0 && index < _turns.numberOfItems) [_turns selectItemAtIndex:index];
         [self turnChanged:nil];
+    } else if ([action isEqual:@"persona_basis"]) {
+        if (_personaBasisButton.enabled) [_personaBasisButton performClick:nil];
     } else if ([action isEqual:@"basis"]) {
         if (_basisButton.enabled) [_basisButton performClick:nil];
     } else if ([action isEqual:@"close"]) [_window performClose:nil];
