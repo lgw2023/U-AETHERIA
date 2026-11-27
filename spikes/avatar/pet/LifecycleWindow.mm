@@ -303,7 +303,18 @@
     if (!_window) return @{@"visible":@NO};
     NSString *action = c[@"manager"];
     if ([action isEqual:@"filter"] && _filter.enabled) { [_filter selectItemAtIndex:[c[@"index"] integerValue]]; [self reload:_filter]; }
-    if ([action isEqual:@"select"] && _list.enabled) { [_list selectItemAtIndex:[c[@"index"] integerValue]]; [self selected:_list]; }
+    if ([action isEqual:@"select"] && _list.enabled) {
+        NSInteger index = [c[@"index"] integerValue];
+        if (index >= 0 && index < _list.numberOfItems) [_list selectItemAtIndex:index];
+        else [_list selectItem:nil];
+        [self selected:_list];
+    }
+    if ([action isEqual:@"return"]) {
+        NSEvent *key = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0
+            timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:_window.windowNumber context:nil
+            characters:@"\r" charactersIgnoringModifiers:@"\r" isARepeat:NO keyCode:36];
+        [_window performKeyEquivalent:key];
+    }
     if ([action isEqual:@"name"] && _name.editable) _name.stringValue = c[@"name"];
     if ([action isEqual:@"compose"] && _name.editable) {
         [_window makeFirstResponder:_name];
@@ -321,7 +332,7 @@
     return @{@"visible":@(_window.visible), @"window":@(_window.windowNumber), @"calls":@(_calls), @"busy":@(_busy),
         @"items":_list.itemTitles ?: @[], @"next":@(_next.enabled), @"selected":_list.selectedItem.representedObject ?: @{},
         @"notice":_notice.stringValue ?: @"", @"detail":_detail.string ?: @"", @"name":_name.stringValue ?: @"",
-        @"pending":@(_pending != nil), @"filter":@(_filter.indexOfSelectedItem)};
+        @"copy_enabled":@(_copyButton.enabled), @"pending":@(_pending != nil), @"filter":@(_filter.indexOfSelectedItem)};
 }
 #endif
 @end

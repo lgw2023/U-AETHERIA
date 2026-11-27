@@ -2,9 +2,8 @@
 import argparse
 import asyncio
 import json
-import sqlite3
 from threading import Event
-from contextlib import contextmanager, closing
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import time
@@ -18,7 +17,8 @@ from live_persona_trial import GROWTH, db_count, record
 from aetheria_m0.live import COMBINED_CATEGORIES, MEMORY_CATEGORIES, read_route
 from m0.tests.social_integration import approved_memory
 from context_preview_acceptance import basis
-from persona_review_acceptance import new_conversation
+from persona_review_acceptance import action, item, new_conversation, probe
+from memory_acceptance import act, memory
 from m0.tests.provider import provider
 from m0.tests.identity_integration import state
 from persona_review_acceptance import chat_turn
@@ -288,6 +288,73 @@ def stream(opts, out, core, endpoint):
     return dict(lifecycle_http_delta=0, withdrawn=1, peer_completed=1, stale_assistants=0)
 
 
+def windows(opts, out, core, endpoint):
+    core.mkdir(mode=0o700)
+    with native(opts,core,out,synthetic=True,endpoint=endpoint) as pet:
+        card = create_source(pet,core)
+        char = card["character_id"]
+        scope = new_conversation(pet)
+        manager(pet,"open")
+        none = manager(pet,"select",index=-1)
+        assert not none["selected"] and not none["copy_enabled"]
+        manager(pet,"select",index=0)
+        manager(pet,"copy")
+        manager(pet,"compose")
+        manager(pet,"name",name="键盘副本")
+        clone = manager(pet,"return")["selected"]
+        assert clone["character_id"] != char and clone["display_name"] == "键盘副本"
+        select_chat(pet,char)
+        asyncio.run(approved_memory(core,scope,"owner","我的工作日是周一"))
+        act(pet,"open")
+        assert act(pet,"active")["target"]
+        memory(pet,"draft",text="待核对记忆")
+        action(pet,"open")
+        item(pet,"习惯")
+        action(pet,"fill",value="待核对人格",scene="记录时")
+        fetched_memory, fetched_persona, release = Event(), Event(), Event()
+        original_memory, original_persona = QuickChat.memory, QuickChat.persona
+        async def delay_memory(chat,key,body):
+            answer = await original_memory(chat,key,body)
+            if key == "memory_search" and not fetched_memory.is_set():
+                assert answer["items"]
+                fetched_memory.set()
+                assert release.wait(8)
+            return answer
+        async def delay_persona(chat,key,body):
+            answer = await original_persona(chat,key,body)
+            if key == "persona_get" and not fetched_persona.is_set():
+                assert answer["version"] == 1
+                fetched_persona.set()
+                assert release.wait(8)
+            return answer
+        with patch.object(QuickChat,"memory",delay_memory), patch.object(QuickChat,"persona",delay_persona):
+            try:
+                memory(pet,"refresh")
+                probe(pet,"refresh")
+                assert fetched_memory.wait(2) and fetched_persona.wait(2)
+                ipc(core,"character_archive",character_id=char,expected_version=1)
+                inspect(pet,lambda r: "归档" in r["status"] and not r["send_enabled"])
+            finally:
+                release.set()
+        retired = memory(pet)
+        assert not any(retired[k] for k in ("draft","items","evidence"))
+        assert not probe(pet)["visible"]
+        ipc(core,"character_restore",character_id=char,expected_version=2)
+        control(pet,"retry")
+        selected(pet,char)
+        action(pet,"open")
+        assert item(pet,"习惯")["value"] == "待核对人格"
+        select_chat(pet,clone["character_id"])
+        action(pet,"open")
+        assert item(pet,"习惯")["value"] == ""
+        assert control(pet,"inspect")["scope"] == scope
+        opened = manager(pet,"open")
+        time.sleep(20)
+        assert manager(pet) == opened
+        save(out/"retired.json",dict(memory_after=retired, manager_idle_seconds=20, manager_calls=opened["calls"]))
+    return dict(memory_and_persona_late_reads=2, idle_manager_requests=0)
+
+
 def races(opts, out, core, endpoint):
     core.mkdir(mode=0o700)
     original = QuickChat.handle
@@ -372,7 +439,7 @@ def races(opts, out, core, endpoint):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["resident", "functional", "races", "stream"], required=True)
+    parser.add_argument("--mode", choices=["resident", "functional", "races", "stream", "windows"], required=True)
     parser.add_argument("--core", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--dsh", type=Path, required=True)
@@ -384,7 +451,7 @@ def main():
     with provider() as endpoint:
         endpoint.key = "synthetic-m0"
         endpoint.responder = lambda text, archive: "合成回执 已完成"
-        result = {"resident":resident, "functional":functional, "races":races, "stream":stream}[opts.mode](opts, out, opts.core, endpoint)
+        result = {"resident":resident, "functional":functional, "races":races, "stream":stream, "windows":windows}[opts.mode](opts, out, opts.core, endpoint)
     save(out/"summary.json", dict(provenance(), **result, external_requests=0))
 
 

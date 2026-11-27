@@ -415,7 +415,8 @@ static NSString *failure(NSString *code) {
             if (self.bindingArchived) self.bindingArchived(_scope, _archived);
         }
     }
-    NSString *candidate = [method isEqual:@"manage_copy"] ? character : _characters.selectedItem.representedObject;
+    BOOL selectCopy = [method isEqual:@"manage_copy"] && [current[@"state"] isEqual:@"active"];
+    NSString *candidate = selectCopy ? character : _characters.selectedItem.representedObject;
     if (_busy) _refreshCandidate = candidate ?: @"";
     else [self choices:candidate ?: @""];
 }
