@@ -4,7 +4,7 @@
   "date": "2026-11-27",
   "issue": 105,
   "work_package": "ART-W04",
-  "status": "offline_reviewed_local_web_pending",
+  "status": "local_web_review_passed",
   "start_main": "08326e5dc72da95d2d9323781e8e83a411b17ffe",
   "baseline": {
     "art_w07": {
@@ -574,17 +574,97 @@
     "base_outfit": "Existing accepted capabilities retained, not inherited by W01."
   },
   "local_web": {
-    "status": "not_run",
+    "status": "passed",
     "required_background_pairs": 16,
     "required_guide_pairs": 4,
     "required_same_stage_round_trips": 4,
-    "actual_png_ui_json_pairs": 0,
+    "actual_png_ui_json_pairs": 32,
     "entrypoint": "spikes/avatar/art-preview/index.html",
-    "input_layout": "single"
+    "input_layout": "single",
+    "source_commit": "33fc3fdc0f760e27acefa980fcd7c03f2a5243f9",
+    "actual_background_pairs": 16,
+    "actual_guide_pairs": 4,
+    "actual_same_stage_round_trips": 4,
+    "actual_round_trip_pairs": 12,
+    "visually_reviewed_screenshots": 32,
+    "evidence_directory": "art-w04-w01-20261127-GZVwKE",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "os": "macOS 26.5.1 (25F80) arm64",
+    "round_trip_pixels": {
+      "1x-light": {
+        "png_size": [
+          187,
+          249
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 17734
+      },
+      "1x-dark": {
+        "png_size": [
+          187,
+          249
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 17601
+      },
+      "2x-light": {
+        "png_size": [
+          373,
+          497
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 69992
+      },
+      "2x-dark": {
+        "png_size": [
+          373,
+          497
+        ],
+        "return_changed_pixels": 0,
+        "work_changed_pixels": 69451
+      }
+    },
+    "receipt_sha256": {
+      "base/manifest.json": "95eca0d84b13a9cd0075e81ae112ad21bcae7455a5b46ba19dd58a3738973298",
+      "work/manifest.json": "ec9761f468fdf031c3b6f34c7087f92b9cc775900c4ca1fabaa8f2d4010f6924",
+      "rounds/manifest.json": "8618063be7917c0032cbdf1130ec5d55a3a8d8073e085e4f81b6d9cd42222f9a",
+      "rounds/pixel-comparison.json": "3ee388f9d214e355f113154c59ee743647f9a714b3d58eecca801181acb361e4",
+      "lifecycle/manifest.json": "33a24071c1861d4b18d065379c5eda9ac9ad892ee88f034e2d233ec91d41c63b",
+      "verify-package.json": "8db8dd9a5a09c72b30b0d35f7099913e703940fcdae13003d0eda354d09ee0db"
+    },
+    "findings": [
+      "E02脸型、短发、画面右星饰及左腿带可辨为同一角色。",
+      "小档白短袖和深马甲分明，大档腕带、手指、前臂及靴缘连续。",
+      "两档四底透明间隙清楚，深底发梢与靴缘对比较低。",
+      "头顶高4源像素，脚底同高；四轮首尾像素相同。"
+    ],
+    "runtime": {
+      "page_errors": 0,
+      "external_requests": 0,
+      "reduced_motion_toggle_static": true,
+      "invalid_png_retains_c03": true,
+      "first_reload_assertion": "timed_out_waiting_for_loading_indicator",
+      "reload_empty_recheck": "passed",
+      "page_closed_on_recheck": true,
+      "browsers_closed": true
+    }
   },
   "engineering": {
     "runtime_code_changed": false,
-    "final_clean_head_four_suites": "pending_local_codex",
+    "final_clean_head_four_suites": "https://github.com/lgw2023/U-AETHERIA/pull/107",
     "github_actions": "remain_disabled",
     "precommit_checks": {
       "git_diff_check": 0,
@@ -600,7 +680,7 @@
     "private_art_in_git": false,
     "distribution_review": "OD-012 unchanged"
   },
-  "next": "本机两档四底、参考线和同台往返；通过后关闭本切片，工作装后续持书遮挡/表情/视角另做。",
+  "next": "工作装持书姿势与手袖书遮挡；其余表情、侧背和分层分项制作。",
   "delivery": {
     "file": "qiguang-work-outfit-c03-r01-2026-11-27.zip",
     "bytes": 13742739,

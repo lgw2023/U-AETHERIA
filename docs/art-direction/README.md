@@ -1,12 +1,12 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-27 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；当前 #105 ART-W04 工作装 E02 首稿待本机审阅；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-27 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；#105 工作装正面 E02 已通过本机原画审阅，ART-W04 继续制作持书姿势；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
 ## 1. 当前起点
 
-当前制作基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）。[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)推进 ART-W04「书桌工作装」E02 首稿：以已验收 C03 和两张正式参考为输入，交付透明全身候选与基础装同尺度对照。规格见[工作装 brief](qiguang-work-outfit-production-brief.md)，实际制作与审阅状态见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，本机交接见[简版／完整 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。
+W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）。[Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)推进 ART-W04「书桌工作装」E02 首稿：以已验收 C03 和两张正式参考为输入，交付透明全身候选与基础装同尺度对照。规格见[工作装 brief](qiguang-work-outfit-production-brief.md)，实际制作与审阅状态见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，复验步骤见[简版／完整 Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。
 
 [Issue #101 / PR #103](https://github.com/lgw2023/U-AETHERIA/pull/103)已完成并合并[外观工作室原型](appearance-studio-production-brief.md)：导入 C03 单图或完整 W06 样本，按实际能力预览，并演示“首帧→绑定确认→当前使用”的反馈。本机原件和合成验收结果保留在[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，复现步骤见[Codex 任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
 

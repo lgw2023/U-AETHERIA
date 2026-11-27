@@ -84,6 +84,6 @@
 
 [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)将上面的第二套候选落实为 E02 正面静态首稿。两张正式角色板的工作装已经给出月白短袖、深色短马甲、金扣与深蓝短裤，因此本稿按参考制作，不采用主题表中的围裙等通用候选。保留 C03 的短发、脸型、星饰与腿带侧别、双靴和空手站姿，衣装变化集中在躯干及袖口。
 
-W01 已生成并完成两档四底与参考线的离线审阅，本机原画审阅待执行；交付规格见[brief](qiguang-work-outfit-production-brief.md)，实际状态见[记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，操作见[本地任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。当前只声明全身 E02 候选，基础装的表情、半身、视角与动作不自动成为工作装能力。
+W01 已通过两档四底、参考线及四轮同台往返的本机原画审阅；交付规格见[brief](qiguang-work-outfit-production-brief.md)，实际状态见[记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)，操作见[本地任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。当前只声明全身 E02 候选，基础装的表情、半身、视角与动作不自动成为工作装能力。
 
 本次用通用单图预览进行基础／替代装同尺度对照。W07 固定样本目录和生产 Binding 保持各自范围；首稿稳定后继续交付持书姿势、手袖遮挡、表情、侧背和真实分层源稿，ART-W04 总项仍在进行中。

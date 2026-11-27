@@ -1,6 +1,6 @@
 # 外观子系统的独立演进
 
-**版本：** v0.11 · **日期：** 2026-11-27 · **关联：** AVA-001 / MOD-13 · **基线：** `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`，保留 DeepSeek/A2–A10、C03/R02、ART-W06 与 ART-W07 的已验收成果；当前制作 #105 工作装 E02 首稿。
+**版本：** v0.11 · **日期：** 2026-11-27 · **关联：** AVA-001 / MOD-13 · **基线：** `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`，保留 DeepSeek/A2–A10、C03/R02、ART-W06 与 ART-W07 的已验收成果；#105 工作装正面 E02 已通过本机原画审阅。
 
 外观工作可在同一仓库内相对独立地排期、制作和复核。文档、原图构图检查、动画播放与原生回归均可持续交付；DeepSeek 已有原生桌宠和会话联动，后续沿现有接口完善显示质量。只有改变自动表现语义、绑定流程或生产资源契约时，才需要到对应定义入口协调。当前不另建仓库，也不增加公开 API 或资源格式。
 
@@ -52,7 +52,7 @@
 
 一次切片至少包含：明确的制作目标、带版本的图稿/源文件入口、可运行预览器、复现设置，以及实际执行记录。记录中区分已发现的问题、尚未执行的检查和下一次具体修订，不用“已交付”概括所有完成度。
 
-每个工程阶段同步维护 Issue 与可直接复制给本地 Codex 的阶段任务，已有对应单则更新。任务列出目的、最新 main 与输入、必读资料、范围／步骤、交付物、验证、完成条件及回报格式。母版 #61、八表情 #69、跨形态 #73、六姿势 #77、书本 #81、接触 #83、下沿 #86、整轮 #89、补帧 #92、选型 #94、原生样本 #97 与工作室 #101 均已完成。当前 [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)交接工作装首稿，复现见[brief](qiguang-work-outfit-production-brief.md)和[Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)；输入沿用 C03 与两张正式参考，已验收基础装目录仍归[C03 制作基线](qiguang-c03-selection-review.md)和[索引](qiguang-c03-review-index.json)。
+每个工程阶段同步维护 Issue 与可直接复制给本地 Codex 的阶段任务，已有对应单则更新。任务列出目的、最新 main 与输入、必读资料、范围／步骤、交付物、验证、完成条件及回报格式。母版 #61、八表情 #69、跨形态 #73、六姿势 #77、书本 #81、接触 #83、下沿 #86、整轮 #89、补帧 #92、选型 #94、原生样本 #97 与工作室 #101 均已完成。当前 [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105)的工作装首稿已通过本机审阅，复现见[brief](qiguang-work-outfit-production-brief.md)和[Codex 任务](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)；输入沿用 C03 与两张正式参考，已验收基础装目录仍归[C03 制作基线](qiguang-c03-selection-review.md)和[索引](qiguang-c03-review-index.json)。
 
 | 阶段 | 本轮拿得出的证据 | 下一阶段所需补充 |
 |---|---|---|
@@ -71,7 +71,7 @@
 2. **归集 C03 基础装选型证据。** [R01](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)和 [R02](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)均已验收。R02 两档六次真实运行及六次 R01 对照、123 对原画证据、64/64 同页像素比较、20 逻辑/27 Chromium 与最终四组通过；M01 第四稿与 M02 第一稿各保持 120 ms，已接受的站位与书位变化保留。本轮将它们与已验收静态资源汇入[选型材料](qiguang-c03-selection-review.md)，复用来源证据并只记录本轮实际新编排审阅，不重做旧全量静态验收。
 3. **持续使用已完成的工具基线。** PR #57 原生修复与新增图库/手动循环的整合 CI 已通过。图库每次默认未审阅，独立循环默认 1800 秒，短时合成 CI 与主线绑定会话常驻分别记证。
 4. **保留 ART-W06／W07 完成基线。** #97 原生样本和 #101 工作室原型均已验收合并，实际能力和演示回执分别见[原生记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)与[工作室记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)。
-5. **当前 ART-W04。** [#105 工作装首稿](qiguang-work-outfit-production-brief.md)直接产出 C03 同角色 E02 透明候选，复用现有单图入口检查两档四背景与同台往返。本机任务见[Codex 交接](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)，事实见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)；首稿稳定后补持书、表情、侧背和分层。
+5. **当前 ART-W04。** [#105 工作装首稿](qiguang-work-outfit-production-brief.md)直接产出 C03 同角色 E02 透明候选，已在现有单图入口完成两档四背景与四轮同台往返。本机任务见[Codex 交接](prompts/qiguang-work-outfit-local-codex-2026-11-27.md)，事实见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)；首稿稳定后补持书、表情、侧背和分层。
 6. **其他专项。** 生产绑定、分层建模分别落实。物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 独立排期，八模型扩展继续暂缓。
 
 [本地预览器](../../spikes/avatar/art-preview/README.md)默认空舞台，导入角色原图后用于构图对照；旧几何角色与栖光中性提示词均不再作为当前角色制作入口。工作包进度归[交付计划](delivery-plan.md)，DeepSeek 细项归[主线计划](deepseek-primary-asset-plan.md)，操作归[本机说明](../../spikes/avatar/pet/README.md)，本轮结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)。场景定义仍在[美术质量验收](asset-quality-standard.md)，事实归口遵循[文档协调规范](../implementation/documentation-coordination.md)。

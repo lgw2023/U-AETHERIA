@@ -1,6 +1,6 @@
 # U-AETHERIA 原创女性陪伴角色：栖光
 
-**版本：** v0.17 · **日期：** 2026-11-27 · **状态：** C03 基础装至 [ART-W06](qiguang-native-sample-production-brief.md)、[ART-W07](appearance-studio-production-brief.md)已验收并合并；#105 工作装 E02 首稿进入本机审阅。C03 基线与 R02 原画结论保持[既有报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
+**版本：** v0.17 · **日期：** 2026-11-27 · **状态：** C03 基础装至 [ART-W06](qiguang-native-sample-production-brief.md)、[ART-W07](appearance-studio-production-brief.md)已验收并合并；#105 工作装正面 E02 已通过本机原画验收。C03 基线与 R02 原画结论保持[既有报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
 
 **关联：** [OD-041 角色美术与角色体系定位](../implementation/open-decisions.md#od-041)、[OD-012](../implementation/open-decisions.md#od-012)；AVA-001 / MOD-13。
 
@@ -88,7 +88,7 @@
 11. [#94](https://github.com/lgw2023/U-AETHERIA/issues/94) 按[选型材料](qiguang-c03-selection-review.md)、[逐件审阅索引](qiguang-c03-review-index.json)和[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)已核齐原件并完成两档对照，ART-W06 交接输入见[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)；
 12. [#97](https://github.com/lgw2023/U-AETHERIA/issues/97)交付显式启动的原生样本：中性首帧、全/半身各八表情和R02完整轮。映射与行为见[brief](qiguang-native-sample-production-brief.md)，Mac 实测时长、实窗表情与两处接缝见[验收记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；
 13. [#101 / PR #103](https://github.com/lgw2023/U-AETHERIA/pull/103)已完成[外观工作室原型](appearance-studio-production-brief.md)，区分资源预览与两阶段应用反馈演示；实际工程与本机结论见[执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，操作见[Codex 任务](prompts/appearance-studio-local-codex-2026-11-27.md)。该轮没有改变角色造型或生产绑定。
-14. [#105](https://github.com/lgw2023/U-AETHERIA/issues/105)制作[工作装 E02 首稿](qiguang-work-outfit-production-brief.md)，保留 C03 的同角色识别点与站姿；W01 已生成并完成离线两档四底及参考线审阅，本机原画审阅待执行，事实见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)。
+14. [#105](https://github.com/lgw2023/U-AETHERIA/issues/105)制作[工作装 E02 首稿](qiguang-work-outfit-production-brief.md)，保留 C03 的同角色识别点与站姿；W01 已通过本机两档四背景、参考线与四轮同台往返审阅，事实见[阶段记录](../quality/qiguang-work-outfit-c03-r01-2026-11-27.md)。
 15. 工作装表情、侧背与持物动作、独立头像、分层／遮挡补绘、建模及生产绑定保留独立制作与验收状态；物理 2× 与 iPhone 另列专项，各阶段按 OD-012 登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
