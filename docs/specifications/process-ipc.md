@@ -231,3 +231,11 @@ Core 的私有 `owner` 响应用 `profile_receipts: 1` 声明支持。两种带�
 Core 在迁移 009 新建 `identity_receipts`。主键为 Owner 与请求键，摘要为方法及实际提交字段的规范 JSON 的 SHA-256，编辑摘要还包含目标角色和预期资料版本。写事务内先查回执，再创建身份或推进资料版本，并持久保存原操作结果。同键内容变化返回 `id_conflict`。已有调用可以省略请求键，沿用原方法语义。
 
 桥接成功响应的 `receipt` 是原操作结果，`current` 是随后读取的权威资料，两者都只返回三个可见字段、资料版本及角色 ID。真实版本竞争返回 `version_conflict` 和 `current`。传输结果未知时保留原始请求，再次提交可恢复已提交的结果。该约定适用于本机桌宠与 Core 的私有通道。
+
+### AVA-A11 macOS 私有人格审核
+
+Host 的 `owner.persona_review == 1` 声明支持角色人格桥接。Renderer 传入选择框的 Owner 和 Character，桥接在检查聊天绑定前独立串行处理。七个 `persona_*` Core 命令沿用 M1.2；控制动作限 edit、edit_candidate、accept、reject、lock、pause、rollback，各动作校验专属字段。
+
+私有选择器 `persona_memories` 从 `character_get` 获取角色 Actor，再按该主体调用 `memory_search`。选择精确版本后，`persona_sources` 使用带 Actor 的 `memory_evidence`，Core 先核对当前获准投影，再返回来源位置。分页以返回的游标为准。评估另需明确许可、记忆与权限版本及预期人格版本。
+
+控制请求在派发前持久保存 Owner、Character、request_key 和完整 change。候选动作冻结候选版本。未知结果重试原载荷，取得回执后重新读当前视图。评估没有请求键，版本冲突转为只读核对。查看回合记忆依据仍使用 `turn_memory_context`；A6 本机认知预览的 Persona 来源见指定 operation/turn 的持久 Manifest。[验收](../quality/avatar-a11-persona-review-acceptance.md)

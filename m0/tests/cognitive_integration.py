@@ -50,7 +50,8 @@ async def discarded(root, scope, operation, reason):
     return [row["state"] for row in terminal]
 
 
-async def cold_forget(root, endpoint, config, scope, forget):
+async def cold_forget(root, endpoint, config, scope, forget, *, expected_reply="preview 喜欢：红茶",
+                      invalidation="memory_forgotten"):
     operation, text = "cold-cognitive", "cognitive:cold-cognitive 红茶"
     hold = endpoint.hold(text)
     await send(root, scope, operation, text)
@@ -75,12 +76,12 @@ async def cold_forget(root, endpoint, config, scope, forget):
 
             original = await eventually(read_native, lambda row: row.get("state")=="known",
                                         "DSH never persisted the stale terminal")
-        check(original["kind"]=="completed" and [m["text"] for m in original["messages"]]==["preview 喜欢：红茶"],
-              "native proof did not contain exact stale Memory")
+        check(original["kind"]=="completed" and [m["text"] for m in original["messages"]]==[expected_reply],
+              "native proof did not contain the dispatched reply")
         os.kill(pid, signal.SIGKILL)
         killed = True
         await ready(root, lambda row: row["core_pid"]!=pid)
-        terminal = await discarded(root, scope, operation, "memory_forgotten")
+        terminal = await discarded(root, scope, operation, invalidation)
         check(terminal==["unknown","failed"] and endpoint.requested[text]==1, "wrong cold outcome or automatic replay")
         return terminal
     finally:

@@ -448,7 +448,7 @@ class Core:
     def domain_command(self, method, request):
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
-            return {**identity.owner(), "profile_receipts": 1}
+            return {**identity.owner(), "profile_receipts": 1, "persona_review": 1}
         if method == "character_list":
             after = request.get("after")
             if after is not None and not valid_id(after):

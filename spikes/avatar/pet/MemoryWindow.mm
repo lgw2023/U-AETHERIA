@@ -267,6 +267,9 @@ static id cursor(NSDictionary *page) {
         @synchronized(self) { --self->_inFlight; }
 #endif
         dispatch_async(dispatch_get_main_queue(), ^{
+            if ([method isEqual:@"memory_review"] && self.changed &&
+                ([@[@"correct", @"forget"] containsObject:body[@"change"][@"action"]]))
+                self.changed(body[@"character_id"]);
             if (revision != self->_revision) return;
             self->_busy = NO;
             done(reply ?: @{@"error":@"unavailable"});
