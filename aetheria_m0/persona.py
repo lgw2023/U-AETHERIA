@@ -288,8 +288,12 @@ class Persona:
                     continue
             elif candidate or row["action"] != "edit":
                 continue
-            value = json.loads(row["value"])
-            value_json(value)
+            try:
+                value = json.loads(value_json(json.loads(row["value"])))
+            except (Rejected, ValueError, TypeError):
+                if excluded is not None:
+                    excluded[field] = "invalid_value"
+                continue
             reference = {"field_id": field, "version": version, "origin_version": row["origin_version"],
                          "origin": "growth" if candidate else "manual", "subject_actor_id": subject,
                          "evidence": evidence, "valid_until": expiry}
@@ -302,19 +306,15 @@ class Persona:
         sources = self.evidence(scope, candidate)
         if not sources:
             raise Rejected("evidence_unavailable")
-        deps, expires = [], []
-        for memory, version in sorted({(r["memory_id"], r["memory_version"]) for r in sources}):
+        # evolution_evidence binds the exact MemoryVersion/evidence/source tuples by composite
+        # foreign keys. approved() checks every linked source's permission and suppression.
+        expires = []
+        for memory, version in {(r["memory_id"], r["memory_version"]) for r in sources}:
             item = self.memory_projection.approved(scope, permission, subject, memory, version)
             if item["valid_until"] is not None:
                 expires.append(item["valid_until"])
-            linked = self.memory_projection.retrieval.memory.evidence(scope, memory=memory, version=version, limit=-1)
-            valid = {(r["evidence_id"], r["source_event_id"]) for r in linked
-                     if not r["suppressed"] and r["permission_version"] == permission}
-            for ref in sources:
-                if (ref["memory_id"], ref["memory_version"]) == (memory, version):
-                    if (ref["evidence_id"], ref["source_event_id"]) not in valid:
-                        raise Rejected("evidence_unavailable")
-                    deps.append({k: ref[k] for k in ("memory_id", "memory_version", "evidence_id", "source_event_id")})
+        deps = [{k: row[k] for k in ("memory_id", "memory_version", "evidence_id", "source_event_id")}
+                for row in sources]
         return deps, min(expires, default=None)
 
     def matches_snapshot(self, scope, context):

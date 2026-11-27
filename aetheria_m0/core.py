@@ -488,7 +488,7 @@ class Core:
             scope = self.request_scope(request)
             if method == "conversation_status":
                 return {**conversations.status(scope), "context_mode": self.context_mode, "route": self.route_status,
-                        "basis_revision": self.basis_revision(scope)}
+                        "basis_revision": self.basis_revision(scope, self.effective_recipient)}
             if method == "conversation_history":
                 return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
             state = "archived" if method == "conversation_archive" else "active"
@@ -496,9 +496,9 @@ class Core:
         self.wake.set()
         return result
 
-    def basis_revision(self, scope):
+    def basis_revision(self, scope, recipient):
         return [self.generation, self.store.memory_projection.revision(scope[:2]),
-                self.store.identity.get(scope.character_id)["permission_version"], self.effective_recipient.grant]
+                self.store.identity.get(scope.character_id)["permission_version"], recipient.grant]
 
     @property
     def route_status(self):
@@ -596,10 +596,11 @@ class Core:
             if not self.store.conversations.active(scope):
                 raise Rejected("archived")
             if method == "turn_persona_context":
-                evidence = self.store.cognitive.turn_persona(scope, op, self.effective_recipient)
+                recipient = self.effective_recipient
+                evidence = self.store.cognitive.turn_persona(scope, op, recipient)
                 route = row.get("route") or {}
                 return {**evidence, "route": route, "persona_enabled": route_persona_enabled(route),
-                        "basis_revision": self.basis_revision(scope), "operation": op,
+                        "basis_revision": self.basis_revision(scope, recipient), "operation": op,
                         "turn_id": row["turn_id"], "turn_state": row["turn_state"]}
             evidence = self.store.cognitive.turn_memory(scope, op, self.effective_recipient)
             if (route := row.get("route")):

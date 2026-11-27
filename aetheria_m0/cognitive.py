@@ -557,6 +557,8 @@ class CognitiveContextOrchestrator:
             budget_record.update(name="a12-live-persona-baseline", order=order)
         semantic = {"strategy": strategy, "document": document, "references": included,
                     "policy": policy, "budget": budget_record, "orchestrator": VERSION}
+        if persona_on:
+            semantic["persona_version"] = persona_version
         context_hash = sha256(history.encode(semantic)).hexdigest()
         outbound_mapping = {
             "identity": "identity.{display_name,description,language}",
@@ -813,7 +815,8 @@ class CognitiveContextOrchestrator:
                             pending.extend(original["included_refs"].get("conversation", ()))
 
         if dispatch:
-            if self.store.memory_projection.revision(scope[:2]) != manifest["memory_review_revision"]:
+            queries_memory = strategy != LIVE_PERSONA_STRATEGY or MEMORY_CATEGORY in manifest["authorized_purposes"]
+            if queries_memory and self.store.memory_projection.revision(scope[:2]) != manifest["memory_review_revision"]:
                 issues.append(ContextIssue("memory", "memory_review_revision_changed", {}, hard=False))
             if identity["profile_version"] != manifest["identity_version"]:
                 issues.append(ContextIssue("identity", "identity_version_changed", binding, hard=False))
