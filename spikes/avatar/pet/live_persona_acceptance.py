@@ -14,10 +14,9 @@ import time
 from unittest.mock import patch
 from uuid import uuid4
 
-from aetheria_m0.live import BASE_CATEGORIES, COMBINED_CATEGORIES, MEMORY_CATEGORIES, PERSONA_CATEGORIES, read_route
+from aetheria_m0.live import PERSONA_CATEGORIES, read_route
 from context_preview_acceptance import save, select_turn, user_turn
 from context_preview_residency import audit, visible
-from live_memory_acceptance import ask_live, read_bound_manifest, witness_metadata
 from memory_acceptance import act, choose, control, inspect, ipc, memory, open_chat
 from persona_review_acceptance import OBSERVATION, action, item, new_conversation, probe, chat_turn
 from quick_chat import QuickChat
@@ -66,8 +65,14 @@ def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None):
         elif categories is not None:
             cfg = configure(core, endpoint, calls=24, categories=categories, model="a12-fixture")
             stack.enter_context(patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}))
+        credentials = {}
+        if not synthetic:
+            ref = read_route(core).public["credential_ref"]
+            stack.enter_context(patch.dict(os.environ))
+            credentials[ref] = os.environ.pop(ref)
         binary = build(args, out/"build")
-        stack.enter_context(owned_host(args))
+        with patch.dict(os.environ, credentials):
+            stack.enter_context(owned_host(args))
         status = asyncio.run(ready(core))
         with session(args, binary, Catalog(root/"assets"), out/"native.jsonl") as pet:
             open_chat(pet)
@@ -155,6 +160,7 @@ def run(opts):
     os.umask(0o077)
     out, core = opts.output.resolve(), opts.core.resolve()
     out.mkdir(mode=0o700)
+    build_info = provenance()
     with provider() as endpoint:
         endpoint.key = "synthetic-m0" if opts.mode == "prepare" else uuid4().hex
         endpoint.responder = lambda text, archive: "合成回执 已完成"
@@ -164,7 +170,7 @@ def run(opts):
         elif opts.mode == "resident":
             result = residency(opts, core, out, endpoint)
 
-    save(out/"summary.json", dict(provenance(), status="passed", mode=opts.mode, **result))
+    save(out/"summary.json", dict(build_info, status="passed", mode=opts.mode, **result))
 
 
 if __name__ == "__main__":
