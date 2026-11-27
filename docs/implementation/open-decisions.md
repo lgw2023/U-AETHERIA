@@ -625,7 +625,7 @@ M2.2 只验证 L1。原始输入、系统音频和后续层级维持原范围。
 
 工作装阅读 WP02 已按静态原画验收。既有八表情 ID 与运行时资源映射沿用现状。single 页面实收 34 对证据，8 次返回旧端点均为零像素差。[Issue #111](https://github.com/lgw2023/U-AETHERIA/issues/111) · [验收记录](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
 
-**当前工作装取放过渡：** [Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 先制作 WP03 腰前合书静态端点，唯一编辑输入为已验收 WP01，W01 作空手对照。候选和离线板已产出，实际网页审阅待本机执行。[制作 brief](../art-direction/qiguang-work-book-close-production-brief.md) · [阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)。静态开闭书对照不关闭连续合书和取放书动作子项。
+**当前工作装取放过渡：** [Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 先制作 WP03 腰前合书静态端点，唯一编辑输入为已验收 WP01，W01 作空手对照。本机已审阅 15 张离线板及 34 对实际网页证据，8 次返回零差。[制作 brief](../art-direction/qiguang-work-book-close-production-brief.md) · [阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)。静态开闭书对照不关闭连续合书和取放书动作子项。
 
 **仍开放的技术/美术细节：** 工作装表情、侧背与连续持物动作、独立头像尚未完成相应制作与验收；原画分层/遮挡补绘、建模、生产资源包和绑定尚待后续交接。物理2×显示器与iPhone按各自平台专项验证，发行资格归OD-012。已验收的网页尺寸为186×248 / 372×496 CSS px，不用于推导这些平台或生产能力。基础装的比例、色板与已完成跨形态/动作继续使用上述版本；新的修改需要独立修订和实际审阅。
 

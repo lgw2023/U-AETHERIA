@@ -3,7 +3,7 @@
   "stage": "ART-W04 WP03 closed-book key pose R01",
   "date": "2026-11-27",
   "issue": 114,
-  "status": "offline_candidate_delivered_pending_local_acceptance",
+  "status": "accepted_local_static_pose",
   "base_commit": "eae9efb5b8f3adfd0dd43bcd0ec1bc3f9caf818c",
   "base_tree": "d0167d8ce0148275ab63334847682cd1c8b80a00",
   "accepted_predecessor": {
@@ -1360,8 +1360,8 @@
     "raw_images_mutated": false
   },
   "local_web": {
-    "status": "pending",
-    "actual_pairs": 0,
+    "status": "passed",
+    "actual_pairs": 34,
     "plan": {
       "wp03_static": 10,
       "wp01_roundtrips": 12,
@@ -1385,12 +1385,180 @@
       "reduced motion",
       "actual reload",
       "close cleanup"
-    ]
+    ],
+    "capture_commit": "6d1dca314234161401b0716f75f7c7bf1e82e3bf",
+    "capture_tree": "7fd4907fb7b703bba8fbead2071f9acaa2317bcb",
+    "actual_by_scene": {
+      "wp03_static": 10,
+      "wp01_roundtrips": 12,
+      "w01_roundtrips": 12
+    },
+    "failed_local_capture_batches": 0,
+    "os": "macOS 26.5.1 (25F80), arm64",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "roundtrips": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 16693,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "w01",
+        "changed_pixels": 16938,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 16498,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "w01",
+        "changed_pixels": 16779,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 65871,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "w01",
+        "changed_pixels": 66782,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 65081,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "w01",
+        "changed_pixels": 66114,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      }
+    ],
+    "lifecycle_result": {
+      "started": "2026-11-27T12:48:27.193Z",
+      "chromium": "151.0.7922.34",
+      "page_errors": [],
+      "external_requests": 0,
+      "steps": [],
+      "display": {
+        "dpr": 1,
+        "zoom": 1
+      },
+      "reduced_motion_blocks_play": true,
+      "failed_import_message": "载入失败：浏览器无法解码这张图片。",
+      "failed_import_retained_wp03": true,
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "status": "passed",
+      "browser_closed": true,
+      "finished": "2026-11-27T12:48:28.119Z"
+    },
+    "offline_boards_viewed": 15,
+    "web_pairs_viewed": 34,
+    "visual_verdict": "接受腰前合书静态姿势，头脚无可见跳位；左指遮金脊，右掌托底。",
+    "external_requests": 0,
+    "page_errors": 0,
+    "evidence_directory": "art-w04-wp03-pr116-local",
+    "receipts_sha256": {
+      "intake.json": "541e64d351f2da9cc6b6878bacdef10e3e8a0c5aeda9478f13ce5a9decc084a0",
+      "verification.json": "943d9510ccef05cf91f8b89c53ddb109e629c4c9d18067f7fc260d3231c436bc",
+      "wp03-static/manifest.json": "3f5de4c7471ad7ebd3d2ebcfd57d77d1f57dc9da8176da71560ddcb8f5461e90",
+      "rounds-final/manifest.json": "8e3ef8335e7700627b8b77ebd24797de9efc0256314084c0ff50b22bedccd46b",
+      "lifecycle/manifest.json": "1545b662e240f6cae0bb6e045a937193f238fc1f39e684607e7c87086a977712",
+      "pixel-comparison.json": "7ada5c486c267bf9092ee6efe78589efe8e259a765c3f8fd9b16ec13e955e77a"
+    }
   },
   "engineering": {
     "runtime_changed": false,
     "cloud_portable_evidence": "Record final commit, results and summary hash in associated PR; not a substitute for macOS gates.",
-    "final_macos_four_suites": "pending",
+    "final_macos_four_suites": "Final clean-head receipt, tested SHA and merge tree recorded on PR #116.",
     "github_actions": "remain disabled",
     "native_original_work_outfit": "not run",
     "physical_2x": "not run",
