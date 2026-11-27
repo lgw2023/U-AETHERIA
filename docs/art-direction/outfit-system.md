@@ -91,3 +91,5 @@ W01 已通过两档四底、参考线及四轮同台往返的本机原画审阅�
 工作装持书切片 [#109](https://github.com/lgw2023/U-AETHERIA/issues/109) 已生成 WP01 第一稿：以 W01 服装和本次上传的 P04 参考副本绘制双手持书、E02 正视等待，短袖、裸露前臂与腕饰分别可见。副本身份与候选实际状态见[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)，制作与本机复核见[brief](qiguang-work-book-production-brief.md)和[本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)。该静态姿势已通过本机 30 对网页审阅及 4 对历史补拍，取放过渡和阅读目光仍待分别制作。
 
 工作装现有 W01 空手、WP01 正视持书与 WP02 垂眸提页三张已验收静态原画。WP02 的左指尖接页，右掌托底，双靴底比 WP01 低 2 源像素。[阅读姿势规格](qiguang-work-reading-production-brief.md) · [两档实测](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
+
+WP03 腰前合书已通过本机静态审阅，原画事实见 [#116 的受验报告](https://github.com/lgw2023/U-AETHERIA/blob/94bf1196519f4679b9d709b018ff8d4a529f9fd1/docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.md)；该 PR 尚待锁屏解除后的原生门禁复验。下一张 [WP04](qiguang-work-book-closing-production-brief.md)计划保留窄 V 页口、右掌承托与左指接触，补齐展开到合拢之间的一步；当前只有规格和任务，原件待回传、候选未生成。连续合书的完成情况须在后续实际时序中验证。

@@ -137,6 +137,8 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 
 ## 4. 先行处理的具体缺口
 
+**工作装下一切片：** [#118 WP04](https://github.com/lgw2023/U-AETHERIA/issues/118)按[制作 brief](qiguang-work-book-closing-production-brief.md)准备一张窄 V 合书中间姿势，顺序为 WP01→WP04→WP03。现阶段已明确输入摘要、画面要求和[本地任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)，待两端点原件回传后绘制；未生成新 PNG，未执行原画验收。WP03 原画接受结论引用 [#116 受验版本](https://github.com/lgw2023/U-AETHERIA/blob/94bf1196519f4679b9d709b018ff8d4a529f9fd1/docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.md)，该 PR 的锁屏原生门禁与合并继续由 #114 跟踪。后续按真实合并结果整合，不改写其当前 Draft 状态。
+
 | 缺口 | 下一步设计产物 | 对应决策/验收 |
 |---|---|---|
 | 物理 2× 屏幕与 iPhone 未实测 | 单独的平台观察记录，注明实际设备与 backing scale | OD-011 / OD-015；ART-QA |

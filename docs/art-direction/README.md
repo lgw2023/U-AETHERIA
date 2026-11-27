@@ -6,6 +6,8 @@
 
 ## 1. 当前起点
 
+**WP04 制作准备：** [Issue #118](https://github.com/lgw2023/U-AETHERIA/issues/118)接续工作装合书过渡，先制作 WP01 与 WP03 之间的窄 V 合拢、开始换握中间姿势。当前仅完成[制作 brief](qiguang-work-book-closing-production-brief.md)与[本地 Codex 任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)，两端点原 PNG 待回传，WP04 尚未生成或审阅。WP03 已通过本机静态原画验收，但 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116)仍为 Draft，锁屏导致原生门禁在预检退出；解锁后的完整四组复验由 #114 继续跟踪。新准备分支基于 `main@048091e3782b6f18d44f6795634546b73ef643ba`，保留 A12 与全部已合并成果。
+
 工作装制作以 `main@030e643736f226f8c467bf9a5e996bb3e39597ed` 的 WP01 为基线。WP02 第一稿已验收为垂眸提页的静态阅读姿势，交付 15 板及原件 ZIP。[制作 brief](qiguang-work-reading-production-brief.md) · [本机验收](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
 
 当前制作基线为 `main@0e459a69de5452f13c2673d3bf44df617a190cb2`，已含 W01 [PR #107](https://github.com/lgw2023/U-AETHERIA/pull/107) 与 A11。[Issue #109](https://github.com/lgw2023/U-AETHERIA/issues/109) 制作工作装持书 WP01：身份取已验收 W01，书形和托手取 P04。本次上传的 P04 参考副本已实看，WP01 第一稿已通过本机 30 对网页原画审阅，另有 4 对历史原件补拍。见[持书 brief](qiguang-work-book-production-brief.md)、[本地验包／原画审阅任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)及[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)。
