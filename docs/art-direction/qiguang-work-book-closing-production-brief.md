@@ -6,11 +6,13 @@
 
 ## 1. 基线与前序状态
 
-启动主线为 `048091e3782b6f18d44f6795634546b73ef643ba`，已含 A12。W01、[WP01](../quality/qiguang-work-book-c03-r01-2026-11-27.md) 和 [WP02](../quality/qiguang-work-reading-c03-r01-2026-11-27.md) 的既有验收保留。
+本阶段准备最初基于 `048091e3782b6f18d44f6795634546b73ef643ba`。当前基线已前进至 `main@e3e9b7ecfe69a2aac95cdcdefcf70214c37397a7`，包含 WP03 的合并结果及 A12。W01、[WP01](../quality/qiguang-work-book-c03-r01-2026-11-27.md) 和 [WP02](../quality/qiguang-work-reading-c03-r01-2026-11-27.md) 的既有验收保留。
 
-WP03 已通过本机静态原画验收：34 对真实 PNG/UI JSON、8 次返回旧端点零像素差，见 [WP03 受验报告](https://github.com/lgw2023/U-AETHERIA/blob/94bf1196519f4679b9d709b018ff8d4a529f9fd1/docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.md)。[PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116) 仍为 Draft，[Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 仍为 Open：受测 head 为 `94bf1196519f4679b9d709b018ff8d4a529f9fd1`，tree 为 `cc55f39abfeee96edc5e53da82865f047ac7ba81`，四组退出码为 `0/0/0/1`。原生组因当前 macOS 会话锁屏、窗口被遮挡而在预检退出，实际播放 0 秒；待解锁后由本地 Codex 完整复验。
+WP03 已完成本机静态原画及最终工程验收：[PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116) 已合并，[Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 已按 Completed 关闭。34 对真实 PNG/UI JSON、8 次返回旧端点零像素差的原画结论见 [WP03 报告](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)。
 
-WP04 制作准备独立继续。实施前重核 main 和 #116；若前序已合并，整合其实际报告、导航和门禁回执。WP03 的原画接受与 PR 合并状态分别记录。
+最终受测 head 为 `94bf1196519f4679b9d709b018ff8d4a529f9fd1`；受测与合并 tree 均为 `cc55f39abfeee96edc5e53da82865f047ac7ba81`，文件差异为零。macOS 26.5.1 arm64 上四组退出码全部为 `0`，起止提交一致、`clean_commit=true`。整轮耗时 306.9 秒；本机交接回执报告原生合成播放实测 125.9 秒，属于既有短驻留，不计作 1800 秒完整常驻。最终 `summary.json` SHA-256 为 `c899099bb8c5f708a96fe86bdaaca237b65fd2d9cdece1f8e0e40fb6c3499152`，证据入口归 [#116 最终回执](https://github.com/lgw2023/U-AETHERIA/pull/116)。
+
+WP04 的 [Issue #118](https://github.com/lgw2023/U-AETHERIA/issues/118) 保持 Open，[PR #119](https://github.com/lgw2023/U-AETHERIA/pull/119) 保持 Draft；当前仍为制作准备。实施前核对最新 main，保留后续更新及 WP03 已完成的验收结论。
 
 ## 2. 必需输入
 
