@@ -22,6 +22,25 @@ class QuickChatTests(unittest.TestCase):
         self.scope = {"character_id": "a", "conversation_id": "first"}
         self.active = {"state": "active", "character_state": "active"}
 
+    def test_profile_allowlist_without_binding(self):
+        chat = QuickChat(self.args, lambda _: None)
+        profile = dict(display_name="资料", description="简介", language="zh")
+        body = dict(profile=profile, owner_id="owner", request_key="create-key")
+        receipt = dict(profile, version=1, character_id="a", owner_id="owner", model_ref="private")
+        current = dict(receipt, version=2, display_name="较新")
+        with patch("quick_chat.request", AsyncMock(side_effect=[receipt, current])) as ipc:
+            for item in (dict(body, conversation_id="unexpected"), dict(body, profile={"model_ref":"x"}),
+                         dict(body, profile={"persona":"x"}), {"profile":profile}):
+                self.assertEqual(chat.call("profile_create", item), {"error":"invalid_request"})
+            ipc.assert_not_awaited()
+            reply = chat.call("profile_create", body)
+            self.assertEqual(reply["current"]["display_name"], "较新")
+            self.assertEqual(reply["receipt"]["version"], 1)
+            self.assertNotIn("model_ref", reply["current"])
+            self.assertEqual(ipc.await_args_list[0].kwargs, body)
+            self.assertEqual(ipc.await_args_list[1].kwargs, {"character_id":"a"})
+        self.assertEqual(chat.scope, {})
+
     def test_retire_drains_binding_write_and_rejects_late_commands(self):
         entered, release = Event(), Event()
         def changed(scope):
