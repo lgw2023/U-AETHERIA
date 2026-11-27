@@ -6,7 +6,9 @@
 
 ## 1. 当前起点
 
-当前原生样本启动基线为 `main@0da802af2180a61f7af492335640ee83b2f0b762`（PR #95）。[Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)已提供仓库外素材准备器、复用共用播放器/视图的独立AppKit入口及原生专项驱动；复现步骤见[阶段 brief](qiguang-native-sample-production-brief.md)和[Codex任务](prompts/qiguang-native-sample-local-codex-2026-11-27.md)，实际状态见[记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。
+当前ART-W07启动基线为 `main@1544b57312fe83db0989facb55d6802899cb9cea`（PR #99）。[Issue #101](https://github.com/lgw2023/U-AETHERIA/issues/101)推进[外观工作室原型](appearance-studio-production-brief.md)：导入C03单图或完整W06样本，按实际能力预览，并演示“首帧→绑定确认→当前使用”的反馈。实施与本机验收范围分别见[记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)和[Codex任务](prompts/appearance-studio-local-codex-2026-11-27.md)。
+
+[Issue #97](https://github.com/lgw2023/U-AETHERIA/issues/97)已完成仓库外素材准备器、共用播放器/视图的独立AppKit入口及macOS原件专项；复现步骤见[原生brief](qiguang-native-sample-production-brief.md)，实际证据见[原生记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)。其1×实窗、双形态八表情、32段原件播放和退出清理均保留已验收结论。
 
 交付时已整合 `main@3b9572aa34ecb7ca3e46d9ca912d509810e18162`（PR #96），保留[A9真实文字路由与获准记忆](../quality/avatar-a9-live-memory-acceptance.md)的实现及本机结论。
 
@@ -63,6 +65,7 @@
 | [衣装体系](outfit-system.md) | 衣装主题、层次、识别点和交付粒度 |
 | [视觉成长候选](visual-growth.md) | 用纪念物、习惯动作和偏好表达长期陪伴 |
 | [Live2D 制作交接](live2d-production.md) | 原画分层、遮挡补绘、建模、能力映射和回退 |
+| [外观工作室原型](appearance-studio-production-brief.md) | C03真实资源能力、预览与当前使用、两阶段应用反馈演示及本机交接 |
 | [美术质量验收](asset-quality-standard.md) | 唯一的 ART-QA 场景、检查方法和证据要求 |
 | [DeepSeek 蓝色大肥鱼主线计划](deepseek-primary-asset-plan.md) | 默认 Q 版鲸鱼娘/女仆形象的现有素材盘点、原生能力、证据与 P0 剩余任务 |
 | [栖光女性角色设定](official-character.md) | 项目原创女性辅助角色的正式 brief，以用户提供的两张 Release 设计图为视觉基准 |
@@ -156,7 +159,8 @@
 | 栖光完整取放书节奏 R01（P1） | #89 复用 26 原件；18 逻辑/25 Chromium、两档 6 次正常速度实播与 389 对证据通过 | 保留[完整节奏报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)；其 J12/J03 建议已由 R02 完成 |
 | 栖光两处补帧及完整节奏 R02（P1） | #92 / PR #93 已完成；两图各 120 ms，20 逻辑/27 Chromium、两档实播及最终四组通过 | 作为 [OD-041 制作基线](qiguang-c03-selection-review.md)的已验收网页样片；栖光原生资源接入另列 |
 | 栖光 C03 制作基线（P1） | #94 / PR #95 已完成；51语义对象/50唯一摘要、9张静态与6张录像取样对照板已有实际核对 | 按该基线准备原生样本输入，旧原画结论保留 |
-| ART-W06 原生样本（P1） | #97：43路/42文件的准备器、原件与独立 AppKit 窗口已核验 | [实测记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；下一步为生产绑定 |
+| ART-W06 原生样本（P1） | #97 / PR #99已完成：43路/42文件的准备器、原件与独立 AppKit 窗口已核验 | [实测记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；生产绑定另行交接 |
+| ART-W07 外观工作室原型 | #101：C03单图/完整样本导入、资源选择、预览与应用状态演示 | [执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)区分工程、合成与原画状态；[本地任务](prompts/appearance-studio-local-codex-2026-11-27.md) |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。

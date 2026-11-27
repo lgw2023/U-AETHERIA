@@ -88,4 +88,4 @@
 
 第一套样本应完成原画、表情、一个可结束的动作与静态后备的完整交接，再扩展衣装和动作数量。交付验收必须指向同一套文件版本，不能用另一套模型的运行结果替代。
 
-本页定义通用制作规范。栖光C03现已有母版、全身/半身八表情、正侧背和R02取放书样片的实际网页验收；扁平PNG不计为可编辑分层或Live2D模型。下一ART-W06可从静态回退、表情及一个可结束的PNG序列样本开始交接，输入及缺项见[栖光制作基线第6节](qiguang-c03-selection-review.md#6-下一交付art-w06-最小资源交接)。分层路线仍须交付真实图层、补绘和遮挡检查。角色美术选择进入 [OD-041](../implementation/open-decisions.md#od-041)，试制阶段与依赖见[推进计划](delivery-plan.md)。
+本页定义通用制作规范。栖光C03的母版、全身/半身八表情、正侧背和R02取放书样片已完成网页验收；ART-W06独立原生样本也已完成静态回退、双形态表情和一个可结束PNG序列的macOS原件运行及目视，见[原生记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)与[PR #99](https://github.com/lgw2023/U-AETHERIA/pull/99)。当前ART-W07复用这些资源制作[外观工作室原型](appearance-studio-production-brief.md)。扁平PNG不计为可编辑分层或Live2D模型；分层路线仍须交付真实图层、补绘和遮挡检查，生产绑定另行交接。角色美术选择进入 [OD-041](../implementation/open-decisions.md#od-041)，试制阶段与依赖见[推进计划](delivery-plan.md)。

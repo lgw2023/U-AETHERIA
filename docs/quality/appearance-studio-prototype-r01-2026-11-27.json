@@ -1,0 +1,128 @@
+{
+  "record_type": "appearance_studio_prototype_review",
+  "date": "2026-11-27",
+  "issue": 101,
+  "status": "implemented_pending_local_browser_and_final_gates",
+  "baseline": {
+    "main": "1544b57312fe83db0989facb55d6802899cb9cea",
+    "tree": "43da69735e7bc43ef66b462335b85aca758483f5",
+    "w06_tested_head": "7b49d28f8b9a2c7a5e6903cb1f4b532fd5e7f352"
+  },
+  "scope": {
+    "new_artwork": false,
+    "core_binding_written": false,
+    "production_contract_changed": false,
+    "native_changes": false,
+    "residency_added": false,
+    "github_actions_changed": false
+  },
+  "inputs": {
+    "reference_routes": 43,
+    "reference_unique_png": 42,
+    "cycle_unique_png": 27,
+    "cycle_segments": 32,
+    "cycle_configured_ms": 8360,
+    "c03_single": {
+      "status": "passed",
+      "scope": "original-single-input-validation-only",
+      "bytes": 1081243,
+      "id": "single:e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "inputKind": "original",
+      "neutral": "full/E02",
+      "assets": {
+        "full/E02": {
+          "bytes": 1081243,
+          "height": 1448,
+          "path": "images/e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63.png",
+          "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+          "width": 1086
+        }
+      },
+      "capabilities": {
+        "fullExpressions": 1,
+        "halfExpressions": 0,
+        "cycleSegments": 0,
+        "cycleMs": 0
+      },
+      "browserReviewPerformed": false
+    },
+    "c03_decode": {
+      "status": "passed",
+      "format": "PNG",
+      "mode": "RGBA",
+      "size": [
+        1086,
+        1448
+      ],
+      "bbox_alpha": [
+        94,
+        77,
+        951,
+        1398
+      ],
+      "scope": "full-png-decode-only"
+    },
+    "complete_original_bundle": "not_available_in_this_workspace"
+  },
+  "worktree_checks": {
+    "platform": "Linux x86_64",
+    "python": "3.12.14",
+    "node": "24.22.3",
+    "reference_export": "passed",
+    "source_index": {
+      "records": 9,
+      "field_bindings": 162,
+      "status": "passed",
+      "original_asset_check": "not_run"
+    },
+    "index_python": {
+      "passed": 8,
+      "failed": 0
+    },
+    "preview_node": {
+      "passed": 39,
+      "failed": 0,
+      "studio_only": 19
+    },
+    "synthetic": {
+      "exit_code": 0,
+      "python_tests": 120,
+      "node_tests": 6,
+      "clean_commit": false,
+      "summary_sha256": "19b2610ed7893ddb3e8a21774185d34acbe11fe954ef995cf9ccde463f354f9e"
+    },
+    "protocol_validator": "passed",
+    "sqlite_validator": "passed",
+    "browser_suite": {
+      "status": "not_run",
+      "scenarios_prepared": 14,
+      "reason": "No runnable Chromium in executor; connected browsers cannot access executor local preview."
+    },
+    "ui_visual_review": {
+      "status": "not_run",
+      "screenshots": 0
+    },
+    "original_cycle_playback": {
+      "status": "not_run",
+      "runs": 0
+    }
+  },
+  "final_clean_head_checks": {
+    "status": "pending_local_codex",
+    "required_suites": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "receipt_location": "Issue #101 and associated PR"
+  },
+  "next": [
+    "new-page original single and complete W06 input review",
+    "16 expressions and two CSS stages",
+    "R02 real-clock playback in both sizes",
+    "application feedback and control/cleanup review",
+    "wide/narrow layout and keyboard review",
+    "clean final head four suites and merge"
+  ]
+}

@@ -71,7 +71,7 @@
 
 ## 7. 当前制作范围
 
-本节记录已完成制作链及当前交接，原生样本启动主线为 `0da802af2180a61f7af492335640ee83b2f0b762`。八模型新增制作仍暂缓；栖光分层、建模、原生接入与平台验收分别推进：
+本节记录已完成制作链及当前交接。原生样本已随PR #99完成，ART-W07启动主线为 `1544b57312fe83db0989facb55d6802899cb9cea`。八模型新增制作仍暂缓；栖光分层、建模、生产绑定与平台验收分别推进：
 
 1. 已完成两张正式 PNG 的逐项审阅与图文对照，保留真实发型、脸型、服装、饰品、色板、比例与气质的来源；
 2. 已完成女性 Q 版 C01–C03 制作，C03 经离线和本地网页审阅选为共同底稿；
@@ -85,6 +85,7 @@
 10. #92 / PR #93 已完成：M01 第四稿空手半收与 M02 第一稿闭书入掌桥接均为 1086×1448 RGBA 原始输出，各保持 120 ms；两档六次 R02 与六次 R01 正常速度比较、123 对证据、20 逻辑/27 Chromium 及最终四组通过；
 11. [#94](https://github.com/lgw2023/U-AETHERIA/issues/94) 按[选型材料](qiguang-c03-selection-review.md)、[逐件审阅索引](qiguang-c03-review-index.json)和[本地 Codex 任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)已核齐原件并完成两档对照，ART-W06 交接输入见[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)；
 12. [#97](https://github.com/lgw2023/U-AETHERIA/issues/97)交付显式启动的原生样本：中性首帧、全/半身各八表情和R02完整轮。映射与行为见[brief](qiguang-native-sample-production-brief.md)，Mac 实测时长、实窗表情与两处接缝见[验收记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；
+13. [#101](https://github.com/lgw2023/U-AETHERIA/issues/101)复用C03基线制作[外观工作室原型](appearance-studio-production-brief.md)，区分资源预览与两阶段应用反馈演示；实际工程与本机状态见[执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)，操作见[Codex任务](prompts/appearance-studio-local-codex-2026-11-27.md)。本轮不改变角色造型或生产绑定。
 13. 替代衣装、独立头像、新增动作、分层/遮挡补绘、建模及生产绑定保留独立制作与验收状态；物理2×与iPhone另列专项，各阶段按OD-012登记源稿、作者、来源和发行许可。
 
 蓝色大肥鱼仍是主线验收基准；栖光是辅助角色的增量制作。模型角色体系的后续工作不纳入本阶段完成条件。
