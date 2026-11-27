@@ -56,7 +56,8 @@ def edit(pet, pair):
 def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None):
     with tempfile.TemporaryDirectory(prefix="a12-ui-", dir="/tmp") as tmp, ExitStack() as stack:
         root = Path(tmp)
-        (root/"window.plist").write_bytes(plistlib.dumps({"top": True, "placement": {"width": 186, "x": .04, "y": .02}}))
+        placement = {"width": 186, "x": .88 if opts.mode == "resident" else .04, "y": .02}
+        (root/"window.plist").write_bytes(plistlib.dumps({"top": True, "placement": placement}))
         synthetic_art(stack)
         args = parser().parse_args(["--state", tmp, "--core-state", str(core), "--start-host", "dsh" if synthetic else "live"])
         args.probe, args.node, args.dsh = True, shutil.which("node"), opts.dsh.resolve()
