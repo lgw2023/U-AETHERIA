@@ -17,6 +17,8 @@ def command(store, method, request, valid_id):
             raise Rejected("invalid_request")
         return value
 
+    if request.get("owner_id", store.identity.owner_id) != store.identity.owner_id:
+        raise Rejected("stale_owner")
     character = identifier("character_id")
     persona = store.persona
     if method == "persona_get":

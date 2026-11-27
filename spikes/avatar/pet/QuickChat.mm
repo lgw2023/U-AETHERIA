@@ -1,6 +1,7 @@
 #import "QuickChat.h"
 #import "MemoryWindow.h"
 #import "ProfileWindow.h"
+#import "PersonaWindow.h"
 #import "../apple/Spike.h"
 
 static NSString *failure(NSString *code) {
@@ -21,6 +22,9 @@ static NSString *failure(NSString *code) {
     NSWindow *_window;
     MemoryWindow *_memory;
     ProfileWindow *_profile;
+    PersonaWindow *_persona;
+    NSString *_personaOwner;
+    NSButton *_openPersona;
     NSString *_ownerID, *_refreshCandidate;
     NSButton *_newCharacter, *_editProfile;
     NSButton *_memoryButton, *_basisButton;
@@ -55,8 +59,10 @@ static NSString *failure(NSString *code) {
     if ((self = [super init])) {
         _bind = [bind copy];
         _memory = [MemoryWindow new];
+        _persona = [PersonaWindow new];
         _profile = [ProfileWindow new];
         __weak QuickChat *weak = self;
+        _memory.changed = ^(NSString *character) { [weak memoryChanged:character]; };
         _profile.saved = ^(NSString *character, BOOL created) {
             QuickChat *chat = weak;
             if (!chat) return;
@@ -260,7 +266,8 @@ static NSString *failure(NSString *code) {
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
     _newCharacter = [self button:@"新建角色…" action:@selector(openProfile:)];
     _editProfile = [self button:@"编辑资料…" action:@selector(openProfile:)];
-    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile]];
+    _openPersona = [self button:@"角色人格…" action:@selector(openPersona:)];
+    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
     _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
@@ -310,11 +317,15 @@ static NSString *failure(NSString *code) {
     [self controls];
     [self refresh];
 }
+- (void)memoryChanged:(NSString *)character { [_persona memoryChanged:character]; }
+- (void)openPersona:(id)sender {
+    [_persona openForOwner:_personaOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
+}
 - (void)openProfile:(id)sender {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)stop { [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
 
 - (void)controls {
@@ -325,6 +336,7 @@ static NSString *failure(NSString *code) {
         return;
     }
     _newCharacter.enabled = !_busy && _ownerID != nil;
+    _openPersona.enabled = !_busy && _personaOwner && _characters.selectedItem.representedObject;
     _editProfile.enabled = _newCharacter.enabled && _characters.selectedItem.representedObject != nil;
     _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
     _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
@@ -387,7 +399,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)reload:(id)sender { [self choices:nil]; }
-- (void)characterChanged:(id)sender { [_profile close]; [self choices:_characters.selectedItem.representedObject]; }
+- (void)characterChanged:(id)sender { [_persona close]; [_profile close]; [self choices:_characters.selectedItem.representedObject]; }
 - (void)choices:(NSString *)candidate {
     if (_busy) return;
     [self clearBasis];
@@ -402,6 +414,8 @@ static NSString *failure(NSString *code) {
             return;
         }
         if (r[@"error"]) {
+            self->_personaOwner = nil;
+            [self->_persona close];
             self->_ownerID = nil;
             self->_online = NO;
             [self setMode:nil];
@@ -411,6 +425,10 @@ static NSString *failure(NSString *code) {
             if ((self->_ownerID && ![self->_ownerID isEqual:r[@"owner_id"]]) ||
                 (self->_characters.selectedItem && ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]]))
                 [self->_profile close];
+            if (![self->_personaOwner isEqual:r[@"owner_id"]] || [r[@"persona_review"] integerValue] != 1 ||
+                ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]]) [self->_persona close];
+            self->_personaOwner = [r[@"persona_review"] integerValue] == 1 ? r[@"owner_id"] : nil;
+            self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_newCharacter.toolTip = self->_editProfile.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
             NSDictionary *binding = r[@"binding"];
@@ -613,6 +631,11 @@ static NSString *failure(NSString *code) {
 - (BOOL)timerActive { return _timer.valid; }
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"chat"];
+    if ([action isEqual:@"persona"]) {
+        if ([command[@"persona"] isEqual:@"open"] && _openPersona.enabled) [_openPersona performClick:nil];
+        evidence(@{@"kind":@"chat_probe", @"action":action, @"persona":[_persona probe:command]});
+        return;
+    }
     if ([action isEqual:@"profile"]) {
         NSButton *entry = [command[@"profile"] isEqual:@"new"] ? _newCharacter :
             [command[@"profile"] isEqual:@"edit"] ? _editProfile : nil;
