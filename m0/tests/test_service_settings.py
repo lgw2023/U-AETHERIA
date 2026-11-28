@@ -74,6 +74,12 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(enabled["state"], "applied")
         with self.assertRaisesRegex(Rejected,"version_conflict"):
             await self.service_call("service_apply", **peer)
+        revision = self.service.status()["revision"]
+        rejected = await self.service_call("service_receipt", request_key=peer["request_key"])
+        self.assertEqual(rejected["reason"],"version_conflict")
+        with self.assertRaisesRegex(Rejected,"id_conflict"):
+            await self.service_call("service_disable",request_key=peer["request_key"],expected_revision=revision)
+        self.assertEqual(self.service.status()["revision"],revision)
         _, scope = new_conversation(self.store)
         for i in range(2):
             fields = dict(method="submit", operation=f"op-{i}", text="hold", **scope._asdict())

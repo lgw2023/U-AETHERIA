@@ -59,7 +59,7 @@ class ServiceSettings:
         self.deferred_receipt = None
 
     def latest(self, *, mutation=False):
-        where = "AND method != 'service_review'" if mutation else ""
+        where = "AND json_extract(result, '$.target_revision') IS NOT NULL" if mutation else ""
         return self.db.execute(f"""SELECT * FROM service_operations
             WHERE owner_id=:owner_id AND host_id=:host_id {where} ORDER BY serial DESC LIMIT 1""",
                                self.scope).fetchone()
@@ -106,7 +106,11 @@ class ServiceSettings:
         # Disk-full/SQLite write failure after runtime establishment is recoverable
         # without running the transition twice. A cold Core uses the journal.
         self.deferred_receipt = (key, result, state, reason)
-        self.flush_receipt()
+        try:
+            self.flush_receipt()
+        except sqlite3.Error:
+            # Leave admission closed until a later RPC can persist the outcome.
+            pass
 
     def flush_receipt(self):
         if self.deferred_receipt:
@@ -128,31 +132,21 @@ class ServiceSettings:
         if existing:
             if method != "service_receipt" and existing["digest"] != digest:
                 raise Rejected("id_conflict")
-            return json.loads(existing["result"])
+            original = json.loads(existing["result"])
+            if original["state"] == "rejected" and method != "service_receipt":
+                raise Rejected(original["reason"])
+            return original
         if method == "service_receipt":
             raise Rejected("not_found")
-        if not self.core.live:
-            raise Rejected("live_unavailable")
-        disk = read_route(self.directory)
-        revision = self.revision(disk)
-        if self.switching or fields["expected_revision"] != revision:
-            raise Rejected("version_conflict")
-        if method == "service_disable":
-            source = disk if disk.grant else self.core.live
-            raw, route = document({k: source.public[k] for k in EDITABLE if k in source.public})
-        else:
-            raw, route = document(fields["draft"])
-        result = dict(request_key=key, method=method, revision=revision, grant=route.grant)
+        try:
+            disk, raw, route, result = self.prepare(method, fields)
+        except Rejected as exc:
+            self.record(key, method, digest, dict(request_key=key, method=method, state="rejected", reason=str(exc)))
+            raise
         if method == "service_review":
             result.update(state="reviewed", review=projection(route, self.db))
             self.record(key, method, digest, result)
             return result
-        if method == "service_apply":
-            review = self.lookup(fields["review_key"]) if valid_id(fields["review_key"]) else None
-            checked = json.loads(review["result"]) if review else {}
-            if checked.get("state") != "reviewed" or checked["revision"] != revision or checked["grant"] != route.grant:
-                raise Rejected("version_conflict")
-            raw, route = document(fields["draft"], True, route.grant)
         result.update(state="applying", target_revision=route.revision)
         self.record(key, method, digest, result)
         self.switching = True
@@ -171,6 +165,27 @@ class ServiceSettings:
                 self.core.runtime.cancel()
         self.transition = asyncio.create_task(self.replace(key, result, disk, raw))
         return result
+
+    def prepare(self, method, fields):
+        if not self.core.live:
+            raise Rejected("live_unavailable")
+        disk = read_route(self.directory)
+        revision = self.revision(disk)
+        if self.switching or fields["expected_revision"] != revision:
+            raise Rejected("version_conflict")
+        if method == "service_disable":
+            source = disk if disk.grant else self.core.live
+            raw, route = document({k: source.public[k] for k in EDITABLE if k in source.public})
+        else:
+            raw, route = document(fields["draft"])
+        result = dict(request_key=fields["request_key"], method=method, revision=revision, grant=route.grant)
+        if method == "service_apply":
+            review = self.lookup(fields["review_key"]) if valid_id(fields["review_key"]) else None
+            checked = json.loads(review["result"]) if review else {}
+            if checked.get("state") != "reviewed" or checked["revision"] != revision or checked["grant"] != route.grant:
+                raise Rejected("version_conflict")
+            raw, route = document(fields["draft"], True, route.grant)
+        return disk, raw, route, result
 
     def publish(self, expected, raw):
         fd, name = tempfile.mkstemp(prefix=".service-", dir=self.directory)
