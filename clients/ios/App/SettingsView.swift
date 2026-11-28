@@ -9,9 +9,13 @@ struct SettingsView: View {
         case revoke, reset, start
     }
 
+    private enum Confirmation: String, Identifiable {
+        case revoke, reset
+        var id: Self { self }
+    }
+
     @AccessibilityFocusState(for: .voiceOver) private var focusedAction: Action?
-    @State private var lifecycleDialogPresented = false
-    @State private var revoking = false
+    @State private var confirmation: Confirmation?
     @State private var returnFocus: Action?
 
     var body: some View {
@@ -74,17 +78,15 @@ struct SettingsView: View {
 
             Section {
                 Button("模拟撤销", role: .destructive) {
-                    revoking = true
                     returnFocus = .revoke
-                    lifecycleDialogPresented = true
+                    confirmation = .revoke
                 }
                 .disabled(!store.session.canEditDraft)
                 .accessibilityIdentifier("action.revoke")
                 .accessibilityFocused($focusedAction, equals: .revoke)
                 Button("重置预览", role: .destructive) {
-                    revoking = false
                     returnFocus = .reset
-                    lifecycleDialogPresented = true
+                    confirmation = .reset
                 }
                 .accessibilityIdentifier("action.reset")
                 .accessibilityFocused($focusedAction, equals: .reset)
@@ -110,10 +112,11 @@ struct SettingsView: View {
         } message: {
             Text("合成角色、消息、记忆与草稿将被清除。当前 Mock 连接状态保留，在线时可以手动重新载入示例。")
         }
-        .sheet(isPresented: $lifecycleDialogPresented, onDismiss: {
+        .sheet(item: $confirmation, onDismiss: {
             focusedAction = returnFocus
             returnFocus = nil
-        }) {
+        }) { dialog in
+            let revoking = dialog == .revoke
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text(revoking ? "撤销此预览？" : "重置预览？")
@@ -130,15 +133,16 @@ struct SettingsView: View {
                             returnFocus = .start
                             store.reset()
                         }
-                        lifecycleDialogPresented = false
+                        confirmation = nil
                     }
                     .accessibilityIdentifier(revoking ? "action.confirmRevoke" : "action.confirmReset")
-                    Button("取消", role: .cancel) { lifecycleDialogPresented = false }
+                    Button("取消", role: .cancel) { confirmation = nil }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
             }
             .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.hidden)
         }
     }
 }

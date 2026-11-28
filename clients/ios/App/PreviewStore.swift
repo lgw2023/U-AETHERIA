@@ -51,13 +51,13 @@ final class PreviewStore: ObservableObject {
 
     func revoke() {
         if session.revoke() {
-            report("Mock 已撤销，合成缓存与草稿已清除。")
+            report("Mock 已撤销，合成缓存与草稿已清除。", priority: .high)
         }
     }
 
     func reset() {
         if session.reset() {
-            report("预览已重置，可以重新开始。")
+            report("预览已重置，可以重新开始。", priority: .high)
         }
     }
 
@@ -74,8 +74,11 @@ final class PreviewStore: ObservableObject {
         }
     }
 
-    private func report(_ message: String) {
+    private func report(_ message: String, priority: UIAccessibilityPriority = .default) {
         notice = message
-        UIAccessibility.post(notification: .announcement, argument: message)
+        let announcement = NSAttributedString(string: message, attributes: [
+            .accessibilitySpeechAnnouncementPriority: priority
+        ])
+        UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 }
