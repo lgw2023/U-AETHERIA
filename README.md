@@ -99,4 +99,6 @@ Avatar Workshop 代码已合并，八形象可以从私有本机包加载。逐�
 
 角色美术制作基线已起草，包含同角色多形态、表情/动作样张要求及原创角色 brief。默认 DeepSeek 与八款外观沿用现状；新增视觉方案按 OD-041 评审。样张、动画、模型及外观工作室视觉稿的交付顺序见[美术推进计划](docs/art-direction/delivery-plan.md)。
 
+栖光外观工作室工作装合书 R02 已随 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 合并，[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed；两衣装预览与演示应用的完成记录见[报告](docs/quality/appearance-studio-work-closing-r02-2026-11-28.md)。[Issue #134](https://github.com/lgw2023/U-AETHERIA/issues/134) 的 WP06 闭书双手下放初段已通过本机静态验收；复用 single 页面，保留既有四帧合书、原生样本与工作室能力。[本机原画报告](docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md) · [WP06 brief](docs/art-direction/qiguang-work-book-lowering-production-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-lowering-local-codex-2026-11-28.md)。
+
 M3 iPhone 产品客户端、M4 主动行为与设备同步、M5 正式发行处于规划阶段。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)

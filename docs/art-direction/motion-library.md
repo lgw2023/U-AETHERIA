@@ -104,3 +104,11 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 十二接缝、两档正常速度和 B05→P00 已完成本机整段审阅：小/大档实测取书 3481.3 / 3481.9 ms、放书 3182.5 / 3181.7 ms、完整轮 8365.3 / 8365.3 ms，18 项逻辑、25 组 Chromium 与 389 对网页证据通过；当前 R01 整轮可接受，下一轮平滑补帧优先 `J12（B05→P00）` 空手收手与 `J03（U06→T01）` 上移桥接，B06/P04 持时保持。离线硬切视频表示配置持时，不证明网页调度或平台播放；规格见[完整节奏 brief](qiguang-book-cycle-production-brief.md)，实际输入、离线/网页与工程结果见[阶段报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)。
 
 当前[#92](https://github.com/lgw2023/U-AETHERIA/issues/92)已选M01第四稿（B05→P00）和M02第一稿（U06→T01）用于本机审阅。`cycle-r02`三段16/15/32段、3480/3180/8360 ms；M02 120＋T01 180替代T01 300，B05 120＋M01 120替代B05 240。原R01与其他四组共十五条保持，B06/P04回视/末P00持时不变。四参考已齐，两新图原字节交付，M01存在轻微先下垂收指、M02分步上移；两档实播均接受 120 ms 补帧；规格归[R02 brief](qiguang-book-cycle-r02-production-brief.md)，实际状态归[R02记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
+
+## 8. 工作装合书与下放初段
+
+工作装 WP01→WP04→WP05→WP03 以 240/240/180/540 ms 完成一次 1200 ms 合书，网页时序 #126、原生样本 #128 与两衣装工作室 #131 已验收。[PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 已合并、[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed；普通入选及 Stop 回 WP01，自然完成及活动减少动态为 WP03，隐藏取消后保持，恢复不续播。实际结果见[工作室记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)。
+
+当前 [#134 WP06](qiguang-work-book-lowering-production-brief.md) 已通过闭书双手下放初段静态验收。WP03 已闭合的同一本书保持直立完整可见，左手握脊、右掌托底，书与双手较 WP03 下移，人物站位和衣装保持。W01 仅提供身份、衣装、锚点及后续空手终点参照；本阶段分别观察 WP03→WP06 下放与 W01 衣装锚点，不把 WP06→W01 当作已完成的松手、书本离场或连续动画。
+
+本轮已交付三原件与 15 板，选定第十候选并完成离线审阅；本机复用 single 页面，计划 34 对真实 PNG/UI JSON 和四条两档浅深底观察，当前待验。四帧 work-closing 的节拍、低动态终态、Stop 规则、W06 schema、原生与 W07 工作室均保持。[制作 brief](qiguang-work-book-lowering-production-brief.md) · [本机任务](prompts/qiguang-work-book-lowering-local-codex-2026-11-28.md)。
