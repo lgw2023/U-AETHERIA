@@ -1,8 +1,8 @@
 # 宠物外观推进与交付计划
 
-**日期：2026-11-28 · 状态：DeepSeek、A2–A15、C03 基础装、W06/W07 与含 WP08 的九张工作装静态已验收；WP08 PR #141 已合并、#140 已 Completed；当前 #142 接续 WP09–WP14 六张下降、下沿离场与收手静态组，离线审阅已完成、本机与最终门禁待运行；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**日期：2026-11-28 · 状态：DeepSeek、A2–A15、C03 基础装、W06/W07 与含 WP08 的九张工作装静态已验收；WP08 PR #141 已合并、#140 已 Completed；当前 #142 接续 WP09–WP14 六张下降、下沿离场与收手静态组，本机八图静态组已验收，最终干净提交与合并回执见 [PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143)；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
-WP08 [PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141) 已合并、[Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 已 Completed，受测与合并树一致。接续基线为 `main@f407ef252b8398e8712e50b537872f9b3a816fa0`，tree `c3b1077daca6cb428ea56ed4b3a04aaaa80a3a8c`。当前 [#142](https://github.com/lgw2023/U-AETHERIA/issues/142) 一次接续 WP09–WP14 六张下降、下沿离场与收手静态，连同原字节 WP08/W01 共八图。书沿腿靴前方下降并逐步越过源 `y=1448`，双手回到 W01；本组八原件及 15 板内容的离线静态审阅已完成，本机静态与最终门禁待运行。[下降与下沿静态组 brief](qiguang-work-book-exit-production-brief.md) · [本机任务](prompts/qiguang-work-book-exit-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。四姿势 1200 ms 合书、两衣装预览及演示应用继续保留；A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132)、A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 保持各自范围。
+WP08 [PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141) 已合并、[Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 已 Completed，受测与合并树一致。接续基线为 `main@f407ef252b8398e8712e50b537872f9b3a816fa0`，tree `c3b1077daca6cb428ea56ed4b3a04aaaa80a3a8c`。当前 [#142](https://github.com/lgw2023/U-AETHERIA/issues/142) 一次接续 WP09–WP14 六张下降、下沿离场与收手静态，连同原字节 WP08/W01 共八图。书沿腿靴前方下降并逐步越过源 `y=1448`，双手回到 W01；本机实看八原件及 15 板，实收 88 对，8 次端点返回全图零差。[下降与下沿静态组 brief](qiguang-work-book-exit-production-brief.md) · [本机任务](prompts/qiguang-work-book-exit-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。四姿势 1200 ms 合书、两衣装预览及演示应用继续保留；A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132)、A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 保持各自范围。
 
 本轮选型材料以 `main@a08f5db2fb177c8a7a6d310c14166396ab4f5702` 为基线，已包含 #93 / #91 并整合 [A8](../quality/avatar-a8-stream-continuity-acceptance.md) 和 #88，保留 [A7](../quality/avatar-a7-live-dialogue-acceptance.md)、[A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)、[A3 快捷聊天](../quality/avatar-a3-quick-chat-acceptance.md)与 [A4 回执结算](../quality/avatar-a4-receipt-acceptance.md)。DeepSeek A2 原画视觉、手动及绑定会话回归、2325.037 秒常驻已完成；完整常驻标准为 1800 秒（30 分钟）。离屏图库与独立手动播放工具已按[独立演进方式](independent-evolution.md)完成整合和历史 CI。栖光母版 #61、全身八表情 #69、跨形态 #73、关键姿势 #77、书本 #81、接触 #83 和下沿 #86 均已完成各自验收。R01 整段已由 #89 / #91 完成；R02 两补帧及整轮已由 [#92 / PR #93](https://github.com/lgw2023/U-AETHERIA/pull/93) 完成本机原画、最终四组与合并。已通过[C03 选型证据与制作基线](qiguang-c03-selection-review.md)、[审阅索引](qiguang-c03-review-index.json)和[本地任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)归集已验收材料，并完成[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)。此计划与感知工程分别维护验收记录和交付节奏。
 
@@ -175,11 +175,11 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 
 WP08 相对 WP07 头顶高 1、左靴底低 2、右靴底低 3 源像素；大档参考线可见靴底略低，离线并排未见明显整身跳位，本机同台可见轻微靴底高差。本机实收 34 对，8 次切入有变化、8 次返回全图零差，4 条可信点选观察及生命周期通过。最终四组与合并树见[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。实际记录见[阶段 MD](../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json)，制作与操作见[brief](qiguang-work-book-hand-release-production-brief.md)和[本机任务](prompts/qiguang-work-book-hand-release-local-codex-2026-11-28.md)。
 
-### 3.20 ART-W04 WP09–WP14 下降、下沿离场与收手静态组（本机待验）
+### 3.20 ART-W04 WP09–WP14 下降、下沿离场与收手静态组（已通过本机静态验收）
 
-当前 [#142](https://github.com/lgw2023/U-AETHERIA/issues/142) 一次接续 WP09–WP14 六张下降、下沿离场与收手静态，连同原字节 WP08/W01 共八图。书沿腿靴前方下降并逐步越过源 `y=1448`，双手回到 W01；本组八原件及 15 板内容的离线静态审阅已完成，本机静态与最终门禁待运行。[下降与下沿静态组 brief](qiguang-work-book-exit-production-brief.md) · [本机任务](prompts/qiguang-work-book-exit-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。
+当前 [#142](https://github.com/lgw2023/U-AETHERIA/issues/142) 一次接续 WP09–WP14 六张下降、下沿离场与收手静态，连同原字节 WP08/W01 共八图。书沿腿靴前方下降并逐步越过源 `y=1448`，双手回到 W01；本机实看八原件及 15 板，实收 88 对，8 次端点返回全图零差。[下降与下沿静态组 brief](qiguang-work-book-exit-production-brief.md) · [本机任务](prompts/qiguang-work-book-exit-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。
 
-八图一次建立两档四底及参考线 80 对静态主矩阵，另采 8 对端点返回，主计划共 88 对。四种浅深舞台条件自然正反点选共 60 次可信改选，形成 8 条、64 阶段观察；反序的四个 W01 起点复用正序终点，画面复用不加算实采。原件、板图与来源在仓库外交付；实际执行前不得将计划计为通过。
+八图一次建立两档四底及参考线 80 对静态主矩阵，另采 8 对端点返回，主实采共 88 对。四种浅深舞台条件自然正反点选共 60 次可信改选，形成 8 条、64 阶段观察；反序的四个 W01 起点复用正序终点，画面复用不加算实采。原件、板图与来源在仓库外交付；8 次端点与基准逐 RGBA 相等。
 
 ## 4. 先行处理的具体缺口
 

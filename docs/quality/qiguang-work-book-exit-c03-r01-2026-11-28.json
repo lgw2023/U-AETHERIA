@@ -3,8 +3,8 @@
   "date": "2026-11-28",
   "stage": "ART-W04 work book exit static R01",
   "issue": 142,
-  "pr": null,
-  "status": "offline_static_group_reviewed_pending_local_acceptance",
+  "pr": 143,
+  "status": "local_static_group_accepted",
   "scope": "six new static descent/boundary/recovery poses plus exact accepted WP08 and W01; no new runtime playback configuration",
   "baseline": {
     "main_sha": "f407ef252b8398e8712e50b537872f9b3a816fa0",
@@ -1277,7 +1277,7 @@
     }
   },
   "local_special": {
-    "status": "not_run",
+    "status": "passed",
     "static_plan": {
       "raws": 8,
       "sizes": 2,
@@ -1318,36 +1318,191 @@
       "endpoint_comparisons": 8,
       "event_counts": "report actual trusted click/change; do not fabricate event counts"
     },
-    "actual": null,
-    "lifecycle": null,
-    "failed_batches": [],
+    "actual": {
+      "base_pairs": 64,
+      "guide_pairs": 16,
+      "static_pairs": 80,
+      "endpoint_pairs": 8,
+      "main_pairs": 88,
+      "trusted_reselections": 60,
+      "sequence_events": {
+        "click": 60,
+        "change": 60
+      },
+      "all_file_input_events": {
+        "click": 143,
+        "change": 143
+      },
+      "directional_observations": 8,
+      "stages": 64,
+      "reused_reverse_starts": 4,
+      "extra_stage_png_only": 2,
+      "malformed_fixture_files": 1,
+      "extra_pairs": 0,
+      "failed_browser_batches": 0,
+      "fresh_endpoints_rgba_equal": 8,
+      "device_pixel_ratio": 1,
+      "visual_viewport_scale": 1,
+      "screenshot_integer_bounds_px": [
+        [
+          187,
+          249
+        ],
+        [
+          373,
+          497
+        ]
+      ],
+      "chromium": "151.0.7922.34",
+      "playwright": "1.62.1"
+    },
+    "lifecycle": {
+      "reduced": {
+        "manual": true,
+        "emulatedSystem": true
+      },
+      "reload": {
+        "created": 230,
+        "released": 230,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false,
+        "pageErrors": 0,
+        "externalRequests": 0
+      },
+      "empty": {
+        "value": "geometry",
+        "src": null,
+        "importHidden": true
+      },
+      "closed": {
+        "created": 1,
+        "released": 1,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false,
+        "pageErrors": 0,
+        "externalRequests": 0
+      },
+      "pageClosed": true,
+      "browserDisconnected": true,
+      "badScreenshotDiffPixels": 0
+    },
+    "failed_batches": [
+      {
+        "stage": "intake-attempt01",
+        "reason": "Python environment lacked Pillow before verification/measurement started",
+        "adopted": false,
+        "rerun": "complete-package and read-only measurement passed in existing Pillow environment"
+      }
+    ],
     "real_os_reduce_motion_switch_operated": false,
     "physical_2x_tested": false,
-    "iphone_tested": false
+    "iphone_tested": false,
+    "source_review": {
+      "received_raws_viewed": 8,
+      "received_boards_viewed": 15,
+      "method": "Read-only display derivatives from each received file; source pixels checked on original PNGs.",
+      "decoded_pngs": 42,
+      "source_sheet_equal_cells": 8,
+      "source_geometry": [
+        {
+          "id": "WP08",
+          "left": 1327,
+          "left_aux": 1323,
+          "right": 1326,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP09",
+          "left": 1325,
+          "left_aux": 1321,
+          "right": 1325,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP10",
+          "left": null,
+          "left_aux": 1323,
+          "right": 1327,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP11",
+          "left": null,
+          "left_aux": 1322,
+          "right": 1326,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP12",
+          "left": null,
+          "left_aux": 1323,
+          "right": 1327,
+          "y1447_at_128": 174,
+          "y1447_at_240": 173
+        },
+        {
+          "id": "WP13",
+          "left": 1328,
+          "left_aux": 1324,
+          "right": 1327,
+          "y1447_at_128": 174,
+          "y1447_at_240": 173
+        },
+        {
+          "id": "WP14",
+          "left": 1327,
+          "left_aux": 1323,
+          "right": 1327,
+          "y1447_at_128": 173,
+          "y1447_at_240": 171
+        },
+        {
+          "id": "W01",
+          "left": 1321,
+          "left_aux": 1319,
+          "right": 1321,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        }
+      ],
+      "measurements_match_package": true
+    },
+    "evidence_root": "wp09-wp14-r01",
+    "evidence_sha256": {
+      "verify.json": "e7495401f56d4cdc3b9fa834a6a178fda7554994ba32805b94715818a43717cf",
+      "measure.json": "e1bdc1dd3b44a7753e2a5ee75587c59f21771d4a46e7fe2537d582c5c6835bd3",
+      "intake.json": "f4992b80962b584456d37e5091abf6ee89c02f28c6a1b701884f1c2b6ad1089f",
+      "receipt-index.json": "5af59b3e11e51db1f9882975f8e6ede7bb58001448aff6c4529b818ade4020f3",
+      "browser01/events.json": "597b8b12ca6526c7ad7579671eb16d242cf907eda17e62037aa49c71e958de75",
+      "browser01/observed-sequences.json": "f1c98c9e9798d5564de48a40e7fe42dafedb4c553eee6949a22403fa8959afb7",
+      "endpoints.json": "85baf49ab9a552a054f15f13946e4441d1b27bc3a8f8fb4c3c7816ea8120ade9",
+      "browser01/lifecycle.json": "1b905f9fea88c6b05dba71a77b21e021d659c4b6a94b7449cfccf99c198f1a31",
+      "actual.json": "d458e898128c30573ca4b0b84bcb59fef1e848e594a3593c72a863636ef785d9"
+    }
   },
   "local_gates": {
-    "status": "not_run",
-    "tested_head": null,
-    "tested_tree": null,
-    "platform": null,
-    "started_at": null,
-    "finished_at": null,
-    "duration_seconds": null,
-    "suite_exit_codes": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "clean_commit": null,
-    "summary_sha256": null
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+    "evidence": "wp09-wp14-r01/final-receipt.json",
+    "scope": "Clean final DCO commit; start/end SHA and tree, platform, tool versions, four exit codes, times and summary digest published after commit."
   },
   "merge": {
-    "status": "not_merged",
-    "commit": null,
-    "tree": null,
-    "tested_tree_equal": null,
-    "issue_completed": false
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+    "pull_request": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+    "verification": "Actual merge tree and whole-tree diff compared with final tested tree before issue completion."
   },
   "preserved": [
     "W01 and WP01-WP08 accepted statics",

@@ -117,6 +117,6 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 工作装收尾采用基础装已验收的**源 y=1448 下沿画外通道**，书沿正前方、腿靴前方逐步离开，最终回 W01 空手。接触与离手已由 WP06/WP07/WP08 分段补齐；当前 [#142](https://github.com/lgw2023/U-AETHERIA/issues/142) 一次制作 WP09–WP14 六张下降、越界及收手静态，与原字节 WP08/W01 共八图。手臂在书下降期间逐步回收，最后窄条离开下沿后由 W01 接续。[下降与下沿静态组 brief](qiguang-work-book-exit-production-brief.md) · [本机任务](prompts/qiguang-work-book-exit-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。
 
-基础装[接触](qiguang-book-contact-production-brief.md)、[下沿](qiguang-book-boundary-production-brief.md)和 [R02 收手补帧](qiguang-book-cycle-r02-production-brief.md)提供分镜依据。新六张的书顶目标 1050／1154／1228／1302／1376／1428 源像素只作制作计划，实际书位、可见面积和手型另记。当前本组八原件及 15 板内容的离线静态审阅已完成，本机静态与最终门禁待运行；正常速度放书时序及播放控制在原画组就绪后另验。
+基础装[接触](qiguang-book-contact-production-brief.md)、[下沿](qiguang-book-boundary-production-brief.md)和 [R02 收手补帧](qiguang-book-cycle-r02-production-brief.md)提供分镜依据。新六张的书顶目标 1050／1154／1228／1302／1376／1428 源像素只作制作计划，实际书位、可见面积和手型另记。当前本机实看八原件及 15 板，实收 88 对，8 次端点返回全图零差；正常速度放书时序及播放控制在原画组就绪后另验。
 
 固定完整 1086×1448 源画布与角色站位，书体越过源下沿时才减少可见部分，靴底不作为消失线；不以缩小、淡出或整图位移替代原画分镜。四帧 work-closing 的 240/240/180/540 ms 节拍、减少动态终态、Stop 规则、W06 schema、原生与 W07 工作室继续保留；生产衣装 Binding 另行交接。

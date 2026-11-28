@@ -2,7 +2,7 @@
 
 2026-11-28 · [Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) · [制作 brief](../qiguang-work-book-exit-production-brief.md)。
 
-本任务用于八图有限组到场后的 macOS 验包、原画静态审阅和工程收尾。六张新增 WP09–WP14 与原字节 WP08/W01 一起验收。当前状态为 离线静态组审阅已完成，可进入本机验收；本组本机及四组门禁未运行。原件、生成追溯、ZIP 外部摘要和实际执行结果以[阶段 MD](../../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)、[JSON](../../quality/qiguang-work-book-exit-c03-r01-2026-11-28.json)、本轮 Issue 及包内清单为准。
+本任务用于八图有限组到场后的 macOS 验包、原画静态审阅和工程收尾。六张新增 WP09–WP14 与原字节 WP08/W01 一起验收。本机八图静态组已验收，最终干净提交与合并回执见 [PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143)。原件、生成追溯、ZIP 外部摘要和实际执行结果以[阶段 MD](../../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)、[JSON](../../quality/qiguang-work-book-exit-c03-r01-2026-11-28.json)、本轮 Issue 及包内清单为准。
 
 
 已实制 25 次、选六稿、保留 19 张未选输出；WP09–WP14 依次选第 9／5／1／7／1／2 稿。八件 selected raw 已完整解码为 1086×1448 RGBA8，WP08/W01 与前序原件逐字节相同。生成输入与派生链按实际 `GENERATION.json` 核对。15 板内容已完成主审与独立审阅，42/42 PNG 完整解码、源表8/8逐RGBA相等；本机仍按实收再次核验。
