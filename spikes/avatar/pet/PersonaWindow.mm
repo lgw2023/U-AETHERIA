@@ -188,6 +188,7 @@ static BOOL writable(NSDictionary *schema) {
     if (_pending) [self dispatchPending];
     else [self refresh];
 }
+- (void)closeForCharacter:(NSString *)character { if ([_target isEqual:character]) [self close]; }
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; [self persist]; }
 - (BOOL)candidatePane { return _pane == Candidates || _pane == AllCandidates; }

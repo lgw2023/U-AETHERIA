@@ -48,6 +48,16 @@ def experience_refs(store, row, *, include_reply=True):
     """, (row["operation"],)) if source["kind"] in kinds]
 
 
+def turn_snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
+    # A completed conversation entry has its own historical projection rules.
+    # An ongoing turn must still belong to its original lifecycle generation.
+    if scope != LEGACY and not metadata.get("cognitive_manifest") and (admitted := metadata.get("scope")):
+        current = store.identity.get(scope.character_id)
+        if current["permission_version"] != admitted["permission_version"]:
+            return False
+    return snapshot_live(store, scope, metadata, dispatch=dispatch, recipient=recipient)
+
+
 def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
     if manifest := metadata.get("cognitive_manifest"):
         return store.cognitive.check(scope, manifest, recipient, dispatch=dispatch).allows(dispatch=dispatch)

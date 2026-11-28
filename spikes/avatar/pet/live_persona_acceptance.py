@@ -2,7 +2,7 @@
 import argparse
 import asyncio
 from collections import Counter
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -53,8 +53,9 @@ def edit(pet, pair):
 
 
 @contextmanager
-def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None):
-    with tempfile.TemporaryDirectory(prefix="a12-ui-", dir="/tmp") as tmp, ExitStack() as stack:
+def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None, renderer_state=None):
+    directory = nullcontext(str(renderer_state)) if renderer_state else tempfile.TemporaryDirectory(prefix="a12-ui-", dir="/tmp")
+    with directory as tmp, ExitStack() as stack:
         root = Path(tmp)
         placement = {"width": 186, "x": .88 if opts.mode == "resident" else .04, "y": .02}
         (root/"window.plist").write_bytes(plistlib.dumps({"top": True, "placement": placement}))
@@ -83,6 +84,28 @@ def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None):
         asyncio.run(gone(status[key]))
 
 
+def prepare_fields(pet, endpoint, scope):
+    edit(pet, MANUAL)
+    for _ in range(2):
+        chat_turn(pet, endpoint, scope, OBSERVATION)
+    row = act(pet, "open")
+    indices = [i for i, text in enumerate(row["sources"]) if text.endswith("　" + OBSERVATION)]
+    assert len(indices) == 2
+    for index in indices:
+        memory(pet, "source", index=index)
+        act(pet, "extract")
+    assert "已接受" in act(pet, "accept")["notice"]
+    memory(pet, "close")
+    action(pet, "open")
+    action(pet, "pane", index=1)
+    assert action(pet, "item", index=1)["detail"].count("来源 ") == 2
+    candidate = action(pet, "evaluate")["selected"]
+    assert len(candidate["evidence_refs"]) == 2
+    assert action(pet, "accept")["version"] == 3
+    probe(pet, "close")
+    return candidate
+
+
 def prepare(opts, core, out, endpoint):
     core.mkdir(mode=0o700)
     with native(opts, core, out, synthetic=True, endpoint=endpoint) as pet:
@@ -91,24 +114,7 @@ def prepare(opts, core, out, endpoint):
         control(pet, "retry")
         inspect(pet, lambda r: not r["busy"] and r["character"] == ROLE)
         scope = choose(pet, ROLE)["scope"]
-        edit(pet, MANUAL)
-        for _ in range(2):
-            chat_turn(pet, endpoint, scope, OBSERVATION)
-        row = act(pet, "open")
-        indices = [i for i, text in enumerate(row["sources"]) if text.endswith("　" + OBSERVATION)]
-        assert len(indices) == 2
-        for index in indices:
-            memory(pet, "source", index=index)
-            act(pet, "extract")
-        assert "已接受" in act(pet, "accept")["notice"]
-        memory(pet, "close")
-        action(pet, "open")
-        action(pet, "pane", index=1)
-        assert action(pet, "item", index=1)["detail"].count("来源 ") == 2
-        candidate = action(pet, "evaluate")["selected"]
-        assert len(candidate["evidence_refs"]) == 2
-        assert action(pet, "accept")["version"] == 3
-        probe(pet, "close")
+        candidate = prepare_fields(pet, endpoint, scope)
         assert len(endpoint.requests) == 2
     with sqlite3.connect(core/"core.sqlite") as db:
         assert db.execute("SELECT count(*) FROM live_admissions").fetchone()[0] == 0

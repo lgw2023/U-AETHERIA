@@ -10,7 +10,7 @@ from unittest.mock import patch
 from aetheria_m0.cognitive import CognitiveContextRequest, ProviderRecipient
 from aetheria_m0.history import build
 from aetheria_m0.identity import Rejected
-from aetheria_m0.store import Store
+from aetheria_m0.store import Store, VERSION
 from m0.tests.test_identity_conversation import MIGRATIONS, new_conversation
 from m0.tests.test_memory import source, scopes_card
 
@@ -101,7 +101,7 @@ class ProfileReceiptTests(unittest.TestCase):
         upgraded = Store(self.path)
         self.addCleanup(upgraded.close)
         self.assertEqual(upgraded.identity.get(char["character_id"]), char)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 9)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], VERSION)
         self.assertFalse(db.execute("PRAGMA foreign_key_check").fetchall())
 
     def test_profile_change_preserves_roles_memory_history_and_persona_ledger(self):

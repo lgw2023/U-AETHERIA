@@ -1,17 +1,19 @@
 # 本地 Codex 阶段任务 · ART-W04 WP04 合书中间姿势
 
-2026-11-27 · [Issue #118](https://github.com/lgw2023/U-AETHERIA/issues/118) · [制作 brief](../qiguang-work-book-closing-production-brief.md)。
+更新：2026-11-28 · [Issue #118](https://github.com/lgw2023/U-AETHERIA/issues/118) · [制作 brief](../qiguang-work-book-closing-production-brief.md) · [阶段记录](../../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)。
 
 ## 可直接粘贴的简版
 
 ```text
-继续 U-AETHERIA ART-W04 的 WP04 合书中间姿势制作准备。先读最新 AGENTS.md、CONTRIBUTING.md、WP04 brief 和本任务，核对最新 main；当前制作基线为 e3e9b7ecfe69a2aac95cdcdefcf70214c37397a7，保留后续更新。
+继续 U-AETHERIA ART-W04 WP04 合书中间姿势的本机验包与原画审阅。先读最新 AGENTS.md、CONTRIBUTING.md、WP04 brief、本任务与阶段报告，核对 main、Issue #118 和 Draft PR #119；本轮主线基线为 860badfa4aa1ed76aeb9978c120b633a0e0965cb，已含 A13，保留后续更新及全部旧成果。
 
-现在先找到本机已验收的 qiguang-work-book-close-c03-r01-2026-11-27.zip，重核 14,516,990 bytes、SHA-256 9b0620550bab5ec6ae9b73cec4c86f8152175236503069120111b271bc1d53d2、CRC 和31件清单，确认包内 WP01/WP03 为已验收原件。放到仓库外便于上传的位置，给出路径、字节数和摘要；也可提供两张原 PNG，请用户附到当前 ChatGPT 会话。WP04 尚未生成，不重画旧端点，不提前填写新图验收结果。
+WP01/WP03 原件已从附件核验收齐，WP04 一次生成返回一张候选，离线结果见本轮包和阶段报告。现在接收 qiguang-work-book-closing-c03-r01-2026-11-28.zip（14,482,469 bytes，SHA-256 bc0252fe2740c789ed213a950758a19abcbd39d2a5da1d6c172d9b7f468ac757），核验 CRC、逐件清单、来源和完整 PNG 解码。WP04 为 qiguang-work-book-closing-c03-wp04-mid-raw.png（1,043,555 bytes，SHA-256 bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b）；WP01/WP03 必须命中任务中的旧原件摘要。原图、截图和机器证据留仓库外。
 
-WP03 已随 PR #116 合并，Issue #114 已 Completed。受测 head 94bf1196519f4679b9d709b018ff8d4a529f9fd1 的最终四组全部为0，受测树与合并树一致；本机交接回执记录原生合成播放125.9秒。保留原画34对/8次返回零差及最终门禁结论。WP04 使用现有 Issue #118 和 Draft PR #119 继续推进。
+查看三张原件和15张离线板，核对三格表像素、窄V页口、同书体积、左指换握接触、右掌托底、短袖/腕饰与头脚。现有single页面收34对真实PNG/UI JSON：WP04两档四底及浅底参考线10对；WP01→WP04→WP01和WP03→WP04→WP03各12对。8次切入确有变化、8次返回逐像素恢复；两档浅深底实际点选WP01→WP04→WP03，另存4条顺序观察和真实事件，默认复用34对画面，不冒记动画实播。
 
-收到 ChatGPT 的 WP04 新包后，再执行原件/15板核验、single页面34对真实PNG/UI JSON、8次返回零差、两档浅深底4条 WP01→WP04→WP03 顺序观察，以及导入/失败保留/减少动态/真实重载/关页清理。回写实际报告并DCO提交，在当前账户可写的独立干净检出执行完整 python3 scripts/local_checks.py。GitHub Actions保持关闭；核对最终head及全部必需结果后再合并。
+完成导入、坏图保留来源及像素、减少动态、真实重载回空台与关页清理。回写阶段MD/JSON、brief、必要导航与#118/#119，DCO提交后在当前账户可写的独立干净检出运行完整 python3 scripts/local_checks.py（REDOCLY_TELEMETRY=off、REDOCLY_SUPPRESS_NOTIFICATIONS=true），记录真实SHA、平台、四组退出码、clean_commit和summary摘要。
+
+WP03已随#116合并且#114 Completed，旧34对/8次恢复与最终四组通过继续有效；A13与主线后续成果保留。本轮原画和最终四组结果必须绑定实际最终head，通过适用专项与全部必需门禁后才合并核树并收尾。GitHub Actions保持关闭，本阶段没有新的1800秒常驻计划。
 ```
 
 ## 1. 输入与必读
@@ -23,16 +25,21 @@ WP03 已随 PR #116 合并，Issue #114 已 Completed。受测 head 94bf1196519f
 | `qiguang-work-book-c03-wp01-hold-e02-raw.png` | 1,049,694 | `0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7` |
 | `qiguang-work-book-close-c03-wp03-closed-raw.png` | 1,022,614 | `8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c` |
 
-两件应完整解码为 1086×1448、RGBA8。当前 ChatGPT 工作区缺少两图，第一阶段交付是找回并回传输入；第二阶段待 WP04 实际到场后执行。WP04 为窄 V 合拢、开始换握的一张静态候选，沿用现有 `single` 页面及映射；原件、运行时、DeepSeek、C03/R02、W06/W07 与主线后续成果保持既有结论。
+两件已从本次附件收到并完整解码为 1086×1448、RGBA8；前序原包的 CRC、31/31 件大小及摘要通过。WP04 已完成一次生成并返回一张窄 V 合拢、开始换握的静态候选，当前离线审阅和封包状态以[阶段 MD/JSON](../../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)为准。本机接收新包后开始专项，沿用现有 `single` 页面及映射；运行时、DeepSeek、C03/R02、W06/W07、A13 和主线后续成果保持既有结论。
 
-## 2. 现在执行：回传原件
+| 新交付 | bytes | SHA-256 |
+|---|---:|---|
+| `qiguang-work-book-closing-c03-wp04-mid-raw.png` | 1,043,555 | `bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b` |
+| `qiguang-work-book-closing-c03-r01-2026-11-28.zip` | 14,482,469 | `bc0252fe2740c789ed213a950758a19abcbd39d2a5da1d6c172d9b7f468ac757` |
 
-1. 核对 main、#119 和 #118 最新状态，记录 SHA；当前基线为 `e3e9b7ecfe69a2aac95cdcdefcf70214c37397a7`，WP03 已完成合并。使用当前账户可写的独立检出，保留原工作树。
-2. 在已登记的仓库外目录定位 WP03 原 ZIP，校验大小、摘要、CRC、31 件清单与包内验包器。实际打开 WP01/WP03 整图及手书局部，保存实际核验命令与结果。
-3. 原字节复制 ZIP 或两张 PNG 至便于上传的仓库外目录，回报确切路径、大小、SHA 与解码尺寸。当前无需重做旧图全量网页捕获。
-4. 将输入核验与可上传文件回写 #118/#119。WP04 原图到场后再进入下一节；WP03 原画和最终四组验收继续作为已完成基线。
+## 2. 接收 WP04 新包
 
-## 3. 收到 WP04 后：原画与网页验收
+1. 核对最新 main、#119 与 #118，记录实际 SHA；本轮主线基线为 `860badfa4aa1ed76aeb9978c120b633a0e0965cb`，包含 WP03、A12 和 A13。使用当前账户可写的独立检出，保留原工作树；准备 head `629c1fec590c1b9a7546ffe363ac65ff70c97d12` 不充当本轮受验提交。
+2. 在仓库外接收上表新 ZIP，先核大小和摘要，再核 CRC、逐件清单、来源绑定与 PNG 完整解码。按包内 README 的实际参数运行测量/验包器，保存命令、退出码和输出；新包条目数量按清单实测。
+3. WP01/WP03 原件必须逐字节命中旧摘要；WP04 使用真实大小、SHA、尺寸和 alpha 数据。保留完整画布，不裁紧、自动对齐、重采样或重编码。
+4. 实际查看三原件与 15 板，逐项登记离线结果；随后执行下一节网页专项。已有离线结论作为来源，不代填本机观察或新图工程通过状态。
+
+## 3. 原画与网页验收
 
 先验新包 CRC、清单、来源绑定和 PNG 完整解码。旧两件仍须命中上表摘要；新图使用真实大小与 SHA。按新包 README 的实际参数运行测量/出板/验包器，保存命令和结果。
 
@@ -74,6 +81,6 @@ REDOCLY_TELEMETRY=off REDOCLY_SUPPRESS_NOTIFICATIONS=true \
 
 ## 5. 回报格式
 
-**第一阶段：** 最新 main、#119 head 与 #118/#119 状态；原包与两 PNG 路径、大小、SHA；CRC/清单/解码结果；可直接上传的文件。
+**接收与原画：** 最新 main、#119 head 与 #118/#119 状态；新 ZIP 和三原图的实际路径、大小、SHA、CRC/清单/解码结果；15 板逐项目视；34 对实收数、8 次切入/返回差异、4 条顺序观察；手书与头脚结论；生命周期和失败批次。
 
-**第二阶段：** 最终受验 SHA；三原图/ZIP 摘要与验包；15 板和 34 对实收数；8 次切入/返回差异；4 条顺序观察；手书与头脚结论；生命周期和失败批次；最终四组/summary 摘要；PR、Issue 和合并树。未执行项保持待验，不把旧端点或合成检查计为新图验收。
+**最终工程：** 最终受验 SHA 与 tree、实际平台、`clean_commit`、完整四组退出码、summary 摘要、PR head、合并树及 Issue 收尾结果。未执行项保持待验，不把旧端点、离线板或合成检查计为本轮新图网页验收。

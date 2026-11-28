@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-27。ART-W04 的 W01、WP01、WP02 静态原画已验收，腰前合书 WP03 亦通过本机静态审阅；衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02 静态原画已验收，腰前合书 WP03 亦通过本机静态审阅；WP04 首稿已生成，15 板离线审阅已完成，新包已交付。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -94,4 +94,4 @@ W01 已通过两档四底、参考线及四轮同台往返的本机原画审阅�
 
 腰前合书切片 [#114](https://github.com/lgw2023/U-AETHERIA/issues/114) 从 WP01 编辑 WP03，保留 E02 正视、短袖马甲和站位，重点核对左手握住金脊、右掌托底与闭合页块的遮挡。本机已审阅 15 张离线板和 34 对真实网页证据，8 次返回零差，最终门禁见 PR #116。[合书 brief](qiguang-work-book-close-production-brief.md) · [本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) · [阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)
 
-WP03 已通过最终四组并随 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116) 合并，#114 已 Completed。下一张 [WP04](qiguang-work-book-closing-production-brief.md)计划保留窄 V 页口、右掌承托与左指接触，补齐展开到合拢之间的一步；当前只有规格和[本地任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)，原件待回传、候选未生成。连续合书的完成情况须在后续实际时序中验证。
+WP03 已通过最终四组并随 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116) 合并，#114 已 Completed。[WP04](qiguang-work-book-closing-production-brief.md)接续窄 V 页口、右掌承托与左指换握接触，补齐展开到合拢之间的一步；两端点原件已核验收齐，首稿已生成，15 板离线审阅已完成，新包已交付，实际观察归[阶段记录](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)。[本地任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)已转为接收新包、15 板核验、34 对网页与 4 条顺序观察；本机专项及最终四组待验。工作沿用 #118 / Draft PR #119，并保留 `main@860badfa4aa1ed76aeb9978c120b633a0e0965cb` 的 A13 成果。连续合书的完成情况仍须在后续实际时序中验证。

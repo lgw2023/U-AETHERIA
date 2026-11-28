@@ -92,10 +92,10 @@ class Identity:
             raise Rejected("not_found")
         return dict(row)
 
-    def list(self, after):
+    def list(self, after, state=None, *, start_at=None):
         ids = [row[0] for row in self.db.execute("""
-            SELECT id FROM characters WHERE owner_id=? AND id>? ORDER BY id LIMIT 17
-        """, (self.owner_id, after or ""))]
+            SELECT id FROM characters WHERE owner_id=? AND id>? AND id>=? AND (? IS NULL OR state=?) ORDER BY id LIMIT 17
+        """, (self.owner_id, after or "", start_at or "", state, state))]
         return {"items": [self.get(character) for character in ids[:16]],
                 "next_cursor": ids[15] if len(ids) > 16 else None}
 
@@ -129,6 +129,8 @@ class Identity:
 
     def _edit(self, character, fields, expected):
         current = self.get(character)
+        if current["state"] != "active":
+            raise Rejected("archived")
         version_check(expected, current["version"])
         patch = profile_fields(fields)
         profile = {**current, **patch}
@@ -138,7 +140,7 @@ class Identity:
         """, (*(profile[key] for key in PROFILE_FIELDS), now_ms(), character))
         return self.get(character)
 
-    def write_profile(self, method, request):
+    def write_profile(self, method, request, withdraw=None):
         key = request.get("request_key")
         if not isinstance(key, str) or not key.strip() or len(key) > 128:
             raise Rejected("invalid_request")
@@ -149,19 +151,41 @@ class Identity:
         character = request.get("character_id")
         expected = request.get("expected_version")
         payload = {"method": method, "profile": fields}
+        lifecycle = method in ("character_copy", "character_archive", "character_restore")
+        if lifecycle:
+            payload = {"method": method}
+            if method == "character_copy":
+                payload["display_name"] = request.get("display_name")
         if not creating:
             payload.update(character_id=character, expected_version=expected)
-        digest = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        def digest_of(parameters):
+            return sha256(json.dumps(parameters, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+        digest = digest_of({**payload, "owner_id": self.owner_id})
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             receipt = self.db.execute("""
                 SELECT digest,result FROM identity_receipts WHERE owner_id=? AND request_key=?
             """, (self.owner_id, key)).fetchone()
             if receipt:
-                if receipt["digest"] != digest:
+                # A10 stored the Owner in the receipt primary key only.
+                if receipt["digest"] != digest and (lifecycle or receipt["digest"] != digest_of(payload)):
                     raise Rejected("id_conflict")
                 return json.loads(receipt["result"])
-            result = self._create(fields) if creating else self._edit(character, fields, expected)
+            if method == "character_copy":
+                source = self.get(character)
+                version_check(expected, source["version"])
+                if source["state"] != "active":
+                    raise Rejected("archived")
+                result = self._create(dict(display_name=payload["display_name"], description=source["description"],
+                                           language=source["language"]))
+            elif lifecycle:
+                state = "archived" if method == "character_archive" else "active"
+                result = self._set_state(character, state, expected, withdraw)
+            elif creating:
+                result = self._create(fields)
+            else:
+                result = self._edit(character, fields, expected)
             self.db.execute("""
                 INSERT INTO identity_receipts(owner_id, request_key, method, digest, character_id, result)
                 VALUES (?,?,?,?,?,?)
@@ -169,15 +193,19 @@ class Identity:
             return result
 
     def set_state(self, character, state, expected, withdraw):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            return self._set_state(character, state, expected, withdraw)
+
+    def _set_state(self, character, state, expected, withdraw):
         current = self.get(character)
         version_check(expected, current["version"])
         if current["state"] == state:
             return current
-        with self.db:
-            self.db.execute("UPDATE characters SET state=?,permission_version=permission_version+1 WHERE id=?",
-                            (state, character))
-            self.db.execute("UPDATE character_profiles SET version=version+1,updated_at=? WHERE character_id=?",
-                            (now_ms(), character))
-            if state == "archived":
-                withdraw(self.owner_id, character)
+        self.db.execute("UPDATE characters SET state=?,permission_version=permission_version+1 WHERE id=?",
+                        (state, character))
+        self.db.execute("UPDATE character_profiles SET version=version+1,updated_at=? WHERE character_id=?",
+                        (now_ms(), character))
+        if state == "archived":
+            withdraw(self.owner_id, character)
         return self.get(character)

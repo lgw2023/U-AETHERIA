@@ -91,6 +91,7 @@ static NSString *json(id value) {
     NSString *_avatar, *_asset;
     NSTimer *_deadline, *_timer;
     NSInteger _generation;
+    BOOL _bindingArchived;
     BOOL _sleeping, _hidden, _ready, _showing, _timedOut, _polling, _sampling, _relocating;
     EventHotKeyRef _hotkey;
     id _restoreKeyMonitor;
@@ -448,7 +449,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            ![self systemReducedMotion];
 }
 - (void)configureWorkshop {
-    [_follower configureVisible:[self canShow] automatic:(_binding.count && !_manualWorkshop && ![self flag:@"still"])
+    [_follower configureVisible:[self canShow] automatic:(_binding.count && !_bindingArchived && !_manualWorkshop && ![self flag:@"still"])
                          motion:[self motionAllowed] expressions:[self flag:@"expressions"]];
 }
 - (void)pollWorkshop {
@@ -479,6 +480,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if ([_binding isEqual:binding]) return;
     [_follower restoreBinding:binding];
     _binding = binding;
+    _bindingArchived = NO;
     _manualWorkshop = NO;
     [_preferences removeObjectForKey:@"workshop_manual"];
     [self save];
@@ -558,6 +560,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     dispatch_async(dispatch_get_main_queue(), ^{ finish(result ?: @{@"error":@"unavailable"}); });
                 });
             }];
+            _chat.bindingArchived = ^(NSDictionary *binding, BOOL archived) {
+                PetController *owner = weak;
+                if (owner && [owner->_binding isEqual:binding] && owner->_bindingArchived != archived) {
+                    owner->_bindingArchived = archived;
+                    [owner configureWorkshop];
+                }
+            };
             _chat.validatedBinding = ^(NSDictionary *binding) { [weak adoptChatBinding:binding]; };
         }
         [_chat open];
