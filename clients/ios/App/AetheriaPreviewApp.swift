@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 @main
@@ -7,10 +8,26 @@ struct AetheriaPreviewApp: App {
 
     var body: some Scene {
         WindowGroup {
-            PreviewRootView()
+            previewRoot
                 .environmentObject(store)
                 .tint(.teal)
         }
+    }
+
+    @ViewBuilder
+    private var previewRoot: some View {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("--preview-ui-test-max-type") {
+            // A process-local UI-test fixture. It does not change Simulator or
+            // system accessibility settings, and is absent from Release builds.
+            PreviewRootView()
+                .environment(\.dynamicTypeSize, .accessibility5)
+        } else {
+            PreviewRootView()
+        }
+        #else
+        PreviewRootView()
+        #endif
     }
 }
 

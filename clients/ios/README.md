@@ -41,7 +41,7 @@ open clients/ios/AetheriaPreview.xcodeproj
 | `Packages/AetheriaPreview/Sources/` | Foundation 值类型状态机与合成数据；无 UI、网络或磁盘依赖 |
 | `Packages/AetheriaPreview/Tests/` | 连接、草稿、清理、撤销、回执、确定性与有界数据测试 |
 | `AetheriaPreview.xcodeproj/` | iPhone App、UI 测试 Target 和共享 Scheme |
-| `UITests/` | 四页导航、离线重连与手动发送、撤销清理的 Simulator 冒烟测试 |
+| `UITests/` | 四页导航、离线重连与手动发送、撤销清理，以及最大字号/横屏发送的 Simulator 回归测试 |
 | `scripts/validate.py` | 本轮自动验收入口及证据记录 |
 
 `PreviewStore` 只把页面操作送入 `PreviewSession`。状态机不自行创建异步任务；`reconnect()` 不调用发送或载入。未来真实传输层应在协议验证后单独接入，不把 Mock 回执映射为 Mac 已提交。
@@ -98,3 +98,29 @@ python3 scripts/local_checks.py --output-parent ../u-aetheria-evidence
 | 配对与同步 | 通过 Spike C 验证身份、信任、撤销和缓存事务后，逐步替换 Mock；不在 IOS-01 内提前定义生产路由 |
 
 第三线的代码入口保持在 `clients/ios/`；主线 Core、SQLite 迁移、公共 API/Event 和现有 Avatar 工程由对应开发线继续推进。
+
+## IOS-01 Mac 补验后的布局收尾
+
+2026-11-28 的 Mac 交接报告记录：原提交 `573a1b3` 的仓库四组检查通过，但 Xcode 构建暴露 App Target 与 Package Target 的同名产物冲突。Mac 本地分支 `lgw/ios-01-mac-acceptance` 的 `de88d26` 修复该冲突及页面标识覆盖子控件标识的问题，并通过四组检查、25 项状态测试、模拟器构建和原有 3 项 UI 测试；环境为 macOS 26.5.1、Xcode 26.6、iPhone 17 Pro Simulator / iOS 26.5。这些是回传的 Mac 结果，不是本布局补丁的运行结果，原始证据保留在 Mac。
+
+本补充提交从 `573a1b3` 独立准备，**须与 `de88d26` 的实际改动整合后再做原生验收**。它不包含尚未同步的 Xcode 工程修复，不能单独视为已通过构建的版本。[PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 跟踪整合和最终验收。
+
+### 对话页修复
+
+消息和输入区使用同一个稳定的滚动层级，避免在最大字号或横屏键盘下压缩输入区高度。辅助功能字号下，字数统计和发送按钮纵向排列；按钮和说明允许完整换行，不限制用户字号。旋转时输入框不因切换页面结构而重建。标识保留在具体控件上，不给页面容器设置会覆盖后代的标识。
+
+### 新增回归与实际补验
+
+UI 测试从 3 项扩为 5 项，新增最大字号和横屏发送场景。Debug App 接受 `--preview-ui-test-max-type`，仅在进程内注入 SwiftUI `.accessibility5`；测试附件记录这个夹具来源，不修改系统字号，也不把夹具通过记为系统设置或 VoiceOver 已验证。
+
+新增最大字号测试分别在键盘显示时检查输入可用、在键盘收起后滚动到发送按钮和输入说明执行 `.textClipped` 审计并保存截图。Apple 的[可访问性审计](https://developer.apple.com/documentation/accessibility/performing-accessibility-audits-for-your-app)只覆盖当时可见元素，仍需实际查看截图。横屏测试验证旋转后草稿保留、键盘收起/重开、显式发送和切页返回后无重复消息。
+
+在整合后的最终提交补验：
+
+- [ ] 最大系统辅助功能字号：竖屏/横屏、键盘显示/收起时，发送文字与输入说明完整且可滚动访问。
+- [ ] 横屏显式发送成功；发送后切换四页并返回，消息保留且无重复。
+- [ ] VoiceOver 实际朗读顺序、草稿编辑、发送、离线/撤销播报与焦点恢复。
+- [ ] 系统减少动态开启后检查进入对话、滚动定位、发送和切页；恢复原设置并记录实际状态。
+- [ ] 在干净最终 head 完成仓库四组、状态测试、模拟器构建及全部 5 项 UI 测试；记录完整 SHA 与退出码。
+
+Mac 已有证据应保留。系统卷容量恢复后复用现有 Runtime 和单个测试设备；通过验收脚本的 `--output-parent` 将构建与结果包放到有空间的仓库外目录。CoreSimulator 的系统卷占用仍需有可用空间；指定外置证据目录本身不能解决系统卷已满。不要为这次补验额外下载 Runtime 或批量重建模拟器。
