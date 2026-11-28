@@ -21,7 +21,7 @@ final class PreviewStore: ObservableObject {
 
     func connectMock() {
         if session.connectMock() {
-            report("合成示例已载入。当前没有连接真实 Mac。")
+            report("合成示例已载入。当前没有连接真实 Mac。", priority: .high)
         }
     }
 
