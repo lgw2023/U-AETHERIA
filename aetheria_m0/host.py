@@ -45,7 +45,8 @@ class Host:
         self.perception = PerceptionSupervisor(config) if getattr(config, "perception_preview", False) else None
 
     async def launch_core(self):
-        argv = [sys.executable, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
+        isolated = ["-S", "-E"] if os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1" else []
+        argv = [sys.executable, *isolated, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
                 "_core", *self.core_args]
         self.proc = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,

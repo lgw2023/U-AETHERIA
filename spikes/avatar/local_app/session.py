@@ -60,6 +60,17 @@ def canonical(value):
     if not path.is_absolute():
         raise ValueError("请输入资料目录的绝对路径")
     path = path.resolve()
+    # Darwin volumes can accept several spellings of the same directory entry.
+    if hasattr(fcntl, "F_GETPATH"):
+        parent = path
+        while not parent.exists():
+            parent = parent.parent
+        fd = os.open(parent, os.O_RDONLY)
+        try:
+            physical = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0]
+        finally:
+            os.close(fd)
+        path = Path(os.fsdecode(physical)) / path.relative_to(parent)
     if path.is_relative_to(CONTENTS.parent) or len(os.fsencode(path / SOCKET)) > 103:
         raise ValueError("请选择应用包外的较短路径（含 /host.sock 最多 103 个编码字节）")
     return path
@@ -124,10 +135,23 @@ def preflight(data, restoring):
 
 
 class LocalRuntime(Runtime):
+    def __init__(self, args, trace):
+        super().__init__(args, trace)
+        self.generation = uuid4().hex
+        self.fence = threading.Lock()
+        self.active = True
+
+    def retire(self):
+        with self.fence:
+            self.active = False
+
     def record(self, data):
-        super().record(data)
-        if data.get("kind") == "health":
-            emit("health", **{k: v for k, v in data.items() if k != "kind"})
+        with self.fence:
+            if not self.active:
+                return
+            super().record(dict(data, launch_generation=self.generation))
+            if data.get("kind") == "health":
+                emit("health", **{k: v for k, v in data.items() if k != "kind"})
 
     def health(self):
         # Reuse the single existing status read in the pet control loop.
@@ -194,7 +218,16 @@ class Session:
                     runtime = LocalRuntime(args, trace)
                     self.runtime = runtime
                     binary = CONTENTS / self.build["renderer"]["path"]
-                    supervise(args, runtime, binary, Catalog(ui/"assets"), self.stop)
+                    def restart(previous):
+                        previous.retire()
+                        self.runtime = LocalRuntime(args, trace)
+                        self.runtime.sequence = previous.sequence
+                        return self.runtime
+
+                    try:
+                        runtime = supervise(args, runtime, binary, Catalog(ui/"assets"), self.stop, restart)
+                    finally:
+                        self.runtime.retire()
             emit("stopped", quit=bool(runtime and runtime.quit))
         except (OSError, RuntimeError, EOFError, ValueError, ProtocolError) as exc:
             errors = {"state_directory_must_be_private": "Core 目录须归当前用户所有，权限 0700",

@@ -160,8 +160,10 @@ def owned_host(args):
     if args.start_host:
         if not args.core_state:
             raise ValueError("--start-host requires an isolated --core-state")
+        bundled = getattr(args, "bundled", False)
         cmd = [
             sys.executable,
+            *(["-S", "-E"] if bundled else []),
             "-B",
             "-m",
             "aetheria_m0",
@@ -181,7 +183,6 @@ def owned_host(args):
             cmd.extend(["--node", args.node, "--dsh", args.dsh])
             if args.provider_port is not None:
                 cmd.extend(["--provider-port", str(args.provider_port)])
-        bundled = getattr(args, "bundled", False)
         proc = subprocess.Popen(cmd, cwd=HERE.parents[1], stdin=subprocess.PIPE if bundled else None,
                                 env=dict(child_environment(True), AETHERIA_HOST_PARENT_PIPE="1") if bundled else None)
     try:
@@ -286,7 +287,7 @@ def main(args):
             supervise(args, runtime, binary, catalog, quit_signal)
 
 
-def supervise(args, runtime, binary, catalog, quit_signal):
+def supervise(args, runtime, binary, catalog, quit_signal, restart=None):
     failures = deque()
     while not runtime.quit and not quit_signal.is_set():
         with renderer(args, runtime, binary, catalog) as proc:
@@ -306,6 +307,9 @@ def supervise(args, runtime, binary, catalog, quit_signal):
             raise RuntimeError(
                 "renderer repeatedly exited; last confirmed binding retained"
             )
+        if restart:
+            runtime = restart(runtime)
+    return runtime
 
 
 if __name__ == "__main__":
