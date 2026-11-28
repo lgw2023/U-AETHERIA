@@ -1,0 +1,463 @@
+{
+  "record_type": "appearance_studio_work_closing_r02",
+  "date": "2026-11-28",
+  "status": "draft_local_browser_and_macos_acceptance_pending",
+  "issue": "https://github.com/lgw2023/U-AETHERIA/issues/131",
+  "baseline": {
+    "main_commit": "0bb4758bd27f46c6287a191699519fbe6220fb3b",
+    "main_tree": "790a1f6eacea1f7442448f2100bdaaeb52dfcb9e",
+    "native_pr": 129,
+    "native_issue": 128,
+    "native_tested_head": "ab476951b3bca40db868e1462dfdac6ff83d07c6",
+    "native_merge_commit": "0bb4758bd27f46c6287a191699519fbe6220fb3b",
+    "native_tested_and_merged_tree": "790a1f6eacea1f7442448f2100bdaaeb52dfcb9e"
+  },
+  "implementation": {
+    "profiles": [
+      "c03",
+      "work-closing"
+    ],
+    "base_counts": {
+      "routes": 43,
+      "unique_png": 42,
+      "segments": 32,
+      "configured_ms": 8360
+    },
+    "work_counts": {
+      "routes": 4,
+      "unique_png": 4,
+      "segments": 4,
+      "configured_ms": 1200
+    },
+    "work_poses": [
+      "WP01",
+      "WP04",
+      "WP05",
+      "WP03"
+    ],
+    "work_durations_ms": [
+      240,
+      240,
+      180,
+      540
+    ],
+    "application_entries": {
+      "c03": "full/E02",
+      "work-closing": "work/WP01"
+    },
+    "receipt_match_fields": [
+      "generation",
+      "previewId",
+      "route"
+    ],
+    "work_control_policy": {
+      "entry": "work/WP01",
+      "reduced_entry": "work/WP03",
+      "stop": "work/WP01",
+      "complete": "work/WP03",
+      "active_reduce": "work/WP03",
+      "hidden": "cancel-and-keep-current",
+      "resume_automatically": false
+    },
+    "loaded_profile_slots": 2,
+    "confirmed_old_bundle_retained": true,
+    "production_binding_written": false,
+    "new_art_created": false,
+    "originals_or_timing_modified": false
+  },
+  "source_binding": {
+    "sha256": {
+      "spikes/avatar/art-preview/export-studio-reference.py": "ea6c91684699c3a958e4c90d601348e19c5142cfa033b12febb5daf2c8a88012",
+      "spikes/avatar/art-preview/studio-reference.js": "8e0c43205364204981673c94d3c227a8cb2986582f9a2146619f0288fe7ada73",
+      "spikes/avatar/art-preview/studio-core.js": "ae8af2339c4e071fcd5a09e2cc58c39ad455920da77b2723f487d9fc98f88367",
+      "spikes/avatar/art-preview/studio-preview.js": "65b8b17c1c619f37d0243f9791f2d0ed30f7057eed4aed5b03dabc25cc2fba56",
+      "spikes/avatar/art-preview/studio-preview.html": "2fa9d3f5ee445a63ef3eb5c98ef39d1a74bf7e4305116ea3e3618a708f2339b9",
+      "spikes/avatar/art-preview/studio-preview.css": "b490749e6db28fafdd7d08549a7bde7514d07058664d330371901664f572643a",
+      "spikes/avatar/art-preview/tests/studio-core.test.cjs": "cc010a77ae72f4125dbc1923e5337fffb0fd019f443d216d59ed5d4f8c610598",
+      "spikes/avatar/art-preview/tests/studio-browser.test.cjs": "2a24a85bb85965cca2076378d242d547499611570a7ddc57d6d082dc858445aa",
+      "spikes/avatar/art-preview/README.md": "d321b373cb19394e2f5b5a18894f8cab25fcebe59f6de1940959409a92095a1a",
+      "spikes/avatar/art-preview/pose-preview-core.js": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1",
+      "spikes/avatar/pet/qiguang_sample.py": "d5dbdf78b8d574adc2a5a17dccad55ea1af5e0cda61fdf59ffe5835f63b98068",
+      "spikes/avatar/pet/qiguang_work_sample.py": "87aad6f785f161669ea06e85a3620b68a30212bbf729d27b13f77e6bb71ea6dc",
+      "docs/art-direction/qiguang-c03-review-index.json": "cc8e0500d1b19dd2b06ee4e360ee38ce46bc5f58ecc7f6ebb80eb59780428abf",
+      "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400",
+      "spikes/avatar/pet/QiguangWorkClosingSample.mm": "30665f69a8feb3cc0772eb2ed278f924e911277638e864ac89b6d85bf6b4a957"
+    },
+    "portable_component_commit": "5388245c682fabb8180beb096cbcc9258688e2a7",
+    "portable_component_tree": "632dacb5712a3b67aa5f692e79049b4621cfdad8",
+    "component_checkout_is_partial": true,
+    "hydrated_baseline_files": 99,
+    "full_pr_clean_gate_claimed": false,
+    "note": "Runtime/source identities are bound by file SHA-256. The 99-file component checkout is not the full final PR tree. Subsequent edits before publication only adjust browser-control fixture delivery and documentation; final required gates remain pending."
+  },
+  "portable_checks": {
+    "environment": {
+      "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+      "architecture": "x86_64",
+      "python": "3.12.14",
+      "node": "v24.22.3",
+      "playwright": "1.62.1"
+    },
+    "javascript_logic": {
+      "command": "npm test",
+      "exit_code": 0,
+      "tests": 50,
+      "passed": 50,
+      "failed": 0,
+      "skipped": 0,
+      "duration_ms": 1366.715464,
+      "component_commit": "5388245c682fabb8180beb096cbcc9258688e2a7",
+      "component_clean_during_run": true
+    },
+    "related_python": {
+      "command": "PYTHONPATH=spikes/avatar python3 -B -m unittest discover -s spikes/avatar/tests -p test_*.py",
+      "exit_code": 0,
+      "tests": 66,
+      "duration_seconds": 8.725,
+      "scope": "four hydrated sample/native-driver test modules; not the complete synthetic suite"
+    },
+    "review_index_unit": {
+      "exit_code": 0,
+      "tests": 8
+    },
+    "review_index_sources": {
+      "exit_code": 0,
+      "source_records": 9,
+      "field_bindings": 162,
+      "art_files_read": 0
+    },
+    "studio_reference": {
+      "status": "passed",
+      "mode": "check",
+      "routes": 43,
+      "unique_png": 42,
+      "segments": 32,
+      "configured_ms": 8360,
+      "work_closing": {
+        "routes": 4,
+        "unique_png": 4,
+        "segments": 4,
+        "configured_ms": 1200
+      },
+      "original_files_read": 0
+    },
+    "public_guard": {
+      "exit_code": 0,
+      "scope": "tracked component files; new changed files additionally checked before tree publication"
+    },
+    "javascript_syntax": {
+      "exit_code": 0,
+      "files": [
+        "studio-preview.js",
+        "studio-core.js",
+        "tests/studio-browser.test.cjs"
+      ]
+    },
+    "diff_whitespace": {
+      "exit_code": 0
+    },
+    "original_source_integrity": {
+      "scope": "reused-work-original-source-integrity",
+      "package": {
+        "name": "qiguang-work-book-closing-timing-c03-r01-2026-11-28.zip",
+        "bytes": 19384664,
+        "sha256": "08617f76af8b4ea0531e5f3b5887177121e854778a92d1d54a2d9a304a65ebbd",
+        "crc_failed_member": null
+      },
+      "source_commit": "b291cceec1656b10c5ec719a9972e4fa4431589a",
+      "sources": [
+        {
+          "route": "work/WP01",
+          "bytes": 1049694,
+          "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "decoded": true
+        },
+        {
+          "route": "work/WP03",
+          "bytes": 1022614,
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "decoded": true
+        },
+        {
+          "route": "work/WP04",
+          "bytes": 1043555,
+          "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "decoded": true
+        },
+        {
+          "route": "work/WP05",
+          "bytes": 1043365,
+          "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+          "size": [
+            1086,
+            1448
+          ],
+          "mode": "RGBA",
+          "decoded": true
+        }
+      ],
+      "status": "passed",
+      "original_files_modified": false,
+      "visual_review_performed": false,
+      "browser_rendering_performed": false
+    },
+    "original_js_import": {
+      "status": "passed",
+      "evidence": "node-original-importer",
+      "source_sha256": "ae8af2339c4e071fcd5a09e2cc58c39ad455920da77b2723f487d9fc98f88367",
+      "profile_id": "work-closing",
+      "input_kind": "original",
+      "entry": "work/WP01",
+      "metadata": {
+        "profileId": "work-closing",
+        "semanticRoutes": 4,
+        "uniquePng": 4,
+        "sourceCommit": "b291cceec1656b10c5ec719a9972e4fa4431589a",
+        "inputKind": "original",
+        "manifestSha256": "d5a7db5fa3eb2893cf06d040e5543151a4db88f6f7c2ff0f29784801549227d3",
+        "neutralSha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+        "sourceIndexSha256": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400",
+        "sourceTimingSha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1",
+        "originalArtReviewedByThisTool": false,
+        "capabilities": {
+          "fullExpressions": 0,
+          "halfExpressions": 0,
+          "staticPoses": 4,
+          "cycleSegments": 4,
+          "cycleMs": 1200
+        }
+      },
+      "sequence": {
+        "id": "work-close",
+        "segments": [
+          {
+            "duration_ms": 240,
+            "phase": "enter",
+            "pose": "WP01",
+            "route": "work/WP01"
+          },
+          {
+            "duration_ms": 240,
+            "phase": "close",
+            "pose": "WP04",
+            "route": "work/WP04"
+          },
+          {
+            "duration_ms": 180,
+            "phase": "turn-grip",
+            "pose": "WP05",
+            "route": "work/WP05"
+          },
+          {
+            "duration_ms": 540,
+            "phase": "closed",
+            "pose": "WP03",
+            "route": "work/WP03"
+          }
+        ],
+        "total_ms": 1200
+      },
+      "control_policy": {
+        "complete": "work/WP03",
+        "entry": "work/WP01",
+        "hidden": "cancel-and-keep-current",
+        "pause_resume": false,
+        "reduced": "work/WP03",
+        "stop": "work/WP01"
+      },
+      "browser_rendering_performed": false,
+      "visual_review_performed": false
+    }
+  },
+  "browser_checks": {
+    "status": "blocked_before_first_scenario",
+    "attempt_exit_code": 1,
+    "attempt_component_commit": "5388245c682fabb8180beb096cbcc9258688e2a7",
+    "attempt_test_file_sha256": "929e22850698892cfa08933556acfd7dcf4e32de419042a94825032bc818a774",
+    "declared_scenarios": 24,
+    "preserved_r01_scenarios": 14,
+    "new_work_scenarios": 10,
+    "node_reported_failed": 24,
+    "executed_scenarios": 0,
+    "completed_normal_clock_runs": 0,
+    "actual_png_ui_pairs": 0,
+    "page_errors": null,
+    "external_requests": null,
+    "cause": "The Playwright Chromium headless executable is absent; the official CDN installation attempt returned HTTP 403.",
+    "remote_preview_attempts": [
+      {
+        "surface": "connected_browser",
+        "result": "local preview URL returned HTTP 404"
+      },
+      {
+        "surface": "cloud_browser",
+        "result": "local preview connection refused; no application page acquired"
+      }
+    ],
+    "final_control_fixture": "Four controls in all four phases observe the live phase in page rAF and dispatch a synthetic DOM event in the same task. actionBefore and isTrusted=false are recorded. Normal playback clock is retained; this is not a trusted input or OS preference test.",
+    "final_test_file_sha256": "2a24a85bb85965cca2076378d242d547499611570a7ddc57d6d082dc858445aa",
+    "final_test_body_execution": "not_run",
+    "normal_clock_work_runs_defined": 4
+  },
+  "retained_failed_attempts": [
+    {
+      "kind": "python_invocation",
+      "exit_code": 1,
+      "cause": "Initial related Python invocation omitted PYTHONPATH=spikes/avatar; four modules could not import pet. Corrected invocation passed all 66 tests."
+    },
+    {
+      "kind": "browser_install_initial",
+      "exit_code": 1,
+      "cause": "Default temporary directory was unavailable."
+    },
+    {
+      "kind": "browser_install_writable_tmp",
+      "exit_code": 1,
+      "cause": "A writable external TMPDIR was supplied; the official browser CDN returned HTTP 403."
+    },
+    {
+      "kind": "studio_browser_preflight",
+      "exit_code": 1,
+      "cause": "No Chromium executable, so 24 scenario bodies did not execute."
+    }
+  ],
+  "original_web_acceptance": {
+    "status": "not_run",
+    "static_pairs_planned": 16,
+    "bidirectional_switch_stage_evidence_planned": 24,
+    "return_pixel_comparisons_planned": 8,
+    "work_normal_clock_runs_planned": 4,
+    "work_completion_json_planned": 4,
+    "base_r02_normal_clock_runs_minimum": 1,
+    "actual_new_unique_png_ui_pairs": 0,
+    "baseline_reuse_counting": "Reference actual captured baselines; count only unique new files.",
+    "controls_lifecycle_layout_keyboard": "pending_local_acceptance"
+  },
+  "final_macos_gates": {
+    "status": "not_run",
+    "required_command": "python3 scripts/local_checks.py",
+    "results": {
+      "contracts": null,
+      "synthetic": null,
+      "art-preview": null,
+      "native-workshop": null
+    },
+    "final_pr_head": null,
+    "tested_tree": null,
+    "clean_commit": null,
+    "merge_allowed": false
+  },
+  "evidence_storage": {
+    "location": "repository_external",
+    "files": [
+      {
+        "name": "final-core.log",
+        "bytes": 5475,
+        "sha256": "3f98411499aa6ccbd53a5c3421361ffffa9a1e97aecc877653d1df0fa13bcb53"
+      },
+      {
+        "name": "all-core.log",
+        "bytes": 5471,
+        "sha256": "41fb366f71211d1094fc8d03ea75c660b920917be7a97121aa3106e63eaf6810"
+      },
+      {
+        "name": "studio-core.log",
+        "bytes": 2889,
+        "sha256": "4855dc4cfa3188d4119741f634f5f0ce60bc64e66d6ef38c3b50c222dcbe6b50"
+      },
+      {
+        "name": "review-index-tests.log",
+        "bytes": 106,
+        "sha256": "d529acf1019e0edaaa82611fbffdd8b508ddbb43fe4cd209c7336bbba77d6e4e"
+      },
+      {
+        "name": "avatar-python-tests.log",
+        "bytes": 3970,
+        "sha256": "406e2c87053a15b74146a96440b619bbebe54c5e8917f5fa3370b64406e268a6"
+      },
+      {
+        "name": "avatar-python-tests-corrected.log",
+        "bytes": 165,
+        "sha256": "e03a630b405a61f27f73399718ee6f037dbf9aa9541718c4ce8370a1f572f800"
+      },
+      {
+        "name": "reference-check.json",
+        "bytes": 221,
+        "sha256": "e0ba3b48a6d93123bec4efcbbd0e128f23415ab44af217ba1e1c89284193601c"
+      },
+      {
+        "name": "review-index.json",
+        "bytes": 814,
+        "sha256": "6060eece6020f157e9d71adc0e5d783f161bcdab4edb3f82680184cdcf7f8460"
+      },
+      {
+        "name": "public-guard.log",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "original-integrity.json",
+        "bytes": 1477,
+        "sha256": "9088877f1e43efe0f6943857f92f378990aee390fdce699a6abd3c25fd46c863"
+      },
+      {
+        "name": "original-importer-final.json",
+        "bytes": 1863,
+        "sha256": "9fd496352f100e78dd89f0d6d1a6005247210c9192d2ae21024ca3139301faf2"
+      },
+      {
+        "name": "studio-browser-attempt.log",
+        "bytes": 33080,
+        "sha256": "d98aa5ed32fc44a465928f64f777c164bba3508a291b3eee2c7232b3f3451976"
+      },
+      {
+        "name": "browser/studio/execution.json",
+        "bytes": 1239,
+        "sha256": "f60a4a604dce47800407a5a2eb14da451bb6f05fef4e0c1d5625220ddfcee837"
+      },
+      {
+        "name": "browser-install.log",
+        "bytes": 1057,
+        "sha256": "0cb7d5edb6cda247dfe783924c84c2d7aac3934c2750a7e89efdcb08c47583a1"
+      },
+      {
+        "name": "browser-install-writable-tmp.log",
+        "bytes": 4933,
+        "sha256": "2c0e84e5819a41b9dd81cb617d438a9b15d7162efc339713e1f17c6afb90df4c"
+      },
+      {
+        "name": "portable-environment.json",
+        "bytes": 451,
+        "sha256": "cd78abe82c8b88ff1c55f0163a272aa18a473edcfe7089d26a6482e0747eae1b"
+      }
+    ]
+  },
+  "out_of_scope": [
+    "production outfit Binding",
+    "physical 2x display",
+    "iPhone",
+    "real system reduced-motion toggle",
+    "new 1800-second residency"
+  ],
+  "github_actions_enabled": false,
+  "completion": {
+    "accepted": false,
+    "merged": false,
+    "issue_closed": false
+  }
+}
