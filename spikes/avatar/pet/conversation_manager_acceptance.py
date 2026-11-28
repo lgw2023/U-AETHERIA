@@ -46,8 +46,8 @@ def measure_traffic():
         yield counts
 
 
-def start(pet, core):
-    card = create_source(pet, core)
+def start(pet, core, card=None):
+    card = card or create_source(pet, core)
     assert not control(pet, "inspect")["scope"]
     opened = manage(pet, "open")
     assert opened["visible"] and opened["can_create"] and not opened["list"], opened
@@ -110,7 +110,8 @@ def run(opts):
     opts.core.mkdir()
     renderer = opts.output / "renderer"
     renderer.mkdir()
-    save(opts.output / "summary.json", dict(provenance(), status="started"))
+    source = provenance()
+    save(opts.output / "summary.json", dict(source, status="started"))
     with provider() as endpoint, measure_traffic() as counts:
         endpoint.responder = lambda text, archive: "本机合成回复"
         with native(opts, opts.core, opts.output, synthetic=True, endpoint=endpoint, renderer_state=renderer) as pet:
@@ -118,7 +119,7 @@ def run(opts):
         if opts.seconds >= 1800:
             result.update(audit(opts.output))
         assert not endpoint.discovery_requests
-    save(opts.output / "summary.json", dict(provenance(), **result, external_requests=0))
+    save(opts.output / "summary.json", dict(source, **result, external_requests=0))
 
 
 if __name__ == "__main__":

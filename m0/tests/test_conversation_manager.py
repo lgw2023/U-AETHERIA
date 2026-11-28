@@ -290,9 +290,17 @@ class InFlightMatrix(unittest.IsolatedAsyncioTestCase):
                     target = dict(**scope._asdict(), operation="running", turn_id=store.get("running")["turn_id"])
                     pending = asyncio.create_task(core.command(dict(method="stream_prefix", **target)))
                     await asyncio.wait_for(started.wait(), timeout=2)
+                    workshop = {**scope._asdict(), "surface_id": "z" * 64, "generation": 1}
+                    visual = await core.command(dict(method="workshop_state", **workshop))
+                    receipt = {k: visual[k] for k in ("command_id", "turn_id", "core_epoch", "operation")}
+                    stages = ["accepted", "started", "visual_committed"]
+                    await core.command(dict(method="workshop_receipt", **workshop, **receipt, stages=stages))
                     write(core, scope, "archive", "archive", expected_version=1)
                     if restore:
                         write(core, scope, "restore", "restore", expected_version=2)
+                    with self.assertRaisesRegex(Rejected, "scope_inactive|stale_presentation"):
+                        await core.command(dict(method="workshop_receipt", **workshop, **receipt,
+                                                stages=stages + ["completed"]))
                     release.set()
                     self.assertIsNone((await pending)["prefix"])
                     events = await core.command(dict(method="events", generation=core.generation, after=0, **target))
@@ -319,3 +327,38 @@ class InFlightMatrix(unittest.IsolatedAsyncioTestCase):
                                      ("failed", "original-attempt", None))
                     history = store.conversations.history(scope, None, 20)["items"]
                     self.assertEqual([row["content"] for row in history if row["kind"] == "assistant"], ["prior reply"])
+
+
+    async def test_driver_observes_generation_before_ready_delta_or_terminal(self):
+        for kind in ("delta", "terminal"):
+            with self.subTest(kind=kind), closing(Store(":memory:")) as store:
+                _, scope = new_conversation(store)
+                core = Core(SimpleNamespace(adapter="mock"), store)
+                _, metadata = build(store, scope)
+                store.submit("running", "prompts are separate from lifecycle writes", scope=scope)
+                store.record_context("session", metadata, scope)
+                store.claim("session")
+                store.bound("running", "native-message")
+                store.turn("running", 4)
+                store.attempt("running", "first-attempt")
+                core.active, core.context, core.scope = "running", metadata, scope
+                core.deadline = asyncio.get_running_loop().time() + 4
+                entered, release = asyncio.Event(), asyncio.Event()
+
+                async def next_event():
+                    entered.set()
+                    await release.wait()
+                    return {"event": kind, "sessionId": "session", "messageId": "native-message", "turn": 4,
+                            "attemptId": "first-attempt", "text": "obsolete delta", "kind": "completed",
+                            "messages": [{"messageId": "late", "text": "obsolete terminal"}]}
+
+                driver = asyncio.create_task(core.drive(SimpleNamespace(next_event=next_event), "session", scope))
+                await asyncio.wait_for(entered.wait(), timeout=1)
+                # Both writes happen in one event-loop turn before drive observes the wake.
+                write(core, scope, "archive", "archive", expected_version=1)
+                write(core, scope, "restore", "restore", expected_version=2)
+                release.set()
+                self.assertTrue(await asyncio.wait_for(driver, timeout=1))
+                self.assertEqual(store.get("running")["turn_state"], "failed")
+                self.assertIsNone(store.get("running")["response"])
+                self.assertFalse(core.deltas)
