@@ -5,8 +5,14 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var store: PreviewStore
     @State private var confirmClear = false
-    @State private var confirmRevoke = false
-    @State private var confirmReset = false
+    private enum Action: Hashable {
+        case revoke, reset, start
+    }
+
+    @AccessibilityFocusState(for: .voiceOver) private var focusedAction: Action?
+    @State private var lifecycleDialogPresented = false
+    @State private var revoking = false
+    @State private var returnFocus: Action?
 
     var body: some View {
         Form {
@@ -20,6 +26,7 @@ struct SettingsView: View {
                 case .unpaired:
                     Button("开始 Mock 预览", action: store.connectMock)
                         .accessibilityIdentifier("action.connectMock")
+                        .accessibilityFocused($focusedAction, equals: .start)
                 case .online:
                     Button("模拟断开", action: store.disconnect)
                         .accessibilityIdentifier("action.disconnect")
@@ -67,14 +74,20 @@ struct SettingsView: View {
 
             Section {
                 Button("模拟撤销", role: .destructive) {
-                    confirmRevoke = true
+                    revoking = true
+                    returnFocus = .revoke
+                    lifecycleDialogPresented = true
                 }
                 .disabled(!store.session.canEditDraft)
                 .accessibilityIdentifier("action.revoke")
+                .accessibilityFocused($focusedAction, equals: .revoke)
                 Button("重置预览", role: .destructive) {
-                    confirmReset = true
+                    revoking = false
+                    returnFocus = .reset
+                    lifecycleDialogPresented = true
                 }
                 .accessibilityIdentifier("action.reset")
+                .accessibilityFocused($focusedAction, equals: .reset)
             } header: {
                 Text("预览生命周期")
             } footer: {
@@ -97,19 +110,35 @@ struct SettingsView: View {
         } message: {
             Text("合成角色、消息、记忆与草稿将被清除。当前 Mock 连接状态保留，在线时可以手动重新载入示例。")
         }
-        .confirmationDialog("撤销此预览？", isPresented: $confirmRevoke, titleVisibility: .visible) {
-            Button("撤销并清除", role: .destructive, action: store.revoke)
-                .accessibilityIdentifier("action.confirmRevoke")
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("停止本次 Mock 会话并清除合成缓存与草稿。重新体验需要先重置预览。")
-        }
-        .confirmationDialog("重置预览？", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("重置并清除", role: .destructive, action: store.reset)
-                .accessibilityIdentifier("action.confirmReset")
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("清除本次运行的全部合成内容、Mock 状态与草稿，回到尚未开始的状态。")
+        .sheet(isPresented: $lifecycleDialogPresented, onDismiss: {
+            focusedAction = returnFocus
+            returnFocus = nil
+        }) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    Text(revoking ? "撤销此预览？" : "重置预览？")
+                        .font(.title2.bold())
+                        .accessibilityAddTraits(.isHeader)
+                    Text(revoking
+                         ? "停止本次 Mock 会话并清除合成缓存与草稿。重新体验需要先重置预览。"
+                         : "清除本次运行的全部合成内容、Mock 状态与草稿，回到尚未开始的状态。")
+                    Button(revoking ? "撤销并清除" : "重置并清除", role: .destructive) {
+                        if revoking {
+                            returnFocus = .reset
+                            store.revoke()
+                        } else {
+                            returnFocus = .start
+                            store.reset()
+                        }
+                        lifecycleDialogPresented = false
+                    }
+                    .accessibilityIdentifier(revoking ? "action.confirmRevoke" : "action.confirmReset")
+                    Button("取消", role: .cancel) { lifecycleDialogPresented = false }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(24)
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 }
