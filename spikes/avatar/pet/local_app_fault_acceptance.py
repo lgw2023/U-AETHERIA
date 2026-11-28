@@ -13,9 +13,10 @@ import subprocess
 from types import SimpleNamespace
 from uuid import uuid4
 
-from local_app_acceptance import opened, run_pet, until
+from local_app_acceptance import opened, run_pet, until, usage
 from m0.tests.integration import gone
-from quick_chat_acceptance import inspect, ipc, send_from_field
+from quick_chat import QuickChat
+from quick_chat_acceptance import control, inspect, ipc, send_from_field
 from character_lifecycle_acceptance import create_source
 from m0.tests.provider import provider
 from persona_review_acceptance import new_conversation
@@ -190,6 +191,57 @@ def external_generation(app, output):
         return dict(external_host=proc.pid,operation=op,turn=completed["turn_id"],requests=1)
 
 
+def pending_recovery(app, output):
+    root, core = output/"app", output/"core"
+    root.mkdir()
+    with provider() as endpoint:
+        endpoint.key = "fixture-" + uuid4().hex
+        with opened(app, root, endpoint.key) as c:
+            pet = run_pet(c, core, "owned")
+            c.send("chat")
+            inspect(pet, lambda r: r["visible"] and not r["busy"])
+            card = create_source(pet, core)
+            settings(pet, "open")
+            apply(pet, endpoint)
+            settings(pet, "close")
+            scope = new_conversation(pet)
+            gate = endpoint.hold("保留原回合核对")
+            try:
+                send_from_field(pet, "保留原回合核对")
+                running = inspect(pet, lambda r: r["cancel_enabled"] and "回复　" in r["history"])
+                operation = running["operation"]
+                read_turn = lambda: ipc(core, "get", **scope, operation=operation)
+                before = read_turn()
+                dsh = ipc(core, "status")["dsh_pid"]
+                os.kill(dsh, signal.SIGKILL)
+                wait_gone(dsh)
+                until(read_turn, lambda r: r["turn_state"] == "unknown")
+            finally:
+                gate.set()
+            ui = Path(json.loads((root/"profile.json").read_bytes())["ui"])
+            # Persist through A15's real prepare call and model a lost native acknowledgment.
+            original = QuickChat(SimpleNamespace(core_state=core, state=ui, conversation=None), None)
+            target = {k: card[k] for k in ("owner_id", "character_id")}
+            receipt = asyncio.run(original.conversation("chat_prepare_create", target))
+            file = original.creation_file(target["owner_id"], target["character_id"])
+            assert json.loads(file.read_bytes())["request_key"] == receipt["request_key"]
+            assert usage(core) == len(endpoint.requests) == 1
+        with opened(app, root, endpoint.key) as c:
+            pet = run_pet(c, core, "owned")
+            c.send("chat")
+            inspect(pet, lambda r: r["scope"] == scope and "回复结果未知" in r["history"] and r["create_title"] == "继续新建")
+            after = read_turn()
+            assert after["turn_state"] == "unknown" and after["response"] is None
+            assert all(before[k] == after[k] for k in ("id", "turn_id", "session", "message", "attempt", "turn"))
+            control(pet, "create")
+            expected = receipt["receipt"]["conversation_id"]
+            inspect(pet, lambda r: r["scope"].get("conversation_id") == expected and not r["busy"])
+            assert not file.exists() and len(ipc(core, "conversation_list", character_id=scope["character_id"])["items"]) == 2
+            assert usage(core) == len(endpoint.requests) == 1
+        return dict(operation=operation, turn=after["turn_id"], attempt=after["attempt"],
+                    pending_key=receipt["request_key"], recovered_conversation=expected, requests=1, admissions=1)
+
+
 def imported(app, output, seed):
     root,core=output/"app",output/"core"
     root.mkdir()
@@ -243,7 +295,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--app",required=True,type=Path)
     p.add_argument("--output",required=True,type=Path)
-    p.add_argument("--mode",choices=["repair","lifecycle","external","imported","budget"],required=True)
+    p.add_argument("--mode",choices=["repair","lifecycle","external","imported","budget","pending"],required=True)
     p.add_argument("--seed",type=Path,help="clean A15 synthetic core.sqlite for imported mode")
     opts=p.parse_args()
     os.umask(0o077)
@@ -254,5 +306,5 @@ if __name__ == "__main__":
         result=imported(opts.app,opts.output,opts.seed)
     else:
         result={"repair":repair_cases, "lifecycle":lifecycle, "external":external_generation,
-                "budget":crash_budget}[opts.mode](opts.app,opts.output)
+                "budget":crash_budget, "pending":pending_recovery}[opts.mode](opts.app,opts.output)
     (opts.output/"summary.json").write_text(json.dumps(result,indent=2,ensure_ascii=False))

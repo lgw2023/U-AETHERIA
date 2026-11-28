@@ -34,7 +34,7 @@ for mode in A B C resident; do
     --app "$QA_APP" --mode "$mode" --output "$A16_OUT/$mode" \
     --core "$A16_OUT/$mode-db" --seconds 1800 || exit 1
 done
-for mode in lifecycle external repair budget; do
+for mode in lifecycle external repair budget pending; do
   caffeinate -di python3 -B spikes/avatar/pet/local_app_fault_acceptance.py \
     --app "$QA_APP" --mode "$mode" --output "$A16_OUT/$mode" || exit 1
 done
