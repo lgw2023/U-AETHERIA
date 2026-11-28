@@ -1,6 +1,6 @@
 # ART-W07 外观工作室工作装合书接入 R02
 
-**日期：2026-11-28 · 状态：Draft；本轮工具、浏览器、原件专项和最终 macOS 四组按阶段记录分别登记，尚未完成验收。**
+**日期：2026-11-28 · 状态：本机工具、浏览器和原件专项已通过；最终 DCO 四组与合并回执见 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133)。**
 
 关联 [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131)。启动主线为 `0bb4758bd27f46c6287a191699519fbe6220fb3b`，tree 为 `790a1f6eacea1f7442448f2100bdaaeb52dfcb9e`。入口是既有 [`studio-preview.html`](../../spikes/avatar/art-preview/studio-preview.html)，本机步骤见[完整任务与可复制短版](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)，实际结果归[阶段 MD](../quality/appearance-studio-work-closing-r02-2026-11-28.md) / [JSON](../quality/appearance-studio-work-closing-r02-2026-11-28.json)。
 

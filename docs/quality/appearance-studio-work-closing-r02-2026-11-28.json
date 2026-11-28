@@ -1,7 +1,7 @@
 {
   "record_type": "appearance_studio_work_closing_r02",
   "date": "2026-11-28",
-  "status": "draft_local_browser_and_macos_acceptance_pending",
+  "status": "macos_browser_and_originals_verified",
   "issue": "https://github.com/lgw2023/U-AETHERIA/issues/131",
   "baseline": {
     "main_commit": "0bb4758bd27f46c6287a191699519fbe6220fb3b",
@@ -336,32 +336,6 @@
       "cause": "No Chromium executable, so 24 scenario bodies did not execute."
     }
   ],
-  "original_web_acceptance": {
-    "status": "not_run",
-    "static_pairs_planned": 16,
-    "bidirectional_switch_stage_evidence_planned": 24,
-    "return_pixel_comparisons_planned": 8,
-    "work_normal_clock_runs_planned": 4,
-    "work_completion_json_planned": 4,
-    "base_r02_normal_clock_runs_minimum": 1,
-    "actual_new_unique_png_ui_pairs": 0,
-    "baseline_reuse_counting": "Reference actual captured baselines; count only unique new files.",
-    "controls_lifecycle_layout_keyboard": "pending_local_acceptance"
-  },
-  "final_macos_gates": {
-    "status": "not_run",
-    "required_command": "python3 scripts/local_checks.py",
-    "results": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "final_pr_head": null,
-    "tested_tree": null,
-    "clean_commit": null,
-    "merge_allowed": false
-  },
   "evidence_storage": {
     "location": "repository_external",
     "files": [
@@ -445,7 +419,158 @@
         "bytes": 451,
         "sha256": "cd78abe82c8b88ff1c55f0163a272aa18a473edcfe7089d26a6482e0747eae1b"
       }
-    ]
+    ],
+    "macos_index": {
+      "directory_key": "studio-work-r02.196em3",
+      "files": [
+        {
+          "name": "reference-check.log",
+          "bytes": 221,
+          "sha256": "e0ba3b48a6d93123bec4efcbbd0e128f23415ab44af217ba1e1c89284193601c"
+        },
+        {
+          "name": "npm-test.log",
+          "bytes": 5306,
+          "sha256": "cc4998113c12e52a0c673163d54b7662d268613cc314c95213fcac105eaf9878"
+        },
+        {
+          "name": "npm-browser-first.log",
+          "bytes": 6087,
+          "sha256": "1ca764b7d040a7aebf1b3f8d6495ac9b5c766c1d56bc48fb49a0bba40356d29e"
+        },
+        {
+          "name": "zip-verify.log",
+          "bytes": 68,
+          "sha256": "1e2cc4f6f6225ae4c40482a33e579a95e508aaadf0b0ed74b318ab46d4759482"
+        },
+        {
+          "name": "c03-old-verify.log",
+          "bytes": 80,
+          "sha256": "f4face4dd7d2d9260c2c12a0f8203806ae5d0cd8fa9e81464e959bb44644eaef"
+        },
+        {
+          "name": "c03-verify.json",
+          "bytes": 278,
+          "sha256": "bdfd294ca120c574b8ea938152e1b9f1477c88b3a7dd8cf9dda24d5e5d6c3a99"
+        },
+        {
+          "name": "work-verify.json",
+          "bytes": 281,
+          "sha256": "7d11e56c8c335b3053b39bc4f93f7f7f4e4a7a389da4e136154549f682b9e859"
+        },
+        {
+          "name": "browser-first/execution.json",
+          "bytes": 3324,
+          "sha256": "1665ed2525392ee82bea4ec2ede6b0952c2a38b64ef2fd0dfd60aa251d45821b"
+        },
+        {
+          "name": "browser-first/key-pose/execution.json",
+          "bytes": 10544,
+          "sha256": "323e2568c8c5fc00778aa4486033227be0f96abe79c22a5a95b6e2b16476efe6"
+        },
+        {
+          "name": "browser-first/studio/execution.json",
+          "bytes": 63498,
+          "sha256": "9d43ac4102f45213a2c0b905e16737c63e91098521545fec719bd88deed32cac"
+        },
+        {
+          "name": "matrix-a/run.json",
+          "bytes": 15026,
+          "sha256": "b38f986c3a9fdac1be3c728405a1084b623ca7b8a77d99d949557337427c44ed"
+        },
+        {
+          "name": "matrix-a.log",
+          "bytes": 675,
+          "sha256": "41b4887d795a44cfc4320e415677c47b2aca51157b2e6c3e4cc7bb22b9bfbc1f"
+        },
+        {
+          "name": "matrix-b/run.json",
+          "bytes": 101416,
+          "sha256": "43657a9b2120cbec7e6503c1833513816a8ed1df022404d9d06ac4d592f27f26"
+        },
+        {
+          "name": "visual.log",
+          "bytes": 332,
+          "sha256": "a3a769ee61a327e5ac0a2869e14bf4fff8b57dcf4e3b76e24fabf52d67cbcc66"
+        },
+        {
+          "name": "visual-c/audit.json",
+          "bytes": 6006,
+          "sha256": "c5cf3934648082a66873f6a44b29131896bc209c1833fab8bfe483b5a05b8018"
+        },
+        {
+          "name": "visual-observations.md",
+          "bytes": 1019,
+          "sha256": "b5db4f746400ac239974cca7cdbee2b00d3e79ef8c283bf77189555178f5442a"
+        },
+        {
+          "name": "playback-c/run.json",
+          "bytes": 58915,
+          "sha256": "97a11cf9cfc38cf9a9a3d06cd9a361702f1c7d8953d434fe0532a9d3224251b8"
+        },
+        {
+          "name": "controls-a/run.json",
+          "bytes": 25214,
+          "sha256": "edd0c2a58d013fd805b6cd6994ff716e1ab93ed47a30cf18f66014071df60831"
+        },
+        {
+          "name": "controls-b/run.json",
+          "bytes": 25281,
+          "sha256": "a600e83e724cdd423ee8a7243652af403d23403a63c8a3c05966c08c607d612d"
+        },
+        {
+          "name": "layout-a/run.json",
+          "bytes": 2740,
+          "sha256": "fbbecdad4247ee862781cc81c44ac8ec74d91432ef6a661aeb82aed806719d0c"
+        },
+        {
+          "name": "layout-chromium-b/run.json",
+          "bytes": 14759,
+          "sha256": "966316d6d0c8258723f223f656a5f586930fbc235f0b85b00a3f6b1944ad4e82"
+        },
+        {
+          "name": "keys-typeahead.log",
+          "bytes": 813,
+          "sha256": "96f863fd9219808df7a6a36e3499592f3bae1430bbfc939068dd31817eb95a05"
+        },
+        {
+          "name": "keys-firefox.log",
+          "bytes": 7879,
+          "sha256": "a5820a2f70c5ffc0aa9a8e85d1ce0ee8b24ccab7bc33c76f96e1087368eec8cf"
+        },
+        {
+          "name": "keys-chromium.log",
+          "bytes": 7879,
+          "sha256": "a5820a2f70c5ffc0aa9a8e85d1ce0ee8b24ccab7bc33c76f96e1087368eec8cf"
+        },
+        {
+          "name": "headed-keys-first.log",
+          "bytes": 898,
+          "sha256": "cfaf4cd435d89bd93107921c5d8f71d911ca8bf2dccf9a7f0ba0fa5318d5eb59"
+        },
+        {
+          "name": "headed-keys-second.log",
+          "bytes": 1051,
+          "sha256": "3487dc06d95315b6fb071f4a245f993b70a8ff1354dfb22943d5eb0a6d30eaa9"
+        },
+        {
+          "name": "headed-keys-target.log",
+          "bytes": 245,
+          "sha256": "129dd88243b2f0f2b3edd1167c2cb80fbc05ea9e420d31e42f6df01889d7c107"
+        },
+        {
+          "name": "headed-keys-global.log",
+          "bytes": 1126,
+          "sha256": "d48d4bde0d8ed32e4b9456c3130057311a9f6187865b74af760fc50d83a057b1"
+        },
+        {
+          "name": "layout-firefox-a/run.json",
+          "bytes": 2762,
+          "sha256": "763b5c3f55a1cdcc2e92091488d463592e90a019369cd2c5ab528f1bce059902"
+        }
+      ],
+      "private_artifacts_stored_outside_repo": true
+    }
   },
   "out_of_scope": [
     "production outfit Binding",
@@ -455,9 +580,1426 @@
     "new 1800-second residency"
   ],
   "github_actions_enabled": false,
-  "completion": {
+  "pre_handoff_final_macos_gates": {
+    "status": "not_run",
+    "required_command": "python3 scripts/local_checks.py",
+    "results": {
+      "contracts": null,
+      "synthetic": null,
+      "art-preview": null,
+      "native-workshop": null
+    },
+    "final_pr_head": null,
+    "tested_tree": null,
+    "clean_commit": null,
+    "merge_allowed": false
+  },
+  "pre_handoff_completion": {
     "accepted": false,
     "merged": false,
     "issue_closed": false
+  },
+  "pre_handoff_original_web_acceptance": {
+    "status": "not_run",
+    "static_pairs_planned": 16,
+    "bidirectional_switch_stage_evidence_planned": 24,
+    "return_pixel_comparisons_planned": 8,
+    "work_normal_clock_runs_planned": 4,
+    "work_completion_json_planned": 4,
+    "base_r02_normal_clock_runs_minimum": 1,
+    "actual_new_unique_png_ui_pairs": 0,
+    "baseline_reuse_counting": "Reference actual captured baselines; count only unique new files.",
+    "controls_lifecycle_layout_keyboard": "pending_local_acceptance"
+  },
+  "pr": "https://github.com/lgw2023/U-AETHERIA/pull/133",
+  "local_macos_acceptance": {
+    "runtime_binding": {
+      "commit": "76fbd8cb30b2d40b56f8ecab5f85795a04195f90",
+      "tree": "23b01fdf96280e3fc07a07919289edb679fa7ef6",
+      "source": {
+        "studio-preview.html": {
+          "bytes": 13564,
+          "sha256": "2fa9d3f5ee445a63ef3eb5c98ef39d1a74bf7e4305116ea3e3618a708f2339b9"
+        },
+        "studio-preview.css": {
+          "bytes": 27111,
+          "sha256": "b490749e6db28fafdd7d08549a7bde7514d07058664d330371901664f572643a"
+        },
+        "studio-preview.js": {
+          "bytes": 37789,
+          "sha256": "65b8b17c1c619f37d0243f9791f2d0ed30f7057eed4aed5b03dabc25cc2fba56"
+        },
+        "studio-core.js": {
+          "bytes": 25690,
+          "sha256": "ae8af2339c4e071fcd5a09e2cc58c39ad455920da77b2723f487d9fc98f88367"
+        },
+        "studio-reference.js": {
+          "bytes": 28815,
+          "sha256": "8e0c43205364204981673c94d3c227a8cb2986582f9a2146619f0288fe7ada73"
+        },
+        "pose-preview-core.js": {
+          "bytes": 18608,
+          "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+        },
+        "package-lock.json": {
+          "bytes": 1820,
+          "sha256": "ed628f2828b5cd32d7084c1f619ec40d41127004796e5d53da29d5d8a2b5d297"
+        }
+      },
+      "inputs": {
+        "c03": {
+          "bytes": 43898,
+          "sha256": "c173a94f397c534604f99077711b15c03771cbf1fbc77e722d04a7f67439d8de",
+          "sourceCommit": "76fbd8cb30b2d40b56f8ecab5f85795a04195f90",
+          "schema": "qiguang-native-sample/v1",
+          "routes": 43,
+          "pngs": 42
+        },
+        "work-closing": {
+          "bytes": 5692,
+          "sha256": "2ae5c289cf1c0741e72a13373d3866aa7ebdcb047b4c552f929d183762c8a50b",
+          "sourceCommit": "76fbd8cb30b2d40b56f8ecab5f85795a04195f90",
+          "schema": "qiguang-work-closing-sample/v1",
+          "routes": 4,
+          "pngs": 4
+        },
+        "single": {
+          "bytes": 1081243,
+          "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63"
+        }
+      },
+      "environment": {
+        "browser": "151.0.7922.34",
+        "node": "v26.3.0",
+        "platform": "darwin",
+        "arch": "arm64",
+        "playwright": "1.62.1",
+        "protocol": "file:",
+        "actualOSSettingsChanged": false
+      },
+      "macos": {
+        "version": "26.5.1",
+        "build": "25F80",
+        "architecture": "arm64",
+        "xcode": "26.6 (17F113)",
+        "sdk": "26.5",
+        "python_gates": "3.12.13"
+      }
+    },
+    "reference_check": {
+      "status": "passed",
+      "mode": "check",
+      "routes": 43,
+      "unique_png": 42,
+      "segments": 32,
+      "configured_ms": 8360,
+      "work_closing": {
+        "routes": 4,
+        "unique_png": 4,
+        "segments": 4,
+        "configured_ms": 1200
+      },
+      "original_files_read": 0
+    },
+    "zip": {
+      "crc": "passed",
+      "manifest_entries": 31,
+      "extracted_raw_files": 4
+    },
+    "c03_rebuild": {
+      "prior_bundle_verify": {
+        "status": "failed",
+        "error": "sample provenance differs from checked sources"
+      },
+      "reason": "Shared pose-preview-core.js changed after the earlier sample was prepared. Its hash in timing_source differs.",
+      "old_sha256": "365627ec638feba581b106e1270267c54d4376e96182a2cdec1d96d7f0ee0268",
+      "assets_copied_byte_for_byte_under_registered_basenames": 42
+    },
+    "synthetic_tools": {
+      "node_logic": {
+        "tests": 50,
+        "passed": 50,
+        "failed": 0,
+        "skipped": 0
+      },
+      "source_index_python": {
+        "tests": 8,
+        "passed": 8
+      },
+      "synthetic_suite_python": {
+        "tests": 158,
+        "passed": 158
+      },
+      "synthetic_suite_node": {
+        "tests": 6,
+        "passed": 6
+      },
+      "chromium_scenarios": {
+        "all": 56,
+        "general": 10,
+        "pose": 22,
+        "studio": 24,
+        "passed": 56,
+        "failed": 0,
+        "page_errors": 0,
+        "external_requests": 0,
+        "work_studio_normal_clock_runs": 4
+      }
+    },
+    "static_and_switching": {
+      "status": "passed",
+      "comparisonMethod": "exact RGBA pixel tuple comparison over the entire captured PNG",
+      "staticPairs": 16,
+      "tripStages": 24,
+      "newTripPairs": 20,
+      "reusedTripBaselines": 4,
+      "uniqueMatrixPairs": 36,
+      "identicalReturns": 8,
+      "differentCutIns": 8,
+      "trips": [
+        {
+          "scale": 1,
+          "theme": "light",
+          "direction": "c03-work-c03",
+          "phases": [
+            "trip-1-light-base-start",
+            "trip-1-light-base-into-work",
+            "trip-1-light-base-return"
+          ],
+          "startReused": false,
+          "cutInDifferingPixels": 17944,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            186,
+            249
+          ]
+        },
+        {
+          "scale": 1,
+          "theme": "light",
+          "direction": "work-c03-work",
+          "phases": [
+            "static-1-light-WP01",
+            "trip-1-light-work-into-base",
+            "trip-1-light-work-return"
+          ],
+          "startReused": true,
+          "cutInDifferingPixels": 17944,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            186,
+            249
+          ]
+        },
+        {
+          "scale": 1,
+          "theme": "dark",
+          "direction": "c03-work-c03",
+          "phases": [
+            "trip-1-dark-base-start",
+            "trip-1-dark-base-into-work",
+            "trip-1-dark-base-return"
+          ],
+          "startReused": false,
+          "cutInDifferingPixels": 17742,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            186,
+            249
+          ]
+        },
+        {
+          "scale": 1,
+          "theme": "dark",
+          "direction": "work-c03-work",
+          "phases": [
+            "static-1-dark-WP01",
+            "trip-1-dark-work-into-base",
+            "trip-1-dark-work-return"
+          ],
+          "startReused": true,
+          "cutInDifferingPixels": 17742,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            186,
+            249
+          ]
+        },
+        {
+          "scale": 2,
+          "theme": "light",
+          "direction": "c03-work-c03",
+          "phases": [
+            "trip-2-light-base-start",
+            "trip-2-light-base-into-work",
+            "trip-2-light-base-return"
+          ],
+          "startReused": false,
+          "cutInDifferingPixels": 70845,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            372,
+            497
+          ]
+        },
+        {
+          "scale": 2,
+          "theme": "light",
+          "direction": "work-c03-work",
+          "phases": [
+            "static-2-light-WP01",
+            "trip-2-light-work-into-base",
+            "trip-2-light-work-return"
+          ],
+          "startReused": true,
+          "cutInDifferingPixels": 70845,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            372,
+            497
+          ]
+        },
+        {
+          "scale": 2,
+          "theme": "dark",
+          "direction": "c03-work-c03",
+          "phases": [
+            "trip-2-dark-base-start",
+            "trip-2-dark-base-into-work",
+            "trip-2-dark-base-return"
+          ],
+          "startReused": false,
+          "cutInDifferingPixels": 70048,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            372,
+            497
+          ]
+        },
+        {
+          "scale": 2,
+          "theme": "dark",
+          "direction": "work-c03-work",
+          "phases": [
+            "static-2-dark-WP01",
+            "trip-2-dark-work-into-base",
+            "trip-2-dark-work-return"
+          ],
+          "startReused": true,
+          "cutInDifferingPixels": 70048,
+          "returnDifferingPixels": 0,
+          "pngSize": [
+            372,
+            497
+          ]
+        }
+      ],
+      "videoSamples": [
+        {
+          "name": "work-1-light",
+          "video": "work-1-light.webm",
+          "crop": [
+            520,
+            140,
+            186,
+            248
+          ],
+          "framesDecoded": 91,
+          "timedPoseSamples": [
+            {
+              "pose": "WP01",
+              "videoFrame": 32,
+              "meanRgbAbsDifference": 2.809
+            },
+            {
+              "pose": "WP04",
+              "videoFrame": 35,
+              "meanRgbAbsDifference": 2.607
+            },
+            {
+              "pose": "WP05",
+              "videoFrame": 43,
+              "meanRgbAbsDifference": 2.4
+            },
+            {
+              "pose": "WP03",
+              "videoFrame": 55,
+              "meanRgbAbsDifference": 1.927
+            }
+          ]
+        },
+        {
+          "name": "work-1-dark",
+          "video": "work-1-dark.webm",
+          "crop": [
+            520,
+            140,
+            186,
+            248
+          ],
+          "framesDecoded": 84,
+          "timedPoseSamples": [
+            {
+              "pose": "WP01",
+              "videoFrame": 26,
+              "meanRgbAbsDifference": 2.805
+            },
+            {
+              "pose": "WP04",
+              "videoFrame": 32,
+              "meanRgbAbsDifference": 2.362
+            },
+            {
+              "pose": "WP05",
+              "videoFrame": 36,
+              "meanRgbAbsDifference": 2.203
+            },
+            {
+              "pose": "WP03",
+              "videoFrame": 51,
+              "meanRgbAbsDifference": 1.779
+            }
+          ]
+        },
+        {
+          "name": "work-2-light",
+          "video": "work-2-light.webm",
+          "crop": [
+            427,
+            140,
+            372,
+            496
+          ],
+          "framesDecoded": 80,
+          "timedPoseSamples": [
+            {
+              "pose": "WP01",
+              "videoFrame": 16,
+              "meanRgbAbsDifference": 1.86
+            },
+            {
+              "pose": "WP04",
+              "videoFrame": 28,
+              "meanRgbAbsDifference": 1.677
+            },
+            {
+              "pose": "WP05",
+              "videoFrame": 29,
+              "meanRgbAbsDifference": 1.637
+            },
+            {
+              "pose": "WP03",
+              "videoFrame": 42,
+              "meanRgbAbsDifference": 1.469
+            }
+          ]
+        },
+        {
+          "name": "work-2-dark",
+          "video": "work-2-dark.webm",
+          "crop": [
+            427,
+            140,
+            372,
+            496
+          ],
+          "framesDecoded": 84,
+          "timedPoseSamples": [
+            {
+              "pose": "WP01",
+              "videoFrame": 22,
+              "meanRgbAbsDifference": 2.602
+            },
+            {
+              "pose": "WP04",
+              "videoFrame": 32,
+              "meanRgbAbsDifference": 2.007
+            },
+            {
+              "pose": "WP05",
+              "videoFrame": 35,
+              "meanRgbAbsDifference": 1.851
+            },
+            {
+              "pose": "WP03",
+              "videoFrame": 50,
+              "meanRgbAbsDifference": 1.479
+            }
+          ]
+        }
+      ],
+      "visual_notes": {
+        "name": "visual-observations.md",
+        "bytes": 1019,
+        "sha256": "b5db4f746400ac239974cca7cdbee2b00d3e79ef8c283bf77189555178f5442a"
+      },
+      "review_boards": [
+        {
+          "name": "visual-c/all-work-playbacks.png",
+          "bytes": 704410,
+          "sha256": "9a680dd1a957ced10876cba9da324e454b783bdfba3df1eb66048c80a8b487a7"
+        },
+        {
+          "name": "visual-c/static-1.png",
+          "bytes": 301495,
+          "sha256": "39596e48c55d012da2d18dc451e6b48d5208f3ae8bb63867953c1391ed821ec7"
+        },
+        {
+          "name": "visual-c/static-2.png",
+          "bytes": 993037,
+          "sha256": "b7cc17ccf1240fdaac53718ca0fabebc9c2d893e52106d95e50b6d0c21b4f760"
+        },
+        {
+          "name": "visual-c/work-1-dark-playback-review.png",
+          "bytes": 170243,
+          "sha256": "315b48bbafda93bf983a77676580c311fe2d43c14f8af25faa21088251f3bbbf"
+        },
+        {
+          "name": "visual-c/work-1-light-playback-review.png",
+          "bytes": 178431,
+          "sha256": "433345067fcb2ed3b2a765134aaf24a83c614319832faf718eeb6ec43a7ff713"
+        },
+        {
+          "name": "visual-c/work-2-dark-playback-review.png",
+          "bytes": 173309,
+          "sha256": "5dc3a39aae4c0ef31943edb0b1756ed66bf81ac3ff633cfbd36f974fdfe0c8c6"
+        },
+        {
+          "name": "visual-c/work-2-light-playback-review.png",
+          "bytes": 183059,
+          "sha256": "f709e7f16b3cb542305dd2e2ad540472253fc4c75880659b528fa04af8a29252"
+        }
+      ],
+      "check_basis": "Actual artwork and browser stage from file: origin; original UI JSON downloaded through Export as each capture was taken",
+      "capture_index": "matrix-b/run.json (each PNG and UI JSON, actual bounds, SHA-256, and source route)"
+    },
+    "normal_clock": {
+      "work_rounds_and_downloads": 4,
+      "base_rounds_and_downloads": 1,
+      "base_static_expression_routes": 16,
+      "latest_complete_page_errors": 0,
+      "latest_complete_external_requests": 0,
+      "runs": [
+        {
+          "name": "work-1-light",
+          "conditions": {
+            "scale": 1,
+            "theme": "light",
+            "form": "full",
+            "expression": null,
+            "pose": "WP03",
+            "viewportCss": [
+              186,
+              248
+            ],
+            "devicePixelRatio": 1,
+            "physicalDisplayAcceptance": false
+          },
+          "start": {
+            "seq": 9,
+            "atMs": 1015.6,
+            "type": "playback-start",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "totalMs": 1200
+          },
+          "completion": {
+            "seq": 15,
+            "atMs": 2221.1,
+            "type": "playback-complete",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "configuredMs": 1200,
+            "observedMs": 1204.9,
+            "finalPose": "WP03",
+            "finalRoute": "work/WP03"
+          },
+          "phase_routes": [
+            "work/WP01",
+            "work/WP04",
+            "work/WP05",
+            "work/WP03"
+          ],
+          "phase_event_times_ms": [
+            1015.6,
+            1262.3,
+            1499.4,
+            1679
+          ],
+          "configured_phase_ms": [
+            240,
+            240,
+            180,
+            540
+          ],
+          "observed_phase_ms": [
+            246.7,
+            237.1,
+            179.6,
+            542.1
+          ],
+          "paint_observations": 5,
+          "download": {
+            "name": "playback-c/work-1-light-complete.json",
+            "bytes": 16973,
+            "sha256": "013b44315ee71cae9eaaa58dcc9c9ca3ccbafbc2e613153dff40009e9d7864de"
+          },
+          "video": {
+            "name": "playback-c/work-1-light.webm",
+            "bytes": 412149,
+            "sha256": "2ee96fef41a5d5b15674c4af91a2fa881782028afed588e9ef46300461e6afc3"
+          }
+        },
+        {
+          "name": "work-1-dark",
+          "conditions": {
+            "scale": 1,
+            "theme": "dark",
+            "form": "full",
+            "expression": null,
+            "pose": "WP03",
+            "viewportCss": [
+              186,
+              248
+            ],
+            "devicePixelRatio": 1,
+            "physicalDisplayAcceptance": false
+          },
+          "start": {
+            "seq": 9,
+            "atMs": 895.8,
+            "type": "playback-start",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "totalMs": 1200
+          },
+          "completion": {
+            "seq": 15,
+            "atMs": 2097.9,
+            "type": "playback-complete",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "configuredMs": 1200,
+            "observedMs": 1202,
+            "finalPose": "WP03",
+            "finalRoute": "work/WP03"
+          },
+          "phase_routes": [
+            "work/WP01",
+            "work/WP04",
+            "work/WP05",
+            "work/WP03"
+          ],
+          "phase_event_times_ms": [
+            895.9,
+            1140.3,
+            1382.5,
+            1556.1
+          ],
+          "configured_phase_ms": [
+            240,
+            240,
+            180,
+            540
+          ],
+          "observed_phase_ms": [
+            244.4,
+            242.2,
+            173.6,
+            541.8
+          ],
+          "paint_observations": 5,
+          "download": {
+            "name": "playback-c/work-1-dark-complete.json",
+            "bytes": 16971,
+            "sha256": "1a7c643b84f6b1493c82176333fc9ef190bf208052ac764723363f9398c91df9"
+          },
+          "video": {
+            "name": "playback-c/work-1-dark.webm",
+            "bytes": 370881,
+            "sha256": "a920eb8e0a06928f286d0286140c614d0b056efbcf65491a97357a5f698f7fdb"
+          }
+        },
+        {
+          "name": "work-2-light",
+          "conditions": {
+            "scale": 2,
+            "theme": "light",
+            "form": "full",
+            "expression": null,
+            "pose": "WP03",
+            "viewportCss": [
+              372,
+              496
+            ],
+            "devicePixelRatio": 1,
+            "physicalDisplayAcceptance": false
+          },
+          "start": {
+            "seq": 9,
+            "atMs": 721.3,
+            "type": "playback-start",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "totalMs": 1200
+          },
+          "completion": {
+            "seq": 15,
+            "atMs": 1928.3,
+            "type": "playback-complete",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "configuredMs": 1200,
+            "observedMs": 1206.6,
+            "finalPose": "WP03",
+            "finalRoute": "work/WP03"
+          },
+          "phase_routes": [
+            "work/WP01",
+            "work/WP04",
+            "work/WP05",
+            "work/WP03"
+          ],
+          "phase_event_times_ms": [
+            721.3,
+            963.5,
+            1205.8,
+            1386.3
+          ],
+          "configured_phase_ms": [
+            240,
+            240,
+            180,
+            540
+          ],
+          "observed_phase_ms": [
+            242.2,
+            242.3,
+            180.5,
+            542
+          ],
+          "paint_observations": 5,
+          "download": {
+            "name": "playback-c/work-2-light-complete.json",
+            "bytes": 16970,
+            "sha256": "0f0cc7e4bc7bead078e66e06ae3503a34a2a865a192e88d55a19f37788e7e886"
+          },
+          "video": {
+            "name": "playback-c/work-2-light.webm",
+            "bytes": 368038,
+            "sha256": "879498f63feafaf455a691ef8518235fa3a9333d8a30445d49fa44a6ace1a7f6"
+          }
+        },
+        {
+          "name": "work-2-dark",
+          "conditions": {
+            "scale": 2,
+            "theme": "dark",
+            "form": "full",
+            "expression": null,
+            "pose": "WP03",
+            "viewportCss": [
+              372,
+              496
+            ],
+            "devicePixelRatio": 1,
+            "physicalDisplayAcceptance": false
+          },
+          "start": {
+            "seq": 9,
+            "atMs": 943.3,
+            "type": "playback-start",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "totalMs": 1200
+          },
+          "completion": {
+            "seq": 15,
+            "atMs": 2148.5,
+            "type": "playback-complete",
+            "profileId": "work-closing",
+            "scriptId": "work-close",
+            "run": 7,
+            "configuredMs": 1200,
+            "observedMs": 1204.9,
+            "finalPose": "WP03",
+            "finalRoute": "work/WP03"
+          },
+          "phase_routes": [
+            "work/WP01",
+            "work/WP04",
+            "work/WP05",
+            "work/WP03"
+          ],
+          "phase_event_times_ms": [
+            943.4,
+            1190,
+            1426,
+            1606.8
+          ],
+          "configured_phase_ms": [
+            240,
+            240,
+            180,
+            540
+          ],
+          "observed_phase_ms": [
+            246.6,
+            236,
+            180.8,
+            541.7
+          ],
+          "paint_observations": 5,
+          "download": {
+            "name": "playback-c/work-2-dark-complete.json",
+            "bytes": 16969,
+            "sha256": "39d2c543b2a1679ffcef2b1a3cc32d79c8152e5762bc893b015f9b434aa75090"
+          },
+          "video": {
+            "name": "playback-c/work-2-dark.webm",
+            "bytes": 386378,
+            "sha256": "02d781f07ac81f82b8e6df20ddd135817a477b8256b2ebf2ed1ee91558e7a1c6"
+          }
+        },
+        {
+          "name": "base-r02",
+          "conditions": {
+            "scale": 1,
+            "theme": "light",
+            "form": "full",
+            "expression": "E02",
+            "pose": null,
+            "viewportCss": [
+              186,
+              248
+            ],
+            "devicePixelRatio": 1,
+            "physicalDisplayAcceptance": false
+          },
+          "start": {
+            "seq": 9,
+            "atMs": 769.9,
+            "type": "playback-start",
+            "profileId": "c03",
+            "scriptId": "cycle-r02-full",
+            "run": 7,
+            "totalMs": 8360
+          },
+          "completion": {
+            "seq": 43,
+            "atMs": 9136.7,
+            "type": "playback-complete",
+            "profileId": "c03",
+            "scriptId": "cycle-r02-full",
+            "run": 7,
+            "configuredMs": 8360,
+            "observedMs": 8366.5,
+            "finalPose": "P00",
+            "finalRoute": "full/E02"
+          },
+          "phase_routes": [
+            "cycle/P00",
+            "cycle/B01",
+            "cycle/U01",
+            "cycle/U02",
+            "cycle/U03",
+            "cycle/U04",
+            "cycle/U05",
+            "cycle/U06",
+            "cycle/M02",
+            "cycle/T01",
+            "cycle/T02",
+            "cycle/T03",
+            "cycle/B02",
+            "cycle/B04",
+            "cycle/B03",
+            "cycle/P04",
+            "cycle/B06",
+            "cycle/P04",
+            "cycle/B03",
+            "cycle/B04",
+            "cycle/B02",
+            "cycle/T04",
+            "cycle/T05",
+            "cycle/T06",
+            "cycle/D01",
+            "cycle/D02",
+            "cycle/D03",
+            "cycle/D04",
+            "cycle/D05",
+            "cycle/B05",
+            "cycle/M01",
+            "cycle/P00"
+          ],
+          "phase_event_times_ms": [
+            769.9,
+            1011.4,
+            1276.1,
+            1372.6,
+            1476.6,
+            1573.9,
+            1671.1,
+            1776.1,
+            1893.4,
+            2011.4,
+            2192.8,
+            2553.2,
+            2914.3,
+            3233.8,
+            3476.9,
+            3754.5,
+            4254.6,
+            5851.8,
+            6254.6,
+            6490.7,
+            6796.2,
+            7115.6,
+            7476.7,
+            7831,
+            8074.1,
+            8171.2,
+            8275.4,
+            8372.6,
+            8476.8,
+            8594.8,
+            8714.6,
+            8831
+          ],
+          "configured_phase_ms": [
+            240,
+            260,
+            100,
+            100,
+            100,
+            100,
+            100,
+            120,
+            120,
+            180,
+            360,
+            360,
+            320,
+            240,
+            280,
+            500,
+            1600,
+            400,
+            240,
+            300,
+            320,
+            360,
+            360,
+            240,
+            100,
+            100,
+            100,
+            100,
+            120,
+            120,
+            120,
+            300
+          ],
+          "observed_phase_ms": [
+            241.5,
+            264.7,
+            96.5,
+            104,
+            97.3,
+            97.2,
+            105,
+            117.3,
+            118,
+            181.4,
+            360.4,
+            361.1,
+            319.5,
+            243.1,
+            277.6,
+            500.1,
+            1597.2,
+            402.8,
+            236.1,
+            305.5,
+            319.4,
+            361.1,
+            354.3,
+            243.1,
+            97.1,
+            104.2,
+            97.2,
+            104.2,
+            118,
+            119.8,
+            116.4,
+            305.7
+          ],
+          "paint_observations": 33,
+          "download": {
+            "name": "playback-c/base-r02-complete.json",
+            "bytes": 31277,
+            "sha256": "ac8b7032999fd5797094d2a04802cda0cc8d56083298b875f63afd75bac189f4"
+          },
+          "video": {
+            "name": "playback-c/base-r02.webm",
+            "bytes": 949919,
+            "sha256": "d8b1920d5d1ca0fa5bad59bdce2cafcf27d4df1b832f5f99e737d033f50f4ab4"
+          }
+        }
+      ],
+      "method": "Independent browser video and passive rAF observation; no virtual clock or screenshot steps during playback."
+    },
+    "controls_lifecycle": {
+      "receipt_files": [
+        "actual-reimport-close-exit.json",
+        "actual-reload-exit.json",
+        "actual-reload-new-page.json",
+        "base-half-pending-full-e02.json",
+        "confirmation-failure.json",
+        "first-frame-failure.json",
+        "held-work-decode-loses-to-later-base-import.json",
+        "late-after-card-switch.json",
+        "manual-four-poses-during-emulated-reduced.json",
+        "missing.json",
+        "real-clear.json",
+        "reduced-entry-wp03-fixed-wp01-cancelled.json",
+        "rejected-broken-png.json",
+        "rejected-changed-hash.json",
+        "rejected-malformed-json.json",
+        "rejected-missing-image.json",
+        "rejected-unknown-schema.json",
+        "rejected-wrong-image.json",
+        "replacement-confirmed-old-image-released.json",
+        "restricted.json",
+        "same-profile-replacement-old-image-retained.json",
+        "single-c03.json",
+        "stale-receipt-while-pending.json",
+        "unsupported.json",
+        "work-active-system-media-emulation.json",
+        "work-hidden-keeps-wp04-visible-no-resume.json",
+        "work-live-user-reduction-wp03.json",
+        "work-play-stop-wp01.json",
+        "work-single-rejected.json",
+        "work-wp05-pending-wp01.json",
+        "wrong-source-route-generation-reducer-fixtures.json"
+      ],
+      "rejected_imports": [
+        {
+          "name": "missing-image",
+          "error": {
+            "code": "bundle-count",
+            "message": "请选择基础装的清单与 42 份 PNG，或工作装的清单与 4 份 PNG。"
+          },
+          "receipt": "rejected-missing-image"
+        },
+        {
+          "name": "wrong-image",
+          "error": {
+            "code": "file-size",
+            "message": "PNG 类型或大小与样本记录不一致。"
+          },
+          "receipt": "rejected-wrong-image"
+        },
+        {
+          "name": "changed-hash",
+          "error": {
+            "code": "file-hash",
+            "message": "PNG 内容摘要与样本记录不一致。"
+          },
+          "receipt": "rejected-changed-hash"
+        },
+        {
+          "name": "broken-png",
+          "error": {
+            "code": "png-format",
+            "message": "素材必须是完整的 PNG 文件。"
+          },
+          "receipt": "rejected-broken-png"
+        },
+        {
+          "name": "malformed-json",
+          "error": {
+            "code": "manifest-json",
+            "message": "sample.json 不是有效的 UTF-8 JSON。"
+          },
+          "receipt": "rejected-malformed-json"
+        },
+        {
+          "name": "unknown-schema",
+          "error": {
+            "code": "manifest-schema",
+            "message": "不支持此样本格式。"
+          },
+          "receipt": "rejected-unknown-schema"
+        }
+      ],
+      "wrong_receipts_rejected": 6,
+      "replacement_resources": {
+        "activeObjectUrls": 50,
+        "ownedBundles": 3,
+        "loadedProfiles": 2,
+        "pendingBatches": 0,
+        "activeApplicationTimers": 0,
+        "downloadUrls": 0
+      },
+      "confirmed_replacement_resources": {
+        "activeObjectUrls": 46,
+        "ownedBundles": 2,
+        "loadedProfiles": 2,
+        "pendingBatches": 0,
+        "activeApplicationTimers": 0,
+        "downloadUrls": 0
+      },
+      "exit_counts": {
+        "clear": {
+          "name": "real-clear",
+          "phase": "empty",
+          "pending": null,
+          "resources": {
+            "activeObjectUrls": 0,
+            "ownedBundles": 0,
+            "loadedProfiles": 0,
+            "pendingBatches": 0,
+            "activeApplicationTimers": 0,
+            "downloadUrls": 0
+          }
+        },
+        "reload": {
+          "before": {
+            "activeObjectUrls": 46,
+            "ownedBundles": 2,
+            "loadedProfiles": 2,
+            "pendingBatches": 0,
+            "activeApplicationTimers": 1,
+            "downloadUrls": 0
+          },
+          "schedulerActive": true,
+          "trusted": true,
+          "persisted": false,
+          "counters": {
+            "imageUrls": 0,
+            "downloadUrls": 0,
+            "raf": 0
+          },
+          "receipt": "actual-reload-exit.json",
+          "after": {
+            "name": "actual-reload-new-page",
+            "phase": "empty",
+            "pending": null,
+            "resources": {
+              "activeObjectUrls": 0,
+              "ownedBundles": 0,
+              "loadedProfiles": 0,
+              "pendingBatches": 0,
+              "activeApplicationTimers": 0,
+              "downloadUrls": 0
+            }
+          }
+        },
+        "close": {
+          "before": {
+            "activeObjectUrls": 46,
+            "ownedBundles": 2,
+            "loadedProfiles": 2,
+            "pendingBatches": 0,
+            "activeApplicationTimers": 1,
+            "downloadUrls": 0
+          },
+          "schedulerActive": true,
+          "trusted": true,
+          "persisted": false,
+          "counters": {
+            "imageUrls": 0,
+            "downloadUrls": 0,
+            "raf": 0
+          },
+          "receipt": "actual-reimport-close-exit.json"
+        }
+      },
+      "system_preference": "Playwright Chromium media emulation",
+      "visibility": "document.hidden fixture plus visibilitychange with isTrusted=false",
+      "real_lifecycle": "Live Clear click; reload and close use real pagehide events with isTrusted=true and persisted=false",
+      "zero_url_and_raf_witness": "Independent browser instrumentation tracks actual object URLs and animation frame identifiers"
+    },
+    "layout_keyboard": {
+      "engine": "Chromium 151.0.7922.34",
+      "tested_viewports": [
+        {
+          "label": "wide",
+          "one": {
+            "css": [
+              1280,
+              960
+            ],
+            "visual": [
+              1280,
+              960
+            ],
+            "docWidth": 1280,
+            "bodyWidth": 1280,
+            "DPR": 1,
+            "zoom": 1,
+            "cssZoom": "1",
+            "localStageScroll": 0,
+            "stage": [
+              186,
+              248
+            ]
+          },
+          "two": {
+            "css": [
+              1280,
+              960
+            ],
+            "visual": [
+              1280,
+              960
+            ],
+            "docWidth": 1280,
+            "bodyWidth": 1280,
+            "DPR": 1,
+            "zoom": 1,
+            "cssZoom": "1",
+            "localStageScroll": 0,
+            "stage": [
+              372,
+              496
+            ]
+          },
+          "directionKeyScroll": {
+            "scrollBefore": {
+              "left": 0,
+              "y": 380
+            },
+            "scrollAfter": {
+              "left": 0,
+              "y": 420
+            }
+          },
+          "screenshot": "wide-work-focus.png",
+          "uiDownload": "wide-keyboard-export.json",
+          "keyboard_focus_ids": [
+            "outfit-work-closing",
+            "outfit-c03",
+            "form-select",
+            "expression-select",
+            "outfit-work-closing",
+            "import-directory-trigger",
+            "import-files-trigger",
+            "stage-scale",
+            "stage-theme",
+            ".stage-scroll",
+            "work-pose-select",
+            "play-cycle",
+            "stop-playback",
+            "reduce-motion",
+            "manual-receipts",
+            "demo-apply",
+            "cancel-apply",
+            "export-review",
+            "clear-assets"
+          ],
+          "trusted_select_changes": {
+            "form-select": "half",
+            "expression-select": "E03",
+            "stage-scale": "2",
+            "stage-theme": "dark",
+            "work-pose-select": "WP04"
+          }
+        },
+        {
+          "label": "narrow",
+          "one": {
+            "css": [
+              390,
+              844
+            ],
+            "visual": [
+              390,
+              844
+            ],
+            "docWidth": 390,
+            "bodyWidth": 390,
+            "DPR": 1,
+            "zoom": 1,
+            "cssZoom": "1",
+            "localStageScroll": 0,
+            "stage": [
+              186,
+              248
+            ]
+          },
+          "two": {
+            "css": [
+              390,
+              844
+            ],
+            "visual": [
+              390,
+              844
+            ],
+            "docWidth": 390,
+            "bodyWidth": 390,
+            "DPR": 1,
+            "zoom": 1,
+            "cssZoom": "1",
+            "localStageScroll": 74,
+            "stage": [
+              372,
+              496
+            ]
+          },
+          "directionKeyScroll": {
+            "scrollBefore": {
+              "left": 0,
+              "y": 646
+            },
+            "scrollAfter": {
+              "left": 40,
+              "y": 646
+            }
+          },
+          "screenshot": "narrow-work-focus.png",
+          "uiDownload": "narrow-keyboard-export.json",
+          "keyboard_focus_ids": [
+            "outfit-work-closing",
+            "outfit-c03",
+            "form-select",
+            "expression-select",
+            "outfit-work-closing",
+            "import-directory-trigger",
+            "import-files-trigger",
+            "stage-scale",
+            "stage-theme",
+            ".stage-scroll",
+            "work-pose-select",
+            "play-cycle",
+            "stop-playback",
+            "reduce-motion",
+            "manual-receipts",
+            "demo-apply",
+            "cancel-apply",
+            "export-review",
+            "clear-assets"
+          ],
+          "trusted_select_changes": {
+            "form-select": "half",
+            "expression-select": "E03",
+            "stage-scale": "2",
+            "stage-theme": "dark",
+            "work-pose-select": "WP04"
+          }
+        }
+      ],
+      "keyboard_method": "Trusted browser Tab / Shift+Tab and Enter / Space, ArrowDown page scroll / ArrowRight local stage scroll, native select type-ahead with trusted input and change events.",
+      "native_select_arrow_popup": "Headless Chromium and Firefox keyboard automation did not commit native popup choice with arrow keys; option selection verified by type-ahead.",
+      "physical_display": false,
+      "iphone": false
+    },
+    "failed_or_superseded_local_batches": [
+      {
+        "batch": "matrix-a",
+        "status": "failed",
+        "reason": "Eleventh rapid UI download produced no download event.",
+        "counted": false
+      },
+      {
+        "batch": "matrix-b playback",
+        "status": "superseded",
+        "reason": "Play auto-scroll clipped the large stage during video. Static and trip captures still passed.",
+        "counted": false
+      },
+      {
+        "batch": "controls-a",
+        "status": "superseded",
+        "reason": "Corrupt test file hit CRC before SHA-256. Retaken with a valid CRC to exercise file-hash.",
+        "counted": false
+      },
+      {
+        "batch": "layout-a",
+        "status": "failed",
+        "reason": "Chromium macOS native select popup did not commit option changes from automation keyboard events.",
+        "counted": false
+      },
+      {
+        "batch": "layout-firefox-a",
+        "status": "failed",
+        "reason": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
+        "counted": false
+      }
+    ],
+    "complete_mac_gate_on_implementation_commit": {
+      "checkout": {
+        "head": "76fbd8cb30b2d40b56f8ecab5f85795a04195f90",
+        "dirty": false
+      },
+      "platform": "macOS-26.5.1-arm64-arm-64bit",
+      "python": "3.12.13",
+      "started_at": "2026-11-28T07:29:20.268831+00:00",
+      "suites": [
+        "contracts",
+        "synthetic",
+        "art-preview",
+        "native-workshop"
+      ],
+      "results": {
+        "contracts": 0,
+        "synthetic": 0,
+        "art-preview": 0,
+        "native-workshop": 0
+      },
+      "script_sha256": {
+        "contracts": "9e50b47990f1ecfd83e099eaefee5258d8c5e1430c5ce44debc8c0150ce85e94",
+        "synthetic": "97c7662639b6e8cbdd0089802b6f606a650f32cb477d718d06a87c6a275399f6",
+        "art-preview": "62defa9a1beb49dae05903fa84eebcc20ee7348c49adf1fa29385ebde3751fb3",
+        "native-workshop": "d1592708e2770ec8e087047a0b55277c1317efe9c243e8bd79ed2953358e1cdf"
+      },
+      "finished_at": "2026-11-28T07:35:04.082508+00:00",
+      "final_checkout": {
+        "head": "76fbd8cb30b2d40b56f8ecab5f85795a04195f90",
+        "dirty": false
+      },
+      "clean_commit": true,
+      "tree": "23b01fdf96280e3fc07a07919289edb679fa7ef6",
+      "summary": {
+        "name": "implementation-gate/u-aetheria-checks-kiflnznw/summary.json",
+        "bytes": 973,
+        "sha256": "b205d7f38326dec964b21be226c6229e4112c217240b5642aa4234658bc1686f"
+      },
+      "logs": [
+        {
+          "name": "implementation-gate/u-aetheria-checks-kiflnznw/contracts.log",
+          "bytes": 33737,
+          "sha256": "f4b59216016959af5f25787d704b37b204e947e2907ed16959cf878009e6c482"
+        },
+        {
+          "name": "implementation-gate/u-aetheria-checks-kiflnznw/synthetic.log",
+          "bytes": 27190,
+          "sha256": "fe959ff74fa038994da3460184ae05ee8e202f14d8e5b92f1390b5f2739400b8"
+        },
+        {
+          "name": "implementation-gate/u-aetheria-checks-kiflnznw/art-preview.log",
+          "bytes": 12564,
+          "sha256": "6f9cda04931553fea56736cfdf628cb14bc87a882cee43a35b290996d8cca015"
+        },
+        {
+          "name": "implementation-gate/u-aetheria-checks-kiflnznw/native-workshop.log",
+          "bytes": 33562,
+          "sha256": "58ea183457971b6ab08055dde021bee764be98fc5b5e54d240308b0fb8189dfd"
+        }
+      ]
+    },
+    "final_gate_receipt": {
+      "expected_evidence_index_name": "final-pr-receipt.json",
+      "github_pr": "https://github.com/lgw2023/U-AETHERIA/pull/133",
+      "github_issue": "https://github.com/lgw2023/U-AETHERIA/issues/131",
+      "authoritative_scope": "Exact final documentation-inclusive DCO head, tree, local_checks summary and actual merge tree verified separately before closure"
+    }
   }
 }

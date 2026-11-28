@@ -1,6 +1,6 @@
 # 宠物外观推进与交付计划
 
-**日期：2026-11-28 · 状态：DeepSeek、A2–A14 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101、工作装六张静态原画及 #126 网页合书均已验收；工作装原生 PR #129 已合并、#128 已 Completed；当前 #131 工作室工作装合书 R02 待原件网页及最终门禁；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**日期：2026-11-28 · 状态：DeepSeek、A2–A14 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101、工作装六张静态原画及 #126 网页合书均已验收；工作装原生 PR #129 已合并、#128 已 Completed；#131 工作室工作装合书 R02 的本机原件网页已验收，最终回执归 PR #133；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
 当前 ART-W07 [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 以 `main@0bb4758bd27f46c6287a191699519fbe6220fb3b` 为接续基线，在既有工作室中加入工作装四姿势、1200 ms 单次合书、两衣装预览与演示应用。工作装原生 [PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129) 已合并，#128 已 Completed；WP04/WP05/四姿势时序及 A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 的已验收成果保持。新阶段复用四原件与准备器，不新增原画或 ZIP；见[工作室 R02 brief](appearance-studio-work-closing-production-brief.md)和[本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。A15 [Issue #130](https://github.com/lgw2023/U-AETHERIA/issues/130) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 沿各自专项推进；生产 Binding 单独交付。
 
@@ -20,7 +20,7 @@ ART-W 是本目录的工作包编号，不是新 Feature 或新决策 ID。责�
 | ART-W04 衣装样例 | 同角色一套基准衣装与一套替代衣装，附识别点和遮挡对照 | 角色美术 / 建模 | 两套可辨认为同一角色，预览和应用交接清楚 | #105/#109/#111/#114/#118/#123 六张静态原画、#126 四姿势合书时序与最终门禁已完成；表情、视角、下放过渡和分层继续分项制作 |
 | ART-W05 栖光女性辅助角色制作 | 依据两张正式女性 PNG 制作女性 Q 版母版、八表情与跨形态对照 | 美术 / UX | 与正式参考图一致；跨形态保持已核验的身份识别点；不替换默认主角 | #61 / #69 / #73 已完成；[跨形态报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)保留实际结果，新增动作归 ART-W03 |
 | ART-W06 新制作资源交接 | 被选中资源的原画源文件、静态回退、序列帧或 Live2D 文件、映射与来源清单 | 美术 / 建模 / Avatar | ART-QA 逐项有实际结果；资源能在指定客户端显示 | #97 基础装与 #128 工作装原生样本均已验收，PR #99 / #129 已合并。分层建模及生产绑定另行交付，DeepSeek 归 ART-W09 |
-| ART-W07 外观工作室视觉稿 | 资源选择、试穿、应用、失败保留旧外观的页面和组件 | UX / 客户端 | Figma/原型入口可复核，页面状态对应实际能力和回执 | #101 / PR #103 已验收；当前 #131 为两衣装工作室 R02，原件网页与最终门禁待验，实际结果归[新记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)；应用持续使用演示回执 |
+| ART-W07 外观工作室视觉稿 | 资源选择、试穿、应用、失败保留旧外观的页面和组件 | UX / 客户端 | Figma/原型入口可复核，页面状态对应实际能力和回执 | #101 / PR #103 已验收；当前 #131 为两衣装工作室 R02，本机原件网页已验收，实际结果归[新记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)；应用持续使用演示回执 |
 | ART-W08 独立交互预览器 | 本地 HTML/CSS/SVG/JS；单图/表情板、固定舞台、背景、锚点、静止控制与检查记录 | Avatar / UX | 本地运行、导入与切换可复现；停止/减少动态有效；导出记录对应实际画面 | R02 历史 20 项逻辑、27 组 Chromium 及最终四组结论保留；旧六组十八条保留，#126 独立 work-closing 组已完成工具、网页原画及最终门禁，见[报告](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) |
 | ART-W09 DeepSeek 默认主角资产完善 | 现有鲸鱼娘/女仆 Q 版素材盘点、GIF 时间线、动作/表情映射、原生窗口验收 | Avatar / macOS / 美术审查 | 与 Release 原素材一致；不自行重画；路径、hash、时序、回执和截图有证据 | DeepSeek 原素材窗口视觉、手动及绑定回归通过，常驻 2325.037 秒完整验收，见 [AVA-A2](../quality/avatar-a2-native-acceptance.md) |
 
@@ -153,7 +153,7 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 
 [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 在既有工作室加入 `work-closing` profile。明确分派基础装和工作装 schema，保留基础装单图、43 route / 42 PNG、双形态八表情与 R02 完整轮；工作装为独立四 route / 四全身姿势及单次 `work-close`。两套已加载卡片只切换预览；工作装正常入选/Stop 为 WP01，完成/活动减少动态为 WP03，减少动态已开时入选静态 WP03。Apply 演示首帧固定工作装 WP01 / 基础装全身 E02，须收到匹配请求的首帧和确认才改变“当前使用（演示）”。
 
-本轮计划 16 对工作静态 PNG/UI JSON、24 个两衣装双向往返阶段、四轮正常合书与四份完成 JSON；往返基线复用按实际唯一文件计数。基础装 R02 至少一轮正常完整回归，跨衣装回执、失败、控制、清理与宽窄键盘单列。原件网页及最终干净 DCO macOS 四组尚待本轮执行，不沿用旧原生计数。[R02 brief](appearance-studio-work-closing-production-brief.md) · [本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md) · [阶段 MD](../quality/appearance-studio-work-closing-r02-2026-11-28.md) / [JSON](../quality/appearance-studio-work-closing-r02-2026-11-28.json)。
+本机完成 16 对工作静态 PNG/UI JSON、24 个两衣装双向往返阶段、四轮正常合书与四份完成 JSON。往返引用 4 次同条件的静态基线，静态和往返共 36 对实采证据。基础装 R02 完成一轮，跨衣装回执、失败、控制、清理与宽窄键盘在阶段记录单列。最终干净 DCO macOS 四组归 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133)。[R02 brief](appearance-studio-work-closing-production-brief.md) · [本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md) · [阶段 MD](../quality/appearance-studio-work-closing-r02-2026-11-28.md) / [JSON](../quality/appearance-studio-work-closing-r02-2026-11-28.json)。
 
 ## 4. 先行处理的具体缺口
 
