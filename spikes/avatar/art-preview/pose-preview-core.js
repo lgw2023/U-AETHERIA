@@ -12,11 +12,12 @@
   const CONTACT_POSES = Object.freeze({ T01: "接近留隙", T02: "首次触碰", T03: "握合遮边", T04: "双手下降", T05: "松开托手", T06: "末指离边" });
   const BOUNDARY_POSES = Object.freeze({ U01: "下沿入场 1", U02: "下沿入场 2", U03: "下沿入场 3", U04: "下沿入场 4", U05: "下沿入场 5", U06: "下沿入场 6", D01: "下沿离场 1", D02: "下沿离场 2", D03: "下沿离场 3", D04: "下沿离场 4", D05: "下沿离场 5" });
   const CYCLE_R02_POSES = Object.freeze({ M01: "空手半收", M02: "闭书入掌桥接" });
-  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES, ...CONTACT_POSES, ...BOUNDARY_POSES, ...CYCLE_R02_POSES });
+  const WORK_POSES = Object.freeze({ WP01: "工作装开书持书", WP04: "工作装窄 V 合拢", WP05: "工作装转书握脊", WP03: "工作装腰前合书" });
+  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES, ...CONTACT_POSES, ...BOUNDARY_POSES, ...CYCLE_R02_POSES, ...WORK_POSES });
   const CANVAS = Object.freeze({ width: 1086, height: 1448 });
   const MAX_FILE_BYTES = 20 * 1024 * 1024;
-  function script(label, poses, durations, fallback, phases = ["enter", "hold", "exit"]) {
-    return Object.freeze({ label, fallback, finalPose: poses.at(-1), totalMs: durations.reduce((a, b) => a + b, 0),
+  function script(label, poses, durations, fallback, phases = ["enter", "hold", "exit"], resetPose = "P00") {
+    return Object.freeze({ label, fallback, resetPose, finalPose: poses.at(-1), totalMs: durations.reduce((a, b) => a + b, 0),
       segments: Object.freeze(poses.map((pose, index) => Object.freeze({ pose, phase: phases[index], durationMs: durations[index] }))) });
   }
   const SCRIPTS = Object.freeze({
@@ -77,7 +78,12 @@
     "cycle-r02-full": script("完整一轮 R02 · 入掌与收手补帧", cycleR02FullSegments.map(segment => segment.pose),
       cycleR02FullSegments.map(segment => segment.durationMs), "P00", cycleR02FullSegments.map(segment => segment.phase))
   });
-  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS, ...CYCLE_SCRIPTS, ...CYCLE_R02_SCRIPTS });
+  const WORK_SCRIPTS = Object.freeze({
+    "work-close": script("工作装合书 · 开书 → 合拢 → 转书握脊 → 合书保持",
+      ["WP01", "WP04", "WP05", "WP03"], [240, 240, 180, 540], "WP03",
+      ["enter", "close", "turn-grip", "closed"], "WP01")
+  });
+  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS, ...CYCLE_SCRIPTS, ...CYCLE_R02_SCRIPTS, ...WORK_SCRIPTS });
   const REVIEW_SETS = Object.freeze({
     keyposes: Object.freeze({ label: "关键姿势 R01", poseIds: Object.freeze(Object.keys(POSES)), scriptIds: Object.freeze(Object.keys(SCRIPTS)),
       description: "六张关键姿势原图的离散切镜，保留 R01 五段分镜。此组没有取书、放书或视线落页补图。",
@@ -96,7 +102,10 @@
       scope: "Joined timing review using accepted artwork with explicit shared-endpoint holds. P03 is an optional static gaze comparison, not a playback dependency. No new in-between drawings, interpolation or production binding is implied." }),
     "cycle-r02": Object.freeze({ label: "书本整段补帧 R02", poseIds: Object.freeze(["P00", "P03", "P04", ...Object.keys(BOOK_POSES), ...Object.keys(CONTACT_POSES), ...Object.keys(BOUNDARY_POSES), ...Object.keys(CYCLE_R02_POSES)]), scriptIds: Object.freeze(Object.keys(CYCLE_R02_SCRIPTS)),
       description: "将 M01 空手半收、M02 闭书入掌桥接放入原整段持时中审阅。两张补图需分别导入，P03 仍仅静态对照；原五组继续使用各自已验收配置，素材与节奏另行审阅。",
-      scope: "R02 review configuration for two separately supplied in-between drawings within the accepted R01 timing budget. M01 is needed only for putdown and M02 only for pickup; the full cycle requires both. P03 remains optional. Tool readiness does not establish artwork or real-time playback acceptance." })
+      scope: "R02 review configuration for two separately supplied in-between drawings within the accepted R01 timing budget. M01 is needed only for putdown and M02 only for pickup; the full cycle requires both. P03 remains optional. Tool readiness does not establish artwork or real-time playback acceptance." }),
+    "work-closing": Object.freeze({ label: "工作装四姿势合书时序R01", poseIds: Object.freeze(Object.keys(WORK_POSES)), scriptIds: Object.freeze(Object.keys(WORK_SCRIPTS)), resetPose: "WP01", reducedEntryPose: "WP03",
+      description: "复用 WP01、WP04、WP05、WP03 四张工作装原件，单次查看开书、合拢、转书握脊和合书保持。停止回 WP01，自然结束保持 WP03；持时与接缝按实际播放审阅。",
+      scope: "Single-pass work-outfit closing review using four accepted full-canvas source poses. Stop resets to WP01; completion and active-sequence reduced motion hold WP03. The 1200 ms review timing does not establish continuous animation or native acceptance." })
   });
 
   function getScript(id) {
@@ -113,7 +122,7 @@
   }
   function requiredPoseIds(id) {
     const selected = getScript(id);
-    return [...new Set(["P00", selected.fallback, ...selected.segments.map(segment => segment.pose)])];
+    return [...new Set([selected.resetPose, selected.fallback, ...selected.segments.map(segment => segment.pose)])];
   }
   function sample(scriptId, elapsedMs) {
     const selected = getScript(scriptId);
@@ -128,7 +137,7 @@
     }
   }
   function initialState(flags = {}) {
-    return { pose: "P00", scriptId: null, phase: "static", phaseIndex: -1, phaseElapsedMs: 0, elapsedMs: 0, totalMs: 0, complete: false, status: "static", run: 0,
+    return { pose: "P00", resetPose: "P00", scriptId: null, phase: "static", phaseIndex: -1, phaseElapsedMs: 0, elapsedMs: 0, totalMs: 0, complete: false, status: "static", run: 0,
       hidden: Boolean(flags.hidden), userReducedMotion: false, systemReducedMotion: Boolean(flags.systemReducedMotion) };
   }
   function blocked(state) { return state.hidden || state.userReducedMotion || state.systemReducedMotion; }
@@ -146,16 +155,22 @@
         return event.run === state.run ? advance(state, event.elapsedMs) : state;
       case "pose":
         return { ...still(state, "static", getPose(event.pose)), scriptId: null, elapsedMs: 0, totalMs: 0 };
+      case "review-set": {
+        const selected = getReviewSet(event.reviewSet);
+        const resetPose = selected.resetPose || "P00";
+        const reducedEntry = (state.userReducedMotion || state.systemReducedMotion) && selected.reducedEntryPose;
+        return { ...still(state, reducedEntry ? "reduced" : "static", reducedEntry || resetPose), resetPose, scriptId: null, elapsedMs: 0, totalMs: 0 };
+      }
       case "script": {
         const selected = getScript(event.scriptId);
         const reduced = state.userReducedMotion || state.systemReducedMotion;
-        return { ...still(state, reduced ? "reduced" : "ready", reduced ? selected.fallback : selected.segments[0].pose), scriptId: event.scriptId, elapsedMs: 0, totalMs: selected.totalMs };
+        return { ...still(state, reduced ? "reduced" : "ready", reduced ? selected.fallback : selected.segments[0].pose), resetPose: selected.resetPose, scriptId: event.scriptId, elapsedMs: 0, totalMs: selected.totalMs };
       }
       case "play": {
         const id = event.scriptId || state.scriptId;
-        getScript(id);
+        const selected = getScript(id);
         if (blocked(state)) return state;
-        return { ...state, ...sample(id, 0), scriptId: id, status: "playing", run: state.run + 1 };
+        return { ...state, ...sample(id, 0), resetPose: selected.resetPose, scriptId: id, status: "playing", run: state.run + 1 };
       }
       case "pause": {
         const current = event.elapsedMs === undefined ? state : advance(state, event.elapsedMs);
@@ -164,7 +179,7 @@
       case "resume":
         return state.status === "paused" && !blocked(state) ? { ...state, status: "playing", run: state.run + 1 } : state;
       case "stop":
-        return { ...still(state, "stopped", "P00"), elapsedMs: 0 };
+        return { ...still(state, "stopped", state.resetPose), elapsedMs: 0 };
       case "hidden": {
         const current = { ...state, hidden: Boolean(event.value) };
         return event.value ? still(current, "hidden") : current;
@@ -184,14 +199,15 @@
   }
   function poseIdFromName(name) {
     if (name === "qiguang-master-c03-e02-raw.png") return "P00";
-    const matches = [...String(name).matchAll(/(?:^|[-_. ])(P0[0-5]|B0[1-6]|T0[1-6]|U0[1-6]|D0[1-5]|M0[1-2])(?=[-_. ]|$)/gi)];
-    return matches.length === 1 ? matches[0][1].toUpperCase() : null;
+    const matches = [...String(name).matchAll(/(?:^|[-_. ])(WP\d+|P0[0-5]|B0[1-6]|T0[1-6]|U0[1-6]|D0[1-5]|M0[1-2])(?=[-_. ]|$)/gi)];
+    const id = matches.length === 1 ? matches[0][1].toUpperCase() : null;
+    return id && Object.hasOwn(ALL_POSES, id) ? id : null;
   }
   function validatePoseFile(file) {
     if (!file || !/\.png$/i.test(file.name || "") || (file.type && file.type !== "image/png")) return "请选择 PNG 原图。";
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_FILE_BYTES) return "每张 PNG 须大于 0 且不超过 20 MiB。";
-    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06、T01–T06、U01–U06、D01–D05 或 M01–M02；C03 原始文件名可直接作为 P00。";
+    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06、T01–T06、U01–U06、D01–D05、M01–M02，或工作装 WP01/WP03/WP04/WP05；C03 原始文件名可直接作为 P00。";
     return null;
   }
-  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, BOUNDARY_POSES, CYCLE_R02_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, BOUNDARY_SCRIPTS, CYCLE_SCRIPTS, CYCLE_R02_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
+  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, BOUNDARY_POSES, CYCLE_R02_POSES, WORK_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, BOUNDARY_SCRIPTS, CYCLE_SCRIPTS, CYCLE_R02_SCRIPTS, WORK_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
 });

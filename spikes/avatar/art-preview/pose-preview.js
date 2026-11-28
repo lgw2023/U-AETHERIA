@@ -24,7 +24,7 @@
   const pendingBatches = new Map();
   const downloadUrls = new Set();
   const beganAt = performance.now();
-  const phaseLabels = { static: "静态", enter: "进入切镜", hold: "主姿势停留", exit: "退出切镜 / 停留", complete: "本轮完成", reach: "空手伸手", receive: "低位接书", lift: "抬起闭书", open: "打开书页", close: "收拢书页", closed: "合书保持", lower: "低位放书", release: "空手松手", approach: "接近留隙", touch: "首次触碰", grip: "握合遮边", "lower-hands": "双手下降", "open-hand": "松开托手", "last-touch": "末指离边", "boundary-in": "下沿入场", "boundary-out": "下沿离场", read: "低头阅读", "idle-return": "回到待机", "hand-return": "空手半收", "palm-bridge": "闭书入掌桥接" };
+  const phaseLabels = { static: "静态", enter: "进入切镜", hold: "主姿势停留", exit: "退出切镜 / 停留", complete: "本轮完成", reach: "空手伸手", receive: "低位接书", lift: "抬起闭书", open: "打开书页", close: "收拢书页", closed: "合书保持", lower: "低位放书", release: "空手松手", approach: "接近留隙", touch: "首次触碰", grip: "握合遮边", "lower-hands": "双手下降", "open-hand": "松开托手", "last-touch": "末指离边", "boundary-in": "下沿入场", "boundary-out": "下沿离场", read: "低头阅读", "idle-return": "回到待机", "hand-return": "空手半收", "palm-bridge": "闭书入掌桥接", "turn-grip": "转书与握脊" };
   const rounded = value => Math.round(value * 1000) / 1000;
 
   function record(type, detail = {}) {
@@ -58,14 +58,20 @@
   function dispatch(event) {
     synchronize();
     stopScheduler();
+    const previousReviewSet = reviewSet;
     state = Core.transition(state, event);
-    if (["play", "stop", "pose", "script"].includes(event.type)) observedElapsedMs = state.elapsedMs;
+    if (event.type === "review-set") {
+      reviewSet = event.reviewSet;
+      selectedScript = Core.getReviewSet(reviewSet).scriptIds[0];
+      renderReviewSet();
+    }
+    if (["play", "stop", "pose", "script", "review-set"].includes(event.type)) observedElapsedMs = state.elapsedMs;
     if (state.status === "playing") {
       origin = performance.now();
       offset = state.elapsedMs;
       schedule();
     }
-    record(event.type, event.type === "reduce" || event.type === "hidden" ? { value: Boolean(event.value), source: event.source || null } : {});
+    record(event.type, event.type === "reduce" || event.type === "hidden" ? { value: Boolean(event.value), source: event.source || null } : event.type === "review-set" ? { previousReviewSet } : {});
     render();
   }
   function hasScriptAssets(id) {
@@ -104,12 +110,13 @@
     $("posePhase").textContent = phaseLabels[state.phase];
     $("poseProgress").value = state.totalMs ? state.elapsedMs / state.totalMs : 0;
     $("poseElapsed").textContent = Math.round(state.elapsedMs) + " / " + state.totalMs + " ms";
-    const statuses = { static: "静态检查，未运行分镜。", ready: "分镜已选定；点击播放才开始。", playing: "正在单次播放关键姿势切镜，无插值或自动循环。", paused: "已暂停在当前姿势和时间；点击恢复可接续。", stopped: "已停止并回到 P00；保持静止直到新的明确选择。", completed: "本轮完成，静态保持终态；没有活动播放调度器。", hidden: "旧分镜已因隐藏取消；恢复可见后保持静止。", reduced: "旧分镜已因减少动态取消；关闭设置后仍保持静止。", loading: "旧分镜已取消；核对新素材后仍保持静止。", cancelled: "旧分镜已取消。", pagehide: "页面已退出播放。" };
+    const statuses = { static: "静态检查，未运行分镜。", ready: "分镜已选定；点击播放才开始。", playing: "正在单次播放关键姿势切镜，无插值或自动循环。", paused: "已暂停在当前姿势和时间；点击恢复可接续。", stopped: "已停止并回到 " + state.resetPose + "；保持静止直到新的明确选择。", completed: "本轮完成，静态保持终态；没有活动播放调度器。", hidden: "旧分镜已因隐藏取消；恢复可见后保持静止。", reduced: "减少动态已取消播放；当前保持静态，关闭设置后仍不续播。", loading: "旧分镜已取消；核对新素材后仍保持静止。", cancelled: "旧分镜已取消。", pagehide: "页面已退出播放。" };
     $("poseStatus").textContent = statuses[state.status] || "静态检查。";
     $("playSequence").disabled = loading || Core.blocked(state) || state.status === "playing" || !hasScriptAssets(selectedScript);
     $("pauseSequence").disabled = state.status !== "playing";
     $("resumeSequence").disabled = loading || Core.blocked(state) || state.status !== "paused";
-    $("stopSequence").disabled = !assets.has("P00");
+    $("stopSequence").disabled = !assets.has(state.resetPose);
+    $("stopSequence").textContent = state.resetPose === "P00" ? "停止 · 回待机" : "停止 · 回 " + state.resetPose;
     $("exportPoseReview").disabled = loading;
     $("scriptSelect").disabled = loading;
     $("poseReviewSet").disabled = loading;
@@ -217,14 +224,8 @@
   }
   for (const [id, selected] of Object.entries(Core.REVIEW_SETS)) { const option = document.createElement("option"); option.value = id; option.textContent = selected.label; $("poseReviewSet").append(option); }
   $("poseReviewSet").addEventListener("change", event => {
-    const selected = Core.getReviewSet(event.target.value);
-    // Synchronize/cancel against the old group before changing its event label.
-    dispatch({ type: "pose", pose: "P00" });
-    reviewSet = event.target.value;
-    selectedScript = selected.scriptIds[0];
-    renderReviewSet();
-    render();
-    record("review-set");
+    // Synchronize the old group before atomically cancelling and choosing the new group's static reset.
+    dispatch({ type: "review-set", reviewSet: event.target.value });
   });
   $("poseFiles").addEventListener("change", event => { const files = Array.from(event.target.files); event.target.value = ""; loadFiles(files); });
   $("scriptSelect").addEventListener("change", event => { selectedScript = event.target.value; dispatch({ type: "script", scriptId: selectedScript }); });
@@ -253,14 +254,15 @@
     synchronize(); render(); record("export");
     const asset = assets.get(state.pose);
     const report = {
-      schemaVersion: 1, previewVersion: "pose-0.6", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
+      schemaVersion: 1, previewVersion: "pose-0.7", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
       sourceCommit: commit || null, sourceCommitProvenance: commit ? "reviewer-supplied; not verified by this page" : "not provided",
       scope: Core.getReviewSet(reviewSet).scope + " No native binding or model acceptance.",
-      reviewSet: { id: reviewSet, label: Core.getReviewSet(reviewSet).label, poseIds: Core.getReviewSet(reviewSet).poseIds, loadedPoseIds: Core.getReviewSet(reviewSet).poseIds.filter(id => assets.has(id)), scriptIds: Core.getReviewSet(reviewSet).scriptIds },
+      reviewSet: { id: reviewSet, label: Core.getReviewSet(reviewSet).label, poseIds: Core.getReviewSet(reviewSet).poseIds, loadedPoseIds: Core.getReviewSet(reviewSet).poseIds.filter(id => assets.has(id)), scriptIds: Core.getReviewSet(reviewSet).scriptIds, resetPose: Core.getReviewSet(reviewSet).resetPose || "P00", reducedEntryPose: Core.getReviewSet(reviewSet).reducedEntryPose || "P00" },
       canvas: { expectedSourceSize: Core.CANVAS, cssSize: { width: 186 * scale, height: 248 * scale }, scale, unit: "CSS px", fit: "contain", background, guides, footAnchor: { x: .5, y: .92 }, safeArea: { left: .04, top: .04, right: .96, bottom: .96 } },
       sources: Array.from(assets.values()).map(({ id, name, bytes, sha256, width, height, matchesCanvas }) => ({ pose: id, name, bytes, sha256, width, height, matchesCanvas })),
       currentSource: asset ? { pose: state.pose, name: asset.name, sha256: asset.sha256, sourceRect: { x: 0, y: 0, width: asset.width, height: asset.height } } : null,
       selectedScript, script: Core.getScript(selectedScript), requiredPoseIds: Core.requiredPoseIds(selectedScript), missingPoseIds: Core.requiredPoseIds(selectedScript).filter(id => !assets.has(id)), playback: { ...state, observedElapsedMs: rounded(observedElapsedMs), schedulerActive: raf !== null, loop: false },
+      playbackPolicy: { resetPose: state.resetPose, naturalFinalPose: Core.getScript(selectedScript).finalPose, reducedMotionFallback: Core.getScript(selectedScript).fallback, stopUsesPlaybackSnapshot: false, hiddenBehavior: "cancel-and-keep-current-pose", automaticResume: false, loop: false },
       events: { total: eventCount, dropped: eventCount - events.length, entries: events.slice() }, environment: { userAgent: navigator.userAgent, dpr: window.devicePixelRatio, pageProtocol: location.protocol }
     };
     const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2) + "\n"], { type: "application/json" }));

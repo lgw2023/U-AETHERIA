@@ -1,0 +1,2842 @@
+{
+  "kind": "qiguang-work-book-closing-timing-stage-report",
+  "schema_version": 1,
+  "date": "2026-11-28",
+  "status": "normal_clock_art_and_controls_accepted",
+  "issue": 126,
+  "pr_lookup": "https://github.com/lgw2023/U-AETHERIA/issues/126",
+  "baseline": {
+    "commit": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+    "tree": "5359a6ba2816118c8d3825cd863cacca98adaa0c"
+  },
+  "prior_wp05_acceptance": {
+    "pr": 125,
+    "issue": 123,
+    "pr_state": "merged",
+    "issue_state": "closed_completed",
+    "tested_head": "0a0923e6bf98e6a48495e6d646a31348c108341c",
+    "merge_commit": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+    "tested_and_merged_tree": "5359a6ba2816118c8d3825cd863cacca98adaa0c",
+    "summary_sha256": "036d671f75b6bc3796827fe8009f660537725af3455272a3ea39c82013e892fc",
+    "final_groups": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "real_png_ui_pairs": 34,
+    "changed_entries": 8,
+    "zero_difference_returns": 8,
+    "sequence_observations": 4,
+    "trusted_events": 24,
+    "provenance": "User local handoff and live GitHub PR/issue/commit tree verification; accepted prior evidence is not a new run of this stage."
+  },
+  "scope": {
+    "new_image_generation_calls": 0,
+    "new_pose_created": false,
+    "changed_paths": [
+      "spikes/avatar/art-preview/pose-preview-core.js",
+      "spikes/avatar/art-preview/pose-preview.js",
+      "spikes/avatar/art-preview/pose-preview.html",
+      "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+      "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs",
+      "spikes/avatar/art-preview/studio-reference.js",
+      "spikes/avatar/art-preview/README.md",
+      "docs/art-direction/README.md",
+      "docs/art-direction/delivery-plan.md",
+      "docs/art-direction/outfit-system.md",
+      "docs/art-direction/qiguang-work-book-closing-timing-brief.md",
+      "docs/art-direction/prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md",
+      "docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md",
+      "docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json"
+    ],
+    "private_art_committed": false,
+    "production_runtime_modified": false
+  },
+  "sources": [
+    {
+      "id": "WP01",
+      "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "label": "WP01 / OPEN BOOK",
+      "role": "accepted_open_book_start",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-closing-c03-r01-2026-11-28"
+    },
+    {
+      "id": "WP04",
+      "file": "raw/qiguang-work-book-closing-c03-wp04-mid-raw.png",
+      "bytes": 1043555,
+      "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+      "label": "WP04 / CLOSING",
+      "role": "accepted_closing_intermediate",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-turn-c03-r01-2026-11-28"
+    },
+    {
+      "id": "WP05",
+      "file": "raw/qiguang-work-book-turn-c03-wp05-turn-raw.png",
+      "bytes": 1043365,
+      "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+      "label": "WP05 / TURN AND REGRIP",
+      "role": "accepted_turn_and_regrip_intermediate",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-turn-c03-r01-2026-11-28"
+    },
+    {
+      "id": "WP03",
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "label": "WP03 / CLOSED BOOK",
+      "role": "accepted_closed_book_endpoint",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-turn-c03-r01-2026-11-28"
+    }
+  ],
+  "package": {
+    "file": "qiguang-work-book-closing-timing-c03-r01-2026-11-28.zip",
+    "bytes": 19384664,
+    "sha256": "08617f76af8b4ea0531e5f3b5887177121e854778a92d1d54a2d9a304a65ebbd",
+    "zip_crc": "passed",
+    "zip_members": 32,
+    "manifest_files": 31,
+    "package_verifier": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 31,
+      "source_pngs": 4,
+      "decoded_sources": 4,
+      "offline_pngs": 15,
+      "source_cells_equal": 4,
+      "source_cells_total": 4,
+      "timing": {
+        "configured_total_ms": 1200,
+        "closed_endpoint_entry_ms": 660,
+        "normal_speed_visual_acceptance": "pending",
+        "playback_executed": false
+      },
+      "mutation": false
+    },
+    "manifest_sha256": "f294a5e96408082a785f5b24144eb9d7a961623985f0cf739b21c25129336f42",
+    "timing_sha256": "c1b081c4294c286039bc1c3f682e9b1e8678671b6cf2cf0c0434439f9b80a30b"
+  },
+  "offline_visual_review": {
+    "raw_images_actually_viewed": 4,
+    "boards_actually_viewed": 15,
+    "decoded_pngs": 19,
+    "source_cells_equal": 4,
+    "source_cells_total": 4,
+    "source_bytes_preserved": true,
+    "review_receipt": {
+      "file": "OFFLINE-REVIEW.json",
+      "sha256": "1a89cff81819f4c15397ca02a8d8a0170dc02e2c3c1756ae6c5fa4c8507053e1"
+    },
+    "normal_speed_visual_acceptance": "see_local_art_acceptance",
+    "local_recheck": {
+      "package_evidence": {
+        "file": "receipts/package.json",
+        "bytes": 3029,
+        "sha256": "c87a612bce2973f344fda11fe727a24313f5f75ee3d03844940b833cc2153e54"
+      },
+      "viewed_boards": [
+        "offline-proof/1x-checker.png",
+        "offline-proof/1x-dark.png",
+        "offline-proof/1x-gray.png",
+        "offline-proof/1x-light-guides.png",
+        "offline-proof/1x-light.png",
+        "offline-proof/2x-checker.png",
+        "offline-proof/2x-dark.png",
+        "offline-proof/2x-gray.png",
+        "offline-proof/2x-light-guides.png",
+        "offline-proof/2x-light.png",
+        "offline-proof/detail-brows-eyes-dark.png",
+        "offline-proof/detail-brows-eyes-light.png",
+        "offline-proof/detail-hands-sleeves-book-dark.png",
+        "offline-proof/detail-hands-sleeves-book-light.png",
+        "offline-proof/source-comparison-4x1.png"
+      ],
+      "method": "逐张查看 15 张离线板，包含完整源尺寸四图表"
+    }
+  },
+  "player": {
+    "version": "pose-0.7",
+    "review_set": "work-closing",
+    "script": "work-close",
+    "poses": [
+      "WP01",
+      "WP04",
+      "WP05",
+      "WP03"
+    ],
+    "durations_ms": [
+      240,
+      240,
+      180,
+      540
+    ],
+    "total_ms": 1200,
+    "closed_endpoint_entry_ms": 660,
+    "reset_pose": "WP01",
+    "reduced_entry_pose": "WP03",
+    "active_script_reduced_fallback": "WP03",
+    "final_pose": "WP03",
+    "stop_uses_playback_snapshot": false,
+    "loop": false,
+    "automatic_resume": false,
+    "hidden_behavior": "cancel-and-keep-current-pose",
+    "manual_static_selection_with_reduced_motion": true,
+    "timing_status": "accepted_240_240_180_540_ms_for_r01_web_animatic",
+    "source_binding": [
+      {
+        "file": "spikes/avatar/art-preview/pose-preview-core.js",
+        "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+      },
+      {
+        "file": "spikes/avatar/art-preview/pose-preview.js",
+        "sha256": "ed0984b70be7fae891c2c3c6fe4dc1907a7c1087a5b1c1b599af09f188ed4c8f"
+      },
+      {
+        "file": "spikes/avatar/art-preview/pose-preview.html",
+        "sha256": "8d9e40138cd5e5e1023bdafb654111c8d6d23c355585e4ad25ed212a582bc619"
+      },
+      {
+        "file": "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+        "sha256": "3b6b6f5358121cdebb24a477a0577ecd2edde3a2ab4fb0b6d2fe896d81203205"
+      },
+      {
+        "file": "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs",
+        "sha256": "bf489c711d52eb25164afba43961d15420acc93af7b28ba28b371c94daa1c647"
+      },
+      {
+        "file": "spikes/avatar/art-preview/studio-reference.js",
+        "sha256": "e67bb97bb0a7b9af40275559a07bea171c313fe81b52ae75fda252a5309d677c"
+      }
+    ]
+  },
+  "local_tool_checks": {
+    "environment": {
+      "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+      "python": "3.12.14",
+      "node": "v24.22.3"
+    },
+    "node_syntax": {
+      "files": 4,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "component_unit": {
+      "scope": "hydrated component snapshot; not the complete repository or final PR gates",
+      "source_base_ref": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+      "snapshot_commit": "0dd6438f2d7b532f9ef0ff772366c1fcc8b8b58f",
+      "before_status": "",
+      "after_status": "",
+      "exit_code": 0,
+      "elapsed_seconds": 1.393,
+      "command": "npm test",
+      "tests": 42,
+      "passed": 42,
+      "failed": 0,
+      "pose_core_tests_included": 17,
+      "clean_component_snapshot": true,
+      "final_pr_head_gate": false,
+      "source_bindings": [
+        {
+          "file": "spikes/avatar/art-preview/preview-core.js",
+          "sha256": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/pose-preview-core.js",
+          "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/studio-core.js",
+          "sha256": "46a4c805d24fd99560075fa6d649ac8831e93cb0175ef2435e550a4eab14ce7e",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/studio-reference.js",
+          "sha256": "e67bb97bb0a7b9af40275559a07bea171c313fe81b52ae75fda252a5309d677c",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/export-studio-reference.py",
+          "sha256": "62a77ee5334a57fe00632917e8ac396305a034211f5af158ca87880fbfb36b1b",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/tests/core.test.cjs",
+          "sha256": "d008d00334865dba23f9bfa1c93aca52e7a30bdee8701b3fbe99f1b5ee9efd68",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+          "sha256": "3b6b6f5358121cdebb24a477a0577ecd2edde3a2ab4fb0b6d2fe896d81203205",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/tests/studio-core.test.cjs",
+          "sha256": "d7694d8c817d28ed0256533417d02d3774c9b74d8ec780e7de7ce7e6107d28c5",
+          "identical_to_tested_snapshot": true
+        }
+      ],
+      "log": {
+        "file": "component-unit/run.log",
+        "bytes": 4629,
+        "sha256": "6babd35aa0e83a0446e0bf9527e059d3d3f6eb18a0849f5bee4c4847a6ae763a"
+      }
+    },
+    "legacy_preservation": {
+      "baseCommit": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+      "baseCoreBlob": "66f11b6b0b7ea6a12cdddd0b4646add23b339c3f",
+      "legacyGroups": 6,
+      "legacyScripts": 18,
+      "configurationAndDependenciesEqual": true,
+      "legacyResetPose": "P00"
+    },
+    "studio_reference": {
+      "regenerated": true,
+      "change": "timing_source.sha256 only",
+      "routes": 43,
+      "unique_pngs": 42,
+      "segments": 32,
+      "total_ms": 8360,
+      "timing_source_sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+    },
+    "browser": {
+      "defined_scenarios": 22,
+      "new_work_scenarios": 5,
+      "executed_scenarios": 0,
+      "passed": 0,
+      "status": "blocked_before_page_execution",
+      "real_clock_smoke_executed": false,
+      "real_clock_smoke_design": "Normal browser clock and independent rAF samples of the visible image element center pixels; synthetic PNGs only.",
+      "failure_attempts": [
+        {
+          "attempt": 1,
+          "exit_code": 1,
+          "reason": "Default temporary directory was absent; browser launch failed before scenarios.",
+          "log": {
+            "file": "pose-browser-first/run.log",
+            "bytes": 12495,
+            "sha256": "5341e18b8f023bea10b2c7a41b42a093521ccd3e342e32478af8972b7506ae37"
+          }
+        },
+        {
+          "attempt": 2,
+          "exit_code": 1,
+          "reason": "Writable task temporary directory selected, but the system Chromium wrapper points to a missing executable.",
+          "log": {
+            "file": "pose-browser-localtmp/run.log",
+            "bytes": 154889,
+            "sha256": "c04718db7ec335e874d3dfb9dd76e0a07b69c7e0ec3b8a510b942e919a06de4e"
+          }
+        },
+        {
+          "attempt": 3,
+          "exit_code": 1,
+          "reason": "Official Playwright Chromium installation returned HTTP 403 from the download endpoint.",
+          "log": {
+            "file": "browser-install/install.log",
+            "bytes": 4675,
+            "sha256": "b5813c57c9223c16a31db3af044e79c02d98269c2397ab3e1d829d4ed6df0c8c"
+          }
+        }
+      ]
+    },
+    "earlier_unit_setup_failure": {
+      "exit_code": 1,
+      "reason": "Hydrated sources had no Git HEAD for the existing W06 synthetic fixture; rerun used an isolated committed component snapshot.",
+      "log": {
+        "file": "unit-first/run.log",
+        "bytes": 37727,
+        "sha256": "5787adede81845efe68e5963aa60350f1154cd900b3ad04ef044e1cc1aa9d533"
+      }
+    },
+    "macos_pose_specialty": {
+      "platform": "macOS 26.5.1 (25F80), arm64",
+      "node": "v26.3.0",
+      "playwright": "1.62.1",
+      "chrome": "158.0.8127.89",
+      "core_passed": 17,
+      "browser_passed": 22,
+      "controlled_clock_browsers": 21,
+      "real_clock_synthetic_smokes": 1,
+      "exit_code": 0,
+      "real_clock_synthetic_smoke_ms": 1210.3,
+      "source_commit": "b1ebba62de40516c0e7770dc0c7bd0a5ed0fcd7b",
+      "source_tree": "747b82f658a47a4d63546e64934be8629accf901",
+      "log": {
+        "file": "tool/pose-specialty.log",
+        "bytes": 4059,
+        "sha256": "b3aaf682916552081ec12e06a77022b4301d2791c0b1ec898f8458e3068aad58"
+      },
+      "execution": {
+        "file": "tool/key-pose/execution.json",
+        "bytes": 10546,
+        "sha256": "741df5bcdcfd81b95fcd7232b8cff0230daf4c17b92cf490ca1cacafca88692f"
+      }
+    }
+  },
+  "local_art_acceptance": {
+    "status": "passed",
+    "conditions": [
+      "186x248/light",
+      "186x248/dark",
+      "372x496/light",
+      "372x496/dark"
+    ],
+    "planned_static_png_ui_pairs": 16,
+    "actual_static_png_ui_pairs": 16,
+    "planned_complete_real_clock_runs": 8,
+    "actual_complete_real_clock_runs": 8,
+    "planned_completion_ui_json": 8,
+    "actual_completion_ui_json": 8,
+    "planned_seam_observations": 12,
+    "actual_seam_observations": 12,
+    "scope": "Independent web animatic",
+    "environment": {
+      "platform": "macOS 26.5.1 (25F80), arm64",
+      "chrome": "158.0.8127.89",
+      "playwright": "1.62.1",
+      "headless": true,
+      "protocol": "http:",
+      "origin": "loopback",
+      "viewport": {
+        "width": 1440,
+        "height": 1800
+      },
+      "dpr": 1,
+      "browser_zoom": 1
+    },
+    "binding": {
+      "source_commit": "b1ebba62de40516c0e7770dc0c7bd0a5ed0fcd7b",
+      "source_tree": "747b82f658a47a4d63546e64934be8629accf901",
+      "start_checkout_clean": true,
+      "served_source_sha256": {
+        "pose-preview.html": "8d9e40138cd5e5e1023bdafb654111c8d6d23c355585e4ad25ed212a582bc619",
+        "styles.css": "a5507bb5c3216f51d8f227cbea7d34c36a3176b9e7e9971897575268349da348",
+        "pose-preview.css": "e344e58a1fe43b16eb0990b17f955b2efbf044cb2eb697be6dd7f2364188eccd",
+        "preview-core.js": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0",
+        "pose-preview-core.js": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1",
+        "pose-preview.js": "ed0984b70be7fae891c2c3c6fe4dc1907a7c1087a5b1c1b599af09f188ed4c8f"
+      },
+      "sources": [
+        {
+          "id": "WP01",
+          "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+          "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7"
+        },
+        {
+          "id": "WP04",
+          "file": "raw/qiguang-work-book-closing-c03-wp04-mid-raw.png",
+          "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b"
+        },
+        {
+          "id": "WP05",
+          "file": "raw/qiguang-work-book-turn-c03-wp05-turn-raw.png",
+          "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be"
+        },
+        {
+          "id": "WP03",
+          "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c"
+        }
+      ],
+      "reference_legacy_p00": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63"
+    },
+    "static_receipts": [
+      {
+        "condition": "1x-light",
+        "pose": "WP01",
+        "source": {
+          "pose": "WP01",
+          "name": "qiguang-work-book-c03-wp01-hold-e02-raw.png",
+          "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-light-WP01.png",
+          "bytes": 38915,
+          "sha256": "ddca0cef62a33bcb9cfaec0a5f06fe592988af354657c8bdafd2abe19517b6bd",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-light-WP01.json",
+          "bytes": 8247,
+          "sha256": "e9897c6323428de312a8d057091187d1088416b939e31950256f04b3a9baa4f4"
+        }
+      },
+      {
+        "condition": "1x-light",
+        "pose": "WP04",
+        "source": {
+          "pose": "WP04",
+          "name": "qiguang-work-book-closing-c03-wp04-mid-raw.png",
+          "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-light-WP04.png",
+          "bytes": 38937,
+          "sha256": "c11b2cdd3378e89e4c129c518d391cce47737f0539fe7894799c0460fc99bac1",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-light-WP04.json",
+          "bytes": 8919,
+          "sha256": "4feeea90b063cf440680e6535f726445e10187aa43f796ec21fb4a05752df1cd"
+        }
+      },
+      {
+        "condition": "1x-light",
+        "pose": "WP05",
+        "source": {
+          "pose": "WP05",
+          "name": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+          "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-light-WP05.png",
+          "bytes": 39218,
+          "sha256": "40e78e8e901e74d507ee8bfadd1e16d0172b79405c7c220a11a60a8cbcd9b49e",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-light-WP05.json",
+          "bytes": 9589,
+          "sha256": "f257b127ed27ddfb9a001dd45ee9d890956670198b50c2cb076b22dd8123d0ac"
+        }
+      },
+      {
+        "condition": "1x-light",
+        "pose": "WP03",
+        "source": {
+          "pose": "WP03",
+          "name": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-light-WP03.png",
+          "bytes": 38683,
+          "sha256": "2982bf747c8b2b7766031a4ab50404be13997d9cf0006effc60b97b06d2d608a",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-light-WP03.json",
+          "bytes": 10264,
+          "sha256": "49a28be2619556510fe722a4991d04e47982b6350bad60a1f80150c03b26a4a5"
+        }
+      },
+      {
+        "condition": "1x-dark",
+        "pose": "WP01",
+        "source": {
+          "pose": "WP01",
+          "name": "qiguang-work-book-c03-wp01-hold-e02-raw.png",
+          "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-dark-WP01.png",
+          "bytes": 36816,
+          "sha256": "8db87937a6f9727ed6a2639e96edf0e32cb556f05207d36ff1b33607c7047677",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-dark-WP01.json",
+          "bytes": 16603,
+          "sha256": "10675623dc5952a6dd12de0e7cbab83046931dab289dcb87977d96f6792ce1f5"
+        }
+      },
+      {
+        "condition": "1x-dark",
+        "pose": "WP04",
+        "source": {
+          "pose": "WP04",
+          "name": "qiguang-work-book-closing-c03-wp04-mid-raw.png",
+          "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-dark-WP04.png",
+          "bytes": 36840,
+          "sha256": "25eeded505272fe62c57699608865dd8599ccce46669265feacd9300a95251f6",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-dark-WP04.json",
+          "bytes": 17280,
+          "sha256": "fc5c35053d4a8680465721595817174f0c7c367e85bb429ea3a1469a8e347a6a"
+        }
+      },
+      {
+        "condition": "1x-dark",
+        "pose": "WP05",
+        "source": {
+          "pose": "WP05",
+          "name": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+          "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-dark-WP05.png",
+          "bytes": 37192,
+          "sha256": "1db75ba13c4c16f0cd733d084e14f46fb68c869f0a1bdccad7a8577dc607234b",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-dark-WP05.json",
+          "bytes": 17952,
+          "sha256": "5b15afaa6ff174bfa35b35e17c3ea90b859132aa8fbfc8104eab4321c1856599"
+        }
+      },
+      {
+        "condition": "1x-dark",
+        "pose": "WP03",
+        "source": {
+          "pose": "WP03",
+          "name": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 393.015625,
+          "y": 708.375,
+          "width": 186,
+          "height": 248
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/1x-dark-WP03.png",
+          "bytes": 36559,
+          "sha256": "8d6f84f7aa56e691ee5f1e64e5bd4d220679b3bd08011fd6832388143c31edc7",
+          "width_px": 187,
+          "height_px": 249
+        },
+        "ui": {
+          "file": "capture-02/1x-dark-WP03.json",
+          "bytes": 18629,
+          "sha256": "90ae1a371a8048471ee156482600a0687757ef2bdd3f472f7a6bbedf354f4d7c"
+        }
+      },
+      {
+        "condition": "2x-light",
+        "pose": "WP01",
+        "source": {
+          "pose": "WP01",
+          "name": "qiguang-work-book-c03-wp01-hold-e02-raw.png",
+          "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-light-WP01.png",
+          "bytes": 129975,
+          "sha256": "1e0d56b8bf8e95a59df560c58d5f6cf547590fc31ca672aee093dbf988d1968d",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-light-WP01.json",
+          "bytes": 24981,
+          "sha256": "edef3b967f59bffa34d5d6d3069ee0559fd99e22eb7ecd46170098657431fc3b"
+        }
+      },
+      {
+        "condition": "2x-light",
+        "pose": "WP04",
+        "source": {
+          "pose": "WP04",
+          "name": "qiguang-work-book-closing-c03-wp04-mid-raw.png",
+          "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-light-WP04.png",
+          "bytes": 129930,
+          "sha256": "6c7d9cafc0c0a6df161c9279ccd6a417103eff9711d713c3a308ab8501cd0bf0",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-light-WP04.json",
+          "bytes": 25660,
+          "sha256": "4951f4dcb025dafdc3a794a7289e2defdf809ff8d45ef02b4143df35fcb636d5"
+        }
+      },
+      {
+        "condition": "2x-light",
+        "pose": "WP05",
+        "source": {
+          "pose": "WP05",
+          "name": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+          "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-light-WP05.png",
+          "bytes": 130708,
+          "sha256": "46ff631587b0150b30aef8f9a5eb4da5473f480d4c326064a00a18f3995e381a",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-light-WP05.json",
+          "bytes": 26334,
+          "sha256": "ba3b073844750bfc353724b4bbf5f38e7b7f8f114bcf3cec8d813b22d7594bb4"
+        }
+      },
+      {
+        "condition": "2x-light",
+        "pose": "WP03",
+        "source": {
+          "pose": "WP03",
+          "name": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-light-WP03.png",
+          "bytes": 128568,
+          "sha256": "4d74e2eaacd9c1f8d8eba5680b21fdd91c000fda4471f1cf8141bc5ca3d96a3d",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-light-WP03.json",
+          "bytes": 27013,
+          "sha256": "63f5ade5ea0dca8c33466c068ff2b00a2bc986d1a753584cd23025cdf8117f5c"
+        }
+      },
+      {
+        "condition": "2x-dark",
+        "pose": "WP01",
+        "source": {
+          "pose": "WP01",
+          "name": "qiguang-work-book-c03-wp01-hold-e02-raw.png",
+          "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-dark-WP01.png",
+          "bytes": 123509,
+          "sha256": "bc3b7fe7c4e5a8b93c40047dfb0d496506360a6f31d8e530808facaf0ebd7651",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-dark-WP01.json",
+          "bytes": 33372,
+          "sha256": "ef8ad40c606284455a4d9fb3c4446a6a6c2df811e9ffdcbe2397c67a961cfafa"
+        }
+      },
+      {
+        "condition": "2x-dark",
+        "pose": "WP04",
+        "source": {
+          "pose": "WP04",
+          "name": "qiguang-work-book-closing-c03-wp04-mid-raw.png",
+          "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-dark-WP04.png",
+          "bytes": 123760,
+          "sha256": "fee313aa163d9cbec24aa9a8582dbe95db05bd193296b761f9556f9de073a0f4",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-dark-WP04.json",
+          "bytes": 34051,
+          "sha256": "1d4e3154756565c4d1e731fe06cac84590873af042a97232d9fd42263233e131"
+        }
+      },
+      {
+        "condition": "2x-dark",
+        "pose": "WP05",
+        "source": {
+          "pose": "WP05",
+          "name": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+          "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-dark-WP05.png",
+          "bytes": 124968,
+          "sha256": "1d971515fc6252733f58f81a6cb0608cbfbc367ebfa15da99aef85ff9fab5efe",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-dark-WP05.json",
+          "bytes": 34723,
+          "sha256": "88d87f00551135c46a2c3680e72541c0b3a58f0d9bf910fdf71689ef0347a12f"
+        }
+      },
+      {
+        "condition": "2x-dark",
+        "pose": "WP03",
+        "source": {
+          "pose": "WP03",
+          "name": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+          "sourceRect": {
+            "x": 0,
+            "y": 0,
+            "width": 1086,
+            "height": 1448
+          }
+        },
+        "css_bounds": {
+          "x": 300.015625,
+          "y": 594.875,
+          "width": 372,
+          "height": 496
+        },
+        "dpr": 1,
+        "png": {
+          "file": "capture-02/2x-dark-WP03.png",
+          "bytes": 122476,
+          "sha256": "c107dd17cd2a3e855ba2251c24fe2f28106f81e1568eb71773b2e019074ec6a4",
+          "width_px": 373,
+          "height_px": 497
+        },
+        "ui": {
+          "file": "capture-02/2x-dark-WP03.json",
+          "bytes": 35402,
+          "sha256": "704bde3b896fbf20d304ea7e95faf454768a98d02be721b4dba602e67c3eed35"
+        }
+      }
+    ],
+    "real_clock_rounds": [
+      {
+        "compositor_frames_after_play": {
+          "WP01": 4,
+          "WP04": 5,
+          "WP05": 1,
+          "WP03": 17
+        },
+        "id": "1x-light-round-1-attempt-1",
+        "condition": "1x-light",
+        "round": 1,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1204.7,
+        "phase_observed_elapsed_ms": [
+          0,
+          254.8,
+          488.1,
+          671.4,
+          1204.7
+        ],
+        "compositor_frames": 28,
+        "compositor_arrival_out_of_order": false,
+        "video": {
+          "file": "capture-02/1x-light-round-1-attempt-1.mp4",
+          "bytes": 13423,
+          "sha256": "0ea6c075813f97b9f0bd04b2f02f3060118b0cdf9c96a826c804c6a487bd0f6f"
+        },
+        "ui": {
+          "file": "capture-02/1x-light-round-1-attempt-1.json",
+          "bytes": 12734,
+          "sha256": "4a0597265e3ecdf545bc8f92cbb16912dee92984a2d5c86b1fe0282f01fe151e"
+        },
+        "events": {
+          "file": "capture-02/1x-light-round-1-attempt-1.phases.json",
+          "bytes": 1479,
+          "sha256": "6faaa07a6ead20e07326b6f84293794ac2818c6892cd015299556d012c3ee43b"
+        },
+        "raster": {
+          "file": "capture-02/1x-light-round-1-attempt-1.raster.json",
+          "bytes": 3312,
+          "sha256": "df3347cfdaea1b803fce3f2637a6adab54c80b18da9347c254991120317bfcfe"
+        },
+        "post_hold": {
+          "background": "light",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "9",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      },
+      {
+        "compositor_frames_after_play": {
+          "WP01": 12,
+          "WP04": 11,
+          "WP05": 8,
+          "WP03": 24
+        },
+        "id": "1x-light-round-2-attempt-1",
+        "condition": "1x-light",
+        "round": 2,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1203.7,
+        "phase_observed_elapsed_ms": [
+          0,
+          253.8,
+          487.1,
+          670.5,
+          1203.7
+        ],
+        "compositor_frames": 56,
+        "compositor_arrival_out_of_order": true,
+        "video": {
+          "file": "capture-02/1x-light-round-2-attempt-1.mp4",
+          "bytes": 15583,
+          "sha256": "99f0b19fa06c7365b48a0c5feee55c2ffc3ed86a8bc54574f876b06dbe6a0d43"
+        },
+        "ui": {
+          "file": "capture-02/1x-light-round-2-attempt-1.json",
+          "bytes": 15190,
+          "sha256": "c932b83569fee4da8469a3af9b7ea6795eeab11edb8f04550078d37919d95c75"
+        },
+        "events": {
+          "file": "capture-02/1x-light-round-2-attempt-1.phases.json",
+          "bytes": 1484,
+          "sha256": "ed69f79bf5babcacd8c1ec615088b40e8ee8ea603b5496584f4f65867c907f77"
+        },
+        "raster": {
+          "file": "capture-02/1x-light-round-2-attempt-1.raster.json",
+          "bytes": 6605,
+          "sha256": "4fceb62ac1c2793dca78c75abd2e46847d2048c0f66b8cd2c42981bba73b7c1d"
+        },
+        "post_hold": {
+          "background": "light",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "11",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      },
+      {
+        "compositor_frames_after_play": {
+          "WP01": 12,
+          "WP04": 12,
+          "WP05": 7,
+          "WP03": 19
+        },
+        "id": "1x-dark-round-1-attempt-1",
+        "condition": "1x-dark",
+        "round": 1,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1214.5,
+        "phase_observed_elapsed_ms": [
+          0,
+          247.8,
+          481.2,
+          664.4,
+          1214.5
+        ],
+        "compositor_frames": 51,
+        "compositor_arrival_out_of_order": false,
+        "video": {
+          "file": "capture-02/1x-dark-round-1-attempt-1.mp4",
+          "bytes": 13714,
+          "sha256": "a9121c89c9b2951c54095b2de3365eb74ee75385d57300a019044097a4cbcfba"
+        },
+        "ui": {
+          "file": "capture-02/1x-dark-round-1-attempt-1.json",
+          "bytes": 21106,
+          "sha256": "089bb5017baf213087bd4a7b0c52e52550a3fd336c93513abbe3261506c86d91"
+        },
+        "events": {
+          "file": "capture-02/1x-dark-round-1-attempt-1.phases.json",
+          "bytes": 1484,
+          "sha256": "d0996c89979a99a00e22acf1ff3e409feb0934d52e157850db3c49bd4384c879"
+        },
+        "raster": {
+          "file": "capture-02/1x-dark-round-1-attempt-1.raster.json",
+          "bytes": 6013,
+          "sha256": "f55601a0c0494e0f8b7ce5027052ab4052ad1355e5fb90d6b1d26c90dc976afd"
+        },
+        "post_hold": {
+          "background": "dark",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "17",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      },
+      {
+        "compositor_frames_after_play": {
+          "WP01": 10,
+          "WP04": 6,
+          "WP05": 6,
+          "WP03": 7
+        },
+        "id": "1x-dark-round-2-attempt-1",
+        "condition": "1x-dark",
+        "round": 2,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1215.7,
+        "phase_observed_elapsed_ms": [
+          0,
+          249.1,
+          482.4,
+          665.7,
+          1215.7
+        ],
+        "compositor_frames": 30,
+        "compositor_arrival_out_of_order": false,
+        "video": {
+          "file": "capture-02/1x-dark-round-2-attempt-1.mp4",
+          "bytes": 12839,
+          "sha256": "8860a7ad429f61b18fdc555e376c26dfd71c97a698c0e7788e2022217afa9b6e"
+        },
+        "ui": {
+          "file": "capture-02/1x-dark-round-2-attempt-1.json",
+          "bytes": 23561,
+          "sha256": "b350519ada79730bf6ffa6f5c82f9726d5e437e0700847f97370d6edf1d42324"
+        },
+        "events": {
+          "file": "capture-02/1x-dark-round-2-attempt-1.phases.json",
+          "bytes": 1483,
+          "sha256": "399e8ba7889938456447ee98cc024c3dd33f342b0196572c5eefa9f890acb17a"
+        },
+        "raster": {
+          "file": "capture-02/1x-dark-round-2-attempt-1.raster.json",
+          "bytes": 3534,
+          "sha256": "90f08737cb51e88cb978ea21f986e5a020f5ef82dfe0fcdaf90b72565b125072"
+        },
+        "post_hold": {
+          "background": "dark",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "19",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      },
+      {
+        "compositor_frames_after_play": {
+          "WP01": 3,
+          "WP04": 4,
+          "WP05": 3,
+          "WP03": 12
+        },
+        "id": "2x-light-round-1-attempt-1",
+        "condition": "2x-light",
+        "round": 1,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1216.3,
+        "phase_observed_elapsed_ms": [
+          0,
+          249.7,
+          483,
+          666.3,
+          1216.3
+        ],
+        "compositor_frames": 23,
+        "compositor_arrival_out_of_order": true,
+        "video": {
+          "file": "capture-02/2x-light-round-1-attempt-1.mp4",
+          "bytes": 40467,
+          "sha256": "3f6bb69f2404c0a5a737b0d9314616b51e704eeae180e3542f410a55cc2aed2c"
+        },
+        "ui": {
+          "file": "capture-02/2x-light-round-1-attempt-1.json",
+          "bytes": 29493,
+          "sha256": "cb4550487b0b7ff9017e2aff63198043eb223f24614a6113284ad3c2d1e53ecf"
+        },
+        "events": {
+          "file": "capture-02/2x-light-round-1-attempt-1.phases.json",
+          "bytes": 1485,
+          "sha256": "9a0c6ba2f1a45159da1d25f53f20c137c123c87a9c0b3e64cbf6aa54bedb0b6b"
+        },
+        "raster": {
+          "file": "capture-02/2x-light-round-1-attempt-1.raster.json",
+          "bytes": 2838,
+          "sha256": "c84a8d01adb142478e500ccfba791af4627f72f0d04a712958e857d3eac8b147"
+        },
+        "post_hold": {
+          "background": "light",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "25",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      },
+      {
+        "compositor_frames_after_play": {
+          "WP01": 5,
+          "WP04": 5,
+          "WP05": 4,
+          "WP03": 17
+        },
+        "id": "2x-light-round-2-attempt-1",
+        "condition": "2x-light",
+        "round": 2,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1204.5,
+        "phase_observed_elapsed_ms": [
+          0,
+          254.5,
+          487.8,
+          671.2,
+          1204.5
+        ],
+        "compositor_frames": 32,
+        "compositor_arrival_out_of_order": true,
+        "video": {
+          "file": "capture-02/2x-light-round-2-attempt-1.mp4",
+          "bytes": 39329,
+          "sha256": "61a673f4b2032e6fbedbcf1411476839bd166564e2d0da051e7d409a24de9bad"
+        },
+        "ui": {
+          "file": "capture-02/2x-light-round-2-attempt-1.json",
+          "bytes": 31955,
+          "sha256": "9557a210065945af605f766575ebaaadeba20010d68e58fc5623b67545c86cbd"
+        },
+        "events": {
+          "file": "capture-02/2x-light-round-2-attempt-1.phases.json",
+          "bytes": 1489,
+          "sha256": "1111ddac59c1ba82f0dbdf8f389174bbb5641398aa1f7b24d51c3207b7158480"
+        },
+        "raster": {
+          "file": "capture-02/2x-light-round-2-attempt-1.raster.json",
+          "bytes": 3952,
+          "sha256": "aa155f688697c1a0550b27be1259b16939c6fde79115e653d7dda6f03103b952"
+        },
+        "post_hold": {
+          "background": "light",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "27",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      },
+      {
+        "compositor_frames_after_play": {
+          "WP01": 5,
+          "WP04": 8,
+          "WP05": 5,
+          "WP03": 11
+        },
+        "id": "2x-dark-round-1-attempt-1",
+        "condition": "2x-dark",
+        "round": 1,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1207.3,
+        "phase_observed_elapsed_ms": [
+          0,
+          240.6,
+          490.7,
+          673.9,
+          1207.3
+        ],
+        "compositor_frames": 30,
+        "compositor_arrival_out_of_order": true,
+        "video": {
+          "file": "capture-02/2x-dark-round-1-attempt-1.mp4",
+          "bytes": 35063,
+          "sha256": "6ac9d969f657ccb5b76905f3666628e1e2f8188d02099d37230ff7b0ec7ecad2"
+        },
+        "ui": {
+          "file": "capture-02/2x-dark-round-1-attempt-1.json",
+          "bytes": 37884,
+          "sha256": "5ba32fe5fa7e7b15c752ab3cbe654246ab16c593568b2240c4423825c959a627"
+        },
+        "events": {
+          "file": "capture-02/2x-dark-round-1-attempt-1.phases.json",
+          "bytes": 1487,
+          "sha256": "b831088c28ddc9e58412a20c425411bce13979b0d51e72d377d0c3c60cdea9f1"
+        },
+        "raster": {
+          "file": "capture-02/2x-dark-round-1-attempt-1.raster.json",
+          "bytes": 3847,
+          "sha256": "e611d1b4e01fb205c6d1e571669d8f2ea72fc122827efb2e8efd410f8af5d7b1"
+        },
+        "post_hold": {
+          "background": "dark",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "33",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      },
+      {
+        "compositor_frames_after_play": {
+          "WP01": 6,
+          "WP04": 5,
+          "WP05": 2,
+          "WP03": 7
+        },
+        "id": "2x-dark-round-2-attempt-1",
+        "condition": "2x-dark",
+        "round": 2,
+        "planned_total_ms": 1200,
+        "timeline_ms": 1200,
+        "observed_elapsed_ms": 1205.1,
+        "phase_observed_elapsed_ms": [
+          0,
+          255.1,
+          505.1,
+          671.8,
+          1205.1
+        ],
+        "compositor_frames": 21,
+        "compositor_arrival_out_of_order": true,
+        "video": {
+          "file": "capture-02/2x-dark-round-2-attempt-1.mp4",
+          "bytes": 34099,
+          "sha256": "5b1867284e31a8448c5ac02eb43684a1dd9e8feb1c72f76a9876ca26cdba5f61"
+        },
+        "ui": {
+          "file": "capture-02/2x-dark-round-2-attempt-1.json",
+          "bytes": 40349,
+          "sha256": "d08dd4931f0d48c6d8cf24502bcb33b99d2b57547041b09697b64f0fb7031254"
+        },
+        "events": {
+          "file": "capture-02/2x-dark-round-2-attempt-1.phases.json",
+          "bytes": 1490,
+          "sha256": "2544bfbaaba8fe3adc7b17b55fe90402a3c3cc835be521791718cc96a5d5a485"
+        },
+        "raster": {
+          "file": "capture-02/2x-dark-round-2-attempt-1.raster.json",
+          "bytes": 2733,
+          "sha256": "3b9c3d539e688eb35043474b1d6dfdc0dbcf50c69b76c8e692e72aafbe90082c"
+        },
+        "post_hold": {
+          "background": "dark",
+          "status": "completed",
+          "pose": "WP03",
+          "phase": "complete",
+          "run": "35",
+          "reviewSet": "work-closing",
+          "schedulerActive": "false",
+          "progress": 1,
+          "imageHidden": false
+        }
+      }
+    ],
+    "visual_review": [
+      {
+        "condition": "1x-light",
+        "seam": "WP01→WP04",
+        "observation": "宽页口向中间收拢，左指沿书页抬到上缘，右掌仍从下方接住书本。头顶和靴线稳定。",
+        "result": "passed",
+        "supporting_recordings": [
+          "1x-light-round-1-attempt-1",
+          "1x-light-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/1x-light-visual.png",
+          "bytes": 308402,
+          "sha256": "fb46bf7ca037a5f421a98c3e3d0395e5eeeacc7b162be11192dc4321745a2c36"
+        }
+      },
+      {
+        "condition": "1x-light",
+        "seam": "WP04→WP05",
+        "observation": "金脊向画面左侧移，左指从页口降到书脊，窄斜页口仍在。右掌沿底角持续承托。",
+        "result": "passed",
+        "supporting_recordings": [
+          "1x-light-round-1-attempt-1",
+          "1x-light-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/1x-light-visual.png",
+          "bytes": 308402,
+          "sha256": "fb46bf7ca037a5f421a98c3e3d0395e5eeeacc7b162be11192dc4321745a2c36"
+        }
+      },
+      {
+        "condition": "1x-light",
+        "seam": "WP05→WP03",
+        "observation": "斜楔收成短平页口，右掌贴住下沿，左手继续握脊。头发和靴底无明显跳位，闭书稳定。",
+        "result": "passed",
+        "supporting_recordings": [
+          "1x-light-round-1-attempt-1",
+          "1x-light-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/1x-light-visual.png",
+          "bytes": 308402,
+          "sha256": "fb46bf7ca037a5f421a98c3e3d0395e5eeeacc7b162be11192dc4321745a2c36"
+        }
+      },
+      {
+        "condition": "1x-dark",
+        "seam": "WP01→WP04",
+        "observation": "暗封面和衣襟明度接近，浅页口和金边仍交代清楚收窄方向。两只手持续贴书，脚位稳定。",
+        "result": "passed",
+        "supporting_recordings": [
+          "1x-dark-round-1-attempt-1",
+          "1x-dark-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/1x-dark-visual.png",
+          "bytes": 291147,
+          "sha256": "cdecf44793bdd470823adeb2957c6de00d9d4db1298967edce0952ff261eb7cc"
+        }
+      },
+      {
+        "condition": "1x-dark",
+        "seam": "WP04→WP05",
+        "observation": "金脊左移与左指下移同段可辨，右手的肤色轮廓在深底上仍清楚地托住底角。",
+        "result": "passed",
+        "supporting_recordings": [
+          "1x-dark-round-1-attempt-1",
+          "1x-dark-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/1x-dark-visual.png",
+          "bytes": 291147,
+          "sha256": "cdecf44793bdd470823adeb2957c6de00d9d4db1298967edce0952ff261eb7cc"
+        }
+      },
+      {
+        "condition": "1x-dark",
+        "seam": "WP05→WP03",
+        "observation": "页口由斜变平，右掌贴底，金脊连续。闭书驻留稳定，发梢和靴线无抢眼的抖动。",
+        "result": "passed",
+        "supporting_recordings": [
+          "1x-dark-round-1-attempt-1",
+          "1x-dark-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/1x-dark-visual.png",
+          "bytes": 291147,
+          "sha256": "cdecf44793bdd470823adeb2957c6de00d9d4db1298967edce0952ff261eb7cc"
+        }
+      },
+      {
+        "condition": "2x-light",
+        "seam": "WP01→WP04",
+        "observation": "展开书由较低的横向轮廓切到较立的窄 V，左指收向页口，右掌降到书底。切镜幅度最明显，动作方向清楚。",
+        "result": "passed",
+        "supporting_recordings": [
+          "2x-light-round-1-attempt-1",
+          "2x-light-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/2x-light-visual.png",
+          "bytes": 1021409,
+          "sha256": "8e68d8387cfab6f22e4e33e97922a5a672064a362c0f85da4ead0c9819c13cf6"
+        }
+      },
+      {
+        "condition": "2x-light",
+        "seam": "WP04→WP05",
+        "observation": "封面朝前转、金脊左行、左指降到脊边可以一起读出，右掌跟着底角。眉眼和头顶位置稳定。",
+        "result": "passed",
+        "supporting_recordings": [
+          "2x-light-round-1-attempt-1",
+          "2x-light-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/2x-light-visual.png",
+          "bytes": 1021409,
+          "sha256": "8e68d8387cfab6f22e4e33e97922a5a672064a362c0f85da4ead0c9819c13cf6"
+        }
+      },
+      {
+        "condition": "2x-light",
+        "seam": "WP05→WP03",
+        "observation": "最后的封面转正能看见短促切镜，左指微调，右掌沿下沿收拢。闭书后稳住，头脚没有明显整体跳位。",
+        "result": "passed",
+        "supporting_recordings": [
+          "2x-light-round-1-attempt-1",
+          "2x-light-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/2x-light-visual.png",
+          "bytes": 1021409,
+          "sha256": "8e68d8387cfab6f22e4e33e97922a5a672064a362c0f85da4ead0c9819c13cf6"
+        }
+      },
+      {
+        "condition": "2x-dark",
+        "seam": "WP01→WP04",
+        "observation": "亮页边由铺开的浅 V 抬成窄 V，底托手掌跟着书底走。暗封面靠金边保持轮廓，头脚没有连带跳位。",
+        "result": "passed",
+        "supporting_recordings": [
+          "2x-dark-round-1-attempt-1",
+          "2x-dark-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/2x-dark-visual.png",
+          "bytes": 973359,
+          "sha256": "523ce9be2624c7579830f05c2c90e8042a747382823a887b6bad58b4495c74b9"
+        }
+      },
+      {
+        "condition": "2x-dark",
+        "seam": "WP04→WP05",
+        "observation": "左指落到金脊时仍留小楔形页口，右掌沿下角托住。可以读成一次转书换握。",
+        "result": "passed",
+        "supporting_recordings": [
+          "2x-dark-round-1-attempt-1",
+          "2x-dark-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/2x-dark-visual.png",
+          "bytes": 973359,
+          "sha256": "523ce9be2624c7579830f05c2c90e8042a747382823a887b6bad58b4495c74b9"
+        }
+      },
+      {
+        "condition": "2x-dark",
+        "seam": "WP05→WP03",
+        "observation": "金脊仍在左侧，斜页口收平，右掌微调后停住。对照可见靴底细小变化，人物没有明显整体抖动。",
+        "result": "passed",
+        "supporting_recordings": [
+          "2x-dark-round-1-attempt-1",
+          "2x-dark-round-2-attempt-1"
+        ],
+        "review_frames": {
+          "file": "capture-02/2x-dark-visual.png",
+          "bytes": 973359,
+          "sha256": "523ce9be2624c7579830f05c2c90e8042a747382823a887b6bad58b4495c74b9"
+        }
+      }
+    ],
+    "controls": {
+      "qualified": 22,
+      "total_attempted": 33,
+      "attempts": [
+        {
+          "log": {
+            "file": "receipts/controls-01.log",
+            "bytes": 484,
+            "sha256": "8ce94a6be3578aa63c4be0b8fd19ae2e607e688f0f28f6c8de21fa19aa595d53"
+          },
+          "run": {
+            "file": "controls-01/execution.json",
+            "bytes": 2169,
+            "sha256": "d7644c527e2c97f9f28119746b757aa82af5f05703f0d0f1bbe231a84c131159"
+          },
+          "finished": false,
+          "counts": {
+            "controls": 1,
+            "failureBatches": 0,
+            "lifecycle": 0
+          },
+          "passed_controls": 0,
+          "harness_interruptions": [
+            {
+              "case": "stop-enter",
+              "message": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+            }
+          ]
+        },
+        {
+          "log": {
+            "file": "receipts/controls-02.log",
+            "bytes": 686,
+            "sha256": "c0a47ad363701724cf9cf3d70279e20463737e0f5bb1aae391658467bab41d8c"
+          },
+          "run": {
+            "file": "controls-02/execution.json",
+            "bytes": 6887,
+            "sha256": "837a0637a92f817b26b5583e05ef772a23b475ada07fe072ac01a196da5d69dc"
+          },
+          "finished": false,
+          "counts": {
+            "controls": 10,
+            "failureBatches": 0,
+            "lifecycle": 0
+          },
+          "passed_controls": 9,
+          "harness_interruptions": [
+            {
+              "case": "pause-resume-WP05",
+              "message": "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+            }
+          ]
+        },
+        {
+          "log": {
+            "file": "receipts/controls-03.log",
+            "bytes": 1205,
+            "sha256": "fd65e2f9746bb8eac8e1558190d5a1738fbe1f2c440f9636301fd35c56f3d9e3"
+          },
+          "run": {
+            "file": "controls-03/execution.json",
+            "bytes": 18575,
+            "sha256": "fdf358eca0b87748342dc7b297e2c721db0b82cfb6c3a19fe34fa1ac3e07fdae"
+          },
+          "finished": false,
+          "counts": {
+            "controls": 22,
+            "failureBatches": 1,
+            "lifecycle": 0
+          },
+          "passed_controls": 22,
+          "harness_interruptions": [
+            {
+              "case": "bad-image-atomic",
+              "message": "Error: File paths cannot be mixed with buffers"
+            }
+          ]
+        },
+        {
+          "log": {
+            "file": "receipts/controls-04.log",
+            "bytes": 106,
+            "sha256": "59b7060d47495d1a19357e01d628c86ca59ad8300146b5d3ee7f15766aba3020"
+          },
+          "run": {
+            "file": "controls-04/execution.json",
+            "bytes": 4672,
+            "sha256": "9167ea6672e6c1fd727e5bbf9d3e83b62efec4312cd100e25968069bc0334028"
+          },
+          "finished": true,
+          "counts": {
+            "controls": 0,
+            "failureBatches": 2,
+            "lifecycle": 2
+          },
+          "passed_controls": 0,
+          "harness_interruptions": []
+        }
+      ],
+      "cases": [
+        {
+          "id": "stop-enter",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP01",
+              "phase": "enter",
+              "run": "5",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.013750000014901124,
+              "imageHidden": false
+            },
+            "stoppedRun": 6,
+            "compareWith": "WP01-baseline.png",
+            "png": "stop-enter.png"
+          }
+        },
+        {
+          "id": "select-enter",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP01",
+              "phase": "enter",
+              "run": "7",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.01441666666169946,
+              "imageHidden": false
+            },
+            "target": "WP05"
+          }
+        },
+        {
+          "id": "stop-close",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "9",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.20600000001490115,
+              "imageHidden": false
+            },
+            "stoppedRun": 10,
+            "compareWith": "WP01-baseline.png",
+            "png": "stop-close.png"
+          }
+        },
+        {
+          "id": "select-close",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "11",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.21183333333830054,
+              "imageHidden": false
+            },
+            "target": "WP03"
+          }
+        },
+        {
+          "id": "stop-turn-grip",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP05",
+              "phase": "turn-grip",
+              "run": "13",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.40616666666666634,
+              "imageHidden": false
+            },
+            "stoppedRun": 14,
+            "compareWith": "WP01-baseline.png",
+            "png": "stop-turn-grip.png"
+          }
+        },
+        {
+          "id": "select-turn-grip",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP05",
+              "phase": "turn-grip",
+              "run": "15",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.4061666666716337,
+              "imageHidden": false
+            },
+            "target": "WP01"
+          }
+        },
+        {
+          "id": "stop-closed",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP03",
+              "phase": "closed",
+              "run": "17",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.5575000000099347,
+              "imageHidden": false
+            },
+            "stoppedRun": 18,
+            "compareWith": "WP01-baseline.png",
+            "png": "stop-closed.png"
+          }
+        },
+        {
+          "id": "select-closed",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP03",
+              "phase": "closed",
+              "run": "19",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.561333333338301,
+              "imageHidden": false
+            },
+            "target": "WP04"
+          }
+        },
+        {
+          "id": "pause-resume-WP04",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "21",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.21200000001490177,
+              "imageHidden": false
+            },
+            "pausedElapsedMs": 264.10000002384186,
+            "resume": {
+              "index": 50,
+              "atMs": 16634.6,
+              "type": "resume",
+              "reviewSet": "work-closing",
+              "run": 23,
+              "scriptId": "work-close",
+              "pose": "WP04",
+              "phase": "close",
+              "phaseIndex": 1,
+              "status": "playing",
+              "timelineElapsedMs": 264.1,
+              "observedElapsedMs": 264.1
+            },
+            "completedObservedElapsedMs": 1209.5
+          }
+        },
+        {
+          "id": "pause-resume-WP05",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP05",
+              "phase": "turn-grip",
+              "run": "24",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.4,
+              "imageHidden": false
+            },
+            "pausedElapsedMs": 500.90000000596046,
+            "resume": {
+              "index": 61,
+              "atMs": 19549.7,
+              "type": "resume",
+              "reviewSet": "work-closing",
+              "run": 26,
+              "scriptId": "work-close",
+              "pose": "WP05",
+              "phase": "turn-grip",
+              "phaseIndex": 2,
+              "status": "playing",
+              "timelineElapsedMs": 500.9,
+              "observedElapsedMs": 500.9
+            },
+            "completedObservedElapsedMs": 1214.4
+          }
+        },
+        {
+          "id": "stop-from-static",
+          "status": "passed",
+          "result": {
+            "compareWith": "WP01-baseline.png",
+            "png": "stop-from-static.png"
+          }
+        },
+        {
+          "id": "stop-from-paused",
+          "status": "passed",
+          "result": {
+            "compareWith": "WP01-baseline.png",
+            "png": "stop-from-paused.png"
+          }
+        },
+        {
+          "id": "cross-group-playing",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "34",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.20708333334326803,
+              "imageHidden": false
+            },
+            "legacySourceSha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+            "returnedTo": "WP01"
+          }
+        },
+        {
+          "id": "cross-group-paused",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "paused",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "43",
+              "reviewSet": "work-closing",
+              "schedulerActive": "false",
+              "progress": 0.21966666666169962,
+              "imageHidden": false
+            },
+            "legacySourceSha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+            "returnedTo": "WP01"
+          }
+        },
+        {
+          "id": "reduce-user-playing",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "46",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.20875000001490054,
+              "imageHidden": false
+            },
+            "source": "user",
+            "emulated": false,
+            "selectionEventSynthetic": false,
+            "event": {
+              "index": 101,
+              "atMs": 30993.2,
+              "type": "reduce",
+              "reviewSet": "work-closing",
+              "run": 47,
+              "scriptId": "work-close",
+              "pose": "WP03",
+              "phase": "static",
+              "phaseIndex": -1,
+              "status": "reduced",
+              "timelineElapsedMs": 280.5,
+              "observedElapsedMs": 280.5,
+              "value": true,
+              "source": "user"
+            }
+          }
+        },
+        {
+          "id": "reduce-user-paused",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "paused",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "52",
+              "reviewSet": "work-closing",
+              "schedulerActive": "false",
+              "progress": 0.22791666666666666,
+              "imageHidden": false
+            },
+            "source": "user",
+            "emulated": false,
+            "selectionEventSynthetic": false,
+            "event": {
+              "index": 112,
+              "atMs": 34249.9,
+              "type": "reduce",
+              "reviewSet": "work-closing",
+              "run": 53,
+              "scriptId": "work-close",
+              "pose": "WP03",
+              "phase": "static",
+              "phaseIndex": -1,
+              "status": "reduced",
+              "timelineElapsedMs": 273.5,
+              "observedElapsedMs": 273.5,
+              "value": true,
+              "source": "user"
+            }
+          }
+        },
+        {
+          "id": "reduce-user-ready",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "ready",
+              "pose": "WP01",
+              "phase": "static",
+              "run": "56",
+              "reviewSet": "work-closing",
+              "schedulerActive": "false",
+              "progress": 0,
+              "imageHidden": false
+            },
+            "source": "user",
+            "emulated": false,
+            "selectionEventSynthetic": true,
+            "event": {
+              "index": 119,
+              "atMs": 35877,
+              "type": "reduce",
+              "reviewSet": "work-closing",
+              "run": 57,
+              "scriptId": "work-close",
+              "pose": "WP03",
+              "phase": "static",
+              "phaseIndex": -1,
+              "status": "reduced",
+              "timelineElapsedMs": 0,
+              "observedElapsedMs": 0,
+              "value": true,
+              "source": "user"
+            }
+          }
+        },
+        {
+          "id": "reduce-system-playing",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "58",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.2028333333383004,
+              "imageHidden": false
+            },
+            "source": "system",
+            "emulated": true,
+            "selectionEventSynthetic": false,
+            "event": {
+              "index": 125,
+              "atMs": 37605.8,
+              "type": "reduce",
+              "reviewSet": "work-closing",
+              "run": 59,
+              "scriptId": "work-close",
+              "pose": "WP03",
+              "phase": "static",
+              "phaseIndex": -1,
+              "status": "reduced",
+              "timelineElapsedMs": 286.7,
+              "observedElapsedMs": 286.7,
+              "value": true,
+              "source": "system"
+            }
+          }
+        },
+        {
+          "id": "reduce-system-paused",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "paused",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "65",
+              "reviewSet": "work-closing",
+              "schedulerActive": "false",
+              "progress": 0.21133333335320154,
+              "imageHidden": false
+            },
+            "source": "system",
+            "emulated": true,
+            "selectionEventSynthetic": false,
+            "event": {
+              "index": 138,
+              "atMs": 40811.2,
+              "type": "reduce",
+              "reviewSet": "work-closing",
+              "run": 66,
+              "scriptId": "work-close",
+              "pose": "WP03",
+              "phase": "static",
+              "phaseIndex": -1,
+              "status": "reduced",
+              "timelineElapsedMs": 253.6,
+              "observedElapsedMs": 253.6,
+              "value": true,
+              "source": "system"
+            }
+          }
+        },
+        {
+          "id": "reduce-system-ready",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "ready",
+              "pose": "WP01",
+              "phase": "static",
+              "run": "69",
+              "reviewSet": "work-closing",
+              "schedulerActive": "false",
+              "progress": 0,
+              "imageHidden": false
+            },
+            "source": "system",
+            "emulated": true,
+            "selectionEventSynthetic": true,
+            "event": {
+              "index": 145,
+              "atMs": 42247.6,
+              "type": "reduce",
+              "reviewSet": "work-closing",
+              "run": 70,
+              "scriptId": "work-close",
+              "pose": "WP03",
+              "phase": "static",
+              "phaseIndex": -1,
+              "status": "reduced",
+              "timelineElapsedMs": 0,
+              "observedElapsedMs": 0,
+              "value": true,
+              "source": "system"
+            }
+          }
+        },
+        {
+          "id": "hidden-return",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP05",
+              "phase": "turn-grip",
+              "run": "71",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.4006666666666691,
+              "imageHidden": false
+            },
+            "source": "synthetic visibilitychange in Chrome, real playback clock",
+            "events": [
+              {
+                "index": 152,
+                "atMs": 44169.1,
+                "type": "hidden",
+                "reviewSet": "work-closing",
+                "run": 72,
+                "scriptId": "work-close",
+                "pose": "WP05",
+                "phase": "static",
+                "phaseIndex": -1,
+                "status": "hidden",
+                "timelineElapsedMs": 487.6,
+                "observedElapsedMs": 487.6,
+                "value": true,
+                "source": null
+              },
+              {
+                "index": 153,
+                "atMs": 45448.3,
+                "type": "hidden",
+                "reviewSet": "work-closing",
+                "run": 72,
+                "scriptId": "work-close",
+                "pose": "WP05",
+                "phase": "static",
+                "phaseIndex": -1,
+                "status": "hidden",
+                "timelineElapsedMs": 487.6,
+                "observedElapsedMs": 487.6,
+                "value": false,
+                "source": null
+              }
+            ]
+          }
+        },
+        {
+          "id": "explicit-replay",
+          "status": "passed",
+          "result": {
+            "firstRun": 73,
+            "secondRun": 74,
+            "events": [
+              {
+                "index": 161,
+                "atMs": 49378.9,
+                "type": "play",
+                "reviewSet": "work-closing",
+                "run": 74,
+                "scriptId": "work-close",
+                "pose": "WP01",
+                "phase": "enter",
+                "phaseIndex": 0,
+                "status": "playing",
+                "timelineElapsedMs": 0,
+                "observedElapsedMs": 0
+              },
+              {
+                "index": 162,
+                "atMs": 49629.5,
+                "type": "phase",
+                "reviewSet": "work-closing",
+                "run": 74,
+                "scriptId": "work-close",
+                "pose": "WP04",
+                "phase": "close",
+                "phaseIndex": 1,
+                "status": "playing",
+                "timelineElapsedMs": 249.8,
+                "observedElapsedMs": 249.8
+              },
+              {
+                "index": 163,
+                "atMs": 49863,
+                "type": "phase",
+                "reviewSet": "work-closing",
+                "run": 74,
+                "scriptId": "work-close",
+                "pose": "WP05",
+                "phase": "turn-grip",
+                "phaseIndex": 2,
+                "status": "playing",
+                "timelineElapsedMs": 483.1,
+                "observedElapsedMs": 483.1
+              },
+              {
+                "index": 164,
+                "atMs": 50046.3,
+                "type": "phase",
+                "reviewSet": "work-closing",
+                "run": 74,
+                "scriptId": "work-close",
+                "pose": "WP03",
+                "phase": "closed",
+                "phaseIndex": 3,
+                "status": "playing",
+                "timelineElapsedMs": 666.4,
+                "observedElapsedMs": 666.4
+              },
+              {
+                "index": 165,
+                "atMs": 50595.7,
+                "type": "phase",
+                "reviewSet": "work-closing",
+                "run": 74,
+                "scriptId": "work-close",
+                "pose": "WP03",
+                "phase": "complete",
+                "phaseIndex": 4,
+                "status": "completed",
+                "timelineElapsedMs": 1200,
+                "observedElapsedMs": 1216.4
+              }
+            ]
+          }
+        }
+      ],
+      "stop_changed_pixels": {
+        "stop-enter": 0,
+        "stop-close": 0,
+        "stop-turn-grip": 0,
+        "stop-closed": 0,
+        "stop-from-static": 0,
+        "stop-from-paused": 0
+      }
+    },
+    "lifecycle": {
+      "attempted": 2,
+      "passed": 2,
+      "cases": [
+        {
+          "id": "real-reload",
+          "status": "passed",
+          "result": {
+            "before": {
+              "created": 13,
+              "revoked": 7,
+              "liveUrls": 6,
+              "pendingRaf": 1,
+              "scheduler": 1,
+              "runningAnimations": 0
+            },
+            "pagehide": {
+              "created": 13,
+              "revoked": 13,
+              "liveUrls": 0,
+              "pendingRaf": 0,
+              "scheduler": 0,
+              "runningAnimations": 0,
+              "persisted": false,
+              "trusted": true,
+              "nav": "navigate"
+            },
+            "reloadStats": {
+              "created": 0,
+              "revoked": 0,
+              "liveUrls": 0,
+              "pendingRaf": 0,
+              "scheduler": 0,
+              "runningAnimations": 0
+            },
+            "emptyUi": "reload-empty.json"
+          }
+        },
+        {
+          "id": "reimport-then-real-close",
+          "status": "passed",
+          "result": {
+            "before": {
+              "created": 6,
+              "revoked": 1,
+              "liveUrls": 5,
+              "pendingRaf": 1,
+              "scheduler": 1,
+              "runningAnimations": 0
+            },
+            "pagehide": {
+              "created": 6,
+              "revoked": 6,
+              "liveUrls": 0,
+              "pendingRaf": 0,
+              "scheduler": 0,
+              "runningAnimations": 0,
+              "persisted": false,
+              "trusted": true,
+              "nav": "reload"
+            },
+            "realClose": true
+          }
+        }
+      ]
+    },
+    "failure_batches": {
+      "scenarios": [
+        {
+          "id": "bad-image-atomic",
+          "status": "passed",
+          "result": {
+            "from": {
+              "background": "light",
+              "status": "playing",
+              "pose": "WP04",
+              "phase": "close",
+              "run": "8",
+              "reviewSet": "work-closing",
+              "schedulerActive": "true",
+              "progress": 0.20974999999503288,
+              "imageHidden": false
+            },
+            "countsBefore": {
+              "created": 6,
+              "revoked": 0,
+              "liveUrls": 6,
+              "pendingRaf": 0,
+              "scheduler": 0,
+              "runningAnimations": 0
+            },
+            "countsAfter": {
+              "created": 9,
+              "revoked": 3,
+              "liveUrls": 6,
+              "pendingRaf": 0,
+              "scheduler": 0,
+              "runningAnimations": 0
+            },
+            "compare": [
+              "bad-before.png",
+              "bad-after.png"
+            ]
+          }
+        },
+        {
+          "id": "superseded-late-decoder",
+          "status": "passed",
+          "result": {
+            "syntheticDecodeDelay": true,
+            "staleBatches": 1,
+            "newInvalidBatches": 1,
+            "countsAfter": {
+              "created": 13,
+              "revoked": 7,
+              "liveUrls": 6,
+              "pendingRaf": 0,
+              "scheduler": 0,
+              "runningAnimations": 0
+            }
+          }
+        }
+      ],
+      "scenarios_passed": 2,
+      "invalid_import_batches": 2,
+      "delayed_superseded_import_batches": 1,
+      "atomic_failure_changed_pixels": 0
+    },
+    "initial_capture_setup": {
+      "partial_static_pairs": 4,
+      "playback_attempted": 0,
+      "reason": "首个取证视口滚动定位使 Play 超出视口，播放前停止。扩大视口后独立完成整套矩阵。",
+      "log": {
+        "file": "receipts/capture-01.log",
+        "bytes": 339,
+        "sha256": "1ae2f67b733030e0cfef9a52ee12ab2b85514b478894b077d64329599ea1d866"
+      },
+      "execution": {
+        "file": "capture-01/execution.json",
+        "bytes": 3267,
+        "sha256": "48d2e9564d438a210d06375f334a6620696a760209c0276df115a8233468828f"
+      }
+    },
+    "playback_attempted": 8,
+    "playback_insufficient": 0,
+    "video_method": "正常浏览器时钟。CDP 异步截取合成器图像，以合成器时间戳排序后生成舞台视频。视频采样存在间隙，相位时间以 UI 的实际 rAF 事件为准。",
+    "page_errors": 0,
+    "external_requests": 0,
+    "local_failed_requests": 0,
+    "evidence": {
+      "capture": {
+        "file": "capture-02/execution.json",
+        "bytes": 29737,
+        "sha256": "824fe83ed4478acc39a451e51e26f261b26d63de472bef87d19abf78d5ef13b9"
+      },
+      "raster_verification": {
+        "file": "capture-02/raster-verification.json",
+        "bytes": 10292,
+        "sha256": "75eba426093743f0ee4ea26e58ff54aa2786baa913358bb0282c89a78b55dcc6"
+      },
+      "controls": {
+        "file": "controls-03/execution.json",
+        "bytes": 18575,
+        "sha256": "fdf358eca0b87748342dc7b297e2c721db0b82cfb6c3a19fe34fa1ac3e07fdae"
+      },
+      "lifecycle_and_failures": {
+        "file": "controls-04/execution.json",
+        "bytes": 4672,
+        "sha256": "9167ea6672e6c1fd727e5bbf9d3e83b62efec4312cd100e25968069bc0334028"
+      },
+      "controls_ui": [
+        {
+          "file": "controls-03/bad-before.json",
+          "bytes": 65466,
+          "sha256": "2007db1d1366c4305320d0d9f5c4f0a3e61e81788ec67031ec5b0912500563dc"
+        },
+        {
+          "file": "controls-03/cross-paused-keyposes.json",
+          "bytes": 38824,
+          "sha256": "39ae4313e44a413a43c4cefbc6330662d5ab5b7750fd6a7e7f01fdf4ef09e20f"
+        },
+        {
+          "file": "controls-03/cross-playing-book.json",
+          "bytes": 33914,
+          "sha256": "bb98d53219a10b4c9e65a04c4dbcf2da88121de86828959083339816be8b4605"
+        },
+        {
+          "file": "controls-03/cross-playing-boundary.json",
+          "bytes": 35845,
+          "sha256": "f747536e07cfb03bb5d0cd9d4c7c81b606d1c1bfabb81bdfdda7a05424d85615"
+        },
+        {
+          "file": "controls-03/cross-playing-contact.json",
+          "bytes": 34565,
+          "sha256": "f1ad2e2efbd9873f2e29afedd6e7822fa6c4d3264d36c7e1bba456746fef6333"
+        },
+        {
+          "file": "controls-03/cross-playing-cycle-r02.json",
+          "bytes": 38402,
+          "sha256": "2c5eb9014beb8102e7b5006c5f87b7994c6b755ed87d2c71d5e11b1ea29643b6"
+        },
+        {
+          "file": "controls-03/cross-playing-cycle.json",
+          "bytes": 37469,
+          "sha256": "5a9bb705d17d2579b5cadae427067904b2ef11621c2fd96bc25b2b45bc519589"
+        },
+        {
+          "file": "controls-03/cross-playing-keyposes.json",
+          "bytes": 32799,
+          "sha256": "4d8e4526f05336f4ced7f5c3aba33c3badcfa91128ba01e7dff97df08c72b16e"
+        },
+        {
+          "file": "controls-03/cross-return-paused.json",
+          "bytes": 39868,
+          "sha256": "30ec5aaa68f95f1ac58d4ce5a537ddda0e74955170269d0401fe88f2d7d30045"
+        },
+        {
+          "file": "controls-03/cross-return-playing.json",
+          "bytes": 37383,
+          "sha256": "68bd3bf27a6b394bd2920f347ee22a63639d53b180a8f85e6fe9cde4fb6b7057"
+        },
+        {
+          "file": "controls-03/hidden-return.json",
+          "bytes": 60564,
+          "sha256": "d6d54fca18a0fe7641c479f87fed5cf8ae382562bdc4992b3ec71eb4d0c74463"
+        },
+        {
+          "file": "controls-03/pause-WP04.json",
+          "bytes": 21807,
+          "sha256": "321865b57c97d29fef2bf9a28dfcce752a04a8527ed9a1231074c0d38e2995c4"
+        },
+        {
+          "file": "controls-03/pause-WP05.json",
+          "bytes": 25705,
+          "sha256": "0195dd3652c8e34a12d9b91673baab2a57ad3819985f8922a12c22033245d5da"
+        },
+        {
+          "file": "controls-03/pause-hold-WP04.json",
+          "bytes": 22160,
+          "sha256": "9058cde895637d92d11e935b108a507be04bfed4d5ad3f0deac378e7f2101158"
+        },
+        {
+          "file": "controls-03/pause-hold-WP05.json",
+          "bytes": 26062,
+          "sha256": "1112a7ab493efb6a9d3886800aaeb983c30d5908f7d953e2353e4dfb111bf29b"
+        },
+        {
+          "file": "controls-03/reduce-system-paused-off.json",
+          "bytes": 55737,
+          "sha256": "1b8b7597c85474385c1996919830ceffee007dcd78e0add3fe8840df12e506e6"
+        },
+        {
+          "file": "controls-03/reduce-system-paused.json",
+          "bytes": 54970,
+          "sha256": "8d5bc92fd8ff03f4efe87ee0a3a7a2a4948a65101a9cf921a86a6d98004af669"
+        },
+        {
+          "file": "controls-03/reduce-system-playing-off.json",
+          "bytes": 53122,
+          "sha256": "919a7f3e5e47b9db3186483620f13cdc1c2801003bfe4a2efa93e54feee845d8"
+        },
+        {
+          "file": "controls-03/reduce-system-playing-static.json",
+          "bytes": 50836,
+          "sha256": "deaf96edbdecb17ebf947eee1dd2e94f6831f1f202ebecf0faab280cae72d526"
+        },
+        {
+          "file": "controls-03/reduce-system-playing.json",
+          "bytes": 50192,
+          "sha256": "bb86baaad9dffd7e71888f5cccd50230c52ebd81f0adb84d45c1502f9bd3a604"
+        },
+        {
+          "file": "controls-03/reduce-system-ready-off.json",
+          "bytes": 58327,
+          "sha256": "7f45e60533fb64c5f10a10fcee31bbed027b6d746faf9aa9c15272b18f5016dd"
+        },
+        {
+          "file": "controls-03/reduce-system-ready.json",
+          "bytes": 57578,
+          "sha256": "0cac4e99d3ba2b34f42200412a1d14a51f304eaab92cac0aca99061dc8c675dd"
+        },
+        {
+          "file": "controls-03/reduce-user-paused-off.json",
+          "bytes": 46109,
+          "sha256": "f1fe1375a955791bc27ad7f86e3c5e19c09dac63273929590f30a031b199a6ef"
+        },
+        {
+          "file": "controls-03/reduce-user-paused.json",
+          "bytes": 45346,
+          "sha256": "655ef22449c3c72cfb6b44d8cc13d23125d272ac9b50a6897abc0b83ecdb236f"
+        },
+        {
+          "file": "controls-03/reduce-user-playing-off.json",
+          "bytes": 43513,
+          "sha256": "0ee584055f0961c4f5012886945fee405cf723ddc83c279c9c24ff76e0813e34"
+        },
+        {
+          "file": "controls-03/reduce-user-playing-static.json",
+          "bytes": 42010,
+          "sha256": "25c544b96d3e8c170eb75b91fa053d670f2e0dd5b41befc159f54d4a4bd1a47a"
+        },
+        {
+          "file": "controls-03/reduce-user-playing.json",
+          "bytes": 41353,
+          "sha256": "4c7da55bd2ca8746e232da5ad339374d84b64503e3d9f61ef950d0f6a216a9c2"
+        },
+        {
+          "file": "controls-03/reduce-user-ready-off.json",
+          "bytes": 48710,
+          "sha256": "d12ed04ce8ab381a08909c7c9ab0f55ace6d9665ebda8b13c5c7d84ac320e066"
+        },
+        {
+          "file": "controls-03/reduce-user-ready.json",
+          "bytes": 47961,
+          "sha256": "cbcfc95afa2229c85d603950f67afa47f704b1865417d8fc42268e3bbf3d1695"
+        },
+        {
+          "file": "controls-03/replay-first.json",
+          "bytes": 62684,
+          "sha256": "e3069be5213b3768ffea19461fdd4c6f5b500e9f494bb473729982ac75d47f90"
+        },
+        {
+          "file": "controls-03/replay-second.json",
+          "bytes": 64813,
+          "sha256": "53fb78fc6204bc31073cdcebc5d75f2ebe57e02bf5831a7148fce20e50753b2e"
+        },
+        {
+          "file": "controls-03/resume-WP04.json",
+          "bytes": 23918,
+          "sha256": "1b8acd8d8330a87dacad59c4991d41fbdc9d18ebffa08b1557cb6ca9cc6ba9b6"
+        },
+        {
+          "file": "controls-03/resume-WP05.json",
+          "bytes": 27463,
+          "sha256": "ee29b808499903b568c61b408cd57cf4f3614f7340862a645cf42b089997da70"
+        },
+        {
+          "file": "controls-03/select-close.json",
+          "bytes": 12718,
+          "sha256": "de22387d139ed2cd4b9a663797ad70c5052d6a8e91e727939a7ef7cb8b2b2fdf"
+        },
+        {
+          "file": "controls-03/select-closed.json",
+          "bytes": 20360,
+          "sha256": "d5cb91cd001683b15d7d815593b8f02d4195fd018ce2c46b9f5a8881f7a832f6"
+        },
+        {
+          "file": "controls-03/select-enter.json",
+          "bytes": 9960,
+          "sha256": "948098d3d9b72164477c765c120076393b7325b11458324cb9f4465ffec465d6"
+        },
+        {
+          "file": "controls-03/select-turn-grip.json",
+          "bytes": 16175,
+          "sha256": "291d0acde3175a10d0632430c5956ff76b877be092fa6efd1a6f916745d5a16f"
+        },
+        {
+          "file": "controls-03/stop-close.json",
+          "bytes": 11357,
+          "sha256": "7349634a39e4e22777863e9eacb98508d0cf491af97fc8c9b3a9d4ad54ac281e"
+        },
+        {
+          "file": "controls-03/stop-closed.json",
+          "bytes": 18285,
+          "sha256": "086aec4b75c50dcd52c228cb0e815e22584e221f242f84a0f75522a3664924a1"
+        },
+        {
+          "file": "controls-03/stop-enter.json",
+          "bytes": 8957,
+          "sha256": "89dcb8c36ea3d9a9e23f4058bdca4cdaa81e63b4a0983d7010a226106755280a"
+        },
+        {
+          "file": "controls-03/stop-from-paused.json",
+          "bytes": 30568,
+          "sha256": "90a47c2ab21bb6dd3da5962aaa230c36a0f4a2e9b7d08d11358e6ca1351127d5"
+        },
+        {
+          "file": "controls-03/stop-from-static.json",
+          "bytes": 28453,
+          "sha256": "a7034f608e5f31e6c52bf8f8a106e67dfb923badc08df0f20bea7410e6fb7b54"
+        },
+        {
+          "file": "controls-03/stop-turn-grip.json",
+          "bytes": 14463,
+          "sha256": "fa074e98de3c84f73cf94a972f862c5dc619b92de78f14b106f50a078151b260"
+        },
+        {
+          "file": "controls-04/bad-after.json",
+          "bytes": 11560,
+          "sha256": "d39a7021c1f8b7bb52edba86c6242f78004c2936a76794c6f0f6d2c9629de2ef"
+        },
+        {
+          "file": "controls-04/bad-before.json",
+          "bytes": 9711,
+          "sha256": "1ab064cbc602096ffcb5c040815d1c717eb2e22c20c7d5f4d7776f48c5215277"
+        },
+        {
+          "file": "controls-04/late-after.json",
+          "bytes": 13396,
+          "sha256": "88a8a2425b1a991445ae162f9c2eb900aae6e5dc61ab94e8d265f7ad29fdfe01"
+        },
+        {
+          "file": "controls-04/late-before.json",
+          "bytes": 11914,
+          "sha256": "19f922362812686b6f3dc694dd9a3c007f4e0ed0b12be23427073fee186afdf0"
+        },
+        {
+          "file": "controls-04/reimport-before-close.json",
+          "bytes": 7525,
+          "sha256": "b045cb1bb92618e378fa2059d2582d40d9d15b20094e0d0f61157f071e35ba42"
+        },
+        {
+          "file": "controls-04/reload-empty.json",
+          "bytes": 3405,
+          "sha256": "1a248fdf1a6c8e6b6d7af3e6e249e7eb808a141913b867d16e313879da59a801"
+        }
+      ]
+    }
+  },
+  "final_mac_gates": {
+    "status": "final_dco_head_receipt_in_pr",
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/127",
+    "required_groups": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "verification": "最终文档提交的 SHA/tree、退出码及证据摘要由 PR #127 回执登记。",
+    "excluded": [
+      "native work-outfit integration",
+      "physical 2x display",
+      "iPhone",
+      "new 1800-second residency"
+    ]
+  },
+  "merge": {
+    "authoritative_record": "https://github.com/lgw2023/U-AETHERIA/pull/127",
+    "closure_record": "https://github.com/lgw2023/U-AETHERIA/issues/126"
+  },
+  "continued_constraints": {
+    "github_actions": "kept_disabled",
+    "new_1800_second_residency": false,
+    "native_work_outfit": "separate_future_scope",
+    "physical_2x": "separate_future_scope",
+    "iphone": "separate_future_scope",
+    "parallel_work_preserved": [
+      "A14 PR121",
+      "iOS PR124"
+    ]
+  },
+  "macos_source_snapshot_gates": {
+    "checkout": {
+      "head": "b1ebba62de40516c0e7770dc0c7bd0a5ed0fcd7b",
+      "dirty": false
+    },
+    "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+    "python": "3.13.11",
+    "started_at": "2026-11-28T03:53:46.842659+00:00",
+    "suites": [
+      "contracts",
+      "synthetic",
+      "art-preview",
+      "native-workshop"
+    ],
+    "results": {
+      "contracts": 0,
+      "synthetic": 0,
+      "art-preview": 1,
+      "native-workshop": 1
+    },
+    "script_sha256": {
+      "contracts": "9e50b47990f1ecfd83e099eaefee5258d8c5e1430c5ce44debc8c0150ce85e94",
+      "synthetic": "97c7662639b6e8cbdd0089802b6f606a650f32cb477d718d06a87c6a275399f6",
+      "art-preview": "62defa9a1beb49dae05903fa84eebcc20ee7348c49adf1fa29385ebde3751fb3",
+      "native-workshop": "e44ea8519891ec2351fa1accb11ae13ef0f188330cc52b188ab30c5c32078ae1"
+    },
+    "finished_at": "2026-11-28T04:01:23.494179+00:00",
+    "final_checkout": {
+      "head": "b1ebba62de40516c0e7770dc0c7bd0a5ed0fcd7b",
+      "dirty": false
+    },
+    "clean_commit": true,
+    "tested_tree": "747b82f658a47a4d63546e64934be8629accf901",
+    "evidence": {
+      "file": "gate/u-aetheria-checks-mcetw72f/summary.json",
+      "bytes": 980,
+      "sha256": "3d3200dc6fadd5ae258f3f10de4d75c5f0750d936c58038f0f39f05b6c0c4e2d"
+    },
+    "actual_os": "macOS 26.5.1 (25F80), arm64",
+    "native_compiler": "Xcode 26.6 (17F113)",
+    "initial_art_preview_failure": "合成单图批量捕获子进程触及 25 秒预算，stdout 未生成完整 JSON。此阶段与控制取证并行。",
+    "initial_native_failure": "W06 合成原生样本第 27 帧 100 ms 持时实测 734.505 ms。既有 120 秒驻留和减少动态拒绝通过。"
+  }
+}

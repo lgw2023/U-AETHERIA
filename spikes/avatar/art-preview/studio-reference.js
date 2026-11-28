@@ -603,7 +603,7 @@
     "timing_source": {
       "export": "getScript('cycle-r02-full')",
       "path": "spikes/avatar/art-preview/pose-preview-core.js",
-      "sha256": "365627ec638feba581b106e1270267c54d4376e96182a2cdec1d96d7f0ee0268"
+      "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
     }
   },
   "sampleSchema": "qiguang-native-sample/v1",
