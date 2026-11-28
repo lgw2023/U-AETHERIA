@@ -1,0 +1,1529 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-28",
+  "stage": "ART-W04 work book exit static R01",
+  "issue": 142,
+  "pr": 143,
+  "status": "local_static_group_accepted",
+  "scope": "six new static descent/boundary/recovery poses plus exact accepted WP08 and W01; no new runtime playback configuration",
+  "baseline": {
+    "main_sha": "f407ef252b8398e8712e50b537872f9b3a816fa0",
+    "tree": "c3b1077daca6cb428ea56ed4b3a04aaaa80a3a8c",
+    "previous_issue": 140,
+    "previous_pr": 141,
+    "previous_pr_merged": true,
+    "previous_issue_completed": true,
+    "previous_tested_head": "0a9087bc06c44e5ca3b8838fa735d18112905a93",
+    "previous_gates": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "previous_clean_commit": true,
+    "previous_duration_seconds": 338.812,
+    "previous_summary_sha256": "2a638884c6be98d6c7a722c9b31868a4438e57386d42f134332b2d17bb61d25e",
+    "historical_not_this_stage_execution": true
+  },
+  "source_canvas_required": {
+    "width": 1086,
+    "height": 1448,
+    "mode": "RGBA",
+    "bit_depth": 8,
+    "source_rect": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "bottom_boundary_y": 1448
+  },
+  "source_order": [
+    "WP08",
+    "WP09",
+    "WP10",
+    "WP11",
+    "WP12",
+    "WP13",
+    "WP14",
+    "W01"
+  ],
+  "sources": [
+    {
+      "id": "WP08",
+      "file": "qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+      "bytes": 1053115,
+      "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+      "role": "accepted_release_endpoint",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8
+    },
+    {
+      "id": "WP09",
+      "file": "qiguang-work-book-exit-c03-wp09-descent-raw.png",
+      "bytes": 1027230,
+      "sha256": "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c",
+      "role": "selected_new_static_raw",
+      "selected_attempt": 10,
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "selected_pose_attempt": 9
+    },
+    {
+      "id": "WP10",
+      "file": "qiguang-work-book-exit-c03-wp10-boots-raw.png",
+      "bytes": 1057608,
+      "sha256": "b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249",
+      "role": "selected_new_static_raw",
+      "selected_attempt": 14,
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "selected_pose_attempt": 5
+    },
+    {
+      "id": "WP11",
+      "file": "qiguang-work-book-exit-c03-wp11-lower-raw.png",
+      "bytes": 1056343,
+      "sha256": "7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5",
+      "role": "selected_new_static_raw",
+      "selected_attempt": 15,
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "selected_pose_attempt": 1
+    },
+    {
+      "id": "WP12",
+      "file": "qiguang-work-book-exit-c03-wp12-crossing-raw.png",
+      "bytes": 1112569,
+      "sha256": "b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc",
+      "role": "selected_new_static_raw",
+      "selected_attempt": 25,
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "selected_pose_attempt": 7
+    },
+    {
+      "id": "WP13",
+      "file": "qiguang-work-book-exit-c03-wp13-half-out-raw.png",
+      "bytes": 1056567,
+      "sha256": "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c",
+      "role": "selected_new_static_raw",
+      "selected_attempt": 20,
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "selected_pose_attempt": 1
+    },
+    {
+      "id": "WP14",
+      "file": "qiguang-work-book-exit-c03-wp14-last-strip-raw.png",
+      "bytes": 1078989,
+      "sha256": "2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f",
+      "role": "selected_new_static_raw",
+      "selected_attempt": 24,
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "selected_pose_attempt": 2
+    },
+    {
+      "id": "W01",
+      "file": "qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "role": "accepted_empty_hand_endpoint",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8
+    }
+  ],
+  "book_top_targets_only": {
+    "WP09": 1050,
+    "WP10": 1154,
+    "WP11": 1228,
+    "WP12": 1302,
+    "WP13": 1376,
+    "WP14": 1428
+  },
+  "target_coordinates_are_measurements": false,
+  "raw_processing": "Byte-for-byte copies only; no painting, compositing, trimming, translation, resampling or re-encoding of raw outputs.",
+  "generation": {
+    "tool": "image_gen.imagegen",
+    "status": "selected_after_primary_and_independent_offline_group_review",
+    "call_count": 25,
+    "rejected_count": 19,
+    "selected_count": 6,
+    "selected_candidates": {
+      "WP09": 10,
+      "WP10": 14,
+      "WP11": 15,
+      "WP12": 25,
+      "WP13": 20,
+      "WP14": 24
+    },
+    "provenance_file": "GENERATION.json",
+    "summary": "实际共 25 次 ImageGen 调用，WP09／WP10／WP11／WP12／WP13／WP14 各为 9／5／1／7／1／2 次；分别选第 9／5／1／7／1／2 稿，六稿入选、19 稿未选。对应全局调用号为 10／14／15／25／20／24。所有真实输入、提示词、原始输出和选弃链随包保留；具体输入与派生关系按 `GENERATION.json` 逐次登记，WP09 第 6 次由 W01 单图派生，WP12 第 3 次的 W01 单图尝试未被选用。",
+    "selected_pose_attempts": {
+      "WP09": 9,
+      "WP10": 5,
+      "WP11": 1,
+      "WP12": 7,
+      "WP13": 1,
+      "WP14": 2
+    },
+    "calls_per_pose": {
+      "WP09": 9,
+      "WP10": 5,
+      "WP11": 1,
+      "WP12": 7,
+      "WP13": 1,
+      "WP14": 2
+    },
+    "selected_direct_inputs": {
+      "WP09": [
+        {
+          "id": "WP09a8",
+          "file": "generation/wp09-attempt08-raw.png",
+          "bytes": 1044688,
+          "sha256": "7b2da56334753f9850091e4f8ce6e2b0008fabc57808bc4519ce75a8c289c15f",
+          "input_index": 1
+        }
+      ],
+      "WP10": [
+        {
+          "id": "WP10a4",
+          "file": "generation/wp10-attempt04-raw.png",
+          "bytes": 1059685,
+          "sha256": "2e1eb15fccdd88bf49e22fe8fce664fdb917b0036428ffa34fa0a78e9dda9a75",
+          "input_index": 1
+        }
+      ],
+      "WP11": [
+        {
+          "id": "WP09a9",
+          "file": "raw/qiguang-work-book-exit-c03-wp09-descent-raw.png",
+          "bytes": 1027230,
+          "sha256": "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c",
+          "input_index": 1
+        }
+      ],
+      "WP12": [
+        {
+          "id": "WP12a6",
+          "file": "generation/wp12-attempt06-raw.png",
+          "bytes": 1103258,
+          "sha256": "e4159bbcfcc5bd693bb82de4caa0e44cb2aca2c7c3c49197c1bd82f43fb47ef8",
+          "input_index": 1
+        }
+      ],
+      "WP13": [
+        {
+          "id": "WP12a1",
+          "file": "generation/wp12-attempt01-raw.png",
+          "bytes": 1083238,
+          "sha256": "aaf06155119b60a52520bf03cb95dfcb9854260f721b112c3e2b2e512e4e3db5",
+          "input_index": 1
+        }
+      ],
+      "WP14": [
+        {
+          "id": "WP13a1",
+          "file": "raw/qiguang-work-book-exit-c03-wp13-half-out-raw.png",
+          "bytes": 1056567,
+          "sha256": "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c",
+          "input_index": 1
+        }
+      ]
+    },
+    "provenance_checked_against_actual_generation_json": true,
+    "selected_input_summary": "六个选稿的直接输入依次为 WP09 第 8 稿、WP10 第 4 稿、WP09 第 9 稿、WP12 第 6 稿、WP12 第 1 稿、WP13 第 1 稿。WP12 第 1 稿虽未选为正式 WP12，仍作为 WP13 的实际派生输入保留；完整链按全局调用顺序追溯。",
+    "rejected_summary": "19 张未选输出中，10 张因原始画布为 1055×1491 未选；其余记录了腰带／靴饰偏移、封面偏矮或页块偏厚、书底未触及底行、下缘淡出和书错误落在靴后等具体问题。所有未选原字节保留，没有通过缩放或裁切修补成品。",
+    "rejected_wrong_canvas_count": 10
+  },
+  "package": {
+    "name": "qiguang-work-book-exit-c03-r01-2026-11-28.zip",
+    "bytes": 61319881,
+    "sha256": "db676fee178eee62b47b1158f205a86b31f04fdf3d93181b4c2b0db4cb943ef7",
+    "manifest_entries": 80,
+    "archive_entries": 81,
+    "raw_pngs_planned": 8,
+    "offline_boards_planned": 15,
+    "all_pngs_decoded": 42,
+    "crc": "passed",
+    "inventory": "passed",
+    "source_binding": "passed_complete_package",
+    "source_grid_equal_cells": 8,
+    "source_grid_total_cells": 8,
+    "hash_registration": "outside archive in issue and public quality report",
+    "selected_raws_full_decode": 8,
+    "accepted_references_byte_equal": [
+      "WP08",
+      "W01"
+    ],
+    "raw_pngs": 8,
+    "offline_boards": 15,
+    "rejected_pngs": 19,
+    "offline_art_verification": {
+      "status": "passed",
+      "mode": "art-only",
+      "platform": "Linux tool workspace",
+      "source_pngs": 8,
+      "decoded_sources": 8,
+      "offline_pngs": 15,
+      "source_cells_equal": 8,
+      "source_cells_total": 8,
+      "all_pngs_decoded": 42,
+      "generation_calls": 25,
+      "selected_outputs": 6,
+      "rejected_outputs": 19,
+      "mutation": false
+    },
+    "manifest_sha256": "e93f8d212d40094087daf2f35f9339c79be4ba57259c6ce3fd70a0cfc6036c3e",
+    "complete_package_verification": {
+      "status": "passed",
+      "mode": "complete-package-with-zip",
+      "platform": "Linux tool workspace",
+      "manifest_files": 80,
+      "archive_files": 81,
+      "crc": "passed",
+      "archive_contents_byte_equal": true,
+      "selected_sources": 8,
+      "offline_boards": 15,
+      "all_package_pngs_decoded": 42,
+      "source_grid_equal_cells": 8,
+      "source_grid_total_cells": 8,
+      "generation_calls_bound": 25,
+      "exit_code": 0,
+      "receipt_sha256": "e7495401f56d4cdc3b9fa834a6a178fda7554994ba32805b94715818a43717cf",
+      "raw_mutation": false
+    }
+  },
+  "offline_proof": {
+    "status": "reviewed_ready_for_local_static_acceptance",
+    "grid_layout": [
+      4,
+      2
+    ],
+    "source_grid_size": [
+      4344,
+      2896
+    ],
+    "board_count_planned": 15,
+    "source_grid_count": 1,
+    "stage_four_background_count": 8,
+    "guides_count": 2,
+    "face_detail_count": 2,
+    "hands_book_boundary_detail_count": 2,
+    "face_crop": [
+      300,
+      460,
+      805,
+      800
+    ],
+    "hands_book_boundary_crop": [
+      250,
+      760,
+      850,
+      1448
+    ],
+    "sizes": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "sizes_are_offline_document_pixels": true,
+    "primary_review": {
+      "status": "completed",
+      "reviewed_raws": 8,
+      "reviewed_board_contents": 15,
+      "boards_viewed_directly": 14,
+      "source_grid_view_method": "read_only_scaled_layout_preview_plus_individually_viewed_raws_and_exact_rgba_cell_checks",
+      "source_cells_equal": 8,
+      "structural_blockers": 0,
+      "decision": "ready_for_local_static_group_acceptance",
+      "normal_clock_playback_reviewed": false
+    },
+    "independent_review": {
+      "status": "completed",
+      "reviewed_raws": 8,
+      "reviewed_board_contents": 15,
+      "boards_viewed_directly": 14,
+      "source_grid_view_method": "read_only_scaled_layout_preview_plus_individually_viewed_raws_and_exact_rgba_cell_checks",
+      "source_grid_initial_discarded_output_counted_as_view": false,
+      "source_cells_equal": 8,
+      "structural_blockers": 0,
+      "decision": "ready_for_local_static_group_acceptance",
+      "normal_clock_playback_reviewed": false,
+      "all_measurement_fields_equal": true
+    },
+    "independent_raw_review": {
+      "status": "eight_selected_raws_viewed",
+      "reviewed_raws": 8,
+      "new_candidate_structural_blocks": 0,
+      "seventh_new_pose_required_by_raw_review": false,
+      "notes": [
+        "第三颗马甲金扣局部缺口/不圆笔触，三扣位置和衣装结构仍在。",
+        "小靴星较W01纵长，仍位于原靴正面，没有外移或复制。",
+        "后段左掌比W01略外张，最后接W01仍有小幅内收；静态手型和袖腕连接成立。",
+        "页块厚薄和WP12上缘弧度存在细部差异，闭书结构与正前下行路线持续可读。",
+        "眼白、高光和睫线有较碎的重绘笔触；E02正视、金紫眼和脸型身份保持。"
+      ],
+      "all_15_boards_reviewed": true,
+      "normal_speed_passed": false
+    },
+    "board_count": 15,
+    "observations": "两档四底均能读出书从腰前离手、沿腿靴前方下降、到源 `y=1448` 裁出和最后空手的路线。WP12 的页块与金脊在两只靴的内侧金鞋头之前，书体实体触及底行；WP13 保留上部，WP14 保留 20 源像素窄条，小档仍可与 W01 无书区分。WP09／WP10 左肘仍弯，WP11 起双掌放开，袖、臂、腕和手的连接可读。",
+    "known_paint_and_seam_observations": [
+      {
+        "id": "third_vest_button",
+        "poses": [
+          "WP10",
+          "WP12",
+          "WP13",
+          "WP14"
+        ],
+        "observation": "第三颗马甲金扣局部缺口/不圆笔触，三扣位置和衣装结构仍在。"
+      },
+      {
+        "id": "boot_small_star_shape",
+        "poses": [
+          "WP12",
+          "WP13",
+          "WP14"
+        ],
+        "observation": "小靴星较W01纵长，仍位于原靴正面，没有外移或复制。"
+      },
+      {
+        "id": "left_hand_endpoint",
+        "poses": [
+          "WP11",
+          "WP12",
+          "WP13",
+          "WP14",
+          "W01"
+        ],
+        "observation": "后段左掌比W01略外张，最后接W01仍有小幅内收；静态手型和袖腕连接成立。"
+      },
+      {
+        "id": "page_block_variation",
+        "poses": [
+          "WP09",
+          "WP10",
+          "WP11",
+          "WP12"
+        ],
+        "observation": "页块厚薄和WP12上缘弧度存在细部差异，闭书结构与正前下行路线持续可读。"
+      },
+      {
+        "id": "brows_eyes_brush_variation",
+        "poses": [
+          "WP10",
+          "WP12",
+          "WP14"
+        ],
+        "observation": "眼白、高光和睫线有较碎的重绘笔触；E02正视、金紫眼和脸型身份保持。"
+      }
+    ],
+    "viewing_method_description": "主审和独立审阅均已逐张查看八件正式 raw，并实际查看全部 15 张板的内容：14 张直接查看原 PNG，4344×2896 源表通过只读缩放副本查看完整布局。源表原始八格另由工具及独立比较逐 RGBA 字节核对，8/8 与 raw 相等；查看副本不替换交付源表。",
+    "no_extra_frame_recommended": true,
+    "normal_clock_playback_reviewed": false,
+    "formal_visual_items": 23
+  },
+  "geometry": {
+    "status": "read_only_measurements_and_eight_raw_review_completed",
+    "alpha_thresholds": [
+      1,
+      16,
+      128
+    ],
+    "left_outer_boot_roi": [
+      410,
+      1250,
+      465,
+      1350
+    ],
+    "right_outer_boot_roi": [
+      640,
+      1250,
+      700,
+      1350
+    ],
+    "roi_interpretation": "visible outer boot only after per-frame visual confirmation that book does not occupy ROI",
+    "bottom_row_y": 1447,
+    "whole_image_bbox_is_not_character_anchor_after_book_descent": true,
+    "actual_per_source": [
+      {
+        "id": "WP09",
+        "alpha128_full_bbox": [
+          141,
+          77,
+          946,
+          1326
+        ],
+        "book_observation": "封面上／下金线首行为 1097／1221，跨度 124；整本仍完整可见",
+        "visual_observation": "左肘仍弯、左手向下松指，右掌接近 W01；三扣、双铆钉腰带片及马甲／短裤边界保留，靴大菱形被书自然遮住上部",
+        "selected_pose_attempt": 9,
+        "selected_global_attempt": 10
+      },
+      {
+        "id": "WP10",
+        "alpha128_full_bbox": [
+          141,
+          76,
+          945,
+          1338
+        ],
+        "book_observation": "封面上／下金线首行为 1197／1323，跨度 126；书在腿靴前方完整下降",
+        "visual_observation": "双手离书；页块变薄、封面近方；第三颗马甲扣有局部缺口／突笔，三扣结构保留，靴饰没有外移避书",
+        "selected_pose_attempt": 5,
+        "selected_global_attempt": 14,
+        "left_outer_boot_main_roi_foot_bottom": null,
+        "left_outer_boot_main_roi_book_free": false
+      },
+      {
+        "id": "WP11",
+        "alpha128_full_bbox": [
+          140,
+          76,
+          948,
+          1408
+        ],
+        "book_observation": "封面上／下金线首行为 1267／1392，跨度 125；底行 1447 尚无 alpha≥128 像素",
+        "visual_observation": "书底低于靴底后仍完整；双掌外摊、左手比 W01 略向外；大靴饰自然露在书顶上方、小星被书遮挡",
+        "selected_pose_attempt": 1,
+        "selected_global_attempt": 15,
+        "left_outer_boot_main_roi_foot_bottom": null,
+        "left_outer_boot_main_roi_book_free": false
+      },
+      {
+        "id": "WP12",
+        "alpha128_full_bbox": [
+          141,
+          73,
+          946,
+          1448
+        ],
+        "book_observation": "书底实际被源下沿截断；底行 alpha≥240 为 173 像素；书与靴重叠，不报整书精确 bbox",
+        "visual_observation": "闭书沿靴前继续下行并触底，双手外摊且与书分离；三扣与腰带结构保留，右下马甲扣仍有不圆笔触",
+        "selected_pose_attempt": 7,
+        "selected_global_attempt": 25,
+        "left_outer_boot_main_roi_foot_bottom": null,
+        "left_outer_boot_main_roi_book_free": false
+      },
+      {
+        "id": "WP13",
+        "alpha128_full_bbox": [
+          140,
+          73,
+          947,
+          1448
+        ],
+        "book_observation": "下方独立书区 alpha≥128 bbox 为 `[460,1365,634,1448)`，可见高 83；底行 alpha≥240 为 173 像素",
+        "visual_observation": "书只余上段，两手接近 W01；小靴星较 W01 纵长，第三颗马甲扣局部不圆，身份与衣装结构仍可辨",
+        "selected_pose_attempt": 1,
+        "selected_global_attempt": 20
+      },
+      {
+        "id": "WP14",
+        "alpha128_full_bbox": [
+          141,
+          73,
+          946,
+          1448
+        ],
+        "book_observation": "下方独立书区 alpha≥128 bbox 为 `[460,1428,633,1448)`，可见高 20；底行 alpha≥240 为 171 像素",
+        "visual_observation": "仅页口与左金脊窄条相接底行，保持前帧横向宽度；左掌略外摊，接 W01 尚有小幅收手",
+        "selected_pose_attempt": 2,
+        "selected_global_attempt": 24
+      }
+    ],
+    "summary": "同一固定金色条带的封面横线首行跨度，WP08 为 127，WP09／WP10／WP11 为 124／126／125 源像素；该值描述封边，不是完整书高或准入阈值。WP12／WP13／WP14 底行 alpha≥240 分别为 173／173／171 像素，实际越过的是源 `y=1448`。WP10／WP11／WP12 左外靴 ROI 被前景书脊占用，其靴底值均记为 null；混合 ROI 的下界不能解释成脚下移。WP13／WP14 的可分离底部书区给出可见 bbox，WP12 与靴重叠，不推断整书精确 bbox。 已对八图使用同一辅助左 ROI `[410,1250,450,1350)`，逐图局部目视确认不含书；右侧继续使用主 ROI。相对 W01，六张新增的左／右可见外轮廓底边最大分别低 5／6 个源像素；六张头顶相对 WP08 为 −2 至 +2 源像素。这些数值是同口径描述，不是完整靴底或验收硬阈值。",
+    "cover_gold_line_first_rows": {
+      "WP09": [
+        1097,
+        1221
+      ],
+      "WP10": [
+        1197,
+        1323
+      ],
+      "WP11": [
+        1267,
+        1392
+      ]
+    },
+    "cover_gold_line_spans": {
+      "WP08": 127,
+      "WP09": 124,
+      "WP10": 126,
+      "WP11": 125
+    },
+    "gold_line_sampling": {
+      "x_range": [
+        510,
+        610
+      ],
+      "y_range": [
+        940,
+        1448
+      ],
+      "threshold": "A>=240 R>=130 G>=95 R>1.08G G>1.3B",
+      "minimum_pixels_per_row": 80,
+      "interpretation": "cover-border line spacing, not full book height or acceptance threshold"
+    },
+    "bottom_row_alpha240_pixels": {
+      "WP12": 173,
+      "WP13": 173,
+      "WP14": 171
+    },
+    "visible_clipped_book_alpha128_bbox": {
+      "WP12": null,
+      "WP13": [
+        460,
+        1365,
+        634,
+        1448
+      ],
+      "WP14": [
+        460,
+        1428,
+        633,
+        1448
+      ]
+    },
+    "wp11_left_outer_boot": {
+      "book_free": false,
+      "foot_bottom": null,
+      "roi_bbox_bottom": 1350,
+      "reason": "foreground book occupies ROI; mixed alpha cannot establish foot bottom"
+    },
+    "local_paint_observations": [
+      "WP10 and later selected frames show a locally irregular third vest gold button; the three-button structure remains.",
+      "WP13/WP14 small boot stars are more vertically elongated than W01; group boards and same-stage transitions need actual review."
+    ],
+    "wp12_left_outer_boot": {
+      "book_free": false,
+      "foot_bottom": null,
+      "reason": "foreground book occupies ROI; mixed alpha cannot establish foot bottom"
+    },
+    "wp10_left_outer_boot": {
+      "book_free": false,
+      "foot_bottom": null,
+      "roi_bbox_bottom": 1329,
+      "reason": "foreground book spine dark outline touches main left ROI; mixed alpha cannot establish foot bottom"
+    },
+    "left_outer_boot_main_roi_inapplicable_ids": [
+      "WP10",
+      "WP11",
+      "WP12"
+    ],
+    "left_outer_boot_auxiliary_roi": [
+      410,
+      1250,
+      450,
+      1350
+    ],
+    "reviewed_uniform_outer_contours": [
+      {
+        "pose": "WP08",
+        "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+        "head_top_y_alpha128": 75,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            465,
+            1327
+          ],
+          "pixels": 2234,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1327
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            675,
+            1326
+          ],
+          "pixels": 2201,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1326
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            450,
+            1323
+          ],
+          "pixels": 1102,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1323,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      },
+      {
+        "pose": "WP09",
+        "sha256": "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c",
+        "head_top_y_alpha128": 77,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            433,
+            1250,
+            465,
+            1325
+          ],
+          "pixels": 2029,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1325
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            675,
+            1325
+          ],
+          "pixels": 2171,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1325
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            433,
+            1250,
+            450,
+            1321
+          ],
+          "pixels": 926,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1321,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      },
+      {
+        "pose": "WP10",
+        "sha256": "b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249",
+        "head_top_y_alpha128": 76,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            433,
+            1250,
+            465,
+            1329
+          ],
+          "pixels": 2028,
+          "interpretation": "inapplicable_as_foot_anchor_due_to_book_overlap",
+          "reviewed": true,
+          "book_free": false,
+          "foot_bottom_exclusive": null
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            676,
+            1327
+          ],
+          "pixels": 2311,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1327
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            433,
+            1250,
+            450,
+            1323
+          ],
+          "pixels": 896,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1323,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      },
+      {
+        "pose": "WP11",
+        "sha256": "7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5",
+        "head_top_y_alpha128": 76,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            432,
+            1250,
+            465,
+            1350
+          ],
+          "pixels": 2200,
+          "interpretation": "inapplicable_as_foot_anchor_due_to_book_overlap",
+          "reviewed": true,
+          "book_free": false,
+          "foot_bottom_exclusive": null
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            676,
+            1326
+          ],
+          "pixels": 2222,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1326
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            432,
+            1250,
+            450,
+            1322
+          ],
+          "pixels": 958,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1322,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      },
+      {
+        "pose": "WP12",
+        "sha256": "b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc",
+        "head_top_y_alpha128": 73,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            465,
+            1350
+          ],
+          "pixels": 2267,
+          "interpretation": "inapplicable_as_foot_anchor_due_to_book_overlap",
+          "reviewed": true,
+          "book_free": false,
+          "foot_bottom_exclusive": null
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            676,
+            1327
+          ],
+          "pixels": 2272,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1327
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            450,
+            1323
+          ],
+          "pixels": 996,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1323,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      },
+      {
+        "pose": "WP13",
+        "sha256": "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c",
+        "head_top_y_alpha128": 73,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            465,
+            1328
+          ],
+          "pixels": 2185,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1328
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            676,
+            1327
+          ],
+          "pixels": 2303,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1327
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            450,
+            1324
+          ],
+          "pixels": 1048,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1324,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      },
+      {
+        "pose": "WP14",
+        "sha256": "2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f",
+        "head_top_y_alpha128": 73,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            465,
+            1327
+          ],
+          "pixels": 2131,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1327
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            676,
+            1327
+          ],
+          "pixels": 2262,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1327
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            431,
+            1250,
+            450,
+            1323
+          ],
+          "pixels": 1005,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1323,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      },
+      {
+        "pose": "W01",
+        "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "head_top_y_alpha128": 79,
+        "left_primary": {
+          "roi": [
+            410,
+            1250,
+            465,
+            1350
+          ],
+          "bbox": [
+            433,
+            1250,
+            465,
+            1321
+          ],
+          "pixels": 1945,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1321
+        },
+        "right_primary": {
+          "roi": [
+            640,
+            1250,
+            700,
+            1350
+          ],
+          "bbox": [
+            640,
+            1250,
+            672,
+            1321
+          ],
+          "pixels": 1919,
+          "interpretation": "visible_outer_foot_contour",
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1321
+        },
+        "left_auxiliary": {
+          "roi": [
+            410,
+            1250,
+            450,
+            1350
+          ],
+          "bbox": [
+            433,
+            1250,
+            450,
+            1319
+          ],
+          "pixels": 891,
+          "reviewed": true,
+          "book_free": true,
+          "foot_bottom_exclusive": 1319,
+          "interpretation": "visible_outer_foot_contour_not_full_sole"
+        }
+      }
+    ],
+    "manual_book_top_y_intervals": {
+      "WP09": [
+        1060,
+        1070
+      ],
+      "WP10": [
+        1170,
+        1180
+      ],
+      "WP11": [
+        1230,
+        1240
+      ],
+      "WP12": [
+        1290,
+        1300
+      ]
+    },
+    "manual_book_top_intervals_are_exact_segmentation": false,
+    "uniform_contour_summary": {
+      "left_auxiliary_roi": [
+        410,
+        1250,
+        450,
+        1350
+      ],
+      "right_primary_roi": [
+        640,
+        1250,
+        700,
+        1350
+      ],
+      "baseline": "W01",
+      "new_pose_left_max_bottom_delta_source_pixels": 5,
+      "new_pose_right_max_bottom_delta_source_pixels": 6,
+      "head_baseline": "WP08",
+      "new_pose_head_top_delta_range_source_pixels": [
+        -2,
+        2
+      ],
+      "interpretation": "visible outer contour, not full sole; descriptive observations, not acceptance thresholds"
+    },
+    "actual_book_top": {
+      "WP09": {
+        "target_y": 1050,
+        "measurement_method": "manual_interval",
+        "observed_y_interval": [
+          1060,
+          1070
+        ],
+        "interval_width_source_pixels": 10,
+        "exact_semantic_segmentation": false
+      },
+      "WP10": {
+        "target_y": 1154,
+        "measurement_method": "manual_interval",
+        "observed_y_interval": [
+          1170,
+          1180
+        ],
+        "interval_width_source_pixels": 10,
+        "exact_semantic_segmentation": false
+      },
+      "WP11": {
+        "target_y": 1228,
+        "measurement_method": "manual_interval",
+        "observed_y_interval": [
+          1230,
+          1240
+        ],
+        "interval_width_source_pixels": 10,
+        "exact_semantic_segmentation": false
+      },
+      "WP12": {
+        "target_y": 1302,
+        "measurement_method": "manual_interval",
+        "observed_y_interval": [
+          1290,
+          1300
+        ],
+        "interval_width_source_pixels": 10,
+        "exact_semantic_segmentation": false
+      },
+      "WP13": {
+        "target_y": 1376,
+        "measurement_method": "isolated_alpha_bbox",
+        "observed_top_y": 1365,
+        "alpha_gte": 128,
+        "isolation_roi": [
+          400,
+          1350,
+          700,
+          1448
+        ],
+        "visible_book_bbox": [
+          460,
+          1365,
+          634,
+          1448
+        ],
+        "full_off_canvas_book_size_inferred": false
+      },
+      "WP14": {
+        "target_y": 1428,
+        "measurement_method": "isolated_alpha_bbox",
+        "observed_top_y": 1428,
+        "alpha_gte": 128,
+        "isolation_roi": [
+          400,
+          1350,
+          700,
+          1448
+        ],
+        "visible_book_bbox": [
+          460,
+          1428,
+          633,
+          1448
+        ],
+        "full_off_canvas_book_size_inferred": false
+      }
+    },
+    "independent_measurements_cross_check": {
+      "all_cross_checks_equal": true,
+      "sources": 8,
+      "reviewed_primary_frame_sides": 16,
+      "fields": [
+        "sha256",
+        "bytes",
+        "dimensions",
+        "alpha128_bbox",
+        "bottom_row_alpha128",
+        "bottom_row_alpha240",
+        "outer_roi_review"
+      ]
+    }
+  },
+  "local_special": {
+    "status": "passed",
+    "static_plan": {
+      "raws": 8,
+      "sizes": 2,
+      "backgrounds": 4,
+      "base_pairs": 64,
+      "guide_pairs": 16,
+      "static_pairs": 80,
+      "fresh_endpoint_pairs": 8,
+      "main_actual_pairs_planned": 88
+    },
+    "same_stage_plan": {
+      "conditions": 4,
+      "forward_ids": [
+        "WP08",
+        "WP09",
+        "WP10",
+        "WP11",
+        "WP12",
+        "WP13",
+        "WP14",
+        "W01"
+      ],
+      "reverse_ids": [
+        "W01",
+        "WP14",
+        "WP13",
+        "WP12",
+        "WP11",
+        "WP10",
+        "WP09",
+        "WP08"
+      ],
+      "actual_selection_changes_per_condition": 15,
+      "trusted_selection_changes_planned": 60,
+      "directional_observations": 8,
+      "observation_stages": 64,
+      "reused_reverse_start_stages": 4,
+      "endpoint_comparisons": 8,
+      "event_counts": "report actual trusted click/change; do not fabricate event counts"
+    },
+    "actual": {
+      "base_pairs": 64,
+      "guide_pairs": 16,
+      "static_pairs": 80,
+      "endpoint_pairs": 8,
+      "main_pairs": 88,
+      "trusted_reselections": 60,
+      "sequence_events": {
+        "click": 60,
+        "change": 60
+      },
+      "all_file_input_events": {
+        "click": 143,
+        "change": 143
+      },
+      "directional_observations": 8,
+      "stages": 64,
+      "reused_reverse_starts": 4,
+      "extra_stage_png_only": 2,
+      "malformed_fixture_files": 1,
+      "extra_pairs": 0,
+      "failed_browser_batches": 0,
+      "fresh_endpoints_rgba_equal": 8,
+      "device_pixel_ratio": 1,
+      "visual_viewport_scale": 1,
+      "screenshot_integer_bounds_px": [
+        [
+          187,
+          249
+        ],
+        [
+          373,
+          497
+        ]
+      ],
+      "chromium": "151.0.7922.34",
+      "playwright": "1.62.1"
+    },
+    "lifecycle": {
+      "reduced": {
+        "manual": true,
+        "emulatedSystem": true
+      },
+      "reload": {
+        "created": 230,
+        "released": 230,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false,
+        "pageErrors": 0,
+        "externalRequests": 0
+      },
+      "empty": {
+        "value": "geometry",
+        "src": null,
+        "importHidden": true
+      },
+      "closed": {
+        "created": 1,
+        "released": 1,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false,
+        "pageErrors": 0,
+        "externalRequests": 0
+      },
+      "pageClosed": true,
+      "browserDisconnected": true,
+      "badScreenshotDiffPixels": 0
+    },
+    "failed_batches": [
+      {
+        "stage": "intake-attempt01",
+        "reason": "Python environment lacked Pillow before verification/measurement started",
+        "adopted": false,
+        "rerun": "complete-package and read-only measurement passed in existing Pillow environment"
+      }
+    ],
+    "real_os_reduce_motion_switch_operated": false,
+    "physical_2x_tested": false,
+    "iphone_tested": false,
+    "source_review": {
+      "received_raws_viewed": 8,
+      "received_boards_viewed": 15,
+      "method": "Read-only display derivatives from each received file; source pixels checked on original PNGs.",
+      "decoded_pngs": 42,
+      "source_sheet_equal_cells": 8,
+      "source_geometry": [
+        {
+          "id": "WP08",
+          "left": 1327,
+          "left_aux": 1323,
+          "right": 1326,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP09",
+          "left": 1325,
+          "left_aux": 1321,
+          "right": 1325,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP10",
+          "left": null,
+          "left_aux": 1323,
+          "right": 1327,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP11",
+          "left": null,
+          "left_aux": 1322,
+          "right": 1326,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        },
+        {
+          "id": "WP12",
+          "left": null,
+          "left_aux": 1323,
+          "right": 1327,
+          "y1447_at_128": 174,
+          "y1447_at_240": 173
+        },
+        {
+          "id": "WP13",
+          "left": 1328,
+          "left_aux": 1324,
+          "right": 1327,
+          "y1447_at_128": 174,
+          "y1447_at_240": 173
+        },
+        {
+          "id": "WP14",
+          "left": 1327,
+          "left_aux": 1323,
+          "right": 1327,
+          "y1447_at_128": 173,
+          "y1447_at_240": 171
+        },
+        {
+          "id": "W01",
+          "left": 1321,
+          "left_aux": 1319,
+          "right": 1321,
+          "y1447_at_128": 0,
+          "y1447_at_240": 0
+        }
+      ],
+      "measurements_match_package": true
+    },
+    "evidence_root": "wp09-wp14-r01",
+    "evidence_sha256": {
+      "verify.json": "e7495401f56d4cdc3b9fa834a6a178fda7554994ba32805b94715818a43717cf",
+      "measure.json": "e1bdc1dd3b44a7753e2a5ee75587c59f21771d4a46e7fe2537d582c5c6835bd3",
+      "intake.json": "f4992b80962b584456d37e5091abf6ee89c02f28c6a1b701884f1c2b6ad1089f",
+      "receipt-index.json": "5af59b3e11e51db1f9882975f8e6ede7bb58001448aff6c4529b818ade4020f3",
+      "browser01/events.json": "597b8b12ca6526c7ad7579671eb16d242cf907eda17e62037aa49c71e958de75",
+      "browser01/observed-sequences.json": "f1c98c9e9798d5564de48a40e7fe42dafedb4c553eee6949a22403fa8959afb7",
+      "endpoints.json": "85baf49ab9a552a054f15f13946e4441d1b27bc3a8f8fb4c3c7816ea8120ade9",
+      "browser01/lifecycle.json": "1b905f9fea88c6b05dba71a77b21e021d659c4b6a94b7449cfccf99c198f1a31",
+      "actual.json": "d458e898128c30573ca4b0b84bcb59fef1e848e594a3593c72a863636ef785d9"
+    }
+  },
+  "local_gates": {
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+    "evidence": "wp09-wp14-r01/final-receipt.json",
+    "scope": "Clean final DCO commit; start/end SHA and tree, platform, tool versions, four exit codes, times and summary digest published after commit."
+  },
+  "merge": {
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+    "pull_request": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+    "verification": "Actual merge tree and whole-tree diff compared with final tested tree before issue completion."
+  },
+  "preserved": [
+    "W01 and WP01-WP08 accepted statics",
+    "240/240/180/540 ms work closing timing",
+    "ART-W06 native sample",
+    "ART-W07 two-outfit studio",
+    "DeepSeek",
+    "A2-A15",
+    "base C03/R02"
+  ],
+  "parallel_work": {
+    "a16": "issue 136 / draft PR 138",
+    "ios": "issue 122 / draft PR 124"
+  },
+  "remaining_scope": [
+    "normal-speed putdown playback and playback controls",
+    "real OS reduced-motion switch",
+    "physical 2x",
+    "iPhone",
+    "production outfit Binding"
+  ],
+  "github_actions_enabled": false,
+  "new_1800_second_runs": 0
+}
