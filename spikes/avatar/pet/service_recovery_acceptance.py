@@ -82,6 +82,7 @@ def run(opts):
                 if name=='legacy':
                     assert view['status']['state']=='unsupported'
                     assert '仅支持查看模式' in view['current'] and '支持文字服务设置的 Host' in view['current']
+                    assert '无法读取文字服务详情' in view['current'] and '尚无配置' not in view['current']
                 else:
                     assert '需以 live 模式启动' in view['current']
                     if mode == 'mock':

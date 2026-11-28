@@ -181,15 +181,16 @@ static NSString *stateName(NSString *state) {
         self->_status = r;
         NSString *mode = r[@"adapter"];
         NSString *connection = [r[@"connection"] isKindOfClass:NSString.class] ? r[@"connection"] : nil;
+        BOOL unsupported = [r[@"state"] isEqual:@"unsupported"];
         NSString *availability;
-        if ([r[@"state"] isEqual:@"unsupported"])
+        if (unsupported)
             availability = @"使用支持文字服务设置的 Host 后可修改配置";
         else if (![mode isEqual:@"live"])
             availability = @"修改文字服务需以 live 模式启动 Host";
         else
             availability = [r[@"can_send"] boolValue] ? @"可提交聊天" : @"当前无法发送";
         self->_current.stringValue = [NSString stringWithFormat:@"Host 模式 %@ · %@ %@\n%@\n%@",
-            mode, stateName(r[@"state"]), stateName(connection), describe(r[@"applied"]), availability];
+            mode, stateName(r[@"state"]), stateName(connection), unsupported ? @"此版本无法读取文字服务详情" : describe(r[@"applied"]), availability];
         NSDictionary *last = r[@"last"];
         if ([last[@"state"] length])
             self->_current.stringValue = [self->_current.stringValue stringByAppendingFormat:@" · 最近操作 %@ %@",stateName(last[@"state"]),stateName(last[@"reason"])];
