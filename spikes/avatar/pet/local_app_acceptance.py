@@ -246,7 +246,7 @@ def run(opts):
                 save(opts.output/"offline-review.json",dict(credential_available=False,
                     state=opened_service["status"]["state"], can_send=opened_service["status"]["can_send"]))
             else:
-                apply(pet,endpoint)
+                apply(pet, endpoint, calls=2)
             settings(pet,"close")
             manage(pet,"open")
             conversation = manage(pet,"create")["selected"]
@@ -254,6 +254,7 @@ def run(opts):
             manage(pet,"bind")
             inspect(pet,lambda r:r["scope"] == scope)
             assert not endpoint.requests and not endpoint.discovery_requests and not usage(core)
+            original_grant = ipc(core, "status")["route"]["grant"]
             placement = place(opts,c,pet) if opts.mode=="resident" else None
             if opts.mode != "A":
                 pet.window("restore","restored")
@@ -264,6 +265,8 @@ def run(opts):
                               verify_paint=(lambda:subprocess.run(placement[2],check=True)) if placement else None)
                 history = ipc(core,"conversation_history",**scope)["items"]
                 assert len([r for r in history if r["kind"]=="assistant"]) == 2 and usage(core) == 2
+                quota = until(c.state, lambda r: "额度已耗尽" in r["status"])
+                result["exhausted"] = quota["status"]
             if opts.mode == "resident":
                 result.update(resident(opts,c,pet,endpoint,placement))
             else:
@@ -308,7 +311,18 @@ def run(opts):
                 assert usage(core) == result["admissions"] and len(endpoint.requests) == result["requests"]
                 if result["requests"]:
                     assert "本机入口第2轮" in inspect(recovered,lambda r:"本机入口第2轮" in r["history"])["history"]
+                current = ipc(core, "status")["route"]
+                assert current["grant"] == original_grant and current["remaining_calls"] == 0
                 result["cold_recovery"] = True
+        if opts.mode == "C":
+            # Reopen the same granted profile from LaunchServices without the fixture credential.
+            with opened(opts.app, root) as finder:
+                run_pet(finder, core, "owned")
+                missing = until(finder.state, lambda r: "缺少凭据" in r["status"])
+                status = ipc(core, "status")
+                assert status["runtime"] == "credential_missing" and not status["dsh_pid"]
+                assert status["route"]["grant"] == original_grant and usage(core) == len(endpoint.requests) == 2
+                result["finder_after_injected_launch"] = missing["status"]
         rows = pet.runtime.recent()
         assert rows[-1]["kind"] == "process_ended" and rows[-1]["returncode"] == 0, rows[-1]
         result.update(timer_count=next(r["timer_count"] for r in reversed(rows) if r["kind"] == "workshop_shutdown"),
