@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02 静态原画已验收，腰前合书 WP03 亦通过本机静态审阅；WP04 静态原画及最终四组已验收合并，WP05 转书与下移握脊第二稿已产出，15 板离线审阅已完成，本机专项待验。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02 静态原画已验收，腰前合书 WP03 亦通过本机静态审阅；WP04 静态原画及最终四组已验收合并，WP05 转书与下移握脊第二稿通过本机静态原画验收。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -96,4 +96,4 @@ W01 已通过两档四底、参考线及四轮同台往返的本机原画审阅�
 
 WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开始换握的一步。本机 34 对网页证据、8 次返回零像素差、4 条顺序观察及生命周期均已完成；最终干净 head 四组全 0，受测树与合并树一致。[PR #119](https://github.com/lgw2023/U-AETHERIA/pull/119) 已合并为 `3286fd314580b5410ac5a14440750e2a074d8c52`，[Issue #118](https://github.com/lgw2023/U-AETHERIA/issues/118) 已 Completed。见[WP04 制作 brief](qiguang-work-book-closing-production-brief.md)与[阶段记录](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)。
 
-**当前 WP05 制作：** [Issue #123](https://github.com/lgw2023/U-AETHERIA/issues/123) 按 WP04 四条本机观察，在 `WP04→WP05→WP03` 中补金脊向画面左侧转、左指沿书缘下移握脊、右掌随底角承托的一步。以 WP04 为编辑起点、WP03 为终点结构参考，保持头脚、E02 与身份；当前 WP05 第二稿已产出，15 板离线审阅已完成，本机专项待验。[制作 brief](qiguang-work-book-turn-production-brief.md) · [本地任务](prompts/qiguang-work-book-turn-local-codex-2026-11-28.md) · [阶段 MD/JSON](../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md)。15 板已完成离线审阅，计划 34 对真实 PNG/UI JSON、8 次返回与 4 条三姿势顺序观察；该切片不等同完整四姿势动画。
+**当前 WP05 制作：** [Issue #123](https://github.com/lgw2023/U-AETHERIA/issues/123) 按 WP04 四条本机观察，在 `WP04→WP05→WP03` 中补金脊向画面左侧转、左指沿书缘下移握脊、右掌随底角承托的一步。以 WP04 为编辑起点、WP03 为终点结构参考，保持头脚、E02 与身份；当前 WP05 第二稿通过本机静态原画验收。[制作 brief](qiguang-work-book-turn-production-brief.md) · [本地任务](prompts/qiguang-work-book-turn-local-codex-2026-11-28.md) · [阶段 MD/JSON](../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md)。本机实看 15 板，收齐 34 对真实 PNG/UI JSON，8 次返回零差，另存 4 条三姿势顺序观察。

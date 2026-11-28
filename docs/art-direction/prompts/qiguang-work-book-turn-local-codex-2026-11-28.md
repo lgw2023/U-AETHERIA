@@ -2,7 +2,7 @@
 
 2026-11-28 · [Issue #123](https://github.com/lgw2023/U-AETHERIA/issues/123) · [制作 brief](../qiguang-work-book-turn-production-brief.md)。
 
-当前 WP05 第二稿已产出，15 板离线审阅已完成，本机专项待验。本任务规定新包到场后的本机验收；实际交付与阶段状态以[阶段 MD](../../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md)及[配对 JSON](../../quality/qiguang-work-book-turn-c03-r01-2026-11-28.json)为准。
+当前 WP05 第二稿通过本机静态原画验收。本任务规定新包到场后的本机验收；实际交付与阶段状态以[阶段 MD](../../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md)及[配对 JSON](../../quality/qiguang-work-book-turn-c03-r01-2026-11-28.json)为准。
 
 ## 可直接粘贴的简版
 

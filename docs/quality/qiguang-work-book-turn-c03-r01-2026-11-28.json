@@ -3,7 +3,7 @@
   "date": "2026-11-28",
   "stage": "ART-W04 WP05 turning and regripping R01",
   "issue": 123,
-  "status": "offline_static_candidate_reviewed_pending_local_acceptance",
+  "status": "local_static_artwork_accepted",
   "baseline": {
     "commit": "3286fd314580b5410ac5a14440750e2a074d8c52",
     "tree": "8233ae0a6c8413884e2d9116008ce2c8872e6eed"
@@ -571,30 +571,165 @@
     "scope": "offline artifact generation and validation; not macOS native acceptance"
   },
   "browser_specialty": {
-    "status": "not_run",
-    "actual_pairs": 0,
+    "status": "passed",
+    "actual_pairs": 34,
     "planned_pairs": 34,
     "plan": {
       "wp05_static": 10,
       "wp04_roundtrip_pairs": 12,
       "wp03_roundtrip_pairs": 12
     },
-    "actual_returns": 0,
+    "actual_returns": 8,
     "planned_returns": 8,
-    "actual_sequence_observations": 0,
+    "actual_sequence_observations": 4,
     "planned_sequence_observations": 4,
-    "lifecycle": "not_run"
+    "lifecycle": {
+      "chromium": "151.0.7922.34",
+      "page_errors": [],
+      "external_requests": 0,
+      "display": {
+        "dpr": 1,
+        "zoom": 1
+      },
+      "reduced_motion_blocks_play": true,
+      "failed_import_message": "载入失败：浏览器无法解码这张图片。",
+      "failed_import_retained_wp05": true,
+      "retained_source": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+      "unchanged_stage_sha256": "30ab59691699253ebfaf276c06e0392599282d321bee6a87b9af20a9195ee459",
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "browser_closed": true
+    },
+    "changed_entries": 8,
+    "pairs_by_scene": {
+      "wp05_static": 10,
+      "wp04_roundtrip_pairs": 12,
+      "wp03_roundtrip_pairs": 12
+    },
+    "sequence_observations": {
+      "1x-light": "窄 V 页口先收为偏斜的小楔形，再收成闭书顶边。呆毛和双靴均在画内，站位稳定。",
+      "1x-dark": "浅色页块在深底仍可辨。金脊从两扇封面之间移到偏左，再落到闭书左缘。",
+      "2x-light": "左指先从书的上外缘滑到金脊旁，指腹遮住金线。WP05 左掌已接近终点高度，最后一步主要收拢左侧封面。",
+      "2x-dark": "右手指尖一直搭住底边，掌心随底角移动。两侧短袖、裸臂和腕饰连续，右侧星饰和左腿带位置稳定。"
+    },
+    "sequence_extra_pairs": 0,
+    "trusted_click_change_events": 24,
+    "pixel_comparisons": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp04",
+        "changed_pixels": 16454,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 16462,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp04",
+        "changed_pixels": 16328,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 16353,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp04",
+        "changed_pixels": 64951,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 65078,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp04",
+        "changed_pixels": 64473,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 64608,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      }
+    ]
   },
   "final_checks": {
-    "status": "not_run",
-    "tested_sha": null,
-    "tested_tree": null,
-    "clean_commit": null,
-    "contracts": null,
-    "synthetic": null,
-    "art-preview": null,
-    "native-workshop": null,
-    "summary_sha256": null
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/125",
+    "scope": "Final clean DCO head, suite exits, summary digest and merge-tree verification are recorded in the PR."
   },
   "not_run": [
     "normal-speed continuous closing",
@@ -608,5 +743,18 @@
   },
   "github_actions": "keep_disabled",
   "raw_evidence_in_repository": false,
-  "next_task": "docs/art-direction/prompts/qiguang-work-book-turn-local-codex-2026-11-28.md"
+  "next_task": "docs/art-direction/prompts/qiguang-work-book-turn-local-codex-2026-11-28.md",
+  "local_review": {
+    "platform": "macOS 26.5.1 arm64",
+    "head": "150987863eeda86b839aeaac7405941d6463daf8",
+    "evidence": "art-w04-wp05-pr125-local",
+    "zip_checked_against_issue": 123,
+    "old_endpoints_byte_equal": 2,
+    "decoded_pngs": 19,
+    "originals_viewed": 3,
+    "boards_viewed": 15,
+    "source_cells_rgba_equal": 3,
+    "measurement_byte_equal": true,
+    "rebuilt_boards_verified": 15
+  }
 }
