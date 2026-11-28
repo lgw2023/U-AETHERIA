@@ -1,0 +1,257 @@
+"""Drive the fixed application via its instrumentation-only native controls."""
+import argparse
+import asyncio
+from collections import deque
+from contextlib import ExitStack, contextmanager
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import sqlite3
+import subprocess
+import time
+from types import SimpleNamespace
+from uuid import uuid4
+
+from character_lifecycle_acceptance import create_source
+from context_preview_acceptance import save
+from context_preview_residency import visible
+from conversation_manager_acceptance import manage
+from m0.tests.integration import gone
+from m0.tests.provider import provider
+from persona_review_acceptance import chat_turn
+from quick_chat_acceptance import control, inspect, ipc
+from service_recovery_acceptance import host
+from service_settings_acceptance import REF, apply, settings
+from workshop_acceptance import Probe
+from workshop_residency import Recording
+
+
+def until(read, predicate, timeout=30):
+    end = time.monotonic() + timeout
+    while True:
+        row = read()
+        if predicate(row):
+            return row
+        if time.monotonic() >= end:
+            raise AssertionError(row)
+        time.sleep(.08)
+
+
+class Controls:
+    def __init__(self, root):
+        self.root = root
+
+    def send(self, op, **fields):
+        msg = json.dumps(dict(action=op, **fields)).encode() + b"\n"
+        assert len(msg) <= 4096
+        fd = os.open(self.root/"fixture.fifo", os.O_WRONLY | os.O_NONBLOCK)
+        try:
+            assert os.write(fd, msg) == len(msg)
+        finally:
+            os.close(fd)
+
+    def state(self):
+        nonce = uuid4().hex
+        self.send("inspect", nonce=nonce)
+        path = self.root / "fixture-state.json"
+        return until(lambda: json.loads(path.read_bytes()) if path.exists() else {},
+                     lambda row: row.get("nonce") == nonce, 4)
+
+    def append(self, value):
+        self.send("probe", value=value)
+
+
+class Trace:
+    def __init__(self, controls):
+        self.actions = controls
+        self.path = controls.root / "trace.jsonl"
+        self.offset = 0
+        self.rows = deque(maxlen=1024)
+
+    def recent(self, after=0):
+        if self.path.exists():
+            with self.path.open("rb") as stream:
+                stream.seek(self.offset)
+                while line := stream.readline():
+                    if not line.endswith(b"\n"):
+                        break
+                    self.rows.append(json.loads(line))
+                    self.offset = stream.tell()
+        return [r for r in self.rows if r["seq"] > after]
+
+    @property
+    def sequence(self):
+        rows = self.recent()
+        return rows[-1]["seq"] if rows else 0
+
+
+class Observed:
+    def __init__(self, pid):
+        self.pid = pid
+
+    def poll(self):
+        try:
+            os.kill(self.pid, 0)
+        except ProcessLookupError:
+            return 0
+
+
+@contextmanager
+def opened(app, root, env_key=None):
+    args = ["-fixtureRoot", str(root)]
+    env = dict(HOME=str(Path.home()), PATH="/usr/bin:/bin", LANG="en_US.UTF-8")
+    if env_key:
+        proc = subprocess.Popen([app/"Contents/MacOS/U-AETHERIA", *args], env={**env, REF:env_key}, cwd="/")
+    else:
+        proc = subprocess.Popen(["/usr/bin/open", "-n", "-W", app, "--args", *args], env=env, cwd="/")
+    c = Controls(root)
+    try:
+        until(lambda: (root/"fixture.fifo").exists() and proc.poll() is None, bool)
+        until(c.state, lambda row: row["ready"] or "请" in row["status"])
+        yield c
+    finally:
+        if proc.poll() is None:
+            c.send("quit")
+        assert proc.wait(timeout=45) == 0
+
+
+def run_pet(c, core, mode):
+    c.send("launch", mode=mode, core=str(core))
+    until(c.state, lambda r: r["chat"])
+    trace = Trace(c)
+    row = until(trace.recent, lambda rows: any(r["kind"] == "pet_ready" for r in rows))
+    return Probe(trace, Observed(row[-1]["pid"]))
+
+
+def usage(core):
+    with sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro", uri=True) as db:
+        return db.execute("select count(*) from live_admissions").fetchone()[0]
+
+
+def resident(opts, c, pet, endpoint):
+    c.send("show")
+    initial = c.state()
+    w = pet.window("restore", "restored")
+    assert visible(w) and initial["visible"] and initial["space"]
+    pid = pet.process.pid
+    last = -1
+    links = []
+    started = time.monotonic()
+    with (opts.output/"resources.jsonl").open("x") as stream:
+        rec = Recording(opts, stream)
+        rec.started = started
+        rec.log("start", renderer_pid=pid, window_number=w["window_number"], connection_window=initial["window"])
+        while True:
+            rec.sample(pet, opts.core)
+            window = next(r for r in reversed(pet.runtime.recent()) if r["kind"] == "window")
+            trace = next(r for r in reversed(pet.runtime.recent()) if r["kind"] == "workshop_trace")
+            page = c.state()
+            assert page["visible"] and page["space"] and page["chat"] and page["window"] == initial["window"]
+            assert visible(window) and window["window_number"] == w["window_number"] and window["pid"] == pid
+            reads = trace["snapshot"]["poll"]["reads"]
+            assert reads > last and len(endpoint.requests) == 2
+            last = reads
+            status = ipc(opts.core, "status")
+            roles = {k:status[k+"_pid"] for k in ("host","core","dsh")}
+            services = next(r for r in reversed(pet.runtime.recent()) if r["kind"] == "webkit_processes")["services"]
+            roles.update(bootstrap=page["pid"], launcher=page["launcher"], renderer=pid,
+                         **{"webkit_"+k:v for k,v in services.items()})
+            raw = subprocess.check_output(["ps", "-p", ",".join(map(str,roles.values())), "-o", "pid=,pcpu=,rss="], text=True)
+            table = {int(p):dict(cpu=float(cpu),rss_mib=int(rss)/1024) for p,cpu,rss in (s.split() for s in raw.splitlines())}
+            metrics = {role:dict(pid=p, **table[p]) for role,p in roles.items()}
+            total = sum(m["rss_mib"] for m in metrics.values())
+            assert total < 1536 and metrics["renderer"]["rss_mib"] < 768
+            assert shutil.disk_usage("/System/Volumes/Data").free > 768*1024**2
+            links.append(dict(wall_ms=time.time_ns()//10**6, window_seq=window["seq"], window_ms=window["wall_ms"],
+                              trace_seq=trace["seq"], reads=reads, page=page, resources=metrics, total_rss_mib=total))
+            save(opts.output/"samples.json", links)
+            remain = started + opts.seconds - time.monotonic()
+            if remain <= 0:
+                break
+            time.sleep(min(28, remain))
+        rec.log("measurement_end", elapsed_s=time.monotonic()-started)
+    return dict(seconds=time.monotonic()-started, samples=len(links), reads=[links[0]["reads"],last])
+
+
+def run(opts):
+    os.umask(0o077)
+    opts.output.mkdir()
+    root, core = opts.output/"app", opts.core
+    root.mkdir()
+    manifest = json.loads((opts.app/"Contents/Resources/build.json").read_bytes())
+    result = dict(source=manifest["source"], renderer=manifest["renderer"], mode=opts.mode)
+    # Match the existing A15 probe geometry without altering a developer's preferences.
+    ui = root/"ui"/sha256(os.fsencode(core.resolve())).hexdigest()
+    ui.mkdir(parents=True)
+    (ui/"window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=dict(width=186,x=.04,y=.02))))
+    with provider() as endpoint, ExitStack() as stack:
+        endpoint.responder = lambda text, archive: "本机合成回复"
+        external = opts.mode == "B"
+        owned = not external
+        if external:
+            deps = manifest["dependencies"]
+            args = SimpleNamespace(core_state=core, node=deps["node"]["path"], dsh=deps["dsh"]["path"])
+            stack.enter_context(host(args, Path(__file__).resolve().parents[3], "live", endpoint))
+        with opened(opts.app, root, endpoint.key if opts.mode in ("C", "resident") else None) as c:
+            pet = run_pet(c, core, "owned" if owned else "attach")
+            health = ipc(core, "status")
+            assert health["runtime"] == "unconfigured" and not health["dsh_pid"]
+            assert not ipc(core,"character_list")["items"] and not usage(core)
+            c.send("chat")
+            inspect(pet, lambda r:r["visible"] and not r["busy"])
+            card = create_source(pet, core)
+            opened_service = settings(pet, "open")
+            assert opened_service["status"]["state"] == "unconfigured"
+            if opts.mode == "A":
+                settings(pet,"fill",fields=dict(service="本机文字服务", endpoint=f"http://127.0.0.1:{endpoint.server_port}",
+                         model="fixture",credential_ref=REF,max_calls=2,max_output_tokens=128))
+                checked = settings(pet,"review")["checked"]["review"]
+                assert not checked["credential_available"]
+            else:
+                apply(pet,endpoint)
+            settings(pet,"close")
+            manage(pet,"open")
+            conversation = manage(pet,"create")["selected"]
+            scope = dict(character_id=card["character_id"], conversation_id=conversation["conversation_id"])
+            manage(pet,"bind")
+            inspect(pet,lambda r:r["scope"] == scope)
+            assert not endpoint.requests and not endpoint.discovery_requests and not usage(core)
+            if opts.mode != "A":
+                pet.window("restore","restored")
+                for i in range(2):
+                    turn = opts.output/f"turn{i+1}"
+                    turn.mkdir()
+                    chat_turn(pet, endpoint, scope, "本机入口第"+str(i+1)+"轮", turn)
+                history = ipc(core,"conversation_history",**scope)["items"]
+                assert len([r for r in history if r["kind"]=="assistant"]) == 2 and usage(core) == 2
+            if opts.mode == "resident":
+                result.update(resident(opts,c,pet,endpoint))
+            result.update(profile=json.loads((root/"profile.json").read_bytes()), scope=scope,
+                          host=ipc(core,"status")["host_pid"], renderer_pid=pet.process.pid,
+                          requests=len(endpoint.requests), admissions=usage(core), external_requests=0)
+            owned_pids = [c.state()["pid"], c.state()["launcher"], pet.process.pid]
+            if owned:
+                status = ipc(core,"status")
+                owned_pids.extend(status[k] for k in ("host_pid","core_pid","dsh_pid") if status[k])
+        for pid in owned_pids:
+            asyncio.run(gone(pid))
+        if external:
+            assert ipc(core,"status")["host_pid"] == result["host"]
+        rows = pet.runtime.recent()
+        assert rows[-1]["kind"] == "process_ended" and rows[-1]["returncode"] == 0, rows[-1]
+        result.update(timer_count=next(r["timer_count"] for r in reversed(rows) if r["kind"] == "workshop_shutdown"),
+                      renderer_exit=rows[-1]["returncode"], external_host_survived=external)
+        assert result["timer_count"] == 0
+    save(opts.output/"summary.json", result)
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("app","output","core"):
+        p.add_argument("--"+name,type=Path,required=True)
+    p.add_argument("--mode",choices=("A","B","C","resident"),required=True)
+    p.add_argument("--seconds",default=1800,type=int)
+    run(p.parse_args())

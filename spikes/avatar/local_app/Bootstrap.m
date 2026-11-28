@@ -243,8 +243,7 @@ static BOOL validSignature(void) {
         [self->_worker waitUntilExit];
         self->_worker = nil;
         self->_input = nil;
-        if (self->_quitting) [NSApp replyToApplicationShouldTerminate:YES];
-        else if (!self->_broken) [self failed:@"启动进程已退出，请核对依赖后重新打开应用"];
+        if (!self->_quitting && !self->_broken) [self failed:@"启动进程已退出，请核对依赖后重新打开应用"];
     }];
 }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
@@ -253,7 +252,10 @@ static BOOL validSignature(void) {
     [_input closeFile];
     _input = nil;
     _status.stringValue = @"正在等待自有进程退出…";
-    return NSTerminateLater;
+    // The pipe reader drains on its own queue. AppKit can enter a nested run loop
+    // from terminate:, so do not wait for a callback dispatched to the main queue.
+    [_worker waitUntilExit];
+    return NSTerminateNow;
 }
 #ifdef PET_INSTRUMENTATION
 // Test builds only. Private FIFO drives these same native controls; no production listener.
