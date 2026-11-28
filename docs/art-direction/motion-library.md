@@ -105,10 +105,14 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 当前[#92](https://github.com/lgw2023/U-AETHERIA/issues/92)已选M01第四稿（B05→P00）和M02第一稿（U06→T01）用于本机审阅。`cycle-r02`三段16/15/32段、3480/3180/8360 ms；M02 120＋T01 180替代T01 300，B05 120＋M01 120替代B05 240。原R01与其他四组共十五条保持，B06/P04回视/末P00持时不变。四参考已齐，两新图原字节交付，M01存在轻微先下垂收指、M02分步上移；两档实播均接受 120 ms 补帧；规格归[R02 brief](qiguang-book-cycle-r02-production-brief.md)，实际状态归[R02记录](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。
 
-## 8. 工作装合书与下放初段
+## 8. 工作装合书、撤托与下沿收尾
 
 工作装 WP01→WP04→WP05→WP03 以 240/240/180/540 ms 完成一次 1200 ms 合书，网页时序 #126、原生样本 #128 与两衣装工作室 #131 已验收。[PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 已合并、[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed；普通入选及 Stop 回 WP01，自然完成及活动减少动态为 WP03，隐藏取消后保持，恢复不续播。实际结果见[工作室记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)。
 
-当前 [#134 WP06](qiguang-work-book-lowering-production-brief.md) 已通过闭书双手下放初段静态验收。WP03 已闭合的同一本书保持直立完整可见，左手握脊、右掌托底，书与双手较 WP03 下移，人物站位和衣装保持。W01 仅提供身份、衣装、锚点及后续空手终点参照；本阶段分别观察 WP03→WP06 下放与 W01 衣装锚点，不把 WP06→W01 当作已完成的松手、书本离场或连续动画。
+[#134 WP06](qiguang-work-book-lowering-production-brief.md) 闭书双手下放初段静态已完成本机验收与最终四组，[PR #135](https://github.com/lgw2023/U-AETHERIA/pull/135) 已合并、Issue #134 已 Completed，受测与合并树一致。书完整直立、左握金脊、右掌托底，书与双手较 WP03 下移；W01 另核身份、衣装与锚点。本机实看三原件与 15 板，实收 34 对真实 PNG/UI JSON，8 次返回全图零差，4 条观察及生命周期通过；实际结果见[WP06 记录](../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)。
 
-本轮已交付三原件与 15 板，选定第十候选并完成离线审阅；本机复用 single 页面，计划 34 对真实 PNG/UI JSON 和四条两档浅深底观察，当前待验。四帧 work-closing 的节拍、低动态终态、Stop 规则、W06 schema、原生与 W07 工作室均保持。[制作 brief](qiguang-work-book-lowering-production-brief.md) · [本机任务](prompts/qiguang-work-book-lowering-local-codex-2026-11-28.md)。
+当前 [#137 WP07](qiguang-work-book-support-release-production-brief.md) 闭书单侧撤托首稿已选，主审与独立审阅均完成三原件及全部 15 板，本机专项待验。保持 WP06 的正前书路、高度、体积和完整直立形态；画面左指与拇指继续握住金脊并独立承重，画面右掌撤开书底、留下明确间隙。短袖、裸前臂、腕饰和头脚锚点连续。本切片只观察支撑关系变化，不增加单手侧持待机或正常速度时序。[本机任务](prompts/qiguang-work-book-support-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
+
+工作装后续收尾明确采用基础装已验收的**源 y=1448 下沿画外通道**，书沿正前方、腿靴前方的路线逐步离开，最终回 W01 空手。按接触→离手→越界→收手分段补齐：接触段须保留可读的手书接触；离手段须有最后接触点解除后的间隙；越界段逐步通过固定画布下沿；收手段在书离场后衔接 W01。基础装[接触](qiguang-book-contact-production-brief.md)、[下沿](qiguang-book-boundary-production-brief.md)和 [R02 收手补帧](qiguang-book-cycle-r02-production-brief.md)提供分镜依据，工作装对应步骤仍待制待验。WP07→W01 的静态切换只用于衣装和锚点对照。
+
+固定完整 1086×1448 源画布与角色站位，书体越过源下沿时才减少可见部分，靴底不作为消失线；不以缩小、淡出或整图位移替代原画分镜。四帧 work-closing 的 240/240/180/540 ms 节拍、减少动态终态、Stop 规则、W06 schema、原生与 W07 工作室继续保留；生产衣装 Binding 另行交接。

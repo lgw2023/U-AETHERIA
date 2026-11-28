@@ -1,0 +1,248 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-28",
+  "stage": "ART-W04 WP07 closed-book right-support withdrawal R01",
+  "issue": "https://github.com/lgw2023/U-AETHERIA/issues/137",
+  "status": "offline_candidate_selected_pending_local_static_and_final_gate",
+  "baseline": {
+    "main_commit": "8118fd22327e5dde3fa0b4e117af478b8f4cff7d",
+    "tree": "82c275b3a3d9e81345685c5e00eaad6e4989518b",
+    "wp06_pr": 135,
+    "wp06_issue": 134,
+    "wp06_state": "merged_and_completed",
+    "wp06_tested_dco_head": "d7bf90d4f35af27af72f205380446e26c1a7f3c4",
+    "wp06_final_four_groups": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "wp06_receipt_scope": "Prior accepted static result, not WP07 evidence.",
+    "a15_preserved": true,
+    "parallel_a16_issue": 136,
+    "parallel_ios_pr": 124
+  },
+  "purpose": "Withdraw the screen-right support while the screen-left hand continues gripping the gold spine of the fully visible upright book at the WP06 frontal position.",
+  "sources": [
+    {
+      "id": "WP06",
+      "file": "raw/qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+      "bytes": 1017460,
+      "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+      "role": "accepted_two_hand_lowering_edit_target",
+      "label": "WP06 / TWO-HAND SUPPORT"
+    },
+    {
+      "id": "WP07",
+      "file": "raw/qiguang-work-book-support-release-c03-wp07-release-raw.png",
+      "bytes": 1033627,
+      "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+      "role": "new_right_support_withdrawal_static_candidate",
+      "label": "WP07 / RIGHT HAND WITHDRAWN"
+    },
+    {
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "role": "accepted_costume_identity_right_arm_and_anchor_reference",
+      "label": "W01 / COSTUME + ANCHORS"
+    }
+  ],
+  "generation": {
+    "tool": "image_gen.imagegen",
+    "mode": "built-in",
+    "actual_calls": 1,
+    "selected_candidate": 1,
+    "input_order": [
+      {
+        "id": "WP06",
+        "role": "edit_target"
+      },
+      {
+        "id": "W01",
+        "role": "right_forearm_wrist_cuff_hand_reference_only"
+      }
+    ],
+    "transparent_background": true,
+    "raw_output_unmodified": true,
+    "prompt_in_private_package": "prompts/attempt01.txt",
+    "provenance_in_private_package": "GENERATION.json"
+  },
+  "offline": {
+    "primary_raws_viewed": 3,
+    "primary_boards_viewed": 15,
+    "independent_raws_viewed": 3,
+    "independent_boards_viewed": 15,
+    "all_pngs_fully_decoded": 18,
+    "sheet_dimensions": [
+      3258,
+      1448
+    ],
+    "sheet_rgba_equal_cells": 3,
+    "sheet_cells_total": 3,
+    "result": "acceptable_static_candidate_for_local_review",
+    "observations": [
+      "两档均能分辨 WP06 的右掌托底与 WP07 的右手撤开；左指仍包住金脊，书保持正前方直立完整可见。",
+      "左指跨过金脊前缘，指后金边被遮住，掌根与前臂连续；单手夹持可读，没有出现双手都离书的悬空状态。",
+      "右手放松微屈，移到身体右侧，与书底角之间有清楚间隙；短袖、裸前臂、深色腕饰和掌根连续。该手形尚不是 W01 的摊掌。",
+      "撤托后新增露出的右下书角与细金边完整，窄页块与闭书体积保留；书体高度及投影与 WP06 近似一致。",
+      "E02、短发与呆毛、右侧金星垂牌、短袖马甲、深蓝短裤、左腿带及双靴保持可辨认的一致性；书继续遮住腰带中段。",
+      "WP07 相对 WP06 头顶高2、左靴底低2、右靴底低1源像素；两档离线同尺度对照未见明显整身位移。网页同台往返仍待本机观察。",
+      "浅、深、灰、棋盘背景的两档轮廓清楚，手与书分离可读；原件保持透明全幅，没有裁剪或对齐处理。",
+      "右臂从 WP06 弯臂到 WP07 下伸的幅度明显。本图表示右托手已经撤开；正常速度时再观察接缝，本轮不为未执行的动态审阅预先补图。"
+    ],
+    "stage_sizes_px": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "backgrounds": [
+      "light",
+      "dark",
+      "gray",
+      "checker"
+    ],
+    "browser_captures": false,
+    "physical_2x": false
+  },
+  "anchors": {
+    "coordinate_convention": "source pixels; alpha >= 128; right/bottom exclusive",
+    "sources": {
+      "WP06": {
+        "head_top_y": 78,
+        "left_boot_bottom_y": 1324,
+        "right_boot_bottom_y": 1324
+      },
+      "WP07": {
+        "head_top_y": 76,
+        "left_boot_bottom_y": 1326,
+        "right_boot_bottom_y": 1325,
+        "bbox": [
+          141,
+          76,
+          946,
+          1326
+        ]
+      },
+      "W01": {
+        "head_top_y": 79,
+        "left_boot_bottom_y": 1323,
+        "right_boot_bottom_y": 1323
+      }
+    },
+    "wp07_delta_vs_wp06": {
+      "head_top_y": -2,
+      "left_boot_bottom_y": 2,
+      "right_boot_bottom_y": 1
+    },
+    "wp07_delta_vs_w01": {
+      "head_top_y": -3,
+      "left_boot_bottom_y": 3,
+      "right_boot_bottom_y": 2
+    },
+    "measurements_in_private_package": "MEASUREMENTS.json",
+    "raw_alignment_performed": false
+  },
+  "artifact": {
+    "filename": "qiguang-work-book-support-release-c03-r01-2026-11-28.zip",
+    "identity_registration": "https://github.com/lgw2023/U-AETHERIA/issues/137",
+    "status": "verified_and_frozen",
+    "bytes": 14343894,
+    "sha256": "110fcc90159a6c8b1f6650f17e747d3c05c90681decdbef34e06a94743ff68a8",
+    "manifest_entries": 32,
+    "zip_entries_including_manifest": 33,
+    "zip_crc": "passed",
+    "verification": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 32,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 15,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "all_package_pngs_decoded": 18,
+      "generation_outputs_verified": 1,
+      "generation_selected": 1,
+      "mutation": false
+    }
+  },
+  "local_single": {
+    "status": "not_run",
+    "real_png_ui_json_pairs": 0,
+    "planned_pairs": 34,
+    "planned_scenes": [
+      {
+        "scene": "WP07 two sizes/four backgrounds plus light guides",
+        "pairs": 10
+      },
+      {
+        "scene": "WP06 to WP07 to WP06, two sizes/light-dark",
+        "pairs": 12
+      },
+      {
+        "scene": "W01 to WP07 to W01, two sizes/light-dark",
+        "pairs": 12
+      }
+    ],
+    "planned_changed_entries": 8,
+    "planned_zero_rgba_diff_returns": 8,
+    "planned_observations": 4,
+    "observation_capture_policy": "Reuse matching existing captures by default; retain credible events, decoded sources and exact image indexes.",
+    "lifecycle_status": "not_run"
+  },
+  "engineering": {
+    "runtime_changes": false,
+    "final_four_groups": {
+      "status": "not_run",
+      "contracts": null,
+      "synthetic": null,
+      "art-preview": null,
+      "native-workshop": null
+    },
+    "clean_commit": null,
+    "tested_head": null,
+    "tested_tree": null,
+    "summary_sha256": null,
+    "current_environment": {
+      "os": "Linux",
+      "architecture": "x86_64",
+      "python": "3.12.14"
+    },
+    "required_gate": "Complete python3 scripts/local_checks.py on the final clean DCO commit in the existing macOS account, plus applicable static art checks.",
+    "github_actions": "keep_disabled",
+    "additional_1800s_residency_runs": 0
+  },
+  "future_exit_plan": {
+    "endpoint": "W01 empty-handed",
+    "source_canvas_exit_y": 1448,
+    "reference": "qiguang-book-boundary-production-brief.md",
+    "work_outfit_status": "planned_not_rendered_or_accepted",
+    "states": [
+      "left-hand last contact release",
+      "book moves down in front of legs and boots",
+      "partial exit across y=1448",
+      "last visible top at the same boundary",
+      "arms recover to W01"
+    ]
+  },
+  "unverified": [
+    "WP07 local browser art capture and lifecycle",
+    "final clean-commit four-group gate",
+    "continuous putting-down playback",
+    "true system reduced-motion switch",
+    "physical 2x display",
+    "iPhone",
+    "production outfit binding"
+  ],
+  "merge": {
+    "status": "not_merged",
+    "reason": "Local art acceptance and complete final gate are pending."
+  }
+}
