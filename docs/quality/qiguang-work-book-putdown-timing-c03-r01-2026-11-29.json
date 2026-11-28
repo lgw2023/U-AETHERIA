@@ -8,7 +8,13 @@
     "url": "https://github.com/lgw2023/U-AETHERIA/issues/144",
     "completion_claimed": false
   },
-  "pr": null,
+  "pr": {
+    "number": 145,
+    "url": "https://github.com/lgw2023/U-AETHERIA/pull/145",
+    "state": "open",
+    "draft": true,
+    "merged": false
+  },
   "baseline": {
     "accepted_stage": "qiguang-work-book-exit-c03-r01",
     "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
@@ -177,9 +183,9 @@
   },
   "implementation": {
     "status": "implemented_linux_logic_passed_browser_execution_blocked",
-    "head": null,
-    "tree": null,
-    "head_role": "Published implementation commit to be registered through the linked Draft PR; not a final Mac-tested commit.",
+    "head": "48773af94ed68f96529494bee3587e66f32fc734",
+    "tree": "fb7e1ee458d0529c4557d826055b5a63755d478a",
+    "head_role": "First DCO implementation publication; subsequent PR identity report update is documentation-only. Final Mac tested head must be the final current PR head and is recorded separately.",
     "preview_version": "pose-0.8",
     "linux_synthetic_snapshot": {
       "commit": "2fd5692ac02e9b81d02716e14c1e588a4ae7f800",

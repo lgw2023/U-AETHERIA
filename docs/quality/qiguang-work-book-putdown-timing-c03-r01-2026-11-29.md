@@ -1,6 +1,6 @@
 # 工作装闭书放下与下沿离场时序 C03 R01：准备记录
 
-日期：2026-11-29 · [Issue #144](https://github.com/lgw2023/U-AETHERIA/issues/144)
+日期：2026-11-29 · [Issue #144](https://github.com/lgw2023/U-AETHERIA/issues/144) · [Draft PR #145](https://github.com/lgw2023/U-AETHERIA/pull/145)
 
 **阶段状态：独立播放组已实现，Linux 逻辑与来源检查通过，Chromium 启动前受环境阻断。** 本机 11 原件正常时钟、控制专项和最终 Mac 四组尚未运行；本记录不声明本轮原件时序验收通过。
 
@@ -16,7 +16,7 @@
 
 | 项目 | 本轮实测或状态 |
 |---|---|
-| 实现发布 head / tree | 待 Draft PR 登记；最终 Mac 受测 head 另记 |
+| 首次 DCO 实现发布 head / tree | `48773af94ed68f96529494bee3587e66f32fc734` / `fb7e1ee458d0529c4557d826055b5a63755d478a`；本次 PR 编号回写只改报告，最终 Mac 受测 head 另记 |
 | Linux 合成回归快照 | `2fd5692ac02e9b81d02716e14c1e588a4ae7f800` / tree `a1c932d24df08f0b3ebac23cdad5edf5cc996a94` |
 | 环境 | Linux x86_64；Node v24.22.3、Python 3.12.14、Playwright 1.62.1 |
 | Node 逻辑 | **56/56**，退出 0；原入口 6、分镜 23、工作室 27，含新增 6 项 |
