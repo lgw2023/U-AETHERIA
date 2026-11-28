@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 import shutil
 import signal
+import sqlite3
+from hashlib import sha256
+from contextlib import closing
 import subprocess
 from types import SimpleNamespace
 from uuid import uuid4
@@ -187,13 +190,69 @@ def external_generation(app, output):
         return dict(external_host=proc.pid,operation=op,turn=completed["turn_id"],requests=1)
 
 
+def imported(app, output, seed):
+    root,core=output/"app",output/"core"
+    root.mkdir()
+    core.mkdir()
+    def snapshot(db):
+        tables=("characters","character_profiles","conversations","conversation_history","conversation_turns",
+                "conversation_receipts","service_operations","live_admissions")
+        result={}
+        for table in tables:
+            rows=list(db.execute(f"select * from {table} order by rowid"))
+            result[table]=dict(count=len(rows),sha256=sha256(repr(rows).encode()).hexdigest())
+        return result
+    with closing(sqlite3.connect(seed.resolve().as_uri()+"?mode=ro",uri=True)) as old:
+        assert not old.execute("select count(*) from queue").fetchone()[0]
+        before=snapshot(old)
+        assert before["conversations"]["count"] and before["conversation_history"]["count"]
+        with closing(sqlite3.connect(core/"core.sqlite")) as new:
+            old.backup(new)
+    with opened(app,root) as c:
+        pet=run_pet(c,core,"owned")
+        c.send("chat")
+        state=inspect(pet,lambda r:r["visible"] and not r["busy"] and r["character"])
+        assert not state["scope"] and ipc(core,"status")["runtime"]=="unconfigured"
+    with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+        assert snapshot(db)==before
+    return dict(seed=str(seed),verified_tables=before,selected=state["character"])
+
+
+def crash_budget(app,output):
+    root,core=output/"app",output/"core"
+    root.mkdir()
+    with opened(app,root) as c:
+        pet=run_pet(c,core,"owned")
+        status=ipc(core,"status")
+        renderer=pet.process.pid
+        stopped=[]
+        for attempt in range(3):
+            cursor=pet.runtime.sequence
+            stopped.append(renderer)
+            os.kill(renderer,signal.SIGKILL)
+            if attempt < 2:
+                rows=until(lambda:pet.runtime.recent(cursor),lambda events:any(e["kind"]=="pet_ready" for e in events))
+                renderer=next(e["pid"] for e in rows if e["kind"]=="pet_ready")
+                assert renderer not in stopped and ipc(core,"status")["host_pid"]==status["host_pid"]
+        row=until(c.state,lambda r:r["ready"] and not r["chat"])
+        wait_gone(*stopped,status["host_pid"],status["core_pid"])
+        return dict(retired=stopped,status=row["status"],host=status["host_pid"])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--app",required=True,type=Path)
     p.add_argument("--output",required=True,type=Path)
-    p.add_argument("--mode",choices=["repair","lifecycle","external"],required=True)
+    p.add_argument("--mode",choices=["repair","lifecycle","external","imported","budget"],required=True)
+    p.add_argument("--seed",type=Path,help="clean A15 synthetic core.sqlite for imported mode")
     opts=p.parse_args()
     os.umask(0o077)
     opts.output.mkdir()
-    result={"repair":repair_cases, "lifecycle":lifecycle, "external":external_generation}[opts.mode](opts.app,opts.output)
+    if opts.mode=="imported":
+        if not opts.seed:
+            p.error("imported needs --seed pointing to an isolated A15 fixture")
+        result=imported(opts.app,opts.output,opts.seed)
+    else:
+        result={"repair":repair_cases, "lifecycle":lifecycle, "external":external_generation,
+                "budget":crash_budget}[opts.mode](opts.app,opts.output)
     (opts.output/"summary.json").write_text(json.dumps(result,indent=2,ensure_ascii=False))

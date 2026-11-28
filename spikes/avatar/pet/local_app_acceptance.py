@@ -131,9 +131,11 @@ def opened(app, root, env_key=None):
 
 
 def run_pet(c, core, mode):
+    trace = Trace(c)
+    if trace.path.exists():
+        trace.offset = trace.path.stat().st_size
     c.send("launch", mode=mode, core=str(core))
     until(c.state, lambda r: r["chat"])
-    trace = Trace(c)
     row = until(trace.recent, lambda rows: any(r["kind"] == "pet_ready" for r in rows))
     return Probe(trace, Observed(row[-1]["pid"]))
 
