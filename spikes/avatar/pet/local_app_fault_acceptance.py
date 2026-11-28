@@ -7,10 +7,17 @@ from pathlib import Path
 import shutil
 import signal
 import subprocess
+from types import SimpleNamespace
+from uuid import uuid4
 
 from local_app_acceptance import opened, run_pet, until
 from m0.tests.integration import gone
-from quick_chat_acceptance import ipc
+from quick_chat_acceptance import inspect, ipc, send_from_field
+from character_lifecycle_acceptance import create_source
+from m0.tests.provider import provider
+from persona_review_acceptance import new_conversation
+from service_recovery_acceptance import host
+from service_settings_acceptance import apply, settings
 
 
 def wait_gone(*pids):
@@ -129,13 +136,53 @@ def lifecycle(app, output):
     return results
 
 
+def external_generation(app, output):
+    root, core = output/"app", output/"core"
+    root.mkdir()
+    with opened(app,root) as c:
+        run_pet(c,core,"owned")
+    saved = json.loads((root/"profile.json").read_bytes())
+    assert saved["mode"]=="owned"
+    deps = json.loads((app/"Contents/Resources/build.json").read_bytes())["dependencies"]
+    args = SimpleNamespace(core_state=core, node=deps["node"]["path"], dsh=deps["dsh"]["path"])
+    # Keep separate trace sequences for the two bootstraps.
+    (root/"trace.jsonl").rename(output/"first.jsonl")
+    with provider() as endpoint, host(args,Path(__file__).resolve().parents[3],"live",endpoint) as proc:
+        with opened(app,root) as c:
+            launch(c,core)
+            statuses(c,"已有 Host")
+            assert ipc(core,"status")["host_pid"]==proc.pid
+            pet=run_pet(c,core,"attach")
+            c.send("chat")
+            inspect(pet,lambda r:r["visible"] and not r["busy"])
+            card=create_source(pet,core)
+            settings(pet,"open")
+            apply(pet,endpoint)
+            settings(pet,"close")
+            scope=new_conversation(pet)
+            assert card["character_id"]==scope["character_id"]
+            gate=endpoint.hold("退出本机应用后继续回复")
+            send_from_field(pet,"退出本机应用后继续回复")
+            row=inspect(pet,lambda r:r["operation"] and r["cancel_enabled"] and "回复　" in r["history"])
+            op=row["operation"]
+        try:
+            assert ipc(core,"status")["host_pid"]==proc.pid
+            pending=ipc(core,"get",**scope,operation=op)
+            assert pending["turn_state"]=="running"
+        finally:
+            gate.set()
+        completed=until(lambda:ipc(core,"get",**scope,operation=op),lambda r:r["turn_state"]=="completed")
+        assert completed["turn_id"]==pending["turn_id"] and len(endpoint.requests)==1
+        return dict(external_host=proc.pid,operation=op,turn=completed["turn_id"],requests=1)
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--app",required=True,type=Path)
     p.add_argument("--output",required=True,type=Path)
-    p.add_argument("--mode",choices=["repair","lifecycle"],required=True)
+    p.add_argument("--mode",choices=["repair","lifecycle","external"],required=True)
     opts=p.parse_args()
     os.umask(0o077)
     opts.output.mkdir()
-    result=(repair_cases if opts.mode=="repair" else lifecycle)(opts.app, opts.output)
+    result={"repair":repair_cases, "lifecycle":lifecycle, "external":external_generation}[opts.mode](opts.app,opts.output)
     (opts.output/"summary.json").write_text(json.dumps(result,indent=2,ensure_ascii=False))
