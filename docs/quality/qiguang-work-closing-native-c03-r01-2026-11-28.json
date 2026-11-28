@@ -1,0 +1,247 @@
+{
+  "schema": "qiguang-work-closing-native-development/v1",
+  "date": "2026-11-28",
+  "issue": 128,
+  "status": "draft_pending_macos_original_and_final_gates",
+  "baseline": {
+    "main": "c09babbcf15b53dd8e4c86fb9d08572942846d29",
+    "tree": "df816087e674c41940f606c6458e47d9f7dc696b",
+    "accepted_pr": 127,
+    "completed_issue": 126
+  },
+  "previous_acceptance": {
+    "tested_head": "8b48b842cfe940814451d90b2bf9d7fda8d8390d",
+    "static_png_ui_pairs": 16,
+    "normal_clock_runs": 8,
+    "completion_json": 8,
+    "seam_observations": 12,
+    "control_scenarios": 22,
+    "zero_difference_stop_returns": 6,
+    "all_four_exit_codes": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "same_tested_and_merge_tree": true,
+    "summary_sha256": "9caab70fa09ad24a7c494f9b22c5979b1691b817300a0c66b92b366ca611425c"
+  },
+  "reused_package": {
+    "file": "qiguang-work-book-closing-timing-c03-r01-2026-11-28.zip",
+    "bytes": 19384664,
+    "sha256": "08617f76af8b4ea0531e5f3b5887177121e854778a92d1d54a2d9a304a65ebbd",
+    "new_art": false,
+    "repacked": false
+  },
+  "sample": {
+    "schema": "qiguang-work-closing-sample/v1",
+    "asset_routes": 4,
+    "unique_png": 4,
+    "source_commit": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+    "source_size_px": [
+      1086,
+      1448
+    ],
+    "sequence": {
+      "id": "work-close",
+      "segments": [
+        {
+          "duration_ms": 240,
+          "phase": "enter",
+          "pose": "WP01",
+          "route": "work/WP01"
+        },
+        {
+          "duration_ms": 240,
+          "phase": "close",
+          "pose": "WP04",
+          "route": "work/WP04"
+        },
+        {
+          "duration_ms": 180,
+          "phase": "turn-grip",
+          "pose": "WP05",
+          "route": "work/WP05"
+        },
+        {
+          "duration_ms": 540,
+          "phase": "closed",
+          "pose": "WP03",
+          "route": "work/WP03"
+        }
+      ],
+      "total_ms": 1200
+    },
+    "control_policy": {
+      "complete": "work/WP03",
+      "entry": "work/WP01",
+      "hidden": "cancel-and-keep-current",
+      "pause_resume": false,
+      "reduced": "work/WP03",
+      "stop": "work/WP01"
+    },
+    "sources": [
+      {
+        "route": "work/WP01",
+        "bytes": 1049694,
+        "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7"
+      },
+      {
+        "route": "work/WP03",
+        "bytes": 1022614,
+        "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c"
+      },
+      {
+        "route": "work/WP04",
+        "bytes": 1043555,
+        "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b"
+      },
+      {
+        "route": "work/WP05",
+        "bytes": 1043365,
+        "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be"
+      }
+    ]
+  },
+  "portable_checks": {
+    "schema": "work-native-component-checks/v1",
+    "status": "passed",
+    "component_head": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+    "component_scope": "Partial source checkout with byte-verified baseline; not the final full repository head or all-four gate",
+    "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+    "python": "3.12.14",
+    "node": "v24.22.3",
+    "started_at": "2026-11-28T05:15:44.141844+00:00",
+    "portable_tests": {
+      "exit_code": 0,
+      "tests": 66,
+      "elapsed_s": 8.454,
+      "log_sha256": "49f55ea9a71c6794f74e089ad92d0978e42c5bcc0d9e6ea6a2c33df2a4f6cf37",
+      "new_preparer": 18,
+      "new_driver": 15,
+      "existing_w06": 33
+    },
+    "packages": {
+      "original": {
+        "prepare_exit_code": 0,
+        "verify_exit_code": 0,
+        "prepare_log_sha256": "efef52d727df22797e8c14497b729a60b1438b8422a2083098ee985c4666a1da",
+        "verify_log_sha256": "efef52d727df22797e8c14497b729a60b1438b8422a2083098ee985c4666a1da",
+        "manifest_sha256": "c412a3c147e7e0906c4ce5bfcdf24333ec349965d9aaa9d4773eeb2e215e5dd9",
+        "source_commit": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+        "routes": 4,
+        "unique_png": 4,
+        "segments": 4,
+        "total_ms": 1200,
+        "byte_identical_originals": 4
+      },
+      "synthetic": {
+        "prepare_exit_code": 0,
+        "verify_exit_code": 0,
+        "prepare_log_sha256": "58ca5604ccb808c2c2fdd322e516c08d158143d18fb0a8d0fe4c001c54f87f83",
+        "verify_log_sha256": "58ca5604ccb808c2c2fdd322e516c08d158143d18fb0a8d0fe4c001c54f87f83",
+        "manifest_sha256": "d6e1bdc0272a44966f9aef081a2c5e1b165a19ca31cfd93ccf5a1a9c5882f0ac",
+        "source_commit": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+        "routes": 4,
+        "unique_png": 4,
+        "segments": 4,
+        "total_ms": 1200
+      }
+    },
+    "static_checks": {
+      "python_ast": 4,
+      "shell_syntax": 2,
+      "public_guard_exit_code": 0,
+      "public_guard_scope": "All tracked files in this partial component checkout"
+    },
+    "build_probe": {
+      "exit_code": 2,
+      "status": "not_run_requires_macos",
+      "log_sha256": "f8797be1d5497558e6db6ced205c49bcb7e28b27fb6b8df38b0d0cff6b76aa87"
+    },
+    "native_driver_probe": {
+      "exit_code": 1,
+      "status": "not_run",
+      "actual_playback_runs": 0,
+      "clean_component_commit": true,
+      "log_sha256": "8bbc4370c929165bf67d6d47633c7373c9bba00f20ad98eb044f9dd8b4da8a6c",
+      "summary_sha256": "ce364b47b0ed84a6f7c6c20b49cc65c8a29227d78a2ee1341f1265fb800adaf0"
+    },
+    "clean_component_commit": true,
+    "finished_at": "2026-11-28T05:15:53.943000+00:00"
+  },
+  "native_png_validator": {
+    "status": "passed",
+    "fixture_cases": 21,
+    "original_streams": 4,
+    "scope": "Exact extracted C++ PNG validator compiled and tested on Linux; no AppKit execution",
+    "source_sha256": "ddd6d3d4d971c0e18dd2828f7d4ab4c409e371a2401ff7ba568d86baabf0d7a5",
+    "receipt_sha256": "2ab940b777b370614bd30a37352956615405706e44fd81934e903af8b0a53c18"
+  },
+  "build_provenance_checks": {
+    "status": "passed",
+    "cases": 5,
+    "scope": "Only the actual Python provenance blocks extracted from the shell script; no native compiler, AppKit API, or playback executed",
+    "dirty_builds_are_labelled_and_rejected_by_acceptance_driver": true,
+    "receipt_sha256": "1706111852c67d6e0ae5fc0a4fc4a63c63c18249a73979d3fb4f1f320fbae0ae"
+  },
+  "tested_source_sha256": {
+    "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400",
+    "spikes/avatar/pet/qiguang_work_sample.py": "87aad6f785f161669ea06e85a3620b68a30212bbf729d27b13f77e6bb71ea6dc",
+    "spikes/avatar/pet/QiguangWorkClosingSample.mm": "3ce6dd91c99a886bdf6107055264a9708bb65ed8395538109bc32d56bc0f1a74",
+    "spikes/avatar/pet/build_qiguang_work_sample.sh": "3076e9fa1f4913c940079155359030dd1ef2c901f9c85bbfed646ce7ef3e9227",
+    "spikes/avatar/tests/run_qiguang_work_native.py": "62d1c9c4ce39c7ebca9876e4185905a8aae9f647b6b4d054c3bc8f0a9b2d5ae2",
+    "spikes/avatar/tests/test_qiguang_work_sample.py": "c577ac78e0903de975ca998c636e1999624fd372a32f6b2e7512b43c8f63d02b",
+    "spikes/avatar/tests/test_qiguang_work_native_driver.py": "f40248bea964933768d624bb419d995b23d996cf6621a10335c02ecbeae80979",
+    "scripts/checks/native-workshop.sh": "d1592708e2770ec8e087047a0b55277c1317efe9c243e8bd79ed2953358e1cdf"
+  },
+  "unchanged_shared_source_sha256": {
+    "spikes/avatar/pet/WorkshopPlayer.mm": "21a64c64285e4871a0648e354e21e566e93ca37ae62a937655955845a5f1fafd",
+    "spikes/avatar/pet/WorkshopPlayer.h": "cfaa35f9579e437451ac74472df87c789a412c10ba2f133b7541bbd5c63ade4b",
+    "spikes/avatar/pet/PortraitView.mm": "637dc17340acd67ee4098956e305bc7979e35c9e32964f3a71a64282ecea5793",
+    "spikes/avatar/pet/PortraitView.h": "3e3de0b7fceec9d6cf427243fdc7b7de22d6c55d634e1ca310fd6a49409ad987",
+    "spikes/avatar/pet/QiguangNativeSample.mm": "15a617ea0a36180b4ca8f186704529f813d21cc6beae46658209ac2542217b1b",
+    "spikes/avatar/pet/qiguang_sample.py": "d5dbdf78b8d574adc2a5a17dccad55ea1af5e0cda61fdf59ffe5835f63b98068",
+    "spikes/avatar/tests/run_qiguang_native.py": "c8582ed8a73a17d40fcd8c00c8d62c06d12cc32c2ea0e9d95bbc89a5bbaab534",
+    "spikes/avatar/art-preview/pose-preview-core.js": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+  },
+  "native_acceptance": {
+    "status": "not_run",
+    "reason": "The execution environment is Linux without AppKit",
+    "actual_original_playback_runs": 0,
+    "static_png": 0,
+    "snapshot_json": 0,
+    "target_static_png": 16,
+    "target_snapshot_json": 4,
+    "target_normal_runs": 2,
+    "normal_and_fault_runs_counted_separately": true,
+    "per_hold_tolerance_ms": {
+      "early": 15,
+      "late": 100
+    },
+    "cumulative_and_total_tolerance_ms": {
+      "early": 30,
+      "late": 150
+    },
+    "human_original_review": "pending",
+    "physical_2x": "not_run",
+    "iphone": "not_run"
+  },
+  "final_full_checkout_gates": {
+    "status": "not_run",
+    "tested_head": null,
+    "contracts": null,
+    "synthetic": null,
+    "art-preview": null,
+    "native-workshop": null,
+    "clean_commit": null,
+    "merge_allowed": false
+  },
+  "delivery_policy": {
+    "github_actions": "remain_disabled",
+    "new_1800_second_residency": false,
+    "pause_resume_supported": false,
+    "production_binding_changed": false,
+    "originals_and_machine_evidence": "outside_repository"
+  }
+}

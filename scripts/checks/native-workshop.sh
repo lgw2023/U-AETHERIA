@@ -57,3 +57,7 @@ PY
 # ART-W06: a separate sample, using the same actual player/view and explicit
 # synthetic PNGs. Original art and native visual review remain a separate run.
 python3 -B spikes/avatar/tests/run_qiguang_native.py --synthetic --output "$CHECK_OUTPUT/qiguang-native-sample"
+
+# ART-W06 work outfit: the four-source closing profile has an independent
+# manifest/entry and retains the same shared WorkshopPlayer and PortraitView.
+python3 -B spikes/avatar/tests/run_qiguang_work_native.py --synthetic --output "$CHECK_OUTPUT/qiguang-work-native-sample"

@@ -40,6 +40,46 @@ python3 -B spikes/avatar/tests/run_qiguang_native.py \
 
 直接自动化时，二进制加`--automation`，stdin按行传JSON，带`request_id`和`op`。命令包括`select`（`form`+`expression`或`pose`）、`play`、`stop`、`reduce`/`hide`（`value`）、`snapshot`（`label`）、`state`、`reload`（绝对`sample`路径）及`quit`。stdout与`session.ndjson`输出真实回执/追踪，`message_seq`和`player_generation`用于完整性核对；EOF也清理并退出。此入口未提供暂停/续播，隐藏恢复保持静止。
 
+## ART-W06 工作装合书原生样本 R01
+
+[Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 提供独立四 route 样本，复用已验收的 WP01/WP04/WP05/WP03 原件和网页 `work-close` 时序，使用现有 `WorkshopPlayer` / `PortraitView`。原生原画专项与最终 macOS 干净提交四组当前待验。规格见[原生 brief](../../../docs/art-direction/qiguang-work-closing-native-production-brief.md)，完整复现见[本机任务](../../../docs/art-direction/prompts/qiguang-work-closing-native-local-codex-2026-11-28.md)，实际结果见[阶段 MD](../../../docs/quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) / [JSON](../../../docs/quality/qiguang-work-closing-native-c03-r01-2026-11-28.json)。
+
+输入直接使用上一轮 `qiguang-work-book-closing-timing-c03-r01-2026-11-28.zip`，19,384,664 bytes，SHA-256 `08617f76af8b4ea0531e5f3b5887177121e854778a92d1d54a2d9a304a65ebbd`。不重新绘图或修改原 ZIP。`WORK_NATIVE_RAW` 指向解压后的 `raw/` 绝对路径，`WORK_NATIVE_OUT` 为已存在、可写的仓库外绝对父目录；以下子目录均使用新路径。
+
+```sh
+python3 -B spikes/avatar/pet/qiguang_work_sample.py prepare \
+  --asset-root "$WORK_NATIVE_RAW" --output "$WORK_NATIVE_OUT/original-bundle"
+python3 -B spikes/avatar/pet/qiguang_work_sample.py verify \
+  "$WORK_NATIVE_OUT/original-bundle/sample.json"
+sh spikes/avatar/pet/build_qiguang_work_sample.sh "$WORK_NATIVE_OUT/build"
+"$WORK_NATIVE_OUT/build/qiguang-work-sample" \
+  "$WORK_NATIVE_OUT/original-bundle/sample.json" "$WORK_NATIVE_OUT/manual"
+```
+
+准备器只检查显式素材目录内登记的四个 basename，可重复传 `--asset-root`，不递归扫描。核对来源、字节数、摘要和 1086×1448 RGBA8 后逐字节复制为四个独立图源；生成私有 `qiguang-work-closing-sample/v1` 的 `sample.json` 与 `images/`，记录实际 Git HEAD、来源索引和共享时序摘要。输出须与输入互不包含，失败清理本次新输出。该入口与上面的 C03 43 路/42 PNG 样本分开，W07 固定输入和默认 DeepSeek 入口保持。
+
+四 route 为 `work/WP01`、`work/WP04`、`work/WP05`、`work/WP03`，时序从网页 core 直接导出 240/240/180/540 ms，总计 1200 ms。正常加载、Stop 和普通成功 reload 显示 WP01；自然完成或活动减少动态显示 WP03。减少动态已开时新包/成功 reload 以 WP03 静态进入，手选四个静态图仍可用，Stop 固定 WP01。隐藏取消并保留当前图，恢复可见不续播，明确 Play 才开始新一轮。本切片不提供暂停/恢复。
+
+自动专项使用真实窗口与共用播放器的赋图事件，先合成、再原件：
+
+```sh
+python3 -B spikes/avatar/tests/run_qiguang_work_native.py \
+  --synthetic --output "$WORK_NATIVE_OUT/synthetic"
+python3 -B spikes/avatar/tests/run_qiguang_work_native.py \
+  --sample "$WORK_NATIVE_OUT/original-bundle/sample.json" \
+  --output "$WORK_NATIVE_OUT/original"
+```
+
+驱动默认在本次输出目录编译，也可显式传 `--binary`。两条路径均强制样本 `source_commit`、二进制内置 `build_source_commit` 与当前干净 Git HEAD 相同，且 `build_source_dirty=false`；不同提交、dirty 构建或当前工作树不干净会自动拒绝，结束时继续核对提交与工作树未变。单独准备夹具可用 `qiguang_work_sample.py prepare --synthetic --output "$WORK_NATIVE_OUT/synthetic-bundle"`，它与原件输入互斥。二进制的 `--fixture-system-reduce-motion on|off` 只接受合成样本，真实系统值和有效测试值同时记录，不写系统偏好；原件模式尊重真实系统设置。
+
+静态基线为四次 snapshot，每次浅/深底 × 离屏 1×/2× 四图，共 **16 PNG / 4 份配对 JSON**。文件为 `label-{1|2}x-{light|dark}.png` 与 `label.json`；同次 JSON 绑定四图和实际 state。窗口视图为 186×248 逻辑点，PNG 为 186×248 / 372×496 px，实际 window/backing 单独记录。2× 离屏不算物理 2× 屏幕。至少两轮完整原件实播的 native trace、实际每段持时和人工目视分别留证；snapshot 拒绝运行中的舞台，控制额外截图另计。
+
+原生调度的工程容差为每段持时 **−15 / +100 ms**，累计切换边界及总时长 **−30 / +150 ms**。共享配置仍为 240/240/180/540 ms；summary 逐段记录实际持时、边界与总时长，视觉节拍按真实原件播放另行审阅。
+
+直接自动化给二进制加 `--automation`，stdin 逐行 JSON 带唯一 `request_id` 与 `op`。支持 `select`+`pose`、`play`、`stop`、`reduce`/`hide`+布尔 `value`、`snapshot`+`label`、`state`、`reload`+绝对 `sample` 路径、`quit` 与 `close-window`。`pause`/`resume` 返回不支持。stdout 和 `session.ndjson` 保留实际 ACK、state、真实播放器 trace；自然完成的 `image_key=portrait` 在本样本映射到 `work/WP03`，以 route 和源图摘要核对终态。
+
+坏包 reload 在候选完整核验失败后保留旧包、generation 与原播放，静态场景保留原图。成功 reload 换代并取消旧序列，不自动播放。`quit`、EOF、关窗分别输出清理状态；`close-window` 调用真实 `NSWindow` 关窗路径，证据标记为程序触发的原生关窗。自动化结果保留失败尝试，原件逐图和实际窗口观看须另外记录。本轮不新增 1800 秒常驻，生产工作装绑定、物理 2× 与 iPhone 继续各自专项。
+
 ## DeepSeek 默认形象的 GIF 演示关键帧
 
 项目 Release 草稿中的 `deepseek-pet-window.gif`（186 × 248，31 帧，8.84 秒，无限循环）是现有蓝色大肥鱼/鲸鱼娘桌宠的实窗演示，不是另一套临时概念图。用户提供的关键帧截图标出了：0.00 秒待机、1.37 秒吃饭、2.09 秒吃饭动作延续、5.99 秒半身表情、7.99 秒回到待机。逐帧审计记录：第 0、26–27、30 帧为待机；第 1–25 帧为钢盆吃饭；第 28–29 帧为半身近景表情。详细帧时长、hash 与来源链见[素材审计](../../../docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json)。
