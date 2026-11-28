@@ -29,18 +29,22 @@
 
       <div class="workspace">
         <aside class="library-panel panel" aria-labelledby="library-title">
-          <div class="panel-heading"><div><p class="section-kicker">01 / WARDROBE</p><h2 id="library-title">外观资料</h2></div><span class="count-pill">1 款</span></div>
+          <div class="panel-heading"><div><p class="section-kicker">01 / WARDROBE</p><h2 id="library-title">外观资料</h2></div><span class="count-pill">2 款</span></div>
           <div class="outfit-list">
             <button id="outfit-c03" class="outfit-card selected" type="button" aria-pressed="true">
               <span class="outfit-art"><img id="outfit-thumbnail" alt="C03 基础装缩略图" hidden><span id="outfit-placeholder" class="outfit-placeholder"><span aria-hidden="true">✧</span><span>导入后查看</span></span></span>
               <span class="outfit-name">C03 基础装 <span class="selected-mark" aria-hidden="true">✓</span></span>
               <span class="outfit-description">短发 · 月白披肩 · 星金饰件</span><span id="outfit-status" class="outfit-status">本机素材待导入</span>
             </button>
-            <div class="unavailable-card" aria-disabled="true"><span class="unavailable-mark" aria-hidden="true">—</span><div><strong>工作装</strong><span>尚未提供</span></div></div>
+            <button id="outfit-work-closing" class="outfit-card" type="button" aria-pressed="false">
+              <span class="outfit-art"><img id="work-outfit-thumbnail" alt="C03 工作装开书入口" hidden><span id="work-outfit-placeholder" class="outfit-placeholder"><span aria-hidden="true">✧</span><span>导入四姿势样本</span></span></span>
+              <span class="outfit-name">C03 工作装 <span class="selected-mark" aria-hidden="true">✓</span></span>
+              <span class="outfit-description">短袖 · 腕饰 · 四姿势合书</span><span id="work-outfit-status" class="outfit-status">本机素材待导入</span>
+            </button>
             <div class="unavailable-card" aria-disabled="true"><span class="unavailable-mark" aria-hidden="true">—</span><div><strong>休闲装</strong><span>尚未提供</span></div></div>
           </div>
-          <div class="import-box"><h3>载入本机素材</h3><button id="import-directory-trigger" class="button button-secondary" type="button">导入完整样本目录</button><div class="import-links"><button id="import-single-trigger" class="text-button" type="button">C03 单图</button><span aria-hidden="true">/</span><button id="import-files-trigger" class="text-button" type="button">选择样本文件</button></div><p>完整样本含 sample.json 与 images 文件夹。单图仅提供平静全身预览。</p>
-            <input id="studio-directory" type="file" webkitdirectory multiple hidden aria-label="选择 ART-W06 样本目录">
+          <div class="import-box"><h3 id="import-target-label">载入基础装素材</h3><button id="import-directory-trigger" class="button button-secondary" type="button">导入完整样本目录</button><div class="import-links"><button id="import-single-trigger" class="text-button" type="button">C03 单图</button><span aria-hidden="true">/</span><button id="import-files-trigger" class="text-button" type="button">选择样本文件</button></div><p id="import-help">完整样本含 sample.json 与 images 文件夹。C03 单图仅提供平静全身预览。</p>
+            <input id="studio-directory" type="file" webkitdirectory multiple hidden aria-label="选择基础装或工作装样本目录">
             <input id="studio-import" type="file" accept=".json,.png,application/json,image/png" multiple hidden aria-label="选择 sample.json 与样本 PNG 文件">
             <input id="studio-single" type="file" accept=".png,image/png" hidden aria-label="选择已验收 C03 中性原图">
           </div>
@@ -53,8 +57,9 @@
           <div class="stage-surround" id="stage-surround" data-theme="light"><div class="stage-scroll" tabindex="0" aria-label="角色预览；窄屏放大时可横向滚动"><div class="stage-mount"><div id="studio-stage" class="studio-stage" data-theme="light" data-status="empty"><img id="stage-image" alt="" hidden><div id="stage-empty" class="stage-empty"><span class="empty-emblem" aria-hidden="true">✦</span><strong>让栖光来到这里</strong><span>导入已验收的本机素材<br>开始预览基础装</span><button id="empty-import" class="button button-primary" type="button">导入 C03 原图</button></div></div></div></div><div class="stage-baseline"><span id="stage-size">186 × 248 CSS px</span><span>完整画布 · 等比显示</span></div></div>
           <div class="preview-caption"><div><strong id="preview-artwork-title">C03 · 基础装</strong><span id="preview-route-label">等待导入</span></div><span id="playback-status" class="playback-status">静态预览</span></div>
           <div class="preview-controls">
-            <div class="appearance-fields"><label for="form-select">形态<select id="form-select" disabled><option value="full">全身</option><option value="half">半身</option></select></label><label for="expression-select">表情<select id="expression-select" disabled><option value="E01">E01 · 自然微笑</option><option value="E02" selected>E02 · 平静</option><option value="E03">E03 · 惊讶</option><option value="E04">E04 · 害羞</option><option value="E05">E05 · 鼓腮</option><option value="E06">E06 · 闭眼轻笑</option><option value="E07">E07 · 认真</option><option value="E08">E08 · 委屈</option></select></label></div>
-            <div class="motion-row"><div><strong>完整取放书</strong><span id="motion-capability">完整样本载入后可播放</span></div><div class="motion-buttons"><button id="play-cycle" class="button button-secondary" type="button" disabled><span aria-hidden="true">▷</span> 播放一次</button><button id="stop-playback" class="button button-quiet" type="button" disabled>停止</button></div></div>
+            <div id="expression-fields" class="appearance-fields"><label for="form-select">形态<select id="form-select" disabled><option value="full">全身</option><option value="half">半身</option></select></label><label for="expression-select">表情<select id="expression-select" disabled><option value="E01">E01 · 自然微笑</option><option value="E02" selected>E02 · 平静</option><option value="E03">E03 · 惊讶</option><option value="E04">E04 · 害羞</option><option value="E05">E05 · 鼓腮</option><option value="E06">E06 · 闭眼轻笑</option><option value="E07">E07 · 认真</option><option value="E08">E08 · 委屈</option></select></label></div>
+            <div id="work-pose-fields" class="appearance-fields work-pose-fields" hidden><label for="work-pose-select">全身姿势<select id="work-pose-select" disabled><option value="WP01">WP01 · 开书持书</option><option value="WP04">WP04 · 窄 V 合拢</option><option value="WP05">WP05 · 转书握脊</option><option value="WP03">WP03 · 腰前闭书</option></select></label><p>四张完整原图。此套未提供半身和八表情。</p></div>
+            <div class="motion-row"><div><strong id="motion-title">完整取放书</strong><span id="motion-capability">完整样本载入后可播放</span></div><div class="motion-buttons"><button id="play-cycle" class="button button-secondary" type="button" disabled><span aria-hidden="true">▷</span> 播放一次</button><button id="stop-playback" class="button button-quiet" type="button" disabled>停止</button></div></div>
             <div id="motion-progress" class="motion-progress" hidden><progress id="cycle-progress" max="8360" value="0" aria-label="完整取放书播放进度"></progress><output id="cycle-elapsed"></output></div>
             <div class="motion-options"><label class="checkbox"><input id="reduce-motion" type="checkbox">减少动态</label><span id="motion-preference">单次播放，结束回平静待机</span></div>
           </div>
@@ -66,13 +71,13 @@
 
           <section class="apply-card panel" aria-labelledby="apply-title"><p class="section-kicker">MAKE IT YOURS</p><h2 id="apply-title">确认这次选择</h2><p id="apply-description">先导入基础装，看看小尺寸下的样子。</p><div class="apply-steps" aria-label="应用演示流程"><div id="step-preview"><span>1</span>预览</div><i aria-hidden="true"></i><div id="step-first-frame"><span>2</span>首帧</div><i aria-hidden="true"></i><div id="step-confirm"><span>3</span>确认</div></div><button id="demo-apply" class="button button-primary apply-button" type="button" disabled>演示应用 <span aria-hidden="true">→</span></button><button id="cancel-apply" class="text-button cancel-button" type="button" disabled>取消本次演示</button><div id="application-status" class="application-status" role="status" aria-live="polite">尚未开始应用演示</div><p class="demo-note">这是界面流程演示，不会提交 Core 绑定。</p></section>
 
-          <section class="capability-card"><h3>这套外观提供什么</h3><ul><li><span>中性首帧</span><strong id="cap-neutral">待载入</strong></li><li><span>全身 / 半身表情</span><strong id="cap-expressions">待载入</strong></li><li><span>完整取放书</span><strong id="cap-cycle">待载入</strong></li><li><span>Live2D 模型</span><strong class="muted">未提供</strong></li></ul></section>
+          <section class="capability-card"><h3>这套外观提供什么</h3><ul><li><span>演示应用首帧</span><strong id="cap-neutral">待载入</strong></li><li><span id="cap-expressions-label">全身 / 半身表情</span><strong id="cap-expressions">待载入</strong></li><li><span id="cap-cycle-label">完整取放书</span><strong id="cap-cycle">待载入</strong></li><li><span>Live2D 模型</span><strong class="muted">未提供</strong></li></ul></section>
         </aside>
       </div>
 
       <details id="review-panel" class="review-panel"><summary><span><span aria-hidden="true">⌘</span> 状态演示与审阅</span><small>模拟回执 · 失败保留 · 输入摘要</small></summary><div class="review-content"><div class="fixture-controls"><label class="field-label" for="fixture-select">应用场景<select id="fixture-select"><option value="success">正常完成</option><option value="first-frame-failure">首帧失败</option><option value="confirmation-failure">确认失败</option><option value="restricted">许可受限</option><option value="unsupported">能力不支持</option><option value="missing">缺少资源</option></select></label><label class="checkbox"><input id="manual-receipts" type="checkbox">手动推进演示回执</label><div class="receipt-buttons"><button id="receipt-first-frame" class="button button-secondary" type="button" disabled>送达首帧回执</button><button id="receipt-confirm" class="button button-secondary" type="button" disabled>送达绑定回执</button><button id="receipt-stale" class="button button-quiet" type="button" disabled>送达过期确认</button></div><p class="review-help">图片解码只用于预览。这里的首帧和确认均为模拟回执；过期回执不会改变当前使用。</p></div><div class="review-input"><label class="checkbox synthetic-option"><input id="allow-synthetic" type="checkbox">允许显式合成样本用于工具检查</label><p>默认只接受已登记原件。允许后，合成输入会始终显示明确标识。</p><dl class="review-facts"><div><dt>预览资源</dt><dd id="review-inventory">0 路 / 0 张</dd></div><div><dt>输入摘要</dt><dd id="review-digest">—</dd></div><div><dt>事件</dt><dd id="review-event-count">0</dd></div></dl><button id="clear-assets" class="text-button destructive-text" type="button" disabled>清空本地素材与演示</button></div></div></details>
       <p id="export-status" class="export-status" role="status"></p>
-      <footer class="footer"><span>U-AETHERIA · 栖光 C03 基础装</span><nav aria-label="相关制作工具"><a href="index.html">单图与表情预览</a><a href="pose-preview.html">姿势与时序审阅</a></nav><span>1× / 2× 为 CSS 舞台大小</span></footer>
+      <footer class="footer"><span>U-AETHERIA · 栖光基础装与工作装</span><nav aria-label="相关制作工具"><a href="index.html">单图与表情预览</a><a href="pose-preview.html">姿势与时序审阅</a></nav><span>1× / 2× 为 CSS 舞台大小</span></footer>
     </main>
   </div>
 </body>

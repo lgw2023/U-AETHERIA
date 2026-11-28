@@ -362,10 +362,18 @@ h2 {
   gap:0;
   width:100%;
   background:#fcfaf4;
-  border:1.5px solid #b5aa8e;
+  border:1.5px solid #e0dfd6;
   border-radius:12px;
   padding:8px;
+}
+
+.outfit-card.selected {
+  border-color:#b5aa8e;
   box-shadow:0 0 0 3px rgba(185,147,80,.04);
+}
+
+.outfit-card:not(.selected) .selected-mark {
+  visibility:hidden;
 }
 
 .outfit-card:hover {
@@ -767,6 +775,17 @@ select:disabled {
   align-items:center;
   gap:12px;
   margin-top:17px;
+}
+
+.work-pose-fields {
+  align-items:center;
+}
+
+.work-pose-fields p {
+  margin:0;
+  color:var(--muted);
+  font-size:12px;
+  line-height:1.7;
 }
 
 .motion-row strong {

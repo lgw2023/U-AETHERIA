@@ -17,6 +17,8 @@ const previewUrl = pathToFileURL(path.join(__dirname, "..", "studio-preview.html
 const output = process.env.AVATAR_PREVIEW_ARTIFACTS
   ? path.join(process.env.AVATAR_PREVIEW_ARTIFACTS, "studio") : null;
 const cycle = PoseCore.getScript("cycle-r02-full");
+const workCycle = PoseCore.getScript("work-close");
+const workPoses = ["WP01", "WP04", "WP05", "WP03"];
 const runFile = promisify(execFile);
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const execution = {
@@ -34,6 +36,9 @@ let temporary;
 let bundleDirectory;
 let manifest;
 let bundleFiles;
+let workDirectory;
+let workManifest;
+let workFiles;
 
 before(async () => {
   if (output) await fs.mkdir(output, { recursive: true });
@@ -59,6 +64,26 @@ before(async () => {
   assert.equal(paths.length, 42);
   assert.equal(Object.keys(manifest.assets).length, 43);
   assert.equal(manifest.cycle.total_ms, cycle.totalMs);
+  workDirectory = path.join(temporary, "work-synthetic");
+  const workGenerated = await runFile(process.env.PYTHON || "python3", [
+    "-B", path.join(repository, "spikes/avatar/pet/qiguang_work_sample.py"),
+    "prepare", "--synthetic", "--output", workDirectory
+  ], { cwd: repository, timeout: 60000 });
+  execution.workFixture = JSON.parse(workGenerated.stdout);
+  assert.equal(execution.workFixture.input_kind, "synthetic");
+  const workBytes = await fs.readFile(path.join(workDirectory, "sample.json"));
+  workManifest = JSON.parse(workBytes);
+  const workPaths = Object.values(workManifest.assets).map(asset => asset.path).sort();
+  assert.equal(workPaths.length, 4);
+  assert.equal(new Set(workPaths).size, 4);
+  assert.equal(workManifest.sequence.total_ms, 1200);
+  workFiles = [
+    { name: "sample.json", mimeType: "application/json", buffer: workBytes },
+    ...await Promise.all(workPaths.map(async relative => ({
+      name: path.basename(relative), mimeType: "image/png", buffer: await fs.readFile(path.join(workDirectory, relative))
+    })))
+  ];
+  execution.workFixture.manifestSha256 = digest(workBytes);
   const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
     || process.env.AVATAR_PREVIEW_BROWSER_EXECUTABLE;
   browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });
@@ -146,17 +171,30 @@ async function importBundle(page, { directory = false } = {}) {
   else await page.locator("#studio-import").setInputFiles(bundleFiles);
   await page.waitForFunction(() => {
     const state = window.AppearanceStudioReview.snapshot();
-    return !state.loading && state.preview?.inputKind === "synthetic" && !state.importError;
+    return !state.loading && state.preview?.profileId === "c03" && state.preview.inputKind === "synthetic" && !state.importError;
   });
   await expectDecoded(page);
   return snapshot(page);
 }
 
-async function expectDecoded(page) {
-  await page.waitForFunction(() => {
-    const image = document.querySelector("#stage-image");
+async function importWork(page, { directory = false, files = workFiles } = {}) {
+  await allowSynthetic(page);
+  const sequence = (await snapshot(page)).importSequence;
+  if (directory) await page.locator("#studio-directory").setInputFiles(workDirectory);
+  else await page.locator("#studio-import").setInputFiles(files);
+  await page.waitForFunction(previous => {
+    const state = window.AppearanceStudioReview.snapshot();
+    return state.importSequence > previous && !state.loading && state.preview?.profileId === "work-closing" && !state.importError;
+  }, sequence);
+  await expectDecoded(page);
+  return snapshot(page);
+}
+
+async function expectDecoded(page, selector = "#stage-image") {
+  await page.waitForFunction(selector => {
+    const image = document.querySelector(selector);
     return image.complete && image.naturalWidth > 0 && image.naturalHeight > 0;
-  });
+  }, selector);
 }
 
 async function manualReceipts(page) {
@@ -174,9 +212,9 @@ async function confirmPreview(page) {
   return (await snapshot(page)).confirmed;
 }
 
-async function imagePixels(page) {
-  await expectDecoded(page);
-  const result = await page.locator("#stage-image").evaluate(image => {
+async function imagePixels(page, selector = "#stage-image") {
+  await expectDecoded(page, selector);
+  const result = await page.locator(selector).evaluate(image => {
     const canvas = document.createElement("canvas");
     canvas.width = 32; canvas.height = 32;
     const context = canvas.getContext("2d");
@@ -192,6 +230,8 @@ async function imagePixels(page) {
 function assertReleased(state) {
   assert.equal(state.resources.activeObjectUrls, 0);
   assert.equal(state.resources.ownedBundles, 0);
+  assert.equal(state.resources.loadedProfiles, 0);
+  assert.deepEqual(state.loadedProfiles, {});
   assert.equal(state.resources.pendingBatches, 0);
   assert.equal(state.resources.activeApplicationTimers, 0);
   assert.equal(state.resources.downloadUrls, 0);
@@ -568,4 +608,373 @@ scenario("narrow layout has no page overflow and essential controls are keyboard
   for (const id of ["import-directory-trigger", "import-single-trigger", "play-cycle", "stage-scale", "stage-theme", "demo-apply", "clear-assets", "export-review"]) {
     assert.ok(reachable.has(id), `${id} must be reachable with Tab`);
   }
+}, { viewport: { width: 390, height: 844 } });
+
+scenario("unloaded work card opens its local picker and requires explicit synthetic opt in", async page => {
+  const chooserReady = page.waitForEvent("filechooser");
+  await page.locator("#outfit-work-closing").click();
+  const chooser = await chooserReady;
+  assert.equal((await snapshot(page)).importTarget, "work-closing");
+  await chooser.setFiles(workDirectory);
+  await page.waitForFunction(() => Boolean(window.AppearanceStudioReview.snapshot().importError));
+  assert.equal((await snapshot(page)).importError.code, "synthetic-disabled");
+  assertReleased(await snapshot(page));
+  const loaded = await importWork(page, { directory: true });
+  assert.equal(loaded.preview.profileId, "work-closing");
+  assert.equal(loaded.preview.metadata.semanticRoutes, 4);
+  assert.equal(loaded.preview.metadata.uniquePng, 4);
+  assert.equal(loaded.resources.activeObjectUrls, 4);
+  assert.equal(loaded.resources.loadedProfiles, 1);
+  assert.equal(loaded.preview.route, "work/WP01");
+  assert.equal(await page.locator("#outfit-work-closing").getAttribute("aria-pressed"), "true");
+  assert.equal(await page.locator("#outfit-c03").getAttribute("aria-pressed"), "false");
+});
+
+scenario("work static poses retain full canvases and advertise only their actual capabilities", async (page, record) => {
+  await importWork(page);
+  assert.equal(await page.locator("#expression-fields").isVisible(), false);
+  assert.equal(await page.locator("#form-select").isDisabled(), true);
+  assert.equal(await page.locator("#expression-select").isDisabled(), true);
+  assert.equal(await page.locator("#work-pose-select").isVisible(), true);
+  assert.deepEqual(await page.locator("#work-pose-select option").evaluateAll(options => options.map(option => option.value)), workPoses);
+  assert.match(await page.locator("#cap-expressions").innerText(), /4.*无半身.*八表情/);
+  assert.match(await page.locator("#cap-cycle").innerText(), /4 图.*4 段.*1200/);
+  record.staticPoses = [];
+  for (const scale of [1, 2]) for (const theme of ["light", "dark"]) {
+    await page.locator("#stage-scale").selectOption(String(scale));
+    await page.locator("#stage-theme").selectOption(theme);
+    const hashes = new Set();
+    for (const pose of workPoses) {
+      await page.locator("#work-pose-select").selectOption(pose);
+      const state = await snapshot(page), pixels = await imagePixels(page);
+      const route = "work/" + pose, source = workManifest.assets[route];
+      assert.equal(state.preview.route, route);
+      assert.equal(state.preview.asset.sha256, source.sha256);
+      assert.deepEqual(state.preview.asset.sourceRect, [0, 0, source.width, source.height]);
+      assert.deepEqual(state.view.viewportCss, [186 * scale, 248 * scale]);
+      assert.equal(state.view.form, "full");
+      assert.equal(state.view.expression, null);
+      assert.equal(state.view.pose, pose);
+      assert.equal(state.playback.schedulerActive, false);
+      assert.deepEqual([pixels.width, pixels.height, pixels.objectFit], [source.width, source.height, "contain"]);
+      const box = await page.locator("#studio-stage").boundingBox();
+      assert.deepEqual([box.width, box.height], [186 * scale, 248 * scale]);
+      hashes.add(pixels.sha256);
+      record.staticPoses.push({ pose, scale, theme, sourceSha256: source.sha256, ...pixels });
+    }
+    assert.equal(hashes.size, 4, "four work poses must render distinct source pixels");
+  }
+});
+
+scenario("two loaded profiles switch both ways and application keeps a fixed entry receipt", async (page, record) => {
+  await importBundle(page);
+  const c03Pixels = await imagePixels(page);
+  const c03Confirmed = await confirmPreview(page);
+  await importWork(page);
+  const workEntryPixels = await imagePixels(page);
+  assert.deepEqual((await snapshot(page)).confirmed, c03Confirmed);
+  assert.deepEqual(Object.keys((await snapshot(page)).loadedProfiles).sort(), ["c03", "work-closing"]);
+  assert.equal((await snapshot(page)).resources.activeObjectUrls, 46);
+  record.switches = [];
+  for (let repeat = 0; repeat < 3; ++repeat) {
+    await page.locator("#outfit-c03").click();
+    assert.equal((await imagePixels(page)).sha256, c03Pixels.sha256);
+    assert.equal((await snapshot(page)).preview.route, "full/E02");
+    assert.equal(await page.locator("#work-pose-fields").isVisible(), false);
+    await page.locator("#outfit-work-closing").click();
+    assert.equal((await imagePixels(page)).sha256, workEntryPixels.sha256);
+    assert.equal((await snapshot(page)).preview.route, "work/WP01");
+    assert.deepEqual((await snapshot(page)).confirmed, c03Confirmed);
+    assert.equal((await snapshot(page)).resources.activeObjectUrls, 46);
+    record.switches.push({ repeat, c03: c03Pixels.sha256, work: workEntryPixels.sha256 });
+  }
+  await page.locator("#work-pose-select").selectOption("WP05");
+  const selectedPixels = await imagePixels(page);
+  await page.locator("#reduce-motion").check();
+  assert.equal((await snapshot(page)).preview.route, "work/WP05");
+  await page.locator("#demo-apply").click();
+  assert.equal((await snapshot(page)).pending.route, "work/WP01");
+  await page.locator("#receipt-first-frame").click();
+  assert.equal((await snapshot(page)).phase, "awaiting-confirmation");
+  assert.deepEqual((await snapshot(page)).confirmed, c03Confirmed);
+  await page.locator("#receipt-confirm").click();
+  const workConfirmed = (await snapshot(page)).confirmed;
+  assert.equal(workConfirmed.profileId, "work-closing");
+  assert.equal(workConfirmed.route, "work/WP01");
+  assert.equal((await imagePixels(page, "#current-thumbnail")).sha256, workEntryPixels.sha256);
+  assert.equal((await imagePixels(page)).sha256, selectedPixels.sha256);
+  await page.locator("#outfit-c03").click();
+  assert.deepEqual((await snapshot(page)).confirmed, workConfirmed);
+  await page.locator("#reduce-motion").uncheck();
+  await page.locator("#form-select").selectOption("half");
+  await page.locator("#expression-select").selectOption("E08");
+  const restored = await confirmPreview(page);
+  assert.equal(restored.route, "full/E02");
+  assert.equal((await snapshot(page)).preview.route, "half/E08");
+});
+
+scenario("switching a loaded profile invalidates pending receipts and an older decode batch", async page => {
+  await importBundle(page);
+  const confirmed = await confirmPreview(page);
+  await importWork(page);
+  await page.locator("#demo-apply").click();
+  await page.locator("#receipt-first-frame").click();
+  const pending = (await snapshot(page)).pending;
+  await page.locator("#outfit-c03").click();
+  assert.equal((await snapshot(page)).pending, null);
+  assert.ok((await snapshot(page)).applicationGeneration > pending.generation);
+  await page.locator("#receipt-stale").click();
+  assert.deepEqual((await snapshot(page)).confirmed, confirmed);
+  await page.locator("#manual-receipts").uncheck();
+  await page.locator("#outfit-work-closing").click();
+  await page.locator("#demo-apply").click();
+  await page.waitForFunction(() => window.AppearanceStudioReview.snapshot().phase === "awaiting-confirmation");
+  await page.locator("#outfit-c03").click();
+  await page.waitForTimeout(800);
+  assert.deepEqual((await snapshot(page)).confirmed, confirmed);
+  assert.equal((await snapshot(page)).resources.activeApplicationTimers, 0);
+
+  // Only this synthetic test holds one image decode. Selecting a previously
+  // loaded card must supersede an import even when its decode resolves later.
+  await page.evaluate(() => {
+    const original = HTMLImageElement.prototype.decode;
+    let held = false, release;
+    HTMLImageElement.prototype.decode = function () {
+      const decoded = original.call(this);
+      if (held) return decoded;
+      held = true;
+      return decoded.then(() => new Promise(resolve => { release = resolve; window.studioDecodeHeld = true; }));
+    };
+    window.releaseStudioDecode = () => { HTMLImageElement.prototype.decode = original; release(); };
+  });
+  await page.locator("#studio-import").setInputFiles(workFiles);
+  await page.waitForFunction(() => window.studioDecodeHeld && window.AppearanceStudioReview.snapshot().resources.pendingBatches === 1);
+  await page.locator("#outfit-c03").click();
+  await page.evaluate(() => window.releaseStudioDecode());
+  await page.waitForFunction(() => window.AppearanceStudioReview.snapshot().resources.pendingBatches === 0);
+  assert.equal((await snapshot(page)).preview.profileId, "c03");
+  assert.deepEqual((await snapshot(page)).confirmed, confirmed);
+  assert.equal((await snapshot(page)).resources.activeObjectUrls, 46);
+});
+
+scenario("replacing a profile retains an older confirmation until its last reference ends", async page => {
+  await importBundle(page);
+  await importWork(page);
+  const oldConfirmed = await confirmPreview(page);
+  const variantFiles = [{ ...workFiles[0], buffer: Buffer.from(JSON.stringify(workManifest) + "\n\n") }, ...workFiles.slice(1)];
+  await importWork(page, { files: variantFiles });
+  const replacement = await snapshot(page);
+  assert.notEqual(replacement.preview.id, oldConfirmed.id);
+  assert.deepEqual(replacement.confirmed, oldConfirmed);
+  assert.equal(replacement.resources.loadedProfiles, 2);
+  assert.equal(replacement.resources.ownedBundles, 3);
+  assert.equal(replacement.resources.activeObjectUrls, 50);
+  await confirmPreview(page);
+  assert.equal((await snapshot(page)).resources.ownedBundles, 2);
+  assert.equal((await snapshot(page)).resources.activeObjectUrls, 46);
+  await page.locator("#studio-import").setInputFiles(workFiles.slice(0, -1));
+  await page.waitForFunction(() => Boolean(window.AppearanceStudioReview.snapshot().importError));
+  assert.equal((await snapshot(page)).preview.id, replacement.preview.id);
+  assert.equal((await snapshot(page)).loadedProfiles["work-closing"].id, replacement.preview.id);
+  await page.locator("#outfit-c03").click();
+  await page.locator("#outfit-work-closing").click();
+  assert.equal((await snapshot(page)).preview.id, replacement.preview.id);
+  assert.equal((await snapshot(page)).resources.activeObjectUrls, 46);
+});
+
+scenario("work playback follows four real-clock phases at both scales and backgrounds", async (page, record) => {
+  await importWork(page);
+  record.playbacks = [];
+  for (const scale of [1, 2]) for (const theme of ["light", "dark"]) {
+    await page.locator("#stage-scale").selectOption(String(scale));
+    await page.locator("#stage-theme").selectOption(theme);
+    await page.locator("#play-cycle").click();
+    const run = (await snapshot(page)).playback.run;
+    await page.waitForFunction(run => {
+      const state = window.AppearanceStudioReview.snapshot();
+      return state.playback.run === run && state.playback.status === "completed";
+    }, run, { polling: 25, timeout: 5000 });
+    const state = await snapshot(page);
+    const phases = state.events.items.filter(event => event.type === "playback-phase" && event.run === run && event.phaseIndex < 4);
+    const complete = state.events.items.find(event => event.type === "playback-complete" && event.run === run);
+    assert.deepEqual(phases.map(event => event.pose), workPoses);
+    assert.deepEqual(phases.map(event => event.route), workPoses.map(pose => "work/" + pose));
+    assert.deepEqual(phases.map(event => event.sourceSha256), workPoses.map(pose => workManifest.assets["work/" + pose].sha256));
+    assert.equal(state.playback.totalMs, workCycle.totalMs);
+    assert.equal(state.playback.phaseIndex, 4);
+    assert.equal(state.preview.route, "work/WP03");
+    assert.equal(state.playback.schedulerActive, false);
+    assert.ok(complete, "work playback must retain its real completion event");
+    assert.ok(complete.observedMs >= 1200 && complete.observedMs < 3200, String(complete.observedMs));
+    assert.equal(complete.finalRoute, "work/WP03");
+    record.playbacks.push({ scale, theme, phases, complete });
+  }
+});
+
+scenario("work controls cancel each live phase with the declared static policy", async (page, record) => {
+  await importWork(page);
+  const entry = await imagePixels(page);
+  await page.evaluate(() => {
+    let hidden = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    window.setStudioTestVisibility = value => { hidden = value; document.dispatchEvent(new Event("visibilitychange")); };
+  });
+  record.controls = [];
+  for (const control of ["stop", "pose", "reduce", "hide"]) for (let phase = 0; phase < 4; ++phase) {
+    // Arm before the real Playwright Play click, then deliver this explicitly
+    // synthetic control in the same browser task that observes its live phase.
+    // The normal rAF clock is untouched; a cross-process action could otherwise
+    // arrive after the 180 ms WP05 phase and falsely fail a correct cancellation.
+    await page.evaluate(({ control, phase, selectedPose }) => {
+      window.studioControlAction = new Promise((resolve, reject) => {
+        const armedAt = performance.now();
+        function observe() {
+          const state = window.AppearanceStudioReview.snapshot();
+          if (state.playback.status === "playing" && state.playback.phaseIndex === phase) {
+            const actionBefore = { run: state.playback.run, phaseIndex: state.playback.phaseIndex,
+              status: state.playback.status, route: state.preview.route, elapsedMs: state.playback.elapsedMs };
+            const target = control === "hide" ? document : document.getElementById(
+              control === "stop" ? "stop-playback" : control === "pose" ? "work-pose-select" : "reduce-motion");
+            const type = control === "hide" ? "visibilitychange" : control === "stop" ? "click" : "change";
+            let controlEvent = null;
+            target.addEventListener(type, event => { controlEvent = { type: event.type, isTrusted: event.isTrusted }; },
+              { once: true, capture: true });
+            let expected;
+            if (control === "stop") {
+              expected = "WP01"; target.click();
+            } else if (control === "pose") {
+              expected = selectedPose; target.value = selectedPose;
+              target.dispatchEvent(new Event("change", { bubbles: true }));
+            } else if (control === "reduce") {
+              expected = "WP03"; target.checked = true;
+              target.dispatchEvent(new Event("change", { bubbles: true }));
+            } else {
+              expected = state.preview.route.split("/")[1]; window.setStudioTestVisibility(true);
+            }
+            resolve({ actionBefore, controlEvent, expected });
+          } else if (performance.now() - armedAt > 5000) {
+            reject(new Error(`Live work phase ${phase} was not observed for ${control}`));
+          } else window.requestAnimationFrame(observe);
+        }
+        window.requestAnimationFrame(observe);
+      });
+    }, { control, phase, selectedPose: workPoses[(phase + 1) % 4] });
+    await page.locator("#play-cycle").click();
+    const { actionBefore, controlEvent, expected } = await page.evaluate(() => window.studioControlAction);
+    const run = actionBefore.run;
+    assert.equal(actionBefore.phaseIndex, phase);
+    assert.equal(actionBefore.status, "playing");
+    assert.equal(actionBefore.route, "work/" + workPoses[phase]);
+    assert.deepEqual(controlEvent, { type: control === "hide" ? "visibilitychange" : control === "stop" ? "click" : "change",
+      isTrusted: false });
+    const cancelled = await snapshot(page);
+    assert.equal(cancelled.preview.route, "work/" + expected);
+    assert.equal(cancelled.playback.schedulerActive, false);
+    const phases = cancelled.events.items.filter(event => event.type === "playback-phase" && event.run === run);
+    assert.equal(phases.at(-1).phaseIndex, phase, `${control} must reach its requested phase`);
+    if (control === "stop") assert.equal((await imagePixels(page)).sha256, entry.sha256);
+    if (control === "reduce") await page.locator("#reduce-motion").uncheck();
+    if (control === "hide") await page.evaluate(() => window.setStudioTestVisibility(false));
+    assert.equal((await snapshot(page)).preview.route, "work/" + expected);
+    assert.equal((await snapshot(page)).playback.schedulerActive, false);
+    record.controls.push({ control, run, phase, actionBefore, controlEvent,
+      expectedRoute: "work/" + expected, observedPhaseEvents: phases.length });
+  }
+  await page.waitForTimeout(1300);
+  const final = await snapshot(page);
+  for (const row of record.controls) {
+    const events = final.events.items.filter(event => event.run === row.run);
+    assert.equal(events.some(event => event.type === "playback-complete"), false);
+    assert.equal(events.filter(event => event.type === "playback-phase").length, row.observedPhaseEvents);
+  }
+  record.controlDelivery = "Synthetic DOM controls dispatched synchronously from the page rAF observer; normal playback clock and Playwright Play clicks retained.";
+  record.visibilityCoverage = "Controlled document.hidden + visibilitychange, explicitly simulated; no OS visibility claim.";
+});
+
+scenario("work reduced entry and profile switching preserve static choices without stale playback", async (page, record) => {
+  await importBundle(page);
+  await importWork(page);
+  await page.locator("#play-cycle").click();
+  await page.waitForFunction(() => window.AppearanceStudioReview.snapshot().playback.phaseIndex === 1);
+  const oldRun = (await snapshot(page)).playback.run;
+  await page.locator("#outfit-c03").click();
+  assert.equal((await snapshot(page)).preview.route, "full/E02");
+  assert.equal((await snapshot(page)).playback.schedulerActive, false);
+  await page.locator("#reduce-motion").check();
+  await page.locator("#outfit-work-closing").click();
+  assert.equal((await snapshot(page)).preview.route, "work/WP03");
+  assert.equal(await page.locator("#play-cycle").isDisabled(), true);
+  await page.locator("#work-pose-select").selectOption("WP04");
+  await page.locator("#reduce-motion").uncheck();
+  assert.equal((await snapshot(page)).preview.route, "work/WP04");
+  assert.equal((await snapshot(page)).playback.schedulerActive, false);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.waitForFunction(() => window.AppearanceStudioReview.snapshot().playback.systemReducedMotion);
+  assert.equal((await snapshot(page)).preview.route, "work/WP04");
+  await importWork(page);
+  assert.equal((await snapshot(page)).preview.route, "work/WP03");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.waitForFunction(() => !window.AppearanceStudioReview.snapshot().playback.systemReducedMotion);
+  assert.equal((await snapshot(page)).preview.route, "work/WP03");
+  assert.equal((await snapshot(page)).playback.schedulerActive, false);
+  await page.waitForTimeout(1300);
+  assert.equal((await snapshot(page)).events.items.some(event => event.type === "playback-complete" && event.run === oldRun), false);
+  record.systemPreferenceCoverage = "Playwright media emulation on explicit synthetic input; no system preference was changed.";
+});
+
+scenario("work profile export and real page exits release both profile inventories", async (page, record, context) => {
+  await importBundle(page);
+  await confirmPreview(page);
+  await importWork(page);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.locator("#export-review").click()]);
+  const bytes = await fs.readFile(await download.path()), receipt = JSON.parse(bytes);
+  assert.equal(receipt.preview.profileId, "work-closing");
+  assert.equal(receipt.confirmed.profileId, "c03");
+  assert.deepEqual(receipt.preview.sequence, workManifest.sequence);
+  assert.deepEqual(receipt.preview.controlPolicy, workManifest.control_policy);
+  assert.deepEqual(Object.keys(receipt.loadedProfiles).sort(), ["c03", "work-closing"]);
+  assert.equal(receipt.claims.nativeBindingWritten, false);
+  assert.equal(bytes.includes(Buffer.from(temporary)), false);
+  assert.equal(bytes.includes(Buffer.from("blob:")), false);
+  const attachExit = key => page.evaluate(key => {
+    window.addEventListener("pagehide", () => localStorage.setItem(key, JSON.stringify(window.AppearanceStudioReview.snapshot())), { once: true });
+  }, key);
+  await page.locator("#demo-apply").click();
+  await page.locator("#play-cycle").click();
+  await attachExit("work-studio-reload");
+  await page.reload();
+  await page.waitForFunction(() => Boolean(window.AppearanceStudioReview));
+  const reload = await page.evaluate(() => JSON.parse(localStorage.getItem("work-studio-reload")));
+  assertReleased(reload);
+  assertReleased(await snapshot(page));
+  const observer = await context.newPage();
+  await observer.goto(previewUrl);
+  await page.bringToFront();
+  await importBundle(page);
+  await importWork(page);
+  await page.locator("#play-cycle").click();
+  await attachExit("work-studio-close");
+  await Promise.all([page.waitForEvent("close"), page.close({ runBeforeUnload: true })]);
+  await observer.waitForFunction(() => localStorage.getItem("work-studio-close") !== null);
+  const closed = await observer.evaluate(() => JSON.parse(localStorage.getItem("work-studio-close")));
+  assertReleased(closed);
+  record.reload = reload.resources;
+  record.close = closed.resources;
+  record.download = { bytes: bytes.length, sha256: digest(bytes) };
+});
+
+scenario("work controls and both outfit cards remain keyboard reachable on a narrow page", async page => {
+  await importBundle(page);
+  await importWork(page);
+  const dimensions = await page.evaluate(() => ({ width: innerWidth, document: document.documentElement.scrollWidth }));
+  assert.ok(dimensions.document <= dimensions.width, JSON.stringify(dimensions));
+  await page.locator("#work-pose-select").focus();
+  await page.keyboard.press("ArrowDown");
+  const reachable = new Set();
+  for (let index = 0; index < 50; ++index) {
+    reachable.add(await page.evaluate(() => document.activeElement?.id || ""));
+    await page.keyboard.press("Tab");
+  }
+  for (const id of ["work-pose-select", "outfit-c03", "outfit-work-closing", "play-cycle", "stop-playback", "demo-apply", "import-directory-trigger", "export-review"])
+    assert.ok(reachable.has(id), `${id} must be keyboard reachable`);
 }, { viewport: { width: 390, height: 844 } });

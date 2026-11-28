@@ -752,6 +752,133 @@
       543,
       512
     ]
+  },
+  "workClosing": {
+    "assets": {
+      "work/WP01": {
+        "bytes": 1049694,
+        "height": 1448,
+        "path": "images/0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7.png",
+        "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+        "width": 1086
+      },
+      "work/WP03": {
+        "bytes": 1022614,
+        "height": 1448,
+        "path": "images/8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c.png",
+        "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+        "width": 1086
+      },
+      "work/WP04": {
+        "bytes": 1043555,
+        "height": 1448,
+        "path": "images/bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b.png",
+        "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+        "width": 1086
+      },
+      "work/WP05": {
+        "bytes": 1043365,
+        "height": 1448,
+        "path": "images/e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be.png",
+        "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+        "width": 1086
+      }
+    },
+    "controlPolicy": {
+      "complete": "work/WP03",
+      "entry": "work/WP01",
+      "hidden": "cancel-and-keep-current",
+      "pause_resume": false,
+      "reduced": "work/WP03",
+      "stop": "work/WP01"
+    },
+    "entry": "work/WP01",
+    "neutral": "work/WP01",
+    "poses": {
+      "WP01": "work/WP01",
+      "WP03": "work/WP03",
+      "WP04": "work/WP04",
+      "WP05": "work/WP05"
+    },
+    "profileId": "work-closing",
+    "provenance": {
+      "art_visual_review_performed": false,
+      "original_files_modified": false,
+      "review_index": {
+        "path": "docs/art-direction/qiguang-work-closing-review-index.json",
+        "sha256": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400",
+        "source_checks": {
+          "errors": [],
+          "field_bindings": 13,
+          "semantic_assets": 4,
+          "source_records": 1,
+          "status": "passed",
+          "unique_sha256": 4
+        }
+      },
+      "semantic_routes": {
+        "work/WP01": "work.WP01",
+        "work/WP03": "work.WP03",
+        "work/WP04": "work.WP04",
+        "work/WP05": "work.WP05"
+      },
+      "timing_source": {
+        "export": "getScript('work-close')",
+        "path": "spikes/avatar/art-preview/pose-preview-core.js",
+        "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+      }
+    },
+    "sampleSchema": "qiguang-work-closing-sample/v1",
+    "sequence": {
+      "id": "work-close",
+      "segments": [
+        {
+          "duration_ms": 240,
+          "phase": "enter",
+          "pose": "WP01",
+          "route": "work/WP01"
+        },
+        {
+          "duration_ms": 240,
+          "phase": "close",
+          "pose": "WP04",
+          "route": "work/WP04"
+        },
+        {
+          "duration_ms": 180,
+          "phase": "turn-grip",
+          "pose": "WP05",
+          "route": "work/WP05"
+        },
+        {
+          "duration_ms": 540,
+          "phase": "closed",
+          "pose": "WP03",
+          "route": "work/WP03"
+        }
+      ],
+      "total_ms": 1200
+    },
+    "sourceFilesBySha256": {
+      "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7": [
+        "qiguang-work-book-c03-wp01-hold-e02-raw.png"
+      ],
+      "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c": [
+        "qiguang-work-book-close-c03-wp03-closed-raw.png"
+      ],
+      "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b": [
+        "qiguang-work-book-closing-c03-wp04-mid-raw.png"
+      ],
+      "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be": [
+        "qiguang-work-book-turn-c03-wp05-turn-raw.png"
+      ]
+    },
+    "syntheticDimensions": {
+      "work": [
+        186,
+        248
+      ]
+    }
   }
 });
 });
