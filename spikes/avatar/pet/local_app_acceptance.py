@@ -116,7 +116,7 @@ def opened(app, root, env_key=None):
         proc = subprocess.Popen(["/usr/bin/open", "-n", "-W", app, "--args", *args], env=env, cwd="/")
     c = Controls(root)
     try:
-        until(lambda: (root/"fixture.fifo").exists() and proc.poll() is None, bool)
+        until(lambda: (root/"fixture.fifo").exists() and proc.poll() is None, bool, timeout=120)
         until(c.state, lambda row: row["ready"] or "请" in row["status"])
         yield c
     finally:
@@ -242,6 +242,8 @@ def run(opts):
                 assert len([r for r in history if r["kind"]=="assistant"]) == 2 and usage(core) == 2
             if opts.mode == "resident":
                 result.update(resident(opts,c,pet,endpoint))
+            else:
+                control(pet,"input",text="留到下次打开的中文草稿")
             result.update(profile=json.loads((root/"profile.json").read_bytes()), scope=scope,
                           host=ipc(core,"status")["host_pid"], renderer_pid=pet.process.pid,
                           requests=len(endpoint.requests), admissions=usage(core), external_requests=0)
@@ -253,6 +255,24 @@ def run(opts):
             asyncio.run(gone(pid))
         if external:
             assert ipc(core,"status")["host_pid"] == result["host"]
+        if opts.mode != "resident":
+            with opened(opts.app, root, endpoint.key if opts.mode == "C" else None) as reopened:
+                # Trace sequences belong to a launch. Read only new records for this reopen.
+                offset = (root/"trace.jsonl").stat().st_size
+                launch_mode = "attach" if external else "owned"
+                reopened.send("launch",mode=launch_mode,core=str(core))
+                until(reopened.state, lambda r:r["chat"])
+                new_trace = Trace(reopened)
+                new_trace.offset = offset
+                events = until(new_trace.recent,lambda rows:any(r["kind"]=="pet_ready" for r in rows))
+                recovered = Probe(new_trace,Observed(events[-1]["pid"]))
+                reopened.send("chat")
+                ui = inspect(recovered,lambda r:r["scope"] == scope and not r["busy"] and r["draft"] == "留到下次打开的中文草稿")
+                assert ui["draft"] and json.loads((root/"profile.json").read_bytes()) == result["profile"]
+                assert usage(core) == result["admissions"] and len(endpoint.requests) == result["requests"]
+                if result["requests"]:
+                    assert "本机入口第2轮" in inspect(recovered,lambda r:"本机入口第2轮" in r["history"])["history"]
+                result["cold_recovery"] = True
         rows = pet.runtime.recent()
         assert rows[-1]["kind"] == "process_ended" and rows[-1]["returncode"] == 0, rows[-1]
         result.update(timer_count=next(r["timer_count"] for r in reversed(rows) if r["kind"] == "workshop_shutdown"),
