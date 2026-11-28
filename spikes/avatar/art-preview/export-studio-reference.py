@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export public C03 identities/timing for the local studio; no art is copied."""
+"""Export public C03 and work-closing identities/timing; no art is copied."""
 
 import argparse
 import json
@@ -9,10 +9,35 @@ import sys
 AVATAR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(AVATAR))
 
-from pet import qiguang_sample  # noqa: E402
+from pet import qiguang_sample, qiguang_work_sample  # noqa: E402
 
 
 OUTPUT = Path(__file__).with_name("studio-reference.js")
+
+
+def work_closing_reference():
+    index, sequence, routes, provenance = qiguang_work_sample._recipe()
+    records = {item["id"]: item for item in index["assets"]}
+    width, height = qiguang_work_sample.ORIGINAL_SIZE
+    assets = {}
+    for route, identifier in routes.items():
+        record = records[identifier]
+        assets[route] = {"path": f"images/{record['sha256']}.png", "sha256": record["sha256"],
+                         "bytes": record["bytes"], "width": width, "height": height}
+    return {
+        "profileId": "work-closing",
+        "sampleSchema": qiguang_work_sample.SCHEMA,
+        "entry": qiguang_work_sample.CONTROL_POLICY["entry"],
+        "neutral": qiguang_work_sample.CONTROL_POLICY["entry"],
+        "poses": {pose: "work/" + pose for pose in qiguang_work_sample.POSES},
+        "assets": assets,
+        "sourceFilesBySha256": {records[identifier]["sha256"]: [records[identifier]["filename"]]
+                               for identifier in routes.values()},
+        "sequence": sequence,
+        "controlPolicy": qiguang_work_sample.CONTROL_POLICY,
+        "syntheticDimensions": {"work": qiguang_work_sample.SYNTHETIC_SIZE},
+        "provenance": provenance,
+    }
 
 
 def reference():
@@ -44,6 +69,7 @@ def reference():
         "cycle": cycle,
         "syntheticDimensions": qiguang_sample.SYNTHETIC_SIZE,
         "provenance": provenance,
+        "workClosing": work_closing_reference(),
     }
 
 
@@ -84,6 +110,10 @@ def main():
                       "routes": len(data["assets"]),
                       "unique_png": len({item["sha256"] for item in data["assets"].values()}),
                       "segments": len(data["cycle"]["segments"]), "configured_ms": data["cycle"]["total_ms"],
+                      "work_closing": {"routes": len(data["workClosing"]["assets"]),
+                                       "unique_png": len({item["sha256"] for item in data["workClosing"]["assets"].values()}),
+                                       "segments": len(data["workClosing"]["sequence"]["segments"]),
+                                       "configured_ms": data["workClosing"]["sequence"]["total_ms"]},
                       "original_files_read": 0}))
     return 0
 

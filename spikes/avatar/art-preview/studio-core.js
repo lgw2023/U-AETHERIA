@@ -26,6 +26,7 @@
     return JSON.stringify(value);
   }
   function equal(a, b) { return canonical(a) === canonical(b); }
+  function exactKeys(value, keys) { return object(value) && equal(Object.keys(value).sort(), keys.slice().sort()); }
   function integer(value, maximum) { return Number.isSafeInteger(value) && value > 0 && value <= maximum; }
 
   function manifestJson(data) {
@@ -37,7 +38,10 @@
     // JSON.parse keeps only the last duplicate field. The W06 input contract
     // rejects duplicates, so check each object before trusting that result.
     const stack = [];
-    for (const token of text.match(/"(?:\\.|[^"\\])*"|[{}\[\]:,]/g) || []) {
+    const work = object(value) && value.schema === reference?.workClosing?.sampleSchema;
+    for (const token of text.match(/"(?:\\.|[^"\\])*"|[{}\[\]:,]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) || []) {
+      if (work && /^-?\d/.test(token)) requireValue(/^-?(?:0|[1-9]\d*)$/.test(token),
+        "manifest-json", "工作装样本的计数与持时必须是 JSON 整数。");
       if (token === "{" || token === "[") stack.push({ object: token === "{", key: true, keys: new Set() });
       else if (token === "}" || token === "]") stack.pop();
       else if (token === ",") { if (stack.length) stack[stack.length - 1].key = true; }
@@ -53,32 +57,42 @@
     return value;
   }
 
-  function verifyOriginalIntake(intake) {
-    const routes = reference.provenance.semantic_routes;
-    const expectedById = Object.fromEntries(Object.entries(routes).map(([route, id]) => [id, reference.assets[route]]));
+  function verifyOriginalIntake(intake, recipe = reference, work = false) {
+    const routes = recipe.provenance.semantic_routes;
+    const count = work ? 4 : 43, unique = work ? 4 : 42;
+    const expectedById = Object.fromEntries(Object.entries(routes).map(([route, id]) => [id, recipe.assets[route]]));
+    if (work) requireValue(exactKeys(intake, ["status", "selected_groups", "semantic_assets", "required_semantic_assets",
+      "unique_sha256", "roots_supplied", "files_checked", "files_read", "counts", "required_missing", "results"])
+      && equal(intake.selected_groups, ["work-closing"]), "intake", "工作装样本需要完整的四原件核验回执。");
     requireValue(object(intake) && intake.status === "verified" && intake.required_missing === 0
-      && intake.semantic_assets === 43 && intake.required_semantic_assets === 43 && intake.unique_sha256 === 42
-      && equal(intake.counts, { verified: 43, missing: 0, mismatch: 0, conflict: 0 })
+      && intake.semantic_assets === count && intake.required_semantic_assets === count && intake.unique_sha256 === unique
+      && equal(intake.counts, { verified: count, missing: 0, mismatch: 0, conflict: 0 })
       && integer(intake.roots_supplied, Number.MAX_SAFE_INTEGER)
-      && Array.isArray(intake.results) && intake.results.length === 43,
+      && Array.isArray(intake.results) && intake.results.length === count,
     "intake", "原件样本缺少完整的 W06 核验回执。");
     const seen = new Set(), read = new Set();
     for (const record of intake.results) {
-      const expected = object(record) && expectedById[record.id];
+      const expected = object(record) && Object.hasOwn(expectedById, record.id) && expectedById[record.id];
+      if (work) requireValue(exactKeys(record, ["id", "required", "status", "expected", "matches"]),
+        "intake", "工作装来源回执字段不符合登记。");
       requireValue(expected && !seen.has(record.id) && record.required === true && record.status === "verified"
         && equal(record.expected, { bytes: expected.bytes, sha256: expected.sha256 })
         && Array.isArray(record.matches) && record.matches.length,
       "intake", "原件样本的语义对象回执不完整。");
       seen.add(record.id);
       for (const match of record.matches) {
+        if (work) requireValue(exactKeys(match, ["root", "filename", "status", "bytes", "sha256"]),
+          "intake", "工作装来源文件回执字段不符合登记。");
         requireValue(object(match) && integer(match.root, intake.roots_supplied) && match.status === "read"
-          && reference.sourceFilesBySha256[expected.sha256].includes(match.filename)
+          && recipe.sourceFilesBySha256[expected.sha256].includes(match.filename)
           && match.bytes === expected.bytes && match.sha256 === expected.sha256,
         "intake", "原件样本的来源文件回执与登记不同。");
-        read.add(`${match.root}:${match.filename}`);
+        const identity = `${match.root}:${match.filename}`;
+        requireValue(!work || !read.has(identity), "intake", "工作装来源文件回执重复。");
+        read.add(identity);
       }
     }
-    requireValue(seen.size === 43 && intake.files_read === read.size && intake.files_checked === read.size,
+    requireValue(seen.size === count && intake.files_read === read.size && intake.files_checked === read.size,
       "intake", "原件样本的文件核验计数不一致。");
   }
 
@@ -159,26 +173,39 @@
     return path;
   }
 
-  function candidate(kind, inputKind, identity, assets, filesByRoute, manifest) {
-    const expressions = kind === "single" ? { full: { E02: "full/E02" }, half: {} } : reference.expressions;
+  function candidate(kind, inputKind, identity, assets, filesByRoute, manifest, recipe = reference) {
+    const work = recipe === reference.workClosing, profileId = work ? "work-closing" : "c03";
+    const expressions = work ? { full: {}, half: {} }
+      : kind === "single" ? { full: { E02: "full/E02" }, half: {} } : reference.expressions;
+    const cycle = kind === "single" ? null : work ? recipe.sequence : recipe.cycle;
+    const entry = work ? recipe.entry : "full/E02";
+    const poses = work ? recipe.poses : {};
+    const controlPolicy = work ? recipe.controlPolicy : {
+      entry, stop: entry, complete: entry, reduced: entry, hidden: "cancel-and-reset", pause_resume: false
+    };
     return {
-      id: `${kind}:${identity}`, kind, inputKind,
-      label: inputKind === "synthetic" ? "栖光结构合成夹具" : "栖光 C03 基础装",
-      neutral: "full/E02", expressions, cycle: kind === "single" ? null : reference.cycle,
+      id: `${work ? "work-closing:" : ""}${kind}:${identity}`, kind, inputKind, profileId,
+      label: work ? inputKind === "synthetic" ? "栖光工作装合成夹具" : "栖光 · 书桌工作合书样片"
+        : inputKind === "synthetic" ? "栖光结构合成夹具" : "栖光 C03 基础装",
+      neutral: entry, entry, expressions, poses, cycle,
+      playback: { reviewSet: work ? "work-closing" : "cycle-r02",
+        scriptId: work ? "work-close" : "cycle-r02-full", routePrefix: work ? "work" : "cycle", controlPolicy },
       assets, filesByRoute,
       metadata: {
+        profileId,
         semanticRoutes: Object.keys(assets).length,
         uniquePng: new Set(Object.values(assets).map(item => item.sha256)).size,
         sourceCommit: manifest ? manifest.source_commit : null,
         inputKind, manifestSha256: kind === "bundle" ? identity : null,
-        neutralSha256: assets["full/E02"].sha256,
-        sourceIndexSha256: reference.provenance.review_index.sha256,
-        sourceTimingSha256: kind === "bundle" ? reference.provenance.timing_source.sha256 : null,
+        neutralSha256: assets[entry].sha256,
+        sourceIndexSha256: recipe.provenance.review_index.sha256,
+        sourceTimingSha256: kind === "bundle" ? recipe.provenance.timing_source.sha256 : null,
         originalArtReviewedByThisTool: false,
         capabilities: { fullExpressions: Object.keys(expressions.full).length,
           halfExpressions: Object.keys(expressions.half).length,
-          cycleSegments: kind === "single" ? 0 : reference.cycle.segments.length,
-          cycleMs: kind === "single" ? 0 : reference.cycle.total_ms }
+          staticPoses: Object.keys(poses).length,
+          cycleSegments: cycle ? cycle.segments.length : 0,
+          cycleMs: cycle ? cycle.total_ms : 0 }
       }
     };
   }
@@ -197,7 +224,8 @@
   async function verifyBundle(selection, options = {}) {
     requireValue(reference, "reference-missing", "缺少已验收素材登记表。");
     const files = Array.from(selection || []);
-    requireValue(files.length === 43, "bundle-count", "请选择 sample.json 和完整的 42 份 PNG。");
+    requireValue(files.length === 43 || files.length === 5, "bundle-count",
+      "请选择基础装的清单与 42 份 PNG，或工作装的清单与 4 份 PNG。");
     requireValue(files.every(file => file && integer(file.size, MAX_PNG_BYTES))
       && files.reduce((sum, file) => sum + file.size, 0) <= MAX_BUNDLE_BYTES,
     "bundle-size", "样本文件超过读取限制。");
@@ -217,44 +245,59 @@
       requireValue(!byPath.has(relative), "duplicate-path", "同一样本路径被重复选择。");
       byPath.set(relative, files[index]);
     });
-    const manifestData = await bytes(byPath.get("sample.json"), MAX_MANIFEST_BYTES);
+    const manifestData = await bytes(byPath.get("sample.json"), files.length === 5 ? 1024 * 1024 : MAX_MANIFEST_BYTES);
     const manifest = manifestJson(manifestData);
-    requireValue(object(manifest) && manifest.schema === reference.sampleSchema, "manifest-schema", "不支持此样本格式。");
+    const work = object(manifest) && manifest.schema === reference.workClosing?.sampleSchema;
+    requireValue(object(manifest) && (manifest.schema === reference.sampleSchema || work), "manifest-schema", "不支持此样本格式。");
+    const recipe = work ? reference.workClosing : reference;
+    requireValue(files.length === (work ? 5 : 43), "bundle-count", "所选文件数量与该样本格式不符。");
+    if (work) requireValue(exactKeys(manifest, ["schema", "input_kind", "source_commit", "assets", "sequence", "control_policy", "provenance"]),
+      "manifest-schema", "工作装样本必须保留七个登记字段。");
     requireValue(["original", "synthetic"].includes(manifest.input_kind), "input-kind", "样本必须声明原件或合成输入。");
     const synthetic = manifest.input_kind === "synthetic";
     requireValue(!synthetic || (options && options.allowSynthetic === true), "synthetic-disabled", "请显式启用合成测试素材；合成输入不计为原画。");
     requireValue(typeof manifest.source_commit === "string" && /^[0-9a-f]{40}$/.test(manifest.source_commit),
       "source-commit", "样本缺少有效的来源提交。");
-    requireValue(manifest.neutral === reference.neutral && equal(manifest.expressions, reference.expressions),
-      "mapping", "表情或中性回退映射与已验收配置不同。");
-    requireValue(equal(manifest.cycle, reference.cycle), "timing", "样本时序与当前已验收的 R02 完整轮不同。");
+    if (work) {
+      requireValue(equal(manifest.sequence, recipe.sequence), "timing", "工作装时序与已验收的四姿势合书不同。");
+      requireValue(equal(manifest.control_policy, recipe.controlPolicy), "mapping", "工作装入口、停止与静态替代规则不同。");
+    } else {
+      requireValue(manifest.neutral === reference.neutral && equal(manifest.expressions, reference.expressions),
+        "mapping", "表情或中性回退映射与已验收配置不同。");
+      requireValue(equal(manifest.cycle, reference.cycle), "timing", "样本时序与当前已验收的 R02 完整轮不同。");
+    }
     requireValue(object(manifest.provenance), "provenance", "样本缺少来源核验记录。");
-    for (const [key, expected] of Object.entries(reference.provenance)) {
+    if (work) requireValue(exactKeys(manifest.provenance, [...Object.keys(recipe.provenance), "input_verification"]),
+      "provenance", "工作装样本来源字段与登记不同。");
+    for (const [key, expected] of Object.entries(recipe.provenance)) {
       requireValue(equal(manifest.provenance[key], expected), "provenance", "样本来源索引或时序摘要与当前登记不同。");
     }
     const intake = manifest.provenance.input_verification;
     if (synthetic) requireValue(equal(intake, { status: "synthetic", original_files_read: 0, generator: "rgba-geometric-v1" }),
       "intake", "合成样本缺少明确的结构测试标记。");
-    else verifyOriginalIntake(intake);
-    const assets = manifest.assets, routes = Object.keys(reference.assets);
+    else verifyOriginalIntake(intake, recipe, work);
+    const assets = manifest.assets, routes = Object.keys(recipe.assets);
     requireValue(object(assets) && equal(Object.keys(assets).sort(), routes.slice().sort()),
-      "routes", "样本必须包含已登记的 43 个路由。");
+      "routes", "样本路由必须与所属衣装的完整登记一致。");
     const physical = new Map();
     for (const route of routes) {
-      const item = assets[route], expected = reference.assets[route];
+      const item = assets[route], expected = recipe.assets[route];
       requireValue(object(item) && equal(Object.keys(item).sort(), ["bytes", "height", "path", "sha256", "width"]),
         "asset-record", "样本图片记录不完整。");
       requireValue(typeof item.sha256 === "string" && /^[0-9a-f]{64}$/.test(item.sha256)
         && item.path === `images/${item.sha256}.png` && integer(item.bytes, MAX_PNG_BYTES),
       "asset-record", "样本图片路径、摘要或大小无效。");
-      const dimensions = synthetic ? reference.syntheticDimensions[route.split("/")[0]] : [expected.width, expected.height];
+      const dimensions = synthetic ? recipe.syntheticDimensions[route.split("/")[0]] : [expected.width, expected.height];
       requireValue(item.width === dimensions[0] && item.height === dimensions[1], "dimensions", "样本画布尺寸与形态不符。");
       requireValue(synthetic || equal(item, expected), "original-identity", "样本原件与已验收摘要或大小不一致。");
+      requireValue(!work || !synthetic || !Object.values(recipe.assets).some(asset => asset.sha256 === item.sha256),
+        "original-identity", "工作装合成输入不能声明已验收原件的摘要。");
       requireValue(!physical.has(item.path) || equal(physical.get(item.path), item),
         "alias-conflict", "共享原件的路由记录发生冲突。");
       physical.set(item.path, item);
     }
-    requireValue(physical.size === 42 && equal(assets["full/E02"], assets["cycle/P00"]),
+    if (work) requireValue(physical.size === 4, "file-inventory", "工作装四姿势必须对应四份独立 PNG。");
+    else requireValue(physical.size === 42 && equal(assets["full/E02"], assets["cycle/P00"]),
       "neutral-alias", "样本应包含 42 份唯一 PNG，E02/P00 必须同源。");
     requireValue(equal([...physical.keys()].sort(), [...byPath.keys()].filter(path => path !== "sample.json").sort()),
       "file-inventory", "样本存在缺图或未登记的图片。");
@@ -270,7 +313,7 @@
       requireValue(await digest(data) === item.sha256, "file-hash", "PNG 内容摘要与样本记录不一致。");
     }
     const filesByRoute = Object.fromEntries(routes.map(route => [route, byPath.get(assets[route].path)]));
-    return candidate("bundle", manifest.input_kind, await digest(manifestData), assets, filesByRoute, manifest);
+    return candidate("bundle", manifest.input_kind, await digest(manifestData), assets, filesByRoute, manifest, recipe);
   }
 
   function initialState() {
@@ -283,7 +326,8 @@
   }
   function matches(state, event) {
     return state.pending && event.generation === state.pending.generation
-      && event.previewId === state.pending.previewId;
+      && event.previewId === state.pending.previewId
+      && event.route === state.pending.route;
   }
   function error(event, scope) {
     return { scope, code: typeof event.code === "string" ? event.code : "failed",
@@ -306,6 +350,11 @@
       case "load-failure":
         if (!state.loading || event.generation !== state.loadGeneration) return state;
         return { ...state, phase: "failed", loading: false, error: error(event, "load") };
+      case "select-preview":
+        requireValue(event.preview && typeof event.preview.id === "string", "preview", "缺少已载入的衣装素材。");
+        return { ...state, phase: "previewing", loading: false, preview: event.preview, availability: "available",
+          loadGeneration: state.loadGeneration + 1, applicationGeneration: state.applicationGeneration + 1,
+          pending: null, error: null };
       case "set-availability":
         requireValue(event.status === "available" || BLOCKED.has(event.status), "availability", "不支持此资源状态。");
         if (!state.preview || state.loading) return state;
@@ -315,7 +364,8 @@
         if (!canApply(state)) return state;
         const generation = state.applicationGeneration + 1;
         return { ...state, phase: "applying", applicationGeneration: generation, error: null,
-          pending: { generation, previewId: state.preview.id, firstFrame: false, preview: state.preview } };
+          pending: { generation, previewId: state.preview.id, route: state.preview.entry || state.preview.neutral,
+            firstFrame: false, preview: state.preview } };
       }
       case "first-frame":
         if (!matches(state, event) || state.pending.firstFrame) return state;

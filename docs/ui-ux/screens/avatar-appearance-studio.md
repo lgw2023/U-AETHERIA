@@ -63,6 +63,20 @@ Figma/原型须附资源版本、实际尺寸对照和 [ART-QA](../../art-direct
 
 ## 8. ART-W07 可运行原型
 
-入口为 [`studio-preview.html`](../../../spikes/avatar/art-preview/studio-preview.html)，见[制作brief](../../art-direction/appearance-studio-production-brief.md)及[执行记录](../../quality/appearance-studio-prototype-r01-2026-11-27.md)。本轮用C03基础装的实际能力核对页面关系；全身/半身是显示形态，其他衣装和Live2D未提供。默认空舞台，导入已验收单图仅开放E02；完整W06样本开放16路表情与一次R02完整轮。
+入口为 [`studio-preview.html`](../../../spikes/avatar/art-preview/studio-preview.html)。#101 / PR #103 的 R01 已验收，见[原制作 brief](../../art-direction/appearance-studio-production-brief.md)及[执行记录](../../quality/appearance-studio-prototype-r01-2026-11-27.md)。R01 以 C03 基础装核对页面关系：默认空舞台，导入已登记单图仅开放 E02；完整 W06 样本开放全身/半身八表情及一次 R02 完整轮。全身/半身是显示形态，Live2D 仍未提供。
 
 原型将“正在预览”与“当前使用（演示）”分开。演示首帧后仍显示等待确认，只有匹配当前请求的演示确认才能更新当前使用；失败、取消与迟到回执保留旧确认。状态面板可重现缺图、不支持和许可受限。它不连接Core或写Active Binding，也不修改本页Proposed状态。角色创建和档案编辑已随 AVA-A10 / PR #102 合入主线。窄屏原型检查不计iPhone实机验收。
+
+### 8.1 工作装合书 R02
+
+[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 在同一独立原型中加入工作装卡片与四姿势选择，读取 #128 / PR #129 已验收的工作装样本。页面保留基础装、工作装两个已导入 profile；卡片选择只改变预览，尚未导入的卡片提供对应导入说明。原件网页专项与最终门禁按[本轮记录](../../quality/appearance-studio-work-closing-r02-2026-11-28.md)登记，制作与复现见[R02 brief](../../art-direction/appearance-studio-work-closing-production-brief.md)和[本机任务](../../art-direction/prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。
+
+| 已导入资源 | 原型可预览能力 | 演示应用首帧 |
+|---|---|---|
+| C03 已登记单图 | 全身 E02 | 全身 E02 |
+| C03 完整样本 | 全身/半身八表情，R02 完整轮 | 全身 E02 |
+| 工作装合书样本 | 全身 WP01、WP04、WP05、WP03，1200 ms 单次合书 | WP01 |
+
+工作装普通入选与 Stop 为 WP01，完成及活动减少动态为 WP03；有效减少动态已开时，导入或卡片入选预览以 WP03 静态进入。四图仍可静态手选，隐藏取消并保留当时图，恢复不续播。工作装不显示可用的半身、八表情或完整取放书能力。
+
+Apply 的演示首帧固定如表，与当前手选姿势和减少动态入选图分开。请求绑定本次衣装、来源、首帧与代次；首帧到达后仍等待确认。切卡或新导入取消旧待确认请求，失败和迟到回执保留旧确认；同 profile 替换只在新包验证、解码完整后提交，仍被旧确认引用的图源继续保留。清空、真实重载和关页释放本页导入与播放资源。两套衣装的这些状态均属于独立原型演示，本页第 1–7 节的生产 Proposed UI contract 保持原状态。

@@ -11,7 +11,7 @@ const PoseCore = require("../pose-preview-core.js");
 const root = path.resolve(__dirname, "../../../..");
 const allowSynthetic = { allowSynthetic: true };
 const step = Core.transition;
-let temporary, source, manifest;
+let temporary, source, manifest, workSource, workManifest;
 
 before(() => {
   // Use the existing W06 producer. These geometric files are deliberately
@@ -25,6 +25,14 @@ before(() => {
     source.set("images/" + name, fs.readFileSync(path.join(bundle, "images", name)));
   }
   manifest = JSON.parse(source.get("sample.json"));
+  const workBundle = path.join(temporary, "work-sample");
+  execFileSync("python3", ["-B", path.join(root, "spikes/avatar/pet/qiguang_work_sample.py"),
+    "prepare", "--synthetic", "--output", workBundle], { cwd: root, stdio: "pipe" });
+  workSource = new Map([["sample.json", fs.readFileSync(path.join(workBundle, "sample.json"))]]);
+  for (const name of fs.readdirSync(path.join(workBundle, "images"))) {
+    workSource.set("images/" + name, fs.readFileSync(path.join(workBundle, "images", name)));
+  }
+  workManifest = JSON.parse(workSource.get("sample.json"));
 });
 after(() => { if (temporary) fs.rmSync(temporary, { recursive: true, force: true }); });
 
@@ -37,9 +45,15 @@ function file(relative, data, directory = "") {
     arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length) };
 }
 function files(change, directory = "") {
-  const inputs = new Map(source);
+  return selectedFiles(source, manifest, change, directory);
+}
+function workFiles(change, directory = "") {
+  return selectedFiles(workSource, workManifest, change, directory);
+}
+function selectedFiles(sourceFiles, sourceManifest, change, directory) {
+  const inputs = new Map(sourceFiles);
   if (change) {
-    const data = structuredClone(manifest);
+    const data = structuredClone(sourceManifest);
     change(data, inputs);
     inputs.set("sample.json", Buffer.from(JSON.stringify(data)));
   }
@@ -51,7 +65,7 @@ function loaded(preview, state = Core.initialState()) {
   return step(state, { type: "load-success", generation: state.loadGeneration, preview });
 }
 function receipt(state, type) {
-  return { type, generation: state.pending.generation, previewId: state.pending.previewId };
+  return { type, generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route };
 }
 function applied(preview, state) {
   state = step(loaded(preview, state), { type: "apply" });
@@ -77,6 +91,17 @@ test("public reference is reproducible and retains the shared R02 timing and ori
   assert.equal(Reference.provenance.semantic_routes["cycle/B02"], "book.B02");
   assert.equal(Object.keys(Reference.sourceFilesBySha256).length, 42);
   assert.equal(Object.isFrozen(Reference.cycle.segments[0]), true);
+  assert.deepEqual(result.work_closing, { routes: 4, unique_png: 4, segments: 4, configured_ms: 1200 });
+  const work = Reference.workClosing, workScript = PoseCore.getScript("work-close");
+  assert.equal(work.sampleSchema, "qiguang-work-closing-sample/v1");
+  assert.deepEqual(work.sequence.segments, workScript.segments.map(segment => ({
+    pose: segment.pose, phase: segment.phase, route: "work/" + segment.pose, duration_ms: segment.durationMs
+  })));
+  assert.deepEqual([work.sequence.total_ms, Object.keys(work.assets).length,
+    Object.keys(work.sourceFilesBySha256).length, work.provenance.review_index.source_checks.field_bindings], [1200, 4, 4, 13]);
+  assert.deepEqual(work.controlPolicy, { entry: "work/WP01", stop: "work/WP01", complete: "work/WP03",
+    reduced: "work/WP03", hidden: "cancel-and-keep-current", pause_resume: false });
+  assert.equal(Object.isFrozen(work.sequence.segments[0]), true);
 });
 
 test("a real W06 synthetic directory requires explicit opt-in and returns 43 routes backed by 42 files", async () => {
@@ -87,7 +112,10 @@ test("a real W06 synthetic directory requires explicit opt-in and returns 43 rou
   assert.equal(preview.kind, "bundle");
   assert.equal(preview.inputKind, "synthetic");
   assert.deepEqual(preview.metadata.capabilities,
-    { fullExpressions: 8, halfExpressions: 8, cycleSegments: 32, cycleMs: 8360 });
+    { fullExpressions: 8, halfExpressions: 8, staticPoses: 0, cycleSegments: 32, cycleMs: 8360 });
+  assert.equal(preview.profileId, "c03");
+  assert.equal(preview.entry, "full/E02");
+  assert.equal(preview.playback.scriptId, "cycle-r02-full");
   assert.equal(preview.metadata.semanticRoutes, 43);
   assert.equal(preview.metadata.uniquePng, 42);
   assert.equal(preview.metadata.originalArtReviewedByThisTool, false);
@@ -324,4 +352,175 @@ test("clear keeps confirmed, reset releases all candidates and invalidates old g
   assert.equal(step(state, { type: "load-success", generation: oldLoad, preview: b }), state);
   assert.equal(step(state, old), state);
   assert.equal(starting.confirmed, a); assert.equal(starting.phase, "applied");
+});
+
+test("the actual work producer imports as four poses without borrowing C03 expressions or its neutral route", async () => {
+  await assert.rejects(Core.verifyBundle(workFiles()), fails("synthetic-disabled"));
+  const preview = await Core.verifyBundle(workFiles(null, "work-private-directory"), allowSynthetic);
+  assert.equal(preview.profileId, "work-closing");
+  assert.equal(preview.metadata.profileId, "work-closing");
+  assert.equal(preview.entry, "work/WP01");
+  assert.equal(preview.neutral, preview.entry);
+  assert.deepEqual(preview.poses, { WP01: "work/WP01", WP04: "work/WP04", WP05: "work/WP05", WP03: "work/WP03" });
+  assert.deepEqual(preview.expressions, { full: {}, half: {} });
+  assert.deepEqual(preview.metadata.capabilities,
+    { fullExpressions: 0, halfExpressions: 0, staticPoses: 4, cycleSegments: 4, cycleMs: 1200 });
+  assert.deepEqual(preview.playback, { reviewSet: "work-closing", scriptId: "work-close", routePrefix: "work",
+    controlPolicy: Reference.workClosing.controlPolicy });
+  assert.deepEqual(preview.cycle, workManifest.sequence);
+  assert.equal(preview.metadata.semanticRoutes, 4);
+  assert.equal(preview.metadata.uniquePng, 4);
+  assert.equal(new Set(Object.values(preview.filesByRoute)).size, 4);
+  assert.equal(preview.metadata.sourceIndexSha256, Reference.workClosing.provenance.review_index.sha256);
+  assert.equal(preview.metadata.sourceTimingSha256, Reference.workClosing.provenance.timing_source.sha256);
+  assert.equal(preview.metadata.originalArtReviewedByThisTool, false);
+  assert.equal(JSON.stringify(preview.metadata).includes("work-private-directory"), false);
+  const flat = workFiles().map(item => ({ ...item, relativePath: "" }));
+  assert.equal((await Core.verifyBundle(flat, allowSynthetic)).id, preview.id);
+});
+
+test("sample schema selects its own exact file inventory and the profiles cannot be mixed", async () => {
+  await assert.rejects(Core.verifyBundle(workFiles(data => { data.schema = Reference.sampleSchema; }), allowSynthetic), fails("bundle-count"));
+  await assert.rejects(Core.verifyBundle(files(data => { data.schema = Reference.workClosing.sampleSchema; }), allowSynthetic), fails("bundle-count"));
+  await assert.rejects(Core.verifyBundle(workFiles(data => { data.neutral = "full/E02"; }), allowSynthetic), fails("manifest-schema"));
+  await assert.rejects(Core.verifyBundle(workFiles().slice(0, 4), allowSynthetic), fails("bundle-count"));
+  await assert.rejects(Core.verifyBundle([...workFiles(), file("extra.png", "extra")], allowSynthetic), fails("bundle-count"));
+  await assert.rejects(Core.verifyBundle(workFiles(data => { data.assets["full/E02"] = data.assets["work/WP01"]; }), allowSynthetic), fails("routes"));
+  await assert.rejects(Core.verifyBundle(workFiles(data => { data.assets["work/WP04"] = data.assets["work/WP01"]; }), allowSynthetic), fails("file-inventory"));
+  const duplicate = workFiles(); duplicate[2] = duplicate[1];
+  await assert.rejects(Core.verifyBundle(duplicate, allowSynthetic), fails("duplicate-path"));
+  const mixed = workFiles(null, "one"); mixed[1] = { ...mixed[1], webkitRelativePath: "two/images/" + mixed[1].name };
+  await assert.rejects(Core.verifyBundle(mixed, allowSynthetic), fails("file-path"));
+  const escape = workFiles(); escape[1] = { ...escape[1], relativePath: "../" + escape[1].name };
+  await assert.rejects(Core.verifyBundle(escape, allowSynthetic), fails("file-path"));
+});
+
+test("work timing, control endpoints and source provenance remain bound to their accepted recipe", async () => {
+  const mutations = [
+    ["timing", data => { data.sequence.segments.reverse(); }],
+    ["timing", data => { data.sequence.segments[2].duration_ms++; data.sequence.segments[3].duration_ms--; }],
+    ["mapping", data => { data.control_policy.stop = "work/WP03"; }],
+    ["mapping", data => { data.control_policy.hidden = "cancel-and-reset"; }],
+    ["mapping", data => { data.control_policy.pause_resume = 0; }],
+    ["provenance", data => { data.provenance.extra = "undeclared"; }],
+    ["provenance", data => { data.provenance.review_index.source_checks.source_records = true; }],
+    ["provenance", data => { data.provenance.semantic_routes["work/WP04"] = "work.WP05"; }],
+    ["provenance", data => { data.provenance.timing_source.sha256 = "0".repeat(64); }],
+    ["source-commit", data => { data.source_commit = "unknown"; }]
+  ];
+  for (const [code, change] of mutations) await assert.rejects(Core.verifyBundle(workFiles(change), allowSynthetic), fails(code));
+});
+
+test("work JSON preserves strict integer counters and rejects duplicate keys before import", async () => {
+  const text = workSource.get("sample.json").toString();
+  for (const content of [
+    text.replace(/"duration_ms": 240/, '"duration_ms": 240.0'),
+    text.replace(/"total_ms": 1200/, '"total_ms": 1.2e3'),
+    text.replace('"schema":', '"schema":"ignored", "schema":')
+  ]) {
+    const input = workFiles(); input[0] = file("sample.json", content);
+    await assert.rejects(Core.verifyBundle(input, allowSynthetic), fails("manifest-json"));
+  }
+  const tooLarge = workFiles(); tooLarge[0] = file("sample.json", text + " ".repeat(1024 * 1024));
+  await assert.rejects(Core.verifyBundle(tooLarge, allowSynthetic), fails("file-size"));
+});
+
+function workOriginalReceipt() {
+  const recipe = Reference.workClosing;
+  const results = Object.entries(recipe.provenance.semantic_routes).map(([route, id]) => {
+    const item = recipe.assets[route], filename = recipe.sourceFilesBySha256[item.sha256][0];
+    return { id, required: true, status: "verified", expected: { bytes: item.bytes, sha256: item.sha256 },
+      matches: [{ root: 1, filename, status: "read", bytes: item.bytes, sha256: item.sha256 }] };
+  });
+  return { status: "verified", selected_groups: ["work-closing"], required_missing: 0, semantic_assets: 4,
+    required_semantic_assets: 4, unique_sha256: 4, roots_supplied: 1, files_read: 4, files_checked: 4,
+    counts: { verified: 4, missing: 0, mismatch: 0, conflict: 0 }, results };
+}
+
+test("a four-source intake claim cannot turn geometric pixels into approved original art", async () => {
+  const receipt = workOriginalReceipt();
+  execFileSync("python3", ["-B", "-c",
+    "import json,sys; sys.path.insert(0,'spikes/avatar'); from pet import qiguang_work_sample as s; i,c,r,p=s._recipe(); s._verify_intake(json.load(sys.stdin),i,r)"],
+  { cwd: root, input: JSON.stringify(receipt), stdio: ["pipe", "pipe", "pipe"] });
+  const claimed = change => workFiles(data => {
+    data.input_kind = "original";
+    data.provenance.input_verification = structuredClone(receipt);
+    for (const item of Object.values(data.assets)) { item.width = 1086; item.height = 1448; }
+    if (change) change(data.provenance.input_verification);
+  });
+  await assert.rejects(Core.verifyBundle(claimed()), fails("original-identity"));
+  const changes = [
+    value => { value.extra = true; },
+    value => { value.selected_groups = ["native-sample"]; },
+    value => { value.results[0].extra = true; },
+    value => { value.results[0].matches[0].extra = true; },
+    value => { value.results[0].matches.push(structuredClone(value.results[0].matches[0])); },
+    value => { value.results[1] = value.results[0]; },
+    value => { value.results[0].matches[0].filename = "renamed.png"; },
+    value => { value.files_read = 3; },
+    value => { value.required_missing = false; }
+  ];
+  for (const change of changes) await assert.rejects(Core.verifyBundle(claimed(change)), fails("intake"));
+  await assert.rejects(Core.verifyBundle(workFiles(data => { data.input_kind = "original"; }), allowSynthetic), fails("intake"));
+  await assert.rejects(Core.verifyBundle(workFiles((data, inputs) => {
+    const entry = data.assets["work/WP01"], content = inputs.get(entry.path);
+    inputs.delete(entry.path);
+    entry.sha256 = Reference.workClosing.assets["work/WP01"].sha256;
+    entry.path = `images/${entry.sha256}.png`; inputs.set(entry.path, content);
+  }), allowSynthetic), fails("original-identity"));
+});
+
+test("work image dimensions, PNG integrity and content hashes are verified independently", async () => {
+  await assert.rejects(Core.verifyBundle(workFiles(data => { data.assets["work/WP05"].height = 1448; }), allowSynthetic), fails("dimensions"));
+  await assert.rejects(Core.verifyBundle(workFiles((data, inputs) => {
+    const entry = data.assets["work/WP04"], content = inputs.get(entry.path);
+    inputs.delete(entry.path); entry.sha256 = "0".repeat(64); entry.path = `images/${entry.sha256}.png`;
+    inputs.set(entry.path, content);
+  }), allowSynthetic), fails("file-hash"));
+  await assert.rejects(Core.verifyBundle(workFiles((data, inputs) => {
+    const entry = data.assets["work/WP03"], content = Buffer.from(inputs.get(entry.path));
+    content[20] ^= 1; inputs.set(entry.path, content);
+  }), allowSynthetic), fails("png-crc"));
+});
+
+test("cross-outfit application freezes its entry route and rejects missing or different receipt routes", async () => {
+  const basic = await Core.verifyBundle(files(), allowSynthetic);
+  const work = await Core.verifyBundle(workFiles(), allowSynthetic);
+  let state = applied(basic);
+  state = step(state, { type: "select-preview", preview: work });
+  assert.equal(state.confirmed, basic);
+  state = step(state, { type: "apply", route: "work/WP03" });
+  assert.equal(state.pending.route, "work/WP01", "manual preview pose cannot replace the fixed application entry");
+  const first = receipt(state, "first-frame"), missingFirstRoute = { ...first };
+  delete missingFirstRoute.route;
+  assert.equal(step(state, missingFirstRoute), state);
+  assert.equal(step(state, { ...first, route: "work/WP03" }), state);
+  state = step(state, first);
+  assert.equal(state.confirmed, basic);
+  const confirmation = receipt(state, "binding-confirmed"), missingConfirmationRoute = { ...confirmation };
+  delete missingConfirmationRoute.route;
+  assert.equal(step(state, missingConfirmationRoute), state);
+  assert.equal(step(state, { ...confirmation, route: "full/E02" }), state);
+  state = step(state, confirmation);
+  assert.equal(state.confirmed, work);
+  assert.equal(state.confirmed.entry, "work/WP01");
+});
+
+test("selecting a retained outfit invalidates in-flight imports and application callbacks", async () => {
+  const basic = await Core.verifyBundle(files(), allowSynthetic);
+  const work = await Core.verifyBundle(workFiles(), allowSynthetic);
+  let state = step(loaded(work, applied(basic)), { type: "apply" });
+  const stale = receipt(state, "first-frame");
+  state = step(state, { type: "load-start" });
+  const loadingGeneration = state.loadGeneration;
+  state = step(state, { type: "select-preview", preview: basic });
+  assert.equal(state.preview, basic); assert.equal(state.confirmed, basic);
+  assert.equal(state.loading, false); assert.equal(state.pending, null);
+  assert.equal(step(state, stale), state);
+  assert.equal(step(state, { type: "load-success", generation: loadingGeneration, preview: work }), state);
+  assert.equal(step(state, { type: "load-failure", generation: loadingGeneration }), state);
+  state = step(state, { type: "select-preview", preview: work });
+  state = step(state, { type: "apply" });
+  assert.equal(step(state, stale), state);
+  assert.equal(state.confirmed, basic);
 });
