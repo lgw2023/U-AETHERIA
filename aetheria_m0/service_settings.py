@@ -139,7 +139,7 @@ class ServiceSettings:
         if method == "service_receipt":
             raise Rejected("not_found")
         try:
-            disk, raw, route, result = self.prepare(method, fields)
+            disk, raw, route, result = self.prepare(method, fields, valid_id)
         except Rejected as exc:
             self.record(key, method, digest, dict(request_key=key, method=method, state="rejected", reason=str(exc)))
             raise
@@ -166,7 +166,7 @@ class ServiceSettings:
         self.transition = asyncio.create_task(self.replace(key, result, disk, raw))
         return result
 
-    def prepare(self, method, fields):
+    def prepare(self, method, fields, valid_id):
         if not self.core.live:
             raise Rejected("live_unavailable")
         disk = read_route(self.directory)
