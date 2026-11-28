@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05、WP06、WP07 八张静态原画、#126 网页合书和 #128 原生样本均已验收。#131 两衣装工作室 R02 已随 PR #133 合并；WP07 已随 PR #139 合并、#137 已 Completed。当前 #140 WP08 最后离手初段第三稿完成主审与独立离线审阅，本机实收 34 对，8 次切入有变化、8 次返回全图零差，4 条可信点选观察及生命周期通过。最终四组与合并树见[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01–WP08 共九张静态原画、#126 网页合书、#128 原生样本和 #131 两衣装工作室均已验收。WP08 PR #141 已合并、#140 已 Completed，受测与合并树一致。当前 #142 接续 WP09–WP14 下降、下沿离场与收手静态组，本组离线静态审阅已完成，本机与最终门禁待运行。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -108,6 +108,8 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **WP07 单侧撤托静态已完成：** [Issue #137](https://github.com/lgw2023/U-AETHERIA/issues/137) 已 Completed，[PR #139](https://github.com/lgw2023/U-AETHERIA/pull/139) 已合并，受测树与合并树一致。WP07 保留 WP06 的正前书路、高度、体积与完整直立闭书，左手握金脊独立承重，右掌从底角撤开。WP06／WP07／W01 三原件及 15 板实看、34 对 single、8 次返回全图零差、4 条观察、生命周期和最终干净 head 四组均已完成。[制作 brief](qiguang-work-book-support-release-production-brief.md) · [本机任务](prompts/qiguang-work-book-support-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
 
-**当前 WP08 最后离手初段静态：** [Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 接续左手解除最后握脊、双手均离书和闭书小幅下移。第三稿经三次真实生成后的主审与独立离线审阅选定：左肘仍弯，右手延续 WP07，书仍遮中央带扣、底略过短裤翻边；两档可见左指与金脊的间隙及连续封边。三原件和全部 15 板已实看，20 PNG 完整解码、原尺寸三格逐 RGBA 相等。WP07/W01 原字节复用；第三次工具输入仅 WP07，W01 用于衣装、身份、锚点与最终目标对照。本机实收 34 对，8 次切入有变化、8 次返回全图零差，4 条可信点选观察及生命周期通过。最终四组与合并树见[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。[制作 brief](qiguang-work-book-hand-release-production-brief.md) · [本机任务](prompts/qiguang-work-book-hand-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)。
+**WP08 最后离手初段静态已完成：** [PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141) 已合并、[Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 已 Completed。该阶段接续左手解除最后握脊、双手均离书和闭书小幅下移。第三稿经三次真实生成后的主审与独立离线审阅选定：左肘仍弯，右手延续 WP07，书仍遮中央带扣、底略过短裤翻边；两档可见左指与金脊的间隙及连续封边。三原件和全部 15 板已实看，20 PNG 完整解码、原尺寸三格逐 RGBA 相等。WP07/W01 原字节复用；第三次工具输入仅 WP07，W01 用于衣装、身份、锚点与最终目标对照。本机实收 34 对，8 次切入有变化、8 次返回全图零差，4 条可信点选观察及生命周期通过。最终四组与合并树见[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。[制作 brief](qiguang-work-book-hand-release-production-brief.md) · [本机任务](prompts/qiguang-work-book-hand-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)。
 
-A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 及既有主线成果已保留；A16 [#136](https://github.com/lgw2023/U-AETHERIA/issues/136) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。含 WP07 的工作装八张静态、网页合书、独立原生样本与工作室演示均已有完成证据；WP08 离手初段按本轮实际执行单独验收。后续沿源 y=1448 下沿离场、收手、正常速度放书、生产衣装 Binding、表情、视角和分层各自交付。
+**当前下降与下沿静态组：** 当前 [#142](https://github.com/lgw2023/U-AETHERIA/issues/142) 一次接续 WP09–WP14 六张下降、下沿离场与收手静态，连同原字节 WP08/W01 共八图。书沿腿靴前方下降并逐步越过源 `y=1448`，双手回到 W01；本组八原件及 15 板内容的离线静态审阅已完成，本机静态与最终门禁待运行。[下降与下沿静态组 brief](qiguang-work-book-exit-production-brief.md) · [本机任务](prompts/qiguang-work-book-exit-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。三金扣、中心腰扣、两侧双铆钉斜片、短裤翻边和靴饰以已验收原件为准；书从前方遮挡时不挪动身体装饰来避让。
+
+A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 及既有主线成果已保留；A16 [#136](https://github.com/lgw2023/U-AETHERIA/issues/136) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。含 WP08 的工作装九张静态、网页合书、独立原生样本与工作室演示均已有完成证据；WP09–WP14 下降、下沿与收手静态按本轮实际执行单独验收。正常速度放书、生产衣装 Binding、表情、视角和分层各自交付。
