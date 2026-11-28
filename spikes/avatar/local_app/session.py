@@ -85,8 +85,8 @@ def profile(root, core, mode, identity):
                 runtime_manifest="Contents/Resources/build.json")
 
 
-def load(root):
-    path = root / "profile.json"
+def load(root, filename="profile.json"):
+    path = root / filename
     if not path.exists() and not path.is_symlink():
         return None
     st = path.lstat()
@@ -101,13 +101,13 @@ def load(root):
     raise ValueError("配置损坏，请核对原资料路径，再保存修复")
 
 
-def save(root, data):
+def save(root, data, filename="profile.json"):
     with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
         try:
             tmp.write(json.dumps(data, ensure_ascii=False).encode())
             tmp.flush()
             os.fsync(tmp.fileno())
-            os.replace(tmp.name, root/"profile.json")
+            os.replace(tmp.name, root/filename)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 
@@ -174,8 +174,13 @@ class Session:
         self.stop = threading.Event()
         try:
             self.saved = load(root)
-        except ValueError as exc:
-            emit("profile", error=str(exc))
+        except (ValueError, OSError) as exc:
+            try:
+                self.saved = load(root, "profile-backup.json")
+            except (ValueError, OSError):
+                self.saved = None
+            message = "配置损坏，已读取最近一次备份。请核对原资料目录，再保存修复。" if self.saved else str(exc)
+            emit("profile", profile=self.saved, error=message)
         else:
             emit("profile", profile=self.saved)
 
@@ -211,10 +216,11 @@ class Session:
             stream = (self.root/"trace.jsonl").open("a") if args.probe else nullcontext(None)
             with stream as trace, (ui/"pet.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                save(self.root, data, "profile-backup.json")
                 save(self.root, data)
                 self.saved = data
                 emit("saved", profile=data)
-                with owned_host(args):
+                with owned_host(args) as host_process:
                     runtime = LocalRuntime(args, trace)
                     self.runtime = runtime
                     binary = CONTENTS / self.build["renderer"]["path"]
@@ -228,6 +234,12 @@ class Session:
                         runtime = supervise(args, runtime, binary, Catalog(ui/"assets"), self.stop, restart)
                     finally:
                         self.runtime.retire()
+            save(self.root, dict(generation=runtime.generation, mode=data["mode"],
+                                 owned_host_pid=host_process.pid if host_process else None,
+                                 owned_host_exit=host_process.returncode if host_process else None,
+                                 renderer_pid=runtime.process.pid if runtime.process else None,
+                                 renderer_exit=runtime.process.returncode if runtime.process else None),
+                 "connection-exit.json")
             emit("stopped", quit=bool(runtime and runtime.quit))
         except (OSError, RuntimeError, EOFError, ValueError, ProtocolError) as exc:
             errors = {"state_directory_must_be_private": "Core 目录须归当前用户所有，权限 0700",

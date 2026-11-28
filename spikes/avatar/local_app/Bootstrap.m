@@ -201,7 +201,7 @@ static BOOL validSignature(void) {
         }
         if ([kind isEqual:@"profile"]) {
             _start.enabled = YES;
-            if (m[@"error"]) _path.stringValue = @"";
+            if (m[@"error"] && ![p isKindOfClass:NSDictionary.class]) _path.stringValue = @"";
             _status.stringValue = m[@"error"] ?: ([p isKindOfClass:NSDictionary.class] ?
                 @"已读取保存的配置。核对目录后连接，继续上次使用。" : @"选择资料目录和连接方式后，点击「保存并连接」。");
         } else _status.stringValue = @"配置已保存，Host 与桌宠正在启动…";
@@ -256,10 +256,18 @@ static BOOL validSignature(void) {
     [self read:output.fileHandleForReading handler:^(NSDictionary *m) {
         if (m) { [self receive:m]; return; }
         [self->_worker waitUntilExit];
+        [self recordWorkerExit:self->_worker];
         self->_worker = nil;
         self->_input = nil;
         if (!self->_quitting && !self->_broken) [self failed:@"启动进程已退出，请核对依赖后重新打开应用"];
     }];
+}
+- (void)recordWorkerExit:(NSTask *)task {
+    if (!task || task.running) return;
+    NSDictionary *result = @{@"bootstrap_pid":@(getpid()), @"launcher_pid":@(task.processIdentifier),
+                             @"reason":@(task.terminationReason), @"status":@(task.terminationStatus)};
+    [[NSJSONSerialization dataWithJSONObject:result options:0 error:nil]
+        writeToFile:[_root stringByAppendingPathComponent:@"launcher-exit.json"] atomically:YES];
 }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     if (!_worker) return NSTerminateNow;
@@ -270,6 +278,7 @@ static BOOL validSignature(void) {
     // The pipe reader drains on its own queue. AppKit can enter a nested run loop
     // from terminate:, so do not wait for a callback dispatched to the main queue.
     [_worker waitUntilExit];
+    [self recordWorkerExit:_worker];
     return NSTerminateNow;
 }
 #ifdef PET_INSTRUMENTATION
