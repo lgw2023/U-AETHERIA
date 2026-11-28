@@ -1,6 +1,6 @@
 # ART-W04 · WP06 闭书双手下放初段静态制作 brief
 
-**日期：** 2026-11-28 · **Issue：** [#134](https://github.com/lgw2023/U-AETHERIA/issues/134) · **状态：** 离线静态候选已交付；本机静态专项及最终四组待验。
+**日期：** 2026-11-28 · **Issue：** [#134](https://github.com/lgw2023/U-AETHERIA/issues/134) · **状态：** 第十候选已通过本机静态专项。两档实收 34 对截图与页面 JSON，8 次切入有变化、8 次返回全图零差。
 
 本阶段接续 WP03 腰前闭书，制作一张 **WP06 闭书双手下放初段**。书仍完整可见、直立，画面左手握脊、右掌托底，书与双手较 WP03 下移；人物身份、衣装与站位保持。W01 用于衣装、锚点及后续空手终点参照。本轮分别核对 **WP03→WP06 的下放与握持**、**W01 的衣装和站位**；三图并排不表示完整放书动画已完成。
 
@@ -10,7 +10,7 @@
 
 接续 `main@2eab6cf11e041dae83b4bbdf6dec1219651a011b`，tree `21aacd33492de97905de8b3aff6f6464efa88cb5`。[PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 已合并，[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已按 Completed 关闭；最终受测 DCO head `a7586faad4880ef97f8971215cd72609aeddff44` 与合并提交的树相同，完整四组均退出 0、`clean_commit=true`。该结果保留为工作室 R02 的完成证据，不计入 WP06 的新图验收。
 
-保留 W01、WP01、WP02、WP03、WP04、WP05 六张已验收静态原画、240/240/180/540 ms 四姿势合书、ART-W06 独立原生样本、ART-W07 两衣装预览及演示应用，以及 DeepSeek、A2–A14、C03/R02。A15 [#130](https://github.com/lgw2023/U-AETHERIA/issues/130) 和 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 沿各自专项推进；制作、提交与合并前重新核对最新 main，保留后续并行更新。
+保留 W01、WP01、WP02、WP03、WP04、WP05 六张已验收静态原画、240/240/180/540 ms 四姿势合书、ART-W06 独立原生样本、ART-W07 两衣装预览及演示应用，以及 DeepSeek、A2–A14、C03/R02。本轮接入 A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 合并后的 main。iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。
 
 ## 2. 输入身份
 
@@ -73,4 +73,4 @@
 
 完整四组为 `contracts / synthetic / art-preview / native-workshop`，记录最终受测 SHA、tree、平台、实际退出码、`clean_commit`、summary 摘要与仓库外证据位置。失败批次保留；复跑仍需绑定同一最终干净提交，不能把局部通过拼成完整通过。适用专项与必需门禁全部通过后，核对最新 PR head 与并行 main 更新，按既有授权合并后核对实际合并树与受测树，再关闭 Issue。
 
-GitHub Actions 保持关闭。WP06 当前仍待本机验收；已有阶段的完成证据继续保留。本切片不新增 1800 秒常驻，生产衣装 Binding、真实系统减少动态、物理 2× 与 iPhone 另行专项。
+GitHub Actions 保持关闭。WP06 本机验收结果见[阶段报告](../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)及 [PR #135 工程回执](https://github.com/lgw2023/U-AETHERIA/pull/135)。已有阶段的完成证据继续保留。本切片不新增 1800 秒常驻，生产衣装 Binding、真实系统减少动态、物理 2× 与 iPhone 另行专项。

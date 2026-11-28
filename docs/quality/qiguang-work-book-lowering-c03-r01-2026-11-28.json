@@ -3,7 +3,7 @@
   "date": "2026-11-28",
   "stage": "ART-W04 WP06 lowering R01",
   "issue": 134,
-  "status": "offline_candidate_delivered_pending_local_acceptance",
+  "status": "local_static_art_accepted",
   "main_baseline": {
     "commit": "2eab6cf11e041dae83b4bbdf6dec1219651a011b",
     "tree": "21aacd33492de97905de8b3aff6f6464efa88cb5"
@@ -181,35 +181,211 @@
     "proof_manifest_sha256": "b4f243c155a1755416f05e594e8aadfdfdf11a260037039839179a34178256aa"
   },
   "local_single": {
-    "status": "not_run",
-    "actual_png_ui_pairs": 0,
-    "planned_png_ui_pairs": 34,
-    "planned_static": 10,
-    "planned_wp03_roundtrip": 12,
-    "planned_w01_roundtrip": 12,
-    "actual_returns": 0,
-    "planned_returns": 8,
-    "actual_observations": 0,
-    "planned_observations": 4,
-    "lifecycle": "not_run",
-    "page_errors": null,
-    "external_requests": null
+    "status": "passed",
+    "platform": "macOS 26.5.1 (25F80, arm64)",
+    "static_source_head": "2369c013ba5b7c63dbbe558d53ebbeec8d0b6d17",
+    "roundtrip_source_head": "062d6ef0ec0c0e0c80a62c979d844059a411da6a",
+    "runtime": "Chromium 151.0.7922.34 / Playwright 1.62.1",
+    "dpr": 1,
+    "zoom": 1,
+    "actual_png_ui_pairs": 34,
+    "static_pairs": 10,
+    "roundtrip_pairs": {
+      "WP03": 12,
+      "W01": 12
+    },
+    "changed_entries": 8,
+    "pixel_equal_returns": 8,
+    "differences": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "WP03",
+        "changed": 16600,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "W01",
+        "changed": 16807,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "WP03",
+        "changed": 16406,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 16592,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "WP03",
+        "changed": 65552,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "W01",
+        "changed": 66327,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "WP03",
+        "changed": 64731,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 65426,
+        "restored": 0
+      }
+    ],
+    "observations": [
+      {
+        "cond": "1x-light",
+        "images": [
+          "1x-light-WP03-0",
+          "1x-light-WP03-1",
+          "1x-light-W01-0"
+        ],
+        "events": [
+          7,
+          8,
+          9
+        ],
+        "lowering": "书顶从领饰下移到第一颗马甲扣下方，小档仍能看清竖书左侧金脊与右下托手。",
+        "w01_anchor": "W01 的平眉短口、短裤翻边、左腿带和两只靴底与 WP06 对得上。"
+      },
+      {
+        "cond": "1x-dark",
+        "images": [
+          "1x-dark-WP03-0",
+          "1x-dark-WP03-1",
+          "1x-dark-W01-0"
+        ],
+        "events": [
+          16,
+          17,
+          18
+        ],
+        "lowering": "深底上墨蓝封面靠金边辨认，下移后右掌的浅色轮廓仍与底角相接，左腕随书降低。",
+        "w01_anchor": "W01 的发梢和靴侧对比较弱，金色垂牌、袖边和靴底仍清楚，头脚未见跳位。"
+      },
+      {
+        "cond": "2x-light",
+        "images": [
+          "2x-light-WP03-0",
+          "2x-light-WP03-1",
+          "2x-light-W01-0"
+        ],
+        "events": [
+          25,
+          26,
+          27
+        ],
+        "lowering": "WP06 页顶较水平、正面略宽。两条前襟金线止于书顶，左指遮住金脊前缘，右指托住底角。",
+        "w01_anchor": "W01 可见完整腰带，WP06 腰带中段被书遮住。外侧扣件、短裤翻边和腿带仍在相应高度。"
+      },
+      {
+        "cond": "2x-dark",
+        "images": [
+          "2x-dark-WP03-0",
+          "2x-dark-WP03-1",
+          "2x-dark-W01-0"
+        ],
+        "events": [
+          34,
+          35,
+          36
+        ],
+        "lowering": "短袖下的裸前臂连到腕饰和手。书底降到裤脚附近，底角与右掌之间未见空隙，闭合页块完整。",
+        "w01_anchor": "W01 对照下双靴站位、头顶留边和右侧金星稳定。深色靴面的细节弱于金底轮廓。"
+      }
+    ],
+    "observation_extra_pairs": 0,
+    "lifecycle_extra_pngs": 2,
+    "bad_source_retained": true,
+    "bad_stage_diff_pixels": 0,
+    "manual_and_emulated_reduced_motion_block_play": true,
+    "reload": {
+      "created": 62,
+      "released": 62,
+      "live": 0,
+      "timeouts": 0,
+      "intervals": 0,
+      "raf": 0,
+      "animations": 0,
+      "trusted": true,
+      "persisted": false
+    },
+    "empty_after_reload": {
+      "value": "geometry",
+      "src": null,
+      "importHidden": true
+    },
+    "reimport_close": {
+      "created": 1,
+      "released": 1,
+      "live": 0,
+      "timeouts": 0,
+      "intervals": 0,
+      "raf": 0,
+      "animations": 0,
+      "trusted": true,
+      "persisted": false
+    },
+    "page_closed": true,
+    "browser_disconnected": true,
+    "page_errors": 0,
+    "external_requests": 0,
+    "evidence": "wp06-r01-20261128",
+    "evidence_sha256": {
+      "static/manifest.json": "951c22ef65ba7b5348d7630d5467d74bc847ee544c5305be48f6faa1dab5014e",
+      "batch04/events.json": "b8d173df95d260e3ac15272db2ded1bd4158658f7e4cf3cd3d71c1db7835026c",
+      "batch04/observations.json": "6b94777673fcae97653a333054f97c7fc151c961a0fae30ff97d946f6adef2a4",
+      "batch04/image-index.json": "a6e7f23b71b724a3fcc3d999b19d8b1cce3191c59769f6f44652d00a21be3c1e",
+      "batch04/differences.json": "66a08ee2116d61691a10171579352949cb54707e951e928efa4207a7413a097a",
+      "batch04/lifecycle.json": "6a0fe885c57f040a62c45ca0d720f9ec6822eb27660751fbc6be0a45c1c07b1b"
+    },
+    "excluded_batches": [
+      {
+        "id": "batch01",
+        "pairs": 0,
+        "reason": "guides enabled"
+      },
+      {
+        "id": "batch02",
+        "pairs": 24,
+        "reason": "buffer-based damaged PNG produced untrusted change"
+      },
+      {
+        "id": "batch03",
+        "pairs": 10,
+        "reason": "UI export download timed out"
+      }
+    ]
   },
   "final_four_groups": {
-    "status": "not_run",
-    "tested_sha": null,
-    "tested_tree": null,
-    "platform": null,
-    "clean_commit": null,
-    "contracts": null,
-    "synthetic": null,
-    "art-preview": null,
-    "native-workshop": null
+    "record": "final_clean_commit_receipt",
+    "url": "https://github.com/lgw2023/U-AETHERIA/pull/135"
   },
   "merge": {
-    "status": "not_merged",
-    "commit": null,
-    "tree": null
+    "record": "post_merge_tree_comparison",
+    "url": "https://github.com/lgw2023/U-AETHERIA/pull/135"
   },
   "continuous_lowering": "not_run",
   "production_binding": "out_of_scope",
@@ -221,5 +397,17 @@
     "actual_seconds": 0
   },
   "github_actions": "remain_disabled",
-  "evidence_location": "external delivery package; source art and machine captures are not committed"
+  "evidence_location": "external delivery package; source art and machine captures are not committed",
+  "local_intake": {
+    "external_registry": "Issue #134",
+    "crc": "passed",
+    "manifest_items_verified": 49,
+    "pngs_decoded": 27,
+    "generation_outputs_verified": 10,
+    "reviewed_raw": 3,
+    "reviewed_boards": 15,
+    "rgba_equal_cells": 3,
+    "rebuilt_boards": 15,
+    "measurement_matches_delivery": true
+  }
 }

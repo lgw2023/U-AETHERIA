@@ -2,7 +2,7 @@
 
 2026-11-28 · [Issue #134](https://github.com/lgw2023/U-AETHERIA/issues/134) · [制作 brief](../qiguang-work-book-lowering-production-brief.md)。
 
-WP06 已完成离线选稿与 15 板审阅，本机专项和最终四组待验。本任务规定实际新包到场后的验包、静态原画审阅与工程收尾。生成次数、候选、尺寸/摘要及观察以[阶段 MD](../../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)、[配对 JSON](../../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json)和交付清单的实际记录为准；本轮本机通过结论仍待实际采集与门禁。
+WP06 本机静态专项已完成。下文保留到包时的任务与复现步骤，最终工程回执见 [PR #135](https://github.com/lgw2023/U-AETHERIA/pull/135)。本任务规定实际新包到场后的验包、静态原画审阅与工程收尾。生成次数、候选、尺寸/摘要及观察以[阶段 MD](../../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)、[配对 JSON](../../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json)和交付清单的实际记录为准；本轮实测结果见阶段报告第 5、6 节。
 
 ## 可直接粘贴的简版
 
