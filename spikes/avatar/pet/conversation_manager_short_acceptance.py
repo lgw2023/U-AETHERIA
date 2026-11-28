@@ -1,10 +1,13 @@
 """Serial AppKit exercises for A15, using isolated Core and loopback DSH."""
 import argparse
 import asyncio
-from contextlib import closing
+from contextlib import ExitStack, closing
 import json
 import os
 import signal
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
@@ -22,10 +25,10 @@ from live_persona_trial import GROWTH, db_count, record
 from persona_review_acceptance import chat_turn
 from quick_chat import QuickChat
 from quick_chat_acceptance import control, inspect, ipc, open_chat, send_from_field
-from workshop_acceptance import provenance
-from workshop_follow_acceptance import visual
+from workshop_acceptance import Catalog, build as native_build, parser as pet_parser, provenance, session
+from workshop_follow_acceptance import synthetic_art, visual
 from m0.tests.identity_integration import state
-from m0.tests.integration import gone
+from m0.tests.integration import gone, ready
 from m0.tests.provider import provider
 from m0.tests.social_integration import approved_memory
 from m0.tests.test_identity_conversation import complete, new_conversation
@@ -446,26 +449,37 @@ def unknown(opts, endpoint, renderer):
 
 
 def unsupported(opts, endpoint, renderer):
-    original = QuickChat.handle
-
-    async def hide_capability(chat, method, fields):
-        result = await original(chat, method, fields)
-        if method == "chat_choices":
-            result.pop("conversation_manager", None)
-        if method.startswith("conversation_") or method == "chat_prepare_create":
-            raise AssertionError("Renderer sent an A15 method without capability")
-        return result
-
-    with patch.object(QuickChat, "handle", hide_capability):
-        with native(opts, opts.core, opts.output, synthetic=True, endpoint=endpoint, renderer_state=renderer) as pet:
-            create_source(pet, opts.core)
-            assert not control(pet, "inspect")["conversation_capability"]
-            assert not manage(pet, "open")["visible"]
-            assert "升级本机 Core" in control(pet, "inspect")["notice"]
-            control(pet, "create")
-            assert not control(pet, "inspect")["scope"]
+    old = opts.old_host.resolve()
+    tested = subprocess.check_output(["git", "-C", old, "rev-parse", "HEAD"], text=True).strip()
+    env = {**os.environ, "PYTHONPATH": str(old)}
+    command = [sys.executable, "-B", "-m", "aetheria_m0", "--state", opts.core, "start", "--adapter", "dsh",
+               "--node", shutil.which("node"), "--dsh", opts.dsh.resolve(), "--provider-port", str(endpoint.server_port)]
+    with subprocess.Popen(command, cwd=old, env=env) as host, ExitStack() as stack:
+        try:
+            status = asyncio.run(ready(opts.core))
+            owner = ipc(opts.core, "owner")
+            assert status["schema"] == 11 and "conversation_manager" not in owner
+            synthetic_art(stack)
+            args = pet_parser().parse_args(["--state", str(renderer), "--core-state", str(opts.core)])
+            args.probe = True
+            binary = native_build(args, opts.output / "build")
+            with session(args, binary, Catalog(renderer / "assets"), opts.output / "native.jsonl") as pet:
+                open_chat(pet)
+                card = create_source(pet, opts.core)
+                assert not control(pet, "inspect")["conversation_capability"]
+                assert not manage(pet, "open")["visible"]
+                assert "升级本机 Core" in control(pet, "inspect")["notice"]
+                control(pet, "create")
+                assert not control(pet, "inspect")["scope"]
+                assert not ipc(opts.core, "conversation_list", character_id=card["character_id"])["items"]
+                pet.quit()
+        finally:
+            host.terminate()
+            assert host.wait(timeout=20) == 0
+    for key in ("core_pid", "dsh_pid", "host_pid"):
+        asyncio.run(gone(status[key]))
     assert not endpoint.requests and not db_count(opts.core)
-    return dict(unsupported_capability=True, provider_requests=0)
+    return dict(unsupported_capability=True, old_core_schema=status["schema"], old_core_sha=tested, provider_requests=0)
 
 
 def run(opts):
@@ -498,4 +512,8 @@ if __name__ == "__main__":
     parser.add_argument("--mode", choices=["functional", "recovery", "a7", "a9", "a12", "unknown", "unsupported"], required=True)
     for name in ("output", "core", "dsh"):
         parser.add_argument("--" + name, type=Path, required=True)
-    run(parser.parse_args())
+    parser.add_argument("--old-host", type=Path)
+    args = parser.parse_args()
+    if args.mode == "unsupported" and not args.old_host:
+        parser.error("unsupported mode requires --old-host pointing to the A14 checkout")
+    run(args)

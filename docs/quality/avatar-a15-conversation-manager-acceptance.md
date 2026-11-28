@@ -26,10 +26,13 @@ export PYTHONPATH="$PWD:$PWD/spikes/avatar"
 python3 -B -m unittest m0.tests.test_conversation_manager spikes.avatar.tests.test_quick_chat
 node --test m0/tests/test_live_transport.mjs m0/tests/test_reconciliation.mjs
 
-for mode in functional recovery a7 a9 a12 unknown unsupported; do
+for mode in functional recovery a7 a9 a12 unknown; do
   caffeinate -di python3 -B spikes/avatar/pet/conversation_manager_short_acceptance.py \
     --mode "$mode" --dsh "$DSH" --output "$A15_OUT/$mode" --core "$A15_OUT/$mode-db" || exit 1
 done
+caffeinate -di python3 -B spikes/avatar/pet/conversation_manager_short_acceptance.py \
+  --mode unsupported --old-host "$A14_CHECKOUT" --dsh "$DSH" \
+  --output "$A15_OUT/unsupported" --core "$A15_OUT/unsupported-db"
 
 caffeinate -di python3 -B spikes/avatar/pet/conversation_manager_acceptance.py \
   --seconds 1800 --dsh "$DSH" --output "$A15_OUT/resident" --core "$A15_OUT/resident-db"
