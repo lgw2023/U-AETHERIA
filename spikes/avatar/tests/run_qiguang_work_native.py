@@ -363,6 +363,7 @@ def exercise(binary, sample, manifest, output, summary):
 
         key = session.start_at(2)
         replaced = session.request("reload", sample=str(sample))
+        runtime_binding(replaced["state"], manifest, summary)
         require(replaced["state"]["player_generation"] == key[0] + 1, "successful work reload did not advance the player generation")
         require(bound_state(replaced["state"], manifest, ENTRY) == baselines[ENTRY]["image_digest"], "reload did not restore WP01")
         reload_record = {"control": "reload", "requested_frame": 2, "route": ENTRY, "status": "passed"}
@@ -377,6 +378,7 @@ def exercise(binary, sample, manifest, output, summary):
         session.request("reduce", value=True)
         generation = replaced["state"]["player_generation"]
         reduced_reload = session.request("reload", sample=str(sample))
+        runtime_binding(reduced_reload["state"], manifest, summary)
         require(reduced_reload["state"]["player_generation"] == generation + 1 and
                 reduced_reload["state"].get("reduced_motion") is True,
                 "reload did not preserve active reduced motion")

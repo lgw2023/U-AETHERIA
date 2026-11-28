@@ -26,7 +26,7 @@
 
 | 检查 | 实际结果 |
 |---|---|
-| 干净组件提交 | `67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a`，运行前后干净 |
+| 干净组件提交 | `23a0b304383b4ef8387b302c42b643fb4ee732d3`，运行前后干净 |
 | 相关 unittest | **66/66**；新增准备/契约 18，新增驱动断言 15，既有 W06 相关 33；退出 0 |
 | 原件准备与 verify | **4 route / 4 PNG / 4 segments / 1200 ms**；四张复制件与登记原件逐字节一致，1086×1448 RGBA8 |
 | 合成准备与 verify | 4 route / 4 PNG，显式 synthetic，186×248 RGBA8 |
@@ -36,7 +36,7 @@
 | AppKit 构建探测 | 退出 2，明确要求 macOS；未编译原生应用 |
 | 原生专项驱动探测 | 退出 1，`status=not_run`；实际原件播放 **0 轮** |
 
-unittest 日志 SHA-256：`49f55ea9a71c6794f74e089ad92d0978e42c5bcc0d9e6ea6a2c33df2a4f6cf37`。组件回执、两类 prepare/verify、原生平台拒绝和源码摘要见同名 JSON；机器证据留仓库外。C++ 字节校验通过仅说明 PNG 契约检查器的行为，不代表 AppKit 编译、窗口呈现或原画目视通过。
+unittest 日志 SHA-256：`6ba595a78dbfd77eb821f69ab3d3e5e78df1d5b2f3a8635be9220bdb2a3f72e8`。组件回执、两类 prepare/verify、原生平台拒绝和源码摘要见同名 JSON；机器证据留仓库外。C++ 字节校验通过仅说明 PNG 契约检查器的行为，不代表 AppKit 编译、窗口呈现或原画目视通过。
 
 输入直接复用 `qiguang-work-book-closing-timing-c03-r01-2026-11-28.zip`，**19,384,664 bytes**，SHA-256 `08617f76af8b4ea0531e5f3b5887177121e854778a92d1d54a2d9a304a65ebbd`。本轮未新增原画、重打 ZIP 或修改旧包的历史状态。四原件身份及新代码摘要已在 JSON 锁定。
 

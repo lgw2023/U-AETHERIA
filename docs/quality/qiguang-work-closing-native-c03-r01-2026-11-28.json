@@ -37,7 +37,7 @@
     "schema": "qiguang-work-closing-sample/v1",
     "asset_routes": 4,
     "unique_png": 4,
-    "source_commit": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+    "source_commit": "23a0b304383b4ef8387b302c42b643fb4ee732d3",
     "source_size_px": [
       1086,
       1448
@@ -106,17 +106,17 @@
   "portable_checks": {
     "schema": "work-native-component-checks/v1",
     "status": "passed",
-    "component_head": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+    "component_head": "23a0b304383b4ef8387b302c42b643fb4ee732d3",
     "component_scope": "Partial source checkout with byte-verified baseline; not the final full repository head or all-four gate",
     "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
     "python": "3.12.14",
     "node": "v24.22.3",
-    "started_at": "2026-11-28T05:15:44.141844+00:00",
+    "started_at": "2026-11-28T05:21:26.104139+00:00",
     "portable_tests": {
       "exit_code": 0,
       "tests": 66,
-      "elapsed_s": 8.454,
-      "log_sha256": "49f55ea9a71c6794f74e089ad92d0978e42c5bcc0d9e6ea6a2c33df2a4f6cf37",
+      "elapsed_s": 8.84,
+      "log_sha256": "6ba595a78dbfd77eb821f69ab3d3e5e78df1d5b2f3a8635be9220bdb2a3f72e8",
       "new_preparer": 18,
       "new_driver": 15,
       "existing_w06": 33
@@ -125,10 +125,10 @@
       "original": {
         "prepare_exit_code": 0,
         "verify_exit_code": 0,
-        "prepare_log_sha256": "efef52d727df22797e8c14497b729a60b1438b8422a2083098ee985c4666a1da",
-        "verify_log_sha256": "efef52d727df22797e8c14497b729a60b1438b8422a2083098ee985c4666a1da",
-        "manifest_sha256": "c412a3c147e7e0906c4ce5bfcdf24333ec349965d9aaa9d4773eeb2e215e5dd9",
-        "source_commit": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+        "prepare_log_sha256": "b18037a5edb3d352cdf5e7098cc8c4d9f834dcf34a799b5a565ed02ec391d98a",
+        "verify_log_sha256": "b18037a5edb3d352cdf5e7098cc8c4d9f834dcf34a799b5a565ed02ec391d98a",
+        "manifest_sha256": "be76460f7b5992492de15649b23fcc9abcfaba32e1ba5f604c6175e69339c784",
+        "source_commit": "23a0b304383b4ef8387b302c42b643fb4ee732d3",
         "routes": 4,
         "unique_png": 4,
         "segments": 4,
@@ -138,10 +138,10 @@
       "synthetic": {
         "prepare_exit_code": 0,
         "verify_exit_code": 0,
-        "prepare_log_sha256": "58ca5604ccb808c2c2fdd322e516c08d158143d18fb0a8d0fe4c001c54f87f83",
-        "verify_log_sha256": "58ca5604ccb808c2c2fdd322e516c08d158143d18fb0a8d0fe4c001c54f87f83",
-        "manifest_sha256": "d6e1bdc0272a44966f9aef081a2c5e1b165a19ca31cfd93ccf5a1a9c5882f0ac",
-        "source_commit": "67ad7b9f5bda8a6a31a27fb81bcb135caaf8b18a",
+        "prepare_log_sha256": "7bdf1243b1bf1cdb3becacdc243bde43ca54b2c8e1a1dda5a3fe8d31e8f0c486",
+        "verify_log_sha256": "7bdf1243b1bf1cdb3becacdc243bde43ca54b2c8e1a1dda5a3fe8d31e8f0c486",
+        "manifest_sha256": "9ae0599c0db7bd34e78ff970b5377b1c4e978d03c8bc5adab68d16d63f07cd3a",
+        "source_commit": "23a0b304383b4ef8387b302c42b643fb4ee732d3",
         "routes": 4,
         "unique_png": 4,
         "segments": 4,
@@ -164,11 +164,11 @@
       "status": "not_run",
       "actual_playback_runs": 0,
       "clean_component_commit": true,
-      "log_sha256": "8bbc4370c929165bf67d6d47633c7373c9bba00f20ad98eb044f9dd8b4da8a6c",
-      "summary_sha256": "ce364b47b0ed84a6f7c6c20b49cc65c8a29227d78a2ee1341f1265fb800adaf0"
+      "log_sha256": "f62db3934879b67f4605ee6121bdb3c08b42efd34a02406bc8b1f7e87441514a",
+      "summary_sha256": "b79b98567ddaf371c3c8df4568d4b5ffc6ca64e59ff08b27b82f0051bd43004d"
     },
     "clean_component_commit": true,
-    "finished_at": "2026-11-28T05:15:53.943000+00:00"
+    "finished_at": "2026-11-28T05:21:36.249997+00:00"
   },
   "native_png_validator": {
     "status": "passed",
@@ -190,7 +190,7 @@
     "spikes/avatar/pet/qiguang_work_sample.py": "87aad6f785f161669ea06e85a3620b68a30212bbf729d27b13f77e6bb71ea6dc",
     "spikes/avatar/pet/QiguangWorkClosingSample.mm": "3ce6dd91c99a886bdf6107055264a9708bb65ed8395538109bc32d56bc0f1a74",
     "spikes/avatar/pet/build_qiguang_work_sample.sh": "3076e9fa1f4913c940079155359030dd1ef2c901f9c85bbfed646ce7ef3e9227",
-    "spikes/avatar/tests/run_qiguang_work_native.py": "62d1c9c4ce39c7ebca9876e4185905a8aae9f647b6b4d054c3bc8f0a9b2d5ae2",
+    "spikes/avatar/tests/run_qiguang_work_native.py": "4e0a1684bdbadcd749c4ed0411b7b8ba81563b5a0531ed37eff70961cc84f853",
     "spikes/avatar/tests/test_qiguang_work_sample.py": "c577ac78e0903de975ca998c636e1999624fd372a32f6b2e7512b43c8f63d02b",
     "spikes/avatar/tests/test_qiguang_work_native_driver.py": "f40248bea964933768d624bb419d995b23d996cf6621a10335c02ecbeae80979",
     "scripts/checks/native-workshop.sh": "d1592708e2770ec8e087047a0b55277c1317efe9c243e8bd79ed2953358e1cdf"
