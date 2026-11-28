@@ -191,3 +191,14 @@ python3.12 -B -m m0.tests.cognitive_integration \
 ```
 
 [实测与边界](../docs/implementation/m14-cognitive-integration.md)
+
+### 在已启动的 live Host 应用文字路由
+
+准备固定运行时后，在需要的凭据环境中启动以下命令。为 Renderer 指定同一 `--core-state`，打开快捷聊天的“文字服务…”，填写凭据引用并离线核对。初次使用可以从空的私有状态目录开始。
+
+```sh
+python3 -m aetheria_m0 --state "$AETHERIA_M0_STATE" start --adapter live \
+  --node "$(command -v node)" --dsh "$PWD/m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js"
+```
+
+原有私有 live-route.json 和 route-check 继续使用原 grant 算法。使用设置窗口管理后，外部修改会使已核对版本失效，需在窗口重新核对并显式应用。route-check 读取磁盘及运行它的进程环境。窗口从实际 Core 读取运行状态及凭据可用性。详见[原生操作路径](../spikes/avatar/pet/README.md#从快捷聊天配置当前-host-的文字服务)和[私有方法](../docs/specifications/process-ipc.md#ava-a14-本机文字服务)。

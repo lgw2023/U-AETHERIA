@@ -53,7 +53,7 @@ def edit(pet, pair):
 
 
 @contextmanager
-def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None, renderer_state=None):
+def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None, renderer_state=None, host_credentials=None):
     directory = nullcontext(str(renderer_state)) if renderer_state else tempfile.TemporaryDirectory(prefix="a12-ui-", dir="/tmp")
     with directory as tmp, ExitStack() as stack:
         root = Path(tmp)
@@ -68,20 +68,27 @@ def native(opts, core, out, *, synthetic=False, endpoint=None, categories=None, 
             cfg = configure(core, endpoint, calls=24, categories=categories, model="a12-fixture")
             stack.enter_context(patch.dict(os.environ, {cfg["credential_ref"]: endpoint.key}))
         credentials = {}
-        if not synthetic:
+        if host_credentials is not None:
+            stack.enter_context(patch.dict(os.environ))
+            credentials.update(host_credentials)
+            for ref in credentials:
+                os.environ.pop(ref, None)
+        elif not synthetic:
             ref = read_route(core).public["credential_ref"]
             stack.enter_context(patch.dict(os.environ))
             credentials[ref] = os.environ.pop(ref)
         binary = build(args, out/"build")
         with patch.dict(os.environ, credentials):
             stack.enter_context(owned_host(args))
-        status = asyncio.run(ready(core))
+        status = ipc(core, "status") if host_credentials is not None else asyncio.run(ready(core))
         with session(args, binary, Catalog(root/"assets"), out/"native.jsonl") as pet:
             open_chat(pet)
             yield pet
+            status = ipc(core, "status")
             pet.quit()
     for key in ("dsh_pid", "core_pid", "host_pid"):
-        asyncio.run(gone(status[key]))
+        if status.get(key):
+            asyncio.run(gone(status[key]))
 
 
 def prepare_fields(pet, endpoint, scope):

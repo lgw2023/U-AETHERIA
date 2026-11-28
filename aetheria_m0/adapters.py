@@ -126,20 +126,31 @@ class DSHAdapter:
                     raise ProtocolError("credential_source_mismatch")
                 yield adapter
             finally:
+                # Cancellation may arrive while a naturally rotating session is
+                # already shutting down. Join that cleanup before replacing DSH.
+                cleanup = asyncio.create_task(cls.close_process(proc, sdk, bridge))
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    await cleanup
+                    raise
+
+    @staticmethod
+    async def close_process(proc, sdk, bridge):
+        if proc.returncode is None:
+            try:
+                await sdk.call("shutdown", timeout=1.5, sdk=True)
+            except (EOFError, OSError, ProtocolError):
+                pass
+            try:
+                await asyncio.wait_for(proc.wait(), 1.5)
+            except TimeoutError:
                 if proc.returncode is None:
-                    try:
-                        await sdk.call("shutdown", timeout=1.5, sdk=True)
-                    except (EOFError, OSError, ProtocolError):
-                        pass
-                    try:
-                        await asyncio.wait_for(proc.wait(), 1.5)
-                    except TimeoutError:
-                        if proc.returncode is None:
-                            proc.kill()
-                        await proc.wait()
-                await sdk.close()
-                if bridge:
-                    await bridge.close()
+                    proc.kill()
+                await proc.wait()
+        await sdk.close()
+        if bridge:
+            await bridge.close()
 
     async def seed_history(self, history):
         result = await self.bridge.call("seedHistory", {"sessionId": self.session, "history": history})
