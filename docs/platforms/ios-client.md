@@ -1,5 +1,9 @@
 # iOS Client 工程说明
 
+## 当前实验实现
+
+[IOS-01 独立客户端](../../clients/ios/README.md)提供 SwiftUI 四页、内存 Mock 状态机、Swift Package 测试及 Simulator 验收入口，跟踪于 [Issue #122](https://github.com/lgw2023/U-AETHERIA/issues/122)。它不连接真实 Mac；iOS 17 等工程配置仅用于本轮实验，不冻结下述平台选型。实际通过范围以 PR 绑定提交的验收记录为准。
+
 ## 技术方向
 
 采用 SwiftUI 原生应用。网络层实现 ADR-0022 API 契约；本地缓存使用 SQLite/Core Data 候选方案，选型以离线缓存、加密、迁移和 Swift 生态评估为依据。Live2D Native/Metal 与 Web 渲染需对照授权、性能、内存、资源复用和可访问性测试。
