@@ -55,8 +55,9 @@ def repair_cases(app, output):
         manifest.write_text(json.dumps(data))
         if name != "signature":
             # Model a valid build pointing at an expired installation, without moving shared dependencies.
-            for p in (copy/"Contents", copy/"Contents/MacOS", copy/"Contents/_CodeSignature"):
-                p.chmod(0o700)
+            # codesign replaces the Mach-O signature and its sealed-resource inventory.
+            for member in (copy, *copy.rglob("*")):
+                member.chmod(member.stat().st_mode | 0o200)
             subprocess.run(["/usr/bin/codesign","--force","--sign","-",copy],check=True)
         root = output/(name+"-profile")
         root.mkdir()
