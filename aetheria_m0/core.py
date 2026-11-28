@@ -6,12 +6,14 @@ from itertools import groupby
 import fcntl
 import os
 import re
+import sqlite3
 import sys
 import time
 import uuid
 
 from .perception import command as perception_command
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
+from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import read_route, route_memory_enabled, route_persona_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
@@ -63,6 +65,10 @@ class Core:
         self.context_operation = None
         self.preview = getattr(config, "cognitive_context_preview", False)
         self.live = read_route(config.state) if getattr(config, "adapter", None) == "live" else None
+        self.retiring = False
+        self.runtime = None
+        self.runtime_started = asyncio.Event()
+        self.settings = ServiceSettings(self) if hasattr(config, "state") else None
         config.live = self.live
         self.connection = self.live.state if self.live else None
         self.retire_session = False
@@ -81,9 +87,23 @@ class Core:
     def effective_recipient(self):
         if self.live:
             current = read_route(self.config.state)
-            return self.recipient if current == self.live and current.enabled else ProviderRecipient.from_live(None)
+            return self.recipient if current == self.live and current.enabled and not self.retiring else ProviderRecipient.from_live(None)
         return self.recipient
 
+
+    def start_runtime(self):
+        self.retiring = False
+        self.runtime_state = "starting"
+        started = self.runtime_started = asyncio.Event()
+        self.runtime = asyncio.create_task(self.supervise())
+
+        def finished(task):
+            if not task.cancelled() and task.exception() is not None:
+                self.runtime_state = "unavailable"
+                diagnostic("core_driver_failed")
+            started.set()
+
+        self.runtime.add_done_callback(finished)
 
     async def supervise(self):
         factory = DSHAdapter if self.config.adapter in ("dsh", "live") else MockAdapter
@@ -135,6 +155,7 @@ class Core:
                     self.runtime_state = "ready"
                     if self.live and self.connection == "enabled":
                         self.connection = "sdk_ready"
+                    self.runtime_started.set()
                     rotated = await self.drive(adapter, session, scope)
                     if rotated:
                         self.runtime_state = "starting"
@@ -178,6 +199,8 @@ class Core:
 
     async def reconcile(self, adapter: Adapter, session_filter=None):
         rows = self.store.reconciliation_targets(session_filter)
+        if self.live:
+            rows = [r for r in rows if (self.store.live_route(r["operation"]) or {}).get("grant") == self.live.grant]
         for session, group in groupby(rows, key=lambda row: row["session"]):
             by_message = {row["message"]: row for row in group}
             targets = [{"messageId": message, "turn": row["turn"], "terminal": row["state"] == "unknown"}
@@ -451,7 +474,8 @@ class Core:
     def domain_command(self, method, request):
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
-            return {**identity.owner(), "lifecycle_receipts": 1, "profile_receipts": 1, "persona_review": 1}
+            capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "profile_receipts": 1, "persona_review": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -554,6 +578,11 @@ class Core:
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
                     "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+        if method in SERVICE_METHODS and self.settings:
+            try:
+                return self.settings.command(method, request, valid_id)
+            except sqlite3.Error:
+                raise Rejected("persistence_failed") from None
         if method in DOMAIN_COMMANDS:
             return self.domain_command(method, request)
         if method in SOCIAL_COMMANDS:
@@ -591,7 +620,7 @@ class Core:
             if self.live and not self.store.get(op):
                 if scope == LEGACY:
                     raise Rejected("scoped_conversation_required")
-                if self.runtime_state != "ready":
+                if self.runtime_state != "ready" or (self.settings and (self.settings.switching or self.settings.deferred_receipt)):
                     raise Rejected("live_unavailable")
                 self.live.check(self.config.state)
             created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live)
@@ -684,14 +713,7 @@ async def run(config):
             diagnostic("unsupported_version")
             return
         core = Core(config, store)
-        runtime = asyncio.create_task(core.supervise())
-
-        def runtime_finished(task):
-            if not task.cancelled() and task.exception() is not None:
-                core.runtime_state = "unavailable"
-                diagnostic("core_driver_failed")
-
-        runtime.add_done_callback(runtime_finished)
+        core.settings.boot()
         try:
             while True:
                 request = await receive(reader)
@@ -711,6 +733,9 @@ async def run(config):
         finally:
             if core.live:
                 core.stop_live("host_stopped", revoked=True)
-            runtime.cancel()
-            await asyncio.gather(runtime, return_exceptions=True)
+            if core.settings.transition:
+                await core.settings.transition
+            if core.runtime:
+                core.runtime.cancel()
+                await asyncio.gather(core.runtime, return_exceptions=True)
             store.close()

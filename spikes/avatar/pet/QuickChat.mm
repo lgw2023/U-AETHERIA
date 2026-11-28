@@ -1,6 +1,7 @@
 #import "QuickChat.h"
 #import "MemoryWindow.h"
 #import "ProfileWindow.h"
+#import "ServiceWindow.h"
 #import "LifecycleWindow.h"
 #import "PersonaWindow.h"
 #import "../apple/Spike.h"
@@ -23,6 +24,8 @@ static NSString *failure(NSString *code) {
     NSWindow *_window;
     MemoryWindow *_memory;
     ProfileWindow *_profile;
+    ServiceWindow *_service;
+    NSButton *_serviceButton;
     LifecycleWindow *_manager;
     NSButton *_manage;
     NSString *_managerOwner;
@@ -70,8 +73,10 @@ static NSString *failure(NSString *code) {
         _memory = [MemoryWindow new];
         _persona = [PersonaWindow new];
         _profile = [ProfileWindow new];
+        _service = [ServiceWindow new];
         _manager = [LifecycleWindow new];
         __weak QuickChat *weak = self;
+        _service.routeChanged = ^{ [weak invalidateReplyProjection]; };
         _manager.changed = ^(NSDictionary *current, NSString *method) {
             [weak lifecycleChanged:current method:method];
         };
@@ -333,7 +338,8 @@ static NSString *failure(NSString *code) {
     _manage = [self button:@"管理角色…" action:@selector(openManager:)];
     NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona,_manage]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
-    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton]];
+    _serviceButton = [self button:@"文字服务…" action:@selector(openService:)];
+    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton,_serviceButton]];
     _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
     _turns = [NSPopUpButton new];
     _turns.target = self;
@@ -377,24 +383,30 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)coreRestarted {
+    [_service coreRestarted];
     [_memory connectionLost:@"unavailable"];
     [self resetHistory];
     [self controls];
     [self refresh];
 }
+- (void)invalidateReplyProjection {
+    ++_sourceRevision;
+    [self clearBasis];
+    if (_delta.length && _history.string.length >= _committedLength) {
+        [_history.textStorage deleteCharactersInRange:NSMakeRange(_committedLength, _history.string.length - _committedLength)];
+        [_delta setString:@""];
+        _offset = @0;
+    }
+}
+
 - (void)memoryChanged:(NSString *)character {
     if ([_scope[@"character_id"] isEqual:character]) {
-        ++_sourceRevision;
-        [self clearBasis];
-        if (_delta.length && _history.string.length >= _committedLength) {
-            [_history.textStorage deleteCharactersInRange:NSMakeRange(_committedLength, _history.string.length - _committedLength)];
-            [_delta setString:@""];
-            _offset = @0;
-        }
+        [self invalidateReplyProjection];
         [self refresh];
     }
     [_persona memoryChanged:character];
 }
+- (void)openService:(id)sender { [_service open]; }
 - (void)openManager:(id)sender { [_manager openForOwner:_managerOwner]; }
 
 - (void)lifecycleChanged:(NSDictionary *)current method:(NSString *)method {
@@ -428,7 +440,7 @@ static NSString *failure(NSString *code) {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)stop { [_service close]; [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
 
 - (void)controls {
@@ -773,6 +785,11 @@ static NSString *failure(NSString *code) {
 - (BOOL)timerActive { return _timer.valid; }
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"chat"];
+    if ([action isEqual:@"service"]) {
+        if ([command[@"service"] isEqual:@"open"]) [_serviceButton performClick:nil];
+        evidence(@{@"kind":@"chat_probe",@"action":action,@"service":[_service probe:command]});
+        return;
+    }
     if ([action isEqual:@"manager"]) {
         if ([command[@"manager"] isEqual:@"open"] && _manage.enabled) [_manage performClick:nil];
         evidence(@{@"kind":@"chat_probe", @"action":action, @"manager":[_manager probe:command]});
