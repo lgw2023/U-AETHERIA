@@ -3,7 +3,7 @@
   "stage": "ART-W04 WP08 R01",
   "date": "2026-11-28",
   "issue": 140,
-  "status": "offline_static_reviewed_pending_local_acceptance",
+  "status": "local_static_accepted",
   "baseline": {
     "main": "89bbb7ec2aeb6faabddfdb65037b1ee1ee93e5ed",
     "tree": "6703eba578f19a94acbfc7dd3f0280759348c81a",
@@ -321,31 +321,31 @@
     "private_assets_in_repo": false
   },
   "local_acceptance": {
-    "status": "not_run",
-    "actual_png_ui_pairs": 0,
+    "status": "passed",
+    "actual_png_ui_pairs": 34,
     "planned_png_ui_pairs": 34,
     "scenarios": [
       {
         "name": "WP08 two sizes, four backgrounds and light guides",
         "planned_pairs": 10,
-        "actual_pairs": 0
+        "actual_pairs": 10
       },
       {
         "name": "WP07 to WP08 to WP07",
         "planned_pairs": 12,
-        "actual_pairs": 0
+        "actual_pairs": 12
       },
       {
         "name": "W01 to WP08 to W01",
         "planned_pairs": 12,
-        "actual_pairs": 0
+        "actual_pairs": 12
       }
     ],
     "planned_reused_observations": 4,
-    "actual_reused_observations": 0,
+    "actual_reused_observations": 4,
     "planned_changed_entries": 8,
     "planned_zero_difference_returns": 8,
-    "lifecycle_status": "not_run",
+    "lifecycle_status": "passed",
     "lifecycle_required": [
       "bad PNG retains confirmed source and stage pixels",
       "manual reduced motion",
@@ -361,24 +361,227 @@
       1448
     ],
     "planned_dpr": 1,
-    "planned_zoom_percent": 100
+    "planned_zoom_percent": 100,
+    "actual_changed_entries": 8,
+    "actual_zero_difference_returns": 8,
+    "comparisons": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "WP07",
+        "changed": 16649,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "W01",
+        "changed": 17131,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "WP07",
+        "changed": 16505,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 16973,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "WP07",
+        "changed": 65709,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "W01",
+        "changed": 67509,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "WP07",
+        "changed": 65143,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 66790,
+        "restored": 0
+      }
+    ],
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "observations": [
+      {
+        "cond": "1x-light",
+        "images": [
+          "1x-light-WP07-0",
+          "1x-light-WP07-1",
+          "1x-light-W01-0"
+        ],
+        "events": [
+          7,
+          8,
+          9
+        ],
+        "observation": "浅底从左拇指与金脊间透出，右手在书外。左肘仍弯，封面略低于 WP07，仍挡住 W01 可见的中央带扣。腿带与双靴位置接近。"
+      },
+      {
+        "cond": "1x-dark",
+        "images": [
+          "1x-dark-WP07-0",
+          "1x-dark-WP07-1",
+          "1x-dark-W01-0"
+        ],
+        "events": [
+          16,
+          17,
+          18
+        ],
+        "observation": "深底衬出整条金脊。左手松开且停在腰旁，右手仍离书底。书在短裤前略降，E02 正视、星饰和靴形接续 W01，小档未见整身跳位。"
+      },
+      {
+        "cond": "2x-light",
+        "images": [
+          "2x-light-WP07-0",
+          "2x-light-WP07-1",
+          "2x-light-W01-0"
+        ],
+        "events": [
+          25,
+          26,
+          27
+        ],
+        "observation": "可分清各指与金脊的轮廓，左腕经裸臂接回短袖，右手保持撤托。窄页块和下方金线一起下移，书底刚过裤脚。与 W01 对照仍遮中央带扣，靴底略低。"
+      },
+      {
+        "cond": "2x-dark",
+        "images": [
+          "2x-dark-WP07-0",
+          "2x-dark-WP07-1",
+          "2x-dark-W01-0"
+        ],
+        "events": [
+          34,
+          35,
+          36
+        ],
+        "observation": "深底能分开左指与连续金脊，仍能看见弯肘和右掌的空隙。书角、书顶页块和封边完整，书仍在腰前。腿带、发饰与双靴可同 W01 对照，细看脚底略低。"
+      }
+    ],
+    "extra_png_only": 2,
+    "extra_pairs": 0,
+    "failed_browser_batches": 0,
+    "preflight_failure": "Default Python lacked Pillow. Verification reran in a dedicated environment.",
+    "import_events": {
+      "selections": 39,
+      "trusted_click_change_pairs": 39
+    },
+    "lifecycle": {
+      "badScreenshotDiffPixels": 0,
+      "reduced": {
+        "manual": true,
+        "emulatedSystem": true
+      },
+      "beforeReload": {
+        "created": 62,
+        "released": 61,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "reload": {
+        "created": 62,
+        "released": 62,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "empty": {
+        "value": "geometry",
+        "src": null,
+        "importHidden": true
+      },
+      "beforeClose": {
+        "created": 1,
+        "released": 0,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "closed": {
+        "created": 1,
+        "released": 1,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "pageClosed": true,
+      "browserDisconnected": true,
+      "errors": [],
+      "requests": [],
+      "bad_source_retained": true,
+      "real_os_switch": "not_run",
+      "visibility_simulation": "not_run"
+    },
+    "evidence_root": "wp08-r01/",
+    "evidence_sha256": {
+      "intake.json": "716b58a4400d46914caa07739d0f1914008d03a296d920679289f297a6cc9fa3",
+      "build.json": "46eb86e3c9a08ce5f3a4ebc6a935c8eb72fb2a01bb289b8116793ad11ccba592",
+      "measure.json": "e8d2123ccffd62cc8d78a330acf8bd96b66a4840df3ab2ea8dcaeb926812712e",
+      "verify.json": "bd69316358e1d8aa5e6c01314c4e853f87ef4d163b9ddacb68422bf07fdb0c84",
+      "static/manifest.json": "77776faea2d59472dd8119725453bc3f8cdef7b389083c08b1680c3b679a5fd8",
+      "batch01/observations.json": "76296e4fcf6f703694c12d698a47b79f422e209d4ade9619b0a123013136c876",
+      "batch01/events.json": "32a686109f69fc7f4e298e33acb83bea9727339f5183791f689bb5d97273a117",
+      "batch01/captures.json": "2e15734e31bc218f4feeaf3f5b107be60616a4db308fd28bf9ecfdee197c8a11",
+      "batch01/image-index.json": "d43936440421b0ee68349ae3e3a3e78eeaeb687eb026445c15d3567d963d3ded",
+      "batch01/differences.json": "feb475acfab07a03ebce05d4fba6cf7ae84382ca0c4166a79887a0ad7904a0bd",
+      "batch01/lifecycle.json": "63ecb01c50de289bc639f1436835f8e5b39f5fbbbca88b0096ed51553d9b90e7"
+    },
+    "preview_commit": "f732f13528976c6673a6101b653bb88d1a4bbfa5"
   },
   "engineering": {
     "command": "python3 scripts/local_checks.py",
-    "status": "not_run",
-    "tested_head": null,
-    "tested_tree": null,
-    "actual_platform": null,
-    "suites": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "clean_commit": null,
-    "summary_sha256": null,
-    "merge_commit": null,
-    "merged_tree": null,
+    "final_receipt": "https://github.com/lgw2023/U-AETHERIA/pull/141",
+    "merge_receipt": "https://github.com/lgw2023/U-AETHERIA/issues/140",
+    "private_receipt": "wp08-r01/final-receipt.json",
     "github_actions_enabled": false,
     "new_1800_second_runs": 0
   },
@@ -404,5 +607,38 @@
     "physical 2x",
     "iPhone",
     "production outfit Binding"
-  ]
+  ],
+  "pr": 141,
+  "local_intake": {
+    "status": "passed",
+    "mode": "complete-package",
+    "manifest_files": 37,
+    "source_pngs": 3,
+    "decoded_sources": 3,
+    "offline_pngs": 15,
+    "source_cells_equal": 3,
+    "source_cells_total": 3,
+    "all_package_pngs_decoded": 20,
+    "generation_outputs_verified": 3,
+    "generation_selected": 3,
+    "mutation": false,
+    "entries": 38,
+    "crc": "passed",
+    "old_raw_byte_equal": [
+      "WP07",
+      "W01"
+    ],
+    "reviewed_raw": 3,
+    "reviewed_boards": 15,
+    "boards_rebuilt": 15,
+    "gap_sample": {
+      "y": 990,
+      "alpha_lt": 128,
+      "x_inclusive": [
+        450,
+        460
+      ],
+      "pixels": 11
+    }
+  }
 }

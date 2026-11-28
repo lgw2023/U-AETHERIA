@@ -103,8 +103,8 @@ Avatar Workshop 代码已合并，八形象可以从私有本机包加载。逐�
 
 WP07 闭书单侧撤托已完成本机 34 对 single 静态、生命周期及最终干净提交四组验收，[PR #139](https://github.com/lgw2023/U-AETHERIA/pull/139) 已合并、[Issue #137](https://github.com/lgw2023/U-AETHERIA/issues/137) 已 Completed，受测与合并树相同。左手握金脊独立承重、右托手撤开的静态结论保留。[WP07 阶段记录](docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
 
-当前 [Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 接续 WP08 闭书最后离手初段静态。三次真实生成后，第三稿经主审和独立离线审阅选定：左指全部离开金脊，右手延续撤托；左肘仍弯，完整直立闭书小幅下移，仍遮住中央带扣。三原件及全部 15 板已实看，20 PNG 完整解码、原尺寸三格逐 RGBA 相等；本机 single 与最终四组待执行。[WP08 brief](docs/art-direction/qiguang-work-book-hand-release-production-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-hand-release-local-codex-2026-11-28.md) · [阶段记录](docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)。
+当前 [Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 接续 WP08 闭书最后离手初段静态。三次真实生成后，第三稿经主审和独立离线审阅选定：左指全部离开金脊，右手延续撤托；左肘仍弯，完整直立闭书小幅下移，仍遮住中央带扣。三原件及全部 15 板已实看，20 PNG 完整解码、原尺寸三格逐 RGBA 相等；本机实收 34 对，8 次切入有变化、8 次返回全图零差，4 条可信点选观察及生命周期通过。最终四组与合并树见[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。[WP08 brief](docs/art-direction/qiguang-work-book-hand-release-production-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-hand-release-local-codex-2026-11-28.md) · [阶段记录](docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)。
 
-四姿势合书、原生样本、两衣装工作室及八张已验收静态继续保留，W01 仍为最终空手目标；下沿离场、收手和正常速度放书逐项接续。A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 已保留；A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。
+四姿势合书、原生样本、两衣装工作室及含 WP08 的九张已验收静态继续保留，W01 仍为最终空手目标；下沿离场、收手和正常速度放书逐项接续。A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 已保留；A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。
 
 M3 iPhone 产品客户端、M4 主动行为与设备同步、M5 正式发行处于规划阶段。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)

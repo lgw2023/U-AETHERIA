@@ -2,7 +2,7 @@
 
 2026-11-28 · [Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) · [制作 brief](../qiguang-work-book-hand-release-production-brief.md)。
 
-本任务用于 WP08 最终交付包到场后的 macOS 验包、原画静态审阅及工程收尾。本次三次真实生成后，第三稿经主审和独立离线审阅选定；三原件及全部 15 板均已实看，20 PNG 完整解码、原尺寸三格 3/3 逐 RGBA 相等，本机尚未执行。实际来源、生成追溯、原件／ZIP 摘要、离线观察和最新状态以[阶段 MD](../../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)、[配对 JSON](../../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json)、Issue #140 和包内清单为准。WP07 已通过的结果作为前序基线。
+本任务用于 WP08 最终交付包到场后的 macOS 验包、原画静态审阅及工程收尾。本次三次真实生成后，第三稿经主审和独立离线审阅选定；三原件及全部 15 板均已实看，20 PNG 完整解码、原尺寸三格 3/3 逐 RGBA 相等，以下保留收包时的任务与操作步骤。本机实收 34 对，8 次返回全图零差，4 条可信观察及生命周期通过。最终工程回执见 [PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。实际来源、生成追溯、原件／ZIP 摘要、离线观察和最新状态以[阶段 MD](../../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)、[配对 JSON](../../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json)、Issue #140 和包内清单为准。WP07 已通过的结果作为前序基线。
 
 最终 ZIP 大小及 SHA-256 登记于 [Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 或公开阶段报告外部；本机先按该登记核验。包内 brief／任务只引用登记位置，不写入自身 ZIP 摘要。本轮实际 PR 以 Issue 中关联的 Draft PR 为准，不预设编号。
 
