@@ -111,7 +111,7 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 [#134 WP06](qiguang-work-book-lowering-production-brief.md) 闭书双手下放初段静态已完成本机验收与最终四组，[PR #135](https://github.com/lgw2023/U-AETHERIA/pull/135) 已合并、Issue #134 已 Completed，受测与合并树一致。书完整直立、左握金脊、右掌托底，书与双手较 WP03 下移；W01 另核身份、衣装与锚点。本机实看三原件与 15 板，实收 34 对真实 PNG/UI JSON，8 次返回全图零差，4 条观察及生命周期通过；实际结果见[WP06 记录](../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)。
 
-当前 [#137 WP07](qiguang-work-book-support-release-production-brief.md) 闭书单侧撤托首稿已选，主审与独立审阅均完成三原件及全部 15 板，本机专项待验。保持 WP06 的正前书路、高度、体积和完整直立形态；画面左指与拇指继续握住金脊并独立承重，画面右掌撤开书底、留下明确间隙。短袖、裸前臂、腕饰和头脚锚点连续。本切片只观察支撑关系变化，不增加单手侧持待机或正常速度时序。[本机任务](prompts/qiguang-work-book-support-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
+当前 [#137 WP07](qiguang-work-book-support-release-production-brief.md) 闭书单侧撤托首稿已选，主审与独立审阅均完成三原件及全部 15 板，本机 34 对 single 静态与生命周期验收通过。保持 WP06 的正前书路、高度、体积和完整直立形态；画面左指与拇指继续握住金脊并独立承重，画面右掌撤开书底、留下明确间隙。短袖、裸前臂、腕饰和头脚锚点连续。本切片只观察支撑关系变化，不增加单手侧持待机或正常速度时序。[本机任务](prompts/qiguang-work-book-support-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
 
 工作装后续收尾明确采用基础装已验收的**源 y=1448 下沿画外通道**，书沿正前方、腿靴前方的路线逐步离开，最终回 W01 空手。按接触→离手→越界→收手分段补齐：接触段须保留可读的手书接触；离手段须有最后接触点解除后的间隙；越界段逐步通过固定画布下沿；收手段在书离场后衔接 W01。基础装[接触](qiguang-book-contact-production-brief.md)、[下沿](qiguang-book-boundary-production-brief.md)和 [R02 收手补帧](qiguang-book-cycle-r02-production-brief.md)提供分镜依据，工作装对应步骤仍待制待验。WP07→W01 的静态切换只用于衣装和锚点对照。
 

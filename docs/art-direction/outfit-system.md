@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05、WP06 七张静态原画、#126 网页合书和 #128 原生样本均已验收。#131 两衣装工作室 R02 已随 PR #133 合并；WP06 已随 PR #135 合并、#134 已 Completed。当前 #137 WP07 首稿离线已选、本机待验。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05、WP06、WP07 八张静态原画、#126 网页合书和 #128 原生样本均已验收。#131 两衣装工作室 R02 已随 PR #133 合并；WP06 已随 PR #135 合并、#134 已 Completed。当前 #137 WP07 已通过本机静态专项。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -108,4 +108,4 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **当前 WP07 单侧撤托静态：** [Issue #137](https://github.com/lgw2023/U-AETHERIA/issues/137) 保留 WP06 的正前书路、高度、体积与完整直立闭书，左手握金脊独立承重，右掌从底角撤开。三图按 WP06／WP07／W01 交付，WP06/W01 原字节复用；W01 同时约束身份、短袖、腰线、腿带、头脚和最终空手目标。本轮仅新增撤托静态，不增加单手侧持待机；后续放书沿源 y=1448 下沿画外通道依次补接触、离手、越界、收手，各步骤仍待制作和验收。[制作 brief](qiguang-work-book-support-release-production-brief.md) · [本机任务](prompts/qiguang-work-book-support-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
 
-A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 及既有主线成果已保留；A16 [#136](https://github.com/lgw2023/U-AETHERIA/issues/136) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。工作装七张静态、网页合书、独立原生样本与工作室演示均已有完成证据；WP07 静态、生产衣装 Binding、完整取放书、表情、视角和分层各自交付。
+A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 及既有主线成果已保留；A16 [#136](https://github.com/lgw2023/U-AETHERIA/issues/136) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。含 WP07 的工作装八张静态、网页合书、独立原生样本与工作室演示均已有完成证据；生产衣装 Binding、完整取放书、表情、视角和分层各自交付。

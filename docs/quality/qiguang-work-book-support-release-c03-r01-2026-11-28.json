@@ -3,7 +3,7 @@
   "date": "2026-11-28",
   "stage": "ART-W04 WP07 closed-book right-support withdrawal R01",
   "issue": "https://github.com/lgw2023/U-AETHERIA/issues/137",
-  "status": "offline_candidate_selected_pending_local_static_and_final_gate",
+  "status": "local_static_accepted",
   "baseline": {
     "main_commit": "8118fd22327e5dde3fa0b4e117af478b8f4cff7d",
     "tree": "82c275b3a3d9e81345685c5e00eaad6e4989518b",
@@ -174,49 +174,225 @@
     }
   },
   "local_single": {
-    "status": "not_run",
-    "real_png_ui_json_pairs": 0,
-    "planned_pairs": 34,
-    "planned_scenes": [
+    "status": "passed",
+    "tested_checkout": "dcc3b3a3af4652b52d5b515320ac8071361d5d0c",
+    "tree": "5efef0012352d6bacfe241d419fe751d3f5c2053",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "real_png_ui_json_pairs": 34,
+    "static_pairs": 10,
+    "wp06_roundtrip_pairs": 12,
+    "w01_roundtrip_pairs": 12,
+    "changed_entries": 8,
+    "zero_diff_returns": 8,
+    "pixel_differences": [
       {
-        "scene": "WP07 two sizes/four backgrounds plus light guides",
-        "pairs": 10
+        "scale": 1,
+        "bg": "light",
+        "old": "WP06",
+        "changed": 16550,
+        "restored": 0
       },
       {
-        "scene": "WP06 to WP07 to WP06, two sizes/light-dark",
-        "pairs": 12
+        "scale": 1,
+        "bg": "light",
+        "old": "W01",
+        "changed": 16824,
+        "restored": 0
       },
       {
-        "scene": "W01 to WP07 to W01, two sizes/light-dark",
-        "pairs": 12
+        "scale": 1,
+        "bg": "dark",
+        "old": "WP06",
+        "changed": 16342,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 16682,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "WP06",
+        "changed": 65426,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "W01",
+        "changed": 66321,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "WP06",
+        "changed": 64603,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 65742,
+        "restored": 0
       }
     ],
-    "planned_changed_entries": 8,
-    "planned_zero_rgba_diff_returns": 8,
-    "planned_observations": 4,
-    "observation_capture_policy": "Reuse matching existing captures by default; retain credible events, decoded sources and exact image indexes.",
-    "lifecycle_status": "not_run"
+    "observations": [
+      {
+        "cond": "1x-light",
+        "images": [
+          "1x-light-WP06-0",
+          "1x-light-WP06-1",
+          "1x-light-W01-0"
+        ],
+        "events": [
+          7,
+          8,
+          9
+        ],
+        "observation": "左指握住金脊，右掌从书底移到裤边外侧，浅底从指尖与底角之间露出。书顶仍在马甲金扣下，左腿带与双靴对位。"
+      },
+      {
+        "cond": "1x-dark",
+        "images": [
+          "1x-dark-WP06-0",
+          "1x-dark-WP06-1",
+          "1x-dark-W01-0"
+        ],
+        "events": [
+          16,
+          17,
+          18
+        ],
+        "observation": "左手压住亮金书脊，右侧指尖和书底之间透出深底。书仍直立于短裤前，星饰和靴口能与 W01 对上。"
+      },
+      {
+        "cond": "2x-light",
+        "images": [
+          "2x-light-WP06-0",
+          "2x-light-WP06-1",
+          "2x-light-W01-0"
+        ],
+        "events": [
+          25,
+          26,
+          27
+        ],
+        "observation": "左侧手指遮住金脊前缘，右下书角和底部细金线完整露出。短袖经裸臂接到腕饰，撤出的手指微屈。与 W01 对照，头顶和靴底没有可见跳位。"
+      },
+      {
+        "cond": "2x-dark",
+        "images": [
+          "2x-dark-WP06-0",
+          "2x-dark-WP06-1",
+          "2x-dark-W01-0"
+        ],
+        "events": [
+          34,
+          35,
+          36
+        ],
+        "observation": "右腕与书角之间有连通的背景，闭书上沿的窄页块与正面高度接近 WP06。左手仍夹紧书脊，书遮住腰带中段，左腿带与两只靴底可同 W01 对照。"
+      }
+    ],
+    "trusted_import_sequences": 39,
+    "observation_extra_pairs": 0,
+    "lifecycle_png_only": 2,
+    "failed_browser_batches": [],
+    "lifecycle": {
+      "badError": "载入失败：浏览器无法解码这张图片。",
+      "badScreenshotDiffPixels": 0,
+      "reduced": {
+        "manual": true,
+        "emulatedSystem": true
+      },
+      "beforeReload": {
+        "created": 62,
+        "released": 61,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "reload": {
+        "created": 62,
+        "released": 62,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "empty": {
+        "value": "geometry",
+        "src": null,
+        "importHidden": true
+      },
+      "beforeClose": {
+        "created": 1,
+        "released": 0,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "closed": {
+        "created": 1,
+        "released": 1,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "pageClosed": true,
+      "browserDisconnected": true
+    },
+    "bad_source_retained": true,
+    "page_errors": 0,
+    "external_requests": 0,
+    "physical_system_switch_tested": false,
+    "private_evidence_root": "wp07-r01",
+    "evidence_sha256": {
+      "static/manifest.json": "f32112b1a655386594007b859706f885383682b1853c5e7d37e1c4ec63092823",
+      "batch01/events.json": "641548f68ea1184f4599040268a5b83fcc7b9c1f9b0029584a243aa79bec3e0a",
+      "batch01/image-index.json": "93acc4b3675751593abcc662e16f403b0cc37a14bd809c5c61ace75d9d2f050a",
+      "batch01/differences.json": "8a6d0246b5575466f50839c1c1c904dd83f5401e3c2b394240b31249451c9ce6",
+      "batch01/observations.json": "58439c7458f3b2eca4df5d19df7d5f193ac24834b73daed840c9d0c383398071",
+      "batch01/lifecycle.json": "e659cb37eba4ca75fe75238fde274eeade4b16f852ebcfcd64981174629076ae"
+    }
   },
   "engineering": {
     "runtime_changes": false,
     "final_four_groups": {
-      "status": "not_run",
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
+      "record": "final clean DCO receipt",
+      "url": "https://github.com/lgw2023/U-AETHERIA/pull/139"
     },
-    "clean_commit": null,
-    "tested_head": null,
-    "tested_tree": null,
-    "summary_sha256": null,
-    "current_environment": {
-      "os": "Linux",
-      "architecture": "x86_64",
-      "python": "3.12.14"
-    },
-    "required_gate": "Complete python3 scripts/local_checks.py on the final clean DCO commit in the existing macOS account, plus applicable static art checks.",
-    "github_actions": "keep_disabled",
+    "github_actions": "disabled",
     "additional_1800s_residency_runs": 0
   },
   "future_exit_plan": {
@@ -233,8 +409,6 @@
     ]
   },
   "unverified": [
-    "WP07 local browser art capture and lifecycle",
-    "final clean-commit four-group gate",
     "continuous putting-down playback",
     "true system reduced-motion switch",
     "physical 2x display",
@@ -242,7 +416,70 @@
     "production outfit binding"
   ],
   "merge": {
-    "status": "not_merged",
-    "reason": "Local art acceptance and complete final gate are pending."
+    "record": "post-merge tree comparison",
+    "url": "https://github.com/lgw2023/U-AETHERIA/pull/139"
+  },
+  "local_intake": {
+    "record": "intake.json",
+    "sha256": "1ea1b799e1c00c68fbb494c7552bf2d6293b76395111cbd0e9932735f189f5a7",
+    "reviewed_raw": 3,
+    "reviewed_boards": 15,
+    "rebuilt_boards": 15,
+    "measurements_match": true,
+    "references_byte_equal": [
+      "WP06",
+      "W01"
+    ]
+  },
+  "book_cover_sample": {
+    "method": "Longest contiguous dark-blue cover run on fixed source scanlines, RGB channels each in (20,115), B>R, A>200. Inclusive endpoints and pixel count.",
+    "WP06": {
+      "horizontal": [
+        [
+          498,
+          1035
+        ],
+        [
+          618,
+          1035
+        ],
+        121
+      ],
+      "vertical": [
+        [
+          550,
+          966
+        ],
+        [
+          550,
+          1088
+        ],
+        123
+      ]
+    },
+    "WP07": {
+      "horizontal": [
+        [
+          499,
+          1035
+        ],
+        [
+          618,
+          1035
+        ],
+        120
+      ],
+      "vertical": [
+        [
+          550,
+          967
+        ],
+        [
+          550,
+          1089
+        ],
+        123
+      ]
+    }
   }
 }
