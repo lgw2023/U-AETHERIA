@@ -145,7 +145,11 @@ def run(opts):
             settings(pet,'refresh')
             settings(pet,'review')
             failed=settings(pet,'apply')
-            assert failed['status']['state']=='apply_failed' and 'persistence_failed' in failed['notice']
+            current = failed['status']
+            # The directory at live-route.json still differs from the applied route.
+            assert current['state'] == 'configuration_changed' and not current['can_send'], current
+            assert current['last']['state'] == 'failed' and current['last']['reason'] == 'persistence_failed', current
+            assert 'persistence_failed' in failed['notice'], failed['notice']
             route.rmdir()
             summary['fault']=failed['status']['last']
             settings(pet,'refresh')
