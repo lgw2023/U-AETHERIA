@@ -1,8 +1,8 @@
 # 宠物外观推进与交付计划
 
-**日期：2026-11-28 · 状态：DeepSeek、A2–A13 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101 已验收并合并；ART-W04 W01、WP01、WP02、WP03 静态原画已验收，WP04 首稿已生成，15 板离线审阅已完成，新包已交付；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**日期：2026-11-28 · 状态：DeepSeek、A2–A13 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101 已验收并合并；ART-W04 W01、WP01、WP02、WP03 静态原画已验收，WP04 窄 V 合拢中间姿势已通过本机静态原画验收；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
-当前 ART-W04 以 `main@860badfa4aa1ed76aeb9978c120b633a0e0965cb` 为接续基线，保留 A13 [PR #117](https://github.com/lgw2023/U-AETHERIA/pull/117) 及主线全部成果。[#118](https://github.com/lgw2023/U-AETHERIA/issues/118)从已验收 WP01/WP03 制作窄 V 合拢中间姿势 WP04；原件已收齐，首稿已生成，离线状态与新包归[阶段记录](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)。[制作 brief](qiguang-work-book-closing-production-brief.md)与[本地任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)规定新包核验和后续专项。W01、WP01、WP02、WP03、W06/W07 各自的已验收结论保留，WP03 最终四组及合并树回执归 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116)。
+当前 ART-W04 以 `main@860badfa4aa1ed76aeb9978c120b633a0e0965cb` 为接续基线，保留 A13 [PR #117](https://github.com/lgw2023/U-AETHERIA/pull/117) 及主线全部成果。[#118](https://github.com/lgw2023/U-AETHERIA/issues/118)从已验收 WP01/WP03 制作窄 V 合拢中间姿势 WP04；原件已收齐，首稿已生成，本机审阅与新包归[阶段记录](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)。[制作 brief](qiguang-work-book-closing-production-brief.md)与[本地任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)保留本轮复验方法。W01、WP01、WP02、WP03、W06/W07 各自的已验收结论保留，WP03 最终四组及合并树回执归 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116)。
 
 本轮选型材料以 `main@a08f5db2fb177c8a7a6d310c14166396ab4f5702` 为基线，已包含 #93 / #91 并整合 [A8](../quality/avatar-a8-stream-continuity-acceptance.md) 和 #88，保留 [A7](../quality/avatar-a7-live-dialogue-acceptance.md)、[A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)、[A3 快捷聊天](../quality/avatar-a3-quick-chat-acceptance.md)与 [A4 回执结算](../quality/avatar-a4-receipt-acceptance.md)。DeepSeek A2 原画视觉、手动及绑定会话回归、2325.037 秒常驻已完成；完整常驻标准为 1800 秒（30 分钟）。离屏图库与独立手动播放工具已按[独立演进方式](independent-evolution.md)完成整合和历史 CI。栖光母版 #61、全身八表情 #69、跨形态 #73、关键姿势 #77、书本 #81、接触 #83 和下沿 #86 均已完成各自验收。R01 整段已由 #89 / #91 完成；R02 两补帧及整轮已由 [#92 / PR #93](https://github.com/lgw2023/U-AETHERIA/pull/93) 完成本机原画、最终四组与合并。已通过[C03 选型证据与制作基线](qiguang-c03-selection-review.md)、[审阅索引](qiguang-c03-review-index.json)和[本地任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)归集已验收材料，并完成[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)。此计划与感知工程分别维护验收记录和交付节奏。
 
@@ -17,7 +17,7 @@ ART-W 是本目录的工作包编号，不是新 Feature 或新决策 ID。责�
 | ART-W01 制作基线 | 美术、造型、Q 版、表情、动作、衣装、建模、验收、原创 brief 和交付索引 | 文档协调 / 产品 / 美术 | 内部链接与现行规格一致；建议和实现可区分 | 已成文；本轮归集 C03 至 R02 的已验收材料，对齐 OD-041 子项与后续资源交接 |
 | ART-W02 同角色样张 | 一套 Q 版正侧背、匹配半身、八表情及显示模式对照 | 角色美术 / UX | 在目标尺寸上确认识别点、脚底锚点、脸部位置和背景表现 | #61 / #69 / #73 已完成；C03、八表情、S04/B02、八张固定视窗半身的实际网页与最终本地验收通过 |
 | ART-W03 新角色动作样片 | 栖光等新制作角色的待机、轻回应、思考、工作、等待、休闲关键姿势与时序；需要时补四向行走 | 动画 / Avatar | 入口、保持、出口、打断及静止姿态齐全；资源能力可说明 | #77 / #81 / #83 / #86 / #89 已完成；完整取放书三段与回待机通过本机实播审阅，#92 / PR #93 已完成两处接缝、整轮网页与最终四组验收；DeepSeek 归 ART-W09 |
-| ART-W04 衣装样例 | 同角色一套基准衣装与一套替代衣装，附识别点和遮挡对照 | 角色美术 / 建模 | 两套可辨认为同一角色，预览和应用交接清楚 | 进行中；#105 W01、#109 WP01、#111 WP02、#114 WP03 静态原画已验收；#118 WP04 首稿已生成，离线交付已完成，本机专项待验；表情、视角、后续过渡和分层继续分项制作 |
+| ART-W04 衣装样例 | 同角色一套基准衣装与一套替代衣装，附识别点和遮挡对照 | 角色美术 / 建模 | 两套可辨认为同一角色，预览和应用交接清楚 | 进行中；#105 W01、#109 WP01、#111 WP02、#114 WP03 静态原画已验收；#118 WP04 已通过本机静态原画审阅；表情、视角、后续过渡和分层继续分项制作 |
 | ART-W05 栖光女性辅助角色制作 | 依据两张正式女性 PNG 制作女性 Q 版母版、八表情与跨形态对照 | 美术 / UX | 与正式参考图一致；跨形态保持已核验的身份识别点；不替换默认主角 | #61 / #69 / #73 已完成；[跨形态报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)保留实际结果，新增动作归 ART-W03 |
 | ART-W06 新制作资源交接 | 被选中资源的原画源文件、静态回退、序列帧或 Live2D 文件、映射与来源清单 | 美术 / 建模 / Avatar | ART-QA 逐项有实际结果；资源能在指定客户端显示 | #97 已实现独立样本：中性首帧、双形态八表情、R02完整轮；Mac 原件运行与目视均通过。分层建模及生产绑定另行交付，DeepSeek归ART-W09 |
 | ART-W07 外观工作室视觉稿 | 资源选择、试穿、应用、失败保留旧外观的页面和组件 | UX / 客户端 | Figma/原型入口可复核，页面状态对应实际能力和回执 | #101 / PR #103 已验收并合并；代码、浏览器、原件与最终门禁按[执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)分别记证；应用结果限于演示回执 |
@@ -141,14 +141,14 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 
 ## 4. 先行处理的具体缺口
 
-**工作装合拢中间姿势 WP04：** [#118](https://github.com/lgw2023/U-AETHERIA/issues/118)按[制作 brief](qiguang-work-book-closing-production-brief.md)接续 `WP01→WP04→WP03`。WP03 原包 CRC、31/31 件清单和两端点原件核验通过，WP04 一次生成返回一张候选；15 板离线审阅已完成，新包已交付，实际结果见[本轮阶段记录](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)。[本地任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)转为接收新包，核验三原件和 15 板，再执行 34 对真实网页证据、8 次返回、4 条顺序观察与生命周期；本机专项及最终四组待验。WP03 的[原画报告](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)、最终四组全 0 及 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116) 合并结果均为已完成前序。当前主线 `860badfa4aa1ed76aeb9978c120b633a0e0965cb` 的 A13 成果保留，后续工作由 #118 / Draft PR #119 继续跟踪。
+WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开始换握的一步。本机已验 34 对网页证据、8 次返回零像素差、4 条顺序观察及生命周期。后续补图聚焦金脊转向与左指下移。见[制作 brief](qiguang-work-book-closing-production-brief.md)、[阶段记录](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)与 [PR #119](https://github.com/lgw2023/U-AETHERIA/pull/119)。
 
 | 缺口 | 下一步设计产物 | 对应决策/验收 |
 |---|---|---|
 | 物理 2× 屏幕与 iPhone 未实测 | 单独的平台观察记录，注明实际设备与 backing scale | OD-011 / OD-015；ART-QA |
 | DeepSeek 本机绑定会话 | WorkshopFollower 自动映射最新回合，手动与 Stop 优先。跨平台映射继续评审 | OD-010；[表现映射](../specifications/avatar-state-to-expression-mapping.md) |
 | 栖光原生资源交接 | #97独立样本已实现，已完成 Mac 原画验收，后续安排生产绑定 | OD-041 / ART-W01 / ART-W06；原画与网页已验收子项保持 |
-| 工作装资源尚未齐全 | #105 W01、#109 WP01、#111 WP02、#114 WP03 已验收；#118 WP04 首稿进入离线交付与本机专项，后续补过渡、表情与视角 | ART-W04 / OD-041；单图能力和完整衣装分开记录 |
+| 工作装资源尚未齐全 | #105 W01、#109 WP01、#111 WP02、#114 WP03 已验收；#118 WP04 静态中间姿势已验收，后续补过渡、表情与视角 | ART-W04 / OD-041；单图能力和完整衣装分开记录 |
 | 外观生产绑定 | #101 / PR #103 工作室演示已完成；后续另做生产 Core Binding 接入 | ART-W07 / Proposed UI与Binding；原件页面结论保留 |
 | 六款透明 Q 版与 Qwen/GLM 白底立绘的能力差异 | 保留现状记录，新增透明 Q 版与动作后续独立排期 | OD-041；不纳入当前完成条件 |
 | 可用素材与可发行资源不同 | 对选中成品建立逐件来源与渠道记录 | OD-012；[资产政策](../product/avatar-asset-community-policy.md) |

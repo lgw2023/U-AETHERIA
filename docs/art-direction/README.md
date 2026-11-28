@@ -1,12 +1,12 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-28 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；工作装 W01、WP01、WP02 及腰前合书 WP03 均已通过本机静态原画审阅；WP04 首稿已生成，15 板离线审阅已完成，新包已交付；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-28 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；工作装 W01、WP01、WP02 及腰前合书 WP03 均已通过本机静态原画审阅；WP04 窄 V 合拢中间姿势已通过本机静态原画验收；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
 ## 1. 当前起点
 
-**WP04 首稿与离线交付：** [Issue #118](https://github.com/lgw2023/U-AETHERIA/issues/118)接续工作装合书过渡，制作 WP01 与 WP03 之间的窄 V 合拢、开始换握中间姿势。两端点原件已随 WP03 原包核验收齐，WP04 已完成一次生成并返回一张候选；15 板离线审阅已完成，新包已交付，实际结果归[阶段 MD/JSON](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)。[制作 brief](qiguang-work-book-closing-production-brief.md)和[本地 Codex 任务](prompts/qiguang-work-book-closing-local-codex-2026-11-27.md)已转为接收新包、15 板核验、34 对网页证据、8 次返回与 4 条顺序观察，网页专项及最终四组待验。本轮以 `main@860badfa4aa1ed76aeb9978c120b633a0e0965cb` 为接续基线，保留 A13 [PR #117](https://github.com/lgw2023/U-AETHERIA/pull/117) 与全部既有成果；[PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116) 已合并，#114 已 Completed。WP04 继续由 [Draft PR #119](https://github.com/lgw2023/U-AETHERIA/pull/119)跟踪。
+WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开始换握的一步。本机已验 34 对网页证据、8 次返回零像素差、4 条顺序观察及生命周期。后续补图聚焦金脊转向与左指下移。见[制作 brief](qiguang-work-book-closing-production-brief.md)、[阶段记录](../quality/qiguang-work-book-closing-c03-r01-2026-11-28.md)与 [PR #119](https://github.com/lgw2023/U-AETHERIA/pull/119)。
 
 WP03 交付时的整合基线为 `main@048091e3782b6f18d44f6795634546b73ef643ba`，已含 WP02 [PR #112](https://github.com/lgw2023/U-AETHERIA/pull/112) 及 A12 [PR #113](https://github.com/lgw2023/U-AETHERIA/pull/113)。[Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 已完成腰前合书静态姿势 WP03，左手握脊、右掌托底和短袖遮挡通过审阅。15 张离线板、34 对网页证据和 8 次返回逐像素恢复均已核对；最终四组与合并树回执归 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116)。[合书 brief](qiguang-work-book-close-production-brief.md) · [本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) · [阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)
 

@@ -2,10 +2,9 @@
   "schema_version": 1,
   "stage": "ART-W04 WP04 C03 R01",
   "date": "2026-11-28",
-  "status": "offline_delivered_pending_local_acceptance",
+  "status": "accepted_local_static_mid_pose",
   "issue": 118,
   "pull_request": 119,
-  "pull_request_state": "draft",
   "main_baseline": "860badfa4aa1ed76aeb9978c120b633a0e0965cb",
   "preparation_head": "629c1fec590c1b9a7546ffe363ac65ff70c97d12",
   "generation": {
@@ -199,15 +198,181 @@
     "tree": "cc55f39abfeee96edc5e53da82865f047ac7ba81"
   },
   "final_four_groups": {
-    "status": "not_run",
-    "tested_sha": null,
-    "tree": null,
-    "clean_commit": null,
-    "contracts": null,
-    "synthetic": null,
-    "art-preview": null,
-    "native-workshop": null
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/119",
+    "evidence": "art-w04-wp04-pr119-local/checks/",
+    "binding": "PR records final tested SHA, tree, suite exits and summary SHA-256 after this DCO commit."
   },
-  "next_action": "Local single-page 34 PNG/UI pairs, 8 old-endpoint restorations, 4 actual sequence observations and lifecycle; record results and run all final clean-head gates before merge.",
-  "github_actions": "keep_disabled"
+  "github_actions": "keep_disabled",
+  "delivery_head": "e2ed2678b76570cd7a52aa0d840bc9f7093d7b56",
+  "local_acceptance": {
+    "platform": "macOS 26.5.1 arm64",
+    "evidence_directory": "art-w04-wp04-pr119-local",
+    "intake": {
+      "entries": 33,
+      "verified_manifest_entries": 32,
+      "crc": "passed",
+      "old_endpoint_bytes_equal": true,
+      "decoded_originals": 3,
+      "decoded_boards": 15,
+      "identical_rgba_cells": 3,
+      "local_measurement_matches_delivery": true,
+      "measure_exit": 0,
+      "board_build_exit": 0,
+      "verify_exit": 0
+    },
+    "viewed_originals": 3,
+    "viewed_offline_boards": 15,
+    "static_pairs": 10,
+    "wp01_roundtrip_pairs": 12,
+    "wp03_roundtrip_pairs": 12,
+    "frame": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "dpr": 1,
+    "zoom": 1,
+    "roundtrips": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 16665,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 16320,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 16468,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 16171,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 65825,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 64538,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 65030,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 63834,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      }
+    ],
+    "sequence_observations": {
+      "1x-light": "展开时书页横铺，WP04 的两侧书角抬起，WP03 只余一条顶边。呆毛与两只靴底位置稳定。",
+      "1x-dark": "浅色页块在深底仍可辨。WP04 下方有右手托住，转到 WP03 时封面转正、金脊靠左。",
+      "2x-light": "画面左指从搭页转到包住左上外缘，再移到金脊。中间姿势指下的金线中断，右掌一直贴着书底。",
+      "2x-dark": "书变窄时封面相应立高，墨蓝封面、金边及页厚仍读作同一本书。转到闭书时左腕下移，右腕随底角移动，短袖到腕饰连接可见。"
+    },
+    "sequence_order": [
+      "WP01",
+      "WP04",
+      "WP03"
+    ],
+    "sequence_event_files": [
+      "1x-light-events.json",
+      "1x-dark-events.json",
+      "2x-light-events.json",
+      "2x-dark-events.json"
+    ],
+    "sequence_extra_pairs": 0,
+    "lifecycle": {
+      "reduced_motion_blocks_play": true,
+      "failed_import_retained_wp04": true,
+      "unchanged_stage_sha256": "1862f4a9008581162b58a96ce40dd4678d91be8b2f37831e112abbaae8d98d13",
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "browser_closed": true,
+      "page_errors": [],
+      "external_requests": 0
+    },
+    "next_pose": "在 WP04 与 WP03 之间补金脊向画面左转、左指下移握脊的静态姿势，再做时序审阅。"
+  }
 }
