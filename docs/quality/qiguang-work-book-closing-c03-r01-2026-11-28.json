@@ -1,0 +1,378 @@
+{
+  "schema_version": 1,
+  "stage": "ART-W04 WP04 C03 R01",
+  "date": "2026-11-28",
+  "status": "accepted_local_static_mid_pose",
+  "issue": 118,
+  "pull_request": 119,
+  "main_baseline": "860badfa4aa1ed76aeb9978c120b633a0e0965cb",
+  "preparation_head": "629c1fec590c1b9a7546ffe363ac65ff70c97d12",
+  "generation": {
+    "mode": "built-in imagegen edit",
+    "calls": 1,
+    "candidates": 1,
+    "selected_candidate": 1,
+    "revisions": 0,
+    "actual_input_order": [
+      "WP01",
+      "WP03"
+    ],
+    "raw_postprocess": "byte_copy_only"
+  },
+  "sources": [
+    {
+      "id": "WP01",
+      "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "label": "WP01 / OPEN BOOK / ACCEPTED",
+      "role": "accepted_work_outfit_book_hold",
+      "generationRole": "edit_target",
+      "inputStatus": "accepted_original_bytes_verified"
+    },
+    {
+      "id": "WP04",
+      "file": "raw/qiguang-work-book-closing-c03-wp04-mid-raw.png",
+      "bytes": 1043555,
+      "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+      "label": "WP04 / CLOSING / MID-POSE",
+      "role": "new_work_outfit_book_closing_candidate",
+      "generationRole": "generated_output",
+      "inputStatus": "generated_original_verified"
+    },
+    {
+      "id": "WP03",
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "label": "WP03 / CLOSED BOOK / ACCEPTED",
+      "role": "accepted_work_outfit_closed_book",
+      "generationRole": "structure_reference",
+      "inputStatus": "accepted_original_bytes_verified"
+    }
+  ],
+  "package": {
+    "package": "qiguang-work-book-closing-c03-r01-2026-11-28.zip",
+    "bytes": 14482469,
+    "sha256": "bc0252fe2740c789ed213a950758a19abcbd39d2a5da1d6c172d9b7f468ac757",
+    "files_including_manifest": 33,
+    "manifest_files": 32,
+    "crc": "passed",
+    "wp04_bytes": 1043555,
+    "wp04_sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b"
+  },
+  "offline_review": {
+    "schema_version": 1,
+    "date": "2026-11-28",
+    "stage": "ART-W04 WP04 R01",
+    "status": "offline_static_candidate_reviewed_pending_local_acceptance",
+    "source_order": [
+      "WP01",
+      "WP04",
+      "WP03"
+    ],
+    "primary_review": {
+      "source_images_viewed": 3,
+      "offline_boards_viewed": 15,
+      "board_files": [
+        "source-comparison-3x1.png",
+        "1x-light.png",
+        "1x-light-guides.png",
+        "1x-dark.png",
+        "1x-gray.png",
+        "1x-checker.png",
+        "2x-light.png",
+        "2x-light-guides.png",
+        "2x-dark.png",
+        "2x-gray.png",
+        "2x-checker.png",
+        "detail-brows-eyes-light.png",
+        "detail-brows-eyes-dark.png",
+        "detail-hands-sleeves-book-light.png",
+        "detail-hands-sleeves-book-dark.png"
+      ],
+      "blocking_issues": []
+    },
+    "independent_review": {
+      "source_images_viewed": 3,
+      "offline_boards_viewed": 9,
+      "board_files": [
+        "1x-light.png",
+        "1x-dark.png",
+        "1x-gray.png",
+        "1x-checker.png",
+        "detail-hands-sleeves-book-light.png",
+        "detail-hands-sleeves-book-dark.png",
+        "2x-dark.png",
+        "1x-light-guides.png",
+        "2x-light-guides.png"
+      ],
+      "blocking_issues": []
+    },
+    "observations": [
+      "186×248 四背景中可区分横向展开、收窄竖起与闭书；WP04 页口仍有可辨认的 V 形。",
+      "WP04 墨蓝两封面、细金边、金脊及月白页块保持；表观宽度收窄、封面变高符合合拢与书体竖起。",
+      "左手从搭页转为包住左上外缘，手指遮住部分金线；仍未完成 WP03 的最终握脊。",
+      "右掌持续承托底缘，指尖遮住下方封面/金边，短袖—裸前臂—腕饰—手连接连续。",
+      "E02 正视、脸型、发型、右侧金星垂牌、左腿带及双靴保持，静态并排未见明显站位错移。",
+      "浅、深、灰、棋盘底未见显眼背景块、白边或轮廓破洞。"
+    ],
+    "geometry": {
+      "alpha_threshold": 128,
+      "bbox_convention": "left/top inclusive, right/bottom exclusive",
+      "wp04_bbox": [
+        141,
+        77,
+        946,
+        1326
+      ],
+      "delta_vs_wp01": [
+        -1,
+        -1,
+        1,
+        2
+      ],
+      "delta_vs_wp03": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "feet_bottom_delta_vs_wp01": [
+        2,
+        2
+      ],
+      "feet_bottom_delta_vs_wp03": [
+        0,
+        0
+      ],
+      "raw_aligned_or_resized": false
+    },
+    "remaining_seam": "WP04 金脊仍靠中轴、左指仍在外缘；接到 WP03 尚需收拢剩余页口、继续转书、完成握脊并调整右掌。",
+    "browser_specialty": {
+      "status": "not_run",
+      "actual_png_ui_pairs": 0,
+      "planned_pairs": 34,
+      "actual_roundtrips": 0,
+      "planned_roundtrips": 8,
+      "actual_sequence_observations": 0,
+      "planned_sequence_observations": 4
+    },
+    "final_four_groups": {
+      "status": "not_run",
+      "tested_sha": null
+    },
+    "normal_speed_animation": {
+      "status": "not_run"
+    },
+    "native_work_outfit": {
+      "status": "not_run"
+    },
+    "physical_2x": {
+      "status": "not_run"
+    },
+    "iphone": {
+      "status": "not_run"
+    },
+    "new_1800_seconds_residence": {
+      "status": "not_run",
+      "planned_in_this_stage": false
+    },
+    "evidence_kind": "offline layout, source decoding and visual inspection; no browser or native capture"
+  },
+  "local_tools": {
+    "platform": "Linux 6.18.57 x86_64",
+    "python": "3.12.14",
+    "measure_exit": 0,
+    "build_boards_exit": 0,
+    "complete_verify_exit": 0,
+    "rgba_identical_cells": 3,
+    "total_cells": 3
+  },
+  "wp03_predecessor": {
+    "status": "completed",
+    "pr": 116,
+    "issue": 114,
+    "merge_sha": "e3e9b7ecfe69a2aac95cdcdefcf70214c37397a7",
+    "tested_sha": "94bf1196519f4679b9d709b018ff8d4a529f9fd1",
+    "tree": "cc55f39abfeee96edc5e53da82865f047ac7ba81"
+  },
+  "final_four_groups": {
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/119",
+    "evidence": "art-w04-wp04-pr119-local/checks/",
+    "binding": "PR records final tested SHA, tree, suite exits and summary SHA-256 after this DCO commit."
+  },
+  "github_actions": "keep_disabled",
+  "delivery_head": "e2ed2678b76570cd7a52aa0d840bc9f7093d7b56",
+  "local_acceptance": {
+    "platform": "macOS 26.5.1 arm64",
+    "evidence_directory": "art-w04-wp04-pr119-local",
+    "intake": {
+      "entries": 33,
+      "verified_manifest_entries": 32,
+      "crc": "passed",
+      "old_endpoint_bytes_equal": true,
+      "decoded_originals": 3,
+      "decoded_boards": 15,
+      "identical_rgba_cells": 3,
+      "local_measurement_matches_delivery": true,
+      "measure_exit": 0,
+      "board_build_exit": 0,
+      "verify_exit": 0
+    },
+    "viewed_originals": 3,
+    "viewed_offline_boards": 15,
+    "static_pairs": 10,
+    "wp01_roundtrip_pairs": 12,
+    "wp03_roundtrip_pairs": 12,
+    "frame": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "dpr": 1,
+    "zoom": 1,
+    "roundtrips": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 16665,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 16320,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 16468,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 16171,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp01",
+        "changed_pixels": 65825,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 64538,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp01",
+        "changed_pixels": 65030,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 63834,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      }
+    ],
+    "sequence_observations": {
+      "1x-light": "展开时书页横铺，WP04 的两侧书角抬起，WP03 只余一条顶边。呆毛与两只靴底位置稳定。",
+      "1x-dark": "浅色页块在深底仍可辨。WP04 下方有右手托住，转到 WP03 时封面转正、金脊靠左。",
+      "2x-light": "画面左指从搭页转到包住左上外缘，再移到金脊。中间姿势指下的金线中断，右掌一直贴着书底。",
+      "2x-dark": "书变窄时封面相应立高，墨蓝封面、金边及页厚仍读作同一本书。转到闭书时左腕下移，右腕随底角移动，短袖到腕饰连接可见。"
+    },
+    "sequence_order": [
+      "WP01",
+      "WP04",
+      "WP03"
+    ],
+    "sequence_event_files": [
+      "1x-light-events.json",
+      "1x-dark-events.json",
+      "2x-light-events.json",
+      "2x-dark-events.json"
+    ],
+    "sequence_extra_pairs": 0,
+    "lifecycle": {
+      "reduced_motion_blocks_play": true,
+      "failed_import_retained_wp04": true,
+      "unchanged_stage_sha256": "1862f4a9008581162b58a96ce40dd4678d91be8b2f37831e112abbaae8d98d13",
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "browser_closed": true,
+      "page_errors": [],
+      "external_requests": 0
+    },
+    "next_pose": "在 WP04 与 WP03 之间补金脊向画面左转、左指下移握脊的静态姿势，再做时序审阅。"
+  }
+}
