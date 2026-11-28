@@ -183,6 +183,10 @@ class Host:
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGTERM, signal.SIGINT):
                 loop.add_signal_handler(sig, self.stopping.set)
+            # A bundled launcher owns the sole write end. EOF also covers its abrupt exit.
+            leased = os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1"
+            if leased:
+                loop.add_reader(0, self.stopping.set)
             server = await asyncio.start_unix_server(self.connection, path=path, limit=FRAME)
             os.chmod(path, 0o600)
             async with server:
@@ -190,6 +194,8 @@ class Host:
                 try:
                     await self.stopping.wait()
                 finally:
+                    if leased:
+                        loop.remove_reader(0)
                     server.close()
                     if self.handlers:
                         await asyncio.gather(*list(self.handlers), return_exceptions=True)

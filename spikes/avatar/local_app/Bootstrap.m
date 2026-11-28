@@ -1,0 +1,304 @@
+#import <AppKit/AppKit.h>
+#import <Security/Security.h>
+#import <sys/file.h>
+#import <sys/stat.h>
+#import <unistd.h>
+
+static NSString *const repair = @"请在准备环境中核对 Python、Node、DSH 路径，再运行 local_app/prepare.py 生成新的应用。";
+static void focus(NSWindow *window) {
+    [NSApp unhide:nil];
+    [window deminiaturize:nil];
+    [window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+static NSDictionary *readJSON(NSData *data) {
+    id value = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+    return [value isKindOfClass:NSDictionary.class] ? value : nil;
+}
+static BOOL validSignature(void) {
+    SecStaticCodeRef code = NULL;
+    if (SecStaticCodeCreateWithPath((__bridge CFURLRef)NSBundle.mainBundle.bundleURL, 0, &code) != errSecSuccess)
+        return NO;
+    OSStatus status = SecStaticCodeCheckValidity(code, kSecCSStrictValidate | kSecCSCheckNestedCode, NULL);
+    CFRelease(code);
+    return status == errSecSuccess;
+}
+
+@interface Starter : NSObject <NSApplicationDelegate>
+@end
+@implementation Starter {
+    NSWindow *_window;
+    NSTextField *_path, *_status;
+    NSPopUpButton *_mode;
+    NSButton *_start, *_chat, *_disconnect;
+    NSString *_root;
+    NSTask *_worker;
+    NSFileHandle *_input;
+    BOOL _quitting, _running, _broken;
+    int _lock;
+    dispatch_source_t _wake;
+#ifdef PET_INSTRUMENTATION
+    NSFileHandle *_fixture;
+#endif
+}
+
+- (NSButton *)button:(NSString *)title action:(SEL)action {
+    return [NSButton buttonWithTitle:title target:self action:action];
+}
+- (void)build {
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,530,210)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
+        backing:NSBackingStoreBuffered defer:NO];
+    _window.title = @"开始使用 · 本机连接";
+    _window.releasedWhenClosed = NO;
+    [_window center];
+    NSStackView *stack = [NSStackView new];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    stack.spacing = 10;
+    stack.edgeInsets = NSEdgeInsetsMake(16,18,16,18);
+    _window.contentView = stack;
+    [stack addArrangedSubview:[NSTextField labelWithString:@"Core 资料目录"]];
+    _path = [NSTextField textFieldWithString:[_root stringByAppendingPathComponent:@"Core"]];
+    _path.accessibilityLabel = @"Core 资料目录";
+    [stack addArrangedSubview:_path];
+    [_path.widthAnchor constraintEqualToAnchor:stack.widthAnchor constant:-36].active = YES;
+    _mode = [NSPopUpButton new];
+    [_mode addItemsWithTitles:@[@"启动本机 Host（新建或恢复资料）", @"连接已有 Host"]];
+    _mode.accessibilityLabel = @"连接方式";
+    [stack addArrangedSubview:_mode];
+    _status = [NSTextField wrappingLabelWithString:@"正在校验应用和本机运行时…"];
+    _status.selectable = YES;
+    [stack addArrangedSubview:_status];
+    [_status.widthAnchor constraintEqualToAnchor:_path.widthAnchor].active = YES;
+    _start = [self button:@"保存并连接" action:@selector(start:)];
+    _chat = [self button:@"角色、文字服务与会话…" action:@selector(chat:)];
+    _disconnect = [self button:@"退出当前连接" action:@selector(disconnect:)];
+    [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_start, _chat, _disconnect,
+        [self button:@"退出应用" action:@selector(quit:)]]]];
+    _start.enabled = _chat.enabled = _disconnect.enabled = NO;
+    NSMenu *menu = [NSMenu new];
+    NSMenuItem *app = [NSMenuItem new];
+    [menu addItem:app];
+    app.submenu = [NSMenu new];
+    NSMenuItem *show = [app.submenu addItemWithTitle:@"本机连接…" action:@selector(show:) keyEquivalent:@"0"];
+    show.target = self;
+    [app.submenu addItemWithTitle:@"退出应用" action:@selector(terminate:) keyEquivalent:@"q"];
+    NSMenuItem *edit = [NSMenuItem new];
+    [menu addItem:edit];
+    edit.submenu = [[NSMenu alloc] initWithTitle:@"编辑"];
+    for (NSArray *item in @[@[@"全选",@"selectAll:",@"a"],@[@"复制",@"copy:",@"c"],
+                            @[@"剪切",@"cut:",@"x"],@[@"粘贴",@"paste:",@"v"]])
+        [edit.submenu addItemWithTitle:item[0] action:NSSelectorFromString(item[1]) keyEquivalent:item[2]];
+    NSApp.mainMenu = menu;
+    [self show:nil];
+}
+- (void)show:(id)sender { focus(_window); }
+- (void)quit:(id)sender { [NSApp terminate:nil]; }
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible {
+    [self show:nil]; return YES;
+}
+- (void)failed:(NSString *)reason {
+    _broken = YES;
+    _status.stringValue = reason;
+    _start.enabled = _chat.enabled = _disconnect.enabled = NO;
+    [self show:nil];
+}
+
+// Receive complete JSON lines, on the main queue, from this specific child/fixture only.
+- (void)read:(NSFileHandle *)handle handler:(void (^)(NSDictionary *))handler {
+    NSMutableData *pending = [NSMutableData data];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+        for (;;) {
+            NSData *chunk = handle.availableData;
+            if (!chunk.length) break;
+            [pending appendData:chunk];
+            NSRange nl;
+            while ((nl = [pending rangeOfData:[NSData dataWithBytes:"\n" length:1]
+                                      options:0 range:NSMakeRange(0,pending.length)]).location != NSNotFound) {
+                NSDictionary *message = readJSON([pending subdataWithRange:NSMakeRange(0,nl.location)]);
+                [pending replaceBytesInRange:NSMakeRange(0,NSMaxRange(nl)) withBytes:NULL length:0];
+                if (message) dispatch_async(dispatch_get_main_queue(), ^{ handler(message); });
+            }
+            if (pending.length > 1024*1024) break;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ handler(nil); });
+    });
+}
+- (BOOL)coordinate {
+    NSError *error = nil;
+    if (![NSFileManager.defaultManager createDirectoryAtPath:_root withIntermediateDirectories:YES
+            attributes:@{NSFilePosixPermissions:@0700} error:&error]) {
+        [self failed:@"无法打开启动配置目录，请核对路径及权限"]; return NO;
+    }
+    struct stat st;
+    if (lstat(_root.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) ||
+        st.st_uid != getuid() || (st.st_mode & 077)) {
+        [self failed:@"启动配置目录须归当前用户所有，权限为 0700"]; return NO;
+    }
+    NSString *name = [_root stringByAppendingPathComponent:@"instance.lock"];
+    _lock = open(name.fileSystemRepresentation, O_RDWR|O_CREAT|O_NOFOLLOW|O_CLOEXEC, 0600);
+    if (_lock < 0 || fstat(_lock,&st) || !S_ISREG(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077)) {
+        [self failed:@"无法打开私有实例锁"]; return NO;
+    }
+    if (flock(_lock, LOCK_EX|LOCK_NB) != 0) {
+        if (errno == EWOULDBLOCK && pwrite(_lock, "w", 1, 0) == 1) {
+            [NSApp terminate:nil];
+        } else [self failed:@"无法唤回当前实例"];
+        return NO;
+    }
+    _wake = dispatch_source_create(DISPATCH_SOURCE_TYPE_VNODE, _lock, DISPATCH_VNODE_WRITE, dispatch_get_main_queue());
+    dispatch_source_set_event_handler(_wake, ^{ [self show:nil]; });
+    dispatch_resume(_wake);
+    return YES;
+}
+- (void)send:(NSDictionary *)msg {
+    if (!_input) return;
+    NSMutableData *bytes = [[NSJSONSerialization dataWithJSONObject:msg options:0 error:nil] mutableCopy];
+    [bytes appendBytes:"\n" length:1];
+    NSError *error;
+    if (![_input writeData:bytes error:&error] && !_quitting) [self failed:@"启动进程已断开，请退出并重新打开应用"];
+}
+- (void)start:(id)sender {
+    if (!_start.enabled) return;
+    _running = YES;
+    _start.enabled = _path.editable = _mode.enabled = NO;
+    _disconnect.enabled = YES;
+    _status.stringValue = @"正在核对资料并连接 Host…";
+    [self send:@{@"action":@"launch", @"core":_path.stringValue,
+                 @"mode":_mode.indexOfSelectedItem == 0 ? @"owned" : @"attach"}];
+}
+- (void)disconnect:(id)sender {
+    _disconnect.enabled = _chat.enabled = NO;
+    _status.stringValue = @"正在退出本次连接，完成后可修改资料目录";
+    [self send:@{@"action":@"disconnect"}];
+}
+- (void)chat:(id)sender { if (_chat.enabled) [self send:@{@"action":@"chat"}]; }
+- (void)receive:(NSDictionary *)m {
+    if (_quitting || !m) return;
+    NSString *kind = m[@"kind"];
+    if ([kind isEqual:@"repair"]) {
+        [self failed:[NSString stringWithFormat:@"%@\n%@", m[@"error"], repair]];
+    } else if ([kind isEqual:@"profile"] || [kind isEqual:@"saved"]) {
+        NSDictionary *p = m[@"profile"];
+        if ([p isKindOfClass:NSDictionary.class]) {
+            _path.stringValue = p[@"core"];
+            [_mode selectItemAtIndex:[p[@"mode"] isEqual:@"owned"] ? 0 : 1];
+        }
+        if ([kind isEqual:@"profile"]) {
+            _start.enabled = YES;
+            _status.stringValue = m[@"error"] ?: ([p isKindOfClass:NSDictionary.class] ?
+                @"已读取保存的配置。核对目录后连接，继续上次使用。" : @"选择资料目录和连接方式后，点击「保存并连接」。");
+        } else _status.stringValue = @"配置已保存，Host 与桌宠正在启动…";
+    } else if ([kind isEqual:@"health"] && _running) {
+        BOOL online = [m[@"core"] isEqual:@"online"];
+        _chat.enabled = online;
+        NSString *state = [m[@"runtime"] isKindOfClass:NSString.class] ? m[@"runtime"] : @"";
+        NSDictionary *names = @{@"unconfigured":@"文字服务未配置（停用）", @"disabled":@"文字服务已停用",
+            @"credential_missing":@"Host 启动环境缺少凭据", @"ready":@"文字服务已就绪",
+            @"credential_source_mismatch":@"DSH 凭据来源不匹配", @"starting":@"DSH 启动中"};
+        NSString *service = names[state] ?: [@"DSH 未就绪 · " stringByAppendingString:state];
+        if ([state isEqual:@"ready"] && [m[@"grant"] boolValue] && [m[@"remaining_calls"] isEqual:@0])
+            service = @"文字服务额度已耗尽";
+        _status.stringValue = online ? [NSString stringWithFormat:@"已连接 · %@ Host · %@\n打开角色、文字服务与会话，可稍后配置服务。", m[@"adapter"],service]
+                                     : @"Core 不可用。请核对 Host，或退出当前连接后重试。";
+    } else if ([kind isEqual:@"stopped"]) {
+        _running = NO;
+        _chat.enabled = _disconnect.enabled = NO;
+        _path.editable = _mode.enabled = _start.enabled = YES;
+        _status.stringValue = m[@"error"] ?: @"本次连接已退出，可修改目录或重新连接。";
+        if ([m[@"quit"] boolValue]) [NSApp terminate:nil];
+    }
+}
+- (void)applicationDidFinishLaunching:(NSNotification *)note {
+    _root = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Application Support/U-AETHERIA/Local"];
+#ifdef PET_INSTRUMENTATION
+    _root = [NSUserDefaults.standardUserDefaults stringForKey:@"fixtureRoot"] ?: [_root stringByAppendingString:@"-Probe"];
+#endif
+    [self build];
+    if (![self coordinate]) return;
+#ifdef PET_INSTRUMENTATION
+    [self installFixture];
+#endif
+    if (!validSignature()) { [self failed:[@"应用签名或资源校验失败。\n" stringByAppendingString:repair]]; return; }
+    NSURL *res = NSBundle.mainBundle.resourceURL;
+    NSDictionary *manifest = readJSON([NSData dataWithContentsOfURL:[res URLByAppendingPathComponent:@"build.json"]]);
+    NSString *python = manifest[@"dependencies"][@"python"][@"path"];
+    if (!python.isAbsolutePath || ![NSFileManager.defaultManager isExecutableFileAtPath:python]) {
+        [self failed:[NSString stringWithFormat:@"Python 运行时不可用：%@\n%@", python ?: @"路径缺失", repair]]; return;
+    }
+    _worker = [NSTask new];
+    _worker.executableURL = [NSURL fileURLWithPath:python];
+    _worker.currentDirectoryURL = res;
+    _worker.arguments = @[@"-I", @"-S", @"-B", @"-u", [res.path stringByAppendingPathComponent:@"runtime/spikes/avatar/local_app/session.py"], _root];
+    NSPipe *input = [NSPipe pipe], *output = [NSPipe pipe];
+    _input = input.fileHandleForWriting;
+    _worker.standardInput = input; _worker.standardOutput = output;
+    _worker.standardError = NSFileHandle.fileHandleWithNullDevice;
+    NSError *error = nil;
+    if (![_worker launchAndReturnError:&error]) { [self failed:repair]; _worker = nil; return; }
+    // Drain output through EOF before deciding whether an exit was expected.
+    [self read:output.fileHandleForReading handler:^(NSDictionary *m) {
+        if (m) { [self receive:m]; return; }
+        [self->_worker waitUntilExit];
+        self->_worker = nil;
+        self->_input = nil;
+        if (self->_quitting) [NSApp replyToApplicationShouldTerminate:YES];
+        else if (!self->_broken) [self failed:@"启动进程已退出，请核对依赖后重新打开应用"];
+    }];
+}
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    if (!_worker) return NSTerminateNow;
+    _quitting = YES;
+    [_input closeFile];
+    _input = nil;
+    _status.stringValue = @"正在等待自有进程退出…";
+    return NSTerminateLater;
+}
+#ifdef PET_INSTRUMENTATION
+// Test builds only. Private FIFO drives these same native controls; no production listener.
+- (void)installFixture {
+    NSString *path = [_root stringByAppendingPathComponent:@"fixture.fifo"];
+    unlink(path.fileSystemRepresentation);
+    if (mkfifo(path.fileSystemRepresentation,0600)) return;
+    int fd = open(path.fileSystemRepresentation,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
+    if (fd < 0) return;
+    _fixture = [[NSFileHandle alloc] initWithFileDescriptor:fd closeOnDealloc:YES];
+    [self read:_fixture handler:^(NSDictionary *m) {
+        NSString *op = m[@"action"];
+        if ([op isEqual:@"launch"] && self->_start.enabled) {
+            self->_path.stringValue = m[@"core"];
+            [self->_mode selectItemAtIndex:[m[@"mode"] isEqual:@"attach"] ? 1 : 0];
+            [self->_start performClick:nil];
+        } else if ([op isEqual:@"chat"]) [self->_chat performClick:nil];
+        else if ([op isEqual:@"disconnect"]) [self->_disconnect performClick:nil];
+        else if ([op isEqual:@"show"]) [self show:nil];
+        else if ([op isEqual:@"close"]) [self->_window close];
+        else if ([op isEqual:@"quit"]) [NSApp terminate:nil];
+        else if ([op isEqual:@"probe"]) [self send:m];
+        else if ([op isEqual:@"inspect"]) {
+            NSDictionary *row = @{@"status":self->_status.stringValue, @"core":self->_path.stringValue,
+                @"ready":@(self->_start.enabled), @"chat":@(self->_chat.enabled), @"pid":@(getpid()),
+                @"launcher":@(self->_worker.processIdentifier), @"window":@(self->_window.windowNumber),
+                @"space":@(self->_window.onActiveSpace), @"visible":@(self->_window.visible &&
+                    (self->_window.occlusionState & NSWindowOcclusionStateVisible)), @"nonce":m[@"nonce"] ?: @""};
+            [[NSJSONSerialization dataWithJSONObject:row options:0 error:nil]
+                writeToFile:[self->_root stringByAppendingPathComponent:@"fixture-state.json"] atomically:YES];
+        }
+    }];
+}
+#endif
+@end
+
+int main(void) {
+    @autoreleasepool {
+        umask(0077);
+        signal(SIGPIPE,SIG_IGN);
+        NSApplication *app = NSApplication.sharedApplication;
+        [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+        __attribute__((objc_precise_lifetime)) Starter *starter = [Starter new];
+        app.delegate = starter;
+        [app run];
+    }
+    return 0;
+}

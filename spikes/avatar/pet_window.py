@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -123,13 +124,19 @@ def renderer(args, runtime, binary, catalog):
         ]
         if args.chat_app:
             command.extend(["-petChatApp", args.chat_app])
-        proc = subprocess.Popen(command)
+        bundled = getattr(args, "bundled", False)
+        if bundled:
+            command += ["-parentPipe", "YES"]
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE if bundled else None,
+                                env=child_environment(False) if bundled else None)
         runtime.process = proc
         runtime.record({"kind": "process_started", "backend": args.backend})
         try:
             yield proc
         finally:
-            if proc.poll() is None:
+            if proc.stdin:
+                proc.stdin.close()
+            elif proc.poll() is None:
                 proc.terminate()
             try:
                 proc.wait(timeout=8)
@@ -137,6 +144,14 @@ def renderer(args, runtime, binary, catalog):
                 proc.kill()
                 proc.wait()
             runtime.record({"kind": "process_ended", "returncode": proc.returncode})
+
+
+def child_environment(credentials):
+    env = {name: os.environ[name] for name in ("HOME", "TMPDIR", "LANG", "USER", "LOGNAME")
+           if name in os.environ}
+    if credentials:
+        env.update({k: v for k, v in os.environ.items() if re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", k)})
+    return dict(env, PATH="/usr/bin:/bin", PYTHONNOUSERSITE="1")
 
 
 @contextmanager
@@ -166,11 +181,15 @@ def owned_host(args):
             cmd.extend(["--node", args.node, "--dsh", args.dsh])
             if args.provider_port is not None:
                 cmd.extend(["--provider-port", str(args.provider_port)])
-        proc = subprocess.Popen(cmd, cwd=HERE.parents[1])
+        bundled = getattr(args, "bundled", False)
+        proc = subprocess.Popen(cmd, cwd=HERE.parents[1], stdin=subprocess.PIPE if bundled else None,
+                                env=dict(child_environment(True), AETHERIA_HOST_PARENT_PIPE="1") if bundled else None)
     try:
         if proc:
             end = time.monotonic() + 18
             while time.monotonic() < end:
+                if getattr(args, "stop_event", None) and args.stop_event.is_set():
+                    raise InterruptedError("启动已取消")
                 if proc.poll() is not None:
                     raise RuntimeError("owned Host could not start")
                 try:
@@ -186,7 +205,10 @@ def owned_host(args):
                 raise TimeoutError("Host readiness")
         yield proc
     finally:
-        if proc and proc.poll() is None:
+        if proc and proc.stdin:
+            proc.stdin.close()
+            proc.wait(timeout=20)
+        elif proc and proc.poll() is None:
             # Signal exactly the Host we launched. Its normal supervisor shuts down Core/DSH.
             proc.terminate()
             proc.wait(timeout=20)
@@ -261,25 +283,29 @@ def main(args):
             runtime.record(
                 {"kind": "stage", "stage": "launcher_ready", **runtime.health()}
             )
-            failures = deque()
-            while not runtime.quit and not quit_signal.is_set():
-                with renderer(args, runtime, binary, catalog) as proc:
-                    while (
-                        proc.poll() is None
-                        and not quit_signal.wait(0.25)
-                        and not runtime.quit
-                    ):
-                        pass
-                if proc.returncode == 0 or runtime.quit or quit_signal.is_set():
-                    break
-                now = time.monotonic()
-                failures.append(now)
-                while failures and failures[0] < now - 60:
-                    failures.popleft()
-                if len(failures) >= 3:
-                    raise RuntimeError(
-                        "renderer repeatedly exited; last confirmed binding retained"
-                    )
+            supervise(args, runtime, binary, catalog, quit_signal)
+
+
+def supervise(args, runtime, binary, catalog, quit_signal):
+    failures = deque()
+    while not runtime.quit and not quit_signal.is_set():
+        with renderer(args, runtime, binary, catalog) as proc:
+            while (
+                proc.poll() is None
+                and not quit_signal.wait(0.25)
+                and not runtime.quit
+            ):
+                pass
+        if proc.returncode == 0 or runtime.quit or quit_signal.is_set():
+            break
+        now = time.monotonic()
+        failures.append(now)
+        while failures and failures[0] < now - 60:
+            failures.popleft()
+        if len(failures) >= 3:
+            raise RuntimeError(
+                "renderer repeatedly exited; last confirmed binding retained"
+            )
 
 
 if __name__ == "__main__":
