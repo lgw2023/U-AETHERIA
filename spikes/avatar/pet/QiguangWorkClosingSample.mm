@@ -525,6 +525,8 @@ static NSDictionary *readBundle(NSString *path) {
         _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 610, 330)
             styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
             backing:NSBackingStoreBuffered defer:NO];
+        // Keep the automation window visible above ordinary windows without activating the app.
+        if (_automation) _window.level = NSFloatingWindowLevel;
         _window.title = @"栖光 · 工作装合书原生样本"; _window.delegate = self; _window.releasedWhenClosed = NO;
         _window.contentView.wantsLayer = YES;
         _window.contentView.layer.backgroundColor = [NSColor colorWithSRGBRed:245./255 green:245./255 blue:247./255 alpha:1].CGColor;
