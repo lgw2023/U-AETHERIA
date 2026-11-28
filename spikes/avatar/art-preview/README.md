@@ -35,7 +35,7 @@ AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 
 ## 一次检查怎样进行
 
-**当前 ART-W04 衣装审阅：** [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105) 使用下述单图入口，分别导入 C03 基础装与工作装 W01。每张沿用 `capture-review.cjs --layout single --with-guides`，两格并排板仅供离线查看，不能当作4×2表情表。W01 已通过全身 E02 静态原画审阅，详情见[制作 brief](../../../docs/art-direction/qiguang-work-outfit-production-brief.md)及[本地任务](../../../docs/art-direction/prompts/qiguang-work-outfit-local-codex-2026-11-27.md)；W07 固定资源目录与原有播放器保持各自能力。
+**ART-W04 单图衣装审阅：** [Issue #105](https://github.com/lgw2023/U-AETHERIA/issues/105) 使用下述单图入口，分别导入 C03 基础装与工作装 W01。每张沿用 `capture-review.cjs --layout single --with-guides`，两格并排板仅供离线查看，不能当作4×2表情表。W01 已通过全身 E02 静态原画审阅，详情见[制作 brief](../../../docs/art-direction/qiguang-work-outfit-production-brief.md)及[本地任务](../../../docs/art-direction/prompts/qiguang-work-outfit-local-codex-2026-11-27.md)。WP01/WP03/WP04/WP05 静态原画也已验收，当前 [#126](https://github.com/lgw2023/U-AETHERIA/issues/126) 的四姿势合书时序使用下文 `pose-preview.html` 独立工作装组；W07 固定资源目录与原有播放器保持各自能力。
 
 1. 页面初始为空白舞台，不展示任何自制角色。导入项目 Release 中的正式 PNG、WebP、JPEG 图片；按素材选择“单图”或“4 × 2 表情板”。
 2. 先在 **186 × 248 CSS px** 舞台查看，再使用 **372 × 496 CSS px** 放大视图看细节。舞台始终是 3:4，图像保持原比例完整放入。
@@ -78,17 +78,17 @@ AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 
 该 JSON 是预览器自身的工作记录，`schemaVersion` 只表示此记录格式版本。它不属于生产资源 manifest、Core 事件或应用接口；导出也不应用外观到主程序。正式资源的安装和应用继续按[Asset Pipeline](../../../docs/specifications/asset-pipeline.md)与[Binding](../../../docs/specifications/outfit-and-presentation-binding.md)完成。
 
-## 关键姿势分镜页（pose-0.6）
+## 关键姿势分镜页（pose-0.7）
 
-直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 ART-W03 的独立制作入口，保留 [#77 的六姿势 R01](https://github.com/lgw2023/U-AETHERIA/issues/77)，并提供书本过渡、[#83 接触补帧](https://github.com/lgw2023/U-AETHERIA/issues/83)、[#86 下沿出入](https://github.com/lgw2023/U-AETHERIA/issues/86)、[#89 整段节奏](https://github.com/lgw2023/U-AETHERIA/issues/89) 和 [#92 两处补帧 R02](https://github.com/lgw2023/U-AETHERIA/issues/92) 显式可选组。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
+直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 ART-W03/ART-W04 的独立制作入口，保留 [#77 的六姿势 R01](https://github.com/lgw2023/U-AETHERIA/issues/77)，并提供书本过渡、[#83 接触补帧](https://github.com/lgw2023/U-AETHERIA/issues/83)、[#86 下沿出入](https://github.com/lgw2023/U-AETHERIA/issues/86)、[#89 整段节奏](https://github.com/lgw2023/U-AETHERIA/issues/89)、[#92 两处补帧 R02](https://github.com/lgw2023/U-AETHERIA/issues/92) 和 [#126 工作装四姿势合书](https://github.com/lgw2023/U-AETHERIA/issues/126) 显式可选组。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
 
-默认选择“关键姿势 R01”、舞台空白、无自动播放或重复。原六图和五段时间表无需任何新增素材即可继续使用。“书本过渡 R01”显示九图三条时间表；“书本接触 R01”显示十图两条局部时间表；“书本下沿出入 R01”显示十六图两条时间表；“书本整段节奏 R01”复用二十六张原图，提供完整取书、完整放书与整轮三条时间表，P03 仅作静态对照。“书本整段补帧 R02”增加 M01/M02 两个输入位置；需导入相应新图才启用对应方向，原五组保持可用。换组取消旧分镜并回 P00，已确认素材保留，隐藏与减少动态标志保留。
+默认选择“关键姿势 R01”、舞台空白、无自动播放或重复。原六图和五段时间表无需任何新增素材即可继续使用。“书本过渡 R01”显示九图三条时间表；“书本接触 R01”显示十图两条局部时间表；“书本下沿出入 R01”显示十六图两条时间表；“书本整段节奏 R01”复用二十六张原图，提供完整取书、完整放书与整轮三条时间表，P03 仅作静态对照。“书本整段补帧 R02”增加 M01/M02 两个输入位置，原五组保持可用。“工作装四姿势合书时序 R01”只需四张 WP 原件，不依赖基础装 P00。换组取消旧分镜：旧六组回 P00，工作装组普通复位 WP01、减少动态已开时静态落 WP03；已确认素材、隐藏与减少动态标志保留。
 
 页面不生成中间帧，不做交叉淡化、整图摇摆或缩放呼吸。书本组包含取书、放书及视线落页的静态补图；道具出入遮挡、眨眼和连续中间帧仍待制作。“进入/保持/退出”或具体段名表示切镜停留，不能当作完整连续动画。原六姿势以 C03 的 E02 平静脸为制作基准；本页不改画表情，也不接入 Core、生产 Binding 或原生播放器。
 
 ### 输入与静态检查
 
-一次或分批选择本地 PNG。文件名用唯一的 `P00`–`P05`、`B01`–`B06`、`T01`–`T06`、`U01`–`U06`、`D01`–`D05` 或 `M01`–`M02` 片段，例如 `qiguang-P03-r01.png`；原始 `qiguang-master-c03-e02-raw.png` 直接识别为 P00，不必改名。每张最多 20 MiB，同一批次不能包含同一姿势的两个版本。已选择的整批文件均解码并计算 SHA-256 后才一起生效。每次非空选择立即使前一待载入批次失效，即使新选择的格式、命名或重复检查不通过；失败保留先前已确认素材，旧批次稍后完成也不能覆盖。
+一次或分批选择本地 PNG。文件名用唯一的 `P00`–`P05`、`B01`–`B06`、`T01`–`T06`、`U01`–`U06`、`D01`–`D05`、`M01`–`M02` 或 `WP01`/`WP03`/`WP04`/`WP05` 片段，例如 `qiguang-P03-r01.png`；原始 `qiguang-master-c03-e02-raw.png` 直接识别为 P00，不必改名。WP ID 独立于基础装 ID，不通过改名塞入 P/B 槽。每张最多 20 MiB，同一批次不能包含同一姿势的两个版本。已选择的整批文件均解码并计算 SHA-256 后才一起生效。每次非空选择先取消旧分镜，并立即使前一待载入批次失效，即使新选择的格式、命名或重复检查不通过；失败保留先前已确认素材和当时舞台，旧批次稍后完成也不能覆盖，导入完成后不自动播放。
 
 | ID | 制作姿势 | 本轮用途 |
 |---|---|---|
@@ -101,11 +101,11 @@ AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 
 制作画布基线为 **1086 × 1448 px**。工具完整 contain 原图，不裁透明区、不重定位、不重新导出图像。其他尺寸仍可检查，但清单会显示尺寸差异，导出 `matchesCanvas: false`；不能因此将统一画布验收标为通过。单独点选任一已载入姿势会取消旧分镜，并无限静态保持，播放调度器为零。
 
-舞台为 186 × 248 / 372 × 496 CSS px；背景为浅、深、灰、棋盘格；参考线沿用原预览器。放大舞台仍不等于原生 backing scale 或物理 2× 屏。新 PNG 的两档四背景与参考线捕获继续使用下文 `capture-review.cjs --layout single --with-guides`，不新增第二套静态截图入口。
+舞台为 186 × 248 / 372 × 496 CSS px；背景为浅、深、灰、棋盘格；参考线沿用原预览器。放大舞台仍不等于原生 backing scale 或物理 2× 屏。单图原画的两档四背景与参考线捕获继续使用下文 `capture-review.cjs --layout single --with-guides`。工作装时序的 16 对静态源证据通过本页真实点选/导出核对新组映射，单图入口证据不替代这项检查。
 
 ### 固定单次时间表
 
-下列毫秒数是首轮分镜试播值，定义在 `pose-preview-core.js`。图像在相邻阶段边界硬切；退出段可能只保持同一张静态图。播放前须载入分镜使用的姿势及 P00。
+下列毫秒数是首轮分镜试播值，定义在 `pose-preview-core.js`。图像在相邻阶段边界硬切；退出段可能只保持同一张静态图。旧六组播放前须载入分镜使用的姿势及 P00；工作装组的独立依赖与回退见后文。
 
 | 脚本 ID | 进入段 | 主姿势保持 | 退出段 | 总时长 / 自然终态 |
 |---|---|---|---|---|
@@ -197,7 +197,7 @@ AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 
 ### 两处补帧 R02 审阅准备
 
-`#poseReviewSet` 的 `cycle-r02` 选项以原整段组二十六图目录加 M01/M02 组成二十八个输入位置。[#92](https://github.com/lgw2023/U-AETHERIA/issues/92) 依据 R01 本机观察，优先补 B05→P00 收手，再补 U06→T01 入掌跨步。2026-11-27 已接收并查看四参考，5次真实生成选M01第四稿与M02第一稿，四旧端点加两补帧作为六图增量交付；12板离线静态审阅已完成，两档原画实播已通过，最终工程回执见 PR #93。完整28图目录由本机已验收R01的26件原图与两补帧组合，P03仍可选。工具逻辑保持pose-0.6，页面不会为缺图生成占位角色。
+`#poseReviewSet` 的 `cycle-r02` 选项以原整段组二十六图目录加 M01/M02 组成二十八个输入位置。[#92](https://github.com/lgw2023/U-AETHERIA/issues/92) 依据 R01 本机观察，优先补 B05→P00 收手，再补 U06→T01 入掌跨步。2026-11-27 已接收并查看四参考，5次真实生成选M01第四稿与M02第一稿，四旧端点加两补帧作为六图增量交付；12板离线静态审阅已完成，两档原画实播已通过，最终工程回执见 PR #93。完整28图目录由本机已验收R01的26件原图与两补帧组合，P03仍可选。R02 的已验收配置和控制逻辑保留，页面不会为缺图生成占位角色。
 
 | 新 ID | 制作要求 | 文件名与阶段标签 |
 |---|---|---|
@@ -212,39 +212,64 @@ AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 | `cycle-r02-putdown` | 原 B05 240 分为 B05 120 → M01 120，P00 300 不变 | 15 / 3180 ms | 15 | P00 / P00 |
 | `cycle-r02-full` | R02 取书 → B06 1600 → P04 400 → R02 放书去首个 P04 | 32 / 8360 ms | 27 | P00 / P00 |
 
-取书只新增 M02 依赖，放书只新增 M01 依赖，完整轮需要两张；P03 仍为选配静态对照，P00 仍是播放与 Stop 必需图。仅有旧原件时，旧整段组三条脚本继续启用，R02 明确提示相应缺图，不能用旧图改名充当补帧。全局可识别三十一个 ID，各组目录与依赖分别计算。
+取书只新增 M02 依赖，放书只新增 M01 依赖，完整轮需要两张；P03 仍为选配静态对照，P00 仍是播放与 Stop 必需图。仅有旧原件时，旧整段组三条脚本继续启用，R02 明确提示相应缺图，不能用旧图改名充当补帧。旧六组共三十一个 ID，加入工作装四图后全局可识别三十五个；各组目录与依赖分别计算。
 
 配置区间采用左闭右开：取书/完整轮 U06 `[1000,1120)`、M02 `[1120,1240)`、T01 `[1240,1420)`，T02 仍在 1420 ms 开始。完整轮 B05 `[7820,7940)`、M01 `[7940,8060)`、P00 `[8060,8360)`；独立放书对应 `[2640,2760)`、`[2760,2880)`、`[2880,3180)`。因此独立放书的 P00 切点是 **2880 ms**，2640 ms 是 B05 起点。两处新增切镜之外，阅读、回视与末段完成时刻保持。
 
-这些是待原画导入后比较的配置，不表示补帧图或 R02 实播已验收。素材具备后，应同台比较 R01/R02 两处接缝、两档三段正常速度与末段回待机，再决定 120 ms 分配是否合适；原五组已验收结论继续保留。
+R02 已按上述配置完成两档三段正常速度、两处接缝及末段回待机验收，事实见[阶段记录](../../../docs/quality/qiguang-book-cycle-c03-r02-2026-11-26.md)。后续修改需保存 R01/R02 的同台对照，不改写旧组已验收结论。
+
+### 工作装四姿势合书时序 R01
+
+`#poseReviewSet` 的 `work-closing` 选项服务 [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126)，只含 WP01/WP04/WP05/WP03 四张已验收原件及一条 `work-close` 单次时间表。WP05 已随 [PR #125](https://github.com/lgw2023/U-AETHERIA/pull/125) 完成静态原画和最终门禁；本轮正常时钟原画实播及控制专项通过，最终门禁见 [PR #127](https://github.com/lgw2023/U-AETHERIA/pull/127)。范围见[时序 brief](../../../docs/art-direction/qiguang-work-book-closing-timing-brief.md)，实测状态见[阶段记录](../../../docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)。
+
+| ID | 原文件名 | 本组作用 |
+|---|---|---|
+| WP01 | `qiguang-work-book-c03-wp01-hold-e02-raw.png` | 展开书起姿，固定 Stop/普通组复位 |
+| WP04 | `qiguang-work-book-closing-c03-wp04-mid-raw.png` | 窄 V 合拢、开始换握 |
+| WP05 | `qiguang-work-book-turn-c03-wp05-turn-raw.png` | 金脊左移、书体转向、下移握脊 |
+| WP03 | `qiguang-work-book-close-c03-wp03-closed-raw.png` | 腰前闭书终态及活动分镜减少动态替代 |
+
+| phaseIndex | phase / 姿势 | 区间（ms，左闭右开） | 持时 |
+|---:|---|---|---:|
+| 0 | `enter` / WP01 | `[0,240)` | 240 ms |
+| 1 | `close` / WP04 | `[240,480)` | 240 ms |
+| 2 | `turn-grip` / WP05 | `[480,660)` | 180 ms |
+| 3 | `closed` / WP03 | `[660,1200)` | 540 ms |
+
+总长 1200 ms；660 ms 进入闭书，540 ms 末段驻留完整消费后才 `completed`，完成索引为 4。自然结束保持 WP03，调度器归零，无自动循环。明确 Play 才从 WP01 开始下一轮；复位不是开书动画。本机实播保留这组节拍，原件以离散切镜呈现。
+
+四张依赖缺一即禁播；P00、WP02 和 W01 不属于本脚本依赖。Stop 使用固定组复位点 WP01，与播放前手选了哪张图无关。选入工作装组通常回 WP01；用户或系统减少动态已经开启时，选组/脚本静态落 WP03。无活动分镜时切换减少动态保留当前手选图，Stop 后保持 WP01；关闭设置不自动播放。旧六组十八条时长与 P00 规则保持。
+
+本机专项采用两档尺寸 × 浅/深底四条件：四原件各静态点选形成 **16 对 PNG/UI JSON**；每条件两轮正常时钟完整播放，共 **8 轮及 8 份完成 UI JSON**；三接缝每条件合记 **12 项观察**。视频或实时目视记录及真实相位事件按轮关联；控制和生命周期证据另列，不计入八轮或沿用旧 34 对矩阵。真实播放不手动推进时间、不在每个短相位强制截图。真实 rAF 跨过某中间姿势而没有显示时保留不足批次并重拍，不能只看终态判完整。执行步骤和控制矩阵见[本地任务](../../../docs/art-direction/prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md)。
 
 ### 通用控制
 
 | 控制 | 本页行为 |
 |---|---|
 | 暂停 / 恢复 | 暂停保留当前姿势和游标，清除调度器；明确恢复后从该游标继续。 |
-| 改选姿势、脚本或审阅组 | 取消旧分镜；旧回调不能提交画面。选脚本不开始播放；换组回 P00、选中该组首段且保留文件。 |
-| Stop | P00 未载入时禁用；已载入时清除播放请求和暂停游标，回 P00；改变背景、尺寸等不会重新播放。 |
+| 改选姿势、脚本或审阅组 | 取消旧分镜；旧回调不能提交画面。选脚本不开始播放；换组保留文件，旧六组回 P00，工作装普通复位 WP01、减少动态已开时落 WP03。 |
+| Stop | 当前组复位原件未载入时禁用；清除播放请求和暂停游标，旧六组固定回 P00，工作装固定回 WP01，不恢复任意播放前快照；改变背景、尺寸等不会重新播放。 |
 | 隐藏 / 重新可见 | 隐藏时取消分镜，保留当时静态姿势；重新可见不自动续播。 |
-| 用户 / 系统减少动态 | 取消分镜，原组静态替代依次为 P01/P02/P04/P04/P05，书本组依次为 P04/P00/P04，接触组依次为 B02/B05，下沿组依次为 T01/B05，整段 R01/R02 两组均依次为 P04/P00/P00；关闭设置不自动续播。系统要求仍开启时不能播放。 |
+| 用户 / 系统减少动态 | 取消 ready/playing/paused 的活动分镜；原组静态替代依次为 P01/P02/P04/P04/P05，书本组依次为 P04/P00/P04，接触组依次为 B02/B05，下沿组依次为 T01/B05，整段 R01/R02 两组均依次为 P04/P00/P00，工作装为 WP03。无活动分镜时保留当前静态图；关闭设置不自动续播，系统要求仍开启时不能播放。 |
 | 自然结束 / 退出页面 | 结束后静态保持表中终态，无循环；退出清理调度器及本地 Blob URL。 |
 
 此暂停游标用于审阅分镜，不改变原生 WorkshopPlayer 的既有停止、暂停或隐藏规则。
 
 ### 导出与实际页面取证
 
-导出为 `kind: key-pose-animatic`、`previewVersion: pose-0.6` 的工作记录，`schemaVersion=1`、字段结构不变，包含以下内容：
+导出为 `kind: key-pose-animatic`、`previewVersion: pose-0.7` 的工作记录，保留 `schemaVersion=1` 及原有字段，并增加组回退与播放政策元数据：
 
-- `reviewSet`：组 ID、名称、该组姿势、已载入姿势和脚本 ID；`requiredPoseIds` / `missingPoseIds`：当前脚本依赖与缺图。
+- `reviewSet`：组 ID、名称、该组姿势、已载入姿势和脚本 ID，以及 `resetPose` / `reducedEntryPose`；工作装为 WP01/WP03，旧组为 P00/P00。`requiredPoseIds` / `missingPoseIds` 是当前脚本依赖与缺图。
 - `sources`：所有已确认姿势的原文件名、字节数、SHA-256、实际尺寸和画布匹配标记，包含暂未显示的另一组素材。
 - `currentSource`：当前姿势的摘要与完整源矩形；`canvas`：CSS 尺寸、contain、背景及参考线。
-- `script`：所选分镜的计划段落，按各组配置段数采样；`playback`：实际姿势、阶段、游标、控制状态、播放代次、可见性、减少动态和调度器状态。
-- `events`：最多最近 250 条初始、载入、阶段与控制记录，同时标明总数与丢弃数。每条事件包含 `reviewSet` 和 `phaseIndex`，用于区分换组及多个相邻段。`atMs` 为页面内单调时钟；`timelineElapsedMs` 到达计划终点时截断，`observedElapsedMs` 保留本页实际观测时间。
+- `script`：所选分镜的计划段落与固定 `resetPose`；`playback`：实际姿势、阶段、游标、控制状态、播放代次、可见性、减少动态、`resetPose` 和调度器状态。
+- `playbackPolicy`：`resetPose`、`naturalFinalPose`、`reducedMotionFallback`、`stopUsesPlaybackSnapshot: false`、`hiddenBehavior: cancel-and-keep-current-pose`、`automaticResume: false`、`loop: false`。工作装前三项依次为 WP01/WP03/WP03。
+- `events`：最多最近 250 条初始、载入、阶段与控制记录，同时标明总数与丢弃数。每条事件包含 `reviewSet` 和 `phaseIndex`，换组事件 `review-set` 另记 `previousReviewSet`。`atMs` 为页面内单调时钟；`timelineElapsedMs` 到达计划终点时截断，`observedElapsedMs` 保留本页实际观测时间，不能用计划截断值替代实测时长。
 - `environment`：浏览器 UA、DPR、页面协议。可选 `sourceCommit` 是取证者填写的 40 位 SHA，页面不会自行验证 Git，需外层证据清单另行绑定实际提交和源码摘要。
 
 记录不包含图像、Blob URL 或绝对本机路径，`visualStatus` 始终为 `pending`。原图目视和阶段完成结论另行填写。不要把“存在一张可显示图”当作角色识别点或原画合格的自动判断。
 
-没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本，按实际显示的阶段截图并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。稳定控件为 `#poseReviewSet`（`keyposes` / `book` / `contact` / `boundary` / `cycle`）、`#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-review-set`、`data-scheduler-active`。
+没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本完成静态截图、连续播放记录并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。正常速度播放不以逐段暂停截图替代，也不强制每个短切点截图阻塞主线程。稳定控件为 `#poseReviewSet`（`keyposes` / `book` / `contact` / `boundary` / `cycle` / `cycle-r02` / `work-closing`）、`#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-review-set`、`data-scheduler-active`。
 
 实际取证至少保存完整单次分镜，以及各阶段的改选和 Stop；书本组还需检查六段所有边界、P03 ↔ B06 静态差异；接触组检查五段局部次序、手书接触及自然终态与 Stop 的区别；下沿组检查八段/七段次序、书体经过底边、完整源矩形及 T01/T06 连接点。各组均需检查播放/暂停时换组；另验证暂停恢复、隐藏恢复、用户与系统减少动态。采用合成 `visibilitychange` 或浏览器媒体模拟时，明确标为模拟，不写成真实 OS 睡眠/显示器验收。截图保留整数外包围原尺寸，取证清单绑定源图和源码摘要。
 
@@ -262,7 +287,9 @@ node --test spikes/avatar/art-preview/tests/pose-preview-core.test.cjs
 node --test spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs
 ```
 
-`npm test` 和 `npm run test:browser` 已同时纳入原入口与分镜入口测试，因此既有 `scripts/local_checks.py art-preview` 无需更改框架即可覆盖新增测试。新浏览器检查使用合成 PNG 与可控时钟，核对真实页面的导入、切图、暂停/停止/隐藏/减少动态、批次竞态、导出及 Blob 清理；它不评价原画，也不代替正常速度的实际分镜目视。设置 `AVATAR_PREVIEW_ARTIFACTS` 时，新测试写入其 `key-pose/` 子目录，避免覆盖原入口证据。当前测试定义为原入口 6 项加分镜入口 14 项纯逻辑（共 20 项），以及原入口 10 组加分镜入口 17 组 Chromium 场景（共 27 组）。R02 新增两项逻辑与两项 Chromium 定义，检查 M01/M02 命名、16/15/27 方向依赖、缺补图仍可播放 R01、两处时间预算、三十二段完整消费和补图替换取消游标。R01 整段检查继续覆盖 15/14/25 张局部依赖、P03 选配、接缝的单份持时、三十段完整消费、末尾待机保持、共享 P04 替换和暂停回待机的游标取消。原下沿边缘与旧组测试继续保留，输入不随新目录扩大。#78 的 20 ms 轮询修复保留，异步解码等待不依赖手动动画时钟。测试实际结果以对应提交的执行记录为准；缺少 Chromium 时检查失败，不静默跳过。
+`npm test` 和 `npm run test:browser` 已同时纳入原入口与分镜入口测试，因此既有 `scripts/local_checks.py art-preview` 无需更改框架即可覆盖新增测试。合成 PNG 与可控时钟检查导入、切图、暂停/停止/隐藏/减少动态、批次竞态、导出及 Blob 清理；合成图的真实时钟冒烟另记实际耗时。这两类工具结果都不评价原画，原画正常速度与控制专项单列。设置 `AVATAR_PREVIEW_ARTIFACTS` 时，分镜测试写入其 `key-pose/` 子目录，避免覆盖原入口证据。
+
+R02 的历史定义为原入口 6 项加分镜入口 14 项纯逻辑（共 20 项），以及原入口 10 组加分镜入口 17 组 Chromium 场景（共 27 组）。M01/M02 命名、16/15/27 方向依赖、R01 缺补图仍可播放、两处时间预算、三十二段完整消费和替换取消游标继续回归；R01 的 15/14/25 局部依赖、P03 选配、共享 P04 替换及旧下沿边界也保留。工作装专项新增四 WP 文件名、四图独立依赖、240/480/660/1200 ms 边界与末段完整驻留、固定 WP01 复位、WP03 静态替代和跨组控制。实际新增测试数与结果以当前提交报告为准，不沿用历史计数当作本轮执行结果。#78 的 20 ms 轮询修复保留，异步解码等待不依赖手动动画时钟；缺少 Chromium 时检查失败，不静默跳过。
 
 ## 批量保存同一候选的审阅证据
 
