@@ -154,7 +154,7 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testLandscapeDraftKeyboardSendAndTabRoundTrip() {
+    func testLandscapeDraftKeyboardSendAndTabRoundTrip() throws {
         tapButton("action.connectMock")
         selectTab("对话")
         let draft = "landscape synthetic draft"
@@ -182,11 +182,16 @@ final class PreviewSmokeTests: XCTestCase {
         draftField.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(draftField.value as? String, draft)
+        draftField.typeText("1")
+        let editedDraft = try XCTUnwrap(draftField.value as? String)
+        XCTAssertEqual(editedDraft.count, draft.count + 1)
+        XCTAssertEqual(editedDraft.replacingOccurrences(of: "1", with: ""), draft)
+        capture("landscape-draft-keyboard-reopened")
         tapButton("keyboard.dismiss")
         XCTAssertTrue(waitForKeyboardHidden())
 
         tapButton("action.sendMock")
-        XCTAssertFalse((draftField.value as? String ?? "").contains(draft))
+        XCTAssertFalse((draftField.value as? String ?? "").contains(editedDraft))
         capture("landscape-after-explicit-send")
         selectTab("设置")
         let count = app.staticTexts.matching(identifier: "mock.sentCount").firstMatch
@@ -199,7 +204,7 @@ final class PreviewSmokeTests: XCTestCase {
         let sent = app.descendants(matching: .any).matching(identifier: "chat.message.mock-user-1")
         XCTAssertEqual(sent.count, 1)
         reveal(sent.firstMatch)
-        XCTAssertTrue(sent.firstMatch.label.contains(draft))
+        XCTAssertTrue(sent.firstMatch.label.contains(editedDraft))
         XCTAssertEqual(app.descendants(matching: .any)
             .matching(identifier: "chat.message.mock-companion-1").count, 1)
         capture("landscape-sent-message-after-tab-round-trip")
@@ -232,6 +237,8 @@ final class PreviewSmokeTests: XCTestCase {
         let tab = app.tabBars.buttons[label]
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(label)", file: file, line: line)
         tab.tap()
+        XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 5),
+                      "The \(label) screen did not open", file: file, line: line)
         if label == "设置" { scrollToTop() }
     }
 
@@ -346,7 +353,7 @@ final class PreviewSmokeTests: XCTestCase {
 
     @MainActor
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
