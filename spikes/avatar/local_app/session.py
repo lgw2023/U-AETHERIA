@@ -77,6 +77,8 @@ def canonical(value):
 
 
 def profile(root, core, mode, identity):
+    if not isinstance(identity, str):
+        raise ValueError("配置 ID 损坏，请核对原资料路径")
     if mode not in ("owned", "attach"):
         raise ValueError("请选择连接方式")
     core = canonical(core)
@@ -174,12 +176,14 @@ class Session:
         self.stop = threading.Event()
         try:
             self.saved = load(root)
+            if self.saved is None and (root/"profile-backup.json").exists():
+                raise ValueError("启动配置缺失，请核对原资料路径")
         except (ValueError, OSError) as exc:
             try:
                 self.saved = load(root, "profile-backup.json")
             except (ValueError, OSError):
                 self.saved = None
-            message = "配置损坏，已读取最近一次备份。请核对原资料目录，再保存修复。" if self.saved else str(exc)
+            message = "已读取最近一次配置备份。请核对原资料目录，再保存修复。" if self.saved else str(exc)
             emit("profile", profile=self.saved, error=message)
         else:
             emit("profile", profile=self.saved)
@@ -243,7 +247,10 @@ class Session:
             emit("stopped", quit=bool(runtime and runtime.quit))
         except (OSError, RuntimeError, EOFError, ValueError, ProtocolError) as exc:
             errors = {"state_directory_must_be_private": "Core 目录须归当前用户所有，权限 0700",
-                      "owned Host could not start": "Host 启动失败，请确认目录及运行中的 Host"}
+                      "owned Host could not start": "Host 启动失败，请确认目录及运行中的 Host",
+                      "Host readiness": "Host 握手超时，请检查本机资料后重连",
+                      "renderer repeatedly exited; last confirmed binding retained":
+                          "桌宠连续退出，已结束本次连接。可核对本机应用后重连，原绑定已保留"}
             message = errors.get(str(exc), str(exc))
             if isinstance(exc, (FileNotFoundError, ConnectionRefusedError)):
                 message = "指定目录或 Host 不可用，请核对路径及 Host 状态"

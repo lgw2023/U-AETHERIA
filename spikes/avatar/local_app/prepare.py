@@ -28,7 +28,10 @@ def prepare(args):
         raise ValueError("请从干净提交准备可核对的应用")
     head = git("rev-parse", "HEAD").decode().strip()
     tracked = [Path(os.fsdecode(p)) for p in git("ls-tree", "-rz", "--name-only", head).split(b"\0") if p]
-    runtime = [p for p in tracked if p.parts[0] == "aetheria_m0" or p.parent == AVATAR / "web"]
+    core = Path("aetheria_m0")
+    runtime = [p for p in tracked if (p.parent == core and p.suffix in (".py", ".mjs"))
+               or (p.parent == core/"migrations" and p.suffix == ".sql")
+               or (p.parent == AVATAR/"web" and p.suffix in (".html", ".js", ".css"))]
     runtime += [AVATAR / (name + ".py") for name in MODULES] + [LOCAL / "session.py", LOCAL / "dependencies.py"]
     sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
                and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m"]

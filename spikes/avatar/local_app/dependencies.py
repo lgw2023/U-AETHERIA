@@ -33,7 +33,12 @@ def inspect(python, node, dsh, pinned):
         raise ValueError(f"请恢复项目锁定的 DSH {pinned}")
     if (dsh.parent.parent / package["bin"]["dsh"]).resolve() != dsh.resolve():
         raise ValueError("DSH 入口与包声明不一致")
+    lib = dsh.parent.parent / "lib"
+    closure = sha256()
+    for member in sorted(lib.rglob("*")):
+        if member.is_file():
+            closure.update(str(member.relative_to(lib)).encode() + b"\0" + bytes.fromhex(digest(member)))
     return {"python": {"path": str(python), "version": py, "required": "3.12.x"},
             "node": {"path": str(node), "version": js, "required": ">=22.12.0"},
             "dsh": {"path": str(dsh), "version": pinned, "required": pinned,
-                    "entry_sha256": digest(dsh), "package_sha256": digest(meta)}}
+                    "entry_sha256": digest(dsh), "package_sha256": digest(meta), "lib_sha256": closure.hexdigest()}}
