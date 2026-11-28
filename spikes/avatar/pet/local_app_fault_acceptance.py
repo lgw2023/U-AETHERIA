@@ -118,6 +118,9 @@ def lifecycle(app, output):
         c.send("launch",mode="owned",core=str(alias))
         until(c.state, lambda r:r["chat"])
         new_status = ipc(core,"status")
+        os.kill(new_status["host_pid"],signal.SIGTERM)
+        statuses(c,"Core 不可用")
+        assert not c.state()["chat"]
         assert profile==json.loads(path.read_bytes())
         c.send("disconnect")
         wait_gone(new_status["host_pid"],new_status["core_pid"])
@@ -132,6 +135,14 @@ def lifecycle(app, output):
         launch(c,other)
         statuses(c,"缺失")
         assert not other.exists() and json.loads(path.read_bytes())==saved
+    # A saved, private backup recovers the same profile ID after a damaged primary.
+    path.write_text("{")
+    with opened(app,root) as c:
+        assert "备份" in c.state()["status"] and c.state()["core"]==saved["core"]
+        c.send("launch",core=str(core),mode="owned")
+        c.send("quit")
+    assert not (core/"host.sock").exists()
+    results["startup_cancelled"] = True
     results["saved"] = profile
     return results
 

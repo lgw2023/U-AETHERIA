@@ -241,6 +241,8 @@ def run(opts):
                          model="fixture",credential_ref=REF,max_calls=2,max_output_tokens=128))
                 checked = settings(pet,"review")["checked"]["review"]
                 assert not checked["credential_available"]
+                save(opts.output/"offline-review.json",dict(credential_available=False,
+                    state=opened_service["status"]["state"], can_send=opened_service["status"]["can_send"]))
             else:
                 apply(pet,endpoint)
             settings(pet,"close")
@@ -264,6 +266,13 @@ def run(opts):
                 result.update(resident(opts,c,pet,endpoint,placement))
             else:
                 control(pet,"input",text="留到下次打开的中文草稿")
+                if opts.mode == "A":
+                    control(pet,"send")
+                    failed = inspect(pet,lambda r:not r["busy"] and "草稿已保留" in r["notice"])
+                    assert "未配置" in failed["mode"] and failed["draft"] == "留到下次打开的中文草稿"
+                    assert not usage(core) and not endpoint.requests
+            save(opts.output/"receiver-bodies.json",endpoint.requests)
+            assert not endpoint.discovery_requests
             result.update(profile=json.loads((root/"profile.json").read_bytes()), scope=scope,
                           host=ipc(core,"status")["host_pid"], renderer_pid=pet.process.pid,
                           requests=len(endpoint.requests), admissions=usage(core), external_requests=0)
@@ -273,6 +282,11 @@ def run(opts):
                 owned_pids.extend(status[k] for k in ("host_pid","core_pid","dsh_pid") if status[k])
         for pid in owned_pids:
             asyncio.run(gone(pid))
+        stopped = json.loads((root/"connection-exit.json").read_bytes())
+        worker = json.loads((root/"launcher-exit.json").read_bytes())
+        assert worker["status"]==0 and stopped["renderer_exit"]==0
+        assert stopped["owned_host_exit"]==(0 if owned else None)
+        result.update(launcher_exit=worker, connection_exit=stopped)
         if external:
             assert ipc(core,"status")["host_pid"] == result["host"]
         if opts.mode != "resident":
