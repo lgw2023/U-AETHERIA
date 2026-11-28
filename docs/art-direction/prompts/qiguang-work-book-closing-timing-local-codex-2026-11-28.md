@@ -1,6 +1,6 @@
 # 工作装四姿势合书时序 R01：本地 Codex 任务
 
-日期：2026-11-28。对应 [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 中的本阶段 Draft PR。启动 main 为 `bb9e48cd9250c112f4145740990882128e7a1fd6`，tree 为 `5359a6ba2816118c8d3825cd863cacca98adaa0c`；WP05 的 PR #125 已合并，Issue #123 已 Completed。本阶段四张原件已具备；正常速度原画实播、控制专项及最终 macOS 干净 head 四组仍待执行，按实际结果回写。
+日期：2026-11-28。对应 [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 中的本阶段 Draft PR。启动 main 为 `bb9e48cd9250c112f4145740990882128e7a1fd6`，tree 为 `5359a6ba2816118c8d3825cd863cacca98adaa0c`；WP05 的 PR #125 已合并，Issue #123 已 Completed。以下保留首轮验收任务。正常速度原画实播和控制结果见[阶段记录](../../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)，最终门禁见 [PR #127](https://github.com/lgw2023/U-AETHERIA/pull/127)。
 
 ## 可直接复制的短版
 

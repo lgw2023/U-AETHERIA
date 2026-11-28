@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-28 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；工作装 W01、WP01、WP02、WP03 静态原画已验收，WP04/WP05 静态专项及最终门禁均已完成并合并；当前 #126 四姿势合书时序 R01 为 Draft，正常速度原画实播与最终 macOS 四组待验；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-28 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；工作装 W01、WP01、WP02、WP03 静态原画已验收，WP04/WP05 静态专项及最终门禁均已完成并合并；#126 四姿势合书时序 R01 已完成网页原画专项，最终门禁见 PR #127；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -10,7 +10,7 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **WP05 已完成：** [Issue #123](https://github.com/lgw2023/U-AETHERIA/issues/123) 已 Completed，[PR #125](https://github.com/lgw2023/U-AETHERIA/pull/125) 已合并。第二稿在 `WP04→WP05→WP03` 中补金脊向画面左侧转、左指沿书缘下移握脊和右掌随底角承托，头脚、E02 与身份通过静态原画审阅。本机实看 15 板，收齐 34 对真实 PNG/UI JSON、8 次返回零差及 4 条三姿势顺序观察；最终门禁与合并回执归 PR #125。[制作 brief](qiguang-work-book-turn-production-brief.md) · [原本地任务](prompts/qiguang-work-book-turn-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md)。
 
-**当前四姿势合书时序 R01：** [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 复用 WP01/WP04/WP05/WP03 四原件，新增独立 `work-closing` 组和 `work-close` 单次分镜，持时 240/240/180/540 ms；660 ms 进入闭书、1200 ms 完成后保持 WP03。Stop/普通组复位固定 WP01，活动分镜减少动态用 WP03，旧六组 P00 与时间表保留。本轮先做正常速度试播和控制验收，原画实播与最终 macOS 干净 head 四组待验，保持 Draft。[时序 brief](qiguang-work-book-closing-timing-brief.md) · [本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json)。
+**当前四姿势合书时序 R01：** [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 复用 WP01/WP04/WP05/WP03 四原件，新增独立 `work-closing` 组和 `work-close` 单次分镜，持时 240/240/180/540 ms；660 ms 进入闭书、1200 ms 完成后保持 WP03。Stop/普通组复位固定 WP01，活动分镜减少动态用 WP03，旧六组 P00 与时间表保留。原画正常时钟八轮及控制专项通过，最终门禁回执见 PR #127。[时序 brief](qiguang-work-book-closing-timing-brief.md) · [本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json)。
 
 本轮接续 `main@bb9e48cd9250c112f4145740990882128e7a1fd6`，保留 A13 与全部既有成果；A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 和 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 并行推进，时序工具不改生产接入。提交与取证前继续核对实际 head。
 

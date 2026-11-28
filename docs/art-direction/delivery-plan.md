@@ -1,6 +1,6 @@
 # 宠物外观推进与交付计划
 
-**日期：2026-11-28 · 状态：DeepSeek、A2–A13 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101 已验收并合并；ART-W04 W01、WP01、WP02、WP03 静态原画已验收，WP04/WP05 静态专项与最终门禁已完成并合并；当前 #126 四姿势合书时序 R01 为 Draft，正常速度原画与最终 macOS 四组待验；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**日期：2026-11-28 · 状态：DeepSeek、A2–A13 与 C03 基础装成果保留；ART-W06 #97 / ART-W07 #101 已验收并合并；ART-W04 W01、WP01、WP02、WP03 静态原画已验收，WP04/WP05 静态专项与最终门禁已完成并合并；#126 四姿势合书时序 R01 已完成网页原画专项，最终门禁见 PR #127；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
 当前 ART-W04 以 `main@bb9e48cd9250c112f4145740990882128e7a1fd6` 为接续基线，保留 A13 [PR #117](https://github.com/lgw2023/U-AETHERIA/pull/117) 及主线全部成果。WP04 的 [PR #119](https://github.com/lgw2023/U-AETHERIA/pull/119) 与 WP05 的 [PR #125](https://github.com/lgw2023/U-AETHERIA/pull/125) 已完成各自静态原画、最终门禁和合并，#118/#123 已 Completed；两阶段的 34 对、8 次返回及 4 条顺序观察各保留原回执。[Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 接续四原件正常速度合书时序及打断/恢复，见[时序 brief](qiguang-work-book-closing-timing-brief.md)和[本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md)。A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 并行，生产接入保持各自范围；W01/WP01/WP02/WP03、C03/R02、W06/W07 与 DeepSeek 的验收结论保留。
 
@@ -141,7 +141,7 @@ R02为16/15/32段、16/15/27依赖，保留3480/3180/8360 ms总时长以及B06 1
 
 ### 3.14 ART-W04 四姿势合书时序 R01（Draft）
 
-[Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 复用 WP01/WP04/WP05/WP03，配置 240/240/180/540 ms，660 ms 到闭书、1200 ms 完成后保持 WP03；固定 Stop/普通组复位 WP01，活动分镜减少动态 WP03。交付四原件和 15 板，专项按四条件的 16 对静态源、8 轮真实正常时钟播放、12 项接缝观察及控制/生命周期分项记证。工具合成检查与原画实播分别计数，最终 macOS 干净 head 四组待验，不新增 1800 秒常驻。[brief](qiguang-work-book-closing-timing-brief.md) · [本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json)。
+[Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 复用 WP01/WP04/WP05/WP03，配置 240/240/180/540 ms，660 ms 到闭书、1200 ms 完成后保持 WP03；固定 Stop/普通组复位 WP01，活动分镜减少动态 WP03。交付四原件和 15 板，专项按四条件的 16 对静态源、8 轮真实正常时钟播放、12 项接缝观察及控制/生命周期分项记证。工具合成检查与原画实播分别计数，原画和控制专项通过。最终 macOS 门禁回执见 PR #127。[brief](qiguang-work-book-closing-timing-brief.md) · [本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json)。
 
 ## 4. 先行处理的具体缺口
 

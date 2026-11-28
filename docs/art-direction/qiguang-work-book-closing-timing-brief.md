@@ -1,6 +1,6 @@
 # ART-W04 栖光工作装四姿势合书时序 R01
 
-**日期：2026-11-28 · 状态：Draft；四张输入原画已验收，本轮正常速度原画实播、控制专项及最终 macOS 干净 head 四组待跑。**
+**日期：2026-11-28 · 状态：四张原画的网页正常时钟、控制与生命周期专项已完成。最终门禁回执见 PR #127。**
 
 关联 [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126)。启动基线为 `main@bb9e48cd9250c112f4145740990882128e7a1fd6`，树为 `5359a6ba2816118c8d3825cd863cacca98adaa0c`；已包含 WP05 的 [PR #125](https://github.com/lgw2023/U-AETHERIA/pull/125)，[Issue #123](https://github.com/lgw2023/U-AETHERIA/issues/123) 已 Completed。阶段事实分别写入 [MD](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) 与 [JSON](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json)，本机执行见[可直接粘贴的任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md)。
 
@@ -29,9 +29,9 @@ WP01、WP04、WP05、WP03 已分别接受为工作装持书、窄 V 合拢、转
 
 头脸、短发、金星与腿带侧别、E02、短袖/前臂/腕饰、单本书和固定全画布沿用已验收原件。不得裁透明区、重定位、重新缩放或重导出原件来抹平位移。WP05 相对 WP04/WP03 头顶高 1、双靴底低 3 个源像素的既有记录，在正常速度下继续观察其是否造成可见跳位；不把静态几何差换算为时间比例。
 
-## 3. 初始单次时间表
+## 3. 单次时间表
 
-本轮工具版本为 `pose-0.7`。下表是待实播判断的初始持时配置；总长包括起姿与闭书驻留，不是已经测得的合书运动用时。
+本轮工具版本为 `pose-0.7`。下表是本机审阅后保留的持时配置。总长包括起姿与闭书驻留，独立实测值见阶段记录。
 
 | phaseIndex | phase | 姿势 | 时间区间（ms，左闭右开） | 持时（ms） | 查看重点 |
 |---:|---|---|---|---:|---|

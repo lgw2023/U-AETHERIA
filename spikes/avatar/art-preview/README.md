@@ -220,7 +220,7 @@ R02 已按上述配置完成两档三段正常速度、两处接缝及末段回�
 
 ### 工作装四姿势合书时序 R01
 
-`#poseReviewSet` 的 `work-closing` 选项服务 [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126)，只含 WP01/WP04/WP05/WP03 四张已验收原件及一条 `work-close` 单次时间表。WP05 已随 [PR #125](https://github.com/lgw2023/U-AETHERIA/pull/125) 完成静态原画和最终门禁；本轮正常速度原画实播与最终 macOS 干净 head 四组待验，保持 Draft。范围见[时序 brief](../../../docs/art-direction/qiguang-work-book-closing-timing-brief.md)，实测状态见[阶段记录](../../../docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)。
+`#poseReviewSet` 的 `work-closing` 选项服务 [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126)，只含 WP01/WP04/WP05/WP03 四张已验收原件及一条 `work-close` 单次时间表。WP05 已随 [PR #125](https://github.com/lgw2023/U-AETHERIA/pull/125) 完成静态原画和最终门禁；本轮正常时钟原画实播及控制专项通过，最终门禁见 [PR #127](https://github.com/lgw2023/U-AETHERIA/pull/127)。范围见[时序 brief](../../../docs/art-direction/qiguang-work-book-closing-timing-brief.md)，实测状态见[阶段记录](../../../docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)。
 
 | ID | 原文件名 | 本组作用 |
 |---|---|---|
@@ -236,7 +236,7 @@ R02 已按上述配置完成两档三段正常速度、两处接缝及末段回�
 | 2 | `turn-grip` / WP05 | `[480,660)` | 180 ms |
 | 3 | `closed` / WP03 | `[660,1200)` | 540 ms |
 
-总长 1200 ms；660 ms 进入闭书，540 ms 末段驻留完整消费后才 `completed`，完成索引为 4。自然结束保持 WP03，调度器归零，无自动循环。明确 Play 才从 WP01 开始下一轮；复位不是开书动画。此表为初始节拍配置，原件离散切换不生成新中间帧。
+总长 1200 ms；660 ms 进入闭书，540 ms 末段驻留完整消费后才 `completed`，完成索引为 4。自然结束保持 WP03，调度器归零，无自动循环。明确 Play 才从 WP01 开始下一轮；复位不是开书动画。本机实播保留这组节拍，原件以离散切镜呈现。
 
 四张依赖缺一即禁播；P00、WP02 和 W01 不属于本脚本依赖。Stop 使用固定组复位点 WP01，与播放前手选了哪张图无关。选入工作装组通常回 WP01；用户或系统减少动态已经开启时，选组/脚本静态落 WP03。无活动分镜时切换减少动态保留当前手选图，Stop 后保持 WP01；关闭设置不自动播放。旧六组十八条时长与 P00 规则保持。
 
