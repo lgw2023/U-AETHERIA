@@ -149,6 +149,8 @@ def resident(opts, c, pet, endpoint):
     c.send("measure")
     initial = until(c.state, lambda r:r["visible"] and r["space"])
     assert visible(pet.window()) and initial["visible"] and initial["space"]
+    geometry = [opts.output/"visible-windows",str(w["window_number"]),str(initial["window"])]
+    subprocess.run(geometry,check=True)
     pid = pet.process.pid
     last = -1
     links = []
@@ -158,6 +160,7 @@ def resident(opts, c, pet, endpoint):
         rec.started = started
         rec.log("start", renderer_pid=pid, window_number=w["window_number"], connection_window=initial["window"])
         while True:
+            subprocess.run(geometry,check=True)
             rec.sample(pet, opts.core)
             window = next(r for r in reversed(pet.runtime.recent()) if r["kind"] == "window")
             trace = next(r for r in reversed(pet.runtime.recent()) if r["kind"] == "workshop_trace")
@@ -192,6 +195,10 @@ def resident(opts, c, pet, endpoint):
 def run(opts):
     os.umask(0o077)
     opts.output.mkdir()
+    if opts.mode == "resident":
+        src = Path(__file__).resolve().parents[1]/"tests/VisibleWindows.m"
+        subprocess.run(["xcrun","clang","-fobjc-arc",src,"-framework","Foundation","-framework","CoreGraphics",
+                        "-o",opts.output/"visible-windows"],check=True)
     root, core = opts.output/"app", opts.core
     root.mkdir()
     manifest = json.loads((opts.app/"Contents/Resources/build.json").read_bytes())
