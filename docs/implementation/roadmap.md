@@ -140,4 +140,4 @@ Mac Core 和 AppKit 按独立 grant 接入已提交的人格字段及所选回�
 
 ### AVA-A15 原生会话管理
 
-Mac Core 与 AppKit 已接入按页浏览、可靠新建、本机标题、只读历史、归档、恢复及显式绑定。验收与合并状态见 [A15 本机报告](../quality/avatar-a15-conversation-manager-acceptance.md)。
+Mac Core 与 AppKit 已接入按页浏览、可靠新建、本机标题、只读历史、归档、恢复及显式绑定。本机原生短测和连续可见常驻已完成。交付证据与最终门禁见 [A15 本机报告](../quality/avatar-a15-conversation-manager-acceptance.md)。
