@@ -1,0 +1,760 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-28",
+  "stage": "ART-W04 WP05 turning and regripping R01",
+  "issue": 123,
+  "status": "local_static_artwork_accepted",
+  "baseline": {
+    "commit": "3286fd314580b5410ac5a14440750e2a074d8c52",
+    "tree": "8233ae0a6c8413884e2d9116008ce2c8872e6eed"
+  },
+  "predecessor_wp04": {
+    "issue": 118,
+    "issue_state": "closed",
+    "issue_state_reason": "completed",
+    "pr": 119,
+    "pr_merged": true,
+    "tested_head": "989a249e0a4a66e3ee593bc26a7ec05f862278a8",
+    "merge_commit": "3286fd314580b5410ac5a14440750e2a074d8c52",
+    "tested_tree": "8233ae0a6c8413884e2d9116008ce2c8872e6eed",
+    "merge_tree": "8233ae0a6c8413884e2d9116008ce2c8872e6eed",
+    "tree_diff_files": 0,
+    "browser_pairs": 34,
+    "roundtrips_restored": 8,
+    "sequence_observations": 4,
+    "final_checks": {
+      "contracts": 0,
+      "synthetic": 0,
+      "art-preview": 0,
+      "native-workshop": 0,
+      "clean_commit": true,
+      "summary_sha256": "8b0cf185b9002aa76bf248650248ebdbec51d86293cc99c959871b43d89588f4"
+    },
+    "source": "https://github.com/lgw2023/U-AETHERIA/pull/119"
+  },
+  "generation": {
+    "calls": 2,
+    "candidates": 2,
+    "selected_candidate": 2,
+    "input_order": [
+      "WP04",
+      "WP03"
+    ],
+    "input_roles": {
+      "WP04": "edit_target",
+      "WP03": "structural_endpoint_reference"
+    },
+    "attempts": [
+      {
+        "attempt": 1,
+        "file": "rejected/qiguang-work-book-turn-c03-wp05-attempt01-not-selected.png",
+        "bytes": 1036891,
+        "sha256": "9586be2ec5f1cb72fdba212acfd21a6ed787234931ff9bff2f4baeac344cdb5b",
+        "selected": false,
+        "decision": "Static drawing plausible, but spine and hand advanced almost to WP03; rejected as insufficient bridge."
+      },
+      {
+        "attempt": 2,
+        "file": "raw/qiguang-work-book-turn-c03-wp05-turn-raw.png",
+        "bytes": 1043365,
+        "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+        "selected": true,
+        "decision": "Spine between accepted endpoints, visible oblique rear cover and slim page wedge; left hand retains remaining inward travel. Not a mathematically uniform halfway pose."
+      }
+    ],
+    "raw_postprocess": "byte-for-byte copies; no trimming, alignment, resizing or re-encoding"
+  },
+  "package": {
+    "file": "qiguang-work-book-turn-c03-r01-2026-11-28.zip",
+    "bytes": 15530399,
+    "sha256": "8198302a0b8b671df04d1ebc3b916d23794086b06b38dca5a92ae8db8facdd91",
+    "files_including_manifest": 34,
+    "manifest_files": 33,
+    "crc": "passed",
+    "wp05": {
+      "id": "WP05",
+      "file": "raw/qiguang-work-book-turn-c03-wp05-turn-raw.png",
+      "bytes": 1043365,
+      "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+      "label": "WP05 / TURN AND REGRIP",
+      "role": "new_work_outfit_book_turn_candidate",
+      "generationRole": "generated_output",
+      "inputStatus": "generated_original_verified"
+    },
+    "calls": 2,
+    "selected_candidate": 2
+  },
+  "package_validation": {
+    "status": "passed",
+    "crc": "passed",
+    "manifest_files": 33,
+    "zip_files": 34,
+    "source_pngs_fully_decoded": 3,
+    "offline_pngs_fully_decoded": 15,
+    "rejected_pngs_fully_decoded": 1,
+    "total_pngs_fully_decoded": 19,
+    "source_cells_equal": 3,
+    "source_cells_total": 3,
+    "mutation": false
+  },
+  "source_images": [
+    {
+      "id": "WP04",
+      "file": "raw/qiguang-work-book-closing-c03-wp04-mid-raw.png",
+      "bytes": 1043555,
+      "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "alpha_bbox": {
+        "1": [
+          64,
+          49,
+          999,
+          1392
+        ],
+        "16": [
+          140,
+          76,
+          947,
+          1327
+        ],
+        "128": [
+          141,
+          77,
+          946,
+          1326
+        ]
+      },
+      "alpha_edge_extrema": {
+        "top": [
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0
+        ],
+        "left": [
+          0,
+          0
+        ],
+        "right": [
+          0,
+          0
+        ]
+      },
+      "feet_bottom_exclusive_alpha128": {
+        "left": 1326,
+        "right": 1326
+      }
+    },
+    {
+      "id": "WP05",
+      "file": "raw/qiguang-work-book-turn-c03-wp05-turn-raw.png",
+      "bytes": 1043365,
+      "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "alpha_bbox": {
+        "1": [
+          33,
+          39,
+          1048,
+          1337
+        ],
+        "16": [
+          139,
+          75,
+          948,
+          1330
+        ],
+        "128": [
+          140,
+          76,
+          947,
+          1329
+        ]
+      },
+      "alpha_edge_extrema": {
+        "top": [
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0
+        ],
+        "left": [
+          0,
+          0
+        ],
+        "right": [
+          0,
+          0
+        ]
+      },
+      "feet_bottom_exclusive_alpha128": {
+        "left": 1329,
+        "right": 1329
+      }
+    },
+    {
+      "id": "WP03",
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "bit_depth": 8,
+      "alpha_bbox": {
+        "1": [
+          96,
+          71,
+          1066,
+          1335
+        ],
+        "16": [
+          140,
+          76,
+          947,
+          1327
+        ],
+        "128": [
+          141,
+          77,
+          946,
+          1326
+        ]
+      },
+      "alpha_edge_extrema": {
+        "top": [
+          0,
+          0
+        ],
+        "bottom": [
+          0,
+          0
+        ],
+        "left": [
+          0,
+          0
+        ],
+        "right": [
+          0,
+          0
+        ]
+      },
+      "feet_bottom_exclusive_alpha128": {
+        "left": 1326,
+        "right": 1326
+      }
+    }
+  ],
+  "wp05_geometry": {
+    "bbox_convention": "left/top inclusive, right/bottom exclusive; source pixels",
+    "alpha128_bbox_delta_vs_wp04": [
+      -1,
+      -1,
+      1,
+      3
+    ],
+    "alpha128_bbox_delta_vs_wp03": [
+      -1,
+      -1,
+      1,
+      3
+    ],
+    "feet_bottom_delta_vs_wp04": {
+      "left": 3,
+      "right": 3
+    },
+    "feet_bottom_delta_vs_wp03": {
+      "left": 3,
+      "right": 3
+    },
+    "wrist_regions": {
+      "viewerLeft": [
+        365,
+        915,
+        485,
+        1040
+      ],
+      "viewerRight": [
+        605,
+        985,
+        705,
+        1090
+      ],
+      "interpretation": "Broad hand-to-wristband areas, not segmented hand landmarks or exact wrist centers."
+    }
+  },
+  "gold_spine": {
+    "method": {
+      "sourceRectXYXY": [
+        475,
+        1018,
+        560,
+        1032
+      ],
+      "roiOrigin": "Fixed shared source-pixel band requested for this stage, unchanged across all three source images.",
+      "colorRuleOrigin": "Analyst-defined deterministic warm saturated gold filter; descriptive sampling, not a general spine detector.",
+      "colorSpace": "Python colorsys.rgb_to_hsv on unpremultiplied source RGB / 255; hue multiplied by 360.",
+      "thresholds": {
+        "alphaMinInclusive": 128,
+        "hueDegreesInclusive": [
+          25,
+          55
+        ],
+        "saturationMinInclusive": 0.45,
+        "valueMinInclusive": 0.4
+      },
+      "selection": "Largest four-connected gold component; ties sorted by top then left. All other components are reported and excluded.",
+      "contaminationAudit": {
+        "WP04": "ROI also intersects a separate thin lower-cover gold border; excluded as a smaller disconnected component.",
+        "WP05": "No separate gold component detected in the shared ROI.",
+        "WP03": "ROI also intersects a separate narrow adjacent gold rim; excluded as a smaller disconnected component."
+      },
+      "coordinates": "medianX uses integer source-pixel x indices. Bounding boxes are left/top inclusive and right/bottom exclusive.",
+      "maskDigest": "SHA-256 of row-major bytes inside the complete ROI, 1 for selected component and 0 elsewhere.",
+      "scope": "Visible gold-spine band only; not the whole spine, a rotation angle, an exact anatomical landmark, or an animation acceptance gate."
+    },
+    "samples": {
+      "WP04": {
+        "sourceRectXYXY": [
+          475,
+          1018,
+          560,
+          1032
+        ],
+        "totalRoiPixels": 1190,
+        "allGoldCandidatePixels": 409,
+        "componentCount": 2,
+        "selectedComponent": {
+          "pixels": 352,
+          "bbox": [
+            526,
+            1018,
+            552,
+            1032
+          ],
+          "medianX": 538.0,
+          "coveredRows": 14,
+          "maskSha256": "9bbeee6d9347db7ed3b53d2ce0091d3f4528c616b87446f049c1b476423c4281"
+        },
+        "excludedComponents": [
+          {
+            "pixels": 57,
+            "bbox": [
+              475,
+              1024,
+              494,
+              1032
+            ],
+            "medianX": 482,
+            "coveredRows": 8,
+            "maskSha256": "3464ff7fe887307f1a3a448e41b35f3f053ed12cdd3cbbdd479aab5c177e027e"
+          }
+        ],
+        "status": "measured"
+      },
+      "WP05": {
+        "sourceRectXYXY": [
+          475,
+          1018,
+          560,
+          1032
+        ],
+        "totalRoiPixels": 1190,
+        "allGoldCandidatePixels": 350,
+        "componentCount": 1,
+        "selectedComponent": {
+          "pixels": 350,
+          "bbox": [
+            498,
+            1018,
+            523,
+            1032
+          ],
+          "medianX": 510.0,
+          "coveredRows": 14,
+          "maskSha256": "9f14e84951621f7288f234e87815671632e7112676ecb7195657c9f9ec0207cf"
+        },
+        "excludedComponents": [],
+        "status": "measured"
+      },
+      "WP03": {
+        "sourceRectXYXY": [
+          475,
+          1018,
+          560,
+          1032
+        ],
+        "totalRoiPixels": 1190,
+        "allGoldCandidatePixels": 333,
+        "componentCount": 2,
+        "selectedComponent": {
+          "pixels": 280,
+          "bbox": [
+            485,
+            1018,
+            505,
+            1032
+          ],
+          "medianX": 494.5,
+          "coveredRows": 14,
+          "maskSha256": "32f7bb5bbef30b61dba7b45c8ee2785c623507d1744f6257c403153119a7349d"
+        },
+        "excludedComponents": [
+          {
+            "pixels": 53,
+            "bbox": [
+              506,
+              1018,
+              510,
+              1032
+            ],
+            "medianX": 508,
+            "coveredRows": 14,
+            "maskSha256": "9a9852cbc94f1566c312cfff12fd64b53002f1555aa0710b51f2bde3a1801768"
+          }
+        ],
+        "status": "measured"
+      }
+    }
+  },
+  "offline_visual_review": {
+    "schema_version": 1,
+    "date": "2026-11-28",
+    "stage": "ART-W04 WP05 R01",
+    "status": "offline_static_candidate_reviewed_pending_local_acceptance",
+    "source_order": [
+      "WP04",
+      "WP05",
+      "WP03"
+    ],
+    "primary_review": {
+      "sources_viewed": 3,
+      "boards_viewed": 15,
+      "board_files": [
+        "source-comparison-3x1.png",
+        "1x-light.png",
+        "1x-light-guides.png",
+        "1x-dark.png",
+        "1x-gray.png",
+        "1x-checker.png",
+        "2x-light.png",
+        "2x-light-guides.png",
+        "2x-dark.png",
+        "2x-gray.png",
+        "2x-checker.png",
+        "detail-brows-eyes-light.png",
+        "detail-brows-eyes-dark.png",
+        "detail-hands-sleeves-book-light.png",
+        "detail-hands-sleeves-book-dark.png"
+      ],
+      "blocking_issues": []
+    },
+    "independent_review": {
+      "sources_viewed": 3,
+      "boards_viewed": 9,
+      "board_files": [
+        "1x-light.png",
+        "1x-dark.png",
+        "1x-gray.png",
+        "1x-checker.png",
+        "2x-dark.png",
+        "1x-light-guides.png",
+        "2x-light-guides.png",
+        "detail-hands-sleeves-book-light.png",
+        "detail-hands-sleeves-book-dark.png"
+      ],
+      "blocking_issues": []
+    },
+    "observations": [
+      "Selected second candidate preserves a readable oblique left/rear cover and slim ivory page wedge.",
+      "Gold spine moves left in two smaller steps; fixed-ROI gold-component readings describe this, not animation timing.",
+      "Viewer-left hand moves inward/downward with contact; its height already approaches WP03, so do not claim uniform 50% travel.",
+      "Viewer-right palm remains under the lower edge; fingers occlude gold trim and sleeves/forearms/wristbands remain connected.",
+      "E02, hair and asymmetric costume identifiers are visually retained. Static geometry is checked separately from actual page switches."
+    ],
+    "remaining_seam": "WP05→WP03 still completes closing/turning and adjusts left grip/right palm; real static sequence and later timed playback decide remaining frames.",
+    "browser_specialty": {
+      "status": "not_run",
+      "actual_pairs": 0,
+      "planned_pairs": 34,
+      "actual_roundtrips": 0,
+      "planned_roundtrips": 8,
+      "actual_sequence_observations": 0,
+      "planned_sequence_observations": 4
+    },
+    "final_four_groups": {
+      "status": "not_run",
+      "tested_sha": null
+    },
+    "normal_speed_animation": "not_run",
+    "native_work_outfit": "not_run",
+    "physical_2x": "not_run",
+    "iphone": "not_run",
+    "new_1800_seconds_residence": {
+      "status": "not_run",
+      "planned": false
+    }
+  },
+  "offline_boards": {
+    "count": 15,
+    "canvas": [
+      1086,
+      1448
+    ],
+    "stage_pixels": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "detail_crops": [
+      {
+        "id": "brows-eyes",
+        "sourceCropXYXY": [
+          300,
+          460,
+          805,
+          800
+        ]
+      },
+      {
+        "id": "hands-sleeves-book",
+        "sourceCropXYXY": [
+          250,
+          780,
+          850,
+          1160
+        ]
+      }
+    ],
+    "files": [
+      "source-comparison-3x1.png",
+      "1x-light.png",
+      "1x-light-guides.png",
+      "1x-dark.png",
+      "1x-gray.png",
+      "1x-checker.png",
+      "2x-light.png",
+      "2x-light-guides.png",
+      "2x-dark.png",
+      "2x-gray.png",
+      "2x-checker.png",
+      "detail-brows-eyes-light.png",
+      "detail-brows-eyes-dark.png",
+      "detail-hands-sleeves-book-light.png",
+      "detail-hands-sleeves-book-dark.png"
+    ]
+  },
+  "executed_tools": {
+    "measure_inputs_exit": 0,
+    "build_offline_proof_exit": 0,
+    "verify_complete_package_exit": 0
+  },
+  "execution_environment": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "python": "3.12.14",
+    "scope": "offline artifact generation and validation; not macOS native acceptance"
+  },
+  "browser_specialty": {
+    "status": "passed",
+    "actual_pairs": 34,
+    "planned_pairs": 34,
+    "plan": {
+      "wp05_static": 10,
+      "wp04_roundtrip_pairs": 12,
+      "wp03_roundtrip_pairs": 12
+    },
+    "actual_returns": 8,
+    "planned_returns": 8,
+    "actual_sequence_observations": 4,
+    "planned_sequence_observations": 4,
+    "lifecycle": {
+      "chromium": "151.0.7922.34",
+      "page_errors": [],
+      "external_requests": 0,
+      "display": {
+        "dpr": 1,
+        "zoom": 1
+      },
+      "reduced_motion_blocks_play": true,
+      "failed_import_message": "载入失败：浏览器无法解码这张图片。",
+      "failed_import_retained_wp05": true,
+      "retained_source": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+      "unchanged_stage_sha256": "30ab59691699253ebfaf276c06e0392599282d321bee6a87b9af20a9195ee459",
+      "reload_empty": true,
+      "reload_urls": {
+        "made": 2,
+        "freed": 2,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "page_closed": true,
+      "close_urls": {
+        "made": 1,
+        "freed": 1,
+        "live": [],
+        "schedule": {
+          "timeouts": 0,
+          "intervals": 0,
+          "animationFrames": 0,
+          "runningAnimations": 0
+        }
+      },
+      "browser_closed": true
+    },
+    "changed_entries": 8,
+    "pairs_by_scene": {
+      "wp05_static": 10,
+      "wp04_roundtrip_pairs": 12,
+      "wp03_roundtrip_pairs": 12
+    },
+    "sequence_observations": {
+      "1x-light": "窄 V 页口先收为偏斜的小楔形，再收成闭书顶边。呆毛和双靴均在画内，站位稳定。",
+      "1x-dark": "浅色页块在深底仍可辨。金脊从两扇封面之间移到偏左，再落到闭书左缘。",
+      "2x-light": "左指先从书的上外缘滑到金脊旁，指腹遮住金线。WP05 左掌已接近终点高度，最后一步主要收拢左侧封面。",
+      "2x-dark": "右手指尖一直搭住底边，掌心随底角移动。两侧短袖、裸臂和腕饰连续，右侧星饰和左腿带位置稳定。"
+    },
+    "sequence_extra_pairs": 0,
+    "trusted_click_change_events": 24,
+    "pixel_comparisons": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp04",
+        "changed_pixels": 16454,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 16462,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp04",
+        "changed_pixels": 16328,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 16353,
+        "return_diff_pixels": 0,
+        "raster": [
+          187,
+          249
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp04",
+        "changed_pixels": 64951,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "endpoint": "wp03",
+        "changed_pixels": 65078,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp04",
+        "changed_pixels": 64473,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "endpoint": "wp03",
+        "changed_pixels": 64608,
+        "return_diff_pixels": 0,
+        "raster": [
+          373,
+          497
+        ]
+      }
+    ]
+  },
+  "final_checks": {
+    "receipt": "https://github.com/lgw2023/U-AETHERIA/pull/125",
+    "scope": "Final clean DCO head, suite exits, summary digest and merge-tree verification are recorded in the PR."
+  },
+  "not_run": [
+    "normal-speed continuous closing",
+    "native work-outfit integration",
+    "physical 2x",
+    "iPhone"
+  ],
+  "new_1800_seconds_residence": {
+    "planned": false,
+    "executed": false
+  },
+  "github_actions": "keep_disabled",
+  "raw_evidence_in_repository": false,
+  "next_task": "docs/art-direction/prompts/qiguang-work-book-turn-local-codex-2026-11-28.md",
+  "local_review": {
+    "platform": "macOS 26.5.1 arm64",
+    "head": "150987863eeda86b839aeaac7405941d6463daf8",
+    "evidence": "art-w04-wp05-pr125-local",
+    "zip_checked_against_issue": 123,
+    "old_endpoints_byte_equal": 2,
+    "decoded_pngs": 19,
+    "originals_viewed": 3,
+    "boards_viewed": 15,
+    "source_cells_rgba_equal": 3,
+    "measurement_byte_equal": true,
+    "rebuilt_boards_verified": 15
+  }
+}
