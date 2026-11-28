@@ -9,7 +9,7 @@ const { chromium } = require("playwright");
 const Core = require("../pose-preview-core.js");
 const previewUrl = pathToFileURL(path.join(__dirname, "..", "pose-preview.html")).href;
 const output = process.env.AVATAR_PREVIEW_ARTIFACTS ? path.join(process.env.AVATAR_PREVIEW_ARTIFACTS, "key-pose") : null;
-const execution = { startedAt: new Date().toISOString(), node: process.version, playwright: require("playwright/package.json").version, platform: process.platform, scope: "Synthetic PNGs in the actual page, using controlled clocks and one explicitly marked real-clock smoke check. No artwork, OS lifecycle, native or residency acceptance.", checks: [] };
+const execution = { startedAt: new Date().toISOString(), node: process.version, playwright: require("playwright/package.json").version, platform: process.platform, scope: "Synthetic PNGs in the actual page, using controlled clocks and explicitly marked real-clock smoke checks. No artwork, OS lifecycle, native or residency acceptance.", checks: [] };
 let browser;
 before(async () => {
   if (output) await fs.mkdir(output, { recursive: true });
@@ -53,14 +53,14 @@ function scenario(name, run, { controlledClock = true } = {}) {
     execution.checks.push(record);
     try {
       await page.goto(previewUrl);
-      await run(page, record);
+      await run(page, record, context);
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
       record.status = "passed";
     } catch (error) { record.status = "failed"; record.error = error.message; throw error; }
     finally {
       record.pageErrors = errors; record.externalRequests = external;
-      if (output) {
+      if (output && !page.isClosed()) {
         const filename = name.replace(/[^a-z0-9]+/gi, "-").toLowerCase() + ".png";
         await page.screenshot({ path: path.join(output, filename), fullPage: true }).then(() => { record.screenshot = filename; }, error => { record.screenshotError = error.message; });
       }
@@ -291,7 +291,7 @@ scenario("optional book group enables only complete scripts and exports the acti
   assert.equal(await page.locator("#playSequence").isDisabled(), false, "reading needs only P00, P04 and B06");
   await page.locator('button[data-pose="B06"]').click();
   const report = await exportRecord(page);
-  assert.equal(report.previewVersion, "pose-0.7");
+  assert.equal(report.previewVersion, "pose-0.8");
   assert.equal(report.reviewSet.id, "book");
   assert.deepEqual(report.reviewSet.loadedPoseIds, ["P00", "P03", "P04", "B01", "B06"]);
   assert.deepEqual(report.requiredPoseIds, ["P00", "P04", "B06"]);
@@ -397,7 +397,7 @@ scenario("contact fragments need only their own half and consume the complete fi
   assert.equal(await page.locator("#poseCanvas").getAttribute("data-status"),"playing");
   await advance(page,1); await checkPose(page,"B02","complete");
   const received=await exportRecord(page);
-  assert.equal(received.previewVersion,"pose-0.7");
+  assert.equal(received.previewVersion,"pose-0.8");
   assert.equal(received.reviewSet.id,"contact");
   assert.deepEqual(received.requiredPoseIds,["P00","B02","B01","T01","T02","T03"]);
   assert.deepEqual(received.missingPoseIds,[]);
@@ -509,7 +509,7 @@ scenario("boundary entry keeps bottom-edge source pixels and requires only its o
   await advance(page,359); assert.equal(await page.locator("#poseCanvas").getAttribute("data-status"),"playing");
   await advance(page,1);
   const complete=await exportRecord(page);
-  assert.equal(complete.previewVersion,"pose-0.7");
+  assert.equal(complete.previewVersion,"pose-0.8");
   assert.equal(complete.playback.phaseIndex,8);
   assert.equal(complete.playback.pose,"T01");
   assert.equal(complete.playback.schedulerActive,false);
@@ -605,7 +605,7 @@ scenario("joined review enables pickup and putdown separately while P03 stays op
   assert.equal(await page.locator("#playSequence").isDisabled(), false);
   assert.equal(await page.locator('button[data-pose="P03"]').isDisabled(), true);
   const ready = await exportRecord(page);
-  assert.equal(ready.previewVersion, "pose-0.7");
+  assert.equal(ready.previewVersion, "pose-0.8");
   assert.equal(ready.reviewSet.id, "cycle");
   assert.equal(ready.requiredPoseIds.length, 25);
   assert.deepEqual(ready.missingPoseIds, []);
@@ -728,7 +728,7 @@ scenario("R02 missing in-betweens block only their direction while accepted R01 
   assert.equal(await page.locator("#playSequence").isDisabled(), false);
   assert.equal(await page.locator('button[data-pose="P03"]').isDisabled(), true);
   const ready = await exportRecord(page);
-  assert.equal(ready.previewVersion, "pose-0.7");
+  assert.equal(ready.previewVersion, "pose-0.8");
   assert.equal(ready.reviewSet.id, "cycle-r02");
   assert.equal(ready.requiredPoseIds.length, 27);
   assert.deepEqual(ready.missingPoseIds, []);
@@ -824,7 +824,7 @@ scenario("work closing imports four independent sources and preserves every plan
   await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "4 / 4 张已载入");
   assert.equal(await page.locator("#playSequence").isDisabled(), false);
   const ready = await exportRecord(page);
-  assert.equal(ready.previewVersion, "pose-0.7");
+  assert.equal(ready.previewVersion, "pose-0.8");
   assert.equal(ready.sources.length, 4);
   assert.deepEqual(ready.requiredPoseIds, ["WP01", "WP03", "WP04", "WP05"]);
   assert.deepEqual(ready.script.segments.map(segment => [segment.pose, segment.durationMs]),
@@ -989,6 +989,374 @@ scenario("work closing completes once on the real browser clock with four decode
   const still = await exportRecord(page);
   assert.equal(still.playback.run, completed.playback.run);
   assert.equal(still.playback.pose, "WP03");
+  assert.equal(still.currentSource.sha256, digest);
+  assert.equal(still.playback.schedulerActive, false);
+}, { controlledClock: false });
+
+const workPutdownPoses = ["WP03", "WP06", "WP07", "WP08", "WP09", "WP10", "WP11", "WP12", "WP13", "WP14", "W01"];
+const workPutdownStarts = [0, 240, 420, 600, 780, 900, 1020, 1140, 1260, 1380, 1500];
+const workPutdownColors = ["#3b527d", "#a06b34", "#397d62", "#803e74", "#326b9d", "#ad5338", "#6a8242", "#845a9f", "#2d918b", "#9b7843", "#465061"];
+async function importWorkPutdown(page, { omit = [] } = {}) {
+  await page.locator("#poseReviewSet").selectOption("work-putdown");
+  const files = [];
+  for (const [index, id] of workPutdownPoses.entries()) {
+    if (!omit.includes(id)) files.push(await fixture(page, id, workPutdownColors[index]));
+  }
+  await page.locator("#poseFiles").setInputFiles(files);
+  await page.waitForFunction(count => document.querySelector("#poseSourceBadge").textContent === count + " / 11 张已载入", files.length, { polling: 20 });
+  return files;
+}
+
+scenario("work putdown imports eleven independent sources and consumes every candidate hold", async page => {
+  await importWorkPutdown(page, { omit: ["W01", "WP12"] });
+  assert.equal(await page.locator("#poseChoices button").count(), 11);
+  assert.equal(await page.locator("#scriptSelect option").count(), 1);
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  assert.equal(await page.locator("#stopSequence").isDisabled(), true);
+  assert.match(await page.locator("#poseScriptMissing").textContent(), /W01、WP12/);
+  assert.doesNotMatch(await page.locator("#poseScriptMissing").textContent(), /P00|WP01|WP04|WP05/);
+  assert.equal(await page.locator("#poseCanvas").getAttribute("data-pose"), "W01");
+  assert.equal(await page.locator("#poseImage").isVisible(), false);
+  await page.locator("#poseFiles").setInputFiles(await fixture(page, "W01", workPutdownColors.at(-1)));
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "10 / 11 张已载入");
+  await checkPose(page, "W01", "static");
+  assert.equal(await page.locator("#stopSequence").isDisabled(), false);
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  await page.locator("#poseFiles").setInputFiles(await fixture(page, "WP12", workPutdownColors[7]));
+  await waitForFixture(page, () => document.querySelector("#poseSourceBadge").textContent === "11 / 11 张已载入");
+  await checkPose(page, "W01", "static");
+  assert.equal(await page.locator("#playSequence").isDisabled(), false);
+  for (const scale of [1, 2]) {
+    await page.locator(`button[data-scale="${scale}"]`).click();
+    const size = await page.locator("#poseCanvas").boundingBox();
+    assert.deepEqual([size.width, size.height], [186 * scale, 248 * scale]);
+    for (const pose of workPutdownPoses) {
+      await page.locator(`button[data-pose="${pose}"]`).click();
+      await checkPose(page, pose, "static");
+      assert.deepEqual(await page.locator("#poseImage").evaluate(image => [image.naturalWidth, image.naturalHeight, image.style.left, image.style.top, image.style.width, image.style.height]), [1086, 1448, "0%", "0%", "100%", "100%"]);
+    }
+  }
+  const ready = await exportRecord(page);
+  assert.equal(ready.previewVersion, "pose-0.8"); assert.equal(ready.reviewSet.id, "work-putdown");
+  assert.equal(ready.sources.length, 11); assert.deepEqual(ready.missingPoseIds, []);
+  assert.deepEqual(ready.requiredPoseIds, ["W01", ...workPutdownPoses.slice(0, -1)]);
+  assert.deepEqual([ready.reviewSet.resetPose, ready.reviewSet.reducedEntryPose, ready.playbackPolicy.resetPose, ready.playbackPolicy.naturalFinalPose, ready.playbackPolicy.reducedMotionFallback], ["W01", "W01", "W01", "W01", "W01"]);
+  assert.deepEqual(ready.currentSource.sourceRect, { x: 0, y: 0, width: 1086, height: 1448 });
+  assert.equal(ready.script.totalMs, 1860);
+  await page.locator("#playSequence").click();
+  for (const segment of ready.script.segments) {
+    await checkPose(page, segment.pose, segment.phase);
+    await advance(page, segment.durationMs - 1); await checkPose(page, segment.pose, segment.phase);
+    assert.equal(await page.locator("#poseCanvas").getAttribute("data-status"), "playing");
+    await advance(page, 1);
+  }
+  const completed = await exportRecord(page);
+  assert.equal(completed.playback.pose, "W01"); assert.equal(completed.playback.status, "completed");
+  assert.equal(completed.playback.elapsedMs, 1860); assert.equal(completed.playback.phaseIndex, 11);
+  assert.equal(completed.playback.schedulerActive, false);
+  assert.deepEqual(completed.events.entries.filter(event => event.run === completed.playback.run && ["play", "phase"].includes(event.type)).map(event => event.phaseIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  await advance(page, 5000); await checkPose(page, "W01", "complete");
+  assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+});
+
+scenario("work putdown every phase stops at W01 or cancels on manual choice and pause resumes its cursor", async (page, record) => {
+  await importWorkPutdown(page);
+  await page.locator("#poseGuides").uncheck();
+  const w01 = await page.locator("#poseCanvas").screenshot();
+  record.phaseControls = [];
+  for (const [index, start] of workPutdownStarts.entries()) {
+    await page.locator("#playSequence").click(); await advance(page, start + 50);
+    await checkPose(page, workPutdownPoses[index]);
+    await page.locator("#stopSequence").click(); await checkPose(page, "W01", "static");
+    assert.deepEqual(await page.locator("#poseCanvas").screenshot(), w01, "Stop must return the same W01 pixels in phase " + index);
+    await advance(page, 3000); await checkPose(page, "W01", "static");
+    assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+    await page.locator("#playSequence").click(); await advance(page, start + 50);
+    const selected = workPutdownPoses[(index + 1) % workPutdownPoses.length];
+    await page.locator(`button[data-pose="${selected}"]`).click();
+    await advance(page, 3000); await checkPose(page, selected, "static");
+    assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+    assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+    record.phaseControls.push({ phaseIndex: index, pose: workPutdownPoses[index], stopPose: "W01", manualPose: selected, stoppedPixelsEqual: true });
+  }
+  await page.locator("#playSequence").click(); await advance(page, 779);
+  await checkPose(page, "WP08", "last-touch");
+  await page.locator("#pauseSequence").click(); await advance(page, 2000);
+  const paused = await exportRecord(page);
+  assert.equal(paused.playback.elapsedMs, 779); assert.equal(paused.playback.phaseElapsedMs, 179);
+  assert.equal(paused.playback.schedulerActive, false);
+  await page.locator("#resumeSequence").click(); await advance(page, 1);
+  await checkPose(page, "WP09", "lower");
+  await page.locator("#pauseSequence").click(); await page.locator("#stopSequence").click();
+  await checkPose(page, "W01", "static");
+  assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+});
+
+scenario("work putdown user and system reduced motion cancel every phase while hidden preserves each image", async (page, record) => {
+  await importWorkPutdown(page);
+  record.preferenceCoverage = "User checkbox plus browser reduced-motion emulation; no real macOS preference change.";
+  record.visibilityCoverage = "Controlled document.hidden and visibilitychange; no OS background claim.";
+  record.reducedCases = [];
+  for (const source of ["user", "system"]) {
+    const change = async value => {
+      if (source === "user") await page.locator("#poseReduceMotion").setChecked(value);
+      else await page.emulateMedia({ reducedMotion: value ? "reduce" : "no-preference" });
+    };
+    for (const [index, start] of workPutdownStarts.entries()) {
+      await page.locator("#playSequence").click(); await advance(page, start + 50);
+      if (index % 2) await page.locator("#pauseSequence").click();
+      await change(true);
+      await waitForFixture(page, () => document.querySelector("#poseCanvas").dataset.status === "reduced");
+      await checkPose(page, "W01", "static");
+      assert.equal(await page.locator("#playSequence").isDisabled(), true);
+      assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+      await change(false);
+      await waitForFixture(page, () => !document.querySelector("#playSequence").disabled);
+      await advance(page, 3000); await checkPose(page, "W01", "static");
+      assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+      record.reducedCases.push({ source, phaseIndex: index, previousStatus: index % 2 ? "paused" : "playing", fallback: "W01" });
+    }
+    await page.locator('button[data-pose="WP13"]').click();
+    await change(true);
+    await waitForFixture(page, () => document.querySelector("#playSequence").disabled);
+    await checkPose(page, "WP13", "static");
+    await page.locator("#scriptSelect").selectOption("work-putdown"); await checkPose(page, "W01", "static");
+    await change(false);
+    await waitForFixture(page, () => !document.querySelector("#playSequence").disabled);
+  }
+  await page.locator("#poseReduceMotion").check();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await waitForFixture(page, () => document.querySelector("#poseSystemMotion").textContent.includes("已开启"));
+  await page.locator("#poseReduceMotion").uncheck();
+  assert.equal(await page.locator("#playSequence").isDisabled(), true, "system preference remains authoritative");
+  await page.locator("#poseReviewSet").selectOption("work-closing"); await checkPose(page, "WP03", "static");
+  await page.locator("#poseReviewSet").selectOption("work-putdown"); await checkPose(page, "W01", "static");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await waitForFixture(page, () => !document.querySelector("#playSequence").disabled);
+  for (const [index, start] of workPutdownStarts.entries()) {
+    await page.locator("#playSequence").click(); await advance(page, start + 50);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await advance(page, 3000); await checkPose(page, workPutdownPoses[index], "static");
+    assert.equal(await page.locator("#playSequence").isDisabled(), true);
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", { configurable: true, value: false });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await advance(page, 3000); await checkPose(page, workPutdownPoses[index], "static");
+    assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+    assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+  }
+  record.hiddenPhases = workPutdownPoses;
+});
+
+scenario("work putdown switches to every accepted group without losing sources or resuming obsolete cursors", async page => {
+  await importAll(page);
+  await importWorkClosing(page);
+  const files = await importWorkPutdown(page);
+  const shared = createHash("sha256").update(files[0].buffer).digest("hex");
+  const before = await exportRecord(page);
+  assert.equal(before.sources.length, 20);
+  for (const paused of [false, true]) {
+    for (const group of ["keyposes", "book", "contact", "boundary", "cycle", "cycle-r02", "work-closing"]) {
+      await page.locator("#playSequence").click(); await advance(page, 1200);
+      if (paused) await page.locator("#pauseSequence").click();
+      await page.locator("#poseReviewSet").selectOption(group);
+      const reset = group === "work-closing" ? "WP01" : "P00";
+      await advance(page, 3000); await checkPose(page, reset, "static");
+      assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+      if (group === "work-closing") {
+        await page.locator('button[data-pose="WP03"]').click();
+        assert.equal((await exportRecord(page)).currentSource.sha256, shared, "WP03 source identity is shared across both work groups");
+      }
+      await page.locator("#poseReviewSet").selectOption("work-putdown");
+      await checkPose(page, "W01", "static");
+      assert.equal(await page.locator("#playSequence").isDisabled(), false);
+      assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+    }
+  }
+  await page.locator("#playSequence").click(); await advance(page, 960);
+  await page.locator("#scriptSelect").selectOption("work-putdown");
+  await advance(page, 3000); await checkPose(page, "WP03", "static");
+  const after = await exportRecord(page);
+  assert.equal(after.playback.status, "ready");
+  assert.deepEqual(after.sources, before.sources);
+  assert.equal(after.playback.schedulerActive, false);
+});
+
+scenario("work putdown failed replacement keeps the frozen source and successful replacement remains stopped", async page => {
+  await importWorkPutdown(page);
+  await page.locator("#poseGuides").uncheck();
+  await page.locator("#playSequence").click(); await advance(page, 1200);
+  const before = await exportRecord(page);
+  const pixels = await page.locator("#poseCanvas").screenshot();
+  assert.equal(before.currentSource.pose, "WP12");
+  const replacement = await fixture(page, "WP12", "#bb5634", 1086, 1448, "-replacement");
+  const broken = { name: "WP13-broken.png", mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]) };
+  await page.locator("#poseFiles").setInputFiles([replacement, broken]);
+  await waitForFixture(page, () => !document.querySelector("#poseImportError").hidden && !document.querySelector("#exportPoseReview").disabled);
+  const failed = await exportRecord(page);
+  assert.deepEqual(failed.sources, before.sources);
+  assert.deepEqual(failed.currentSource, before.currentSource);
+  assert.deepEqual(await page.locator("#poseCanvas").screenshot(), pixels);
+  await advance(page, 3000); await checkPose(page, "WP12", "static");
+  assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 12, "eleven confirmed PNGs plus one JSON download");
+  await page.locator("#playSequence").click(); await advance(page, 1200);
+  await page.locator("#poseFiles").setInputFiles(replacement);
+  await waitForFixture(page, () => document.querySelector("#poseSourceName").textContent.includes("replacement"));
+  await advance(page, 3000); await checkPose(page, "WP12", "static");
+  const replaced = await exportRecord(page);
+  assert.equal(replaced.currentSource.sha256, createHash("sha256").update(replacement.buffer).digest("hex"));
+  assert.notEqual(replaced.currentSource.sha256, before.currentSource.sha256);
+  assert.equal(replaced.playback.schedulerActive, false);
+  assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 12);
+  await page.locator("#stopSequence").click(); await checkPose(page, "W01", "static");
+});
+
+scenario("work putdown later imports invalidate delayed success and errors while clear releases pending and confirmed URLs", async page => {
+  await importWorkPutdown(page);
+  await page.locator('button[data-pose="WP12"]').click();
+  await exportRecord(page);
+  await page.evaluate(() => {
+    const original = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = async function () {
+      await original.call(this);
+      if (window.__poseDelayNextDecode) {
+        window.__poseDelayNextDecode = false;
+        await new Promise(resolve => { window.__poseReleaseDecode = resolve; });
+      }
+    };
+  });
+  const delay = async suffix => {
+    const pending = await fixture(page, "WP12", "#bc7834", 1086, 1448, suffix);
+    await page.evaluate(() => { window.__poseDelayNextDecode = true; window.__poseReleaseDecode = null; });
+    await page.locator("#poseFiles").setInputFiles(pending);
+    await waitForFixture(page, () => typeof window.__poseReleaseDecode === "function");
+    return pending;
+  };
+  await delay("-older");
+  const latest = await fixture(page, "WP12", "#327e9c", 1086, 1448, "-latest");
+  await page.locator("#poseFiles").setInputFiles(latest);
+  await waitForFixture(page, () => document.querySelector("#poseSourceName").textContent.includes("latest"));
+  await page.evaluate(() => window.__poseReleaseDecode());
+  await waitForFixture(page, () => window.__poseTestUrls.size === 12);
+  const confirmed = await exportRecord(page);
+  assert.equal(confirmed.currentSource.sha256, createHash("sha256").update(latest.buffer).digest("hex"));
+  for (const invalidKind of ["mime", "duplicate", "unknown"]) {
+    await page.locator("#playSequence").click(); await advance(page, 1200);
+    await page.locator("#pauseSequence").click();
+    const pending = await delay("-pending-" + invalidKind);
+    const invalid = invalidKind === "mime" ? [{ ...pending, mimeType: "image/jpeg" }]
+      : invalidKind === "duplicate" ? [{ ...pending, name: "WP12-a.png" }, { ...pending, name: "WP12-b.png" }]
+      : [{ ...pending, name: "WP15-unsupported.png" }];
+    await page.locator("#poseFiles").setInputFiles(invalid);
+    await waitForFixture(page, () => !document.querySelector("#poseImportError").hidden && !document.querySelector("#exportPoseReview").disabled);
+    await page.evaluate(() => window.__poseReleaseDecode());
+    await waitForFixture(page, () => window.__poseTestUrls.size === 12);
+    const result = await exportRecord(page);
+    assert.deepEqual(result.currentSource, confirmed.currentSource, invalidKind);
+    assert.equal(result.sources.length, 11);
+    assert.equal(result.playback.schedulerActive, false);
+    assert.equal(await page.locator("#resumeSequence").isDisabled(), true);
+    assert.equal(await page.locator("#poseImportError").isVisible(), true);
+  }
+  await delay("-cleared-pending");
+  await page.locator("#clearPoseFiles").click();
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 1);
+  await page.evaluate(() => window.__poseReleaseDecode());
+  await waitForFixture(page, () => window.__poseTestUrls.size === 1);
+  await advance(page, 5000);
+  assert.equal(await page.locator("#poseSourceBadge").textContent(), "0 / 11 张已载入");
+  assert.equal(await page.locator("#poseCanvas").getAttribute("data-pose"), "W01");
+  assert.equal(await page.locator("#poseImage").isVisible(), false);
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+  await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
+});
+
+scenario("work putdown actual reload and close release sources downloads and the playback scheduler", async (page, record, context) => {
+  const attachExit = async key => page.evaluate(key => {
+    window.addEventListener("pagehide", event => localStorage.setItem(key, JSON.stringify({
+      persisted: event.persisted,
+      urls: window.__poseTestUrls.size,
+      pendingRaf: window.__poseTestPending(),
+      animations: document.getAnimations().length,
+      status: document.querySelector("#poseCanvas").dataset.status,
+      schedulerActive: document.querySelector("#poseCanvas").dataset.schedulerActive
+    })), { once: true });
+  }, key);
+  const readExit = async (reader, key) => {
+    const exit = await reader.evaluate(key => JSON.parse(localStorage.getItem(key)), key);
+    assert.deepEqual(exit, { persisted: false, urls: 0, pendingRaf: 0, animations: 0, status: "pagehide", schedulerActive: "false" });
+    return exit;
+  };
+  await importWorkPutdown(page); await exportRecord(page);
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 12);
+  await page.locator("#playSequence").click(); await advance(page, 1200);
+  await attachExit("work-putdown-reload");
+  await page.reload();
+  assert.equal(await page.locator("#poseImage").isVisible(), false);
+  assert.equal(await page.locator("#poseSourceBadge").textContent(), "0 / 6 张已载入");
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
+  assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+  record.reload = await readExit(page, "work-putdown-reload");
+  await importWorkPutdown(page); await exportRecord(page);
+  await page.locator("#playSequence").click(); await advance(page, 1450);
+  await attachExit("work-putdown-close");
+  const witness = await context.newPage();
+  await witness.goto(previewUrl);
+  await Promise.all([page.waitForEvent("close"), page.close({ runBeforeUnload: true })]);
+  record.close = await readExit(witness, "work-putdown-close");
+  await witness.close();
+});
+
+scenario("work putdown completes once on the real browser clock with eleven decoded images sampled", async (page, record) => {
+  await importWorkPutdown(page);
+  assert.equal(await page.evaluate(() => typeof window.__poseTestAdvance), "undefined");
+  await page.evaluate(() => {
+    const canvas = document.createElement("canvas"); canvas.width = 1; canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const samples = [];
+    let pending = null;
+    const sample = () => {
+      const image = document.querySelector("#poseImage");
+      const status = document.querySelector("#poseCanvas").dataset.status;
+      if (["playing", "completed"].includes(status) && image.complete && image.naturalWidth > 0 && getComputedStyle(image).display !== "none") {
+        context.clearRect(0, 0, 1, 1);
+        context.drawImage(image, Math.floor(image.naturalWidth / 2), Math.floor(image.naturalHeight / 2), 1, 1, 0, 0, 1, 1);
+        const rgba = Array.from(context.getImageData(0, 0, 1, 1).data);
+        if (!samples.length || samples.at(-1).rgba.join() !== rgba.join()) samples.push({ atMs: performance.now(), rgba });
+      }
+      pending = requestAnimationFrame(sample);
+    };
+    pending = requestAnimationFrame(sample);
+    window.__poseStopPutdownSampling = () => { cancelAnimationFrame(pending); return samples; };
+  });
+  await page.locator("#playSequence").click();
+  await page.waitForFunction(() => document.querySelector("#poseCanvas").dataset.status === "completed", undefined, { timeout: 6000 });
+  const imageSamples = await page.evaluate(() => window.__poseStopPutdownSampling());
+  const completed = await exportRecord(page);
+  const phases = completed.events.entries.filter(event => event.run === completed.playback.run && ["play", "phase"].includes(event.type));
+  record.realClock = { configuredMs: completed.script.totalMs, observedElapsedMs: completed.playback.observedElapsedMs,
+    finalPose: completed.playback.pose, schedulerActive: completed.playback.schedulerActive, phaseEvents: phases, imageSamples };
+  assert.deepEqual(imageSamples.map(sample => sample.rgba), workPutdownColors.map(color => [parseInt(color.slice(1, 3), 16), parseInt(color.slice(3, 5), 16), parseInt(color.slice(5, 7), 16), 255]),
+    "the visible image element must expose all eleven distinct synthetic source pixels in order");
+  assert.deepEqual(phases.map(event => event.phaseIndex), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+  assert.deepEqual(phases.map(event => event.pose), [...workPutdownPoses, "W01"]);
+  assert.ok(completed.playback.observedElapsedMs >= 1860 && completed.playback.observedElapsedMs < 6000);
+  assert.equal(completed.playback.elapsedMs, 1860);
+  assert.equal(completed.playback.phase, "complete");
+  assert.equal(completed.playback.schedulerActive, false);
+  const digest = completed.currentSource.sha256;
+  await page.waitForTimeout(250);
+  const still = await exportRecord(page);
+  assert.equal(still.playback.run, completed.playback.run);
+  assert.equal(still.playback.pose, "W01");
   assert.equal(still.currentSource.sha256, digest);
   assert.equal(still.playback.schedulerActive, false);
 }, { controlledClock: false });

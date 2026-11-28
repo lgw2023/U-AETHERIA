@@ -13,7 +13,8 @@
   const BOUNDARY_POSES = Object.freeze({ U01: "下沿入场 1", U02: "下沿入场 2", U03: "下沿入场 3", U04: "下沿入场 4", U05: "下沿入场 5", U06: "下沿入场 6", D01: "下沿离场 1", D02: "下沿离场 2", D03: "下沿离场 3", D04: "下沿离场 4", D05: "下沿离场 5" });
   const CYCLE_R02_POSES = Object.freeze({ M01: "空手半收", M02: "闭书入掌桥接" });
   const WORK_POSES = Object.freeze({ WP01: "工作装开书持书", WP04: "工作装窄 V 合拢", WP05: "工作装转书握脊", WP03: "工作装腰前合书" });
-  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES, ...CONTACT_POSES, ...BOUNDARY_POSES, ...CYCLE_R02_POSES, ...WORK_POSES });
+  const WORK_PUTDOWN_POSES = Object.freeze({ WP03: WORK_POSES.WP03, WP06: "工作装双手下放", WP07: "工作装单侧撤托", WP08: "工作装最后离手", WP09: "工作装闭书下降", WP10: "工作装闭书经腿前", WP11: "工作装闭书经靴前", WP12: "工作装书底越下沿", WP13: "工作装书上部留画内", WP14: "工作装书顶窄条", W01: "工作装空手待机" });
+  const ALL_POSES = Object.freeze({ ...POSES, ...BOOK_POSES, ...CONTACT_POSES, ...BOUNDARY_POSES, ...CYCLE_R02_POSES, ...WORK_POSES, ...WORK_PUTDOWN_POSES });
   const CANVAS = Object.freeze({ width: 1086, height: 1448 });
   const MAX_FILE_BYTES = 20 * 1024 * 1024;
   function script(label, poses, durations, fallback, phases = ["enter", "hold", "exit"], resetPose = "P00") {
@@ -83,7 +84,14 @@
       ["WP01", "WP04", "WP05", "WP03"], [240, 240, 180, 540], "WP03",
       ["enter", "close", "turn-grip", "closed"], "WP01")
   });
-  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS, ...CYCLE_SCRIPTS, ...CYCLE_R02_SCRIPTS, ...WORK_SCRIPTS });
+  // A separate candidate review; the accepted four-pose closing stays unchanged.
+  const WORK_PUTDOWN_SCRIPTS = Object.freeze({
+    "work-putdown": script("工作装放书候选 · 下放 → 离手 → 下沿离场 → 空手",
+      ["WP03", "WP06", "WP07", "WP08", "WP09", "WP10", "WP11", "WP12", "WP13", "WP14", "W01"],
+      [240, 180, 180, 180, 120, 120, 120, 120, 120, 120, 360], "W01",
+      ["enter", "lower-hands", "open-hand", "last-touch", "lower", "lower", "lower", "boundary-out", "boundary-out", "boundary-out", "idle-return"], "W01")
+  });
+  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS, ...CYCLE_SCRIPTS, ...CYCLE_R02_SCRIPTS, ...WORK_SCRIPTS, ...WORK_PUTDOWN_SCRIPTS });
   const REVIEW_SETS = Object.freeze({
     keyposes: Object.freeze({ label: "关键姿势 R01", poseIds: Object.freeze(Object.keys(POSES)), scriptIds: Object.freeze(Object.keys(SCRIPTS)),
       description: "六张关键姿势原图的离散切镜，保留 R01 五段分镜。此组没有取书、放书或视线落页补图。",
@@ -105,7 +113,10 @@
       scope: "R02 review configuration for two separately supplied in-between drawings within the accepted R01 timing budget. M01 is needed only for putdown and M02 only for pickup; the full cycle requires both. P03 remains optional. Tool readiness does not establish artwork or real-time playback acceptance." }),
     "work-closing": Object.freeze({ label: "工作装四姿势合书时序R01", poseIds: Object.freeze(Object.keys(WORK_POSES)), scriptIds: Object.freeze(Object.keys(WORK_SCRIPTS)), resetPose: "WP01", reducedEntryPose: "WP03",
       description: "复用 WP01、WP04、WP05、WP03 四张工作装原件，单次查看开书、合拢、转书握脊和合书保持。停止回 WP01，自然结束保持 WP03；持时与接缝按实际播放审阅。",
-      scope: "Single-pass work-outfit closing review using four accepted full-canvas source poses. Stop resets to WP01; completion and active-sequence reduced motion hold WP03. The 1200 ms review timing does not establish continuous animation or native acceptance." })
+      scope: "Single-pass work-outfit closing review using four accepted full-canvas source poses. Stop resets to WP01; completion and active-sequence reduced motion hold WP03. The 1200 ms review timing does not establish continuous animation or native acceptance." }),
+    "work-putdown": Object.freeze({ label: "工作装放书时序 R01 · 候选", poseIds: Object.freeze(Object.keys(WORK_PUTDOWN_POSES)), scriptIds: Object.freeze(Object.keys(WORK_PUTDOWN_SCRIPTS)), resetPose: "W01", reducedEntryPose: "W01",
+      description: "复用 WP03、WP06–WP14 和 W01 十一张已验静态，单次查看闭书下放、离手、下沿离场与空手收手。入组和停止回 W01，播放从 WP03 开始，结束保持 W01；1860 ms 为待原画实播审阅的候选节拍。",
+      scope: "Candidate single-pass work-outfit putdown timing using eleven accepted full-canvas poses. Entry, Stop, completion and active-sequence reduced motion hold W01; explicit Play starts WP03. Book departure crosses the source bottom y=1448 in the authored drawings. The 1860 ms candidate awaits original-art normal-clock and control acceptance; no native or production binding is added." })
   });
 
   function getScript(id) {
@@ -199,15 +210,15 @@
   }
   function poseIdFromName(name) {
     if (name === "qiguang-master-c03-e02-raw.png") return "P00";
-    const matches = [...String(name).matchAll(/(?:^|[-_. ])(WP\d+|P0[0-5]|B0[1-6]|T0[1-6]|U0[1-6]|D0[1-5]|M0[1-2])(?=[-_. ]|$)/gi)];
+    const matches = [...String(name).matchAll(/(?:^|[-_. ])(WP\d+|W\d+|P0[0-5]|B0[1-6]|T0[1-6]|U0[1-6]|D0[1-5]|M0[1-2])(?=[-_. ]|$)/gi)];
     const id = matches.length === 1 ? matches[0][1].toUpperCase() : null;
     return id && Object.hasOwn(ALL_POSES, id) ? id : null;
   }
   function validatePoseFile(file) {
     if (!file || !/\.png$/i.test(file.name || "") || (file.type && file.type !== "image/png")) return "请选择 PNG 原图。";
     if (!Number.isFinite(file.size) || file.size <= 0 || file.size > MAX_FILE_BYTES) return "每张 PNG 须大于 0 且不超过 20 MiB。";
-    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06、T01–T06、U01–U06、D01–D05、M01–M02，或工作装 WP01/WP03/WP04/WP05；C03 原始文件名可直接作为 P00。";
+    if (!poseIdFromName(file.name)) return "文件名须唯一标明 P00–P05、B01–B06、T01–T06、U01–U06、D01–D05、M01–M02，或工作装 W01、WP01、WP03–WP14；C03 原始文件名可直接作为 P00。";
     return null;
   }
-  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, BOUNDARY_POSES, CYCLE_R02_POSES, WORK_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, BOUNDARY_SCRIPTS, CYCLE_SCRIPTS, CYCLE_R02_SCRIPTS, WORK_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
+  return Object.freeze({ POSES, BOOK_POSES, CONTACT_POSES, BOUNDARY_POSES, CYCLE_R02_POSES, WORK_POSES, WORK_PUTDOWN_POSES, ALL_POSES, CANVAS, MAX_FILE_BYTES, SCRIPTS, BOOK_SCRIPTS, CONTACT_SCRIPTS, BOUNDARY_SCRIPTS, CYCLE_SCRIPTS, CYCLE_R02_SCRIPTS, WORK_SCRIPTS, WORK_PUTDOWN_SCRIPTS, REVIEW_SETS, getScript, getReviewSet, requiredPoseIds, sample, initialState, blocked, transition, poseIdFromName, validatePoseFile });
 });

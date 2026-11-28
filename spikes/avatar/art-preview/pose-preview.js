@@ -254,7 +254,7 @@
     synchronize(); render(); record("export");
     const asset = assets.get(state.pose);
     const report = {
-      schemaVersion: 1, previewVersion: "pose-0.7", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
+      schemaVersion: 1, previewVersion: "pose-0.8", kind: "key-pose-animatic", timestamp: new Date().toISOString(), visualStatus: "pending",
       sourceCommit: commit || null, sourceCommitProvenance: commit ? "reviewer-supplied; not verified by this page" : "not provided",
       scope: Core.getReviewSet(reviewSet).scope + " No native binding or model acceptance.",
       reviewSet: { id: reviewSet, label: Core.getReviewSet(reviewSet).label, poseIds: Core.getReviewSet(reviewSet).poseIds, loadedPoseIds: Core.getReviewSet(reviewSet).poseIds.filter(id => assets.has(id)), scriptIds: Core.getReviewSet(reviewSet).scriptIds, resetPose: Core.getReviewSet(reviewSet).resetPose || "P00", reducedEntryPose: Core.getReviewSet(reviewSet).reducedEntryPose || "P00" },
