@@ -33,6 +33,7 @@ static BOOL validSignature(void) {
     NSButton *_start, *_chat, *_disconnect;
     NSString *_root;
     NSTask *_worker;
+    dispatch_group_t _workerExit;
     NSFileHandle *_input;
     BOOL _quitting, _running, _broken;
     int _lock;
@@ -252,14 +253,21 @@ static BOOL validSignature(void) {
     _worker.standardError = NSFileHandle.fileHandleWithNullDevice;
     NSError *error = nil;
     if (![_worker launchAndReturnError:&error]) { [self failed:repair]; _worker = nil; return; }
-    // Drain output through EOF before deciding whether an exit was expected.
+    // The task has a single waiter, independent of AppKit's nested Apple-event run loops.
+    NSTask *task = _worker;
+    _workerExit = dispatch_group_create();
+    dispatch_group_async(_workerExit, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        [task waitUntilExit];
+    });
     [self read:output.fileHandleForReading handler:^(NSDictionary *m) {
         if (m) { [self receive:m]; return; }
-        [self->_worker waitUntilExit];
-        [self recordWorkerExit:self->_worker];
-        self->_worker = nil;
-        self->_input = nil;
-        if (!self->_quitting && !self->_broken) [self failed:@"启动进程已退出，请核对依赖后重新打开应用"];
+        dispatch_group_notify(self->_workerExit, dispatch_get_main_queue(), ^{
+            if (self->_quitting || self->_worker != task) return;
+            [self recordWorkerExit:task];
+            self->_worker = nil;
+            self->_input = nil;
+            if (!self->_broken) [self failed:@"启动进程已退出，请核对依赖后重新打开应用"];
+        });
     }];
 }
 - (void)recordWorkerExit:(NSTask *)task {
@@ -275,9 +283,7 @@ static BOOL validSignature(void) {
     [_input closeFile];
     _input = nil;
     _status.stringValue = @"正在等待自有进程退出…";
-    // The pipe reader drains on its own queue. AppKit can enter a nested run loop
-    // from terminate:, so do not wait for a callback dispatched to the main queue.
-    [_worker waitUntilExit];
+    dispatch_group_wait(_workerExit, DISPATCH_TIME_FOREVER);
     [self recordWorkerExit:_worker];
     return NSTerminateNow;
 }
