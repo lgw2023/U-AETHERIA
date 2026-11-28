@@ -1,0 +1,389 @@
+{
+  "kind": "qiguang-work-book-closing-timing-stage-report",
+  "schema_version": 1,
+  "date": "2026-11-28",
+  "status": "draft_tool_and_offline_delivery_ready_local_acceptance_pending",
+  "issue": 126,
+  "pr_lookup": "https://github.com/lgw2023/U-AETHERIA/issues/126",
+  "baseline": {
+    "commit": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+    "tree": "5359a6ba2816118c8d3825cd863cacca98adaa0c"
+  },
+  "prior_wp05_acceptance": {
+    "pr": 125,
+    "issue": 123,
+    "pr_state": "merged",
+    "issue_state": "closed_completed",
+    "tested_head": "0a0923e6bf98e6a48495e6d646a31348c108341c",
+    "merge_commit": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+    "tested_and_merged_tree": "5359a6ba2816118c8d3825cd863cacca98adaa0c",
+    "summary_sha256": "036d671f75b6bc3796827fe8009f660537725af3455272a3ea39c82013e892fc",
+    "final_groups": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "real_png_ui_pairs": 34,
+    "changed_entries": 8,
+    "zero_difference_returns": 8,
+    "sequence_observations": 4,
+    "trusted_events": 24,
+    "provenance": "User local handoff and live GitHub PR/issue/commit tree verification; accepted prior evidence is not a new run of this stage."
+  },
+  "scope": {
+    "new_image_generation_calls": 0,
+    "new_pose_created": false,
+    "changed_paths": [
+      "spikes/avatar/art-preview/pose-preview-core.js",
+      "spikes/avatar/art-preview/pose-preview.js",
+      "spikes/avatar/art-preview/pose-preview.html",
+      "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+      "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs",
+      "spikes/avatar/art-preview/studio-reference.js",
+      "spikes/avatar/art-preview/README.md",
+      "docs/art-direction/README.md",
+      "docs/art-direction/delivery-plan.md",
+      "docs/art-direction/outfit-system.md",
+      "docs/art-direction/qiguang-work-book-closing-timing-brief.md",
+      "docs/art-direction/prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md",
+      "docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md",
+      "docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json"
+    ],
+    "private_art_committed": false,
+    "production_runtime_modified": false
+  },
+  "sources": [
+    {
+      "id": "WP01",
+      "file": "raw/qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "label": "WP01 / OPEN BOOK",
+      "role": "accepted_open_book_start",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-closing-c03-r01-2026-11-28"
+    },
+    {
+      "id": "WP04",
+      "file": "raw/qiguang-work-book-closing-c03-wp04-mid-raw.png",
+      "bytes": 1043555,
+      "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+      "label": "WP04 / CLOSING",
+      "role": "accepted_closing_intermediate",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-turn-c03-r01-2026-11-28"
+    },
+    {
+      "id": "WP05",
+      "file": "raw/qiguang-work-book-turn-c03-wp05-turn-raw.png",
+      "bytes": 1043365,
+      "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+      "label": "WP05 / TURN AND REGRIP",
+      "role": "accepted_turn_and_regrip_intermediate",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-turn-c03-r01-2026-11-28"
+    },
+    {
+      "id": "WP03",
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "label": "WP03 / CLOSED BOOK",
+      "role": "accepted_closed_book_endpoint",
+      "inputStatus": "accepted_source_bytes_preserved",
+      "originalPackage": "qiguang-work-book-turn-c03-r01-2026-11-28"
+    }
+  ],
+  "package": {
+    "file": "qiguang-work-book-closing-timing-c03-r01-2026-11-28.zip",
+    "bytes": 19384664,
+    "sha256": "08617f76af8b4ea0531e5f3b5887177121e854778a92d1d54a2d9a304a65ebbd",
+    "zip_crc": "passed",
+    "zip_members": 32,
+    "manifest_files": 31,
+    "package_verifier": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 31,
+      "source_pngs": 4,
+      "decoded_sources": 4,
+      "offline_pngs": 15,
+      "source_cells_equal": 4,
+      "source_cells_total": 4,
+      "timing": {
+        "configured_total_ms": 1200,
+        "closed_endpoint_entry_ms": 660,
+        "normal_speed_visual_acceptance": "pending",
+        "playback_executed": false
+      },
+      "mutation": false
+    },
+    "manifest_sha256": "f294a5e96408082a785f5b24144eb9d7a961623985f0cf739b21c25129336f42",
+    "timing_sha256": "c1b081c4294c286039bc1c3f682e9b1e8678671b6cf2cf0c0434439f9b80a30b"
+  },
+  "offline_visual_review": {
+    "raw_images_actually_viewed": 4,
+    "boards_actually_viewed": 15,
+    "decoded_pngs": 19,
+    "source_cells_equal": 4,
+    "source_cells_total": 4,
+    "source_bytes_preserved": true,
+    "review_receipt": {
+      "file": "OFFLINE-REVIEW.json",
+      "sha256": "1a89cff81819f4c15397ca02a8d8a0170dc02e2c3c1756ae6c5fa4c8507053e1"
+    },
+    "normal_speed_visual_acceptance": "pending",
+    "real_art_playback_runs": 0
+  },
+  "player": {
+    "version": "pose-0.7",
+    "review_set": "work-closing",
+    "script": "work-close",
+    "poses": [
+      "WP01",
+      "WP04",
+      "WP05",
+      "WP03"
+    ],
+    "durations_ms": [
+      240,
+      240,
+      180,
+      540
+    ],
+    "total_ms": 1200,
+    "closed_endpoint_entry_ms": 660,
+    "reset_pose": "WP01",
+    "reduced_entry_pose": "WP03",
+    "active_script_reduced_fallback": "WP03",
+    "final_pose": "WP03",
+    "stop_uses_playback_snapshot": false,
+    "loop": false,
+    "automatic_resume": false,
+    "hidden_behavior": "cancel-and-keep-current-pose",
+    "manual_static_selection_with_reduced_motion": true,
+    "timing_status": "initial_configuration_awaiting_real_art_playback",
+    "source_binding": [
+      {
+        "file": "spikes/avatar/art-preview/pose-preview-core.js",
+        "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+      },
+      {
+        "file": "spikes/avatar/art-preview/pose-preview.js",
+        "sha256": "ed0984b70be7fae891c2c3c6fe4dc1907a7c1087a5b1c1b599af09f188ed4c8f"
+      },
+      {
+        "file": "spikes/avatar/art-preview/pose-preview.html",
+        "sha256": "8d9e40138cd5e5e1023bdafb654111c8d6d23c355585e4ad25ed212a582bc619"
+      },
+      {
+        "file": "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+        "sha256": "3b6b6f5358121cdebb24a477a0577ecd2edde3a2ab4fb0b6d2fe896d81203205"
+      },
+      {
+        "file": "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs",
+        "sha256": "bf489c711d52eb25164afba43961d15420acc93af7b28ba28b371c94daa1c647"
+      },
+      {
+        "file": "spikes/avatar/art-preview/studio-reference.js",
+        "sha256": "e67bb97bb0a7b9af40275559a07bea171c313fe81b52ae75fda252a5309d677c"
+      }
+    ]
+  },
+  "local_tool_checks": {
+    "environment": {
+      "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+      "python": "3.12.14",
+      "node": "v24.22.3"
+    },
+    "node_syntax": {
+      "files": 4,
+      "exit_codes": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "component_unit": {
+      "scope": "hydrated component snapshot; not the complete repository or final PR gates",
+      "source_base_ref": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+      "snapshot_commit": "0dd6438f2d7b532f9ef0ff772366c1fcc8b8b58f",
+      "before_status": "",
+      "after_status": "",
+      "exit_code": 0,
+      "elapsed_seconds": 1.393,
+      "command": "npm test",
+      "tests": 42,
+      "passed": 42,
+      "failed": 0,
+      "pose_core_tests_included": 17,
+      "clean_component_snapshot": true,
+      "final_pr_head_gate": false,
+      "source_bindings": [
+        {
+          "file": "spikes/avatar/art-preview/preview-core.js",
+          "sha256": "5e6b98e952155328081bf83457c043976c0045a6a9ccbb6fb56a1fa7703ab7c0",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/pose-preview-core.js",
+          "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/studio-core.js",
+          "sha256": "46a4c805d24fd99560075fa6d649ac8831e93cb0175ef2435e550a4eab14ce7e",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/studio-reference.js",
+          "sha256": "e67bb97bb0a7b9af40275559a07bea171c313fe81b52ae75fda252a5309d677c",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/export-studio-reference.py",
+          "sha256": "62a77ee5334a57fe00632917e8ac396305a034211f5af158ca87880fbfb36b1b",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/tests/core.test.cjs",
+          "sha256": "d008d00334865dba23f9bfa1c93aca52e7a30bdee8701b3fbe99f1b5ee9efd68",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+          "sha256": "3b6b6f5358121cdebb24a477a0577ecd2edde3a2ab4fb0b6d2fe896d81203205",
+          "identical_to_tested_snapshot": true
+        },
+        {
+          "file": "spikes/avatar/art-preview/tests/studio-core.test.cjs",
+          "sha256": "d7694d8c817d28ed0256533417d02d3774c9b74d8ec780e7de7ce7e6107d28c5",
+          "identical_to_tested_snapshot": true
+        }
+      ],
+      "log": {
+        "file": "component-unit/run.log",
+        "bytes": 4629,
+        "sha256": "6babd35aa0e83a0446e0bf9527e059d3d3f6eb18a0849f5bee4c4847a6ae763a"
+      }
+    },
+    "legacy_preservation": {
+      "baseCommit": "bb9e48cd9250c112f4145740990882128e7a1fd6",
+      "baseCoreBlob": "66f11b6b0b7ea6a12cdddd0b4646add23b339c3f",
+      "legacyGroups": 6,
+      "legacyScripts": 18,
+      "configurationAndDependenciesEqual": true,
+      "legacyResetPose": "P00"
+    },
+    "studio_reference": {
+      "regenerated": true,
+      "change": "timing_source.sha256 only",
+      "routes": 43,
+      "unique_pngs": 42,
+      "segments": 32,
+      "total_ms": 8360,
+      "timing_source_sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+    },
+    "browser": {
+      "defined_scenarios": 22,
+      "new_work_scenarios": 5,
+      "executed_scenarios": 0,
+      "passed": 0,
+      "status": "blocked_before_page_execution",
+      "real_clock_smoke_executed": false,
+      "real_clock_smoke_design": "Normal browser clock and independent rAF samples of the visible image element center pixels; synthetic PNGs only.",
+      "failure_attempts": [
+        {
+          "attempt": 1,
+          "exit_code": 1,
+          "reason": "Default temporary directory was absent; browser launch failed before scenarios.",
+          "log": {
+            "file": "pose-browser-first/run.log",
+            "bytes": 12495,
+            "sha256": "5341e18b8f023bea10b2c7a41b42a093521ccd3e342e32478af8972b7506ae37"
+          }
+        },
+        {
+          "attempt": 2,
+          "exit_code": 1,
+          "reason": "Writable task temporary directory selected, but the system Chromium wrapper points to a missing executable.",
+          "log": {
+            "file": "pose-browser-localtmp/run.log",
+            "bytes": 154889,
+            "sha256": "c04718db7ec335e874d3dfb9dd76e0a07b69c7e0ec3b8a510b942e919a06de4e"
+          }
+        },
+        {
+          "attempt": 3,
+          "exit_code": 1,
+          "reason": "Official Playwright Chromium installation returned HTTP 403 from the download endpoint.",
+          "log": {
+            "file": "browser-install/install.log",
+            "bytes": 4675,
+            "sha256": "b5813c57c9223c16a31db3af044e79c02d98269c2397ab3e1d829d4ed6df0c8c"
+          }
+        }
+      ]
+    },
+    "earlier_unit_setup_failure": {
+      "exit_code": 1,
+      "reason": "Hydrated sources had no Git HEAD for the existing W06 synthetic fixture; rerun used an isolated committed component snapshot.",
+      "log": {
+        "file": "unit-first/run.log",
+        "bytes": 37727,
+        "sha256": "5787adede81845efe68e5963aa60350f1154cd900b3ad04ef044e1cc1aa9d533"
+      }
+    }
+  },
+  "local_art_acceptance": {
+    "status": "not_run",
+    "conditions": [
+      "186x248/light",
+      "186x248/dark",
+      "372x496/light",
+      "372x496/dark"
+    ],
+    "planned_static_png_ui_pairs": 16,
+    "actual_static_png_ui_pairs": 0,
+    "planned_complete_real_clock_runs": 8,
+    "actual_complete_real_clock_runs": 0,
+    "planned_completion_ui_json": 8,
+    "actual_completion_ui_json": 0,
+    "planned_seam_observations": 12,
+    "actual_seam_observations": 0,
+    "controls_and_lifecycle": "not_run_separate_count",
+    "normal_speed_visual_status": "pending"
+  },
+  "final_mac_gates": {
+    "status": "not_run",
+    "tested_head": null,
+    "tested_tree": null,
+    "clean_commit": null,
+    "contracts": null,
+    "synthetic": null,
+    "art_preview": null,
+    "native_workshop": null
+  },
+  "merge": {
+    "ready": false,
+    "commit": null,
+    "blockers": [
+      "browser regression",
+      "real-art normal-clock and control/lifecycle acceptance",
+      "final clean DCO macOS four groups"
+    ]
+  },
+  "continued_constraints": {
+    "github_actions": "kept_disabled",
+    "new_1800_second_residency": false,
+    "native_work_outfit": "separate_future_scope",
+    "physical_2x": "separate_future_scope",
+    "iphone": "separate_future_scope",
+    "parallel_work_preserved": [
+      "A14 PR121",
+      "iOS PR124"
+    ]
+  }
+}

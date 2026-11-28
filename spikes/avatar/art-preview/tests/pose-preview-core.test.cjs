@@ -267,7 +267,7 @@ test("joined seams keep paused cursors exact and discard old runs through return
 
 test("R02 in-between imports are directional dependencies and never become R01 requirements", () => {
   assert.equal(Core.getReviewSet("cycle-r02").poseIds.length, 28);
-  assert.equal(Object.keys(Core.ALL_POSES).length, 31);
+  assert.equal(Object.keys(Core.ALL_POSES).length, 35);
   assert.deepEqual(Object.keys(Core.CYCLE_R02_POSES), ["M01", "M02"]);
   for (const [id, count, added, absent] of [["cycle-r02-pickup", 16, "M02", "M01"], ["cycle-r02-putdown", 15, "M01", "M02"]]) {
     const required = Core.requiredPoseIds(id);
@@ -330,4 +330,81 @@ test("R02 allocates new cuts inside accepted seam budgets without moving reading
     assert.equal(tick(hidden, 20000, playing.run), hidden);
     assert.equal(step(hidden, { type: "hidden", value: false }).status, "hidden");
   }
+});
+
+test("work closing uses four separate outfit sources and consumes its closed endpoint hold", () => {
+  assert.deepEqual(Core.getReviewSet("work-closing").poseIds, ["WP01", "WP04", "WP05", "WP03"]);
+  assert.deepEqual(Core.getReviewSet("work-closing").scriptIds, ["work-close"]);
+  assert.deepEqual(Core.requiredPoseIds("work-close"), ["WP01", "WP03", "WP04", "WP05"]);
+  const script = Core.getScript("work-close");
+  assert.equal(script.totalMs, 1200);
+  assert.equal(script.fallback, "WP03");
+  assert.equal(script.finalPose, "WP03");
+  for (const [at, pose, phase] of [[0, "WP01", "enter"], [239.999, "WP01", "enter"],
+    [240, "WP04", "close"], [479.999, "WP04", "close"], [480, "WP05", "turn-grip"],
+    [659.999, "WP05", "turn-grip"], [660, "WP03", "closed"], [1199.999, "WP03", "closed"]]) {
+    const frame = Core.sample("work-close", at);
+    assert.equal(frame.pose, pose); assert.equal(frame.phase, phase); assert.equal(frame.complete, false);
+  }
+  const complete = tick(play("work-close"), 1200);
+  assert.equal(complete.pose, "WP03"); assert.equal(complete.status, "completed");
+  assert.equal(tick(complete, 6000), complete, "closing never loops into a fabricated opening");
+  for (const id of ["keyposes", "book", "contact", "boundary", "cycle", "cycle-r02"]) {
+    assert.ok(Core.getReviewSet(id).poseIds.every(pose => !pose.startsWith("WP")));
+    for (const scriptId of Core.getReviewSet(id).scriptIds) assert.ok(Core.requiredPoseIds(scriptId).every(pose => !pose.startsWith("WP")));
+  }
+});
+
+test("work source names cannot alias legacy poses or unsupported work poses", () => {
+  for (const [name, id] of [
+    ["qiguang-work-book-c03-wp01-wait-raw.png", "WP01"],
+    ["qiguang-work-book-closing-c03-wp04-mid-raw.png", "WP04"],
+    ["qiguang-work-book-turn-c03-wp05-turn-raw.png", "WP05"],
+    ["qiguang-work-book-close-c03-wp03-closed-raw.png", "WP03"]
+  ]) {
+    assert.equal(Core.poseIdFromName(name), id);
+    assert.equal(Core.validatePoseFile({ name, type: "image/png", size: 50 }), null);
+  }
+  for (const name of ["WP00.png", "WP02.png", "WP06.png", "xWP01.png", "WP01-WP04.png",
+    "WP01-P01.png", "P04-WP04.png", "WP05_WP05.png", "WP02-WP01.png"]) {
+    assert.equal(Core.poseIdFromName(name), null, name);
+    assert.ok(Core.validatePoseFile({ name, type: "image/png", size: 50 }), name);
+  }
+  assert.equal(Core.poseIdFromName("qiguang-P01-r01.png"), "P01");
+});
+
+test("work pause retains elapsed time while cancellation and outfit changes invalidate old runs", () => {
+  for (const at of [100, 300, 500, 900]) {
+    const running = tick(play("work-close"), at);
+    const paused = step(running, { type: "pause" });
+    assert.equal(paused.pose, running.pose); assert.equal(paused.elapsedMs, at);
+    assert.equal(tick(paused, 5000, running.run), paused);
+    const resumed = step(paused, { type: "resume" });
+    assert.equal(resumed.elapsedMs, at);
+    assert.equal(tick(resumed, 1200, running.run), resumed);
+    assert.equal(tick(resumed, 1200).status, "completed");
+    const stopped = step(paused, { type: "stop" });
+    assert.equal(stopped.pose, "WP01"); assert.equal(tick(stopped, 1200, running.run), stopped);
+    for (const source of ["user", "system"]) {
+      let reduced = step(running, { type: "reduce", source, value: true });
+      assert.equal(reduced.pose, "WP03");
+      reduced = step(reduced, { type: "reduce", source, value: false });
+      assert.notEqual(reduced.status, "playing");
+      assert.equal(step(reduced, { type: "resume" }), reduced);
+    }
+    let hidden = step(running, { type: "hidden", value: true });
+    assert.equal(hidden.pose, running.pose);
+    hidden = step(hidden, { type: "hidden", value: false });
+    assert.equal(step(hidden, { type: "resume" }), hidden);
+  }
+  let state = step(Core.initialState(), { type: "review-set", reviewSet: "work-closing" });
+  assert.equal(state.pose, "WP01"); assert.equal(state.resetPose, "WP01");
+  state = step(state, { type: "pose", pose: "WP05" });
+  assert.equal(state.scriptId, null);
+  assert.equal(step(state, { type: "stop" }).pose, "WP01", "manual selection must retain the outfit reset");
+  const legacy = step(state, { type: "review-set", reviewSet: "keyposes" });
+  assert.equal(legacy.pose, "P00"); assert.equal(legacy.resetPose, "P00");
+  assert.equal(step(step(legacy, { type: "pose", pose: "P01" }), { type: "stop" }).pose, "P00");
+  const reduced = step(Core.initialState({ systemReducedMotion: true }), { type: "review-set", reviewSet: "work-closing" });
+  assert.equal(reduced.pose, "WP03"); assert.equal(reduced.resetPose, "WP01");
 });
