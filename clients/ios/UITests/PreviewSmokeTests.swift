@@ -20,16 +20,16 @@ final class PreviewSmokeTests: XCTestCase {
 
     @MainActor
     func testFourTabsExposeMockConnectionState() {
+        assertConnectionStatus("未开始")
         tapButton("action.connectMock")
+        assertConnectionStatus("Mock 在线")
+        capture("companion-mock-online")
 
         for (tab, screen) in [
-            ("陪伴", "companion"), ("对话", "chat"),
-            ("记忆", "memories"), ("设置", "settings")
+            ("对话", "chat"), ("记忆", "memories"), ("设置", "settings")
         ] {
             selectTab(tab)
-            let status = app.descendants(matching: .any).matching(identifier: "connection.status").firstMatch
-            XCTAssertTrue(status.waitForExistence(timeout: 5))
-            XCTAssertEqual(status.label, "Mock 在线")
+            assertConnectionStatus("Mock 在线")
             capture("\(screen)-mock-online")
         }
     }
@@ -78,7 +78,7 @@ final class PreviewSmokeTests: XCTestCase {
         tapButton("action.revoke")
         tapButton("action.confirmRevoke")
         scrollToTop()
-        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "connection.status").firstMatch.label, "Mock 已撤销")
+        assertConnectionStatus("Mock 已撤销")
 
         selectTab("对话")
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "chat.empty").firstMatch.waitForExistence(timeout: 5))
@@ -104,6 +104,14 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
+    private func assertConnectionStatus(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let status = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@",
+                                                          "connection.status", label)).firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "Missing connection status: \(label)",
+                      file: file, line: line)
+    }
+
+    @MainActor
     private func selectTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[label]
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(label)", file: file, line: line)
@@ -125,7 +133,11 @@ final class PreviewSmokeTests: XCTestCase {
 
     @MainActor
     private func scrollToTop() {
-        for _ in 0..<4 { app.swipeDown() }
+        let disclosure = app.descendants(matching: .any).matching(identifier: "mock.disclosure").firstMatch
+        for _ in 0..<4 {
+            if disclosure.exists && disclosure.isHittable { break }
+            app.swipeDown()
+        }
     }
 
     @MainActor

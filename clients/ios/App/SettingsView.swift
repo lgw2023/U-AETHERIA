@@ -90,7 +90,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("设置")
-        .accessibilityIdentifier("screen.settings")
         .confirmationDialog("清除本机预览数据？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清除合成数据与草稿", role: .destructive, action: store.clearCache)
                 .accessibilityIdentifier("action.confirmClearCache")

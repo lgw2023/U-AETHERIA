@@ -23,7 +23,7 @@
 			containerPortal = A60000000000000000000001 /* Project object */;
 			proxyType = 1;
 			remoteGlobalIDString = A50000000000000000000001;
-			remoteInfo = AetheriaPreview;
+			remoteInfo = AetheriaPreviewClient;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -97,7 +97,7 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A50000000000000000000001 /* AetheriaPreview */ = {
+		A50000000000000000000001 /* AetheriaPreviewClient */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A80000000000000000000002;
 			buildPhases = (
@@ -107,7 +107,7 @@
 			);
 			buildRules = ();
 			dependencies = ();
-			name = AetheriaPreview;
+			name = AetheriaPreviewClient;
 			packageProductDependencies = (A90000000000000000000002 /* AetheriaPreview */,);
 			productName = AetheriaPreview;
 			productReference = A20000000000000000000009;
@@ -245,7 +245,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.uaetheria.client.preview;
 				PRODUCT_MODULE_NAME = AetheriaPreviewClient;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = AetheriaPreview;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -268,7 +268,7 @@
 				MARKETING_VERSION = 0.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = org.uaetheria.client.preview;
 				PRODUCT_MODULE_NAME = AetheriaPreviewClient;
-				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_NAME = AetheriaPreview;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
 				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
@@ -285,7 +285,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				TARGETED_DEVICE_FAMILY = 1;
-				TEST_TARGET_NAME = AetheriaPreview;
+				TEST_TARGET_NAME = AetheriaPreviewClient;
 			};
 			name = Debug;
 		};
@@ -298,7 +298,7 @@
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				TARGETED_DEVICE_FAMILY = 1;
-				TEST_TARGET_NAME = AetheriaPreview;
+				TEST_TARGET_NAME = AetheriaPreviewClient;
 			};
 			name = Release;
 		};

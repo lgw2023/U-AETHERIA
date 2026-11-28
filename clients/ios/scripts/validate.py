@@ -181,11 +181,15 @@ def main():
             runtimes = json.loads(capture([xcrun, "simctl", "list", "runtimes", "--json"], root))
             simulator = select_simulator(devices, runtimes, args.simulator_id)
             report["simulator"] = simulator
+            derived_data = output / "DerivedData"
+            # Keep both stages in the same evidence directory even if Xcode uses custom build locations.
             common = [
                 xcodebuild, "-project", str(IOS_ROOT / "AetheriaPreview.xcodeproj"),
                 "-scheme", "AetheriaPreview", "-configuration", "Debug",
                 "-destination", f"platform=iOS Simulator,id={simulator['id']}",
-                "-destination-timeout", "60", "-derivedDataPath", str(output / "DerivedData"),
+                "-destination-timeout", "60", "-derivedDataPath", str(derived_data),
+                f"OBJROOT={derived_data / 'Build' / 'Intermediates.noindex'}",
+                f"SYMROOT={derived_data / 'Build' / 'Products'}",
                 "CODE_SIGNING_ALLOWED=NO",
             ]
             report["results"]["simulator-build"] = run_stage(

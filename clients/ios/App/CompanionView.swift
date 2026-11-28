@@ -40,7 +40,6 @@ struct CompanionView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("陪伴")
-        .accessibilityIdentifier("screen.companion")
     }
 
     private func characterPanel(_ character: PreviewCharacter) -> some View {

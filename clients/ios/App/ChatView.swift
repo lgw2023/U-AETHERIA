@@ -48,7 +48,6 @@ struct ChatView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("对话")
-        .accessibilityIdentifier("screen.chat")
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()

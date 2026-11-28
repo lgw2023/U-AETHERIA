@@ -50,7 +50,6 @@ struct MemoriesView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("记忆")
-        .accessibilityIdentifier("screen.memories")
     }
 
     private var emptyDetail: String {
