@@ -48,3 +48,7 @@ Perception 页面增加 Screen Understanding 区域，分别展示：
 - 最近 capture request 的状态、过期和清理结果。
 
 查看设置不形成 grant。TCC 允许、Provider 已配置或 L1 授权均不自动授权 L2 图像采集或外发。
+
+## AVA-A14 已实现的文字服务切片
+
+macOS 桌宠快捷聊天提供独立的“文字服务…”窗口，入口作用于当前 Host。live 模式支持非密钥草稿、离线披露接收方及数据类别、显式启停、运行时切换和操作回执恢复。凭据由启动环境提供。原生窗口展示可用性和实际 Messages 地址。操作步骤和额度语义见[桌宠使用说明](../../../spikes/avatar/pet/README.md#从快捷聊天配置当前-host-的文字服务)。

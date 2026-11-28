@@ -8,6 +8,7 @@ import stat
 import sys
 
 from .perception_host import PerceptionSupervisor
+from .service_settings import INPUTS as SERVICE_INPUTS, METHODS as SERVICE_METHODS
 from .core import diagnostic
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS
@@ -134,7 +135,7 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
+            if not isinstance(method, str) or method not in SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
@@ -145,6 +146,11 @@ class Host:
                       "character_id", "conversation_id", "profile", "expected_version", "display_name", "request_key",
                       "filter_state", "start_at", "cursor", "limit", "interrupt", "version", *MEMORY_FIELDS, *PERSONA_FIELDS, *SOCIAL_FIELDS)
                       if key in request}
+            if method in SERVICE_METHODS:
+                fields = {k:v for k,v in request.items() if k != "method"}
+                if fields.keys() != SERVICE_INPUTS[method]:
+                    await send(writer, {"error": "invalid_request"})
+                    return
             try:
                 result = await self.core.call(method, fields)
                 await send(writer, {"result": result})

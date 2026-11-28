@@ -259,3 +259,17 @@ Launcher 在往返 Core 前后检验绑定代次，AppKit 再核对窗口修订�
 迁移 010 保留 009 的两类回执并扩展方法约束。新摘要包含 Owner、方法及实际参数，已有 A10 摘要可在原 Owner 下重放。同键冲突返回 `id_conflict`。版本冲突返回 `version_conflict`。已归档角色的新资料编辑返回 `archived`。同版本重复达到目标状态的请求取得无变化回执。状态检查、版本更新、排队撤销、身份初始化和回执插入按各操作的范围使用同一写事务。launcher 收到回执后用返回 ID 读取当前资料，向原生分别返回 `receipt` 和 `current`。
 
 A13 原生资料编辑调用 `character_edit_active_receipted`。它与 A10 编辑共享 `character_edit` 回执命名空间，并在同一事务中要求角色在用。旧 Host 遇到新方法时拒绝请求。
+
+## AVA-A14 本机文字服务
+
+私有 Host socket 上的 `owner` 返回 `service_settings=1`、adapter、owner_id 和 host_id。host_id 绑定私有状态目录，Owner 独立校验。无此能力的 Host 通过原有 status 读取模式。每个设置方法严格校验作用域与字段。公共协议仍为 Proposed。
+
+| 方法 | 作用域之外的字段 | 结果 |
+| --- | --- | --- |
+| service_status | 无 | 当前运行时、磁盘配置、凭据引用可用性、额度、revision 与最近操作 |
+| service_review | request_key、expected_revision、draft | 原配置版本和 grant、实际 Messages POST 地址及披露范围 |
+| service_apply | 同上，另带 review_key | 核对原 revision 和 grant，返回异步操作 |
+| service_disable | request_key、expected_revision | 撤销当前 Host 的文字准入并异步停用 |
+| service_receipt | request_key | 原操作的阶段及最终结果 |
+
+Core 将请求摘要及目标文件 revision 写入迁移 011 的 service_operations。Core 关闭新准入，撤销旧队列及在途回复，等待所属 DSH 退出，在同目录写临时文件并同步、再次比较原文件、原子替换和同步目录。在固定 DSH 完成本机握手、凭据来源检查及历史初始化后才写入启用回执。停用则等待 disabled supervisor 退出。文件与目标 revision 不符的未决操作在恢复时记录失败，文件匹配的未决操作由冷启动完成。同键重放先查账本，再读取当前状态。用量仍来自 live_admissions；未决的旧回合只在所属 grant 的本地运行目录核对。

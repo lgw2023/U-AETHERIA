@@ -90,6 +90,11 @@ def read_route(directory):
         return LiveRoute({}, "", "", "unconfigured")
     except OSError:
         return LiveRoute({}, "", "", "invalid_configuration")
+    return parse_route(raw)
+
+
+def parse_route(raw):
+    revision = sha256(raw).hexdigest()
     try:
         data = json.loads(raw)
         if not isinstance(data, dict) or set(data) != FIELDS or type(data["version"]) is not int or data["version"] != 1:
@@ -107,8 +112,8 @@ def read_route(directory):
                 or type(data["max_calls"]) is not int or not 1 <= data["max_calls"] <= 64
                 or type(data["max_output_tokens"]) is not int or not 1 <= data["max_output_tokens"] <= 2048):
             raise ValueError
-    except (TypeError, AttributeError, KeyError, ValueError):
-        return LiveRoute({}, "", "", "invalid_configuration")
+    except (TypeError, AttributeError, KeyError, ValueError, RecursionError):
+        return LiveRoute({}, "", revision, "invalid_configuration")
     enabled, approved = data.pop("enabled"), data.pop("approved_scope")
     data["mode"] = "local_fixture" if fixture else "live"
     grant = sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
@@ -120,4 +125,4 @@ def read_route(directory):
             state = "credential_missing"
         else:
             state = "enabled"
-    return LiveRoute(data, grant, sha256(raw).hexdigest(), state)
+    return LiveRoute(data, grant, revision, state)

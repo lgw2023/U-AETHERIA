@@ -5,6 +5,7 @@ import json
 from threading import Lock
 
 from aetheria_m0.__main__ import request
+from aetheria_m0.service_settings import METHODS as SERVICE_METHODS, INPUTS as SERVICE_INPUTS, document as service_document
 from aetheria_m0.identity import Rejected, profile_fields
 from aetheria_m0.wire import ProtocolError, RequestRejected
 
@@ -67,6 +68,7 @@ class QuickChat:
         self.memory_lock = Lock()
         self.profile_lock = Lock()
         self.lifecycle_lock = Lock()
+        self.service_lock = Lock()
         self.persona_lock = Lock()
         self.generation = 0
         self.closed = False
@@ -102,6 +104,8 @@ class QuickChat:
     async def handle(self, key, item):
         if not self.state:
             return {"error": "no_core"}
+        if key in SERVICE_METHODS:
+            return await self.service(key, item)
         if key in LIFECYCLE_METHODS:
             return await self.lifecycle(key, item)
         if key in PERSONA_FIELDS:
@@ -170,6 +174,22 @@ class QuickChat:
                 "binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
                 "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "context_mode": status.get("context_mode"), "route": status.get("route")}
+
+    async def service(self, method, item):
+        owner = await request(self.state, "owner")
+        if owner.get("service_settings") != 1:
+            status = await request(self.state, "status")
+            return {"state": "unsupported", "adapter": status.get("adapter", "unknown")}
+        if method == "service_status" and not item:
+            item = {k:owner[k] for k in ("owner_id", "host_id")}
+        if not isinstance(item, dict) or item.keys() != SERVICE_INPUTS[method]:
+            return {"error": "invalid_request"}
+        if "draft" in item:
+            try:
+                service_document(item["draft"])
+            except Rejected:
+                return {"error": "invalid_request"}
+        return await request(self.state, method, **item)
 
     async def persona(self, method, item):
         scope_keys = {"owner_id", "character_id"}
@@ -354,6 +374,8 @@ class QuickChat:
     def close(self):
         with self.lock:
             self.closed = True
+        with self.service_lock:
+            pass
         with self.lifecycle_lock:
             pass  # Drain the pending lifecycle receipt.
         with self.persona_lock:
@@ -365,7 +387,9 @@ class QuickChat:
 
     def call(self, key, item):
         lock = self.lock
-        if key in LIFECYCLE_METHODS:
+        if key in SERVICE_METHODS:
+            lock = self.service_lock
+        elif key in LIFECYCLE_METHODS:
             lock = self.lifecycle_lock
         elif key in PROFILE_METHODS:
             lock = self.profile_lock

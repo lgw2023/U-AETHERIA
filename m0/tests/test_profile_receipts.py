@@ -88,14 +88,16 @@ class ProfileReceiptTests(unittest.TestCase):
         self.assertEqual(write("character_create", body)["version"], 1)
 
     def test_v8_upgrade_with_rollback(self):
-        with sqlite3.connect(self.path) as db:
-            db.executescript("DROP TABLE identity_receipts; PRAGMA user_version=8")
-        char, _ = new_conversation(self.store)
+        self.path = self.path.with_name("v8.sqlite")
+        with patch("aetheria_m0.store.VERSION", 8):
+            old = Store(self.path)
+        self.addCleanup(old.close)
+        char, _ = new_conversation(old)
         sql = (MIGRATIONS/"009.sql").read_text()
         with patch.object(Path, "read_text", return_value=sql+"\nINSERT INTO missing VALUES (1);"):
             with self.assertRaises(sqlite3.OperationalError):
                 Store(self.path)
-        db = self.store.db
+        db = old.db
         self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 8)
         self.assertIsNone(db.execute("SELECT name FROM sqlite_schema WHERE name='identity_receipts'").fetchone())
         upgraded = Store(self.path)
