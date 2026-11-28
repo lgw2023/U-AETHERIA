@@ -64,7 +64,7 @@ final class PreviewStore: ObservableObject {
     func sendDraft() {
         switch session.sendDraft() {
         case .sent:
-            report("已生成 Mock 回执和固定示例回复。")
+            report("已生成 Mock 回执和固定示例回复。", priority: .high)
         case .emptyDraft:
             report("请先输入草稿内容。")
         case .notConnected:

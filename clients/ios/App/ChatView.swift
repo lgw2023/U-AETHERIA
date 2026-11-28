@@ -6,6 +6,7 @@ struct ChatView: View {
     @EnvironmentObject private var store: PreviewStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var composerFocused: Bool
+    @AccessibilityFocusState(for: .voiceOver) private var draftAccessibilityFocused: Bool
 
     private enum ScrollTarget: Hashable {
         case composer
@@ -67,6 +68,9 @@ struct ChatView: View {
                     .accessibilityIdentifier("keyboard.dismiss")
             }
         }
+        .onChange(of: store.session.sentCount) { previous, current in
+            if current > previous { draftAccessibilityFocused = true }
+        }
         .onChange(of: store.session.canEditDraft) { _, canEdit in
             if !canEdit { composerFocused = false }
         }
@@ -118,6 +122,7 @@ struct ChatView: View {
                 .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
                 .disabled(!store.session.canEditDraft)
                 .accessibilityLabel("消息草稿")
+                .accessibilityFocused($draftAccessibilityFocused)
                 .accessibilityHint("仅在本次运行中保留。重连不会自动发送。")
                 .accessibilityIdentifier("chat.draft")
 
