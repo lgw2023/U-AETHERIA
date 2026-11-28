@@ -19,7 +19,33 @@
 
 ## 验收记录
 
-完整证据位于仓库外 `/Volumes/SSD1/.aetheria-a16`。当前处于专项验证阶段。最终结果以 PR 中的受验完整提交、四组退出码和证据索引核对。
+开发专项在签名应用快照 `67b6b2923f390c2e436b7eaaa9adad956f685114` 上得到以下结果。三条路径使用不同的空资料域，打开应用、进入业务窗口、配置和冷启动恢复的 Provider 请求与聊天准入增量均为 0。
+
+| 路径 | 凭据与操作 | 实际结果 |
+| --- | --- | --- |
+| A | LaunchServices 打开，自有 live Host 无凭据。建角、建会话、离线核对服务后关闭设置。 | Host 报告未配置、凭据不可用。尝试发送后保留中文草稿，再开恢复同一绑定。HTTP 0，准入 0。 |
+| B | LaunchServices 打开，明确连接已持有合成凭据的外部 Host。 | 两轮显式聊天产生 2 次 loopback HTTP、2 次准入和 2 份原生赋图回执。额度耗尽可见，重开保留历史、草稿和 grant。退出后原 Host PID 继续提供服务。 |
+| C | 同一 Bootstrap 入口，自有 Host 只从测试进程环境取得合成凭据。 | 两轮、2 次 HTTP、2 次准入。正常退出清理自有链路。随后用 Finder 空凭据环境重开同一资料，Host 报告缺少凭据，额度及 grant 保持原值。 |
+
+生命周期专项在同一配置并发启动四个副本，已有实例被唤回，Host 和 Renderer 各一套。单独中断 Renderer、Core、launcher 后核对了替换身份与旧进程退出。将先前记录为自有的目录交给独立 Host 后，应用要求显式附着，应用退出时外部生成仍在运行，在原回合内完成。
+
+补充专项使用 `e7d2daf67c0787ade4c8e5a40797c7ecbc7d501c` 的只读签名应用。连续三次中断 Renderer 后监督停止，所属 Host、Core 全部退出。缺 Python、Node、DSH、版本不符和资源签名不符五个副本均显示原生修复信息。打开 A15 合成数据库副本，核对八张表内容摘要，包含 2 个角色、38 个会话、43 项历史和 65 条会话操作回执。另一次冷启动保留 Unknown 的原 operation、turn 和 attempt，使用「继续新建」取回 A15 原请求键对应的会话，HTTP 和准入各保持 1。
+
+Core 的 identity、context、cognitive、live、live_persona、lifecycle、reconciliation 七组集成回归在运行代码提交 `5aec01398579a6344a580926211fe3ba093400a9` 各退出 0。A7、A9、A12 原试航资料采用只读核对，用量基线依次为 2/2、3/3、3/3。
+
+### 连续可见与最终提交
+
+每次正式测量单独预检两轮赋图和同命令回执。在其中一段，前 51 个窗口与资源样本覆盖 1501.995 秒，随后 WindowServer 检出前景窗口覆盖桌宠全部边界。该段在仓库外单独归档，计时从下一次成功预检重新开始。历史 20.60 GB 告警仍缺同期进程构成。
+
+本报告随源码提交，完整 SHA、该提交生成的应用身份、最终连续段实测值、四组退出码和实际 merge 登记在 [PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138)。本机证据根为 `/Volumes/SSD1/.aetheria-a16`，以下索引供逐项复核。
+
+| 记录 | 内容 |
+| --- | --- |
+| `final-production.json`、`final-qa.json` | 每个包的 SHA、模式、签名、Renderer 与全部文件摘要 |
+| `accepted/` | 最终固定应用的 A/B/C、故障、重开及常驻资料。常驻目录的 `audited.json` 关联两窗、全部进程 CPU/RSS、跟随读取、计时器、退出及资源保护结果 |
+| `native-regressions.json`、`native-runs/` | A3–A15 专项的命令、受验 SHA、Renderer 实际二进制摘要、退出和残留 |
+| `core-final/core-integration.json`、`final-gate/run.json` | 七组 Core 专项及最终干净提交门禁，门禁四组明细位于其引用的 summary |
+| `trials-baseline.json`、`trials-after.json` | 原试航配置摘要、停用状态和准入用量 |
 
 ## 复现
 
