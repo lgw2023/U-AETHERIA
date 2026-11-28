@@ -653,6 +653,10 @@ static NSString *failure(NSString *code) {
     [self controls];
     [self rpc:@"chat_prepare_create" body:target done:^(NSDictionary *reply) {
         self->_busy = NO;
+        if (self->_refreshCandidate && ![character isEqual:self->_refreshCandidate]) {
+            [self controls];
+            return;
+        }
         if (!self->_window.visible || revision != self->_revision ||
             ![character isEqual:self->_characters.selectedItem.representedObject]) {
             if (self->_window.visible) [self choices:self->_characters.selectedItem.representedObject];
