@@ -2,8 +2,9 @@
 import argparse
 import asyncio
 from collections import deque
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from hashlib import sha256
+import errno
 import json
 import os
 from pathlib import Path
@@ -32,7 +33,13 @@ from workshop_residency import Recording
 def until(read, predicate, timeout=30):
     end = time.monotonic() + timeout
     while True:
-        row = read()
+        try:
+            row = read()
+        except OSError as exc:
+            if exc.errno not in (errno.ENXIO, errno.ENOENT) or time.monotonic() >= end:
+                raise
+            time.sleep(.08)
+            continue
         if predicate(row):
             return row
         if time.monotonic() >= end:
@@ -114,7 +121,12 @@ def opened(app, root, env_key=None):
         yield c
     finally:
         if proc.poll() is None:
-            c.send("quit")
+            with suppress(BrokenPipeError, FileNotFoundError):
+                try:
+                    c.send("quit")
+                except OSError as exc:
+                    if exc.errno != errno.ENXIO:
+                        raise
         assert proc.wait(timeout=45) == 0
 
 
