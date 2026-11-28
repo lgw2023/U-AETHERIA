@@ -38,7 +38,7 @@ static BOOL validSignature(void) {
     int _lock;
     dispatch_source_t _wake;
 #ifdef PET_INSTRUMENTATION
-    NSFileHandle *_fixture;
+    NSFileHandle *_fixture, *_visibility;
 #endif
 }
 
@@ -274,6 +274,32 @@ static BOOL validSignature(void) {
 }
 #ifdef PET_INSTRUMENTATION
 // Test builds only. Private FIFO drives these same native controls; no production listener.
+- (void)recordVisibility:(NSNotification *)notice {
+    if (!_visibility) return;
+    NSDictionary *row = @{@"wall_ms":@(NSDate.date.timeIntervalSince1970*1000), @"window":@(_window.windowNumber),
+                          @"visible":@(_window.visible && (_window.occlusionState & NSWindowOcclusionStateVisible)),
+                          @"space":@(_window.onActiveSpace)};
+    NSMutableData *line = [[NSJSONSerialization dataWithJSONObject:row options:0 error:nil] mutableCopy];
+    [line appendBytes:"\n" length:1];
+    [_visibility writeData:line];
+}
+- (void)measureConnection {
+    // Keep the two measured windows in separate parts of the work area.
+    NSRect screen = _window.screen.visibleFrame;
+    _window.level = NSFloatingWindowLevel;
+    [_window setFrameTopLeftPoint:NSMakePoint(NSMaxX(screen)-_window.frame.size.width-24,NSMaxY(screen)-24)];
+    [self show:nil];
+    if (!_visibility) {
+        NSString *file = [_root stringByAppendingPathComponent:@"connection-visibility.jsonl"];
+        [NSFileManager.defaultManager createFileAtPath:file contents:nil attributes:@{NSFilePosixPermissions:@0600}];
+        _visibility = [NSFileHandle fileHandleForWritingAtPath:file];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(recordVisibility:)
+            name:NSWindowDidChangeOcclusionStateNotification object:_window];
+        [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(recordVisibility:)
+            name:NSWorkspaceActiveSpaceDidChangeNotification object:nil];
+    }
+    [self recordVisibility:nil];
+}
 - (void)installFixture {
     NSString *path = [_root stringByAppendingPathComponent:@"fixture.fifo"];
     unlink(path.fileSystemRepresentation);
@@ -290,6 +316,7 @@ static BOOL validSignature(void) {
         } else if ([op isEqual:@"chat"]) [self->_chat performClick:nil];
         else if ([op isEqual:@"disconnect"]) [self->_disconnect performClick:nil];
         else if ([op isEqual:@"show"]) [self show:nil];
+        else if ([op isEqual:@"measure"]) [self measureConnection];
         else if ([op isEqual:@"close"]) [self->_window close];
         else if ([op isEqual:@"quit"]) [NSApp terminate:nil];
         else if ([op isEqual:@"probe"]) [self send:m];
