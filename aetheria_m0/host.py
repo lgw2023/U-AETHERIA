@@ -8,6 +8,7 @@ import stat
 import sys
 
 from .perception_host import PerceptionSupervisor
+from .conversation import CONVERSATION_FIELDS
 from .service_settings import INPUTS as SERVICE_INPUTS, METHODS as SERVICE_METHODS
 from .core import diagnostic
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS
@@ -149,6 +150,11 @@ class Host:
             if method in SERVICE_METHODS:
                 fields = {k:v for k,v in request.items() if k != "method"}
                 if fields.keys() != SERVICE_INPUTS[method]:
+                    await send(writer, {"error": "invalid_request"})
+                    return
+            if method in CONVERSATION_FIELDS:
+                fields = {k: v for k, v in request.items() if k != "method"}
+                if fields.keys() - CONVERSATION_FIELDS[method]:
                     await send(writer, {"error": "invalid_request"})
                     return
             try:

@@ -197,7 +197,8 @@ class HostTests(unittest.IsolatedAsyncioTestCase):
         await request(self.root, "conversation_archive", **scope)
         await request(self.root, "conversation_resume", **scope)
         self.assertIsNone((await request(self.root, "stream_prefix", **target))["prefix"])
-        self.assertEqual((await request(self.root, "get", operation="resume", **scope))["turn_state"], "running")
+        settled = await self.poll("get", lambda row: row["turn_state"] == "failed", operation="resume", **scope)
+        self.assertIsNone(settled["response"])
 
     async def test_one_host_owns_the_state_directory(self):
         other = await asyncio.create_subprocess_exec(
