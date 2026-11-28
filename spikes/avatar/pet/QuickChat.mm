@@ -3,6 +3,7 @@
 #import "ProfileWindow.h"
 #import "ServiceWindow.h"
 #import "LifecycleWindow.h"
+#import "ConversationWindow.h"
 #import "PersonaWindow.h"
 #import "../apple/Spike.h"
 
@@ -15,6 +16,8 @@ static NSString *failure(NSString *code) {
         @"invalid_request": @"提交未获接受，请检查输入（最多 4000 字）后重试",
         @"live_budget_exhausted": @"本次试运行额度已用完",
         @"live_unavailable": @"文字路由未就绪，请检查上方连接状态",
+        @"conversation_unavailable": @"请升级本机 Core 以使用会话管理和可靠新建",
+        @"version_conflict": @"角色资料状态已更新，请重新连接后重试",
         @"queue_full": @"队列已满，请稍后重试"
     };
     return messages[code] ?: @"连接或请求失败，请确认 Host 已启动后重试";
@@ -28,7 +31,11 @@ static NSString *failure(NSString *code) {
     NSButton *_serviceButton;
     LifecycleWindow *_manager;
     NSButton *_manage;
-    NSString *_managerOwner;
+    NSString *_managerOwner, *_conversationOwner;
+    ConversationWindow *_conversationManager;
+    NSButton *_manageConversations;
+    NSDictionary *_choiceStates;
+    NSNumber *_conversationVersion;
     BOOL _archived;
     NSNumber *_permission;
     PersonaWindow *_persona;
@@ -75,11 +82,14 @@ static NSString *failure(NSString *code) {
         _profile = [ProfileWindow new];
         _service = [ServiceWindow new];
         _manager = [LifecycleWindow new];
+        _conversationManager = [ConversationWindow new];
         __weak QuickChat *weak = self;
         _service.routeChanged = ^{ [weak invalidateReplyProjection]; };
         _manager.changed = ^(NSDictionary *current, NSString *method) {
             [weak lifecycleChanged:current method:method];
         };
+        _conversationManager.bindSelection = ^(NSDictionary *selection) { [weak bindSelection:selection acknowledge:nil]; };
+        _conversationManager.changed = ^(NSDictionary *current) { [weak conversationChanged:current]; };
         _manager.inspectProfile = ^(NSString *character) {
             QuickChat *chat = weak;
             if (chat) [chat->_profile openForOwner:chat->_managerOwner character:character];
@@ -322,6 +332,8 @@ static NSString *failure(NSString *code) {
     [_characters setAccessibilityLabel:@"选择角色"];
     _conversations = [NSPopUpButton new];
     [_conversations setAccessibilityLabel:@"选择会话"];
+    _conversations.target = self;
+    _conversations.action = @selector(conversationCandidateChanged:);
     _bindButton = [self button:@"绑定" action:@selector(selectBinding:)];
     _create = [self button:@"新建会话" action:@selector(selectBinding:)];
     _retry = [self button:@"重新连接" action:@selector(reload:)];
@@ -332,11 +344,15 @@ static NSString *failure(NSString *code) {
     _status = [NSTextField wrappingLabelWithString:@""];
     _notice = [NSTextField wrappingLabelWithString:@""];
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
+    _conversations.translatesAutoresizingMaskIntoConstraints = NO;
+    [_conversations.widthAnchor constraintLessThanOrEqualToConstant:220].active = YES;
+    [_conversations setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     _newCharacter = [self button:@"新建角色…" action:@selector(openProfile:)];
     _editProfile = [self button:@"编辑资料…" action:@selector(openProfile:)];
     _openPersona = [self button:@"角色人格…" action:@selector(openPersona:)];
     _manage = [self button:@"管理角色…" action:@selector(openManager:)];
-    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona,_manage]];
+    _manageConversations = [self button:@"管理会话…" action:@selector(openConversationManager:)];
+    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona,_manage,_manageConversations]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     _serviceButton = [self button:@"文字服务…" action:@selector(openService:)];
     NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton,_serviceButton]];
@@ -408,10 +424,36 @@ static NSString *failure(NSString *code) {
 }
 - (void)openService:(id)sender { [_service open]; }
 - (void)openManager:(id)sender { [_manager openForOwner:_managerOwner]; }
+- (void)openConversationManager:(id)sender {
+    if (!_conversationOwner) {
+        _notice.stringValue = failure(@"conversation_unavailable");
+        return;
+    }
+    [_conversationManager openForOwner:_conversationOwner character:_characters.selectedItem.representedObject select:nil];
+}
+
+- (void)conversationChanged:(NSDictionary *)current {
+    if (![_scope[@"conversation_id"] isEqual:current[@"conversation_id"]] ||
+        ![_scope[@"character_id"] isEqual:current[@"character_id"]]) return;
+    BOOL archived = [current[@"state"] isEqual:@"archived"] || [current[@"character_state"] isEqual:@"archived"];
+    if (![_conversationVersion isEqual:current[@"version"]] || archived != _archived) {
+        [self invalidateReplyProjection];
+        if (archived) {
+            _archived = YES;
+            _online = NO;
+            _status.stringValue = @"角色或会话已归档，已保留历史与草稿";
+            if (self.bindingArchived) self.bindingArchived(_scope, YES);
+        }
+        [self controls];
+    }
+    [self refresh];
+}
+
 
 - (void)lifecycleChanged:(NSDictionary *)current method:(NSString *)method {
     NSString *character = current[@"character_id"];
     if (![method isEqual:@"manage_copy"]) {
+        [_conversationManager close];
         [_profile invalidateCharacter:character];
         [_persona closeForCharacter:character];
         if ([_scope[@"character_id"] isEqual:character]) {
@@ -440,7 +482,7 @@ static NSString *failure(NSString *code) {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_service close]; [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
 
 - (void)controls {
@@ -454,8 +496,10 @@ static NSString *failure(NSString *code) {
     _newCharacter.enabled = !_busy && _ownerID != nil;
     _openPersona.enabled = !_busy && _personaOwner && _characters.selectedItem.representedObject;
     _editProfile.enabled = _newCharacter.enabled && _managerOwner && _characters.selectedItem.representedObject != nil;
-    _bindButton.enabled = !_busy && _conversations.selectedItem.representedObject != nil;
-    _create.enabled = !_busy && _characters.selectedItem.representedObject != nil;
+    NSString *candidate = _conversations.selectedItem.representedObject;
+    _bindButton.enabled = !_busy && candidate && ![_choiceStates[candidate] isEqual:@"archived"];
+    _manageConversations.enabled = !_busy && _characters.selectedItem.representedObject != nil;
+    _create.enabled = _manageConversations.enabled && _conversationOwner;
     _retry.enabled = _characters.enabled = _conversations.enabled = !_busy;
     _turns.enabled = _personaBasisButton.enabled = _basisButton.enabled = !_busy && _online && _turns.numberOfItems > 0;
     _memoryButton.enabled = !_busy && _online;
@@ -467,7 +511,7 @@ static NSString *failure(NSString *code) {
 - (void)resetHistory {
     [self clearBasis];
     [_turns removeAllItems];
-    _bindingGeneration = _permission = nil;
+    _bindingGeneration = _permission = _conversationVersion = nil;
     [self setMode:nil];
     [_memory clearSources];
     ++_revision;
@@ -515,7 +559,13 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)reload:(id)sender { [self choices:nil]; }
-- (void)characterChanged:(id)sender { [_persona close]; [_profile close]; [self choices:_characters.selectedItem.representedObject]; }
+- (void)conversationCandidateChanged:(id)sender { [self controls]; }
+- (void)characterChanged:(id)sender {
+    [_conversationManager close];
+    [_persona close];
+    [_profile close];
+    [self choices:_characters.selectedItem.representedObject];
+}
 - (void)choices:(NSString *)candidate {
     if (_busy) return;
     [self clearBasis];
@@ -532,6 +582,8 @@ static NSString *failure(NSString *code) {
         if (r[@"error"]) {
             [self->_manager close];
             self->_managerOwner = nil;
+            self->_conversationOwner = nil;
+            [self->_conversationManager close];
             self->_personaOwner = nil;
             [self->_persona close];
             self->_ownerID = nil;
@@ -541,13 +593,21 @@ static NSString *failure(NSString *code) {
             self->_status.stringValue = failure(r[@"error"]);
         } else {
             if ((self->_ownerID && ![self->_ownerID isEqual:r[@"owner_id"]]) ||
-                (self->_characters.selectedItem && ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]]))
+                (self->_characters.selectedItem && ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]])) {
                 [self->_profile close];
+                [self->_conversationManager close];
+            }
             if (![self->_personaOwner isEqual:r[@"owner_id"]] || [r[@"persona_review"] integerValue] != 1 ||
                 ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]]) [self->_persona close];
             NSString *managerOwner = [r[@"lifecycle_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             if (![self->_managerOwner isEqual:managerOwner]) [self->_manager close];
             self->_managerOwner = managerOwner;
+            NSString *conversationOwner = [r[@"conversation_manager"] integerValue] == 1 ? r[@"owner_id"] : nil;
+            if (![self->_conversationOwner isEqual:conversationOwner]) [self->_conversationManager close];
+            self->_conversationOwner = conversationOwner;
+            self->_manageConversations.toolTip = self->_create.toolTip = conversationOwner ?
+                nil : failure(@"conversation_unavailable");
+            self->_create.title = [r[@"pending_create"] boolValue] ? @"继续新建" : @"新建会话";
             self->_manage.toolTip = managerOwner ? nil : @"本机 Core 未提供角色生命周期回执";
             self->_personaOwner = [r[@"persona_review"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
@@ -558,7 +618,11 @@ static NSString *failure(NSString *code) {
             if (!candidate) [self takeScope:binding];
             [self showRoute:r];
             [self fill:self->_characters items:r[@"characters"] selected:r[@"character"]];
+            NSMutableDictionary *states = [NSMutableDictionary new];
+            for (NSDictionary *choice in r[@"conversations"]) states[choice[@"id"]] = choice[@"state"];
+            self->_choiceStates = states;
             [self fill:self->_conversations items:r[@"conversations"] selected:binding[@"conversation_id"]];
+            if (!binding.count) self->_heading.stringValue = @"尚未绑定会话";
             if (binding[@"conversation_id"] && [binding[@"character_id"] isEqual:r[@"character"]]) {
                 NSInteger i = [self->_characters indexOfItemWithRepresentedObject:binding[@"character_id"]];
                 NSString *name = i >= 0 ? [self->_characters itemAtIndex:i].title : @"已失效角色";
@@ -574,25 +638,77 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)selectBinding:(id)sender {
-    if (_busy || !_characters.selectedItem.representedObject) return;
-    NSMutableDictionary *body = [@{@"character_id":_characters.selectedItem.representedObject} mutableCopy];
-    if (sender == _create) body[@"create"] = @YES;
-    else if (_conversations.selectedItem.representedObject) body[@"conversation_id"] = _conversations.selectedItem.representedObject;
-    else return;
+    NSString *character = _characters.selectedItem.representedObject;
+    if (_busy || !character) return;
+    if (sender != _create) {
+        NSString *conversation = _conversations.selectedItem.representedObject;
+        if (_bindButton.enabled && conversation)
+            [self bindSelection:@{@"character_id":character,@"conversation_id":conversation} acknowledge:nil];
+        return;
+    }
+    if (!_conversationOwner) return;
+    NSDictionary *target = @{@"owner_id":_conversationOwner,@"character_id":character};
+    _busy = YES;
+    NSUInteger revision = ++_revision;
+    [self controls];
+    [self rpc:@"chat_prepare_create" body:target done:^(NSDictionary *reply) {
+        self->_busy = NO;
+        if (self->_refreshCandidate && ![character isEqual:self->_refreshCandidate]) {
+            [self controls];
+            return;
+        }
+        if (!self->_window.visible || revision != self->_revision ||
+            ![character isEqual:self->_characters.selectedItem.representedObject]) {
+            if (self->_window.visible) [self choices:self->_characters.selectedItem.representedObject];
+            else [self controls];
+            return;
+        }
+        NSDictionary *current = reply[@"current"];
+        if (!current) {
+            self->_notice.stringValue = [failure(reply[@"error"] ?: @"unavailable")
+                stringByAppendingString:@"。可通过「继续新建」核对原请求。"];
+            [self choices:character];
+            return;
+        }
+        if (![current[@"state"] isEqual:@"active"] || ![current[@"character_state"] isEqual:@"active"]) {
+            self->_notice.stringValue = @"原会话已创建并归档。恢复原会话后可继续绑定。";
+            [self->_conversationManager openForOwner:target[@"owner_id"] character:character select:current];
+            [self controls];
+            return;
+        }
+        NSMutableDictionary *selection = [target mutableCopy];
+        selection[@"conversation_id"] = current[@"conversation_id"];
+        NSMutableDictionary *acknowledge = [target mutableCopy];
+        acknowledge[@"request_key"] = reply[@"request_key"];
+        [self bindSelection:selection acknowledge:acknowledge];
+    }];
+}
+
+- (void)bindSelection:(NSDictionary *)body acknowledge:(NSDictionary *)acknowledge {
+    if (_busy || !_window.visible) return;
     [self clearBasis];
-    [_memory bind:@{} title:@"正在切换会话"];
     _busy = YES;
     ++_revision;
     [self controls];
     _bind(body, ^(NSDictionary *reply){
-        self->_busy = NO;
         if (!reply[@"binding"]) {
+            self->_busy = NO;
             self->_notice.stringValue = failure(reply[@"error"] ?: @"unavailable");
-            [self reload:nil];
+            if (acknowledge) self->_create.title = @"继续新建";
+            [self controls];
+            [self refresh];
             return;
         }
         [self takeScope:reply[@"binding"]];
-        [self reload:nil];
+        if (acknowledge) {
+            [self rpc:@"chat_ack_create" body:acknowledge done:^(NSDictionary *result) {
+                self->_busy = NO;
+                [self reload:nil];
+            }];
+        } else {
+            self->_busy = NO;
+            [self reload:nil];
+        }
     });
 }
 
@@ -644,6 +760,7 @@ static NSString *failure(NSString *code) {
             return;
         }
         self->_permission = permission;
+        self->_conversationVersion = r[@"conversation_version"];
         self->_archived = archived;
         if (self.validatedBinding) self.validatedBinding(self->_scope);
         if (self.bindingArchived) self.bindingArchived(self->_scope, archived);
@@ -666,6 +783,11 @@ static NSString *failure(NSString *code) {
         (_basisExpires && NSDate.date.timeIntervalSince1970 * 1000 >= _basisExpires.doubleValue))) [self clearBasis];
     _basisEligibility = r[@"basis_revision"];
     [self showRoute:r];
+    NSInteger index = [_characters indexOfItemWithRepresentedObject:_scope[@"character_id"]];
+    NSString *name = index >= 0 ? [_characters itemAtIndex:index].title : @"已归档角色";
+    NSString *title = [r[@"title"] isKindOfClass:NSString.class] ? r[@"title"] :
+        [NSString stringWithFormat:@"会话 %@",r[@"number"]];
+    _heading.stringValue = [NSString stringWithFormat:@"%@ · %@",name,title];
     _bindingGeneration = r[@"binding_generation"];
     binding[@"binding_generation"] = _bindingGeneration;
     if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
@@ -790,6 +912,12 @@ static NSString *failure(NSString *code) {
         evidence(@{@"kind":@"chat_probe",@"action":action,@"service":[_service probe:command]});
         return;
     }
+    if ([action isEqual:@"conversation_manager"]) {
+        if ([command[@"conversation_manager"] isEqual:@"open"] && _manageConversations.enabled)
+            [_manageConversations performClick:nil];
+        evidence(@{@"kind":@"chat_probe",@"action":action,@"conversation_manager":[_conversationManager probe:command]});
+        return;
+    }
     if ([action isEqual:@"manager"]) {
         if ([command[@"manager"] isEqual:@"open"] && _manage.enabled) [_manage performClick:nil];
         evidence(@{@"kind":@"chat_probe", @"action":action, @"manager":[_manager probe:command]});
@@ -858,7 +986,8 @@ static NSString *failure(NSString *code) {
         @"scope":_scope ?: @{}, @"seq":_seq ?: @0, @"send_enabled":@(_send.enabled),
         @"cancel_enabled":@(_cancel.enabled), @"timer":@(_timer.valid),
         @"character_id":_characters.selectedItem.representedObject ?: @"",
-        @"character":_characters.titleOfSelectedItem ?: @"", @"conversations":_conversations.itemTitles});
+        @"character":_characters.titleOfSelectedItem ?: @"", @"conversations":_conversations.itemTitles,
+        @"conversation_capability":@(_conversationOwner != nil),@"create_title":_create.title});
 }
 #endif
 @end

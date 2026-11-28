@@ -15,7 +15,9 @@ def intent(store, scope, row, generation, outfit, recipient, streaming, core_epo
     if not store.conversations.active(scope):
         raise Rejected("scope_inactive")
     snapshot = store.context_for_turn(row["id"])
-    if snapshot and not turn_snapshot_live(store, *snapshot, recipient=recipient):
+    if snapshot and not turn_snapshot_live(
+        store, *snapshot, recipient=recipient, in_flight=row["turn_state"] != "completed"
+    ):
         raise Rejected("context_invalidated")
     source = store.db.execute(
         """
@@ -127,7 +129,10 @@ class Surface:
             raise Rejected("stale_presentation")
         snapshot = core.store.context_for_turn(operation)
         recipient = getattr(core, "effective_recipient", core.recipient)
-        if snapshot and not turn_snapshot_live(core.store, *snapshot, recipient=recipient):
+        state = core.store.get(operation)["turn_state"]
+        if snapshot and not turn_snapshot_live(
+            core.store, *snapshot, recipient=recipient, in_flight=state != "completed"
+        ):
             raise Rejected("context_invalidated")
         return delivery.receive(self.scope, self.generation, latest_operation, request)
 

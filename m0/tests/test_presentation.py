@@ -184,7 +184,7 @@ class WorkshopTests(unittest.IsolatedAsyncioTestCase):
         with patch("aetheria_m0.presentation.turn_snapshot_live", return_value=False) as live:
             with self.assertRaisesRegex(Rejected, "context_invalidated"):
                 await core.command(interrupted)
-            live.assert_called_once_with(store, *store.context_for_turn("old"), recipient=core.recipient)
+            live.assert_called_once_with(store, *store.context_for_turn("old"), recipient=core.recipient, in_flight=True)
         with patch("aetheria_m0.presentation.now_ms", return_value=old["expires_at"]):
             with self.assertRaisesRegex(Rejected, "stale_presentation"):
                 await core.command(interrupted)

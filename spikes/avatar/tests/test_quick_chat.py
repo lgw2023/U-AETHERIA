@@ -32,6 +32,67 @@ class QuickChatTests(unittest.TestCase):
             self.assertEqual({call.args[1] for call in ipc.await_args_list},{"owner"})
         self.assertEqual(chat.scope,{})
 
+    def test_conversation_management_requires_capability_and_bounded_binding_choices(self):
+        chat = QuickChat(self.args, lambda _: self.fail("read changed binding"))
+        chat.scope = self.scope
+        owner = dict(owner_id="owner")
+        with patch("quick_chat.request", AsyncMock(return_value=owner)) as ipc:
+            for method in ("chat_prepare_create", "conversation_create_receipted", "conversation_manage_history"):
+                self.assertEqual(chat.call(method, dict(owner_id="owner", character_id="a")),
+                                 {"error": "conversation_unavailable"})
+            self.assertEqual({call.args[1] for call in ipc.await_args_list}, {"owner"})
+        owner["conversation_manager"] = 1
+        first = dict(items=[dict(conversation_id="later", number=63, state="active", title="同名")],
+                     next_cursor={"after": "later"})
+        responses = [
+            {"items": [dict(character_id="a", state="active", display_name="A")], "next_cursor": None},
+            {}, owner, first, dict(conversation_id="first", state="archived", number=15, title="旧绑定"),
+        ]
+        with patch("quick_chat.request", AsyncMock(side_effect=responses)) as ipc:
+            picked = chat.call("chat_choices", {})
+            self.assertEqual([item["id"] for item in picked["conversations"]], ["first", "later"])
+            self.assertEqual(picked["conversations"][0]["name"], "旧绑定")
+            self.assertEqual([call.args[1] for call in ipc.await_args_list],
+                             ["character_list", "status", "owner", "conversation_manage_list", "conversation_status"])
+        self.assertEqual(chat.scope, self.scope)
+
+    def test_quick_create_recovers_original_after_loss_binding_failure_and_restart(self):
+        changes, submitted = [], []
+        target = dict(owner_id="owner", character_id="a")
+        current = dict(conversation_id="created", state="active", character_state="active", owner_id="owner")
+        chat = QuickChat(self.args, changes.append)
+
+        async def ipc(_, method, **fields):
+            if method == "owner":
+                return dict(owner_id="owner", conversation_manager=1)
+            if method == "character_get":
+                return dict(permission_version=1)
+            if method == "conversation_status":
+                raise RequestRejected("archived")
+            if method == "conversation_create_receipted":
+                submitted.append(fields)
+                self.assertTrue(chat.creation_file("owner", "a").is_file())
+                if len(submitted) == 1:
+                    raise EOFError
+                return dict(receipt=dict(conversation_id="created"), current=current.copy())
+            self.fail(method)
+
+        with patch("quick_chat.request", side_effect=ipc):
+            self.assertEqual(chat.call("chat_prepare_create", target), {"error": "unavailable"})
+            first = chat.call("chat_prepare_create", target)
+            self.assertEqual(first["receipt"]["conversation_id"], "created")
+            self.assertIn("error", chat.call("chat_bind", dict(target, conversation_id="created")))
+            current.update(state="archived", title="另一客户端已归档")
+            chat = QuickChat(self.args, changes.append)
+            recovered = chat.call("chat_prepare_create", target)
+            self.assertEqual(recovered["receipt"], first["receipt"])
+            self.assertEqual(recovered["request_key"], first["request_key"])
+            self.assertEqual(recovered["current"]["title"], "另一客户端已归档")
+            self.assertEqual(len(submitted), 3)
+            self.assertTrue(all(item == submitted[0] for item in submitted))
+        self.assertEqual(changes, [])
+        self.assertEqual(chat.scope, {})
+
     def test_persona_requires_its_own_capability_and_exact_owner(self):
         chat = QuickChat(self.args, lambda _: self.fail("Persona rebound the chat"))
         target = dict(owner_id="owner", character_id="a")

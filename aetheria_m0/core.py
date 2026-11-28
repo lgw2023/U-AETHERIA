@@ -11,11 +11,12 @@ import sys
 import time
 import uuid
 
+from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES
 from .perception import command as perception_command
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import read_route, route_memory_enabled, route_persona_enabled
-from .history import ESTIMATOR_VERSION, build as build_context, snapshot_live, turn_snapshot_live
+from .history import ESTIMATOR_VERSION, build as build_context, conversation_generation_live, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope
@@ -325,6 +326,10 @@ class Core:
         elif (snapshot and snapshot[1].get("scope", {}).get("permission_version")
               != self.store.identity.get(snapshot[0].character_id)["permission_version"]):
             cause = "permission_version_changed"
+        elif snapshot and snapshot[1].get("scope") and not conversation_generation_live(
+            self.store, snapshot[0], snapshot[1]["scope"]
+        ):
+            cause = "conversation_lifecycle_changed"
         else:
             cause = "social_context_invalidated" if snapshot and self.store.persona.matches_snapshot(*snapshot) else "persona_context_invalidated"
         if self.live and self.active == operation:
@@ -436,13 +441,8 @@ class Core:
                     or current["turn_state"] != "running" or target["attemptId"] is None
                     or self.target(current) != target):
                 return False
-            # Archive/restore advances these versions even if the original turn is still running.
-            identity = self.store.conversations.identity_projection(scope)
-            admitted = self.context["scope"]
-            return (identity["permission_version"] == admitted["permission_version"]
-                    and identity["conversation_version"] == admitted["conversation_version"]
-                    and (not self.live or read_route(self.config.state) == self.live)
-                    and snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient))
+            return ((not self.live or read_route(self.config.state) == self.live)
+                    and turn_snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient))
 
         if eligible(row):
             try:
@@ -475,7 +475,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "profile_receipts": 1, "persona_review": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "profile_receipts": 1, "persona_review": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -501,6 +501,31 @@ class Core:
         character = request.get("character_id")
         if not valid_id(character):
             raise Rejected("invalid_request")
+        if method in CONVERSATION_FIELDS:
+            if request.keys() - {"method", "id"} - CONVERSATION_FIELDS[method]:
+                raise Rejected("invalid_request")
+            if not valid_id(request.get("owner_id")):
+                raise Rejected("invalid_request")
+            if method in CONVERSATION_WRITES:
+                if (not CONVERSATION_WRITES[method] <= request.keys() or not valid_id(request["request_key"])
+                        or ("conversation_id" in request and not valid_id(request["conversation_id"]))):
+                    raise Rejected("invalid_request")
+                try:
+                    result = conversations.write(method, request, self.store.withdraw_queued)
+                except sqlite3.Error:
+                    raise Rejected("persistence_failed") from None
+                if method in ("conversation_archive_receipted", "conversation_restore_receipted"):
+                    self.wake.set()
+                return result
+            if request["owner_id"] != identity.owner_id:
+                raise Rejected("stale_owner")
+            if method == "conversation_manage_list":
+                return conversations.manage_list(character, request.get("filter_state"), request.get("cursor"),
+                                                 request.get("start_at"), valid_id)
+            scope = self.request_scope(request)
+            if method == "conversation_manage_history":
+                return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
+            return conversations.get(scope)
         if method in ("character_copy_receipted", "character_archive_receipted", "character_restore_receipted"):
             if not valid_id(request.get("owner_id")):
                 raise Rejected("invalid_request")
