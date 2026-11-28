@@ -17,7 +17,7 @@ static NSString *describe(NSDictionary *r) {
 }
 
 static NSString *stateName(NSString *state) {
-    return @{@"ready":@"本机 DSH 已就绪", @"disabled":@"已停用", @"applying":@"应用中",
+    return @{@"ready":@"本机运行时已就绪", @"disabled":@"已停用", @"applying":@"应用中",
              @"unconfigured":@"未配置", @"configuration_changed":@"磁盘配置已变化，需重新核对",
              @"credential_missing":@"启动环境缺少凭据", @"credential_source_mismatch":@"DSH 凭据来源不匹配",
              @"sdk_ready":@"等待显式聊天", @"completed":@"最近回复已完成",
@@ -181,9 +181,15 @@ static NSString *stateName(NSString *state) {
         self->_status = r;
         NSString *mode = r[@"adapter"];
         NSString *connection = [r[@"connection"] isKindOfClass:NSString.class] ? r[@"connection"] : nil;
+        NSString *availability;
+        if ([r[@"state"] isEqual:@"unsupported"])
+            availability = @"使用支持文字服务设置的 Host 后可修改配置";
+        else if (![mode isEqual:@"live"])
+            availability = @"修改文字服务需以 live 模式启动 Host";
+        else
+            availability = [r[@"can_send"] boolValue] ? @"可提交聊天" : @"当前无法发送";
         self->_current.stringValue = [NSString stringWithFormat:@"Host 模式 %@ · %@ %@\n%@\n%@",
-            mode, stateName(r[@"state"]), stateName(connection), describe(r[@"applied"]),
-            [r[@"can_send"] boolValue] ? @"可提交聊天" : [mode isEqual:@"live"] ? @"当前无法发送" : @"修改文字服务需以 live 模式启动 Host"];
+            mode, stateName(r[@"state"]), stateName(connection), describe(r[@"applied"]), availability];
         NSDictionary *last = r[@"last"];
         if ([last[@"state"] length])
             self->_current.stringValue = [self->_current.stringValue stringByAppendingFormat:@" · 最近操作 %@ %@",stateName(last[@"state"]),stateName(last[@"reason"])];
