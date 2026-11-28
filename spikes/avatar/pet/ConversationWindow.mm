@@ -349,7 +349,8 @@ static BOOL validTitle(NSString *text) {
     body[@"expected_permission_version"] = _parent[@"permission_version"];
     if (![method isEqual:@"conversation_create_receipted"]) body[@"conversation_id"] = row[@"conversation_id"];
     if ([method isEqual:@"conversation_rename_receipted"]) {
-        body[@"title"] = [self draftTitle];
+        // AppKit's field editor can mutate its string as it resigns focus.
+        body[@"title"] = [[self draftTitle] copy];
         body[@"expected_metadata_revision"] = row[@"metadata_revision"];
     } else if (body[@"conversation_id"]) body[@"expected_version"] = row[@"version"];
     NSDictionary *record = @{@"method":method,@"body":body};
