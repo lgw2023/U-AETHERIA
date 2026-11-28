@@ -189,6 +189,7 @@ static BOOL validTitle(NSString *text) {
 }
 
 - (void)selected:(id)sender {
+    if (_title.currentEditor) [_window endEditingFor:_title];
     [self resetHistory];
     NSDictionary *row = [self row];
     if (row) {
@@ -356,6 +357,7 @@ static BOOL validTitle(NSString *text) {
         _notice.stringValue = @"无法保存本机操作记录。";
         return;
     }
+    if (_title.currentEditor) [_window endEditingFor:_title];
     _pending = record;
     [self recover:nil];
 }
