@@ -1,6 +1,6 @@
 # ART-W06 栖光工作装合书原生样本 R01
 
-**日期：2026-11-28 · 状态：Draft；四原件与网页合书时序已验收，本阶段原生原画、控制专项及最终 macOS 干净 head 四组待验。**
+**2026-11-28 · 复用已验收的四原件与网页合书时序。原生原件与控制专项通过，最终门禁回执见 [PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129)。**
 
 关联 [Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128)。启动主线为 `c09babbcf15b53dd8e4c86fb9d08572942846d29`，tree 为 `df816087e674c41940f606c6458e47d9f7dc696b`，已包含 [PR #127](https://github.com/lgw2023/U-AETHERIA/pull/127)。[Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 已 Completed。执行见[完整本机任务与可复制短版](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md)，实际结果归[阶段 MD](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.json)。
 

@@ -42,7 +42,7 @@ python3 -B spikes/avatar/tests/run_qiguang_native.py \
 
 ## ART-W06 工作装合书原生样本 R01
 
-[Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 提供独立四 route 样本，复用已验收的 WP01/WP04/WP05/WP03 原件和网页 `work-close` 时序，使用现有 `WorkshopPlayer` / `PortraitView`。原生原画专项与最终 macOS 干净提交四组当前待验。规格见[原生 brief](../../../docs/art-direction/qiguang-work-closing-native-production-brief.md)，完整复现见[本机任务](../../../docs/art-direction/prompts/qiguang-work-closing-native-local-codex-2026-11-28.md)，实际结果见[阶段 MD](../../../docs/quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) / [JSON](../../../docs/quality/qiguang-work-closing-native-c03-r01-2026-11-28.json)。
+[Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 提供独立四 route 样本，复用已验收的 WP01/WP04/WP05/WP03 原件和网页 `work-close` 时序，使用现有 `WorkshopPlayer` / `PortraitView`。原生原画专项已通过，最终 macOS 干净提交回执见 [PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129)。规格见[原生 brief](../../../docs/art-direction/qiguang-work-closing-native-production-brief.md)，完整复现见[本机任务](../../../docs/art-direction/prompts/qiguang-work-closing-native-local-codex-2026-11-28.md)，实际结果见[阶段 MD](../../../docs/quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) / [JSON](../../../docs/quality/qiguang-work-closing-native-c03-r01-2026-11-28.json)。
 
 输入直接使用上一轮 `qiguang-work-book-closing-timing-c03-r01-2026-11-28.zip`，19,384,664 bytes，SHA-256 `08617f76af8b4ea0531e5f3b5887177121e854778a92d1d54a2d9a304a65ebbd`。不重新绘图或修改原 ZIP。`WORK_NATIVE_RAW` 指向解压后的 `raw/` 绝对路径，`WORK_NATIVE_OUT` 为已存在、可写的仓库外绝对父目录；以下子目录均使用新路径。
 

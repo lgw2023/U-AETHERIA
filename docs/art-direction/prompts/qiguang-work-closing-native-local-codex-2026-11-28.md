@@ -1,6 +1,6 @@
 # 工作装合书原生样本 R01：本地 Codex 任务
 
-日期：2026-11-28。关联 [Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 的本阶段 Draft PR。启动 main 为 `c09babbcf15b53dd8e4c86fb9d08572942846d29`，tree 为 `df816087e674c41940f606c6458e47d9f7dc696b`；#127 已合并、#126 已 Completed。本阶段原生原画、控制与最终 macOS 四组尚待实际执行，结果按[阶段记录](../../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md)更新。
+日期：2026-11-28。关联 [Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 的本阶段 [PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129)。启动 main 为 `c09babbcf15b53dd8e4c86fb9d08572942846d29`，tree 为 `df816087e674c41940f606c6458e47d9f7dc696b`；#127 已合并、#126 已 Completed。本机复验可沿用以下命令。原生原画、控制和门禁的实际证据见[阶段记录](../../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md)与 PR。
 
 ## 可直接复制的短版
 

@@ -1,6 +1,6 @@
 # 外观子系统的独立演进
 
-**版本：** v0.13 · **日期：** 2026-11-28 · **关联：** AVA-001 / MOD-13 · **基线：** `main@c09babbcf15b53dd8e4c86fb9d08572942846d29`，保留 DeepSeek/A2–A13、C03/R02、ART-W06/W07、工作装六张静态原画及 #126 四姿势网页合书的已验收成果；PR #127 已合并，当前 #128 工作装合书原生样本待本机专项与最终 Mac 门禁。
+**版本：** v0.13 · **日期：** 2026-11-28 · **关联：** AVA-001 / MOD-13 · **基线：** `main@c09babbcf15b53dd8e4c86fb9d08572942846d29`，保留 DeepSeek/A2–A13、C03/R02、ART-W06/W07、工作装六张静态原画及 #126 四姿势网页合书的已验收成果；PR #127 已合并，工作装合书原生样本 #128 已通过本机原件专项。
 
 外观工作可在同一仓库内相对独立地排期、制作和复核。文档、原图构图检查、动画播放与原生回归均可持续交付；DeepSeek 已有原生桌宠和会话联动，后续沿现有接口完善显示质量。只有改变自动表现语义、绑定流程或生产资源契约时，才需要到对应定义入口协调。当前不另建仓库，也不增加公开 API 或生产资源格式；#128 的 `qiguang-work-closing-sample/v1` 是独立本地工具的私有交接格式。
 
@@ -71,7 +71,7 @@
 2. **保留已归集的 C03 基础装选型证据。** [R01](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)和 [R02](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)均已验收。R02 两档六次真实运行及六次 R01 对照、123 对原画证据、64/64 同页像素比较、20 逻辑/27 Chromium 与最终四组通过；M01 第四稿与 M02 第一稿各保持 120 ms，已接受的站位与书位变化保留。#94 已将它们与静态资源汇入[选型材料](qiguang-c03-selection-review.md)，来源和本轮新增证据继续分别追溯。
 3. **持续使用已完成的工具基线。** PR #57 原生修复与新增图库/手动循环的整合 CI 已通过。图库每次默认未审阅，独立循环默认 1800 秒，短时合成 CI 与主线绑定会话常驻分别记证。
 4. **保留 ART-W06／W07 完成基线。** #97 原生样本和 #101 工作室原型均已验收合并，实际能力和演示回执分别见[原生记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)与[工作室记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)。
-5. **当前 ART-W06 工作装合书原生样本。** #126 / PR #127 已完成四姿势网页合书及最终四组，16 对静态、8 轮实播、12 项接缝和 22 个控制场景均有记录。#128 复用同一四原件及 240/240/180/540 ms 时序，新增独立四 route 样本、准备/校验与 AppKit 入口；共用播放器/视图保持。原生四次 snapshot 的 16 PNG / 4 JSON、至少两轮原件实播、控制清理和最终 macOS 四组当前待验。本片无暂停/恢复，也不新增 1800 秒常驻。[brief](qiguang-work-closing-native-production-brief.md) · [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md)。
+5. **当前 ART-W06 工作装合书原生样本。** #126 / PR #127 已完成四姿势网页合书及最终四组，16 对静态、8 轮实播、12 项接缝和 22 个控制场景均有记录。#128 复用同一四原件及 240/240/180/540 ms 时序，新增独立四 route 样本、准备/校验与 AppKit 入口；共用播放器/视图保持。原生四次 snapshot 的 16 PNG / 4 JSON、两轮完整原件实播和控制清理已通过。最终门禁回执见 [PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129)。本片无暂停/恢复，也不新增 1800 秒常驻。[brief](qiguang-work-closing-native-production-brief.md) · [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md)。
 6. **其他专项。** 生产绑定、分层建模分别落实。物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 独立排期，八模型扩展继续暂缓。
 
 [本地预览器](../../spikes/avatar/art-preview/README.md)默认空舞台，导入角色原图后用于构图对照；旧几何角色与栖光中性提示词均不再作为当前角色制作入口。工作包进度归[交付计划](delivery-plan.md)，DeepSeek 细项归[主线计划](deepseek-primary-asset-plan.md)，操作归[本机说明](../../spikes/avatar/pet/README.md)，本轮结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)。场景定义仍在[美术质量验收](asset-quality-standard.md)，事实归口遵循[文档协调规范](../implementation/documentation-coordination.md)。
@@ -80,4 +80,4 @@
 
 项目现按[本地检查与工程交付](../delivery/ci-cd.md)在最终干净提交完成四组检查与适用专项，GitHub Actions 保持关闭。上文托管 CI 链接仅保留历史证据；图稿目视与合成工具结果分别记录。
 
-工作装 WP02 已通过本机静态阅读验收。WP01 ↔ WP02 与 W01 ↔ WP02 在两档浅深底均可往返，8 次返回旧图的截图逐像素恢复。其[阶段记录](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)保留已完成结论；WP03 腰前合书、WP04 合拢、WP05 转书换握及 #126 正常时钟网页合书均已验收。当前 #128 将四姿势交给独立原生样本，下放中间姿势后续另行制作。A14 与 iOS 继续各自分支推进，生产 Binding 不在本切片改动范围内。
+工作装 WP02 已通过本机静态阅读验收。WP01 ↔ WP02 与 W01 ↔ WP02 在两档浅深底均可往返，8 次返回旧图的截图逐像素恢复。其[阶段记录](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)保留已完成结论；WP03 腰前合书、WP04 合拢、WP05 转书换握及 #126 正常时钟网页合书均已验收。当前 #128 将四姿势交给独立原生样本，下放中间姿势后续另行制作。A14 已合入主线，iOS 与生产 Binding 各有独立验收范围。

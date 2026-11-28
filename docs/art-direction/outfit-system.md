@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05 静态原画已验收；#126 四姿势合书时序 R01 的网页原画、控制与最终四组已完成，PR #127 已合并。当前 #128 交付独立工作装合书原生样本，原生原画专项与最终 macOS 门禁待验。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05 静态原画已验收；#126 四姿势合书时序 R01 的网页原画、控制与最终四组已完成，PR #127 已合并。独立工作装合书原生样本 #128 已通过本机原件专项。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -100,6 +100,6 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **四姿势合书时序 R01 已完成：** [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 已 Completed，[PR #127](https://github.com/lgw2023/U-AETHERIA/pull/127) 已合并，受测与合并树逐文件一致。WP01/WP04/WP05/WP03 以 240/240/180/540 ms 正常速度完成单次合书。Stop/普通复位 WP01、自然完成及活动分镜减少动态 WP03；旧六组 P00 规则保留。16 对静态源、8 轮真实播放及 8 份完成 JSON、12 项接缝、22 个控制场景均通过，六次 Stop 返回零像素差；最终干净 head 四组全 0。[时序 brief](qiguang-work-book-closing-timing-brief.md) · [本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)。
 
-**当前工作装合书原生样本：** [Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 从 `main@c09babbcf15b53dd8e4c86fb9d08572942846d29` 接续，直接复用已验收 ZIP 四原件与共享节拍，使用独立 `qiguang-work-closing-sample/v1` 工具样本和四条 `work/WPxx` route。原生入口复用共用播放器/视图；正常入包与 Stop 为 WP01，完成及活动减少动态为 WP03，隐藏取消后保持，恢复不续播。本切片不提供暂停/恢复。16 PNG / 4 份配对 JSON、至少两轮原件实播和控制清理均按本轮实测记证，当前待验。[原生 brief](qiguang-work-closing-native-production-brief.md) · [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md)。
+**当前工作装合书原生样本：** [Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 从 `main@c09babbcf15b53dd8e4c86fb9d08572942846d29` 接续，直接复用已验收 ZIP 四原件与共享节拍，使用独立 `qiguang-work-closing-sample/v1` 工具样本和四条 `work/WPxx` route。原生入口复用共用播放器/视图；正常入包与 Stop 为 WP01，完成及活动减少动态为 WP03，隐藏取消后保持，恢复不续播。本切片不提供暂停/恢复。16 PNG / 4 份配对 JSON、两轮完整原件实播和控制清理均已验收。[原生 brief](qiguang-work-closing-native-production-brief.md) · [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md)。
 
 A13 和既有主线成果保留；A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 并行推进。工作装当前能力是已验收静态图与网页合书片段；本轮原生样本和生产衣装应用各自验收，完整取放书、表情、视角与分层继续分项交付。
