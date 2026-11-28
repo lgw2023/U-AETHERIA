@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "record_type": "art_review_input_index",
+  "runtime_manifest": false,
+  "recorded_on": "2026-11-28",
+  "repository_baseline": "c09babbcf15b53dd8e4c86fb9d08572942846d29",
+  "issue": 128,
+  "purpose": "为工作装四姿势原生样例绑定已验收原件；准备器复用来源字节，不生成或改画原件。",
+  "acceptance_scope": "ART-W04 四姿势合书时序 R01 的已验输入登记；此索引及机械校验不代替原生视觉验收。",
+  "filename_policy": "仅在显式指定的仓库外目录中按登记 basename 查找，不递归搜索，不接受重命名替代源。",
+  "counts": {
+    "semantic_assets": 4,
+    "unique_sha256": 4
+  },
+  "sources": {
+    "work-closing": {
+      "path": "docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json",
+      "acceptance_report": "docs/quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md"
+    }
+  },
+  "assets": [
+    {
+      "id": "work.WP01",
+      "label_cn": "工作装开书起点",
+      "filename": "qiguang-work-book-c03-wp01-hold-e02-raw.png",
+      "bytes": 1049694,
+      "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+      "provenance": {
+        "source": "work-closing",
+        "fields": {
+          "filename": "/sources/0/file",
+          "bytes": "/sources/0/bytes",
+          "sha256": "/sources/0/sha256"
+        }
+      }
+    },
+    {
+      "id": "work.WP04",
+      "label_cn": "工作装合拢中间姿势",
+      "filename": "qiguang-work-book-closing-c03-wp04-mid-raw.png",
+      "bytes": 1043555,
+      "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+      "provenance": {
+        "source": "work-closing",
+        "fields": {
+          "filename": "/sources/1/file",
+          "bytes": "/sources/1/bytes",
+          "sha256": "/sources/1/sha256"
+        }
+      }
+    },
+    {
+      "id": "work.WP05",
+      "label_cn": "工作装转书换握中间姿势",
+      "filename": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+      "bytes": 1043365,
+      "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+      "provenance": {
+        "source": "work-closing",
+        "fields": {
+          "filename": "/sources/2/file",
+          "bytes": "/sources/2/bytes",
+          "sha256": "/sources/2/sha256"
+        }
+      }
+    },
+    {
+      "id": "work.WP03",
+      "label_cn": "工作装合书终点",
+      "filename": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "provenance": {
+        "source": "work-closing",
+        "fields": {
+          "filename": "/sources/3/file",
+          "bytes": "/sources/3/bytes",
+          "sha256": "/sources/3/sha256"
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "work-closing",
+      "label_cn": "四姿势合书必需原件",
+      "assets": ["work.WP01", "work.WP04", "work.WP05", "work.WP03"],
+      "membership_source": {
+        "source": "work-closing",
+        "pointer": "/player/poses"
+      }
+    }
+  ],
+  "not_included": [
+    "不登记工作装其他姿势，也不增加原件或交付 ZIP。",
+    "不改变既有 W06/W07 样例索引、默认装动作或生产运行时契约。",
+    "原件、准备后的样例、截图与机器证据均保存在仓库外。"
+  ]
+}

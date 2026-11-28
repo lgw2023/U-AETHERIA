@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-28 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；工作装 W01、WP01、WP02、WP03 静态原画已验收，WP04/WP05 静态专项及最终门禁均已完成并合并；#126 四姿势合书时序 R01 已完成网页原画专项，最终门禁见 PR #127；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**日期：2026-11-28 · 状态：C03 基础装至 ART-W06、ART-W07 已完成各自验收并合并；工作装六张静态原画及 #126 四姿势合书时序 R01 已验收，PR #127 已合并；工作装合书原生样本 R01 #128 已通过本机原件专项；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -10,9 +10,11 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **WP05 已完成：** [Issue #123](https://github.com/lgw2023/U-AETHERIA/issues/123) 已 Completed，[PR #125](https://github.com/lgw2023/U-AETHERIA/pull/125) 已合并。第二稿在 `WP04→WP05→WP03` 中补金脊向画面左侧转、左指沿书缘下移握脊和右掌随底角承托，头脚、E02 与身份通过静态原画审阅。本机实看 15 板，收齐 34 对真实 PNG/UI JSON、8 次返回零差及 4 条三姿势顺序观察；最终门禁与合并回执归 PR #125。[制作 brief](qiguang-work-book-turn-production-brief.md) · [原本地任务](prompts/qiguang-work-book-turn-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md)。
 
-**当前四姿势合书时序 R01：** [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 复用 WP01/WP04/WP05/WP03 四原件，新增独立 `work-closing` 组和 `work-close` 单次分镜，持时 240/240/180/540 ms；660 ms 进入闭书、1200 ms 完成后保持 WP03。Stop/普通组复位固定 WP01，活动分镜减少动态用 WP03，旧六组 P00 与时间表保留。原画正常时钟八轮及控制专项通过，最终门禁回执见 PR #127。[时序 brief](qiguang-work-book-closing-timing-brief.md) · [本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json)。
+**四姿势合书时序 R01 已完成：** [Issue #126](https://github.com/lgw2023/U-AETHERIA/issues/126) 已 Completed，[PR #127](https://github.com/lgw2023/U-AETHERIA/pull/127) 已合并。WP01/WP04/WP05/WP03 复用原件，`work-close` 保持 240/240/180/540 ms；660 ms 进入闭书、1200 ms 完成后保持 WP03。16 对静态、8 轮正常时钟实播及 8 份完成 JSON、12 项接缝、22 个控制场景均通过，六次 Stop 返回 WP01 零像素差。最终 DCO head `8b48b842cfe940814451d90b2bf9d7fda8d8390d` 四组全 0、`clean_commit=true`，合并树与受测树一致。旧六组 P00 与时间表保留。[时序 brief](qiguang-work-book-closing-timing-brief.md) · [本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.json)。
 
-本轮接续 `main@bb9e48cd9250c112f4145740990882128e7a1fd6`，保留 A13 与全部既有成果；A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 和 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 并行推进，时序工具不改生产接入。提交与取证前继续核对实际 head。
+**当前原生样本 R01：** [Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 使用上述四原件和共享时序，交付独立四 route AppKit 样本及准备/校验工具，复用既有 `WorkshopPlayer` / `PortraitView`。四次静态 snapshot 的 16 PNG / 4 份配对 JSON、两轮完整原件实播和控制清理已通过，最终 DCO head 回执见 [PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129)。[原生 brief](qiguang-work-closing-native-production-brief.md) · [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.json)。
+
+本轮接续 `main@c09babbcf15b53dd8e4c86fb9d08572942846d29`，保留 A13 与全部既有成果；A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 和 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 并行推进。独立工作装样本和生产接入各自交付，提交与取证前继续核对实际 head。
 
 WP03 交付时的整合基线为 `main@048091e3782b6f18d44f6795634546b73ef643ba`，已含 WP02 [PR #112](https://github.com/lgw2023/U-AETHERIA/pull/112) 及 A12 [PR #113](https://github.com/lgw2023/U-AETHERIA/pull/113)。[Issue #114](https://github.com/lgw2023/U-AETHERIA/issues/114) 已完成腰前合书静态姿势 WP03，左手握脊、右掌托底和短袖遮挡通过审阅。15 张离线板、34 对网页证据和 8 次返回逐像素恢复均已核对；最终四组与合并树回执归 [PR #116](https://github.com/lgw2023/U-AETHERIA/pull/116)。[合书 brief](qiguang-work-book-close-production-brief.md) · [本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) · [阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)
 
@@ -79,6 +81,9 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | [表情库](expression-library.md) | 八表情的眉眼口设计、强度、用途和静态替代 |
 | [动作库](motion-library.md) | 分镜、时序、循环、打断、镜像与恢复 |
 | [衣装体系](outfit-system.md) | 衣装主题、层次、识别点和交付粒度 |
+| [ART-W06 工作装合书原生 brief](qiguang-work-closing-native-production-brief.md) | #128：复用四原件、共享节拍、独立四 route 原生样本与回退政策 |
+| [ART-W06 工作装合书本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) | 准备/校验、16 PNG / 4 JSON、至少两轮原件实播、控制与最终门禁 |
+| [ART-W06 工作装合书阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) | 分别记录工具、合成、原件渲染、实播、控制清理和最终 macOS 四组 |
 | [ART-W04 四姿势合书时序 brief](qiguang-work-book-closing-timing-brief.md) | #126：四原件 1200 ms 单次时序、固定回退和打断/恢复 |
 | [ART-W04 合书时序本地任务](prompts/qiguang-work-book-closing-timing-local-codex-2026-11-28.md) | 15 板、16 对静态源、8 轮实播、12 项接缝及最终门禁，分别计数 |
 | [ART-W04 合书时序阶段记录](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) | 工具合成、真实时钟、原画实播/控制和最终四组的实际状态 |
@@ -192,7 +197,8 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | 栖光 C03 制作基线（P1） | #94 / PR #95 已完成；51语义对象/50唯一摘要、9张静态与6张录像取样对照板已有实际核对 | 按该基线准备原生样本输入，旧原画结论保留 |
 | ART-W06 原生样本（P1） | #97 / PR #99已完成：43路/42文件的准备器、原件与独立 AppKit 窗口已核验 | [实测记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；生产绑定另行交接 |
 | ART-W07 外观工作室原型 | #101：C03单图/完整样本导入、资源选择、预览与应用状态演示 | [执行记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)区分工程、合成与原画状态；[本地任务](prompts/appearance-studio-local-codex-2026-11-27.md) |
-| ART-W04 工作装静态与取放过渡 | W01、WP01、WP02 已通过本机原画审阅；#114 WP03 合书静态端点已通过本机审阅 | [WP03 本机任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md)：34对网页、8次恢复与最终门禁；随后补合拢和下放中间图 |
+| ART-W04 工作装静态与合书 | W01、WP01、WP02、WP03、WP04、WP05 已验收；#126 / PR #127 四姿势网页合书与最终四组完成 | 保留[时序验收](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)；下放、表情、视角和分层继续分项制作 |
+| ART-W06 工作装合书原生样本 | #128 复用四原件与 1200 ms 共享时序，新增独立样本入口 | [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md)：原生 16 PNG / 4 JSON、两轮原件实播与控制清理已验收，见[阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
 
 主线 [workshop_residency.py](../../spikes/avatar/pet/workshop_residency.py)继续负责 Host/Core/DSH 与绑定会话的完整常驻；新增 [workshop_playback_residency.py](../../spikes/avatar/pet/workshop_playback_residency.py)负责独立手动场景循环，默认同为 1800 秒。图库的 1×/2× 表示离屏原生渲染密度；A2 已实测物理 1× 窗口，物理 2× 屏幕、WindowServer 呈现时钟与 iPhone 仍需各自专项。
