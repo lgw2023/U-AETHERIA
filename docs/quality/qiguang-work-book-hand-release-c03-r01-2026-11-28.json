@@ -1,0 +1,408 @@
+{
+  "schema_version": 1,
+  "stage": "ART-W04 WP08 R01",
+  "date": "2026-11-28",
+  "issue": 140,
+  "status": "offline_static_reviewed_pending_local_acceptance",
+  "baseline": {
+    "main": "89bbb7ec2aeb6faabddfdb65037b1ee1ee93e5ed",
+    "tree": "6703eba578f19a94acbfc7dd3f0280759348c81a",
+    "previous_issue": 137,
+    "previous_pr": 139,
+    "previous_tested_head": "6d5a57e0a98b2259407d0aa59c801f11b9972d03",
+    "previous_status": "accepted_and_merged"
+  },
+  "input_package": {
+    "uploaded_name": "qiguang-work-book-support-release-c03-r01-2026-11-28(1).zip",
+    "bytes": 14343894,
+    "sha256": "110fcc90159a6c8b1f6650f17e747d3c05c90681decdbef34e06a94743ff68a8",
+    "crc": "passed",
+    "manifest_entries_verified": 32,
+    "all_png_decoded": 18,
+    "source_cells_equal": 3
+  },
+  "sources": [
+    {
+      "id": "WP07",
+      "file": "raw/qiguang-work-book-support-release-c03-wp07-release-raw.png",
+      "bytes": 1033627,
+      "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+      "role": "accepted_single_hand_support_edit_target",
+      "label": "WP07 / LEFT HAND STILL GRIPPING"
+    },
+    {
+      "id": "WP08",
+      "file": "raw/qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+      "bytes": 1053115,
+      "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+      "role": "new_last_contact_release_static_candidate",
+      "label": "WP08 / BOTH HANDS RELEASED"
+    },
+    {
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "role": "accepted_costume_identity_and_final_empty_hand_reference",
+      "label": "W01 / COSTUME + ANCHORS"
+    }
+  ],
+  "generation": {
+    "tool": "image_gen.imagegen",
+    "mode": "built-in",
+    "transparent_background": true,
+    "call_count": 3,
+    "selected_candidate": 3,
+    "selected_call_inputs": [
+      "WP07"
+    ],
+    "calls": [
+      {
+        "attempt": 1,
+        "selected": false,
+        "inputs": [
+          {
+            "id": "WP07",
+            "input_index": 1,
+            "tool_role": "edit_target",
+            "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14"
+          },
+          {
+            "id": "W01",
+            "input_index": 2,
+            "tool_role": "costume_and_empty_hand_reference",
+            "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb"
+          }
+        ],
+        "output": "generation/attempt01-raw.png",
+        "bytes": 1059672,
+        "sha256": "bb3fbceb8e629eea79c7fc6975d16aae24183c1875d20339348d155032dbff41",
+        "selection_reason": "Book descends to the thighs and reveals the full belt buckle; left arm withdraws too far for the initial release keyframe."
+      },
+      {
+        "attempt": 2,
+        "selected": false,
+        "inputs": [
+          {
+            "id": "ATTEMPT01",
+            "input_index": 1,
+            "tool_role": "edit_target",
+            "sha256": "bb3fbceb8e629eea79c7fc6975d16aae24183c1875d20339348d155032dbff41"
+          },
+          {
+            "id": "WP07",
+            "input_index": 2,
+            "tool_role": "approved_pose_reference",
+            "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14"
+          },
+          {
+            "id": "W01",
+            "input_index": 3,
+            "tool_role": "costume_reference",
+            "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb"
+          }
+        ],
+        "output": "generation/attempt02-raw.png",
+        "bytes": 1063080,
+        "sha256": "da4ec78374d0a3f1ad7b9c0b2d8a7ada7e3365b96d7d8e48fa90ea12f579fcc3",
+        "selection_reason": "Correction still leaves book too low and left elbow extended; not selected."
+      },
+      {
+        "attempt": 3,
+        "selected": true,
+        "inputs": [
+          {
+            "id": "WP07",
+            "input_index": 1,
+            "tool_role": "edit_target",
+            "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14"
+          }
+        ],
+        "output": "raw/qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+        "bytes": 1053115,
+        "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+        "selection_reason": "Both thumb and fingertips have released the continuous gold spine; bent left elbow and near-waist book position preserve the WP07 seam. Both offline sizes and all 15 boards were actually reviewed. The small actual book descent is not the numeric prompt target. Selected for local static acceptance."
+      }
+    ],
+    "raw_processing": "byte-for-byte copy only; no trim, resize, translation, pixel correction or re-encoding"
+  },
+  "offline": {
+    "status": "passed",
+    "pngs_decoded": 20,
+    "selected_raw_and_reference_pngs": 3,
+    "boards": 15,
+    "rejected_output_pngs": 2,
+    "primary_reviewed_raw": 3,
+    "primary_reviewed_boards": 15,
+    "independent_reviewed_raw": 3,
+    "independent_reviewed_boards": 15,
+    "source_sheet_cells_equal": 3,
+    "source_sheet_cells_total": 3,
+    "sizes": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "physical_2x": false,
+    "browser_capture": false,
+    "detail_crops": {
+      "brows_eyes": [
+        300,
+        460,
+        805,
+        800
+      ],
+      "hands_sleeves_book": [
+        250,
+        780,
+        850,
+        1180
+      ]
+    },
+    "observations": {
+      "contact": "可见拇指、指腹与金脊已分开，左侧金脊完整露出；两档四底均能读出握持到开指离手。右手持续离书。",
+      "left_arm": "左肘保留弯曲、腕饰仍近腰。相对WP07手掌向外松退，幅度足以读出离手；没有前两稿直接垂臂的跳步。",
+      "book": "书保持同一正前路线、闭合体积和直立朝向，仍遮中央带扣，书底略过短裤翻边。固定封面金线采样只读复跑得到：WP07上/下金线首行964/1090，WP08为972/1099，分别下移8/9源px；仅描述采样条带中的横线位置，不是完整书体分割或准入门槛。未将最初25–30源px提示量级写成实测。",
+      "clothing": "短袖、裸前臂、腕饰连接连贯，新露出区无明显缺口；腰线、短裤与腿带未随书整体下移。",
+      "identity": "E02正视、脸型、短发/呆毛、右侧星饰与垂牌、服色和双靴连续。",
+      "anchors_visual": "小档未见明显整体位移；大档参考线可察觉靴底轻微高差，但未构成先行重画阻断。本机同台切换仍需按原计划检查。"
+    },
+    "anchors": {
+      "alpha_threshold": 128,
+      "bbox_convention": "right/bottom exclusive",
+      "wp08_bbox": [
+        140,
+        75,
+        947,
+        1328
+      ],
+      "wp08_boot_bottoms": {
+        "left": 1328,
+        "right": 1328
+      },
+      "head_delta_vs_wp07": -1,
+      "boot_bottom_delta_vs_wp07": {
+        "left": 2,
+        "right": 3
+      },
+      "head_delta_vs_w01": -4,
+      "boot_bottom_delta_vs_w01": {
+        "left": 5,
+        "right": 5
+      }
+    },
+    "book_cover_gold_line_sampling": {
+      "purpose": "describe small initial book descent, not an acceptance threshold or full book bbox",
+      "sourceStripXYXY": [
+        500,
+        940,
+        615,
+        1130
+      ],
+      "goldPredicate": "A>=240 and R>=130 and G>=95 and R>1.08*G and G>1.3*B",
+      "minimumMatchingPixelsPerRow": 80,
+      "sources": {
+        "WP07": {
+          "rows": [
+            {
+              "y": 964,
+              "matchingPixels": 115
+            },
+            {
+              "y": 965,
+              "matchingPixels": 115
+            },
+            {
+              "y": 966,
+              "matchingPixels": 92
+            },
+            {
+              "y": 1090,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1091,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1092,
+              "matchingPixels": 103
+            }
+          ],
+          "runs": [
+            {
+              "firstRowInclusive": 964,
+              "lastRowInclusive": 966
+            },
+            {
+              "firstRowInclusive": 1090,
+              "lastRowInclusive": 1092
+            }
+          ]
+        },
+        "WP08": {
+          "rows": [
+            {
+              "y": 972,
+              "matchingPixels": 99
+            },
+            {
+              "y": 973,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1099,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1100,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1101,
+              "matchingPixels": 115
+            }
+          ],
+          "runs": [
+            {
+              "firstRowInclusive": 972,
+              "lastRowInclusive": 973
+            },
+            {
+              "firstRowInclusive": 1099,
+              "lastRowInclusive": 1101
+            }
+          ]
+        }
+      },
+      "firstRowDeltaWP08MinusWP07": [
+        8,
+        9
+      ]
+    }
+  },
+  "delivery": {
+    "filename": "qiguang-work-book-hand-release-c03-r01-2026-11-28.zip",
+    "bytes": 16621356,
+    "sha256": "a49405bed3c5857eb9814405336027e2c9b61415a935545ff15dbd778043332a",
+    "zip_entries": 38,
+    "manifest_entries": 37,
+    "crc": "passed",
+    "verification": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 37,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 15,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "all_package_pngs_decoded": 20,
+      "generation_outputs_verified": 3,
+      "generation_selected": 3,
+      "mutation": false
+    },
+    "external_identity_register": "https://github.com/lgw2023/U-AETHERIA/issues/140",
+    "evidence_files": [
+      "SOURCE-INPUTS.json",
+      "GENERATION.json",
+      "MEASUREMENTS.json",
+      "OFFLINE-REVIEW.md",
+      "OFFLINE-REVIEW.json",
+      "INPUT-PACKAGE-VERIFICATION.json",
+      "FILE-MANIFEST.json",
+      "offline-proof/manifest.json"
+    ],
+    "private_assets_in_repo": false
+  },
+  "local_acceptance": {
+    "status": "not_run",
+    "actual_png_ui_pairs": 0,
+    "planned_png_ui_pairs": 34,
+    "scenarios": [
+      {
+        "name": "WP08 two sizes, four backgrounds and light guides",
+        "planned_pairs": 10,
+        "actual_pairs": 0
+      },
+      {
+        "name": "WP07 to WP08 to WP07",
+        "planned_pairs": 12,
+        "actual_pairs": 0
+      },
+      {
+        "name": "W01 to WP08 to W01",
+        "planned_pairs": 12,
+        "actual_pairs": 0
+      }
+    ],
+    "planned_reused_observations": 4,
+    "actual_reused_observations": 0,
+    "planned_changed_entries": 8,
+    "planned_zero_difference_returns": 8,
+    "lifecycle_status": "not_run",
+    "lifecycle_required": [
+      "bad PNG retains confirmed source and stage pixels",
+      "manual reduced motion",
+      "explicitly labelled system-preference simulation",
+      "real reload to empty stage",
+      "reimport then real page close",
+      "Blob URL / timers / rAF / animations / errors / external requests"
+    ],
+    "planned_source_rect": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "planned_dpr": 1,
+    "planned_zoom_percent": 100
+  },
+  "engineering": {
+    "command": "python3 scripts/local_checks.py",
+    "status": "not_run",
+    "tested_head": null,
+    "tested_tree": null,
+    "actual_platform": null,
+    "suites": {
+      "contracts": null,
+      "synthetic": null,
+      "art-preview": null,
+      "native-workshop": null
+    },
+    "clean_commit": null,
+    "summary_sha256": null,
+    "merge_commit": null,
+    "merged_tree": null,
+    "github_actions_enabled": false,
+    "new_1800_second_runs": 0
+  },
+  "preserved": [
+    "W01 and WP01-WP07 accepted statics",
+    "240/240/180/540 ms work closing timing",
+    "ART-W06 native sample",
+    "ART-W07 two-outfit studio",
+    "DeepSeek",
+    "A2-A15",
+    "base C03/R02"
+  ],
+  "parallel_work": {
+    "a16": "issue 136 / draft PR 138",
+    "ios": "issue 122 / draft PR 124"
+  },
+  "remaining_scope": [
+    "further downward key positions",
+    "source y=1448 boundary crossing",
+    "hand recovery to W01",
+    "normal-speed putdown playback",
+    "real OS reduced-motion switch",
+    "physical 2x",
+    "iPhone",
+    "production outfit Binding"
+  ]
+}
