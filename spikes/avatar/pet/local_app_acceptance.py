@@ -143,13 +143,23 @@ def usage(core):
         return db.execute("select count(*) from live_admissions").fetchone()[0]
 
 
-def resident(opts, c, pet, endpoint):
-    control(pet, "hide")
+def place(opts, c, pet):
     w = pet.window("restore", "restored")
-    c.send("measure")
-    initial = until(c.state, lambda r:r["visible"] and r["space"])
-    assert visible(pet.window()) and initial["visible"] and initial["space"]
-    geometry = [opts.output/"visible-windows",str(w["window_number"]),str(initial["window"])]
+    for index in range(w["screens"]):
+        if index:
+            w = pet.window("move","move")
+        c.send("measure", screen=index)
+        page = until(c.state,lambda r:r["visible"] and r["space"])
+        w = pet.window()
+        geometry = [opts.output/"visible-windows",str(w["window_number"]),str(page["window"])]
+        if visible(w) and subprocess.run(geometry).returncode == 0:
+            return page, w, geometry
+    raise AssertionError("no unobscured display for both measured windows")
+
+
+def resident(opts, c, pet, endpoint, placement):
+    initial, w, geometry = placement
+    control(pet, "hide")
     subprocess.run(geometry,check=True)
     pid = pet.process.pid
     last = -1
@@ -208,6 +218,7 @@ def run(opts):
     ui.mkdir(parents=True)
     (ui/"window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=dict(width=186,x=.04,y=.02))))
     with provider() as endpoint, ExitStack() as stack:
+        endpoint.key = "fixture-" + uuid4().hex
         endpoint.responder = lambda text, archive: "本机合成回复"
         external = opts.mode == "B"
         owned = not external
@@ -239,16 +250,18 @@ def run(opts):
             manage(pet,"bind")
             inspect(pet,lambda r:r["scope"] == scope)
             assert not endpoint.requests and not endpoint.discovery_requests and not usage(core)
+            placement = place(opts,c,pet) if opts.mode=="resident" else None
             if opts.mode != "A":
                 pet.window("restore","restored")
                 for i in range(2):
                     turn = opts.output/f"turn{i+1}"
                     turn.mkdir()
-                    chat_turn(pet, endpoint, scope, "本机入口第"+str(i+1)+"轮", turn)
+                    chat_turn(pet, endpoint, scope, "本机入口第"+str(i+1)+"轮", turn,
+                              verify_paint=(lambda:subprocess.run(placement[2],check=True)) if placement else None)
                 history = ipc(core,"conversation_history",**scope)["items"]
                 assert len([r for r in history if r["kind"]=="assistant"]) == 2 and usage(core) == 2
             if opts.mode == "resident":
-                result.update(resident(opts,c,pet,endpoint))
+                result.update(resident(opts,c,pet,endpoint,placement))
             else:
                 control(pet,"input",text="留到下次打开的中文草稿")
             result.update(profile=json.loads((root/"profile.json").read_bytes()), scope=scope,

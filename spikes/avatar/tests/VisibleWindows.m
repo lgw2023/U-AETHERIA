@@ -22,7 +22,11 @@ int main(int argc, const char **argv) {
             if (!above) return 4;
             for (NSDictionary *other in above) {
                 if ([other[(id)kCGWindowAlpha] doubleValue] > 0 && CGRectIntersectsRect(target, bounds(other))) {
-                    fprintf(stderr, "window %d intersects a foreground window\n", i);
+                    CGRect part = CGRectIntersection(target,bounds(other));
+                    fprintf(stderr, "target=%d layer=%d foreground_layer=%d same_owner=%d intersection=%.0fx%.0f area=%.1f%%\n",
+                            i,[window[(id)kCGWindowLayer] intValue],[other[(id)kCGWindowLayer] intValue],
+                            [other[(id)kCGWindowOwnerPID] isEqual:window[(id)kCGWindowOwnerPID]],
+                            part.size.width,part.size.height,100*part.size.width*part.size.height/(target.size.width*target.size.height));
                     return 5;
                 }
             }

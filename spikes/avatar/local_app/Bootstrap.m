@@ -283,9 +283,10 @@ static BOOL validSignature(void) {
     [line appendBytes:"\n" length:1];
     [_visibility writeData:line];
 }
-- (void)measureConnection {
+- (void)measureConnectionOnScreen:(NSUInteger)index {
     // Keep the two measured windows in separate parts of the work area.
-    NSRect screen = _window.screen.visibleFrame;
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    NSRect screen = screens[MIN(index,screens.count-1)].visibleFrame;
     _window.level = NSFloatingWindowLevel;
     [_window setFrameTopLeftPoint:NSMakePoint(NSMaxX(screen)-_window.frame.size.width-24,NSMaxY(screen)-24)];
     [self show:nil];
@@ -316,7 +317,7 @@ static BOOL validSignature(void) {
         } else if ([op isEqual:@"chat"]) [self->_chat performClick:nil];
         else if ([op isEqual:@"disconnect"]) [self->_disconnect performClick:nil];
         else if ([op isEqual:@"show"]) [self show:nil];
-        else if ([op isEqual:@"measure"]) [self measureConnection];
+        else if ([op isEqual:@"measure"]) [self measureConnectionOnScreen:[m[@"screen"] unsignedIntegerValue]];
         else if ([op isEqual:@"close"]) [self->_window close];
         else if ([op isEqual:@"quit"]) [NSApp terminate:nil];
         else if ([op isEqual:@"probe"]) [self send:m];
