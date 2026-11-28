@@ -268,6 +268,18 @@ def recover(opts, endpoint, renderer):
             finally:
                 release.set()
             assert not open_chat(pet)["scope"]
+            entered.clear()
+            release.clear()
+            profile(pet, "new")
+            control(pet, "create")
+            try:
+                assert entered.wait(5)
+                peer_name = "切换后的角色"
+                assert not save_fields(pet, dict(display_name=peer_name, description="", language="zh"))["visible"]
+            finally:
+                release.set()
+            peer = inspect(pet, lambda row: not row["busy"] and row["character"] == peer_name)
+            assert not peer["scope"]
         assert len(ipc(core, "conversation_list", character_id=target["character_id"])["items"]) == 2
         quick = lost["quick"]["receipt"]["conversation_id"]
         child(core, dict(target, conversation_id=quick), "archive", expected_version=1, expected_permission_version=1)
@@ -276,6 +288,7 @@ def recover(opts, endpoint, renderer):
     second.mkdir()
     with native(opts, core, second, synthetic=True, endpoint=endpoint, renderer_state=renderer) as pet:
         # Core and Renderer restart with the same isolated stores.
+        choose(pet, target["character_id"])
         opened = manage(pet, "open")
         assert not opened["pending"] and opened["selected"]["conversation_id"] == original, opened
         assert opened["selected"]["title"] == "由另一客户端命名" and opened["selected"]["state"] == "archived"
