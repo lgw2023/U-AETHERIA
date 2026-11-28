@@ -2,9 +2,13 @@
 
 import asyncio
 import json
+import os
 from threading import Lock
+from uuid import uuid4
 
 from aetheria_m0.__main__ import request
+from aetheria_m0.conversation import CONVERSATION_FIELDS
+from aetheria_m0.core import valid_id
 from aetheria_m0.service_settings import METHODS as SERVICE_METHODS, INPUTS as SERVICE_INPUTS, document as service_document
 from aetheria_m0.identity import Rejected, profile_fields
 from aetheria_m0.wire import ProtocolError, RequestRejected
@@ -17,6 +21,9 @@ LIFECYCLE_METHODS = {
     "manage_restore": "character_restore_receipted",
 }
 
+
+CONVERSATION_METHODS = CONVERSATION_FIELDS.keys() | {"chat_prepare_create", "chat_ack_create"}
+DEFINITIVE_WRITE_ERRORS = {"archived", "version_conflict", "not_found", "invalid_request", "id_conflict"}
 
 PROFILE_METHODS = {
     "profile_get": "character_get",
@@ -56,6 +63,11 @@ MEMORY_FIELDS = {
 }
 
 
+def conversation_choice(row):
+    return {"id": row["conversation_id"], "name": row.get("title") or f"会话 {row['number']}",
+            "state": row["state"]}
+
+
 def basic_card(card):
     return {k: card[k] for k in (*PROFILE_KEYS, "version", "character_id", "state")}
 
@@ -68,6 +80,8 @@ class QuickChat:
         self.memory_lock = Lock()
         self.profile_lock = Lock()
         self.lifecycle_lock = Lock()
+        self.conversation_lock = Lock()
+        self.creation_path = args.state / "chat-create-pending"
         self.service_lock = Lock()
         self.persona_lock = Lock()
         self.generation = 0
@@ -87,23 +101,91 @@ class QuickChat:
             except (ValueError, KeyError, TypeError, OSError):
                 pass
 
-    async def choices(self, method, **fields):
+    async def characters(self):
         result, after = [], None
         while True:
-            page = await request(self.state, method, after=after, **fields)
+            page = await request(self.state, "character_list", after=after)
             for item in page["items"]:
                 if item["state"] == "active":
-                    if method == "character_list":
-                        result.append({"id": item["character_id"], "name": item["display_name"]})
-                    else:
-                        result.append({"id": item["conversation_id"], "name": f"会话 {item['number']}"})
+                    result.append({"id": item["character_id"], "name": item["display_name"]})
             after = page["next_cursor"]
             if not after:
                 return result
 
+    async def conversation_choices(self, owner, character, binding):
+        if character is None:
+            return []
+        scoped = dict(character_id=character)
+        if owner.get("conversation_manager") == 1:
+            page = await request(self.state, "conversation_manage_list", **scoped,
+                                 owner_id=owner["owner_id"], filter_state="active")
+            choices = [conversation_choice(row) for row in page["items"]]
+        else:
+            page = await request(self.state, "conversation_list", **scoped)
+            choices = [conversation_choice(row) for row in page["items"] if row["state"] == "active"]
+        if binding.get("character_id") == character and not any(
+            item["id"] == binding["conversation_id"] for item in choices
+        ):
+            try:
+                current = await request(self.state, "conversation_status", **binding)
+            except RequestRejected as exc:
+                if str(exc) != "not_found":
+                    raise
+            else:
+                choices.insert(0, conversation_choice(current))
+        return choices
+
+    def creation_file(self, owner, character):
+        return self.creation_path / f"{owner}-{character}.json"
+
+    async def conversation(self, method, item):
+        if not isinstance(item, dict):
+            return {"error": "invalid_request"}
+        owner = await request(self.state, "owner")
+        if owner.get("conversation_manager") != 1:
+            return {"error": "conversation_unavailable"}
+        if owner["owner_id"] != item.get("owner_id"):
+            return {"error": "stale_owner"}
+        character = item.get("character_id")
+        if not valid_id(character):
+            return {"error": "invalid_request"}
+        if method in CONVERSATION_FIELDS:
+            if item.keys() - CONVERSATION_FIELDS[method]:
+                return {"error": "invalid_request"}
+            return await request(self.state, method, **item)
+
+        path = self.creation_file(item["owner_id"], character)
+        if method == "chat_ack_create":
+            if path.is_file() and json.loads(path.read_text())["request_key"] == item.get("request_key"):
+                path.unlink()
+            return {"acknowledged": True}
+
+        if path.is_file():
+            pending = json.loads(path.read_text())
+        else:
+            profile = await request(self.state, "character_get", character_id=character)
+            pending = dict(owner_id=item["owner_id"], character_id=character, request_key=uuid4().hex,
+                           expected_permission_version=profile["permission_version"])
+            self.creation_path.mkdir(mode=0o700, exist_ok=True)
+            temp = path.with_suffix(".tmp")
+            with temp.open("w") as stream:
+                json.dump(pending, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            temp.replace(path)
+        try:
+            result = await request(self.state, "conversation_create_receipted", **pending)
+        except RequestRejected as exc:
+            if str(exc) in DEFINITIVE_WRITE_ERRORS:
+                path.unlink(missing_ok=True)
+            raise
+        return {**result, "request_key": pending["request_key"]}
+
     async def handle(self, key, item):
         if not self.state:
             return {"error": "no_core"}
+        if key in CONVERSATION_METHODS:
+            return await self.conversation(key, item)
         if key in SERVICE_METHODS:
             return await self.service(key, item)
         if key in LIFECYCLE_METHODS:
@@ -113,23 +195,29 @@ class QuickChat:
         if key in PROFILE_METHODS:
             return await self.profile(key, item)
         if key == "chat_choices":
-            chars = await self.choices("character_list")
-            char = item.get("character_id") or self.scope.get("character_id")
+            chars = await self.characters()
+            binding = self.scope
+            char = item.get("character_id") or binding.get("character_id")
             if char not in {row["id"] for row in chars}:
                 char = chars[0]["id"] if chars else None
-            convs = await self.choices("conversation_list", character_id=char) if char else []
             status = await request(self.state, "status")
             owner = await request(self.state, "owner")
+            convs = await self.conversation_choices(owner, char, binding)
             return {"owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
                     "lifecycle_receipts": owner.get("lifecycle_receipts", 0),
+                    "conversation_manager": owner.get("conversation_manager", 0),
+                    "pending_create": bool(char and owner.get("conversation_manager") == 1
+                                           and self.creation_file(owner["owner_id"], char).is_file()),
                     "persona_review": owner.get("persona_review", 0),
-                    "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": self.scope}
+                    "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": binding}
         scope = {k: item[k] for k in ("character_id", "conversation_id") if k in item}
         if key == "chat_bind":
             if item.get("create") is True:
-                row = await request(self.state, "conversation_create", character_id=scope["character_id"])
-                scope["conversation_id"] = row["conversation_id"]
-            self.require_active(await request(self.state, "conversation_status", **scope))
+                return {"error": "conversation_unavailable"}
+            status = await request(self.state, "conversation_status", **scope)
+            if item.get("owner_id") and status.get("owner_id") != item["owner_id"]:
+                return {"error": "stale_owner"}
+            self.require_active(status)
             saved = dict(core=str(self.state.resolve()), **scope)
             temp = self.path.with_suffix(".tmp")
             temp.write_text(json.dumps(saved))
@@ -173,7 +261,7 @@ class QuickChat:
                 "permission_version": revision[2] if revision else None,
                 "binding_generation": self.generation, "rows": rows, "seq": after,
                 "more": after < high, "reset": reset, "current": current,
-                "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "context_mode": status.get("context_mode"), "route": status.get("route")}
+                "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "conversation_version": status.get("version"), "title": status.get("title"), "context_mode": status.get("context_mode"), "route": status.get("route")}
 
     async def service(self, method, item):
         owner = await request(self.state, "owner")
@@ -374,6 +462,8 @@ class QuickChat:
     def close(self):
         with self.lock:
             self.closed = True
+        with self.conversation_lock:
+            pass
         with self.service_lock:
             pass
         with self.lifecycle_lock:
@@ -387,7 +477,9 @@ class QuickChat:
 
     def call(self, key, item):
         lock = self.lock
-        if key in SERVICE_METHODS:
+        if key in CONVERSATION_METHODS:
+            lock = self.conversation_lock
+        elif key in SERVICE_METHODS:
             lock = self.service_lock
         elif key in LIFECYCLE_METHODS:
             lock = self.lifecycle_lock
@@ -402,5 +494,5 @@ class QuickChat:
                 return asyncio.run(self.handle(key, item))
             except ProtocolError as exc:
                 return {"error": str(exc)}
-            except (EOFError, OSError, TimeoutError):
+            except (EOFError, OSError, TimeoutError, ValueError, KeyError):
                 return {"error": "unavailable"}

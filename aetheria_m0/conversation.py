@@ -1,10 +1,44 @@
 """Scoped conversation lifecycle, committed history and provenance reads."""
+from hashlib import sha256
 import json
 
-from .identity import LEGACY, Rejected, Scope, new_id, now_ms
+from .identity import LEGACY, Rejected, Scope, new_id, now_ms, version_check
 
 PAGE_BYTES = 120 * 1024
 PROJECTION_VERSION = 1
+
+
+PAGE_SIZE = 16
+TITLE_TRIM = " \t\r\n\u3000"
+TITLE_LIMIT = 80
+SCOPE_FIELDS = {"owner_id", "character_id"}
+TARGET_FIELDS = SCOPE_FIELDS | {"conversation_id"}
+WRITE_FIELDS = SCOPE_FIELDS | {"expected_permission_version", "request_key"}
+LIFECYCLE_FIELDS = WRITE_FIELDS | {"conversation_id", "expected_version"}
+CONVERSATION_WRITES = {
+    "conversation_create_receipted": WRITE_FIELDS,
+    "conversation_rename_receipted": WRITE_FIELDS | {"conversation_id", "expected_metadata_revision", "title"},
+    "conversation_archive_receipted": LIFECYCLE_FIELDS,
+    "conversation_restore_receipted": LIFECYCLE_FIELDS,
+}
+CONVERSATION_FIELDS = {
+    **CONVERSATION_WRITES,
+    "conversation_manage_list": SCOPE_FIELDS | {"filter_state", "cursor", "start_at"},
+    "conversation_manage_get": TARGET_FIELDS,
+    "conversation_manage_history": TARGET_FIELDS | {"cursor", "limit"},
+}
+
+
+def normalize_title(title):
+    if not isinstance(title, str):
+        raise Rejected("invalid_request")
+    title = title.strip(TITLE_TRIM)
+    if len(title) > TITLE_LIMIT or any(
+        ord(ch) < 32 or 127 <= ord(ch) <= 159 or ch in "\u2028\u2029"
+        or 0xD800 <= ord(ch) <= 0xDFFF for ch in title
+    ):
+        raise Rejected("invalid_request")
+    return title or None
 
 
 class Conversations:
@@ -13,14 +47,91 @@ class Conversations:
         self.identity = identity
 
     def create(self, character):
-        profile = self.identity.get(character)
-        if profile["state"] != "active":
-            raise Rejected("archived")
-        scope = Scope(self.identity.owner_id, character, new_id())
         with self.db:
-            self.db.execute("INSERT INTO conversations(id,owner_id,character_id,state,created_at) VALUES (?,?,?,'active',?)",
-                            (scope.conversation_id, scope.owner_id, character, now_ms()))
+            self.db.execute("BEGIN IMMEDIATE")
+            if self.identity.get(character)["state"] != "active":
+                raise Rejected("archived")
+            return self._create(character)
+
+    def _create(self, character):
+        scope = Scope(self.identity.owner_id, character, new_id())
+        self.db.execute("INSERT INTO conversations(id,owner_id,character_id,state,created_at) VALUES (?,?,?,'active',?)",
+                        (scope.conversation_id, scope.owner_id, character, now_ms()))
         return self.get(scope)
+
+    def manage_list(self, character, state, cursor, start_at, valid_id):
+        if state not in ("active", "archived") or (start_at is not None and not valid_id(start_at)):
+            raise Rejected("invalid_request")
+        parent = self.identity.get(character)
+        binding = {k: parent[k] for k in ("owner_id", "character_id", "permission_version")}
+        binding["filter_state"] = state
+        after = ""
+        if cursor is not None:
+            if (start_at is not None or not isinstance(cursor, dict) or
+                    cursor.keys() != binding.keys() | {"after"} or not valid_id(cursor["after"]) or
+                    any(cursor[k] != v for k, v in binding.items())):
+                raise Rejected("invalid_cursor")
+            after = cursor["after"]
+        rows = self.db.execute("""
+            SELECT id AS conversation_id, rowid AS number, state, version, created_at, title, metadata_revision
+            FROM conversations WHERE owner_id=? AND character_id=? AND state=? AND id>? AND id>=?
+            ORDER BY id LIMIT ?
+        """, (self.identity.owner_id, character, state, after, start_at or "", PAGE_SIZE + 1)).fetchall()
+        items = [dict(row) for row in rows[:PAGE_SIZE]]
+        return {
+            "parent": {k: parent[k] for k in ("display_name", "state", "permission_version")},
+            "items": items,
+            "next_cursor": {**binding, "after": items[-1]["conversation_id"]} if len(rows) > PAGE_SIZE else None,
+        }
+
+    def write(self, method, request, withdraw):
+        owner, character = request["owner_id"], request["character_id"]
+        key = request["request_key"]
+        fields = CONVERSATION_WRITES[method]
+        payload = {k: request[k] for k in fields - {"request_key"}}
+        digest = sha256(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            if owner != self.identity.owner_id:
+                raise Rejected("stale_owner")
+            receipt = self.db.execute("""
+                SELECT method,digest,result FROM conversation_receipts WHERE owner_id=? AND request_key=?
+            """, (owner, key)).fetchone()
+            if receipt:
+                if receipt["method"] != method or receipt["digest"] != digest:
+                    raise Rejected("id_conflict")
+                result = json.loads(receipt["result"])
+            else:
+                parent = self.identity.get(character)
+                if parent["state"] != "active":
+                    raise Rejected("archived")
+                version_check(request["expected_permission_version"], parent["permission_version"])
+                if method == "conversation_create_receipted":
+                    current = self._create(character)
+                    changed = True
+                else:
+                    scope = Scope(owner, character, request["conversation_id"])
+                    current = self.get(scope)
+                    if method == "conversation_rename_receipted":
+                        version_check(request["expected_metadata_revision"], current["metadata_revision"])
+                        title = normalize_title(request["title"])
+                        changed = title != current["title"]
+                        if changed:
+                            self.db.execute("""
+                                UPDATE conversations SET title=?,metadata_revision=metadata_revision+1 WHERE id=?
+                            """, (title, scope.conversation_id))
+                    else:
+                        version_check(request["expected_version"], current["version"])
+                        state = "archived" if method == "conversation_archive_receipted" else "active"
+                        changed = self._set_state(scope, current, state, withdraw)
+                    current = self.get(scope)
+                result = {k: current[k] for k in ("conversation_id", "version", "metadata_revision", "state")}
+                result.update(changed=changed)
+                self.db.execute("""
+                    INSERT INTO conversation_receipts(owner_id,request_key,method,digest,character_id,conversation_id,result)
+                    VALUES (?,?,?,?,?,?,?)
+                """, (owner, key, method, digest, character, result["conversation_id"], json.dumps(result)))
+        return {"receipt": result, "current": self.get(Scope(owner, character, result["conversation_id"]))}
 
     def list(self, character, after):
         self.identity.get(character)
@@ -55,26 +166,32 @@ class Conversations:
 
     def get(self, scope):
         row = self.db.execute("""
-            SELECT d.id AS conversation_id,d.rowid AS number,d.owner_id,d.character_id,d.state,d.version,d.created_at,
-                   c.state AS character_state
+            SELECT d.*,d.rowid AS number,c.state AS character_state
             FROM conversations d JOIN characters c ON (c.owner_id,c.id)=(d.owner_id,d.character_id)
             WHERE (d.owner_id,d.character_id,d.id)=(?,?,?)
         """, scope).fetchone()
         if row is None:
             raise Rejected("not_found")
-        return dict(row)
+        result = {"title": None, "metadata_revision": 1, **dict(row)}
+        result["conversation_id"] = result.pop("id")
+        return result
 
     def set_state(self, scope, state, withdraw):
-        current = self.get(scope)
-        if state == "active" and current["character_state"] != "active":
-            raise Rejected("archived")
         with self.db:
-            if current["state"] != state:
-                self.db.execute("UPDATE conversations SET state=?,version=version+1 WHERE id=?",
-                                (state, scope.conversation_id))
-                if state == "archived":
-                    withdraw(*scope)
+            self.db.execute("BEGIN IMMEDIATE")
+            current = self.get(scope)
+            if state == "active" and current["character_state"] != "active":
+                raise Rejected("archived")
+            self._set_state(scope, current, state, withdraw)
         return self.get(scope)
+
+    def _set_state(self, scope, current, state, withdraw):
+        if current["state"] == state:
+            return False
+        self.db.execute("UPDATE conversations SET state=?,version=version+1 WHERE id=?", (state, scope.conversation_id))
+        if state == "archived":
+            withdraw(*scope)
+        return True
 
     def active(self, scope):
         if scope == LEGACY:
@@ -135,7 +252,7 @@ class Conversations:
         next_cursor = ({"conversation_id": scope.conversation_id, "after": items[-1]["seq"], "as_of": high}
                        if len(rows) > len(items) else None)
         return {"owner_id": scope.owner_id, "character_id": scope.character_id,
-                "conversation_id": scope.conversation_id, "items": items, "next_cursor": next_cursor}
+                "conversation_id": scope.conversation_id, "items": items, "as_of": high, "next_cursor": next_cursor}
 
     def record_experience(self, operation, history_seq, kind, occurred_at):
         received_at = now_ms()

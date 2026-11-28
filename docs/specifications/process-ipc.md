@@ -273,3 +273,22 @@ A13 原生资料编辑调用 `character_edit_active_receipted`。它与 A10 编�
 | service_receipt | request_key | 原操作的阶段及最终结果 |
 
 Core 将请求摘要及目标文件 revision 写入迁移 011 的 service_operations。Core 关闭新准入，撤销旧队列及在途回复，等待所属 DSH 退出，在同目录写临时文件并同步、再次比较原文件、原子替换和同步目录。在固定 DSH 完成本机握手、凭据来源检查及历史初始化后才写入启用回执。停用则等待 disabled supervisor 退出。文件与目标 revision 不符的未决操作在恢复时记录失败，文件匹配的未决操作由冷启动完成。同键重放先查账本，再读取当前状态。用量仍来自 live_admissions；未决的旧回合只在所属 grant 的本地运行目录核对。
+
+## AVA-A15 私有会话管理
+
+`owner.conversation_manager=1` 声明支持管理读取及持久写入。所有方法传 `owner_id` 和 `character_id`。管理窗从所选角色读取，独立于快捷聊天绑定。
+
+| 方法 | 作用域之外的参数 | 响应 |
+| --- | --- | --- |
+| `conversation_manage_list` | `filter_state` 为 active 或 archived。可选 `cursor` 或 `start_at` | 父角色资料、最多 16 个按 ID 排序的项目和下一页游标。游标固定 Owner、Character、状态及角色权限代次。start_at 包含目标 ID |
+| `conversation_manage_get` | `conversation_id` | 当前标题、资料修订号、生命周期版本、状态及父角色状态 |
+| `conversation_manage_history` | `conversation_id`、可选 `cursor` 和 `limit` | 既有历史投影、`as_of` 和下一页游标。最多 20 项，单页 120 KiB。超限正文保留在库中并标记 `content_omitted` |
+| `conversation_create_receipted` | `expected_permission_version`、`request_key` | 原操作回执和新建 ID 当前的资料 |
+| `conversation_rename_receipted` | 同上，另带 `conversation_id`、`expected_metadata_revision` 和 `title` | 原操作回执及当前资料 |
+| `conversation_archive_receipted`、`conversation_restore_receipted` | 同上，另带 `conversation_id` 和 `expected_version`，无需标题及资料修订号 | 原操作回执及当前资料 |
+
+标题去除两端的空格、制表符、CR、LF 和 U+3000，最多 80 个 Unicode 标量。标题内部拒绝控制字符及 U+2028/U+2029。清除后 Core 存 NULL 并保留原会话编号。只递增 `metadata_revision`，会话状态转换只递增 `version`。标题的报错和长度规则在 AppKit 与 Core 一致。
+
+迁移 012 原地扩展 conversations 并新增账本。Core 在 BEGIN IMMEDIATE 内先按 Owner 和 request_key 查回执，再校验方法与冻结载荷。新写入核对父角色活跃状态、权限代次和目标版本。归档撤销该会话的 queued，并在同一事务提交回执。回执插入失败回滚所有本次写入。成功重放从回执取原 ID 并读取当前资料。同键异方法或异载荷返回 `id_conflict`。完成提交后 Core 唤醒 driver，活动回合按原会话代次失效。
+
+AppKit 持久保存管理请求后派发。快捷新建由 launcher 先保存请求，再通过同一 Core 方法取得 ID，然后显式绑定。绑定完成后确认原请求。新入口检测到旧 Core 时提供升级提示，旧 CLI 保留原生命周期方法。
