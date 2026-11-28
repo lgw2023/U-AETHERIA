@@ -1,0 +1,225 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-28",
+  "stage": "ART-W04 WP06 lowering R01",
+  "issue": 134,
+  "status": "offline_candidate_delivered_pending_local_acceptance",
+  "main_baseline": {
+    "commit": "2eab6cf11e041dae83b4bbdf6dec1219651a011b",
+    "tree": "21aacd33492de97905de8b3aff6f6464efa88cb5"
+  },
+  "artifact": {
+    "zip": "qiguang-work-book-lowering-c03-r01-2026-11-28.zip",
+    "bytes": 23346719,
+    "sha256": "a663a6502a0d8d160106ae738a1383e628055d68c90a3f2690d4bda2cc0516c5",
+    "crc": "passed",
+    "manifest_files": 49,
+    "archive_files": 50
+  },
+  "sources": [
+    {
+      "id": "WP03",
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "role": "accepted_closed_book_hold_reference",
+      "label": "WP03 / CLOSED WAIST HOLD"
+    },
+    {
+      "id": "WP06",
+      "file": "raw/qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+      "bytes": 1017460,
+      "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+      "role": "new_closed_book_lowering_static_candidate",
+      "label": "WP06 / FIRST LOWERING"
+    },
+    {
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "role": "accepted_costume_identity_and_standing_anchor_reference",
+      "label": "W01 / COSTUME + ANCHORS"
+    }
+  ],
+  "generation": {
+    "mode": "built-in imagegen edit",
+    "calls": 10,
+    "selected_candidate": 10,
+    "rejected_candidates": 9,
+    "selected_input": "W01 only; WP03 separately viewed for comparison",
+    "history_file": "GENERATION.json",
+    "prompts": "prompts/attempt01.txt through attempt10.txt",
+    "raw_postprocess": "byte copy only",
+    "rejected_reasons": [
+      {
+        "attempt": 1,
+        "reason": "Rejected: canvas became 1055x1491; body and boot anchors shifted.",
+        "sha256": "04936cb0712fbfbb8b58be484c2c0485e676ab9183f5fa7353e5e0570663835a"
+      },
+      {
+        "attempt": 2,
+        "reason": "Rejected: raised belt and changed waist structure; both boot soles moved down 36 source pixels versus WP03.",
+        "sha256": "219eb43491b7c35c809f3694a429858e8592943ba768c24a8110f063e4653da3"
+      },
+      {
+        "attempt": 3,
+        "reason": "Rejected: canvas became 1055x1491 and book/body placement moved beyond the intended first lowering step.",
+        "sha256": "e8b6813af2c09bfe2a4de24de8a1b56f6ba70aba00ad5a6791a4c15b06e27fd4"
+      },
+      {
+        "attempt": 4,
+        "reason": "Superseded after review: lowering and anchors usable, but two new gold horizontal pocket bars replaced the established fine vest piping.",
+        "sha256": "cfacf497fdd297de9b5e417c71097cb1b842ffa9d1a177e98da82f91ceb1d615"
+      },
+      {
+        "attempt": 5,
+        "reason": "Superseded: the new horizontal bars were removed but the gold vest piping followed the side seams instead of converging inward at the front.",
+        "sha256": "4864cb77d1051e575c76cb89fe1557143264fd71b127b2264315fe946533c138"
+      },
+      {
+        "attempt": 6,
+        "reason": "Rejected at detail review: two lower ends of the vest gold piping crossed the book top contour and entered the pale page block.",
+        "sha256": "36ec817be2f476eca9a8e4a6a0774057b6852306a792fdaec36d4343b5b55d50"
+      },
+      {
+        "attempt": 7,
+        "reason": "Rejected at detail review: right gold line remained inside the pale book-page block; left occlusion was corrected.",
+        "sha256": "84f69de39026866dd5529b479e33c8ff9eebac66dc3bf088bf1ac7d623a74ae2"
+      },
+      {
+        "attempt": 8,
+        "reason": "Rejected: right gold line inside page block persisted after targeted edit.",
+        "sha256": "912351c3e278f0999ef4c0d5fb663b7f08a8624c0e89642d0ba8414fe4021ec2"
+      },
+      {
+        "attempt": 9,
+        "reason": "Rejected: restarted from attempt04 but vest piping became nearly horizontal and no longer matched the accepted vest cut.",
+        "sha256": "e414b2ed2ff215757233572159d343a5862604cee19e641e349cb20e5574b1a5"
+      }
+    ]
+  },
+  "offline": {
+    "verification": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 49,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 15,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "all_package_pngs_decoded": 27,
+      "generation_outputs_verified": 10,
+      "generation_selected": 10,
+      "mutation": false
+    },
+    "primary_sources_viewed": 3,
+    "primary_boards_viewed": 15,
+    "independent_sources_viewed": 3,
+    "independent_boards_viewed": 9,
+    "blocking_issues": [],
+    "board_files": [
+      "source-comparison-3x1.png",
+      "1x-light.png",
+      "1x-light-guides.png",
+      "1x-dark.png",
+      "1x-gray.png",
+      "1x-checker.png",
+      "2x-light.png",
+      "2x-light-guides.png",
+      "2x-dark.png",
+      "2x-gray.png",
+      "2x-checker.png",
+      "detail-brows-eyes-light.png",
+      "detail-brows-eyes-dark.png",
+      "detail-hands-sleeves-book-light.png",
+      "detail-hands-sleeves-book-dark.png"
+    ],
+    "independent_board_files": [
+      "offline-proof/1x-light.png",
+      "offline-proof/1x-dark.png",
+      "offline-proof/2x-light.png",
+      "offline-proof/2x-dark.png",
+      "offline-proof/1x-light-guides.png",
+      "offline-proof/2x-light-guides.png",
+      "offline-proof/detail-hands-sleeves-book-light.png",
+      "offline-proof/detail-hands-sleeves-book-dark.png",
+      "offline-proof/2x-checker.png"
+    ],
+    "observations": [
+      "186×248 与 372×496 四底均可区分 WP03 腰前持书与 WP06 初段下放；书和双手下降，人物未随书整体平移。",
+      "WP06 的书轻微转正，顶底边更水平，正面投影略宽；闭合页块、墨蓝封面和金脊仍连续，未见明显拉伸。",
+      "画面左指包住金脊并遮住前缘；右掌承托右下角，指尖压在封面与底边前，双手接触清楚。",
+      "马甲金滚边向内收，原有短金领饰保留；两条金线均被书顶遮住，奶白页块连续，没有新增横袋口或穿页线头。",
+      "月白短袖、裸前臂、腕饰及手掌连接成立，E02、发饰、腿带、短裤和双靴延续。",
+      "两档参考线与整身板未见明显整身跳位；浅深灰及棋盘底未见显著彩色散点、污边或透明区块破损。"
+    ],
+    "geometry": {
+      "bbox_convention": "left/top inclusive, right/bottom exclusive; source pixels",
+      "wp06_alpha128_bbox": [
+        141,
+        78,
+        945,
+        1324
+      ],
+      "wp06_feet_bottom_exclusive_alpha128": {
+        "left": 1324,
+        "right": 1324
+      },
+      "delta_vs_wp03": {
+        "head_top": 1,
+        "left_boot_bottom": -2,
+        "right_boot_bottom": -2
+      },
+      "delta_vs_w01": {
+        "head_top": -1,
+        "left_boot_bottom": 1,
+        "right_boot_bottom": 1
+      }
+    },
+    "proof_manifest_sha256": "b4f243c155a1755416f05e594e8aadfdfdf11a260037039839179a34178256aa"
+  },
+  "local_single": {
+    "status": "not_run",
+    "actual_png_ui_pairs": 0,
+    "planned_png_ui_pairs": 34,
+    "planned_static": 10,
+    "planned_wp03_roundtrip": 12,
+    "planned_w01_roundtrip": 12,
+    "actual_returns": 0,
+    "planned_returns": 8,
+    "actual_observations": 0,
+    "planned_observations": 4,
+    "lifecycle": "not_run",
+    "page_errors": null,
+    "external_requests": null
+  },
+  "final_four_groups": {
+    "status": "not_run",
+    "tested_sha": null,
+    "tested_tree": null,
+    "platform": null,
+    "clean_commit": null,
+    "contracts": null,
+    "synthetic": null,
+    "art-preview": null,
+    "native-workshop": null
+  },
+  "merge": {
+    "status": "not_merged",
+    "commit": null,
+    "tree": null
+  },
+  "continuous_lowering": "not_run",
+  "production_binding": "out_of_scope",
+  "physical_2x": "not_run",
+  "iphone": "not_run",
+  "real_system_reduce_motion": "not_run",
+  "new_1800_seconds_residence": {
+    "planned": false,
+    "actual_seconds": 0
+  },
+  "github_actions": "remain_disabled",
+  "evidence_location": "external delivery package; source art and machine captures are not committed"
+}

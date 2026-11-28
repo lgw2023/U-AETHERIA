@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05 静态原画、#126 网页合书和 #128 原生样本均已验收，PR #127 / #129 已合并。#131 工作室两衣装预览及工作装合书 R02 已通过本机原件网页专项，最终回执归 PR #133。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05 静态原画、#126 网页合书和 #128 原生样本均已验收，PR #127 / #129 已合并。#131 工作室两衣装预览及工作装合书 R02 已验收，PR #133 已合并、#131 已 Completed。当前 #134 WP06 闭书双手下放初段静态离线已交付，待本机验收。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -102,6 +102,8 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **工作装合书原生样本 R01 已完成：** [Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 已 Completed，[PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129) 已合并，受测树与合并树一致。直接复用已验收 ZIP 四原件与共享节拍，使用独立 `qiguang-work-closing-sample/v1` 工具样本和四条 `work/WPxx` route。原生入口复用共用播放器/视图；正常入包与 Stop 为 WP01，完成及活动减少动态为 WP03，隐藏取消后保持，恢复不续播，本片无暂停/恢复。16 PNG / 4 份配对 JSON、两轮完整原件实播、控制清理与最终干净 head 四组均已通过。[原生 brief](qiguang-work-closing-native-production-brief.md) · [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md)。
 
-**当前工作室 R02：** [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 在同一工作室保留基础装和工作装两个已导入 profile，提供四姿势静态、单次合书和演示应用。工作装只开放四个全身姿势，不附带基础装半身、八表情或完整取放书能力。普通卡片入选为 WP01，已启用减少动态时预览为 WP03；Apply 演示首帧始终为 WP01，基础装则固定全身 E02。只有本次请求的首帧与确认均匹配，才改变“当前使用（演示）”。本轮原件网页结果见[阶段记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)，最终回执归 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133)。[R02 brief](appearance-studio-work-closing-production-brief.md) · [本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。
+**工作室 R02 已完成：** [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed，[PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 已合并，最终受测与合并树相同。同一工作室保留基础装和工作装两个已导入 profile，提供四姿势静态、单次合书和演示应用。工作装只开放四个全身姿势，不附带基础装半身、八表情或完整取放书能力。普通卡片入选为 WP01，已启用减少动态时预览为 WP03；Apply 演示首帧始终为 WP01，基础装则固定全身 E02。只有本次请求的首帧与确认均匹配，才改变“当前使用（演示）”。原件网页与最终干净 head 四组通过结果见[阶段记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)，最终回执见 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133)。[R02 brief](appearance-studio-work-closing-production-brief.md) · [本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。
 
-A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 及既有主线成果已保留；A15 [Issue #130](https://github.com/lgw2023/U-AETHERIA/issues/130) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 并行推进。工作装静态、网页合书与独立原生样本均已有完成证据；工作室演示、生产衣装 Binding、完整取放书、表情、视角和分层各自交付。
+**当前 WP06 下放初段静态：** [Issue #134](https://github.com/lgw2023/U-AETHERIA/issues/134) 在 WP03 之后制作双手持闭书的下放初段。WP03 提供闭书握持，W01 提供衣装、身份与锚点参照。WP06 中书保持完整可见、直立，左手握脊、右掌托底，书与双手较 WP03 下移；头脸、腰线、短裤、腿带和双靴保持。三图按 WP03／WP06／W01 交付，WP03/W01 逐字节复用；WP06 第十候选和 15 板已完成离线审阅；本机计划 single 34 对页面证据，实际尚未采集，不扩展已验收的四帧合书、原生样本或两衣装工作室。[制作 brief](qiguang-work-book-lowering-production-brief.md) · [本机任务](prompts/qiguang-work-book-lowering-local-codex-2026-11-28.md)。
+
+A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 及既有主线成果已保留；A15 [Issue #130](https://github.com/lgw2023/U-AETHERIA/issues/130) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 并行推进。工作装六张静态、网页合书、独立原生样本与工作室演示均已有完成证据；WP06 静态、生产衣装 Binding、完整取放书、表情、视角和分层各自交付。
