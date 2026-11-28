@@ -4,47 +4,59 @@ import SwiftUI
 @MainActor
 struct ChatView: View {
     @EnvironmentObject private var store: PreviewStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var composerFocused: Bool
 
+    private enum ScrollTarget: Hashable {
+        case composer
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        PreviewDisclosure()
-                        ConnectionSummary(session: store.session)
+        ScrollViewReader { proxy in
+            // One scrollable hierarchy lets the composer grow with Dynamic Type
+            // and keeps the same text field when the available height changes.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    PreviewDisclosure()
+                    ConnectionSummary(session: store.session)
 
-                        if store.session.messages.isEmpty {
-                            PreviewPanel {
-                                PreviewEmptyState(
-                                    symbol: "bubble.left.and.bubble.right",
-                                    title: "这里还没有示例对话",
-                                    detail: emptyDetail
-                                )
-                                .accessibilityIdentifier("chat.empty")
-                            }
-                            LoadSampleButton()
-                        } else {
-                            ForEach(store.session.messages) { message in
-                                messageRow(message)
-                                    .id(message.id)
-                            }
+                    if store.session.messages.isEmpty {
+                        PreviewPanel {
+                            PreviewEmptyState(
+                                symbol: "bubble.left.and.bubble.right",
+                                title: "这里还没有示例对话",
+                                detail: emptyDetail
+                            )
+                            .accessibilityIdentifier("chat.empty")
                         }
+                        LoadSampleButton()
+                    } else {
+                        ForEach(store.session.messages) { message in
+                            messageRow(message)
+                                .id(message.id)
+                        }
+                    }
 
-                        PreviewNotice()
-                    }
-                    .padding()
+                    PreviewNotice()
+                    Divider()
+                    composer
+                        .id(ScrollTarget.composer)
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: store.session.messages.last?.id) { _, newID in
-                    if let newID {
-                        proxy.scrollTo(newID, anchor: .bottom)
-                    }
+                .padding()
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .onAppear {
+                if store.session.canEditDraft {
+                    proxy.scrollTo(ScrollTarget.composer, anchor: .top)
                 }
             }
-
-            Divider()
-            composer
+            .onChange(of: store.session.messages.last?.id) { _, newID in
+                if newID != nil {
+                    // Keep editing reachable after a send, including when the
+                    // composer is taller than the visible keyboard viewport.
+                    proxy.scrollTo(ScrollTarget.composer, anchor: .top)
+                }
+            }
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("对话")
@@ -109,25 +121,49 @@ struct ChatView: View {
                 .accessibilityHint("仅在本次运行中保留。重连不会自动发送。")
                 .accessibilityIdentifier("chat.draft")
 
-            HStack(alignment: .center, spacing: 12) {
+            composerActionsLayout {
                 Text("\(store.session.draft.count)/\(PreviewSession.draftLimit)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityLabel("草稿 \(store.session.draft.count) 字，上限 \(PreviewSession.draftLimit) 字")
-                Spacer(minLength: 0)
                 Button(action: store.sendDraft) {
-                    Label("发送到 Mock", systemImage: "arrow.up")
+                    HStack(alignment: .center, spacing: 8) {
+                        Image(systemName: "arrow.up")
+                            .accessibilityHidden(true)
+                        Text("发送到 Mock")
+                            .lineLimit(nil)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!store.session.canSend)
+                .accessibilityLabel("发送到 Mock")
                 .accessibilityIdentifier("action.sendMock")
             }
 
             Text("草稿与示例仅保留在本次运行，结束本次运行后清空。")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("chat.inputHelp")
         }
         .padding()
-        .background(Color(uiColor: .secondarySystemGroupedBackground))
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+    }
+
+    private var composerActionsLayout: AnyLayout {
+        if dynamicTypeSize.isAccessibilitySize {
+            AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+        } else {
+            AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        }
     }
 }
