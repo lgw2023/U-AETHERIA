@@ -1,11 +1,9 @@
 """Identity of the three external runtimes used by this Mac installation."""
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 
 
 def digest(path):

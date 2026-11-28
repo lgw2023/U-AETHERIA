@@ -6,7 +6,6 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import re
 import stat
 import subprocess
 import sys
@@ -71,7 +70,8 @@ def profile(root, core, mode, identity):
         raise ValueError("请选择连接方式")
     core = canonical(core)
     key = sha256(os.fsencode(core)).hexdigest()
-    return dict(id=str(UUID(identity)), core=str(core), mode=mode, ui=str(root/"ui"/key))
+    return dict(id=str(UUID(identity)), core=str(core), mode=mode, ui=str(root/"ui"/key),
+                runtime_manifest="Contents/Resources/build.json")
 
 
 def load(root):
@@ -165,8 +165,9 @@ class Session:
     def run(self, command):
         runtime = None
         try:
+            verify()
             core = canonical(command["core"])
-            if core == self.root or core.is_relative_to(self.root/"ui"):
+            if core == self.root or core.is_relative_to(self.root/"ui") or self.root.is_relative_to(core):
                 raise ValueError("请选择独立的 Core 资料目录")
             data = profile(self.root, core, command["mode"], (self.saved or {}).get("id") or str(uuid4()))
             restoring = self.saved and self.saved["core"] == str(core)
@@ -202,6 +203,8 @@ class Session:
             if isinstance(exc, (FileNotFoundError, ConnectionRefusedError)):
                 message = "指定目录或 Host 不可用，请核对路径及 Host 状态"
             emit("stopped", error=message)
+        except Exception as exc:
+            emit("stopped", error=f"本机连接失败（{type(exc).__name__}），请检查资料和依赖后重试")
         finally:
             self.runtime = None
 
@@ -214,8 +217,6 @@ class Session:
                     self.launch(command)
                 elif op == "quit":
                     break
-                elif op == "disconnect":
-                    self.stop.set()
                 elif self.runtime and op == "chat":
                     self.runtime.actions.append("local_chat")
                 elif self.runtime and op == "probe" and self.runtime.args.probe:

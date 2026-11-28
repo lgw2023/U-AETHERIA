@@ -132,10 +132,11 @@ def usage(core):
 
 
 def resident(opts, c, pet, endpoint):
+    control(pet, "hide")
+    w = pet.window("restore", "restored")
     c.send("show")
     initial = c.state()
-    w = pet.window("restore", "restored")
-    assert visible(w) and initial["visible"] and initial["space"]
+    assert visible(pet.window()) and initial["visible"] and initial["space"]
     pid = pet.process.pid
     last = -1
     links = []

@@ -46,7 +46,7 @@ static BOOL validSignature(void) {
     return [NSButton buttonWithTitle:title target:self action:action];
 }
 - (void)build {
-    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,530,210)
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,600,235)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
     _window.title = @"开始使用 · 本机连接";
@@ -73,10 +73,11 @@ static BOOL validSignature(void) {
     [_status.widthAnchor constraintEqualToAnchor:_path.widthAnchor].active = YES;
     _start = [self button:@"保存并连接" action:@selector(start:)];
     _chat = [self button:@"角色、文字服务与会话…" action:@selector(chat:)];
-    _disconnect = [self button:@"退出当前连接" action:@selector(disconnect:)];
+    _disconnect = [self button:@"更换资料并退出" action:@selector(disconnect:)];
     [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_start, _chat, _disconnect,
         [self button:@"退出应用" action:@selector(quit:)]]]];
     _start.enabled = _chat.enabled = _disconnect.enabled = NO;
+    [stack addArrangedSubview:[self button:@"准备与依赖修复…" action:@selector(preparation:)]];
     NSMenu *menu = [NSMenu new];
     NSMenuItem *app = [NSMenuItem new];
     [menu addItem:app];
@@ -92,6 +93,21 @@ static BOOL validSignature(void) {
         [edit.submenu addItemWithTitle:item[0] action:NSSelectorFromString(item[1]) keyEquivalent:item[2]];
     NSApp.mainMenu = menu;
     [self show:nil];
+}
+- (void)preparation:(id)sender {
+    NSURL *url = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"build.json"];
+    NSDictionary *manifest = readJSON([NSData dataWithContentsOfURL:url]);
+    NSMutableArray *lines = [NSMutableArray arrayWithObject:repair];
+    for (NSString *name in @[@"python", @"node", @"dsh"]) {
+        NSDictionary *item = manifest[@"dependencies"][name];
+        if ([item[@"path"] isKindOfClass:NSString.class])
+            [lines addObject:[NSString stringWithFormat:@"%@ · %@\n%@",name,item[@"version"],item[@"path"]]];
+    }
+    [lines addObject:@"使用仓库中的 macOS 本机运行说明。重建时选择新 .app 路径，重开后沿用原资料目录。"];
+    NSAlert *sheet = [NSAlert new];
+    sheet.messageText = @"本机准备与修复";
+    sheet.informativeText = [lines componentsJoinedByString:@"\n\n"];
+    [sheet beginSheetModalForWindow:_window completionHandler:nil];
 }
 - (void)show:(id)sender { focus(_window); }
 - (void)quit:(id)sender { [NSApp terminate:nil]; }
@@ -169,9 +185,7 @@ static BOOL validSignature(void) {
                  @"mode":_mode.indexOfSelectedItem == 0 ? @"owned" : @"attach"}];
 }
 - (void)disconnect:(id)sender {
-    _disconnect.enabled = _chat.enabled = NO;
-    _status.stringValue = @"正在退出本次连接，完成后可修改资料目录";
-    [self send:@{@"action":@"disconnect"}];
+    [NSApp terminate:nil];
 }
 - (void)chat:(id)sender { if (_chat.enabled) [self send:@{@"action":@"chat"}]; }
 - (void)receive:(NSDictionary *)m {
@@ -187,6 +201,7 @@ static BOOL validSignature(void) {
         }
         if ([kind isEqual:@"profile"]) {
             _start.enabled = YES;
+            if (m[@"error"]) _path.stringValue = @"";
             _status.stringValue = m[@"error"] ?: ([p isKindOfClass:NSDictionary.class] ?
                 @"已读取保存的配置。核对目录后连接，继续上次使用。" : @"选择资料目录和连接方式后，点击「保存并连接」。");
         } else _status.stringValue = @"配置已保存，Host 与桌宠正在启动…";
@@ -201,12 +216,12 @@ static BOOL validSignature(void) {
         if ([state isEqual:@"ready"] && [m[@"grant"] boolValue] && [m[@"remaining_calls"] isEqual:@0])
             service = @"文字服务额度已耗尽";
         _status.stringValue = online ? [NSString stringWithFormat:@"已连接 · %@ Host · %@\n打开角色、文字服务与会话，可稍后配置服务。", m[@"adapter"],service]
-                                     : @"Core 不可用。请核对 Host，或退出当前连接后重试。";
+                                     : @"Core 不可用。请核对 Host，或退出应用后重连。";
     } else if ([kind isEqual:@"stopped"]) {
         _running = NO;
         _chat.enabled = _disconnect.enabled = NO;
         _path.editable = _mode.enabled = _start.enabled = YES;
-        _status.stringValue = m[@"error"] ?: @"本次连接已退出，可修改目录或重新连接。";
+        _status.stringValue = m[@"error"] ?: @"本次连接已退出，请重新连接。";
         if ([m[@"quit"] boolValue]) [NSApp terminate:nil];
     }
 }
