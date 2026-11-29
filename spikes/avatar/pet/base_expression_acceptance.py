@@ -151,8 +151,11 @@ def run(options):
                     assert entered.wait(4)
                     loading = snapshot()
                     assert loading["expression"]["candidate"] == "E04" and loading["expression"]["selected"] == "E01"
-                    pet.runtime.actions.append("outfit/expression/E05")
-                    assert snapshot()["expression"]["candidate"] == "E05"
+                    burst = ["E08", "E07", "E03", "E05"] * 8
+                    batched = pet.window({"expression_sequence": burst}, "expression_sequence")["static_outfit"]
+                    assert batched["loads"] == 1 and batched["expression"]["candidate"] == "E05"
+                    assert batched["expression"]["live_decoded_images"] == 1
+                    record("32_choices_during_blocked_load", batched)
                     release.set()
                     pet.wait(lambda r: r["kind"] == "expression_display" and r["entry"]["id"] == "E05",
                              seq)

@@ -55,6 +55,23 @@ static NSImage *fullPortrait(NSData *data) {
     return image;
 }
 
+// Keep at most one read/decode operation. Its main-queue completion takes only the newest request.
+@interface ExpressionLoad : NSOperation
+@property(copy) NSDictionary *entry;
+@property(strong) NSImage *portrait;
+@end
+@implementation ExpressionLoad
+- (void)main {
+    if (self.cancelled) return;
+    NSString *path = [@"expression/" stringByAppendingString:self.entry[@"id"]];
+    NSURLRequest *request = [NSURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:path]
+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
+    NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:nil error:nil];
+    if (!self.cancelled && data && [digestOf(data) isEqual:self.entry[@"sha256"]])
+        self.portrait = fullPortrait(data);
+}
+@end
+
 @implementation PetOutfits {
     OutfitPortrait *_view;
     NSArray<NSView *> *_background;
@@ -64,7 +81,7 @@ static NSImage *fullPortrait(NSData *data) {
     NSDictionary *_expressionEntries, *_expressionScope;
     NSString *_expressionID, *_candidateID, *_rendererLease;
     NSImage *_expressionImage;
-    NSBlockOperation *_expressionLoad;
+    ExpressionLoad *_expressionLoad;
     NSUInteger _expressionGeneration, _assignments;
     BOOL _expressionsInstalled, _staticLoading;
     NSUInteger _revision;
@@ -107,13 +124,18 @@ static NSImage *fullPortrait(NSData *data) {
     }
     return self;
 }
-- (BOOL)displaying { return !_view.hidden; }
+- (BOOL)displaying { return _view && !_view.hidden; }
+#ifdef PET_INSTRUMENTATION
+- (NSUInteger)liveExpressionImageCount {
+    @autoreleasepool { return _expressionImages.allObjects.count; }
+}
+#endif
 - (NSDictionary *)metrics {
     return @{@"client_build":[NSBundle.mainBundle objectForInfoDictionaryKey:@"AetheriaSourceCommit"] ?: @"",
              @"expression":@{@"selected":_expressionID ?: @"", @"candidate":_candidateID ?: @"",
                              @"generation":@(_expressionGeneration), @"temporary_image":@(_expressionImage != nil),
 #ifdef PET_INSTRUMENTATION
-                             @"live_decoded_images":@(_expressionImages.allObjects.count),
+                             @"live_decoded_images":@([self liveExpressionImageCount]),
 #endif
                              @"scope":_expressionScope ?: @{}, @"loading":@(_expressionLoad != nil),
                              @"assignments":@(_assignments), @"installed":@(_expressionsInstalled)},
@@ -296,7 +318,6 @@ static NSImage *fullPortrait(NSData *data) {
 - (void)discardExpressionCandidate {
     ++_expressionGeneration;
     [_expressionLoad cancel];
-    _expressionLoad = nil;
     _candidateID = nil;
     _view.didDraw = nil;
     [_deadline invalidate];
@@ -321,7 +342,6 @@ static NSImage *fullPortrait(NSData *data) {
 }
 - (void)presentExpression:(NSImage *)image entry:(NSDictionary *)entry generation:(NSUInteger)generation {
     if (generation != _expressionGeneration) return;
-    _expressionLoad = nil;
     if (!image || ![self validExpressionScope:_expressionScope]) { [self expressionFailed]; return; }
     __weak PetOutfits *weak = self;
 #ifdef PET_INSTRUMENTATION
@@ -358,6 +378,28 @@ static NSImage *fullPortrait(NSData *data) {
     _view.needsDisplay = YES;
     [_view displayIfNeeded];
 }
+- (void)loadLatestExpression {
+    if (_expressionLoad || !_candidateID || [_candidateID isEqual:@"E02"]) return;
+    ExpressionLoad *load = [ExpressionLoad new];
+    load.entry = _expressionEntries[_candidateID];
+    NSUInteger generation = _expressionGeneration;
+    __weak PetOutfits *weak = self;
+    __weak ExpressionLoad *weakLoad = load;
+    load.completionBlock = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PetOutfits *s = weak;
+            ExpressionLoad *finished = weakLoad;
+            if (!s || !finished || s->_expressionLoad != finished) return;
+            s->_expressionLoad = nil;
+            if (generation == s->_expressionGeneration)
+                [s presentExpression:finished.portrait entry:finished.entry generation:generation];
+            else
+                [s loadLatestExpression];
+        });
+    };
+    _expressionLoad = load;
+    [_loader addOperation:load];
+}
 - (void)selectExpression:(NSString *)code {
     NSDictionary *entry = _expressionEntries[code], *scope = [self baseScope];
     BOOL neutral = [code isEqual:@"E02"];
@@ -366,27 +408,8 @@ static NSImage *fullPortrait(NSData *data) {
     [self discardExpressionCandidate];
     _expressionScope = scope;
     _candidateID = code;
-    NSUInteger generation = _expressionGeneration;
-    if (neutral) {
-        [self presentExpression:_saved entry:entry generation:generation];
-        return;
-    }
-    __weak PetOutfits *weak = self;
-    NSBlockOperation *load = [NSBlockOperation new];
-    __weak NSBlockOperation *weakLoad = load;
-    [load addExecutionBlock:^{
-        if (weakLoad.cancelled) return;
-        NSURLRequest *request = [NSURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:
-            [@"expression/" stringByAppendingString:code]] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
-        NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:nil error:nil];
-        if (weakLoad.cancelled) return;
-        NSImage *image = data && [digestOf(data) isEqual:entry[@"sha256"]] ? fullPortrait(data) : nil;
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [weak presentExpression:image entry:entry generation:generation];
-        });
-    }];
-    _expressionLoad = load;
-    [_loader addOperation:load];
+    if (neutral) [self presentExpression:_saved entry:entry generation:_expressionGeneration];
+    else [self loadLatestExpression];
 }
 - (void)setAllowsMotion:(BOOL)allowed {
     _allowsMotion = allowed;
@@ -672,10 +695,15 @@ static NSImage *fullPortrait(NSData *data) {
     }
 }
 - (void)finish {
-    [self cancel];
-    _saved = nil;
-    [self show:nil];
-    [_loader waitUntilAllOperationsAreFinished];
-    [_view removeFromSuperview];
+    @autoreleasepool {
+        [self cancel];
+        _saved = nil;
+        [self show:nil];
+        [_loader waitUntilAllOperationsAreFinished];
+        _expressionLoad = nil;
+        [_view removeFromSuperview];
+        _view = nil;
+        [CATransaction flush];
+    }
 }
 @end

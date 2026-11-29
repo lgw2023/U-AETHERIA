@@ -937,6 +937,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     self->_testReduced = command[@"test_reduced"];
                     [self systemPreferences:nil];
                     [self reportWindow:@"fixture_preferences"];
+                } else if ([command[@"expression_sequence"] isKindOfClass:NSArray.class]) {
+                    for (NSString *code in command[@"expression_sequence"])
+                        [self->_outfits action:[@"outfit/expression/" stringByAppendingString:code]];
+                    [self reportWindow:@"expression_sequence"];
                 } else if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
                     self->_outfits.testExpressionDraw = command[@"expression_draw"];
                     self->_outfits.testStopRoute = command[@"stop_route"];
