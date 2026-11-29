@@ -389,6 +389,13 @@ def exercise(binary, sample, manifest, output, summary):
             (bad_sample.parent / manifest["assets"][routes[0]]["path"]).unlink()
             summary["source_commit_rejection"] = mismatch["error"]
         key = session.start_at(1)
+        if joined:
+            for op in ("pause", "resume"):
+                ack = session.request(op, ok=False)
+                require("not supported" in ack["error"] and ack["state"]["player"]["playing"] and
+                        ack["state"]["player_generation"] == key[0],
+                        "unsupported request interrupted the active work sequence")
+            summary["unsupported_during_play"] = ["pause", "resume"]
         capture_rejected = session.request("snapshot", ok=False, label="playing-must-not-capture")
         require(capture_rejected["state"]["player"]["playing"] is True and
                 not list(directory.glob("playing-must-not-capture*")),
@@ -456,6 +463,14 @@ def exercise(binary, sample, manifest, output, summary):
             summary["cleanup_sessions"].append(receipt)
         finally:
             ending_session.close()
+
+    if joined:
+        for receipt, folder in zip(summary["cleanup_sessions"], (directory, output / "eof", output / "window-close")):
+            last = json.loads((folder / "session.ndjson").read_text().splitlines()[-1])
+            require(last.get("kind") == "shutdown" and last.get("observers_removed") is True and
+                    last.get("asset_routes") == last.get("cached_images") == 0,
+                    "shutdown retained native observers or image sources")
+            receipt.update(observers_removed=True, remaining_routes=0, remaining_cached_images=0)
 
     if fixture is not None:
         reduced_directory = output / "system-reduced-fixture"

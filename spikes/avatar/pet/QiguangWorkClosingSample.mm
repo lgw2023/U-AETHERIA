@@ -219,6 +219,8 @@ static void verifyProvenance(NSDictionary *provenance, BOOL original, NSDictiona
     require([provenance isKindOfClass:NSDictionary.class], @"Missing sample provenance");
     NSMutableDictionary *bound = [provenance mutableCopy];
     [bound removeObjectForKey:@"input_verification"];
+    require([bound[@"timing_source"][@"sha256"] isEqual:@QIGUANG_WORK_TIMING_SHA256],
+            @"Sample timing source differs from the compiled source digest");
     require(sameJSON(bound, profile()[@"provenance"]), @"Sample provenance differs from the build inputs");
     NSUInteger count = approved.count;
     NSMutableDictionary *byID = [NSMutableDictionary new];
