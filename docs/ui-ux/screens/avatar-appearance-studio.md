@@ -67,16 +67,19 @@ Figma/原型须附资源版本、实际尺寸对照和 [ART-QA](../../art-direct
 
 原型将“正在预览”与“当前使用（演示）”分开。演示首帧后仍显示等待确认，只有匹配当前请求的演示确认才能更新当前使用；失败、取消与迟到回执保留旧确认。状态面板可重现缺图、不支持和许可受限。它不连接Core或写Active Binding，也不修改本页Proposed状态。角色创建和档案编辑已随 AVA-A10 / PR #102 合入主线。窄屏原型检查不计iPhone实机验收。
 
-### 8.1 工作装合书 R02
+### 8.1 工作装样本
 
-[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 在同一独立原型中加入工作装卡片与四姿势选择，读取 #128 / PR #129 已验收的工作装样本。页面保留基础装、工作装两个已导入 profile；卡片选择只改变预览，尚未导入的卡片提供对应导入说明。原件网页专项与最终门禁按[本轮记录](../../quality/appearance-studio-work-closing-r02-2026-11-28.md)登记，制作与复现见[R02 brief](../../art-direction/appearance-studio-work-closing-production-brief.md)和[本机任务](../../art-direction/prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。
+[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 在同一独立原型中加入工作装卡片与四姿势选择，读取 #128 / PR #129 已验收的工作装样本。R03 在工作装下按动作分别保留两种样本和导入状态。选择样本只改变预览，尚未导入的卡片提供对应导入说明。原件网页专项与最终门禁按[本轮记录](../../quality/appearance-studio-work-closing-r02-2026-11-28.md)登记，制作与复现见[R02 brief](../../art-direction/appearance-studio-work-closing-production-brief.md)和[本机任务](../../art-direction/prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。
 
 | 已导入资源 | 原型可预览能力 | 演示应用首帧 |
 |---|---|---|
 | C03 已登记单图 | 全身 E02 | 全身 E02 |
 | C03 完整样本 | 全身/半身八表情，R02 完整轮 | 全身 E02 |
 | 工作装合书样本 | 全身 WP01、WP04、WP05、WP03，1200 ms 单次合书 | WP01 |
+| 工作装合书至空手样本 | 十四个全身姿势，2820 ms 单次完整动作 | W01 |
 
-工作装普通入选与 Stop 为 WP01，完成及活动减少动态为 WP03；有效减少动态已开时，导入或卡片入选预览以 WP03 静态进入。四图仍可静态手选，隐藏取消并保留当时图，恢复不续播。工作装不显示可用的半身、八表情或完整取放书能力。
+四姿势合书样本普通入选与 Stop 为 WP01，完成及活动减少动态为 WP03；有效减少动态已开时，导入或卡片入选预览以 WP03 静态进入。四图仍可静态手选，隐藏取消并保留当时图，恢复不续播。工作装不显示可用的半身、八表情或完整取放书能力。
 
 Apply 的演示首帧固定如表，与当前手选姿势和减少动态入选图分开。请求绑定本次衣装、来源、首帧与代次；首帧到达后仍等待确认。切卡或新导入取消旧待确认请求，失败和迟到回执保留旧确认；同 profile 替换只在新包验证、解码完整后提交，仍被旧确认引用的图源继续保留。清空、真实重载和关页释放本页导入与播放资源。两套衣装的这些状态均属于独立原型演示，本页第 1–7 节的生产 Proposed UI contract 保持原状态。
+
+十四姿势样本导入后以空手 W01 进入预览。播放从 WP01 开始，WP03 闭书保持到 1200 ms 后直接进入 WP06。W01 在末段保持 360 ms，随后完成。停止与活动减少动态均回到 W01。静态手选、隐藏冻结及来源替换沿用工作室规则。导出保留两份来源索引的路径和摘要。[R03 brief](../../art-direction/appearance-studio-work-close-putdown-brief.md) · [原件验收](../../quality/appearance-studio-work-close-putdown-r03.md)

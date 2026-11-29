@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export public C03 and work-closing identities/timing; no art is copied."""
+"""Export public C03 and work sample identities/timing; no art is copied."""
 
 import argparse
 import json
@@ -9,14 +9,14 @@ import sys
 AVATAR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(AVATAR))
 
-from pet import qiguang_sample, qiguang_work_sample  # noqa: E402
+from pet import qiguang_joined_work_sample, qiguang_sample, qiguang_work_sample  # noqa: E402
 
 
 OUTPUT = Path(__file__).with_name("studio-reference.js")
 
 
-def work_closing_reference():
-    index, sequence, routes, provenance = qiguang_work_sample._recipe()
+def work_reference(module, profile_id):
+    index, sequence, routes, provenance = module._recipe()
     records = {item["id"]: item for item in index["assets"]}
     width, height = qiguang_work_sample.ORIGINAL_SIZE
     assets = {}
@@ -25,16 +25,16 @@ def work_closing_reference():
         assets[route] = {"path": f"images/{record['sha256']}.png", "sha256": record["sha256"],
                          "bytes": record["bytes"], "width": width, "height": height}
     return {
-        "profileId": "work-closing",
-        "sampleSchema": qiguang_work_sample.SCHEMA,
-        "entry": qiguang_work_sample.CONTROL_POLICY["entry"],
-        "neutral": qiguang_work_sample.CONTROL_POLICY["entry"],
-        "poses": {pose: "work/" + pose for pose in qiguang_work_sample.POSES},
+        "profileId": profile_id,
+        "sampleSchema": module.SCHEMA,
+        "entry": module.CONTROL_POLICY["entry"],
+        "neutral": module.CONTROL_POLICY["entry"],
+        "poses": {pose: "work/" + pose for pose in module.POSES},
         "assets": assets,
         "sourceFilesBySha256": {records[identifier]["sha256"]: [records[identifier]["filename"]]
                                for identifier in routes.values()},
         "sequence": sequence,
-        "controlPolicy": qiguang_work_sample.CONTROL_POLICY,
+        "controlPolicy": module.CONTROL_POLICY,
         "syntheticDimensions": {"work": qiguang_work_sample.SYNTHETIC_SIZE},
         "provenance": provenance,
     }
@@ -69,7 +69,8 @@ def reference():
         "cycle": cycle,
         "syntheticDimensions": qiguang_sample.SYNTHETIC_SIZE,
         "provenance": provenance,
-        "workClosing": work_closing_reference(),
+        "workClosing": work_reference(qiguang_work_sample, "work-closing"),
+        "workClosePutdown": work_reference(qiguang_joined_work_sample, "work-close-putdown"),
     }
 
 
@@ -106,14 +107,18 @@ def main():
     else:
         OUTPUT.write_text(expected, encoding="utf-8")
     data = reference()
+    def work_counts(recipe):
+        return {"routes": len(recipe["assets"]),
+                "unique_png": len({item["sha256"] for item in recipe["assets"].values()}),
+                "segments": len(recipe["sequence"]["segments"]),
+                "configured_ms": recipe["sequence"]["total_ms"]}
+
     print(json.dumps({"status": "passed", "mode": "check" if args.check else "export",
                       "routes": len(data["assets"]),
                       "unique_png": len({item["sha256"] for item in data["assets"].values()}),
                       "segments": len(data["cycle"]["segments"]), "configured_ms": data["cycle"]["total_ms"],
-                      "work_closing": {"routes": len(data["workClosing"]["assets"]),
-                                       "unique_png": len({item["sha256"] for item in data["workClosing"]["assets"].values()}),
-                                       "segments": len(data["workClosing"]["sequence"]["segments"]),
-                                       "configured_ms": data["workClosing"]["sequence"]["total_ms"]},
+                      "work_closing": work_counts(data["workClosing"]),
+                      "work_close_putdown": work_counts(data["workClosePutdown"]),
                       "original_files_read": 0}))
     return 0
 

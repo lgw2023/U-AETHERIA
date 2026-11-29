@@ -13,6 +13,9 @@
   const MAX_BUNDLE_BYTES = 128 * 1024 * 1024;
   const BLOCKED = new Set(["unsupported", "missing", "restricted"]);
 
+  const workRecipes = new Map([reference?.workClosing, reference?.workClosePutdown]
+    .filter(Boolean).map(recipe => [recipe.sampleSchema, recipe]));
+
   class StudioError extends Error {
     constructor(code, message) { super(message); this.name = "StudioError"; this.code = code; }
   }
@@ -38,7 +41,7 @@
     // JSON.parse keeps only the last duplicate field. The W06 input contract
     // rejects duplicates, so check each object before trusting that result.
     const stack = [];
-    const work = object(value) && value.schema === reference?.workClosing?.sampleSchema;
+    const work = object(value) && workRecipes.has(value.schema);
     for (const token of text.match(/"(?:\\.|[^"\\])*"|[{}\[\]:,]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) || []) {
       if (work && /^-?\d/.test(token)) requireValue(/^-?(?:0|[1-9]\d*)$/.test(token),
         "manifest-json", "工作装样本的计数与持时必须是 JSON 整数。");
@@ -59,11 +62,11 @@
 
   function verifyOriginalIntake(intake, recipe = reference, work = false) {
     const routes = recipe.provenance.semantic_routes;
-    const count = work ? 4 : 43, unique = work ? 4 : 42;
+    const count = Object.keys(routes).length, unique = work ? count : 42;
     const expectedById = Object.fromEntries(Object.entries(routes).map(([route, id]) => [id, recipe.assets[route]]));
     if (work) requireValue(exactKeys(intake, ["status", "selected_groups", "semantic_assets", "required_semantic_assets",
       "unique_sha256", "roots_supplied", "files_checked", "files_read", "counts", "required_missing", "results"])
-      && equal(intake.selected_groups, ["work-closing"]), "intake", "工作装样本需要完整的四原件核验回执。");
+      && equal(intake.selected_groups, [recipe.profileId]), "intake", "工作装样本需要完整的原件核验回执。");
     requireValue(object(intake) && intake.status === "verified" && intake.required_missing === 0
       && intake.semantic_assets === count && intake.required_semantic_assets === count && intake.unique_sha256 === unique
       && equal(intake.counts, { verified: count, missing: 0, mismatch: 0, conflict: 0 })
@@ -174,7 +177,7 @@
   }
 
   function candidate(kind, inputKind, identity, assets, filesByRoute, manifest, recipe = reference) {
-    const work = recipe === reference.workClosing, profileId = work ? "work-closing" : "c03";
+    const work = recipe !== reference, profileId = recipe.profileId || "c03";
     const expressions = work ? { full: {}, half: {} }
       : kind === "single" ? { full: { E02: "full/E02" }, half: {} } : reference.expressions;
     const cycle = kind === "single" ? null : work ? recipe.sequence : recipe.cycle;
@@ -184,21 +187,23 @@
       entry, stop: entry, complete: entry, reduced: entry, hidden: "cancel-and-reset", pause_resume: false
     };
     return {
-      id: `${work ? "work-closing:" : ""}${kind}:${identity}`, kind, inputKind, profileId,
-      label: work ? inputKind === "synthetic" ? "栖光工作装合成夹具" : "栖光 · 书桌工作合书样片"
+      id: `${work ? profileId + ":" : ""}${kind}:${identity}`, kind, inputKind, profileId,
+      label: work ? inputKind === "synthetic" ? "栖光工作装合成夹具" : profileId === "work-close-putdown" ? "栖光 · 工作装合书至空手" : "栖光 · 书桌工作合书样片"
         : inputKind === "synthetic" ? "栖光结构合成夹具" : "栖光 C03 基础装",
       neutral: entry, entry, expressions, poses, cycle,
-      playback: { reviewSet: work ? "work-closing" : "cycle-r02",
-        scriptId: work ? "work-close" : "cycle-r02-full", routePrefix: work ? "work" : "cycle", controlPolicy },
+      playback: { reviewSet: work ? profileId : "cycle-r02",
+        scriptId: work ? recipe.sequence.id : "cycle-r02-full", routePrefix: work ? "work" : "cycle", controlPolicy },
       assets, filesByRoute,
       metadata: {
         profileId,
+        sampleSchema: manifest?.schema || null,
         semanticRoutes: Object.keys(assets).length,
         uniquePng: new Set(Object.values(assets).map(item => item.sha256)).size,
         sourceCommit: manifest ? manifest.source_commit : null,
         inputKind, manifestSha256: kind === "bundle" ? identity : null,
         neutralSha256: assets[entry].sha256,
-        sourceIndexSha256: recipe.provenance.review_index.sha256,
+        ...(recipe.provenance.source_indexes ? { source_indexes: recipe.provenance.source_indexes }
+          : { sourceIndexSha256: recipe.provenance.review_index.sha256 }),
         sourceTimingSha256: kind === "bundle" ? recipe.provenance.timing_source.sha256 : null,
         originalArtReviewedByThisTool: false,
         capabilities: { fullExpressions: Object.keys(expressions.full).length,
@@ -224,8 +229,8 @@
   async function verifyBundle(selection, options = {}) {
     requireValue(reference, "reference-missing", "缺少已验收素材登记表。");
     const files = Array.from(selection || []);
-    requireValue(files.length === 43 || files.length === 5, "bundle-count",
-      "请选择基础装的清单与 42 份 PNG，或工作装的清单与 4 份 PNG。");
+    requireValue([5, 15, 43].includes(files.length), "bundle-count",
+      "请选择基础装的清单与 42 份 PNG，或工作装的清单与 4 或 14 份 PNG。");
     requireValue(files.every(file => file && integer(file.size, MAX_PNG_BYTES))
       && files.reduce((sum, file) => sum + file.size, 0) <= MAX_BUNDLE_BYTES,
     "bundle-size", "样本文件超过读取限制。");
@@ -245,12 +250,12 @@
       requireValue(!byPath.has(relative), "duplicate-path", "同一样本路径被重复选择。");
       byPath.set(relative, files[index]);
     });
-    const manifestData = await bytes(byPath.get("sample.json"), files.length === 5 ? 1024 * 1024 : MAX_MANIFEST_BYTES);
+    const manifestData = await bytes(byPath.get("sample.json"), files.length !== 43 ? 1024 * 1024 : MAX_MANIFEST_BYTES);
     const manifest = manifestJson(manifestData);
-    const work = object(manifest) && manifest.schema === reference.workClosing?.sampleSchema;
+    const recipe = workRecipes.get(manifest?.schema) || reference;
+    const work = recipe !== reference;
     requireValue(object(manifest) && (manifest.schema === reference.sampleSchema || work), "manifest-schema", "不支持此样本格式。");
-    const recipe = work ? reference.workClosing : reference;
-    requireValue(files.length === (work ? 5 : 43), "bundle-count", "所选文件数量与该样本格式不符。");
+    requireValue(files.length === (work ? Object.keys(recipe.assets).length + 1 : 43), "bundle-count", "所选文件数量与该样本格式不符。");
     if (work) requireValue(exactKeys(manifest, ["schema", "input_kind", "source_commit", "assets", "sequence", "control_policy", "provenance"]),
       "manifest-schema", "工作装样本必须保留七个登记字段。");
     requireValue(["original", "synthetic"].includes(manifest.input_kind), "input-kind", "样本必须声明原件或合成输入。");
@@ -259,7 +264,7 @@
     requireValue(typeof manifest.source_commit === "string" && /^[0-9a-f]{40}$/.test(manifest.source_commit),
       "source-commit", "样本缺少有效的来源提交。");
     if (work) {
-      requireValue(equal(manifest.sequence, recipe.sequence), "timing", "工作装时序与已验收的四姿势合书不同。");
+      requireValue(equal(manifest.sequence, recipe.sequence), "timing", "工作装时序与已验收样本不同。");
       requireValue(equal(manifest.control_policy, recipe.controlPolicy), "mapping", "工作装入口、停止与静态替代规则不同。");
     } else {
       requireValue(manifest.neutral === reference.neutral && equal(manifest.expressions, reference.expressions),
@@ -296,7 +301,7 @@
         "alias-conflict", "共享原件的路由记录发生冲突。");
       physical.set(item.path, item);
     }
-    if (work) requireValue(physical.size === 4, "file-inventory", "工作装四姿势必须对应四份独立 PNG。");
+    if (work) requireValue(physical.size === routes.length, "file-inventory", "工作装每个姿势须对应独立 PNG。");
     else requireValue(physical.size === 42 && equal(assets["full/E02"], assets["cycle/P00"]),
       "neutral-alias", "样本应包含 42 份唯一 PNG，E02/P00 必须同源。");
     requireValue(equal([...physical.keys()].sort(), [...byPath.keys()].filter(path => path !== "sample.json").sort()),
@@ -326,7 +331,7 @@
   }
   function matches(state, event) {
     return state.pending && event.generation === state.pending.generation
-      && event.previewId === state.pending.previewId
+      && event.profileId === state.pending.profileId && event.previewId === state.pending.previewId
       && event.route === state.pending.route;
   }
   function error(event, scope) {
@@ -364,7 +369,7 @@
         if (!canApply(state)) return state;
         const generation = state.applicationGeneration + 1;
         return { ...state, phase: "applying", applicationGeneration: generation, error: null,
-          pending: { generation, previewId: state.preview.id, route: state.preview.entry || state.preview.neutral,
+          pending: { generation, profileId: state.preview.profileId, previewId: state.preview.id, route: state.preview.entry || state.preview.neutral,
             firstFrame: false, preview: state.preview } };
       }
       case "first-frame":
