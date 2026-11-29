@@ -107,7 +107,9 @@ WP08 闭书最后离手初段静态已验收；[PR #141](https://github.com/lgw2
 
 WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。[静态组记录](docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。
 
-当前 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 接续独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，原件实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；四条件八轮原件实播及 50 案通过，最终提交与工程回执见 [PR #145](https://github.com/lgw2023/U-AETHERIA/pull/145)。[放书时序 brief](docs/art-direction/qiguang-work-book-putdown-timing-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](docs/quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
+已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，原件实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；四条件八轮原件实播及 50 案通过，最终提交与工程回执见 [PR #145](https://github.com/lgw2023/U-AETHERIA/pull/145)。[放书时序 brief](docs/art-direction/qiguang-work-book-putdown-timing-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](docs/quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
+
+[#146 工作装合书至空手完整串接 R01](docs/art-direction/qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](docs/quality/qiguang-work-close-putdown-r01-2026-11-29.md)。
 
 四姿势 1200 ms 合书、原生样本、两衣装工作室与 15 张静态继续保留。当前网页放书使用既有原件；原生放书、生产 Binding 和平台专项各自交付。A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 已保留，A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。
 

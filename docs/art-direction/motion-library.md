@@ -119,6 +119,8 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 
 基础装[接触](qiguang-book-contact-production-brief.md)、[下沿](qiguang-book-boundary-production-brief.md)和 [R02 收手补帧](qiguang-book-cycle-r02-production-brief.md)提供分镜依据。WP09–WP14 已验书位和局部画工差异归静态组记录，不由源像素位移推导持时。
 
-当前 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 接续独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。实播保留的持时依次为 240/180/180/180/120/120/120/120/120/120/360 ms。隐藏取消并保持当前姿势；恢复可见或关闭减少动态不会自动续播。换组按各组静态回退处理，完整合书→放书串接另立明确脚本。
+已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。实播保留的持时依次为 240/180/180/180/120/120/120/120/120/120/360 ms。隐藏取消并保持当前姿势；恢复可见或关闭减少动态不会自动续播。换组按各组静态回退处理，完整串接使用下述独立脚本。
 
 固定完整 1086×1448 源画布与角色站位，书体越过源下沿时才减少可见部分，靴底不作为消失线；不以缩小、淡出或整图位移替代原画分镜。四帧 work-closing 的 240/240/180/540 ms 节拍、减少动态终态、Stop 规则、W06 schema、原生与 W07 工作室继续保留；生产衣装 Binding 另行交接。
+
+[#146 工作装合书至空手完整串接 R01](qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](../quality/qiguang-work-close-putdown-r01-2026-11-29.md)。

@@ -563,3 +563,22 @@ test("joined work timeline uses each original once and consumes both endpoint ho
   assert.deepEqual([complete.pose, complete.phaseIndex, complete.status], ["W01", 14, "completed"]);
   assert.equal(step(complete, { type: "play" }).pose, "WP01");
 });
+
+test("joined work controls invalidate ticks from the interrupted run on either side of WP03", () => {
+  for (const elapsed of [500, 660, 1200, 2460]) {
+    const running = tick(play("work-close-putdown"), elapsed);
+    for (const [event, pose] of [
+      [{ type: "stop" }, "W01"],
+      [{ type: "pose", pose: "WP13" }, "WP13"],
+      [{ type: "review-set", reviewSet: "work-closing" }, "WP01"],
+      [{ type: "review-set", reviewSet: "work-putdown" }, "W01"],
+      [{ type: "reduce", source: "user", value: true }, "W01"],
+      [{ type: "hidden", value: true }, running.pose]
+    ]) {
+      const cancelled = step(running, event);
+      assert.equal(cancelled.pose, pose);
+      assert.equal(tick(cancelled, 2820, running.run), cancelled);
+      assert.equal(step(cancelled, { type: "resume" }), cancelled);
+    }
+  }
+});
