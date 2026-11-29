@@ -9,11 +9,14 @@
 - (void)action:(NSString *)name;
 - (void)setAllowsMotion:(BOOL)allowed;
 - (void)stopMotion;
+- (NSDictionary *)expressionWatch;
+- (void)checkedWatch:(NSDictionary *)watch reply:(NSDictionary *)reply;
 - (void)cancel;
 - (void)finish;
 - (NSDictionary *)metrics;
 #ifdef PET_INSTRUMENTATION
 @property(copy) NSString *testStopRoute;
+@property(copy) NSString *testExpressionDraw;
 @property(copy) NSNumber *testStopIndex;
 #endif
 @property(readonly) BOOL displaying;

@@ -1,0 +1,142 @@
+{
+  "issue": 158,
+  "baseline": "ee0b97133e41c869b62d95954b67e8b8ba83701f",
+  "spec": {
+    "format": "qiguang-pet-expressions/1",
+    "package_id": "qiguang-base-full-expressions",
+    "version": "1",
+    "dependency": {
+      "outfit_id": "base",
+      "package_id": "qiguang-base",
+      "package_version": "1",
+      "digest": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "entry_route": "full/E02",
+      "mapping_version": "static-1"
+    },
+    "width": 1086,
+    "height": 1448,
+    "pixel_format": "RGBA8",
+    "review_index_sha256": "cc8e0500d1b19dd2b06ee4e360ee38ce46bc5f58ecc7f6ebb80eb59780428abf",
+    "entries": [
+      {
+        "id": "E01",
+        "route": "full/E01",
+        "name": "自然微笑",
+        "source_id": "expression.E01",
+        "filename": "qiguang-c03-r01-e01-raw.png",
+        "bytes": 1094343,
+        "sha256": "0642d700cfec4f20051bf3ef2044a9b25014dca7fa069e947c8e8ac8fc628e3a"
+      },
+      {
+        "id": "E02",
+        "route": "full/E02",
+        "name": "平静",
+        "source_id": "expression.E02",
+        "filename": "qiguang-c03-r01-e02-raw.png",
+        "bytes": 1081243,
+        "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63"
+      },
+      {
+        "id": "E03",
+        "route": "full/E03",
+        "name": "惊讶",
+        "source_id": "expression.E03",
+        "filename": "qiguang-c03-r01-e03-raw.png",
+        "bytes": 1103557,
+        "sha256": "be0a55a5ea251fdadcd49e454c690d5a6232a2818e1d328b7d9c1947dbd23633"
+      },
+      {
+        "id": "E04",
+        "route": "full/E04",
+        "name": "害羞",
+        "source_id": "expression.E04",
+        "filename": "qiguang-c03-r01-e04-raw.png",
+        "bytes": 1098402,
+        "sha256": "b3a3b7934bfcdc9208ccb51209327af0009afb8263efebec4556618a62c7c0a9"
+      },
+      {
+        "id": "E05",
+        "route": "full/E05",
+        "name": "鼓腮",
+        "source_id": "expression.E05",
+        "filename": "qiguang-c03-r01-e05-raw.png",
+        "bytes": 1099609,
+        "sha256": "847e7cdfc97822b753c3c2e84c41c797574576995a09b801a32ff628b7e360ca"
+      },
+      {
+        "id": "E06",
+        "route": "full/E06",
+        "name": "闭眼轻笑",
+        "source_id": "expression.E06",
+        "filename": "qiguang-c03-r01-e06-raw.png",
+        "bytes": 1081388,
+        "sha256": "71b3416bed735c042917bdab9bb709f00975031634fa40bd1a0fc79a52590972"
+      },
+      {
+        "id": "E07",
+        "route": "full/E07",
+        "name": "认真",
+        "source_id": "expression.E07",
+        "filename": "qiguang-c03-r01-e07-raw.png",
+        "bytes": 1110042,
+        "sha256": "a95f205ef8415ee9625cd0896d4b0f0d0a3af654ab6e479ff502b7c1eacc2c34"
+      },
+      {
+        "id": "E08",
+        "route": "full/E08",
+        "name": "委屈",
+        "source_id": "expression.E08",
+        "filename": "qiguang-c03-r01-e08-raw.png",
+        "bytes": 1105844,
+        "sha256": "03891e5e4a7e9feb6ddac4384943432d9fd000ea9314a07fe62181e2e4b2ae7e"
+      }
+    ]
+  },
+  "content_digest": "7bdffd56b083bb098cc860837b97a8006d5b61bc3cbf98d74ce1d0b5671f0001",
+  "package_bytes": 8776684,
+  "max_bytes": 9437184,
+  "package_sha256": "4ff3cfc2de849f75e998a11bfccbf3819e8b60a106de484a0b5cb40286638647",
+  "window": {
+    "width_pt": 186,
+    "height_pt": 248,
+    "scale": 1,
+    "baseline_captures": 1,
+    "independent_selection_captures": 13,
+    "paired_selections": 13,
+    "neutral_comparisons": 4
+  },
+  "new_art": 0,
+  "real_provider_requests": 0,
+  "new_1800s_runs": 0,
+  "evidence_index": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-base-expressions-r01/acceptance-index.json",
+  "local_acceptance": {
+    "ordinary_menu": [
+      "自然微笑",
+      "闭眼轻笑",
+      "恢复平静",
+      "认真"
+    ],
+    "hold_seconds": 5,
+    "changes_during_blocked_read": 32,
+    "concurrent_expression_reads_observed": 1,
+    "stabilized_temporary_images": 1,
+    "cleanup_temporary_images": 0,
+    "binding_comparison": "complete pet_outfits rows",
+    "motion_frame_counts": {
+      "base": 32,
+      "work": 14
+    },
+    "neutral_return": {
+      "base": "full/E02",
+      "work": "work/W01"
+    },
+    "actual_system_reduce_motion": false,
+    "effective_system_reduce_motion_fixture": true,
+    "review": {
+      "originals_viewed": 8,
+      "window_expressions_viewed": 8,
+      "independent_human_signoff": false
+    },
+    "final_commit_and_gate": "PR #159 and acceptance-index.json"
+  }
+}

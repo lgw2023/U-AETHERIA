@@ -3,6 +3,7 @@ import asyncio
 from pathlib import Path
 from threading import Lock
 
+from base_expressions import DIGEST, ExpressionPackage
 from work_motion import MOTIONS, MotionPackage
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import Rejected
@@ -14,6 +15,7 @@ class OutfitLink:
     def __init__(self, state, character, packages):
         self.state, self.character, self.packages = state, character, packages
         self.motions = {k: MotionPackage(packages, m) for k, m in MOTIONS.items()}
+        self.expressions = ExpressionPackage(packages)
         self.lock = Lock()
         self.lease = None
         self.closed = False
@@ -51,12 +53,26 @@ class OutfitLink:
                     if not self.lease or self.lease["core_epoch"] != state["core_epoch"]:
                         state = self.ipc("outfit_open", scope)
                         self.lease = {k: state[k] for k in LEASE}
-                    return {"active": state["active"]}
+                    return {"active": state["active"], "renderer_lease": self.lease["lease"]}
                 if method == "outfit_install":
                     self.packages.install(body["outfit_id"], Path(body["sample"]))
                     return {"installed": True}
+                if method == "outfit_observe":
+                    return self.ipc("outfit_state", scope)
                 if not self.lease:
                     return {"error": "retired_window"}
+                if method in ("expression_check", "expression_install"):
+                    checked = self.ipc("outfit_inspect", self.lease)
+                    active = checked["active"]
+                    bound = (active and active == body.get("active") and body.get("digest") == DIGEST
+                             and body.get("renderer_lease") == self.lease["lease"]
+                             and all(active["ticket"].get(k) == v for k, v in package("base").items()))
+                    if not bound or checked["pending"]:
+                        return {"valid": False, "active": active, "bound": bool(bound)}
+                    if method == "expression_install":
+                        self.expressions.install(Path(body["sample"]))
+                        return {"installed": True}
+                    return {"valid": True, "bound": True}
                 if method in ("motion_check", "motion_install"):
                     pack = self.motions.get(body.get("outfit_id"))
                     checked = self.ipc("outfit_inspect", self.lease)
@@ -85,6 +101,7 @@ class OutfitLink:
                     return {"error": "stale_binding"}
                 return self.ipc(method, ticket)
             except (OSError, EOFError, TimeoutError, ValueError, ProtocolError, Rejected) as exc:
-                if method == "motion_check" and isinstance(exc, RequestRejected) and str(exc) == "stale_binding":
+                if (method in ("motion_check", "expression_check", "expression_install")
+                        and isinstance(exc, RequestRejected) and str(exc) == "stale_binding"):
                     self.lease = None
                 return {"error": str(exc) or "unavailable"}

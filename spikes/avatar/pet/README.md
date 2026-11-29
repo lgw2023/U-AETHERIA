@@ -466,3 +466,25 @@ python3.12 -B spikes/avatar/pet_window.py --state "$PET_UI" --core-state "$CORE_
 右键桌宠或点菜单栏鱼形图标，打开「栖光外观」，先选「应用 基础装 E02」。待菜单显示「当前使用 · 基础装 E02」，选「安装或修复「取书、阅读、放书」」，打开已验 C03 全样本的 `sample.json`。也可在上述启动命令加 `--install-base-motion "$C03/sample.json"`。选择播放即可从 P00 开始一轮 8360 ms 的完整动作。再次点播放会从头开始。选择停止会立即回到 E02。退出、恢复窗口或重新允许动态后，角色保持静态。
 
 同一资料目录可同时保留两套静态衣装和两个动作包。应用 W01 后，其「合书至空手」仍使用已安装的工作装包。原件专项复用前述单窗口录像助手，输入为带 #155 工作装动作包的隔离 W01 资料。运行 `python3 -B spikes/avatar/pet/base_motion_acceptance.py --seed "$W01_SEED" --sample "$C03/sample.json" --recorder "$RECORDER" --output "$NEW_OUTPUT"`。[本机阶段记录](../../../docs/quality/qiguang-pet-base-motion-r01.md)
+
+### 已绑定基础装的全身八表情
+
+在「栖光外观」应用基础装，等「当前使用」显示基础装 E02，再选「安装或修复全身八表情」并打开已验 C03 原件样本的 `sample.json`。同一菜单提供自然微笑、平静、惊讶、害羞、鼓腮、闭眼轻笑、认真和委屈。实际绘制成功后，「手动表情」显示当前选择。选「平静」或「恢复平静」可回到已确认的 E02。
+
+| 操作 | 窗口行为 |
+| --- | --- |
+| 连续改选 | 准备中保留上一成功表情，成功后替换；失败保旧，过期回调丢弃。 |
+| 动作中改选 | 结束动作并回 E02，然后准备所选表情。失败停在 E02。 |
+| 表情保持或准备中播放 | 合法 Play 清除临时图源，使用 E02 准备动作。完成、停止或准备失败时显示 E02。停止只处理活动动作。 |
+| 暂停动作或减少动态 | 活动动作停止，仍可静态改选或保持。 |
+| 隐藏、遮挡、最小化 | 结束手选与候选，重新可见时显示已确认入口。 |
+| 预览、应用、修复 | 清除临时表情；取消或失败回已确认入口。预览或换装待确认时拒绝表情指令。 |
+| 角色、租期、绑定变化或重开 | 丢弃旧作用域，恢复当前成功衣装入口。工作装使用 W01。 |
+
+手选仅在当前有效窗口内保持。Core 保存衣装入口；角色的情绪和会话表达另由各自功能处理。完整原件、实窗往返和故障专项可在仓库根运行，使用上一轮隔离的双动作资料副本：
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:spikes/avatar:spikes/avatar/pet \
+  python3 spikes/avatar/pet/base_expression_acceptance.py \
+  --seed "$DUAL_SEED" --sample "$C03/sample.json" --output "$NEW_EVIDENCE"
+```

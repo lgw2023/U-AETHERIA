@@ -176,6 +176,10 @@ def bridge(args, catalog):
         native_link.scope.update(chat.scope)
     config["outfit_motions"] = {k: {**p.motion.descriptor(), "installed": p.path.is_file()}
                                 for k, p in outfits.motions.items()} if outfits else {}
+    if outfits:
+        from base_expressions import DIGEST
+        pack = outfits.expressions
+        config["base_expressions"] = dict(digest=DIGEST, entries=pack.spec["entries"], installed=pack.path.is_file())
     config["static_outfits"] = outfits is not None
     config["workshop_link"] = native_link is not None
     if pet:
@@ -211,6 +215,9 @@ def bridge(args, catalog):
         def do_GET(self):
             try:
                 key = self.path_key()
+                if outfits and key.startswith("expression/"):
+                    self.reply(outfits.expressions.image(key.removeprefix("expression/")), "image/png")
+                    return
                 if outfits and key in ("motion/base", "motion/work"):
                     self.reply(outfits.motions[key.split("/")[1]].read(), "application/octet-stream")
                     return
@@ -258,7 +265,7 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if outfits and key in ("motion_check", "motion_install", "outfit_restore", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
+                if outfits and key in ("expression_check", "expression_install", "motion_check", "motion_install", "outfit_restore", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
                     result = outfits.call(key, item)
                 elif key == "retire_window" and pet:
                     result = catalog.retire_window(epoch, item["generation"])
@@ -286,6 +293,12 @@ def bridge(args, catalog):
                             pet.record({"kind": "workshop_rejected", **identity, **attempt, "reason": result["rejected"]})
                 elif key == "pet_control" and pet:
                     result = pet.poll()
+                    if outfits and item.get("expression_scope"):
+                        scope = item["expression_scope"]
+                        checked = outfits.call("expression_check", scope)
+                        if "error" in checked:
+                            checked = outfits.call("outfit_observe", scope)
+                        result["expression_scope"] = checked
                 elif key in ("intent", "presentation_receipt") and args.core_state:
                     if pet and not catalog.eligible(epoch,item["generation"]):
                         raise Invalid("retired surface")
