@@ -61,3 +61,7 @@ macOS、iOS、TestFlight 和社区资源目录分别执行 capability/content po
 PetWindow 导入时调用 C03 或十四源工作装准备器的完整原件核验，再按固定 route 取出一张 PNG。安装目录为 UI 私有资料下的 `static-packages/<package_id>/<version>/<digest>/`。`install.json` 保存格式、相对入口、字节数、包身份、样本构建提交、来源索引路径及摘要，以及原文件名核验记录。修复使用同一不可变内容身份，逐文件原子发布。展示端只读取本机安装目录。
 
 客户端识别 `qiguang-static-png/1`、两份固定包描述和 `static-1` 映射，重读时校验入口字节、SHA-256 和完整 1086×1448 RGBA8 PNG。样本的构建提交用于追溯。十四源原生专项仍要求样本提交与测试二进制构建提交一致。[绑定契约](outfit-and-presentation-binding.md)
+
+### 栖光工作装可选动作包 R01
+
+「合书至空手」只供已确认的工作装显式播放一次。工作装 v1 的单 PNG 身份、W01 入口及 static-1 映射继续沿用。动作包独立登记十四原件、相位持时和精确工作装依赖。应用通过当前角色和窗口租期复核成功绑定；播放游标仅在 Renderer 内存中存活。完成、停止或中断回到成功绑定的静态图。
