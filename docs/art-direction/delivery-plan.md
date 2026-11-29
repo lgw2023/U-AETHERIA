@@ -1,8 +1,8 @@
 # 宠物外观推进与交付计划
 
-**日期：2026-11-29 · 状态：DeepSeek、A2–A15、C03 基础装、W06/W07、15 张工作装静态与四姿势合书已验收；PR #143 已合并、#142 已 Completed；当前 #144 接续独立放书时序 R01，1860 ms 已通过本机原件实播，最终提交门禁见 PR #145；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**日期：2026-11-29 · 状态：DeepSeek、A2–A15、C03 基础装、W06/W07、15 张工作装静态与四姿势合书已验收；PR #143 已合并、#142 已 Completed；已完成的 #144 提供独立放书时序 R01，1860 ms 已通过本机原件实播，最终提交门禁见 PR #145；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
-WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。接续基线为 `main@0ab7823ffe4df9dcd080f09188be053b7170519d`，tree `78356b4e1fc40a80da5af985fd8fcc0a40a53222`。当前 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 接续独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
+WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。接续基线为 `main@0ab7823ffe4df9dcd080f09188be053b7170519d`，tree `78356b4e1fc40a80da5af985fd8fcc0a40a53222`。已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
 
 本轮选型材料以 `main@a08f5db2fb177c8a7a6d310c14166396ab4f5702` 为基线，已包含 #93 / #91 并整合 [A8](../quality/avatar-a8-stream-continuity-acceptance.md) 和 #88，保留 [A7](../quality/avatar-a7-live-dialogue-acceptance.md)、[A5 记忆模块](../quality/avatar-a5-memory-acceptance.md)、[A3 快捷聊天](../quality/avatar-a3-quick-chat-acceptance.md)与 [A4 回执结算](../quality/avatar-a4-receipt-acceptance.md)。DeepSeek A2 原画视觉、手动及绑定会话回归、2325.037 秒常驻已完成；完整常驻标准为 1800 秒（30 分钟）。离屏图库与独立手动播放工具已按[独立演进方式](independent-evolution.md)完成整合和历史 CI。栖光母版 #61、全身八表情 #69、跨形态 #73、关键姿势 #77、书本 #81、接触 #83 和下沿 #86 均已完成各自验收。R01 整段已由 #89 / #91 完成；R02 两补帧及整轮已由 [#92 / PR #93](https://github.com/lgw2023/U-AETHERIA/pull/93) 完成本机原画、最终四组与合并。已通过[C03 选型证据与制作基线](qiguang-c03-selection-review.md)、[审阅索引](qiguang-c03-review-index.json)和[本地任务](prompts/qiguang-c03-selection-local-codex-2026-11-27.md)归集已验收材料，并完成[本机对照记录](../quality/qiguang-c03-selection-2026-11-27.md)。此计划与感知工程分别维护验收记录和交付节奏。
 
@@ -181,11 +181,15 @@ WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHE
 
 八图一次建立两档四底及参考线 80 对静态主矩阵，另采 8 对端点返回，主实采共 88 对。四种浅深舞台条件自然正反点选共 60 次可信改选，形成 8 条、64 阶段观察；反序的四个 W01 起点复用正序终点，画面复用不加算实采。原件、板图与来源在仓库外交付；8 次端点与基准逐 RGBA 相等。
 
-### 3.21 ART-W04 闭书放下与下沿离场时序 R01（本机待验）
+### 3.21 ART-W04 闭书放下与下沿离场时序 R01（本机已验收，PR #145 已合并）
 
-当前 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 接续独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
+已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
 
-候选持时为 WP03 240 ms、WP06/07/08 各 180 ms、WP09–WP14 各 120 ms、W01 360 ms。计划 44 对静态、8 轮正常时钟及 8 份完成 JSON、40 项接缝观察；控制与生命周期按本轮任务逐案记证。已有 1200 ms 合书与原生/工作室能力保持各自已验配置，跨组完整串接另立明确脚本。
+已验持时为 WP03 240 ms、WP06/07/08 各 180 ms、WP09–WP14 各 120 ms、W01 360 ms。实收 44 对静态、8 轮正常时钟及 8 份完成 JSON、40 项接缝观察；控制与生命周期按本轮任务逐案记证。已有 1200 ms 合书与原生/工作室能力保持各自已验配置，跨组完整串接另立明确脚本。
+
+### 3.22 ART-W04 合书至空手完整串接 R01
+
+[#146 工作装合书至空手完整串接 R01](qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](../quality/qiguang-work-close-putdown-r01-2026-11-29.md)。
 
 ## 4. 先行处理的具体缺口
 
@@ -227,4 +231,4 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 当前真实原画与绑定会话的完成证据以 [AVA-A2](../quality/avatar-a2-native-acceptance.md)为准；离屏图库和独立合成循环按[本轮外观报告](../quality/avatar-appearance-review-2026-11-25.md)保留自己的提交与运行环境。短时合成结果不代替完整常驻，工具通过也不计为栖光正式女性资源制作完成。
 
-每个后续工程阶段同时维护对应 Issue 和可直接粘贴的本地 Codex 提示词。已有对应 Issue 时更新原单；任务写明目的、最新基线、输入、必读文档、范围步骤、产物、验证命令、完成条件和回报格式。本轮入口为 #144 [放书时序 brief](qiguang-work-book-putdown-timing-brief.md)及[本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md)。#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 / #97 / #101 / #105 / #109 / #111 / #114 / #118 / #123 / #126 / #128 / #131 / #134 / #137 / #140 / #142 均作为完成基线保留；R02 事实归[报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，选型事实归[C03 制作基线](qiguang-c03-selection-review.md)。
+每个后续工程阶段同时维护对应 Issue 和可直接粘贴的本地 Codex 提示词。已有对应 Issue 时更新原单；任务写明目的、最新基线、输入、必读文档、范围步骤、产物、验证命令、完成条件和回报格式。独立放书入口为 #144 [放书时序 brief](qiguang-work-book-putdown-timing-brief.md)及[本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md)。#61 / #69 / #73 / #77 / #81 / #83 / #86 / #89 / #92 / #94 / #97 / #101 / #105 / #109 / #111 / #114 / #118 / #123 / #126 / #128 / #131 / #134 / #137 / #140 / #142 均作为完成基线保留；R02 事实归[报告](../quality/qiguang-book-cycle-c03-r02-2026-11-26.md)，选型事实归[C03 制作基线](qiguang-c03-selection-review.md)。

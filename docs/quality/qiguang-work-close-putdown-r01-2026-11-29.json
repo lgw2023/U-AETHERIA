@@ -1,0 +1,907 @@
+{
+  "issue": 146,
+  "pr": 147,
+  "scope": "Web work-close-putdown R01",
+  "date": "2026-11-29",
+  "baseline": "812c8a7f9216003885e8f7d9646de8fd900eb884",
+  "baselineTree": "937e62ef9ad49f390075ececce88e2243f5b8d91",
+  "playbackHead": "5e05dc5acf37960c7e7fb1c2ed0b7bb5a8dac5b2",
+  "timingSourceSHA256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17",
+  "evidenceRoot": "issue146-mac-r01",
+  "sourceIndexes": {
+    "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400",
+    "docs/art-direction/qiguang-work-book-putdown-sources.json": "0ae7794a91fd164d885ba6feff2e3a50332a34568bcf67683dcfb71d6c2456a5"
+  },
+  "verifiedOriginals": 14,
+  "newOriginals": 0,
+  "intakeSHA256": "d8f6a942f328dfebb6bdbfcbc9e19ef0b66f54d2e7c19826a59477d4db419406",
+  "candidateMs": 2820,
+  "retainedMs": 2820,
+  "playbackRuns": {
+    "large-dark-1": {
+      "role": "condition",
+      "phases": [
+        {
+          "pose": "WP01",
+          "planMs": 0,
+          "holdMs": 240,
+          "cursorMs": 0,
+          "assignmentMs": 0.7,
+          "firstPaintMs": 15.039,
+          "firstFrame": "0001.jpg"
+        },
+        {
+          "pose": "WP04",
+          "planMs": 240,
+          "holdMs": 240,
+          "cursorMs": 241.5,
+          "assignmentMs": 242.0,
+          "firstPaintMs": 252.737,
+          "firstFrame": "0016.jpg"
+        },
+        {
+          "pose": "WP05",
+          "planMs": 480,
+          "holdMs": 180,
+          "cursorMs": 492,
+          "assignmentMs": 492.5,
+          "firstPaintMs": 501.746,
+          "firstFrame": "0031.jpg"
+        },
+        {
+          "pose": "WP03",
+          "planMs": 660,
+          "holdMs": 540,
+          "cursorMs": 675.3,
+          "assignmentMs": 675.9,
+          "firstPaintMs": 685.107,
+          "firstFrame": "0042.jpg"
+        },
+        {
+          "pose": "WP06",
+          "planMs": 1200,
+          "holdMs": 180,
+          "cursorMs": 1208.8,
+          "assignmentMs": 1209.4,
+          "firstPaintMs": 1219.003,
+          "firstFrame": "0074.jpg"
+        },
+        {
+          "pose": "WP07",
+          "planMs": 1380,
+          "holdMs": 180,
+          "cursorMs": 1392,
+          "assignmentMs": 1392.4,
+          "firstPaintMs": 1401.127,
+          "firstFrame": "0085.jpg"
+        },
+        {
+          "pose": "WP08",
+          "planMs": 1560,
+          "holdMs": 180,
+          "cursorMs": 1575.3,
+          "assignmentMs": 1575.9,
+          "firstPaintMs": 1586.163,
+          "firstFrame": "0096.jpg"
+        },
+        {
+          "pose": "WP09",
+          "planMs": 1740,
+          "holdMs": 120,
+          "cursorMs": 1742,
+          "assignmentMs": 1742.4,
+          "firstPaintMs": 1751.383,
+          "firstFrame": "0106.jpg"
+        },
+        {
+          "pose": "WP10",
+          "planMs": 1860,
+          "holdMs": 120,
+          "cursorMs": 1875.4,
+          "assignmentMs": 1875.8,
+          "firstPaintMs": 1885.398,
+          "firstFrame": "0114.jpg"
+        },
+        {
+          "pose": "WP11",
+          "planMs": 1980,
+          "holdMs": 120,
+          "cursorMs": 1992,
+          "assignmentMs": 1992.4,
+          "firstPaintMs": 2001.227,
+          "firstFrame": "0121.jpg"
+        },
+        {
+          "pose": "WP12",
+          "planMs": 2100,
+          "holdMs": 120,
+          "cursorMs": 2108.7,
+          "assignmentMs": 2109.2,
+          "firstPaintMs": 2119.79,
+          "firstFrame": "0128.jpg"
+        },
+        {
+          "pose": "WP13",
+          "planMs": 2220,
+          "holdMs": 120,
+          "cursorMs": 2225.4,
+          "assignmentMs": 2225.9,
+          "firstPaintMs": 2235.791,
+          "firstFrame": "0135.jpg"
+        },
+        {
+          "pose": "WP14",
+          "planMs": 2340,
+          "holdMs": 120,
+          "cursorMs": 2342,
+          "assignmentMs": 2342.5,
+          "firstPaintMs": 2351.981,
+          "firstFrame": "0142.jpg"
+        },
+        {
+          "pose": "W01",
+          "planMs": 2460,
+          "holdMs": 360,
+          "cursorMs": 2475.4,
+          "assignmentMs": 2475.9,
+          "firstPaintMs": 2499.959,
+          "firstFrame": "0150.jpg"
+        }
+      ],
+      "frames": 171,
+      "configuredMs": 2820,
+      "finalCursorMs": 2820,
+      "observedMs": 2825.3,
+      "playEventToCompletionMs": 2825.6,
+      "uiSHA256": "e38477dbebd7a81c2a3675c5386f7ab7f8696c1b8f0c53f49b29db5fae8de83d",
+      "traceSHA256": "aab47f32e662f9a0cf34dfb23cf75c8d01d2c61caffdbac8303d93070bd8035e",
+      "trace": "matrix01/playback/large-dark-1/trace.json",
+      "ui": "matrix01/playback/large-dark-1/completed.json",
+      "video": "matrix01/clips/large-dark-1.mp4",
+      "videoSHA256": "b8f26760022b140e0c31319d1c39e2f1027cc41f7b642ecea8b4004e45402fe7"
+    },
+    "large-dark-2": {
+      "role": "replay",
+      "phases": [
+        {
+          "pose": "WP01",
+          "planMs": 0,
+          "holdMs": 240,
+          "cursorMs": 0,
+          "assignmentMs": 0.4,
+          "firstPaintMs": 17.914,
+          "firstFrame": "0001.jpg"
+        },
+        {
+          "pose": "WP04",
+          "planMs": 240,
+          "holdMs": 240,
+          "cursorMs": 244.8,
+          "assignmentMs": 245.2,
+          "firstPaintMs": 254.63,
+          "firstFrame": "0016.jpg"
+        },
+        {
+          "pose": "WP05",
+          "planMs": 480,
+          "holdMs": 180,
+          "cursorMs": 494,
+          "assignmentMs": 494.4,
+          "firstPaintMs": 517.776,
+          "firstFrame": "0030.jpg"
+        },
+        {
+          "pose": "WP03",
+          "planMs": 660,
+          "holdMs": 540,
+          "cursorMs": 661.4,
+          "assignmentMs": 661.8,
+          "firstPaintMs": 686.072,
+          "firstFrame": "0040.jpg"
+        },
+        {
+          "pose": "WP06",
+          "planMs": 1200,
+          "holdMs": 180,
+          "cursorMs": 1211.5,
+          "assignmentMs": 1211.8,
+          "firstPaintMs": 1234.279,
+          "firstFrame": "0073.jpg"
+        },
+        {
+          "pose": "WP07",
+          "planMs": 1380,
+          "holdMs": 180,
+          "cursorMs": 1394.7,
+          "assignmentMs": 1395.2,
+          "firstPaintMs": 1418.155,
+          "firstFrame": "0084.jpg"
+        },
+        {
+          "pose": "WP08",
+          "planMs": 1560,
+          "holdMs": 180,
+          "cursorMs": 1561.5,
+          "assignmentMs": 1562.0,
+          "firstPaintMs": 1583.99,
+          "firstFrame": "0094.jpg"
+        },
+        {
+          "pose": "WP09",
+          "planMs": 1740,
+          "holdMs": 120,
+          "cursorMs": 1744.8,
+          "assignmentMs": 1745.2,
+          "firstPaintMs": 1768.276,
+          "firstFrame": "0105.jpg"
+        },
+        {
+          "pose": "WP10",
+          "planMs": 1860,
+          "holdMs": 120,
+          "cursorMs": 1861.5,
+          "assignmentMs": 1861.8,
+          "firstPaintMs": 1884.254,
+          "firstFrame": "0112.jpg"
+        },
+        {
+          "pose": "WP11",
+          "planMs": 1980,
+          "holdMs": 120,
+          "cursorMs": 1994.7,
+          "assignmentMs": 1995.2,
+          "firstPaintMs": 2017.571,
+          "firstFrame": "0120.jpg"
+        },
+        {
+          "pose": "WP12",
+          "planMs": 2100,
+          "holdMs": 120,
+          "cursorMs": 2111.4,
+          "assignmentMs": 2111.8,
+          "firstPaintMs": 2134.246,
+          "firstFrame": "0127.jpg"
+        },
+        {
+          "pose": "WP13",
+          "planMs": 2220,
+          "holdMs": 120,
+          "cursorMs": 2228.1,
+          "assignmentMs": 2228.5,
+          "firstPaintMs": 2250.788,
+          "firstFrame": "0134.jpg"
+        },
+        {
+          "pose": "WP14",
+          "planMs": 2340,
+          "holdMs": 120,
+          "cursorMs": 2344.7,
+          "assignmentMs": 2345.2,
+          "firstPaintMs": 2367.553,
+          "firstFrame": "0141.jpg"
+        },
+        {
+          "pose": "W01",
+          "planMs": 2460,
+          "holdMs": 360,
+          "cursorMs": 2461.5,
+          "assignmentMs": 2461.9,
+          "firstPaintMs": 2500.742,
+          "firstFrame": "0148.jpg"
+        }
+      ],
+      "frames": 170,
+      "configuredMs": 2820,
+      "finalCursorMs": 2820,
+      "observedMs": 2828.1,
+      "playEventToCompletionMs": 2828.3,
+      "uiSHA256": "b9df6d31d5db6b4f8b1f7091e6d2eb8e44c0cc07549520cf36c7933a929d2e43",
+      "traceSHA256": "4309ced88ace67d13867684fbc21b7658089ed9ef219fb54009aed9527c99357",
+      "trace": "matrix01/playback/large-dark-2/trace.json",
+      "ui": "matrix01/playback/large-dark-2/completed.json",
+      "video": "matrix01/clips/large-dark-2.mp4",
+      "videoSHA256": "c45a73a74200bb177508600b512e009a3e56a66e0afae9658bda163a2c89139b"
+    },
+    "large-light-1": {
+      "role": "condition",
+      "phases": [
+        {
+          "pose": "WP01",
+          "planMs": 0,
+          "holdMs": 240,
+          "cursorMs": 0,
+          "assignmentMs": 0.9,
+          "firstPaintMs": 15.785,
+          "firstFrame": "0002.jpg"
+        },
+        {
+          "pose": "WP04",
+          "planMs": 240,
+          "holdMs": 240,
+          "cursorMs": 255.2,
+          "assignmentMs": 255.6,
+          "firstPaintMs": 265.137,
+          "firstFrame": "0018.jpg"
+        },
+        {
+          "pose": "WP05",
+          "planMs": 480,
+          "holdMs": 180,
+          "cursorMs": 489.4,
+          "assignmentMs": 489.9,
+          "firstPaintMs": 501.855,
+          "firstFrame": "0032.jpg"
+        },
+        {
+          "pose": "WP03",
+          "planMs": 660,
+          "holdMs": 540,
+          "cursorMs": 672.5,
+          "assignmentMs": 673.1,
+          "firstPaintMs": 683.458,
+          "firstFrame": "0043.jpg"
+        },
+        {
+          "pose": "WP06",
+          "planMs": 1200,
+          "holdMs": 180,
+          "cursorMs": 1206,
+          "assignmentMs": 1206.6,
+          "firstPaintMs": 1224.675,
+          "firstFrame": "0075.jpg"
+        },
+        {
+          "pose": "WP07",
+          "planMs": 1380,
+          "holdMs": 180,
+          "cursorMs": 1389.4,
+          "assignmentMs": 1389.9,
+          "firstPaintMs": 1401.36,
+          "firstFrame": "0086.jpg"
+        },
+        {
+          "pose": "WP08",
+          "planMs": 1560,
+          "holdMs": 180,
+          "cursorMs": 1572.7,
+          "assignmentMs": 1573.2,
+          "firstPaintMs": 1597.508,
+          "firstFrame": "0096.jpg"
+        },
+        {
+          "pose": "WP09",
+          "planMs": 1740,
+          "holdMs": 120,
+          "cursorMs": 1756,
+          "assignmentMs": 1756.6,
+          "firstPaintMs": 1781.127,
+          "firstFrame": "0107.jpg"
+        },
+        {
+          "pose": "WP10",
+          "planMs": 1860,
+          "holdMs": 120,
+          "cursorMs": 1871.8,
+          "assignmentMs": 1872.5,
+          "firstPaintMs": 1896.511,
+          "firstFrame": "0114.jpg"
+        },
+        {
+          "pose": "WP11",
+          "planMs": 1980,
+          "holdMs": 120,
+          "cursorMs": 1989.4,
+          "assignmentMs": 1989.9,
+          "firstPaintMs": 2012.807,
+          "firstFrame": "0121.jpg"
+        },
+        {
+          "pose": "WP12",
+          "planMs": 2100,
+          "holdMs": 120,
+          "cursorMs": 2105.4,
+          "assignmentMs": 2105.8,
+          "firstPaintMs": 2130.089,
+          "firstFrame": "0128.jpg"
+        },
+        {
+          "pose": "WP13",
+          "planMs": 2220,
+          "holdMs": 120,
+          "cursorMs": 2222.7,
+          "assignmentMs": 2223.3,
+          "firstPaintMs": 2247.231,
+          "firstFrame": "0135.jpg"
+        },
+        {
+          "pose": "WP14",
+          "planMs": 2340,
+          "holdMs": 120,
+          "cursorMs": 2356,
+          "assignmentMs": 2356.6,
+          "firstPaintMs": 2380.087,
+          "firstFrame": "0143.jpg"
+        },
+        {
+          "pose": "W01",
+          "planMs": 2460,
+          "holdMs": 360,
+          "cursorMs": 2472.6,
+          "assignmentMs": 2473.3,
+          "firstPaintMs": 2513.14,
+          "firstFrame": "0150.jpg"
+        }
+      ],
+      "frames": 171,
+      "configuredMs": 2820,
+      "finalCursorMs": 2820,
+      "observedMs": 2822.7,
+      "playEventToCompletionMs": 2822.8,
+      "uiSHA256": "01fa57e6b17b248e7816915c3f116af485408243b0e582578728e8765943f419",
+      "traceSHA256": "cb6f60a716d2a5d45914f8a28ead9f2690a9ac283b8c7d7fc845ab88905b0712",
+      "trace": "matrix01/playback/large-light-1/trace.json",
+      "ui": "matrix01/playback/large-light-1/completed.json",
+      "video": "matrix01/clips/large-light-1.mp4",
+      "videoSHA256": "04692ac35f7c46a2ac47ec27c28862fc9399151b00b2891bbd811780efe153e0"
+    },
+    "small-dark-1": {
+      "role": "condition",
+      "phases": [
+        {
+          "pose": "WP01",
+          "planMs": 0,
+          "holdMs": 240,
+          "cursorMs": 0,
+          "assignmentMs": 0.8,
+          "firstPaintMs": 15.526,
+          "firstFrame": "0001.jpg"
+        },
+        {
+          "pose": "WP04",
+          "planMs": 240,
+          "holdMs": 240,
+          "cursorMs": 241.6,
+          "assignmentMs": 241.9,
+          "firstPaintMs": 249.521,
+          "firstFrame": "0016.jpg"
+        },
+        {
+          "pose": "WP05",
+          "planMs": 480,
+          "holdMs": 180,
+          "cursorMs": 491.5,
+          "assignmentMs": 491.9,
+          "firstPaintMs": 500.588,
+          "firstFrame": "0031.jpg"
+        },
+        {
+          "pose": "WP03",
+          "planMs": 660,
+          "holdMs": 540,
+          "cursorMs": 674.8,
+          "assignmentMs": 675.3,
+          "firstPaintMs": 684.767,
+          "firstFrame": "0042.jpg"
+        },
+        {
+          "pose": "WP06",
+          "planMs": 1200,
+          "holdMs": 180,
+          "cursorMs": 1208.2,
+          "assignmentMs": 1208.6,
+          "firstPaintMs": 1217.123,
+          "firstFrame": "0074.jpg"
+        },
+        {
+          "pose": "WP07",
+          "planMs": 1380,
+          "holdMs": 180,
+          "cursorMs": 1391.5,
+          "assignmentMs": 1391.9,
+          "firstPaintMs": 1400.306,
+          "firstFrame": "0085.jpg"
+        },
+        {
+          "pose": "WP08",
+          "planMs": 1560,
+          "holdMs": 180,
+          "cursorMs": 1574.9,
+          "assignmentMs": 1575.3,
+          "firstPaintMs": 1586.001,
+          "firstFrame": "0096.jpg"
+        },
+        {
+          "pose": "WP09",
+          "planMs": 1740,
+          "holdMs": 120,
+          "cursorMs": 1741.5,
+          "assignmentMs": 1742.1,
+          "firstPaintMs": 1751.352,
+          "firstFrame": "0106.jpg"
+        },
+        {
+          "pose": "WP10",
+          "planMs": 1860,
+          "holdMs": 120,
+          "cursorMs": 1874.7,
+          "assignmentMs": 1875.3,
+          "firstPaintMs": 1884.176,
+          "firstFrame": "0114.jpg"
+        },
+        {
+          "pose": "WP11",
+          "planMs": 1980,
+          "holdMs": 120,
+          "cursorMs": 1991.5,
+          "assignmentMs": 1991.9,
+          "firstPaintMs": 2001.264,
+          "firstFrame": "0121.jpg"
+        },
+        {
+          "pose": "WP12",
+          "planMs": 2100,
+          "holdMs": 120,
+          "cursorMs": 2108.3,
+          "assignmentMs": 2108.6,
+          "firstPaintMs": 2118.35,
+          "firstFrame": "0128.jpg"
+        },
+        {
+          "pose": "WP13",
+          "planMs": 2220,
+          "holdMs": 120,
+          "cursorMs": 2224.9,
+          "assignmentMs": 2225.2,
+          "firstPaintMs": 2233.888,
+          "firstFrame": "0135.jpg"
+        },
+        {
+          "pose": "WP14",
+          "planMs": 2340,
+          "holdMs": 120,
+          "cursorMs": 2340.8,
+          "assignmentMs": 2341.3,
+          "firstPaintMs": 2350.676,
+          "firstFrame": "0142.jpg"
+        },
+        {
+          "pose": "W01",
+          "planMs": 2460,
+          "holdMs": 360,
+          "cursorMs": 2474.8,
+          "assignmentMs": 2475.3,
+          "firstPaintMs": 2499.12,
+          "firstFrame": "0150.jpg"
+        }
+      ],
+      "frames": 171,
+      "configuredMs": 2820,
+      "finalCursorMs": 2820,
+      "observedMs": 2824.9,
+      "playEventToCompletionMs": 2825.0,
+      "uiSHA256": "5a6cc44732e432aad14b3f4b43620509993697bc14ea4db3eebaf48dab6b5b65",
+      "traceSHA256": "f36712869ce95a9d0900bfb3f6abf791efada49142efbef445e4d53c2e2fad59",
+      "trace": "matrix01/playback/small-dark-1/trace.json",
+      "ui": "matrix01/playback/small-dark-1/completed.json",
+      "video": "matrix01/clips/small-dark-1.mp4",
+      "videoSHA256": "b124c2a9980551971b3e233e1bbbfd108ddc726e6ecbf8a7302c7a931b515d71"
+    },
+    "small-light-1": {
+      "role": "condition",
+      "phases": [
+        {
+          "pose": "WP01",
+          "planMs": 0,
+          "holdMs": 240,
+          "cursorMs": 0,
+          "assignmentMs": 0.5,
+          "firstPaintMs": 16.211,
+          "firstFrame": "0001.jpg"
+        },
+        {
+          "pose": "WP04",
+          "planMs": 240,
+          "holdMs": 240,
+          "cursorMs": 244.3,
+          "assignmentMs": 245.2,
+          "firstPaintMs": 284.105,
+          "firstFrame": "0015.jpg"
+        },
+        {
+          "pose": "WP05",
+          "planMs": 480,
+          "holdMs": 180,
+          "cursorMs": 494.8,
+          "assignmentMs": 495.6,
+          "firstPaintMs": 553.858,
+          "firstFrame": "0029.jpg"
+        },
+        {
+          "pose": "WP03",
+          "planMs": 660,
+          "holdMs": 540,
+          "cursorMs": 661.5,
+          "assignmentMs": 662.2,
+          "firstPaintMs": 701.724,
+          "firstFrame": "0037.jpg"
+        },
+        {
+          "pose": "WP06",
+          "planMs": 1200,
+          "holdMs": 180,
+          "cursorMs": 1211.5,
+          "assignmentMs": 1212.1,
+          "firstPaintMs": 1251.805,
+          "firstFrame": "0070.jpg"
+        },
+        {
+          "pose": "WP07",
+          "planMs": 1380,
+          "holdMs": 180,
+          "cursorMs": 1394.9,
+          "assignmentMs": 1395.4,
+          "firstPaintMs": 1434.689,
+          "firstFrame": "0081.jpg"
+        },
+        {
+          "pose": "WP08",
+          "planMs": 1560,
+          "holdMs": 180,
+          "cursorMs": 1561.5,
+          "assignmentMs": 1562.2,
+          "firstPaintMs": 1601.279,
+          "firstFrame": "0091.jpg"
+        },
+        {
+          "pose": "WP09",
+          "planMs": 1740,
+          "holdMs": 120,
+          "cursorMs": 1744.9,
+          "assignmentMs": 1745.5,
+          "firstPaintMs": 1784.49,
+          "firstFrame": "0102.jpg"
+        },
+        {
+          "pose": "WP10",
+          "planMs": 1860,
+          "holdMs": 120,
+          "cursorMs": 1861.5,
+          "assignmentMs": 1862.1,
+          "firstPaintMs": 1901.934,
+          "firstFrame": "0109.jpg"
+        },
+        {
+          "pose": "WP11",
+          "planMs": 1980,
+          "holdMs": 120,
+          "cursorMs": 1994.6,
+          "assignmentMs": 1995.2,
+          "firstPaintMs": 2035.835,
+          "firstFrame": "0117.jpg"
+        },
+        {
+          "pose": "WP12",
+          "planMs": 2100,
+          "holdMs": 120,
+          "cursorMs": 2111.2,
+          "assignmentMs": 2111.8,
+          "firstPaintMs": 2150.662,
+          "firstFrame": "0124.jpg"
+        },
+        {
+          "pose": "WP13",
+          "planMs": 2220,
+          "holdMs": 120,
+          "cursorMs": 2228.2,
+          "assignmentMs": 2228.7,
+          "firstPaintMs": 2267.697,
+          "firstFrame": "0131.jpg"
+        },
+        {
+          "pose": "WP14",
+          "planMs": 2340,
+          "holdMs": 120,
+          "cursorMs": 2344.3,
+          "assignmentMs": 2344.9,
+          "firstPaintMs": 2384.786,
+          "firstFrame": "0138.jpg"
+        },
+        {
+          "pose": "W01",
+          "planMs": 2460,
+          "holdMs": 360,
+          "cursorMs": 2460.9,
+          "assignmentMs": 2461.5,
+          "firstPaintMs": 2517.992,
+          "firstFrame": "0145.jpg"
+        }
+      ],
+      "frames": 167,
+      "configuredMs": 2820,
+      "finalCursorMs": 2820,
+      "observedMs": 2828.2,
+      "playEventToCompletionMs": 2828.4,
+      "uiSHA256": "1152ef6a6a39505e8f7263dcd2158bbf6c61447ba969f6d56834e52281dcd97c",
+      "traceSHA256": "81773b8e80e5daeeb869b7125dafc677816886e019a5e0d35dec0ad620d18a4e",
+      "trace": "matrix01/playback/small-light-1/trace.json",
+      "ui": "matrix01/playback/small-light-1/completed.json",
+      "video": "matrix01/clips/small-light-1.mp4",
+      "videoSHA256": "31396c0102a913667e44f8d0b699badafd8bd8c74441f354e3492a542a432c94"
+    }
+  },
+  "controls": [
+    {
+      "case": "C01-W01",
+      "result": "pass",
+      "receipt": "controls01/cases/C01-W01.json",
+      "sha256": "76a06f0e16e53ad4bd8e6cc5057f06398fc0c68534fc91926a3b7332f2bedf52"
+    },
+    {
+      "case": "C01-WP03",
+      "result": "pass",
+      "receipt": "controls01/cases/C01-WP03.json",
+      "sha256": "b5236ad5451d92cc84956ed388e198e546aeddc7e16d2673049c4650054a2b3d"
+    },
+    {
+      "case": "C01-WP04",
+      "result": "pass",
+      "receipt": "controls01/cases/C01-WP04.json",
+      "sha256": "83464932a34e18d88c38d4f5de8f39c74b5521d12a4d9f98b01eac6e81113ee3"
+    },
+    {
+      "case": "C01-WP10",
+      "result": "pass",
+      "receipt": "controls01/cases/C01-WP10.json",
+      "sha256": "b22320df0c56e5322c9d1d09a07131fd19935db4200fd448d6d1b84948115d7a"
+    },
+    {
+      "case": "C02-WP05",
+      "result": "pass",
+      "receipt": "controls01/cases/C02-WP05.json",
+      "sha256": "1e19502a998cce70a325f2036e9db74ee0c51fcfd5066209d68191757150f73b"
+    },
+    {
+      "case": "C02-WP06",
+      "result": "pass",
+      "receipt": "controls01/cases/C02-WP06.json",
+      "sha256": "18330ffd281404320f5b9a9d3a2dd1f77bef1a2fe7ecef19cc24fd0569edfcaa"
+    },
+    {
+      "case": "C03-WP03",
+      "result": "pass",
+      "receipt": "controls01/cases/C03-WP03.json",
+      "sha256": "b5ac713cf2b11b5c309ff6a04c44b18e1b72fb1fc39809d7dd3d595bb33d0cb7"
+    },
+    {
+      "case": "C06-paused",
+      "result": "pass",
+      "receipt": "controls01/cases/C06-paused.json",
+      "sha256": "238826f00c0013848076adc27aff981aca724ad8ca4da6b1ea75bef5e1525154"
+    },
+    {
+      "case": "C06-playing",
+      "result": "pass",
+      "receipt": "controls01/cases/C06-playing.json",
+      "sha256": "a7473393e6c7a47be6854e2120cf07c3a0657baaacea54a8f3530622889cd92d"
+    },
+    {
+      "case": "C07-user-playing",
+      "result": "pass",
+      "receipt": "controls01/cases/C07-user-playing.json",
+      "sha256": "050e2fd6aa771764f00026af43eeaa6b2442a868596580828049644702b2c821"
+    },
+    {
+      "case": "C09-playing",
+      "result": "pass",
+      "receipt": "controls01/cases/C09-playing.json",
+      "sha256": "36c9b11117f1a00509d268ed9ec3d3c5cf5653b9c769a216c7720489d05bc983"
+    }
+  ],
+  "counts": {
+    "conditionPlays": 4,
+    "explicitReplays": 1,
+    "failedPlaybacks": 0,
+    "recapturedPlaybacks": 0,
+    "controlCasesIncludingReplay": 12,
+    "interruptedPauseResumeCompletions": 1,
+    "staticBaselinePNG": 4,
+    "stopPNG": 4,
+    "baselineReuses": 4,
+    "uiJSON": 20
+  },
+  "stopComparisons": [
+    {
+      "id": "C01-W01",
+      "pixels": [
+        373,
+        497
+      ],
+      "differentPixels": 0,
+      "sha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352",
+      "baseSha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352"
+    },
+    {
+      "id": "C01-WP03",
+      "pixels": [
+        373,
+        497
+      ],
+      "differentPixels": 0,
+      "sha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352",
+      "baseSha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352"
+    },
+    {
+      "id": "C01-WP04",
+      "pixels": [
+        373,
+        497
+      ],
+      "differentPixels": 0,
+      "sha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352",
+      "baseSha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352"
+    },
+    {
+      "id": "C01-WP10",
+      "pixels": [
+        373,
+        497
+      ],
+      "differentPixels": 0,
+      "sha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352",
+      "baseSha256": "7bfee6db740128747e6a500bef02846ef7300d9eb001456a07e5978bf4054352"
+    }
+  ],
+  "rebuiltSamples": {
+    "c03": {
+      "verified": {
+        "status": "passed",
+        "schema": "qiguang-native-sample/v1",
+        "input_kind": "original",
+        "source_commit": "5e05dc5acf37960c7e7fb1c2ed0b7bb5a8dac5b2",
+        "routes": 43,
+        "unique_pngs": 42,
+        "segments": 32,
+        "total_ms": 8360,
+        "manifest": "sample.json",
+        "art_visual_review_performed": false
+      },
+      "identicalImageFiles": 42,
+      "manifestSHA256": "ef0713c6a81ca9f8fad7b995ebb1a69bdcbf94f09290eb424e91683818c00cee"
+    },
+    "work": {
+      "verified": {
+        "status": "passed",
+        "schema": "qiguang-work-closing-sample/v1",
+        "input_kind": "original",
+        "source_commit": "5e05dc5acf37960c7e7fb1c2ed0b7bb5a8dac5b2",
+        "routes": 4,
+        "unique_pngs": 4,
+        "segments": 4,
+        "total_ms": 1200,
+        "manifest": "sample.json",
+        "art_visual_review_performed": false
+      },
+      "identicalImageFiles": 4,
+      "manifestSHA256": "2eb90b9d9cc191e810ba3f273acc0944d8b9322661caa45eea50660d3a8dd5c5"
+    }
+  },
+  "correctedAnalysis": "diagnostic-mixed-clock-origin.json retained; event deltas use UI play and completion timestamps from the same clock origin.",
+  "gateAndMergeReceipt": "https://github.com/lgw2023/U-AETHERIA/pull/147",
+  "engineeringAttempts": [
+    {
+      "head": "c2ed3ac27e362cb57bb617516a0bffea626f3feb",
+      "tree": "52c47e79a8cb11454bc92c39810e00d6cbe82179",
+      "results": {
+        "contracts": 0,
+        "synthetic": 0,
+        "art-preview": 1,
+        "native-workshop": 0
+      },
+      "cleanCommit": true,
+      "summary": "checks/u-aetheria-checks-hws33biq/summary.json",
+      "summarySHA256": "f19d7145a4904a6b713e80a0b3ab5cd053b35f01b78d66738c819b1496e19567",
+      "failure": "art-preview stopped at export-studio-reference.py --check because both profiles referenced the previous timing source hash.",
+      "repair": "Regenerated studio-reference.js with the repository exporter. Only the two timing_source.sha256 fields changed."
+    }
+  ]
+}

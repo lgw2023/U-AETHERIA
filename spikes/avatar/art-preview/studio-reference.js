@@ -603,7 +603,7 @@
     "timing_source": {
       "export": "getScript('cycle-r02-full')",
       "path": "spikes/avatar/art-preview/pose-preview-core.js",
-      "sha256": "cc5c6efd8db279e8d8ed626aeb36b51036a95ead054f627a4237382fe7761e09"
+      "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
     }
   },
   "sampleSchema": "qiguang-native-sample/v1",
@@ -825,7 +825,7 @@
       "timing_source": {
         "export": "getScript('work-close')",
         "path": "spikes/avatar/art-preview/pose-preview-core.js",
-        "sha256": "cc5c6efd8db279e8d8ed626aeb36b51036a95ead054f627a4237382fe7761e09"
+        "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
       }
     },
     "sampleSchema": "qiguang-work-closing-sample/v1",

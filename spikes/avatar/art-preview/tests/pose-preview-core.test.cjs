@@ -523,7 +523,7 @@ test("work putdown reduced motion returns active sequences to W01 while hidden p
 });
 
 test("work putdown group changes preserve the independent closing and base-outfit policies", () => {
-  const groups = Object.keys(Core.REVIEW_SETS).filter(id => id !== "work-putdown");
+  const groups = Object.keys(Core.REVIEW_SETS).filter(id => !["work-putdown", "work-close-putdown"].includes(id));
   assert.deepEqual(groups, ["keyposes", "book", "contact", "boundary", "cycle", "cycle-r02", "work-closing"]);
   for (const id of groups) {
     assert.equal(Core.getReviewSet(id).poseIds.includes("W01"), false);
@@ -545,4 +545,40 @@ test("work putdown group changes preserve the independent closing and base-outfi
   both = step(both, { type: "reduce", source: "user", value: true });
   both = step(both, { type: "reduce", source: "user", value: false });
   assert.equal(Core.blocked(both), true); assert.equal(step(both, { type: "play" }), both);
+});
+
+test("joined work timeline uses each original once and consumes both endpoint holds", () => {
+  const id = "work-close-putdown";
+  const poses = ["WP01", "WP04", "WP05", ...putdownPoses];
+  const edges = [0, 240, 480, 660, 1200, 1380, 1560, 1740, 1860, 1980, 2100, 2220, 2340, 2460, 2820];
+  assert.deepEqual(Core.getReviewSet(id).poseIds, poses);
+  assert.deepEqual(Core.requiredPoseIds(id).sort(), [...poses].sort());
+  for (const [index, pose] of poses.entries()) {
+    for (const time of [edges[index], edges[index + 1] - 0.001]) {
+      const frame = Core.sample(id, time);
+      assert.deepEqual([frame.pose, frame.phaseIndex, frame.complete], [pose, index, false]);
+    }
+  }
+  const complete = tick(play(id), 2820);
+  assert.deepEqual([complete.pose, complete.phaseIndex, complete.status], ["W01", 14, "completed"]);
+  assert.equal(step(complete, { type: "play" }).pose, "WP01");
+});
+
+test("joined work controls invalidate ticks from the interrupted run on either side of WP03", () => {
+  for (const elapsed of [500, 660, 1200, 2460]) {
+    const running = tick(play("work-close-putdown"), elapsed);
+    for (const [event, pose] of [
+      [{ type: "stop" }, "W01"],
+      [{ type: "pose", pose: "WP13" }, "WP13"],
+      [{ type: "review-set", reviewSet: "work-closing" }, "WP01"],
+      [{ type: "review-set", reviewSet: "work-putdown" }, "W01"],
+      [{ type: "reduce", source: "user", value: true }, "W01"],
+      [{ type: "hidden", value: true }, running.pose]
+    ]) {
+      const cancelled = step(running, event);
+      assert.equal(cancelled.pose, pose);
+      assert.equal(tick(cancelled, 2820, running.run), cancelled);
+      assert.equal(step(cancelled, { type: "resume" }), cancelled);
+    }
+  }
 });

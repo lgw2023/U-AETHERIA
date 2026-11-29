@@ -94,9 +94,9 @@ AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 
 ## 关键姿势分镜页（pose-0.8）
 
-直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 ART-W03/ART-W04 的独立制作入口，保留 [#77 的六姿势 R01](https://github.com/lgw2023/U-AETHERIA/issues/77)，并提供书本过渡、[#83 接触补帧](https://github.com/lgw2023/U-AETHERIA/issues/83)、[#86 下沿出入](https://github.com/lgw2023/U-AETHERIA/issues/86)、[#89 整段节奏](https://github.com/lgw2023/U-AETHERIA/issues/89)、[#92 两处补帧 R02](https://github.com/lgw2023/U-AETHERIA/issues/92) 、[#126 工作装四姿势合书](https://github.com/lgw2023/U-AETHERIA/issues/126) 和 [#144 工作装放书 R01](https://github.com/lgw2023/U-AETHERIA/issues/144) 显式可选组。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
+直接打开 [pose-preview.html](pose-preview.html)，或使用上文的本地服务后访问 `/pose-preview.html`。这是 ART-W03/ART-W04 的独立制作入口，保留 [#77 的六姿势 R01](https://github.com/lgw2023/U-AETHERIA/issues/77)，并提供书本过渡、[#83 接触补帧](https://github.com/lgw2023/U-AETHERIA/issues/83)、[#86 下沿出入](https://github.com/lgw2023/U-AETHERIA/issues/86)、[#89 整段节奏](https://github.com/lgw2023/U-AETHERIA/issues/89)、[#92 两处补帧 R02](https://github.com/lgw2023/U-AETHERIA/issues/92) 、[#126 工作装四姿势合书](https://github.com/lgw2023/U-AETHERIA/issues/126)、[#144 工作装放书 R01](https://github.com/lgw2023/U-AETHERIA/issues/144) 和 [#146 工作装合书至空手](https://github.com/lgw2023/U-AETHERIA/issues/146) 显式可选组。它将已绘制的全身 PNG 按计划时长离散切换，保留当前 `index.html` 的单图、八表情与 CSS 演示行为。
 
-默认选择“关键姿势 R01”、舞台空白、无自动播放或重复。原六图和五段时间表无需任何新增素材即可继续使用。“书本过渡 R01”显示九图三条时间表；“书本接触 R01”显示十图两条局部时间表；“书本下沿出入 R01”显示十六图两条时间表；“书本整段节奏 R01”复用二十六张原图，提供完整取书、完整放书与整轮三条时间表，P03 仅作静态对照。“书本整段补帧 R02”增加 M01/M02 两个输入位置，原五组保持可用。“工作装四姿势合书时序 R01”只需四张 WP 原件，不依赖基础装 P00。换组取消旧分镜：旧六组回 P00，工作装合书组普通复位 WP01、减少动态已开时静态落 WP03，放书组统一复位 W01；已确认素材、隐藏与减少动态标志保留。
+默认选择“关键姿势 R01”、舞台空白、无自动播放或重复。原六图和五段时间表无需任何新增素材即可继续使用。“书本过渡 R01”显示九图三条时间表；“书本接触 R01”显示十图两条局部时间表；“书本下沿出入 R01”显示十六图两条时间表；“书本整段节奏 R01”复用二十六张原图，提供完整取书、完整放书与整轮三条时间表，P03 仅作静态对照。“书本整段补帧 R02”增加 M01/M02 两个输入位置，原五组保持可用。“工作装四姿势合书时序 R01”只需四张 WP 原件，不依赖基础装 P00。换组取消旧分镜：旧六组回 P00，工作装合书组普通复位 WP01、减少动态已开时静态落 WP03，放书组和完整串接组均复位 W01；已确认素材、隐藏与减少动态标志保留。
 
 页面不生成中间帧，不做交叉淡化、整图摇摆或缩放呼吸。书本组包含取书、放书及视线落页的静态补图；道具出入遮挡、眨眼和连续中间帧仍待制作。“进入/保持/退出”或具体段名表示切镜停留，不能当作完整连续动画。原六姿势以 C03 的 E02 平静脸为制作基准；本页不改画表情，也不接入 Core、生产 Binding 或原生播放器。
 
@@ -284,6 +284,10 @@ R02 已按上述配置完成两档三段正常速度、两处接缝及末段回�
 
 工具回归新增 W01/新 WP 命名、十一源缺件、各相位 Stop/改选、边界驻留、暂停恢复、用户/浏览器模拟减少动态、受控隐藏、跨八组切换、坏图/迟到导入以及清空/真实重载/关页。正常浏览器时钟的合成冒烟独立采样实际图像节点的十一种像素标记和相位事件。正式原件的两档浅深底、8 轮播放、接缝和控制证据按本机任务另记，不能由合成冒烟代替。
 
+### 工作装合书至空手 R01
+
+选择 `work-close-putdown`，一次导入合书与放书的十四张原件。两组共用的 WP03 只导入一次。普通选组显示 W01，点播放从 WP01 起，660 ms 进入腰前闭书，1200 ms 直接进入 WP06，2460 ms 回到空手，2820 ms 完成。Stop 和活动减少动态回到 W01，缺少任何必需姿势时页面列出其 ID 并禁播。[分镜与控制](../../../docs/art-direction/qiguang-work-close-putdown-brief.md) · [原件验收](../../../docs/quality/qiguang-work-close-putdown-r01-2026-11-29.md)
+
 ### 通用控制
 
 | 控制 | 本页行为 |
@@ -311,7 +315,7 @@ R02 已按上述配置完成两档三段正常速度、两处接缝及末段回�
 
 记录不包含图像、Blob URL 或绝对本机路径，`visualStatus` 始终为 `pending`。原图目视和阶段完成结论另行填写。不要把“存在一张可显示图”当作角色识别点或原画合格的自动判断。
 
-没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本完成静态截图、连续播放记录并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。正常速度播放不以逐段暂停截图替代，也不强制每个短切点截图阻塞主线程。稳定控件为 `#poseReviewSet`（`keyposes` / `book` / `contact` / `boundary` / `cycle` / `cycle-r02` / `work-closing` / `work-putdown`）、`#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-review-set`、`data-scheduler-active`。
+没有新增时序捕获 CLI。实际原画的时序复核通过此页真实控件操作；本机需要批量留证时，可用仓库外一次性 Playwright 脚本完成静态截图、连续播放记录并点击“导出当前记录 JSON”，不能用构造的 JSON 替代 UI 输出。正常速度播放不以逐段暂停截图替代，也不强制每个短切点截图阻塞主线程。稳定控件为 `#poseReviewSet`（`keyposes` / `book` / `contact` / `boundary` / `cycle` / `cycle-r02` / `work-closing` / `work-putdown` / `work-close-putdown`）、`#poseFiles`、`button[data-pose]`、`#scriptSelect`、`#playSequence`、`#pauseSequence`、`#resumeSequence`、`#stopSequence`、`#poseReduceMotion`、`#poseGuides`、`#exportPoseReview`；舞台为 `#poseCanvas`，原图节点为 `#poseImage`。舞台数据属性包含 `data-pose`、`data-status`、`data-phase`、`data-run`、`data-review-set`、`data-scheduler-active`。
 
 实际取证至少保存完整单次分镜，以及各阶段的改选和 Stop；书本组还需检查六段所有边界、P03 ↔ B06 静态差异；接触组检查五段局部次序、手书接触及自然终态与 Stop 的区别；下沿组检查八段/七段次序、书体经过底边、完整源矩形及 T01/T06 连接点。各组均需检查播放/暂停时换组；另验证暂停恢复、隐藏恢复、用户与系统减少动态。采用合成 `visibilitychange` 或浏览器媒体模拟时，明确标为模拟，不写成真实 OS 睡眠/显示器验收。截图保留整数外包围原尺寸，取证清单绑定源图和源码摘要。
 
