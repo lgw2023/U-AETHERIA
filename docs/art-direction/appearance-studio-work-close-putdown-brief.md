@@ -7,3 +7,5 @@
 应用请求固定候选来源、profile、代次与入口。W01 首帧送达后保留旧确认，随后匹配的确认才更新当前使用。旧确认持有的图片随最后一个引用释放。
 
 本机专项采集 17 对静态画面与页面记录、四条件完整播放、一次重播、两种旧样本兼容播放、切换与控制证据。最终提交重新制包验收，四组本地门禁和合并树核对记入当前 PR。
+
+[本机复现步骤](prompts/appearance-studio-work-close-putdown-local.md) · [质量 MD](../quality/appearance-studio-work-close-putdown-r03.md) · [质量 JSON](../quality/appearance-studio-work-close-putdown-r03.json) · [最终交付回执](https://github.com/lgw2023/U-AETHERIA/pull/151)

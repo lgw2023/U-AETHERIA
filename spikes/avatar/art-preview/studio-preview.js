@@ -424,8 +424,8 @@
       pose: playback.pose, phase: playback.phase, route: currentRoute, sourceSha256: preview.assets[currentRoute].sha256 });
     log("playback-phase", phaseEvent());
     function tick(now) {
-      frameRequest = null;
       if (closed || state.preview?.id !== preview.id || playback.run !== run || playback.status !== "playing") return;
+      frameRequest = null;
       const previousIndex = playback.phaseIndex;
       playback = Pose.transition(playback, { type: "tick", run, elapsedMs: now - motionOrigin });
       if (playback.status === "playing" && playback.phaseIndex !== previousIndex) {

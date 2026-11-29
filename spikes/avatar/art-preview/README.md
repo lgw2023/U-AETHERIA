@@ -30,11 +30,13 @@ python3 -B spikes/avatar/pet/qiguang_work_sample.py verify "$WORK_STUDIO_SAMPLE/
 
 工作装实际提供 WP01 开书持书、WP04 窄 V 合拢、WP05 转书握脊、WP03 腰前闭书四个全身静态姿势。页面使用单独姿势控件，不提供此套未具备的半身或八表情。单次合书从共享 `work-close` 读取 240/240/180/540 ms；正常入选和 Stop 为 WP01，自然完成及活动分镜减少动态为 WP03，隐藏取消并保留当前姿势。减少动态下入选为 WP03，仍可手选四张静态原图；恢复显示或关闭减少动态都不续播。本页不增加暂停/恢复控件。
 
-两张卡分别保存本页最新成功导入的配置，已导入后可以双向点选。点击未载入卡打开对应的本机目录选择入口，取消选择不改变当前预览或待确认操作。选择已加载配置会终止旧播放和待确认申请，保留已确认外观；新导入失败保留旧预览与配置。替换同类包时，旧包如仍被当前确认引用则继续持有，引用结束后释放。该列表只在当前页面存活，重载后重新导入。
+在工作装下选择“合书至空手”，导入十四姿势样本目录，或一次选入清单和 14 张 PNG。准备和核验命令见[R03 本机任务](../../../docs/art-direction/prompts/appearance-studio-work-close-putdown-local.md)。进入预览时显示空手 W01。点“播放一次”从 WP01 开始，经闭书、下放、撤托和下沿离场回到空手，全程 2820 ms。停止或播放中开启减少动态回 W01。静态时开启减少动态保留手选姿势，隐藏冻结当时的画面，恢复后保持静止。
+
+基础装和两种工作装样本分别保存本页最新成功导入的配置，已导入后可以双向点选。点击未载入卡打开对应的本机目录选择入口，取消选择不改变当前预览或待确认操作。选择已加载配置会终止旧播放和待确认申请，保留已确认外观；新导入失败保留旧预览与配置。替换同类包时，旧包如仍被当前确认引用则继续持有，引用结束后释放。该列表只在当前页面存活，重载后重新导入。
 
 “正在预览”与“当前使用（演示）”分别显示。主操作为“演示应用”；自动或手动演示均先收到首帧、再收到当前请求的确认。首帧本身不会更新当前使用，失败、取消与迟到回执保留旧确认。页面不写Core Binding。折叠面板的许可、缺失和不支持状态为故障场景演示，不是实际许可核准。
 
-演示申请固定使用配置入口作为首帧：基础装 `full/E02`，工作装 `work/WP01`。手选 WP05、自然结束 WP03 或开启减少动态均不改写该申请首帧；当前预览仍可保持其实际姿势。回执须匹配申请代次、candidate 身份和固定 route。此处没有更改角色身份、文字服务、会话或生产 Active Binding。
+演示申请固定使用配置入口作为首帧：基础装 `full/E02`，合书 `work/WP01`，合书至空手 `work/W01`。手选 WP05、自然结束 WP03 或开启减少动态均不改写该申请首帧；当前预览仍可保持其实际姿势。回执须匹配申请代次、profile、候选来源和固定 route。此处没有更改角色身份、文字服务、会话或生产 Active Binding。
 
 导出JSON记录实际来源摘要、`profileId`、入口与当前 route、sequence/controlPolicy、本页 `loadedProfiles`、显示形态、调度、请求代次与事件，省略图片字节、本机路径和Blob URL。静态时无持续RAF，已加载配置和已确认资源按引用持有；清空、真实重载或离开时全部释放。`window.AppearanceStudioReview.snapshot()`为只读取证入口，普通验收优先使用页面的真实JSON下载。
 
@@ -45,7 +47,7 @@ npm test
 AVATAR_PREVIEW_ARTIFACTS=<仓库外证据目录> npm run test:browser
 ```
 
-`studio-reference.js`由现有C03索引及W06准备器生成，`workClosing` 字段由工作装准备器独立导出，均只含公开元数据；更新源登记后执行`export-studio-reference.py`再用`--check`核对。浏览器回归使用两种明确的合成包，保留既有14场景并增加10场景：四姿势/能力、双向切换、跨配置回执、在途导入、引用替换、四轮真实时钟合书、四相位控制及清理。系统减少动态使用媒体模拟，隐藏使用受控事件；四相位控制矩阵在页面 rAF 同一任务内投递合成 DOM 事件并记录 `isTrusted=false`，其他真实点选及四轮正常时钟实播分别留证。默认使用锁定Playwright的Chromium；已有浏览器可通过`AVATAR_PREVIEW_BROWSER_EXECUTABLE`指定（工作室专项另接受`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`），记录实际版本。测试代码就绪不代表浏览器已执行；原件页面、正常实播与最终四组按最终提交单独留证。基础装历史记录见[阶段报告](../../../docs/quality/appearance-studio-prototype-r01-2026-11-27.md)，本机步骤见[Codex任务](../../../docs/art-direction/prompts/appearance-studio-local-codex-2026-11-27.md)。
+`studio-reference.js`由现有C03索引及W06准备器生成，`workClosing` 字段由工作装准备器独立导出，均只含公开元数据；更新源登记后执行`export-studio-reference.py`再用`--check`核对。R03 还从十四源准备器导出 `workClosePutdown`。浏览器回归使用三种明确的合成包。R02 的检查包括四姿势/能力、双向切换、跨配置回执、在途导入、引用替换、四轮真实时钟合书、四相位控制及清理。系统减少动态使用媒体模拟，隐藏使用受控事件；四相位控制矩阵在页面 rAF 同一任务内投递合成 DOM 事件并记录 `isTrusted=false`，其他真实点选及四轮正常时钟实播分别留证。默认使用锁定Playwright的Chromium；已有浏览器可通过`AVATAR_PREVIEW_BROWSER_EXECUTABLE`指定（工作室专项另接受`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`），记录实际版本。测试代码就绪不代表浏览器已执行；原件页面、正常实播与最终四组按最终提交单独留证。基础装历史记录见[阶段报告](../../../docs/quality/appearance-studio-prototype-r01-2026-11-27.md)，本机步骤见[Codex任务](../../../docs/art-direction/prompts/appearance-studio-local-codex-2026-11-27.md)。
 
 ## 一次检查怎样进行
 

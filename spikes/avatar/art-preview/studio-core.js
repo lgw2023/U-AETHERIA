@@ -196,6 +196,7 @@
       assets, filesByRoute,
       metadata: {
         profileId,
+        sampleSchema: manifest?.schema || null,
         semanticRoutes: Object.keys(assets).length,
         uniquePng: new Set(Object.values(assets).map(item => item.sha256)).size,
         sourceCommit: manifest ? manifest.source_commit : null,
