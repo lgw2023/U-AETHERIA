@@ -30,7 +30,7 @@
   "reuse_policy": "Assemble these exact accepted raw bytes from retained packages on the local Mac. Do not regenerate, resize, recrop, align, repaint or re-encode originals; no new large asset ZIP is required.",
   "raw_bytes_in_public_repository": false,
   "source_reference_only": true,
-  "normal_clock_work_putdown_acceptance": "not_run_for_this_stage",
+  "normal_clock_work_putdown_acceptance": "see docs/quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.json",
   "sources": [
     {
       "id": "WP03",
