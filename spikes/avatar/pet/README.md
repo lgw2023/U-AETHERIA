@@ -439,3 +439,5 @@ Messages 地址在 base URL 末尾添加 `/v1/messages`，已有末段 `/v1` 时
 「查看历史」分页显示已持久记录。继续翻页使用同一水位，刷新历史获取更新的快照。会话归档保留原草稿与历史，停用发送并撤销其排队回复。恢复沿用原 ID。角色归档时，先在「管理角色」恢复角色。已审核记忆与人格的使用继续遵守各自权限，停用记忆可在「角色记忆」操作。
 
 老版本 Core 会提示升级才能使用管理和可靠新建。本机专项与复现见 [A15 验收报告](../../../docs/quality/avatar-a15-conversation-manager-acceptance.md)。
+
+[#148 工作装合书至空手原生样本 R01](https://github.com/lgw2023/U-AETHERIA/issues/148) 使用独立十四源样本，显式 Play 从 WP01 开始，2820 ms 后回 W01。见[制包、构建及本机验收命令](../../../docs/art-direction/prompts/qiguang-work-close-putdown-native-local-codex-2026-11-29.md)和[原件实窗记录](../../../docs/quality/qiguang-work-close-putdown-native-r01-2026-11-29.md)。

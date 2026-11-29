@@ -124,3 +124,5 @@ Live2D 交付相同关键姿势和动作时间线，补充身体、眼部、口�
 固定完整 1086×1448 源画布与角色站位，书体越过源下沿时才减少可见部分，靴底不作为消失线；不以缩小、淡出或整图位移替代原画分镜。四帧 work-closing 的 240/240/180/540 ms 节拍、减少动态终态、Stop 规则、W06 schema、原生与 W07 工作室继续保留；生产衣装 Binding 另行交接。
 
 [#146 工作装合书至空手完整串接 R01](qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](../quality/qiguang-work-close-putdown-r01-2026-11-29.md)。
+
+[#148 工作装合书至空手原生样本 R01](https://github.com/lgw2023/U-AETHERIA/issues/148) 使用独立十四源样本，显式 Play 从 WP01 开始，2820 ms 后回 W01。见[制包、构建及本机验收命令](../art-direction/prompts/qiguang-work-close-putdown-native-local-codex-2026-11-29.md)和[原件实窗记录](../quality/qiguang-work-close-putdown-native-r01-2026-11-29.md)。

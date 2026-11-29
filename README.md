@@ -114,3 +114,5 @@ WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHE
 四姿势 1200 ms 合书、原生样本、两衣装工作室与 15 张静态继续保留。当前网页放书使用既有原件；原生放书、生产 Binding 和平台专项各自交付。A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 已保留，A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。
 
 M3 iPhone 产品客户端、M4 主动行为与设备同步、M5 正式发行处于规划阶段。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)
+
+[#148 工作装合书至空手原生样本 R01](https://github.com/lgw2023/U-AETHERIA/issues/148) 使用独立十四源样本，显式 Play 从 WP01 开始，2820 ms 后回 W01。见[制包、构建及本机验收命令](docs/art-direction/prompts/qiguang-work-close-putdown-native-local-codex-2026-11-29.md)和[原件实窗记录](docs/quality/qiguang-work-close-putdown-native-r01-2026-11-29.md)。

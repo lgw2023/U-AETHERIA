@@ -1,0 +1,320 @@
+{
+  "issue": 148,
+  "pr": 149,
+  "stage": "original candidate",
+  "tested_head": "344d440f56696cb9fe18829aa96b1cbcd78bcaec",
+  "schema": "qiguang-work-close-putdown-sample/v1",
+  "configured_ms": 2820,
+  "provenance": {
+    "docs/art-direction/qiguang-work-book-putdown-sources.json": "0ae7794a91fd164d885ba6feff2e3a50332a34568bcf67683dcfb71d6c2456a5",
+    "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400"
+  },
+  "timing": {
+    "export": "getScript('work-close-putdown')",
+    "path": "spikes/avatar/art-preview/pose-preview-core.js",
+    "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
+  },
+  "originals": 14,
+  "new_art": 0,
+  "snapshots": {
+    "requests": 14,
+    "png": 56,
+    "paired_json": 14,
+    "review": "agent inspection of all four condition sheets"
+  },
+  "stop": {
+    "requests": 4,
+    "png": 16,
+    "paired_json": 4,
+    "rgba_changed_pixels": 0
+  },
+  "window": {
+    "window_number": 34194,
+    "window_visible": true,
+    "occlusion_visible": true,
+    "window_backing_scale": 1,
+    "window_frame_pt": [
+      975,
+      813,
+      610,
+      362
+    ],
+    "portrait_frame_pt": [
+      20,
+      62,
+      186,
+      248
+    ],
+    "viewport_pt": [
+      186,
+      248
+    ],
+    "actual_system_reduce_motion": false
+  },
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "system_preference": {
+    "actual": false,
+    "effective": false,
+    "source": "system"
+  },
+  "normal": [
+    {
+      "ms": 2827.874,
+      "segments": [
+        {
+          "pose": "WP01",
+          "configured_ms": 240,
+          "measured_ms": 240.634,
+          "measured_boundary_ms": 0.0
+        },
+        {
+          "pose": "WP04",
+          "configured_ms": 240,
+          "measured_ms": 240.241,
+          "measured_boundary_ms": 240.634
+        },
+        {
+          "pose": "WP05",
+          "configured_ms": 180,
+          "measured_ms": 180.164,
+          "measured_boundary_ms": 480.875
+        },
+        {
+          "pose": "WP03",
+          "configured_ms": 540,
+          "measured_ms": 540.563,
+          "measured_boundary_ms": 661.039
+        },
+        {
+          "pose": "WP06",
+          "configured_ms": 180,
+          "measured_ms": 180.697,
+          "measured_boundary_ms": 1201.602
+        },
+        {
+          "pose": "WP07",
+          "configured_ms": 180,
+          "measured_ms": 181.095,
+          "measured_boundary_ms": 1382.299
+        },
+        {
+          "pose": "WP08",
+          "configured_ms": 180,
+          "measured_ms": 180.428,
+          "measured_boundary_ms": 1563.394
+        },
+        {
+          "pose": "WP09",
+          "configured_ms": 120,
+          "measured_ms": 120.595,
+          "measured_boundary_ms": 1743.822
+        },
+        {
+          "pose": "WP10",
+          "configured_ms": 120,
+          "measured_ms": 121.097,
+          "measured_boundary_ms": 1864.417
+        },
+        {
+          "pose": "WP11",
+          "configured_ms": 120,
+          "measured_ms": 120.322,
+          "measured_boundary_ms": 1985.514
+        },
+        {
+          "pose": "WP12",
+          "configured_ms": 120,
+          "measured_ms": 120.613,
+          "measured_boundary_ms": 2105.836
+        },
+        {
+          "pose": "WP13",
+          "configured_ms": 120,
+          "measured_ms": 121.095,
+          "measured_boundary_ms": 2226.448
+        },
+        {
+          "pose": "WP14",
+          "configured_ms": 120,
+          "measured_ms": 120.247,
+          "measured_boundary_ms": 2347.543
+        },
+        {
+          "pose": "W01",
+          "configured_ms": 360,
+          "measured_ms": 360.084,
+          "measured_boundary_ms": 2467.79
+        }
+      ]
+    },
+    {
+      "ms": 2826.746,
+      "segments": [
+        {
+          "pose": "WP01",
+          "configured_ms": 240,
+          "measured_ms": 240.182,
+          "measured_boundary_ms": 0.0
+        },
+        {
+          "pose": "WP04",
+          "configured_ms": 240,
+          "measured_ms": 241.079,
+          "measured_boundary_ms": 240.182
+        },
+        {
+          "pose": "WP05",
+          "configured_ms": 180,
+          "measured_ms": 181.079,
+          "measured_boundary_ms": 481.261
+        },
+        {
+          "pose": "WP03",
+          "configured_ms": 540,
+          "measured_ms": 541.087,
+          "measured_boundary_ms": 662.34
+        },
+        {
+          "pose": "WP06",
+          "configured_ms": 180,
+          "measured_ms": 180.389,
+          "measured_boundary_ms": 1203.427
+        },
+        {
+          "pose": "WP07",
+          "configured_ms": 180,
+          "measured_ms": 180.174,
+          "measured_boundary_ms": 1383.816
+        },
+        {
+          "pose": "WP08",
+          "configured_ms": 180,
+          "measured_ms": 180.684,
+          "measured_boundary_ms": 1563.99
+        },
+        {
+          "pose": "WP09",
+          "configured_ms": 120,
+          "measured_ms": 120.117,
+          "measured_boundary_ms": 1744.674
+        },
+        {
+          "pose": "WP10",
+          "configured_ms": 120,
+          "measured_ms": 120.16,
+          "measured_boundary_ms": 1864.79
+        },
+        {
+          "pose": "WP11",
+          "configured_ms": 120,
+          "measured_ms": 120.132,
+          "measured_boundary_ms": 1984.95
+        },
+        {
+          "pose": "WP12",
+          "configured_ms": 120,
+          "measured_ms": 120.106,
+          "measured_boundary_ms": 2105.082
+        },
+        {
+          "pose": "WP13",
+          "configured_ms": 120,
+          "measured_ms": 120.127,
+          "measured_boundary_ms": 2225.188
+        },
+        {
+          "pose": "WP14",
+          "configured_ms": 120,
+          "measured_ms": 121.115,
+          "measured_boundary_ms": 2345.315
+        },
+        {
+          "pose": "W01",
+          "configured_ms": 360,
+          "measured_ms": 360.316,
+          "measured_boundary_ms": 2466.429
+        }
+      ]
+    }
+  ],
+  "visual_runs_ms": [
+    2831.676,
+    2826.634
+  ],
+  "fault_run_ms": 2826.092,
+  "cancellations": [
+    {
+      "control": "stop",
+      "cancelled_pose": "WP04",
+      "observed_after_start_ms": 31868.857,
+      "stale_events": 0
+    },
+    {
+      "control": "stop",
+      "cancelled_pose": "WP03",
+      "observed_after_start_ms": 28712.741,
+      "stale_events": 0
+    },
+    {
+      "control": "stop",
+      "cancelled_pose": "WP11",
+      "observed_after_start_ms": 25552.268,
+      "stale_events": 0
+    },
+    {
+      "control": "stop",
+      "cancelled_pose": "W01",
+      "observed_after_start_ms": 22391.692,
+      "stale_events": 0
+    },
+    {
+      "control": "select",
+      "cancelled_pose": "WP05",
+      "observed_after_start_ms": 19233.71,
+      "stale_events": 0
+    },
+    {
+      "control": "select",
+      "cancelled_pose": "WP06",
+      "observed_after_start_ms": 16078.827,
+      "stale_events": 0
+    },
+    {
+      "control": "reduce",
+      "cancelled_pose": "WP03",
+      "observed_after_start_ms": 12920.787,
+      "stale_events": 0
+    },
+    {
+      "control": "hide",
+      "cancelled_pose": "WP07",
+      "observed_after_start_ms": 9767.322,
+      "stale_events": 0
+    },
+    {
+      "control": "reload",
+      "cancelled_pose": "WP05",
+      "observed_after_start_ms": 3175.106,
+      "stale_events": 0
+    }
+  ],
+  "exit_paths": [
+    "quit",
+    "eof",
+    "window-close"
+  ],
+  "visual": "agent reviewed recorded application-window pictures; no separate human signoff",
+  "new_1800s": 0,
+  "evidence_root": "issue148-native-r01",
+  "receipts": {
+    "bundle/sample.json": "ec9b717b357cea5138ebf7d6d465fc3dbcfce65f7f1f6f2460a08ded8050f248",
+    "build/build-source.json": "2b02dfb1fdb416c9810e9377844b2f9768452cced7d90c51e6eb8eecbb480e5b",
+    "original/summary.json": "cb105bada3398442eb9c44739e79238f387ce0ab59d1cb48235abe9ba5efb9a8",
+    "visual/summary.json": "d8c3540a892e883af22ed3d9445562b1418bb65877883e34779a0588d42e7bc3",
+    "visual/window.mp4": "6d112dab1ad0d052ed083f60cbd8932d9239c8ad96790862933063e73a261e67",
+    "visual/video-analysis.json": "11e9c07b7924607472be62e949097851b0091a67f7bd9f0704cad00fb6f6ab21",
+    "inspection/sources.json": "3d66fc64e99f185ae4cac85cce9b346b8c1dcbfd3ccaa902102764bdda1b99d7",
+    "inspection/stop-rgba.json": "1f1396316be3239e046c69c7882b1910b693fd6b2923043bba0999523ce27acc"
+  },
+  "final_record": "https://github.com/lgw2023/U-AETHERIA/pull/149"
+}
