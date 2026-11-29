@@ -30,7 +30,7 @@ class WorkshopLink:
         if type(revision) is not int or not 0 <= revision < 2**53:
             raise ValueError("invalid surface revision")
         with self.lock:
-            if self.closed or revision < self.revision or (method == "workshop_receipt" and revision != self.revision):
+            if self.closed or revision < self.revision or (method in ("workshop_receipt", "workshop_validate") and revision != self.revision):
                 return {"local_end": "retired_window"}
             expected = {k: self.scope[k] for k in ("character_id", "conversation_id")}
             if body.get("binding") != expected or not self.scope["conversation_id"]:
@@ -41,10 +41,14 @@ class WorkshopLink:
                 self.generation = self.catalog.retire_window(self.epoch, 0)
                 self.revision = revision
             fields = {}
-            if method == "workshop_receipt":
+            if method in ("workshop_receipt", "workshop_validate"):
                 if body.get("generation") != self.generation:
                     return {"local_end": "retired_window"}
-                fields = {k: body[k] for k in ("command_id", "core_epoch", "operation", "turn_id", "stages")}
+                fields = {k: body[k] for k in ("command_id", "core_epoch", "operation", "turn_id")}
+                if method == "workshop_receipt":
+                    fields["stages"] = body["stages"]
+            if "outfit_scope" in body:
+                fields["outfit_scope"] = body["outfit_scope"]
             try:
                 return asyncio.run(request(self.state, method, **self.scope, **fields, generation=self.generation))
             except RequestRejected as exc:

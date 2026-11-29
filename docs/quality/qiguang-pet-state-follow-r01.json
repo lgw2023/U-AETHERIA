@@ -1,0 +1,12 @@
+{
+  "issue": 160,
+  "baseline": "a47480b6d7ff5362a6707980aff04bd19b33faac",
+  "adapter": "qiguang-base-full-expressions",
+  "mapping": {"attentive": "E02", "thinking": "E07", "speaking": "E01", "idle": "E02", "unavailable": "E02"},
+  "mode": "private window profile, explicit opt-in",
+  "development_run": {"operation": "follow", "observed": ["E02", "E07", "E01", "E02"], "loopback_requests": 2},
+  "new_art": 0,
+  "external_provider_requests": 0,
+  "evidence_index": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-state-follow-r01/acceptance-index.json",
+  "separate_acceptance": ["iOS", "physical 2x", "system settings", "independent human signoff"]
+}

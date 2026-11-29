@@ -1,4 +1,8 @@
 #import "WorkshopFollower.h"
+#import "PetOutfits.h"
+#ifdef PET_INSTRUMENTATION
+#include <atomic>
+#endif
 #import "../apple/Spike.h"
 
 // Pending entries and attempt counts belong to the serial I/O queue.
@@ -22,10 +26,12 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     NSUInteger _revision;
 #ifdef PET_INSTRUMENTATION
     NSUInteger _reads, _inFlight, _peakInFlight;
+    std::atomic<NSUInteger> _queueDepth;
     double _readMs, _longestReadMs;
 #endif
     BOOL _enabled, _motion, _expressions, _polling, _switching;
-    NSDictionary *_current, *_binding;
+    NSDictionary *_current, *_binding, *_staticScope;
+    PetOutfits *_staticTarget;
     NSMutableArray<NSDictionary *> *_pending;
     NSUInteger _attempts;
 }
@@ -42,7 +48,8 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 
 - (void)retire {
     // Reset delivers an interruption before the fence on the same serial queue.
-    [_player select:@"待机" motionAllowed:NO];
+    if (_staticTarget) [_staticTarget retireAutomatic];
+    else [_player select:@"待机" motionAllowed:NO];
     NSNumber *old = @(_revision++);
     NSDictionary *body = @{@"revision": old, @"binding": _binding};
     dispatch_async(_io, ^{
@@ -52,11 +59,19 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     _current = nil;
 }
 
+- (void)setStaticTarget:(PetOutfits *)target scope:(NSDictionary *)scope {
+    if (_staticTarget == target && (_staticScope == scope || [_staticScope isEqual:scope])) return;
+    if (_enabled) [self retire];
+    _enabled = NO;
+    _staticTarget = target;
+    _staticScope = [scope copy];
+}
+
 - (void)configureVisible:(BOOL)visible automatic:(BOOL)automatic motion:(BOOL)motion expressions:(BOOL)expressions {
     BOOL enabled = visible && automatic;
     if (enabled == _enabled && motion == _motion && expressions == _expressions) return;
     if (_enabled) [self retire];
-    else if (enabled) [_player select:@"待机" motionAllowed:NO];
+    else if (enabled && !_staticTarget) [_player select:@"待机" motionAllowed:NO];
     _enabled = enabled;
     _motion = motion;
     _expressions = expressions;
@@ -66,6 +81,9 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     for (NSDictionary *receipt in _pending)
         receiptEvent(@"workshop_local_end", receipt, @{@"reason": reason});
     [_pending removeAllObjects];
+#ifdef PET_INSTRUMENTATION
+    _queueDepth.store(0);
+#endif
     _attempts = 0;
 }
 
@@ -92,6 +110,9 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         }
         if (end) receiptEvent(@"workshop_local_end", receipt, @{@"reason": end});
         [_pending removeObjectAtIndex:0];
+#ifdef PET_INSTRUMENTATION
+        _queueDepth.store(_pending.count);
+#endif
         _attempts = 0;
     }
 }
@@ -108,7 +129,8 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     NSDictionary *lease = [item[@"command_id"] isEqual:_current[@"command_id"]] ? _current : item;
     receipt[@"expires_at"] = lease[@"expires_at"];
     receipt[@"stages"] = stages;
-    receipt[@"binding"] = _binding;
+    receipt[@"binding"] = item[@"binding"];
+    if (item[@"outfit_scope"]) receipt[@"outfit_scope"] = item[@"outfit_scope"];
     receipt[@"revision"] = @(revision);
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
@@ -116,7 +138,8 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
                    @"core_epoch": item[@"core_epoch"], @"turn_id": item[@"turn_id"],
                    @"generation": item[@"generation"], @"trace_seq": @([_player traceSequence]),
                    @"state": item[@"semantic_state"], @"operation": item[@"operation"],
-                   @"digest": [_player imageDigest] ?: @"", @"player": [_player state] ?: @{}});
+                   @"digest": item[@"outfit_scope"] ? @"" : ([_player imageDigest] ?: @""),
+                   @"player": item[@"outfit_scope"] ? @{} : ([_player state] ?: @{})});
 #endif
     dispatch_async(_io, ^{
         if (self->_pending.count >= PendingLimit) {
@@ -124,6 +147,9 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
             return;
         }
         [self->_pending addObject:receipt];
+#ifdef PET_INSTRUMENTATION
+        self->_queueDepth.store(self->_pending.count);
+#endif
         if (self->_pending.count == 1) [self flushReceipts];
     });
 }
@@ -131,7 +157,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)pollMetrics {
     return @{@"reads": @(_reads), @"total_ms": @(_readMs), @"max_ms": @(_longestReadMs),
-             @"in_flight": @(_inFlight), @"peak_in_flight": @(_peakInFlight)};
+             @"receipt_queue": @(_queueDepth.load()), @"in_flight": @(_inFlight), @"peak_in_flight": @(_peakInFlight)};
 }
 #endif
 
@@ -161,7 +187,8 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     if (_polling) return;
     NSUInteger revision = _revision;
     _polling = YES;
-    NSDictionary *body = @{@"revision": @(revision), @"binding": _binding};
+    NSMutableDictionary *body = [@{@"revision": @(revision), @"binding": _binding} mutableCopy];
+    if (_staticScope) body[@"outfit_scope"] = _staticScope;
 #ifdef PET_INSTRUMENTATION
     ++_inFlight;
     _peakInFlight = MAX(_inFlight, _peakInFlight);
@@ -180,7 +207,11 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 #endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
-            if (item && !item[@"unavailable"]) [self apply:item revision:revision];
+            if (self->_staticTarget || (item && !item[@"unavailable"])) {
+                NSMutableDictionary *request = [item mutableCopy];
+                [request addEntriesFromDictionary:body];
+                [self apply:request revision:revision];
+            }
         });
     });
 }
@@ -197,7 +228,16 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     BOOL animate = _motion && [_current[@"semantic_state"] isEqual:@"attentive"] &&
         [item[@"turn_id"] isEqual:_current[@"turn_id"]] && [item[@"core_epoch"] isEqual:_current[@"core_epoch"]];
     __weak WorkshopFollower *weak = self;
-    if (_player) {
+    if (_staticTarget) {
+        [_staticTarget retireAutomatic];
+        _current = item;
+        NSString *code = _expressions ? @{@"thinking":@"E07", @"speaking":@"E01"}[item[@"semantic_state"]] : nil;
+        [_staticTarget presentAutomatic:code ?: @"E02" request:item valid:^BOOL{
+            WorkshopFollower *s = weak;
+            return s && revision == s->_revision && [s->_current[@"command_id"] isEqual:item[@"command_id"]] &&
+                [s->_current[@"expires_at"] doubleValue] > NSDate.date.timeIntervalSince1970 * 1000;
+        } receipt:^(NSArray *stages) { [weak record:stages intent:item revision:revision]; }];
+    } else if (_player) {
         [_player presentState:item[@"semantic_state"] animateThinking:animate expressions:_expressions
                       receipt:^(NSArray *stages) { [weak record:stages intent:item revision:revision]; }];
     } else {

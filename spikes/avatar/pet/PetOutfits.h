@@ -9,6 +9,14 @@
 - (void)action:(NSString *)name;
 - (void)setAllowsMotion:(BOOL)allowed;
 - (void)stopMotion;
+@property(copy) void (^manualControl)(void);
+@property BOOL watchBaseBinding;
+@property(readonly) BOOL ownsPresentation;
+- (NSDictionary *)automaticScope;
+- (void)prepareAutomatic;
+- (void)retireAutomatic;
+- (void)presentAutomatic:(NSString *)code request:(NSDictionary *)request
+                   valid:(BOOL (^)(void))valid receipt:(void (^)(NSArray *))receipt;
 - (NSDictionary *)expressionWatch;
 - (void)checkedWatch:(NSDictionary *)watch reply:(NSDictionary *)reply;
 - (void)cancel;

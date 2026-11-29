@@ -6,6 +6,7 @@ import time
 
 from .history import turn_snapshot_live
 from .identity import LEGACY, Scope, now_ms
+from .outfits import PROFILE, package
 from .store import Rejected
 
 
@@ -58,7 +59,7 @@ def intent(store, scope, row, generation, outfit, recipient, streaming, core_epo
 
 
 # Private M0 read model for the resident native surface. Core restart discards deliveries.
-WORKSHOP_METHODS = frozenset({"workshop_state", "workshop_receipt", "workshop_retire"})
+WORKSHOP_METHODS = frozenset({"workshop_state", "workshop_validate", "workshop_receipt", "workshop_retire"})
 COMMITTED = ["accepted", "started", "visual_committed", "completed"]
 VISUAL = COMMITTED[:-1]
 INTERRUPTED = [*VISUAL, "interrupted"]
@@ -103,6 +104,7 @@ class Surface:
     scope: Scope
     current: Delivery | None = None
     previous: Delivery | None = None
+    outfit_scope: dict | None = None
     retired: bool = False
     issued: int = 0
 
@@ -149,20 +151,30 @@ class WorkshopPresentations:
                 or not surface.isalnum() or type(generation) is not int or not 0 < generation < 2**53
                 or scope == LEGACY):
             raise Rejected("invalid_request")
+        outfit_scope = request.get("outfit_scope")
+        if outfit_scope is not None and method != "workshop_retire":
+            if not isinstance(outfit_scope, dict) or outfit_scope.get("character_id") != scope.character_id:
+                raise Rejected("stale_binding")
+            inspected = core.outfits.command(dict(method="outfit_inspect", character_id=scope.character_id,
+                profile_id=PROFILE, lease=outfit_scope.get("renderer_lease"), core_epoch=core.generation))
+            active = inspected["active"]
+            if (not active or active != outfit_scope.get("active") or inspected["pending"]
+                    or any(active["ticket"].get(k) != v for k, v in package("base").items())):
+                raise Rejected("stale_binding")
         slot = self.surfaces.get(surface)
         if not slot or generation > slot.generation:
-            if method == "workshop_receipt":
+            if method in ("workshop_receipt", "workshop_validate"):
                 raise Rejected("stale_presentation")
             if not slot and len(self.surfaces) >= 128:
                 raise Rejected("queue_full")
-            slot = self.surfaces[surface] = Surface(generation, scope)
+            slot = self.surfaces[surface] = Surface(generation, scope, outfit_scope=outfit_scope)
         if generation != slot.generation or scope != slot.scope:
             raise Rejected("stale_presentation")
         if method == "workshop_retire":
             slot.retired = True
             slot.current = slot.previous = None
             return {"retired": True}
-        if slot.retired:
+        if slot.retired or slot.outfit_scope != outfit_scope:
             raise Rejected("stale_presentation")
         if not core.store.conversations.active(scope):
             raise Rejected("scope_inactive")
@@ -177,7 +189,7 @@ class WorkshopPresentations:
             ORDER BY e.history_seq DESC LIMIT 1
         """, scope).fetchone()
         if not latest:
-            if method == "workshop_receipt":
+            if method in ("workshop_receipt", "workshop_validate"):
                 raise Rejected("stale_presentation")
             return {"semantic_state": "idle"}
         op, conversation_version, permission_version = latest
@@ -185,9 +197,15 @@ class WorkshopPresentations:
         if method == "workshop_receipt":
             return slot.receive(core, op, versions, request)
         recipient = getattr(core, "effective_recipient", core.recipient)
-        item = intent(core.store, scope, core.store.get(op), generation, "DeepSeek", recipient,
+        item = intent(core.store, scope, core.store.get(op), generation, "qiguang-base" if outfit_scope else "DeepSeek", recipient,
                       any(d["id"] == op for d in core.deltas), core.generation)
         identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
+        if method == "workshop_validate":
+            delivery = slot.current
+            if (not delivery or delivery.selection != identity or delivery.expires_at <= now_ms()
+                    or any(request.get(k) != v for k, v in delivery.keys.items())):
+                raise Rejected("stale_presentation")
+            return {"valid": True}
         keys = slot.issue(identity, item, op, versions)
         return {**keys, **scope._asdict(), "generation": generation,
                 "semantic_state": item["semantic_state"], "expires_at": item["expires_at"]}
