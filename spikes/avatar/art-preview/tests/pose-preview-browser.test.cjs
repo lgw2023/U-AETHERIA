@@ -220,7 +220,7 @@ scenario("failed and superseded batches retain confirmed images and release obje
   await page.locator("#clearPoseFiles").click();
   assert.equal(await page.locator("#poseImage").isVisible(), false);
   assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
-  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 1, "only the most recent JSON download remains until exit");
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0, "clear releases the JSON download as well as images");
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
   assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
 });
@@ -455,7 +455,7 @@ scenario("contact and book share replaced endpoint sources without reviving paus
   assert.equal(contact.reviewSet.id,"contact");
   await page.locator("#clearPoseFiles").click();
   assert.equal(await page.locator("#poseSourceBadge").textContent(),"0 / 10 张已载入");
-  assert.equal(await page.evaluate(()=>window.__poseTestUrls.size),1,"only the latest review download remains");
+  assert.equal(await page.evaluate(()=>window.__poseTestUrls.size),0,"clear releases the review download");
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:false})));
   assert.equal(await page.evaluate(()=>window.__poseTestUrls.size),0);
 });
@@ -568,7 +568,7 @@ scenario("boundary and contact share T endpoints while replacement and group cha
   assert.equal(retained.sources.length,21);
   assert.ok(retained.requiredPoseIds.every(id=>!/^U|^D/.test(id)));
   await page.locator("#clearPoseFiles").click();
-  assert.equal(await page.evaluate(()=>window.__poseTestUrls.size),1);
+  assert.equal(await page.evaluate(()=>window.__poseTestUrls.size),0);
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pagehide",{persisted:false})));
   assert.equal(await page.evaluate(()=>window.__poseTestUrls.size),0);
 });
@@ -949,7 +949,7 @@ scenario("work invalid import rolls back every new source and clear releases con
   assert.equal(await page.locator("#poseCanvas").getAttribute("data-pose"), "WP01");
   assert.equal(await page.locator("#poseImage").isVisible(), false);
   assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
-  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 1);
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
   assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
 });
@@ -1272,9 +1272,9 @@ scenario("work putdown later imports invalidate delayed success and errors while
   }
   await delay("-cleared-pending");
   await page.locator("#clearPoseFiles").click();
-  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 1);
+  assert.equal(await page.evaluate(() => window.__poseTestUrls.size), 0);
   await page.evaluate(() => window.__poseReleaseDecode());
-  await waitForFixture(page, () => window.__poseTestUrls.size === 1);
+  await waitForFixture(page, () => window.__poseTestUrls.size === 0);
   await advance(page, 5000);
   assert.equal(await page.locator("#poseSourceBadge").textContent(), "0 / 11 张已载入");
   assert.equal(await page.locator("#poseCanvas").getAttribute("data-pose"), "W01");

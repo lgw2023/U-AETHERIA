@@ -239,10 +239,15 @@
   document.addEventListener("visibilitychange", () => dispatch({ type: "hidden", value: document.hidden }));
   const mediaChanged = event => dispatch({ type: "reduce", source: "system", value: event.matches });
   if (preference.addEventListener) preference.addEventListener("change", mediaChanged); else preference.addListener(mediaChanged);
+  function releaseDownloads() {
+    downloadUrls.forEach(url => URL.revokeObjectURL(url));
+    downloadUrls.clear();
+  }
   $("clearPoseFiles").addEventListener("click", () => {
     loadSequence += 1;
     pendingBatches.forEach(urls => urls.forEach(url => URL.revokeObjectURL(url)));
     assets.forEach(asset => URL.revokeObjectURL(asset.url));
+    releaseDownloads();
     assets = new Map(); loading = false;
     image.removeAttribute("src");
     $("poseImportError").hidden = true;
@@ -269,7 +274,7 @@
     downloadUrls.add(url);
     const link = document.createElement("a"); link.href = url; link.download = "qiguang-pose-review-" + report.timestamp.replace(/[:.]/g, "-") + ".json";
     document.body.append(link); link.click(); link.remove();
-    // Revoke previous downloads; keep this one alive until the next export or page exit.
+    // Revoke previous downloads; keep this one alive until the next export, clear, or page exit.
     for (const old of downloadUrls) if (old !== url) { URL.revokeObjectURL(old); downloadUrls.delete(old); }
     $("poseExportStatus").textContent = "已导出原图摘要、当前画面和最近 " + events.length + " 条控制事件；目视状态仍为 pending。";
   });
@@ -279,7 +284,7 @@
     loadSequence += 1;
     pendingBatches.forEach(urls => urls.forEach(url => URL.revokeObjectURL(url)));
     assets.forEach(asset => URL.revokeObjectURL(asset.url));
-    downloadUrls.forEach(url => URL.revokeObjectURL(url));
+    releaseDownloads();
   });
   renderReviewSet(); render(); record("initial");
 })();
