@@ -913,10 +913,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (_polling)
         return;
     _polling = YES;
+    NSDictionary *watch = [_outfits expressionWatch];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSDictionary *r = post(@"pet_control", @{});
+        NSDictionary *r = post(@"pet_control", watch ? @{@"expression_scope":watch} : @{});
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_polling = NO;
+            [self->_outfits checkedWatch:watch reply:r[@"expression_scope"]];
             self->_health = r[@"health"] ?: @{};
             NSNumber *pid = self->_health[@"core_pid"];
             if (![pid isKindOfClass:NSNumber.class]) [self->_outfits stopMotion];
@@ -936,6 +938,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     [self systemPreferences:nil];
                     [self reportWindow:@"fixture_preferences"];
                 } else if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
+                    self->_outfits.testExpressionDraw = command[@"expression_draw"];
                     self->_outfits.testStopRoute = command[@"stop_route"];
                     self->_outfits.testStopIndex = command[@"stop_index"];
                     [self menuNeedsUpdate:self->_menu];
