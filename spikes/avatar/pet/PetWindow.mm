@@ -76,6 +76,9 @@ static NSString *json(id value) {
     NSTextField *_statusText;
     NSView *_portrait;
     PetOutfits *_outfits;
+#ifdef PET_INSTRUMENTATION
+    NSNumber *_testReduced;
+#endif
     BOOL _hasPortrait;
     QuickChat *_chat;
     NSNumber *_lastCorePID;
@@ -437,6 +440,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
 - (NSNumber *)fixtureSystemReducedMotion {
     if (![config[@"probe"] boolValue]) return nil;
+    if (_testReduced) return _testReduced;
     // Explicit per-process synthetic input; never changes the workspace preference.
     NSString *value = NSProcessInfo.processInfo.environment[@"AETHERIA_TEST_SYSTEM_REDUCE_MOTION"];
     if ([value isEqual:@"0"]) return @NO;
@@ -464,6 +468,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_follower poll];
 }
 - (void)applyPreferences {
+    [_outfits setAllowsMotion:[self motionAllowed]];
     [self configureWorkshop];
     if (![self motionAllowed])
         [_workshop cancelMotion];
@@ -914,6 +919,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             self->_polling = NO;
             self->_health = r[@"health"] ?: @{};
             NSNumber *pid = self->_health[@"core_pid"];
+            if (![pid isKindOfClass:NSNumber.class]) [self->_outfits stopMotion];
             if ([pid isKindOfClass:NSNumber.class]) {
                 if (![self->_lastCorePID isEqual:pid]) {
                     if (self->_lastCorePID) [self->_chat coreRestarted];
@@ -925,7 +931,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *command = r[@"action"];
-                if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
+                if (command[@"test_reduced"]) {
+                    self->_testReduced = command[@"test_reduced"];
+                    [self systemPreferences:nil];
+                    [self reportWindow:@"fixture_preferences"];
+                } else if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
+                    self->_outfits.testStopRoute = command[@"stop_route"];
                     [self menuNeedsUpdate:self->_menu];
                     NSMenu *sub = [self->_menu itemWithTitle:@"栖光外观"].submenu;
                     NSInteger index = [sub indexOfItemWithRepresentedObject:command[@"static_menu"]];

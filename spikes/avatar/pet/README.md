@@ -454,3 +454,9 @@ python3.12 -B spikes/avatar/pet_window.py --state "$PET_UI" --core-state "$CORE_
 右键桌宠或打开菜单栏鱼形图标，在「栖光外观」选择预览或应用。预览可取消。当前使用由 Core 保存，缺少动作时保持静态。重开使用相同资料目录和角色，已安装原件可独立恢复。也可从「安装或修复」选取对应的已验原件 sample.json。Core 使用 `core.sqlite` 的 `pet_outfits` 表；客户端安装路径与兼容规则见[资源定义](../../../docs/specifications/asset-pipeline.md)。本切片适用于默认 DeepSeek 入口连接真实 Character 的 macOS Web 后端原生静态层。
 
 原件复验用 `python3.12 -B spikes/avatar/pet/static_outfit_faults.py --base "$C03/sample.json" --work "$JOINED/sample.json" --output "$NEW_FAULT_DIR"`。实窗往返与连续常驻用 `static_outfit_acceptance.py` 的同名参数并加 `--resident`。各次使用新的仓库外输出目录及独立 mock Host。截图仅指定本进程报告的桌宠窗口号。专项范围和结果见[阶段记录](../../../docs/quality/qiguang-local-binding-r01.md)。
+
+## 已绑定工作装的「合书至空手」
+
+先在「栖光外观」应用工作装 W01。选「安装或修复『合书至空手』」并打开已验十四源样本的 `sample.json`。也可在上面的启动命令追加 `--install-work-motion "$JOINED/sample.json"`。右键桌宠或打开菜单栏鱼形图标，选择「栖光外观」中的播放或停止。再次播放从头开始。暂停动作、减少动态、窗口隐藏／遮挡／最小化、换装和退出都会结束本轮。恢复可见、重开应用和重连 Core 后显示最后成功的静态衣装。未安装可选包时可照常使用 W01。
+
+原件专项在仓库外复制旧版已成功绑定 W01 的隔离资料。用 `swiftc -parse-as-library -O spikes/avatar/tests/PetMotionRecording.swift -o "$RECORDER"` 构建自有窗口录像助手，然后运行 `python3 -B spikes/avatar/pet/work_motion_acceptance.py --seed "$W01_SEED" --sample "$JOINED/sample.json" --recorder "$RECORDER" --output "$NEW_OUTPUT"`。录像使用 ScreenCaptureKit 的单窗口录制（macOS 15+）。普通菜单另从无探针的启动入口检查。[阶段记录](../../../docs/quality/qiguang-pet-work-motion-r01.md)

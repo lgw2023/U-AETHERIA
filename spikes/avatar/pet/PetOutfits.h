@@ -7,9 +7,14 @@
 - (void)visibilityChanged:(BOOL)visible;
 - (void)addMenu:(NSMenu *)menu;
 - (void)action:(NSString *)name;
+- (void)setAllowsMotion:(BOOL)allowed;
+- (void)stopMotion;
 - (void)cancel;
 - (void)finish;
 - (NSDictionary *)metrics;
+#ifdef PET_INSTRUMENTATION
+@property(copy) NSString *testStopRoute;
+#endif
 @property(readonly) BOOL displaying;
 @property(readonly) BOOL awaitingCore;
 @end

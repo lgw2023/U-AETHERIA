@@ -207,6 +207,7 @@ def parser():
         type=Path,
         default=Path.home() / "Library/Application Support/U-AETHERIA/PetWindow",
     )
+    p.add_argument("--install-work-motion", type=Path, metavar="SAMPLE_JSON")
     p.add_argument("--install-base", type=Path, metavar="SAMPLE_JSON")
     p.add_argument("--install-work", type=Path, metavar="SAMPLE_JSON")
     add_appearance_argument(p)
@@ -263,6 +264,9 @@ def main(args):
             sample = getattr(args, "install_" + outfit)
             if sample:
                 static.install(outfit, sample)
+        if args.install_work_motion:
+            from work_motion import WorkMotion
+            WorkMotion(static).install(args.install_work_motion)
         binary = build(args, Path(temp))
         with owned_host(args), (args.trace or Path(os.devnull)).open("w") as stream:
             runtime = Runtime(args, stream if args.trace else None)

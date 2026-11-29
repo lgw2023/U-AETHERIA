@@ -48,3 +48,7 @@ Select → Inspect Metadata/License → Check Compatibility → Stage → Valida
 单一 Core Character 使用 `desktop-pet` profile。衣装 `base` 和 `work` 各固定一个版本 1 的单 PNG 包。入口分别为 `full/E02`、`work/W01`，包内容摘要为该唯一 PNG 的 SHA-256，映射 `static-1` 只提供一张全身图。工作室两种工作装样本描述同一衣装的不同动作能力。
 
 Core 为窗口分配租期，在当前 Core epoch 内按角色及 profile 接受显式应用，产生请求 ID 和独立递增的绑定代次。预览只持有客户端图源。真实窗口绘制后回送完整候选身份，Core 比对当前 pending 后提交，完全相同的当代成功回执返回原结果。新选择、取消、退休及重启使未提交请求失效。SQLite 保存最后成功回执，重开客户端按包版本、映射与内容摘要校验本机安装并恢复。会话投递代次独立于衣装。其他资源类型与多 profile 契约仍为 Proposed。
+
+### W01 的显式动作能力（#154）
+
+成功绑定上的一次「合书至空手」使用独立的 Renderer 播放代次。Core 的只读 `outfit_inspect` 核验角色、profile、租期和 epoch，返回成功绑定及当前是否有 pending。开始播放、加载就绪与相位推进均核对这一身份。导入、Play、Stop、完成与动作失败均保留原成功回执。切换角色、预览、换装、恢复租期和关闭窗口都会退休该次播放。重开时继续从 Core 恢复静态绑定。

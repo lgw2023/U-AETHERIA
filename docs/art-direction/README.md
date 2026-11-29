@@ -224,3 +224,5 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 以上 CI 链接保留历史整合证据。当前及后续 PR 按[本地检查与工程交付](../delivery/ci-cd.md)执行，GitHub Actions 保持关闭；工具通过、原图目视与平台专项分别记录。
 
 [栖光本机静态外观绑定 R01](../quality/qiguang-local-binding-r01.md)记录桌宠 E02、W01 原件的入库、显示与 Core 恢复。
+
+[栖光本机工作装完整动作 R01](../quality/qiguang-pet-work-motion-r01.md)记录已绑定 W01 上的十四相位单次播放、停止及恢复。

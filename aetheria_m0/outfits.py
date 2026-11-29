@@ -21,7 +21,7 @@ def package(outfit):
 SCOPE = {"character_id", "profile_id"}
 LEASE = SCOPE | {"core_epoch", "lease"}
 TICKET = LEASE | set(package("base")) | {"binding_generation", "selection_id"}
-INPUTS = {"outfit_open": SCOPE, "outfit_state": SCOPE, "outfit_retire": LEASE,
+INPUTS = {"outfit_open": SCOPE, "outfit_state": SCOPE, "outfit_retire": LEASE, "outfit_inspect": LEASE,
           "outfit_begin": LEASE | set(package("base")), "outfit_frame": TICKET,
           "outfit_cancel": TICKET}
 
@@ -54,6 +54,8 @@ class Outfits:
             return dict(**fields, core_epoch=self.epoch, lease=lease, active=self.active(character))
         if fields["core_epoch"] != self.epoch or fields["lease"] != self.leases.get(character) or not fields["lease"]:
             raise Rejected("stale_binding")
+        if method == "outfit_inspect":
+            return {"active": self.active(character), "pending": character in self.pending}
         if method == "outfit_retire":
             del self.leases[character]
             self.pending.pop(character, None)
