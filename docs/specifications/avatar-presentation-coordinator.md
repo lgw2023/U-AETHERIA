@@ -113,4 +113,4 @@ Core 在内存中为最多 128 个窗口保留代次下界，每个窗口保留�
 
 已启用跟随的基础装与 DeepSeek 共用 WorkshopFollower 的 250 ms 读取、串行通信、单条在途读取、两秒命令租期和 A4 回执队列。基础装适配器令 PetOutfits 在已有可见图层准备一个候选。窗口重绑、手动接管、暂停、隐藏或目标变化会退休当前命令和候选。恢复时只读当前投影。
 
-Core 为静态命令校验当前衣装租期、成功绑定和会话投递。可见 drawRect 回调通过私有只读方法 `workshop_validate` 复核当前回合、语义与目标，成功后发送 visual_committed、completed。读图或绘制失败按实际阶段报告 failed，回到已核 E02。同一命令续期沿用既有结果。后台健康读取在 E02 也检查租期，失去控制的窗口只观察成功绑定。具体显示见[映射](avatar-state-to-expression-mapping.md#栖光基础装静态跟随-r01)。
+Core 为静态命令校验当前衣装租期、成功绑定和会话投递。可见 drawRect 回调把复核提交到跟随器的串行 I/O 队列，菜单可在等待响应期间接管。私有只读方法 `workshop_validate` 复核当前回合、语义与目标。回到主线程后再次检查候选代次、可见性和命令期限，成功后发送 visual_committed、completed。读图或绘制失败按实际阶段报告 failed，回到已核 E02。同一命令续期沿用既有结果。后台健康读取在 E02 也检查租期，失去控制的窗口只观察成功绑定。具体显示见[映射](avatar-state-to-expression-mapping.md#栖光基础装静态跟随-r01)。

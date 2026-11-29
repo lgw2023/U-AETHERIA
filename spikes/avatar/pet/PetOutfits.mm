@@ -83,6 +83,7 @@ static NSImage *fullPortrait(NSData *data) {
     NSImage *_expressionImage;
     NSDictionary *_automaticRequest;
     BOOL (^_validIntent)(void);
+    PetDrawValidation _validateDraw;
     void (^_receipt)(NSArray *);
     NSString *_automaticID;
     NSUInteger _expressionReads;
@@ -358,6 +359,7 @@ static NSImage *fullPortrait(NSData *data) {
     }
     _receipt = nil;
     _validIntent = nil;
+    _validateDraw = nil;
 }
 - (void)retireAutomatic {
     if (_automaticRequest) [self clearExpression];
@@ -389,6 +391,26 @@ static NSImage *fullPortrait(NSData *data) {
     _status = @"表情未显示，请检查表情包或重试";
     evidence(@{@"kind":@"expression_failed", @"request":request ?: @{}, @"state":[self metrics]});
 }
+- (void)confirmExpression:(NSDictionary *)entry image:(NSImage *)displayed
+                generation:(NSUInteger)generation validated:(BOOL)validated {
+    if (generation != _expressionGeneration || !displayed || displayed != _view.image) return;
+    BOOL current = _automaticRequest ? (validated && _validIntent() && [_expressionScope isEqual:[self baseScope]])
+                                     : [self validExpressionScope:_expressionScope];
+    if (!current) { [self expressionFailed]; return; }
+    [_deadline invalidate];
+    _deadline = nil;
+    [CATransaction flush];
+    _candidateID = nil;
+    BOOL neutral = [entry[@"id"] isEqual:@"E02"];
+    _automaticID = _automaticRequest ? entry[@"id"] : nil;
+    _expressionID = neutral || _automaticRequest ? nil : entry[@"id"];
+    _expressionImage = neutral ? nil : displayed;
+    if (neutral && !_automaticRequest) _expressionScope = nil;
+    _status = nil;
+    evidence(@{@"kind":@"expression_display", @"request":_automaticRequest ?: @{}, @"entry":entry, @"state":[self metrics],
+               @"window_number":@(_view.window.windowNumber), @"scale":@(_view.window.backingScaleFactor)});
+    [self finishAutomatic:YES];
+}
 - (void)presentExpression:(NSImage *)image entry:(NSDictionary *)entry generation:(NSUInteger)generation {
     if (generation != _expressionGeneration) return;
     if (!image || (_validIntent && !_validIntent()) || ![self validExpressionScope:_expressionScope]) { [self expressionFailed]; return; }
@@ -398,25 +420,15 @@ static NSImage *fullPortrait(NSData *data) {
 #endif
     __weak NSImage *drawImage = image;
     _view.didDraw = ^{
-        NSImage *displayed = drawImage;
         PetOutfits *s = weak;
-        if (!s || generation != s->_expressionGeneration || !displayed || displayed != s->_view.image) return;
-        if (![s validExpressionScope:s->_expressionScope] || (s->_automaticRequest &&
-            (!s->_validIntent() || ![post(@"workshop_validate", s->_automaticRequest)[@"valid"] boolValue] ||
-             !s->_validIntent()))) { [s expressionFailed]; return; }
-        [s->_deadline invalidate];
-        s->_deadline = nil;
-        [CATransaction flush];
-        s->_candidateID = nil;
-        BOOL neutral = [entry[@"id"] isEqual:@"E02"];
-        s->_automaticID = s->_automaticRequest ? entry[@"id"] : nil;
-        s->_expressionID = neutral || s->_automaticRequest ? nil : entry[@"id"];
-        s->_expressionImage = neutral ? nil : displayed;
-        if (neutral && !s->_automaticRequest) s->_expressionScope = nil;
-        s->_status = nil;
-        evidence(@{@"kind":@"expression_display", @"request":s->_automaticRequest ?: @{}, @"entry":entry, @"state":[s metrics],
-                   @"window_number":@(s->_view.window.windowNumber), @"scale":@(s->_view.window.backingScaleFactor)});
-        [s finishAutomatic:YES];
+        if (!s || generation != s->_expressionGeneration) return;
+        if (s->_validateDraw) {
+            s->_validateDraw(^(BOOL valid) {
+                [weak confirmExpression:entry image:drawImage generation:generation validated:valid];
+            });
+        } else {
+            [s confirmExpression:entry image:drawImage generation:generation validated:YES];
+        }
     };
 #ifdef PET_INSTRUMENTATION
     _view.preventDraw = [_testExpressionDraw isEqual:@"fail"];
@@ -462,9 +474,11 @@ static NSImage *fullPortrait(NSData *data) {
     [self startExpression:code scope:scope];
 }
 - (void)presentAutomatic:(NSString *)code request:(NSDictionary *)request
-                   valid:(BOOL (^)(void))valid receipt:(void (^)(NSArray *))receipt {
+                   valid:(BOOL (^)(void))valid validateDraw:(PetDrawValidation)validateDraw
+                 receipt:(void (^)(NSArray *))receipt {
     _automaticRequest = request;
     _validIntent = [valid copy];
+    _validateDraw = [validateDraw copy];
     _receipt = [receipt copy];
     receipt(@[@"accepted"]);
     receipt(@[@"accepted", @"started"]);

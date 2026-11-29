@@ -10,6 +10,8 @@ import shutil
 import subprocess
 import tempfile
 import time
+from threading import Event
+from unittest.mock import patch
 
 from base_expression_acceptance import select
 from base_expressions import ExpressionPackage
@@ -19,7 +21,9 @@ from static_outfits import StaticPackages
 from workshop_acceptance import Catalog, build, domain_state, owned_host, parser, provenance, session
 from workshop_follow_acceptance import synthetic_art, visual
 from workshop_residency import utc
+from aetheria_m0.__main__ import request
 from m0.tests.identity_integration import send
+from m0.tests.integration import gone
 from m0.tests.provider import provider
 
 
@@ -51,6 +55,31 @@ def observe(pet, op, state, code, after=0):
     return draw
 
 
+def handoff_during_validation(pet):
+    """The main run loop must accept a menu choice while Core's real draw check is in flight."""
+    entered, release = Event(), Event()
+
+    async def delay_reply(core, method, **fields):
+        result = await request(core, method, **fields)
+        if method == "workshop_validate" and fields["operation"] == "follow":
+            entered.set()
+            await asyncio.to_thread(release.wait, 4)
+        return result
+
+    with patch("workshop_link.request", delay_reply):
+        after = pet.runtime.sequence
+        pet.runtime.actions.append("workshop_resume")
+        try:
+            assert entered.wait(4)
+            pet.runtime.actions.append({"static_menu": "outfit/expression/E06"})
+            pet.wait(lambda r: r["kind"] == "expression_display" and r["entry"]["id"] == "E06", after, 2.5)
+        finally:
+            release.set()
+    assert pet.window()["static_outfit"]["expression"]["selected"] == "E06"
+    assert not any(r["kind"] == "workshop_ack" and "visual_committed" in r["stages"]
+                   for r in pet.runtime.recent(after))
+
+
 def resources(core, pid, services):
     status = ipc(core, "status")
     roles = {status[k + "_pid"]: k for k in ("host", "core", "dsh")}
@@ -72,6 +101,7 @@ def exercise(opts):
     out = opts.output
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     report = dict(build=provenance(), draws=[], samples=0)
+    observed_pids = set()
     with tempfile.TemporaryDirectory(dir="/tmp", prefix="sf-") as tmp, ExitStack() as stack:
         root = Path(tmp)
         endpoint = stack.enter_context(provider())
@@ -101,6 +131,9 @@ def exercise(opts):
                 assert (pixels == baseline) == (code == "E02")
                 report["draws"].append(dict(state=state, code=code, source=draw["entry"]["sha256"],
                                             command=draw["request"]["command_id"], rgba=pixels))
+                phase_processes = resources(core, pet.process.pid, {})
+                observed_pids.update(phase_processes)
+                report["draws"][-1]["processes"] = phase_processes
                 if state in ("thinking", "speaking"):
                     stable = pet.window()["static_outfit"]["expression"]
                     time.sleep(3)
@@ -110,6 +143,8 @@ def exercise(opts):
                     select(pet, "E06")
                     time.sleep(.8)
                     assert pet.window()["static_outfit"]["expression"]["selected"] == "E06"
+                    if not opts.seconds:
+                        handoff_during_validation(pet)
                     after = pet.runtime.sequence
                     pet.runtime.actions.append("workshop_resume")
                     resumed = observe(pet, "follow", state, code, after)
@@ -130,6 +165,7 @@ def exercise(opts):
                                    if r["kind"] == "webkit_processes"), {})
                     sample = dict(utc=utc(), elapsed=time.monotonic()-start, window=w, trace=t,
                                   processes=resources(core, pet.process.pid, webkit))
+                    observed_pids.update(sample["processes"])
                     print(json.dumps(sample), file=stream, flush=True)
                     report["samples"] += 1
                     remaining = opts.seconds - (time.monotonic() - start)
@@ -151,6 +187,9 @@ def exercise(opts):
             assert shutdown["poll"]["in_flight"] == shutdown["poll"]["receipt_queue"] == 0
             report.update(binding_rows=before, protected_tables=list(domains), loopback=dict(endpoint.requested),
                           external_requests=0, cleanup=clean, shutdown=shutdown, host_retained=True)
+    for pid in sorted(observed_pids):
+        asyncio.run(gone(pid))
+    report["released_pids"] = sorted(observed_pids)
     report["host_exit"] = host.returncode
     (out / "summary.json").write_text(json.dumps(report, indent=2) + "\n")
 

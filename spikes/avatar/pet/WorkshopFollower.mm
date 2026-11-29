@@ -239,10 +239,16 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         [_staticTarget retireAutomatic];
         _current = item;
         NSString *code = _expressions ? @{@"thinking":@"E07", @"speaking":@"E01"}[item[@"semantic_state"]] : nil;
+        dispatch_queue_t io = _io;
         [_staticTarget presentAutomatic:code ?: @"E02" request:item valid:^BOOL{
             WorkshopFollower *s = weak;
             return s && revision == s->_revision && [s->_current[@"command_id"] isEqual:item[@"command_id"]] &&
                 [s->_current[@"expires_at"] doubleValue] > NSDate.date.timeIntervalSince1970 * 1000;
+        } validateDraw:^(void (^reply)(BOOL)) {
+            dispatch_async(io, ^{
+                BOOL valid = [post(@"workshop_validate", item)[@"valid"] boolValue];
+                dispatch_async(dispatch_get_main_queue(), ^{ reply(valid); });
+            });
         } receipt:^(NSArray *stages) { [weak record:stages intent:item revision:revision]; }];
     } else if (_player) {
         [_player presentState:item[@"semantic_state"] animateThinking:animate expressions:_expressions

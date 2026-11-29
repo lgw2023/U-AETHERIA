@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 
+typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
+
 @interface PetOutfits : NSObject
 - (instancetype)initWithStage:(NSView *)stage background:(NSArray<NSView *> *)background;
 - (void)bindCharacter:(NSString *)character;
@@ -16,7 +18,8 @@
 - (void)prepareAutomatic;
 - (void)retireAutomatic;
 - (void)presentAutomatic:(NSString *)code request:(NSDictionary *)request
-                   valid:(BOOL (^)(void))valid receipt:(void (^)(NSArray *))receipt;
+                   valid:(BOOL (^)(void))valid validateDraw:(PetDrawValidation)validateDraw
+                 receipt:(void (^)(NSArray *))receipt;
 - (NSDictionary *)expressionWatch;
 - (void)checkedWatch:(NSDictionary *)watch reply:(NSDictionary *)reply;
 - (void)cancel;
