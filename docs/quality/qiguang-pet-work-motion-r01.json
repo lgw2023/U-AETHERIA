@@ -1,0 +1,134 @@
+{
+  "issue": 154,
+  "pr": 155,
+  "scope": "macOS PetWindow explicit one-shot",
+  "spec": {
+    "format": "qiguang-pet-motion/1",
+    "package_id": "qiguang-work-close-putdown",
+    "version": "1",
+    "dependency": {
+      "outfit_id": "work",
+      "package_id": "qiguang-work",
+      "package_version": "1",
+      "digest": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "entry_route": "work/W01",
+      "mapping_version": "static-1"
+    },
+    "capability": "explicit-once",
+    "fallback": "work/W01",
+    "indexes": {
+      "docs/art-direction/qiguang-work-book-putdown-sources.json": "0ae7794a91fd164d885ba6feff2e3a50332a34568bcf67683dcfb71d6c2456a5",
+      "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400"
+    },
+    "phases": [
+      {
+        "route": "work/WP01",
+        "filename": "qiguang-work-book-c03-wp01-hold-e02-raw.png",
+        "bytes": 1049694,
+        "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+        "ms": 240
+      },
+      {
+        "route": "work/WP04",
+        "filename": "qiguang-work-book-closing-c03-wp04-mid-raw.png",
+        "bytes": 1043555,
+        "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+        "ms": 240
+      },
+      {
+        "route": "work/WP05",
+        "filename": "qiguang-work-book-turn-c03-wp05-turn-raw.png",
+        "bytes": 1043365,
+        "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+        "ms": 180
+      },
+      {
+        "route": "work/WP03",
+        "filename": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+        "bytes": 1022614,
+        "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+        "ms": 540
+      },
+      {
+        "route": "work/WP06",
+        "filename": "qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+        "bytes": 1017460,
+        "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+        "ms": 180
+      },
+      {
+        "route": "work/WP07",
+        "filename": "qiguang-work-book-support-release-c03-wp07-release-raw.png",
+        "bytes": 1033627,
+        "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+        "ms": 180
+      },
+      {
+        "route": "work/WP08",
+        "filename": "qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+        "bytes": 1053115,
+        "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+        "ms": 180
+      },
+      {
+        "route": "work/WP09",
+        "filename": "qiguang-work-book-exit-c03-wp09-descent-raw.png",
+        "bytes": 1027230,
+        "sha256": "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c",
+        "ms": 120
+      },
+      {
+        "route": "work/WP10",
+        "filename": "qiguang-work-book-exit-c03-wp10-boots-raw.png",
+        "bytes": 1057608,
+        "sha256": "b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249",
+        "ms": 120
+      },
+      {
+        "route": "work/WP11",
+        "filename": "qiguang-work-book-exit-c03-wp11-lower-raw.png",
+        "bytes": 1056343,
+        "sha256": "7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5",
+        "ms": 120
+      },
+      {
+        "route": "work/WP12",
+        "filename": "qiguang-work-book-exit-c03-wp12-crossing-raw.png",
+        "bytes": 1112569,
+        "sha256": "b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc",
+        "ms": 120
+      },
+      {
+        "route": "work/WP13",
+        "filename": "qiguang-work-book-exit-c03-wp13-half-out-raw.png",
+        "bytes": 1056567,
+        "sha256": "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c",
+        "ms": 120
+      },
+      {
+        "route": "work/WP14",
+        "filename": "qiguang-work-book-exit-c03-wp14-last-strip-raw.png",
+        "bytes": 1078989,
+        "sha256": "2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f",
+        "ms": 120
+      },
+      {
+        "route": "work/W01",
+        "filename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+        "bytes": 1029511,
+        "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "ms": 360
+      }
+    ]
+  },
+  "digest": "e4836cea21b8e75b67fc2c5e14467eab98cee4c1aeaf893f0b360db005b59f0f",
+  "sample_commit": "290327aaaf078638f5ef0fff7fd968e4caef48dd",
+  "clock_ms": 2820,
+  "concurrent_plays": 1,
+  "frame_references_max": 14,
+  "idle_action_cache": 0,
+  "extra_residency_seconds": 0,
+  "new_art": 0,
+  "real_provider_calls": 0,
+  "evidence": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-work-motion-r01/acceptance-index.json"
+}

@@ -3,15 +3,18 @@ import asyncio
 from pathlib import Path
 from threading import Lock
 
+from work_motion import WorkMotion
+
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import Rejected
 from aetheria_m0.outfits import LEASE, PROFILE, package
-from aetheria_m0.wire import ProtocolError
+from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
 class OutfitLink:
     def __init__(self, state, character, packages):
         self.state, self.character, self.packages = state, character, packages
+        self.motion = WorkMotion(packages)
         self.lock = Lock()
         self.lease = None
         self.closed = False
@@ -50,11 +53,19 @@ class OutfitLink:
                         state = self.ipc("outfit_open", scope)
                         self.lease = {k: state[k] for k in LEASE}
                     return {"active": state["active"]}
+                if method == "motion_install":
+                    self.motion.install(Path(body["sample"]))
+                    return {"installed": True}
                 if method == "outfit_install":
                     self.packages.install(body["outfit_id"], Path(body["sample"]))
                     return {"installed": True}
                 if not self.lease:
                     return {"error": "retired_window"}
+                if method == "motion_check":
+                    checked = self.ipc("outfit_inspect", self.lease)
+                    active = checked["active"]
+                    return {"valid": bool(not checked["pending"] and active and active == body.get("active")
+                                          and all(active["ticket"].get(k) == v for k, v in package("work").items()))}
                 if method == "outfit_begin":
                     return self.ipc(method, {**self.lease, **package(body["outfit_id"])})
                 ticket = body["ticket"]
@@ -62,4 +73,6 @@ class OutfitLink:
                     return {"error": "stale_binding"}
                 return self.ipc(method, ticket)
             except (OSError, EOFError, TimeoutError, ValueError, ProtocolError, Rejected) as exc:
+                if method == "motion_check" and isinstance(exc, RequestRejected) and str(exc) == "stale_binding":
+                    self.lease = None
                 return {"error": str(exc) or "unavailable"}

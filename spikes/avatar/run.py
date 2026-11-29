@@ -174,6 +174,7 @@ def bridge(args, catalog):
         from workshop_link import WorkshopLink
         native_link = WorkshopLink(args, catalog, epoch)
         native_link.scope.update(chat.scope)
+    config["work_motion_installed"] = bool(outfits and outfits.motion.path.is_file())
     config["static_outfits"] = outfits is not None
     config["workshop_link"] = native_link is not None
     if pet:
@@ -209,6 +210,9 @@ def bridge(args, catalog):
         def do_GET(self):
             try:
                 key = self.path_key()
+                if outfits and key == "motion/pack":
+                    self.reply(outfits.motion.read(), "application/octet-stream")
+                    return
                 if outfits and key in ("static/base", "static/work"):
                     self.reply(static.read(key.split("/")[1]), "image/png")
                     return
@@ -253,7 +257,7 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if outfits and key in ("outfit_restore", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
+                if outfits and key in ("motion_check", "motion_install", "outfit_restore", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
                     result = outfits.call(key, item)
                 elif key == "retire_window" and pet:
                     result = catalog.retire_window(epoch, item["generation"])

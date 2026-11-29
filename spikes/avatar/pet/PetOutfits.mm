@@ -1,4 +1,6 @@
 #import "PetOutfits.h"
+#import "WorkshopPlayer.h"
+#import <ImageIO/ImageIO.h>
 #import "../apple/Spike.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <QuartzCore/QuartzCore.h>
@@ -43,7 +45,12 @@ static NSString *digestOf(NSData *bytes) {
     NSDictionary *_active, *_ticket;
     NSImage *_saved;
     NSUInteger _revision;
-    BOOL _restoreWhenVisible;
+    BOOL _restoreWhenVisible, _motionInstalled, _allowsMotion;
+    NSUInteger _motionGeneration;
+    WorkshopPlayer *_motionPlayer;
+    NSMutableDictionary *_motionRun;
+    NSBlockOperation *_motionLoad, *_motionDelivery;
+    NSMutableDictionary *_prepared;
 #ifdef PET_INSTRUMENTATION
     BOOL _reportedVisible;
 #endif
@@ -53,6 +60,7 @@ static NSString *digestOf(NSData *bytes) {
 - (instancetype)initWithStage:(NSView *)stage background:(NSArray<NSView *> *)background {
     if ((self = [super init])) {
         _background = background;
+        _motionInstalled = [config[@"work_motion_installed"] boolValue];
         _view = [[OutfitPortrait alloc] initWithFrame:stage.bounds];
         _view.imageScaling = NSImageScaleProportionallyUpOrDown;
         _view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
@@ -66,6 +74,9 @@ static NSString *digestOf(NSData *bytes) {
 - (BOOL)displaying { return !_view.hidden; }
 - (NSDictionary *)metrics {
     return @{@"client_build":[NSBundle.mainBundle objectForInfoDictionaryKey:@"AetheriaSourceCommit"] ?: @"",
+             @"motion":@{@"generation":@(_motionGeneration), @"loading":@(_motionLoad != nil),
+                         @"timers":@([[_motionPlayer state][@"playing"] boolValue]), @"frames":@(_motionPlayer ? 14 : 0),
+                         @"callback":@(_motionPlayer != nil || _motionDelivery != nil), @"installed":@(_motionInstalled)},
              @"active":_active ?: @{}, @"preview":_preview ?: @"", @"candidate":@(_ticket != nil),
              @"saved_image":@(_saved != nil), @"visible_image":@(_view.image != nil),
              @"draw_callback":@(_view.didDraw != nil), @"deadline":@(_deadline.valid),
@@ -77,6 +88,7 @@ static NSString *digestOf(NSData *bytes) {
     for (NSView *view in _background) view.alphaValue = image ? 0 : 1;
 }
 - (void)cancel {
+    [self stopMotion];
     ++_revision;
     [_loader cancelAllOperations];
     [_deadline invalidate];
@@ -195,9 +207,135 @@ static NSString *digestOf(NSData *bytes) {
         });
     }];
 }
+- (BOOL)canPlayMotion {
+    return _motionInstalled && _allowsMotion && !_awaitingCore && !_ticket && !_preview && _saved &&
+           [_active[@"ticket"][@"outfit_id"] isEqual:@"work"] && !_view.hidden && _view.window.visible &&
+           (_view.window.occlusionState & NSWindowOcclusionStateVisible);
+}
+- (BOOL)leaseValid:(NSDictionary *)active {
+    return [post(@"motion_check", @{@"character_id":_character, @"active":active})[@"valid"] boolValue];
+}
+- (void)setAllowsMotion:(BOOL)allowed {
+    _allowsMotion = allowed;
+    if (!allowed) [self stopMotion];
+}
+- (void)endMotion:(NSString *)reason {
+    if (!_motionRun) return;
+    _motionRun[@"end_ms"] = @(nowMs());
+    _motionRun[@"result"] = reason;
+    NSDictionary *run = _motionRun;
+    _motionRun = nil;
+    _motionPlayer = nil;
+    _motionLoad = nil;
+    evidence(@{@"kind":@"work_motion_end", @"run":run, @"state":[self metrics]});
+}
+- (void)stopMotion {
+    if (!_motionRun) return;
+    [_motionDelivery cancel];
+    [_motionLoad cancel];
+    [_motionLoad waitUntilFinished];
+    [_prepared removeAllObjects];
+    _prepared = nil;
+    _motionDelivery = nil;
+    [_motionPlayer cancelMotion]; // Synchronously restores this player's captured W01 and detaches its timer.
+    [self endMotion:@"interrupted"];
+}
+- (void)playMotion {
+    double requested = nowMs();
+    [self stopMotion];
+    if (![self canPlayMotion] || ![self leaseValid:_active]) return;
+    NSDictionary *active = _active;
+    NSUInteger generation = ++_motionGeneration;
+    NSMutableArray *events = [NSMutableArray new];
+    _motionRun = [@{@"generation":@(generation), @"request_ms":@(requested), @"active":active,
+                    @"frames":events, @"window_number":@(_view.window.windowNumber)} mutableCopy];
+    NSImage *idle = _saved;
+    __weak PetOutfits *weak = self;
+    NSBlockOperation *op = [NSBlockOperation new];
+    NSMutableDictionary *prepared = [NSMutableDictionary new];
+    _prepared = prepared;
+    __weak NSBlockOperation *operation = op;
+    [op addExecutionBlock:^{
+        if (operation.cancelled) return;
+        NSURLRequest *request = [NSURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:@"motion/pack"]
+                                                 cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
+        NSData *bytes = [NSURLConnection sendSynchronousRequest:request returningResponse:nil error:nil];
+        NSDictionary *pack = bytes ? [NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil] : nil;
+        NSArray *phases = pack[@"spec"][@"phases"];
+        NSArray *sources = pack[@"images"];
+        NSMutableArray *frames = [NSMutableArray new];
+        for (NSUInteger i = 0; i < phases.count && i < sources.count; ++i) {
+            if (operation.cancelled) return;
+            NSData *data = sources[i];
+            if (![digestOf(data) isEqual:phases[i][@"sha256"]]) break;
+            CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+            CGImageRef cg = source ? CGImageSourceCreateImageAtIndex(source, 0,
+                 (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES}) : NULL;
+            if (source) CFRelease(source);
+            if (!cg) break;
+            BOOL sized = CGImageGetWidth(cg) == 1086 && CGImageGetHeight(cg) == 1448;
+            if (sized) [frames addObject:i == 13 ? idle : [[NSImage alloc] initWithCGImage:cg size:idle.size]];
+            CGImageRelease(cg);
+            if (!sized) break;
+        }
+        if (operation.cancelled) return;
+        prepared[@"frames"] = frames;
+        if (phases) prepared[@"phases"] = phases;
+        if (pack[@"digest"]) prepared[@"digest"] = pack[@"digest"];
+    }];
+    NSBlockOperation *delivery = [NSBlockOperation blockOperationWithBlock:^{
+        PetOutfits *s = weak;
+        if (!s || !s->_motionRun || s->_motionGeneration != generation) return;
+        NSArray *frames = prepared[@"frames"], *phases = prepared[@"phases"];
+        s->_motionLoad = nil;
+        s->_motionDelivery = nil;
+        s->_prepared = nil;
+        if (frames.count != 14 || ![s canPlayMotion] || active != s->_active || ![s leaseValid:active]) {
+            s->_status = @"动作不可用，请检查工作装或修复动作包";
+            [s endMotion:@"unavailable"];
+            return;
+        }
+        s->_status = nil;
+        s->_motionRun[@"package_digest"] = prepared[@"digest"];
+        s->_motionRun[@"ready_ms"] = @(nowMs());
+        evidence(@{@"kind":@"work_motion_ready", @"generation":@(generation),
+                   @"window_number":@(s->_view.window.windowNumber), @"decoded_routes":@(frames.count)});
+        s->_motionPlayer = [[WorkshopPlayer alloc] initWithView:s->_view options:@{}];
+        [s->_motionPlayer playFrames:frames routes:[phases valueForKey:@"route"]
+            durations:[phases valueForKey:@"ms"] valid:^BOOL{
+                PetOutfits *owner = weak;
+                return owner && owner->_motionRun && owner->_motionGeneration == generation &&
+                    active == owner->_active && [owner canPlayMotion] && [owner leaseValid:active];
+            } assigned:^(NSUInteger index) {
+                NSString *route = phases[index][@"route"];
+                [events addObject:@{@"route":route, @"at_ms":@(nowMs())}];
+#ifdef PET_INSTRUMENTATION
+                if ([weak.testStopRoute isEqual:route]) {
+                    weak.testStopRoute = nil;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        PetOutfits *owner = weak;
+                        if (owner && owner->_motionGeneration == generation && owner->_motionRun)
+                            [owner action:@"outfit/stop"];
+                    });
+                }
+#endif
+            } ended:^(BOOL finished) {
+                PetOutfits *owner = weak;
+                if (owner && owner->_motionGeneration == generation)
+                    [owner endMotion:finished ? @"completed" : @"interrupted"];
+            }];
+    }];
+    [delivery addDependency:op];
+    _motionDelivery = delivery;
+    [NSOperationQueue.mainQueue addOperation:delivery];
+    _motionLoad = op;
+    [_loader addOperation:op];
+}
 - (void)action:(NSString *)name {
     NSArray *parts = [name componentsSeparatedByString:@"/"];
     NSString *mode = parts[1], *outfit = parts.lastObject;
+    if ([mode isEqual:@"play"]) { [self playMotion]; return; }
+    if ([mode isEqual:@"stop"]) { [self stopMotion]; return; }
     if ([mode isEqual:@"restore"]) { [self restore]; return; }
     [self cancel];
     _status = nil;
@@ -208,13 +346,17 @@ static NSString *digestOf(NSData *bytes) {
     }
 #endif
     if ([mode isEqual:@"cancel"]) return;
-    if ([mode isEqual:@"repair"]) {
+    if ([mode isEqual:@"repair"] || [mode isEqual:@"motion-install"]) {
         NSOpenPanel *picker = NSOpenPanel.openPanel;
         picker.message = @"选择对应已验原件的 sample.json";
         if ([picker runModal] == NSModalResponseOK) {
-            NSDictionary *r = post(@"outfit_install", @{@"character_id":_character, @"outfit_id":outfit,
+            BOOL motion = [mode isEqual:@"motion-install"];
+            NSDictionary *r = post(motion ? @"motion_install" : @"outfit_install", @{@"character_id":_character, @"outfit_id":outfit,
                                                          @"sample":picker.URL.path});
-            if ([r[@"installed"] boolValue]) [self restore];
+            if ([r[@"installed"] boolValue]) {
+                if (motion) _motionInstalled = YES;
+                else [self restore];
+            }
             else _status = @"安装失败，请选择完整的已验原件样本";
         }
         return;
@@ -248,6 +390,16 @@ static NSString *digestOf(NSData *bytes) {
             item.target = self;
             item.representedObject = [NSString stringWithFormat:@"outfit/%@/%@",row[1],outfit];
         }
+    }
+    sub.autoenablesItems = NO;
+    for (NSMenuItem *item in sub.itemArray) if (!item.action) item.enabled = NO;
+    for (NSArray *row in @[@[@"安装或修复「合书至空手」",@"motion-install"],
+                           @[@"播放「合书至空手」",@"play"], @[@"停止「合书至空手」",@"stop"]]) {
+        NSMenuItem *item = [sub addItemWithTitle:row[0] action:@selector(choose:) keyEquivalent:@""];
+        item.target = self;
+        item.representedObject = [@"outfit/" stringByAppendingString:row[1]];
+        if ([row[1] isEqual:@"play"]) item.enabled = [self canPlayMotion] && [self leaseValid:_active];
+        if ([row[1] isEqual:@"stop"]) item.enabled = _motionRun != nil;
     }
     for (NSArray *row in @[@[@"取消预览或应用",@"cancel"], @[@"重试恢复",@"restore"]]) {
         NSMenuItem *item = [sub addItemWithTitle:row[0] action:@selector(choose:) keyEquivalent:@""];

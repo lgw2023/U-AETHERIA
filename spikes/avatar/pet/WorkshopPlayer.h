@@ -8,6 +8,10 @@
 // Receipts describe writes to this player's NSImageView. A clip completes after its last frame.
 - (void)presentState:(NSString *)state animateThinking:(BOOL)animate expressions:(BOOL)expressions
              receipt:(void (^)(NSArray<NSString *> *stages))receipt;
+// Verified full-canvas frames, already decoded for one transient play instance.
+- (void)playFrames:(NSArray<NSImage *> *)frames routes:(NSArray<NSString *> *)routes
+         durations:(NSArray<NSNumber *> *)durations valid:(BOOL (^)(void))valid
+          assigned:(void (^)(NSUInteger index))assigned ended:(void (^)(BOOL finished))ended;
 - (NSString *)imageDigest;
 - (void)cancelMotion;
 - (NSDictionary *)state;
