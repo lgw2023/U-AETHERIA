@@ -65,7 +65,7 @@ function loaded(preview, state = Core.initialState()) {
   return step(state, { type: "load-success", generation: state.loadGeneration, preview });
 }
 function receipt(state, type) {
-  return { type, generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route };
+  return { type, profileId: state.pending.profileId, generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route };
 }
 function applied(preview, state) {
   state = step(loaded(preview, state), { type: "apply" });
@@ -523,4 +523,46 @@ test("selecting a retained outfit invalidates in-flight imports and application 
   state = step(state, { type: "apply" });
   assert.equal(step(state, stale), state);
   assert.equal(state.confirmed, basic);
+});
+
+test("joined work binds both indexes, fourteen routes and its fixed empty-hands application frame", async () => {
+  const dir = path.join(temporary, "joined");
+  execFileSync("python3", ["-B", "spikes/avatar/pet/qiguang_joined_work_sample.py", "prepare",
+    "--synthetic", "--output", dir], { cwd: root });
+  const json = fs.readFileSync(path.join(dir, "sample.json"));
+  const data = JSON.parse(json), inputs = new Map([["sample.json", json]]);
+  for (const { path: relative } of Object.values(data.assets)) inputs.set(relative, fs.readFileSync(path.join(dir, relative)));
+  const selection = change => selectedFiles(inputs, data, change, "joined");
+  const preview = await Core.verifyBundle(selection(), allowSynthetic);
+  const indexes = data.provenance.source_indexes;
+  assert.equal(Object.keys(indexes).length, 2);
+  assert.deepEqual(preview.metadata.source_indexes, indexes);
+  assert.equal(Object.hasOwn(preview.metadata, "sourceIndexSha256"), false);
+  assert.deepEqual([preview.profileId, preview.entry, preview.cycle.total_ms], ["work-close-putdown", "work/W01", 2820]);
+  const script = PoseCore.getScript(preview.playback.scriptId);
+  assert.deepEqual(preview.cycle.segments.map(s => [s.pose, s.duration_ms]), script.segments.map(s => [s.pose, s.durationMs]));
+  assert.equal(new Set(Object.values(preview.filesByRoute)).size, 14);
+  for (const key of Object.keys(indexes)) {
+    await assert.rejects(Core.verifyBundle(selection(m => { delete m.provenance.source_indexes[key]; }), allowSynthetic), fails("provenance"));
+  }
+  for (const [code, change] of [
+    ["provenance", m => { m.provenance.review_index = Reference.workClosing.provenance.review_index; }],
+    ["provenance", m => { m.provenance.timing_source.export = "getScript('work-close')"; }],
+    ["timing", m => { m.sequence.segments[3].duration_ms--; }],
+    ["routes", m => { delete m.assets["work/W01"]; }]
+  ]) await assert.rejects(Core.verifyBundle(selection(change), allowSynthetic), fails(code));
+
+  const pending = step(loaded(preview), { type: "apply" });
+  const early = receipt(pending, "binding-confirmed");
+  assert.equal(early.route, "work/W01");
+  assert.equal(step(pending, early), pending);
+  const first = step(pending, receipt(pending, "first-frame"));
+  for (const fields of [{ profileId: "work-closing" }, { profileId: undefined }, { route: "work/WP01" },
+    { previewId: "other" }, { generation: early.generation + 1 }]) {
+    assert.equal(step(first, { ...early, ...fields }), first);
+  }
+  for (const next of [step(first, { type: "select-preview", preview: a }), step(first, { type: "load-start" })]) {
+    assert.equal(step(next, early), next);
+  }
+  assert.equal(step(first, early).confirmed, preview);
 });

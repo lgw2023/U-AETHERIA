@@ -36,11 +36,19 @@
               <span class="outfit-name">C03 基础装 <span class="selected-mark" aria-hidden="true">✓</span></span>
               <span class="outfit-description">短发 · 月白披肩 · 星金饰件</span><span id="outfit-status" class="outfit-status">本机素材待导入</span>
             </button>
-            <button id="outfit-work-closing" class="outfit-card" type="button" aria-pressed="false">
-              <span class="outfit-art"><img id="work-outfit-thumbnail" alt="C03 工作装开书入口" hidden><span id="work-outfit-placeholder" class="outfit-placeholder"><span aria-hidden="true">✧</span><span>导入四姿势样本</span></span></span>
-              <span class="outfit-name">C03 工作装 <span class="selected-mark" aria-hidden="true">✓</span></span>
-              <span class="outfit-description">短袖 · 腕饰 · 四姿势合书</span><span id="work-outfit-status" class="outfit-status">本机素材待导入</span>
-            </button>
+            <section class="work-samples" aria-labelledby="work-outfit-title">
+              <h3 id="work-outfit-title">C03 工作装</h3>
+              <button id="outfit-work-closing" class="outfit-card" type="button" aria-pressed="false">
+                <span class="outfit-name">合书 <span class="selected-mark" aria-hidden="true">✓</span></span>
+                <span class="outfit-description">4 个姿势</span><img id="work-outfit-thumbnail" alt="" hidden>
+                <span id="work-outfit-status" class="outfit-status">本机素材待导入</span>
+              </button>
+              <button id="outfit-work-close-putdown" class="outfit-card" type="button" aria-pressed="false">
+                <span class="outfit-name">合书至空手 <span class="selected-mark" aria-hidden="true">✓</span></span>
+                <span class="outfit-description">14 个姿势</span><img id="joined-thumbnail" alt="" hidden>
+                <span id="joined-status" class="outfit-status">本机素材待导入</span>
+              </button>
+            </section>
             <div class="unavailable-card" aria-disabled="true"><span class="unavailable-mark" aria-hidden="true">—</span><div><strong>休闲装</strong><span>尚未提供</span></div></div>
           </div>
           <div class="import-box"><h3 id="import-target-label">载入基础装素材</h3><button id="import-directory-trigger" class="button button-secondary" type="button">导入完整样本目录</button><div class="import-links"><button id="import-single-trigger" class="text-button" type="button">C03 单图</button><span aria-hidden="true">/</span><button id="import-files-trigger" class="text-button" type="button">选择样本文件</button></div><p id="import-help">完整样本含 sample.json 与 images 文件夹。C03 单图仅提供平静全身预览。</p>
@@ -58,7 +66,7 @@
           <div class="preview-caption"><div><strong id="preview-artwork-title">C03 · 基础装</strong><span id="preview-route-label">等待导入</span></div><span id="playback-status" class="playback-status">静态预览</span></div>
           <div class="preview-controls">
             <div id="expression-fields" class="appearance-fields"><label for="form-select">形态<select id="form-select" disabled><option value="full">全身</option><option value="half">半身</option></select></label><label for="expression-select">表情<select id="expression-select" disabled><option value="E01">E01 · 自然微笑</option><option value="E02" selected>E02 · 平静</option><option value="E03">E03 · 惊讶</option><option value="E04">E04 · 害羞</option><option value="E05">E05 · 鼓腮</option><option value="E06">E06 · 闭眼轻笑</option><option value="E07">E07 · 认真</option><option value="E08">E08 · 委屈</option></select></label></div>
-            <div id="work-pose-fields" class="appearance-fields work-pose-fields" hidden><label for="work-pose-select">全身姿势<select id="work-pose-select" disabled><option value="WP01">WP01 · 开书持书</option><option value="WP04">WP04 · 窄 V 合拢</option><option value="WP05">WP05 · 转书握脊</option><option value="WP03">WP03 · 腰前闭书</option></select></label><p>四张完整原图。此套未提供半身和八表情。</p></div>
+            <div id="work-pose-fields" class="appearance-fields work-pose-fields" hidden><label for="work-pose-select">全身姿势<select id="work-pose-select" disabled></select></label></div>
             <div class="motion-row"><div><strong id="motion-title">完整取放书</strong><span id="motion-capability">完整样本载入后可播放</span></div><div class="motion-buttons"><button id="play-cycle" class="button button-secondary" type="button" disabled><span aria-hidden="true">▷</span> 播放一次</button><button id="stop-playback" class="button button-quiet" type="button" disabled>停止</button></div></div>
             <div id="motion-progress" class="motion-progress" hidden><progress id="cycle-progress" max="8360" value="0" aria-label="完整取放书播放进度"></progress><output id="cycle-elapsed"></output></div>
             <div class="motion-options"><label class="checkbox"><input id="reduce-motion" type="checkbox">减少动态</label><span id="motion-preference">单次播放，结束回平静待机</span></div>
