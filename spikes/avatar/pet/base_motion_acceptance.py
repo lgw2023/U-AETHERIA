@@ -17,6 +17,7 @@ from unittest.mock import patch
 from workshop_acceptance import Catalog, build, owned_host, parser, provenance, session
 from quick_chat_acceptance import control, inspect, ipc, open_chat
 from static_outfit_faults import screenshot
+from outfit_link import OutfitLink
 from static_outfits import StaticPackages
 from work_motion import BASE, WORK, MotionPackage, image_sources
 from work_motion_acceptance import record, save, settled
@@ -107,7 +108,19 @@ def run(opt):
                 base = apply(pet, "base")
                 pet.quit()
             base_before = rows(args.core_state)
-            receipt = pack.install(opt.sample)
+            link = OutfitLink(args.core_state, args.character, static)
+            try:
+                active = link.call("outfit_restore", {"character_id": args.character})["active"]
+                fields = dict(character_id=args.character, active=active, outfit_id="base",
+                              digest=BASE.digest, sample=str(opt.sample))
+                assert not link.call("motion_install", {**fields, "outfit_id": "work"}).get("installed")
+                assert not link.call("motion_check", {**fields, "character_id": ids["other"]["character_id"]}).get("valid")
+                assert not link.call("motion_check", {**fields, "active": ids["active"]}).get("valid")
+                assert link.call("motion_install", fields) == {"installed": True}
+            finally:
+                link.close()
+            receipt = plistlib.loads(pack.read())
+            del receipt["images"]
             save(out / "install.json", receipt)
             phases = receipt["spec"]["phases"]
             sources = image_sources(receipt["spec"])
@@ -142,6 +155,10 @@ def run(opt):
                     assert value == idle
                     passed("stop_" + str(i), dict(route=phases[i]["route"], rgba=value, baseline=idle))
                 first = play(pet, event="ready")
+                hashes = [p["sha256"] for p in phases]
+                assert first["first_reference"] == [hashes.index(h) for h in hashes]
+                assert first["newly_decoded"] == 26 and first["unique_images"] == 27 and first["phase_refs"] == 32
+                passed("image_references", first)
                 new = play(pet, event="ready")
                 prior = pet.wait(lambda r: r["kind"] == "base_motion_end", first["seq"])
                 assert prior["run"]["result"] == "interrupted" and new["generation"] == first["generation"] + 1
@@ -236,6 +253,15 @@ def run(opt):
                     ends = [r for r in pet.runtime.recent(ready["seq"]) if r["kind"] == current + "_motion_end"]
                     assert len(ends) == 1 and pet.window()["static_outfit"]["active"] == next_active
                     passed(current + "_to_" + other, dict(generation=ready["generation"], rgba=target))
+                active = pet.window()["static_outfit"]["active"]
+                generation = pet.window()["static_outfit"]["motion"]["generation"]
+                ticket = active["ticket"]
+                lease = {k: ticket[k] for k in ("character_id", "profile_id", "core_epoch", "lease")}
+                pending = ipc(args.core_state, "outfit_begin", **lease, **WORK.descriptor()["dependency"])["ticket"]
+                denied(pet, "base")
+                ipc(args.core_state, "outfit_cancel", **pending)
+                assert pet.window()["static_outfit"]["active"] == active
+                passed("core_pending_denied", generation)
                 open_chat(pet)
                 control(pet, "character", id=ids["other"]["character_id"])
                 inspect(pet, lambda r: not r["busy"])
@@ -256,6 +282,14 @@ def run(opt):
             with session(args, binary, catalog, out / "reopen.jsonl") as pet:
                 shown = pet.wait(lambda r: r["kind"] == "outfit_display")
                 assert shown["state"]["motion"]["generation"] == 0 and rgba(pet, out / "reopened.png") == idle
+                ready = play(pet, event="ready")
+                pet.quit()
+                lost = pet.wait(lambda r: r["kind"] == "base_motion_end", ready["seq"])
+                settled(lost)
+                assert lost["run"]["result"] == "interrupted" and host.poll() is None
+            with session(args, binary, catalog, out / "after-active-quit.jsonl") as pet:
+                shown = pet.wait(lambda r: r["kind"] == "outfit_display")
+                assert shown["state"]["motion"]["generation"] == 0 and rgba(pet, out / "after-active-quit.png") == idle
                 pet.quit()
             assert sha256(legacy.read()).hexdigest() == legacy_file
         assert host.poll() is not None and pet.process.poll() == 0

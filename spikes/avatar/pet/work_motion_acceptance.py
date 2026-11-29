@@ -203,9 +203,9 @@ def run(opt):
                         with patch.object(
                             MotionPackage, "read", return_value=plistlib.dumps(broken, fmt=plistlib.FMT_BINARY)
                         ):
-                            row = play(pet)
+                            row = pet.send("outfit/play/work", lambda r: r["kind"] == "work_motion_end")
                     else:
-                        row = play(pet)
+                        row = pet.send("outfit/play/work", lambda r: r["kind"] == "work_motion_end")
                     assert row["run"]["result"] == "unavailable" and not row["run"]["frames"]
                     motion.path.write_bytes(good)
                     assert db() == before and screenshot(pet, out / ("fault-" + fault + ".png")) == baseline

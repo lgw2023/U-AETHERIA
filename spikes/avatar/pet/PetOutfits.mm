@@ -338,10 +338,12 @@ static NSString *digestOf(NSData *bytes) {
         s->_phaseCount = frames.count;
         s->_imageCount = [prepared[@"unique"] unsignedIntegerValue];
         s->_motionRun[@"package_digest"] = motion[@"digest"];
+        NSMutableArray *firstReference = [NSMutableArray new];
+        for (NSImage *frame in frames) [firstReference addObject:@([frames indexOfObjectIdenticalTo:frame])];
         s->_motionRun[@"ready_ms"] = @(nowMs());
         evidence(@{@"kind":[outfit stringByAppendingString:@"_motion_ready"], @"generation":@(generation),
                    @"window_number":@(s->_view.window.windowNumber), @"unique_images":@(s->_imageCount), @"phase_refs":@(frames.count),
-                   @"newly_decoded":@(s->_imageCount - 1), @"reused_static":@1});
+                   @"first_reference":firstReference, @"newly_decoded":@(s->_imageCount - 1), @"reused_static":@1});
         s->_motionPlayer = [[WorkshopPlayer alloc] initWithView:s->_view options:motion];
         [s->_motionPlayer playFrames:frames routes:[phases valueForKey:@"route"]
             durations:[phases valueForKey:@"ms"] valid:^BOOL{

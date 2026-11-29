@@ -4,7 +4,6 @@ from pathlib import Path
 from threading import Lock
 
 from work_motion import MOTIONS, MotionPackage
-
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import Rejected
 from aetheria_m0.outfits import LEASE, PROFILE, package
@@ -62,9 +61,10 @@ class OutfitLink:
                     pack = self.motions.get(body.get("outfit_id"))
                     checked = self.ipc("outfit_inspect", self.lease)
                     active = checked["active"]
-                    if (not pack or body.get("digest") != pack.motion.digest or checked["pending"] or not active
-                            or active != body.get("active") or any(active["ticket"].get(k) != v
-                                for k, v in package(pack.motion.outfit).items())):
+                    if not pack or body.get("digest") != pack.motion.digest or checked["pending"] or not active:
+                        return {"valid": False}
+                    dependency = package(pack.motion.outfit)
+                    if active != body.get("active") or any(active["ticket"].get(k) != v for k, v in dependency.items()):
                         return {"valid": False}
                     if method == "motion_install":
                         pack.install(Path(body["sample"]))
