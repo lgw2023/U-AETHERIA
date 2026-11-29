@@ -460,3 +460,9 @@ python3.12 -B spikes/avatar/pet_window.py --state "$PET_UI" --core-state "$CORE_
 先在「栖光外观」应用工作装 W01。选「安装或修复『合书至空手』」并打开已验十四源样本的 `sample.json`。也可在上面的启动命令追加 `--install-work-motion "$JOINED/sample.json"`。右键桌宠或打开菜单栏鱼形图标，选择「栖光外观」中的播放或停止。再次播放从头开始。暂停动作、减少动态、窗口隐藏／遮挡／最小化、换装和退出都会结束本轮。恢复可见、重开应用和重连 Core 后显示最后成功的静态衣装。未安装可选包时可照常使用 W01。
 
 原件专项在仓库外复制旧版已成功绑定 W01 的隔离资料。用 `swiftc -parse-as-library -O spikes/avatar/tests/PetMotionRecording.swift -o "$RECORDER"` 构建自有窗口录像助手，然后运行 `python3 -B spikes/avatar/pet/work_motion_acceptance.py --seed "$W01_SEED" --sample "$JOINED/sample.json" --recorder "$RECORDER" --output "$NEW_OUTPUT"`。录像使用 ScreenCaptureKit 的单窗口录制（macOS 15+）。普通菜单另从无探针的启动入口检查。[阶段记录](../../../docs/quality/qiguang-pet-work-motion-r01.md)
+
+## 已绑定基础装的「取书、阅读、放书」
+
+右键桌宠或点菜单栏鱼形图标，打开「栖光外观」，先选「应用 基础装 E02」。待菜单显示「当前使用 · 基础装 E02」，选「安装或修复「取书、阅读、放书」」，打开已验 C03 全样本的 `sample.json`。也可在上述启动命令加 `--install-base-motion "$C03/sample.json"`。选择播放即可从 P00 开始一轮 8360 ms 的完整动作。再次点播放会从头开始。选择停止会立即回到 E02。退出、恢复窗口或重新允许动态后，角色保持静态。
+
+同一资料目录可同时保留两套静态衣装和两个动作包。应用 W01 后，其「合书至空手」仍使用已安装的工作装包。原件专项复用前述单窗口录像助手，输入为带 #155 工作装动作包的隔离 W01 资料。运行 `python3 -B spikes/avatar/pet/base_motion_acceptance.py --seed "$W01_SEED" --sample "$C03/sample.json" --recorder "$RECORDER" --output "$NEW_OUTPUT"`。[本机阶段记录](../../../docs/quality/qiguang-pet-base-motion-r01.md)

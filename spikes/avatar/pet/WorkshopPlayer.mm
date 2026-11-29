@@ -271,7 +271,7 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         ended(NO);
         return;
     }
-    _selection = @"合书至空手";
+    _selection = _options[@"title"];
     _frames = frames;
     _durations = durations;
     _valid = [valid copy];

@@ -18,7 +18,7 @@ from workshop_acceptance import Catalog, build, owned_host, parser, provenance, 
 from static_outfit_faults import screenshot
 from quick_chat_acceptance import control, inspect, ipc, open_chat
 from static_outfits import StaticPackages
-from work_motion import WorkMotion
+from work_motion import MotionPackage, WORK
 from pet.qiguang_joined_work_sample import POSES, DURATIONS
 
 
@@ -26,7 +26,7 @@ def save(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-def record(pet, options, label, window):
+def record(pet, options, label, window, playback=None):
     proc = subprocess.Popen(
         [options.recorder, str(pet.process.pid), str(window), options.output / (label + ".mp4")],
         stdin=subprocess.PIPE,
@@ -35,7 +35,7 @@ def record(pet, options, label, window):
     )
     try:
         assert select.select([proc.stdout], [], [], 10)[0] and proc.stdout.readline().strip() == "recording"
-        end = play(pet)
+        end = (playback or play)(pet)
     finally:
         proc.communicate("\n", timeout=12)
     assert proc.returncode == 0
@@ -43,11 +43,11 @@ def record(pet, options, label, window):
 
 
 def play(pet, **fields):
-    return pet.send({"static_menu": "outfit/play", **fields}, lambda r: r["kind"] == "work_motion_end")
+    return pet.send({"static_menu": "outfit/play/work", **fields}, lambda r: r["kind"] == "work_motion_end")
 
 
 def start(pet):
-    return pet.send({"static_menu": "outfit/play"}, lambda r: r["kind"] == "work_motion_ready")
+    return pet.send({"static_menu": "outfit/play/work"}, lambda r: r["kind"] == "work_motion_ready")
 
 
 def settled(row):
@@ -86,7 +86,7 @@ def run(opt):
         args.conversation = ids["scope"]["conversation_id"]
         binary = build(args, root / "build")
         catalog = Catalog(args.state / "assets")
-        motion = WorkMotion(StaticPackages(args.state / "static-packages"))
+        motion = MotionPackage(StaticPackages(args.state / "static-packages"), WORK)
 
         def db():
             with sqlite3.connect(f"{(args.core_state / 'core.sqlite').as_uri()}?mode=ro", uri=True) as conn:
@@ -100,7 +100,7 @@ def run(opt):
                     recovered["state"]["active"] == ids["active"]
                     and not recovered["state"]["motion"]["installed"]
                 )
-                pet.runtime.actions.append("outfit/play")
+                pet.runtime.actions.append("outfit/play/work")
                 assert pet.window()["static_outfit"]["motion"]["generation"] == 0
                 pet.quit()
             passed("legacy_without_motion", ids["active"])
@@ -201,11 +201,11 @@ def run(opt):
                     if fault == "native_decode":
                         broken["spec"]["phases"][2]["sha256"] = sha256(b"broken PNG").hexdigest()
                         with patch.object(
-                            WorkMotion, "read", return_value=plistlib.dumps(broken, fmt=plistlib.FMT_BINARY)
+                            MotionPackage, "read", return_value=plistlib.dumps(broken, fmt=plistlib.FMT_BINARY)
                         ):
-                            row = play(pet)
+                            row = pet.send("outfit/play/work", lambda r: r["kind"] == "work_motion_end")
                     else:
-                        row = play(pet)
+                        row = pet.send("outfit/play/work", lambda r: r["kind"] == "work_motion_end")
                     assert row["run"]["result"] == "unavailable" and not row["run"]["frames"]
                     motion.path.write_bytes(good)
                     assert db() == before and screenshot(pet, out / ("fault-" + fault + ".png")) == baseline

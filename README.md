@@ -87,6 +87,8 @@ M1.2–M1.4 已在本机验证证据驱动的人格成长、关系和情绪状�
 
 D7 M2.0 已有可独立运行的 macOS 与 iPhone Simulator 角色预览。 [Spike B 双端运行命令](spikes/avatar/README.md) · [实测与许可范围](docs/implementation/m20-live2d-renderer.md)
 
+**本机 PetWindow 当前能力**　栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。[操作入口](spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](docs/quality/qiguang-pet-base-motion-r01.md)
+
 D7 M2.1 提供 macOS 常驻角色窗口、菜单栏恢复与可选的真实 Core 连接。[桌宠启动与回归](spikes/avatar/pet/README.md) · [本机验收](docs/implementation/m21-macos-pet-window.md)
 
 绑定会话的原生桌宠可在思考转为回复时结算旧动作的赋图和中断，诊断可按命令追溯确认、拒绝及重试结果。[AVA-A4 验收](docs/quality/avatar-a4-receipt-acceptance.md)

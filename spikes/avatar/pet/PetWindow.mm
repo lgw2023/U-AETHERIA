@@ -937,6 +937,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     [self reportWindow:@"fixture_preferences"];
                 } else if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
                     self->_outfits.testStopRoute = command[@"stop_route"];
+                    self->_outfits.testStopIndex = command[@"stop_index"];
                     [self menuNeedsUpdate:self->_menu];
                     NSMenu *sub = [self->_menu itemWithTitle:@"栖光外观"].submenu;
                     NSInteger index = [sub indexOfItemWithRepresentedObject:command[@"static_menu"]];

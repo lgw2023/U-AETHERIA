@@ -1,0 +1,318 @@
+{
+  "issue": 156,
+  "pr": 157,
+  "baseline": "ef26d205ec9459feee0ec34346e7cedebd8b5200",
+  "motion": {
+    "format": "qiguang-pet-motion/1",
+    "package_id": "qiguang-base-book-cycle",
+    "version": "1",
+    "dependency": {
+      "outfit_id": "base",
+      "package_id": "qiguang-base",
+      "package_version": "1",
+      "digest": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "entry_route": "full/E02",
+      "mapping_version": "static-1"
+    },
+    "capability": "explicit-once",
+    "fallback": "full/E02",
+    "indexes": {
+      "docs/art-direction/qiguang-c03-review-index.json": "cc8e0500d1b19dd2b06ee4e360ee38ce46bc5f58ecc7f6ebb80eb59780428abf"
+    },
+    "phases": [
+      {
+        "route": "cycle/P00",
+        "filename": "qiguang-c03-keyposes-r01-p00-idle-e02.png",
+        "bytes": 1081243,
+        "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "ms": 240,
+        "source_id": "keypose.P00"
+      },
+      {
+        "route": "cycle/B01",
+        "filename": "qiguang-c03-book-r01-b01-reach.png",
+        "bytes": 1078915,
+        "sha256": "f0c5ed727deae8aee7beeb5db57086001dcdcbb4e73047ea31af35c58f3ef8b8",
+        "ms": 260,
+        "source_id": "book.B01"
+      },
+      {
+        "route": "cycle/U01",
+        "filename": "qiguang-c03-boundary-r01-u01-enter-tip.png",
+        "bytes": 1100200,
+        "sha256": "4663bb0f5e63688d8735e738c6dd8c3a5b8f6b75e7d96e9c900b78cb14f93555",
+        "ms": 100,
+        "source_id": "boundary.U01"
+      },
+      {
+        "route": "cycle/U02",
+        "filename": "qiguang-c03-boundary-r01-u02-clear-edge.png",
+        "bytes": 1123932,
+        "sha256": "29245a7bd7fda9eb03f8f28999274624d6cc427057b8f621eba38a86c6b69bc7",
+        "ms": 100,
+        "source_id": "boundary.U02"
+      },
+      {
+        "route": "cycle/U03",
+        "filename": "qiguang-c03-boundary-r01-u03-rise-boots.png",
+        "bytes": 1091488,
+        "sha256": "03bbaae1869a4f9346372a3b46038e6ac1bf245f02fdda5592f5b530ec0d45d5",
+        "ms": 100,
+        "source_id": "boundary.U03"
+      },
+      {
+        "route": "cycle/U04",
+        "filename": "qiguang-c03-boundary-r01-u04-rise-shins.png",
+        "bytes": 1092935,
+        "sha256": "96f6c32f2be7317ed4acfaa8359777b3cc2f3792ba9614e1fb415b836c4cd85b",
+        "ms": 100,
+        "source_id": "boundary.U04"
+      },
+      {
+        "route": "cycle/U05",
+        "filename": "qiguang-c03-boundary-r01-u05-rise-thighs.png",
+        "bytes": 1104498,
+        "sha256": "cd069864ca88fb1b74b843fbee123a9d3b8404e1d712b740e67056fd045f0042",
+        "ms": 100,
+        "source_id": "boundary.U05"
+      },
+      {
+        "route": "cycle/U06",
+        "filename": "qiguang-c03-boundary-r01-u06-near-palms.png",
+        "bytes": 1101877,
+        "sha256": "555683277a4332473253396506124fcb8e880fd2d6a5fd3dbaa7285d0b694067",
+        "ms": 120,
+        "source_id": "boundary.U06"
+      },
+      {
+        "route": "cycle/M02",
+        "filename": "qiguang-c03-cycle-r02-m02-palm-bridge.png",
+        "bytes": 1114513,
+        "sha256": "e709617d39a1531e2963d3938fc20020f4d650dae86a654d49aa5ea8943842bc",
+        "ms": 120,
+        "source_id": "cycle-r02.M02"
+      },
+      {
+        "route": "cycle/T01",
+        "filename": "qiguang-c03-contact-r01-t01-approach-gap.png",
+        "bytes": 1121455,
+        "sha256": "834830ef2527398406dff206f611305735c02b772cd7fc0ff14791083a5a083c",
+        "ms": 180,
+        "source_id": "contact.T01"
+      },
+      {
+        "route": "cycle/T02",
+        "filename": "qiguang-c03-contact-r01-t02-first-touch.png",
+        "bytes": 1102872,
+        "sha256": "a382dfa877206581b823c753b37fa8cf3d5fbb1546d3f71c13dcc113581d51dd",
+        "ms": 360,
+        "source_id": "contact.T02"
+      },
+      {
+        "route": "cycle/T03",
+        "filename": "qiguang-c03-contact-r01-t03-grip-occlusion.png",
+        "bytes": 1070054,
+        "sha256": "07054b8b7f0c8676104f2360a622eb9388c6f258c068d3558522ecb002b99361",
+        "ms": 360,
+        "source_id": "contact.T03"
+      },
+      {
+        "route": "cycle/B02",
+        "filename": "qiguang-c03-book-r01-b02-catch-low.png",
+        "bytes": 1057102,
+        "sha256": "737ed5e7fb0f6f14aedd00d1d31541d2a6c43a50041657badbfd421aced69c10",
+        "ms": 320,
+        "source_id": "book.B02"
+      },
+      {
+        "route": "cycle/B04",
+        "filename": "qiguang-c03-book-r01-b04-closed-waist.png",
+        "bytes": 1085872,
+        "sha256": "2f32c3e0e62577f1391e82cf3cfffe525db8cc0b80c8b71005d4f3fa51f93743",
+        "ms": 240,
+        "source_id": "book.B04"
+      },
+      {
+        "route": "cycle/B03",
+        "filename": "qiguang-c03-book-r01-b03-half-open.png",
+        "bytes": 1097026,
+        "sha256": "52e0fd4a90eb11ecafd54de727a1cb27c7ab5466146ba2a8a99e6a219f5c9c67",
+        "ms": 280,
+        "source_id": "book.B03"
+      },
+      {
+        "route": "cycle/P04",
+        "filename": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+        "bytes": 1094493,
+        "sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+        "ms": 500,
+        "source_id": "keypose.P04"
+      },
+      {
+        "route": "cycle/B06",
+        "filename": "qiguang-c03-book-r01-b06-reading-gaze.png",
+        "bytes": 1098661,
+        "sha256": "ea5a4d87333e71ca00d9daf0c8a2184b53b47e3a590556ec9f9ce061d5154ccf",
+        "ms": 1600,
+        "source_id": "book.B06"
+      },
+      {
+        "route": "cycle/P04",
+        "filename": "qiguang-c03-keyposes-r01-p04-wait-e02.png",
+        "bytes": 1094493,
+        "sha256": "6f92e596c5d9804dea592ac2154822a913cd96d6528047f4c6f2145affcc9646",
+        "ms": 400,
+        "source_id": "keypose.P04"
+      },
+      {
+        "route": "cycle/B03",
+        "filename": "qiguang-c03-book-r01-b03-half-open.png",
+        "bytes": 1097026,
+        "sha256": "52e0fd4a90eb11ecafd54de727a1cb27c7ab5466146ba2a8a99e6a219f5c9c67",
+        "ms": 240,
+        "source_id": "book.B03"
+      },
+      {
+        "route": "cycle/B04",
+        "filename": "qiguang-c03-book-r01-b04-closed-waist.png",
+        "bytes": 1085872,
+        "sha256": "2f32c3e0e62577f1391e82cf3cfffe525db8cc0b80c8b71005d4f3fa51f93743",
+        "ms": 300,
+        "source_id": "book.B04"
+      },
+      {
+        "route": "cycle/B02",
+        "filename": "qiguang-c03-book-r01-b02-catch-low.png",
+        "bytes": 1057102,
+        "sha256": "737ed5e7fb0f6f14aedd00d1d31541d2a6c43a50041657badbfd421aced69c10",
+        "ms": 320,
+        "source_id": "book.B02"
+      },
+      {
+        "route": "cycle/T04",
+        "filename": "qiguang-c03-contact-r01-t04-lower-held.png",
+        "bytes": 1070905,
+        "sha256": "534326da55cf42a1e66c53309c8de02758f1d5c6de541962cb1c6d7308240358",
+        "ms": 360,
+        "source_id": "contact.T04"
+      },
+      {
+        "route": "cycle/T05",
+        "filename": "qiguang-c03-contact-r01-t05-support-release.png",
+        "bytes": 1091265,
+        "sha256": "ab5cccc24e512baeaba73598318583b75f17821add8912d230a6fcd6bdcd9088",
+        "ms": 360,
+        "source_id": "contact.T05"
+      },
+      {
+        "route": "cycle/T06",
+        "filename": "qiguang-c03-contact-r01-t06-fingertip-clear.png",
+        "bytes": 1117472,
+        "sha256": "eaf51ca049cb0768d104419a59cb062211d0ce2ee70107636ed42f7140840e22",
+        "ms": 240,
+        "source_id": "contact.T06"
+      },
+      {
+        "route": "cycle/D01",
+        "filename": "qiguang-c03-boundary-r01-d01-descend-thighs.png",
+        "bytes": 1131134,
+        "sha256": "16673d043e1561be9a3022b8224176006bfcd16e6faf3ae623e77a6667e02c91",
+        "ms": 100,
+        "source_id": "boundary.D01"
+      },
+      {
+        "route": "cycle/D02",
+        "filename": "qiguang-c03-boundary-r01-d02-descend-boots.png",
+        "bytes": 1124173,
+        "sha256": "facb7773ee30b7017c95d49369c6ea0c273ccb815d941bd704b069b747d6ac64",
+        "ms": 100,
+        "source_id": "boundary.D02"
+      },
+      {
+        "route": "cycle/D03",
+        "filename": "qiguang-c03-boundary-r01-d03-near-edge.png",
+        "bytes": 1148878,
+        "sha256": "1e8873b0013b5dbef7d7172167587525de1408f5871a0d663924bca9724d6b5a",
+        "ms": 100,
+        "source_id": "boundary.D03"
+      },
+      {
+        "route": "cycle/D04",
+        "filename": "qiguang-c03-boundary-r01-d04-cross-edge.png",
+        "bytes": 1139729,
+        "sha256": "de24d0d83656448fbbc1291bf022181296f33d44550dfeff3e3d15f7a833847f",
+        "ms": 100,
+        "source_id": "boundary.D04"
+      },
+      {
+        "route": "cycle/D05",
+        "filename": "qiguang-c03-boundary-r01-d05-last-tip.png",
+        "bytes": 1112306,
+        "sha256": "06b2bc5d91f2084c168f6d316248aae156bc373f8195b0370164f30b27e96350",
+        "ms": 120,
+        "source_id": "boundary.D05"
+      },
+      {
+        "route": "cycle/B05",
+        "filename": "qiguang-c03-book-r01-b05-release.png",
+        "bytes": 1113636,
+        "sha256": "6e9ffa449b80e6059d12d17d01396496e261668a476d3f4be6e091f6c9629a34",
+        "ms": 120,
+        "source_id": "book.B05"
+      },
+      {
+        "route": "cycle/M01",
+        "filename": "qiguang-c03-cycle-r02-m01-half-return.png",
+        "bytes": 1105447,
+        "sha256": "2158d26a0779aecb4021b768f7330d29f86ad47baf7c994e0b53903406d1bf9a",
+        "ms": 120,
+        "source_id": "cycle-r02.M01"
+      },
+      {
+        "route": "cycle/P00",
+        "filename": "qiguang-c03-keyposes-r01-p00-idle-e02.png",
+        "bytes": 1081243,
+        "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+        "ms": 300,
+        "source_id": "keypose.P00"
+      }
+    ],
+    "timing_source": {
+      "export": "getScript('cycle-r02-full')",
+      "path": "spikes/avatar/art-preview/pose-preview-core.js",
+      "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
+    }
+  },
+  "digest": "5655734b836c4de36fc23352c75a4a538dbc0106384a1b799deb87e8c4bbe64a",
+  "sample_routes": 43,
+  "sample_pngs": 42,
+  "unique_motion_images": 27,
+  "newly_decoded": 26,
+  "phase_references": 32,
+  "configured_ms": 8360,
+  "canvas": [
+    1086,
+    1448
+  ],
+  "encoding": "RGBA8",
+  "png_bytes": 29772081,
+  "package_limit_bytes": 31457280,
+  "legacy_work_file_sha256": "4e46e474f14417798ccd36ab5e9c747e821e3944445f27f896c7b1e1be19097c",
+  "development_clock_ms": {
+    "first": 8379.824624955654,
+    "replay": 8372.007791697979
+  },
+  "final_acceptance": "acceptance-index.json",
+  "evidence_root": "qiguang-pet-base-motion-r01",
+  "new_art": 0,
+  "real_provider_requests": 0,
+  "new_residency_runs": 0,
+  "independent_signoffs": 0,
+  "separate": [
+    "A16",
+    "iOS",
+    "physical 2x",
+    "system reduce motion setting",
+    "independent human review"
+  ]
+}

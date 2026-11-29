@@ -14,6 +14,7 @@
 - (NSDictionary *)metrics;
 #ifdef PET_INSTRUMENTATION
 @property(copy) NSString *testStopRoute;
+@property(copy) NSNumber *testStopIndex;
 #endif
 @property(readonly) BOOL displaying;
 @property(readonly) BOOL awaitingCore;

@@ -88,7 +88,7 @@ int main(int argc, const char **argv) {
         if (!status)
             return 6;
         // AppKit can enter the menu tracking run loop before the synchronous AX press replies.
-        BOOL outfitAction = [command containsString:@"合书至空手"];
+        BOOL outfitAction = [command containsString:@"合书至空手"] || [command containsString:@"取书、阅读、放书"];
         AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)node, outfitAction ? .12 : 1.0);
         AXError opened = AXUIElementPerformAction((__bridge AXUIElementRef)status, kAXPressAction);
         if (opened != kAXErrorSuccess && opened != kAXErrorCannotComplete) {

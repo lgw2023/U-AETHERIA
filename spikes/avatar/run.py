@@ -174,7 +174,8 @@ def bridge(args, catalog):
         from workshop_link import WorkshopLink
         native_link = WorkshopLink(args, catalog, epoch)
         native_link.scope.update(chat.scope)
-    config["work_motion_installed"] = bool(outfits and outfits.motion.path.is_file())
+    config["outfit_motions"] = {k: {**p.motion.descriptor(), "installed": p.path.is_file()}
+                                for k, p in outfits.motions.items()} if outfits else {}
     config["static_outfits"] = outfits is not None
     config["workshop_link"] = native_link is not None
     if pet:
@@ -210,8 +211,8 @@ def bridge(args, catalog):
         def do_GET(self):
             try:
                 key = self.path_key()
-                if outfits and key == "motion/pack":
-                    self.reply(outfits.motion.read(), "application/octet-stream")
+                if outfits and key in ("motion/base", "motion/work"):
+                    self.reply(outfits.motions[key.split("/")[1]].read(), "application/octet-stream")
                     return
                 if outfits and key in ("static/base", "static/work"):
                     self.reply(static.read(key.split("/")[1]), "image/png")
