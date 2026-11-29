@@ -91,7 +91,12 @@
       [240, 180, 180, 180, 120, 120, 120, 120, 120, 120, 360], "W01",
       ["enter", "lower-hands", "open-hand", "last-touch", "lower", "lower", "lower", "boundary-out", "boundary-out", "boundary-out", "idle-return"], "W01")
   });
-  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS, ...CYCLE_SCRIPTS, ...CYCLE_R02_SCRIPTS, ...WORK_SCRIPTS, ...WORK_PUTDOWN_SCRIPTS });
+  // Keep the closing hold at the shared WP03 endpoint, then advance directly to WP06.
+  const closePutdownSegments = [...WORK_SCRIPTS["work-close"].segments, ...WORK_PUTDOWN_SCRIPTS["work-putdown"].segments.slice(1)];
+  const closePutdownPoses = Object.freeze(closePutdownSegments.map(segment => segment.pose));
+  const closePutdown = script("工作装合书至空手 · 单次完整串接", closePutdownPoses,
+    closePutdownSegments.map(segment => segment.durationMs), "W01", closePutdownSegments.map(segment => segment.phase), "W01");
+  const ALL_SCRIPTS = Object.freeze({ ...SCRIPTS, ...BOOK_SCRIPTS, ...CONTACT_SCRIPTS, ...BOUNDARY_SCRIPTS, ...CYCLE_SCRIPTS, ...CYCLE_R02_SCRIPTS, ...WORK_SCRIPTS, ...WORK_PUTDOWN_SCRIPTS, "work-close-putdown": closePutdown });
   const REVIEW_SETS = Object.freeze({
     keyposes: Object.freeze({ label: "关键姿势 R01", poseIds: Object.freeze(Object.keys(POSES)), scriptIds: Object.freeze(Object.keys(SCRIPTS)),
       description: "六张关键姿势原图的离散切镜，保留 R01 五段分镜。此组没有取书、放书或视线落页补图。",
@@ -116,7 +121,10 @@
       scope: "Single-pass work-outfit closing review using four accepted full-canvas source poses. Stop resets to WP01; completion and active-sequence reduced motion hold WP03. The 1200 ms review timing does not establish continuous animation or native acceptance." }),
     "work-putdown": Object.freeze({ label: "工作装放书时序 R01", poseIds: Object.freeze(Object.keys(WORK_PUTDOWN_POSES)), scriptIds: Object.freeze(Object.keys(WORK_PUTDOWN_SCRIPTS)), resetPose: "W01", reducedEntryPose: "W01",
       description: "复用 WP03、WP06–WP14 和 W01 十一张已验静态，单次查看闭书下放、离手、下沿离场与空手收手。入组和停止回 W01，播放从 WP03 开始，1500 ms 进入 W01，驻留至 1860 ms 后完成。",
-      scope: "Single-pass work-outfit putdown timing using eleven accepted full-canvas poses. Entry, Stop, completion and active-sequence reduced motion hold W01; explicit Play starts WP03. Book departure crosses the source bottom y=1448 in the authored drawings. W01 occupies the final 360 ms of the 1860 ms timeline." })
+      scope: "Single-pass work-outfit putdown timing using eleven accepted full-canvas poses. Entry, Stop, completion and active-sequence reduced motion hold W01; explicit Play starts WP03. Book departure crosses the source bottom y=1448 in the authored drawings. W01 occupies the final 360 ms of the 1860 ms timeline." }),
+    "work-close-putdown": Object.freeze({ label: "工作装合书至空手 R01", poseIds: closePutdownPoses, scriptIds: Object.freeze(["work-close-putdown"]), resetPose: "W01", reducedEntryPose: "W01",
+      description: "从持书连续播放到空手。腰前闭书保持后直接下放，书从固定画布下沿离场。停止回 W01。",
+      scope: "Single-pass web timing review from the open book to empty hands on the fixed source canvas." })
   });
 
   function getScript(id) {

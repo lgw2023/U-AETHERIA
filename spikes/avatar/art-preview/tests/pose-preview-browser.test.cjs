@@ -1013,6 +1013,33 @@ async function importWorkPutdown(page, { omit = [] } = {}) {
   return files;
 }
 
+scenario("joined work timeline reports missing originals and resumes inside the shared closed hold", async page => {
+  await importWorkClosing(page, { omit: "WP05" });
+  await importWorkPutdown(page);
+  await page.locator("#poseReviewSet").selectOption("work-close-putdown");
+  await checkPose(page, "W01", "static");
+  assert.equal(await page.locator("#playSequence").isDisabled(), true);
+  assert.match(await page.locator("#poseScriptMissing").textContent(), /WP05/);
+  await page.locator("#poseFiles").setInputFiles(await fixture(page, "WP05", "#317f6d"));
+  await waitForFixture(page, () => !document.querySelector("#playSequence").disabled);
+  await page.locator("#playSequence").click();
+  await checkPose(page, "WP01", "enter");
+  await advance(page, 800);
+  await page.locator("#pauseSequence").click();
+  await advance(page, 3000);
+  await checkPose(page, "WP03", "closed");
+  await page.locator("#resumeSequence").click();
+  await advance(page, 399);
+  await checkPose(page, "WP03", "closed");
+  await advance(page, 1);
+  await checkPose(page, "WP06", "lower-hands");
+  await advance(page, 1619);
+  await checkPose(page, "W01", "idle-return");
+  await advance(page, 1);
+  await checkPose(page, "W01", "complete");
+  assert.equal(await page.evaluate(() => window.__poseTestPending()), 0);
+});
+
 scenario("work putdown imports eleven independent sources and consumes every candidate hold", async page => {
   await importWorkPutdown(page, { omit: ["W01", "WP12"] });
   assert.equal(await page.locator("#poseChoices button").count(), 11);
