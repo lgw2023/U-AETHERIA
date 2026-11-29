@@ -18,7 +18,7 @@
 #ifndef PET_INSTRUMENTATION
 #error QiguangWorkClosingSample is an opt-in instrumentation executable
 #endif
-#if !defined(QIGUANG_WORK_BUILD_SOURCE_COMMIT) || !defined(QIGUANG_WORK_BUILD_SOURCE_DIRTY)
+#if !defined(QIGUANG_WORK_BUILD_SOURCE_COMMIT) || !defined(QIGUANG_WORK_BUILD_SOURCE_DIRTY) || !defined(QIGUANG_WORK_TIMING_SHA256)
 #error Build this sample with build_qiguang_work_sample.sh to record its source identity
 #endif
 
@@ -237,7 +237,7 @@ static void verifyProvenance(NSDictionary *provenance, BOOL original, NSDictiona
     require(exactKeys(timing, @[@"path", @"sha256", @"export"]) &&
             [timing[@"path"] isEqual:@"spikes/avatar/art-preview/pose-preview-core.js"] &&
             [timing[@"export"] isEqual:@"getScript('work-close')"] &&
-            [timing[@"sha256"] isEqual:@"d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"],
+            [timing[@"sha256"] isEqual:@QIGUANG_WORK_TIMING_SHA256],
             @"Missing shared work-close timing source");
     NSMutableDictionary *routes = [NSMutableDictionary new], *byID = [NSMutableDictionary new];
     for (NSString *route in approved) {

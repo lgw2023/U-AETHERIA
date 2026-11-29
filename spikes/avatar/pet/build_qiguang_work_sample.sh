@@ -29,7 +29,9 @@ def git(*args):
 head, status = git('rev-parse', '--verify', 'HEAD'), git('status', '--porcelain=v1', '--untracked-files=all')
 if not re.fullmatch(r'[0-9a-f]{40}', head):
     raise SystemExit('Build requires a complete Git source commit')
+timing_source = 'spikes/avatar/art-preview/pose-preview-core.js'
 inputs = [
+    timing_source,
     'spikes/avatar/pet/QiguangWorkClosingSample.mm', 'spikes/avatar/pet/build_qiguang_work_sample.sh',
     'spikes/avatar/pet/WorkshopPlayer.mm', 'spikes/avatar/pet/WorkshopPlayer.h',
     'spikes/avatar/pet/PortraitView.mm', 'spikes/avatar/pet/PortraitView.h', 'spikes/avatar/apple/Spike.h',
@@ -40,6 +42,7 @@ with (output / 'build-source.json').open('x') as stream:
     json.dump(source, stream, sort_keys=True, indent=2)
     stream.write('\n')
 with (output / 'build-source.h').open('x') as stream:
+    stream.write('#define QIGUANG_WORK_TIMING_SHA256 ' + json.dumps(source['input_sha256'][timing_source]) + '\n')
     stream.write('#define QIGUANG_WORK_BUILD_SOURCE_COMMIT ' + json.dumps(head) + '\n')
     stream.write('#define QIGUANG_WORK_BUILD_SOURCE_DIRTY ' + str(int(bool(status))) + '\n')
 PY

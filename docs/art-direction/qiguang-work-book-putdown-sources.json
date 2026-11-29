@@ -1,0 +1,601 @@
+{
+  "schema_version": 1,
+  "kind": "work-putdown-accepted-static-source-reference",
+  "purpose": "Exact accepted input identities for a new 11-pose work-putdown timing/control stage; this reference does not assert new motion acceptance.",
+  "baseline": {
+    "main_sha": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+    "tree": "78356b4e1fc40a80da5af985fd8fcc0a40a53222"
+  },
+  "source_order": [
+    "WP03",
+    "WP06",
+    "WP07",
+    "WP08",
+    "WP09",
+    "WP10",
+    "WP11",
+    "WP12",
+    "WP13",
+    "WP14",
+    "W01"
+  ],
+  "source_count": 11,
+  "source_rect": [
+    0,
+    0,
+    1086,
+    1448
+  ],
+  "new_image_generation_calls": 0,
+  "reuse_policy": "Assemble these exact accepted raw bytes from retained packages on the local Mac. Do not regenerate, resize, recrop, align, repaint or re-encode originals; no new large asset ZIP is required.",
+  "raw_bytes_in_public_repository": false,
+  "source_reference_only": true,
+  "normal_clock_work_putdown_acceptance": "see docs/quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.json",
+  "sources": [
+    {
+      "id": "WP03",
+      "basename": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "file": "raw/qiguang-work-book-close-c03-wp03-closed-raw.png",
+      "bytes": 1022614,
+      "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 114,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/114",
+        "pr": 116,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/116",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "e3e9b7ecfe69a2aac95cdcdefcf70214c37397a7",
+        "report_md": "docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.md",
+        "report_json": "docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.json",
+        "report_json_git_blob": "7d0180a35416b054af627797046d7441a7d7f3bc"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "close",
+          "basename": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "bytes": 1022614,
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+          "report": "docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.json",
+          "report_git_blob": "7d0180a35416b054af627797046d7441a7d7f3bc",
+          "issue": 114,
+          "pr": 116
+        },
+        {
+          "stage": "lower",
+          "basename": "qiguang-work-book-close-c03-wp03-closed-raw.png",
+          "bytes": 1022614,
+          "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+          "report": "docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json",
+          "report_git_blob": "78c21982294a6bfae6760853d52a092d9d17bc3e",
+          "issue": 134,
+          "pr": 135
+        }
+      ]
+    },
+    {
+      "id": "WP06",
+      "basename": "qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+      "file": "raw/qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+      "bytes": 1017460,
+      "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 134,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/134",
+        "pr": 135,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/135",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "8118fd22327e5dde3fa0b4e117af478b8f4cff7d",
+        "report_md": "docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "78c21982294a6bfae6760853d52a092d9d17bc3e"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "lower",
+          "basename": "qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+          "bytes": 1017460,
+          "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+          "report": "docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json",
+          "report_git_blob": "78c21982294a6bfae6760853d52a092d9d17bc3e",
+          "issue": 134,
+          "pr": 135
+        },
+        {
+          "stage": "support",
+          "basename": "qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+          "bytes": 1017460,
+          "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+          "report": "docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.json",
+          "report_git_blob": "9a497fe6b265d28de5e8f26228577a3154282030",
+          "issue": 137,
+          "pr": 139
+        }
+      ]
+    },
+    {
+      "id": "WP07",
+      "basename": "qiguang-work-book-support-release-c03-wp07-release-raw.png",
+      "file": "raw/qiguang-work-book-support-release-c03-wp07-release-raw.png",
+      "bytes": 1033627,
+      "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 137,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/137",
+        "pr": 139,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/139",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "89bbb7ec2aeb6faabddfdb65037b1ee1ee93e5ed",
+        "report_md": "docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "9a497fe6b265d28de5e8f26228577a3154282030"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "support",
+          "basename": "qiguang-work-book-support-release-c03-wp07-release-raw.png",
+          "bytes": 1033627,
+          "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+          "report": "docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.json",
+          "report_git_blob": "9a497fe6b265d28de5e8f26228577a3154282030",
+          "issue": 137,
+          "pr": 139
+        },
+        {
+          "stage": "release",
+          "basename": "qiguang-work-book-support-release-c03-wp07-release-raw.png",
+          "bytes": 1033627,
+          "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+          "report": "docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json",
+          "report_git_blob": "ed8e9c465b190e13e18186a7ae58554cf216daf7",
+          "issue": 140,
+          "pr": 141
+        }
+      ]
+    },
+    {
+      "id": "WP08",
+      "basename": "qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+      "file": "raw/qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+      "bytes": 1053115,
+      "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 140,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/140",
+        "pr": 141,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/141",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "f407ef252b8398e8712e50b537872f9b3a816fa0",
+        "report_md": "docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "ed8e9c465b190e13e18186a7ae58554cf216daf7"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "release",
+          "basename": "qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+          "bytes": 1053115,
+          "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+          "report": "docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json",
+          "report_git_blob": "ed8e9c465b190e13e18186a7ae58554cf216daf7",
+          "issue": 140,
+          "pr": 141
+        },
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+          "bytes": 1053115,
+          "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        }
+      ]
+    },
+    {
+      "id": "WP09",
+      "basename": "qiguang-work-book-exit-c03-wp09-descent-raw.png",
+      "file": "raw/qiguang-work-book-exit-c03-wp09-descent-raw.png",
+      "bytes": 1027230,
+      "sha256": "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 142,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+        "pr": 143,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+        "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "312f999bf0cf566bc726c71e00110e700759a774"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-book-exit-c03-wp09-descent-raw.png",
+          "bytes": 1027230,
+          "sha256": "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        }
+      ]
+    },
+    {
+      "id": "WP10",
+      "basename": "qiguang-work-book-exit-c03-wp10-boots-raw.png",
+      "file": "raw/qiguang-work-book-exit-c03-wp10-boots-raw.png",
+      "bytes": 1057608,
+      "sha256": "b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 142,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+        "pr": 143,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+        "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "312f999bf0cf566bc726c71e00110e700759a774"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-book-exit-c03-wp10-boots-raw.png",
+          "bytes": 1057608,
+          "sha256": "b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        }
+      ]
+    },
+    {
+      "id": "WP11",
+      "basename": "qiguang-work-book-exit-c03-wp11-lower-raw.png",
+      "file": "raw/qiguang-work-book-exit-c03-wp11-lower-raw.png",
+      "bytes": 1056343,
+      "sha256": "7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 142,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+        "pr": 143,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+        "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "312f999bf0cf566bc726c71e00110e700759a774"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-book-exit-c03-wp11-lower-raw.png",
+          "bytes": 1056343,
+          "sha256": "7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        }
+      ]
+    },
+    {
+      "id": "WP12",
+      "basename": "qiguang-work-book-exit-c03-wp12-crossing-raw.png",
+      "file": "raw/qiguang-work-book-exit-c03-wp12-crossing-raw.png",
+      "bytes": 1112569,
+      "sha256": "b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 142,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+        "pr": 143,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+        "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "312f999bf0cf566bc726c71e00110e700759a774"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-book-exit-c03-wp12-crossing-raw.png",
+          "bytes": 1112569,
+          "sha256": "b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        }
+      ]
+    },
+    {
+      "id": "WP13",
+      "basename": "qiguang-work-book-exit-c03-wp13-half-out-raw.png",
+      "file": "raw/qiguang-work-book-exit-c03-wp13-half-out-raw.png",
+      "bytes": 1056567,
+      "sha256": "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 142,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+        "pr": 143,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+        "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "312f999bf0cf566bc726c71e00110e700759a774"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-book-exit-c03-wp13-half-out-raw.png",
+          "bytes": 1056567,
+          "sha256": "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        }
+      ]
+    },
+    {
+      "id": "WP14",
+      "basename": "qiguang-work-book-exit-c03-wp14-last-strip-raw.png",
+      "file": "raw/qiguang-work-book-exit-c03-wp14-last-strip-raw.png",
+      "bytes": 1078989,
+      "sha256": "2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 142,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/142",
+        "pr": 143,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/143",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+        "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
+        "report_json": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+        "report_json_git_blob": "312f999bf0cf566bc726c71e00110e700759a774"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-book-exit-c03-wp14-last-strip-raw.png",
+          "bytes": 1078989,
+          "sha256": "2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        }
+      ]
+    },
+    {
+      "id": "W01",
+      "basename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "accepted_canvas": {
+        "width": 1086,
+        "height": 1448,
+        "mode": "RGBA",
+        "png_bit_depth": 8,
+        "png_color_type": 6
+      },
+      "accepted_origin": {
+        "issue": 105,
+        "issue_url": "https://github.com/lgw2023/U-AETHERIA/issues/105",
+        "pr": 107,
+        "pr_url": "https://github.com/lgw2023/U-AETHERIA/pull/107",
+        "pr_merged": true,
+        "issue_completed": true,
+        "merge_commit": "0e459a69de5452f13c2673d3bf44df617a190cb2",
+        "report_md": "docs/quality/qiguang-work-outfit-c03-r01-2026-11-27.md",
+        "report_json": "docs/quality/qiguang-work-outfit-c03-r01-2026-11-27.json",
+        "report_json_git_blob": "da3a8fd9c9995ad47678c2afbda75dcdd39065ed"
+      },
+      "identity_corroborated_in": [
+        {
+          "stage": "close",
+          "basename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+          "report": "docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.json",
+          "report_git_blob": "7d0180a35416b054af627797046d7441a7d7f3bc",
+          "issue": 114,
+          "pr": 116
+        },
+        {
+          "stage": "lower",
+          "basename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+          "report": "docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json",
+          "report_git_blob": "78c21982294a6bfae6760853d52a092d9d17bc3e",
+          "issue": 134,
+          "pr": 135
+        },
+        {
+          "stage": "support",
+          "basename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+          "report": "docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.json",
+          "report_git_blob": "9a497fe6b265d28de5e8f26228577a3154282030",
+          "issue": 137,
+          "pr": 139
+        },
+        {
+          "stage": "release",
+          "basename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+          "report": "docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json",
+          "report_git_blob": "ed8e9c465b190e13e18186a7ae58554cf216daf7",
+          "issue": 140,
+          "pr": 141
+        },
+        {
+          "stage": "exit",
+          "basename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+          "report": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+          "report_git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+          "issue": 142,
+          "pr": 143
+        },
+        {
+          "stage": "outfit",
+          "basename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+          "report": "docs/quality/qiguang-work-outfit-c03-r01-2026-11-27.json",
+          "report_git_blob": "da3a8fd9c9995ad47678c2afbda75dcdd39065ed",
+          "issue": 105,
+          "pr": 107
+        }
+      ]
+    }
+  ],
+  "published_report_references": [
+    {
+      "stage": "close",
+      "path": "docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.json",
+      "git_blob": "7d0180a35416b054af627797046d7441a7d7f3bc",
+      "sha256": "7b0235b130d65317ee214e739807def8c744b71567b7dad3f9964e76782ac327",
+      "issue": 114,
+      "pr": 116,
+      "url": "https://github.com/lgw2023/U-AETHERIA/blob/0ab7823ffe4df9dcd080f09188be053b7170519d/docs/quality/qiguang-work-book-close-c03-r01-2026-11-27.json"
+    },
+    {
+      "stage": "lower",
+      "path": "docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json",
+      "git_blob": "78c21982294a6bfae6760853d52a092d9d17bc3e",
+      "sha256": "3fc4e4b214b081e6b488a4547f47d85960dc10393902bc5c4b79a2547bc18694",
+      "issue": 134,
+      "pr": 135,
+      "url": "https://github.com/lgw2023/U-AETHERIA/blob/0ab7823ffe4df9dcd080f09188be053b7170519d/docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.json"
+    },
+    {
+      "stage": "support",
+      "path": "docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.json",
+      "git_blob": "9a497fe6b265d28de5e8f26228577a3154282030",
+      "sha256": "640bf4a3bf0483d3871294eca6765cd39e74e9bdd8ca12a442a7555996cef138",
+      "issue": 137,
+      "pr": 139,
+      "url": "https://github.com/lgw2023/U-AETHERIA/blob/0ab7823ffe4df9dcd080f09188be053b7170519d/docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.json"
+    },
+    {
+      "stage": "release",
+      "path": "docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json",
+      "git_blob": "ed8e9c465b190e13e18186a7ae58554cf216daf7",
+      "sha256": "4b04d67a3b5bba6bb19b8d434662980028e7deb1cc5f67cb00fb9907b8c3cc09",
+      "issue": 140,
+      "pr": 141,
+      "url": "https://github.com/lgw2023/U-AETHERIA/blob/0ab7823ffe4df9dcd080f09188be053b7170519d/docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.json"
+    },
+    {
+      "stage": "exit",
+      "path": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+      "git_blob": "312f999bf0cf566bc726c71e00110e700759a774",
+      "sha256": "b322d943b2b6c7545b5fdc74ba0fed8f9dd33f6e11939c89b25dc10bd098fabc",
+      "issue": 142,
+      "pr": 143,
+      "url": "https://github.com/lgw2023/U-AETHERIA/blob/0ab7823ffe4df9dcd080f09188be053b7170519d/docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json"
+    },
+    {
+      "stage": "outfit",
+      "path": "docs/quality/qiguang-work-outfit-c03-r01-2026-11-27.json",
+      "git_blob": "da3a8fd9c9995ad47678c2afbda75dcdd39065ed",
+      "sha256": "d625a533cc1393742bde14913e2b47d7fec786f25031ef0c408e353b1363d46e",
+      "issue": 105,
+      "pr": 107,
+      "url": "https://github.com/lgw2023/U-AETHERIA/blob/0ab7823ffe4df9dcd080f09188be053b7170519d/docs/quality/qiguang-work-outfit-c03-r01-2026-11-27.json"
+    }
+  ],
+  "published_identity_occurrences_cross_checked": 20
+}
