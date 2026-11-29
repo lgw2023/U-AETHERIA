@@ -61,3 +61,6 @@ python3 -B spikes/avatar/tests/run_qiguang_native.py --synthetic --output "$CHEC
 # ART-W06 work outfit: the four-source closing profile has an independent
 # manifest/entry and retains the same shared WorkshopPlayer and PortraitView.
 python3 -B spikes/avatar/tests/run_qiguang_work_native.py --synthetic --output "$CHECK_OUTPUT/qiguang-work-native-sample"
+
+# Independent fourteen-source work close-to-empty-hands profile.
+python3 -B spikes/avatar/tests/run_qiguang_work_native.py --joined --synthetic --output "$CHECK_OUTPUT/qiguang-joined-work-native-sample"

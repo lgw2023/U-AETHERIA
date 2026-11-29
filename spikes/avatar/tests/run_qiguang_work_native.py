@@ -23,6 +23,7 @@ import time
 from run_qiguang_native import (AVATAR, NativeSession, TraceLedger, checkout,
     integer, milliseconds, native_command, prepare_output, require, rss_sample,
     settled, snapshot_receipt)
+from pet import qiguang_joined_work_sample as joined_sample, qiguang_work_sample as closing_sample
 from pet.qiguang_work_sample import SCHEMA
 
 CLIP = "work-close"
@@ -36,10 +37,12 @@ TOTAL_EARLY_MS, TOTAL_LATE_MS = 30, 150
 class WorkTraceLedger(TraceLedger):
     """Keep the common sequence checks and enforce this profile's cache limit."""
 
+    cache_limit = 4
+
     def append(self, row):
         if isinstance(row, dict) and row.get("kind") == "trace":
-            require(integer(row.get("cached_images"), "cached_images") <= 4,
-                    "work sample route cache exceeds four sources")
+            require(integer(row.get("cached_images"), "cached_images") <= self.cache_limit,
+                    "work sample exceeds its registered route count")
         super().append(row)
 
 
@@ -49,7 +52,7 @@ def runtime_binding(state, manifest, summary):
     require(state.get("manifest_sha256") == summary["manifest_sha256"],
             "native runtime loaded a different work manifest")
     require(state.get("source_commit") == manifest["source_commit"] and
-            state.get("sample_schema") == manifest["schema"] == SCHEMA and
+            state.get("sample_schema") == manifest["schema"] in (SCHEMA, joined_sample.SCHEMA) and
             state.get("input_kind") == manifest["input_kind"] == summary["input_kind"] and
             state.get("build_source_commit") == summary["checkout"]["head"] and
             state.get("build_source_dirty") is False,
@@ -61,8 +64,8 @@ def bound_state(state, manifest, route, *, static=True):
     require(route in manifest["assets"] and state.get("route") == route,
             "native state selected an unexpected work route")
     asset = manifest["assets"][route]
-    require(state.get("asset_routes") == state.get("unique_png") == 4,
-            "native work inventory must contain four routes and four PNGs")
+    require(state.get("asset_routes") == state.get("unique_png") == len(manifest["assets"]),
+            "native work inventory differs from the verified manifest")
     require(state.get("viewport_pt") == [186, 248], "native viewport must retain 186x248 logical points")
     require(state.get("source_sha256") == asset["sha256"] and
             state.get("source_size_px") == [asset["width"], asset["height"]],
@@ -76,22 +79,29 @@ def bound_state(state, manifest, route, *, static=True):
 def closing_measurements(ledger, key, manifest, state, expected_digest):
     """Use native image-assignment times, including the complete closed hold."""
     segments = manifest["sequence"]["segments"]
-    require([segment["route"] for segment in segments] == list(ROUTES) and
-            [segment["duration_ms"] for segment in segments] == [240, 240, 180, 540] and
-            manifest["sequence"]["total_ms"] == 1200, "unexpected work-closing timeline")
+    joined = manifest["schema"] == joined_sample.SCHEMA
+    poses = joined_sample.POSES if joined else POSES
+    durations = joined_sample.DURATIONS if joined else (240, 240, 180, 540)
+    routes = ["work/" + p for p in poses]
+    total_ms = sum(durations)
+    final = manifest["control_policy"]["complete"]
+    clip = joined_sample.CLIP if joined else CLIP
+    require([segment["route"] for segment in segments] == routes and
+            [segment["duration_ms"] for segment in segments] == list(durations) and
+            manifest["sequence"]["total_ms"] == total_ms, "unexpected native work timeline")
     events = ledger.playback(key)
-    require(len(events) == 5 and [event["event"] for event in events] == ["frame"] * 4 + ["complete"],
-            "work closing requires all four assignments and exactly one completion")
+    require([event["event"] for event in events] == ["frame"] * len(poses) + ["complete"],
+            "expected every assignment followed by exactly one completion")
     frames, complete = events[:-1], events[-1]
-    require([event["frame"] for event in frames] == [0, 1, 2, 3] and
-            all(event["selection"] == CLIP for event in frames), "work closing frame order or selection differs")
-    require([event["image_key"] for event in frames] == list(ROUTES), "work closing assigned the wrong image route")
+    require([event["frame"] for event in frames] == list(range(len(poses))) and
+            all(event["selection"] == clip for event in frames), "unexpected frame order or selection")
+    require([event["image_key"] for event in frames] == routes, "unexpected assigned image")
     # This is the unchanged player's actual completion event. The independent
     # sample initializes its internal portrait to WP03 and reports that alias.
     require((complete["selection"], complete["frame"], complete["image_key"]) == ("待机", 0, "portrait"),
             "native completion event does not match the player's portrait path")
-    require(bound_state(state, manifest, FINAL) == expected_digest,
-            "natural completion did not retain the rendered WP03 endpoint")
+    require(bound_state(state, manifest, final) == expected_digest,
+            "natural completion did not retain the rendered final endpoint")
     first = frames[0]["at_ms"]
     measured = []
     boundary = 0
@@ -104,35 +114,39 @@ def closing_measurements(ledger, key, manifest, state, expected_digest):
         require(boundary - TOTAL_EARLY_MS <= observed_boundary <= boundary + TOTAL_LATE_MS,
                 f"work frame {index} boundary exceeded the timing allowance")
         measured.append({"frame": index, "pose": segment["pose"], "route": segment["route"],
+            "assigned_at_ms": frames[index]["at_ms"], "source_sha256": manifest["assets"][segment["route"]]["sha256"],
             "phase": segment["phase"], "configured_ms": configured, "measured_ms": round(hold, 3),
             "configured_boundary_ms": boundary, "measured_boundary_ms": round(observed_boundary, 3)})
         boundary += configured
     total = complete["at_ms"] - first
-    require(1200 - TOTAL_EARLY_MS <= total <= 1200 + TOTAL_LATE_MS,
-            f"work closing total: configured 1200 ms, observed {total:.3f} ms")
+    require(total_ms - TOTAL_EARLY_MS <= total <= total_ms + TOTAL_LATE_MS,
+            f"work closing total: configured {total_ms} ms, observed {total:.3f} ms")
     return {"evidence": "native_image_assignment", "player_generation": key[0], "playback_id": key[1],
-        "configured_ms": 1200, "measured_ms": round(total, 3), "segments": measured,
-        "completion_internal_alias": "portrait", "completion_route": FINAL,
+        "configured_ms": total_ms, "measured_ms": round(total, 3), "segments": measured,
+        "completion_at_ms": complete["at_ms"], "completion_internal_alias": "portrait", "completion_route": final,
         "hold_tolerance_ms": {"early": HOLD_EARLY_MS, "late": HOLD_LATE_MS},
         "total_tolerance_ms": {"early": TOTAL_EARLY_MS, "late": TOTAL_LATE_MS}}
 
 
 def cancelled_measurements(ledger, key, manifest, observed_at):
+    segments = manifest["sequence"]["segments"]
+    routes = [s["route"] for s in segments]
+    clip = manifest["sequence"]["id"]
     events = ledger.playback(key)
     require(len(events) >= 2 and events[-1]["event"] == "cancel" and
             all(event["event"] == "frame" for event in events[:-1]),
             "cancelled work closing must end with one cancel and no later assignment")
     frames, cancel = events[:-1], events[-1]
-    require(1 <= len(frames) <= 4 and [event["frame"] for event in frames] == list(range(len(frames))) and
-            all(event["selection"] == CLIP for event in frames), "cancelled work frames are not an ordered prefix")
-    require([event["image_key"] for event in frames] == list(ROUTES[:len(frames)]),
+    require(1 <= len(frames) <= len(segments) and [event["frame"] for event in frames] == list(range(len(frames))) and
+            all(event["selection"] == clip for event in frames), "cancelled work frames are not an ordered prefix")
+    require([event["image_key"] for event in frames] == routes[:len(frames)],
             "cancelled work closing substituted a source")
     require((cancel["selection"], cancel["frame"], cancel["image_key"]) ==
-            (CLIP, frames[-1]["frame"], frames[-1]["image_key"]), "cancel does not identify its last assigned frame")
+            (clip, frames[-1]["frame"], frames[-1]["image_key"]), "cancel does not identify its last assigned frame")
     observed = milliseconds(observed_at, "observed_at") - frames[0]["at_ms"]
     require(observed >= manifest["sequence"]["total_ms"], "cancel observation ended before the old deadline")
     return {"player_generation": key[0], "playback_id": key[1], "assigned_frames": len(frames),
-        "cancelled_frame": cancel["frame"], "cancelled_pose": POSES[cancel["frame"]],
+        "cancelled_frame": cancel["frame"], "cancelled_pose": segments[cancel["frame"]]["pose"],
         "cancelled_after_ms": round(cancel["at_ms"] - frames[0]["at_ms"], 3),
         "observed_after_start_ms": round(observed, 3), "stale_events": 0}
 
@@ -149,17 +163,22 @@ def snapshots_equal(baseline, actual):
         require(set(result) == {(scale, background) for scale in (1, 2) for background in ("light", "dark")},
                 "snapshot comparison conditions differ")
         return result
-    require(signatures(baseline) == signatures(actual), "Stop snapshot PNG bytes differ from the WP01 baseline")
+    require(signatures(baseline) == signatures(actual), "Stop snapshot PNG bytes differ from the entry baseline")
     return {"comparison": "exact_png_bytes", "equal_files": 4, "total_files": 4,
             "decoded_pixel_equality": "implied_by_identical_PNG_bytes"}
 
 
 class WorkSession(NativeSession):
+    def __init__(self, command, directory, *, clip=CLIP, count=4):
+        self.clip, self.route_count = clip, count
+        super().__init__(command, directory)
+
     def _read(self):
         # The inherited constructor starts this method only after its condition
         # exists. Replace the empty ledger before reading any child output.
         with self.condition:
             self.ledger = WorkTraceLedger()
+            self.ledger.cache_limit = self.route_count
         super()._read()
 
     def visible(self, timeout=4):
@@ -172,7 +191,7 @@ class WorkSession(NativeSession):
             self.watch(0.1)
 
     def start_at(self, frame=0):
-        require(type(frame) is int and 0 <= frame < 4, "work frame must be from zero through three")
+        require(type(frame) is int and 0 <= frame < self.route_count, "frame outside the selected work profile")
         state = self.visible()
         require(state.get("reduced_motion") is False, "reduced motion is active; dynamic playback remains unverified")
         with self.condition:
@@ -181,10 +200,10 @@ class WorkSession(NativeSession):
         ack = self.request("play")
         require(ack["state"]["player"]["playing"] is True, "work closing did not start")
         row = self.wait(lambda row: row.get("kind") == "trace" and any(
-            event["event"] == "frame" and event["selection"] == CLIP and event["frame"] == frame
+            event["event"] == "frame" and event["selection"] == self.clip and event["frame"] == frame
             for event in row["events"]), after=after, timeout=5)
         event = next(event for event in row["events"] if event["event"] == "frame" and
-                     event["selection"] == CLIP and event["frame"] == frame)
+                     event["selection"] == self.clip and event["frame"] == frame)
         return row["player_generation"], event["playback_id"]
 
     def close_window(self):
@@ -219,30 +238,41 @@ def invalid_bundle(sample, manifest, output):
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         shutil.copyfile(sample.parent / item["path"], target)
     invalid = deepcopy(manifest)
-    invalid["assets"][ENTRY]["sha256"] = "0" * 64
+    invalid["assets"][manifest["sequence"]["segments"][0]["route"]]["sha256"] = "0" * 64
     path = destination / "sample.json"
     path.write_text(json.dumps(invalid, indent=2) + "\n")
     return path
 
 
 def exercise(binary, sample, manifest, output, summary):
+    sequence = manifest["sequence"]
+    clip = sequence["id"]
+    joined = clip == joined_sample.CLIP
+    poses = tuple(segment["pose"] for segment in sequence["segments"])
+    routes = tuple(segment["route"] for segment in sequence["segments"])
+    entry, final_route = (manifest["control_policy"][k] for k in ("entry", "complete"))
+    count = len(routes)
+
+    def open_session(directory, fixture):
+        return WorkSession(native_command(binary, sample, directory, fixture), directory, clip=clip, count=count)
+
     directory = output / "native"
     fixture = "off" if manifest["input_kind"] == "synthetic" else None
-    session = WorkSession(native_command(binary, sample, directory, fixture), directory)
-    summary.update(resources={"cache_unit": "WorkshopPlayer route entries", "cache_limit": 4,
-                             "asset_routes": 4, "unique_png": 4, "rss_samples": []},
+    session = open_session(directory, fixture)
+    summary.update(resources={"cache_unit": "WorkshopPlayer route entries", "cache_limit": count,
+                             "asset_routes": count, "unique_png": count, "rss_samples": []},
                    static_states=[], full_runs=[], controls=[], cleanup_sessions=[])
     cancellations = []
     try:
         ready = session.wait(lambda row: row.get("kind") == "ready")
         summary["initial_state"] = ready["state"]
-        entry = FINAL if ready["state"].get("reduced_motion") else ENTRY
-        bound_state(ready["state"], manifest, entry)
+        initial_route = final_route if ready["state"].get("reduced_motion") else entry
+        bound_state(ready["state"], manifest, initial_route)
         runtime_binding(ready["state"], manifest, summary)
         session.visible()
         summary["resources"]["rss_samples"].append(rss_sample(session.process.pid, "initial-work-pose"))
         baselines = {}
-        for pose, route in zip(POSES, ROUTES):
+        for pose, route in zip(poses, routes):
             selected = session.request("select", pose=pose)
             digest = bound_state(selected["state"], manifest, route)
             capture = session.request("snapshot", label="static-" + pose)
@@ -251,15 +281,15 @@ def exercise(binary, sample, manifest, output, summary):
             summary["static_states"].append({"pose": pose, "route": route, "image_digest": digest,
                 "source_sha256": manifest["assets"][route]["sha256"], "files": files,
                 "paired_state": "native/static-" + pose + ".json"})
-        require(len({item["image_digest"] for item in baselines.values()}) == 4,
-                "four distinct work sources rendered duplicate native image digests")
+        require(len({item["image_digest"] for item in baselines.values()}) == count,
+                "distinct work sources rendered duplicate native image digests")
         for op in ("pause", "resume"):
             rejected = session.request(op, ok=False)
-            bound_state(rejected["state"], manifest, FINAL)
+            bound_state(rejected["state"], manifest, final_route)
         summary["unsupported_controls"] = ["pause", "resume"]
         if ready["state"].get("reduced_motion"):
             fallback = session.request("play")
-            bound_state(fallback["state"], manifest, FINAL)
+            bound_state(fallback["state"], manifest, final_route)
             summary["motion_status"] = "not_run_actual_system_reduced_motion"
             summary["shutdown"] = session.quit()
             raise ValueError("actual system reduced motion is active; static/fallback passed, full work playback remains unverified")
@@ -268,32 +298,34 @@ def exercise(binary, sample, manifest, output, summary):
             key = session.start_at()
             session.wait(lambda row: row.get("kind") == "trace" and row["player_generation"] == key[0] and any(
                 event["event"] == "complete" and event["playback_id"] == key[1] for event in row["events"]), timeout=5)
-            final = session.quiet(FINAL, baselines[FINAL]["image_digest"])
-            measured = closing_measurements(session.ledger, key, manifest, final["state"], baselines[FINAL]["image_digest"])
+            final = session.quiet(final_route, baselines[final_route]["image_digest"])
+            measured = closing_measurements(session.ledger, key, manifest, final["state"], baselines[final_route]["image_digest"])
             measured["run_number"] = run_number
             summary["full_runs"].append(measured)
         summary["resources"]["rss_samples"].append(rss_sample(session.process.pid, "after-two-full-runs"))
         static_stop = session.request("stop")
-        require(bound_state(static_stop["state"], manifest, ENTRY) == baselines[ENTRY]["image_digest"],
-                "Stop from a static closed pose did not restore WP01")
-        summary["static_stop"] = {"from": FINAL, "to": ENTRY, "image_digest_matches": True}
+        require(bound_state(static_stop["state"], manifest, entry) == baselines[entry]["image_digest"],
+                "Stop from a static closed pose did not restore the entry pose")
+        summary["static_stop"] = {"from": final_route, "to": entry, "image_digest_matches": True}
 
         # Snapshot encoding occurs only after cancellation. No per-frame capture
         # runs while the 240/180 ms native holds are being measured.
-        for control in ("stop", "select", "reduce", "hide"):
-            for frame in range(4):
+        controls = {"stop": (1, 3, 9, 13), "select": (2, 4), "reduce": (3,), "hide": (5,)} if joined else {
+            control: range(4) for control in ("stop", "select", "reduce", "hide")}
+        for control, frames in controls.items():
+            for frame in frames:
                 record = {"control": control, "requested_frame": frame, "status": "running"}
                 summary["controls"].append(record)
                 key = session.start_at(frame)
                 if control == "stop":
-                    ack, route = session.request("stop"), ENTRY
+                    ack, route = session.request("stop"), entry
                 elif control == "select":
-                    pose = POSES[(frame + 1) % 4]
+                    pose = poses[(frame + 1) % count]
                     ack, route = session.request("select", pose=pose), "work/" + pose
                 elif control == "reduce":
-                    ack, route = session.request("reduce", value=True), FINAL
+                    ack, route = session.request("reduce", value=True), final_route
                 else:
-                    ack, route = session.request("hide", value=True), ROUTES[frame]
+                    ack, route = session.request("hide", value=True), routes[frame]
                     record["input"] = "native_window_order_out"
                 digest = bound_state(ack["state"], manifest, route)
                 events = session.ledger.playback(key)
@@ -302,34 +334,36 @@ def exercise(binary, sample, manifest, output, summary):
                 record.update(actual_frame=actual_frame, route=route, image_digest=digest)
                 require(actual_frame == frame, f"{control} missed work frame {frame}; actual frame was {actual_frame}")
                 if control == "stop":
-                    require(digest == baselines[ENTRY]["image_digest"], "Stop image differs from WP01")
+                    require(digest == baselines[entry]["image_digest"], "Stop image differs from WP01")
                     label = "stop-frame-" + str(frame)
                     capture = session.request("snapshot", label=label)
                     files = snapshot_receipt(capture, directory, label)
-                    record.update(snapshot_files=files, snapshot_comparison=snapshots_equal(baselines[ENTRY]["files"], files))
+                    record.update(snapshot_files=files, snapshot_comparison=snapshots_equal(baselines[entry]["files"], files))
                 if control in ("reduce", "hide"):
                     flag = "reduced_motion" if control == "reduce" else "hidden"
                     require(ack["state"].get(flag) is True, "native suspension flag did not become active")
                     released = session.request(control, value=False)
                     require(released["state"].get(flag) is False, "native suspension flag did not release")
                     require(bound_state(released["state"], manifest, route) == digest, "release changed the static pose")
+                if joined:
+                    session.watch(max(0, session.last_start_host + sequence["total_ms"] / 1000 + .15 - time.monotonic()))
                 session.quiet(route, digest)
                 cancellations.append((key, record))
                 record["status"] = "passed"
 
         session.request("reduce", value=True)
         static = session.request("select", pose="WP04")
-        require(bound_state(static["state"], manifest, ROUTES[1]) == baselines[ROUTES[1]]["image_digest"],
+        require(bound_state(static["state"], manifest, routes[1]) == baselines[routes[1]]["image_digest"],
                 "manual static pose failed under reduced motion")
         released = session.request("reduce", value=False)
-        bound_state(released["state"], manifest, ROUTES[1])
-        session.quiet(ROUTES[1], baselines[ROUTES[1]]["image_digest"])
+        bound_state(released["state"], manifest, routes[1])
+        session.quiet(routes[1], baselines[routes[1]]["image_digest"])
         session.request("reduce", value=True)
         blocked = session.request("play")
-        bound_state(blocked["state"], manifest, FINAL)
+        bound_state(blocked["state"], manifest, final_route)
         session.request("reduce", value=False)
-        session.quiet(FINAL, baselines[FINAL]["image_digest"])
-        summary["manual_reduced_motion"] = {"static_route": ROUTES[1], "blocked_play_fallback": FINAL,
+        session.quiet(final_route, baselines[final_route]["image_digest"])
+        summary["manual_reduced_motion"] = {"static_route": routes[1], "blocked_play_fallback": final_route,
                                             "release_does_not_replay": True}
 
         confirmed = session.request("select", pose="WP05")
@@ -339,25 +373,38 @@ def exercise(binary, sample, manifest, output, summary):
         for field in ("route", "image_digest", "manifest_sha256", "player_generation", "source_sha256"):
             require(rejected["state"][field] == confirmed["state"][field], "failed work reload changed " + field)
         require(len(session.ledger.events) == before, "failed work reload changed the player trace")
-        bound_state(rejected["state"], manifest, ROUTES[2])
-        summary["failed_reload"] = {"confirmed_route": ROUTES[2], "image_preserved": True,
+        bound_state(rejected["state"], manifest, routes[2])
+        summary["failed_reload"] = {"confirmed_route": routes[2], "image_preserved": True,
                                     "generation_preserved": True, "trace_unchanged": True}
 
+        if joined:
+            invalid = json.loads(bad_sample.read_text())
+            invalid["assets"] = dict(manifest["assets"])
+            invalid["source_commit"] = "0" * 40
+            bad_sample.write_text(json.dumps(invalid))
+            mismatch = session.request("reload", ok=False, sample=str(bad_sample))
+            require("source commit" in mismatch["error"] and mismatch["state"]["player_generation"] == confirmed["state"]["player_generation"],
+                    "reload did not reject a mismatched source commit")
+            bad_sample.write_text(json.dumps(manifest))
+            (bad_sample.parent / manifest["assets"][routes[0]]["path"]).unlink()
+            summary["source_commit_rejection"] = mismatch["error"]
         key = session.start_at(1)
         capture_rejected = session.request("snapshot", ok=False, label="playing-must-not-capture")
         require(capture_rejected["state"]["player"]["playing"] is True and
                 not list(directory.glob("playing-must-not-capture*")),
                 "active snapshot must be rejected without writing images or stopping playback")
         rejected_active = session.request("reload", ok=False, sample=str(bad_sample))
+        if joined:
+            require("Missing PNG for work/WP01" in rejected_active["error"], "missing route was not identified")
         require(rejected_active["state"]["player_generation"] == key[0] and
                 rejected_active["state"]["manifest_sha256"] == confirmed["state"]["manifest_sha256"] and
                 rejected_active["state"]["player"]["playing"] is True,
                 "invalid reload interrupted or replaced the active native clip")
         session.wait(lambda row: row.get("kind") == "trace" and row["player_generation"] == key[0] and any(
             event["event"] == "complete" and event["playback_id"] == key[1] for event in row["events"]), timeout=5)
-        final = session.quiet(FINAL, baselines[FINAL]["image_digest"])
+        final = session.quiet(final_route, baselines[final_route]["image_digest"])
         summary["failed_reload_during_playback"] = closing_measurements(
-            session.ledger, key, manifest, final["state"], baselines[FINAL]["image_digest"])
+            session.ledger, key, manifest, final["state"], baselines[final_route]["image_digest"])
         summary["failed_reload_during_playback"].update(generation_preserved=True, completed_original_playback=True,
                                                        active_snapshot_rejected_without_output=True)
 
@@ -365,13 +412,13 @@ def exercise(binary, sample, manifest, output, summary):
         replaced = session.request("reload", sample=str(sample))
         runtime_binding(replaced["state"], manifest, summary)
         require(replaced["state"]["player_generation"] == key[0] + 1, "successful work reload did not advance the player generation")
-        require(bound_state(replaced["state"], manifest, ENTRY) == baselines[ENTRY]["image_digest"], "reload did not restore WP01")
-        reload_record = {"control": "reload", "requested_frame": 2, "route": ENTRY, "status": "passed"}
+        require(bound_state(replaced["state"], manifest, entry) == baselines[entry]["image_digest"], "reload did not restore the entry pose")
+        reload_record = {"control": "reload", "requested_frame": 2, "route": entry, "status": "passed"}
         summary["controls"].append(reload_record)
         cancellations.append((key, reload_record))
-        session.watch(session.last_start_host + 1.2 + .35 - time.monotonic())
+        session.watch(session.last_start_host + sequence["total_ms"] / 1000 + .35 - time.monotonic())
         observed = session.request("state")
-        bound_state(observed["state"], manifest, ENTRY)
+        bound_state(observed["state"], manifest, entry)
         for cancelled, record in cancellations:
             record.update(cancelled_measurements(session.ledger, cancelled, manifest, observed["at_ms"]))
 
@@ -382,12 +429,14 @@ def exercise(binary, sample, manifest, output, summary):
         require(reduced_reload["state"]["player_generation"] == generation + 1 and
                 reduced_reload["state"].get("reduced_motion") is True,
                 "reload did not preserve active reduced motion")
-        require(bound_state(reduced_reload["state"], manifest, FINAL) == baselines[FINAL]["image_digest"],
-                "reload under reduced motion did not restore WP03")
+        require(bound_state(reduced_reload["state"], manifest, final_route) == baselines[final_route]["image_digest"],
+                "reload under reduced motion did not restore the reduced pose")
         session.request("reduce", value=False)
-        session.quiet(FINAL, baselines[FINAL]["image_digest"])
-        summary["reload_under_reduced_motion"] = {"route": FINAL, "generation_incremented": True,
+        session.quiet(final_route, baselines[final_route]["image_digest"])
+        summary["reload_under_reduced_motion"] = {"route": final_route, "generation_incremented": True,
                                                   "release_does_not_replay": True}
+        if joined:
+            session.start_at(1)
         summary["shutdown"] = session.quit()
         summary["cleanup_sessions"].append(summary["shutdown"])
     finally:
@@ -397,11 +446,11 @@ def exercise(binary, sample, manifest, output, summary):
     # EOF and NSWindow's own close callback each get a separate native process.
     for ending in ("eof", "window-close"):
         ending_directory = output / ending
-        ending_session = WorkSession(native_command(binary, sample, ending_directory, fixture), ending_directory)
+        ending_session = open_session(ending_directory, fixture)
         try:
             ending_ready = ending_session.wait(lambda row: row.get("kind") == "ready")
             runtime_binding(ending_ready["state"], manifest, summary)
-            bound_state(ending_ready["state"], manifest, ENTRY)
+            bound_state(ending_ready["state"], manifest, entry)
             ending_session.start_at(1)
             receipt = ending_session.quit(eof=True) if ending == "eof" else ending_session.close_window()
             summary["cleanup_sessions"].append(receipt)
@@ -410,24 +459,24 @@ def exercise(binary, sample, manifest, output, summary):
 
     if fixture is not None:
         reduced_directory = output / "system-reduced-fixture"
-        reduced = WorkSession(native_command(binary, sample, reduced_directory, "on"), reduced_directory)
+        reduced = open_session(reduced_directory, "on")
         try:
             ready = reduced.wait(lambda row: row.get("kind") == "ready")
             runtime_binding(ready["state"], manifest, summary)
             require(ready["state"].get("system_motion_input") == "fixture" and
                     ready["state"].get("system_reduced_motion") is True and
                     ready["state"].get("user_reduced_motion") is False, "system reduction fixture identity differs")
-            bound_state(ready["state"], manifest, FINAL)
+            bound_state(ready["state"], manifest, final_route)
             static = reduced.request("select", pose="WP04")
-            bound_state(static["state"], manifest, ROUTES[1])
+            bound_state(static["state"], manifest, routes[1])
             reduced.request("reduce", value=False)
             fallback = reduced.request("play")
-            bound_state(fallback["state"], manifest, FINAL)
-            reduced.quiet(FINAL)
-            summary["system_reduced_fixture"] = {"input": "synthetic_override", "initial_route": FINAL,
+            bound_state(fallback["state"], manifest, final_route)
+            reduced.quiet(final_route)
+            summary["system_reduced_fixture"] = {"input": "synthetic_override", "initial_route": final_route,
                 "actual_system_reduce_motion": ready["state"].get("actual_system_reduce_motion"),
-                "effective_system_reduce_motion": True, "manual_static_route": ROUTES[1],
-                "blocked_play_fallback": FINAL, "shutdown": reduced.quit(eof=True)}
+                "effective_system_reduce_motion": True, "manual_static_route": routes[1],
+                "blocked_play_fallback": final_route, "shutdown": reduced.quit(eof=True)}
         finally:
             reduced.close()
 
@@ -439,36 +488,39 @@ def main(argv=None):
     inputs.add_argument("--sample", type=Path, help="original sample.json prepared outside the checkout")
     parser.add_argument("--output", required=True, type=Path, help="new absolute directory outside the checkout")
     parser.add_argument("--binary", type=Path, help="existing instrumentation executable; otherwise build on macOS")
+    parser.add_argument("--joined", action="store_true", help="Run the independent 14-pose close-to-empty-hands profile")
     args = parser.parse_args(argv)
+    recipe = joined_sample if args.joined else closing_sample
+    clip = joined_sample.CLIP if args.joined else CLIP
     output = prepare_output(args.output)
     started = time.monotonic()
-    summary = {"schema": "qiguang-work-closing-native-acceptance/v1", "status": "running", "checkout": checkout(),
+    summary = {"schema": ("qiguang-work-close-putdown-native-acceptance/v1" if args.joined else "qiguang-work-closing-native-acceptance/v1"), "status": "running", "checkout": checkout(),
         "platform": platform.platform(), "python": platform.python_version(),
         "started_at": datetime.now(timezone.utc).isoformat(),
         "input_kind": "synthetic" if args.synthetic else "original",
-        "scope": "Actual WorkshopPlayer assignments and PortraitView offscreen rendering of four work sources",
+        "scope": "Actual WorkshopPlayer assignments and PortraitView offscreen rendering of the selected work profile",
         "full_residency": False, "human_original_review": "not_performed_by_driver",
         "physical_2x_display": "not_tested", "iphone": "not_tested", "pause_resume_supported": False}
     exit_code = 1
     try:
         require(sys.platform == "darwin", "AppKit execution requires macOS; native checks were not run")
         require(not summary["checkout"]["dirty"], "native acceptance requires a clean committed checkout")
-        from pet.qiguang_work_sample import prepare_sample, verify_sample
-        sample = prepare_sample(output / "sample", synthetic=True) if args.synthetic else args.sample.expanduser().resolve()
+        sample = recipe.prepare_sample(output / "sample", synthetic=True) if args.synthetic else args.sample.expanduser().resolve()
         manifest_sha = hashlib.sha256(sample.read_bytes()).hexdigest()
-        manifest = verify_sample(sample)
+        manifest = recipe.verify_sample(sample)
         require(hashlib.sha256(sample.read_bytes()).hexdigest() == manifest_sha,
                 "work sample manifest changed during verification")
         require(manifest["input_kind"] == summary["input_kind"], "original samples use --sample; fixtures use --synthetic")
         require(manifest["source_commit"] == summary["checkout"]["head"],
                 "prepare the work sample on the current tested checkout")
         summary.update(manifest_sha256=manifest_sha,
-                       sample_source_commit=manifest["source_commit"], asset_routes=4, unique_png=4)
+                       sample_source_commit=manifest["source_commit"], asset_routes=len(manifest["assets"]), unique_png=len(manifest["assets"]))
         build_directory = output / "build"
-        binary = args.binary.expanduser().resolve() if args.binary else build_directory / "qiguang-work-sample"
+        binary = args.binary.expanduser().resolve() if args.binary else build_directory / (
+            "qiguang-work-close-putdown-sample" if args.joined else "qiguang-work-sample")
         if not args.binary:
             with (output / "build.log").open("w") as log:
-                subprocess.run(["sh", str(AVATAR / "pet/build_qiguang_work_sample.sh"), str(build_directory)],
+                subprocess.run(["sh", str(AVATAR / "pet/build_qiguang_work_sample.sh"), str(build_directory), clip],
                                stdout=log, stderr=subprocess.STDOUT, check=True)
         summary["binary"] = {"sha256": hashlib.sha256(binary.read_bytes()).hexdigest(), "prebuilt": args.binary is not None}
         exercise(binary, sample, manifest, output, summary)

@@ -78,23 +78,28 @@ def _load_review_index():
 
 
 def load_sequence():
+    return export_sequence("work-close", POSES, ("enter", "close", "turn-grip", "closed"),
+                           (240, 240, 180, 540), "WP01", "WP03")
+
+
+def export_sequence(clip, poses, phases, durations, reset, final):
     """Export the accepted timing from the shared player, including endpoints."""
     try:
         before = sha256(TIMING_SOURCE.read_bytes()).hexdigest()
         result = subprocess.run(
-            ["node", "-e", "process.stdout.write(JSON.stringify(require(process.argv[1]).getScript('work-close')))",
-             str(TIMING_SOURCE)], check=True, capture_output=True, text=True, timeout=15)
+            ["node", "-e", "process.stdout.write(JSON.stringify(require(process.argv[1]).getScript(process.argv[2])))",
+             str(TIMING_SOURCE), clip], check=True, capture_output=True, text=True, timeout=15)
         source = json.loads(result.stdout)
         require(sha256(TIMING_SOURCE.read_bytes()).hexdigest() == before, "timing source changed during export")
         steps = source["segments"]
         accepted = [dict(pose=p, phase=f, durationMs=d) for p, f, d in zip(
-            POSES, ("enter", "close", "turn-grip", "closed"), (240, 240, 180, 540))]
+            poses, phases, durations)]
         require(_same_json(steps, accepted) and type(source["totalMs"]) is int
-                and source["totalMs"] == sum(s["durationMs"] for s in steps) == 1200,
-                "work-close must retain its accepted four-segment 1200 ms timing")
-        require(source["resetPose"] == "WP01" and source["fallback"] == source["finalPose"] == "WP03",
+                and source["totalMs"] == sum(s["durationMs"] for s in steps) == sum(durations),
+                f"{clip} must retain its accepted segment timing")
+        require(source["resetPose"] == reset and source["fallback"] == source["finalPose"] == final,
                 "work-close control endpoints changed")
-        return {"id": "work-close", "total_ms": source["totalMs"], "segments": [
+        return {"id": clip, "total_ms": source["totalMs"], "segments": [
             {"pose": s["pose"], "route": "work/" + s["pose"], "phase": s["phase"],
              "duration_ms": s["durationMs"]} for s in steps]}, before
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
@@ -129,7 +134,7 @@ def _original_inputs(index, routes, roots):
             candidate = root / asset["filename"]
             if candidate.exists() or candidate.is_symlink():
                 _regular_bytes(candidate)
-    receipt = _support._review_module().inspect_assets(index, roots, ["work-closing"])
+    receipt = _support._review_module().inspect_assets(index, roots, [index["groups"][0]["id"]])
     _verify_intake(receipt, index, routes)
     inputs = {}
     for record in receipt["results"]:
@@ -152,14 +157,14 @@ def _source_commit():
     return commit
 
 
-def prepare_sample(output, asset_roots=(), *, synthetic=False):
+def prepare_sample(output, asset_roots=(), *, synthetic=False, recipe=_recipe, schema=SCHEMA, policy=CONTROL_POLICY):
     """Create sample.json in a new external directory; leave no failed output."""
     require(type(synthetic) is bool and bool(synthetic) != bool(asset_roots),
             "choose exactly one of explicit asset roots or synthetic inputs")
     roots = _support._input_roots(asset_roots)
     destination = _support._output_path(output, roots)
     require(destination.parent.is_dir(), "output parent must be an existing directory")
-    index, sequence, routes, provenance = _recipe()
+    index, sequence, routes, provenance = recipe()
     if synthetic:
         inputs = {aid: _synthetic_png(*SYNTHETIC_SIZE, seed) for seed, aid in enumerate(routes.values())}
         provenance["input_verification"] = dict(SYNTHETIC_RECEIPT)
@@ -171,13 +176,13 @@ def prepare_sample(output, asset_roots=(), *, synthetic=False):
         data = inputs[aid]
         digest = sha256(data).hexdigest()
         require(png_info(data) == size, "PNG dimensions differ from the selected input kind")
-        require(digest not in images, "work sample must contain four distinct PNGs")
+        require(digest not in images, "work sample must contain four distinct PNGs" if schema == SCHEMA else "joined sample requires fourteen distinct PNGs")
         images[digest] = data
         assets[route] = {"path": f"images/{digest}.png", "sha256": digest, "bytes": len(data),
                          "width": size[0], "height": size[1]}
-    manifest = {"schema": SCHEMA, "input_kind": "synthetic" if synthetic else "original",
+    manifest = {"schema": schema, "input_kind": "synthetic" if synthetic else "original",
                 "source_commit": _source_commit(), "assets": assets, "sequence": sequence,
-                "control_policy": dict(CONTROL_POLICY), "provenance": provenance}
+                "control_policy": dict(policy), "provenance": provenance}
     created = False
     try:
         destination.mkdir(mode=0o700, exist_ok=False)
@@ -187,7 +192,7 @@ def prepare_sample(output, asset_roots=(), *, synthetic=False):
             _write_new(destination / "images" / (digest + ".png"), data)
         path = destination / "sample.json"
         _write_new(path, (json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n").encode())
-        verify_sample(path)
+        verify_sample(path, recipe=recipe, schema=schema, policy=policy)
         return path
     except (OSError, ValueError) as exc:
         if created:
@@ -206,13 +211,13 @@ def _verify_intake(receipt, index, routes):
         "status", "selected_groups", "semantic_assets", "required_semantic_assets", "unique_sha256",
         "roots_supplied", "files_checked", "files_read", "counts", "required_missing", "results"},
         "original sample requires a complete successful intake receipt")
-    fixed = {"status": "verified", "selected_groups": ["work-closing"], "semantic_assets": 4,
-             "required_semantic_assets": 4, "unique_sha256": 4, "required_missing": 0,
-             "counts": {"verified": 4, "missing": 0, "mismatch": 0, "conflict": 0}}
+    fixed = {"status": "verified", "selected_groups": [index["groups"][0]["id"]], "semantic_assets": len(routes),
+             "required_semantic_assets": len(routes), "unique_sha256": len(routes), "required_missing": 0,
+             "counts": {"verified": len(routes), "missing": 0, "mismatch": 0, "conflict": 0}}
     require(all(_same_json(receipt.get(k), v) for k, v in fixed.items()),
             "required originals are missing, unreadable, conflicting, or differ from approved hashes")
     records, root_count = receipt["results"], receipt["roots_supplied"]
-    require(isinstance(records, list) and len(records) == 4 and type(root_count) is int and root_count > 0,
+    require(isinstance(records, list) and len(records) == len(routes) and type(root_count) is int and root_count > 0,
             "invalid original intake inventory")
     by_id = {a["id"]: a for a in index["assets"]}
     seen, read_files = set(), set()
@@ -241,7 +246,7 @@ def _verify_intake(receipt, index, routes):
                     for k in ("files_read", "files_checked")), "intake file counts do not match its records")
 
 
-def verify_sample(sample_path):
+def verify_sample(sample_path, *, recipe=_recipe, schema=SCHEMA, policy=CONTROL_POLICY):
     """Check the closed inventory, source identities, PNG data and shared recipe."""
     path = Path(sample_path).expanduser()
     require(path.name == "sample.json" and not path.parent.is_symlink(),
@@ -252,14 +257,14 @@ def verify_sample(sample_path):
         manifest = json.loads(_regular_bytes(path, limit=1024 * 1024), object_pairs_hook=_support._json_object)
         require(isinstance(manifest, dict) and set(manifest) == {
             "schema", "input_kind", "source_commit", "assets", "sequence", "control_policy", "provenance"}
-            and manifest["schema"] == SCHEMA, "unknown or malformed sample schema")
+            and manifest["schema"] == schema, "unknown or malformed sample schema")
         kind = manifest["input_kind"]
         require(kind in ("original", "synthetic"), "sample must declare original or synthetic inputs")
         require(isinstance(manifest["source_commit"], str)
                 and re.fullmatch(r"[0-9a-f]{40}", manifest["source_commit"]), "invalid source commit")
-        index, sequence, routes, provenance = _recipe()
+        index, sequence, routes, provenance = recipe()
         require(_same_json(manifest["sequence"], sequence), "sample timing differs from shared work-close definition")
-        require(_same_json(manifest["control_policy"], CONTROL_POLICY), "work-closing control policy differs")
+        require(_same_json(manifest["control_policy"], policy), "work-closing control policy differs")
         actual = manifest["provenance"]
         require(isinstance(actual, dict) and set(actual) == set(provenance) | {"input_verification"}
                 and all(_same_json(actual[k], v) for k, v in provenance.items()),
@@ -293,12 +298,12 @@ def verify_sample(sample_path):
             else:
                 require(digest not in approved_hashes, "synthetic input cannot use an original identity")
             name = digest + ".png"
-            require(name not in names, "work sample must contain four distinct PNGs")
+            require(name not in names, "work sample must contain four distinct PNGs" if schema == SCHEMA else "joined sample requires fourteen distinct PNGs")
             names.add(name)
             data = _regular_bytes(images / name)
             require(sha256(data).hexdigest() == digest, "PNG SHA-256 mismatch")
             require((len(data), *png_info(data)) == (entry["bytes"], *size), "PNG size or dimensions mismatch")
-        require(len(names) == 4 and {p.name for p in images.iterdir()} == names,
+        require(len(names) == len(routes) and {p.name for p in images.iterdir()} == names,
                 "unexpected or missing image files")
         return manifest
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -307,22 +312,22 @@ def verify_sample(sample_path):
         raise SampleError("sample could not be read or parsed") from exc
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prepare_fn=prepare_sample, verify_fn=verify_sample, schema=SCHEMA, description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     sub = parser.add_subparsers(dest="command", required=True)
-    prepare = sub.add_parser("prepare", help="Create a new private work-closing sample directory")
+    prepare = sub.add_parser("prepare", help="Create a new private work sample directory")
     inputs = prepare.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--asset-root", type=Path, action="append", default=[])
     inputs.add_argument("--synthetic", action="store_true")
     prepare.add_argument("--output", type=Path, required=True)
-    verify = sub.add_parser("verify", help="Verify a prepared work-closing sample")
+    verify = sub.add_parser("verify", help="Verify a prepared work sample")
     verify.add_argument("sample", type=Path)
     args = parser.parse_args(argv)
     try:
-        path = prepare_sample(args.output, args.asset_root, synthetic=args.synthetic) \
+        path = prepare_fn(args.output, args.asset_root, synthetic=args.synthetic) \
             if args.command == "prepare" else args.sample
-        manifest = verify_sample(path)
-        print(json.dumps({"status": "passed", "schema": SCHEMA, "input_kind": manifest["input_kind"],
+        manifest = verify_fn(path)
+        print(json.dumps({"status": "passed", "schema": schema, "input_kind": manifest["input_kind"],
                           "source_commit": manifest["source_commit"], "routes": len(manifest["assets"]),
                           "unique_pngs": len({a["sha256"] for a in manifest["assets"].values()}),
                           "segments": len(manifest["sequence"]["segments"]),
