@@ -67,6 +67,8 @@ WP03→WP06 书与手一起下降；WP06→WP07 托手张开、另一手仍握�
 
 ## 最终提交与工程回执
 
+首次完整门禁在 `b9655644979f2cb161f098d6f44920dcf8b4a1d9` 退出 **0/0/0/1**（summary SHA-256 `3bad530e5dcd2dd079e82eecd539bb2a70a174d385090a12f95d2463fd61f3be`）。原生四图合书校验器内写死了旧的共享 JS 摘要，拒绝了当前准备器生成的清单。构建器现将时序源码列为构建输入，在头文件中写入实测摘要，并在编译结束复核。运行时仍严格比较路径、导出名和完整摘要。
+
 同一最终 DCO 提交上的原件复验、完整四组退出码、起止时间和 SHA/tree、summary 摘要，以及合并树逐文件核对，登记在 [PR #145](https://github.com/lgw2023/U-AETHERIA/pull/145)。本文件随受测提交入库，发布后生成的 Git 身份以该回执为准。
 
 GitHub Actions 关闭。新增 1800 秒常驻为 0。新增原生放书路线、真实系统减少动态开关、物理 2×、iPhone、生产 Binding 另行专项。[配对 JSON](qiguang-work-book-putdown-timing-c03-r01-2026-11-29.json) · [完整本机任务](../art-direction/prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md)

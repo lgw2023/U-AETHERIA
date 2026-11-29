@@ -950,7 +950,21 @@
   "final_local_checks": {
     "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/145",
     "command": "python3 scripts/local_checks.py",
-    "identity_policy": "The PR records the immutable tested commit and gate receipt after this document is committed."
+    "identity_policy": "The PR records the immutable tested commit and gate receipt after this document is committed.",
+    "retained_failed_batches": [
+      {
+        "head": "b9655644979f2cb161f098d6f44920dcf8b4a1d9",
+        "exit_codes": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "summary_sha256": "3bad530e5dcd2dd079e82eecd539bb2a70a174d385090a12f95d2463fd61f3be",
+        "reason": "Native work sample failed: Missing shared work-close timing source",
+        "repair": "Pin the native verifier to the build input timing SHA-256; compare again at build completion."
+      }
+    ]
   },
   "merge_verification": {
     "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/145",
