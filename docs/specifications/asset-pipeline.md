@@ -55,3 +55,9 @@ macOS、iOS、TestFlight 和社区资源目录分别执行 capability/content po
 ## 9. 美术制作输入
 
 资源制作另交付[角色设定](../art-direction/character-design.md)、[画布与锚点](../art-direction/chibi-design.md)、[动作时序](../art-direction/motion-library.md)和[质量记录](../art-direction/asset-quality-standard.md)。这些制作记录为适配、预览和验收提供依据，不构成新增运行时 manifest 字段。包字段继续由本页与 OD-012 统一定义；官方原创美术与社区导入资源共用兼容及交付检查，画风要求按各自角色设定处理。
+
+### 本机栖光静态包 R01（已实现）
+
+PetWindow 导入时调用 C03 或十四源工作装准备器的完整原件核验，再按固定 route 取出一张 PNG。安装目录为 UI 私有资料下的 `static-packages/<package_id>/<version>/<digest>/`。`install.json` 保存格式、相对入口、字节数、包身份、样本构建提交、来源索引路径及摘要，以及原文件名核验记录。修复使用同一不可变内容身份，逐文件原子发布。展示端只读取本机安装目录。
+
+客户端识别 `qiguang-static-png/1`、两份固定包描述和 `static-1` 映射，重读时校验入口字节、SHA-256 和完整 1086×1448 RGBA8 PNG。样本的构建提交用于追溯。十四源原生专项仍要求样本提交与测试二进制构建提交一致。[绑定契约](outfit-and-presentation-binding.md)
