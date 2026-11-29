@@ -2,18 +2,14 @@
   "schema_version": 1,
   "stage": "qiguang-work-book-putdown-timing-c03-r01",
   "date": "2026-11-29",
-  "status": "implemented_linux_logic_passed_pending_chromium_and_local_original_acceptance",
+  "status": "mac_originals_reviewed_1860ms_retained",
   "issue": {
     "number": 144,
-    "url": "https://github.com/lgw2023/U-AETHERIA/issues/144",
-    "completion_claimed": false
+    "url": "https://github.com/lgw2023/U-AETHERIA/issues/144"
   },
   "pr": {
     "number": 145,
-    "url": "https://github.com/lgw2023/U-AETHERIA/pull/145",
-    "state": "open",
-    "draft": true,
-    "merged": false
+    "url": "https://github.com/lgw2023/U-AETHERIA/pull/145"
   },
   "baseline": {
     "accepted_stage": "qiguang-work-book-exit-c03-r01",
@@ -63,16 +59,20 @@
       "source_reference_sha256": "c70a351cf846cc730d0cf4b526f84e244ded4d913d5be68cf33cb2a6d5fbb615"
     },
     "local_mac": {
-      "status": "not_run",
-      "received_count": null,
-      "hash_pass_count": null,
-      "full_decode_pass_count": null,
-      "viewed_count": null,
-      "receipt": null
+      "status": "passed",
+      "received_count": 11,
+      "hash_pass_count": 11,
+      "full_decode_pass_count": 11,
+      "viewed_count": 11,
+      "auxiliary": "WP01; independently verified, excluded from the eleven",
+      "receipt": {
+        "file": "intake.json",
+        "sha256": "6b3e85f85f2d28d4015c96eab95738c5364720018f162c8eade75e67611a6cce"
+      }
     }
   },
   "candidate_timing": {
-    "status": "candidate_not_original_normal_clock_accepted",
+    "status": "accepted_after_normal_clock_original_review",
     "review_set_id": "work-putdown",
     "script_id": "work-putdown",
     "total_ms": 1860,
@@ -433,7 +433,7 @@
         }
       },
       "existing_synthetic_preparer_tests": "passed_in_27_studio_node_cases",
-      "accepted_original_sample_rebuild_on_final_mac_head": "not_run",
+      "accepted_original_sample_rebuild_on_final_mac_head": "Final-source rebuild receipts are attached by identity to PR #145.",
       "strict_provenance_relaxed": false,
       "image_bytes_changed": false
     },
@@ -448,7 +448,7 @@
     }
   },
   "local_acceptance": {
-    "status": "not_run",
+    "status": "passed",
     "conditions": [
       {
         "id": "small-light",
@@ -680,29 +680,260 @@
       }
     ],
     "actual": {
-      "static_png_ui_pairs": null,
-      "normal_clock_attempted_runs": null,
-      "normal_clock_valid_runs": null,
-      "normal_clock_failed_or_incomplete_runs": null,
-      "normal_clock_runs": [],
-      "completion_ui_json_only": null,
-      "seam_observations": null,
-      "control_passed": null,
-      "dependency_passed": null,
-      "import_and_race_passed": null,
-      "lifecycle_passed": null,
-      "stop_new_png_ui_pairs": null,
-      "stop_zero_difference_count": null,
-      "extra_png_only": null,
-      "extra_ui_json_only": null,
-      "extra_png_ui_pairs": null,
-      "reused_reference_count": null,
-      "page_errors": null,
-      "external_requests": null,
-      "cleanup_receipts": [],
-      "simulation_records": [],
-      "retained_failed_batches": [],
-      "evidence_index": null
+      "static_png_ui_pairs": 44,
+      "normal_clock_attempted_runs": 8,
+      "normal_clock_valid_runs": 8,
+      "normal_clock_failed_or_incomplete_runs": 0,
+      "normal_clock_runs": [
+        {
+          "id": "large-dark-1",
+          "assigned_ms": [
+            0.9,
+            241.6,
+            424.2,
+            608.4,
+            792.0,
+            908.0,
+            1024.2,
+            1141.8,
+            1274.1,
+            1391.3,
+            1508.4
+          ],
+          "observed_completion_ms": 1874.6,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "large-dark-2",
+          "assigned_ms": [
+            0.5,
+            253.0,
+            436.9,
+            603.0,
+            786.4,
+            903.1,
+            1036.5,
+            1153.0,
+            1269.7,
+            1386.3,
+            1503.0
+          ],
+          "observed_completion_ms": 1869.3,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "large-light-1",
+          "assigned_ms": [
+            0.8,
+            245.4,
+            428.6,
+            612.0,
+            795.4,
+            911.3,
+            1028.8,
+            1144.9,
+            1262.1,
+            1395.7,
+            1512.6
+          ],
+          "observed_completion_ms": 1861.6,
+          "cursor_ms": 1860,
+          "compositor_frames": 102
+        },
+        {
+          "id": "large-light-2",
+          "assigned_ms": [
+            0.8,
+            242.4,
+            425.2,
+            609.2,
+            792.4,
+            909.0,
+            1025.6,
+            1141.7,
+            1275.9,
+            1392.4,
+            1509.1
+          ],
+          "observed_completion_ms": 1875.5,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-dark-1",
+          "assigned_ms": [
+            1.1,
+            241.2,
+            424.5,
+            607.8,
+            791.1,
+            907.2,
+            1024.5,
+            1141.2,
+            1274.4,
+            1391.3,
+            1507.8
+          ],
+          "observed_completion_ms": 1873.6,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-dark-2",
+          "assigned_ms": [
+            0.6,
+            254.5,
+            420.4,
+            603.5,
+            787.9,
+            904.6,
+            1021.3,
+            1154.7,
+            1271.2,
+            1387.9,
+            1504.6
+          ],
+          "observed_completion_ms": 1870.9,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-light-1",
+          "assigned_ms": [
+            0.4,
+            241.2,
+            424.4,
+            607.8,
+            790.1,
+            907.8,
+            1024.5,
+            1141.1,
+            1274.4,
+            1390.9,
+            1507.7
+          ],
+          "observed_completion_ms": 1874,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-light-2",
+          "assigned_ms": [
+            0.8,
+            242.0,
+            424.6,
+            608.7,
+            792.1,
+            908.1,
+            1025.4,
+            1142.1,
+            1275.3,
+            1392.0,
+            1508.9
+          ],
+          "observed_completion_ms": 1875.1,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        }
+      ],
+      "completion_ui_json_only": 8,
+      "seam_observations": 40,
+      "control_passed": 39,
+      "dependency_passed": 3,
+      "import_and_race_passed": 5,
+      "lifecycle_passed": 3,
+      "stop_new_png_ui_pairs": 13,
+      "stop_zero_difference_count": 13,
+      "extra_png_only": 0,
+      "extra_ui_json_only": 38,
+      "extra_png_ui_pairs": 4,
+      "reused_reference_count": {
+        "stop_w01_baseline": 13,
+        "seam_run_references": 80,
+        "adjacent_frame_citations": 160
+      },
+      "page_errors": 0,
+      "external_requests": 0,
+      "cleanup_receipts": [
+        {
+          "case": "L01",
+          "document_totals": [
+            12,
+            12,
+            0
+          ],
+          "case_delta": [
+            12,
+            12
+          ],
+          "raf": 0,
+          "timeout": 0,
+          "interval": 0,
+          "animations": 0
+        },
+        {
+          "case": "L02",
+          "document_totals": [
+            24,
+            24,
+            0
+          ],
+          "case_delta": [
+            12,
+            12
+          ],
+          "raf": 0,
+          "timeout": 0,
+          "interval": 0,
+          "animations": 0
+        },
+        {
+          "case": "L03",
+          "document_totals": [
+            12,
+            12,
+            0
+          ],
+          "case_delta": [
+            12,
+            12
+          ],
+          "raf": 0,
+          "timeout": 0,
+          "interval": 0,
+          "animations": 0
+        }
+      ],
+      "simulation_records": [
+        "Chromium media emulation",
+        "visibility_simulated",
+        "same-option ready and selectOption group change",
+        "decode promise held after real decode"
+      ],
+      "retained_failed_batches": [
+        "matrix01 (10 pairs, 1 PNG only; download timeout before Play)",
+        "control01 (7 input synchronization/selection failures)",
+        "fault01 (clear leak; witness error)",
+        "fault02 (reload witness error)",
+        "initial Chromium endpoint comparison"
+      ],
+      "evidence_index": {
+        "file": "review/index.json",
+        "sha256": "3e1d83fd17a466395e38925db91e64e7e211c5633a46c1da46b905a8a6405e53"
+      },
+      "scope": "Development review; complete final DCO replay, gate and merge identities are recorded on PR #145.",
+      "extra_pair_scope": "I01 before/after, I02/I03 after; additional UI-only excludes the eight completions",
+      "chromium_regression": {
+        "scenarios": 64,
+        "passed": 64,
+        "browser": "151.0.7922.34",
+        "summary": {
+          "file": "regression/u-aetheria-checks-_hzsod93/summary.json",
+          "sha256": "2eb1fa8a9abe8a74d52dbe6fceb75c5a0ea2d7d74098e43d7daac2dd49d270eb"
+        }
+      }
     },
     "capture_rules": [
       "actual trusted UI input and actual page exports",
@@ -717,38 +948,14 @@
     ]
   },
   "final_local_checks": {
-    "status": "not_run",
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/145",
     "command": "python3 scripts/local_checks.py",
-    "platform": null,
-    "python_version": null,
-    "browser_version": null,
-    "started_at": null,
-    "ended_at": null,
-    "elapsed_seconds": null,
-    "start_head": null,
-    "end_head": null,
-    "pr_head": null,
-    "start_tree": null,
-    "end_tree": null,
-    "exit_codes": {
-      "contracts": null,
-      "synthetic": null,
-      "art-preview": null,
-      "native-workshop": null
-    },
-    "clean_commit": null,
-    "summary_path": null,
-    "summary_sha256": null,
-    "retained_failed_batches": []
+    "identity_policy": "The PR records the immutable tested commit and gate receipt after this document is committed."
   },
   "merge_verification": {
-    "status": "not_run",
-    "merge_commit": null,
-    "tested_tree": null,
-    "merge_tree": null,
-    "file_difference_count": null,
-    "receipt": null,
-    "issue_completed": false
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/145",
+    "issue": "https://github.com/lgw2023/U-AETHERIA/issues/144",
+    "required_comparison": "merged vs tested recursive tree and file diff"
   },
   "preserved": [
     "1200 ms work-closing/work-close WP01-WP04-WP05-WP03",

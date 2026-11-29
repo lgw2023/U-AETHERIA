@@ -97,6 +97,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | [ART-W04 WP05 阶段记录](../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md) | 原件、生成、离线、本机与工程的实际状态 |
 | [ART-W04 腰前合书 WP03 brief](qiguang-work-book-close-production-brief.md) | #114：闭书体积、双手接触与遮挡、同尺度对照 |
 | [ART-W04 WP03 本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) | 15 板与包核验、34 对网页及 8 次恢复、最终门禁 |
+| [ART-W04 工作装闭书放下与下沿离场](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md) | 十一源、1860 ms 网页实播、四条件接缝、控制与清理 |
 | [ART-W04 WP03 阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md) | 原件、候选、离线和本机各自的实际状态 |
 | [ART-W04 WP02 阅读验收](../quality/qiguang-work-reading-c03-r01-2026-11-27.md) | #111 / PR #112 已完成静态原画与网页审阅 |
 | [ART-W04 工作装持书 brief](qiguang-work-book-production-brief.md) | #109：WP01 持书等待、P04 输入、短袖／手／书遮挡和后续审阅 |

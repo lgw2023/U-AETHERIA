@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-29。ART-W04 的 W01、WP01–WP14 共 15 张静态原画、#126 网页合书、#128 原生样本和 #131 两衣装工作室均已验收。PR #143 已合并、#142 已 Completed，受测与合并树一致。当前 #144 接续独立网页放书时序与控制；1860 ms 为初审候选，本机原件实播与最终门禁待运行。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-29。ART-W04 的 W01、WP01–WP14 共 15 张静态原画、#126 网页合书、#128 原生样本和 #131 两衣装工作室均已验收。PR #143 已合并、#142 已 Completed，受测与合并树一致。当前 #144 接续独立网页放书时序与控制；1860 ms 已通过本机原件实播，最终提交门禁见 PR #145。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -112,6 +112,6 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **下降与下沿静态组已完成：** WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。[阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。三金扣、中心腰扣、两侧双铆钉斜片、短裤翻边和靴饰继续以已验原件为准。
 
-**当前放书时序：** 当前 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 接续独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，初审候选 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟与最终本机门禁待运行。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。本轮十一原件来源表属于审阅资料；已验原件按名称、大小与摘要复用。
+**当前放书时序：** 当前 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 接续独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。本轮十一原件来源表属于审阅资料；已验原件按名称、大小与摘要复用。
 
 A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 及既有主线成果已保留；A16 [#136](https://github.com/lgw2023/U-AETHERIA/issues/136) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。15 张工作装静态、网页合书、独立原生样本与工作室演示均已有完成证据；当前 #144 仅增加独立网页放书时序与控制，原生放书、生产衣装 Binding、表情、视角和分层各自交付。
