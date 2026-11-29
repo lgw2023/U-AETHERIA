@@ -25,6 +25,8 @@
 - 合成逻辑回归检查十四源、各相位两端、W01 末段、旧代次及各类回退。浏览器以缺 WP05 验证禁播和具体提示，补件后受控时钟在 800 ms 暂停，恢复后再消费 400 ms 进入 WP06。通用导入竞态、失败保留、清空下载 URL 和重载关页继续由已有回归覆盖。
 - 当前准备器从原 PNG 重建、verify，并与 #144 留档逐图比较。基础装 43 路 / 42 图、32 段 / 8360 ms，工作装 4 路 / 4 图、4 段 / 1200 ms，图像目录字节相同。原生仍按构建时实际时序源码摘要校验。
 
+首轮完整门禁在 `c2ed3ac27e362cb57bb617516a0bffea626f3feb` 得到 0 / 0 / 1 / 0。工作室公开参考表仍登记旧的共享时序源码摘要，art-preview 在导出器一致性检查处停止。用仓库导出器重新生成参考表，差异仅为两个既有 profile 的 timing_source.sha256，单独 --check 已通过。首轮日志与 summary 保存在 `checks/u-aetheria-checks-hws33biq/summary.json`，SHA-256 为 `f19d7145a4904a6b713e80a0b3ab5cd053b35f01b78d66738c819b1496e19567`。
+
 证据根标识为 `issue146-mac-r01`。逐轮十四相位与文件摘要见[配对 JSON](qiguang-work-close-putdown-r01-2026-11-29.json)。最终干净 DCO head 的检查时间、平台、四组日志、summary 摘要和实际合并核树结果在 [PR #147](https://github.com/lgw2023/U-AETHERIA/pull/147) 登记。[Issue #146](https://github.com/lgw2023/U-AETHERIA/issues/146)
 
 本阶段范围为网页分镜。新增原生路线、工作室、生产 Binding、A16/iOS、真实系统设置及新 1800 秒常驻均未纳入本轮验收。

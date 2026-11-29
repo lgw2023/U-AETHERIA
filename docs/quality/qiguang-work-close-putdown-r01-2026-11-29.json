@@ -886,5 +886,22 @@
     }
   },
   "correctedAnalysis": "diagnostic-mixed-clock-origin.json retained; event deltas use UI play and completion timestamps from the same clock origin.",
-  "gateAndMergeReceipt": "https://github.com/lgw2023/U-AETHERIA/pull/147"
+  "gateAndMergeReceipt": "https://github.com/lgw2023/U-AETHERIA/pull/147",
+  "engineeringAttempts": [
+    {
+      "head": "c2ed3ac27e362cb57bb617516a0bffea626f3feb",
+      "tree": "52c47e79a8cb11454bc92c39810e00d6cbe82179",
+      "results": {
+        "contracts": 0,
+        "synthetic": 0,
+        "art-preview": 1,
+        "native-workshop": 0
+      },
+      "cleanCommit": true,
+      "summary": "checks/u-aetheria-checks-hws33biq/summary.json",
+      "summarySHA256": "f19d7145a4904a6b713e80a0b3ab5cd053b35f01b78d66738c819b1496e19567",
+      "failure": "art-preview stopped at export-studio-reference.py --check because both profiles referenced the previous timing source hash.",
+      "repair": "Regenerated studio-reference.js with the repository exporter. Only the two timing_source.sha256 fields changed."
+    }
+  ]
 }
