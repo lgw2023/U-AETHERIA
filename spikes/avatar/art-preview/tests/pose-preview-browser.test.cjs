@@ -854,7 +854,13 @@ scenario("work closing imports four independent sources and preserves every plan
 scenario("work pause resume manual selection and stop preserve the correct outfit endpoint", async page => {
   await importWorkClosing(page);
   await page.locator('button[data-pose="WP01"]').click();
-  const start = await page.locator("#poseCanvas").screenshot();
+  const canvas = page.locator("#poseCanvas");
+  async function captureEndpoint() {
+    // UI controls scroll the page. Compare the full canvas at the same viewport position.
+    await canvas.evaluate(element => element.scrollIntoView({ block: "center" }));
+    return canvas.screenshot();
+  }
+  const start = await captureEndpoint();
   await page.locator("#playSequence").click(); await advance(page, 479);
   await checkPose(page, "WP04", "close");
   await page.locator("#pauseSequence").click(); await advance(page, 2000);
@@ -863,7 +869,7 @@ scenario("work pause resume manual selection and stop preserve the correct outfi
   assert.equal(paused.playback.schedulerActive, false);
   await page.locator("#resumeSequence").click(); await advance(page, 1); await checkPose(page, "WP05", "turn-grip");
   await page.locator("#stopSequence").click(); await checkPose(page, "WP01", "static");
-  assert.deepEqual(await page.locator("#poseCanvas").screenshot(), start);
+  assert.deepEqual(await captureEndpoint(), start);
   await advance(page, 3000); await checkPose(page, "WP01", "static");
   await page.locator('button[data-pose="WP05"]').click();
   assert.equal((await exportRecord(page)).playback.scriptId, null);
