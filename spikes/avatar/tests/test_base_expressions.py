@@ -1,13 +1,25 @@
 """Check the private pack recipe against the independently registered C03 routes without originals."""
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 from aetheria_m0.outfits import package
-from base_expressions import DIGEST, IDS, LIMIT, recipe
+from base_expressions import DIGEST, IDS, LIMIT, ExpressionPackage, recipe
 from pet import qiguang_sample as sample
+from static_outfits import StaticPackages
 from work_motion import digest
 
 
 class ExpressionRecipeTests(unittest.TestCase):
+    def test_open_existing_profile_without_art_production_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with patch.object(sample, "INDEX", root / "offline-index.json"):
+                pack = ExpressionPackage(StaticPackages(root / "static-packages"))
+                self.assertEqual(digest(pack.spec), DIGEST)
+                self.assertFalse(pack.path.exists())
+
     def test_exact_full_body_sources(self):
         index, _, routes, _ = sample._recipe()
         assets = {asset["id"]: asset for asset in index["assets"]}
@@ -18,6 +30,7 @@ class ExpressionRecipeTests(unittest.TestCase):
         for entry in spec["entries"]:
             self.assertEqual(entry["route"], "full/" + entry["id"])
             source = assets[routes[entry["route"]]]
+            self.assertEqual(entry["name"], source["label_cn"].removesuffix("（第二稿）"))
             self.assertEqual((entry["source_id"], entry["filename"], entry["sha256"], entry["bytes"]),
                              (source["id"], source["filename"], source["sha256"], source["bytes"]))
         self.assertEqual(spec["entries"][1]["sha256"], package("base")["digest"])

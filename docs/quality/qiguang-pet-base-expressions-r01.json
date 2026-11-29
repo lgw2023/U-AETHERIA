@@ -108,5 +108,35 @@
   "new_art": 0,
   "real_provider_requests": 0,
   "new_1800s_runs": 0,
-  "evidence_index": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-base-expressions-r01/acceptance-index.json"
+  "evidence_index": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-base-expressions-r01/acceptance-index.json",
+  "local_acceptance": {
+    "ordinary_menu": [
+      "自然微笑",
+      "闭眼轻笑",
+      "恢复平静",
+      "认真"
+    ],
+    "hold_seconds": 5,
+    "changes_during_blocked_read": 32,
+    "concurrent_expression_reads_observed": 1,
+    "stabilized_temporary_images": 1,
+    "cleanup_temporary_images": 0,
+    "binding_comparison": "complete pet_outfits rows",
+    "motion_frame_counts": {
+      "base": 32,
+      "work": 14
+    },
+    "neutral_return": {
+      "base": "full/E02",
+      "work": "work/W01"
+    },
+    "actual_system_reduce_motion": false,
+    "effective_system_reduce_motion_fixture": true,
+    "review": {
+      "originals_viewed": 8,
+      "window_expressions_viewed": 8,
+      "independent_human_signoff": false
+    },
+    "final_commit_and_gate": "PR #159 and acceptance-index.json"
+  }
 }
