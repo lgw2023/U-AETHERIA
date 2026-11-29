@@ -116,6 +116,6 @@ class Peer:
 
 
 PUBLIC_ERRORS = {"persistence_failed", "stale_owner", "live_budget_exhausted", "live_unavailable", "scoped_conversation_required", "invalid_request", "id_conflict", "queue_full", "context_invalidated", "no_committed_source", "unavailable", "stopping", "not_found",
-                 "unsupported_version", "stale_presentation", "scope_inactive", "archived", "version_conflict", "invalid_cursor", "evidence_unavailable",
+                 "unsupported_version", "stale_binding", "invalid_outfit", "stale_presentation", "scope_inactive", "archived", "version_conflict", "invalid_cursor", "evidence_unavailable",
                  "subject_unresolved", "proposal_unverified", "review_closed", "sensitive", "memory_conflict",
                  "field_read_only", "field_locked", "automatic_unavailable", "expired"}

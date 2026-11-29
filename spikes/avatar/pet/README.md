@@ -441,3 +441,16 @@ Messages 地址在 base URL 末尾添加 `/v1/messages`，已有末段 `/v1` 时
 老版本 Core 会提示升级才能使用管理和可靠新建。本机专项与复现见 [A15 验收报告](../../../docs/quality/avatar-a15-conversation-manager-acceptance.md)。
 
 [#148 工作装合书至空手原生样本 R01](https://github.com/lgw2023/U-AETHERIA/issues/148) 使用独立十四源样本，显式 Play 从 WP01 开始，2820 ms 后回 W01。见[制包、构建及本机验收命令](../../../docs/art-direction/prompts/qiguang-work-close-putdown-native-local-codex-2026-11-29.md)和[原件实窗记录](../../../docs/quality/qiguang-work-close-putdown-native-r01-2026-11-29.md)。
+
+## 栖光静态外观绑定 R01
+
+在本机现有桌宠入口启动，`PET_UI` 与 `CORE_STATE` 指向私有、可重复使用的资料目录。首次验收使用新的隔离目录，已有隔离 Host 可省略 `--start-host mock`。已有角色可加 `--character "$CHARACTER_ID"`，也可在「快捷聊天」选择该角色和会话后连接。
+
+```sh
+python3.12 -B spikes/avatar/pet_window.py --state "$PET_UI" --core-state "$CORE_STATE" \
+  --start-host mock --install-base "$C03/sample.json" --install-work "$JOINED/sample.json"
+```
+
+右键桌宠或打开菜单栏鱼形图标，在「栖光外观」选择预览或应用。预览可取消。当前使用由 Core 保存，缺少动作时保持静态。重开使用相同资料目录和角色，已安装原件可独立恢复。也可从「安装或修复」选取对应的已验原件 sample.json。Core 使用 `core.sqlite` 的 `pet_outfits` 表；客户端安装路径与兼容规则见[资源定义](../../../docs/specifications/asset-pipeline.md)。本切片适用于默认 DeepSeek 入口连接真实 Character 的 macOS Web 后端原生静态层。
+
+原件复验用 `python3.12 -B spikes/avatar/pet/static_outfit_faults.py --base "$C03/sample.json" --work "$JOINED/sample.json" --output "$NEW_FAULT_DIR"`。实窗往返与连续常驻用 `static_outfit_acceptance.py` 的同名参数并加 `--resident`。各次使用新的仓库外输出目录及独立 mock Host。截图仅指定本进程报告的桌宠窗口号。专项范围和结果见[阶段记录](../../../docs/quality/qiguang-local-binding-r01.md)。

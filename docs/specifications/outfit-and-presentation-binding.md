@@ -42,3 +42,9 @@ Select → Inspect Metadata/License → Check Compatibility → Stage → Valida
 ## 7. 验收
 
 换装不变 character_id；加载失败保留旧资源；重复选择不会并发覆盖；资源包版本不可变；删除资源不删除认知数据；异机导入正确显示缺失资源；导出遵守分发许可。
+
+## 8. 本机 PetWindow 静态切片 R01（#152）
+
+单一 Core Character 使用 `desktop-pet` profile。衣装 `base` 和 `work` 各固定一个版本 1 的单 PNG 包。入口分别为 `full/E02`、`work/W01`，包内容摘要为该唯一 PNG 的 SHA-256，映射 `static-1` 只提供一张全身图。工作室两种工作装样本描述同一衣装的不同动作能力。
+
+Core 为窗口分配租期，在当前 Core epoch 内按角色及 profile 接受显式应用，产生请求 ID 和独立递增的绑定代次。预览只持有客户端图源。真实窗口绘制后回送完整候选身份，Core 比对当前 pending 后提交，完全相同的当代成功回执返回原结果。新选择、取消、退休及重启使未提交请求失效。SQLite 保存最后成功回执，重开客户端按包版本、映射与内容摘要校验本机安装并恢复。会话投递代次独立于衣装。其他资源类型与多 profile 契约仍为 Proposed。

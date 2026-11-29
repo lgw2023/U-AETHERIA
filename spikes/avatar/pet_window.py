@@ -207,6 +207,8 @@ def parser():
         type=Path,
         default=Path.home() / "Library/Application Support/U-AETHERIA/PetWindow",
     )
+    p.add_argument("--install-base", type=Path, metavar="SAMPLE_JSON")
+    p.add_argument("--install-work", type=Path, metavar="SAMPLE_JSON")
     add_appearance_argument(p)
     p.add_argument("--backend", choices=("web", "metal"), default="web")
     p.add_argument("--model", type=Path, action="append", default=[])
@@ -255,6 +257,12 @@ def main(args):
     ):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         catalog = Catalog(args.state / "assets")
+        from static_outfits import StaticPackages
+        static = StaticPackages(args.state / "static-packages")
+        for outfit in ("base", "work"):
+            sample = getattr(args, "install_" + outfit)
+            if sample:
+                static.install(outfit, sample)
         binary = build(args, Path(temp))
         with owned_host(args), (args.trace or Path(os.devnull)).open("w") as stream:
             runtime = Runtime(args, stream if args.trace else None)

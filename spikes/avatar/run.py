@@ -150,6 +150,7 @@ def bridge(args, catalog):
     rows, finished = [], threading.Event()
 
     pet = getattr(args, "pet_runtime", None)
+    outfits = None
     native_link = None
     chat = None
     if pet:
@@ -157,6 +158,8 @@ def bridge(args, catalog):
         def binding_changed(scope):
             if native_link:
                 native_link.rebind(scope)
+            if outfits:
+                outfits.rebind(scope.get("character_id"))
             pet.chat_scope = scope
 
         chat = QuickChat(args, binding_changed)
@@ -164,9 +167,14 @@ def bridge(args, catalog):
             chat.scope = pet.chat_scope
         config.update(chat.scope)
     if pet and args.core_state and appearance == DEFAULT and not packages:
+        from outfit_link import OutfitLink
+        from static_outfits import StaticPackages
+        static = StaticPackages(args.state / "static-packages")
+        outfits = OutfitLink(args.core_state, config["character_id"], static)
         from workshop_link import WorkshopLink
         native_link = WorkshopLink(args, catalog, epoch)
         native_link.scope.update(chat.scope)
+    config["static_outfits"] = outfits is not None
     config["workshop_link"] = native_link is not None
     if pet:
         pet.record({"kind":"stage","stage":"asset_verified","duration_ms":round((verified_at-prepared_at)*1000,2)})
@@ -201,6 +209,9 @@ def bridge(args, catalog):
         def do_GET(self):
             try:
                 key = self.path_key()
+                if outfits and key in ("static/base", "static/work"):
+                    self.reply(static.read(key.split("/")[1]), "image/png")
+                    return
                 if key in media:
                     self.reply(*media[key])
                     return
@@ -228,6 +239,8 @@ def bridge(args, catalog):
                     end = data.index(b"<!-- runtime-end -->") + len(b"<!-- runtime-end -->")
                     data = data[:start] + data[end:]
                 self.reply(data, mimetypes.guess_type(path)[0] or "application/octet-stream")
+            except (BrokenPipeError, ConnectionResetError):
+                return  # Renderer retired during a resource read.
             except (KeyError, ValueError, OSError):
                 self.send_error(404)
 
@@ -240,7 +253,9 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if key == "retire_window" and pet:
+                if outfits and key in ("outfit_restore", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
+                    result = outfits.call(key, item)
+                elif key == "retire_window" and pet:
                     result = catalog.retire_window(epoch, item["generation"])
                 elif key in ("perception_settings","perception_pause") and pet and config["perception_preview"]:
                     from aetheria_m0.__main__ import request
@@ -330,6 +345,8 @@ def bridge(args, catalog):
         finally:
             if chat:
                 chat.close()
+            if outfits:
+                outfits.close()
             if native_link:
                 native_link.close()
             server.shutdown()
