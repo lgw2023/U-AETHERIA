@@ -101,6 +101,11 @@ def exercise(opts):
                 assert (pixels == baseline) == (code == "E02")
                 report["draws"].append(dict(state=state, code=code, source=draw["entry"]["sha256"],
                                             command=draw["request"]["command_id"], rgba=pixels))
+                if state in ("thinking", "speaking"):
+                    stable = pet.window()["static_outfit"]["expression"]
+                    time.sleep(3)
+                    assert pet.window()["static_outfit"]["expression"] == stable
+                    report["draws"][-1]["held_expression"] = stable
                 if state == "thinking":
                     select(pet, "E06")
                     time.sleep(.8)
@@ -143,6 +148,7 @@ def exercise(opts):
             assert not any(clean[k] for k in ("loads", "draw_callback", "deadline", "saved_image", "visible_image"))
             shutdown = pet.wait(lambda r: r["kind"] == "workshop_shutdown")
             assert not shutdown["timer_count"] and host.poll() is None
+            assert shutdown["poll"]["in_flight"] == shutdown["poll"]["receipt_queue"] == 0
             report.update(binding_rows=before, protected_tables=list(domains), loopback=dict(endpoint.requested),
                           external_requests=0, cleanup=clean, shutdown=shutdown, host_retained=True)
     report["host_exit"] = host.returncode

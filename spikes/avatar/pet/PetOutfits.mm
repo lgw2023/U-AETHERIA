@@ -314,7 +314,12 @@ static NSImage *fullPortrait(NSData *data) {
 - (BOOL)ownsPresentation { return _active || _preview || _ticket || _awaitingCore || _staticLoading; }
 - (NSDictionary *)automaticScope { return _leaseInvalid ? nil : [self baseScope]; }
 - (NSDictionary *)expressionWatch {
-    return _expressionScope ?: (_watchBaseBinding ? [self baseScope] : nil);
+    NSDictionary *scope = _expressionScope ?: (_watchBaseBinding ? [self baseScope] : nil);
+    if (!scope) return nil;
+    NSMutableDictionary *watch = [scope mutableCopy];
+    watch[@"expression_generation"] = @(_expressionGeneration);
+    watch[@"automatic_mode"] = @(_watchBaseBinding);
+    return watch;
 }
 - (void)checkedWatch:(NSDictionary *)watch reply:(NSDictionary *)reply {
     if (!watch || ![watch isEqual:[self expressionWatch]]) return;
@@ -453,7 +458,7 @@ static NSImage *fullPortrait(NSData *data) {
     NSDictionary *entry = _expressionEntries[code], *scope = [self baseScope];
     BOOL neutral = [code isEqual:@"E02"];
     if (!entry || (!neutral && !_expressionsInstalled) || ![self validExpressionScope:scope]) return;
-    if (self.manualControl) self.manualControl();
+    if (self.willChangePresentation) self.willChangePresentation(YES);
     [self startExpression:code scope:scope];
 }
 - (void)presentAutomatic:(NSString *)code request:(NSDictionary *)request
@@ -504,7 +509,7 @@ static NSImage *fullPortrait(NSData *data) {
     if (![self canPlayMotion:outfit]) return;
     NSString *revision = [self resourceRevision:outfit verify:NO];
     if (!revision) return;
-    if (self.manualControl) self.manualControl();
+    if (self.willChangePresentation) self.willChangePresentation(YES);
     [self stopMotion];
     [self clearExpression];
     [self show:_saved]; // WorkshopPlayer captures this confirmed neutral as idle.
@@ -618,6 +623,18 @@ static NSImage *fullPortrait(NSData *data) {
     _motionLoad = op;
     [_loader addOperation:op];
 }
+- (NSURL *)repairSample:(NSString *)message {
+#ifdef PET_INSTRUMENTATION
+    if (_testRepairSample && [config[@"probe"] boolValue]) {
+        NSURL *url = [NSURL fileURLWithPath:_testRepairSample];
+        _testRepairSample = nil;
+        return url;
+    }
+#endif
+    NSOpenPanel *picker = NSOpenPanel.openPanel;
+    picker.message = message;
+    return [picker runModal] == NSModalResponseOK ? picker.URL : nil;
+}
 - (void)action:(NSString *)name {
     NSArray *parts = [name componentsSeparatedByString:@"/"];
     if (parts.count < 2) return;
@@ -630,14 +647,14 @@ static NSImage *fullPortrait(NSData *data) {
     if ([mode isEqual:@"expression-install"]) {
         NSDictionary *scope = [self baseScope];
         if (parts.count != 2 || ![self validExpressionScope:scope]) return;
-        NSOpenPanel *picker = NSOpenPanel.openPanel;
-        picker.message = @"选择栖光 C03 已验原件的 sample.json";
-        if ([picker runModal] == NSModalResponseOK && [self validExpressionScope:scope]) {
+        NSURL *sample = [self repairSample:@"选择栖光 C03 已验原件的 sample.json"];
+        if (sample && [self validExpressionScope:scope]) {
             NSMutableDictionary *fields = [scope mutableCopy];
-            if (self.manualControl) self.manualControl();
+            if (self.willChangePresentation) self.willChangePresentation(NO);
             [self prepareAutomatic];
-            fields[@"sample"] = picker.URL.path;
+            fields[@"sample"] = sample.path;
             if ([post(@"expression_install", fields)[@"installed"] boolValue]) {
+                if (self.willChangePresentation) self.willChangePresentation(YES);
                 _expressionsInstalled = YES;
                 _status = nil;
             } else _status = @"安装失败，请选择完整的 C03 原件样本";
@@ -669,16 +686,16 @@ static NSImage *fullPortrait(NSData *data) {
     }
 #endif
     if ([mode isEqual:@"repair"] || [mode isEqual:@"motion-install"]) {
-        NSOpenPanel *picker = NSOpenPanel.openPanel;
-        picker.message = @"选择对应已验原件的 sample.json";
-        if ([picker runModal] == NSModalResponseOK) {
-            if (self.manualControl) self.manualControl();
+        NSURL *sample = [self repairSample:@"选择对应已验原件的 sample.json"];
+        if (sample) {
+            if (self.willChangePresentation) self.willChangePresentation(NO);
             [self cancel];
             NSMutableDictionary *fields = motion ? [scope mutableCopy] :
                 [@{@"character_id":_character, @"outfit_id":outfit} mutableCopy];
-            fields[@"sample"] = picker.URL.path;
+            fields[@"sample"] = sample.path;
             NSDictionary *r = post(motion ? @"motion_install" : @"outfit_install", fields);
             if ([r[@"installed"] boolValue]) {
+                if (self.willChangePresentation) self.willChangePresentation(YES);
                 if (motion) [_installed addObject:outfit];
                 else [self restore];
             }
@@ -692,12 +709,12 @@ static NSImage *fullPortrait(NSData *data) {
     if ([mode isEqual:@"apply"]) {
         NSDictionary *r = post(@"outfit_begin", @{@"character_id":_character, @"outfit_id":outfit});
         if (!r[@"ticket"]) { _status = @"应用请求失败，请重试恢复"; return; }
-        if (self.manualControl) self.manualControl();
+        if (self.willChangePresentation) self.willChangePresentation(YES);
         [self cancel];
         _ticket = r[@"ticket"];
         evidence(@{@"kind":@"outfit_pending", @"ticket":_ticket, @"previous":_active ?: @{}});
     } else {
-        if (self.manualControl) self.manualControl();
+        if (self.willChangePresentation) self.willChangePresentation(YES);
         [self cancel];
         _preview = outfit;
     }

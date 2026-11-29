@@ -9,7 +9,7 @@
 - (void)action:(NSString *)name;
 - (void)setAllowsMotion:(BOOL)allowed;
 - (void)stopMotion;
-@property(copy) void (^manualControl)(void);
+@property(copy) void (^willChangePresentation)(BOOL manual);
 @property BOOL watchBaseBinding;
 @property(readonly) BOOL ownsPresentation;
 - (NSDictionary *)automaticScope;
@@ -25,6 +25,7 @@
 #ifdef PET_INSTRUMENTATION
 @property(copy) NSString *testStopRoute;
 @property(copy) NSString *testExpressionDraw;
+@property(copy) NSString *testRepairSample;
 @property(copy) NSNumber *testStopIndex;
 #endif
 @property(readonly) BOOL displaying;

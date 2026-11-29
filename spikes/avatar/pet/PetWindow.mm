@@ -195,9 +195,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     }
     if ([config[@"static_outfits"] boolValue])
         _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait]];
-    _outfits.manualControl = ^{
+    _outfits.willChangePresentation = ^(BOOL manual) {
         PetController *owner = weak;
-        if (owner && [owner->_preferences[@"qiguang_automatic"] boolValue]) {
+        if (!owner) return;
+        if (!manual) {
+            [owner->_follower setStaticTarget:nil scope:nil];
+        } else if ([owner->_preferences[@"qiguang_automatic"] boolValue]) {
             owner->_preferences[@"qiguang_automatic"] = @NO;
             [owner configureWorkshop];
             [owner save];
@@ -299,7 +302,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
     if ([NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"])
         rows = [rows arrayByAddingObject:@[@"打开外部聊天应用", @"external_chat"]];
-    if (_follower && (_outfits.ownsPresentation ? ([_outfits automaticScope] && ![_preferences[@"qiguang_automatic"] boolValue]) : _manualWorkshop))
+    if (_follower && (_outfits.ownsPresentation ? [_outfits automaticScope] != nil : _manualWorkshop))
         rows = [rows arrayByAddingObject:@[@"恢复自动表现", @"workshop_resume"]];
     for (NSArray *row in rows) {
         NSMenuItem *i = [menu addItemWithTitle:row[0] action:@selector(menuAction:) keyEquivalent:@""];
@@ -969,6 +972,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     [self reportWindow:@"expression_sequence"];
                 } else if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
                     self->_outfits.testExpressionDraw = command[@"expression_draw"];
+                    self->_outfits.testRepairSample = command[@"repair_sample"];
                     self->_outfits.testStopRoute = command[@"stop_route"];
                     self->_outfits.testStopIndex = command[@"stop_index"];
                     [self menuNeedsUpdate:self->_menu];

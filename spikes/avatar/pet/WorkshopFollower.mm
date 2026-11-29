@@ -29,7 +29,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     std::atomic<NSUInteger> _queueDepth;
     double _readMs, _longestReadMs;
 #endif
-    BOOL _enabled, _motion, _expressions, _polling, _switching;
+    BOOL _enabled, _motion, _expressions, _polling, _switching, _finished;
     NSDictionary *_current, *_binding, *_staticScope;
     PetOutfits *_staticTarget;
     NSMutableArray<NSDictionary *> *_pending;
@@ -118,9 +118,14 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 }
 
 - (void)finish {
+    _finished = YES;
     [self configureVisible:NO automatic:NO motion:NO expressions:NO];
     // No main-thread callback is required to finish an already queued receipt or fence.
     dispatch_sync(_io, ^{ [self endPending:@"shutdown"]; });
+    _polling = NO;
+#ifdef PET_INSTRUMENTATION
+    _inFlight = 0;
+#endif
 }
 
 - (void)record:(NSArray *)stages intent:(NSDictionary *)item revision:(NSUInteger)revision {
@@ -173,6 +178,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     dispatch_async(_io, ^{
         NSDictionary *result = post(@"chat_bind", body);
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (self->_finished) return;
             if (result[@"binding"]) self->_binding = result[@"binding"];
             self->_switching = NO;
             completion(result ?: @{@"error": @"unavailable"});
@@ -181,7 +187,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 }
 
 - (void)poll {
-    if (_switching || !_enabled) return;
+    if (_finished || _switching || !_enabled) return;
     if (_current && [_current[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000)
         [self apply:nil revision:_revision];
     if (_polling) return;
@@ -198,6 +204,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         [self flushReceipts];
         NSDictionary *item = post(@"workshop_state", body);
         dispatch_async(dispatch_get_main_queue(), ^{
+            if (self->_finished) return;
 #ifdef PET_INSTRUMENTATION
             double ms = nowMs() - start;
             ++self->_reads;
