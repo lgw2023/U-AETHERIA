@@ -13,6 +13,7 @@ import uuid
 
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES
 from .perception import command as perception_command
+from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import read_route, route_memory_enabled, route_persona_enabled
@@ -50,6 +51,7 @@ class Core:
             store.perception.ttl_ms = config.perception_ttl
         self.generation = uuid.uuid4().hex
         self.presentation_deliveries = {}
+        self.outfits = Outfits(store, self.generation)
         self.workshop = WorkshopPresentations()
         self.backend: Adapter | None = None
         self.active = None
@@ -625,6 +627,11 @@ class Core:
             if method == "memory_review":
                 self.wake.set()
             return result
+        if method in OUTFIT_INPUTS:
+            try:
+                return self.outfits.command(request)
+            except sqlite3.Error:
+                raise Rejected("persistence_failed") from None
         if method in WORKSHOP_METHODS:
             return self.workshop.command(self, self.request_scope(request), request)
         op = request.get("operation")

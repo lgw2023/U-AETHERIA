@@ -224,7 +224,7 @@ class QuickChat:
             temp.replace(self.path)
             self.scope = scope
             self.generation += 1
-            self.binding_changed(scope)
+            await asyncio.to_thread(self.binding_changed, scope)
             return {"binding": scope}
         if not self.scope or scope != self.scope:
             return {"error": "stale_binding"}

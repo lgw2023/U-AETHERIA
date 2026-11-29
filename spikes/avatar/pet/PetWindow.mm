@@ -1,6 +1,7 @@
 #import "../apple/Surface.h"
 #include "Geometry.hpp"
 #import "PortraitView.h"
+#import "PetOutfits.h"
 #import "WorkshopFollower.h"
 #import "QuickChat.h"
 #import <Carbon/Carbon.h>
@@ -74,6 +75,7 @@ static NSString *json(id value) {
     NSPanel *_settings;
     NSTextField *_statusText;
     NSView *_portrait;
+    PetOutfits *_outfits;
     BOOL _hasPortrait;
     QuickChat *_chat;
     NSNumber *_lastCorePID;
@@ -188,8 +190,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         }];
         [NSRunLoop.mainRunLoop addTimer:_followTimer forMode:NSRunLoopCommonModes];
     }
+    if ([config[@"static_outfits"] boolValue])
+        _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait]];
     [self installMenus];
     [_panel orderFrontRegardless];
+    [_outfits bindCharacter:config[@"character_id"]];
     NSNotificationCenter *ws = NSWorkspace.sharedWorkspace.notificationCenter;
     [ws addObserver:self selector:@selector(sleep:) name:NSWorkspaceWillSleepNotification object:nil];
     [ws addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
@@ -300,7 +305,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 [_avatar isEqual:@"ready"] && ![_preferences[@"still"] boolValue] && _surface.web != nil;
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
-    [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
+    [_outfits addMenu:menu];
+    if (!_outfits.displaying) [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
     NSArray *outfits = config[@"model_order"];
     if (_surface.web && outfits.count) {
         NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:@"衣装" action:nil keyEquivalent:@""];
@@ -404,6 +410,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"avatar" : _avatar ?: @"loading",
         @"web_hidden" : @(_timedOut || _surface.web.hidden),
         @"screen_width" : @(_panel.screen.frame.size.width),
+        @"static_outfit" : [_outfits metrics] ?: @{},
         @"window_number" : @(_panel.windowNumber),
         @"hotkey_registered" : @(_hotkey != NULL),
         @"width" : @(f.size.width),
@@ -449,7 +456,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            ![self systemReducedMotion];
 }
 - (void)configureWorkshop {
-    [_follower configureVisible:[self canShow] automatic:(_binding.count && !_bindingArchived && !_manualWorkshop && ![self flag:@"still"])
+    [_follower configureVisible:[self canShow] automatic:(!_outfits.displaying && _binding.count && !_bindingArchived && !_manualWorkshop && ![self flag:@"still"])
                          motion:[self motionAllowed] expressions:[self flag:@"expressions"]];
 }
 - (void)pollWorkshop {
@@ -480,6 +487,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if ([_binding isEqual:binding]) return;
     [_follower restoreBinding:binding];
     _binding = binding;
+    [_outfits bindCharacter:binding[@"character_id"]];
     _bindingArchived = NO;
     _manualWorkshop = NO;
     [_preferences removeObjectForKey:@"workshop_manual"];
@@ -490,6 +498,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self action:item.representedObject];
 }
 - (void)action:(NSString *)name {
+    if ([name hasPrefix:@"outfit/"]) { [_outfits action:name]; [self configureWorkshop]; return; }
     if ([name isEqual:@"workshop_resume"]) {
         [_preferences removeObjectForKey:@"workshop_manual"];
         [self save];
@@ -679,6 +688,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            (_panel.occlusionState & NSWindowOcclusionStateVisible);
 }
 - (void)updateVisibility {
+    [_outfits visibilityChanged:[self canShow]];
     [self configureWorkshop];
     if (![self canShow])
         [_workshop cancelMotion];
@@ -815,6 +825,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_workshop cancelMotion];
     [_chat stop];
     [_followTimer invalidate];
+    [_outfits finish];
+    if (_outfits && [config[@"probe"] boolValue]) evidence(@{@"kind":@"outfit_cleanup", @"state":[_outfits metrics]});
     [_follower finish];
     [_timer invalidate];
     [_deadline invalidate];
@@ -903,14 +915,22 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             self->_health = r[@"health"] ?: @{};
             NSNumber *pid = self->_health[@"core_pid"];
             if ([pid isKindOfClass:NSNumber.class]) {
-                if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) [self->_chat coreRestarted];
+                if (![self->_lastCorePID isEqual:pid]) {
+                    if (self->_lastCorePID) [self->_chat coreRestarted];
+                    if (self->_lastCorePID || self->_outfits.awaitingCore) [self->_outfits restore];
+                }
                 self->_lastCorePID = pid;
             }
             [self updateStatus];
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *command = r[@"action"];
-                if ([command[@"chat"] isEqual:@"open"]) {
+                if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
+                    [self menuNeedsUpdate:self->_menu];
+                    NSMenu *sub = [self->_menu itemWithTitle:@"栖光外观"].submenu;
+                    NSInteger index = [sub indexOfItemWithRepresentedObject:command[@"static_menu"]];
+                    if (sub && index >= 0) [sub performActionForItemAtIndex:index];
+                } else if ([command[@"chat"] isEqual:@"open"]) {
                     [self menuNeedsUpdate:self->_menu];
                     [self->_menu performActionForItemAtIndex:[self->_menu indexOfItemWithTitle:@"快捷聊天…"]];
                 } else [self->_chat probe:command];
