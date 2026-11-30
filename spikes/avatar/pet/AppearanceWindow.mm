@@ -67,7 +67,7 @@ static NSTextField *heading(NSString *value) {
 }
 
 #ifdef PET_INSTRUMENTATION
-static NSHashTable *panels, *images, *tasks;
+static NSHashTable *panels, *images, *tasks, *detailTasks, *detailReports;
 #endif
 @implementation AppearanceWindow {
     NSTextField *_identity, *_current, *_mode, *_notice, *_expressionTitle, *_motionTitle;
@@ -87,6 +87,14 @@ static NSHashTable *panels, *images, *tasks;
     NSStackView *_previewExpressions, *_defaultStage, *_defaultPet, *_outfitStageMotion;
     NSTextField *_previewStatus, *_previewMotion, *_previewFaces;
     NSLayoutConstraint *_stageWidth, *_stageHeight;
+    NSStackView *_detailGroup;
+    NSTextView *_detailText;
+    NSURLSessionDataTask *_detailRead;
+    NSSavePanel *_detailSave;
+    NSDictionary *_report;
+    NSString *_detailError;
+    BOOL _technical;
+    NSUInteger _detailGeneration;
     BOOL _dark, _large;
 }
 - (instancetype)initWithThumbnailCache:(NSMutableDictionary<NSString *,NSData *> *)cache {
@@ -105,9 +113,14 @@ static NSHashTable *panels, *images, *tasks;
     if (!button.enabled || button.isHiddenOrHasHiddenAncestor ||
         (button.trackingCommand && ![button.trackingCommand isEqual:button.resolvedCommand])) return;
     if ([command hasPrefix:@"select/"]) {
+        BOOL different = ![_selection isEqual:command.lastPathComponent];
         _selection = command.lastPathComponent;
+        if (different && !_detailGroup.hidden) [self loadDetails:@"open"];
         [_preview selectOutfit:_selection];
         [self render];
+    } else if ([command hasPrefix:@"details/"]) {
+        if (button.trackingSession && button.trackingSession.unsignedIntegerValue != button.session) return;
+        [self detailAction:command.lastPathComponent];
     } else if ([command hasPrefix:@"stage/"]) {
         NSString *action = command.lastPathComponent;
         if ([action isEqual:@"size"] || [action isEqual:@"background"]) {
@@ -185,6 +198,203 @@ static NSHashTable *panels, *images, *tasks;
     }
     return column;
 }
+- (void)addDetails {
+    [_stack addArrangedSubview:[self button:@"资源详情…" command:@"details/open"]];
+    _detailGroup = [self column];
+    [self add:_detailGroup to:_stack];
+    [_detailGroup addArrangedSubview:[NSStackView stackViewWithViews:@[
+        [self button:@"刷新详情" command:@"details/refresh"], [self button:@"检查资源" command:@"details/check"],
+        [self button:@"技术信息" command:@"details/technical"]]]];
+    NSScrollView *scroll = [NSTextView scrollableTextView];
+    _detailText = scroll.documentView;
+    _detailText.editable = NO;
+    _detailText.font = [NSFont systemFontOfSize:13];
+    _detailText.textContainerInset = NSMakeSize(8,7);
+    [_detailText setAccessibilityLabel:@"资源诊断结果"];
+    [scroll.heightAnchor constraintEqualToConstant:255].active = YES;
+    [self add:scroll to:_detailGroup];
+    [_detailGroup addArrangedSubview:[NSStackView stackViewWithViews:@[
+        [self button:@"复制诊断摘要" command:@"details/copy"], [self button:@"导出诊断 JSON…" command:@"details/export"]]]];
+    _detailGroup.hidden = YES;
+}
+- (void)retireDetails {
+    ++_detailGeneration;
+    [_detailRead cancel];
+    _detailRead = nil;
+    [_detailSave cancel:nil];
+    _detailSave = nil;
+    _report = nil;
+    _detailError = nil;
+    _detailText.string = @"";
+}
+- (void)loadDetails:(NSString *)mode {
+    [self retireDetails];
+    NSUInteger generation = _detailGeneration;
+    NSString *card = _selection;
+    NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:@"resource_details"]
+        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+    req.HTTPMethod = @"POST";
+    [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"card":card, @"mode":mode} options:0 error:nil];
+    __weak AppearanceWindow *weak = self;
+    _detailRead = [_thumbnails dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        NSDictionary *report = !error && [(NSHTTPURLResponse *)response statusCode] == 200 && data ?
+            [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            AppearanceWindow *s = weak;
+            if (!s || !s->_window || s->_detailGroup.hidden || s->_detailGeneration != generation ||
+                ![s->_selection isEqual:card]) return;
+            s->_detailRead = nil;
+            if ([report[@"card"] isEqual:card]) s->_report = report;
+            else s->_detailError = @"本机检查未完成，请重试。";
+#ifdef PET_INSTRUMENTATION
+            if (s->_report) [detailReports addObject:s->_report];
+#endif
+            [s showDetails];
+        });
+    }];
+#ifdef PET_INSTRUMENTATION
+    [detailTasks addObject:_detailRead];
+#endif
+    [_detailRead resume];
+    [self showDetails];
+}
+static NSString *diagnosticJSON(id value) {
+    NSData *data = [NSJSONSerialization dataWithJSONObject:value options:NSJSONWritingPrettyPrinted |
+        NSJSONWritingSortedKeys | NSJSONWritingWithoutEscapingSlashes error:nil];
+    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+}
+- (NSString *)overview {
+    if (!_report) return _detailError ?: @"检查中…";
+    NSMutableArray *lines = [NSMutableArray new];
+    [lines addObject:[NSString stringWithFormat:@"%@　%@", _report[@"title"], _report[@"status"]]];
+    NSDictionary *loaded = _report[@"loaded"];
+    if (loaded) [lines addObject:[NSString stringWithFormat:@"本次运行已加载　全身待机%@，%lu 种表情，%@",
+        [loaded[@"idle"] boolValue] ? @"可用" : @"缺失", (unsigned long)[loaded[@"expressions"] count],
+        [loaded[@"clips"] componentsJoinedByString:@"、"]]];
+    [lines addObject:[NSString stringWithFormat:@"本机来源最近检查　%@　%@", [_report[@"checked_at"] isKindOfClass:NSString.class] ?
+        _report[@"checked_at"] : @"尚无完成记录", [_report[@"cached"] boolValue] ? @"复用缓存" : @"本次结果"]];
+    if (_report[@"loaded"] && ![[_report[@"loaded"] objectForKey:@"idle"] boolValue])
+        [lines addObject:@"动态结束所需的全身待机未加载。"];
+    if (_report[@"reason"]) [lines addObject:_report[@"reason"]];
+    if (_report[@"local_file_bytes"]) [lines addObject:[NSString stringWithFormat:@"本机文件大小　%@ 字节（已取得大小的文件）", _report[@"local_file_bytes"]]];
+    if (_report[@"registered_archive_bytes"]) [lines addObject:[NSString stringWithFormat:
+        @"八模型来源容器登记 %@ 字节。DeepSeek 登记 %@ 件，本机 %@ 字节。能力原件 %@ 件，本机 %@ 字节。",
+        _report[@"registered_archive_bytes"],_report[@"registered_file_count"],_report[@"registered_local_bytes"],
+        _report[@"capability_file_count"],_report[@"capability_local_bytes"]]];
+    if ([_report[@"inventory_note"] length]) [lines addObject:_report[@"inventory_note"]];
+    NSArray *parts = _report[@"components"];
+    if (loaded && parts.count == 9) {
+        NSUInteger ready = 0;
+        for (NSUInteger i=2; i<8; ++i) ready += [parts[i][@"status"] isEqual:@"已就绪"];
+        [lines addObject:[NSString stringWithFormat:@"待机%@ · 半身表情%@ · 动态 %lu/6 · 等待%@",
+            parts[0][@"status"], parts[1][@"status"], (unsigned long)ready, parts[8][@"status"]]];
+    }
+    NSMutableOrderedSet *repairs = [NSMutableOrderedSet new];
+    for (NSDictionary *c in _report[@"components"]) {
+        NSString *time = c[@"checked_at"];
+        NSString *clock = time.length >= 19 ? [time substringWithRange:NSMakeRange(11,8)] : @"";
+        [lines addObject:[NSString stringWithFormat:@"%@　%@ · %@\n　%@ UTC · %@",
+                          c[@"title"], c[@"status"], c[@"reason"], clock, c[@"cache_usage"]]];
+        [repairs addObject:c[@"repair"]];
+    }
+    [lines addObjectsFromArray:repairs.array];
+    return [lines componentsJoinedByString:@"\n"];
+}
+- (NSString *)technicalDetails {
+    NSMutableArray *lines = [NSMutableArray arrayWithObject:@"技术信息　报告版本 1"];
+    for (NSDictionary *c in _report[@"components"]) {
+        [lines addObject:[NSString stringWithFormat:@"%@　%@　版本 %@", c[@"title"], c[@"package_id"] ?: _report[@"package"][@"package_id"],
+                          c[@"version"] ?: _report[@"package"][@"package_version"]]];
+        if (c[@"canonical_spec_sha256"]) [lines addObject:[@"稳定内容 SHA-256（canonical spec）　" stringByAppendingString:c[@"canonical_spec_sha256"]]];
+        if (c[@"expected_png_sha256"]) [lines addObject:[@"静态原件登记 SHA-256　" stringByAppendingString:c[@"expected_png_sha256"]]];
+        if (c[@"dependency"]) [lines addObject:[@"静态依赖　" stringByAppendingString:c[@"dependency"]]];
+        if (c[@"entry"]) [lines addObject:[NSString stringWithFormat:@"入口　%@", c[@"entry"]]];
+        if (c[@"originals_bytes"]) [lines addObject:[NSString stringWithFormat:@"原图字节合计　%@", c[@"originals_bytes"]]];
+        if (c[@"unique_images"]) [lines addObject:[NSString stringWithFormat:@"唯一原图 %@ 幅", c[@"unique_images"]]];
+        if (c[@"source_record"]) [lines addObject:@"表情包安装时间、样本制包提交　未记录"];
+    }
+    for (NSDictionary *f in _report[@"files"]) {
+        [lines addObject:f[@"path"]];
+        if (f[@"originals_bytes"]) [lines addObject:[NSString stringWithFormat:@"原图字节合计　%@", f[@"originals_bytes"]]];
+        if (f[@"file_sha256"]) [lines addObject:[@"实际读取时间　" stringByAppendingString:f[@"checked_at"]]];
+        [lines addObject:[NSString stringWithFormat:@"本机文件大小 %@ 字节　实测文件 SHA-256　%@", f[@"bytes"] ?: @"未知", f[@"file_sha256"] ?: @"未取得"]];
+    }
+    return [lines componentsJoinedByString:@"\n"];
+}
+- (NSString *)technicalDetailsWithRecords {
+    NSMutableArray *lines = [NSMutableArray arrayWithObject:[self technicalDetails]];
+    [lines addObject:@"来源及检查明细（null 表示未记录，modified_ns 为文件修改时间）"];
+    [lines addObject:diagnosticJSON(_report)];
+    return [lines componentsJoinedByString:@"\n"];
+}
+- (void)showDetails {
+    _buttons[@"details/check"].enabled = _buttons[@"details/refresh"].enabled = !_detailRead;
+    _buttons[@"details/export"].enabled = _buttons[@"details/copy"].enabled = _report != nil;
+    _buttons[@"details/technical"].title = _technical ? @"组件总览" : @"技术信息";
+    _detailText.string = _technical && _report ? [self technicalDetailsWithRecords] : [self overview];
+    [_detailText scrollRangeToVisible:NSMakeRange(0,0)];
+}
+- (void)detailAction:(NSString *)action {
+    if ([action isEqual:@"open"]) {
+        _detailGroup.hidden = !_detailGroup.hidden;
+        _buttons[@"details/open"].title = _detailGroup.hidden ? @"资源详情…" : @"收起资源详情";
+        if (_detailGroup.hidden) [self retireDetails];
+        else {
+            _technical = NO;
+            [self loadDetails:@"open"];
+            [_stack layoutSubtreeIfNeeded];
+            [_detailGroup scrollRectToVisible:_detailGroup.bounds];
+        }
+    } else if ([action isEqual:@"check"] || [action isEqual:@"refresh"]) {
+        if (!_detailRead) [self loadDetails:action];
+    } else if ([action isEqual:@"technical"]) {
+        _technical = !_technical;
+        [self showDetails];
+    } else if ([action isEqual:@"copy"] && _report) {
+        NSMutableOrderedSet *sources = [NSMutableOrderedSet new];
+        if (_report[@"source_record"]) [sources addObject:_report[@"source_record"]];
+        for (NSDictionary *f in _report[@"files"]) {
+            NSDictionary *registered = f[@"registered"];
+            if (registered) [sources addObject:[NSString stringWithFormat:@"%@ · %@ · %@",
+                [registered[@"attribution_chain"] componentsJoinedByString:@"、"], registered[@"license_statement"], registered[@"source_page"]]];
+            if (f[@"source_record"]) [sources addObject:diagnosticJSON(f[@"source_record"])];
+            if (f[@"sample_commit"]) [sources addObject:[@"动作 plist 样本制包提交　" stringByAppendingString:f[@"sample_commit"]]];
+            if (f[@"source_indexes"]) [sources addObject:diagnosticJSON(f[@"source_indexes"])];
+        }
+        for (NSDictionary *c in _report[@"components"])
+            if (c[@"source_record"]) [sources addObject:diagnosticJSON(c[@"source_record"])];
+        NSString *summary = [NSString stringWithFormat:@"%@\n\n%@\n%@", [self overview], [self technicalDetails],
+            [sources.array componentsJoinedByString:@"\n"]];
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:summary forType:NSPasteboardTypeString];
+    } else if ([action isEqual:@"export"] && _report && !_detailSave) {
+        NSSavePanel *panel = [NSSavePanel savePanel];
+        panel.allowedFileTypes = @[@"json"];
+        panel.nameFieldStringValue = [NSString stringWithFormat:@"外观诊断-%@.json", _selection];
+        NSString *contents = diagnosticJSON(_report);
+        _detailSave = panel;
+        __weak AppearanceWindow *weak = self;
+        [panel beginSheetModalForWindow:_window completionHandler:^(NSModalResponse response) {
+            AppearanceWindow *s = weak;
+            if (!s || s->_detailSave != panel) return;
+            s->_detailSave = nil;
+            if (response != NSModalResponseOK) return;
+            NSString *dest = panel.URL.URLByResolvingSymlinksInPath.path;
+            for (NSString *root in config[@"diagnostic_private_roots"]) {
+                NSString *resolved = root.stringByResolvingSymlinksInPath;
+                if ([dest.lowercaseString isEqual:resolved.lowercaseString] ||
+                    [dest.lowercaseString hasPrefix:[resolved.lowercaseString stringByAppendingString:@"/"]]) {
+                    s->_detailText.string = @"请选择资源和应用资料目录之外的位置导出。";
+                    return;
+                }
+            }
+            NSError *error = nil;
+            if (![contents writeToURL:panel.URL atomically:YES encoding:NSUTF8StringEncoding error:&error])
+                s->_detailText.string = error.localizedDescription;
+        }];
+    }
+}
 - (void)addPreview {
     NSStackView *group = [self column];
     [self add:group to:_stack];
@@ -249,6 +459,8 @@ static NSHashTable *panels, *images, *tasks;
         panels = [NSHashTable weakObjectsHashTable];
         images = [NSHashTable weakObjectsHashTable];
         tasks = [NSHashTable weakObjectsHashTable];
+        detailTasks = [NSHashTable weakObjectsHashTable];
+        detailReports = [NSHashTable weakObjectsHashTable];
     }
     [panels addObject:_window];
 #endif
@@ -300,6 +512,7 @@ static NSHashTable *panels, *images, *tasks;
         [cards addArrangedSubview:[NSStackView stackViewWithViews:@[image,description]]];
     }
     [self add:cards to:_stack];
+    [self addDetails];
     [self addPreview];
     _importDescription = [NSTextField wrappingLabelWithString:@""];
     [self add:_importDescription to:_stack];
@@ -398,7 +611,9 @@ static NSHashTable *panels, *images, *tasks;
     if (!_window || [_state isEqual:state]) return;
     NSDictionary *old = _state[@"resources"];
     NSDictionary *oldImport = _state[@"import_task"];
+    BOOL sessionChanged = _state && ![_state[@"session"] isEqual:state[@"session"]];
     _state = [state copy];
+    if (sessionChanged && !_detailGroup.hidden) [self loadDetails:@"open"];
     [_preview updateResources:state[@"resources"] motionAllowed:[state[@"preview_motion_allowed"] boolValue]];
     NSDictionary *task = state[@"import_task"];
     if ([task[@"outfit"] isEqual:_selection] && [task[@"stage"] isEqual:@"complete"] && ![task isEqual:oldImport])
@@ -445,6 +660,7 @@ static NSHashTable *panels, *images, *tasks;
     [_identity setAccessibilityHelp:_identity.toolTip];
     NSString *active = _state[@"active"];
     NSString *name = [active isEqual:@"base"] ? @"基础装 E02" : ([active isEqual:@"work"] ? @"工作装 W01" : @"默认形象（DeepSeek）");
+    if (!active.length) name = @"本窗口尚无成功绑定";
     _current.stringValue = [NSString stringWithFormat:@"桌宠当前使用　%@\n桌宠当前画面　%@",name,_state[@"picture"]];
     _mode.stringValue = _state[@"mode"];
     BOOL base = [_selection isEqual:@"base"];
@@ -497,6 +713,11 @@ static NSHashTable *panels, *images, *tasks;
             cmd = [@"outfit/expression/base/" stringByAppendingString:cmd.lastPathComponent];
         else if ([cmd isEqual:@"outfit/neutral"] || [cmd isEqual:@"outfit/expression-install"])
             cmd = [cmd stringByAppendingPathComponent:_selection];
+        ((AppearanceButton *)b).session = [_state[@"session"] unsignedIntegerValue];
+        if ([cmd hasPrefix:@"details/"] && ![cmd isEqual:@"details/open"]) {
+            ((AppearanceButton *)b).resolvedCommand = [cmd stringByAppendingPathComponent:_selection];
+            continue;
+        }
         NSString *why = _state[@"reasons"][cmd];
         if ([cmd isEqual:@"workshop_resume"] && [@[@"work",@"base"] containsObject:active] && ![active isEqual:_selection])
             why = @"请先选择桌宠当前使用的衣装";
@@ -508,7 +729,6 @@ static NSHashTable *panels, *images, *tasks;
             cmd = [@"appearance/resume/" stringByAppendingString:_selection];
         }
         ((AppearanceButton *)b).resolvedCommand = cmd;
-        ((AppearanceButton *)b).session = [_state[@"session"] unsignedIntegerValue];
         b.enabled = !why.length;
         b.toolTip = why.length ? why : nil;
         [b setAccessibilityHelp:b.toolTip];
@@ -527,7 +747,11 @@ static NSHashTable *panels, *images, *tasks;
         visible += window.visible;
     }
     for (NSURLSessionTask *task in tasks.allObjects) active += task.state != NSURLSessionTaskStateCompleted;
+    NSUInteger checking = 0;
+    for (NSURLSessionTask *task in detailTasks.allObjects) checking += task.state != NSURLSessionTaskStateCompleted;
     NSMutableDictionary *counts = [[AppearancePreview liveResources] mutableCopy];
+    counts[@"detail_tasks"] = @(checking);
+    counts[@"detail_reports"] = @(detailReports.allObjects.count);
     [counts addEntriesFromDictionary:@{@"windows":@(visible), @"retained_windows":@(panels.allObjects.count), @"delegates":@(delegates),
              @"images":@(images.allObjects.count), @"tasks":@(active)}];
     return counts;
@@ -545,12 +769,15 @@ static NSHashTable *panels, *images, *tasks;
 - (void)windowWillClose:(NSNotification *)note {
     [NSNotificationCenter.defaultCenter removeObserver:self];
     ((AppearancePanel *)_window).visibilityChanged = nil;
+    [self retireDetails];
     [_preview close];
     _preview = nil;
     for (NSURLSessionTask *task in _reads.allValues) [task cancel];
     [_thumbnails invalidateAndCancel];
     _thumbnails = nil;
     _reads = nil;
+    _detailText = nil;
+    _detailGroup = nil;
     for (NSImageView *portrait in _portraits.allValues) portrait.image = nil;
     _window.delegate = nil;
     ((AppearancePanel *)_window).controls = nil;

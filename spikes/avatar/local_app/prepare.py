@@ -13,7 +13,7 @@ from dependencies import digest, inspect
 ROOT = Path(__file__).resolve().parents[3]
 AVATAR = Path("spikes/avatar")
 MODULES = ("pet_window", "run", "assets", "metrics", "portraits", "workshop", "workshop_link", "quick_chat",
-           "outfit_link", "outfit_import", "static_outfits", "work_motion", "base_expressions")
+           "resource_diagnostics", "outfit_link", "outfit_import", "static_outfits", "work_motion", "base_expressions")
 LOCAL = AVATAR / "local_app"
 
 
@@ -55,7 +55,7 @@ def prepare(args):
                or (p.parent == core/"migrations" and p.suffix == ".sql")
                or (p.parent == AVATAR/"web" and p.suffix in (".html", ".js", ".css"))]
     runtime += [AVATAR / (name + ".py") for name in MODULES] + [LOCAL / "session.py", LOCAL / "dependencies.py", LOCAL / "credentials.py"]
-    runtime += outfit_resources(head)
+    runtime += outfit_resources(head) + [AVATAR / "deepseek_sources.json"]
     sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
                and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m", LOCAL / "Keychain.h"]
     lock = json.loads(git("show", head + ":m0/runtime/package-lock.json"))

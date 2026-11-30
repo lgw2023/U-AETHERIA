@@ -68,6 +68,11 @@ class ExpressionPackage:
         sample.require(digest(self.spec) == self.identity, "unsupported expression recipe")
 
     def validate(self, record, neutral=None):
+        if neutral is None:
+            neutral = self.static.read(self.outfit)
+        self.validate_content(record, neutral)
+
+    def validate_content(self, record, neutral):
         sample.require(isinstance(record, dict) and record.keys() == {"spec", "digest", "images"}
                        and record["spec"] == self.spec and record["digest"] == self.identity,
                        "invalid expression recipe or dependency")
@@ -76,8 +81,9 @@ class ExpressionPackage:
         for entry in self.spec["entries"]:
             image = images[entry["id"]]
             sample.require(isinstance(image, bytes) and len(image) == entry["bytes"]
-                           and sha256(image).hexdigest() == entry["sha256"], "expression PNG identity mismatch")
-        sample.require(images[self.neutral] == (self.static.read(self.outfit) if neutral is None else neutral), "installed neutral image differs")
+                           and sha256(image).hexdigest() == entry["sha256"], f"表情原图 {entry['id']} 摘要或长度不符")
+        if neutral is not None:
+            sample.require(images[self.neutral] == neutral, "installed neutral image differs")
 
     def image(self, code):
         sample.require(code in self.ids, "unknown expression")
