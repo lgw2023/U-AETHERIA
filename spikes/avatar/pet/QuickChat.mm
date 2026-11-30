@@ -1215,8 +1215,7 @@ static NSString *failure(NSString *code) {
                 [_history setSelectedRange:match];
                 [_history scrollRangeToVisible:match];
                 NSPasteboard *pasteboard = [NSPasteboard pasteboardWithUniqueName];
-                [pasteboard declareTypes:@[NSPasteboardTypeString] owner:nil];
-                [_history writeSelectionToPasteboard:pasteboard type:NSPasteboardTypeString];
+                [_history writeSelectionToPasteboard:pasteboard types:_history.writablePasteboardTypes];
                 copied = [pasteboard stringForType:NSPasteboardTypeString];
                 [pasteboard releaseGlobally];
             }

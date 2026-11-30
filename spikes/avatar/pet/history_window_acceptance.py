@@ -159,10 +159,10 @@ def read_while_live(pet, endpoint, scope, core, out):
     return nav(pet, "latest")
 
 
-def measure(pet, endpoint, core, out, counts, seconds):
+def measure(pet, endpoint, core, out, counts, seconds, connection=None):
     prior = nav(pet, "older")
     window = pet.window()
-    baseline = counts.copy()
+    baseline = counts.copy() if counts is not None else None
     usage = cash(core)
     http = len(endpoint.requests)
     status = ipc(core, "status")
@@ -170,7 +170,10 @@ def measure(pet, endpoint, core, out, counts, seconds):
     pids = dict(launcher=os.getpid(), renderer=pet.process.pid, **services,
                 **{name: status[name + "_pid"] for name in ("host", "core", "dsh")})
     assert len(set(pids.values())) == len(pids)
-    start = time.monotonic()
+    if connection:
+        supervisor = connection.state()
+        pids.update(launcher=supervisor["launcher"], bootstrap=supervisor["pid"])
+    start = None
     first = pet.trace()["poll"]["reads"]
     samples = []
     with (out / "samples.jsonl").open("x") as stream:
@@ -184,16 +187,30 @@ def measure(pet, endpoint, core, out, counts, seconds):
             assert frame["visible"] and not frame["occluded"] and frame["inside_work_area"] and frame["on_space"]
             assert frame["window_number"] == window["window_number"] and frame["renderer_pid"] == pet.process.pid
             assert row["anchor"] == prior["anchor"] and row["page_reads"] == prior["page_reads"]
-            assert counts["conversation_history_window"] == baseline["conversation_history_window"]
+            if counts is not None:
+                assert counts["conversation_history_window"] == baseline["conversation_history_window"]
             assert len(endpoint.requests) == http and cash(core) == usage
             assert trace["poll"]["peak_in_flight"] == 1 and trace["dropped"] == 0
+            latest_status = ipc(core, "status")
+            assert all(latest_status[k + "_pid"] == pids[k] for k in ("host", "core", "dsh"))
+            recent_services = next(r["services"] for r in reversed(pet.runtime.recent()) if r["kind"] == "webkit_processes")
+            assert recent_services == services
+            if connection:
+                supervisor = connection.state()
+                assert supervisor["launcher"] == pids["launcher"] and supervisor["pid"] == pids["bootstrap"]
+                subprocess.run([out/"visible-windows", str(frame["window_number"]),str(row["window"])],check=True)
+            assert trace["poll"]["reads"] > (samples[-1]["poll"]["reads"] if samples else first-1)
             raw = subprocess.check_output(["ps", "-o", "pid=,pcpu=,rss=", "-p", ",".join(map(str,pids.values()))],text=True)
             processes = {int(pid): [float(cpu),int(rss)] for pid,cpu,rss in (line.split() for line in raw.splitlines())}
-            elapsed = time.monotonic() - start
+            checked = time.monotonic()
+            if start is None:
+                start = checked
+            elapsed = checked - start
             sample = dict(utc=datetime.now(timezone.utc).isoformat(), elapsed=elapsed, pids=pids,
                           resources={k:processes[v] for k,v in pids.items()}, poll=trace["poll"], chat=row["window"],
                           pet=frame["window_number"], anchor=row["anchor"], reads=row["page_reads"],
                           pages=row["pages"], turns=len(row["turns"]), sources=row["source_count"],
+                          turn_pins=row["turn_pins"], source_pins=row["source_pins"],
                           committed_bytes=row["committed_bytes"], cached_images=trace["cached_images"],
                           expression_images=trace["expression_images"])
             samples.append(sample)
