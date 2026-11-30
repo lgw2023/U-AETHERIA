@@ -17,4 +17,4 @@ python3 -B -m unittest discover -s spikes/reference-core -p 'test_*.py' -v
 python3 -B -m unittest discover -s spikes/dsh-runtime -v
 python3 -B -m unittest discover -s m0/tests -v
 python3 -B -m unittest discover -s spikes/perception -v
-node --test m0/tests/test_reconciliation.mjs m0/tests/test_live_transport.mjs
+node --experimental-sqlite --test m0/tests/test_reconciliation.mjs m0/tests/test_live_transport.mjs

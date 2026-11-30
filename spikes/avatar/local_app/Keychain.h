@@ -14,7 +14,7 @@ static NSString *itemState(OSStatus status) {
 }
 static NSString *itemMessage(NSString *state) {
     return @{@"ok":@"已保存，可读取", @"missing":@"缺少凭据", @"cancelled":@"已取消系统授权",
-             @"denied":@"钥匙串未授权。点击「系统授权」后重新读取，或从原签名包移除后重新输入。",
+             @"denied":@"钥匙串未授权。停止自有连接后可点「系统授权并重新读取」。也可用原位置的原签名包移除后重新输入。",
              @"conflict":@"凭据已改变，请重新读取", @"unavailable":@"钥匙串暂不可用"}[state] ?: @"钥匙串暂不可用";
 }
 static NSMutableDictionary *itemQuery(NSString *account) {

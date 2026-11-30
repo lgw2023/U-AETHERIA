@@ -23,7 +23,7 @@ CONTENTS = RESOURCES.parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(CODE)]
 
 import credentials
-from aetheria_m0.credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION
+from aetheria_m0.credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION, SQLITE_FLAG
 from dependencies import digest, inspect
 from pet_window import Catalog, Runtime, owned_host, parser, supervise
 from aetheria_m0.__main__ import request
@@ -225,6 +225,11 @@ class Session:
                     continue
                 env = {BINDING:json.dumps(selected["target"]), GENERATION:reply.get("generation", ""),
                        REVIEWED_REVISION:selected["revision"], SELECTION:selected["review_key"]}
+                # Node enabled its built-in SQLite module by default in 22.13 / 23.4.
+                version = self.build["dependencies"]["node"]["version"].removeprefix("v").split(".")
+                major, minor = map(int, version[:2])
+                if (major == 22 and minor < 13) or (major == 23 and minor < 4):
+                    env[SQLITE_FLAG] = "1"
                 if reply.get("state") == "ok":
                     env[selected["target"]["credential_ref"]] = reply.pop("key")
                 journal = self.journal(ui, selected)

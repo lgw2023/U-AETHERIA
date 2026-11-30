@@ -9,6 +9,7 @@ import subprocess
 from uuid import uuid4
 
 from local_app_acceptance import ipc, until, usage
+from credential_acceptance import scan
 from aetheria_m0.live import BASE_CATEGORIES
 
 
@@ -109,19 +110,20 @@ def run(opts):
                 CDHash=before,host=status["host_pid"],core=status["core_pid"],runtime=status["runtime"],
                 admissions=0)
     else:
+        keys=[uuid4().hex,uuid4().hex]
         after=codesign(opts.update)
         assert before!=after
         with cold(opts.app,opts.control,home,core) as window:
             seed_review(home,core)
             window.manage()
             window.wait("缺少凭据")
-            window.act("input",value=uuid4().hex.encode())
+            window.act("input",value=keys[0].encode())
             window.act("close")
             subprocess.run(["open",opts.app],check=True)
             window.wait("尚未连接")
             window.press("保存或替换凭据")
             window.wait("请输入有效的项目凭据")
-            window.act("input",value=uuid4().hex.encode())
+            window.act("input",value=keys[1].encode())
             window.press("保存或替换凭据")
             window.wait("已保存，尚未连接")
         with cold(opts.app,opts.control,home,core) as window:
@@ -150,7 +152,8 @@ def run(opts):
             window.wait("缺少凭据")
             assert ipc(core,"status")["credential_loaded"] is False
             assert not (core/"live-route.json").exists() and usage(core)==0
-        result.update(removed=True,management_admissions=0,provider_requests=0)
+        result.update(removed=True,management_admissions=0,provider_requests=0,
+                      files_scanned=scan([opts.output,opts.app,opts.update],keys))
     (opts.output/"summary.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
 
 
