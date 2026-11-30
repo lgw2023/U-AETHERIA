@@ -1,4 +1,5 @@
 #import "WorkshopPlayer.h"
+#import "PortraitView.h"
 #import "../apple/Spike.h"
 #import <ImageIO/ImageIO.h>
 #ifdef PET_INSTRUMENTATION
@@ -19,8 +20,8 @@ typedef void (^ClipCompletion)(BOOL finished);
     }
     return self;
 }
-- (NSUInteger)sourceCount { return _images.count; }
-- (NSUInteger)expressionCount { return _expressions.count; }
+- (NSUInteger)sourceCount { @synchronized (self) { return _images.count; } }
+- (NSUInteger)expressionCount { @synchronized (self) { return _expressions.count; } }
 
 // Render derived frames in the source RGB profile. A deferred AppKit drawing
 // image can adopt the display profile when it first rasterizes on a different Mac.
@@ -48,7 +49,8 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
 
 - (NSImage *)frame:(NSString *)route mirror:(BOOL)mirror {
     NSString *key = mirror ? [@"mirror/" stringByAppendingString:route] : route;
-    NSImage *image = _images[key];
+    NSImage *image;
+    @synchronized (self) { image = _images[key]; }
     if (image)
         return image;
     if (mirror) {
@@ -66,22 +68,26 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         CGFloat drop = [_options[@"frame_drop_fraction"][route] doubleValue];
         if (drop > 0) image = placedFrame(image, NO, drop);
     }
-    if (image)
-        _images[key] = image;
+    if (image) {
+        @synchronized (self) { _images[key] = image; }
+    }
     return image;
 }
 
 - (NSArray<NSImage *> *)expressionImages {
-    if (_expressions)
-        return _expressions;
+    @synchronized (self) { if (_expressions) return _expressions; }
     NSImage *sheet = [self frame:@"workshop/expressions" mirror:NO];
     CGImageRef board = [sheet CGImageForProposedRect:NULL context:nil hints:nil];
     if (!board)
         return nil;
     // The pinned 4000px boards have eight 500px columns with captions above and below.
     size_t height = CGImageGetHeight(board);
-    if (CGImageGetWidth(board) != 4000 || height <= 128)
+    if (CGImageGetWidth(board) != 4000 || height <= 128) {
+        @synchronized (self) {
+            if (_images[@"workshop/expressions"] == sheet) [_images removeObjectForKey:@"workshop/expressions"];
+        }
         return nil;
+    }
     NSMutableArray *images = [NSMutableArray arrayWithCapacity:8];
     for (NSUInteger column = 0; column < 8; column++) {
         CGRect rect = CGRectMake(column * 500 + 30, 86, 440, height - 126);
@@ -95,8 +101,10 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         [images addObject:[[NSImage alloc] initWithCGImage:crop size:rect.size]];
         CGImageRelease(crop);
     }
-    _expressions = [images copy];
-    return _expressions;
+    @synchronized (self) {
+        if (!_expressions) _expressions = [images copy];
+        return _expressions;
+    }
 }
 
 - (NSImage *)expression:(NSString *)name {
@@ -321,6 +329,7 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
 
 - (void)presentState:(NSString *)state animateThinking:(BOOL)animate expressions:(BOOL)expressions
              receipt:(void (^)(NSArray<NSString *> *))receipt {
+    _idleDrawn = NO;
     receipt(@[@"accepted"]);
     NSDictionary *poses = @{@"idle": @"待机", @"unavailable": @"待机", @"attentive": @"平静",
                             @"thinking": @"认真", @"speaking": @"自然微笑"};
@@ -350,7 +359,13 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         return;
     }
     if (pose && [self select:pose motionAllowed:NO] && _view.image) {
-        [_view displayIfNeeded];
+        if ([state isEqual:@"idle"] && [_view respondsToSelector:@selector(displayForReceipt)]) {
+            PortraitView *portrait = (PortraitView *)_view;
+            if (!portrait.didDraw) {
+                [portrait displayForReceipt];
+                _idleDrawn = portrait.lastVisibleDrawMs > 0;
+            }
+        } else [_view displayIfNeeded];
         receipt(visible);
         receipt(done);
     } else {
@@ -401,6 +416,8 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         }
     }
 }
+
+- (NSImage *)smileImage { return [_art expression:@"自然微笑"]; }
 
 - (NSDictionary *)state {
     return @{@"selection": _selection, @"frame": @(_index), @"playing": @(_timer != nil)};

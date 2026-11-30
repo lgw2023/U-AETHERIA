@@ -29,7 +29,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     std::atomic<NSUInteger> _queueDepth;
     double _readMs, _longestReadMs;
 #endif
-    BOOL _enabled, _motion, _expressions, _polling, _switching, _finished;
+    BOOL _readUnavailable, _completedIdleDraw, _enabled, _motion, _expressions, _polling, _switching, _finished;
     NSDictionary *_current, *_binding, *_staticScope;
     PetOutfits *_staticTarget;
     NSMutableArray<NSDictionary *> *_pending;
@@ -46,7 +46,17 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     return self;
 }
 
+- (NSDictionary *)completedIdle {
+    if (!_enabled || _switching || _readUnavailable || !_completedIdleDraw ||
+        [_current[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000) return nil;
+    return [_current dictionaryWithValuesForKeys:@[@"command_id", @"core_epoch", @"generation", @"revision"]];
+}
+- (void)changingCommand {
+    _completedIdleDraw = NO;
+    if (_willReplaceCommand) _willReplaceCommand();
+}
 - (void)retire {
+    [self changingCommand];
     // Reset delivers an interruption before the fence on the same serial queue.
     if (_staticTarget) [_staticTarget retireAutomatic];
     else [_player select:@"待机" motionAllowed:NO];
@@ -129,6 +139,9 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 }
 
 - (void)record:(NSArray *)stages intent:(NSDictionary *)item revision:(NSUInteger)revision {
+    if ([stages.lastObject isEqual:@"completed"] && [item[@"semantic_state"] isEqual:@"idle"] &&
+        [item[@"command_id"] isEqual:_current[@"command_id"]] && revision == _revision)
+        _completedIdleDraw = _staticTarget || _player.idleDrawn;
     NSMutableDictionary *receipt = [[item dictionaryWithValuesForKeys:
         @[@"generation", @"command_id", @"core_epoch", @"turn_id", @"operation"]] mutableCopy];
     NSDictionary *lease = [item[@"command_id"] isEqual:_current[@"command_id"]] ? _current : item;
@@ -214,11 +227,15 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 #endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
-            if (self->_staticTarget || (item && !item[@"unavailable"])) {
-                NSMutableDictionary *request = [item mutableCopy];
-                [request addEntriesFromDictionary:body];
-                [self apply:request revision:revision];
+            self->_readUnavailable = !item || item[@"unavailable"] != nil;
+            if (!self->_staticTarget && self->_readUnavailable) {
+                // Default playback keeps its original expiry fence during a transport outage.
+                if (self->_willReplaceCommand) self->_willReplaceCommand();
+                return;
             }
+            NSMutableDictionary *request = [item mutableCopy];
+            [request addEntriesFromDictionary:body];
+            [self apply:request revision:revision];
         });
     });
 }
@@ -228,16 +245,18 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         if (_current) [self retire];
         return;
     }
-    if ([item[@"command_id"] isEqual:_current[@"command_id"]]) {
+    if ([item[@"command_id"] isEqual:_current[@"command_id"]] &&
+        [item[@"core_epoch"] isEqual:_current[@"core_epoch"]] && [item[@"generation"] isEqual:_current[@"generation"]]) {
         _current = item;
         return;
     }
     BOOL animate = _motion && [_current[@"semantic_state"] isEqual:@"attentive"] &&
         [item[@"turn_id"] isEqual:_current[@"turn_id"]] && [item[@"core_epoch"] isEqual:_current[@"core_epoch"]];
+    [self changingCommand];
+    _current = item;
     __weak WorkshopFollower *weak = self;
     if (_staticTarget) {
         [_staticTarget retireAutomatic];
-        _current = item;
         NSString *code = _expressions ? @{@"thinking":@"E07", @"speaking":@"E01"}[item[@"semantic_state"]] : nil;
         dispatch_queue_t io = _io;
         [_staticTarget presentAutomatic:code ?: _staticTarget.neutralCode request:item valid:^BOOL{
@@ -257,6 +276,5 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         [self record:@[@"accepted"] intent:item revision:revision];
         [self record:@[@"accepted", @"failed"] intent:item revision:revision];
     }
-    _current = item;
 }
 @end

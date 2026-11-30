@@ -277,6 +277,7 @@ static NSImage *fullPortrait(NSData *data) {
     for (NSView *view in _background) view.alphaValue = image ? 0 : 1;
 }
 - (void)cancel {
+    if (_willRetireStatic) _willRetireStatic();
     [self stopMotion];
     [self clearExpression];
     _staticLoading = NO;
@@ -529,6 +530,16 @@ static NSImage *fullPortrait(NSData *data) {
         !_preview && !_staticLoading && !_confirming && !self.displaying;
 }
 - (BOOL)ownsPresentation { return (_active && ![self defaultActive]) || _preview || _ticket || _awaitingCore || _staticLoading; }
+- (PortraitView *)touchPortrait {
+    if (_leaseInvalid || _reconciling || _awaitingCore || _motionRun || _candidateID || _receipt ||
+        _ticket || _request || _preview || _staticLoading || _confirming || _view.didDraw || _portrait.didDraw) return nil;
+    if (self.defaultPresented) return _portrait;
+    return self.expressionsInstalled && [self automaticScope] ? _view : nil;
+}
+- (NSDictionary *)staticOwnership {
+    return @{@"active":_active ?: @{}, @"renderer_lease":_rendererLease ?: @"", @"revision":@(_revision)};
+}
+- (NSString *)staticSelection { return _expressionID ?: _automaticID ?: self.neutralCode; }
 - (NSDictionary *)automaticScope { return _leaseInvalid ? nil : [self expressionBinding]; }
 - (NSDictionary *)expressionWatch {
     NSDictionary *scope = _expressionScope ?: (_watchStaticBinding ? [self expressionBinding] : nil);
@@ -542,6 +553,7 @@ static NSImage *fullPortrait(NSData *data) {
     if (!watch || ![watch isEqual:[self expressionWatch]]) return;
     if ([reply[@"valid"] boolValue]) { _leaseInvalid = NO; return; }
     if (!_watchStaticBinding && [reply[@"bound"] boolValue]) return;
+    if (_willRetireStatic) _willRetireStatic();
     _leaseInvalid = YES;
     [self retireAutomatic];
     [self clearExpression];

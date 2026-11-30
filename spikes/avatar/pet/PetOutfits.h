@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 
+@class PortraitView;
+
 typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
 
 @interface PetOutfits : NSObject
@@ -24,6 +26,10 @@ typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
 - (void)setAllowsMotion:(BOOL)allowed;
 - (void)stopMotion;
 @property(copy) void (^willChangePresentation)(BOOL manual);
+@property(copy) void (^willRetireStatic)(void);
+@property(readonly) PortraitView *touchPortrait;
+@property(readonly) NSString *staticSelection;
+@property(readonly) NSDictionary *staticOwnership;
 @property BOOL watchStaticBinding;
 @property(readonly) BOOL ownsPresentation, defaultPresented;
 @property(readonly) NSString *activeOutfit, *neutralCode;

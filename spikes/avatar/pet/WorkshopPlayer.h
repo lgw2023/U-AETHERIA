@@ -1,6 +1,6 @@
 #import <AppKit/AppKit.h>
 
-// A cache belongs to one consumer and is accessed on one serial execution context.
+// Each consumer owns its cache. Publication is synchronized with background smile preparation.
 @interface WorkshopImages : NSObject
 - (instancetype)initWithOptions:(NSDictionary *)options;
 - (NSImage *)frame:(NSString *)route mirror:(BOOL)mirror;
@@ -21,6 +21,8 @@
 - (void)playFrames:(NSArray<NSImage *> *)frames routes:(NSArray<NSString *> *)routes
          durations:(NSArray<NSNumber *> *)durations valid:(BOOL (^)(void))valid
           assigned:(void (^)(NSUInteger index))assigned ended:(void (^)(BOOL finished))ended;
+@property(readonly) BOOL idleDrawn;
+- (NSImage *)smileImage;
 - (NSString *)imageDigest;
 - (void)cancelMotion;
 - (NSDictionary *)state;
