@@ -349,15 +349,22 @@ static void layout(NSWindow *window, NSArray *views) {
             if (chat && pet) {
                 CGFloat topHeight = MAX(_results.frame.size.height, _preview.frame.size.height);
                 CGFloat bottomHeight = MAX(chat.frame.size.height, pet.frame.size.height);
-                CGFloat middle = NSMidX(area), gap = 12;
+                CGFloat middle = NSMidX(area), gap = MIN(100, area.size.height / 12);
                 CGFloat top = NSMidY(area) + (topHeight + gap + bottomHeight)/2;
                 CGFloat lowerTop = top - topHeight - gap;
                 [_results setFrameTopLeftPoint:NSMakePoint(middle - gap - _results.frame.size.width, top)];
                 [_preview setFrameTopLeftPoint:NSMakePoint(middle + gap, top)];
                 [pet setFrameTopLeftPoint:NSMakePoint(middle - gap - pet.frame.size.width, lowerTop)];
                 [chat setFrameTopLeftPoint:NSMakePoint(middle + gap, lowerTop)];
-                for (NSWindow *window in @[pet,chat,_results,_preview])
+                // The controls have already been exercised. Leave this idle fixture
+                // visible while allowing the developer to keep using the display.
+                for (NSWindow *window in @[pet,chat,_results,_preview]) {
                     window.level = NSFloatingWindowLevel + 1;
+                    window.movable = NO;
+                    window.ignoresMouseEvents = YES;
+                    window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces |
+                        NSWindowCollectionBehaviorStationary | NSWindowCollectionBehaviorFullScreenAuxiliary;
+                }
             }
             [_results orderFront:nil];
             [_preview orderFront:nil];

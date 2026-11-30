@@ -16,6 +16,10 @@ int main(int argc, const char **argv) {
             NSArray *own = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, number));
             NSDictionary *window = own.firstObject;
             CGRect target = bounds(window);
+            if (getenv("AETHERIA_WINDOW_GEOMETRY")) {
+                fprintf(stderr, "test_window=%u frame=%.0f,%.0f %.0fx%.0f\n", number,
+                        target.origin.x, target.origin.y, target.size.width, target.size.height);
+            }
             if (!window || ![window[(id)kCGWindowIsOnscreen] boolValue] || CGRectIsEmpty(target)) return 3;
             NSArray *above = CFBridgingRelease(CGWindowListCopyWindowInfo(
                 kCGWindowListOptionOnScreenAboveWindow | kCGWindowListExcludeDesktopElements, number));
@@ -27,6 +31,8 @@ int main(int argc, const char **argv) {
                             i,[window[(id)kCGWindowLayer] intValue],[other[(id)kCGWindowLayer] intValue],
                             [other[(id)kCGWindowOwnerPID] isEqual:window[(id)kCGWindowOwnerPID]],
                             part.size.width,part.size.height,100*part.size.width*part.size.height/(target.size.width*target.size.height));
+                    if ([other[(id)kCGWindowOwnerPID] isEqual:window[(id)kCGWindowOwnerPID]])
+                        fprintf(stderr, "own_overlap=%u\n", [other[(id)kCGWindowNumber] unsignedIntValue]);
                     return 5;
                 }
             }
