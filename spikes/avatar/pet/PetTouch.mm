@@ -1,0 +1,124 @@
+#import "PetTouch.h"
+#import "../apple/Spike.h"
+#import <QuartzCore/QuartzCore.h>
+
+@implementation PetTouch {
+    NSOperationQueue *_queue;
+    NSOperation *_operation;
+    NSURL *_log;
+    NSMutableArray *_events;
+    NSDictionary *_request;
+    PortraitView *_source, *_overlay;
+    __weak NSImage *_original;
+    NSTimer *_deadline;
+    NSUInteger _serial;
+}
+- (instancetype)initWithLog:(NSURL *)url {
+    if ((self = [super init])) {
+        _log = url;
+        _events = [NSMutableArray new];
+        _queue = [NSOperationQueue new];
+        _queue.maxConcurrentOperationCount = 1;
+    }
+    return self;
+}
+- (BOOL)active { return _request != nil; }
+- (BOOL)loading { return _operation != nil; }
+- (PortraitView *)visiblePortrait { return _overlay; }
+- (void)record:(NSString *)phase reason:(NSString *)reason at:(double)time {
+    NSDictionary *event = @{@"phase":phase, @"reason":reason, @"ms":@(time), @"token":@(_serial),
+        @"selection":_request[@"selection"] ?: @"", @"outfit":_request[@"outfit"] ?: @"",
+        @"window":_request[@"window"] ?: @0, @"loading":@(self.loading),
+        @"temporary":@(_overlay != nil), @"timer":@(_deadline.valid)};
+    if (_events.count == 64) [_events removeObjectAtIndex:0];
+    [_events addObject:event];
+    [_events writeToURL:_log atomically:YES];
+}
+- (void)skip:(NSString *)reason { [self record:@"skipped" reason:reason at:nowMs()]; }
+- (void)end:(NSString *)phase reason:(NSString *)reason {
+    if (!_request) return;
+    [_operation cancel];
+    [_deadline invalidate];
+    _deadline = nil;
+    if (_overlay) {
+        [_overlay removeFromSuperview];
+        _overlay = nil;
+        _source.alphaValue = 1;
+        if ([phase isEqual:@"completed"] || [phase isEqual:@"failed"]) {
+            [_source.window displayIfNeeded];
+            [CATransaction flush];
+        }
+    }
+    [self record:phase reason:reason at:nowMs()];
+    _request = nil;
+    _source = nil;
+    _original = nil;
+}
+- (void)retire:(NSString *)reason { [self end:@"cancelled" reason:reason]; }
+- (BOOL)valid:(NSUInteger)token {
+    return token == _serial && _request && _source.image == _original && [_request isEqual:self.currentScope()];
+}
+- (void)display:(NSImage *)image token:(NSUInteger)token {
+    if (!_request || token != _serial) return;
+    if (![self valid:token]) { [self retire:@"scope"]; return; }
+    if (!image) { [self end:@"failed" reason:@"resource"]; return; }
+    [self record:@"ready" reason:@"" at:nowMs()];
+    _overlay = (PortraitView *)makePortraitView(image, _source.frame, @"轻触 · 自然微笑");
+    [_source.superview addSubview:_overlay positioned:NSWindowAbove relativeTo:_source];
+    _source.alphaValue = 0;
+#ifdef PET_INSTRUMENTATION
+    _overlay.preventDraw = [self.drawFixture isEqual:@"fail"];
+    if ([self.drawFixture isEqual:@"late"]) {
+        __weak PetTouch *weak = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2*NSEC_PER_SEC),dispatch_get_main_queue(), ^{
+            PetTouch *s = weak;
+            if ([s valid:token]) [s->_overlay displayForReceipt];
+        });
+        _overlay.preventDraw = YES;
+    }
+    self.drawFixture = nil;
+#endif
+    [_overlay displayForReceipt];
+    double visible = _overlay.lastVisibleDrawMs;
+    if (!visible) { [self end:@"failed" reason:@"undrawn"]; return; }
+    [CATransaction flush];
+    __weak PetTouch *weak = self;
+    _deadline = [NSTimer timerWithTimeInterval:MAX(0., (visible+1000-nowMs())/1000.) repeats:NO block:^(NSTimer *timer) {
+        PetTouch *s = weak;
+        if (!s || timer != s->_deadline || token != s->_serial) return;
+        if ([s valid:token]) [s end:@"completed" reason:@""];
+        else [s retire:@"scope"];
+    }];
+    [NSRunLoop.mainRunLoop addTimer:_deadline forMode:NSRunLoopCommonModes];
+    [self record:@"visible" reason:@"" at:visible];
+}
+- (void)request:(NSDictionary *)scope source:(PortraitView *)source load:(NSImage *(^)(void))load {
+    if (_request || _operation) { [self skip:_request ? @"coalesced" : @"retiring_load"]; return; }
+    _request = [scope copy];
+    NSUInteger token = ++_serial;
+    _source = source;
+    _original = source.image;
+    [self record:@"accepted" reason:@"" at:nowMs()];
+    __weak PetTouch *weak = self;
+    NSBlockOperation *operation = [NSBlockOperation new];
+    __weak NSOperation *weakOp = operation;
+    __block NSImage *image = nil;
+    [operation addExecutionBlock:^{ if (!weakOp.cancelled) image = load(); }];
+    operation.completionBlock = ^{
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PetTouch *s = weak;
+            if (!s || s->_operation != weakOp) return;
+            s->_operation = nil;
+            [s display:image token:token];
+        });
+    };
+    _operation = operation;
+    [_queue addOperation:operation];
+}
+- (void)finish {
+    [self retire:@"exit"];
+    [_queue waitUntilAllOperationsAreFinished];
+    _operation = nil;
+    [self record:@"cleanup" reason:@"" at:nowMs()];
+}
+@end

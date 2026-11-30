@@ -8,6 +8,9 @@
 - (void)setStaticTarget:(PetOutfits *)target scope:(NSDictionary *)scope;
 - (void)restoreBinding:(NSDictionary *)binding;
 - (void)configureVisible:(BOOL)visible automatic:(BOOL)automatic motion:(BOOL)motion expressions:(BOOL)expressions;
+@property(copy) void (^willReplaceCommand)(void);
+@property(readonly) NSDictionary *completedIdle;
+@property(readonly) BOOL switching;
 - (void)poll;
 - (void)finish;
 - (void)bind:(NSDictionary *)body completion:(void (^)(NSDictionary *))completion;

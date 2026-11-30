@@ -2,6 +2,8 @@
 #include "Geometry.hpp"
 #import "PortraitView.h"
 #import "PetOutfits.h"
+#import "PetTouch.h"
+#import "OutfitImages.h"
 #import "AppearanceWindow.h"
 #import "WorkshopFollower.h"
 #import "QuickChat.h"
@@ -77,6 +79,7 @@ static NSString *json(id value) {
     NSTextField *_statusText;
     NSView *_portrait;
     PetOutfits *_outfits;
+    PetTouch *_touch;
     AppearanceWindow *_appearance;
     NSString *_appearanceOwner, *_importFeedback;
     NSDictionary *_importTask, *_importHandle;
@@ -207,9 +210,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     }
     if ([config[@"static_outfits"] boolValue])
         _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait] idle:image bytes:data];
+    _touch = [[PetTouch alloc] initWithLog:[[_preferencesURL URLByDeletingLastPathComponent]
+                                            URLByAppendingPathComponent:@"touch-events.plist"]];
+    _touch.currentScope = ^NSDictionary *{ return [weak touchScope]; };
+    _outfits.willRetireStatic = ^{ [weak retireTouch:@"outfit_scope"]; };
+    _follower.willReplaceCommand = ^{ [weak retireTouch:@"projection"]; };
     _outfits.willChangePresentation = ^(BOOL manual) {
         PetController *owner = weak;
         if (!owner) return;
+        [owner retireTouch:@"presentation"];
         if (!manual) {
             [owner->_follower setStaticTarget:nil scope:nil];
         } else if (!owner->_outfits.ownsPresentation || [owner->_preferences[@"qiguang_automatic"] boolValue]) {
@@ -509,7 +518,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSArray *rows = @[
         @[ @"显示并恢复交互", @"restore" ], @[ @"轻触角色", @"gesture" ], @[ @"快捷聊天…", @"chat" ],
         @[ @"暂停动作", @"still" ], @[ @"减少动态", @"reduce" ], @[ @"自动表情", @"expressions" ],
-        @[ @"注视", @"gaze" ], @[ @"点击穿透", @"pass" ], @[ @"置顶", @"top" ], @[ @"放大", @"larger" ],
+        @[ @"轻触反馈", @"touch_feedback" ], @[ @"注视", @"gaze" ], @[ @"点击穿透", @"pass" ], @[ @"置顶", @"top" ], @[ @"放大", @"larger" ],
         @[ @"缩小", @"smaller" ], @[ @"移至下一显示器", @"move" ], @[ @"最小化", @"minimize" ],
         @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
         @[ @"退出应用", @"quit" ]
@@ -532,7 +541,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             i.enabled = NSScreen.screens.count > 1;
         if ([row[1] isEqual:@"gesture"])
             i.enabled =
-                [_avatar isEqual:@"ready"] && ![_preferences[@"still"] boolValue] && _surface.web != nil;
+                [self liveTapAvailable] || [self touchScope] != nil;
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [_outfits addMenu:menu];
@@ -552,7 +561,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (BOOL)flag:(NSString *)key {
     if (!_preferences[key])
-        return [@[ @"expressions", @"gaze" ] containsObject:key];
+        return [@[ @"expressions", @"gaze", @"touch_feedback" ] containsObject:key];
     return [_preferences[key] boolValue];
 }
 - (void)save {
@@ -667,11 +676,69 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                                                                 json(arg ?: NSNull.null)]
                    completionHandler:nil];
 }
-- (void)tap:(NSPoint)p {
-    if (_hidden || _panel.ignoresMouseEvents || !_ready)
+- (void)retireTouch:(NSString *)reason { [_touch retire:reason]; }
+- (BOOL)liveTapAvailable {
+    return [_avatar isEqual:@"ready"] && _surface.web && !_outfits.ownsPresentation &&
+        [self canShow] && [self flag:@"touch_feedback"] && ![self flag:@"still"];
+}
+- (PortraitView *)staticPortrait {
+    if (_outfits) return _outfits.touchPortrait;
+    return [_portrait isKindOfClass:PortraitView.class] ? (PortraitView *)_portrait : nil;
+}
+- (NSDictionary *)touchScope {
+    if (_finishing || ![self flag:@"touch_feedback"] || [self flag:@"still"] ||
+        ![self canShow] || _follower.switching || _bindingArchived ||
+        (_binding.count && ![_health[@"core"] isEqual:@"online"])) return nil;
+    PortraitView *source = [self staticPortrait];
+    if (!source.image || source.window != _panel || source.isHiddenOrHasHiddenAncestor ||
+        (source.alphaValue != 1 && !_touch.visiblePortrait)) return nil;
+    BOOL outfit = source != _portrait;
+    NSDictionary *lease = [_outfits automaticScope];
+    if (outfit && !lease) return nil;
+    NSDictionary *state = [_workshop state];
+    if (!outfit && ([state[@"playing"] boolValue] ||
+        ![config[@"workshop"][@"expressions"] containsObject:@"自然微笑"])) return nil;
+    BOOL automatic = _binding.count && _follower && (outfit ? [self automaticForActiveOutfit] : !_manualWorkshop);
+    NSDictionary *idle = automatic ? _follower.completedIdle : nil;
+    if (automatic && !idle) return nil;
+    return @{@"window":@(_panel.windowNumber), @"binding":_binding ?: @{}, @"session":@(_bindingGeneration),
+             @"character":_binding[@"character_id"] ?: config[@"character_id"] ?: @"",
+             @"outfit":outfit ? _outfits.activeOutfit : @"default", @"lease":lease ?: @{},
+             @"selection":outfit ? _outfits.staticSelection : state[@"selection"],
+             @"generation":@(_generation), @"idle":idle ?: @{}};
+}
+- (void)requestTouch:(NSValue *)point {
+    if (point && _panel.ignoresMouseEvents) return;
+    if ([self liveTapAvailable]) {
+        if (point) {
+            NSPoint p = point.pointValue;
+            NSSize size = _panel.contentView.bounds.size;
+            [self js:@"tap" value:@{@"x":@(p.x/size.width), @"y":@(1.-p.y/size.height)}];
+        } else [self js:@"gesture" value:nil];
         return;
-    NSSize size = _panel.contentView.bounds.size;
-    [self js:@"tap" value:@{@"x" : @(p.x / size.width), @"y" : @(1. - p.y / size.height)}];
+    }
+    PortraitView *source = [self staticPortrait];
+    NSDictionary *scope = [self touchScope];
+    if (!scope) { [_touch skip:@"unavailable"]; return; }
+    PortraitView *displayed = _touch.visiblePortrait ?: source;
+    if (point && ![displayed containsArtworkAtWindowPoint:point.pointValue]) { [_touch skip:@"transparent"]; return; }
+    if (_touch.active) { [_touch skip:@"coalesced"]; return; }
+    BOOL outfit = source != _portrait;
+    if ([scope[@"selection"] isEqual:outfit ? @"E01" : @"自然微笑"]) { [_touch skip:@"already_smiling"]; return; }
+    NSString *key = scope[@"outfit"];
+    NSDictionary *entry = nil;
+    for (NSDictionary *candidate in expressionDescriptor(key)[@"entries"])
+        if ([candidate[@"id"] isEqual:@"E01"]) { entry = candidate; break; }
+    WorkshopPlayer *player = _workshop;
+    [_touch request:scope source:source load:^NSImage *{
+        if (!outfit) return [player smileImage];
+        if (!entry || ![post(@"expression_check",scope[@"lease"])[@"valid"] boolValue]) return nil;
+        NSImage *image = readOutfitImage(expressionImagePath(key, @"E01"), entry[@"sha256"]);
+        return image && [post(@"expression_check",scope[@"lease"])[@"valid"] boolValue] ? image : nil;
+    }];
+}
+- (void)tap:(NSPoint)p {
+    [self requestTouch:[NSValue valueWithPoint:p]];
     [self stage:@"click_finished"];
 }
 #ifdef PET_INSTRUMENTATION
@@ -738,6 +805,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)adoptChatBinding:(NSDictionary *)binding {
     if ([_binding isEqual:binding]) return;
+    [self retireTouch:@"binding"];
     [_follower restoreBinding:binding];
     _binding = binding;
     _appearanceIdentity = nil;
@@ -757,6 +825,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (void)action:(NSString *)name {
     if ([name hasPrefix:@"outfit/"]) { [_outfits action:name]; [self configureWorkshop]; return; }
     if ([name isEqual:@"workshop_resume"]) {
+        [self retireTouch:@"resume"];
         if (_outfits.ownsPresentation) {
             if (![_outfits automaticScope]) return;
             [_outfits prepareAutomatic];
@@ -775,6 +844,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     }
     if ([name hasPrefix:@"workshop/"]) {
         if ((_outfits && !_outfits.defaultPresented) || ![self canShow]) return;
+        [self retireTouch:@"selection"];
         BOOL wasManual = _manualWorkshop;
         if (_follower) {
             _manualWorkshop = YES;
@@ -840,6 +910,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             _chat.bindingArchived = ^(NSDictionary *binding, BOOL archived) {
                 PetController *owner = weak;
                 if (owner && [owner->_binding isEqual:binding] && owner->_bindingArchived != archived) {
+                    [owner retireTouch:@"archive"];
                     owner->_bindingArchived = archived;
                     [owner configureWorkshop];
                 }
@@ -879,14 +950,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _preferences[@"placement"] = p;
         [self restorePlacement];
         [self savePlacement];
-    } else if ([@[ @"top", @"pass", @"still", @"reduce", @"expressions", @"gaze" ] containsObject:name]) {
+    } else if ([@[ @"top", @"pass", @"still", @"reduce", @"expressions", @"gaze", @"touch_feedback" ] containsObject:name]) {
+        if ([name isEqual:@"still"] || [name isEqual:@"touch_feedback"]) [self retireTouch:name];
         _preferences[name] = @(![self flag:name]);
         [self save];
         _panel.level = [self flag:@"top"] ? NSFloatingWindowLevel : NSNormalWindowLevel;
         _panel.ignoresMouseEvents = [self flag:@"pass"];
         [self applyPreferences];
     } else if ([name isEqual:@"gesture"])
-        [self js:@"gesture" value:nil];
+        [self requestTouch:nil];
     [self reportWindow:name];
     [self updateStatus];
 }
@@ -958,6 +1030,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            (_panel.occlusionState & NSWindowOcclusionStateVisible);
 }
 - (void)updateVisibility {
+    if (![self canShow]) [self retireTouch:@"visibility"];
     [_outfits visibilityChanged:[self canShow]];
     [self configureWorkshop];
     if (![self canShow])
@@ -1092,6 +1165,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    [_touch finish];
     [_workshop cancelMotion];
     [_chat stop];
     _finishing = YES;
@@ -1213,6 +1287,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             }
             [self->_outfits checkedWatch:watch reply:r[@"expression_scope"]];
             self->_health = r[@"health"] ?: @{};
+            if (self->_touch.active && ![self touchScope]) [self retireTouch:@"scope"];
             NSNumber *pid = self->_health[@"core_pid"];
             if (![pid isKindOfClass:NSNumber.class]) [self->_outfits stopMotion];
             if ([pid isKindOfClass:NSNumber.class]) {
@@ -1242,6 +1317,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     else if ([action isEqual:@"close"]) [self->_appearance.window performClose:nil];
                     else [self->_appearance press:action];
                     [self reportWindow:@"appearance_action"];
+                } else if (command[@"touch_draw"]) {
+                    self->_touch.drawFixture = command[@"touch_draw"];
+                    [self requestTouch:nil];
                 } else if (command[@"test_reduced"]) {
                     self->_testReduced = command[@"test_reduced"];
                     [self systemPreferences:nil];
