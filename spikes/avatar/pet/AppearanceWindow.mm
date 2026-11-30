@@ -163,6 +163,7 @@ static NSHashTable *panels, *images, *tasks;
     [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
         [self button:@"恢复自动表现" command:@"workshop_resume"], [self button:@"刷新状态" command:@"refresh"],
         [self button:@"重试恢复" command:@"outfit/restore"], [self button:@"显示桌宠" command:@"restore"]]]];
+    [_stack addArrangedSubview:[self button:@"绑定角色与会话…" command:@"chat"]];
     [_stack addArrangedSubview:heading(@"衣装")];
     NSStackView *cards = [NSStackView new];
     cards.distribution = NSStackViewDistributionFillEqually;
@@ -281,6 +282,7 @@ static NSHashTable *panels, *images, *tasks;
 }
 - (void)render {
     NSDictionary *resources = _state[@"resources"];
+    _buttons[@"chat"].hidden = ![_state[@"can_bind"] boolValue];
     _buttons[@"restore"].hidden = [_state[@"visible"] boolValue];
     _identity.stringValue = _state[@"identity"];
     NSDictionary *binding = _state[@"binding"];

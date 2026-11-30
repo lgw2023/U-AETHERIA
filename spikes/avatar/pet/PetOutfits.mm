@@ -144,7 +144,7 @@ static NSImage *fullPortrait(NSData *data) {
     _status = nil;
 }
 - (NSDictionary *)observation {
-    if (!_character || [_character isEqual:@"local-avatar"]) return nil;
+    if (!_character) return nil;
     return @{@"character_id":_character, @"session":@(_sessionGeneration), @"revision":@(_revision),
              @"active":_active ?: @{}, @"ticket":_ticket ?: @{}};
 }
@@ -337,7 +337,7 @@ static NSImage *fullPortrait(NSData *data) {
     [self restore];
 }
 - (void)restore {
-    if (!_character || [_character isEqual:@"local-avatar"]) return;
+    if (![config[@"outfit_core_configured"] boolValue] || !_character || [_character isEqual:@"local-avatar"]) return;
     [self cancel];
     NSDictionary *reply = post(@"outfit_restore", @{@"character_id":_character});
     _leaseInvalid = NO;
@@ -844,6 +844,7 @@ static NSImage *fullPortrait(NSData *data) {
     return accepted;
 }
 - (NSDictionary *)dispatchAction:(NSString *)name owner:(NSString *)owner {
+    if (![config[@"outfit_core_configured"] boolValue] || !_character || [_character isEqual:@"local-avatar"]) return nil;
     NSUInteger session = _sessionGeneration, revision = _revision;
     NSArray *parts = [name componentsSeparatedByString:@"/"];
     if (parts.count < 2) return nil;
@@ -951,11 +952,11 @@ static NSImage *fullPortrait(NSData *data) {
 - (void)manage:(id)sender { if (self.openManager) self.openManager(); }
 - (void)choose:(NSMenuItem *)item { [self action:item.representedObject]; }
 - (void)addMenu:(NSMenu *)menu {
-    if (!_character || [_character isEqual:@"local-avatar"]) return;
     NSMenuItem *group = [menu addItemWithTitle:@"栖光外观" action:nil keyEquivalent:@""];
     NSMenu *sub = [NSMenu new];
     group.submenu = sub;
     [sub addItemWithTitle:@"外观管理…" action:@selector(manage:) keyEquivalent:@""].target = self;
+    if (![config[@"outfit_core_configured"] boolValue] || !_character || [_character isEqual:@"local-avatar"]) return;
     [sub addItem:NSMenuItem.separatorItem];
     NSString *active = _active[@"ticket"][@"outfit_id"];
     [sub addItemWithTitle:[@"当前使用 · " stringByAppendingString:active ? outfitName(active) : @"默认形象"]

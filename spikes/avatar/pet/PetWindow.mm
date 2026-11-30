@@ -251,13 +251,18 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSMutableDictionary *state = [[_outfits appearanceState] mutableCopy];
     BOOL connected = [_health[@"core"] isEqual:@"online"];
     NSString *character = _binding[@"character_id"] ?: [_outfits observation][@"character_id"];
+    if ([character isEqual:@"local-avatar"]) character = nil;
     state[@"identity"] = [NSString stringWithFormat:@"角色　%@ · %@\n会话　%@%@",
         _appearanceIdentity[@"name"] ?: character ?: @"尚未绑定角色", connected ? @"已连接" : (_health.count ? @"未连接" : @"连接检查中"),
         _appearanceIdentity[@"conversation"] ?: _binding[@"conversation_id"] ?: @"尚未绑定", _bindingArchived || [_appearanceIdentity[@"archived"] boolValue] ? @"（已归档）" : @""];
+    if (!state[@"active"] || ![state[@"active"] length]) {
+        if (!_outfits.displaying && [_asset isEqual:@"missing"]) state[@"picture"] = @"默认形象 · 素材缺失";
+    }
+    state[@"can_bind"] = @(!character && connected);
     state[@"binding"] = _binding ?: @{};
     state[@"session"] = @(_bindingGeneration);
     BOOL outfit = _outfits.ownsPresentation;
-    BOOL automatic = outfit ? [_preferences[@"qiguang_automatic"] boolValue] : !_manualWorkshop;
+    BOOL automatic = outfit ? [_preferences[@"qiguang_automatic"] boolValue] : (_follower && !_manualWorkshop);
     NSString *reason = nil;
     if (!_follower || !_binding.count || _bindingArchived || [_appearanceIdentity[@"archived"] boolValue]) reason = @"需要有效会话";
     else if (!connected) reason = @"等待连接 Core";
@@ -269,14 +274,17 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     else if (outfit && ![state[@"resources"][@"expressions"] isEqual:@"ready"]) reason = @"八表情包尚未就绪";
     else if (outfit && ![state[@"automatic"] length]) reason = @"等候会话表现";
     state[@"mode"] = [NSString stringWithFormat:@"表现模式　%@ · %@", automatic ? @"自动" : @"手动",
-                      automatic ? (reason ?: @"正在跟随当前会话") : @"手动接管"];
+                      automatic ? (reason ?: @"正在跟随当前会话") : (_follower ? @"手动接管" : @"尚未连接会话")];
     NSMutableDictionary *reasons = [state[@"reasons"] mutableCopy];
     if (!_follower || !_binding.count || _bindingArchived || [_appearanceIdentity[@"archived"] boolValue]) reasons[@"workshop_resume"] = @"需要有效会话";
     else if (outfit && ![_outfits automaticScope]) reasons[@"workshop_resume"] =
         [state[@"visible"] boolValue] ? @"请先应用可用的基础装" : @"请先显示桌宠";
-    if (!connected) {
+    if (!character || !connected) {
+        NSString *why = ![config[@"outfit_core_configured"] boolValue] ? @"启动桌宠时连接 Core" :
+            (connected ? @"请先在快捷聊天中绑定角色" : @"等待连接 Core");
+        reasons[@"outfit/restore"] = why;
         for (NSString *cmd in reasons.allKeys)
-            if (![cmd hasPrefix:@"outfit/stop"] && ![cmd isEqual:@"outfit/cancel"]) reasons[cmd] = @"等待连接 Core";
+            if (![cmd hasPrefix:@"outfit/stop"] && ![cmd isEqual:@"outfit/cancel"]) reasons[cmd] = why;
     }
     for (NSString *key in @[@"base",@"work"]) {
         NSString *cmd = [@"outfit/play/" stringByAppendingString:key];
@@ -1040,7 +1048,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (watch) fields[@"expression_scope"] = watch;
     NSString *observingOwner = _appearanceOwner;
     if (scope) {
-        if (_appearance.window && (!_appearanceIdentity || nowMs() >= _nextIdentityRead)) {
+        if (_appearance.window && _binding.count && (!_appearanceIdentity || nowMs() >= _nextIdentityRead)) {
             fields[@"identity"] = _binding ?: @{};
             _nextIdentityRead = nowMs() + 5000;
         }

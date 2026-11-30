@@ -166,20 +166,22 @@ def bridge(args, catalog):
         if hasattr(pet, "chat_scope"):
             chat.scope = pet.chat_scope
         config.update(chat.scope)
-    if pet and args.core_state and appearance == DEFAULT and not packages:
+    if pet and appearance == DEFAULT and not packages:
         from outfit_link import OutfitLink
         from static_outfits import StaticPackages
         static = StaticPackages(args.state / "static-packages")
         outfits = OutfitLink(args.core_state, config["character_id"], static, config.get("conversation_id"))
-        from workshop_link import WorkshopLink
-        native_link = WorkshopLink(args, catalog, epoch)
-        native_link.scope.update(chat.scope)
+        if args.core_state:
+            from workshop_link import WorkshopLink
+            native_link = WorkshopLink(args, catalog, epoch)
+            native_link.scope.update(chat.scope)
     config["outfit_motions"] = {k: {**p.motion.descriptor(), "installed": p.path.is_file()}
                                 for k, p in outfits.motions.items()} if outfits else {}
     if outfits:
         from base_expressions import DIGEST
         pack = outfits.expressions
         config["base_expressions"] = dict(digest=DIGEST, entries=pack.spec["entries"], installed=pack.path.is_file())
+    config["outfit_core_configured"] = bool(getattr(args, "core_state", None))
     config["static_outfits"] = outfits is not None
     config["workshop_link"] = native_link is not None
     if pet:

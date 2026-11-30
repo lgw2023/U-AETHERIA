@@ -94,6 +94,8 @@ class OutfitLink:
 
     def call(self, method, body):
         with self.lock:
+            if not self.state or self.character == "local-avatar":
+                return {"error": "no_bound_character"}
             if self.closed or body.get("character_id") != self.character:
                 return {"error": "retired_window"}
             if body.get("window_session", self.session_generation) != self.session_generation:
