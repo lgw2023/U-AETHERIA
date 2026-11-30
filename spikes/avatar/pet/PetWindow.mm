@@ -173,7 +173,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (image) {
         NSImageView *view = makePortraitView(image, stage.bounds, appearance);
         _portrait = view;
-        if ([config[@"workshop"] count] || [config[@"workshop_link"] boolValue])
+        if ([config[@"workshop"] count] || [config[@"static_outfits"] boolValue] || [config[@"workshop_link"] boolValue])
             _workshop = [[WorkshopPlayer alloc] initWithView:view options:config[@"workshop"]];
         [stage addSubview:view];
     } else {
@@ -274,6 +274,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (!state[@"active"] || ![state[@"active"] length] || [state[@"active"] isEqual:@"default"]) {
         if (!_outfits.displaying && !_hasPortrait) state[@"picture"] = @"默认形象 · 素材缺失";
     }
+    NSMutableDictionary *resources = [state[@"resources"] mutableCopy];
+    resources[@"default"] = [config[@"portrait_available"] boolValue] ? @"ready" : @"missing";
+    state[@"resources"] = resources;
+    if (_workshop && _outfits.defaultPresented)
+        state[@"picture"] = [@"默认形象 · " stringByAppendingString:[_workshop state][@"selection"]];
     state[@"preview_motion_allowed"] = @([self motionAllowed]);
     state[@"can_bind"] = @(!character && connected);
     state[@"binding"] = _binding ?: @{};
@@ -307,6 +312,17 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         if ([reasons[cmd] isEqual:@"动作已暂停或已启用减少动态"])
             reasons[cmd] = [self flag:@"still"] ? @"当前已暂停动作" : @"已开启减少动态";
     }
+    NSString *targetReason = !_workshop ? @"默认全身待机原件缺失" :
+        (!_outfits.defaultPresented ? @"请先完成默认形象的应用或取消桌宠预览" :
+         (![self canShow] ? @"请先显示桌宠" : @""));
+    for (NSString *name in [@[@"待机"] arrayByAddingObjectsFromArray:config[@"workshop"][@"expressions"] ?: @[]])
+        reasons[[@"workshop/" stringByAppendingString:name]] = targetReason;
+    for (NSDictionary *clip in config[@"workshop"][@"clips"]) {
+        BOOL dynamic = [clip[@"ms"][0] integerValue] > 0;
+        reasons[[@"workshop/" stringByAppendingString:clip[@"name"]]] =
+            !targetReason.length && dynamic && ![self motionAllowed] ? @"动作已暂停或已启用减少动态" : targetReason;
+    }
+    if (!_hasPortrait) reasons[@"outfit/apply/default"] = @"默认全身待机原件缺失";
     BOOL importing = _importHandle || [_importTask[@"running"] boolValue];
     for (NSString *key in @[@"base", @"work"])
         if (importing) reasons[[@"import/" stringByAppendingString:key]] = @"请等待当前安装结束";
@@ -401,6 +417,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 return;
             }
             if (generation != s->_bindingGeneration) return;
+            if ([action hasPrefix:@"appearance/resume/"]) {
+                NSString *target = action.lastPathComponent;
+                NSDictionary *state = [s appearanceState];
+                NSString *active = [state[@"active"] length] ? state[@"active"] : @"default";
+                if (![active isEqual:target] || [state[@"reasons"][@"workshop_resume"] length] ||
+                    ([target isEqual:@"default"] && !s->_outfits.defaultPresented)) return;
+                action = @"workshop_resume";
+            }
+            if ([action hasPrefix:@"workshop/"] && !s->_outfits.defaultPresented) return;
             if ([action isEqual:@"refresh"]) { s->_appearanceIdentity = nil; [s poll:nil]; return; }
             if ([action hasPrefix:@"outfit/"]) {
                 NSDictionary *request = [s->_outfits performAction:action owner:s->_appearanceOwner];
@@ -510,7 +535,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [_outfits addMenu:menu];
-    if (!_outfits.returningDefault && !_outfits.displaying) [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
+    if (!_outfits || _outfits.defaultPresented) [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
     NSArray *outfits = config[@"model_order"];
     if (_surface.web && outfits.count) {
         NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:@"衣装" action:nil keyEquivalent:@""];
@@ -748,7 +773,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         return;
     }
     if ([name hasPrefix:@"workshop/"]) {
-        if (_outfits.returningDefault) return;
+        if ((_outfits && !_outfits.defaultPresented) || ![self canShow]) return;
         BOOL wasManual = _manualWorkshop;
         if (_follower) {
             _manualWorkshop = YES;

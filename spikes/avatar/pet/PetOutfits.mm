@@ -524,6 +524,10 @@ static NSImage *fullPortrait(NSData *data) {
 - (BOOL)validExpressionScope:(NSDictionary *)scope {
     return scope && [scope isEqual:[self expressionBinding]] && [post(@"expression_check", scope)[@"valid"] boolValue];
 }
+- (BOOL)defaultPresented {
+    return (!_active || [self defaultActive]) && !_leaseInvalid && !_ticket && !_request &&
+        !_preview && !_staticLoading && !_confirming && !self.displaying;
+}
 - (BOOL)ownsPresentation { return (_active && ![self defaultActive]) || _preview || _ticket || _awaitingCore || _staticLoading; }
 - (NSDictionary *)automaticScope { return _leaseInvalid ? nil : [self expressionBinding]; }
 - (NSDictionary *)expressionWatch {

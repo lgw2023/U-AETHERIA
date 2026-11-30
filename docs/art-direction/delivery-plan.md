@@ -1,8 +1,8 @@
 # 宠物外观推进与交付计划
 
-**本机 PetWindow 当前能力**　栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。已确认基础装另可安装全身八表情，手选后静态保持，可随时恢复平静。[八表情实接](../quality/qiguang-pet-base-expressions-r01.md) · [操作入口](../../spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](../quality/qiguang-pet-base-motion-r01.md)
+**本机 macOS 桌宠**　默认 DeepSeek、栖光基础装 E02、栖光工作装 W01 共用原生管理窗。两套栖光衣装均已接入整套安装、静态绑定、首帧确认、独立预览与会话跟随。基础装有全身八表情和 8360 ms 取放书动作，工作装有全身三表情和 2820 ms 合书至空手动作。[操作说明](../../spikes/avatar/pet/README.md#默认-deepseek-外观管理) · [工作装交付 #182](../quality/qiguang-pet-work-expressions-r01.md)
 
-**日期：2026-11-29 · 状态：DeepSeek、A2–A15、C03 基础装、W06/W07、15 张工作装静态与四姿势合书已验收；PR #143 已合并、#142 已 Completed；已完成的 #144 提供独立放书时序 R01，1860 ms 已通过本机原件实播，最终提交门禁见 PR #145；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
+**历史制作基线：2026-11-29 · 状态：DeepSeek、A2–A15、C03 基础装、W06/W07、15 张工作装静态与四姿势合书已验收；PR #143 已合并、#142 已 Completed；已完成的 #144 提供独立放书时序 R01，1860 ms 已通过本机原件实播，最终提交门禁见 PR #145；未决建议仍为 Proposed · 关联：AVA-001 / MOD-13。**
 
 WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。接续基线为 `main@0ab7823ffe4df9dcd080f09188be053b7170519d`，tree `78356b4e1fc40a80da5af985fd8fcc0a40a53222`。已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
 
@@ -21,7 +21,7 @@ ART-W 是本目录的工作包编号，不是新 Feature 或新决策 ID。责�
 | ART-W03 新角色动作样片 | 栖光等新制作角色的待机、轻回应、思考、工作、等待、休闲关键姿势与时序；需要时补四向行走 | 动画 / Avatar | 入口、保持、出口、打断及静止姿态齐全；资源能力可说明 | #77 / #81 / #83 / #86 / #89 已完成；完整取放书三段与回待机通过本机实播审阅，#92 / PR #93 已完成两处接缝、整轮网页与最终四组验收；DeepSeek 归 ART-W09 |
 | ART-W04 衣装样例 | 同角色一套基准衣装与一套替代衣装，附识别点和遮挡对照 | 角色美术 / 建模 | 两套可辨认为同一角色，预览和应用交接清楚 | #105/#109/#111/#114/#118/#123/#134/#137/#140/#142 共 15 张静态、#126 四姿势合书已完成；#144 接续独立放书时序与控制，表情、视角和分层各自验收 |
 | ART-W05 栖光女性辅助角色制作 | 依据两张正式女性 PNG 制作女性 Q 版母版、八表情与跨形态对照 | 美术 / UX | 与正式参考图一致；跨形态保持已核验的身份识别点；不替换默认主角 | #61 / #69 / #73 已完成；[跨形态报告](../quality/qiguang-turnaround-halfbody-c03-r01-2026-11-26.md)保留实际结果，新增动作归 ART-W03 |
-| ART-W06 新制作资源交接 | 被选中资源的原画源文件、静态回退、序列帧或 Live2D 文件、映射与来源清单 | 美术 / 建模 / Avatar | ART-QA 逐项有实际结果；资源能在指定客户端显示 | #97 基础装与 #128 工作装原生样本均已验收，PR #99 / #129 已合并。分层建模及生产绑定另行交付，DeepSeek 归 ART-W09 |
+| ART-W06 新制作资源交接 | 被选中资源的原画源文件、静态回退、序列帧或 Live2D 文件、映射与来源清单 | 美术 / 建模 / Avatar | ART-QA 逐项有实际结果；资源能在指定客户端显示 | #97 基础装与 #128 工作装原生样本均已验收，PR #99 / #129 已合并。macOS 静态绑定已完成，分层建模另行交付，DeepSeek 归 ART-W09 |
 | ART-W07 外观工作室视觉稿 | 资源选择、试穿、应用、失败保留旧外观的页面和组件 | UX / 客户端 | Figma/原型入口可复核，页面状态对应实际能力和回执 | #101 / PR #103 与 #131 / PR #133 两衣装工作室 R02 均已验收合并，实际结果归[新记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)；应用持续使用演示回执 |
 | ART-W08 独立交互预览器 | 本地 HTML/CSS/SVG/JS；单图/表情板、固定舞台、背景、锚点、静止控制与检查记录 | Avatar / UX | 本地运行、导入与切换可复现；停止/减少动态有效；导出记录对应实际画面 | R02 历史 20 项逻辑、27 组 Chromium 及最终四组结论保留；旧六组十八条保留，#126 独立 work-closing 组已完成工具、网页原画及最终门禁，见[报告](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md) |
 | ART-W09 DeepSeek 默认主角资产完善 | 现有鲸鱼娘/女仆 Q 版素材盘点、GIF 时间线、动作/表情映射、原生窗口验收 | Avatar / macOS / 美术审查 | 与 Release 原素材一致；不自行重画；路径、hash、时序、回执和截图有证据 | DeepSeek 原素材窗口视觉、手动及绑定回归通过，常驻 2325.037 秒完整验收，见 [AVA-A2](../quality/avatar-a2-native-acceptance.md) |
@@ -202,12 +202,12 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 | 缺口 | 下一步设计产物 | 对应决策/验收 |
 |---|---|---|
 | 物理 2× 屏幕与 iPhone 未实测 | 单独的平台观察记录，注明实际设备与 backing scale | OD-011 / OD-015；ART-QA |
-| 栖光基础装绑定会话 | 显式启用三种全身静态表情，手选优先；工作装保持 W01 | [会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) |
-| 栖光原生外观管理窗口 | macOS 桌宠右键及鱼形菜单，管理两套衣装、表情、动作与跟随模式 | [原生管理 R01](../quality/qiguang-appearance-manager-r01.md) |
+| 栖光绑定会话 | 基础装和工作装均可显式启用三种静态跟随表情，手选优先 | [会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) |
+| 栖光原生外观管理窗口 | macOS 桌宠右键及鱼形菜单，管理默认形象及两套衣装，分别预览和控制实际桌宠 | [原生管理 R01](../quality/qiguang-appearance-manager-r01.md) |
 | DeepSeek 本机绑定会话 | WorkshopFollower 自动映射最新回合，手动与 Stop 优先。跨平台映射继续评审 | OD-010；[表现映射](../specifications/avatar-state-to-expression-mapping.md) |
-| 栖光原生资源交接 | #97 基础装与 #128 工作装独立样本及最终四组均已验收，PR #99 / #129 已合并；生产绑定另行交付 | OD-041 / ART-W01 / ART-W06；原画与网页已验收子项保持 |
-| 工作装资源尚未齐全 | 17 张已验静态含 W01、WP01–WP14 与[工作装 E01/E07](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)；空手三表情制包、手选、独立预览与会话跟随列入下一阶段，视角与分层继续分项 | ART-W04 / ART-W06 / ART-W07 / OD-041；静态、时序和完整衣装分开记录 |
-| 外观生产绑定 | #101 / PR #103 与 #131 / PR #133 两衣装工作室演示已完成，生产 Core Binding 继续独立交接 | ART-W07 / Proposed UI与Binding；原件页面结论保留 |
+| 栖光原生资源交接 | #97 基础装与 #128 工作装独立样本及最终四组均已验收，PR #99 / #129 已合并；本机静态绑定已完成 | OD-041 / ART-W01 / ART-W06；原画与网页已验收子项保持 |
+| 工作装资源尚未齐全 | 17 张已验静态含 W01、WP01–WP14 与[工作装 E01/E07](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)；[#182](../quality/qiguang-pet-work-expressions-r01.md) 已完成空手三表情制包、手选、独立预览与会话跟随，视角与分层继续分项 | ART-W04 / ART-W06 / ART-W07 / OD-041；静态、时序和完整衣装分开记录 |
+| 外观生产绑定 | #101 / PR #103 与 #131 / PR #133 两衣装工作室演示已完成，macOS 已交付静态绑定和真实桌宠首帧确认，跨平台 Binding 契约仍为 Proposed | ART-W07 / Proposed UI与Binding；原件页面结论保留 |
 | 六款透明 Q 版与 Qwen/GLM 白底立绘的能力差异 | 保留现状记录，新增透明 Q 版与动作后续独立排期 | OD-041；不纳入当前完成条件 |
 | 可用素材与可发行资源不同 | 对选中成品建立逐件来源与渠道记录 | OD-012；[资产政策](../product/avatar-asset-community-policy.md) |
 

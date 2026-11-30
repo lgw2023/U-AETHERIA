@@ -20,8 +20,21 @@ struct AetheriaPreviewApp: App {
         if ProcessInfo.processInfo.arguments.contains("--preview-ui-test-max-type") {
             // A process-local UI-test fixture. It does not change Simulator or
             // system accessibility settings, and is absent from Release builds.
-            PreviewRootView()
+            modeRoot
                 .environment(\.dynamicTypeSize, .accessibility5)
+        } else {
+            modeRoot
+        }
+        #else
+        modeRoot
+        #endif
+    }
+
+    @ViewBuilder
+    private var modeRoot: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("--preview-core-session") {
+            CoreSessionRootView()
         } else {
             PreviewRootView()
         }

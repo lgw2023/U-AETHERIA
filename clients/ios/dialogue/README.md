@@ -1,6 +1,6 @@
 # IOS-03 · 本地对话流、中断与状态核对
 
-本切片对应 [Issue #171](https://github.com/lgw2023/U-AETHERIA/issues/171)，建立在已合并的 IOS-01 四页 Mock 和 IOS-02 前台 Renderer 上。默认“发送到 Mock”现在逐段显示合成回复，并核对本地 Mock 的完整结果后加入消息记录。所有输入、回合和草稿仅存在于当前 App 进程。
+本切片对应 [Issue #171](https://github.com/lgw2023/U-AETHERIA/issues/171)，已通过 [PR #174](https://github.com/lgw2023/U-AETHERIA/pull/174) 合并，建立在 IOS-01 四页 Mock 和 IOS-02 前台 Renderer 上。默认“发送到 Mock”逐段显示合成回复，并核对本地 Mock 的完整结果后加入消息记录。所有输入、回合和草稿仅存在于当前 App 进程。后续 [IOS-04 Core 会话](../core-session.md) 使用独立入口接入实际 Host/Core，不替换本文的本地 Mock 行为。
 
 真实 Mac 配对、REST/WS 连接、Provider 和工具执行均未接入。本包没有新增公共路由或修改 Core、SQLite、OpenAPI、Event Registry。
 
@@ -80,7 +80,7 @@ python3 -B clients/ios/scripts/validate.py \
   --output-parent ../u-aetheria-evidence
 ```
 
-iOS 入口依次执行 Dialogue contracts、Renderer Python、Renderer Node、Renderer Chromium、Swift Package、Simulator 构建、Simulator UI 七阶段。原 Renderer 的正常/失败桥和 Base64 Runner 注入继续自动管理；对话测试不需要网络桥、外部服务或新的系统权限。
+IOS-03 验收时的 iOS 入口包含七阶段。当前入口已因 IOS-04 增加 `core-bridge`、`core-network`，按 [客户端自动检查](../README.md#自动检查)执行九阶段。原 Renderer 的正常/失败桥和 Base64 Runner 注入继续自动管理；本文的本地对话测试本身不需要 Core 桥，完整入口同时运行独立 Core 实验。
 
 正式 summary 记录 head、前后工作树、平台、实际命令和退出码；缺失依赖或运行平台不能记作通过。保留每轮失败记录，源码改变后重新验收最终 SHA。
 
@@ -112,4 +112,6 @@ Release 不启用这些测试控件。正常模式会自动定时投递并核对
 
 ## 结果登记
 
-实现完成不等于 Mac 验收完成。当前通过与未执行项以本包 PR 的最终 head 回执为准。全部必需本地门禁齐备前保持 Draft；远端核对受测 head、DCO、审查和实际合并树后再合并。
+最终受测提交为 `81126990188159337054bad7bd4c20a1b5a606c9`，同一干净提交上的仓库四组及当时的 iOS 七阶段均退出 0、零跳过，83 项 Swift Package 和 12 项原生 UI 测试全部通过。实际分段回复、停止与核对、草稿及键盘焦点、切页/Home 恢复、清理后迟到回调、深浅色、最大字号、横屏和系统减少动态专项通过。实际 VoiceOver 实听未执行，IOS-02 真实素材专项未重跑。
+
+[Mac 验收回执](https://github.com/lgw2023/U-AETHERIA/pull/174#issuecomment-7272942889)保留失败轮次、最终正式结果与清理记录。PR #174 已合并，合并提交为 `487bd147f9fbde95d5f96f2b48f7908bac0467d0`。上述结论属于 IOS-03；IOS-04 必须按自己的最终干净提交重新验收。
