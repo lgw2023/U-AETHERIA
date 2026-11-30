@@ -140,6 +140,38 @@ static NSBitmapImageRep *capture(NSImageView *view, NSInteger scale, NSColor *ba
     return decoded;
 }
 
+static void mountedReceipt(NSImage *image) {
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    [NSApp finishLaunching];
+    NSRect frame = NSMakeRect(460, 32, 186, 248);
+    NSWindow *window = [[NSWindow alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+                                                    backing:NSBackingStoreBuffered defer:NO];
+    window.releasedWhenClosed = NO;
+    window.level = NSFloatingWindowLevel;
+    PortraitView *view = (PortraitView *)makePortraitView(image, window.contentView.bounds, @"Synthetic receipt");
+    [window.contentView addSubview:view];
+    [window orderFrontRegardless];
+    @try {
+        NSDate *limit = [NSDate dateWithTimeIntervalSinceNow:3];
+        while (!(window.occlusionState & NSWindowOcclusionStateVisible) && limit.timeIntervalSinceNow > 0) {
+            NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:.02]
+                                                   inMode:NSDefaultRunLoopMode dequeue:YES];
+            if (event) [NSApp sendEvent:event];
+        }
+        [window display];
+        view.didDraw = ^{};
+        NSBitmapImageRep *bitmap = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+        [view cacheDisplayInRect:view.bounds toBitmapImageRep:bitmap];
+        nativePortraitSnapshot(view, 1, NSColor.clearColor);
+        check(view.didDraw != nil, @"Offscreen drawing consumed the mounted ticket");
+        [view displayForReceipt];
+        check(view.didDraw == nil, @"Mounted screen draw failed to consume the ticket");
+        [results addObject:@{@"name": @"mounted_receipt_excludes_bitmap_capture", @"passed": @YES}];
+    } @finally {
+        [window close];
+    }
+}
+
 static void renderCases(void) {
     NSImage *image = [[NSImage alloc] initWithData:assets[@"portrait"]];
     NSImageView *view = makePortraitView(image, NSMakeRect(0, 0, 186, 248), @"Synthetic portrait");
@@ -237,6 +269,7 @@ static void renderCases(void) {
     @catch (NSException *exception) { rejected = [exception.name isEqual:NSInvalidArgumentException]; }
     check(rejected, @"Unsupported render scale was accepted");
     [results addObject:@{@"name": @"unsupported_scale_rejected", @"passed": @YES}];
+    mountedReceipt(image);
 }
 
 int main(int argc, const char *argv[]) {

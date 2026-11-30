@@ -202,7 +202,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [NSRunLoop.mainRunLoop addTimer:_followTimer forMode:NSRunLoopCommonModes];
     }
     if ([config[@"static_outfits"] boolValue])
-        _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait]];
+        _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait] idle:image bytes:data];
     _outfits.willChangePresentation = ^(BOOL manual) {
         PetController *owner = weak;
         if (!owner) return;
@@ -214,6 +214,19 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             [owner configureWorkshop];
             [owner save];
         }
+    };
+    _outfits.selectDefault = ^(NSString *selectionID) {
+        PetController *s = weak;
+        if (!s || !selectionID || [s->_preferences[@"default_selection"] isEqual:selectionID]) return;
+        s->_manualWorkshop = YES;
+        s->_preferences[@"qiguang_automatic"] = @NO;
+        [s configureWorkshop];
+        [s->_workshop select:@"待机" motionAllowed:NO];
+        if (s->_binding.count)
+            s->_preferences[@"workshop_manual"] = @{@"selection":@"待机", @"character":s->_binding[@"character_id"],
+                                                  @"conversation":s->_binding[@"conversation_id"]};
+        s->_preferences[@"default_selection"] = selectionID;
+        [s save];
     };
     _outfits.openManager = ^{ [weak openAppearance]; };
     [self installMenus];
@@ -254,8 +267,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     state[@"identity"] = [NSString stringWithFormat:@"角色　%@ · %@\n会话　%@%@",
         _appearanceIdentity[@"name"] ?: character ?: @"尚未绑定角色", connected ? @"已连接" : (_health.count ? @"未连接" : @"连接检查中"),
         _appearanceIdentity[@"conversation"] ?: _binding[@"conversation_id"] ?: @"尚未绑定", _bindingArchived || [_appearanceIdentity[@"archived"] boolValue] ? @"（已归档）" : @""];
-    if (!state[@"active"] || ![state[@"active"] length]) {
-        if (!_outfits.displaying && [_asset isEqual:@"missing"]) state[@"picture"] = @"默认形象 · 素材缺失";
+    if (!state[@"active"] || ![state[@"active"] length] || [state[@"active"] isEqual:@"default"]) {
+        if (!_outfits.displaying && !_hasPortrait) state[@"picture"] = @"默认形象 · 素材缺失";
     }
     state[@"can_bind"] = @(!character && connected);
     state[@"binding"] = _binding ?: @{};
@@ -414,7 +427,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [_outfits addMenu:menu];
-    if (!_outfits.displaying) [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
+    if (!_outfits.returningDefault && !_outfits.displaying) [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
     NSArray *outfits = config[@"model_order"];
     if (_surface.web && outfits.count) {
         NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:@"衣装" action:nil keyEquivalent:@""];
@@ -614,12 +627,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_follower restoreBinding:binding];
     _binding = binding;
     _appearanceIdentity = nil;
+    _manualWorkshop = NO;
+    [_preferences removeObjectForKey:@"workshop_manual"];
+    [_preferences removeObjectForKey:@"default_selection"];
     _outfits.sessionGeneration = ++_bindingGeneration;
     [_outfits bindCharacter:binding[@"character_id"]];
     _bindingArchived = NO;
     [self refreshAppearance];
-    _manualWorkshop = NO;
-    [_preferences removeObjectForKey:@"workshop_manual"];
     [self save];
 }
 
@@ -645,6 +659,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         return;
     }
     if ([name hasPrefix:@"workshop/"]) {
+        if (_outfits.returningDefault) return;
         BOOL wasManual = _manualWorkshop;
         if (_follower) {
             _manualWorkshop = YES;
@@ -1052,7 +1067,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         return;
     _polling = YES;
     NSDictionary *watch = [_outfits expressionWatch];
-    NSDictionary *scope = _appearance.window || _outfits.reconciling ? [_outfits observation] : nil;
+    NSDictionary *scope = [_outfits observation];
+    if (!_appearance.window && (![config[@"outfit_core_configured"] boolValue] ||
+                                [scope[@"character_id"] isEqual:@"local-avatar"])) scope = nil;
     NSMutableDictionary *fields = [NSMutableDictionary new];
     if (watch) fields[@"expression_scope"] = watch;
     NSString *observingOwner = _appearanceOwner;
@@ -1061,7 +1078,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             fields[@"identity"] = _binding ?: @{};
             _nextIdentityRead = nowMs() + 5000;
         }
-        fields[@"appearance_scope"] = scope;
+        fields[@"appearance_scope"] = @{@"character_id":scope[@"character_id"], @"window_session":scope[@"session"],
+                                        @"selection_id":scope[@"active"][@"ticket"][@"selection_id"] ?: NSNull.null};
         fields[@"check_packages"] = @(_appearance.window != nil);
     }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
@@ -1069,7 +1087,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_polling = NO;
             if (self->_finishing) return;
-            if ([observingOwner isEqual:self->_appearanceOwner] || self->_outfits.reconciling) {
+            if (observingOwner == self->_appearanceOwner || [observingOwner isEqual:self->_appearanceOwner] || self->_outfits.reconciling) {
                 if (r[@"appearance"][@"identity"] && [scope isEqual:[self->_outfits observation]])
                     self->_appearanceIdentity = r[@"appearance"][@"identity"];
                 [self->_outfits observed:r[@"appearance"] forScope:scope];
@@ -1081,7 +1099,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             if ([pid isKindOfClass:NSNumber.class]) {
                 if (![self->_lastCorePID isEqual:pid] || self->_outfits.awaitingCore) {
                     if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) [self->_chat coreRestarted];
-                    if (self->_lastCorePID || self->_outfits.awaitingCore) [self->_outfits restore];
+                    if (self->_outfits.awaitingCore) [self->_outfits restore];
                 }
                 self->_lastCorePID = pid;
             }

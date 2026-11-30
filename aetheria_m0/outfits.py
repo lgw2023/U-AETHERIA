@@ -10,7 +10,15 @@ PACKAGES = {
 }
 
 
+DEFAULT_PORTRAIT = ("03_透明动作_深海工坊/DeepSeek/待机/01_站立待机.png",
+                    "937c94356f26de07cab3dada9dd542809c402775032f5c420d7cd8e9b4367128")
+
+
 def package(outfit):
+    if outfit == "default":
+        route, digest = DEFAULT_PORTRAIT
+        return dict(outfit_id=outfit, package_id="deepseek-portrait", package_version="1",
+                    digest=digest, entry_route=route, mapping_version="portrait-1")
     if not isinstance(outfit, str) or outfit not in PACKAGES:
         raise Rejected("invalid_outfit")
     route, digest = PACKAGES[outfit]
@@ -23,7 +31,7 @@ LEASE = SCOPE | {"core_epoch", "lease"}
 TICKET = LEASE | set(package("base")) | {"binding_generation", "selection_id"}
 INPUTS = {"outfit_open": SCOPE, "outfit_state": SCOPE, "outfit_retire": LEASE, "outfit_inspect": LEASE,
           "outfit_begin": LEASE | set(package("base")), "outfit_frame": TICKET,
-          "outfit_cancel": TICKET}
+          "outfit_cancel": TICKET, "outfit_watch": SCOPE | {"lease", "selection_id"}}
 
 
 class Outfits:
@@ -46,6 +54,14 @@ class Outfits:
         character = fields["character_id"]
         if not isinstance(character, str) or self.store.identity.get(character)["state"] != "active":
             raise Rejected("scope_inactive")
+        if method == "outfit_watch":
+            active = self.active(character)
+            owned = bool(fields["lease"] and fields["lease"] == self.leases.get(character))
+            selection = active["ticket"]["selection_id"] if active else None
+            result = {"owned": owned, "core_epoch": self.epoch}
+            if selection != fields["selection_id"]:
+                result["active"] = active
+            return result
         if method == "outfit_state":
             return {"active": self.active(character), "core_epoch": self.epoch}
         if method == "outfit_open":

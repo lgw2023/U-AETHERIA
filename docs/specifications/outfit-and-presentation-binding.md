@@ -60,3 +60,9 @@ Core 为窗口分配租期，在当前 Core epoch 内按角色及 profile 接受
 ### 已确认基础装上的手动表情（#158）
 
 当前 renderer 租期与成功绑定回执分别保存在窗口中。即使重开后的成功回执源于旧租期，手选仍须通过当前租期的只读 `outfit_inspect`。菜单、命令、准备交付和绘制确认核对角色、desktop-pet、租期、绑定与 pending。保持期间沿用窗口控制心跳检查归属。临时图源与候选代次独立于已确认入口。失败保留上一成功静态表情，动作从 E02 接管，恢复平静与生命周期取消会释放临时图源。工作装继续使用 W01。[操作与中断](../../spikes/avatar/pet/README.md#已绑定基础装的全身八表情)
+
+### 显式返回默认 DeepSeek（#165）
+
+默认成功记录使用迁移 013 的原 `pet_outfits.active` JSON。`ticket.outfit_id=default`、`package_id=deepseek-portrait`、版本 1 和 `mapping_version=portrait-1` 标识固定原件。`entry_route` 是精选包相对路径，`digest` 是 PNG 字节摘要。Core 保留角色、profile、epoch、租期、selection_id、binding_generation 和 activated_at。首次未绑定时 `outfit_state.active` 为 null，Core 断连通过错误返回。后发请求递增同一行的 generation。原租期内相同的当代回执可幂等取回原成功时间。
+
+Renderer 在普通 PortraitView 的可见屏幕绘制后再次核对原图、覆盖层、请求代次、窗口和可见性。回执响应丢失时读取成功票据核对。已提交选择由既有健康读取捎带观察，关闭面板时 outfit_watch 按所知 selection_id 返回变化和租期归属。观察读不打开租期。各窗口对新的默认选择保存待机和手动模式，后续显式恢复自动沿用原跟随器。该窗口已处理的默认选择 ID 用于重开时保留后续手动操作或恢复自动的结果。

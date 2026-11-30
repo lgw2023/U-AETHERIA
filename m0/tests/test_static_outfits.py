@@ -47,6 +47,27 @@ class OutfitStateTests(unittest.TestCase):
             self.frame(d)
         self.assertEqual(self.core.active(self.character), active)
 
+    def test_default_return_observation_and_lost_reply(self):
+        def watch(selection=None):
+            return self.core.command(dict(method="outfit_watch", character_id=self.character,
+                                          profile_id=PROFILE, lease=self.lease["lease"], selection_id=selection))
+        previous = self.frame(self.begin("work"))
+        ticket = self.begin("default")
+        self.assertEqual(watch()["active"], previous)
+        self.assertNotIn("active", watch(previous["ticket"]["selection_id"]))
+        returned = self.frame(ticket)
+        self.assertEqual(returned, self.frame(ticket))
+        self.assertEqual(watch()["active"], returned)
+        self.assertNotIn("active", watch(ticket["selection_id"]))
+        newer = self.begin("base")
+        with self.assertRaises(Rejected):
+            self.frame(ticket)
+        self.open()
+        self.assertFalse(watch(ticket["selection_id"])["owned"])
+        with self.assertRaises(Rejected):
+            self.frame(newer)
+        self.assertEqual(watch()["active"], returned)
+
     def test_all_receipt_fields_and_character_ownership(self):
         other = self.store.identity.create({"display_name": "栖光"})["character_id"]
         t = self.begin("base")
