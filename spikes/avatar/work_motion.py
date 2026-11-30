@@ -139,10 +139,15 @@ class MotionPackage:
         require(len(data) <= motion.limit, "motion package exceeds its size limit")
         return data, {k: v for k, v in record.items() if k != "images"}
 
-    def install(self, path):
+    def install(self, path, *, authorize=None):
         manifest = (base if self.motion == BASE else joined).verify_sample(path)
+        neutral = self.static.read(self.motion.outfit)
+        data, result = self.prepare(path, manifest, neutral)
         with self.static.install_lock(self.motion.outfit):
-            data, result = self.prepare(path, manifest, self.static.read(self.motion.outfit))
+            if authorize:
+                authorize()
+            if self.static.read(self.motion.outfit) != neutral:
+                raise ValueError("static dependency changed")
             if needs_repair(self.read):
                 replace_file(self.path, data)
                 self.read()

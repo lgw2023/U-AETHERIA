@@ -82,10 +82,15 @@ class ExpressionPackage:
         sample.require(len(data) <= LIMIT, "expression package exceeds limit")
         return data, self.spec
 
-    def install(self, path):
+    def install(self, path, *, authorize=None):
         manifest = sample.verify_sample(path)
+        neutral = self.static.read("base")
+        data, result = self.prepare(path, manifest, neutral)
         with self.static.install_lock("base"):
-            data, result = self.prepare(path, manifest, self.static.read("base"))
+            if authorize:
+                authorize()
+            if self.static.read("base") != neutral:
+                raise ValueError("static dependency changed")
             if needs_repair(lambda: self.image("E02")):
                 replace_file(self.path, data)
                 self.image("E02")

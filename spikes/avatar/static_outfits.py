@@ -111,11 +111,13 @@ class StaticPackages:
         if needs_repair(lambda: self.record(spec)):
             replace_file(directory / "install.json", json.dumps(record).encode())
 
-    def install(self, outfit, sample):
+    def install(self, outfit, sample, *, authorize=None):
         base.require(outfit in ("base", "work"), "unsupported static outfit")
         manifest = (base if outfit == "base" else work).verify_sample(sample)
         prepared = self.prepare(outfit, sample, manifest)
         with self.install_lock(outfit):
+            if authorize:
+                authorize()
             self.publish(outfit, prepared)
             self.read(outfit)
             return self.record(package(outfit))

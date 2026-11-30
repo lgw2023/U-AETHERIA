@@ -96,6 +96,32 @@ class OutfitLink:
             self.retire()
 
     def call(self, method, body):
+        if method not in ("outfit_install", "expression_install", "motion_install"):
+            return self.session_call(method, body)
+        checked = self.session_call(method, body)
+        if not checked.get("valid"):
+            return checked
+
+        # Single-component clients still need their original binding. Recheck it
+        # after waiting for the file lock, without holding the session lock for I/O.
+        def authorize():
+            current = self.session_call(method, body)
+            if not current.get("valid"):
+                raise ValueError(current.get("error", "stale_binding"))
+
+        try:
+            path = Path(body["sample"])
+            if method == "outfit_install":
+                self.packages.install(body["outfit_id"], path, authorize=authorize)
+            elif method == "expression_install":
+                self.expressions.install(path, authorize=authorize)
+            else:
+                self.motions[body["outfit_id"]].install(path, authorize=authorize)
+            return {"installed": True}
+        except (OSError, ValueError) as exc:
+            return {"error": str(exc) or "unavailable"}
+
+    def session_call(self, method, body):
         with self.lock:
             if not self.state or self.character == "local-avatar":
                 return {"error": "no_bound_character"}
@@ -124,8 +150,7 @@ class OutfitLink:
                         current = self.ipc("outfit_inspect", self.lease)
                         if current["active"] != body["expected_active"]:
                             return {"error": "stale_binding"}
-                    self.packages.install(body["outfit_id"], Path(body["sample"]))
-                    return {"installed": True}
+                    return {"valid": True}
                 if method == "outfit_identity":
                     char = self.ipc("character_get", {"character_id": self.character})
                     result = {"name": char["display_name"], "archived": char["state"] != "active"}
@@ -161,9 +186,6 @@ class OutfitLink:
                              and all(active["ticket"].get(k) == v for k, v in package("base").items()))
                     if not bound or checked["pending"]:
                         return {"valid": False, "active": active, "bound": bool(bound)}
-                    if method == "expression_install":
-                        self.expressions.install(Path(body["sample"]))
-                        return {"installed": True}
                     return {"valid": True, "bound": True}
                 if method in ("motion_check", "motion_install"):
                     pack = self.motions.get(body.get("outfit_id"))
@@ -174,10 +196,7 @@ class OutfitLink:
                     dependency = package(pack.motion.outfit)
                     if active != body.get("active") or any(active["ticket"].get(k) != v for k, v in dependency.items()):
                         return {"valid": False}
-                    if method == "motion_install":
-                        pack.install(Path(body["sample"]))
-                        return {"installed": True}
-                    if body.get("scope_only"):
+                    if method == "motion_install" or body.get("scope_only"):
                         return {"valid": True}
                     try:
                         revision = pack.revision()

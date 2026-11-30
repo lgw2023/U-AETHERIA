@@ -1,7 +1,7 @@
 """Exercise import admission and cancellation without original art or a Core."""
 from pathlib import Path
 import tempfile
-from threading import Event
+from threading import Event, Thread
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -52,3 +52,30 @@ class LocalImportTests(unittest.TestCase):
             self.assertFalse(task.worker.is_alive())
             with self.assertRaises(ValueError):
                 task.start(body)
+
+    def test_single_repair_rechecks_session_after_waiting_for_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            packages = StaticPackages(root / "static")
+            link = OutfitLink(root, "first", packages)
+            entered, release = Event(), Event()
+            result = []
+
+            def prepare(outfit, path, *, authorize):
+                entered.set()
+                release.wait(4)
+                authorize()
+                self.fail("old repair published after its session retired")
+
+            body = dict(window_session=0, character_id="first", outfit_id="base", sample="sample.json")
+            with patch.object(packages, "install", side_effect=prepare):
+                worker = Thread(target=lambda: result.append(link.call("outfit_install", body)))
+                worker.start()
+                try:
+                    self.assertTrue(entered.wait(2))
+                    link.rebind("second")
+                finally:
+                    release.set()
+                    worker.join(4)
+            self.assertEqual(result, [{"error": "retired_window"}])
+            self.assertFalse(packages.root.exists())
