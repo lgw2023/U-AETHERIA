@@ -10,7 +10,7 @@
 
 ## Core、出站与原生对照
 
-每种模式都在同一会话先发两轮，确认重置，再发两轮。前三列计数取本机接收端和准入表。最后一行还包含会话隔离和阶段中断，撤回的已准入排队项保留用量。
+每种模式都在同一会话先发两轮，确认重置，再发两轮。HTTP 计数取本机接收端，准入计数取 Core 的准入表。最后一行还包含会话隔离和阶段中断，撤回的已准入排队项保留用量。
 
 | 模式 | 本机 HTTP | 模型准入 | 四轮代次 | 实际出站近期问答轮数 |
 | --- | ---: | ---: | --- | --- |
@@ -26,6 +26,15 @@
 - `core-final.log` 共 144 项，覆盖写锁竞争、用户水位与旧终态区分、双客户端同键竞争、同键异载荷、回执回滚、旧回合重放、播种后未派发、前缀读取中跨界及 migration 013→014 故障回滚。迁移比较 rowid、稳定 ID、历史、来源及旧回执，并执行外键检查。`transport.log` 为 6 项 Node 出站与冷对账测试。`ios05-final.log` 为 55 项 iOS 桥测试，含 macOS 重置后仍按稳定历史 ID 阅读旧消息。
 - 原生专项把两条旧问答、两条新问答的 Manifest、接收正文、记忆和人格依据配对。另覆盖中文组字、取消、旧页翻页、原文定位及返回、预览冲突、丢回执、后续重置、关窗、换绑和 Core/Renderer 重启。正常签名候选包也通过 LaunchServices 在隔离资料中打开，使用实际原生控件完成旧轮、留草稿重置和新轮。实际 A19 Core 兼容记录在 `~/.aetheria-a20/a19-core/summary.json`，旧版提示升级，提交和准入均为 0。
 
+## 专项回归与证据归属
+
+原生四轮逐项对账见 `native-accepted/rounds.json`，浏览与草稿见 `reading.json`，跨绑定和重启恢复见 `recovery.json`（同目录）。含另一客户端的一次显式输入，共 5 次 loopback HTTP、5 次合成准入，最终恢复至第 6 代。浏览及重置的提交、准入与 HTTP 增量均为 0。
+
+- 普通、A6、A7、A9、A12 的六模式出站与冷启动对账在修复无消息 ID 的 Unknown 后重跑。A3 原生短测及 A9 全组合成验收的总结标记干净提交 `e43847d24dd2594f7e535588e4012e4fe7229ed4`。它与首个干净门禁 head 之间的差异仅有两份 Markdown。
+- A12 原生接收方组合矩阵、前缀内纠正和遗忘在干净 `c6a52f50d713b4b5fac6c43cadbf9b5de861293e` 通过，分别见 `head-regressions/a12-matrix/`、`a12-prefix-correct/`、`a12-prefix-forget/`。
+- A4 赋图回执、A5 记忆、A6 预览、A8 传输、A15 会话管理、A13 流式生命周期、A18 旧页及发送回执、A19 搜索的第一轮退出码均为 0。早期运行包含工作树改动，单独保留。最终运行代码的逐项复测及退出码在 `head-regressions/` 与 `head-regressions/regression-exits`。这些记录与 A20 原生四轮对照分别归档。
+- 正常包和验收包的 Git 来源、CDHash 及逐文件摘要见 `package-normal.json`、`package-probe.json`。运行时与后续 head 的 107 项文件比对及剩余改动清单见 `source-match.json`。A19 可见时长、A16 短测均未计入 A20。
+
 ## 自审与可见常驻
 
 自审补上了构建上下文时的一致数据库快照、播种后与实际出站前的代次校验、提交终态时的写锁、无消息 ID 的中断结算、原绑定迟到回执和历史定位读跨代的防护。完整历史依据保留其既有权限判断；执行资格在出口单独核对。
@@ -36,7 +45,7 @@
 
 候选正常包 CDHash 为 `862c0deab8ad9cc73547c815bd0dbc5cd5b2554c`，验收包为 `bff455ddca0e67ae394ee99f6fa8325500b8e542`。两包各核对 107 个 Git 运行时文件和 114 个包文件。基础服装 43 条、工作服装 14 条，另核对 W01、E01、E07 的路由。A19 回退包及其原 CDHash `a67d577271b29b3dce871f188c1030f3dc648fd5` 保存在 `~/.aetheria-a20/restore-a19/U-AETHERIA.app`。
 
-最终干净 head 和本机门禁证据随 PR 记录。待连续可见验收通过，再按完整 SHA 合并，将正常包安装到日常路径并复验 A20、A17 及退出，随后关闭任务。[Issue #192](https://github.com/lgw2023/U-AETHERIA/issues/192)
+首个门禁 head `c6a52f50d713b4b5fac6c43cadbf9b5de861293e` 的 contracts、synthetic、art-preview、native-workshop 均退出 0，`clean_commit=true`，见 `final-gates/u-aetheria-checks-g_zgw0y4/summary.json`。最终干净 head 和完整门禁证据随 [PR #196](https://github.com/lgw2023/U-AETHERIA/pull/196) 记录。待连续可见验收通过，再按完整 SHA 合并，将正常包安装到日常路径并复验 A20、A17 及退出，随后关闭任务。[Issue #192](https://github.com/lgw2023/U-AETHERIA/issues/192)
 
 ## 本机复现
 
