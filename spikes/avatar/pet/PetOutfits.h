@@ -32,7 +32,7 @@ typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
 @property(readonly) NSDictionary *staticOwnership;
 @property BOOL watchStaticBinding;
 @property(readonly) BOOL ownsPresentation, defaultPresented;
-@property(readonly) NSString *activeOutfit, *neutralCode;
+@property(readonly) NSString *activeOutfit, *neutralCode, *appearanceLabel;
 - (NSDictionary *)automaticScope;
 - (void)prepareAutomatic;
 - (void)retireAutomatic;

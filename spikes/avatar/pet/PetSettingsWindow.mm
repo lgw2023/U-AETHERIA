@@ -102,7 +102,7 @@
     _motion = [self label:@""];
     [self section:@"当前状态"];
     _status = [self label:@""];
-    [self row:@[[self button:@"恢复自动表现" key:@"workshop_resume" check:NO]]];
+    [self row:@[[self button:@"刷新状态" key:@"refresh" check:NO], [self button:@"恢复自动表现" key:@"workshop_resume" check:NO]]];
     if (appearance) [_stack addArrangedSubview:[self button:@"外观管理…" key:@"appearance" check:NO]];
     if (perception) [_stack addArrangedSubview:[self button:@"本机感知设置…" key:@"perception_settings" check:NO]];
     _notice = [self label:@"偏好保存失败。当前调整仅在本次运行生效。"];
@@ -110,12 +110,12 @@
     _notice.hidden = YES;
     return self;
 }
-- (void)displayFlags:(NSDictionary *)flags width:(CGFloat)width screen:(NSString *)screen
+- (void)displayFlags:(NSDictionary *)flags size:(NSSize)size screen:(NSString *)screen
            canMove:(BOOL)move gaze:(BOOL)gaze expressions:(BOOL)expressions resume:(BOOL)resume
             motion:(NSString *)motion status:(NSString *)status saveFailed:(BOOL)failed {
     for (NSString *key in flags) _buttons[key].state = [flags[key] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
-    _width.doubleValue = width;
-    _layout.stringValue = [NSString stringWithFormat:@"实际尺寸　%g × %g pt\n显示器　%@",width,width/.75,screen];
+    _width.doubleValue = size.width;
+    _layout.stringValue = [NSString stringWithFormat:@"实际尺寸　%g × %g pt\n显示器　%@",size.width,size.height,screen];
     _buttons[@"move"].enabled = move;
     _buttons[@"gaze"].enabled = gaze;
     _buttons[@"expressions"].enabled = expressions;

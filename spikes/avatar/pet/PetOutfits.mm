@@ -508,6 +508,11 @@ static NSImage *fullPortrait(NSData *data) {
     fields[@"verify"] = @(verify);
     return post(@"motion_check", fields)[@"revision"];
 }
+- (NSString *)appearanceLabel {
+    if (_loadingOutfit) return [@"准备中 · " stringByAppendingString:outfitName(_loadingOutfit)];
+    if (_preview) return [@"预览 · " stringByAppendingString:outfitName(_preview)];
+    return _view.hidden ? nil : outfitName(self.activeOutfit);
+}
 - (NSString *)activeOutfit { return _active[@"ticket"][@"outfit_id"]; }
 - (NSString *)neutralCode { return expressionDescriptor(self.activeOutfit)[@"neutral"]; }
 - (NSDictionary *)expressionEntries { return _entriesByOutfit[self.activeOutfit ?: @"base"]; }
