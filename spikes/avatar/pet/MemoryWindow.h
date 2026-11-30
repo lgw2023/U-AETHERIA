@@ -6,7 +6,9 @@
 - (void)close;
 - (void)bind:(NSDictionary *)binding title:(NSString *)title;
 - (void)connectionLost:(NSString *)reason;
-- (void)addSource:(NSDictionary *)row;
+- (void)replaceSources:(NSArray *)rows;
+@property (readonly) NSUInteger sourceCount;
+@property (readonly) BOOL hasSelectedSource;
 - (void)clearSources;
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)probe:(NSDictionary *)command;
