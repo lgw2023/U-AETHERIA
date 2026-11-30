@@ -1234,7 +1234,14 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     self->_outfits.testStopIndex = command[@"stop_index"];
                     [self menuNeedsUpdate:self->_menu];
                     NSMenu *sub = [self->_menu itemWithTitle:@"栖光外观"].submenu;
-                    NSInteger index = [sub indexOfItemWithRepresentedObject:command[@"static_menu"]];
+                    NSString *requested = command[@"static_menu"];
+                    NSArray *parts = [requested componentsSeparatedByString:@"/"];
+                    NSString *outfit = self->_outfits.activeOutfit;
+                    if (outfit && [requested hasPrefix:@"outfit/expression/"] && parts.count == 3)
+                        requested = [NSString stringWithFormat:@"outfit/expression/%@/%@", outfit, parts.lastObject];
+                    else if (outfit && ([@[@"outfit/neutral", @"outfit/expression-install"] containsObject:requested]))
+                        requested = [requested stringByAppendingPathComponent:outfit];
+                    NSInteger index = [sub indexOfItemWithRepresentedObject:requested];
                     if (sub && index >= 0) [sub performActionForItemAtIndex:index];
                 } else if ([command[@"chat"] isEqual:@"open"]) {
                     [self menuNeedsUpdate:self->_menu];
