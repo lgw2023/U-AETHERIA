@@ -36,7 +36,10 @@ def run(opts):
     root = out / "app"
     ui = root / "ui" / hashlib.sha256(os.fsencode(core)).hexdigest()
     ui.mkdir(parents=True)
-    (ui / "window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=dict(width=186,x=.02,y=.02))))
+    # The pet reapplies its saved anchor when AppKit updates the display work area.
+    # Keep the A19 idle placement inside the four-window layout after that update.
+    placement = dict(width=186, x=.38, y=.32) if opts.search else dict(width=186, x=.02, y=.02)
+    (ui / "window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=placement)))
     src = Path(__file__).resolve().parents[1] / "tests/VisibleWindows.m"
     subprocess.run(["xcrun","clang","-fobjc-arc",src,"-framework","Foundation","-framework","CoreGraphics",
                     "-o",out/"visible-windows"],check=True)
