@@ -64,7 +64,7 @@ class StaticPackages:
             return self.checked(stream.read(), spec)
 
     @contextmanager
-    def install_lock(self, outfit, cancel=None):
+    def install_lock(self, outfit, cancel=None, *, checkpoint=None):
         directory = self.directory(package(outfit))
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         with (directory / ".install.lock").open("a") as lock:
@@ -72,6 +72,8 @@ class StaticPackages:
                 fcntl.flock(lock, fcntl.LOCK_EX)
             else:
                 while not cancel.is_set():
+                    if checkpoint:
+                        checkpoint()
                     try:
                         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
                         break

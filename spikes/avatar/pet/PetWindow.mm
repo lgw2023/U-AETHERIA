@@ -388,7 +388,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSOpenPanel *picker = NSOpenPanel.openPanel;
     _samplePicker = picker;
     NSString *name = [outfit isEqual:@"base"] ? @"基础装 C03 完整" : @"工作装完整或十四源";
-    picker.message = [NSString stringWithFormat:@"选择%@样本的 sample.json", name];
+    picker.allowedFileTypes = @[@"zip", @"json"];
+    picker.message = [NSString stringWithFormat:@"选择%@样本 ZIP 或顶层 sample.json", name];
     __weak PetController *weak = self;
     [picker beginSheetModalForWindow:_appearance.window completionHandler:^(NSModalResponse response) {
         PetController *s = weak;
