@@ -372,23 +372,23 @@ final class PreviewSmokeTests: XCTestCase {
     func testDialogueStreamRequiresSnapshotAndKeepsNextDraft() {
         launchDialogueFixture()
         enterDialogueDraft("first explicit streaming submission")
-        tapButton("action.sendMock")
+        tapDialogueControl("action.sendMock")
         assertDialoguePhase("accepted")
         let requestID = app.staticTexts["dialogue.requestID"].label
         let turnID = app.staticTexts["dialogue.turnID"].label
         XCTAssertFalse(app.descendants(matching: .any)
             .matching(identifier: "chat.message.mock-companion-1").firstMatch.exists)
 
-        tapButton("action.advanceDialogueFixture")
+        tapDialogueControl("action.advanceDialogueFixture")
         assertDialoguePhase("streaming")
         let partial = app.staticTexts["dialogue.partial"]
         XCTAssertTrue(partial.label.contains("Mock 已收到第 1 条预览消息。"))
         enterDialogueDraft("next draft remains editable")
         XCTAssertFalse(app.buttons["action.sendMock"].isEnabled)
-        for _ in 0..<3 { tapButton("action.advanceDialogueFixture") }
+        for _ in 0..<3 { tapDialogueControl("action.advanceDialogueFixture") }
         assertDialoguePhase("streaming")
         let completeProvisionalText = partial.label
-        tapButton("action.advanceDialogueFixture")
+        tapDialogueControl("action.advanceDialogueFixture")
         assertDialoguePhase("reconciling")
         XCTAssertFalse(app.descendants(matching: .any)
             .matching(identifier: "chat.message.mock-companion-1").firstMatch.exists)
@@ -397,7 +397,7 @@ final class PreviewSmokeTests: XCTestCase {
         XCTAssertEqual(partial.label, completeProvisionalText)
         capture("dialogue-completion-hint-awaits-snapshot")
 
-        tapButton("action.reconcileDialogue")
+        tapDialogueControl("action.reconcileDialogue")
         assertDialoguePhase("completed")
         XCTAssertFalse(partial.exists)
         assertDialogueReply(sequence: 1)
@@ -416,13 +416,14 @@ final class PreviewSmokeTests: XCTestCase {
     func testDialogueCancellationRetiresStreamBeforeFinalState() {
         launchDialogueFixture()
         enterDialogueDraft("cancel this synthetic generation")
-        tapButton("action.sendMock")
-        tapButton("action.advanceDialogueFixture")
+        tapDialogueControl("action.sendMock")
+        assertDialoguePhase("accepted")
+        tapDialogueControl("action.advanceDialogueFixture")
         assertDialoguePhase("streaming")
         let partial = app.staticTexts["dialogue.partial"].label
         enterDialogueDraft("new draft after stopping")
 
-        tapButton("action.stopDialogue")
+        tapDialogueControl("action.stopDialogue")
         assertDialoguePhase("cancelRequested")
         XCTAssertTrue(app.staticTexts["dialogue.cancellation"].label.contains("尚未确认回合停止"))
         XCTAssertFalse(app.buttons["action.stopDialogue"].isEnabled)
@@ -433,7 +434,7 @@ final class PreviewSmokeTests: XCTestCase {
             .matching(identifier: "chat.message.mock-companion-1").firstMatch.exists)
         capture("dialogue-cancel-accepted-not-yet-terminal")
 
-        tapButton("action.reconcileDialogue")
+        tapDialogueControl("action.reconcileDialogue")
         assertDialoguePhase("interrupted")
         XCTAssertTrue(app.staticTexts["dialogue.cancellation"].label.contains("停止操作已完成"))
         XCTAssertFalse(app.staticTexts["dialogue.partial"].exists)
@@ -453,8 +454,9 @@ final class PreviewSmokeTests: XCTestCase {
     func testDialogueReconnectAndBackgroundQueryOriginalTurnWithoutResending() {
         launchDialogueFixture()
         enterDialogueDraft("accepted before disconnect")
-        tapButton("action.sendMock")
-        tapButton("action.advanceDialogueFixture")
+        tapDialogueControl("action.sendMock")
+        assertDialoguePhase("accepted")
+        tapDialogueControl("action.advanceDialogueFixture")
         assertDialoguePhase("streaming")
         let requestID = app.staticTexts["dialogue.requestID"].label
         let turnID = app.staticTexts["dialogue.turnID"].label
@@ -485,8 +487,9 @@ final class PreviewSmokeTests: XCTestCase {
 
         // Only this explicit second send may increase the count. The next scene
         // round trip must recover its authority snapshot without another submit.
-        tapButton("action.sendMock")
-        tapButton("action.advanceDialogueFixture")
+        tapDialogueControl("action.sendMock")
+        assertDialoguePhase("accepted")
+        tapDialogueControl("action.advanceDialogueFixture")
         assertDialoguePhase("streaming")
         let secondRequest = app.staticTexts["dialogue.requestID"].label
         let secondTurn = app.staticTexts["dialogue.turnID"].label
@@ -516,8 +519,9 @@ final class PreviewSmokeTests: XCTestCase {
     func testDialogueClearRevokeAndResetRejectRetiredCallbacks() {
         launchDialogueFixture()
         enterDialogueDraft("clear while streaming")
-        tapButton("action.sendMock")
-        tapButton("action.advanceDialogueFixture")
+        tapDialogueControl("action.sendMock")
+        assertDialoguePhase("accepted")
+        tapDialogueControl("action.advanceDialogueFixture")
         assertDialoguePhase("streaming")
         selectTab("设置")
         tapButton("action.clearCache")
@@ -529,11 +533,14 @@ final class PreviewSmokeTests: XCTestCase {
         assertDialoguePhase("idle")
         XCTAssertEqual(messageRows.count, 0)
         XCTAssertFalse(app.staticTexts["dialogue.partial"].exists)
+        reveal(app.descendants(matching: .any).matching(identifier: "chat.empty").firstMatch)
+        capture("dialogue-cleared-late-callback-does-not-restore")
 
-        tapButton("action.loadSampleCache")
+        tapDialogueControl("action.loadSampleCache")
         enterDialogueDraft("revoke while streaming")
-        tapButton("action.sendMock")
-        tapButton("action.advanceDialogueFixture")
+        tapDialogueControl("action.sendMock")
+        assertDialoguePhase("accepted")
+        tapDialogueControl("action.advanceDialogueFixture")
         assertDialoguePhase("streaming")
         selectTab("设置")
         tapButton("action.revoke")
@@ -552,7 +559,7 @@ final class PreviewSmokeTests: XCTestCase {
         tapButton("action.connectMock")
         selectTab("对话")
         enterDialogueDraft("new session after reset")
-        tapButton("action.sendMock")
+        tapDialogueControl("action.sendMock")
         assertDialoguePhase("accepted")
         let newRequest = app.staticTexts["dialogue.requestID"].label
         injectLateDialogueAndWait()
@@ -590,6 +597,7 @@ final class PreviewSmokeTests: XCTestCase {
         draftField.tap()
         draftField.typeText(text)
         tapButton("keyboard.dismiss")
+        XCTAssertTrue(waitForKeyboardHidden())
         XCTAssertEqual(draftField.value as? String, text)
     }
 
@@ -601,7 +609,7 @@ final class PreviewSmokeTests: XCTestCase {
             XCTFail("Missing numeric late-delivery probe count", file: file, line: line)
             return
         }
-        tapButton("action.injectLateDialogueFixture", file: file, line: line)
+        tapDialogueControl("action.injectLateDialogueFixture", file: file, line: line)
         // An unchanged result is meaningful only after the actual injection
         // control ran. The count persists across cache clear, revoke and reset.
         let delivered = XCTNSPredicateExpectation(
@@ -619,7 +627,7 @@ final class PreviewSmokeTests: XCTestCase {
             predicate: NSPredicate(format: "label == %@", phase), object: label
         )
         XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed,
-                       "Dialogue did not reach \(phase)", file: file, line: line)
+                       "Dialogue did not reach \(phase), observed \(label.label)", file: file, line: line)
     }
 
     @MainActor
@@ -737,9 +745,18 @@ final class PreviewSmokeTests: XCTestCase {
 
     @MainActor
     private func selectTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-        let tab = app.tabBars.buttons[label]
+        let tabBar = app.tabBars.firstMatch
+        let tab = tabBar.buttons[label]
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(label)", file: file, line: line)
-        tab.tap()
+        // Use the center of the actual tab item. After Home, XCTest can resolve
+        // an activation point outside the floating tab bar as it reappears.
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            let frame = tab.frame
+            return !frame.isEmpty && tabBar.frame.contains(frame) && tab.isHittable
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed,
+                       "The \(label) tab did not become hittable", file: file, line: line)
+        tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 5),
                       "The \(label) screen did not open", file: file, line: line)
         if label == "设置" { scrollToTop() }
@@ -751,6 +768,16 @@ final class PreviewSmokeTests: XCTestCase {
         if !button.isHittable { reveal(button, file: file, line: line) }
         XCTAssertTrue(button.waitForExistence(timeout: 5), "Missing button \(identifier)", file: file, line: line)
         XCTAssertTrue(button.isHittable, "Button is not reachable: \(identifier)", file: file, line: line)
+        button.tap()
+    }
+
+    @MainActor
+    private func tapDialogueControl(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons.matching(identifier: identifier).firstMatch
+        // An AX hit point can still fall near the floating tab bar when the
+        // composer or panel moves. Scroll the whole control into the viewport.
+        reveal(button, file: file, line: line)
+        XCTAssertTrue(button.isEnabled, "Dialogue control is disabled: \(identifier)", file: file, line: line)
         button.tap()
     }
 
@@ -791,7 +818,8 @@ final class PreviewSmokeTests: XCTestCase {
     private func reveal(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         for _ in 0..<16 {
             let visible = visibleContentFrame
-            if element.exists && element.isHittable && visible.contains(element.frame) { return }
+            // XCTest can fail while resolving a hit point for an offscreen element.
+            if element.exists && visible.contains(element.frame) && element.isHittable { return }
             guard let scroll = contentScrollView else { break }
             guard visible.height > 0, visible.width > 0,
                   scroll.frame.height > 0, scroll.frame.width > 0 else { break }
