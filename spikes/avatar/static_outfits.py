@@ -40,6 +40,7 @@ class StaticPackages:
             return self.checked(stream.read(), spec)
 
     def install(self, outfit, sample):
+        base.require(outfit in ("base", "work"), "unsupported static outfit")
         spec = package(outfit)
         manifest = (base if outfit == "base" else work).verify_sample(sample)
         base.require(manifest["input_kind"] == "original", "select the verified original sample")

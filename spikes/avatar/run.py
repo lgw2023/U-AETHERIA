@@ -268,7 +268,7 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if outfits and key in ("expression_check", "expression_install", "motion_check", "motion_install", "outfit_restore", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
+                if outfits and key in ("expression_check", "expression_install", "motion_check", "motion_install", "outfit_restore", "outfit_observe", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
                     result = outfits.call(key, item)
                 elif key == "retire_window" and pet:
                     result = catalog.retire_window(epoch, item["generation"])
@@ -297,7 +297,8 @@ def bridge(args, catalog):
                 elif key == "pet_control" and pet:
                     result = pet.poll()
                     if outfits and item.get("appearance_scope"):
-                        result["appearance"] = outfits.call("outfit_inspect_window", item["appearance_scope"])
+                        method = "outfit_inspect_window" if item.get("check_packages") else "outfit_watch"
+                        result["appearance"] = outfits.call(method, item["appearance_scope"])
                         if "identity" in item:
                             target = {"character_id": item["appearance_scope"]["character_id"]}
                             if item["identity"].get("conversation_id"):

@@ -164,6 +164,7 @@ static NSHashTable *panels, *images, *tasks;
         [self button:@"恢复自动表现" command:@"workshop_resume"], [self button:@"刷新状态" command:@"refresh"],
         [self button:@"重试恢复" command:@"outfit/restore"], [self button:@"显示桌宠" command:@"restore"]]]];
     [_stack addArrangedSubview:[self button:@"绑定角色与会话…" command:@"chat"]];
+    [_stack addArrangedSubview:[self button:@"返回默认形象（DeepSeek）" command:@"outfit/apply/default"]];
     [_stack addArrangedSubview:heading(@"衣装")];
     NSStackView *cards = [NSStackView new];
     cards.distribution = NSStackViewDistributionFillEqually;
@@ -290,7 +291,7 @@ static NSHashTable *panels, *images, *tasks;
                          binding[@"character_id"] ?: @"", binding[@"conversation_id"] ?: @""];
     [_identity setAccessibilityHelp:_identity.toolTip];
     NSString *active = _state[@"active"];
-    NSString *name = [active isEqual:@"base"] ? @"基础装 E02" : ([active isEqual:@"work"] ? @"工作装 W01" : @"默认形象");
+    NSString *name = [active isEqual:@"base"] ? @"基础装 E02" : ([active isEqual:@"work"] ? @"工作装 W01" : @"默认形象（DeepSeek）");
     _current.stringValue = [NSString stringWithFormat:@"当前使用　%@\n当前画面　%@",name,_state[@"picture"]];
     _mode.stringValue = _state[@"mode"];
     BOOL base = [_selection isEqual:@"base"];
