@@ -276,6 +276,12 @@ def bridge(args, catalog):
                 item = json.loads(self.rfile.read(length))
                 if outfits and key == "resource_details" and item.get("mode") in ("open", "refresh", "check"):
                     result = outfits.diagnostics.report(item["card"], item["mode"])
+                    task = outfits.importer.snapshot()
+                    if task.get("outfit") == item["card"]:
+                        result = {**result, "import_input": {k: task[k] for k in (
+                            "input_type", "input_name", "zip_bytes", "zip_sha256", "entry", "manifest_sha256",
+                            "motion_manifest_sha256", "schema", "sample_commit", "source_indexes",
+                            "expression_index_sha256", "stage", "components", "existing_expressions") if k in task}}
                 elif outfits and key == "resource_import":
                     result = outfits.importer.start(item)
                 elif outfits and key == "resource_cancel":

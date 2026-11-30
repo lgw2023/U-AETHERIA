@@ -6,6 +6,7 @@ from threading import Event, Lock, Thread
 from uuid import UUID
 
 from pet import qiguang_sample as base, qiguang_joined_work_sample as work, qiguang_full_work_sample as complete
+from sample_archive import GUIDANCE, sample_input
 from static_outfits import needs_repair, replace_file
 
 
@@ -59,8 +60,8 @@ class OutfitImport:
     def start(self, body):
         owner, import_id = (str(UUID(body[k])) for k in ("owner", "import_id"))
         outfit, path = body["outfit"], Path(body["sample"])
-        base.require(outfit in self.motions and path.is_absolute() and path.name == "sample.json",
-                     "请选择对应衣装的 sample.json")
+        is_zip = path.suffix.lower() == ".zip"
+        base.require(outfit in self.motions and path.is_absolute() and (is_zip or path.name == "sample.json"), GUIDANCE)
         with self.lock:
             if self.closed:
                 raise ValueError("启动器已关闭")
@@ -71,7 +72,8 @@ class OutfitImport:
             except OSError:
                 identity = None
             self.sequence += 1
-            self.state = dict(owner=owner, import_id=import_id, outfit=outfit, stage="verify",
+            self.state = dict(owner=owner, import_id=import_id, outfit=outfit, stage="archive" if is_zip else "verify",
+                              input_type="zip" if is_zip else "manifest", input_name=path.name,
                               running=True, sequence=self.sequence, components={})
             self.stop = Event()
             self.worker = Thread(target=self.run, args=(outfit, path, identity), daemon=True)
@@ -91,7 +93,7 @@ class OutfitImport:
             self.stop.set()
             worker = self.worker
         if worker:
-            worker.join(timeout=20)
+            worker.join()
 
     def checkpoint(self):
         if self.stop.is_set():
@@ -106,49 +108,16 @@ class OutfitImport:
         checks["motion"] = motion.read
         components = {}
         stage, error = "complete", ""
+
+        def checkpoint():
+            self.checkpoint()
+            base.require(identity is not None and identity == stamp(path), "所选输入文件已改变或无法读取")
+
         try:
-            self.checkpoint()
-            base.require(identity is not None, "无法读取所选 sample.json")
-            full = outfit == "work" and json.loads(base._regular_bytes(path, limit=2 << 20)).get("schema") == complete.SCHEMA
-            if full:
-                checks["expressions"] = lambda: pack.image(pack.neutral)
-            before = inventory(path, full)
-            source = path
-            if full:
-                expression_manifest, manifest = complete.verify_sample(path, checkpoint=self.checkpoint)
-                source = path.parent / expression_manifest["motion"]
-            else:
-                manifest = (base if outfit == "base" else work).verify_sample(path, checkpoint=self.checkpoint)
-                expression_manifest = manifest
-            self.checkpoint()
-            self.update(stage="prepare", sample_commit=manifest["source_commit"],
-                        manifest_sha256=sha256(base._regular_bytes(path, limit=2 << 20)).hexdigest())
-            static = self.static.prepare(outfit, source, manifest)
-            publish = {"static": lambda: self.static.publish(outfit, static)}
-            if "expressions" in checks:
-                self.checkpoint()
-                expressions, _ = pack.prepare(path, expression_manifest, static[0])
-                publish["expressions"] = lambda: replace_file(pack.path, expressions)
-            self.checkpoint()
-            data, _ = motion.prepare(source, manifest, static[0])
-            publish["motion"] = lambda: replace_file(motion.path, data)
-            self.checkpoint()
-            base.require(identity == stamp(path) and before == inventory(path, full), "准备期间样本已改变")
-            self.update(stage="wait")
-            with self.static.install_lock(outfit, self.stop):
-                base.require(identity == stamp(path) and before == inventory(path, full), "等待安装期间样本已改变")
-                for key, read in checks.items():
-                    self.checkpoint()
-                    self.update(stage="check", target=key)
-                    if needs_repair(read):
-                        self.checkpoint()
-                        self.update(stage="publish", target=key)
-                        publish[key]()
-                        read()
-                        components[key] = "installed"
-                    else:
-                        components[key] = "reused"
-                    self.update(components=dict(components))
+            checkpoint()
+            with sample_input(path, outfit, self.update, checkpoint) as sample:
+                self.update(stage="verify")
+                self.install(outfit, sample, stamp(sample), checks, components, checkpoint)
         except Exception as exc:
             # Worker exceptions must always release admission and produce a visible receipt.
             stage = "cancelled" if isinstance(exc, InterruptedError) else "failed"
@@ -158,3 +127,59 @@ class OutfitImport:
                     components[key] = "pending" if needs_repair(read) else "ready"
         finally:
             self.update(stage=stage, error=error, running=False, components=dict(components))
+
+    def install(self, outfit, path, manifest_identity, checks, components, checkpoint):
+        motion, pack = self.motions[outfit], self.expressions[outfit]
+        full = outfit == "work" and json.loads(base._regular_bytes(path, limit=2 << 20)).get("schema") == complete.SCHEMA
+        if full:
+            checks["expressions"] = lambda: pack.image(pack.neutral)
+        before = inventory(path, full)
+        source = path
+        if full:
+            expression_manifest, manifest = complete.verify_sample(path, checkpoint=checkpoint)
+            source = path.parent / expression_manifest["motion"]
+        else:
+            manifest = (base if outfit == "base" else work).verify_sample(path, checkpoint=checkpoint)
+            expression_manifest = manifest
+        checkpoint()
+        provenance = manifest["provenance"]
+        receipt = dict(schema=expression_manifest["schema"], sample_commit=manifest["source_commit"],
+                       manifest_sha256=sha256(base._regular_bytes(path, limit=2 << 20)).hexdigest(),
+                       source_indexes=provenance.get("source_indexes") or provenance.get("review_index"))
+        if full:
+            receipt.update(motion_manifest_sha256=sha256(base._regular_bytes(source, limit=2 << 20)).hexdigest(),
+                           expression_index_sha256=expression_manifest["expression_index_sha256"])
+        self.update(stage="prepare", **receipt)
+        static = self.static.prepare(outfit, source, manifest)
+        publish = {"static": lambda: self.static.publish(outfit, static)}
+        if "expressions" in checks:
+            checkpoint()
+            expressions, _ = pack.prepare(path, expression_manifest, static[0])
+            publish["expressions"] = lambda: replace_file(pack.path, expressions)
+        checkpoint()
+        data, _ = motion.prepare(source, manifest, static[0])
+        publish["motion"] = lambda: replace_file(motion.path, data)
+        checkpoint()
+        base.require(manifest_identity == stamp(path) and before == inventory(path, full), "准备期间样本已改变")
+        self.update(stage="wait")
+        with self.static.install_lock(outfit, self.stop, checkpoint=checkpoint):
+            checkpoint()
+            base.require(manifest_identity == stamp(path) and before == inventory(path, full), "等待安装期间样本已改变")
+            for key, read in checks.items():
+                checkpoint()
+                self.update(stage="check", target=key)
+                if needs_repair(read):
+                    checkpoint()
+                    self.update(stage="publish", target=key)
+                    try:
+                        publish[key]()
+                        read()
+                    except Exception:
+                        components[key] = "failed"
+                        raise
+                    components[key] = "installed"
+                else:
+                    components[key] = "reused"
+                self.update(components=dict(components))
+            if outfit == "work" and not full:
+                self.update(existing_expressions="pending" if needs_repair(lambda: pack.image(pack.neutral)) else "ready")
