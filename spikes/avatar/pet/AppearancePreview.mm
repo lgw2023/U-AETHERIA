@@ -172,7 +172,10 @@ static NSHashTable *liveImages, *livePlayers, *liveCaches;
 - (void)perform:(NSString *)action {
     if (![self isVisible] || [self reasonFor:action]) return;
     BOOL wasMotion = self.motionActive;
+    // A replacement can fail to load. Hold the last assigned frame until it succeeds.
+    NSImage *previous = _workshopImages && wasMotion ? _view.image : nil;
     [self retire];
+    if (previous) _view.image = previous;
     if (!_workshopImages && (wasMotion || [action isEqual:@"play"])) [self showNeutral];
     if ([action isEqual:@"stop"]) action = self.neutralCode;
     if ([action isEqual:self.neutralCode] && _neutral) {
