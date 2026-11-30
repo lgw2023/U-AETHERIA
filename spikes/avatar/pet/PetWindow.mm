@@ -173,7 +173,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (image) {
         NSImageView *view = makePortraitView(image, stage.bounds, appearance);
         _portrait = view;
-        if ([config[@"workshop"] count] || [config[@"workshop_link"] boolValue])
+        if ([config[@"workshop"] count] || [config[@"static_outfits"] boolValue] || [config[@"workshop_link"] boolValue])
             _workshop = [[WorkshopPlayer alloc] initWithView:view options:config[@"workshop"]];
         [stage addSubview:view];
     } else {
