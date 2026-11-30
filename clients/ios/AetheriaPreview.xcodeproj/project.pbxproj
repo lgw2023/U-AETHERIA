@@ -20,6 +20,7 @@
 		A1000000000000000000000C /* DialoguePreviewDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* DialoguePreviewDriver.swift */; };
 		A1000000000000000000000D /* CoreSessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000E /* CoreSessionStore.swift */; };
 		A1000000000000000000000E /* CoreSessionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000F /* CoreSessionView.swift */; };
+		A1000000000000000000000F /* CoreSearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000010 /* CoreSearchView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -48,6 +49,7 @@
 		A2000000000000000000000D /* DialoguePreviewDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialoguePreviewDriver.swift; sourceTree = "<group>"; };
 		A2000000000000000000000E /* CoreSessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreSessionStore.swift; sourceTree = "<group>"; };
 		A2000000000000000000000F /* CoreSessionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreSessionView.swift; sourceTree = "<group>"; };
+		A20000000000000000000010 /* CoreSearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreSearchView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -90,6 +92,7 @@
 				A2000000000000000000000D,
 				A2000000000000000000000E,
 				A2000000000000000000000F,
+				A20000000000000000000010,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -196,6 +199,7 @@
 				A1000000000000000000000C,
 				A1000000000000000000000D,
 				A1000000000000000000000E,
+				A1000000000000000000000F,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

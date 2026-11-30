@@ -135,7 +135,7 @@ public struct CoreHistoryPage: Equatable, Sendable, Encodable {
         try values.encode(newer, forKey: .newer)
     }
 
-    fileprivate init(object: [String: Any]) throws {
+    init(object: [String: Any]) throws {
         try CoreHistoryWire.keys(object, ["owner_id", "character_id", "conversation_id", "version",
                                           "lifecycle", "permission", "as_of", "items", "older", "newer"])
         guard try CoreHistoryWire.asciiEncodedSize(object) <= CoreHistoryWire.maximumPageBytes

@@ -178,7 +178,8 @@ enum CorePreviewWire {
         "persistence_failed", "unavailable", "stopping", "core_rejected", "core_unavailable",
         "core_identity_mismatch", "bridge_unavailable", "bridge_busy", "stale_core",
         "scope_mismatch", "unauthorized", "invalid_origin", "request_too_large",
-        "response_too_large", "unsupported_content_type", "method_not_allowed"
+        "response_too_large", "unsupported_content_type", "method_not_allowed", "unsupported_history_search",
+        "invalid_core_search", "invalid_core_location"
     ]
     enum Kind { case session, operation, cancellation }
 
