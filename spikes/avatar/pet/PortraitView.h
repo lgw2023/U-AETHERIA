@@ -1,5 +1,13 @@
 #import <AppKit/AppKit.h>
 
+@interface PortraitView : NSImageView
+@property(copy) void (^didDraw)(void);
+#ifdef PET_INSTRUMENTATION
+@property BOOL preventDraw;
+@property BOOL delayNextReceipt;
+#endif
+@end
+
 // Shared by the desktop pet and the native review tools. Keep the NSImageView
 // defaults (including centered alignment) identical to the desktop portrait.
 NSImageView *makePortraitView(NSImage *image, NSRect frame, NSString *label);

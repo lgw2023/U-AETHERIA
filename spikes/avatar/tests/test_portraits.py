@@ -12,6 +12,9 @@ class Portraits(unittest.TestCase):
         self.assertEqual(DEFAULT, "DeepSeek")
         self.assertEqual(set(PORTRAITS), {"GPT", "Gemini", "Claude", "DeepSeek",
                                          "Kimi", "Qwen", "GLM", "Grok"})
+        from aetheria_m0.outfits import package
+        binding = package("default")
+        self.assertEqual(PORTRAITS[DEFAULT], (binding["entry_route"], binding["digest"]))
         self.assertIn("/DeepSeek/待机/", PORTRAITS[DEFAULT][0])
 
     def test_only_verified_bytes_are_served(self):

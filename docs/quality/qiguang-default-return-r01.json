@@ -1,0 +1,18 @@
+{
+  "issue": 165,
+  "baseline": "6b6b1094e20fc4a338c205f727130707da768425",
+  "scope": "macOS DeepSeek PetWindow / desktop-pet",
+  "selection": "default",
+  "receipt": "pet_outfits.active",
+  "source_sha256": "937c94356f26de07cab3dada9dd542809c402775032f5c420d7cd8e9b4367128",
+  "normal_sequence": ["default", "base", "work", "default", "base", "work", "default"],
+  "window_rgba_sha256_at_186x248_1x": {
+    "default": "5e68c9e9bb44d6640aeb45cb985c2844c9c20cac76c42aa3728c6085190559f9",
+    "base": "b50930458efbcd66f2f7caaebee4f3e2539f944ad174b1d07014dee4902888d6",
+    "work": "57f7f2fe93de4a7ee9d18ab4d9af1f8d59bd780230278e7b64c9155e838ef214"
+  },
+  "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/qiguang-default-return-r01/",
+  "new_art": 0,
+  "external_provider_requests": 0,
+  "new_full_residency_runs": 0
+}

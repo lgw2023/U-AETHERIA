@@ -3,7 +3,9 @@
 typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
 
 @interface PetOutfits : NSObject
-- (instancetype)initWithStage:(NSView *)stage background:(NSArray<NSView *> *)background;
+- (instancetype)initWithStage:(NSView *)stage background:(NSArray<NSView *> *)background
+                 idle:(NSImage *)idle bytes:(NSData *)bytes;
+@property(copy) void (^selectDefault)(NSString *selectionID);
 - (void)bindCharacter:(NSString *)character;
 - (void)restore;
 - (void)visibilityChanged:(BOOL)visible;
@@ -45,4 +47,5 @@ typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
 #endif
 @property(readonly) BOOL displaying;
 @property(readonly) BOOL awaitingCore;
+@property(readonly) BOOL returningDefault;
 @end

@@ -1,41 +1,13 @@
 #import "PetOutfits.h"
 #import "WorkshopPlayer.h"
+#import "PortraitView.h"
 #import <ImageIO/ImageIO.h>
 #import "../apple/Spike.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <QuartzCore/QuartzCore.h>
 
-// Only the mounted PetWindow view produces this callback. Snapshot/export views never own a ticket.
-@interface OutfitPortrait : NSImageView
-@property(copy) void (^didDraw)(void);
-#ifdef PET_INSTRUMENTATION
-@property BOOL preventDraw;
-@property BOOL delayNextReceipt;
-#endif
-@end
-@implementation OutfitPortrait
-- (void)drawRect:(NSRect)dirty {
-#ifdef PET_INSTRUMENTATION
-    if (self.preventDraw) return;
-#endif
-    [super drawRect:dirty];
-    if (self.didDraw && self.window.visible && !self.hidden &&
-        (self.window.occlusionState & NSWindowOcclusionStateVisible) && !NSIsEmptyRect(dirty)) {
-        void (^drawn)(void) = self.didDraw;
-        self.didDraw = nil;
-#ifdef PET_INSTRUMENTATION
-        if (self.delayNextReceipt) {
-            self.delayNextReceipt = NO;
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC), dispatch_get_main_queue(), drawn);
-            return;
-        }
-#endif
-        dispatch_async(dispatch_get_main_queue(), drawn);
-    }
-}
-@end
-
 static NSString *outfitName(NSString *outfit) {
+    if ([outfit isEqual:@"default"]) return @"默认形象（DeepSeek）";
     return [outfit isEqual:@"base"] ? @"基础装 E02" : @"工作装 W01";
 }
 static NSString *digestOf(NSData *bytes) {
@@ -73,7 +45,10 @@ static NSImage *fullPortrait(NSData *data) {
 @end
 
 @implementation PetOutfits {
-    OutfitPortrait *_view;
+    PortraitView *_view;
+    PortraitView *_portrait;
+    NSImage *_idle;
+    NSString *_idleDigest;
     NSArray<NSView *> *_background;
     NSString *_character, *_preview, *_status;
     NSDictionary *_active, *_ticket, *_request, *_resources;
@@ -109,9 +84,15 @@ static NSImage *fullPortrait(NSData *data) {
     NSTimer *_deadline;
     NSOperationQueue *_loader;
 }
-- (instancetype)initWithStage:(NSView *)stage background:(NSArray<NSView *> *)background {
+- (instancetype)initWithStage:(NSView *)stage background:(NSArray<NSView *> *)background
+                 idle:(NSImage *)idle bytes:(NSData *)bytes {
     if ((self = [super init])) {
         _background = background;
+        if ([background.lastObject isKindOfClass:PortraitView.class]) {
+            _portrait = (PortraitView *)background.lastObject;
+            _idle = idle;
+            _idleDigest = bytes ? digestOf(bytes) : nil;
+        }
 #ifdef PET_INSTRUMENTATION
         _expressionImages = [NSHashTable weakObjectsHashTable];
 #endif
@@ -123,7 +104,7 @@ static NSImage *fullPortrait(NSData *data) {
         _installed = [NSMutableSet new];
         for (NSString *key in _motions)
             if ([_motions[key][@"installed"] boolValue]) [_installed addObject:key];
-        _view = [[OutfitPortrait alloc] initWithFrame:stage.bounds];
+        _view = [[PortraitView alloc] initWithFrame:stage.bounds];
         _view.imageScaling = NSImageScaleProportionallyUpOrDown;
         _view.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
         _view.hidden = YES;
@@ -158,10 +139,12 @@ static NSImage *fullPortrait(NSData *data) {
             else [_installed removeObject:key];
         }
     }
-    if (!result[@"active"]) return;
+    if (!result[@"owned"]) return;
     _reconciling = NO;
-    NSDictionary *active = result[@"active"] == NSNull.null ? nil : result[@"active"];
     BOOL owned = [result[@"owned"] boolValue];
+    BOOL ownershipChanged = owned != !_leaseInvalid;
+    if (!result[@"active"] && !ownershipChanged) return;
+    NSDictionary *active = !result[@"active"] ? _active : (result[@"active"] == NSNull.null ? nil : result[@"active"]);
     BOOL different = _active != active && ![_active isEqual:active];
     if (_confirming && owned && [active[@"ticket"] isEqual:_ticket]) return;
     if (different && owned && _request) {
@@ -171,20 +154,23 @@ static NSImage *fullPortrait(NSData *data) {
         _saved = nil;
         return;
     }
-    if (different || (!owned && !_leaseInvalid)) {
+    if (different || ownershipChanged) {
         [self cancel];
         _leaseInvalid = !owned;
         _active = active;
         if (different) {
             _saved = nil;
-            [self show:nil];
-            if (active) {
-                if (_view.window.visible && (_view.window.occlusionState & NSWindowOcclusionStateVisible))
+            if ([active[@"ticket"][@"outfit_id"] isEqual:@"default"]) [self restoreDefault];
+            else {
+                [self show:nil];
+                if (!active) { _restoreWhenVisible = NO; }
+                else if (_view.window.visible && (_view.window.occlusionState & NSWindowOcclusionStateVisible))
                     [self load:active[@"ticket"][@"outfit_id"] mode:@"restore"];
                 else _restoreWhenVisible = YES;
             }
         }
-        _status = owned ? nil : @"另一桌宠正在控制外观";
+        if (!owned) _status = @"当前窗口的外观租期已失效，可重试恢复";
+        else if (![self defaultActive]) _status = nil;
     }
 }
 - (NSDictionary *)appearanceState {
@@ -201,7 +187,7 @@ static NSImage *fullPortrait(NSData *data) {
     if (_candidateID) picture = [@"正在准备 · " stringByAppendingString:_expressionEntries[_candidateID][@"name"]];
     if (_staticLoading || _confirming)
         picture = [NSString stringWithFormat:@"%@ · %@", _confirming ? @"等待应用确认" :
-                   (_view.didDraw ? @"等待首帧" : @"正在加载"), outfitName(_loadingOutfit)];
+                   ((_portrait.didDraw || _view.didDraw) ? @"等待首帧" : @"正在加载"), outfitName(_loadingOutfit)];
     NSMutableDictionary *reasons = [NSMutableDictionary new];
     for (NSString *key in _motions) {
         NSString *staticState = _resources[key];
@@ -230,6 +216,10 @@ static NSImage *fullPortrait(NSData *data) {
                      ([_resources[@"expressions"] isEqual:@"damaged"] ? @"需要修复表情包" : @"需要安装表情包"));
         }
     }
+    reasons[@"outfit/apply/default"] = _awaitingCore ? @"等待连接 Core" :
+        (_leaseInvalid ? @"请先重试恢复" : (!visible ? @"请先显示桌宠" :
+        ([_loadingOutfit isEqual:@"default"] ? @"正在返回默认形象" :
+        ((!active || [active isEqual:@"default"]) && !_preview && !_ticket ? @"当前已是默认形象（DeepSeek）" : @""))));
     reasons[@"outfit/repair/base"] = reasons[@"outfit/repair/work"] = _leaseInvalid ? @"请先重试恢复" : @"";
     reasons[@"outfit/cancel"] = _ticket || _preview ? @"" : @"当前没有预览或待确认的应用";
     return @{@"active":active ?: @"", @"picture":picture, @"feedback":_status ?: @"",
@@ -240,7 +230,8 @@ static NSImage *fullPortrait(NSData *data) {
              @"owned":@(!_leaseInvalid), @"static_ready":@(_saved != nil)};
 }
 - (void)restoreMissingImage {
-    if (_active && !_saved && !_preview && !_ticket && !_staticLoading) {
+    if ([self defaultActive] && !_preview && !_ticket) [self restoreDefault];
+    else if (_active && !_saved && !_preview && !_ticket && !_staticLoading) {
         if (_view.window.visible && (_view.window.occlusionState & NSWindowOcclusionStateVisible))
             [self load:_active[@"ticket"][@"outfit_id"] mode:@"restore"];
         else _restoreWhenVisible = YES;
@@ -278,7 +269,7 @@ static NSImage *fullPortrait(NSData *data) {
                          @"installed_outfits":_installed.allObjects},
              @"active":_active ?: @{}, @"preview":_preview ?: @"", @"candidate":@(_ticket != nil),
              @"saved_image":@(_saved != nil), @"visible_image":@(_view.image != nil),
-             @"draw_callback":@(_view.didDraw != nil), @"deadline":@(_deadline.valid),
+             @"draw_callback":@(_view.didDraw != nil || _portrait.didDraw != nil), @"deadline":@(_deadline.valid),
              @"loads":@(_loader.operationCount), @"status":_status ?: @""};
 }
 - (void)show:(NSImage *)image {
@@ -300,8 +291,10 @@ static NSImage *fullPortrait(NSData *data) {
     [_deadline invalidate];
     _deadline = nil;
     _view.didDraw = nil;
+    _portrait.didDraw = nil;
 #ifdef PET_INSTRUMENTATION
-    _view.preventDraw = NO;
+    _portrait.preventDraw = _view.preventDraw = NO;
+    _portrait.delayNextReceipt = _view.delayNextReceipt = NO;
 #endif
     if (_ticket) {
         NSDictionary *fields = @{@"character_id":_character, @"ticket":_ticket};
@@ -324,7 +317,8 @@ static NSImage *fullPortrait(NSData *data) {
 }
 - (void)bindCharacter:(NSString *)character {
     if ([_character isEqual:character]) {
-        if (_active && !_saved && !_staticLoading) [self load:_active[@"ticket"][@"outfit_id"] mode:@"restore"];
+        if ([self defaultActive]) [self restoreDefault];
+        else if (_active && !_saved && !_staticLoading) [self load:_active[@"ticket"][@"outfit_id"] mode:@"restore"];
         return;
     }
     [self cancel];
@@ -345,11 +339,15 @@ static NSImage *fullPortrait(NSData *data) {
     _awaitingCore = !reply[@"active"];
     if (_awaitingCore) { _status = @"Core 未连接，可重试恢复"; return; }
     NSDictionary *active = reply[@"active"] == NSNull.null ? nil : reply[@"active"];
-    if (![_active isEqual:active]) { _saved = nil; [self show:nil]; }
+    if (![_active isEqual:active]) {
+        _saved = nil;
+        if (![active[@"ticket"][@"outfit_id"] isEqual:@"default"]) [self show:nil];
+    }
     _active = active;
     _status = nil;
     NSString *outfit = _active[@"ticket"][@"outfit_id"];
-    if (outfit) {
+    if ([self defaultActive]) [self restoreDefault];
+    else if (outfit) {
         _restoreWhenVisible = !_view.window.visible || !(_view.window.occlusionState & NSWindowOcclusionStateVisible);
         if (!_restoreWhenVisible) [self load:outfit mode:@"restore"];
     }
@@ -362,12 +360,11 @@ static NSImage *fullPortrait(NSData *data) {
     }
 #endif
     if (!visible) {
-        if (_active && !_saved) _restoreWhenVisible = YES;
+        if (_active && ![self defaultActive] && !_saved) _restoreWhenVisible = YES;
         [self cancel];
     } else if (_restoreWhenVisible) {
         _restoreWhenVisible = NO;
-        if (_leaseInvalid && _active) [self load:_active[@"ticket"][@"outfit_id"] mode:@"restore"];
-        else [self restore];
+        if (_active && ![self defaultActive]) [self load:_active[@"ticket"][@"outfit_id"] mode:@"restore"];
     }
 }
 - (void)fail:(NSString *)reason {
@@ -379,8 +376,20 @@ static NSImage *fullPortrait(NSData *data) {
     [self notify];
     evidence(@{@"kind":@"outfit_failed", @"reason":reason, @"ticket":ticket ?: @{}, @"state":[self metrics]});
 }
+- (BOOL)returningDefault { return [_ticket[@"outfit_id"] isEqual:@"default"]; }
+- (BOOL)defaultActive { return [_active[@"ticket"][@"outfit_id"] isEqual:@"default"]; }
+- (void)restoreDefault {
+    if (self.selectDefault) self.selectDefault(_active[@"ticket"][@"selection_id"]);
+    _restoreWhenVisible = NO;
+    [self show:nil];
+    _status = [_idleDigest isEqual:_active[@"ticket"][@"digest"]] ? nil : @"默认形象素材缺失";
+}
 - (void)drawn:(NSUInteger)revision image:(NSImage *)image digest:(NSString *)digest mode:(NSString *)mode {
-    if (revision != _revision || _view.image != image || _view.hidden || !_view.window.visible ||
+    BOOL correctImage = self.returningDefault ? (_portrait.window == _view.window && _view.hidden && _portrait.alphaValue == 1 &&
+                                      !_portrait.isHiddenOrHasHiddenAncestor && _portrait.image == image &&
+                                      image == _idle && [digest isEqual:_ticket[@"digest"]]) :
+                                     (_view.image == image && !_view.hidden);
+    if (revision != _revision || !correctImage || !_view.window.visible ||
         !(_view.window.occlusionState & NSWindowOcclusionStateVisible)) return;
     [_deadline invalidate];
     _deadline = nil;
@@ -396,14 +405,19 @@ static NSImage *fullPortrait(NSData *data) {
         __weak PetOutfits *weak = self;
         [_loader addOperationWithBlock:^{
             NSDictionary *reply = post(@"outfit_frame", fields);
+            // If the response disappeared after commit, read the authority before rolling back.
+            if (!reply[@"active"]) reply = post(@"outfit_observe", @{
+                @"character_id":fields[@"character_id"], @"window_session":fields[@"window_session"]
+            });
+            NSDictionary *confirmed = [reply[@"active"] isKindOfClass:NSDictionary.class] ? reply[@"active"] : nil;
             dispatch_async(dispatch_get_main_queue(), ^{
                 PetOutfits *s = weak;
                 if (!s || revision != s->_revision || ![ticket isEqual:s->_ticket]) return;
-                if (![reply[@"active"][@"ticket"] isEqual:ticket]) {
+                if (![confirmed[@"ticket"] isEqual:ticket]) {
                     [s fail:@"提交未确认，请重试恢复"];
                     return;
                 }
-                s->_active = reply[@"active"];
+                s->_active = confirmed;
                 s->_ticket = nil;
                 s->_request = nil;
                 s->_confirming = NO;
@@ -416,7 +430,7 @@ static NSImage *fullPortrait(NSData *data) {
 }
 - (void)displayed:(NSImage *)image digest:(NSString *)digest mode:(NSString *)mode {
     _loadingOutfit = nil;
-    if (![mode isEqual:@"preview"]) { _saved = image; _preview = nil; }
+    if (![mode isEqual:@"preview"]) { _saved = [self defaultActive] ? nil : image; _preview = nil; }
     _status = [mode isEqual:@"apply"] ? @"应用成功" : nil;
     [self notify];
     evidence(@{@"kind":@"outfit_display", @"mode":mode, @"sha256":digest, @"state":[self metrics],
@@ -428,6 +442,24 @@ static NSImage *fullPortrait(NSData *data) {
     NSUInteger revision = ++_revision;
     NSString *expected = [mode isEqual:@"apply"] ? _ticket[@"digest"] : _active[@"ticket"][@"digest"];
     __weak PetOutfits *weak = self;
+    if ([outfit isEqual:@"default"]) {
+        if (![_idleDigest isEqual:expected] || !_idle.isValid ||
+            ![_idle CGImageForProposedRect:NULL context:nil hints:nil]) {
+            [self fail:@"默认待机原件不可用"];
+            return;
+        }
+        if (self.selectDefault) self.selectDefault(_ticket[@"selection_id"]);
+        NSImage *image = _idle;
+        NSString *digest = _idleDigest;
+        [self show:nil];
+        _portrait.didDraw = ^{
+            [weak drawn:revision image:image digest:digest mode:mode];
+        };
+        _portrait.needsDisplay = YES;
+        [_portrait displayIfNeeded];
+        [self armDrawDeadline:revision];
+        return;
+    }
     [_loader addOperationWithBlock:^{
         NSData *data = loadAsset([@"static/" stringByAppendingString:outfit]);
         NSString *digest = data.length ? digestOf(data) : nil;
@@ -446,11 +478,15 @@ static NSImage *fullPortrait(NSData *data) {
             s->_view.needsDisplay = YES;
             [s notify];
             [s->_view displayIfNeeded];
-            s->_deadline = [NSTimer scheduledTimerWithTimeInterval:3 repeats:NO block:^(NSTimer *t) {
-                PetOutfits *owner = weak;
-                if (owner && revision == owner->_revision) [owner fail:@"窗口首帧未完成，可重试"];
-            }];
+            [s armDrawDeadline:revision];
         });
+    }];
+}
+- (void)armDrawDeadline:(NSUInteger)revision {
+    __weak PetOutfits *weak = self;
+    _deadline = [NSTimer scheduledTimerWithTimeInterval:3 repeats:NO block:^(NSTimer *timer) {
+        PetOutfits *owner = weak;
+        if (owner && revision == owner->_revision) [owner fail:@"窗口首帧未完成，可重试"];
     }];
 }
 - (BOOL)boundFor:(NSString *)outfit {
@@ -483,7 +519,7 @@ static NSImage *fullPortrait(NSData *data) {
 - (BOOL)validExpressionScope:(NSDictionary *)scope {
     return scope && [scope isEqual:[self baseScope]] && [post(@"expression_check", scope)[@"valid"] boolValue];
 }
-- (BOOL)ownsPresentation { return _active || _preview || _ticket || _awaitingCore || _staticLoading; }
+- (BOOL)ownsPresentation { return (_active && ![self defaultActive]) || _preview || _ticket || _awaitingCore || _staticLoading; }
 - (NSDictionary *)automaticScope { return _leaseInvalid ? nil : [self baseScope]; }
 - (NSDictionary *)expressionWatch {
     NSDictionary *scope = _expressionScope ?: (_watchBaseBinding ? [self baseScope] : nil);
@@ -500,13 +536,7 @@ static NSImage *fullPortrait(NSData *data) {
     _leaseInvalid = YES;
     [self retireAutomatic];
     [self clearExpression];
-    id active = reply[@"active"];
-    if (active && ![_active isEqual:active]) {
-        _active = active == NSNull.null ? nil : active;
-        _saved = nil;
-        [self show:nil];
-        if (_active) [self load:_active[@"ticket"][@"outfit_id"] mode:@"restore"];
-    }
+    // The health observation handles successful selection changes for every outfit.
 }
 - (void)discardExpressionCandidate {
     ++_expressionGeneration;
@@ -884,8 +914,14 @@ static NSImage *fullPortrait(NSData *data) {
         }
         return nil;
     }
-    if (parts.count != 3 || !_motions[outfit] ||
-        ![@[@"preview", @"apply", @"repair", @"motion-install", @"faildraw"] containsObject:mode]) return nil;
+#ifdef PET_INSTRUMENTATION
+    BOOL failDraw = [mode isEqual:@"faildraw"] && [config[@"probe"] boolValue];
+    if (failDraw) mode = @"apply";
+#endif
+    BOOL returning = [outfit isEqual:@"default"] && [mode isEqual:@"apply"];
+    if (returning && [[self appearanceState][@"reasons"][@"outfit/apply/default"] length]) return nil;
+    if (parts.count != 3 || (!returning && !_motions[outfit]) ||
+        ![@[@"preview", @"apply", @"repair", @"motion-install"] containsObject:mode]) return nil;
     BOOL motion = [mode isEqual:@"motion-install"];
     NSMutableDictionary *scope = nil;
     if (motion) {
@@ -894,12 +930,6 @@ static NSImage *fullPortrait(NSData *data) {
         scope[@"scope_only"] = @YES;
         if (![post(@"motion_check", scope)[@"valid"] boolValue]) return nil;
     }
-#ifdef PET_INSTRUMENTATION
-    BOOL failDraw = [mode isEqual:@"faildraw"] && [config[@"probe"] boolValue];
-    if (failDraw) {
-        mode = @"apply";
-    }
-#endif
     if ([mode isEqual:@"repair"] || [mode isEqual:@"motion-install"]) {
         id previous = _active ?: NSNull.null;
         NSURL *sample = [self repairSample:@"选择对应已验原件的 sample.json"];
@@ -939,12 +969,14 @@ static NSImage *fullPortrait(NSData *data) {
         _preview = outfit;
     }
 #ifdef PET_INSTRUMENTATION
-    _view.preventDraw = failDraw;
-    _view.delayNextReceipt = _testLateDraw;
+    PortraitView *target = returning ? _portrait : _view;
+    target.preventDraw = failDraw;
+    target.delayNextReceipt = _testLateDraw;
     _testLateDraw = NO;
 #endif
     _status = nil;
     [self load:outfit mode:mode];
+    if (!_ticket && !_preview) return nil;
     _request = @{@"owner":owner ?: @"menu", @"generation":@(_revision), @"character":_character,
                  @"session":@(_sessionGeneration), @"outfit":outfit, @"mode":mode};
     return _request;
@@ -961,6 +993,10 @@ static NSImage *fullPortrait(NSData *data) {
     NSString *active = _active[@"ticket"][@"outfit_id"];
     [sub addItemWithTitle:[@"当前使用 · " stringByAppendingString:active ? outfitName(active) : @"默认形象"]
                    action:nil keyEquivalent:@""];
+    NSMenuItem *back = [sub addItemWithTitle:@"返回默认形象（DeepSeek）" action:@selector(choose:) keyEquivalent:@""];
+    back.target = self;
+    back.representedObject = @"outfit/apply/default";
+    back.enabled = ![[self appearanceState][@"reasons"][back.representedObject] length];
     if (_preview) [sub addItemWithTitle:[@"正在预览 · " stringByAppendingString:outfitName(_preview)] action:nil keyEquivalent:@""];
     if (_status) [sub addItemWithTitle:_status action:nil keyEquivalent:@""];
     for (NSString *outfit in @[@"base", @"work"]) {

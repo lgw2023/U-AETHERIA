@@ -103,8 +103,14 @@ class OutfitLink:
             scope = dict(character_id=self.character, profile_id=PROFILE)
             try:
                 if method == "outfit_restore":
-                    state = self.ipc("outfit_state", scope)
-                    if not self.lease or self.lease["core_epoch"] != state["core_epoch"]:
+                    if self.lease:
+                        try:
+                            state = self.ipc("outfit_inspect", self.lease)
+                        except RequestRejected as exc:
+                            if str(exc) != "stale_binding":
+                                raise
+                            self.lease = None
+                    if not self.lease:
                         state = self.ipc("outfit_open", scope)
                         self.lease = {k: state[k] for k in LEASE}
                     return {"active": state["active"], "renderer_lease": self.lease["lease"]}
@@ -124,6 +130,12 @@ class OutfitLink:
                         conversation = self.ipc("conversation_status", body)
                         result.update(conversation=conversation_choice(conversation)["name"],
                                       archived=result["archived"] or conversation["state"] != "active")
+                    return result
+                if method == "outfit_watch":
+                    result = self.ipc(method, dict(**scope, selection_id=body.get("selection_id"),
+                                                   lease=self.lease["lease"] if self.lease else None))
+                    if not result["owned"]:
+                        self.lease = None
                     return result
                 if method == "outfit_inspect_window":
                     if self.lease:
