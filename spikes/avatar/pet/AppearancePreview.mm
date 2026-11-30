@@ -1,3 +1,4 @@
+#import <QuartzCore/QuartzCore.h>
 #import "AppearancePreview.h"
 #import "OutfitImages.h"
 #import "WorkshopPlayer.h"
