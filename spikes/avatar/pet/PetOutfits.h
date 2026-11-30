@@ -25,7 +25,7 @@ typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
 - (void)stopMotion;
 @property(copy) void (^willChangePresentation)(BOOL manual);
 @property BOOL watchStaticBinding;
-@property(readonly) BOOL ownsPresentation;
+@property(readonly) BOOL ownsPresentation, defaultPresented;
 @property(readonly) NSString *activeOutfit, *neutralCode;
 - (NSDictionary *)automaticScope;
 - (void)prepareAutomatic;

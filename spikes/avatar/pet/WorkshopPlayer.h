@@ -1,5 +1,14 @@
 #import <AppKit/AppKit.h>
 
+// A cache belongs to one consumer and is accessed on one serial execution context.
+@interface WorkshopImages : NSObject
+- (instancetype)initWithOptions:(NSDictionary *)options;
+- (NSImage *)frame:(NSString *)route mirror:(BOOL)mirror;
+- (NSImage *)expression:(NSString *)name;
+- (NSArray<NSImage *> *)framesForClip:(NSDictionary *)clip operation:(NSOperation *)operation;
+@property(readonly) NSUInteger sourceCount, expressionCount;
+@end
+
 // The native portrait owns both static artwork and one-shot workshop playback.
 @interface WorkshopPlayer : NSObject
 - (instancetype)initWithView:(NSImageView *)view options:(NSDictionary *)options;

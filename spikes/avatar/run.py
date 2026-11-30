@@ -121,7 +121,7 @@ def bridge(args, catalog):
     pack = {"root": args.art_pack} if getattr(args, "art_pack", None) else {}
     portrait = read_portrait(appearance, **pack)
     workshop, media = {}, {}
-    if portrait and getattr(args, "pet", False) and not packages:
+    if (portrait or appearance == DEFAULT) and getattr(args, "pet", False) and not packages:
         workshop, media = read_workshop(appearance, **pack)
     verified_at = time.monotonic()
     epoch = secrets.token_urlsafe(24)

@@ -1,17 +1,126 @@
 #import "WorkshopPlayer.h"
 #import "../apple/Spike.h"
+#import <ImageIO/ImageIO.h>
 #ifdef PET_INSTRUMENTATION
 #import <CommonCrypto/CommonDigest.h>
 #endif
 
 typedef void (^ClipCompletion)(BOOL finished);
 
+@implementation WorkshopImages {
+    NSDictionary *_options;
+    NSMutableDictionary<NSString *, NSImage *> *_images;
+    NSArray<NSImage *> *_expressions;
+}
+- (instancetype)initWithOptions:(NSDictionary *)options {
+    if ((self = [super init])) {
+        _options = options;
+        _images = [NSMutableDictionary new];
+    }
+    return self;
+}
+- (NSUInteger)sourceCount { return _images.count; }
+- (NSUInteger)expressionCount { return _expressions.count; }
+
+// Render derived frames in the source RGB profile. A deferred AppKit drawing
+// image can adopt the display profile when it first rasterizes on a different Mac.
+static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
+    CGImageRef original = [source CGImageForProposedRect:NULL context:nil hints:nil];
+    if (!original) return nil;
+    size_t width = CGImageGetWidth(original), height = CGImageGetHeight(original);
+    CGColorSpaceRef space = CGImageGetColorSpace(original);
+    CGColorSpaceRef rgb = space && CGColorSpaceGetModel(space) == kCGColorSpaceModelRGB
+        ? CGColorSpaceRetain(space) : CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef ctx = CGBitmapContextCreate(NULL, width, height, 8, 0, rgb, kCGImageAlphaPremultipliedLast);
+    CGColorSpaceRelease(rgb);
+    if (!ctx) return nil;
+    CGContextTranslateCTM(ctx, mirror ? width : 0, -round(drop * height));
+    CGContextScaleCTM(ctx, mirror ? -1 : 1, 1);
+    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+    CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), original);
+    CGImageRef result = CGBitmapContextCreateImage(ctx);
+    CGContextRelease(ctx);
+    if (!result) return nil;
+    NSImage *image = [[NSImage alloc] initWithCGImage:result size:source.size];
+    CGImageRelease(result);
+    return image;
+}
+
+- (NSImage *)frame:(NSString *)route mirror:(BOOL)mirror {
+    NSString *key = mirror ? [@"mirror/" stringByAppendingString:route] : route;
+    NSImage *image = _images[key];
+    if (image)
+        return image;
+    if (mirror) {
+        image = placedFrame([self frame:route mirror:NO], YES, 0);
+    } else {
+        NSData *data = loadAsset(route);
+        CGImageSourceRef source = data ? CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL) : NULL;
+        CGImageRef cg = source ? CGImageSourceCreateImageAtIndex(source, 0,
+            (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES}) : NULL;
+        if (cg) {
+            image = [[NSImage alloc] initWithCGImage:cg size:NSMakeSize(CGImageGetWidth(cg), CGImageGetHeight(cg))];
+            CGImageRelease(cg);
+        }
+        if (source) CFRelease(source);
+        CGFloat drop = [_options[@"frame_drop_fraction"][route] doubleValue];
+        if (drop > 0) image = placedFrame(image, NO, drop);
+    }
+    if (image)
+        _images[key] = image;
+    return image;
+}
+
+- (NSArray<NSImage *> *)expressionImages {
+    if (_expressions)
+        return _expressions;
+    NSImage *sheet = [self frame:@"workshop/expressions" mirror:NO];
+    CGImageRef board = [sheet CGImageForProposedRect:NULL context:nil hints:nil];
+    if (!board)
+        return nil;
+    // The pinned 4000px boards have eight 500px columns with captions above and below.
+    size_t height = CGImageGetHeight(board);
+    if (CGImageGetWidth(board) != 4000 || height <= 128)
+        return nil;
+    NSMutableArray *images = [NSMutableArray arrayWithCapacity:8];
+    for (NSUInteger column = 0; column < 8; column++) {
+        CGRect rect = CGRectMake(column * 500 + 30, 86, 440, height - 126);
+        NSArray *cropSpec = _options[@"expression_crop"];
+        if (cropSpec.count == 4 && height == 665)
+            rect = CGRectMake(column * 500 + [cropSpec[0] doubleValue], [cropSpec[1] doubleValue],
+                              [cropSpec[2] doubleValue], [cropSpec[3] doubleValue]);
+        CGImageRef crop = CGImageCreateWithImageInRect(board, rect);
+        if (!crop)
+            return nil;
+        [images addObject:[[NSImage alloc] initWithCGImage:crop size:rect.size]];
+        CGImageRelease(crop);
+    }
+    _expressions = [images copy];
+    return _expressions;
+}
+
+- (NSImage *)expression:(NSString *)name {
+    NSUInteger column = [_options[@"expressions"] indexOfObject:name];
+    NSArray *images = [self expressionImages];
+    return column < images.count ? images[column] : nil;
+}
+- (NSArray<NSImage *> *)framesForClip:(NSDictionary *)clip operation:(NSOperation *)operation {
+    NSMutableArray *frames = [NSMutableArray new];
+    for (NSString *route in clip[@"frames"]) {
+        if (operation.cancelled) return nil;
+        NSImage *image = [self frame:route mirror:[clip[@"mirror"] boolValue]];
+        if (!image) return nil;
+        [frames addObject:image];
+    }
+    return frames;
+}
+@end
+
 @implementation WorkshopPlayer {
     NSImageView *_view;
     NSImage *_idle;
     NSDictionary *_options;
-    NSMutableDictionary<NSString *, NSImage *> *_images;
-    NSArray<NSImage *> *_expressions;
+    WorkshopImages *_art;
     NSArray<NSImage *> *_frames;
     NSArray<NSNumber *> *_durations;
     NSTimer *_timer;
@@ -36,7 +145,7 @@ typedef void (^ClipCompletion)(BOOL finished);
         _view = view;
         _idle = view.image;
         _options = options;
-        _images = [NSMutableDictionary new];
+        _art = [[WorkshopImages alloc] initWithOptions:options];
         _selection = @"待机";
 #ifdef PET_INSTRUMENTATION
         _trace = [NSMutableArray new];
@@ -145,76 +254,6 @@ typedef void (^ClipCompletion)(BOOL finished);
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
 }
 
-// Render derived frames in the source RGB profile. A deferred AppKit drawing
-// image can adopt the display profile when it first rasterizes on a different Mac.
-static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
-    CGImageRef original = [source CGImageForProposedRect:NULL context:nil hints:nil];
-    if (!original) return nil;
-    size_t width = CGImageGetWidth(original), height = CGImageGetHeight(original);
-    CGColorSpaceRef space = CGImageGetColorSpace(original);
-    CGColorSpaceRef rgb = space && CGColorSpaceGetModel(space) == kCGColorSpaceModelRGB
-        ? CGColorSpaceRetain(space) : CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
-    CGContextRef ctx = CGBitmapContextCreate(NULL, width, height, 8, 0, rgb, kCGImageAlphaPremultipliedLast);
-    CGColorSpaceRelease(rgb);
-    if (!ctx) return nil;
-    CGContextTranslateCTM(ctx, mirror ? width : 0, -round(drop * height));
-    CGContextScaleCTM(ctx, mirror ? -1 : 1, 1);
-    CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
-    CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), original);
-    CGImageRef result = CGBitmapContextCreateImage(ctx);
-    CGContextRelease(ctx);
-    if (!result) return nil;
-    NSImage *image = [[NSImage alloc] initWithCGImage:result size:source.size];
-    CGImageRelease(result);
-    return image;
-}
-
-- (NSImage *)frame:(NSString *)route mirror:(BOOL)mirror {
-    NSString *key = mirror ? [@"mirror/" stringByAppendingString:route] : route;
-    NSImage *image = _images[key];
-    if (image)
-        return image;
-    if (mirror) {
-        image = placedFrame([self frame:route mirror:NO], YES, 0);
-    } else {
-        NSData *data = loadAsset(route);
-        image = data ? [[NSImage alloc] initWithData:data] : nil;
-        CGFloat drop = [_options[@"frame_drop_fraction"][route] doubleValue];
-        if (drop > 0) image = placedFrame(image, NO, drop);
-    }
-    if (image)
-        _images[key] = image;
-    return image;
-}
-
-- (NSArray<NSImage *> *)expressionImages {
-    if (_expressions)
-        return _expressions;
-    NSImage *sheet = [self frame:@"workshop/expressions" mirror:NO];
-    CGImageRef board = [sheet CGImageForProposedRect:NULL context:nil hints:nil];
-    if (!board)
-        return nil;
-    // The pinned 4000px boards have eight 500px columns with captions above and below.
-    size_t height = CGImageGetHeight(board);
-    if (CGImageGetWidth(board) != 4000 || height <= 128)
-        return nil;
-    NSMutableArray *images = [NSMutableArray arrayWithCapacity:8];
-    for (NSUInteger column = 0; column < 8; column++) {
-        CGRect rect = CGRectMake(column * 500 + 30, 86, 440, height - 126);
-        NSArray *cropSpec = _options[@"expression_crop"];
-        if (cropSpec.count == 4 && height == 665)
-            rect = CGRectMake(column * 500 + [cropSpec[0] doubleValue], [cropSpec[1] doubleValue],
-                              [cropSpec[2] doubleValue], [cropSpec[3] doubleValue]);
-        CGImageRef crop = CGImageCreateWithImageInRect(board, rect);
-        if (!crop)
-            return nil;
-        [images addObject:[[NSImage alloc] initWithCGImage:crop size:rect.size]];
-        CGImageRelease(crop);
-    }
-    _expressions = [images copy];
-    return _expressions;
-}
-
 - (BOOL)select:(NSString *)command motionAllowed:(BOOL)allowed {
     if ([command isEqual:@"待机"]) {
         [self reset];
@@ -223,7 +262,7 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
     NSArray *names = _options[@"expressions"];
     NSUInteger column = [names indexOfObject:command];
     if (names.count && column != NSNotFound) {
-        NSImage *image = [self expressionImages][column];
+        NSImage *image = [_art expression:command];
         if (!image)
             return NO;
         [self interruptPlayback];
@@ -241,13 +280,8 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         NSArray *times = clip[@"ms"];
         if (!allowed && [times.firstObject integerValue] > 0)
             return NO;
-        NSMutableArray *frames = [NSMutableArray array];
-        for (NSString *route in clip[@"frames"]) {
-            NSImage *image = [self frame:route mirror:[clip[@"mirror"] boolValue]];
-            if (!image)
-                return NO;
-            [frames addObject:image];
-        }
+        NSArray *frames = [_art framesForClip:clip operation:nil];
+        if (!frames) return NO;
         [self interruptPlayback];
         _selection = command;
         _frames = frames;
@@ -421,7 +455,7 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
 - (NSDictionary *)drainTrace {
     NSDictionary *snapshot = @{@"events": [_trace copy], @"capacity": @256, @"dropped": @(_dropped),
                                @"captured_at_ms": @(nowMs()), @"state": [self state],
-                               @"cached_images": @(_images.count), @"expression_images": @(_expressions.count),
+                               @"cached_images": @(_art.sourceCount), @"expression_images": @(_art.expressionCount),
                                @"active_timers": @(_timer != nil)};
     [_trace removeAllObjects];
     _dropped = 0;
