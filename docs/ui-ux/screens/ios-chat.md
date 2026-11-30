@@ -36,10 +36,20 @@ Online、Sending、Accepted、Streaming、Tool Running、Interrupted、Unknown�
 
 正式 UI 在 iPhone 17 Pro Max 运行，同一构建在 iPhone 17e 完成深浅色、最大辅助功能字号、横屏、键盘、减少动态和两个焦点场景，草稿位置及继续输入通过。实际 VoiceOver 实听和真机验收未执行，IOS-02 全套真实素材专项未重跑。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/183#issuecomment-7276341621)记录历史结果；详细运行与证据范围见 [Core 会话说明](../../../clients/ios/core-session.md)。
 
-## IOS-05 历史阅读实验（已实现，待 Mac 验收）
+## IOS-05 已验收的历史阅读实验
 
 [IOS-05 / Issue #189](https://github.com/lgw2023/U-AETHERIA/issues/189) 在 Core 模式增加独立“历史”页，复用 A18 的 `conversation_history_window` 与 `conversation_status`。页面只保留最多 20 条、120 KiB 的当前页；较早/较新操作沿 Core 签发的 cursor 读取同一固定快照。检查新消息仅更新提示，不换页、不移动阅读位置；显式“回到最新”才读取新快照。
 
 历史读取使用独立任务与响应 lease，不取消在途生成、不重复提交，也不改写下一份草稿。断开和进入后台退役旧读取；同一作用域恢复后保留已见页并核对水位。作用域、Core generation 或历史 lifecycle 改变后清除旧页，等待显式重新载入；无效 cursor 停用旧翻页入口。
 
-本轮验收入口为十阶段，包含独立 `history-network`；Swift 在原 108 项基础上新增历史测试，原生 UI 在原 16 项基础上新增 2 项，共 18 项，尚待 Mac 实际构建和验收。第三套历史桥以真实提交生成 23 个播种 operation，两项原生用例各增加一个，合计 25 个；原正常桥 3 个和丢回应桥 1 个仍单独核对。两份历史原生附件须与 UI 阶段自己的历史 SQLite 审计匹配，网络探针结果不能替代。运行、阅读位置和恢复专项见 [Core 历史说明](../../../clients/ios/core-history.md)。
+[PR #191](https://github.com/lgw2023/U-AETHERIA/pull/191) 已合并，Issue #189 已完成。最终受测 `b8ef6d83bba0a0a7aa5279c704b55f6dc8bbdf6e`、tree `125df6211686139cb22012e4b2aface1883742c5` 通过仓库四组、当时十阶段、130 项 Swift 和 18 项原生 UI，零跳过。六份原生附件与 UI 自己的 SQLite 逐项一致，三桥 operation 为 3、1、25。历史初始 69 条记录完整分页，恢复 lease 为 10 → 15 → 18；同一构建七组界面专项确认旧页坐标、连续两次回到最新和草稿追加。[正式 Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/191#issuecomment-7279406839)。合并提交 `fb9769c187356155ed11bedc7b4d1792969bb605` 的 iOS 子树与受测版本一致，详见 [Core 历史说明](../../../clients/ios/core-history.md)。
+
+## IOS-06 当前会话搜索与原文（已实现，待 Mac 验收）
+
+[Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 为 Core 模式增加“搜索”页，历史页可直接进入。输入独立于聊天草稿，显式搜索已保存的用户/助手消息，按全部/我的消息/助手消息筛选；查询遵守 Core 的字面 UTF-8 语义。继续查找沿原快照，空批仍有游标时提示可继续，不自动追扫。新消息不替换结果，重新搜索才读取新快照。
+
+打开命中项显示真实消息及前后文，标识稳定 message ID 对应的原文；前后翻页继续使用原 signed target。返回结果时保留查询、筛选、结果、选中项和实际滚动位置，不新增 HTTP 请求。结果列表在预览时保持挂载，但从触摸及辅助功能读序中隐藏。正文高亮按字面匹配，省略说明不参与高亮。
+
+搜索独立管理读取任务和 lease，不发送消息或停止 operation。断开/后台退役请求，同 scope 已见页保留；恢复后由用户显式继续或核对原文。scope/generation 改变后清旧页，失效游标要求重新搜索。最大辅助功能字号下筛选和动作纵向排列，控件参与页面滚动。
+
+当前完整入口十一阶段、20 项原生 UI；搜索独立桥 70 seed 加两个原生 operation，最终 72 项。新增两份附件验证完整多批搜索、空批继续、原文身份、返回位置、新消息快照和在途/恢复隔离，与 **UI 自己的 SQLite 及字面查询 oracle** 对账。真实 Mac 编译、界面与正式通过结论待收集，要求见 [Core 搜索说明](../../../clients/ios/core-search.md)。

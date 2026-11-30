@@ -48,7 +48,8 @@ class TestRunnerFixtureTests(unittest.TestCase):
         payload = json.dumps({"base_url": "http://127.0.0.1:23456", "token": "fixture-" + "x" * 32,
                               "bridge_id": "fixture-" + "y" * 32}, ensure_ascii=True)
         original = {"AetheriaPreviewUITests": {"TestHostPath": "__TESTROOT__/Runner.app"}}
-        names = ("AETHERIA_CORE_CONFIG", "AETHERIA_CORE_DROP_CONFIG", "AETHERIA_CORE_HISTORY_CONFIG")
+        names = ("AETHERIA_CORE_CONFIG", "AETHERIA_CORE_DROP_CONFIG", "AETHERIA_CORE_HISTORY_CONFIG",
+                 "AETHERIA_CORE_SEARCH_CONFIG")
         result = inject_test_environment(original, {name: payload for name in names})
         for name in names:
             encoded = result["AetheriaPreviewUITests"]["EnvironmentVariables"][name + "_BASE64"]
