@@ -22,3 +22,63 @@ test('persona is optional, bounded, unique and exact for both memory settings', 
   assert.throws(() => validateArchive({ ...doc, social: {}, persona: [field] }, true, true))
   assert.throws(() => validateArchive({ ...doc, identity: { ...doc.identity, id: 'local' } }, false, true))
 })
+
+test('bound Keychain target is checked again at the Messages send boundary', async () => {
+  const { createHash, randomUUID } = await import('node:crypto')
+  const { mkdtempSync, rmSync, writeFileSync, realpathSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { DatabaseSync } = await import('node:sqlite')
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'a17-transport-')))
+  const owner = randomUUID()
+  const address = 'http://127.0.0.1:8080/local/v1/messages'
+  const ref = 'AETHERIA_TRANSPORT_FIXTURE_KEY'
+  const config = { enabled: true, approved_scope: 'grant', endpoint: 'http://127.0.0.1:8080/local/v1',
+    provider: 'deepseek-official', model: 'fixture', credential_ref: ref, max_output_tokens: 40, data_categories: [] }
+  const configBytes = JSON.stringify(config)
+  const binding = { messages_url: address, provider: config.provider, credential_ref: ref, owner_id: owner,
+    host_id: createHash('sha256').update(directory).digest('hex') }
+  const env = { [ref]: randomUUID(), AETHERIA_LIVE_CONFIG: join(directory, 'live-route.json'),
+    AETHERIA_LIVE_REVISION: createHash('sha256').update(configBytes).digest('hex'), DEEPSEEK_BASE_URL: config.endpoint,
+    AETHERIA_LIVE_REF: ref, AETHERIA_LIVE_MODEL: config.model, AETHERIA_LIVE_GRANT: config.approved_scope,
+    AETHERIA_LIVE_TOKENS: '40', AETHERIA_LIVE_WITNESS: join(directory, 'test'), AETHERIA_KEYCHAIN_TARGET: '' }
+  const saved = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]))
+  const fetchBefore = globalThis.fetch
+  let outbound = 0
+  try {
+    Object.assign(process.env, env)
+    writeFileSync(env.AETHERIA_LIVE_CONFIG, configBytes)
+    const db = new DatabaseSync(join(directory, 'core.sqlite'))
+    try {
+      db.exec('CREATE TABLE owners(id TEXT,local_slot INTEGER)')
+      db.prepare('INSERT INTO owners VALUES (?,1)').run(owner)
+    } finally { db.close() }
+    const options = { method: 'POST', headers: { 'x-api-key': env[ref] },
+      body: JSON.stringify({ model: 'fixture', max_tokens: 40, stream: true,
+        messages: [{ role: 'user', content: [{ type: 'text', text: 'fixture' }] }] }) }
+    for (const delta of [
+      { messages_url: address.replace('http:', 'https:') }, { messages_url: address.replace('127.0.0.1', 'localhost') },
+      { messages_url: address.replace('8080', '8081') }, { messages_url: address.replace('/local/', '/another/') },
+      { provider: 'other' }, { credential_ref: 'AETHERIA_OTHER_KEY' }, { owner_id: randomUUID() }, { host_id: randomUUID() }, {},
+    ]) {
+      process.env.AETHERIA_KEYCHAIN_TARGET = JSON.stringify({ ...binding, ...delta })
+      globalThis.fetch = async () => { outbound++; return new Response(null, { status: 204 }) }
+      const transport = await import('../../aetheria_m0/live_transport.mjs?session=' + randomUUID())
+      transport.admit('fixture', '\nAETHERIA_HISTORY_V1 ' + JSON.stringify(doc), async () => true)
+      if (Object.keys(delta).length) {
+        await assert.rejects(fetch(address, options), /credential_target_mismatch/)
+        assert.equal(outbound, 0)
+      } else {
+        await fetch(address, options)
+        assert.equal(outbound, 1)
+      }
+    }
+  } finally {
+    globalThis.fetch = fetchBefore
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    rmSync(directory, { recursive: true })
+  }
+})

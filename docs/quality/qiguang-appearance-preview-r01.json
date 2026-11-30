@@ -17,14 +17,20 @@
     "ownership": "ownership-final/cases.jsonl",
     "gates": "gates",
     "delivery": "acceptance.json",
-    "merged_tree": "merge-tree.json"
+    "merged_tree": "merge-tree.json",
+    "video_phases": "native-final/video-classification.json",
+    "layout_and_chat": "layout-audit-final/cases.jsonl",
+    "previous_integration": "before-a17-7b1ab5c/"
   },
   "counts": {
     "new_art": 0,
     "external_provider_requests": 0,
     "preview_provider_requests": 0,
-    "new_full_residency_runs": 0
+    "new_full_residency_runs": 0,
+    "development_loopback_messages": 2,
+    "pre_A17_integration_loopback_messages": 3
   },
   "controlled_chat_counts": "acceptance.json",
-  "visual_reference": "1086×1448 accepted originals, display-profile offscreen AppKit reference and owned-window captures"
+  "visual_reference": "1086×1448 accepted originals, display-profile offscreen AppKit reference and owned-window captures",
+  "integration_base": "d4f693a36c653a6f6af7e6d4e7a0aa0ebfe3ad29"
 }

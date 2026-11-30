@@ -80,12 +80,17 @@ class DSHAdapter:
             del env["DEEPSEEK_API_KEY"]
             witness = root / "witness"
             witness.mkdir(mode=0o700, exist_ok=True)
+            from .credential_binding import BINDING, SQLITE_FLAG
+            if BINDING in os.environ:
+                env[BINDING] = os.environ[BINDING]
+                if os.environ.get(SQLITE_FLAG) == "1":
+                    preload.append("--experimental-sqlite")
             env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
                        AETHERIA_LIVE_TOKENS=str(route["max_output_tokens"]), AETHERIA_LIVE_REVISION=live.revision,
                        AETHERIA_LIVE_GRANT=live.grant,
                        AETHERIA_LIVE_CONFIG=str(config.state / "live-route.json"),
                        AETHERIA_LIVE_WITNESS=str(witness / session))
-            preload = ["--import", BRIDGE.with_name("live_transport.mjs").as_uri()]
+            preload.extend(["--import", BRIDGE.with_name("live_transport.mjs").as_uri()])
         patch.write_text(live_patch +
             "- {id: tool-bash, disabled: true}\n"
             "- {id: tool-plugin-manager, disabled: true}\n"

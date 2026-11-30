@@ -61,3 +61,11 @@ DSH 插件能力按最小权限拆分，例如 memory.read.summary、memory.read
 - [配对威胁模型](../security/device-pairing.md)
 - [API 数据契约](../api/data-contracts.md)
 - [权限与撤权流程](../ui-ux/user-flows/permissions.md)
+
+## macOS 固定应用的文字凭据
+
+AVA-A17 的本机 ad-hoc 构建使用 Security.framework 的 SecItem generic password 和系统默认的文件钥匙串 ACL。正常包与验收包采用独立服务名。Bootstrap 按 Owner、规范化资料域、实际 Messages 地址、provider 和引用派生 account，按选定项查询。启动和显式管理触发读取，空闲状态沿用 Core 的健康回读。更新签名或移动应用时的访问行为及恢复步骤见[本机安装说明](../operations/macos-installation.md)。
+
+Bootstrap 通过安全输入框修改该项，把 key 通过私有父子管道交给 launcher，用于创建自有 Host。Core 在路由审批、DSH 初始化和准入时核对目标，DSH transport 在发送前核对接收方、Owner、资料域、引用和鉴权头。Renderer 只接收非秘密投影。CLI 保留环境引用。所选钥匙串项缺失或拒绝访问时，新的自有执行链报告缺项。
+
+A14 的服务授权和计数继续归 Core 管理。Bootstrap 在断开当前代次的自有链、取得 Host 排他锁后修改凭据。钥匙串内保存值和非秘密操作代次，资料目录与本机 UI 目录保存选定目标、草稿关联和操作代次。中断后按当前项核对，实际秘密值仅由用户再次输入。参考 [TN3137](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) 和 [TN3127](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements)。

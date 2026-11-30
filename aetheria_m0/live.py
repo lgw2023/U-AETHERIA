@@ -8,6 +8,7 @@ import re
 import sqlite3
 from urllib.parse import urlsplit
 
+from .credential_binding import BINDING, available, database_scope
 from .wire import ProtocolError
 
 BASE_CATEGORIES = ["current_input", "character_identity", "recent_conversation_text"]
@@ -90,10 +91,16 @@ def read_route(directory):
         return LiveRoute({}, "", "", "unconfigured")
     except OSError:
         return LiveRoute({}, "", "", "invalid_configuration")
-    return parse_route(raw)
+    scope = None
+    if BINDING in os.environ:
+        try:
+            scope = database_scope(directory)
+        except (OSError, sqlite3.Error):
+            pass  # Missing or replaced identity cannot use a loaded item.
+    return parse_route(raw, scope)
 
 
-def parse_route(raw):
+def parse_route(raw, scope=None):
     revision = sha256(raw).hexdigest()
     try:
         data = json.loads(raw)
@@ -121,7 +128,7 @@ def parse_route(raw):
     if enabled:
         if approved != grant:
             state = "approval_required"
-        elif not os.environ.get(data["credential_ref"], "").strip():
+        elif not available(data, scope):
             state = "credential_missing"
         else:
             state = "enabled"

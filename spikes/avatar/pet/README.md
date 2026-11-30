@@ -2,6 +2,8 @@
 
 日常使用可一次准备个人应用程序目录下的 U-AETHERIA.app，在 Finder 中双击后通过「本机连接」启动自有 Host 或连接指定目录。准备命令、依赖修复、凭据来源及退出行为见[本机安装说明](../../../docs/operations/macos-installation.md)。
 
+Finder 启动的自有连接支持项目专用钥匙串凭据。先在「文字服务…」保存并离线核对草稿，再从「本机连接」管理已核对的目标，确认停止自有连接。在安全输入框保存或替换 key，也可移除。重开同一资料后，首次启用仍需在「文字服务…」重新核对并显式应用。连接页显示已选目标，服务页显示当前生效路由与剩余额度。
+
 开发 CLI 在仓库根目录运行，环境为 macOS、Xcode 和 Python 3.12。以下命令打开独立的透明 AppKit 窗口，菜单栏的鱼形图标提供恢复、衣装、动作、缩放、移屏和退出入口。
 
 ```sh
@@ -423,7 +425,7 @@ caffeinate -di python3.12 -B spikes/avatar/pet/context_preview_residency.py --ds
 
 ## 从快捷聊天配置当前 Host 的文字服务
 
-在私有状态目录启动 `--adapter live` 的 Host，并指定本机 Node 和项目固定的 DSH。可从空目录启动。通过启动环境向 Host 提供凭据，引用名称须符合 `AETHERIA_[A-Z0-9_]{1,60}_KEY`。修改启动环境后需重新启动 Host。Renderer 只使用 Host 返回的引用名称与可用性。
+在私有状态目录启动 `--adapter live` 的 Host，并指定本机 Node 和项目固定的 DSH。可从空目录启动。CLI 通过启动环境向 Host 提供凭据，引用名称须符合 `AETHERIA_[A-Z0-9_]{1,60}_KEY`。修改启动环境后需重新启动 Host。Renderer 只使用 Host 返回的引用名称与可用性。
 
 打开桌宠的 **快捷聊天 → 文字服务…**。即使尚未创建角色也可打开。填写服务名、Messages base URL、模型及凭据引用，分别选择已批准记忆和已批准人格，填写调用次数及单次输出上限。新草稿的两项投影默认关闭。
 

@@ -181,15 +181,29 @@ def external_generation(app, output):
             send_from_field(pet,"退出本机应用后继续回复")
             row=inspect(pet,lambda r:r["operation"] and r["cancel_enabled"] and "回复　" in r["history"])
             op=row["operation"]
+            owner=ipc(core,"owner")
+            service_scope={k:owner[k] for k in ("owner_id","host_id")}
+            applied=ipc(core,"service_status",**service_scope)["applied"]
+            assert applied["credential_source"]=="environment" and applied["credential_available"]
+            original=ipc(core,"status")
+            c.send("credential_preview")
+            c.send("credential_stop")
+            c.send("credential_save",value=uuid4().hex)
+            controls=c.state()
+            assert not controls["can_stop"] and not controls["can_edit"] and controls["secret_empty"]
+            assert ipc(core,"status")["host_pid"]==original["host_pid"]==proc.pid
+            assert ipc(core,"status")["dsh_pid"]==original["dsh_pid"]
         try:
             assert ipc(core,"status")["host_pid"]==proc.pid
+            assert ipc(core,"service_status",**service_scope)["applied"]==applied
             pending=ipc(core,"get",**scope,operation=op)
             assert pending["turn_state"]=="running"
         finally:
             gate.set()
         completed=until(lambda:ipc(core,"get",**scope,operation=op),lambda r:r["turn_state"]=="completed")
         assert completed["turn_id"]==pending["turn_id"] and len(endpoint.requests)==1
-        return dict(external_host=proc.pid,operation=op,turn=completed["turn_id"],requests=1)
+        return dict(external_host=proc.pid,operation=op,turn=completed["turn_id"],requests=1,
+                    credential_source=applied["credential_source"], credential_controls_blocked=True)
 
 
 def pending_recovery(app, output):

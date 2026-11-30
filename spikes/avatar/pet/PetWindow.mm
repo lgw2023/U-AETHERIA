@@ -1065,8 +1065,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_workshop cancelMotion];
     [_chat stop];
     _finishing = YES;
-    [_appearance.window close];
-    _thumbnailCache = nil;
+    @autoreleasepool {
+        [_appearance.window close];
+        _thumbnailCache = nil;
+    }
     [_followTimer invalidate];
     [_follower finish];
     [_outfits finish];

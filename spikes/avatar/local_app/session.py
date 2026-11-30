@@ -5,12 +5,15 @@ import fcntl
 from hashlib import sha256
 import json
 import os
+import queue
+import sqlite3
 from pathlib import Path
 import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 from uuid import UUID, uuid4
 
 HERE = Path(__file__).resolve().parent
@@ -19,9 +22,12 @@ RESOURCES = CODE.parent
 CONTENTS = RESOURCES.parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(CODE)]
 
+import credentials
+from aetheria_m0.credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION, SQLITE_FLAG
 from dependencies import digest, inspect
 from pet_window import Catalog, Runtime, owned_host, parser, supervise
 from aetheria_m0.__main__ import request
+from aetheria_m0.identity import Rejected
 from aetheria_m0.host import SOCKET, secure_root
 from aetheria_m0.wire import ProtocolError
 
@@ -110,6 +116,11 @@ def save(root, data, filename="profile.json"):
             tmp.flush()
             os.fsync(tmp.fileno())
             os.replace(tmp.name, root/filename)
+            directory = os.open(root, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 
@@ -164,7 +175,7 @@ class LocalRuntime(Runtime):
         route = state.get("route") or {}
         return dict(host="online" if state.get("host_pid") else "unavailable",
                     core="online" if state.get("core_pid") else "unavailable",
-                    **{k: state.get(k) for k in ("host_pid", "core_pid", "dsh_pid", "runtime", "adapter")},
+                    **{k: state.get(k) for k in ("host_pid", "core_pid", "dsh_pid", "runtime", "adapter", "credential_loaded")},
                     remaining_calls=route.get("remaining_calls"), grant=bool(route.get("grant")))
 
 
@@ -174,6 +185,10 @@ class Session:
         self.saved = None
         self.thread = self.runtime = None
         self.stop = threading.Event()
+        self.host_process = self.preview = self.editor = None
+        self.load_reply = queue.Queue(maxsize=1)
+        self.load_ticket = None
+        self.probe = build["renderer"]["mode"] == "instrumentation"
         try:
             self.saved = load(root)
             if self.saved is None and (root/"profile-backup.json").exists():
@@ -188,9 +203,127 @@ class Session:
         else:
             emit("profile", profile=self.saved)
 
+    def load_credentials(self, data):
+        ui = Path(data["ui"])
+        try:
+            selected = credentials.selection(data)
+        except (ValueError, KeyError, sqlite3.Error):
+            emit("credential_notice", message=credentials.STALE)
+            return {BINDING:"null"}
+        if selected is None:
+            return None
+        self.load_ticket = uuid4().hex
+        emit("load_item", account=selected["account"], ticket=self.load_ticket)
+        try:
+            deadline = time.monotonic() + 15
+            while not self.stop.is_set() and time.monotonic() < deadline:
+                try:
+                    reply = self.load_reply.get(timeout=.25)
+                except queue.Empty:
+                    continue
+                if reply.get("ticket") != self.load_ticket:
+                    continue
+                env = {BINDING:json.dumps(selected["target"]), GENERATION:reply.get("generation", ""),
+                       REVIEWED_REVISION:selected["revision"], SELECTION:selected["review_key"]}
+                # Node enabled its built-in SQLite module by default in 22.13 / 23.4.
+                version = self.build["dependencies"]["node"]["version"].removeprefix("v").split(".")
+                major, minor = map(int, version[:2])
+                if (major == 22 and minor < 13) or (major == 23 and minor < 4):
+                    env[SQLITE_FLAG] = "1"
+                if reply.get("state") == "ok":
+                    env[selected["target"]["credential_ref"]] = reply.pop("key")
+                journal = self.journal(ui, selected)
+                _, stamp = credentials.mutation_stamp(data["core"], selected["account"], self.probe)
+                note = credentials.reconciliation(journal, reply["state"], env[GENERATION], stamp)
+                emit("selection", selected=selected, state=reply["state"], recovery=note)
+                return env
+            raise InterruptedError("启动已取消")
+        finally:
+            self.load_ticket = None
+
+    @staticmethod
+    def journal(ui, selected):
+        path = ui / ("credential-operation-" + selected["account"] + ".json")
+        return json.loads(path.read_bytes()) if path.exists() else None
+
+    def current_review(self):
+        runtime, host = self.runtime, self.host_process
+        if not runtime or not runtime.active or not host or host.poll() is not None:
+            raise ValueError("仅可管理本应用当前启动的连接")
+        core = runtime.args.core_state
+        status = asyncio.run(request(core, "status"))
+        if status.get("host_pid") != host.pid or not status.get("core_pid"):
+            raise ValueError("Host 归属已变化，请重新连接")
+        selected = credentials.checked(self.saved)
+        scope = {k:selected["target"][k] for k in ("owner_id","host_id")}
+        service = asyncio.run(request(core, "service_status", **scope))
+        if (service["revision"] != selected["revision"] or selected["core_generation"] != status["generation"]
+                or service["state"] == "applying" or service["disk_changed"]
+                or self.runtime is not runtime or not runtime.active):
+            raise ValueError(credentials.STALE)
+        return selected, runtime.generation, status
+
+    def manage(self, command):
+        op = command["action"]
+        if op == "credential_preview":
+            self.preview = None
+            selected, generation, _ = self.current_review()
+            token = uuid4().hex
+            self.preview = token, generation, selected
+            emit("credential_preview", token=token, selected=selected)
+        elif op == "credential_stop":
+            selected, generation, status = self.current_review()
+            if self.preview != (command["token"], generation, selected):
+                raise ValueError(credentials.STALE)
+            self.preview = None
+            ui = Path(self.saved["ui"])
+            save(ui, selected, "credential-draft.json")
+            self.stop.set()
+            self.thread.join(35)
+            if self.thread.is_alive() or self.host_process or self.runtime:
+                raise ValueError("自有连接仍在退出，请稍后重新核对")
+            receipt = json.loads((self.root/"connection-exit.json").read_bytes())
+            if (receipt["owned_host_pid"] != status["host_pid"] or receipt["generation"] != generation
+                    or receipt["owned_host_exit"] != 0 or receipt["renderer_exit"] != 0):
+                raise ValueError("自有连接退出未确认，请重新连接后核对")
+            for name in ("host_pid", "core_pid", "dsh_pid"):
+                if status.get(name):
+                    try:
+                        os.kill(status[name], 0)
+                    except ProcessLookupError:
+                        continue
+                    raise ValueError("自有执行链仍在运行")
+            with credentials.disconnected(self.saved["core"]):
+                if credentials.checked(self.saved) != selected:
+                    raise ValueError(credentials.STALE)
+                save(ui, selected, "credential-selection.json")
+                _, stamp = credentials.mutation_stamp(self.saved["core"], selected["account"], self.probe)
+            token = uuid4().hex
+            self.editor = token, selected, stamp
+            emit("credential_edit", token=token, selected=selected, core=self.saved["core"])
+        elif op == "credential_begin":
+            if not self.editor or command.get("token") != self.editor[0]:
+                raise ValueError(credentials.STALE)
+            _, selected, expected_stamp = self.editor
+            self.editor = None
+            # Bootstrap already holds host.lock until the native mutation finishes.
+            if (credentials.selection(self.saved) != selected or credentials.checked(self.saved) != selected or
+                    command.get("operation") not in ("save", "remove")):
+                raise ValueError(credentials.STALE)
+            core = Path(self.saved["core"])
+            name, stamp = credentials.mutation_stamp(core, selected["account"], self.probe)
+            if stamp != expected_stamp:
+                raise ValueError("凭据已被后续操作修改，请重新连接核对")
+            journal = dict(id=uuid4().hex, previous=command["previous"], operation=command["operation"])
+            save(Path(self.saved["ui"]), journal, "credential-operation-" + selected["account"] + ".json")
+            save(core, {"id":journal["id"]}, name)
+            emit("credential_commit", token=command["token"], account=selected["account"], **journal)
+
     def launch(self, command):
         if self.thread and self.thread.is_alive():
             return
+        self.preview = None
+        self.editor = None
         self.stop.clear()
         self.thread = threading.Thread(target=self.run, args=(command,))
         self.thread.start()
@@ -224,7 +357,10 @@ class Session:
                 save(self.root, data)
                 self.saved = data
                 emit("saved", profile=data)
+                if args.start_host:
+                    args.host_credentials = self.load_credentials(data)
                 with owned_host(args) as host_process:
+                    self.host_process = host_process
                     runtime = LocalRuntime(args, trace)
                     self.runtime = runtime
                     binary = CONTENTS / self.build["renderer"]["path"]
@@ -258,7 +394,7 @@ class Session:
         except Exception as exc:
             emit("stopped", error=f"本机连接失败（{type(exc).__name__}），请检查资料和依赖后重试")
         finally:
-            self.runtime = None
+            self.runtime = self.host_process = None
 
     def serve(self):
         try:
@@ -267,12 +403,20 @@ class Session:
                 op = command.get("action")
                 if op == "launch":
                     self.launch(command)
+                elif op == "loaded" and command.get("ticket") == self.load_ticket:
+                    self.load_reply.put_nowait(command)
+                elif op.startswith("credential_"):
+                    try:
+                        self.manage(command)
+                    except (OSError, ValueError, KeyError, Rejected, ProtocolError, EOFError, sqlite3.Error) as exc:
+                        emit("credential_error", message=str(exc))
                 elif op == "quit":
                     break
                 elif self.runtime and op == "chat":
                     self.runtime.actions.append("local_chat")
                 elif self.runtime and op == "probe" and self.runtime.args.probe:
                     self.runtime.actions.append(command["value"])
+                del command, line
         finally:
             self.stop.set()
             if self.thread:
