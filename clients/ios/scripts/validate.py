@@ -17,7 +17,7 @@ from renderer_test_support import renderer_test_run, synthetic_bridges
 
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
-STAGES = ("renderer-python", "renderer-node", "renderer-browser",
+STAGES = ("dialogue-contracts", "renderer-python", "renderer-node", "renderer-browser",
           "swift-package", "simulator-build", "simulator-ui-tests")
 
 
@@ -137,7 +137,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
     print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01 Mock client and IOS-02 foreground renderer synthetic acceptance",
+        "scope": "IOS-01 client, IOS-02 renderer and IOS-03 dialogue synthetic acceptance",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -150,9 +150,16 @@ def main():
             "light_and_dark": "not_run", "rotation_and_keyboard": "not_run",
             "system_reduce_motion": "not_run", "verified_portrait": "not_run",
             "hiyori_simulator": "not_run", "device_renderer": "not_in_scope",
+            "dialogue_stream_cancel_reconcile": "not_run",
+            "draft_focus_during_stream": "not_run",
+            "scene_resume_without_resubmit": "not_run",
         },
     }
 
+    report["results"]["dialogue-contracts"] = run_stage("dialogue-contracts", [
+        sys.executable, "-B", "-m", "unittest", "discover", "-s",
+        str(IOS_ROOT / "dialogue" / "tests"), "-v",
+    ], root, output, args.timeout)
     report["results"]["renderer-python"] = run_stage("renderer-python", [
         sys.executable, "-B", "-m", "unittest", "discover", "-s",
         str(IOS_ROOT / "scripts" / "tests"), "-v",

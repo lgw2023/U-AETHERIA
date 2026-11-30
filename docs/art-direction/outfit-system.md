@@ -117,3 +117,5 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 及既有主线成果已保留；A16 [#136](https://github.com/lgw2023/U-AETHERIA/issues/136) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。15 张工作装静态、网页合书、独立原生样本与工作室演示均已有完成证据；当前 #144 仅增加独立网页放书时序与控制，原生放书、生产衣装 Binding、表情、视角和分层各自交付。
 
 [#146 工作装合书至空手完整串接 R01](qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](../quality/qiguang-work-close-putdown-r01-2026-11-29.md)。
+
+工作装空手表情已验收 W01 平静、E01 自然微笑、E07 认真。三图制包与运行时接入列入下一阶段。[本机原画记录](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)
