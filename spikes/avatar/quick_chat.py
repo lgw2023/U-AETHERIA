@@ -265,7 +265,7 @@ class QuickChat:
         rotated = item.get("scope_version") != scope_version
         if status.get("history_window") != 1:
             page_error = "history_unavailable"
-        elif mode == "locate":
+        elif mode == "locate" and (not rotated or item.get("scope_version") is None):
             try:
                 located = await self.conversation("conversation_locate", dict(scope, owner_id=status["owner_id"], target=item.get("target")))
             except (ProtocolError, EOFError, OSError, TimeoutError) as exc:

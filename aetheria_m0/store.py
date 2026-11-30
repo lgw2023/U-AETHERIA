@@ -131,6 +131,23 @@ class Store:
             self.db.execute("DELETE FROM queue WHERE operation=?", (op,))
             self.record(op, "terminal:cancelled", "terminal", "core", state="cancelled", content=cause)
 
+        if cause == "context_reset":
+            self.retire_unmapped_unknowns(conversation)
+
+    def retire_unmapped_unknowns(self, conversation=None):
+        # A crash before DSH returned a message ID leaves no recipient to query.
+        # The caller owns the transaction that advanced the boundary or recovered the Core.
+        rows = self.db.execute("""
+            SELECT t.operation,t.session FROM turns t JOIN conversation_turns q USING(operation)
+            JOIN conversations d ON d.id=q.conversation_id
+            WHERE t.state='unknown' AND t.message IS NULL AND q.context_generation<>d.context_generation
+                AND (? IS NULL OR d.id=?)
+        """, (conversation, conversation)).fetchall()
+        for op, session in rows:
+            self.record(op, "terminal:cancelled", "terminal", "core", session=session,
+                        state="cancelled", content="context_reset")
+            self.db.execute("UPDATE turns SET state='cancelled' WHERE operation=?", (op,))
+
     def retire_queue(self, grant, cause):
         """A missing admission belongs to a synthetic Host (including pre-A7 queues)."""
         with self.db:
@@ -287,11 +304,16 @@ class Store:
 
     def interrupted(self):
         with self.db:
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
             interrupted = self.db.execute("SELECT * FROM turns WHERE state IN (?,?,?)", IN_FLIGHT).fetchall()
             for turn in interrupted:
                 self.record(turn["operation"], "terminal:unknown", "terminal", "core",
                             session=turn["session"], native_id=turn["message"], state="unknown")
             self.db.execute("UPDATE turns SET state='unknown' WHERE state IN (?,?,?)", IN_FLIGHT)
+
+            if self.schema_version >= 14:
+                self.retire_unmapped_unknowns()
 
     def tools(self, op):
         return [dict(row) for row in self.db.execute("""

@@ -54,6 +54,25 @@ class ContextResetTests(unittest.TestCase):
         self.assertEqual(recovered["current"]["context_generation"], 3)
         self.assertEqual(self.store.db.execute("SELECT count(*) FROM operations").fetchone()[0], 0)
 
+    def test_unmapped_unknown_retires_on_either_side_of_restart(self):
+        for index, restart_first in enumerate((True, False)):
+            op = f"unmapped-{index}"
+            self.store.submit(op, "同一文本", scope=self.scope)
+            self.store.claim(f"session-{index}")
+            if restart_first:
+                self.store.interrupted()
+                self.assertEqual(self.store.get(op)["turn_state"], "unknown")
+            self.commit(self.preview(f"reset-{index}"))
+            self.store.interrupted()
+            result = self.store.get(op)
+            self.assertEqual(result["turn_state"], "cancelled")
+            self.assertIsNone(result["message"])
+            self.assertFalse(self.store.submit(op, "同一文本", scope=self.scope))
+            self.assertFalse(self.store.reconciliation_targets())
+            self.assertEqual(self.store.db.execute("""
+                SELECT content FROM conversation_history WHERE operation=? AND entry_key='terminal:cancelled'
+            """, (op,)).fetchone()[0], "context_reset")
+
     def test_input_invalidates_preview_terminal_does_not(self):
         store, scope = self.store, self.scope
         empty = self.preview()
