@@ -343,13 +343,19 @@ static void layout(NSWindow *window, NSArray *views) {
         NSUInteger i = [command[@"screen"] unsignedIntegerValue];
         if (i < NSScreen.screens.count) {
             NSRect area = NSScreen.screens[i].visibleFrame;
-            [_results setFrameTopLeftPoint:NSMakePoint(NSMinX(area)+8,NSMaxY(area)-8)];
-            [_preview setFrameTopLeftPoint:NSMakePoint(NSMaxX(area)-_preview.frame.size.width-8,NSMaxY(area)-8)];
-            // Pin only the four windows owned by this measurement Renderer.
+            // Leave the physical display edges clear of transient system UI.
             NSWindow *chat = [NSApp windowWithWindowNumber:[command[@"chat_window"] integerValue]];
             NSWindow *pet = [NSApp windowWithWindowNumber:[command[@"pet_window"] integerValue]];
             if (chat && pet) {
-                [chat setFrameOrigin:NSMakePoint(NSMaxX(area)-chat.frame.size.width-8,NSMinY(area)+8)];
+                CGFloat topHeight = MAX(_results.frame.size.height, _preview.frame.size.height);
+                CGFloat bottomHeight = MAX(chat.frame.size.height, pet.frame.size.height);
+                CGFloat middle = NSMidX(area), gap = 12;
+                CGFloat top = NSMidY(area) + (topHeight + gap + bottomHeight)/2;
+                CGFloat lowerTop = top - topHeight - gap;
+                [_results setFrameTopLeftPoint:NSMakePoint(middle - gap - _results.frame.size.width, top)];
+                [_preview setFrameTopLeftPoint:NSMakePoint(middle + gap, top)];
+                [pet setFrameTopLeftPoint:NSMakePoint(middle - gap - pet.frame.size.width, lowerTop)];
+                [chat setFrameTopLeftPoint:NSMakePoint(middle + gap, lowerTop)];
                 for (NSWindow *window in @[pet,chat,_results,_preview])
                     window.level = NSFloatingWindowLevel + 1;
             }

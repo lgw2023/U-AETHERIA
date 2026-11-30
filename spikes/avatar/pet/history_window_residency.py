@@ -67,7 +67,7 @@ def run(opts):
                         result = search_control(pet, "more")
                     search_state = search_control(pet, "view")
                     assert search_state["highlight"] == "我的工作日", search_state
-                # Place only the two test windows. WindowServer checks bounds without reading pixels.
+                # Place only the windows owned by the test Renderer. WindowServer checks bounds without reading pixels.
                 frame = pet.window()
                 for index in range(frame["screens"]):
                     if index:
@@ -83,7 +83,7 @@ def run(opts):
                         break
                 else:
                     raise AssertionError("No unobscured display for the pet and QuickChat")
-                # The receipt and native image have been checked. Keep the same two windows open.
+                # The receipt and native image have been checked. Keep the measured windows open.
                 def sample_search():
                     current = search_control(pet)
                     assert current["visible"] and current["preview"] and current["highlight"] == "我的工作日"
