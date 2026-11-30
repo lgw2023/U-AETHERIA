@@ -8,7 +8,7 @@
 
 从「快捷聊天…」选角色，打开「管理会话…」→「搜索历史…」。输入关键词后显式搜索。选结果，点「查看原文」，在只读窗口翻前后文；「返回结果」回到原列表位置。需要继续聊天时点「在快捷聊天中定位」或带切换说明的按钮。归档目标在管理窗恢复后重新搜索。[完整操作](../ui-ux/screens/macos-chat.md#ava-a19-搜索历史)
 
-本机 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13。实现起点为 `2925a5d6426c0ac3d9253fa4903ad87cd5ee29e5`，正常包与验收包均由含外观 #182 的干净提交 `c0c8bce8262d5937c2f543084a3f5d99df2bfcc2` 构建。原始轨迹、夹具库和签名清单在仓库外的 `/Volumes/SSD1/.aetheria-a19`。下述相对证据路径以该目录为根。
+本机 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13。实现起点为 `2925a5d6426c0ac3d9253fa4903ad87cd5ee29e5`，交付的正常包与常驻验收包均由含外观 #182 的干净提交 `18ba9486328c006f23069ce895a4108cd8bd3858` 构建。原始轨迹、夹具库和签名清单在仓库外的 `/Volumes/SSD1/.aetheria-a19`。下述相对证据路径以该目录为根。
 
 ## 查询成本与字节边界
 
@@ -41,9 +41,9 @@ SQLite 通过 `history_search_role` 或 `history_search_chat` 按作用域和序
 
 ## 包与升级证据
 
-正常包 CDHash 为 `1ecea04964d548f033389e31ede757ee67035421`，验收包为 `307972c5c7342e2da23c49addab9e66d9060d451`。正常包的 103 个 Git 运行时文件与包内全部 110 个文件逐项核对，严格验签通过。基础装 43 项、工作装 14 项合成素材清单通过，包内工作装索引含 work/W01、work/E01、work/E07 三条路由。A18 可恢复包保存在 `~/.aetheria-a19/restore-a18/U-AETHERIA.app`，完整清单与更新前相同，CDHash 为 `de25a4417d5e6ec48669acc9db809d25fa4629a6`。
+正常包 CDHash 为 `9b71a96a35bee0e853cd33a258f24e3e33424663`，验收包为 `90f62262264c5ebef9e480b9b2a43fe3b2bc0652`。正常包的 103 个 Git 运行时文件与包内全部 110 个文件逐项核对，严格验签通过。基础装 43 项、工作装 14 项合成素材清单通过，包内工作装索引含 work/W01、work/E01、work/E07 三条路由。A18 可恢复包保存在 `~/.aetheria-a19/restore-a18/U-AETHERIA.app`，完整清单与更新前相同，CDHash 为 `de25a4417d5e6ec48669acc9db809d25fa4629a6`。
 
-在隔离资料中由原签名包创建合成凭据，搬移原包后仍能读取。新正常包显示「钥匙串未授权」，从用户界面可见系统授权重读及使用原签名包恢复的路径。原签名包移除了合成项，管理期间准入与 Provider 请求均为 0。证据见 `accepted.json`、`qa-candidate.json`、`backup.json`、`packaged-work-expressions.json` 及 `~/.aetheria-a19/upgrade-accepted/summary.json`。
+在隔离资料中由原签名包创建合成凭据，搬移原包后仍能读取。新正常包显示「钥匙串未授权」，从用户界面可见系统授权重读及使用原签名包恢复的路径。原签名包移除了合成项，管理期间准入与 Provider 请求均为 0。证据见 `release-final.json`、`probe-final.json`、`backup.json`、`packaged-work-expressions.json` 及 `~/.aetheria-a19/upgrade-release/summary.json`。
 
 ## 原生分页、失效与回归
 
@@ -57,6 +57,8 @@ SQLite 通过 `history_search_role` 或 `history_search_chat` 按作用域和序
 | A15 会话管理、A18 翻页与阅读锚点、丢发送回执 | 0、0、0 | `a15-integrated/`、`a18-integrated/`、`receipts-integrated/` |
 | A9 来源和准入，A12 在途纠正、停止使用 | 0、0、0 | `a9/`、`a12-prefix-correct/`、`a12-prefix-forget/` |
 | A16 启动与待确认操作恢复，A17 合成凭据读写、故障与重启 | 0、0 | `a16-integrated/`、`~/.aetheria-a19/a17/` |
-| 正常签名包跨签名恢复 | 0 | `~/.aetheria-a19/upgrade-accepted/` |
+| 正常签名包跨签名恢复 | 0 | `~/.aetheria-a19/upgrade-release/` |
 
-上述专项均在本次交付期间重跑。A9 的运行记录为干净的 `abf675ac8426c296bfdda2a6130c33dc6c87ee10`；A3、A5、A12、A15、A18 专项结束时记录为干净的 `41be20224c8361b0f9de0045ea7ca7cede156fb1`。比对正常包的构建提交，差异限 A19 验收脚本、Core 测试及报告。A12 两个故障场景使用已关闭的 A18 合成 seed 的独立副本。A17 在外置盘的一次启动未创建控制管道，采样显示测试 Bootstrap 在打开夹具目录的锁时等待；终止该专属测试进程后，在用户目录用同签名包和全新隔离资料重跑通过。A17 两个 loopback 服务分别收到 5 和 1 次合成短测请求，外部请求 0。日常 A7/A9/A12 仍禁用，原 grant 的准入数为 2/2、3/3、3/3。
+上述专项均在本次交付期间重跑。A9 的运行记录为干净的 `abf675ac8426c296bfdda2a6130c33dc6c87ee10`；A3、A5、A12、A15、A18 专项结束时记录为干净的 `41be20224c8361b0f9de0045ea7ca7cede156fb1`。这些短测与首轮正常包构建 `c0c8bce8262d5937c2f543084a3f5d99df2bfcc2` 的差异限于 A19 验收脚本、Core 测试及报告。最终构建另调整了 A19 的实际正文选区和验收窗摆放，两版的 Core、启动器、凭据、认知路径及构建脚本相同。A12 两个故障场景使用已关闭的 A18 合成 seed 的独立副本。A17 在外置盘的一次启动未创建控制管道，采样显示测试 Bootstrap 在打开夹具目录的锁时等待；终止该专属测试进程后，在用户目录用同签名包和全新隔离资料重跑通过。A17 两个 loopback 服务分别收到 5 和 1 次合成短测请求，外部请求 0。日常 A7/A9/A12 仍禁用，原 grant 的准入数为 2/2、3/3、3/3。
+
+自审另发现超长正文被省略时，查询「省略」可能选中界面提示。最终构建在两个窗口都从实际消息正文计算 UTF-16 选区。AppKit 复测将「省略」写入超过 140 KiB 的消息，读回两处可见省略提示和空选区，同时复核普通消息、来源操作及绑定代次，见 `native-omission/summary.json`。
