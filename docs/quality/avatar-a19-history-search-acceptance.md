@@ -8,7 +8,7 @@
 
 从「快捷聊天…」选角色，打开「管理会话…」→「搜索历史…」。输入关键词后显式搜索。选结果，点「查看原文」，在只读窗口翻前后文；「返回结果」回到原列表位置。需要继续聊天时点「在快捷聊天中定位」或带切换说明的按钮。归档目标在管理窗恢复后重新搜索。[完整操作](../ui-ux/screens/macos-chat.md#ava-a19-搜索历史)
 
-本机 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13。实现起点为 `2925a5d6426c0ac3d9253fa4903ad87cd5ee29e5`，交付的正常包与常驻验收包均由含 iOS #183 与外观 #182、#187 的干净提交 `e61c22eb8c9d64e239914162b1996b1d1a7f4122` 构建。原始轨迹、夹具库和签名清单在仓库外的 `/Volumes/SSD1/.aetheria-a19`。下述相对证据路径以该目录为根。
+本机 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13。实现起点为 `2925a5d6426c0ac3d9253fa4903ad87cd5ee29e5`，正式常驻阶段的正常包与验收包均由含 iOS #183 与外观 #182、#187 的干净提交 `e61c22eb8c9d64e239914162b1996b1d1a7f4122` 构建。原始轨迹、夹具库和签名清单在仓库外的 `/Volumes/SSD1/.aetheria-a19`。下述相对证据路径以该目录为根。
 
 ## 查询成本与字节边界
 
@@ -41,7 +41,7 @@ SQLite 通过 `history_search_role` 或 `history_search_chat` 按作用域和序
 
 ## 包与升级证据
 
-正常包 CDHash 为 `0dbdbbf90dfd767d894dd5a0822e32cc24847adc`，验收包为 `391863e1ca06bfdf434337a8000cdd920ca9f071`。正常包的 103 个 Git 运行时文件与包内全部 110 个文件逐项核对，严格验签通过。基础装 43 项、工作装 14 项合成素材清单通过，包内工作装索引含 work/W01、work/E01、work/E07 三条路由。A18 可恢复包保存在 `~/.aetheria-a19/restore-a18/U-AETHERIA.app`，完整清单与更新前相同，CDHash 为 `de25a4417d5e6ec48669acc9db809d25fa4629a6`。
+正式常驻阶段的正常包 CDHash 为 `0dbdbbf90dfd767d894dd5a0822e32cc24847adc`，验收包为 `391863e1ca06bfdf434337a8000cdd920ca9f071`。正常包的 103 个 Git 运行时文件与包内全部 110 个文件逐项核对，严格验签通过。基础装 43 项、工作装 14 项合成素材清单通过，包内工作装索引含 work/W01、work/E01、work/E07 三条路由。A18 可恢复包保存在 `~/.aetheria-a19/restore-a18/U-AETHERIA.app`，完整清单与更新前相同，CDHash 为 `de25a4417d5e6ec48669acc9db809d25fa4629a6`。
 
 在隔离资料中由原签名包创建合成凭据，搬移原包后仍能读取。新正常包显示「钥匙串未授权」，从用户界面可见系统授权重读及使用原签名包恢复的路径。原签名包移除了合成项，管理期间准入与 Provider 请求均为 0。证据见 `integrated-normal.json`、`integrated-probe.json`、`backup.json`、`packaged-work-expressions.json` 及 `~/.aetheria-a19/upgrade-integrated/summary.json`。
 
@@ -89,7 +89,13 @@ SQLite 通过 `history_search_role` 或 `history_search_chat` 按作用域和序
 
 同一时点各进程 RSS 之和中位 205.9 MiB、峰值 348.7 MiB，含共享页。末次合格样本先写入 `measurement-sealed.json`，再退出。所属 9 个 PID 全部消失，原生定时器为 0。采样文件 SHA-256 为 `e15dc8d3ed08f5420c8d66dd89f1e2e26448affc1e0aa17837f9ea5e586bfc4a`，原始证据在 `~/.aetheria-a19/residency-merged/`。
 
-早期段在快捷聊天窗口关闭后中断。最后一个合格样本为 101.055 秒，共四个样本，已核对该段所属进程退出及定时器归零。见 `formal1/interruption.json`，该段单独计时。第二段有 28 个合格样本，末次为 911.078 秒，随后快捷聊天被另一浮窗遮挡 33%。该段定时器归零，九个所属进程均已退出，详见 `~/.aetheria-a19/formal-accepted/interruption.json`。随后为了修正超长正文省略提示的高亮，主动停止旧版本的第三段（102.026 秒、4 个样本，定时器清零、九个所属 PID 全部退出），见 `~/.aetheria-a19/formal-final/interruption.json`。第四段的末次合格样本为 338.987 秒，随后系统顶层窗口遮挡快捷聊天底部 32 点（3.6%），详见 `~/.aetheria-a19/residency-release/interruption.json`。第五段在 809.084 秒后检测到同一 Renderer 的浮窗覆盖结果窗 6.2%，见 `~/.aetheria-a19/residency-center/interruption.json`。主线整合后的首次常驻持续 1083.968 秒，随后外部窗口覆盖了回落到原锚点的桌宠，见 `~/.aetheria-a19/residency-integrated/interruption.json`。上述中断段均独立计时。最后一次采样沿用原签名包，验收脚本把合成资料的保存锚点也设在副屏内部。最终常驻使用 `integrated-probe.json` 记录的签名验收包，四窗集中于副屏中央；完成所有控件操作后，验收窗口固定并透传鼠标。逐样本核对实际窗口几何和完整可见性。验收包和正常包均由同一整合提交构建。最终受验 head 的正常构建预处理文本、103 个运行时文件与包逐项一致，见 `source-match.json`。
+早期段在快捷聊天窗口关闭后中断。最后一个合格样本为 101.055 秒，共四个样本，已核对该段所属进程退出及定时器归零。见 `formal1/interruption.json`，该段单独计时。第二段有 28 个合格样本，末次为 911.078 秒，随后快捷聊天被另一浮窗遮挡 33%。该段定时器归零，九个所属进程均已退出，详见 `~/.aetheria-a19/formal-accepted/interruption.json`。随后为了修正超长正文省略提示的高亮，主动停止旧版本的第三段（102.026 秒、4 个样本，定时器清零、九个所属 PID 全部退出），见 `~/.aetheria-a19/formal-final/interruption.json`。第四段的末次合格样本为 338.987 秒，随后系统顶层窗口遮挡快捷聊天底部 32 点（3.6%），详见 `~/.aetheria-a19/residency-release/interruption.json`。第五段在 809.084 秒后检测到同一 Renderer 的浮窗覆盖结果窗 6.2%，见 `~/.aetheria-a19/residency-center/interruption.json`。主线整合后的首次常驻持续 1083.968 秒，随后外部窗口覆盖了回落到原锚点的桌宠，见 `~/.aetheria-a19/residency-integrated/interruption.json`。上述中断段均独立计时。最后一次采样沿用原签名包，验收脚本把合成资料的保存锚点也设在副屏内部。最终常驻使用 `integrated-probe.json` 记录的签名验收包，四窗集中于副屏中央；完成所有控件操作后，验收窗口固定并透传鼠标。逐样本核对实际窗口几何和完整可见性。验收包和正常包均由同一整合提交构建。这一阶段的正常包与验收包构建自同一干净提交。
+
+## 最后并入的外观资源诊断
+
+首个干净 PR head `28993f7c30f02e05d52180fb283d84e9c69d3e5a` 四组门禁全部通过后，main 新合入外观资源诊断 #190。交付构建 `39ad9820930a7190e69e65c0f0fa029c5a55747b` 保留这项并行改动。与正式常驻包的提交 `e61c22eb8c9d64e239914162b1996b1d1a7f4122` 相比，Core、快捷聊天、搜索窗、PetWindow 和 WorkshopPlayer 的文件内容相同。与首个受验 head 相比，常驻脚本与可见性检查工具也相同。变更包含外观管理窗口、资源检查缓存、运行时分发和打包清单。正式 1,804.032 秒的原始证据归属前述常驻版本。
+
+交付正常包 CDHash 为 `a67d577271b29b3dce871f188c1030f3dc648fd5`，验收包为 `185cd064950a03ab9c01301cd94c88ecb8f9f844`。严格验签及清单核对覆盖 105 个 Git 运行时文件、112 个包文件，含新增诊断模块和 DeepSeek 素材来源索引。整合包重新走完无绑定搜索、精确原文、返回位置、生成中预览、显式绑定和记忆来源闭环，并复核原生赋图和同命令 Core 回执。副屏断开后，单屏附加短测两次遇到外部浮窗遮挡，未形成第二个 120 秒样本，定时器已清理。正式连续时长仍采用上文 1,804.032 秒的封存记录。正常包重新执行 A17 合成 Keychain 跨签名恢复，准入和 Provider 请求均为 0。证据为 `delivery-normal.json`、`delivery-probe.json`、`source-match.json`、`native-diagnostics-main/summary.json` 及 `~/.aetheria-a19/{diagnostic-short,diagnostic-short-retry,upgrade-delivery}/`。
 
 ## 最终门禁与安装记录
 
