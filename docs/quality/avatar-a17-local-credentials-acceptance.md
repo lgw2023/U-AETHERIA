@@ -19,7 +19,7 @@
 
 本机证据根为 `~/.aetheria-a17/run-AVhiyk/`。原始 trace、回执、数据库和构建包保存在仓库外。以下测试使用运行时生成的临时值。两个接收方均为本机 loopback，仅在内存比对鉴权头。
 
-**交付状态**　原生功能矩阵已通过，连续 1800 秒可见常驻仍待完成。
+下表记录干净实现提交 `a770a0a7f52b90c672d28f6e3d4a56f3d4572293` 的原生功能专项。正式常驻和更新签名包的证据另存于 `~/.aetheria-a17/closeout-zwC1lb/`。
 
 ### 原生结果
 
@@ -39,17 +39,48 @@
 
 完整正常包通过自身安全输入框再次实测。原 CDHash `8e7b318a0665d84f73c5472364eecd58faf3b984` 冷开及搬移后均装载。另一正常包 `03cdefa2a1e310357a9439cf80501bc4e0d3f343` 的当前 Host 未装载该项，窗口提示「系统授权并重新读取」并给出原包恢复路径。回原位置的原包成功移除。关闭编辑窗口后再次点击空保存，确认为空。管理阶段请求与准入均为 0，扫描 228 个文件。系统授权面板的人工允许、取消操作未执行。保留系统默认项访问限制。此 ad-hoc 包使用文件型钥匙串，Xcode 对控制系统交互的 SecKeychainSetUserInteractionAllowed 给出弃用警告。证据在 `final-signing/summary.json`。
 
-### 连续原生常驻
+### 构建与证据复用
 
-截至本记录，连续 1800 秒仍待完成。一次在无遮挡状态最后采样到 1774.148 秒，收尾采样发现更高层窗口覆盖整个桌宠。整合 #170 后再次运行，副屏从当前会话的显示器列表消失，最后一次合格采样为 152.960 秒，剩余显示器各候选位置均有系统窗口遮挡。该事实仅由窗口几何和显示器数量确认。各中断段单独保存在 `interrupted.json`；时间没有拼接。最终正式验收、合并与日常安装须待有效连续段完成。
+| 版本 | 源码提交 | QA CDHash | 正常包 CDHash |
+| --- | --- | --- | --- |
+| 原生功能矩阵 | `a770a0a7f52b90c672d28f6e3d4a56f3d4572293` | `51580dd5116d9314443a5e7edb253ffd64e06dbb` | `8e7b318a0665d84f73c5472364eecd58faf3b984` |
+| 本次正式常驻和日常包 | `1d1be7da975919b1791f0e6e0681c4fbe1adb60d` | `5acb50c351dfccf901e31c8de09ac7c5652863c6` | `8185bf70dc7eb070fad7a2a42cf28e88e339d8ff` |
 
-### 版本与回归
+候选提交 `510829ad659f2592af71ab83ef2851769630da32` 相对原生功能矩阵的源码只增加本报告。集成 iOS #168 后，两个包的 100 个自有运行时文件中，只有 `spikes/avatar/web/renderer.js` 内容变化。两包文件总数均为 107。完整路径与摘要见 `qa.json`、`normal.json`，逐文件差异见 `equivalence.json`。新包分别从包内导入服装模块，核验基础资源 43 项和工作动作 14 项；外观 #163、#167、#170 及 iOS #124 均已保留。
 
-- 平台为 macOS 26.5.1 arm64、Xcode 26.6、项目 Python 3.12.13。正式验收包从干净提交 `a770a0a7f52b90c672d28f6e3d4a56f3d4572293` 构建，CDHash `51580dd5116d9314443a5e7edb253ffd64e06dbb`。同源码正常包与验收包含 100 个自有运行时文件，各有 107 个文件对象。独立包导入服装、表情、工作动作和样品核验模块，用合成样品分别核验 43 与 14 项。见 `integrated-qa.json`、`integrated-normal.json` 和对应 outfits 日志。
-- 已集成外观 #163、后续 #167、#170，并保留 iOS #124。本报告记录独立原生功能回归及常驻的当前进展；打包输入、产品代码和构建脚本与最终提交一致。九项原生 A14／A16 回归及七项 Core 集成均重新运行，逐项退出 0。见 `final-regression/summary.json` 与 `final-core/core-integration.json`。
-- 凭据与资料专项单测 13 项通过。Transport 在 Node 26 和最低 Node 22.12 的 SQLite 启动标志下均校验正向与错配目标。见 `integrated-fences.log`、`integrated-transport.log` 和 `integrated-min-transport.log`。各项均重新运行于正式包的干净源码提交。
-- A7、A9、A12 真实试航保持 disabled，用量 2/2、3/3、3/3，新增真实 Provider 请求为 0。已完成的预检查见 `integrated-precheck.log`。GitHub Actions 保持关闭。
+共享 Renderer 新增了对准备中模型的取消和资源清理。对应宿主测试 14 项通过。新正常包从 LaunchServices 冷开和搬移后都能装载其新建的验收项；换为原矩阵的正常包后，系统拒绝该 CDHash 装载同一项。回原位置的新包成功移除，管理请求及准入均为 0。关闭安全输入框后空保存验证通过，扫描 229 个文件。实际升级方向另取同签名旧包写入新建验收项，再以新正常包冷开，当前 Host 未装载该项，界面显示未授权及恢复入口。两轮都用原写入包回原位置清理。见 `shared-renderer-tests.log`、`signing/summary.json`、`upgrade/summary.json`。
 
-### 本机门禁记录
+凭据读取、Core/DSH 路由匹配、接收方隔离、原生安全输入、启动监督和对应测试脚本的源码未变。沿用实现提交的九项 A14/A16 原生回归、七项 Core 集成、13 项凭据与资料单测及 Node 26 / 22.12 transport 专项，原始退出码、工作树和提交见 `equivalence.json`。签名行为和长时资源观测采用本轮新包的实测结果。
 
-干净产品提交 `a770a0a7f52b90c672d28f6e3d4a56f3d4572293` 已通过项目 Python 3.12.13 四组本机检查。contracts、synthetic、art-preview、native-workshop 退出码依次为 0、0、0、0，起止提交一致，`clean_commit=true`。原始结果为 `/Volumes/SSD1/.aetheria-a17/product-head/u-aetheria-checks-2red6d0k/summary.json`。最终合并前须对含完整常驻报告的 PR head 重新执行。
+### 正式连续可见常驻
+
+2026-11-30，macOS 26.5.1 arm64，Xcode 26.6。以下为上海时间。
+
+| 阶段 | 结果 |
+| --- | --- |
+| 预检 | 两扇窗口完整位于有效显示区域，当前 Space、原生可见及几何无遮挡均通过。两轮 loopback 聊天均产生新原生赋图和同一命令的 Core completed 回执，核对角色、会话、operation、turn、attempt、接收方及原生正文。 |
+| 正式测量 | 14:17:58.096 开始，14:48:00.135 取得末次合格几何样本，连续 **1802.097 秒**，共 61 个采样点。Renderer PID 16535，桌宠窗口 50807，Bootstrap PID 16524，连接窗口 50801，显示器 ID 3。逐点核对上述身份、当前 Space、两窗完整落屏、无遮挡及九个进程身份。 |
+| 封存与退出 | 14:48:00.155 保存资源、几何、预检回执和每个采样的哈希后触发退出。14:48:01.244 完成退出核对。launcher、Host、Renderer 的退出回执为 0，活动计时器 0，九个所属进程残留 0。验收项在独立清理阶段移除。 |
+
+预检聊天 HTTP 和准入均为 2。正式段 HTTP、准入、凭据管理专用请求和钥匙串读取增量均为 0，安全输入框始终为空。跟随读取 152 → 7352，并发峰值 1，trace 丢弃 0，普通图及表情图缓存为 1 和 8。
+
+| 进程 | CPU % 中位 / 峰值 | RSS MiB 中位 / 峰值 |
+| --- | ---: | ---: |
+| Host | 0.80 / 1.20 | 13.36 / 16.56 |
+| Core | 3.60 / 5.80 | 18.00 / 21.00 |
+| DSH | 0.00 / 40.00 | 4.48 / 208.09 |
+| launcher | 0.10 / 0.30 | 19.06 / 22.00 |
+| Bootstrap | 0.30 / 0.80 | 24.47 / 56.33 |
+| Renderer | 2.30 / 3.60 | 28.84 / 75.12 |
+| WebKit web | 0.00 / 0.10 | 6.97 / 14.14 |
+| WebKit gpu | 0.00 / 0.00 | 10.34 / 16.42 |
+| WebKit network | 0.00 / 0.10 | 6.84 / 11.09 |
+| 同拍合计 | 7.20 / 48.80 | 134.38 / 440.77 |
+
+本轮证据见 `formal/preflight.json`、`formal/turns-audit.json`、`formal/geometry.jsonl`、`formal/measurement-sealed.json`、`formal/exit-cleanup.json` 和 `formal/audited.json`。旧中断段独立索引见原证据根的 `interrupted.json`。例如，1774.148 秒段的最后采样时间为 11:21:13.907，收尾几何检查未通过；这段缺少 1800 秒合格样本。其余中断段、操作丢回执和写入中断注入均未计入正式时长。
+
+### 最终受验提交与安装记录
+
+最终受验提交可在仓库通过 `git log -1 --format=%H --fixed-strings --grep='docs(quality): seal the AVA-A17 visible residency'` 定位。从本轮签名包源码到该提交只更新本报告。四组门禁由项目 Python 3.12 在该提交上完整执行。最终完整 SHA、各组退出码、实际 merge、安装路径、实装 CDHash 与备份记录由关联 PR 及本轮证据根的 `delivery.json` 对账。[Issue #164 和关联 PR](https://github.com/lgw2023/U-AETHERIA/issues/164)
+
+A7、A9、A12 保持 disabled，用量 2/2、3/3、3/3，新增真实 Provider 请求为 0。GitHub Actions 保持关闭。未执行系统授权面板的人工允许、取消或真实供应商鉴权。
