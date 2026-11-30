@@ -1,0 +1,36 @@
+{
+  "issue": 172,
+  "baseline": "34022a13c51b66bc2f13ae39f69803e7b376006c",
+  "platform": "macOS arm64",
+  "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/qiguang-appearance-preview-r01/",
+  "evidence": {
+    "signed_entry": "a16-final/ui.jsonl",
+    "native": "native-final/cases.jsonl",
+    "events": "native-final/native.jsonl",
+    "window_recordings": [
+      "native-final/base1.mp4",
+      "native-final/base2.mp4",
+      "native-final/work1.mp4",
+      "native-final/work2.mp4"
+    ],
+    "pixels": "native-final/source-pixels.json",
+    "ownership": "ownership-final/cases.jsonl",
+    "gates": "gates",
+    "delivery": "acceptance.json",
+    "merged_tree": "merge-tree.json",
+    "video_phases": "native-final/video-classification.json",
+    "layout_and_chat": "layout-audit-final/cases.jsonl",
+    "previous_integration": "before-a17-7b1ab5c/"
+  },
+  "counts": {
+    "new_art": 0,
+    "external_provider_requests": 0,
+    "preview_provider_requests": 0,
+    "new_full_residency_runs": 0,
+    "development_loopback_messages": 2,
+    "pre_A17_integration_loopback_messages": 3
+  },
+  "controlled_chat_counts": "acceptance.json",
+  "visual_reference": "1086×1448 accepted originals, display-profile offscreen AppKit reference and owned-window captures",
+  "integration_base": "d4f693a36c653a6f6af7e6d4e7a0aa0ebfe3ad29"
+}

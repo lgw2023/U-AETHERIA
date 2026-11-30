@@ -8,6 +8,7 @@
 - (void)openBeside:(NSWindow *)pet state:(NSDictionary *)state;
 - (void)update:(NSDictionary *)state;
 #ifdef PET_INSTRUMENTATION
+- (NSDictionary *)previewMetrics;
 + (NSDictionary *)liveResources;
 - (void)press:(NSString *)command;
 #endif
