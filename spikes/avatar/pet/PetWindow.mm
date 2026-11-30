@@ -78,7 +78,9 @@ static NSString *json(id value) {
     NSView *_portrait;
     PetOutfits *_outfits;
     AppearanceWindow *_appearance;
-    NSString *_appearanceOwner;
+    NSString *_appearanceOwner, *_importFeedback;
+    NSDictionary *_importTask;
+    NSOpenPanel *_samplePicker;
     NSMutableDictionary *_thumbnailCache;
     NSDictionary *_appearanceRequest, *_appearanceIdentity;
     NSUInteger _bindingGeneration;
@@ -303,15 +305,51 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         if ([reasons[cmd] isEqual:@"动作已暂停或已启用减少动态"])
             reasons[cmd] = [self flag:@"still"] ? @"当前已暂停动作" : @"已开启减少动态";
     }
+    BOOL importing = [_importTask[@"running"] boolValue];
+    for (NSString *key in @[@"base", @"work"])
+        if (importing) reasons[[@"import/" stringByAppendingString:key]] = @"请等待当前安装结束";
+    if (!importing || ![_appearanceOwner isEqual:_importTask[@"owner"]])
+        reasons[@"import/cancel"] = @"当前面板没有可取消的安装";
+    state[@"import_task"] = _importTask ?: @{};
+    state[@"import_feedback"] = _importFeedback ?: @"";
     state[@"reasons"] = reasons;
     return state;
 }
 - (void)refreshAppearance {
     if (_appearance.window) [_appearance update:[self appearanceState]];
 }
+- (void)observeImport:(NSDictionary *)task {
+    if ([task[@"sequence"] unsignedIntegerValue] <= [_importTask[@"sequence"] unsignedIntegerValue]) return;
+    _importTask = task;
+}
+- (void)cancelImport:(NSString *)owner {
+    if ([_importTask[@"running"] boolValue] && [owner isEqual:_importTask[@"owner"]])
+        [self observeImport:post(@"resource_cancel", @{@"owner":owner, @"import_id":_importTask[@"import_id"]})[@"task"]];
+}
+- (void)chooseSampleFor:(NSString *)outfit owner:(NSString *)owner {
+    if (_samplePicker || [_importTask[@"running"] boolValue]) return;
+    NSOpenPanel *picker = NSOpenPanel.openPanel;
+    _samplePicker = picker;
+    NSString *name = [outfit isEqual:@"base"] ? @"基础装 C03 完整" : @"工作装合书至空手十四源";
+    picker.message = [NSString stringWithFormat:@"选择%@样本的 sample.json", name];
+    __weak PetController *weak = self;
+    [picker beginSheetModalForWindow:_appearance.window completionHandler:^(NSModalResponse response) {
+        PetController *s = weak;
+        if (!s || picker != s->_samplePicker || ![owner isEqual:s->_appearanceOwner]) return;
+        s->_samplePicker = nil;
+        if (response != NSModalResponseOK) return;
+        NSDictionary *fields = @{@"owner":owner, @"import_id":NSUUID.UUID.UUIDString.lowercaseString,
+                                 @"outfit":outfit, @"sample":picker.URL.path};
+        NSDictionary *reply = post(@"resource_import", fields);
+        [s observeImport:reply[@"task"]];
+        s->_importFeedback = reply[@"error"] ?: (reply[@"task"] ? nil : @"无法受理安装，请重新选择 sample.json");
+        [s refreshAppearance];
+    }];
+}
 - (void)openAppearance {
     if (!_appearance.window) {
-        _appearanceOwner = NSUUID.UUID.UUIDString;
+        _appearanceOwner = NSUUID.UUID.UUIDString.lowercaseString;
+        _importFeedback = nil;
         _outfits.managerOwner = _appearanceOwner;
         if (!_thumbnailCache) _thumbnailCache = [NSMutableDictionary new];
         _appearance = [[AppearanceWindow alloc] initWithThumbnailCache:_thumbnailCache];
@@ -320,7 +358,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         NSString *owner = _appearanceOwner;
         _appearance.perform = ^(NSString *action, NSUInteger generation) {
             PetController *s = weak;
-            if (!s || ![owner isEqual:s->_appearanceOwner] || !s->_appearance.window || generation != s->_bindingGeneration) return;
+            if (!s || ![owner isEqual:s->_appearanceOwner] || !s->_appearance.window) return;
+            if ([action hasPrefix:@"import/"]) {
+                if ([action isEqual:@"import/cancel"]) [s cancelImport:owner];
+                else [s chooseSampleFor:action.lastPathComponent owner:owner];
+                return;
+            }
+            if (generation != s->_bindingGeneration) return;
             if ([action isEqual:@"refresh"]) { s->_appearanceIdentity = nil; [s poll:nil]; return; }
             if ([action hasPrefix:@"outfit/"]) {
                 NSDictionary *request = [s->_outfits performAction:action owner:s->_appearanceOwner];
@@ -332,6 +376,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _appearance.closed = ^{
             PetController *s = weak;
             if (!s || ![owner isEqual:s->_appearanceOwner]) return;
+            [s->_samplePicker cancel:nil];
+            s->_samplePicker = nil;
+            [s cancelImport:owner];
             s->_outfits.changed = nil;
             [s->_outfits cancelRequest:s->_appearanceRequest];
             s->_appearanceRequest = nil;
@@ -1088,6 +1135,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             self->_polling = NO;
             if (self->_finishing) return;
             if (observingOwner == self->_appearanceOwner || [observingOwner isEqual:self->_appearanceOwner] || self->_outfits.reconciling) {
+                if (self->_appearance.window && [observingOwner isEqual:self->_appearanceOwner])
+                    [self observeImport:r[@"import_task"]];
                 if (r[@"appearance"][@"identity"] && [scope isEqual:[self->_outfits observation]])
                     self->_appearanceIdentity = r[@"appearance"][@"identity"];
                 [self->_outfits observed:r[@"appearance"] forScope:scope];

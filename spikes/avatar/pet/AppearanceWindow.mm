@@ -61,6 +61,7 @@ static NSHashTable *panels, *images, *tasks;
 #endif
 @implementation AppearanceWindow {
     NSTextField *_identity, *_current, *_mode, *_notice, *_expressionTitle, *_motionTitle;
+    NSTextField *_importDescription, *_importStatus;
     NSStackView *_stack, *_expressions;
     NSMutableDictionary<NSString *, NSButton *> *_buttons;
     NSMutableArray<NSButton *> *_order;
@@ -185,6 +186,13 @@ static NSHashTable *panels, *images, *tasks;
         [cards addArrangedSubview:[NSStackView stackViewWithViews:@[image,description]]];
     }
     [self add:cards to:_stack];
+    _importDescription = [NSTextField wrappingLabelWithString:@""];
+    [self add:_importDescription to:_stack];
+    [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
+        [self button:@"安装或修复整套资源…" command:@"import/$"],
+        [self button:@"取消安装" command:@"import/cancel"]]]];
+    _importStatus = [NSTextField wrappingLabelWithString:@""];
+    [self add:_importStatus to:_stack];
     [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
         [self button:@"在桌宠中预览" command:@"outfit/preview/$"], [self button:@"应用衣装" command:@"outfit/apply/$"],
         [self button:@"安装或修复衣装…" command:@"outfit/repair/$"]]]];
@@ -295,6 +303,33 @@ static NSHashTable *panels, *images, *tasks;
     _current.stringValue = [NSString stringWithFormat:@"当前使用　%@\n当前画面　%@",name,_state[@"picture"]];
     _mode.stringValue = _state[@"mode"];
     BOOL base = [_selection isEqual:@"base"];
+    _importDescription.stringValue = base ? @"包含 E02 静态衣装、全身八表情、取书阅读放书动作" :
+        @"包含 W01 静态衣装、合书至空手动作";
+    NSDictionary *task = _state[@"import_task"];
+    NSMutableArray *lines = [NSMutableArray new];
+    if (task.count) {
+        NSString *name = [task[@"outfit"] isEqual:@"base"] ? @"基础装" : @"工作装";
+        NSDictionary *parts = @{@"static":@"静态衣装", @"expressions":@"八表情", @"motion":@"动作"};
+        NSString *stage = task[@"stage"], *target = parts[task[@"target"] ?: @""] ?: @"";
+        NSString *title = @{@"verify":@"正在核验样本", @"prepare":@"正在准备资源", @"wait":@"等待发布",
+                            @"complete":@"资源已就绪", @"cancelled":@"已取消", @"failed":@"安装失败"}[stage];
+        if (!title) title = [([stage isEqual:@"publish"] ? @"正在安装" : @"正在核验") stringByAppendingString:target];
+        [lines addObject:[NSString stringWithFormat:@"%@ · %@", name, title]];
+        NSDictionary *status = @{@"installed":@"安装并核验成功", @"reused":@"已就绪，无需改动",
+                                 @"ready":@"已就绪", @"pending":@"待补齐"};
+        for (NSString *key in @[@"static", @"expressions", @"motion"]) {
+            NSString *value = task[@"components"][key];
+            if (value) [lines addObject:[NSString stringWithFormat:@"%@　%@",parts[key],status[value]]];
+        }
+        if ([stage isEqual:@"failed"] || [stage isEqual:@"cancelled"]) {
+            if ([stage isEqual:@"failed"]) [lines addObject:task[@"error"]];
+            [lines addObject:[NSString stringWithFormat:@"如需重试，选中%@并再次点击整套安装。",name]];
+        }
+    }
+    if ([_state[@"import_feedback"] length]) [lines addObject:_state[@"import_feedback"]];
+    _importStatus.stringValue = [lines componentsJoinedByString:@"\n"];
+    _importStatus.hidden = !lines.count;
+    _buttons[@"import/cancel"].hidden = ![task[@"running"] boolValue];
     _expressions.hidden = !base;
     _expressionTitle.stringValue = [@"全身八表情 · " stringByAppendingString:resourceName(resources[@"expressions"])];
     _motionTitle.stringValue = [NSString stringWithFormat:@"%@ · %@", config[@"outfit_motions"][_selection][@"title"],

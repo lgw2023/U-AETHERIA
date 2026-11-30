@@ -3,11 +3,10 @@
 from dataclasses import dataclass
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import plistlib
 import re
-import tempfile
+from static_outfits import needs_repair, replace_file
 
 from aetheria_m0.outfits import package
 from assets import member
@@ -96,7 +95,7 @@ class MotionPackage:
             stamps.append((st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns))
         return digest(stamps)
 
-    def validate(self, record):
+    def validate(self, record, neutral=None):
         spec = record["spec"]
         motion = self.motion
         require(digest(spec) == record["digest"] == motion.digest and spec["dependency"] == package(motion.outfit),
@@ -106,7 +105,7 @@ class MotionPackage:
         sources = image_sources(spec)
         require(isinstance(images, list) and len(images) == len(sources) == motion.images
                 and len(spec["phases"]) == motion.phases, "incomplete motion package")
-        idle = self.static.read(motion.outfit)
+        idle = self.static.read(motion.outfit) if neutral is None else neutral
         for phase, image in zip(sources, images, strict=True):
             require(isinstance(image, bytes) and len(image) == phase["bytes"]
                     and sha256(image).hexdigest() == phase["sha256"], "motion PNG identity mismatch")
@@ -124,9 +123,8 @@ class MotionPackage:
         self.verified_revision = revision
         return data
 
-    def install(self, path):
+    def prepare(self, path, manifest, neutral):
         motion = self.motion
-        manifest = (base if motion == BASE else joined).verify_sample(path)
         require(manifest["input_kind"] == "original", "select a verified original sample")
         spec = identity(manifest, motion)
         require(digest(spec) == motion.digest, "unrecognized motion recipe")
@@ -136,15 +134,16 @@ class MotionPackage:
                 images.append(stream.read(source["bytes"] + 1))
         record = dict(spec=spec, digest=motion.digest, images=images, sample_commit=manifest["source_commit"],
                       intake=manifest["provenance"]["input_verification"])
-        self.validate(record)
-        self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as staged:
-            try:
-                plistlib.dump(record, staged, fmt=plistlib.FMT_BINARY)
-                require(staged.tell() <= motion.limit, "motion package exceeds its size limit")
-                staged.flush()
-                os.fsync(staged.fileno())
-                os.replace(staged.name, self.path)
-            finally:
-                Path(staged.name).unlink(missing_ok=True)
-        return {k: v for k, v in record.items() if k != "images"}
+        self.validate(record, neutral)
+        data = plistlib.dumps(record, fmt=plistlib.FMT_BINARY)
+        require(len(data) <= motion.limit, "motion package exceeds its size limit")
+        return data, {k: v for k, v in record.items() if k != "images"}
+
+    def install(self, path):
+        manifest = (base if self.motion == BASE else joined).verify_sample(path)
+        with self.static.install_lock(self.motion.outfit):
+            data, result = self.prepare(path, manifest, self.static.read(self.motion.outfit))
+            if needs_repair(self.read):
+                replace_file(self.path, data)
+                self.read()
+            return result

@@ -5,6 +5,7 @@ from pathlib import Path
 from threading import Lock
 
 from base_expressions import DIGEST, ExpressionPackage
+from outfit_import import OutfitImport
 from quick_chat import conversation_choice
 from work_motion import MOTIONS, MotionPackage
 from aetheria_m0.__main__ import request
@@ -18,6 +19,7 @@ class OutfitLink:
         self.state, self.character, self.packages = state, character, packages
         self.motions = {k: MotionPackage(packages, m) for k, m in MOTIONS.items()}
         self.expressions = ExpressionPackage(packages)
+        self.importer = OutfitImport(packages, self.expressions, self.motions)
         self.lock = Lock()
         self.lease = None
         self.conversation = conversation
@@ -88,6 +90,7 @@ class OutfitLink:
                 self.character = character
 
     def close(self):
+        self.importer.close()
         with self.lock:
             self.closed = True
             self.retire()
