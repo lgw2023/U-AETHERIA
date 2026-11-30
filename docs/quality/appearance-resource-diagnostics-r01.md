@@ -9,7 +9,7 @@
 | 三卡实窗、技术字段、缓存时间、未绑定与断连、复制与保存取消 | `ordinary/` 下的窗口 PNG、诊断 JSON、摘要与 UI 记录 |
 | 缺件、依赖、原图错摘要、坏 plist、超限、不可读、可选来源字段 | `special/` 下逐场景 JSON |
 | 文件身份、实测摘要、动作 revision、发布中与发布后结果 | `special/identity.json`、`publishing.json`、`post-publish.json` |
-| 每卡小缓存、重复检查、窗口退场与实测并发 | `special/cache.json`、`probe/` |
+| 每卡小缓存、重复检查、窗口退场与实测并发 | `special/cache.json`、`probe/`、`exit-active/result.json` |
 | 当前动作、手选与会话跟随 | `ordinary/`、`follow/` |
 | 构建来源、最终四组门禁、退出、失败复测与合并树 | `delivery.json`、`attempts.json`、`merge-proof.json` |
 

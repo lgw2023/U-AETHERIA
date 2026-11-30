@@ -11,6 +11,7 @@
   "healthy_local_bytes": {"default_including_shared_index": 4596691, "base": 39643215, "work": 18822535},
   "registered_deepseek_originals": 24,
   "cache_card_limit": 3,
+  "active_read_at_exit": "exit-active/result.json",
   "same_card_peak_scans": 1,
   "new_art": 0,
   "external_provider_requests": 0,

@@ -382,6 +382,8 @@ def bridge(args, catalog):
                 else:
                     raise Invalid("unknown command")
                 self.reply(json.dumps(result).encode())
+            except (BrokenPipeError, ConnectionResetError):
+                return  # A closed renderer has no recipient for this completed request.
             except (KeyError, ValueError, TypeError, RuntimeError, OSError):
                 self.send_error(400)
 
