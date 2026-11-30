@@ -152,4 +152,4 @@ A17 已安装至本机日常应用。受验 head 为 `572dc92c7e950c8cb2aa80eeda
 
 ### AVA-A18 主快捷聊天长历史
 
-新绑定与重开从最近页进入，用户按需向前或向后浏览。实时控制跟随 Core 当前回合，旧回合仍可打开依据或提取记忆。原发送结果单独按 operation 恢复。[本机操作](../ui-ux/screens/macos-chat.md#ava-a18-长会话阅读)
+新绑定与重开从最近页进入，用户按需向前或向后浏览。实时控制跟随 Core 当前回合，旧回合仍可打开依据或提取记忆。原发送结果单独按 operation 恢复。[本机操作](../ui-ux/screens/macos-chat.md#ava-a18-长会话阅读) · [A18 本机验收](../quality/avatar-a18-history-window-acceptance.md)
