@@ -316,7 +316,8 @@ def bridge(args, catalog):
                             identity = outfits.call("outfit_identity", target)
                             if "name" in identity:
                                 result["appearance"]["identity"] = identity
-                    if outfits and item.get("check_packages"):
+                    selected = item.get("appearance_scope", {}).get("selection_id")
+                    if outfits and (item.get("check_packages") or selected):
                         result.setdefault("appearance", {})["resources"] = outfits.resources()
                     if outfits and item.get("expression_scope"):
                         scope = item["expression_scope"]

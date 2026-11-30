@@ -23,7 +23,8 @@ def inventory(path, full=False):
                                                      if p.startswith("expressions/")})
         child = root / top["motion"]
         base.require(not child.parent.is_symlink(), "motion must be a direct directory")
-        return (stamp(path), stamp(child), inventory(child),
+        return (stamp(root), stamp(path), stamp(child.parent), stamp(child), stamp(child.parent / "images"),
+                stamp(root / "expressions"), inventory(child),
                 {name: stamp(root / name) for name in top["expressions"].values()})
     # Cover even the approved source routes unused by this runtime. Bound the preflight
     # walk independently of the verifier's later closed-inventory checks.
@@ -109,10 +110,11 @@ class OutfitImport:
             self.checkpoint()
             base.require(identity is not None, "无法读取所选 sample.json")
             full = outfit == "work" and json.loads(base._regular_bytes(path, limit=2 << 20)).get("schema") == complete.SCHEMA
+            if full:
+                checks["expressions"] = lambda: pack.image(pack.neutral)
             before = inventory(path, full)
             source = path
             if full:
-                checks["expressions"] = lambda: pack.image(pack.neutral)
                 expression_manifest, manifest = complete.verify_sample(path, checkpoint=self.checkpoint)
                 source = path.parent / expression_manifest["motion"]
             else:

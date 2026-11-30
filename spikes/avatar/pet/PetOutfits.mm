@@ -686,7 +686,15 @@ static NSImage *fullPortrait(NSData *data) {
         _status = @"请核对已应用的衣装和表情包";
         return;
     }
+    // Transferring control retires the command. Retain its last committed image
+    // as the manual fallback while the replacement is being read and drawn.
+    NSImage *fallback = _automaticID ? _expressionImage : nil;
+    NSString *previous = _automaticID;
     if (self.willChangePresentation) self.willChangePresentation(YES);
+    if (fallback) {
+        _expressionImage = fallback;
+        _expressionID = previous;
+    }
     _selectingNeutral = neutral && !restore;
     [self startExpression:code scope:scope];
 }

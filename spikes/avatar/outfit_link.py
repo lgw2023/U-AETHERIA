@@ -55,7 +55,7 @@ class OutfitLink:
         return status
 
     def resources(self):
-        """Revalidate changed packages only. Keep five small descriptors, never PNG data."""
+        """Revalidate changed packages only. Keep small descriptors, never PNG data."""
         with self.resource_lock:
             result = {}
             for outfit, motion in self.motions.items():
