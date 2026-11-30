@@ -48,6 +48,8 @@ Pairing revoke 立即阻止 Host 后续请求；离线客户端无法即时擦�
 - 凭据轮换/撤销需有恢复路径；备份默认不包含设备私钥或活动 refresh token。
 - 开发环境样例只能使用假密钥，CI fixture 不得包含真实凭据。
 
+当前 macOS 固定应用已实现文字服务的项目专用钥匙串项、断开自有链后轮换和 Finder 冷启动恢复。每项绑定 Owner、Core 资料域、Messages 接收方、provider 与凭据引用。应用只向选定的自有 Host/Core/DSH 执行链提供该项。普通配置、回执、Renderer 和 Manifest 使用非秘密标识及状态。具体实现与签名约束见 [ADR-0015](../decisions/0015-local-security-and-secrets.md)。
+
 ## 6. Audit and privacy
 
 安全审计记录 principal、action、target ID、scope、policy/permission version、decision、reason code、request/correlation ID 和时间。默认不记录聊天正文、原始截图、音频、私密记忆、令牌或完整 Prompt。诊断导出必须预览并由用户确认。

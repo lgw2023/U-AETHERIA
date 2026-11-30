@@ -1,6 +1,7 @@
 """Native A17 acceptance. Secrets exist only in memory, the private fixture pipe and Keychain."""
 import argparse
 import asyncio
+from collections import Counter
 from contextlib import contextmanager
 from hashlib import sha256
 import json
@@ -10,9 +11,25 @@ import plistlib
 import stat
 import subprocess
 from uuid import uuid4
+from unittest.mock import patch
+
+from m0.tests.provider import Handler
 
 from local_app_acceptance import (Observed, chat_turn, control, create_source, gone, inspect, ipc, manage,
                                   opened, place, provider, REF, resident, run_pet, save, settings, until, usage)
+
+
+@contextmanager
+def count_authentication():
+    # Count rejected requests too. Header values never enter the observations.
+    matches = Counter()
+    post = Handler.do_POST
+    def observed(handler):
+        matched = handler.headers.get("x-api-key") == handler.server.key
+        matches[(handler.server.server_port, matched)] += 1
+        return post(handler)
+    with patch.object(Handler, "do_POST", observed):
+        yield matches
 
 
 def edit(c, value=None, interrupt=None):
@@ -92,7 +109,7 @@ def run(opts):
         for pid in pids:
             asyncio.run(gone(pid))
         assert json.loads((root/"launcher-exit.json").read_bytes())["status"] == 0
-    with provider() as a, provider() as b:
+    with provider() as a, provider() as b, count_authentication() as matches:
         a.key,b.key=keys[0],keys[2]
         for ep in (a,b):
             ep.responder=lambda text,archive:"本机凭据合成回复"
@@ -108,6 +125,21 @@ def run(opts):
             edit(c,keys[0])
             assert not (opts.core/"live-route.json").exists()
             assert not a.requests and not b.requests and not usage(opts.core)
+        # A second empty Core uses the same ref and recipient while A's item still exists.
+        other = opts.core.with_name(opts.core.name+"-other")
+        with opened(opts.app, root) as c:
+            pet = run_pet(c, other, "owned")
+            c.send("chat")
+            inspect(pet, lambda r:r["visible"] and not r["busy"])
+            # Service settings are available independent of a bound character.
+            create_source(pet,other)
+            cross = review(pet,a)
+            assert not cross["credential_available"]
+            c.send("credential_preview")
+            until(c.state,lambda r:r["can_stop"])
+            c.send("credential_stop")
+            row=until(c.state,lambda r:r["can_edit"])
+            assert "缺少凭据" in row["credential"] and not usage(other)
         with connect() as (c,pet):
             r = settings(pet,"open")
             assert r["draft"]["endpoint"] == fields(a)["endpoint"] and r["status"]["state"] == "unconfigured"
@@ -160,6 +192,7 @@ def run(opts):
             chat_turn(pet,a,scope,"替换后的凭据")
             assert not review(pet,b)["credential_available"]
             assert settings(pet,"apply")["status"]["applied"]["grant"]==grant
+            review(pet,b)
             c.send("credential_preview")
             until(c.state,lambda r:"停用当前接收方" in r["credential"])
             assert settings(pet,"disable")["status"]["state"]=="disabled"
@@ -200,9 +233,11 @@ def run(opts):
             control(pet,"send")
             inspect(pet,lambda r:not r["busy"] and "草稿已保留" in r["notice"])
         assert [len(a.requests),len(b.requests),usage(opts.core)]==[4,1,5]
+        assert matches == {(a.server_port, True):4, (b.server_port, True):1}
         assert not a.discovery_requests and not b.discovery_requests
         results.update(requests_A=4, requests_B=1, admissions=5, external_requests=0,
-                       files_scanned=scan([root,opts.core,opts.output,opts.app],keys))
+                       auth_matches=5, auth_mismatches=0, cross_domain_missing=True,
+                       files_scanned=scan([opts.core,other,opts.output,opts.app],keys))
         save(opts.output/"summary.json",results)
 
 
