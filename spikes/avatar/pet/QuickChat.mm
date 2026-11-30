@@ -602,7 +602,8 @@ static NSString *failure(NSString *code) {
         }
         request[@"request_key"] = self->_pendingReset[@"request_key"] ?: NSUUID.UUID.UUIDString;
         NSDictionary *pending = preview[@"pending"];
-        NSString *name = [preview[@"title"] isKindOfClass:NSString.class] ? preview[@"title"] :
+        NSString *name = [preview[@"title"] isKindOfClass:NSString.class] ?
+            [NSString stringWithFormat:@"%@（会话 %@）", preview[@"title"], preview[@"number"]] :
             [NSString stringWithFormat:@"会话 %@", preview[@"number"]];
         NSAlert *sheet = [NSAlert new];
         sheet.messageText = [NSString stringWithFormat:@"为「%@ · %@」重新开始上下文？",preview[@"character_name"],name];
@@ -1245,6 +1246,8 @@ static NSString *failure(NSString *code) {
     else if (!_focus) _pageStatus.stringValue = @"正在读取…";
     else if (_focus[@"context_generation"] && ![_focus[@"items"] count]) _pageStatus.stringValue = @"新上下文 · 等待下一次发送";
     else if (![_focus[@"items"] count]) _pageStatus.stringValue = @"暂无已提交记录";
+    else if (!_browsing && _focus[@"context_generation"]) _pageStatus.stringValue =
+        [NSString stringWithFormat:@"当前上下文 · 第 %@ 代", _focus[@"context_generation"]];
     else _pageStatus.stringValue = ![_focus[@"older"] isKindOfClass:NSDictionary.class] ?
         (_browsing ? @"已到最早消息" : @"已显示全部消息") : (_browsing ? ([_focus[@"newer"] isKindOfClass:NSDictionary.class] ? @"正在阅读历史快照" : @"已到本次快照末尾") : @"最新消息");
     NSDictionary *current = [r[@"current"] isKindOfClass:NSDictionary.class] ? r[@"current"] : nil;

@@ -51,8 +51,9 @@ class InstalledWindow:
 
 
 @contextmanager
-def cold(app, control, home, core):
-    launch = subprocess.Popen(["open","-n","-W","--env",f"CFFIXED_USER_HOME={home}",app],
+def cold(app, control, home, core, *, fixture_env=None):
+    extra = [arg for name, value in (fixture_env or {}).items() for arg in ("--env", f"{name}={value}")]
+    launch = subprocess.Popen(["open","-n","-W","--env",f"CFFIXED_USER_HOME={home}",*extra,app],
                               env={"HOME":str(Path.home()),"PATH":"/usr/bin:/bin"},cwd="/")
     window = InstalledWindow(app,control)
     try:
