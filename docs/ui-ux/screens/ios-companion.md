@@ -34,4 +34,4 @@ Loading、Host Offline、Paired、Syncing、Pending Local、Conflict、Revoked�
 
 ## 实验实现入口
 
-[IOS-01](../../../clients/ios/README.md)实现陪伴、对话、记忆、设置四页的独立 SwiftUI Mock。页面显示合成连接和示例时间，覆盖离线草稿、手动发送、重连不自动发送、显式缓存清理和已知撤销清理；角色舞台为标注占位。真实配对、同步游标、版本冲突、Live2D 与后台恢复仍按上面的产品契约逐项实现和验收。本轮 Simulator 操作清单与测试入口见客户端 README，执行结果以 PR 的实际提交证据为准。
+[IOS-01](../../../clients/ios/README.md)实现陪伴、对话、记忆、设置四页的独立 SwiftUI Mock。页面显示合成连接和示例时间，覆盖离线草稿、手动发送、重连不自动发送、显式缓存清理和已知撤销清理；默认角色舞台为标注占位。IOS-02 增加 [前台渲染候选](../../../clients/ios/renderer/README.md)：只在 Debug Simulator 显式配置时接入本机资源，离页/后台/清理后释放，返回重新确认当前首帧；暂停、减少动态和设备资源限制使用静态模式。渲染失败不阻断 Mock 文字操作。真实配对、同步游标、版本冲突及真实设备渲染继续按产品契约分包实现。本轮 Simulator 操作清单与测试入口见客户端 README，执行结果以 PR 的实际提交证据为准。

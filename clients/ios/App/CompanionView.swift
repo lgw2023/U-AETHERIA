@@ -45,23 +45,7 @@ struct CompanionView: View {
     private func characterPanel(_ character: PreviewCharacter) -> some View {
         PreviewPanel {
             VStack(alignment: .leading, spacing: 20) {
-                VStack(spacing: 14) {
-                    Image(systemName: "person.crop.square")
-                        .font(.system(size: 64, weight: .ultraLight))
-                        .foregroundStyle(.teal)
-                        .padding(28)
-                        .background(.teal.opacity(0.08), in: RoundedRectangle(cornerRadius: 28))
-                        .accessibilityHidden(true)
-                    Text("角色占位")
-                        .font(.headline)
-                    Text("本轮尚未接入角色资源")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("companion.placeholder")
+                AvatarPreviewStage(isSelected: selectedTab == .companion)
 
                 Divider()
 

@@ -214,6 +214,227 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testRendererFirstFrameRenewsAfterTabAndBackgroundAndClearsWithCache() throws {
+        try launchRendererFixture()
+        tapButton("action.connectMock")
+        assertAvatarStatus("合成渲染测试")
+        assertAvatarMode("animated")
+        let initialGeneration = try rendererGeneration()
+        XCTAssertGreaterThan(initialGeneration, 0)
+        capture("renderer-first-frame")
+
+        selectTab("设置")
+        selectTab("陪伴")
+        let returnedGeneration = try rendererGeneration(after: initialGeneration)
+        assertAvatarStatus("合成渲染测试")
+        assertAvatarMode("animated")
+        capture("renderer-tab-return-first-frame")
+
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(
+            predicate: NSPredicate { candidate, _ in
+                guard let application = candidate as? XCUIApplication else { return false }
+                return application.state == .runningBackground
+                    || application.state == .runningBackgroundSuspended
+            }, object: app
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        _ = try rendererGeneration(after: returnedGeneration)
+        assertAvatarStatus("合成渲染测试")
+        assertAvatarMode("animated")
+        capture("renderer-background-return-first-frame")
+
+        selectTab("对话")
+        let draft = "synthetic draft cleared with renderer"
+        reveal(draftField)
+        draftField.tap()
+        draftField.typeText(draft)
+        tapButton("keyboard.dismiss")
+        selectTab("设置")
+        tapButton("action.clearCache")
+        tapButton("action.confirmClearCache")
+        selectTab("陪伴")
+
+        let absent = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"), object: avatarStatus
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [absent], timeout: 5), .completed)
+        XCTAssertFalse(app.staticTexts.matching(identifier: "avatar.generation").firstMatch.exists)
+        let load = app.buttons.matching(identifier: "action.loadSampleCache").firstMatch
+        reveal(load)
+        XCTAssertTrue(load.isEnabled)
+        capture("renderer-cleared-companion")
+
+        selectTab("对话")
+        XCTAssertEqual(messageRows.count, 0)
+        XCTAssertFalse((draftField.value as? String ?? "").contains(draft))
+        XCTAssertFalse(app.buttons.matching(identifier: "action.sendMock").firstMatch.isEnabled)
+        capture("renderer-cleared-chat")
+    }
+
+    @MainActor
+    func testRendererPauseResumeAndReduceMotionFixtureUseFreshStaticFrames() throws {
+        try launchRendererFixture()
+        tapButton("action.connectMock")
+        assertAvatarStatus("合成渲染测试")
+        assertAvatarMode("animated")
+        let initialGeneration = try rendererGeneration()
+
+        tapButton("action.pauseAvatar")
+        let staticGeneration = try rendererGeneration(after: initialGeneration)
+        assertAvatarStatus("合成渲染测试")
+        assertAvatarMode("static")
+        let pause = app.buttons.matching(identifier: "action.pauseAvatar").firstMatch
+        reveal(pause)
+        XCTAssertEqual(pause.label, "恢复动态")
+        capture("renderer-user-paused-static")
+
+        tapButton("action.pauseAvatar")
+        _ = try rendererGeneration(after: staticGeneration)
+        assertAvatarStatus("合成渲染测试")
+        assertAvatarMode("animated")
+        reveal(pause)
+        XCTAssertEqual(pause.label, "停止动态")
+        capture("renderer-user-resumed")
+
+        try launchRendererFixture(additionalArguments: ["--preview-ui-test-reduce-motion"])
+        let scope = XCTAttachment(string:
+            "DEBUG process-local Reduce Motion policy fixture. " +
+            "The system setting was not changed; this does not claim a system-setting or VoiceOver acceptance run."
+        )
+        scope.name = "renderer-reduce-motion-fixture-scope"
+        scope.lifetime = .keepAlways
+        add(scope)
+        tapButton("action.connectMock")
+        assertAvatarStatus("合成渲染测试")
+        assertAvatarMode("static")
+        let fixture = app.staticTexts.matching(identifier: "avatar.reduceMotionFixture").firstMatch
+        reveal(fixture)
+        XCTAssertTrue(fixture.label.contains("未更改系统设置"))
+        let limited = app.buttons.matching(identifier: "action.pauseAvatar").firstMatch
+        reveal(limited)
+        XCTAssertFalse(limited.isEnabled)
+        capture("renderer-reduce-motion-fixture-static")
+    }
+
+    @MainActor
+    func testRendererFailureAndExplicitRetryDoNotBlockMockConversation() throws {
+        try launchRendererFixture(environmentKey: "AETHERIA_RENDERER_FAILURE_URL")
+        tapButton("action.connectMock")
+        assertAvatarStatus("角色画面暂不可用")
+        let failedGeneration = try rendererGeneration()
+        let retry = app.buttons.matching(identifier: "action.retryAvatar").firstMatch
+        reveal(retry)
+        XCTAssertTrue(retry.isEnabled)
+        capture("renderer-load-failure")
+
+        tapButton("action.retryAvatar")
+        let retriedGeneration = try rendererGeneration(after: failedGeneration)
+        assertAvatarStatus("角色画面暂不可用")
+        reveal(retry)
+        XCTAssertTrue(retry.isEnabled)
+        capture("renderer-explicit-retry-failure")
+
+        selectTab("对话")
+        let draft = "synthetic chat while renderer is unavailable"
+        reveal(draftField)
+        draftField.tap()
+        draftField.typeText(draft)
+        tapButton("keyboard.dismiss")
+        tapButton("action.sendMock")
+        XCTAssertFalse((draftField.value as? String ?? "").contains(draft))
+        selectTab("设置")
+        let count = app.staticTexts.matching(identifier: "mock.sentCount").firstMatch
+        reveal(count)
+        XCTAssertEqual(count.label, "1")
+        capture("renderer-failure-mock-send-succeeds")
+
+        selectTab("陪伴")
+        _ = try rendererGeneration(after: retriedGeneration)
+        assertAvatarStatus("角色画面暂不可用")
+        selectTab("对话")
+        let sent = app.descendants(matching: .any).matching(identifier: "chat.message.mock-user-1")
+        XCTAssertEqual(sent.count, 1)
+        reveal(sent.firstMatch)
+        XCTAssertTrue(sent.firstMatch.label.contains(draft))
+        XCTAssertEqual(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").count, 1)
+        capture("renderer-failure-keeps-sent-message")
+    }
+
+    private enum RendererFixtureError: Error {
+        case missingConfiguration
+    }
+
+    @MainActor
+    private func launchRendererFixture(
+        environmentKey: String = "AETHERIA_RENDERER_URL", additionalArguments: [String] = []
+    ) throws {
+        guard let endpoint = ProcessInfo.processInfo.environment[environmentKey], !endpoint.isEmpty else {
+            XCTFail("Missing renderer fixture configuration: \(environmentKey). Run the complete iOS validation entry point.")
+            throw RendererFixtureError.missingConfiguration
+        }
+        app.terminate()
+        app.launchArguments = [
+            "--preview-renderer-url", endpoint, "--preview-renderer-test-diagnostics"
+        ] + additionalArguments
+        app.launch()
+        XCTAssertTrue(app.navigationBars["陪伴"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private var avatarStatus: XCUIElement {
+        app.staticTexts.matching(identifier: "avatar.status").firstMatch
+    }
+
+    @MainActor
+    private func assertAvatarStatus(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let status = avatarStatus
+        XCTAssertTrue(status.waitForExistence(timeout: 5), file: file, line: line)
+        reveal(status, file: file, line: line)
+        let expected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", label), object: status
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 15), .completed,
+                       "Renderer did not reach \(label)", file: file, line: line)
+    }
+
+    @MainActor
+    private func assertAvatarMode(_ mode: String, file: StaticString = #filePath, line: UInt = #line) {
+        let element = app.staticTexts.matching(identifier: "avatar.mode").firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 5), file: file, line: line)
+        reveal(element, file: file, line: line)
+        let expected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", mode), object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed,
+                       "Renderer did not select \(mode)", file: file, line: line)
+    }
+
+    @MainActor
+    private func rendererGeneration(
+        after previous: UInt64? = nil, file: StaticString = #filePath, line: UInt = #line
+    ) throws -> UInt64 {
+        let element = app.staticTexts.matching(identifier: "avatar.generation").firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 5), file: file, line: line)
+        reveal(element, file: file, line: line)
+        if let previous {
+            let advanced = XCTNSPredicateExpectation(
+                predicate: NSPredicate { candidate, _ in
+                    guard let label = (candidate as? XCUIElement)?.label,
+                          let generation = UInt64(label) else { return false }
+                    return generation > previous
+                }, object: element
+            )
+            XCTAssertEqual(XCTWaiter.wait(for: [advanced], timeout: 15), .completed,
+                           "Renderer request identity did not advance", file: file, line: line)
+        }
+        return try XCTUnwrap(UInt64(element.label), "Missing numeric renderer generation", file: file, line: line)
+    }
+
+    @MainActor
     private var draftField: XCUIElement {
         app.descendants(matching: .any).matching(identifier: "chat.draft").firstMatch
     }
