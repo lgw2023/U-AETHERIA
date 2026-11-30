@@ -273,6 +273,11 @@ static NSHashTable *liveImages, *livePlayers, *liveCaches;
             AppearancePreview *s = weak;
             return s && generation == s->_generation && s->_allowed && [s isVisible];
         } assigned:^(NSUInteger i) {
+            AppearancePreview *s = weak;
+            if (s && s->_workshopImages) {
+                [s->_view displayIfNeeded];
+                [CATransaction flush];
+            }
 #ifdef PET_INSTRUMENTATION
             [events addObject:@{@"index":@(i), @"route":phases[i][@"route"], @"at_ms":@(nowMs())}];
 #endif
