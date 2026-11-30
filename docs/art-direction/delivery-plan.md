@@ -206,7 +206,7 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 | 栖光原生外观管理窗口 | macOS 桌宠右键及鱼形菜单，管理两套衣装、表情、动作与跟随模式 | [原生管理 R01](../quality/qiguang-appearance-manager-r01.md) |
 | DeepSeek 本机绑定会话 | WorkshopFollower 自动映射最新回合，手动与 Stop 优先。跨平台映射继续评审 | OD-010；[表现映射](../specifications/avatar-state-to-expression-mapping.md) |
 | 栖光原生资源交接 | #97 基础装与 #128 工作装独立样本及最终四组均已验收，PR #99 / #129 已合并；生产绑定另行交付 | OD-041 / ART-W01 / ART-W06；原画与网页已验收子项保持 |
-| 工作装资源尚未齐全 | 15 张静态、#126 网页合书、#128 原生样本和 #131 工作室已完成；#144 接续独立放书时序，表情、视角、分层与生产绑定继续分项 | ART-W04 / ART-W06 / ART-W07 / OD-041；静态、时序和完整衣装分开记录 |
+| 工作装资源尚未齐全 | 17 张已验静态含 W01、WP01–WP14 与[工作装 E01/E07](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)；空手三表情制包、手选、独立预览与会话跟随列入下一阶段，视角与分层继续分项 | ART-W04 / ART-W06 / ART-W07 / OD-041；静态、时序和完整衣装分开记录 |
 | 外观生产绑定 | #101 / PR #103 与 #131 / PR #133 两衣装工作室演示已完成，生产 Core Binding 继续独立交接 | ART-W07 / Proposed UI与Binding；原件页面结论保留 |
 | 六款透明 Q 版与 Qwen/GLM 白底立绘的能力差异 | 保留现状记录，新增透明 Q 版与动作后续独立排期 | OD-041；不纳入当前完成条件 |
 | 可用素材与可发行资源不同 | 对选中成品建立逐件来源与渠道记录 | OD-012；[资产政策](../product/avatar-asset-community-policy.md) |
