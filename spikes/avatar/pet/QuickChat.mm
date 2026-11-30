@@ -1034,6 +1034,7 @@ static NSString *failure(NSString *code) {
         inset = MAX(0, top.y - origin.y - [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:nil].origin.y);
     }
     NSDictionary *located = page && [_read isEqual:@"locate"] ? _locateTarget : nil;
+    NSRange locatedMatch = NSMakeRange(NSNotFound, 0);
     if (page) {
         BOOL older = [_read isEqual:@"older"], newer = [_read isEqual:@"newer"];
         _browsing = older || newer || located;
@@ -1096,9 +1097,14 @@ static NSString *failure(NSString *code) {
                 item.representedObject = @{@"operation":row[@"operation"], @"turn_id":row[@"turn_id"]};
                 [_turns.menu addItem:item];
             }
-            if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"])
-                [added appendFormat:@"%@　%@\n\n", [kind isEqual:@"user"] ? @"我" : @"回复", content];
-            else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
+            if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"]) {
+                NSString *speaker = [kind isEqual:@"user"] ? @"我" : @"回复";
+                if ([row[@"message_id"] isEqual:located[@"message_id"]] && [row[@"content"] isKindOfClass:NSString.class]) {
+                    locatedMatch = [content rangeOfString:located[@"query"] options:NSLiteralSearch];
+                    if (locatedMatch.location != NSNotFound) locatedMatch.location += start + speaker.length + 1;
+                }
+                [added appendFormat:@"%@　%@\n\n", speaker, content];
+            } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
                 [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
                     [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" :
                     (@{@"authentication":@"回复失败 · 鉴权失败", @"model_unavailable":@"回复失败 · 模型不可用",
@@ -1205,12 +1211,7 @@ static NSString *failure(NSString *code) {
         NSValue *range = _ranges[located[@"seq"]];
         if (range) {
             NSRange record = range.rangeValue;
-            // Exclude the speaker label and the two layout newlines from matching.
-            NSString *line = [storage.string substringWithRange:record];
-            NSUInteger prefix = [line rangeOfString:@"　"].location + 1;
-            NSRange bodyRange = NSMakeRange(record.location + prefix, record.length - prefix - 2);
-            NSRange match = [storage.string rangeOfString:located[@"query"] options:NSLiteralSearch range:bodyRange];
-            [_history setSelectedRange:match.location == NSNotFound ? record : match];
+            [_history setSelectedRange:locatedMatch.location == NSNotFound ? NSMakeRange(record.location, 0) : locatedMatch];
             [_history scrollRangeToVisible:_history.selectedRange];
         }
         NSDictionary *turn = @{@"operation":located[@"operation"], @"turn_id":located[@"turn_id"]};

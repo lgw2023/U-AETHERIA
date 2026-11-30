@@ -87,6 +87,7 @@ def run(opts):
             return store.conversations.scope(a.character_id, store.conversations.create(a.character_id)["conversation_id"])
         b, archived = another(), another()
         complete(store, b, "old-turn", "我喜欢咖啡", "保留的原文")
+        complete(store, b, "long-turn", "省略" + "z" * (140 * 1024), "结束")
         complete(store, archived, "archived-turn", "归档消息", "保留的原文")
         with store.db:
             store.record("old-turn", "tool", "tool_result", "core", content="暂存标记")
@@ -181,6 +182,13 @@ def run(opts):
             act(pet, "open")
             assert "来源已失效" in act(pet, "extract")["notice"]
             memory(pet, "close")
+            assert find_text(pet, "省略")[0]["items"]
+            omitted = search_control(pet, "view")
+            assert omitted["target"]["operation"] == "long-turn" and "已省略" in omitted["text"] and not omitted["highlight"]
+            search_control(pet, "chat")
+            omitted_chat = inspect(pet, lambda r: r["selected_turn"]["operation"] == "long-turn")
+            assert "〔正文已省略〕" in omitted_chat["history"] and not omitted_chat["selected_text"]
+            search_control(pet, "back")
             assert find_text(pet, "归档消息")[0]["items"]
             readonly = search_control(pet, "view")
             assert not readonly["chat"] and "已归档" in readonly["caption"]
@@ -209,7 +217,7 @@ def run(opts):
             save(out / "summary.json", dict(unbound=True, held_operation=op, draft=active["draft"], source=source,
                  target=located["target"], highlight=located["highlight"], bound=bind_generations,
                  read_only_counts=before, same_turn=same["selected_turn"], basis=basis["basis"], archived=readonly["caption"],
-                 suppressed=True, empty_pages=empty_pages, receipt=receipt["command_id"], late=late["status"], calls=calls))
+                 suppressed=True, omitted_highlight=omitted["highlight"], omitted_chat_selection=omitted_chat["selected_text"], empty_pages=empty_pages, receipt=receipt["command_id"], late=late["status"], calls=calls))
 
 
 def verify_pages(opts):

@@ -299,7 +299,7 @@ static void layout(NSWindow *window, NSArray *views) {
             [value appendFormat:@"#%@　%@\n",row[@"seq"],role ?: kind];
             NSString *content = [row[@"content"] isKindOfClass:NSString.class] ? row[@"content"] :
                 ([row[@"content_omitted"] boolValue] ? @"〔正文超出本页上限，已省略〕" : @"");
-            if ([row[@"message_id"] isEqual:target[@"message_id"]]) {
+            if ([row[@"message_id"] isEqual:target[@"message_id"]] && [row[@"content"] isKindOfClass:NSString.class]) {
                 match = [content rangeOfString:target[@"query"] options:NSLiteralSearch];
                 if (match.location != NSNotFound) match.location += value.length;
             }
@@ -314,7 +314,10 @@ static void layout(NSWindow *window, NSArray *views) {
             [self->_text.textStorage addAttribute:NSBackgroundColorAttributeName value:NSColor.systemYellowColor range:match];
             [self->_text setSelectedRange:match];
             [self->_text scrollRangeToVisible:match];
-        } else [self->_text scrollRangeToVisible:NSMakeRange(0,0)];
+        } else {
+            [self->_text setSelectedRange:NSMakeRange(0,0)];
+            [self->_text scrollRangeToVisible:NSMakeRange(0,0)];
+        }
     }];
 }
 
