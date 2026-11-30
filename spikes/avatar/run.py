@@ -268,7 +268,11 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if outfits and key in ("expression_check", "expression_install", "motion_check", "motion_install", "outfit_restore", "outfit_observe", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
+                if outfits and key == "resource_import":
+                    result = outfits.importer.start(item)
+                elif outfits and key == "resource_cancel":
+                    result = outfits.importer.cancel(item)
+                elif outfits and key in ("expression_check", "expression_install", "motion_check", "motion_install", "outfit_restore", "outfit_observe", "outfit_install", "outfit_begin", "outfit_frame", "outfit_cancel"):
                     result = outfits.call(key, item)
                 elif key == "retire_window" and pet:
                     result = catalog.retire_window(epoch, item["generation"])
@@ -296,6 +300,8 @@ def bridge(args, catalog):
                             pet.record({"kind": "workshop_rejected", **identity, **attempt, "reason": result["rejected"]})
                 elif key == "pet_control" and pet:
                     result = pet.poll()
+                    if outfits and item.get("check_packages"):
+                        result["import_task"] = outfits.importer.snapshot()
                     if outfits and item.get("appearance_scope"):
                         method = "outfit_inspect_window" if item.get("check_packages") else "outfit_watch"
                         result["appearance"] = outfits.call(method, item["appearance_scope"])
@@ -306,8 +312,8 @@ def bridge(args, catalog):
                             identity = outfits.call("outfit_identity", target)
                             if "name" in identity:
                                 result["appearance"]["identity"] = identity
-                        if item.get("check_packages"):
-                            result["appearance"]["resources"] = outfits.resources()
+                    if outfits and item.get("check_packages"):
+                        result.setdefault("appearance", {})["resources"] = outfits.resources()
                     if outfits and item.get("expression_scope"):
                         scope = item["expression_scope"]
                         checked = outfits.call("expression_check", scope)

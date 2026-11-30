@@ -61,3 +61,5 @@ python3.12 -B -m m0.tests.avatar_integration --node "$(command -v node)" \
 最后一项启动真实 Host、Core、DSH、Renderer 及可暂停的本机合成 Provider。它在收到带真实 source_event_id 的 speaking 意图后强杀 Renderer，继续文字对话，再用同一缓存启动 Renderer。本地自动检查 只运行合成夹具与全仓资源门禁。可用 `python3.12 -B spikes/avatar/public_guard.py --bundle /path/to/AvatarSpike.app` 检查无模型壳的包成员。含 Native SDK 的本地基准二进制不在公开清单中。
 
 Hiyori Momose © Live2D Inc. This content uses sample data owned and copyrighted by Live2D Inc. Hiyori 的输入保持 SDK 原始设计。其使用条件及软件发布许可见[官方样本条款](https://www.live2d.com/en/learn/sample/model-terms/)和[SDK 发布许可](https://www.live2d.com/en/sdk/license/)。
+
+默认 macOS 桌宠支持在「栖光外观 → 外观管理…」中一次选择样本，安装或修复所选衣装的全部现有资源。安装内容、取消及恢复步骤见[整套安装与修复](pet/README.md#整套安装与修复)。

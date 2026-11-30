@@ -370,7 +370,7 @@ def _json_object(pairs):
     return result
 
 
-def verify_sample(sample_path):
+def verify_sample(sample_path, *, checkpoint=None):
     """Return the checked manifest; check identities, PNG data, routes and timing."""
     path = Path(sample_path).expanduser()
     require(not path.parent.is_symlink(), "sample directory must not be a symlink")
@@ -403,6 +403,8 @@ def verify_sample(sample_path):
         require(not images.is_symlink() and images.is_dir(), "images must be a direct directory")
         checked, names = {}, set()
         for route, entry in assets.items():
+            if checkpoint:
+                checkpoint()
             require(isinstance(entry, dict) and set(entry) == {"path", "sha256", "bytes", "width", "height"},
                     "invalid asset entry")
             digest = entry["sha256"]
@@ -426,6 +428,8 @@ def verify_sample(sample_path):
                 "expected 42 PNGs and the byte-identical neutral alias")
         require({p.name for p in images.iterdir()} == names, "unexpected or missing image files")
         return manifest
+    except InterruptedError:
+        raise
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if isinstance(exc, SampleError):
             raise

@@ -1,0 +1,27 @@
+{
+  "issue": 169,
+  "pr": 170,
+  "baseline": "53d72a276a72ed151586e9f39251f04738a6f3c5",
+  "platform": "macOS 26.5.1 (25F80), arm64",
+  "scope": "PetWindow, current private UI profile",
+  "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/qiguang-outfit-import-r01/",
+  "ordinary_selections_per_fresh_outfit": {"base": 1, "work": 1},
+  "verified_inputs": {
+    "base": {"routes": 43, "unique_pngs": 42, "static": "E02", "full_expressions": 8, "motion_phases": 32, "motion_ms": 8360},
+    "work": {"routes": 14, "unique_pngs": 14, "static": "W01", "motion_phases": 14, "motion_ms": 2820}
+  },
+  "evidence": {
+    "ordinary_signed_app": "a16-final/ui.jsonl",
+    "source_faults_and_file_identity": "packages-final/cases.jsonl",
+    "native_cases": "native-final/cases.jsonl",
+    "native_events": "native-final/native.jsonl",
+    "attempts": "attempts.json",
+    "gates": "gates",
+    "tree_comparison": "merge-tree.json"
+  },
+  "new_art": 0,
+  "external_provider_requests": 0,
+  "pure_install_provider_requests": 0,
+  "controlled_follow_messages_per_successful_native_run": 1,
+  "new_full_residency_runs": 0
+}

@@ -1,9 +1,8 @@
 """Byte-preserving optional pack for the resident pet's eight full-body expressions."""
 from hashlib import sha256
-import os
 from pathlib import Path
 import plistlib
-import tempfile
+from static_outfits import needs_repair, replace_file
 
 from aetheria_m0.outfits import package
 from assets import member
@@ -44,7 +43,7 @@ class ExpressionPackage:
         self.spec = recipe()
         sample.require(digest(self.spec) == DIGEST, "unsupported expression recipe")
 
-    def validate(self, record):
+    def validate(self, record, neutral=None):
         sample.require(isinstance(record, dict) and record.keys() == {"spec", "digest", "images"}
                        and record["spec"] == self.spec and record["digest"] == DIGEST,
                        "invalid expression recipe or dependency")
@@ -54,7 +53,7 @@ class ExpressionPackage:
             image = images[entry["id"]]
             sample.require(isinstance(image, bytes) and len(image) == entry["bytes"]
                            and sha256(image).hexdigest() == entry["sha256"], "expression PNG identity mismatch")
-        sample.require(images["E02"] == self.static.read("base"), "installed E02 differs")
+        sample.require(images["E02"] == (self.static.read("base") if neutral is None else neutral), "installed E02 differs")
 
     def image(self, code):
         sample.require(code in IDS, "unknown expression")
@@ -66,8 +65,7 @@ class ExpressionPackage:
         self.validate(record)
         return record["images"][code]
 
-    def install(self, path):
-        manifest = sample.verify_sample(path)
+    def prepare(self, path, manifest, neutral):
         sample.require(manifest["input_kind"] == "original", "select a verified original C03 sample")
         sample.require(manifest["provenance"]["review_index"]["sha256"] == REVIEW_INDEX, "unexpected C03 index")
         images = {}
@@ -79,15 +77,21 @@ class ExpressionPackage:
             with member(path.parent, asset["path"]) as stream:
                 images[entry["id"]] = stream.read(entry["bytes"] + 1)
         record = dict(spec=self.spec, digest=DIGEST, images=images)
-        self.validate(record)
-        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with tempfile.NamedTemporaryFile(dir=self.path.parent, delete=False) as staged:
-            try:
-                plistlib.dump(record, staged, fmt=plistlib.FMT_BINARY)
-                sample.require(staged.tell() <= LIMIT, "expression package exceeds limit")
-                staged.flush()
-                os.fsync(staged.fileno())
-                os.replace(staged.name, self.path)
-            finally:
-                Path(staged.name).unlink(missing_ok=True)
-        return self.spec
+        self.validate(record, neutral)
+        data = plistlib.dumps(record, fmt=plistlib.FMT_BINARY)
+        sample.require(len(data) <= LIMIT, "expression package exceeds limit")
+        return data, self.spec
+
+    def install(self, path, *, authorize=None):
+        manifest = sample.verify_sample(path)
+        neutral = self.static.read("base")
+        data, result = self.prepare(path, manifest, neutral)
+        with self.static.install_lock("base"):
+            if authorize:
+                authorize()
+            if self.static.read("base") != neutral:
+                raise ValueError("static dependency changed")
+            if needs_repair(lambda: self.image("E02")):
+                replace_file(self.path, data)
+                self.image("E02")
+            return result

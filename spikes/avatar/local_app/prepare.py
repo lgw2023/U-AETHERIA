@@ -13,7 +13,7 @@ from dependencies import digest, inspect
 ROOT = Path(__file__).resolve().parents[3]
 AVATAR = Path("spikes/avatar")
 MODULES = ("pet_window", "run", "assets", "metrics", "portraits", "workshop", "workshop_link", "quick_chat",
-           "outfit_link", "static_outfits", "work_motion", "base_expressions")
+           "outfit_link", "outfit_import", "static_outfits", "work_motion", "base_expressions")
 LOCAL = AVATAR / "local_app"
 
 

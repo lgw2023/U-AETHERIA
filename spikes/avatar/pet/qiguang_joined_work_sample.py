@@ -54,8 +54,8 @@ def prepare_sample(output, asset_roots=(), *, synthetic=False):
                                schema=SCHEMA, policy=CONTROL_POLICY)
 
 
-def verify_sample(path):
-    return work.verify_sample(path, recipe=_recipe, schema=SCHEMA, policy=CONTROL_POLICY)
+def verify_sample(path, *, checkpoint=None):
+    return work.verify_sample(path, checkpoint=checkpoint, recipe=_recipe, schema=SCHEMA, policy=CONTROL_POLICY)
 
 
 if __name__ == "__main__":
