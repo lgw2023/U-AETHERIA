@@ -314,7 +314,7 @@ class Session:
             name, stamp = credentials.mutation_stamp(core, selected["account"], self.probe)
             if stamp != expected_stamp:
                 raise ValueError("凭据已被后续操作修改，请重新连接核对")
-            journal = dict(id=uuid4().hex, prior_stamp=stamp, previous=command["previous"], operation=command["operation"])
+            journal = dict(id=uuid4().hex, previous=command["previous"], operation=command["operation"])
             save(Path(self.saved["ui"]), journal, "credential-operation-" + selected["account"] + ".json")
             save(core, {"id":journal["id"]}, name)
             emit("credential_commit", token=command["token"], account=selected["account"], **journal)

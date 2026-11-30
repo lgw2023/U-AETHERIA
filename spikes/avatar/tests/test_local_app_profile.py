@@ -51,7 +51,7 @@ class LocalProfileTests(unittest.TestCase):
             session.load(self.root)
 
     def test_interrupted_credential_journal_reads_current_generation(self):
-        op = dict(id="new", previous="old", prior_stamp="earlier", operation="save")
+        op = dict(id="new", previous="old", operation="save")
         reconcile = credentials.reconciliation
         self.assertIn("完成", reconcile(op, "ok", "new", "new"))
         self.assertEqual("上次操作已完成", reconcile(op, "ok", "new", "later-unfinished"))
