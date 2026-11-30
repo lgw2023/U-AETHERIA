@@ -14,6 +14,9 @@ def record(store, scope, size, index):
     turn = f"{op}-turn"
     state = ("completed", "cancelled", "failed", "unknown")[(index // 3) % 4]
     text = f"合成 {size}/{index} 👩🏽‍💻 e\u0301\n第二行"
+    if size == 93:
+        kind = "user"
+        text += "a"*3800
     if size == 5:
         kind = "assistant"
         padding = "🌱" * ((20, 65, 50, 35, 30)[index] * 48)

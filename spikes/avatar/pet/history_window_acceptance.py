@@ -58,6 +58,32 @@ def cash(core):
                 for name in ("operations", "live_admissions", "conversation_history")]
 
 
+def full_menus(pet, out, manifest):
+    page = nav(pet, "older")
+    bounds(page)
+    assert len(page["turns"]) == page["source_count"] == 40
+    control(pet, "turn", index=0)
+    pinned = control(pet, "inspect")["selected_turn"]
+    act(pet, "open")
+    options = settled(pet)["sources"]
+    assert len(options) == 41
+    source = options[1]
+    memory(pet, "source", index=1)
+    # Read a third page while the viewport remains on the most recent record.
+    # The selected turn and source leave both cached pages.
+    page = nav(pet, "older")
+    bounds(page)
+    options = settled(pet)["sources"]
+    assert page["focus"] == manifest[-60:-40] and page["selected_turn"] == pinned
+    assert len(page["turns"]) == 41 and page["turn_pins"] == 1
+    assert page["source_count"] == 40 and page["source_pins"] == 1 and len(options) == 42
+    assert options.count(source) == 1
+    save(out/"capacity.json", dict(page_sizes=page["page_sizes"], committed_bytes=page["committed_bytes"],
+         turns=len(page["turns"]), sources=page["source_count"], source_menu=len(options),
+         selected_turn=pinned, selected_source=source))
+    memory(pet, "close")
+
+
 def first_pages(pet, cases, out, endpoint, core, counts):
     first = []
     for scope, manifest in cases:
@@ -88,7 +114,7 @@ def first_pages(pet, cases, out, endpoint, core, counts):
             continue
         assert row["focus"] == manifest[-20:]
         if manifest:
-            visible = max(i for i in range(len(manifest)) if i % 3 != 2)
+            visible = len(manifest)-20 if len(manifest) == 93 else max(i for i in range(len(manifest)) if i % 3 != 2)
             assert f"合成 {len(manifest)}/{visible} 👩🏽‍💻 é\n第二行" in row["history"]
         else:
             assert row["history"] == ""
@@ -96,6 +122,8 @@ def first_pages(pet, cases, out, endpoint, core, counts):
         first.append(dict(size=len(manifest), calls=1, elapsed_ms=row["page_ms"],
                           binding_to_display_ms=binding_ms, rows=len(row["focus"]),
                           text_bytes=row["committed_bytes"], text=row["history"]))
+        if len(manifest) == 93:
+            full_menus(pet, out, manifest)
         if len(manifest) == 43:
             for _ in range(2):
                 row = nav(pet, "older")
@@ -314,7 +342,7 @@ def run(opts):
     core = out / "core"
     core.mkdir()
     with closing(Store(core / "core.sqlite")) as store:
-        cases = fixture(store, (0, 7, 43, 63, 1000, 5, 10000))
+        cases = fixture(store, (0, 7, 43, 63, 93, 1000, 5, 10000))
         save(out / "core-pages.json", [audit(store, scope, manifest) for scope, manifest in cases])
     args = parser().parse_args(["--state", str(out), "--start-host", "dsh", "--core-state", str(core)])
     (out / "window.plist").write_bytes(plistlib.dumps({"top":True, "placement":{"width":186,"x":.02,"y":.02}}))
