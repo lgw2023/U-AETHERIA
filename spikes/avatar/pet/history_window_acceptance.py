@@ -65,8 +65,10 @@ def first_pages(pet, cases, out, endpoint, core, counts):
         control(pet, "character", id=scope.character_id)
         inspect(pet, lambda r: not r["busy"] and r["character_id"] == scope.character_id)
         control(pet, "conversation", id=scope.conversation_id)
+        started = time.perf_counter()
         control(pet, "bind")
         row = inspect(pet, lambda r: r["send_enabled"] and r["scope"] == scope_fields(scope) and r["pages"] == 1)
+        binding_ms = (time.perf_counter()-started)*1000
         assert counts["conversation_history_window"] == baseline + 1
         if len(manifest) == 5:
             assert row["focus"] == manifest[-2:]
@@ -92,7 +94,8 @@ def first_pages(pet, cases, out, endpoint, core, counts):
             assert row["history"] == ""
         bounds(row)
         first.append(dict(size=len(manifest), calls=1, elapsed_ms=row["page_ms"],
-                          rows=len(row["focus"]), text_bytes=row["committed_bytes"], text=row["history"]))
+                          binding_to_display_ms=binding_ms, rows=len(row["focus"]),
+                          text_bytes=row["committed_bytes"], text=row["history"]))
         if len(manifest) == 43:
             for _ in range(2):
                 row = nav(pet, "older")
@@ -180,9 +183,20 @@ def read_while_live(pet, endpoint, scope, core, out):
     return nav(pet, "latest")
 
 
-def late_pages(pet, core, cases, out):
+def late_pages(pet, endpoint, core, cases, out):
     scope, _ = cases[-1]
     other, _ = next(case for case in cases if len(case[1]) == 7)
+    fixed = nav(pet, "older")
+    endpoint.responder = lambda text, archive: "独立客户端的已提交全文"
+    operation = "peer-"+scope.conversation_id
+    ipc(core, "submit", **scope_fields(scope), operation=operation, text="另一客户端提交")
+    changed = inspect(pet, lambda r: "有新消息" in r["page_status"] and not r["operation"]
+                      and ipc(core, "get", operation=operation, **scope_fields(scope))["turn_state"] == "completed")
+    assert (changed["anchor"], changed["history"], changed["page_reads"]) == (fixed["anchor"], fixed["history"], fixed["page_reads"])
+    latest = nav(pet, "latest")
+    reply = ipc(core, "get", operation=operation, **scope_fields(scope))["response"]
+    assert reply == "独立客户端的已提交全文" and latest["history"].count("回复　"+reply+"\n\n") == 1
+    assert latest["history"].count("我　另一客户端提交\n\n") == 1
     fixed = nav(pet, "older")
     control(pet, "input", text="旧会话草稿")
     ipc(core, "conversation_rename_receipted", **scope._asdict(), expected_metadata_revision=1,
@@ -223,7 +237,8 @@ def late_pages(pet, core, cases, out):
                           and r["pages"] == 1 and r["send_enabled"])
             assert row["draft"] == ("旧会话草稿" if change == "close" else "")
             assert len(row["focus"]) == (20 if change == "close" else 7)
-    save(out/"late-pages.json", dict(retired=received, rename_anchor=renamed["anchor"], single_flight=True))
+    save(out/"late-pages.json", dict(retired=received, rename_anchor=renamed["anchor"], single_flight=True,
+                                     peer_operation=operation, peer_anchor=changed["anchor"], peer_idle_page_reads=0))
 
 
 def measure(pet, endpoint, core, out, counts, seconds, connection=None):
@@ -324,7 +339,7 @@ def run(opts):
                 scope = first_pages(pet, cases, out, endpoint, core, counts)
                 read_while_live(pet, endpoint, scope, core, out)
                 if not opts.seconds:
-                    late_pages(pet, core, cases, out)
+                    late_pages(pet, endpoint, core, cases, out)
                 if opts.seconds:
                     cleanup = measure(pet, endpoint, core, out, counts, opts.seconds)
                 pet.quit()
