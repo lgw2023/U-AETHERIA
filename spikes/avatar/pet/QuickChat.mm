@@ -62,6 +62,7 @@ static NSString *failure(NSString *code) {
     ChatBind _bind;
     NSDictionary *_scope;
     NSMutableDictionary *_drafts;
+    NSURL *_draftFile;
     NSMutableString *_delta;
     NSUInteger _committedLength;
     NSString *_operation, *_epoch, *_turnState, *_sendID, *_sendText;
@@ -130,7 +131,11 @@ static NSString *failure(NSString *code) {
     view.textContainer.widthTracksTextView = YES;
     view.textContainerInset = NSMakeSize(6, 6);
     scroll.documentView = view;
-    if (editable) _input = view;
+    if (editable) {
+        _input = view;
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inputChanged:)
+            name:NSTextDidChangeNotification object:view];
+    }
     else _history = view;
     [view setAccessibilityLabel:editable ? @"消息输入" : @"聊天历史"];
     return scroll;
@@ -524,6 +529,34 @@ static NSString *failure(NSString *code) {
     _online = NO;
 }
 
+// The installed app gives each canonical Core its own private UI directory.
+- (NSURL *)draftFileFor:(NSDictionary *)scope {
+    if (![NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"]) return nil;
+    for (NSString *key in @[@"character_id", @"conversation_id"]) {
+        NSString *value = scope[key];
+        if (![value isKindOfClass:NSString.class] || !value.length || value.length > 64 ||
+            [value rangeOfString:@"^[a-zA-Z0-9_-]+$" options:NSRegularExpressionSearch].length != value.length) return nil;
+    }
+    NSString *name = [NSString stringWithFormat:@"draft-%@.%@.plist", scope[@"character_id"],scope[@"conversation_id"]];
+    NSString *prefs = [NSUserDefaults.standardUserDefaults stringForKey:@"petPreferences"];
+    return [[[NSURL fileURLWithPath:prefs] URLByDeletingLastPathComponent] URLByAppendingPathComponent:name];
+}
+
+- (BOOL)persistInput {
+    if (!_draftFile) return YES;
+    NSError *error = nil;
+    if (_input.string.length || _sendID) {
+        NSDictionary *draft = @{@"text":[_input.string copy], @"operation":_sendID ?: @"", @"submitted_text":_sendText ?: @""};
+        if ([draft writeToURL:_draftFile error:&error]) return YES;
+    } else if ([NSFileManager.defaultManager removeItemAtURL:_draftFile error:&error] || error.code == NSFileNoSuchFileError)
+        return YES;
+    _notice.stringValue = @"草稿保存失败，请检查本机资料目录";
+    return NO;
+}
+- (void)inputChanged:(NSNotification *)note {
+    if (!_input.hasMarkedText) [self persistInput];
+}
+
 - (void)takeScope:(NSDictionary *)scope {
     if (![_scope isEqual:scope]) {
         [_memory bind:@{} title:@"正在校验角色与会话"];
@@ -537,6 +570,16 @@ static NSString *failure(NSString *code) {
         _sendText = draft ? draft[2] : nil;
         _scope = scope;
         _notice.stringValue = @"";
+        _draftFile = [self draftFileFor:scope];
+        if (_draftFile) {
+            NSDictionary *record = [NSDictionary dictionaryWithContentsOfURL:_draftFile error:nil];
+            if ([record[@"text"] isKindOfClass:NSString.class] &&
+                [record[@"operation"] isKindOfClass:NSString.class] && [record[@"submitted_text"] isKindOfClass:NSString.class]) {
+                _input.string = record[@"text"];
+                _sendID = [record[@"operation"] length] ? record[@"operation"] : nil;
+                _sendText = _sendID ? record[@"submitted_text"] : nil;
+            }
+        }
     }
     [self resetHistory];
 }
@@ -796,6 +839,12 @@ static NSString *failure(NSString *code) {
     for (NSDictionary *row in r[@"rows"]) {
         NSString *kind = row[@"kind"], *content = row[@"content"];
         if ([kind isEqual:@"user"] && row[@"turn_id"] && row[@"operation"]) {
+            if (_draftFile && [_sendID isEqual:row[@"operation"]]) {
+                // A lost send receipt can be reconciled by the original operation in Core history.
+                if ([_input.string isEqual:_sendText]) _input.string = @"";
+                _sendID = _sendText = nil;
+                [self persistInput];
+            }
             NSString *snippet = [content substringWithRange:[content rangeOfComposedCharacterSequencesForRange:
                 NSMakeRange(0,MIN(content.length,18u))]];
             NSString *label = [NSString stringWithFormat:@"#%@　%@",row[@"seq"],snippet];
@@ -867,6 +916,7 @@ static NSString *failure(NSString *code) {
     NSString *text = [_input.string copy];
     if (!_sendID || ![_sendText isEqual:text]) _sendID = NSUUID.UUID.UUIDString;
     _sendText = text;
+    if (![self persistInput]) return;
     [self clearBasis];
     _busy = YES;
     ++_revision;
@@ -879,6 +929,7 @@ static NSString *failure(NSString *code) {
             self->_input.string = @"";
             self->_sendText = self->_sendID = nil;
             self->_notice.stringValue = @"";
+            [self persistInput];
         } else {
             self->_notice.stringValue = [failure(r[@"error"] ?: @"unavailable") stringByAppendingString:@"。草稿已保留，可再次发送。"];
         }

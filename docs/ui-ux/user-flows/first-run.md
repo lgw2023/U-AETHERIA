@@ -2,6 +2,12 @@
 
 **Feature ID:** ID-001。页面：[Character Studio](../screens/character-studio.md)。场景：E2E-01；验收：ID-01～ID-03，见 [验收矩阵](../../implementation/acceptance-matrix.md)。
 
+## 当前 Mac 已实现的首次使用路径
+
+Finder 打开 U-AETHERIA → 核对资料目录并选择启动或连接 Host → 保存并连接 → 打开「角色、文字服务与会话…」→ 创建或选择角色 → 离线核对并启用文字服务，或稍后设置 → 新建或选择会话并显式绑定 → 输入并发送第一条消息。下次打开可沿用同一配置，回到原角色、会话和草稿。文字服务停用时可以整理角色、会话和已保存历史。配置页显示 Core 和文字服务的实际状态。[本机运行说明](../../operations/macos-installation.md)
+
+## 完整产品流程
+
 1. Launch → Welcome：解释 Mac Host 本地数据权威、iPhone 配对关系和隐私默认值。
 2. Welcome → Create/Import Character：用户创建或导入；明确“导入为新角色”与“更新现有角色”。
 3. Character Basics：名称、成年状态（如适用）、称呼、语言、基础人设和边界。

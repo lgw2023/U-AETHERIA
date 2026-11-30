@@ -985,6 +985,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 } else [self->_chat probe:command];
             }
 #endif
+            if ([r[@"action"] isEqual:@"local_chat"]) [self action:@"chat"];
             NSString *action = r[@"action"];
             if ([config[@"probe"] boolValue] && [action isKindOfClass:NSString.class])
                 [self probe:action];

@@ -1,6 +1,8 @@
 # macOS 常驻桌宠
 
-在仓库根目录运行，环境为 macOS、Xcode 和 Python 3.12。以下命令打开独立的透明 AppKit 窗口，菜单栏的鱼形图标提供恢复、衣装、动作、缩放、移屏和退出入口。
+日常使用可一次准备个人应用程序目录下的 U-AETHERIA.app，在 Finder 中双击后通过「本机连接」启动自有 Host 或连接指定目录。准备命令、依赖修复、凭据来源及退出行为见[本机安装说明](../../../docs/operations/macos-installation.md)。
+
+开发 CLI 在仓库根目录运行，环境为 macOS、Xcode 和 Python 3.12。以下命令打开独立的透明 AppKit 窗口，菜单栏的鱼形图标提供恢复、衣装、动作、缩放、移屏和退出入口。
 
 ```sh
 python3.12 -B spikes/avatar/pet_window.py

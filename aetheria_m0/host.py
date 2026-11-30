@@ -46,7 +46,8 @@ class Host:
         self.perception = PerceptionSupervisor(config) if getattr(config, "perception_preview", False) else None
 
     async def launch_core(self):
-        argv = [sys.executable, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
+        isolated = ["-S", "-E"] if os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1" else []
+        argv = [sys.executable, *isolated, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
                 "_core", *self.core_args]
         self.proc = await asyncio.create_subprocess_exec(
             *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
@@ -189,6 +190,10 @@ class Host:
             loop = asyncio.get_running_loop()
             for sig in (signal.SIGTERM, signal.SIGINT):
                 loop.add_signal_handler(sig, self.stopping.set)
+            # A bundled launcher owns the sole write end. EOF also covers its abrupt exit.
+            leased = os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1"
+            if leased:
+                loop.add_reader(0, self.stopping.set)
             server = await asyncio.start_unix_server(self.connection, path=path, limit=FRAME)
             os.chmod(path, 0o600)
             async with server:
@@ -196,6 +201,8 @@ class Host:
                 try:
                     await self.stopping.wait()
                 finally:
+                    if leased:
+                        loop.remove_reader(0)
                     server.close()
                     if self.handlers:
                         await asyncio.gather(*list(self.handlers), return_exceptions=True)

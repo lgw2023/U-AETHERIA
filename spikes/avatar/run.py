@@ -118,10 +118,11 @@ def bridge(args, catalog):
     prepared_at = time.monotonic()
     routes, packs, packages = prepare(args, catalog)
     appearance = getattr(args, "appearance", DEFAULT)
-    portrait = read_portrait(appearance)
+    pack = {"root": args.art_pack} if getattr(args, "art_pack", None) else {}
+    portrait = read_portrait(appearance, **pack)
     workshop, media = {}, {}
     if portrait and getattr(args, "pet", False) and not packages:
-        workshop, media = read_workshop(appearance)
+        workshop, media = read_workshop(appearance, **pack)
     verified_at = time.monotonic()
     epoch = secrets.token_urlsafe(24)
     catalog.lease(epoch, continuous=getattr(args, "pet", False))

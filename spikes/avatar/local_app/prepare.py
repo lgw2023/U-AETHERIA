@@ -1,0 +1,115 @@
+"""Prepare the fixed, ad-hoc signed macOS application from a clean Git revision."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import subprocess
+import sys
+import tempfile
+
+from dependencies import digest, inspect
+
+ROOT = Path(__file__).resolve().parents[3]
+AVATAR = Path("spikes/avatar")
+MODULES = ("pet_window", "run", "assets", "metrics", "portraits", "workshop", "workshop_link", "quick_chat",
+           "outfit_link", "static_outfits", "work_motion", "base_expressions")
+LOCAL = AVATAR / "local_app"
+
+
+def git(*args):
+    return subprocess.check_output(["git", "-C", ROOT, *args])
+
+
+def outfit_resources(head):
+    art = Path("docs/art-direction")
+    indexes = (art/"qiguang-c03-review-index.json", art/"qiguang-work-closing-review-index.json")
+    paths = {
+        *indexes, art/"qiguang-work-book-putdown-sources.json",
+        Path("docs/quality/qiguang-work-close-putdown-r01-2026-11-29.json"),
+        AVATAR/"pet/qiguang_sample.py", AVATAR/"pet/qiguang_work_sample.py",
+        AVATAR/"pet/qiguang_joined_work_sample.py", AVATAR/"art-preview/verify-review-index.py",
+        AVATAR/"art-preview/pose-preview-core.js",
+    }
+    for index in indexes:
+        records = json.loads(git("show", f"{head}:{index}"))["sources"]
+        for source in records.values():
+            for field in ("path", "acceptance_report"):
+                path = Path(source[field])
+                if not path.is_relative_to("docs") or ".." in path.parts:
+                    raise ValueError(f"invalid review resource in {index}")
+                paths.add(path)
+    return sorted(paths)
+
+
+def prepare(args):
+    dest = args.output.expanduser().absolute()
+    if dest.suffix != ".app" or dest.exists() or dest.resolve().is_relative_to(ROOT):
+        raise ValueError("选择仓库外的新 .app 路径；保留或移走已有构建")
+    if git("status", "--porcelain"):
+        raise ValueError("请从干净提交准备可核对的应用")
+    head = git("rev-parse", "HEAD").decode().strip()
+    tracked = [Path(os.fsdecode(p)) for p in git("ls-tree", "-rz", "--name-only", head).split(b"\0") if p]
+    core = Path("aetheria_m0")
+    runtime = [p for p in tracked if (p.parent == core and p.suffix in (".py", ".mjs"))
+               or (p.parent == core/"migrations" and p.suffix == ".sql")
+               or (p.parent == AVATAR/"web" and p.suffix in (".html", ".js", ".css"))]
+    runtime += [AVATAR / (name + ".py") for name in MODULES] + [LOCAL / "session.py", LOCAL / "dependencies.py"]
+    runtime += outfit_resources(head)
+    sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
+               and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m"]
+    lock = json.loads(git("show", head + ":m0/runtime/package-lock.json"))
+    pinned = lock["packages"]["node_modules/@deepseek-ai/dsh"]["version"]
+    deps = inspect(Path(sys.executable).absolute(), args.node.resolve(), args.dsh.resolve(), pinned)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        stage = Path(tmp)
+        app = stage / dest.name
+        contents = app / "Contents"
+        resources = contents / "Resources"
+        code = resources / "runtime"
+        exe = contents / "MacOS/U-AETHERIA"
+        exe.parent.mkdir(parents=True)
+        for base, paths in ((stage/"src", sources), (code, runtime)):
+            for p in paths:
+                target = base / p
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(git("show", f"{head}:{p}"))
+        helpers = contents / "Helpers"
+        build = ["/bin/sh", stage/"src"/AVATAR/"apple/build.sh", "macos", helpers, "pet"]
+        env = dict(os.environ)
+        env.pop("CUBISM_NATIVE_ROOT", None)
+        if args.instrumentation:
+            build.append("instrumentation")
+        subprocess.run(build, env=env, check=True)
+        subprocess.run(["/usr/bin/xcrun", "clang", "-O2", "-mmacosx-version-min=15.7", "-fobjc-arc",
+                        "-framework", "AppKit", "-framework", "Security",
+                        *(["-DPET_INSTRUMENTATION"] if args.instrumentation else []),
+                        stage/"src"/LOCAL/"Bootstrap.m", "-o", exe], check=True)
+        renderer = helpers / "AetheriaPet.app/Contents/MacOS/AetheriaPet"
+        manifest = dict(version=1, source=head, dependencies=deps, art_pack=str(args.art_pack.resolve()),
+                        files={str(p): digest(code/p) for p in runtime},
+                        renderer=dict(path=str(renderer.relative_to(contents)), sha256=digest(renderer),
+                                      mode="instrumentation" if args.instrumentation else "web"),
+                        xcode=subprocess.check_output(["xcodebuild", "-version"], text=True).strip(),
+                        signing="adhoc")
+        (resources/"build.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
+        info = dict(CFBundleExecutable=exe.name, CFBundleIdentifier="org.uaetheria.local" +
+                    (".probe" if args.instrumentation else ""), CFBundleName="U-AETHERIA",
+                    CFBundleVersion="1", CFBundleShortVersionString="0.1", CFBundlePackageType="APPL",
+                    LSMinimumSystemVersion="15.7", NSHighResolutionCapable=True)
+        (contents/"Info.plist").write_bytes(plistlib.dumps(info))
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", app], check=True)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
+        app.rename(dest)
+    print(dest)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, default=Path.home()/"Applications/U-AETHERIA.app")
+    parser.add_argument("--art-pack", type=Path, default=ROOT/"references/AI角色素材精选_八模型_2026-11-24")
+    parser.add_argument("--node", type=Path, required=True)
+    parser.add_argument("--dsh", type=Path, required=True)
+    parser.add_argument("--instrumentation", action="store_true", help="separate private native acceptance build")
+    prepare(parser.parse_args())
