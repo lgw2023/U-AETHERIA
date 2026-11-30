@@ -216,7 +216,6 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         }
     };
     _outfits.openManager = ^{ [weak openAppearance]; };
-    _outfits.changed = ^{ [weak refreshAppearance]; };
     [self installMenus];
     [_panel orderFrontRegardless];
     [_outfits bindCharacter:config[@"character_id"]];
@@ -304,6 +303,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         if (!_thumbnailCache) _thumbnailCache = [NSMutableDictionary new];
         _appearance = [[AppearanceWindow alloc] initWithThumbnailCache:_thumbnailCache];
         __weak PetController *weak = self;
+        _outfits.changed = ^{ [weak refreshAppearance]; };
         NSString *owner = _appearanceOwner;
         _appearance.perform = ^(NSString *action, NSUInteger generation) {
             PetController *s = weak;
@@ -319,6 +319,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _appearance.closed = ^{
             PetController *s = weak;
             if (!s || ![owner isEqual:s->_appearanceOwner]) return;
+            s->_outfits.changed = nil;
             [s->_outfits cancelRequest:s->_appearanceRequest];
             s->_appearanceRequest = nil;
             s->_appearanceOwner = nil;
@@ -489,6 +490,14 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     }
     [self reportWindow:@"backing_changed"];
 }
+#ifdef PET_INSTRUMENTATION
+- (NSDictionary *)appearanceResources {
+    NSMutableDictionary *counts = [[AppearanceWindow liveResources] mutableCopy];
+    counts[@"change_listener"] = @(_outfits.changed != nil);
+    counts[@"cached_thumbnails"] = @(_thumbnailCache.count);
+    return counts;
+}
+#endif
 - (void)reportWindow:(NSString *)event {
     NSRect f = _panel.frame;
     evidence(@{
@@ -504,7 +513,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
         @"workshop" : [_workshop state] ?: @{},
 #ifdef PET_INSTRUMENTATION
-        @"appearance_resources":[AppearanceWindow liveResources],
+        @"appearance_resources":[self appearanceResources],
         @"appearance":_appearance.window ? [self appearanceState] : @{},
         @"motion_allowed" : @([self motionAllowed]),
         @"system_reduce_motion" : @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
@@ -966,7 +975,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_deadline invalidate];
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
-        evidence(@{@"kind": @"workshop_shutdown", @"appearance_resources":[AppearanceWindow liveResources], @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid + [_chat timerActive]),
+        evidence(@{@"kind": @"workshop_shutdown", @"appearance_resources":[self appearanceResources], @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid + [_chat timerActive]),
                    @"snapshot": [_workshop drainTrace] ?: @{}, @"poll": [_follower pollMetrics] ?: @{}});
 #endif
     if (_hotkey)
