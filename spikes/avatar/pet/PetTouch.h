@@ -2,7 +2,7 @@
 
 // One mounted transient portrait. The underlying player retains its selection and receipts.
 @interface PetTouch : NSObject
-- (instancetype)initWithLog:(NSURL *)url;
+- (instancetype)initWithStage:(NSView *)stage log:(NSURL *)url;
 @property(copy) NSDictionary *(^currentScope)(void);
 @property(readonly) PortraitView *visiblePortrait;
 @property(readonly) BOOL active, loading;

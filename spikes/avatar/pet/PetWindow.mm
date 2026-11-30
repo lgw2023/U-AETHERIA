@@ -210,7 +210,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     }
     if ([config[@"static_outfits"] boolValue])
         _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait] idle:image bytes:data];
-    _touch = [[PetTouch alloc] initWithLog:[[_preferencesURL URLByDeletingLastPathComponent]
+    _touch = [[PetTouch alloc] initWithStage:stage log:[[_preferencesURL URLByDeletingLastPathComponent]
                                             URLByAppendingPathComponent:@"touch-events.plist"]];
     _touch.currentScope = ^NSDictionary *{ return [weak touchScope]; };
     _outfits.willRetireStatic = ^{ [weak retireTouch:@"outfit_scope"]; };

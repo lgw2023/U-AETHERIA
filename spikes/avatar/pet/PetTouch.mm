@@ -13,8 +13,14 @@
     NSTimer *_deadline;
     NSUInteger _serial;
 }
-- (instancetype)initWithLog:(NSURL *)url {
+- (instancetype)initWithStage:(NSView *)stage log:(NSURL *)url {
     if ((self = [super init])) {
+        _overlay = [[PortraitView alloc] initWithFrame:stage.bounds];
+        _overlay.imageScaling = NSImageScaleProportionallyUpOrDown;
+        _overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+        _overlay.accessibilityLabel = @"轻触 · 自然微笑";
+        _overlay.hidden = YES;
+        [stage addSubview:_overlay];
         _log = url;
         _events = [NSMutableArray new];
         _queue = [NSOperationQueue new];
@@ -24,12 +30,12 @@
 }
 - (BOOL)active { return _request != nil; }
 - (BOOL)loading { return _operation != nil; }
-- (PortraitView *)visiblePortrait { return _overlay; }
+- (PortraitView *)visiblePortrait { return _overlay.hidden ? nil : _overlay; }
 - (void)record:(NSString *)phase reason:(NSString *)reason at:(double)time {
     NSDictionary *event = @{@"phase":phase, @"reason":reason, @"ms":@(time), @"token":@(_serial),
         @"selection":_request[@"selection"] ?: @"", @"outfit":_request[@"outfit"] ?: @"",
         @"window":_request[@"window"] ?: @0, @"loading":@(self.loading),
-        @"temporary":@(_overlay != nil), @"timer":@(_deadline.valid)};
+        @"temporary":@(_overlay.image != nil), @"timer":@(_deadline.valid)};
     if (_events.count == 64) [_events removeObjectAtIndex:0];
     [_events addObject:event];
     [_events writeToURL:_log atomically:YES];
@@ -40,9 +46,9 @@
     [_operation cancel];
     [_deadline invalidate];
     _deadline = nil;
-    if (_overlay) {
-        [_overlay removeFromSuperview];
-        _overlay = nil;
+    if (_overlay.image) {
+        _overlay.hidden = YES;
+        _overlay.image = nil;
         _source.alphaValue = 1;
         if ([phase isEqual:@"completed"] || [phase isEqual:@"failed"]) {
             [_source.window displayIfNeeded];
@@ -63,8 +69,8 @@
     if (![self valid:token]) { [self retire:@"scope"]; return; }
     if (!image) { [self end:@"failed" reason:@"resource"]; return; }
     [self record:@"ready" reason:@"" at:nowMs()];
-    _overlay = (PortraitView *)makePortraitView(image, _source.frame, @"轻触 · 自然微笑");
-    [_source.superview addSubview:_overlay positioned:NSWindowAbove relativeTo:_source];
+    _overlay.image = image;
+    _overlay.hidden = NO;
     _source.alphaValue = 0;
 #ifdef PET_INSTRUMENTATION
     _overlay.preventDraw = [self.drawFixture isEqual:@"fail"];
