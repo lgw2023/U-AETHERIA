@@ -1,0 +1,535 @@
+{
+  "issue": 181,
+  "pr": 182,
+  "art_review_issue": 178,
+  "art_review_pr": 179,
+  "art_review_head": "d551d890a556dcba9d84f9d508a9dce132b3c1ca",
+  "implementation_base": "487bd147f9fbde95d5f96f2b48f7908bac0467d0",
+  "integrated_main": "2925a5d6426c0ac3d9253fa4903ad87cd5ee29e5",
+  "signed_runtime_commit": "59838cc3c5cf877364b45e6ea5ffa547cd3bf7bf",
+  "residency_runtime_commit": "7feff753d4683eb9fd170f678446b83c087da4ce",
+  "platform": "macOS-26.5.1-arm64-arm-64bit",
+  "xcode": "Xcode 26.6\nBuild version 17F113",
+  "sample": {
+    "case": "sample",
+    "path": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-work-expressions-r01/sample/sample.json",
+    "bytes": 430,
+    "sha256": "34cd5ed8ad5e6cc74a4549a82ca614ca114f6813dd8895fabe385a773bfcac25",
+    "zip_path": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-work-expressions-r01/work-full-sample.zip",
+    "zip_bytes": 16776709,
+    "zip_sha256": "3eb9bc27ddee6cfeaacce7a3fbe8668d24afe730f4c7c49a29fea30587e37ade",
+    "external_requests": 0,
+    "loopback": 0
+  },
+  "package": {
+    "path": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-work-expressions-r01/packages-release/expression-packages/9f37b5d80e3c71327705b12c424e7a3be4c1941bfc8e5253d0023ae36496f8e5.plist",
+    "bytes": 3105109,
+    "sha256": "5fc5f6255971851f77b61dce9182aac1c7cfe687ab29d09cf7c5920fa44387bd",
+    "digest": "9f37b5d80e3c71327705b12c424e7a3be4c1941bfc8e5253d0023ae36496f8e5",
+    "limit": 4194304,
+    "recipe": {
+      "format": "qiguang-pet-expressions/1",
+      "package_id": "qiguang-work-full-expressions",
+      "version": "1",
+      "dependency": {
+        "outfit_id": "work",
+        "package_id": "qiguang-work",
+        "package_version": "1",
+        "digest": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "entry_route": "work/W01",
+        "mapping_version": "static-1"
+      },
+      "width": 1086,
+      "height": 1448,
+      "pixel_format": "RGBA8",
+      "review_index_sha256": "919345bcc9cb20411319d240c8390bc4008b34b873cc5eb47248b1724f028d69",
+      "entries": [
+        {
+          "id": "W01",
+          "route": "work/W01",
+          "name": "平静",
+          "source_id": "work.W01",
+          "filename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+          "bytes": 1029511,
+          "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb"
+        },
+        {
+          "id": "E01",
+          "route": "work/E01",
+          "name": "自然微笑",
+          "source_id": "work.E01",
+          "filename": "qiguang-work-c03-r01-e01-raw.png",
+          "bytes": 1043641,
+          "sha256": "fa64c4011773ed884a3adc3367ed2358fed0f3739950ac1b3a5f971794c6cbeb"
+        },
+        {
+          "id": "E07",
+          "route": "work/E07",
+          "name": "认真",
+          "source_id": "work.E07",
+          "filename": "qiguang-work-c03-r01-e07-raw.png",
+          "bytes": 1030676,
+          "sha256": "b48e5653db24ed79084bfd1e844c44a8f2a4a73be88458b857c50c87b762fc85"
+        }
+      ]
+    },
+    "build": "7feff753d4683eb9fd170f678446b83c087da4ce",
+    "at": "2026-11-30T09:13:08.194906+00:00"
+  },
+  "motion_digest": "e4836cea21b8e75b67fc2c5e14467eab98cee4c1aeaf893f0b360db005b59f0f",
+  "originals": [
+    {
+      "case": "original",
+      "row": {
+        "id": "W01",
+        "name": "平静",
+        "route": "work/W01",
+        "filename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+        "source_id": "work.W01",
+        "bytes": 1029511,
+        "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "source_path": "input/inputs/qiguang-work-outfit-c03-e02-w01-raw.png"
+      },
+      "path": "/Volumes/SSD1/u-aetheria-evidence/qiguang-work-expressions-r01/acceptance-178/qiguang-work-expressions-c03-r01/input/inputs/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "rgba": "0eb9ed5c70dab75b735dc090ed18064d4f438d89eeb7c7f3a512523d3ec2f2f4"
+    },
+    {
+      "case": "original",
+      "row": {
+        "id": "E01",
+        "name": "自然微笑",
+        "route": "work/E01",
+        "filename": "qiguang-work-c03-r01-e01-raw.png",
+        "source_id": "work.E01",
+        "bytes": 1043641,
+        "sha256": "fa64c4011773ed884a3adc3367ed2358fed0f3739950ac1b3a5f971794c6cbeb",
+        "source_path": "raw/qiguang-work-c03-r01-e01-raw.png"
+      },
+      "path": "/Volumes/SSD1/u-aetheria-evidence/qiguang-work-expressions-r01/acceptance-178/qiguang-work-expressions-c03-r01/raw/qiguang-work-c03-r01-e01-raw.png",
+      "rgba": "1d342099a9fd2c39b0df7f9f68c0e25482226e73603d9431ee6e3bfb34cb15ee"
+    },
+    {
+      "case": "original",
+      "row": {
+        "id": "E07",
+        "name": "认真",
+        "route": "work/E07",
+        "filename": "qiguang-work-c03-r01-e07-raw.png",
+        "source_id": "work.E07",
+        "bytes": 1030676,
+        "sha256": "b48e5653db24ed79084bfd1e844c44a8f2a4a73be88458b857c50c87b762fc85",
+        "source_path": "raw/qiguang-work-c03-r01-e07-raw.png"
+      },
+      "path": "/Volumes/SSD1/u-aetheria-evidence/qiguang-work-expressions-r01/acceptance-178/qiguang-work-expressions-c03-r01/raw/qiguang-work-c03-r01-e07-raw.png",
+      "rgba": "635f6c45dbabeb0bd0d21307d9328b1a17f4fd120b81c36fde326401fbbee09b"
+    }
+  ],
+  "legacy_base_plist_sha256": "4ff3cfc2de849f75e998a11bfccbf3819e8b60a106de484a0b5cb40286638647",
+  "signed_renderer_sha256": "94b8bab7120cfd8362e0dbf1fd47f96ee2a3b737f9043a0bcdab53a77fb4e455",
+  "old_motion_source_indexes": {
+    "docs/art-direction/qiguang-work-book-putdown-sources.json": "0ae7794a91fd164d885ba6feff2e3a50332a34568bcf67683dcfb71d6c2456a5",
+    "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400"
+  },
+  "healthy_import_file_fields": [
+    "file_sha256",
+    "device",
+    "inode",
+    "bytes",
+    "ctime_ns",
+    "mtime_ns"
+  ],
+  "healthy_work_revision": "f9032cac5b310a8ad4abb64585ec88112440fa5cf6b5f65b60b3fced3db6feb8",
+  "actual_backing_scale": 1,
+  "independent_human_signoff": 0,
+  "new_art": 0,
+  "external_chat_provider": 0,
+  "pixel_cases": 15,
+  "returned_changed_pixels": {
+    "return-neutral": 0,
+    "work-complete": 0,
+    "work-stop": 0,
+    "work-applied-from-motion": 0
+  },
+  "clock": [
+    {
+      "outfit": "work",
+      "phases": 14,
+      "frame0_to_end_ms": 2827.88
+    },
+    {
+      "outfit": "base",
+      "phases": 32,
+      "frame0_to_end_ms": 8518.17
+    }
+  ],
+  "ordinary_draws": [
+    {
+      "state": "ordinary-visible-attentive",
+      "rgba": "57f7f2fe93de4a7ee9d18ab4d9af1f8d59bd780230278e7b64c9155e838ef214",
+      "source": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "command_id": "78ebf06a93e1000068943c5030694f4a2c5c0ec22221c8b30404d8a795722a26",
+      "ticket_entry": "work/W01"
+    },
+    {
+      "state": "ordinary-visible-thinking",
+      "rgba": "cb638d2d06914da8569b903da5e7eb157958abd51a8c884c5691821026e52729",
+      "source": "b48e5653db24ed79084bfd1e844c44a8f2a4a73be88458b857c50c87b762fc85",
+      "command_id": "933bc72daf57fc3964cac62f033afcc16f01aa60dc67e17d9f3bde6f41f1b72a",
+      "ticket_entry": "work/W01"
+    },
+    {
+      "state": "ordinary-visible-speaking",
+      "rgba": "a43b815bb5c98f0bfe9db09b08efa1ffff8e093261065114868d534e7d38604a",
+      "source": "fa64c4011773ed884a3adc3367ed2358fed0f3739950ac1b3a5f971794c6cbeb",
+      "command_id": "5ad5539963302dcb0e22d6ab5265f5655baef319d05170b9b8904564540ddd80",
+      "ticket_entry": "work/W01"
+    },
+    {
+      "state": "ordinary-visible-idle",
+      "rgba": "57f7f2fe93de4a7ee9d18ab4d9af1f8d59bd780230278e7b64c9155e838ef214",
+      "source": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "command_id": "7c51cd20f1cb770aec5a13a1bdff08ed8b8e50ab0d90e03790a94f3dc427875c",
+      "ticket_entry": "work/W01"
+    }
+  ],
+  "chat_changed_tables": [
+    "operations",
+    "turns",
+    "messages",
+    "conversation_history",
+    "context_builds",
+    "conversation_contexts",
+    "conversation_turns",
+    "experience_sources"
+  ],
+  "resident": {
+    "started": "2026-11-30T17:00:52.991+08:00",
+    "ended": "2026-11-30T17:30:54.816+08:00",
+    "seconds": 1801.829433624982,
+    "renderer_pid": 90662,
+    "window": 55678,
+    "samples": 61,
+    "backing_scale": 1,
+    "visible_all": true,
+    "stable_seconds": 1773.9929331659805,
+    "total_reads": 7201,
+    "peak_poll": 1,
+    "stable_decodes": [
+      5,
+      5
+    ],
+    "stable_assignments": [
+      12,
+      12
+    ],
+    "max_stable_action_timers": 0,
+    "stable_max_receipt_queue": 0,
+    "independent_preview": "work/E07",
+    "shutdown": {
+      "in_flight": 0,
+      "receipt_queue": 0
+    },
+    "cleanup": {
+      "loads": 0,
+      "draw_callback": false,
+      "deadline": false,
+      "saved_image": false,
+      "visible_image": false
+    },
+    "expression_cleanup": {
+      "loading": false,
+      "candidate": "",
+      "selected": "",
+      "automatic": "",
+      "live_decoded_images": 0,
+      "temporary_image": false
+    },
+    "ledger": {
+      "native_stages": 24,
+      "send_attempts": 24,
+      "core_ack_responses": 24,
+      "correlated_stages": 24,
+      "duplicate_ack_rows": 0,
+      "cumulative_only_stages": 0,
+      "core_rejections": {},
+      "local_terminations": {},
+      "retryable_failures": {},
+      "stage_outcomes": {
+        "confirmed": 24
+      },
+      "pending_stages": 0,
+      "unfinished_attempts": 0
+    },
+    "processes": {
+      "webkit_network": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.1
+        },
+        "rss_kib": {
+          "min": 9600,
+          "median": 11136,
+          "max": 13040
+        }
+      },
+      "renderer": {
+        "cpu_pct": {
+          "min": 0.1,
+          "median": 0.8,
+          "max": 3.4
+        },
+        "rss_kib": {
+          "min": 46160,
+          "median": 80768,
+          "max": 115824
+        }
+      },
+      "host": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.2,
+          "max": 0.9
+        },
+        "rss_kib": {
+          "min": 15664,
+          "median": 17392,
+          "max": 18272
+        }
+      },
+      "core": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.2,
+          "max": 0.5
+        },
+        "rss_kib": {
+          "min": 16816,
+          "median": 18624,
+          "max": 19808
+        }
+      },
+      "webkit_web": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.5
+        },
+        "rss_kib": {
+          "min": 6160,
+          "median": 21456,
+          "max": 26896
+        }
+      },
+      "dsh": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.0
+        },
+        "rss_kib": {
+          "min": 12128,
+          "median": 47632,
+          "max": 50928
+        }
+      },
+      "webkit_gpu": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "max": 0.1
+        },
+        "rss_kib": {
+          "min": 9216,
+          "median": 14864,
+          "max": 18448
+        }
+      }
+    },
+    "released_pids": [
+      90658,
+      90659,
+      90661,
+      90662,
+      90663,
+      90664,
+      90666,
+      90677
+    ],
+    "host_exit": 0,
+    "loopback": {
+      "blocker": 1,
+      "follow": 1
+    },
+    "draws": [
+      {
+        "state": "attentive",
+        "code": "W01",
+        "source": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "command": "4dd2304242f09912f174e7cc54ec038faa8756d3ca3da17dc56a4747bbbf05ae",
+        "rgba": "57f7f2fe93de4a7ee9d18ab4d9af1f8d59bd780230278e7b64c9155e838ef214"
+      },
+      {
+        "state": "thinking",
+        "code": "E07",
+        "source": "b48e5653db24ed79084bfd1e844c44a8f2a4a73be88458b857c50c87b762fc85",
+        "command": "c9649fbd7a9db986c2e34de636314b38ebdcddb536d84069f436f809bf1c7af6",
+        "rgba": "cb638d2d06914da8569b903da5e7eb157958abd51a8c884c5691821026e52729"
+      },
+      {
+        "state": "speaking",
+        "code": "E01",
+        "source": "fa64c4011773ed884a3adc3367ed2358fed0f3739950ac1b3a5f971794c6cbeb",
+        "command": "0dbd6cbd814299422996e2e96f0aba04f757695e18594725b166e515b83079d0",
+        "rgba": "a43b815bb5c98f0bfe9db09b08efa1ffff8e093261065114868d534e7d38604a"
+      },
+      {
+        "state": "idle",
+        "code": "W01",
+        "source": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "command": "7650bed0ed07e432aea5b37aef23aa13dd66d915cd0595e75d3d63523fdbefc7",
+        "rgba": "57f7f2fe93de4a7ee9d18ab4d9af1f8d59bd780230278e7b64c9155e838ef214"
+      }
+    ],
+    "evidence": "residency-final/summary.json"
+  },
+  "requests": {
+    "development_reconstructed": {
+      "by_run": {
+        "residency-01": 2,
+        "residency-02": 2,
+        "residency-03": 2,
+        "ordinary-follow-01": 0,
+        "ordinary-follow-02": 1,
+        "ordinary-follow-03": 1,
+        "peer-01": 2,
+        "peer-02": 2,
+        "modes-01": 3,
+        "native-01": 1,
+        "ordinary-01": 0
+      },
+      "sum": 16,
+      "basis": "早期失败批次按已进入的回合、hold 和失效点重建；其余失败启动、纯安装与预览为 0。前期未持续收集 HTTP 服务端计数。"
+    },
+    "short": {
+      "by_run": {
+        "ordinary-verified": 2,
+        "modes-release": 3,
+        "native-release": 1,
+        "peer-release": 3,
+        "scope": 3,
+        "settlement": 5,
+        "handoff-final": 1
+      },
+      "sum": 18
+    },
+    "formal_residency": {
+      "blocker": 1,
+      "follow": 1
+    },
+    "regression": {
+      "by_run": {
+        "ordinary-integrated2": 2,
+        "modes-integrated": 3,
+        "native-integrated": 1,
+        "peer-exit-integrated": 3,
+        "scope-integrated": 3,
+        "settlement-integrated": 5,
+        "handoff-integrated": 1,
+        "base-regression": 2,
+        "base-integrated": 2,
+        "first-frame": 0
+      },
+      "sum": 22
+    },
+    "install_and_independent_preview": 0,
+    "external_chat_provider": 0,
+    "final_gate_and_final_signed_receipt": "delivery.json"
+  },
+  "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-work-expressions-r01",
+  "artifacts": {
+    "ordinary_signed": "/Users/liguowei/.local/share/u-aetheria-evidence/issue-181/integrated/U-AETHERIA.app",
+    "archived_identical_bundle": "integrated/U-AETHERIA.app",
+    "signed_build": "integrated/U-AETHERIA.app/Contents/Resources/build.json",
+    "fresh_offline": "offline-integrated2/ui.jsonl",
+    "ordinary_install": "install-integrated3/ui.jsonl",
+    "legacy_upgrade": "ordinary-upgrade/ui.jsonl",
+    "packages": "packages-release.jsonl",
+    "prepare_races_all_18_inputs": "source-inventory-races.jsonl",
+    "old_base_bytes": "read-legacy.json",
+    "ordinary_core_wire": "ordinary-integrated2/core-wire.jsonl",
+    "ordinary_screens": "ordinary-integrated2",
+    "ordinary_state": "ordinary-integrated2/ui.jsonl",
+    "manager_and_manual_screens": "native-integrated",
+    "pixels": "pixels-native-integrated/results.json",
+    "contact": "pixels-native-integrated/window-contact.png",
+    "work_video": "native-integrated/work-clock.mp4",
+    "work_video_phases": "native-integrated/work-video.json",
+    "base_video": "native-integrated/base-clock.mp4",
+    "base_video_phases": "native-integrated/base-video.json",
+    "scopes": "scope-integrated/summary.json",
+    "held_draw": "first-frame/cases.jsonl",
+    "held_commit_and_races": "native-integrated/cases.jsonl",
+    "leases": "peer-exit-integrated/summary.json",
+    "modes": "modes-integrated/cases.jsonl",
+    "settlement": "settlement-integrated/summary.json",
+    "cancel_repair_handoff": "handoff-integrated/cases.jsonl",
+    "base_follow": "base-integrated/summary.json",
+    "residency": "residency-final/summary.json",
+    "residency_samples": "residency-final/samples.jsonl",
+    "residency_trace": "residency-final/renderer.jsonl",
+    "metrics": "residency-metrics.json",
+    "counts": "provider-account.json",
+    "failures": "failure-ledger.json",
+    "reproduction": "tools",
+    "final_delivery": "delivery.json",
+    "merge": "merge-proof.json"
+  },
+  "failures": [
+    {
+      "batch": "residency-01",
+      "observation": "旧探针把未限定的手选 ID 当作基础装入口，工作装手动事件超时。",
+      "retest": "c9e2cf3；正式常驻和两套衣装回归"
+    },
+    {
+      "batch": "residency-02 / residency-03",
+      "observation": "分别在发现 Host 转发遗漏和调整手动接管回退后主动结束。",
+      "retest": "residency-final；完整时长只采用该轮"
+    },
+    {
+      "batch": "ordinary-follow-01 / ordinary-follow-02",
+      "observation": "初始化表快照时机不一致，后续观察器误读未公开的 outfit_id。",
+      "retest": "ordinary-integrated2；按已确认的 ticket 核对"
+    },
+    {
+      "batch": "ordinary-follow-03",
+      "observation": "Host 没有向 Core 转发 outfit_scope，实际普通应用的线缆观察暴露此缺陷。",
+      "retest": "6519ce0；Host socket 回归与普通签名应用四状态"
+    },
+    {
+      "batch": "modes-01 / peer-01 / peer-02",
+      "observation": "重启或换成默认形象后，夹具等待已失效的旧选择。",
+      "retest": "modes-integrated / peer-exit-integrated；隔离各轮 owner、显式重试恢复"
+    },
+    {
+      "batch": "ordinary-follow-release / ordinary-release",
+      "observation": "外置运行依赖的启动校验超时。对应隔离 bootstrap 和子进程已按 PID 清理。",
+      "retest": "build-integrated / ordinary-integrated2；依赖固定在当前账户的本地目录"
+    },
+    {
+      "batch": "handoff",
+      "observation": "试验脚本用数据变量覆盖了记录 IPC 的 callable，未运行到核心断言。",
+      "retest": "handoff-final / handoff-integrated"
+    },
+    {
+      "batch": "ordinary-integrated",
+      "observation": "刚关闭的系统菜单被 WindowServer 合入首次窗口截图，截图尺寸超过桌宠实际区域。",
+      "retest": "ordinary-integrated2；重新采集原生全窗尺寸，保留原失败截图"
+    },
+    {
+      "batch": "ordinary-fresh-offline / install-integrated / offline-integrated",
+      "observation": "文件选择器快捷键未进入目标表单。单独投递按键的试验也未通过。",
+      "retest": "offline-integrated2 / install-integrated3；实际系统文件面板完成选择"
+    }
+  ]
+}
