@@ -6,7 +6,7 @@ import time
 
 from .history import turn_snapshot_live
 from .identity import LEGACY, Scope, now_ms
-from .outfits import PROFILE, package
+from .outfits import PACKAGES, PROFILE, package
 from .store import Rejected
 
 
@@ -158,8 +158,9 @@ class WorkshopPresentations:
             inspected = core.outfits.command(dict(method="outfit_inspect", character_id=scope.character_id,
                 profile_id=PROFILE, lease=outfit_scope.get("renderer_lease"), core_epoch=core.generation))
             active = inspected["active"]
-            if (not active or active != outfit_scope.get("active") or inspected["pending"]
-                    or any(active["ticket"].get(k) != v for k, v in package("base").items())):
+            outfit = active["ticket"]["outfit_id"] if active else None
+            if (outfit not in PACKAGES or active != outfit_scope.get("active") or inspected["pending"]
+                    or any(active["ticket"].get(k) != v for k, v in package(outfit).items())):
                 raise Rejected("stale_binding")
         slot = self.surfaces.get(surface)
         if not slot or generation > slot.generation:
@@ -197,7 +198,7 @@ class WorkshopPresentations:
         if method == "workshop_receipt":
             return slot.receive(core, op, versions, request)
         recipient = getattr(core, "effective_recipient", core.recipient)
-        item = intent(core.store, scope, core.store.get(op), generation, "qiguang-base" if outfit_scope else "DeepSeek", recipient,
+        item = intent(core.store, scope, core.store.get(op), generation, active["ticket"]["package_id"] if outfit_scope else "DeepSeek", recipient,
                       any(d["id"] == op for d in core.deltas), core.generation)
         identity = f"{surface}/{conversation_version}/{permission_version}/{item['command_id']}"
         if method == "workshop_validate":

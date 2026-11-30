@@ -1,0 +1,37 @@
+{
+  "archive": "qiguang-work-expressions-c03-r01-2026-11-30.zip",
+  "archive_sha256": "c409c6c394af75d4311a2fac0f3fca2b7c004f9e9d04dc143d641e0be8676bb4",
+  "review": "docs/quality/qiguang-work-expressions-c03-r01-2026-11-30.json",
+  "entries": [
+    {
+      "id": "W01",
+      "name": "平静",
+      "route": "work/W01",
+      "filename": "qiguang-work-outfit-c03-e02-w01-raw.png",
+      "source_id": "work.W01",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "source_path": "input/inputs/qiguang-work-outfit-c03-e02-w01-raw.png"
+    },
+    {
+      "id": "E01",
+      "name": "自然微笑",
+      "route": "work/E01",
+      "filename": "qiguang-work-c03-r01-e01-raw.png",
+      "source_id": "work.E01",
+      "bytes": 1043641,
+      "sha256": "fa64c4011773ed884a3adc3367ed2358fed0f3739950ac1b3a5f971794c6cbeb",
+      "source_path": "raw/qiguang-work-c03-r01-e01-raw.png"
+    },
+    {
+      "id": "E07",
+      "name": "认真",
+      "route": "work/E07",
+      "filename": "qiguang-work-c03-r01-e07-raw.png",
+      "source_id": "work.E07",
+      "bytes": 1030676,
+      "sha256": "b48e5653db24ed79084bfd1e844c44a8f2a4a73be88458b857c50c87b762fc85",
+      "source_path": "raw/qiguang-work-c03-r01-e07-raw.png"
+    }
+  ]
+}

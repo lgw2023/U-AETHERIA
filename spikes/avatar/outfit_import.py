@@ -1,10 +1,11 @@
 """One local import per launcher. Core bindings and renderer requests have no role here."""
 from hashlib import sha256
+import json
 from pathlib import Path
 from threading import Event, Lock, Thread
 from uuid import UUID
 
-from pet import qiguang_sample as base, qiguang_joined_work_sample as work
+from pet import qiguang_sample as base, qiguang_joined_work_sample as work, qiguang_full_work_sample as complete
 from static_outfits import needs_repair, replace_file
 
 
@@ -13,7 +14,18 @@ def stamp(path):
     return info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns, info.st_mtime_ns
 
 
-def inventory(path):
+def inventory(path, full=False):
+    if full:
+        root = path.parent
+        top = complete.descriptor(complete.source_rows())
+        complete.require_files(root, {"sample.json", "motion", "expressions"})
+        complete.require_files(root / "expressions", {Path(p).name for p in top["expressions"].values()
+                                                     if p.startswith("expressions/")})
+        child = root / top["motion"]
+        base.require(not child.parent.is_symlink(), "motion must be a direct directory")
+        return (stamp(root), stamp(path), stamp(child.parent), stamp(child), stamp(child.parent / "images"),
+                stamp(root / "expressions"), inventory(child),
+                {name: stamp(root / name) for name in top["expressions"].values()})
     # Cover even the approved source routes unused by this runtime. Bound the preflight
     # walk independently of the verifier's later closed-inventory checks.
     directory = path.parent / "images"
@@ -88,32 +100,43 @@ class OutfitImport:
     def run(self, outfit, path, identity):
         motion = self.motions[outfit]
         checks = {"static": lambda: self.static.read(outfit)}
+        pack = self.expressions[outfit]
         if outfit == "base":
-            checks["expressions"] = lambda: self.expressions.image("E02")
+            checks["expressions"] = lambda: pack.image(pack.neutral)
         checks["motion"] = motion.read
         components = {}
         stage, error = "complete", ""
         try:
             self.checkpoint()
             base.require(identity is not None, "无法读取所选 sample.json")
-            before = inventory(path)
-            manifest = (base if outfit == "base" else work).verify_sample(path, checkpoint=self.checkpoint)
+            full = outfit == "work" and json.loads(base._regular_bytes(path, limit=2 << 20)).get("schema") == complete.SCHEMA
+            if full:
+                checks["expressions"] = lambda: pack.image(pack.neutral)
+            before = inventory(path, full)
+            source = path
+            if full:
+                expression_manifest, manifest = complete.verify_sample(path, checkpoint=self.checkpoint)
+                source = path.parent / expression_manifest["motion"]
+            else:
+                manifest = (base if outfit == "base" else work).verify_sample(path, checkpoint=self.checkpoint)
+                expression_manifest = manifest
             self.checkpoint()
             self.update(stage="prepare", sample_commit=manifest["source_commit"],
                         manifest_sha256=sha256(base._regular_bytes(path, limit=2 << 20)).hexdigest())
-            static = self.static.prepare(outfit, path, manifest)
+            static = self.static.prepare(outfit, source, manifest)
             publish = {"static": lambda: self.static.publish(outfit, static)}
-            if outfit == "base":
+            if "expressions" in checks:
                 self.checkpoint()
-                expressions, _ = self.expressions.prepare(path, manifest, static[0])
-                publish["expressions"] = lambda: replace_file(self.expressions.path, expressions)
+                expressions, _ = pack.prepare(path, expression_manifest, static[0])
+                publish["expressions"] = lambda: replace_file(pack.path, expressions)
             self.checkpoint()
-            data, _ = motion.prepare(path, manifest, static[0])
+            data, _ = motion.prepare(source, manifest, static[0])
             publish["motion"] = lambda: replace_file(motion.path, data)
             self.checkpoint()
-            base.require(identity == stamp(path) and before == inventory(path), "准备期间样本已改变")
+            base.require(identity == stamp(path) and before == inventory(path, full), "准备期间样本已改变")
             self.update(stage="wait")
             with self.static.install_lock(outfit, self.stop):
+                base.require(identity == stamp(path) and before == inventory(path, full), "等待安装期间样本已改变")
                 for key, read in checks.items():
                     self.checkpoint()
                     self.update(stage="check", target=key)

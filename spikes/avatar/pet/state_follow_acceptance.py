@@ -40,7 +40,8 @@ def arguments(root, opts, endpoint):
     # Keep this resident visible independently of short runs at the seed's normal placement.
     (args.state / "window.plist").write_bytes(plistlib.dumps(
         {"top": True, "placement": {"width": 186, "x": .015, "y": .015}}))
-    ExpressionPackage(StaticPackages(args.state / "static-packages")).install(opts.sample)
+    outfit = identity["active"]["ticket"]["outfit_id"]
+    ExpressionPackage(StaticPackages(args.state / "static-packages"), outfit).install(opts.sample)
     return args, scope
 
 
@@ -114,6 +115,9 @@ def exercise(opts):
         trace = out / "renderer.jsonl"
         with session(args, binary, Catalog(args.state / "assets"), trace) as pet:
             first = pet.wait(lambda r: r["kind"] == "outfit_display")
+            work = first["state"]["active"]["ticket"]["outfit_id"] == "work"
+            neutral = "W01" if work else "E02"
+            manual = "E01" if work else "E06"
             baseline = rgba(pet, out / "initial.png")
             start = time.monotonic()
             report.update(started=utc(), window=first["window_number"], pid=pet.process.pid)
@@ -124,11 +128,11 @@ def exercise(opts):
             asyncio.run(send(core, scope, "blocker", "blocker"))
             observe(pet, "blocker", "speaking", "E01")
             asyncio.run(send(core, scope, "follow", "follow"))
-            for state, code, release in (("attentive", "E02", hold), ("thinking", "E07", thinking),
-                                         ("speaking", "E01", speaking), ("idle", "E02", None)):
+            for state, code, release in (("attentive", neutral, hold), ("thinking", "E07", thinking),
+                                         ("speaking", "E01", speaking), ("idle", neutral, None)):
                 draw = observe(pet, "follow", state, code)
                 pixels = rgba(pet, out / (state + ".png"))
-                assert (pixels == baseline) == (code == "E02")
+                assert (pixels == baseline) == (code == neutral)
                 report["draws"].append(dict(state=state, code=code, source=draw["entry"]["sha256"],
                                             command=draw["request"]["command_id"], rgba=pixels))
                 phase_processes = resources(core, pet.process.pid, {})
@@ -140,10 +144,10 @@ def exercise(opts):
                     assert pet.window()["static_outfit"]["expression"] == stable
                     report["draws"][-1]["held_expression"] = stable
                 if state == "thinking":
-                    select(pet, "E06")
+                    select(pet, manual)
                     time.sleep(.8)
-                    assert pet.window()["static_outfit"]["expression"]["selected"] == "E06"
-                    if not opts.seconds:
+                    assert pet.window()["static_outfit"]["expression"]["selected"] == manual
+                    if not opts.seconds and not work:
                         handoff_during_validation(pet)
                     after = pet.runtime.sequence
                     pet.runtime.actions.append("workshop_resume")
@@ -151,6 +155,16 @@ def exercise(opts):
                     assert resumed["request"]["generation"] > draw["request"]["generation"]
                 if release:
                     release.set()
+            if work:
+                held = pet.window()["static_outfit"]["expression"]
+                for action in ("open", "stage/work/E07"):
+                    pet.window({"manager": action}, "appearance_action")
+                deadline = time.monotonic() + 5
+                while pet.window()["window_preview"]["shown"] != "E07":
+                    assert time.monotonic() < deadline
+                pet.window({"manager": "close"}, "appearance_action")
+                assert pet.window()["static_outfit"]["expression"] == held
+                report["independent_preview"] = "work/E07"
             stable = pet.window()["static_outfit"]["expression"]
             seq = pet.runtime.sequence
             with (out / "samples.jsonl").open("w") as stream:

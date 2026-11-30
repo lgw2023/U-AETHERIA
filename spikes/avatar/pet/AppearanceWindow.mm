@@ -1,5 +1,6 @@
 #import "AppearanceWindow.h"
 #import "AppearancePreview.h"
+#import "OutfitImages.h"
 #import "../apple/Spike.h"
 #import <ImageIO/ImageIO.h>
 
@@ -135,6 +136,25 @@ static NSHashTable *panels, *images, *tasks;
     _buttons[@"stage/size"].title = _large ? @"尺寸 372×496 pt" : @"尺寸 186×248 pt";
     _buttons[@"stage/background"].title = _dark ? @"背景 · 深" : @"背景 · 浅";
 }
+- (void)addExpressionRows:(NSStackView *)column preview:(BOOL)preview {
+    for (NSString *outfit in @[@"base", @"work"]) {
+        NSStackView *row = nil;
+        for (NSDictionary *entry in expressionDescriptor(outfit)[@"entries"]) {
+            if (!row || row.arrangedSubviews.count == 4) {
+                row = [NSStackView new];
+                row.identifier = outfit;
+                [column addArrangedSubview:row];
+            }
+            NSString *code = entry[@"id"], *name = entry[@"name"];
+            NSString *prefix = preview ? @"stage" : @"outfit/expression";
+            NSString *command = [outfit isEqual:@"base"] ? [NSString stringWithFormat:@"%@/%@",prefix,code] :
+                [NSString stringWithFormat:@"%@/%@/%@", prefix,outfit,code];
+            NSButton *button = [self button:preview ? [@"预览" stringByAppendingString:name] : name command:command];
+            if (preview) [button setAccessibilityLabel:[@"窗口预览 · " stringByAppendingString:name]];
+            [row addArrangedSubview:button];
+        }
+    }
+}
 - (void)addPreview {
     NSStackView *group = [self column];
     [self add:group to:_stack];
@@ -155,16 +175,7 @@ static NSHashTable *panels, *images, *tasks;
     _previewExpressions = [self column];
     _previewFaces = [NSTextField labelWithString:@""];
     [_previewExpressions addArrangedSubview:_previewFaces];
-    NSStackView *row = nil;
-    for (NSDictionary *entry in config[@"base_expressions"][@"entries"]) {
-        if (!row || row.arrangedSubviews.count == 4) {
-            row = [NSStackView new];
-            [_previewExpressions addArrangedSubview:row];
-        }
-        NSButton *b = [self button:[@"预览" stringByAppendingString:entry[@"name"]] command:[@"stage/" stringByAppendingString:entry[@"id"]]];
-        [b setAccessibilityLabel:[@"窗口预览 · " stringByAppendingString:entry[@"name"]]];
-        [row addArrangedSubview:b];
-    }
+    [self addExpressionRows:_previewExpressions preview:YES];
     [group addArrangedSubview:_previewExpressions];
     _previewMotion = [NSTextField labelWithString:@""];
     [group addArrangedSubview:_previewMotion];
@@ -277,13 +288,7 @@ static NSHashTable *panels, *images, *tasks;
     _expressions = [self column];
     _expressionTitle = heading(@"全身八表情");
     [_expressions addArrangedSubview:_expressionTitle];
-    NSArray *entries = config[@"base_expressions"][@"entries"];
-    NSStackView *row;
-    for (NSUInteger i=0; i<entries.count; ++i) {
-        if (i % 4 == 0) { row = [NSStackView new]; [_expressions addArrangedSubview:row]; }
-        NSDictionary *e = entries[i];
-        [row addArrangedSubview:[self button:e[@"name"] command:[@"outfit/expression/" stringByAppendingString:e[@"id"]]]];
-    }
+    [self addExpressionRows:_expressions preview:NO];
     [_expressions addArrangedSubview:[NSStackView stackViewWithViews:@[
         [self button:@"恢复平静" command:@"outfit/neutral"], [self button:@"安装或修复表情包…" command:@"outfit/expression-install"]]]];
     [_stack addArrangedSubview:_expressions];
@@ -376,9 +381,13 @@ static NSHashTable *panels, *images, *tasks;
 - (void)render {
     if (!_state) return;
     NSDictionary *resources = _state[@"resources"];
-    _previewExpressions.hidden = ![_selection isEqual:@"base"];
+    for (NSStackView *column in @[_previewExpressions, _expressions])
+        for (NSView *row in column.arrangedSubviews)
+            if ([@[@"base", @"work"] containsObject:row.identifier ?: @""])
+                row.hidden = ![row.identifier isEqual:_selection];
+    NSString *expressionStatus = resourceName(resources[expressionDescriptor(_selection)[@"resource"]]);
     _previewStatus.stringValue = _preview.status;
-    _previewFaces.stringValue = [@"预览表情 · " stringByAppendingString:resourceName(resources[@"expressions"])];
+    _previewFaces.stringValue = [@"预览表情 · " stringByAppendingString:expressionStatus];
     _previewMotion.stringValue = [NSString stringWithFormat:@"%@ · %@", config[@"outfit_motions"][_selection][@"title"],
                                   resourceName(resources[[_selection stringByAppendingString:@"-motion"]])];
     _buttons[@"chat"].hidden = ![_state[@"can_bind"] boolValue];
@@ -394,15 +403,17 @@ static NSHashTable *panels, *images, *tasks;
     _mode.stringValue = _state[@"mode"];
     BOOL base = [_selection isEqual:@"base"];
     _importDescription.stringValue = base ? @"包含 E02 静态衣装、全身八表情、取书阅读放书动作" :
-        @"包含 W01 静态衣装、合书至空手动作";
+        @"完整样本包含 W01、全身三表情和合书至空手动作。旧十四源样本可安装 W01 和动作。";
     NSDictionary *task = _state[@"import_task"];
     NSMutableArray *lines = [NSMutableArray new];
     if (task.count) {
         NSString *name = [task[@"outfit"] isEqual:@"base"] ? @"基础装" : @"工作装";
-        NSDictionary *parts = @{@"static":@"静态衣装", @"expressions":@"八表情", @"motion":@"动作"};
+        NSDictionary *parts = @{@"static":@"静态衣装", @"expressions":([task[@"outfit"] isEqual:@"work"] ? @"三表情" : @"八表情"), @"motion":@"动作"};
         NSString *stage = task[@"stage"], *target = parts[task[@"target"] ?: @""] ?: @"";
         NSString *title = @{@"verify":@"正在核验样本", @"prepare":@"正在准备资源", @"wait":@"等待发布",
                             @"complete":@"资源已就绪", @"cancelled":@"已取消", @"failed":@"安装失败"}[stage];
+        if ([stage isEqual:@"complete"] && [task[@"outfit"] isEqual:@"work"] && !task[@"components"][@"expressions"])
+            title = [NSString stringWithFormat:@"十四源样本已就绪 · 三表情%@", resourceName(resources[@"work-expressions"])];
         if (!title) title = [([stage isEqual:@"publish"] ? @"正在安装" : @"正在核验") stringByAppendingString:target];
         [lines addObject:[NSString stringWithFormat:@"%@ · %@", name, title]];
         NSDictionary *status = @{@"installed":@"安装并核验成功", @"reused":@"已就绪，无需改动",
@@ -420,8 +431,7 @@ static NSHashTable *panels, *images, *tasks;
     _importStatus.stringValue = [lines componentsJoinedByString:@"\n"];
     _importStatus.hidden = !lines.count;
     _buttons[@"import/cancel"].hidden = ![task[@"running"] boolValue];
-    _expressions.hidden = !base;
-    _expressionTitle.stringValue = [@"全身八表情 · " stringByAppendingString:resourceName(resources[@"expressions"])];
+    _expressionTitle.stringValue = [(base ? @"全身八表情 · " : @"全身三表情 · ") stringByAppendingString:expressionStatus];
     _motionTitle.stringValue = [NSString stringWithFormat:@"%@ · %@", config[@"outfit_motions"][_selection][@"title"],
                                 resourceName(resources[[_selection stringByAppendingString:@"-motion"]])];
     for (NSString *key in _labels) {
@@ -433,7 +443,13 @@ static NSHashTable *panels, *images, *tasks;
     for (NSString *identifier in [_buttons.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
         NSButton *b = _buttons[identifier];
         NSString *cmd = [identifier stringByReplacingOccurrencesOfString:@"$" withString:_selection];
+        if ([cmd hasPrefix:@"outfit/expression/"] && [cmd componentsSeparatedByString:@"/"].count == 3)
+            cmd = [@"outfit/expression/base/" stringByAppendingString:cmd.lastPathComponent];
+        else if ([cmd isEqual:@"outfit/neutral"] || [cmd isEqual:@"outfit/expression-install"])
+            cmd = [cmd stringByAppendingPathComponent:_selection];
         NSString *why = _state[@"reasons"][cmd];
+        if ([cmd isEqual:@"workshop_resume"] && [@[@"work",@"base"] containsObject:active] && ![active isEqual:_selection])
+            why = @"请先选择桌宠当前使用的衣装";
         if ([cmd hasPrefix:@"stage/"] && ![cmd isEqual:@"stage/size"] && ![cmd isEqual:@"stage/background"])
             why = [_preview reasonFor:cmd.lastPathComponent];
         ((AppearanceButton *)b).resolvedCommand = cmd;
