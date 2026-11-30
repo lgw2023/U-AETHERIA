@@ -230,3 +230,5 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 [栖光本机工作装完整动作 R01](../quality/qiguang-pet-work-motion-r01.md)记录已绑定 W01 上的十四相位单次播放、停止及恢复。
 
 [栖光原生外观管理窗口 R01](../quality/qiguang-appearance-manager-r01.md)汇集本机衣装、表情、动作和会话表现。预览、播放及首帧确认均通过实际桌宠窗口。
+
+工作装空手表情已验收 W01 平静、E01 自然微笑、E07 认真。三图制包与运行时接入列入下一阶段。[本机原画记录](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)
