@@ -13,13 +13,13 @@ import uuid
 
 from .credential_binding import loaded
 from . import history_search
-from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES
+from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES, RESET, RESET_PREVIEW
 from .perception import command as perception_command
 from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import read_route, route_memory_enabled, route_persona_enabled
-from .history import ESTIMATOR_VERSION, build as build_context, conversation_generation_live, snapshot_live, turn_snapshot_live
+from .history import ESTIMATOR_VERSION, build as build_context, context_generation_live, conversation_generation_live, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope
@@ -165,6 +165,11 @@ class Core:
                     if rotated:
                         self.runtime_state = "starting"
             except RUNTIME_ERRORS as exc:
+                if self.active and self.store.context_reset(self.active):
+                    self.discard_context_turn(self.active)
+                    retired = session
+                    retries = 0
+                    continue
                 diagnostic("dsh_runtime_lost")
                 if self.live:
                     changed = read_route(self.config.state) != self.live
@@ -227,6 +232,9 @@ class Core:
                 self.store.tool(op, call["callId"], name=call["name"], arguments=call.get("arguments"),
                                 native_seq=call.get("eventSeq"), source="dsh_session_log")
                 self.store.receipt(op, call["callId"], call.get("receipt", {}))
+        if row["state"] == "unknown" and self.store.context_reset(op):
+            self.discard_context_turn(op)
+            return
         if row["state"] == "unknown" and outcome.get("state") == "known":
             snapshot = self.store.context_for_turn(op)
             if snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
@@ -253,13 +261,19 @@ class Core:
                     if not self.store.conversations.active(scope):
                         return True
                     if pending is not None:
-                        op, content, fault = self.store.claim(session)
+                        claimed = self.store.claim(session, expected=pending[1])
+                        if claimed is None:
+                            continue
+                        op, content, fault = claimed
                         self.active, self.deadline = op, time.monotonic() + TURN_TIMEOUT
                         if fault:
                             await adapter.configure_fault(fault)
                         if self.live:
                             self.live.check(self.config.state)
                             self.connection = "authenticating"
+                        if self.store.context_reset(op):
+                            self.discard_context_turn(op)
+                            return True
                         message = await adapter.submit(content)
                         if not valid_id(message):
                             raise ProtocolError("dsh_message_identity")
@@ -309,6 +323,8 @@ class Core:
             return False
         if scope == LEGACY:
             return True
+        if not context_generation_live(self.store, scope, self.context):
+            return False
         if self.preview or self.live_cognition:
             return (self.context_operation == operation and "cognitive_manifest" in self.context
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
@@ -324,7 +340,9 @@ class Core:
         # Do not admit a late native answer produced under a revoked projection.
         self.deltas = deque((delta for delta in self.deltas if delta["id"] != operation), maxlen=64)
         snapshot = self.store.context_for_turn(operation)
-        if snapshot and (manifest := snapshot[1].get("cognitive_manifest")):
+        if self.store.context_reset(operation):
+            cause = "context_reset"
+        elif snapshot and (manifest := snapshot[1].get("cognitive_manifest")):
             issues = self.store.cognitive.check(snapshot[0], manifest, self.effective_recipient).issues
             cause = "cognitive_context_invalidated:" + ",".join(sorted({issue.reason for issue in issues if issue.hard}))
         elif (snapshot and snapshot[1].get("scope", {}).get("permission_version")
@@ -479,7 +497,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "profile_receipts": 1, "persona_review": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "profile_receipts": 1, "persona_review": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -518,7 +536,7 @@ class Core:
                     result = conversations.write(method, request, self.store.withdraw_queued)
                 except sqlite3.Error:
                     raise Rejected("persistence_failed") from None
-                if method in ("conversation_archive_receipted", "conversation_restore_receipted"):
+                if method in ("conversation_archive_receipted", "conversation_restore_receipted", RESET):
                     self.wake.set()
                 return result
             if request["owner_id"] != identity.owner_id:
@@ -529,6 +547,12 @@ class Core:
                 return conversations.manage_list(character, request.get("filter_state"), request.get("cursor"),
                                                  request.get("start_at"), valid_id)
             scope = self.request_scope(request)
+            if scope == LEGACY:
+                raise Rejected("invalid_request")
+            if method == RESET_PREVIEW:
+                return conversations.reset_preview(scope)
+            if method == "conversation_context_window":
+                return conversations.history_window(scope, request.get("cursor"), current_only=True)
             if method == history_search.LOCATE:
                 return history_search.locate(conversations, scope, request)
             if method == "conversation_manage_history":
@@ -562,7 +586,8 @@ class Core:
         else:
             scope = self.request_scope(request)
             if method == "conversation_status":
-                return {**conversations.status(scope), "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
+                retiring = bool(self.active and self.scope == scope and self.store.context_reset(self.active))
+                return {"ending_reset_reply": retiring, **conversations.status(scope), "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
                         "basis_revision": self.basis_revision(scope, self.effective_recipient)}
             if method == "conversation_history_window":
                 if request.get("owner_id") != scope.owner_id:

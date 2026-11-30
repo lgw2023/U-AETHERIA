@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from aetheria_m0.identity import Rejected
 from aetheria_m0.outfits import LEASE, PROFILE, Outfits, package
-from aetheria_m0.store import Store
+from aetheria_m0.store import VERSION, Store
 
 
 class OutfitStateTests(unittest.TestCase):
@@ -86,7 +86,7 @@ class OutfitStateTests(unittest.TestCase):
             with patch("aetheria_m0.store.VERSION", 12), closing(Store(path)) as old:
                 char = old.identity.create({"display_name": "栖光"})
             with closing(Store(path)) as db:
-                self.assertEqual(db.db.execute("PRAGMA user_version").fetchone()[0], 13)
+                self.assertEqual(db.db.execute("PRAGMA user_version").fetchone()[0], VERSION)
                 def unrelated():
                     return [line for line in db.db.iterdump() if "pet_outfits" not in line]
                 before = unrelated()

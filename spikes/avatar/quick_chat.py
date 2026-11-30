@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.history_search import SEARCH_FIELDS
-from aetheria_m0.conversation import CONVERSATION_FIELDS
+from aetheria_m0.conversation import CONVERSATION_FIELDS, RESET, RESET_PREVIEW
 from aetheria_m0.core import valid_id
 from aetheria_m0.service_settings import METHODS as SERVICE_METHODS, INPUTS as SERVICE_INPUTS, document as service_document
 from aetheria_m0.identity import Rejected, profile_fields
@@ -145,6 +145,11 @@ class QuickChat:
         owner = await request(self.state, "owner")
         if method in SEARCH_FIELDS and owner.get("history_search") != 1:
             return {"error": "search_unavailable"}
+        if method in (RESET, RESET_PREVIEW):
+            if owner.get("context_reset") != 1:
+                return {"error": "reset_unavailable"}
+            if not self.scope or any(item.get(k) != v for k, v in self.scope.items()):
+                return {"error": "stale_binding"}
         if owner.get("conversation_manager") != 1:
             return {"error": "conversation_unavailable"}
         if owner["owner_id"] != item.get("owner_id"):
@@ -254,6 +259,9 @@ class QuickChat:
         epoch = status.get("basis_revision")
         scope_version = [status.get("owner_id"), status.get("version"), epoch[0] if epoch else None,
                          epoch[2] if epoch else None]
+        generation = status.get("context_generation", 1)
+        if generation > 1:
+            scope_version.append(generation)
         rotated = item.get("scope_version") != scope_version
         if status.get("history_window") != 1:
             page_error = "history_unavailable"
@@ -265,11 +273,16 @@ class QuickChat:
             page, page_error = located.get("page"), located.get("error")
             if page and (page["permission"] != scope_version[3] or page["lifecycle"] != scope_version[1]):
                 page, page_error = None, "invalid_cursor"
-        elif mode in ("older", "newer", "latest") or (mode == "follow" and item.get("seq") != high) or rotated:
+        elif mode in ("older", "newer", "latest", "all") or (mode == "follow" and item.get("seq") != high) or rotated:
             cursor = item.get("cursor") if mode in ("older", "newer") and not rotated else None
             try:
-                page = await request(self.state, "conversation_history_window", **scope,
+                current_page = generation > 1 and (rotated or (mode not in ("older", "newer", "all"))
+                                                   or (cursor and "context_generation" in cursor))
+                method = "conversation_context_window" if current_page else "conversation_history_window"
+                page = await request(self.state, method, **scope,
                                      owner_id=status["owner_id"], cursor=cursor)
+                if current_page and page.get("context_generation") != generation:
+                    return {"error": "stale_binding"}
                 if page["lifecycle"] != scope_version[1] or page["permission"] != scope_version[3]:
                     return {"error": "stale_binding"}
             except (ProtocolError, EOFError, OSError, TimeoutError) as exc:
@@ -291,7 +304,8 @@ class QuickChat:
             stream = await request(self.state, "stream_prefix", **scope, operation=current["operation"],
                                    turn_id=current["turn_id"])
         revision = status.get("basis_revision")
-        return {"archived": archived, "character_state": status["character_state"], "owner_id": status.get("owner_id"),
+        return {"archived": archived, "context_generation": generation,
+                "ending_reset_reply": status.get("ending_reset_reply", False), "character_state": status["character_state"], "owner_id": status.get("owner_id"),
                 "permission_version": revision[2] if revision else None,
                 "binding_generation": self.generation, "page": page, "page_error": page_error, "high": high,
                 "scope_version": scope_version, "receipt": receipt, "current": current,
@@ -511,7 +525,7 @@ class QuickChat:
 
     def call(self, key, item):
         lock = self.lock
-        if key in CONVERSATION_METHODS:
+        if key in CONVERSATION_METHODS and key not in (RESET, RESET_PREVIEW):
             lock = self.conversation_lock
         elif key in SERVICE_METHODS:
             lock = self.service_lock
