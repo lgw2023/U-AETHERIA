@@ -4,11 +4,9 @@ import hmac
 import secrets
 import json
 
-from .history_search import SEARCH_FIELDS
+from .history_search import HISTORY_ROWS, PAGE_BYTES, SEARCH_FIELDS
 from .identity import LEGACY, Rejected, Scope, new_id, now_ms, version_check
 
-PAGE_BYTES = 120 * 1024
-HISTORY_ROWS = 20
 PROJECTION_VERSION = 1
 
 
@@ -311,11 +309,11 @@ class Conversations:
         # index also serves migrated databases without changing their schema version.
         def neighbors(lo, hi, sort, limit):
             return self.db.execute(f"""
-            SELECT h.seq FROM conversation_turns q
-            JOIN conversation_history h INDEXED BY conversation_history_operation_seq ON h.operation=q.operation
-            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.seq BETWEEN ? AND ?
-            ORDER BY h.seq {sort} LIMIT ?
-        """, (*scope, lo, hi, limit)).fetchall()
+                SELECT h.seq FROM conversation_turns q
+                JOIN conversation_history h INDEXED BY conversation_history_operation_seq ON h.operation=q.operation
+                WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.seq BETWEEN ? AND ?
+                ORDER BY h.seq {sort} LIMIT ?
+            """, (*scope, lo, hi, limit)).fetchall()
 
         centered = center is not None and cursor is None
         if centered:
@@ -342,9 +340,11 @@ class Conversations:
             LEFT JOIN experience_sources e ON e.history_seq=h.seq
             WHERE h.seq IN ({placeholders}) ORDER BY h.seq {order}
         """, (budget, budget, *page_keys))
-        by_seq = {row["seq"]: row for row in rows}
-        for seq in page_keys:
-            item = dict(by_seq[seq])
+        if centered:
+            by_seq = {row["seq"]: row for row in rows}
+            rows = (by_seq[seq] for seq in page_keys)
+        for row in rows:
+            item = dict(row)
             size = len(json.dumps(item, ensure_ascii=True)) + 2
             if size > budget - 2:
                 item.update(content=None, content_omitted=1)

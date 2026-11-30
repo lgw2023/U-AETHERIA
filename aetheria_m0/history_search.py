@@ -7,6 +7,8 @@ from .identity import Rejected, Scope
 SCAN_ROWS = 128
 SCAN_BYTES = 256 * 1024
 CONTEXT_BYTES = 48
+HISTORY_ROWS = 20
+PAGE_BYTES = 120 * 1024
 SEARCH = "conversation_search"
 LOCATE = "conversation_locate"
 SEARCH_FIELDS = {
@@ -36,8 +38,6 @@ def snippet(chunk, index, needle, offset, size):
 
 
 def search(conversations, request, valid_id):
-    from .conversation import HISTORY_ROWS, PAGE_BYTES
-
     owner, character = request["owner_id"], request["character_id"]
     chat = request.get("conversation_id")
     query, speaker = request.get("query"), request.get("speaker")
@@ -70,7 +70,7 @@ def search(conversations, request, valid_id):
     # CROSS JOIN keeps the indexed, scoped keyset as the driver. Fetch no body
     # during candidate selection. blobopen reads exactly the requested UTF-8 slice.
     rows = db.execute(f"""
-        SELECT e.history_seq AS seq,e.message_id,e.operation,e.turn_id,e.conversation_id,h.kind,
+        SELECT e.history_seq AS seq,e.message_id,e.operation,e.turn_id,e.conversation_id,h.kind,h.content IS NULL AS missing,
                CASE WHEN e.timestamp_source='dsh_event' THEN e.occurred_at END AS occurred_at,
                d.title,d.rowid AS number,d.state,d.version AS lifecycle
         FROM experience_sources e CROSS JOIN conversation_history h ON h.seq=e.history_seq
@@ -85,7 +85,7 @@ def search(conversations, request, valid_id):
             position = (seq, offset)
             break
         scanned += 1
-        if row["kind"] not in ("user", "assistant") or speaker not in ("all", row["kind"]):
+        if row["missing"] or row["kind"] not in ("user", "assistant") or speaker not in ("all", row["kind"]):
             offset = 0
             continue
         with db.blobopen("conversation_history", "content", seq, readonly=True) as blob:
@@ -95,10 +95,10 @@ def search(conversations, request, valid_id):
         consumed += len(chunk)
         index = chunk.find(needle)
         if index >= 0:
-            target = {k:row[k] for k in ("seq", "message_id", "operation", "turn_id", "conversation_id", "lifecycle")}
+            target = {k: row[k] for k in ("seq", "message_id", "operation", "turn_id", "conversation_id", "lifecycle")}
             target.update(owner_id=owner, character_id=character, permission=binding["permission"], as_of=high,
                           protocol="locate-v1", query=query.strip())
-            item = dict(row)
+            item = {k: row[k] for k in row.keys() if k != "missing"}
             item.update(target=conversations.signed(target), summary=snippet(chunk, index, needle, offset, size))
             length = len(json.dumps(item)) + 2
             if used + length > PAGE_BYTES:

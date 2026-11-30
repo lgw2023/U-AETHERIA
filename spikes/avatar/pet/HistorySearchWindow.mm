@@ -65,6 +65,7 @@ static void layout(NSWindow *window, NSArray *views) {
     _query.cell.sendsActionOnEndEditing = NO;
     _scopeChoice = [NSPopUpButton new];
     [_scopeChoice addItemsWithTitles:@[@"当前角色的全部会话（含已归档）", @"管理窗选中的会话"]];
+    _scopeChoice.autoenablesItems = NO;
     _speaker = [NSPopUpButton new];
     [_speaker addItemsWithTitles:@[@"全部发言人", @"我", @"角色"]];
     for (NSPopUpButton *choice in @[_scopeChoice,_speaker]) {
@@ -120,9 +121,13 @@ static void layout(NSWindow *window, NSArray *views) {
     return label;
 }
 
-- (void)tableViewSelectionDidChange:(NSNotification *)note { [self controls]; }
+- (void)tableViewSelectionDidChange:(NSNotification *)note {
+    if (_preview.visible) [_preview close];
+    [self controls];
+}
 
 - (void)controls {
+    _table.enabled = !_busy;
     _go.enabled = !_busy;
     _more.enabled = !_busy && !_expired && _cursor != nil && _criteria != nil;
     _view.enabled = !_busy && !_expired && _criteria && _table.selectedRow >= 0;
@@ -207,7 +212,7 @@ static void layout(NSWindow *window, NSArray *views) {
             self->_busy = NO;
             if (self->_results.visible && generation == self->_generation) {
                 if (r[@"error"]) {
-                    BOOL expired = [r[@"error"] isEqual:@"invalid_cursor"] || [r[@"error"] isEqual:@"stale_owner"];
+                    BOOL expired = [@[@"invalid_cursor",@"stale_owner",@"not_found"] containsObject:r[@"error"]];
                     self->_expired |= expired;
                     NSString *message = expired ? @"结果已过期，请刷新搜索" :
                         [r[@"error"] isEqual:@"search_unavailable"] ? @"请升级本机 Core 以搜索历史" : @"读取失败，请重试";
@@ -230,13 +235,16 @@ static void layout(NSWindow *window, NSArray *views) {
     NSMutableDictionary *body = [_scope mutableCopy];
     body[@"query"] = query;
     body[@"speaker"] = @[@"all",@"user",@"assistant"][_speaker.indexOfSelectedItem];
-    if (_scopeChoice.indexOfSelectedItem == 1 && _card) body[@"conversation_id"] = _card[@"conversation_id"];
+    if (_scopeChoice.indexOfSelectedItem == 1) {
+        if (!_card) { _status.stringValue = @"请在管理窗选择会话"; return; }
+        body[@"conversation_id"] = _card[@"conversation_id"];
+    }
     NSDictionary *criteria = [body copy];
     if (sender == _more) {
         if (!_more.enabled || ![_criteria isEqual:criteria]) return;
         body[@"cursor"] = _cursor;
     }
-    [_preview close];
+    if (_preview.visible) [_preview close];
     _status.stringValue = @"正在查找…";
     [self read:@"conversation_search" body:body done:^(NSDictionary *r) {
         self->_criteria = criteria;
@@ -248,18 +256,23 @@ static void layout(NSWindow *window, NSArray *views) {
             [self->_table selectRowIndexes:[NSIndexSet indexSetWithIndex:0] byExtendingSelection:NO];
             [self->_table scrollRowToVisible:0];
         }
-        self->_status.stringValue = [NSString stringWithFormat:@"本页 %lu 条 · %@",
-            (unsigned long)self->_items.count,self->_cursor ? @"可继续查找" : @"已查到最早记录"];
+        self->_status.stringValue = [self resultStatus];
     }];
+}
+
+- (NSString *)resultStatus {
+    return [NSString stringWithFormat:@"本页 %lu 条 · %@", (unsigned long)_items.count,
+            _cursor ? @"可继续查找" : @"已查到最早记录"];
 }
 
 - (void)original:(id)sender {
     if (_busy || !_criteria || _expired || _table.selectedRow < 0) return;
-    NSDictionary *target = _items[_table.selectedRow][@"target"];
+    BOOL paging = sender == _older || sender == _newer;
+    NSDictionary *target = paging ? _target : _items[_table.selectedRow][@"target"];
     NSMutableDictionary *body = [_scope mutableCopy];
     body[@"conversation_id"] = target[@"conversation_id"];
     body[@"target"] = target;
-    if (sender == _older || sender == _newer) body[@"cursor"] = _page[sender == _older ? @"older" : @"newer"];
+    if (paging) body[@"cursor"] = _page[sender == _older ? @"older" : @"newer"];
     _status.stringValue = @"正在读取原文…";
     [self read:@"conversation_locate" body:body done:^(NSDictionary *r) {
         self->_target = target;
@@ -282,7 +295,7 @@ static void layout(NSWindow *window, NSArray *views) {
         self->_text.string = value;
         [self->_text.textStorage removeAttribute:NSBackgroundColorAttributeName range:NSMakeRange(0,value.length)];
         self->_caption.stringValue = self->_active ? @"已提交原文 · 只读" : @"已归档 · 只读，请在管理会话中恢复";
-        self->_status.stringValue = @"已打开原文";
+        self->_status.stringValue = [self resultStatus];
         [self->_preview makeKeyAndOrderFront:nil];
         if (match.location != NSNotFound) {
             [self->_text.textStorage addAttribute:NSBackgroundColorAttributeName value:NSColor.systemYellowColor range:match];
