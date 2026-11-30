@@ -1,0 +1,380 @@
+{
+  "scope": "candidate original browser acceptance",
+  "issue": 150,
+  "pr": 151,
+  "implementationHead": "23c1b33011c51cbe28c8ad733069af45a14c0985",
+  "tree": "64ed79607eee8bf718e254ecb7961e0228a468db",
+  "environment": {
+    "browser": "151.0.7922.34",
+    "node": "v26.3.0",
+    "platform": "darwin",
+    "arch": "arm64",
+    "playwright": "1.62.1",
+    "protocol": "file:",
+    "actualOSSettingsChanged": false
+  },
+  "pageSources": {
+    "studio-preview.html": {
+      "bytes": 13704,
+      "sha256": "0191c166056b8728e51f4b96173b62ac7907f2005f3b56fe4aab90c75ef99d27"
+    },
+    "studio-preview.css": {
+      "bytes": 27334,
+      "sha256": "2eb95bdf81c7daeb62825b9d148465bb9593bae50d458e68aa2f50fc8e08e3dd"
+    },
+    "studio-preview.js": {
+      "bytes": 37863,
+      "sha256": "cd7f5165376c09f4be3885d4f4c94a56f2a9e7ad6bf63e8b13bf599837e698cc"
+    },
+    "studio-core.js": {
+      "bytes": 26070,
+      "sha256": "dd20c4e3811bf2eee1f739e559477da2adecd28e74ea43c178974c9ca64ab8e8"
+    },
+    "studio-reference.js": {
+      "bytes": 38939,
+      "sha256": "062185a47f4bc856b114adbb4103f2034bcc3756c5e5c8c5448c059a2287926a"
+    },
+    "pose-preview-core.js": {
+      "bytes": 21485,
+      "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
+    },
+    "package-lock.json": {
+      "bytes": 1820,
+      "sha256": "ed628f2828b5cd32d7084c1f619ec40d41127004796e5d53da29d5d8a2b5d297"
+    }
+  },
+  "verifiedInputs": {
+    "c03": {
+      "bytes": 43898,
+      "sha256": "b2e99a59fa4b341c6aeac1fee162130b168dcf306aabaa6582af983ebac87413",
+      "sourceCommit": "23c1b33011c51cbe28c8ad733069af45a14c0985",
+      "schema": "qiguang-native-sample/v1",
+      "routes": 43,
+      "pngs": 42
+    },
+    "work-closing": {
+      "bytes": 5692,
+      "sha256": "3dbcfff2394f5a29dfd6c5747cc4e666f11d0869629ef98961bc8427c1ac32b4",
+      "sourceCommit": "23c1b33011c51cbe28c8ad733069af45a14c0985",
+      "schema": "qiguang-work-closing-sample/v1",
+      "routes": 4,
+      "pngs": 4
+    },
+    "work-close-putdown": {
+      "bytes": 15795,
+      "sha256": "74a9a38a4c586e5a57ec6f498b41cdb7d68dc7dcbd8b6038937c895764ed5f86",
+      "sourceCommit": "23c1b33011c51cbe28c8ad733069af45a14c0985",
+      "schema": "qiguang-work-close-putdown-sample/v1",
+      "routes": 14,
+      "pngs": 14
+    },
+    "single": {
+      "bytes": 1081243,
+      "sha256": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63"
+    }
+  },
+  "source_indexes": {
+    "docs/art-direction/qiguang-work-book-putdown-sources.json": "0ae7794a91fd164d885ba6feff2e3a50332a34568bcf67683dcfb71d6c2456a5",
+    "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400"
+  },
+  "timing_source": {
+    "export": "getScript('work-close-putdown')",
+    "path": "spikes/avatar/art-preview/pose-preview-core.js",
+    "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
+  },
+  "identicalArchivePNGs": {
+    "c03": 42,
+    "work-closing": 4,
+    "work-close-putdown": 14
+  },
+  "newArtwork": 0,
+  "staticPairs": 17,
+  "roundTrips": 4,
+  "tripStages": 12,
+  "newTripPairs": 8,
+  "reusedTripStarts": 4,
+  "runs": [
+    {
+      "name": "work-close-putdown-2-light",
+      "durationMs": 2830.7,
+      "assignedPhases": 14,
+      "observedSegmentMs": [
+        247.6,
+        233.4,
+        183.3,
+        549.8,
+        166.8,
+        183.4,
+        183.3,
+        116.6,
+        116.7,
+        133.4,
+        116.6,
+        116.6,
+        116.7,
+        366.8
+      ]
+    },
+    {
+      "name": "replay",
+      "durationMs": 2831.7,
+      "assignedPhases": 14,
+      "observedSegmentMs": [
+        248.5,
+        233.5,
+        182.5,
+        550.8,
+        166.6,
+        183.3,
+        184.3,
+        116.1,
+        116.2,
+        133.5,
+        116.7,
+        116.5,
+        116.7,
+        367.2
+      ]
+    },
+    {
+      "name": "work-close-putdown-1-light",
+      "durationMs": 2831.8,
+      "assignedPhases": 14,
+      "observedSegmentMs": [
+        248.5,
+        233.4,
+        183.2,
+        550,
+        167.4,
+        183,
+        182.9,
+        116.7,
+        116.7,
+        133.3,
+        116.6,
+        116.7,
+        116.7,
+        366.7
+      ]
+    },
+    {
+      "name": "work-close-putdown-1-dark",
+      "durationMs": 2831.2,
+      "assignedPhases": 14,
+      "observedSegmentMs": [
+        247.9,
+        233.3,
+        183.4,
+        550,
+        166.6,
+        183.4,
+        183.3,
+        116.7,
+        116.7,
+        133.3,
+        116.7,
+        116.5,
+        116.8,
+        366.7
+      ]
+    },
+    {
+      "name": "work-close-putdown-2-dark",
+      "durationMs": 2831.3,
+      "assignedPhases": 14,
+      "observedSegmentMs": [
+        247.9,
+        233.4,
+        183.3,
+        550,
+        167.5,
+        182.5,
+        183.4,
+        116.7,
+        116.6,
+        133.3,
+        116.7,
+        116.6,
+        116.8,
+        366.6
+      ]
+    },
+    {
+      "name": "c03-1-light",
+      "durationMs": 8365.2,
+      "assignedPhases": 32,
+      "observedSegmentMs": [
+        248.6,
+        266.6,
+        100,
+        100.1,
+        100.9,
+        99,
+        100,
+        117.7,
+        115.7,
+        183.3,
+        350,
+        366.8,
+        316.6,
+        249.9,
+        266.8,
+        499.9,
+        1600,
+        400.1,
+        249.9,
+        300,
+        316.7,
+        366.7,
+        349.9,
+        250.2,
+        99.9,
+        99.9,
+        100.1,
+        99.9,
+        116.6,
+        116.9,
+        116.5,
+        300.2
+      ]
+    },
+    {
+      "name": "work-closing-1-light",
+      "durationMs": 1215.2,
+      "assignedPhases": 4,
+      "observedSegmentMs": [
+        248.6,
+        233.3,
+        183.3,
+        550
+      ]
+    }
+  ],
+  "importRejections": [
+    {
+      "name": "missing-image",
+      "error": {
+        "code": "bundle-count",
+        "message": "请选择基础装的清单与 42 份 PNG，或工作装的清单与 4 或 14 份 PNG。"
+      }
+    },
+    {
+      "name": "broken-png",
+      "error": {
+        "code": "png-format",
+        "message": "素材必须是完整的 PNG 文件。"
+      }
+    },
+    {
+      "name": "index-0",
+      "error": {
+        "code": "provenance",
+        "message": "样本来源索引或时序摘要与当前登记不同。"
+      }
+    },
+    {
+      "name": "index-1",
+      "error": {
+        "code": "provenance",
+        "message": "样本来源索引或时序摘要与当前登记不同。"
+      }
+    },
+    {
+      "name": "timing-source",
+      "error": {
+        "code": "provenance",
+        "message": "样本来源索引或时序摘要与当前登记不同。"
+      }
+    },
+    {
+      "name": "timing",
+      "error": {
+        "code": "timing",
+        "message": "工作装时序与已验收样本不同。"
+      }
+    }
+  ],
+  "resourceCleanup": {
+    "clear": {
+      "name": "real-clear",
+      "phase": "empty",
+      "pending": null,
+      "resources": {
+        "activeObjectUrls": 0,
+        "ownedBundles": 0,
+        "loadedProfiles": 0,
+        "pendingBatches": 0,
+        "activeApplicationTimers": 0,
+        "downloadUrls": 0
+      },
+      "counters": {
+        "imageUrls": 0,
+        "downloadUrls": 0,
+        "raf": 0
+      }
+    },
+    "reload": {
+      "before": {
+        "activeObjectUrls": 60,
+        "ownedBundles": 3,
+        "loadedProfiles": 3,
+        "pendingBatches": 0,
+        "activeApplicationTimers": 1,
+        "downloadUrls": 0
+      },
+      "schedulerActive": true,
+      "trusted": true,
+      "persisted": false,
+      "counters": {
+        "imageUrls": 0,
+        "downloadUrls": 0,
+        "raf": 0
+      },
+      "receipt": "actual-reload-exit.json",
+      "after": {
+        "name": "actual-reload-new-page",
+        "phase": "empty",
+        "pending": null,
+        "resources": {
+          "activeObjectUrls": 0,
+          "ownedBundles": 0,
+          "loadedProfiles": 0,
+          "pendingBatches": 0,
+          "activeApplicationTimers": 0,
+          "downloadUrls": 0
+        }
+      }
+    },
+    "close": {
+      "before": {
+        "activeObjectUrls": 60,
+        "ownedBundles": 3,
+        "loadedProfiles": 3,
+        "pendingBatches": 0,
+        "activeApplicationTimers": 1,
+        "downloadUrls": 0
+      },
+      "schedulerActive": true,
+      "trusted": true,
+      "persisted": false,
+      "counters": {
+        "imageUrls": 0,
+        "downloadUrls": 0,
+        "raf": 0
+      },
+      "receipt": "actual-reimport-close-exit.json"
+    }
+  },
+  "layout": {
+    "widths": [
+      1280,
+      390
+    ],
+    "initialArrowSelection": "headless macOS select remained on W01",
+    "verifiedKeyboardSelection": "native option search WP04",
+    "pageErrors": 0,
+    "externalRequests": 0
+  },
+  "residency1800sAdded": 0,
+  "finalEvidence": "PR #151 and external studio-work-r03/acceptance-index.json"
+}

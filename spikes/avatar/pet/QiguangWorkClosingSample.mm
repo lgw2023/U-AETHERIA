@@ -18,11 +18,11 @@
 #ifndef PET_INSTRUMENTATION
 #error QiguangWorkClosingSample is an opt-in instrumentation executable
 #endif
-#if !defined(QIGUANG_WORK_BUILD_SOURCE_COMMIT) || !defined(QIGUANG_WORK_BUILD_SOURCE_DIRTY)
+#if !defined(QIGUANG_WORK_BUILD_SOURCE_COMMIT) || !defined(QIGUANG_WORK_BUILD_SOURCE_DIRTY) || !defined(QIGUANG_WORK_TIMING_SHA256)
 #error Build this sample with build_qiguang_work_sample.sh to record its source identity
 #endif
 
-// This executable owns only a private four-image review session. The production
+// This executable owns one build-bound private work review session. The production
 // player, portrait view, Core binding and default desktop-pet entry are unchanged.
 static NSDictionary<NSString *, NSData *> *verifiedAssets;
 double nowMs(void) { return CACurrentMediaTime() * 1000.; }
@@ -199,52 +199,32 @@ static void prepareOutputDirectory(NSString *directory) {
         attributes:@{NSFilePosixPermissions: @0700} error:nil], @"Cannot create evidence directory");
 }
 
-// Approved source identities are independently checked by the native loader.
-// A self-consistent manifest cannot relabel synthetic pixels as accepted art.
-static NSDictionary *approvedSources(void) {
-    return @{
-        @"work/WP01": @{@"id": @"work.WP01", @"filename": @"qiguang-work-book-c03-wp01-hold-e02-raw.png",
-            @"bytes": @1049694, @"sha256": @"0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7"},
-        @"work/WP04": @{@"id": @"work.WP04", @"filename": @"qiguang-work-book-closing-c03-wp04-mid-raw.png",
-            @"bytes": @1043555, @"sha256": @"bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b"},
-        @"work/WP05": @{@"id": @"work.WP05", @"filename": @"qiguang-work-book-turn-c03-wp05-turn-raw.png",
-            @"bytes": @1043365, @"sha256": @"e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be"},
-        @"work/WP03": @{@"id": @"work.WP03", @"filename": @"qiguang-work-book-close-c03-wp03-closed-raw.png",
-            @"bytes": @1022614, @"sha256": @"8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c"}
-    };
+// The build embeds exactly one checked recipe. Manifests cannot choose or redefine it.
+static NSDictionary *profile(void) {
+    static NSDictionary *value = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        NSData *data = [@QIGUANG_WORK_PROFILE_JSON dataUsingEncoding:NSUTF8StringEncoding];
+        value = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        require(value != nil, @"Invalid build profile");
+    });
+    return value;
 }
 
-static NSDictionary *controlPolicy(void) {
-    return @{@"entry": @"work/WP01", @"stop": @"work/WP01", @"complete": @"work/WP03",
-        @"reduced": @"work/WP03", @"hidden": @"cancel-and-keep-current", @"pause_resume": @NO};
-}
+static NSDictionary *controlPolicy(void) { return profile()[@"policy"]; }
+static NSString *clipName(void) { return profile()[@"sequence"][@"id"]; }
+static BOOL joined(void) { return [clipName() isEqual:@"work-close-putdown"]; }
 
 static void verifyProvenance(NSDictionary *provenance, BOOL original, NSDictionary *approved) {
-    require(exactKeys(provenance, @[@"review_index", @"timing_source", @"semantic_routes",
-        @"art_visual_review_performed", @"original_files_modified", @"input_verification"]),
-        @"Sample provenance fields differ from the private work-sample recipe");
-    require(boolean(provenance[@"art_visual_review_performed"]) && ![provenance[@"art_visual_review_performed"] boolValue] &&
-            boolean(provenance[@"original_files_modified"]) && ![provenance[@"original_files_modified"] boolValue],
-            @"Package preparation cannot claim visual acceptance or modified source art");
-    NSDictionary *review = provenance[@"review_index"], *timing = provenance[@"timing_source"];
-    require(exactKeys(review, @[@"path", @"sha256", @"source_checks"]) &&
-            [review[@"path"] isEqual:@"docs/art-direction/qiguang-work-closing-review-index.json"] &&
-            [review[@"sha256"] isEqual:@"4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400"],
-            @"Missing checked work-source index");
-    require(sameJSON(review[@"source_checks"], @{@"status": @"passed", @"source_records": @1,
-        @"field_bindings": @13, @"semantic_assets": @4, @"unique_sha256": @4, @"errors": @[]}),
-        @"Work-source index checks are incomplete");
-    require(exactKeys(timing, @[@"path", @"sha256", @"export"]) &&
-            [timing[@"path"] isEqual:@"spikes/avatar/art-preview/pose-preview-core.js"] &&
-            [timing[@"export"] isEqual:@"getScript('work-close')"] &&
-            [timing[@"sha256"] isEqual:@"d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"],
-            @"Missing shared work-close timing source");
-    NSMutableDictionary *routes = [NSMutableDictionary new], *byID = [NSMutableDictionary new];
-    for (NSString *route in approved) {
-        routes[route] = approved[route][@"id"];
-        byID[approved[route][@"id"]] = approved[route];
-    }
-    require([provenance[@"semantic_routes"] isEqual:routes], @"Work semantic routes differ from accepted sources");
+    require([provenance isKindOfClass:NSDictionary.class], @"Missing sample provenance");
+    NSMutableDictionary *bound = [provenance mutableCopy];
+    [bound removeObjectForKey:@"input_verification"];
+    require([bound[@"timing_source"][@"sha256"] isEqual:@QIGUANG_WORK_TIMING_SHA256],
+            @"Sample timing source differs from the compiled source digest");
+    require(sameJSON(bound, profile()[@"provenance"]), @"Sample provenance differs from the build inputs");
+    NSUInteger count = approved.count;
+    NSMutableDictionary *byID = [NSMutableDictionary new];
+    for (NSDictionary *source in approved.allValues) byID[source[@"id"]] = source;
     NSDictionary *intake = provenance[@"input_verification"];
     if (!original) {
         require(sameJSON(intake, @{@"status": @"synthetic", @"original_files_read": @0, @"generator": @"rgba-geometric-v1"}),
@@ -254,13 +234,13 @@ static void verifyProvenance(NSDictionary *provenance, BOOL original, NSDictiona
     require(exactKeys(intake, @[@"status", @"selected_groups", @"semantic_assets", @"required_semantic_assets",
             @"unique_sha256", @"roots_supplied", @"files_checked", @"files_read", @"counts", @"required_missing", @"results"]) &&
             [intake[@"status"] isEqual:@"verified"] &&
-            [intake[@"selected_groups"] isEqual:@[@"work-closing"]] &&
-            sameJSON(intake[@"required_missing"], @0) && sameJSON(intake[@"semantic_assets"], @4) &&
-            sameJSON(intake[@"required_semantic_assets"], @4) && sameJSON(intake[@"unique_sha256"], @4) &&
-            sameJSON(intake[@"counts"], @{@"verified": @4, @"missing": @0, @"mismatch": @0, @"conflict": @0}) &&
-            integer(intake[@"roots_supplied"]), @"Original work art requires a complete four-source intake receipt");
+            [intake[@"selected_groups"] isEqual:@[profile()[@"group"]]] &&
+            sameJSON(intake[@"required_missing"], @0) && sameJSON(intake[@"semantic_assets"], @(count)) &&
+            sameJSON(intake[@"required_semantic_assets"], @(count)) && sameJSON(intake[@"unique_sha256"], @(count)) &&
+            sameJSON(intake[@"counts"], @{@"verified": @(count), @"missing": @0, @"mismatch": @0, @"conflict": @0}) &&
+            integer(intake[@"roots_supplied"]), @"Original work art requires a complete registered-source intake receipt");
     NSArray *records = intake[@"results"];
-    require([records isKindOfClass:NSArray.class] && records.count == 4, @"Original intake must contain four records");
+    require([records isKindOfClass:NSArray.class] && records.count == count, @"Original intake must contain one record per route");
     NSMutableSet *seen = [NSMutableSet new], *readFiles = [NSMutableSet new];
     for (id record in records) {
         require(exactKeys(record, @[@"id", @"required", @"status", @"expected", @"matches"]), @"Invalid original intake record");
@@ -285,7 +265,7 @@ static void verifyProvenance(NSDictionary *provenance, BOOL original, NSDictiona
             [readFiles addObject:identity];
         }
     }
-    require(seen.count == 4 && integer(intake[@"files_read"]) && integer(intake[@"files_checked"]) &&
+    require(seen.count == count && integer(intake[@"files_read"]) && integer(intake[@"files_checked"]) &&
             [intake[@"files_read"] unsignedIntegerValue] == readFiles.count &&
             [intake[@"files_checked"] unsignedIntegerValue] == readFiles.count,
             @"Original intake file counts differ from verified records");
@@ -302,32 +282,20 @@ static NSDictionary *readBundle(NSString *path) {
     id input = [NSJSONSerialization JSONObjectWithData:json options:0 error:nil];
     require(exactKeys(input, @[@"schema", @"input_kind", @"source_commit", @"assets", @"sequence", @"control_policy", @"provenance"]),
             @"Work sample must contain exactly its seven declared top-level fields");
-    require([input[@"schema"] isEqual:@"qiguang-work-closing-sample/v1"], @"Unsupported private work-sample schema");
+    require([input[@"schema"] isEqual:profile()[@"schema"]], @"Unsupported private work-sample schema");
     BOOL original = [input[@"input_kind"] isEqual:@"original"];
     require(original || [input[@"input_kind"] isEqual:@"synthetic"], @"Input kind must be original or synthetic");
     require(hexString(input[@"source_commit"], 40), @"Source commit must be a complete Git SHA");
+    if (joined()) require([input[@"source_commit"] isEqual:@QIGUANG_WORK_BUILD_SOURCE_COMMIT],
+                          @"Sample source commit differs from the executable build");
     require(sameJSON(input[@"control_policy"], controlPolicy()),
             @"Work sample control policy differs from the declared native scope");
-    NSDictionary *approved = approvedSources(), *assets = input[@"assets"], *sequence = input[@"sequence"];
-    require(exactKeys(assets, approved.allKeys), @"Work sample requires exactly its four semantic asset routes");
+    NSDictionary *approved = profile()[@"sources"], *assets = input[@"assets"], *sequence = input[@"sequence"];
+    require(exactKeys(assets, approved.allKeys), @"Work sample requires exactly its registered semantic asset routes");
     verifyProvenance(input[@"provenance"], original, approved);
-    require(exactKeys(sequence, @[@"id", @"segments", @"total_ms"]) &&
-            [sequence[@"id"] isEqual:@"work-close"] && sameJSON(sequence[@"total_ms"], @1200),
-            @"Expected the accepted work-close sequence, 1200 ms");
+    require(sameJSON(sequence, profile()[@"sequence"]), @"Sequence differs from the accepted build profile");
     NSArray *segments = sequence[@"segments"];
-    require([segments isKindOfClass:NSArray.class] && segments.count == 4, @"Work closing needs exactly four segments");
-    NSArray *poses = @[@"WP01", @"WP04", @"WP05", @"WP03"];
-    NSArray *phases = @[@"enter", @"close", @"turn-grip", @"closed"], *durations = @[@240, @240, @180, @540];
-    NSMutableArray *frames = [NSMutableArray new];
-    for (NSUInteger index = 0; index < 4; ++index) {
-        NSDictionary *segment = segments[index];
-        NSString *route = [@"work/" stringByAppendingString:poses[index]];
-        require(exactKeys(segment, @[@"pose", @"route", @"phase", @"duration_ms"]) &&
-                [segment[@"pose"] isEqual:poses[index]] && [segment[@"route"] isEqual:route] &&
-                [segment[@"phase"] isEqual:phases[index]] && integer(segment[@"duration_ms"]) &&
-                [segment[@"duration_ms"] isEqual:durations[index]], @"Work source order, phase or residence time changed");
-        [frames addObject:route];
-    }
+    NSArray *frames = [segments valueForKey:@"route"], *durations = [segments valueForKey:@"duration_ms"];
 
     NSString *base = path.stringByDeletingLastPathComponent.stringByStandardizingPath.stringByResolvingSymlinksInPath;
     NSFileManager *files = NSFileManager.defaultManager;
@@ -353,7 +321,9 @@ static NSDictionary *readBundle(NSString *path) {
             [entry[@"bytes"] isEqual:approved[route][@"bytes"]], @"Original work-image identity differs from accepted art");
         else for (NSDictionary *source in approved.allValues)
             require(![digest isEqual:source[@"sha256"]], @"Accepted original pixels cannot be relabeled as a synthetic fixture");
-        NSData *data = regularBytes([imageDirectory stringByAppendingPathComponent:name], 20 * 1024 * 1024);
+        NSString *imagePath = [imageDirectory stringByAppendingPathComponent:name];
+        require([files fileExistsAtPath:imagePath], [NSString stringWithFormat:@"Missing PNG for %@", route]);
+        NSData *data = regularBytes(imagePath, 20 * 1024 * 1024);
         require(data.length == [entry[@"bytes"] unsignedLongLongValue] && [sha256(data) isEqual:digest],
                 @"Work-image bytes or digest differ from the verified manifest");
         NSUInteger width = original ? 1086 : 186, height = original ? 1448 : 248;
@@ -378,14 +348,12 @@ static NSDictionary *readBundle(NSString *path) {
         [clips addObject:@{@"name": route, @"frames": @[route], @"ms": @[@0], @"mirror": @NO}];
     }
     NSArray *actualImages = [files contentsOfDirectoryAtPath:imageDirectory error:nil];
-    require(digests.count == 4 && actualImages && [[NSSet setWithArray:actualImages] isEqualToSet:imageNames],
-            @"Work sample must contain exactly four distinct PNG files");
-    [clips addObject:@{@"name": @"work-close", @"frames": frames, @"ms": durations, @"mirror": @NO}];
-    // WorkshopPlayer's unchanged completion restores its idle image. This private
-    // sample binds that internal image to the closed endpoint, then selects WP01
-    // explicitly for entry and Stop. No second animation scheduler is introduced.
-    dataByRoute[@"portrait"] = dataByRoute[@"work/WP03"];
-    NSImage *idle = [[NSImage alloc] initWithData:dataByRoute[@"work/WP03"]];
+    require(digests.count == approved.count && actualImages && [[NSSet setWithArray:actualImages] isEqualToSet:imageNames],
+            @"Work sample must contain one distinct PNG per route");
+    [clips addObject:@{@"name": clipName(), @"frames": frames, @"ms": durations, @"mirror": @NO}];
+    // Internal idle image used by WorkshopPlayer after the last hold.
+    dataByRoute[@"portrait"] = dataByRoute[controlPolicy()[@"complete"]];
+    NSImage *idle = [[NSImage alloc] initWithData:dataByRoute[@"portrait"]];
     return @{@"manifest": input, @"manifest_sha256": sha256(json), @"data": dataByRoute,
         @"idle": idle, @"options": @{@"clips": clips, @"expressions": @[]}};
 }
@@ -436,13 +404,13 @@ static NSDictionary *readBundle(NSString *path) {
 - (NSString *)currentRoute {
     NSDictionary *player = [_player state];
     NSString *selection = player[@"selection"];
-    if ([selection isEqual:@"work-close"]) {
+    if ([selection isEqual:clipName()]) {
         NSUInteger frame = [player[@"frame"] unsignedIntegerValue];
         NSArray *segments = _bundle[@"manifest"][@"sequence"][@"segments"];
         if (frame < segments.count) return segments[frame][@"route"];
     }
     if (selection && _bundle[@"manifest"][@"assets"][selection]) return selection;
-    return @"work/WP03"; // The unchanged player's internal portrait / completion.
+    return controlPolicy()[@"complete"]; // The unchanged player's internal portrait / completion.
 }
 
 - (NSDictionary *)state {
@@ -456,13 +424,13 @@ static NSDictionary *readBundle(NSString *path) {
         @"actual_system_reduce_motion": @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
         @"effective_system_reduce_motion": @([self systemReduced]),
         @"system_motion_input": _fixtureSystem >= 0 ? @"fixture" : @"system", @"player_generation": @(_generation),
-        @"active_timers": @([player[@"playing"] boolValue]), @"asset_routes": @4, @"unique_png": @4,
+        @"active_timers": @([player[@"playing"] boolValue]), @"asset_routes": @([_bundle[@"manifest"][@"assets"] count]), @"unique_png": @([_bundle[@"manifest"][@"assets"] count]),
         @"source_commit": _bundle[@"manifest"][@"source_commit"], @"input_kind": _bundle[@"manifest"][@"input_kind"],
         @"build_source_commit": [NSString stringWithUTF8String:QIGUANG_WORK_BUILD_SOURCE_COMMIT],
         @"build_source_dirty": @((BOOL)QIGUANG_WORK_BUILD_SOURCE_DIRTY),
         @"manifest_sha256": _bundle[@"manifest_sha256"], @"sample_schema": _bundle[@"manifest"][@"schema"],
         @"sequence": _bundle[@"manifest"][@"sequence"], @"control_policy": controlPolicy(),
-        @"pause_resume_supported": @NO, @"portrait_route": @"work/WP03",
+        @"pause_resume_supported": @NO, @"portrait_route": controlPolicy()[@"complete"],
         @"window_visible": @(_window.visible),
         @"occlusion_visible": @((_window.occlusionState & NSWindowOcclusionStateVisible) != 0),
         @"window_number": @(_window.windowNumber),
@@ -475,12 +443,12 @@ static NSDictionary *readBundle(NSString *path) {
 - (void)updateControls {
     NSDictionary *player = [_player state];
     NSString *route = [self currentRoute];
-    NSArray *routes = @[@"work/WP01", @"work/WP04", @"work/WP05", @"work/WP03"];
+    NSArray *routes = [profile()[@"sequence"][@"segments"] valueForKey:@"route"];
     NSUInteger selected = [routes indexOfObject:route];
     if (selected != NSNotFound) [_pose selectItemAtIndex:selected];
     _play.enabled = [self motionAllowed] && ![self isHidden];
     _status.stringValue = [player[@"playing"] boolValue] ?
-        [NSString stringWithFormat:@"合书 · %lu / 4", (unsigned long)[player[@"frame"] unsignedIntegerValue] + 1] :
+        [NSString stringWithFormat:@"合书 · %lu / %lu", (unsigned long)[player[@"frame"] unsignedIntegerValue] + 1, (unsigned long)routes.count] :
         [NSString stringWithFormat:@"%@ · 静态", [route substringFromIndex:5]];
 }
 
@@ -511,7 +479,7 @@ static NSDictionary *readBundle(NSString *path) {
     [_portrait removeFromSuperview];
     verifiedAssets = bundle[@"data"];
     _bundle = bundle; _portrait = view; _player = player; ++_generation;
-    [self selectStatic:[self motionAllowed] ? @"work/WP01" : @"work/WP03"];
+    [self selectStatic:[self motionAllowed] ? controlPolicy()[@"entry"] : controlPolicy()[@"reduced"]];
     [_window.contentView addSubview:view];
 }
 
@@ -527,24 +495,24 @@ static NSDictionary *readBundle(NSString *path) {
             backing:NSBackingStoreBuffered defer:NO];
         // Keep the automation window visible above ordinary windows without activating the app.
         if (_automation) _window.level = NSFloatingWindowLevel;
-        _window.title = @"栖光 · 工作装合书原生样本"; _window.delegate = self; _window.releasedWhenClosed = NO;
+        _window.title = joined() ? @"栖光 · 工作装合书至空手" : @"栖光 · 工作装合书原生样本"; _window.delegate = self; _window.releasedWhenClosed = NO;
         _window.contentView.wantsLayer = YES;
         _window.contentView.layer.backgroundColor = [NSColor colorWithSRGBRed:245./255 green:245./255 blue:247./255 alpha:1].CGColor;
-        NSTextField *title = [NSTextField labelWithString:@"工作装 · 四姿势合书"];
+        NSTextField *title = [NSTextField labelWithString:joined() ? @"工作装 · 合书至空手" : @"工作装 · 四姿势合书"];
         title.frame = NSMakeRect(236, 277, 350, 26); title.font = [NSFont systemFontOfSize:17 weight:NSFontWeightSemibold];
         [_window.contentView addSubview:title];
         _pose = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(236, 228, 344, 30) pullsDown:NO];
-        [_pose addItemsWithTitles:@[@"WP01 展开书", @"WP04 窄 V 合拢", @"WP05 转书换握", @"WP03 腰前闭书"]];
+        [_pose addItemsWithTitles:joined() ? [profile()[@"sequence"][@"segments"] valueForKey:@"pose"] : @[@"WP01 展开书", @"WP04 窄 V 合拢", @"WP05 转书换握", @"WP03 腰前闭书"]];
         _pose.target = self; _pose.action = @selector(selectUI:); [_window.contentView addSubview:_pose];
-        _play = [NSButton buttonWithTitle:@"播放一次合书" target:self action:@selector(playUI:)];
+        _play = [NSButton buttonWithTitle:joined() ? @"播放完整动作" : @"播放一次合书" target:self action:@selector(playUI:)];
         _play.frame = NSMakeRect(236, 174, 158, 34); [_window.contentView addSubview:_play];
-        NSButton *stop = [NSButton buttonWithTitle:@"停止并回展开书" target:self action:@selector(stopUI:)];
+        NSButton *stop = [NSButton buttonWithTitle:joined() ? @"停止并回空手" : @"停止并回展开书" target:self action:@selector(stopUI:)];
         stop.frame = NSMakeRect(408, 174, 172, 34); [_window.contentView addSubview:stop];
         _reduce = [NSButton checkboxWithTitle:@"减少动态效果" target:self action:@selector(reduceUI:)];
         _reduce.frame = NSMakeRect(236, 128, 320, 30); [_window.contentView addSubview:_reduce];
         _status = [NSTextField labelWithString:@"静态"]; _status.frame = NSMakeRect(236, 83, 350, 26);
         [_window.contentView addSubview:_status];
-        NSTextField *hint = [NSTextField labelWithString:@"播放结束保持闭书；可随时改选静态姿势。"];
+        NSTextField *hint = [NSTextField labelWithString:joined() ? @"播放结束保持空手，可随时改选静态姿势。" : @"播放结束保持闭书；可随时改选静态姿势。"];
         hint.frame = NSMakeRect(20, 20, 570, 24); hint.font = [NSFont systemFontOfSize:12];
         [_window.contentView addSubview:hint];
         [self replaceBundle:bundle];
@@ -588,7 +556,7 @@ static NSDictionary *readBundle(NSString *path) {
 }
 
 - (void)selectUI:(id)sender {
-    NSArray *poses = @[@"WP01", @"WP04", @"WP05", @"WP03"];
+    NSArray *poses = [profile()[@"sequence"][@"segments"] valueForKey:@"pose"];
     [self command:@{@"op": @"select", @"pose": poses[_pose.indexOfSelectedItem]}];
 }
 - (void)playUI:(id)sender { [self command:@{@"op": @"play"}]; }
@@ -605,7 +573,7 @@ static NSDictionary *readBundle(NSString *path) {
 
 - (void)reducedChanged:(NSNotification *)notification {
     if (!_closing) {
-        if (![self motionAllowed] && [[_player state][@"playing"] boolValue]) [self selectStatic:@"work/WP03"];
+        if (![self motionAllowed] && [[_player state][@"playing"] boolValue]) [self selectStatic:controlPolicy()[@"reduced"]];
         [self drain]; [self updateControls];
         [self emit:@{@"kind": @"accessibility", @"source": @"NSWorkspace", @"state": [self state]}];
     }
@@ -650,14 +618,14 @@ static NSDictionary *readBundle(NSString *path) {
             if ([self isHidden]) {
                 [self cancelKeepingCurrent]; ack[@"result"] = @"static-hidden-current";
             } else if (![self motionAllowed]) {
-                [self selectStatic:@"work/WP03"]; ack[@"result"] = @"static-reduced";
-            } else require([_player select:@"work-close" motionAllowed:YES], @"Native player could not start work closing");
+                [self selectStatic:controlPolicy()[@"reduced"]]; ack[@"result"] = @"static-reduced";
+            } else require([_player select:clipName() motionAllowed:YES], @"Native player could not start work closing");
         } else if ([op isEqual:@"stop"]) {
-            [self selectStatic:@"work/WP01"];
+            [self selectStatic:controlPolicy()[@"stop"]];
         } else if ([op isEqual:@"reduce"]) {
             require(boolean(command[@"value"]), @"reduce requires a boolean value");
             _userReduced = [command[@"value"] boolValue]; _reduce.state = _userReduced ? NSControlStateValueOn : NSControlStateValueOff;
-            if (_userReduced && [[_player state][@"playing"] boolValue]) [self selectStatic:@"work/WP03"];
+            if (_userReduced && [[_player state][@"playing"] boolValue]) [self selectStatic:controlPolicy()[@"reduced"]];
         } else if ([op isEqual:@"hide"]) {
             require(boolean(command[@"value"]), @"hide requires a boolean value");
             _manuallyHidden = [command[@"value"] boolValue];
@@ -696,7 +664,7 @@ static NSDictionary *readBundle(NSString *path) {
     [_window orderOut:nil]; _window.delegate = nil;
     _player = nil; _portrait.image = nil; _bundle = nil; verifiedAssets = nil;
     [self emit:@{@"kind": @"shutdown", @"reason": reason, @"active_timers": @0,
-        @"trace_timer_active": @NO, @"asset_routes": @0, @"cached_images": @0,
+        @"trace_timer_active": @(_traceTimer.valid), @"observers_removed": @YES, @"asset_routes": @(verifiedAssets.count), @"cached_images": @0,
         @"window_visible": @(_window.visible), @"last_state": lastState}];
     [_journal synchronizeFile]; [_journal closeFile]; _journal = nil;
     [NSApp stop:self];

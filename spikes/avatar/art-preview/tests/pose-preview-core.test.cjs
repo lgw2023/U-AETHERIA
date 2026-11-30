@@ -267,7 +267,7 @@ test("joined seams keep paused cursors exact and discard old runs through return
 
 test("R02 in-between imports are directional dependencies and never become R01 requirements", () => {
   assert.equal(Core.getReviewSet("cycle-r02").poseIds.length, 28);
-  assert.equal(Object.keys(Core.ALL_POSES).length, 35);
+  assert.equal(Object.keys(Core.ALL_POSES).length, 45);
   assert.deepEqual(Object.keys(Core.CYCLE_R02_POSES), ["M01", "M02"]);
   for (const [id, count, added, absent] of [["cycle-r02-pickup", 16, "M02", "M01"], ["cycle-r02-putdown", 15, "M01", "M02"]]) {
     const required = Core.requiredPoseIds(id);
@@ -365,7 +365,7 @@ test("work source names cannot alias legacy poses or unsupported work poses", ()
     assert.equal(Core.poseIdFromName(name), id);
     assert.equal(Core.validatePoseFile({ name, type: "image/png", size: 50 }), null);
   }
-  for (const name of ["WP00.png", "WP02.png", "WP06.png", "xWP01.png", "WP01-WP04.png",
+  for (const name of ["WP00.png", "WP02.png", "WP15.png", "xWP01.png", "WP01-WP04.png",
     "WP01-P01.png", "P04-WP04.png", "WP05_WP05.png", "WP02-WP01.png"]) {
     assert.equal(Core.poseIdFromName(name), null, name);
     assert.ok(Core.validatePoseFile({ name, type: "image/png", size: 50 }), name);
@@ -407,4 +407,178 @@ test("work pause retains elapsed time while cancellation and outfit changes inva
   assert.equal(step(step(legacy, { type: "pose", pose: "P01" }), { type: "stop" }).pose, "P00");
   const reduced = step(Core.initialState({ systemReducedMotion: true }), { type: "review-set", reviewSet: "work-closing" });
   assert.equal(reduced.pose, "WP03"); assert.equal(reduced.resetPose, "WP01");
+});
+
+const putdownPoses = ["WP03", "WP06", "WP07", "WP08", "WP09", "WP10", "WP11", "WP12", "WP13", "WP14", "W01"];
+const putdownStarts = [0, 240, 420, 600, 780, 900, 1020, 1140, 1260, 1380, 1500];
+
+test("work putdown imports distinguish W01 and nine added work poses without accepting unused IDs", () => {
+  for (const [name, id] of [
+    ["qiguang-work-outfit-c03-w01-e02-raw.png", "W01"],
+    ["qiguang-work-book-lowering-c03-wp06-lower-raw.png", "WP06"],
+    ["qiguang-work-book-support-release-c03-wp07-release-raw.png", "WP07"],
+    ["qiguang-work-book-hand-release-c03-wp08-hand-release-raw.png", "WP08"],
+    ...["WP09", "WP10", "WP11", "WP12", "WP13", "WP14"].map(id => ["qiguang-work-book-exit-c03-" + id.toLowerCase() + "-raw.png", id])
+  ]) {
+    assert.equal(Core.poseIdFromName(name), id);
+    assert.equal(Core.validatePoseFile({ name, type: "image/png", size: 100 }), null);
+  }
+  for (const name of ["W00.png", "W02.png", "WP02.png", "WP15.png", "xW01.png", "W01-WP03.png",
+    "W01-P01.png", "W01_W01.png", "W02-W01.png", "WP15-W01.png", "WP06-WP14.png"]) {
+    assert.equal(Core.poseIdFromName(name), null, name);
+    assert.ok(Core.validatePoseFile({ name, type: "image/png", size: 100 }), name);
+  }
+  assert.equal(Core.poseIdFromName("qiguang-master-c03-e02-raw.png"), "P00");
+  assert.equal(Core.poseIdFromName("WP01.png"), "WP01");
+});
+
+test("work putdown needs exactly eleven sources and consumes the W01 terminal hold before completion", () => {
+  assert.deepEqual(Core.getReviewSet("work-putdown").poseIds, putdownPoses);
+  assert.deepEqual(Core.getReviewSet("work-putdown").scriptIds, ["work-putdown"]);
+  assert.deepEqual(Core.requiredPoseIds("work-putdown"), ["W01", ...putdownPoses.slice(0, -1)]);
+  const sequence = Core.getScript("work-putdown");
+  assert.deepEqual(sequence.segments.map(segment => segment.pose), putdownPoses);
+  assert.deepEqual(sequence.segments.map(segment => segment.durationMs), [240, 180, 180, 180, 120, 120, 120, 120, 120, 120, 360]);
+  assert.deepEqual(sequence.segments.map(segment => segment.phase), ["enter", "lower-hands", "open-hand", "last-touch", "lower", "lower", "lower", "boundary-out", "boundary-out", "boundary-out", "idle-return"]);
+  assert.equal(sequence.totalMs, 1860);
+  assert.deepEqual([sequence.resetPose, sequence.fallback, sequence.finalPose], ["W01", "W01", "W01"]);
+  for (const [index, start] of putdownStarts.entries()) {
+    for (const at of [start, start + sequence.segments[index].durationMs - .001]) {
+      const frame = Core.sample("work-putdown", at);
+      assert.equal(frame.pose, putdownPoses[index]);
+      assert.equal(frame.phaseIndex, index);
+      assert.equal(frame.complete, false);
+    }
+  }
+  assert.equal(Core.sample("work-putdown", 1500).phase, "idle-return");
+  const final = tick(play("work-putdown"), 1860);
+  assert.equal(final.pose, "W01"); assert.equal(final.status, "completed"); assert.equal(final.phaseIndex, 11);
+  assert.equal(tick(final, 10000), final);
+  assert.equal(step(final, { type: "play" }).pose, "WP03", "only explicit Play starts another pass");
+});
+
+test("every work putdown phase stops at W01 and manual changes invalidate the old playback run", () => {
+  for (const [index, start] of putdownStarts.entries()) {
+    const running = tick(play("work-putdown"), start + 50);
+    assert.equal(running.pose, putdownPoses[index]);
+    for (const state of [running, step(running, { type: "pause" })]) {
+      const stopped = step(state, { type: "stop" });
+      assert.equal(stopped.pose, "W01"); assert.equal(stopped.elapsedMs, 0);
+      assert.equal(stopped.status, "stopped");
+      assert.equal(tick(stopped, 1860, running.run), stopped);
+      assert.equal(step(stopped, { type: "resume" }), stopped);
+      const selectedPose = putdownPoses[(index + 1) % putdownPoses.length];
+      const selected = step(state, { type: "pose", pose: selectedPose });
+      assert.equal(selected.pose, selectedPose); assert.equal(selected.scriptId, null);
+      assert.equal(selected.elapsedMs, 0); assert.equal(selected.resetPose, "W01");
+      assert.equal(tick(selected, 1860, running.run), selected);
+      assert.equal(step(selected, { type: "stop" }).pose, "W01");
+    }
+  }
+});
+
+test("work putdown pause preserves each remaining hold and only its fresh resumed run may tick", () => {
+  for (const [index, start] of putdownStarts.entries()) {
+    const edge = index + 1 < putdownStarts.length ? putdownStarts[index + 1] : 1860;
+    const running = tick(play("work-putdown"), edge - 1);
+    const paused = step(running, { type: "pause" });
+    assert.equal(paused.pose, putdownPoses[index]); assert.equal(paused.elapsedMs, edge - 1);
+    assert.equal(paused.phaseElapsedMs, edge - start - 1);
+    assert.equal(tick(paused, 5000, running.run), paused);
+    const resumed = step(paused, { type: "resume" });
+    assert.equal(resumed.elapsedMs, paused.elapsedMs); assert.equal(resumed.phaseIndex, index);
+    assert.equal(tick(resumed, 1860, running.run), resumed);
+    const next = tick(resumed, edge);
+    assert.equal(next.phaseIndex, index + 1);
+    assert.equal(next.pose, putdownPoses[Math.min(index + 1, 10)]);
+    assert.equal(next.complete, index === 10);
+  }
+});
+
+test("work putdown reduced motion returns active sequences to W01 while hidden preserves the visible pose", () => {
+  for (const [index, start] of putdownStarts.entries()) {
+    const running = tick(play("work-putdown"), start + 50);
+    for (const source of ["user", "system"]) {
+      for (const state of [running, step(running, { type: "pause" })]) {
+        let reduced = step(state, { type: "reduce", source, value: true });
+        assert.equal(reduced.pose, "W01"); assert.equal(Core.blocked(reduced), true);
+        assert.equal(tick(reduced, 1860, running.run), reduced);
+        assert.equal(step(reduced, { type: "play" }), reduced);
+        reduced = step(reduced, { type: "reduce", source, value: false });
+        assert.equal(step(reduced, { type: "resume" }), reduced);
+      }
+    }
+    let hidden = step(running, { type: "hidden", value: true });
+    assert.equal(hidden.pose, putdownPoses[index]);
+    assert.equal(step(hidden, { type: "play" }), hidden);
+    hidden = step(hidden, { type: "hidden", value: false });
+    assert.equal(step(hidden, { type: "resume" }), hidden);
+    assert.equal(tick(hidden, 1860, running.run), hidden);
+    const selected = step(running, { type: "pose", pose: putdownPoses[index] });
+    assert.equal(step(selected, { type: "reduce", source: "user", value: true }).pose, putdownPoses[index]);
+  }
+  const ready = step(Core.initialState(), { type: "script", scriptId: "work-putdown" });
+  assert.equal(ready.pose, "WP03");
+  assert.equal(step(ready, { type: "reduce", source: "system", value: true }).pose, "W01");
+});
+
+test("work putdown group changes preserve the independent closing and base-outfit policies", () => {
+  const groups = Object.keys(Core.REVIEW_SETS).filter(id => !["work-putdown", "work-close-putdown"].includes(id));
+  assert.deepEqual(groups, ["keyposes", "book", "contact", "boundary", "cycle", "cycle-r02", "work-closing"]);
+  for (const id of groups) {
+    assert.equal(Core.getReviewSet(id).poseIds.includes("W01"), false);
+    for (const scriptId of Core.getReviewSet(id).scriptIds) {
+      assert.equal(Core.requiredPoseIds(scriptId).some(pose => pose === "W01" || /^WP(0[6-9]|1[0-4])$/.test(pose)), false);
+    }
+    for (const reduced of [false, true]) {
+      let state = step(play("work-putdown"), { type: "reduce", source: "system", value: reduced });
+      state = step(state, { type: "review-set", reviewSet: id });
+      assert.equal(state.pose, id === "work-closing" ? (reduced ? "WP03" : "WP01") : "P00");
+      assert.equal(state.resetPose, id === "work-closing" ? "WP01" : "P00");
+      state = step(state, { type: "review-set", reviewSet: "work-putdown" });
+      assert.equal(state.pose, "W01"); assert.equal(state.resetPose, "W01");
+      assert.equal(state.scriptId, null); assert.equal(state.systemReducedMotion, reduced);
+      assert.equal(step(state, { type: "resume" }), state);
+    }
+  }
+  let both = step(play("work-putdown"), { type: "reduce", source: "system", value: true });
+  both = step(both, { type: "reduce", source: "user", value: true });
+  both = step(both, { type: "reduce", source: "user", value: false });
+  assert.equal(Core.blocked(both), true); assert.equal(step(both, { type: "play" }), both);
+});
+
+test("joined work timeline uses each original once and consumes both endpoint holds", () => {
+  const id = "work-close-putdown";
+  const poses = ["WP01", "WP04", "WP05", ...putdownPoses];
+  const edges = [0, 240, 480, 660, 1200, 1380, 1560, 1740, 1860, 1980, 2100, 2220, 2340, 2460, 2820];
+  assert.deepEqual(Core.getReviewSet(id).poseIds, poses);
+  assert.deepEqual(Core.requiredPoseIds(id).sort(), [...poses].sort());
+  for (const [index, pose] of poses.entries()) {
+    for (const time of [edges[index], edges[index + 1] - 0.001]) {
+      const frame = Core.sample(id, time);
+      assert.deepEqual([frame.pose, frame.phaseIndex, frame.complete], [pose, index, false]);
+    }
+  }
+  const complete = tick(play(id), 2820);
+  assert.deepEqual([complete.pose, complete.phaseIndex, complete.status], ["W01", 14, "completed"]);
+  assert.equal(step(complete, { type: "play" }).pose, "WP01");
+});
+
+test("joined work controls invalidate ticks from the interrupted run on either side of WP03", () => {
+  for (const elapsed of [500, 660, 1200, 2460]) {
+    const running = tick(play("work-close-putdown"), elapsed);
+    for (const [event, pose] of [
+      [{ type: "stop" }, "W01"],
+      [{ type: "pose", pose: "WP13" }, "WP13"],
+      [{ type: "review-set", reviewSet: "work-closing" }, "WP01"],
+      [{ type: "review-set", reviewSet: "work-putdown" }, "W01"],
+      [{ type: "reduce", source: "user", value: true }, "W01"],
+      [{ type: "hidden", value: true }, running.pose]
+    ]) {
+      const cancelled = step(running, event);
+      assert.equal(cancelled.pose, pose);
+      assert.equal(tick(cancelled, 2820, running.run), cancelled);
+      assert.equal(step(cancelled, { type: "resume" }), cancelled);
+    }
+  }
 });

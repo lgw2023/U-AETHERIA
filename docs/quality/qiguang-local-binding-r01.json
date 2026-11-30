@@ -1,0 +1,72 @@
+{
+  "issue": 152,
+  "pr": 153,
+  "scope": "macOS PetWindow static binding",
+  "coreSchema": 13,
+  "profile": "desktop-pet",
+  "sampleSourceCommit": "290327aaaf078638f5ef0fff7fd968e4caef48dd",
+  "packages": {
+    "base": {
+      "outfit_id": "base",
+      "package_id": "qiguang-base",
+      "package_version": "1",
+      "digest": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "entry_route": "full/E02",
+      "mapping_version": "static-1",
+      "bytes": 1081243,
+      "sourceIndexes": {
+        "docs/art-direction/qiguang-c03-review-index.json": "cc8e0500d1b19dd2b06ee4e360ee38ce46bc5f58ecc7f6ebb80eb59780428abf"
+      }
+    },
+    "work": {
+      "outfit_id": "work",
+      "package_id": "qiguang-work",
+      "package_version": "1",
+      "digest": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "entry_route": "work/W01",
+      "mapping_version": "static-1",
+      "bytes": 1029511,
+      "sourceIndexes": {
+        "docs/art-direction/qiguang-work-book-putdown-sources.json": "0ae7794a91fd164d885ba6feff2e3a50332a34568bcf67683dcfb71d6c2456a5",
+        "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400"
+      }
+    }
+  },
+  "candidate": {
+    "roundTrip": [
+      "full/E02",
+      "work/W01",
+      "full/E02"
+    ],
+    "screenshotPairsBeforeAndAfterCommit": 3,
+    "windowPoints": [
+      186,
+      248
+    ],
+    "observedBackingScale": 1,
+    "realProviderRequests": 0,
+    "newArtwork": 0,
+    "faultCases": [
+      "install-work",
+      "install-base",
+      "missing",
+      "wrong_digest",
+      "broken_png",
+      "decode",
+      "missing_first_draw",
+      "revoked_after_draw",
+      "cancel",
+      "replace",
+      "hide",
+      "close",
+      "unrelated_sqlite_rows",
+      "conversation_change_and_mock_turn",
+      "renderer_reopened_external_host_retained",
+      "pending_core_restart",
+      "host_reopened",
+      "repair_missing_active"
+    ],
+    "independentHumanSignoffs": 0
+  },
+  "finalEvidence": "qiguang-local-binding-r01/acceptance-index.json"
+}

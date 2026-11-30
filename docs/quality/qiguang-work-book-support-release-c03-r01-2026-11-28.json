@@ -1,0 +1,485 @@
+{
+  "schema_version": 1,
+  "date": "2026-11-28",
+  "stage": "ART-W04 WP07 closed-book right-support withdrawal R01",
+  "issue": "https://github.com/lgw2023/U-AETHERIA/issues/137",
+  "status": "local_static_accepted",
+  "baseline": {
+    "main_commit": "8118fd22327e5dde3fa0b4e117af478b8f4cff7d",
+    "tree": "82c275b3a3d9e81345685c5e00eaad6e4989518b",
+    "wp06_pr": 135,
+    "wp06_issue": 134,
+    "wp06_state": "merged_and_completed",
+    "wp06_tested_dco_head": "d7bf90d4f35af27af72f205380446e26c1a7f3c4",
+    "wp06_final_four_groups": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "wp06_receipt_scope": "Prior accepted static result, not WP07 evidence.",
+    "a15_preserved": true,
+    "parallel_a16_issue": 136,
+    "parallel_ios_pr": 124
+  },
+  "purpose": "Withdraw the screen-right support while the screen-left hand continues gripping the gold spine of the fully visible upright book at the WP06 frontal position.",
+  "sources": [
+    {
+      "id": "WP06",
+      "file": "raw/qiguang-work-book-lowering-c03-wp06-lower-raw.png",
+      "bytes": 1017460,
+      "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+      "role": "accepted_two_hand_lowering_edit_target",
+      "label": "WP06 / TWO-HAND SUPPORT"
+    },
+    {
+      "id": "WP07",
+      "file": "raw/qiguang-work-book-support-release-c03-wp07-release-raw.png",
+      "bytes": 1033627,
+      "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+      "role": "new_right_support_withdrawal_static_candidate",
+      "label": "WP07 / RIGHT HAND WITHDRAWN"
+    },
+    {
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "role": "accepted_costume_identity_right_arm_and_anchor_reference",
+      "label": "W01 / COSTUME + ANCHORS"
+    }
+  ],
+  "generation": {
+    "tool": "image_gen.imagegen",
+    "mode": "built-in",
+    "actual_calls": 1,
+    "selected_candidate": 1,
+    "input_order": [
+      {
+        "id": "WP06",
+        "role": "edit_target"
+      },
+      {
+        "id": "W01",
+        "role": "right_forearm_wrist_cuff_hand_reference_only"
+      }
+    ],
+    "transparent_background": true,
+    "raw_output_unmodified": true,
+    "prompt_in_private_package": "prompts/attempt01.txt",
+    "provenance_in_private_package": "GENERATION.json"
+  },
+  "offline": {
+    "primary_raws_viewed": 3,
+    "primary_boards_viewed": 15,
+    "independent_raws_viewed": 3,
+    "independent_boards_viewed": 15,
+    "all_pngs_fully_decoded": 18,
+    "sheet_dimensions": [
+      3258,
+      1448
+    ],
+    "sheet_rgba_equal_cells": 3,
+    "sheet_cells_total": 3,
+    "result": "acceptable_static_candidate_for_local_review",
+    "observations": [
+      "两档均能分辨 WP06 的右掌托底与 WP07 的右手撤开；左指仍包住金脊，书保持正前方直立完整可见。",
+      "左指跨过金脊前缘，指后金边被遮住，掌根与前臂连续；单手夹持可读，没有出现双手都离书的悬空状态。",
+      "右手放松微屈，移到身体右侧，与书底角之间有清楚间隙；短袖、裸前臂、深色腕饰和掌根连续。该手形尚不是 W01 的摊掌。",
+      "撤托后新增露出的右下书角与细金边完整，窄页块与闭书体积保留；书体高度及投影与 WP06 近似一致。",
+      "E02、短发与呆毛、右侧金星垂牌、短袖马甲、深蓝短裤、左腿带及双靴保持可辨认的一致性；书继续遮住腰带中段。",
+      "WP07 相对 WP06 头顶高2、左靴底低2、右靴底低1源像素；两档离线同尺度对照未见明显整身位移。网页同台往返仍待本机观察。",
+      "浅、深、灰、棋盘背景的两档轮廓清楚，手与书分离可读；原件保持透明全幅，没有裁剪或对齐处理。",
+      "右臂从 WP06 弯臂到 WP07 下伸的幅度明显。本图表示右托手已经撤开；正常速度时再观察接缝，本轮不为未执行的动态审阅预先补图。"
+    ],
+    "stage_sizes_px": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "backgrounds": [
+      "light",
+      "dark",
+      "gray",
+      "checker"
+    ],
+    "browser_captures": false,
+    "physical_2x": false
+  },
+  "anchors": {
+    "coordinate_convention": "source pixels; alpha >= 128; right/bottom exclusive",
+    "sources": {
+      "WP06": {
+        "head_top_y": 78,
+        "left_boot_bottom_y": 1324,
+        "right_boot_bottom_y": 1324
+      },
+      "WP07": {
+        "head_top_y": 76,
+        "left_boot_bottom_y": 1326,
+        "right_boot_bottom_y": 1325,
+        "bbox": [
+          141,
+          76,
+          946,
+          1326
+        ]
+      },
+      "W01": {
+        "head_top_y": 79,
+        "left_boot_bottom_y": 1323,
+        "right_boot_bottom_y": 1323
+      }
+    },
+    "wp07_delta_vs_wp06": {
+      "head_top_y": -2,
+      "left_boot_bottom_y": 2,
+      "right_boot_bottom_y": 1
+    },
+    "wp07_delta_vs_w01": {
+      "head_top_y": -3,
+      "left_boot_bottom_y": 3,
+      "right_boot_bottom_y": 2
+    },
+    "measurements_in_private_package": "MEASUREMENTS.json",
+    "raw_alignment_performed": false
+  },
+  "artifact": {
+    "filename": "qiguang-work-book-support-release-c03-r01-2026-11-28.zip",
+    "identity_registration": "https://github.com/lgw2023/U-AETHERIA/issues/137",
+    "status": "verified_and_frozen",
+    "bytes": 14343894,
+    "sha256": "110fcc90159a6c8b1f6650f17e747d3c05c90681decdbef34e06a94743ff68a8",
+    "manifest_entries": 32,
+    "zip_entries_including_manifest": 33,
+    "zip_crc": "passed",
+    "verification": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 32,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 15,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "all_package_pngs_decoded": 18,
+      "generation_outputs_verified": 1,
+      "generation_selected": 1,
+      "mutation": false
+    }
+  },
+  "local_single": {
+    "status": "passed",
+    "tested_checkout": "dcc3b3a3af4652b52d5b515320ac8071361d5d0c",
+    "tree": "5efef0012352d6bacfe241d419fe751d3f5c2053",
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "real_png_ui_json_pairs": 34,
+    "static_pairs": 10,
+    "wp06_roundtrip_pairs": 12,
+    "w01_roundtrip_pairs": 12,
+    "changed_entries": 8,
+    "zero_diff_returns": 8,
+    "pixel_differences": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "WP06",
+        "changed": 16550,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "W01",
+        "changed": 16824,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "WP06",
+        "changed": 16342,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 16682,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "WP06",
+        "changed": 65426,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "W01",
+        "changed": 66321,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "WP06",
+        "changed": 64603,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 65742,
+        "restored": 0
+      }
+    ],
+    "observations": [
+      {
+        "cond": "1x-light",
+        "images": [
+          "1x-light-WP06-0",
+          "1x-light-WP06-1",
+          "1x-light-W01-0"
+        ],
+        "events": [
+          7,
+          8,
+          9
+        ],
+        "observation": "左指握住金脊，右掌从书底移到裤边外侧，浅底从指尖与底角之间露出。书顶仍在马甲金扣下，左腿带与双靴对位。"
+      },
+      {
+        "cond": "1x-dark",
+        "images": [
+          "1x-dark-WP06-0",
+          "1x-dark-WP06-1",
+          "1x-dark-W01-0"
+        ],
+        "events": [
+          16,
+          17,
+          18
+        ],
+        "observation": "左手压住亮金书脊，右侧指尖和书底之间透出深底。书仍直立于短裤前，星饰和靴口能与 W01 对上。"
+      },
+      {
+        "cond": "2x-light",
+        "images": [
+          "2x-light-WP06-0",
+          "2x-light-WP06-1",
+          "2x-light-W01-0"
+        ],
+        "events": [
+          25,
+          26,
+          27
+        ],
+        "observation": "左侧手指遮住金脊前缘，右下书角和底部细金线完整露出。短袖经裸臂接到腕饰，撤出的手指微屈。与 W01 对照，头顶和靴底没有可见跳位。"
+      },
+      {
+        "cond": "2x-dark",
+        "images": [
+          "2x-dark-WP06-0",
+          "2x-dark-WP06-1",
+          "2x-dark-W01-0"
+        ],
+        "events": [
+          34,
+          35,
+          36
+        ],
+        "observation": "右腕与书角之间有连通的背景，闭书上沿的窄页块与正面高度接近 WP06。左手仍夹紧书脊，书遮住腰带中段，左腿带与两只靴底可同 W01 对照。"
+      }
+    ],
+    "trusted_import_sequences": 39,
+    "observation_extra_pairs": 0,
+    "lifecycle_png_only": 2,
+    "failed_browser_batches": [],
+    "lifecycle": {
+      "badError": "载入失败：浏览器无法解码这张图片。",
+      "badScreenshotDiffPixels": 0,
+      "reduced": {
+        "manual": true,
+        "emulatedSystem": true
+      },
+      "beforeReload": {
+        "created": 62,
+        "released": 61,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "reload": {
+        "created": 62,
+        "released": 62,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "empty": {
+        "value": "geometry",
+        "src": null,
+        "importHidden": true
+      },
+      "beforeClose": {
+        "created": 1,
+        "released": 0,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "closed": {
+        "created": 1,
+        "released": 1,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "pageClosed": true,
+      "browserDisconnected": true
+    },
+    "bad_source_retained": true,
+    "page_errors": 0,
+    "external_requests": 0,
+    "physical_system_switch_tested": false,
+    "private_evidence_root": "wp07-r01",
+    "evidence_sha256": {
+      "static/manifest.json": "f32112b1a655386594007b859706f885383682b1853c5e7d37e1c4ec63092823",
+      "batch01/events.json": "641548f68ea1184f4599040268a5b83fcc7b9c1f9b0029584a243aa79bec3e0a",
+      "batch01/image-index.json": "93acc4b3675751593abcc662e16f403b0cc37a14bd809c5c61ace75d9d2f050a",
+      "batch01/differences.json": "8a6d0246b5575466f50839c1c1c904dd83f5401e3c2b394240b31249451c9ce6",
+      "batch01/observations.json": "58439c7458f3b2eca4df5d19df7d5f193ac24834b73daed840c9d0c383398071",
+      "batch01/lifecycle.json": "e659cb37eba4ca75fe75238fde274eeade4b16f852ebcfcd64981174629076ae"
+    }
+  },
+  "engineering": {
+    "runtime_changes": false,
+    "final_four_groups": {
+      "record": "final clean DCO receipt",
+      "url": "https://github.com/lgw2023/U-AETHERIA/pull/139"
+    },
+    "github_actions": "disabled",
+    "additional_1800s_residency_runs": 0
+  },
+  "future_exit_plan": {
+    "endpoint": "W01 empty-handed",
+    "source_canvas_exit_y": 1448,
+    "reference": "qiguang-book-boundary-production-brief.md",
+    "work_outfit_status": "planned_not_rendered_or_accepted",
+    "states": [
+      "left-hand last contact release",
+      "book moves down in front of legs and boots",
+      "partial exit across y=1448",
+      "last visible top at the same boundary",
+      "arms recover to W01"
+    ]
+  },
+  "unverified": [
+    "continuous putting-down playback",
+    "true system reduced-motion switch",
+    "physical 2x display",
+    "iPhone",
+    "production outfit binding"
+  ],
+  "merge": {
+    "record": "post-merge tree comparison",
+    "url": "https://github.com/lgw2023/U-AETHERIA/pull/139"
+  },
+  "local_intake": {
+    "record": "intake.json",
+    "sha256": "1ea1b799e1c00c68fbb494c7552bf2d6293b76395111cbd0e9932735f189f5a7",
+    "reviewed_raw": 3,
+    "reviewed_boards": 15,
+    "rebuilt_boards": 15,
+    "measurements_match": true,
+    "references_byte_equal": [
+      "WP06",
+      "W01"
+    ]
+  },
+  "book_cover_sample": {
+    "method": "Longest contiguous dark-blue cover run on fixed source scanlines, RGB channels each in (20,115), B>R, A>200. Inclusive endpoints and pixel count.",
+    "WP06": {
+      "horizontal": [
+        [
+          498,
+          1035
+        ],
+        [
+          618,
+          1035
+        ],
+        121
+      ],
+      "vertical": [
+        [
+          550,
+          966
+        ],
+        [
+          550,
+          1088
+        ],
+        123
+      ]
+    },
+    "WP07": {
+      "horizontal": [
+        [
+          499,
+          1035
+        ],
+        [
+          618,
+          1035
+        ],
+        120
+      ],
+      "vertical": [
+        [
+          550,
+          967
+        ],
+        [
+          550,
+          1089
+        ],
+        123
+      ]
+    }
+  }
+}

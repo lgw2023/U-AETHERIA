@@ -2,7 +2,7 @@
 
 **Feature / Module：** AVA-001 / MOD-13
 
-**状态：** Proposed art specification · 2026-11-28。ART-W04 的 W01、WP01、WP02、WP03、WP04、WP05 静态原画、#126 网页合书和 #128 原生样本均已验收，PR #127 / #129 已合并。#131 工作室两衣装预览及工作装合书 R02 已验收，PR #133 已合并、#131 已 Completed。当前 #134 WP06 闭书双手下放初段静态已通过本机验收。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
+**状态：** Proposed art specification · 2026-11-29。ART-W04 的 W01、WP01–WP14 共 15 张静态原画、#126 网页合书、#128 原生样本和 #131 两衣装工作室均已验收。PR #143 已合并、#142 已 Completed，受测与合并树一致。已完成的 #144 提供独立网页放书时序与控制；1860 ms 已通过本机原件实播，最终提交门禁见 PR #145。衣装主题、完整制作组合和生产组织方式继续按各自评审推进。当前 DeepSeek 默认形象与八款外观保持现状。
 
 ## 1. 设计目标与现有入口
 
@@ -90,7 +90,7 @@ W01 已通过两档四底、参考线及四轮同台往返的本机原画审阅�
 
 工作装持书切片 [#109](https://github.com/lgw2023/U-AETHERIA/issues/109) 已生成 WP01 第一稿：以 W01 服装和本次上传的 P04 参考副本绘制双手持书、E02 正视等待，短袖、裸露前臂与腕饰分别可见。副本身份与候选实际状态见[阶段记录](../quality/qiguang-work-book-c03-r01-2026-11-27.md)，制作与本机复核见[brief](qiguang-work-book-production-brief.md)和[本地任务](prompts/qiguang-work-book-local-codex-2026-11-27.md)。该静态姿势已通过本机 30 对网页审阅及 4 对历史补拍，阅读目光已随 WP02 完成；取放过渡继续分项制作。
 
-工作装现有 W01 空手、WP01 正视持书与 WP02 垂眸提页三张已验收静态原画。WP02 的左指尖接页，右掌托底，双靴底比 WP01 低 2 源像素。[阅读姿势规格](qiguang-work-reading-production-brief.md) · [两档实测](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
+工作装早期 W01 空手、WP01 正视持书与 WP02 垂眸提页三张已验收静态原画。WP02 的左指尖接页，右掌托底，双靴底比 WP01 低 2 源像素。[阅读姿势规格](qiguang-work-reading-production-brief.md) · [两档实测](../quality/qiguang-work-reading-c03-r01-2026-11-27.md)
 
 腰前合书切片 [#114](https://github.com/lgw2023/U-AETHERIA/issues/114) 从 WP01 编辑 WP03，保留 E02 正视、短袖马甲和站位，重点核对左手握住金脊、右掌托底与闭合页块的遮挡。本机已审阅 15 张离线板和 34 对真实网页证据，8 次返回零差，最终门禁见 PR #116。[合书 brief](qiguang-work-book-close-production-brief.md) · [本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) · [阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md)
 
@@ -104,6 +104,16 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **工作室 R02 已完成：** [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed，[PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 已合并，最终受测与合并树相同。同一工作室保留基础装和工作装两个已导入 profile，提供四姿势静态、单次合书和演示应用。工作装只开放四个全身姿势，不附带基础装半身、八表情或完整取放书能力。普通卡片入选为 WP01，已启用减少动态时预览为 WP03；Apply 演示首帧始终为 WP01，基础装则固定全身 E02。只有本次请求的首帧与确认均匹配，才改变“当前使用（演示）”。原件网页与最终干净 head 四组通过结果见[阶段记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)，最终回执见 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133)。[R02 brief](appearance-studio-work-closing-production-brief.md) · [本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md)。
 
-**当前 WP06 下放初段静态：** [Issue #134](https://github.com/lgw2023/U-AETHERIA/issues/134) 在 WP03 之后制作双手持闭书的下放初段。WP03 提供闭书握持，W01 提供衣装、身份与锚点参照。WP06 中书保持完整可见、直立，左手握脊、右掌托底，书与双手较 WP03 下移；头脸、腰线、短裤、腿带和双靴保持。三图按 WP03／WP06／W01 交付，WP03/W01 逐字节复用；WP06 第十候选和 15 板已完成离线审阅；本机 single 实收 34 对，8 次返回全图零差，不扩展已验收的四帧合书、原生样本或两衣装工作室。[制作 brief](qiguang-work-book-lowering-production-brief.md) · [本机任务](prompts/qiguang-work-book-lowering-local-codex-2026-11-28.md)。
+**WP06 下放初段静态已完成：** [Issue #134](https://github.com/lgw2023/U-AETHERIA/issues/134) 已 Completed，[PR #135](https://github.com/lgw2023/U-AETHERIA/pull/135) 已合并，受测与合并树一致。书保持完整直立、左握金脊和右托底，书与双手较 WP03 下移。三原件及 15 板完成本机实看，single 实收 34 对，8 次返回全图零差；4 条观察、坏图保留与真实重载/关页清理通过，最终干净 head 四组全 0。实际回执见[阶段记录](../quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)。
 
-A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 及既有主线成果已保留；A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 已合入主线，iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。工作装六张静态、网页合书、独立原生样本与工作室演示均已有完成证据；WP06 静态、生产衣装 Binding、完整取放书、表情、视角和分层各自交付。
+**WP07 单侧撤托静态已完成：** [Issue #137](https://github.com/lgw2023/U-AETHERIA/issues/137) 已 Completed，[PR #139](https://github.com/lgw2023/U-AETHERIA/pull/139) 已合并，受测树与合并树一致。WP07 保留 WP06 的正前书路、高度、体积与完整直立闭书，左手握金脊独立承重，右掌从底角撤开。WP06／WP07／W01 三原件及 15 板实看、34 对 single、8 次返回全图零差、4 条观察、生命周期和最终干净 head 四组均已完成。[制作 brief](qiguang-work-book-support-release-production-brief.md) · [本机任务](prompts/qiguang-work-book-support-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
+
+**WP08 最后离手初段静态已完成：** [PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141) 已合并、[Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 已 Completed。该阶段接续左手解除最后握脊、双手均离书和闭书小幅下移。第三稿经三次真实生成后的主审与独立离线审阅选定：左肘仍弯，右手延续 WP07，书仍遮中央带扣、底略过短裤翻边；两档可见左指与金脊的间隙及连续封边。三原件和全部 15 板已实看，20 PNG 完整解码、原尺寸三格逐 RGBA 相等。WP07/W01 原字节复用；第三次工具输入仅 WP07，W01 用于衣装、身份、锚点与最终目标对照。本机实收 34 对，8 次切入有变化、8 次返回全图零差，4 条可信点选观察及生命周期通过。最终四组与合并树见[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。[制作 brief](qiguang-work-book-hand-release-production-brief.md) · [本机任务](prompts/qiguang-work-book-hand-release-local-codex-2026-11-28.md) · [阶段记录](../quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)。
+
+**下降与下沿静态组已完成：** WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。[阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。三金扣、中心腰扣、两侧双铆钉斜片、短裤翻边和靴饰继续以已验原件为准。
+
+**当前放书时序：** 已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。本轮十一原件来源表属于审阅资料；已验原件按名称、大小与摘要复用。
+
+A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121)、A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 及既有主线成果已保留；A16 [#136](https://github.com/lgw2023/U-AETHERIA/issues/136) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。15 张工作装静态、网页合书、独立原生样本与工作室演示均已有完成证据；当前 #144 仅增加独立网页放书时序与控制，原生放书、生产衣装 Binding、表情、视角和分层各自交付。
+
+[#146 工作装合书至空手完整串接 R01](qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](../quality/qiguang-work-close-putdown-r01-2026-11-29.md)。

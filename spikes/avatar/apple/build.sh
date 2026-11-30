@@ -33,17 +33,21 @@ if [ -n "${CUBISM_NATIVE_ROOT:-}" ]; then
   set -- -DSPIKE_NATIVE -I"$CUBISM_NATIVE_ROOT/Core/include" "$CUBISM_NATIVE_ROOT/Core/lib/$lib/libLive2DCubismCore.a"
 fi
 if [ "$instrumentation" = instrumentation ]; then set -- "$@" -DPET_INSTRUMENTATION; fi
-if [ "$platform" = macos ]; then set -- "$@" "$here/../pet/PetWindow.mm" "$here/../pet/PortraitView.mm" "$here/../pet/WorkshopPlayer.mm" "$here/../pet/WorkshopFollower.mm" "$here/../pet/QuickChat.mm" "$here/../pet/ConversationWindow.mm" "$here/../pet/ServiceWindow.mm" "$here/../pet/ProfileWindow.mm" "$here/../pet/LifecycleWindow.mm" "$here/../pet/PersonaWindow.mm" "$here/../pet/MemoryWindow.mm" -framework CoreGraphics -framework Carbon; fi
+if [ "$platform" = macos ]; then set -- "$@" "$here/../pet/PetWindow.mm" "$here/../pet/PetOutfits.mm" "$here/../pet/PortraitView.mm" "$here/../pet/WorkshopPlayer.mm" "$here/../pet/WorkshopFollower.mm" "$here/../pet/QuickChat.mm" "$here/../pet/ConversationWindow.mm" "$here/../pet/ServiceWindow.mm" "$here/../pet/ProfileWindow.mm" "$here/../pet/LifecycleWindow.mm" "$here/../pet/PersonaWindow.mm" "$here/../pet/MemoryWindow.mm" -framework ImageIO -framework CoreGraphics -framework Carbon; fi
 xcrun --sdk "$sdk" clang++ -arch "$(uname -m)" -target "$triple" -isysroot "$(xcrun --sdk "$sdk" --show-sdk-path)" \
   -fobjc-arc -std=c++17 -O2 -Wno-deprecated-declarations \
   -framework "$gui" -framework Foundation -framework Metal -framework MetalKit -framework QuartzCore \
   "$@" -framework WebKit "$here/Main.mm" "$here/MetalAvatar.mm" -o "$exe/$name"
-python3 - "$meta/Info.plist" "$platform_name" "$name" "$bundle" <<'PY'
-import plistlib,sys
+python3 - "$meta/Info.plist" "$platform_name" "$name" "$bundle" "$here" <<'PY'
+import plistlib,subprocess,sys
 info=dict(CFBundleExecutable=sys.argv[3],CFBundleIdentifier=sys.argv[4],
           CFBundleName=sys.argv[3],CFBundleVersion="1",CFBundleShortVersionString="0.1",
           CFBundlePackageType="APPL",CFBundleSupportedPlatforms=[sys.argv[2]],
           NSAppTransportSecurity=dict(NSAllowsLocalNetworking=True))
+if sys.argv[3] == "AetheriaPet":
+    revision = subprocess.run(["git", "-C", sys.argv[5], "rev-parse", "--verify", "HEAD"], capture_output=True, text=True)
+    if revision.returncode == 0:
+        info["AetheriaSourceCommit"] = revision.stdout.strip()
 if sys.argv[2]=="iPhoneSimulator": info.update(UIDeviceFamily=[1,2],MinimumOSVersion="26.2",UILaunchScreen={})
 with open(sys.argv[1],"wb") as f: plistlib.dump(info,f)
 PY

@@ -8,11 +8,12 @@
     E01: "自然微笑", E02: "平静", E03: "惊讶", E04: "害羞",
     E05: "鼓腮", E06: "闭眼轻笑", E07: "认真", E08: "委屈"
   };
-  const workPoseNames = { WP01: "开书持书", WP04: "窄 V 合拢", WP05: "转书握脊", WP03: "腰前闭书" };
-  const profileNames = { c03: "C03 基础装", "work-closing": "C03 工作装" };
+  const workPoseName = pose => Pose.ALL_POSES[pose].replace(/^工作装/, "");
+  const profileNames = { c03: "C03 基础装", "work-closing": "C03 工作装 · 合书", "work-close-putdown": "C03 工作装 · 合书至空手" };
   const profileElements = {
     c03: { card: "outfit-c03", image: "outfit-thumbnail", placeholder: "outfit-placeholder", status: "outfit-status" },
-    "work-closing": { card: "outfit-work-closing", image: "work-outfit-thumbnail", placeholder: "work-outfit-placeholder", status: "work-outfit-status" }
+    "work-closing": { card: "outfit-work-closing", image: "work-outfit-thumbnail", status: "work-outfit-status" },
+    "work-close-putdown": { card: "outfit-work-close-putdown", image: "joined-thumbnail", status: "joined-status" }
   };
   const fixtureNames = {
     success: "正常完成", "first-frame-failure": "首帧失败", "confirmation-failure": "确认失败",
@@ -37,7 +38,7 @@
   let lastReceipt = null;
   let receiptNote = "";
   const bundles = new Map();
-  // Only the latest verified candidate for each of the two known profiles is
+  // Only the latest verified candidate for each sample profile is
   // retained here. Confirmed/pending references can keep an older bundle alive.
   const loadedProfiles = new Map();
   const pendingBatches = new Map();
@@ -121,7 +122,7 @@
     if (frameRequest !== null) window.cancelAnimationFrame(frameRequest);
     frameRequest = null;
   }
-  function isWork(candidate = state.preview) { return candidate?.profileId === "work-closing"; }
+  function isWork(candidate = state.preview) { return candidate?.playback.routePrefix === "work"; }
   function entryRoute(candidate = state.preview) { return candidate?.entry || candidate?.neutral || "full/E02"; }
   function motionPolicy(candidate = state.preview) {
     return candidate?.playback?.controlPolicy || {
@@ -135,6 +136,10 @@
     playback = Pose.transition(playback, { type: "review-set", reviewSet: candidate.playback.reviewSet });
     form = "full";
     expression = isWork(candidate) ? null : "E02";
+    if (isWork(candidate)) {
+      const options = candidate.cycle.segments.map(({ pose }) => new Option(pose + " · " + workPoseName(pose), pose));
+      byId("work-pose-select").replaceChildren(...options);
+    }
     currentRoute = isWork(candidate) ? routeForPose(playback.pose, candidate) : entryRoute(candidate);
   }
   function stopMotion(reason, record = true) {
@@ -151,7 +156,7 @@
   }
   function routeLabel(route) {
     const [kind, id] = route.split("/");
-    if (kind === "work") return `全身 · ${id} ${workPoseNames[id] || ""}`;
+    if (kind === "work") return `全身 · ${id} ${workPoseName(id)}`;
     if (kind === "cycle") return `完整取放书 · ${id}`;
     return `${kind === "half" ? "半身" : "全身"} · ${id} ${expressionNames[id] || ""}`;
   }
@@ -161,7 +166,7 @@
     for (const [profileId, ids] of Object.entries(profileElements)) {
       const candidate = loadedProfiles.get(profileId);
       setImage(ids.image, imageFor(candidate, entryRoute(candidate)), `${profileNames[profileId]}，演示应用首帧`);
-      byId(ids.placeholder).hidden = !!candidate;
+      if (ids.placeholder) byId(ids.placeholder).hidden = !!candidate;
       const selected = preview ? preview.profileId === profileId : importTarget === profileId;
       byId(ids.card).classList.toggle("selected", selected);
       byId(ids.card).setAttribute("aria-pressed", String(selected));
@@ -180,15 +185,15 @@
     const motion = preview?.cycle;
     byId("stop-playback").disabled = !motion || state.loading;
     byId("motion-progress").hidden = !motion;
-    setText("motion-title", work ? "工作装四姿势合书" : "完整取放书");
+    setText("motion-title", work ? profileNames[preview.profileId] : "完整取放书");
     setText("motion-capability", motion ? `${motion.segments.length} 段 · ${motion.total_ms} ms · 不自动循环` : preview ? "单图未包含动作，请导入完整样本" : "完整样本载入后可播放");
     const status = isPlaying ? `正在播放 · ${playback.phaseIndex + 1} / ${motion?.segments.length || 32}`
-      : playback.status === "completed" ? work ? "播放完成 · 保持闭书" : "播放完成 · 已回待机" : "静态预览";
+      : playback.status === "completed" ? work ? "播放完成 · " + workPoseName(playback.pose) : "播放完成 · 已回待机" : "静态预览";
     setText("playback-status", status);
     setText("preview-route-label", preview ? routeLabel(currentRoute) : "等待导入");
     setText("motion-preference", playback.hidden ? work ? "页面已隐藏，保持当前姿势" : "页面已隐藏，保持中性静止"
       : playback.systemReducedMotion ? "系统已启用减少动态，保持静态" : playback.userReducedMotion ? "减少动态已启用，保持静态"
-      : work ? "单次合书，结束保持 WP03；停止回 WP01" : "单次播放，结束回平静待机");
+      : work ? `单次播放，结束保持 ${motionPolicy().complete.split("/")[1]}，停止回 ${motionPolicy().stop.split("/")[1]}` : "单次播放，结束回平静待机");
     byId("reduce-motion").checked = playback.userReducedMotion;
     const progress = byId("cycle-progress");
     progress.max = motion?.total_ms || 1;
@@ -203,8 +208,8 @@
     const confirmed = state.confirmed;
     byId("current-dot").classList.toggle("active", !!confirmed);
     setText("current-name", confirmed ? confirmed.label : "尚未确认外观");
-    const confirmedFirst = isWork(confirmed) ? "WP01 开书持书" : "E02 平静";
-    const previewFirst = isWork(preview) ? "WP01 开书持书" : "E02 平静全身";
+    const confirmedFirst = isWork(confirmed) ? routeLabel(confirmed.entry) : "E02 平静";
+    const previewFirst = isWork(preview) ? routeLabel(preview.entry) : "E02 平静全身";
     setText("current-detail", confirmed ? `${confirmed.inputKind === "synthetic" ? "合成测试 · " : ""}${confirmed.kind === "single" ? "单图" : "完整样本"} · ${confirmedFirst}` : "预览不会改变这里");
     setText("current-note", confirmed ? "此处保留最后一次完成两阶段回执的演示外观。" : "完成“首帧”和“绑定确认”两个演示步骤后，这里才会更新。");
     byId("demo-apply").disabled = !Core.canApply(state);
@@ -240,7 +245,7 @@
     const synthetic = preview?.inputKind === "synthetic";
     byId("synthetic-banner").hidden = !synthetic;
     byId("preview-source-badge").className = "source-badge" + (synthetic ? " synthetic" : "");
-    setText("preview-source-badge", state.loading ? "正在核验" : !preview ? "尚未载入" : synthetic ? "合成测试素材" : work ? "工作装原件 · 四姿势" : preview.kind === "single" ? "C03 原件 · 单图" : "C03 原件 · 完整包");
+    setText("preview-source-badge", state.loading ? "正在核验" : !preview ? "尚未载入" : synthetic ? "合成测试素材" : work ? `工作装原件 · ${preview.cycle.segments.length} 姿势` : preview.kind === "single" ? "C03 原件 · 单图" : "C03 原件 · 完整包");
     setText("preview-artwork-title", preview ? `${profileNames[preview.profileId]}${synthetic ? " · 合成测试" : ""}` : "C03 · 基础装与工作装");
     for (const [profileId, ids] of Object.entries(profileElements)) {
       const candidate = loadedProfiles.get(profileId);
@@ -248,8 +253,8 @@
         ? candidate.inputKind === "synthetic" ? "合成结构 · 仅用于工具检查" : candidate.kind === "single" ? "原件已核验 · 单图" : "原件已核验 · 完整样本"
         : "本机素材待导入");
     }
-    setText("import-target-label", importTarget === "work-closing" ? "载入工作装四姿势" : "载入基础装素材");
-    setText("import-help", importTarget === "work-closing"
+    setText("import-target-label", `载入${profileNames[importTarget]}素材`);
+    setText("import-help", importTarget === "work-close-putdown" ? "合书至空手样本含 sample.json 与 14 张 PNG，可选目录或样本文件。" : importTarget === "work-closing"
       ? "工作装样本含 sample.json 与 4 张 PNG。可选目录或逐个选择样本文件；素材只保留在本页。"
       : "完整基础装样本含 sample.json 与 42 张 PNG。C03 单图只开放平静全身；素材只保留在本页。");
     byId("expression-fields").hidden = work;
@@ -264,11 +269,11 @@
     renderMotion();
     renderApplication();
     const metadata = preview?.metadata;
-    setText("cap-neutral", preview ? work ? "WP01 开书持书" : "E02 平静" : "待载入");
+    setText("cap-neutral", preview ? work ? routeLabel(preview.entry) : "E02 平静" : "待载入");
     setText("cap-expressions-label", work ? "全身静态姿势" : "全身 / 半身表情");
-    setText("cap-expressions", preview ? work ? "4 张 · 无半身 / 八表情" : `${Object.keys(preview.expressions.full).length} / ${Object.keys(preview.expressions.half).length} 张` : "待载入");
-    setText("cap-cycle-label", work ? "单次合书" : "完整取放书");
-    setText("cap-cycle", preview?.cycle ? work ? "4 图 · 4 段 · 1200 ms" : "27 图 · 32 段" : preview ? "单图未提供" : "待载入");
+    setText("cap-expressions", preview ? work ? `${metadata.capabilities.staticPoses} 张 · 无半身 / 八表情` : `${Object.keys(preview.expressions.full).length} / ${Object.keys(preview.expressions.half).length} 张` : "待载入");
+    setText("cap-cycle-label", work ? "单次动作" : "完整取放书");
+    setText("cap-cycle", preview?.cycle ? work ? `${metadata.uniquePng} 图 · ${preview.cycle.segments.length} 段 · ${preview.cycle.total_ms} ms` : "27 图 · 32 段" : preview ? "单图未提供" : "待载入");
     setText("review-inventory", metadata ? `${metadata.semanticRoutes} 路 / ${metadata.uniquePng} 张` : "0 路 / 0 张");
     setText("review-digest", metadata ? metadata.manifestSha256 || metadata.neutralSha256 : "—");
     byId("clear-assets").disabled = !preview && !state.confirmed && !state.loading && liveUrls.size === 0;
@@ -419,11 +424,11 @@
       pose: playback.pose, phase: playback.phase, route: currentRoute, sourceSha256: preview.assets[currentRoute].sha256 });
     log("playback-phase", phaseEvent());
     function tick(now) {
-      frameRequest = null;
       if (closed || state.preview?.id !== preview.id || playback.run !== run || playback.status !== "playing") return;
+      frameRequest = null;
       const previousIndex = playback.phaseIndex;
       playback = Pose.transition(playback, { type: "tick", run, elapsedMs: now - motionOrigin });
-      if (playback.phaseIndex !== previousIndex) {
+      if (playback.status === "playing" && playback.phaseIndex !== previousIndex) {
         currentRoute = routeForPose(playback.pose, preview);
         log("playback-phase", phaseEvent());
         renderImages();
@@ -439,7 +444,7 @@
           observedMs: Math.round((now - motionOrigin) * 1000) / 1000, finalPose: playback.pose, finalRoute: currentRoute });
         renderImages();
         renderMotion();
-        announce(isWork(preview) ? "工作装合书播放完成，保持 WP03 闭书。" : "完整取放书播放完成，已回到中性静止。");
+        announce(isWork(preview) ? `工作装播放完成，保持${routeLabel(currentRoute)}。` : "完整取放书播放完成，已回到中性静止。");
       }
     }
     frameRequest = window.requestAnimationFrame(tick);
@@ -456,9 +461,13 @@
     render();
   }
 
+  function pendingReceipt() {
+    const { generation, profileId, previewId, route } = state.pending;
+    return { generation, profileId, previewId, route };
+  }
   function matchingReceipt(receipt) {
     return state.pending && state.pending.generation === receipt.generation && state.pending.previewId === receipt.previewId
-      && state.pending.route === receipt.route;
+      && state.pending.profileId === receipt.profileId && state.pending.route === receipt.route;
   }
   function firstFrameReceipt(receipt, fixture) {
     if (!matchingReceipt(receipt)) return;
@@ -486,7 +495,7 @@
     clearApplicationTimers();
     receiptNote = "";
     updateState({ type: "apply" });
-    const receipt = { generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route };
+    const receipt = pendingReceipt();
     lastReceipt = receipt;
     const fixture = byId("fixture-select").value;
     log("demo-apply-start", { ...receipt, fixture, manual: byId("manual-receipts").checked });
@@ -500,7 +509,7 @@
   }
   function cancelApplication(reason) {
     clearApplicationTimers();
-    if (state.pending) lastReceipt = { generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route };
+    if (state.pending) lastReceipt = pendingReceipt();
     updateState({ type: "cancel" });
     receiptNote = "本次应用演示已取消，当前使用保持不变。";
     log("demo-apply-cancelled", { reason });
@@ -517,12 +526,7 @@
       sequence: candidate.cycle ? { ...candidate.cycle, segments: candidate.cycle.segments.map(segment => ({ ...segment })) } : null,
       controlPolicy: { ...candidate.playback.controlPolicy },
       asset: { sha256: item.sha256, width: item.width, height: item.height, sourceRect: [0, 0, item.width, item.height] },
-      metadata: { semanticRoutes: candidate.metadata.semanticRoutes, uniquePng: candidate.metadata.uniquePng,
-        profileId: candidate.profileId, sourceCommit: candidate.metadata.sourceCommit, manifestSha256: candidate.metadata.manifestSha256,
-        neutralSha256: candidate.metadata.neutralSha256,
-        sourceIndexSha256: candidate.metadata.sourceIndexSha256, sourceTimingSha256: candidate.metadata.sourceTimingSha256,
-        originalArtReviewedByThisTool: false,
-        capabilities: { ...candidate.metadata.capabilities } }
+      metadata: { ...candidate.metadata, capabilities: { ...candidate.metadata.capabilities } }
     };
   }
   function snapshot() {
@@ -537,7 +541,7 @@
       confirmed: summarizeCandidate(state.confirmed, entryRoute(state.confirmed)),
       loadedProfiles: Object.fromEntries([...loadedProfiles].map(([profileId, candidate]) => [profileId, summarizeCandidate(candidate, entryRoute(candidate))])),
       importTarget,
-      pending: state.pending ? { generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route, firstFrame: state.pending.firstFrame } : null,
+      pending: state.pending ? { ...pendingReceipt(), firstFrame: state.pending.firstFrame } : null,
       error: state.error ? { ...state.error } : null,
       playback: { ...playback, route: currentRoute, schedulerActive: frameRequest !== null },
       view: { scale, theme, form, expression, pose: isWork() ? currentRoute.split("/")[1] : null, viewportCss: [186 * scale, 248 * scale],
@@ -645,16 +649,16 @@
   byId("receipt-first-frame").addEventListener("click", () => {
     if (!state.pending) return;
     clearApplicationTimers();
-    firstFrameReceipt({ generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route }, byId("fixture-select").value);
+    firstFrameReceipt(pendingReceipt(), byId("fixture-select").value);
   });
   byId("receipt-confirm").addEventListener("click", () => {
     if (!state.pending) return;
     clearApplicationTimers();
-    confirmationReceipt({ generation: state.pending.generation, previewId: state.pending.previewId, route: state.pending.route }, byId("fixture-select").value);
+    confirmationReceipt(pendingReceipt(), byId("fixture-select").value);
   });
   byId("receipt-stale").addEventListener("click", () => {
     if (!lastReceipt) return;
-    const stale = { generation: Math.min(lastReceipt.generation, state.applicationGeneration) - 1, previewId: lastReceipt.previewId, route: lastReceipt.route };
+    const stale = { generation: Math.min(lastReceipt.generation, state.applicationGeneration) - 1, profileId: lastReceipt.profileId, previewId: lastReceipt.previewId, route: lastReceipt.route };
     const accepted = updateState({ type: "binding-confirmed", ...stale });
     log("demo-stale-confirmation", { ...stale, accepted });
     receiptNote = "过期确认已忽略，当前使用与本次等待状态保持不变。";

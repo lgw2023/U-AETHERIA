@@ -1,6 +1,7 @@
 #import "../apple/Surface.h"
 #include "Geometry.hpp"
 #import "PortraitView.h"
+#import "PetOutfits.h"
 #import "WorkshopFollower.h"
 #import "QuickChat.h"
 #import <Carbon/Carbon.h>
@@ -74,6 +75,10 @@ static NSString *json(id value) {
     NSPanel *_settings;
     NSTextField *_statusText;
     NSView *_portrait;
+    PetOutfits *_outfits;
+#ifdef PET_INSTRUMENTATION
+    NSNumber *_testReduced;
+#endif
     BOOL _hasPortrait;
     QuickChat *_chat;
     NSNumber *_lastCorePID;
@@ -188,8 +193,22 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         }];
         [NSRunLoop.mainRunLoop addTimer:_followTimer forMode:NSRunLoopCommonModes];
     }
+    if ([config[@"static_outfits"] boolValue])
+        _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait]];
+    _outfits.willChangePresentation = ^(BOOL manual) {
+        PetController *owner = weak;
+        if (!owner) return;
+        if (!manual) {
+            [owner->_follower setStaticTarget:nil scope:nil];
+        } else if ([owner->_preferences[@"qiguang_automatic"] boolValue]) {
+            owner->_preferences[@"qiguang_automatic"] = @NO;
+            [owner configureWorkshop];
+            [owner save];
+        }
+    };
     [self installMenus];
     [_panel orderFrontRegardless];
+    [_outfits bindCharacter:config[@"character_id"]];
     NSNotificationCenter *ws = NSWorkspace.sharedWorkspace.notificationCenter;
     [ws addObserver:self selector:@selector(sleep:) name:NSWorkspaceWillSleepNotification object:nil];
     [ws addObserver:self selector:@selector(wake:) name:NSWorkspaceDidWakeNotification object:nil];
@@ -283,7 +302,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
     if ([NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"])
         rows = [rows arrayByAddingObject:@[@"打开外部聊天应用", @"external_chat"]];
-    if (_follower && _manualWorkshop)
+    if (_follower && (_outfits.ownsPresentation ? [_outfits automaticScope] != nil : _manualWorkshop))
         rows = [rows arrayByAddingObject:@[@"恢复自动表现", @"workshop_resume"]];
     for (NSArray *row in rows) {
         NSMenuItem *i = [menu addItemWithTitle:row[0] action:@selector(menuAction:) keyEquivalent:@""];
@@ -300,7 +319,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 [_avatar isEqual:@"ready"] && ![_preferences[@"still"] boolValue] && _surface.web != nil;
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
-    [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
+    [_outfits addMenu:menu];
+    if (!_outfits.displaying) [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
     NSArray *outfits = config[@"model_order"];
     if (_surface.web && outfits.count) {
         NSMenuItem *i = [[NSMenuItem alloc] initWithTitle:@"衣装" action:nil keyEquivalent:@""];
@@ -404,6 +424,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"avatar" : _avatar ?: @"loading",
         @"web_hidden" : @(_timedOut || _surface.web.hidden),
         @"screen_width" : @(_panel.screen.frame.size.width),
+        @"static_outfit" : [_outfits metrics] ?: @{},
         @"window_number" : @(_panel.windowNumber),
         @"hotkey_registered" : @(_hotkey != NULL),
         @"width" : @(f.size.width),
@@ -430,6 +451,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
 - (NSNumber *)fixtureSystemReducedMotion {
     if (![config[@"probe"] boolValue]) return nil;
+    if (_testReduced) return _testReduced;
     // Explicit per-process synthetic input; never changes the workspace preference.
     NSString *value = NSProcessInfo.processInfo.environment[@"AETHERIA_TEST_SYSTEM_REDUCE_MOTION"];
     if ([value isEqual:@"0"]) return @NO;
@@ -449,14 +471,21 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            ![self systemReducedMotion];
 }
 - (void)configureWorkshop {
-    [_follower configureVisible:[self canShow] automatic:(_binding.count && !_bindingArchived && !_manualWorkshop && ![self flag:@"still"])
-                         motion:[self motionAllowed] expressions:[self flag:@"expressions"]];
+    BOOL outfit = _outfits.ownsPresentation;
+    BOOL automatic = outfit ? [_preferences[@"qiguang_automatic"] boolValue] : !_manualWorkshop;
+    _outfits.watchBaseBinding = outfit && automatic;
+    NSDictionary *scope = _outfits.watchBaseBinding ? [_outfits automaticScope] : nil;
+    [_follower setStaticTarget:outfit ? _outfits : nil scope:scope];
+    [_follower configureVisible:[self canShow]
+                      automatic:(automatic && (!outfit || scope) && _binding.count && !_bindingArchived && ![self flag:@"still"])
+                         motion:(!outfit && [self motionAllowed]) expressions:[self flag:@"expressions"]];
 }
 - (void)pollWorkshop {
     [self configureWorkshop];
     [_follower poll];
 }
 - (void)applyPreferences {
+    [_outfits setAllowsMotion:[self motionAllowed]];
     [self configureWorkshop];
     if (![self motionAllowed])
         [_workshop cancelMotion];
@@ -480,6 +509,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if ([_binding isEqual:binding]) return;
     [_follower restoreBinding:binding];
     _binding = binding;
+    [_outfits bindCharacter:binding[@"character_id"]];
     _bindingArchived = NO;
     _manualWorkshop = NO;
     [_preferences removeObjectForKey:@"workshop_manual"];
@@ -490,7 +520,17 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self action:item.representedObject];
 }
 - (void)action:(NSString *)name {
+    if ([name hasPrefix:@"outfit/"]) { [_outfits action:name]; [self configureWorkshop]; return; }
     if ([name isEqual:@"workshop_resume"]) {
+        if (_outfits.ownsPresentation) {
+            if (![_outfits automaticScope]) return;
+            [_outfits prepareAutomatic];
+            [_follower setStaticTarget:nil scope:nil];
+            _preferences[@"qiguang_automatic"] = @YES;
+            [self save];
+            [self pollWorkshop];
+            return;
+        }
         [_preferences removeObjectForKey:@"workshop_manual"];
         [self save];
         _manualWorkshop = NO;
@@ -679,6 +719,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            (_panel.occlusionState & NSWindowOcclusionStateVisible);
 }
 - (void)updateVisibility {
+    [_outfits visibilityChanged:[self canShow]];
     [self configureWorkshop];
     if (![self canShow])
         [_workshop cancelMotion];
@@ -816,6 +857,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_chat stop];
     [_followTimer invalidate];
     [_follower finish];
+    [_outfits finish];
+    if (_outfits && [config[@"probe"] boolValue]) evidence(@{@"kind":@"outfit_cleanup", @"state":[_outfits metrics]});
     [_timer invalidate];
     [_deadline invalidate];
 #ifdef PET_INSTRUMENTATION
@@ -896,21 +939,47 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (_polling)
         return;
     _polling = YES;
+    NSDictionary *watch = [_outfits expressionWatch];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSDictionary *r = post(@"pet_control", @{});
+        NSDictionary *r = post(@"pet_control", watch ? @{@"expression_scope":watch} : @{});
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_polling = NO;
+            [self->_outfits checkedWatch:watch reply:r[@"expression_scope"]];
             self->_health = r[@"health"] ?: @{};
             NSNumber *pid = self->_health[@"core_pid"];
+            if (![pid isKindOfClass:NSNumber.class]) [self->_outfits stopMotion];
             if ([pid isKindOfClass:NSNumber.class]) {
-                if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) [self->_chat coreRestarted];
+                if (![self->_lastCorePID isEqual:pid] || self->_outfits.awaitingCore) {
+                    if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) [self->_chat coreRestarted];
+                    if (self->_lastCorePID || self->_outfits.awaitingCore) [self->_outfits restore];
+                }
                 self->_lastCorePID = pid;
             }
             [self updateStatus];
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *command = r[@"action"];
-                if ([command[@"chat"] isEqual:@"open"]) {
+                if (command[@"test_reduced"]) {
+                    self->_testReduced = command[@"test_reduced"];
+                    [self systemPreferences:nil];
+                    [self reportWindow:@"fixture_preferences"];
+                } else if (command[@"next_expression_draw"]) {
+                    self->_outfits.testExpressionDraw = command[@"next_expression_draw"];
+                    [self reportWindow:@"draw_fixture"];
+                } else if ([command[@"expression_sequence"] isKindOfClass:NSArray.class]) {
+                    for (NSString *code in command[@"expression_sequence"])
+                        [self->_outfits action:[@"outfit/expression/" stringByAppendingString:code]];
+                    [self reportWindow:@"expression_sequence"];
+                } else if ([command[@"static_menu"] isKindOfClass:NSString.class]) {
+                    self->_outfits.testExpressionDraw = command[@"expression_draw"];
+                    self->_outfits.testRepairSample = command[@"repair_sample"];
+                    self->_outfits.testStopRoute = command[@"stop_route"];
+                    self->_outfits.testStopIndex = command[@"stop_index"];
+                    [self menuNeedsUpdate:self->_menu];
+                    NSMenu *sub = [self->_menu itemWithTitle:@"栖光外观"].submenu;
+                    NSInteger index = [sub indexOfItemWithRepresentedObject:command[@"static_menu"]];
+                    if (sub && index >= 0) [sub performActionForItemAtIndex:index];
+                } else if ([command[@"chat"] isEqual:@"open"]) {
                     [self menuNeedsUpdate:self->_menu];
                     [self->_menu performActionForItemAtIndex:[self->_menu indexOfItemWithTitle:@"快捷聊天…"]];
                 } else [self->_chat probe:command];
@@ -989,7 +1058,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [self reportWindow:@"inspect"];
 #ifdef PET_INSTRUMENTATION
     else if ([action isEqual:@"inspect_workshop_trace"]) {
-        NSMutableDictionary *snapshot = [[_workshop drainTrace] mutableCopy];
+        NSMutableDictionary *snapshot = [[_workshop drainTrace] mutableCopy] ?: [NSMutableDictionary new];
         snapshot[@"poll"] = [_follower pollMetrics];
         NSUInteger panels = 0;
         for (NSWindow *window in NSApp.windows)

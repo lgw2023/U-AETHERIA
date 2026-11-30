@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from aetheria_m0.core import Core
 from aetheria_m0.history import build
+from aetheria_m0.outfits import LEASE, PROFILE, package
 from aetheria_m0.store import Rejected, Store
 from m0.tests.test_identity_conversation import complete, new_conversation
 
@@ -77,6 +78,33 @@ class WorkshopTests(unittest.IsolatedAsyncioTestCase):
     def receipt(self, item, stages):
         keys = ("command_id", "core_epoch", "turn_id", "operation")
         return self.binding | {k: item[k] for k in keys} | dict(method="workshop_receipt", stages=stages)
+
+    async def test_static_draw_checks_current_operation_pose_and_outfit_lease(self):
+        command = self.core.command
+        profile = dict(character_id=self.scope.character_id, profile_id=PROFILE)
+        opened = await command(dict(method="outfit_open", **profile))
+        lease = {k: opened[k] for k in LEASE}
+        result = await command(dict(method="outfit_begin", **lease, **package("base")))
+        active = await command(dict(method="outfit_frame", **result["ticket"]))
+        self.binding["outfit_scope"] = dict(character_id=self.scope.character_id,
+                                             renderer_lease=lease["lease"], **active)
+        self.store.submit("op", "synthetic", scope=self.scope)
+        item = await command(self.binding)
+        receipt = self.receipt(item, self.done)
+        validate = receipt | {"method": "workshop_validate"}
+        self.assertEqual(await command(validate), {"valid": True})
+        self.store.record_context("session", build(self.store, self.scope)[1], self.scope)
+        self.store.claim("session")
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await command(validate)
+        thinking = await command(self.binding)
+        self.store.submit("newer", "synthetic", scope=self.scope)
+        with self.assertRaisesRegex(Rejected, "stale_presentation"):
+            await command(self.receipt(thinking, self.done) | {"method": "workshop_validate"})
+        await command(dict(method="outfit_open", **profile))
+        for stale in (validate, receipt, self.binding):
+            with self.assertRaisesRegex(Rejected, "stale_binding"):
+                await command(stale)
 
     async def test_bound_submission_order_and_scope_isolation(self):
         self.assertEqual(await self.core.command(self.binding), {"semantic_state": "idle"})

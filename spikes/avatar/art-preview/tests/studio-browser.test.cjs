@@ -978,3 +978,44 @@ scenario("work controls and both outfit cards remain keyboard reachable on a nar
   for (const id of ["work-pose-select", "outfit-c03", "outfit-work-closing", "play-cycle", "stop-playback", "demo-apply", "import-directory-trigger", "export-review"])
     assert.ok(reachable.has(id), `${id} must be keyboard reachable`);
 }, { viewport: { width: 390, height: 844 } });
+
+scenario("joined sample retains its own inventory, confirmed W01 source and two-index export", async page => {
+  const dir = path.join(temporary, "joined");
+  await runFile("python3", ["-B", "spikes/avatar/pet/qiguang_joined_work_sample.py", "prepare", "--synthetic", "--output", dir], { cwd: repository });
+  const file = path.join(dir, "sample.json"), json = await fs.readFile(file, "utf8");
+  const load = async () => {
+    const generation = (await snapshot(page)).loadGeneration;
+    await page.locator("#studio-directory").setInputFiles(dir);
+    await page.waitForFunction(g => {
+      const s = AppearanceStudioReview.snapshot();
+      return !s.loading && s.loadGeneration > g;
+    }, generation);
+    const s = await snapshot(page);
+    assert.equal(s.importError, null);
+    assert.equal(s.preview.route, "work/W01");
+    return s;
+  };
+  await importBundle(page);
+  await importWork(page);
+  const first = await load();
+  assert.deepEqual(first.preview.metadata.source_indexes, JSON.parse(json).provenance.source_indexes);
+  assert.equal(await page.locator("#work-pose-select option").count(), 14);
+  await page.locator("#work-pose-select").selectOption("WP14");
+  const confirmed = await confirmPreview(page);
+  assert.equal(confirmed.route, "work/W01");
+  await fs.writeFile(file, json + "\n");
+  const replacement = await load();
+  assert.notEqual(replacement.preview.id, confirmed.id);
+  assert.deepEqual(replacement.confirmed, confirmed);
+  assert.equal(replacement.resources.activeObjectUrls, 74);
+  await page.locator("#demo-apply").click();
+  await page.locator("#receipt-first-frame").click();
+  await page.locator("#outfit-work-closing").click();
+  await page.locator("#receipt-stale").click();
+  assert.deepEqual((await snapshot(page)).confirmed, confirmed);
+  await page.locator("#outfit-work-close-putdown").click();
+  await confirmPreview(page);
+  assert.equal((await snapshot(page)).resources.activeObjectUrls, 60);
+  await page.locator("#clear-assets").click();
+  assertReleased(await snapshot(page));
+});

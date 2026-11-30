@@ -14,6 +14,7 @@ from .core import diagnostic
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, FIELDS as SOCIAL_FIELDS
+from .outfits import INPUTS as OUTFIT_INPUTS
 from .presentation import WORKSHOP_METHODS
 from .wire import DOMAIN_COMMANDS, FRAME, IO_TIMEOUT, Peer, ProtocolError, receive, send
 
@@ -137,7 +138,7 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
+            if not isinstance(method, str) or method not in OUTFIT_INPUTS.keys() | SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
@@ -148,6 +149,11 @@ class Host:
                       "character_id", "conversation_id", "profile", "expected_version", "display_name", "request_key",
                       "filter_state", "start_at", "cursor", "limit", "interrupt", "version", *MEMORY_FIELDS, *PERSONA_FIELDS, *SOCIAL_FIELDS)
                       if key in request}
+            if method in OUTFIT_INPUTS:
+                fields = {k: v for k, v in request.items() if k != "method"}
+                if fields.keys() != OUTFIT_INPUTS[method]:
+                    await send(writer, {"error": "invalid_request"})
+                    return
             if method in SERVICE_METHODS:
                 fields = {k:v for k,v in request.items() if k != "method"}
                 if fields.keys() != SERVICE_INPUTS[method]:

@@ -1,0 +1,1001 @@
+{
+  "schema_version": 1,
+  "stage": "qiguang-work-book-putdown-timing-c03-r01",
+  "date": "2026-11-29",
+  "status": "mac_originals_reviewed_1860ms_retained",
+  "issue": {
+    "number": 144,
+    "url": "https://github.com/lgw2023/U-AETHERIA/issues/144"
+  },
+  "pr": {
+    "number": 145,
+    "url": "https://github.com/lgw2023/U-AETHERIA/pull/145"
+  },
+  "baseline": {
+    "accepted_stage": "qiguang-work-book-exit-c03-r01",
+    "report_md": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md",
+    "report_json": "docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.json",
+    "accepted_static_work_pose_count": 15,
+    "tested_dco_head": "67219e02aa83abd09b3f1709966c18ee9e3fba15",
+    "merge_commit": "0ab7823ffe4df9dcd080f09188be053b7170519d",
+    "tested_and_merge_tree": "78356b4e1fc40a80da5af985fd8fcc0a40a53222",
+    "prior_evidence_counted_as_current": false
+  },
+  "source_intake": {
+    "reference": "docs/art-direction/qiguang-work-book-putdown-sources.json",
+    "reference_is_production_manifest": false,
+    "required_order": [
+      "WP03",
+      "WP06",
+      "WP07",
+      "WP08",
+      "WP09",
+      "WP10",
+      "WP11",
+      "WP12",
+      "WP13",
+      "WP14",
+      "W01"
+    ],
+    "required_count": 11,
+    "reuse_mode": "byte_identical_accepted_originals",
+    "source_rect": {
+      "width": 1086,
+      "height": 1448,
+      "mode": "RGBA",
+      "png_bit_depth": 8,
+      "bottom_y": 1448
+    },
+    "new_raw_generated": 0,
+    "new_large_zip_created": 0,
+    "preparation_workspace": {
+      "historical_identity_cross_checked_count": 11,
+      "present_bytes_hash_and_full_decode_verified_count": 10,
+      "missing_original_bytes": [
+        "WP03"
+      ],
+      "missing_source_identity_known": true,
+      "is_mac_acceptance": false,
+      "source_reference_sha256": "c70a351cf846cc730d0cf4b526f84e244ded4d913d5be68cf33cb2a6d5fbb615"
+    },
+    "local_mac": {
+      "status": "passed",
+      "received_count": 11,
+      "hash_pass_count": 11,
+      "full_decode_pass_count": 11,
+      "viewed_count": 11,
+      "auxiliary": "WP01; independently verified, excluded from the eleven",
+      "receipt": {
+        "file": "intake.json",
+        "sha256": "6b3e85f85f2d28d4015c96eab95738c5364720018f162c8eade75e67611a6cce"
+      }
+    }
+  },
+  "candidate_timing": {
+    "status": "accepted_after_normal_clock_original_review",
+    "review_set_id": "work-putdown",
+    "script_id": "work-putdown",
+    "total_ms": 1860,
+    "phases": [
+      {
+        "index": 0,
+        "pose": "WP03",
+        "duration_ms": 240,
+        "start_ms": 0,
+        "end_ms": 240
+      },
+      {
+        "index": 1,
+        "pose": "WP06",
+        "duration_ms": 180,
+        "start_ms": 240,
+        "end_ms": 420
+      },
+      {
+        "index": 2,
+        "pose": "WP07",
+        "duration_ms": 180,
+        "start_ms": 420,
+        "end_ms": 600
+      },
+      {
+        "index": 3,
+        "pose": "WP08",
+        "duration_ms": 180,
+        "start_ms": 600,
+        "end_ms": 780
+      },
+      {
+        "index": 4,
+        "pose": "WP09",
+        "duration_ms": 120,
+        "start_ms": 780,
+        "end_ms": 900
+      },
+      {
+        "index": 5,
+        "pose": "WP10",
+        "duration_ms": 120,
+        "start_ms": 900,
+        "end_ms": 1020
+      },
+      {
+        "index": 6,
+        "pose": "WP11",
+        "duration_ms": 120,
+        "start_ms": 1020,
+        "end_ms": 1140
+      },
+      {
+        "index": 7,
+        "pose": "WP12",
+        "duration_ms": 120,
+        "start_ms": 1140,
+        "end_ms": 1260
+      },
+      {
+        "index": 8,
+        "pose": "WP13",
+        "duration_ms": 120,
+        "start_ms": 1260,
+        "end_ms": 1380
+      },
+      {
+        "index": 9,
+        "pose": "WP14",
+        "duration_ms": 120,
+        "start_ms": 1380,
+        "end_ms": 1500
+      },
+      {
+        "index": 10,
+        "pose": "W01",
+        "duration_ms": 360,
+        "start_ms": 1500,
+        "end_ms": 1860
+      }
+    ],
+    "play_start_pose": "WP03",
+    "ordinary_group_reset_pose": "W01",
+    "stop_pose": "W01",
+    "active_script_reduced_motion_pose": "W01",
+    "completed_pose": "W01",
+    "terminal_dwell_entry_ms": 1500,
+    "terminal_dwell_ms": 360,
+    "completion_index": 11,
+    "auto_loop": false,
+    "cross_group_seamless_combination_tested": false,
+    "explicit_replay_starts_at": "WP03",
+    "timing_tolerance_ms": null,
+    "timing_measurement_rule": "Record planned and observed phase times independently; show all 11 original poses, consume terminal dwell and do not complete early. No unestablished +/-50 ms acceptance rule."
+  },
+  "control_semantics": {
+    "pause": "preserve pose and cursor; cancel active scheduler",
+    "resume": "continue remaining duration only on explicit action",
+    "static_select": "cancel and retain selected static pose",
+    "reduced_motion_active_script": "cancel and return W01; no automatic replay when disabled",
+    "reduced_motion_independent_static": "keep selected static pose",
+    "hidden": "cancel and keep current image; visibility restoration does not resume",
+    "nonempty_import_start": "synchronize playback clock then cancel and freeze current pose",
+    "successful_import": "atomic source replacement; redraw same frozen pose; no reset or automatic playback",
+    "failed_import": "keep all previous confirmed sources and frozen image",
+    "superseded_import": "latest intent invalidates earlier task, including when latest intent fails"
+  },
+  "implementation": {
+    "status": "implemented_linux_logic_passed_browser_execution_blocked",
+    "head": "48773af94ed68f96529494bee3587e66f32fc734",
+    "tree": "fb7e1ee458d0529c4557d826055b5a63755d478a",
+    "head_role": "First DCO implementation publication; subsequent PR identity report update is documentation-only. Final Mac tested head must be the final current PR head and is recorded separately.",
+    "preview_version": "pose-0.8",
+    "linux_synthetic_snapshot": {
+      "commit": "2fd5692ac02e9b81d02716e14c1e588a4ae7f800",
+      "tree": "a1c932d24df08f0b3ebac23cdad5edf5cc996a94",
+      "role": "Temporary Git identity for existing synthetic preparers; no remote branch or PR was changed by this workstream.",
+      "seven_candidate_files_match_snapshot": true,
+      "full_project_clean_commit_claim": false
+    },
+    "candidate_files": [
+      {
+        "path": "spikes/avatar/art-preview/pose-preview-core.js",
+        "bytes": 20568,
+        "sha256": "9d418a03c4d7102d447cb926f2569e23b81abd006e4101c729fc426521ee7e6b",
+        "git_blob_sha1": "d6c865ae401528823988bbdea7028bc18c16a226"
+      },
+      {
+        "path": "spikes/avatar/art-preview/pose-preview.js",
+        "bytes": 19268,
+        "sha256": "3af9e7fed1cafda2ca2f1d54445e99c3f3acb000310374d6d301c5672c1f242d",
+        "git_blob_sha1": "78428529a2907d15d31f070d939ba151b15a64f2"
+      },
+      {
+        "path": "spikes/avatar/art-preview/pose-preview.html",
+        "bytes": 6897,
+        "sha256": "701541f6f7de0b37859615e5eaa468af26a08573a5c1e6fc4d826970a775444e",
+        "git_blob_sha1": "e013c52b6788b817be8924c4c1b5237147889a71"
+      },
+      {
+        "path": "spikes/avatar/art-preview/tests/pose-preview-core.test.cjs",
+        "bytes": 33237,
+        "sha256": "6b75bff4d74ab0b678262acd81821f3926ee0033dba0d0b2ee6baadd6d5c6c21",
+        "git_blob_sha1": "c8e1a169192363d6206cfc42cd8a943403b2a599"
+      },
+      {
+        "path": "spikes/avatar/art-preview/tests/pose-preview-browser.test.cjs",
+        "bytes": 90486,
+        "sha256": "31af70bc7c017952d6d3f24ac72f7e292c695ad2d54cd0df9cbdd6c253f6f1f5",
+        "git_blob_sha1": "3282d75b570b9e5530f29db14b55a2ec0b5aa08f"
+      },
+      {
+        "path": "spikes/avatar/art-preview/README.md",
+        "bytes": 49213,
+        "sha256": "de5fc65fab83496f649abb94caa50e690d5bcefa3bfaf0db7a988e926eb1dcbe",
+        "git_blob_sha1": "bcc7d84d2e9c42f3ea69d8f3ad8ee749806e19aa"
+      },
+      {
+        "path": "spikes/avatar/art-preview/studio-reference.js",
+        "bytes": 28815,
+        "sha256": "d9508d262553a0971b02f1ee53b431c49ac079fb815ce76d7f4883a0ff5b6723",
+        "git_blob_sha1": "57a37898745aaa4114abd75d55808382ad2a932d"
+      }
+    ],
+    "runtime_receipt_sha256": "d4a513dfaba1914267ef960f44145ad852951c7ffad1da3bfe96b0200955f94f",
+    "linux_targeted_results": {
+      "environment": {
+        "node": "v24.22.3",
+        "python": "3.12.14",
+        "playwright": "1.62.1",
+        "platform": "Linux-6.18.57-x86_64-with-glibc2.41",
+        "architecture": "x86_64",
+        "actual_browser_version": null,
+        "requested_browser": {
+          "name": "chromium-headless-shell",
+          "revision": "1234",
+          "version": "151.0.7922.34"
+        }
+      },
+      "node": {
+        "status": "passed",
+        "exit_code": 0,
+        "total": 56,
+        "passed": 56,
+        "failed": 0,
+        "duration_ms": 1751.579459,
+        "suite_counts": {
+          "single_core": 6,
+          "pose_core": 23,
+          "studio_core": 27
+        },
+        "added_tests": 6,
+        "log": {
+          "bytes": 5835,
+          "sha256": "ff8665022f5bf388b48a91606e2cc72047b83419fc6d0560cc1eb84d29385e5e"
+        }
+      },
+      "python_index_tests": {
+        "status": "passed",
+        "exit_code": 0,
+        "total": 8,
+        "log": {
+          "bytes": 106,
+          "sha256": "d0f1f933d3f8d8de4cd937cb7bc20403ba503562944ddcbba209c74b2a7b86e6"
+        }
+      },
+      "existing_public_source_index": {
+        "status": "passed",
+        "source_records": 9,
+        "field_bindings": 162,
+        "semantic_assets": 51,
+        "unique_sha256": 50,
+        "errors": [],
+        "exit_code": 0,
+        "original_asset_checks": "not_run",
+        "receipt": {
+          "bytes": 814,
+          "sha256": "6060eece6020f157e9d71adc0e5d783f161bcdab4edb3f82680184cdcf7f8460"
+        }
+      },
+      "chromium": {
+        "status": "blocked-before-scenarios",
+        "exit_code": 1,
+        "registered": 64,
+        "executed": 0,
+        "passed": 0,
+        "reported_hook_failures": 64,
+        "suite_counts": {
+          "single_page": 10,
+          "pose_page": 30,
+          "studio_page": 24
+        },
+        "added_scenarios": 8,
+        "normal_clock_synthetic": "not_run",
+        "page_error_and_external_request_acceptance": "not_run",
+        "execution_records": [
+          {
+            "bytes": 4745,
+            "sha256": "b3dc7a74ef3655893eb5bb4d9019c9b6201abaa872dc6304e72084b5e0b467fc"
+          },
+          {
+            "bytes": 4797,
+            "sha256": "cdc5aba04efff9ce4a979a5b8a952929e2931b1b42db08022f54889a59b02293"
+          },
+          {
+            "bytes": 1239,
+            "sha256": "cf87350ea8a016f5c3c53d80c309e98d5432ac7e056ece3243e4dc321bface73"
+          }
+        ]
+      },
+      "retained_attempts": [
+        {
+          "id": "round01",
+          "node_exit": 1,
+          "node_pass": 29,
+          "node_hook_failures": 27,
+          "chromium_exit": 1,
+          "browser_scenarios_executed": 0,
+          "reason": "Default /tmp did not exist; mkdtemp failed before studio fixtures and before browser launch.",
+          "logs": [
+            {
+              "bytes": 35750,
+              "sha256": "2870066417b1925999adaae9589100d388c60b7dac4745a404f47569557df6d6"
+            },
+            {
+              "bytes": 40519,
+              "sha256": "bcfbdd2f68adb95de2fdbdd771171c4095ef4d5885092dfabf194e13ca222175"
+            }
+          ]
+        },
+        {
+          "id": "round02",
+          "node_exit": 1,
+          "node_pass": 29,
+          "node_hook_failures": 27,
+          "chromium_exit": 1,
+          "browser_scenarios_executed": 0,
+          "reason": "Writable TMPDIR resolved the first blocker; studio preparation required real Git metadata, and Playwright's configured browser binary was absent.",
+          "logs": [
+            {
+              "bytes": 53734,
+              "sha256": "859f8b24ada1e576c3615026205088167220222fb5e729766fbaf8920fe8e31b"
+            },
+            {
+              "bytes": 95971,
+              "sha256": "7c460e31241064709e47bb9f0605fce79673c06488172f6528e53a075941ad6e"
+            }
+          ]
+        },
+        {
+          "id": "round03",
+          "node_exit": 0,
+          "node_pass": 56,
+          "node_hook_failures": 0,
+          "chromium_exit": 1,
+          "browser_scenarios_executed": 0,
+          "reason": "Explicit local Git snapshot enabled all Node tests. System /usr/bin/chromium was only a launcher; /usr/lib/chromium/chromium was absent.",
+          "logs": [
+            {
+              "bytes": 5835,
+              "sha256": "ff8665022f5bf388b48a91606e2cc72047b83419fc6d0560cc1eb84d29385e5e"
+            },
+            {
+              "bytes": 450862,
+              "sha256": "488562f42e9d547efdb0f8ba4ad5794ec79a57ca67708c29c3b15c965cc9210e"
+            }
+          ]
+        }
+      ],
+      "locked_browser_install": {
+        "status": "blocked",
+        "exit_code": 1,
+        "http_status": 403,
+        "message": "Site Unavailable / Unable to access this site",
+        "package_change": false,
+        "alternate_channels_attempted": false,
+        "log": {
+          "bytes": 4933,
+          "sha256": "2c0e84e5819a41b9dd81cb617d438a9b15d7162efc339713e1f17c6afb90df4c"
+        }
+      },
+      "whole_project_local_checks_run": false
+    },
+    "source_binding_rebuild_results": {
+      "public_reference_export": {
+        "status": "passed",
+        "export_exit_code": 0,
+        "check_exit_code": 0,
+        "leaf_changes": [
+          {
+            "path": "/provenance/timing_source/sha256",
+            "before": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1",
+            "after": "9d418a03c4d7102d447cb926f2569e23b81abd006e4101c729fc426521ee7e6b"
+          },
+          {
+            "path": "/workClosing/provenance/timing_source/sha256",
+            "before": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1",
+            "after": "9d418a03c4d7102d447cb926f2569e23b81abd006e4101c729fc426521ee7e6b"
+          }
+        ],
+        "original_files_read": 0,
+        "base": {
+          "routes": 43,
+          "pngs": 42,
+          "segments": 32,
+          "configured_ms": 8360
+        },
+        "work_closing": {
+          "routes": 4,
+          "pngs": 4,
+          "segments": 4,
+          "configured_ms": 1200
+        },
+        "log": {
+          "bytes": 221,
+          "sha256": "e0ba3b48a6d93123bec4efcbbd0e128f23415ab44af217ba1e1c89284193601c"
+        }
+      },
+      "existing_synthetic_preparer_tests": "passed_in_27_studio_node_cases",
+      "accepted_original_sample_rebuild_on_final_mac_head": "Final-source rebuild receipts are attached by identity to PR #145.",
+      "strict_provenance_relaxed": false,
+      "image_bytes_changed": false
+    },
+    "independent_review": {
+      "core_audit_cases": 66,
+      "old_review_sets_equal": 7,
+      "old_scripts_equal": 19,
+      "reference_leaf_changes": 2,
+      "blockers_found": 0,
+      "receipt_sha256": "28bc889073daa0d7532120ee01ba20eceba651b11877064881d3e28bcc13d86d",
+      "status": "no_blocking_code_findings_browser_execution_pending"
+    }
+  },
+  "local_acceptance": {
+    "status": "passed",
+    "conditions": [
+      {
+        "id": "small-light",
+        "css_width": 186,
+        "css_height": 248,
+        "background": "light"
+      },
+      {
+        "id": "small-dark",
+        "css_width": 186,
+        "css_height": 248,
+        "background": "dark"
+      },
+      {
+        "id": "large-light",
+        "css_width": 372,
+        "css_height": 496,
+        "background": "light"
+      },
+      {
+        "id": "large-dark",
+        "css_width": 372,
+        "css_height": 496,
+        "background": "dark"
+      }
+    ],
+    "planned": {
+      "static_png_ui_pairs": 44,
+      "normal_clock_valid_runs": 8,
+      "normal_clock_runs_per_condition": 2,
+      "completion_ui_json_only": 8,
+      "seam_observations": 40,
+      "seams_per_condition": 10,
+      "control_cases": 39,
+      "dependency_cases": 3,
+      "import_and_race_cases": 5,
+      "lifecycle_cases": 3,
+      "total_cases": 50,
+      "stop_pixel_comparisons": 13,
+      "stop_new_png_ui_pairs_separate_from_static": 13,
+      "minimum_new_png_ui_pairs": 57,
+      "additional_evidence_counts": "record actual separately",
+      "prior_or_reused_evidence_counted_as_new_pairs": false
+    },
+    "control_families": [
+      {
+        "id": "C01",
+        "name": "各相位 Stop",
+        "count": 11,
+        "conditions": "在 index 0–10 的播放态各 1 次；index 10 必须仍在 W01 末段驻留内。",
+        "expected": "立即取消活动调度并回 W01；每次另存 PNG/UI JSON，对同条件 W01 基线全图零差。"
+      },
+      {
+        "id": "C02",
+        "name": "各相位改选",
+        "count": 11,
+        "conditions": "在 index 0–10 各实选不同已导入静态：通常选 WP03；当前为 WP03 时选 WP06。",
+        "expected": "取消旧播放并保持所选静态，观察越过原运行结束时点仍不被迟到任务改写。"
+      },
+      {
+        "id": "C03",
+        "name": "暂停与恢复",
+        "count": 3,
+        "conditions": "分别在 WP07、WP10、WP14 播放中暂停，再显式恢复。",
+        "expected": "暂停不换图、无活动调度；恢复沿当前游标走完剩余驻留，不从头播放。"
+      },
+      {
+        "id": "C04",
+        "name": "暂停后 Stop",
+        "count": 1,
+        "conditions": "WP10 播放中暂停，再按 Stop。",
+        "expected": "回 W01 并取消调度；另存 1 对 PNG/UI JSON，基线全图零差。"
+      },
+      {
+        "id": "C05",
+        "name": "独立静态 Stop",
+        "count": 1,
+        "conditions": "静态选择 WP12 后按 Stop。",
+        "expected": "回 W01；另存 1 对 PNG/UI JSON，基线全图零差。"
+      },
+      {
+        "id": "C06",
+        "name": "跨组选组取消",
+        "count": 2,
+        "conditions": "分别从播放中的 WP08、暂停的 WP12 切到既有 work-closing，再切回 work-putdown。",
+        "expected": "旧组普通选组回 WP01，新组普通选组回 W01；两次切组均不续播；旧任务无效。"
+      },
+      {
+        "id": "C07",
+        "name": "活动脚本减少动态",
+        "count": 6,
+        "conditions": "页面手动开关和浏览器系统偏好仿真各测待播、播放、暂停 3 状态。",
+        "expected": "待播态禁播；播放或暂停的活动脚本回 W01、取消调度；关闭请求不自动续播，仍有另一请求时继续禁播。"
+      },
+      {
+        "id": "C08",
+        "name": "独立静态减少动态",
+        "count": 2,
+        "conditions": "独立静态选择 WP12，分别开启页面手动减少动态、系统偏好仿真。",
+        "expected": "保持所选 WP12，不把独立静态重置为 W01；Play 禁用。"
+      },
+      {
+        "id": "C09",
+        "name": "隐藏与恢复可见",
+        "count": 2,
+        "conditions": "分别在播放中的 WP10、暂停的 WP13 隐藏，再恢复可见。",
+        "expected": "取消播放并保持被中断时的画面；恢复可见不自动续播；如使用仿真必须明确标记。"
+      }
+    ],
+    "dependency_cases": [
+      {
+        "id": "D01",
+        "missing": "WP03",
+        "expected": "Play 禁用，报告缺少开场图；不以 WP06 替代。"
+      },
+      {
+        "id": "D02",
+        "missing": "WP12",
+        "expected": "Play 禁用，报告缺少中间图；不跳过首越界相位。"
+      },
+      {
+        "id": "D03",
+        "missing": "W01",
+        "expected": "Play 与依赖 W01 的 Stop 禁用；不回基础装 P00 或 WP03。"
+      }
+    ],
+    "import_and_race_cases": [
+      {
+        "id": "I01",
+        "name": "单张坏 PNG",
+        "operation": "从已确认的 WP08 静态经真实文件选择导入解码失败的 PNG。",
+        "expected": "旧来源和整幅舞台像素保留；导入报错不清空已加载图。"
+      },
+      {
+        "id": "I02",
+        "name": "混合批次失败",
+        "operation": "一批选入合法原件与坏 PNG；记录导入开始同步时钟后被冻结的 pose。",
+        "expected": "整批不提交，保留所有旧来源版本及冻结画面；合法子集不得部分生效。"
+      },
+      {
+        "id": "I03",
+        "name": "活动中成功换代",
+        "operation": "播放中经真实文件选择重新导入已确认原件，记录取消时的 pose 和新来源代次。",
+        "expected": "同步后取消旧播放；新批次原子提交并重绘同一 pose，不回 W01、不续播。"
+      },
+      {
+        "id": "I04",
+        "name": "迟到合法 A / 后发合法 B",
+        "operation": "可控延迟合法批次 A，再发合法 B；记录注入延迟和两次真实输入事件。",
+        "expected": "B 成功后成为当前来源，迟到 A 不覆盖 B。"
+      },
+      {
+        "id": "I05",
+        "name": "迟到合法 A / 后发失败 B",
+        "operation": "在已确认来源 C 上延迟合法 A，再发解码失败 B。",
+        "expected": "保留 C；B 失败后仍使较早 A 失效，不复活 A。"
+      }
+    ],
+    "lifecycle_cases": [
+      {
+        "id": "L01",
+        "name": "清空",
+        "operation": "已加载并处于活动状态时实际点击页面清空。",
+        "expected": "空台、来源缓存清空、所有 Blob URL 释放，应用调度归零。"
+      },
+      {
+        "id": "L02",
+        "name": "真实重载",
+        "operation": "重新导入并启动播放，再执行真实页面重载。",
+        "expected": "离页清理完整；重载后的新页面为空台，无旧来源和旧调度。"
+      },
+      {
+        "id": "L03",
+        "name": "重导入后真实关页",
+        "operation": "重载后的空页重新导入原件，再真实关闭该页。",
+        "expected": "页外监听记录全部清理；关闭后 Blob URL、定时器、rAF 与动画均为零。"
+      }
+    ],
+    "seams": [
+      {
+        "id": "J01",
+        "transition": "WP03 → WP06",
+        "focus": "书与双手整体下移，头脸、躯干、双靴不出现显著整身跳位。"
+      },
+      {
+        "id": "J02",
+        "transition": "WP06 → WP07",
+        "focus": "右掌撤离书底，左手独立握脊承重，书的高度与体积连贯。"
+      },
+      {
+        "id": "J03",
+        "transition": "WP07 → WP08",
+        "focus": "左拇指和指腹的最后接触清楚解除，右手维持撤托。"
+      },
+      {
+        "id": "J04",
+        "transition": "WP08 → WP09",
+        "focus": "书沿正前路径下移，手不追随书重新抓握。"
+      },
+      {
+        "id": "J05",
+        "transition": "WP09 → WP10",
+        "focus": "书从腿前进入靴前，直立形态、金脊和体积不突变。"
+      },
+      {
+        "id": "J06",
+        "transition": "WP10 → WP11",
+        "focus": "左手继续收回，完整书体向靴底下方移动；不以混书的左主靴区补算靴底。"
+      },
+      {
+        "id": "J07",
+        "transition": "WP11 → WP12",
+        "focus": "书在靴前遮挡，首次通过源 y=1448 下沿裁切，边界位置固定。"
+      },
+      {
+        "id": "J08",
+        "transition": "WP12 → WP13",
+        "focus": "书继续离开，剩余可见上部随下沿裁切缩短，人物前后关系保持。"
+      },
+      {
+        "id": "J09",
+        "transition": "WP13 → WP14",
+        "focus": "剩余书区从 83 源像素高降至 20 源像素高时，宽度与金脊方向连续可读。"
+      },
+      {
+        "id": "J10",
+        "transition": "WP14 → W01",
+        "focus": "最后窄条从同一下沿消失并接回空手，收手与非书区域无明显突跳。"
+      }
+    ],
+    "actual": {
+      "static_png_ui_pairs": 44,
+      "normal_clock_attempted_runs": 8,
+      "normal_clock_valid_runs": 8,
+      "normal_clock_failed_or_incomplete_runs": 0,
+      "normal_clock_runs": [
+        {
+          "id": "large-dark-1",
+          "assigned_ms": [
+            0.9,
+            241.6,
+            424.2,
+            608.4,
+            792.0,
+            908.0,
+            1024.2,
+            1141.8,
+            1274.1,
+            1391.3,
+            1508.4
+          ],
+          "observed_completion_ms": 1874.6,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "large-dark-2",
+          "assigned_ms": [
+            0.5,
+            253.0,
+            436.9,
+            603.0,
+            786.4,
+            903.1,
+            1036.5,
+            1153.0,
+            1269.7,
+            1386.3,
+            1503.0
+          ],
+          "observed_completion_ms": 1869.3,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "large-light-1",
+          "assigned_ms": [
+            0.8,
+            245.4,
+            428.6,
+            612.0,
+            795.4,
+            911.3,
+            1028.8,
+            1144.9,
+            1262.1,
+            1395.7,
+            1512.6
+          ],
+          "observed_completion_ms": 1861.6,
+          "cursor_ms": 1860,
+          "compositor_frames": 102
+        },
+        {
+          "id": "large-light-2",
+          "assigned_ms": [
+            0.8,
+            242.4,
+            425.2,
+            609.2,
+            792.4,
+            909.0,
+            1025.6,
+            1141.7,
+            1275.9,
+            1392.4,
+            1509.1
+          ],
+          "observed_completion_ms": 1875.5,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-dark-1",
+          "assigned_ms": [
+            1.1,
+            241.2,
+            424.5,
+            607.8,
+            791.1,
+            907.2,
+            1024.5,
+            1141.2,
+            1274.4,
+            1391.3,
+            1507.8
+          ],
+          "observed_completion_ms": 1873.6,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-dark-2",
+          "assigned_ms": [
+            0.6,
+            254.5,
+            420.4,
+            603.5,
+            787.9,
+            904.6,
+            1021.3,
+            1154.7,
+            1271.2,
+            1387.9,
+            1504.6
+          ],
+          "observed_completion_ms": 1870.9,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-light-1",
+          "assigned_ms": [
+            0.4,
+            241.2,
+            424.4,
+            607.8,
+            790.1,
+            907.8,
+            1024.5,
+            1141.1,
+            1274.4,
+            1390.9,
+            1507.7
+          ],
+          "observed_completion_ms": 1874,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        },
+        {
+          "id": "small-light-2",
+          "assigned_ms": [
+            0.8,
+            242.0,
+            424.6,
+            608.7,
+            792.1,
+            908.1,
+            1025.4,
+            1142.1,
+            1275.3,
+            1392.0,
+            1508.9
+          ],
+          "observed_completion_ms": 1875.1,
+          "cursor_ms": 1860,
+          "compositor_frames": 114
+        }
+      ],
+      "completion_ui_json_only": 8,
+      "seam_observations": 40,
+      "control_passed": 39,
+      "dependency_passed": 3,
+      "import_and_race_passed": 5,
+      "lifecycle_passed": 3,
+      "stop_new_png_ui_pairs": 13,
+      "stop_zero_difference_count": 13,
+      "extra_png_only": 0,
+      "extra_ui_json_only": 38,
+      "extra_png_ui_pairs": 4,
+      "reused_reference_count": {
+        "stop_w01_baseline": 13,
+        "seam_run_references": 80,
+        "adjacent_frame_citations": 160
+      },
+      "page_errors": 0,
+      "external_requests": 0,
+      "cleanup_receipts": [
+        {
+          "case": "L01",
+          "document_totals": [
+            12,
+            12,
+            0
+          ],
+          "case_delta": [
+            12,
+            12
+          ],
+          "raf": 0,
+          "timeout": 0,
+          "interval": 0,
+          "animations": 0
+        },
+        {
+          "case": "L02",
+          "document_totals": [
+            24,
+            24,
+            0
+          ],
+          "case_delta": [
+            12,
+            12
+          ],
+          "raf": 0,
+          "timeout": 0,
+          "interval": 0,
+          "animations": 0
+        },
+        {
+          "case": "L03",
+          "document_totals": [
+            12,
+            12,
+            0
+          ],
+          "case_delta": [
+            12,
+            12
+          ],
+          "raf": 0,
+          "timeout": 0,
+          "interval": 0,
+          "animations": 0
+        }
+      ],
+      "simulation_records": [
+        "Chromium media emulation",
+        "visibility_simulated",
+        "same-option ready and selectOption group change",
+        "decode promise held after real decode"
+      ],
+      "retained_failed_batches": [
+        "matrix01 (10 pairs, 1 PNG only; download timeout before Play)",
+        "control01 (7 input synchronization/selection failures)",
+        "fault01 (clear leak; witness error)",
+        "fault02 (reload witness error)",
+        "initial Chromium endpoint comparison"
+      ],
+      "evidence_index": {
+        "file": "review/index.json",
+        "sha256": "3e1d83fd17a466395e38925db91e64e7e211c5633a46c1da46b905a8a6405e53"
+      },
+      "scope": "Development review; complete final DCO replay, gate and merge identities are recorded on PR #145.",
+      "extra_pair_scope": "I01 before/after, I02/I03 after; additional UI-only excludes the eight completions",
+      "chromium_regression": {
+        "scenarios": 64,
+        "passed": 64,
+        "browser": "151.0.7922.34",
+        "summary": {
+          "file": "regression/u-aetheria-checks-_hzsod93/summary.json",
+          "sha256": "2eb1fa8a9abe8a74d52dbe6fceb75c5a0ea2d7d74098e43d7daac2dd49d270eb"
+        }
+      }
+    },
+    "capture_rules": [
+      "actual trusted UI input and actual page exports",
+      "normal clock without per-phase pausing, manual stepping, fake time or offline board substitution",
+      "continuous rendered frames plus actual source assignment and observed monotonic times",
+      "completion JSON alone is not a PNG/UI pair",
+      "40 seams cite existing 8 runs and do not add new runs or static pairs",
+      "13 Stop captures are new PNG/UI pairs outside 44 static pairs",
+      "label browser reduced-motion and visibility simulation explicitly",
+      "keep original exported visualStatus and place human conclusions in outer observation record",
+      "record actual DPR, zoom and capture pixels; CSS large size is not a physical 2x claim"
+    ]
+  },
+  "final_local_checks": {
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/145",
+    "command": "python3 scripts/local_checks.py",
+    "identity_policy": "The PR records the immutable tested commit and gate receipt after this document is committed.",
+    "retained_failed_batches": [
+      {
+        "head": "b9655644979f2cb161f098d6f44920dcf8b4a1d9",
+        "exit_codes": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "summary_sha256": "3bad530e5dcd2dd079e82eecd539bb2a70a174d385090a12f95d2463fd61f3be",
+        "reason": "Native work sample failed: Missing shared work-close timing source",
+        "repair": "Pin the native verifier to the build input timing SHA-256; compare again at build completion."
+      }
+    ]
+  },
+  "merge_verification": {
+    "receipt_location": "https://github.com/lgw2023/U-AETHERIA/pull/145",
+    "issue": "https://github.com/lgw2023/U-AETHERIA/issues/144",
+    "required_comparison": "merged vs tested recursive tree and file diff"
+  },
+  "preserved": [
+    "1200 ms work-closing/work-close WP01-WP04-WP05-WP03",
+    "existing base outfit static and C03/R02 timing",
+    "W06 existing native samples and W07 appearance studio",
+    "accepted 15 work static poses and parallel main updates"
+  ],
+  "source_binding_policy": "If shared timing source SHA changes, rebuild existing base/work sample manifests using current preparers and identical original PNGs; do not patch old SHA fields to bypass validation.",
+  "not_in_scope": [
+    "new raw art",
+    "new large ZIP",
+    "seamless combined 14-phase close-putdown script",
+    "new native putdown route",
+    "production outfit Binding",
+    "physical 2x",
+    "iPhone",
+    "real macOS reduced-motion setting",
+    "new 1800-second residence"
+  ],
+  "github_actions_enabled": false,
+  "new_1800_second_runs": 0,
+  "raw_and_machine_evidence_location_policy": "outside repository on local SSD",
+  "documents": {
+    "brief": "docs/art-direction/qiguang-work-book-putdown-timing-brief.md",
+    "sources": "docs/art-direction/qiguang-work-book-putdown-sources.json",
+    "local_task": "docs/art-direction/prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md",
+    "quality_md": "docs/quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md"
+  }
+}

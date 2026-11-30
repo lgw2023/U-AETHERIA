@@ -603,7 +603,7 @@
     "timing_source": {
       "export": "getScript('cycle-r02-full')",
       "path": "spikes/avatar/art-preview/pose-preview-core.js",
-      "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+      "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
     }
   },
   "sampleSchema": "qiguang-native-sample/v1",
@@ -753,6 +753,305 @@
       512
     ]
   },
+  "workClosePutdown": {
+    "assets": {
+      "work/W01": {
+        "bytes": 1029511,
+        "height": 1448,
+        "path": "images/050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb.png",
+        "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+        "width": 1086
+      },
+      "work/WP01": {
+        "bytes": 1049694,
+        "height": 1448,
+        "path": "images/0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7.png",
+        "sha256": "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7",
+        "width": 1086
+      },
+      "work/WP03": {
+        "bytes": 1022614,
+        "height": 1448,
+        "path": "images/8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c.png",
+        "sha256": "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c",
+        "width": 1086
+      },
+      "work/WP04": {
+        "bytes": 1043555,
+        "height": 1448,
+        "path": "images/bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b.png",
+        "sha256": "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b",
+        "width": 1086
+      },
+      "work/WP05": {
+        "bytes": 1043365,
+        "height": 1448,
+        "path": "images/e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be.png",
+        "sha256": "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be",
+        "width": 1086
+      },
+      "work/WP06": {
+        "bytes": 1017460,
+        "height": 1448,
+        "path": "images/60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa.png",
+        "sha256": "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa",
+        "width": 1086
+      },
+      "work/WP07": {
+        "bytes": 1033627,
+        "height": 1448,
+        "path": "images/cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14.png",
+        "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+        "width": 1086
+      },
+      "work/WP08": {
+        "bytes": 1053115,
+        "height": 1448,
+        "path": "images/4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22.png",
+        "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+        "width": 1086
+      },
+      "work/WP09": {
+        "bytes": 1027230,
+        "height": 1448,
+        "path": "images/355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c.png",
+        "sha256": "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c",
+        "width": 1086
+      },
+      "work/WP10": {
+        "bytes": 1057608,
+        "height": 1448,
+        "path": "images/b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249.png",
+        "sha256": "b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249",
+        "width": 1086
+      },
+      "work/WP11": {
+        "bytes": 1056343,
+        "height": 1448,
+        "path": "images/7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5.png",
+        "sha256": "7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5",
+        "width": 1086
+      },
+      "work/WP12": {
+        "bytes": 1112569,
+        "height": 1448,
+        "path": "images/b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc.png",
+        "sha256": "b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc",
+        "width": 1086
+      },
+      "work/WP13": {
+        "bytes": 1056567,
+        "height": 1448,
+        "path": "images/892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c.png",
+        "sha256": "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c",
+        "width": 1086
+      },
+      "work/WP14": {
+        "bytes": 1078989,
+        "height": 1448,
+        "path": "images/2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f.png",
+        "sha256": "2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f",
+        "width": 1086
+      }
+    },
+    "controlPolicy": {
+      "complete": "work/W01",
+      "entry": "work/W01",
+      "hidden": "cancel-and-keep-current",
+      "pause_resume": false,
+      "reduced": "work/W01",
+      "stop": "work/W01"
+    },
+    "entry": "work/W01",
+    "neutral": "work/W01",
+    "poses": {
+      "W01": "work/W01",
+      "WP01": "work/WP01",
+      "WP03": "work/WP03",
+      "WP04": "work/WP04",
+      "WP05": "work/WP05",
+      "WP06": "work/WP06",
+      "WP07": "work/WP07",
+      "WP08": "work/WP08",
+      "WP09": "work/WP09",
+      "WP10": "work/WP10",
+      "WP11": "work/WP11",
+      "WP12": "work/WP12",
+      "WP13": "work/WP13",
+      "WP14": "work/WP14"
+    },
+    "profileId": "work-close-putdown",
+    "provenance": {
+      "art_visual_review_performed": false,
+      "original_files_modified": false,
+      "semantic_routes": {
+        "work/W01": "work.W01",
+        "work/WP01": "work.WP01",
+        "work/WP03": "work.WP03",
+        "work/WP04": "work.WP04",
+        "work/WP05": "work.WP05",
+        "work/WP06": "work.WP06",
+        "work/WP07": "work.WP07",
+        "work/WP08": "work.WP08",
+        "work/WP09": "work.WP09",
+        "work/WP10": "work.WP10",
+        "work/WP11": "work.WP11",
+        "work/WP12": "work.WP12",
+        "work/WP13": "work.WP13",
+        "work/WP14": "work.WP14"
+      },
+      "source_indexes": {
+        "docs/art-direction/qiguang-work-book-putdown-sources.json": "0ae7794a91fd164d885ba6feff2e3a50332a34568bcf67683dcfb71d6c2456a5",
+        "docs/art-direction/qiguang-work-closing-review-index.json": "4e0633534cfb0ba04db280fb8bafeae5d74969851fd6d9699488e2ccc71cc400"
+      },
+      "timing_source": {
+        "export": "getScript('work-close-putdown')",
+        "path": "spikes/avatar/art-preview/pose-preview-core.js",
+        "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
+      }
+    },
+    "sampleSchema": "qiguang-work-close-putdown-sample/v1",
+    "sequence": {
+      "id": "work-close-putdown",
+      "segments": [
+        {
+          "duration_ms": 240,
+          "phase": "enter",
+          "pose": "WP01",
+          "route": "work/WP01"
+        },
+        {
+          "duration_ms": 240,
+          "phase": "close",
+          "pose": "WP04",
+          "route": "work/WP04"
+        },
+        {
+          "duration_ms": 180,
+          "phase": "turn-grip",
+          "pose": "WP05",
+          "route": "work/WP05"
+        },
+        {
+          "duration_ms": 540,
+          "phase": "closed",
+          "pose": "WP03",
+          "route": "work/WP03"
+        },
+        {
+          "duration_ms": 180,
+          "phase": "lower-hands",
+          "pose": "WP06",
+          "route": "work/WP06"
+        },
+        {
+          "duration_ms": 180,
+          "phase": "open-hand",
+          "pose": "WP07",
+          "route": "work/WP07"
+        },
+        {
+          "duration_ms": 180,
+          "phase": "last-touch",
+          "pose": "WP08",
+          "route": "work/WP08"
+        },
+        {
+          "duration_ms": 120,
+          "phase": "lower",
+          "pose": "WP09",
+          "route": "work/WP09"
+        },
+        {
+          "duration_ms": 120,
+          "phase": "lower",
+          "pose": "WP10",
+          "route": "work/WP10"
+        },
+        {
+          "duration_ms": 120,
+          "phase": "lower",
+          "pose": "WP11",
+          "route": "work/WP11"
+        },
+        {
+          "duration_ms": 120,
+          "phase": "boundary-out",
+          "pose": "WP12",
+          "route": "work/WP12"
+        },
+        {
+          "duration_ms": 120,
+          "phase": "boundary-out",
+          "pose": "WP13",
+          "route": "work/WP13"
+        },
+        {
+          "duration_ms": 120,
+          "phase": "boundary-out",
+          "pose": "WP14",
+          "route": "work/WP14"
+        },
+        {
+          "duration_ms": 360,
+          "phase": "idle-return",
+          "pose": "W01",
+          "route": "work/W01"
+        }
+      ],
+      "total_ms": 2820
+    },
+    "sourceFilesBySha256": {
+      "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb": [
+        "qiguang-work-outfit-c03-e02-w01-raw.png"
+      ],
+      "0a3fd9c2e9f535fac397845efc3467afed63165fad4f68466703f3021039d3c7": [
+        "qiguang-work-book-c03-wp01-hold-e02-raw.png"
+      ],
+      "2a2f98c1f792cc9ed98cd2a41b43f0335caa388e7a6620b6b32357f7e855217f": [
+        "qiguang-work-book-exit-c03-wp14-last-strip-raw.png"
+      ],
+      "355deb35dbd14423a7ea367b251d83ff0d1fb36c94e81804eea6309087d2c26c": [
+        "qiguang-work-book-exit-c03-wp09-descent-raw.png"
+      ],
+      "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22": [
+        "qiguang-work-book-hand-release-c03-wp08-release-raw.png"
+      ],
+      "60bcad271a2fda43987d5c692a890102d9f6d96940c432ed0c39298b2c3106fa": [
+        "qiguang-work-book-lowering-c03-wp06-lower-raw.png"
+      ],
+      "7338c84f335dfbe7df65789ad650acffcf4ba70e5c2acd95cc2448a26f15cfa5": [
+        "qiguang-work-book-exit-c03-wp11-lower-raw.png"
+      ],
+      "892fcdfcba655e9586df3f29de0e02b81309982551fb24ee23b9c1d37d9bb84c": [
+        "qiguang-work-book-exit-c03-wp13-half-out-raw.png"
+      ],
+      "8fdd0fe2888ed951572f70214b1b83ddbbc43373c12575c4cb4b2d542ce0104c": [
+        "qiguang-work-book-close-c03-wp03-closed-raw.png"
+      ],
+      "b00b403f4b3e5efa0fc97f18a4800815530e4f0352e8e3bb49455161639fe249": [
+        "qiguang-work-book-exit-c03-wp10-boots-raw.png"
+      ],
+      "b90bab305fb8f6ebf2ac7733d96987bff727017ab1cfcff5127c6f71a90811cc": [
+        "qiguang-work-book-exit-c03-wp12-crossing-raw.png"
+      ],
+      "bd1380cf6267ad184ba9e83f1d43de60d0f7ccd50d05d84eb6b862b44389d61b": [
+        "qiguang-work-book-closing-c03-wp04-mid-raw.png"
+      ],
+      "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14": [
+        "qiguang-work-book-support-release-c03-wp07-release-raw.png"
+      ],
+      "e4e50c18ce0dde100ad75c4c2cbefa19053de9fba4a2881536ff4574cb73f6be": [
+        "qiguang-work-book-turn-c03-wp05-turn-raw.png"
+      ]
+    },
+    "syntheticDimensions": {
+      "work": [
+        186,
+        248
+      ]
+    }
+  },
   "workClosing": {
     "assets": {
       "work/WP01": {
@@ -825,7 +1124,7 @@
       "timing_source": {
         "export": "getScript('work-close')",
         "path": "spikes/avatar/art-preview/pose-preview-core.js",
-        "sha256": "d37c7964c3d2fb199465b953ba8c6a534cfdce5c6e37db5144cfa5ce4b7c0ef1"
+        "sha256": "9cc81a0b95686d13a29eeefe5a927f9fd92ad47d1242a3e586530fa528ec3f17"
       }
     },
     "sampleSchema": "qiguang-work-closing-sample/v1",

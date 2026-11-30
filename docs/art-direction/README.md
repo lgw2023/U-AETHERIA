@@ -1,6 +1,8 @@
 # 宠物外观与角色美术
 
-**日期：2026-11-28 · 状态：C03 基础装 ART-W06/W07、工作装六张静态原画及 #126 网页合书时序均已验收；工作装原生样本 PR #129 已合并、#128 已 Completed；#131 工作室工作装合书 R02 已通过本机原件网页专项，最终提交回执归 PR #133；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
+**本机 PetWindow 当前能力**　栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。已确认基础装另可安装全身八表情，手选后静态保持，可随时恢复平静。绑定会话后可显式启用平静、认真与自然微笑的静态跟随。[会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) · [八表情实接](../quality/qiguang-pet-base-expressions-r01.md) · [操作入口](../../spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](../quality/qiguang-pet-base-motion-r01.md)
+
+**日期：2026-11-29 · 状态：C03 基础装 ART-W06/W07、工作装六张静态原画及 #126 网页合书时序均已验收；工作装原生样本 PR #129 已合并、#128 已 Completed；#131 工作室工作装合书 R02 已通过本机原件网页专项，最终提交回执归 PR #133；#150 接入十四姿势完整动作，本机专项与最终门禁归 PR #151；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
 本目录把外观需求转成美术、动画、建模和界面设计可共同使用的交付要求。目标是让角色在桌面小尺寸下容易辨认，在待机、表情、动作和衣装之间保持连续，并形成适合长期陪伴的表现节奏。
 
@@ -14,7 +16,9 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 
 **原生样本 R01 已完成：** [PR #129](https://github.com/lgw2023/U-AETHERIA/pull/129) 已合并，[Issue #128](https://github.com/lgw2023/U-AETHERIA/issues/128) 已 Completed。四原件和共享时序进入独立四 route AppKit 样本，复用既有 `WorkshopPlayer` / `PortraitView`。四次静态 snapshot 的 16 PNG / 4 份配对 JSON、两轮完整原件实播及控制清理已通过；最终 DCO head `ab476951b3bca40db868e1462dfdac6ff83d07c6` 四组全 0、`clean_commit=true`，受测树与合并树一致。[原生 brief](qiguang-work-closing-native-production-brief.md) · [本机任务](prompts/qiguang-work-closing-native-local-codex-2026-11-28.md) · [阶段 MD](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) / [JSON](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.json)。
 
-**当前外观工作室 R02：** [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 在同一 `studio-preview.html` 保留基础装与工作装两个已导入 profile，加入四静态姿势、1200 ms 单次合书和跨衣装演示应用。基础装单图、43 route / 42 PNG 完整样本及 R02 完整轮继续保留；工作装只开放自身四姿势能力。本机实采 16 对静态 PNG/UI JSON、24 个双向往返阶段，完成 4 轮工作合书和 1 轮基础完整轮。回执、控制与清理见阶段记录。[工作室 R02 brief](appearance-studio-work-closing-production-brief.md) · [本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md) · [阶段 MD](../quality/appearance-studio-work-closing-r02-2026-11-28.md) / [JSON](../quality/appearance-studio-work-closing-r02-2026-11-28.json)。
+**外观工作室 R03** 在同页提供工作装的四图合书和十四图合书至空手。新样本入口和应用首帧为 W01，完整动作 2820 ms。[制作 brief](appearance-studio-work-close-putdown-brief.md) · [本机任务](prompts/appearance-studio-work-close-putdown-local.md) · [质量记录](../quality/appearance-studio-work-close-putdown-r03.md)
+
+**外观工作室 R02：** [Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 在同一 `studio-preview.html` 保留基础装与工作装两个已导入 profile，加入四静态姿势、1200 ms 单次合书和跨衣装演示应用。基础装单图、43 route / 42 PNG 完整样本及 R02 完整轮继续保留；工作装只开放自身四姿势能力。本机实采 16 对静态 PNG/UI JSON、24 个双向往返阶段，完成 4 轮工作合书和 1 轮基础完整轮。回执、控制与清理见阶段记录。[工作室 R02 brief](appearance-studio-work-closing-production-brief.md) · [本机任务](prompts/appearance-studio-work-closing-local-codex-2026-11-28.md) · [阶段 MD](../quality/appearance-studio-work-closing-r02-2026-11-28.md) / [JSON](../quality/appearance-studio-work-closing-r02-2026-11-28.json)。
 
 本轮接续 `main@0bb4758bd27f46c6287a191699519fbe6220fb3b`，保留 A14 [PR #121](https://github.com/lgw2023/U-AETHERIA/pull/121) 和全部既有成果；A15 [Issue #130](https://github.com/lgw2023/U-AETHERIA/issues/130) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 沿各自范围并行推进。工作室应用仍为演示，生产 Binding 单独交付；提交与取证前继续核对实际 head。
 
@@ -97,6 +101,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | [ART-W04 WP05 阶段记录](../quality/qiguang-work-book-turn-c03-r01-2026-11-28.md) | 原件、生成、离线、本机与工程的实际状态 |
 | [ART-W04 腰前合书 WP03 brief](qiguang-work-book-close-production-brief.md) | #114：闭书体积、双手接触与遮挡、同尺度对照 |
 | [ART-W04 WP03 本地任务](prompts/qiguang-work-book-close-local-codex-2026-11-27.md) | 15 板与包核验、34 对网页及 8 次恢复、最终门禁 |
+| [ART-W04 工作装闭书放下与下沿离场](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md) | 十一源、1860 ms 网页实播、四条件接缝、控制与清理 |
 | [ART-W04 WP03 阶段记录](../quality/qiguang-work-book-close-c03-r01-2026-11-27.md) | 原件、候选、离线和本机各自的实际状态 |
 | [ART-W04 WP02 阅读验收](../quality/qiguang-work-reading-c03-r01-2026-11-27.md) | #111 / PR #112 已完成静态原画与网页审阅 |
 | [ART-W04 工作装持书 brief](qiguang-work-book-production-brief.md) | #109：WP01 持书等待、P04 输入、短袖／手／书遮挡和后续审阅 |
@@ -201,7 +206,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | 栖光两处补帧及完整节奏 R02（P1） | #92 / PR #93 已完成；两图各 120 ms，20 逻辑/27 Chromium、两档实播及最终四组通过 | 作为 [OD-041 制作基线](qiguang-c03-selection-review.md)的已验收网页样片；栖光原生资源接入另列 |
 | 栖光 C03 制作基线（P1） | #94 / PR #95 已完成；51语义对象/50唯一摘要、9张静态与6张录像取样对照板已有实际核对 | 按该基线准备原生样本输入，旧原画结论保留 |
 | ART-W06 原生样本（P1） | #97 / PR #99已完成：43路/42文件的准备器、原件与独立 AppKit 窗口已核验 | [实测记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；生产绑定另行交接 |
-| ART-W07 外观工作室原型 | #101 / PR #103 的 C03 原型已完成；当前 #131 加入工作装四姿势、两 profile 往返与应用回执 | R01 [记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)保留；R02 [原件网页和专项记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)，[最终门禁回执](https://github.com/lgw2023/U-AETHERIA/pull/133) |
+| ART-W07 外观工作室原型 | #101 / PR #103 的 C03 原型已完成；R02 加入四姿势合书，R03 加入十四姿势完整动作与 W01 演示首帧 | R01 [记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)保留；R02 [原件网页和专项记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)，[最终门禁回执](https://github.com/lgw2023/U-AETHERIA/pull/133) |
 | ART-W04 工作装静态与合书 | W01、WP01、WP02、WP03、WP04、WP05 已验收；#126 / PR #127 四姿势网页合书与最终四组完成 | 保留[时序验收](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)；下放、表情、视角和分层继续分项制作 |
 | ART-W06 工作装合书原生样本 | #128 已 Completed，PR #129 已合并；四原件与 1200 ms 共享时序的独立样本已验收 | 原生 16 PNG / 4 JSON、两轮原件实播、控制清理与最终四组已通过，见[阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) |
 | 八模型拟人化扩展 | 既有八款资源保留 | 新角色设计与动作补齐暂缓，后续独立排期 |
@@ -219,3 +224,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 [capture-review.cjs](../../spikes/avatar/art-preview/capture-review.cjs) 支持单图 8+2 组及 4 × 2 表情板 64+16 组实际网页取证，并绑定输入及输出摘要。C03、R01 八表情、S04/B02、八张半身、六张关键姿势、九张书本及十张接触输入均保留已完成实看。已验收下沿组十六原图与192格离线已实看，160 对网页静态与两档八/七段正常速度实播已完成；完整节奏阶段聚焦首次整段接缝与时长，不重计旧静态证据。
 
 以上 CI 链接保留历史整合证据。当前及后续 PR 按[本地检查与工程交付](../delivery/ci-cd.md)执行，GitHub Actions 保持关闭；工具通过、原图目视与平台专项分别记录。
+
+[栖光本机静态外观绑定 R01](../quality/qiguang-local-binding-r01.md)记录桌宠 E02、W01 原件的入库、显示与 Core 恢复。
+
+[栖光本机工作装完整动作 R01](../quality/qiguang-pet-work-motion-r01.md)记录已绑定 W01 上的十四相位单次播放、停止及恢复。

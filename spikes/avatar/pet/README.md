@@ -441,3 +441,65 @@ Messages 地址在 base URL 末尾添加 `/v1/messages`，已有末段 `/v1` 时
 「查看历史」分页显示已持久记录。继续翻页使用同一水位，刷新历史获取更新的快照。会话归档保留原草稿与历史，停用发送并撤销其排队回复。恢复沿用原 ID。角色归档时，先在「管理角色」恢复角色。已审核记忆与人格的使用继续遵守各自权限，停用记忆可在「角色记忆」操作。
 
 老版本 Core 会提示升级才能使用管理和可靠新建。本机专项与复现见 [A15 验收报告](../../../docs/quality/avatar-a15-conversation-manager-acceptance.md)。
+
+[#148 工作装合书至空手原生样本 R01](https://github.com/lgw2023/U-AETHERIA/issues/148) 使用独立十四源样本，显式 Play 从 WP01 开始，2820 ms 后回 W01。见[制包、构建及本机验收命令](../../../docs/art-direction/prompts/qiguang-work-close-putdown-native-local-codex-2026-11-29.md)和[原件实窗记录](../../../docs/quality/qiguang-work-close-putdown-native-r01-2026-11-29.md)。
+
+## 栖光静态外观绑定 R01
+
+在本机现有桌宠入口启动，`PET_UI` 与 `CORE_STATE` 指向私有、可重复使用的资料目录。首次验收使用新的隔离目录，已有隔离 Host 可省略 `--start-host mock`。已有角色可加 `--character "$CHARACTER_ID"`，也可在「快捷聊天」选择该角色和会话后连接。
+
+```sh
+python3.12 -B spikes/avatar/pet_window.py --state "$PET_UI" --core-state "$CORE_STATE" \
+  --start-host mock --install-base "$C03/sample.json" --install-work "$JOINED/sample.json"
+```
+
+右键桌宠或打开菜单栏鱼形图标，在「栖光外观」选择预览或应用。预览可取消。当前使用由 Core 保存，缺少动作时保持静态。重开使用相同资料目录和角色，已安装原件可独立恢复。也可从「安装或修复」选取对应的已验原件 sample.json。Core 使用 `core.sqlite` 的 `pet_outfits` 表；客户端安装路径与兼容规则见[资源定义](../../../docs/specifications/asset-pipeline.md)。本切片适用于默认 DeepSeek 入口连接真实 Character 的 macOS Web 后端原生静态层。
+
+原件复验用 `python3.12 -B spikes/avatar/pet/static_outfit_faults.py --base "$C03/sample.json" --work "$JOINED/sample.json" --output "$NEW_FAULT_DIR"`。实窗往返与连续常驻用 `static_outfit_acceptance.py` 的同名参数并加 `--resident`。各次使用新的仓库外输出目录及独立 mock Host。截图仅指定本进程报告的桌宠窗口号。专项范围和结果见[阶段记录](../../../docs/quality/qiguang-local-binding-r01.md)。
+
+## 已绑定工作装的「合书至空手」
+
+先在「栖光外观」应用工作装 W01。选「安装或修复『合书至空手』」并打开已验十四源样本的 `sample.json`。也可在上面的启动命令追加 `--install-work-motion "$JOINED/sample.json"`。右键桌宠或打开菜单栏鱼形图标，选择「栖光外观」中的播放或停止。再次播放从头开始。暂停动作、减少动态、窗口隐藏／遮挡／最小化、换装和退出都会结束本轮。恢复可见、重开应用和重连 Core 后显示最后成功的静态衣装。未安装可选包时可照常使用 W01。
+
+原件专项在仓库外复制旧版已成功绑定 W01 的隔离资料。用 `swiftc -parse-as-library -O spikes/avatar/tests/PetMotionRecording.swift -o "$RECORDER"` 构建自有窗口录像助手，然后运行 `python3 -B spikes/avatar/pet/work_motion_acceptance.py --seed "$W01_SEED" --sample "$JOINED/sample.json" --recorder "$RECORDER" --output "$NEW_OUTPUT"`。录像使用 ScreenCaptureKit 的单窗口录制（macOS 15+）。普通菜单另从无探针的启动入口检查。[阶段记录](../../../docs/quality/qiguang-pet-work-motion-r01.md)
+
+## 已绑定基础装的「取书、阅读、放书」
+
+右键桌宠或点菜单栏鱼形图标，打开「栖光外观」，先选「应用 基础装 E02」。待菜单显示「当前使用 · 基础装 E02」，选「安装或修复「取书、阅读、放书」」，打开已验 C03 全样本的 `sample.json`。也可在上述启动命令加 `--install-base-motion "$C03/sample.json"`。选择播放即可从 P00 开始一轮 8360 ms 的完整动作。再次点播放会从头开始。选择停止会立即回到 E02。退出、恢复窗口或重新允许动态后，角色保持静态。
+
+同一资料目录可同时保留两套静态衣装和两个动作包。应用 W01 后，其「合书至空手」仍使用已安装的工作装包。原件专项复用前述单窗口录像助手，输入为带 #155 工作装动作包的隔离 W01 资料。运行 `python3 -B spikes/avatar/pet/base_motion_acceptance.py --seed "$W01_SEED" --sample "$C03/sample.json" --recorder "$RECORDER" --output "$NEW_OUTPUT"`。[本机阶段记录](../../../docs/quality/qiguang-pet-base-motion-r01.md)
+
+### 已绑定基础装的全身八表情
+
+在「栖光外观」应用基础装，等「当前使用」显示基础装 E02，再选「安装或修复全身八表情」并打开已验 C03 原件样本的 `sample.json`。同一菜单提供自然微笑、平静、惊讶、害羞、鼓腮、闭眼轻笑、认真和委屈。实际绘制成功后，「手动表情」显示当前选择。选「平静」或「恢复平静」可回到已确认的 E02。
+
+| 操作 | 窗口行为 |
+| --- | --- |
+| 连续改选 | 准备中保留上一成功表情，成功后替换；失败保旧，过期回调丢弃。 |
+| 动作中改选 | 结束动作并回 E02，然后准备所选表情。失败停在 E02。 |
+| 表情保持或准备中播放 | 合法 Play 清除临时图源，使用 E02 准备动作。完成、停止或准备失败时显示 E02。停止只处理活动动作。 |
+| 暂停动作或减少动态 | 活动动作停止，仍可静态改选或保持。 |
+| 隐藏、遮挡、最小化 | 结束手选与候选，重新可见时显示已确认入口。 |
+| 预览、应用、修复 | 清除临时表情；取消或失败回已确认入口。预览或换装待确认时拒绝表情指令。 |
+| 角色、租期、绑定变化或重开 | 丢弃旧作用域，恢复当前成功衣装入口。工作装使用 W01。 |
+
+手选仅在当前有效窗口内保持。Core 保存衣装入口；角色的情绪和会话表达另由各自功能处理。完整原件、实窗往返和故障专项可在仓库根运行，使用上一轮隔离的双动作资料副本：
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:spikes/avatar:spikes/avatar/pet \
+  python3 spikes/avatar/pet/base_expression_acceptance.py \
+  --seed "$DUAL_SEED" --sample "$C03/sample.json" --output "$NEW_EVIDENCE"
+```
+
+### 栖光基础装会话跟随
+
+在默认桌宠入口绑定真实 Core 角色和会话，应用基础装并安装已验的全身八表情包。右键角色或点菜单栏图标，选择「恢复自动表现」，打开「自动表情」。通过「快捷聊天…」发送消息，首段文字前显示认真，流式回复时显示自然微笑，结束后恢复平静。
+
+选择「栖光外观」中的手动表情、动作、恢复平静、预览或应用衣装会接管窗口。动作结束后仍保持手动。再次选择「恢复自动表现」即可查看当前回合。模式保存在私有窗口资料中，升级后首次启用仍需用户选择。关闭自动表情使用 E02，暂停动作会暂停跟随，减少动态允许静态跟随。资源修复后可直接恢复自动。
+
+使用本地 DSH 和受控 loopback Provider 运行专项。输入沿用双动作种子及已验 C03 样本。
+
+```sh
+PYTHONPATH=.:spikes/avatar:spikes/avatar/pet python3.12 -B spikes/avatar/pet/state_follow_acceptance.py \
+  --seed "$DUAL_SEED" --sample "$C03/sample.json" --dsh "$DSH" --output "$NEW_OUTPUT" --seconds 1800
+```

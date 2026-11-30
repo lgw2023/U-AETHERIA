@@ -16,6 +16,9 @@ typedef void (^ClipCompletion)(BOOL finished);
     NSArray<NSNumber *> *_durations;
     NSTimer *_timer;
     ClipCompletion _clipEnded;
+    BOOL (^_valid)(void);
+    void (^_assigned)(NSUInteger);
+    double _nextPreparedFrameMs;
     NSString *_selection;
     NSUInteger _index;
 #ifdef PET_INSTRUMENTATION
@@ -52,6 +55,8 @@ typedef void (^ClipCompletion)(BOOL finished);
     // Detach the callback before any cleanup or user code can re-enter this player.
     ClipCompletion ended = _clipEnded;
     _clipEnded = nil;
+    _valid = nil;
+    _assigned = nil;
 #ifdef PET_INSTRUMENTATION
     if (_timer)
         [self recordEvent:@"cancel" imageKey:nil];
@@ -100,11 +105,21 @@ typedef void (^ClipCompletion)(BOOL finished);
 
 - (void)showFrame {
     _view.image = _frames[_index];
+    if (_assigned) _assigned(_index);
 #ifdef PET_INSTRUMENTATION
     NSString *key = _frameKeys[_index];
     [self recordEvent:@"frame" imageKey:(_mirror ? [@"mirror/" stringByAppendingString:key] : key)];
 #endif
     NSTimeInterval seconds = _durations[_index].doubleValue / 1000.;
+    if (_assigned) {
+        // Anchor the prepared clip to one monotonic timeline despite IPC/decoder scheduling jitter.
+        // Keep the full final hold, and re-anchor after a stall rather than racing through poses.
+        double now = nowMs();
+        if (_index == 0 || _index + 1 == _frames.count || now - _nextPreparedFrameMs > 40)
+            _nextPreparedFrameMs = now;
+        _nextPreparedFrameMs += _durations[_index].doubleValue;
+        seconds = MAX(0.001, (_nextPreparedFrameMs - now) / 1000.);
+    }
     if (!seconds)
         return;
     __weak WorkshopPlayer *weak = self;
@@ -112,6 +127,7 @@ typedef void (^ClipCompletion)(BOOL finished);
         WorkshopPlayer *player = weak;
         if (!player || player->_timer != timer)
             return;
+        if (player->_valid && !player->_valid()) { [player reset]; return; }
         player->_timer = nil;
         if (++player->_index == player->_frames.count) {
             ClipCompletion ended = [player stopPlayback];
@@ -245,6 +261,28 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         return YES;
     }
     return NO;
+}
+
+- (void)playFrames:(NSArray<NSImage *> *)frames routes:(NSArray<NSString *> *)routes
+         durations:(NSArray<NSNumber *> *)durations valid:(BOOL (^)(void))valid
+          assigned:(void (^)(NSUInteger))assigned ended:(ClipCompletion)ended {
+    [self interruptPlayback];
+    if (!frames.count || frames.count != routes.count || frames.count != durations.count || !valid()) {
+        ended(NO);
+        return;
+    }
+    _selection = _options[@"title"];
+    _frames = frames;
+    _durations = durations;
+    _valid = [valid copy];
+    _assigned = [assigned copy];
+    _clipEnded = [ended copy];
+#ifdef PET_INSTRUMENTATION
+    ++_playbackID;
+    _frameKeys = routes;
+    _mirror = NO;
+#endif
+    [self showFrame];
 }
 
 - (void)presentState:(NSString *)state animateThinking:(BOOL)animate expressions:(BOOL)expressions

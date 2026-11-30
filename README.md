@@ -87,6 +87,8 @@ M1.2–M1.4 已在本机验证证据驱动的人格成长、关系和情绪状�
 
 D7 M2.0 已有可独立运行的 macOS 与 iPhone Simulator 角色预览。 [Spike B 双端运行命令](spikes/avatar/README.md) · [实测与许可范围](docs/implementation/m20-live2d-renderer.md)
 
+**本机 PetWindow 当前能力**　栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。[操作入口](spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](docs/quality/qiguang-pet-base-motion-r01.md)
+
 D7 M2.1 提供 macOS 常驻角色窗口、菜单栏恢复与可选的真实 Core 连接。[桌宠启动与回归](spikes/avatar/pet/README.md) · [本机验收](docs/implementation/m21-macos-pet-window.md)
 
 绑定会话的原生桌宠可在思考转为回复时结算旧动作的赋图和中断，诊断可按命令追溯确认、拒绝及重试结果。[AVA-A4 验收](docs/quality/avatar-a4-receipt-acceptance.md)
@@ -99,6 +101,20 @@ Avatar Workshop 代码已合并，八形象可以从私有本机包加载。逐�
 
 角色美术制作基线已起草，包含同角色多形态、表情/动作样张要求及原创角色 brief。默认 DeepSeek 与八款外观沿用现状；新增视觉方案按 OD-041 评审。样张、动画、模型及外观工作室视觉稿的交付顺序见[美术推进计划](docs/art-direction/delivery-plan.md)。
 
-栖光外观工作室工作装合书 R02 已随 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 合并，[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed；两衣装预览与演示应用的完成记录见[报告](docs/quality/appearance-studio-work-closing-r02-2026-11-28.md)。[Issue #134](https://github.com/lgw2023/U-AETHERIA/issues/134) 的 WP06 闭书双手下放初段已通过本机静态验收；复用 single 页面，保留既有四帧合书、原生样本与工作室能力。[本机原画报告](docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md) · [WP06 brief](docs/art-direction/qiguang-work-book-lowering-production-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-lowering-local-codex-2026-11-28.md)。
+栖光外观工作室工作装合书 R02 已随 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 合并，[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed；两衣装预览与演示应用的完成记录见[报告](docs/quality/appearance-studio-work-closing-r02-2026-11-28.md)。WP06 闭书双手下放初段静态及最终四组已通过，[PR #135](https://github.com/lgw2023/U-AETHERIA/pull/135) 已合并、[#134](https://github.com/lgw2023/U-AETHERIA/issues/134) 已 Completed，受测树与合并树一致。[WP06 本机原画报告](docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)。
+
+WP07 闭书单侧撤托已完成本机 34 对 single 静态、生命周期及最终干净提交四组验收，[PR #139](https://github.com/lgw2023/U-AETHERIA/pull/139) 已合并、[Issue #137](https://github.com/lgw2023/U-AETHERIA/issues/137) 已 Completed，受测与合并树相同。左手握金脊独立承重、右托手撤开的静态结论保留。[WP07 阶段记录](docs/quality/qiguang-work-book-support-release-c03-r01-2026-11-28.md)。
+
+WP08 闭书最后离手初段静态已验收；[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141) 已合并、[Issue #140](https://github.com/lgw2023/U-AETHERIA/issues/140) 已 Completed，受测与合并树一致。三次真实生成后，第三稿经主审和独立离线审阅选定：左指全部离开金脊，右手延续撤托；左肘仍弯，完整直立闭书小幅下移，仍遮住中央带扣。三原件及全部 15 板已实看，20 PNG 完整解码、原尺寸三格逐 RGBA 相等；本机实收 34 对，8 次切入有变化、8 次返回全图零差，4 条可信点选观察及生命周期通过。最终四组与合并树见[PR #141](https://github.com/lgw2023/U-AETHERIA/pull/141)。[WP08 brief](docs/art-direction/qiguang-work-book-hand-release-production-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-hand-release-local-codex-2026-11-28.md) · [阶段记录](docs/quality/qiguang-work-book-hand-release-c03-r01-2026-11-28.md)。
+
+WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。[静态组记录](docs/quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。
+
+已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，原件实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；四条件八轮原件实播及 50 案通过，最终提交与工程回执见 [PR #145](https://github.com/lgw2023/U-AETHERIA/pull/145)。[放书时序 brief](docs/art-direction/qiguang-work-book-putdown-timing-brief.md) · [本机任务](docs/art-direction/prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](docs/quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。
+
+[#146 工作装合书至空手完整串接 R01](docs/art-direction/qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](docs/quality/qiguang-work-close-putdown-r01-2026-11-29.md)。
+
+四姿势 1200 ms 合书、原生样本、两衣装工作室与 15 张静态继续保留。当前网页放书使用既有原件；原生放书、生产 Binding 和平台专项各自交付。A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 已保留，A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。
 
 M3 iPhone 产品客户端、M4 主动行为与设备同步、M5 正式发行处于规划阶段。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)
+
+[#148 工作装合书至空手原生样本 R01](https://github.com/lgw2023/U-AETHERIA/issues/148) 使用独立十四源样本，显式 Play 从 WP01 开始，2820 ms 后回 W01。见[制包、构建及本机验收命令](docs/art-direction/prompts/qiguang-work-close-putdown-native-local-codex-2026-11-29.md)和[原件实窗记录](docs/quality/qiguang-work-close-putdown-native-r01-2026-11-29.md)。

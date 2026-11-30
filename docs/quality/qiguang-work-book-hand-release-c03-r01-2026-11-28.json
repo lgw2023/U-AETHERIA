@@ -1,0 +1,644 @@
+{
+  "schema_version": 1,
+  "stage": "ART-W04 WP08 R01",
+  "date": "2026-11-28",
+  "issue": 140,
+  "status": "local_static_accepted",
+  "baseline": {
+    "main": "89bbb7ec2aeb6faabddfdb65037b1ee1ee93e5ed",
+    "tree": "6703eba578f19a94acbfc7dd3f0280759348c81a",
+    "previous_issue": 137,
+    "previous_pr": 139,
+    "previous_tested_head": "6d5a57e0a98b2259407d0aa59c801f11b9972d03",
+    "previous_status": "accepted_and_merged"
+  },
+  "input_package": {
+    "uploaded_name": "qiguang-work-book-support-release-c03-r01-2026-11-28(1).zip",
+    "bytes": 14343894,
+    "sha256": "110fcc90159a6c8b1f6650f17e747d3c05c90681decdbef34e06a94743ff68a8",
+    "crc": "passed",
+    "manifest_entries_verified": 32,
+    "all_png_decoded": 18,
+    "source_cells_equal": 3
+  },
+  "sources": [
+    {
+      "id": "WP07",
+      "file": "raw/qiguang-work-book-support-release-c03-wp07-release-raw.png",
+      "bytes": 1033627,
+      "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14",
+      "role": "accepted_single_hand_support_edit_target",
+      "label": "WP07 / LEFT HAND STILL GRIPPING"
+    },
+    {
+      "id": "WP08",
+      "file": "raw/qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+      "bytes": 1053115,
+      "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+      "role": "new_last_contact_release_static_candidate",
+      "label": "WP08 / BOTH HANDS RELEASED"
+    },
+    {
+      "id": "W01",
+      "file": "raw/qiguang-work-outfit-c03-e02-w01-raw.png",
+      "bytes": 1029511,
+      "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb",
+      "role": "accepted_costume_identity_and_final_empty_hand_reference",
+      "label": "W01 / COSTUME + ANCHORS"
+    }
+  ],
+  "generation": {
+    "tool": "image_gen.imagegen",
+    "mode": "built-in",
+    "transparent_background": true,
+    "call_count": 3,
+    "selected_candidate": 3,
+    "selected_call_inputs": [
+      "WP07"
+    ],
+    "calls": [
+      {
+        "attempt": 1,
+        "selected": false,
+        "inputs": [
+          {
+            "id": "WP07",
+            "input_index": 1,
+            "tool_role": "edit_target",
+            "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14"
+          },
+          {
+            "id": "W01",
+            "input_index": 2,
+            "tool_role": "costume_and_empty_hand_reference",
+            "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb"
+          }
+        ],
+        "output": "generation/attempt01-raw.png",
+        "bytes": 1059672,
+        "sha256": "bb3fbceb8e629eea79c7fc6975d16aae24183c1875d20339348d155032dbff41",
+        "selection_reason": "Book descends to the thighs and reveals the full belt buckle; left arm withdraws too far for the initial release keyframe."
+      },
+      {
+        "attempt": 2,
+        "selected": false,
+        "inputs": [
+          {
+            "id": "ATTEMPT01",
+            "input_index": 1,
+            "tool_role": "edit_target",
+            "sha256": "bb3fbceb8e629eea79c7fc6975d16aae24183c1875d20339348d155032dbff41"
+          },
+          {
+            "id": "WP07",
+            "input_index": 2,
+            "tool_role": "approved_pose_reference",
+            "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14"
+          },
+          {
+            "id": "W01",
+            "input_index": 3,
+            "tool_role": "costume_reference",
+            "sha256": "050ca2de311b162f6029420a0c8f4f149c8fede24d80eb6e95cd015a2e8905eb"
+          }
+        ],
+        "output": "generation/attempt02-raw.png",
+        "bytes": 1063080,
+        "sha256": "da4ec78374d0a3f1ad7b9c0b2d8a7ada7e3365b96d7d8e48fa90ea12f579fcc3",
+        "selection_reason": "Correction still leaves book too low and left elbow extended; not selected."
+      },
+      {
+        "attempt": 3,
+        "selected": true,
+        "inputs": [
+          {
+            "id": "WP07",
+            "input_index": 1,
+            "tool_role": "edit_target",
+            "sha256": "cd9c62e489f2a6c6699c9b6d93adb60ae068fca2e7f4f701b219904fc74cfe14"
+          }
+        ],
+        "output": "raw/qiguang-work-book-hand-release-c03-wp08-release-raw.png",
+        "bytes": 1053115,
+        "sha256": "4e8d3056b13bd78527d3045720f86c334370a17771f57a6315ff61d1a69bbf22",
+        "selection_reason": "Both thumb and fingertips have released the continuous gold spine; bent left elbow and near-waist book position preserve the WP07 seam. Both offline sizes and all 15 boards were actually reviewed. The small actual book descent is not the numeric prompt target. Selected for local static acceptance."
+      }
+    ],
+    "raw_processing": "byte-for-byte copy only; no trim, resize, translation, pixel correction or re-encoding"
+  },
+  "offline": {
+    "status": "passed",
+    "pngs_decoded": 20,
+    "selected_raw_and_reference_pngs": 3,
+    "boards": 15,
+    "rejected_output_pngs": 2,
+    "primary_reviewed_raw": 3,
+    "primary_reviewed_boards": 15,
+    "independent_reviewed_raw": 3,
+    "independent_reviewed_boards": 15,
+    "source_sheet_cells_equal": 3,
+    "source_sheet_cells_total": 3,
+    "sizes": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "physical_2x": false,
+    "browser_capture": false,
+    "detail_crops": {
+      "brows_eyes": [
+        300,
+        460,
+        805,
+        800
+      ],
+      "hands_sleeves_book": [
+        250,
+        780,
+        850,
+        1180
+      ]
+    },
+    "observations": {
+      "contact": "可见拇指、指腹与金脊已分开，左侧金脊完整露出；两档四底均能读出握持到开指离手。右手持续离书。",
+      "left_arm": "左肘保留弯曲、腕饰仍近腰。相对WP07手掌向外松退，幅度足以读出离手；没有前两稿直接垂臂的跳步。",
+      "book": "书保持同一正前路线、闭合体积和直立朝向，仍遮中央带扣，书底略过短裤翻边。固定封面金线采样只读复跑得到：WP07上/下金线首行964/1090，WP08为972/1099，分别下移8/9源px；仅描述采样条带中的横线位置，不是完整书体分割或准入门槛。未将最初25–30源px提示量级写成实测。",
+      "clothing": "短袖、裸前臂、腕饰连接连贯，新露出区无明显缺口；腰线、短裤与腿带未随书整体下移。",
+      "identity": "E02正视、脸型、短发/呆毛、右侧星饰与垂牌、服色和双靴连续。",
+      "anchors_visual": "小档未见明显整体位移；大档参考线可察觉靴底轻微高差，但未构成先行重画阻断。本机同台切换仍需按原计划检查。"
+    },
+    "anchors": {
+      "alpha_threshold": 128,
+      "bbox_convention": "right/bottom exclusive",
+      "wp08_bbox": [
+        140,
+        75,
+        947,
+        1328
+      ],
+      "wp08_boot_bottoms": {
+        "left": 1328,
+        "right": 1328
+      },
+      "head_delta_vs_wp07": -1,
+      "boot_bottom_delta_vs_wp07": {
+        "left": 2,
+        "right": 3
+      },
+      "head_delta_vs_w01": -4,
+      "boot_bottom_delta_vs_w01": {
+        "left": 5,
+        "right": 5
+      }
+    },
+    "book_cover_gold_line_sampling": {
+      "purpose": "describe small initial book descent, not an acceptance threshold or full book bbox",
+      "sourceStripXYXY": [
+        500,
+        940,
+        615,
+        1130
+      ],
+      "goldPredicate": "A>=240 and R>=130 and G>=95 and R>1.08*G and G>1.3*B",
+      "minimumMatchingPixelsPerRow": 80,
+      "sources": {
+        "WP07": {
+          "rows": [
+            {
+              "y": 964,
+              "matchingPixels": 115
+            },
+            {
+              "y": 965,
+              "matchingPixels": 115
+            },
+            {
+              "y": 966,
+              "matchingPixels": 92
+            },
+            {
+              "y": 1090,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1091,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1092,
+              "matchingPixels": 103
+            }
+          ],
+          "runs": [
+            {
+              "firstRowInclusive": 964,
+              "lastRowInclusive": 966
+            },
+            {
+              "firstRowInclusive": 1090,
+              "lastRowInclusive": 1092
+            }
+          ]
+        },
+        "WP08": {
+          "rows": [
+            {
+              "y": 972,
+              "matchingPixels": 99
+            },
+            {
+              "y": 973,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1099,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1100,
+              "matchingPixels": 115
+            },
+            {
+              "y": 1101,
+              "matchingPixels": 115
+            }
+          ],
+          "runs": [
+            {
+              "firstRowInclusive": 972,
+              "lastRowInclusive": 973
+            },
+            {
+              "firstRowInclusive": 1099,
+              "lastRowInclusive": 1101
+            }
+          ]
+        }
+      },
+      "firstRowDeltaWP08MinusWP07": [
+        8,
+        9
+      ]
+    }
+  },
+  "delivery": {
+    "filename": "qiguang-work-book-hand-release-c03-r01-2026-11-28.zip",
+    "bytes": 16621356,
+    "sha256": "a49405bed3c5857eb9814405336027e2c9b61415a935545ff15dbd778043332a",
+    "zip_entries": 38,
+    "manifest_entries": 37,
+    "crc": "passed",
+    "verification": {
+      "status": "passed",
+      "mode": "complete-package",
+      "manifest_files": 37,
+      "source_pngs": 3,
+      "decoded_sources": 3,
+      "offline_pngs": 15,
+      "source_cells_equal": 3,
+      "source_cells_total": 3,
+      "all_package_pngs_decoded": 20,
+      "generation_outputs_verified": 3,
+      "generation_selected": 3,
+      "mutation": false
+    },
+    "external_identity_register": "https://github.com/lgw2023/U-AETHERIA/issues/140",
+    "evidence_files": [
+      "SOURCE-INPUTS.json",
+      "GENERATION.json",
+      "MEASUREMENTS.json",
+      "OFFLINE-REVIEW.md",
+      "OFFLINE-REVIEW.json",
+      "INPUT-PACKAGE-VERIFICATION.json",
+      "FILE-MANIFEST.json",
+      "offline-proof/manifest.json"
+    ],
+    "private_assets_in_repo": false
+  },
+  "local_acceptance": {
+    "status": "passed",
+    "actual_png_ui_pairs": 34,
+    "planned_png_ui_pairs": 34,
+    "scenarios": [
+      {
+        "name": "WP08 two sizes, four backgrounds and light guides",
+        "planned_pairs": 10,
+        "actual_pairs": 10
+      },
+      {
+        "name": "WP07 to WP08 to WP07",
+        "planned_pairs": 12,
+        "actual_pairs": 12
+      },
+      {
+        "name": "W01 to WP08 to W01",
+        "planned_pairs": 12,
+        "actual_pairs": 12
+      }
+    ],
+    "planned_reused_observations": 4,
+    "actual_reused_observations": 4,
+    "planned_changed_entries": 8,
+    "planned_zero_difference_returns": 8,
+    "lifecycle_status": "passed",
+    "lifecycle_required": [
+      "bad PNG retains confirmed source and stage pixels",
+      "manual reduced motion",
+      "explicitly labelled system-preference simulation",
+      "real reload to empty stage",
+      "reimport then real page close",
+      "Blob URL / timers / rAF / animations / errors / external requests"
+    ],
+    "planned_source_rect": [
+      0,
+      0,
+      1086,
+      1448
+    ],
+    "planned_dpr": 1,
+    "planned_zoom_percent": 100,
+    "actual_changed_entries": 8,
+    "actual_zero_difference_returns": 8,
+    "comparisons": [
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "WP07",
+        "changed": 16649,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "light",
+        "old": "W01",
+        "changed": 17131,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "WP07",
+        "changed": 16505,
+        "restored": 0
+      },
+      {
+        "scale": 1,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 16973,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "WP07",
+        "changed": 65709,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "light",
+        "old": "W01",
+        "changed": 67509,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "WP07",
+        "changed": 65143,
+        "restored": 0
+      },
+      {
+        "scale": 2,
+        "bg": "dark",
+        "old": "W01",
+        "changed": 66790,
+        "restored": 0
+      }
+    ],
+    "environment": {
+      "node": "v26.3.0",
+      "platform": "darwin",
+      "headless": true,
+      "requested_device_scale_factor": 1,
+      "viewport_css": {
+        "width": 1280,
+        "height": 1100
+      },
+      "playwright": "1.62.1",
+      "chromium": "151.0.7922.34",
+      "actual_device_pixel_ratio": 1,
+      "visual_viewport_scale": 1
+    },
+    "observations": [
+      {
+        "cond": "1x-light",
+        "images": [
+          "1x-light-WP07-0",
+          "1x-light-WP07-1",
+          "1x-light-W01-0"
+        ],
+        "events": [
+          7,
+          8,
+          9
+        ],
+        "observation": "浅底从左拇指与金脊间透出，右手在书外。左肘仍弯，封面略低于 WP07，仍挡住 W01 可见的中央带扣。腿带与双靴位置接近。"
+      },
+      {
+        "cond": "1x-dark",
+        "images": [
+          "1x-dark-WP07-0",
+          "1x-dark-WP07-1",
+          "1x-dark-W01-0"
+        ],
+        "events": [
+          16,
+          17,
+          18
+        ],
+        "observation": "深底衬出整条金脊。左手松开且停在腰旁，右手仍离书底。书在短裤前略降，E02 正视、星饰和靴形接续 W01，小档未见整身跳位。"
+      },
+      {
+        "cond": "2x-light",
+        "images": [
+          "2x-light-WP07-0",
+          "2x-light-WP07-1",
+          "2x-light-W01-0"
+        ],
+        "events": [
+          25,
+          26,
+          27
+        ],
+        "observation": "可分清各指与金脊的轮廓，左腕经裸臂接回短袖，右手保持撤托。窄页块和下方金线一起下移，书底刚过裤脚。与 W01 对照仍遮中央带扣，靴底略低。"
+      },
+      {
+        "cond": "2x-dark",
+        "images": [
+          "2x-dark-WP07-0",
+          "2x-dark-WP07-1",
+          "2x-dark-W01-0"
+        ],
+        "events": [
+          34,
+          35,
+          36
+        ],
+        "observation": "深底能分开左指与连续金脊，仍能看见弯肘和右掌的空隙。书角、书顶页块和封边完整，书仍在腰前。腿带、发饰与双靴可同 W01 对照，细看脚底略低。"
+      }
+    ],
+    "extra_png_only": 2,
+    "extra_pairs": 0,
+    "failed_browser_batches": 0,
+    "preflight_failure": "Default Python lacked Pillow. Verification reran in a dedicated environment.",
+    "import_events": {
+      "selections": 39,
+      "trusted_click_change_pairs": 39
+    },
+    "lifecycle": {
+      "badScreenshotDiffPixels": 0,
+      "reduced": {
+        "manual": true,
+        "emulatedSystem": true
+      },
+      "beforeReload": {
+        "created": 62,
+        "released": 61,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "reload": {
+        "created": 62,
+        "released": 62,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "empty": {
+        "value": "geometry",
+        "src": null,
+        "importHidden": true
+      },
+      "beforeClose": {
+        "created": 1,
+        "released": 0,
+        "live": 1,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0
+      },
+      "closed": {
+        "created": 1,
+        "released": 1,
+        "live": 0,
+        "timeouts": 0,
+        "intervals": 0,
+        "raf": 0,
+        "animations": 0,
+        "trusted": true,
+        "persisted": false
+      },
+      "pageClosed": true,
+      "browserDisconnected": true,
+      "errors": [],
+      "requests": [],
+      "bad_source_retained": true,
+      "real_os_switch": "not_run",
+      "visibility_simulation": "not_run"
+    },
+    "evidence_root": "wp08-r01/",
+    "evidence_sha256": {
+      "intake.json": "716b58a4400d46914caa07739d0f1914008d03a296d920679289f297a6cc9fa3",
+      "build.json": "46eb86e3c9a08ce5f3a4ebc6a935c8eb72fb2a01bb289b8116793ad11ccba592",
+      "measure.json": "e8d2123ccffd62cc8d78a330acf8bd96b66a4840df3ab2ea8dcaeb926812712e",
+      "verify.json": "bd69316358e1d8aa5e6c01314c4e853f87ef4d163b9ddacb68422bf07fdb0c84",
+      "static/manifest.json": "77776faea2d59472dd8119725453bc3f8cdef7b389083c08b1680c3b679a5fd8",
+      "batch01/observations.json": "76296e4fcf6f703694c12d698a47b79f422e209d4ade9619b0a123013136c876",
+      "batch01/events.json": "32a686109f69fc7f4e298e33acb83bea9727339f5183791f689bb5d97273a117",
+      "batch01/captures.json": "2e15734e31bc218f4feeaf3f5b107be60616a4db308fd28bf9ecfdee197c8a11",
+      "batch01/image-index.json": "d43936440421b0ee68349ae3e3a3e78eeaeb687eb026445c15d3567d963d3ded",
+      "batch01/differences.json": "feb475acfab07a03ebce05d4fba6cf7ae84382ca0c4166a79887a0ad7904a0bd",
+      "batch01/lifecycle.json": "63ecb01c50de289bc639f1436835f8e5b39f5fbbbca88b0096ed51553d9b90e7"
+    },
+    "preview_commit": "f732f13528976c6673a6101b653bb88d1a4bbfa5"
+  },
+  "engineering": {
+    "command": "python3 scripts/local_checks.py",
+    "final_receipt": "https://github.com/lgw2023/U-AETHERIA/pull/141",
+    "merge_receipt": "https://github.com/lgw2023/U-AETHERIA/issues/140",
+    "private_receipt": "wp08-r01/final-receipt.json",
+    "github_actions_enabled": false,
+    "new_1800_second_runs": 0
+  },
+  "preserved": [
+    "W01 and WP01-WP07 accepted statics",
+    "240/240/180/540 ms work closing timing",
+    "ART-W06 native sample",
+    "ART-W07 two-outfit studio",
+    "DeepSeek",
+    "A2-A15",
+    "base C03/R02"
+  ],
+  "parallel_work": {
+    "a16": "issue 136 / draft PR 138",
+    "ios": "issue 122 / draft PR 124"
+  },
+  "remaining_scope": [
+    "further downward key positions",
+    "source y=1448 boundary crossing",
+    "hand recovery to W01",
+    "normal-speed putdown playback",
+    "real OS reduced-motion switch",
+    "physical 2x",
+    "iPhone",
+    "production outfit Binding"
+  ],
+  "pr": 141,
+  "local_intake": {
+    "status": "passed",
+    "mode": "complete-package",
+    "manifest_files": 37,
+    "source_pngs": 3,
+    "decoded_sources": 3,
+    "offline_pngs": 15,
+    "source_cells_equal": 3,
+    "source_cells_total": 3,
+    "all_package_pngs_decoded": 20,
+    "generation_outputs_verified": 3,
+    "generation_selected": 3,
+    "mutation": false,
+    "entries": 38,
+    "crc": "passed",
+    "old_raw_byte_equal": [
+      "WP07",
+      "W01"
+    ],
+    "reviewed_raw": 3,
+    "reviewed_boards": 15,
+    "boards_rebuilt": 15,
+    "gap_sample": {
+      "y": 990,
+      "alpha_lt": 128,
+      "x_inclusive": [
+        450,
+        460
+      ],
+      "pixels": 11
+    }
+  }
+}
