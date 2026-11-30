@@ -44,7 +44,9 @@ def checked(profile):
         if applied["enabled"] and target(scope, applied) != identity:
             raise ValueError("请先在「文字服务…」停用当前接收方，再离线核对新目标")
     return dict(target=identity, account=sha256(encode(identity)).hexdigest(), revision=revision,
-                review_key=key, service=draft.public["service"], draft=record["draft"])
+                reviewed_source=review["review"]["credential_source"],
+                reviewed_available=review["review"]["credential_available"],
+                review_key=key, core_generation=review.get("core_generation"), service=draft.public["service"], draft=record["draft"])
 
 
 @contextmanager

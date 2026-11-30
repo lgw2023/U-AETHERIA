@@ -86,7 +86,7 @@ class ServiceSettings:
         ready = status == "ready" and core.live and core.live.enabled and not self.deferred_receipt
         last = self.latest()
         return {**self.scope, "adapter": core.config.adapter, "state": status,
-                "connection": core.connection, "can_send": bool(ready and remaining),
+                "connection": core.connection, "can_send": bool(ready and remaining), "disk_changed": drift,
                 "revision": self.revision(disk) if disk else "", "disk": projection(disk, self.db, self.scope),
                 "applied": projection(core.live, self.db, self.scope), "last": json.loads(last["result"]) if last else {}}
 
@@ -148,7 +148,7 @@ class ServiceSettings:
             self.record(key, method, digest, dict(request_key=key, method=method, state="rejected", reason=str(exc)))
             raise
         if method == "service_review":
-            result.update(state="reviewed", review=projection(route, self.db, self.scope))
+            result.update(state="reviewed", core_generation=self.core.generation, review=projection(route, self.db, self.scope))
             self.record(key, method, digest, result)
             return result
         result.update(state="applying", target_revision=route.revision)

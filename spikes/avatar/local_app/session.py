@@ -252,7 +252,8 @@ class Session:
         selected = credentials.checked(self.saved)
         scope = {k:selected["target"][k] for k in ("owner_id","host_id")}
         service = asyncio.run(request(core, "service_status", **scope))
-        if (service["revision"] != selected["revision"] or service["state"] in ("applying","configuration_changed")
+        if (service["revision"] != selected["revision"] or selected["core_generation"] != status["generation"]
+                or service["state"] == "applying" or service["disk_changed"]
                 or self.runtime is not runtime or not runtime.active):
             raise ValueError(credentials.STALE)
         return selected, runtime.generation, status

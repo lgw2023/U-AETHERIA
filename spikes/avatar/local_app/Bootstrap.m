@@ -38,7 +38,7 @@ static BOOL validSignature(void) {
     NSTextField *_credentialInfo;
     NSSecureTextField *_secret;
     NSButton *_manage, *_stopOwned, *_write, *_remove, *_authorize;
-    BOOL _interactive, _changing;
+    BOOL _interactive, _changing, _cancelChange;
     int _credentialLock;
     NSString *_reviewedCore;
     NSUInteger _queries;
@@ -215,13 +215,13 @@ static BOOL validSignature(void) {
 - (void)resetEditor {
     if (_credentialLock >= 0) { close(_credentialLock); _credentialLock = -1; }
     _token = _previous = _reviewedCore = nil;
-    _interactive = _changing = NO;
+    _interactive = _changing = _cancelChange = NO;
     [self clearSecret];
     _secret.enabled = _manage.enabled = _stopOwned.enabled = _write.enabled = _remove.enabled = _authorize.enabled = NO;
 }
 - (void)windowClosed:(NSNotification *)note {
     [self clearSecret];
-    if (_changing) { [self resetEditor]; _start.enabled = !_running; }
+    if (_changing) _cancelChange = YES;  // Keep the lease until the worker finishes preparing.
 }
 - (void)manage:(id)sender {
     [self resetEditor];
@@ -308,13 +308,19 @@ static BOOL validSignature(void) {
         _token = m[@"token"];
         _selected = m[@"selected"];
         _stopOwned.enabled = YES;
-        _credentialInfo.stringValue = [NSString stringWithFormat:@"准备切换至钥匙串，确认停止当前自有连接\n%@",
-                                        [self describeTarget:_selected]];
+        _credentialInfo.stringValue = [NSString stringWithFormat:@"本次核对 · %@ · %@。确认停止当前自有连接后管理钥匙串。\n%@",
+            [_selected[@"reviewed_source"] isEqual:@"keychain"] ? @"钥匙串" : @"启动环境",
+            [_selected[@"reviewed_available"] boolValue] ? @"当前 Host 已加载" : @"当前 Host 缺少匹配凭据",
+            [self describeTarget:_selected]];
     } else if ([kind isEqual:@"credential_edit"]) {
         _selected = m[@"selected"]; _token = m[@"token"]; _reviewedCore = m[@"core"];
         [self readEditor];
     } else if ([kind isEqual:@"credential_commit"]) {
         if (!_changing || ![_token isEqual:m[@"token"]] || ![_selected[@"account"] isEqual:m[@"account"]]) return;
+        if (_cancelChange) {
+            [self resetEditor]; _start.enabled = YES;
+            _credentialInfo.stringValue = @"已取消凭据修改。可重新连接并核对。"; return;
+        }
 #ifdef PET_INSTRUMENTATION
         if ([_fixtureInterruption isEqual:@"before"]) { [self clearSecret]; [NSApp terminate:nil]; return; }
 #endif
