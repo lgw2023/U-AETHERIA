@@ -50,11 +50,7 @@ final class PreviewSmokeTests: XCTestCase {
         selectTab("对话")
 
         let draft = "offline draft remains unsent"
-        let field = draftField
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        reveal(field)
-        field.tap()
-        field.typeText(draft)
+        typeNewMockDraft(draft)
         tapButton("keyboard.dismiss")
         XCTAssertFalse(app.buttons["action.sendMock"].isEnabled)
         capture("chat-offline-draft")
@@ -78,9 +74,7 @@ final class PreviewSmokeTests: XCTestCase {
     func testRevocationRemovesCachedRowsAndDraft() {
         startMock()
         selectTab("对话")
-        reveal(draftField)
-        draftField.tap()
-        draftField.typeText("synthetic draft cleared after revoke")
+        typeNewMockDraft("synthetic draft cleared after revoke")
         tapButton("keyboard.dismiss")
         XCTAssertGreaterThan(messageRows.count, 0)
 
@@ -120,9 +114,7 @@ final class PreviewSmokeTests: XCTestCase {
         startMock()
         selectTab("对话")
         let draft = "maximum type synthetic draft"
-        reveal(draftField)
-        draftField.tap()
-        draftField.typeText(draft)
+        typeNewMockDraft(draft)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(draftField.value as? String, draft)
         capture("accessibility5-fixture-keyboard-shown")
@@ -159,11 +151,7 @@ final class PreviewSmokeTests: XCTestCase {
         startMock()
         selectTab("对话")
         let draft = "landscape synthetic draft"
-        reveal(draftField)
-        draftField.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        app.typeText(draft)
-        XCTAssertEqual(draftField.value as? String, draft)
+        typeNewMockDraft(draft)
 
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(
@@ -252,9 +240,7 @@ final class PreviewSmokeTests: XCTestCase {
 
         selectTab("对话")
         let draft = "synthetic draft cleared with renderer"
-        reveal(draftField)
-        draftField.tap()
-        draftField.typeText(draft)
+        typeNewMockDraft(draft)
         tapButton("keyboard.dismiss")
         selectTab("设置")
         tapButton("action.clearCache")
@@ -343,9 +329,7 @@ final class PreviewSmokeTests: XCTestCase {
 
         selectTab("对话")
         let draft = "synthetic chat while renderer is unavailable"
-        reveal(draftField)
-        draftField.tap()
-        draftField.typeText(draft)
+        typeNewMockDraft(draft)
         tapButton("keyboard.dismiss")
         tapButton("action.sendMock")
         XCTAssertFalse((draftField.value as? String ?? "").contains(draft))
@@ -876,10 +860,22 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
-    private func enterDialogueDraft(_ text: String) {
-        reveal(draftField)
+    private func typeNewMockDraft(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        reveal(draftField, file: file, line: line)
         draftField.tap()
-        draftField.typeText(text)
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), file: file, line: line)
+        // Observe the first edit before delivering the rest to the focused
+        // keyboard. Keep the complete value as the precondition for the next action.
+        let first = String(text.prefix(1))
+        app.typeText(first)
+        XCTAssertEqual(draftField.value as? String, first, file: file, line: line)
+        app.typeText(String(text.dropFirst()))
+        XCTAssertEqual(draftField.value as? String, text, file: file, line: line)
+    }
+
+    @MainActor
+    private func enterDialogueDraft(_ text: String) {
+        typeNewMockDraft(text)
         tapButton("keyboard.dismiss")
         XCTAssertTrue(waitForKeyboardHidden())
         XCTAssertEqual(draftField.value as? String, text)
