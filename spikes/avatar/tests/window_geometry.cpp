@@ -13,6 +13,12 @@ int main() {
     assert(moved.w == 384 && moved.x >= 1440 && moved.x + moved.w <= 2880);
     auto safe = place({NAN, INFINITY, -1}, {0, 23, 320, 200});
     assert(safe.x >= 0 && safe.y >= 23 && safe.h <= 200 && safe.w <= 320);
+    // Explicit resize and reset share these constraints even on a small replacement display.
+    const Rect narrow{-480, 48, 280, 160};
+    const auto fit = place(defaultPlacement, narrow);
+    assert(fit.w == 120 && fit.h == 160 && fit.x >= narrow.x && fit.y == narrow.y);
+    assert(place({.5, .5, 80}, left).w == 144);
+    assert(place({.5, .5, 1000}, {0, 0, 2560, 1400}).w == 840);
     Gesture drag(20, 30);
     assert(!drag.move(23, 31) && drag.move(28, 30) && drag.move(20, 30));
     assert(!drag.tap());

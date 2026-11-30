@@ -3,6 +3,7 @@
 #import "PortraitView.h"
 #import "PetOutfits.h"
 #import "PetTouch.h"
+#import "PetSettingsWindow.h"
 #import "OutfitImages.h"
 #import "AppearanceWindow.h"
 #import "WorkshopFollower.h"
@@ -32,6 +33,8 @@ static NSString *json(id value) {
     return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
 }
 @interface PetPanel : NSPanel
+@property(nonatomic) BOOL positionLocked;
+- (BOOL)hasDisplacedGesture;
 @property(copy) void (^tap)(NSPoint);
 @property(copy) void (^moved)(void);
 @property(copy) void (^actions)(NSEvent *);
@@ -40,6 +43,14 @@ static NSString *json(id value) {
     NSPoint _down, _origin;
     Pet::Gesture _gesture;
     BOOL _trackingLeft;
+}
+- (void)setPositionLocked:(BOOL)locked {
+    if (_positionLocked == locked) return;
+    _trackingLeft = NO;
+    _positionLocked = locked;
+}
+- (BOOL)hasDisplacedGesture {
+    return _trackingLeft && !_positionLocked && !_gesture.tap();
 }
 - (BOOL)canBecomeKeyWindow {
     return YES;
@@ -55,7 +66,7 @@ static NSString *json(id value) {
         return;
     case NSEventTypeLeftMouseDragged:
         if (!_trackingLeft) return;
-        if (_gesture.move(screen.x, screen.y))
+        if (_gesture.move(screen.x, screen.y) && !_positionLocked)
             [self setFrameOrigin:NSMakePoint(_origin.x + screen.x - _down.x, _origin.y + screen.y - _down.y)];
         return;
     case NSEventTypeLeftMouseUp:
@@ -64,7 +75,7 @@ static NSString *json(id value) {
         _gesture.move(screen.x, screen.y);
         if (_gesture.tap())
             self.tap(e.locationInWindow);
-        else
+        else if (!_positionLocked)
             self.moved();
         return;
     case NSEventTypeRightMouseDown:
@@ -81,8 +92,9 @@ static NSString *json(id value) {
 @end
 @implementation PetController {
     PetPanel *_panel;
-    NSPanel *_settings;
-    NSTextField *_statusText;
+    PetSettingsWindow *_settings;
+    BOOL _saveFailed;
+    NSString *_liveOutfit;
     NSView *_portrait;
     PetOutfits *_outfits;
     PetTouch *_touch;
@@ -154,6 +166,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     _panel.delegate = self;
     _panel.collectionBehavior =
         NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorFullScreenAuxiliary;
+    _panel.positionLocked = [self flag:@"position_locked"];
     _panel.level = [_preferences[@"top"] boolValue] ? NSFloatingWindowLevel : NSNormalWindowLevel;
     _panel.ignoresMouseEvents = [_preferences[@"pass"] boolValue];
     __weak PetController *weak = self;
@@ -163,6 +176,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     _panel.moved = ^{
         [weak savePlacement];
         [weak restorePlacement];
+        [weak updateStatus];
         [weak stage:@"drag_finished"];
     };
     _panel.actions = ^(NSEvent *e) {
@@ -300,7 +314,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     state[@"binding"] = _binding ?: @{};
     state[@"session"] = @(_bindingGeneration);
     BOOL outfit = _outfits.ownsPresentation;
-    BOOL automatic = outfit ? [self automaticForActiveOutfit] : (_follower && !_manualWorkshop);
+    BOOL automatic = [self automaticPresentation];
     NSString *reason = nil;
     if (!_follower || !_binding.count || _bindingArchived || [_appearanceIdentity[@"archived"] boolValue]) reason = @"需要有效会话";
     else if (!connected) reason = @"等待连接 Core";
@@ -519,14 +533,26 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         RegisterEventHotKey(kVK_ANSI_R, cmdKey | optionKey, hot, GetApplicationEventTarget(),
                             kEventHotKeyExclusive, &_hotkey);
 }
+- (BOOL)gazeAvailable {
+    return _surface.web && [config[@"model_order"] count] && !_outfits.ownsPresentation && [_avatar isEqual:@"ready"];
+}
+- (BOOL)automaticPresentation {
+    if (_outfits.ownsPresentation) return [self automaticForActiveOutfit];
+    if ([self gazeAvailable]) return [config[@"core_link"] boolValue];
+    return _follower && !_manualWorkshop;
+}
+- (BOOL)canResume {
+    return _follower && _binding.count && !_bindingArchived && ![_appearanceIdentity[@"archived"] boolValue] &&
+        (_outfits.ownsPresentation ? (![self automaticForActiveOutfit] && [_outfits automaticScope]) : _manualWorkshop);
+}
 - (void)menuNeedsUpdate:(NSMenu *)menu {
     [menu removeAllItems];
     menu.autoenablesItems = NO;
     NSArray *rows = @[
         @[ @"显示并恢复交互", @"restore" ], @[ @"轻触角色", @"gesture" ], @[ @"快捷聊天…", @"chat" ],
         @[ @"暂停动作", @"still" ], @[ @"减少动态", @"reduce" ], @[ @"自动表情", @"expressions" ],
-        @[ @"轻触反馈", @"touch_feedback" ], @[ @"注视", @"gaze" ], @[ @"点击穿透", @"pass" ], @[ @"置顶", @"top" ], @[ @"放大", @"larger" ],
-        @[ @"缩小", @"smaller" ], @[ @"移至下一显示器", @"move" ], @[ @"最小化", @"minimize" ],
+        @[ @"轻触反馈", @"touch_feedback" ], @[ @"注视", @"gaze" ], @[ @"点击穿透", @"pass" ], @[ @"置顶", @"top" ], @[ @"锁定位置", @"position_locked" ],
+        @[ @"放大", @"larger" ], @[ @"缩小", @"smaller" ], @[ @"移至下一显示器", @"move" ], @[ @"最小化", @"minimize" ],
         @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
         @[ @"退出应用", @"quit" ]
     ];
@@ -534,7 +560,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
     if ([NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"])
         rows = [rows arrayByAddingObject:@[@"打开外部聊天应用", @"external_chat"]];
-    if (_follower && (_outfits.ownsPresentation ? [_outfits automaticScope] != nil : _manualWorkshop))
+    if ([self canResume])
         rows = [rows arrayByAddingObject:@[@"恢复自动表现", @"workshop_resume"]];
     for (NSArray *row in rows) {
         NSMenuItem *i = [menu addItemWithTitle:row[0] action:@selector(menuAction:) keyEquivalent:@""];
@@ -542,14 +568,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         i.representedObject = row[1];
         if ([row[1] isEqual:@"still"] && [self flag:@"still"])
             i.title = @"恢复动作";
-        if ((!_surface.web || ![config[@"model_order"] count]) && [@[ @"expressions", @"gaze" ] containsObject:row[1]])
-            i.enabled = _follower && [row[1] isEqual:@"expressions"];
+        if ([row[1] isEqual:@"gaze"]) i.enabled = [self gazeAvailable];
+        if ([row[1] isEqual:@"expressions"]) i.enabled = _follower || [self gazeAvailable];
         if ([row[1] isEqual:@"move"])
             i.enabled = NSScreen.screens.count > 1;
         if ([row[1] isEqual:@"gesture"])
             i.enabled = [self liveTapAvailable] || ([self touchScope] && (_touch.active || !_touch.loading));
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
+    if (_saveFailed) [menu addItemWithTitle:@"偏好保存失败" action:nil keyEquivalent:@""].enabled = NO;
     [_outfits addMenu:menu];
     if (!_outfits || _outfits.defaultPresented) [_workshop addMenusTo:menu target:self action:@selector(menuAction:) motionAllowed:([self canShow] && [self motionAllowed])];
     NSArray *outfits = config[@"model_order"];
@@ -571,15 +598,24 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     return [_preferences[key] boolValue];
 }
 - (void)save {
-    [_preferences writeToURL:_preferencesURL atomically:YES];
+    _saveFailed = ![_preferences writeToURL:_preferencesURL atomically:YES];
+    [self updateStatus];
 }
 - (void)savePlacement {
-    if (_relocating || !_panel.screen)
-        return;
+    if (_relocating || !_panel.screen) return;
+    [self rememberPlacement];
+    [self save];
+}
+- (void)rememberPlacement {
+    if (_relocating || !_panel.screen) return;
     auto a = Pet::remember(rect(_panel.frame), rect(_panel.screen.visibleFrame));
     _preferences[@"placement"] =
         @{@"screen" : screenID(_panel.screen), @"x" : @(a.x), @"y" : @(a.y), @"width" : @(a.width)};
-    [self save];
+}
+- (NSScreen *)preferredScreen:(NSString *)identifier {
+    for (NSScreen *screen in NSScreen.screens)
+        if ([screenID(screen) isEqual:identifier]) return screen;
+    return NSScreen.screens.firstObject;
 }
 - (void)restorePlacement {
     NSDictionary *saved = _preferences[@"placement"];
@@ -589,12 +625,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         !std::isfinite([saved[@"x"] doubleValue]) || !std::isfinite([saved[@"y"] doubleValue]) ||
         !std::isfinite([saved[@"width"] doubleValue]) || [saved[@"width"] doubleValue] <= 0)
         saved = nil;
-    NSScreen *screen = NSScreen.screens.firstObject;
-    for (NSScreen *s in NSScreen.screens)
-        if ([screenID(s) isEqual:saved[@"screen"]]) {
-            screen = s;
-            break;
-        }
+    NSScreen *screen = [self preferredScreen:saved[@"screen"]];
     if (!screen)
         return;
     Pet::Anchor anchor = Pet::defaultPlacement;
@@ -602,6 +633,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         anchor = {[saved[@"x"] doubleValue], [saved[@"y"] doubleValue], [saved[@"width"] doubleValue]};
     else if ([config[@"probe"] boolValue] && [config[@"backend"] isEqual:@"metal"])
         anchor.x = Pet::metalComparisonX;
+    [self place:anchor onScreen:screen];
+}
+- (void)place:(Pet::Anchor)anchor onScreen:(NSScreen *)screen {
     auto r = Pet::place(anchor, rect(screen.visibleFrame));
     _relocating = YES;
     [_panel setFrame:NSMakeRect(r.x, r.y, r.w, r.h) display:YES];
@@ -609,6 +643,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)applicationDidChangeScreenParameters:(NSNotification *)n {
     [self restorePlacement];
+    [self updateStatus];
     [self reportWindow:@"screens_changed"];
 }
 - (void)windowDidChangeBackingProperties:(NSNotification *)n {
@@ -630,6 +665,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)appearanceResources {
     NSMutableDictionary *counts = [[AppearanceWindow liveResources] mutableCopy];
+    NSUInteger settingsWindows = 0;
+    for (NSWindow *window in NSApp.windows)
+        if ([window isKindOfClass:PetSettingsWindow.class]) ++settingsWindows;
+    counts[@"settings_windows"] = @(settingsWindows);
+    counts[@"settings_visible"] = @(_settings.visible);
     counts[@"change_listener"] = @(_outfits.changed != nil);
     counts[@"cached_thumbnails"] = @(_thumbnailCache.count);
     return counts;
@@ -652,6 +692,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
         @"touch":[_touch metrics] ?: @{}, @"appearance_resources":[self appearanceResources], @"window_preview":[_appearance previewMetrics] ?: @{},
         @"appearance":_appearance.window ? [self appearanceState] : @{},
+        @"position_locked":@(_panel.positionLocked), @"save_failed":@(_saveFailed),
         @"motion_allowed" : @([self motionAllowed]),
         @"system_reduce_motion" : @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
         @"effective_system_reduce_motion" : @([self systemReducedMotion]),
@@ -826,8 +867,40 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self save];
 }
 
+- (NSArray<NSString *> *)preferenceKeys {
+    return @[@"top", @"pass", @"position_locked", @"still", @"reduce", @"expressions", @"gaze", @"touch_feedback"];
+}
+- (void)setPreference:(NSString *)key enabled:(BOOL)enabled {
+    if ([self flag:key] == enabled) return;
+    _preferences[key] = @(enabled);
+    if ([key isEqual:@"position_locked"]) {
+        if (_panel.hasDisplacedGesture) [self rememberPlacement];
+        _panel.positionLocked = enabled;
+    } else if ([key isEqual:@"top"]) _panel.level = enabled ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    else if ([key isEqual:@"pass"]) _panel.ignoresMouseEvents = enabled;
+    else {
+        if ([key isEqual:@"still"] || [key isEqual:@"touch_feedback"]) [self retireTouch:key];
+        if (![key isEqual:@"touch_feedback"]) [self applyPreferences];
+    }
+    [self save];
+}
+- (void)adjustLayout:(NSString *)command width:(CGFloat)width {
+    NSArray<NSScreen *> *screens = NSScreen.screens;
+    NSDictionary *saved = _preferences[@"placement"];
+    NSScreen *screen = _panel.screen ?: [self preferredScreen:[saved isKindOfClass:NSDictionary.class] ? saved[@"screen"] : nil];
+    if (!screen) return;
+    Pet::Anchor anchor = Pet::remember(rect(_panel.frame), rect(screen.visibleFrame));
+    if ([command isEqual:@"move"]) {
+        if (screens.count < 2) return;
+        screen = screens[([screens indexOfObject:screen] + 1) % screens.count];
+    } else if ([command isEqual:@"reset_layout"]) anchor = Pet::defaultPlacement;
+    else anchor.width = width;
+    [self place:anchor onScreen:screen];
+    [self savePlacement];
+}
 - (void)menuAction:(NSMenuItem *)item {
     [self action:item.representedObject];
+    [self updateStatus];
 }
 - (void)action:(NSString *)name {
     if ([name hasPrefix:@"outfit/"]) { [_outfits action:name]; [self configureWorkshop]; return; }
@@ -944,26 +1017,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                            }
                        });
                    }];
-    } else if ([name isEqual:@"larger"] || [name isEqual:@"smaller"] || [name isEqual:@"move"]) {
-        [self savePlacement];
-        NSMutableDictionary *p = [_preferences[@"placement"] mutableCopy];
-        if (!p)
-            return;
-        if ([name isEqual:@"move"]) {
-            NSArray *all = NSScreen.screens;
-            p[@"screen"] = screenID(all[([all indexOfObject:_panel.screen] + 1) % all.count]);
-        } else
-            p[@"width"] = @([p[@"width"] doubleValue] * ([name isEqual:@"larger"] ? 1.2 : 1. / 1.2));
-        _preferences[@"placement"] = p;
-        [self restorePlacement];
-        [self savePlacement];
-    } else if ([@[ @"top", @"pass", @"still", @"reduce", @"expressions", @"gaze", @"touch_feedback" ] containsObject:name]) {
-        if ([name isEqual:@"still"] || [name isEqual:@"touch_feedback"]) [self retireTouch:name];
-        _preferences[name] = @(![self flag:name]);
-        [self save];
-        _panel.level = [self flag:@"top"] ? NSFloatingWindowLevel : NSNormalWindowLevel;
-        _panel.ignoresMouseEvents = [self flag:@"pass"];
-        [self applyPreferences];
+    } else if ([name isEqual:@"larger"] || [name isEqual:@"smaller"]) {
+        [self adjustLayout:@"width" width:_panel.frame.size.width * ([name isEqual:@"larger"] ? 1.2 : 1./1.2)];
+    } else if ([name isEqual:@"move"] || [name isEqual:@"reset_layout"]) {
+        [self adjustLayout:name width:0];
+    } else if ([[self preferenceKeys] containsObject:name]) {
+        [self setPreference:name enabled:![self flag:name]];
     } else if ([name isEqual:@"gesture"])
         [self requestTouch:nil];
     [self reportWindow:name];
@@ -979,9 +1038,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)restoreInteraction:(id)sender {
     _hidden = NO;
-    _panel.ignoresMouseEvents = NO;
-    _preferences[@"pass"] = @NO;
-    [self save];
+    [self setPreference:@"pass" enabled:NO];
     if (_panel.miniaturized)
         [_panel deminiaturize:nil];
     [NSApp unhide:nil];
@@ -1107,6 +1164,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [_deadline invalidate];
         BOOL ok = [r[@"status"] isEqual:@"completed"] && !_timedOut;
         BOOL hasPrevious = [r[@"has_model"] boolValue] && !_timedOut;
+        _liveOutfit = [r[@"outfit"] isKindOfClass:NSString.class] ? r[@"outfit"] : nil;
         _avatar = ok || hasPrevious ? @"ready" : @"static";
         _asset = ok ? @"loaded" : r[@"status"];
         _portrait.hidden = ok || hasPrevious;
@@ -1182,6 +1240,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    [_settings close];
+    _settings = nil;
     [_touch finish];
     [_workshop cancelMotion];
     [_chat stop];
@@ -1208,36 +1268,31 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)settings:(id)sender {
     if (!_settings) {
-        _settings = [[NSPanel alloc] initWithContentRect:NSMakeRect(0, 0, 360, 245)
-                                               styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable
-                                                 backing:NSBackingStoreBuffered
-                                                   defer:NO];
-        _settings.title = @"桌宠状态与设置";
-        _settings.releasedWhenClosed = NO;
-        NSStackView *stack = [NSStackView new];
-        stack.orientation = NSUserInterfaceLayoutOrientationVertical;
-        stack.alignment = NSLayoutAttributeLeading;
-        stack.spacing = 12;
-        stack.edgeInsets = NSEdgeInsetsMake(18, 20, 18, 20);
-        _statusText = [NSTextField wrappingLabelWithString:@""];
-        [stack addArrangedSubview:_statusText];
-        NSButton *controls = [NSButton buttonWithTitle:@"桌宠操作…"
-                                                target:self
-                                                action:@selector(openControls:)];
-        [stack addArrangedSubview:controls];
-        if ([config[@"perception_preview"] boolValue])
-            [stack addArrangedSubview:[NSButton buttonWithTitle:@"本机感知设置…" target:self action:@selector(perceptionSettings:)]];
-        _settings.contentView = stack;
-        [_settings center];
+        _settings = [[PetSettingsWindow alloc] initWithPerception:[config[@"perception_preview"] boolValue]
+                                                       appearance:_outfits != nil];
+        __weak PetController *weak = self;
+        _settings.perform = ^(NSString *key, NSNumber *value) {
+            PetController *owner = weak;
+            if ([[owner preferenceKeys] containsObject:key]) [owner setPreference:key enabled:value.boolValue];
+            else if ([key isEqual:@"width"]) [owner adjustLayout:key width:value.doubleValue];
+            else if ([key isEqual:@"refresh"]) { [owner updateStatus]; return; }
+            else if ([key isEqual:@"appearance"]) [owner openAppearance];
+            else if (![key isEqual:@"workshop_resume"] || [owner canResume]) [owner action:key];
+            [owner updateStatus];
+        };
+        NSScreen *screen = _panel.screen ?: NSScreen.mainScreen;
+        NSRect work = screen.visibleFrame, pet = _panel.frame, frame = _settings.frame;
+        CGFloat x = NSMinX(pet) - frame.size.width - 12;
+        if (x < NSMinX(work)) x = NSMaxX(pet) + 12;
+        frame.size.height = MIN(frame.size.height, work.size.height);
+        x = MAX(NSMinX(work), MIN(x, NSMaxX(work) - frame.size.width));
+        frame.origin = NSMakePoint(x, NSMidY(work) - frame.size.height/2);
+        [_settings setFrame:[_settings constrainFrameRect:frame toScreen:screen] display:NO];
     }
-    [self updateStatus];
     [_settings makeKeyAndOrderFront:nil];
+    [self updateStatus];
     [NSApp activateIgnoringOtherApps:YES];
 }
-- (void)openControls:(NSButton *)button {
-    [_menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, button.bounds.size.height) inView:button];
-}
-- (void)perceptionSettings:(id)sender { [self action:@"perception_settings"]; }
 - (NSString *)perceptionLabel {
     NSDictionary *summary = _health[@"perception"];
     if (!summary) return @"连接受限";
@@ -1258,17 +1313,23 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _tray.button.title = [@" 感知·" stringByAppendingString:label];
         _tray.button.imagePosition = NSImageLeft;
     }
-    if (!_statusText)
-        return;
-    _statusText.stringValue = [NSString
-        stringWithFormat:@"Host  %@\nCore  %@\nRenderer  %@\n角色  %@\n资源  %@",
-                         _health[@"host"] ?: @"unavailable", _health[@"core"] ?: @"unavailable",
-                         [_asset isEqual:@"timeout"]
-                             ? @"Web · 静态降级"
-                             : (_surface.web ? (_ready ? @"Web · online" : @"Web · loading") : @"Metal"),
-                         _avatar, _asset];
-    if ([config[@"perception_preview"] boolValue])
-        _statusText.stringValue=[_statusText.stringValue stringByAppendingFormat:@"\n感知  %@",[self perceptionLabel]];
+    if (!_settings.visible) return;
+    NSMutableDictionary *flags = [NSMutableDictionary new];
+    for (NSString *key in [self preferenceKeys]) flags[key] = @([self flag:key]);
+    BOOL live = [self gazeAvailable];
+    NSString *name = live ? (_liveOutfit ?: @"Live2D") : (_outfits.appearanceLabel ?: config[@"appearance"]);
+    BOOL automatic = [self automaticPresentation];
+    NSString *status = [NSString stringWithFormat:@"当前形象　%@\n表现模式　%@\nHost  %@　·　Core  %@\nRenderer  %@　·　角色  %@　·　资源  %@",
+        name ?: @"未知", automatic ? @"自动" : @"手动", _health[@"host"] ?: @"unavailable", _health[@"core"] ?: @"unavailable",
+        [_asset isEqual:@"timeout"] ? @"Web · 静态降级" : (_surface.web ? (_ready ? @"Web · online" : @"Web · loading") : @"Metal"),
+        _avatar, _asset];
+    if ([config[@"perception_preview"] boolValue]) status = [status stringByAppendingFormat:@"\n感知  %@", [self perceptionLabel]];
+    NSString *motion = [NSString stringWithFormat:@"系统减少动态　%@（只读）\n有效动态状态　%@%@",
+        [self systemReducedMotion] ? @"开" : @"关", [self flag:@"still"] ? @"动作已暂停" :
+        ([self motionAllowed] ? @"允许动态" : @"已减少动态"), live ? @"" : @"\n注视需要已就绪的 Live2D 模型"];
+    [_settings displayFlags:flags size:_panel.frame.size screen:_panel.screen.localizedName ?: @"暂无显示器"
+                   canMove:NSScreen.screens.count > 1 gaze:live expressions:(_follower || live) resume:[self canResume]
+                    motion:motion status:status saveFailed:_saveFailed];
 }
 - (void)poll:(NSTimer *)timer {
     if (_polling)
