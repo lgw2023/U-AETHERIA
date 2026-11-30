@@ -11,6 +11,14 @@ NSString *outfitImageDigest(NSData *bytes) {
     return text;
 }
 
+NSDictionary *expressionDescriptor(NSString *outfit) {
+    return outfit ? config[@"outfit_expressions"][outfit] : nil;
+}
+
+NSString *expressionImagePath(NSString *outfit, NSString *code) {
+    return [NSString stringWithFormat:@"expression/%@/%@", outfit, code];
+}
+
 static NSImage *decodedPortrait(NSData *bytes) {
     CGImageSourceRef source = bytes ? CGImageSourceCreateWithData((__bridge CFDataRef)bytes, NULL) : NULL;
     if (!source) return nil;

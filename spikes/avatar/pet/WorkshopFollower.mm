@@ -240,7 +240,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         _current = item;
         NSString *code = _expressions ? @{@"thinking":@"E07", @"speaking":@"E01"}[item[@"semantic_state"]] : nil;
         dispatch_queue_t io = _io;
-        [_staticTarget presentAutomatic:code ?: @"E02" request:item valid:^BOOL{
+        [_staticTarget presentAutomatic:code ?: _staticTarget.neutralCode request:item valid:^BOOL{
             WorkshopFollower *s = weak;
             return s && revision == s->_revision && [s->_current[@"command_id"] isEqual:item[@"command_id"]] &&
                 [s->_current[@"expires_at"] doubleValue] > NSDate.date.timeIntervalSince1970 * 1000;

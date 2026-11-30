@@ -25,10 +25,10 @@ def outfit_resources(head):
     art = Path("docs/art-direction")
     indexes = (art/"qiguang-c03-review-index.json", art/"qiguang-work-closing-review-index.json")
     paths = {
-        *indexes, art/"qiguang-work-book-putdown-sources.json",
+        *indexes, art/"qiguang-work-book-putdown-sources.json", art/"qiguang-work-expression-sources.json",
         Path("docs/quality/qiguang-work-close-putdown-r01-2026-11-29.json"),
         AVATAR/"pet/qiguang_sample.py", AVATAR/"pet/qiguang_work_sample.py",
-        AVATAR/"pet/qiguang_joined_work_sample.py", AVATAR/"art-preview/verify-review-index.py",
+        AVATAR/"pet/qiguang_full_work_sample.py", AVATAR/"pet/qiguang_joined_work_sample.py", AVATAR/"art-preview/verify-review-index.py",
         AVATAR/"art-preview/pose-preview-core.js",
     }
     for index in indexes:

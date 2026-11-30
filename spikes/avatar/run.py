@@ -179,9 +179,11 @@ def bridge(args, catalog):
     config["outfit_motions"] = {k: {**p.motion.descriptor(), "installed": p.path.is_file()}
                                 for k, p in outfits.motions.items()} if outfits else {}
     if outfits:
-        from base_expressions import DIGEST
-        pack = outfits.expressions
-        config["base_expressions"] = dict(digest=DIGEST, entries=pack.spec["entries"], installed=pack.path.is_file())
+        config["outfit_expressions"] = {
+            outfit: dict(digest=pack.identity, entries=pack.spec["entries"], neutral=pack.neutral,
+                         installed=pack.path.is_file(), resource="expressions" if outfit == "base" else "work-expressions")
+            for outfit, pack in outfits.expression_packs.items()}
+        config["base_expressions"] = config["outfit_expressions"]["base"]
     config["outfit_core_configured"] = bool(getattr(args, "core_state", None))
     config["static_outfits"] = outfits is not None
     config["workshop_link"] = native_link is not None
@@ -219,7 +221,9 @@ def bridge(args, catalog):
             try:
                 key = self.path_key()
                 if outfits and key.startswith("expression/"):
-                    self.reply(outfits.expressions.image(key.removeprefix("expression/")), "image/png")
+                    parts = key.split("/")
+                    outfit, code = ("base", parts[1]) if len(parts) == 2 else parts[1:]
+                    self.reply(outfits.expression_packs[outfit].image(code), "image/png")
                     return
                 if outfits and key in ("motion/base", "motion/work"):
                     self.reply(outfits.motions[key.split("/")[1]].read(), "application/octet-stream")

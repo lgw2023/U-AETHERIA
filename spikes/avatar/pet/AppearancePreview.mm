@@ -39,9 +39,7 @@ static NSHashTable *liveImages, *livePlayers;
             livePlayers = [NSHashTable weakObjectsHashTable];
         }
 #endif
-        NSMutableDictionary *entries = [NSMutableDictionary new];
-        for (NSDictionary *e in config[@"base_expressions"][@"entries"]) entries[e[@"id"]] = e;
-        _entries = entries;
+
     }
     return self;
 }
@@ -49,7 +47,7 @@ static NSHashTable *liveImages, *livePlayers;
     NSWindow *window = _view.window;
     return window.visible && !window.miniaturized && !NSApp.hidden;
 }
-- (NSString *)neutralCode { return [_outfit isEqual:@"base"] ? @"E02" : @"W01"; }
+- (NSString *)neutralCode { return expressionDescriptor(_outfit)[@"neutral"]; }
 - (NSString *)status {
     NSString *name = [_outfit isEqual:@"base"] ? @"基础装" : @"工作装";
     NSString *pose = _shown ? (_entries[_shown][@"name"] ?: @"空手") : @"";
@@ -84,7 +82,7 @@ static NSHashTable *liveImages, *livePlayers;
         return [self resourceReason:[_outfit stringByAppendingString:@"-motion"]];
     }
     if ([action isEqual:self.neutralCode]) return nil;
-    return [_outfit isEqual:@"base"] && _entries[action] ? [self resourceReason:@"expressions"] : @"此衣装没有该表情";
+    return _entries[action] ? [self resourceReason:expressionDescriptor(_outfit)[@"resource"]] : @"此衣装没有该表情";
 }
 - (void)loadNeutral {
     _message = [self resourceReason:_outfit];
@@ -95,6 +93,9 @@ static NSHashTable *liveImages, *livePlayers;
     [self retire];
     if (![_outfit isEqual:outfit]) _neutral = nil;
     _outfit = [outfit copy];
+    NSMutableDictionary *entries = [NSMutableDictionary new];
+    for (NSDictionary *e in expressionDescriptor(outfit)[@"entries"]) entries[e[@"id"]] = e;
+    _entries = entries;
     [self showNeutral];
     [self loadNeutral];
 }
@@ -174,7 +175,7 @@ static NSHashTable *liveImages, *livePlayers;
         if (!neutral || operation.cancelled) return;
         if ([action isEqual:@"play"]) snapshot = readOutfitMotion(outfit, motion, neutral, operation);
         else image = [action isEqual:code] ? neutral :
-            readOutfitImage([@"expression/" stringByAppendingString:action], entry[@"sha256"]);
+            readOutfitImage(expressionImagePath(outfit, action), entry[@"sha256"]);
     }];
     __weak AppearancePreview *weak = self;
     op.completionBlock = ^{
