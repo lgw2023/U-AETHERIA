@@ -644,7 +644,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
         @"workshop" : [_workshop state] ?: @{},
 #ifdef PET_INSTRUMENTATION
-        @"appearance_resources":[self appearanceResources], @"window_preview":[_appearance previewMetrics] ?: @{},
+        @"touch":[_touch metrics] ?: @{}, @"appearance_resources":[self appearanceResources], @"window_preview":[_appearance previewMetrics] ?: @{},
         @"appearance":_appearance.window ? [self appearanceState] : @{},
         @"motion_allowed" : @([self motionAllowed]),
         @"system_reduce_motion" : @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
@@ -686,7 +686,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     return [_portrait isKindOfClass:PortraitView.class] ? (PortraitView *)_portrait : nil;
 }
 - (NSDictionary *)touchScope {
-    if (_finishing || ![self flag:@"touch_feedback"] || [self flag:@"still"] ||
+    if (_finishing || _outfits.returningDefault || ![self flag:@"touch_feedback"] || [self flag:@"still"] ||
         ![self canShow] || _follower.switching || _bindingArchived ||
         (_binding.count && ![_health[@"core"] isEqual:@"online"])) return nil;
     PortraitView *source = [self staticPortrait];
@@ -703,7 +703,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (automatic && !idle) return nil;
     return @{@"window":@(_panel.windowNumber), @"binding":_binding ?: @{}, @"session":@(_bindingGeneration),
              @"character":_binding[@"character_id"] ?: config[@"character_id"] ?: @"",
-             @"outfit":outfit ? _outfits.activeOutfit : @"default", @"lease":lease ?: @{},
+             @"outfit":outfit ? _outfits.activeOutfit : @"default", @"lease":lease ?: _outfits.staticOwnership ?: @{},
              @"selection":outfit ? _outfits.staticSelection : state[@"selection"],
              @"generation":@(_generation), @"idle":idle ?: @{}};
 }
@@ -800,6 +800,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self applyPreferences];
 }
 - (void)selectOutfit:(NSMenuItem *)item {
+    [self retireTouch:@"binding"];
     [self armDeadline];
     [self js:@"select" value:item.representedObject];
 }

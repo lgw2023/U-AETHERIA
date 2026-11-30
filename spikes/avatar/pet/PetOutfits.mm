@@ -536,6 +536,9 @@ static NSImage *fullPortrait(NSData *data) {
     if (self.defaultPresented) return _portrait;
     return self.expressionsInstalled && [self automaticScope] ? _view : nil;
 }
+- (NSDictionary *)staticOwnership {
+    return @{@"active":_active ?: @{}, @"renderer_lease":_rendererLease ?: @"", @"revision":@(_revision)};
+}
 - (NSString *)staticSelection { return _expressionID ?: _automaticID ?: self.neutralCode; }
 - (NSDictionary *)automaticScope { return _leaseInvalid ? nil : [self expressionBinding]; }
 - (NSDictionary *)expressionWatch {

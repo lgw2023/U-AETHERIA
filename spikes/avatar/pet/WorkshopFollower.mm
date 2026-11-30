@@ -227,11 +227,9 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 #endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
-            {
-                NSMutableDictionary *request = [item mutableCopy];
-                [request addEntriesFromDictionary:body];
-                [self apply:request revision:revision];
-            }
+            NSMutableDictionary *request = [item mutableCopy];
+            [request addEntriesFromDictionary:body];
+            [self apply:request revision:revision];
         });
     });
 }
@@ -253,7 +251,6 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     __weak WorkshopFollower *weak = self;
     if (_staticTarget) {
         [_staticTarget retireAutomatic];
-        _current = item;
         NSString *code = _expressions ? @{@"thinking":@"E07", @"speaking":@"E01"}[item[@"semantic_state"]] : nil;
         dispatch_queue_t io = _io;
         [_staticTarget presentAutomatic:code ?: _staticTarget.neutralCode request:item valid:^BOOL{
@@ -273,6 +270,5 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         [self record:@[@"accepted"] intent:item revision:revision];
         [self record:@[@"accepted", @"failed"] intent:item revision:revision];
     }
-    _current = item;
 }
 @end

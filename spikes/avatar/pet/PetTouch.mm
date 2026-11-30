@@ -11,7 +11,7 @@
     PortraitView *_source, *_overlay;
     __weak NSImage *_original;
     NSTimer *_deadline;
-    NSUInteger _serial;
+    NSUInteger _serial, _loads, _assignments;
 }
 - (instancetype)initWithStage:(NSView *)stage log:(NSURL *)url {
     if ((self = [super init])) {
@@ -34,11 +34,14 @@
 - (void)record:(NSString *)phase reason:(NSString *)reason at:(double)time {
     NSDictionary *event = @{@"phase":phase, @"reason":reason, @"ms":@(time), @"token":@(_serial),
         @"selection":_request[@"selection"] ?: @"", @"outfit":_request[@"outfit"] ?: @"",
-        @"window":_request[@"window"] ?: @0, @"loading":@(self.loading),
+        @"loads":@(_loads), @"assignments":@(_assignments), @"window":_request[@"window"] ?: @0, @"loading":@(self.loading),
         @"temporary":@(_overlay.image != nil), @"timer":@(_deadline.valid)};
     if (_events.count == 64) [_events removeObjectAtIndex:0];
     [_events addObject:event];
     [_events writeToURL:_log atomically:YES];
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"pet_touch", @"event":event});
+#endif
 }
 - (void)skip:(NSString *)reason { [self record:@"skipped" reason:reason at:nowMs()]; }
 - (void)end:(NSString *)phase reason:(NSString *)reason {
@@ -69,6 +72,7 @@
     if (![self valid:token]) { [self retire:@"scope"]; return; }
     if (!image) { [self end:@"failed" reason:@"resource"]; return; }
     [self record:@"ready" reason:@"" at:nowMs()];
+    ++_assignments;
     _overlay.image = image;
     _overlay.hidden = NO;
     _source.alphaValue = 0;
@@ -104,6 +108,7 @@
     NSUInteger token = ++_serial;
     _source = source;
     _original = source.image;
+    ++_loads;
     [self record:@"accepted" reason:@"" at:nowMs()];
     __weak PetTouch *weak = self;
     NSBlockOperation *operation = [NSBlockOperation new];
@@ -121,6 +126,13 @@
     _operation = operation;
     [_queue addOperation:operation];
 }
+#ifdef PET_INSTRUMENTATION
+- (NSDictionary *)metrics {
+    return @{@"active":@(self.active), @"loading":@(self.loading), @"temporary":@(_overlay.image != nil),
+             @"timer":@(_deadline.valid), @"callback":@(_operation != nil || _deadline != nil),
+             @"loads":@(_loads), @"assignments":@(_assignments)};
+}
+#endif
 - (void)finish {
     [self retire:@"exit"];
     [_queue waitUntilAllOperationsAreFinished];
