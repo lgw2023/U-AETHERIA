@@ -79,7 +79,7 @@ public struct CorePreviewTransport: CorePreviewTransporting {
 /// A separate bounded collector for each request. The lock covers cancellation
 /// from a Swift Task and the URLSession delegate queue. Data is capped while it
 /// arrives, rather than after URLSession has allocated an unbounded response.
-private final class CorePreviewBoundedRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+final class CorePreviewBoundedRequest: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private var continuation: CheckedContinuation<(Data, HTTPURLResponse), Error>?
     private var session: URLSession?

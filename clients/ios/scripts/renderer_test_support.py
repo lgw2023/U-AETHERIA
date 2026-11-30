@@ -37,7 +37,8 @@ def inject_test_environment(document, values):
     if not candidates:
         raise ValueError("No AetheriaPreviewUITests target in the generated xctestrun.")
     # A literal http:// URL is rewritten as http:/ when Xcode expands test paths.
-    # IOS-04 also supplies ASCII JSON configuration through this same envelope.
+    # IOS-04/05 also supply ASCII JSON configurations through this envelope;
+    # the independent history bridge stays separate from normal/drop fixtures.
     encoded = {name + "_BASE64": base64.b64encode(url.encode("ascii")).decode("ascii")
                for name, url in values.items()}
     for target in candidates:

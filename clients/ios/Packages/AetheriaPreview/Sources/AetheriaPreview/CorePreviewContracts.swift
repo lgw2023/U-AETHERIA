@@ -174,7 +174,7 @@ public struct CorePreviewEnvelope: Decodable, Equatable, Sendable {
 enum CorePreviewWire {
     static let maximumBytes = 131_072
     private static let safeErrorCodes: Set<String> = [
-        "invalid_request", "not_found", "id_conflict", "queue_full", "archived", "stale_owner",
+        "invalid_request", "invalid_cursor", "not_found", "id_conflict", "queue_full", "archived", "stale_owner",
         "persistence_failed", "unavailable", "stopping", "core_rejected", "core_unavailable",
         "core_identity_mismatch", "bridge_unavailable", "bridge_busy", "stale_core",
         "scope_mismatch", "unauthorized", "invalid_origin", "request_too_large",

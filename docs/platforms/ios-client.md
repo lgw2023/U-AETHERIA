@@ -6,9 +6,13 @@
 
 IOS-03 受测提交 `81126990188159337054bad7bd4c20a1b5a606c9` 已通过仓库四组、当时的 iOS 七阶段、83 项 Swift 测试和 12 项原生 UI 测试；实际 VoiceOver 实听未执行。合并提交为 `487bd147f9fbde95d5f96f2b48f7908bac0467d0`。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/174#issuecomment-7272942889)记录布局、生命周期、草稿和焦点专项结果。
 
-当前 [IOS-04 / Issue #180](https://github.com/lgw2023/U-AETHERIA/issues/180) 已实现独立 Core 会话模式，等待 Mac 正式验收。仅 Debug Simulator 显式启用时，原生客户端使用真实 `URLSession`，经 `127.0.0.1` 临时 HTTP 桥访问既有私有 Host/Core 和 SQLite；专属 profile 只运行 `mock` adapter 的合成数据。默认四页及原有 12 项 Mock 回归继续保留。进入后台退役旧响应，恢复查询原 operation；草稿仍需显式发送，连接失败不会生成本地成功回执。
+[IOS-04 / PR #183](https://github.com/lgw2023/U-AETHERIA/pull/183) 已通过 Mac 验收并合并，[Issue #180](https://github.com/lgw2023/U-AETHERIA/issues/180) 已完成。仅 Debug Simulator 显式启用时，独立 Core 会话模式使用真实 `URLSession`，经 `127.0.0.1` 临时 HTTP 桥访问既有私有 Host/Core 和 SQLite；专属 profile 只运行 `mock` adapter 的合成数据。默认四页及原有 12 项 Mock 回归继续保留。进入后台退役旧响应，恢复查询原 operation；草稿仍需显式发送，连接失败不会生成本地成功回执。
 
-[Core 会话说明](../../clients/ios/core-session.md)记录运行和证据要求。IOS-04 验收目标为当前九阶段、108 项 Swift 测试及 16 项原生 UI 测试，尚未取得 Mac 通过结论。`core-network` 自动将 Swift 身份/内容与 SQLite 核对；原生新增 4 项 receipt 另须在 Mac 与对应 audit 逐项核对。本切片未交付公共 API、设备配对或产品同步；iOS 17 等配置仅用于实验，不冻结下述平台选型。
+IOS-04 最终受测提交为 `b3920c069866269be2f1673ebb62c101a4595d44`，代码树为 `ddf113c6eeed57aeb158a41a92e774b2c3281394`，合并提交为 `f47ff8959dd703d8d0779c093e1a36be810e66b9`。仓库四组与当时的 iOS 九阶段在同一干净提交全部退出 0、零跳过，108 项 Swift 测试、4 个真实网络场景和 16 项原生 UI 通过。四份原生附件已与 **UI 阶段自己的 SQLite audit** 逐项匹配，正常桥 3 个 operation、丢回应桥 1 个。实际 VoiceOver 实听和真机验收未执行，IOS-02 全套真实素材专项未重跑。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/183#issuecomment-7276341621)与 [Core 会话说明](../../clients/ios/core-session.md)记录这次历史验收。
+
+当前 [IOS-05 / Issue #189](https://github.com/lgw2023/U-AETHERIA/issues/189) 已实现独立历史页及其任务/响应 lease，等待最终提交的 Mac 验收。它复用 A18 的 `conversation_history_window` 和 `conversation_status`，仅保留最多 20 条、120 KiB 的一页，沿 Core 返回的 cursor 在固定快照中翻页。状态查询只提示新消息，不替换当前页；显式“回到最新”才读取新快照。作用域、Core generation 或历史 lifecycle 改变后清除旧页并要求显式重新载入，历史读取不修改在途操作或草稿。
+
+本轮入口新增 `history-network`，共十阶段；Swift 测试保留 IOS-04 的 108 项并增加历史测试，原生 UI 为原 16 项加历史 2 项，共 18 项，均须取得本轮 Mac 结果。历史 UI 使用第三套独立桥，23 个实际提交的播种 operation 加 2 个原生 operation，共 25 个；原正常桥 3 个及丢回应桥 1 个继续单独核对。两份历史原生附件须与 UI 自己的历史桥审计核对，详见 [Core 历史说明](../../clients/ios/core-history.md)。这些实验尚未交付公共 API、设备配对或产品同步；iOS 17 等配置不冻结下述平台选型。
 
 ## 技术方向
 

@@ -700,10 +700,233 @@ final class PreviewSmokeTests: XCTestCase {
         let generation: String
     }
 
+    @MainActor
+    func testCoreHistoryPagingKeepsSnapshotUntilExplicitLatest() throws {
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_HISTORY_CONFIG_BASE64", historyEvidence: true)
+        selectCoreTab("历史")
+        var pages = [try readHistoryPage()]
+        let snapshot = try historyInteger(pages[0], "as_of")
+        var seen = Set(try historySequences(pages[0]))
+        for _ in 0..<8 {
+            guard pages.last?["has_older"] as? Bool == true else { break }
+            tapCoreControl("core.history.older")
+            let page = try readHistoryPage()
+            XCTAssertEqual(try historyInteger(page, "as_of"), snapshot)
+            let sequences = try historySequences(page)
+            XCTAssertTrue(seen.isDisjoint(with: sequences), "History pages repeated committed records")
+            seen.formUnion(sequences)
+            pages.append(page)
+        }
+        XCTAssertGreaterThanOrEqual(pages.count, 3)
+        XCTAssertEqual(pages.last?["has_older"] as? Bool, false)
+        XCTAssertGreaterThan(seen.count, 40)
+        tapCoreControl("core.history.newer")
+        let olderPage = try readHistoryPage()
+        XCTAssertEqual(try historySequences(olderPage), try historySequences(pages[pages.count - 2]))
+        pages.append(olderPage)
+
+        selectCoreTab("对话")
+        let input = "ios05 native new message while reading old history"
+        enterCoreDraft(input)
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        assertCoreLabel("core.committed", "mock reply")
+        enterCoreDraft("unsent draft while browsing history")
+        selectCoreTab("历史")
+        let notice = app.staticTexts["core.history.notice"]
+        let newMessage = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "有新消息"), object: notice
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [newMessage], timeout: 10), .completed)
+        let preserved = try readHistoryPage()
+        XCTAssertEqual(try historyPageData(preserved), try historyPageData(olderPage))
+        pages.append(preserved)
+        capture("core-history-old-page-new-message-notice")
+        tapCoreControl("core.history.latest")
+        let latest = try readHistoryPage()
+        XCTAssertGreaterThan(try historyInteger(latest, "as_of"), snapshot)
+        XCTAssertEqual(latest["has_newer"] as? Bool, false)
+        pages.append(latest)
+        selectCoreTab("对话")
+        XCTAssertEqual(coreDraft.value as? String, "unsent draft while browsing history")
+        reveal(coreDraft)
+        coreDraft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText(" kept")
+        XCTAssertEqual(coreDraft.value as? String, "unsent draft while browsing history kept")
+        tapButton("core.keyboard.dismiss")
+        let operation = try historyOperationEvidence()
+        XCTAssertEqual(operation["submission_count"] as? Int, 1)
+        XCTAssertEqual(operation["phase"] as? String, "completed")
+        let items = try XCTUnwrap(latest["items"] as? [[String: Any]])
+        XCTAssertTrue(items.contains { ($0["operation"] as? String) == (operation["operation"] as? String) })
+        try attachNativeHistory("history-native-paging", pages: pages, operation: operation)
+    }
+
+    @MainActor
+    func testCoreHistoryReadingPreservesActiveOperationAndRecovery() throws {
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_HISTORY_CONFIG_BASE64", historyEvidence: true)
+        selectCoreTab("历史")
+        _ = try readHistoryPage()
+        tapCoreControl("core.history.older")
+        let before = try readHistoryPage()
+        selectCoreTab("对话")
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.partial", "mock")
+        enterCoreDraft("next draft survives independent history")
+        let original = coreReceipt()
+        selectCoreTab("历史")
+        tapCoreControl("core.history.older")
+        // Keep the in-flight part short enough for the actual 45-second Core
+        // deadline. The full page is independently joined to SQLite later.
+        let during = try readHistoryPage(maximumBodyAssertions: 1)
+        XCTAssertEqual(try historyInteger(during, "as_of"), try historyInteger(before, "as_of"))
+        XCTAssertLessThan(try historySequences(during).last ?? 0, try historySequences(before).first ?? 0)
+        selectCoreTab("对话")
+        assertCoreLabel("core.partial", "mock")
+        XCTAssertEqual(coreDraft.value as? String, "next draft survives independent history")
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        XCTAssertEqual(coreReceipt(), original)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        let operation = try historyOperationEvidence()
+        XCTAssertEqual(operation["phase"] as? String, "interrupted")
+        selectCoreTab("连接")
+        let beforeReconnect = try historyAppliedLease()
+        tapCoreControl("core.action.disconnect")
+        selectCoreTab("历史")
+        XCTAssertFalse(app.buttons["core.history.older"].isEnabled)
+        let offline = try readHistoryPage()
+        XCTAssertEqual(try historyPageData(offline), try historyPageData(during))
+        selectCoreTab("连接")
+        tapCoreControl("core.action.reconnect")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        waitForHistoryAppliedLease(after: beforeReconnect)
+        selectCoreTab("历史")
+        assertCoreLabel("core.history.loading", "读取就绪")
+        selectCoreTab("连接")
+        // Capture the settled response after the history tab's onAppear check.
+        // Do not start another status request before entering the background.
+        let afterReconnect = try historyAppliedLease()
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(
+            predicate: NSPredicate { candidate, _ in
+                guard let application = candidate as? XCUIApplication else { return false }
+                return application.state == .runningBackground || application.state == .runningBackgroundSuspended
+            }, object: app
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        selectCoreTab("连接")
+        waitForHistoryAppliedLease(after: afterReconnect)
+        let afterHome = try historyAppliedLease()
+        let recovered = try readHistoryPage()
+        XCTAssertEqual(try historyPageData(recovered), try historyPageData(during))
+        XCTAssertEqual(coreReceipt(), original)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        selectCoreTab("对话")
+        XCTAssertEqual(coreDraft.value as? String, "next draft survives independent history")
+        capture("core-history-recovery-preserves-current-operation-and-draft")
+        try attachNativeHistory("history-native-active",
+                                pages: [before, during, offline, recovered], operation: operation,
+                                recovery: ["before_reconnect": beforeReconnect, "after_reconnect": afterReconnect,
+                                           "after_home": afterHome])
+    }
+
+    @MainActor
+    private func readHistoryPage(maximumBodyAssertions: Int = 20) throws -> [String: Any] {
+        selectCoreTab("历史")
+        let loaded = app.staticTexts["core.history.loaded"]
+        XCTAssertTrue(loaded.exists || loaded.waitForExistence(timeout: 10))
+        assertCoreLabel("core.history.loading", "读取就绪")
+        selectCoreTab("连接")
+        let raw = readCoreValue("core.history.receipt")
+        let page = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+        let items = try XCTUnwrap(page["items"] as? [[String: Any]])
+        XCTAssertLessThanOrEqual(items.count, 20)
+        selectCoreTab("历史")
+        assertCoreLabel("core.history.loading", "读取就绪")
+        for item in items.prefix(maximumBodyAssertions) {
+            let seq = try historyInteger(item, "seq")
+            if (item["content_omitted"] as? NSNumber)?.intValue == 1 {
+                XCTAssertTrue(app.staticTexts["core.history.omitted.\(seq)"].exists)
+            } else if let content = item["content"] as? String {
+                let body = app.staticTexts["core.history.body.\(seq)"]
+                XCTAssertTrue(body.exists, "History record \(seq) is missing from the native view")
+                XCTAssertEqual(body.label, content)
+            } else {
+                XCTAssertTrue(app.staticTexts["core.history.noContent.\(seq)"].exists)
+            }
+        }
+        return page
+    }
+
+    private func historyInteger(_ value: [String: Any], _ key: String) throws -> Int {
+        try XCTUnwrap((value[key] as? NSNumber)?.intValue)
+    }
+
+    private func historySequences(_ page: [String: Any]) throws -> [Int] {
+        try XCTUnwrap(page["items"] as? [[String: Any]]).map { try historyInteger($0, "seq") }
+    }
+
+    private func historyPageData(_ page: [String: Any]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: page, options: [.sortedKeys])
+    }
+
+    @MainActor
+    private func historyAppliedLease() throws -> UInt64 {
+        try XCTUnwrap(UInt64(readCoreValue("core.history.appliedLease")))
+    }
+
+    @MainActor
+    private func waitForHistoryAppliedLease(after previous: UInt64) {
+        let label = app.staticTexts["core.history.appliedLease"]
+        XCTAssertTrue(label.exists || label.waitForExistence(timeout: 5))
+        if let value = UInt64(label.label), value > previous { return }
+        let applied = XCTNSPredicateExpectation(
+            predicate: NSPredicate { candidate, _ in
+                guard let value = UInt64((candidate as? XCUIElement)?.label ?? "") else { return false }
+                return value > previous
+            }, object: label
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [applied], timeout: 15), .completed,
+                       "No new history response was applied after recovery")
+    }
+
+    @MainActor
+    private func historyOperationEvidence() throws -> [String: Any] {
+        selectCoreTab("对话")
+        let submitted = readCoreValue("core.submitted")
+        let response: Any = app.staticTexts["core.committed"].exists
+            ? app.staticTexts["core.committed"].label as Any : NSNull()
+        let identity = coreReceipt()
+        return ["operation": identity.operation, "turn_id": identity.turn, "core_generation": identity.generation,
+                "submission_count": try XCTUnwrap(Int(readCoreValue("core.submissionCount"))),
+                "submitted_text": submitted, "response": response, "phase": readCoreValue("core.phase")]
+    }
+
+    @MainActor
+    private func attachNativeHistory(_ scenario: String, pages: [[String: Any]],
+                                     operation: [String: Any], recovery: [String: UInt64]? = nil) throws {
+        var value: [String: Any] = ["scenario": scenario, "pages": pages, "operation": operation]
+        if let recovery { value["recovery_leases"] = recovery }
+        let data = try JSONSerialization.data(
+            withJSONObject: value,
+            options: [.sortedKeys, .prettyPrinted]
+        )
+        let receipt = XCTAttachment(string: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        receipt.name = scenario
+        receipt.lifetime = .keepAlways
+        add(receipt)
+    }
+
     private enum CoreFixtureError: Error { case missingConfiguration }
 
     @MainActor
-    private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64") throws {
+    private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
+                                   historyEvidence: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -712,6 +935,7 @@ final class PreviewSmokeTests: XCTestCase {
         }
         app.terminate()
         app.launchArguments = ["--preview-core-session"]
+        if historyEvidence { app.launchArguments.append("--preview-history-evidence") }
         // Preserve Base64 through .xctestrun and never attach the secret-bearing
         // launch configuration to XCResult or test failure messages.
         app.launchEnvironment["AETHERIA_CORE_CONFIG_BASE64"] = encoded
@@ -741,6 +965,10 @@ final class PreviewSmokeTests: XCTestCase {
     private func tapCoreControl(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
         let control = app.buttons.matching(identifier: identifier).firstMatch
         reveal(control, file: file, line: line)
+        if identifier.hasPrefix("core.history."), !control.isEnabled {
+            let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: control)
+            XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed, file: file, line: line)
+        }
         XCTAssertTrue(control.isEnabled, "Core control is disabled: \(identifier)", file: file, line: line)
         control.tap()
     }
@@ -761,7 +989,8 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private func selectCoreTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[label]
-        let screen = app.navigationBars[label == "连接" ? "Core 连接" : "Core 对话"]
+        let title = label == "连接" ? "Core 连接" : (label == "历史" ? "Core 历史" : "Core 对话")
+        let screen = app.navigationBars[title]
         XCTAssertTrue(tab.exists || tab.waitForExistence(timeout: 5), file: file, line: line)
         if !tab.isSelected { tab.tap() }
         var opened = screen.exists || screen.waitForExistence(timeout: 5)
