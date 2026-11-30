@@ -2,7 +2,9 @@
 
 ## 当前实验实现
 
-[IOS-01 独立客户端](../../clients/ios/README.md)已由 [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 合并，提供 SwiftUI 四页、内存 Mock 状态机及本地验收入口。[IOS-02 / Issue #166](https://github.com/lgw2023/U-AETHERIA/issues/166) 的首个切片增加前台表现状态、Debug Simulator WKWebView 宿主、既有 Spike B 只读资源桥与合成回归；[运行和验收范围](../../clients/ios/renderer/README.md)明确区分合成画布、固定摘要原画与 Hiyori 开发样本。它不连接真实 Mac；iOS 17 等工程配置仅用于本轮实验，不冻结下述平台选型。实际通过范围以 PR 绑定提交的验收记录为准。
+[IOS-01 独立客户端](../../clients/ios/README.md)与 [IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 已合并，提供 SwiftUI 四页、内存 Mock、Debug Simulator 前台 WKWebView 和既有 Spike B 只读资源桥。[渲染验收范围](../../clients/ios/renderer/README.md)区分合成画布、固定摘要原画与 Hiyori 开发样本。
+
+当前 [IOS-03 / Issue #171](https://github.com/lgw2023/U-AETHERIA/issues/171)增加确定性的本地分段对话、取消与原回合核对，以及直接读取现有 OpenAPI/Event 草案的兼容 fixtures。进入后台退役本地旧流，恢复只核对既有回合；草稿仍需显式发送。[运行与验收说明](../../clients/ios/dialogue/README.md)记录 Mock 权威、候选 DTO 和真实公共接口的区别。此实现不连接真实 Mac；iOS 17 等配置仅用于实验，不冻结下述平台选型。实际通过范围以 PR 绑定提交的验收记录为准。
 
 ## 技术方向
 

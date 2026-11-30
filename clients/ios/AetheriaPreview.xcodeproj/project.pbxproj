@@ -17,6 +17,7 @@
 		A10000000000000000000009 /* AetheriaPreview in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AetheriaPreview */; };
 		A1000000000000000000000A /* AvatarPreviewStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AvatarPreviewStage.swift */; };
 		A1000000000000000000000B /* AvatarWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* AvatarWebView.swift */; };
+		A1000000000000000000000C /* DialoguePreviewDriver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000D /* DialoguePreviewDriver.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -42,6 +43,7 @@
 		A2000000000000000000000A /* AetheriaPreviewUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AetheriaPreviewUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000B /* AvatarPreviewStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPreviewStage.swift; sourceTree = "<group>"; };
 		A2000000000000000000000C /* AvatarWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarWebView.swift; sourceTree = "<group>"; };
+		A2000000000000000000000D /* DialoguePreviewDriver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DialoguePreviewDriver.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -81,6 +83,7 @@
 				A20000000000000000000007,
 				A2000000000000000000000B,
 				A2000000000000000000000C,
+				A2000000000000000000000D,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -184,6 +187,7 @@
 				A10000000000000000000007,
 				A1000000000000000000000A,
 				A1000000000000000000000B,
+				A1000000000000000000000C,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

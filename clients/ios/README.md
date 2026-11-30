@@ -1,6 +1,6 @@
-# iPhone 客户端 · IOS-01 / IOS-02
+# iPhone 客户端 · IOS-01 / IOS-02 / IOS-03
 
-[IOS-01 / PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 已完成并合入主线：独立 SwiftUI App、可移植 Swift Package 状态机和确定性 Mock，包含陪伴、对话、记忆、设置四页。当前 [IOS-02 / Issue #166](https://github.com/lgw2023/U-AETHERIA/issues/166) 接入前台渲染候选，交付状态与生命周期、Simulator Debug 宿主、合成回归和静态降级；操作说明见 [Renderer README](renderer/README.md)。
+[IOS-01 / PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 已交付 SwiftUI 四页与确定性 Mock；[IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 已交付前台渲染候选、生命周期和静态降级。当前 [IOS-03 / Issue #171](https://github.com/lgw2023/U-AETHERIA/issues/171) 增加本地分段对话、停止与状态核对；[对话运行说明](dialogue/README.md)和 [Renderer README](renderer/README.md)分别记录两类实验的输入与验收范围。
 
 默认四页运行内存预览，不连接真实 Mac、调用 Provider 或持久化用户内容。IOS-02 仅在 Debug Simulator 中显式接入本机只读渲染桥，读取已校验资源；真机与 Release 不启用该桥。Mac 唯一权威的产品方向见 [ADR-0021](../../docs/decisions/0021-macos-ios-client-architecture.md)；API 与配对设计分别见 [ADR-0022](../../docs/decisions/0022-api-and-client-contracts.md)、[ADR-0023](../../docs/decisions/0023-device-pairing-and-local-sync.md)。这里的 Mock 类型是客户端实验代码，不是新的公共协议。
 
@@ -21,15 +21,17 @@ open clients/ios/AetheriaPreview.xcodeproj
 | 操作 | 结果 |
 |---|---|
 | 开始 Mock 预览 | 载入“示例 Mac”、示例伙伴、两条合成对话和两条只读合成记忆 |
-| 发送到 Mock | 仅在线且角色已载入、草稿非空时接受；产生一条固定回复和对应 Mock 回执 |
-| 模拟断开 | 保留本次运行中的示例缓存与草稿；发送按钮禁用 |
-| 模拟重连 | 恢复在线；草稿继续等待手动发送，缓存不会自动重新载入 |
+| 发送到 Mock | 仅在线、角色已载入且没有未决回合时接受非空草稿；立即记录一次用户提交，逐段显示合成回复，核对完整结果后加入消息记录 |
+| 停止生成 | 停用旧片段并请求停止；受理回执与最终回合状态分别展示，核对后才显示中断 |
+| 核对状态 | 查询本地 Mock 保存的原回合；不创建新提交，未知结果仍保留原身份 |
+| 模拟断开 | 保留示例缓存、新草稿和原提交身份，退役旧流；发送按钮禁用 |
+| 模拟重连 | 恢复在线并核对尚未完成的原回合；草稿继续等待手动发送，空缓存不会自动重新载入 |
 | 清除本机预览数据 | 清除角色、消息、记忆、草稿与可见回执；保留示例 Host 和连接状态 |
 | 重新载入合成示例 | 仅在线且缓存为空时可用；保留此时新写的草稿，不发送它 |
 | 模拟撤销 | 立即清空缓存、草稿及 Host；阻止重新载入和发送，直到显式重置 |
 | 重置预览 | 回到未开始状态，之后可重新开始 Mock |
 
-草稿最多保留 4,000 个完整 Unicode 字符；聊天保留最近 60 条消息。内容只属于当前 App 进程，结束本次运行后消失。后台切换本身不等于退出进程。时间来自固定合成时钟，界面标为“示例时间”，不代表真实同步时间。
+草稿最多保留 4,000 个完整 Unicode 字符；聊天保留最近 60 条消息。输出期间可以编辑下一份草稿，片段和最终消息不会主动滚动页面或抢走输入焦点。切页保留回合；进入后台停止投递，返回后核对原回合。内容只属于当前 App 进程，结束本次运行后消失。时间来自固定合成时钟，界面标为“示例时间”，不代表真实同步时间。
 
 默认未配置渲染桥时，角色舞台显示中性系统符号和说明。配置后可运行标明来源的合成画布、已核验本机静态原画或既有 Hiyori 开发样本。DeepSeek 默认形象与八形象素材沿用固定路径和摘要，没有替代绘制；图像、模型和 SDK 不进入 Git。
 
@@ -37,16 +39,17 @@ open clients/ios/AetheriaPreview.xcodeproj
 
 | 路径 | 职责 |
 |---|---|
-| `App/` | 四页、共用状态与前台 WKWebView 宿主；Debug Simulator 的局部 ATS 配置 |
-| `Packages/AetheriaPreview/Sources/` | Mock 与独立 Avatar 生命周期状态机；无 UI、网络或磁盘依赖 |
-| `Packages/AetheriaPreview/Tests/` | 连接、草稿、清理、撤销、回执、确定性与有界数据测试 |
+| `App/` | 四页、Mock 对话驱动、共用状态与前台 WKWebView 宿主；Debug Simulator 的局部 ATS 配置 |
+| `Packages/AetheriaPreview/Sources/` | 缓存、对话与 Avatar 生命周期状态机，以及当前草案 DTO；无 UI、网络或磁盘依赖 |
+| `Packages/AetheriaPreview/Tests/` | 状态、清理、回调退役与有界数据测试；`Fixtures/` 的 JSON 与 Python 契约检查共用 |
 | `AetheriaPreview.xcodeproj/` | iPhone App、UI 测试 Target 和共享 Scheme |
-| `UITests/` | 原 5 项回归及新增 3 项渲染首帧、生命周期、静态策略和失败时文字操作测试 |
+| `UITests/` | 原 8 项四页/渲染回归及流结束核对、停止、离线/后台恢复、清理后迟到回调测试 |
+| `dialogue/` | 对话实验说明与直接读取 canonical OpenAPI/Event 的契约检查 |
 | `renderer/` | 私有前台宿主、合成 Adapter、Node 与实际 Chromium 回归 |
 | `scripts/renderer_bridge.py` | 只读 loopback 开发资源桥；复用 Spike B 资源校验与 Web Adapter |
 | `scripts/validate.py` | 本轮自动验收入口及证据记录 |
 
-`PreviewStore` 只把页面操作送入 `PreviewSession`。状态机不自行创建异步任务；`reconnect()` 不调用发送或载入。未来真实传输层应在协议验证后单独接入，不把 Mock 回执映射为 Mac 已提交。
+`PreviewStore` 协调同一份 `PreviewSession` 草稿/缓存、独立 `DialoguePreviewSession` 及内存 `DialoguePreviewDriver`。值类型状态机没有异步任务；驱动负责可取消的本地分段投递，并独立保存合成最终结果。重连只核对原回合。未来真实传输层需按已验证接口另行接入，Mock 回执不代表 Mac 已提交。
 
 ## 自动检查
 
@@ -57,14 +60,15 @@ swift test --package-path clients/ios/Packages/AetheriaPreview \
   --scratch-path ../u-aetheria-ios-package-build
 ```
 
-完整 iOS 自动入口（含 IOS-02）：
+在项目已有 Python 虚拟环境安装锁定的验约依赖，再运行完整 iOS 自动入口：
 
 ```sh
-python3 clients/ios/scripts/validate.py \
+python3 -m pip install -r clients/ios/scripts/requirements-checks.txt
+python3 -B clients/ios/scripts/validate.py \
   --output-parent ../u-aetheria-evidence
 ```
 
-脚本依次运行 Renderer Python、Node、Chromium、Swift Package、Simulator `build-for-testing` 与 `test-without-building`。Chromium 使用现有 `spikes/avatar/art-preview` 锁定的 Playwright，复用本机已安装的浏览器；缺失时通过同一官方安装入口准备。UI 阶段自动启动正常与失败两个临时合成桥，将配置仅注入测试 Runner，结束时关闭桥并删除临时运行文件。直接从未配置桥的 Xcode Test 入口运行新增用例会明确失败，请使用本脚本完成正式验收。
+脚本包含七阶段：Dialogue contracts、Renderer Python、Node、Chromium、Swift Package、Simulator `build-for-testing` 与 `test-without-building`。验约直接读取仓库 OpenAPI 与 Event Schema；WebSocket 候选仍标为 Proposed。Chromium 使用现有锁定的 Playwright 和官方安装入口。UI 阶段自动启动正常/失败渲染桥，以 Base64 注入 Runner 后解码成完整 URL，结束时关闭桥并删除临时运行文件。直接从未配置桥的 Xcode Test 入口运行渲染用例会明确失败，请使用本脚本完成正式验收。
 
 优先选择已启动、iOS 17 或以上的可用 iPhone Simulator。可以用 `--simulator-id <UDID>` 或 `IOS_SIMULATOR_ID` 指定已存在的设备。脚本不擦除或关闭模拟器，构建目录与 `.xcresult` 均保存在仓库外。
 
@@ -75,7 +79,7 @@ python3 clients/ios/scripts/validate.py \
 合并前还须在同一个干净最终提交运行仓库四组检查：
 
 ```sh
-python3 scripts/local_checks.py --output-parent ../u-aetheria-evidence
+REDOCLY_TELEMETRY=off python3 scripts/local_checks.py --output-parent ../u-aetheria-evidence
 ```
 
 遵循 [本地检查与工程交付](../../docs/delivery/ci-cd.md)，不启用 GitHub Actions。最终运行结果记录在 PR，并绑定实际被测 SHA；缺少 macOS 或 Simulator 验收时保持 Draft。
@@ -89,16 +93,17 @@ python3 scripts/local_checks.py --output-parent ../u-aetheria-evidence
 - [ ] 清理后各页不再显示旧角色/消息/记忆/草稿；重连不恢复缓存，显式载入才恢复。
 - [ ] 在线及离线各模拟一次撤销；全部页面清理，发送/载入禁用，显式重置后才能重开。
 - [ ] 浅色、深色和最大辅助功能字号下，页面文字、按钮、状态和输入可读、可达。
-- [ ] VoiceOver 顺序与按钮名称可理解，状态变化有播报；状态不只靠颜色传达。
+- [ ] 原生辅助功能标签、顺序和操作可达；状态不只靠颜色传达。实际 VoiceOver 实听另行记录，不由结构检查推导。
 - [ ] 横竖屏和键盘出现/收起后可以继续编辑、发送及切换页面；减少动态开启时无依赖动画的操作。
+- [ ] 对话流式、停止、核对及恢复的新增操作按 [IOS-03 专项](dialogue/README.md#mac-验收)执行；输出期间编辑新草稿不丢字、不抢焦点。
 
 ## 后续开发线
 
 | 工作包 | 下一项交付 |
 |---|---|
 | IOS-01 | 已完成；PR #124 合并，Issue #122 Completed，完整结果见下方 |
-| IOS-02 | 当前首个切片：接入既有 [Spike B](../../spikes/avatar/README.md) Web 候选；生命周期、首帧、静态降级与来源验收，详见 [运行与验收](renderer/README.md) |
-| IOS-03 | 完成对话流/中断/恢复的客户端状态与契约 fixtures，按已验证公共接口接入 |
+| IOS-02 | 已完成；PR #168 合并，Issue #166 Completed，Debug Simulator 前台 Web 候选与实际资源验收详见 [运行说明](renderer/README.md) |
+| IOS-03 | 当前切片：本地对话流/中断/核对状态与当前契约草案 fixtures；真实传输待公共接口验证后接入 |
 | 配对与同步 | 通过 Spike C 验证身份、信任、撤销和缓存事务后，逐步替换 Mock；不在 IOS-01 内提前定义生产路由 |
 
 第三线的代码入口保持在 `clients/ios/`；主线 Core、SQLite 迁移、公共 API/Event 和现有 Avatar 工程由对应开发线继续推进。
@@ -107,4 +112,10 @@ python3 scripts/local_checks.py --output-parent ../u-aetheria-evidence
 
 最终受测 `9153aa7d6c774f071faf64b4b8e95cc1fbe061df` 已通过四组仓库检查、25 项状态测试、Simulator 构建和 5 项 UI 测试；实际最大字号、横屏发送、四页深浅色、减少动态、缓存生命周期与真机 VoiceOver 已按实际版本收齐。陪伴页连续读序使用 iOS 26.6.2，其余三页使用同一签名版本在 iOS 27.2.1 完成。[正式回执](https://github.com/lgw2023/U-AETHERIA/pull/124#issuecomment-7236471719) · [连续读序最终回执](https://github.com/lgw2023/U-AETHERIA/pull/124#issuecomment-7265726857)。
 
-PR #124 合并提交为 `856e5fa62d338d1228a7d781a79a37ca8c3a3b63`；合并后的 iOS 内容与受测版本一致。前序构建、控件标识、大字号输入区与 VoiceOver 焦点修复，以及各轮失败/补验证据保留在 PR 历史记录中。这里的通过结论属于 IOS-01；IOS-02 新提交仍须完成本轮正式门禁。
+PR #124 合并提交为 `856e5fa62d338d1228a7d781a79a37ca8c3a3b63`；合并后的 iOS 内容与受测版本一致。前序构建、控件标识、大字号输入区与 VoiceOver 焦点修复，以及各轮失败/补验证据保留在 PR 历史记录中。这里的通过结论属于 IOS-01。
+
+## IOS-02 已完成的验收记录
+
+最终受测 `c9532291b5b436af870360fde5040ec00f66949d` 的仓库四组和 iOS 六阶段全部 exit 0，42 项状态、24 项 Python、14 项 Node、7 项 Chromium 及 8 项原生 UI 通过。Simulator 深浅色、最大字号、横屏、系统减少动态、合成生命周期、DeepSeek 原画和 Hiyori 首帧/迟到资源专项通过；实际 VoiceOver 实听未执行。完整结果见 [Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/168#issuecomment-7268311433)。
+
+PR #168 合并提交为 `34022a13c51b66bc2f13ae39f69803e7b376006c`，887 个文件叶条目的预期合并树与实际树一致。IOS-03 的新增源码须按自己的最终干净提交完成七阶段与仓库四组门禁，历史通过不替代新一轮验收。

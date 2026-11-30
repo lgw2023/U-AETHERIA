@@ -2,22 +2,37 @@ import AetheriaPreview
 import SwiftUI
 import UIKit
 
-/// The UI owns one in-memory preview. There is no transport or persistence here.
+/// The UI owns one in-memory preview and a separate, synthetic dialogue authority.
+/// There is no network transport, credential, persistence or provider connection.
 @MainActor
 final class PreviewStore: ObservableObject {
     @Published private(set) var session = PreviewSession()
+    @Published private(set) var dialogue = DialoguePreviewSession()
     @Published private(set) var notice: String?
+    @Published private(set) var dialogueProbeCount = 0
+
+    @Published private var sceneIsActive = true
+    private lazy var dialogueDriver = DialoguePreviewDriver { [weak self] delivery in
+        self?.receive(delivery)
+    }
 
     var draftBinding: Binding<String> {
-        Binding(
-            get: { self.session.draft },
-            set: { self.setDraft($0) }
-        )
+        Binding(get: { self.session.draft }, set: { self.setDraft($0) })
     }
 
-    func setDraft(_ text: String) {
-        session.setDraft(text)
+    var canSend: Bool { session.canSend && dialogue.canBegin && sceneIsActive }
+    var canStopDialogue: Bool { dialogue.canCancel && session.connection == .online && sceneIsActive }
+    var canReconcileDialogue: Bool {
+        dialogue.canReconcile && session.connection == .online && sceneIsActive
     }
+    var isManualDialogueFixture: Bool { dialogueDriver.isManual }
+    var canAdvanceDialogueFixture: Bool {
+        dialogueDriver.canAdvance && [.accepted, .streaming].contains(dialogue.phase)
+            && dialogue.suspension == nil && session.connection == .online
+    }
+    var canInjectLateDialogueFixture: Bool { dialogueDriver.canInjectLate }
+
+    func setDraft(_ text: String) { session.setDraft(text) }
 
     func connectMock() {
         if session.connectMock() {
@@ -27,6 +42,7 @@ final class PreviewStore: ObservableObject {
 
     func disconnect() {
         if session.disconnect() {
+            suspendDialogue(.offline)
             report("Mock 已离线，合成缓存与草稿保留在本次运行中。")
         }
     }
@@ -34,6 +50,7 @@ final class PreviewStore: ObservableObject {
     func reconnect() {
         if session.reconnect() {
             report("Mock 已重连。草稿仍未发送，请自行确认后发送。")
+            resumeDialogueIfPossible()
         }
     }
 
@@ -44,27 +61,41 @@ final class PreviewStore: ObservableObject {
     }
 
     func clearCache() {
-        if session.clearCache() {
-            report("合成角色、消息、记忆与草稿已清除。")
-        }
+        retireDialogue()
+        if session.clearCache() { report("合成角色、消息、记忆与草稿已清除。") }
     }
 
     func revoke() {
+        retireDialogue()
         if session.revoke() {
             report("Mock 已撤销，合成缓存与草稿已清除。", priority: .high)
         }
     }
 
     func reset() {
-        if session.reset() {
-            report("预览已重置，可以重新开始。", priority: .high)
-        }
+        retireDialogue()
+        if session.reset() { report("预览已重置，可以重新开始。", priority: .high) }
     }
 
     func sendDraft() {
-        switch session.sendDraft() {
-        case .sent:
-            report("已生成 Mock 回执和固定示例回复。", priority: .high)
+        guard dialogue.canBegin, sceneIsActive else {
+            report("请先停止或核对当前 Mock 回合，新草稿仍保留。")
+            return
+        }
+        // Construct both value states first so an inadmissible dialogue request
+        // cannot leave a user row or increment the visible submission count.
+        var nextSession = session
+        switch nextSession.beginStreamingDraft() {
+        case .sent(let receipt):
+            var nextDialogue = dialogue
+            guard let character = nextSession.character,
+                  let token = nextDialogue.begin(text: session.draft, receiptID: receipt.id,
+                                                 characterID: character.id),
+                  let request = nextDialogue.request else { return }
+            session = nextSession
+            dialogue = nextDialogue
+            report("已提交到本地 Mock，正在等待分段回复。", priority: .high)
+            dialogueDriver.start(request: request, token: token, sequence: receipt.sequence)
         case .emptyDraft:
             report("请先输入草稿内容。")
         case .notConnected:
@@ -72,6 +103,92 @@ final class PreviewStore: ObservableObject {
         case .noCharacter:
             report("请先重新载入示例角色，草稿保留。")
         }
+    }
+
+    func stopDialogue() {
+        guard canStopDialogue, let token = dialogue.requestCancellation() else { return }
+        report("已请求停止 Mock，最终状态仍需核对。")
+        if !dialogueDriver.requestCancellation(token: token) { dialogue.fail(token: token) }
+    }
+
+    func reconcileDialogue() {
+        guard canReconcileDialogue, let token = dialogue.beginReconciliation() else { return }
+        if !dialogueDriver.reconcile(token: token) { dialogue.fail(token: token) }
+    }
+
+    func setSceneActive(_ active: Bool) {
+        guard sceneIsActive != active else { return }
+        sceneIsActive = active
+        if active { resumeDialogueIfPossible() }
+        else { suspendDialogue(.background) }
+    }
+
+    func advanceDialogueFixture() {
+        guard canAdvanceDialogueFixture else { return }
+        dialogueDriver.advanceFixture()
+    }
+
+    func injectLateDialogueFixture() {
+        guard isManualDialogueFixture, canInjectLateDialogueFixture else { return }
+        dialogueDriver.injectLateFixture()
+        dialogueProbeCount += 1
+    }
+
+    private func suspendDialogue(_ reason: DialoguePreviewSession.Suspension) {
+        if dialogue.suspend(reason) { dialogueDriver.suspendDelivery() }
+    }
+
+    private func resumeDialogueIfPossible() {
+        guard sceneIsActive, session.connection == .online, dialogue.resume() else { return }
+        reconcileDialogue()
+    }
+
+    private func retireDialogue() {
+        // Invalidate callbacks before cancelling asynchronous delivery, then clear
+        // the separately owned Mock job and its content. Identity counters persist.
+        dialogue.retire()
+        dialogueDriver.retire()
+    }
+
+    private func receive(_ delivery: DialoguePreviewDriver.Delivery) {
+        switch delivery {
+        case let .accepted(token, requestID, turnID):
+            dialogue.receiveAccepted(token: token, requestID: requestID, turnID: turnID)
+        case let .delta(token, turnID, messageID, sequence, text):
+            dialogue.receiveDelta(token: token, turnID: turnID, messageID: messageID,
+                                  sequence: sequence, text: text)
+            reconcileAutomaticallyIfNeeded()
+        case let .completionHint(token, turnID, messageID, finalSequence):
+            dialogue.receiveCompletionHint(token: token, turnID: turnID,
+                                           messageID: messageID, finalSequence: finalSequence)
+            reconcileAutomaticallyIfNeeded()
+        case let .cancellationAccepted(token, operationID):
+            dialogue.receiveCancellationAccepted(token: token, operationID: operationID)
+        case let .needsReconciliation(requestID):
+            guard dialogue.request?.requestID == requestID else { return }
+            reconcileDialogue()
+        case let .snapshot(token, turnID, status, messages, cancellationStatus):
+            guard dialogue.receiveSnapshot(token: token, turnID: turnID, status: status,
+                                           messages: messages, cancellationStatus: cancellationStatus) else { return }
+            if dialogue.phase == .completed, let request = dialogue.request,
+               let reply = dialogue.committedMessages.first {
+                session.completeStreamingReply(receiptID: request.receiptID, text: reply.text)
+            }
+            switch dialogue.phase {
+            case .completed: report("Mock 回复已核对完成。")
+            case .interrupted: report("Mock 回合已中断，新草稿仍未发送。")
+            case .unknown: report("Mock 结果仍待核对，未重新提交。")
+            case .failed: report("Mock 回合失败，新草稿仍保留。")
+            default: break
+            }
+        }
+    }
+
+    private func reconcileAutomaticallyIfNeeded() {
+        guard !isManualDialogueFixture, dialogue.phase == .reconciling,
+              dialogue.callbackToken == nil, canReconcileDialogue else { return }
+        dialogueDriver.suspendDelivery()
+        reconcileDialogue()
     }
 
     private func report(_ message: String, priority: UIAccessibilityPriority = .default) {

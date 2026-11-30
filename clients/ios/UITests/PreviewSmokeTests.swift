@@ -205,6 +205,8 @@ final class PreviewSmokeTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
         reveal(sent.firstMatch)
         XCTAssertTrue(sent.firstMatch.label.contains(editedDraft))
+        XCTAssertTrue(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(app.descendants(matching: .any)
             .matching(identifier: "chat.message.mock-companion-1").count, 1)
         capture("landscape-sent-message-after-tab-round-trip")
@@ -359,9 +361,285 @@ final class PreviewSmokeTests: XCTestCase {
         XCTAssertEqual(sent.count, 1)
         reveal(sent.firstMatch)
         XCTAssertTrue(sent.firstMatch.label.contains(draft))
+        XCTAssertTrue(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(app.descendants(matching: .any)
             .matching(identifier: "chat.message.mock-companion-1").count, 1)
         capture("renderer-failure-keeps-sent-message")
+    }
+
+    @MainActor
+    func testDialogueStreamRequiresSnapshotAndKeepsNextDraft() {
+        launchDialogueFixture()
+        enterDialogueDraft("first explicit streaming submission")
+        tapButton("action.sendMock")
+        assertDialoguePhase("accepted")
+        let requestID = app.staticTexts["dialogue.requestID"].label
+        let turnID = app.staticTexts["dialogue.turnID"].label
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").firstMatch.exists)
+
+        tapButton("action.advanceDialogueFixture")
+        assertDialoguePhase("streaming")
+        let partial = app.staticTexts["dialogue.partial"]
+        XCTAssertTrue(partial.label.contains("Mock 已收到第 1 条预览消息。"))
+        enterDialogueDraft("next draft remains editable")
+        XCTAssertFalse(app.buttons["action.sendMock"].isEnabled)
+        for _ in 0..<3 { tapButton("action.advanceDialogueFixture") }
+        assertDialoguePhase("streaming")
+        let completeProvisionalText = partial.label
+        tapButton("action.advanceDialogueFixture")
+        assertDialoguePhase("reconciling")
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").firstMatch.exists)
+        injectLateDialogueAndWait()
+        assertDialoguePhase("reconciling")
+        XCTAssertEqual(partial.label, completeProvisionalText)
+        capture("dialogue-completion-hint-awaits-snapshot")
+
+        tapButton("action.reconcileDialogue")
+        assertDialoguePhase("completed")
+        XCTAssertFalse(partial.exists)
+        assertDialogueReply(sequence: 1)
+        XCTAssertEqual(draftField.value as? String, "next draft remains editable")
+        XCTAssertTrue(app.buttons["action.sendMock"].isEnabled)
+        XCTAssertEqual(app.staticTexts["dialogue.requestID"].label, requestID)
+        XCTAssertEqual(app.staticTexts["dialogue.turnID"].label, turnID)
+        injectLateDialogueAndWait()
+        assertDialoguePhase("completed")
+        assertDialogueReply(sequence: 1)
+        capture("dialogue-committed-once-next-draft-preserved")
+        assertSubmissionCount("1")
+    }
+
+    @MainActor
+    func testDialogueCancellationRetiresStreamBeforeFinalState() {
+        launchDialogueFixture()
+        enterDialogueDraft("cancel this synthetic generation")
+        tapButton("action.sendMock")
+        tapButton("action.advanceDialogueFixture")
+        assertDialoguePhase("streaming")
+        let partial = app.staticTexts["dialogue.partial"].label
+        enterDialogueDraft("new draft after stopping")
+
+        tapButton("action.stopDialogue")
+        assertDialoguePhase("cancelRequested")
+        XCTAssertTrue(app.staticTexts["dialogue.cancellation"].label.contains("尚未确认回合停止"))
+        XCTAssertFalse(app.buttons["action.stopDialogue"].isEnabled)
+        injectLateDialogueAndWait()
+        assertDialoguePhase("cancelRequested")
+        XCTAssertEqual(app.staticTexts["dialogue.partial"].label, partial)
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").firstMatch.exists)
+        capture("dialogue-cancel-accepted-not-yet-terminal")
+
+        tapButton("action.reconcileDialogue")
+        assertDialoguePhase("interrupted")
+        XCTAssertTrue(app.staticTexts["dialogue.cancellation"].label.contains("停止操作已完成"))
+        XCTAssertFalse(app.staticTexts["dialogue.partial"].exists)
+        XCTAssertEqual(draftField.value as? String, "new draft after stopping")
+        XCTAssertTrue(app.buttons["action.sendMock"].isEnabled)
+        injectLateDialogueAndWait()
+        assertDialoguePhase("interrupted")
+        XCTAssertEqual(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-user-1").count, 1)
+        XCTAssertEqual(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").count, 0)
+        capture("dialogue-interrupted-late-delta-rejected")
+        assertSubmissionCount("1")
+    }
+
+    @MainActor
+    func testDialogueReconnectAndBackgroundQueryOriginalTurnWithoutResending() {
+        launchDialogueFixture()
+        enterDialogueDraft("accepted before disconnect")
+        tapButton("action.sendMock")
+        tapButton("action.advanceDialogueFixture")
+        assertDialoguePhase("streaming")
+        let requestID = app.staticTexts["dialogue.requestID"].label
+        let turnID = app.staticTexts["dialogue.turnID"].label
+        enterDialogueDraft("offline draft is a separate submission")
+
+        selectTab("设置")
+        tapButton("action.disconnect")
+        XCTAssertEqual(app.staticTexts["mock.sentCount"].label, "1")
+        selectTab("对话")
+        assertDialoguePhase("reconciling")
+        XCTAssertEqual(app.staticTexts["dialogue.status"].label, "等待重连后核对")
+        XCTAssertFalse(app.buttons["action.reconcileDialogue"].isEnabled)
+        let offlinePartial = app.staticTexts["dialogue.partial"].label
+        injectLateDialogueAndWait()
+        XCTAssertEqual(app.staticTexts["dialogue.partial"].label, offlinePartial)
+        XCTAssertEqual(draftField.value as? String, "offline draft is a separate submission")
+
+        selectTab("设置")
+        tapButton("action.reconnect")
+        XCTAssertEqual(app.staticTexts["mock.sentCount"].label, "1")
+        selectTab("对话")
+        assertDialoguePhase("completed")
+        XCTAssertEqual(app.staticTexts["dialogue.requestID"].label, requestID)
+        XCTAssertEqual(app.staticTexts["dialogue.turnID"].label, turnID)
+        XCTAssertEqual(draftField.value as? String, "offline draft is a separate submission")
+        assertDialogueReply(sequence: 1)
+        capture("dialogue-reconnect-queries-original-turn")
+
+        // Only this explicit second send may increase the count. The next scene
+        // round trip must recover its authority snapshot without another submit.
+        tapButton("action.sendMock")
+        tapButton("action.advanceDialogueFixture")
+        assertDialoguePhase("streaming")
+        let secondRequest = app.staticTexts["dialogue.requestID"].label
+        let secondTurn = app.staticTexts["dialogue.turnID"].label
+        XCTAssertNotEqual(secondRequest, requestID)
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(
+            predicate: NSPredicate { candidate, _ in
+                guard let application = candidate as? XCUIApplication else { return false }
+                return application.state == .runningBackground
+                    || application.state == .runningBackgroundSuspended
+            }, object: app
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
+        assertDialoguePhase("completed")
+        XCTAssertEqual(app.staticTexts["dialogue.requestID"].label, secondRequest)
+        XCTAssertEqual(app.staticTexts["dialogue.turnID"].label, secondTurn)
+        assertDialogueReply(sequence: 2)
+        injectLateDialogueAndWait()
+        assertDialoguePhase("completed")
+        capture("dialogue-background-return-queries-original-turn")
+        assertSubmissionCount("2")
+    }
+
+    @MainActor
+    func testDialogueClearRevokeAndResetRejectRetiredCallbacks() {
+        launchDialogueFixture()
+        enterDialogueDraft("clear while streaming")
+        tapButton("action.sendMock")
+        tapButton("action.advanceDialogueFixture")
+        assertDialoguePhase("streaming")
+        selectTab("设置")
+        tapButton("action.clearCache")
+        tapButton("action.confirmClearCache")
+        selectTab("对话")
+        assertDialoguePhase("idle")
+        XCTAssertEqual(messageRows.count, 0)
+        injectLateDialogueAndWait()
+        assertDialoguePhase("idle")
+        XCTAssertEqual(messageRows.count, 0)
+        XCTAssertFalse(app.staticTexts["dialogue.partial"].exists)
+
+        tapButton("action.loadSampleCache")
+        enterDialogueDraft("revoke while streaming")
+        tapButton("action.sendMock")
+        tapButton("action.advanceDialogueFixture")
+        assertDialoguePhase("streaming")
+        selectTab("设置")
+        tapButton("action.revoke")
+        tapButton("action.confirmRevoke")
+        selectTab("对话")
+        assertDialoguePhase("idle")
+        injectLateDialogueAndWait()
+        XCTAssertEqual(messageRows.count, 0)
+        XCTAssertFalse(draftField.isEnabled)
+        XCTAssertFalse(app.staticTexts["dialogue.partial"].exists)
+        capture("dialogue-revoked-late-callback-does-not-restore")
+
+        selectTab("设置")
+        tapButton("action.reset")
+        tapButton("action.confirmReset")
+        tapButton("action.connectMock")
+        selectTab("对话")
+        enterDialogueDraft("new session after reset")
+        tapButton("action.sendMock")
+        assertDialoguePhase("accepted")
+        let newRequest = app.staticTexts["dialogue.requestID"].label
+        injectLateDialogueAndWait()
+        assertDialoguePhase("accepted")
+        XCTAssertEqual(app.staticTexts["dialogue.requestID"].label, newRequest)
+        XCTAssertFalse(app.staticTexts["dialogue.partial"].exists)
+        XCTAssertEqual(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-user-1").count, 1)
+        XCTAssertEqual(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-1").count, 0)
+        capture("dialogue-reset-reused-receipt-rejects-old-lease")
+        assertSubmissionCount("1")
+    }
+
+    @MainActor
+    private func launchDialogueFixture() {
+        app.terminate()
+        app.launchArguments = ["--preview-dialogue-manual"]
+        app.launch()
+        let scope = XCTAttachment(string:
+            "DEBUG manual in-memory dialogue script. Each advance uses the normal driver/state API. " +
+            "Late probes use actual retired callback tokens. No network, provider or system setting is used."
+        )
+        scope.name = "dialogue-manual-fixture-scope"
+        scope.lifetime = .keepAlways
+        add(scope)
+        tapButton("action.connectMock")
+        selectTab("对话")
+        assertDialoguePhase("idle")
+    }
+
+    @MainActor
+    private func enterDialogueDraft(_ text: String) {
+        reveal(draftField)
+        draftField.tap()
+        draftField.typeText(text)
+        tapButton("keyboard.dismiss")
+        XCTAssertEqual(draftField.value as? String, text)
+    }
+
+    @MainActor
+    private func injectLateDialogueAndWait(file: StaticString = #filePath, line: UInt = #line) {
+        let counter = app.staticTexts.matching(identifier: "dialogue.probeCount").firstMatch
+        XCTAssertTrue(counter.waitForExistence(timeout: 5), file: file, line: line)
+        guard let previous = Int(counter.label) else {
+            XCTFail("Missing numeric late-delivery probe count", file: file, line: line)
+            return
+        }
+        tapButton("action.injectLateDialogueFixture", file: file, line: line)
+        // An unchanged result is meaningful only after the actual injection
+        // control ran. The count persists across cache clear, revoke and reset.
+        let delivered = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", String(previous + 1)), object: counter
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [delivered], timeout: 5), .completed,
+                       "Late callback injection did not execute exactly once", file: file, line: line)
+    }
+
+    @MainActor
+    private func assertDialoguePhase(_ phase: String, file: StaticString = #filePath, line: UInt = #line) {
+        let label = app.staticTexts.matching(identifier: "dialogue.phase").firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 5), file: file, line: line)
+        let expected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", phase), object: label
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 5), .completed,
+                       "Dialogue did not reach \(phase)", file: file, line: line)
+    }
+
+    @MainActor
+    private func assertDialogueReply(sequence: Int, file: StaticString = #filePath, line: UInt = #line) {
+        let reply = app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-companion-\(sequence)")
+        XCTAssertTrue(reply.firstMatch.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertEqual(reply.count, 1, file: file, line: line)
+        XCTAssertTrue(reply.firstMatch.label.contains("Mock 已收到第 \(sequence) 条预览消息。"), file: file, line: line)
+        XCTAssertFalse(reply.firstMatch.label.contains("迟到片段不得恢复"), file: file, line: line)
+        XCTAssertEqual(app.descendants(matching: .any)
+            .matching(identifier: "chat.message.mock-user-\(sequence)").count, 1, file: file, line: line)
+    }
+
+    @MainActor
+    private func assertSubmissionCount(_ value: String, file: StaticString = #filePath, line: UInt = #line) {
+        selectTab("设置", file: file, line: line)
+        let count = app.staticTexts.matching(identifier: "mock.sentCount").firstMatch
+        reveal(count, file: file, line: line)
+        XCTAssertEqual(count.label, value, file: file, line: line)
     }
 
     private enum RendererFixtureError: Error {
