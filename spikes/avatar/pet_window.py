@@ -183,8 +183,17 @@ def owned_host(args):
             cmd.extend(["--node", args.node, "--dsh", args.dsh])
             if args.provider_port is not None:
                 cmd.extend(["--provider-port", str(args.provider_port)])
+        host_env = None
+        if bundled:
+            selected = vars(args).pop("host_credentials", None)
+            host_env = dict(child_environment(selected is None), AETHERIA_HOST_PARENT_PIPE="1")
+            if selected is not None:
+                host_env.update(selected)
+                selected.clear()
         proc = subprocess.Popen(cmd, cwd=HERE.parents[1], stdin=subprocess.PIPE if bundled else None,
-                                env=dict(child_environment(True), AETHERIA_HOST_PARENT_PIPE="1") if bundled else None)
+                                env=host_env)
+        if host_env is not None:
+            host_env.clear()
     try:
         if proc:
             end = time.monotonic() + 18

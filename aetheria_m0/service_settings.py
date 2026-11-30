@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from .credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION, available, messages_url, target
 from .cognitive import ProviderRecipient
 from .identity import Rejected
 from .live import FIELDS, parse_route, read_route
@@ -37,13 +38,16 @@ def document(draft, enabled=False, grant=""):
     return raw, route
 
 
-def projection(route, db):
+def projection(route, db, scope):
     if not route or not route.grant:
         return {}
     remaining = route.remaining(db)
-    base = route.public["endpoint"].removesuffix("/v1")
-    return {**route.snapshot(), "messages_url": base + "/v1/messages",
-            "credential_available": bool(os.environ.get(route.public["credential_ref"], "").strip()),
+    selected = BINDING in os.environ
+    return {**route.snapshot(), "messages_url": messages_url(route.public["endpoint"]),
+            "credential_available": available(route.public, scope),
+            "credential_source": "keychain" if selected else "environment",
+            "credential_generation": os.environ.get(GENERATION, "") if selected else "",
+            "credential_target": target(scope, route.public),
             "remaining_calls": remaining, "used_calls": route.public["max_calls"] - remaining}
 
 
@@ -82,9 +86,9 @@ class ServiceSettings:
         ready = status == "ready" and core.live and core.live.enabled and not self.deferred_receipt
         last = self.latest()
         return {**self.scope, "adapter": core.config.adapter, "state": status,
-                "connection": core.connection, "can_send": bool(ready and remaining),
-                "revision": self.revision(disk) if disk else "", "disk": projection(disk, self.db),
-                "applied": projection(core.live, self.db), "last": json.loads(last["result"]) if last else {}}
+                "connection": core.connection, "can_send": bool(ready and remaining), "disk_changed": drift,
+                "revision": self.revision(disk) if disk else "", "disk": projection(disk, self.db, self.scope),
+                "applied": projection(core.live, self.db, self.scope), "last": json.loads(last["result"]) if last else {}}
 
     def record(self, key, method, digest, result):
         with self.db:
@@ -144,7 +148,7 @@ class ServiceSettings:
             self.record(key, method, digest, dict(request_key=key, method=method, state="rejected", reason=str(exc)))
             raise
         if method == "service_review":
-            result.update(state="reviewed", review=projection(route, self.db))
+            result.update(state="reviewed", core_generation=self.core.generation, review=projection(route, self.db, self.scope))
             self.record(key, method, digest, result)
             return result
         result.update(state="applying", target_revision=route.revision)
@@ -179,11 +183,21 @@ class ServiceSettings:
         else:
             raw, route = document(fields["draft"])
         result = dict(request_key=fields["request_key"], method=method, revision=revision, grant=route.grant)
+        if BINDING in os.environ:
+            result.update(credential_selection=os.environ.get(SELECTION), core_generation=self.core.generation)
         if method == "service_apply":
             review = self.lookup(fields["review_key"]) if valid_id(fields["review_key"]) else None
             checked = json.loads(review["result"]) if review else {}
             if checked.get("state") != "reviewed" or checked["revision"] != revision or checked["grant"] != route.grant:
                 raise Rejected("version_conflict")
+            current = projection(route, self.db, self.scope)
+            if any(checked.get("review", {}).get(k) != current[k] for k in
+                   ("credential_source", "credential_generation", "credential_available", "credential_target")):
+                raise Rejected("version_conflict")
+            if BINDING in os.environ and checked.get("core_generation") != self.core.generation:
+                raise Rejected("version_conflict")
+            if BINDING in os.environ and not current["credential_available"]:
+                raise Rejected("credential_missing")
             raw, route = document(fields["draft"], True, route.grant)
         return disk, raw, route, result
 
@@ -248,7 +262,10 @@ class ServiceSettings:
             self.core.stop_live("service_interrupted", revoked=True)
             for row_turn in self.db.execute("SELECT operation FROM turns WHERE state IN ('dispatching','running','cancelling')").fetchall():
                 self.core.store.settle(row_turn["operation"], "cancelled", [], source="core", cause="service_interrupted")
-        if row and result["target_revision"] != self.core.live.revision:
+        changed_while_disconnected = (self.core.live and BINDING in os.environ and
+            os.environ.get(REVIEWED_REVISION) != self.revision(self.core.live) and
+            not (os.environ.get(SELECTION) and result.get("credential_selection") == os.environ[SELECTION]))
+        if changed_while_disconnected or (row and result["target_revision"] != self.core.live.revision):
             self.core.stop_live("configuration_changed", revoked=True)
             self.core.store.interrupted()
             self.core.runtime_state = "configuration_changed"

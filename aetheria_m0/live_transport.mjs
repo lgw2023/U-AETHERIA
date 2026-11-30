@@ -1,6 +1,7 @@
 // Loaded before the pinned SDK. Its Messages adapter owns the protocol, streaming and abort signal.
 // Permit one inference fetch per Core admission. No catalog, file, retry or redirect can use it.
 import { createHash } from 'node:crypto'
+import { dirname, join } from 'node:path'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
 const env = process.env
@@ -75,6 +76,19 @@ if (env.AETHERIA_LIVE_CONFIG) {
         config.endpoint !== env.DEEPSEEK_BASE_URL || config.provider !== 'deepseek-official' ||
         config.model !== body.model || config.credential_ref !== env.AETHERIA_LIVE_REF ||
         config.max_output_tokens !== body.max_tokens) throw Error('unapproved_request')
+    if (env.AETHERIA_KEYCHAIN_TARGET !== undefined) {
+      const binding = JSON.parse(env.AETHERIA_KEYCHAIN_TARGET)
+      const directory = dirname(env.AETHERIA_LIVE_CONFIG)
+      if (binding.messages_url !== new URL(expected).href || binding.provider !== config.provider ||
+          binding.credential_ref !== config.credential_ref ||
+          binding.host_id !== createHash('sha256').update(directory).digest('hex')) throw Error('credential_target_mismatch')
+      const { DatabaseSync } = await import('node:sqlite')
+      const db = new DatabaseSync(join(directory, 'core.sqlite'), { readOnly: true })
+      try {
+        if (db.prepare('SELECT id FROM owners WHERE local_slot=1').get()?.id !== binding.owner_id)
+          throw Error('credential_target_mismatch')
+      } finally { db.close() }
+    }
     const memoryAllowed = config.data_categories.includes('approved_character_memory')
     const personaAllowed = config.data_categories.includes('approved_character_persona')
     validateArchive(archive, memoryAllowed, personaAllowed)

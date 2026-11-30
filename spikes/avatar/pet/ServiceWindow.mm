@@ -13,13 +13,14 @@ static NSString *describe(NSDictionary *r) {
         [categories containsObject:@"approved_character_memory"] ? @"、已批准记忆" : @"",
         [categories containsObject:@"approved_character_persona"] ? @"、已批准人格" : @"",
         r[@"used_calls"], r[@"max_calls"], r[@"remaining_calls"], r[@"max_output_tokens"],
-        r[@"credential_ref"], [r[@"credential_available"] boolValue] ? @"启动环境已提供" : @"请在启动 Host 的环境中提供该变量"];
+        r[@"credential_ref"], [NSString stringWithFormat:@"%@ · %@", [r[@"credential_source"] isEqual:@"keychain"] ? @"钥匙串" : @"环境变量",
+        [r[@"credential_available"] boolValue] ? @"当前 Host 已加载" : @"当前 Host 缺少匹配凭据"]];
 }
 
 static NSString *stateName(NSString *state) {
     return @{@"ready":@"本机运行时已就绪", @"disabled":@"已停用", @"applying":@"应用中",
              @"unconfigured":@"未配置", @"configuration_changed":@"磁盘配置已变化，需重新核对",
-             @"credential_missing":@"启动环境缺少凭据", @"credential_source_mismatch":@"DSH 凭据来源不匹配",
+             @"credential_missing":@"当前 Host 缺少匹配凭据", @"credential_source_mismatch":@"DSH 凭据来源不匹配",
              @"sdk_ready":@"等待显式聊天", @"completed":@"最近回复已完成",
              @"authentication":@"供应商鉴权失败", @"unsupported":@"此 Host 版本仅支持查看模式",
              @"apply_failed":@"应用失败", @"applied":@"已应用", @"failed":@"失败",
@@ -67,7 +68,7 @@ static NSString *stateName(NSString *state) {
     [stack addArrangedSubview:_current];
     NSMutableDictionary *fields = [NSMutableDictionary new];
     NSArray *keys = @[@"service",@"endpoint",@"model",@"credential_ref",@"max_calls",@"max_output_tokens"];
-    NSArray *labels = @[@"服务名",@"Messages base URL",@"模型",@"凭据环境变量名",@"调用上限（1–64）",@"单次输出上限（1–2048）"];
+    NSArray *labels = @[@"服务名",@"Messages base URL",@"模型",@"凭据引用",@"调用上限（1–64）",@"单次输出上限（1–2048）"];
     for (NSUInteger i=0; i<keys.count; ++i) {
         NSTextField *field = [NSTextField textFieldWithString:@""];
         field.delegate = self;
@@ -127,6 +128,7 @@ static NSString *stateName(NSString *state) {
         return NO;
     }
     NSMutableDictionary *record = [@{@"draft":[self draft]} mutableCopy];
+    if (_checked) record[@"review_key"] = _checked[@"request_key"];
     if (_pending) record[@"pending"] = _pending;
     if (![record writeToURL:_file error:nil]) {
         _notice.stringValue = @"写入本机草稿失败";
@@ -146,7 +148,9 @@ static NSString *stateName(NSString *state) {
 
 - (void)changed:(id)sender {
     _dirty = YES;
+    BOOL invalidate = _checked != nil;
     _checked = nil;
+    if (invalidate) [self persist];
     _reviewText.stringValue = @"";
     _notice.stringValue = @"编辑中的草稿";
     [self controls];
@@ -285,6 +289,7 @@ static NSString *stateName(NSString *state) {
         [self persist];
         if ([state isEqual:@"reviewed"]) {
             self->_checked = r;
+            [self persist];
             self->_reviewText.stringValue = [@"本次离线核对\n" stringByAppendingString:describe(r[@"review"])];
         } else self->_reviewText.stringValue = @"";
         self->_notice.stringValue = [NSString stringWithFormat:@"原操作 %@ %@",stateName(error ?: state),stateName(r[@"reason"])];
