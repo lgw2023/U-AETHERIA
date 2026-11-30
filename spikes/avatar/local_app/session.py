@@ -284,6 +284,10 @@ if __name__ == "__main__":
     try:
         root = Path(sys.argv[1]).resolve()
         private(root)
-        Session(root, verify()).serve()
+        build = verify()
+        # Packaged outfit verifiers invoke Node by name in the Finder launch environment.
+        node_dir = Path(build["dependencies"]["node"]["path"]).parent
+        os.environ["PATH"] = os.pathsep.join((str(node_dir), os.environ.get("PATH", os.defpath)))
+        Session(root, build).serve()
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
         emit("repair", error=str(exc))

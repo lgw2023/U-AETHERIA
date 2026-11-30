@@ -12,12 +12,34 @@ from dependencies import digest, inspect
 
 ROOT = Path(__file__).resolve().parents[3]
 AVATAR = Path("spikes/avatar")
-MODULES = ("pet_window", "run", "assets", "metrics", "portraits", "workshop", "workshop_link", "quick_chat")
+MODULES = ("pet_window", "run", "assets", "metrics", "portraits", "workshop", "workshop_link", "quick_chat",
+           "outfit_link", "static_outfits", "work_motion", "base_expressions")
 LOCAL = AVATAR / "local_app"
 
 
 def git(*args):
     return subprocess.check_output(["git", "-C", ROOT, *args])
+
+
+def outfit_resources(head):
+    art = Path("docs/art-direction")
+    indexes = (art/"qiguang-c03-review-index.json", art/"qiguang-work-closing-review-index.json")
+    paths = {
+        *indexes, art/"qiguang-work-book-putdown-sources.json",
+        Path("docs/quality/qiguang-work-close-putdown-r01-2026-11-29.json"),
+        AVATAR/"pet/qiguang_sample.py", AVATAR/"pet/qiguang_work_sample.py",
+        AVATAR/"pet/qiguang_joined_work_sample.py", AVATAR/"art-preview/verify-review-index.py",
+        AVATAR/"art-preview/pose-preview-core.js",
+    }
+    for index in indexes:
+        records = json.loads(git("show", f"{head}:{index}"))["sources"]
+        for source in records.values():
+            for field in ("path", "acceptance_report"):
+                path = Path(source[field])
+                if not path.is_relative_to("docs") or ".." in path.parts:
+                    raise ValueError(f"invalid review resource in {index}")
+                paths.add(path)
+    return sorted(paths)
 
 
 def prepare(args):
@@ -33,6 +55,7 @@ def prepare(args):
                or (p.parent == core/"migrations" and p.suffix == ".sql")
                or (p.parent == AVATAR/"web" and p.suffix in (".html", ".js", ".css"))]
     runtime += [AVATAR / (name + ".py") for name in MODULES] + [LOCAL / "session.py", LOCAL / "dependencies.py"]
+    runtime += outfit_resources(head)
     sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
                and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m"]
     lock = json.loads(git("show", head + ":m0/runtime/package-lock.json"))

@@ -37,7 +37,7 @@ Core 的 identity、context、cognitive、live、live_persona、lifecycle、reco
 
 每次正式测量单独预检两轮赋图和同命令回执。在其中一段，前 51 个窗口与资源样本覆盖 1501.995 秒，随后 WindowServer 检出前景窗口覆盖桌宠全部边界。该段在仓库外单独归档，计时从下一次成功预检重新开始。历史 20.60 GB 告警仍缺同期进程构成。
 
-本报告随源码提交，完整 SHA、该提交生成的应用身份、最终连续段实测值、四组退出码和实际 merge 登记在 [PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138)。本机证据根为 `/Volumes/SSD1/.aetheria-a16`，以下索引供逐项复核。
+2026-11-30，项目负责人将本次 A16 合并验收的连续时长调整为 600 秒。两轮赋图与同命令回执通过后开始计时，沿用逐样本两窗几何、跟随增长、进程资源和正常退出检查。受验提交、签名包身份、实测起止、复用证据对应的 SHA、四组退出码及合并结果登记在 [PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138)。本机证据根为 `/Volumes/SSD1/.aetheria-a16`，以下索引供逐项复核。
 
 | 记录 | 内容 |
 | --- | --- |
@@ -58,7 +58,7 @@ export PYTHONPATH="$PWD:$PWD/spikes/avatar"
 for mode in A B C resident; do
   caffeinate -di python3 -B spikes/avatar/pet/local_app_acceptance.py \
     --app "$QA_APP" --mode "$mode" --output "$A16_OUT/$mode" \
-    --core "$A16_OUT/$mode-db" --seconds 1800 || exit 1
+    --core "$A16_OUT/$mode-db" --seconds 600 || exit 1
 done
 for mode in lifecycle external repair budget pending; do
   caffeinate -di python3 -B spikes/avatar/pet/local_app_fault_acceptance.py \
