@@ -254,7 +254,8 @@ class QuickChatTests(unittest.TestCase):
         with patch("quick_chat.request", AsyncMock(return_value=status)):
             result = chat.call("chat_snapshot", self.scope)
         self.assertIsNone(result["context_mode"])
-        self.assertEqual(result["rows"], [])
+        self.assertIsNone(result["page"])
+        self.assertEqual(result["page_error"], "history_unavailable")
 
     def test_history_watermark_and_prefix_read_are_scoped(self):
         chat = QuickChat(self.args, lambda _: None)
@@ -262,17 +263,17 @@ class QuickChatTests(unittest.TestCase):
         current = {"operation": "next", "turn_id": "durable", "state": "running"}
         row = dict(kind="user", content="新一轮", seq=21, state=None, source_event_id="core-source", operation="next", turn_id="durable")
         stream = dict(generation="epoch", attempt="first", prefix={"text": "新", "cursor": 1})
-        results = [{**self.active, "number": 1, "context_mode": "ordinary", "current": current, "history_seq": 29},
-                   {"items": [row]}, stream]
+        results = [{**self.active, "number": 1, "context_mode": "ordinary", "owner_id": "owner", "history_window": 1, "current": current, "version": 2, "basis_revision": ["epoch", 1, 3], "history_seq": 29},
+                   {"items": [row], "as_of": 29, "lifecycle": 2, "permission": 3}, stream]
         with patch("quick_chat.request", AsyncMock(side_effect=results)) as ipc:
             result = chat.call("chat_snapshot", {**self.scope, "seq": 20, "operation": "old",
                                                 "offset": 99, "epoch": "old-epoch"})
-        self.assertEqual(result["rows"], [row])
-        self.assertTrue(result["more"])
-        self.assertEqual(result["seq"], 21)
+        self.assertEqual(result["page"]["items"], [row])
+        self.assertEqual(result["high"], 29)
         self.assertEqual(result["stream"], stream)
         page, events = ipc.await_args_list[1:]
-        self.assertEqual(page.kwargs, {**self.scope, "cursor": {"conversation_id": "first", "after": 20, "as_of": 29}})
+        self.assertEqual(page.args[1], "conversation_history_window")
+        self.assertEqual(page.kwargs, {**self.scope, "owner_id": "owner", "cursor": None})
         self.assertEqual(events.args[1], "stream_prefix")
         self.assertEqual(events.kwargs, {**self.scope, "operation": "next", "turn_id": "durable"})
 

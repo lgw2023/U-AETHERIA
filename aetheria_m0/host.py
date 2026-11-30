@@ -151,6 +151,8 @@ class Host:
                       if key in request}
             if method in WORKSHOP_METHODS and "outfit_scope" in request:
                 fields["outfit_scope"] = request["outfit_scope"]
+            if method == "get" and "projection" in request:
+                fields["projection"] = request["projection"]
             if method in OUTFIT_INPUTS:
                 fields = {k: v for k, v in request.items() if k != "method"}
                 if fields.keys() != OUTFIT_INPUTS[method]:

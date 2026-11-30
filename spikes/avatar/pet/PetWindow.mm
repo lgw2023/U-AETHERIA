@@ -1201,7 +1201,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *command = r[@"action"];
-                if ([command[@"manager"] isKindOfClass:NSString.class]) {
+                if (!command[@"chat"] && [command[@"manager"] isKindOfClass:NSString.class]) {
                     self->_outfits.testRepairSample = command[@"sample"];
                     self->_outfits.testLateDraw = [command[@"late_draw"] boolValue];
                     if (command[@"bind_during_picker"]) {

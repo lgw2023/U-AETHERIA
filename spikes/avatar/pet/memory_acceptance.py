@@ -45,7 +45,17 @@ def act(pet, action, **fields):
 
 
 def source(pet, text):
-    row = settled(pet, lambda r: any(t.endswith("　" + text) for t in r["sources"]))
+    row = settled(pet)
+    if not any(t.endswith("　" + text) for t in row["sources"]):
+        page = control(pet, "inspect")
+        if page["newer"]:
+            control(pet, "latest")
+            page = inspect(pet, lambda r: r["page_reads"] > page["page_reads"])
+        while not any(t.endswith("　" + text) for t in row["sources"]) and page["older"]:
+            control(pet, "older")
+            page = inspect(pet, lambda r: r["page_reads"] > page["page_reads"])
+            row = settled(pet)
+    assert any(t.endswith("　" + text) for t in row["sources"]), row
     index, = [i for i, t in enumerate(row["sources"]) if t.endswith("　" + text)]
     memory(pet, "source", index=index)
     return act(pet, "extract")

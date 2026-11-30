@@ -28,6 +28,7 @@ static id cursor(NSDictionary *page) {
 }
 
 @implementation MemoryWindow {
+    NSDictionary *_selectedSource;
     NSWindow *_window;
     NSPopUpButton *_source, *_items;
     NSSegmentedControl *_section;
@@ -35,7 +36,8 @@ static id cursor(NSDictionary *page) {
     NSTextView *_evidence;
     NSButton *_extract, *_next, *_search, *_accept, *_reject, *_save, *_forget, *_more, *_retry, *_refresh;
     NSDictionary *_binding, *_target, *_pending;
-    NSMutableDictionary *_drafts, *_roleDrafts;
+    NSURL *_unsavedURL;
+    NSString *_unsavedText;
     NSString *_title, *_query;
     NSMutableArray *_sources;
     dispatch_queue_t _io;
@@ -51,8 +53,6 @@ static id cursor(NSDictionary *page) {
     if ((self = [super init])) {
         _io = dispatch_queue_create("org.uaetheria.pet.memory", DISPATCH_QUEUE_SERIAL);
         _sources = [NSMutableArray new];
-        _roleDrafts = [NSMutableDictionary new];
-        _drafts = [NSMutableDictionary new];
         _query = @"";
     }
     return self;
@@ -75,7 +75,9 @@ static id cursor(NSDictionary *page) {
     _next.enabled = ready && _listCursor;
     _keyword.enabled = _search.enabled = ready && !self.candidates;
     _accept.enabled = _reject.enabled = chosen && self.candidates;
-    _edit.enabled = _save.enabled = chosen;
+    BOOL anotherUnsaved = chosen && _unsavedURL && ![_unsavedURL isEqual:[self draftURL:_target[@"id"]]];
+    _edit.enabled = _save.enabled = chosen && !anotherUnsaved;
+    if (anotherUnsaved) _notice.stringValue = @"另一条审核草稿尚未写入，请先恢复本机资料目录的写入";
     _forget.enabled = chosen && !self.candidates;
     _more.enabled = chosen && _evidenceCursor;
     _save.title = self.candidates ? @"保存编辑（仍待审）" : @"保存纠正";
@@ -154,11 +156,40 @@ static id cursor(NSDictionary *page) {
     ]];
 }
 
+// Read a draft only when its exact candidate or memory is opened. Draft files
+// contain user edits, never a catalog of previously visited messages or targets.
+- (NSURL *)draftURL:(NSString *)target {
+    NSArray *identity = @[_binding[@"owner_id"] ?: @"", _binding[@"character_id"] ?: @"", target];
+    for (NSString *part in identity) {
+        if (!part.length || part.length > 64 ||
+            [part rangeOfString:@"^[A-Za-z0-9_-]+$" options:NSRegularExpressionSearch].length != part.length) return nil;
+    }
+    NSString *prefs = [NSUserDefaults.standardUserDefaults stringForKey:@"petPreferences"];
+    if (!prefs.length) return nil;
+    NSString *name = [NSString stringWithFormat:@"memory-edit-%@.txt",[identity componentsJoinedByString:@"."]];
+    return [[[NSURL fileURLWithPath:prefs] URLByDeletingLastPathComponent] URLByAppendingPathComponent:name];
+}
+
+- (void)removeDraft:(NSString *)target {
+    NSURL *url = [self draftURL:target];
+    if (!url) return;
+    if ([_unsavedURL isEqual:url]) { _unsavedURL = nil; _unsavedText = nil; }
+    [NSFileManager.defaultManager removeItemAtURL:url error:nil];
+}
+
 - (void)clearDetail {
     if (_target) {
-        if ([_edit.stringValue isEqual:stringValue(_target[@"content"])])
-            [_drafts removeObjectForKey:_target[@"id"]];
-        else _drafts[_target[@"id"]] = _edit.stringValue;
+        NSURL *url = [self draftURL:_target[@"id"]];
+        if ([_edit.stringValue isEqual:stringValue(_target[@"content"])] ||
+            [_target[@"blocks"] containsObject:@"evidence_unavailable"]) {
+            [self removeDraft:_target[@"id"]];
+        } else if (_unsavedURL && ![_unsavedURL isEqual:url]) {
+            // This field is read-only until the pending disk write is resolved.
+        } else if (url && ![_edit.stringValue writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+            _unsavedURL = url;
+            _unsavedText = [_edit.stringValue copy];
+            _notice.stringValue = @"无法保存本机审核草稿，已在当前窗口保留";
+        } else if ([_unsavedURL isEqual:url]) { _unsavedURL = nil; _unsavedText = nil; }
     }
     _target = nil;
     _edit.stringValue = _summary.stringValue = _evidence.string = @"";
@@ -180,13 +211,6 @@ static id cursor(NSDictionary *page) {
         _busy = NO;
         [self clearPage];
         [self clearSources];
-        NSArray *role = binding[@"owner_id"] && binding[@"character_id"]
-            ? @[binding[@"owner_id"],binding[@"character_id"]] : nil;
-        _drafts = role ? _roleDrafts[role] : nil;
-        if (!_drafts) {
-            _drafts = [NSMutableDictionary new];
-            if (role) _roleDrafts[role] = _drafts;
-        }
         _pending = nil;
         _query = _keyword.stringValue = @"";
         _section.selectedSegment = 0;
@@ -221,21 +245,35 @@ static id cursor(NSDictionary *page) {
 
 - (void)fillSources {
     [_source removeAllItems];
-    [_source addItemWithTitle:@"选择本会话已提交的一条用户消息"];
+    [_source addItemWithTitle:@"选择阅读窗口内的用户消息"];
     if (_online) for (NSDictionary *item in _sources) [self appendSource:item];
-    [_source selectItemAtIndex:0];
+    if (_online && _selectedSource && ![_sources containsObject:_selectedSource]) [self appendSource:_selectedSource];
+    NSInteger index = [_source indexOfItemWithRepresentedObject:_selectedSource];
+    [_source selectItemAtIndex:index >= 0 ? index : 0];
 }
 
-- (void)clearSources { [_sources removeAllObjects]; [self fillSources]; }
+- (BOOL)hasSelectedSource { return _selectedSource != nil; }
+- (NSUInteger)sourceCount { return _sources.count; }
+
+- (void)clearSources { _selectedSource = nil; [_sources removeAllObjects]; [self fillSources]; }
+
+- (void)replaceSources:(NSArray *)rows {
+    [_sources removeAllObjects];
+    for (NSDictionary *row in rows) {
+        if ([row[@"kind"] isEqual:@"user"] && [row[@"source_event_id"] isKindOfClass:NSString.class])
+            [self addSource:row];
+    }
+    [self fillSources];
+}
 
 - (void)addSource:(NSDictionary *)row {
     NSString *content = stringValue(row[@"content"]);
     NSString *preview = [content componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject;
-    if (preview.length > 52) preview = [preview substringWithRange:[preview rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,52)]];
+    if (preview.length > 52) preview = [preview substringToIndex:[preview rangeOfComposedCharacterSequenceAtIndex:52].location];
     NSDictionary *item = @{@"source_event_id":row[@"source_event_id"], @"seq":row[@"seq"],
         @"title":[NSString stringWithFormat:@"#%@　%@", row[@"seq"], preview]};
     [_sources addObject:item];
-    if (_window.visible && _online) [self appendSource:item];
+
 }
 
 - (void)open {
@@ -285,7 +323,7 @@ static id cursor(NSDictionary *page) {
     });
 }
 
-- (void)sourceChanged:(id)sender { [self controls]; }
+- (void)sourceChanged:(id)sender { _selectedSource = _source.selectedItem.representedObject; [self controls]; }
 - (void)extract:(id)sender {
     NSDictionary *source = _source.selectedItem.representedObject;
     if (!source) return;
@@ -390,9 +428,12 @@ static id cursor(NSDictionary *page) {
     if ([item[@"conflicts"] count]) [blocks addObject:@"存在同主题冲突"];
     _summary.stringValue = [NSString stringWithFormat:@"%@　·　%@ v%@\n主体 %@　%@",content,kinds[item[@"memory_type"]] ?: item[@"memory_type"],
         item[@"version"],subject.length ? subject : @"未确认",[blocks componentsJoinedByString:@"，"]];
-    _edit.stringValue = _drafts[item[@"id"]] ?: content;
+    NSURL *url = [self draftURL:item[@"id"]];
+    NSString *draft = [_unsavedURL isEqual:url] ? _unsavedText :
+        (url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil);
+    _edit.stringValue = draft ?: content;
     if ([item[@"blocks"] containsObject:@"evidence_unavailable"]) {
-        [_drafts removeObjectForKey:item[@"id"]];
+        [self removeDraft:item[@"id"]];
         _edit.stringValue = @"";
         _evidence.string = @"来源已失效";
         [self controls];
@@ -452,7 +493,7 @@ static id cursor(NSDictionary *page) {
             return;
         }
         [self clearPage];
-        [self->_drafts removeObjectForKey:target];
+        [self removeDraft:target];
         NSDictionary *labels = @{@"pending":@"编辑已保存，候选仍待审", @"accepted":@"已接受", @"rejected":@"已拒绝",
             @"active":@"纠正已保存", @"suppressed_local":@"已在本机停止使用，原始聊天仍保留"};
         self->_notice.stringValue = labels[r[@"status"]] ?: stringValue(r[@"status"]);

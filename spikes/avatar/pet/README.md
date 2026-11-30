@@ -283,6 +283,19 @@ python3.12 -B spikes/avatar/pet/workshop_playback_residency.py \
 
 A2 已完成的 2325.037 秒原画绑定会话常驻保留独立记录；整合前 `ee8dcb1` 证据在[本轮外观报告](../../../docs/quality/avatar-appearance-review-2026-11-25.md)中简要归档。本轮工具整合已完成，后续制作重点为栖光 P1 的正式女性母版与八表情。
 
+## AVA-A18 快捷聊天长历史
+
+在「快捷聊天…」绑定或重开会话，用「更早消息」「较新消息」浏览固定快照。「回到最新」读取新快照。旧页的回合菜单与「角色记忆…」来源菜单跟随可读范围，已选目标可继续操作。旧页发送和取消使用当前回合。[完整操作](../../../docs/ui-ux/screens/macos-chat.md#ava-a18-长会话阅读) · [A18 本机验收](../../../docs/quality/avatar-a18-history-window-acceptance.md)
+
+Core 每页最多 20 条，整个响应最多 120 KiB。AppKit 保留两页、最多 40 条，已提交正文最多 256 KiB UTF-8。实时前缀沿用 A8 的 8,000 码点上限。空闲时仅刷新实时状态。两份专项使用隔离 Core、loopback DSH 与 AppKit 控件，输出目录须为仓库外的新目录。
+
+```sh
+export PYTHONPATH=.:spikes/avatar:spikes/avatar/pet
+python3.12 -B spikes/avatar/pet/history_window_acceptance.py --dsh "$DSH" --output "$OUT/pages"
+python3.12 -B spikes/avatar/pet/history_receipt_acceptance.py --dsh "$DSH" --output "$OUT/receipts"
+caffeinate -di python3.12 -B spikes/avatar/pet/history_window_residency.py --app "$QA_APP" --output "$OUT/formal"
+```
+
 ## AVA-A3 快捷聊天验收
 
 需要当前登录的 macOS 会话、Xcode、Python 3.12、Node 和锁定版本 DSH。驱动创建自己的窗口、0700 状态目录、Host/Core 和 loopback Provider。合成表情板和工作帧在内存中生成。以下命令从仓库根目录执行，输出子目录须为新路径。

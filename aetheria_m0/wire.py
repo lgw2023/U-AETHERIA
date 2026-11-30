@@ -12,7 +12,7 @@ DOMAIN_COMMANDS = CONVERSATION_FIELDS.keys() | {
     "owner", "character_create", "character_get", "character_list", "character_edit",
     "character_create_receipted", "character_edit_receipted", "character_edit_active_receipted",
     "character_copy", "character_archive", "character_restore", "conversation_create",
-    "conversation_list", "conversation_status", "conversation_resume", "conversation_archive", "conversation_history",
+    "conversation_history_window", "conversation_list", "conversation_status", "conversation_resume", "conversation_archive", "conversation_history",
 }
 
 

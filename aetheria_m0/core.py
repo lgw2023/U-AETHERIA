@@ -557,8 +557,12 @@ class Core:
         else:
             scope = self.request_scope(request)
             if method == "conversation_status":
-                return {**conversations.status(scope), "context_mode": self.context_mode, "route": self.route_status,
+                return {**conversations.status(scope), "history_window": 1, "context_mode": self.context_mode, "route": self.route_status,
                         "basis_revision": self.basis_revision(scope, self.effective_recipient)}
+            if method == "conversation_history_window":
+                if request.get("owner_id") != scope.owner_id:
+                    raise Rejected("stale_owner")
+                return conversations.history_window(scope, request.get("cursor"))
             if method == "conversation_history":
                 return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
             state = "archived" if method == "conversation_archive" else "active"
@@ -661,6 +665,17 @@ class Core:
                 self.interrupt_target = self.active
             self.wake.set()
             return self.store.get(op)
+        if method == "get" and request.get("projection") == "send_receipt":
+            if scope == LEGACY or request.get("owner_id") != scope.owner_id:
+                raise Rejected("not_found")
+            row = self.store.db.execute("""
+                SELECT coalesce(t.state, CASE WHEN q.withdrawn_at IS NULL THEN 'queued' ELSE 'cancelled' END)
+                FROM conversation_turns q LEFT JOIN turns t ON t.operation=q.operation
+                WHERE q.operation=? AND (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+            """, (op, *scope)).fetchone()
+            if row is None:
+                raise Rejected("not_found")
+            return {"turn_state": row[0]}
         row = self.store.get(op)
         if not row or self.operation_scope(row) != scope:
             raise Rejected("not_found")
