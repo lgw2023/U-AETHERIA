@@ -28,7 +28,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     func testFourTabsExposeMockConnectionState() {
         assertConnectionStatus("未开始")
-        tapButton("action.connectMock")
+        startMock()
         assertConnectionStatus("Mock 在线")
         capture("companion-mock-online")
 
@@ -43,7 +43,7 @@ final class PreviewSmokeTests: XCTestCase {
 
     @MainActor
     func testOfflineDraftSurvivesReconnectUntilExplicitSend() {
-        tapButton("action.connectMock")
+        startMock()
         selectTab("设置")
         tapButton("action.disconnect")
         selectTab("对话")
@@ -75,7 +75,7 @@ final class PreviewSmokeTests: XCTestCase {
 
     @MainActor
     func testRevocationRemovesCachedRowsAndDraft() {
-        tapButton("action.connectMock")
+        startMock()
         selectTab("对话")
         reveal(draftField)
         draftField.tap()
@@ -116,7 +116,7 @@ final class PreviewSmokeTests: XCTestCase {
         fixture.lifetime = .keepAlways
         add(fixture)
 
-        tapButton("action.connectMock")
+        startMock()
         selectTab("对话")
         let draft = "maximum type synthetic draft"
         reveal(draftField)
@@ -155,7 +155,7 @@ final class PreviewSmokeTests: XCTestCase {
 
     @MainActor
     func testLandscapeDraftKeyboardSendAndTabRoundTrip() throws {
-        tapButton("action.connectMock")
+        startMock()
         selectTab("对话")
         let draft = "landscape synthetic draft"
         reveal(draftField)
@@ -218,7 +218,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     func testRendererFirstFrameRenewsAfterTabAndBackgroundAndClearsWithCache() throws {
         try launchRendererFixture()
-        tapButton("action.connectMock")
+        startMock()
         assertAvatarStatus("合成渲染测试")
         assertAvatarMode("animated")
         let initialGeneration = try rendererGeneration()
@@ -279,7 +279,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     func testRendererPauseResumeAndReduceMotionFixtureUseFreshStaticFrames() throws {
         try launchRendererFixture()
-        tapButton("action.connectMock")
+        startMock()
         assertAvatarStatus("合成渲染测试")
         assertAvatarMode("animated")
         let initialGeneration = try rendererGeneration()
@@ -309,7 +309,7 @@ final class PreviewSmokeTests: XCTestCase {
         scope.name = "renderer-reduce-motion-fixture-scope"
         scope.lifetime = .keepAlways
         add(scope)
-        tapButton("action.connectMock")
+        startMock()
         assertAvatarStatus("合成渲染测试")
         assertAvatarMode("static")
         let fixture = app.staticTexts.matching(identifier: "avatar.reduceMotionFixture").firstMatch
@@ -324,7 +324,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     func testRendererFailureAndExplicitRetryDoNotBlockMockConversation() throws {
         try launchRendererFixture(environmentKey: "AETHERIA_RENDERER_FAILURE_URL")
-        tapButton("action.connectMock")
+        startMock()
         assertAvatarStatus("角色画面暂不可用")
         let failedGeneration = try rendererGeneration()
         let retry = app.buttons.matching(identifier: "action.retryAvatar").firstMatch
@@ -556,7 +556,7 @@ final class PreviewSmokeTests: XCTestCase {
         selectTab("设置")
         tapButton("action.reset")
         tapButton("action.confirmReset")
-        tapButton("action.connectMock")
+        startMock()
         selectTab("对话")
         enterDialogueDraft("new session after reset")
         tapDialogueControl("action.sendMock")
@@ -586,7 +586,7 @@ final class PreviewSmokeTests: XCTestCase {
         scope.name = "dialogue-manual-fixture-scope"
         scope.lifetime = .keepAlways
         add(scope)
-        tapButton("action.connectMock")
+        startMock()
         selectTab("对话")
         assertDialoguePhase("idle")
     }
@@ -748,17 +748,25 @@ final class PreviewSmokeTests: XCTestCase {
         let tabBar = app.tabBars.firstMatch
         let tab = tabBar.buttons[label]
         XCTAssertTrue(tab.waitForExistence(timeout: 5), "Missing tab \(label)", file: file, line: line)
-        // Use the center of the actual tab item. After Home, XCTest can resolve
-        // an activation point outside the floating tab bar as it reappears.
-        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            let frame = tab.frame
-            return !frame.isEmpty && tabBar.frame.contains(frame) && tab.isHittable
-        }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed,
-                       "The \(label) tab did not become hittable", file: file, line: line)
-        tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.navigationBars[label].waitForExistence(timeout: 5),
-                      "The \(label) screen did not open", file: file, line: line)
+        let screen = app.navigationBars[label]
+        if !tab.isSelected {
+            tab.tap()
+        }
+        var opened = screen.waitForExistence(timeout: 5)
+        if !opened && !tab.isSelected {
+            // UIKit did not select this item after the synthesized touch.
+            // Re-resolve its visible bounds for one explicit coordinate tap.
+            XCTContext.runActivity(named: "Retry unselected tab \(label) using its visible center") { activity in
+                let beforeRetry = XCTAttachment(string: app.debugDescription)
+                beforeRetry.name = "tab-not-selected-before-retry"
+                beforeRetry.lifetime = .keepAlways
+                activity.add(beforeRetry)
+                tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            opened = screen.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(opened, "The \(label) screen did not open", file: file, line: line)
+        XCTAssertTrue(tab.isSelected, "The \(label) tab is not selected", file: file, line: line)
         if label == "设置" { scrollToTop() }
     }
 
@@ -769,6 +777,25 @@ final class PreviewSmokeTests: XCTestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 5), "Missing button \(identifier)", file: file, line: line)
         XCTAssertTrue(button.isHittable, "Button is not reachable: \(identifier)", file: file, line: line)
         button.tap()
+    }
+
+    @MainActor
+    private func startMock(file: StaticString = #filePath, line: UInt = #line) {
+        let start = app.buttons.matching(identifier: "action.connectMock").firstMatch
+        reveal(start, file: file, line: line)
+        start.tap()
+        let online = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "connection.status", "Mock 在线"
+        )).firstMatch
+        var connected = online.waitForExistence(timeout: 5)
+        if !connected && start.exists {
+            XCTContext.runActivity(named: "Retry Mock start while the start control is still available") { _ in
+                reveal(start, file: file, line: line)
+                start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            connected = online.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(connected, "Mock did not start", file: file, line: line)
     }
 
     @MainActor
