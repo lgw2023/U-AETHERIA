@@ -752,6 +752,9 @@ final class PreviewSmokeTests: XCTestCase {
         reveal(coreDraft)
         coreDraft.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        // Re-entering a populated field places the caret at the tap. Choose
+        // the end of this LTR fixture explicitly before testing an append.
+        coreDraft.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.78)).tap()
         app.typeText(" kept")
         XCTAssertEqual(coreDraft.value as? String, "unsent draft while browsing history kept")
         tapButton("core.keyboard.dismiss")
