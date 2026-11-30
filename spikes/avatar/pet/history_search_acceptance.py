@@ -89,6 +89,7 @@ def run(opts):
         complete(store, b, "old-turn", "我喜欢咖啡", "保留的原文")
         complete(store, archived, "archived-turn", "归档消息", "保留的原文")
         with store.db:
+            store.record("old-turn", "tool", "tool_result", "core", content="暂存标记")
             for i in range(1000):
                 record(store, a if i % 2 else b, 1000, i)
             store.db.execute("UPDATE conversations SET title='同名'")
@@ -133,11 +134,14 @@ def run(opts):
             control(pet, "conversation", id=a.conversation_id)
             control(pet, "bind")
             inspect(pet, lambda r: r["scope"] == scope_fields(a) and r["send_enabled"])
+            endpoint.responder = lambda text, archive: "暂存标记 结束"
             op, gate = held_turn(pet, endpoint, "正在生成的 A")
             try:
                 image, receipt = visual(pet, op, "speaking")
-                control(pet, "input", text="A 的未发送草稿")
+                inspect(pet, lambda r: "暂存标记" in r["history"])
+                control(pet, "input", text="A 的未发送草稿 暂存标记")
                 before = cash(core), len(endpoint.requests), calls["chat_bind"]
+                assert not find_text(pet, "暂存标记")[0]["items"]
                 result, empty_pages = find_text(pet, "咖啡")
                 assert empty_pages and result["items"]
                 located = search_control(pet, "view")
@@ -145,7 +149,7 @@ def run(opts):
                 back = search_control(pet, "back")
                 active = control(pet, "inspect")
                 assert active["scope"] == scope_fields(a) and active["cancel_enabled"] and active["operation"] == op
-                assert active["draft"] == "A 的未发送草稿" and back["selected"] == result["selected"]
+                assert active["draft"] == "A 的未发送草稿 暂存标记" and back["selected"] == result["selected"]
                 assert before == (cash(core), len(endpoint.requests), calls["chat_bind"])
                 assert pet.window()["image_digest"] == image["digest"] and image["command_id"] == receipt["command_id"]
                 control(pet, "cancel")
@@ -181,6 +185,13 @@ def run(opts):
             readonly = search_control(pet, "view")
             assert not readonly["chat"] and "已归档" in readonly["caption"]
             search_control(pet, "back")
+            # Rapid restore advances the lifecycle twice. The original signed target
+            # must fail even though the conversation is readable again.
+            ipc(core, "conversation_resume", **scope_fields(archived))
+            ipc(core, "conversation_archive", **scope_fields(archived))
+            stale = search_control(pet, "view")
+            assert "刷新" in stale["status"] and stale["items"] == readonly["items"]
+            assert search_control(pet, "search")["query"] == "归档消息"
             faults["unavailable"] = True
             failed = search_control(pet, "search")
             assert "升级本机 Core" in failed["status"] and failed["query"] == "归档消息"
