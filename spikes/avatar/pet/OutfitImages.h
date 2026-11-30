@@ -1,0 +1,7 @@
+#import <AppKit/AppKit.h>
+
+NSString *outfitImageDigest(NSData *bytes);
+
+// Background preparation from the launcher's verified loopback resources.
+NSImage *readOutfitImage(NSString *path, NSString *digest);
+NSDictionary *readOutfitMotion(NSString *outfit, NSDictionary *motion, NSImage *neutral, NSOperation *operation);

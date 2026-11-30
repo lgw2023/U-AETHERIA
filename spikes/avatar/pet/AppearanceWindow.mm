@@ -1,4 +1,5 @@
 #import "AppearanceWindow.h"
+#import "AppearancePreview.h"
 #import "../apple/Spike.h"
 #import <ImageIO/ImageIO.h>
 
@@ -12,19 +13,27 @@
 @interface AppearanceButton : NSButton
 @property NSUInteger session;
 @property NSNumber *trackingSession;
+@property(copy) NSString *resolvedCommand, *trackingCommand;
 @end
 @implementation AppearanceButton
 - (void)mouseDown:(NSEvent *)event {
     self.trackingSession = @(self.session);
+    self.trackingCommand = self.resolvedCommand;
     [super mouseDown:event];
+    self.trackingCommand = nil;
     self.trackingSession = nil;
 }
 @end
 
 @interface AppearancePanel : NSWindow
 @property(copy) NSArray<NSButton *> *controls;
+@property(copy) void (^visibilityChanged)(void);
 @end
 @implementation AppearancePanel
+- (void)orderWindow:(NSWindowOrderingMode)place relativeTo:(NSInteger)other {
+    [super orderWindow:place relativeTo:other];
+    if (_visibilityChanged) _visibilityChanged();
+}
 - (void)sendEvent:(NSEvent *)event {
     if (event.type == NSEventTypeKeyDown && event.keyCode == 48 &&
         !(event.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagOption | NSEventModifierFlagControl))) {
@@ -72,6 +81,12 @@ static NSHashTable *panels, *images, *tasks;
     NSURLSession *_thumbnails;
     NSDictionary *_state;
     NSString *_selection;
+    AppearancePreview *_preview;
+    NSImageView *_stage;
+    NSStackView *_previewExpressions;
+    NSTextField *_previewStatus, *_previewMotion, *_previewFaces;
+    NSLayoutConstraint *_stageWidth, *_stageHeight;
+    BOOL _dark, _large;
 }
 - (instancetype)initWithThumbnailCache:(NSMutableDictionary<NSString *,NSData *> *)cache {
     if ((self = [super init])) _thumbnailCache = cache;
@@ -85,14 +100,21 @@ static NSHashTable *panels, *images, *tasks;
     return b;
 }
 - (void)choose:(AppearanceButton *)button {
-    if (button.trackingSession && button.trackingSession.unsignedIntegerValue != button.session) return;
     NSString *command = button.identifier;
     if ([command hasPrefix:@"select/"]) {
         _selection = command.lastPathComponent;
+        [_preview selectOutfit:_selection];
         [self render];
+    } else if ([command hasPrefix:@"stage/"]) {
+        NSString *action = command.lastPathComponent;
+        if ([action isEqual:@"size"] || [action isEqual:@"background"]) {
+            if ([action isEqual:@"size"]) _large = !_large;
+            else _dark = !_dark;
+            [self styleStage];
+        } else [_preview perform:action];
     } else if (button.enabled && self.perform) {
-        self.perform([command stringByReplacingOccurrencesOfString:@"$" withString:_selection],
-                     [_state[@"session"] unsignedIntegerValue]);
+        if (button.trackingSession && button.trackingSession.unsignedIntegerValue != button.session) return;
+        self.perform(button.trackingCommand ?: button.resolvedCommand, button.session);
     }
 }
 - (void)add:(NSView *)view to:(NSStackView *)stack {
@@ -106,6 +128,59 @@ static NSHashTable *panels, *images, *tasks;
     v.spacing = 7;
     return v;
 }
+- (void)styleStage {
+    _stageWidth.constant = _large ? 372 : 186;
+    _stageHeight.constant = _large ? 496 : 248;
+    _stage.layer.backgroundColor = [NSColor colorWithWhite:_dark ? 0.15 : 0.94 alpha:1].CGColor;
+    _buttons[@"stage/size"].title = _large ? @"尺寸 372×496 pt" : @"尺寸 186×248 pt";
+    _buttons[@"stage/background"].title = _dark ? @"背景 · 深" : @"背景 · 浅";
+}
+- (void)addPreview {
+    NSStackView *group = [self column];
+    [self add:group to:_stack];
+    [group addArrangedSubview:heading(@"窗口预览")];
+    _previewStatus = [NSTextField wrappingLabelWithString:@""];
+    [self add:_previewStatus to:group];
+    [group addArrangedSubview:[NSStackView stackViewWithViews:@[
+        [self button:@"尺寸" command:@"stage/size"], [self button:@"背景" command:@"stage/background"]]]];
+    _stage = [NSImageView new];
+    _stage.imageScaling = NSImageScaleProportionallyUpOrDown;
+    _stage.wantsLayer = YES;
+    [_stage setAccessibilityLabel:@"窗口全身预览"];
+    _stageWidth = [_stage.widthAnchor constraintEqualToConstant:186];
+    _stageHeight = [_stage.heightAnchor constraintEqualToConstant:248];
+    [NSLayoutConstraint activateConstraints:@[_stageWidth,_stageHeight]];
+    [group addArrangedSubview:_stage];
+    [self styleStage];
+    _previewExpressions = [self column];
+    _previewFaces = [NSTextField labelWithString:@""];
+    [_previewExpressions addArrangedSubview:_previewFaces];
+    NSStackView *row = nil;
+    for (NSDictionary *entry in config[@"base_expressions"][@"entries"]) {
+        if (!row || row.arrangedSubviews.count == 4) {
+            row = [NSStackView new];
+            [_previewExpressions addArrangedSubview:row];
+        }
+        NSButton *b = [self button:[@"预览" stringByAppendingString:entry[@"name"]] command:[@"stage/" stringByAppendingString:entry[@"id"]]];
+        [b setAccessibilityLabel:[@"窗口预览 · " stringByAppendingString:entry[@"name"]]];
+        [row addArrangedSubview:b];
+    }
+    [group addArrangedSubview:_previewExpressions];
+    _previewMotion = [NSTextField labelWithString:@""];
+    [group addArrangedSubview:_previewMotion];
+    [group addArrangedSubview:[NSStackView stackViewWithViews:@[
+        [self button:@"预览播放动作" command:@"stage/play"], [self button:@"停止预览动作" command:@"stage/stop"]]]];
+    _preview = [[AppearancePreview alloc] initWithView:_stage];
+    __weak AppearanceWindow *weak = self;
+    _preview.changed = ^{ [weak render]; };
+    __weak AppearancePreview *preview = _preview;
+    ((AppearancePanel *)_window).visibilityChanged = ^{ [preview visibilityChanged]; };
+    for (NSString *name in @[NSApplicationDidHideNotification, NSApplicationDidUnhideNotification])
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowDidChangeOcclusionState:) name:name object:NSApp];
+}
+- (void)windowDidChangeOcclusionState:(NSNotification *)note { [_preview visibilityChanged]; }
+- (void)windowDidMiniaturize:(NSNotification *)note { [_preview visibilityChanged]; }
+- (void)windowDidDeminiaturize:(NSNotification *)note { [_preview visibilityChanged]; }
 - (void)openBeside:(NSWindow *)pet state:(NSDictionary *)state {
     if (_window) {
         [NSApp activateIgnoringOtherApps:YES];
@@ -120,7 +195,7 @@ static NSHashTable *panels, *images, *tasks;
     _thumbnails = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
     _selection = [state[@"active"] isEqual:@"work"] ? @"work" : @"base";
     _window = [[AppearancePanel alloc] initWithContentRect:NSMakeRect(0,0,516,655)
-        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
     _window.contentMinSize = NSMakeSize(435,320);
     _window.releasedWhenClosed = NO;
@@ -161,11 +236,6 @@ static NSHashTable *panels, *images, *tasks;
     [self add:_current to:_stack];
     _mode = [NSTextField wrappingLabelWithString:@""];
     [self add:_mode to:_stack];
-    [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
-        [self button:@"恢复自动表现" command:@"workshop_resume"], [self button:@"刷新状态" command:@"refresh"],
-        [self button:@"重试恢复" command:@"outfit/restore"], [self button:@"显示桌宠" command:@"restore"]]]];
-    [_stack addArrangedSubview:[self button:@"绑定角色与会话…" command:@"chat"]];
-    [_stack addArrangedSubview:[self button:@"返回默认形象（DeepSeek）" command:@"outfit/apply/default"]];
     [_stack addArrangedSubview:heading(@"衣装")];
     NSStackView *cards = [NSStackView new];
     cards.distribution = NSStackViewDistributionFillEqually;
@@ -186,6 +256,7 @@ static NSHashTable *panels, *images, *tasks;
         [cards addArrangedSubview:[NSStackView stackViewWithViews:@[image,description]]];
     }
     [self add:cards to:_stack];
+    [self addPreview];
     _importDescription = [NSTextField wrappingLabelWithString:@""];
     [self add:_importDescription to:_stack];
     [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
@@ -193,6 +264,12 @@ static NSHashTable *panels, *images, *tasks;
         [self button:@"取消安装" command:@"import/cancel"]]]];
     _importStatus = [NSTextField wrappingLabelWithString:@""];
     [self add:_importStatus to:_stack];
+    [_stack addArrangedSubview:heading(@"在桌宠上使用")];
+    [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
+        [self button:@"恢复自动表现" command:@"workshop_resume"], [self button:@"刷新状态" command:@"refresh"],
+        [self button:@"重试恢复" command:@"outfit/restore"], [self button:@"显示桌宠" command:@"restore"]]]];
+    [_stack addArrangedSubview:[self button:@"绑定角色与会话…" command:@"chat"]];
+    [_stack addArrangedSubview:[self button:@"返回默认形象（DeepSeek）" command:@"outfit/apply/default"]];
     [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
         [self button:@"在桌宠中预览" command:@"outfit/preview/$"], [self button:@"应用衣装" command:@"outfit/apply/$"],
         [self button:@"安装或修复衣装…" command:@"outfit/repair/$"]]]];
@@ -225,12 +302,14 @@ static NSHashTable *panels, *images, *tasks;
     frame.size.height = MIN(frame.size.height, area.size.height);
     frame.origin.y = NSMidY(area) - frame.size.height/2;
     [_window setFrame:frame display:NO];
+    [_preview selectOutfit:_selection];
     [self update:state];
     ((AppearancePanel *)_window).controls = _order;
     [_window recalculateKeyViewLoop];
     [_window makeFirstResponder:_buttons[[@"select/" stringByAppendingString:_selection]]];
     [NSApp activateIgnoringOtherApps:YES];
     [_window makeKeyAndOrderFront:nil];
+    [_preview visibilityChanged];
 }
 - (void)thumbnail:(NSString *)key {
     NSData *cached = _thumbnailCache[key];
@@ -277,7 +356,12 @@ static NSHashTable *panels, *images, *tasks;
 - (void)update:(NSDictionary *)state {
     if (!_window || [_state isEqual:state]) return;
     NSDictionary *old = _state[@"resources"];
+    NSDictionary *oldImport = _state[@"import_task"];
     _state = [state copy];
+    [_preview updateResources:state[@"resources"] motionAllowed:[state[@"preview_motion_allowed"] boolValue]];
+    NSDictionary *task = state[@"import_task"];
+    if ([task[@"outfit"] isEqual:_selection] && [task[@"stage"] isEqual:@"complete"] && ![task isEqual:oldImport])
+        [_preview installed];
     for (NSString *key in _portraits) {
         NSString *status = state[@"resources"][key];
         if ([status isEqual:old[key]]) continue;
@@ -290,7 +374,13 @@ static NSHashTable *panels, *images, *tasks;
     [self render];
 }
 - (void)render {
+    if (!_state) return;
     NSDictionary *resources = _state[@"resources"];
+    _previewExpressions.hidden = ![_selection isEqual:@"base"];
+    _previewStatus.stringValue = _preview.status;
+    _previewFaces.stringValue = [@"预览表情 · " stringByAppendingString:resourceName(resources[@"expressions"])];
+    _previewMotion.stringValue = [NSString stringWithFormat:@"%@ · %@", config[@"outfit_motions"][_selection][@"title"],
+                                  resourceName(resources[[_selection stringByAppendingString:@"-motion"]])];
     _buttons[@"chat"].hidden = ![_state[@"can_bind"] boolValue];
     _buttons[@"restore"].hidden = [_state[@"visible"] boolValue];
     _identity.stringValue = _state[@"identity"];
@@ -300,7 +390,7 @@ static NSHashTable *panels, *images, *tasks;
     [_identity setAccessibilityHelp:_identity.toolTip];
     NSString *active = _state[@"active"];
     NSString *name = [active isEqual:@"base"] ? @"基础装 E02" : ([active isEqual:@"work"] ? @"工作装 W01" : @"默认形象（DeepSeek）");
-    _current.stringValue = [NSString stringWithFormat:@"当前使用　%@\n当前画面　%@",name,_state[@"picture"]];
+    _current.stringValue = [NSString stringWithFormat:@"桌宠当前使用　%@\n桌宠当前画面　%@",name,_state[@"picture"]];
     _mode.stringValue = _state[@"mode"];
     BOOL base = [_selection isEqual:@"base"];
     _importDescription.stringValue = base ? @"包含 E02 静态衣装、全身八表情、取书阅读放书动作" :
@@ -344,16 +434,20 @@ static NSHashTable *panels, *images, *tasks;
         NSButton *b = _buttons[identifier];
         NSString *cmd = [identifier stringByReplacingOccurrencesOfString:@"$" withString:_selection];
         NSString *why = _state[@"reasons"][cmd];
+        if ([cmd hasPrefix:@"stage/"] && ![cmd isEqual:@"stage/size"] && ![cmd isEqual:@"stage/background"])
+            why = [_preview reasonFor:cmd.lastPathComponent];
+        ((AppearanceButton *)b).resolvedCommand = cmd;
         ((AppearanceButton *)b).session = [_state[@"session"] unsignedIntegerValue];
         b.enabled = !why.length;
         b.toolTip = why.length ? why : nil;
         [b setAccessibilityHelp:b.toolTip];
-        if (why.length && ![b isHiddenOrHasHiddenAncestor] && ![cmd hasPrefix:@"outfit/stop"] &&
+        if (why.length && ![b isHiddenOrHasHiddenAncestor] && ![cmd isEqual:@"stage/stop"] && ![cmd hasPrefix:@"outfit/stop"] &&
             ![cmd isEqual:@"outfit/cancel"]) [notes addObject:why];
     }
     _notice.stringValue = [notes.array componentsJoinedByString:@" · "];
 }
 #ifdef PET_INSTRUMENTATION
+- (NSDictionary *)previewMetrics { return [_preview metrics]; }
 + (NSDictionary *)liveResources {
     @autoreleasepool {
     NSUInteger active = 0, delegates = 0, visible = 0;
@@ -362,16 +456,26 @@ static NSHashTable *panels, *images, *tasks;
         visible += window.visible;
     }
     for (NSURLSessionTask *task in tasks.allObjects) active += task.state != NSURLSessionTaskStateCompleted;
-    return @{@"windows":@(visible), @"retained_windows":@(panels.allObjects.count), @"delegates":@(delegates),
-             @"images":@(images.allObjects.count), @"tasks":@(active)};
+    NSMutableDictionary *counts = [[AppearancePreview liveResources] mutableCopy];
+    [counts addEntriesFromDictionary:@{@"windows":@(visible), @"retained_windows":@(panels.allObjects.count), @"delegates":@(delegates),
+             @"images":@(images.allObjects.count), @"tasks":@(active)}];
+    return counts;
     }
 }
 - (void)press:(NSString *)command {
+    if ([command isEqual:@"reveal-stage"]) { [_stage scrollRectToVisible:NSInsetRect(_stage.bounds,-5,-12)]; return; }
+    if ([command isEqual:@"minimize"]) { [_window miniaturize:nil]; return; }
+    if ([command isEqual:@"unminimize"]) { [_window deminiaturize:nil]; return; }
+    if ([command isEqual:@"order-out"]) { [_window orderOut:nil]; return; }
     NSButton *button = _buttons[command];
     if (button.enabled && ![button isHiddenOrHasHiddenAncestor]) [button performClick:nil];
 }
 #endif
 - (void)windowWillClose:(NSNotification *)note {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+    ((AppearancePanel *)_window).visibilityChanged = nil;
+    [_preview close];
+    _preview = nil;
     for (NSURLSessionTask *task in _reads.allValues) [task cancel];
     [_thumbnails invalidateAndCancel];
     _thumbnails = nil;

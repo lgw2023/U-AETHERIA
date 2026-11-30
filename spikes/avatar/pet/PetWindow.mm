@@ -274,6 +274,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (!state[@"active"] || ![state[@"active"] length] || [state[@"active"] isEqual:@"default"]) {
         if (!_outfits.displaying && !_hasPortrait) state[@"picture"] = @"默认形象 · 素材缺失";
     }
+    state[@"preview_motion_allowed"] = @([self motionAllowed]);
     state[@"can_bind"] = @(!character && connected);
     state[@"binding"] = _binding ?: @{};
     state[@"session"] = @(_bindingGeneration);
@@ -609,7 +610,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
         @"workshop" : [_workshop state] ?: @{},
 #ifdef PET_INSTRUMENTATION
-        @"appearance_resources":[self appearanceResources],
+        @"appearance_resources":[self appearanceResources], @"window_preview":[_appearance previewMetrics] ?: @{},
         @"appearance":_appearance.window ? [self appearanceState] : @{},
         @"motion_allowed" : @([self motionAllowed]),
         @"system_reduce_motion" : @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
@@ -685,6 +686,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_follower poll];
 }
 - (void)applyPreferences {
+    [self refreshAppearance];
     [_outfits setAllowsMotion:[self motionAllowed]];
     [self configureWorkshop];
     if (![self motionAllowed])
@@ -1063,8 +1065,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_workshop cancelMotion];
     [_chat stop];
     _finishing = YES;
-    [_appearance.window close];
-    _thumbnailCache = nil;
+    @autoreleasepool {
+        [_appearance.window close];
+        _thumbnailCache = nil;
+    }
     [_followTimer invalidate];
     [_follower finish];
     [_outfits finish];

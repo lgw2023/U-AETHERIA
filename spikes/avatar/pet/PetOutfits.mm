@@ -1,23 +1,15 @@
 #import "PetOutfits.h"
 #import "WorkshopPlayer.h"
+#import "OutfitImages.h"
 #import "PortraitView.h"
 #import <ImageIO/ImageIO.h>
 #import "../apple/Spike.h"
-#import <CommonCrypto/CommonDigest.h>
 #import <QuartzCore/QuartzCore.h>
 
 static NSString *outfitName(NSString *outfit) {
     if ([outfit isEqual:@"default"]) return @"默认形象（DeepSeek）";
     return [outfit isEqual:@"base"] ? @"基础装 E02" : @"工作装 W01";
 }
-static NSString *digestOf(NSData *bytes) {
-    unsigned char digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(bytes.bytes, (CC_LONG)bytes.length, digest);
-    NSMutableString *text = [NSMutableString string];
-    for (unsigned char byte : digest) [text appendFormat:@"%02x", byte];
-    return text;
-}
-
 static NSImage *fullPortrait(NSData *data) {
     if (!data.length) return nil;
     NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:data];
@@ -39,7 +31,7 @@ static NSImage *fullPortrait(NSData *data) {
     NSURLRequest *request = [NSURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:path]
         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
     NSData *data = [NSURLConnection sendSynchronousRequest:request returningResponse:nil error:nil];
-    if (!self.cancelled && data && [digestOf(data) isEqual:self.entry[@"sha256"]])
+    if (!self.cancelled && data && [outfitImageDigest(data) isEqual:self.entry[@"sha256"]])
         self.portrait = fullPortrait(data);
 }
 @end
@@ -91,7 +83,7 @@ static NSImage *fullPortrait(NSData *data) {
         if ([background.lastObject isKindOfClass:PortraitView.class]) {
             _portrait = (PortraitView *)background.lastObject;
             _idle = idle;
-            _idleDigest = bytes ? digestOf(bytes) : nil;
+            _idleDigest = bytes ? outfitImageDigest(bytes) : nil;
         }
 #ifdef PET_INSTRUMENTATION
         _expressionImages = [NSHashTable weakObjectsHashTable];
@@ -462,7 +454,7 @@ static NSImage *fullPortrait(NSData *data) {
     }
     [_loader addOperationWithBlock:^{
         NSData *data = loadAsset([@"static/" stringByAppendingString:outfit]);
-        NSString *digest = data.length ? digestOf(data) : nil;
+        NSString *digest = data.length ? outfitImageDigest(data) : nil;
         NSImage *image = ([mode isEqual:@"preview"] || [digest isEqual:expected]) ? fullPortrait(data) : nil;
         dispatch_async(dispatch_get_main_queue(), ^{
             PetOutfits *s = weak;
@@ -751,45 +743,8 @@ static NSImage *fullPortrait(NSData *data) {
     __weak NSBlockOperation *operation = op;
     [op addExecutionBlock:^{
         if (operation.cancelled) return;
-        NSURLRequest *request = [NSURLRequest requestWithURL:[baseURL URLByAppendingPathComponent:[@"motion/" stringByAppendingString:outfit]]
-                                                 cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
-        NSData *bytes = [NSURLConnection sendSynchronousRequest:request returningResponse:nil error:nil];
-        NSDictionary *pack = bytes ? [NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil] : nil;
-        NSDictionary *spec = pack[@"spec"];
-        NSArray *phases = spec[@"phases"], *sources = pack[@"images"];
-        if (![pack[@"digest"] isEqual:motion[@"digest"]] || ![spec[@"package_id"] isEqual:motion[@"id"]] ||
-            ![spec[@"dependency"] isEqual:motion[@"dependency"]] || phases.count != [motion[@"phases"] unsignedIntegerValue] ||
-            sources.count != [motion[@"images"] unsignedIntegerValue]) return;
-        NSMutableArray *frames = [NSMutableArray new];
-        NSMutableDictionary *decoded = [NSMutableDictionary new];
-        for (NSDictionary *phase in phases) {
-            if (operation.cancelled) return;
-            NSString *key = phase[@"sha256"];
-            NSImage *image = decoded[key];
-            if (!image) {
-                if (decoded.count >= sources.count) return;
-                NSData *data = sources[decoded.count];
-                if (![digestOf(data) isEqual:key]) return;
-                if ([key isEqual:motion[@"dependency"][@"digest"]]) image = idle;
-                else {
-                    CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
-                    CGImageRef cg = source ? CGImageSourceCreateImageAtIndex(source, 0,
-                        (__bridge CFDictionaryRef)@{(__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES}) : NULL;
-                    if (source) CFRelease(source);
-                    if (!cg) return;
-                    if (CGImageGetWidth(cg) == 1086 && CGImageGetHeight(cg) == 1448)
-                        image = [[NSImage alloc] initWithCGImage:cg size:idle.size];
-                    CGImageRelease(cg);
-                    if (!image) return;
-                }
-                decoded[key] = image;
-            }
-            [frames addObject:image];
-        }
-        if (operation.cancelled || decoded.count != sources.count) return;
-        prepared[@"unique"] = @(decoded.count);
-        prepared[@"frames"] = frames;
-        prepared[@"phases"] = phases;
+        NSDictionary *snapshot = readOutfitMotion(outfit, motion, idle, operation);
+        if (snapshot) [prepared addEntriesFromDictionary:snapshot];
     }];
     NSBlockOperation *delivery = [NSBlockOperation blockOperationWithBlock:^{
         PetOutfits *s = weak;
