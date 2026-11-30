@@ -303,6 +303,12 @@ static NSString *diagnosticJSON(id value) {
 }
 - (NSString *)technicalDetails {
     NSMutableArray *lines = [NSMutableArray arrayWithObject:@"技术信息　报告版本 1"];
+    NSDictionary *input = _report[@"import_input"];
+    if (input) {
+        [lines addObject:@"本次核验输入"];
+        [lines addObject:diagnosticJSON(input)];
+        [lines addObject:@"当前已安装内容"];
+    }
     for (NSDictionary *c in _report[@"components"]) {
         [lines addObject:[NSString stringWithFormat:@"%@　%@　版本 %@", c[@"title"], c[@"package_id"] ?: _report[@"package"][@"package_id"],
                           c[@"version"] ?: _report[@"package"][@"package_version"]]];
@@ -616,6 +622,15 @@ static NSString *diagnosticJSON(id value) {
     if (sessionChanged && !_detailGroup.hidden) [self loadDetails:@"open"];
     [_preview updateResources:state[@"resources"] motionAllowed:[state[@"preview_motion_allowed"] boolValue]];
     NSDictionary *task = state[@"import_task"];
+    if (!_detailGroup.hidden && [task[@"outfit"] isEqual:_selection] && ![task isEqual:oldImport]) {
+        if ([task[@"stage"] isEqual:@"publish"] || [task[@"stage"] isEqual:@"check"]) {
+            [self retireDetails];
+            _detailError = @"资源正在更新，请在安装结束后重新检查。";
+            [self showDetails];
+        } else if (![task[@"running"] boolValue]) {
+            [self loadDetails:@"refresh"];
+        }
+    }
     if ([task[@"outfit"] isEqual:_selection] && [task[@"stage"] isEqual:@"complete"] && ![task isEqual:oldImport])
         [_preview installed];
     for (NSString *key in _portraits) {
@@ -672,14 +687,14 @@ static NSString *diagnosticJSON(id value) {
         NSString *name = [task[@"outfit"] isEqual:@"base"] ? @"基础装" : @"工作装";
         NSDictionary *parts = @{@"static":@"静态衣装", @"expressions":([task[@"outfit"] isEqual:@"work"] ? @"三表情" : @"八表情"), @"motion":@"动作"};
         NSString *stage = task[@"stage"], *target = parts[task[@"target"] ?: @""] ?: @"";
-        NSString *title = @{@"verify":@"正在核验样本", @"prepare":@"正在准备资源", @"wait":@"等待发布",
+        NSString *title = @{@"archive":@"正在读取 ZIP", @"extract":@"正在展开 ZIP", @"verify":@"正在核验样本", @"prepare":@"正在准备资源", @"wait":@"等待发布",
                             @"complete":@"资源已就绪", @"cancelled":@"已取消", @"failed":@"安装失败"}[stage];
         if ([stage isEqual:@"complete"] && [task[@"outfit"] isEqual:@"work"] && !task[@"components"][@"expressions"])
             title = [NSString stringWithFormat:@"十四源样本已就绪 · 三表情%@", resourceName(resources[@"work-expressions"])];
         if (!title) title = [([stage isEqual:@"publish"] ? @"正在安装" : @"正在核验") stringByAppendingString:target];
         [lines addObject:[NSString stringWithFormat:@"%@ · %@", name, title]];
         NSDictionary *status = @{@"installed":@"安装并核验成功", @"reused":@"已就绪，无需改动",
-                                 @"ready":@"已就绪", @"pending":@"待补齐"};
+                                 @"ready":@"已就绪", @"pending":@"待补齐", @"failed":@"发布或读回失败"};
         for (NSString *key in @[@"static", @"expressions", @"motion"]) {
             NSString *value = task[@"components"][key];
             if (value) [lines addObject:[NSString stringWithFormat:@"%@　%@",parts[key],status[value]]];
