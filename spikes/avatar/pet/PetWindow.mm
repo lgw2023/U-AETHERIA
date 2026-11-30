@@ -2,6 +2,7 @@
 #include "Geometry.hpp"
 #import "PortraitView.h"
 #import "PetOutfits.h"
+#import "AppearanceWindow.h"
 #import "WorkshopFollower.h"
 #import "QuickChat.h"
 #import <Carbon/Carbon.h>
@@ -76,6 +77,13 @@ static NSString *json(id value) {
     NSTextField *_statusText;
     NSView *_portrait;
     PetOutfits *_outfits;
+    AppearanceWindow *_appearance;
+    NSString *_appearanceOwner;
+    NSMutableDictionary *_thumbnailCache;
+    NSDictionary *_appearanceRequest, *_appearanceIdentity;
+    NSUInteger _bindingGeneration;
+    double _nextIdentityRead;
+    BOOL _finishing;
 #ifdef PET_INSTRUMENTATION
     NSNumber *_testReduced;
 #endif
@@ -200,12 +208,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         if (!owner) return;
         if (!manual) {
             [owner->_follower setStaticTarget:nil scope:nil];
-        } else if ([owner->_preferences[@"qiguang_automatic"] boolValue]) {
+        } else if (!owner->_outfits.ownsPresentation || [owner->_preferences[@"qiguang_automatic"] boolValue]) {
+            if (!owner->_outfits.ownsPresentation) owner->_manualWorkshop = YES;
             owner->_preferences[@"qiguang_automatic"] = @NO;
             [owner configureWorkshop];
             [owner save];
         }
     };
+    _outfits.openManager = ^{ [weak openAppearance]; };
+    _outfits.changed = ^{ [weak refreshAppearance]; };
     [self installMenus];
     [_panel orderFrontRegardless];
     [_outfits bindCharacter:config[@"character_id"]];
@@ -235,6 +246,80 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
     _timer.tolerance = .15;
     [self stage:@"panel_ready"];
+}
+- (NSDictionary *)appearanceState {
+    NSMutableDictionary *state = [[_outfits appearanceState] mutableCopy];
+    BOOL connected = [_health[@"core"] isEqual:@"online"];
+    NSString *character = _binding[@"character_id"] ?: [_outfits observation][@"character_id"];
+    state[@"identity"] = [NSString stringWithFormat:@"角色　%@ · %@\n会话　%@%@",
+        _appearanceIdentity[@"name"] ?: character ?: @"尚未绑定角色", connected ? @"已连接" : (_health.count ? @"未连接" : @"连接检查中"),
+        _appearanceIdentity[@"conversation"] ?: _binding[@"conversation_id"] ?: @"尚未绑定", _bindingArchived || [_appearanceIdentity[@"archived"] boolValue] ? @"（已归档）" : @""];
+    state[@"binding"] = _binding ?: @{};
+    state[@"session"] = @(_bindingGeneration);
+    BOOL outfit = _outfits.ownsPresentation;
+    BOOL automatic = outfit ? [_preferences[@"qiguang_automatic"] boolValue] : !_manualWorkshop;
+    NSString *reason = nil;
+    if (!_follower || !_binding.count || _bindingArchived || [_appearanceIdentity[@"archived"] boolValue]) reason = @"需要有效会话";
+    else if (!connected) reason = @"等待连接 Core";
+    else if (![self canShow]) reason = @"请先显示桌宠";
+    else if ([self flag:@"still"]) reason = @"当前已暂停动作";
+    else if (outfit && ![_outfits automaticScope]) reason = [state[@"active"] isEqual:@"work"] ?
+        @"工作装支持手动动作" : @"等待可用的基础装";
+    else if (![self flag:@"expressions"]) reason = @"自动表情已关闭，保持平静";
+    else if (outfit && ![state[@"resources"][@"expressions"] isEqual:@"ready"]) reason = @"八表情包尚未就绪";
+    else if (outfit && ![state[@"automatic"] length]) reason = @"等候会话表现";
+    state[@"mode"] = [NSString stringWithFormat:@"表现模式　%@ · %@", automatic ? @"自动" : @"手动",
+                      automatic ? (reason ?: @"正在跟随当前会话") : @"手动接管"];
+    NSMutableDictionary *reasons = [state[@"reasons"] mutableCopy];
+    if (!_follower || !_binding.count || _bindingArchived || [_appearanceIdentity[@"archived"] boolValue]) reasons[@"workshop_resume"] = @"需要有效会话";
+    else if (outfit && ![_outfits automaticScope]) reasons[@"workshop_resume"] =
+        [state[@"visible"] boolValue] ? @"请先应用可用的基础装" : @"请先显示桌宠";
+    if (!connected) {
+        for (NSString *cmd in reasons.allKeys)
+            if (![cmd hasPrefix:@"outfit/stop"] && ![cmd isEqual:@"outfit/cancel"]) reasons[cmd] = @"等待连接 Core";
+    }
+    for (NSString *key in @[@"base",@"work"]) {
+        NSString *cmd = [@"outfit/play/" stringByAppendingString:key];
+        if ([reasons[cmd] isEqual:@"动作已暂停或已启用减少动态"])
+            reasons[cmd] = [self flag:@"still"] ? @"当前已暂停动作" : @"已开启减少动态";
+    }
+    state[@"reasons"] = reasons;
+    return state;
+}
+- (void)refreshAppearance {
+    if (_appearance.window) [_appearance update:[self appearanceState]];
+}
+- (void)openAppearance {
+    if (!_appearance.window) {
+        _appearanceOwner = NSUUID.UUID.UUIDString;
+        _outfits.managerOwner = _appearanceOwner;
+        if (!_thumbnailCache) _thumbnailCache = [NSMutableDictionary new];
+        _appearance = [[AppearanceWindow alloc] initWithThumbnailCache:_thumbnailCache];
+        __weak PetController *weak = self;
+        NSString *owner = _appearanceOwner;
+        _appearance.perform = ^(NSString *action, NSUInteger generation) {
+            PetController *s = weak;
+            if (!s || ![owner isEqual:s->_appearanceOwner] || !s->_appearance.window || generation != s->_bindingGeneration) return;
+            if ([action isEqual:@"refresh"]) { s->_appearanceIdentity = nil; [s poll:nil]; return; }
+            if ([action hasPrefix:@"outfit/"]) {
+                NSDictionary *request = [s->_outfits performAction:action owner:s->_appearanceOwner];
+                if (request) s->_appearanceRequest = request;
+                [s configureWorkshop];
+            } else [s action:action];
+            [s refreshAppearance];
+        };
+        _appearance.closed = ^{
+            PetController *s = weak;
+            if (!s || ![owner isEqual:s->_appearanceOwner]) return;
+            [s->_outfits cancelRequest:s->_appearanceRequest];
+            s->_appearanceRequest = nil;
+            s->_appearanceOwner = nil;
+            s->_outfits.managerOwner = nil;
+            s->_appearanceIdentity = nil;
+            s->_appearance = nil;
+        };
+    }
+    [_appearance openBeside:_panel state:[self appearanceState]];
 }
 - (void)installMenus {
     _menu = [NSMenu new];
@@ -411,6 +496,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
         @"workshop" : [_workshop state] ?: @{},
 #ifdef PET_INSTRUMENTATION
+        @"appearance_resources":[AppearanceWindow liveResources],
+        @"appearance":_appearance.window ? [self appearanceState] : @{},
         @"motion_allowed" : @([self motionAllowed]),
         @"system_reduce_motion" : @(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion),
         @"effective_system_reduce_motion" : @([self systemReducedMotion]),
@@ -509,8 +596,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if ([_binding isEqual:binding]) return;
     [_follower restoreBinding:binding];
     _binding = binding;
+    _appearanceIdentity = nil;
+    _outfits.sessionGeneration = ++_bindingGeneration;
     [_outfits bindCharacter:binding[@"character_id"]];
     _bindingArchived = NO;
+    [self refreshAppearance];
     _manualWorkshop = NO;
     [_preferences removeObjectForKey:@"workshop_manual"];
     [self save];
@@ -656,6 +746,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (void)closeKeyWindow:(id)sender {
     if (NSApp.keyWindow && NSApp.keyWindow != _panel)
         [NSApp.keyWindow performClose:sender];
+    else if (_appearance.window.visible)
+        [_appearance.window performClose:sender];
     else
         [_panel close];
 }
@@ -855,6 +947,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (void)applicationWillTerminate:(NSNotification *)n {
     [_workshop cancelMotion];
     [_chat stop];
+    _finishing = YES;
+    [_appearance.window close];
+    _thumbnailCache = nil;
     [_followTimer invalidate];
     [_follower finish];
     [_outfits finish];
@@ -863,7 +958,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_deadline invalidate];
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
-        evidence(@{@"kind": @"workshop_shutdown", @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid + [_chat timerActive]),
+        evidence(@{@"kind": @"workshop_shutdown", @"appearance_resources":[AppearanceWindow liveResources], @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid + [_chat timerActive]),
                    @"snapshot": [_workshop drainTrace] ?: @{}, @"poll": [_follower pollMetrics] ?: @{}});
 #endif
     if (_hotkey)
@@ -940,10 +1035,28 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         return;
     _polling = YES;
     NSDictionary *watch = [_outfits expressionWatch];
+    NSDictionary *scope = _appearance.window || _outfits.reconciling ? [_outfits observation] : nil;
+    NSMutableDictionary *fields = [NSMutableDictionary new];
+    if (watch) fields[@"expression_scope"] = watch;
+    NSString *observingOwner = _appearanceOwner;
+    if (scope) {
+        if (_appearance.window && (!_appearanceIdentity || nowMs() >= _nextIdentityRead)) {
+            fields[@"identity"] = _binding ?: @{};
+            _nextIdentityRead = nowMs() + 5000;
+        }
+        fields[@"appearance_scope"] = scope;
+        fields[@"check_packages"] = @(_appearance.window != nil);
+    }
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        NSDictionary *r = post(@"pet_control", watch ? @{@"expression_scope":watch} : @{});
+        NSDictionary *r = post(@"pet_control", fields);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_polling = NO;
+            if (self->_finishing) return;
+            if ([observingOwner isEqual:self->_appearanceOwner] || self->_outfits.reconciling) {
+                if (r[@"appearance"][@"identity"] && [scope isEqual:[self->_outfits observation]])
+                    self->_appearanceIdentity = r[@"appearance"][@"identity"];
+                [self->_outfits observed:r[@"appearance"] forScope:scope];
+            }
             [self->_outfits checkedWatch:watch reply:r[@"expression_scope"]];
             self->_health = r[@"health"] ?: @{};
             NSNumber *pid = self->_health[@"core_pid"];
@@ -956,10 +1069,26 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 self->_lastCorePID = pid;
             }
             [self updateStatus];
+            [self refreshAppearance];
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *command = r[@"action"];
-                if (command[@"test_reduced"]) {
+                if ([command[@"manager"] isKindOfClass:NSString.class]) {
+                    self->_outfits.testRepairSample = command[@"sample"];
+                    self->_outfits.testLateDraw = [command[@"late_draw"] boolValue];
+                    if (command[@"bind_during_picker"]) {
+                        __weak PetController *weak = self;
+                        self->_outfits.testPickerReturn = ^{
+                            NSDictionary *r = post(@"chat_bind",command[@"bind_during_picker"]);
+                            if (r[@"binding"]) [weak adoptChatBinding:r[@"binding"]];
+                        };
+                    }
+                    NSString *action = command[@"manager"];
+                    if ([action isEqual:@"open"]) [self openAppearance];
+                    else if ([action isEqual:@"close"]) [self->_appearance.window performClose:nil];
+                    else [self->_appearance press:action];
+                    [self reportWindow:@"appearance_action"];
+                } else if (command[@"test_reduced"]) {
                     self->_testReduced = command[@"test_reduced"];
                     [self systemPreferences:nil];
                     [self reportWindow:@"fixture_preferences"];

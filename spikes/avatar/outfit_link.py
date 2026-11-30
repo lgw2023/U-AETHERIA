@@ -1,9 +1,11 @@
 """Bind a single native renderer to the Core Character selected by the launcher."""
 import asyncio
+from functools import partial
 from pathlib import Path
 from threading import Lock
 
 from base_expressions import DIGEST, ExpressionPackage
+from quick_chat import conversation_choice
 from work_motion import MOTIONS, MotionPackage
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import Rejected
@@ -12,13 +14,58 @@ from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
 class OutfitLink:
-    def __init__(self, state, character, packages):
+    def __init__(self, state, character, packages, conversation=None):
         self.state, self.character, self.packages = state, character, packages
         self.motions = {k: MotionPackage(packages, m) for k, m in MOTIONS.items()}
         self.expressions = ExpressionPackage(packages)
         self.lock = Lock()
         self.lease = None
+        self.conversation = conversation
+        self.session_generation = 0
         self.closed = False
+        self.resource_cache = {}
+        self.resource_lock = Lock()
+
+    def package_status(self, key, paths, verify):
+        # paths[0] is the package itself. A missing dependency of a present package is damage.
+        stamps = []
+        try:
+            for path in paths:
+                try:
+                    st = path.lstat()
+                    stamps.append((st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns))
+                except FileNotFoundError:
+                    stamps.append(None)
+        except OSError:
+            return "damaged"
+        cached = self.resource_cache.get(key)
+        if cached and stamps == cached[0]:
+            return cached[1]
+        status = "missing"
+        if stamps[0] is not None:
+            try:
+                verify()
+                status = "ready"
+            except (ValueError, OSError):
+                status = "damaged"
+        self.resource_cache[key] = (stamps, status)
+        return status
+
+    def resources(self):
+        """Revalidate changed packages only. Keep five small descriptors, never PNG data."""
+        with self.resource_lock:
+            result = {}
+            for outfit, motion in self.motions.items():
+                folder = self.packages.directory(package(outfit))
+                static = [folder / "install.json", folder / "portrait.png"]
+                result[outfit] = self.package_status(outfit, [folder, *static], partial(self.packages.read, outfit))
+                key = outfit + "-motion"
+                result[key] = self.package_status(key, [motion.path, *static], motion.read)
+                if outfit == "base":
+                    pack = self.expressions
+                    result["expressions"] = self.package_status(
+                        "expressions", [pack.path, *static], partial(pack.image, "E02"))
+            return result
 
     def ipc(self, method, fields):
         return asyncio.run(request(self.state, method, **fields))
@@ -31,8 +78,11 @@ class OutfitLink:
                 pass
             self.lease = None
 
-    def rebind(self, character):
+    def rebind(self, character, conversation=None):
         with self.lock:
+            if (character, conversation) != (self.character, self.conversation):
+                self.session_generation += 1
+                self.conversation = conversation
             if self.character != character:
                 self.retire()
                 self.character = character
@@ -46,6 +96,8 @@ class OutfitLink:
         with self.lock:
             if self.closed or body.get("character_id") != self.character:
                 return {"error": "retired_window"}
+            if body.get("window_session", self.session_generation) != self.session_generation:
+                return {"error": "stale_binding"}
             scope = dict(character_id=self.character, profile_id=PROFILE)
             try:
                 if method == "outfit_restore":
@@ -55,8 +107,31 @@ class OutfitLink:
                         self.lease = {k: state[k] for k in LEASE}
                     return {"active": state["active"], "renderer_lease": self.lease["lease"]}
                 if method == "outfit_install":
+                    if "expected_active" in body:
+                        if not self.lease:
+                            return {"error": "stale_binding"}
+                        current = self.ipc("outfit_inspect", self.lease)
+                        if current["active"] != body["expected_active"]:
+                            return {"error": "stale_binding"}
                     self.packages.install(body["outfit_id"], Path(body["sample"]))
                     return {"installed": True}
+                if method == "outfit_identity":
+                    char = self.ipc("character_get", {"character_id": self.character})
+                    result = {"name": char["display_name"], "archived": char["state"] != "active"}
+                    if body.get("conversation_id"):
+                        conversation = self.ipc("conversation_status", body)
+                        result.update(conversation=conversation_choice(conversation)["name"],
+                                      archived=result["archived"] or conversation["state"] != "active")
+                    return result
+                if method == "outfit_inspect_window":
+                    if self.lease:
+                        try:
+                            return {**self.ipc("outfit_inspect", self.lease), "owned": True}
+                        except RequestRejected as exc:
+                            if str(exc) != "stale_binding":
+                                raise
+                            self.lease = None
+                    return {**self.ipc("outfit_state", scope), "owned": False}
                 if method == "outfit_observe":
                     return self.ipc("outfit_state", scope)
                 if not self.lease:

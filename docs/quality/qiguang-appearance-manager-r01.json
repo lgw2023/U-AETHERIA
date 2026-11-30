@@ -1,0 +1,16 @@
+{
+  "issue": 162,
+  "baseline": "f8ef0b973631033746f3b518ed22396916845b6a",
+  "platform": "macOS AppKit",
+  "entry": ["桌宠右键", "菜单栏鱼形图标", "栖光外观 → 外观管理…"],
+  "presentation_surface": "PetWindow",
+  "confirmed_by": "outfit_frame",
+  "expression_order": ["E01", "E02", "E03", "E04", "E05", "E06", "E07", "E08"],
+  "motion_duration_ms": {"base": 8360, "work": 2820},
+  "automatic_short_turn": ["E02", "E07", "E01", "E02"],
+  "new_art": 0,
+  "external_provider_requests": 0,
+  "new_1800s_runs": 0,
+  "evidence_index": "/Volumes/SSD1/u-aetheria-evidence/qiguang-appearance-manager-r01/acceptance-index.json",
+  "separate_acceptance": ["iOS", "A16 fixed launcher", "physical 2x", "system reduced motion switch", "independent human signoff"]
+}
