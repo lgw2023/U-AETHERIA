@@ -20,7 +20,7 @@ static NSString *describe(NSDictionary *r) {
 static NSString *stateName(NSString *state) {
     return @{@"ready":@"本机运行时已就绪", @"disabled":@"已停用", @"applying":@"应用中",
              @"unconfigured":@"未配置", @"configuration_changed":@"磁盘配置已变化，需重新核对",
-             @"credential_missing":@"启动环境缺少凭据", @"credential_source_mismatch":@"DSH 凭据来源不匹配",
+             @"credential_missing":@"当前 Host 缺少匹配凭据", @"credential_source_mismatch":@"DSH 凭据来源不匹配",
              @"sdk_ready":@"等待显式聊天", @"completed":@"最近回复已完成",
              @"authentication":@"供应商鉴权失败", @"unsupported":@"此 Host 版本仅支持查看模式",
              @"apply_failed":@"应用失败", @"applied":@"已应用", @"failed":@"失败",
@@ -148,7 +148,9 @@ static NSString *stateName(NSString *state) {
 
 - (void)changed:(id)sender {
     _dirty = YES;
+    BOOL invalidate = _checked != nil;
     _checked = nil;
+    if (invalidate) [self persist];
     _reviewText.stringValue = @"";
     _notice.stringValue = @"编辑中的草稿";
     [self controls];

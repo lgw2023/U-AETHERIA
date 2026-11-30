@@ -39,6 +39,8 @@ static BOOL validSignature(void) {
     NSSecureTextField *_secret;
     NSButton *_manage, *_stopOwned, *_write, *_remove, *_authorize;
     BOOL _interactive, _changing;
+    int _credentialLock;
+    NSString *_reviewedCore;
     NSUInteger _queries;
     NSTask *_worker;
     dispatch_group_t _workerExit;
@@ -48,6 +50,7 @@ static BOOL validSignature(void) {
     dispatch_source_t _wake;
 #ifdef PET_INSTRUMENTATION
     NSFileHandle *_fixture, *_visibility;
+    NSString *_fixtureInterruption;
 #endif
 }
 
@@ -140,6 +143,7 @@ static BOOL validSignature(void) {
     [self show:nil]; return YES;
 }
 - (void)failed:(NSString *)reason {
+    [self resetEditor];
     _broken = YES;
     _status.stringValue = reason;
     _start.enabled = _chat.enabled = _disconnect.enabled = NO;
@@ -200,15 +204,24 @@ static BOOL validSignature(void) {
     NSError *error;
     if (![_input writeData:bytes error:&error] && !_quitting) [self failed:@"启动进程已断开，请退出并重新打开应用"];
 }
-- (void)resetEditor {
-    _token = _previous = nil;
-    _interactive = _changing = NO;
+- (void)clearSecret {
+    NSText *fieldEditor = _secret.currentEditor;
+    if (fieldEditor) {
+        fieldEditor.string = @"";
+        [_secret abortEditing];
+    }
     _secret.stringValue = @"";
+}
+- (void)resetEditor {
+    if (_credentialLock >= 0) { close(_credentialLock); _credentialLock = -1; }
+    _token = _previous = _reviewedCore = nil;
+    _interactive = _changing = NO;
+    [self clearSecret];
     _secret.enabled = _manage.enabled = _stopOwned.enabled = _write.enabled = _remove.enabled = _authorize.enabled = NO;
 }
 - (void)windowClosed:(NSNotification *)note {
-    _secret.stringValue = @"";
-    if (_changing) { [self resetEditor]; [self send:@{@"action":@"credential_end"}]; }
+    [self clearSecret];
+    if (_changing) { [self resetEditor]; _start.enabled = !_running; }
 }
 - (void)manage:(id)sender {
     [self resetEditor];
@@ -231,7 +244,7 @@ static BOOL validSignature(void) {
     _previous = item[@"generation"] ?: @"";
     _write.enabled = _secret.enabled = [@[@"ok",@"missing"] containsObject:state];
     _remove.enabled = [state isEqual:@"ok"];
-    _authorize.enabled = [@[@"denied",@"cancelled"] containsObject:state];
+    _authorize.enabled = [@[@"ok",@"denied",@"cancelled"] containsObject:state];
     _credentialInfo.stringValue = [NSString stringWithFormat:@"下次连接 · 钥匙串 · %@，尚未连接\n%@",
                                   itemMessage(state),[self describeTarget:_selected]];
 }
@@ -248,6 +261,14 @@ static BOOL validSignature(void) {
         _secret.stringValue = @"";
         _status.stringValue = @"请输入有效的项目凭据（最多 4096 字符，无空白）";
         return;
+    }
+    NSString *lockPath = [_reviewedCore stringByAppendingPathComponent:@"host.lock"];
+    if (![_path.stringValue isEqual:_reviewedCore] || _mode.indexOfSelectedItem != 0) {
+        [self resetEditor]; _credentialInfo.stringValue = @"资料或模式已变化，请重新连接核对"; return;
+    }
+    _credentialLock = open(lockPath.fileSystemRepresentation,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
+    if (_credentialLock < 0 || flock(_credentialLock,LOCK_EX|LOCK_NB) != 0) {
+        [self resetEditor]; _credentialInfo.stringValue = @"Host 正在运行或目录不可用，请重新连接核对"; return;
     }
     _changing = YES;
     _write.enabled = _remove.enabled = _secret.enabled = _authorize.enabled = _start.enabled = NO;
@@ -290,12 +311,18 @@ static BOOL validSignature(void) {
         _credentialInfo.stringValue = [NSString stringWithFormat:@"准备切换至钥匙串，确认停止当前自有连接\n%@",
                                         [self describeTarget:_selected]];
     } else if ([kind isEqual:@"credential_edit"]) {
-        _selected = m[@"selected"]; _token = m[@"token"];
+        _selected = m[@"selected"]; _token = m[@"token"]; _reviewedCore = m[@"core"];
         [self readEditor];
     } else if ([kind isEqual:@"credential_commit"]) {
         if (!_changing || ![_token isEqual:m[@"token"]] || ![_selected[@"account"] isEqual:m[@"account"]]) return;
+#ifdef PET_INSTRUMENTATION
+        if ([_fixtureInterruption isEqual:@"before"]) { [self clearSecret]; [NSApp terminate:nil]; return; }
+#endif
         NSString *result = changeItem(m[@"account"],m[@"previous"],m[@"operation"],m[@"id"],_secret.stringValue,_interactive);
-        [self send:@{@"action":@"credential_end"}];
+
+#ifdef PET_INSTRUMENTATION
+        if ([_fixtureInterruption isEqual:@"after"]) { [self clearSecret]; [NSApp terminate:nil]; return; }
+#endif
         [self resetEditor];
         _start.enabled = YES;
         NSString *message = [result isEqual:@"ok"] ? ([m[@"operation"] isEqual:@"remove"] ?
@@ -354,6 +381,7 @@ static BOOL validSignature(void) {
 #ifdef PET_INSTRUMENTATION
     _root = [NSUserDefaults.standardUserDefaults stringForKey:@"fixtureRoot"] ?: [_root stringByAppendingString:@"-Probe"];
 #endif
+    _credentialLock = -1;
     [self build];
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowClosed:) name:NSWindowWillCloseNotification object:_window];
     if (![self coordinate]) return;
@@ -456,6 +484,7 @@ static BOOL validSignature(void) {
         } else if ([op isEqual:@"chat"]) [self->_chat performClick:nil];
         else if ([op isEqual:@"disconnect"]) [self->_disconnect performClick:nil];
         else if ([op isEqual:@"show"]) [self show:nil];
+        else if ([op isEqual:@"credential_interrupt"]) self->_fixtureInterruption = m[@"stage"];
         else if ([op isEqual:@"credential_preview"]) [self->_manage performClick:nil];
         else if ([op isEqual:@"credential_stop"]) [self->_stopOwned performClick:nil];
         else if ([op isEqual:@"credential_save"] && self->_secret.enabled) {

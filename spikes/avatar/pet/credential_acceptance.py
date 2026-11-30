@@ -11,19 +11,25 @@ import stat
 import subprocess
 from uuid import uuid4
 
-from local_app_acceptance import (apply, chat_turn, control, create_source, gone, inspect, ipc, manage,
+from local_app_acceptance import (Observed, chat_turn, control, create_source, gone, inspect, ipc, manage,
                                   opened, place, provider, REF, resident, run_pet, save, settings, until, usage)
 
 
-def edit(c, value=None):
+def edit(c, value=None, interrupt=None):
     c.send("credential_preview")
     until(c.state, lambda r: r["can_stop"])
     c.send("credential_stop")
     until(c.state, lambda r: r["can_edit"])
+    if interrupt:
+        pid = c.state()["pid"]
+        c.send("credential_interrupt", stage=interrupt)
     if value is None:
         c.send("credential_remove")
     else:
         c.send("credential_save", value=value)
+    if interrupt:
+        until(lambda: Observed(pid).poll(), lambda code: code == 0)
+        return
     msg = "已保存，尚未连接" if value else "已移除，尚未连接"
     state = until(c.state, lambda r: msg in r["credential"] and r["secret_empty"])
     assert not state["chat"]
@@ -126,14 +132,29 @@ def run(opts):
                 results["residency"]=resident(opts,c,pet,a,placement)
                 assert c.state()["credential_reads"]==before and c.state()["secret_empty"]
                 save(opts.output/"residency.json",results)
+        if opts.seconds:
+            samples=json.loads((opts.output/"samples.json").read_bytes())
+            for pid in {m["pid"] for sample in samples for m in sample["resources"].values()}:
+                asyncio.run(gone(pid))
+            trace=[json.loads(line) for line in (root/"trace.jsonl").read_bytes().splitlines()]
+            last=next(r for r in reversed(trace) if r["kind"]=="workshop_shutdown")
+            assert last["timer_count"]==0 and not last["snapshot"]["active_timers"]
+            results["residency"].update(timers_after_exit=0, observed_processes_remaining=0,
+                                        keychain_idle_reads=0, credential_input_empty=True)
+            save(opts.output/"residency.json",results)
         with connect() as (c,pet):
             history=inspect(pet,lambda r:"合成凭据第2轮" in r["history"])
             assert history["scope"] == scope
             r=review(pet,a)
             assert r["grant"]==grant and r["used_calls"]==2
-            edit(c,keys[1])
+            edit(c,keys[1],interrupt="before")
+        with connect() as (c,pet):
+            assert "部分完成" in c.state()["credential"]
+            assert review(pet,a)["used_calls"]==2
+            edit(c,keys[1],interrupt="after")
             a.key=keys[1]
         with connect() as (c,pet):
+            assert "上次操作已完成" in c.state()["credential"]
             assert review(pet,a)["used_calls"]==2
             settings(pet,"close")
             chat_turn(pet,a,scope,"替换后的凭据")

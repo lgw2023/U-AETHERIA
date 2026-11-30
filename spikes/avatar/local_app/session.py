@@ -23,7 +23,7 @@ CONTENTS = RESOURCES.parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(CODE)]
 
 import credentials
-from aetheria_m0.credential_binding import BINDING, GENERATION
+from aetheria_m0.credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION
 from dependencies import digest, inspect
 from pet_window import Catalog, Runtime, owned_host, parser, supervise
 from aetheria_m0.__main__ import request
@@ -116,6 +116,11 @@ def save(root, data, filename="profile.json"):
             tmp.flush()
             os.fsync(tmp.fileno())
             os.replace(tmp.name, root/filename)
+            directory = os.open(root, os.O_RDONLY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
 
@@ -180,9 +185,10 @@ class Session:
         self.saved = None
         self.thread = self.runtime = None
         self.stop = threading.Event()
-        self.host_process = self.preview = self.editor = self.mutation_lock = None
+        self.host_process = self.preview = self.editor = None
         self.load_reply = queue.Queue(maxsize=1)
         self.load_ticket = None
+        self.probe = build["renderer"]["mode"] == "instrumentation"
         try:
             self.saved = load(root)
             if self.saved is None and (root/"profile-backup.json").exists():
@@ -217,10 +223,13 @@ class Session:
                     continue
                 if reply.get("ticket") != self.load_ticket:
                     continue
-                env = {BINDING:json.dumps(selected["target"]), GENERATION:reply.get("generation", "")}
+                env = {BINDING:json.dumps(selected["target"]), GENERATION:reply.get("generation", ""),
+                       REVIEWED_REVISION:selected["revision"], SELECTION:selected["review_key"]}
                 if reply.get("state") == "ok":
                     env[selected["target"]["credential_ref"]] = reply.pop("key")
-                note = credentials.reconciliation(self.journal(ui, selected), reply["state"], env[GENERATION])
+                journal = self.journal(ui, selected)
+                _, stamp = credentials.mutation_stamp(data["core"], selected["account"], self.probe)
+                note = credentials.reconciliation(journal, reply["state"], env[GENERATION], stamp)
                 emit("selection", selected=selected, state=reply["state"], recovery=note)
                 return env
             raise InterruptedError("启动已取消")
@@ -241,7 +250,10 @@ class Session:
         if status.get("host_pid") != host.pid or not status.get("core_pid"):
             raise ValueError("Host 归属已变化，请重新连接")
         selected = credentials.checked(self.saved)
-        if self.runtime is not runtime or not runtime.active:
+        scope = {k:selected["target"][k] for k in ("owner_id","host_id")}
+        service = asyncio.run(request(core, "service_status", **scope))
+        if (service["revision"] != selected["revision"] or service["state"] in ("applying","configuration_changed")
+                or self.runtime is not runtime or not runtime.active):
             raise ValueError(credentials.STALE)
         return selected, runtime.generation, status
 
@@ -279,40 +291,33 @@ class Session:
                 if credentials.checked(self.saved) != selected:
                     raise ValueError(credentials.STALE)
                 save(ui, selected, "credential-selection.json")
+                _, stamp = credentials.mutation_stamp(self.saved["core"], selected["account"], self.probe)
             token = uuid4().hex
-            self.editor = token, selected
-            emit("credential_edit", token=token, selected=selected)
+            self.editor = token, selected, stamp
+            emit("credential_edit", token=token, selected=selected, core=self.saved["core"])
         elif op == "credential_begin":
-            if not self.editor or command.get("token") != self.editor[0] or self.mutation_lock:
+            if not self.editor or command.get("token") != self.editor[0]:
                 raise ValueError(credentials.STALE)
-            _, selected = self.editor
-            self.mutation_lock = credentials.disconnected(self.saved["core"])
-            try:
-                self.mutation_lock.__enter__()
-                if (credentials.selection(self.saved) != selected or credentials.checked(self.saved) != selected or
-                        command.get("operation") not in ("save", "remove")):
-                    raise ValueError(credentials.STALE)
-                journal = dict(id=uuid4().hex, previous=command["previous"], operation=command["operation"])
-                save(Path(self.saved["ui"]), journal, "credential-operation-" + selected["account"] + ".json")
-                self.editor = None
-                emit("credential_commit", token=command["token"], account=selected["account"], **journal)
-            except BaseException:
-                self.release_editor()
-                raise
-        elif op == "credential_end":
-            self.release_editor()
-
-    def release_editor(self):
-        self.editor = None
-        if self.mutation_lock:
-            lock, self.mutation_lock = self.mutation_lock, None
-            lock.__exit__(None, None, None)
+            _, selected, expected_stamp = self.editor
+            self.editor = None
+            # Bootstrap already holds host.lock until the native mutation finishes.
+            if (credentials.selection(self.saved) != selected or credentials.checked(self.saved) != selected or
+                    command.get("operation") not in ("save", "remove")):
+                raise ValueError(credentials.STALE)
+            core = Path(self.saved["core"])
+            name, stamp = credentials.mutation_stamp(core, selected["account"], self.probe)
+            if stamp != expected_stamp:
+                raise ValueError("凭据已被后续操作修改，请重新连接核对")
+            journal = dict(id=uuid4().hex, prior_stamp=stamp, previous=command["previous"], operation=command["operation"])
+            save(Path(self.saved["ui"]), journal, "credential-operation-" + selected["account"] + ".json")
+            save(core, {"id":journal["id"]}, name)
+            emit("credential_commit", token=command["token"], account=selected["account"], **journal)
 
     def launch(self, command):
         if self.thread and self.thread.is_alive():
             return
         self.preview = None
-        self.release_editor()
+        self.editor = None
         self.stop.clear()
         self.thread = threading.Thread(target=self.run, args=(command,))
         self.thread.start()
@@ -407,7 +412,6 @@ class Session:
                     self.runtime.actions.append(command["value"])
                 del command, line
         finally:
-            self.release_editor()
             self.stop.set()
             if self.thread:
                 self.thread.join()

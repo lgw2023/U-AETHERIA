@@ -9,6 +9,7 @@ from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"local_app"))
 import session
+import credentials
 from aetheria_m0.wire import ProtocolError
 
 
@@ -46,6 +47,29 @@ class LocalProfileTests(unittest.TestCase):
         path.write_text(json.dumps(dict(first, ui=str(self.root))))
         with self.assertRaisesRegex(ValueError,"损坏"):
             session.load(self.root)
+
+    def test_interrupted_credential_journal_reads_current_generation(self):
+        op = dict(id="new", previous="old", prior_stamp="earlier", operation="save")
+        reconcile = credentials.reconciliation
+        self.assertIn("完成", reconcile(op, "ok", "new", "new"))
+        self.assertIn("部分完成", reconcile(op, "ok", "old", "new"))
+        self.assertIn("部分完成", reconcile(op, "ok", "old", "earlier"))
+        self.assertIn("替代", reconcile(op, "ok", "later", "later"))
+        self.assertIn("不可读", reconcile(op, "denied", "", "new"))
+        deletion = dict(op, operation="remove")
+        self.assertEqual("上次操作已完成", reconcile(deletion, "missing", "", "new"))
+        self.assertIn("替代", reconcile(deletion, "missing", "", "later"))
+
+    def test_disconnected_lease_excludes_new_host_and_separates_namespaces(self):
+        with credentials.disconnected(self.root):
+            with self.assertRaisesRegex(ValueError, "运行中的 Host"), credentials.disconnected(self.root):
+                pass
+        normal, _ = credentials.mutation_stamp(self.root, "account", False)
+        probe, _ = credentials.mutation_stamp(self.root, "account", True)
+        self.assertNotEqual(probe, normal)
+        session.save(self.root, dict(id="first"), normal)
+        self.assertEqual(credentials.mutation_stamp(self.root, "account", False)[1], "first")
+        self.assertEqual(credentials.mutation_stamp(self.root, "account", True)[1], "")
 
     def test_attach_and_restore_do_not_create_database(self):
         missing = self.root/"missing"

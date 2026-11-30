@@ -1,6 +1,8 @@
 """Fault boundaries, authority and admission accounting for controlled runtime switches."""
 import asyncio
 from contextlib import closing
+import json
+from uuid import uuid4
 import os
 from pathlib import Path
 import sqlite3
@@ -11,6 +13,7 @@ from unittest.mock import patch
 from aetheria_m0.__main__ import parser
 from aetheria_m0.adapters import MockAdapter
 from aetheria_m0.core import Core
+from aetheria_m0.credential_binding import BINDING, GENERATION, SELECTION, REVIEWED_REVISION, target
 from aetheria_m0.identity import Rejected
 from aetheria_m0.live import BASE_CATEGORIES, read_route
 from aetheria_m0.service_settings import document
@@ -107,6 +110,43 @@ class SettingsTests(unittest.IsolatedAsyncioTestCase):
             await self.core.command({**fields,"operation":"over"})
         for i in range(2):
             self.assertEqual(self.store.get(f"op-{i}")["turn_state"], "cancelled")
+
+    async def test_keychain_scope_revision_and_accounting(self):
+        binding = target(self.service.scope, self.draft)
+        self.enterContext(patch.dict(os.environ, {BINDING:json.dumps(binding), GENERATION:uuid4().hex,
+                         SELECTION:"selection-1", REVIEWED_REVISION:self.service.status()["revision"]}))
+        old = await self.review("pre-replacement")
+        os.environ[GENERATION] = uuid4().hex
+        with self.assertRaisesRegex(Rejected, "version_conflict"):
+            await self.service_call("service_apply", **old)
+
+        for n, address in enumerate(("http://127.0.0.1:2021/v1", "http://127.0.0.1:2020/other")):
+            other = await self.review(f"other-{n}", endpoint=address)
+            with self.assertRaisesRegex(Rejected, "credential_missing"):
+                await self.service_call("service_apply", **other)
+        for field in ("owner_id", "host_id"):
+            os.environ[BINDING] = json.dumps({**binding, field:uuid4().hex})
+            other = await self.review("other-"+field)
+            with self.assertRaisesRegex(Rejected, "credential_missing"):
+                await self.service_call("service_apply", **other)
+        os.environ[BINDING] = json.dumps(binding)
+        args = await self.review("current")
+        await self.stop()
+        await self.boot()
+        with self.assertRaisesRegex(Rejected, "version_conflict"):
+            await self.service_call("service_apply", **args)
+        await self.change("service_apply", await self.review("enable"))
+        self.assertTrue(self.service.status()["can_send"])
+        await self.stop()
+        await self.boot()
+        self.assertTrue(self.service.status()["can_send"])
+        await self.stop()
+        # Simulate a different selection/Host applying a new revision while disconnected.
+        os.environ[SELECTION] = "other-session"
+        await self.boot()
+        self.assertEqual(self.service.status()["state"], "configuration_changed")
+        self.assertIsNone(self.core.backend)
+        self.assertFalse(self.service.status()["can_send"])
 
     async def test_drift_failure_and_explicit_recovery(self):
         a = await self.review()

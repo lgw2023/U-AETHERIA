@@ -3,7 +3,6 @@ from contextlib import closing, contextmanager
 import fcntl
 from hashlib import sha256
 import json
-import os
 from pathlib import Path
 import plistlib
 import sqlite3
@@ -71,13 +70,21 @@ def selection(profile):
     return selected
 
 
-def reconciliation(journal, status, generation):
+def reconciliation(journal, status, generation, stamp):
     if not journal:
         return ""
-    if status == "missing" and journal["operation"] == "remove" or generation == journal["id"]:
+    if stamp != journal["id"]:
+        return "上次操作已被后续修改替代" if stamp and stamp != journal.get("prior_stamp") else "上次操作部分完成，已保留草稿"
+    if (status == "missing" and journal["operation"] == "remove") or generation == journal["id"]:
         return "上次操作已完成"
     if status not in ("ok", "missing"):
         return "上次操作结果暂不可读"
     if generation == journal["previous"]:
         return "上次操作部分完成，已保留草稿"
     return "上次操作已被后续修改替代"
+
+
+def mutation_stamp(core, account, probe):
+    name = ("credential-probe-" if probe else "credential-local-") + account + ".json"
+    path = Path(core)/name
+    return name, json.loads(path.read_bytes())["id"] if path.exists() else ""
