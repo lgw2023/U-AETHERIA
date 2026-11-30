@@ -31,3 +31,7 @@ Loading、Host Offline、Paired、Syncing、Pending Local、Conflict、Revoked�
 ## 验收
 
 断网草稿、恢复同步、版本冲突、cursor 重置、配对撤销、缓存清理、低电量关闭动画、后台恢复和语音未配置时的文字降级。
+
+## 实验实现入口
+
+[IOS-01](../../../clients/ios/README.md)实现陪伴、对话、记忆、设置四页的独立 SwiftUI Mock。页面显示合成连接和示例时间，覆盖离线草稿、手动发送、重连不自动发送、显式缓存清理和已知撤销清理；角色舞台为标注占位。真实配对、同步游标、版本冲突、Live2D 与后台恢复仍按上面的产品契约逐项实现和验收。本轮 Simulator 操作清单与测试入口见客户端 README，执行结果以 PR 的实际提交证据为准。

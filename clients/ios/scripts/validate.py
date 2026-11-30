@@ -1,0 +1,227 @@
+#!/usr/bin/env python3
+"""Run IOS-01 package and Simulator checks, retaining evidence outside the checkout."""
+
+import argparse
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import platform
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+IOS_ROOT = Path(__file__).resolve().parents[1]
+STAGES = ("swift-package", "simulator-build", "simulator-ui-tests")
+
+
+def utc_now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def capture(command, cwd, timeout=30):
+    result = subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=timeout, check=False)
+    if result.returncode:
+        raise RuntimeError(f"{shlex.join(command)}: exit {result.returncode}\n{result.stdout}")
+    return result.stdout.strip()
+
+
+def checkout(root):
+    return {
+        "head": capture(["git", "rev-parse", "HEAD"], root),
+        "dirty": bool(capture(["git", "status", "--porcelain", "--untracked-files=normal"], root)),
+    }
+
+
+def select_simulator(devices, runtimes, requested=None):
+    """Choose a usable iPhone, preferring an already booted one on iOS 17+."""
+    versions = {}
+    for runtime in runtimes.get("runtimes", []):
+        if not runtime.get("isAvailable") or ".iOS-" not in runtime.get("identifier", ""):
+            continue
+        try:
+            version = tuple(int(part) for part in runtime["version"].split("."))
+        except (KeyError, ValueError):
+            continue
+        if version >= (17,):
+            versions[runtime["identifier"]] = version
+
+    candidates = []
+    for runtime_id, group in devices.get("devices", {}).items():
+        if runtime_id not in versions:
+            continue
+        for device in group:
+            device_type = device.get("deviceTypeIdentifier")
+            is_iphone = ".iPhone-" in device_type if device_type else "iPhone" in device.get("name", "")
+            if not device.get("isAvailable") or not is_iphone:
+                continue
+            candidates.append({
+                "id": device["udid"],
+                "name": device["name"],
+                "runtime": runtime_id,
+                "version": ".".join(map(str, versions[runtime_id])),
+                "initial_state": device.get("state", "unknown"),
+            })
+    if requested:
+        matches = [device for device in candidates if device["id"].lower() == requested.lower()]
+        if not matches:
+            raise RuntimeError("Requested Simulator is not an available iPhone with an iOS 17+ runtime.")
+        return matches[0]
+    if not candidates:
+        raise RuntimeError("No available iPhone Simulator with an iOS 17+ runtime; install one in Xcode.")
+    return sorted(candidates, key=lambda device: (
+        device["initial_state"] == "Booted",
+        tuple(int(part) for part in device["version"].split(".")),
+        device["name"], device["id"],
+    ), reverse=True)[0]
+
+
+def run_stage(name, command, root, output, timeout):
+    log_path = output / f"{name}.log"
+    result = {"status": "running", "exit_code": None, "log": log_path.name,
+              "started_at": utc_now(), "command": command}
+    print(f"Running {name}: {shlex.join(command)}", flush=True)
+    with log_path.open("w", encoding="utf-8") as stream:
+        stream.write(shlex.join(command) + "\n\n")
+        stream.flush()
+        try:
+            process = subprocess.run(command, cwd=root, stdout=stream, stderr=subprocess.STDOUT,
+                                     timeout=timeout, check=False)
+            result["exit_code"] = process.returncode
+            result["status"] = "passed" if process.returncode == 0 else "failed"
+        except subprocess.TimeoutExpired:
+            result["status"] = "failed"
+            result["reason"] = f"Timed out after {timeout} seconds."
+        except OSError as error:
+            result["status"] = "blocked"
+            result["reason"] = str(error)
+    result["finished_at"] = utc_now()
+    print(f"{name}: {result['status']} (exit {result['exit_code']})", flush=True)
+    return result
+
+
+def blocked(reason):
+    return {"status": "blocked", "exit_code": None, "reason": reason}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--simulator-id", default=os.environ.get("IOS_SIMULATOR_ID"),
+                        help="Existing iPhone Simulator UDID (or IOS_SIMULATOR_ID).")
+    parser.add_argument("--output-parent", type=Path, default=Path(tempfile.gettempdir()),
+                        help="Evidence parent directory outside this Git checkout.")
+    parser.add_argument("--timeout", type=int, default=1200,
+                        help="Maximum seconds per build/test stage (default: 1200).")
+    parser.add_argument("--swift-build-system", choices=("native", "swiftbuild", "xcode"),
+                        help="Optional SwiftPM build engine supported by the installed toolchain.")
+    args = parser.parse_args()
+    if args.timeout < 1:
+        parser.error("--timeout must be positive")
+
+    try:
+        root = Path(capture(["git", "rev-parse", "--show-toplevel"], IOS_ROOT)).resolve()
+        start = checkout(root)
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        parser.error(f"A Git checkout with a committed HEAD is required: {error}")
+    parent = args.output_parent.expanduser().resolve()
+    if parent == root or root in parent.parents:
+        parser.error("choose --output-parent outside the Git checkout")
+    parent.mkdir(parents=True, exist_ok=True)
+    output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
+    print(f"IOS-01 evidence: {output}", flush=True)
+    report = {
+        "scope": "IOS-01 synthetic in-memory client preview",
+        "started_at": utc_now(),
+        "checkout": start,
+        "platform": platform.platform(),
+        "python": sys.version.split()[0],
+        "toolchains": {},
+        "simulator": None,
+        "results": {name: blocked("Not started.") for name in STAGES},
+        "manual_checks": {
+            "dynamic_type": "not_run", "voiceover": "not_run",
+            "light_and_dark": "not_run", "rotation_and_keyboard": "not_run",
+        },
+    }
+
+    swift = shutil.which("swift")
+    if swift:
+        try:
+            report["toolchains"]["swift"] = capture([swift, "--version"], root)
+            package_command = [
+                swift, "test", "--package-path", str(IOS_ROOT / "Packages" / "AetheriaPreview"),
+                "--scratch-path", str(output / "swift-build"),
+                "--cache-path", str(output / "swift-cache"),
+                "--config-path", str(output / "swift-config"),
+                "--security-path", str(output / "swift-security"),
+            ]
+            if args.swift_build_system:
+                package_command.extend(["--build-system", args.swift_build_system])
+            report["results"]["swift-package"] = run_stage(
+                "swift-package", package_command, root, output, args.timeout)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            report["results"]["swift-package"] = blocked(str(error))
+    else:
+        report["results"]["swift-package"] = blocked("Swift toolchain unavailable on this host.")
+
+    xcodebuild = shutil.which("xcodebuild")
+    xcrun = shutil.which("xcrun")
+    if platform.system() != "Darwin" or not xcodebuild or not xcrun:
+        reason = "Simulator checks require macOS, Xcode and an installed iPhone Simulator runtime."
+        report["results"]["simulator-build"] = blocked(reason)
+        report["results"]["simulator-ui-tests"] = blocked(reason)
+    else:
+        try:
+            report["toolchains"]["xcode"] = capture([xcodebuild, "-version"], root)
+            devices = json.loads(capture([xcrun, "simctl", "list", "devices", "available", "--json"], root))
+            runtimes = json.loads(capture([xcrun, "simctl", "list", "runtimes", "--json"], root))
+            simulator = select_simulator(devices, runtimes, args.simulator_id)
+            report["simulator"] = simulator
+            derived_data = output / "DerivedData"
+            # Keep both stages in the same evidence directory even if Xcode uses custom build locations.
+            common = [
+                xcodebuild, "-project", str(IOS_ROOT / "AetheriaPreview.xcodeproj"),
+                "-scheme", "AetheriaPreview", "-configuration", "Debug",
+                "-destination", f"platform=iOS Simulator,id={simulator['id']}",
+                "-destination-timeout", "60", "-derivedDataPath", str(derived_data),
+                f"OBJROOT={derived_data / 'Build' / 'Intermediates.noindex'}",
+                f"SYMROOT={derived_data / 'Build' / 'Products'}",
+                "CODE_SIGNING_ALLOWED=NO",
+            ]
+            report["results"]["simulator-build"] = run_stage(
+                "simulator-build", common + ["build-for-testing"], root, output, args.timeout)
+            if report["results"]["simulator-build"]["status"] == "passed":
+                report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", common + [
+                    "-parallel-testing-enabled", "NO", "-resultBundlePath", str(output / "ui-tests.xcresult"),
+                    "test-without-building",
+                ], root, output, args.timeout)
+            else:
+                report["results"]["simulator-ui-tests"] = blocked("Simulator build did not pass.")
+        except (RuntimeError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+            reason = str(error)
+            report["results"]["simulator-build"] = blocked(reason)
+            report["results"]["simulator-ui-tests"] = blocked(reason)
+
+    try:
+        end = checkout(root)
+        report["final_checkout"] = end
+        report["clean_commit"] = start == end and not start["dirty"]
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+        report["final_checkout"] = {"error": str(error)}
+        report["clean_commit"] = False
+    report["finished_at"] = utc_now()
+    (output / "summary.json").write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    for name, result in report["results"].items():
+        print(f"{name}: {result['status']}, exit={result['exit_code']}, {result.get('reason', '')}")
+    print(f"clean_commit: {report['clean_commit']}; summary: {output / 'summary.json'}")
+    if any(result["status"] == "blocked" for result in report["results"].values()):
+        return 2
+    return int(not report["clean_commit"] or any(result["status"] != "passed" for result in report["results"].values()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
