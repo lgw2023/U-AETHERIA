@@ -1,6 +1,6 @@
 """Bind a single native renderer to the Core Character selected by the launcher."""
 import asyncio
-from functools import partial
+from resource_diagnostics import ResourceDiagnostics, READY, MISSING
 from pathlib import Path
 from threading import Lock
 
@@ -26,48 +26,20 @@ class OutfitLink:
         self.conversation = conversation
         self.session_generation = 0
         self.closed = False
-        self.resource_cache = {}
-        self.resource_lock = Lock()
-
-    def package_status(self, key, paths, verify):
-        # paths[0] is the package itself. A missing dependency of a present package is damage.
-        stamps = []
-        try:
-            for path in paths:
-                try:
-                    st = path.lstat()
-                    stamps.append((st.st_dev, st.st_ino, st.st_size, st.st_ctime_ns))
-                except FileNotFoundError:
-                    stamps.append(None)
-        except OSError:
-            return "damaged"
-        cached = self.resource_cache.get(key)
-        if cached and stamps == cached[0]:
-            return cached[1]
-        status = "missing"
-        if stamps[0] is not None:
-            try:
-                verify()
-                status = "ready"
-            except (ValueError, OSError):
-                status = "damaged"
-        self.resource_cache[key] = (stamps, status)
-        return status
+        self.diagnostics = ResourceDiagnostics(packages, self.expression_packs, self.motions)
 
     def resources(self):
-        """Revalidate changed packages only. Keep small descriptors, never PNG data."""
-        with self.resource_lock:
-            result = {}
-            for outfit, motion in self.motions.items():
-                folder = self.packages.directory(package(outfit))
-                static = [folder / "install.json", folder / "portrait.png"]
-                result[outfit] = self.package_status(outfit, [folder, *static], partial(self.packages.read, outfit))
-                key = outfit + "-motion"
-                result[key] = self.package_status(key, [motion.path, *static], motion.read)
-                pack = self.expression_packs[outfit]
-                key = "expressions" if outfit == "base" else "work-expressions"
-                result[key] = self.package_status(key, [pack.path, *static], partial(pack.image, pack.neutral))
-            return result
+        result = {}
+        for card in self.motions:
+            report = self.diagnostics.report(card, "poll")
+            if report["status"] == "结果已过期":
+                cached = self.diagnostics.cache.get(card)
+                if cached:
+                    report = cached[1]
+            keys = (card, "expressions" if card == "base" else "work-expressions", card + "-motion")
+            for key, part in zip(keys, report["components"]):
+                result[key] = {READY: "ready", MISSING: "missing"}.get(part["status"], "damaged")
+        return result
 
     def ipc(self, method, fields):
         return asyncio.run(request(self.state, method, **fields))
@@ -90,6 +62,7 @@ class OutfitLink:
                 self.character = character
 
     def close(self):
+        self.diagnostics.close()
         self.importer.close()
         with self.lock:
             self.closed = True

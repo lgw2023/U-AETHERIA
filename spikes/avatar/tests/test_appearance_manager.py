@@ -1,8 +1,10 @@
 """Regression boundaries for the native manager's read-only bridge."""
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from outfit_link import OutfitLink
 from static_outfits import StaticPackages
@@ -13,24 +15,56 @@ class AppearanceManagerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             link = OutfitLink(root, "character", StaticPackages(root / "static"))
-            files = [root / "pack", root / "neutral"]
-            check = Mock()
-            self.assertEqual(link.package_status("base-motion", files, check), "missing")
-            check.assert_not_called()
-            for path in files:
-                path.write_bytes(b"valid")
+            pack = link.expression_packs["base"]
+            self.assertEqual(link.resources()["expressions"], "missing")
+            pack.path.parent.mkdir()
+            pack.path.write_bytes(b"invalid plist")
+            self.assertEqual(link.resources()["expressions"], "damaged")
+            counts = link.diagnostics.counts["base"]
+            reads = counts["full_reads"]
             for _ in range(20):
-                self.assertEqual(link.package_status("base-motion", files, check), "ready")
-            check.assert_called_once_with()
-            files[1].unlink()
-            check.side_effect = FileNotFoundError
-            for _ in range(2):
-                self.assertEqual(link.package_status("base-motion", files, check), "damaged")
-            self.assertEqual(check.call_count, 2)
-            files[1].write_bytes(b"restored")
-            check.side_effect = None
-            self.assertEqual(link.package_status("base-motion", files, check), "ready")
-            self.assertEqual(check.call_count, 3)
+                self.assertEqual(link.resources()["expressions"], "damaged")
+            self.assertEqual(counts["full_reads"], reads)
+            pack.path.unlink()
+            self.assertEqual(link.resources()["expressions"], "missing")
+
+    def test_explicit_check_joining_changed_package_poll_reads_all_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            link = OutfitLink(None, None, StaticPackages(root / "static"))
+            service = link.diagnostics
+            service.report("work", "open")
+            pack = link.expression_packs["work"]
+            pack.path.parent.mkdir()
+            pack.path.write_bytes(b"bad plist")
+            started, release, joined = Event(), Event(), Event()
+
+            class ObservedFuture(Future):
+                def result(self, timeout=None):
+                    joined.set()
+                    return super().result(timeout)
+            original = service.outfit
+
+            def pause(card, read):
+                started.set()
+                self.assertTrue(release.wait(5))
+                return original(card, read)
+
+            with patch("resource_diagnostics.Future", ObservedFuture), patch.object(service, "outfit", pause), ThreadPoolExecutor(2) as pool:
+                poll = pool.submit(service.report, "work", "poll")
+                self.assertTrue(started.wait(5))
+                check = pool.submit(service.report, "work", "check")
+                self.assertTrue(joined.wait(5))
+                release.set()
+                refreshed = poll.result()
+                self.assertEqual([c["cache_usage"] for c in refreshed["components"]],
+                                 ["复用缓存", "部分复用", "复用缓存"])
+                self.assertEqual(check.result()["components"][1]["status"], "组件校验失败")
+            self.assertEqual(service.counts["work"]["explicit"], 1)
+            self.assertEqual(service.counts["work"]["full_reads"], 2)
+            link.close()
+            self.assertEqual(service.cache, {})
+            self.assertEqual(service.pending, {})
 
     def test_previous_session_stays_retired_after_returning_to_same_target(self):
         with tempfile.TemporaryDirectory() as directory:

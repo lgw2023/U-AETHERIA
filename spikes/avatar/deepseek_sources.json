@@ -1,0 +1,367 @@
+{
+  "source": "docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json",
+  "archive_bytes": 48224120,
+  "archive_sha256": "5a53e35324a8e2c42680bbffaaaf31c788cd22622e0f20bffb69e0188fb0c266",
+  "files": [
+    {
+      "path": "01_立绘_ModelMuses/DeepSeek_白底全身立绘.jpg",
+      "size": 636035,
+      "sha256": "fbf7958ce95d110ed82b42a9164f2e4d39efe57bae2fd4200810e6e9487a419e",
+      "asset_type": "portrait",
+      "attribution_chain": [
+        "上善无形",
+        "ZipZipPipe（女仆鲸鱼娘重设）"
+      ],
+      "source_page": "https://xn--pssy23gqgbz2d718b.com/works/deepseek202610170005.html",
+      "rights_profile": "cc_whale",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0",
+      "source_file": "https://github.com/saya-ch/model-muses/blob/510a508070b8ce9b9fca217f0c2d7484e1a025a6/%E5%8E%9F%E7%94%BB/deepseek-ref.jpg"
+    },
+    {
+      "path": "02_Q版三视图_AI萌化百科_本地参考/DeepSeek_Q版三视图_V1.png",
+      "size": 1529056,
+      "sha256": "9b743a37c8c0edee165dd629acb90f4d4d65e58943bc30c428bd19dfe8f0900f",
+      "asset_type": "chibi_turnaround",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe",
+        "ai_video / built-in image_gen"
+      ],
+      "source_page": "https://selinlee.github.io/ai-moe-atlas/zh/chibi/#deepseek",
+      "rights_profile": "atlas_display",
+      "classification": "unknown_or_blocked",
+      "license_statement": "公开展示的生成派生参考。Atlas 未额外授予改编或再分发权，原站下载包不含该件。保留上游 CC BY-NC-SA 4.0 声明。",
+      "source_file": "https://selinlee.github.io/ai-moe-atlas/generated/super-chibi-v1/deepseek/turnaround-v1.png"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/待机/01_站立待机.png",
+      "size": 92271,
+      "sha256": "937c94356f26de07cab3dada9dd542809c402775032f5c420d7cd8e9b4367128",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/residents-atlas-builtin.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/正面_左脚在前.png",
+      "size": 78328,
+      "sha256": "00192f0eea7bca05ff810eb58d8c38caf020470f00908804d3f6f81538160f7c",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-front-back.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/正面_右脚在前.png",
+      "size": 76696,
+      "sha256": "8cf40f176dfe8736ce5ece2e42541ba3453289f937f68507a9ea4c5c96a0d377",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-front-back.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/背面_左脚在前.png",
+      "size": 72524,
+      "sha256": "9d1e7417e626780b739638dfcb2db800913762d1579053c33cf316fc7b0675c1",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-front-back.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/背面_右脚在前.png",
+      "size": 74091,
+      "sha256": "f99057120cb5cdaf95df8648a27b2f4b3842632bf1b248f4c7f27de878e1618d",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-front-back.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面接触帧/侧面朝右_近腿在前.png",
+      "size": 55610,
+      "sha256": "a339bdd84a5968d069487f950a222a223dd2d09769f4ef31388d3b43741ae7b9",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面接触帧/侧面朝右_远腿在前.png",
+      "size": 53531,
+      "sha256": "40f38a063a2d389a8f722bebeb1c88b9c76b108144334c3b7e9f80dcde25781b",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面接触帧/侧面朝右_并腿过渡.png",
+      "size": 50491,
+      "sha256": "7d10584920ca372aff83e9d1ae306a1220362d546215388582c0d9c62c1bcf59",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面接触帧/背面_并腿过渡.png",
+      "size": 56233,
+      "sha256": "b1690f0526957a8c41ca4bea6cf582342f9f2a1de18edd638c602ceb997f0314",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_近腿半步.png",
+      "size": 51675,
+      "sha256": "c841064c89e8785e953a75f00be7707443121d4d4f4ccac22818a1efad23370a",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side-mid.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_远腿半步.png",
+      "size": 51037,
+      "sha256": "78ca52a4c6736d4a09727b4155de8d63cc5fec5fc9a3e176a33ee63aa76338db",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side-mid.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_近腿抬起.png",
+      "size": 48322,
+      "sha256": "70323e9e3a78c3360ef9d8109a7907bcacf9ec7087861c978af42fbfc557b35b",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side-mid.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_远腿抬起.png",
+      "size": 51220,
+      "sha256": "64ce8592143ec41baa888c45a886f6311dddae263948acc7162599c71b27a5f7",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/walk-cycle-side-mid.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/01_休闲.png",
+      "size": 90537,
+      "sha256": "8a0ea424804d28abef36aff7620daa70ae8cec749e8a8e4c7e9bd8ede55a9533",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/leisure-actions.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/02_休闲.png",
+      "size": 92014,
+      "sha256": "ab78dc425f5fdba501a073a355660d250218600a8e654bc9d1c26d5e3b37c568",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/leisure-actions.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/03_休闲.png",
+      "size": 91019,
+      "sha256": "d2e5ac28aaa229ebf1377c295f1e0c7611795b124bda756e42355213e22efa7f",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/leisure-actions.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/04_休闲.png",
+      "size": 93815,
+      "sha256": "b0b608a5ec14ffe5a353ef07b693e61adbbc60b14f6a1476d1b432feef873bd8",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/leisure-actions.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/01_工作.png",
+      "size": 59867,
+      "sha256": "fd20bfe0685ce54c1d7960e74b7385e22080fe522423fed96593d36ce52ad602",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/workstations-rpg-atlas.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/02_工作.png",
+      "size": 60116,
+      "sha256": "78b66a5035d8c6c4323fbda306599266ae03a07b5c010776451b22ad4d5130b5",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/workstations-rpg-atlas.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/03_工作.png",
+      "size": 58048,
+      "sha256": "5e91c2b76fcc4392bfc23b786854e9ce641cb0895ee093d22208252a1a27cb75",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/workstations-rpg-atlas.webp"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/04_等待确认.png",
+      "size": 59922,
+      "sha256": "84749f383e0ad4c73b63c9278b858ea3da315bf91c23f55f2f05fed21016a771",
+      "asset_type": "action_frame",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe（重设）",
+        "JAdpp / 深海工坊（生成图集）；精选包维护者（裁切）"
+      ],
+      "source_page": "https://github.com/JAdpp/dsh-whale-galgame/tree/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop",
+      "rights_profile": "cc_workshop",
+      "classification": "unknown_or_blocked",
+      "license_statement": "CC BY-NC-SA 4.0，限项目维护者持有的适用权利；保留原角色设计及逐件署名。",
+      "source_file": "https://github.com/JAdpp/dsh-whale-galgame/blob/8622b207806b1f77c5d44be800f4b650afe1148d/assets/workshop/workstations-rpg-atlas.webp"
+    },
+    {
+      "path": "04_表情_AI娘设定图集/DeepSeek_8种表情板.jpg",
+      "size": 799522,
+      "sha256": "9d996800d8b63bc086627e5da131cdc624c202792601e1b267094036ad158a4d",
+      "asset_type": "expression_board",
+      "attribution_chain": [
+        "上善无形 → ZipZipPipe",
+        "lmy414 / AI 娘设定图集"
+      ],
+      "source_page": "https://github.com/lmy414/ai-chan-sheets/tree/a39fa58bee85a79cfd4323b30afa4b64b2f8e75e/%E8%AE%BE%E5%AE%9A%E5%9B%BE/03_DeepSeek%E5%A8%98_%E9%B2%B8%E9%B1%BC%E5%A8%98",
+      "rights_profile": "cc_sheets",
+      "classification": "unknown_or_blocked",
+      "license_statement": "设定图集补全工作采用 CC BY-NC-SA 4.0，原角色版权按原权利人声明。",
+      "source_file": "https://github.com/lmy414/ai-chan-sheets/blob/a39fa58bee85a79cfd4323b30afa4b64b2f8e75e/%E8%AE%BE%E5%AE%9A%E5%9B%BE/03_DeepSeek%E5%A8%98_%E9%B2%B8%E9%B1%BC%E5%A8%98/%E4%BE%BF%E4%BA%8E%E6%9F%A5%E7%9C%8B/%E6%A8%AA%E7%89%88%E5%AE%8C%E6%95%B4%E8%AE%BE%E5%AE%9A%E5%9B%BE_02_%E8%A1%A8%E6%83%85_%E6%9F%A5%E7%9C%8B%E7%94%A8.jpg"
+    }
+  ]
+}

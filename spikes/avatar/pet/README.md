@@ -576,3 +576,11 @@ python3 -B spikes/avatar/pet/qiguang_full_work_sample.py verify "$FULL/sample.js
 ```
 
 顶层登记三项工作装入口。`motion/sample.json` 和 `motion/images` 保留旧十四源格式，两张工作装表情位于 `expressions`。W01 直接引用动作子样本的同一文件。工作装静态跟随的 1800 秒专项沿用上面的命令，将 `--seed` 换为已绑定工作装 W01 的隔离种子，`--sample` 换为完整样本入口。[三图登记](../../../docs/art-direction/qiguang-work-expression-sources.json) · [实窗验收](../../../docs/quality/qiguang-pet-work-expressions-r01.md)
+
+### 资源详情与本机检查
+
+在外观管理窗选一张卡，点 **资源详情…**。组件总览列出静态入口、表情和动作各自的状态、最近检查时间与修复入口。切卡会同步更新详情。**刷新详情** 比对文件身份，**检查资源** 在后台重新读取这张卡的登记文件。遇到「结果已过期」，等安装结束后再点一次检查。
+
+点 **技术信息** 查看包 ID、版本、依赖、原件与安装文件大小、稳定内容摘要和实测文件 SHA-256。表情和动作 plist 的文件摘要可以随封装变化。**复制诊断摘要** 和 **导出诊断 JSON…** 使用屏幕上这次检查的结果。在保存面板中选择资料目录之外的位置，或点取消返回。
+
+基础装缺件可用 **安装或修复整套资源…** 选择 C03 完整样本。工作装需要三表情时选择工作装完整样本。DeepSeek 分列启动时已加载的能力和磁盘状态，补回登记原件后重新启动桌宠才会加载。仅浏览和检查均可在未绑定角色或 Core 离线时使用。[本机验证记录](../../../docs/quality/appearance-resource-diagnostics-r01.md)

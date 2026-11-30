@@ -49,6 +49,9 @@ class StaticPackages:
     def record(self, spec):
         with member(self.directory(spec), "install.json") as stream:
             record = json.load(stream)
+        return self.validate_record(record, spec)
+
+    def validate_record(self, record, spec):
         base.require(isinstance(record, dict) and record.get("format") == FORMAT
                      and record.get("package") == spec and record.get("entry") == "portrait.png",
                      "unsupported installed static package")
