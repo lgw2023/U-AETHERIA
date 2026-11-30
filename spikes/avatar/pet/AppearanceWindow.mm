@@ -84,7 +84,7 @@ static NSHashTable *panels, *images, *tasks;
     NSString *_selection;
     AppearancePreview *_preview;
     NSImageView *_stage;
-    NSStackView *_previewExpressions;
+    NSStackView *_previewExpressions, *_defaultStage, *_defaultPet, *_outfitStageMotion;
     NSTextField *_previewStatus, *_previewMotion, *_previewFaces;
     NSLayoutConstraint *_stageWidth, *_stageHeight;
     BOOL _dark, _large;
@@ -102,6 +102,8 @@ static NSHashTable *panels, *images, *tasks;
 }
 - (void)choose:(AppearanceButton *)button {
     NSString *command = button.identifier;
+    if (!button.enabled || button.isHiddenOrHasHiddenAncestor ||
+        (button.trackingCommand && ![button.trackingCommand isEqual:button.resolvedCommand])) return;
     if ([command hasPrefix:@"select/"]) {
         _selection = command.lastPathComponent;
         [_preview selectOutfit:_selection];
@@ -155,6 +157,34 @@ static NSHashTable *panels, *images, *tasks;
         }
     }
 }
+- (NSStackView *)workshopControlsForPreview:(BOOL)preview {
+    NSStackView *column = [self column];
+    NSDictionary *workshop = config[@"workshop"];
+    NSString *prefix = preview ? @"stage/default" : @"workshop";
+    NSButton *idle = [self button:preview ? @"停止／恢复全身待机" : @"停止／恢复桌宠全身待机"
+                          command:[prefix stringByAppendingPathComponent:@"待机"]];
+    [column addArrangedSubview:idle];
+    NSArray *expressions = workshop[@"expressions"] ?: @[];
+    NSArray *clips = [workshop[@"clips"] valueForKey:@"name"] ?: @[];
+    for (NSUInteger i = 0; i < 2; ++i) {
+        BOOL faces = i == 0;
+        NSArray *group = faces ? expressions : clips;
+        NSString *label = faces ? @"半身表情" : @"全身动作／等待";
+        [column addArrangedSubview:heading([NSString stringWithFormat:@"%@　%lu/%d",label,
+                                            (unsigned long)group.count,faces ? 8 : 7])];
+        NSStackView *row = nil;
+        for (NSString *name in group) {
+            if (!row || row.arrangedSubviews.count == 4) {
+                row = [NSStackView new];
+                [column addArrangedSubview:row];
+            }
+            NSButton *button = [self button:name command:[prefix stringByAppendingPathComponent:name]];
+            [button setAccessibilityLabel:[NSString stringWithFormat:@"%@ · %@ · %@",preview ? @"窗口预览" : @"实际桌宠",label,name]];
+            [row addArrangedSubview:button];
+        }
+    }
+    return column;
+}
 - (void)addPreview {
     NSStackView *group = [self column];
     [self add:group to:_stack];
@@ -166,12 +196,14 @@ static NSHashTable *panels, *images, *tasks;
     _stage = [NSImageView new];
     _stage.imageScaling = NSImageScaleProportionallyUpOrDown;
     _stage.wantsLayer = YES;
-    [_stage setAccessibilityLabel:@"窗口全身预览"];
+    [_stage setAccessibilityLabel:@"外观窗口预览"];
     _stageWidth = [_stage.widthAnchor constraintEqualToConstant:186];
     _stageHeight = [_stage.heightAnchor constraintEqualToConstant:248];
     [NSLayoutConstraint activateConstraints:@[_stageWidth,_stageHeight]];
     [group addArrangedSubview:_stage];
     [self styleStage];
+    _defaultStage = [self workshopControlsForPreview:YES];
+    [group addArrangedSubview:_defaultStage];
     _previewExpressions = [self column];
     _previewFaces = [NSTextField labelWithString:@""];
     [_previewExpressions addArrangedSubview:_previewFaces];
@@ -179,8 +211,9 @@ static NSHashTable *panels, *images, *tasks;
     [group addArrangedSubview:_previewExpressions];
     _previewMotion = [NSTextField labelWithString:@""];
     [group addArrangedSubview:_previewMotion];
-    [group addArrangedSubview:[NSStackView stackViewWithViews:@[
-        [self button:@"预览播放动作" command:@"stage/play"], [self button:@"停止预览动作" command:@"stage/stop"]]]];
+    _outfitStageMotion = [NSStackView stackViewWithViews:@[
+        [self button:@"预览播放动作" command:@"stage/play"], [self button:@"停止预览动作" command:@"stage/stop"]]];
+    [group addArrangedSubview:_outfitStageMotion];
     _preview = [[AppearancePreview alloc] initWithView:_stage];
     __weak AppearanceWindow *weak = self;
     _preview.changed = ^{ [weak render]; };
@@ -204,7 +237,7 @@ static NSHashTable *panels, *images, *tasks;
     _labels = [NSMutableDictionary new];
     _reads = [NSMutableDictionary new];
     _thumbnails = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration];
-    _selection = [state[@"active"] isEqual:@"work"] ? @"work" : @"base";
+    _selection = [state[@"active"] length] ? state[@"active"] : @"default";
     _window = [[AppearancePanel alloc] initWithContentRect:NSMakeRect(0,0,516,655)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
@@ -219,7 +252,7 @@ static NSHashTable *panels, *images, *tasks;
     }
     [panels addObject:_window];
 #endif
-    _window.title = @"栖光外观管理";
+    _window.title = @"外观管理";
     NSScrollView *scroll = [NSScrollView new];
     scroll.hasVerticalScroller = YES;
     scroll.autohidesScrollers = YES;
@@ -247,16 +280,16 @@ static NSHashTable *panels, *images, *tasks;
     [self add:_current to:_stack];
     _mode = [NSTextField wrappingLabelWithString:@""];
     [self add:_mode to:_stack];
-    [_stack addArrangedSubview:heading(@"衣装")];
-    NSStackView *cards = [NSStackView new];
-    cards.distribution = NSStackViewDistributionFillEqually;
-    for (NSString *key in @[@"base",@"work"]) {
+    [_stack addArrangedSubview:heading(@"外观")];
+    NSStackView *cards = [self column];
+    for (NSString *key in @[@"default",@"base",@"work"]) {
         NSImageView *image = [NSImageView new];
         image.imageScaling = NSImageScaleProportionallyUpOrDown;
         [image.widthAnchor constraintEqualToConstant:56].active = YES;
         [image.heightAnchor constraintEqualToConstant:74].active = YES;
         _portraits[key] = image;
-        NSButton *choice = [self button:[key isEqual:@"base"] ? @"基础装 E02" : @"工作装 W01"
+        NSString *title = @{@"default":@"默认形象（DeepSeek）", @"base":@"栖光基础装 E02", @"work":@"栖光工作装 W01"}[key];
+        NSButton *choice = [self button:title
                                 command:[@"select/" stringByAppendingString:key]];
         [choice setButtonType:NSButtonTypePushOnPushOff];
         NSTextField *label = [NSTextField labelWithString:@""];
@@ -285,6 +318,8 @@ static NSHashTable *panels, *images, *tasks;
         [self button:@"在桌宠中预览" command:@"outfit/preview/$"], [self button:@"应用衣装" command:@"outfit/apply/$"],
         [self button:@"安装或修复衣装…" command:@"outfit/repair/$"]]]];
     [_stack addArrangedSubview:[self button:@"取消预览或应用" command:@"outfit/cancel"]];
+    _defaultPet = [self workshopControlsForPreview:NO];
+    [_stack addArrangedSubview:_defaultPet];
     _expressions = [self column];
     _expressionTitle = heading(@"全身八表情");
     [_expressions addArrangedSubview:_expressionTitle];
@@ -325,7 +360,8 @@ static NSHashTable *panels, *images, *tasks;
 #endif
         return;
     }
-    NSURL *url = [baseURL URLByAppendingPathComponent:[@"static/" stringByAppendingString:key]];
+    NSString *path = [key isEqual:@"default"] ? @"portrait" : [@"static/" stringByAppendingString:key];
+    NSURL *url = [baseURL URLByAppendingPathComponent:path];
     __weak AppearanceWindow *weak = self;
     __weak NSImageView *view = _portraits[key];
     NSURLRequest *request = [NSURLRequest requestWithURL:url cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:4];
@@ -336,7 +372,7 @@ static NSHashTable *panels, *images, *tasks;
             CGImageRef cg = src ? CGImageSourceCreateThumbnailAtIndex(src,0,(__bridge CFDictionaryRef)@{
                 (__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
                 (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@148}) : NULL;
-            NSImage *image = cg ? [[NSImage alloc] initWithCGImage:cg size:NSMakeSize(56,74)] : nil;
+            NSImage *image = cg ? [[NSImage alloc] initWithCGImage:cg size:NSMakeSize(CGImageGetWidth(cg),CGImageGetHeight(cg))] : nil;
             NSData *thumbnail = image.TIFFRepresentation;
             if (cg) CGImageRelease(cg);
             if (src) CFRelease(src);
@@ -385,7 +421,17 @@ static NSHashTable *panels, *images, *tasks;
         for (NSView *row in column.arrangedSubviews)
             if ([@[@"base", @"work"] containsObject:row.identifier ?: @""])
                 row.hidden = ![row.identifier isEqual:_selection];
-    NSString *expressionStatus = resourceName(resources[expressionDescriptor(_selection)[@"resource"]]);
+    BOOL workshop = [_selection isEqual:@"default"];
+    _defaultStage.hidden = _defaultPet.hidden = !workshop;
+    _outfitStageMotion.hidden = _previewExpressions.hidden = _previewMotion.hidden = workshop;
+    _expressions.hidden = _motionTitle.hidden = workshop;
+    _importDescription.hidden = workshop;
+    for (NSString *identifier in @[@"import/$", @"outfit/preview/$", @"outfit/repair/$", @"outfit/play/$",
+                                    @"outfit/stop/$", @"outfit/motion-install/$"])
+        _buttons[identifier].hidden = workshop;
+    _buttons[@"outfit/apply/default"].hidden = workshop;
+    _buttons[@"outfit/apply/$"].title = workshop ? @"应用默认形象" : @"应用衣装";
+    NSString *expressionStatus = workshop ? @"" : resourceName(resources[expressionDescriptor(_selection)[@"resource"]]);
     _previewStatus.stringValue = _preview.status;
     _previewFaces.stringValue = [@"预览表情 · " stringByAppendingString:expressionStatus];
     _previewMotion.stringValue = [NSString stringWithFormat:@"%@ · %@", config[@"outfit_motions"][_selection][@"title"],
@@ -429,13 +475,17 @@ static NSHashTable *panels, *images, *tasks;
     }
     if ([_state[@"import_feedback"] length]) [lines addObject:_state[@"import_feedback"]];
     _importStatus.stringValue = [lines componentsJoinedByString:@"\n"];
-    _importStatus.hidden = !lines.count;
-    _buttons[@"import/cancel"].hidden = ![task[@"running"] boolValue];
+    _importStatus.hidden = workshop || !lines.count;
+    _buttons[@"import/cancel"].hidden = workshop || ![task[@"running"] boolValue];
     _expressionTitle.stringValue = [(base ? @"全身八表情 · " : @"全身三表情 · ") stringByAppendingString:expressionStatus];
     _motionTitle.stringValue = [NSString stringWithFormat:@"%@ · %@", config[@"outfit_motions"][_selection][@"title"],
                                 resourceName(resources[[_selection stringByAppendingString:@"-motion"]])];
     for (NSString *key in _labels) {
-        _labels[key].stringValue = resourceName(resources[key]);
+        if ([key isEqual:@"default"]) {
+            NSUInteger count = [config[@"workshop"][@"expressions"] count] + [config[@"workshop"][@"clips"] count]
+                + [config[@"portrait_available"] boolValue];
+            _labels[key].stringValue = count == 16 ? @"完整可用" : (count ? @"部分可用" : @"本机素材缺失");
+        } else _labels[key].stringValue = resourceName(resources[key]);
         _buttons[[@"select/" stringByAppendingString:key]].state = [_selection isEqual:key];
     }
     NSMutableOrderedSet *notes = [NSMutableOrderedSet new];
@@ -452,6 +502,11 @@ static NSHashTable *panels, *images, *tasks;
             why = @"请先选择桌宠当前使用的衣装";
         if ([cmd hasPrefix:@"stage/"] && ![cmd isEqual:@"stage/size"] && ![cmd isEqual:@"stage/background"])
             why = [_preview reasonFor:cmd.lastPathComponent];
+        if ([cmd isEqual:@"workshop_resume"]) {
+            NSString *target = [active length] ? active : @"default";
+            if (![target isEqual:_selection]) why = @"请先选择桌宠当前使用的外观";
+            cmd = [@"appearance/resume/" stringByAppendingString:_selection];
+        }
         ((AppearanceButton *)b).resolvedCommand = cmd;
         ((AppearanceButton *)b).session = [_state[@"session"] unsignedIntegerValue];
         b.enabled = !why.length;

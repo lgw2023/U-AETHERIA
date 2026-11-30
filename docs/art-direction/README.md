@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**本机 PetWindow 当前能力**　栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。已确认基础装可安装全身八表情，工作装可安装三表情。两套衣装手选后均静态保持，可随时恢复平静。绑定会话后可显式启用平静、认真与自然微笑的静态跟随。[会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) · [八表情实接](../quality/qiguang-pet-base-expressions-r01.md) · [操作入口](../../spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](../quality/qiguang-pet-base-motion-r01.md)
+**本机 PetWindow 当前能力**　默认 DeepSeek 与两套栖光衣装共用[原生管理窗](../../spikes/avatar/pet/README.md#默认-deepseek-外观管理)。栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。已确认基础装可安装全身八表情，工作装可安装三表情。两套衣装手选后均静态保持，可随时恢复平静。绑定会话后可显式启用平静、认真与自然微笑的静态跟随。[会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) · [八表情实接](../quality/qiguang-pet-base-expressions-r01.md) · [操作入口](../../spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](../quality/qiguang-pet-base-motion-r01.md)
 
 **日期：2026-11-29 · 状态：C03 基础装 ART-W06/W07、工作装六张静态原画及 #126 网页合书时序均已验收；工作装原生样本 PR #129 已合并、#128 已 Completed；#131 工作室工作装合书 R02 已通过本机原件网页专项，最终提交回执归 PR #133；#150 接入十四姿势完整动作，本机专项与最终门禁归 PR #151；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
@@ -205,7 +205,7 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 | 栖光完整取放书节奏 R01（P1） | #89 复用 26 原件；18 逻辑/25 Chromium、两档 6 次正常速度实播与 389 对证据通过 | 保留[完整节奏报告](../quality/qiguang-book-cycle-c03-r01-2026-11-26.md)；其 J12/J03 建议已由 R02 完成 |
 | 栖光两处补帧及完整节奏 R02（P1） | #92 / PR #93 已完成；两图各 120 ms，20 逻辑/27 Chromium、两档实播及最终四组通过 | 作为 [OD-041 制作基线](qiguang-c03-selection-review.md)的已验收网页样片；栖光原生资源接入另列 |
 | 栖光 C03 制作基线（P1） | #94 / PR #95 已完成；51语义对象/50唯一摘要、9张静态与6张录像取样对照板已有实际核对 | 按该基线准备原生样本输入，旧原画结论保留 |
-| ART-W06 原生样本（P1） | #97 / PR #99已完成：43路/42文件的准备器、原件与独立 AppKit 窗口已核验 | [实测记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；生产绑定另行交接 |
+| ART-W06 原生样本（P1） | #97 / PR #99已完成：43路/42文件的准备器、原件与独立 AppKit 窗口已核验 | [实测记录](../quality/qiguang-native-sample-c03-r01-2026-11-27.md)；本机静态绑定见[运行时记录](../quality/qiguang-pet-work-expressions-r01.md) |
 | ART-W07 外观工作室原型 | #101 / PR #103 的 C03 原型已完成；R02 加入四姿势合书，R03 加入十四姿势完整动作与 W01 演示首帧 | R01 [记录](../quality/appearance-studio-prototype-r01-2026-11-27.md)保留；R02 [原件网页和专项记录](../quality/appearance-studio-work-closing-r02-2026-11-28.md)，[最终门禁回执](https://github.com/lgw2023/U-AETHERIA/pull/133) |
 | ART-W04 工作装静态与合书 | W01、WP01、WP02、WP03、WP04、WP05 已验收；#126 / PR #127 四姿势网页合书与最终四组完成 | 保留[时序验收](../quality/qiguang-work-book-closing-timing-c03-r01-2026-11-28.md)；下放、表情、视角和分层继续分项制作 |
 | ART-W06 工作装合书原生样本 | #128 已 Completed，PR #129 已合并；四原件与 1200 ms 共享时序的独立样本已验收 | 原生 16 PNG / 4 JSON、两轮原件实播、控制清理与最终四组已通过，见[阶段记录](../quality/qiguang-work-closing-native-c03-r01-2026-11-28.md) |
@@ -229,6 +229,6 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 
 [栖光本机工作装完整动作 R01](../quality/qiguang-pet-work-motion-r01.md)记录已绑定 W01 上的十四相位单次播放、停止及恢复。
 
-[栖光原生外观管理窗口 R01](../quality/qiguang-appearance-manager-r01.md)汇集本机衣装、表情、动作和会话表现。预览、播放及首帧确认均通过实际桌宠窗口。
+[栖光原生外观管理窗口 R01](../quality/qiguang-appearance-manager-r01.md)汇集本机衣装、表情、动作和会话表现。管理窗的[独立预览](../quality/qiguang-appearance-preview-r01.md)使用自己的舞台。实际桌宠绘制并经 Core 确认后更新成功绑定。
 
 工作装空手表情已验收 W01 平静、E01 自然微笑、E07 认真。三张原件已接入完整工作装样本、实窗手选、独立管理窗预览及会话跟随。[工作装运行时验收](../quality/qiguang-pet-work-expressions-r01.md) · [本机原画记录](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)

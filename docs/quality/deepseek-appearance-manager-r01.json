@@ -1,0 +1,305 @@
+{
+  "issue": 186,
+  "pr": 187,
+  "baseline": "a5fcb23e8df1f8f80cbc9a407e544403b734afec",
+  "platform": "macOS 26.5.1 (25F80), arm64",
+  "backing_scale": 1,
+  "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/deepseek-appearance-manager-r01",
+  "inventory_sha256": "fe9d6b828c9955d1e6fbfbfd0636fc30553598397178183ecb04a3a02e99644f",
+  "asset_audit": "docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.json",
+  "assets": [
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/待机/01_站立待机.png",
+      "sha256": "937c94356f26de07cab3dada9dd542809c402775032f5c420d7cd8e9b4367128"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/正面_左脚在前.png",
+      "sha256": "00192f0eea7bca05ff810eb58d8c38caf020470f00908804d3f6f81538160f7c"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/正面_右脚在前.png",
+      "sha256": "8cf40f176dfe8736ce5ece2e42541ba3453289f937f68507a9ea4c5c96a0d377"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/背面_左脚在前.png",
+      "sha256": "9d1e7417e626780b739638dfcb2db800913762d1579053c33cf316fc7b0675c1"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_正面和背面/背面_右脚在前.png",
+      "sha256": "f99057120cb5cdaf95df8648a27b2f4b3842632bf1b248f4c7f27de878e1618d"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面接触帧/侧面朝右_近腿在前.png",
+      "sha256": "a339bdd84a5968d069487f950a222a223dd2d09769f4ef31388d3b43741ae7b9"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面接触帧/侧面朝右_远腿在前.png",
+      "sha256": "40f38a063a2d389a8f722bebeb1c88b9c76b108144334c3b7e9f80dcde25781b"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面接触帧/背面_并腿过渡.png",
+      "sha256": "b1690f0526957a8c41ca4bea6cf582342f9f2a1de18edd638c602ceb997f0314"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_近腿半步.png",
+      "sha256": "c841064c89e8785e953a75f00be7707443121d4d4f4ccac22818a1efad23370a"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_远腿半步.png",
+      "sha256": "78ca52a4c6736d4a09727b4155de8d63cc5fec5fc9a3e176a33ee63aa76338db"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_近腿抬起.png",
+      "sha256": "70323e9e3a78c3360ef9d8109a7907bcacf9ec7087861c978af42fbfc557b35b"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/行走_侧面过渡帧/侧面朝右_远腿抬起.png",
+      "sha256": "64ce8592143ec41baa888c45a886f6311dddae263948acc7162599c71b27a5f7"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/01_休闲.png",
+      "sha256": "8a0ea424804d28abef36aff7620daa70ae8cec749e8a8e4c7e9bd8ede55a9533"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/02_休闲.png",
+      "sha256": "ab78dc425f5fdba501a073a355660d250218600a8e654bc9d1c26d5e3b37c568"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/03_休闲.png",
+      "sha256": "d2e5ac28aaa229ebf1377c295f1e0c7611795b124bda756e42355213e22efa7f"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/休闲_用钢盆吃大白饭/04_休闲.png",
+      "sha256": "b0b608a5ec14ffe5a353ef07b693e61adbbc60b14f6a1476d1b432feef873bd8"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/01_工作.png",
+      "sha256": "fd20bfe0685ce54c1d7960e74b7385e22080fe522423fed96593d36ce52ad602"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/02_工作.png",
+      "sha256": "78b66a5035d8c6c4323fbda306599266ae03a07b5c010776451b22ad4d5130b5"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/03_工作.png",
+      "sha256": "5e91c2b76fcc4392bfc23b786854e9ce641cb0895ee093d22208252a1a27cb75"
+    },
+    {
+      "path": "03_透明动作_深海工坊/DeepSeek/工作与等待_潮汐推演/04_等待确认.png",
+      "sha256": "84749f383e0ad4c73b63c9278b858ea3da315bf91c23f55f2f05fed21016a771"
+    },
+    {
+      "path": "04_表情_AI娘设定图集/DeepSeek_8种表情板.jpg",
+      "sha256": "9d996800d8b63bc086627e5da131cdc624c202792601e1b267094036ad158a4d"
+    }
+  ],
+  "expression_crop": [
+    16,
+    82,
+    468,
+    552
+  ],
+  "expression_order": [
+    "自然微笑",
+    "平静",
+    "惊讶",
+    "害羞",
+    "鼓腮",
+    "闭眼轻笑",
+    "认真",
+    "委屈"
+  ],
+  "rear_drop_source_px": 20,
+  "motion": {
+    "向下行走": {
+      "config_ms": [
+        180,
+        180,
+        180,
+        180
+      ],
+      "video_ms": [
+        187,
+        175,
+        193,
+        null
+      ],
+      "mirror": false,
+      "video_frames": 103
+    },
+    "向上行走": {
+      "config_ms": [
+        180,
+        180,
+        180,
+        180
+      ],
+      "video_ms": [
+        182,
+        190,
+        165,
+        195
+      ],
+      "mirror": false,
+      "video_frames": 129
+    },
+    "向右行走": {
+      "config_ms": [
+        150,
+        150,
+        150,
+        150,
+        150,
+        150,
+        150,
+        150
+      ],
+      "video_ms": [
+        145,
+        147,
+        155,
+        152,
+        145,
+        150,
+        157,
+        152
+      ],
+      "mirror": false,
+      "video_frames": 144
+    },
+    "向左行走": {
+      "config_ms": [
+        150,
+        150,
+        150,
+        150,
+        150,
+        150,
+        150,
+        150
+      ],
+      "video_ms": [
+        155,
+        155,
+        138,
+        153,
+        157,
+        140,
+        157,
+        158
+      ],
+      "mirror": true,
+      "video_frames": 160
+    },
+    "休闲": {
+      "config_ms": [
+        370,
+        360,
+        360,
+        3420
+      ],
+      "video_ms": [
+        365,
+        365,
+        352,
+        3440
+      ],
+      "mirror": false,
+      "video_frames": 350
+    },
+    "工作": {
+      "config_ms": [
+        360,
+        360,
+        360
+      ],
+      "video_ms": [
+        368,
+        372,
+        353
+      ],
+      "mirror": false,
+      "video_frames": 115
+    },
+    "等待确认": {
+      "config_ms": [
+        0
+      ],
+      "action_timers": 0
+    }
+  },
+  "window_preview": {
+    "sizes_pt": [
+      [
+        186,
+        248
+      ],
+      [
+        372,
+        496
+      ]
+    ],
+    "backgrounds": [
+      "light",
+      "dark"
+    ],
+    "idle_return_rgba_different_pixels": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "cache_limit": {
+      "route_images": 28,
+      "cropped_expressions": 8,
+      "renderer_thumbnails": 3
+    },
+    "panel_cycles": 20
+  },
+  "observed_short_runs": {
+    "visual-185335": {
+      "start": "2026-11-30T18:53:42.277000+08:00",
+      "end": "2026-11-30T18:56:10.050000+08:00",
+      "elapsed_s": 147.773,
+      "exit": 0
+    },
+    "control-185643": {
+      "start": "2026-11-30T18:56:48.282000+08:00",
+      "end": "2026-11-30T18:58:18.912000+08:00",
+      "elapsed_s": 90.63,
+      "exit": 0
+    },
+    "lifetime-185819": {
+      "start": "2026-11-30T18:58:24.045000+08:00",
+      "end": "2026-11-30T19:00:11.783000+08:00",
+      "elapsed_s": 107.738,
+      "exit": 0
+    },
+    "motion-flush": {
+      "start": "2026-11-30T19:00:57.955000+08:00",
+      "end": "2026-11-30T19:01:59.566000+08:00",
+      "elapsed_s": 61.611,
+      "exit": 0
+    }
+  },
+  "new_art": 0,
+  "external_provider_requests": 0,
+  "new_residency_runs": 0,
+  "independent_human_signoff": 0,
+  "evidence": {
+    "sources": "source-inventory.json",
+    "window_and_pixels": "visual-1/source-comparison/static.json",
+    "window_contact": "visual-1/source-comparison/contact.png",
+    "motion": "motion-flush/video-verification.json",
+    "eating_video": "motion-flush/eating.mp4",
+    "controls_and_binding": "control-185643/cases.jsonl",
+    "cleanup": "lifetime-185819/cases.jsonl",
+    "corrupt_or_missing_sources": "faults-190012/cases.json",
+    "ordinary": "ordinary-final/ui.jsonl",
+    "session_follow": "follow-final/ui.jsonl",
+    "gate": "final-gates/",
+    "phase_counts_and_provenance": "delivery.json",
+    "failure_retests": "attempts.json",
+    "merge": "merge-proof.json"
+  }
+}
