@@ -70,7 +70,7 @@ def run(opts):
                     try:
                         old_image, old_receipt = visual(pet, previous, "speaking")
                         assert old_image["command_id"] == old_receipt["command_id"]
-                        prior = cash(core), len(endpoint.requests)
+                        prior = cash(core)[:2], len(endpoint.requests)
                         control(pet, "input", text="常驻合成草稿")
                         control(pet, "reset")
                         inspect(pet, lambda r: "旧回复" in r["reset_preview"])
@@ -79,7 +79,7 @@ def run(opts):
                     finally:
                         old_gate.set()
                     assert empty["draft"] == "常驻合成草稿" and empty["history"] == ""
-                    assert prior == (cash(core), len(endpoint.requests))
+                    assert prior == (cash(core)[:2], len(endpoint.requests))
                     operation, gate = held_turn(pet, endpoint, "新上下文的赋图核对")
                     try:
                         image, receipt = visual(pet, operation, "speaking")

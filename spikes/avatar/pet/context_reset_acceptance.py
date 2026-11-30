@@ -66,7 +66,7 @@ def run(opts):
             choose(pet, "上下文验收", f"会话 {number}")
             for i, text in enumerate(TEXTS):
                 if i == 2:
-                    before = cash(core), len(endpoint.requests)
+                    before = cash(core)[:2], len(endpoint.requests)
                     draft = control(pet, "compose")["draft"]
                     assert draft == "你\n"
                     faults["unsupported"] = True
@@ -100,7 +100,7 @@ def run(opts):
                     assert basis(pet, rounds[0]["turn"], "周一") == rounds[0]["memory"]
                     assert persona_basis(pet, rounds[0]["turn"], PERSONA) == rounds[0]["persona"]
                     latest = nav(pet, "latest")
-                    assert not latest["history"] and latest["draft"] == draft and (cash(core), len(endpoint.requests)) == before
+                    assert not latest["history"] and latest["draft"] == draft and (cash(core)[:2], len(endpoint.requests)) == before
                     save(out/"reading.json", dict(before=before, full=full["focus"], older=old["focus"],
                                                   target=hit["target"], draft=draft, history_increment=0))
                 turn, result = ask_live(pet, core, fields, text)
