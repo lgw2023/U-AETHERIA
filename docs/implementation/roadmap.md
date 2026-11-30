@@ -141,3 +141,7 @@ Mac Core 和 AppKit 按独立 grant 接入已提交的人格字段及所选回�
 ### AVA-A15 原生会话管理
 
 Mac Core 与 AppKit 已接入按页浏览、可靠新建、本机标题、只读历史、归档、恢复及显式绑定。本机原生短测和连续可见常驻已完成。交付证据与最终门禁见 [A15 本机报告](../quality/avatar-a15-conversation-manager-acceptance.md)。
+
+### AVA-A16 本机应用启动与首次使用
+
+当前 Mac 的开发安装支持一次构建、Finder 重开、连接外部 Host、启动自有 live Host 与恢复资料。从启动页进入既有角色、文字服务及会话管理。[运行与准备说明](../operations/macos-installation.md) · [A16 本机验收](../quality/avatar-a16-local-launcher-acceptance.md)

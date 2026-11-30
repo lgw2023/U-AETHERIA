@@ -278,7 +278,14 @@ int main(int argc, char **argv) {
         [app setActivationPolicy:NSApplicationActivationPolicyRegular];
         __attribute__((objc_precise_lifetime)) id<NSApplicationDelegate> delegate = [config[@"pet"] boolValue] ? petDelegate() : [Delegate new];
         app.delegate = delegate;
+        dispatch_source_t parent = nil;
+        if ([NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"]) {
+            parent = dispatch_source_create(DISPATCH_SOURCE_TYPE_READ, STDIN_FILENO, 0, dispatch_get_main_queue());
+            dispatch_source_set_event_handler(parent, ^{ [NSApp terminate:nil]; });
+            dispatch_resume(parent);
+        }
         [app run];
+        if (parent) dispatch_source_cancel(parent);
         (void)delegate;
         return 0;
 #else

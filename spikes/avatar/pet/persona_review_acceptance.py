@@ -57,7 +57,7 @@ def item(pet, title):
     return action(pet, "item", index=index)
 
 
-def chat_turn(pet, endpoint, scope, text, out=None):
+def chat_turn(pet, endpoint, scope, text, out=None, verify_paint=None):
     count = len(endpoint.requests)
     before = pet.window() if out else None
     gate = endpoint.hold(text)
@@ -70,6 +70,8 @@ def chat_turn(pet, endpoint, scope, text, out=None):
             assert visible(before) and visible(window) and window["native_portrait"]
             assert window["image_digest"] == image["digest"] != before["image_digest"]
             assert ack["command_id"] == image["command_id"] and ack["conversation_id"] == scope["conversation_id"]
+            if verify_paint:
+                verify_paint()
             save(out/"preflight.json", dict(before=before, window=window, visual=image, ack=ack))
     finally:
         gate.set()
