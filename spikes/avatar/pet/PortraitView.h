@@ -2,6 +2,7 @@
 
 @interface PortraitView : NSImageView
 @property(copy) void (^didDraw)(void);
+- (void)displayForReceipt;
 #ifdef PET_INSTRUMENTATION
 @property BOOL preventDraw;
 @property BOOL delayNextReceipt;

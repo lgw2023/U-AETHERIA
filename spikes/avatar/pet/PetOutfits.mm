@@ -455,8 +455,7 @@ static NSImage *fullPortrait(NSData *data) {
         _portrait.didDraw = ^{
             [weak drawn:revision image:image digest:digest mode:mode];
         };
-        _portrait.needsDisplay = YES;
-        [_portrait displayIfNeeded];
+        [_portrait displayForReceipt];
         [self armDrawDeadline:revision];
         return;
     }
@@ -475,9 +474,8 @@ static NSImage *fullPortrait(NSData *data) {
                 [weak drawn:revision image:image digest:digest mode:mode];
             };
             [s show:image];
-            s->_view.needsDisplay = YES;
             [s notify];
-            [s->_view displayIfNeeded];
+            [s->_view displayForReceipt];
             [s armDrawDeadline:revision];
         });
     }];
@@ -645,8 +643,7 @@ static NSImage *fullPortrait(NSData *data) {
         if (s && generation == s->_expressionGeneration) [s expressionFailed];
     }];
     [self show:image];
-    _view.needsDisplay = YES;
-    [_view displayIfNeeded];
+    [_view displayForReceipt];
 }
 - (void)loadLatestExpression {
     if (_expressionLoad || !_candidateID || [_candidateID isEqual:@"E02"]) return;

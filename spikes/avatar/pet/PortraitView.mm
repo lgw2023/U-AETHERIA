@@ -1,13 +1,26 @@
 #import "PortraitView.h"
 #include <cstring>
 
-@implementation PortraitView
+@implementation PortraitView {
+    BOOL _presenting;
+}
+// AppKit can refresh a layer while fulfilling cacheDisplayInRect:. Only the
+// explicit display of the mounted presentation may consume its ticket.
+- (void)displayForReceipt {
+    _presenting = YES;
+    @try {
+        self.needsDisplay = YES;
+        [self displayIfNeeded];
+    } @finally {
+        _presenting = NO;
+    }
+}
 - (void)drawRect:(NSRect)dirty {
 #ifdef PET_INSTRUMENTATION
     if (_preventDraw) return;
 #endif
     [super drawRect:dirty];
-    if (!_didDraw || !NSGraphicsContext.currentContext.isDrawingToScreen ||
+    if (!_presenting || !_didDraw || !NSGraphicsContext.currentContext.isDrawingToScreen ||
         !self.window.visible || !(self.window.occlusionState & NSWindowOcclusionStateVisible) ||
         self.isHiddenOrHasHiddenAncestor || self.alphaValue != 1 || NSIsEmptyRect(NSIntersectionRect(dirty,self.visibleRect))) return;
     void (^receipt)(void) = _didDraw;
