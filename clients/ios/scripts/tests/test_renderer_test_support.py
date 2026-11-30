@@ -48,9 +48,11 @@ class TestRunnerFixtureTests(unittest.TestCase):
         payload = json.dumps({"base_url": "http://127.0.0.1:23456", "token": "fixture-" + "x" * 32,
                               "bridge_id": "fixture-" + "y" * 32}, ensure_ascii=True)
         original = {"AetheriaPreviewUITests": {"TestHostPath": "__TESTROOT__/Runner.app"}}
-        result = inject_test_environment(original, {"AETHERIA_CORE_CONFIG": payload})
-        encoded = result["AetheriaPreviewUITests"]["EnvironmentVariables"]["AETHERIA_CORE_CONFIG_BASE64"]
-        self.assertEqual(base64.b64decode(encoded, validate=True).decode("ascii"), payload)
+        names = ("AETHERIA_CORE_CONFIG", "AETHERIA_CORE_DROP_CONFIG", "AETHERIA_CORE_HISTORY_CONFIG")
+        result = inject_test_environment(original, {name: payload for name in names})
+        for name in names:
+            encoded = result["AetheriaPreviewUITests"]["EnvironmentVariables"][name + "_BASE64"]
+            self.assertEqual(base64.b64decode(encoded, validate=True).decode("ascii"), payload)
         self.assertNotIn("EnvironmentVariables", original["AetheriaPreviewUITests"])
 
     def test_missing_or_malformed_target_fails_instead_of_silent_skip(self):

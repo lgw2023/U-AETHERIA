@@ -11,9 +11,14 @@ final class CoreSessionStore: ObservableObject {
     @Published var draft = ""
     @Published private(set) var explicitSendCount = 0
     @Published private(set) var configurationError: String?
+    @Published private(set) var history = CoreHistorySession()
+    @Published private(set) var historyShowsNewest = true
 
     private var client: CorePreviewClient?
+    private var historyClient: CoreHistoryClient?
     private var didStart = false
+    private var didOpenHistory = false
+    private var didRequestInitialHistory = false
 
     init(encodedConfiguration: String? = ProcessInfo.processInfo.environment["AETHERIA_CORE_CONFIG_BASE64"]) {
         do {
@@ -22,6 +27,9 @@ final class CoreSessionStore: ObservableObject {
                 return
             }
             let configuration = try CorePreviewConfiguration(base64Encoded: encodedConfiguration)
+            historyClient = CoreHistoryClient(configuration: configuration) { [weak self] history in
+                self?.history = history
+            }
             client = CorePreviewClient(configuration: configuration) { [weak self] state in
                 self?.receive(state)
             }
@@ -56,10 +64,71 @@ final class CoreSessionStore: ObservableObject {
     func reconnect() { client?.reconnect() }
     func setActive(_ active: Bool) { client?.setActive(active) }
 
+    func openHistory() {
+        didOpenHistory = true
+        if history.page == nil, !history.requiresReload, !didRequestInitialHistory, history.canLoadLatest {
+            if historyClient?.loadLatest() == true {
+                didRequestInitialHistory = true
+                historyShowsNewest = true
+            }
+        } else {
+            historyClient?.checkForUpdates()
+        }
+    }
+
+    func latestHistory() {
+        if historyClient?.loadLatest() == true {
+            didRequestInitialHistory = true
+            historyShowsNewest = true
+        }
+    }
+
+    func olderHistory() {
+        if historyClient?.loadOlder() == true { historyShowsNewest = false }
+    }
+
+    func newerHistory() {
+        if historyClient?.loadNewer() == true { historyShowsNewest = false }
+    }
+
+    func checkHistory() { historyClient?.checkForUpdates() }
+
+    /// Available only in the explicitly requested native evidence view. These
+    /// are the actual page values; tokens and signed cursors are excluded.
+    var historyReceipt: String {
+        guard let page = history.page, let scope = history.scope,
+              let data = try? JSONEncoder().encode(page),
+              var value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return "{}" }
+        value.removeValue(forKey: "older")
+        value.removeValue(forKey: "newer")
+        value["has_older"] = page.older != nil
+        value["has_newer"] = page.newer != nil
+        value["bridge_id"] = scope.bridgeID
+        value["core_generation"] = scope.coreGeneration
+        guard let encoded = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
+              let text = String(data: encoded, encoding: .utf8) else { return "{}" }
+        return text
+    }
+
     private func receive(_ next: CorePreviewSession) {
         let previousPhase = state.phase
         let previousConnection = state.connection
+        let wasActive = state.isActive
         state = next
+        historyClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
+        if didOpenHistory, next.isActive, next.connection == .online {
+            if history.page == nil, !history.requiresReload, !didRequestInitialHistory, history.canLoadLatest {
+                if historyClient?.loadLatest() == true {
+                    didRequestInitialHistory = true
+                    historyShowsNewest = true
+                }
+            } else if previousConnection != .online || !wasActive
+                        || (previousPhase != next.phase && [.completed, .interrupted, .failed].contains(next.phase)) {
+                // A new receipt may update the notice, never the page being read.
+                historyClient?.checkForUpdates()
+            }
+        }
         // Streaming prefixes do not repeatedly interrupt VoiceOver or input.
         if next.isActive, previousPhase != next.phase {
             switch next.phase {

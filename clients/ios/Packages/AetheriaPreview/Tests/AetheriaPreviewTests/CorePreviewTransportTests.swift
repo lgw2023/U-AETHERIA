@@ -8,7 +8,7 @@ import Darwin
 #endif
 
 /// Real TCP HTTP fixture for URLSession, explicitly not a Core or Host substitute.
-private final class HTTPFixture: @unchecked Sendable {
+final class HTTPFixture: @unchecked Sendable {
     struct Request {
         let method: String
         let path: String

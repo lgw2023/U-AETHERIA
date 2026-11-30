@@ -13,6 +13,8 @@ struct CoreSessionRootView: View {
                 .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right") }
             NavigationStack { CoreConnectionView(store: store) }
                 .tabItem { Label("连接", systemImage: "network") }
+            NavigationStack { CoreHistoryView(store: store) }
+                .tabItem { Label("历史", systemImage: "clock.arrow.circlepath") }
         }
         .onAppear {
             store.setActive(scenePhase == .active)
@@ -183,6 +185,184 @@ private struct CoreConversationView: View {
 }
 
 @MainActor
+private struct CoreHistoryView: View {
+    @ObservedObject var store: CoreSessionStore
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                // The header participates in the same scrolling content as
+                // messages, so accessibility text sizes cannot consume the
+                // entire viewport or leave controls outside its reachable area.
+                VStack(alignment: .leading, spacing: 12) {
+                    Color.clear.frame(height: 1).id("history-top")
+                    header
+                    if let page = store.history.page {
+                        Text("本页 \(page.items.count) 条记录")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("core.history.loaded")
+                        if page.items.isEmpty {
+                            Text("当前会话还没有已保存记录。")
+                                .accessibilityIdentifier("core.history.empty")
+                        }
+                        ForEach(page.items) { item in
+                            historyRow(item)
+                        }
+                    } else {
+                        Text("连接后载入最近消息。草稿和当前回合在“对话”页。")
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("core.history.unloaded")
+                    }
+                    Color.clear.frame(height: 1).id("history-bottom")
+                }
+                .padding(.horizontal)
+                .padding(.vertical, 12)
+            }
+            .onChange(of: store.history.lastAppliedPageLease) { previous, current in
+                guard current > previous, store.history.page != nil else { return }
+                // A successful explicit load can return an identical page.
+                // It still fulfills "back to latest"; status-only reads never
+                // change this lease and cannot move the reader.
+                proxy.scrollTo(store.historyShowsNewest ? "history-bottom" : "history-top",
+                               anchor: store.historyShowsNewest ? .bottom : .top)
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("Core 历史")
+        .onAppear { store.openHistory() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("当前会话的已保存记录")
+                .font(.headline)
+                .fixedSize(horizontal: false, vertical: true)
+            ZStack(alignment: .topLeading) {
+                // Reserve both notices' full wrapped height. A status update
+                // changes their text without shifting the message rows below.
+                Text("有新消息，点“回到最新”后查看。")
+                    .hidden().accessibilityHidden(true)
+                Text("翻页保留当前阅读快照，当前回合继续运行。")
+                    .hidden().accessibilityHidden(true)
+                Text(store.history.hasNewMessages
+                     ? "有新消息，点“回到最新”后查看。"
+                     : "翻页保留当前阅读快照，当前回合继续运行。")
+                    .accessibilityIdentifier("core.history.notice")
+            }
+            .font(.caption)
+            .fixedSize(horizontal: false, vertical: true)
+            controls
+            actionsLayout {
+                Text(store.history.isOnline ? "Mac Core 已连接" : "已断开，仅显示已读取的这一页")
+                    .font(.caption2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text(store.history.isLoading || store.history.isCheckingForUpdates ? "正在读取…" : "读取就绪")
+                    .font(.caption2)
+                    .fixedSize(horizontal: true, vertical: true)
+                    .accessibilityIdentifier("core.history.loading")
+            }
+            .foregroundStyle(.secondary)
+            if store.history.requiresReload {
+                Text("历史阅读快照已失效，请重新载入最近消息。")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("core.history.reload")
+            } else if let error = store.history.error {
+                Text("历史读取未完成（\(error)）。已读取的页面保留，可重试或回到最新。")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("core.history.error")
+            }
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 8) {
+            actionsLayout {
+                historyButton("更早消息", "core.history.older", enabled: store.history.canLoadOlder,
+                              action: store.olderHistory)
+                historyButton("较新消息", "core.history.newer", enabled: store.history.canLoadNewer,
+                              action: store.newerHistory)
+            }
+            actionsLayout {
+                historyButton(store.history.page == nil ? "载入最近消息" : "回到最新",
+                              "core.history.latest", enabled: store.history.canLoadLatest,
+                              action: store.latestHistory)
+                historyButton("核对新消息", "core.history.check", enabled: store.history.canCheckForUpdates,
+                              action: store.checkHistory)
+            }
+        }
+    }
+
+    private func historyButton(_ title: String, _ identifier: String, enabled: Bool,
+                               action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .tint(.primary)
+        .disabled(!enabled)
+        .accessibilityIdentifier(identifier)
+    }
+
+    private func historyRow(_ item: CoreHistoryItem) -> some View {
+        PreviewPanel {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(roleTitle(item.kind))
+                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if item.contentOmitted {
+                    Text("此条正文超过本页大小限制，当前页未载入正文。")
+                        .accessibilityIdentifier("core.history.omitted.\(item.seq)")
+                } else if let content = item.content {
+                    Text(content).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("core.history.body.\(item.seq)")
+                } else {
+                    Text(item.kind == "terminal" ? "回合已结束。" : "此条记录没有正文。")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("core.history.noContent.\(item.seq)")
+                }
+                if let state = item.state {
+                    Text(stateTitle(state)).font(.caption)
+                        .accessibilityIdentifier("core.history.state.\(item.seq)")
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .id(item.seq)
+    }
+
+    private var actionsLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
+    }
+
+    private func roleTitle(_ kind: String) -> String {
+        switch kind {
+        case "user": return "我"
+        case "assistant": return "角色"
+        case "tool_call": return "工具调用记录"
+        case "tool_result": return "工具结果记录"
+        default: return "回合状态记录"
+        }
+    }
+
+    private func stateTitle(_ state: String) -> String {
+        switch state {
+        case "completed": return "已完成"
+        case "cancelled": return "已停止"
+        case "failed": return "失败"
+        case "unknown": return "结果待核对"
+        default: return state
+        }
+    }
+}
+
+@MainActor
 private struct CoreConnectionView: View {
     @ObservedObject var store: CoreSessionStore
 
@@ -230,6 +410,10 @@ private struct CoreConnectionView: View {
                         diagnostic("会话", store.state.scope?.conversationID ?? "none", "core.conversationID")
                         diagnostic("效果状态", store.state.effectState ?? "none", "core.effectState")
                         diagnostic("停止受理", store.state.cancellationAccepted.map { $0 ? "true" : "false" } ?? "none", "core.cancelAccepted")
+                        if ProcessInfo.processInfo.arguments.contains("--preview-history-evidence") {
+                            diagnostic("当前历史页回执", store.historyReceipt, "core.history.receipt")
+                            diagnostic("历史响应代次", String(store.history.lastAppliedLease), "core.history.appliedLease")
+                        }
                     }
                 }
             }
