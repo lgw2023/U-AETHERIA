@@ -8,7 +8,7 @@
 
 从「快捷聊天…」选角色，打开「管理会话…」→「搜索历史…」。输入关键词后显式搜索。选结果，点「查看原文」，在只读窗口翻前后文；「返回结果」回到原列表位置。需要继续聊天时点「在快捷聊天中定位」或带切换说明的按钮。归档目标在管理窗恢复后重新搜索。[完整操作](../ui-ux/screens/macos-chat.md#ava-a19-搜索历史)
 
-本机 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13。实现起点为 `2925a5d6426c0ac3d9253fa4903ad87cd5ee29e5`，交付的正常包与常驻验收包均由含外观 #182 的干净提交 `18ba9486328c006f23069ce895a4108cd8bd3858` 构建。原始轨迹、夹具库和签名清单在仓库外的 `/Volumes/SSD1/.aetheria-a19`。下述相对证据路径以该目录为根。
+本机 macOS 26.5.1 arm64、Xcode 26.6、Python 3.12.13。实现起点为 `2925a5d6426c0ac3d9253fa4903ad87cd5ee29e5`，交付的正常包与常驻验收包均由含 iOS #183 与外观 #182、#187 的干净提交 `e61c22eb8c9d64e239914162b1996b1d1a7f4122` 构建。原始轨迹、夹具库和签名清单在仓库外的 `/Volumes/SSD1/.aetheria-a19`。下述相对证据路径以该目录为根。
 
 ## 查询成本与字节边界
 
@@ -41,9 +41,9 @@ SQLite 通过 `history_search_role` 或 `history_search_chat` 按作用域和序
 
 ## 包与升级证据
 
-正常包 CDHash 为 `9b71a96a35bee0e853cd33a258f24e3e33424663`，验收包为 `90f62262264c5ebef9e480b9b2a43fe3b2bc0652`。正常包的 103 个 Git 运行时文件与包内全部 110 个文件逐项核对，严格验签通过。基础装 43 项、工作装 14 项合成素材清单通过，包内工作装索引含 work/W01、work/E01、work/E07 三条路由。A18 可恢复包保存在 `~/.aetheria-a19/restore-a18/U-AETHERIA.app`，完整清单与更新前相同，CDHash 为 `de25a4417d5e6ec48669acc9db809d25fa4629a6`。
+正常包 CDHash 为 `0dbdbbf90dfd767d894dd5a0822e32cc24847adc`，验收包为 `391863e1ca06bfdf434337a8000cdd920ca9f071`。正常包的 103 个 Git 运行时文件与包内全部 110 个文件逐项核对，严格验签通过。基础装 43 项、工作装 14 项合成素材清单通过，包内工作装索引含 work/W01、work/E01、work/E07 三条路由。A18 可恢复包保存在 `~/.aetheria-a19/restore-a18/U-AETHERIA.app`，完整清单与更新前相同，CDHash 为 `de25a4417d5e6ec48669acc9db809d25fa4629a6`。
 
-在隔离资料中由原签名包创建合成凭据，搬移原包后仍能读取。新正常包显示「钥匙串未授权」，从用户界面可见系统授权重读及使用原签名包恢复的路径。原签名包移除了合成项，管理期间准入与 Provider 请求均为 0。证据见 `release-final.json`、`probe-final.json`、`backup.json`、`packaged-work-expressions.json` 及 `~/.aetheria-a19/upgrade-release/summary.json`。
+在隔离资料中由原签名包创建合成凭据，搬移原包后仍能读取。新正常包显示「钥匙串未授权」，从用户界面可见系统授权重读及使用原签名包恢复的路径。原签名包移除了合成项，管理期间准入与 Provider 请求均为 0。证据见 `integrated-normal.json`、`integrated-probe.json`、`backup.json`、`packaged-work-expressions.json` 及 `~/.aetheria-a19/upgrade-integrated/summary.json`。
 
 ## 原生分页、失效与回归
 
@@ -57,8 +57,40 @@ SQLite 通过 `history_search_role` 或 `history_search_chat` 按作用域和序
 | A15 会话管理、A18 翻页与阅读锚点、丢发送回执 | 0、0、0 | `a15-integrated/`、`a18-integrated/`、`receipts-integrated/` |
 | A9 来源和准入，A12 在途纠正、停止使用 | 0、0、0 | `a9/`、`a12-prefix-correct/`、`a12-prefix-forget/` |
 | A16 启动与待确认操作恢复，A17 合成凭据读写、故障与重启 | 0、0 | `a16-integrated/`、`~/.aetheria-a19/a17/` |
-| 正常签名包跨签名恢复 | 0 | `~/.aetheria-a19/upgrade-release/` |
+| 正常签名包跨签名恢复 | 0 | `~/.aetheria-a19/upgrade-integrated/` |
 
 上述专项均在本次交付期间重跑。A9 的运行记录为干净的 `abf675ac8426c296bfdda2a6130c33dc6c87ee10`；A3、A5、A12、A15、A18 专项结束时记录为干净的 `41be20224c8361b0f9de0045ea7ca7cede156fb1`。这些短测与首轮正常包构建 `c0c8bce8262d5937c2f543084a3f5d99df2bfcc2` 的差异限于 A19 验收脚本、Core 测试及报告。最终构建另调整了 A19 的实际正文选区和验收窗摆放，两版的 Core、启动器、凭据、认知路径及构建脚本相同。A12 两个故障场景使用已关闭的 A18 合成 seed 的独立副本。A17 在外置盘的一次启动未创建控制管道，采样显示测试 Bootstrap 在打开夹具目录的锁时等待；终止该专属测试进程后，在用户目录用同签名包和全新隔离资料重跑通过。A17 两个 loopback 服务分别收到 5 和 1 次合成短测请求，外部请求 0。日常 A7/A9/A12 仍禁用，原 grant 的准入数为 2/2、3/3、3/3。
 
 自审另发现超长正文被省略时，查询「省略」可能选中界面提示。最终构建在两个窗口都从实际消息正文计算 UTF-16 选区。AppKit 复测将「省略」写入超过 140 KiB 的消息，读回两处可见省略提示和空选区，同时复核普通消息、来源操作及绑定代次，见 `native-omission/summary.json`。
+
+整合平行变更前，`43d7ab76c447899fe4cc01dea7eed0bd75a74d8d` 验收包已在同一组窗口连续 1802.918 秒并完成退出清理，见 `~/.aetheria-a19/residency-stationary/`。随后 main 合入 iOS #183 和外观 #187。本 PR 原样保留了 iOS 客户端、外观与播放实现；Core、快捷聊天和搜索源码与该次常驻相同。外观更新涉及 PetWindow、WorkshopPlayer 和运行时入口，因此以下正式常驻和正常包跨签名升级均使用整合两项变更后重建的包。另用整合版本重跑 A19 管理侧原生闭环及千条、万条六次完整分页，见 `native-union/summary.json` 和 `pages-union/summary.json`。
+
+整合提交上的 A3、A5、A15、A18 翻页和丢回执、A9 来源回合演练、A12 纠正与停用、A16 启动和 A17 凭据恢复均重新实测，十个专项退出码均为 0。见 `union-regressions`、`union-cognitive`、`union-exits`、`a*-union/`、`receipts-union/`、`a12-union-prefix-*/` 及用户目录下 `~/.aetheria-a19/{a9-union-retry,a16-union,a17-union}/`。A9 外置盘首轮已显示合成服务回复，但原生依据弹窗在 12 秒内未返回预期文本；保留 `a9-union.log`，使用新隔离资料完整重跑通过。
+
+在选区修正后的 `18ba9486328c006f23069ce895a4108cd8bd3858` 编译原生 Renderer，重跑两种规模的六轮逐项分页、A18 历史与丢回执、A5、A3 及 A15。六项运行均退出 0。对应仓库外目录为 `pages-release/`、`a18-release/`、`receipts-release/`、`a5-release/`、`a3-release/` 和 `a15-release/`。
+
+## 连续可见常驻
+
+北京时间 2026-11-30 19:57:41.080 至 2026-11-30 20:27:45.109，实际连续 **1804.032 秒**，共 55 个合格样本。预检查到原生实际赋图摘要、operation 和同一 command_id 的 Core 完成回执，见 `~/.aetheria-a19/residency-merged/preflight.json`。
+
+全段为同一 Renderer（PID 63112）。桌宠、快捷聊天、搜索结果和原文窗口号分别为 63791、63802、63840、63841。逐样本使用测试窗口的几何、可见性与遮挡检查，原文保持「我的工作日」的命中选区。跟随读取 194 → 7405，最大在途数 1。搜索次数 2 → 2，管理侧定位次数 4 → 4，快捷聊天页读取 6 → 6。空闲增量均为 0。结果数组 766 字节，原文页 6,051 字节，主聊天最多 2 页、已提交正文峰值 1,622 字节。常驻期间 operation、历史行、准入与 loopback HTTP 增量均为 0。
+
+| 所属进程 | PID | CPU 中位 / 峰值 % | RSS 中位 / 峰值 MiB |
+| --- | ---: | ---: | ---: |
+| 启动器 | 63106 | 0.2 / 0.4 | 22.1 / 24.8 |
+| Renderer | 63112 | 3.7 / 6.0 | 64.2 / 107.7 |
+| WebKit WebContent | 63116 | 0.0 / 0.3 | 8.4 / 22.7 |
+| WebKit GPU | 63114 | 0.0 / 0.0 | 9.6 / 16.5 |
+| WebKit Networking | 63115 | 0.0 / 0.0 | 9.6 / 12.1 |
+| Host | 63092 | 0.5 / 1.0 | 15.1 / 18.1 |
+| Core | 63093 | 6.4 / 14.4 | 18.6 / 22.1 |
+| DSH | 63456 | 0.0 / 0.0 | 6.0 / 50.8 |
+| Bootstrap | 63105 | 0.4 / 1.0 | 49.6 / 79.4 |
+
+同一时点各进程 RSS 之和中位 205.9 MiB、峰值 348.7 MiB，含共享页。末次合格样本先写入 `measurement-sealed.json`，再退出。所属 9 个 PID 全部消失，原生定时器为 0。采样文件 SHA-256 为 `e15dc8d3ed08f5420c8d66dd89f1e2e26448affc1e0aa17837f9ea5e586bfc4a`，原始证据在 `~/.aetheria-a19/residency-merged/`。
+
+早期段在快捷聊天窗口关闭后中断。最后一个合格样本为 101.055 秒，共四个样本，已核对该段所属进程退出及定时器归零。见 `formal1/interruption.json`，该段单独计时。第二段有 28 个合格样本，末次为 911.078 秒，随后快捷聊天被另一浮窗遮挡 33%。该段定时器归零，九个所属进程均已退出，详见 `~/.aetheria-a19/formal-accepted/interruption.json`。随后为了修正超长正文省略提示的高亮，主动停止旧版本的第三段（102.026 秒、4 个样本，定时器清零、九个所属 PID 全部退出），见 `~/.aetheria-a19/formal-final/interruption.json`。第四段的末次合格样本为 338.987 秒，随后系统顶层窗口遮挡快捷聊天底部 32 点（3.6%），详见 `~/.aetheria-a19/residency-release/interruption.json`。第五段在 809.084 秒后检测到同一 Renderer 的浮窗覆盖结果窗 6.2%，见 `~/.aetheria-a19/residency-center/interruption.json`。主线整合后的首次常驻持续 1083.968 秒，随后外部窗口覆盖了回落到原锚点的桌宠，见 `~/.aetheria-a19/residency-integrated/interruption.json`。上述中断段均独立计时。最后一次采样沿用原签名包，验收脚本把合成资料的保存锚点也设在副屏内部。最终常驻使用 `integrated-probe.json` 记录的签名验收包，四窗集中于副屏中央；完成所有控件操作后，验收窗口固定并透传鼠标。逐样本核对实际窗口几何和完整可见性。验收包和正常包均由同一整合提交构建。最终受验 head 的正常构建预处理文本、103 个运行时文件与包逐项一致，见 `source-match.json`。
+
+## 最终门禁与安装记录
+
+最终干净 PR head、四组本机门禁退出码、实际 merge/main、日常包 Finder 启动及退出记录见 [PR #185](https://github.com/lgw2023/U-AETHERIA/pull/185) 与 [Issue #184](https://github.com/lgw2023/U-AETHERIA/issues/184)。日常路径为 `~/Applications/U-AETHERIA.app`。本包的公共跨平台历史契约继续保持 Proposed。
