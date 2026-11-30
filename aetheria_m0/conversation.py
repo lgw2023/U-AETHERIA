@@ -1,10 +1,13 @@
 """Scoped conversation lifecycle, committed history and provenance reads."""
 from hashlib import sha256
+import hmac
+import secrets
 import json
 
 from .identity import LEGACY, Rejected, Scope, new_id, now_ms, version_check
 
 PAGE_BYTES = 120 * 1024
+HISTORY_ROWS = 20
 PROJECTION_VERSION = 1
 
 
@@ -45,6 +48,7 @@ class Conversations:
     def __init__(self, db, identity):
         self.db = db
         self.identity = identity
+        self.cursor_secret = secrets.token_bytes(32)
 
     def create(self, character):
         with self.db:
@@ -142,13 +146,16 @@ class Conversations:
         return {"items": [dict(r) for r in rows[:16]],
                 "next_cursor": rows[15]["conversation_id"] if len(rows) > 16 else None}
 
-    def status(self, scope):
-        result = self.get(scope)
-        result["history_seq"] = self.db.execute("""
+    def high_water(self, scope):
+        return self.db.execute("""
             SELECT coalesce(max(h.seq),0) FROM conversation_turns q
             JOIN conversation_history h ON h.operation=q.operation
             WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
         """, scope).fetchone()[0]
+
+    def status(self, scope):
+        result = self.get(scope)
+        result["history_seq"] = self.high_water(scope)
         # Report the executing turn first, then the oldest pending submission.
         row = self.db.execute("""
             SELECT q.operation, q.id AS turn_id, coalesce(t.state,'queued') AS state FROM conversation_turns q
@@ -253,6 +260,79 @@ class Conversations:
                        if len(rows) > len(items) else None)
         return {"owner_id": scope.owner_id, "character_id": scope.character_id,
                 "conversation_id": scope.conversation_id, "items": items, "as_of": high, "next_cursor": next_cursor}
+
+    def history_window(self, scope, cursor):
+        conversation = self.get(scope)
+        binding = dict(scope._asdict(), version=1, lifecycle=conversation["version"],
+                       permission=self.identity.get(scope.character_id)["permission_version"])
+
+        def signature(fields):
+            data = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
+            return hmac.digest(self.cursor_secret, data, "sha256").hex()
+
+        def continuation(direction, anchor):
+            fields = dict(binding, direction=direction, anchor=anchor, as_of=high)
+            return {**fields, "signature": signature(fields)}
+
+        high = self.high_water(scope)
+        direction, anchor = "older", None
+        if cursor is not None:
+            if (not isinstance(cursor, dict) or cursor.keys() != binding.keys() | {"direction", "anchor", "as_of", "signature"}
+                    or any(type(cursor[k]) is not type(v) or cursor[k] != v for k, v in binding.items())
+                    or cursor["direction"] not in ("older", "newer")
+                    or type(cursor["anchor"]) is not int or type(cursor["as_of"]) is not int
+                    or not 0 < cursor["anchor"] <= cursor["as_of"] <= high
+                    or not isinstance(cursor["signature"], str) or not cursor["signature"].isascii()
+                    or not hmac.compare_digest(cursor["signature"], signature({k: v for k, v in cursor.items() if k != "signature"}))):
+                raise Rejected("invalid_cursor")
+            high, direction, anchor = cursor["as_of"], cursor["direction"], cursor["anchor"]
+
+        older = direction == "older"
+        order = "DESC" if older else "ASC"
+        lower, upper = 1, high
+        if anchor is not None:
+            if older:
+                upper = anchor - 1
+            else:
+                # An issued newer cursor always has a successor at or below high.
+                lower = anchor + 1
+        # Select only scoped keys before fetching payloads. The covering operation/seq
+        # index also serves migrated databases without changing their schema version.
+        keys = self.db.execute(f"""
+            SELECT h.seq FROM conversation_turns q
+            JOIN conversation_history h INDEXED BY conversation_history_operation_seq ON h.operation=q.operation
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.seq BETWEEN ? AND ?
+            ORDER BY h.seq {order} LIMIT ?
+        """, (*scope, lower, upper, HISTORY_ROWS + 1)).fetchall()
+        items, used = [], 2
+        # Reserve the enclosing object and two fully scoped cursors within PAGE_BYTES.
+        budget = PAGE_BYTES - 2048
+        page_keys = [row[0] for row in keys[:HISTORY_ROWS]]
+        placeholders = ",".join("?" for _ in page_keys)
+        rows = self.db.execute(f"""
+            SELECT h.seq,h.operation,q.id AS turn_id,h.kind,h.state,e.source_event_id,e.message_id,
+                   CASE WHEN length(CAST(h.content AS BLOB))<=? THEN h.content END AS content,
+                   coalesce(length(CAST(h.content AS BLOB))>?,0) AS content_omitted
+            FROM conversation_history h JOIN conversation_turns q ON q.operation=h.operation
+            LEFT JOIN experience_sources e ON e.history_seq=h.seq
+            WHERE h.seq IN ({placeholders}) ORDER BY h.seq {order}
+        """, (budget, budget, *page_keys))
+        for row in rows:
+            item = dict(row)
+            size = len(json.dumps(item, ensure_ascii=True)) + 2
+            if size > budget - 2:
+                item.update(content=None, content_omitted=1)
+                size = len(json.dumps(item, ensure_ascii=True)) + 2
+            if used + size > budget:
+                break
+            items.append(item)
+            used += size
+        more = len(items) < len(keys)
+        if older:
+            items.reverse()
+        return dict(binding, as_of=high, items=items,
+                    older=continuation("older", items[0]["seq"]) if items and (more if older else cursor) else None,
+                    newer=continuation("newer", items[-1]["seq"]) if items and (cursor if older else more) else None)
 
     def record_experience(self, operation, history_seq, kind, occurred_at):
         received_at = now_ms()

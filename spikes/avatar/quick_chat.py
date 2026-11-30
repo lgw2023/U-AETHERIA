@@ -239,28 +239,46 @@ class QuickChat:
             return await request(self.state, "cancel", **scope, operation=item["operation"])
         if key != "chat_snapshot":
             raise ValueError("unknown chat request")
-        after = item.get("seq", 0)
         high = status["history_seq"]
-        reset = high < after
-        if reset:
-            after = 0
-        rows = []
-        if high > after:
-            page = await request(self.state, "conversation_history", **scope,
-                                 cursor=dict(conversation_id=scope["conversation_id"], after=after, as_of=high))
-            fields = ("kind", "content", "state", "seq", "source_event_id", "operation", "turn_id")
-            rows = [{k: r[k] for k in fields} for r in page["items"]]
-            after = rows[-1]["seq"] if rows else high
+        page = None
+        page_error = None
+        mode = item.get("read", "latest")
+        epoch = status.get("basis_revision")
+        scope_version = [status.get("owner_id"), status.get("version"), epoch[0] if epoch else None,
+                         epoch[2] if epoch else None]
+        rotated = item.get("scope_version") != scope_version
+        if status.get("history_window") != 1:
+            page_error = "history_unavailable"
+        elif mode in ("older", "newer", "latest") or (mode == "follow" and item.get("seq") != high) or rotated:
+            cursor = item.get("cursor") if mode in ("older", "newer") and not rotated else None
+            try:
+                page = await request(self.state, "conversation_history_window", **scope,
+                                     owner_id=status["owner_id"], cursor=cursor)
+                if page["lifecycle"] != scope_version[1] or page["permission"] != scope_version[3]:
+                    return {"error": "stale_binding"}
+            except (ProtocolError, EOFError, OSError, TimeoutError) as exc:
+                page_error = str(exc) if isinstance(exc, RequestRejected) else "unavailable"
+        receipt = None
+        operation = item.get("pending_operation")
+        if operation and not archived and status.get("history_window") == 1 and item.get("pending_owner") == status.get("owner_id"):
+            try:
+                result = await request(self.state, "get", **scope, operation=operation, owner_id=status["owner_id"],
+                                       projection="send_receipt")
+                receipt = {"operation": operation, "state": result["turn_state"]}
+            except RequestRejected as exc:
+                receipt = {"operation": operation, "state": "not_found" if str(exc) == "not_found" else "pending"}
+            except (ProtocolError, EOFError, OSError, TimeoutError):
+                receipt = {"operation": operation, "state": "pending"}
         current = None if archived else status["current"]
         stream = {}
-        if current and current.get("turn_id") and current["state"] == "running":
+        if (page is None or page["as_of"] == high) and current and current.get("turn_id") and current["state"] == "running":
             stream = await request(self.state, "stream_prefix", **scope, operation=current["operation"],
                                    turn_id=current["turn_id"])
         revision = status.get("basis_revision")
         return {"archived": archived, "character_state": status["character_state"], "owner_id": status.get("owner_id"),
                 "permission_version": revision[2] if revision else None,
-                "binding_generation": self.generation, "rows": rows, "seq": after,
-                "more": after < high, "reset": reset, "current": current,
+                "binding_generation": self.generation, "page": page, "page_error": page_error, "high": high,
+                "scope_version": scope_version, "receipt": receipt, "current": current,
                 "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "conversation_version": status.get("version"), "title": status.get("title"), "context_mode": status.get("context_mode"), "route": status.get("route")}
 
     async def service(self, method, item):

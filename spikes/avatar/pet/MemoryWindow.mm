@@ -28,6 +28,7 @@ static id cursor(NSDictionary *page) {
 }
 
 @implementation MemoryWindow {
+    NSDictionary *_selectedSource;
     NSWindow *_window;
     NSPopUpButton *_source, *_items;
     NSSegmentedControl *_section;
@@ -221,21 +222,35 @@ static id cursor(NSDictionary *page) {
 
 - (void)fillSources {
     [_source removeAllItems];
-    [_source addItemWithTitle:@"选择本会话已提交的一条用户消息"];
+    [_source addItemWithTitle:@"选择阅读窗口内的用户消息"];
     if (_online) for (NSDictionary *item in _sources) [self appendSource:item];
-    [_source selectItemAtIndex:0];
+    if (_online && _selectedSource && ![_sources containsObject:_selectedSource]) [self appendSource:_selectedSource];
+    NSInteger index = [_source indexOfItemWithRepresentedObject:_selectedSource];
+    [_source selectItemAtIndex:index >= 0 ? index : 0];
 }
 
-- (void)clearSources { [_sources removeAllObjects]; [self fillSources]; }
+- (BOOL)hasSelectedSource { return _selectedSource != nil; }
+- (NSUInteger)sourceCount { return _sources.count; }
+
+- (void)clearSources { _selectedSource = nil; [_sources removeAllObjects]; [self fillSources]; }
+
+- (void)replaceSources:(NSArray *)rows {
+    [_sources removeAllObjects];
+    for (NSDictionary *row in rows) {
+        if ([row[@"kind"] isEqual:@"user"] && [row[@"source_event_id"] isKindOfClass:NSString.class])
+            [self addSource:row];
+    }
+    [self fillSources];
+}
 
 - (void)addSource:(NSDictionary *)row {
     NSString *content = stringValue(row[@"content"]);
     NSString *preview = [content componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject;
-    if (preview.length > 52) preview = [preview substringWithRange:[preview rangeOfComposedCharacterSequencesForRange:NSMakeRange(0,52)]];
+    if (preview.length > 52) preview = [preview substringToIndex:[preview rangeOfComposedCharacterSequenceAtIndex:52].location];
     NSDictionary *item = @{@"source_event_id":row[@"source_event_id"], @"seq":row[@"seq"],
         @"title":[NSString stringWithFormat:@"#%@　%@", row[@"seq"], preview]};
     [_sources addObject:item];
-    if (_window.visible && _online) [self appendSource:item];
+
 }
 
 - (void)open {
@@ -285,7 +300,7 @@ static id cursor(NSDictionary *page) {
     });
 }
 
-- (void)sourceChanged:(id)sender { [self controls]; }
+- (void)sourceChanged:(id)sender { _selectedSource = _source.selectedItem.representedObject; [self controls]; }
 - (void)extract:(id)sender {
     NSDictionary *source = _source.selectedItem.representedObject;
     if (!source) return;

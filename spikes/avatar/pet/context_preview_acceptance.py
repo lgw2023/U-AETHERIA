@@ -48,10 +48,25 @@ def user_turn(core, scope, text):
 
 def select_turn(pet, turn):
     prefix = f"#{turn['seq']}　"
-    choices = inspect(pet, lambda r: any(t.startswith(prefix) for t in r["turns"]))["turns"]
+    page = control(pet, "inspect")
+    moved = False
+    while not any(t.startswith(prefix) for t in page["turns"]):
+        if not page["focus"]:
+            page = inspect(pet, lambda r: bool(r["focus"]))
+        direction = "older" if turn["seq"] < page["focus"][0] else "newer"
+        if not page[direction]:
+            page = inspect(pet, lambda r: any(t.startswith(prefix) for t in r["turns"]))
+            break
+        control(pet, direction)
+        page = inspect(pet, lambda r: r["page_reads"] > page["page_reads"])
+        moved = True
+    choices = page["turns"]
     (index,) = [i for i, title in enumerate(choices) if title.startswith(prefix)]
     row = control(pet, "turn", index=index)
     assert row["selected_turn"] == {k: turn[k] for k in ("operation", "turn_id")}
+    if moved:
+        control(pet, "latest")
+        inspect(pet, lambda r: r["page_reads"] > row["page_reads"] and r["selected_turn"] == row["selected_turn"])
 
 
 def basis(pet, turn, expected):
