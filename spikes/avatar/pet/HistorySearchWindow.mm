@@ -226,7 +226,12 @@ static void layout(NSWindow *window, NSArray *views) {
 
 - (void)search:(id)sender {
     if (_busy || [(NSTextView *)_query.currentEditor hasMarkedText]) return;
-    NSString *query = [_query.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
+    NSMutableCharacterSet *spaces = [NSMutableCharacterSet new];
+    [spaces addCharactersInRange:NSMakeRange(9,5)];
+    [spaces addCharactersInRange:NSMakeRange(28,5)];
+    [spaces addCharactersInRange:NSMakeRange(0x2000,11)];
+    [spaces addCharactersInString:@"\u0085\u00A0\u1680\u2028\u2029\u202F\u205F\u3000"];
+    NSString *query = [_query.stringValue stringByTrimmingCharactersInSet:spaces];
     NSUInteger count = [query lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
     if (!count || count > 128) {
         _status.stringValue = count ? @"关键词最多 128 个字符" : @"请输入关键词";
@@ -247,6 +252,7 @@ static void layout(NSWindow *window, NSArray *views) {
     if (_preview.visible) [_preview close];
     _status.stringValue = @"正在查找…";
     [self read:@"conversation_search" body:body done:^(NSDictionary *r) {
+        if (![self validPage:r]) { self->_status.stringValue = @"搜索结果超出上限，请重试"; return; }
         self->_criteria = criteria;
         self->_expired = NO;
         self->_items = r[@"items"];
@@ -258,6 +264,12 @@ static void layout(NSWindow *window, NSArray *views) {
         }
         self->_status.stringValue = [self resultStatus];
     }];
+}
+
+- (BOOL)validPage:(NSDictionary *)page {
+    return [page isKindOfClass:NSDictionary.class] && [page[@"items"] isKindOfClass:NSArray.class] &&
+        [page[@"items"] count] <= 20 && [NSJSONSerialization dataWithJSONObject:page
+            options:NSJSONWritingWithoutEscapingSlashes error:nil].length <= 120 * 1024;
 }
 
 - (NSString *)resultStatus {
@@ -275,6 +287,7 @@ static void layout(NSWindow *window, NSArray *views) {
     if (paging) body[@"cursor"] = _page[sender == _older ? @"older" : @"newer"];
     _status.stringValue = @"正在读取原文…";
     [self read:@"conversation_locate" body:body done:^(NSDictionary *r) {
+        if (![self validPage:r[@"page"]]) { self->_status.stringValue = @"原文页超出上限，请重试"; return; }
         self->_target = target;
         self->_page = r[@"page"];
         self->_active = [r[@"state"] isEqual:@"active"] && [r[@"character_state"] isEqual:@"active"];

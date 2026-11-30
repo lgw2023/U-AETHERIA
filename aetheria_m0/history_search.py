@@ -48,6 +48,8 @@ def search(conversations, request, valid_id):
         needle = query.strip().encode()
     except UnicodeEncodeError:
         raise Rejected("invalid_request") from None
+    if owner != conversations.identity.owner_id:
+        raise Rejected("stale_owner")
     parent = conversations.identity.get(character)
     card = conversations.get(Scope(owner, character, chat)) if chat else None
     binding = dict(protocol="literal-v1", owner_id=owner, character_id=character, permission=parent["permission_version"],
