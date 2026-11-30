@@ -44,3 +44,19 @@ SQLite 通过 `history_search_role` 或 `history_search_chat` 按作用域和序
 正常包 CDHash 为 `1ecea04964d548f033389e31ede757ee67035421`，验收包为 `307972c5c7342e2da23c49addab9e66d9060d451`。正常包的 103 个 Git 运行时文件与包内全部 110 个文件逐项核对，严格验签通过。基础装 43 项、工作装 14 项合成素材清单通过，包内工作装索引含 work/W01、work/E01、work/E07 三条路由。A18 可恢复包保存在 `~/.aetheria-a19/restore-a18/U-AETHERIA.app`，完整清单与更新前相同，CDHash 为 `de25a4417d5e6ec48669acc9db809d25fa4629a6`。
 
 在隔离资料中由原签名包创建合成凭据，搬移原包后仍能读取。新正常包显示「钥匙串未授权」，从用户界面可见系统授权重读及使用原签名包恢复的路径。原签名包移除了合成项，管理期间准入与 Provider 请求均为 0。证据见 `accepted.json`、`qa-candidate.json`、`backup.json`、`packaged-work-expressions.json` 及 `~/.aetheria-a19/upgrade-accepted/summary.json`。
+
+## 原生分页、失效与回归
+
+原生表格在 1,000 条夹具上分别走完 31、5、5 页，在 10,000 条夹具上走完 303、48、48 页。验收端独立生成预期 message_id 序列，六次遍历逐项相等。密集查询结果数组的最大原生序列化字节分别为 15,578 和 15,718。六次完整遍历前后 operation 数和历史行数均为 11,000，准入与 loopback HTTP 为 0。原始逐页 ID 和字节见 `native-pages/pages.json`。回到第 19 个结果后实读滚动位置为 708 pt，与打开前相同。
+
+在工具载荷、A 的输入草稿和已显示的流式前缀中放入同一标记，持有生成中的回合，AppKit 扫完整个角色仍为零命中。归档目标快速恢复再归档后，原定位凭证失效，界面保留输入与结果并提示刷新。断开前、重启后的两个实际 Core PID 分别为 21857 与 21859；旧搜索继续游标和定位凭证均被拒绝，刷新后仍返回相同 message_id。见 `native-boundaries/summary.json`、`native-boundaries/native.jsonl`、`restart/summary.json`。
+
+| 本机专项 | 退出码 | 证据 |
+| --- | ---: | --- |
+| A3 当前回合、草稿与取消，A5 精确来源与撤回 | 0、0 | `a3-integrated/`、`a5-integrated/` |
+| A15 会话管理、A18 翻页与阅读锚点、丢发送回执 | 0、0、0 | `a15-integrated/`、`a18-integrated/`、`receipts-integrated/` |
+| A9 来源和准入，A12 在途纠正、停止使用 | 0、0、0 | `a9/`、`a12-prefix-correct/`、`a12-prefix-forget/` |
+| A16 启动与待确认操作恢复，A17 合成凭据读写、故障与重启 | 0、0 | `a16-integrated/`、`~/.aetheria-a19/a17/` |
+| 正常签名包跨签名恢复 | 0 | `~/.aetheria-a19/upgrade-accepted/` |
+
+上述专项均在本次交付期间重跑。A9 的运行记录为干净的 `abf675ac8426c296bfdda2a6130c33dc6c87ee10`；A3、A5、A12、A15、A18 专项结束时记录为干净的 `41be20224c8361b0f9de0045ea7ca7cede156fb1`。比对正常包的构建提交，差异限 A19 验收脚本、Core 测试及报告。A12 两个故障场景使用已关闭的 A18 合成 seed 的独立副本。A17 在外置盘的一次启动未创建控制管道，采样显示测试 Bootstrap 在打开夹具目录的锁时等待；终止该专属测试进程后，在用户目录用同签名包和全新隔离资料重跑通过。A17 两个 loopback 服务分别收到 5 和 1 次合成短测请求，外部请求 0。日常 A7/A9/A12 仍禁用，原 grant 的准入数为 2/2、3/3、3/3。
