@@ -5,9 +5,9 @@ static NSString *itemState(OSStatus status) {
         case errSecSuccess: return @"ok";
         case errSecItemNotFound: return @"missing";
         case errSecUserCanceled: return @"cancelled";
-        case errSecAuthFailed:
-        case errSecInteractionNotAllowed:
-        case errSecInvalidOwnerEdit: return @"denied";
+        case errSecAuthFailed: return @"denied";
+        case errSecInteractionNotAllowed: return @"interaction_required";
+        case errSecInvalidOwnerEdit: return @"owner_edit";
         case errSecDuplicateItem: return @"conflict";
         default: return @"unavailable";
     }
@@ -15,6 +15,8 @@ static NSString *itemState(OSStatus status) {
 static NSString *itemMessage(NSString *state) {
     return @{@"ok":@"已保存，可读取", @"missing":@"缺少凭据", @"cancelled":@"已取消系统授权",
              @"denied":@"钥匙串未授权。停止自有连接后可点「系统授权并重新读取」。也可用原位置的原签名包移除后重新输入。",
+             @"interaction_required":@"钥匙串需要解锁或系统交互。停止自有连接后可点「系统授权并重新读取」。",
+             @"owner_edit":@"系统拒绝修改此项。可用原签名包在原位置移除，再重新输入。",
              @"conflict":@"凭据已改变，请重新读取", @"unavailable":@"钥匙串暂不可用"}[state] ?: @"钥匙串暂不可用";
 }
 static NSMutableDictionary *itemQuery(NSString *account) {

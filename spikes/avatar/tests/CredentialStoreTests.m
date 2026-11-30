@@ -34,6 +34,8 @@ int main(int argc, const char **argv) {
             if (![readItem(account,NO)[@"key"] isEqual:k2]) return 11;
             if (![itemState(errSecUserCanceled) isEqual:@"cancelled"] ||
                 ![itemState(errSecNotAvailable) isEqual:@"unavailable"] ||
+                ![itemState(errSecInteractionNotAllowed) isEqual:@"interaction_required"] ||
+                ![itemState(errSecInvalidOwnerEdit) isEqual:@"owner_edit"] ||
                 ![itemState(errSecAuthFailed) isEqual:@"denied"]) return 12;
             result = 0;
         } @finally {

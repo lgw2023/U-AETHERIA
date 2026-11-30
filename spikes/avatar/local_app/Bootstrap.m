@@ -244,7 +244,7 @@ static BOOL validSignature(void) {
     _previous = item[@"generation"] ?: @"";
     _write.enabled = _secret.enabled = [@[@"ok",@"missing"] containsObject:state];
     _remove.enabled = [state isEqual:@"ok"];
-    _authorize.enabled = [@[@"ok",@"denied",@"cancelled"] containsObject:state];
+    _authorize.enabled = [@[@"ok",@"denied",@"interaction_required",@"owner_edit",@"cancelled"] containsObject:state];
     _credentialInfo.stringValue = [NSString stringWithFormat:@"下次连接 · 钥匙串 · %@，尚未连接\n%@",
                                   itemMessage(state),[self describeTarget:_selected]];
 }
@@ -359,7 +359,8 @@ static BOOL validSignature(void) {
         _manage.enabled = online && _mode.indexOfSelectedItem == 0 && !_stopOwned.enabled;
         if (!_selected && !_token && [_credentialInfo.stringValue hasPrefix:@"正在读取"])
             _credentialInfo.stringValue = _mode.indexOfSelectedItem == 0 ? @"凭据来源 · Host 启动环境" : @"外部 Host · 从「文字服务…」查看实际来源";
-        if (online && _selected && !_token && [m[@"credential_loaded"] isKindOfClass:NSNumber.class]) {
+        if (online && _selected && !_token && [_credentialInfo.stringValue hasPrefix:@"下次连接 · 钥匙串"] &&
+            [m[@"credential_loaded"] isKindOfClass:NSNumber.class]) {
             NSString *hostState = [m[@"credential_loaded"] boolValue] ? @"当前 Host 已加载" : @"当前 Host 缺少凭据";
             if (![_credentialInfo.stringValue containsString:hostState])
                 _credentialInfo.stringValue = [_credentialInfo.stringValue stringByAppendingFormat:@" · %@",hostState];
