@@ -8,13 +8,19 @@ struct CoreSessionRootView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        TabView {
+        TabView(selection: $store.selectedTab) {
             NavigationStack { CoreConversationView(store: store) }
                 .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right") }
+                .tag(0)
             NavigationStack { CoreConnectionView(store: store) }
                 .tabItem { Label("连接", systemImage: "network") }
+                .tag(1)
             NavigationStack { CoreHistoryView(store: store) }
                 .tabItem { Label("历史", systemImage: "clock.arrow.circlepath") }
+                .tag(2)
+            NavigationStack { CoreSearchView(store: store) }
+                .tabItem { Label("搜索", systemImage: "magnifyingglass") }
+                .tag(3)
         }
         .onAppear {
             store.setActive(scenePhase == .active)
@@ -253,6 +259,11 @@ private struct CoreHistoryView: View {
             .font(.caption)
             .fixedSize(horizontal: false, vertical: true)
             controls
+            Button("搜索当前会话") { store.selectedTab = 3 }
+                .buttonStyle(.bordered)
+                .tint(.primary)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("core.history.search")
             actionsLayout {
                 Text(store.history.isOnline ? "Mac Core 已连接" : "已断开，仅显示已读取的这一页")
                     .font(.caption2)
@@ -413,6 +424,14 @@ private struct CoreConnectionView: View {
                         if ProcessInfo.processInfo.arguments.contains("--preview-history-evidence") {
                             diagnostic("当前历史页回执", store.historyReceipt, "core.history.receipt")
                             diagnostic("历史响应代次", String(store.history.lastAppliedLease), "core.history.appliedLease")
+                        }
+                        if ProcessInfo.processInfo.arguments.contains("--preview-search-evidence") {
+                            diagnostic("搜索结果回执", store.searchReceipt, "core.search.receipt")
+                            diagnostic("原文回执", store.locationReceipt, "core.search.locationReceipt")
+                            diagnostic("搜索响应代次", String(store.search.lastAppliedSearchLease), "core.search.appliedLease")
+                            diagnostic("原文响应代次", String(store.search.lastAppliedLocateLease), "core.search.locationLease")
+                            diagnostic("搜索读取请求数", String(store.search.requestCount), "core.search.requestCount")
+                            diagnostic("选中消息", store.search.selectedMessageID ?? "none", "core.search.selectedMessageID")
                         }
                     }
                 }

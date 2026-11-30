@@ -1,6 +1,6 @@
 # IOS-05 · Core 历史分页与连续阅读
 
-[Issue #189](https://github.com/lgw2023/U-AETHERIA/issues/189) 在已验收的 [IOS-04 Core 会话](core-session.md)中增加独立“历史”页。源码与验收工具链已实现，当前状态为 **待 Mac 正式验收**；本轮新增 Swift 与原生界面的实际通过结论须绑定最终受测提交。
+[Issue #189](https://github.com/lgw2023/U-AETHERIA/issues/189) 在已验收的 [IOS-04 Core 会话](core-session.md)中增加独立“历史”页。**IOS-05 已通过 Mac 正式验收并由 PR #191 合并**：受测 `b8ef6d83bba0a0a7aa5279c704b55f6dc8bbdf6e`，tree `125df6211686139cb22012e4b2aface1883742c5`；仓库四组及当时十阶段均退出 0，130 项 Swift、18 项原生 UI 及六份同阶段 SQLite 附件核对通过。[正式回执](https://github.com/lgw2023/U-AETHERIA/pull/191#issuecomment-7279406839)。本文保留该切片的行为和复验说明；当前 IOS-06 完整入口已扩展为 [十一阶段](core-search.md#正式门禁)。
 
 入口仍是 Debug Simulator 的 `--preview-core-session`，使用临时 loopback 桥、专属合成资料目录和既有 `mock` adapter。记录来自真实 Host/Core 的 SQLite。IOS-05 复用已合并 A18 的 `conversation_history_window` / `conversation_status`，没有修改 Core、迁移、共享 Renderer 或公共 API/Event。
 
@@ -19,7 +19,7 @@
 | `invalid_cursor` | 保留已见页，禁用旧 cursor，要求显式回到最新 |
 | authority、Core generation 或 lifecycle 改变 | 清除旧页及 cursor，要求显式重新载入；旧任务响应不能覆盖新状态 |
 
-历史客户端和 operation 客户端分别持有可取消任务、lease 与状态。浏览不调用 operation 的停止或发送接口。App 只保留一页，不累积全部历史；每页最多 20 条、Core JSON 预算 120 KiB，HTTP 整体上限沿用 128 KiB。
+历史客户端和 operation 客户端分别持有可取消任务、lease 与状态。浏览不调用 operation 的停止或发送接口。普通历史客户端只保留一页，不累积全部历史；每页最多 20 条、Core JSON 预算 120 KiB，HTTP 整体上限沿用 128 KiB。IOS-06 另外独立保留一页搜索结果与一页定位原文，总计三个有界页。
 
 记录按照 `seq` 升序展示，支持实际 Core 的 `user`、`assistant`、`tool_call`、`tool_result`、`terminal`。终态是历史记录的一部分，不把一次已完成操作误算成固定两条历史。`content_omitted=1` 显示明确的省略说明；未知 kind、重复或逆序 seq、错 scope 及不一致 cursor 拒绝整页，不能拼成似乎成功的结果。
 
@@ -61,9 +61,9 @@ REDOCLY_TELEMETRY=off python3 scripts/local_checks.py --output-parent ../u-aethe
 python3 -B clients/ios/scripts/validate.py --output-parent ../u-aetheria-evidence --simulator-id EXISTING_UDID
 ```
 
-当前 iOS 入口依次为 `dialogue-contracts`、`core-bridge`、`renderer-python`、`renderer-node`、`renderer-browser`、`swift-package`、`core-network`、`history-network`、`simulator-build`、`simulator-ui-tests`。每个必需阶段均须退出 0、零跳过，两份摘要的 `clean_commit` 均须为 true。缺少工具链或系统不允许私有 Unix socket 时，按实际 failed/blocked 记录，不计通过；PR 保持 Draft，Issue 保持 Open。
+IOS-05 验收时的 iOS 入口依次为 `dialogue-contracts`、`core-bridge`、`renderer-python`、`renderer-node`、`renderer-browser`、`swift-package`、`core-network`、`history-network`、`simulator-build`、`simulator-ui-tests`。当前 IOS-06 在 `history-network` 后增加 `search-network`；复验须使用完整当前入口。每个必需阶段均须退出 0、零跳过，两份摘要的 `clean_commit` 均须为 true。缺少工具链或系统不允许私有 Unix socket 时，按实际 failed/blocked 记录，不计通过。
 
-原 16 项原生 UI 保留，本轮新增 2 项，共 18 项。`core-network` 继续验证原四场景；`history-network` 用另一套独立 Host/Core 验证完整分页、返回较新页、冻结页上出现新消息、显式最新、在途读取、取消与恢复，以及错 scope、过期 generation、篡改 cursor 三项真实 HTTP 拒绝。Swift Package 的新增历史测试须由 Mac 实际编译和执行。
+IOS-05 在原 16 项原生 UI 上增加 2 项，共 18 项，已通过 Mac 验收；IOS-06 再增加 2 项搜索场景。`core-network` 继续验证原四场景；`history-network` 用另一套独立 Host/Core 验证完整分页、返回较新页、冻结页上出现新消息、显式最新、在途读取、取消与恢复，以及错 scope、过期 generation、篡改 cursor 三项真实 HTTP 拒绝。
 
 仅为调试可单独执行网络阶段；它不能替代上述正式完整入口：
 
