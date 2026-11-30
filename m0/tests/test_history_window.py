@@ -1,7 +1,10 @@
+import asyncio
 import json
+from types import SimpleNamespace
 import unittest
 
 from aetheria_m0.conversation import HISTORY_ROWS, PAGE_BYTES
+from aetheria_m0.core import Core
 from aetheria_m0.identity import Rejected
 from aetheria_m0.store import Store
 from m0.tests.test_identity_conversation import new_conversation
@@ -63,3 +66,16 @@ class HistoryWindowTests(unittest.TestCase):
             self.assertTrue(self.read(self.scope, None)["items"])
             with self.assertRaisesRegex(Rejected, "invalid_cursor"):
                 self.read(self.scope, cursor)
+
+    def test_send_receipt_projects_scoped_state_without_payload_or_tools(self):
+        core = Core(SimpleNamespace(adapter="mock"), self.store)
+        self.store.submit("original", "待确认", scope=self.scope)
+        request = dict(method="get", projection="send_receipt", operation="original", **self.scope._asdict())
+        changes = self.store.db.total_changes
+        self.assertEqual(asyncio.run(core.command(request)), {"turn_state":"queued"})
+        for fields in (self.other._asdict(), {"owner_id":"different-owner"}, {"operation":"absent"}):
+            with self.assertRaisesRegex(Rejected, "not_found"):
+                asyncio.run(core.command({**request, **fields}))
+        self.assertEqual(self.store.db.total_changes, changes)
+        self.store.conversations.set_state(self.scope, "archived", self.store.withdraw_queued)
+        self.assertEqual(asyncio.run(core.command(request)), {"turn_state":"cancelled"})

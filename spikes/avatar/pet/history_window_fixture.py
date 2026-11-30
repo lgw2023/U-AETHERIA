@@ -2,6 +2,7 @@
 import json
 from time import perf_counter
 
+from aetheria_m0.cognitive import CognitiveContextRequest, ProviderRecipient
 from aetheria_m0.conversation import HISTORY_ROWS, PAGE_BYTES
 from aetheria_m0.history import build
 from m0.tests.test_identity_conversation import new_conversation
@@ -13,6 +14,10 @@ def record(store, scope, size, index):
     turn = f"{op}-turn"
     state = ("completed", "cancelled", "failed", "unknown")[(index // 3) % 4]
     text = f"合成 {size}/{index} 👩🏽‍💻 e\u0301\n第二行"
+    if size == 5:
+        kind = "assistant"
+        padding = "🌱" * ((20, 65, 50, 35, 30)[index] * 48)
+        text = f"{padding}字节边界 {index}{padding}"
     if size == 10000 and index == 9960:
         text = "我的工作日是周一"
     if index in (10, 13, 17) and size == 63:
@@ -45,6 +50,8 @@ def fixture(store, sizes):
 
 def audit(store, scope, manifest):
     model_before = build(store, scope)
+    fixed_input = CognitiveContextRequest(scope, "我的工作日是哪天？", ProviderRecipient.loopback(12345))
+    preview = store.cognitive.build(fixed_input)
     writes = store.db.total_changes
     statements = []
     store.db.set_trace_callback(statements.append)
@@ -72,8 +79,10 @@ def audit(store, scope, manifest):
         page = store.conversations.history_window(scope, page["newer"])
     assert backward == manifest[::-1] and forward == manifest
     assert writes == store.db.total_changes and model_before == build(store, scope)
+    after = store.cognitive.build(fixed_input)
+    assert preview.document == after.document and preview.metadata["hash"] == after.metadata["hash"]
     plans = {query.strip(): [r[3] for r in store.db.execute("EXPLAIN QUERY PLAN " + query)]
              for query in statements if "conversation_history" in query}
     return dict(size=len(manifest), initial_ms=milliseconds, context_hash=model_before[1]["hash"],
-                queries=len(statements), rows=len(initial["items"]), bytes=page_sizes[0][1],
+                cognitive_hash=preview.metadata["hash"], queries=len(statements), rows=len(initial["items"]), bytes=page_sizes[0][1],
                 pages=len(page_sizes), plans=plans)

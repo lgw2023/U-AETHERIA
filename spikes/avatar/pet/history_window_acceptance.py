@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import subprocess
 import time
+from threading import Event
 from unittest.mock import patch
 
 import quick_chat
@@ -45,6 +46,10 @@ def bounds(row):
     assert row["pages"] <= 2 and len(row["focus"]) <= 20 and row["committed_bytes"] <= 256 * 1024
     assert len(row["turns"]) <= 41 and row["source_count"] <= 40
     assert row["turn_pins"] <= 1 and row["source_pins"] <= 1
+    if "page_sizes" in row:  # Additional counters on the short matrix after the signed residency build.
+        assert len(row["page_sizes"]) == row["pages"]
+        assert all(p["rows"] <= 20 and p["bytes"] <= 120 * 1024 for p in row["page_sizes"])
+        assert row["text_bytes"] <= 256 * 1024 + 8000 * 4 + len("回复　".encode())
 
 
 def cash(core):
@@ -63,6 +68,19 @@ def first_pages(pet, cases, out, endpoint, core, counts):
         control(pet, "bind")
         row = inspect(pet, lambda r: r["send_enabled"] and r["scope"] == scope_fields(scope) and r["pages"] == 1)
         assert counts["conversation_history_window"] == baseline + 1
+        if len(manifest) == 5:
+            assert row["focus"] == manifest[-2:]
+            mark = control(pet, "readSelection", seq=manifest[-1], text="字节边界 4")
+            assert mark["anchor"]["seq"] == manifest[-1] and mark["copied"] == "字节边界 4"
+            for direction, expected in (("older", manifest[2:3]), ("older", manifest[:2]), ("newer", manifest[2:4])):
+                partial = nav(pet, direction)
+                bounds(partial)
+                assert partial["focus"] == expected and partial["anchor"] == mark["anchor"]
+                assert partial["selected_text"] == mark["copied"]
+            assert partial["displayed"] == manifest[2:] and sum(p["rows"] for p in partial["page_sizes"]) == 3
+            save(out/"overlap.json", dict(before=mark["anchor"], after=partial["anchor"], displayed=partial["displayed"],
+                                          page_sizes=partial["page_sizes"], text_bytes=partial["text_bytes"]))
+            continue
         assert row["focus"] == manifest[-20:]
         if manifest:
             visible = max(i for i in range(len(manifest)) if i % 3 != 2)
@@ -159,6 +177,52 @@ def read_while_live(pet, endpoint, scope, core, out):
     return nav(pet, "latest")
 
 
+def late_pages(pet, core, cases, out):
+    scope, _ = cases[-1]
+    other, _ = next(case for case in cases if len(case[1]) == 7)
+    fixed = nav(pet, "older")
+    control(pet, "input", text="旧会话草稿")
+    ipc(core, "conversation_rename_receipted", **scope._asdict(), expected_metadata_revision=1,
+        request_key="a18-title", title="保持旧页", expected_permission_version=1)
+    renamed = inspect(pet, lambda r: "保持旧页" in r["heading"])
+    assert renamed["page_reads"] == fixed["page_reads"] and renamed["anchor"] == fixed["anchor"]
+    entered, release = Event(), Event()
+    original = quick_chat.QuickChat.call
+    received = []
+
+    def delayed(bridge, method, body):
+        result = original(bridge, method, body)
+        if method == "chat_snapshot" and body.get("read") == "older" and not entered.is_set():
+            received.append(result["page"]["as_of"])
+            entered.set()
+            assert release.wait(10)
+        return result
+
+    for change in ("close", "bind"):
+        if change == "bind":
+            control(pet, "character", id=other.character_id)
+            inspect(pet, lambda r: not r["busy"] and r["character_id"] == other.character_id)
+            control(pet, "conversation", id=other.conversation_id)
+        entered.clear()
+        release.clear()
+        with patch.object(quick_chat.QuickChat, "call", delayed):
+            control(pet, "older")
+            try:
+                assert entered.wait(4)
+                control(pet, "older")
+                control(pet, change)
+                if change == "close":
+                    pet.runtime.actions.append({"chat":"open"})
+            finally:
+                release.set()
+            target = scope if change == "close" else other
+            row = inspect(pet, lambda r: r["visible"] and r["scope"] == scope_fields(target)
+                          and r["pages"] == 1 and r["send_enabled"])
+            assert row["draft"] == ("旧会话草稿" if change == "close" else "")
+            assert len(row["focus"]) == (20 if change == "close" else 7)
+    save(out/"late-pages.json", dict(retired=received, rename_anchor=renamed["anchor"], single_flight=True))
+
+
 def measure(pet, endpoint, core, out, counts, seconds, connection=None):
     prior = nav(pet, "older")
     window = pet.window()
@@ -231,7 +295,7 @@ def run(opts):
     core = out / "core"
     core.mkdir()
     with closing(Store(core / "core.sqlite")) as store:
-        cases = fixture(store, (0, 7, 43, 63, 1000, 10000))
+        cases = fixture(store, (0, 7, 43, 63, 1000, 5, 10000))
         save(out / "core-pages.json", [audit(store, scope, manifest) for scope, manifest in cases])
     args = parser().parse_args(["--state", str(out), "--start-host", "dsh", "--core-state", str(core)])
     (out / "window.plist").write_bytes(plistlib.dumps({"top":True, "placement":{"width":186,"x":.02,"y":.02}}))
@@ -255,6 +319,8 @@ def run(opts):
                 open_chat(pet)
                 scope = first_pages(pet, cases, out, endpoint, core, counts)
                 read_while_live(pet, endpoint, scope, core, out)
+                if not opts.seconds:
+                    late_pages(pet, core, cases, out)
                 if opts.seconds:
                     cleanup = measure(pet, endpoint, core, out, counts, opts.seconds)
                 pet.quit()

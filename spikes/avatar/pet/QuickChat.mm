@@ -980,21 +980,18 @@ static NSString *failure(NSString *code) {
         BOOL older = [_read isEqual:@"older"], newer = [_read isEqual:@"newer"];
         _browsing = older || newer;
         NSDictionary *previous = _focus;
+        NSSet *nextIDs = [NSSet setWithArray:[page[@"items"] valueForKey:@"seq"]];
         BOOL separated = NO;
-        if (_browsing && oldRanges.count) {
+        if (_browsing) {
             NSNumber *anchor = nil;
             for (NSNumber *key in oldRanges) {
                 if (NSLocationInRange(visibleIndex,[oldRanges[key] rangeValue])) { anchor = key; break; }
             }
-            NSArray *nextIDs = [page[@"items"] valueForKey:@"seq"];
             if (anchor && ![nextIDs containsObject:anchor]) {
                 for (NSDictionary *part in _pages) {
-                    NSArray *ids = [part[@"items"] valueForKey:@"seq"];
-                    if ([ids containsObject:anchor] && part != previous &&
-                        ([ids.lastObject compare:nextIDs.firstObject] == NSOrderedAscending ||
-                         [ids.firstObject compare:nextIDs.lastObject] == NSOrderedDescending)) {
+                    if ([[part[@"items"] valueForKey:@"seq"] containsObject:anchor]) {
+                        separated = part != _focus;
                         previous = part;
-                        separated = YES;
                         break;
                     }
                 }
@@ -1004,19 +1001,30 @@ static NSString *failure(NSString *code) {
         [_pages removeAllObjects];
         [_pages addObject:page];
         if (_browsing && previous && _pages.count < HistoryPageLimit) {
-            NSNumber *first = [page[@"items"] firstObject][@"seq"];
-            NSNumber *other = [previous[@"items"] firstObject][@"seq"];
-            if ([other compare:first] == NSOrderedAscending) [_pages insertObject:previous atIndex:0];
-            else [_pages addObject:previous];
+            // A byte-limited page traversed in reverse may intersect the preserved
+            // page without containing the reader's anchor. Keep its other records.
+            NSMutableArray *remaining = [NSMutableArray array];
+            for (NSDictionary *row in previous[@"items"]) {
+                if ([nextIDs containsObject:row[@"seq"]]) separated = NO;
+                else [remaining addObject:row];
+            }
+            if (remaining.count) [_pages addObject:@{@"items":remaining}];
         }
         NSMenuItem *pinned = _turnPinned ? [_turns.selectedItem copy] : nil;
         [_turns removeAllItems];
         NSMutableArray *rows = [NSMutableArray array];
         for (NSDictionary *part in _pages) [rows addObjectsFromArray:part[@"items"]];
+        [rows sortUsingDescriptors:@[[NSSortDescriptor sortDescriptorWithKey:@"seq" ascending:YES]]];
+        NSNumber *divider = nil;
+        if (separated && _pages.count == 2) {
+            NSNumber *left = [_pages.firstObject[@"items"] firstObject][@"seq"];
+            NSNumber *right = [_pages.lastObject[@"items"] firstObject][@"seq"];
+            divider = [left compare:right] == NSOrderedAscending ? right : left;
+        }
         [_memory replaceSources:rows];
         NSMutableDictionary *ranges = [NSMutableDictionary dictionary];
         for (NSDictionary *row in rows) {
-            if (separated && row == [_pages.lastObject[@"items"] firstObject]) [added appendString:@"〔中间消息未加载〕\n\n"];
+            if ([divider isEqual:row[@"seq"]]) [added appendString:@"〔另一阅读页〕\n\n"];
             NSUInteger start = added.length;
             NSString *kind = row[@"kind"];
             NSString *content = [row[@"content"] isKindOfClass:NSString.class] ? row[@"content"] : @"〔正文已省略〕";
@@ -1289,7 +1297,19 @@ static NSString *failure(NSString *code) {
             break;
         }
     }
+    NSMutableArray *pageSizes = [NSMutableArray array];
+    for (NSDictionary *page in _pages) {
+        NSData *encoded = [NSJSONSerialization dataWithJSONObject:page options:NSJSONWritingWithoutEscapingSlashes error:nil];
+        [pageSizes addObject:@{@"rows":@([page[@"items"] count]), @"bytes":@(encoded.length)}];
+    }
+    NSString *probeText = _history.string ?: @"";
+    if (probeText.length > 8000) {
+        NSUInteger end = [probeText rangeOfComposedCharacterSequenceAtIndex:8000].location;
+        probeText = [probeText substringToIndex:end];
+    }
     evidence(@{@"kind":@"chat_probe", @"action":action, @"visible":@(_window.visible),
+        @"displayed":[_ranges.allKeys sortedArrayUsingSelector:@selector(compare:)] ?: @[],
+        @"page_sizes":pageSizes, @"text_bytes":@([_history.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding]),
         @"on_space":@(_window.onActiveSpace), @"unoccluded":@((_window.occlusionState & NSWindowOcclusionStateVisible) != 0),
         @"on_screen":@(_window.screen && NSContainsRect(_window.screen.visibleFrame,_window.frame)),
         @"anchor":anchor, @"copied":copied ?: @"", @"selected_text":[_history.string substringWithRange:_history.selectedRange] ?: @"",
@@ -1304,7 +1324,7 @@ static NSString *failure(NSString *code) {
         @"source_count":@(_memory.sourceCount), @"older":@(_older.enabled), @"newer":@(_newer.enabled),
         @"committed_bytes":@([[_history.string substringToIndex:_committedLength] lengthOfBytesUsingEncoding:NSUTF8StringEncoding]),
         @"limits":@[@(HistoryPageLimit),@(HistoryRowsPerPage),@(HistoryPageBytes),@(HistoryTextBytes)],
-        @"history":_history.string, @"draft":_input.string, @"operation":_operation ?: @"",
+        @"history":probeText, @"draft":_input.string, @"operation":_operation ?: @"",
         @"scope":_scope ?: @{}, @"seq":_seq ?: @0, @"send_enabled":@(_send.enabled),
         @"cancel_enabled":@(_cancel.enabled), @"timer":@(_timer.valid),
         @"character_id":_characters.selectedItem.representedObject ?: @"",
