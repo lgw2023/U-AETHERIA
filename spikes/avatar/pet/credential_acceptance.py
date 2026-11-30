@@ -9,11 +9,13 @@ import os
 from pathlib import Path
 import plistlib
 import stat
+import signal
 import subprocess
 from uuid import uuid4
 from unittest.mock import patch
 
 from m0.tests.provider import Handler
+from quick_chat_acceptance import send_from_field
 
 from local_app_acceptance import (Observed, chat_turn, control, create_source, gone, inspect, ipc, manage,
                                   opened, place, provider, REF, resident, run_pet, save, settings, until, usage)
@@ -223,20 +225,43 @@ def run(opts):
             assert settings(pet,"apply")["status"]["state"]=="ready"
             settings(pet,"close")
             chat_turn(pet,a,scope,"回到接收方 A")
+            if opts.fault_turn:
+                text = "移除钥匙串后只读核对原回合"
+                gate = a.hold(text)
+                try:
+                    send_from_field(pet,text)
+                    row = inspect(pet,lambda r:r["operation"] and r["cancel_enabled"])
+                    operation = row["operation"]
+                    read_turn = lambda: ipc(opts.core,"get",operation=operation,**scope)
+                    before = until(read_turn,lambda r:r.get("attempt") and r.get("turn"))
+                    until(lambda:len(a.requests),lambda count:count==5)
+                    dsh = ipc(opts.core,"status")["dsh_pid"]
+                    os.kill(dsh,signal.SIGKILL)
+                    asyncio.run(gone(dsh))
+                    until(read_turn,lambda r:r["turn_state"]=="unknown")
+                finally:
+                    gate.set()
             review(pet,a)
             edit(c)
         with connect(keys[1]) as (c,pet):
             assert ipc(opts.core,"status")["runtime"]=="credential_missing"
             assert not review(pet,a)["credential_available"]
             settings(pet,"close")
+            if opts.fault_turn:
+                after=read_turn()
+                assert after["turn_state"]=="unknown" and after["response"] is None
+                assert all(after[k]==before[k] for k in ("id","session","message","turn_id","attempt","turn"))
+                inspect(pet,lambda r:"回复结果未知" in r["history"])
+                results["unknown"]={k:after[k] for k in ("id","turn_id","attempt")}
             control(pet,"input",text="移除后保留的草稿")
             control(pet,"send")
             inspect(pet,lambda r:not r["busy"] and "草稿已保留" in r["notice"])
-        assert [len(a.requests),len(b.requests),usage(opts.core)]==[4,1,5]
-        assert matches == {(a.server_port, True):4, (b.server_port, True):1}
+        count_a=4+int(opts.fault_turn)
+        assert [len(a.requests),len(b.requests),usage(opts.core)]==[count_a,1,count_a+1]
+        assert matches == {(a.server_port, True):count_a, (b.server_port, True):1}
         assert not a.discovery_requests and not b.discovery_requests
-        results.update(requests_A=4, requests_B=1, admissions=5, external_requests=0,
-                       auth_matches=5, auth_mismatches=0, cross_domain_missing=True,
+        results.update(requests_A=count_a, requests_B=1, admissions=count_a+1, external_requests=0,
+                       auth_matches=count_a+1, auth_mismatches=0, cross_domain_missing=True,
                        files_scanned=scan([opts.core,other,opts.output,opts.app],keys))
         save(opts.output/"summary.json",results)
 
@@ -245,5 +270,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     for arg in ("app","core","output"):
         parser.add_argument("--"+arg,type=Path,required=True)
+    parser.add_argument("--fault-turn",action="store_true")
     parser.add_argument("--seconds",type=int,default=0)
     run(parser.parse_args())
