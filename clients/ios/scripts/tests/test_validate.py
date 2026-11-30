@@ -1,0 +1,167 @@
+"""Exercise the complete validation entry point with synthetic tool outcomes."""
+
+from contextlib import contextmanager, ExitStack, redirect_stdout
+import copy
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import validate
+
+
+class ValidationStageLifetimeTests(unittest.TestCase):
+    def run_validation(self, *, bridge_cleanup_error=False, run_cleanup_error=False,
+                       run_setup_error=False, ui_status="passed", build_status="passed"):
+        repository = Path(__file__).resolve().parents[4]
+        events = []
+        invocations = {}
+        runtime_id = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+
+        def capture(command, *_args, **_kwargs):
+            if command == ["git", "rev-parse", "--show-toplevel"]:
+                return str(repository)
+            if "devices" in command:
+                return json.dumps({"devices": {runtime_id: [{
+                    "udid": "synthetic-simulator", "name": "iPhone fixture",
+                    "state": "Booted", "isAvailable": True,
+                    "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-fixture",
+                }]}})
+            if "runtimes" in command:
+                return json.dumps({"runtimes": [{
+                    "identifier": runtime_id, "version": "26.5", "isAvailable": True,
+                }]})
+            return "synthetic tool version"
+
+        def run_stage(name, command, *_args):
+            status = ui_status if name == "simulator-ui-tests" else (
+                build_status if name == "simulator-build" else "passed"
+            )
+            result = {"status": status, "exit_code": 0 if status == "passed" else 65,
+                      "command": list(command), "log": name + ".log"}
+            if status != "passed":
+                result["reason"] = "synthetic invocation failure"
+            invocations[name] = copy.deepcopy(result)
+            return result
+
+        @contextmanager
+        def bridges():
+            events.append("bridges-entered")
+            try:
+                yield {"AETHERIA_RENDERER_URL": "synthetic-success-url",
+                       "AETHERIA_RENDERER_FAILURE_URL": "synthetic-failure-url"}
+            finally:
+                events.append("bridges-closed")
+                if bridge_cleanup_error:
+                    raise OSError("synthetic bridge cleanup failure")
+
+        @contextmanager
+        def test_run(products, _values):
+            events.append("test-run-setup")
+            if run_setup_error:
+                raise ValueError("synthetic test-run setup failure")
+            try:
+                yield Path(products) / "ios02-runtime-synthetic.xctestrun"
+            finally:
+                events.append("test-run-removed")
+                if run_cleanup_error:
+                    raise OSError("synthetic test-run cleanup failure")
+
+        with tempfile.TemporaryDirectory(prefix="ios-validation-tests-") as directory:
+            with ExitStack() as stack:
+                stack.enter_context(mock.patch.object(sys, "argv", [
+                    "validate.py", "--output-parent", directory,
+                ]))
+                stack.enter_context(mock.patch.object(validate, "capture", side_effect=capture))
+                stack.enter_context(mock.patch.object(validate, "checkout", return_value={
+                    "head": "a" * 40, "dirty": False,
+                }))
+                stack.enter_context(mock.patch.object(validate.shutil, "which", side_effect=(
+                    lambda name: "/synthetic-tools/" + name
+                )))
+                stack.enter_context(mock.patch.object(validate.platform, "system", return_value="Darwin"))
+                stack.enter_context(mock.patch.object(validate, "run_stage", side_effect=run_stage))
+                stack.enter_context(mock.patch.object(validate, "synthetic_bridges", bridges))
+                stack.enter_context(mock.patch.object(validate, "renderer_test_run", test_run))
+                stack.enter_context(redirect_stdout(io.StringIO()))
+                exit_code = validate.main()
+            summaries = list(Path(directory).glob("u-aetheria-ios-*/summary.json"))
+            self.assertEqual(len(summaries), 1)
+            report = json.loads(summaries[0].read_text())
+        return exit_code, report, invocations, events
+
+    def assert_cleanup_failure(self, keyword, **arguments):
+        exit_code, report, invocations, events = self.run_validation(**arguments)
+        self.assertEqual(exit_code, 1)
+        self.assertTrue(report["clean_commit"])
+        self.assertEqual(report["results"]["simulator-build"], invocations["simulator-build"])
+        actual = report["results"]["simulator-ui-tests"]
+        self.assertEqual(actual["status"], "failed")
+        self.assertEqual(actual["exit_code"], 0)
+        self.assertEqual(actual["command"], invocations["simulator-ui-tests"]["command"])
+        self.assertIn(keyword, actual["reason"])
+        self.assertIn(keyword, actual["cleanup_error"])
+        self.assertIn(keyword, report["renderer_runtime"]["error"])
+        self.assertNotEqual(report["renderer_runtime"].get("bridges_closed"), True)
+        self.assertEqual(events[-1], "bridges-closed")
+
+    def test_ui_success_followed_by_bridge_cleanup_error_fails_complete_stage(self):
+        self.assert_cleanup_failure("bridge cleanup failure", bridge_cleanup_error=True)
+
+    def test_ui_success_followed_by_runtime_file_cleanup_error_fails_complete_stage(self):
+        self.assert_cleanup_failure("test-run cleanup failure", run_cleanup_error=True)
+
+    def test_normal_ui_and_cleanup_pass_every_required_stage(self):
+        exit_code, report, invocations, events = self.run_validation()
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(set(invocations), set(validate.STAGES))
+        self.assertEqual(report["results"], invocations)
+        self.assertTrue(report["renderer_runtime"]["bridges_closed"])
+        self.assertTrue(report["renderer_runtime"]["runtime_test_file_removed"])
+        self.assertNotIn("error", report["renderer_runtime"])
+        self.assertEqual(events, ["bridges-entered", "test-run-setup",
+                                  "test-run-removed", "bridges-closed"])
+
+    def test_ui_setup_failure_preserves_successful_build_and_blocks_unrun_ui(self):
+        exit_code, report, invocations, events = self.run_validation(run_setup_error=True)
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(report["results"]["simulator-build"], invocations["simulator-build"])
+        self.assertNotIn("simulator-ui-tests", invocations)
+        ui = report["results"]["simulator-ui-tests"]
+        self.assertEqual(ui["status"], "blocked")
+        self.assertIsNone(ui["exit_code"])
+        self.assertIn("test-run setup failure", ui["reason"])
+        self.assertNotIn("cleanup_error", ui)
+        self.assertIn("test-run setup failure", report["renderer_runtime"]["error"])
+        self.assertEqual(events[-1], "bridges-closed")
+
+    def test_cleanup_error_retains_an_already_failed_ui_invocation(self):
+        exit_code, report, invocations, _events = self.run_validation(
+            ui_status="failed", bridge_cleanup_error=True,
+        )
+        self.assertEqual(exit_code, 1)
+        ui = report["results"]["simulator-ui-tests"]
+        original = invocations["simulator-ui-tests"]
+        for key, value in original.items():
+            self.assertEqual(ui[key], value)
+        self.assertEqual(ui["exit_code"], 65)
+        self.assertIn("bridge cleanup failure", ui["cleanup_error"])
+        self.assertEqual(report["results"]["simulator-build"], invocations["simulator-build"])
+
+    def test_failed_build_is_not_replaced_and_does_not_start_ui_fixtures(self):
+        exit_code, report, invocations, events = self.run_validation(build_status="failed")
+        self.assertEqual(exit_code, 2)
+        self.assertEqual(report["results"]["simulator-build"], invocations["simulator-build"])
+        self.assertEqual(report["results"]["simulator-build"]["exit_code"], 65)
+        self.assertEqual(report["results"]["simulator-ui-tests"]["status"], "blocked")
+        self.assertNotIn("simulator-ui-tests", invocations)
+        self.assertNotIn("renderer_runtime", report)
+        self.assertEqual(events, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

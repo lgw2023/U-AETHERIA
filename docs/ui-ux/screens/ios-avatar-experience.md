@@ -31,3 +31,9 @@ VoiceOver 可读取角色名称、当前状态和可操作控件；触控目标�
 ## 6. 验收
 
 后台/锁屏不承诺动画持续；前台恢复使用最新 generation；离线选择明确标记 pending_local；资源不兼容有静态替代；VoiceOver/Reduce Motion 不依赖模型参数。
+
+## 7. IOS-02 实验切片
+
+[实现与验收入口](../../../clients/ios/renderer/README.md)接入现有 Spike B Web 候选。首帧由实际非透明画布或解码图片确认，Swift 宿主核对当前代次与前台可见性；切页/后台/清理销毁旧宿主，恢复时创建新代次。静态策略覆盖用户停止、减少动态、低电量和热压力，失败提供显式重试。
+
+当前桥仅服务本机 iPhone Simulator 的 Debug 版本；Release/真机不读取连接参数。模型与原画来源分别标识，不将合成几何图认作角色，也不将本地显示回执认作 Mac 权威 Active Binding。实际 WKWebView、界面和资源通过范围由 Issue #166 对应 PR 的最终提交证据登记。

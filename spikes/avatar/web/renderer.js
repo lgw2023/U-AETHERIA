@@ -4,6 +4,7 @@ class PixiAdapter {
   constructor(config) {
     this.config = config;
     this.cancel = new Map();
+    this.pending = new Set();
   }
 
   async prepare(id, intent) {
@@ -13,12 +14,20 @@ class PixiAdapter {
     const app = new PIXI.Application({width: 384, height: 512, resolution: this.config.pet ? Math.min(this.config.backing_scale || devicePixelRatio, 2) : 1, backgroundAlpha: 0,
       antialias: true, autoStart: false, sharedTicker: false, preserveDrawingBuffer: true});
     const item = {app, caps: pack.capabilities, ticks: 0, mouth: 0, id};
+    this.pending.add(item);
     try {
       // A unique resource URL isolates Pixi's shared texture cache across concurrent/repeated binds.
       const entry = 'asset/' + (++PixiAdapter.serial) + '/' + id + '/' + pack.entry;
-      const model = item.model = await PIXI.live2d.Live2DModel.from(entry, {
+      const model = await PIXI.live2d.Live2DModel.from(entry, {
         autoInteract: false, autoUpdate: false, motionPreload: 'NONE', idleMotionGroup: '__explicit_only'
       });
+      // The surface may have been retired while the loader owned the pending promise.
+      // Its application is already released; the newly returned model is still ours.
+      if (item.disposed) {
+        model.destroy({children: true, texture: true, baseTexture: true});
+        throw Error('cancelled_prepare');
+      }
+      item.model = model;
       item.loadMs = performance.now()-start;
       this.onStage?.("model_loaded", intent);
       model.anchor.set(.5);
@@ -48,7 +57,14 @@ class PixiAdapter {
     } catch (error) {
       this.dispose(item);
       throw error;
+    } finally {
+      this.pending.delete(item);
     }
+  }
+
+  cancelPending() {
+    for (const item of this.pending) this.dispose(item);
+    this.pending.clear();
   }
 
   show(item) {
@@ -154,10 +170,13 @@ class PixiAdapter {
     if (item.disposed) return;
     item.disposed = true;
     if (this.active === item) this.active = null;
-    const gl = item.app.renderer.gl;
+    const gl = item.app.renderer?.gl;
     item.app.stop();
+    // A preparation failure can happen before addChild transfers model ownership.
+    if (item.model && item.model.parent !== item.app.stage)
+      item.model.destroy({children: true, texture: true, baseTexture: true});
     item.app.destroy(true, {children: true, texture: true, baseTexture: true});
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
     if (!this.active) document.querySelector('#portrait').hidden=false;
   }
 }

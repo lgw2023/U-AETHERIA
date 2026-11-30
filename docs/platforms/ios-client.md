@@ -2,7 +2,7 @@
 
 ## 当前实验实现
 
-[IOS-01 独立客户端](../../clients/ios/README.md)提供 SwiftUI 四页、内存 Mock 状态机、Swift Package 测试及 Simulator 验收入口，跟踪于 [Issue #122](https://github.com/lgw2023/U-AETHERIA/issues/122)。它不连接真实 Mac；iOS 17 等工程配置仅用于本轮实验，不冻结下述平台选型。实际通过范围以 PR 绑定提交的验收记录为准。
+[IOS-01 独立客户端](../../clients/ios/README.md)已由 [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 合并，提供 SwiftUI 四页、内存 Mock 状态机及本地验收入口。[IOS-02 / Issue #166](https://github.com/lgw2023/U-AETHERIA/issues/166) 的首个切片增加前台表现状态、Debug Simulator WKWebView 宿主、既有 Spike B 只读资源桥与合成回归；[运行和验收范围](../../clients/ios/renderer/README.md)明确区分合成画布、固定摘要原画与 Hiyori 开发样本。它不连接真实 Mac；iOS 17 等工程配置仅用于本轮实验，不冻结下述平台选型。实际通过范围以 PR 绑定提交的验收记录为准。
 
 ## 技术方向
 
