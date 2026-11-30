@@ -50,6 +50,28 @@ class HistorySearchTests(unittest.TestCase):
         with self.assertRaisesRegex(Rejected, "invalid_cursor"):
             self.search("另一查询", cursor=first["next_cursor"])
 
+    def test_literals_boundaries_and_other_owner(self):
+        query = "🌱" * 128
+        complete(self.store, self.scope, "text", "Café " + query, "Café %_\\ 内  部")
+        self.store.record("text", "tool", "tool_result", "core", content="工具正文")
+        self.store.db.execute("UPDATE conversations SET title='只在标题'")
+        self.assertEqual([r["kind"] for r in self.search("Café")["items"]], ["user"])
+        assistant, = self.search("Café")["items"]
+        self.assertEqual((assistant["kind"], assistant["occurred_at"]), ("assistant", 42))
+        self.assertIsNone(self.search(query)["items"][0]["occurred_at"])
+        for needle in ("CafE", "café", "工具正文", "只在标题", "内 部", "%X"):
+            self.assertEqual(self.search(needle)["items"], [])
+        for needle in ("%_\\", "内  部", "　" + query + "\t"):
+            self.assertEqual(len(self.search(needle)["items"]), 1)
+        with self.assertRaises(Rejected):
+            self.search(query + "a")
+        other = Store(":memory:")
+        self.addCleanup(other.close)
+        _, scope = new_conversation(other)
+        complete(other, scope, "text", "Café " + query, "Café %_\\ 内  部")
+        with self.assertRaisesRegex(Rejected, "stale_owner"):
+            self.search("Café", owner_id=scope.owner_id)
+
     def test_archive_cycles_permission_restart_and_new_messages(self):
         complete(self.store, self.scope, "base", "字", "字")
         for i in range(131):
