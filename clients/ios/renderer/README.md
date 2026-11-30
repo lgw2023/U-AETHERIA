@@ -49,7 +49,7 @@ python3 clients/ios/scripts/validate.py --output-parent ../u-aetheria-evidence
 
 第二个入口包含 Renderer Python、Node、实际 Chromium、Swift Package、Simulator 构建和 UI 六个阶段。可以使用 `--simulator-id <已安装的 iPhone UDID>`。Chromium 复用 `spikes/avatar/art-preview` 的锁定依赖及本机浏览器；无需新建一套 SDK 或 Runtime。
 
-UI 阶段自动创建正常与失败两个临时合成桥。生成的 `.xctestrun` 在原目录复制一份私有临时文件，仅向 UI 测试 Runner 注入两个地址，保持 `__TESTROOT__` 含义；原文件不被修改。阶段结束关闭桥并删除临时副本。缺少桥配置时，新 UI 用例失败，不跳过。无需人工抄 token 或为日常回归操作手机。
+UI 阶段自动创建正常与失败两个临时合成桥。生成的 `.xctestrun` 在原目录复制一份私有临时文件，以 Base64 传递两个地址。Runner 解码后将完整 URL 作为启动参数传给 App，避免 Xcode 展开测试路径时将 `http://` 改为 `http:/`。副本与原文件同目录，保持 `__TESTROOT__` 含义；原文件不被修改。阶段结束关闭桥并删除临时副本。缺少桥配置时，新 UI 用例失败，不跳过。无需人工抄 token 或为日常回归操作手机。
 
 可单独执行开发检查：
 

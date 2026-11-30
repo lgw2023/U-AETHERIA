@@ -1,3 +1,4 @@
+import base64
 import copy
 from pathlib import Path
 import plistlib
@@ -30,13 +31,17 @@ class TestRunnerFixtureTests(unittest.TestCase):
         self.assertEqual(actual["EnvironmentVariables"]["UNCHANGED"], "yes")
         for key in ("EnvironmentVariables", "TestingEnvironmentVariables"):
             for name, value in self.values.items():
-                self.assertEqual(actual[key][name], value)
+                self.assertNotIn(name, actual[key])
+                self.assertEqual(base64.b64decode(actual[key][name + "_BASE64"], validate=True).decode(), value)
         self.assertEqual(result["TestConfigurations"][0]["TestTargets"][1], other)
         self.assertEqual(document, original)
 
     def test_legacy_run_format_receives_fixture_environment(self):
         result = inject_test_environment({"AetheriaPreviewUITests": {}}, self.values)
-        self.assertEqual(result["AetheriaPreviewUITests"]["EnvironmentVariables"], self.values)
+        environment = result["AetheriaPreviewUITests"]["EnvironmentVariables"]
+        self.assertEqual({name + "_BASE64" for name in self.values}, set(environment))
+        for name, url in self.values.items():
+            self.assertEqual(base64.b64decode(environment[name + "_BASE64"], validate=True).decode(), url)
 
     def test_missing_or_malformed_target_fails_instead_of_silent_skip(self):
         for document in ({}, {"TestConfigurations": [{"TestTargets": []}]},

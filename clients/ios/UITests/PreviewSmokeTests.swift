@@ -372,7 +372,11 @@ final class PreviewSmokeTests: XCTestCase {
     private func launchRendererFixture(
         environmentKey: String = "AETHERIA_RENDERER_URL", additionalArguments: [String] = []
     ) throws {
-        guard let endpoint = ProcessInfo.processInfo.environment[environmentKey], !endpoint.isEmpty else {
+        // Xcode normalizes literal URL values in .xctestrun environments as paths.
+        guard let encoded = ProcessInfo.processInfo.environment[environmentKey + "_BASE64"],
+              let bytes = Data(base64Encoded: encoded),
+              let endpoint = String(data: bytes, encoding: .utf8),
+              endpoint.hasPrefix("http://127.0.0.1:") else {
             XCTFail("Missing renderer fixture configuration: \(environmentKey). Run the complete iOS validation entry point.")
             throw RendererFixtureError.missingConfiguration
         }
