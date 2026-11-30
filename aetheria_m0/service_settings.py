@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+from .credential_binding import BINDING, GENERATION, available, messages_url, target
 from .cognitive import ProviderRecipient
 from .identity import Rejected
 from .live import FIELDS, parse_route, read_route
@@ -37,13 +38,16 @@ def document(draft, enabled=False, grant=""):
     return raw, route
 
 
-def projection(route, db):
+def projection(route, db, scope):
     if not route or not route.grant:
         return {}
     remaining = route.remaining(db)
-    base = route.public["endpoint"].removesuffix("/v1")
-    return {**route.snapshot(), "messages_url": base + "/v1/messages",
-            "credential_available": bool(os.environ.get(route.public["credential_ref"], "").strip()),
+    selected = BINDING in os.environ
+    return {**route.snapshot(), "messages_url": messages_url(route.public["endpoint"]),
+            "credential_available": available(route.public, scope),
+            "credential_source": "keychain" if selected else "environment",
+            "credential_generation": os.environ.get(GENERATION, "") if selected else "",
+            "credential_target": target(scope, route.public),
             "remaining_calls": remaining, "used_calls": route.public["max_calls"] - remaining}
 
 
@@ -83,8 +87,8 @@ class ServiceSettings:
         last = self.latest()
         return {**self.scope, "adapter": core.config.adapter, "state": status,
                 "connection": core.connection, "can_send": bool(ready and remaining),
-                "revision": self.revision(disk) if disk else "", "disk": projection(disk, self.db),
-                "applied": projection(core.live, self.db), "last": json.loads(last["result"]) if last else {}}
+                "revision": self.revision(disk) if disk else "", "disk": projection(disk, self.db, self.scope),
+                "applied": projection(core.live, self.db, self.scope), "last": json.loads(last["result"]) if last else {}}
 
     def record(self, key, method, digest, result):
         with self.db:
@@ -144,7 +148,7 @@ class ServiceSettings:
             self.record(key, method, digest, dict(request_key=key, method=method, state="rejected", reason=str(exc)))
             raise
         if method == "service_review":
-            result.update(state="reviewed", review=projection(route, self.db))
+            result.update(state="reviewed", review=projection(route, self.db, self.scope))
             self.record(key, method, digest, result)
             return result
         result.update(state="applying", target_revision=route.revision)
@@ -184,6 +188,12 @@ class ServiceSettings:
             checked = json.loads(review["result"]) if review else {}
             if checked.get("state") != "reviewed" or checked["revision"] != revision or checked["grant"] != route.grant:
                 raise Rejected("version_conflict")
+            current = projection(route, self.db, self.scope)
+            if any(checked.get("review", {}).get(k) != current[k] for k in
+                   ("credential_source", "credential_generation", "credential_available", "credential_target")):
+                raise Rejected("version_conflict")
+            if BINDING in os.environ and not current["credential_available"]:
+                raise Rejected("credential_missing")
             raw, route = document(fields["draft"], True, route.grant)
         return disk, raw, route, result
 

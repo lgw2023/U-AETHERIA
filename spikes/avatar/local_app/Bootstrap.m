@@ -15,6 +15,8 @@ static NSDictionary *readJSON(NSData *data) {
     id value = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
     return [value isKindOfClass:NSDictionary.class] ? value : nil;
 }
+#import "Keychain.h"
+
 static BOOL validSignature(void) {
     SecStaticCodeRef code = NULL;
     if (SecStaticCodeCreateWithPath((__bridge CFURLRef)NSBundle.mainBundle.bundleURL, 0, &code) != errSecSuccess)
@@ -31,7 +33,13 @@ static BOOL validSignature(void) {
     NSTextField *_path, *_status;
     NSPopUpButton *_mode;
     NSButton *_start, *_chat, *_disconnect;
-    NSString *_root;
+    NSString *_root, *_token, *_previous;
+    NSDictionary *_selected;
+    NSTextField *_credentialInfo;
+    NSSecureTextField *_secret;
+    NSButton *_manage, *_stopOwned, *_write, *_remove, *_authorize;
+    BOOL _interactive, _changing;
+    NSUInteger _queries;
     NSTask *_worker;
     dispatch_group_t _workerExit;
     NSFileHandle *_input;
@@ -47,7 +55,7 @@ static BOOL validSignature(void) {
     return [NSButton buttonWithTitle:title target:self action:action];
 }
 - (void)build {
-    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,600,235)
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,700,420)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable
         backing:NSBackingStoreBuffered defer:NO];
     _window.title = @"开始使用 · 本机连接";
@@ -79,6 +87,22 @@ static BOOL validSignature(void) {
         [self button:@"退出应用" action:@selector(quit:)]]]];
     _start.enabled = _chat.enabled = _disconnect.enabled = NO;
     [stack addArrangedSubview:[self button:@"准备与依赖修复…" action:@selector(preparation:)]];
+    _credentialInfo = [NSTextField wrappingLabelWithString:@"自有连接的凭据来源 · 启动环境"];
+    [_credentialInfo.widthAnchor constraintEqualToAnchor:_path.widthAnchor].active = YES;
+    [stack addArrangedSubview:_credentialInfo];
+    _manage = [self button:@"管理已核对目标的凭据…" action:@selector(manage:)];
+    _stopOwned = [self button:@"停止本应用的连接并管理" action:@selector(stopOwned:)];
+    [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_manage,_stopOwned]]];
+    _secret = [NSSecureTextField new];
+    _secret.placeholderString = @"输入新的项目专用凭据";
+    _secret.accessibilityLabel = @"项目专用凭据";
+    [stack addArrangedSubview:_secret];
+    [_secret.widthAnchor constraintEqualToAnchor:_path.widthAnchor].active = YES;
+    _write = [self button:@"保存或替换凭据" action:@selector(change:)];
+    _remove = [self button:@"移除凭据" action:@selector(change:)];
+    _authorize = [self button:@"系统授权并重新读取" action:@selector(authorize:)];
+    [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_write,_remove,_authorize]]];
+    [self resetEditor];
     NSMenu *menu = [NSMenu new];
     NSMenuItem *app = [NSMenuItem new];
     [menu addItem:app];
@@ -176,8 +200,65 @@ static BOOL validSignature(void) {
     NSError *error;
     if (![_input writeData:bytes error:&error] && !_quitting) [self failed:@"启动进程已断开，请退出并重新打开应用"];
 }
+- (void)resetEditor {
+    _token = _previous = nil;
+    _interactive = _changing = NO;
+    _secret.stringValue = @"";
+    _secret.enabled = _manage.enabled = _stopOwned.enabled = _write.enabled = _remove.enabled = _authorize.enabled = NO;
+}
+- (void)windowClosed:(NSNotification *)note {
+    _secret.stringValue = @"";
+    if (_changing) { [self resetEditor]; [self send:@{@"action":@"credential_end"}]; }
+}
+- (void)manage:(id)sender {
+    [self resetEditor];
+    [self send:@{@"action":@"credential_preview"}];
+}
+- (void)stopOwned:(id)sender {
+    if (!_stopOwned.enabled || !_token) return;
+    _stopOwned.enabled = _manage.enabled = NO;
+    [self send:@{@"action":@"credential_stop",@"token":_token}];
+}
+- (NSString *)describeTarget:(NSDictionary *)s {
+    NSDictionary *t = s[@"target"];
+    return [NSString stringWithFormat:@"%@ · %@\n资料 %@ · Owner %@\n%@ · %@",
+           s[@"service"],t[@"provider"],_path.stringValue,t[@"owner_id"],t[@"messages_url"],t[@"credential_ref"]];
+}
+- (void)readEditor {
+    _queries++;
+    NSDictionary *item = readItem(_selected[@"account"],_interactive);
+    NSString *state = item[@"state"];
+    _previous = item[@"generation"] ?: @"";
+    _write.enabled = _secret.enabled = [@[@"ok",@"missing"] containsObject:state];
+    _remove.enabled = [state isEqual:@"ok"];
+    _authorize.enabled = [@[@"denied",@"cancelled"] containsObject:state];
+    _credentialInfo.stringValue = [NSString stringWithFormat:@"下次连接 · 钥匙串 · %@，尚未连接\n%@",
+                                  itemMessage(state),[self describeTarget:_selected]];
+}
+- (void)authorize:(id)sender {
+    if (!_token || _running) return;
+    _interactive = YES;
+    [self readEditor];
+}
+- (void)change:(id)sender {
+    if (_changing || !_token || _running || ![sender isEnabled]) return;
+    BOOL remove = sender == _remove;
+    if (!remove && (!_secret.stringValue.length || _secret.stringValue.length > 4096 ||
+            [_secret.stringValue rangeOfCharacterFromSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].location != NSNotFound)) {
+        _secret.stringValue = @"";
+        _status.stringValue = @"请输入有效的项目凭据（最多 4096 字符，无空白）";
+        return;
+    }
+    _changing = YES;
+    _write.enabled = _remove.enabled = _secret.enabled = _authorize.enabled = _start.enabled = NO;
+    [self send:@{@"action":@"credential_begin", @"token":_token, @"previous":_previous,
+                 @"operation":remove ? @"remove" : @"save"}];
+}
 - (void)start:(id)sender {
     if (!_start.enabled) return;
+    [self resetEditor];
+    _selected = nil;
+    _credentialInfo.stringValue = @"正在读取当前资料的凭据来源…";
     _running = YES;
     _start.enabled = _path.editable = _mode.enabled = NO;
     _disconnect.enabled = YES;
@@ -192,7 +273,40 @@ static BOOL validSignature(void) {
 - (void)receive:(NSDictionary *)m {
     if (_quitting || !m) return;
     NSString *kind = m[@"kind"];
-    if ([kind isEqual:@"repair"]) {
+    if ([kind isEqual:@"load_item"]) {
+        _queries++;
+        NSDictionary *item = readItem(m[@"account"],NO);
+        NSMutableDictionary *reply = [item mutableCopy];
+        reply[@"action"] = @"loaded"; reply[@"ticket"] = m[@"ticket"];
+        [self send:reply];
+    } else if ([kind isEqual:@"selection"]) {
+        _selected = m[@"selected"];
+        _credentialInfo.stringValue = [NSString stringWithFormat:@"下次连接 · 钥匙串 · %@ · %@\n%@",
+            itemMessage(m[@"state"]),m[@"recovery"],[self describeTarget:_selected]];
+    } else if ([kind isEqual:@"credential_preview"]) {
+        _token = m[@"token"];
+        _selected = m[@"selected"];
+        _stopOwned.enabled = YES;
+        _credentialInfo.stringValue = [NSString stringWithFormat:@"准备切换至钥匙串，确认停止当前自有连接\n%@",
+                                        [self describeTarget:_selected]];
+    } else if ([kind isEqual:@"credential_edit"]) {
+        _selected = m[@"selected"]; _token = m[@"token"];
+        [self readEditor];
+    } else if ([kind isEqual:@"credential_commit"]) {
+        if (!_changing || ![_token isEqual:m[@"token"]] || ![_selected[@"account"] isEqual:m[@"account"]]) return;
+        NSString *result = changeItem(m[@"account"],m[@"previous"],m[@"operation"],m[@"id"],_secret.stringValue,_interactive);
+        [self send:@{@"action":@"credential_end"}];
+        [self resetEditor];
+        _start.enabled = YES;
+        NSString *message = [result isEqual:@"ok"] ? ([m[@"operation"] isEqual:@"remove"] ?
+            @"凭据已移除，尚未连接" : @"已保存，尚未连接") : itemMessage(result);
+        _credentialInfo.stringValue = [NSString stringWithFormat:@"%@\n下次连接 · 钥匙串 · %@",message,[self describeTarget:_selected]];
+    } else if ([kind isEqual:@"credential_error"] || [kind isEqual:@"credential_notice"]) {
+        [self resetEditor];
+        _manage.enabled = _running && _mode.indexOfSelectedItem == 0;
+        _start.enabled = !_running;
+        _credentialInfo.stringValue = m[@"message"];
+    } else if ([kind isEqual:@"repair"]) {
         [self failed:[NSString stringWithFormat:@"%@\n%@", m[@"error"], repair]];
     } else if ([kind isEqual:@"profile"] || [kind isEqual:@"saved"]) {
         NSDictionary *p = m[@"profile"];
@@ -209,9 +323,17 @@ static BOOL validSignature(void) {
     } else if ([kind isEqual:@"health"] && _running) {
         BOOL online = [m[@"core"] isEqual:@"online"];
         _chat.enabled = online;
+        _manage.enabled = online && _mode.indexOfSelectedItem == 0 && !_stopOwned.enabled;
+        if (!_selected && !_token && [_credentialInfo.stringValue hasPrefix:@"正在读取"])
+            _credentialInfo.stringValue = _mode.indexOfSelectedItem == 0 ? @"凭据来源 · Host 启动环境" : @"外部 Host · 从「文字服务…」查看实际来源";
+        if (online && _selected && !_token && [m[@"credential_loaded"] isKindOfClass:NSNumber.class]) {
+            NSString *hostState = [m[@"credential_loaded"] boolValue] ? @"当前 Host 已加载" : @"当前 Host 缺少凭据";
+            if (![_credentialInfo.stringValue containsString:hostState])
+                _credentialInfo.stringValue = [_credentialInfo.stringValue stringByAppendingFormat:@" · %@",hostState];
+        }
         NSString *state = [m[@"runtime"] isKindOfClass:NSString.class] ? m[@"runtime"] : @"";
         NSDictionary *names = @{@"unconfigured":@"文字服务未配置（停用）", @"disabled":@"文字服务已停用",
-            @"credential_missing":@"Host 启动环境缺少凭据", @"ready":@"文字服务已就绪",
+            @"credential_missing":@"当前 Host 缺少凭据", @"ready":@"文字服务已就绪",
             @"credential_source_mismatch":@"DSH 凭据来源不匹配", @"starting":@"DSH 启动中"};
         NSString *service = names[state] ?: [@"DSH 未就绪 · " stringByAppendingString:state];
         if ([state isEqual:@"ready"] && [m[@"grant"] boolValue] && [m[@"remaining_calls"] isEqual:@0])
@@ -219,6 +341,7 @@ static BOOL validSignature(void) {
         _status.stringValue = online ? [NSString stringWithFormat:@"已连接 · %@ Host · %@\n打开角色、文字服务与会话，可稍后配置服务。", m[@"adapter"],service]
                                      : @"Core 不可用。请核对 Host，或退出应用后重连。";
     } else if ([kind isEqual:@"stopped"]) {
+        [self resetEditor];
         _running = NO;
         _chat.enabled = _disconnect.enabled = NO;
         _path.editable = _mode.enabled = _start.enabled = YES;
@@ -232,6 +355,7 @@ static BOOL validSignature(void) {
     _root = [NSUserDefaults.standardUserDefaults stringForKey:@"fixtureRoot"] ?: [_root stringByAppendingString:@"-Probe"];
 #endif
     [self build];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowClosed:) name:NSWindowWillCloseNotification object:_window];
     if (![self coordinate]) return;
 #ifdef PET_INSTRUMENTATION
     [self installFixture];
@@ -332,13 +456,21 @@ static BOOL validSignature(void) {
         } else if ([op isEqual:@"chat"]) [self->_chat performClick:nil];
         else if ([op isEqual:@"disconnect"]) [self->_disconnect performClick:nil];
         else if ([op isEqual:@"show"]) [self show:nil];
+        else if ([op isEqual:@"credential_preview"]) [self->_manage performClick:nil];
+        else if ([op isEqual:@"credential_stop"]) [self->_stopOwned performClick:nil];
+        else if ([op isEqual:@"credential_save"] && self->_secret.enabled) {
+            self->_secret.stringValue = m[@"value"];
+            [self->_write performClick:nil];
+        } else if ([op isEqual:@"credential_remove"]) [self->_remove performClick:nil];
         else if ([op isEqual:@"measure"]) [self measureConnectionOnScreen:[m[@"screen"] unsignedIntegerValue]];
         else if ([op isEqual:@"close"]) [self->_window close];
         else if ([op isEqual:@"quit"]) [NSApp terminate:nil];
         else if ([op isEqual:@"probe"]) [self send:m];
         else if ([op isEqual:@"inspect"]) {
             NSDictionary *row = @{@"status":self->_status.stringValue, @"core":self->_path.stringValue,
-                @"ready":@(self->_start.enabled), @"chat":@(self->_chat.enabled), @"pid":@(getpid()),
+                @"credential":self->_credentialInfo.stringValue, @"can_stop":@(self->_stopOwned.enabled),
+                @"can_edit":@(self->_secret.enabled), @"secret_empty":@(!self->_secret.stringValue.length),
+                @"credential_reads":@(self->_queries), @"ready":@(self->_start.enabled), @"chat":@(self->_chat.enabled), @"pid":@(getpid()),
                 @"launcher":@(self->_worker.processIdentifier), @"window":@(self->_window.windowNumber),
                 @"space":@(self->_window.onActiveSpace), @"visible":@(self->_window.visible &&
                     (self->_window.occlusionState & NSWindowOcclusionStateVisible)), @"nonce":m[@"nonce"] ?: @""};

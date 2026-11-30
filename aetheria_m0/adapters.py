@@ -80,6 +80,9 @@ class DSHAdapter:
             del env["DEEPSEEK_API_KEY"]
             witness = root / "witness"
             witness.mkdir(mode=0o700, exist_ok=True)
+            from .credential_binding import BINDING
+            if BINDING in os.environ:
+                env[BINDING] = os.environ[BINDING]
             env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
                        AETHERIA_LIVE_TOKENS=str(route["max_output_tokens"]), AETHERIA_LIVE_REVISION=live.revision,
                        AETHERIA_LIVE_GRANT=live.grant,

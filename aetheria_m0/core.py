@@ -11,6 +11,7 @@ import sys
 import time
 import uuid
 
+from .credential_binding import loaded
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES
 from .perception import command as perception_command
 from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
@@ -600,7 +601,7 @@ class Core:
                 service = self.store.perception
                 perception = {"perception": service.overview(), "perception_accepted": dict(service.counts),
                               "perception_lifecycle": dict(service.transitions)}
-            return {**perception,
+            return {**perception, **(loaded(self.settings.scope) if self.settings else {}),
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
