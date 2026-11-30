@@ -81,6 +81,13 @@ static NSImage *fullPortrait(NSData *data) {
     NSDictionary *_expressionEntries, *_expressionScope;
     NSString *_expressionID, *_candidateID, *_rendererLease;
     NSImage *_expressionImage;
+    NSDictionary *_automaticRequest;
+    BOOL (^_validIntent)(void);
+    PetDrawValidation _validateDraw;
+    void (^_receipt)(NSArray *);
+    NSString *_automaticID;
+    NSUInteger _expressionReads;
+    BOOL _leaseInvalid;
     ExpressionLoad *_expressionLoad;
     NSUInteger _expressionGeneration, _assignments;
     BOOL _expressionsInstalled, _staticLoading;
@@ -133,6 +140,7 @@ static NSImage *fullPortrait(NSData *data) {
 - (NSDictionary *)metrics {
     return @{@"client_build":[NSBundle.mainBundle objectForInfoDictionaryKey:@"AetheriaSourceCommit"] ?: @"",
              @"expression":@{@"selected":_expressionID ?: @"", @"candidate":_candidateID ?: @"",
+                             @"automatic":_automaticID ?: @"", @"reads":@(_expressionReads),
                              @"generation":@(_expressionGeneration), @"temporary_image":@(_expressionImage != nil),
 #ifdef PET_INSTRUMENTATION
                              @"live_decoded_images":@([self liveExpressionImageCount]),
@@ -186,6 +194,7 @@ static NSImage *fullPortrait(NSData *data) {
     if (!_character || [_character isEqual:@"local-avatar"]) return;
     [self cancel];
     NSDictionary *reply = post(@"outfit_restore", @{@"character_id":_character});
+    _leaseInvalid = NO;
     _rendererLease = reply[@"renderer_lease"];
     _awaitingCore = !reply[@"active"];
     if (_awaitingCore) { _status = @"Core 未连接，可重试恢复"; return; }
@@ -297,15 +306,28 @@ static NSImage *fullPortrait(NSData *data) {
 - (NSDictionary *)baseScope {
     if (!_rendererLease || ![self boundFor:@"base"] || _view.hidden || !_view.window.visible ||
         !(_view.window.occlusionState & NSWindowOcclusionStateVisible)) return nil;
-    return @{@"character_id":_character, @"active":_active, @"renderer_lease":_rendererLease,
+    return @{@"character_id":_character, @"active":_active, @"renderer_lease":_rendererLease, @"target_revision":@(_revision),
              @"digest":config[@"base_expressions"][@"digest"]};
 }
 - (BOOL)validExpressionScope:(NSDictionary *)scope {
     return scope && [scope isEqual:[self baseScope]] && [post(@"expression_check", scope)[@"valid"] boolValue];
 }
-- (NSDictionary *)expressionWatch { return _expressionScope; }
+- (BOOL)ownsPresentation { return _active || _preview || _ticket || _awaitingCore || _staticLoading; }
+- (NSDictionary *)automaticScope { return _leaseInvalid ? nil : [self baseScope]; }
+- (NSDictionary *)expressionWatch {
+    NSDictionary *scope = _expressionScope ?: (_watchBaseBinding ? [self baseScope] : nil);
+    if (!scope) return nil;
+    NSMutableDictionary *watch = [scope mutableCopy];
+    watch[@"expression_generation"] = @(_expressionGeneration);
+    watch[@"automatic_mode"] = @(_watchBaseBinding);
+    return watch;
+}
 - (void)checkedWatch:(NSDictionary *)watch reply:(NSDictionary *)reply {
-    if (!watch || watch != _expressionScope || [reply[@"bound"] boolValue]) return;
+    if (!watch || ![watch isEqual:[self expressionWatch]]) return;
+    if ([reply[@"valid"] boolValue]) { _leaseInvalid = NO; return; }
+    if (!_watchBaseBinding && [reply[@"bound"] boolValue]) return;
+    _leaseInvalid = YES;
+    [self retireAutomatic];
     [self clearExpression];
     id active = reply[@"active"];
     if (active && ![_active isEqual:active]) {
@@ -327,7 +349,29 @@ static NSImage *fullPortrait(NSData *data) {
 #endif
     [self show:_expressionImage ?: _saved];
 }
+- (void)finishAutomatic:(BOOL)drawn {
+    if (!_receipt) return;
+    if (drawn) {
+        _receipt(@[@"accepted", @"started", @"visual_committed"]);
+        _receipt(@[@"accepted", @"started", @"visual_committed", @"completed"]);
+    } else {
+        _receipt(@[@"accepted", @"started", @"failed"]);
+    }
+    _receipt = nil;
+    _validIntent = nil;
+    _validateDraw = nil;
+}
+- (void)retireAutomatic {
+    if (_automaticRequest) [self clearExpression];
+}
+- (void)prepareAutomatic {
+    [self stopMotion];
+    [self clearExpression];
+}
 - (void)clearExpression {
+    [self finishAutomatic:NO];
+    _automaticID = nil;
+    _automaticRequest = nil;
     if (!_candidateID && !_expressionScope) return;
     _expressionID = nil;
     _expressionImage = nil;
@@ -335,35 +379,56 @@ static NSImage *fullPortrait(NSData *data) {
     [self discardExpressionCandidate];
 }
 - (void)expressionFailed {
+    NSDictionary *request = _automaticRequest;
+    if (request) {
+        [self finishAutomatic:NO];
+        _expressionImage = nil;
+        _automaticID = nil;
+        _automaticRequest = nil;
+    }
     [self discardExpressionCandidate];
     if (!_expressionImage) _expressionScope = nil;
     _status = @"表情未显示，请检查表情包或重试";
-    evidence(@{@"kind":@"expression_failed", @"state":[self metrics]});
+    evidence(@{@"kind":@"expression_failed", @"request":request ?: @{}, @"state":[self metrics]});
+}
+- (void)confirmExpression:(NSDictionary *)entry image:(NSImage *)displayed
+                generation:(NSUInteger)generation validated:(BOOL)validated {
+    if (generation != _expressionGeneration || !displayed || displayed != _view.image) return;
+    BOOL current = _automaticRequest ? (validated && _validIntent() && [_expressionScope isEqual:[self baseScope]])
+                                     : [self validExpressionScope:_expressionScope];
+    if (!current) { [self expressionFailed]; return; }
+    [_deadline invalidate];
+    _deadline = nil;
+    [CATransaction flush];
+    _candidateID = nil;
+    BOOL neutral = [entry[@"id"] isEqual:@"E02"];
+    _automaticID = _automaticRequest ? entry[@"id"] : nil;
+    _expressionID = neutral || _automaticRequest ? nil : entry[@"id"];
+    _expressionImage = neutral ? nil : displayed;
+    if (neutral && !_automaticRequest) _expressionScope = nil;
+    _status = nil;
+    evidence(@{@"kind":@"expression_display", @"request":_automaticRequest ?: @{}, @"entry":entry, @"state":[self metrics],
+               @"window_number":@(_view.window.windowNumber), @"scale":@(_view.window.backingScaleFactor)});
+    [self finishAutomatic:YES];
 }
 - (void)presentExpression:(NSImage *)image entry:(NSDictionary *)entry generation:(NSUInteger)generation {
     if (generation != _expressionGeneration) return;
-    if (!image || ![self validExpressionScope:_expressionScope]) { [self expressionFailed]; return; }
+    if (!image || (_validIntent && !_validIntent()) || ![self validExpressionScope:_expressionScope]) { [self expressionFailed]; return; }
     __weak PetOutfits *weak = self;
 #ifdef PET_INSTRUMENTATION
     if (image != _saved) [_expressionImages addObject:image];
 #endif
     __weak NSImage *drawImage = image;
     _view.didDraw = ^{
-        NSImage *displayed = drawImage;
         PetOutfits *s = weak;
-        if (!s || generation != s->_expressionGeneration || !displayed || displayed != s->_view.image) return;
-        if (![s validExpressionScope:s->_expressionScope]) { [s expressionFailed]; return; }
-        [s->_deadline invalidate];
-        s->_deadline = nil;
-        [CATransaction flush];
-        s->_candidateID = nil;
-        BOOL neutral = [entry[@"id"] isEqual:@"E02"];
-        s->_expressionID = neutral ? nil : entry[@"id"];
-        s->_expressionImage = neutral ? nil : displayed;
-        if (neutral) s->_expressionScope = nil;
-        s->_status = nil;
-        evidence(@{@"kind":@"expression_display", @"entry":entry, @"state":[s metrics],
-                   @"window_number":@(s->_view.window.windowNumber), @"scale":@(s->_view.window.backingScaleFactor)});
+        if (!s || generation != s->_expressionGeneration) return;
+        if (s->_validateDraw) {
+            s->_validateDraw(^(BOOL valid) {
+                [weak confirmExpression:entry image:drawImage generation:generation validated:valid];
+            });
+        } else {
+            [s confirmExpression:entry image:drawImage generation:generation validated:YES];
+        }
     };
 #ifdef PET_INSTRUMENTATION
     _view.preventDraw = [_testExpressionDraw isEqual:@"fail"];
@@ -397,6 +462,7 @@ static NSImage *fullPortrait(NSData *data) {
                 [s loadLatestExpression];
         });
     };
+    ++_expressionReads;
     _expressionLoad = load;
     [_loader addOperation:load];
 }
@@ -404,11 +470,26 @@ static NSImage *fullPortrait(NSData *data) {
     NSDictionary *entry = _expressionEntries[code], *scope = [self baseScope];
     BOOL neutral = [code isEqual:@"E02"];
     if (!entry || (!neutral && !_expressionsInstalled) || ![self validExpressionScope:scope]) return;
+    if (self.willChangePresentation) self.willChangePresentation(YES);
+    [self startExpression:code scope:scope];
+}
+- (void)presentAutomatic:(NSString *)code request:(NSDictionary *)request
+                   valid:(BOOL (^)(void))valid validateDraw:(PetDrawValidation)validateDraw
+                 receipt:(void (^)(NSArray *))receipt {
+    _automaticRequest = request;
+    _validIntent = [valid copy];
+    _validateDraw = [validateDraw copy];
+    _receipt = [receipt copy];
+    receipt(@[@"accepted"]);
+    receipt(@[@"accepted", @"started"]);
+    [self startExpression:code scope:request[@"outfit_scope"]];
+}
+- (void)startExpression:(NSString *)code scope:(NSDictionary *)scope {
     [self stopMotion];
     [self discardExpressionCandidate];
     _expressionScope = scope;
     _candidateID = code;
-    if (neutral) [self presentExpression:_saved entry:entry generation:_expressionGeneration];
+    if ([code isEqual:@"E02"]) [self presentExpression:_saved entry:_expressionEntries[code] generation:_expressionGeneration];
     else [self loadLatestExpression];
 }
 - (void)setAllowsMotion:(BOOL)allowed {
@@ -442,6 +523,7 @@ static NSImage *fullPortrait(NSData *data) {
     if (![self canPlayMotion:outfit]) return;
     NSString *revision = [self resourceRevision:outfit verify:NO];
     if (!revision) return;
+    if (self.willChangePresentation) self.willChangePresentation(YES);
     [self stopMotion];
     [self clearExpression];
     [self show:_saved]; // WorkshopPlayer captures this confirmed neutral as idle.
@@ -555,6 +637,18 @@ static NSImage *fullPortrait(NSData *data) {
     _motionLoad = op;
     [_loader addOperation:op];
 }
+- (NSURL *)repairSample:(NSString *)message {
+#ifdef PET_INSTRUMENTATION
+    if (_testRepairSample && [config[@"probe"] boolValue]) {
+        NSURL *url = [NSURL fileURLWithPath:_testRepairSample];
+        _testRepairSample = nil;
+        return url;
+    }
+#endif
+    NSOpenPanel *picker = NSOpenPanel.openPanel;
+    picker.message = message;
+    return [picker runModal] == NSModalResponseOK ? picker.URL : nil;
+}
 - (void)action:(NSString *)name {
     NSArray *parts = [name componentsSeparatedByString:@"/"];
     if (parts.count < 2) return;
@@ -567,14 +661,14 @@ static NSImage *fullPortrait(NSData *data) {
     if ([mode isEqual:@"expression-install"]) {
         NSDictionary *scope = [self baseScope];
         if (parts.count != 2 || ![self validExpressionScope:scope]) return;
-        [self stopMotion];
-        [self clearExpression];
-        NSOpenPanel *picker = NSOpenPanel.openPanel;
-        picker.message = @"选择栖光 C03 已验原件的 sample.json";
-        if ([picker runModal] == NSModalResponseOK && [self validExpressionScope:scope]) {
+        NSURL *sample = [self repairSample:@"选择栖光 C03 已验原件的 sample.json"];
+        if (sample && [self validExpressionScope:scope]) {
             NSMutableDictionary *fields = [scope mutableCopy];
-            fields[@"sample"] = picker.URL.path;
+            if (self.willChangePresentation) self.willChangePresentation(NO);
+            [self prepareAutomatic];
+            fields[@"sample"] = sample.path;
             if ([post(@"expression_install", fields)[@"installed"] boolValue]) {
+                if (self.willChangePresentation) self.willChangePresentation(YES);
                 _expressionsInstalled = YES;
                 _status = nil;
             } else _status = @"安装失败，请选择完整的 C03 原件样本";
@@ -587,6 +681,9 @@ static NSImage *fullPortrait(NSData *data) {
         return;
     }
     if ([mode isEqual:@"restore"]) { [self restore]; return; }
+    if ([mode isEqual:@"cancel"]) { if (_preview || _ticket) [self cancel]; return; }
+    if (parts.count != 3 || !_motions[outfit] ||
+        ![@[@"preview", @"apply", @"repair", @"motion-install", @"faildraw"] containsObject:mode]) return;
     BOOL motion = [mode isEqual:@"motion-install"];
     NSMutableDictionary *scope = nil;
     if (motion) {
@@ -595,24 +692,24 @@ static NSImage *fullPortrait(NSData *data) {
         scope[@"scope_only"] = @YES;
         if (![post(@"motion_check", scope)[@"valid"] boolValue]) return;
     }
-    [self cancel];
     _status = nil;
 #ifdef PET_INSTRUMENTATION
-    if ([mode isEqual:@"faildraw"] && [config[@"probe"] boolValue]) {
-        _view.preventDraw = YES;
+    BOOL failDraw = [mode isEqual:@"faildraw"] && [config[@"probe"] boolValue];
+    if (failDraw) {
         mode = @"apply";
     }
 #endif
-    if ([mode isEqual:@"cancel"]) return;
     if ([mode isEqual:@"repair"] || [mode isEqual:@"motion-install"]) {
-        NSOpenPanel *picker = NSOpenPanel.openPanel;
-        picker.message = @"选择对应已验原件的 sample.json";
-        if ([picker runModal] == NSModalResponseOK) {
+        NSURL *sample = [self repairSample:@"选择对应已验原件的 sample.json"];
+        if (sample) {
+            if (self.willChangePresentation) self.willChangePresentation(NO);
+            [self cancel];
             NSMutableDictionary *fields = motion ? [scope mutableCopy] :
                 [@{@"character_id":_character, @"outfit_id":outfit} mutableCopy];
-            fields[@"sample"] = picker.URL.path;
+            fields[@"sample"] = sample.path;
             NSDictionary *r = post(motion ? @"motion_install" : @"outfit_install", fields);
             if ([r[@"installed"] boolValue]) {
+                if (self.willChangePresentation) self.willChangePresentation(YES);
                 if (motion) [_installed addObject:outfit];
                 else [self restore];
             }
@@ -626,9 +723,18 @@ static NSImage *fullPortrait(NSData *data) {
     if ([mode isEqual:@"apply"]) {
         NSDictionary *r = post(@"outfit_begin", @{@"character_id":_character, @"outfit_id":outfit});
         if (!r[@"ticket"]) { _status = @"应用请求失败，请重试恢复"; return; }
+        if (self.willChangePresentation) self.willChangePresentation(YES);
+        [self cancel];
         _ticket = r[@"ticket"];
         evidence(@{@"kind":@"outfit_pending", @"ticket":_ticket, @"previous":_active ?: @{}});
-    } else _preview = outfit;
+    } else {
+        if (self.willChangePresentation) self.willChangePresentation(YES);
+        [self cancel];
+        _preview = outfit;
+    }
+#ifdef PET_INSTRUMENTATION
+    _view.preventDraw = failDraw;
+#endif
     [self load:outfit mode:mode];
 }
 - (void)choose:(NSMenuItem *)item { [self action:item.representedObject]; }

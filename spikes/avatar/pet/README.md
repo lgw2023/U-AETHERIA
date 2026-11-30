@@ -488,3 +488,16 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:spikes/avatar:spikes/avatar/pet \
   python3 spikes/avatar/pet/base_expression_acceptance.py \
   --seed "$DUAL_SEED" --sample "$C03/sample.json" --output "$NEW_EVIDENCE"
 ```
+
+### 栖光基础装会话跟随
+
+在默认桌宠入口绑定真实 Core 角色和会话，应用基础装并安装已验的全身八表情包。右键角色或点菜单栏图标，选择「恢复自动表现」，打开「自动表情」。通过「快捷聊天…」发送消息，首段文字前显示认真，流式回复时显示自然微笑，结束后恢复平静。
+
+选择「栖光外观」中的手动表情、动作、恢复平静、预览或应用衣装会接管窗口。动作结束后仍保持手动。再次选择「恢复自动表现」即可查看当前回合。模式保存在私有窗口资料中，升级后首次启用仍需用户选择。关闭自动表情使用 E02，暂停动作会暂停跟随，减少动态允许静态跟随。资源修复后可直接恢复自动。
+
+使用本地 DSH 和受控 loopback Provider 运行专项。输入沿用双动作种子及已验 C03 样本。
+
+```sh
+PYTHONPATH=.:spikes/avatar:spikes/avatar/pet python3.12 -B spikes/avatar/pet/state_follow_acceptance.py \
+  --seed "$DUAL_SEED" --sample "$C03/sample.json" --dsh "$DSH" --output "$NEW_OUTPUT" --seconds 1800
+```

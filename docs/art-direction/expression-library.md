@@ -6,7 +6,7 @@
 
 当前八款外观均可在 macOS 菜单中手动选择八种半身表情；选中后保持到下一次选择。工坊播放器替换整个图像视图，现有表情不等于在 Q 版身体上实时替换眼睛、嘴巴。现状依据 [桌宠说明](../../spikes/avatar/pet/README.md) 与 [WorkshopPlayer](../../spikes/avatar/pet/WorkshopPlayer.mm)，核查基线为 `1dd01dfbc7b5b2185fd7b31609d450b4edf419b4`。
 
-建议为同一角色制作两份对应图稿：桌宠使用保持全身比例的表情组，聊天/外观工作室使用半身表情组。先统一识别点、脸部构造和裁切，再决定是否接入分层动画。栖光C03已完成全身E01–E08 R01及匹配半身R01，E02沿用母版、E07选第二稿，网页切换已验收；已确认基础装的 PetWindow 可安装全身八图并手动选择、保持、恢复 E02；半身接入、自动会话映射及分层动画另行推进。[实窗与原件记录](../quality/qiguang-pet-base-expressions-r01.md)。版本与实测入口见[栖光制作基线](qiguang-c03-selection-review.md)。其他角色按自身实际资源登记。
+建议为同一角色制作两份对应图稿：桌宠使用保持全身比例的表情组，聊天/外观工作室使用半身表情组。先统一识别点、脸部构造和裁切，再决定是否接入分层动画。栖光C03已完成全身E01–E08 R01及匹配半身R01，E02沿用母版、E07选第二稿，网页切换已验收；已确认基础装的 PetWindow 可安装全身八图并手动选择、保持、恢复 E02；显式启用会话跟随后可显示 E02、E07 和 E01。半身接入及分层动画另行推进。[会话映射](../specifications/avatar-state-to-expression-mapping.md#栖光基础装静态跟随-r01)。[实窗与原件记录](../quality/qiguang-pet-base-expressions-r01.md)。版本与实测入口见[栖光制作基线](qiguang-c03-selection-review.md)。其他角色按自身实际资源登记。
 
 ## 2. 八种表情的画法
 

@@ -280,7 +280,7 @@ def bridge(args, catalog):
                     result = chat.call(key, item)
                 elif chat and key in MEMORY_FIELDS:
                     result = chat.memory_call(key, item)
-                elif native_link and key in ("workshop_state", "workshop_receipt", "workshop_retire"):
+                elif native_link and key in ("workshop_state", "workshop_validate", "workshop_receipt", "workshop_retire"):
                     result = native_link.call(key, item)
                     if key == "workshop_receipt" and config["probe"]:
                         # Pre-A4 probes did not number their attempts.
