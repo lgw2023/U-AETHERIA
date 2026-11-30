@@ -2,9 +2,13 @@
 
 ## 当前实验实现
 
-[IOS-01 独立客户端](../../clients/ios/README.md)与 [IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 已合并，提供 SwiftUI 四页、内存 Mock、Debug Simulator 前台 WKWebView 和既有 Spike B 只读资源桥。[渲染验收范围](../../clients/ios/renderer/README.md)区分合成画布、固定摘要原画与 Hiyori 开发样本。
+[IOS-01 独立客户端](../../clients/ios/README.md)、[IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 与 [IOS-03 / PR #174](https://github.com/lgw2023/U-AETHERIA/pull/174) 已合并，提供 SwiftUI 四页、内存 Mock、Debug Simulator 前台 WKWebView、本地分段对话、取消与原回合核对。[渲染验收范围](../../clients/ios/renderer/README.md)区分合成画布、固定摘要原画与 Hiyori 开发样本；[对话说明](../../clients/ios/dialogue/README.md)记录本地 Mock 与当前公共契约草案 fixtures。
 
-当前 [IOS-03 / Issue #171](https://github.com/lgw2023/U-AETHERIA/issues/171)增加确定性的本地分段对话、取消与原回合核对，以及直接读取现有 OpenAPI/Event 草案的兼容 fixtures。进入后台退役本地旧流，恢复只核对既有回合；草稿仍需显式发送。[运行与验收说明](../../clients/ios/dialogue/README.md)记录 Mock 权威、候选 DTO 和真实公共接口的区别。此实现不连接真实 Mac；iOS 17 等配置仅用于实验，不冻结下述平台选型。实际通过范围以 PR 绑定提交的验收记录为准。
+IOS-03 受测提交 `81126990188159337054bad7bd4c20a1b5a606c9` 已通过仓库四组、当时的 iOS 七阶段、83 项 Swift 测试和 12 项原生 UI 测试；实际 VoiceOver 实听未执行。合并提交为 `487bd147f9fbde95d5f96f2b48f7908bac0467d0`。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/174#issuecomment-7272942889)记录布局、生命周期、草稿和焦点专项结果。
+
+当前 [IOS-04 / Issue #180](https://github.com/lgw2023/U-AETHERIA/issues/180) 已实现独立 Core 会话模式，等待 Mac 正式验收。仅 Debug Simulator 显式启用时，原生客户端使用真实 `URLSession`，经 `127.0.0.1` 临时 HTTP 桥访问既有私有 Host/Core 和 SQLite；专属 profile 只运行 `mock` adapter 的合成数据。默认四页及原有 12 项 Mock 回归继续保留。进入后台退役旧响应，恢复查询原 operation；草稿仍需显式发送，连接失败不会生成本地成功回执。
+
+[Core 会话说明](../../clients/ios/core-session.md)记录运行和证据要求。IOS-04 验收目标为当前九阶段、108 项 Swift 测试及 16 项原生 UI 测试，尚未取得 Mac 通过结论。`core-network` 自动将 Swift 身份/内容与 SQLite 核对；原生新增 4 项 receipt 另须在 Mac 与对应 audit 逐项核对。本切片未交付公共 API、设备配对或产品同步；iOS 17 等配置仅用于实验，不冻结下述平台选型。
 
 ## 技术方向
 

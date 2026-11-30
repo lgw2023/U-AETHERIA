@@ -1,5 +1,6 @@
 import base64
 import copy
+import json
 from pathlib import Path
 import plistlib
 import stat
@@ -42,6 +43,15 @@ class TestRunnerFixtureTests(unittest.TestCase):
         self.assertEqual({name + "_BASE64" for name in self.values}, set(environment))
         for name, url in self.values.items():
             self.assertEqual(base64.b64decode(environment[name + "_BASE64"], validate=True).decode(), url)
+
+    def test_core_configuration_round_trips_without_rewriting_or_leaking_into_original(self):
+        payload = json.dumps({"base_url": "http://127.0.0.1:23456", "token": "fixture-" + "x" * 32,
+                              "bridge_id": "fixture-" + "y" * 32}, ensure_ascii=True)
+        original = {"AetheriaPreviewUITests": {"TestHostPath": "__TESTROOT__/Runner.app"}}
+        result = inject_test_environment(original, {"AETHERIA_CORE_CONFIG": payload})
+        encoded = result["AetheriaPreviewUITests"]["EnvironmentVariables"]["AETHERIA_CORE_CONFIG_BASE64"]
+        self.assertEqual(base64.b64decode(encoded, validate=True).decode("ascii"), payload)
+        self.assertNotIn("EnvironmentVariables", original["AetheriaPreviewUITests"])
 
     def test_missing_or_malformed_target_fails_instead_of_silent_skip(self):
         for document in ({}, {"TestConfigurations": [{"TestTargets": []}]},

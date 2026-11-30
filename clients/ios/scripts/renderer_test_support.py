@@ -1,4 +1,4 @@
-"""Ephemeral Simulator renderer fixtures and xctestrun environment injection."""
+"""Ephemeral renderer fixtures and private Simulator xctestrun injection."""
 
 from contextlib import contextmanager, ExitStack
 import base64
@@ -37,11 +37,12 @@ def inject_test_environment(document, values):
     if not candidates:
         raise ValueError("No AetheriaPreviewUITests target in the generated xctestrun.")
     # A literal http:// URL is rewritten as http:/ when Xcode expands test paths.
+    # IOS-04 also supplies ASCII JSON configuration through this same envelope.
     encoded = {name + "_BASE64": base64.b64encode(url.encode("ascii")).decode("ascii")
                for name, url in values.items()}
     for target in candidates:
         # Xcode launches the UI test runner as the test host. Preserve all of its
-        # generated injection/library settings and add only the two fixture URLs.
+        # generated injection/library settings and add only fixture configuration.
         for key in ("EnvironmentVariables", "TestingEnvironmentVariables"):
             environment = target.setdefault(key, {})
             if not isinstance(environment, dict):
