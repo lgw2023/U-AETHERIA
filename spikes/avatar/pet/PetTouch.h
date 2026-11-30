@@ -13,8 +13,6 @@
 - (void)finish;
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)metrics;
-#endif
-#ifdef PET_INSTRUMENTATION
 @property(copy) NSString *drawFixture;
 #endif
 @end

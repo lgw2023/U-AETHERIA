@@ -2,9 +2,21 @@
 #import "../apple/Spike.h"
 #import <QuartzCore/QuartzCore.h>
 
+@interface SmileLoad : NSOperation
+@property(copy) NSImage *(^prepare)(void);
+@property(strong) NSImage *image;
+@end
+
+@implementation SmileLoad
+- (void)main {
+    if (!self.cancelled) self.image = self.prepare();
+    self.prepare = nil;
+}
+@end
+
 @implementation PetTouch {
     NSOperationQueue *_queue;
-    NSOperation *_operation;
+    SmileLoad *_operation;
     NSURL *_log;
     NSMutableArray *_events;
     NSDictionary *_request;
@@ -111,16 +123,16 @@
     ++_loads;
     [self record:@"accepted" reason:@"" at:nowMs()];
     __weak PetTouch *weak = self;
-    NSBlockOperation *operation = [NSBlockOperation new];
-    __weak NSOperation *weakOp = operation;
-    __block NSImage *image = nil;
-    [operation addExecutionBlock:^{ if (!weakOp.cancelled) image = load(); }];
+    SmileLoad *operation = [SmileLoad new];
+    operation.prepare = load;
+    __weak SmileLoad *weakOp = operation;
     operation.completionBlock = ^{
         dispatch_async(dispatch_get_main_queue(), ^{
             PetTouch *s = weak;
-            if (!s || s->_operation != weakOp) return;
+            SmileLoad *finished = weakOp;
+            if (!s || !finished || s->_operation != finished) return;
             s->_operation = nil;
-            [s display:image token:token];
+            [s display:finished.image token:token];
         });
     };
     _operation = operation;

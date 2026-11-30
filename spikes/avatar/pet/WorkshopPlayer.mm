@@ -82,8 +82,12 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
         return nil;
     // The pinned 4000px boards have eight 500px columns with captions above and below.
     size_t height = CGImageGetHeight(board);
-    if (CGImageGetWidth(board) != 4000 || height <= 128)
+    if (CGImageGetWidth(board) != 4000 || height <= 128) {
+        @synchronized (self) {
+            if (_images[@"workshop/expressions"] == sheet) [_images removeObjectForKey:@"workshop/expressions"];
+        }
         return nil;
+    }
     NSMutableArray *images = [NSMutableArray arrayWithCapacity:8];
     for (NSUInteger column = 0; column < 8; column++) {
         CGRect rect = CGRectMake(column * 500 + 30, 86, 440, height - 126);
@@ -357,8 +361,10 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
     if (pose && [self select:pose motionAllowed:NO] && _view.image) {
         if ([state isEqual:@"idle"] && [_view respondsToSelector:@selector(displayForReceipt)]) {
             PortraitView *portrait = (PortraitView *)_view;
-            [portrait displayForReceipt];
-            _idleDrawn = portrait.lastVisibleDrawMs > 0;
+            if (!portrait.didDraw) {
+                [portrait displayForReceipt];
+                _idleDrawn = portrait.lastVisibleDrawMs > 0;
+            }
         } else [_view displayIfNeeded];
         receipt(visible);
         receipt(done);

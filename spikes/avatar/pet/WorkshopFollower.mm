@@ -29,7 +29,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     std::atomic<NSUInteger> _queueDepth;
     double _readMs, _longestReadMs;
 #endif
-    BOOL _completedIdleDraw, _enabled, _motion, _expressions, _polling, _switching, _finished;
+    BOOL _readUnavailable, _completedIdleDraw, _enabled, _motion, _expressions, _polling, _switching, _finished;
     NSDictionary *_current, *_binding, *_staticScope;
     PetOutfits *_staticTarget;
     NSMutableArray<NSDictionary *> *_pending;
@@ -47,7 +47,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 }
 
 - (NSDictionary *)completedIdle {
-    if (!_enabled || _switching || !_completedIdleDraw ||
+    if (!_enabled || _switching || _readUnavailable || !_completedIdleDraw ||
         [_current[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000) return nil;
     return [_current dictionaryWithValuesForKeys:@[@"command_id", @"core_epoch", @"generation", @"revision"]];
 }
@@ -227,6 +227,12 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 #endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
+            self->_readUnavailable = !item || item[@"unavailable"] != nil;
+            if (!self->_staticTarget && self->_readUnavailable) {
+                // Default playback keeps its original expiry fence during a transport outage.
+                if (self->_willReplaceCommand) self->_willReplaceCommand();
+                return;
+            }
             NSMutableDictionary *request = [item mutableCopy];
             [request addEntriesFromDictionary:body];
             [self apply:request revision:revision];

@@ -39,6 +39,7 @@ static NSString *json(id value) {
 @implementation PetPanel {
     NSPoint _down, _origin;
     Pet::Gesture _gesture;
+    BOOL _trackingLeft;
 }
 - (BOOL)canBecomeKeyWindow {
     return YES;
@@ -47,15 +48,19 @@ static NSString *json(id value) {
     NSPoint screen = [self convertPointToScreen:e.locationInWindow];
     switch (e.type) {
     case NSEventTypeLeftMouseDown:
+        _trackingLeft = YES;
         _down = screen;
         _origin = self.frame.origin;
         _gesture = Pet::Gesture(screen.x, screen.y);
         return;
     case NSEventTypeLeftMouseDragged:
+        if (!_trackingLeft) return;
         if (_gesture.move(screen.x, screen.y))
             [self setFrameOrigin:NSMakePoint(_origin.x + screen.x - _down.x, _origin.y + screen.y - _down.y)];
         return;
     case NSEventTypeLeftMouseUp:
+        if (!_trackingLeft) return;
+        _trackingLeft = NO;
         _gesture.move(screen.x, screen.y);
         if (_gesture.tap())
             self.tap(e.locationInWindow);
@@ -63,6 +68,7 @@ static NSString *json(id value) {
             self.moved();
         return;
     case NSEventTypeRightMouseDown:
+        _trackingLeft = NO;
         self.actions(e);
         return;
     default:
@@ -93,6 +99,7 @@ static NSString *json(id value) {
     BOOL _finishing;
 #ifdef PET_INSTRUMENTATION
     NSNumber *_testReduced;
+    NSString *_testAfterTouch;
 #endif
     BOOL _hasPortrait;
     QuickChat *_chat;
@@ -540,8 +547,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         if ([row[1] isEqual:@"move"])
             i.enabled = NSScreen.screens.count > 1;
         if ([row[1] isEqual:@"gesture"])
-            i.enabled =
-                [self liveTapAvailable] || [self touchScope] != nil;
+            i.enabled = [self liveTapAvailable] || ([self touchScope] && (_touch.active || !_touch.loading));
         i.state = [self flag:row[1]] ? NSControlStateValueOn : NSControlStateValueOff;
     }
     [_outfits addMenu:menu];
@@ -1071,6 +1077,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (void)received:(NSNotification *)n {
     NSDictionary *r = n.object;
     NSString *kind = r[@"kind"];
+#ifdef PET_INSTRUMENTATION
+    if ([kind isEqual:@"pet_touch"] && [@[@"failed", @"cancelled"] containsObject:r[@"event"][@"phase"]])
+        _testAfterTouch = nil;
+    if ([kind isEqual:@"pet_touch"] && _testAfterTouch && [r[@"event"][@"phase"] isEqual:@"visible"]) {
+        NSString *action = _testAfterTouch;
+        _testAfterTouch = nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self action:action]; });
+    }
+#endif
     if ([kind isEqual:@"pet_ready"]) {
         _ready = YES;
         _timedOut = NO;
@@ -1082,6 +1097,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [self updateVisibility];
     } else if ([kind isEqual:@"receipt"] && [r[@"command_id"] hasPrefix:@"bind-"] &&
                [r[@"status"] isEqual:@"accepted"]) {
+        [self retireTouch:@"generation"];
         _generation = [r[@"presentation_generation"] integerValue];
         _asset = @"loading";
         [self armDeadline];
@@ -1318,6 +1334,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     else if ([action isEqual:@"close"]) [self->_appearance.window performClose:nil];
                     else [self->_appearance press:action];
                     [self reportWindow:@"appearance_action"];
+                } else if (command[@"touch_then"]) {
+                    self->_testAfterTouch = command[@"touch_then"];
+                    [self requestTouch:nil];
+                    if (!self->_touch.active) self->_testAfterTouch = nil;
                 } else if (command[@"touch_draw"]) {
                     self->_touch.drawFixture = command[@"touch_draw"];
                     [self requestTouch:nil];
