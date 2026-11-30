@@ -13,24 +13,18 @@ class AppearanceManagerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             link = OutfitLink(root, "character", StaticPackages(root / "static"))
-            files = [root / "pack", root / "neutral"]
-            check = Mock()
-            self.assertEqual(link.package_status("base-motion", files, check), "missing")
-            check.assert_not_called()
-            for path in files:
-                path.write_bytes(b"valid")
+            pack = link.expression_packs["base"]
+            self.assertEqual(link.resources()["expressions"], "missing")
+            pack.path.parent.mkdir()
+            pack.path.write_bytes(b"invalid plist")
+            self.assertEqual(link.resources()["expressions"], "damaged")
+            counts = link.diagnostics.counts["base"]
+            reads = counts["full_reads"]
             for _ in range(20):
-                self.assertEqual(link.package_status("base-motion", files, check), "ready")
-            check.assert_called_once_with()
-            files[1].unlink()
-            check.side_effect = FileNotFoundError
-            for _ in range(2):
-                self.assertEqual(link.package_status("base-motion", files, check), "damaged")
-            self.assertEqual(check.call_count, 2)
-            files[1].write_bytes(b"restored")
-            check.side_effect = None
-            self.assertEqual(link.package_status("base-motion", files, check), "ready")
-            self.assertEqual(check.call_count, 3)
+                self.assertEqual(link.resources()["expressions"], "damaged")
+            self.assertEqual(counts["full_reads"], reads)
+            pack.path.unlink()
+            self.assertEqual(link.resources()["expressions"], "missing")
 
     def test_previous_session_stays_retired_after_returning_to_same_target(self):
         with tempfile.TemporaryDirectory() as directory:

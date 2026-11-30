@@ -17,7 +17,7 @@ import threading
 import time
 from urllib.parse import unquote, urlsplit
 
-from portraits import DEFAULT, add_appearance_argument, read_portrait
+from portraits import PACK, DEFAULT, add_appearance_argument, read_portrait
 from workshop import read_workshop
 from metrics import Samples
 from assets import Catalog, Invalid, describe, member, model_refs
@@ -172,6 +172,8 @@ def bridge(args, catalog):
         from static_outfits import StaticPackages
         static = StaticPackages(args.state / "static-packages")
         outfits = OutfitLink(args.core_state, config["character_id"], static, config.get("conversation_id"))
+        outfits.diagnostics.startup(pack.get("root", PACK), portrait, workshop, media)
+        config["diagnostic_private_roots"] = [str(p) for p in (args.state, args.core_state, outfits.diagnostics.art) if p]
         if args.core_state:
             from workshop_link import WorkshopLink
             native_link = WorkshopLink(args, catalog, epoch)
@@ -272,7 +274,9 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if outfits and key == "resource_import":
+                if outfits and key == "resource_details" and item.get("mode") in ("refresh", "check"):
+                    result = outfits.diagnostics.report(item["card"], item["mode"])
+                elif outfits and key == "resource_import":
                     result = outfits.importer.start(item)
                 elif outfits and key == "resource_cancel":
                     result = outfits.importer.cancel(item)

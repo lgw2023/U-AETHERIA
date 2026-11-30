@@ -96,6 +96,11 @@ class MotionPackage:
         return digest(stamps)
 
     def validate(self, record, neutral=None):
+        if neutral is None:
+            neutral = self.static.read(self.motion.outfit)
+        self.validate_content(record, neutral)
+
+    def validate_content(self, record, neutral):
         spec = record["spec"]
         motion = self.motion
         require(digest(spec) == record["digest"] == motion.digest and spec["dependency"] == package(motion.outfit),
@@ -105,12 +110,11 @@ class MotionPackage:
         sources = image_sources(spec)
         require(isinstance(images, list) and len(images) == len(sources) == motion.images
                 and len(spec["phases"]) == motion.phases, "incomplete motion package")
-        idle = self.static.read(motion.outfit) if neutral is None else neutral
         for phase, image in zip(sources, images, strict=True):
             require(isinstance(image, bytes) and len(image) == phase["bytes"]
                     and sha256(image).hexdigest() == phase["sha256"], "motion PNG identity mismatch")
-            if phase["sha256"] == spec["dependency"]["digest"]:
-                require(image == idle, "installed neutral dependency differs")
+            if neutral is not None and phase["sha256"] == spec["dependency"]["digest"]:
+                require(image == neutral, "installed neutral dependency differs")
 
     def read(self):
         revision = self.revision()
