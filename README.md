@@ -99,6 +99,8 @@ M2.3 设计基线已合并，Founder/隐私决定和技术 Spike 验收待完成
 
 Avatar Workshop 代码已合并，八形象可以从私有本机包加载。逐件审计已完成，公开发行白名单为空，发行所需权利待补齐。前台预览使用静态形象，桌宠在六个形象上提供原生逐帧动作。[素材权利](docs/quality/avatar-workshop-asset-rights-audit-2026-11-24.md) · [本机回归](docs/quality/avatar-workshop-macos-regression-2026-11-24.md)
 
+栖光工作装支持一次导入静态 W01、三表情与 2820 ms 合书动作。桌宠可手选或跟随绑定会话，外观管理窗可独立预览。[普通入口与完整样本](spikes/avatar/pet/README.md#工作装三表情与会话静态跟随) · [本机验收记录](docs/quality/qiguang-pet-work-expressions-r01.md)
+
 角色美术制作基线已起草，包含同角色多形态、表情/动作样张要求及原创角色 brief。默认 DeepSeek 与八款外观沿用现状；新增视觉方案按 OD-041 评审。样张、动画、模型及外观工作室视觉稿的交付顺序见[美术推进计划](docs/art-direction/delivery-plan.md)。
 
 栖光外观工作室工作装合书 R02 已随 [PR #133](https://github.com/lgw2023/U-AETHERIA/pull/133) 合并，[Issue #131](https://github.com/lgw2023/U-AETHERIA/issues/131) 已 Completed；两衣装预览与演示应用的完成记录见[报告](docs/quality/appearance-studio-work-closing-r02-2026-11-28.md)。WP06 闭书双手下放初段静态及最终四组已通过，[PR #135](https://github.com/lgw2023/U-AETHERIA/pull/135) 已合并、[#134](https://github.com/lgw2023/U-AETHERIA/issues/134) 已 Completed，受测树与合并树一致。[WP06 本机原画报告](docs/quality/qiguang-work-book-lowering-c03-r01-2026-11-28.md)。

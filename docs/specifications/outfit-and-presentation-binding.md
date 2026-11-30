@@ -66,3 +66,9 @@ Core 为窗口分配租期，在当前 Core epoch 内按角色及 profile 接受
 默认成功记录使用迁移 013 的原 `pet_outfits.active` JSON。`ticket.outfit_id=default`、`package_id=deepseek-portrait`、版本 1 和 `mapping_version=portrait-1` 标识固定原件。`entry_route` 是精选包相对路径，`digest` 是 PNG 字节摘要。Core 保留角色、profile、epoch、租期、selection_id、binding_generation 和 activated_at。首次未绑定时 `outfit_state.active` 为 null，Core 断连通过错误返回。后发请求递增同一行的 generation。原租期内相同的当代回执可幂等取回原成功时间。
 
 Renderer 在普通 PortraitView 的可见屏幕绘制后再次核对原图、覆盖层、请求代次、窗口和可见性。回执响应丢失时读取成功票据核对。已提交选择由既有健康读取捎带观察，关闭面板时 outfit_watch 按所知 selection_id 返回变化和租期归属。观察读不打开租期。各窗口对新的默认选择保存待机和手动模式，后续显式恢复自动沿用原跟随器。该窗口已处理的默认选择 ID 用于重开时保留后续手动操作或恢复自动的结果。
+
+### 工作装三表情与会话回执（#181）
+
+基础装与工作装的 E01、E07 各自从已确认衣装的表情包取图。Core 按当前 active ticket 复核登记的完整静态包身份、角色、renderer lease、pending 和 epoch，沿用原会话、surface generation 和命令有效期校验。静态跟随只检查成功绑定，实际换装才申请并提交首帧。每次可见呈现按 accepted、started、visual_committed、completed 推进。管理窗的预览拥有自己的队列、绘制代次和播放器。
+
+工作装在 attentive、idle 和 unavailable 时回到 W01，thinking 使用工作装 E07，speaking 使用工作装 E01。会话失效或命令过期时退休当前请求。旧自动标记默认属于基础装。工作装在已确认后显式恢复自动才保存其自动资格，重开时从当前会话重读。[实窗和租期验收](../quality/qiguang-pet-work-expressions-r01.md)

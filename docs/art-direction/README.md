@@ -1,6 +1,6 @@
 # 宠物外观与角色美术
 
-**本机 PetWindow 当前能力**　栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。已确认基础装另可安装全身八表情，手选后静态保持，可随时恢复平静。绑定会话后可显式启用平静、认真与自然微笑的静态跟随。[会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) · [八表情实接](../quality/qiguang-pet-base-expressions-r01.md) · [操作入口](../../spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](../quality/qiguang-pet-base-motion-r01.md)
+**本机 PetWindow 当前能力**　栖光基础装 E02 与工作装 W01 均支持静态绑定、首帧确认与重开恢复。各自可安装并显式播放一次完整动作。基础装取书、阅读、放书共 32 相位、8360 ms，工作装合书至空手共 14 相位、2820 ms。已确认基础装可安装全身八表情，工作装可安装三表情。两套衣装手选后均静态保持，可随时恢复平静。绑定会话后可显式启用平静、认真与自然微笑的静态跟随。[会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) · [八表情实接](../quality/qiguang-pet-base-expressions-r01.md) · [操作入口](../../spikes/avatar/pet/README.md#已绑定基础装的取书阅读放书) · [实窗记录](../quality/qiguang-pet-base-motion-r01.md)
 
 **日期：2026-11-29 · 状态：C03 基础装 ART-W06/W07、工作装六张静态原画及 #126 网页合书时序均已验收；工作装原生样本 PR #129 已合并、#128 已 Completed；#131 工作室工作装合书 R02 已通过本机原件网页专项，最终提交回执归 PR #133；#150 接入十四姿势完整动作，本机专项与最终门禁归 PR #151；未决制作建议仍为 Proposed · Feature：AVA-001 · Module：MOD-13。**
 
@@ -231,4 +231,4 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 
 [栖光原生外观管理窗口 R01](../quality/qiguang-appearance-manager-r01.md)汇集本机衣装、表情、动作和会话表现。预览、播放及首帧确认均通过实际桌宠窗口。
 
-工作装空手表情已验收 W01 平静、E01 自然微笑、E07 认真。三图制包与运行时接入列入下一阶段。[本机原画记录](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)
+工作装空手表情已验收 W01 平静、E01 自然微笑、E07 认真。三张原件已接入完整工作装样本、实窗手选、独立管理窗预览及会话跟随。[工作装运行时验收](../quality/qiguang-pet-work-expressions-r01.md) · [本机原画记录](../quality/qiguang-work-expressions-c03-r01-2026-11-30.md)

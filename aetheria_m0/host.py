@@ -149,6 +149,8 @@ class Host:
                       "character_id", "conversation_id", "profile", "expected_version", "display_name", "request_key",
                       "filter_state", "start_at", "cursor", "limit", "interrupt", "version", *MEMORY_FIELDS, *PERSONA_FIELDS, *SOCIAL_FIELDS)
                       if key in request}
+            if method in WORKSHOP_METHODS and "outfit_scope" in request:
+                fields["outfit_scope"] = request["outfit_scope"]
             if method == "get" and "projection" in request:
                 fields["projection"] = request["projection"]
             if method in OUTFIT_INPUTS:

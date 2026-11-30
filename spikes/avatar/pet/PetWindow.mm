@@ -279,23 +279,22 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     state[@"binding"] = _binding ?: @{};
     state[@"session"] = @(_bindingGeneration);
     BOOL outfit = _outfits.ownsPresentation;
-    BOOL automatic = outfit ? [_preferences[@"qiguang_automatic"] boolValue] : (_follower && !_manualWorkshop);
+    BOOL automatic = outfit ? [self automaticForActiveOutfit] : (_follower && !_manualWorkshop);
     NSString *reason = nil;
     if (!_follower || !_binding.count || _bindingArchived || [_appearanceIdentity[@"archived"] boolValue]) reason = @"需要有效会话";
     else if (!connected) reason = @"等待连接 Core";
     else if (![self canShow]) reason = @"请先显示桌宠";
     else if ([self flag:@"still"]) reason = @"当前已暂停动作";
-    else if (outfit && ![_outfits automaticScope]) reason = [state[@"active"] isEqual:@"work"] ?
-        @"工作装支持手动动作" : @"等待可用的基础装";
+    else if (outfit && ![_outfits automaticScope]) reason = @"等待可用的静态衣装";
     else if (![self flag:@"expressions"]) reason = @"自动表情已关闭，保持平静";
-    else if (outfit && ![state[@"resources"][@"expressions"] isEqual:@"ready"]) reason = @"八表情包尚未就绪";
+    else if (outfit && ![state[@"resources"][[state[@"active"] isEqual:@"work"] ? @"work-expressions" : @"expressions"] isEqual:@"ready"]) reason = @"表情包尚未就绪";
     else if (outfit && ![state[@"automatic"] length]) reason = @"等候会话表现";
     state[@"mode"] = [NSString stringWithFormat:@"表现模式　%@ · %@", automatic ? @"自动" : @"手动",
                       automatic ? (reason ?: @"正在跟随当前会话") : (_follower ? @"手动接管" : @"尚未连接会话")];
     NSMutableDictionary *reasons = [state[@"reasons"] mutableCopy];
     if (!_follower || !_binding.count || _bindingArchived || [_appearanceIdentity[@"archived"] boolValue]) reasons[@"workshop_resume"] = @"需要有效会话";
     else if (outfit && ![_outfits automaticScope]) reasons[@"workshop_resume"] =
-        [state[@"visible"] boolValue] ? @"请先应用可用的基础装" : @"请先显示桌宠";
+        [state[@"visible"] boolValue] ? @"请先应用可用的衣装" : @"请先显示桌宠";
     if (!character || !connected) {
         NSString *why = ![config[@"outfit_core_configured"] boolValue] ? @"启动桌宠时连接 Core" :
             (connected ? @"请先在快捷聊天中绑定角色" : @"等待连接 Core");
@@ -372,7 +371,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #endif
     NSOpenPanel *picker = NSOpenPanel.openPanel;
     _samplePicker = picker;
-    NSString *name = [outfit isEqual:@"base"] ? @"基础装 C03 完整" : @"工作装合书至空手十四源";
+    NSString *name = [outfit isEqual:@"base"] ? @"基础装 C03 完整" : @"工作装完整或十四源";
     picker.message = [NSString stringWithFormat:@"选择%@样本的 sample.json", name];
     __weak PetController *weak = self;
     [picker beginSheetModalForWindow:_appearance.window completionHandler:^(NSModalResponse response) {
@@ -671,11 +670,15 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     return ![self flag:@"still"] && ![self flag:@"reduce"] &&
            ![self systemReducedMotion];
 }
+- (BOOL)automaticForActiveOutfit {
+    NSString *owner = _preferences[@"qiguang_automatic_outfit"] ?: @"base";
+    return [_preferences[@"qiguang_automatic"] boolValue] && [owner isEqual:_outfits.activeOutfit];
+}
 - (void)configureWorkshop {
     BOOL outfit = _outfits.ownsPresentation;
-    BOOL automatic = outfit ? [_preferences[@"qiguang_automatic"] boolValue] : !_manualWorkshop;
-    _outfits.watchBaseBinding = outfit && automatic;
-    NSDictionary *scope = _outfits.watchBaseBinding ? [_outfits automaticScope] : nil;
+    BOOL automatic = outfit ? [self automaticForActiveOutfit] : !_manualWorkshop;
+    _outfits.watchStaticBinding = outfit && automatic;
+    NSDictionary *scope = _outfits.watchStaticBinding ? [_outfits automaticScope] : nil;
     [_follower setStaticTarget:outfit ? _outfits : nil scope:scope];
     [_follower configureVisible:[self canShow]
                       automatic:(automatic && (!outfit || scope) && _binding.count && !_bindingArchived && ![self flag:@"still"])
@@ -733,6 +736,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             [_outfits prepareAutomatic];
             [_follower setStaticTarget:nil scope:nil];
             _preferences[@"qiguang_automatic"] = @YES;
+            _preferences[@"qiguang_automatic_outfit"] = _outfits.activeOutfit;
             [self save];
             [self pollWorkshop];
             return;
@@ -1230,7 +1234,14 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     self->_outfits.testStopIndex = command[@"stop_index"];
                     [self menuNeedsUpdate:self->_menu];
                     NSMenu *sub = [self->_menu itemWithTitle:@"栖光外观"].submenu;
-                    NSInteger index = [sub indexOfItemWithRepresentedObject:command[@"static_menu"]];
+                    NSString *requested = command[@"static_menu"];
+                    NSArray *parts = [requested componentsSeparatedByString:@"/"];
+                    NSString *outfit = self->_outfits.activeOutfit;
+                    if (outfit && [requested hasPrefix:@"outfit/expression/"] && parts.count == 3)
+                        requested = [NSString stringWithFormat:@"outfit/expression/%@/%@", outfit, parts.lastObject];
+                    else if (outfit && ([@[@"outfit/neutral", @"outfit/expression-install"] containsObject:requested]))
+                        requested = [requested stringByAppendingPathComponent:outfit];
+                    NSInteger index = [sub indexOfItemWithRepresentedObject:requested];
                     if (sub && index >= 0) [sub performActionForItemAtIndex:index];
                 } else if ([command[@"chat"] isEqual:@"open"]) {
                     [self menuNeedsUpdate:self->_menu];

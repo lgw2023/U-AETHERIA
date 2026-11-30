@@ -4,7 +4,7 @@ from functools import partial
 from pathlib import Path
 from threading import Lock
 
-from base_expressions import DIGEST, ExpressionPackage
+from base_expressions import ExpressionPackage
 from outfit_import import OutfitImport
 from quick_chat import conversation_choice
 from work_motion import MOTIONS, MotionPackage
@@ -18,8 +18,9 @@ class OutfitLink:
     def __init__(self, state, character, packages, conversation=None):
         self.state, self.character, self.packages = state, character, packages
         self.motions = {k: MotionPackage(packages, m) for k, m in MOTIONS.items()}
-        self.expressions = ExpressionPackage(packages)
-        self.importer = OutfitImport(packages, self.expressions, self.motions)
+        self.expression_packs = {k: ExpressionPackage(packages, k) for k in self.motions}
+        self.expressions = self.expression_packs["base"]
+        self.importer = OutfitImport(packages, self.expression_packs, self.motions)
         self.lock = Lock()
         self.lease = None
         self.conversation = conversation
@@ -54,7 +55,7 @@ class OutfitLink:
         return status
 
     def resources(self):
-        """Revalidate changed packages only. Keep five small descriptors, never PNG data."""
+        """Revalidate changed packages only. Keep small descriptors, never PNG data."""
         with self.resource_lock:
             result = {}
             for outfit, motion in self.motions.items():
@@ -63,10 +64,9 @@ class OutfitLink:
                 result[outfit] = self.package_status(outfit, [folder, *static], partial(self.packages.read, outfit))
                 key = outfit + "-motion"
                 result[key] = self.package_status(key, [motion.path, *static], motion.read)
-                if outfit == "base":
-                    pack = self.expressions
-                    result["expressions"] = self.package_status(
-                        "expressions", [pack.path, *static], partial(pack.image, "E02"))
+                pack = self.expression_packs[outfit]
+                key = "expressions" if outfit == "base" else "work-expressions"
+                result[key] = self.package_status(key, [pack.path, *static], partial(pack.image, pack.neutral))
             return result
 
     def ipc(self, method, fields):
@@ -114,7 +114,7 @@ class OutfitLink:
             if method == "outfit_install":
                 self.packages.install(body["outfit_id"], path, authorize=authorize)
             elif method == "expression_install":
-                self.expressions.install(path, authorize=authorize)
+                self.expression_packs[body["active"]["ticket"]["outfit_id"]].install(path, authorize=authorize)
             else:
                 self.motions[body["outfit_id"]].install(path, authorize=authorize)
             return {"installed": True}
@@ -181,9 +181,10 @@ class OutfitLink:
                 if method in ("expression_check", "expression_install"):
                     checked = self.ipc("outfit_inspect", self.lease)
                     active = checked["active"]
-                    bound = (active and active == body.get("active") and body.get("digest") == DIGEST
+                    pack = self.expression_packs.get(active["ticket"]["outfit_id"]) if active else None
+                    bound = (pack and active == body.get("active") and body.get("digest") == pack.identity
                              and body.get("renderer_lease") == self.lease["lease"]
-                             and all(active["ticket"].get(k) == v for k, v in package("base").items()))
+                             and all(active["ticket"].get(k) == v for k, v in pack.spec["dependency"].items()))
                     if not bound or checked["pending"]:
                         return {"valid": False, "active": active, "bound": bool(bound)}
                     return {"valid": True, "bound": True}
