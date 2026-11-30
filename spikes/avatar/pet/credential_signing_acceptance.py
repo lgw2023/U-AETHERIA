@@ -53,7 +53,13 @@ def cold(app, control, home, core):
                               env={"HOME":str(Path.home()),"PATH":"/usr/bin:/bin"},cwd="/")
     window = InstalledWindow(app,control)
     try:
-        until(window.labels,lambda s:s.get("path")==str(app))
+        running = until(window.labels,lambda s:s.get("path")==str(app))
+        lock = home/"Library/Application Support/U-AETHERIA/Local/instance.lock"
+        # Verify the live Bootstrap owns the isolated directory before touching any control.
+        def owns_lock():
+            return subprocess.run(["/usr/sbin/lsof","-a","-p",str(running["pid"]),str(lock)],
+                                  stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode == 0
+        until(owns_lock, bool, 12)
         until(window.labels, lambda s:any("连接方式后" in label or "核对目录后连接" in label
                                          for label in s.get("labels",[])))
         window.act("core",str(core))
