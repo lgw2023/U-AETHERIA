@@ -9,6 +9,7 @@ let package = Package(
     ],
     targets: [
         .target(name: "AetheriaPreview"),
-        .testTarget(name: "AetheriaPreviewTests", dependencies: ["AetheriaPreview"])
+        .testTarget(name: "AetheriaPreviewTests", dependencies: ["AetheriaPreview"],
+                    resources: [.copy("Fixtures")])
     ]
 )

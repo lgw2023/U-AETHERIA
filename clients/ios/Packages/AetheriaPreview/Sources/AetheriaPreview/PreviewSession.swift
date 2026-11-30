@@ -56,7 +56,8 @@ public enum PreviewSendResult: Equatable, Sendable {
 ///
 /// Every value lives only in this instance. There is no disk, network, timer,
 /// provider, permission request, or background work. The UI must explicitly call
-/// `sendDraft()`; reconnecting or loading sample data never submits a draft.
+/// `sendDraft()` or `beginStreamingDraft()`; reconnecting or loading sample data
+/// never submits a draft. The separate IOS-03 controller validates callbacks.
 public struct PreviewSession: Equatable, Sendable {
     public static let draftLimit = 4_000
     public static let messageLimit = 60
@@ -76,6 +77,7 @@ public struct PreviewSession: Equatable, Sendable {
     private let referenceDate: Date
     private var clockTick = 0
     private var submissionSequence = 0
+    private var pendingStreamingReceiptID: String?
 
     /// The reference date is synthetic. Successful load/send operations advance
     /// a logical clock by one second, so equal action sequences produce equal data.
@@ -175,6 +177,42 @@ public struct PreviewSession: Equatable, Sendable {
     /// unchanged; accepted text is trimmed and receives a fixed synthetic reply.
     @discardableResult
     public mutating func sendDraft() -> PreviewSendResult {
+        acceptDraft(includeFixedReply: true)
+    }
+
+    /// Accept one explicit submission without inventing an assistant reply. The
+    /// IOS-03 state machine owns its callback lease and final snapshot validation.
+    /// This method reuses the single draft, user message and submission counter.
+    @discardableResult
+    public mutating func beginStreamingDraft() -> PreviewSendResult {
+        acceptDraft(includeFixedReply: false)
+    }
+
+    /// Project an already validated, committed Mock reply into the shared cache.
+    /// The caller must first validate the DialoguePreviewSession callback lease;
+    /// preview receipt numbers alone are not cross-reset transport identities.
+    @discardableResult
+    public mutating func completeStreamingReply(receiptID: String, text: String) -> Bool {
+        guard connection == .online, character != nil,
+              let receipt = lastReceipt, receipt.id == receiptID,
+              pendingStreamingReceiptID == receiptID,
+              messages.contains(where: { $0.id == receipt.messageID && $0.role == .user }),
+              text.utf8.count <= DialoguePreviewSession.partialByteLimit else { return false }
+        let reply = PreviewMessage(
+            id: "mock-companion-\(receipt.sequence)", role: .companion,
+            text: text, createdAt: receipt.acceptedAt
+        )
+        if let existing = messages.firstIndex(where: { $0.id == reply.id }) {
+            messages[existing] = reply
+        } else {
+            messages.append(reply)
+        }
+        trimMessages()
+        pendingStreamingReceiptID = nil
+        return true
+    }
+
+    private mutating func acceptDraft(includeFixedReply: Bool) -> PreviewSendResult {
         guard connection == .online else { return .notConnected }
         guard character != nil else { return .noCharacter }
         let text = trimmedDraft
@@ -196,17 +234,18 @@ public struct PreviewSession: Equatable, Sendable {
             text: text,
             createdAt: acceptedAt
         ))
-        messages.append(PreviewMessage(
-            id: "mock-companion-\(sequence)",
-            role: .companion,
-            text: "Mock 已收到第 \(sequence) 条预览消息。这是固定的合成回复，未发送到真实 Mac 或模型服务。",
-            createdAt: acceptedAt
-        ))
-        if messages.count > Self.messageLimit {
-            messages.removeFirst(messages.count - Self.messageLimit)
+        if includeFixedReply {
+            messages.append(PreviewMessage(
+                id: "mock-companion-\(sequence)",
+                role: .companion,
+                text: "Mock 已收到第 \(sequence) 条预览消息。这是固定的合成回复，未发送到真实 Mac 或模型服务。",
+                createdAt: acceptedAt
+            ))
         }
+        trimMessages()
         draft = ""
         lastReceipt = receipt
+        pendingStreamingReceiptID = includeFixedReply ? nil : receipt.id
         sentCount += 1
         return .sent(receipt)
     }
@@ -225,6 +264,7 @@ public struct PreviewSession: Equatable, Sendable {
         draft = ""
         lastLoadedAt = nil
         lastReceipt = nil
+        pendingStreamingReceiptID = nil
         sentCount = 0
         return true
     }
@@ -251,6 +291,12 @@ public struct PreviewSession: Equatable, Sendable {
 
     private var trimmedDraft: String {
         draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private mutating func trimMessages() {
+        if messages.count > Self.messageLimit {
+            messages.removeFirst(messages.count - Self.messageLimit)
+        }
     }
 
     private mutating func advanceClock() -> Date {

@@ -37,6 +37,8 @@ enum PreviewTab: Hashable {
 
 @MainActor
 private struct PreviewRootView: View {
+    @EnvironmentObject private var store: PreviewStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selectedTab: PreviewTab = .companion
 
     var body: some View {
@@ -77,5 +79,7 @@ private struct PreviewRootView: View {
             }
             .tag(PreviewTab.settings)
         }
+        .onAppear { store.setSceneActive(scenePhase == .active) }
+        .onChange(of: scenePhase) { _, phase in store.setSceneActive(phase == .active) }
     }
 }

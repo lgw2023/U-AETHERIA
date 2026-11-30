@@ -1,0 +1,679 @@
+{
+  "format_version": 1,
+  "scope": "IOS-03 synthetic compatibility with current drafts; no public protocol is frozen. Turn status mappings and one-based stream sequence are local Mock policies.",
+  "rest": [
+    {
+      "name": "submit-minimal",
+      "shape": "submit",
+      "valid": true,
+      "payload": {
+        "text": "合成草稿",
+        "client_device_id": "mock-ios"
+      }
+    },
+    {
+      "name": "submit-with-scope",
+      "shape": "submit",
+      "valid": true,
+      "payload": {
+        "text": "家人 👩🏽‍💻 é",
+        "client_device_id": "mock-ios",
+        "conversation_id": "mock-conversation",
+        "expected_generation": 7
+      }
+    },
+    {
+      "name": "submit-future-optional-field",
+      "shape": "submit",
+      "valid": true,
+      "payload": {
+        "text": "合成草稿",
+        "client_device_id": "mock-ios",
+        "future_hint": "ignored"
+      }
+    },
+    {
+      "name": "submit-missing-device",
+      "shape": "submit",
+      "valid": false,
+      "payload": {
+        "text": "合成草稿"
+      }
+    },
+    {
+      "name": "submit-boolean-generation",
+      "shape": "submit",
+      "valid": false,
+      "payload": {
+        "text": "合成草稿",
+        "client_device_id": "mock-ios",
+        "expected_generation": true
+      }
+    },
+    {
+      "name": "submit-negative-generation",
+      "shape": "submit",
+      "valid": false,
+      "payload": {
+        "text": "合成草稿",
+        "client_device_id": "mock-ios",
+        "expected_generation": -1
+      }
+    },
+    {
+      "name": "submit-null-scope",
+      "shape": "submit",
+      "valid": false,
+      "payload": {
+        "text": "合成草稿",
+        "client_device_id": "mock-ios",
+        "conversation_id": null
+      }
+    },
+    {
+      "name": "accepted-is-not-completed",
+      "shape": "accepted",
+      "valid": true,
+      "payload": {
+        "request_id": "mock-request-1",
+        "turn_id": "mock-turn-1",
+        "status": "accepted"
+      }
+    },
+    {
+      "name": "queued-is-not-completed",
+      "shape": "accepted",
+      "valid": true,
+      "payload": {
+        "request_id": "mock-request-1",
+        "turn_id": "mock-turn-1",
+        "status": "queued"
+      }
+    },
+    {
+      "name": "accepted-future-field",
+      "shape": "accepted",
+      "valid": true,
+      "payload": {
+        "request_id": "mock-request-1",
+        "turn_id": "mock-turn-1",
+        "status": "accepted",
+        "future_hint": {
+          "version": 2
+        }
+      }
+    },
+    {
+      "name": "accepted-completed-is-invalid",
+      "shape": "accepted",
+      "valid": false,
+      "payload": {
+        "request_id": "mock-request-1",
+        "turn_id": "mock-turn-1",
+        "status": "completed"
+      }
+    },
+    {
+      "name": "accepted-missing-turn",
+      "shape": "accepted",
+      "valid": false,
+      "payload": {
+        "request_id": "mock-request-1",
+        "status": "accepted"
+      }
+    },
+    {
+      "name": "cancel-generation-only",
+      "shape": "cancel",
+      "valid": true,
+      "payload": {
+        "expected_generation": 7
+      }
+    },
+    {
+      "name": "cancel-with-reason",
+      "shape": "cancel",
+      "valid": true,
+      "payload": {
+        "expected_generation": 7,
+        "reason": "用户停止合成输出"
+      }
+    },
+    {
+      "name": "cancel-request-id-belongs-in-header",
+      "shape": "cancel",
+      "valid": false,
+      "payload": {
+        "expected_generation": 7,
+        "request_id": "mock-cancel-1"
+      }
+    },
+    {
+      "name": "cancel-missing-generation",
+      "shape": "cancel",
+      "valid": false,
+      "payload": {
+        "reason": "停止"
+      }
+    },
+    {
+      "name": "cancel-boolean-generation",
+      "shape": "cancel",
+      "valid": false,
+      "payload": {
+        "expected_generation": false
+      }
+    },
+    {
+      "name": "cancel-null-reason",
+      "shape": "cancel",
+      "valid": false,
+      "payload": {
+        "expected_generation": 7,
+        "reason": null
+      }
+    },
+    {
+      "name": "operation-accepted",
+      "shape": "operation",
+      "valid": true,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "accepted",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    },
+    {
+      "name": "operation-running",
+      "shape": "operation",
+      "valid": true,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "running",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    },
+    {
+      "name": "operation-completed",
+      "shape": "operation",
+      "valid": true,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "completed",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    },
+    {
+      "name": "operation-failed",
+      "shape": "operation",
+      "valid": true,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "failed",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    },
+    {
+      "name": "operation-unknown",
+      "shape": "operation",
+      "valid": true,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "unknown",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    },
+    {
+      "name": "operation-cancelled",
+      "shape": "operation",
+      "valid": true,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "cancelled",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    },
+    {
+      "name": "operation-with-result",
+      "shape": "operation",
+      "valid": true,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "completed",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z",
+        "result_resource_type": "dialogue_turn",
+        "result_resource_id": "mock-turn-1",
+        "completed_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "operation-bogus-terminal",
+      "shape": "operation",
+      "valid": false,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "rolled_back",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z"
+      }
+    },
+    {
+      "name": "operation-missing-timestamp",
+      "shape": "operation",
+      "valid": false,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "accepted",
+        "created_at": "2026-01-01T00:00:00Z"
+      }
+    },
+    {
+      "name": "operation-does-not-carry-tool-rollback",
+      "shape": "operation",
+      "valid": false,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "accepted",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z",
+        "tools_rolled_back": true
+      }
+    },
+    {
+      "name": "operation-null-optional-result",
+      "shape": "operation",
+      "valid": false,
+      "payload": {
+        "operation_id": "mock-cancel-operation-1",
+        "status": "accepted",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:00:01Z",
+        "result_resource_id": null
+      }
+    },
+    {
+      "name": "message-committed",
+      "shape": "message",
+      "valid": true,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content": "这是一条核对后的合成回复。",
+        "content_status": "committed",
+        "sequence_no": 1,
+        "created_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "message-without-content",
+      "shape": "message",
+      "valid": true,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content_status": "committed",
+        "sequence_no": 1,
+        "created_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "message-interrupted",
+      "shape": "message",
+      "valid": true,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content": "这是一条核对后的合成回复。",
+        "content_status": "interrupted",
+        "sequence_no": 1,
+        "created_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "message-boolean-sequence",
+      "shape": "message",
+      "valid": false,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content": "这是一条核对后的合成回复。",
+        "content_status": "committed",
+        "sequence_no": true,
+        "created_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "message-negative-sequence",
+      "shape": "message",
+      "valid": false,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content": "这是一条核对后的合成回复。",
+        "content_status": "committed",
+        "sequence_no": -1,
+        "created_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "message-invalid-role",
+      "shape": "message",
+      "valid": false,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "companion",
+        "content": "这是一条核对后的合成回复。",
+        "content_status": "committed",
+        "sequence_no": 1,
+        "created_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "message-null-content",
+      "shape": "message",
+      "valid": false,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content": null,
+        "content_status": "committed",
+        "sequence_no": 1,
+        "created_at": "2026-01-01T00:00:02Z"
+      }
+    },
+    {
+      "name": "message-extra-body-field",
+      "shape": "message",
+      "valid": false,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content": "这是一条核对后的合成回复。",
+        "content_status": "committed",
+        "sequence_no": 1,
+        "created_at": "2026-01-01T00:00:02Z",
+        "text": "extra"
+      }
+    },
+    {
+      "name": "turn-completed",
+      "shape": "turn",
+      "valid": true,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "status": "completed",
+        "messages": [
+          {
+            "message_id": "mock-companion-1",
+            "actor_id": "mock-character",
+            "role": "assistant",
+            "content": "这是一条核对后的合成回复。",
+            "content_status": "committed",
+            "sequence_no": 1,
+            "created_at": "2026-01-01T00:00:02Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "turn-unknown-string-preserved",
+      "shape": "turn",
+      "valid": true,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "status": "future-host-state",
+        "future_hint": "ignored"
+      }
+    },
+    {
+      "name": "turn-without-messages",
+      "shape": "turn",
+      "valid": true,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "status": "running"
+      }
+    },
+    {
+      "name": "turn-invalid-status-type",
+      "shape": "turn",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "status": false
+      }
+    },
+    {
+      "name": "turn-null-messages",
+      "shape": "turn",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "status": "running",
+        "messages": null
+      }
+    },
+    {
+      "name": "turn-invalid-nested-message",
+      "shape": "turn",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "status": "completed",
+        "messages": [
+          {
+            "message_id": "mock-companion-1",
+            "actor_id": "mock-character",
+            "role": "assistant",
+            "content": "这是一条核对后的合成回复。",
+            "content_status": "committed",
+            "sequence_no": true,
+            "created_at": "2026-01-01T00:00:02Z"
+          }
+        ]
+      }
+    }
+  ],
+  "request_headers": [
+    {
+      "name": "submitDialogueTurn-headers",
+      "operation_id": "submitDialogueTurn",
+      "valid": true,
+      "headers": {
+        "X-Request-ID": "mock-request-1",
+        "Idempotency-Key": "mock-idempotency-1"
+      }
+    },
+    {
+      "name": "submitDialogueTurn-missing-idempotency",
+      "operation_id": "submitDialogueTurn",
+      "valid": false,
+      "headers": {
+        "X-Request-ID": "mock-request-1"
+      }
+    },
+    {
+      "name": "submitDialogueTurn-missing-request-id",
+      "operation_id": "submitDialogueTurn",
+      "valid": false,
+      "headers": {
+        "Idempotency-Key": "mock-idempotency-1"
+      }
+    },
+    {
+      "name": "cancelDialogueTurn-headers",
+      "operation_id": "cancelDialogueTurn",
+      "valid": true,
+      "headers": {
+        "X-Request-ID": "mock-request-1",
+        "Idempotency-Key": "mock-idempotency-1"
+      }
+    },
+    {
+      "name": "cancelDialogueTurn-missing-idempotency",
+      "operation_id": "cancelDialogueTurn",
+      "valid": false,
+      "headers": {
+        "X-Request-ID": "mock-request-1"
+      }
+    },
+    {
+      "name": "cancelDialogueTurn-missing-request-id",
+      "operation_id": "cancelDialogueTurn",
+      "valid": false,
+      "headers": {
+        "Idempotency-Key": "mock-idempotency-1"
+      }
+    }
+  ],
+  "stream_candidates": [
+    {
+      "name": "delta-first",
+      "kind": "message.delta",
+      "valid": true,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "sequence": 1,
+        "text_delta": "合成片段👩🏽‍💻"
+      }
+    },
+    {
+      "name": "delta-future-field",
+      "kind": "message.delta",
+      "valid": true,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "sequence": 1,
+        "text_delta": "合成片段👩🏽‍💻",
+        "future_hint": "ignored"
+      }
+    },
+    {
+      "name": "delta-boolean-sequence",
+      "kind": "message.delta",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "sequence": true,
+        "text_delta": "合成片段👩🏽‍💻"
+      }
+    },
+    {
+      "name": "delta-zero-outside-local-candidate",
+      "kind": "message.delta",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "sequence": 0,
+        "text_delta": "合成片段👩🏽‍💻"
+      }
+    },
+    {
+      "name": "delta-fractional-sequence",
+      "kind": "message.delta",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "sequence": 1.5,
+        "text_delta": "合成片段👩🏽‍💻"
+      }
+    },
+    {
+      "name": "delta-missing-message",
+      "kind": "message.delta",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "sequence": 1,
+        "text_delta": "合成片段👩🏽‍💻"
+      }
+    },
+    {
+      "name": "completed-is-only-hint",
+      "kind": "turn.completed",
+      "valid": true,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "final_sequence": 3
+      }
+    },
+    {
+      "name": "completed-empty-stream-hint",
+      "kind": "turn.completed",
+      "valid": true,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "final_sequence": 0
+      }
+    },
+    {
+      "name": "completed-boolean-sequence",
+      "kind": "turn.completed",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "final_sequence": false
+      }
+    },
+    {
+      "name": "completed-negative-sequence",
+      "kind": "turn.completed",
+      "valid": false,
+      "payload": {
+        "turn_id": "mock-turn-1",
+        "message_id": "mock-companion-1",
+        "final_sequence": -1
+      }
+    }
+  ],
+  "committed_event_payloads": [
+    {
+      "name": "committed-reference",
+      "valid": true,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "turn_id": "mock-turn-1",
+        "sequence_no": 1,
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content_ref": "mock:message-content-1"
+      }
+    },
+    {
+      "name": "committed-event-is-not-message-body",
+      "valid": false,
+      "payload": {
+        "message_id": "mock-companion-1",
+        "turn_id": "mock-turn-1",
+        "sequence_no": 1,
+        "actor_id": "mock-character",
+        "role": "assistant",
+        "content_ref": "mock:message-content-1",
+        "content": "不能从事件虚构正文"
+      }
+    }
+  ]
+}

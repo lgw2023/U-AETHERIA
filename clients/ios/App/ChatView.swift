@@ -38,6 +38,10 @@ struct ChatView: View {
                         }
                     }
 
+                    if store.dialogue.request != nil || store.isManualDialogueFixture {
+                        dialoguePanel
+                    }
+
                     PreviewNotice()
                     Divider()
                     composer
@@ -51,10 +55,11 @@ struct ChatView: View {
                     proxy.scrollTo(ScrollTarget.composer, anchor: .top)
                 }
             }
-            .onChange(of: store.session.messages.last?.id) { _, newID in
-                if newID != nil {
-                    // Keep editing reachable after a send, including when the
-                    // composer is taller than the visible keyboard viewport.
+            .onChange(of: store.session.sentCount) { previous, current in
+                if current > previous {
+                    // Only an explicit send returns to the composer. Provisional
+                    // deltas and the later committed reply do not move the reader
+                    // or take focus from a new draft being edited.
                     proxy.scrollTo(ScrollTarget.composer, anchor: .top)
                 }
             }
@@ -144,7 +149,7 @@ struct ChatView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!store.session.canSend)
+                .disabled(!store.canSend)
                 .accessibilityLabel("发送到 Mock")
                 .accessibilityIdentifier("action.sendMock")
             }
@@ -171,4 +176,162 @@ struct ChatView: View {
             AnyLayout(HStackLayout(alignment: .center, spacing: 12))
         }
     }
+
+    private var dialoguePanel: some View {
+        PreviewPanel {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(dialogueStatus)
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("dialogue.status")
+                Text(dialogueDetail)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("dialogue.detail")
+
+                if !store.dialogue.partialText.isEmpty {
+                    Text("临时片段 · 尚未核对为完整回复")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(store.dialogue.partialText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("dialogue.partial")
+                }
+
+                if let cancellation = store.dialogue.cancellation {
+                    Text(cancellationDetail(cancellation.status))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("dialogue.cancellation")
+                }
+
+                composerActionsLayout {
+                    Button(action: store.stopDialogue) {
+                        Text("停止生成")
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!store.canStopDialogue)
+                    .accessibilityIdentifier("action.stopDialogue")
+
+                    Button(action: store.reconcileDialogue) {
+                        Text("核对状态")
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(!store.canReconcileDialogue)
+                    .accessibilityIdentifier("action.reconcileDialogue")
+                }
+
+                #if DEBUG
+                if store.isManualDialogueFixture { dialogueFixtureControls }
+                #endif
+            }
+        }
+    }
+
+    private var dialogueStatus: String {
+        if store.dialogue.suspension != nil {
+            return store.session.connection == .offline ? "等待重连后核对" : "等待返回前台后核对"
+        }
+        switch store.dialogue.phase {
+        case .idle: return "流式 Mock 尚未开始"
+        case .submitting: return "正在提交到 Mock"
+        case .accepted: return "Mock 已受理"
+        case .streaming: return "Mock 正在分段回复"
+        case .cancelRequested:
+            guard let cancellation = store.dialogue.cancellation else {
+                return "已请求停止，等待回执"
+            }
+            return ["accepted", "running"].contains(cancellation.status)
+                ? "停止请求已受理，待核对" : "停止操作已返回，回合待核对"
+        case .reconciling: return "正在核对 Mock 回合"
+        case .completed: return "Mock 回复已核对完成"
+        case .interrupted: return "Mock 回合已中断"
+        case .unknown: return "Mock 结果仍待核对"
+        case .failed: return "Mock 回合失败"
+        }
+    }
+
+    private var dialogueDetail: String {
+        if store.dialogue.suspension != nil {
+            return "已停止接收旧片段。恢复时只核对这次回合，新草稿不会自动发送。"
+        }
+        switch store.dialogue.phase {
+        case .idle: return "显式发送后分段显示合成回复，所有内容仅在本次运行保留。"
+        case .submitting, .accepted:
+            return "仅本地 Mock 已受理，回复尚未完成。你可以继续编辑下一份草稿。"
+        case .streaming:
+            return "片段来自本地合成脚本，完整结果核对后才加入消息记录。"
+        case .cancelRequested:
+            return store.dialogue.cancellation == nil
+                ? "旧片段已停用，正在等待停止请求的回执。原回合的最终状态仍需核对。"
+                : "旧片段已停用。停止操作的回执不代表原回合已停止，请继续核对原回合。"
+        case .reconciling:
+            return "正在核对原 Mock 回合的完整结果，不会重新提交。"
+        case .completed:
+            return "完整合成回复已加入记录，没有重新提交。下一份草稿仍需显式发送。"
+        case .interrupted:
+            return "已核对原 Mock 回合为中断，临时片段没有保存为完整回复。"
+        case .unknown:
+            return "保留原提交身份，请再次核对。不会为未知结果创建新的提交。"
+        case .failed:
+            return "已核对原 Mock 回合失败；现有草稿保留，可自行决定后续操作。"
+        }
+    }
+
+    private func cancellationDetail(_ status: String) -> String {
+        switch status {
+        case "accepted": return "停止请求已受理；尚未确认回合停止。"
+        case "running": return "停止操作正在处理；回合结果仍需核对。"
+        case "completed": return "停止操作已完成；回合结果以核对状态为准。"
+        case "failed": return "停止操作失败；原回合是否仍在继续需要核对。"
+        case "unknown": return "停止操作结果未知；请核对原回合和停止操作。"
+        case "cancelled": return "停止操作已取消；这不表示原回合已中断。"
+        default: return "停止操作状态待核对；不据此判断回合结束。"
+        }
+    }
+
+    #if DEBUG
+    private var dialogueFixtureControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider()
+            Text("Debug 手动合成事件夹具 · 未连接真实服务")
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(store.dialogue.phase.rawValue)
+                .font(.caption2)
+                .accessibilityIdentifier("dialogue.phase")
+            Text(store.dialogue.request?.requestID ?? "none")
+                .font(.caption2)
+                .accessibilityIdentifier("dialogue.requestID")
+            Text(store.dialogue.turnID ?? "none")
+                .font(.caption2)
+                .accessibilityIdentifier("dialogue.turnID")
+            Text(String(store.dialogueProbeCount))
+                .font(.caption2)
+                .accessibilityIdentifier("dialogue.probeCount")
+            Button(action: store.advanceDialogueFixture) {
+                Text("推进一次合成事件")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!store.canAdvanceDialogueFixture)
+            .accessibilityIdentifier("action.advanceDialogueFixture")
+            Button(action: store.injectLateDialogueFixture) {
+                Text("注入迟到片段")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!store.canInjectLateDialogueFixture)
+            .accessibilityIdentifier("action.injectLateDialogueFixture")
+        }
+    }
+    #endif
 }
