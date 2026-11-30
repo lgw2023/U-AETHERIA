@@ -130,7 +130,8 @@ static NSImage *fullPortrait(NSData *data) {
              @"active":_active ?: @{}, @"ticket":_ticket ?: @{}};
 }
 - (void)observed:(NSDictionary *)result forScope:(NSDictionary *)scope {
-    if (!scope || ![scope isEqual:[self observation]]) return;
+    NSDictionary *current = [self observation];
+    if (scope != current && ![scope isEqual:current]) return;
     if (result[@"resources"]) {
         _resources = result[@"resources"];
         _expressionsInstalled = [_resources[@"expressions"] isEqual:@"ready"];
@@ -139,7 +140,7 @@ static NSImage *fullPortrait(NSData *data) {
             else [_installed removeObject:key];
         }
     }
-    if (!result[@"owned"]) return;
+    if (!scope || !result[@"owned"]) return;
     _reconciling = NO;
     BOOL owned = [result[@"owned"] boolValue];
     BOOL ownershipChanged = owned != !_leaseInvalid;

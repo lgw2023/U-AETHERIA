@@ -246,7 +246,7 @@ def _verify_intake(receipt, index, routes):
                     for k in ("files_read", "files_checked")), "intake file counts do not match its records")
 
 
-def verify_sample(sample_path, *, recipe=_recipe, schema=SCHEMA, policy=CONTROL_POLICY):
+def verify_sample(sample_path, *, checkpoint=None, recipe=_recipe, schema=SCHEMA, policy=CONTROL_POLICY):
     """Check the closed inventory, source identities, PNG data and shared recipe."""
     path = Path(sample_path).expanduser()
     require(path.name == "sample.json" and not path.parent.is_symlink(),
@@ -284,6 +284,8 @@ def verify_sample(sample_path, *, recipe=_recipe, schema=SCHEMA, policy=CONTROL_
         size = SYNTHETIC_SIZE if kind == "synthetic" else ORIGINAL_SIZE
         names = set()
         for route, entry in assets.items():
+            if checkpoint:
+                checkpoint()
             require(isinstance(entry, dict) and set(entry) == {"path", "sha256", "bytes", "width", "height"},
                     "invalid asset entry")
             digest = entry["sha256"]
@@ -306,6 +308,8 @@ def verify_sample(sample_path, *, recipe=_recipe, schema=SCHEMA, policy=CONTROL_
         require(len(names) == len(routes) and {p.name for p in images.iterdir()} == names,
                 "unexpected or missing image files")
         return manifest
+    except InterruptedError:
+        raise
     except (OSError, ValueError, KeyError, TypeError) as exc:
         if isinstance(exc, SampleError):
             raise
