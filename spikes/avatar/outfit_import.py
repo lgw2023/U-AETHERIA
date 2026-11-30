@@ -54,7 +54,10 @@ class OutfitImport:
                 raise ValueError("启动器已关闭")
             if self.worker and self.worker.is_alive():
                 return {"error": "上一项安装仍在收尾", "task": dict(self.state)}
-            identity = stamp(path)
+            try:
+                identity = stamp(path)
+            except OSError:
+                identity = None
             self.sequence += 1
             self.state = dict(owner=owner, import_id=import_id, outfit=outfit, stage="verify",
                               running=True, sequence=self.sequence, components={})
@@ -92,6 +95,7 @@ class OutfitImport:
         stage, error = "complete", ""
         try:
             self.checkpoint()
+            base.require(identity is not None, "无法读取所选 sample.json")
             before = inventory(path)
             manifest = (base if outfit == "base" else work).verify_sample(path, checkpoint=self.checkpoint)
             self.checkpoint()

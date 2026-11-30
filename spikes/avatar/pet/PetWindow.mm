@@ -79,7 +79,9 @@ static NSString *json(id value) {
     PetOutfits *_outfits;
     AppearanceWindow *_appearance;
     NSString *_appearanceOwner, *_importFeedback;
-    NSDictionary *_importTask;
+    NSDictionary *_importTask, *_importHandle;
+    dispatch_queue_t _importCommands;
+    BOOL _cancelImportSent;
     NSOpenPanel *_samplePicker;
     NSMutableDictionary *_thumbnailCache;
     NSDictionary *_appearanceRequest, *_appearanceIdentity;
@@ -305,10 +307,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         if ([reasons[cmd] isEqual:@"动作已暂停或已启用减少动态"])
             reasons[cmd] = [self flag:@"still"] ? @"当前已暂停动作" : @"已开启减少动态";
     }
-    BOOL importing = [_importTask[@"running"] boolValue];
+    BOOL importing = _importHandle || [_importTask[@"running"] boolValue];
     for (NSString *key in @[@"base", @"work"])
         if (importing) reasons[[@"import/" stringByAppendingString:key]] = @"请等待当前安装结束";
-    if (!importing || ![_appearanceOwner isEqual:_importTask[@"owner"]])
+    if (_cancelImportSent || ![_appearanceOwner isEqual:_importHandle[@"owner"]])
         reasons[@"import/cancel"] = @"当前面板没有可取消的安装";
     state[@"import_task"] = _importTask ?: @{};
     state[@"import_feedback"] = _importFeedback ?: @"";
@@ -321,13 +323,52 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (void)observeImport:(NSDictionary *)task {
     if ([task[@"sequence"] unsignedIntegerValue] <= [_importTask[@"sequence"] unsignedIntegerValue]) return;
     _importTask = task;
+    if ([task[@"import_id"] isEqual:_importHandle[@"import_id"]]) {
+        _importFeedback = nil;
+        if (![task[@"running"] boolValue]) _importHandle = nil;
+    }
 }
 - (void)cancelImport:(NSString *)owner {
-    if ([_importTask[@"running"] boolValue] && [owner isEqual:_importTask[@"owner"]])
-        [self observeImport:post(@"resource_cancel", @{@"owner":owner, @"import_id":_importTask[@"import_id"]})[@"task"]];
+    if (_cancelImportSent || ![owner isEqual:_importHandle[@"owner"]]) return;
+    NSDictionary *handle = _importHandle;
+    _cancelImportSent = YES;
+    dispatch_async(_importCommands, ^{ post(@"resource_cancel", handle); });
+}
+- (void)submitSample:(NSString *)path outfit:(NSString *)outfit owner:(NSString *)owner {
+    NSDictionary *handle = @{@"owner":owner, @"import_id":NSUUID.UUID.UUIDString.lowercaseString};
+    _importHandle = handle;
+    _cancelImportSent = NO;
+    _importFeedback = [NSString stringWithFormat:@"正在提交%@安装", [outfit isEqual:@"base"] ? @"基础装" : @"工作装"];
+    [self refreshAppearance];
+    NSMutableDictionary *fields = [handle mutableCopy];
+    fields[@"outfit"] = outfit;
+    fields[@"sample"] = path;
+    if (!_importCommands) _importCommands = dispatch_queue_create("org.uaetheria.resource-import", DISPATCH_QUEUE_SERIAL);
+    __weak PetController *weak = self;
+    dispatch_async(_importCommands, ^{
+        NSDictionary *reply = post(@"resource_import", fields);
+        if (!reply) post(@"resource_cancel", handle);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            PetController *s = weak;
+            if (!s || s->_importHandle != handle) return;
+            [s observeImport:reply[@"task"]];
+            if (![reply[@"task"][@"import_id"] isEqual:handle[@"import_id"]]) s->_importHandle = nil;
+            if (![owner isEqual:s->_appearanceOwner]) return;
+            s->_importFeedback = reply[@"error"] ?: (reply[@"task"] ? nil : @"未收到安装回执，请核对资源状态后重试");
+            [s refreshAppearance];
+        });
+    });
 }
 - (void)chooseSampleFor:(NSString *)outfit owner:(NSString *)owner {
-    if (_samplePicker || [_importTask[@"running"] boolValue]) return;
+    if (_samplePicker || _importHandle || [_importTask[@"running"] boolValue]) return;
+#ifdef PET_INSTRUMENTATION
+    if (_outfits.testRepairSample && [config[@"probe"] boolValue]) {
+        NSString *path = _outfits.testRepairSample;
+        _outfits.testRepairSample = nil;
+        if (path.length) [self submitSample:path outfit:outfit owner:owner];
+        return;
+    }
+#endif
     NSOpenPanel *picker = NSOpenPanel.openPanel;
     _samplePicker = picker;
     NSString *name = [outfit isEqual:@"base"] ? @"基础装 C03 完整" : @"工作装合书至空手十四源";
@@ -338,12 +379,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         if (!s || picker != s->_samplePicker || ![owner isEqual:s->_appearanceOwner]) return;
         s->_samplePicker = nil;
         if (response != NSModalResponseOK) return;
-        NSDictionary *fields = @{@"owner":owner, @"import_id":NSUUID.UUID.UUIDString.lowercaseString,
-                                 @"outfit":outfit, @"sample":picker.URL.path};
-        NSDictionary *reply = post(@"resource_import", fields);
-        [s observeImport:reply[@"task"]];
-        s->_importFeedback = reply[@"error"] ?: (reply[@"task"] ? nil : @"无法受理安装，请重新选择 sample.json");
-        [s refreshAppearance];
+        [s submitSample:picker.URL.path outfit:outfit owner:owner];
     }];
 }
 - (void)openAppearance {
@@ -1127,8 +1163,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         }
         fields[@"appearance_scope"] = @{@"character_id":scope[@"character_id"], @"window_session":scope[@"session"],
                                         @"selection_id":scope[@"active"][@"ticket"][@"selection_id"] ?: NSNull.null};
-        fields[@"check_packages"] = @(_appearance.window != nil);
     }
+    if (_appearance.window) fields[@"check_packages"] = @YES;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         NSDictionary *r = post(@"pet_control", fields);
         dispatch_async(dispatch_get_main_queue(), ^{
