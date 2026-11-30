@@ -161,8 +161,9 @@ final class PreviewSmokeTests: XCTestCase {
         let draft = "landscape synthetic draft"
         reveal(draftField)
         draftField.tap()
-        draftField.typeText(draft)
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.typeText(draft)
+        XCTAssertEqual(draftField.value as? String, draft)
 
         XCUIDevice.shared.orientation = .landscapeLeft
         let landscape = XCTNSPredicateExpectation(
@@ -655,7 +656,8 @@ final class PreviewSmokeTests: XCTestCase {
         let foreground = coreReceipt()
         XCTAssertEqual(foreground, original)
         XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
-        attachCoreReceipt(foreground, name: "core-home-original-operation")
+        attachCoreReceipt(foreground, name: "core-home-original-operation",
+                          recoveryLeases: (beforeReconnect: originalLease, afterReconnect: beforeHomeLease))
         selectCoreTab("对话")
         XCTAssertEqual(coreDraft.value as? String, nextDraft)
         reveal(coreDraft)
@@ -682,12 +684,23 @@ final class PreviewSmokeTests: XCTestCase {
         let originalOperation = coreReceipt().operation
         XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
         selectCoreTab("对话")
-        enterCoreDraft("unsent after dropped receipt")
-        tapCoreControl("core.action.reconcile")
+        reveal(coreDraft)
+        coreDraft.tap()
+        app.typeText("unsent after dropped")
+        let draftFrame = coreDraft.frame
+        let reconcile = app.buttons["core.action.reconcile"]
+        XCTAssertTrue(reconcile.isEnabled && reconcile.isHittable)
+        reconcile.tap()
         assertCoreLabel("core.status", "Core 回复已核对")
         assertCoreLabel("core.committed", "mock reply")
         XCTAssertEqual(app.staticTexts["core.submitted"].label, input)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertTrue(coreDraft.isHittable)
+        XCTAssertEqual(coreDraft.frame.midY, draftFrame.midY, accuracy: 2)
+        app.typeText(" receipt")
         XCTAssertEqual(coreDraft.value as? String, "unsent after dropped receipt")
+        tapButton("core.keyboard.dismiss")
+        XCTAssertTrue(waitForKeyboardHidden())
         XCTAssertEqual(app.staticTexts.matching(identifier: "core.committed").count, 1)
         reveal(app.staticTexts["core.committed"])
         capture("core-lost-submit-response-reconciles")
@@ -752,7 +765,8 @@ final class PreviewSmokeTests: XCTestCase {
     private func assertCoreLabel(_ identifier: String, _ value: String,
                                  file: StaticString = #filePath, line: UInt = #line) {
         let element = app.staticTexts.matching(identifier: identifier).firstMatch
-        XCTAssertTrue(element.waitForExistence(timeout: 10), "Missing Core label \(identifier)", file: file, line: line)
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 10), "Missing Core label \(identifier)", file: file, line: line)
+        if element.label == value { return }
         let expected = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "label == %@", value), object: element
         )
@@ -764,9 +778,9 @@ final class PreviewSmokeTests: XCTestCase {
     private func selectCoreTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[label]
         let screen = app.navigationBars[label == "连接" ? "Core 连接" : "Core 对话"]
-        XCTAssertTrue(tab.waitForExistence(timeout: 5), file: file, line: line)
+        XCTAssertTrue(tab.exists || tab.waitForExistence(timeout: 5), file: file, line: line)
         if !tab.isSelected { tab.tap() }
-        var opened = screen.waitForExistence(timeout: 5)
+        var opened = screen.exists || screen.waitForExistence(timeout: 5)
         if !opened && !tab.isSelected {
             XCTContext.runActivity(named: "Retry unselected Core tab \(label)") { activity in
                 let before = XCTAttachment(string: app.debugDescription)
@@ -775,7 +789,7 @@ final class PreviewSmokeTests: XCTestCase {
                 activity.add(before)
                 tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
             }
-            opened = screen.waitForExistence(timeout: 5)
+            opened = screen.exists || screen.waitForExistence(timeout: 5)
         }
         XCTAssertTrue(opened, file: file, line: line)
         XCTAssertTrue(tab.isSelected, file: file, line: line)
@@ -784,7 +798,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private func readCoreValue(_ identifier: String) -> String {
         let element = app.staticTexts.matching(identifier: identifier).firstMatch
-        XCTAssertTrue(element.waitForExistence(timeout: 5), "Missing Core receipt field \(identifier)")
+        XCTAssertTrue(element.exists || element.waitForExistence(timeout: 5), "Missing Core receipt field \(identifier)")
         return element.label
     }
 
@@ -811,7 +825,8 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private func waitForCoreAppliedLease(after previous: UInt64) {
         let label = app.staticTexts.matching(identifier: "core.appliedLease").firstMatch
-        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        XCTAssertTrue(label.exists || label.waitForExistence(timeout: 5))
+        if let value = UInt64(label.label), value > previous { return }
         let applied = XCTNSPredicateExpectation(
             predicate: NSPredicate { candidate, _ in
                 guard let value = UInt64((candidate as? XCUIElement)?.label ?? "") else { return false }
@@ -823,13 +838,21 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
-    private func attachCoreReceipt(_ value: CoreReceipt, name: String) {
+    private func attachCoreReceipt(_ value: CoreReceipt, name: String,
+                                   recoveryLeases: (beforeReconnect: UInt64, afterReconnect: UInt64)? = nil) {
         XCTAssertNotEqual(value.turn, "none")
-        let receipt = XCTAttachment(string:
+        var fields =
             "operation=\(value.operation)\nturn=\(value.turn)\ncore_generation=\(value.generation)\n" +
+            "owner_id=\(readCoreValue("core.ownerID"))\n" +
+            "character_id=\(readCoreValue("core.characterID"))\n" +
+            "conversation_id=\(readCoreValue("core.conversationID"))\n" +
             "local_explicit_submission_count=\(readCoreValue("core.submissionCount"))\n" +
             "applied_response_lease=\(readCoreValue("core.appliedLease"))\n"
-        )
+        if let recoveryLeases {
+            fields += "lease_before_reconnect=\(recoveryLeases.beforeReconnect)\n"
+            fields += "lease_after_reconnect=\(recoveryLeases.afterReconnect)\n"
+        }
+        let receipt = XCTAttachment(string: fields)
         receipt.name = name
         receipt.lifetime = .keepAlways
         add(receipt)

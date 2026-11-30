@@ -39,10 +39,12 @@ private struct CoreConversationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     CoreDisclosure()
-                    CoreStatusPanel(store: store)
-                    if store.state.operationID != nil { operationContent }
+                    // Keep the editor above variable-height receipts. Applying a
+                    // snapshot must not push a focused draft behind the keyboard.
                     controls
                     composer.id(ScrollTarget.composer)
+                    CoreStatusPanel(store: store)
+                    if store.state.operationID != nil { operationContent }
                 }
                 .padding()
             }
@@ -68,6 +70,14 @@ private struct CoreConversationView: View {
 
     private var operationContent: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if let accepted = store.state.cancellationAccepted {
+                Text(accepted
+                     ? "Core 已受理停止请求；最终结果按原操作核对。"
+                     : "Core 未受理本次停止请求；请核对原操作结果。")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("core.cancellation")
+            }
             PreviewPanel {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("本次显式提交").font(.caption.weight(.semibold))
@@ -105,14 +115,6 @@ private struct CoreConversationView: View {
     private var controls: some View {
         PreviewPanel {
             VStack(alignment: .leading, spacing: 12) {
-                if let accepted = store.state.cancellationAccepted {
-                    Text(accepted
-                         ? "Core 已受理停止请求；最终结果按原操作核对。"
-                         : "Core 未受理本次停止请求；请核对原操作结果。")
-                        .font(.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("core.cancellation")
-                }
                 actionsLayout {
                     Button(action: store.cancel) {
                         Text("停止生成")
@@ -223,6 +225,7 @@ private struct CoreConnectionView: View {
                         diagnostic("回合", store.state.turnID ?? "none", "core.turnID")
                         diagnostic("Core 运行代次", store.state.coreGeneration ?? "none", "core.generation")
                         diagnostic("已核对响应代次", String(store.state.lastAppliedLease), "core.appliedLease")
+                        diagnostic("所有者", store.state.scope?.ownerID ?? "none", "core.ownerID")
                         diagnostic("角色", store.state.scope?.characterID ?? "none", "core.characterID")
                         diagnostic("会话", store.state.scope?.conversationID ?? "none", "core.conversationID")
                         diagnostic("效果状态", store.state.effectState ?? "none", "core.effectState")
