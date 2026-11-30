@@ -46,7 +46,7 @@ def bounds(row):
     assert row["pages"] <= 2 and len(row["focus"]) <= 20 and row["committed_bytes"] <= 256 * 1024
     assert len(row["turns"]) <= 41 and row["source_count"] <= 40
     assert row["turn_pins"] <= 1 and row["source_pins"] <= 1
-    if "page_sizes" in row:  # Additional counters on the short matrix after the signed residency build.
+    if "page_sizes" in row:
         assert len(row["page_sizes"]) == row["pages"]
         assert all(p["rows"] <= 20 and p["bytes"] <= 120 * 1024 for p in row["page_sizes"])
         assert row["text_bytes"] <= 256 * 1024 + 8000 * 4 + len("回复　".encode())
@@ -75,11 +75,14 @@ def first_pages(pet, cases, out, endpoint, core, counts):
             for direction, expected in (("older", manifest[2:3]), ("older", manifest[:2]), ("newer", manifest[2:4])):
                 partial = nav(pet, direction)
                 bounds(partial)
-                assert partial["focus"] == expected and partial["anchor"] == mark["anchor"]
+                assert partial["focus"] == expected and partial["anchor"] == mark["anchor"], (direction, expected, partial["focus"], mark["anchor"], partial["anchor"])
+                assert -partial["anchor_line_height"] < partial["anchor_line_y"] < partial["anchor_line_height"]
                 assert partial["selected_text"] == mark["copied"]
             assert partial["displayed"] == manifest[2:] and sum(p["rows"] for p in partial["page_sizes"]) == 3
             save(out/"overlap.json", dict(before=mark["anchor"], after=partial["anchor"], displayed=partial["displayed"],
-                                          page_sizes=partial["page_sizes"], text_bytes=partial["text_bytes"]))
+                                          page_sizes=partial["page_sizes"], text_bytes=partial["text_bytes"],
+                                          first_character=partial["viewport_first"], anchor_index=partial["anchor_index"],
+                                          line_y=partial["anchor_line_y"], line_height=partial["anchor_line_height"]))
             continue
         assert row["focus"] == manifest[-20:]
         if manifest:
@@ -273,7 +276,8 @@ def measure(pet, endpoint, core, out, counts, seconds, connection=None):
             sample = dict(utc=datetime.now(timezone.utc).isoformat(), elapsed=elapsed, pids=pids,
                           resources={k:processes[v] for k,v in pids.items()}, poll=trace["poll"], chat=row["window"],
                           pet=frame["window_number"], anchor=row["anchor"], reads=row["page_reads"],
-                          pages=row["pages"], turns=len(row["turns"]), sources=row["source_count"],
+                          pages=row["pages"], page_sizes=row["page_sizes"], text_bytes=row["text_bytes"],
+                          turns=len(row["turns"]), sources=row["source_count"],
                           turn_pins=row["turn_pins"], source_pins=row["source_pins"],
                           committed_bytes=row["committed_bytes"], cached_images=trace["cached_images"],
                           expression_images=trace["expression_images"])

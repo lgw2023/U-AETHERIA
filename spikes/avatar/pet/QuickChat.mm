@@ -67,6 +67,9 @@ static NSString *failure(NSString *code) {
     NSMutableArray<NSDictionary *> *_pages;
     NSDictionary<NSNumber *, NSValue *> *_ranges;
     NSDictionary *_focus;
+    NSNumber *_readingRecord;
+    NSUInteger _recordOffset;
+    CGFloat _restoredY;
     NSArray *_scopeVersion;
     NSButton *_older, *_newer, *_latest, *_retryPage;
     NSTextField *_pageStatus;
@@ -571,6 +574,7 @@ static NSString *failure(NSString *code) {
     _browsing = _turnPinned = _receiptChecked = NO;
     [_pages removeAllObjects];
     _ranges = nil;
+    _readingRecord = nil;
     _focus = nil;
     _pageStatus.stringValue = @"正在读取…";
     [self clearBasis];
@@ -942,6 +946,22 @@ static NSString *failure(NSString *code) {
     }];
 }
 
+- (NSUInteger)readingIndex {
+    NSRect viewport = _history.visibleRect;
+    NSValue *value = _readingRecord ? _ranges[_readingRecord] : nil;
+    if (value && fabs(viewport.origin.y-_restoredY) < 0.5 && _recordOffset < value.rangeValue.length) {
+        NSUInteger index = value.rangeValue.location + _recordOffset;
+        NSLayoutManager *layout = _history.layoutManager;
+        NSUInteger glyph = [layout glyphIndexForCharacterAtIndex:index];
+        NSRect line = [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:nil];
+        line.origin.y += _history.textContainerOrigin.y;
+        // After Unicode reflow the anchored character can move across the same
+        // visible line. Keep its identity only while that line is actually visible.
+        if (NSMaxY(line) > NSMinY(viewport) && NSMinY(line) < NSMaxY(viewport)) return index;
+    }
+    return [_history characterIndexForInsertionAtPoint:NSMakePoint(_history.textContainerOrigin.x,viewport.origin.y+1)];
+}
+
 - (void)render:(NSDictionary *)r {
     NSMutableString *added = [NSMutableString new];
     NSMutableDictionary *binding = [_scope mutableCopy];
@@ -970,8 +990,9 @@ static NSString *failure(NSString *code) {
     NSUInteger glyph = 0, visibleIndex = 0;
     CGFloat inset = 0;
     if (page && layout.numberOfGlyphs) {
-        glyph = [layout glyphIndexForPoint:NSMakePoint(0,MAX(0,top.y-origin.y)) inTextContainer:_history.textContainer];
-        visibleIndex = [layout characterIndexForGlyphAtIndex:glyph];
+        visibleIndex = [self readingIndex];
+        visibleIndex = MIN(visibleIndex, _history.string.length-1);
+        glyph = [layout glyphIndexForCharacterAtIndex:visibleIndex];
         // At the top edge the text container has padding, which is not part of the
         // first record. Carrying a negative offset into the middle reveals the prior line.
         inset = MAX(0, top.y - origin.y - [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:nil].origin.y);
@@ -997,6 +1018,7 @@ static NSString *failure(NSString *code) {
                 }
             }
         }
+        _readingRecord = nil;
         _focus = page;
         [_pages removeAllObjects];
         [_pages addObject:page];
@@ -1094,8 +1116,10 @@ static NSString *failure(NSString *code) {
              @"Two bounded history pages must fit the display budget");
     if (page) _committedLength = 0;
     [storage beginEditing];
+    NSDictionary *style = @{NSFontAttributeName:[NSFont systemFontOfSize:14],
+                            NSForegroundColorAttributeName:NSColor.textColor};
     [storage replaceCharactersInRange:NSMakeRange(_committedLength, storage.length - _committedLength)
-                           withString:added];
+                withAttributedString:[[NSAttributedString alloc] initWithString:added attributes:style]];
     _committedLength = storage.length;
     if (!_browsing && [_seq isEqual:r[@"high"]] && _delta.length)
         [storage replaceCharactersInRange:NSMakeRange(storage.length,0)
@@ -1126,11 +1150,17 @@ static NSString *failure(NSString *code) {
                 NSUInteger position = now.location + visibleIndex - old.location;
                 NSUInteger target = [layout glyphIndexForCharacterAtIndex:position];
                 CGFloat y = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].origin.y;
-                restoredTop = NSMakePoint(0,origin.y+y+inset);
+                CGFloat height = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].size.height;
+                restoredTop = NSMakePoint(0,_history.textContainerOrigin.y+y+MIN(inset,MAX(0,height-2)));
+                _readingRecord = key;
+                _recordOffset = position-now.location;
                 restoreTop = YES;
             }
         }
-        if (restoreTop) [_history scrollPoint:restoredTop];
+        if (restoreTop) {
+            [_history scrollPoint:restoredTop];
+            _restoredY = _history.visibleRect.origin.y;
+        }
     }
     if (jumpLatest || (!_browsing && atEnd)) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
 }
@@ -1287,7 +1317,15 @@ static NSString *failure(NSString *code) {
     NSUInteger count = 0;
     for (NSWindow *w in NSApp.windows) if ([w.title isEqual:@"快捷聊天"]) ++count;
     NSPoint top = _history.visibleRect.origin;
-    NSUInteger index = [_history characterIndexForInsertionAtPoint:NSMakePoint(_history.textContainerOrigin.x,top.y+1)];
+    NSUInteger index = [self readingIndex];
+    NSUInteger firstVisible = [_history characterIndexForInsertionAtPoint:NSMakePoint(_history.textContainerOrigin.x,top.y+1)];
+    CGFloat anchorLineY = 0, anchorLineHeight = 0;
+    if (index < _history.string.length) {
+        NSLayoutManager *layout = _history.layoutManager;
+        NSRect line = [layout lineFragmentRectForGlyphAtIndex:[layout glyphIndexForCharacterAtIndex:index] effectiveRange:nil];
+        anchorLineY = line.origin.y+_history.textContainerOrigin.y-top.y;
+        anchorLineHeight = NSHeight(line);
+    }
     NSMutableDictionary *anchor = [NSMutableDictionary dictionary];
     for (NSNumber *key in _ranges) {
         NSRange range = _ranges[key].rangeValue;
@@ -1312,7 +1350,7 @@ static NSString *failure(NSString *code) {
         @"page_sizes":pageSizes, @"text_bytes":@([_history.string lengthOfBytesUsingEncoding:NSUTF8StringEncoding]),
         @"on_space":@(_window.onActiveSpace), @"unoccluded":@((_window.occlusionState & NSWindowOcclusionStateVisible) != 0),
         @"on_screen":@(_window.screen && NSContainsRect(_window.screen.visibleFrame,_window.frame)),
-        @"anchor":anchor, @"copied":copied ?: @"", @"selected_text":[_history.string substringWithRange:_history.selectedRange] ?: @"",
+        @"viewport_first":@(firstVisible), @"anchor_index":@(index), @"anchor_line_y":@(anchorLineY), @"anchor_line_height":@(anchorLineHeight), @"anchor":anchor, @"copied":copied ?: @"", @"selected_text":[_history.string substringWithRange:_history.selectedRange] ?: @"",
 
         @"windows":@(count), @"window":@(_window.windowNumber), @"busy":@(_busy),
         @"heading":_heading.stringValue, @"status":_status.stringValue, @"notice":_notice.stringValue,
