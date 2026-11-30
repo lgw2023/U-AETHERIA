@@ -145,3 +145,11 @@ Mac Core 与 AppKit 已接入按页浏览、可靠新建、本机标题、只读
 ### AVA-A16 本机应用启动与首次使用
 
 当前 Mac 的开发安装支持一次构建、Finder 重开、连接外部 Host、启动自有 live Host 与恢复资料。从启动页进入既有角色、文字服务及会话管理。[运行与准备说明](../operations/macos-installation.md) · [A16 本机验收](../quality/avatar-a16-local-launcher-acceptance.md)
+
+### AVA-A17 本机文字服务凭据
+
+A17 已安装至本机日常应用。受验 head 为 `572dc92c7e950c8cb2aa80eeda0afa375b6892ba`，安装包构建自 `1d1be7da975919b1791f0e6e0681c4fbe1adb60d`，CDHash 为 `8185bf70dc7eb070fad7a2a42cf28e88e339d8ff`。启动页可管理当前资料的服务凭据，跨签名更新时显示授权与恢复入口。[A17 发布记录](https://github.com/lgw2023/U-AETHERIA/issues/164#issuecomment-7271316497)
+
+### AVA-A18 主快捷聊天长历史
+
+新绑定与重开从最近页进入，用户按需向前或向后浏览。实时控制跟随 Core 当前回合，旧回合仍可打开依据或提取记忆。原发送结果单独按 operation 恢复。[本机操作](../ui-ux/screens/macos-chat.md#ava-a18-长会话阅读)

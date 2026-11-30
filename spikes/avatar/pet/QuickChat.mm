@@ -1177,6 +1177,11 @@ static NSString *failure(NSString *code) {
 }
 #ifdef PET_INSTRUMENTATION
 - (BOOL)timerActive { return _timer.valid; }
+- (void)windowDidChangeOcclusionState:(NSNotification *)note {
+    evidence(@{@"kind":@"chat_visibility", @"window":@(_window.windowNumber),
+               @"visible":@(_window.visible && (_window.occlusionState & NSWindowOcclusionStateVisible)),
+               @"on_space":@(_window.onActiveSpace)});
+}
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"chat"];
     if ([action isEqual:@"service"]) {
@@ -1213,7 +1218,16 @@ static NSString *failure(NSString *code) {
         return;
     }
     NSString *copied = nil;
-    if ([action isEqual:@"readSelection"]) {
+    if ([action isEqual:@"measureReadingWindow"]) {
+        NSUInteger index = [command[@"screen"] unsignedIntegerValue];
+        if (index < NSScreen.screens.count) {
+            NSRect area = NSScreen.screens[index].visibleFrame;
+            [_window setFrameOrigin:NSMakePoint(NSMidX(area)-_window.frame.size.width/2,
+                                                NSMidY(area)-_window.frame.size.height/2)];
+            _window.level = NSFloatingWindowLevel;
+            [_window makeKeyAndOrderFront:nil];
+        }
+    } else if ([action isEqual:@"readSelection"]) {
         NSValue *value = _ranges[command[@"seq"]];
         if (value) {
             NSRange record = value.rangeValue;

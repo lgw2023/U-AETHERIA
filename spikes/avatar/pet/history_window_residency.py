@@ -55,6 +55,16 @@ def run(opts):
                 inspect(pet, lambda r: r["send_enabled"] and r["scope"]["conversation_id"] == scope.conversation_id)
                 nav(pet, "older")
                 read_while_live(pet, endpoint, scope, core, out)
+                # Place only the two test windows. WindowServer checks bounds without reading pixels.
+                frame = pet.window()
+                for index in range(frame["screens"]):
+                    if index:
+                        frame = pet.window("move","move")
+                    chat = control(pet, "measureReadingWindow", screen=index)
+                    if subprocess.run([out/"visible-windows",str(frame["window_number"]),str(chat["window"])]).returncode == 0:
+                        break
+                else:
+                    raise AssertionError("No unobscured display for the pet and QuickChat")
                 # The receipt and native image have been checked. Keep the same two windows open.
                 cleanup = measure(pet, endpoint, core, out, None, 1800, connection)
             assert ipc(core, "status")["host_pid"] == host.pid
