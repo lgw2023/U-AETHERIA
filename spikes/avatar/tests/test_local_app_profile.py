@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 from uuid import uuid4
+from unittest.mock import Mock, patch
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"local_app"))
 import session
@@ -70,6 +72,55 @@ class LocalProfileTests(unittest.TestCase):
         session.save(self.root, dict(id="first"), normal)
         self.assertEqual(credentials.mutation_stamp(self.root, "account", False)[1], "first")
         self.assertEqual(credentials.mutation_stamp(self.root, "account", True)[1], "")
+
+    def test_failed_stop_and_stale_generation_cannot_select_or_mutate(self):
+        app = session.Session.__new__(session.Session)
+        app.saved = {"ui":str(self.root), "core":str(self.root), "mode":"owned"}
+        app.host_process = None
+        app.runtime = Mock()
+        with self.assertRaisesRegex(ValueError, "本应用当前启动"):
+            app.current_review()
+        selected = {"account":"test-account"}
+        app.stop, app.thread = threading.Event(), Mock()
+        app.thread.is_alive.return_value = True
+        app.preview = ("token", "old-generation", selected)
+        frozen = (selected, "new-generation", {"host_pid":1, "core_pid":2})
+        with patch.object(app,"current_review",return_value=frozen):
+            with self.assertRaisesRegex(ValueError, "重新连接"):
+                app.manage(dict(action="credential_stop",token="token"))
+            self.assertFalse(app.stop.is_set())
+            app.preview = ("token", "new-generation", selected)
+            with self.assertRaisesRegex(ValueError, "仍在退出"):
+                app.manage(dict(action="credential_stop",token="token"))
+            self.assertTrue(app.stop.is_set())
+        self.assertTrue((self.root/"credential-draft.json").exists())
+        self.assertFalse((self.root/"credential-selection.json").exists())
+
+    def test_late_operation_target_and_tombstone_epoch(self):
+        app = session.Session.__new__(session.Session)
+        app.saved = {"ui":str(self.root), "core":str(self.root)}
+        app.probe = True
+        selected = {"account":"test-account"}
+        command = dict(action="credential_begin",token="token",operation="save",previous="")
+        with patch.object(credentials,"checked",return_value=selected), patch("session.emit") as emit:
+            app.editor = ("token", selected, "")
+            with patch.object(credentials,"selection",return_value={"account":"changed"}):
+                with self.assertRaisesRegex(ValueError,"重新连接"):
+                    app.manage(command)
+            emit.assert_not_called()
+            with patch.object(credentials,"selection",return_value=selected):
+                app.editor = ("token", selected, "")
+                app.manage(command)
+                stamp = credentials.mutation_stamp(self.root,selected["account"],True)[1]
+                self.assertEqual(emit.call_args.kwargs["id"],stamp)
+                with self.assertRaisesRegex(ValueError,"重新连接"):
+                    app.manage(command)
+                # Item could be missing again after another save/remove. The old editor is stale.
+                app.editor = ("token", selected, "")
+                with self.assertRaisesRegex(ValueError,"后续操作"):
+                    app.manage(command)
+                self.assertEqual(credentials.mutation_stamp(self.root,selected["account"],True)[1],stamp)
+                emit.assert_called_once()
 
     def test_attach_and_restore_do_not_create_database(self):
         missing = self.root/"missing"
