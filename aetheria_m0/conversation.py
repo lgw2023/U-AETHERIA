@@ -4,10 +4,9 @@ import hmac
 import secrets
 import json
 
+from .history_search import HISTORY_ROWS, PAGE_BYTES, SEARCH_FIELDS
 from .identity import LEGACY, Rejected, Scope, new_id, now_ms, version_check
 
-PAGE_BYTES = 120 * 1024
-HISTORY_ROWS = 20
 PROJECTION_VERSION = 1
 
 
@@ -26,6 +25,7 @@ CONVERSATION_WRITES = {
 }
 CONVERSATION_FIELDS = {
     **CONVERSATION_WRITES,
+    **SEARCH_FIELDS,
     "conversation_manage_list": SCOPE_FIELDS | {"filter_state", "cursor", "start_at"},
     "conversation_manage_get": TARGET_FIELDS,
     "conversation_manage_history": TARGET_FIELDS | {"cursor", "limit"},
@@ -146,12 +146,14 @@ class Conversations:
         return {"items": [dict(r) for r in rows[:16]],
                 "next_cursor": rows[15]["conversation_id"] if len(rows) > 16 else None}
 
-    def high_water(self, scope):
-        return self.db.execute("""
+    def high_water(self, scope, cutoff=None):
+        condition = "AND h.seq<=?" if cutoff is not None else ""
+        params = (*scope, cutoff) if cutoff is not None else scope
+        return self.db.execute(f"""
             SELECT coalesce(max(h.seq),0) FROM conversation_turns q
             JOIN conversation_history h ON h.operation=q.operation
-            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
-        """, scope).fetchone()[0]
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) {condition}
+        """, params).fetchone()[0]
 
     def status(self, scope):
         result = self.get(scope)
@@ -261,29 +263,36 @@ class Conversations:
         return {"owner_id": scope.owner_id, "character_id": scope.character_id,
                 "conversation_id": scope.conversation_id, "items": items, "as_of": high, "next_cursor": next_cursor}
 
-    def history_window(self, scope, cursor):
+    def signed(self, fields):
+        data = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
+        return {**fields, "signature": hmac.digest(self.cursor_secret, data, "sha256").hex()}
+
+    def verified(self, token, binding, keys):
+        if not isinstance(token, dict) or token.keys() != binding.keys() | keys | {"signature"}:
+            raise Rejected("invalid_cursor")
+        fields = {k: v for k, v in token.items() if k != "signature"}
+        signature = token["signature"]
+        if (any(type(fields[k]) is not type(v) or fields[k] != v for k, v in binding.items())
+                or not isinstance(signature, str) or not signature.isascii()
+                or not hmac.compare_digest(signature, self.signed(fields)["signature"])):
+            raise Rejected("invalid_cursor")
+        return fields
+
+    def history_window(self, scope, cursor, *, center=None, cutoff=None):
         conversation = self.get(scope)
         binding = dict(scope._asdict(), version=1, lifecycle=conversation["version"],
                        permission=self.identity.get(scope.character_id)["permission_version"])
 
-        def signature(fields):
-            data = json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
-            return hmac.digest(self.cursor_secret, data, "sha256").hex()
-
         def continuation(direction, anchor):
-            fields = dict(binding, direction=direction, anchor=anchor, as_of=high)
-            return {**fields, "signature": signature(fields)}
+            return self.signed(dict(binding, direction=direction, anchor=anchor, as_of=high))
 
-        high = self.high_water(scope)
+        high = self.high_water(scope, cutoff)
         direction, anchor = "older", None
         if cursor is not None:
-            if (not isinstance(cursor, dict) or cursor.keys() != binding.keys() | {"direction", "anchor", "as_of", "signature"}
-                    or any(type(cursor[k]) is not type(v) or cursor[k] != v for k, v in binding.items())
-                    or cursor["direction"] not in ("older", "newer")
-                    or type(cursor["anchor"]) is not int or type(cursor["as_of"]) is not int
-                    or not 0 < cursor["anchor"] <= cursor["as_of"] <= high
-                    or not isinstance(cursor["signature"], str) or not cursor["signature"].isascii()
-                    or not hmac.compare_digest(cursor["signature"], signature({k: v for k, v in cursor.items() if k != "signature"}))):
+            self.verified(cursor, binding, {"direction", "anchor", "as_of"})
+            if (cursor["direction"] not in ("older", "newer") or type(cursor["anchor"]) is not int
+                    or type(cursor["as_of"]) is not int or not 0 < cursor["anchor"] <= cursor["as_of"] <= high
+                    or (cutoff is not None and cursor["as_of"] != high)):
                 raise Rejected("invalid_cursor")
             high, direction, anchor = cursor["as_of"], cursor["direction"], cursor["anchor"]
 
@@ -298,12 +307,26 @@ class Conversations:
                 lower = anchor + 1
         # Select only scoped keys before fetching payloads. The covering operation/seq
         # index also serves migrated databases without changing their schema version.
-        keys = self.db.execute(f"""
-            SELECT h.seq FROM conversation_turns q
-            JOIN conversation_history h INDEXED BY conversation_history_operation_seq ON h.operation=q.operation
-            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.seq BETWEEN ? AND ?
-            ORDER BY h.seq {order} LIMIT ?
-        """, (*scope, lower, upper, HISTORY_ROWS + 1)).fetchall()
+        def neighbors(lo, hi, sort, limit):
+            return self.db.execute(f"""
+                SELECT h.seq FROM conversation_turns q
+                JOIN conversation_history h INDEXED BY conversation_history_operation_seq ON h.operation=q.operation
+                WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.seq BETWEEN ? AND ?
+                ORDER BY h.seq {sort} LIMIT ?
+            """, (*scope, lo, hi, limit)).fetchall()
+
+        centered = center is not None and cursor is None
+        if centered:
+            left = neighbors(1, center - 1, "DESC", HISTORY_ROWS // 2 + 1)
+            right = neighbors(center + 1, high, "ASC", HISTORY_ROWS // 2 + 1)
+            keys = [(center,)]
+            for i in range(HISTORY_ROWS // 2):
+                if i < len(left):
+                    keys.append(left[i])
+                if i < len(right):
+                    keys.append(right[i])
+        else:
+            keys = neighbors(lower, upper, order, HISTORY_ROWS + 1)
         items, used = [], 2
         # Reserve the enclosing object and two fully scoped cursors within PAGE_BYTES.
         budget = PAGE_BYTES - 2048
@@ -317,6 +340,9 @@ class Conversations:
             LEFT JOIN experience_sources e ON e.history_seq=h.seq
             WHERE h.seq IN ({placeholders}) ORDER BY h.seq {order}
         """, (budget, budget, *page_keys))
+        if centered:
+            by_seq = {row["seq"]: row for row in rows}
+            rows = (by_seq[seq] for seq in page_keys)
         for row in rows:
             item = dict(row)
             size = len(json.dumps(item, ensure_ascii=True)) + 2
@@ -328,11 +354,18 @@ class Conversations:
             items.append(item)
             used += size
         more = len(items) < len(keys)
-        if older:
-            items.reverse()
+        if centered:
+            items.sort(key=lambda item: item["seq"])
+            has_older = left and left[-1][0] < items[0]["seq"]
+            has_newer = right and right[-1][0] > items[-1]["seq"]
+        else:
+            if older:
+                items.reverse()
+            has_older = more if older else cursor
+            has_newer = cursor if older else more
         return dict(binding, as_of=high, items=items,
-                    older=continuation("older", items[0]["seq"]) if items and (more if older else cursor) else None,
-                    newer=continuation("newer", items[-1]["seq"]) if items and (cursor if older else more) else None)
+                    older=continuation("older", items[0]["seq"]) if items and has_older else None,
+                    newer=continuation("newer", items[-1]["seq"]) if items and has_newer else None)
 
     def record_experience(self, operation, history_seq, kind, occurred_at):
         received_at = now_ms()

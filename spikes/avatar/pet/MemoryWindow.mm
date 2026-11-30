@@ -257,6 +257,14 @@ static id cursor(NSDictionary *page) {
 
 - (void)clearSources { _selectedSource = nil; [_sources removeAllObjects]; [self fillSources]; }
 
+- (void)selectSourceAtSequence:(NSNumber *)seq {
+    _selectedSource = nil;
+    for (NSDictionary *source in _sources)
+        if ([source[@"seq"] isEqual:seq]) { _selectedSource = source; break; }
+    [self fillSources];
+    [self controls];
+}
+
 - (void)replaceSources:(NSArray *)rows {
     [_sources removeAllObjects];
     for (NSDictionary *row in rows) {

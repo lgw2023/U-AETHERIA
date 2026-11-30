@@ -12,6 +12,7 @@ import time
 import uuid
 
 from .credential_binding import loaded
+from . import history_search
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES
 from .perception import command as perception_command
 from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
@@ -478,7 +479,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "profile_receipts": 1, "persona_review": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "profile_receipts": 1, "persona_review": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -522,10 +523,14 @@ class Core:
                 return result
             if request["owner_id"] != identity.owner_id:
                 raise Rejected("stale_owner")
+            if method == history_search.SEARCH:
+                return history_search.search(conversations, request, valid_id)
             if method == "conversation_manage_list":
                 return conversations.manage_list(character, request.get("filter_state"), request.get("cursor"),
                                                  request.get("start_at"), valid_id)
             scope = self.request_scope(request)
+            if method == history_search.LOCATE:
+                return history_search.locate(conversations, scope, request)
             if method == "conversation_manage_history":
                 return conversations.history(scope, request.get("cursor"), request.get("limit", 20))
             return conversations.get(scope)

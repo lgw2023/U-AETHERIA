@@ -40,6 +40,7 @@ static NSString *failure(NSString *code) {
     NSButton *_manage;
     NSString *_managerOwner, *_conversationOwner;
     ConversationWindow *_conversationManager;
+    NSDictionary *_locateTarget;
     NSButton *_manageConversations;
     NSDictionary *_choiceStates;
     NSNumber *_conversationVersion;
@@ -114,6 +115,8 @@ static NSString *failure(NSString *code) {
             [weak lifecycleChanged:current method:method];
         };
         _conversationManager.bindSelection = ^(NSDictionary *selection) { [weak bindSelection:selection acknowledge:nil]; };
+        _conversationManager.isBound = ^BOOL(NSDictionary *target) { return [weak boundToTarget:target]; };
+        _conversationManager.continueChat = ^(NSDictionary *target) { [weak continueAtTarget:target]; };
         _conversationManager.changed = ^(NSDictionary *current) { [weak conversationChanged:current]; };
         _manager.inspectProfile = ^(NSString *character) {
             QuickChat *chat = weak;
@@ -123,6 +126,7 @@ static NSString *failure(NSString *code) {
         _profile.saved = ^(NSString *character, BOOL created) {
             QuickChat *chat = weak;
             if (!chat) return;
+            [chat->_conversationManager invalidateSearch];
             NSString *candidate = created ? character : chat->_characters.selectedItem.representedObject;
             if (chat->_busy) chat->_refreshCandidate = candidate;
             else [chat choices:candidate];
@@ -437,6 +441,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)coreRestarted {
+    [_conversationManager invalidateSearch];
     [_service coreRestarted];
     [_memory connectionLost:@"unavailable"];
     [self resetHistory];
@@ -554,6 +559,7 @@ static NSString *failure(NSString *code) {
 
 - (void)navigate:(NSButton *)sender {
     if (sender != _retryPage) {
+        _locateTarget = nil;
         _read = sender == _older ? @"older" : sender == _newer ? @"newer" : @"latest";
         _readCursor = sender == _older ? _focus[@"older"] :
             sender == _newer ? _focus[@"newer"] : nil;
@@ -568,6 +574,7 @@ static NSString *failure(NSString *code) {
 - (void)resetHistory {
     ++_readingGeneration;
     _read = @"latest";
+    _locateTarget = nil;
     _readCursor = nil;
     _scopeVersion = nil;
     _readError = nil;
@@ -798,6 +805,32 @@ static NSString *failure(NSString *code) {
     }];
 }
 
+- (BOOL)boundToTarget:(NSDictionary *)target {
+    return [_scope[@"character_id"] isEqual:target[@"character_id"]] &&
+           [_scope[@"conversation_id"] isEqual:target[@"conversation_id"]] &&
+           [_conversationOwner isEqual:target[@"owner_id"]];
+}
+
+- (void)prepareLocation:(NSDictionary *)target {
+    ++_readingGeneration;
+    _locateTarget = target;
+    _read = @"locate";
+    _readCursor = nil;
+    _readError = nil;
+    [_window makeKeyAndOrderFront:nil];
+}
+
+- (void)continueAtTarget:(NSDictionary *)target {
+    if (_busy || !_window.visible || ![_conversationOwner isEqual:target[@"owner_id"]]) return;
+    if ([self boundToTarget:target]) {
+        [self prepareLocation:target];
+        [self refresh];
+    } else {
+        [self bindSelection:@{@"owner_id":target[@"owner_id"], @"character_id":target[@"character_id"],
+                              @"conversation_id":target[@"conversation_id"], @"target":target} acknowledge:nil];
+    }
+}
+
 - (void)bindSelection:(NSDictionary *)body acknowledge:(NSDictionary *)acknowledge {
     if (_busy || !_window.visible) return;
     [self clearBasis];
@@ -814,6 +847,7 @@ static NSString *failure(NSString *code) {
             return;
         }
         [self takeScope:reply[@"binding"]];
+        if (body[@"target"]) [self prepareLocation:body[@"target"]];
         if (acknowledge) {
             [self rpc:@"chat_ack_create" body:acknowledge done:^(NSDictionary *result) {
                 self->_busy = NO;
@@ -838,6 +872,7 @@ static NSString *failure(NSString *code) {
     NSUInteger reading = _readingGeneration;
     NSString *read = _readError ? @"hold" : (_read ?: (_browsing ? @"hold" : @"follow"));
     body[@"read"] = read;
+    if ([read isEqual:@"locate"] && _locateTarget) body[@"target"] = _locateTarget;
     if (_scopeVersion) body[@"scope_version"] = _scopeVersion;
     if (_readCursor) body[@"cursor"] = _readCursor;
     if (_sendID && !_receiptChecked && (_sendOwner || _ownerID)) {
@@ -877,6 +912,7 @@ static NSString *failure(NSString *code) {
             [self->_persona closeForCharacter:self->_scope[@"character_id"]];
         }
         if (rotated) {
+            [self->_conversationManager invalidateSearch];
             [self->_memory connectionLost:@"archived"];
             [self resetHistory];
             self->_permission = permission;
@@ -997,9 +1033,11 @@ static NSString *failure(NSString *code) {
         // first record. Carrying a negative offset into the middle reveals the prior line.
         inset = MAX(0, top.y - origin.y - [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:nil].origin.y);
     }
+    NSDictionary *located = page && [_read isEqual:@"locate"] ? _locateTarget : nil;
+    NSRange locatedMatch = NSMakeRange(NSNotFound, 0);
     if (page) {
         BOOL older = [_read isEqual:@"older"], newer = [_read isEqual:@"newer"];
-        _browsing = older || newer;
+        _browsing = older || newer || located;
         NSDictionary *previous = _focus;
         NSSet *nextIDs = [NSSet setWithArray:[page[@"items"] valueForKey:@"seq"]];
         BOOL separated = NO;
@@ -1022,7 +1060,7 @@ static NSString *failure(NSString *code) {
         _focus = page;
         [_pages removeAllObjects];
         [_pages addObject:page];
-        if (_browsing && previous && _pages.count < HistoryPageLimit) {
+        if (_browsing && !located && previous && _pages.count < HistoryPageLimit) {
             // A byte-limited page traversed in reverse may intersect the preserved
             // page without containing the reader's anchor. Keep its other records.
             NSMutableArray *remaining = [NSMutableArray array];
@@ -1032,7 +1070,7 @@ static NSString *failure(NSString *code) {
             }
             if (remaining.count) [_pages addObject:@{@"items":remaining}];
         }
-        NSMenuItem *pinned = _turnPinned ? [_turns.selectedItem copy] : nil;
+        NSMenuItem *pinned = _turnPinned && !located ? [_turns.selectedItem copy] : nil;
         [_turns removeAllItems];
         NSMutableArray *rows = [NSMutableArray array];
         for (NSDictionary *part in _pages) [rows addObjectsFromArray:part[@"items"]];
@@ -1059,9 +1097,14 @@ static NSString *failure(NSString *code) {
                 item.representedObject = @{@"operation":row[@"operation"], @"turn_id":row[@"turn_id"]};
                 [_turns.menu addItem:item];
             }
-            if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"])
-                [added appendFormat:@"%@　%@\n\n", [kind isEqual:@"user"] ? @"我" : @"回复", content];
-            else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
+            if ([kind isEqual:@"user"] || [kind isEqual:@"assistant"]) {
+                NSString *speaker = [kind isEqual:@"user"] ? @"我" : @"回复";
+                if ([row[@"message_id"] isEqual:located[@"message_id"]] && [row[@"content"] isKindOfClass:NSString.class]) {
+                    locatedMatch = [content rangeOfString:located[@"query"] options:NSLiteralSearch];
+                    if (locatedMatch.location != NSNotFound) locatedMatch.location += start + speaker.length + 1;
+                }
+                [added appendFormat:@"%@　%@\n\n", speaker, content];
+            } else if ([kind isEqual:@"terminal"] && ![row[@"state"] isEqual:@"completed"])
                 [added appendFormat:@"〔%@〕\n", [row[@"state"] isEqual:@"cancelled"] ? @"已取消回复" :
                     [row[@"state"] isEqual:@"unknown"] ? @"回复结果未知" :
                     (@{@"authentication":@"回复失败 · 鉴权失败", @"model_unavailable":@"回复失败 · 模型不可用",
@@ -1163,6 +1206,23 @@ static NSString *failure(NSString *code) {
         }
     }
     if (jumpLatest || (!_browsing && atEnd)) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
+    if (located) {
+        _locateTarget = nil;
+        NSValue *range = _ranges[located[@"seq"]];
+        if (range) {
+            NSRange record = range.rangeValue;
+            [_history setSelectedRange:locatedMatch.location == NSNotFound ? NSMakeRange(record.location, 0) : locatedMatch];
+            [_history scrollRangeToVisible:_history.selectedRange];
+        }
+        NSDictionary *turn = @{@"operation":located[@"operation"], @"turn_id":located[@"turn_id"]};
+        if ([_turns indexOfItemWithRepresentedObject:turn] < 0) {
+            [_turns addItemWithTitle:[NSString stringWithFormat:@"#%@ 所属回合",located[@"seq"]]];
+            _turns.lastItem.representedObject = turn;
+        }
+        [_turns selectItemAtIndex:[_turns indexOfItemWithRepresentedObject:turn]];
+        [self turnChanged:nil];
+        [_memory selectSourceAtSequence:located[@"seq"]];
+    }
 }
 
 - (void)send:(id)sender {

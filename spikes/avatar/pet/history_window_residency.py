@@ -12,6 +12,7 @@ import subprocess
 from aetheria_m0.store import Store
 from history_window_acceptance import measure, nav, read_while_live, save
 from history_window_fixture import fixture
+from history_search_acceptance import first_search, open_search, search_control
 from local_app_acceptance import opened, run_pet
 from quick_chat_acceptance import control, inspect, ipc
 from workshop_acceptance import owned_host, parser
@@ -35,7 +36,10 @@ def run(opts):
     root = out / "app"
     ui = root / "ui" / hashlib.sha256(os.fsencode(core)).hexdigest()
     ui.mkdir(parents=True)
-    (ui / "window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=dict(width=186,x=.02,y=.02))))
+    # The pet reapplies its saved anchor when AppKit updates the display work area.
+    # Keep the A19 idle placement inside the four-window layout after that update.
+    placement = dict(width=186, x=.38, y=.32) if opts.search else dict(width=186, x=.02, y=.02)
+    (ui / "window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=placement)))
     src = Path(__file__).resolve().parents[1] / "tests/VisibleWindows.m"
     subprocess.run(["xcrun","clang","-fobjc-arc",src,"-framework","Foundation","-framework","CoreGraphics",
                     "-o",out/"visible-windows"],check=True)
@@ -50,23 +54,49 @@ def run(opts):
                 inspect(pet, lambda r: r["visible"] and not r["busy"])
                 control(pet, "character", id=scope.character_id)
                 inspect(pet, lambda r: not r["busy"] and r["character_id"] == scope.character_id)
+                if opts.search:
+                    first_search(pet, core, endpoint, out)
                 control(pet, "conversation", id=scope.conversation_id)
                 control(pet, "bind")
                 inspect(pet, lambda r: r["send_enabled"] and r["scope"]["conversation_id"] == scope.conversation_id)
                 nav(pet, "older")
                 read_while_live(pet, endpoint, scope, core, out)
-                # Place only the two test windows. WindowServer checks bounds without reading pixels.
+                search_state = None
+                if opts.search:
+                    open_search(pet)
+                    search_control(pet, "input", text="我的工作日")
+                    result = search_control(pet, "search")
+                    while not result["items"] and result["more"]:
+                        result = search_control(pet, "more")
+                    search_state = search_control(pet, "view")
+                    assert search_state["highlight"] == "我的工作日", search_state
+                # Place only the windows owned by the test Renderer. WindowServer checks bounds without reading pixels.
                 frame = pet.window()
                 for index in range(frame["screens"]):
                     if index:
                         frame = pet.window("move","move")
+                    if search_state and frame["screens"] > 1 and index == 0:
+                        continue
                     chat = control(pet, "measureReadingWindow", screen=index)
-                    if subprocess.run([out/"visible-windows",str(frame["window_number"]),str(chat["window"])]).returncode == 0:
+                    windows = [frame["window_number"], chat["window"]]
+                    if search_state:
+                        windows += search_control(pet, "place", screen=index, pet_window=windows[0],
+                                                  chat_window=windows[1])["windows"]
+                    if subprocess.run([out/"visible-windows", *map(str, windows)]).returncode == 0:
                         break
                 else:
                     raise AssertionError("No unobscured display for the pet and QuickChat")
-                # The receipt and native image have been checked. Keep the same two windows open.
-                cleanup = measure(pet, endpoint, core, out, None, 1800, connection)
+                # The receipt and native image have been checked. Keep the measured windows open.
+                def sample_search():
+                    current = search_control(pet)
+                    assert current["visible"] and current["preview"] and current["highlight"] == "我的工作日"
+                    for key in ("windows", "searches", "locates", "items", "target", "page_bytes", "result_bytes"):
+                        assert current[key] == search_state[key], key
+                    assert max(current["page_bytes"], current["result_bytes"]) <= 120 * 1024
+                    subprocess.run([out/"visible-windows", *map(str, windows)], check=True)
+                    return {k:current[k] for k in ("windows", "searches", "locates", "page_bytes", "result_bytes")}
+                cleanup = measure(pet, endpoint, core, out, None, 1800, connection,
+                                  sample_search if opts.search else None)
             assert ipc(core, "status")["host_pid"] == host.pid
             ipc(core, "stop")
             assert host.wait(timeout=15) == 0
@@ -85,4 +115,5 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--app", type=Path, required=True)
+    cli.add_argument("--search", action="store_true", help="exercise A19 and retain the search and original windows")
     run(cli.parse_args())

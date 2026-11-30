@@ -1,4 +1,4 @@
-// Validate two known test windows using WindowServer bounds only; no pixels or titles.
+// Validate known test windows using WindowServer bounds only; no pixels or titles.
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
@@ -10,12 +10,16 @@ static CGRect bounds(NSDictionary *window) {
 
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        if (argc != 3) return 2;
+        if (argc < 2) return 2;
         for (int i=1; i<argc; i++) {
             CGWindowID number = (CGWindowID)strtoul(argv[i], NULL, 10);
             NSArray *own = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, number));
             NSDictionary *window = own.firstObject;
             CGRect target = bounds(window);
+            if (getenv("AETHERIA_WINDOW_GEOMETRY")) {
+                fprintf(stderr, "test_window=%u frame=%.0f,%.0f %.0fx%.0f\n", number,
+                        target.origin.x, target.origin.y, target.size.width, target.size.height);
+            }
             if (!window || ![window[(id)kCGWindowIsOnscreen] boolValue] || CGRectIsEmpty(target)) return 3;
             NSArray *above = CFBridgingRelease(CGWindowListCopyWindowInfo(
                 kCGWindowListOptionOnScreenAboveWindow | kCGWindowListExcludeDesktopElements, number));
@@ -27,6 +31,8 @@ int main(int argc, const char **argv) {
                             i,[window[(id)kCGWindowLayer] intValue],[other[(id)kCGWindowLayer] intValue],
                             [other[(id)kCGWindowOwnerPID] isEqual:window[(id)kCGWindowOwnerPID]],
                             part.size.width,part.size.height,100*part.size.width*part.size.height/(target.size.width*target.size.height));
+                    if ([other[(id)kCGWindowOwnerPID] isEqual:window[(id)kCGWindowOwnerPID]])
+                        fprintf(stderr, "own_overlap=%u\n", [other[(id)kCGWindowNumber] unsignedIntValue]);
                     return 5;
                 }
             }

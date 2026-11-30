@@ -6,6 +6,7 @@
 - (void)close;
 - (void)bind:(NSDictionary *)binding title:(NSString *)title;
 - (void)connectionLost:(NSString *)reason;
+- (void)selectSourceAtSequence:(NSNumber *)seq;
 - (void)replaceSources:(NSArray *)rows;
 @property (readonly) NSUInteger sourceCount;
 @property (readonly) BOOL hasSelectedSource;
