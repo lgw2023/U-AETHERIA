@@ -966,12 +966,21 @@ final class PreviewSmokeTests: XCTestCase {
         let selected = items[12]
         let seq = try historyInteger(selected, "seq")
         let messageID = try XCTUnwrap(selected["message_id"] as? String)
-        tapCoreControl("core.search.open.\(seq)")
+        let open = app.buttons["core.search.open.\(seq)"]
+        reveal(open)
+        let firstFrame = open.frame
+        let targetBody = app.staticTexts["core.search.context.body.\(seq)"]
+        open.tap()
+        XCTAssertTrue(targetBody.waitForExistence(timeout: 10))
+        assertFullyVisible(targetBody)
         locations.append(try readLocationRecord("selection-warmup"))
         tapCoreControl("core.search.back")
+        XCTAssertEqual(open.frame.minY, firstFrame.minY, accuracy: 2)
         let before = try searchReturnState(selectedResults, selectedSequence: seq)
         XCTAssertEqual(before["selected_message_id"] as? String, messageID)
         tapCoreControl("core.search.open.\(seq)")
+        XCTAssertTrue(targetBody.waitForExistence(timeout: 10))
+        assertFullyVisible(targetBody)
         locations.append(try readLocationRecord("selected"))
         tapCoreControl("core.search.context.older")
         locations.append(try readLocationRecord("older-context"))
@@ -1121,6 +1130,12 @@ final class PreviewSmokeTests: XCTestCase {
         XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
         selectCoreTab("对话")
         XCTAssertEqual(coreDraft.value as? String, "next draft survives independent search")
+        reveal(coreDraft)
+        coreDraft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        coreDraft.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.78)).tap()
+        app.typeText(" kept")
+        XCTAssertEqual(coreDraft.value as? String, "next draft survives independent search kept")
         capture("core-search-recovery-keeps-query-original-operation-and-draft")
         try attachNativeSearch("search-native-active", searches: searches,
                                locations: [selected, during, offline, reconnected, home], operation: operation,

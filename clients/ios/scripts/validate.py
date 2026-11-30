@@ -124,13 +124,16 @@ def main():
                         help="Existing iPhone Simulator UDID (or IOS_SIMULATOR_ID).")
     parser.add_argument("--output-parent", type=Path, default=Path(tempfile.gettempdir()),
                         help="Evidence parent directory outside this Git checkout.")
-    parser.add_argument("--timeout", type=int, default=1200,
-                        help="Maximum seconds per build/test stage (default: 1200).")
+    parser.add_argument("--timeout", type=int,
+                        help="Override every stage timeout (defaults: 1200 seconds, 1800 for the full UI suite).")
     parser.add_argument("--swift-build-system", choices=("native", "swiftbuild", "xcode"),
                         help="Optional SwiftPM build engine supported by the installed toolchain.")
     args = parser.parse_args()
-    if args.timeout < 1:
+    if args.timeout is not None and args.timeout < 1:
         parser.error("--timeout must be positive")
+
+    stage_timeout = args.timeout or 1200
+    ui_timeout = args.timeout or 1800
 
     try:
         root = Path(capture(["git", "rev-parse", "--show-toplevel"], IOS_ROOT)).resolve()
@@ -144,7 +147,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
     print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01/02/03 preview and IOS-04/05 independent Host/Core acceptance",
+        "scope": "IOS-01/02/03 preview and IOS-04/05/06 independent Host/Core acceptance",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -172,15 +175,15 @@ def main():
     report["results"]["dialogue-contracts"] = run_stage("dialogue-contracts", [
         sys.executable, "-B", "-m", "unittest", "discover", "-s",
         str(IOS_ROOT / "dialogue" / "tests"), "-v",
-    ], root, output, args.timeout)
+    ], root, output, stage_timeout)
     report["results"]["core-bridge"] = run_stage("core-bridge", [
         sys.executable, "-B", "-m", "unittest", "discover", "-s",
         str(IOS_ROOT / "core_bridge" / "tests"), "-v",
-    ], root, output, args.timeout)
+    ], root, output, stage_timeout)
     report["results"]["renderer-python"] = run_stage("renderer-python", [
         sys.executable, "-B", "-m", "unittest", "discover", "-s",
         str(IOS_ROOT / "scripts" / "tests"), "-v",
-    ], root, output, args.timeout)
+    ], root, output, stage_timeout)
     node = shutil.which("node")
     if node:
         try:
@@ -189,11 +192,11 @@ def main():
             report["toolchains"]["node_error"] = str(error)
         report["results"]["renderer-node"] = run_stage("renderer-node", [
             node, "--test", str(IOS_ROOT / "renderer" / "tests" / "host.test.cjs"),
-        ], root, output, args.timeout)
+        ], root, output, stage_timeout)
         report["results"]["renderer-browser"] = run_stage("renderer-browser", [
             sys.executable, "-B", str(IOS_ROOT / "scripts" / "renderer_browser_checks.py"),
             "--output", str(output / "renderer-browser"),
-        ], root, output, args.timeout)
+        ], root, output, stage_timeout)
     else:
         for name in ("renderer-node", "renderer-browser"):
             report["results"][name] = blocked("Node.js unavailable on this host.")
@@ -212,25 +215,25 @@ def main():
             if args.swift_build_system:
                 package_command.extend(["--build-system", args.swift_build_system])
             report["results"]["swift-package"] = run_stage(
-                "swift-package", package_command, root, output, args.timeout)
+                "swift-package", package_command, root, output, stage_timeout)
             network_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "core_network_checks.py"),
                                "--output", str(output / "core-network")]
             if args.swift_build_system:
                 network_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["core-network"] = run_stage(
-                "core-network", network_command, root, output, args.timeout)
+                "core-network", network_command, root, output, stage_timeout)
             history_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "history_network_checks.py"),
                                "--output", str(output / "history-network")]
             if args.swift_build_system:
                 history_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["history-network"] = run_stage(
-                "history-network", history_command, root, output, args.timeout)
+                "history-network", history_command, root, output, stage_timeout)
             search_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "search_network_checks.py"),
                               "--output", str(output / "search-network")]
             if args.swift_build_system:
                 search_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["search-network"] = run_stage(
-                "search-network", search_command, root, output, args.timeout)
+                "search-network", search_command, root, output, stage_timeout)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             report["results"]["swift-package"] = blocked(str(error))
             report["results"]["core-network"] = blocked(str(error))
@@ -267,7 +270,7 @@ def main():
                 "CODE_SIGNING_ALLOWED=NO",
             ]
             report["results"]["simulator-build"] = run_stage(
-                "simulator-build", common + ["build-for-testing"], root, output, args.timeout)
+                "simulator-build", common + ["build-for-testing"], root, output, stage_timeout)
             if report["results"]["simulator-build"]["status"] == "passed":
                 # Xcode's generated test-run file supplies every built-product
                 # path. Inject short-lived fixture configuration only into its
@@ -306,7 +309,7 @@ def main():
                         "-destination-timeout", "60", "-parallel-testing-enabled", "NO",
                         "-resultBundlePath", str(output / "ui-tests.xcresult"),
                         "test-without-building",
-                    ], root, output, args.timeout)
+                    ], root, output, ui_timeout)
                 report["renderer_runtime"].update({
                     "bridges_closed": True,
                     "runtime_test_file_removed": True,

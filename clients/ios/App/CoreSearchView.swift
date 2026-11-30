@@ -24,6 +24,9 @@ struct CoreSearchView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Core 搜索")
+        // Both scroll views share one navigation bar. Its height must stay
+        // fixed when the visible reader changes, including the first return.
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -96,9 +99,9 @@ struct CoreSearchView: View {
                     .padding(12)
                     .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))
                     .accessibilityLabel("当前会话搜索关键词")
-                    .accessibilityHint("独立于消息草稿；输入后显式搜索。关键词最多 128 个字符。")
+                    .accessibilityHint("独立于消息草稿；输入后显式搜索。关键词最多 128 个 Unicode 码点。")
                     .accessibilityIdentifier("core.search.query")
-                Text("关键词为 1–128 个字符，区分大小写，按原文匹配。")
+                Text("关键词为 1–128 个 Unicode 码点，区分大小写，按原文匹配。")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 actionsLayout {
