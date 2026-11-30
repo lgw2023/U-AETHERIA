@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run IOS-01 package and Simulator checks, retaining evidence outside the checkout."""
+"""Run iOS client, renderer and Simulator checks with evidence outside the checkout."""
 
 import argparse
 from datetime import datetime, timezone
@@ -13,9 +13,12 @@ import subprocess
 import sys
 import tempfile
 
+from renderer_test_support import renderer_test_run, synthetic_bridges
+
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
-STAGES = ("swift-package", "simulator-build", "simulator-ui-tests")
+STAGES = ("renderer-python", "renderer-node", "renderer-browser",
+          "swift-package", "simulator-build", "simulator-ui-tests")
 
 
 def utc_now():
@@ -132,9 +135,9 @@ def main():
         parser.error("choose --output-parent outside the Git checkout")
     parent.mkdir(parents=True, exist_ok=True)
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
-    print(f"IOS-01 evidence: {output}", flush=True)
+    print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01 synthetic in-memory client preview",
+        "scope": "IOS-01 Mock client and IOS-02 foreground renderer synthetic acceptance",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -145,8 +148,31 @@ def main():
         "manual_checks": {
             "dynamic_type": "not_run", "voiceover": "not_run",
             "light_and_dark": "not_run", "rotation_and_keyboard": "not_run",
+            "system_reduce_motion": "not_run", "verified_portrait": "not_run",
+            "hiyori_simulator": "not_run", "device_renderer": "not_in_scope",
         },
     }
+
+    report["results"]["renderer-python"] = run_stage("renderer-python", [
+        sys.executable, "-B", "-m", "unittest", "discover", "-s",
+        str(IOS_ROOT / "scripts" / "tests"), "-v",
+    ], root, output, args.timeout)
+    node = shutil.which("node")
+    if node:
+        try:
+            report["toolchains"]["node"] = capture([node, "--version"], root)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            report["toolchains"]["node_error"] = str(error)
+        report["results"]["renderer-node"] = run_stage("renderer-node", [
+            node, "--test", str(IOS_ROOT / "renderer" / "tests" / "host.test.cjs"),
+        ], root, output, args.timeout)
+        report["results"]["renderer-browser"] = run_stage("renderer-browser", [
+            sys.executable, "-B", str(IOS_ROOT / "scripts" / "renderer_browser_checks.py"),
+            "--output", str(output / "renderer-browser"),
+        ], root, output, args.timeout)
+    else:
+        for name in ("renderer-node", "renderer-browser"):
+            report["results"][name] = blocked("Node.js unavailable on this host.")
 
     swift = shutil.which("swift")
     if swift:
@@ -195,16 +221,47 @@ def main():
             report["results"]["simulator-build"] = run_stage(
                 "simulator-build", common + ["build-for-testing"], root, output, args.timeout)
             if report["results"]["simulator-build"]["status"] == "passed":
-                report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", common + [
-                    "-parallel-testing-enabled", "NO", "-resultBundlePath", str(output / "ui-tests.xcresult"),
-                    "test-without-building",
-                ], root, output, args.timeout)
+                # Xcode's generated test-run file supplies every built-product
+                # path. Inject two ephemeral fixture URLs only into its test runner;
+                # they never become an App setting or a summary/log command value.
+                report["renderer_runtime"] = {
+                    "source": "synthetic", "faults": ["none", "load-failed"],
+                    "transport": "simulator-ipv4-loopback",
+                }
+                with synthetic_bridges() as values:
+                    with renderer_test_run(derived_data / "Build" / "Products", values) as test_run:
+                        report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
+                            xcodebuild, "-xctestrun", str(test_run),
+                            "-destination", f"platform=iOS Simulator,id={simulator['id']}",
+                            "-destination-timeout", "60", "-parallel-testing-enabled", "NO",
+                            "-resultBundlePath", str(output / "ui-tests.xcresult"),
+                            "test-without-building",
+                        ], root, output, args.timeout)
+                report["renderer_runtime"].update({
+                    "bridges_closed": True,
+                    "runtime_test_file_removed": True,
+                })
             else:
                 report["results"]["simulator-ui-tests"] = blocked("Simulator build did not pass.")
-        except (RuntimeError, OSError, subprocess.TimeoutExpired, json.JSONDecodeError) as error:
+        except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError) as error:
             reason = str(error)
-            report["results"]["simulator-build"] = blocked(reason)
-            report["results"]["simulator-ui-tests"] = blocked(reason)
+            # Retain an already completed build result if fixture/UI setup fails.
+            for name in ("simulator-build", "simulator-ui-tests"):
+                if report["results"][name].get("reason") == "Not started.":
+                    report["results"][name] = blocked(reason)
+            if "renderer_runtime" in report:
+                report["renderer_runtime"]["error"] = reason
+                ui_result = report["results"]["simulator-ui-tests"]
+                if ui_result["status"] == "passed":
+                    # The xcodebuild invocation completed, but its surrounding
+                    # fixture lifetime did not. Keep its command/exit code while
+                    # failing the complete stage instead of reporting a clean run.
+                    ui_result["status"] = "failed"
+                    ui_result["reason"] = f"Renderer fixture cleanup failed: {reason}"
+                    ui_result["cleanup_error"] = reason
+                elif ui_result.get("command"):
+                    # Preserve an already failed/blocked invocation and its reason.
+                    ui_result["cleanup_error"] = reason
 
     try:
         end = checkout(root)

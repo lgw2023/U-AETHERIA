@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>iPhone 本机表现预览</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body, #stage { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body { background: transparent; }
+    #stage { position: relative; display: grid; place-items: center; }
+    canvas, .verified-portrait { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+    #portrait:not([src]), [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <section id="stage" aria-hidden="true"><img id="portrait" alt="" hidden></section>
+  <!-- runtime-start -->
+  <script src="lib/live2d.min.js"></script>
+  <script src="lib/live2dcubismcore.min.js"></script>
+  <script src="lib/pixi.min.js"></script>
+  <script src="lib/index.min.js"></script>
+  <!-- runtime-end -->
+  <script src="coordinator.js"></script>
+  <script src="renderer.js"></script>
+  <script src="host.js"></script>
+</body>
+</html>
