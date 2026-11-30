@@ -303,6 +303,7 @@ private struct CoreHistoryView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
         }
         .buttonStyle(.bordered)
+        .tint(.primary)
         .disabled(!enabled)
         .accessibilityIdentifier(identifier)
     }
