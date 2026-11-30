@@ -75,12 +75,15 @@ def selection(profile):
 def reconciliation(journal, status, generation, stamp):
     if not journal:
         return ""
-    if stamp != journal["id"]:
-        return "上次操作已被后续修改替代" if stamp and stamp != journal.get("prior_stamp") else "上次操作部分完成，已保留草稿"
-    if (status == "missing" and journal["operation"] == "remove") or generation == journal["id"]:
-        return "上次操作已完成"
     if status not in ("ok", "missing"):
         return "上次操作结果暂不可读"
+    if status == "ok" and generation == journal["id"]:
+        # A later writer may have journaled an intent and exited before touching Keychain.
+        return "上次操作已完成"
+    if journal["operation"] == "remove" and status == "missing":
+        if stamp == journal["id"]:
+            return "上次操作已完成"
+        return "当前缺少凭据，上次操作记录已被后续代次替代"
     if generation == journal["previous"]:
         return "上次操作部分完成，已保留草稿"
     return "上次操作已被后续修改替代"

@@ -54,6 +54,8 @@ class LocalProfileTests(unittest.TestCase):
         op = dict(id="new", previous="old", prior_stamp="earlier", operation="save")
         reconcile = credentials.reconciliation
         self.assertIn("完成", reconcile(op, "ok", "new", "new"))
+        self.assertEqual("上次操作已完成", reconcile(op, "ok", "new", "later-unfinished"))
+        self.assertIn("部分完成", reconcile(op, "ok", "old", "later-unfinished"))
         self.assertIn("部分完成", reconcile(op, "ok", "old", "new"))
         self.assertIn("部分完成", reconcile(op, "ok", "old", "earlier"))
         self.assertIn("替代", reconcile(op, "ok", "later", "later"))
