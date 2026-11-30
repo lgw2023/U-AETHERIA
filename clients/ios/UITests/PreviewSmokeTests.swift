@@ -1,7 +1,8 @@
 import XCTest
 import UIKit
 
-/// Exercises the actual SwiftUI app with synthetic, in-memory content only.
+/// Exercises the actual SwiftUI app with synthetic data. IOS-04 also uses a
+/// separately launched Host/Core and its private, disposable persistent profile.
 final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private var app: XCUIApplication!
@@ -572,6 +573,266 @@ final class PreviewSmokeTests: XCTestCase {
             .matching(identifier: "chat.message.mock-companion-1").count, 0)
         capture("dialogue-reset-reused-receipt-rejects-old-lease")
         assertSubmissionCount("1")
+    }
+
+    @MainActor
+    func testCoreSessionCommitsRealCoreReplyOnce() throws {
+        try launchCoreFixture()
+        let input = "ios04 native persistent operation"
+        enterCoreDraft(input)
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        assertCoreLabel("core.committed", "mock reply")
+        XCTAssertEqual(app.staticTexts["core.submitted"].label, input)
+        XCTAssertEqual(app.staticTexts.matching(identifier: "core.committed").count, 1)
+        XCTAssertFalse(app.staticTexts["core.partial"].exists)
+        reveal(app.staticTexts["core.committed"])
+        capture("core-default-authoritative-reply")
+
+        let receipt = coreReceipt()
+        XCTAssertEqual(readCoreValue("core.phase"), "completed")
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        attachCoreReceipt(receipt, name: "core-default-persistent-receipt")
+    }
+
+    @MainActor
+    func testCoreSessionCancelUsesActualAcceptedReceipt() throws {
+        try launchCoreFixture()
+        // The unchanged input is the existing M0 mock adapter's bounded hold
+        // scenario. The App and bridge do not fabricate a streaming phase.
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.partial", "mock")
+        enterCoreDraft("next draft after real cancellation")
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        XCTAssertTrue(app.staticTexts["core.cancellation"].label.contains("已受理"))
+        XCTAssertFalse(app.staticTexts["core.committed"].exists)
+        XCTAssertFalse(app.staticTexts["core.partial"].exists)
+        XCTAssertEqual(coreDraft.value as? String, "next draft after real cancellation")
+        reveal(app.staticTexts["core.cancellation"])
+        capture("core-cancel-real-acceptance-and-terminal")
+
+        let receipt = coreReceipt()
+        XCTAssertEqual(readCoreValue("core.phase"), "interrupted")
+        XCTAssertEqual(readCoreValue("core.cancelAccepted"), "true")
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        attachCoreReceipt(receipt, name: "core-cancel-persistent-receipt")
+    }
+
+    @MainActor
+    func testCoreSessionReconnectAndHomePreserveOperationAndDraft() throws {
+        try launchCoreFixture()
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.partial", "mock")
+        let nextDraft = "kept across reconnect and Home"
+        enterCoreDraft(nextDraft)
+        let original = coreReceipt()
+        let originalLease = coreAppliedLease()
+
+        tapCoreControl("core.action.disconnect")
+        assertCoreLabel("core.connectionStatus", "Core 未连接")
+        selectCoreTab("对话")
+        XCTAssertEqual(coreDraft.value as? String, nextDraft)
+        XCTAssertFalse(app.buttons["core.action.send"].isEnabled)
+        selectCoreTab("连接")
+        tapCoreControl("core.action.reconnect")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        waitForCoreAppliedLease(after: originalLease)
+        let reconnected = coreReceipt()
+        XCTAssertEqual(reconnected, original)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        let beforeHomeLease = coreAppliedLease()
+
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        // Only a successfully applied response from a new callback lease may
+        // satisfy this check. A final pre-Home poll uses the old lease.
+        waitForCoreAppliedLease(after: beforeHomeLease)
+        let foreground = coreReceipt()
+        XCTAssertEqual(foreground, original)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        attachCoreReceipt(foreground, name: "core-home-original-operation")
+        selectCoreTab("对话")
+        XCTAssertEqual(coreDraft.value as? String, nextDraft)
+        reveal(coreDraft)
+        capture("core-home-keeps-unsent-draft")
+
+        // Finish this actual held operation so the next test sharing the bridge
+        // cannot inherit an active job. Cleanup never creates a second submit.
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        XCTAssertEqual(coreDraft.value as? String, nextDraft)
+        XCTAssertEqual(coreReceipt(), original)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+    }
+
+    @MainActor
+    func testCoreSessionLostSubmitResponseQueriesOriginalOperation() throws {
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_DROP_CONFIG_BASE64")
+        let input = "ios04 submitted despite lost HTTP response"
+        enterCoreDraft(input)
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 结果待核对")
+        XCTAssertTrue(app.staticTexts["core.error"].exists)
+        XCTAssertFalse(app.staticTexts["core.committed"].exists)
+        let originalOperation = coreReceipt().operation
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        selectCoreTab("对话")
+        enterCoreDraft("unsent after dropped receipt")
+        tapCoreControl("core.action.reconcile")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        assertCoreLabel("core.committed", "mock reply")
+        XCTAssertEqual(app.staticTexts["core.submitted"].label, input)
+        XCTAssertEqual(coreDraft.value as? String, "unsent after dropped receipt")
+        XCTAssertEqual(app.staticTexts.matching(identifier: "core.committed").count, 1)
+        reveal(app.staticTexts["core.committed"])
+        capture("core-lost-submit-response-reconciles")
+        let recovered = coreReceipt()
+        XCTAssertEqual(recovered.operation, originalOperation)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        attachCoreReceipt(recovered, name: "core-lost-response-original-operation")
+    }
+
+    private struct CoreReceipt: Equatable {
+        let operation: String
+        let turn: String
+        let generation: String
+    }
+
+    private enum CoreFixtureError: Error { case missingConfiguration }
+
+    @MainActor
+    private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64") throws {
+        guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
+              let data = Data(base64Encoded: encoded),
+              (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
+            XCTFail("Missing Core fixture configuration. Run the complete iOS validation entry point.")
+            throw CoreFixtureError.missingConfiguration
+        }
+        app.terminate()
+        app.launchArguments = ["--preview-core-session"]
+        // Preserve Base64 through .xctestrun and never attach the secret-bearing
+        // launch configuration to XCResult or test failure messages.
+        app.launchEnvironment["AETHERIA_CORE_CONFIG_BASE64"] = encoded
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Core 对话"].waitForExistence(timeout: 10))
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        XCTAssertFalse(app.descendants(matching: .any)
+            .matching(identifier: "mock.disclosure").firstMatch.exists)
+    }
+
+    @MainActor
+    private var coreDraft: XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "core.draft").firstMatch
+    }
+
+    @MainActor
+    private func enterCoreDraft(_ text: String) {
+        reveal(coreDraft)
+        coreDraft.tap()
+        coreDraft.typeText(text)
+        tapButton("core.keyboard.dismiss")
+        XCTAssertTrue(waitForKeyboardHidden())
+        XCTAssertEqual(coreDraft.value as? String, text)
+    }
+
+    @MainActor
+    private func tapCoreControl(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+        let control = app.buttons.matching(identifier: identifier).firstMatch
+        reveal(control, file: file, line: line)
+        XCTAssertTrue(control.isEnabled, "Core control is disabled: \(identifier)", file: file, line: line)
+        control.tap()
+    }
+
+    @MainActor
+    private func assertCoreLabel(_ identifier: String, _ value: String,
+                                 file: StaticString = #filePath, line: UInt = #line) {
+        let element = app.staticTexts.matching(identifier: identifier).firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 10), "Missing Core label \(identifier)", file: file, line: line)
+        let expected = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@", value), object: element
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [expected], timeout: 15), .completed,
+                       "Core did not reach \(value)", file: file, line: line)
+    }
+
+    @MainActor
+    private func selectCoreTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let tab = app.tabBars.buttons[label]
+        let screen = app.navigationBars[label == "连接" ? "Core 连接" : "Core 对话"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), file: file, line: line)
+        if !tab.isSelected { tab.tap() }
+        var opened = screen.waitForExistence(timeout: 5)
+        if !opened && !tab.isSelected {
+            XCTContext.runActivity(named: "Retry unselected Core tab \(label)") { activity in
+                let before = XCTAttachment(string: app.debugDescription)
+                before.name = "core-tab-not-selected-before-retry"
+                before.lifetime = .keepAlways
+                activity.add(before)
+                tab.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
+            opened = screen.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(opened, file: file, line: line)
+        XCTAssertTrue(tab.isSelected, file: file, line: line)
+    }
+
+    @MainActor
+    private func readCoreValue(_ identifier: String) -> String {
+        let element = app.staticTexts.matching(identifier: identifier).firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 5), "Missing Core receipt field \(identifier)")
+        return element.label
+    }
+
+    @MainActor
+    private func coreReceipt() -> CoreReceipt {
+        selectCoreTab("连接")
+        let value = CoreReceipt(operation: readCoreValue("core.operationID"),
+                                turn: readCoreValue("core.turnID"),
+                                generation: readCoreValue("core.generation"))
+        XCTAssertNotEqual(value.operation, "none")
+        XCTAssertNotEqual(value.generation, "none")
+        return value
+    }
+
+    @MainActor
+    private func coreAppliedLease() -> UInt64 {
+        guard let value = UInt64(readCoreValue("core.appliedLease")) else {
+            XCTFail("Missing numeric Core response lease")
+            return 0
+        }
+        return value
+    }
+
+    @MainActor
+    private func waitForCoreAppliedLease(after previous: UInt64) {
+        let label = app.staticTexts.matching(identifier: "core.appliedLease").firstMatch
+        XCTAssertTrue(label.waitForExistence(timeout: 5))
+        let applied = XCTNSPredicateExpectation(
+            predicate: NSPredicate { candidate, _ in
+                guard let value = UInt64((candidate as? XCUIElement)?.label ?? "") else { return false }
+                return value > previous
+            }, object: label
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [applied], timeout: 15), .completed,
+                       "No authoritative Core response arrived for the new callback lease")
+    }
+
+    @MainActor
+    private func attachCoreReceipt(_ value: CoreReceipt, name: String) {
+        XCTAssertNotEqual(value.turn, "none")
+        let receipt = XCTAttachment(string:
+            "operation=\(value.operation)\nturn=\(value.turn)\ncore_generation=\(value.generation)\n" +
+            "local_explicit_submission_count=\(readCoreValue("core.submissionCount"))\n" +
+            "applied_response_lease=\(readCoreValue("core.appliedLease"))\n"
+        )
+        receipt.name = name
+        receipt.lifetime = .keepAlways
+        add(receipt)
     }
 
     @MainActor

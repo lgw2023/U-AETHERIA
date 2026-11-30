@@ -14,11 +14,12 @@ import sys
 import tempfile
 
 from renderer_test_support import renderer_test_run, synthetic_bridges
+from core_test_support import core_bridges
 
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
-STAGES = ("dialogue-contracts", "renderer-python", "renderer-node", "renderer-browser",
-          "swift-package", "simulator-build", "simulator-ui-tests")
+STAGES = ("dialogue-contracts", "core-bridge", "renderer-python", "renderer-node", "renderer-browser",
+          "swift-package", "core-network", "simulator-build", "simulator-ui-tests")
 
 
 def utc_now():
@@ -96,6 +97,9 @@ def run_stage(name, command, root, output, timeout):
                                      timeout=timeout, check=False)
             result["exit_code"] = process.returncode
             result["status"] = "passed" if process.returncode == 0 else "failed"
+            if name == "core-network" and process.returncode == 2:
+                result["status"] = "blocked"
+                result["reason"] = "Core network prerequisites unavailable; see core-network/summary.json."
         except subprocess.TimeoutExpired:
             result["status"] = "failed"
             result["reason"] = f"Timed out after {timeout} seconds."
@@ -137,7 +141,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
     print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01 client, IOS-02 renderer and IOS-03 dialogue synthetic acceptance",
+        "scope": "IOS-01/02/03 preview and IOS-04 independent Host/Core acceptance",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -153,12 +157,18 @@ def main():
             "dialogue_stream_cancel_reconcile": "not_run",
             "draft_focus_during_stream": "not_run",
             "scene_resume_without_resubmit": "not_run",
+            "core_operation_matches_sqlite": "not_run",
+            "core_draft_focus_and_accessibility": "not_run",
         },
     }
 
     report["results"]["dialogue-contracts"] = run_stage("dialogue-contracts", [
         sys.executable, "-B", "-m", "unittest", "discover", "-s",
         str(IOS_ROOT / "dialogue" / "tests"), "-v",
+    ], root, output, args.timeout)
+    report["results"]["core-bridge"] = run_stage("core-bridge", [
+        sys.executable, "-B", "-m", "unittest", "discover", "-s",
+        str(IOS_ROOT / "core_bridge" / "tests"), "-v",
     ], root, output, args.timeout)
     report["results"]["renderer-python"] = run_stage("renderer-python", [
         sys.executable, "-B", "-m", "unittest", "discover", "-s",
@@ -196,10 +206,18 @@ def main():
                 package_command.extend(["--build-system", args.swift_build_system])
             report["results"]["swift-package"] = run_stage(
                 "swift-package", package_command, root, output, args.timeout)
+            network_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "core_network_checks.py"),
+                               "--output", str(output / "core-network")]
+            if args.swift_build_system:
+                network_command.extend(["--swift-build-system", args.swift_build_system])
+            report["results"]["core-network"] = run_stage(
+                "core-network", network_command, root, output, args.timeout)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             report["results"]["swift-package"] = blocked(str(error))
+            report["results"]["core-network"] = blocked(str(error))
     else:
         report["results"]["swift-package"] = blocked("Swift toolchain unavailable on this host.")
+        report["results"]["core-network"] = blocked("Swift toolchain unavailable on this host.")
 
     xcodebuild = shutil.which("xcodebuild")
     xcrun = shutil.which("xcrun")
@@ -229,25 +247,32 @@ def main():
                 "simulator-build", common + ["build-for-testing"], root, output, args.timeout)
             if report["results"]["simulator-build"]["status"] == "passed":
                 # Xcode's generated test-run file supplies every built-product
-                # path. Inject two ephemeral fixture URLs only into its test runner;
-                # they never become an App setting or a summary/log command value.
+                # path. Inject short-lived fixture configuration only into its
+                # runner; URLs/tokens never enter summary/log command values.
                 report["renderer_runtime"] = {
                     "source": "synthetic", "faults": ["none", "load-failed"],
                     "transport": "simulator-ipv4-loopback",
                 }
+                report["core_runtime"] = {
+                    "source": "independent-m0-host-core", "adapter": "mock",
+                    "faults": ["none", "drop-first-submit-response"],
+                    "audit": "core-runtime/summary.json",
+                }
                 with synthetic_bridges() as values:
-                    with renderer_test_run(derived_data / "Build" / "Products", values) as test_run:
-                        report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
-                            xcodebuild, "-xctestrun", str(test_run),
-                            "-destination", f"platform=iOS Simulator,id={simulator['id']}",
-                            "-destination-timeout", "60", "-parallel-testing-enabled", "NO",
-                            "-resultBundlePath", str(output / "ui-tests.xcresult"),
-                            "test-without-building",
-                        ], root, output, args.timeout)
+                    with core_bridges(output / "core-runtime") as core_values:
+                        with renderer_test_run(derived_data / "Build" / "Products", {**values, **core_values}) as test_run:
+                            report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
+                                xcodebuild, "-xctestrun", str(test_run),
+                                "-destination", f"platform=iOS Simulator,id={simulator['id']}",
+                                "-destination-timeout", "60", "-parallel-testing-enabled", "NO",
+                                "-resultBundlePath", str(output / "ui-tests.xcresult"),
+                                "test-without-building",
+                            ], root, output, args.timeout)
                 report["renderer_runtime"].update({
                     "bridges_closed": True,
                     "runtime_test_file_removed": True,
                 })
+                report["core_runtime"].update({"evidence_verified": True, "cleanup_verified": True})
             else:
                 report["results"]["simulator-ui-tests"] = blocked("Simulator build did not pass.")
         except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError) as error:
@@ -258,13 +283,15 @@ def main():
                     report["results"][name] = blocked(reason)
             if "renderer_runtime" in report:
                 report["renderer_runtime"]["error"] = reason
+                if "core_runtime" in report:
+                    report["core_runtime"]["error"] = reason
                 ui_result = report["results"]["simulator-ui-tests"]
                 if ui_result["status"] == "passed":
                     # The xcodebuild invocation completed, but its surrounding
                     # fixture lifetime did not. Keep its command/exit code while
                     # failing the complete stage instead of reporting a clean run.
                     ui_result["status"] = "failed"
-                    ui_result["reason"] = f"Renderer fixture cleanup failed: {reason}"
+                    ui_result["reason"] = f"Client fixture evidence or cleanup failed: {reason}"
                     ui_result["cleanup_error"] = reason
                 elif ui_result.get("command"):
                     # Preserve an already failed/blocked invocation and its reason.

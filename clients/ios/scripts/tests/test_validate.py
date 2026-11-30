@@ -16,7 +16,8 @@ import validate
 
 class ValidationStageLifetimeTests(unittest.TestCase):
     def run_validation(self, *, bridge_cleanup_error=False, run_cleanup_error=False,
-                       run_setup_error=False, ui_status="passed", build_status="passed"):
+                       run_setup_error=False, core_cleanup_error=False,
+                       ui_status="passed", build_status="passed"):
         repository = Path(__file__).resolve().parents[4]
         events = []
         invocations = {}
@@ -60,6 +61,17 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                     raise OSError("synthetic bridge cleanup failure")
 
         @contextmanager
+        def cores(_output):
+            events.append("cores-entered")
+            try:
+                yield {"AETHERIA_CORE_CONFIG": "synthetic-core-config",
+                       "AETHERIA_CORE_DROP_CONFIG": "synthetic-drop-config"}
+            finally:
+                events.append("cores-closed")
+                if core_cleanup_error:
+                    raise RuntimeError("synthetic Core ledger evidence failure")
+
+        @contextmanager
         def test_run(products, _values):
             events.append("test-run-setup")
             if run_setup_error:
@@ -86,6 +98,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(validate.platform, "system", return_value="Darwin"))
                 stack.enter_context(mock.patch.object(validate, "run_stage", side_effect=run_stage))
                 stack.enter_context(mock.patch.object(validate, "synthetic_bridges", bridges))
+                stack.enter_context(mock.patch.object(validate, "core_bridges", cores))
                 stack.enter_context(mock.patch.object(validate, "renderer_test_run", test_run))
                 stack.enter_context(redirect_stdout(io.StringIO()))
                 exit_code = validate.main()
@@ -115,6 +128,9 @@ class ValidationStageLifetimeTests(unittest.TestCase):
     def test_ui_success_followed_by_runtime_file_cleanup_error_fails_complete_stage(self):
         self.assert_cleanup_failure("test-run cleanup failure", run_cleanup_error=True)
 
+    def test_ui_success_with_invalid_core_ledger_evidence_fails_complete_stage(self):
+        self.assert_cleanup_failure("Core ledger evidence failure", core_cleanup_error=True)
+
     def test_normal_ui_and_cleanup_pass_every_required_stage(self):
         exit_code, report, invocations, events = self.run_validation()
         self.assertEqual(exit_code, 0)
@@ -122,9 +138,10 @@ class ValidationStageLifetimeTests(unittest.TestCase):
         self.assertEqual(report["results"], invocations)
         self.assertTrue(report["renderer_runtime"]["bridges_closed"])
         self.assertTrue(report["renderer_runtime"]["runtime_test_file_removed"])
+        self.assertTrue(report["core_runtime"]["evidence_verified"])
         self.assertNotIn("error", report["renderer_runtime"])
-        self.assertEqual(events, ["bridges-entered", "test-run-setup",
-                                  "test-run-removed", "bridges-closed"])
+        self.assertEqual(events, ["bridges-entered", "cores-entered", "test-run-setup",
+                                  "test-run-removed", "cores-closed", "bridges-closed"])
 
     def test_ui_setup_failure_preserves_successful_build_and_blocks_unrun_ui(self):
         exit_code, report, invocations, events = self.run_validation(run_setup_error=True)

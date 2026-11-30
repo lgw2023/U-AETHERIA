@@ -1,0 +1,82 @@
+{
+  "description": "Shared private IOS-04 harness protocol v1 fixtures for Python and Swift. These synthetic examples are not deployed OpenAPI fixtures.",
+  "configuration": {
+    "base_url": "http://127.0.0.1:43127",
+    "token": "synthetic_token_for_ios04_fixture_only_123456",
+    "bridge_id": "11111111111111111111111111111111"
+  },
+  "session": {
+    "protocol": 1,
+    "bridge_id": "11111111111111111111111111111111",
+    "core_generation": "22222222222222222222222222222222",
+    "owner_id": "33333333333333333333333333333333",
+    "character_id": "44444444444444444444444444444444",
+    "conversation_id": "55555555555555555555555555555555",
+    "display_name": "IOS-04 Synthetic"
+  },
+  "submit_body": {
+    "bridge_id": "11111111111111111111111111111111",
+    "core_generation": "22222222222222222222222222222222",
+    "character_id": "44444444444444444444444444444444",
+    "conversation_id": "55555555555555555555555555555555",
+    "operation": "66666666-6666-4666-8666-666666666666",
+    "text": "hold"
+  },
+  "snapshot_body": {
+    "bridge_id": "11111111111111111111111111111111",
+    "core_generation": "22222222222222222222222222222222",
+    "character_id": "44444444444444444444444444444444",
+    "conversation_id": "55555555555555555555555555555555",
+    "operation": "66666666-6666-4666-8666-666666666666"
+  },
+  "running": {
+    "protocol": 1,
+    "bridge_id": "11111111111111111111111111111111",
+    "core_generation": "22222222222222222222222222222222",
+    "owner_id": "33333333333333333333333333333333",
+    "character_id": "44444444444444444444444444444444",
+    "conversation_id": "55555555555555555555555555555555",
+    "operation": {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "turn_id": "77777777777777777777777777777777",
+      "turn_state": "running",
+      "response": null,
+      "effect_state": null
+    },
+    "prefix": {"text": "mock", "cursor": 4}
+  },
+  "completed": {
+    "protocol": 1,
+    "bridge_id": "11111111111111111111111111111111",
+    "core_generation": "22222222222222222222222222222222",
+    "owner_id": "33333333333333333333333333333333",
+    "character_id": "44444444444444444444444444444444",
+    "conversation_id": "55555555555555555555555555555555",
+    "operation": {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "turn_id": "77777777777777777777777777777777",
+      "turn_state": "completed",
+      "response": "mock reply",
+      "effect_state": null
+    },
+    "prefix": null
+  },
+  "cancelled": {
+    "protocol": 1,
+    "bridge_id": "11111111111111111111111111111111",
+    "core_generation": "22222222222222222222222222222222",
+    "owner_id": "33333333333333333333333333333333",
+    "character_id": "44444444444444444444444444444444",
+    "conversation_id": "55555555555555555555555555555555",
+    "operation": {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "turn_id": "77777777777777777777777777777777",
+      "turn_state": "cancelled",
+      "response": null,
+      "effect_state": null
+    },
+    "prefix": null,
+    "accepted": true
+  },
+  "error": {"error": {"code": "stale_core"}}
+}
