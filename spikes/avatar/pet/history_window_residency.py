@@ -72,10 +72,13 @@ def run(opts):
                 for index in range(frame["screens"]):
                     if index:
                         frame = pet.window("move","move")
+                    if search_state and frame["screens"] > 1 and index == 0:
+                        continue
                     chat = control(pet, "measureReadingWindow", screen=index)
                     windows = [frame["window_number"], chat["window"]]
                     if search_state:
-                        windows += search_control(pet, "place", screen=index)["windows"]
+                        windows += search_control(pet, "place", screen=index, pet_window=windows[0],
+                                                  chat_window=windows[1])["windows"]
                     if subprocess.run([out/"visible-windows", *map(str, windows)]).returncode == 0:
                         break
                 else:

@@ -342,7 +342,14 @@ static void layout(NSWindow *window, NSArray *views) {
             NSRect area = NSScreen.screens[i].visibleFrame;
             [_results setFrameTopLeftPoint:NSMakePoint(NSMinX(area)+8,NSMaxY(area)-8)];
             [_preview setFrameTopLeftPoint:NSMakePoint(NSMaxX(area)-_preview.frame.size.width-8,NSMaxY(area)-8)];
-            _results.level = _preview.level = NSFloatingWindowLevel;
+            // Pin only the four windows owned by this measurement Renderer.
+            NSWindow *chat = [NSApp windowWithWindowNumber:[command[@"chat_window"] integerValue]];
+            NSWindow *pet = [NSApp windowWithWindowNumber:[command[@"pet_window"] integerValue]];
+            if (chat && pet) {
+                [chat setFrameOrigin:NSMakePoint(NSMaxX(area)-chat.frame.size.width-8,NSMinY(area)+8)];
+                for (NSWindow *window in @[pet,chat,_results,_preview])
+                    window.level = NSFloatingWindowLevel + 1;
+            }
             [_results orderFront:nil];
             [_preview orderFront:nil];
         }
