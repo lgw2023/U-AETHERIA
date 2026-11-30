@@ -82,6 +82,33 @@ class HistorySearchTests(unittest.TestCase):
         with self.assertRaisesRegex(Rejected, "invalid_cursor"):
             self.search(cursor=cursor)
 
+    def test_role_watermark_stays_valid_when_target_conversation_grows(self):
+        b = self.store.conversations.create(self.scope.character_id)
+        sibling = self.store.conversations.scope(self.scope.character_id, b["conversation_id"])
+        complete(self.store, self.scope, "a", "查询", "回复")
+        for i in range(29):
+            self.store.record("a", str(i), "assistant", "core", content="邻近记录")
+        complete(self.store, sibling, "b", "更晚的消息", "回复")
+        hit, = self.search("查询")["items"]
+        page = self.locate(hit)["page"]
+        self.assertLess(page["as_of"], hit["target"]["as_of"])
+        self.store.record("a", "after", "assistant", "core", content="刷新后才可见")
+        following = self.locate(hit, cursor=page["newer"])["page"]
+        self.assertEqual(following["as_of"], page["as_of"])
+        self.assertTrue(all(r["seq"] <= page["as_of"] for r in following["items"]))
+
+    def test_byte_deferred_hit_and_null_body(self):
+        from unittest.mock import patch
+        complete(self.store, self.scope, "byte", "命中", "命中")
+        self.store.record("byte", "empty", "assistant", "core", content=None)
+        with patch("aetheria_m0.history_search.PAGE_BYTES", 3000):
+            first = self.search("命中")
+            self.assertEqual(len(first["items"]), 1)
+            second = self.search("命中", cursor=first["next_cursor"])
+            self.assertEqual(len(second["items"]), 1)
+            self.assertIsNone(second["next_cursor"])
+            self.assertNotEqual(first["items"][0]["message_id"], second["items"][0]["message_id"])
+
     def test_forgotten_source_remains_searchable_and_suppressed(self):
         char = self.scope.character_id
         complete(self.store, self.scope, "drink", "我喜欢咖啡", "好的")

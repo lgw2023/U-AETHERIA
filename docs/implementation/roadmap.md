@@ -153,3 +153,7 @@ A17 已安装至本机日常应用。受验 head 为 `572dc92c7e950c8cb2aa80eeda
 ### AVA-A18 主快捷聊天长历史
 
 新绑定与重开从最近页进入，用户按需向前或向后浏览。实时控制跟随 Core 当前回合，旧回合仍可打开依据或提取记忆。原发送结果单独按 operation 恢复。[本机操作](../ui-ux/screens/macos-chat.md#ava-a18-长会话阅读) · [A18 本机验收](../quality/avatar-a18-history-window-acceptance.md)
+
+### AVA-A19 角色内关键词搜索
+
+Mac 会话管理提供含已归档历史的文字搜索、独立原文窗口和显式聊天定位。私有 IPC 协商只读能力，A18 继续负责聊天窗口分页；原文使用既有回合依据与记忆来源规则。日期筛选、跨角色与语义搜索、消息删除、清上下文和主动搭话另行推进。[Mac 操作](../ui-ux/screens/macos-chat.md#ava-a19-搜索历史) · [本机记录](../quality/avatar-a19-history-search-acceptance.md)

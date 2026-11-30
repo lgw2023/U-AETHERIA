@@ -201,12 +201,55 @@ def run(opts):
                  suppressed=True, empty_pages=empty_pages, receipt=receipt["command_id"], late=late["status"], calls=calls))
 
 
+def verify_pages(opts):
+    from contextlib import closing
+    import os
+    from aetheria_m0.store import Store
+    from history_search_fixture import scopes
+    from live_persona_acceptance import native
+    from m0.tests.provider import provider
+
+    os.umask(0o077)
+    out = opts.output.resolve()
+    out.mkdir()
+    core = out / "core"
+    core.mkdir()
+    with closing(Store(core / "core.sqlite")) as store:
+        cases = [scopes(store, size) for size in (1000, 10000)]
+    results = []
+    with provider() as endpoint, native(opts, core, out, synthetic=True, endpoint=endpoint) as pet:
+        before = cash(core)
+        for role, _, manifest in cases:
+            control(pet, "character", id=role.character_id)
+            inspect(pet, lambda r: not r["busy"] and r["character_id"] == role.character_id)
+            open_search(pet)
+            for query in ("ABC%_\\", "稀疏", "É"):
+                expected = [message for _, message, text in reversed(manifest) if query in text]
+                search_control(pet, "input", text=query)
+                result = search_control(pet, "search")
+                got, pages = [], []
+                while True:
+                    got.extend(result["items"])
+                    assert len(result["items"]) <= 20 and result["result_bytes"] <= 120*1024
+                    pages.append(dict(ids=result["items"], bytes=result["result_bytes"], more=result["more"]))
+                    if not result["more"]:
+                        break
+                    assert len(pages) <= len(manifest) and "可继续查找" in result["status"]
+                    result = search_control(pet, "more")
+                assert got == expected
+                results.append(dict(role=role.character_id, query=query, hits=len(got), pages=pages))
+                save(out / "pages.json", results)
+        assert before == cash(core) and len(endpoint.requests) == 0
+        save(out / "summary.json", dict(cases=len(results), read_only_counts=before, http=0))
+
+
 if __name__ == "__main__":
     import argparse
     from pathlib import Path
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--dsh", required=True, type=Path)
+    parser.add_argument("--pages", action="store_true", help="compare both fixture sizes through the native result table")
     options = parser.parse_args()
     options.mode = "functional"
-    run(options)
+    (verify_pages if options.pages else run)(options)

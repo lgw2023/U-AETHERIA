@@ -146,12 +146,14 @@ class Conversations:
         return {"items": [dict(r) for r in rows[:16]],
                 "next_cursor": rows[15]["conversation_id"] if len(rows) > 16 else None}
 
-    def high_water(self, scope):
-        return self.db.execute("""
+    def high_water(self, scope, cutoff=None):
+        condition = "AND h.seq<=?" if cutoff is not None else ""
+        params = (*scope, cutoff) if cutoff is not None else scope
+        return self.db.execute(f"""
             SELECT coalesce(max(h.seq),0) FROM conversation_turns q
             JOIN conversation_history h ON h.operation=q.operation
-            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
-        """, scope).fetchone()[0]
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) {condition}
+        """, params).fetchone()[0]
 
     def status(self, scope):
         result = self.get(scope)
@@ -284,9 +286,7 @@ class Conversations:
         def continuation(direction, anchor):
             return self.signed(dict(binding, direction=direction, anchor=anchor, as_of=high))
 
-        high = self.high_water(scope)
-        if cutoff is not None:
-            high = min(cutoff, high)
+        high = self.high_water(scope, cutoff)
         direction, anchor = "older", None
         if cursor is not None:
             self.verified(cursor, binding, {"direction", "anchor", "as_of"})

@@ -568,3 +568,7 @@ python3 -B spikes/avatar/pet/qiguang_full_work_sample.py verify "$FULL/sample.js
 ```
 
 顶层登记三项工作装入口。`motion/sample.json` 和 `motion/images` 保留旧十四源格式，两张工作装表情位于 `expressions`。W01 直接引用动作子样本的同一文件。工作装静态跟随的 1800 秒专项沿用上面的命令，将 `--seed` 换为已绑定工作装 W01 的隔离种子，`--sample` 换为完整样本入口。[三图登记](../../../docs/art-direction/qiguang-work-expression-sources.json) · [实窗验收](../../../docs/quality/qiguang-pet-work-expressions-r01.md)
+
+## AVA-A19 历史搜索
+
+打开「快捷聊天…」，选择角色，进入「管理会话…」→「搜索历史…」。默认范围为当前角色的全部会话（含已归档）。输入关键词，按回车或点「搜索 / 刷新」。点「查看原文」可读前后文，「返回结果」恢复原页的位置。「在快捷聊天中定位」将命中消息带入聊天窗口。来自其他会话时，按钮会明确提示切换。已归档的会话可在管理窗恢复后重新搜索。[操作说明](../../../docs/ui-ux/screens/macos-chat.md#ava-a19-搜索历史) · [本机验收](../../../docs/quality/avatar-a19-history-search-acceptance.md)
