@@ -93,6 +93,14 @@ class Conversations:
             "next_cursor": {**binding, "after": items[-1]["conversation_id"]} if len(rows) > PAGE_SIZE else None,
         }
 
+    def context_stamp(self, scope):
+        row = self.db.execute("""
+            SELECT context_generation,context_boundary FROM conversations WHERE (owner_id,character_id,id)=(?,?,?)
+        """, scope).fetchone()
+        if row is None:
+            raise Rejected("not_found")
+        return dict(row)
+
     def user_watermark(self, scope):
         return self.db.execute("""
             SELECT coalesce(max(h.seq),0) FROM conversation_turns q

@@ -58,7 +58,7 @@ def conversation_generation_live(store, scope, admitted):
 def context_generation_live(store, scope, metadata):
     if scope == LEGACY:
         return True
-    generation = store.conversations.get(scope)["context_generation"]
+    generation = store.conversations.context_stamp(scope)["context_generation"]
     manifest = metadata.get("cognitive_manifest", metadata)
     return metadata.get("context_generation", 1) == manifest.get("context_generation", 1) == generation
 
@@ -147,7 +147,7 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
     metadata = {key: value for key, value in document.items() if key not in {"turns", "identity", "persona", "social"}}
     if scoped:
         if store.schema_version >= 14:
-            metadata["context_generation"] = store.conversations.get(scope)["context_generation"]
+            metadata.update(store.conversations.context_stamp(scope))
         metadata.update(scope={key: value for key, value in identity.items()
                                if key not in {"display_name", "description", "language"}},
                         experience_refs=[ref for turn in result for ref in turn["experience_refs"]])

@@ -26,6 +26,11 @@ int main(int argc, const char **argv) {
             if (!above) return 4;
             for (NSDictionary *other in above) {
                 if ([other[(id)kCGWindowAlpha] doubleValue] > 0 && CGRectIntersectsRect(target, bounds(other))) {
+                    if (getenv("AETHERIA_WINDOW_GEOMETRY")) {
+                        CGRect cover = bounds(other);
+                        fprintf(stderr, "cover_frame=%.0f,%.0f %.0fx%.0f\n",
+                                cover.origin.x, cover.origin.y, cover.size.width, cover.size.height);
+                    }
                     CGRect part = CGRectIntersection(target,bounds(other));
                     fprintf(stderr, "target=%d layer=%d foreground_layer=%d same_owner=%d intersection=%.0fx%.0f area=%.1f%%\n",
                             i,[window[(id)kCGWindowLayer] intValue],[other[(id)kCGWindowLayer] intValue],

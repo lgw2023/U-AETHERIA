@@ -352,7 +352,7 @@ class CognitiveContextOrchestrator:
         context_hash = sha256(history.encode(semantic)).hexdigest()
         manifest = {
             **policy,
-            "context_generation": self.store.conversations.get(scope)["context_generation"],
+            **self.store.conversations.context_stamp(scope),
             "context_id": context_hash, "context_hash": context_hash, "orchestrator_version": VERSION,
             "generated_at": timestamp, "expires_at": min(expires, default=None),
             "identity_version": identity["profile_version"], "conversation_version": identity["conversation_version"],
@@ -581,7 +581,7 @@ class CognitiveContextOrchestrator:
             ]
         manifest = {
             **policy,
-            "context_generation": self.store.conversations.get(scope)["context_generation"],
+            **self.store.conversations.context_stamp(scope),
             "composition_strategy": strategy,
             "context_id": context_hash, "context_hash": context_hash, "orchestrator_version": VERSION,
             "generated_at": timestamp, "expires_at": min(expires, default=None),

@@ -134,23 +134,7 @@ class Core:
                 async with factory.open(self.config, session) as adapter:
                     self.backend = adapter
                     await self.reconcile(adapter, retired)
-                    pending = self.store.next_input()
-                    scope = (pending[0] if pending else
-                             self.scope if self.store.conversations.active(self.scope) else LEGACY)
-                    self.context_operation = None
-                    if self.preview and pending and scope != LEGACY:
-                        snapshot = self.store.cognitive.build(CognitiveContextRequest(scope, pending[2], self.recipient))
-                        history, metadata = snapshot.document, snapshot.metadata
-                        self.context_operation = pending[1]
-                    elif self.live_cognition and pending and scope != LEGACY:
-                        snapshot = self.store.cognitive.build_live_memory(
-                            LiveMemoryContextRequest(scope, pending[2], self.recipient, self.live.snapshot()),
-                        )
-                        history, metadata = snapshot.document, snapshot.metadata
-                        self.context_operation = pending[1]
-                    else:
-                        history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context,
-                                                         include_social=self.config.social_context, recipient=self.recipient, live=self.live)
+                    scope, history, metadata = self.prepare_context()
                     route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
                              if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
                     metadata.update(route=self.live.snapshot() if self.live else route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
@@ -201,6 +185,30 @@ class Core:
                 self.dsh_restarts += 1
                 await asyncio.sleep(0.15 * retries)
 
+    def prepare_context(self):
+        # The buffered document and its generation must come from one read snapshot,
+        # including when a second SQLite connection confirms a reset during assembly.
+        with self.store.db:
+            self.store.db.execute("BEGIN")
+            pending = self.store.next_input()
+            scope = (pending[0] if pending else
+                     self.scope if self.store.conversations.active(self.scope) else LEGACY)
+            self.context_operation = None
+            if self.preview and pending and scope != LEGACY:
+                snapshot = self.store.cognitive.build(CognitiveContextRequest(scope, pending[2], self.recipient))
+                history, metadata = snapshot.document, snapshot.metadata
+                self.context_operation = pending[1]
+            elif self.live_cognition and pending and scope != LEGACY:
+                snapshot = self.store.cognitive.build_live_memory(
+                    LiveMemoryContextRequest(scope, pending[2], self.recipient, self.live.snapshot()),
+                )
+                history, metadata = snapshot.document, snapshot.metadata
+                self.context_operation = pending[1]
+            else:
+                history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context,
+                                                 include_social=self.config.social_context, recipient=self.recipient, live=self.live)
+            return scope, history, metadata
+
     def stop_live(self, cause, *, revoked):
         self.store.retire_queue("", cause)
         if self.active:
@@ -209,11 +217,12 @@ class Core:
 
     async def reconcile(self, adapter: Adapter, session_filter=None):
         rows = self.store.reconciliation_targets(session_filter)
-        if self.live:
-            rows = [r for r in rows if (self.store.live_route(r["operation"]) or {}).get("grant") == self.live.grant]
+        grant = self.live.grant if self.live else None
+        rows = [r for r in rows if (self.store.live_route(r["operation"]) or {}).get("grant") == grant]
         for session, group in groupby(rows, key=lambda row: row["session"]):
             by_message = {row["message"]: row for row in group}
-            targets = [{"messageId": message, "turn": row["turn"], "terminal": row["state"] == "unknown"}
+            targets = [{"messageId": message, "turn": row["turn"], "attemptId": row["attempt"],
+                        "terminal": row["state"] == "unknown" and not self.store.context_reset(row["operation"])}
                        for message, row in by_message.items()]
             async with aclosing(adapter.reconcile_session(session, targets)) as evidence:
                 async for outcome in evidence:
@@ -221,7 +230,14 @@ class Core:
                     turn = outcome.get("turn")
                     if row is None or type(turn) is not int or row["turn"] not in (None, turn):
                         continue
-                    self.apply_evidence(row, turn, outcome)
+                    bound = self.store.native_turn(row["operation"])
+                    if (bound["session"], bound["message"], bound["attempt"]) == (session, row["message"], row["attempt"]):
+                        self.apply_evidence(row, turn, outcome)
+            # A missing cold log keeps tool effects unknown. Revoked text can
+            # still retire even when there is no recoverable assistant terminal.
+            for row in by_message.values():
+                if row["state"] == "unknown" and self.store.context_reset(row["operation"]):
+                    self.discard_context_turn(row["operation"])
 
     def apply_evidence(self, row, turn, outcome):
         op = row["operation"]

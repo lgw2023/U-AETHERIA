@@ -333,7 +333,7 @@ class Store:
         # Core may accept queued input on the same SQLite connection meanwhile.
         session_predicate = "t.session=? AND" if session is not None else ""
         return self.db.execute(f"""
-            SELECT t.operation,t.session,t.message,t.number AS turn,t.state
+            SELECT t.operation,t.session,t.message,t.number AS turn,t.attempt,t.state
             FROM turns t
             WHERE {session_predicate} t.message IS NOT NULL AND (
                 t.state='unknown' OR EXISTS (

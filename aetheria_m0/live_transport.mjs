@@ -51,8 +51,11 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
 
 // Keep a read transaction until fetch has accepted the request. A reset that
 // already committed wins; a writer waiting for this reader ends an in-flight turn.
-async function sendCurrent(url, options) {
-  if (!env.AETHERIA_CONTEXT_DATABASE) return transport(url, options)
+async function sendCurrent(url, options, recordRequest) {
+  if (!env.AETHERIA_CONTEXT_DATABASE) {
+    recordRequest?.()
+    return transport(url, options)
+  }
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(env.AETHERIA_CONTEXT_DATABASE, { readOnly: true })
   try {
@@ -69,6 +72,7 @@ async function sendCurrent(url, options) {
     if (!row || (row.current_generation !== null &&
         (row.accepted !== row.current_generation || row.seeded !== row.current_generation)))
       throw Error('context_reset')
+    recordRequest?.()
     return transport(url, options)
   } finally { db.close() }
 }
@@ -144,9 +148,9 @@ if (env.AETHERIA_LIVE_CONFIG) {
       ] }],
     })
     const prefix = env.AETHERIA_LIVE_WITNESS
-    writeFileSync(prefix + '.request.json', payload, { mode: 0o600, flag: 'wx' })
+    const recordRequest = () => writeFileSync(prefix + '.request.json', payload, { mode: 0o600, flag: 'wx' })
     const response = await sendCurrent(url, { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
-      headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) })
+      headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) }, recordRequest)
     const requestId = ['request-id', 'x-request-id', 'x-deepseek-request-id'].map(k => response.headers.get(k)).find(Boolean)
     writeFileSync(prefix + '.response.json', JSON.stringify({ status: response.status, request_id: requestId ?? null }),
       { mode: 0o600, flag: 'wx' })

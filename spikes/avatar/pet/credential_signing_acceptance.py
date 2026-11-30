@@ -6,6 +6,8 @@ import os
 from pathlib import Path
 import plistlib
 import subprocess
+import sqlite3
+from contextlib import closing
 from uuid import uuid4
 
 from local_app_acceptance import ipc, until, usage
@@ -131,11 +133,16 @@ def run(opts):
             assert ipc(core,"status")["credential_loaded"]
         moved=opts.output/"Relocated.app"
         opts.app.rename(moved)
+        rollback = opts.output/"original-schema.sqlite"
         try:
             assert codesign(moved)==before
             with cold(moved,opts.control,home,core) as window:
                 window.wait("当前 Host 已加载")
                 assert ipc(core,"status")["credential_loaded"]
+            # Both packages use the same isolated Host identity and Keychain item.
+            # Preserve the pre-upgrade schema for cleanup by the original executable.
+            with closing(sqlite3.connect(core/"core.sqlite")) as db, closing(sqlite3.connect(rollback)) as backup:
+                db.backup(backup)
             with cold(opts.update,opts.control,home,core) as window:
                 accessible=ipc(core,"status")["credential_loaded"]
                 observed=window.wait("当前 Host 已加载" if accessible else "未授权")
@@ -143,6 +150,10 @@ def run(opts):
                         update_loaded=accessible,update_ui=observed,secure_field_cleared_on_close=True)
         finally:
             moved.rename(opts.app)
+            if rollback.exists():
+                with closing(sqlite3.connect(rollback)) as backup, closing(sqlite3.connect(core/"core.sqlite")) as db:
+                    if backup.execute("PRAGMA user_version").fetchone() != db.execute("PRAGMA user_version").fetchone():
+                        backup.backup(db)
             with cold(opts.app,opts.control,home,core) as window:
                 seed_review(home,core)
                 window.manage()

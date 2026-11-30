@@ -321,7 +321,7 @@ class InFlightMatrix(unittest.IsolatedAsyncioTestCase):
                                    messages=[dict(messageId="late", text="must not commit")])
 
                     await core.reconcile(SimpleNamespace(reconcile_session=read_cold))
-                    self.assertEqual(observed, [("test-session", [dict(messageId="message", turn=7, terminal=True)])])
+                    self.assertEqual(observed, [("test-session", [dict(messageId="message", turn=7, attemptId="original-attempt", terminal=True)])])
                     current = store.get("running")
                     self.assertEqual((current["turn_state"], current["attempt"], current["response"]),
                                      ("failed", "original-attempt", None))

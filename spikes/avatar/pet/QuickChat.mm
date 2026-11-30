@@ -48,6 +48,7 @@ static NSString *failure(NSString *code) {
     NSString *_boundOwner;
     NSNumber *_contextGeneration;
     BOOL _resetBusy, _resetConflict;
+    NSUInteger _resetBindingRevision;
     NSDictionary *_choiceStates;
     NSNumber *_conversationVersion;
     BOOL _archived;
@@ -448,6 +449,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)coreRestarted {
+    ++_resetBindingRevision;
     [_conversationManager invalidateSearch];
     [_service coreRestarted];
     [_memory connectionLost:@"unavailable"];
@@ -533,19 +535,19 @@ static NSString *failure(NSString *code) {
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
 - (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
-- (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
+- (void)windowWillClose:(NSNotification *)note { ++_revision; ++_resetBindingRevision; [self stop]; }
 
 - (NSURL *)resetJournal {
     return [_draftFile URLByAppendingPathExtension:@"context-reset"];
 }
 
 - (void)commitReset:(NSDictionary *)request {
-    NSUInteger revision = _revision;
+    NSUInteger revision = _resetBindingRevision;
     _resetBusy = YES;
     [self controls];
     [self rpc:@"conversation_reset_context" body:request done:^(NSDictionary *reply) {
         self->_resetBusy = NO;
-        if (revision != self->_revision || ![self->_pendingReset isEqual:request]) {
+        if (revision != self->_resetBindingRevision || ![self->_pendingReset isEqual:request]) {
             [self controls];
             return;
         }
@@ -579,13 +581,13 @@ static NSString *failure(NSString *code) {
     }
     NSMutableDictionary *target = [_scope mutableCopy];
     target[@"owner_id"] = _boundOwner;
-    NSUInteger revision = _revision;
+    NSUInteger revision = _resetBindingRevision;
     _resetBusy = YES;
     [self controls];
     [self rpc:@"conversation_reset_preview" body:target done:^(NSDictionary *preview) {
         self->_resetBusy = NO;
         [self controls];
-        if (revision != self->_revision || !self->_window.visible) return;
+        if (revision != self->_resetBindingRevision || !self->_window.visible) return;
         if (preview[@"error"]) {
             self->_notice.stringValue = failure(preview[@"error"]);
             return;
@@ -613,7 +615,7 @@ static NSString *failure(NSString *code) {
         self->_resetSheet = sheet;
         [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse answer) {
             self->_resetSheet = nil;
-            if (answer != NSAlertSecondButtonReturn || revision != self->_revision || !self->_window.visible) return;
+            if (answer != NSAlertSecondButtonReturn || revision != self->_resetBindingRevision || !self->_window.visible) return;
             NSURL *journal = [self resetJournal];
             if (journal && ![request writeToURL:journal error:nil]) {
                 self->_notice.stringValue = @"原请求未能保存，请检查本机资料目录。";
@@ -706,7 +708,7 @@ static NSString *failure(NSString *code) {
 
 // The installed app gives each canonical Core its own private UI directory.
 - (NSURL *)draftFileFor:(NSDictionary *)scope {
-    if (![NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"]) return nil;
+    if (![[NSUserDefaults.standardUserDefaults stringForKey:@"petPreferences"] isAbsolutePath]) return nil;
     for (NSString *key in @[@"character_id", @"conversation_id"]) {
         NSString *value = scope[key];
         if (![value isKindOfClass:NSString.class] || !value.length || value.length > 64 ||
@@ -737,6 +739,7 @@ static NSString *failure(NSString *code) {
 
 - (void)takeScope:(NSDictionary *)scope {
     if (![_scope isEqual:scope]) {
+        ++_resetBindingRevision;
         [_memory bind:@{} title:@"正在校验角色与会话"];
         NSString *old = _scope[@"conversation_id"];
         if (old && (_input.string.length || _sendID))
@@ -942,6 +945,7 @@ static NSString *failure(NSString *code) {
 
 - (void)bindSelection:(NSDictionary *)body acknowledge:(NSDictionary *)acknowledge {
     if (_busy || !_window.visible) return;
+    ++_resetBindingRevision;
     [self clearBasis];
     _busy = YES;
     ++_revision;
