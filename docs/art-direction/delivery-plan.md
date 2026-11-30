@@ -203,6 +203,7 @@ WP04 在 WP01 展开书与 WP03 腰前闭书之间补上窄 V 页口和左指开
 |---|---|---|
 | 物理 2× 屏幕与 iPhone 未实测 | 单独的平台观察记录，注明实际设备与 backing scale | OD-011 / OD-015；ART-QA |
 | 栖光基础装绑定会话 | 显式启用三种全身静态表情，手选优先；工作装保持 W01 | [会话跟随 R01](../quality/qiguang-pet-state-follow-r01.md) |
+| 栖光原生外观管理窗口 | macOS 桌宠右键及鱼形菜单，管理两套衣装、表情、动作与跟随模式 | [原生管理 R01](../quality/qiguang-appearance-manager-r01.md) |
 | DeepSeek 本机绑定会话 | WorkshopFollower 自动映射最新回合，手动与 Stop 优先。跨平台映射继续评审 | OD-010；[表现映射](../specifications/avatar-state-to-expression-mapping.md) |
 | 栖光原生资源交接 | #97 基础装与 #128 工作装独立样本及最终四组均已验收，PR #99 / #129 已合并；生产绑定另行交付 | OD-041 / ART-W01 / ART-W06；原画与网页已验收子项保持 |
 | 工作装资源尚未齐全 | 15 张静态、#126 网页合书、#128 原生样本和 #131 工作室已完成；#144 接续独立放书时序，表情、视角、分层与生产绑定继续分项 | ART-W04 / ART-W06 / ART-W07 / OD-041；静态、时序和完整衣装分开记录 |

@@ -160,27 +160,29 @@ def bridge(args, catalog):
             if native_link:
                 native_link.rebind(scope)
             if outfits:
-                outfits.rebind(scope.get("character_id"))
+                outfits.rebind(scope.get("character_id"), scope.get("conversation_id"))
             pet.chat_scope = scope
 
         chat = QuickChat(args, binding_changed)
         if hasattr(pet, "chat_scope"):
             chat.scope = pet.chat_scope
         config.update(chat.scope)
-    if pet and args.core_state and appearance == DEFAULT and not packages:
+    if pet and appearance == DEFAULT and not packages:
         from outfit_link import OutfitLink
         from static_outfits import StaticPackages
         static = StaticPackages(args.state / "static-packages")
-        outfits = OutfitLink(args.core_state, config["character_id"], static)
-        from workshop_link import WorkshopLink
-        native_link = WorkshopLink(args, catalog, epoch)
-        native_link.scope.update(chat.scope)
+        outfits = OutfitLink(args.core_state, config["character_id"], static, config.get("conversation_id"))
+        if args.core_state:
+            from workshop_link import WorkshopLink
+            native_link = WorkshopLink(args, catalog, epoch)
+            native_link.scope.update(chat.scope)
     config["outfit_motions"] = {k: {**p.motion.descriptor(), "installed": p.path.is_file()}
                                 for k, p in outfits.motions.items()} if outfits else {}
     if outfits:
         from base_expressions import DIGEST
         pack = outfits.expressions
         config["base_expressions"] = dict(digest=DIGEST, entries=pack.spec["entries"], installed=pack.path.is_file())
+    config["outfit_core_configured"] = bool(getattr(args, "core_state", None))
     config["static_outfits"] = outfits is not None
     config["workshop_link"] = native_link is not None
     if pet:
@@ -294,6 +296,17 @@ def bridge(args, catalog):
                             pet.record({"kind": "workshop_rejected", **identity, **attempt, "reason": result["rejected"]})
                 elif key == "pet_control" and pet:
                     result = pet.poll()
+                    if outfits and item.get("appearance_scope"):
+                        result["appearance"] = outfits.call("outfit_inspect_window", item["appearance_scope"])
+                        if "identity" in item:
+                            target = {"character_id": item["appearance_scope"]["character_id"]}
+                            if item["identity"].get("conversation_id"):
+                                target["conversation_id"] = item["identity"]["conversation_id"]
+                            identity = outfits.call("outfit_identity", target)
+                            if "name" in identity:
+                                result["appearance"]["identity"] = identity
+                        if item.get("check_packages"):
+                            result["appearance"]["resources"] = outfits.resources()
                     if outfits and item.get("expression_scope"):
                         scope = item["expression_scope"]
                         checked = outfits.call("expression_check", scope)

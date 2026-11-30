@@ -503,3 +503,11 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:spikes/avatar:spikes/avatar/pet \
 PYTHONPATH=.:spikes/avatar:spikes/avatar/pet python3.12 -B spikes/avatar/pet/state_follow_acceptance.py \
   --seed "$DUAL_SEED" --sample "$C03/sample.json" --dsh "$DSH" --output "$NEW_OUTPUT" --seconds 1800
 ```
+
+## 栖光原生外观管理窗口 R01
+
+在默认 macOS 桌宠中，右键桌宠或点菜单栏鱼形图标，选择 **栖光外观 → 外观管理…**。重复打开会置前同一个窗口。首次使用可先浏览本机衣装。已连接 Core 时点「绑定角色与会话…」进入快捷聊天选定目标。窗口顶部显示角色、会话与连接情况，身份行的帮助文字提供完整 ID。
+
+选 **基础装 E02** 或 **工作装 W01** 查看已安装的原件缩略图、表情或动作包状态。选衣装和刷新状态可以放心浏览。**在桌宠中预览** 会临时接管实际桌宠，**取消预览或应用** 回到成功衣装。点 **应用衣装** 后，待桌宠可见绘制且 Core 确认，顶部的「当前使用」才会改变。缺件或损坏时点对应的 **安装或修复…**，选取该衣装已验证的原件 `sample.json`。
+
+应用基础装后可选全身八表情、恢复平静，或播放取书、阅读、放书。工作装可播放合书至空手。再次播放从头开始，停止或播完回到静态入口。**恢复自动表现** 会读取当前会话，「表现模式」说明当前是否正在跟随。关闭管理窗会撤销它仍持有的预览或待提交应用，已经生效的手选表情和动作继续由桌宠管理。窗口可缩放、滚动，也可用 Tab 和 Shift-Tab 移动焦点。[专项与验收记录](../../../docs/quality/qiguang-appearance-manager-r01.md)

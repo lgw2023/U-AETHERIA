@@ -228,3 +228,5 @@ W01 启动基线为 `main@08326e5dc72da95d2d9323781e8e83a411b17ffe`（PR #103）
 [栖光本机静态外观绑定 R01](../quality/qiguang-local-binding-r01.md)记录桌宠 E02、W01 原件的入库、显示与 Core 恢复。
 
 [栖光本机工作装完整动作 R01](../quality/qiguang-pet-work-motion-r01.md)记录已绑定 W01 上的十四相位单次播放、停止及恢复。
+
+[栖光原生外观管理窗口 R01](../quality/qiguang-appearance-manager-r01.md)汇集本机衣装、表情、动作和会话表现。预览、播放及首帧确认均通过实际桌宠窗口。
