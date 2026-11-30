@@ -192,21 +192,19 @@ class ResourceDiagnostics:
     def report(self, card, mode):
         if card not in NAMES or mode not in ("open", "refresh", "check", "poll"):
             raise ValueError("未知的资源检查范围")
-        with self.lock:
-            if self.closed:
-                raise ValueError("资源诊断已结束")
-            task = self.pending.get(card)
-            if task is None:
-                task = self.pending[card] = Future()
-                own = True
-            else:
+        while True:
+            with self.lock:
+                if self.closed:
+                    raise ValueError("资源诊断已结束")
+                task = self.pending.get(card)
+                if task is None:
+                    task = self.pending[card] = Future()
+                    break
                 self.counts[card]["joined"] += 1
-                own = False
-        if not own:
-            result, verified = task.result()
-            if mode == "check" and not verified:
-                return self.report(card, mode)
-            return result
+            result, fully_checked = task.result()
+            if mode != "check" or fully_checked:
+                return result
+            # A light refresh or partial poll cannot serve an explicit full check.
         try:
             result, verified = self.inspect(card, mode)
         except BaseException as exc:
@@ -248,9 +246,9 @@ class ResourceDiagnostics:
                 def read(i, limit, verify):
                     if mode != "check" and cached and before[i] == cached[0][i]:
                         return cached[1]["files"][i]
-                    if before[i] is not None:
-                        counts["full_reads"] += 1
-                    return {**checked_file(root, names[i], before[i], limit, verify), "checked_at": now()}
+                    row = checked_file(root, names[i], before[i], limit, verify)
+                    counts["full_reads"] += int("file_sha256" in row)
+                    return {**row, "checked_at": now()}
                 files, components, extra = self.default(read) if card == "default" else self.outfit(card, read)
                 if before != stamps():
                     raise Changed()
@@ -259,9 +257,9 @@ class ResourceDiagnostics:
                               checked_at=now(), cached=False, files=files, components=components,
                               local_file_bytes=sum(f.get("bytes", 0) for f in files))
                 self.cache[card] = before, report
-                return report, True
+                return report, mode == "check"
         except (Changed, OSError):
-            return stale, True
+            return stale, mode == "check"
 
     def outfit(self, card, read):
         spec = package(card)

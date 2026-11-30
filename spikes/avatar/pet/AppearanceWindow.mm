@@ -372,7 +372,8 @@ static NSString *diagnosticJSON(id value) {
             NSString *dest = panel.URL.URLByResolvingSymlinksInPath.path;
             for (NSString *root in config[@"diagnostic_private_roots"]) {
                 NSString *resolved = root.stringByResolvingSymlinksInPath;
-                if ([dest isEqual:resolved] || [dest hasPrefix:[resolved stringByAppendingString:@"/"]]) {
+                if ([dest.lowercaseString isEqual:resolved.lowercaseString] ||
+                    [dest.lowercaseString hasPrefix:[resolved.lowercaseString stringByAppendingString:@"/"]]) {
                     s->_detailText.string = @"请选择资源和应用资料目录之外的位置导出。";
                     return;
                 }
