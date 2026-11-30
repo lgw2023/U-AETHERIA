@@ -972,7 +972,9 @@ static NSString *failure(NSString *code) {
     if (page && layout.numberOfGlyphs) {
         glyph = [layout glyphIndexForPoint:NSMakePoint(0,MAX(0,top.y-origin.y)) inTextContainer:_history.textContainer];
         visibleIndex = [layout characterIndexForGlyphAtIndex:glyph];
-        inset = top.y - origin.y - [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:nil].origin.y;
+        // At the top edge the text container has padding, which is not part of the
+        // first record. Carrying a negative offset into the middle reveals the prior line.
+        inset = MAX(0, top.y - origin.y - [layout lineFragmentRectForGlyphAtIndex:glyph effectiveRange:nil].origin.y);
     }
     if (page) {
         BOOL older = [_read isEqual:@"older"], newer = [_read isEqual:@"newer"];
@@ -1100,6 +1102,9 @@ static NSString *failure(NSString *code) {
                    @"utf16_length":@(_delta.length)});
 #endif
     if (page && !jumpLatest) {
+        [layout ensureLayoutForTextContainer:_history.textContainer];
+        NSPoint restoredTop = NSZeroPoint;
+        BOOL restoreTop = NO;
         for (NSNumber *key in oldRanges) {
             if (!_ranges[key]) continue;
             NSRange old = [oldRanges[key] rangeValue], now = [_ranges[key] rangeValue];
@@ -1113,9 +1118,11 @@ static NSString *failure(NSString *code) {
                 NSUInteger position = now.location + visibleIndex - old.location;
                 NSUInteger target = [layout glyphIndexForCharacterAtIndex:position];
                 CGFloat y = [layout lineFragmentRectForGlyphAtIndex:target effectiveRange:nil].origin.y;
-                [_history scrollPoint:NSMakePoint(0,origin.y+y+inset)];
+                restoredTop = NSMakePoint(0,origin.y+y+inset);
+                restoreTop = YES;
             }
         }
+        if (restoreTop) [_history scrollPoint:restoredTop];
     }
     if (jumpLatest || (!_browsing && atEnd)) [_history scrollRangeToVisible:NSMakeRange(storage.length,0)];
 }
