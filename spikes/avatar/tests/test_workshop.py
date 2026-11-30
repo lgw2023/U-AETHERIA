@@ -52,6 +52,13 @@ class Workshop(unittest.TestCase):
         audit = json.loads(audit_path.read_text(encoding="utf-8"))
         records = [record for record in audit["records"] if record["model"] == "DeepSeek"]
 
+        from resource_diagnostics import REGISTRY
+        self.assertEqual(len(REGISTRY["files"]), len(records))
+        for row, source in zip(REGISTRY["files"], records, strict=True):
+            self.assertEqual(row["path"], source["path"].split("/", 1)[1])
+            self.assertEqual({k: row[k] for k in row if k != "path"},
+                             {k: source[k] for k in row if k != "path"})
+        self.assertEqual(REGISTRY["archive_bytes"], audit["archive"]["size"])
         action_records = [record for record in records if record["asset_type"] == "action_frame"]
         audited_stems = {Path(record["path"]).stem for record in action_records}
         configured_stems = {frame for _, frames, _ in CLIPS for frame in frames}

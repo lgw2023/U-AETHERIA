@@ -274,7 +274,7 @@ def bridge(args, catalog):
                 if not 0 < length <= 65536:
                     raise Invalid("invalid length")
                 item = json.loads(self.rfile.read(length))
-                if outfits and key == "resource_details" and item.get("mode") in ("refresh", "check"):
+                if outfits and key == "resource_details" and item.get("mode") in ("open", "refresh", "check"):
                     result = outfits.diagnostics.report(item["card"], item["mode"])
                 elif outfits and key == "resource_import":
                     result = outfits.importer.start(item)

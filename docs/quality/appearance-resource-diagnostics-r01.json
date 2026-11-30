@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "issue": 188,
+  "scope": "macOS native pet, local read-only resource diagnostics",
+  "baseline": "718397282001dd92a9925bc4af98b706e9438f45",
+  "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/appearance-resource-diagnostics-r01",
+  "delivery_index": "delivery.json",
+  "ordinary_application_evidence": "ordinary/ui.jsonl",
+  "failure_injection": "special/results.json",
+  "warmed_refresh_cycles": 30,
+  "healthy_local_bytes": {"default_including_shared_index": 4596691, "base": 39643215, "work": 18822535},
+  "registered_deepseek_originals": 24,
+  "cache_card_limit": 3,
+  "same_card_peak_scans": 1,
+  "new_art": 0,
+  "external_provider_requests": 0,
+  "new_1800_second_runs": 0,
+  "other_platform_acceptance": "outside this macOS slice"
+}

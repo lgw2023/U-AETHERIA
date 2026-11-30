@@ -112,7 +112,7 @@ class MotionPackage:
                 and len(spec["phases"]) == motion.phases, "incomplete motion package")
         for phase, image in zip(sources, images, strict=True):
             require(isinstance(image, bytes) and len(image) == phase["bytes"]
-                    and sha256(image).hexdigest() == phase["sha256"], "motion PNG identity mismatch")
+                    and sha256(image).hexdigest() == phase["sha256"], f"动作原图 {phase['route']} 摘要或长度不符")
             if neutral is not None and phase["sha256"] == spec["dependency"]["digest"]:
                 require(image == neutral, "installed neutral dependency differs")
 

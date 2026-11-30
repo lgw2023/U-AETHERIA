@@ -32,6 +32,10 @@ class OutfitLink:
         result = {}
         for card in self.motions:
             report = self.diagnostics.report(card, "poll")
+            if report["status"] == "结果已过期":
+                cached = self.diagnostics.cache.get(card)
+                if cached:
+                    report = cached[1]
             keys = (card, "expressions" if card == "base" else "work-expressions", card + "-motion")
             for key, part in zip(keys, report["components"]):
                 result[key] = {READY: "ready", MISSING: "missing"}.get(part["status"], "damaged")
@@ -58,6 +62,7 @@ class OutfitLink:
                 self.character = character
 
     def close(self):
+        self.diagnostics.close()
         self.importer.close()
         with self.lock:
             self.closed = True

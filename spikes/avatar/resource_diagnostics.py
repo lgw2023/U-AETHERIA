@@ -11,6 +11,7 @@ import plistlib
 import re
 import stat
 from threading import Lock
+from xml.parsers.expat import ExpatError
 
 from aetheria_m0.outfits import package
 from portraits import PACK, DEFAULT, PORTRAITS
@@ -21,7 +22,7 @@ READY, MISSING, INVALID, DEPENDENCY, STALE = "已就绪", "未安装", "组件�
 NAMES = {"default": "默认 DeepSeek", "base": "栖光基础装", "work": "栖光工作装"}
 REGISTRY = json.loads(Path(__file__).with_name("deepseek_sources.json").read_text())
 FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError, plistlib.InvalidFileException)
+ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError, ExpatError, plistlib.InvalidFileException)
 
 
 def now():
@@ -61,6 +62,8 @@ class Changed(Exception):
 
 def checked_file(root, name, before, limit, verify):
     row = {"path": str(root / name), "status": INVALID}
+    if before and len(before) == 6 and stat.S_ISREG(before[-1]):
+        row.update(bytes=before[2], modified_ns=before[3], file_identity=before)
     try:
         with parent(root, name) as (directory, leaf):
             with os.fdopen(os.open(leaf, FLAGS, dir_fd=directory), "rb") as stream:
@@ -70,7 +73,6 @@ def checked_file(root, name, before, limit, verify):
                 size = observed[2]
                 if not stat.S_ISREG(observed[-1]):
                     raise ValueError("不是普通文件")
-                row.update(bytes=size, file_identity=observed, modified_ns=observed[3])
                 if size > limit:
                     raise ValueError(f"文件超过 {limit} 字节上限")
                 data = stream.read(size + 1)
@@ -116,7 +118,10 @@ def ledger_fields(record):
                 if isinstance(m, dict) and isinstance(m.get("filename"), str)
                 and re.fullmatch(r"[\w.-]{1,120}\.png", m["filename"])
                 and isinstance(m.get("sha256"), str) and re.fullmatch("[a-f0-9]{64}", m["sha256"])]
-    return dict(origin="install.json（安装留存）", source_indexes=indexes or None,
+    fields = {"source_indexes": bool(indexes), "source_commit": isinstance(commit, str) and bool(re.fullmatch("[a-f0-9]{40}", commit)),
+              "intake": bool(retained.get("id") and retained.get("matches"))}
+    field_status = {key: ("已留存" if valid else "记录异常" if key in record else "未记录") for key, valid in fields.items()}
+    return dict(origin="install.json（安装留存）", field_status=field_status, source_indexes=indexes or None,
                 source_commit=commit if isinstance(commit, str) and re.fullmatch("[a-f0-9]{40}", commit) else None,
                 intake=retained or None, attribution=None, usage_scope=None)
 
@@ -136,8 +141,17 @@ class ResourceDiagnostics:
         self.loaded = {}
         self.cache = {}
         self.pending = {}
+        self.closed = False
         self.lock = Lock()
         self.counts = {k: dict(scans=0, full_reads=0, explicit=0, joined=0) for k in NAMES}
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            running = tuple(self.pending.values())
+        for task in running:
+            task.result()
+        self.cache.clear()
 
     def startup(self, root, portrait, workshop, media):
         self.art = Path(root)
@@ -176,9 +190,11 @@ class ResourceDiagnostics:
                 os.close(fd)
 
     def report(self, card, mode):
-        if card not in NAMES or mode not in ("refresh", "check", "poll"):
+        if card not in NAMES or mode not in ("open", "refresh", "check", "poll"):
             raise ValueError("未知的资源检查范围")
         with self.lock:
+            if self.closed:
+                raise ValueError("资源诊断已结束")
             task = self.pending.get(card)
             if task is None:
                 task = self.pending[card] = Future()
@@ -214,14 +230,18 @@ class ResourceDiagnostics:
             header["loaded"] = self.loaded
         stale = dict(**header, status=STALE, reason="资源正在更新或文件身份已变化，请重新检查。",
                      checked_at=cached[1]["checked_at"] if cached else None, cached=False, components=[], files=[])
+        if cached:
+            stale.update(components=[{**c, "status": STALE, "reason": stale["reason"]} for c in cached[1]["components"]])
         try:
             with self.guard(root, lock):
                 before = stamps()
                 if mode != "check" and cached:
                     if before == cached[0]:
                         return {**cached[1], "cached": True}, False
-                    if mode == "refresh":
+                    if mode in ("refresh", "open"):
                         return stale, False
+                if mode == "refresh":
+                    return stale, False
                 counts = self.counts[card]
                 counts["scans"] += 1
                 counts["explicit"] += int(mode == "check")
@@ -257,8 +277,10 @@ class ResourceDiagnostics:
                 # Each embedded original (including the neutral) is hash pinned.
                 # The disk static dependency gets its own independent result.
                 pack.validate_content(record, None)
+            except (plistlib.InvalidFileException, ExpatError) as exc:
+                raise ValueError("无法解析 plist") from exc
             except ERRORS as exc:
-                raise ValueError(str(exc) or "无法解析 plist") from exc
+                raise ValueError(f"包内容校验失败 · {str(exc)[:120]}") from exc
             return record
         def expression(data, _):
             unpack(data, exp)
@@ -288,6 +310,11 @@ class ResourceDiagnostics:
         for c, noun in ((faces, "表情包"), (clip, "动作包")):
             if c["status"] == READY and static["status"] != READY:
                 c.update(status=DEPENDENCY, reason=f"已找到并核验{noun}；{static['title']}未就绪")
+        for c, reason in ((static, f"安装账本和 {exp.neutral} 原 PNG 已核验"),
+                          (faces, f"{len(exp.ids)} 幅表情原图和包规格已核验"),
+                          (clip, f"{motion.motion.images} 幅唯一原图和动作规格已核验")):
+            if c["status"] == READY:
+                c["reason"] = reason
         return [book, image, expressions, movement], [static, faces, clip], {}
 
     def default(self, read):
@@ -313,6 +340,8 @@ class ResourceDiagnostics:
                     if dep["status"] != READY:
                         c.update(status=DEPENDENCY, reason=Path(dep["path"]).name + " " + dep["reason"])
                         break
+            if c["status"] == READY:
+                c["reason"] = f"{len(rows)} 件原图已核验"
             return c
         components = [part("idle", "全身待机", [idle]), part("expressions", "八种半身表情 · 一张表情板", [board], [index])]
         for title, steps, durations in CLIPS:
