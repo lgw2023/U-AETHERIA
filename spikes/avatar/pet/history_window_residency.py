@@ -66,12 +66,18 @@ def run(opts):
                     nav(pet, "older")
                     read_while_live(pet, endpoint, scope, core, out)
                 if opts.context_reset:
-                    prior = cash(core), len(endpoint.requests)
-                    control(pet, "input", text="常驻合成草稿")
-                    control(pet, "reset")
-                    inspect(pet, lambda r: "旧回复" in r["reset_preview"])
-                    control(pet, "confirmReset")
-                    empty = inspect(pet, lambda r: r["context_generation"] == 2 and "新上下文" in r["page_status"])
+                    previous, old_gate = held_turn(pet, endpoint, "旧上下文流式赋图")
+                    try:
+                        old_image, old_receipt = visual(pet, previous, "speaking")
+                        assert old_image["command_id"] == old_receipt["command_id"]
+                        prior = cash(core), len(endpoint.requests)
+                        control(pet, "input", text="常驻合成草稿")
+                        control(pet, "reset")
+                        inspect(pet, lambda r: "旧回复" in r["reset_preview"])
+                        control(pet, "confirmReset")
+                        empty = inspect(pet, lambda r: r["context_generation"] == 2 and "新上下文" in r["page_status"])
+                    finally:
+                        old_gate.set()
                     assert empty["draft"] == "常驻合成草稿" and empty["history"] == ""
                     assert prior == (cash(core), len(endpoint.requests))
                     operation, gate = held_turn(pet, endpoint, "新上下文的赋图核对")
@@ -82,7 +88,10 @@ def run(opts):
                     finally:
                         gate.set()
                     inspect(pet, lambda r: not r["operation"] and "回复　" in r["history"])
-                    save(out / "reset-preflight.json", dict(empty=empty, operation=operation, image=image, receipt=receipt))
+                    ended = ipc(core, "get", operation=previous, **scope._asdict())
+                    assert ended["turn_state"] == "cancelled" and not ended["response"]
+                    save(out / "reset-preflight.json", dict(empty=empty, operation=operation, image=image, receipt=receipt,
+                         previous=ended, old_image=old_image, old_receipt=old_receipt))
                 search_state = None
                 if opts.search:
                     open_search(pet)

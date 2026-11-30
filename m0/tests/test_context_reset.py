@@ -58,6 +58,7 @@ class ContextResetTests(unittest.TestCase):
         for index, restart_first in enumerate((True, False)):
             op = f"unmapped-{index}"
             self.store.submit(op, "同一文本", scope=self.scope)
+            self.store.record_context(f"session-{index}", build(self.store, self.scope)[1], self.scope)
             self.store.claim(f"session-{index}")
             if restart_first:
                 self.store.interrupted()

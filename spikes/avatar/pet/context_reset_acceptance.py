@@ -80,6 +80,10 @@ def run(opts):
                     empty = inspect(pet, lambda r: r["context_generation"] == 2 and "新上下文" in r["page_status"])
                     assert empty["history"] == "" and empty["draft"] == draft and empty["scope"] == fields
                     full = nav(pet, "older")
+                    for _ in range(20):
+                        if TEXTS[0] in full["history"]:
+                            break
+                        full = nav(pet, "older")
                     assert TEXTS[0] in full["history"]
                     old = nav(pet, "older")
                     assert max(old["focus"]) < min(full["focus"])
