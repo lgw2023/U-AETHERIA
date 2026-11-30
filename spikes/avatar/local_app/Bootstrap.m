@@ -88,8 +88,8 @@ static BOOL validSignature(void) {
     _start.enabled = _chat.enabled = _disconnect.enabled = NO;
     [stack addArrangedSubview:[self button:@"准备与依赖修复…" action:@selector(preparation:)]];
     _credentialInfo = [NSTextField wrappingLabelWithString:@"自有连接的凭据来源 · 启动环境"];
-    [_credentialInfo.widthAnchor constraintEqualToAnchor:_path.widthAnchor].active = YES;
     [stack addArrangedSubview:_credentialInfo];
+    [_credentialInfo.widthAnchor constraintEqualToAnchor:_path.widthAnchor].active = YES;
     _manage = [self button:@"管理已核对目标的凭据…" action:@selector(manage:)];
     _stopOwned = [self button:@"停止本应用的连接并管理" action:@selector(stopOwned:)];
     [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_manage,_stopOwned]]];
