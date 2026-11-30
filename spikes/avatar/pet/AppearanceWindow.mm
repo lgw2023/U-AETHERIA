@@ -282,9 +282,20 @@ static NSString *diagnosticJSON(id value) {
         @"八模型来源容器登记 %@ 字节。DeepSeek 登记 %@ 件，本机 %@ 字节。能力原件 %@ 件，本机 %@ 字节。",
         _report[@"registered_archive_bytes"],_report[@"registered_file_count"],_report[@"registered_local_bytes"],
         _report[@"capability_file_count"],_report[@"capability_local_bytes"]]];
+    if ([_report[@"inventory_note"] length]) [lines addObject:_report[@"inventory_note"]];
+    NSArray *parts = _report[@"components"];
+    if (loaded && parts.count == 9) {
+        NSUInteger ready = 0;
+        for (NSUInteger i=2; i<8; ++i) ready += [parts[i][@"status"] isEqual:@"已就绪"];
+        [lines addObject:[NSString stringWithFormat:@"待机%@ · 半身表情%@ · 动态 %lu/6 · 等待%@",
+            parts[0][@"status"], parts[1][@"status"], (unsigned long)ready, parts[8][@"status"]]];
+    }
     NSMutableOrderedSet *repairs = [NSMutableOrderedSet new];
     for (NSDictionary *c in _report[@"components"]) {
-        [lines addObject:[NSString stringWithFormat:@"%@　%@ · %@", c[@"title"], c[@"status"], c[@"reason"]]];
+        NSString *time = c[@"checked_at"];
+        NSString *clock = time.length >= 19 ? [time substringWithRange:NSMakeRange(11,8)] : @"";
+        [lines addObject:[NSString stringWithFormat:@"%@　%@ · %@\n　%@ UTC · %@",
+                          c[@"title"], c[@"status"], c[@"reason"], clock, c[@"cache_usage"]]];
         [repairs addObject:c[@"repair"]];
     }
     [lines addObjectsFromArray:repairs.array];

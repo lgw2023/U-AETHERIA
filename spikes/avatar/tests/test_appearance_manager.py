@@ -1,5 +1,5 @@
 """Regression boundaries for the native manager's read-only bridge."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 import tempfile
@@ -37,7 +37,12 @@ class AppearanceManagerTests(unittest.TestCase):
             pack = link.expression_packs["work"]
             pack.path.parent.mkdir()
             pack.path.write_bytes(b"bad plist")
-            started, release = Event(), Event()
+            started, release, joined = Event(), Event(), Event()
+
+            class ObservedFuture(Future):
+                def result(self, timeout=None):
+                    joined.set()
+                    return super().result(timeout)
             original = service.outfit
 
             def pause(card, read):
@@ -45,12 +50,15 @@ class AppearanceManagerTests(unittest.TestCase):
                 self.assertTrue(release.wait(5))
                 return original(card, read)
 
-            with patch.object(service, "outfit", pause), ThreadPoolExecutor(2) as pool:
+            with patch("resource_diagnostics.Future", ObservedFuture), patch.object(service, "outfit", pause), ThreadPoolExecutor(2) as pool:
                 poll = pool.submit(service.report, "work", "poll")
                 self.assertTrue(started.wait(5))
                 check = pool.submit(service.report, "work", "check")
+                self.assertTrue(joined.wait(5))
                 release.set()
-                poll.result()
+                refreshed = poll.result()
+                self.assertEqual([c["cache_usage"] for c in refreshed["components"]],
+                                 ["复用缓存", "部分复用", "复用缓存"])
                 self.assertEqual(check.result()["components"][1]["status"], "组件校验失败")
             self.assertEqual(service.counts["work"]["explicit"], 1)
             self.assertEqual(service.counts["work"]["full_reads"], 2)

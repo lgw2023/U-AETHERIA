@@ -126,12 +126,18 @@ def ledger_fields(record):
                 intake=retained or None, attribution=None, usage_scope=None)
 
 
+def check_history(files):
+    reused = sum(f["cached"] for f in files)
+    usage = "复用缓存" if reused == len(files) else "部分复用" if reused else "本次读取"
+    return dict(checked_at=max(f["checked_at"] for f in files), cache_usage=usage)
+
+
 def component(key, title, files, repair, **fields):
     failures = [f for f in files if f["status"] != READY]
     status = INVALID if any(f["status"] == INVALID for f in failures) else MISSING if failures else READY
     reason = "、".join(Path(f["path"]).name + " " + f["reason"] for f in failures)
     return dict(id=key, title=title, status=status, reason=reason or "所需文件已核验",
-                repair=repair, files=[f["path"] for f in files], **fields)
+                repair=repair, files=[f["path"] for f in files], **check_history(files), **fields)
 
 
 class ResourceDiagnostics:
@@ -218,6 +224,7 @@ class ResourceDiagnostics:
         return result
 
     def inspect(self, card, mode):
+        self.counts[card]["explicit"] += int(mode == "check")
         root, names, lock = self.inventory(card)
         paths = [*names, lock] if lock else names
         def stamps():
@@ -229,26 +236,30 @@ class ResourceDiagnostics:
         stale = dict(**header, status=STALE, reason="资源正在更新或文件身份已变化，请重新检查。",
                      checked_at=cached[1]["checked_at"] if cached else None, cached=False, components=[], files=[])
         if cached:
-            stale.update(components=[{**c, "status": STALE, "reason": stale["reason"]} for c in cached[1]["components"]])
+            stale.update(components=[{**c, "status": STALE, "cache_usage": "上次记录", "reason": stale["reason"]} for c in cached[1]["components"]])
         try:
             with self.guard(root, lock):
                 before = stamps()
                 if mode != "check" and cached:
                     if before == cached[0]:
-                        return {**cached[1], "cached": True}, False
+                        previous = cached[1]
+                        if mode == "poll":
+                            return previous, False
+                        return {**previous, "cached": True,
+                                "files": [{**f, "cached": True} for f in previous["files"]],
+                                "components": [{**c, "cache_usage": "复用缓存"} for c in previous["components"]]}, False
                     if mode in ("refresh", "open"):
                         return stale, False
                 if mode == "refresh":
                     return stale, False
                 counts = self.counts[card]
                 counts["scans"] += 1
-                counts["explicit"] += int(mode == "check")
                 def read(i, limit, verify):
                     if mode != "check" and cached and before[i] == cached[0][i]:
-                        return cached[1]["files"][i]
+                        return {**cached[1]["files"][i], "cached": True}
                     row = checked_file(root, names[i], before[i], limit, verify)
                     counts["full_reads"] += int("file_sha256" in row)
-                    return {**row, "checked_at": now()}
+                    return {**row, "checked_at": now(), "cached": False}
                 files, components, extra = self.default(read) if card == "default" else self.outfit(card, read)
                 if before != stamps():
                     raise Changed()
@@ -305,6 +316,8 @@ class ResourceDiagnostics:
         clip = component("motion", title, [movement], repair, package_id=motion.motion.id, version="1",
                          entry=motion.motion.id, canonical_spec_sha256=motion.motion.digest,
                          unique_images=motion.motion.images, dependency=spec["entry_route"], source_origin="动作 plist 样本制包记录")
+        for c, file in ((faces, expressions), (clip, movement)):
+            c.update(check_history([file, book, image]))
         for c, noun in ((faces, "表情包"), (clip, "动作包")):
             if c["status"] == READY and static["status"] != READY:
                 c.update(status=DEPENDENCY, reason=f"已找到并核验{noun}；{static['title']}未就绪")
@@ -333,6 +346,7 @@ class ResourceDiagnostics:
         def part(key, title, rows, dependencies=()):
             needed.update(r["path"] for r in rows)
             c = component(key, title, rows, repair, dependencies=[r["path"] for r in dependencies])
+            c.update(check_history([*rows, *dependencies]))
             if c["status"] == READY:
                 for dep in dependencies:
                     if dep["status"] != READY:
@@ -346,7 +360,10 @@ class ResourceDiagnostics:
             rows = [by_stem[s] for s in dict.fromkeys(steps)]
             hold = durations == (0,)
             components.append(part(title, "静态等待" if hold else title, rows, [index] if hold else [index, idle]))
-        return files, components, dict(package=package("default"), source_record=REGISTRY["source"],
+        unrelated = [r for r in files[1:] if r["path"] not in needed and r["status"] != READY]
+        inventory_note = ("附加登记原件　" + "、".join(Path(r["path"]).name + " " + r["reason"] for r in unrelated)
+                          if unrelated else "")
+        return files, components, dict(package=package("default"), source_record=REGISTRY["source"], inventory_note=inventory_note,
             registered_archive_bytes=REGISTRY["archive_bytes"], registered_archive_sha256=REGISTRY["archive_sha256"],
             registered_file_count=len(files)-1, registered_local_bytes=sum(r.get("bytes", 0) for r in files[1:]),
             capability_file_count=len(needed), capability_local_bytes=sum(r.get("bytes", 0) for r in files if r["path"] in needed),
