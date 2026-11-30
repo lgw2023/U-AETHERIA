@@ -6,6 +6,7 @@ import sqlite3
 from .cognitive import CognitiveContextOrchestrator
 from .conversation import Conversations
 from .emotion import Emotion
+from .history_search import prepare_indexes
 from .identity import Identity, LEGACY, Rejected, Scope, new_id, now_ms
 from .memory import Memory
 from .memory_retrieval import KeywordRetrieval, MemoryProjection
@@ -32,6 +33,7 @@ class Store:
         try:
             for target in range(version + 1, VERSION + 1):
                 self.migrate(target)
+            prepare_indexes(self.db)
             self.identity = Identity(self.db)
             self.perception = PermissionService(self.db, self.identity.owner_id)
             self.conversations = Conversations(self.db, self.identity)

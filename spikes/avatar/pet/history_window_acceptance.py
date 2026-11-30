@@ -269,7 +269,7 @@ def late_pages(pet, endpoint, core, cases, out):
                                      peer_operation=operation, peer_anchor=changed["anchor"], peer_idle_page_reads=0))
 
 
-def measure(pet, endpoint, core, out, counts, seconds, connection=None):
+def measure(pet, endpoint, core, out, counts, seconds, connection=None, read_search=None):
     prior = nav(pet, "older")
     window = pet.window()
     baseline = counts.copy() if counts is not None else None
@@ -324,6 +324,8 @@ def measure(pet, endpoint, core, out, counts, seconds, connection=None):
                           turn_pins=row["turn_pins"], source_pins=row["source_pins"],
                           committed_bytes=row["committed_bytes"], cached_images=trace["cached_images"],
                           expression_images=trace["expression_images"])
+            if read_search:
+                sample["search"] = read_search()
             samples.append(sample)
             print(json.dumps(sample), file=stream, flush=True)
             if elapsed >= seconds:

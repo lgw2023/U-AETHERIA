@@ -1,4 +1,5 @@
 #import "ConversationWindow.h"
+#import "HistorySearchWindow.h"
 #import "../apple/Spike.h"
 
 static NSString *conversationName(NSDictionary *row) {
@@ -23,6 +24,8 @@ static BOOL validTitle(NSString *text) {
 
 @implementation ConversationWindow {
     NSWindow *_window;
+    HistorySearchWindow *_search;
+    NSButton *_searchButton;
     NSPopUpButton *_filter, *_list;
     NSTextField *_heading, *_detail, *_title, *_notice, *_historyStatus;
     NSTextView *_history;
@@ -73,6 +76,8 @@ static BOOL validTitle(NSString *text) {
     _state = [self button:@"归档" action:@selector(write:)];
     _bind = [self button:@"绑定到快捷聊天" action:@selector(bind:)];
     _recover = [self button:@"核对原请求" action:@selector(recover:)];
+    _search = [HistorySearchWindow new];
+    _searchButton = [self button:@"搜索历史…" action:@selector(openSearch:)];
     _preview = [self button:@"查看历史" action:@selector(historyAction:)];
     _historyNext = [self button:@"历史下一页" action:@selector(historyAction:)];
     _historyRefresh = [self button:@"刷新历史" action:@selector(historyAction:)];
@@ -98,7 +103,7 @@ static BOOL validTitle(NSString *text) {
     _historyPanel.hidden = YES;
     NSStackView *paging = [NSStackView stackViewWithViews:@[_filter,_first,_next,_create]];
     NSStackView *naming = [NSStackView stackViewWithViews:@[_title,_rename]];
-    NSStackView *actions = [NSStackView stackViewWithViews:@[_preview,_state,_bind,_recover]];
+    NSStackView *actions = [NSStackView stackViewWithViews:@[_searchButton,_preview,_state,_bind,_recover]];
     NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,paging,_list,_detail,naming,actions,_notice,_historyPanel]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
@@ -202,6 +207,7 @@ static BOOL validTitle(NSString *text) {
         _detail.stringValue = _list.numberOfItems ? @"请选择会话" :
             (_filter.indexOfSelectedItem ? @"没有已归档会话" : @"没有在用会话");
     }
+    [_search selectionChanged:row];
     _title.stringValue = [_draftID isEqual:row[@"conversation_id"]] ? _conflictDraft :
         ([row[@"title"] isKindOfClass:NSString.class] ? row[@"title"] : @"");
     [self controls];
@@ -388,6 +394,7 @@ static BOOL validTitle(NSString *text) {
         if (current) {
             self->_draftID = self->_conflictDraft = nil;
             self->_notice.stringValue = @"已保存";
+            [self->_search invalidateResults];
             if (self.changed) self.changed(current);
             NSDictionary *selected = [self row];
             if ([method isEqual:@"conversation_rename_receipted"] &&
@@ -421,6 +428,12 @@ static BOOL validTitle(NSString *text) {
     if (!_bind.enabled || !self.bindSelection) return;
     self.bindSelection(@{@"owner_id":_target[@"owner_id"],@"character_id":_target[@"character_id"],
                         @"conversation_id":[self row][@"conversation_id"]});
+}
+
+- (void)openSearch:(id)sender {
+    _search.isBound = self.isBound;
+    _search.continueChat = self.continueChat;
+    [_search open:_target selected:[self row]];
 }
 
 - (void)historyAction:(id)sender {
@@ -460,8 +473,10 @@ static BOOL validTitle(NSString *text) {
 
 - (void)windowWillClose:(NSNotification *)note {
     ++_generation;
+    [_search close];
     [self resetHistory];
 }
+- (void)invalidateSearch { [_search invalidateResults]; }
 - (void)close { if (_window.visible) [_window close]; }
 
 #ifdef PET_INSTRUMENTATION
@@ -491,7 +506,7 @@ static BOOL validTitle(NSString *text) {
     } else if ([action isEqual:@"confirm"] && _window.attachedSheet) {
         [_archiveConfirm performClick:nil];
     } else if (_window) {
-        NSDictionary *buttons = @{@"create":_create,@"rename":_rename,@"state":_state,@"bind":_bind,
+        NSDictionary *buttons = @{@"search":_searchButton,@"create":_create,@"rename":_rename,@"state":_state,@"bind":_bind,
                                   @"refresh":_first,@"next":_next,@"recover":_recover,@"history":_preview,
                                   @"history_next":_historyNext,@"history_refresh":_historyRefresh,
                                   @"history_close":_historyClose};
@@ -499,7 +514,7 @@ static BOOL validTitle(NSString *text) {
         if (button.enabled) [button performClick:nil];
         if ([action isEqual:@"create"] && [command[@"double"] boolValue]) [_create performClick:nil];
     }
-    return @{@"visible":@(_window.visible),@"window":@(_window.windowNumber),@"busy":@(_busy),
+    return @{@"search":[_search probe:command] ?: @{},@"visible":@(_window.visible),@"window":@(_window.windowNumber),@"busy":@(_busy),
         @"history_busy":@(_historyBusy),@"history_open":@(_historyPanel && !_historyPanel.hidden),
         @"history":_history.string ?: @"",@"history_status":_historyStatus.stringValue ?: @"",
         @"as_of":_historyWatermark ?: NSNull.null,@"history_next":@(_historyNext.enabled),

@@ -7,6 +7,7 @@ from threading import Lock
 from uuid import uuid4
 
 from aetheria_m0.__main__ import request
+from aetheria_m0.history_search import SEARCH_FIELDS
 from aetheria_m0.conversation import CONVERSATION_FIELDS
 from aetheria_m0.core import valid_id
 from aetheria_m0.service_settings import METHODS as SERVICE_METHODS, INPUTS as SERVICE_INPUTS, document as service_document
@@ -142,6 +143,8 @@ class QuickChat:
         if not isinstance(item, dict):
             return {"error": "invalid_request"}
         owner = await request(self.state, "owner")
+        if method in SEARCH_FIELDS and owner.get("history_search") != 1:
+            return {"error": "search_unavailable"}
         if owner.get("conversation_manager") != 1:
             return {"error": "conversation_unavailable"}
         if owner["owner_id"] != item.get("owner_id"):
@@ -218,6 +221,11 @@ class QuickChat:
             if item.get("owner_id") and status.get("owner_id") != item["owner_id"]:
                 return {"error": "stale_owner"}
             self.require_active(status)
+            if "target" in item:
+                checked = await self.conversation("conversation_locate", dict(scope, owner_id=item.get("owner_id"), target=item["target"]))
+                if checked.get("error"):
+                    return checked
+                self.require_active(checked)
             saved = dict(core=str(self.state.resolve()), **scope)
             temp = self.path.with_suffix(".tmp")
             temp.write_text(json.dumps(saved))
@@ -249,6 +257,14 @@ class QuickChat:
         rotated = item.get("scope_version") != scope_version
         if status.get("history_window") != 1:
             page_error = "history_unavailable"
+        elif mode == "locate":
+            try:
+                located = await self.conversation("conversation_locate", dict(scope, owner_id=status["owner_id"], target=item.get("target")))
+            except (ProtocolError, EOFError, OSError, TimeoutError) as exc:
+                located = {"error": str(exc) if isinstance(exc, RequestRejected) else "unavailable"}
+            page, page_error = located.get("page"), located.get("error")
+            if page and (page["permission"] != scope_version[3] or page["lifecycle"] != scope_version[1]):
+                page, page_error = None, "invalid_cursor"
         elif mode in ("older", "newer", "latest") or (mode == "follow" and item.get("seq") != high) or rotated:
             cursor = item.get("cursor") if mode in ("older", "newer") and not rotated else None
             try:

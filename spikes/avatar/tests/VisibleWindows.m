@@ -1,4 +1,4 @@
-// Validate two known test windows using WindowServer bounds only; no pixels or titles.
+// Validate known test windows using WindowServer bounds only; no pixels or titles.
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
 
@@ -10,7 +10,7 @@ static CGRect bounds(NSDictionary *window) {
 
 int main(int argc, const char **argv) {
     @autoreleasepool {
-        if (argc != 3) return 2;
+        if (argc < 2) return 2;
         for (int i=1; i<argc; i++) {
             CGWindowID number = (CGWindowID)strtoul(argv[i], NULL, 10);
             NSArray *own = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, number));
