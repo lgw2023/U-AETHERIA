@@ -49,8 +49,12 @@ class SocialCompanion:
             row = self.store.emotion.project(scope[1])
             if row.get("policy") == DAILY_POLICY and row["state"] in ("engaged", "settled"):
                 ref = row["evidence_refs"][0]
-                memory = self.store.memory_projection.approved(scope, permission, row["subject_actor_id"],
-                                                               ref["memory_id"], ref["memory_version"])
+                try:
+                    memory = self.store.memory_projection.approved(scope, permission, row["subject_actor_id"],
+                                                                   ref["memory_id"], ref["memory_version"])
+                except Rejected:
+                    # The memory can reach its own deadline between the two reads.
+                    return frozen
                 deadline = min(memory["valid_until"] or row["valid_until"], row["valid_until"])
                 frozen["expression"] = self.reference("expression", uses, row, row["version"], row["state"],
                                                        deadline, DAILY_POLICY)

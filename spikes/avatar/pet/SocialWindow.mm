@@ -194,7 +194,9 @@ static NSString *refText(NSDictionary *r) {
             self->_status = status; self->_next = page[@"next_cursor"];
             [self showStatus];
             for (NSDictionary *r in page[@"items"]) {
-                NSString *title = r[@"content"] ?: r[@"reason"] ?: r[@"source_event_id"] ?: label(r[@"action"] ?: r[@"status"]);
+                NSString *title = r[@"content"] ?: r[@"source_event_id"];
+                if (!title && [r[@"reason"] isKindOfClass:NSString.class]) title = r[@"reason"];
+                if (!title) title = label(r[@"action"] ?: r[@"status"]);
                 NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
                 item.representedObject = r; [self->_items.menu addItem:item];
             }
