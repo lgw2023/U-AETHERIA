@@ -5,7 +5,7 @@ from pathlib import Path
 import plistlib
 import zipfile
 
-from assets import member
+from work_motion import _regular_bytes
 from static_outfits import replace_file
 from aetheria_m0.outfits import package
 
@@ -39,10 +39,7 @@ class NaturalIdlePackage:
 
     def install(self, path):
         path = Path(path)
-        if path.stat().st_size > 16567024:
-            raise ValueError("自然待机包大小不匹配")
-        with path.open("rb") as f:
-            data = f.read(16567025)
+        data = _regular_bytes(path, limit=16567024)
         if path.suffix.lower() == ".zip":
             data = derive(data)
         if sha256(data).hexdigest() != RUNTIME_DIGEST:
@@ -59,8 +56,7 @@ class NaturalIdlePackage:
             return "missing"
 
     def read(self):
-        with member(self.directory, NAME) as f:
-            data = f.read(3000000)
+        data = _regular_bytes(self.path, limit=3000000)
         if sha256(data).hexdigest() != RUNTIME_DIGEST:
             raise ValueError("自然待机文件损坏，请用 R03 重新安装")
         return data
