@@ -190,6 +190,57 @@ class ContextTests(TestCase):
         self.assertEqual(self.state(),"binding_changed")
         self.assertFalse(collector.frame("active")["accepted"])
 
+    def test_volatile_source_ids_are_absent_from_storage_and_receipts(self):
+        collector = self.start()
+        self.age(100)
+        collector.frame("idle")
+        self.age(100)
+        collector.frame("active")
+        ids = [row["observation_id"] for row in self.context.capture.recent]
+        self.assertEqual(len(ids),2)
+        dump = "\n".join(self.store.db.iterdump())
+        status = repr(self.policy.status(self.scope))
+        for name in [*ids, collector.binding["lease"], "idle_bucket_s"]:
+            self.assertNotIn(name,dump)
+            self.assertNotIn(name,status)
+        for name in ("operations","conversation_history","relationship_events","proactive_attempts"):
+            self.assertEqual(self.store.db.execute(f"SELECT count(*) FROM {name}").fetchone()[0],0)
+        self.policy.delivery("proactive_retire",self.scope,dict(surface_id="primary"))
+        self.assertFalse(self.context.capture.recent)
+        self.assertEqual(self.context.return_until,0)
+
+    def test_surface_and_installation_switch_cannot_reuse_old_frames(self):
+        collector = self.start()
+        collector.frame("idle")
+        self.policy.delivery("proactive_retire",self.scope,dict(surface_id="primary"))
+        # Reattach within the same wall-clock millisecond.
+        self.pulse()
+        self.assertFalse(collector.frame("active")["accepted"])
+        new = Collector(self.policy)
+        new.frame("active")
+        self.assertEqual(self.state(),"active")
+        with self.store.db:
+            self.store.db.execute("UPDATE proactive_idle_use SET installation_id='other-fixture'")
+        self.assertIsNone(self.context.plan())
+        self.assertEqual(self.state(),"binding_changed")
+        self.assertFalse(new.frame("idle")["accepted"])
+
+    def test_expired_witness_is_terminal_even_if_refreshed_before_next_tick(self):
+        collector = self.start()
+        collector.frame("active")
+        with self.store.db:
+            self.policy.schedule(self.policy.presence,self.policy.settings(self.scope),self.now,self.now,None)
+        event = self.policy.open_event()["event_id"]
+        # Hold presence eligible while delaying a new capture beyond the observation TTL.
+        self.policy.presence.lease_until += 60
+        self.mono += 16
+        self.now += 16_000
+        collector.frame("active")
+        self.assertEqual(self.state(),"active")
+        self.assertIsNone(self.policy.open_event())
+        row = self.store.db.execute("SELECT outcome FROM proactive_events WHERE event_id=?",(event,)).fetchone()
+        self.assertEqual(row[0],"context_waiting")
+
     def test_migrate_real_v16_rows_and_capture_only(self):
         with TemporaryDirectory() as root:
             path = Path(root)/"db"
