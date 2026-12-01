@@ -1,0 +1,1211 @@
+{
+  "issue": 208,
+  "status": "passed",
+  "initial_user_baseline": {
+    "main": "e6b22c606530b7b9f9978311476d401a32c576da",
+    "tested": "abda775805158d629113d16c0bc5810aa0d74200",
+    "tree": "e66631922cf436fcd00bcd4cd96b11dcac545f92"
+  },
+  "ordinary_build": {
+    "source": "c01f7001194bcd941599c4b638164119ba17119c",
+    "tree": "420ba8868428e5e1ce86c047971d326781aa6969",
+    "mode": "web",
+    "signing": "adhoc",
+    "cdhash": "60cdc42b4debabe47addc5b87863153ffef3d634",
+    "renderer_sha256": "f698df1b5876be11311250e452b5c525d98eec77e19b4ec1f2d19445ac6db466",
+    "external_art_path": "/private/tmp/ua-r01-external-art-absent",
+    "xcode": "Xcode 26.6\nBuild version 17F113",
+    "bundle": "/Volumes/SSD1/u-aetheria-evidence/macos-avatar-integrated-r01/app/U-AETHERIA.app"
+  },
+  "historical": [
+    {
+      "pr": 153,
+      "title": "栖光静态衣装绑定与重开",
+      "scope": "native",
+      "merged_at": "2026-11-29T09:54:13Z",
+      "merged_commit": "442c1b35ac1484bf4798666d084bb7996dcbf807",
+      "historical_pr_head": "3406ef2f4f054eb223e4fd41d6aac4a4c2230de5",
+      "historical_report": "docs/quality/qiguang-local-binding-r01.md",
+      "historical_json": "docs/quality/qiguang-local-binding-r01.json",
+      "source_paths": [
+        "spikes/avatar/static_outfits.py",
+        "spikes/avatar/pet/PetOutfits.mm",
+        "aetheria_m0/outfits.py"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "同角色 E02、W01 及默认的确认与往返"
+    },
+    {
+      "pr": 155,
+      "title": "工作装十四相位一轮，2820 ms",
+      "scope": "native",
+      "merged_at": "2026-11-29T12:30:26Z",
+      "merged_commit": "ef26d205ec9459feee0ec34346e7cedebd8b5200",
+      "historical_pr_head": "9102bc438101743b3679b03bd9653afc0553cd9b",
+      "historical_report": "docs/quality/qiguang-pet-work-motion-r01.md",
+      "historical_json": "docs/quality/qiguang-pet-work-motion-r01.json",
+      "source_paths": [
+        "spikes/avatar/work_motion.py",
+        "spikes/avatar/pet/PetOutfits.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "14 相位录像及末段驻留专项"
+    },
+    {
+      "pr": 157,
+      "title": "基础装三十二相位一轮，8360 ms",
+      "scope": "native",
+      "merged_at": "2026-11-29T14:26:04Z",
+      "merged_commit": "ee0b97133e41c869b62d95954b67e8b8ba83701f",
+      "historical_pr_head": "77cc435b49d6b1847e277dd96c2ef2bc976a7e5d",
+      "historical_report": "docs/quality/qiguang-pet-base-motion-r01.md",
+      "historical_json": "docs/quality/qiguang-pet-base-motion-r01.json",
+      "source_paths": [
+        "spikes/avatar/work_motion.py",
+        "spikes/avatar/pet/PetOutfits.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "32 相位录像、播放期间调宽与锁定"
+    },
+    {
+      "pr": 159,
+      "title": "基础装全身八表情",
+      "scope": "native",
+      "merged_at": "2026-11-29T15:16:54Z",
+      "merged_commit": "a47480b6d7ff5362a6707980aff04bd19b33faac",
+      "historical_pr_head": "c30fdc3b6a5d122c9b65208674fdc42c34d6070f",
+      "historical_report": "docs/quality/qiguang-pet-base-expressions-r01.md",
+      "historical_json": "docs/quality/qiguang-pet-base-expressions-r01.json",
+      "source_paths": [
+        "spikes/avatar/base_expressions.py",
+        "spikes/avatar/pet/PetOutfits.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "E02、认真、轻触用自然微笑"
+    },
+    {
+      "pr": 161,
+      "title": "基础装按绑定会话静态跟随",
+      "scope": "native",
+      "merged_at": "2026-11-30T00:24:04Z",
+      "merged_commit": "f8ef0b973631033746f3b518ed22396916845b6a",
+      "historical_pr_head": "6a3c4fd423f90cf0c575c4aa6b917b2a0590c10f",
+      "historical_report": "docs/quality/qiguang-pet-state-follow-r01.md",
+      "historical_json": "docs/quality/qiguang-pet-state-follow-r01.json",
+      "source_paths": [
+        "spikes/avatar/workshop_link.py",
+        "spikes/avatar/pet/WorkshopFollower.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "E07 思考、E02 回落和同命令回执"
+    },
+    {
+      "pr": 163,
+      "title": "原生外观管理与当前使用",
+      "scope": "native",
+      "merged_at": "2026-11-30T01:53:35Z",
+      "merged_commit": "6b6b1094e20fc4a338c205f727130707da768425",
+      "historical_pr_head": "49f6285a3da8b1a2fac2b5ccab7d8f5efa0878bc",
+      "historical_report": "docs/quality/qiguang-appearance-manager-r01.md",
+      "historical_json": "docs/quality/qiguang-appearance-manager-r01.json",
+      "source_paths": [
+        "spikes/avatar/pet/AppearanceWindow.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "三卡、操作与当前使用"
+    },
+    {
+      "pr": 167,
+      "title": "返回默认 DeepSeek 的首帧与持久绑定",
+      "scope": "native",
+      "merged_at": "2026-11-30T02:44:48Z",
+      "merged_commit": "53d72a276a72ed151586e9f39251f04738a6f3c5",
+      "historical_pr_head": "11bbc189a4172799d836d858ba41d20f9302b592",
+      "historical_report": "docs/quality/qiguang-default-return-r01.md",
+      "historical_json": "docs/quality/qiguang-default-return-r01.json",
+      "source_paths": [
+        "spikes/avatar/pet/PetOutfits.mm",
+        "aetheria_m0/outfits.py"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "W01 返回 DeepSeek 的可见首帧及 Core 确认"
+    },
+    {
+      "pr": 170,
+      "title": "栖光静态、表情及动作整套安装",
+      "scope": "native",
+      "merged_at": "2026-11-30T03:40:51Z",
+      "merged_commit": "8a9f0acc11b0f7212c795a514d3669eed5eb3168",
+      "historical_pr_head": "bf56afd913c3c43cccf291ad7591b2dd308c4f03",
+      "historical_report": "docs/quality/qiguang-outfit-import-r01.md",
+      "historical_json": "docs/quality/qiguang-outfit-import-r01.json",
+      "source_paths": [
+        "spikes/avatar/outfit_import.py"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "连续安装三包，应用前资产可用"
+    },
+    {
+      "pr": 173,
+      "title": "管理窗独立舞台及播放器",
+      "scope": "native",
+      "merged_at": "2026-11-30T07:34:07Z",
+      "merged_commit": "9e20f61cb421e1b83393c6566f4226b9fdfe2428",
+      "historical_pr_head": "c0f5ce1663fb259dd8685afaf9964701772f8216",
+      "historical_report": "docs/quality/qiguang-appearance-preview-r01.md",
+      "historical_json": "docs/quality/qiguang-appearance-preview-r01.json",
+      "source_paths": [
+        "spikes/avatar/pet/AppearanceWindow.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "独立管理窗播放时桌宠轻触并恢复"
+    },
+    {
+      "pr": 179,
+      "title": "工作装自然微笑与认真原画",
+      "scope": "art_then_native_182",
+      "merged_at": "2026-11-30T08:28:31Z",
+      "merged_commit": "d551d890a556dcba9d84f9d508a9dce132b3c1ca",
+      "historical_pr_head": "e41bd7b6d050e8abf25706ae995e61c8ad31d8b5",
+      "historical_report": "docs/quality/qiguang-work-expressions-c03-r01-2026-11-30.md",
+      "historical_json": "docs/quality/qiguang-work-expressions-c03-r01-2026-11-30.json",
+      "source_paths": [
+        "docs/art-direction/qiguang-work-expression-sources.json"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "历史原画已由 #182 接入"
+    },
+    {
+      "pr": 182,
+      "title": "工作装三表情和四阶段会话跟随",
+      "scope": "native",
+      "merged_at": "2026-11-30T09:39:37Z",
+      "merged_commit": "a5fcb23e8df1f8f80cbc9a407e544403b734afec",
+      "historical_pr_head": "2d5ea398ecdc40e0d2b05549d0b4a4224b639b87",
+      "historical_report": "docs/quality/qiguang-pet-work-expressions-r01.md",
+      "historical_json": "docs/quality/qiguang-pet-work-expressions-r01.json",
+      "source_paths": [
+        "spikes/avatar/base_expressions.py",
+        "spikes/avatar/pet/WorkshopFollower.mm",
+        "spikes/avatar/pet/PetOutfits.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "W01、E07、E01 及回合跟随"
+    },
+    {
+      "pr": 187,
+      "title": "默认 DeepSeek 管理、半身表情及独立预览",
+      "scope": "native",
+      "merged_at": "2026-11-30T11:22:10Z",
+      "merged_commit": "718397282001dd92a9925bc4af98b706e9438f45",
+      "historical_pr_head": "27ed85c5ffe47d42c0b255c20f78866d897f4442",
+      "historical_report": "docs/quality/deepseek-appearance-manager-r01.md",
+      "historical_json": "docs/quality/deepseek-appearance-manager-r01.json",
+      "source_paths": [
+        "spikes/avatar/pet/AppearanceWindow.mm",
+        "spikes/avatar/workshop.py"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "全身待机、认真、休闲和独立预览"
+    },
+    {
+      "pr": 190,
+      "title": "三卡的资源详情、只读检查及缓存",
+      "scope": "native",
+      "merged_at": "2026-11-30T12:29:35Z",
+      "merged_commit": "57d55f685eb97c1af1483bfa53cc1312946b5de8",
+      "historical_pr_head": "1631cdc1d3fc296f0e8d93b328b68d1b46a1ca3e",
+      "historical_report": "docs/quality/appearance-resource-diagnostics-r01.md",
+      "historical_json": "docs/quality/appearance-resource-diagnostics-r01.json",
+      "source_paths": [
+        "spikes/avatar/resource_diagnostics.py",
+        "spikes/avatar/pet/AppearanceWindow.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "健康检查、三件故障抽验与修复"
+    },
+    {
+      "pr": 194,
+      "title": "从常规原生选择器直接导入栖光 ZIP",
+      "scope": "native",
+      "merged_at": "2026-11-30T14:43:30Z",
+      "merged_commit": "0d31158798d9f695c0c7c82a6deb0093ab4c0c6d",
+      "historical_pr_head": "b16d3a3040c2a65832834e4ee00eaf12d38d6eb5",
+      "historical_report": "docs/quality/qiguang-sample-zip-r01.md",
+      "historical_json": null,
+      "source_paths": [
+        "spikes/avatar/sample_archive.py",
+        "spikes/avatar/outfit_import.py"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "真实 AppKit 文件面板导入两套栖光 ZIP"
+    },
+    {
+      "pr": 199,
+      "title": "三形象静态轻触回应并恢复",
+      "scope": "native",
+      "merged_at": "2026-11-30T15:46:58Z",
+      "merged_commit": "5b431e1091565678b2540140a9a4ff61c71a052a",
+      "historical_pr_head": "08b32d512b05cf8362fa28f019ed6a43a785520a",
+      "historical_report": "docs/quality/native-pet-touch-r01.md",
+      "historical_json": null,
+      "source_paths": [
+        "spikes/avatar/pet/PetTouch.mm",
+        "spikes/avatar/pet/PetWindow.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "三套形象轻触回应约 1000 ms 并回原姿态"
+    },
+    {
+      "pr": 201,
+      "title": "原生位置、宽度、置顶、穿透和减少动态",
+      "scope": "native",
+      "merged_at": "2026-11-30T16:33:31Z",
+      "merged_commit": "159155ccceb2a3211c3fd32a0926ea7f38d510eb",
+      "historical_pr_head": "3de27cd793260ecd8f83ef8ae6af06d4b1d9f584",
+      "historical_report": "docs/quality/native-pet-settings-r01.md",
+      "historical_json": null,
+      "source_paths": [
+        "spikes/avatar/pet/PetSettingsWindow.mm",
+        "spikes/avatar/pet/PetWindow.mm"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "设置窗、锁定、尺寸、置顶、穿透与减少动态"
+    },
+    {
+      "pr": 206,
+      "title": "默认 DeepSeek 私有安装与修复",
+      "scope": "native",
+      "merged_at": "2026-12-01T02:39:42Z",
+      "merged_commit": "e6b22c606530b7b9f9978311476d401a32c576da",
+      "historical_pr_head": "abda775805158d629113d16c0bc5810aa0d74200",
+      "historical_report": "docs/quality/deepseek-private-install-r01.md",
+      "historical_json": null,
+      "source_paths": [
+        "spikes/avatar/default_install.py",
+        "spikes/avatar/deepseek_sources.json",
+        "spikes/avatar/local_app/session.py"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "私有原件白名单、重开、校验及签名一致"
+    },
+    {
+      "pr": 207,
+      "title": "A21 本机主动陪伴，独立交付",
+      "scope": "native_independent",
+      "merged_at": "2026-12-01T03:39:16Z",
+      "merged_commit": "c01f7001194bcd941599c4b638164119ba17119c",
+      "historical_pr_head": "13857ec9979026cd9ec387771ed18e1d5e9c576f",
+      "historical_report": "docs/quality/avatar-a21-proactive-companion-acceptance.md",
+      "historical_json": null,
+      "source_paths": [
+        "spikes/avatar/pet/ProactiveCompanion.mm",
+        "aetheria_m0/proactive.py"
+      ],
+      "actual_build_and_run_time_location": "historical_report and companion evidence, at their original scope",
+      "r01_verification": "基线保留，独立交付"
+    }
+  ],
+  "historical_residency": [
+    {
+      "appearance": "DeepSeek",
+      "at": "2026-11-25T09:37:18.838+08:00",
+      "end": "2026-11-25T10:16:03.839+08:00",
+      "seconds": 2325.037,
+      "source": "4e7e2e638b23e14dbb7de94e87f2a51a087f6852",
+      "build": "PET_INSTRUMENTATION",
+      "report": "avatar-a2-native-acceptance.md"
+    },
+    {
+      "appearance": "栖光基础装",
+      "at": "2026-11-30T07:53:30.867+08:00",
+      "end": "2026-11-30T08:23:32.716+08:00",
+      "seconds": 1801.826080458006,
+      "source": "6a3c4fd423f90cf0c575c4aa6b917b2a0590c10f",
+      "build": "PET_INSTRUMENTATION",
+      "report": "qiguang-pet-state-follow-r01.md"
+    },
+    {
+      "appearance": "栖光工作装",
+      "at": "2026-11-30T17:00:52.991+08:00",
+      "end": "2026-11-30T17:30:54.816+08:00",
+      "seconds": 1801.829433624982,
+      "source": "7feff753d4683eb9fd170f678446b83c087da4ce",
+      "build": "PET_INSTRUMENTATION",
+      "report": "qiguang-pet-work-expressions-r01.md"
+    }
+  ],
+  "capability_classification": {
+    "ordinary_app": [
+      "默认 DeepSeek、栖光 E02/W01 的私有安装、重开及三形象可见首帧",
+      "独立预览、动作、轻触、设置与会话回执"
+    ],
+    "instrumented_short": [
+      "两个书本动作的尾段时钟、Renderer 内部读解码赋图、计时器、队列与清理"
+    ],
+    "art_only": [
+      "基础装半身八表情、S04 左侧和 B02 背面已过原画或独立样本审阅，正式桌宠 Profile 仍未接入",
+      "工作装独立原画中间姿势已有网页或样本验收，正式桌宠只提供现行整段动作"
+    ],
+    "unimplemented": [
+      "栖光四向行走和工作装半身、其余表情",
+      "正式 Live2D 分层及变形",
+      "跨设备衣装与交互"
+    ],
+    "independent_platform_or_rights": [
+      "物理 Retina、多屏、iPhone、逐件公开发行授权"
+    ]
+  },
+  "archives": {
+    "default": {
+      "original": "/Volumes/SSD1/u-aetheria-evidence/deepseek-private-install-r01/input/eight-model-workshop-assets-2026-11-24.zip",
+      "sha256": "5a53e35324a8e2c42680bbffaaaf31c788cd22622e0f20bffb69e0188fb0c266",
+      "size": 48224120
+    },
+    "base": {
+      "original": "/Volumes/SSD1/u-aetheria-evidence/qiguang-sample-zip-r01/base-c03.zip",
+      "sha256": "a5166a1037878841e33c11b7af7ffc8b62980f07ced70d29d740d3b31019820d",
+      "size": 41587773
+    },
+    "work": {
+      "original": "/Volumes/SSD1/u-aetheria-evidence/qiguang-pet-work-expressions-r01/work-full-sample.zip",
+      "sha256": "3eb9bc27ddee6cfeaacce7a3fbe8668d24afe730f4c7c49a29fea30587e37ade",
+      "size": 16776709
+    }
+  },
+  "ordinary_run": "ordinary-08",
+  "ordinary_cases": {
+    "settings-preview": true,
+    "default-neutral": true,
+    "default-touch": true,
+    "default-motion": true,
+    "default-follow": true,
+    "base-apply": true,
+    "base-neutral": true,
+    "base-touch": true,
+    "base-motion": true,
+    "base-follow": true,
+    "work-apply": true,
+    "work-neutral": true,
+    "work-touch": true,
+    "work-motion": true,
+    "work-follow": true,
+    "return-default": true,
+    "return-follow": true
+  },
+  "remaining": [
+    "物理 Retina 2× 与物理多屏验收",
+    "iPhone 外观换装和触摸交互",
+    "栖光半身与视图进入正式 Profile，后续原画、表情、动作和视角",
+    "正式 Live2D 分层、建模及变形",
+    "可公开发行的逐件资源授权",
+    "A21 本机实验的后续主动陪伴与高级语义表现策略"
+  ],
+  "parallel_main": {
+    "headRefOid": "2b5b2207922a87405c1e7d26fc8b014bc856d8a1",
+    "mergeCommit": {
+      "oid": "07cbabdebc08585e6e87fb437d890dbffab7ac0f"
+    },
+    "mergedAt": "2026-12-01T07:38:53Z",
+    "number": 203,
+    "state": "MERGED"
+  },
+  "evidence_root": "/Volumes/SSD1/u-aetheria-evidence/macos-avatar-integrated-r01",
+  "new_original_art": 0,
+  "external_provider_http": 0,
+  "eng_check_receipt": "gates/summary.json and final PR evidence",
+  "specials": {
+    "short-01": {
+      "arbitration": true,
+      "repair": false,
+      "settings": false
+    },
+    "short-02": {
+      "repair": false
+    },
+    "short-03": {
+      "repair": true,
+      "settings": true
+    },
+    "short-04": {
+      "visibility": true
+    },
+    "short-05": {
+      "hidden": true
+    }
+  },
+  "residency": {
+    "run": "ordinary-15",
+    "started": "2026-12-01T15:15:04.388555+08:00",
+    "ended": "2026-12-01T15:45:05.907555+08:00",
+    "elapsed_s": 1801.538,
+    "sample_count": 195,
+    "visibility_samples": 2103,
+    "visibility_failure_count": 0,
+    "geometry_overlap_candidates": 1,
+    "appkit_visibility_verification": "ordinary-15/visibility-signal-verification.json",
+    "compositor": {
+      "total": 6863,
+      "stable": 6610,
+      "stable_mae": {
+        "median": 1.488,
+        "p95": 1.488,
+        "max": 1.488,
+        "min": 1.488
+      },
+      "stable_far_ratio": {
+        "median": 0.0,
+        "p95": 0,
+        "max": 0,
+        "min": 0
+      },
+      "evidence": "ordinary-15/pixel-visibility.jsonl"
+    },
+    "runtime_rotation": {
+      "host_pid": 91463,
+      "core_pid": 91464,
+      "dsh_pid": 92394,
+      "core_restarts": 0,
+      "dsh_restarts": 0,
+      "runtime": "ready",
+      "generation": "4a411b63fa584d1e997baf384032bbf3",
+      "schema": 15,
+      "adapter": "dsh",
+      "proactive": {
+        "ticks": 106,
+        "counts": {},
+        "last_reason": null
+      },
+      "at": "2026-12-01T15:23:51.167578+08:00"
+    },
+    "pid": 91496,
+    "window": 78208,
+    "processes": {
+      "host": {
+        "pid": 91463,
+        "count": 195,
+        "cpu_pct": {
+          "median": 0.3,
+          "p95": 0.5,
+          "max": 0.8,
+          "min": 0.0
+        },
+        "rss_mib": {
+          "median": 14.188,
+          "p95": 15.516,
+          "max": 16.078,
+          "min": 14.094
+        },
+        "stable_cpu_pct": {
+          "median": 0.3,
+          "p95": 0.4,
+          "max": 0.7,
+          "min": 0.0
+        },
+        "stable_rss_mib": {
+          "median": 14.188,
+          "p95": 15.516,
+          "max": 16.078,
+          "min": 14.094
+        }
+      },
+      "core": {
+        "pid": 91464,
+        "count": 195,
+        "cpu_pct": {
+          "median": 0.3,
+          "p95": 0.6,
+          "max": 1.1,
+          "min": 0.1
+        },
+        "rss_mib": {
+          "median": 16.781,
+          "p95": 18.406,
+          "max": 23.422,
+          "min": 16.375
+        },
+        "stable_cpu_pct": {
+          "median": 0.3,
+          "p95": 0.6,
+          "max": 0.7,
+          "min": 0.1
+        },
+        "stable_rss_mib": {
+          "median": 16.781,
+          "p95": 18.391,
+          "max": 23.422,
+          "min": 16.375
+        }
+      },
+      "dsh 1": {
+        "pid": 91465,
+        "count": 1,
+        "cpu_pct": {
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "rss_mib": {
+          "median": 10.812,
+          "p95": 10.812,
+          "max": 10.812,
+          "min": 10.812
+        }
+      },
+      "dsh 2": {
+        "pid": 91913,
+        "count": 1,
+        "cpu_pct": {
+          "median": 1.7,
+          "p95": 1.7,
+          "max": 1.7,
+          "min": 1.7
+        },
+        "rss_mib": {
+          "median": 259.953,
+          "p95": 259.953,
+          "max": 259.953,
+          "min": 259.953
+        }
+      },
+      "dsh 3": {
+        "pid": 92187,
+        "count": 1,
+        "cpu_pct": {
+          "median": 8.5,
+          "p95": 8.5,
+          "max": 8.5,
+          "min": 8.5
+        },
+        "rss_mib": {
+          "median": 316.297,
+          "p95": 316.297,
+          "max": 316.297,
+          "min": 316.297
+        }
+      },
+      "dsh 4": {
+        "pid": 92340,
+        "count": 1,
+        "cpu_pct": {
+          "median": 12.9,
+          "p95": 12.9,
+          "max": 12.9,
+          "min": 12.9
+        },
+        "rss_mib": {
+          "median": 314.547,
+          "p95": 314.547,
+          "max": 314.547,
+          "min": 314.547
+        }
+      },
+      "dsh 5": {
+        "pid": 92394,
+        "count": 191,
+        "cpu_pct": {
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 4.6,
+          "min": 0.0
+        },
+        "rss_mib": {
+          "median": 6.375,
+          "p95": 49.578,
+          "max": 313.953,
+          "min": 6.344
+        },
+        "stable_cpu_pct": {
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 4.6,
+          "min": 0.0
+        },
+        "stable_rss_mib": {
+          "median": 6.375,
+          "p95": 49.578,
+          "max": 313.953,
+          "min": 6.344
+        }
+      },
+      "bootstrap": {
+        "pid": 91469,
+        "count": 195,
+        "cpu_pct": {
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 6.1,
+          "min": 0.0
+        },
+        "rss_mib": {
+          "median": 25.047,
+          "p95": 34.219,
+          "max": 85.625,
+          "min": 21.078
+        },
+        "stable_cpu_pct": {
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.8,
+          "min": 0.0
+        },
+        "stable_rss_mib": {
+          "median": 25.047,
+          "p95": 32.453,
+          "max": 47.531,
+          "min": 21.078
+        }
+      },
+      "renderer": {
+        "pid": 91496,
+        "count": 195,
+        "cpu_pct": {
+          "median": 1.2,
+          "p95": 2.2,
+          "max": 8.1,
+          "min": 0.3
+        },
+        "rss_mib": {
+          "median": 32.375,
+          "p95": 52.031,
+          "max": 137.703,
+          "min": 27.203
+        },
+        "stable_cpu_pct": {
+          "median": 1.2,
+          "p95": 2.0,
+          "max": 4.3,
+          "min": 0.3
+        },
+        "stable_rss_mib": {
+          "median": 32.344,
+          "p95": 45.562,
+          "max": 123.562,
+          "min": 27.203
+        }
+      },
+      "launcher": {
+        "pid": 91480,
+        "count": 195,
+        "cpu_pct": {
+          "median": 0.1,
+          "p95": 0.1,
+          "max": 0.4,
+          "min": 0.0
+        },
+        "rss_mib": {
+          "median": 20.203,
+          "p95": 21.797,
+          "max": 62.484,
+          "min": 18.859
+        },
+        "stable_cpu_pct": {
+          "median": 0.1,
+          "p95": 0.1,
+          "max": 0.2,
+          "min": 0.0
+        },
+        "stable_rss_mib": {
+          "median": 20.203,
+          "p95": 21.781,
+          "max": 40.203,
+          "min": 18.859
+        }
+      }
+    },
+    "stable_s": 1736.485,
+    "stable_start_counts": {
+      "workshop_state": 82,
+      "workshop_retire": 4,
+      "workshop_receipt": 60,
+      "outfit_begin": 3,
+      "outfit_frame": 3,
+      "workshop_validate": 8
+    },
+    "stable_core_traffic": {
+      "workshop_state": 6942
+    },
+    "stable_command_counts": {
+      "54ce705942949d36eea90133ae421fde4817bb31ef6abff26e0b8b2e80c48818": 6942
+    },
+    "all_sampled_process_ids": [
+      91463,
+      91464,
+      91465,
+      91469,
+      91480,
+      91496,
+      91913,
+      92187,
+      92340,
+      92394
+    ],
+    "last_counts": {
+      "workshop_state": 7024,
+      "workshop_retire": 4,
+      "workshop_receipt": 60,
+      "outfit_begin": 3,
+      "outfit_frame": 3,
+      "workshop_validate": 8
+    },
+    "sha256": {
+      "samples.jsonl": "3b76b56e316371a3141fc7b16ade985f3b552b8d15239c03236954e65eaa38b8",
+      "visibility.jsonl": "51dd2fb618abaab7c7429aef934b630efbc126366453645cbb554d6d943decda",
+      "core-wire.jsonl": "95f6281a9fa2398913d959166b6cd6537ee28e63606b1a82794d5940faa61cc0"
+    },
+    "cleanup": {
+      "pids": [
+        91463,
+        91464,
+        91465,
+        91469,
+        91480,
+        91496,
+        91913,
+        92187,
+        92340,
+        92394
+      ],
+      "all_gone": true
+    },
+    "loopback": {
+      "integrated-default": 1,
+      "integrated-base": 1,
+      "integrated-work": 1,
+      "integrated-default-return": 1
+    },
+    "native_counters_scope": "instrumentation short run; ordinary session polls Core and samples WindowServer"
+  },
+  "motion": {
+    "default": {
+      "video": "default-motion.mp4",
+      "ordinary_batch": "ordinary-08",
+      "frames": 148,
+      "phase_count": 4,
+      "ordered_match": [
+        1
+      ],
+      "last_state": {
+        "route": "idle",
+        "pts": 4.7183,
+        "mse": 41.65459060668945,
+        "runner_up": 2032.394775390625,
+        "duration_ms": null
+      }
+    },
+    "base": {
+      "video": "base-motion.mp4",
+      "ordinary_batch": "ordinary-06",
+      "frames": 42,
+      "phase_count": 32,
+      "ordered_match": [
+        0
+      ],
+      "last_state": {
+        "route": "cycle/P00",
+        "pts": 8.6033,
+        "mse": 85.75176239013672,
+        "runner_up": 232.67678833007812,
+        "duration_ms": null
+      }
+    },
+    "work": {
+      "video": "work-motion.mp4",
+      "ordinary_batch": "ordinary-08",
+      "frames": 181,
+      "phase_count": 14,
+      "ordered_match": [
+        1
+      ],
+      "last_state": {
+        "route": "work/W01",
+        "pts": 2.8183,
+        "mse": 174.63662719726562,
+        "runner_up": 301.6517333984375,
+        "duration_ms": null
+      }
+    }
+  },
+  "attempts": [
+    {
+      "name": "ordinary-01",
+      "log": "ordinary-01.log",
+      "start_end_seconds": [],
+      "case_results": null,
+      "loopback": {},
+      "ending": null,
+      "references": [],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-02",
+      "log": "ordinary-02.log",
+      "start_end_seconds": [],
+      "case_results": null,
+      "loopback": {},
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-02/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-03",
+      "log": "ordinary-03.log",
+      "start_end_seconds": [
+        "2026-12-01T14:15:40.221369+08:00",
+        "2026-12-01T14:15:40.221369+08:00",
+        0.0
+      ],
+      "case_results": null,
+      "loopback": {},
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-03/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-04",
+      "log": "ordinary-04.log",
+      "start_end_seconds": [
+        "2026-12-01T14:17:46.824232+08:00",
+        "2026-12-01T14:17:46.824232+08:00",
+        0.0
+      ],
+      "case_results": null,
+      "loopback": {},
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-04/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-05",
+      "log": "ordinary-05.log",
+      "start_end_seconds": [
+        "2026-12-01T14:19:30.482377+08:00",
+        "2026-12-01T14:19:30.482377+08:00",
+        0.0
+      ],
+      "case_results": null,
+      "loopback": {},
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-05/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-06",
+      "log": "ordinary-06.log",
+      "start_end_seconds": [
+        "2026-12-01T14:20:58.256794+08:00",
+        "2026-12-01T14:21:22.005840+08:00",
+        23.749
+      ],
+      "case_results": null,
+      "loopback": {
+        "integrated-default": 1
+      },
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-06/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-07",
+      "log": "ordinary-07.log",
+      "start_end_seconds": [
+        "2026-12-01T14:23:14.423863+08:00",
+        "2026-12-01T14:24:57.373988+08:00",
+        102.951
+      ],
+      "case_results": {
+        "settings-preview": false,
+        "default-neutral": true,
+        "default-touch": true,
+        "default-motion": true,
+        "default-follow": true,
+        "base-apply": true,
+        "base-neutral": true,
+        "base-touch": true,
+        "base-motion": true,
+        "base-follow": true,
+        "work-apply": true,
+        "work-neutral": true,
+        "work-touch": false,
+        "work-motion": true,
+        "work-follow": true,
+        "return-default": true,
+        "return-follow": true
+      },
+      "loopback": {
+        "integrated-default": 1,
+        "integrated-base": 1,
+        "integrated-work": 1,
+        "integrated-default-return": 1
+      },
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-07/ui.jsonl"
+      ],
+      "visibility_failure_count": 3
+    },
+    {
+      "name": "ordinary-08",
+      "log": "ordinary-08.log",
+      "start_end_seconds": [
+        "2026-12-01T14:25:49.345755+08:00",
+        "2026-12-01T14:27:39.160403+08:00",
+        109.815
+      ],
+      "case_results": {
+        "settings-preview": true,
+        "default-neutral": true,
+        "default-touch": true,
+        "default-motion": true,
+        "default-follow": true,
+        "base-apply": true,
+        "base-neutral": true,
+        "base-touch": true,
+        "base-motion": true,
+        "base-follow": true,
+        "work-apply": true,
+        "work-neutral": true,
+        "work-touch": true,
+        "work-motion": true,
+        "work-follow": true,
+        "return-default": true,
+        "return-follow": true
+      },
+      "loopback": {
+        "integrated-default": 1,
+        "integrated-base": 1,
+        "integrated-work": 1,
+        "integrated-default-return": 1
+      },
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-08/ui.jsonl"
+      ],
+      "visibility_failure_count": 3
+    },
+    {
+      "name": "ordinary-09",
+      "log": "ordinary-09.log",
+      "start_end_seconds": [],
+      "case_results": null,
+      "loopback": {},
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-09/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-10",
+      "log": "ordinary-10.log",
+      "start_end_seconds": [
+        "2026-12-01T14:30:12.536930+08:00",
+        "2026-12-01T14:35:06.004751+08:00",
+        293.442
+      ],
+      "case_results": {
+        "settings-preview": true,
+        "default-neutral": true,
+        "default-touch": true,
+        "default-motion": true,
+        "default-follow": true,
+        "base-apply": true,
+        "base-neutral": true,
+        "base-touch": true,
+        "base-motion": true,
+        "base-follow": true,
+        "work-apply": true,
+        "work-neutral": true,
+        "work-touch": true,
+        "work-motion": true,
+        "work-follow": true,
+        "return-default": true,
+        "return-follow": true
+      },
+      "loopback": {
+        "integrated-default": 1,
+        "integrated-base": 1,
+        "integrated-work": 1,
+        "integrated-default-return": 1
+      },
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-10/ui.jsonl"
+      ],
+      "visibility_failure_count": 2
+    },
+    {
+      "name": "ordinary-11",
+      "log": "ordinary-11.log",
+      "start_end_seconds": [],
+      "case_results": null,
+      "loopback": {},
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-11/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-12",
+      "log": "ordinary-12.log",
+      "start_end_seconds": [
+        "2026-12-01T14:42:05.905852+08:00",
+        "2026-12-01T15:08:30.577957+08:00",
+        1584.722
+      ],
+      "case_results": {
+        "settings-preview": true,
+        "default-neutral": true,
+        "default-touch": true,
+        "default-motion": true,
+        "default-follow": true,
+        "base-apply": true,
+        "base-neutral": true,
+        "base-touch": true,
+        "base-motion": true,
+        "base-follow": true,
+        "work-apply": true,
+        "work-neutral": true,
+        "work-touch": true,
+        "work-motion": true,
+        "work-follow": true,
+        "return-default": true,
+        "return-follow": true
+      },
+      "loopback": {
+        "integrated-default": 1,
+        "integrated-base": 1,
+        "integrated-work": 1,
+        "integrated-default-return": 1
+      },
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-12/ui.jsonl"
+      ],
+      "visibility_failure_count": 7
+    },
+    {
+      "name": "ordinary-13",
+      "log": "ordinary-13.log",
+      "start_end_seconds": [],
+      "case_results": null,
+      "loopback": {},
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-13/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-14",
+      "log": "ordinary-14.log",
+      "start_end_seconds": [
+        "2026-12-01T15:12:14.293941+08:00",
+        "2026-12-01T15:14:46.257546+08:00",
+        151.965
+      ],
+      "case_results": {
+        "settings-preview": true,
+        "default-neutral": true,
+        "default-touch": true,
+        "default-motion": true,
+        "default-follow": true,
+        "base-apply": true,
+        "base-neutral": true,
+        "base-touch": true,
+        "base-motion": true,
+        "base-follow": true,
+        "work-apply": true,
+        "work-neutral": true,
+        "work-touch": true,
+        "work-motion": true,
+        "work-follow": true,
+        "return-default": true,
+        "return-follow": true
+      },
+      "loopback": {
+        "integrated-default": 1,
+        "integrated-base": 1,
+        "integrated-work": 1,
+        "integrated-default-return": 1
+      },
+      "ending": "failed-attempt",
+      "references": [
+        "ordinary-14/ui.jsonl"
+      ],
+      "visibility_failure_count": 0
+    },
+    {
+      "name": "ordinary-15",
+      "log": "ordinary-15.log",
+      "start_end_seconds": [
+        "2026-12-01T15:15:04.388555+08:00",
+        "2026-12-01T15:45:05.907555+08:00",
+        1801.538
+      ],
+      "case_results": {
+        "settings-preview": true,
+        "default-neutral": true,
+        "default-touch": true,
+        "default-motion": true,
+        "default-follow": true,
+        "base-apply": true,
+        "base-neutral": true,
+        "base-touch": true,
+        "base-motion": true,
+        "base-follow": true,
+        "work-apply": true,
+        "work-neutral": true,
+        "work-touch": true,
+        "work-motion": true,
+        "work-follow": true,
+        "return-default": true,
+        "return-follow": true
+      },
+      "loopback": {
+        "integrated-default": 1,
+        "integrated-base": 1,
+        "integrated-work": 1,
+        "integrated-default-return": 1
+      },
+      "ending": "complete",
+      "references": [
+        "ordinary-15/ui.jsonl"
+      ],
+      "visibility_failure_count": 1
+    }
+  ],
+  "special_evidence": {
+    "provenance": "probe-metrics-03/provenance.json",
+    "motion": "probe-metrics-03/motion.json",
+    "idle-counters": "probe-metrics-03/idle-counters.json",
+    "cleanup": "probe-metrics-03/cleanup.json",
+    "complete": "probe-metrics-03/complete.json"
+  },
+  "evidence": {
+    "archive_install_first_frame": "ordinary-08/ui.jsonl",
+    "archive_manifest": "ordinary-08/resources.json",
+    "automatic_source_receipts": "ordinary-08/follow-pixel-match.json",
+    "ordinary_core_wire": "ordinary-08/core-wire.jsonl",
+    "ordinary_signature_before": "ordinary-08/bundle-before.json",
+    "ordinary_signature_after": "ordinary-15/bundle-after.json",
+    "resident_checks": "ordinary-15/visibility.jsonl",
+    "resident_processes": "ordinary-15/samples.jsonl",
+    "resident_cleanup": "ordinary-15/cleanup.json",
+    "source_equivalence": "source-equivalence.json",
+    "remote_history": "history-prs.jsonl",
+    "final_git_and_gates": "delivery.json"
+  }
+}
