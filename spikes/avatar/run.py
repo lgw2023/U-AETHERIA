@@ -309,6 +309,11 @@ def bridge(args, catalog):
                     result = chat.call(key, item)
                 elif chat and key in MEMORY_FIELDS:
                     result = chat.memory_call(key, item)
+                elif native_link and key.startswith("proactive_"):
+                    from aetheria_m0.proactive import INPUTS
+                    if key not in INPUTS or not isinstance(item, dict):
+                        raise Invalid("invalid request")
+                    result = native_link.companion(key, item)
                 elif native_link and key in ("workshop_state", "workshop_validate", "workshop_receipt", "workshop_retire"):
                     result = native_link.call(key, item)
                     if key == "workshop_receipt" and config["probe"]:

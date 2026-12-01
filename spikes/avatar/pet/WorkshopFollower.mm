@@ -29,7 +29,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     std::atomic<NSUInteger> _queueDepth;
     double _readMs, _longestReadMs;
 #endif
-    BOOL _readUnavailable, _completedIdleDraw, _enabled, _motion, _expressions, _polling, _switching, _finished;
+    BOOL _readUnavailable, _completedIdleDraw, _emptyIdle, _enabled, _motion, _expressions, _polling, _switching, _finished;
     NSDictionary *_current, *_binding, *_staticScope;
     PetOutfits *_staticTarget;
     NSMutableArray<NSDictionary *> *_pending;
@@ -51,8 +51,14 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
         [_current[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000) return nil;
     return [_current dictionaryWithValuesForKeys:@[@"command_id", @"core_epoch", @"generation", @"revision"]];
 }
+- (NSDictionary *)companionIdle {
+    if (_enabled && !_switching && !_readUnavailable && _emptyIdle)
+        return @{@"empty":@YES, @"revision":@(_revision)};
+    return self.completedIdle;
+}
 - (void)changingCommand {
     _completedIdleDraw = NO;
+    _emptyIdle = NO;
     if (_willReplaceCommand) _willReplaceCommand();
 }
 - (void)retire {
@@ -243,6 +249,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 - (void)apply:(NSDictionary *)item revision:(NSUInteger)revision {
     if (!item[@"command_id"] || [item[@"expires_at"] doubleValue] <= NSDate.date.timeIntervalSince1970 * 1000) {
         if (_current) [self retire];
+        _emptyIdle = [item[@"semantic_state"] isEqual:@"idle"];
         return;
     }
     if ([item[@"command_id"] isEqual:_current[@"command_id"]] &&

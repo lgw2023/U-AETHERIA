@@ -30,7 +30,7 @@
         _overlay = [[PortraitView alloc] initWithFrame:stage.bounds];
         _overlay.imageScaling = NSImageScaleProportionallyUpOrDown;
         _overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        _overlay.accessibilityLabel = @"轻触 · 自然微笑";
+        _overlay.accessibilityLabel = url ? @"轻触 · 自然微笑" : @"主动陪伴 · 自然微笑";
         _overlay.hidden = YES;
         [stage addSubview:_overlay];
         _log = url;
@@ -44,6 +44,7 @@
 - (BOOL)loading { return _operation != nil; }
 - (PortraitView *)visiblePortrait { return _overlay.hidden ? nil : _overlay; }
 - (void)record:(NSString *)phase reason:(NSString *)reason at:(double)time {
+    if (!_log) return;
     NSDictionary *event = @{@"phase":phase, @"reason":reason, @"ms":@(time), @"token":@(_serial),
         @"selection":_request[@"selection"] ?: @"", @"outfit":_request[@"outfit"] ?: @"",
         @"loads":@(_loads), @"assignments":@(_assignments), @"window":_request[@"window"] ?: @0, @"loading":@(self.loading),
@@ -74,6 +75,7 @@
     _request = nil;
     _source = nil;
     _original = nil;
+    if (self.didEnd) self.didEnd(phase, reason);
 }
 - (void)retire:(NSString *)reason { [self end:@"cancelled" reason:reason]; }
 - (BOOL)valid:(NSUInteger)token {
@@ -113,6 +115,7 @@
     }];
     [NSRunLoop.mainRunLoop addTimer:_deadline forMode:NSRunLoopCommonModes];
     [self record:@"visible" reason:@"" at:visible];
+    if (self.didPresent) self.didPresent(image, visible);
 }
 - (void)request:(NSDictionary *)scope source:(PortraitView *)source load:(NSImage *(^)(void))load {
     if (_request || _operation) { [self skip:_request ? @"coalesced" : @"retiring_load"]; return; }
@@ -132,7 +135,16 @@
             SmileLoad *finished = weakOp;
             if (!s || !finished || s->_operation != finished) return;
             s->_operation = nil;
-            [s display:finished.image token:token];
+            NSImage *image = finished.image;
+            if (!image || !s.validateDraw || ![s valid:token]) {
+                [s display:image token:token];
+                return;
+            }
+            s.validateDraw(^(BOOL allowed) {
+                PetTouch *owner = weak;
+                if (allowed) [owner display:image token:token];
+                else if ([owner valid:token]) [owner retire:@"validation"];
+            });
         });
     };
     _operation = operation;

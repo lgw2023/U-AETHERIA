@@ -16,6 +16,7 @@ from . import history_search
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES, RESET, RESET_PREVIEW
 from .perception import command as perception_command
 from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
+from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import read_route, route_memory_enabled, route_persona_enabled
@@ -55,6 +56,10 @@ class Core:
         self.presentation_deliveries = {}
         self.outfits = Outfits(store, self.generation)
         self.workshop = WorkshopPresentations()
+        interval = getattr(config, "proactive_test_interval", None)
+        self.proactive = Proactive(store, lambda: bool(self.active or store.queued()),
+                                   frequencies={"hourly": interval * 1000, "occasional": interval * 1000,
+                                                "rare": interval * 1000} if interval else None)
         self.backend: Adapter | None = None
         self.active = None
         self.interrupt_target = None
@@ -83,6 +88,14 @@ class Core:
             self.recipient = ProviderRecipient.loopback(config.provider_port)
         else:
             self.recipient = ProviderRecipient("mock", "", 0, "mock")
+
+    async def schedule_companionship(self):
+        while True:
+            await asyncio.sleep(PROACTIVE_TICK)
+            try:
+                self.proactive.tick()
+            except sqlite3.Error:
+                diagnostic("proactive_persistence_failed")
 
     @property
     def live_cognition(self):
@@ -513,7 +526,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "profile_receipts": 1, "persona_review": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "profile_receipts": 1, "persona_review": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -655,7 +668,12 @@ class Core:
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+                    "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+        if method in PROACTIVE_INPUTS:
+            try:
+                return self.proactive.command(method, request, self.request_scope(request), valid_id)
+            except sqlite3.Error:
+                raise Rejected("persistence_failed") from None
         if method in SERVICE_METHODS and self.settings:
             try:
                 return self.settings.command(method, request, valid_id)
@@ -807,7 +825,9 @@ async def run(config):
             diagnostic("unsupported_version")
             return
         core = Core(config, store)
+        core.proactive.boot()
         core.settings.boot()
+        scheduler = asyncio.create_task(core.schedule_companionship())
         try:
             while True:
                 request = await receive(reader)
@@ -825,6 +845,8 @@ async def run(config):
         except (EOFError, OSError, ProtocolError):
             pass
         finally:
+            scheduler.cancel()
+            await asyncio.gather(scheduler, return_exceptions=True)
             if core.live:
                 core.stop_live("host_stopped", revoked=True)
             if core.settings.transition:

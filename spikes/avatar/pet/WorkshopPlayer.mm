@@ -374,9 +374,9 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
     }
 }
 
-- (NSString *)imageDigest {
+NSString *workshopImageDigest(NSImage *source) {
 #ifdef PET_INSTRUMENTATION
-    CGImageRef image = [_view.image CGImageForProposedRect:NULL context:nil hints:nil];
+    CGImageRef image = [source CGImageForProposedRect:NULL context:nil hints:nil];
     if (!image) return nil;
     unsigned char pixels[32 * 32 * 4] = {};
     CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
@@ -394,6 +394,8 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
     return nil;
 #endif
 }
+
+- (NSString *)imageDigest { return workshopImageDigest(_view.image); }
 
 - (void)addMenusTo:(NSMenu *)menu target:(id)target action:(SEL)action motionAllowed:(BOOL)allowed {
     NSArray *clips = _options[@"clips"];

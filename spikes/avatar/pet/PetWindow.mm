@@ -3,6 +3,7 @@
 #import "PortraitView.h"
 #import "PetOutfits.h"
 #import "PetTouch.h"
+#import "ProactiveCompanion.h"
 #import "PetSettingsWindow.h"
 #import "OutfitImages.h"
 #import "AppearanceWindow.h"
@@ -98,6 +99,7 @@ static NSString *json(id value) {
     NSView *_portrait;
     PetOutfits *_outfits;
     PetTouch *_touch;
+    ProactiveCompanion *_companion;
     AppearanceWindow *_appearance;
     NSString *_appearanceOwner, *_importFeedback, *_defaultDisk;
     NSDictionary *_importTask, *_importHandle;
@@ -174,6 +176,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [weak tap:p];
     };
     _panel.moved = ^{
+        [weak interruptCompanion];
         [weak savePlacement];
         [weak restorePlacement];
         [weak updateStatus];
@@ -235,11 +238,24 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                                             URLByAppendingPathComponent:@"touch-events.plist"]];
     _touch.currentScope = ^NSDictionary *{ return [weak touchScope]; };
     _outfits.willRetireStatic = ^{ [weak retireTouch:@"outfit_scope"]; };
-    _follower.willReplaceCommand = ^{ [weak retireTouch:@"projection"]; };
+    if (_follower) {
+        _companion = [[ProactiveCompanion alloc] initWithPet:_panel journalDirectory:
+                      [_preferencesURL URLByDeletingLastPathComponent]];
+        _companion.binding = _binding;
+        _companion.presentationScope = ^NSDictionary *{ return [weak companionScope]; };
+        _companion.portrait = ^PortraitView *{ return [weak staticPortrait]; };
+        _companion.loadExpression = ^NSImage *(NSDictionary *scope) { return [weak smileForScope:scope]; };
+        _companion.openChat = ^{ [weak action:@"chat"]; };
+    }
+    _follower.willReplaceCommand = ^{
+        [weak retireTouch:@"projection"];
+        [weak interruptCompanion];
+    };
     _outfits.willChangePresentation = ^(BOOL manual) {
         PetController *owner = weak;
         if (!owner) return;
         [owner retireTouch:@"presentation"];
+        [owner interruptCompanion];
         if (!manual) {
             [owner->_follower setStaticTarget:nil scope:nil];
         } else if (!owner->_outfits.ownsPresentation || [owner->_preferences[@"qiguang_automatic"] boolValue]) {
@@ -506,6 +522,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                                         keyEquivalent:info[2]];
         i.target = self;
     }
+    if (_companion) {
+        NSMenuItem *entry = [[NSMenuItem alloc] initWithTitle:@"主动陪伴…" action:@selector(menuAction:) keyEquivalent:@""];
+        entry.target = self;
+        entry.representedObject = @"proactive";
+        [app.submenu insertItem:entry atIndex:2];
+    }
     NSMenuItem *edit = [NSMenuItem new];
     [main addItem:edit];
     edit.submenu = [[NSMenu alloc] initWithTitle:@"编辑"];
@@ -558,6 +580,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @[ @"隐藏角色", @"hide" ], @[ @"关闭角色窗口", @"close" ], @[ @"状态与设置…", @"settings" ],
         @[ @"退出应用", @"quit" ]
     ];
+    if (_companion) rows = [rows arrayByAddingObject:@[@"主动陪伴…", @"proactive"]];
     if ([config[@"perception_preview"] boolValue])
         rows = [rows arrayByAddingObjectsFromArray:@[@[@"本机感知设置…",@"perception_settings"],@[@"暂停全部感知",@"perception_pause"]]];
     if ([NSUserDefaults.standardUserDefaults stringForKey:@"petChatApp"])
@@ -758,6 +781,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 - (void)requestTouch:(NSValue *)point {
     if (point && _panel.ignoresMouseEvents) return;
+    [self interruptCompanion];
     if ([self liveTapAvailable]) {
         if (point) {
             NSPoint p = point.pointValue;
@@ -774,18 +798,38 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (_touch.active) { [_touch skip:@"coalesced"]; return; }
     BOOL outfit = source != _portrait;
     if ([scope[@"selection"] isEqual:outfit ? @"E01" : @"自然微笑"]) { [_touch skip:@"already_smiling"]; return; }
-    NSString *key = scope[@"outfit"];
-    NSDictionary *entry = nil;
-    for (NSDictionary *candidate in expressionDescriptor(key)[@"entries"])
-        if ([candidate[@"id"] isEqual:@"E01"]) { entry = candidate; break; }
-    WorkshopPlayer *player = _workshop;
-    [_touch request:scope source:source load:^NSImage *{
-        if (!outfit) return [player smileImage];
-        if (!entry || ![post(@"expression_check",scope[@"lease"])[@"valid"] boolValue]) return nil;
-        NSImage *image = readOutfitImage(expressionImagePath(key, @"E01"), entry[@"sha256"]);
-        return image && [post(@"expression_check",scope[@"lease"])[@"valid"] boolValue] ? image : nil;
-    }];
+    __weak PetController *weak = self;
+    [_touch request:scope source:source load:^NSImage *{ return [weak smileForScope:scope]; }];
 }
+- (NSImage *)smileForScope:(NSDictionary *)scope {
+    NSString *key = scope[@"outfit"];
+    if ([key isEqual:@"default"]) return [_workshop smileImage];
+    NSDictionary *lease = scope[@"lease"];
+    if (![post(@"expression_check",lease)[@"valid"] boolValue]) return nil;
+    for (NSDictionary *entry in expressionDescriptor(key)[@"entries"]) {
+        if (![entry[@"id"] isEqual:@"E01"]) continue;
+        NSImage *image = readOutfitImage(expressionImagePath(key, @"E01"), entry[@"sha256"]);
+        return image && [post(@"expression_check",lease)[@"valid"] boolValue] ? image : nil;
+    }
+    return nil;
+}
+- (NSDictionary *)companionScope {
+    if (!_companion || _finishing || _manualWorkshop || _touch.active || _touch.loading ||
+        _chat.occupiesPresentation || _bindingArchived || ![self flag:@"expressions"] || [self flag:@"still"] ||
+        ![self canShow] || !_panel.isOnActiveSpace || _panel.hasDisplacedGesture ||
+        ![_health[@"core"] isEqual:@"online"]) return nil;
+    PortraitView *source = [self staticPortrait];
+    if (!source.image || source.window != _panel || source.isHiddenOrHasHiddenAncestor) return nil;
+    NSDictionary *idle = _follower.companionIdle;
+    if (!idle) return nil;
+    BOOL outfit = source != _portrait;
+    NSDictionary *lease = outfit ? [_outfits automaticScope] : nil;
+    if (outfit && !lease) return nil;
+    if (!outfit && ![config[@"workshop"][@"expressions"] containsObject:@"自然微笑"]) return nil;
+    return @{@"idle":idle, @"binding":_binding, @"window":@(_panel.windowNumber),
+             @"outfit":outfit ? _outfits.activeOutfit : @"default", @"lease":lease ?: @{}};
+}
+- (void)interruptCompanion { [_companion interrupt]; }
 - (void)tap:(NSPoint)p {
     [self requestTouch:[NSValue valueWithPoint:p]];
     [self stage:@"click_finished"];
@@ -829,6 +873,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 - (void)pollWorkshop {
     [self configureWorkshop];
     [_follower poll];
+    [_companion poll];
 }
 - (void)applyPreferences {
     [self refreshAppearance];
@@ -858,6 +903,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self retireTouch:@"binding"];
     [_follower restoreBinding:binding];
     _binding = binding;
+    _companion.binding = binding;
     _appearanceIdentity = nil;
     _manualWorkshop = NO;
     [_preferences removeObjectForKey:@"workshop_manual"];
@@ -905,7 +951,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self updateStatus];
 }
 - (void)action:(NSString *)name {
-    if ([name hasPrefix:@"outfit/"]) { [_outfits action:name]; [self configureWorkshop]; return; }
+    if ([name isEqual:@"proactive"]) { [_companion openSettings]; return; }
+    if ([name hasPrefix:@"outfit/"]) { [self interruptCompanion]; [_outfits action:name]; [self configureWorkshop]; return; }
     if ([name isEqual:@"workshop_resume"]) {
         [self retireTouch:@"resume"];
         if (_outfits.ownsPresentation) {
@@ -927,6 +974,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if ([name hasPrefix:@"workshop/"]) {
         if ((_outfits && !_outfits.defaultPresented) || ![self canShow]) return;
         [self retireTouch:@"selection"];
+        [self interruptCompanion];
         BOOL wasManual = _manualWorkshop;
         if (_follower) {
             _manualWorkshop = YES;
@@ -973,6 +1021,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     } else if ([name isEqual:@"minimize"]) {
         [_panel miniaturize:nil];
     } else if ([name isEqual:@"chat"]) {
+        [self interruptCompanion];
         if (!_chat) {
             __weak PetController *weak = self;
             _chat = [[QuickChat alloc] initWithBind:^(NSDictionary *body, ChatBindingCompletion done) {
@@ -993,6 +1042,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                 PetController *owner = weak;
                 if (owner && [owner->_binding isEqual:binding] && owner->_bindingArchived != archived) {
                     [owner retireTouch:@"archive"];
+                    [owner interruptCompanion];
                     owner->_bindingArchived = archived;
                     [owner configureWorkshop];
                 }
@@ -1096,7 +1146,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
            (_panel.occlusionState & NSWindowOcclusionStateVisible);
 }
 - (void)updateVisibility {
-    if (![self canShow]) [self retireTouch:@"visibility"];
+    if (![self canShow]) { [self retireTouch:@"visibility"]; [self interruptCompanion]; }
     [_outfits visibilityChanged:[self canShow]];
     [self configureWorkshop];
     if (![self canShow])
@@ -1253,6 +1303,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _thumbnailCache = nil;
     }
     [_followTimer invalidate];
+    [_companion finish];
     [_follower finish];
     [_outfits finish];
     if (_outfits && [config[@"probe"] boolValue]) evidence(@{@"kind":@"outfit_cleanup", @"state":[_outfits metrics]});
@@ -1261,7 +1312,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue])
         evidence(@{@"kind": @"workshop_shutdown", @"appearance_resources":[self appearanceResources], @"timer_count": @(_followTimer.valid + _timer.valid + _deadline.valid + [_chat timerActive]),
-                   @"snapshot": [_workshop drainTrace] ?: @{}, @"poll": [_follower pollMetrics] ?: @{}});
+                   @"snapshot": [_workshop drainTrace] ?: @{}, @"poll": [_follower pollMetrics] ?: @{},
+                   @"proactive": [_companion metrics] ?: @{}});
 #endif
     if (_hotkey)
         UnregisterEventHotKey(_hotkey);
@@ -1374,7 +1426,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             if (![pid isKindOfClass:NSNumber.class]) [self->_outfits stopMotion];
             if ([pid isKindOfClass:NSNumber.class]) {
                 if (![self->_lastCorePID isEqual:pid] || self->_outfits.awaitingCore) {
-                    if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) [self->_chat coreRestarted];
+                    if (self->_lastCorePID && ![self->_lastCorePID isEqual:pid]) {
+                        [self->_chat coreRestarted];
+                        [self interruptCompanion];
+                    }
                     if (self->_outfits.awaitingCore) [self->_outfits restore];
                 }
                 self->_lastCorePID = pid;
@@ -1384,7 +1439,17 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *command = r[@"action"];
-                if (!command[@"chat"] && [command[@"manager"] isKindOfClass:NSString.class]) {
+                if ([command[@"proactive"] isKindOfClass:NSString.class]) {
+                    if ([command[@"proactive"] isEqual:@"open"]) {
+                        [self menuNeedsUpdate:self->_menu];
+                        NSInteger index = [self->_menu indexOfItemWithTitle:@"主动陪伴…"];
+                        if (index >= 0) [self->_menu performActionForItemAtIndex:index];
+                    } else {
+                        NSMutableDictionary *item = [command mutableCopy];
+                        item[@"action"] = command[@"proactive"];
+                        [self->_companion probe:item];
+                    }
+                } else if (!command[@"chat"] && [command[@"manager"] isKindOfClass:NSString.class]) {
                     self->_outfits.testRepairSample = command[@"sample"];
                     self->_outfits.testLateDraw = [command[@"late_draw"] boolValue];
                     if (command[@"bind_during_picker"]) {

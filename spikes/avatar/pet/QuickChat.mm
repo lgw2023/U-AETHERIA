@@ -435,6 +435,7 @@ static NSString *failure(NSString *code) {
     ]];
 }
 
+- (BOOL)occupiesPresentation { return _window.visible || _busy; }
 - (void)open {
     if (!_window) [self buildWindow];
     BOOL opening = !_window.visible;

@@ -15,6 +15,7 @@ from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELD
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, FIELDS as SOCIAL_FIELDS
 from .outfits import INPUTS as OUTFIT_INPUTS
+from .proactive import INPUTS as PROACTIVE_INPUTS
 from .presentation import WORKSHOP_METHODS
 from .wire import DOMAIN_COMMANDS, FRAME, IO_TIMEOUT, Peer, ProtocolError, receive, send
 
@@ -138,7 +139,7 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in OUTFIT_INPUTS.keys() | SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
+            if not isinstance(method, str) or method not in OUTFIT_INPUTS.keys() | PROACTIVE_INPUTS.keys() | SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | {"turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
@@ -153,9 +154,9 @@ class Host:
                 fields["outfit_scope"] = request["outfit_scope"]
             if method == "get" and "projection" in request:
                 fields["projection"] = request["projection"]
-            if method in OUTFIT_INPUTS:
+            if method in OUTFIT_INPUTS or method in PROACTIVE_INPUTS:
                 fields = {k: v for k, v in request.items() if k != "method"}
-                if fields.keys() != OUTFIT_INPUTS[method]:
+                if fields.keys() != (OUTFIT_INPUTS if method in OUTFIT_INPUTS else PROACTIVE_INPUTS)[method]:
                     await send(writer, {"error": "invalid_request"})
                     return
             if method in SERVICE_METHODS:

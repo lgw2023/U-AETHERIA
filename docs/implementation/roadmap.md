@@ -84,7 +84,7 @@ Spike B 验证 Mac 与 iPhone 模拟器的真实渲染、generation 首帧确认
 
 ## M4：主动行为与设备同步
 
-持久化 Scheduler、Mac 主动决策、勿扰、冷却、用户插话、iPhone 投递回执和 cursor 同步。
+持久化 Scheduler、Mac 主动决策、勿扰、冷却、用户插话、iPhone 投递回执和 cursor 同步。AVA-A21 交付角色显式启用的本机实验切片，覆盖定时搭话、持久冷却、抑制和原生回执。通用调度任务与跨设备同步继续按 M4 推进。OD-009 保持开放。
 
 ## M5：公开发行与社区
 
@@ -157,3 +157,11 @@ A17 已安装至本机日常应用。受验 head 为 `572dc92c7e950c8cb2aa80eeda
 ### AVA-A19 角色内关键词搜索
 
 Mac 会话管理提供含已归档历史的文字搜索、独立原文窗口和显式聊天定位。私有 IPC 协商只读能力，A18 继续负责聊天窗口分页；原文使用既有回合依据与记忆来源规则。日期筛选、跨角色与语义搜索、消息删除、清上下文和主动搭话另行推进。[Mac 操作](../ui-ux/screens/macos-chat.md#ava-a19-搜索历史) · [本机记录](../quality/avatar-a19-history-search-acceptance.md)
+
+### AVA-A20 本机上下文重置
+
+A20 已合并并安装到本机日常应用。受验 head 为 `8525da99de0777f5ad9f39fef0c393f2408ed9b6`，merge 为 `6b5a85535797109af15d44765c9283f69f6cf93b`，实际安装 build 为 `d1ec680dc4ef5f1f101526bc93f03425b2cbf5d9`，CDHash 为 `8a22894608dde535a216f05f02ac5308a51e2dfe`。连续可见常驻 1803.038 秒。[A20 验收](../quality/avatar-a20-context-reset-acceptance.md)
+
+### AVA-A21 本机主动陪伴
+
+macOS 桌宠提供按角色启用的实验设置、到期搭话、勿扰及暂停。Core 保存独立事件账本与原生回执，以会话、权限和当前上下文代次约束投递。[操作](../ui-ux/user-flows/proactive.md#ava-a21-本机实验) · [验收](../quality/avatar-a21-proactive-companion-acceptance.md)
