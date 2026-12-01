@@ -526,6 +526,8 @@ PYTHONPATH=.:spikes/avatar:spikes/avatar/pet python3.12 -B spikes/avatar/pet/sta
 
 ### 默认 DeepSeek 外观管理
 
+同一普通签名应用的三套形象、操作回执、常驻记录与剩余独立专项汇总见 [macOS 外观与交互 R01](../../../docs/quality/macos-avatar-integrated-r01.md)。
+
 在右键或鱼形菜单选择 **栖光外观 → 外观管理… → 默认形象（DeepSeek）**。点 **安装或修复默认资源…**，选择已有的 2026-11-24 八模型精选 ZIP。出现 **磁盘资源就绪** 后，使用桌宠的 **退出应用**，再打开同一份应用。仅关闭外观管理窗会保留本次运行的画面。角色未绑定、Core 断连或仅显示缺图占位时也可安装。
 
 启动器优先从当前 UI 私有资料的 `deepseek-originals/` 读入已登记原件。首次安装前使用构建配置中的外部精选目录，开发环境使用既有 PACK。私有安装受损时，打开 **资源详情… → 检查资源** 查看原件、索引和安装记录，再选择同一精选 ZIP 修复。健康文件保留原身份。最新安装回执位于 UI 资料的 `deepseek-install-receipt.json`。安装期间可继续使用已加载的表情、动作、预览和轻触。
