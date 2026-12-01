@@ -51,7 +51,7 @@ def renderer_controls(app, bootstrap_pid, helper):
     def press(action, *fields):
         return until(lambda:act(action, *fields), bool)
 
-    return act, press
+    return pid, act, press
 
 
 def run(opts):
@@ -123,7 +123,7 @@ def run(opts):
                 bootstrap.press("保存并连接")
                 bootstrap.wait(f"已连接 · {args.start_host} Host")
                 bootstrap.press("角色、文字服务与会话…")
-                act, press = renderer_controls(app, bootstrap_pid, helper)
+                pid, act, press = renderer_controls(app, bootstrap_pid, helper)
 
                 def settings_state():
                     return ipc(core, "proactive_status", **scope._asdict())["settings"]

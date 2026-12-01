@@ -48,7 +48,7 @@ def run(opts):
         initial = status()
         assert not initial["perception_helper_pids"] and initial["idle_metrics"]["samples"] == 0
         window.press("角色、文字服务与会话…")
-        act, press = renderer_controls(app,window.labels()["pid"],helper)
+        renderer, act, press = renderer_controls(app,window.labels()["pid"],helper)
         press("inspect")
         press("open-companion")
         press("companion-check",SETTINGS,"1")
@@ -95,8 +95,8 @@ def run(opts):
         labels("未开启")
         assert context()["state"] == "off" and cash(core) == [0,0,0]
         evidence.update(disclosure=disclosure,system_api_sample=True,paused_pid=first,revoked_pid=second,
-                        final_metrics=status()["idle_metrics"],host=initial["host_pid"],core=initial["core_pid"])
-    for pid in (evidence["host"], evidence["core"]):
+                        final_metrics=status()["idle_metrics"],host=initial["host_pid"],core=initial["core_pid"],renderer=renderer)
+    for pid in (evidence["host"], evidence["core"], evidence["renderer"]):
         asyncio.run(gone(pid))
     save(out/"summary.json",dict(evidence,normal_exit=True,model_requests=0))
 
