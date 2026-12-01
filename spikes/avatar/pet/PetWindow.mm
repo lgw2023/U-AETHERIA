@@ -745,6 +745,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"ambient":@{@"timers":@(_ambient.pendingTimers), @"cached":@(_blinkFrames.count),
                      @"portrait_draws":@(_outfits.portraitDraws), @"diagnostic":_blinkDiagnostic ?: @""},
 #ifdef PET_INSTRUMENTATION
+        @"ambient_wait_deadline_ms":@(_ambient.testWaitDeadlineMs),
         @"touch":[_touch metrics] ?: @{}, @"appearance_resources":[self appearanceResources], @"window_preview":[_appearance previewMetrics] ?: @{},
         @"appearance":_appearance.window ? [self appearanceState] : @{},
         @"position_locked":@(_panel.positionLocked), @"save_failed":@(_saveFailed),
@@ -1568,7 +1569,21 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 #ifdef PET_INSTRUMENTATION
             if ([config[@"probe"] boolValue] && [r[@"action"] isKindOfClass:NSDictionary.class]) {
                 NSDictionary *command = r[@"action"];
-                if ([command[@"proactive"] isKindOfClass:NSString.class]) {
+                if (command[@"ambient_at"]) {
+                    NSString *action = command[@"action"];
+                    [self->_ambient atPhase:[command[@"ambient_at"] unsignedIntegerValue] once:^(dispatch_block_t replay) {
+                        if ([action isEqual:@"stall_clock"]) [NSThread sleepForTimeInterval:.19];
+                        else if ([action isEqual:@"system_reduce"]) {
+                            self->_testReduced = @YES; [self systemPreferences:nil];
+                        } else if ([action isEqual:@"signal"]) {
+                            // Let the harness release a real external event.
+                        } else [self action:action];
+                        NSUInteger before = self->_outfits.portraitDraws;
+                        if ([command[@"replay_retired"] boolValue]) replay();
+                        evidence(@{@"kind":@"ambient_interleave", @"action":action, @"phase":command[@"ambient_at"],
+                                   @"stale_draws":@(self->_outfits.portraitDraws-before)});
+                    }];
+                } else if ([command[@"proactive"] isKindOfClass:NSString.class]) {
                     if ([command[@"proactive"] isEqual:@"open"]) {
                         [self menuNeedsUpdate:self->_menu];
                         NSInteger index = [self->_menu indexOfItemWithTitle:@"主动陪伴…"];

@@ -8,19 +8,45 @@ static double clockMs() { return CACurrentMediaTime() * 1000.; }
     NSUInteger _generation, _phase;
     double _planned, _wait, _start;
     NSMutableArray *_frames;
+#ifdef PET_INSTRUMENTATION
+    NSUInteger _testPhase;
+    void (^_testAction)(dispatch_block_t);
+    dispatch_block_t _testReplay;
+#endif
 }
 - (NSUInteger)pendingTimers { return _timer.valid ? 1 : 0; }
 - (void)arm:(double)deadline {
     NSUInteger token = _generation;
     __weak NaturalIdleClock *weak = self;
-    _timer = [NSTimer timerWithTimeInterval:MAX(0., deadline-clockMs())/1000. repeats:NO block:^(NSTimer *timer) {
+    void (^deliver)(NSTimer *) = ^(NSTimer *timer) {
         NaturalIdleClock *s = weak;
         if (!s || s->_generation != token || timer != s->_timer) return;
         s->_timer = nil;
         [s fired:deadline];
-    }];
+    };
+    _timer = [NSTimer timerWithTimeInterval:MAX(0., deadline-clockMs())/1000. repeats:NO block:deliver];
     [NSRunLoop.mainRunLoop addTimer:_timer forMode:NSRunLoopCommonModes];
+#ifdef PET_INSTRUMENTATION
+    NSTimer *current = _timer;
+    _testReplay = ^{ deliver(current); };
+    [self dispatchTestAction];
+#endif
 }
+#ifdef PET_INSTRUMENTATION
+- (double)testWaitDeadlineMs { return _scope && !_phase ? _planned + _wait : 0; }
+- (void)dispatchTestAction {
+    if (!_testAction || !_timer.valid || _testPhase != _phase) return;
+    void (^action)(dispatch_block_t) = _testAction; _testAction = nil;
+    dispatch_block_t replay = _testReplay;
+    NSUInteger generation = _generation, phase = _phase;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (self->_generation == generation && self->_phase == phase) action(replay);
+    });
+}
+- (void)atPhase:(NSUInteger)phase once:(void (^)(dispatch_block_t))action {
+    _testPhase = phase; _testAction = [action copy]; [self dispatchTestAction];
+}
+#endif
 - (void)reconcile {
     NSDictionary *scope = self.currentScope();
     if (_scope == scope || [_scope isEqual:scope]) return;
@@ -35,6 +61,9 @@ static double clockMs() { return CACurrentMediaTime() * 1000.; }
     if (!_scope) return;
     NSUInteger token = _generation++;
     [_timer invalidate]; _timer = nil;
+#ifdef PET_INSTRUMENTATION
+    _testReplay = nil;
+#endif
     NSDictionary *scope = _scope; _scope = nil;
     NSDictionary *restore = _phase ? self.releaseFrame() : nil;
     if ([reason isEqual:@"completed"] && ![restore[@"draw_ms"] doubleValue]) reason = @"restore_unavailable";
