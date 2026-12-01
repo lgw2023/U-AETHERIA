@@ -121,9 +121,10 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, id
         return row["state"]
 
     if idle:
+        import os
+        import subprocess
         import time
         from proactive_acceptance import ledger
-        import os
 
         def activity(name):
             fd = os.open(out/"fixture.fifo",os.O_WRONLY | os.O_NONBLOCK)
@@ -132,22 +133,37 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, id
             return until(lambda:ipc(core,"proactive_status",**scope._asdict())["context"]["state"],
                          lambda state:state==name or name=="active" and state=="resumed")
         helper = until(lambda:ipc(core,"status")["perception_helper_pids"].get("idle_state"),bool)
+        observations = []
+
+        def sample_helper(phase):
+            status = ipc(core, "status")
+            assert status["perception_helper_pids"] == {"idle_state":helper}
+            resources = subprocess.check_output(["ps","-p",str(helper),"-o","pcpu=,rss="], text=True).split()
+            observations.append(dict(phase=phase, time=time.time(), pid=helper, cpu_pct=float(resources[0]),
+                                     rss_kib=int(resources[1]), metrics=status["idle_metrics"]))
+
         activity("idle")
+        sample_helper("idle")
         until(lambda:ledger(core),lambda rows:any(r["outcome"]=="context_idle" for r in rows),interval+20)
         next_due = ipc(core,"proactive_status",**scope._asdict())["settings"]["next_due"]
         time.sleep(max(0,next_due/1000-time.time()-1))
         after = pet.runtime.sequence
         activity("active")
+        sample_helper("resumed")
         event = display("resumed-with-emotion","认真",{"expression"})
         assert cases[-1]["native"]["message"]=="欢迎回来，有空的话聊一会儿？"
         activity("idle")
         until(lambda:metrics(pet),lambda r:not r["tip_visible"],10)
         closed, = [r for r in ledger(core) if r["event_id"]==event]
         assert closed["outcome"]=="context_idle"
+        sample_helper("withdrawn")
         settings(pet,"open",lambda r:bool(r["settings"]))
         settings(pet,"context_revoke",lambda r:r["context_revoked"])
         assert not ipc(core,"status")["perception_helper_pids"] and len(endpoint.requests)==3
-        save(out/"helper.json",dict(helper=helper,retired=True,withdrawal=closed,explicit_http=3,proactive_http=0))
+        until(lambda:subprocess.run(["ps","-p",str(helper),"-o","pid="], capture_output=True).returncode,
+              lambda code:code==1, 10)
+        save(out/"helper.json",dict(helper=helper,retired=True,withdrawal=closed,resources=observations,
+                                    explicit_http=3,proactive_http=0))
     elif assets:
         for outfit in ("base","work"):
             pet.send("outfit/apply/"+outfit,lambda r:r["kind"]=="outfit_display" and
@@ -182,7 +198,30 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, id
         assert json.loads(msg["content"][0]["text"]) == dict(trigger="scheduled_check_in",display_name="合成陪伴角色",language="zh")
         save(out/"native-model-wire.json",dict(event_id=event,requests=bodies,explicit=3,withdrawn=True))
     else:
-        display("both","认真",{"wording","expression"})
+        from proactive_acceptance import ledger
+
+        priority = {}
+        for name in ("manual", "still", "expressions"):
+            event = display("before-" + name, "认真", {"wording","expression"})
+            if name == "manual":
+                pet.select("惊讶", False)
+            else:
+                pet.window(name, name)
+            until(lambda: metrics(pet), lambda row: not row["tip_visible"], 12)
+            rows = until(lambda: ledger(core), lambda items: any(
+                row["event_id"] == event and row["status"] == "suppressed" for row in items), 12)
+            priority[name] = next(row for row in rows if row["event_id"] == event)
+            if name == "manual":
+                pet.runtime.actions.append("workshop_resume")
+            else:
+                pet.window(name, name)
+            after = pet.runtime.sequence
+        assert pet.window("reduce","reduce")["user_reduce_motion"]
+        event = display("both-reduced-static","认真",{"wording","expression"})
+        assert not pet.window()["workshop"]["playing"]
+        priority["reduced_static"] = event
+        save(out/"presentation-priority.json", priority)
+        pet.window("reduce","reduce")
         assert not edit("relationship","use")["settings"]["wording"]["enabled"]
         display("emotion-only","认真",{"expression"})
         assert not edit("emotion","use")["settings"]["expression"]["enabled"]
