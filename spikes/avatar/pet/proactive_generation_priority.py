@@ -9,7 +9,7 @@ import plistlib
 import shutil
 import sqlite3
 import subprocess
-from threading import Event
+from threading import Condition, Event
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -43,25 +43,36 @@ def run(opts):
     if display := os.environ.get("AETHERIA_VISIBLE_DISPLAY_UUID"):
         placement["screen"] = display
     (out/"window.plist").write_bytes(plistlib.dumps(dict(top=True,placement=placement)))
-    available, before_draw, release_draw = Event(), Event(), Event()
+    presence = Condition()
+    available, sequence = False, 0
+    before_draw, release_draw = Event(), Event()
     half, release_stream = Event(), Event()
     original = WorkshopLink.companion
     dropped, surfaces = [], set()
     def hook(link,method,body):
+        nonlocal available, sequence
         if method == "proactive_validate" and not before_draw.is_set():
             before_draw.set()
             assert release_draw.wait(8)
         result = original(link,method,body)
         if method == "proactive_presence":
-            surfaces.add(link.companion_surface)
-            (available.set if body["available"] else available.clear)()
+            with presence:
+                surfaces.add(link.companion_surface)
+                sequence += 1
+                available = body["available"]
+                presence.notify_all()
         if method=="proactive_settle" and body["action"]=="displayed" and result.get("displayed_at") and not dropped:
             dropped.append((body["event_id"],result["displayed_at"]))
             return {"error":"unavailable"}
         return result
 
+    def wait_available():
+        with presence:
+            after = sequence
+            assert presence.wait_for(lambda: sequence > after and available, timeout=10)
+
     def due():
-        assert available.wait(10)
+        wait_available()
         with closing(sqlite3.connect(core/"core.sqlite")) as db, db:
             db.execute("UPDATE proactive_settings SET next_due=?", (now_ms(),))
 
@@ -142,7 +153,7 @@ def run(opts):
             release_stream.set()
         with session(args,opts.binary,catalog,out/"restarted.jsonl") as replacement:
             assert replacement.process.pid != lost_pid
-            assert available.wait(12)
+            wait_available()
             assert metrics(replacement)["assignments"] == 0
             assert ipc(core,"proactive_status",**scope._asdict())["model"]["used"]==4
             assert len(endpoint.requests)==4 and cash(core)==[0,0,0]
