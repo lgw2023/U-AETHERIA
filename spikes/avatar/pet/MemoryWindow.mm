@@ -406,7 +406,7 @@ static id cursor(NSDictionary *page) {
         NSUInteger start = [prefix lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
         NSUInteger end = start + [selected lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
         _assistFields = @{@"source_event_id":_assistFields[@"source_event_id"], @"seq":_assistFields[@"seq"],
-                          @"start":@(start), @"end":@(end), @"renderer_pid":@(NSProcessInfo.processInfo.processIdentifier)};
+                          @"start":@(start), @"end":@(end), @"request_key":NSUUID.UUID.UUIDString, @"renderer_pid":@(NSProcessInfo.processInfo.processIdentifier)};
         [self previewExtraction];
         return;
     }
@@ -419,7 +419,7 @@ static id cursor(NSDictionary *page) {
         return;
     }
     if (sender == _confirmExtraction && [_assistPlan[@"authorized"] boolValue]) {
-        NSString *key = NSUUID.UUID.UUIDString;
+        NSString *key = _assistFields[@"request_key"];
         NSURL *url = [self requestURL];
         if (!url || ![key writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
             _notice.stringValue = @"无法保存本机对账键"; return;
@@ -691,7 +691,7 @@ static id cursor(NSDictionary *page) {
         if (index < NSScreen.screens.count) {
             NSRect area = NSScreen.screens[index].visibleFrame;
             [_window setFrameOrigin:NSMakePoint(NSMinX(area)+12,NSMidY(area)-NSHeight(_window.frame)/2)];
-            _window.level = NSFloatingWindowLevel;
+            _window.level = NSFloatingWindowLevel + 1;
             [_window makeKeyAndOrderFront:nil];
         }
     } else if ([action isEqual:@"close"]) [self close];

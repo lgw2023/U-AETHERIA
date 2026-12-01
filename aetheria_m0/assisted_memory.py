@@ -14,7 +14,7 @@ from .wire import ProtocolError
 
 FIELDS = {
     "assisted_source": ("source_event_id",),
-    "assisted_preview": ("source_event_id", "start", "end", "renderer_pid"),
+    "assisted_preview": ("source_event_id", "start", "end", "renderer_pid", "request_key"),
     "assisted_authorize": ("review", "max_calls"),
     "assisted_disable": (),
     "assisted_confirm": ("source_event_id", "start", "end", "renderer_pid", "preview", "request_key"),
@@ -99,6 +99,11 @@ class AssistedMemory:
         return self.db.execute("""SELECT count(*) FROM extraction_attempts a JOIN extraction_grants g
                                   ON g.id=a.grant_id WHERE g.budget_id=?""", (budget,)).fetchone()[0]
 
+    def authorization_review(self, scope, binding):
+        last = self.db.execute("""SELECT id,enabled FROM extraction_grants WHERE owner_id=? AND character_id=?
+                               ORDER BY rowid DESC LIMIT 1""",scope[:2]).fetchone()
+        return digest([binding, tuple(last) if last else None])
+
     def plan(self, scope, req):
         pid = req["renderer_pid"]
         if type(pid) is not int or not 1 < pid < 2**31:
@@ -116,8 +121,8 @@ class AssistedMemory:
         input_hash = hash_text(policy.INSTRUCTION + "\0" + text)
         frozen = [*scope, req["source_event_id"], req["start"], req["end"], source_hash, input_hash, pid,
                   *stamp, grant["id"] if grant else None, review]
-        return dict(text=text, instruction=policy.INSTRUCTION, review=review, used=self.spent(budget),
-                    max_calls=grant["max_calls"] if grant else 0, authorized=bool(grant), preview=digest(frozen),
+        return dict(text=text, instruction=policy.INSTRUCTION, review=self.authorization_review(scope,review), used=self.spent(budget),
+                    max_calls=grant["max_calls"] if grant else 0, authorized=bool(grant), preview=digest([req["request_key"],frozen]),
                     **{k:v for k,v in binding.items() if k != "credential_tag"}), frozen
 
     def receipt(self, scope, key):
@@ -153,7 +158,7 @@ class AssistedMemory:
         if method == "assisted_authorize":
             review, budget, binding = self.binding(scope)
             maximum = req["max_calls"]
-            if req["review"] != review or type(maximum) is not int or not max(1,self.spent(budget)) <= maximum <= 8:
+            if req["review"] != self.authorization_review(scope,review) or type(maximum) is not int or not max(1,self.spent(budget)) <= maximum <= 8:
                 raise Rejected("invalid_request")
             with self.db:
                 self.db.execute("UPDATE extraction_grants SET enabled=0 WHERE owner_id=? AND character_id=?", scope[:2])

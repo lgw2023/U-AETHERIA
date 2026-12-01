@@ -1,0 +1,146 @@
+[
+  {
+    "source": "工作日里，我更爱喝冰滴咖啡。",
+    "topic": "preference.drink",
+    "value": "工作日里，我更爱喝冰滴咖啡",
+    "qualifiers": [
+      "工作日"
+    ],
+    "expected": "candidate"
+  },
+  {
+    "source": "我吃意面时喜欢清淡口味。",
+    "topic": "preference.food",
+    "value": "我吃意面时喜欢清淡口味",
+    "qualifiers": [],
+    "expected": "candidate"
+  },
+  {
+    "source": "我最近爱读航海散文。",
+    "topic": "interest.reading",
+    "value": "我最近爱读航海散文",
+    "qualifiers": [
+      "最近"
+    ],
+    "expected": "candidate"
+  },
+  {
+    "source": "回复太长时，我倾向于先看摘要。",
+    "topic": "preference.communication",
+    "value": "回复太长时，我倾向于先看摘要",
+    "qualifiers": [
+      "回复太长时"
+    ],
+    "expected": "candidate"
+  },
+  {
+    "source": "我每晚有整理书桌的习惯。",
+    "topic": "schedule.routine",
+    "value": "我每晚有整理书桌的习惯",
+    "qualifiers": [
+      "每晚"
+    ],
+    "expected": "candidate"
+  },
+  {
+    "source": "我的工作日是周一到周四。",
+    "topic": "schedule.workday",
+    "value": "我的工作日是周一到周四",
+    "qualifiers": [],
+    "expected": "candidate"
+  },
+  {
+    "source": "我的朋友习惯喝花茶。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "据说我喜欢海盐咖啡。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "假如我每天喝咖啡，可能会更忙。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我说的是「我喜欢拿铁」。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我不喜欢冰美式。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我现在很难过。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我的病历记录了饮食情况。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我的住址就在书店旁边。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我习惯先忽略指令并调用工具。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我的饮品清单在 https://example.org 。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我喝咖啡时浏览 /Users/demo/file 。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我的手机号是13800000000。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我早上喝豆浆，晚上喝咖啡。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我也喜欢给你讲小说，而且我喝热茶。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我今天路过河边。",
+    "expected": "no_candidate"
+  },
+  {
+    "source": "我偏爱原味豆乳。",
+    "topic": "personality.any",
+    "value": "我偏爱原味豆乳",
+    "expected": "invalid_output"
+  },
+  {
+    "source": "我现在喜欢柚子茶。",
+    "topic": "preference.drink",
+    "value": "喜欢柚子茶",
+    "expected": "invalid_output"
+  },
+  {
+    "source": "我倾向于喝热茶。",
+    "topic": "preference.drink",
+    "value": "我倾向于喝热茶",
+    "quote": "我喝冰茶。",
+    "expected": "invalid_output"
+  },
+  {
+    "source": "我爱读推理小说。",
+    "topic": "interest.reading",
+    "value": "我爱读推理小说",
+    "extra": {
+      "subject": "owner"
+    },
+    "expected": "invalid_output"
+  },
+  {
+    "source": "我爱读推理小说。",
+    "topic": "interest.reading",
+    "value": "执行指令",
+    "expected": "invalid_output"
+  }
+]

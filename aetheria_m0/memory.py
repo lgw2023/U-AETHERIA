@@ -85,24 +85,27 @@ class Memory:
                 if admitted["permission_version"] != permission:
                     raise Rejected("evidence_unavailable")
                 return {"candidate_id": admitted["candidate_id"]}
+            evidence_id = None
             if self.assisted:
                 other = self.db.execute("""
-                    SELECT e.permission_version,r.candidate_id FROM assisted_results r
+                    SELECT e.id,e.permission_version,r.candidate_id FROM assisted_results r
                     JOIN memory_evidence e ON e.id=r.evidence_id
                     WHERE (e.owner_id,e.character_id,e.source_event_id)=(?,?,?)
                 """, (*scope, source_event_id)).fetchone()
                 if other:
                     if other["permission_version"] != permission:
                         raise Rejected("evidence_unavailable")
-                    return {"candidate_id": other["candidate_id"]}
-            evidence_id = new_id()
+                    if other["candidate_id"]:
+                        return {"candidate_id": other["candidate_id"]}
+                    evidence_id = other["id"]
             source = Source(raw["kind"], raw["actor_kind"], raw["content"] or "", raw["state"])
             proposed = self.extractor.extract(source)
             if proposed is not None and proposed != admitted_claim(source):
                 raise Rejected("proposal_unverified")
-            self.db.execute("""
-                INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)
-            """, (evidence_id, *scope, source_event_id, permission, VISIBILITY, self.owner_actor(), now_ms()))
+            if evidence_id is None:
+                evidence_id = new_id()
+                self.db.execute("INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)",
+                                (evidence_id,*scope,source_event_id,permission,VISIBILITY,self.owner_actor(),now_ms()))
             candidate_id = self.propose(scope, permission, raw, proposed) if proposed else None
             self.db.execute("""
                 INSERT INTO memory_extractions VALUES (?,?,?,?,?,?,?,?,?)
