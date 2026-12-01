@@ -88,7 +88,8 @@ def run(opts):
             expected_version=status["settings"]["version"],change={"stamp":status["stamp"],"pause_minutes":minutes})
 
     def input_state(state):
-        with (out/"fixture.fifo").open("w") as control:
+        fd = os.open(out/"fixture.fifo", os.O_WRONLY | os.O_NONBLOCK)
+        with os.fdopen(fd, "w") as control:
             control.write(state+"\n")
         until(lambda:ipc(core,"proactive_status",**scope._asdict())["context"]["state"],
               lambda s:s == state or state == "active" and s == "resumed")
