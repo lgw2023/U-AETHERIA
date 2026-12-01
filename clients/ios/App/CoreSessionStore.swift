@@ -18,28 +18,58 @@ final class CoreSessionStore: ObservableObject {
     @Published var searchSpeaker = CoreHistorySearchSpeaker.all
     @Published private(set) var search = CoreHistorySearchSession()
     @Published private(set) var locationShowsTarget = true
+    @Published private(set) var conversations = CoreConversationsSession()
+    @Published private(set) var isSelectingConversation = false
+    @Published private(set) var conversationSelectionError: String?
+    @Published private(set) var selectedConversation: CoreConversationItem?
+    @Published private(set) var bindingLease: UInt64 = 0
+    let conversationsEnabled: Bool
 
+    private var configuration: CorePreviewConfiguration?
     private var client: CorePreviewClient?
     private var historyClient: CoreHistoryClient?
     private var searchClient: CoreHistorySearchClient?
+    private var conversationsClient: CoreConversationsClient?
+    private var candidateClient: CorePreviewClient?
+    private var clientEpoch: UInt64 = 0
+    private var nextClientEpoch: UInt64 = 0
+    private var drafts = CoreConversationDrafts()
+    private struct PendingSelection {
+        let epoch: UInt64
+        let source: CorePreviewScope
+        let sourceDraft: String
+        let permissionVersion: Int
+        let item: CoreConversationItem
+        let transition: CoreConversationDraftTransition
+    }
+    private var pendingSelection: PendingSelection?
     private var didStart = false
     private var didOpenHistory = false
     private var didRequestInitialHistory = false
 
-    init(encodedConfiguration: String? = ProcessInfo.processInfo.environment["AETHERIA_CORE_CONFIG_BASE64"]) {
+    init(encodedConfiguration: String? = ProcessInfo.processInfo.environment["AETHERIA_CORE_CONFIG_BASE64"],
+         conversationsEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-conversations")) {
+        self.conversationsEnabled = conversationsEnabled
         do {
             guard let encodedConfiguration else {
                 configurationError = "缺少本轮 Core 联调配置，请通过正式验收入口启动。"
                 return
             }
             let configuration = try CorePreviewConfiguration(base64Encoded: encodedConfiguration)
+            self.configuration = configuration
             historyClient = CoreHistoryClient(configuration: configuration) { [weak self] history in
                 self?.history = history
             }
             searchClient = CoreHistorySearchClient(configuration: configuration) { [weak self] search in
                 self?.search = search
             }
+            if conversationsEnabled {
+                conversationsClient = CoreConversationsClient(configuration: configuration) { [weak self] directory in
+                    self?.receiveConversations(directory)
+                }
+            }
             client = CorePreviewClient(configuration: configuration) { [weak self] state in
+                guard self?.clientEpoch == 0 else { return }
                 self?.receive(state)
             }
         } catch {
@@ -50,7 +80,7 @@ final class CoreSessionStore: ObservableObject {
 
     var draftLength: Int { draft.unicodeScalars.count }
     var canSend: Bool {
-        state.canSend && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSelectingConversation && state.canSend && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && draftLength <= 4_000
     }
 
@@ -67,11 +97,172 @@ final class CoreSessionStore: ObservableObject {
         announce("已向本轮 Mac Core 提交，正在核对实际操作。")
     }
 
-    func cancel() { client?.cancel() }
-    func reconcile() { client?.reconcile() }
-    func disconnect() { client?.disconnect() }
-    func reconnect() { client?.reconnect() }
-    func setActive(_ active: Bool) { client?.setActive(active) }
+    func cancel() { if !isSelectingConversation { client?.cancel() } }
+    func reconcile() { if !isSelectingConversation { client?.reconcile() } }
+    func disconnect() { retireCandidate(); client?.disconnect() }
+    func reconnect() { retireCandidate(); client?.reconnect() }
+    func setActive(_ active: Bool) {
+        if !active { retireCandidate() }
+        client?.setActive(active)
+    }
+
+    var canSelectConversation: Bool {
+        conversationsEnabled && !isSelectingConversation && state.canSelectConversation
+            && conversations.page?.parent.state == "active" && !conversations.requiresReload
+    }
+
+    var currentConversationTitle: String {
+        selectedConversation?.displayTitle ?? "当前会话"
+    }
+
+    var conversationSelectionNotice: String? {
+        if isSelectingConversation { return "正在核对所选会话，原草稿保留。" }
+        if state.operationID != nil && ![.completed, .interrupted, .failed].contains(state.phase) {
+            return "当前回合尚未核对到终态。可先停止并核对原操作，再切换会话。"
+        }
+        if state.connection != .online { return "重新连接后可选择会话，草稿仍按原会话保留。" }
+        if conversations.page?.parent.state == "archived" { return "当前伙伴已归档，暂时不能切换会话。" }
+        return nil
+    }
+
+    func openConversations() {
+        if conversations.page == nil, !conversations.requiresReload { _ = conversationsClient?.loadFirst() }
+    }
+    func refreshConversations() { _ = conversationsClient?.loadFirst() }
+    func nextConversations() { _ = conversationsClient?.loadNext() }
+
+    /// A directory row never mutates the active operation. Build a separate
+    /// candidate and commit the workspace only after its own handshake succeeds.
+    func selectConversation(_ item: CoreConversationItem) {
+        guard let source = state.scope, item.conversationID != source.conversationID else { return }
+        guard canSelectConversation, conversations.page?.items.contains(item) == true,
+              let permissionVersion = conversations.page?.parent.permissionVersion,
+              let configuration, nextClientEpoch < UInt64.max else { return }
+        let target = CoreConversationTarget(scope: source, conversationID: item.conversationID)
+        let transition: CoreConversationDraftTransition
+        do {
+            transition = try drafts.preparingSwitch(from: source, currentDraft: draft, to: target.scope)
+        } catch let error as CoreConversationDraftError {
+            conversationSelectionError = error == .capacity
+                ? "已保留八份其他会话草稿。请先回到其中一份并发送或清空，再打开新的会话。"
+                : "请先将当前草稿缩短至 4,000 个 Unicode 码点以内，原文字已保留。"
+            return
+        } catch {
+            conversationSelectionError = "所选会话暂不可用，原会话和草稿已保留。"
+            return
+        }
+        nextClientEpoch += 1
+        let epoch = nextClientEpoch
+        pendingSelection = PendingSelection(epoch: epoch, source: source, sourceDraft: draft,
+                                            permissionVersion: permissionVersion,
+                                            item: item, transition: transition)
+        isSelectingConversation = true
+        conversationSelectionError = nil
+        let candidate = CorePreviewClient(configuration: configuration,
+            transport: CorePreviewTransport(configuration: configuration, conversation: target)) { [weak self] next in
+                self?.receiveCandidate(next, epoch: epoch)
+            }
+        candidateClient = candidate
+        candidate.connect()
+    }
+
+    private func receiveCandidate(_ next: CorePreviewSession, epoch: UInt64) {
+        if clientEpoch == epoch { receive(next); return }
+        guard let pending = pendingSelection, pending.epoch == epoch else { return }
+        guard next.connection == .online else {
+            if next.error != nil || next.connection == .unavailable {
+                retireCandidate()
+                conversationSelectionError = "核对所选会话失败，原会话与草稿已保留。请刷新列表后重试。"
+            }
+            return
+        }
+        guard state.scope == pending.source, state.canSelectConversation,
+              conversations.scope == pending.source, !conversations.requiresReload,
+              conversations.page?.parent.state == "active",
+              conversations.page?.parent.permissionVersion == pending.permissionVersion,
+              draft == pending.sourceDraft, next.isActive,
+              let scope = next.scope,
+              scope.bridgeID == pending.source.bridgeID,
+              scope.ownerID == pending.source.ownerID,
+              scope.characterID == pending.source.characterID,
+              scope.conversationID == pending.item.conversationID,
+              let candidate = candidateClient else {
+            retireCandidate()
+            conversationSelectionError = "切换期间当前状态已改变，原会话与草稿已保留。"
+            return
+        }
+        let previous = client
+        clientEpoch = epoch
+        bindingLease = epoch
+        client = candidate
+        candidateClient = nil
+        pendingSelection = nil
+        isSelectingConversation = false
+        previous?.retire() // Its callback epoch is no longer accepted.
+        drafts = pending.transition.vault
+        draft = pending.transition.draft
+        selectedConversation = pending.item
+        didOpenHistory = false
+        didRequestInitialHistory = false
+        historyShowsNewest = true
+        searchDraft = ""
+        searchSpeaker = .all
+        locationShowsTarget = true
+        receive(next) // Retires and clears old history/search/directory leases.
+        selectedTab = 0
+        announce("已切换会话，当前草稿仍未发送。")
+    }
+
+    private func retireCandidate() {
+        let candidate = candidateClient
+        candidateClient = nil
+        pendingSelection = nil
+        isSelectingConversation = false
+        candidate?.retire()
+    }
+
+    private func receiveConversations(_ next: CoreConversationsSession) {
+        conversations = next
+        if let pending = pendingSelection,
+           next.scope != pending.source || next.requiresReload
+            || next.page?.parent.state != "active"
+            || next.page?.parent.permissionVersion != pending.permissionVersion {
+            retireCandidate()
+            conversationSelectionError = "会话权限或列表状态已更新，请刷新后重新选择。原草稿保留。"
+        }
+        if let current = state.scope?.conversationID,
+           let item = next.page?.items.first(where: { $0.conversationID == current }) {
+            selectedConversation = item
+        }
+    }
+
+    var conversationsReceipt: String {
+        guard let page = conversations.page, let scope = conversations.scope,
+              let data = try? JSONEncoder().encode(page),
+              var pageRecord = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        else { return "{}" }
+        pageRecord.removeValue(forKey: "next_cursor")
+        var record = receiptScope(scope)
+        record["conversations"] = pageRecord
+        record["has_next"] = page.nextCursor != nil
+        record["after"] = page.nextCursor.map { $0.after as Any } ?? NSNull()
+        record["request_count"] = conversations.requestCount
+        record["applied_lease"] = conversations.lastAppliedLease
+        return receiptJSON(record)
+    }
+
+    var conversationSessionReceipt: String {
+        guard let scope = state.scope else { return "{}" }
+        var record = receiptScope(scope)
+        record["display_name"] = state.displayName
+        record["applied_lease"] = bindingLease
+        return receiptJSON(record)
+    }
+
+    private func receiptScope(_ scope: CorePreviewScope) -> [String: Any] {
+        ["protocol": 1, "bridge_id": scope.bridgeID, "core_generation": scope.coreGeneration,
+         "owner_id": scope.ownerID, "character_id": scope.characterID, "conversation_id": scope.conversationID]
+    }
 
     func openHistory() {
         didOpenHistory = true
@@ -203,9 +394,17 @@ final class CoreSessionStore: ObservableObject {
         let previousPhase = state.phase
         let previousConnection = state.connection
         let wasActive = state.isActive
+        if let previous = state.scope, let current = next.scope,
+           previous.bridgeID != current.bridgeID || previous.ownerID != current.ownerID
+            || previous.characterID != current.characterID {
+            drafts.clear()
+            draft = ""
+            selectedConversation = nil
+        }
         state = next
         historyClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         searchClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
+        conversationsClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         if didOpenHistory, next.isActive, next.connection == .online {
             if history.page == nil, !history.requiresReload, !didRequestInitialHistory, history.canLoadLatest {
                 if historyClient?.loadLatest() == true {

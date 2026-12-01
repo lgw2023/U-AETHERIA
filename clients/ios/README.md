@@ -1,4 +1,4 @@
-# iPhone 客户端 · IOS-01 至 IOS-06
+# iPhone 客户端 · IOS-01 至 IOS-07
 
 [IOS-01 / PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124)、[IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 和 [IOS-03 / PR #174](https://github.com/lgw2023/U-AETHERIA/pull/174) 已合并，依次交付 SwiftUI 四页与确定性 Mock、前台渲染候选、本地分段对话与停止/核对。[对话运行说明](dialogue/README.md)和 [Renderer README](renderer/README.md)分别记录已有实验的输入与验收范围。
 
@@ -6,7 +6,9 @@
 
 [IOS-05 / PR #191](https://github.com/lgw2023/U-AETHERIA/pull/191) 已通过 Mac 正式验收并合并，[Issue #189](https://github.com/lgw2023/U-AETHERIA/issues/189) 已完成。独立历史页支持最近一页、固定快照前后翻页、新消息提示与显式回到最新，详细记录见 [Core 历史说明](core-history.md)。
 
-当前 [IOS-06 / Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 增加当前会话关键词搜索、发言人筛选、签名游标继续查找、命中原文和前后文，以及返回原结果位置。实现与验收工具链随本包交付，**等待最终提交的 Mac 构建、真实网络与原生验收**。详见 [Core 搜索说明](core-search.md)。
+[IOS-06 / PR #198](https://github.com/lgw2023/U-AETHERIA/pull/198) 已通过 Mac 正式验收并合并，Issue #195 已完成。当前会话关键词搜索、发言人筛选、空批继续、命中原文及返回原位置均已实测；受测 `56a740dd3c7684404fc09111a1457d5a8e685269`，合并 `55cdfd50005128a2507678a04368a2029ca97f1c`。当时四组/十一阶段、Swift 156/156、原生 UI 20/20 通过，八份附件与 UI 自己的 SQLite/oracle 对账。详见 [Core 搜索说明](core-search.md)与[正式回执](https://github.com/lgw2023/U-AETHERIA/pull/198#issuecomment-7284214524)。
+
+当前 [IOS-07 / Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 增加同角色已有 active 会话目录、显式选择及草稿隔离。已实现并提供十二阶段验收工具链，**待最终提交的 Mac 正式构建、网络与原生验收**。详见 [Core 会话选择说明](core-conversations.md)。
 
 默认四页继续使用内存 Mock，不调用 Provider 或持久化用户内容。IOS-02 的只读资源桥与 IOS-04 的 Core 会话均由 Debug Simulator 显式配置；真机与 Release 不启用这些桥。IOS-04 尚未交付公共 API、设备配对或产品同步。Mac 唯一权威的产品方向见 [ADR-0021](../../docs/decisions/0021-macos-ios-client-architecture.md)；API 与配对设计分别见 [ADR-0022](../../docs/decisions/0022-api-and-client-contracts.md)、[ADR-0023](../../docs/decisions/0023-device-pairing-and-local-sync.md)。
 
@@ -63,6 +65,12 @@ Core 模式增加“搜索”页，历史页也可直接切换过去。关键词
 
 App 的固定内容上界为普通历史一页、搜索结果一页、定位原文一页；每页最多 20 条、Core JSON 预算 120 KiB。搜索 cursor、定位 target、普通历史 cursor 分别验证，原历史最新页断言保持。详见 [Core 搜索说明](core-search.md)。
 
+## IOS-07 已有会话选择
+
+额外显式启用 `--preview-core-conversations` 后，Core 模式增加“会话”页。目录每页最多 16 项；浏览不改变发送目标，选择成功才切换完整 scope。相同标题以编号/稳定 ID 区分，普通重连保持已选会话。尚未核对到终态的原 operation（含 Unknown）保留停止/核对入口，期间可浏览目录但暂不切换聊天。
+
+切换清除旧历史/搜索/原文页及凭证，迟到响应不能落入新会话；未发送草稿按会话保留，最多八份离开会话的非空草稿加当前草稿，每份 4,000 Unicode 码点，超限不静默驱逐。选择失败保留原工作区；恢复和切换不自动发送。只读目录及选择不创建/改写会话，不依赖 A20 新上下文接口。
+
 ## 代码布局
 
 | 路径 | 职责 |
@@ -74,6 +82,7 @@ App 的固定内容上界为普通历史一页、搜索结果一页、定位原�
 | `Packages/AetheriaPreview/Executables/CoreHistoryProbe/` | 实际 Swift 历史分页、快照保持、最新水位、在途操作与无效请求探针 |
 | `AetheriaPreview.xcodeproj/` | iPhone App、UI 测试 Target 和共享 Scheme |
 | `Packages/AetheriaPreview/Executables/CoreHistorySearchProbe/` | 实际 Swift 搜索/原文定位、完整快照遍历、空批继续和在途操作探针 |
+| `Packages/AetheriaPreview/Executables/CoreConversationsProbe/` | 同角色目录遍历、显式 A/B 绑定、原 operation 恢复及逐会话读取探针 |
 | `UITests/` | 既有 12 项四页/渲染/本地对话、4 项 Core 操作、2 项历史及 2 项搜索场景，共 20 项 |
 | `dialogue/` | 对话实验说明与直接读取 canonical OpenAPI/Event 的契约检查 |
 | `renderer/` | 私有前台宿主、合成 Adapter、Node 与实际 Chromium 回归 |
@@ -82,6 +91,7 @@ App 的固定内容上界为普通历史一页、搜索结果一页、定位原�
 | `scripts/core_network_checks.py`、`scripts/core_test_support.py` | 实际 Swift 网络探针、临时 Core 夹具和持久化证据核对 |
 | `scripts/history_network_checks.py`、`scripts/history_test_support.py` | 独立历史夹具、通过实际 submit 播种多页记录、Swift/原生回执与同阶段 SQLite 对账 |
 | `scripts/search_network_checks.py`、`scripts/search_test_support.py` | 独立搜索夹具、140 个消息候选、SQLite 字面匹配 oracle、搜索/原文原生回执核对 |
+| `scripts/conversation_network_checks.py`、`scripts/conversation_test_support.py` | 独立多会话 normal/drop 夹具、目录与按 scope 的 SQLite oracle、两份新原生附件核对 |
 | `scripts/validate.py` | 本轮自动验收入口及证据记录 |
 
 默认模式由 `PreviewStore` 协调同一份 `PreviewSession` 草稿/缓存、独立 `DialoguePreviewSession` 及内存 `DialoguePreviewDriver`。其值类型状态机没有异步任务；驱动负责可取消的本地分段投递，并独立保存合成最终结果。Core 模式由 `CoreSessionStore` 保留草稿，`CorePreviewClient` 管理实际传输、操作身份、查询和响应 lease。两条路径各自核对原回合，默认 Mock 回执不代表 Core 已提交。
@@ -103,7 +113,7 @@ python3 -B clients/ios/scripts/validate.py \
   --output-parent ../u-aetheria-evidence
 ```
 
-当前入口按顺序执行十一阶段：
+当前入口按顺序执行十二阶段：
 
 | 阶段名 | 内容 |
 |---|---|
@@ -116,14 +126,15 @@ python3 -B clients/ios/scripts/validate.py \
 | `core-network` | 实际 Swift URLSession → Host/Core → SQLite 的四场景探针 |
 | `history-network` | 独立 Swift 历史分页、固定快照、新消息/最新页及在途操作探针，与自身 SQLite 对账 |
 | `search-network` | 独立 Swift 搜索、空批继续、原文及前后文、冻结快照与实际 SQLite 对账 |
+| `conversation-network` | 独立同角色会话目录、A/B 显式绑定与操作/草稿隔离探针，逐 scope 与自身 SQLite 对账 |
 | `simulator-build` | Simulator `build-for-testing` |
 | `simulator-ui-tests` | Simulator `test-without-building` 与夹具证据/清理检查 |
 
-IOS-05 已验的 130 项 Swift Package 测试继续保留，本轮增加搜索 DTO、传输和状态/并发测试；原生 UI 从 18 项扩展至 20 项，其中原有 12 项继续覆盖默认 Mock。新增源码尚待 Mac 实际编译和运行。验约直接读取仓库 OpenAPI 与 Event Schema；WebSocket 候选仍标为 Proposed。Chromium 使用现有锁定的 Playwright 和官方安装入口。
+IOS-06 已验的 156 项 Swift Package 测试继续保留，本轮增加 27 项目录/传输/状态/草稿测试，源码总数 183；原生 UI 从 20 项扩展至 22 项，其中原有 12 项继续覆盖默认 Mock。新增源码尚待 Mac 实际编译和运行。验约直接读取仓库 OpenAPI 与 Event Schema；WebSocket 候选仍标为 Proposed。Chromium 使用现有锁定的 Playwright 和官方安装入口。
 
-UI 阶段自动启动正常/失败渲染桥，以及正常、丢提交响应、历史、搜索四套专属 Core 桥，以 Base64 注入 Runner，结束时关闭夹具并删除临时运行文件。历史桥先通过真实 submit 创建 23 个合成 operation，两个历史 UI 用例各提交一次；搜索桥独立创建 70 个已完成 seed，两个搜索 UI 用例各提交一次。最终四桥分别 3、1、25、72 个 operation，每项恰好一次接纳提交。直接从未配置桥的 Xcode Test 入口运行这些用例会明确失败，请使用本脚本完成正式验收。真实 Core 检查需要系统允许私有 Unix socket；受执行环境限制而未执行的检查不计通过。
+UI 阶段自动启动正常/失败渲染桥，以及原有正常、丢提交响应、历史、搜索四桥和会话选择 normal/drop 两桥，共六套专属 Core 桥，以 Base64 注入 Runner，结束时关闭夹具并删除临时运行文件。历史桥先通过真实 submit 创建 23 个合成 operation，两个历史 UI 用例各提交一次；搜索桥独立创建 70 个已完成 seed，两个搜索 UI 用例各提交一次。原四桥分别 3、1、25、72 个 operation；新增同角色会话 normal/drop 两桥分别 4、3 个 operation，每桥先真实提交两个种子。每项恰好一次接纳提交。直接从未配置桥的 Xcode Test 入口运行这些用例会明确失败，请使用本脚本完成正式验收。真实 Core 检查需要系统允许私有 Unix socket；受执行环境限制而未执行的检查不计通过。
 
-`core-network` 自动核对操作身份和 SQLite；`history-network` 核对逐页内容与固定快照；`search-network` 核对完整搜索结果、原文身份及同阶段 SQLite 字面匹配 oracle。正式 XCResult 的四份 Core、两份历史和两份搜索附件，分别与 UI 自己的 `core-runtime/`、`history-runtime/`、`search-runtime/` 对账。网络探针或另一阶段的数据库不能替代原生证据。步骤见 [Core 会话说明](core-session.md)、[Core 历史说明](core-history.md)和 [Core 搜索说明](core-search.md)。
+`core-network` 自动核对操作身份和 SQLite；`history-network` 核对逐页内容与固定快照；`search-network` 核对完整搜索结果、原文身份及同阶段 SQLite 字面匹配 oracle。正式 XCResult 的四份 Core、两份历史和两份搜索附件，分别与 UI 自己的 `core-runtime/`、`history-runtime/`、`search-runtime/` 对账。新增两份会话选择附件还须与 UI 自己的 `conversation-runtime/normal` 和 `dropped-response` 对账，共十份正式附件。网络探针或另一阶段的数据库不能替代原生证据。步骤见 [Core 会话选择说明](core-conversations.md)及 [Core 会话说明](core-session.md)、[Core 历史说明](core-history.md)和 [Core 搜索说明](core-search.md)。
 
 优先选择已启动、iOS 17 或以上的可用 iPhone Simulator。可以用 `--simulator-id <UDID>` 或 `IOS_SIMULATOR_ID` 指定已存在的设备。脚本不擦除或关闭模拟器，构建目录与 `.xcresult` 均保存在仓库外。
 
@@ -201,4 +212,4 @@ PR #183 合并提交为 `f47ff8959dd703d8d0779c093e1a36be810e66b9`，合并树 `
 
 同一正式构建在 iPhone 17e 完成七组界面专项、保留 51 张截图，旧页新消息的记录坐标保持，连续两次回到最新均到页末。按钮对比度浅色 12.34∶1、深色 10.37∶1。VoiceOver 实听、真机及 IOS-02 完整真实素材专项未执行。
 
-PR #191 合并提交为 `fb9769c187356155ed11bedc7b4d1792969bb605`，合并树 `7f66d4a0e6ff7049d959ee6df53a16389e635984` 已核对；iOS 子树与受测版本一致。IOS-06 的通过结论须来自自己的最终干净提交、仓库四组和当前十一阶段。
+PR #191 合并提交为 `fb9769c187356155ed11bedc7b4d1792969bb605`，合并树 `7f66d4a0e6ff7049d959ee6df53a16389e635984` 已核对；iOS 子树与受测版本一致。IOS-06 已通过自己的最终干净提交、仓库四组和当时十一阶段；IOS-07 的通过结论须来自新的最终提交和当前十二阶段。

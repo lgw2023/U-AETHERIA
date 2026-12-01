@@ -1269,11 +1269,344 @@ final class PreviewSmokeTests: XCTestCase {
         add(receipt)
     }
 
+    @MainActor
+    func testCoreConversationsSelectionPreservesDraftsAndIsolatesReaders() throws {
+        let fixture = try conversationFixture(dropped: false)
+        let a = try XCTUnwrap(fixture["conversation_a_id"] as? String)
+        let b = try XCTUnwrap(fixture["conversation_b_id"] as? String)
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_CONVERSATIONS_CONFIG_BASE64", conversationsEvidence: true)
+        var sessions = [try conversationSession("initial-a")]
+        let directory = try initialConversationDirectory()
+        let beforeSame = try conversationBindingLease()
+        let current = try conversationButton(a)
+        XCTAssertFalse(current.isEnabled)
+        current.tap()
+        let afterSame = try conversationBindingLease()
+        XCTAssertEqual(afterSame, beforeSame)
+
+        selectCoreTab("对话")
+        let draftA = "ios07 native draft A"
+        enterCoreDraft(draftA)
+        selectCoreTab("历史")
+        let historyA = try readHistoryPage()
+        try submitSearchQuery("mock reply", speaker: "assistant")
+        let searchA = try readSearchRecord("conversation-a")
+        let hit = try XCTUnwrap(searchItems(searchA).first)
+        tapCoreControl("core.search.open.\(try historyInteger(hit, "seq"))")
+        let locationA = try readLocationRecord("conversation-a", maximumBodyAssertions: 3)
+
+        try chooseConversation(b)
+        sessions.append(try conversationSession("selected-b"))
+        let cleared = ["history": readCoreValue("core.conversations.historyCleared") == "true",
+                       "search_results": readCoreValue("core.conversations.searchCleared") == "true",
+                       "search_location": readCoreValue("core.conversations.locationCleared") == "true"]
+        XCTAssertTrue(cleared.values.allSatisfy { $0 })
+        selectCoreTab("对话")
+        XCTAssertFalse(app.staticTexts["core.submitted"].exists)
+        let draftB = "ios07 native draft B"
+        enterCoreDraft(draftB)
+
+        try chooseConversation(a)
+        sessions.append(try conversationSession("returned-a"))
+        selectCoreTab("对话")
+        let restoredA = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(restoredA, draftA)
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        let operationA = try conversationOperation("selection-a")
+        selectCoreTab("对话")
+        enterCoreDraft("ios07 next draft A")
+
+        try chooseConversation(b)
+        sessions.append(try conversationSession("returned-b"))
+        selectCoreTab("对话")
+        let restoredB = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(restoredB, draftB)
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        let operationB = try conversationOperation("selection-b")
+        XCTAssertNotEqual(operationA["operation"] as? String, operationB["operation"] as? String)
+        XCTAssertEqual(operationA["conversation_id"] as? String, a)
+        XCTAssertEqual(operationB["conversation_id"] as? String, b)
+        selectCoreTab("历史")
+        tapCoreControl("core.history.latest")
+        let historyB = try readHistoryPage()
+        XCTAssertEqual(historyB["conversation_id"] as? String, b)
+        XCTAssertFalse(try XCTUnwrap(historyB["items"] as? [[String: Any]]).contains {
+            $0["content"] as? String == draftA
+        })
+        try submitSearchQuery("mock reply", speaker: "assistant")
+        let searchB = try readSearchRecord("conversation-b")
+        XCTAssertEqual(searchB["conversation_id"] as? String, b)
+        XCTAssertTrue(Set(try searchMessageIDs(searchA)).isDisjoint(with: try searchMessageIDs(searchB)))
+
+        selectCoreTab("对话")
+        let nextDraft = "ios07 next draft B"
+        enterCoreDraft(nextDraft)
+        selectCoreTab("连接")
+        let beforeReconnect = coreAppliedLease()
+        tapCoreControl("core.action.disconnect")
+        tapCoreControl("core.action.reconnect")
+        waitForCoreAppliedLease(after: beforeReconnect)
+        sessions.append(try conversationSession("reconnected-b"))
+        let reconnectLease = coreAppliedLease()
+        let reconnectB = coreReceipt()
+        XCTAssertEqual(readCoreValue("core.conversationID"), b)
+        selectCoreTab("对话")
+        let afterReconnect = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(afterReconnect, nextDraft)
+        try conversationHomeAndReconcile()
+        sessions.append(try conversationSession("home-b"))
+        let homeLease = coreAppliedLease()
+        let homeB = coreReceipt()
+        XCTAssertEqual(reconnectB, homeB)
+        XCTAssertEqual(homeB.operation, operationB["operation"] as? String)
+        XCTAssertEqual(homeB.turn, operationB["turn_id"] as? String)
+        XCTAssertEqual(homeB.generation, operationB["core_generation"] as? String)
+        XCTAssertEqual(readCoreValue("core.conversationID"), b)
+        selectCoreTab("对话")
+        let afterHome = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(afterHome, nextDraft)
+        capture("core-conversations-drafts-and-selected-scope")
+        try attachNativeConversations("conversation-native-selection", directory: directory, sessions: sessions,
+            operations: [operationA, operationB],
+            checks: ["drafts": ["a_before": draftA, "a_restored": restoredA, "b_before": draftB,
+                                "b_restored": restoredB, "next_before_reconnect": nextDraft,
+                                "next_after_reconnect": afterReconnect, "next_after_home": afterHome],
+                     "same_id": ["before_lease": beforeSame, "after_lease": afterSame],
+                     "cleared_readers": cleared,
+                     "original_operation": ["after_reconnect": reconnectB.operation, "after_home": homeB.operation],
+                     "recovery_leases": ["before_reconnect": beforeReconnect, "after_reconnect": reconnectLease,
+                                         "after_home": homeLease]],
+            history: [historyA, historyB], searches: [searchA, searchB], locations: [locationA])
+    }
+
+    @MainActor
+    func testCoreConversationsPendingOperationBlocksSelectionAndRecovers() throws {
+        let fixture = try conversationFixture(dropped: true)
+        let a = try XCTUnwrap(fixture["conversation_a_id"] as? String)
+        let b = try XCTUnwrap(fixture["conversation_b_id"] as? String)
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_CONVERSATIONS_DROP_CONFIG_BASE64", conversationsEvidence: true)
+        var sessions = [try conversationSession("initial-a")]
+        let directory = try initialConversationDirectory()
+        // Preload the target page before starting Core's existing 45-second
+        // hold. Pending checks stay short; recovery also checks its terminal.
+        _ = try conversationButton(b, refresh: false)
+        selectCoreTab("对话")
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 结果待核对")
+        let draft = "ios07 pending draft A"
+        enterCoreDraft(draft)
+        let original = coreReceipt().operation
+        let unknownBlocked = !(try conversationButton(b, refresh: false)).isEnabled
+        XCTAssertTrue(unknownBlocked)
+        selectCoreTab("对话")
+        tapCoreControl("core.action.reconcile")
+        assertCoreLabel("core.partial", "mock")
+        let activeBlocked = !(try conversationButton(b, refresh: false)).isEnabled
+        XCTAssertTrue(activeBlocked)
+        selectCoreTab("对话")
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        let operation = try conversationOperation("active-cancelled")
+        let afterCancel = try XCTUnwrap(operation["operation"] as? String)
+        XCTAssertEqual(afterCancel, original)
+        selectCoreTab("连接")
+        let beforeReconnect = coreAppliedLease()
+        tapCoreControl("core.action.disconnect")
+        let offlineBlocked = !(try conversationButton(b, refresh: false)).isEnabled
+        XCTAssertTrue(offlineBlocked)
+        selectCoreTab("连接")
+        tapCoreControl("core.action.reconnect")
+        waitForCoreAppliedLease(after: beforeReconnect)
+        let afterReconnectLease = coreAppliedLease()
+        let afterReconnectOperation = coreReceipt().operation
+        XCTAssertEqual(afterReconnectOperation, original)
+        selectCoreTab("对话")
+        let afterReconnectDraft = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(afterReconnectDraft, draft)
+        try conversationHomeAndReconcile()
+        let afterHomeLease = coreAppliedLease()
+        let afterHomeOperation = coreReceipt().operation
+        XCTAssertEqual(afterHomeOperation, original)
+        selectCoreTab("对话")
+        let afterHomeDraft = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(afterHomeDraft, draft)
+        try chooseConversation(b)
+        sessions.append(try conversationSession("selected-b"))
+        try chooseConversation(a)
+        sessions.append(try conversationSession("returned-a"))
+        selectCoreTab("对话")
+        let returnedDraft = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(returnedDraft, draft)
+        reveal(coreDraft)
+        coreDraft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        coreDraft.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.78)).tap()
+        app.typeText(" kept")
+        let appendedDraft = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(appendedDraft, draft + " kept")
+        tapButton("core.keyboard.dismiss")
+        capture("core-conversations-pending-recovery-original-draft")
+        try attachNativeConversations("conversation-native-active", directory: directory, sessions: sessions,
+            operations: [operation],
+            checks: ["blocked": ["unknown": unknownBlocked, "active": activeBlocked, "offline": offlineBlocked],
+                     "original_operation": ["before": original, "after_reconnect": afterReconnectOperation,
+                                            "after_home": afterHomeOperation, "after_cancel": afterCancel],
+                     "drafts": ["before": draft, "after_reconnect": afterReconnectDraft,
+                                "after_home": afterHomeDraft, "after_return": returnedDraft, "after_append": appendedDraft],
+                     "recovery_leases": ["before_reconnect": beforeReconnect,
+                                         "after_reconnect": afterReconnectLease, "after_home": afterHomeLease]])
+    }
+
+    private func conversationFixture(dropped: Bool) throws -> [String: Any] {
+        let key = dropped ? "AETHERIA_CORE_CONVERSATIONS_DROP_FIXTURE_BASE64" : "AETHERIA_CORE_CONVERSATIONS_FIXTURE_BASE64"
+        let encoded = try XCTUnwrap(ProcessInfo.processInfo.environment[key])
+        let data = try XCTUnwrap(Data(base64Encoded: encoded))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+    }
+
+    @MainActor
+    private func initialConversationDirectory() throws -> [[String: Any]] {
+        selectCoreTab("会话")
+        var records = [[String: Any]]()
+        var seen = Set<String>()
+        for index in 0..<4 {
+            let record = try conversationDirectory("initial-\(index)")
+            let page = try XCTUnwrap(record["conversations"] as? [String: Any])
+            let items = try XCTUnwrap(page["items"] as? [[String: Any]])
+            let ids = try items.map { try XCTUnwrap($0["conversation_id"] as? String) }
+            XCTAssertTrue(seen.isDisjoint(with: ids))
+            seen.formUnion(ids)
+            records.append(record)
+            if record["has_next"] as? Bool != true { break }
+            tapCoreControl("core.conversations.next")
+        }
+        XCTAssertEqual(records.count, 2)
+        XCTAssertEqual(seen.count, 18)
+        XCTAssertEqual(records.last?["has_next"] as? Bool, false)
+        return records
+    }
+
+    @MainActor
+    private func conversationDirectory(_ scenario: String) throws -> [String: Any] {
+        selectCoreTab("会话")
+        XCTAssertTrue(app.staticTexts["core.conversations.loaded"].waitForExistence(timeout: 10))
+        assertCoreLabel("core.conversations.loading", "读取就绪")
+        selectCoreTab("连接")
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(readCoreValue("core.conversations.receipt").utf8)) as? [String: Any])
+        record["scenario"] = scenario
+        let page = try XCTUnwrap(record["conversations"] as? [String: Any])
+        let items = try XCTUnwrap(page["items"] as? [[String: Any]])
+        selectCoreTab("会话")
+        for item in items {
+            let id = try XCTUnwrap(item["conversation_id"] as? String)
+            let number = try historyInteger(item, "number")
+            let expected = item["title"] as? String ?? "会话 \(number)"
+            XCTAssertEqual(app.staticTexts["core.conversations.title.\(id)"].label, expected)
+        }
+        return record
+    }
+
+    @MainActor
+    private func conversationButton(_ id: String, refresh: Bool = true) throws -> XCUIElement {
+        selectCoreTab("会话")
+        if refresh { tapCoreControl("core.conversations.refresh") }
+        assertCoreLabel("core.conversations.loading", "读取就绪")
+        for _ in 0..<3 {
+            let button = app.buttons["core.conversations.select.\(id)"]
+            if button.exists { reveal(button); return button }
+            let next = app.buttons["core.conversations.next"]
+            if !next.isEnabled { break }
+            tapCoreControl("core.conversations.next")
+            assertCoreLabel("core.conversations.loading", "读取就绪")
+        }
+        XCTFail("Expected conversation was not present in the real Core directory")
+        throw CoreFixtureError.missingConfiguration
+    }
+
+    @MainActor
+    private func chooseConversation(_ id: String) throws {
+        let button = try conversationButton(id)
+        XCTAssertTrue(button.isEnabled)
+        button.tap()
+        XCTAssertTrue(app.navigationBars["Core 对话"].waitForExistence(timeout: 10))
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        selectCoreTab("连接")
+        assertCoreLabel("core.conversationID", id)
+    }
+
+    @MainActor
+    private func conversationSession(_ scenario: String) throws -> [String: Any] {
+        selectCoreTab("连接")
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(readCoreValue("core.conversations.sessionReceipt").utf8)) as? [String: Any])
+        record["scenario"] = scenario
+        return record
+    }
+
+    @MainActor
+    private func conversationBindingLease() throws -> UInt64 {
+        selectCoreTab("连接")
+        return try XCTUnwrap(UInt64(readCoreValue("core.conversations.bindingLease")))
+    }
+
+    @MainActor
+    private func conversationOperation(_ scenario: String) throws -> [String: Any] {
+        var record = try historyOperationEvidence()
+        let session = try conversationSession(scenario)
+        for key in ["protocol", "bridge_id", "owner_id", "character_id", "conversation_id", "core_generation"] {
+            record[key] = try XCTUnwrap(session[key])
+        }
+        record["scenario"] = scenario
+        return record
+    }
+
+    @MainActor
+    private func conversationHomeAndReconcile() throws {
+        selectCoreTab("连接")
+        let before = coreAppliedLease()
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(predicate: NSPredicate { candidate, _ in
+            guard let application = candidate as? XCUIApplication else { return false }
+            return application.state == .runningBackground || application.state == .runningBackgroundSuspended
+        }, object: app)
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        selectCoreTab("对话")
+        tapCoreControl("core.action.reconcile")
+        selectCoreTab("连接")
+        waitForCoreAppliedLease(after: before)
+    }
+
+    @MainActor
+    private func attachNativeConversations(_ scenario: String, directory: [[String: Any]],
+                                           sessions: [[String: Any]], operations: [[String: Any]],
+                                           checks: [String: Any], history: [[String: Any]] = [],
+                                           searches: [[String: Any]] = [],
+                                           locations: [[String: Any]] = []) throws {
+        var checkFields = checks
+        let recovery = checkFields.removeValue(forKey: "recovery_leases")
+        var value: [String: Any] = ["protocol": 1, "scenario": scenario, "directory": directory,
+                                  "sessions": sessions, "operations": operations, "checks": checkFields,
+                                  "history_pages": history, "searches": searches, "locations": locations]
+        if let recovery { value["recovery_leases"] = recovery }
+        let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .prettyPrinted])
+        let receipt = XCTAttachment(string: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        receipt.name = scenario
+        receipt.lifetime = .keepAlways
+        add(receipt)
+    }
+
     private enum CoreFixtureError: Error { case missingConfiguration }
 
     @MainActor
     private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
-                                   historyEvidence: Bool = false, searchEvidence: Bool = false) throws {
+                                   historyEvidence: Bool = false, searchEvidence: Bool = false,
+                                   conversationsEvidence: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -1284,6 +1617,10 @@ final class PreviewSmokeTests: XCTestCase {
         app.launchArguments = ["--preview-core-session"]
         if historyEvidence { app.launchArguments.append("--preview-history-evidence") }
         if searchEvidence { app.launchArguments.append("--preview-search-evidence") }
+        if conversationsEvidence {
+            app.launchArguments += ["--preview-core-conversations", "--preview-conversations-evidence",
+                                    "--preview-history-evidence", "--preview-search-evidence"]
+        }
         // Preserve Base64 through .xctestrun and never attach the secret-bearing
         // launch configuration to XCResult or test failure messages.
         app.launchEnvironment["AETHERIA_CORE_CONFIG_BASE64"] = encoded
@@ -1313,7 +1650,8 @@ final class PreviewSmokeTests: XCTestCase {
     private func tapCoreControl(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
         let control = app.buttons.matching(identifier: identifier).firstMatch
         reveal(control, file: file, line: line)
-        if (identifier.hasPrefix("core.history.") || identifier.hasPrefix("core.search.")), !control.isEnabled {
+        if (identifier.hasPrefix("core.history.") || identifier.hasPrefix("core.search.")
+            || identifier.hasPrefix("core.conversations.")), !control.isEnabled {
             let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: control)
             XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed, file: file, line: line)
         }
@@ -1337,7 +1675,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private func selectCoreTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[label]
-        let title = ["连接": "Core 连接", "历史": "Core 历史", "搜索": "Core 搜索"][label] ?? "Core 对话"
+        let title = ["连接": "Core 连接", "历史": "Core 历史", "搜索": "Core 搜索", "会话": "Core 会话"][label] ?? "Core 对话"
         let screen = app.navigationBars[title]
         XCTAssertTrue(tab.exists || tab.waitForExistence(timeout: 5), file: file, line: line)
         if !tab.isSelected { tab.tap() }

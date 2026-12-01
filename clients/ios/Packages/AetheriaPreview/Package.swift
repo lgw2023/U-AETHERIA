@@ -8,7 +8,8 @@ let package = Package(
         .library(name: "AetheriaPreview", targets: ["AetheriaPreview"]),
         .executable(name: "CoreSessionProbe", targets: ["CoreSessionProbe"]),
         .executable(name: "CoreHistoryProbe", targets: ["CoreHistoryProbe"]),
-        .executable(name: "CoreHistorySearchProbe", targets: ["CoreHistorySearchProbe"])
+        .executable(name: "CoreHistorySearchProbe", targets: ["CoreHistorySearchProbe"]),
+        .executable(name: "CoreConversationsProbe", targets: ["CoreConversationsProbe"])
     ],
     targets: [
         .target(name: "AetheriaPreview"),
@@ -18,6 +19,8 @@ let package = Package(
                           path: "Executables/CoreHistoryProbe"),
         .executableTarget(name: "CoreHistorySearchProbe", dependencies: ["AetheriaPreview"],
                           path: "Executables/CoreHistorySearchProbe"),
+        .executableTarget(name: "CoreConversationsProbe", dependencies: ["AetheriaPreview"],
+                          path: "Executables/CoreConversationsProbe"),
         .testTarget(name: "AetheriaPreviewTests", dependencies: ["AetheriaPreview"],
                     resources: [.copy("Fixtures")])
     ]
