@@ -173,7 +173,7 @@ def installed_assisted(core, scope, act, press, endpoint):
             ON q.context_session=b.session WHERE conversation_id=?""",(other,)).fetchone()[0])
     ref, = meta["cognitive_manifest"]["included_refs"]["memory"]
     assert ref["version"]==1 and ref["recall_receipt"] and ref["evidence"]
-    return dict(preview=preview,candidate=candidate,memory=ref,source=scope.conversation_id,recall=other,
+    return dict(preview=preview,candidate=candidate,memory=ref,source_conversation=scope.conversation_id,recall_conversation=other,
                 extraction=endpoint.requests[1],ordinary=endpoint.requests[2],real_provider_http=0)
 
 

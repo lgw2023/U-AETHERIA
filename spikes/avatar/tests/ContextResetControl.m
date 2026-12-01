@@ -60,6 +60,12 @@ int main(int argc, const char **argv) {
                 if ([action isEqual:@"close-window"]) return press(attr(window,kAXCloseButtonAttribute));
                 if ([action hasPrefix:@"memory-"] && [title isEqual:@"角色记忆"]) {
                     id area = find(window,@"AXTextArea",@"获准来源",12);
+                    if ([action isEqual:@"memory-capability"]) {
+                        id assisted = find(window,@"AXButton",@"模型辅助提取…",12);
+                        id local = find(window,@"AXButton",@"提取候选",12);
+                        if (!assisted || !local) return 6;
+                        return emit(@{@"assisted":attr(assisted,kAXEnabledAttribute), @"local":attr(local,kAXEnabledAttribute)});
+                    }
                     if ([action isEqual:@"memory-read"]) {
                         NSMutableArray *labels = [NSMutableArray new];
                         collectLabels(window,labels,12);
