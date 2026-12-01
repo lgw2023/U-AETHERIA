@@ -818,6 +818,8 @@ class CoreBridge:
             if path in MANAGEMENT_WRITES and self._drop_management_response and not self._management_dropped:
                 dropped = True
                 self._management_dropped = True
+            if path in MANAGEMENT_WRITES:
+                self._management.writes[-1]["response_dropped"] = dropped
             if path in HISTORY_ROUTES:
                 self._record_history(path, generation, result)
             elif path in SEARCH_ROUTES:
@@ -1003,6 +1005,11 @@ class CoreBridge:
                             conversations.append(item)
                     if self._management is not None:
                         management_audit = self._management.audit(db)
+                        management_audit.update(
+                            schema_version=db.execute("PRAGMA user_version").fetchone()[0],
+                            live_admissions=db.execute("SELECT count(*) FROM live_admissions").fetchone()[0],
+                            proactive_attempts=db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0],
+                            proactive_grants=db.execute("SELECT count(*) FROM proactive_grants").fetchone()[0])
                 finally:
                     db.close()
             admitted = self._admissions

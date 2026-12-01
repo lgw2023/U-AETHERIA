@@ -1,6 +1,6 @@
 # IOS-08 会话管理 · 开发候选
 
-[Issue #212](https://github.com/lgw2023/U-AETHERIA/issues/212) 承接已验收合并的 IOS-07。复用 Core A15 持久会话命令。当前提供桥、Swift 状态/传输、原生候选入口、协议和网络测试源码；正式 Host/Core、Swift/Xcode、独立原生证据及最终 Mac 门禁仍待执行，不代表产品已交付。
+[Issue #212](https://github.com/lgw2023/U-AETHERIA/issues/212) 承接已验收合并的 IOS-07。复用 Core A15 持久会话命令。本分支包含 Swift 状态与传输、原生管理入口、协议探针与独立原生验收。最终受测提交、执行结果和证据索引见 [PR #214](https://github.com/lgw2023/U-AETHERIA/pull/214)。
 
 ## 操作范围
 
@@ -38,6 +38,12 @@ management.py 记录实际尝试 key/digest 和已验证回执（包括故障注
 python3 -B clients/ios/scripts/management_network_checks.py --output /ABS/EVIDENCE/management-network
 ```
 
-**待完成的原生证据工作：** 在 validate.py 的 UI ExitStack 中追加独立管理 fixture（不混入已有六桥），新增原生用例及附件、same-stage SQLite/receipt/oracle join；继续保留旧22项 UI、十份原附件及3/1/25/72/4/3 operation 计数。新管理 fixture 验证实际点击确认、取消、丢回执、重连/Home、版本冲突、草稿/绑定和原历史保留；原生验收须实际读取控件值并绑定真实响应，不以网络 probe 数据替代。为管理 reader 建立按时间点的 SQLite 只读证据，校验新增原生附件与同阶段独立资料；不要用最终目录检查早期可变目录。补充错误处理和 UI 可达性，特别是长目录到目标操作区的定位。可在 Mac 诊断时补齐并签署小范围修复。
+第七套 UI fixture 单独启动合成 Host/Core，先通过 Core 建目录并通过 HTTP 播种 A/B 历史，再记录每次目录、目标和写请求当时的只读 SQLite 投影。故障注入分别在目标改名确认后制造版本冲突、在另一个目标写入后丢回应并模拟后续改名。测试通过可访问性控件读取原命令和实际结果，附件保留当前绑定、草稿、显式发送计数和前后历史。正式入口自动导出同一次 XCResult 的附件并核对三份管理记录，索引位于 `management-runtime/management-joined.json`。既有六桥及十份附件仍按 IOS-07 说明核对。独立重核命令如下。
+
+```sh
+python3 -B clients/ios/scripts/management_test_support.py \
+  --runtime "$IOS_OUTPUT/management-runtime" --exported "$IOS_OUTPUT/ui-attachments" \
+  --output "$EVIDENCE/rechecked-management"
+```
 
 最终同一干净提交串行仓库四组与 iOS 13 阶段，全退出0、零跳过、两摘要 clean_commit=true；新增原生专项通过、真实 XCTest 附件独立对账后才可合并。深浅色、最大字号、键盘、横屏、减少动态、AX、返回焦点；同构建证据与失败保全；清理 owned 进程/配置/资料及恢复 Simulator。VoiceOver 实听、真机、完整真实素材按实际记录。GitHub Actions 保持关闭。A20/A21/A22 为已合并共享主线，禁止启用真实 Provider 或主动陪伴配置；验证 schema 16 正常启动、管理写入无额外模型准入。

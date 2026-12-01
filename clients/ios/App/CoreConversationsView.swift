@@ -158,102 +158,139 @@ private struct CoreConversationManagementView: View {
     @State private var confirmation: CoreManagementCommand?
     @State private var showConfirmation = false
     @State private var confirmationMessage = ""
+    @AccessibilityFocusState private var accessibilityFocus: Focus?
+    private enum Focus { case target, active, reconcile, receipt }
+
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                CoreConversationBinding(store: store)
-                Text("创建、改名、归档与恢复只修改会话目录，不会发送消息。归档不是删除，原历史和未发送草稿保留。")
-                    .fixedSize(horizontal: false, vertical: true)
-                if let pending = store.management.pending {
-                    Text("原管理请求尚未核对。请保持原目标并核对，不能另建请求。")
-                        .accessibilityIdentifier("core.management.pending")
-                    control("核对原请求", id: "core.management.reconcile",
-                            disabled: !store.management.canReconcile) {
-                        store.reconcileManagement()
-                    }
-                    Text("操作：\(actionName(pending.action))")
-                } else {
-                    control("在用会话", id: "core.management.active", disabled: !store.management.canRead) {
-                        store.loadManagement("active")
-                    }
-                    control("已归档会话", id: "core.management.archived", disabled: !store.management.canRead) {
-                        store.loadManagement("archived")
-                    }
-                    if let page = store.management.page {
-                        control("新建会话…", id: "core.management.create", disabled: !store.canManageWrite) {
-                            propose(.create, target: nil, permission: page.parent.permissionVersion)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    CoreConversationBinding(store: store).id("management-top")
+                    Text("创建、改名、归档与恢复只修改会话目录，不会发送消息。归档不是删除，原历史和未发送草稿保留。")
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let pending = store.management.pending {
+                        Text("原管理请求尚未核对。请保持原目标并核对，不能另建请求。")
+                            .accessibilityIdentifier("core.management.pending")
+                        control("核对原请求", id: "core.management.reconcile",
+                                disabled: !store.management.canReconcile) {
+                            store.reconcileManagement()
                         }
-                        Text("本页 \(page.items.count) 个\(store.management.filterState == "active" ? "在用" : "已归档")会话")
-                        ForEach(page.items) { item in
+                        .accessibilityFocused($accessibilityFocus, equals: .reconcile)
+                        Text("操作：\(actionName(pending.action))")
+                    } else {
+                        if store.management.target == nil {
+                            control("在用会话", id: "core.management.active", disabled: !store.management.canRead) {
+                                store.loadManagement("active")
+                            }
+                            .accessibilityFocused($accessibilityFocus, equals: .active)
+                            control("已归档会话", id: "core.management.archived", disabled: !store.management.canRead) {
+                                store.loadManagement("archived")
+                            }
+                            if let page = store.management.page {
+                                control("新建会话…", id: "core.management.create", disabled: !store.canManageWrite) {
+                                    propose(.create, target: nil, permission: page.parent.permissionVersion)
+                                }
+                                Text("本页 \(page.items.count) 个\(store.management.filterState == "active" ? "在用" : "已归档")会话")
+                                control("下一页", id: "core.management.next",
+                                        disabled: !store.management.canRead || page.nextCursor == nil) {
+                                    store.nextManagement()
+                                }
+                                ForEach(page.items) { item in
+                                    PreviewPanel {
+                                        Text(item.displayTitle).font(.headline)
+                                        Text("编号 \(item.number) · \(item.conversationID.prefix(12))")
+                                            .font(.caption.monospaced()).foregroundStyle(.primary)
+                                            .accessibilityLabel("会话编号 \(item.number)，标识 \(item.conversationID)")
+                                        control("查看管理操作…", id: "core.management.target.\(item.conversationID)",
+                                                disabled: !store.management.canRead) {
+                                            store.previewManagement(item.conversationID)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if let target = store.management.target {
                             PreviewPanel {
-                                Text(item.displayTitle).font(.headline)
-                                Text("编号 \(item.number) · \(item.conversationID.prefix(12))")
-                                    .font(.caption.monospaced()).foregroundStyle(.primary)
-                                    .accessibilityLabel("会话编号 \(item.number)，标识 \(item.conversationID)")
-                                control("查看管理操作…", id: "core.management.target.\(item.conversationID)",
-                                        disabled: !store.management.canRead) {
-                                    store.previewManagement(item.conversationID)
+                                Text("目标：\(target.item.displayTitle)").font(.headline)
+                                    .accessibilityIdentifier("core.management.targetName")
+                                    .accessibilityFocused($accessibilityFocus, equals: .target)
+                                Text("编号 \(target.item.number)，标识 \(target.item.conversationID)")
+                                    .font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
+                                TextField("会话标题（可留空）", text: $titleInput)
+                                    .submitLabel(.done)
+                                    .textFieldStyle(.roundedBorder)
+                                    .accessibilityIdentifier("core.management.title")
+                                if !titleInput.isEmpty {
+                                    control("清空标题输入", id: "core.management.clearTitle", disabled: !store.canManageWrite) {
+                                        titleInput = ""
+                                    }
                                 }
-                            }
-                        }
-                        control("下一页", id: "core.management.next",
-                                disabled: !store.management.canRead || page.nextCursor == nil) {
-                            store.nextManagement()
-                        }
-                    }
-                    if let target = store.management.target {
-                        PreviewPanel {
-                            Text("目标：\(target.item.displayTitle)").font(.headline)
-                            Text("编号 \(target.item.number)，标识 \(target.item.conversationID)")
-                                .font(.caption.monospaced()).fixedSize(horizontal: false, vertical: true)
-                            TextField("会话标题（可留空）", text: $titleInput)
-                                .textFieldStyle(.roundedBorder)
-                                .accessibilityIdentifier("core.management.title")
-                            control("重命名…", id: "core.management.rename",
-                                    disabled: !store.canManageWrite || !CoreManagementCommand.validTitle(titleInput)) {
-                                propose(.rename, target: target.item, permission: target.permissionVersion)
-                            }
-                            if target.item.state == "active" {
-                                if target.item.conversationID == store.state.scope?.conversationID {
-                                    Text("先切换到其他会话，再归档当前会话。").font(.caption)
+                                control("重命名…", id: "core.management.rename",
+                                        disabled: !store.canManageWrite || !CoreManagementCommand.validTitle(titleInput)) {
+                                    propose(.rename, target: target.item, permission: target.permissionVersion)
                                 }
-                                control("归档…", id: "core.management.archive",
-                                        disabled: !store.canManageWrite || target.item.conversationID == store.state.scope?.conversationID) {
-                                    propose(.archive, target: target.item, permission: target.permissionVersion)
+                                if target.item.state == "active" {
+                                    if target.item.conversationID == store.state.scope?.conversationID {
+                                        Text("先切换到其他会话，再归档当前会话。").font(.caption)
+                                    }
+                                    control("归档…", id: "core.management.archive",
+                                            disabled: !store.canManageWrite || target.item.conversationID == store.state.scope?.conversationID) {
+                                        propose(.archive, target: target.item, permission: target.permissionVersion)
+                                    }
+                                } else {
+                                    control("恢复…", id: "core.management.restore", disabled: !store.canManageWrite) {
+                                        propose(.restore, target: target.item, permission: target.permissionVersion)
+                                    }
                                 }
-                            } else {
-                                control("恢复…", id: "core.management.restore", disabled: !store.canManageWrite) {
-                                    propose(.restore, target: target.item, permission: target.permissionVersion)
+                                control("关闭目标", id: "core.management.closeTarget", disabled: store.management.isBusy) {
+                                    store.dismissManagementPreview()
                                 }
-                            }
-                            control("关闭目标", id: "core.management.closeTarget", disabled: store.management.isBusy) {
-                                store.dismissManagementPreview()
                             }
                         }
                     }
+                    if ProcessInfo.processInfo.arguments.contains("--preview-management-evidence") {
+                        Text("管理核对记录")
+                            .accessibilityValue(store.managementEvidence)
+                            .accessibilityIdentifier("core.management.evidence")
+                    }
+                    if store.management.isBusy { ProgressView("正在核对…") }
+                    if let error = store.management.error {
+                        Text(error == "version_conflict" ? "目标已变化，请刷新、重新核对并确认。"
+                             : "管理请求未能核对（\(error)）。若仍待核对，请使用原请求。")
+                            .accessibilityIdentifier("core.management.error")
+                    }
+                    if let result = store.management.result, store.management.page == nil, store.management.target == nil {
+                        Text("已核对\(actionName(result.action))回执。当前：\(result.current.displayTitle) · \(result.current.state == "active" ? "在用" : "已归档")")
+                            .accessibilityIdentifier("core.management.receipt")
+                            .accessibilityFocused($accessibilityFocus, equals: .receipt)
+                        Text("请刷新目录。新建或恢复不会自动切换。")
+                    }
                 }
-                if store.management.isBusy { ProgressView("正在核对…") }
-                if let error = store.management.error {
-                    Text(error == "version_conflict" ? "目标已变化，请刷新、重新核对并确认。"
-                         : "管理请求未能核对（\(error)）。若仍待核对，请使用原请求。")
-                        .accessibilityIdentifier("core.management.error")
-                }
-                if let result = store.management.result {
-                    Text("已核对\(actionName(result.action))回执。当前：\(result.current.displayTitle) · \(result.current.state == "active" ? "在用" : "已归档")")
-                        .accessibilityIdentifier("core.management.receipt")
-                    Text("请刷新目录。新建或恢复不会自动切换。")
-                }
+                .padding()
             }
-            .padding()
+            .onChange(of: store.management.target) { _, _ in
+                proxy.scrollTo("management-top", anchor: .top)
+            }
+            .onChange(of: store.management.lastAppliedLease) { _, _ in
+                proxy.scrollTo("management-top", anchor: .top)
+            }
         }
         .navigationTitle("会话管理")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("关闭") { dismiss() } }
         }
+        .onDisappear { store.dismissManagementPreview() }
         .onChange(of: store.management.target) { _, next in
             titleInput = next?.item.title ?? ""
+            if next != nil { accessibilityFocus = .target }
+        }
+        .onChange(of: store.management.error) { _, error in
+            if error != nil { accessibilityFocus = store.management.pending == nil ? .active : .reconcile }
+        }
+        .onChange(of: store.management.result) { _, next in
+            if next != nil { accessibilityFocus = .receipt }
         }
         .alert("确认会话操作", isPresented: $showConfirmation) {
             Button("确认") {

@@ -23,6 +23,8 @@ def verify(result, audit):
             or audit.get("management_writes_truncated") is not False
             or audit.get("management_unreconciled_committed_keys") != []
             or audit.get("management_distinct_observed_keys") != 5
+            or tuple(audit.get(k) for k in ("schema_version", "live_admissions", "proactive_attempts", "proactive_grants"))
+                != (16, 0, 0, 0)
             or audit.get("operation_count") != 0 or audit.get("admissions") != []
             or audit.get("requests_truncated") is not False
             or not audit.get("cleanup") or not all(audit["cleanup"].values())):
@@ -42,7 +44,9 @@ def verify(result, audit):
                 or observed["receipt"] != record["receipt"]
                 or observed["current"] != current or observed["title_sha256"] != title_hash):
             raise RuntimeError("Swift management response differs from HTTP/SQLite audit")
-    return {"sqlite_matches_swift": True, "operations": 0, "distinct_receipts": 5, "observed_replies": 7}
+    return {"sqlite_matches_swift": True, "operations": audit["operation_count"],
+            "distinct_receipts": len(audit["management_receipts"]), "validated_replies": len(writes),
+            "observed_replies": len(records), "schema": audit["schema_version"], "live_admissions": audit["live_admissions"]}
 
 
 def main():

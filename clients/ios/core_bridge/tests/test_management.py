@@ -146,6 +146,10 @@ class ManagementIntegrationTests(unittest.TestCase):
         # validation. Reconcile using exactly the same command.
         with self.assertRaises(http.client.RemoteDisconnected):
             self.request("/ios08/create", create)
+        pending_audit = self.bridge.audit()
+        self.assertFalse(pending_audit["management_writes_match_ledger"])
+        self.assertEqual(pending_audit["management_unreconciled_committed_keys"],
+                         [[self.bridge._scope["owner_id"], create["request_key"]]])
         first = self.checked("/ios08/create", create)
         target = first["current"]["conversation_id"]
         self.assertNotEqual(target, self.common["conversation_id"])

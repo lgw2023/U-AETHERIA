@@ -1606,7 +1606,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
                                    historyEvidence: Bool = false, searchEvidence: Bool = false,
-                                   conversationsEvidence: Bool = false) throws {
+                                   conversationsEvidence: Bool = false, management: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -1615,6 +1615,7 @@ final class PreviewSmokeTests: XCTestCase {
         }
         app.terminate()
         app.launchArguments = ["--preview-core-session"]
+        if management { app.launchArguments += ["--preview-core-management", "--preview-management-evidence"] }
         if historyEvidence { app.launchArguments.append("--preview-history-evidence") }
         if searchEvidence { app.launchArguments.append("--preview-search-evidence") }
         if conversationsEvidence {
@@ -2110,5 +2111,322 @@ final class PreviewSmokeTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+}
+
+extension PreviewSmokeTests {
+    @MainActor
+    private func launchManagement() throws -> [String: String] {
+        let config = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_MANAGEMENT_FIXTURE_BASE64"])
+        let raw = try XCTUnwrap(Data(base64Encoded: config))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: raw) as? [String: Any])
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_MANAGEMENT_CONFIG_BASE64",
+                              conversationsEvidence: true, management: true)
+        return fixture.compactMapValues { $0 as? String }
+    }
+
+    @MainActor
+    private func openManagement() {
+        selectCoreTab("会话")
+        tapCoreControl("core.management.open")
+        XCTAssertTrue(app.navigationBars["会话管理"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func closeManagement() {
+        app.navigationBars["会话管理"].buttons["关闭"].tap()
+        XCTAssertTrue(app.navigationBars["Core 会话"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    private func revealManagement(_ element: XCUIElement) {
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        let scroll = app.scrollViews.containing(.staticText, identifier: "core.management.evidence").firstMatch
+        let top = max(scroll.frame.minY, app.navigationBars["会话管理"].frame.maxY) + 6
+        let bottom = min(scroll.frame.maxY, app.windows.firstMatch.frame.maxY) - 24
+        for _ in 0..<32 {
+            let frame = element.frame
+            if frame.minY >= top && frame.maxY <= bottom && element.isHittable { return }
+            let gap = frame.minY < top ? top - frame.minY : bottom - frame.maxY
+            let distance = min(max(abs(gap) + 12, 60), (bottom - top) * 0.65)
+            let delta = gap > 0 ? distance : -distance
+            let center = (top + bottom) / 2
+            let start = scroll.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: scroll.frame.width * 0.90, dy: center - delta / 2 - scroll.frame.minY))
+            start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: delta)),
+                        withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        XCTFail("Management element outside sheet content: \(element.identifier) \(element.frame)")
+    }
+
+    @MainActor
+    private func managementTap(_ name: String) {
+        let button = app.buttons["core.management." + name]
+        revealManagement(button)
+        XCTAssertTrue(button.isEnabled, name)
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    }
+
+    @MainActor
+    private func managementRecord(_ kind: String) throws -> [String: Any] {
+        let text = app.staticTexts["core.management.evidence"]
+        let value = try XCTUnwrap(text.value as? String)
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(value.utf8)) as? [String: Any])
+        record["kind"] = kind
+        return record
+    }
+
+    @MainActor
+    private func managementPage(_ filter: String, records: inout [[String: Any]]) throws -> [String] {
+        managementTap(filter)
+        XCTAssertTrue(app.buttons["core.management.create"].waitForExistence(timeout: 5))
+        let rec = try managementRecord("page")
+        let page = try XCTUnwrap(rec["page"] as? [String: Any])
+        let items = try XCTUnwrap(page["items"] as? [[String: Any]])
+        records.append(rec)
+        return try items.map { try XCTUnwrap($0["conversation_id"] as? String) }
+    }
+
+    @MainActor
+    private func managementTarget(_ id: String, archived: Bool = false, records: inout [[String: Any]]) throws {
+        var ids = try managementPage(archived ? "archived" : "active", records: &records)
+        if !ids.contains(id) { ids = try managementPage("next", records: &records) }
+        XCTAssertTrue(ids.contains(id))
+        managementTap("target." + id)
+        XCTAssertTrue(app.staticTexts["core.management.targetName"].waitForExistence(timeout: 5))
+        let rec = try managementRecord("target")
+        let target = try XCTUnwrap(rec["target"] as? [String: Any])
+        XCTAssertEqual(target["conversation_id"] as? String, id)
+        records.append(rec)
+    }
+
+    @MainActor
+    private func editManagementTitle(_ title: String) {
+        let field = app.textFields["core.management.title"]
+        if app.buttons["core.management.clearTitle"].exists { managementTap("clearTitle") }
+        revealManagement(field)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        if !title.isEmpty { field.typeText(title) }
+        field.typeText("\n")
+        XCTAssertTrue(waitForKeyboardHidden())
+        if !title.isEmpty { XCTAssertEqual(field.value as? String, title) }
+    }
+
+    @MainActor
+    private func managementConfirm(_ action: String, target: String? = nil, cancel: Bool = false) {
+        managementTap(action)
+        let alert = app.alerts["确认会话操作"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        if let target {
+            XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", target)).firstMatch.exists)
+        }
+        alert.buttons[cancel ? "取消" : "确认"].tap()
+    }
+
+    @MainActor
+    private func managementResult(_ action: String, records: inout [[String: Any]]) throws -> [String: Any] {
+        XCTAssertTrue(app.staticTexts["core.management.receipt"].waitForExistence(timeout: 8))
+        let row = try managementRecord("result")
+        let command = try XCTUnwrap(row["command"] as? [String: Any])
+        XCTAssertEqual(command["action"] as? String, action)
+        XCTAssertEqual(row["result_key"] as? String, command["request_key"] as? String)
+        records.append(row)
+        return try XCTUnwrap(row["current"] as? [String: Any])
+    }
+
+    @MainActor
+    private func attachManagement(_ name: String, _ records: [[String: Any]], _ checks: [String: Any]) throws {
+        let data = try JSONSerialization.data(withJSONObject: ["scenario": name, "observations": records,
+                                                               "checks": checks], options: [.sortedKeys])
+        let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    func testCoreManagementLayoutAndKeyboard() throws {
+        let fixture = try launchManagement()
+        let id = try XCTUnwrap(fixture["drop_id"])
+        var observations = [[String: Any]]()
+        openManagement()
+        try managementTarget(id, records: &observations)
+        let rename = app.buttons["core.management.rename"]
+        let field = app.textFields["core.management.title"]
+        // Commit no changes in this layout scenario.
+        managementTap("clearTitle")
+        let layout = String(decoding: Data(base64Encoded: ProcessInfo.processInfo.environment["IOS08_LAYOUT_BASE64"] ?? "") ?? Data(), as: UTF8.self)
+        if layout == "landscape" { XCUIDevice.shared.orientation = .landscapeLeft }
+        revealManagement(field)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText("café")
+        XCTAssertEqual(field.value as? String, "café")
+        capture("ios08-layout-keyboard")
+        field.typeText("\n")
+        XCTAssertTrue(waitForKeyboardHidden())
+        managementConfirm("rename", target: id, cancel: true)
+        XCTAssertEqual(field.value as? String, "café")
+        XCTAssertTrue(rename.isEnabled)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "ios08-layout-rename"
+        shot.lifetime = .keepAlways
+        add(shot)
+        let window = app.windows.firstMatch.frame
+        let frame = rename.frame
+        let data = try JSONEncoder().encode([window, frame])
+        let bounds = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+        bounds.name = "ios08-layout-button-frames"
+        bounds.lifetime = .keepAlways
+        add(bounds)
+    }
+
+    @MainActor
+    func testCoreManagementNormal() throws {
+        let fixture = try launchManagement()
+        let a = try XCTUnwrap(fixture["conversation_a_id"]), b = try XCTUnwrap(fixture["conversation_b_id"])
+        var records = [[String: Any]]()
+        enterCoreDraft("management draft A")
+        try chooseConversation(b)
+        selectCoreTab("对话")
+        enterCoreDraft("management draft B")
+        selectCoreTab("历史")
+        tapCoreControl("core.history.latest")
+        let before = try readHistoryPage()
+        try chooseConversation(a)
+        openManagement()
+        _ = try managementPage("active", records: &records)
+        managementConfirm("create", cancel: true)
+        managementConfirm("create")
+        let created = try managementResult("create", records: &records)
+        XCTAssertTrue(created["title"] is NSNull)
+        XCTAssertNotEqual(created["conversation_id"] as? String, a)
+        try managementTarget(b, records: &records)
+        editManagementTitle("café 08")
+        managementConfirm("rename", target: b)
+        XCTAssertEqual(try managementResult("rename", records: &records)["title"] as? String, "café 08")
+        try managementTarget(b, records: &records)
+        editManagementTitle("")
+        managementConfirm("rename", target: b)
+        XCTAssertTrue(try managementResult("rename", records: &records)["title"] is NSNull)
+        try managementTarget(b, records: &records)
+        managementConfirm("archive", target: b, cancel: true)
+        managementConfirm("archive", target: b)
+        XCTAssertEqual(try managementResult("archive", records: &records)["state"] as? String, "archived")
+        try managementTarget(b, archived: true, records: &records)
+        capture("ios08-archived-restore")
+        managementConfirm("restore", target: b)
+        XCTAssertEqual(try managementResult("restore", records: &records)["state"] as? String, "active")
+        closeManagement()
+        selectCoreTab("对话")
+        let draftA = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(draftA, "management draft A")
+        try chooseConversation(b)
+        selectCoreTab("对话")
+        let draftB = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(draftB, "management draft B")
+        selectCoreTab("历史")
+        tapCoreControl("core.history.latest")
+        let after = try readHistoryPage()
+        let items = try XCTUnwrap(before["items"] as? NSArray)
+        XCTAssertTrue(items.count > 0)
+        XCTAssertEqual(items, after["items"] as? NSArray)
+        try attachManagement("management-normal", records, ["draft_a": draftA, "draft_b": draftB,
+                             "history_before": before, "history_after": after])
+    }
+
+    @MainActor
+    func testCoreManagementRecovery() throws {
+        let fixture = try launchManagement()
+        let id = try XCTUnwrap(fixture["drop_id"])
+        var records = [[String: Any]]()
+        enterCoreDraft("retained unsent draft")
+        openManagement()
+        try managementTarget(id, records: &records)
+        editManagementTitle("  ios08 lost  ")
+        managementConfirm("rename", target: id)
+        XCTAssertTrue(app.staticTexts["core.management.error"].waitForExistence(timeout: 10))
+        let first = try managementRecord("pending")
+        records.append(first)
+        let command = try XCTUnwrap(first["command"] as? NSDictionary)
+        XCTAssertFalse(app.buttons["core.management.rename"].exists)
+        capture("ios08-pending-explicit-reconcile")
+        closeManagement()
+        let candidate = try conversationButton(id)
+        XCTAssertFalse(candidate.isEnabled)
+        candidate.tap()
+        selectCoreTab("对话")
+        XCTAssertFalse(app.buttons["core.action.send"].isEnabled)
+        selectCoreTab("连接")
+        tapCoreControl("core.action.disconnect")
+        tapCoreControl("core.action.reconnect")
+        selectCoreTab("对话")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        openManagement()
+        XCTAssertEqual(try managementRecord("pending")["command"] as? NSDictionary, command)
+        records.append(try managementRecord("pending"))
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        let last = try managementRecord("pending")
+        XCTAssertEqual(last["command"] as? NSDictionary, command)
+        records.append(last)
+        managementTap("reconcile")
+        let current = try managementResult("rename", records: &records)
+        XCTAssertEqual(current["title"] as? String, "later authority")
+        let receipt = try XCTUnwrap(records.last?["receipt"] as? [String: Any])
+        XCTAssertGreaterThan(try historyInteger(current, "metadata_revision"), try historyInteger(receipt, "metadata_revision"))
+        closeManagement()
+        selectCoreTab("对话")
+        let draft = try XCTUnwrap(coreDraft.value as? String)
+        XCTAssertEqual(draft, "retained unsent draft")
+        try attachManagement("management-recovery", records, ["draft": draft])
+    }
+
+    @MainActor
+    func testCoreManagementConflictAndPendingChat() throws {
+        let fixture = try launchManagement()
+        let id = try XCTUnwrap(fixture["conflict_id"]), a = try XCTUnwrap(fixture["conversation_a_id"])
+        var records = [[String: Any]]()
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.partial", "mock")
+        openManagement()
+        _ = try managementPage("active", records: &records)
+        XCTAssertFalse(app.buttons["core.management.create"].isEnabled)
+        closeManagement()
+        selectCoreTab("对话")
+        XCTAssertTrue(app.buttons["core.action.reconcile"].exists)
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        openManagement()
+        try managementTarget(a, records: &records)
+        XCTAssertFalse(app.buttons["core.management.archive"].isEnabled)
+        capture("ios08-current-cannot-archive")
+        managementTap("closeTarget")
+        try managementTarget(id, records: &records)
+        editManagementTitle("confirmed")
+        managementConfirm("rename", target: id)
+        XCTAssertTrue(app.staticTexts["core.management.error"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["core.management.rename"].exists)
+        let rejected = try managementRecord("conflict")
+        records.append(rejected)
+        capture("ios08-conflict-refresh")
+        try managementTarget(id, records: &records)
+        XCTAssertEqual(app.textFields["core.management.title"].value as? String, "external edit")
+        editManagementTitle("confirmed")
+        managementConfirm("rename", target: id)
+        _ = try managementResult("rename", records: &records)
+        let rejectedCommand = try XCTUnwrap(rejected["command"] as? [String: Any])
+        XCTAssertNotEqual(rejectedCommand["request_key"] as? String, records.last?["result_key"] as? String)
+        try attachManagement("management-conflict", records, ["original_operation": coreOperationFromChat()])
+    }
+
+    @MainActor
+    private func coreOperationFromChat() -> String {
+        closeManagement()
+        return coreReceipt().operation
     }
 }

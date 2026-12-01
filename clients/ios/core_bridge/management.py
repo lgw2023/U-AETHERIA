@@ -150,9 +150,12 @@ class ConversationManagement:
             durable[(item["owner_id"], item["request_key"])] = item
         matched = True
         keys = set()
+        available_replies = set()
         for observed in self.writes:
             key = (observed["owner_id"], observed["request_key"])
             keys.add(key)
+            if observed.get("response_dropped") is False:
+                available_replies.add(key)
             row = durable.get(key)
             matched &= bool(row and row["method"] == observed["method"]
                             and row["digest"] == observed["payload_sha256"]
@@ -162,7 +165,7 @@ class ConversationManagement:
         attempted_keys = {(a["owner_id"], a["request_key"]) for a in self.attempts}
         # A committed key with only an uncertain/invalid response is not
         # silently omitted. It must be reconciled before acceptance.
-        unresolved = (attempted_keys & durable.keys()) - keys
+        unresolved = (attempted_keys & durable.keys()) - available_replies
         return {"management_writes": list(self.writes), "management_attempts": list(self.attempts),
                 "management_writes_match_ledger": bool(matched and not unresolved),
                 "management_unreconciled_committed_keys": [list(k) for k in sorted(unresolved)],

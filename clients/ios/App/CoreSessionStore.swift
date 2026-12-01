@@ -145,9 +145,12 @@ final class CoreSessionStore: ObservableObject {
     func previewManagement(_ id: String) { _ = managementClient?.preview(id: id) }
     func dismissManagementPreview() { managementClient?.dismissPreview() }
 
+    private var lastManagementCommand: CoreManagementCommand?
+
     func submitManagement(_ command: CoreManagementCommand) {
         guard canManageWrite else { return }
-        _ = managementClient?.submit(command)
+        if managementClient?.submit(command) == true,
+           ProcessInfo.processInfo.arguments.contains("--preview-management-evidence") { lastManagementCommand = command }
     }
 
     func reconcileManagement() {
@@ -221,7 +224,7 @@ final class CoreSessionStore: ObservableObject {
             }
             return
         }
-        guard state.scope == pending.source, state.canSelectConversation,
+        guard management.pending == nil, state.scope == pending.source, state.canSelectConversation,
               conversations.scope == pending.source, !conversations.requiresReload,
               conversations.page?.parent.state == "active",
               conversations.page?.parent.permissionVersion == pending.permissionVersion,
@@ -293,6 +296,37 @@ final class CoreSessionStore: ObservableObject {
         record["after"] = page.nextCursor.map { $0.after as Any } ?? NSNull()
         record["request_count"] = conversations.requestCount
         record["applied_lease"] = conversations.lastAppliedLease
+        return receiptJSON(record)
+    }
+
+    var managementEvidence: String {
+        guard let scope = management.scope else { return "{}" }
+        var record = receiptScope(scope)
+        record["explicit_sends"] = explicitSendCount
+        if let command = management.pending ?? lastManagementCommand {
+            var payload: [String: Any] = ["expected_permission_version": command.expectedPermissionVersion]
+            payload["target_id"] = command.targetID
+            payload[command.action == .rename ? "expected_metadata_revision" : "expected_version"] = command.expectedRevision
+            payload["title"] = command.title
+            record["command"] = ["action": command.action.rawValue, "request_key": command.requestKey, "payload": payload]
+        }
+        record["pending"] = management.pending != nil
+        record["error"] = management.error
+        if let page = management.page, let data = try? JSONEncoder().encode(page) {
+            record["page"] = try? JSONSerialization.jsonObject(with: data)
+            record["filter_state"] = management.filterState
+        }
+        if let target = management.target, let data = try? JSONEncoder().encode(target.item) {
+            record["target"] = try? JSONSerialization.jsonObject(with: data)
+            record["permission_version"] = target.permissionVersion
+        }
+        if let result = management.result, let data = try? JSONEncoder().encode(result.current) {
+            record["current"] = try? JSONSerialization.jsonObject(with: data)
+            record["receipt"] = ["conversation_id": result.conversationID, "changed": result.changed,
+                                 "version": result.version, "metadata_revision": result.metadataRevision,
+                                 "state": result.state]
+            record["result_key"] = result.requestKey
+        }
         return receiptJSON(record)
     }
 
