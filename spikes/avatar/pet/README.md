@@ -14,6 +14,13 @@ python3.12 -B spikes/avatar/pet_window.py
 
 默认显示 **DeepSeek 蓝色大肥鱼**，取自深海工坊 DeepSeek 的透明正面待机帧。启动时用 `--appearance` 选择形象，例如 `python3.12 -B spikes/avatar/pet_window.py --appearance Claude`。参数接受 DeepSeek、GPT、Gemini、Claude、Kimi、Qwen、GLM 和 Grok。这项选择只对本次启动生效。Qwen、GLM 使用白底全身立绘，其余六款使用透明 Q 版待机帧。
 
+
+## 栖光基础装自然待机
+
+在桌宠设置选择「安装或修复眨眼原画…」，指定本机冻结的 R03 ZIP，或由该 ZIP 派生的 `natural-idle-r01.plist`。资源状态显示「眨眼原画已校验」后，切换至栖光基础装、恢复自动表现，并勾选「自然待机」。新安装及旧配置升级时此项默认关闭。重新打开桌宠会读取保存的偏好，并按当时的会话、衣装、窗口可见性及动态设置重新判断资格。
+
+正常待机时每次等待 4–9 秒，然后按 B01、B02、B01 各 70、80、70 ms 眨眼并回到 E02。选择表情后保留手选画面。恢复自动表现后重新等待。桌宠菜单中的 Stop 可在等待中使用。缺少或损坏眨眼包时继续显示已有 E02，在同一设置中重新安装即可修复。Core 重启后，若原衣装租约已失效，在外观管理选择「重试恢复」。桌宠重新取得有效 E02 后会抽取完整间隔。资源版本、运行摘要及原生验收见[低频自然待机质量记录](../../../docs/quality/qiguang-natural-idle-r01.md)。
+
 ## ART-W06 栖光 C03 原生样本
 
 独立入口使用共用 `WorkshopPlayer` 和 `PortraitView`，显示C03中性首帧、全身/半身各八表情及R02完整取放书一轮。默认桌宠仍按上面的入口启动。当前样本代码已实现，Mac实际运行与原画审阅见[阶段记录](../../../docs/quality/qiguang-native-sample-c03-r01-2026-11-27.md)。

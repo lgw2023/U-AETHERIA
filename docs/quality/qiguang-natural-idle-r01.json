@@ -1,0 +1,938 @@
+{
+  "title": "栖光基础装低频自然待机 R01",
+  "issue": 218,
+  "draft_pr": 219,
+  "status": "local qualification; final review pending",
+  "implementation_build": "aba26690821a6c1ae9c86efe2066a063d5f6f432",
+  "base_at_start": "af99599951448aa5a39f6f71491505b9c94bda02",
+  "integrated_main": "5ca65dc037a62cab6b4324bea3be5f010703292e",
+  "inputs": {
+    "archives": [
+      {
+        "name": "qiguang-c03-blink-r01-static-r03-2026-12-01.zip",
+        "bytes": 16567024,
+        "sha256": "a606bbaf42d378bd9546179675d0e15b7b5fd4fd03a1af2113242e1160fba019",
+        "members": 52
+      },
+      {
+        "name": "qiguang-c03-blink-normal-clock-r01-review-2026-12-01.zip",
+        "bytes": 17840920,
+        "sha256": "a7c533b5dedb502e813f6c606fab39bc51f9573f2580ee81d49738d6afb09de9",
+        "members": 51
+      }
+    ],
+    "frames": {
+      "E02": "e061136b383253a23d26cc98d4b6b1f869d3d27a034b588e569310083e962d63",
+      "B01": "1ee2831a2a46d0f4b9db04540bb55b5e0e03b8a5ad59464d999e7da1cd426df8",
+      "B02": "356d15ccfad2ecbffa86642fa4764f7133e1d48c6ee5b794b11e12841088f320"
+    },
+    "runtime": {
+      "capability": "qiguang.c03.base.blink/1",
+      "bytes": 2045678,
+      "sha256": "4f24b5bd0dcca01a1d09d4dfe002d8f85b5772a61c64bcd8c64b4faa388c26a6"
+    },
+    "phases_ms": [
+      70,
+      80,
+      70
+    ]
+  },
+  "native_builds": {
+    "ordinary-final": {
+      "embedded_source": "d625be0c7ab7f402d1dff6aebfa428d390ef6cb1",
+      "executable_sha256": "74d2f1d8a79a46f781b26272fc05568d0d44960d21f753dd48462aed6500dbc9",
+      "instrumentation": false
+    },
+    "ordinary-source-final": {
+      "embedded_source": "aba26690821a6c1ae9c86efe2066a063d5f6f432",
+      "executable_sha256": "063695ffeb102902866ddeaf76d6b569aa696c54dfb1b7621d6dc64ad437b938",
+      "instrumentation": false
+    },
+    "probe": {
+      "embedded_source": "d625be0c7ab7f402d1dff6aebfa428d390ef6cb1",
+      "executable_sha256": "7901e9c328db94beda590214af19cff6762512a8ad97a27ffb4b8c095982cfaf",
+      "instrumentation": true
+    },
+    "probe-final": {
+      "embedded_source": "d625be0c7ab7f402d1dff6aebfa428d390ef6cb1",
+      "executable_sha256": "562e499128ef3182e5d274433ec492d68aa1e7193229c37a27cc5e4c8f4b42af",
+      "instrumentation": true
+    }
+  },
+  "ordinary_binary_sha256": "063695ffeb102902866ddeaf76d6b569aa696c54dfb1b7621d6dc64ad437b938",
+  "platform": "macOS 26.5.1 (25F80) arm64, Xcode 26.6 (17F113), ad hoc code signature; synthetic local accounts and loopback DSH",
+  "geometry": "Dedicated WindowServer virtual 1440×900 pt, backing 2×; actual NSImageView windows. Physical Retina and photon latency unmeasured.",
+  "captures": {
+    "large-dark": {
+      "size": [
+        372,
+        496
+      ],
+      "decoded": 33,
+      "pts": [
+        0.0,
+        12.866666666666667
+      ],
+      "sequence_count": 2,
+      "integer_registration_offsets": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "large-light": {
+      "size": [
+        372,
+        496
+      ],
+      "decoded": 36,
+      "pts": [
+        0.0,
+        13.083333333333334
+      ],
+      "sequence_count": 2,
+      "integer_registration_offsets": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "small-dark": {
+      "size": [
+        186,
+        248
+      ],
+      "decoded": 75,
+      "pts": [
+        0.0,
+        30.8
+      ],
+      "sequence_count": 5,
+      "integer_registration_offsets": [
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    "small-light": {
+      "size": [
+        186,
+        248
+      ],
+      "decoded": 75,
+      "pts": [
+        0.0,
+        30.983333333333334
+      ],
+      "sequence_count": 5,
+      "integer_registration_offsets": [
+        [
+          0,
+          0
+        ]
+      ]
+    }
+  },
+  "video_minus_native_duration_ms": {
+    "min": -27.7401,
+    "median": 0.4066,
+    "p95": 19.7608,
+    "max": 19.7608
+  },
+  "sampled_display_clock": {
+    "callback_ms": {
+      "min": 15.6588,
+      "median": 16.6668,
+      "p95": 17.6022,
+      "max": 17.6772
+    },
+    "target_host_ms": {
+      "min": 16.6667,
+      "median": 16.6667,
+      "p95": 16.6667,
+      "max": 16.6667
+    }
+  },
+  "thresholds": {
+    "wait_ms": [
+      4000,
+      9000
+    ],
+    "phases_ms": [
+      70,
+      80,
+      70
+    ],
+    "abort_lateness_in_nominal_refresh_periods": 2,
+    "min_remaining_refresh_periods": 1
+  },
+  "p0_to_p3_native_fixtures": {
+    "registered_cases": 52,
+    "ordinary_controls": [
+      "default-off",
+      "settings-checkbox",
+      "install-frozen-zip",
+      "repair-minimal-pack",
+      "check-diagnostics"
+    ],
+    "verified": [
+      "default-off-on-upgrade",
+      "outfit/stop/base in phase 0",
+      "outfit/stop/base in phase 1",
+      "outfit/stop/base in phase 2",
+      "outfit/stop/base in phase 3",
+      "still in phase 0",
+      "still in phase 1",
+      "still in phase 2",
+      "still in phase 3",
+      "reduce in phase 0",
+      "reduce in phase 1",
+      "reduce in phase 2",
+      "reduce in phase 3",
+      "system_reduce in phase 0",
+      "system_reduce in phase 1",
+      "system_reduce in phase 2",
+      "system_reduce in phase 3",
+      "outfit/expression/E07 in phase 0",
+      "outfit/expression/E07 in phase 1",
+      "outfit/expression/E07 in phase 2",
+      "outfit/expression/E07 in phase 3",
+      "gesture in phase 0",
+      "gesture in phase 1",
+      "gesture in phase 2",
+      "gesture in phase 3",
+      "outfit/play/base in phase 0",
+      "outfit/play/base in phase 1",
+      "outfit/play/base in phase 2",
+      "outfit/play/base in phase 3",
+      "hide in phase 0",
+      "hide in phase 1",
+      "hide in phase 2",
+      "hide in phase 3",
+      "minimize in phase 0",
+      "minimize in phase 1",
+      "minimize in phase 2",
+      "minimize in phase 3",
+      "close in phase 0",
+      "close in phase 1",
+      "close in phase 2",
+      "close in phase 3",
+      "stall in phase 1",
+      "stall in phase 2",
+      "stall in phase 3",
+      "work takes phase 0",
+      "work takes phase 1",
+      "work takes phase 2",
+      "work takes phase 3",
+      "default takes phase 0",
+      "default takes phase 1",
+      "default takes phase 2",
+      "default takes phase 3"
+    ],
+    "authenticated_and_window_interleavings": {
+      "timed-semantic": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "timed-binding": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "timed-resource": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "timed-proactive-03": [
+        0,
+        1,
+        0,
+        0,
+        2,
+        3
+      ],
+      "timed-occlusion": [
+        0,
+        2
+      ],
+      "timed-occlusion-02": [
+        1,
+        2,
+        3,
+        1,
+        2,
+        3
+      ]
+    },
+    "preview": "E07 stable during independent native E02 blink",
+    "resource_repair": [
+      "remove",
+      "repair-zip",
+      "damage",
+      "repair-minimal",
+      "actual-opaque-window",
+      "uncovered-new-full-wait",
+      "preview-E07-independent",
+      "reopen-retains-opt-in-with-fresh-plan"
+    ],
+    "scope_checks": [
+      "thinking-takes-priority",
+      "semantic-idle-resumed",
+      "A20-confirmed",
+      "new-conversation-binding",
+      "reopen-retains-opt-in-with-fresh-plan"
+    ]
+  },
+  "residency": {
+    "late_events": [
+      {
+        "id": 165,
+        "phases_before_abort": 1,
+        "restored": "E02",
+        "deadline_to_restore_or_retire_ms": 271.218
+      }
+    ],
+    "start": "2026-12-01T23:04:10.248673+08:00",
+    "end": "2026-12-01T23:34:10.831836+08:00",
+    "seconds": 1800.6299010830116,
+    "pid": 18962,
+    "window": 92130,
+    "backing_scale": 2,
+    "records": 266,
+    "result_counts": {
+      "completed": 265,
+      "late": 1
+    },
+    "full_process_counts": {
+      "completed": 266,
+      "late": 1,
+      "exit": 1
+    },
+    "planned_wait_ms": {
+      "min": 4000.0,
+      "median": 6640.0,
+      "p95": 8725.0,
+      "max": 8993.0
+    },
+    "first_assignment_after_plan_ms": {
+      "min": 4000.4663,
+      "median": 6641.9572,
+      "p95": 8726.5234,
+      "max": 8994.0395
+    },
+    "trigger_to_trigger_ms": {
+      "min": 4233.415,
+      "median": 6863.3642,
+      "p95": 8974.8477,
+      "max": 9229.4863
+    },
+    "wait_deadline_error_ms": {
+      "min": 0.1457,
+      "median": 0.9557,
+      "p95": 1.4324,
+      "max": 2.7334
+    },
+    "phase_holds_ms": [
+      {
+        "min": 70.1164,
+        "median": 70.969,
+        "p95": 71.4307,
+        "max": 82.1288
+      },
+      {
+        "min": 68.3943,
+        "median": 79.9872,
+        "p95": 80.8554,
+        "max": 81.1395
+      },
+      {
+        "min": 68.8708,
+        "median": 70.0091,
+        "p95": 70.879,
+        "max": 71.0479
+      }
+    ],
+    "total_ms": {
+      "min": 220.1355,
+      "median": 220.8626,
+      "p95": 221.4224,
+      "max": 221.626
+    },
+    "total_error_ms": {
+      "min": 0.1355,
+      "median": 0.8626,
+      "p95": 1.4224,
+      "max": 1.626
+    },
+    "completed_beyond_one_period": 0,
+    "screen_periods_ms": [
+      16.666666
+    ],
+    "additional_draws_between_ends": {
+      "0": 266
+    },
+    "cache_observed": [
+      2
+    ],
+    "cpu_rss": {
+      "renderer": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.8,
+          "p95": 4.2,
+          "max": 18.2
+        },
+        "rss_mib": {
+          "min": 41.4688,
+          "median": 73.2344,
+          "p95": 96.25,
+          "max": 136.2969
+        }
+      },
+      "core": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.3,
+          "p95": 0.8,
+          "max": 1.1
+        },
+        "rss_mib": {
+          "min": 17.9844,
+          "median": 18.5859,
+          "p95": 19.6406,
+          "max": 22.0
+        }
+      },
+      "host": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.3,
+          "p95": 0.9,
+          "max": 1.2
+        },
+        "rss_mib": {
+          "min": 16.9375,
+          "median": 17.1875,
+          "p95": 17.8125,
+          "max": 18.0156
+        }
+      },
+      "dsh": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "rss_mib": {
+          "min": 20.6094,
+          "median": 38.1562,
+          "p95": 49.8438,
+          "max": 183.1406
+        }
+      }
+    },
+    "resource_samples": 218,
+    "provider": 0,
+    "provider_discovery": 0,
+    "wire": {
+      "workshop_state": 7199
+    },
+    "distinct_core_commands": 0,
+    "visibility_rc": {
+      "0": 1955,
+      "5": 2
+    },
+    "pixel_samples": 6861,
+    "pixel_mae": {
+      "min": 1.2585,
+      "median": 1.2585,
+      "p95": 1.2585,
+      "max": 5.9708
+    },
+    "pixel_mae_over16": 0,
+    "pixel_far_ratio": {
+      "min": 0.0,
+      "median": 0.0,
+      "p95": 0.0,
+      "max": 0.0349
+    },
+    "exit_ambient": {
+      "cached": 0,
+      "portrait_draws": 0,
+      "diagnostic": "眨眼原画已校验",
+      "timers": 0
+    },
+    "exited_pids": {
+      "18959": true,
+      "18960": true,
+      "18961": true,
+      "18962": true
+    },
+    "protected_existing_tables_equal": 40,
+    "scoped_xpc_exits": {
+      "18967": {
+        "role": "com.apple.WebKit.WebContent",
+        "exited": true
+      },
+      "18965": {
+        "role": "com.apple.WebKit.GPU",
+        "exited": true
+      },
+      "18980": {
+        "role": "com.apple.appkit.xpc.ThemeWidgetControlViewService",
+        "exited": true
+      },
+      "18966": {
+        "role": "com.apple.WebKit.Networking",
+        "exited": true
+      }
+    },
+    "xpc_sampling_window_seconds": 1261.21,
+    "scoped_xpc": {
+      "com.apple.WebKit.WebContent": {
+        "samples": 158,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.2
+        },
+        "rss_mib": {
+          "min": 6.6094,
+          "median": 10.0156,
+          "p95": 12.8125,
+          "max": 14.0469
+        }
+      },
+      "com.apple.WebKit.GPU": {
+        "samples": 158,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.1
+        },
+        "rss_mib": {
+          "min": 6.9375,
+          "median": 8.3281,
+          "p95": 10.8281,
+          "max": 11.7969
+        }
+      },
+      "com.apple.appkit.xpc.ThemeWidgetControlViewService": {
+        "samples": 158,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.3
+        },
+        "rss_mib": {
+          "min": 12.2344,
+          "median": 13.4141,
+          "p95": 16.0156,
+          "max": 18.3906
+        }
+      },
+      "com.apple.WebKit.Networking": {
+        "samples": 158,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.1
+        },
+        "rss_mib": {
+          "min": 8.2812,
+          "median": 8.75,
+          "p95": 10.5,
+          "max": 10.8125
+        }
+      }
+    }
+  },
+  "display_evidence_limits": {
+    "continuous_native_residency": true,
+    "geometry_clear": 1955,
+    "geometry_candidate_cover": 2,
+    "candidate_details": [
+      {
+        "elapsed_s": 927.2558300829842,
+        "reference_age_s": 181.39,
+        "display_sample_age_s": 181.37,
+        "closest_native_assignment_s": 3.71
+      },
+      {
+        "elapsed_s": 1168.6272976670298,
+        "reference_age_s": 422.81,
+        "display_sample_age_s": 422.79,
+        "closest_native_assignment_s": 2.12
+      }
+    ],
+    "comparison_ticks": 6862,
+    "distinct_display_buffer_timestamps_in_interval": 301,
+    "distinct_reference_buffer_timestamps_in_interval": 449,
+    "last_new_display_buffer_at_elapsed_s": 745.939,
+    "last_new_window_reference_at_elapsed_s": 745.922,
+    "whole_interval_pixel_visibility": "unverified; capture retained the last pair of buffers",
+    "native_sampling_visible_count": 171,
+    "native_sampling_hidden_count": 0
+  },
+  "parallel_window_observation": {
+    "late_events": [
+      {
+        "id": 65,
+        "phases_before_abort": 1,
+        "restored": "E02",
+        "deadline_to_restore_or_retire_ms": 251.852
+      },
+      {
+        "id": 126,
+        "phases_before_abort": 1,
+        "restored": "E02",
+        "deadline_to_restore_or_retire_ms": 42.472
+      },
+      {
+        "id": 196,
+        "phases_before_abort": 0,
+        "restored": null,
+        "deadline_to_restore_or_retire_ms": 66.516
+      },
+      {
+        "id": 197,
+        "phases_before_abort": 0,
+        "restored": null,
+        "deadline_to_restore_or_retire_ms": 59.777
+      }
+    ],
+    "start": "2026-12-01T22:45:25.430390+08:00",
+    "end": "2026-12-01T23:15:26.231206+08:00",
+    "seconds": 1800.8574478329974,
+    "pid": 13839,
+    "window": 91519,
+    "backing_scale": 2,
+    "records": 269,
+    "result_counts": {
+      "completed": 265,
+      "late": 4
+    },
+    "full_process_counts": {
+      "completed": 266,
+      "late": 4,
+      "exit": 1
+    },
+    "planned_wait_ms": {
+      "min": 4032.0,
+      "median": 6376.0,
+      "p95": 8762.0,
+      "max": 8938.0
+    },
+    "first_assignment_after_plan_ms": {
+      "min": 4032.2355,
+      "median": 6327.6907,
+      "p95": 8762.7563,
+      "max": 8938.2565
+    },
+    "trigger_to_trigger_ms": {
+      "min": 4264.1013,
+      "median": 6551.8547,
+      "p95": 9015.435,
+      "max": 23555.8375
+    },
+    "wait_deadline_error_ms": {
+      "min": 0.1375,
+      "median": 0.9719,
+      "p95": 1.4878,
+      "max": 13.8501
+    },
+    "phase_holds_ms": [
+      {
+        "min": 70.106,
+        "median": 70.9825,
+        "p95": 71.4282,
+        "max": 78.3096
+      },
+      {
+        "min": 72.5497,
+        "median": 80.0016,
+        "p95": 80.9008,
+        "max": 81.1438
+      },
+      {
+        "min": 68.9666,
+        "median": 69.9867,
+        "p95": 70.8535,
+        "max": 71.1198
+      }
+    ],
+    "total_ms": {
+      "min": 220.0907,
+      "median": 220.9343,
+      "p95": 221.3954,
+      "max": 221.4741
+    },
+    "total_error_ms": {
+      "min": 0.0907,
+      "median": 0.9343,
+      "p95": 1.3954,
+      "max": 1.4741
+    },
+    "completed_beyond_one_period": 0,
+    "screen_periods_ms": [
+      16.666666
+    ],
+    "additional_draws_between_ends": {
+      "0": 269
+    },
+    "cache_observed": [
+      2
+    ],
+    "cpu_rss": {
+      "renderer": {
+        "cpu_pct": {
+          "min": 0.1,
+          "median": 1.0,
+          "p95": 4.8,
+          "max": 15.8
+        },
+        "rss_mib": {
+          "min": 36.875,
+          "median": 76.5312,
+          "p95": 102.0938,
+          "max": 126.0625
+        }
+      },
+      "core": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.4,
+          "p95": 0.9,
+          "max": 1.2
+        },
+        "rss_mib": {
+          "min": 17.8438,
+          "median": 18.9688,
+          "p95": 19.1562,
+          "max": 21.7969
+        }
+      },
+      "host": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.3,
+          "p95": 0.9,
+          "max": 1.5
+        },
+        "rss_mib": {
+          "min": 17.0312,
+          "median": 17.4531,
+          "p95": 17.5625,
+          "max": 17.9375
+        }
+      },
+      "dsh": {
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "rss_mib": {
+          "min": 25.5312,
+          "median": 30.0312,
+          "p95": 37.3594,
+          "max": 228.2969
+        }
+      }
+    },
+    "resource_samples": 217,
+    "provider": 0,
+    "provider_discovery": 0,
+    "wire": {
+      "workshop_state": 7200
+    },
+    "distinct_core_commands": 0,
+    "visibility_rc": {
+      "0": 960,
+      "5": 989
+    },
+    "pixel_samples": 6864,
+    "pixel_mae": {
+      "min": 0.845,
+      "median": 3.1248,
+      "p95": 33.2912,
+      "max": 44.664
+    },
+    "pixel_mae_over16": 595,
+    "pixel_far_ratio": {
+      "min": 0.0,
+      "median": 0.0272,
+      "p95": 0.2819,
+      "max": 0.3493
+    },
+    "exit_ambient": {
+      "cached": 0,
+      "portrait_draws": 0,
+      "diagnostic": "眨眼原画已校验",
+      "timers": 0
+    },
+    "exited_pids": {
+      "13836": true,
+      "13837": true,
+      "13838": true,
+      "13839": true
+    },
+    "protected_existing_tables_equal": 40,
+    "scoped_xpc_exits": {
+      "13843": {
+        "role": "com.apple.WebKit.WebContent",
+        "exited": true
+      },
+      "13853": {
+        "role": "com.apple.appkit.xpc.ThemeWidgetControlViewService",
+        "exited": true
+      },
+      "13842": {
+        "role": "com.apple.WebKit.Networking",
+        "exited": true
+      },
+      "13841": {
+        "role": "com.apple.WebKit.GPU",
+        "exited": true
+      }
+    },
+    "xpc_sampling_window_seconds": 136.51,
+    "scoped_xpc": {
+      "com.apple.WebKit.WebContent": {
+        "samples": 18,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "rss_mib": {
+          "min": 6.5781,
+          "median": 8.5625,
+          "p95": 11.5781,
+          "max": 11.5781
+        }
+      },
+      "com.apple.appkit.xpc.ThemeWidgetControlViewService": {
+        "samples": 18,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "rss_mib": {
+          "min": 12.0469,
+          "median": 13.5781,
+          "p95": 16.2812,
+          "max": 16.2812
+        }
+      },
+      "com.apple.WebKit.Networking": {
+        "samples": 18,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "rss_mib": {
+          "min": 7.6875,
+          "median": 7.7031,
+          "p95": 7.7031,
+          "max": 7.7031
+        }
+      },
+      "com.apple.WebKit.GPU": {
+        "samples": 18,
+        "cpu_pct": {
+          "min": 0.0,
+          "median": 0.0,
+          "p95": 0.0,
+          "max": 0.0
+        },
+        "rss_mib": {
+          "min": 7.2031,
+          "median": 7.25,
+          "p95": 9.5,
+          "max": 9.5
+        }
+      }
+    }
+  },
+  "matched_short_control": {
+    "default-off": {
+      "cpu_pct": {
+        "min": 0.2,
+        "median": 1.05,
+        "p95": 3.1,
+        "max": 3.6
+      },
+      "rss_mib": {
+        "min": 80.5469,
+        "median": 82.0859,
+        "p95": 83.75,
+        "max": 83.8281
+      },
+      "seconds": 80.21108295797603,
+      "runs": 0
+    },
+    "on": {
+      "cpu_pct": {
+        "min": 0.1,
+        "median": 1.2,
+        "p95": 7.0,
+        "max": 9.6
+      },
+      "rss_mib": {
+        "min": 100.0156,
+        "median": 131.9141,
+        "p95": 159.2656,
+        "max": 159.2812
+      },
+      "seconds": 80.2430005420465,
+      "runs": 12
+    }
+  },
+  "earlier_baseline": {
+    "report": "docs/quality/macos-avatar-integrated-r01.json",
+    "seconds": 1801.538,
+    "renderer_cpu_pct_median_p95_max": [
+      1.2,
+      2.2,
+      8.1
+    ],
+    "renderer_rss_mib_median_p95_max": [
+      32.375,
+      52.031,
+      137.703
+    ]
+  },
+  "evidence": "macos-natural-idle-r01",
+  "unverified": [
+    "物理 Retina 屏及出光时刻",
+    "本轮独立人工实时美术签字",
+    "Developer ID 公证或对外原画发行许可",
+    "最终负责人核树与合并"
+  ],
+  "real_offline_cases": [
+    "OS-late-during-initial-wait",
+    "real-host-unavailable",
+    "old-lease-retired-after-core-restart",
+    "recovered-after-real-host-restart"
+  ]
+}

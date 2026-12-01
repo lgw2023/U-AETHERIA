@@ -18,6 +18,11 @@ case = next(row for row in report["cases"] if row["name"] == "eating_four_frames
 print(json.dumps(verify_eating(case["trace"], [f"eat/{i}" for i in range(4)]), indent=2))
 PY
 
+clang++ -fobjc-arc -DPET_INSTRUMENTATION -framework Foundation -framework QuartzCore \
+  spikes/avatar/pet/NaturalIdleClock.mm spikes/avatar/tests/NaturalIdleClockFixture.mm \
+  -o "$CHECK_OUTPUT/natural-idle-clock"
+"$CHECK_OUTPUT/natural-idle-clock"
+
 sh spikes/avatar/tests/run_portrait_view.sh "$CHECK_OUTPUT/workshop-portrait-view"
 
 python3 -B spikes/avatar/pet/workshop_visual_gallery.py --synthetic --output "$CHECK_OUTPUT/workshop-visual"
