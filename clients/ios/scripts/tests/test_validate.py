@@ -17,7 +17,7 @@ import validate
 class ValidationStageLifetimeTests(unittest.TestCase):
     def run_validation(self, *, bridge_cleanup_error=False, run_cleanup_error=False,
                        run_setup_error=False, core_cleanup_error=False, history_cleanup_error=False,
-                       search_cleanup_error=False, conversation_cleanup_error=False,
+                       search_cleanup_error=False, conversation_cleanup_error=False, management_join_error=False,
                        ui_status="passed", build_status="passed"):
         repository = Path(__file__).resolve().parents[4]
         events = []
@@ -106,6 +106,21 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                     raise RuntimeError("synthetic conversations ledger evidence failure")
 
         @contextmanager
+        def management(_output):
+            events.append("management-entered")
+            try:
+                yield {"AETHERIA_CORE_MANAGEMENT_CONFIG": "synthetic-management-config",
+                       "AETHERIA_CORE_MANAGEMENT_FIXTURE": "synthetic-management-fixture"}
+            finally:
+                events.append("management-closed")
+
+        def verify_management(runtime, exported, output):
+            self.assertEqual(runtime, output)
+            self.assertEqual(runtime.parent, exported.parent)
+            if management_join_error:
+                raise ValueError("synthetic management attachment mismatch")
+
+        @contextmanager
         def test_run(products, _values):
             self.assertIn("AETHERIA_CORE_CONFIG", _values)
             self.assertIn("AETHERIA_CORE_DROP_CONFIG", _values)
@@ -115,6 +130,8 @@ class ValidationStageLifetimeTests(unittest.TestCase):
             self.assertIn("AETHERIA_CORE_CONVERSATIONS_DROP_CONFIG", _values)
             self.assertIn("AETHERIA_CORE_CONVERSATIONS_FIXTURE", _values)
             self.assertIn("AETHERIA_CORE_CONVERSATIONS_DROP_FIXTURE", _values)
+            self.assertIn("AETHERIA_CORE_MANAGEMENT_CONFIG", _values)
+            self.assertIn("AETHERIA_CORE_MANAGEMENT_FIXTURE", _values)
             events.append("test-run-setup")
             if run_setup_error:
                 raise ValueError("synthetic test-run setup failure")
@@ -144,6 +161,8 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(validate, "history_bridge", history))
                 stack.enter_context(mock.patch.object(validate, "search_bridge", search))
                 stack.enter_context(mock.patch.object(validate, "conversation_bridges", conversations))
+                stack.enter_context(mock.patch.object(validate, "management_bridge", management))
+                stack.enter_context(mock.patch.object(validate, "verify_management_native", verify_management))
                 stack.enter_context(mock.patch.object(validate, "renderer_test_run", test_run))
                 stack.enter_context(redirect_stdout(io.StringIO()))
                 exit_code = validate.main()
@@ -185,6 +204,9 @@ class ValidationStageLifetimeTests(unittest.TestCase):
     def test_ui_success_with_invalid_conversation_ledger_evidence_fails_complete_stage(self):
         self.assert_cleanup_failure("conversations ledger evidence failure", conversation_cleanup_error=True)
 
+    def test_management_attachment_mismatch_fails_complete_stage(self):
+        self.assert_cleanup_failure("management attachment mismatch", management_join_error=True)
+
     def test_normal_ui_and_cleanup_pass_every_required_stage(self):
         exit_code, report, invocations, events = self.run_validation()
         self.assertEqual(exit_code, 0)
@@ -202,7 +224,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
         self.assertEqual(list(invocations).index("conversation-network"), list(invocations).index("search-network") + 1)
         self.assertNotIn("error", report["renderer_runtime"])
         self.assertEqual(events, ["bridges-entered", "cores-entered", "history-entered", "search-entered",
-                                  "conversations-entered", "test-run-setup", "test-run-removed",
+                                  "conversations-entered", "management-entered", "test-run-setup", "test-run-removed", "management-closed",
                                   "conversations-closed", "search-closed", "history-closed",
                                   "cores-closed", "bridges-closed"])
 

@@ -70,7 +70,9 @@ class RendererBridgeTests(unittest.TestCase):
             {"Sec-Fetch-Site": "cross-site"}
         ]:
             self.assertEqual(self.request(headers=headers)[0], 404, headers)
-        for path in ["/config.json", "/incorrect/config.json", self.url.path[:-2] + "x/config.json"]:
+        wrong_suffix = "y" if self.url.path.endswith("x/") else "x"
+        wrong_token_path = self.url.path[:-2] + wrong_suffix + "/config.json"
+        for path in ["/config.json", "/incorrect/config.json", wrong_token_path]:
             self.assertEqual(self.request(path=path)[0], 404)
         allowed = {"Origin": "http://" + self.url.netloc,
                    "Referer": self.record["base_url"] + "host.html?generation=1&mode=static"}

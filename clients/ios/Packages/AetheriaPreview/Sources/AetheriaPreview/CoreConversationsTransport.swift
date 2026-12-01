@@ -14,7 +14,7 @@ public struct CoreConversationsTransport: CoreConversationsTransporting {
 
     public func page(scope: CorePreviewScope, cursor: CoreConversationsCursor?) async throws -> CoreConversationsPageEnvelope {
         guard scope.valid, scope.bridgeID == configuration.bridgeID,
-              cursor.map({ $0.matches(scope) }) ?? true else { throw CorePreviewError.invalidResponse }
+              cursor.map({ $0.matches(scope) && $0.filterState == "active" }) ?? true else { throw CorePreviewError.invalidResponse }
         var body: [String: Any] = ["bridge_id": scope.bridgeID, "core_generation": scope.coreGeneration,
                                    "character_id": scope.characterID, "conversation_id": scope.conversationID]
         if let cursor { body["cursor"] = try CoreHistoryWire.object(cursor.opaqueJSON) }

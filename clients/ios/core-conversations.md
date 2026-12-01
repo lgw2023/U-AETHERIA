@@ -1,6 +1,6 @@
 # IOS-07 · 同角色已有会话选择与草稿隔离
 
-[Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 承接已验收合并的 [IOS-06](core-search.md)，为 Core 模式增加同角色已有 active 会话目录与显式选择。本包已提供实现和验收入口，**正式 Swift/Xcode/Simulator 与最终 Mac 门禁待执行**。
+[Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 承接已验收合并的 [IOS-06](core-search.md)，为 Core 模式增加同角色已有 active 会话目录与显式选择。本包已通过原 Mac 正式验收及 A20 组合补验，[PR #203](https://github.com/lgw2023/U-AETHERIA/pull/203) 已合并、Issue #202 Completed。组合受测 `2b5b2207922a87405c1e7d26fc8b014bc856d8a1`，实际 merge `07cbabdebc08585e6e87fb437d890dbffab7ac0f`。详见 [组合回执](https://github.com/lgw2023/U-AETHERIA/pull/203#issuecomment-7303985440)。下述十二阶段为本包历史验收口径；IOS-08 候选见 [会话管理](core-management.md)。
 
 实施基线为 `159155ccceb2a3211c3fd32a0926ea7f38d510eb`，tree `826281e6fcd90001508d40dab6fbb8e20afc6f36`。只修改 iOS 和相关文档，复用主线 A15 的 `conversation_manage_list/get`，不依赖未合入 A20 的上下文重置。
 
