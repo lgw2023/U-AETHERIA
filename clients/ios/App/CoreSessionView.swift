@@ -175,15 +175,19 @@ private struct CoreConversationView: View {
             Text(reset.isBusy ? "正在核对 Core 持久回执…" : "上下文重置结果待核对。请核对原请求，草稿仍然保留。")
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("core.reset.pending")
-            Button("核对原重置请求", action: store.recoverReset)
+            Button(action: store.recoverReset) {
+                Text("核对原重置请求").frame(minHeight: 44)
+            }
                 .buttonStyle(.bordered)
-                .frame(minHeight: 44)
+                .tint(.primary)
                 .disabled(!store.canRecoverReset)
                 .accessibilityIdentifier("core.reset.recover")
         } else {
-            Button(reset.isBusy ? "正在读取 Core 预览…" : "重新开始上下文…", action: store.previewReset)
+            Button(action: store.previewReset) {
+                Text(reset.isBusy ? "正在读取 Core 预览…" : "重新开始上下文…").frame(minHeight: 44)
+            }
                 .buttonStyle(.bordered)
-                .frame(minHeight: 44)
+                .tint(.primary)
                 .disabled(!store.canPreviewReset)
                 .accessibilityFocused($resetAccessibilityFocused)
                 .accessibilityIdentifier("core.reset.open")
@@ -202,6 +206,7 @@ private struct CoreConversationView: View {
         if ProcessInfo.processInfo.arguments.contains("--preview-context-reset-evidence") {
             Text(store.resetEvidence)
                 .font(.system(size: 1))
+                .foregroundStyle(.clear)
                 .lineLimit(1)
                 .accessibilityIdentifier("core.reset.evidence")
         }
@@ -296,28 +301,29 @@ private struct CoreResetConfirmationView: View {
                         .accessibilityAddTraits(.isHeader)
                         .accessibilityFocused($headingFocused)
                         .accessibilityIdentifier("core.reset.heading")
-                    LabeledContent("角色", value: preview.characterName)
-                        .accessibilityIdentifier("core.reset.character")
-                    LabeledContent("会话", value: preview.title ?? "未命名会话")
-                        .accessibilityIdentifier("core.reset.title")
-                    LabeledContent("会话编号", value: String(preview.number))
-                        .accessibilityIdentifier("core.reset.number")
+                    detail("角色", preview.characterName, id: "core.reset.character")
+                    detail("会话", preview.title ?? "未命名会话", id: "core.reset.title")
+                    detail("会话编号", String(preview.number), id: "core.reset.number")
                     Text("会话 ID \(preview.scope.conversationID)")
                         .textSelection(.enabled)
                         .accessibilityIdentifier("core.reset.conversationID")
-                    LabeledContent("当前上下文代次", value: String(preview.versions.generation))
-                        .accessibilityIdentifier("core.reset.generation")
+                    detail("当前上下文代次", String(preview.versions.generation), id: "core.reset.generation")
                     Text("重新开始后，接下来的对话不再使用此前的近期聊天作为当前上下文。原聊天记录和未发送草稿仍然保留，已获准使用的长期记忆和人格仍然有效。")
                     Text("预览时，其他客户端尚待结束的旧回合数为 \(preview.pending.values.reduce(0, +))。已经发生的外部操作不会被撤回。")
                         .accessibilityIdentifier("core.reset.pendingTurns")
-                    Button("重新开始", role: .destructive, action: store.confirmReset)
-                        .buttonStyle(.borderedProminent)
-                        .frame(minHeight: 44)
+                    Button(role: .destructive, action: store.confirmReset) {
+                        Text("重新开始").fontWeight(.semibold)
+                            .foregroundStyle(.primary)
+                            .frame(minHeight: 44)
+                    }
+                        .buttonStyle(.bordered)
+                        .tint(.primary)
                         .disabled(!store.canConfirmReset)
                         .accessibilityIdentifier("core.reset.confirm")
                     if ProcessInfo.processInfo.arguments.contains("--preview-context-reset-evidence") {
                         Text(store.resetEvidence)
                             .font(.system(size: 1))
+                            .foregroundStyle(.clear)
                             .lineLimit(1)
                             .accessibilityIdentifier("core.reset.previewEvidence")
                     }
@@ -331,11 +337,21 @@ private struct CoreResetConfirmationView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消", action: store.dismissResetPreview)
+                        .tint(.primary)
                         .accessibilityIdentifier("core.reset.cancel")
                 }
             }
             .onAppear { headingFocused = true }
         }
+    }
+
+    private func detail(_ label: String, _ value: String, id: String) -> some View {
+        LabeledContent {
+            Text(value).foregroundStyle(.primary)
+        } label: {
+            Text(label).fontWeight(.semibold)
+        }
+        .accessibilityIdentifier(id)
     }
 }
 
