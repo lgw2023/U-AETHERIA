@@ -247,6 +247,37 @@ class QuickChatTests(unittest.TestCase):
             release.set()
             self.assertEqual(read.result(), {"error": "stale_binding"})
 
+    def test_rebind_retires_the_original_extraction_after_admission(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        entered, release, binding_checked = Event(), Event(), Event()
+        cancellations = []
+        async def fetch(_, method, **fields):
+            if method == "conversation_history":
+                return {"items":[{"kind":"user","source_event_id":"selected"}]}
+            if method == "assisted_confirm":
+                entered.set()
+                self.assertTrue(release.wait(3))
+                return {"status":"admitted"}
+            if method == "assisted_cancel":
+                cancellations.append(fields)
+                return {"status":"cancelled"}
+            if fields.get("conversation_id") == "second":
+                binding_checked.set()
+            return dict(self.active, owner_id="owner", history_seq=3)
+
+        first = dict(self.scope, binding_generation=0, seq=2, source_event_id="selected", request_key="original")
+        with ThreadPoolExecutor(2) as pool, patch("quick_chat.request", fetch):
+            confirm = pool.submit(chat.memory_call, "assisted_confirm", first)
+            self.assertTrue(entered.wait(3))
+            rebind = pool.submit(chat.call, "chat_bind", dict(self.scope, conversation_id="second"))
+            self.assertTrue(binding_checked.wait(3))
+            release.set()
+            confirm.result()
+            self.assertEqual(rebind.result()["binding"]["conversation_id"], "second")
+        self.assertEqual(cancellations, [dict(self.scope, owner_id="owner", request_key="original")])
+        self.assertIsNone(chat.extraction_request)
+
     def test_older_host_keeps_chat_available_with_unreported_preview_mode(self):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope
