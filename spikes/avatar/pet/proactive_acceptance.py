@@ -14,6 +14,8 @@ import shutil
 import sqlite3
 import subprocess
 import time
+from threading import Event, Thread
+from contextlib import contextmanager
 
 from aetheria_m0.store import Store
 from evidence import FULL_RESIDENCY_SECONDS, dist
@@ -25,6 +27,8 @@ from workshop_follow_acceptance import synthetic_art
 from workshop_link import WorkshopLink
 from m0.tests.integration import gone, ready
 from m0.tests.provider import provider
+from m0.tests.live_integration import configure as configure_route
+from workshop_follow_acceptance import visual
 
 
 def action(pet, command, **fields):
@@ -120,26 +124,89 @@ def functional(pet, endpoint, core, scope, out, visible, interval):
          disabled=disabled, http=1, live_admissions=0, runtime=provenance()))
 
 
-def residency(pet, endpoint, core, scope, out, visible, interval, seconds, connection=None):
-    frame = place(pet, visible, out)
-    settings(pet, "open", lambda row: bool(row["settings"]))
+@contextmanager
+def sdk_samples(core_pid, out):
+    """Observe all direct SDK children, including short-lived proactive Sessions."""
+    stop = Event()
+    def sample():
+        with (out/"sdk-resources.jsonl").open("x", buffering=1) as stream:
+            while not stop.is_set():
+                rows = subprocess.check_output(["ps","-axo","pid=,ppid=,pcpu=,rss="],text=True)
+                children = {pid: [float(cpu),int(rss)] for pid,parent,cpu,rss in map(str.split,rows.splitlines())
+                            if int(parent) == core_pid}
+                print(json.dumps(dict(at=time.time(),children=children)),file=stream)
+                stop.wait(.25)
+    worker = Thread(target=sample)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join()
+
+
+def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interval):
+    initial = settings(pet, "open", lambda r: bool(r["settings"]))
+    assert not initial["settings"]["enabled"] and initial["settings"]["content_mode"] == "local"
     after = pet.runtime.sequence
-    action(pet, "save", enabled=True, frequency=0)
+    action(pet, "save", enabled=True, frequency=0, model=True, budget=4)
     action(pet, "consent")
-    pet.wait(lambda r: r["kind"] == "proactive_settings" and r["settings"].get("enabled"), after)
+    pet.wait(lambda r:r["kind"] == "proactive_settings" and r["settings"].get("content_mode") == "model", after)
+    assert cash(core) == [0,0,0] and not endpoint.requests
     action(pet, "hide_settings")
-    image, ack = wait_display(pet, core, after, interval + 18)
-    tip = image["tip_window"]
-    assert image["pet_window"] == frame["window_number"]
-    subprocess.run([visible, str(frame["window_number"]), str(tip)], check=True)
-    save(out / "preflight.json", dict(window=frame, native=image, receipt=ack))
-    action(pet, "close")
-    received(pet, image["event_id"], "closed")
-    if seconds > 0:
-        # Keep a real later prompt visible past its deadline, then close subsequent prompts.
-        next_image, _ = wait_display(pet, core, pet.runtime.sequence, interval + 18)
-    else:
+    image, ack = wait_display(pet, core, after, interval + 22)
+    assert image["pet_window"] == frame["window_number"] and len(endpoint.requests) == 1
+    subprocess.run([visible,str(image["pet_window"]),str(image["tip_window"])],check=True)
+    action(pet,"why")
+    why = pet.wait(lambda r:r["kind"] == "proactive_reason" and r["event_id"] == image["event_id"])
+    assert "模型生成短句" in why["reason"]
+    action(pet,"continue")
+    received(pet,image["event_id"],"continued")
+    chat = inspect(pet,lambda r:r["visible"] and r["send_enabled"])
+    assert chat["scope"] == dict(character_id=scope.character_id,conversation_id=scope.conversation_id)
+    assert chat["draft"] == chat["history"] == "" and cash(core) == [0,0,0]
+    text = "A22 explicit chat"
+    before_text = endpoint.hold(text, before_text=True)
+    try:
+        control(pet,"input",text=text)
+        control(pet,"send")
+        op = inspect(pet,lambda r:bool(r["operation"]))["operation"]
+        stage, receipt = visual(pet,op,"thinking")
+    finally:
+        before_text.set()
+    reply = inspect(pet,lambda r:not r["operation"] and "回复　" in r["history"])
+    assert image["message"] not in reply["history"] and cash(core)[:2] == [1,1]
+    control(pet,"close")
+    save(out/"preflight.json",dict(window=frame,native=image,receipt=ack,reason=why,chat=reply,
+                                   chat_image=stage,chat_receipt=receipt,requests=endpoint.requests))
+    return image
+
+
+def residency(pet, endpoint, core, scope, out, visible, interval, seconds, connection=None, model=False):
+    frame = place(pet, visible, out)
+    if model:
+        image = generation_preflight(pet,endpoint,core,scope,out,frame,visible,interval)
+        tip = image["tip_window"]
         next_image = None
+    else:
+        settings(pet, "open", lambda row: bool(row["settings"]))
+        after = pet.runtime.sequence
+        action(pet, "save", enabled=True, frequency=0)
+        action(pet, "consent")
+        pet.wait(lambda r: r["kind"] == "proactive_settings" and r["settings"].get("enabled"), after)
+        action(pet, "hide_settings")
+        image, ack = wait_display(pet, core, after, interval + 18)
+        tip = image["tip_window"]
+        assert image["pet_window"] == frame["window_number"]
+        subprocess.run([visible, str(frame["window_number"]), str(tip)], check=True)
+        save(out / "preflight.json", dict(window=frame, native=image, receipt=ack))
+        action(pet, "close")
+        received(pet, image["event_id"], "closed")
+        if seconds > 0:
+            # Keep a real later prompt visible past its deadline, then close subsequent prompts.
+            next_image, _ = wait_display(pet, core, pet.runtime.sequence, interval + 18)
+        else:
+            next_image = None
     status = ipc(core, "status")
     services = pet.wait(lambda r: r["kind"] == "webkit_processes" and len(r["services"]) == 3)["services"]
     pids = dict(launcher=os.getpid(), renderer=pet.process.pid, **services,
@@ -148,7 +215,10 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
         supervisor = connection.state()
         pids.update(launcher=supervisor["launcher"], bootstrap=supervisor["pid"])
     baseline = cash(core), len(endpoint.requests)
-    assert baseline == ([0, 0, 0], 0)
+    if model:
+        assert baseline[0][:2] == [1,1] and baseline[1] == 2
+    else:
+        assert baseline == ([0, 0, 0], 0)
     samples, closed = [], set()
     paused_for_suppression = False
     suppression_observed = False
@@ -172,9 +242,15 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
                 assert int(current["tip_window"]) > 0
                 windows.append(str(current["tip_window"]))
             subprocess.run([visible, *windows], check=True)
-            assert (cash(core),len(endpoint.requests)) == baseline
+            if model:
+                assert cash(core) == baseline[0] and 2 <= len(endpoint.requests) <= 5
+            else:
+                assert (cash(core),len(endpoint.requests)) == baseline
             status = ipc(core, "status")
-            assert all(status[k + "_pid"] == pids[k] for k in ("host", "core", "dsh"))
+            assert all(status[k + "_pid"] == pids[k] for k in ("host", "core"))
+            if model:
+                pids["dsh"] = status["dsh_pid"]
+            assert status["dsh_pid"] == pids["dsh"]
             assert trace["poll"]["peak_in_flight"] == current["peak_in_flight"] == 1 and not trace["dropped"]
             assert not samples or trace["poll"]["reads"] > samples[-1]["follow"]["reads"]
             latest_services = next(r["services"] for r in reversed(pet.runtime.recent()) if r["kind"] == "webkit_processes")
@@ -201,7 +277,8 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
             elapsed = checked - start
             sample = dict(at=datetime.now().astimezone().isoformat(), elapsed=elapsed, renderer=pids["renderer"],
                           pet=frame["window_number"], tip=tip, pids=pids, follow=trace["poll"], proactive=current,
-                          scheduler=status["proactive"], ledger=len(rows), trace={k:trace[k] for k in
+                          scheduler=status["proactive"], ledger=len(rows), loopback_http=len(endpoint.requests),
+                          ordinary_admissions=cash(core)[1], proactive_dsh=status.get("proactive_dsh_pid"), trace={k:trace[k] for k in
                               ("capacity", "dropped", "cached_images", "expression_images")},
                           resources={k:costs[v] for k,v in pids.items()},
                           cpu_total=sum(row[0] for row in costs.values()), rss_total=sum(row[1] for row in costs.values()))
@@ -218,12 +295,26 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
                   sha256=sha256((out / "samples.jsonl").read_bytes()).hexdigest(),
                   cpu={k:dist([r["resources"][k][0] for r in samples]) for k in pids},
                   rss_kib={k:dist([r["resources"][k][1] for r in samples]) for k in pids},
-                  real_provider_http=0, loopback_http=0, admissions=0)
+                  real_provider_http=0, loopback_http=len(endpoint.requests), ordinary_admissions=cash(core)[1])
+    if model:
+        with closing(sqlite3.connect(core/"core.sqlite")) as db:
+            db.row_factory = sqlite3.Row
+            attempts = [dict(r) for r in db.execute("SELECT * FROM proactive_attempts")]
+        if seconds == FULL_RESIDENCY_SECONDS:
+            assert len(attempts) == 4 and all(r["sent_at"] for r in attempts)
+        save(out/"generation.json",dict(attempts=attempts,requests=endpoint.requests))
+        timing.update(admissions=len(attempts), explicit_http=1)
+    else:
+        timing["admissions"] = 0
     save(out / "ledger.json", events)
     save(out / "measurement-sealed.json", timing)
     if seconds == FULL_RESIDENCY_SECONDS:
-        assert counts["expired"] and counts["closed"] >= 2 and timing["displayed"] >= 3 and len(events) <= 256
-        assert suppression_observed and counts["suppressed"]
+        if model:
+            assert counts["closed"] >= 1 and any(r["outcome"] == "budget_exhausted" for r in events)
+            assert len(endpoint.requests) == 5 and any(r["outcome"] == "silent" for r in events)
+        else:
+            assert counts["expired"] and counts["closed"] >= 2 and timing["displayed"] >= 3 and len(events) <= 256
+            assert suppression_observed and counts["suppressed"]
     return set(pids.values()) - {os.getpid(), pet.process.pid}
 
 
@@ -264,7 +355,15 @@ def run(opts):
 
             stack.enter_context(patch.object(WorkshopLink, "companion", drop))
         endpoint = stack.enter_context(provider())
-        args.provider_port = endpoint.server_port
+        if opts.model:
+            args.start_host, args.provider_port = "live", None
+            route = configure_route(core, endpoint, calls=2)
+            stack.enter_context(patch.dict(os.environ,{route["credential_ref"]:endpoint.key}))
+            replies = iter(['{"kind":"speak","text":"想聊一会儿吗？"}', '{"kind":"silent"}',
+                            '{"kind":"speak","text":"我在这里，想说说话吗？"}', '{"kind":"silent"}'])
+            endpoint.responder = lambda text, _: next(replies) if "scheduled_check_in" in text else "synthetic reply"
+        else:
+            args.provider_port = endpoint.server_port
         binary = None if opts.app else (opts.binary or build(args, out / "build"))
         host = stack.enter_context(owned_host(args))
         asyncio.run(ready(core))
@@ -280,8 +379,15 @@ def run(opts):
             synthetic_art(stack)
             connection = None
             pet = stack.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
-        if opts.residency:
-            pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection)
+        if opts.residency or opts.model:
+            with ExitStack() as observers:
+                if opts.model:
+                    observers.enter_context(sdk_samples(ipc(core,"status")["core_pid"],out))
+                pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection, opts.model)
+            if opts.model:
+                settings(pet,"open",lambda r:bool(r["settings"]))
+                settings(pet,"save",lambda r:r["settings"].get("enabled") is False,enabled=False,model=True)
+                action(pet,"hide_settings")
         else:
             functional(pet, endpoint, core, scope, out, visible, opts.interval)
             pids = set()
@@ -314,6 +420,7 @@ if __name__ == "__main__":
     cli.add_argument("--app", type=Path)
     cli.add_argument("--binary", type=Path)
     cli.add_argument("--drop-receipt", action="store_true")
+    cli.add_argument("--model", action="store_true")
     cli.add_argument("--residency", action="store_true")
     cli.add_argument("--interval", type=int, default=20)
     cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)

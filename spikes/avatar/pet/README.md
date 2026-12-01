@@ -624,3 +624,5 @@ python3 -B spikes/avatar/pet/touch_acceptance.py --seed "$SEED" --sample "$WORK_
 ## AVA-A21 本机主动陪伴
 
 在「快捷聊天…」选择并绑定角色与会话。从桌宠菜单进入「主动陪伴…」，勾选启用、选择频率并保存。首次启用会显示本机时间、间隔和应用内状态的用途。勿扰支持跨午夜。设置提供暂停 1 小时、暂停 4 小时、提前恢复，以及取消勾选后保存停用。气泡标有「本机主动陪伴」，可查看理由、关闭或继续原会话。打开快捷聊天后由用户自行输入并发送。[操作说明](../../../docs/ui-ux/user-flows/proactive.md#ava-a21-本机实验) · [验证记录](../../../docs/quality/avatar-a21-proactive-companion-acceptance.md)
+
+模型生成模式需要在「主动陪伴…」单独核对目标角色、Messages 地址、额外预算及发送字段，再点「授权并启用」。打开气泡的「查看原因」可核对触发原因及本次实际使用的人格类别。原窗口可暂停、停用或切回本机短句。[A22 操作说明](../../../docs/ui-ux/user-flows/proactive.md#ava-a22-模型生成短句)

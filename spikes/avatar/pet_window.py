@@ -127,8 +127,12 @@ def renderer(args, runtime, binary, catalog):
         bundled = getattr(args, "bundled", False)
         if bundled:
             command += ["-parentPipe", "YES"]
-        proc = subprocess.Popen(command, stdin=subprocess.PIPE if bundled else None,
-                                env=child_environment(False) if bundled else None)
+        # Standalone developer launches can also own a live Host. Keep route keys out of AppKit/WebKit.
+        renderer_env = child_environment(False) if bundled else {
+            key: value for key, value in os.environ.items()
+            if key != "DEEPSEEK_API_KEY" and not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", key)
+        }
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE if bundled else None, env=renderer_env)
         runtime.process = proc
         runtime.record({"kind": "process_started", "backend": args.backend})
         try:
@@ -176,7 +180,9 @@ def owned_host(args):
         if getattr(args, "perception_preview", False):
             cmd.append("--perception-preview")
         if interval := getattr(args, "proactive_test_interval", None):
-            cmd.extend(["--fixture-faults", "--proactive-test-interval", str(interval)])
+            if args.start_host != "live":
+                cmd.append("--fixture-faults")
+            cmd.extend(["--proactive-test-interval", str(interval)])
         if getattr(args, "cognitive_context_preview", False):
             cmd.append("--cognitive-context-preview")
         if args.start_host in ("dsh", "live"):
