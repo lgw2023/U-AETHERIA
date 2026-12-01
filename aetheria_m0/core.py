@@ -832,6 +832,7 @@ async def run(config):
             return
         core = Core(config, store)
         core.proactive.boot()
+        core.generation_driver.recover()
         core.settings.boot()
         scheduler = asyncio.create_task(core.schedule_companionship())
         try:

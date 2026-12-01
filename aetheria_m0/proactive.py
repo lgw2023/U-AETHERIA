@@ -59,7 +59,7 @@ class Proactive:
 
     def boot(self):
         with self.db:
-            self.db.execute("UPDATE proactive_attempts SET generation='unknown' WHERE generation='admitted'")
+            self.db.execute("UPDATE proactive_attempts SET generation='unknown' WHERE generation IN ('admitted','generating')")
             event = self.open_event()
             if event:
                 now = self.clock()
@@ -94,8 +94,9 @@ class Proactive:
             ORDER BY rowid DESC LIMIT 1
         """, scope[:2]).fetchone()
         latest = self.db.execute("""
-            SELECT content_mode,status,outcome,event_id FROM proactive_events
-            WHERE (owner_id,character_id)=(?,?) ORDER BY rowid DESC LIMIT 1
+            SELECT e.content_mode,e.status,e.outcome,e.event_id,a.generation FROM proactive_events e
+            LEFT JOIN proactive_attempts a USING(event_id)
+            WHERE (e.owner_id,e.character_id)=(?,?) ORDER BY e.rowid DESC LIMIT 1
         """, scope[:2]).fetchone()
         model = self.generator.review(scope) if self.generator else {"available": False}
         return {"model": model, "latest": dict(latest) if latest else None, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
@@ -249,6 +250,7 @@ class Proactive:
         self.last_sample = (now, mono)
         self.ticks += 1
         with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             event = self.reconcile(now, mono, jumped)
             settings = self.settings(p.scope)
             due = settings["next_due"]
@@ -292,11 +294,16 @@ class Proactive:
         self.last_reason = key
         self.counts[key] = self.counts.get(key, 0) + 1
 
-    @staticmethod
-    def project(event):
+    def project(self, event):
+        info = {}
+        if event["content_mode"] == "model":
+            attempt = self.db.execute("SELECT categories,generation FROM proactive_attempts WHERE event_id=?",
+                                      (event["event_id"],)).fetchone()
+            if attempt:
+                info.update(categories=json.loads(attempt["categories"]), generation=attempt["generation"])
         return {k: event[k] for k in ("event_id", "character_id", "conversation_id", "policy_version",
                                        "reason", "message", "content_mode", "status", "outcome", "created_at", "expires_at",
-                                       "displayed_at", "settled_at")} | {
+                                       "displayed_at", "settled_at")} | info | {
             "stages": json.loads(event["stages"]) if event["stages"] else []
         }
 

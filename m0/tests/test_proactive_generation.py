@@ -1,0 +1,179 @@
+"""Offline review, migration and durable accounting at the scheduled-generation boundary."""
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from aetheria_m0.core import Core
+from aetheria_m0.identity import Rejected
+from aetheria_m0.live import PERSONA_CATEGORIES, read_route
+from aetheria_m0.proactive import EVENT_LIMIT
+from aetheria_m0.proactive_generation import result_text
+from aetheria_m0.store import Store
+from m0.tests.live_integration import configure
+from m0.tests.test_identity_conversation import new_conversation
+
+
+class GenerationTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.store = self.enterContext(closing(Store(self.root/"core.sqlite")))
+        _, self.scope = new_conversation(self.store)
+        self.enterContext(patch.dict(os.environ, AETHERIA_TRIAL_KEY="synthetic-environment"))
+        configure(self.root, SimpleNamespace(server_port=8111), calls=1, categories=PERSONA_CATEGORIES)
+        self.config = SimpleNamespace(adapter="live", state=self.root)
+        self.boot()
+        self.base = dict(enabled=True, frequency="hourly", quiet_start=None, quiet_end=None)
+        self.counter = 0
+
+    def boot(self):
+        self.core = Core(self.config, self.store)
+        self.core.runtime_state = "ready"
+        self.driver = self.core.generation_driver
+        self.policy = self.core.proactive
+        self.policy.boot()
+
+    def authorize(self, total=2, fields=()):
+        review = self.driver.review(self.scope)
+        return {**self.base, "content_mode":"model", "authorization":{
+            "review":review["review"], "fields":list(fields), "max_calls":total}}
+
+    def configure(self, change):
+        status = self.policy.status(self.scope)
+        self.counter += 1
+        request = dict(request_key=f"request-{self.counter}", expected_version=status["settings"]["version"],
+                       change={**change, "stamp":status["stamp"]})
+        self.request = request
+        return self.policy.configure(self.scope, request)
+
+    def opportunity(self):
+        self.policy.delivery("proactive_presence", self.scope, {"surface_id":"surface","available":True})
+        p = self.policy.presence
+        now = self.policy.clock()
+        with self.store.db:
+            self.policy.schedule(p, self.policy.settings(self.scope), now, now, None)
+        return self.store.db.execute("SELECT * FROM proactive_events ORDER BY rowid DESC LIMIT 1").fetchone()
+
+    def test_grant_replay_reboot_eviction_and_allowance_increase(self):
+        self.assertEqual(self.policy.settings(self.scope)["content_mode"], "local")
+        with self.assertRaises(Rejected):
+            self.configure({**self.base, "content_mode":"model"})
+        change = self.authorize(1)
+        saved = self.configure(change)
+        original = self.request
+        self.assertEqual(self.policy.configure(self.scope,original), saved)
+        self.assertEqual(self.driver.review(self.scope)["used"], 0)
+        event = self.opportunity()
+        self.assertIsNone(event["message"])
+        self.assertEqual(self.policy.delivery("proactive_claim", self.scope,
+                         {"event_id":event["event_id"],"surface_id":"surface"}), {})
+        self.boot()
+        self.assertEqual(self.driver.review(self.scope)["used"], 1)
+        attempt = self.store.db.execute("SELECT * FROM proactive_attempts").fetchone()
+        self.assertEqual((attempt["event_id"],attempt["generation"]), (event["event_id"],"unknown"))
+        with self.assertRaisesRegex(Rejected, "id_conflict"):
+            self.policy.configure(self.scope,{**original, "change":{**original["change"],"enabled":False}})
+        self.configure({**self.base,"enabled":False})
+        self.assertEqual(self.policy.configure(self.scope,original), saved)
+        self.assertFalse(self.policy.settings(self.scope)["enabled"])
+        self.configure(change)
+        for _ in range(EVENT_LIMIT + 1):
+            self.assertEqual(self.opportunity()["outcome"], "budget_exhausted")
+        self.assertIsNone(self.store.db.execute("SELECT event_id FROM proactive_events WHERE event_id=?",
+                                              (event["event_id"],)).fetchone())
+        self.configure(self.base)
+        self.configure(self.authorize(2))
+        self.assertEqual(self.driver.review(self.scope)["used"], 1)
+        self.assertEqual(self.opportunity()["status"], "pending")
+        self.assertEqual(self.driver.review(self.scope)["used"], 2)
+        for table in ("operations","conversation_turns","live_admissions","conversation_history"):
+            self.assertEqual(self.store.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0)
+
+    def test_route_credential_and_fields_are_fenced_and_quota_follows_recipient(self):
+        change = self.authorize(fields=["expression_style"])
+        saved = self.configure(change)
+        self.opportunity()
+        self.boot()
+        os.environ["AETHERIA_TRIAL_KEY"] += "-replaced"
+        with self.assertRaisesRegex(Rejected,"version_conflict"):
+            self.configure(change)
+        self.assertEqual(self.opportunity()["outcome"],"authorization_changed")
+        self.assertEqual(self.driver.review(self.scope)["used"],1)
+        self.assertNotEqual(self.configure(self.authorize())["grant_id"], saved["grant_id"])
+        path = self.root/"live-route.json"
+        path.write_bytes(path.read_bytes()+b" ")
+        self.assertFalse(self.driver.review(self.scope)["available"])
+        self.assertEqual(self.opportunity()["outcome"],"live_unavailable")
+        self.core.live = read_route(self.root)
+        self.assertEqual(self.opportunity()["outcome"],"authorization_changed")
+        for invalid in (["habit"],["expression_style","expression_style"],"persona",["interaction_preference",{}]):
+            with self.subTest(invalid=invalid), self.assertRaises(Rejected):
+                self.configure({**change,"authorization":{**self.authorize()["authorization"],"fields":invalid}})
+        for total in (0,9,True,1.5):
+            with self.subTest(total=total), self.assertRaises(Rejected):
+                self.configure(self.authorize(total))
+        del os.environ["AETHERIA_TRIAL_KEY"]
+        self.assertFalse(self.driver.review(self.scope)["credential_available"])
+
+    def test_transaction_rolls_back_grant_and_cooldown(self):
+        db = self.store.db
+        db.execute("""CREATE TEMP TRIGGER break_receipt BEFORE INSERT ON proactive_receipts
+                      BEGIN SELECT RAISE(ABORT,'fixture'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.configure(self.authorize())
+        self.assertFalse(self.policy.settings(self.scope)["enabled"])
+        self.assertFalse(db.execute("SELECT * FROM proactive_grants").fetchone())
+        db.execute("DROP TRIGGER break_receipt")
+        saved = self.configure(self.authorize())
+        db.execute("""CREATE TEMP TRIGGER break_event BEFORE INSERT ON proactive_events
+                      BEGIN SELECT RAISE(ABORT,'fixture'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.opportunity()
+        self.assertEqual(self.policy.settings(self.scope), saved)
+        self.assertFalse(db.execute("SELECT * FROM proactive_attempts").fetchone())
+
+    def test_strict_completed_structure(self):
+        for value in ("", "a"*121, "a\nb", "a\u2028b", "https://example.com", "www.example.org",
+                      "a\u202eb", "[工具]", "<tag>", " 你好", "\ud800"):
+            with self.subTest(value=value), self.assertRaises(Rejected):
+                result_text(json.dumps({"kind":"speak","text":value}))
+        for raw in ('{"kind":"silent","text":""}', '{"kind":"silent","kind":"speak","text":"x"}',
+                    '[]','{"action":"run"}','{"kind":"speak","text":"x","url":"a"}', "结果是 {}"):
+            with self.subTest(raw=raw), self.assertRaises(Rejected):
+                result_text(raw)
+        self.assertIsNone(result_text('{"kind":"silent"}'))
+        self.assertEqual(result_text(json.dumps({"kind":"speak","text":"🌞"*120})), "🌞"*120)
+
+
+class UpgradeTests(unittest.TestCase):
+    def test_v15_rows_and_failure_rollback(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"db"
+            with patch("aetheria_m0.store.VERSION",15), closing(Store(path)) as old:
+                _, scope = new_conversation(old)
+                with old.db:
+                    old.db.execute("INSERT INTO proactive_settings VALUES(?,?,4,1,'rare',60,120,NULL,12345)",scope[:2])
+                    old.db.execute("INSERT INTO proactive_receipts VALUES (?,?,?,'key','sha','{}')",scope)
+                    old.db.execute("""INSERT INTO proactive_events(event_id,owner_id,character_id,conversation_id,
+                        permission_version,conversation_version,context_generation,settings_version,surface_id,
+                        policy_version,reason,message,due_at,created_at,expires_at,status)
+                        VALUES('e',?,?,?,1,1,1,4,'p',1,'scheduled_check_in','hello',1,2,3,'closed')""",scope)
+                tables = ("proactive_settings","proactive_receipts","proactive_events","live_admissions","conversation_history")
+                before = {t: list(map(tuple,old.db.execute(f"SELECT * FROM {t}"))) for t in tables}
+            sql = Path("aetheria_m0/migrations/016.sql").read_text()
+            with patch.object(Path,"read_text",return_value=sql+"\nSELECT * FROM missing_fixture;"):
+                with self.assertRaises(sqlite3.OperationalError):
+                    Store(path)
+            with closing(sqlite3.connect(path)) as db:
+                self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],15)
+                self.assertEqual(db.execute("SELECT * FROM proactive_events").fetchall(),before["proactive_events"])
+            with closing(Store(path)) as store:
+                for t, rows in before.items():
+                    self.assertEqual([tuple(r)[:len(a)] for r,a in zip(store.db.execute(f"SELECT * FROM {t}"),
+                                                                       rows,strict=True)],rows)
+                self.assertEqual(store.db.execute("SELECT content_mode FROM proactive_settings").fetchone()[0],"local")

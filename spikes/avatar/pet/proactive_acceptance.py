@@ -14,6 +14,8 @@ import shutil
 import sqlite3
 import subprocess
 import time
+from threading import Event, Thread
+from contextlib import contextmanager
 
 from aetheria_m0.store import Store
 from evidence import FULL_RESIDENCY_SECONDS, dist
@@ -122,6 +124,27 @@ def functional(pet, endpoint, core, scope, out, visible, interval):
          disabled=disabled, http=1, live_admissions=0, runtime=provenance()))
 
 
+@contextmanager
+def sdk_samples(core_pid, out):
+    """Observe all direct SDK children, including short-lived proactive Sessions."""
+    stop = Event()
+    def sample():
+        with (out/"sdk-resources.jsonl").open("x", buffering=1) as stream:
+            while not stop.is_set():
+                rows = subprocess.check_output(["ps","-axo","pid=,ppid=,pcpu=,rss="],text=True)
+                children = {pid: [float(cpu),int(rss)] for pid,parent,cpu,rss in map(str.split,rows.splitlines())
+                            if int(parent) == core_pid}
+                print(json.dumps(dict(at=time.time(),children=children)),file=stream)
+                stop.wait(.25)
+    worker = Thread(target=sample)
+    worker.start()
+    try:
+        yield
+    finally:
+        stop.set()
+        worker.join()
+
+
 def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interval):
     initial = settings(pet, "open", lambda r: bool(r["settings"]))
     assert not initial["settings"]["enabled"] and initial["settings"]["content_mode"] == "local"
@@ -192,7 +215,10 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
         supervisor = connection.state()
         pids.update(launcher=supervisor["launcher"], bootstrap=supervisor["pid"])
     baseline = cash(core), len(endpoint.requests)
-    assert baseline == ([0, 0, 0], 0) if not model else baseline[0][:2] == [1,1] and baseline[1] == 2
+    if model:
+        assert baseline[0][:2] == [1,1] and baseline[1] == 2
+    else:
+        assert baseline == ([0, 0, 0], 0)
     samples, closed = [], set()
     paused_for_suppression = False
     suppression_observed = False
@@ -251,7 +277,8 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
             elapsed = checked - start
             sample = dict(at=datetime.now().astimezone().isoformat(), elapsed=elapsed, renderer=pids["renderer"],
                           pet=frame["window_number"], tip=tip, pids=pids, follow=trace["poll"], proactive=current,
-                          scheduler=status["proactive"], ledger=len(rows), trace={k:trace[k] for k in
+                          scheduler=status["proactive"], ledger=len(rows), loopback_http=len(endpoint.requests),
+                          ordinary_admissions=cash(core)[1], proactive_dsh=status.get("proactive_dsh_pid"), trace={k:trace[k] for k in
                               ("capacity", "dropped", "cached_images", "expression_images")},
                           resources={k:costs[v] for k,v in pids.items()},
                           cpu_total=sum(row[0] for row in costs.values()), rss_total=sum(row[1] for row in costs.values()))
@@ -273,7 +300,8 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
         with closing(sqlite3.connect(core/"core.sqlite")) as db:
             db.row_factory = sqlite3.Row
             attempts = [dict(r) for r in db.execute("SELECT * FROM proactive_attempts")]
-        assert len(attempts) == 4 and sum(r["sent_at"] is not None for r in attempts) == 4 if seconds == FULL_RESIDENCY_SECONDS else True
+        if seconds == FULL_RESIDENCY_SECONDS:
+            assert len(attempts) == 4 and all(r["sent_at"] for r in attempts)
         save(out/"generation.json",dict(attempts=attempts,requests=endpoint.requests))
         timing.update(admissions=len(attempts), explicit_http=1)
     else:
@@ -352,7 +380,10 @@ def run(opts):
             connection = None
             pet = stack.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
         if opts.residency or opts.model:
-            pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection, opts.model)
+            with ExitStack() as observers:
+                if opts.model:
+                    observers.enter_context(sdk_samples(ipc(core,"status")["core_pid"],out))
+                pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection, opts.model)
             if opts.model:
                 settings(pet,"open",lambda r:bool(r["settings"]))
                 settings(pet,"save",lambda r:r["settings"].get("enabled") is False,enabled=False,model=True)

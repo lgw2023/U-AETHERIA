@@ -26,7 +26,7 @@ export function sendProactive(url, options, payload, admission, transport) {
       JOIN proactive_settings s ON (s.owner_id,s.character_id)=(a.owner_id,a.character_id)
       JOIN characters c ON c.id=a.character_id JOIN conversations v ON v.id=a.conversation_id, proactive_domain d
       WHERE a.event_id=? AND a.attempt_id=? AND e.status='pending' AND e.message IS NULL
-        AND a.generation='admitted' AND a.sent_at IS NULL AND e.content_mode='model'
+        AND a.generation='generating' AND a.sent_at IS NULL AND e.content_mode='model'
         AND s.enabled=1 AND s.content_mode='model' AND s.grant_id=g.grant_id AND s.version=a.settings_version
         AND (e.owner_id,e.character_id,e.conversation_id,e.surface_id)=(a.owner_id,a.character_id,a.conversation_id,a.surface_id)
         AND c.permission_version=a.permission_version AND v.version=a.conversation_version
@@ -35,7 +35,7 @@ export function sendProactive(url, options, payload, admission, transport) {
         AND NOT EXISTS(SELECT 1 FROM turns WHERE state IN ('dispatching','running','cancelling'))
     `).get(env.AETHERIA_PROACTIVE_EVENT, env.AETHERIA_SPIKE_SESSION)
     const hash = value => createHash('sha256').update(value).digest('hex')
-    if (!row || db.prepare('PRAGMA data_version').get().data_version !== version ||
+    if (!row || process.ppid !== Number(env.AETHERIA_PROACTIVE_PARENT) || db.prepare('PRAGMA data_version').get().data_version !== version ||
         Date.now() >= Math.min(row.expires_at, admission.deadline) || performance.now() - started > 2000 ||
         hash(readFileSync(env.AETHERIA_LIVE_CONFIG)) !== env.AETHERIA_LIVE_REVISION ||
         hash(admission.context + '\0' + admission.text) !== row.input_hash) throw Error('unapproved_request')
@@ -47,6 +47,8 @@ export function sendProactive(url, options, payload, admission, transport) {
     if (binding.messages_url !== String(url) || binding.provider !== config.provider || binding.model !== payload.model ||
         binding.route_revision !== env.AETHERIA_LIVE_REVISION || binding.max_tokens !== payload.max_tokens ||
         binding.credential_target.credential_ref !== env.AETHERIA_LIVE_REF ||
+        binding.credential_source !== (env.AETHERIA_KEYCHAIN_TARGET === undefined ? 'environment' : 'keychain') ||
+        binding.credential_generation !== (env.AETHERIA_KEYCHAIN_GENERATION ?? '') ||
         createHmac('sha256', row.salt).update(env[env.AETHERIA_LIVE_REF]).digest('hex') !== binding.credential_tag ||
         input.trigger !== 'scheduled_check_in' || typeof input.language !== 'string' || typeof input.display_name !== 'string' ||
         Object.keys(input).some(k => !['trigger','language','display_name','persona'].includes(k)) ||

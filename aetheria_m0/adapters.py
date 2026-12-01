@@ -63,6 +63,7 @@ class DSHAdapter:
         env = isolated_environment(root)
         if proactive:
             env["AETHERIA_PROACTIVE_EVENT"] = event
+            env["AETHERIA_PROACTIVE_PARENT"] = str(os.getpid())
         workspace = root / "workspace"
         workspace.mkdir(mode=0o700, exist_ok=True)
         package = json.loads((config.dsh.parent.parent / "package.json").read_text())
@@ -89,9 +90,11 @@ class DSHAdapter:
             del env["DEEPSEEK_API_KEY"]
             witness = root / "witness"
             witness.mkdir(mode=0o700, exist_ok=True)
-            from .credential_binding import BINDING
+            from .credential_binding import BINDING, GENERATION
             if BINDING in os.environ:
                 env[BINDING] = os.environ[BINDING]
+                if proactive:
+                    env[GENERATION] = os.environ.get(GENERATION, "")
             env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
                        AETHERIA_LIVE_TOKENS=str(model_options["maxTokens"]), AETHERIA_LIVE_REVISION=live.revision,
                        AETHERIA_LIVE_GRANT=live.grant,

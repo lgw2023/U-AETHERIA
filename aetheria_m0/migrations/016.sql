@@ -11,11 +11,14 @@ CREATE TABLE proactive_grants (
     grant_id TEXT PRIMARY KEY,
     owner_id TEXT NOT NULL,
     character_id TEXT NOT NULL,
+    review_id TEXT NOT NULL,
+    budget_id TEXT NOT NULL,
     binding TEXT NOT NULL,
     fields TEXT NOT NULL,
     max_calls INTEGER NOT NULL CHECK(max_calls BETWEEN 1 AND 8),
     FOREIGN KEY(owner_id,character_id) REFERENCES characters(owner_id,id)
 );
+CREATE INDEX proactive_grant_budget ON proactive_grants(budget_id);
 ALTER TABLE proactive_settings ADD COLUMN grant_id TEXT REFERENCES proactive_grants(grant_id);
 
 -- Keep admission identity and settlement independently of the 256 delivery rows.
@@ -44,6 +47,13 @@ CREATE TABLE proactive_attempts (
     displayed_at INTEGER,
     settled_at INTEGER
 );
+-- Admission of a user turn is also a durable fence against a pending greeting.
+CREATE TRIGGER proactive_user_priority AFTER INSERT ON queue
+BEGIN
+    UPDATE proactive_events SET status='suppressed', outcome='user_interaction',
+      settled_at=CAST(strftime('%s','now') AS INTEGER)*1000
+      WHERE content_mode='model' AND status IN ('pending','claimed','displayed');
+END;
 CREATE INDEX proactive_attempt_usage ON proactive_attempts(grant_id);
 CREATE TRIGGER proactive_attempt_delivery AFTER UPDATE OF status ON proactive_events
 WHEN NEW.content_mode='model'

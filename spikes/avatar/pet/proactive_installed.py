@@ -10,6 +10,8 @@ import plistlib
 import shutil
 import subprocess
 from uuid import uuid4
+from unittest.mock import patch
+from m0.tests.live_integration import configure as configure_route
 
 from aetheria_m0.store import Store
 from credential_signing_acceptance import InstalledWindow, codesign
@@ -56,8 +58,16 @@ def run(opts):
     args.node, args.dsh = opts.node, opts.dsh
     args.proactive_test_interval = 20
     with provider() as endpoint:
-        args.provider_port = endpoint.server_port
-        with owned_host(args) as host:
+        env = {}
+        if opts.model:
+            args.start_host, args.provider_port = "live", None
+            route = configure_route(core,endpoint,calls=1)
+            env[route["credential_ref"]] = endpoint.key
+            endpoint.responder = lambda text, _: ('{"kind":"speak","text":"要聊一会儿吗？"}'
+                                                   if "scheduled_check_in" in text else "synthetic reply")
+        else:
+            args.provider_port = endpoint.server_port
+        with patch.dict(os.environ,env), owned_host(args) as host:
             asyncio.run(ready(core))
             initial = ipc(core, "status")
             launch = subprocess.Popen(["/usr/bin/open","-n","-W","--env",f"CFFIXED_USER_HOME={home}",app],
@@ -72,7 +82,7 @@ def run(opts):
                 subprocess.run(["/usr/sbin/lsof","-a","-p",str(bootstrap_pid),lock],
                                stdout=subprocess.DEVNULL, check=True)
                 bootstrap.press("保存并连接")
-                bootstrap.wait("已连接 · dsh Host")
+                bootstrap.wait(f"已连接 · {args.start_host} Host")
                 bootstrap.press("角色、文字服务与会话…")
                 renderer = app / "Contents/Helpers/AetheriaPet.app"
 
@@ -106,14 +116,21 @@ def run(opts):
                 press("open-companion")
                 press("companion-check", SETTINGS, "1")
                 press("companion-press", SETTINGS, "保存")
-                press("companion-press", SETTINGS, "启用")
+                if opts.model:
+                    press("companion-press", SETTINGS, "取消")
+                    press("companion-model", SETTINGS)
+                    press("companion-press", SETTINGS, "保存")
+                    review = press("companion-state", SETTINGS)
+                    assert any(route["model"] in label for label in review["labels"])
+                    assert cash(core) == [0,0,0] and not endpoint.requests
+                press("companion-press", SETTINGS, "授权并启用" if opts.model else "启用")
                 enabled = until(settings_state, lambda r:r["enabled"])
                 press("close-window", "快捷聊天")
                 press("close-window", SETTINGS)
                 row = until(lambda:ledger(core), lambda rows:any(r["status"] == "displayed" for r in rows), 45)[-1]
                 visible = until(bubble, lambda b:b and row["message"] in b["labels"])
                 assert json.loads(row["stages"]) == ["accepted","started","visual_committed","completed"]
-                assert not visible["focused"] and row["displayed_at"] and len(endpoint.requests) == 0
+                assert not visible["focused"] and row["displayed_at"] and len(endpoint.requests) == int(opts.model)
                 press("companion-press", BUBBLE, "查看原因")
                 reason = until(bubble, lambda b:b and any("搭话间隔" in text for text in b["labels"]))
                 press("companion-press", BUBBLE, "继续聊天")
@@ -129,7 +146,13 @@ def run(opts):
                 press("companion-check", SETTINGS, "0")
                 press("companion-press", SETTINGS, "保存")
                 disabled = until(settings_state, lambda r:not r["enabled"])
-                assert cash(core)[:2] == [1,0] and len(endpoint.requests) == 1
+                assert cash(core)[:2] == [1,int(opts.model)] and len(endpoint.requests) == 1 + int(opts.model)
+                if opts.model:
+                    assert enabled["content_mode"] == row["content_mode"] == "model"
+                    import sqlite3
+                    with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+                        assert db.execute("SELECT event_id,generation,delivery FROM proactive_attempts").fetchall() == [
+                            (row["event_id"],"speak","continued")]
             finally:
                 if launch.poll() is None:
                     bootstrap.act("quit")
@@ -146,13 +169,14 @@ def run(opts):
         asyncio.run(gone(owned))
     save(out/"summary.json", dict(app=str(app), source=manifest["source"], cdhash=codesign(app), enabled=enabled,
          visible=visible, reason=reason, event=row, reply=reply, disabled=disabled, pids_gone=sorted(pids),
-         admissions=0, proactive_http=0, explicit_loopback_http=1, real_provider_http=0, exits=exits, launcher=launcher))
+         admissions=int(opts.model), proactive_http=int(opts.model), explicit_loopback_http=1, real_provider_http=0, exits=exits, launcher=launcher))
 
 
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ("app","output","control","dsh"):
         cli.add_argument("--"+name, type=Path, required=True)
+    cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")
     cli.add_argument("--node", type=Path, default=shutil.which("node"))
     run(cli.parse_args())

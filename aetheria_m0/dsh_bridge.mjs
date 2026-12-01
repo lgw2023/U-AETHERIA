@@ -48,6 +48,7 @@ export function apply(ctx) {
     }
     socket.write(data)
   }
+  if (process.env.AETHERIA_PROACTIVE_EVENT) socket.once('close', () => process.exit(0))
   socket.on('error', () => socket.destroy())
   ctx.effect(() => () => socket.destroy())
 

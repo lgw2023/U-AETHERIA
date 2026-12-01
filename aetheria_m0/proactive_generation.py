@@ -5,10 +5,8 @@ import hmac
 import json
 import os
 import re
-import sqlite3
-import tempfile
+import shutil
 import unicodedata
-from pathlib import Path
 
 from .adapters import DSHAdapter
 from .identity import Rejected, new_id
@@ -60,7 +58,22 @@ class ProactiveGeneration:
         self.db = core.store.db
         self.task = None
         self.pid = None
-        self.salt = self.db.execute("SELECT salt FROM proactive_domain").fetchone()[0]
+        self.salt = None
+
+    def credential_tag(self, key):
+        if self.salt is None:
+            self.salt = self.db.execute("SELECT salt FROM proactive_domain").fetchone()[0]
+        return hmac.digest(self.salt, key, "sha256").hex()
+
+    def recover(self):
+        # Clean only directories identified by this ledger, after acquiring the Core writer lock.
+        root = self.core.config.state / "proactive-runtime"
+        if root.is_dir() and not root.is_symlink():
+            for directory in root.iterdir():
+                if (directory.is_dir() and not directory.is_symlink() and
+                        self.db.execute("SELECT 1 FROM proactive_attempts WHERE attempt_id=?",
+                                        (directory.name,)).fetchone()):
+                    shutil.rmtree(directory)
 
     def binding(self, scope):
         core = self.core
@@ -81,46 +94,58 @@ class ProactiveGeneration:
                        revision=core.settings.revision(route), route_revision=route.revision,
                        max_tokens=min(128, info["max_output_tokens"]), persona_allowed=route.persona_enabled)
         # An environment credential has no Keychain generation. Bind its actual selection privately.
-        binding["credential_tag"] = hmac.digest(self.salt, key, "sha256").hex()
+        binding["credential_tag"] = self.credential_tag(key)
         identity = digest(binding)
-        return identity, binding
+        # A returning recipient retains its spent allowance across A14 edits and A17 rotations.
+        budget_id = digest([core.settings.scope, scope.character_id, binding["purpose"],
+                            binding["messages_url"], binding["provider"], binding["model"]])
+        return identity, budget_id, binding
 
-    def used(self, grant):
-        return self.db.execute("SELECT count(*) FROM proactive_attempts WHERE grant_id=?", (grant,)).fetchone()[0]
+    def used(self, budget_id):
+        return self.db.execute("""
+            SELECT count(*) FROM proactive_attempts JOIN proactive_grants USING(grant_id) WHERE budget_id=?
+        """, (budget_id,)).fetchone()[0]
 
     def review(self, scope):
         try:
-            gid, binding = self.binding(scope)
+            review_id, budget_id, binding = self.binding(scope)
         except Rejected as exc:
-            return {"available": False, "reason": str(exc)}
-        row = self.db.execute("SELECT * FROM proactive_grants WHERE grant_id=?", (gid,)).fetchone()
+            route = read_route(self.core.config.state) if self.core.live else None
+            details = projection(route, self.db, self.core.settings.scope) if route and route.grant else {}
+            return {**{k: details[k] for k in ("provider", "model", "messages_url", "credential_source",
+                                               "credential_available") if k in details},
+                    "available": False, "reason": str(exc)}
+        row = self.db.execute("""
+            SELECT g.* FROM proactive_settings s JOIN proactive_grants g USING(grant_id)
+            WHERE s.owner_id=? AND s.character_id=? AND g.review_id=?
+        """, (*scope[:2], review_id)).fetchone()
+        spent = self.used(budget_id)
         public = {k: v for k, v in binding.items() if k != "credential_tag"}
-        return {**public, "available": True, "review": gid, "used": self.used(gid),
-                "max_calls": row["max_calls"] if row else 3, "fields": json.loads(row["fields"]) if row else []}
+        return {**public, "available": True, "review": review_id, "used": spent,
+                "max_calls": row["max_calls"] if row else max(3, spent), "fields": json.loads(row["fields"]) if row else []}
 
     def authorize(self, scope, settings, auth):
         if not isinstance(auth, dict) or auth.keys() != {"review", "max_calls", "fields"}:
             raise Rejected("invalid_request")
-        gid, binding = self.binding(scope)
+        review_id, budget_id, binding = self.binding(scope)
         fields, total = auth["fields"], auth["max_calls"]
-        if gid != auth["review"]:
+        if review_id != auth["review"]:
             raise Rejected("version_conflict")
         if (type(total) is not int or not 1 <= total <= 8 or not isinstance(fields, list)
                 or fields != [f for f in FIELDS if f in fields] or (fields and not binding["persona_allowed"])
-                or total < self.used(gid)):
+                or total < self.used(budget_id)):
             raise Rejected("invalid_request")
+        gid = digest([review_id, fields, total])
         self.db.execute("""
-            INSERT INTO proactive_grants VALUES (?,?,?,?,?,?)
-            ON CONFLICT(grant_id) DO UPDATE SET fields=excluded.fields,max_calls=excluded.max_calls
-        """, (gid, *scope[:2], encode(binding).decode(), json.dumps(fields), total))
+            INSERT INTO proactive_grants VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(grant_id) DO NOTHING
+        """, (gid, *scope[:2], review_id, budget_id, encode(binding).decode(), json.dumps(fields), total))
         settings.update(content_mode="model", grant_id=gid)
 
     def snapshot(self, scope, settings):
-        gid, binding = self.binding(scope)
-        if gid != settings["grant_id"]:
-            raise Rejected("authorization_changed")
+        review_id, _, binding = self.binding(scope)
+        gid = settings["grant_id"]
         grant = self.db.execute("SELECT * FROM proactive_grants WHERE grant_id=?", (gid,)).fetchone()
-        if not grant or json.loads(grant["binding"]) != binding:
+        if not grant or grant["review_id"] != review_id or json.loads(grant["binding"]) != binding:
             raise Rejected("authorization_changed")
         store = self.core.store
         char = store.identity.get(scope.character_id)
@@ -141,7 +166,7 @@ class ProactiveGeneration:
         if self.task and not self.task.done():
             raise Rejected("busy")
         _, fingerprint, refs, grant = self.snapshot(presence.scope, settings)
-        if self.used(grant["grant_id"]) >= grant["max_calls"]:
+        if self.used(grant["budget_id"]) >= grant["max_calls"]:
             raise Rejected("budget_exhausted")
         lease = now + int((presence.lease_until - self.policy.monotonic()) * 1000)
         self.db.execute("""
@@ -158,6 +183,11 @@ class ProactiveGeneration:
         row = self.db.execute("SELECT * FROM proactive_attempts WHERE event_id=?", (event["event_id"],)).fetchone()
         if not row or not p or row["lease_since"] != p.since:
             raise Rejected("surface_lost")
+        if (row["grant_id"] != self.policy.settings(p.scope)["grant_id"] or
+                tuple(row[k] for k in ("owner_id", "character_id", "conversation_id")) != p.scope or
+                tuple(row[k] for k in ("permission_version", "conversation_version", "context_generation")) != p.stamp or
+                row["settings_version"] != event["settings_version"] or row["surface_id"] != p.surface):
+            raise Rejected("authorization_changed")
         text, fingerprint, refs, _ = self.snapshot(p.scope, self.policy.settings(p.scope))
         if fingerprint != row["input_hash"] or digest(refs) != row["evidence_hash"]:
             raise Rejected("input_changed")
@@ -166,7 +196,12 @@ class ProactiveGeneration:
     def launch(self):
         event = self.policy.open_event()
         if event and event["content_mode"] == "model" and event["message"] is None and (not self.task or self.task.done()):
-            self.task = asyncio.create_task(self.supervise(event["event_id"]))
+            with self.db:
+                started = self.db.execute("""
+                    UPDATE proactive_attempts SET generation='generating' WHERE event_id=? AND generation='admitted'
+                """, (event["event_id"],)).rowcount
+            if started:
+                self.task = asyncio.create_task(self.supervise(event["event_id"]))
 
     async def supervise(self, event_id):
         worker = asyncio.create_task(self.run(event_id))
@@ -187,18 +222,24 @@ class ProactiveGeneration:
         now = self.policy.clock()
         with self.db:
             event = self.policy.reconcile(now, self.policy.monotonic())
-            if not event or event["event_id"] != event_id:
-                raise Rejected("invalidated")
-            return event, self.current(event)
+            if event and event["event_id"] == event_id:
+                return event, self.current(event)
+        raise Rejected("invalidated")
 
     async def run(self, event_id):
         outcome = "unknown"
         try:
             event, (text, attempt, _) = self.validate(event_id)
             # Each attempt owns one isolated SDK process, workspace and Session. Cleanup joins its exit.
-            with tempfile.TemporaryDirectory(dir=self.core.config.state, prefix=".companion-") as tmp:
+            parent = self.core.config.state / "proactive-runtime"
+            parent.mkdir(mode=0o700, exist_ok=True)
+            if not re.fullmatch("[a-f0-9]{32}", attempt["attempt_id"]):
+                raise Rejected("invalidated")
+            directory = parent / attempt["attempt_id"]
+            directory.mkdir(mode=0o700)
+            try:
                 async with asyncio.timeout(32), DSHAdapter.open(self.core.config, attempt["attempt_id"],
-                        proactive=(event_id, Path(tmp))) as adapter:
+                        proactive=(event_id, directory)) as adapter:
                     self.pid = adapter.pid
                     await adapter.bridge.call("watchProactive")
                     event, (_, _, refs) = self.validate(event_id)
@@ -219,14 +260,19 @@ class ProactiveGeneration:
                             break
                         if frame["event"] not in ("turn", "attempt", "delta"):
                             raise Rejected("invalid_result")
-            self.validate(event_id)
-            outcome = "speak" if output else "silent"
+            finally:
+                shutil.rmtree(directory)
             with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                event = self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
+                if not event or event["event_id"] != event_id:
+                    raise Rejected("invalidated")
                 if output:
                     self.db.execute("UPDATE proactive_events SET message=? WHERE event_id=?", (output, event_id))
                 else:
-                    self.policy.end(event, self.policy.clock(), "suppressed", outcome)
-                self.finish(event_id, outcome)
+                    self.policy.end(event, self.policy.clock(), "suppressed", "silent")
+                self.finish(event_id, "speak" if output else "silent")
+            outcome = "speak" if output else "silent"
             return
         except Rejected as exc:
             outcome = str(exc)
@@ -244,7 +290,7 @@ class ProactiveGeneration:
                         self.policy.end(event, self.policy.clock(), "suppressed", outcome)
 
     def finish(self, event_id, outcome):
-        self.db.execute("UPDATE proactive_attempts SET generation=? WHERE event_id=? AND generation='admitted'",
+        self.db.execute("UPDATE proactive_attempts SET generation=? WHERE event_id=? AND generation IN ('generating','admitted')",
                         (outcome, event_id))
 
     async def stop(self):

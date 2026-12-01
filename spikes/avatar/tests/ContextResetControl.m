@@ -65,6 +65,20 @@ int main(int argc, const char **argv) {
                     return emit(@{@"labels":labels, @"enabled":attr(enabled,kAXValueAttribute) ?: NSNull.null,
                                   @"focused":attr(window,kAXMainAttribute) ?: @NO});
                 }
+                if ([action isEqual:@"companion-model"]) {
+                    id popup = find(window,@"AXPopUpButton",@"内容模式",12);
+                    if (!popup) return 6;
+                    if ([attr(popup,kAXValueAttribute) isEqual:@"模型生成短句"]) return 0;
+                    id choice = find(popup,@"AXMenuItem",@"模型生成短句",6);
+                    if (!choice) {
+                        if (press(popup)) return 6;
+                        for (int i=0; i<20 && !choice; ++i) {
+                            [NSThread sleepForTimeInterval:.025];
+                            choice = find(popup,@"AXMenuItem",@"模型生成短句",6);
+                        }
+                    }
+                    return press(choice);
+                }
                 if ([action isEqual:@"companion-check"] && argc == 6 && enabled) {
                     BOOL current = [attr(enabled,kAXValueAttribute) boolValue];
                     return current == (atoi(argv[5]) != 0) ? 0 : press(enabled);

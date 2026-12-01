@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from aetheria_m0.core import Core
-from aetheria_m0.identity import new_id, now_ms
+from aetheria_m0.identity import now_ms
 from aetheria_m0.proactive_generation import INSTRUCTION
 from aetheria_m0.store import Store
 from m0.tests.live_integration import configure
@@ -41,7 +41,7 @@ async def run(root, dsh, endpoint):
             saved = policy.configure(scope, {"request_key":"enable","expected_version":1,"change":change})
             assert saved["content_mode"] == "model" and not endpoint.requests
             endpoint.responder = lambda text, _: responses[len(endpoint.requests)-1]
-            responses = ['{"kind":"speak","text":"想聊一会儿吗？"}', '{"kind":"silent"}', 'invalid', 'x'*121]
+            responses = ['{"kind":"speak","text":"想聊一会儿吗？"}', '{"kind":"silent"}', 'invalid', json.dumps({'kind':'speak','text':'x'*121})]
             due = []
             for i in range(5):
                 def presence():

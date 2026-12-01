@@ -131,9 +131,21 @@ if (env.AETHERIA_LIVE_CONFIG) {
         throw Error('unapproved_request')
       const payload = { model: body.model, max_tokens: body.max_tokens, stream: true,
         system: admission.context, messages: [{ role: 'user', content: [{ type: 'text', text: admission.text }] }] }
-      return sendProactive(url, { method: 'POST', signal: options.signal, redirect: 'error', body: JSON.stringify(payload),
+      const response = await sendProactive(url, { method: 'POST', signal: options.signal, redirect: 'error', body: JSON.stringify(payload),
         headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) },
         payload, admission, transport)
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw Error('generation_failed')
+      }
+      if (!response.body) throw Error('generation_failed')
+      let bytes = 0
+      const limit = new TransformStream({ transform(chunk, controller) {
+        bytes += chunk.length
+        if (bytes > 65536) throw Error('response_size_limit')
+        controller.enqueue(chunk)
+      } })
+      return new Response(response.body.pipeThrough(limit), { status: response.status, headers: response.headers })
     }
     const memoryAllowed = config.data_categories.includes('approved_character_memory')
     const personaAllowed = config.data_categories.includes('approved_character_persona')

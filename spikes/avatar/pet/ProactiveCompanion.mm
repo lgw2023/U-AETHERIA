@@ -62,7 +62,7 @@ static NSString *clockText(id number) {
     NSTextField *_start, *_end, *_status, *_latest, *_scopeLabel;
     NSAlert *_consent;
     NSDictionary *_settings, *_event;
-    double _nextPulse, _until, _drawTime;
+    double _nextPulse, _until, _drawTime, _leaseUntil;
     BOOL _available, _inFlight, _ended, _handling, _settingsBusy, _displayed;
     NSUInteger _revision;
 #ifdef PET_INSTRUMENTATION
@@ -108,7 +108,7 @@ static NSString *clockText(id number) {
     if (_ended || !_binding.count) return;
     BOOL available = [self eligible];
     double now = nowMs();
-    if (_event && (!available || now >= _until || [_event[@"expires_at"] doubleValue] <=
+    if (_event && (!available || ([_event[@"content_mode"] isEqual:@"model"] && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
                   NSDate.date.timeIntervalSince1970 * 1000)) [self clearTip];
     if (_handling || _inFlight || (available == _available && now < _nextPulse)) return;
 
@@ -129,6 +129,7 @@ static NSString *clockText(id number) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_inFlight = NO;
             if (self->_ended || revision != self->_revision) return;
+            if (available && state[@"event_id"]) self->_leaseUntil = now + 8000;
             if (self->_event && ![self->_event[@"event_id"] isEqual:state[@"event_id"]]) [self clearTip];
             if ([claim[@"status"] isEqual:@"claimed"] && [self eligible]) [self prepare:claim];
         });
@@ -153,7 +154,8 @@ static NSString *clockText(id number) {
     dispatch_async(_io, ^{
         NSDictionary *check = post(@"proactive_validate", @{@"binding":binding, @"event_id":event[@"event_id"]});
         dispatch_async(dispatch_get_main_queue(), ^{
-            reply(self->_event == event && [self eligible] && nowMs() < self->_until && [check[@"valid"] boolValue]);
+            BOOL leased = ![event[@"content_mode"] isEqual:@"model"] || nowMs() < self->_leaseUntil;
+            reply(leased && self->_event == event && [self eligible] && nowMs() < self->_until && [check[@"valid"] boolValue]);
         });
     });
 }
@@ -194,7 +196,14 @@ static NSString *clockText(id number) {
     if (!_tip) [self buildTip];
     BOOL generated = [_event[@"content_mode"] isEqual:@"model"];
     _sourceLabel.stringValue = generated ? @"模型生成短句" : @"本机固定短句";
-    _tipReason.stringValue = [NSString stringWithFormat:@"%@ %@", _sourceLabel.stringValue, reasonText()];
+    NSString *source = _sourceLabel.stringValue;
+    if (generated) {
+        NSArray *fields = _event[@"categories"];
+        source = [NSString stringWithFormat:@"已用角色名称和语言%@%@。",
+            [fields containsObject:@"expression_style"] ? @"、表达风格" : @"",
+            [fields containsObject:@"interaction_preference"] ? @"、互动偏好" : @""];
+    }
+    _tipReason.stringValue = [NSString stringWithFormat:@"%@ · %@ %@", _sourceLabel.stringValue, reasonText(), generated ? source : @""];
     _drawTime = when;
     _message.stringValue = _event[@"message"];
     _message.presented = NO;
@@ -322,6 +331,7 @@ static NSString *clockText(id number) {
     [_frequency addItemsWithTitles:@[@"较常 · 每小时", @"适中 · 每 3 小时", @"较少 · 每 6 小时"]];
     _mode = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_mode addItemsWithTitles:@[@"本机固定短句", @"模型生成短句"]];
+    _mode.accessibilityLabel = @"内容模式";
     _mode.target = self; _mode.action = @selector(modeChanged:);
     _budget = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_budget addItemsWithTitles:@[@"1",@"2",@"3",@"4",@"5",@"6",@"7",@"8"]];
@@ -409,6 +419,8 @@ static NSString *clockText(id number) {
     _start.stringValue = clockText(row[@"quiet_start"]);
     _end.stringValue = clockText(row[@"quiet_end"]);
     _status.stringValue = notice ?: (!row ? @"当前无法读取主动陪伴设置。" : (enabled ? @"已启用" : @"已关闭"));
+    if (row && !response[@"model"] && !notice)
+        _status.stringValue = @"当前 Core 支持本机短句；使用模型模式需更新 Core。";
     [self controls];
     if (!notice && _resume.enabled) {
         NSDate *until = [NSDate dateWithTimeIntervalSince1970:[row[@"paused_until"] doubleValue]/1000];
@@ -424,9 +436,10 @@ static NSString *clockText(id number) {
             @"invalid_output":@"输出格式无效", @"generation_failed":@"生成失败", @"unknown":@"结果未知",
             @"paused":@"暂停", @"quiet_hours":@"勿扰", @"ttl":@"已过期", @"busy":@"正在交互",
             @"authorization_changed":@"需要重新核对授权", @"live_unavailable":@"文字服务不可用",
-            @"pending":@"等待展示", @"claimed":@"已领取", @"displayed":@"已实际展示",
+            @"user_interaction":@"用户已开始聊天", @"pending":@"已生成，等待展示", @"claimed":@"已领取", @"displayed":@"已实际展示",
             @"closed":@"已展示并关闭", @"continued":@"已继续聊天", @"suppressed":@"本次已抑制"};
         NSString *state = labels[[latest[@"outcome"] description]] ?: labels[latest[@"status"]] ?: @"已结束";
+        if ([@[@"admitted", @"generating"] containsObject:latest[@"generation"] ?: @""]) state = @"已准入，正在生成";
         _latest.stringValue = [NSString stringWithFormat:@"模型生成短句 · %@\n%@", state, _latest.stringValue];
     }
 #ifdef PET_INSTRUMENTATION
@@ -481,7 +494,10 @@ static NSString *clockText(id number) {
     if (model && enabled) {
         NSDictionary *review = _settings[@"model"];
         if (![review[@"available"] boolValue]) {
-            _status.stringValue = @"请先在「文字服务设置」启用路由和凭据，再刷新核对。"; return;
+            _status.stringValue = [NSString stringWithFormat:@"%@ · %@\n%@\n%@。请在「文字服务设置」核对并启用，再刷新。",
+                review[@"provider"] ?: @"尚未配置文字服务", review[@"model"] ?: @"", review[@"messages_url"] ?: @"",
+                [review[@"credential_available"] boolValue] ? @"文字服务未就绪" : @"凭据不可用"];
+            return;
         }
         NSMutableArray *fields = [NSMutableArray array];
         if (_style.enabled && _style.state) [fields addObject:@"expression_style"];
