@@ -376,7 +376,11 @@ class PermissionService:
         if category in self.suspended:
             return {"accepted": False, "reason": "suspended_lease"}
         p = frame.get("payload")
-        if not valid_payload(category, p, self.rules()):
+        if config.get("idle_only"):
+            valid = category == "idle_state" and isinstance(p, dict) and set(p) == {"state"} and p["state"] in ("active", "idle")
+        else:
+            valid = valid_payload(category, p, self.rules())
+        if not valid:
             self.providers[category] = "degraded"
             self.recent = deque(
                 (r for r in self.recent if r["data_category"] != category), maxlen=32

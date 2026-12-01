@@ -169,3 +169,7 @@ macOS 桌宠提供按角色启用的实验设置、到期搭话、勿扰及暂�
 ### AVA-A22 模型生成主动陪伴
 
 Mac 本机实验沿用 A21 的到期机会和原生显示租约。角色可独立授权 A14 接收方生成有限次短句。Core 将准入、实际出站、生成结果及展示回执关联至同一事件；普通聊天优先。OD-009、OD-006、OD-031 继续开放。[使用流程](../ui-ux/user-flows/proactive.md#ava-a22-模型生成短句) · [专项记录](../quality/avatar-a22-proactive-generation-acceptance.md)
+
+### AVA-A23 本机空闲与恢复互动
+
+当前 macOS 桌宠增加按角色授权的情境模式。Host 监督包内预编译的受限 Helper，Core 使用短期空闲状态，在原有机会、冷却及用户优先级内决定是否搭话。角色用途许可独立于本机感知采集和 A22 模型授权。OD-007、009、027、031、033、034 保持开放。[专项验收](../quality/avatar-a23-contextual-companion-acceptance.md)

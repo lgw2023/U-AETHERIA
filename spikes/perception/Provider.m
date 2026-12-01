@@ -2,6 +2,9 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <unistd.h>
+#ifdef AETHERIA_IDLE_ONLY
+#import <Security/AuthSession.h>
+#endif
 
 static NSDictionary *config;
 static BOOL suspended;
@@ -60,6 +63,7 @@ static void lifecycle(NSString *event) {
   previousPayload = nil;
   previousStatus = nil;
 }
+#ifndef AETHERIA_IDLE_ONLY
 static id attribute(AXUIElementRef element, CFStringRef name) {
   CFTypeRef value = NULL;
   if (AXUIElementCopyAttributeValue(element, name, &value) != kAXErrorSuccess)
@@ -164,6 +168,7 @@ static void captureWindow(NSRunningApplication *app, NSString *category) {
   }
   emit(@"active", p);
 }
+#endif
 static void capture(void) {
   if (now() >= [config[@"expires_at"] longLongValue] || getppid() == 1)
     exit(0);
@@ -174,6 +179,18 @@ static void capture(void) {
     emit(@"suspended", nil);
     return;
   }
+#ifdef AETHERIA_IDLE_ONLY
+  static SecuritySessionId sessionID;
+  SecuritySessionId currentID;
+  NSNumber *uid = session[(__bridge NSString *)kCGSessionUserIDKey];
+  if (SessionGetInfo(callerSecuritySession, &currentID, NULL) != errSessionSuccess ||
+      !uid || uid.unsignedIntValue != getuid()) {
+    emit(@"suspended", nil);
+    return;
+  }
+  if (sessionID && sessionID != currentID) exit(0);
+  sessionID = currentID;
+#endif
   NSString *category = config[@"data_category"];
   NSRunningApplication *app = nil;
   if ([config[@"check_app"] boolValue]) {
@@ -192,10 +209,21 @@ static void capture(void) {
   if ([category isEqual:@"idle_state"]) {
     // Idle grants authorize only a time difference. No NSEvent, input tap or
     // coordinates.
-    double seconds = CGEventSourceSecondsSinceLastEventType(
+    double seconds;
+#ifdef AETHERIA_IDLE_FIXTURE
+    static unsigned samples;
+    if ([config[@"synthetic_idle"] boolValue]) {
+      seconds = samples++ % 24 < 7 ? 35 : 0;
+    } else
+#endif
+    seconds = CGEventSourceSecondsSinceLastEventType(
         kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType);
     if (!isfinite(seconds) || seconds < 0) {
       emit(@"provider_unavailable", nil);
+      return;
+    }
+    if (app && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != app.processIdentifier) {
+      suppressContext(@"app_changed");
       return;
     }
     emit(
@@ -203,9 +231,13 @@ static void capture(void) {
           @"state" : seconds >= [config[@"idle_threshold_s"] doubleValue]
               ? @"idle"
               : @"active",
+#ifndef AETHERIA_IDLE_ONLY
           @"idle_bucket_s" : @(5 * (int)(fmin(86400, seconds) / 5))
+#endif
         });
-  } else if ([category isEqual:@"frontmost_app"]) {
+  }
+#ifndef AETHERIA_IDLE_ONLY
+  else if ([category isEqual:@"frontmost_app"]) {
     if (!validLabel(app.localizedName, 128)) {
       suppressContext(@"app_unknown");
       return;
@@ -217,6 +249,7 @@ static void capture(void) {
   } else if ([category isEqual:@"window_metadata"] ||
              [category isEqual:@"window_title"])
     captureWindow(app, category);
+#endif
 }
 int main(void) {
   @autoreleasepool {
@@ -240,6 +273,12 @@ int main(void) {
         [config[@"interval_s"] doubleValue] < 1 ||
         [config[@"refresh_s"] doubleValue] < 1)
       return 2;
+#ifdef AETHERIA_IDLE_ONLY
+#ifndef AETHERIA_IDLE_FIXTURE
+    if ([config[@"synthetic_idle"] boolValue]) return 2;
+#endif
+    if (![config[@"data_category"] isEqual:@"idle_state"] || ![config[@"idle_only"] isEqual:@YES]) return 2;
+#endif
     // Host teardown closes the pipe even after SIGKILL. The child cannot
     // outlive its grant supervisor.
     dispatch_source_t parent = dispatch_source_create(

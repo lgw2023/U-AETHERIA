@@ -218,6 +218,9 @@ class ProactiveGeneration:
                 tuple(row[k] for k in ("permission_version", "conversation_version", "context_generation")) != p.stamp or
                 row["settings_version"] != event["settings_version"] or row["surface_id"] != p.surface):
             raise Rejected("authorization_changed")
+        reason = self.policy.context.gate(p.scope)
+        if reason:
+            raise Rejected(reason)
         text, fingerprint, refs, _ = self.snapshot(p.scope, self.policy.settings(p.scope))
         if fingerprint != row["input_hash"] or digest(refs) != row["evidence_hash"]:
             raise Rejected("input_changed")
@@ -277,6 +280,9 @@ class ProactiveGeneration:
                     deadline = min(event["expires_at"], now + 2000, (now // 60_000 + 1) * 60_000,
                                    now + int(1000 * (self.policy.presence.lease_until - self.policy.monotonic())),
                                    *(r["valid_until"] for r in refs if r.get("valid_until") is not None))
+                    _, context_deadline = self.policy.context.state(self.policy.presence.scope)
+                    if context_deadline:
+                        deadline = min(deadline, context_deadline)
                     message = await adapter.proactive_prompt(text, INSTRUCTION, deadline)
                     while True:
                         frame = await adapter.next_event()

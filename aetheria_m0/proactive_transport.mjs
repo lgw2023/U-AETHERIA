@@ -9,12 +9,12 @@ export async function watchProactive() {
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(process.env.AETHERIA_CONTEXT_DATABASE)
   // Core subsequently validates the live A12 evidence and renewable surface in one event-loop turn.
-  watch = { db, version: db.prepare('PRAGMA data_version').get().data_version, started: performance.now() }
+  watch = { db, version: db.prepare('PRAGMA data_version').get().data_version, started: performance.now(), wall: Date.now() }
 }
 
 export function sendProactive(url, options, payload, admission, transport) {
   if (!watch) throw Error('unapproved_request')
-  const { db, version, started } = watch
+  const { db, version, started, wall } = watch
   watch = undefined
   try {
     db.exec('BEGIN IMMEDIATE')
@@ -59,6 +59,8 @@ export function sendProactive(url, options, payload, admission, transport) {
       throw Error('route_mismatch')
     db.prepare('UPDATE proactive_attempts SET sent_at=? WHERE attempt_id=?').run(Date.now(), env.AETHERIA_SPIKE_SESSION)
     // A completed revocation wins the writer lock. Once fetch accepts, revocation fences later delivery.
+    const elapsed = performance.now() - started
+    if (Math.max(Date.now(), wall + elapsed) >= admission.deadline || elapsed > 2000) throw Error('unapproved_request')
     const response = transport(url, options)
     db.exec('COMMIT')
     return response

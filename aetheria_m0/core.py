@@ -61,6 +61,7 @@ class Core:
         self.proactive = Proactive(store, lambda: bool(self.active or store.queued()),
                                    frequencies={"hourly": interval * 1000, "occasional": interval * 1000,
                                                 "rare": interval * 1000} if interval else None)
+        self.proactive.context.supported = bool(getattr(config, "idle_helper", None))
         self.backend: Adapter | None = None
         self.active = None
         self.interrupt_target = None
@@ -668,12 +669,18 @@ class Core:
             return {"version": 1, "generation": self.generation}
         if isinstance(method, str) and method.startswith("_perception_") and self.perception_preview:
             return perception_command(self.store.perception, method, request)
+        if isinstance(method, str) and method.startswith("_perception_") and self.proactive.context.supported:
+            return self.proactive.context.command(method, request)
         if method == "status":
             perception = {}
             if self.perception_preview:
                 service = self.store.perception
                 perception = {"perception": service.overview(), "perception_accepted": dict(service.counts),
                               "perception_lifecycle": dict(service.transitions)}
+            if self.proactive.context.supported:
+                svc = self.store.perception
+                perception["idle_metrics"] = dict(samples=svc.counts["idle_state"], cached=len(svc.recent),
+                    peak=self.proactive.context.peak, markers=int(self.proactive.context.return_until > self.proactive.clock()))
             return {**perception, **(loaded(self.settings.scope) if self.settings else {}),
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,

@@ -177,6 +177,10 @@ def owned_host(args):
             "--adapter",
             args.start_host,
         ]
+        if helper := getattr(args, "idle_helper", None):
+            cmd.extend(["--idle-helper", str(helper)])
+            if getattr(args, "synthetic_idle", False):
+                cmd.append("--synthetic-idle")
         if getattr(args, "perception_preview", False):
             cmd.append("--perception-preview")
         if interval := getattr(args, "proactive_test_interval", None):
