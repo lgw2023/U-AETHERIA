@@ -62,7 +62,9 @@ async function sendCurrent(url, options, recordRequest) {
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(env.AETHERIA_CONTEXT_DATABASE, { readOnly: true })
   try {
-    db.exec('BEGIN')
+    // Contention with short Core commits can precede the very first read.
+    // Wait for the local snapshot before checking it and issuing the single fetch.
+    db.exec('PRAGMA busy_timeout=1000; BEGIN')
     const session = env.AETHERIA_SPIKE_SESSION
     const row = db.prepare(`
       SELECT d.context_generation AS current_generation, q.context_generation AS accepted,

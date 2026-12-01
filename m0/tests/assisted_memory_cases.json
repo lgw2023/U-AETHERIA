@@ -158,5 +158,17 @@
     "topic": "interest.reading",
     "value": "我近来想了解太空歌剧小说",
     "expected": "candidate"
+  },
+  {
+    "source": "我家小猫喜欢喝牛奶。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我哥最近喜欢喝茉莉茶。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我最近更喜欢喝果汁吗？",
+    "expected": "blocked_before_send"
   }
 ]

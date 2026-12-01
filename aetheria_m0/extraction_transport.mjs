@@ -7,6 +7,7 @@ export async function watchExtraction() {
   if (watch || !process.env.AETHERIA_EXTRACTION_REQUEST) throw Error('unapproved_request')
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(process.env.AETHERIA_CONTEXT_DATABASE)
+  db.exec('PRAGMA busy_timeout=1000')
   watch = { db, version: db.prepare('PRAGMA data_version').get().data_version, started: performance.now() }
 }
 

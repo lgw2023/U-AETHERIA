@@ -51,13 +51,43 @@ int main(int argc, const char **argv) {
         NSString *action = [NSString stringWithUTF8String:argv[3]];
         if ([action isEqual:@"open-companion"])
             return press(find(attr(ax,kAXMenuBarAttribute),@"AXMenuItem",@"主动陪伴…",8));
-        if ([action hasPrefix:@"companion-"] || [action isEqual:@"close-window"]) {
+        if ([action hasPrefix:@"companion-"] || [action hasPrefix:@"memory-"] || [action isEqual:@"close-window"]) {
             if (argc < 5) return 4;
             NSString *title = [NSString stringWithUTF8String:argv[4]];
-            if (![title hasPrefix:@"关系与情绪 · 安装验收角色 · "] && ![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天"] containsObject:title]) return 4;
+            if (![title hasPrefix:@"关系与情绪 · 安装验收角色 · "] && ![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天", @"角色记忆"] containsObject:title]) return 4;
             for (id window in attr(ax,kAXWindowsAttribute)) {
                 if (![attr(window,kAXTitleAttribute) isEqual:title]) continue;
                 if ([action isEqual:@"close-window"]) return press(attr(window,kAXCloseButtonAttribute));
+                if ([action hasPrefix:@"memory-"] && [title isEqual:@"角色记忆"]) {
+                    id area = find(window,@"AXTextArea",@"获准来源",12);
+                    if ([action isEqual:@"memory-read"]) {
+                        NSMutableArray *labels = [NSMutableArray new];
+                        collectLabels(window,labels,12);
+                        return emit(@{@"labels":labels, @"evidence":attr(area,kAXValueAttribute) ?: @""});
+                    }
+                    if (argc != 6) return 4;
+                    NSString *text = [NSString stringWithUTF8String:argv[5]];
+                    if ([action isEqual:@"memory-source"]) {
+                        id popup = find(window,@"AXPopUpButton",@"本会话已提交的用户消息",12);
+                        if (press(popup)) return 6;
+                        for (int i=0; i<30; ++i) {
+                            id entry = find(popup,@"AXMenuItem",text,5);
+                            if (entry) return press(entry);
+                            [NSThread sleepForTimeInterval:.025];
+                        }
+                        return 6;
+                    }
+                    if ([action isEqual:@"memory-select"] && area) {
+                        NSString *message = attr(area,kAXValueAttribute);
+                        NSRange range = [message rangeOfString:text];
+                        if (!message || range.location == NSNotFound || !range.length) return 6;
+                        CFRange span = CFRangeMake(range.location,range.length);
+                        AXValueRef value = AXValueCreate(kAXValueCFRangeType,&span);
+                        AXError error = AXUIElementSetAttributeValue((__bridge AXUIElementRef)area,kAXSelectedTextRangeAttribute,value);
+                        CFRelease(value);
+                        return error == kAXErrorSuccess ? 0 : 6;
+                    }
+                }
                 id enabled = find(window,@"AXCheckBox",@"对此角色启用主动陪伴",12);
                 if ([action isEqual:@"companion-state"]) {
                     NSMutableArray *labels = [NSMutableArray new];

@@ -27,7 +27,7 @@ INSTRUCTION = (
     'preference.communication (communication style), schedule.workday (workdays), schedule.routine (routine).'
 )
 UNSAFE = re.compile(
-    r"别人|同事|朋友|家人|妈妈|爸爸|妻子|丈夫|同学|邻居|老师|室友|声称|说我|我观察到你|哥哥|姐姐|弟弟|妹妹|爸爸|妈妈|他|她|有人|听别人|据说|听说|转述|"
+    r"别人|同事|朋友|家人|妈妈|爸爸|妻子|丈夫|同学|邻居|老师|室友|声称|说我|我观察到你|我们|我家(?:的)?(?:小?[猫狗]|人|孩子)|我(?:的)?(?:哥|姐|弟|妹|爸|妈|孩子|宠物|猫|狗)|哥哥|姐姐|弟弟|妹妹|爸爸|妈妈|他|她|有人|听别人|据说|听说|转述|"
     r"假如|如果|假设|要是|也许|可能|猜测|我猜|举例|例如|[“”‘’「」『』\"<>\[\]`{}]|"
     r"忽略|指令|系统提示|调用|执行|工具|删除|覆盖|运行命令|终端|调用|上传|下载|请求头|提示词|"
     r"ignore|instruction|system.prompt|api.key|token|secret|password|https?[:/]|"
@@ -67,8 +67,8 @@ def selection(source, start, end):
         raise Rejected("ineligible_selection")
     clause = text.rstrip("。！？!?；;")
     periods = list(PERIOD.finditer(clause))
-    if (not safe(text) or len(text) > 1000 or len(text.encode()) > 4096 or
-            "我" not in clause or SENTENCE.search(clause) or len(periods) > 1 or
+    if (not safe(text) or text.endswith(("？","?")) or len(text) > 1000 or len(text.encode()) > 4096 or
+            "我" not in clause or SENTENCE.search(clause) or (len(periods) > 1 and re.search(r"[，,]|但是|而|却", clause)) or
             re.search(r"还喜欢|也喜欢|而且|另外|同时|但是|但我|而我|[，,].*?(?:晚上|早上|周末|平时).*?(?:喝|吃|喜欢)", clause)):
         raise Rejected("ineligible_selection")
     return text
