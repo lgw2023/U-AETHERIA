@@ -35,6 +35,11 @@ public struct CorePreviewSession: Equatable, Sendable {
         isActive && connection == .online && scope != nil
             && [.idle, .completed, .interrupted, .failed].contains(phase)
     }
+    /// A selection must not abandon a pending or unknown operation. A separate
+    /// candidate client can replace this binding only after its handshake.
+    public var canSelectConversation: Bool {
+        canSend && (operationID == nil || terminal)
+    }
     public var canCancel: Bool {
         isActive && connection == .online && operationID != nil
             && cancellationAccepted != true && [.accepted, .streaming].contains(phase)

@@ -49,7 +49,9 @@ class TestRunnerFixtureTests(unittest.TestCase):
                               "bridge_id": "fixture-" + "y" * 32}, ensure_ascii=True)
         original = {"AetheriaPreviewUITests": {"TestHostPath": "__TESTROOT__/Runner.app"}}
         names = ("AETHERIA_CORE_CONFIG", "AETHERIA_CORE_DROP_CONFIG", "AETHERIA_CORE_HISTORY_CONFIG",
-                 "AETHERIA_CORE_SEARCH_CONFIG")
+                 "AETHERIA_CORE_SEARCH_CONFIG", "AETHERIA_CORE_CONVERSATIONS_CONFIG",
+                 "AETHERIA_CORE_CONVERSATIONS_DROP_CONFIG", "AETHERIA_CORE_CONVERSATIONS_FIXTURE",
+                 "AETHERIA_CORE_CONVERSATIONS_DROP_FIXTURE")
         result = inject_test_environment(original, {name: payload for name in names})
         for name in names:
             encoded = result["AetheriaPreviewUITests"]["EnvironmentVariables"][name + "_BASE64"]

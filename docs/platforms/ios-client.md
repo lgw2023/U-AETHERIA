@@ -14,9 +14,11 @@ IOS-04 最终受测提交为 `b3920c069866269be2f1673ebb62c101a4595d44`，代码
 
 IOS-05 最终受测 `b8ef6d83bba0a0a7aa5279c704b55f6dc8bbdf6e`、tree `125df6211686139cb22012e4b2aface1883742c5` 的仓库四组、当时十阶段、130 项 Swift 和 18 项原生 UI 全部通过，零跳过、两摘要均为干净提交。六份附件与 UI 自己的 SQLite 对账一致，三桥为 3、1、25 个 operation；历史桥 24 completed、1 cancelled、74 条历史。同一构建完成七组界面专项和 51 张截图；VoiceOver 实听、真机及 IOS-02 完整真实素材专项未执行。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/191#issuecomment-7279406839)。合并为 `fb9769c187356155ed11bedc7b4d1792969bb605`，核对树为 `7f66d4a0e6ff7049d959ee6df53a16389e635984`，iOS 子树与受测版本一致。
 
-当前 [IOS-06 / Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 复用 A19，为固定当前会话提供关键词搜索、发言人筛选、空批继续查找、命中原文及前后文、返回原结果位置。搜索独立于 operation 和普通历史，最多保留一页结果及一页原文；加上普通历史总计三个有界页。查询按 UTF-8 字面语义匹配，定位始终使用同一 signed target。恢复后保留已见页，由用户显式继续/核对原文；新的消息仅在重新搜索后进入结果。
+[IOS-06 / Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 复用 A19，为固定当前会话提供关键词搜索、发言人筛选、空批继续查找、命中原文及前后文、返回原结果位置。搜索独立于 operation 和普通历史，最多保留一页结果及一页原文；加上普通历史总计三个有界页。查询按 UTF-8 字面语义匹配，定位始终使用同一 signed target。恢复后保留已见页，由用户显式继续/核对原文；新的消息仅在重新搜索后进入结果。
 
-IOS-06 已实现，待 Mac 正式验收。当前入口新增独立 `search-network`，共十一阶段，原生 UI 共 20 项。第四套 UI 搜索桥通过真实提交创建 70 个 completed seed，再由两项原生用例各提交一次，共 72 个 operation；原 3/1/25 三桥保持。八份原生附件分别与 UI 自己对应桥的 SQLite 对账，搜索完整性另与独立字面查询 oracle 核对。详见 [Core 搜索说明](../../clients/ios/core-search.md)。这些实验尚未交付公共 API、设备配对或产品同步；iOS 17 等配置不冻结下述平台选型。
+IOS-06 已通过 Mac 正式验收并合并。受测 `56a740dd3c7684404fc09111a1457d5a8e685269`、tree `103094ffcdba55a4411bb83279260894b75f9f9d`；四组、当时十一阶段、Swift 156/156 和原生 UI 20/20 全部通过。合并提交 `55cdfd50005128a2507678a04368a2029ca97f1c`，实际合并 tree `afd43765861cea88ac30649cbd4d2f97c3706775`，iOS 子树与受测一致。[正式回执](https://github.com/lgw2023/U-AETHERIA/pull/198#issuecomment-7284214524)记录八附件及同构建十组专项、99 张截图。第四套 UI 搜索桥通过真实提交创建 70 个 completed seed，再由两项原生用例各提交一次，共 72 个 operation；原 3/1/25 三桥保持。八份原生附件分别与 UI 自己对应桥的 SQLite 对账，搜索完整性另与独立字面查询 oracle 核对。详见 [Core 搜索说明](../../clients/ios/core-search.md)。这些实验尚未交付公共 API、设备配对或产品同步；iOS 17 等配置不冻结下述平台选型。
+
+[IOS-07 / Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 已提供同角色已有 active 会话目录、显式选择与有界草稿隔离的实现，待最终提交 Mac 正式验收。复用 A15 的 16 项目录分页及当前目标核对；候选握手成功后才替换工作区，未决/Unknown 回合保留原停止核对并暂禁切换。当前入口十二阶段，新增独立 conversation-network、两项原生场景及两个独立多会话桥；详情见 [会话选择说明](../../clients/ios/core-conversations.md)。
 
 ## 技术方向
 

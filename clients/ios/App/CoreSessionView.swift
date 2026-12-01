@@ -21,6 +21,11 @@ struct CoreSessionRootView: View {
             NavigationStack { CoreSearchView(store: store) }
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                 .tag(3)
+            if store.conversationsEnabled {
+                NavigationStack { CoreConversationsView(store: store) }
+                    .tabItem { Label("会话", systemImage: "list.bullet.bubble") }
+                    .tag(4)
+            }
         }
         .onAppear {
             store.setActive(scenePhase == .active)
@@ -47,6 +52,7 @@ private struct CoreConversationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     CoreDisclosure()
+                    if store.conversationsEnabled { CoreConversationBinding(store: store) }
                     // Keep the editor above variable-height receipts. Applying a
                     // snapshot must not push a focused draft behind the keyboard.
                     controls
@@ -130,7 +136,7 @@ private struct CoreConversationView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(!store.state.canCancel)
+                    .disabled(store.isSelectingConversation || !store.state.canCancel)
                     .accessibilityIdentifier("core.action.cancel")
                     Button(action: store.reconcile) {
                         Text("核对原操作")
@@ -138,7 +144,7 @@ private struct CoreConversationView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(!store.state.canReconcile)
+                    .disabled(store.isSelectingConversation || !store.state.canReconcile)
                     .accessibilityIdentifier("core.action.reconcile")
                 }
             }
@@ -149,6 +155,7 @@ private struct CoreConversationView: View {
         PreviewPanel {
             VStack(alignment: .leading, spacing: 12) {
                 TextField("写下草稿", text: $store.draft, axis: .vertical)
+                    .disabled(store.isSelectingConversation)
                     .lineLimit(1...3)
                     .focused($composerFocused)
                     .accessibilityFocused($draftAccessibilityFocused)
@@ -432,6 +439,14 @@ private struct CoreConnectionView: View {
                             diagnostic("原文响应代次", String(store.search.lastAppliedLocateLease), "core.search.locationLease")
                             diagnostic("搜索读取请求数", String(store.search.requestCount), "core.search.requestCount")
                             diagnostic("选中消息", store.search.selectedMessageID ?? "none", "core.search.selectedMessageID")
+                        }
+                        if ProcessInfo.processInfo.arguments.contains("--preview-conversations-evidence") {
+                            diagnostic("会话目录回执", store.conversationsReceipt, "core.conversations.receipt")
+                            diagnostic("已绑定会话回执", store.conversationSessionReceipt, "core.conversations.sessionReceipt")
+                            diagnostic("已应用会话选择代次", String(store.bindingLease), "core.conversations.bindingLease")
+                            diagnostic("普通历史已清空", String(store.history.page == nil), "core.conversations.historyCleared")
+                            diagnostic("搜索结果已清空", String(store.search.results == nil), "core.conversations.searchCleared")
+                            diagnostic("定位原文已清空", String(store.search.location == nil), "core.conversations.locationCleared")
                         }
                     }
                 }
