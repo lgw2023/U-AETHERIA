@@ -99,6 +99,8 @@
     [self section:@"表现"];
     [self row:@[[self button:@"暂停动作" key:@"still" check:YES], [self button:@"本机减少动态" key:@"reduce" check:YES]]];
     [self row:@[[self button:@"自动表情" key:@"expressions" check:YES], [self button:@"注视" key:@"gaze" check:YES]]];
+    if (appearance) [self row:@[[self button:@"自然待机" key:@"natural_idle" check:YES],
+                                [self button:@"安装或修复眨眼原画…" key:@"install_natural_idle" check:NO]]];
     _motion = [self label:@""];
     [self section:@"当前状态"];
     _status = [self label:@""];

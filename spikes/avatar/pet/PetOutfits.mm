@@ -47,7 +47,8 @@ static NSImage *fullPortrait(NSData *data) {
     NSDictionary *_active, *_ticket, *_request, *_resources;
     NSString *_loadingOutfit;
     BOOL _confirming;
-    NSImage *_saved;
+    NSImage *_saved, *_ambientFrame, *_ambientNeutral;
+    NSDictionary *_ambientOwner;
     NSDictionary *_entriesByOutfit, *_expressionScope;
     NSString *_expressionID, *_candidateID, *_rendererLease;
     NSImage *_expressionImage;
@@ -203,7 +204,7 @@ static NSImage *fullPortrait(NSData *data) {
         reasons[[@"outfit/play/" stringByAppendingString:key]] = boundReason.length ? boundReason :
             (!_allowsMotion ? @"动作已暂停或已启用减少动态" : ([motionState isEqual:@"ready"] ? @"" :
              ([motionState isEqual:@"damaged"] ? @"需要修复动作包" : @"需要安装动作包")));
-        reasons[[@"outfit/stop/" stringByAppendingString:key]] = [_motionRun[@"outfit"] isEqual:key] ? @"" : @"当前没有播放动作";
+        reasons[[@"outfit/stop/" stringByAppendingString:key]] = [self canStop:key] ? @"" : @"当前没有播放动作";
         NSDictionary *descriptor = expressionDescriptor(key);
         NSString *resource = _resources[descriptor[@"resource"]];
         reasons[[@"outfit/neutral/" stringByAppendingString:key]] = boundReason;
@@ -544,6 +545,33 @@ static NSImage *fullPortrait(NSData *data) {
         _ticket || _request || _preview || _staticLoading || _confirming || _view.didDraw || _portrait.didDraw) return nil;
     if (self.defaultPresented) return _portrait;
     return [self automaticScope] ? _view : nil;
+}
+- (NSUInteger)portraitDraws { return _view.drawCount; }
+- (BOOL)canStop:(NSString *)outfit {
+    return [_motionRun[@"outfit"] isEqual:outfit] || ([outfit isEqual:@"base"] && self.ambientScheduled && self.ambientScheduled());
+}
+- (BOOL)ambientOwnsOrCanAcquire {
+    return [self.activeOutfit isEqual:@"base"] && [self.staticSelection isEqual:@"E02"] &&
+        [self companionPortrait] == _view && _saved && _view.alphaValue == 1 &&
+        (_view.image == _saved || (_view.image == _ambientFrame && [_ambientOwner isEqual:self.staticOwnership]));
+}
+- (NSDictionary *)ambientWrite:(NSImage *)image code:(NSString *)code {
+    [self show:image];
+    double at = nowMs();
+    [_view displayForReceipt];
+    [CATransaction flush];
+    return @{@"code":code, @"at_ms":@(at), @"draw_ms":@(_view.lastVisibleDrawMs)};
+}
+- (NSDictionary *)assignAmbientImage:(NSImage *)image code:(NSString *)code {
+    if (!image || !self.ambientOwnsOrCanAcquire) return nil;
+    _ambientOwner = self.staticOwnership; _ambientNeutral = _saved; _ambientFrame = image;
+    return [self ambientWrite:image code:code];
+}
+- (NSDictionary *)releaseAmbientImage {
+    BOOL restore = _ambientFrame && _view.image == _ambientFrame && _saved == _ambientNeutral &&
+        [_ambientOwner isEqual:self.staticOwnership] && !_view.didDraw;
+    _ambientFrame = nil; _ambientNeutral = nil; _ambientOwner = nil;
+    return restore ? [self ambientWrite:_saved code:@"E02"] : nil;
 }
 - (NSDictionary *)staticOwnership {
     return @{@"active":_active ?: @{}, @"renderer_lease":_rendererLease ?: @"", @"revision":@(_revision)};
@@ -904,6 +932,7 @@ static NSImage *fullPortrait(NSData *data) {
     }
     if ([mode isEqual:@"play"]) { [self playMotion:outfit]; return nil; }
     if ([mode isEqual:@"stop"]) {
+        if (self.stopAmbient && [self.activeOutfit isEqual:@"base"] && (parts.count == 2 || [outfit isEqual:@"base"])) self.stopAmbient();
         if (parts.count == 2 || [_motionRun[@"outfit"] isEqual:outfit]) [self stopMotion];
         return nil;
     }
@@ -1022,7 +1051,7 @@ static NSImage *fullPortrait(NSData *data) {
             item.representedObject = [NSString stringWithFormat:@"outfit/%@/%@",row[1],outfit];
             if ([row[1] isEqual:@"play"])
                 item.enabled = [self canPlayMotion:outfit] && [self resourceRevision:outfit verify:YES] != nil;
-            else if ([row[1] isEqual:@"stop"]) item.enabled = [_motionRun[@"outfit"] isEqual:outfit];
+            else if ([row[1] isEqual:@"stop"]) item.enabled = [self canStop:outfit];
             else item.enabled = bound;
         }
     }

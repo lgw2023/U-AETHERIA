@@ -29,6 +29,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     std::atomic<NSUInteger> _queueDepth;
     double _readMs, _longestReadMs;
 #endif
+    double _lastStateMs;
     BOOL _readUnavailable, _completedIdleDraw, _emptyIdle, _enabled, _motion, _expressions, _polling, _switching, _finished;
     NSDictionary *_current, *_binding, *_staticScope;
     PetOutfits *_staticTarget;
@@ -55,6 +56,10 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
     if (_enabled && !_switching && !_readUnavailable && _emptyIdle)
         return @{@"empty":@YES, @"revision":@(_revision)};
     return self.completedIdle;
+}
+- (NSDictionary *)ambientIdle {
+    // Empty sessions have no command lease. Retain a bounded observation lifetime.
+    return _emptyIdle && nowMs()-_lastStateMs > 2000 ? nil : self.companionIdle;
 }
 - (void)changingCommand {
     _completedIdleDraw = NO;
@@ -233,6 +238,7 @@ static void receiptEvent(NSString *kind, NSDictionary *receipt, NSDictionary *de
 #endif
             self->_polling = NO;
             if (revision != self->_revision || !self->_enabled) return;
+            self->_lastStateMs = nowMs();
             self->_readUnavailable = !item || item[@"unavailable"] != nil;
             if (!self->_staticTarget && self->_readUnavailable) {
                 // Default playback keeps its original expiry fence during a transport outage.

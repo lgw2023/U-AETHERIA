@@ -44,6 +44,22 @@ NSImage *readOutfitImage(NSString *path, NSString *digest) {
     return bytes.length && [outfitImageDigest(bytes) isEqual:digest] ? decodedPortrait(bytes) : nil;
 }
 
+NSDictionary *readNaturalIdleImages(void) {
+    NSData *bytes = readResource(@"natural-idle");
+    NSDictionary *pack = bytes ? [NSPropertyListSerialization propertyListWithData:bytes options:0 format:nil error:nil] : nil;
+    NSDictionary *spec = config[@"natural_idle"];
+    if (!spec || ![pack[@"spec"] isEqual:spec]) return nil;
+    NSMutableDictionary *frames = [NSMutableDictionary new];
+    for (NSString *key in @[@"B01", @"B02"]) {
+        NSData *data = pack[@"images"][key];
+        if (!data || ![outfitImageDigest(data) isEqual:spec[@"images"][key]]) return nil;
+        NSImage *image = decodedPortrait(data);
+        if (!image) return nil;
+        frames[key] = image;
+    }
+    return frames;
+}
+
 NSDictionary *readOutfitMotion(NSString *outfit, NSDictionary *motion, NSImage *idle, NSOperation *operation) {
     if (!idle || operation.cancelled) return nil;
     NSData *bytes = readResource([@"motion/" stringByAppendingString:outfit]);
