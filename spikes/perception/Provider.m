@@ -2,6 +2,9 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <unistd.h>
+#ifdef AETHERIA_IDLE_ONLY
+#import <Security/AuthSession.h>
+#endif
 
 static NSDictionary *config;
 static BOOL suspended;
@@ -177,13 +180,15 @@ static void capture(void) {
     return;
   }
 #ifdef AETHERIA_IDLE_ONLY
-  static NSNumber *sessionID;
-  NSNumber *currentID = session[(__bridge NSString *)kCGSessionConsoleSetKey];
-  if (!currentID || [session[(__bridge NSString *)kCGSessionUserIDKey] unsignedIntValue] != getuid()) {
+  static SecuritySessionId sessionID;
+  SecuritySessionId currentID;
+  NSNumber *uid = session[(__bridge NSString *)kCGSessionUserIDKey];
+  if (SessionGetInfo(callerSecuritySession, &currentID, NULL) != errSessionSuccess ||
+      !uid || uid.unsignedIntValue != getuid()) {
     emit(@"suspended", nil);
     return;
   }
-  if (sessionID && ![sessionID isEqual:currentID]) exit(0);
+  if (sessionID && sessionID != currentID) exit(0);
   sessionID = currentID;
 #endif
   NSString *category = config[@"data_category"];
@@ -208,13 +213,17 @@ static void capture(void) {
 #ifdef AETHERIA_IDLE_FIXTURE
     static unsigned samples;
     if ([config[@"synthetic_idle"] boolValue]) {
-      seconds = samples++ % 24 < 5 ? 35 : 0;
+      seconds = samples++ % 24 < 7 ? 35 : 0;
     } else
 #endif
     seconds = CGEventSourceSecondsSinceLastEventType(
         kCGEventSourceStateCombinedSessionState, kCGAnyInputEventType);
     if (!isfinite(seconds) || seconds < 0) {
       emit(@"provider_unavailable", nil);
+      return;
+    }
+    if (app && NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier != app.processIdentifier) {
+      suppressContext(@"app_changed");
       return;
     }
     emit(

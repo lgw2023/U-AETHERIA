@@ -59,7 +59,7 @@ static NSString *clockText(id number) {
     NSPopUpButton *_frequency, *_mode, *_budget;
     NSButton *_style, *_preference;
     NSTextField *_sourceLabel, *_contextLabel;
-    NSButton *_contextEnable, *_contextPause, *_contextRevoke, *_contextOff;
+    NSButton *_contextEnable, *_contextPause, *_contextRevoke, *_captureRevoke, *_contextOff;
     NSPopUpButton *_hours;
     NSTimeInterval _contextDeadline;
     NSTextField *_start, *_end, *_status, *_latest, *_scopeLabel;
@@ -369,13 +369,14 @@ static NSString *clockText(id number) {
     [_hours addItemsWithTitles:@[@"1 小时", @"4 小时", @"8 小时"]];
     _contextPause = [NSButton buttonWithTitle:@"暂停感知" target:self action:@selector(contextAction:)];
     _contextRevoke = [NSButton buttonWithTitle:@"撤销用途授权" target:self action:@selector(contextAction:)];
+    _captureRevoke = [NSButton buttonWithTitle:@"撤销空闲采集" target:self action:@selector(contextAction:)];
     _contextOff = [NSButton buttonWithTitle:@"关闭情境模式" target:self action:@selector(contextAction:)];
     _contextLabel = multiline(@"");
-    NSStackView *context = [NSStackView stackViewWithViews:@[_contextEnable,_hours,_contextPause,_contextRevoke,_contextOff]];
+    NSStackView *context = [NSStackView stackViewWithViews:@[_contextEnable,_hours]];
     NSStackView *root = [NSStackView stackViewWithViews:@[_scopeLabel, _status, _enable,
         [NSStackView stackViewWithViews:@[_mode, [NSTextField labelWithString:@"主动总额度"], _budget, _style, _preference]],
         [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"频率"], _frequency]],
-        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, _contextLabel, _latest]];
+        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, [NSStackView stackViewWithViews:@[_contextPause,_contextRevoke,_captureRevoke,_contextOff]], _contextLabel, _latest]];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
     root.alignment = NSLayoutAttributeLeading;
     root.spacing = 12;
@@ -424,7 +425,7 @@ static NSString *clockText(id number) {
     _resume.enabled = active && enabled && [paused isKindOfClass:NSNumber.class] &&
         [paused doubleValue] > NSDate.date.timeIntervalSince1970 * 1000;
     _contextEnable.enabled = _hours.enabled = active && [_settings[@"context"][@"supported"] boolValue];
-    _contextOff.enabled = _contextRevoke.enabled = _contextPause.enabled = active && [_settings[@"context"][@"enabled"] boolValue];
+    _captureRevoke.enabled = _contextOff.enabled = _contextRevoke.enabled = _contextPause.enabled = active && [_settings[@"context"][@"enabled"] boolValue];
     _refresh.enabled = !_settingsBusy;
 }
 
@@ -501,11 +502,11 @@ static NSString *clockText(id number) {
     if (!sender.enabled || _settingsBusy) return;
     NSDictionary *context = _settings[@"context"];
     BOOL grant = sender == _contextEnable;
-    NSString *action = grant ? @"grant" : sender == _contextPause ? @"pause" : sender == _contextOff ? @"off" : @"revoke";
+    NSString *action = grant ? @"grant" : sender == _contextPause ? @"pause" : sender == _contextOff ? @"off" : sender == _captureRevoke ? @"revoke_capture" : @"revoke";
     NSNumber *hours = grant ? @[@1,@4,@8][_hours.indexOfSelectedItem] : @0;
     NSDictionary *change = @{@"context_action":action, @"hours":hours, @"installation_id":context[@"installation_id"],
                              @"capture_version":context[@"capture_version"]};
-    if (!grant) { [self commit:change]; return; }
+    if (!grant && sender != _captureRevoke) { [self commit:change]; return; }
     NSDictionary *binding = _binding, *settings = _settings;
     _consent = [NSAlert new];
     _consent.messageText = [NSString stringWithFormat:@"授权本机情境陪伴 · %@", settings[@"character"]];
@@ -513,7 +514,11 @@ static NSString *clockText(id number) {
         @"当前本机资料 %@ · %@。允许采集本登录会话距最近输入的粗粒度状态，并授权此角色仅在本机决定何时搭话。"
          @"持续无输入时暂停普通提示。不会读取按键内容、屏幕、窗口标题、文件或剪贴板，也不会向 Provider 发送活动数据。"
          @"授权最多 %@ 小时，已有采集授权若更早到期则以其为准，不自动续期。可在「主动陪伴…」暂停、撤销或关闭。", context[@"installation_id"], settings[@"conversation"], hours];
-    [_consent addButtonWithTitle:@"同意采集并授权本机用途"]; [_consent addButtonWithTitle:@"取消"];
+    if (sender == _captureRevoke) {
+        _consent.messageText = @"撤销本机资料的空闲采集授权？";
+        _consent.informativeText = @"使用同一资料的其他角色和感知预览也会停止使用空闲状态。";
+    }
+    [_consent addButtonWithTitle:grant ? @"同意采集并授权本机用途" : @"撤销采集"]; [_consent addButtonWithTitle:@"取消"];
     [_consent beginSheetModalForWindow:_settingsWindow completionHandler:^(NSModalResponse response) {
         self->_consent = nil;
         if (response == NSAlertFirstButtonReturn && [binding isEqual:self->_binding] && settings == self->_settings)

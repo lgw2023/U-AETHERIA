@@ -41,6 +41,8 @@ class ContextualCompanion:
             until = min(capture["expires_at"], self.policy.clock() + duration)
             self.db.execute("""INSERT OR REPLACE INTO proactive_idle_use VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                             (*scope, self.capture.installation, *stamp, capture["version"], version, "granted", until))
+        elif action == "revoke_capture" and hours == 0 and use:
+            self.capture._change(CATEGORY, "revoke", capture["version"], None)
         elif action in ("pause", "revoke", "off") and hours == 0 and use:
             status = {"pause": "paused", "revoke": "revoked", "off": "off"}[action]
             self.db.execute("UPDATE proactive_idle_use SET status=?,use_version=? WHERE owner_id=? AND character_id=?",
@@ -97,7 +99,7 @@ class ContextualCompanion:
         if reason:
             return reason, 0
         if self.binding != permit[0]:
-            return "waiting", 0
+            return ("unavailable" if self.capture.providers.get(CATEGORY) == "provider_unavailable" else "waiting"), 0
         now, mono = self.policy.clock(), self.policy.monotonic()
         if not self.sample_clock or not self.capture.recent:
             return ("waiting" if self.capture.providers.get(CATEGORY) in (None, "starting", "active") else "unavailable"), 0
@@ -128,6 +130,9 @@ class ContextualCompanion:
         # A pending event's irreversible settlement is its revocation fence.
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            # A delayed new sample cannot revive an event whose last witness expired.
+            if method == "_perception_sample":
+                self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
             result = self._command(method, request)
             self.policy.reconcile(self.policy.clock(), self.policy.monotonic())
             return result
@@ -157,8 +162,10 @@ class ContextualCompanion:
             raise Rejected("invalid_request")
         frame = request["frame"]
         previous, _ = self.state(self.policy.presence.scope)
+        previous_expiry = self.capture.recent[-1]["expires_at"] if self.capture.recent else 0
         observed = frame.get("observed_at")
-        if (type(observed) is not int or observed <= self.capture.last_observed.get(CATEGORY, -1)):
+        if (type(observed) is not int or observed < self.capture.last_observed.get(CATEGORY, -1)
+                or observed == self.capture.last_observed.get(CATEGORY) and frame.get("state") == "active"):
             return {"accepted": False, "reason": "superseded"}
         result = self.capture.consume(binding, frame)
         now, mono = self.policy.clock(), self.policy.monotonic()
@@ -167,7 +174,7 @@ class ContextualCompanion:
             if frame["payload"]["state"] == "idle":
                 self.return_until = 0
             elif previous == "idle":
-                self.return_until = min(now + RETURN_MS, permit[1]["expires_at"])
+                self.return_until = min(now + RETURN_MS, previous_expiry, self.capture.recent[-1]["expires_at"])
             self.peak = max(self.peak, len(self.capture.recent))
         else:
             self.sample_clock = None

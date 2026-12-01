@@ -89,7 +89,7 @@ def prepare(args):
         idle = helpers / "IdleState"
         subprocess.run(["/usr/bin/clang", "-O2", "-fobjc-arc", "-DAETHERIA_IDLE_ONLY",
                         *(["-DAETHERIA_IDLE_FIXTURE"] if args.instrumentation else []),
-                        "-framework", "AppKit", "-framework", "ApplicationServices",
+                        "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Security",
                         stage/"src/spikes/perception/Provider.m", "-o", idle], check=True)
         subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", idle], check=True)
         signature = subprocess.run(["/usr/bin/codesign","-dvvv",idle], capture_output=True, text=True, check=True)
