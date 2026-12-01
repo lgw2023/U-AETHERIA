@@ -802,6 +802,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         ![config[@"workshop"][@"expressions"] containsObject:@"自然微笑"])) return nil;
     BOOL automatic = _binding.count && _follower && (outfit ? [self automaticForActiveOutfit] : !_manualWorkshop);
     NSDictionary *idle = automatic ? _follower.completedIdle : nil;
+    if (automatic && !idle && [self flag:@"natural_idle"] && _blinkFrames &&
+        [_outfits.activeOutfit isEqual:@"base"] && [_outfits.staticSelection isEqual:@"E02"])
+        idle = _follower.ambientIdle;
     if (automatic && !idle) return nil;
     return @{@"window":@(_panel.windowNumber), @"binding":_binding ?: @{}, @"session":@(_bindingGeneration),
              @"character":_binding[@"character_id"] ?: config[@"character_id"] ?: @"",
@@ -923,7 +926,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         [_appearanceIdentity[@"archived"] boolValue] || ![_health[@"core"] isEqual:@"online"] ||
         _touch.active || _touch.loading || _companion.ownsPresentation || _chat.occupiesPresentation ||
         !_outfits.ambientOwnsOrCanAcquire) return nil;
-    NSDictionary *idle = _follower.companionIdle;
+    NSDictionary *idle = _follower.ambientIdle;
     double period = _panel.screen.minimumRefreshInterval * 1000;
     if (!idle || period <= 0) return nil;
     return @{@"projection":idle, @"outfit":_outfits.staticOwnership, @"session":@(_bindingGeneration),
@@ -1068,6 +1071,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self updateStatus];
 }
 - (void)action:(NSString *)name {
+    if ([name isEqual:@"chat"]) [self retireAmbient:@"chat"];
     if ([name isEqual:@"install_natural_idle"]) { [self installNaturalIdle]; return; }
     if ([name isEqual:@"proactive"]) { [_companion openSettings]; return; }
     if ([name hasPrefix:@"outfit/"]) { [self interruptCompanion]; [_outfits action:name]; [self configureWorkshop]; return; }

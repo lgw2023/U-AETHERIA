@@ -11,6 +11,7 @@
 @property(copy) void (^willReplaceCommand)(void);
 @property(readonly) NSDictionary *completedIdle;
 @property(readonly) NSDictionary *companionIdle;
+@property(readonly) NSDictionary *ambientIdle;
 @property(readonly) BOOL switching;
 - (void)poll;
 - (void)finish;

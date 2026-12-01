@@ -37,6 +37,7 @@ static double clockMs() { return CACurrentMediaTime() * 1000.; }
     [_timer invalidate]; _timer = nil;
     NSDictionary *scope = _scope; _scope = nil;
     NSDictionary *restore = _phase ? self.releaseFrame() : nil;
+    if ([reason isEqual:@"completed"] && ![restore[@"draw_ms"] doubleValue]) reason = @"restore_unavailable";
     NSDictionary *record = @{@"id":@(token), @"planned_ms":@(_planned), @"wait_ms":@(_wait),
         @"result":reason, @"phases":_frames ?: @[], @"restore":restore ?: @{},
         @"end_ms":@(clockMs()), @"period_ms":scope[@"period_ms"], @"pending_timers":@(self.pendingTimers)};
@@ -47,7 +48,10 @@ static double clockMs() { return CACurrentMediaTime() * 1000.; }
     if (![_scope isEqual:self.currentScope()]) { [self retire:@"scope"]; return; }
     double now = clockMs();
     if (now < deadline) { [self arm:deadline]; return; }
-    if (now-deadline > 2*[_scope[@"period_ms"] doubleValue]) {
+    double cycle = [_scope[@"period_ms"] doubleValue];
+    const double ends[] = {70,150,220};
+    BOOL missedOpportunity = _phase > 0 && _phase < 3 && now + cycle > _start + ends[_phase];
+    if (now-deadline > 2*cycle || missedOpportunity) {
         [self retire:@"late"]; [self reconcile]; return;
     }
     if (_phase == 3) { [self retire:@"completed"]; [self reconcile]; return; }
@@ -58,7 +62,6 @@ static double clockMs() { return CACurrentMediaTime() * 1000.; }
     [_frames addObject:assigned];
     ++_phase;
     if (![assigned[@"draw_ms"] doubleValue]) { [self retire:@"draw_unavailable"]; return; }
-    const double ends[] = {70,150,220};
     [self arm:_start + ends[_phase-1]];
 }
 @end
