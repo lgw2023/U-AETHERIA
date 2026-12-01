@@ -69,8 +69,10 @@ def verify_image(core, image):
     return frozen
 
 
-def matrix(pet, endpoint, core, scope, out, visible, interval, model):
+def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets):
     from uuid import uuid4
+    from unittest.mock import patch
+    from base_expressions import ExpressionPackage
     from aetheria_m0.proactive_generation import INSTRUCTION
     from local_app_acceptance import until
     from proactive_acceptance import action, metrics, place, received, settings, wait_display
@@ -112,7 +114,29 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model):
         control(pet,"close")
         return row["state"]
 
-    if model:
+    if assets:
+        for outfit in ("base","work"):
+            pet.send("outfit/apply/"+outfit,lambda r:r["kind"]=="outfit_display" and
+                     r["state"]["active"]["ticket"]["outfit_id"]==outfit)
+            after = pet.runtime.sequence
+            pet.runtime.actions.append("workshop_resume")
+            event = display(outfit,"E07",{"wording","expression"})
+            assert cases[-1]["native"]["visual"]["resource"] == outfit+"/E07"
+            action(pet,"close")
+            received(pet,event,"closed")
+            after = pet.runtime.sequence
+        original = ExpressionPackage.image
+        def missing(pack, code):
+            if pack.outfit == "work" and code == "E07":
+                raise FileNotFoundError("isolated unavailable E07")
+            return original(pack, code)
+        with patch.object(ExpressionPackage,"image",missing):
+            event = display("missing-work-E07","E01",{"wording","expression"})
+            assert cases[-1]["native"]["visual"]["fallback"]
+            action(pet,"close")
+            received(pet,event,"closed")
+        assert len(endpoint.requests)==3
+    elif model:
         event = display("model-with-local-expression","认真",{"expression"})
         result = ipc(core,"social_apply",owner_id=scope.owner_id,character_id=scope.character_id,
                      domain="emotion",permission_version=1,request_key=uuid4().hex,change=dict(action="stop",expected_version=1))

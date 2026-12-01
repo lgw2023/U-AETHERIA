@@ -106,7 +106,9 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
 }
 
 - (NSImage *)expression:(NSString *)name {
-    NSUInteger column = [_options[@"expressions"] indexOfObject:name];
+    NSArray *names = _options[@"expressions"];
+    if (![names containsObject:name]) return nil;
+    NSUInteger column = [names indexOfObject:name];
     NSArray *images = [self expressionImages];
     return column < images.count ? images[column] : nil;
 }

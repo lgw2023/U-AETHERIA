@@ -850,7 +850,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (!idle) return nil;
     BOOL outfit = source != _portrait;
     NSDictionary *lease = outfit ? [_outfits automaticScope] : nil;
-    if (outfit && !lease) return nil;
+    if (outfit && (!lease || ![self automaticForActiveOutfit])) return nil;
     NSString *neutral = outfit ? ([_outfits.activeOutfit isEqual:@"work"] ? @"W01" : @"E02") : @"待机";
     NSString *selection = outfit ? _outfits.staticSelection : [_workshop state][@"selection"];
     return @{@"neutral": [selection isEqual:neutral] ? neutral : @"", @"original":source.image,

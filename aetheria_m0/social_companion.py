@@ -74,7 +74,8 @@ class SocialCompanion:
         if method == "social_select_profile":
             owner = self.store.identity.owner_id
             selection = request.get("selection")
-            if request.get("owner_id") != owner or not valid_id(selection):
+            if (request.keys() - {"id","method"} != INPUTS[method] or
+                    request.get("owner_id") != owner or not valid_id(selection)):
                 raise Rejected("invalid_request")
             with write_transaction(self.db):
                 prior = self.db.execute("SELECT selection FROM social_profile_selection WHERE owner_id=?", (owner,)).fetchone()

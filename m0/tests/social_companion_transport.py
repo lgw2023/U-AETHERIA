@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from aetheria_m0.adapters import DSHAdapter
 from aetheria_m0.core import valid_id
-from aetheria_m0.identity import new_id
+from aetheria_m0.identity import Rejected, new_id
 from aetheria_m0.proactive import STAGES
 from aetheria_m0.proactive_generation import INSTRUCTION
 from m0.tests.proactive_generation_races import SPEAK, scenario
@@ -72,7 +72,15 @@ async def run(dsh, point):
             if point == "displayed":
                 # This boundary exercises the Core after its native receipt.
                 visual = dict(resource="base/E07",digest=sha256(b"synthetic-frame").hexdigest(),fallback=False)
-                assert s.delivery("settle",event_id=eid,action="displayed",stages=STAGES,visual=visual)["status"] == "displayed"
+                receipt = s.delivery("settle",event_id=eid,action="displayed",stages=STAGES,visual=visual)
+                assert receipt["event_id"] == eid and receipt["visual"] == visual
+                assert s.delivery("settle",event_id=eid,action="displayed",stages=STAGES,visual=visual) == receipt
+                try:
+                    s.delivery("settle",event_id=eid,action="displayed",stages=STAGES,visual={**visual,"fallback":True})
+                except Rejected as exc:
+                    assert str(exc) == "id_conflict"
+                else:
+                    raise AssertionError("conflicting display receipt")
             stop()
         assert s.event(eid)["status"] == "suppressed"
         assert not s.delivery("validate",event_id=eid) and not s.delivery("claim",event_id=eid)

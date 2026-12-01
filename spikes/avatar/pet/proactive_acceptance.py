@@ -361,6 +361,18 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
         timing.update(admissions=len(attempts), explicit_http=1)
     else:
         timing["admissions"] = 0
+    if social:
+        with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+            rows = [dict(event_id=e,at=t,frozen=json.loads(f),visual=json.loads(v))
+                    for e,t,f,v in db.execute("""SELECT e.event_id,e.displayed_at,s.frozen,s.visual
+                        FROM proactive_events e JOIN proactive_social s USING(event_id)
+                        WHERE e.displayed_at IS NOT NULL ORDER BY e.displayed_at""")]
+        deadline = rows[0]["frozen"]["expression"]["valid_until"]
+        assert all("expression" not in row["frozen"] for row in rows if row["at"]>=deadline)
+        if seconds == FULL_RESIDENCY_SECONDS:
+            assert any(row["at"]>=deadline and row["visual"]["resource"]=="default/自然微笑" for row in rows)
+        save(out/"social-residency.json",dict(presentations=rows,deadline=deadline,synthetic_clock=False,
+                                              explicit_http=3,proactive_http=0,model_admissions=0))
     save(out / "ledger.json", events)
     save(out / "measurement-sealed.json", timing)
     if seconds == FULL_RESIDENCY_SECONDS:
@@ -389,6 +401,10 @@ def run(opts):
         assert opts.app and opts.model
         args.idle_helper = opts.app.resolve() / "Contents/Helpers/IdleState"
         args.synthetic_idle = True
+    if opts.social_assets:
+        assert opts.social_matrix and not opts.app and not opts.model
+        for name in ("static-packages","expression-packages"):
+            shutil.copytree(opts.social_assets/name, out/name)
     args.probe = True
     args.character, args.conversation = scope[1:]
     args.node, args.dsh = opts.node, opts.dsh
@@ -441,7 +457,7 @@ def run(opts):
             pet = stack.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
         if opts.social_matrix:
             from social_acceptance import matrix
-            matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model)
+            matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model, opts.social_assets)
             pids = set()
         elif opts.residency or opts.model:
             with ExitStack() as observers:
@@ -490,6 +506,7 @@ if __name__ == "__main__":
     cli.add_argument("--drop-receipt", action="store_true")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--social-matrix", action="store_true")
+    cli.add_argument("--social-assets", type=Path)
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--contextual", action="store_true")
     cli.add_argument("--residency", action="store_true")
