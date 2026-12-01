@@ -51,3 +51,16 @@ Core 收到失效帧或 Helper 结束通知时取得 SQLite 写锁，复核开�
 | dsh | 0.00 / 0.00 / 0.00 | 5.58 / 50.61 / 273.14 |
 | idle_helper | 0.00 / 0.00 / 0.10 | 8.30 / 9.62 / 9.64 |
 | bootstrap | 0.00 / 0.00 / 0.00 | 19.88 / 61.86 / 84.00 |
+
+## 正常签名包、竞态与兼容回归
+
+在 macOS 26.5.1（25F80，arm64）上，使用 LaunchServices 打开搬移后的正常候选包，在隔离资料中操作 AppKit 设置。确认用途披露后，实际包内的 `Contents/Helpers/IdleState` 取得真实系统 API 样本。暂停后首个 Helper 退出，重新授权启动新进程，撤销后观察数和恢复标记数均为 0。核对 Renderer、Host 与 Core 随正常退出而回收。候选包 CDHash 为 `eace861b70993dc6bf6caa44a7aaaae2913f5395`，IdleState 的 SHA-256 为 `444db186d2397e4f829c76269796fb9d64f99a890fe979e07de6ad11e542a1c9`，CDHash 为 `a8c9a879a9a171668d6f54fb4963b34a540bd13d`。正常包没有启用合成输入。
+
+| 路径 | 结果与本机证据 |
+| --- | --- |
+| 设置回执与原生绘制 | 在用途授权持久提交后丢弃回复，设置页显示待核对，点击「刷新」恢复原回执和同一设置版本。绘制前转 idle，实际赋图次数为 0。展示后转 idle 撤下已绘制的同事件气泡，后续 active 没有复活旧事件。另覆盖半流 Stop、Renderer 退出和回执丢失。见 `~/.aetheria-a23/regress/context-receipt-final/summary.json`。 |
+| 真实签名与 Keychain | 候选包从其实际路径启动，更新签名未取得旧测试项，原位置的原签名可恢复并移除合成项。测试无普通准入、无 Provider 请求。见 `regress/a17-signing/summary.json`。 |
+| 聊天及界面 | M2.2、A21/A22、A14/A17/A20、A3/A4/A8、角色归档与会话生命周期、轻触和设置均有当前分支专项。A22 正常包回归第一次在退出检查时缺少 Renderer PID，修复验收脚本后完整重跑，候选包和 A23 独立实装夹具都完成退出核对。见 `native-regress-exits`、`release-core-regress-exits` 及 `~/.aetheria-a23/regress/`。 |
+| iOS、数据与资源 | main 共享契约 95 项通过。另取 IOS-08 候选 `59e1da9b1f530568399f42e13dfbffdc327e1ec1` 的桥和测试，搭配 A23 Core，101 项通过。检查 15 份运行日志及配置、69 张 SQLite 表和收尾后的 DSH 工作区，未发现原始观察字段或遗留模型工作区。见 `ios08-candidate.log`、`no-observation-storage.json`。 |
+
+最终门禁证据按完整 head 记录在 [PR #215](https://github.com/lgw2023/U-AETHERIA/pull/215)。该证据同时对照 QA 和正常包的 115 个运行文件、55 个构建输入及正式常驻夹具。实际合并构建、日常安装签名、原包恢复位置及安装路径上的重复验收见 [Issue #213](https://github.com/lgw2023/U-AETHERIA/issues/213)。
