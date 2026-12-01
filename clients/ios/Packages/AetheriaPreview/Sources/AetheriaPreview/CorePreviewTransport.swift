@@ -14,21 +14,31 @@ public protocol CorePreviewTransporting: Sendable {
 /// persists cookies, or substitutes an in-memory Mock after a network failure.
 public struct CorePreviewTransport: CorePreviewTransporting {
     private let configuration: CorePreviewConfiguration
+    private let conversation: CoreConversationTarget?
     private let makeSessionConfiguration: @Sendable () -> URLSessionConfiguration
 
-    public init(configuration: CorePreviewConfiguration) {
+    public init(configuration: CorePreviewConfiguration, conversation: CoreConversationTarget? = nil) {
         self.configuration = configuration
+        self.conversation = conversation
         makeSessionConfiguration = { .ephemeral }
     }
 
-    init(configuration: CorePreviewConfiguration,
+    init(configuration: CorePreviewConfiguration, conversation: CoreConversationTarget? = nil,
          makeSessionConfiguration: @escaping @Sendable () -> URLSessionConfiguration) {
         self.configuration = configuration
+        self.conversation = conversation
         self.makeSessionConfiguration = makeSessionConfiguration
     }
 
     public func session() async throws -> CorePreviewEnvelope {
-        try await request(path: "session", kind: .session, body: nil)
+        guard let conversation else { return try await request(path: "session", kind: .session, body: nil) }
+        let target = conversation.scope
+        guard target.valid, target.bridgeID == configuration.bridgeID else { throw CorePreviewError.invalidResponse }
+        let reply = try await request(namespace: "ios07", path: "session", kind: .session,
+                                      body: ["bridge_id": target.bridgeID, "character_id": target.characterID,
+                                             "conversation_id": target.conversationID])
+        guard reply.scope.sameAuthority(as: target) else { throw CorePreviewError.invalidResponse }
+        return reply
     }
 
     public func submit(scope: CorePreviewScope, operationID: String, text: String) async throws -> CorePreviewEnvelope {
@@ -51,15 +61,16 @@ public struct CorePreviewTransport: CorePreviewTransporting {
 
     private func operationBody(scope: CorePreviewScope, operationID: String) throws -> [String: String] {
         guard scope.valid, scope.bridgeID == configuration.bridgeID,
+              conversation.map({ $0.scope.sameAuthority(as: scope) }) ?? true,
               CorePreviewConfiguration.safeIdentifier(operationID) else { throw CorePreviewError.invalidResponse }
         return ["bridge_id": scope.bridgeID, "core_generation": scope.coreGeneration,
                 "character_id": scope.characterID, "conversation_id": scope.conversationID,
                 "operation": operationID]
     }
 
-    private func request(path: String, kind: CorePreviewWire.Kind,
+    private func request(namespace: String = "ios04", path: String, kind: CorePreviewWire.Kind,
                          body: [String: String]?) async throws -> CorePreviewEnvelope {
-        let url = configuration.baseURL.appendingPathComponent("ios04").appendingPathComponent(path)
+        let url = configuration.baseURL.appendingPathComponent(namespace).appendingPathComponent(path)
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 6)
         request.setValue("Bearer \(configuration.token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -70,7 +81,9 @@ public struct CorePreviewTransport: CorePreviewTransporting {
         }
         let response = try await CorePreviewBoundedRequest().run(request, makeConfiguration: makeSessionConfiguration)
         guard response.1.statusCode == 200 else {
-            throw CorePreviewWire.serverCode(response.0, status: response.1.statusCode)
+            throw namespace == "ios07"
+                ? CoreConversationsWire.serverCode(response.0, status: response.1.statusCode)
+                : CorePreviewWire.serverCode(response.0, status: response.1.statusCode)
         }
         return try CorePreviewWire.decode(response.0, kind: kind, bridgeID: configuration.bridgeID)
     }

@@ -44,7 +44,7 @@ Online、Sending、Accepted、Streaming、Tool Running、Interrupted、Unknown�
 
 [PR #191](https://github.com/lgw2023/U-AETHERIA/pull/191) 已合并，Issue #189 已完成。最终受测 `b8ef6d83bba0a0a7aa5279c704b55f6dc8bbdf6e`、tree `125df6211686139cb22012e4b2aface1883742c5` 通过仓库四组、当时十阶段、130 项 Swift 和 18 项原生 UI，零跳过。六份原生附件与 UI 自己的 SQLite 逐项一致，三桥 operation 为 3、1、25。历史初始 69 条记录完整分页，恢复 lease 为 10 → 15 → 18；同一构建七组界面专项确认旧页坐标、连续两次回到最新和草稿追加。[正式 Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/191#issuecomment-7279406839)。合并提交 `fb9769c187356155ed11bedc7b4d1792969bb605` 的 iOS 子树与受测版本一致，详见 [Core 历史说明](../../../clients/ios/core-history.md)。
 
-## IOS-06 当前会话搜索与原文（已实现，待 Mac 验收）
+## IOS-06 已验收的当前会话搜索与原文
 
 [Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 为 Core 模式增加“搜索”页，历史页可直接进入。输入独立于聊天草稿，显式搜索已保存的用户/助手消息，按全部/我的消息/助手消息筛选；查询遵守 Core 的字面 UTF-8 语义。继续查找沿原快照，空批仍有游标时提示可继续，不自动追扫。新消息不替换结果，重新搜索才读取新快照。
 
@@ -52,4 +52,12 @@ Online、Sending、Accepted、Streaming、Tool Running、Interrupted、Unknown�
 
 搜索独立管理读取任务和 lease，不发送消息或停止 operation。断开/后台退役请求，同 scope 已见页保留；恢复后由用户显式继续或核对原文。scope/generation 改变后清旧页，失效游标要求重新搜索。最大辅助功能字号下筛选和动作纵向排列，控件参与页面滚动。
 
-当前完整入口十一阶段、20 项原生 UI；搜索独立桥 70 seed 加两个原生 operation，最终 72 项。新增两份附件验证完整多批搜索、空批继续、原文身份、返回位置、新消息快照和在途/恢复隔离，与 **UI 自己的 SQLite 及字面查询 oracle** 对账。真实 Mac 编译、界面与正式通过结论待收集，要求见 [Core 搜索说明](../../../clients/ios/core-search.md)。
+IOS-06 当时的完整入口为十一阶段、20 项原生 UI；搜索独立桥 70 seed 加两个原生 operation，最终 72 项。新增两份附件验证完整多批搜索、空批继续、原文身份、返回位置、新消息快照和在途/恢复隔离，与 **UI 自己的 SQLite 及字面查询 oracle** 对账。受测 `56a740dd3c7684404fc09111a1457d5a8e685269` 已通过四组/当时十一阶段、Swift 156/156、UI 20/20 与同构建十组专项；首次原文返回 52 pt 位移已修复，实际返回 frame 和请求数 11→11 保持。PR #198 已合并为 `55cdfd50005128a2507678a04368a2029ca97f1c`，iOS 子树与受测完全一致。[正式回执](https://github.com/lgw2023/U-AETHERIA/pull/198#issuecomment-7284214524)。回归要求见 [Core 搜索说明](../../../clients/ios/core-search.md)。
+
+## IOS-07 同角色会话选择（已实现，待 Mac 验收）
+
+[Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 在显式启用的 Core 模式增加“会话”页。目录只读、每页 16 项；相同标题以编号和稳定 ID 区分。浏览目录不改变聊天目标，“在此会话聊天”先核对候选目标，成功后切换发送、历史、搜索和原文的完整 scope。失败、断开或后台期间保留原工作区。
+
+当前存在未决 operation（含 Unknown、停止已受理但终态待核对）时，目录可浏览，切换按钮不可用，原停止与核对仍可操作。选择成功后旧读取页和凭证退役；重连继续使用当前已确认会话，不跳回默认会话。未发送草稿按会话保留，八份离开会话的非空草稿加当前草稿、每份 4,000 Unicode 码点；容量满时明确提示并保留文字，不自动发送或驱逐。
+
+新目录原生控件支持最大字号纵向布局、同名可辨识、明确当前绑定与状态说明。新增两项 UI 验证 A/B 草稿/发送/历史搜索隔离、丢回执后原操作核对和终态后切换；正式十附件必须来自同次 XCResult 并与 UI 自己的六桥 SQLite 对账。详细规则及专项见 [Core 会话选择](../../../clients/ios/core-conversations.md)。

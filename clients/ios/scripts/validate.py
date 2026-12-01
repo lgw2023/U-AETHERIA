@@ -18,11 +18,13 @@ from renderer_test_support import renderer_test_run, synthetic_bridges
 from core_test_support import core_bridges
 from history_test_support import history_bridge
 from search_test_support import search_bridge
+from conversation_test_support import conversation_bridges
 
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("dialogue-contracts", "core-bridge", "renderer-python", "renderer-node", "renderer-browser",
-          "swift-package", "core-network", "history-network", "search-network", "simulator-build", "simulator-ui-tests")
+          "swift-package", "core-network", "history-network", "search-network", "conversation-network",
+          "simulator-build", "simulator-ui-tests")
 
 
 def utc_now():
@@ -100,7 +102,7 @@ def run_stage(name, command, root, output, timeout):
                                      timeout=timeout, check=False)
             result["exit_code"] = process.returncode
             result["status"] = "passed" if process.returncode == 0 else "failed"
-            if name in ("core-network", "history-network", "search-network") and process.returncode == 2:
+            if name in ("core-network", "history-network", "search-network", "conversation-network") and process.returncode == 2:
                 result["status"] = "blocked"
                 result["reason"] = f"Core network prerequisites unavailable; see {name}/summary.json."
         except subprocess.TimeoutExpired:
@@ -147,7 +149,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
     print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01/02/03 preview and IOS-04/05/06 independent Host/Core acceptance",
+        "scope": "IOS-01/02/03 preview and IOS-04/05/06/07 independent Host/Core acceptance",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -169,6 +171,8 @@ def main():
             "history_paging_draft_focus_and_accessibility": "not_run",
             "search_native_receipts_match_own_sqlite": "not_run",
             "search_original_return_position_focus_and_accessibility": "not_run",
+            "conversation_native_receipts_match_own_sqlite": "not_run",
+            "conversation_selection_drafts_focus_and_accessibility": "not_run",
         },
     }
 
@@ -234,16 +238,24 @@ def main():
                 search_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["search-network"] = run_stage(
                 "search-network", search_command, root, output, stage_timeout)
+            conversation_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "conversation_network_checks.py"),
+                                    "--output", str(output / "conversation-network")]
+            if args.swift_build_system:
+                conversation_command.extend(["--swift-build-system", args.swift_build_system])
+            report["results"]["conversation-network"] = run_stage(
+                "conversation-network", conversation_command, root, output, stage_timeout)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             report["results"]["swift-package"] = blocked(str(error))
             report["results"]["core-network"] = blocked(str(error))
             report["results"]["history-network"] = blocked(str(error))
             report["results"]["search-network"] = blocked(str(error))
+            report["results"]["conversation-network"] = blocked(str(error))
     else:
         report["results"]["swift-package"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["core-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["history-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["search-network"] = blocked("Swift toolchain unavailable on this host.")
+        report["results"]["conversation-network"] = blocked("Swift toolchain unavailable on this host.")
 
     xcodebuild = shutil.which("xcodebuild")
     xcrun = shutil.which("xcrun")
@@ -296,13 +308,23 @@ def main():
                     "audit": "search-runtime/summary.json", "oracle": "search-runtime/search-oracle.json",
                     "native_receipts": "require UI XCResult attachment export and reconciliation",
                 }
+                report["conversation_runtime"] = {
+                    "source": "independent-m0-host-core", "adapter": "mock",
+                    "faults": ["none", "drop-first-ui-submit-response"],
+                    "active_conversations_per_bridge": 18,
+                    "seed_operations_per_bridge": 2, "explicit_ui_operations": [2, 1],
+                    "audit": "conversation-runtime/summary.json",
+                    "native_receipts": "require UI XCResult attachment export and reconciliation",
+                }
                 with ExitStack() as stack:
                     values = stack.enter_context(synthetic_bridges())
                     core_values = stack.enter_context(core_bridges(output / "core-runtime"))
                     history_values = stack.enter_context(history_bridge(output / "history-runtime"))
                     search_values = stack.enter_context(search_bridge(output / "search-runtime"))
+                    conversation_values = stack.enter_context(conversation_bridges(output / "conversation-runtime"))
                     test_run = stack.enter_context(renderer_test_run(
-                        derived_data / "Build" / "Products", {**values, **core_values, **history_values, **search_values}))
+                        derived_data / "Build" / "Products", {
+                            **values, **core_values, **history_values, **search_values, **conversation_values}))
                     report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
                         xcodebuild, "-xctestrun", str(test_run),
                         "-destination", f"platform=iOS Simulator,id={simulator['id']}",
@@ -317,6 +339,7 @@ def main():
                 report["core_runtime"].update({"evidence_verified": True, "cleanup_verified": True})
                 report["history_runtime"].update({"evidence_verified": True, "cleanup_verified": True})
                 report["search_runtime"].update({"evidence_verified": True, "cleanup_verified": True})
+                report["conversation_runtime"].update({"evidence_verified": True, "cleanup_verified": True})
             else:
                 report["results"]["simulator-ui-tests"] = blocked("Simulator build did not pass.")
         except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError) as error:
@@ -333,6 +356,8 @@ def main():
                     report["history_runtime"]["error"] = reason
                 if "search_runtime" in report:
                     report["search_runtime"]["error"] = reason
+                if "conversation_runtime" in report:
+                    report["conversation_runtime"]["error"] = reason
                 ui_result = report["results"]["simulator-ui-tests"]
                 if ui_result["status"] == "passed":
                     # The xcodebuild invocation completed, but its surrounding

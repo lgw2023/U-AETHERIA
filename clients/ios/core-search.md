@@ -1,6 +1,6 @@
 # IOS-06 · 当前会话关键词搜索与原文预览
 
-[Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 在已经验收的 [Core 会话](core-session.md)与 [Core 历史](core-history.md)上增加独立“搜索”页。实现和工具链已交付，**待最终提交的 Mac 正式验收**；通过结论必须绑定该轮完整提交和 tree。
+[Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 在已经验收的 [Core 会话](core-session.md)与 [Core 历史](core-history.md)上增加独立“搜索”页。**已通过 Mac 正式验收并合并**：受测 `56a740dd3c7684404fc09111a1457d5a8e685269`，tree `103094ffcdba55a4411bb83279260894b75f9f9d`；合并 `55cdfd50005128a2507678a04368a2029ca97f1c`，实际树 `afd43765861cea88ac30649cbd4d2f97c3706775`，iOS 子树与受测一致。[完整回执](https://github.com/lgw2023/U-AETHERIA/pull/198#issuecomment-7284214524)记录四组/十一阶段全通过、Swift 156/156、UI 20/20、八附件对账及同构建十组专项。首次原文返回位移已由固定共享导航栏高度修复。
 
 入口仍为 Debug Simulator 显式启用的 `--preview-core-session`。使用临时 IPv4 loopback 桥、专属合成 profile 和 `mock` adapter，实际 Host/Core 与 SQLite 提供权威记录。复用已合入 A19 的 `conversation_search` / `conversation_locate`，范围始终是当前握手确认的 owner、character、conversation。本包不修改 Core、迁移、共享 Renderer 或公共 API/Event。
 
@@ -64,7 +64,9 @@ Core 每批至多扫描 128 个候选、读取正文 256 KiB，结果至多 20 �
 | `scripts/search_test_support.py`、`search_network_checks.py` | 70 seed 专用夹具、独立 SQLite oracle、Swift/原生证据核对 |
 | `UITests/PreviewSmokeTests.swift` | 两项原生搜索场景及八份总附件中的新增两份 |
 
-## 正式门禁
+## IOS-06 正式门禁与后续回归
+
+以下十一阶段/二十项 UI 为 IOS-06 的历史验收范围。当前完整入口还包括 IOS-07 的 conversation-network 和两项会话 UI，当前门禁以 [Core 会话选择说明](core-conversations.md)为准。
 
 在 Mac 当前登录用户、已有 iPhone Simulator 上，对同一最终干净提交串行运行：
 
@@ -125,4 +127,4 @@ python3 -B clients/ios/scripts/search_test_support.py \
 - [ ] 保留失败日志/XCResult，修复 DCO 签署，最终受测 SHA/tree 与推送 tip 一致，回执写入 PR 并回读核对。
 - [ ] 清理本轮桥、Host/Core、探针、临时配置、合成资料；恢复 Simulator 原设置及原启动状态，不擦除已有设备。
 
-GitHub Actions 保持关闭，Mac 验收前 PR 保持 Draft、Issue 保持 Open。正式验收后交回远端核树整合。生产配对、信任/撤销、Keychain/TLS、持久缓存和公共历史/同步契约继续由既有 OD-021/022/026/028/029 跟踪；并行 A20 上下文重置不纳入这个切片。
+IOS-06 的 PR #198 已合并，Issue #195 已 Completed；GitHub Actions 保持关闭。后续切片仍在其最终提交上收齐正式回执后核树整合。生产配对、信任/撤销、Keychain/TLS、持久缓存和公共历史/同步契约继续由既有 OD-021/022/026/028/029 跟踪；并行 A20 上下文重置不纳入这个切片。

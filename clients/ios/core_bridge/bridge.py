@@ -45,7 +45,10 @@ COMMON_INPUT = SCOPE_INPUT | {"operation"}
 OPERATION_ROUTES = {"/ios04/submit", "/ios04/snapshot", "/ios04/cancel"}
 HISTORY_ROUTES = {"/ios04/history", "/ios04/history-status"}
 SEARCH_ROUTES = {"/ios04/history-search", "/ios04/history-locate"}
-POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES
+CONVERSATION_ROUTES = {"/ios07/conversations", "/ios07/session"}
+POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES
+CONVERSATION_CURSOR_FIELDS = {"owner_id", "character_id", "permission_version", "filter_state", "after"}
+CONVERSATION_ITEM_FIELDS = {"conversation_id", "number", "state", "version", "created_at", "title", "metadata_revision"}
 HISTORY_CURSOR_FIELDS = {"owner_id", "character_id", "conversation_id", "version", "lifecycle",
                          "permission", "direction", "anchor", "as_of", "signature"}
 HISTORY_ITEM_FIELDS = {"seq", "operation", "turn_id", "kind", "state", "source_event_id", "message_id",
@@ -105,8 +108,9 @@ class CoreBridge:
     redacted request and actual SQLite evidence, including after ``close()``.
     """
 
-    def __init__(self, *, output_directory: Path, drop_submit_response: bool = False):
-        if type(drop_submit_response) is not bool:
+    def __init__(self, *, output_directory: Path, drop_submit_response: bool = False,
+                 multi_conversation: bool = False):
+        if type(drop_submit_response) is not bool or type(multi_conversation) is not bool:
             raise BridgeError("invalid_fixture", 400)
         self.output_directory = Path(output_directory).resolve()
         if self.output_directory == ROOT or ROOT in self.output_directory.parents:
@@ -114,6 +118,7 @@ class CoreBridge:
         self.bridge_id = uuid.uuid4().hex
         self._token = secrets.token_urlsafe(32)
         self._drop_submit_response = drop_submit_response
+        self._multi_conversation = multi_conversation
         self._dropped = False
         self._temporary = None
         self._state = None
@@ -127,6 +132,8 @@ class CoreBridge:
         self._history_reads = []
         self._search_reads = []
         self._location_reads = []
+        self._conversation_reads = []
+        self._selection_reads = []
         # Only the live owned fixture keeps query/summary text. Public audits
         # contain their hashes and identities; neither signed object is logged.
         self._search_queries = {}
@@ -228,14 +235,23 @@ class CoreBridge:
         self._generations.add(generation)
         return row
 
-    def _envelope(self, generation):
+    def _envelope(self, generation, scope=None):
         return {"protocol": PROTOCOL, "bridge_id": self.bridge_id,
-                "core_generation": generation, **self._scope}
+                "core_generation": generation, **(self._scope if scope is None else scope)}
+
+    def _request_scope(self, value):
+        # The bridge never stores a mutable selected conversation. Every request
+        # keeps its own immutable target while the owned owner/character stay fixed.
+        return {**self._scope, "conversation_id": value["conversation_id"]}
 
     def _check_body(self, path, value):
-        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES else COMMON_INPUT
+        if path in CONVERSATION_ROUTES and not self._multi_conversation:
+            raise BridgeError("not_found", 404)
+        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES else COMMON_INPUT
+        if path == "/ios07/session":
+            identifiers = SCOPE_INPUT - {"core_generation"}
         expected = identifiers | ({"text"} if path == "/ios04/submit" else set())
-        if path == "/ios04/history":
+        if path in ("/ios04/history", "/ios07/conversations"):
             expected |= {"cursor"}
         elif path == "/ios04/history-search":
             expected |= {"query", "speaker", "cursor"}
@@ -245,9 +261,10 @@ class CoreBridge:
             raise BridgeError("invalid_request", 400)
         if not all(isinstance(value[k], str) and IDENTIFIER.fullmatch(value[k]) for k in identifiers):
             raise BridgeError("invalid_request", 400)
-        if (value["bridge_id"] != self.bridge_id
-                or any(value[k] != self._scope[k] for k in ("character_id", "conversation_id"))):
+        if (value["bridge_id"] != self.bridge_id or value["character_id"] != self._scope["character_id"]
+                or (not self._multi_conversation and value["conversation_id"] != self._scope["conversation_id"])):
             raise BridgeError("scope_mismatch", 403)
+        scope = self._request_scope(value)
         if path == "/ios04/submit":
             text = value["text"]
             if not isinstance(text, str) or not text.strip() or len(text) > TEXT_LIMIT:
@@ -256,17 +273,19 @@ class CoreBridge:
                 text.encode("utf-8")
             except UnicodeEncodeError:
                 raise BridgeError("invalid_request", 400) from None
-        if path == "/ios04/history" and not self._valid_cursor(value["cursor"]):
+        if path == "/ios07/conversations" and not self._valid_conversation_cursor(value["cursor"]):
+            raise BridgeError("invalid_cursor", 409)
+        if path == "/ios04/history" and not self._valid_cursor(value["cursor"], scope):
             raise BridgeError("invalid_cursor", 409)
         if path == "/ios04/history-search":
             query = self._query(value["query"])
             if value["speaker"] not in ("all", "user", "assistant"):
                 raise BridgeError("invalid_request", 400)
-            if not self._valid_search_cursor(value["cursor"], query, value["speaker"]):
+            if not self._valid_search_cursor(value["cursor"], query, value["speaker"], scope):
                 raise BridgeError("invalid_cursor", 409)
         elif path == "/ios04/history-locate":
             target, cursor = value["target"], value["cursor"]
-            if (not self._valid_target(target) or not self._valid_cursor(cursor)
+            if (not self._valid_target(target, scope=scope) or not self._valid_cursor(cursor, scope)
                     or (cursor is not None and (cursor["as_of"] > target["as_of"]
                         or any(cursor[k] != target[k] for k in ("permission", "lifecycle"))))):
                 raise BridgeError("invalid_cursor", 409)
@@ -290,11 +309,133 @@ class CoreBridge:
     def _signature(value):
         return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
-    def _valid_search_cursor(self, cursor, query, speaker):
+    def _valid_conversation_cursor(self, cursor, permission=None):
+        if cursor is None:
+            return True
+        return (isinstance(cursor, dict) and cursor.keys() == CONVERSATION_CURSOR_FIELDS
+                and cursor.get("owner_id") == self._scope["owner_id"]
+                and cursor.get("character_id") == self._scope["character_id"]
+                and cursor.get("filter_state") == "active"
+                and self._integer(cursor.get("permission_version"), 1)
+                and (permission is None or cursor["permission_version"] == permission)
+                and isinstance(cursor.get("after"), str) and len(cursor["after"]) <= 64
+                and IDENTIFIER.fullmatch(cursor["after"]) is not None)
+
+    @staticmethod
+    def _valid_conversation_title(value):
+        return value is None or (isinstance(value, str) and 1 <= len(value) <= 80
+                                and value.strip(" \t\r\n\u3000") == value
+                                and not any(ord(ch) < 32 or 127 <= ord(ch) <= 159
+                                            or ch in "\u2028\u2029" or 0xD800 <= ord(ch) <= 0xDFFF for ch in value))
+
+    def _conversation_capability(self):
+        owner = self._rpc("owner")
+        if not isinstance(owner, dict) or owner.get("owner_id") != self._scope["owner_id"]:
+            raise BridgeError("core_identity_mismatch", 502)
+        if type(owner.get("conversation_manager")) is not int or owner["conversation_manager"] != 1:
+            raise BridgeError("unsupported_conversation_manager", 409)
+
+    def _conversation_parent(self):
+        parent = self._rpc("character_get", character_id=self._scope["character_id"])
+        if (not isinstance(parent, dict)
+                or any(parent.get(k) != self._scope[k] for k in ("owner_id", "character_id"))):
+            raise BridgeError("core_identity_mismatch", 502)
+        if (not self._integer(parent.get("permission_version"), 1)
+                or not isinstance(parent.get("display_name"), str) or not parent["display_name"]
+                or parent.get("state") not in ("active", "archived")):
+            raise BridgeError("invalid_core_conversation", 502)
+        try:
+            if len(parent["display_name"].encode("utf-8")) > 1_024:
+                raise BridgeError("invalid_core_conversation", 502)
+        except UnicodeEncodeError:
+            raise BridgeError("invalid_core_conversation", 502) from None
+        if parent["state"] != "active":
+            raise BridgeError("archived", 409)
+        return parent
+
+    def _conversation_target(self, scope, *, require_active=True):
+        parent = self._conversation_parent()
+        target = self._rpc("conversation_manage_get", **scope)
+        if not isinstance(target, dict) or any(target.get(k) != v for k, v in scope.items()):
+            raise BridgeError("core_identity_mismatch", 502)
+        if (any(not self._integer(target.get(k), 1) for k in ("number", "version", "metadata_revision", "created_at"))
+                or target.get("state") not in ("active", "archived")
+                or target.get("character_state") not in ("active", "archived")):
+            raise BridgeError("invalid_core_conversation", 502)
+        if target["character_state"] != "active" or (require_active and target["state"] != "active"):
+            raise BridgeError("archived", 409)
+        current = self._conversation_parent()
+        if current["permission_version"] != parent["permission_version"]:
+            raise BridgeError("invalid_cursor", 409)
+        return target, current
+
+    def _conversations(self, scope, cursor):
+        self._conversation_capability()
+        _, parent = self._conversation_target(scope, require_active=False)
+        if not self._valid_conversation_cursor(cursor, parent["permission_version"]):
+            raise BridgeError("invalid_cursor", 409)
+        page = self._rpc("conversation_manage_list", owner_id=scope["owner_id"],
+                         character_id=scope["character_id"], filter_state="active", cursor=cursor, start_at=None)
+        current = self._conversation_parent()
+        if current["permission_version"] != parent["permission_version"]:
+            raise BridgeError("invalid_cursor", 409)
+        expected_parent = {key: current[key] for key in ("display_name", "state", "permission_version")}
+        if (not isinstance(page, dict) or page.keys() != {"parent", "items", "next_cursor"}
+                or page.get("parent") != expected_parent
+                or not self._integer(page["parent"].get("permission_version"), 1)
+                or not isinstance(page.get("items"), list)
+                or len(page["items"]) > 16):
+            raise BridgeError("invalid_core_conversation", 502)
+        previous = "" if cursor is None else cursor["after"]
+        numbers = set()
+        for item in page["items"]:
+            if (not isinstance(item, dict) or item.keys() != CONVERSATION_ITEM_FIELDS
+                    or not isinstance(item.get("conversation_id"), str) or not IDENTIFIER.fullmatch(item["conversation_id"])
+                    or item["conversation_id"] <= previous or item.get("state") != "active"
+                    or any(not self._integer(item.get(k), 1) for k in ("number", "version", "created_at", "metadata_revision"))
+                    or item["number"] in numbers
+                    or not self._valid_conversation_title(item["title"])):
+                raise BridgeError("invalid_core_conversation", 502)
+            if item["title"] is not None:
+                try:
+                    item["title"].encode("utf-8")
+                except UnicodeEncodeError:
+                    raise BridgeError("invalid_core_conversation", 502) from None
+            numbers.add(item["number"])
+            previous = item["conversation_id"]
+        following = page["next_cursor"]
+        if (not self._valid_conversation_cursor(following, current["permission_version"])
+                or (following is not None and (len(page["items"]) != 16 or following["after"] != previous))):
+            raise BridgeError("invalid_core_conversation", 502)
+        if len(_encoded(page)) > PAGE_LIMIT:
+            raise BridgeError("response_too_large", 502)
+        return page
+
+    def _record_conversation(self, path, generation, value, result, selection=None):
+        record = {"route": path, "bridge_id": self.bridge_id, "core_generation": generation,
+                  **{key: result[key] for key in self._scope}}
+        if path == "/ios07/conversations":
+            if len(self._conversation_reads) >= 4096:
+                return
+            page = result["conversations"]
+            record.update(request_cursor=None if value["cursor"] is None else dict(value["cursor"]),
+                          next_cursor=None if page["next_cursor"] is None else dict(page["next_cursor"]),
+                          parent={**{k: page["parent"][k] for k in ("state", "permission_version")},
+                                  "display_name_sha256": _digest(page["parent"]["display_name"])},
+                          items=[{**{k: item[k] for k in CONVERSATION_ITEM_FIELDS - {"title"}},
+                                  "title_sha256": _digest(item["title"])} for item in page["items"]])
+            self._conversation_reads.append(record)
+        elif len(self._selection_reads) < 4096:
+            record.update(selection or {})
+            record["display_name_sha256"] = _digest(result["display_name"])
+            self._selection_reads.append(record)
+
+    def _valid_search_cursor(self, cursor, query, speaker, scope=None):
+        scope = self._scope if scope is None else scope
         if cursor is None:
             return True
         return (isinstance(cursor, dict) and cursor.keys() == SEARCH_CURSOR_FIELDS
-                and all(cursor.get(k) == v for k, v in self._scope.items())
+                and all(cursor.get(k) == v for k, v in scope.items())
                 and cursor.get("protocol") == "literal-v1" and cursor.get("order") == "seq_desc"
                 and cursor.get("speaker") == speaker and cursor.get("query_hash") == _digest(query)
                 and self._integer(cursor.get("permission"), 1) and self._integer(cursor.get("lifecycle"), 1)
@@ -302,9 +443,10 @@ class CoreBridge:
                 and cursor["upper"] <= cursor["as_of"] and self._integer(cursor.get("offset"))
                 and self._signature(cursor.get("signature")))
 
-    def _valid_target(self, target, query=None):
+    def _valid_target(self, target, query=None, scope=None):
+        scope = self._scope if scope is None else scope
         if (not isinstance(target, dict) or target.keys() != SEARCH_TARGET_FIELDS
-                or any(target.get(k) != v for k, v in self._scope.items())
+                or any(target.get(k) != v for k, v in scope.items())
                 or target.get("protocol") != "locate-v1"
                 or not self._integer(target.get("permission"), 1) or not self._integer(target.get("lifecycle"), 1)
                 or not self._integer(target.get("seq"), 1) or not self._integer(target.get("as_of"), 1)
@@ -319,11 +461,12 @@ class CoreBridge:
             return False
         return canonical == target["query"] and (query is None or canonical == query)
 
-    def _valid_cursor(self, cursor):
+    def _valid_cursor(self, cursor, scope=None):
+        scope = self._scope if scope is None else scope
         if cursor is None:
             return True
         return (isinstance(cursor, dict) and cursor.keys() == HISTORY_CURSOR_FIELDS
-                and all(cursor.get(k) == v for k, v in self._scope.items())
+                and all(cursor.get(k) == v for k, v in scope.items())
                 and type(cursor.get("version")) is int and cursor["version"] == 1
                 and self._integer(cursor.get("lifecycle"), 1)
                 and self._integer(cursor.get("permission"), 1)
@@ -333,15 +476,17 @@ class CoreBridge:
                 and isinstance(cursor.get("signature"), str)
                 and re.fullmatch(r"[0-9a-f]{64}", cursor["signature"]) is not None)
 
-    def _history(self, cursor):
+    def _history(self, cursor, scope=None):
+        scope = self._scope if scope is None else scope
         # The owner is owned by this fixture, never accepted from HTTP input.
-        row = self._rpc("conversation_history_window", **self._scope, cursor=cursor)
-        return self._checked_history_page(row)
+        row = self._rpc("conversation_history_window", **scope, cursor=cursor)
+        return self._checked_history_page(row, scope)
 
-    def _checked_history_page(self, row):
-        expected = set(self._scope) | {"version", "lifecycle", "permission", "as_of", "items", "older", "newer"}
+    def _checked_history_page(self, row, scope=None):
+        scope = self._scope if scope is None else scope
+        expected = set(scope) | {"version", "lifecycle", "permission", "as_of", "items", "older", "newer"}
         if (not isinstance(row, dict) or row.keys() != expected
-                or any(row.get(k) != v for k, v in self._scope.items())):
+                or any(row.get(k) != v for k, v in scope.items())):
             raise BridgeError("core_identity_mismatch", 502)
         if (type(row["version"]) is not int or row["version"] != 1
                 or not self._integer(row["lifecycle"], 1) or not self._integer(row["permission"], 1)
@@ -369,7 +514,7 @@ class CoreBridge:
             previous = item["seq"]
         for direction in ("older", "newer"):
             continuation = row[direction]
-            if (not self._valid_cursor(continuation)
+            if (not self._valid_cursor(continuation, scope)
                     or (continuation is not None and (continuation["direction"] != direction
                         or any(continuation[k] != row[k] for k in ("version", "lifecycle", "permission", "as_of"))
                         or not row["items"]
@@ -389,10 +534,11 @@ class CoreBridge:
         return (following["upper"] < previous["upper"]
                 or (following["upper"] == previous["upper"] and following["offset"] > previous["offset"]))
 
-    def _search(self, value):
+    def _search(self, value, scope=None):
+        scope = self._scope if scope is None else scope
         self._search_capability()
         query, speaker, cursor = self._query(value["query"]), value["speaker"], value["cursor"]
-        row = self._rpc("conversation_search", **self._scope, query=query, speaker=speaker, cursor=cursor)
+        row = self._rpc("conversation_search", **scope, query=query, speaker=speaker, cursor=cursor)
         if (not isinstance(row, dict) or row.keys() != {"items", "next_cursor", "as_of", "scanned", "scanned_bytes"}
                 or not self._integer(row.get("as_of")) or not self._integer(row.get("scanned"))
                 or row["scanned"] > SEARCH_SCAN_ROWS or not self._integer(row.get("scanned_bytes"))
@@ -414,7 +560,7 @@ class CoreBridge:
         for item in row["items"]:
             if (not isinstance(item, dict) or item.keys() != SEARCH_ITEM_FIELDS
                     or not self._integer(item.get("seq"), 1) or not item["seq"] < previous
-                    or item["conversation_id"] != self._scope["conversation_id"]
+                    or item["conversation_id"] != scope["conversation_id"]
                     or any(not isinstance(item.get(k), str) or not IDENTIFIER.fullmatch(item[k])
                            for k in ("message_id", "operation", "turn_id"))
                     or item["message_id"] in seen_messages or item["kind"] not in ("user", "assistant")
@@ -423,7 +569,7 @@ class CoreBridge:
                     or (item["title"] is not None and (not isinstance(item["title"], str) or len(item["title"]) > 80))
                     or not self._integer(item["number"], 1) or item["state"] not in ("active", "archived")
                     or not self._integer(item["lifecycle"], 1) or not isinstance(item["summary"], str)
-                    or not self._valid_target(item["target"], query)
+                    or not self._valid_target(item["target"], query, scope)
                     or any(item["target"][k] != item[k] for k in
                            ("seq", "message_id", "operation", "turn_id", "conversation_id", "lifecycle"))
                     or item["target"]["as_of"] != row["as_of"]
@@ -447,7 +593,7 @@ class CoreBridge:
             turns[item["operation"]] = item["turn_id"]
             previous = item["seq"]
         following = row["next_cursor"]
-        if (not self._valid_search_cursor(following, query, speaker)
+        if (not self._valid_search_cursor(following, query, speaker, scope)
                 or (following is not None and (following["as_of"] != row["as_of"]
                     or (cursor is not None and not self._cursor_advances(cursor, following))
                     or (row["items"] and (following["upper"] >= row["items"][-1]["seq"]
@@ -456,15 +602,16 @@ class CoreBridge:
             raise BridgeError("invalid_core_search", 502)
         return {"query": query, "speaker": speaker, "search": row}
 
-    def _locate(self, value):
+    def _locate(self, value, scope=None):
+        scope = self._scope if scope is None else scope
         self._search_capability()
         target, cursor = value["target"], value["cursor"]
-        row = self._rpc("conversation_locate", **self._scope, target=target, cursor=cursor)
+        row = self._rpc("conversation_locate", **scope, target=target, cursor=cursor)
         if (not isinstance(row, dict) or row.keys() != {"page", "state", "character_state"}
                 or row.get("state") not in ("active", "archived")
                 or row.get("character_state") not in ("active", "archived")):
             raise BridgeError("invalid_core_location", 502)
-        page = self._checked_history_page(row["page"])
+        page = self._checked_history_page(row["page"], scope)
         if len(_encoded(page)) > PAGE_LIMIT:
             raise BridgeError("response_too_large", 502)
         if (not target["seq"] <= page["as_of"] <= target["as_of"]
@@ -483,9 +630,10 @@ class CoreBridge:
             raise BridgeError("invalid_core_location", 502)
         return row
 
-    def _history_status(self):
-        row = self._rpc("conversation_status", **self._scope)
-        if not isinstance(row, dict) or any(row.get(k) != v for k, v in self._scope.items()):
+    def _history_status(self, scope=None):
+        scope = self._scope if scope is None else scope
+        row = self._rpc("conversation_status", **scope)
+        if not isinstance(row, dict) or any(row.get(k) != v for k, v in scope.items()):
             raise BridgeError("core_identity_mismatch", 502)
         if (type(row.get("history_window")) is not int or row["history_window"] != 1
                 or not self._integer(row.get("history_seq")) or not self._integer(row.get("version"), 1)):
@@ -495,7 +643,8 @@ class CoreBridge:
     def _record_history(self, path, generation, result):
         if len(self._history_reads) >= 4096:
             return
-        entry = {"route": path, "bridge_id": self.bridge_id, "core_generation": generation, **self._scope}
+        entry = {"route": path, "bridge_id": self.bridge_id, "core_generation": generation,
+                 **{key: result[key] for key in self._scope}}
         if path == "/ios04/history-status":
             entry.update(result["history_status"])
         else:
@@ -527,7 +676,8 @@ class CoreBridge:
                            "content_sha256": _digest(item["content"])} for item in page["items"]]}
 
     def _record_search(self, path, generation, value, result):
-        entry = {"route": path, "bridge_id": self.bridge_id, "core_generation": generation, **self._scope}
+        entry = {"route": path, "bridge_id": self.bridge_id, "core_generation": generation,
+                 **{key: result[key] for key in self._scope}}
         if path == "/ios04/history-search":
             if len(self._search_reads) >= 4096:
                 return
@@ -555,11 +705,12 @@ class CoreBridge:
                          page=self._page_receipt(location["page"]))
             self._location_reads.append(entry)
 
-    def _operation(self, operation, generation):
-        fields = {"character_id": self._scope["character_id"],
-                  "conversation_id": self._scope["conversation_id"], "operation": operation}
+    def _operation(self, operation, generation, scope=None):
+        scope = self._scope if scope is None else scope
+        fields = {"character_id": scope["character_id"],
+                  "conversation_id": scope["conversation_id"], "operation": operation}
         row = self._rpc("get", **fields)
-        if any(row.get(k) != v for k, v in self._scope.items()) or row.get("id") != operation:
+        if any(row.get(k) != v for k, v in scope.items()) or row.get("id") != operation:
             raise BridgeError("core_identity_mismatch", 502)
         prefix = None
         if row["turn_state"] == "running":
@@ -570,6 +721,8 @@ class CoreBridge:
             prefix = current["prefix"]
         # The Core may settle between the read and prefix calls.
         row = self._rpc("get", **fields)
+        if any(row.get(k) != v for k, v in scope.items()) or row.get("id") != operation:
+            raise BridgeError("core_identity_mismatch", 502)
         if row["turn_state"] != "running":
             prefix = None
         projection = {key: row[key] for key in ("id", "turn_id", "turn_state", "response", "effect_state")}
@@ -578,6 +731,10 @@ class CoreBridge:
     def _record(self, path, status, value=None, *, admitted=False, dropped=False):
         self._request_counts[f"{path}:{status}"] += 1
         entry = {"route": path, "status": status, "admitted": admitted, "response_dropped": dropped}
+        if self._multi_conversation and isinstance(value, dict):
+            entry.update({key: value[key] for key in SCOPE_INPUT if isinstance(value.get(key), str)
+                          and IDENTIFIER.fullmatch(value[key])})
+            entry["owner_id"] = self._scope["owner_id"]
         if isinstance(value, dict) and isinstance(value.get("operation"), str) and IDENTIFIER.fullmatch(value["operation"]):
             entry["operation"] = value["operation"]
         if isinstance(value, dict) and isinstance(value.get("text"), str):
@@ -598,29 +755,42 @@ class CoreBridge:
                 raise BridgeError("admission_limit", 429)
             status = self._status()
             generation = status["generation"]
-            if path != "/ios04/session" and value["core_generation"] != generation:
+            if path not in ("/ios04/session", "/ios07/session") and value["core_generation"] != generation:
                 raise BridgeError("stale_core", 409)
+            scope = self._scope if path == "/ios04/session" else self._request_scope(value)
+            selection = None
             if path == "/ios04/session":
                 result = {**self._envelope(generation), "display_name": self._display_name}
+            elif path == "/ios07/session":
+                self._conversation_capability()
+                target, parent = self._conversation_target(scope)
+                result = {**self._envelope(generation, scope), "display_name": parent["display_name"]}
+                selection = {**{key: target[key] for key in
+                                ("number", "state", "version", "metadata_revision", "character_state")},
+                             "permission_version": parent["permission_version"]}
+            elif path == "/ios07/conversations":
+                result = {**self._envelope(generation, scope),
+                          "conversations": self._conversations(scope, value["cursor"])}
             elif path == "/ios04/history":
-                result = {**self._envelope(generation), "history": self._history(value["cursor"])}
+                result = {**self._envelope(generation, scope), "history": self._history(value["cursor"], scope)}
             elif path == "/ios04/history-status":
-                result = {**self._envelope(generation), "history_status": self._history_status()}
+                result = {**self._envelope(generation, scope), "history_status": self._history_status(scope)}
             elif path == "/ios04/history-search":
-                result = {**self._envelope(generation), **self._search(value)}
+                result = {**self._envelope(generation, scope), **self._search(value, scope)}
             elif path == "/ios04/history-locate":
-                result = {**self._envelope(generation), "location": self._locate(value)}
+                result = {**self._envelope(generation, scope), "location": self._locate(value, scope)}
             else:
-                fields = {"character_id": self._scope["character_id"],
-                          "conversation_id": self._scope["conversation_id"], "operation": value["operation"]}
+                fields = {"character_id": scope["character_id"],
+                          "conversation_id": scope["conversation_id"], "operation": value["operation"]}
                 accepted = None
                 if path == "/ios04/submit":
                     self._rpc("submit", **fields, text=value["text"])
                     self._admissions.append({"operation": value["operation"],
-                                             "text_sha256": _digest(value["text"])})
+                                             "text_sha256": _digest(value["text"]),
+                                             **(scope if self._multi_conversation else {})})
                 elif path == "/ios04/cancel":
                     accepted = self._rpc("cancel", **fields)["accepted"]
-                result = {**self._envelope(generation), **self._operation(value["operation"], generation)}
+                result = {**self._envelope(generation, scope), **self._operation(value["operation"], generation, scope)}
                 if accepted is not None:
                     result["accepted"] = accepted
             if self._status()["generation"] != generation:
@@ -634,8 +804,19 @@ class CoreBridge:
                 self._record_history(path, generation, result)
             elif path in SEARCH_ROUTES:
                 self._record_search(path, generation, value, result)
+            elif path in CONVERSATION_ROUTES or (self._multi_conversation and path == "/ios04/session"):
+                self._record_conversation(path, generation, value, result, selection)
             self._record(path, 200, value, admitted=path == "/ios04/submit", dropped=dropped)
             return result, dropped
+
+    def arm_drop_submit_response(self):
+        """Harness-only fault: lose the next submit reply after HTTP seeding."""
+        with self._lock:
+            if self._closed or self._started is None:
+                raise BridgeError("bridge_unavailable")
+            if self._dropped:
+                raise BridgeError("drop_already_used", 409)
+            self._drop_submit_response = True
 
     def _handler_class(self):
         bridge = self
@@ -754,7 +935,7 @@ class CoreBridge:
         with self._lock:
             if self._final_audit is not None:
                 return json.loads(json.dumps(self._final_audit))
-            rows, history, search_contents = [], [], {}
+            rows, history, search_contents, conversations = [], [], {}, []
             path = self._state / "core.sqlite" if self._state is not None else None
             if path is not None and path.exists():
                 db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
@@ -773,6 +954,7 @@ class CoreBridge:
                         rows.append(item)
                     for row in db.execute("""
                         SELECT h.seq,h.operation,q.id AS turn_id,h.kind,h.content,h.state,
+                               q.owner_id,q.character_id,q.conversation_id,
                                e.source_event_id,e.message_id
                         FROM conversation_history h LEFT JOIN conversation_turns q ON q.operation=h.operation
                         LEFT JOIN experience_sources e ON e.history_seq=h.seq ORDER BY h.seq
@@ -780,25 +962,58 @@ class CoreBridge:
                         item = dict(row)
                         content = item.pop("content")
                         item["content_sha256"] = _digest(content)
+                        if not self._multi_conversation:
+                            for key in self._scope:
+                                item.pop(key)
                         if self._search_reads or self._location_reads:
                             search_contents[item["seq"]] = content
                         history.append(item)
+                    if self._multi_conversation:
+                        for row in db.execute("""
+                            SELECT d.id AS conversation_id,d.owner_id,d.character_id,d.rowid AS number,
+                                   d.state,d.version,d.created_at,d.title,d.metadata_revision,
+                                   c.state AS character_state,c.permission_version,p.display_name
+                            FROM conversations d JOIN characters c
+                              ON (c.owner_id,c.id)=(d.owner_id,d.character_id)
+                            JOIN character_profiles p ON (p.owner_id,p.character_id)=(c.owner_id,c.id)
+                            ORDER BY d.id
+                        """):
+                            item = dict(row)
+                            item["title_sha256"] = _digest(item.pop("title"))
+                            item["display_name_sha256"] = _digest(item.pop("display_name"))
+                            conversations.append(item)
                 finally:
                     db.close()
             admitted = self._admissions
             by_id = {r["id"]: r for r in rows}
-            owned = all(all(row.get(k) == v for k, v in self._scope.items()) for row in rows)
+            def same_scope(left, right):
+                return all(left.get(k) == right.get(k) for k in self._scope)
+
+            def owned_scope(row):
+                fixed = ("owner_id", "character_id") if self._multi_conversation else self._scope
+                return (all(row.get(k) == self._scope[k] for k in fixed)
+                        and isinstance(row.get("conversation_id"), str)
+                        and IDENTIFIER.fullmatch(row["conversation_id"]) is not None)
+
+            owned = all(owned_scope(row) for row in rows)
             matching = all(r.get("operation") in by_id
-                           and r.get("text_sha256") == by_id[r["operation"]]["input_sha256"] for r in admitted)
+                           and r.get("text_sha256") == by_id[r["operation"]]["input_sha256"]
+                           and (not self._multi_conversation or same_scope(r, by_id[r["operation"]])) for r in admitted)
             successful = [r for r in self._requests if r["route"] in OPERATION_ROUTES and r["status"] == 200]
-            posts_match = all(r.get("operation") in by_id for r in successful)
+            posts_match = all(r.get("operation") in by_id
+                              and (not self._multi_conversation or same_scope(r, by_id[r["operation"]])) for r in successful)
             history_by_seq = {r["seq"]: r for r in history}
-            high = max(history_by_seq, default=0)
+            def high_for(scope):
+                return max((r["seq"] for r in history if same_scope(by_id.get(r["operation"], {}), scope)), default=0)
+
+            def read_owned(read):
+                return (read["bridge_id"] == self.bridge_id
+                        and read["core_generation"] in self._generations and owned_scope(read))
+
             read_matches = True
             for read in self._history_reads:
-                read_matches &= (read["bridge_id"] == self.bridge_id
-                                 and read["core_generation"] in self._generations
-                                 and all(read.get(k) == v for k, v in self._scope.items()))
+                high = high_for(read)
+                read_matches &= read_owned(read)
                 if read["route"] == "/ios04/history-status":
                     read_matches &= 0 <= read["history_seq"] <= high
                     continue
@@ -806,15 +1021,11 @@ class CoreBridge:
                 for item in read["items"]:
                     durable = history_by_seq.get(item["seq"])
                     read_matches &= (durable is not None and item["seq"] <= read["as_of"]
+                                     and same_scope(by_id.get(item["operation"], {}), read)
                                      and all(item[k] == durable[k] for k in
                                              ("operation", "turn_id", "source_event_id", "message_id", "kind", "state"))
                                      and (item["content_sha256"] is None if item["content_omitted"]
                                           else item["content_sha256"] == durable["content_sha256"]))
-            def read_owned(read):
-                return (read["bridge_id"] == self.bridge_id
-                        and read["core_generation"] in self._generations
-                        and all(read.get(key) == val for key, val in self._scope.items()))
-
             def target_matches(target, query_hash):
                 durable = history_by_seq.get(target["seq"])
                 query = self._search_queries.get(query_hash)
@@ -822,13 +1033,14 @@ class CoreBridge:
                 return (durable is not None and isinstance(query, str) and isinstance(content, str)
                         and target["query_sha256"] == query_hash == _digest(query)
                         and query.encode("utf-8") in content.encode("utf-8")
-                        and target["protocol"] == "locate-v1" and target["seq"] <= target["as_of"] <= high
-                        and all(target[key] == val for key, val in self._scope.items())
+                        and target["protocol"] == "locate-v1" and target["seq"] <= target["as_of"] <= high_for(target)
+                        and owned_scope(target) and same_scope(target, by_id.get(target["operation"], {}))
                         and durable["kind"] in ("user", "assistant")
                         and all(target[key] == durable[key] for key in ("message_id", "operation", "turn_id")))
 
             search_matches = len(self._search_reads) == len(self._search_summaries)
             for read, summaries in zip(self._search_reads, self._search_summaries):
+                high = high_for(read)
                 search_matches &= read_owned(read) and 0 <= read["as_of"] <= high and len(summaries) == len(read["items"])
                 for item, summary in zip(read["items"], summaries):
                     durable = history_by_seq.get(item["seq"])
@@ -839,7 +1051,8 @@ class CoreBridge:
                     fragment = summary.removeprefix("…").removesuffix("…")
                     search_matches &= (durable is not None and isinstance(content, str)
                                        and item["seq"] <= read["as_of"]
-                                       and item["conversation_id"] == self._scope["conversation_id"]
+                                       and item["conversation_id"] == read["conversation_id"]
+                                       and same_scope(by_id.get(item["operation"], {}), read)
                                        and read["speaker"] in ("all", item["kind"])
                                        and all(item[key] == durable[key] for key in ("message_id", "operation", "turn_id", "kind"))
                                        and item["summary_sha256"] == _digest(summary)
@@ -852,18 +1065,21 @@ class CoreBridge:
             for read in self._location_reads:
                 page, target = read["page"], read["target"]
                 location_matches &= (read_owned(read) and target_matches(target, read["query_sha256"])
-                                     and all(page[key] == val for key, val in self._scope.items())
+                                     and same_scope(page, read) and same_scope(target, read)
                                      and target["seq"] <= page["as_of"] <= target["as_of"]
                                      and all(page[key] == target[key] for key in ("permission", "lifecycle")))
                 for item in page["items"]:
                     durable = history_by_seq.get(item["seq"])
                     location_matches &= (durable is not None and item["seq"] <= page["as_of"]
+                                         and same_scope(by_id.get(item["operation"], {}), read)
                                          and all(item[key] == durable[key] for key in
                                                  ("operation", "turn_id", "source_event_id", "message_id", "kind", "state"))
                                          and (item["content_sha256"] is None if item["content_omitted"]
                                               else item["content_sha256"] == durable["content_sha256"]))
             message_counts = {}
-            history_owned = all(entry["operation"] in by_id for entry in history)
+            history_owned = all(entry["operation"] in by_id
+                                and (not self._multi_conversation or same_scope(entry, by_id[entry["operation"]]))
+                                for entry in history)
             history_matches = history_owned
             for operation, row in by_id.items():
                 entries = [h for h in history if h["operation"] == operation]
@@ -873,7 +1089,7 @@ class CoreBridge:
                 history_matches &= len(users) == 1 and users[0]["content_sha256"] == row["input_sha256"]
                 history_matches &= ((len(assistants) == 1 and assistants[0]["content_sha256"] == row["response_sha256"])
                                     if row["response_sha256"] is not None else not assistants)
-            return {"protocol": PROTOCOL, "bridge_id": self.bridge_id, "adapter": "mock",
+            report = {"protocol": PROTOCOL, "bridge_id": self.bridge_id, "adapter": "mock",
                     "host_started": self._proc is not None, "core_ready": bool(self._core_pids),
                     "scope": dict(self._scope), "host_pid": self._proc.pid if self._proc else None,
                     "core_pids": sorted(self._core_pids), "core_generations": sorted(self._generations),
@@ -894,6 +1110,45 @@ class CoreBridge:
                     "requests": list(self._requests), "requests_truncated": sum(self._request_counts.values()) > len(self._requests),
                     "operations": rows, "history": history, "drop_submit_response": self._drop_submit_response,
                     "submit_response_dropped": self._dropped, "cleanup": None}
+            if self._multi_conversation:
+                directory = {r["conversation_id"]: r for r in conversations}
+                catalog_matches = True
+                for read in self._conversation_reads:
+                    anchor = directory.get(read["conversation_id"])
+                    previous, following = read["request_cursor"], read["next_cursor"]
+                    permission = read["parent"]["permission_version"]
+                    catalog_matches &= (read_owned(read) and anchor is not None and same_scope(read, anchor)
+                                        and self._integer(permission, 1)
+                                        and self._valid_conversation_cursor(previous, permission)
+                                        and self._valid_conversation_cursor(following, permission)
+                                        and (following is None or (len(read["items"]) == 16
+                                             and following["after"] == read["items"][-1]["conversation_id"]))
+                                        and all(read["parent"][k] == anchor[k if k != "state" else "character_state"]
+                                                for k in ("state", "permission_version", "display_name_sha256")))
+                    after = previous["after"] if previous is not None else ""
+                    for item in read["items"]:
+                        row = directory.get(item["conversation_id"])
+                        catalog_matches &= (row is not None and owned_scope(row)
+                                            and item["conversation_id"] > after
+                                            and all(item[k] == row[k] for k in item))
+                        after = item["conversation_id"]
+                selection_matches = True
+                for read in self._selection_reads:
+                    row = directory.get(read["conversation_id"])
+                    fields = ("display_name_sha256",) if read["route"] == "/ios04/session" else (
+                        "number", "state", "version", "metadata_revision", "character_state",
+                        "permission_version", "display_name_sha256")
+                    selection_matches &= (read_owned(read) and row is not None and same_scope(read, row)
+                                          and all(read[k] == row[k] for k in fields))
+                report.update(multi_conversation=True, conversations=conversations,
+                              conversation_reads=list(self._conversation_reads),
+                              conversation_reads_match_ledger=bool(catalog_matches),
+                              conversation_reads_truncated=self._request_counts["/ios07/conversations:200"] > len(self._conversation_reads),
+                              selection_reads=list(self._selection_reads),
+                              selection_reads_match_ledger=bool(selection_matches),
+                              selection_reads_truncated=sum(self._request_counts[f"{route}:200"]
+                                                            for route in ("/ios04/session", "/ios07/session")) > len(self._selection_reads))
+            return report
 
     def close(self):
         if self._closed:
@@ -942,6 +1197,10 @@ class CoreBridge:
                           "search_reads_match_ledger": False, "search_reads_truncated": True,
                           "location_reads_match_ledger": False, "location_reads_truncated": True,
                           "history_operations_in_ledger": False, "history_matches_operations": False}
+                if self._multi_conversation:
+                    report.update(multi_conversation=True, conversation_reads_match_ledger=False,
+                                  conversation_reads_truncated=True, selection_reads_match_ledger=False,
+                                  selection_reads_truncated=True)
             finally:
                 if self._temporary is not None:
                     self._temporary.cleanup()
