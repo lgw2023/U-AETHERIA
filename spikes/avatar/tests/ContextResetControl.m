@@ -1,4 +1,4 @@
-// Local acceptance only. Restrict accessibility to the identified packaged Renderer and its chat.
+// Local acceptance only. Restrict accessibility to windows owned by the identified packaged Renderer.
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 
@@ -20,6 +20,26 @@ static id find(id node, NSString *role, NSString *label, NSUInteger depth) {
     return nil;
 }
 
+static int press(id node) {
+    return node && [attr(node,kAXEnabledAttribute) boolValue] &&
+        AXUIElementPerformAction((__bridge AXUIElementRef)node,kAXPressAction) == kAXErrorSuccess ? 0 : 6;
+}
+
+static void collectLabels(id node, NSMutableArray *labels, NSUInteger depth) {
+    if (!node || !depth) return;
+    if ([attr(node,kAXRoleAttribute) isEqual:@"AXStaticText"]) {
+        id value = attr(node,kAXValueAttribute);
+        if ([value isKindOfClass:NSString.class]) [labels addObject:value];
+    }
+    for (id child in attr(node,kAXChildrenAttribute)) collectLabels(child,labels,depth-1);
+}
+
+static int emit(NSDictionary *data) {
+    NSData *json = [NSJSONSerialization dataWithJSONObject:data options:0 error:nil];
+    fwrite(json.bytes,1,json.length,stdout);
+    return 0;
+}
+
 int main(int argc, const char **argv) {
     @autoreleasepool {
         if (argc < 4 || !AXIsProcessTrusted()) return 2;
@@ -29,6 +49,31 @@ int main(int argc, const char **argv) {
             ![app.bundleURL.path isEqual:expected]) return 3;
         id ax = CFBridgingRelease(AXUIElementCreateApplication(app.processIdentifier));
         NSString *action = [NSString stringWithUTF8String:argv[3]];
+        if ([action isEqual:@"open-companion"])
+            return press(find(attr(ax,kAXMenuBarAttribute),@"AXMenuItem",@"主动陪伴…",8));
+        if ([action hasPrefix:@"companion-"] || [action isEqual:@"close-window"]) {
+            if (argc < 5) return 4;
+            NSString *title = [NSString stringWithUTF8String:argv[4]];
+            if (![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天"] containsObject:title]) return 4;
+            for (id window in attr(ax,kAXWindowsAttribute)) {
+                if (![attr(window,kAXTitleAttribute) isEqual:title]) continue;
+                if ([action isEqual:@"close-window"]) return press(attr(window,kAXCloseButtonAttribute));
+                id enabled = find(window,@"AXCheckBox",@"对此角色启用主动陪伴",12);
+                if ([action isEqual:@"companion-state"]) {
+                    NSMutableArray *labels = [NSMutableArray new];
+                    collectLabels(window,labels,12);
+                    return emit(@{@"labels":labels, @"enabled":attr(enabled,kAXValueAttribute) ?: NSNull.null,
+                                  @"focused":attr(window,kAXMainAttribute) ?: @NO});
+                }
+                if ([action isEqual:@"companion-check"] && argc == 6 && enabled) {
+                    BOOL current = [attr(enabled,kAXValueAttribute) boolValue];
+                    return current == (atoi(argv[5]) != 0) ? 0 : press(enabled);
+                }
+                if ([action isEqual:@"companion-press"] && argc == 6)
+                    return press(find(window,@"AXButton",[NSString stringWithUTF8String:argv[5]],12));
+            }
+            return 7;
+        }
         for (id window in attr(ax,kAXWindowsAttribute)) {
             if (![attr(window,kAXTitleAttribute) isEqual:@"快捷聊天"]) continue;
             id input = find(window,@"AXTextArea",@"消息输入",12);
@@ -37,9 +82,7 @@ int main(int argc, const char **argv) {
                 NSDictionary *data = @{@"draft":input ? attr(input,kAXValueAttribute) ?: @"" : @"",
                     @"history":history ? attr(history,kAXValueAttribute) ?: @"" : @"",
                     @"preview":@(find(window,@"AXSheet",nil,8) != nil)};
-                NSData *json = [NSJSONSerialization dataWithJSONObject:data options:0 error:nil];
-                fwrite(json.bytes,1,json.length,stdout);
-                return 0;
+                return emit(data);
             }
             if (argc != 5) return 4;
             NSString *text = [NSString stringWithUTF8String:argv[4]];

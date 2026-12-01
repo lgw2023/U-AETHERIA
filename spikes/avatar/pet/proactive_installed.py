@@ -1,0 +1,158 @@
+"""Drive the installed non-instrumented app through LaunchServices and scoped AX."""
+import argparse
+import asyncio
+from contextlib import closing
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+from uuid import uuid4
+
+from aetheria_m0.store import Store
+from credential_signing_acceptance import InstalledWindow, codesign
+from history_window_acceptance import cash, save
+from local_app_acceptance import until
+from proactive_acceptance import ledger
+from quick_chat_acceptance import ipc
+from workshop_acceptance import owned_host, parser
+from m0.tests.integration import gone, ready
+from m0.tests.provider import provider
+
+SETTINGS = "主动陪伴 · 本机实验"
+BUBBLE = "本机主动陪伴"
+
+
+def run(opts):
+    os.umask(0o077)
+    out, app = opts.output.resolve(), opts.app.resolve()
+    out.mkdir()
+    core, home = out / "db", out / "home"
+    core.mkdir()
+    root = home / "Library/Application Support/U-AETHERIA/Local"
+    ui = root / "ui" / sha256(os.fsencode(core)).hexdigest()
+    ui.mkdir(parents=True)
+    profile = dict(id=str(uuid4()), core=str(core), mode="attach", ui=str(ui),
+                   runtime_manifest="Contents/Resources/build.json")
+    save(root / "profile.json", profile)
+    with closing(Store(core / "core.sqlite")) as store:
+        character = store.identity.create({"display_name":"安装验收角色"})["character_id"]
+        scope = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
+    save(ui / "chat-binding.json", dict(core=str(core), **scope._asdict()))
+    placement = dict(width=186, x=.83, y=.64)
+    if opts.display_uuid:
+        placement["screen"] = opts.display_uuid
+    (ui / "window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=placement)))
+
+    helper = out / "pet-control"
+    subprocess.run(["xcrun","clang","-fobjc-arc",Path(__file__).resolve().parents[1]/"tests/ContextResetControl.m",
+                    "-framework","AppKit","-framework","ApplicationServices","-o",helper], check=True)
+    code = app / "Contents/Resources/build.json"
+    manifest = json.loads(code.read_bytes())
+    assert manifest["renderer"]["mode"] == "web"
+    args = parser().parse_args(["--state",str(out),"--core-state",str(core),"--start-host","dsh"])
+    args.node, args.dsh = opts.node, opts.dsh
+    args.proactive_test_interval = 20
+    with provider() as endpoint:
+        args.provider_port = endpoint.server_port
+        with owned_host(args) as host:
+            asyncio.run(ready(core))
+            initial = ipc(core, "status")
+            launch = subprocess.Popen(["/usr/bin/open","-n","-W","--env",f"CFFIXED_USER_HOME={home}",app],
+                                      env={"HOME":str(Path.home()),"PATH":"/usr/bin:/bin"}, cwd="/")
+            bootstrap = InstalledWindow(app, opts.control)
+            try:
+                saved = bootstrap.wait("核对目录后连接")
+                bootstrap_pid = saved["pid"]
+                # Confirm that AX will only drive the isolated launch from the installed path.
+                assert saved["path"] == str(app)
+                lock = root / "instance.lock"
+                subprocess.run(["/usr/sbin/lsof","-a","-p",str(bootstrap_pid),lock],
+                               stdout=subprocess.DEVNULL, check=True)
+                bootstrap.press("保存并连接")
+                bootstrap.wait("已连接 · dsh Host")
+                bootstrap.press("角色、文字服务与会话…")
+                renderer = app / "Contents/Helpers/AetheriaPet.app"
+
+                def renderer_pid():
+                    def children(pid):
+                        proc = subprocess.run(["pgrep","-P",str(pid)], capture_output=True, text=True)
+                        return [int(p) for p in proc.stdout.split()]
+                    for launcher in children(bootstrap_pid):
+                        for pid in children(launcher):
+                            result = subprocess.run(["ps","-p",str(pid),"-o","comm="], capture_output=True, text=True)
+                            if result.stdout.strip() == str(renderer/"Contents/MacOS/AetheriaPet"):
+                                return pid
+
+                pid = until(renderer_pid, bool)
+
+                def act(action, *fields):
+                    result = subprocess.run([helper,renderer,str(pid),action,*fields], capture_output=True, timeout=8)
+                    return ((json.loads(result.stdout) if result.stdout else True) if result.returncode == 0 else None)
+
+                def press(action, *fields):
+                    return until(lambda:act(action, *fields), bool)
+
+                def settings_state():
+                    return ipc(core, "proactive_status", **scope._asdict())["settings"]
+
+                def bubble():
+                    return act("companion-state", BUBBLE)
+
+                assert not settings_state()["enabled"] and cash(core) == [0,0,0]
+                press("inspect")
+                press("open-companion")
+                press("companion-check", SETTINGS, "1")
+                press("companion-press", SETTINGS, "保存")
+                press("companion-press", SETTINGS, "启用")
+                enabled = until(settings_state, lambda r:r["enabled"])
+                press("close-window", "快捷聊天")
+                press("close-window", SETTINGS)
+                row = until(lambda:ledger(core), lambda rows:any(r["status"] == "displayed" for r in rows), 45)[-1]
+                visible = until(bubble, lambda b:b and row["message"] in b["labels"])
+                assert json.loads(row["stages"]) == ["accepted","started","visual_committed","completed"]
+                assert not visible["focused"] and row["displayed_at"] and len(endpoint.requests) == 0
+                press("companion-press", BUBBLE, "查看原因")
+                reason = until(bubble, lambda b:b and any("搭话间隔" in text for text in b["labels"]))
+                press("companion-press", BUBBLE, "继续聊天")
+                chat = press("inspect")
+                assert chat["history"] == chat["draft"] == "" and cash(core) == [0,0,0]
+                assert ledger(core)[-1]["status"] == "continued"
+                sent = "从实际安装的桌宠继续聊天。"
+                press("input",sent)
+                press("press","发送")
+                reply = until(lambda:act("inspect"), lambda r:r and "回复　" in r["history"])
+                assert sent in reply["history"] and row["message"] not in reply["history"]
+                press("open-companion")
+                press("companion-check", SETTINGS, "0")
+                press("companion-press", SETTINGS, "保存")
+                disabled = until(settings_state, lambda r:not r["enabled"])
+                assert cash(core)[:2] == [1,0] and len(endpoint.requests) == 1
+            finally:
+                if launch.poll() is None:
+                    bootstrap.act("quit")
+                assert launch.wait(timeout=35) == 0
+            exits = json.loads((root / "connection-exit.json").read_bytes())
+            assert exits["renderer_pid"] == pid and exits["renderer_exit"] == 0
+            launcher = json.loads((root / "launcher-exit.json").read_bytes())
+            assert launcher["status"] == 0
+            assert ipc(core,"status")["host_pid"] == host.pid
+            ipc(core,"stop")
+            assert host.wait(timeout=15) == 0
+    pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
+    for owned in pids:
+        asyncio.run(gone(owned))
+    save(out/"summary.json", dict(app=str(app), source=manifest["source"], cdhash=codesign(app), enabled=enabled,
+         visible=visible, reason=reason, event=row, reply=reply, disabled=disabled, pids_gone=sorted(pids),
+         admissions=0, proactive_http=0, explicit_loopback_http=1, real_provider_http=0, exits=exits, launcher=launcher))
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    for name in ("app","output","control","dsh"):
+        cli.add_argument("--"+name, type=Path, required=True)
+    cli.add_argument("--display-uuid")
+    cli.add_argument("--node", type=Path, default=shutil.which("node"))
+    run(cli.parse_args())
