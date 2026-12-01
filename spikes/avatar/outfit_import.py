@@ -6,6 +6,7 @@ from threading import Event, Lock, Thread
 from uuid import UUID
 
 from pet import qiguang_sample as base, qiguang_joined_work_sample as work, qiguang_full_work_sample as complete
+from default_install import install as install_default
 from sample_archive import GUIDANCE, sample_input
 from static_outfits import needs_repair, replace_file
 
@@ -61,7 +62,8 @@ class OutfitImport:
         owner, import_id = (str(UUID(body[k])) for k in ("owner", "import_id"))
         outfit, path = body["outfit"], Path(body["sample"])
         is_zip = path.suffix.lower() == ".zip"
-        base.require(outfit in self.motions and path.is_absolute() and (is_zip or path.name == "sample.json"), GUIDANCE)
+        base.require(path.is_absolute() and ((outfit == "default" and is_zip) or
+                     (outfit in self.motions and (is_zip or path.name == "sample.json"))), GUIDANCE)
         with self.lock:
             if self.closed:
                 raise ValueError("启动器已关闭")
@@ -76,7 +78,7 @@ class OutfitImport:
                               input_type="zip" if is_zip else "manifest", input_name=path.name,
                               running=True, sequence=self.sequence, components={})
             self.stop = Event()
-            self.worker = Thread(target=self.run, args=(outfit, path, identity), daemon=True)
+            self.worker = Thread(target=self.run_default if outfit == "default" else self.run, args=(outfit, path, identity), daemon=True)
             self.worker.start()
             return {"task": dict(self.state)}
 
@@ -98,6 +100,26 @@ class OutfitImport:
     def checkpoint(self):
         if self.stop.is_set():
             raise InterruptedError("取消安装")
+
+    def run_default(self, outfit, path, identity):
+        def checkpoint():
+            self.checkpoint()
+            base.require(identity is not None and identity == stamp(path), "所选 ZIP 已改变或无法读取")
+
+        try:
+            checkpoint()
+            receipt = install_default(self.static.root.parent, path, self.update, checkpoint)
+            result = dict(stage="complete", **receipt)
+        except Exception as exc:
+            result = dict(stage="cancelled" if isinstance(exc, InterruptedError) else "failed",
+                          error=str(exc) or type(exc).__name__)
+        try:
+            receipt = {**self.snapshot(), **result, "running": False}
+            replace_file(self.static.root.parent / "deepseek-install-receipt.json",
+                         json.dumps(receipt, ensure_ascii=False).encode())
+        except OSError as exc:
+            result = dict(stage="failed", error=f"安装回执写入失败 · {exc}")
+        self.update(running=False, **result)
 
     def run(self, outfit, path, identity):
         motion = self.motions[outfit]
