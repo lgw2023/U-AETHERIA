@@ -3,7 +3,16 @@
 **Feature ID:** AVA-001  
 **状态：Proposed UX flow。**
 
-## macOS 主流程
+## 当前 macOS 普通应用
+
+1. 连接已有 Core，从快捷聊天绑定角色与会话。
+2. 在「外观管理…」选择默认 DeepSeek、基础装 E02 或工作装 W01。每张卡有自己的安装、修复、资源详情和窗口预览。
+3. 独立窗口预览在管理窗播放。点击「应用衣装」或「应用默认形象」后，由真实桌宠的可见首帧和匹配的 Core 确认更新当前使用。
+4. 换装后可手选表情或显式播放动作。选择「恢复自动表现」重新跟随当前绑定会话。
+
+[普通应用阶段验收](../../quality/macos-avatar-integrated-r01.md)
+
+## macOS Live2D 规划流程
 
 1. 用户在 Character Studio / Avatar Appearance Studio 选择衣装或资源包。
 2. 页面展示作者、来源、版本、许可、内容分级、兼容性、依赖和资源大小。
