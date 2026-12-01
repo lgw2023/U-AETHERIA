@@ -2,6 +2,7 @@
 #include "Geometry.hpp"
 #import "PortraitView.h"
 #import "PetOutfits.h"
+#import "NaturalIdleClock.h"
 #import "PetTouch.h"
 #import "ProactiveCompanion.h"
 #import "PetSettingsWindow.h"
@@ -121,6 +122,10 @@ static NSString *json(id value) {
     NSDictionary *_binding;
     WorkshopPlayer *_workshop;
     WorkshopFollower *_follower;
+    NaturalIdleClock *_ambient;
+    NSDictionary *_blinkFrames;
+    NSString *_blinkRevision, *_blinkDiagnostic;
+    BOOL _blinkLoading, _idleStopped, _blinkInstalling;
     NSTimer *_followTimer;
     BOOL _manualWorkshop;
     NSStatusItem *_tray;
@@ -236,8 +241,28 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _outfits = [[PetOutfits alloc] initWithStage:stage background:@[_surface.view, _portrait] idle:image bytes:data];
     _touch = [[PetTouch alloc] initWithStage:stage log:[[_preferencesURL URLByDeletingLastPathComponent]
                                             URLByAppendingPathComponent:@"touch-events.plist"]];
+    if (config[@"natural_idle"] && _outfits) {
+        _ambient = [NaturalIdleClock new];
+        _ambient.currentScope = ^NSDictionary *{ return [weak ambientScope]; };
+        _ambient.assign = ^NSDictionary *(NSString *code) {
+            PetController *s = weak;
+            return s ? [s->_outfits assignAmbientImage:s->_blinkFrames[code] code:code] : nil;
+        };
+        _ambient.releaseFrame = ^NSDictionary *{
+            PetController *s = weak; return s ? [s->_outfits releaseAmbientImage] : nil;
+        };
+        _ambient.didEnd = ^(NSDictionary *record) {
+            PetController *s = weak;
+            if (s) evidence(@{@"kind":@"natural_idle_end", @"run":record,
+                              @"portrait_draws":@(s->_outfits.portraitDraws), @"cached":@(s->_blinkFrames.count)});
+        };
+        _outfits.ambientScheduled = ^BOOL{ PetController *s = weak; return s && s->_ambient.pendingTimers; };
+        _outfits.stopAmbient = ^{ PetController *s = weak; if (s) {
+            s->_idleStopped = YES; [s->_ambient retire:@"stop"];
+        }};
+    }
     _touch.currentScope = ^NSDictionary *{ return [weak touchScope]; };
-    _outfits.willRetireStatic = ^{ [weak retireTouch:@"outfit_scope"]; };
+    _outfits.willRetireStatic = ^{ [weak retireAmbient:@"outfit"]; [weak retireTouch:@"outfit_scope"]; };
     if (_follower) {
         _companion = [[ProactiveCompanion alloc] initWithPet:_panel journalDirectory:
                       [_preferencesURL URLByDeletingLastPathComponent]];
@@ -245,15 +270,18 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _companion.presentationScope = ^NSDictionary *{ return [weak companionScope]; };
         _companion.portrait = ^PortraitView *{ return [weak companionPortrait]; };
         _companion.loadExpression = ^NSDictionary *(NSDictionary *scope, NSString *state) { return [weak companionImage:scope state:state]; };
+        _companion.willPresent = ^{ [weak retireAmbient:@"companion"]; };
         _companion.openChat = ^{ [weak action:@"chat"]; };
     }
     _follower.willReplaceCommand = ^{
+        [weak retireAmbient:@"projection"];
         [weak retireTouch:@"projection"];
         [weak interruptCompanion];
     };
     _outfits.willChangePresentation = ^(BOOL manual) {
         PetController *owner = weak;
         if (!owner) return;
+        [owner retireAmbient:@"presentation"];
         [owner retireTouch:@"presentation"];
         [owner interruptCompanion];
         if (!manual) {
@@ -714,6 +742,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         @"on_space" : @(_panel.onActiveSpace),
         @"occluded" : @(!(_panel.occlusionState & NSWindowOcclusionStateVisible)),
         @"workshop" : [_workshop state] ?: @{},
+        @"ambient":@{@"timers":@(_ambient.pendingTimers), @"cached":@(_blinkFrames.count),
+                     @"portrait_draws":@(_outfits.portraitDraws), @"diagnostic":_blinkDiagnostic ?: @""},
 #ifdef PET_INSTRUMENTATION
         @"touch":[_touch metrics] ?: @{}, @"appearance_resources":[self appearanceResources], @"window_preview":[_appearance previewMetrics] ?: @{},
         @"appearance":_appearance.window ? [self appearanceState] : @{},
@@ -799,6 +829,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     BOOL outfit = source != _portrait;
     if ([scope[@"selection"] isEqual:outfit ? @"E01" : @"自然微笑"]) { [_touch skip:@"already_smiling"]; return; }
     __weak PetController *weak = self;
+    [self retireAmbient:@"touch"];
     [_touch request:scope source:source load:^NSImage *{ return [weak smileForScope:scope]; }];
 }
 - (NSDictionary *)companionImage:(NSDictionary *)scope state:(NSString *)state {
@@ -884,6 +915,66 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSString *owner = _preferences[@"qiguang_automatic_outfit"] ?: @"base";
     return [_preferences[@"qiguang_automatic"] boolValue] && [owner isEqual:_outfits.activeOutfit];
 }
+- (void)retireAmbient:(NSString *)reason { [_ambient retire:reason]; }
+- (NSDictionary *)ambientScope {
+    if (_finishing || _idleStopped || ![self flag:@"natural_idle"] || !_blinkFrames || _blinkInstalling ||
+        ![self motionAllowed] || ![self canShow] || !_panel.isOnActiveSpace ||
+        ![self automaticForActiveOutfit] || ![self flag:@"expressions"] || !_binding.count || _bindingArchived ||
+        [_appearanceIdentity[@"archived"] boolValue] || ![_health[@"core"] isEqual:@"online"] ||
+        _touch.active || _touch.loading || _companion.ownsPresentation || _chat.occupiesPresentation ||
+        !_outfits.ambientOwnsOrCanAcquire) return nil;
+    NSDictionary *idle = _follower.companionIdle;
+    double period = _panel.screen.minimumRefreshInterval * 1000;
+    if (!idle || period <= 0) return nil;
+    return @{@"projection":idle, @"outfit":_outfits.staticOwnership, @"session":@(_bindingGeneration),
+             @"binding":_binding, @"window":@(_panel.windowNumber), @"resource":_blinkRevision, @"period_ms":@(period)};
+}
+- (void)observeBlink:(NSString *)revision {
+    if (!revision || [_blinkRevision isEqual:revision]) return;
+    [self retireAmbient:@"resource"];
+    _blinkFrames = nil;
+    _blinkRevision = [revision copy];
+    if ([revision isEqual:@"missing"]) { _blinkDiagnostic = @"未安装眨眼原画"; return; }
+    if (_blinkLoading) return;
+    _blinkDiagnostic = @"正在校验眨眼原画";
+    _blinkLoading = YES;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSDictionary *images = readNaturalIdleImages();
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_blinkLoading = NO;
+            if (self->_finishing) return;
+            if (![revision isEqual:self->_blinkRevision]) {
+                NSString *latest = self->_blinkRevision;
+                self->_blinkRevision = nil;
+                [self observeBlink:latest];
+                return;
+            }
+            self->_blinkFrames = images;
+            self->_blinkDiagnostic = images ? @"眨眼原画已校验" : @"眨眼原画损坏或身份不匹配，请修复";
+            [self->_ambient reconcile];
+            [self updateStatus];
+        });
+    });
+}
+- (void)installNaturalIdle {
+    if (!_ambient || _blinkInstalling) return;
+    NSOpenPanel *picker = NSOpenPanel.openPanel;
+    picker.message = @"选择栖光基础装 R03 冻结 ZIP 或已校验的 natural-idle-r01.plist";
+    if ([picker runModal] != NSModalResponseOK) return;
+    NSString *path = picker.URL.path;
+    _blinkInstalling = YES;
+    [self retireAmbient:@"install"];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSDictionary *reply = post(@"natural_idle_install", @{@"sample":path});
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_blinkInstalling = NO;
+            if (self->_finishing) return;
+            if (reply[@"revision"]) [self observeBlink:reply[@"revision"]];
+            else self->_blinkDiagnostic = reply[@"error"] ?: @"眨眼资源安装失败";
+            [self updateStatus];
+        });
+    });
+}
 - (void)configureWorkshop {
     BOOL outfit = _outfits.ownsPresentation;
     BOOL automatic = outfit ? [self automaticForActiveOutfit] : !_manualWorkshop;
@@ -893,6 +984,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_follower configureVisible:[self canShow]
                       automatic:(automatic && (!outfit || scope) && _binding.count && !_bindingArchived && ![self flag:@"still"])
                          motion:(!outfit && [self motionAllowed]) expressions:[self flag:@"expressions"]];
+    [_ambient reconcile];
 }
 - (void)pollWorkshop {
     [self configureWorkshop];
@@ -940,11 +1032,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
 }
 
 - (NSArray<NSString *> *)preferenceKeys {
-    return @[@"top", @"pass", @"position_locked", @"still", @"reduce", @"expressions", @"gaze", @"touch_feedback"];
+    return @[@"top", @"pass", @"position_locked", @"still", @"reduce", @"expressions", @"gaze", @"touch_feedback", @"natural_idle"];
 }
 - (void)setPreference:(NSString *)key enabled:(BOOL)enabled {
     if ([self flag:key] == enabled) return;
     _preferences[key] = @(enabled);
+    if ([key isEqual:@"natural_idle"]) _idleStopped = NO;
     if ([key isEqual:@"position_locked"]) {
         if (_panel.hasDisplacedGesture) [self rememberPlacement];
         _panel.positionLocked = enabled;
@@ -975,9 +1068,12 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [self updateStatus];
 }
 - (void)action:(NSString *)name {
+    if ([name isEqual:@"install_natural_idle"]) { [self installNaturalIdle]; return; }
     if ([name isEqual:@"proactive"]) { [_companion openSettings]; return; }
     if ([name hasPrefix:@"outfit/"]) { [self interruptCompanion]; [_outfits action:name]; [self configureWorkshop]; return; }
     if ([name isEqual:@"workshop_resume"]) {
+        _idleStopped = NO;
+        [self retireAmbient:@"resume"];
         [self retireTouch:@"resume"];
         if (_outfits.ownsPresentation) {
             if (![_outfits automaticScope]) return;
@@ -1316,12 +1412,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [NSApp terminate:nil];
 }
 - (void)applicationWillTerminate:(NSNotification *)n {
+    _finishing = YES;
+    [self retireAmbient:@"exit"];
     [_settings close];
     _settings = nil;
     [_touch finish];
     [_workshop cancelMotion];
     [_chat stop];
-    _finishing = YES;
     @autoreleasepool {
         [_appearance.window close];
         _thumbnailCache = nil;
@@ -1330,6 +1427,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     [_companion finish];
     [_follower finish];
     [_outfits finish];
+    if (_blinkRevision) { _blinkFrames = nil; [self reportWindow:@"ambient_shutdown"]; }
     if (_outfits && [config[@"probe"] boolValue]) evidence(@{@"kind":@"outfit_cleanup", @"state":[_outfits metrics]});
     [_timer invalidate];
     [_deadline invalidate];
@@ -1405,6 +1503,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSString *motion = [NSString stringWithFormat:@"系统减少动态　%@（只读）\n有效动态状态　%@%@",
         [self systemReducedMotion] ? @"开" : @"关", [self flag:@"still"] ? @"动作已暂停" :
         ([self motionAllowed] ? @"允许动态" : @"已减少动态"), live ? @"" : @"\n注视需要已就绪的 Live2D 模型"];
+    if (_ambient) motion = [motion stringByAppendingFormat:@"\n自然待机　%@", _blinkDiagnostic ?: @"等候资源检查"];
     [_settings displayFlags:flags size:_panel.frame.size screen:_panel.screen.localizedName ?: @"暂无显示器"
                    canMove:NSScreen.screens.count > 1 gaze:live expressions:(_follower || live) resume:[self canResume]
                     motion:motion status:status saveFailed:_saveFailed];
@@ -1418,6 +1517,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (!_appearance.window && (![config[@"outfit_core_configured"] boolValue] ||
                                 [scope[@"character_id"] isEqual:@"local-avatar"])) scope = nil;
     NSMutableDictionary *fields = [NSMutableDictionary new];
+    if (_ambient && ([self flag:@"natural_idle"] || _settings.visible)) fields[@"natural_idle_status"] = @YES;
     if (watch) fields[@"expression_scope"] = watch;
     NSString *observingOwner = _appearanceOwner;
     if (scope) {
@@ -1445,6 +1545,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             }
             [self->_outfits checkedWatch:watch reply:r[@"expression_scope"]];
             self->_health = r[@"health"] ?: @{};
+            [self observeBlink:r[@"natural_idle_revision"]];
             if (self->_touch.active && ![self touchScope]) [self retireTouch:@"scope"];
             NSNumber *pid = self->_health[@"core_pid"];
             if (![pid isKindOfClass:NSNumber.class]) [self->_outfits stopMotion];

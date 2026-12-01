@@ -173,9 +173,12 @@ def bridge(args, catalog):
             chat.scope = pet.chat_scope
         config.update(chat.scope)
     if pet and appearance == DEFAULT and not packages:
+        from natural_idle import NaturalIdlePackage, SPEC as idle_spec
         from outfit_link import OutfitLink
         from static_outfits import StaticPackages
         static = StaticPackages(args.state / "static-packages")
+        blink = NaturalIdlePackage(static)
+        config["natural_idle"] = idle_spec
         outfits = OutfitLink(args.core_state, config["character_id"], static, config.get("conversation_id"))
         outfits.diagnostics.startup(root, portrait, workshop, media,
                                    "配置的外部精选目录" if getattr(args, "art_pack", None) else "开发环境 PACK")
@@ -229,6 +232,9 @@ def bridge(args, catalog):
         def do_GET(self):
             try:
                 key = self.path_key()
+                if outfits and key == "natural-idle":
+                    self.reply(blink.read(), "application/octet-stream")
+                    return
                 if outfits and key.startswith("expression/"):
                     parts = key.split("/")
                     outfit, code = ("base", parts[1]) if len(parts) == 2 else parts[1:]
@@ -290,6 +296,11 @@ def bridge(args, catalog):
                             "motion_manifest_sha256", "schema", "sample_commit", "source_indexes",
                             "expression_index_sha256", "stage", "components", "existing_expressions",
                             "installed", "reused", "source_bytes", "error") if k in task}}
+                elif outfits and key == "natural_idle_install":
+                    try:
+                        result = {"revision": blink.install(item["sample"])}
+                    except (ValueError, OSError) as exc:
+                        result = {"error": str(exc)}
                 elif outfits and key == "resource_import":
                     result = outfits.importer.start(item)
                 elif outfits and key == "resource_cancel":
@@ -327,6 +338,8 @@ def bridge(args, catalog):
                             pet.record({"kind": "workshop_rejected", **identity, **attempt, "reason": result["rejected"]})
                 elif key == "pet_control" and pet:
                     result = pet.poll()
+                    if outfits and item.get("natural_idle_status"):
+                        result["natural_idle_revision"] = blink.status()
                     if outfits and item.get("check_packages"):
                         result["import_task"] = outfits.importer.snapshot()
                         result["default_disk"] = outfits.diagnostics.disk_summary()
