@@ -401,6 +401,13 @@ def run(opts):
         assert opts.app and opts.model
         args.idle_helper = opts.app.resolve() / "Contents/Helpers/IdleState"
         args.synthetic_idle = True
+    if opts.social_idle:
+        assert opts.social_matrix and not opts.model and not opts.app
+        fixture = Path(__file__).resolve().parents[3]/"m0/tests/contextual_collector_fixture.py"
+        args.idle_helper = out/"helper"
+        shutil.copyfile(fixture,args.idle_helper)
+        args.idle_helper.chmod(0o700)
+        os.mkfifo(out/"fixture.fifo",0o600)
     if opts.social_assets:
         assert opts.social_matrix and not opts.app and not opts.model
         for name in ("static-packages","expression-packages"):
@@ -461,7 +468,7 @@ def run(opts):
             pids = set()
         elif opts.social_matrix:
             from social_acceptance import matrix
-            matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model, opts.social_assets)
+            matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model, opts.social_assets, opts.social_idle)
             pids = set()
         elif opts.residency or opts.model:
             with ExitStack() as observers:
@@ -512,6 +519,7 @@ if __name__ == "__main__":
     cli.add_argument("--social-matrix", action="store_true")
     cli.add_argument("--social-review-faults", action="store_true")
     cli.add_argument("--social-assets", type=Path)
+    cli.add_argument("--social-idle", action="store_true")
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--contextual", action="store_true")
     cli.add_argument("--residency", action="store_true")

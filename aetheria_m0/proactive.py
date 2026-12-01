@@ -425,20 +425,24 @@ class Proactive:
             if event["status"] not in ("claimed", "displayed"):
                 return {}
             visual = request.get("visual")
+            if event["status"] == "displayed":
+                prior = self.db.execute("SELECT visual FROM proactive_social WHERE event_id=?",
+                                        (event["event_id"],)).fetchone()
+                original = json.loads(prior[0]) if prior and prior[0] else None
+                if original != visual:
+                    raise Rejected("id_conflict")
             if visual is None and self.frozen(event):
                 raise Rejected("visual_required")
             if visual is not None:
                 if (not isinstance(visual, dict) or visual.keys() != {"resource","digest","fallback"}
-                        or not isinstance(visual["resource"], str) or visual["resource"] not in VISUAL_RESOURCES or type(visual["fallback"]) is not bool
-                        or not isinstance(visual["digest"], str) or not re.fullmatch("[a-f0-9]{64}", visual["digest"])):
+                        or not isinstance(visual["resource"], str) or visual["resource"] not in VISUAL_RESOURCES
+                        or type(visual["fallback"]) is not bool or not isinstance(visual["digest"], str)
+                        or not re.fullmatch("[a-f0-9]{64}", visual["digest"])):
                     raise Rejected("invalid_request")
-                prior = self.db.execute("SELECT visual FROM proactive_social WHERE event_id=?",
-                                        (event["event_id"],)).fetchone()
-                if event["status"] == "displayed" and (not prior or not prior[0] or json.loads(prior[0]) != visual):
-                    raise Rejected("id_conflict")
-                self.db.execute("""INSERT INTO proactive_social VALUES(?,'{}',?)
-                    ON CONFLICT(event_id) DO UPDATE SET visual=excluded.visual WHERE visual IS NULL""",
-                                (event["event_id"], json.dumps(visual)))
+                if event["status"] == "claimed":
+                    self.db.execute("""INSERT INTO proactive_social VALUES(?,'{}',?)
+                        ON CONFLICT(event_id) DO UPDATE SET visual=excluded.visual WHERE visual IS NULL""",
+                                    (event["event_id"], json.dumps(visual)))
             if event["status"] == "claimed":
                 self.db.execute("""
                     UPDATE proactive_events SET status='displayed', displayed_at=?, stages=? WHERE event_id=?

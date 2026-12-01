@@ -69,7 +69,7 @@ def verify_image(core, image):
     return frozen
 
 
-def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets):
+def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, idle):
     from uuid import uuid4
     from unittest.mock import patch
     from base_expressions import ExpressionPackage
@@ -85,6 +85,11 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets):
     action(pet, "save", enabled=True, frequency=0, model=model, budget=2)
     action(pet, "consent")
     pet.wait(lambda r: r["kind"] == "proactive_settings" and r["settings"].get("enabled"), after)
+    if idle:
+        after = pet.runtime.sequence
+        action(pet,"context_grant")
+        action(pet,"consent")
+        pet.wait(lambda r:r["kind"]=="proactive_settings" and r["context_enabled"],after)
     action(pet, "hide_settings")
     cases = []
 
@@ -114,7 +119,35 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets):
         control(pet,"close")
         return row["state"]
 
-    if assets:
+    if idle:
+        import time
+        from proactive_acceptance import ledger
+        import os
+
+        def activity(name):
+            fd = os.open(out/"fixture.fifo",os.O_WRONLY | os.O_NONBLOCK)
+            with os.fdopen(fd,"w") as fifo:
+                fifo.write(name+"\\n")
+            return until(lambda:ipc(core,"proactive_status",**scope._asdict())["context"]["state"],
+                         lambda state:state==name or name=="active" and state=="resumed")
+        helper = until(lambda:ipc(core,"status")["perception_helper_pids"].get("idle_state"),bool)
+        activity("idle")
+        until(lambda:ledger(core),lambda rows:any(r["outcome"]=="context_idle" for r in rows),interval+20)
+        next_due = ipc(core,"proactive_status",**scope._asdict())["settings"]["next_due"]
+        time.sleep(max(0,next_due/1000-time.time()-1))
+        after = pet.runtime.sequence
+        activity("active")
+        event = display("resumed-with-emotion","认真",{"expression"})
+        assert cases[-1]["native"]["message"]=="欢迎回来，有空的话聊一会儿？"
+        activity("idle")
+        until(lambda:metrics(pet),lambda r:not r["tip_visible"],10)
+        closed, = [r for r in ledger(core) if r["event_id"]==event]
+        assert closed["outcome"]=="context_idle"
+        settings(pet,"open",lambda r:bool(r["settings"]))
+        settings(pet,"context_revoke",lambda r:r["context_revoked"])
+        assert not ipc(core,"status")["perception_helper_pids"] and len(endpoint.requests)==3
+        save(out/"helper.json",dict(helper=helper,retired=True,withdrawal=closed,explicit_http=3,proactive_http=0))
+    elif assets:
         for outfit in ("base","work"):
             pet.send("outfit/apply/"+outfit,lambda r:r["kind"]=="outfit_display" and
                      r["state"]["active"]["ticket"]["outfit_id"]==outfit)
@@ -131,7 +164,7 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets):
                 raise FileNotFoundError("isolated unavailable E07")
             return original(pack, code)
         with patch.object(ExpressionPackage,"image",missing):
-            event = display("missing-work-E07","E01",{"wording","expression"})
+            event = display("missing-work-E07","W01",{"wording","expression"})
             assert cases[-1]["native"]["visual"]["fallback"]
             action(pet,"close")
             received(pet,event,"closed")

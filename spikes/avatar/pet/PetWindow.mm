@@ -808,11 +808,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSString *route = workshop ? name : [name isEqual:@"认真"] ? @"E07" :
         [name isEqual:@"平静"] ? ([outfit isEqual:@"work"] ? @"W01" : @"E02") : @"E01";
     NSImage *image = [self expressionForScope:scope route:route];
-    BOOL fallback = !image && state.length;
-    if (fallback) {
-        route = workshop ? @"自然微笑" : @"E01";
-        image = [self expressionForScope:scope route:route];
-    }
+    BOOL fallback = NO;
     if (!image && [scope[@"neutral"] length] && (workshop || [post(@"expression_check",scope[@"lease"])[@"valid"] boolValue])) {
         route = scope[@"neutral"];
         image = scope[@"original"];

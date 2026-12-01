@@ -105,6 +105,12 @@ int main(int argc, const char **argv) {
             if (![attr(window,kAXTitleAttribute) isEqual:@"快捷聊天"]) continue;
             id input = find(window,@"AXTextArea",@"消息输入",12);
             id history = find(window,@"AXTextArea",@"聊天历史",12);
+            if ([action isEqual:@"social-capability"]) {
+                id entry = find(window,@"AXButton",@"关系与情绪…",12);
+                if (!entry) return 7;
+                return emit(@{@"enabled":attr(entry,kAXEnabledAttribute) ?: @NO,
+                              @"help":attr(entry,kAXHelpAttribute) ?: @""});
+            }
             if ([action isEqual:@"inspect"]) {
                 NSDictionary *data = @{@"draft":input ? attr(input,kAXValueAttribute) ?: @"" : @"",
                     @"history":history ? attr(history,kAXValueAttribute) ?: @"" : @"",

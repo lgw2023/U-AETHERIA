@@ -107,10 +107,13 @@ class SocialCompanion:
                         emotion=self.store.emotion.project(character), settings=self.settings(scope, permission))
         if method == "social_page" and fields == {"domain","list","cursor","limit","permission_version","target"}:
             expected_version(request["permission_version"], permission)
-            page = self.page(scope, permission, owner, actor, request, valid_id)
-            if len(json.dumps(page).encode()) > PAGE_BYTES:
-                raise Rejected("page_too_large")
-            return page
+            while True:
+                page = self.page(scope, permission, owner, actor, request, valid_id)
+                if len(json.dumps(page).encode()) <= PAGE_BYTES:
+                    return page
+                if request["limit"] == 1:
+                    raise Rejected("page_too_large")
+                request = {**request, "limit":max(1, request["limit"] // 2)}
         if not valid_id(request.get("request_key")):
             raise Rejected("invalid_request")
         key = (*scope, request["request_key"])

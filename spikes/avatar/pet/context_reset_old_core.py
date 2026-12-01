@@ -30,7 +30,7 @@ def run(opts):
         try:
             owner = asyncio.run(eventually(lambda: request(state, "owner"), lambda row: row.get("owner_id"),
                                            "previous Core unavailable"))
-            assert owner.get("history_search") == 1 and "context_reset" not in owner
+            assert owner.get("history_search") == 1 and ("social_companion" if opts.social else "context_reset") not in owner
             ipc(state, "character_create", profile={"display_name": "旧版合成角色"})
             with opened(opts.app, ui) as connection:
                 pet = run_pet(connection, state, "attach")
@@ -38,8 +38,19 @@ def run(opts):
                 inspect(pet, lambda r: r["visible"] and not r["busy"])
                 bound = choose(pet, "旧版合成角色")
                 draft = control(pet, "input", text="旧版保留的草稿")["draft"]
-                control(pet, "reset")
-                current = inspect(pet, lambda r: "升级本机 Core" in r["notice"])
+                if opts.social:
+                    assert control(pet,"social",social="open")["social"] == {"visible":False}
+                    current = control(pet,"inspect")
+                    helper = out/"control"
+                    subprocess.run(["xcrun","clang","-fobjc-arc",Path(__file__).resolve().parents[1]/"tests/ContextResetControl.m",
+                                    "-framework","AppKit","-framework","ApplicationServices","-o",helper],check=True)
+                    cap = json.loads(subprocess.check_output([helper,opts.app/"Contents/Helpers/AetheriaPet.app",
+                                                              str(pet.process.pid),"social-capability"]))
+                    assert not cap["enabled"] and "升级本机 Core" in cap["help"]
+                    current["notice"] = cap["help"]
+                else:
+                    control(pet, "reset")
+                    current = inspect(pet, lambda r: "升级本机 Core" in r["notice"])
                 assert current["scope"] == bound["scope"] and current["draft"] == draft
                 assert current["history"] == bound["history"] and not current["reset_preview"]
             with closing(sqlite3.connect((state/"core.sqlite").as_uri()+"?mode=ro", uri=True)) as db:
@@ -60,6 +71,7 @@ def run(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--social",action="store_true")
     for name in ("app", "old-app", "output"):
         parser.add_argument("--"+name, required=True, type=Path)
     run(parser.parse_args())
