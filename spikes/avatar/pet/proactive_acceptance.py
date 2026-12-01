@@ -145,9 +145,29 @@ def sdk_samples(core_pid, out):
         worker.join()
 
 
-def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interval):
+def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interval, contextual=False):
     initial = settings(pet, "open", lambda r: bool(r["settings"]))
     assert not initial["settings"]["enabled"] and initial["settings"]["content_mode"] == "local"
+    if contextual:
+        assert not ipc(core, "status")["perception_helper_pids"]
+        after = pet.runtime.sequence
+        action(pet, "save", enabled=True, frequency=0)
+        action(pet, "consent")
+        pet.wait(lambda r:r["kind"] == "proactive_settings" and r["settings"].get("enabled"), after)
+        after = pet.runtime.sequence
+        action(pet, "context_grant")
+        action(pet, "consent")
+        pet.wait(lambda r:r["kind"] == "proactive_settings" and "有效至" in r["context_label"], after)
+        action(pet, "hide_settings")
+        image, ack = wait_display(pet, core, after, interval * 3 + 18)
+        row, = [r for r in ledger(core) if r["event_id"] == image["event_id"]]
+        assert row["reason"] == "resumed_interaction" and not endpoint.requests
+        assert any(r["outcome"] == "context_idle" for r in ledger(core))
+        subprocess.run([visible, str(image["pet_window"]), str(image["tip_window"])], check=True)
+        action(pet, "close")
+        closed = received(pet, image["event_id"], "closed", after)
+        save(out/"local-preflight.json", dict(native=image, receipt=ack, closed=closed, reason=row["reason"]))
+        settings(pet, "open", lambda r: bool(r["settings"]))
     after = pet.runtime.sequence
     action(pet, "save", enabled=True, frequency=0, model=True, budget=4)
     action(pet, "consent")
@@ -182,10 +202,10 @@ def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interv
     return image
 
 
-def residency(pet, endpoint, core, scope, out, visible, interval, seconds, connection=None, model=False):
+def residency(pet, endpoint, core, scope, out, visible, interval, seconds, connection=None, model=False, contextual=False):
     frame = place(pet, visible, out)
     if model:
-        image = generation_preflight(pet,endpoint,core,scope,out,frame,visible,interval)
+        image = generation_preflight(pet,endpoint,core,scope,out,frame,visible,interval,contextual)
         tip = image["tip_window"]
         next_image = None
     else:
@@ -211,6 +231,8 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
     services = pet.wait(lambda r: r["kind"] == "webkit_processes" and len(r["services"]) == 3)["services"]
     pids = dict(launcher=os.getpid(), renderer=pet.process.pid, **services,
                 **{name:status[name + "_pid"] for name in ("host", "core", "dsh")})
+    if contextual:
+        pids["idle_helper"] = status["perception_helper_pids"]["idle_state"]
     if connection:
         supervisor = connection.state()
         pids.update(launcher=supervisor["launcher"], bootstrap=supervisor["pid"])
@@ -247,6 +269,9 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
             else:
                 assert (cash(core),len(endpoint.requests)) == baseline
             status = ipc(core, "status")
+            if contextual:
+                assert status["perception_helper_pids"] == {"idle_state":pids["idle_helper"]}
+                assert status["idle_metrics"]["peak"] <= 32
             assert all(status[k + "_pid"] == pids[k] for k in ("host", "core"))
             if model:
                 pids["dsh"] = status["dsh_pid"]
@@ -277,7 +302,7 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
             elapsed = checked - start
             sample = dict(at=datetime.now().astimezone().isoformat(), elapsed=elapsed, renderer=pids["renderer"],
                           pet=frame["window_number"], tip=tip, pids=pids, follow=trace["poll"], proactive=current,
-                          scheduler=status["proactive"], ledger=len(rows), loopback_http=len(endpoint.requests),
+                          idle_metrics=status.get("idle_metrics"), scheduler=status["proactive"], ledger=len(rows), loopback_http=len(endpoint.requests),
                           ordinary_admissions=cash(core)[1], proactive_dsh=status.get("proactive_dsh_pid"), trace={k:trace[k] for k in
                               ("capacity", "dropped", "cached_images", "expression_images")},
                           resources={k:costs[v] for k,v in pids.items()},
@@ -329,6 +354,10 @@ def run(opts):
         scope = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
 
     args = parser().parse_args(["--state",str(out),"--core-state",str(core),"--start-host","dsh"])
+    if opts.contextual:
+        assert opts.app and opts.model
+        args.idle_helper = opts.app.resolve() / "Contents/Helpers/IdleState"
+        args.synthetic_idle = True
     args.probe = True
     args.character, args.conversation = scope[1:]
     args.node, args.dsh = opts.node, opts.dsh
@@ -383,9 +412,13 @@ def run(opts):
             with ExitStack() as observers:
                 if opts.model:
                     observers.enter_context(sdk_samples(ipc(core,"status")["core_pid"],out))
-                pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection, opts.model)
+                pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection, opts.model, opts.contextual)
             if opts.model:
                 settings(pet,"open",lambda r:bool(r["settings"]))
+                if opts.contextual:
+                    settings(pet,"context_revoke",lambda r:"已撤销" in r["context_label"])
+                    assert not ipc(core, "status")["perception_helper_pids"]
+                    assert not ipc(core, "status")["idle_metrics"]["cached"]
                 settings(pet,"save",lambda r:r["settings"].get("enabled") is False,enabled=False,model=True)
                 action(pet,"hide_settings")
         else:
@@ -421,6 +454,7 @@ if __name__ == "__main__":
     cli.add_argument("--binary", type=Path)
     cli.add_argument("--drop-receipt", action="store_true")
     cli.add_argument("--model", action="store_true")
+    cli.add_argument("--contextual", action="store_true")
     cli.add_argument("--residency", action="store_true")
     cli.add_argument("--interval", type=int, default=20)
     cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)

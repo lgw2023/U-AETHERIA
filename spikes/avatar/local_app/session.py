@@ -53,6 +53,9 @@ def verify():
     actual = inspect(*(Path(deps[k]["path"]) for k in ("python", "node", "dsh")), deps["dsh"]["required"])
     if actual != deps:
         raise ValueError("本机运行时身份已变化，请用当前路径重新准备应用")
+    helper = manifest["idle_helper"]
+    if digest(CONTENTS/helper["path"]) != helper["sha256"]:
+        raise ValueError("空闲感知组件与构建清单不符")
     renderer = manifest["renderer"]
     if digest(CONTENTS/renderer["path"]) != renderer["sha256"] or any(
         digest(CODE/p) != h for p, h in manifest["files"].items()
@@ -349,6 +352,7 @@ class Session:
             args.start_host = "live" if data["mode"] == "owned" else None
             if self.build.get("art_pack"):
                 args.art_pack = Path(self.build["art_pack"])
+            args.idle_helper = CONTENTS / self.build["idle_helper"]["path"]
             args.bundled, args.stop_event = True, self.stop
             args.probe = self.build["renderer"]["mode"] == "instrumentation"
             stream = (self.root/"trace.jsonl").open("a") if args.probe else nullcontext(None)

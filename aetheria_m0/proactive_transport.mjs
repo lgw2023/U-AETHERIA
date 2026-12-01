@@ -59,6 +59,7 @@ export function sendProactive(url, options, payload, admission, transport) {
       throw Error('route_mismatch')
     db.prepare('UPDATE proactive_attempts SET sent_at=? WHERE attempt_id=?').run(Date.now(), env.AETHERIA_SPIKE_SESSION)
     // A completed revocation wins the writer lock. Once fetch accepts, revocation fences later delivery.
+    if (Date.now() >= admission.deadline || performance.now() - started > 2000) throw Error('unapproved_request')
     const response = transport(url, options)
     db.exec('COMMIT')
     return response

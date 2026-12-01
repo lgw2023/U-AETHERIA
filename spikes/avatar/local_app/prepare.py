@@ -57,7 +57,7 @@ def prepare(args):
     runtime += [AVATAR / (name + ".py") for name in MODULES] + [LOCAL / "session.py", LOCAL / "dependencies.py", LOCAL / "credentials.py"]
     runtime += outfit_resources(head) + [AVATAR / "deepseek_sources.json"]
     sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
-               and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m", LOCAL / "Keychain.h"]
+               and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m", LOCAL / "Keychain.h", Path("spikes/perception/Provider.m")]
     lock = json.loads(git("show", head + ":m0/runtime/package-lock.json"))
     pinned = lock["packages"]["node_modules/@deepseek-ai/dsh"]["version"]
     deps = inspect(Path(sys.executable).absolute(), args.node.resolve(), args.dsh.resolve(), pinned)
@@ -86,8 +86,17 @@ def prepare(args):
                         "-framework", "AppKit", "-framework", "Security",
                         *(["-DPET_INSTRUMENTATION"] if args.instrumentation else []),
                         stage/"src"/LOCAL/"Bootstrap.m", "-o", exe], check=True)
+        idle = helpers / "IdleState"
+        subprocess.run(["/usr/bin/clang", "-O2", "-fobjc-arc", "-DAETHERIA_IDLE_ONLY",
+                        *(["-DAETHERIA_IDLE_FIXTURE"] if args.instrumentation else []),
+                        "-framework", "AppKit", "-framework", "ApplicationServices",
+                        stage/"src/spikes/perception/Provider.m", "-o", idle], check=True)
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", idle], check=True)
+        signature = subprocess.run(["/usr/bin/codesign","-dvvv",idle], capture_output=True, text=True, check=True)
+        cdhash = next(line[7:] for line in signature.stderr.splitlines() if line.startswith("CDHash="))
         renderer = helpers / "AetheriaPet.app/Contents/MacOS/AetheriaPet"
         manifest = dict(version=1, source=head, dependencies=deps, art_pack=str(args.art_pack.resolve()),
+                        idle_helper=dict(path=str(idle.relative_to(contents)), sha256=digest(idle), cdhash=cdhash),
                         files={str(p): digest(code/p) for p in runtime},
                         renderer=dict(path=str(renderer.relative_to(contents)), sha256=digest(renderer),
                                       mode="instrumentation" if args.instrumentation else "web"),

@@ -58,7 +58,10 @@ static NSString *clockText(id number) {
     NSButton *_enable, *_save, *_pause, *_pauseLong, *_resume, *_refresh;
     NSPopUpButton *_frequency, *_mode, *_budget;
     NSButton *_style, *_preference;
-    NSTextField *_sourceLabel;
+    NSTextField *_sourceLabel, *_contextLabel;
+    NSButton *_contextEnable, *_contextPause, *_contextRevoke, *_contextOff;
+    NSPopUpButton *_hours;
+    NSTimeInterval _contextDeadline;
     NSTextField *_start, *_end, *_status, *_latest, *_scopeLabel;
     NSAlert *_consent;
     NSDictionary *_settings, *_event;
@@ -108,7 +111,7 @@ static NSString *clockText(id number) {
     if (_ended || !_binding.count) return;
     BOOL available = [self eligible];
     double now = nowMs();
-    if (_event && (!available || ([_event[@"content_mode"] isEqual:@"model"] && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
+    if (_event && (!available || (_contextDeadline && NSDate.date.timeIntervalSince1970 * 1000 >= _contextDeadline) || ([_event[@"content_mode"] isEqual:@"model"] && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
                   NSDate.date.timeIntervalSince1970 * 1000)) [self clearTip];
     if (_handling || _inFlight || (available == _available && now < _nextPulse)) return;
 
@@ -129,6 +132,9 @@ static NSString *clockText(id number) {
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_inFlight = NO;
             if (self->_ended || revision != self->_revision) return;
+            self->_contextDeadline = [state[@"valid_until"] doubleValue];
+            if (self->_settingsWindow.visible && state[@"context_state"] && self->_settings)
+                [self showContext:state[@"context_state"]];
             if (available && state[@"event_id"]) self->_leaseUntil = now + 8000;
             if (self->_event && ![self->_event[@"event_id"] isEqual:state[@"event_id"]]) [self clearTip];
             if ([claim[@"status"] isEqual:@"claimed"] && [self eligible]) [self prepare:claim];
@@ -155,7 +161,8 @@ static NSString *clockText(id number) {
         NSDictionary *check = post(@"proactive_validate", @{@"binding":binding, @"event_id":event[@"event_id"]});
         dispatch_async(dispatch_get_main_queue(), ^{
             BOOL leased = ![event[@"content_mode"] isEqual:@"model"] || nowMs() < self->_leaseUntil;
-            reply(leased && self->_event == event && [self eligible] && nowMs() < self->_until && [check[@"valid"] boolValue]);
+            double deadline = [check[@"valid_until"] doubleValue];
+            reply((!deadline || NSDate.date.timeIntervalSince1970 * 1000 < deadline) && leased && self->_event == event && [self eligible] && nowMs() < self->_until && [check[@"valid"] boolValue]);
         });
     });
 }
@@ -204,6 +211,8 @@ static NSString *clockText(id number) {
             [fields containsObject:@"interaction_preference"] ? @"、互动偏好" : @""];
     }
     _tipReason.stringValue = [NSString stringWithFormat:@"%@ · %@ %@", _sourceLabel.stringValue, reasonText(), generated ? source : @""];
+    if ([_event[@"reason"] isEqual:@"resumed_interaction"])
+        _tipReason.stringValue = @"已达到搭话间隔。电脑恢复互动，当前可显示本机问候。";
     _drawTime = when;
     _message.stringValue = _event[@"message"];
     _message.presented = NO;
@@ -328,7 +337,7 @@ static NSString *clockText(id number) {
 - (void)continueChat:(id)sender { [self endTip:@"continued" then:self.openChat]; }
 
 - (void)buildSettings {
-    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,558,464)
+    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,555)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     _settingsWindow.releasedWhenClosed = NO;
     _settingsWindow.title = @"主动陪伴 · 本机实验";
@@ -355,10 +364,18 @@ static NSString *clockText(id number) {
     _pause = [NSButton buttonWithTitle:@"暂停 1 小时" target:self action:@selector(pause:)];
     _pauseLong = [NSButton buttonWithTitle:@"暂停 4 小时" target:self action:@selector(pause:)];
     _resume = [NSButton buttonWithTitle:@"恢复搭话" target:self action:@selector(pause:)];
+    _contextEnable = [NSButton buttonWithTitle:@"根据电脑互动状态调整搭话" target:self action:@selector(contextAction:)];
+    _hours = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_hours addItemsWithTitles:@[@"1 小时", @"4 小时", @"8 小时"]];
+    _contextPause = [NSButton buttonWithTitle:@"暂停感知" target:self action:@selector(contextAction:)];
+    _contextRevoke = [NSButton buttonWithTitle:@"撤销用途授权" target:self action:@selector(contextAction:)];
+    _contextOff = [NSButton buttonWithTitle:@"关闭情境模式" target:self action:@selector(contextAction:)];
+    _contextLabel = multiline(@"");
+    NSStackView *context = [NSStackView stackViewWithViews:@[_contextEnable,_hours,_contextPause,_contextRevoke,_contextOff]];
     NSStackView *root = [NSStackView stackViewWithViews:@[_scopeLabel, _status, _enable,
         [NSStackView stackViewWithViews:@[_mode, [NSTextField labelWithString:@"主动总额度"], _budget, _style, _preference]],
         [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"频率"], _frequency]],
-        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], _latest]];
+        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, _contextLabel, _latest]];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
     root.alignment = NSLayoutAttributeLeading;
     root.spacing = 12;
@@ -406,6 +423,8 @@ static NSString *clockText(id number) {
     id paused = settings[@"paused_until"];
     _resume.enabled = active && enabled && [paused isKindOfClass:NSNumber.class] &&
         [paused doubleValue] > NSDate.date.timeIntervalSince1970 * 1000;
+    _contextEnable.enabled = _hours.enabled = active && [_settings[@"context"][@"supported"] boolValue];
+    _contextOff.enabled = _contextRevoke.enabled = _contextPause.enabled = active && [_settings[@"context"][@"enabled"] boolValue];
     _refresh.enabled = !_settingsBusy;
 }
 
@@ -435,6 +454,7 @@ static NSString *clockText(id number) {
     if (row && !response[@"model"] && !notice)
         _status.stringValue = @"当前 Core 支持本机短句；使用模型模式需更新 Core。";
     [self controls];
+    [self showContext:_settings[@"context"][@"state"]];
     if (!notice && _resume.enabled) {
         NSDate *until = [NSDate dateWithTimeIntervalSince1970:[row[@"paused_until"] doubleValue]/1000];
         _status.stringValue = [@"已暂停至 " stringByAppendingString:
@@ -457,8 +477,48 @@ static NSString *clockText(id number) {
     }
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_settings", @"notice":_status.stringValue,
-        @"latest":_latest.stringValue, @"settings":row ?: @{}, @"window":@(_settingsWindow.windowNumber)});
+        @"latest":_latest.stringValue, @"context_label":_contextLabel.stringValue, @"settings":row ?: @{}, @"window":@(_settingsWindow.windowNumber)});
 #endif
+}
+
+- (void)showContext:(NSString *)state {
+    NSDictionary *labels = @{@"off":@"未开启", @"active":@"电脑近期有互动", @"idle":@"当前持续无输入",
+        @"resumed":@"恢复互动", @"paused":@"已暂停", @"expired":@"授权到期", @"revoked":@"用途授权已撤销",
+        @"waiting":@"已授权，等待新鲜状态", @"capture_changed":@"采集授权已变化，需重新核对",
+        @"guard_missing":@"敏感应用排除需要独立的前台应用授权", @"binding_changed":@"角色或会话已变化，需重新授权"};
+    NSDictionary *context = _settings[@"context"];
+    if (![context[@"supported"] boolValue]) { _contextLabel.stringValue = @"当前 Host 未提供受限感知，请连接支持此功能的 Host。"; return; }
+    NSString *label = labels[state ?: @""] ?: @"感知暂不可用";
+    if ([context[@"enabled"] boolValue]) {
+        NSDate *date = [NSDate dateWithTimeIntervalSince1970:[context[@"expires_at"] doubleValue] / 1000];
+        label = [NSString stringWithFormat:@"%@ · 有效至 %@", label,
+            [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
+    }
+    _contextLabel.stringValue = label;
+}
+
+- (void)contextAction:(NSButton *)sender {
+    if (!sender.enabled || _settingsBusy) return;
+    NSDictionary *context = _settings[@"context"];
+    BOOL grant = sender == _contextEnable;
+    NSString *action = grant ? @"grant" : sender == _contextPause ? @"pause" : sender == _contextOff ? @"off" : @"revoke";
+    NSNumber *hours = grant ? @[@1,@4,@8][_hours.indexOfSelectedItem] : @0;
+    NSDictionary *change = @{@"context_action":action, @"hours":hours, @"installation_id":context[@"installation_id"],
+                             @"capture_version":context[@"capture_version"]};
+    if (!grant) { [self commit:change]; return; }
+    NSDictionary *binding = _binding, *settings = _settings;
+    _consent = [NSAlert new];
+    _consent.messageText = [NSString stringWithFormat:@"授权本机情境陪伴 · %@", settings[@"character"]];
+    _consent.informativeText = [NSString stringWithFormat:
+        @"当前本机资料 %@ · %@。允许采集本登录会话距最近输入的粗粒度状态，并授权此角色仅在本机决定何时搭话。"
+         @"持续无输入时暂停普通提示。不会读取按键内容、屏幕、窗口标题、文件或剪贴板，也不会向 Provider 发送活动数据。"
+         @"授权最多 %@ 小时，已有采集授权若更早到期则以其为准，不自动续期。可在「主动陪伴…」暂停、撤销或关闭。", context[@"installation_id"], settings[@"conversation"], hours];
+    [_consent addButtonWithTitle:@"同意采集并授权本机用途"]; [_consent addButtonWithTitle:@"取消"];
+    [_consent beginSheetModalForWindow:_settingsWindow completionHandler:^(NSModalResponse response) {
+        self->_consent = nil;
+        if (response == NSAlertFirstButtonReturn && [binding isEqual:self->_binding] && settings == self->_settings)
+            [self commit:change];
+    }];
 }
 
 - (void)reload:(id)sender { [self readSettings]; }
@@ -610,6 +670,8 @@ static NSString *clockText(id number) {
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"action"];
     if ([action isEqual:@"open"]) [self openSettings];
+    else if ([action isEqual:@"context_grant"]) [_contextEnable performClick:nil];
+    else if ([action isEqual:@"context_revoke"]) [_contextRevoke performClick:nil];
     else if ([action isEqual:@"save"]) {
         _enable.state = [command[@"enabled"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
         [_frequency selectItemAtIndex:[command[@"frequency"] integerValue]];

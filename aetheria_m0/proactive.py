@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import time
 
+from .contextual_companion import ContextualCompanion
 from .identity import LEGACY, Rejected, new_id, now_ms, version_check
 
 TICK = 5
@@ -44,6 +45,7 @@ class Proactive:
         self.clock, self.monotonic = clock, monotonic
         self.calendar = calendar or self.local_calendar
         self.frequencies = FREQUENCIES if frequencies is None else frequencies
+        self.context = ContextualCompanion(self)
         self.generator = None
         self.presence = None
         self.last_sample = None
@@ -99,7 +101,7 @@ class Proactive:
             WHERE (e.owner_id,e.character_id)=(?,?) ORDER BY e.rowid DESC LIMIT 1
         """, scope[:2]).fetchone()
         model = self.generator.review(scope) if self.generator else {"available": False}
-        return {"model": model, "latest": dict(latest) if latest else None, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
+        return {"context": self.context.status(scope), "model": model, "latest": dict(latest) if latest else None, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
                 "last": self.project(last) if last else None, "now": self.clock()}
 
     def receipt(self, scope, key):
@@ -135,7 +137,10 @@ class Proactive:
                     settings["content_mode"] = mode
                 else:
                     raise Rejected("invalid_request")
-            self.apply_change(settings, change, now)
+            if "context_action" in change:
+                self.context.change(scope, stamp, change, settings["version"] + 1)
+            else:
+                self.apply_change(settings, change, now)
             settings["version"] += 1
             self.db.execute("""
                 INSERT INTO proactive_settings VALUES (?,?,?,?,?,?,?,?,?,?,?)
@@ -201,7 +206,7 @@ class Proactive:
             return "surface_lost"
         if not presence.available or self.busy():
             return "busy"
-        return None
+        return self.context.gate(presence.scope)
 
     def end(self, event, now, status, outcome):
         self.db.execute("UPDATE proactive_events SET status=?,outcome=?,settled_at=? WHERE event_id=?",
@@ -247,6 +252,8 @@ class Proactive:
             return
         now, mono = self.clock(), self.monotonic()
         jumped = self.clock_changed(now, mono)
+        if jumped and self.context.binding:
+            self.context.reset()
         self.last_sample = (now, mono)
         self.ticks += 1
         with self.db:
@@ -267,12 +274,17 @@ class Proactive:
         event = new_id()
         mode = settings["content_mode"]
         message = None
+        reason = "scheduled_check_in"
         if not outcome:
             if mode == "model":
                 try:
                     self.generator.admit(event, presence, settings, now)
                 except Rejected as exc:
                     outcome = str(exc)
+            elif self.context.state(presence.scope)[0] == "resumed":
+                reason = "resumed_interaction"
+                message = "欢迎回来，有空的话聊一会儿？"
+                self.context.return_until = 0
             else:
                 message = MESSAGES[(due // self.frequencies[settings["frequency"]]) % len(MESSAGES)]
         status = "suppressed" if outcome else "pending"
@@ -284,7 +296,7 @@ class Proactive:
                 due_at,created_at,expires_at,status,outcome,settled_at,content_mode)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (event, *presence.scope, *presence.stamp, settings["version"], presence.surface,
-              POLICY_VERSION, "scheduled_check_in", message, due, now, now + TTL, status, outcome,
+              POLICY_VERSION, reason, message, due, now, now + TTL, status, outcome,
               now if outcome else None, mode))
         self.db.execute("""
             DELETE FROM proactive_events WHERE rowid <=
@@ -336,7 +348,11 @@ class Proactive:
                                      p.since if previous else now, mono + LEASE)
                 self.presence = candidate
                 event = self.reconcile(now, mono, jumped)
-                return {"event_id": event["event_id"], "status": event["status"]} if event and event["message"] else {}
+                result = {"event_id": event["event_id"], "status": event["status"]} if event and event["message"] else {}
+                if self.context.supported:
+                    state, deadline = self.context.state(scope)
+                    result.update(context_state=state, valid_until=deadline)
+                return result
             if method == "proactive_retire":
                 if matching:
                     self.presence = None
@@ -358,7 +374,7 @@ class Proactive:
                 self.db.execute("UPDATE proactive_events SET status='claimed' WHERE event_id=?", (event["event_id"],))
                 return {**self.project(event), "status": "claimed"}
             if method == "proactive_validate":
-                return {"valid": event["status"] == "claimed"}
+                return {"valid": event["status"] == "claimed", "valid_until": self.context.state(scope)[1]}
             if method == "proactive_settle":
                 return self.settle(event, request, now)
         return {}

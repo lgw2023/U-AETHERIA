@@ -34,6 +34,8 @@ def parser():
         start.add_argument("--emotion-test-windows", action="store_true", help="enable the M1.3 emotion validation strategies")
         start.add_argument("--cognitive-context-preview", action="store_true", help="compose a scoped context for the synthetic loopback DSH route")
         start.add_argument("--perception-preview", action="store_true", help="local L1 experiment (requires individual grants in Settings)")
+        start.add_argument("--synthetic-idle", action="store_true", help=argparse.SUPPRESS)
+        start.add_argument("--idle-helper", type=Path, help="prepared idle-only companion collector")
         start.add_argument("--perception-interval", type=int, default=5, help="preview sampling interval in seconds")
         start.add_argument("--perception-idle", type=int, default=30, help="preview idle threshold in seconds")
         start.add_argument("--perception-ttl", type=int, default=15000, help="preview observation lifetime in milliseconds")
@@ -145,6 +147,15 @@ async def main(config):
             args.extend(["--node", str(config.node), "--dsh", str(config.dsh)])
             if config.adapter == "dsh":
                 args.extend(["--provider-port", str(config.provider_port)])
+        if config.synthetic_idle:
+            if not config.idle_helper or not config.proactive_test_interval:
+                raise ProtocolError("invalid_request")
+            args.append("--synthetic-idle")
+        if config.idle_helper:
+            if config.perception_preview or (config.perception_interval, config.perception_idle, config.perception_ttl) != (5,30,15000):
+                raise ProtocolError("invalid_request")
+            config.idle_helper = config.idle_helper.expanduser().resolve(strict=True)
+            args.extend(["--idle-helper", str(config.idle_helper)])
         if config.perception_preview:
             if not (1 <= config.perception_interval <= 120 and 1 <= config.perception_idle <= 3600 and
                     2*config.perception_interval*1000 <= config.perception_ttl <= 300000):

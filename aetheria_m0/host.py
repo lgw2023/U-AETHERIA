@@ -44,7 +44,9 @@ class Host:
         self.proc = None
         self.core_restarts = 0
         self.handlers = set()
-        self.perception = PerceptionSupervisor(config) if getattr(config, "perception_preview", False) else None
+        self.preview = getattr(config, "perception_preview", False)
+        self.idle_only = bool(getattr(config, "idle_helper", None))
+        self.perception = PerceptionSupervisor(config) if self.preview or self.idle_only else None
 
     async def launch_core(self):
         isolated = ["-S", "-E"] if os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1" else []
@@ -122,7 +124,7 @@ class Host:
             if self.stopping.is_set():
                 await send(writer, {"error": "stopping"})
                 return
-            if method in ("perception_settings", "perception_pause") and self.perception:
+            if method in ("perception_settings", "perception_pause") and self.preview:
                 try:
                     result = await self.perception.pause() if method == "perception_pause" else await self.perception.open_settings()
                     await send(writer, {"result": result or {"opened": True}})
@@ -171,6 +173,9 @@ class Host:
                     return
             try:
                 result = await self.core.call(method, fields)
+                if self.idle_only and (method in {"proactive_presence", "proactive_configure", "proactive_retire"}
+                                       or method.endswith(("_archive", "_reset"))):
+                    await self.perception.sync()
                 await send(writer, {"result": result})
             except ProtocolError as exc:
                 await send(writer, {"error": str(exc)})
