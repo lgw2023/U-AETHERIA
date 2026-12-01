@@ -68,7 +68,7 @@ def run(opts):
                 act(pet, "authorize")
                 assert not endpoint.requests
                 act(pet, "confirm")
-                settled(pet, lambda row: quotes[0] in row["evidence"] and "preference.drink" in row["evidence"])
+                settled(pet, lambda row: row["target"] and quotes[0] in row["evidence"] and "preference.drink" in row["evidence"])
                 memory(pet, "draft", text="我偏爱无糖拿铁")
                 assert "待审" in act(pet, "save")["notice"]
                 assert "已拒绝" in act(pet, "reject")["notice"]

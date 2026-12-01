@@ -45,7 +45,9 @@ def run(opts):
                     send_from_field(pet, "我喜欢茶")
                     inspect(pet, lambda r: not r["operation"] and "回复" in r["history"])
                     control(pet, "input", text=draft)
-                    act(pet, "open")
+                    sources = act(pet, "open")["sources"]
+                    index, = [i for i,title in enumerate(sources) if title.endswith("　我喜欢茶")]
+                    act(pet, "source", index=index)
                     helper = out/"control"
                     subprocess.run(["xcrun","clang","-fobjc-arc",Path(__file__).resolve().parents[1]/"tests/ContextResetControl.m",
                                     "-framework","AppKit","-framework","ApplicationServices","-o",helper],check=True)
