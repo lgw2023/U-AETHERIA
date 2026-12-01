@@ -14,13 +14,13 @@ from threading import Lock
 from xml.parsers.expat import ExpatError
 
 from aetheria_m0.outfits import package
+from default_install import CONTENTS, LOCK, MANIFEST, REGISTRY, ROOT, registered
 from portraits import PACK, DEFAULT, PORTRAITS
 from work_motion import image_sources
 from workshop import CLIPS, INDEX, INDEX_HASH
 
 READY, MISSING, INVALID, DEPENDENCY, STALE = "已就绪", "未安装", "组件校验失败", "依赖未就绪", "结果已过期"
 NAMES = {"default": "默认 DeepSeek", "base": "栖光基础装", "work": "栖光工作装"}
-REGISTRY = json.loads(Path(__file__).with_name("deepseek_sources.json").read_text())
 FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 ERRORS = (OSError, ValueError, KeyError, TypeError, IndexError, OverflowError, RecursionError, ExpatError, plistlib.InvalidFileException)
 
@@ -143,6 +143,7 @@ def component(key, title, files, repair, **fields):
 class ResourceDiagnostics:
     def __init__(self, static, expressions, motions):
         self.static, self.expressions, self.motions = static, expressions, motions
+        self.private = static.root.parent / ROOT
         self.art = PACK
         self.loaded = {}
         self.cache = {}
@@ -159,16 +160,19 @@ class ResourceDiagnostics:
             task.result()
         self.cache.clear()
 
-    def startup(self, root, portrait, workshop, media):
+    def startup(self, root, portrait, workshop, media, fallback_label="外部精选目录"):
         self.art = Path(root)
-        self.loaded = dict(checked_at=now(), idle=portrait is not None,
+        self.loaded = dict(root=str(root), source="私有安装" if self.art == self.private else fallback_label, checked_at=now(), idle=portrait is not None,
                            expressions=workshop.get("expressions", []),
                            clips=[clip["name"] for clip in workshop.get("clips", [])],
                            accepted_routes=sorted(media), idle_sha256=PORTRAITS[DEFAULT][1] if portrait else None)
 
     def inventory(self, card):
         if card == "default":
-            return self.art, [INDEX, *(r["path"] for r in REGISTRY["files"])], None
+            names = [INDEX, *(r["path"] for r in REGISTRY["files"])]
+            if self.art == self.private or registered(self.private):
+                return self.private, [*names, MANIFEST], None
+            return self.art, names, None
         root = self.static.root.parent
         directory = self.static.directory(package(card)).relative_to(root)
         return root, [directory / "install.json", directory / "portrait.png",
@@ -226,19 +230,22 @@ class ResourceDiagnostics:
     def inspect(self, card, mode):
         self.counts[card]["explicit"] += int(mode == "check")
         root, names, lock = self.inventory(card)
-        paths = [*names, lock] if lock else names
+        lock_root = root
+        private = card == "default" and root == self.private
+        if card == "default":
+            lock_root, lock = self.private.parent, LOCK
         def stamps():
-            return tuple(stamp(root, n) for n in paths)
+            return (*[stamp(root, n) for n in names], stamp(lock_root, lock), root)
         cached = self.cache.get(card)
         header = dict(report_version=1, card=card, title=NAMES[card], scope=[str(root / n) for n in names])
         if card == "default":
-            header["loaded"] = self.loaded
+            header.update(loaded=self.loaded, disk_source="私有安装" if private else "外部精选目录")
         stale = dict(**header, status=STALE, reason="资源正在更新或文件身份已变化，请重新检查。",
                      checked_at=cached[1]["checked_at"] if cached else None, cached=False, components=[], files=[])
         if cached:
             stale.update(components=[{**c, "status": STALE, "cache_usage": "上次记录", "reason": stale["reason"]} for c in cached[1]["components"]])
         try:
-            with self.guard(root, lock):
+            with self.guard(lock_root, lock):
                 before = stamps()
                 if mode != "check" and cached:
                     if before == cached[0]:
@@ -255,22 +262,43 @@ class ResourceDiagnostics:
                 counts = self.counts[card]
                 counts["scans"] += 1
                 def read(i, limit, verify):
-                    if mode != "check" and cached and before[i] == cached[0][i]:
+                    if mode != "check" and cached and before[-1] == cached[0][-1] and before[i] == cached[0][i]:
                         return {**cached[1]["files"][i], "cached": True}
                     row = checked_file(root, names[i], before[i], limit, verify)
                     counts["full_reads"] += int("file_sha256" in row)
                     return {**row, "checked_at": now(), "cached": False}
                 files, components, extra = self.default(read) if card == "default" else self.outfit(card, read)
-                if before != stamps():
+                if private:
+                    size, digest = CONTENTS[MANIFEST]
+                    record = read(len(files), size, expected(digest))
+                    files.append(record)
+                    extra["installation_record"] = record["status"]
+                if before != stamps() or root != self.inventory(card)[0]:
                     raise Changed()
                 report = dict(**header, **extra, status=READY if all(c["status"] == READY for c in components)
                               and all(f["status"] == READY for f in files) else "需处理",
                               checked_at=now(), cached=False, files=files, components=components,
                               local_file_bytes=sum(f.get("bytes", 0) for f in files))
+                if card == "default":
+                    report["restart_required"] = bool(private and report["status"] == READY and
+                        (self.art != self.private or not self.loaded.get("idle") or
+                         len(self.loaded["expressions"]) != 8 or len(self.loaded["clips"]) != 7))
                 self.cache[card] = before, report
                 return report, mode == "check"
         except (Changed, OSError):
             return stale, mode == "check"
+
+    def disk_summary(self):
+        report = self.report("default", "poll")
+        if report["status"] == STALE:
+            return "磁盘资源正在更新，请稍后检查"
+        if report["disk_source"] != "私有安装":
+            return "私有安装 · 未安装"
+        if report["status"] != READY:
+            return "私有安装 · 需要修复，请查看资源详情"
+        if report["restart_required"]:
+            return "磁盘资源就绪。资源已安装，请退出并重新打开应用载入"
+        return "磁盘资源就绪 · 本次运行已从私有安装载入"
 
     def outfit(self, card, read):
         spec = package(card)
@@ -342,7 +370,7 @@ class ResourceDiagnostics:
             elif registered["asset_type"] == "action_frame":
                 by_stem[Path(registered["path"]).stem] = row
         idle = by_stem[Path(PORTRAITS[DEFAULT][0]).stem]
-        repair = "恢复本机精选素材目录中的登记原件，再重新启动桌宠以加载。"
+        repair = "在默认卡选择「安装或修复默认资源…」，磁盘就绪后退出并重新打开应用。"
         def part(key, title, rows, dependencies=()):
             needed.update(r["path"] for r in rows)
             c = component(key, title, rows, repair, dependencies=[r["path"] for r in dependencies])

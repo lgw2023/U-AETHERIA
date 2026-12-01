@@ -101,7 +101,7 @@ static NSString *json(id value) {
     PetTouch *_touch;
     ProactiveCompanion *_companion;
     AppearanceWindow *_appearance;
-    NSString *_appearanceOwner, *_importFeedback;
+    NSString *_appearanceOwner, *_importFeedback, *_defaultDisk;
     NSDictionary *_importTask, *_importHandle;
     dispatch_queue_t _importCommands;
     BOOL _cancelImportSent;
@@ -370,10 +370,11 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     }
     if (!_hasPortrait) reasons[@"outfit/apply/default"] = @"默认全身待机原件缺失";
     BOOL importing = _importHandle || [_importTask[@"running"] boolValue];
-    for (NSString *key in @[@"base", @"work"])
+    for (NSString *key in @[@"default", @"base", @"work"])
         if (importing) reasons[[@"import/" stringByAppendingString:key]] = @"请等待当前安装结束";
     if (_cancelImportSent || ![_appearanceOwner isEqual:_importHandle[@"owner"]])
         reasons[@"import/cancel"] = @"当前面板没有可取消的安装";
+    state[@"default_disk"] = _defaultDisk ?: @"正在检查私有安装";
     state[@"import_task"] = _importTask ?: @{};
     state[@"import_feedback"] = _importFeedback ?: @"";
     state[@"reasons"] = reasons;
@@ -400,7 +401,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSDictionary *handle = @{@"owner":owner, @"import_id":NSUUID.UUID.UUIDString.lowercaseString};
     _importHandle = handle;
     _cancelImportSent = NO;
-    _importFeedback = [NSString stringWithFormat:@"正在提交%@安装", [outfit isEqual:@"base"] ? @"基础装" : @"工作装"];
+    _importFeedback = [NSString stringWithFormat:@"正在提交%@安装", [outfit isEqual:@"default"] ? @"默认资源" : ([outfit isEqual:@"base"] ? @"基础装" : @"工作装")];
     [self refreshAppearance];
     NSMutableDictionary *fields = [handle mutableCopy];
     fields[@"outfit"] = outfit;
@@ -434,8 +435,9 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     NSOpenPanel *picker = NSOpenPanel.openPanel;
     _samplePicker = picker;
     NSString *name = [outfit isEqual:@"base"] ? @"基础装 C03 完整" : @"工作装完整或十四源";
-    picker.allowedFileTypes = @[@"zip", @"json"];
-    picker.message = [NSString stringWithFormat:@"选择%@样本 ZIP 或顶层 sample.json", name];
+    BOOL isDefault = [outfit isEqual:@"default"];
+    picker.allowedFileTypes = isDefault ? @[@"zip"] : @[@"zip", @"json"];
+    picker.message = isDefault ? @"选择已登记的八模型精选 ZIP" : [NSString stringWithFormat:@"选择%@样本 ZIP 或顶层 sample.json", name];
     __weak PetController *weak = self;
     [picker beginSheetModalForWindow:_appearance.window completionHandler:^(NSModalResponse response) {
         PetController *s = weak;
@@ -1409,8 +1411,10 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
             self->_polling = NO;
             if (self->_finishing) return;
             if (observingOwner == self->_appearanceOwner || [observingOwner isEqual:self->_appearanceOwner] || self->_outfits.reconciling) {
-                if (self->_appearance.window && [observingOwner isEqual:self->_appearanceOwner])
+                if (self->_appearance.window && [observingOwner isEqual:self->_appearanceOwner]) {
+                    self->_defaultDisk = r[@"default_disk"];
                     [self observeImport:r[@"import_task"]];
+                }
                 if (r[@"appearance"][@"identity"] && [scope isEqual:[self->_outfits observation]])
                     self->_appearanceIdentity = r[@"appearance"][@"identity"];
                 [self->_outfits observed:r[@"appearance"] forScope:scope];
