@@ -16,7 +16,7 @@ Core 收到失效帧或 Helper 结束通知时取得 SQLite 写锁，复核开�
 
 ## 本机专项
 
-本机原件分别在 `/Volumes/SSD1/.aetheria-a23/` 和 `~/.aetheria-a23/`。模型接收方均为 loopback，使用隔离角色、会话及凭据。公开提交只记录脱敏结果。A22 基线为 `da0f709cf2b1d6f4f3dd153ca927dfb1527ac0e4`。QA 和普通候选包的运行源码均为 `f4de74753e5b8fc31111590c477d28f3d27ae58c`。
+本机原件分别在 `/Volumes/SSD1/.aetheria-a23/` 和 `~/.aetheria-a23/`。模型接收方均为 loopback，使用隔离角色、会话及凭据。公开提交只记录脱敏结果。A22 基线为 `da0f709cf2b1d6f4f3dd153ca927dfb1527ac0e4`。正式 QA 包及正常候选包的构建提交均为 `8d9f69be98021589eed22f9740021ae69e2c212b`。两包沿用启动器的 macOS 15.7 最低部署目标。
 
 | 专项 | 验证与证据 |
 | --- | --- |
@@ -25,6 +25,6 @@ Core 收到失效帧或 Helper 结束通知时取得 SQLite 写锁，复核开�
 | 监督与连接 | 真实 Host/Core 配合合成管道 Helper。直接访问原始观察与预览设置被拒绝。无 surface 时零进程。强杀后的新 Helper 保持静默，失去心跳后仍会被回收。重连的首次 active 没有产生恢复标记。检查退出后的 socket、子进程、缓存及监督计时器。见 `restricted-host.log`。 |
 | 旧 Core | 从 A22 正常包启动隔离的 v16 Host，桥识别该连接没有情境能力。新配置没有生效，连接关闭后外部 Host 仍在运行，未创建额外采集器或 HTTP 请求。见 `old-core.json`。 |
 | 真实模型出站 | 五组 DSH/loopback 交错分别经过 fetch 前、半流、终态、绘制前和展示后。每组先验证 idle 时准入与 POST 均为 0。恢复资格以后的五组 POST 数依次为 0、1、1、1、1。逐字段检查实际接收的固定指令、角色名、语言和 scheduled_check_in。所有失效事件均无法再次领取或绘制。半流中停止 Helper 后，显式聊天独立受理并完成。见 `release-races.jsonl`。 |
-| 预编译组件 | 两类包均有 123 个清单内文件。逐项对照 Git 内容、运行文件、包内相对路径、签名及 CDHash。普通 IdleState 的未定义符号包含会话及输入时间差 API。正常包拒绝合成输入开关。见 `normal-release.json`、`qa-release.json` 和 `idle-symbols.txt`。 |
+| 预编译组件 | 两类包均有 123 个清单内文件。逐项对照 Git 内容、运行文件、包内相对路径、签名及 CDHash。普通 IdleState 的未定义符号包含会话及输入时间差 API。正常包拒绝合成输入开关。见 `normal-macos15.json`、`qa-macos15.json` 和 `idle-symbols.txt`。 |
 
 合成帧和受控时钟用于重现失效顺序。真实系统采集、签名包 AppKit 赋图和连续的可见时长分别取证。物理睡眠、人工锁屏和切换 macOS 登录账户未安排实机验收。OD-007、OD-009、OD-027、OD-031、OD-033、OD-034 保持开放。
