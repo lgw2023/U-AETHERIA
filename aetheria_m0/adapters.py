@@ -50,13 +50,19 @@ class DSHAdapter:
 
     @classmethod
     @asynccontextmanager
-    async def open(cls, config, session):
+    async def open(cls, config, session, *, proactive=None):
         live = getattr(config, "live", None)
         root = config.state / "runtime"
         if live:
             live.check(config.state)
             root = live.runtime_root(config.state)
+        if proactive:
+            event, root = proactive
+            if not live:
+                raise ProtocolError("route_disabled_or_changed")
         env = isolated_environment(root)
+        if proactive:
+            env["AETHERIA_PROACTIVE_EVENT"] = event
         workspace = root / "workspace"
         workspace.mkdir(mode=0o700, exist_ok=True)
         package = json.loads((config.dsh.parent.parent / "package.json").read_text())
@@ -74,6 +80,8 @@ class DSHAdapter:
             base = route["endpoint"]
             model_options = {"provider": route["provider"], "model": route["model"],
                              "maxTokens": route["max_output_tokens"], "reasoningEffort": "off"}
+            if proactive:
+                model_options["maxTokens"] = min(128, route["max_output_tokens"])
             # A one-entry text catalog disables official listing and its idle refresh.
             options = {"apiKeyEnv": ref, "baseURL": base, "models": [{"id": route["model"]}],
                        "modelsMaxAgeMs": 0, "streamIdleTimeoutMs": 30000, "retryPolicy": {"mode": "normal", "maxRetries": 0}}
@@ -85,7 +93,7 @@ class DSHAdapter:
             if BINDING in os.environ:
                 env[BINDING] = os.environ[BINDING]
             env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
-                       AETHERIA_LIVE_TOKENS=str(route["max_output_tokens"]), AETHERIA_LIVE_REVISION=live.revision,
+                       AETHERIA_LIVE_TOKENS=str(model_options["maxTokens"]), AETHERIA_LIVE_REVISION=live.revision,
                        AETHERIA_LIVE_GRANT=live.grant,
                        AETHERIA_LIVE_CONFIG=str(config.state / "live-route.json"),
                        AETHERIA_LIVE_WITNESS=str(witness / session))
@@ -160,9 +168,16 @@ class DSHAdapter:
         if not result.get("accepted"):
             raise ProtocolError("history_seed_rejected")
 
+    async def proactive_prompt(self, text, instruction, deadline):
+        await self.bridge.call("admitProactive", dict(text=text, instruction=instruction, deadline=deadline))
+        return await self.prompt(text)
+
     async def submit(self, text):
         if self.live:
             await self.bridge.call("admitText", {"text": text})
+        return await self.prompt(text)
+
+    async def prompt(self, text):
         result = await self.sdk.call("session/prompt", {"sessionId": self.session,
                                                        "contentBlocks": [{"type": "text", "text": text}]}, sdk=True)
         return result["messageId"]

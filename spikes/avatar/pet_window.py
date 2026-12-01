@@ -176,7 +176,9 @@ def owned_host(args):
         if getattr(args, "perception_preview", False):
             cmd.append("--perception-preview")
         if interval := getattr(args, "proactive_test_interval", None):
-            cmd.extend(["--fixture-faults", "--proactive-test-interval", str(interval)])
+            if args.start_host != "live":
+                cmd.append("--fixture-faults")
+            cmd.extend(["--proactive-test-interval", str(interval)])
         if getattr(args, "cognitive_context_preview", False):
             cmd.append("--cognitive-context-preview")
         if args.start_host in ("dsh", "live"):

@@ -44,6 +44,7 @@ class Proactive:
         self.clock, self.monotonic = clock, monotonic
         self.calendar = calendar or self.local_calendar
         self.frequencies = FREQUENCIES if frequencies is None else frequencies
+        self.generator = None
         self.presence = None
         self.last_sample = None
         self.ticks = 0
@@ -58,6 +59,7 @@ class Proactive:
 
     def boot(self):
         with self.db:
+            self.db.execute("UPDATE proactive_attempts SET generation='unknown' WHERE generation='admitted'")
             event = self.open_event()
             if event:
                 now = self.clock()
@@ -73,9 +75,9 @@ class Proactive:
                               scope[:2]).fetchone()
         if row is None:
             return dict(version=1, enabled=False, frequency="occasional", quiet_start=None, quiet_end=None,
-                        paused_until=None, next_due=None)
+                        paused_until=None, next_due=None, content_mode="local", grant_id=None)
         return {k: bool(row[k]) if k == "enabled" else row[k] for k in
-                ("version", "enabled", "frequency", "quiet_start", "quiet_end", "paused_until", "next_due")}
+                ("version", "enabled", "frequency", "quiet_start", "quiet_end", "paused_until", "next_due", "content_mode", "grant_id")}
 
     def target(self, scope):
         character = self.store.identity.get(scope.character_id)
@@ -91,7 +93,12 @@ class Proactive:
             SELECT * FROM proactive_events WHERE (owner_id,character_id)=(?,?) AND displayed_at IS NOT NULL
             ORDER BY rowid DESC LIMIT 1
         """, scope[:2]).fetchone()
-        return {**names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
+        latest = self.db.execute("""
+            SELECT content_mode,status,outcome,event_id FROM proactive_events
+            WHERE (owner_id,character_id)=(?,?) ORDER BY rowid DESC LIMIT 1
+        """, scope[:2]).fetchone()
+        model = self.generator.review(scope) if self.generator else {"available": False}
+        return {"model": model, "latest": dict(latest) if latest else None, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
                 "last": self.project(last) if last else None, "now": self.clock()}
 
     def receipt(self, scope, key):
@@ -118,15 +125,25 @@ class Proactive:
             if not isinstance(change, dict) or change.get("stamp") != list(stamp):
                 raise Rejected("stale_binding")
             now = self.clock()
-            self.apply_change(settings, {k: v for k, v in change.items() if k != "stamp"}, now)
+            change = {k: v for k, v in change.items() if k != "stamp"}
+            if "enabled" in change:
+                mode = change.pop("content_mode", "local")
+                if mode == "model" and change["enabled"] is True and self.generator:
+                    self.generator.authorize(scope, settings, change.pop("authorization", None))
+                elif mode == "local" or (mode == "model" and change["enabled"] is False):
+                    settings["content_mode"] = mode
+                else:
+                    raise Rejected("invalid_request")
+            self.apply_change(settings, change, now)
             settings["version"] += 1
             self.db.execute("""
-                INSERT INTO proactive_settings VALUES (?,?,?,?,?,?,?,?,?)
+                INSERT INTO proactive_settings VALUES (?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(owner_id,character_id) DO UPDATE SET version=excluded.version, enabled=excluded.enabled,
                   frequency=excluded.frequency,quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,
-                  paused_until=excluded.paused_until,next_due=excluded.next_due
+                  paused_until=excluded.paused_until,next_due=excluded.next_due,
+                  content_mode=excluded.content_mode,grant_id=excluded.grant_id
             """, (*scope[:2], *(settings[k] for k in ("version", "enabled", "frequency", "quiet_start",
-                                                     "quiet_end", "paused_until", "next_due"))))
+                                                     "quiet_end", "paused_until", "next_due", "content_mode", "grant_id"))))
             event = self.open_event()
             if event and (event["owner_id"], event["character_id"]) == scope[:2]:
                 self.end(event, now, "suppressed", "settings_changed")
@@ -208,6 +225,11 @@ class Proactive:
             reason = "binding_changed"
         else:
             reason = self.gate(p, settings, now, mono)
+        if not reason and event["content_mode"] == "model":
+            try:
+                self.generator.current(event)
+            except Rejected as exc:
+                reason = str(exc)
         if reason:
             self.end(event, now, "suppressed", reason)
             return None
@@ -240,18 +262,28 @@ class Proactive:
             self.presence = None
 
     def schedule(self, presence, settings, now, due, outcome):
+        event = new_id()
+        mode = settings["content_mode"]
+        message = None
+        if not outcome:
+            if mode == "model":
+                try:
+                    self.generator.admit(event, presence, settings, now)
+                except Rejected as exc:
+                    outcome = str(exc)
+            else:
+                message = MESSAGES[(due // self.frequencies[settings["frequency"]]) % len(MESSAGES)]
         status = "suppressed" if outcome else "pending"
-        message = None if outcome else MESSAGES[(due // self.frequencies[settings["frequency"]]) % len(MESSAGES)]
         self.db.execute("UPDATE proactive_settings SET next_due=? WHERE (owner_id,character_id)=(?,?)",
                         (now + self.frequencies[settings["frequency"]], *presence.scope[:2]))
         self.db.execute("""
             INSERT INTO proactive_events(event_id,owner_id,character_id,conversation_id,permission_version,
                 conversation_version,context_generation,settings_version,surface_id,policy_version,reason,message,
-                due_at,created_at,expires_at,status,outcome,settled_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-        """, (new_id(), *presence.scope, *presence.stamp, settings["version"], presence.surface,
+                due_at,created_at,expires_at,status,outcome,settled_at,content_mode)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (event, *presence.scope, *presence.stamp, settings["version"], presence.surface,
               POLICY_VERSION, "scheduled_check_in", message, due, now, now + TTL, status, outcome,
-              now if outcome else None))
+              now if outcome else None, mode))
         self.db.execute("""
             DELETE FROM proactive_events WHERE rowid <=
                 (SELECT rowid FROM proactive_events ORDER BY rowid DESC LIMIT 1 OFFSET ?)
@@ -263,7 +295,7 @@ class Proactive:
     @staticmethod
     def project(event):
         return {k: event[k] for k in ("event_id", "character_id", "conversation_id", "policy_version",
-                                       "reason", "message", "status", "outcome", "created_at", "expires_at",
+                                       "reason", "message", "content_mode", "status", "outcome", "created_at", "expires_at",
                                        "displayed_at", "settled_at")} | {
             "stages": json.loads(event["stages"]) if event["stages"] else []
         }
@@ -297,7 +329,7 @@ class Proactive:
                                      p.since if previous else now, mono + LEASE)
                 self.presence = candidate
                 event = self.reconcile(now, mono, jumped)
-                return {"event_id": event["event_id"], "status": event["status"]} if event else {}
+                return {"event_id": event["event_id"], "status": event["status"]} if event and event["message"] else {}
             if method == "proactive_retire":
                 if matching:
                     self.presence = None
@@ -313,7 +345,7 @@ class Proactive:
                 """, (request["event_id"], *scope, surface)).fetchone()
                 if row and row["status"] == request["action"] and row["status"] in ("closed", "continued"):
                     return {"status": row["status"]}
-            if not event or event["event_id"] != request["event_id"]:
+            if not event or not event["message"] or event["event_id"] != request["event_id"]:
                 return {}
             if method == "proactive_claim" and event["status"] == "pending":
                 self.db.execute("UPDATE proactive_events SET status='claimed' WHERE event_id=?", (event["event_id"],))

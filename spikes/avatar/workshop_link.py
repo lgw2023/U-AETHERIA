@@ -79,6 +79,9 @@ class WorkshopLink:
                     owner = asyncio.run(request(self.state, "owner"))
                     if owner.get("proactive_companion") != 1:
                         return {"error": "unsupported_version"}
+                    if (method == "proactive_configure" and isinstance(params.get("change"), dict)
+                            and params["change"].get("content_mode") == "model" and not owner.get("proactive_generation")):
+                        return {"error": "unsupported_version"}
                     params["owner_id"] = owner["owner_id"]
                 else:
                     params["surface_id"] = self.companion_surface

@@ -160,7 +160,8 @@ async def main(config):
         if config.cognitive_context_preview:
             args.append("--cognitive-context-preview")
         if config.proactive_test_interval is not None:
-            if config.adapter == "live" or not config.fixture_faults or not 10 <= config.proactive_test_interval <= 600:
+            if ((config.adapter != "live" and not config.fixture_faults) or not 10 <= config.proactive_test_interval <= 600
+                    or (config.adapter == "live" and read_route(config.state).public.get("mode") != "local_fixture")):
                 raise ProtocolError("invalid_request")
             args.extend(["--proactive-test-interval", str(config.proactive_test_interval)])
         if config.fixture_faults:

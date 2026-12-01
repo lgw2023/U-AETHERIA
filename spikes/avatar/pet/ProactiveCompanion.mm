@@ -56,7 +56,9 @@ static NSString *clockText(id number) {
     NSTextField *_tipReason;
     NSWindow *_settingsWindow;
     NSButton *_enable, *_save, *_pause, *_pauseLong, *_resume, *_refresh;
-    NSPopUpButton *_frequency;
+    NSPopUpButton *_frequency, *_mode, *_budget;
+    NSButton *_style, *_preference;
+    NSTextField *_sourceLabel;
     NSTextField *_start, *_end, *_status, *_latest, *_scopeLabel;
     NSAlert *_consent;
     NSDictionary *_settings, *_event;
@@ -168,14 +170,14 @@ static NSString *clockText(id number) {
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
-    NSTextField *label = [NSTextField labelWithString:@"本机主动陪伴"];
-    label.textColor = NSColor.secondaryLabelColor;
+    _sourceLabel = [NSTextField labelWithString:@""];
+    _sourceLabel.textColor = NSColor.secondaryLabelColor;
     _message = [CompanionLabel wrappingLabelWithString:@""];
     _message.maximumNumberOfLines = 3;
     _whyButton = [NSButton buttonWithTitle:@"查看原因" target:self action:@selector(why:)];
     _closeButton = [NSButton buttonWithTitle:@"关闭" target:self action:@selector(dismiss:)];
     _continueButton = [NSButton buttonWithTitle:@"继续聊天" target:self action:@selector(continueChat:)];
-    [stack addArrangedSubview:label];
+    [stack addArrangedSubview:_sourceLabel];
     [stack addArrangedSubview:_message];
     [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_whyButton, _continueButton, _closeButton]]];
     _tipReason = multiline(reasonText());
@@ -190,6 +192,9 @@ static NSString *clockText(id number) {
     if (!_event || ![self eligible] || nowMs() >= _until) { [self failedPresentation:@"ineligible"]; return; }
     NSPanel *pet = _pet;
     if (!_tip) [self buildTip];
+    BOOL generated = [_event[@"content_mode"] isEqual:@"model"];
+    _sourceLabel.stringValue = generated ? @"模型生成短句" : @"本机固定短句";
+    _tipReason.stringValue = [NSString stringWithFormat:@"%@ %@", _sourceLabel.stringValue, reasonText()];
     _drawTime = when;
     _message.stringValue = _event[@"message"];
     _message.presented = NO;
@@ -307,7 +312,7 @@ static NSString *clockText(id number) {
 - (void)continueChat:(id)sender { [self endTip:@"continued" then:self.openChat]; }
 
 - (void)buildSettings {
-    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,514,376)
+    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,558,464)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     _settingsWindow.releasedWhenClosed = NO;
     _settingsWindow.title = @"主动陪伴 · 本机实验";
@@ -315,6 +320,13 @@ static NSString *clockText(id number) {
     _enable = [NSButton checkboxWithTitle:@"对此角色启用主动陪伴" target:nil action:nil];
     _frequency = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_frequency addItemsWithTitles:@[@"较常 · 每小时", @"适中 · 每 3 小时", @"较少 · 每 6 小时"]];
+    _mode = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_mode addItemsWithTitles:@[@"本机固定短句", @"模型生成短句"]];
+    _mode.target = self; _mode.action = @selector(modeChanged:);
+    _budget = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_budget addItemsWithTitles:@[@"1",@"2",@"3",@"4",@"5",@"6",@"7",@"8"]];
+    _style = [NSButton checkboxWithTitle:@"表达风格" target:nil action:nil];
+    _preference = [NSButton checkboxWithTitle:@"互动偏好" target:nil action:nil];
     _start = [NSTextField textFieldWithString:@""]; _end = [NSTextField textFieldWithString:@""];
     _start.placeholderString = _end.placeholderString = @"HH:mm";
     [_start.widthAnchor constraintEqualToConstant:70].active = YES;
@@ -327,6 +339,7 @@ static NSString *clockText(id number) {
     _pauseLong = [NSButton buttonWithTitle:@"暂停 4 小时" target:self action:@selector(pause:)];
     _resume = [NSButton buttonWithTitle:@"恢复搭话" target:self action:@selector(pause:)];
     NSStackView *root = [NSStackView stackViewWithViews:@[_scopeLabel, _status, _enable,
+        [NSStackView stackViewWithViews:@[_mode, [NSTextField labelWithString:@"主动总额度"], _budget, _style, _preference]],
         [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"频率"], _frequency]],
         quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], _latest]];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -360,11 +373,18 @@ static NSString *clockText(id number) {
         binding[@"character_id"], binding[@"conversation_id"]]];
 }
 
+- (void)modeChanged:(id)sender {
+    [self controls];
+}
 - (void)controls {
     NSDictionary *settings = _settings[@"settings"];
     BOOL active = [_settings[@"active"] boolValue] && !_settingsBusy;
     BOOL enabled = [settings[@"enabled"] boolValue];
     _enable.enabled = _frequency.enabled = _start.enabled = _end.enabled = _save.enabled = active;
+    _mode.enabled = active && _settings[@"model"] != nil;
+    BOOL model = _mode.indexOfSelectedItem == 1;
+    _budget.enabled = active && model;
+    _style.enabled = _preference.enabled = active && model && [_settings[@"model"][@"persona_allowed"] boolValue];
     _pause.enabled = _pauseLong.enabled = active && enabled;
     id paused = settings[@"paused_until"];
     _resume.enabled = active && enabled && [paused isKindOfClass:NSNumber.class] &&
@@ -379,6 +399,11 @@ static NSString *clockText(id number) {
     _scopeLabel.stringValue = _settings ? [NSString stringWithFormat:@"%@ · %@", response[@"character"], response[@"conversation"]] :
         @"请选择有效的角色与会话";
     _enable.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    [_mode selectItemAtIndex:[row[@"content_mode"] isEqual:@"model"] ? 1 : 0];
+    NSDictionary *model = response[@"model"];
+    [_budget selectItemAtIndex:MAX(0, MIN(7, [model[@"max_calls"] integerValue] - 1))];
+    _style.state = [model[@"fields"] containsObject:@"expression_style"];
+    _preference.state = [model[@"fields"] containsObject:@"interaction_preference"];
     NSUInteger index = [frequencies() indexOfObject:row[@"frequency"] ?: @""];
     [_frequency selectItemAtIndex:index == NSNotFound ? 1 : index];
     _start.stringValue = clockText(row[@"quiet_start"]);
@@ -393,6 +418,17 @@ static NSString *clockText(id number) {
     id last = response[@"last"];
     _latest.stringValue = [last isKindOfClass:NSDictionary.class] ?
         [NSString stringWithFormat:@"最近一次搭话 · %@\n%@", last[@"message"], reasonText()] : @"尚无搭话记录。";
+    NSDictionary *latest = response[@"latest"];
+    if ([latest isKindOfClass:NSDictionary.class] && [latest[@"content_mode"] isEqual:@"model"]) {
+        NSDictionary *labels = @{@"budget_exhausted":@"额度已用尽", @"silent":@"模型选择静默", @"timeout":@"生成超时",
+            @"invalid_output":@"输出格式无效", @"generation_failed":@"生成失败", @"unknown":@"结果未知",
+            @"paused":@"暂停", @"quiet_hours":@"勿扰", @"ttl":@"已过期", @"busy":@"正在交互",
+            @"authorization_changed":@"需要重新核对授权", @"live_unavailable":@"文字服务不可用",
+            @"pending":@"等待展示", @"claimed":@"已领取", @"displayed":@"已实际展示",
+            @"closed":@"已展示并关闭", @"continued":@"已继续聊天", @"suppressed":@"本次已抑制"};
+        NSString *state = labels[[latest[@"outcome"] description]] ?: labels[latest[@"status"]] ?: @"已结束";
+        _latest.stringValue = [NSString stringWithFormat:@"模型生成短句 · %@\n%@", state, _latest.stringValue];
+    }
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_settings", @"notice":_status.stringValue,
         @"latest":_latest.stringValue, @"settings":row ?: @{}, @"window":@(_settingsWindow.windowNumber)});
@@ -440,6 +476,40 @@ static NSString *clockText(id number) {
     }
     NSMutableDictionary *change = [@{@"enabled":@(enabled), @"frequency":frequencies()[_frequency.indexOfSelectedItem]} mutableCopy];
     if (start) { change[@"quiet_start"] = start; change[@"quiet_end"] = end; }
+    BOOL model = _mode.indexOfSelectedItem == 1;
+    if (model) change[@"content_mode"] = @"model";
+    if (model && enabled) {
+        NSDictionary *review = _settings[@"model"];
+        if (![review[@"available"] boolValue]) {
+            _status.stringValue = @"请先在「文字服务设置」启用路由和凭据，再刷新核对。"; return;
+        }
+        NSMutableArray *fields = [NSMutableArray array];
+        if (_style.enabled && _style.state) [fields addObject:@"expression_style"];
+        if (_preference.enabled && _preference.state) [fields addObject:@"interaction_preference"];
+        NSInteger total = _budget.indexOfSelectedItem + 1, used = [review[@"used"] integerValue];
+        if (total < used) { _status.stringValue = @"总额度不能低于已用次数。"; return; }
+        change[@"authorization"] = @{@"review":review[@"review"], @"max_calls":@(total), @"fields":fields};
+        NSString *frequency = _frequency.titleOfSelectedItem;
+        NSString *quiet = start ? [NSString stringWithFormat:@"%@ 至 %@", _start.stringValue, _end.stringValue] : @"未设置";
+        _consent = [NSAlert new];
+        _consent.messageText = [@"核对模型主动陪伴 · " stringByAppendingString:_settings[@"character"]];
+        _consent.informativeText = [NSString stringWithFormat:
+            @"%@ · %@\n%@\n凭据来自%@，当前可用。\n\n发送固定指令、scheduled_check_in、角色名称和语言。%@%@"
+             "\n额外主动调用共 %ld 次，已用 %ld，剩余 %ld。每次最多 %@ 输出 tokens。"
+             "\n%@；勿扰 %@。可在此暂停、关闭或切回本机短句。已发送的数据由接收方处理。",
+             review[@"provider"], review[@"model"], review[@"messages_url"],
+             [review[@"credential_source"] isEqual:@"keychain"] ? @"钥匙串" : @"环境变量",
+             [fields containsObject:@"expression_style"] ? @"允许发送当前有效的表达风格。" : @"",
+             [fields containsObject:@"interaction_preference"] ? @"允许发送当前有效的互动偏好。" : @"",
+             (long)total, (long)used, (long)(total-used), review[@"max_tokens"], frequency, quiet];
+        [_consent addButtonWithTitle:@"授权并启用"]; [_consent addButtonWithTitle:@"取消"];
+        NSDictionary *scope = _binding;
+        [_consent beginSheetModalForWindow:_settingsWindow completionHandler:^(NSModalResponse response) {
+            self->_consent = nil;
+            if (response == NSAlertFirstButtonReturn && [scope isEqual:self->_binding]) [self commit:change];
+        }];
+        return;
+    }
     if (!enabled || [_settings[@"settings"][@"enabled"] boolValue]) { [self commit:change]; return; }
 
     _consent = [NSAlert new];
@@ -516,6 +586,9 @@ static NSString *clockText(id number) {
         [_frequency selectItemAtIndex:[command[@"frequency"] integerValue]];
         _start.stringValue = command[@"start"] ?: @"";
         _end.stringValue = command[@"end"] ?: @"";
+        if (command[@"model"]) [_mode selectItemAtIndex:[command[@"model"] boolValue] ? 1 : 0];
+        if (command[@"budget"]) [_budget selectItemAtIndex:[command[@"budget"] integerValue]-1];
+        [self modeChanged:nil];
         [_save performClick:nil];
     } else if ([action isEqual:@"consent"]) [_consent.buttons.firstObject performClick:nil];
     else if ([action isEqual:@"pause"]) [_pause performClick:nil];

@@ -4,14 +4,16 @@ import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
+import { sendProactive } from './proactive_transport.mjs'
+
 const env = process.env
 const transport = globalThis.fetch
 let permit
 let used = false
 
-export function admit(text, context, selectedSource) {
+export function admit(text, context, selectedSource, deadline) {
   if (permit || used) throw Error('duplicate_admission')
-  permit = { text, context, selectedSource }
+  permit = { text, context, selectedSource, deadline }
 }
 
 const fields = new Set(['values', 'core_trait', 'self_definition', 'boundaries', 'interest', 'habit',
@@ -100,15 +102,16 @@ if (env.AETHERIA_LIVE_CONFIG) {
         body.stream !== true || (body.tools ?? []).length ||
         !body.messages.some(m => m.role === 'user' && m.content.some(b => b.type === 'text' && b.text === admission.text)))
       throw Error('route_mismatch')
+    const proactive = Boolean(env.AETHERIA_PROACTIVE_EVENT)
     const marker = '\nAETHERIA_HISTORY_V1 '
     const markerIndex = admission.context.indexOf(marker)
-    if (markerIndex < 0) throw Error('route_mismatch')
-    const archive = JSON.parse(admission.context.slice(markerIndex + marker.length))
+    if (!proactive && markerIndex < 0) throw Error('route_mismatch')
+    const archive = proactive ? null : JSON.parse(admission.context.slice(markerIndex + marker.length))
     const config = JSON.parse(configBytes)
     if (config.enabled !== true || config.approved_scope !== env.AETHERIA_LIVE_GRANT ||
         config.endpoint !== env.DEEPSEEK_BASE_URL || config.provider !== 'deepseek-official' ||
         config.model !== body.model || config.credential_ref !== env.AETHERIA_LIVE_REF ||
-        config.max_output_tokens !== body.max_tokens) throw Error('unapproved_request')
+        (proactive ? Math.min(128, config.max_output_tokens) : config.max_output_tokens) !== body.max_tokens) throw Error('unapproved_request')
     if (env.AETHERIA_KEYCHAIN_TARGET !== undefined) {
       const binding = JSON.parse(env.AETHERIA_KEYCHAIN_TARGET)
       const directory = dirname(env.AETHERIA_LIVE_CONFIG)
@@ -121,6 +124,16 @@ if (env.AETHERIA_LIVE_CONFIG) {
         if (db.prepare('SELECT id FROM owners WHERE local_slot=1').get()?.id !== binding.owner_id)
           throw Error('credential_target_mismatch')
       } finally { db.close() }
+    }
+    if (proactive) {
+      if (!Number.isSafeInteger(admission.deadline) || body.messages.length !== 1 ||
+          body.messages[0].role !== 'user' || body.messages[0].content.some(b => b.type !== 'text'))
+        throw Error('unapproved_request')
+      const payload = { model: body.model, max_tokens: body.max_tokens, stream: true,
+        system: admission.context, messages: [{ role: 'user', content: [{ type: 'text', text: admission.text }] }] }
+      return sendProactive(url, { method: 'POST', signal: options.signal, redirect: 'error', body: JSON.stringify(payload),
+        headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) },
+        payload, admission, transport)
     }
     const memoryAllowed = config.data_categories.includes('approved_character_memory')
     const personaAllowed = config.data_categories.includes('approved_character_persona')
