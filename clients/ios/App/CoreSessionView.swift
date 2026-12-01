@@ -23,7 +23,7 @@ struct CoreSessionRootView: View {
                 .tag(3)
             if store.conversationsEnabled {
                 NavigationStack { CoreConversationsView(store: store) }
-                    .tabItem { Label("会话", systemImage: "list.bullet.bubble") }
+                    .tabItem { Label("会话", systemImage: "list.bullet.rectangle") }
                     .tag(4)
             }
         }

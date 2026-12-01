@@ -13,7 +13,7 @@ struct CoreConversationBinding: View {
                 .fixedSize(horizontal: false, vertical: true)
             if let scope = store.state.scope {
                 Text("会话标识 \(scope.conversationID.prefix(12))")
-                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .font(.caption.monospaced()).foregroundStyle(.primary)
                     .accessibilityLabel("当前会话标识 \(scope.conversationID)")
                     .accessibilityIdentifier("core.conversations.current")
             }
@@ -96,7 +96,8 @@ struct CoreConversationsView: View {
                 Text("刷新会话列表").frame(maxWidth: .infinity, minHeight: 44)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.bordered)
+            .tint(.primary)
             .disabled(store.isSelectingConversation || !store.conversations.canLoadFirst)
             .accessibilityIdentifier("core.conversations.refresh")
             Button(action: store.nextConversations) {
@@ -104,6 +105,7 @@ struct CoreConversationsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .buttonStyle(.bordered)
+            .tint(.primary)
             .disabled(store.isSelectingConversation || !store.conversations.canLoadNext)
             .accessibilityIdentifier("core.conversations.next")
         }
@@ -117,7 +119,7 @@ struct CoreConversationsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("core.conversations.title.\(item.conversationID)")
                 Text("编号 \(item.number) · \(item.conversationID.prefix(12))")
-                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                    .font(.caption.monospaced()).foregroundStyle(.primary)
                     .accessibilityLabel("会话编号 \(item.number)，标识 \(item.conversationID)")
                     .fixedSize(horizontal: false, vertical: true)
                 Button { store.selectConversation(item) } label: {
@@ -126,6 +128,7 @@ struct CoreConversationsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(.bordered)
+                .tint(.primary)
                 .disabled(current || !store.canSelectConversation)
                 .accessibilityLabel(current ? "当前会话：\(item.displayTitle)，编号 \(item.number)"
                                      : "在\(item.displayTitle)聊天，会话编号 \(item.number)")
