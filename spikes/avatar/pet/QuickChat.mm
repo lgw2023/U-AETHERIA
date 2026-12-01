@@ -70,7 +70,7 @@ static NSString *failure(NSString *code) {
     NSTextField *_mode;
     NSPopover *_basis;
     NSTextView *_basisText;
-    NSNumber *_bindingGeneration;
+    NSNumber *_bindingGeneration, *_assistedCapability;
     NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
@@ -866,6 +866,7 @@ static NSString *failure(NSString *code) {
             self->_socialOwner = socialOwner;
             self->_openSocial.toolTip = socialOwner ? nil : @"请升级本机 Core 以审核关系与角色情绪";
             self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
+            self->_assistedCapability = r[@"assisted_memory"];
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_newCharacter.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
             self->_editProfile.toolTip = managerOwner ? nil : @"请升级本机 Core 以校验编辑时的角色状态";
@@ -1152,7 +1153,11 @@ static NSString *failure(NSString *code) {
     _bindingGeneration = r[@"binding_generation"];
     binding[@"binding_generation"] = _bindingGeneration;
     if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
-    if (!_archived) [_memory bind:binding title:_heading.stringValue];
+    if (!_archived) {
+        NSMutableDictionary *memoryBinding = [binding mutableCopy];
+        memoryBinding[@"assisted_memory"] = _assistedCapability ?: @0;
+        [_memory bind:memoryBinding title:_heading.stringValue];
+    }
     NSDictionary *page = [r[@"page"] isKindOfClass:NSDictionary.class] ? r[@"page"] : nil;
     NSDictionary *oldRanges = _ranges;
     NSRange selection = _history.selectedRange;

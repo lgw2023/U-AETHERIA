@@ -438,7 +438,14 @@ def run(opts):
 
             stack.enter_context(patch.object(WorkshopLink, "companion", drop))
         endpoint = stack.enter_context(provider())
-        if opts.model:
+        if opts.assisted:
+            from aetheria_m0.live import MEMORY_CATEGORIES
+            from assisted_memory_acceptance import reply
+            args.start_host, args.provider_port = "live", None
+            route = configure_route(core, endpoint, calls=16,categories=MEMORY_CATEGORIES)
+            stack.enter_context(patch.dict(os.environ,{route["credential_ref"]:endpoint.key}))
+            endpoint.responder = reply
+        elif opts.model:
             args.start_host, args.provider_port = "live", None
             route = configure_route(core, endpoint, calls=4 if opts.social_matrix else 2)
             stack.enter_context(patch.dict(os.environ,{route["credential_ref"]:endpoint.key}))
@@ -464,7 +471,10 @@ def run(opts):
             connection = None
             clients = stack.enter_context(ExitStack())
             pet = clients.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
-        if opts.social_review_faults:
+        if opts.assisted:
+            from assisted_memory_acceptance import run as assisted_run
+            pids = assisted_run(opts,pet,endpoint,core,scope,out,visible)
+        elif opts.social_review_faults:
             assert not connection
             from social_acceptance import recovered_review, review_faults
             pending = review_faults(pet, endpoint, core, scope, out)
@@ -538,6 +548,7 @@ if __name__ == "__main__":
     cli.add_argument("--social-idle", action="store_true")
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--contextual", action="store_true")
+    cli.add_argument("--assisted", action="store_true")
     cli.add_argument("--residency", action="store_true")
     cli.add_argument("--interval", type=int, default=20)
     cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)

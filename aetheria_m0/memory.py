@@ -22,6 +22,7 @@ def time_bound(value):
 class Memory:
     def __init__(self, db, identity, extractor=None):
         self.db = db
+        self.assisted = db.execute('PRAGMA user_version').fetchone()[0] >= 19
         self.identity = identity
         self.extractor = extractor if extractor is not None else LocalChineseExtractor()
 
@@ -84,6 +85,16 @@ class Memory:
                 if admitted["permission_version"] != permission:
                     raise Rejected("evidence_unavailable")
                 return {"candidate_id": admitted["candidate_id"]}
+            if self.assisted:
+                other = self.db.execute("""
+                    SELECT e.permission_version,r.candidate_id FROM assisted_results r
+                    JOIN memory_evidence e ON e.id=r.evidence_id
+                    WHERE (e.owner_id,e.character_id,e.source_event_id)=(?,?,?)
+                """, (*scope, source_event_id)).fetchone()
+                if other:
+                    if other["permission_version"] != permission:
+                        raise Rejected("evidence_unavailable")
+                    return {"candidate_id": other["candidate_id"]}
             evidence_id = new_id()
             source = Source(raw["kind"], raw["actor_kind"], raw["content"] or "", raw["state"])
             proposed = self.extractor.extract(source)
@@ -108,7 +119,7 @@ class Memory:
               AND v.status='active'
         """, (*scope, subject, memory_type, topic)).fetchone()
 
-    def propose(self, scope, permission, raw, claim):
+    def propose(self, scope, permission, raw, claim, *, creator=None):
         subject = self.subject(scope, claim.subject_kind) if claim.subject_kind in {"owner", "character"} else None
         if claim.topic.startswith("relationship.external."):
             # This closed assertion explicitly names an already confirmed, role-local Actor ID.
@@ -139,7 +150,7 @@ class Memory:
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (candidate, *scope, subject, claim.subject_kind, claim.memory_type, claim.topic, claim.content,
               claim.sensitivity, VISIBILITY, permission, raw["occurred_at"], raw["received_at"], 0.5, 0.5,
-              int(claim.explicit_request), signature, base, self.extractor.name, now_ms()))
+              int(claim.explicit_request), signature, base, creator or self.extractor.name, now_ms()))
         return candidate
 
     def candidate(self, scope, candidate_id):
@@ -157,10 +168,13 @@ class Memory:
         """, (*scope, subject, topic)).fetchone())
 
     def evidence(self, scope, *, candidate=None, memory=None, version=None, limit=20, after=0):
+        table = "candidate_sources" if self.assisted else "memory_extractions"
         if candidate:
-            link = "JOIN memory_extractions r ON r.evidence_id=e.id WHERE r.candidate_id=?"
+            metadata = f"JOIN {table} q ON q.evidence_id=e.id"
+            link = "WHERE q.candidate_id=?"
             keys = (candidate,)
         else:
+            metadata = f"JOIN {table} q ON q.evidence_id=e.id"
             link = "JOIN memory_source_links r ON r.evidence_id=e.id WHERE r.memory_id=? AND r.version=?"
             keys = (memory, version)
         return [dict(row) for row in self.db.execute(f"""
@@ -172,7 +186,7 @@ class Memory:
                            WHERE (s.owner_id,s.character_id,s.operation)=(x.owner_id,x.character_id,x.operation)) AS suppressed
             FROM memory_evidence e JOIN experience_sources x ON x.source_event_id=e.source_event_id
             JOIN conversation_history h ON h.seq=x.history_seq
-            JOIN memory_extractions q ON q.evidence_id=e.id
+            {metadata}
             {link} AND (e.owner_id,e.character_id)=(?,?) AND x.history_seq>?
             ORDER BY x.history_seq,e.id LIMIT ?
         """, (*keys, *scope, after, limit))]
@@ -188,6 +202,13 @@ class Memory:
             self.usable_ids(scope, permission, memory=memory, version=version)
         rows = self.evidence(scope, candidate=candidate, memory=memory, version=version,
                              limit=limit+1, after=time_bound(after))
+        if self.assisted:
+            for ref in rows[:limit]:
+                if ref["permission_version"] == permission and not ref["suppressed"]:
+                    result = self.db.execute("SELECT quote FROM assisted_results WHERE evidence_id=?",
+                                             (ref["evidence_id"],)).fetchone()
+                    if result:
+                        ref["quote"] = result[0]
         return {"items": rows[:limit], "next_cursor": rows[limit-1]["history_seq"] if len(rows) > limit else None}
 
     def usable_ids(self, scope, permission, *, candidate=None, memory=None, version=None):
@@ -231,6 +252,16 @@ class Memory:
         conflicts.extend({"kind": "pending_disagreement", "candidate_id": row["id"]} for row in alternatives)
         if "evidence_unavailable" in blocks:
             candidate["content"] = None
+        if self.assisted and not blocks:
+            source = self.db.execute("""SELECT quote,proposed_value,qualifiers,rules_version FROM assisted_results
+                                       WHERE candidate_id=? ORDER BY evidence_id LIMIT 1""", (candidate_id,)).fetchone()
+            if source:
+                candidate["proposal"] = {**dict(source), "qualifiers": json.loads(source["qualifiers"])}
+                candidate["owner_edited"] = bool(self.db.execute(
+                    "SELECT 1 FROM memory_reviews WHERE candidate_id=? AND action='edit' LIMIT 1",
+                    (candidate_id,)).fetchone())
+                if current and not current["forgotten"] and current["permission_version"] == permission:
+                    candidate["current_content"] = current["content"]
         candidate.pop("signature")
         return {**candidate, "blocks": blocks, "conflicts": conflicts, "evidence_refs": sources}
 
@@ -243,7 +274,7 @@ class Memory:
             ORDER BY id LIMIT ?
         """, (*scope, status, after or "", limit + 1)).fetchall()
         return {"items": [{key: value for key, value in self.inspect(character, row["id"]).items()
-                           if key not in {"evidence_refs", "conflicts"}} for row in rows[:limit]],
+                           if key not in {"evidence_refs", "conflicts", "proposal", "current_content"}} for row in rows[:limit]],
                 "next_cursor": rows[limit-1]["id"] if len(rows) > limit else None}
 
     def review(self, character, target, request_key, change):
@@ -342,7 +373,7 @@ class Memory:
 
     def edit_candidate(self, scope, row, change):
         content = change.get("content", row["content"])
-        if not allowed_edit(row["memory_type"], row["topic"], content):
+        if not self.can_edit(row, content, assisted=row["created_by"] == "memory_extraction"):
             raise Rejected("proposal_unverified")
         subject = change.get("subject_actor_id", row["subject_actor_id"])
         if subject is None:
@@ -362,6 +393,18 @@ class Memory:
             UPDATE memory_candidates SET content=?,subject_actor_id=?,version=version+1,base_version=? WHERE id=?
         """, (content, subject, base, row["id"]))
         return {"candidate_id": row["id"], "status": "pending", "version": row["version"] + 1}
+
+    @staticmethod
+    def can_edit(row, content, *, assisted):
+        if assisted:
+            from .assisted_claim import editable
+            return row["memory_type"] == "fact" and editable(row["topic"], content)
+        return allowed_edit(row["memory_type"], row["topic"], content)
+
+    def assisted_version(self, memory, version):
+        return self.assisted and self.db.execute(
+            "SELECT 1 FROM assisted_versions WHERE memory_id=? AND version=?", (memory, version)
+        ).fetchone() is not None
 
     def current_item(self, scope, memory_id):
         row = self.db.execute("""
@@ -386,7 +429,7 @@ class Memory:
             raise Rejected("evidence_unavailable")
         evidence = self.usable_ids(scope, permission, memory=memory_id, version=row["version"])
         content = change.get("content")
-        if not allowed_edit(row["memory_type"], row["topic"], content):
+        if not self.can_edit(row, content, assisted=self.assisted_version(memory_id, row["version"])):
             raise Rejected("proposal_unverified")
         if row["valid_until"] is not None and row["valid_until"] <= timestamp:
             raise Rejected("evidence_unavailable")
@@ -411,6 +454,9 @@ class Memory:
             INSERT INTO memory_versions VALUES (?,?,?,?,?,'ordinary',?,?,?,?,?,?,?,'active',?,?,?,?)
         """, (*scope, memory_id, version, row["content"], permission, row["occurred_at"], row["received_at"],
               valid_from, valid_until, row["confidence"], row["importance"], reason, review_id, actor, timestamp))
+        if self.assisted and (row["created_by"] == "memory_extraction"
+                or self.assisted_version(memory_id, version - 1)):
+            self.db.execute("INSERT INTO assisted_versions VALUES (?,?,?,?)", (*scope, memory_id, version))
         self.db.executemany("INSERT INTO memory_source_links VALUES (?,?,?,?,?)",
                             [(*scope, memory_id, version, eid) for eid in evidence])
 
@@ -425,12 +471,13 @@ class Memory:
             SELECT DISTINCT owner_id,character_id,evidence_id,? FROM memory_source_links WHERE memory_id=?
             ON CONFLICT DO NOTHING
         """, (marker, memory_id))
-        self.db.execute("""
+        table = "candidate_sources" if self.assisted else "memory_extractions"
+        self.db.execute(f"""
             INSERT INTO memory_suppressed_sources
             SELECT x.owner_id,x.character_id,x.evidence_id,? FROM memory_items i
             JOIN memory_candidates c ON (c.owner_id,c.character_id,c.subject_actor_id,c.topic)=
                                         (i.owner_id,i.character_id,i.subject_actor_id,i.topic)
-            JOIN memory_extractions x ON x.candidate_id=c.id WHERE i.id=?
+            JOIN {table} x ON x.candidate_id=c.id WHERE i.id=?
             ON CONFLICT DO NOTHING
         """, (marker, memory_id))
         self.db.execute("""

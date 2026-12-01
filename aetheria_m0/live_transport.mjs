@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
+import { sendExtraction } from './extraction_transport.mjs'
 import { sendProactive } from './proactive_transport.mjs'
 
 const env = process.env
@@ -74,9 +75,41 @@ async function sendCurrent(url, options, recordRequest) {
     if (!row || (row.current_generation !== null &&
         (row.accepted !== row.current_generation || row.seeded !== row.current_generation)))
       throw Error('context_reset')
+    // Check the exact purpose receipt of every included assisted version, including
+    // dependencies of old assistant replies, under the same SQLite read boundary.
+    if (env.AETHERIA_LIVE_CONFIG) checkRecall(db, session)
     recordRequest?.()
     return transport(url, options)
   } finally { db.close() }
+}
+
+function checkRecall(db, session) {
+  const pending = [session]
+  const seen = new Set()
+  const snapshot = db.prepare('SELECT metadata FROM context_builds WHERE session=?')
+  const parent = db.prepare('SELECT context_session FROM conversation_turns WHERE id=? AND conversation_id=?')
+  const consent = db.prepare(`SELECT r.receipt,v.valid_from,v.valid_until FROM eligible_assisted_recall r
+    JOIN memory_versions v USING(memory_id,version) WHERE r.memory_id=? AND r.version=?`)
+  while (pending.length) {
+    const current = pending.pop()
+    if (seen.has(current)) continue
+    seen.add(current)
+    const manifest = JSON.parse(snapshot.get(current)?.metadata ?? '{}').cognitive_manifest
+    if (!manifest) continue
+    for (const ref of manifest.included_refs.memory ?? []) {
+      if (!ref.recall_receipt) continue
+      const row = consent.get(ref.memory_id,ref.version)
+      const now = Date.now()
+      if (row?.receipt !== ref.recall_receipt || row.valid_from > now ||
+          (row.valid_until !== null && row.valid_until <= now)) throw Error('memory_use_revoked')
+    }
+    for (const ref of manifest.included_refs.conversation ?? []) {
+      if (ref.assistant_included) {
+        const prior = parent.get(ref.turn_id,manifest.conversation_id)?.context_session
+        if (prior) pending.push(prior)
+      }
+    }
+  }
 }
 
 if (env.AETHERIA_CONTEXT_DATABASE && !env.AETHERIA_LIVE_CONFIG) {
@@ -103,15 +136,17 @@ if (env.AETHERIA_LIVE_CONFIG) {
         !body.messages.some(m => m.role === 'user' && m.content.some(b => b.type === 'text' && b.text === admission.text)))
       throw Error('route_mismatch')
     const proactive = Boolean(env.AETHERIA_PROACTIVE_EVENT)
+    const extraction = Boolean(env.AETHERIA_EXTRACTION_REQUEST)
+    const dedicated = proactive || extraction
     const marker = '\nAETHERIA_HISTORY_V1 '
     const markerIndex = admission.context.indexOf(marker)
-    if (!proactive && markerIndex < 0) throw Error('route_mismatch')
-    const archive = proactive ? null : JSON.parse(admission.context.slice(markerIndex + marker.length))
+    if (!dedicated && markerIndex < 0) throw Error('route_mismatch')
+    const archive = dedicated ? null : JSON.parse(admission.context.slice(markerIndex + marker.length))
     const config = JSON.parse(configBytes)
     if (config.enabled !== true || config.approved_scope !== env.AETHERIA_LIVE_GRANT ||
         config.endpoint !== env.DEEPSEEK_BASE_URL || config.provider !== 'deepseek-official' ||
         config.model !== body.model || config.credential_ref !== env.AETHERIA_LIVE_REF ||
-        (proactive ? Math.min(128, config.max_output_tokens) : config.max_output_tokens) !== body.max_tokens) throw Error('unapproved_request')
+        (dedicated ? Math.min(extraction ? 256 : 128, config.max_output_tokens) : config.max_output_tokens) !== body.max_tokens) throw Error('unapproved_request')
     if (env.AETHERIA_KEYCHAIN_TARGET !== undefined) {
       const binding = JSON.parse(env.AETHERIA_KEYCHAIN_TARGET)
       const directory = dirname(env.AETHERIA_LIVE_CONFIG)
@@ -125,7 +160,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
           throw Error('credential_target_mismatch')
       } finally { db.close() }
     }
-    if (proactive) {
+    if (dedicated) {
       if (!Number.isSafeInteger(admission.deadline) || body.messages.length !== 1 || body.messages[0].role !== 'user')
         throw Error('unapproved_request')
       const [first, ...sdkNotes] = body.messages[0].content
@@ -137,7 +172,8 @@ if (env.AETHERIA_LIVE_CONFIG) {
         throw Error('unapproved_request')
       const payload = { model: body.model, max_tokens: body.max_tokens, stream: true,
         system: admission.context, messages: [{ role: 'user', content: [{ type: 'text', text: admission.text }] }] }
-      const response = await sendProactive(url, { method: 'POST', signal: options.signal, redirect: 'error', body: JSON.stringify(payload),
+      const send = extraction ? sendExtraction : sendProactive
+      const response = await send(url, { method: 'POST', signal: options.signal, redirect: 'error', body: JSON.stringify(payload),
         headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) },
         payload, admission, transport)
       if (!response.ok) {
