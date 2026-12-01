@@ -4,9 +4,10 @@ import re
 from typing import Protocol
 
 from .growth_signals import OBSERVATIONS
-from .social_signals import relationship_claim
+from .social_signals import DAILY_ALIASES, relationship_claim
 
-RULES_VERSION = "zh-fixture-3"
+RULES_VERSION = "zh-explicit-4"
+LEGACY_RULES = {"zh-fixture-1", "zh-fixture-2", "zh-fixture-3"}
 DRINKS = ("咖啡", "茶", "绿茶", "红茶", "水", "牛奶", "豆浆", "可可")
 DAYS = tuple("周" + day for day in "一二三四五六日")
 ACTIVITIES = ("读书计划", "散步", "拼图")
@@ -41,7 +42,7 @@ class Extractor(Protocol):
     def extract(self, source: Source) -> Claim | None: ...
 
 
-def admitted_claim(source):
+def admitted_claim(source, rules_version=RULES_VERSION):
     """Closed, synthetic vocabulary. No arbitrary raw text may become a Candidate."""
     if source.kind == "tool_result" and source.actor_kind == "agent" and source.state == "succeeded":
         return Claim("summary", "character", "interaction.tool", "已验证的受控工具交互")
@@ -60,6 +61,10 @@ def admitted_claim(source):
     explicit = prefix is not None
     if prefix:
         text = text[prefix.end():]
+    if rules_version == RULES_VERSION:
+        text = DAILY_ALIASES.get(text, text)
+    elif rules_version not in LEGACY_RULES:
+        return None
     relation = relationship_claim(text)
     if relation:
         # A closed fixture can include a Core-generated Actor ID. Memory checks

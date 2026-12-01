@@ -19,6 +19,10 @@ class Proposal:
     reason: str
 
 
+def shared_topic(topic):
+    return topic in ("relationship.joint_followthrough", "relationship.voluntary_sharing", "interaction.shared")
+
+
 def relationship_claim(text):
     if text in RELATIONSHIP_STATEMENTS:
         return "owner", "relationship." + RELATIONSHIP_STATEMENTS[text]
@@ -73,6 +77,24 @@ class LocalSocialAdapter:
 
     relationship = staticmethod(relationship_proposal)
     emotion = staticmethod(emotion_proposal)
+
+
+# These whole-statement aliases map onto the exact reviewed v1 meanings.
+# Keep punctuation and prefixes under the same extractor gate as v1.
+DAILY_ALIASES = {
+    "我们一起核对了分工，也都完成了约定的任务": "我们共同核对了分工并各自兑现约定",
+    "我们核对过分工，也都按约定完成了任务": "我们共同核对了分工并各自兑现约定",
+    "我们都愿意分享这次旅行的回忆": "我们自愿分享了旅行回忆",
+    "我们一起完成了阅读计划": "我们完成了读书计划",
+    "我和你一起完成了读书计划": "我们完成了读书计划",
+    "我们一起散完了步": "我们完成了散步",
+}
+DAILY_POLICY = "local-companion-hold-v1"
+DAILY_TTL = 30 * 60_000
+
+
+class DailySocialAdapter(LocalSocialAdapter):
+    rules_version = "social-zh-2"
 
 
 class EmotionDecay(Protocol):

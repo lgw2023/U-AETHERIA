@@ -264,6 +264,17 @@ class CognitiveTests(unittest.TestCase):
         self.assertTrue({"character_archived", "permission_version_changed"} <= reasons)
         self.assertEqual(archived["state"], "archived")
 
+    def test_stopping_character_emotion_withdraws_local_preview(self):
+        memory = self.approve("我们一起完成了阅读计划")
+        self.emotion(memory)
+        former = self.snapshot()
+        self.assertEqual(former.document["social"]["emotion"]["state"], "engaged")
+        self.store.emotion.review(self.scope.character_id, self.key(), {"action":"stop","expected_version":1})
+        checked = self.cognitive.check(self.scope, former.manifest)
+        self.assertFalse(checked.allows())
+        self.assertIn("emotion_stopped", {issue.reason for issue in checked.issues})
+        self.assertNotIn("emotion", self.snapshot().document.get("social", {}))
+
     def test_expiration_refreshes_future_context_and_forget_blocks_cold_output(self):
         walk = self.approve("我们完成了散步", 2)
         self.emotion(walk)

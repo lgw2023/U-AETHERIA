@@ -2,9 +2,7 @@
 #import "PortraitView.h"
 #import "../apple/Spike.h"
 #import <ImageIO/ImageIO.h>
-#ifdef PET_INSTRUMENTATION
 #import <CommonCrypto/CommonDigest.h>
-#endif
 
 typedef void (^ClipCompletion)(BOOL finished);
 
@@ -108,7 +106,9 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
 }
 
 - (NSImage *)expression:(NSString *)name {
-    NSUInteger column = [_options[@"expressions"] indexOfObject:name];
+    NSArray *names = _options[@"expressions"];
+    if (![names containsObject:name]) return nil;
+    NSUInteger column = [names indexOfObject:name];
     NSArray *images = [self expressionImages];
     return column < images.count ? images[column] : nil;
 }
@@ -375,7 +375,6 @@ static NSImage *placedFrame(NSImage *source, BOOL mirror, CGFloat drop) {
 }
 
 NSString *workshopImageDigest(NSImage *source) {
-#ifdef PET_INSTRUMENTATION
     CGImageRef image = [source CGImageForProposedRect:NULL context:nil hints:nil];
     if (!image) return nil;
     unsigned char pixels[32 * 32 * 4] = {};
@@ -390,9 +389,6 @@ NSString *workshopImageDigest(NSImage *source) {
     NSMutableString *hex = [NSMutableString new];
     for (unsigned char byte : digest) [hex appendFormat:@"%02x", byte];
     return hex;
-#else
-    return nil;
-#endif
 }
 
 - (NSString *)imageDigest { return workshopImageDigest(_view.image); }
@@ -419,6 +415,7 @@ NSString *workshopImageDigest(NSImage *source) {
     }
 }
 
+- (NSImage *)staticExpression:(NSString *)name { return [_art expression:name]; }
 - (NSImage *)smileImage { return [_art expression:@"自然微笑"]; }
 
 - (NSDictionary *)state {

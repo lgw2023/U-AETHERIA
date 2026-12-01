@@ -29,7 +29,7 @@ from pet_window import Catalog, Runtime, owned_host, parser, supervise
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import Rejected
 from aetheria_m0.host import SOCKET, secure_root
-from aetheria_m0.wire import ProtocolError
+from aetheria_m0.wire import ProtocolError, RequestRejected
 
 OUTPUT = threading.Lock()
 
@@ -126,6 +126,28 @@ def save(root, data, filename="profile.json"):
                 os.close(directory)
         finally:
             Path(tmp.name).unlink(missing_ok=True)
+
+
+def select_social_profile(root, core, stop):
+    # The active selection survives normal restarts. Selecting another data directory
+    # rotates it, even when the user subsequently returns to the first directory.
+    path = root / "social-selection.json"
+    previous = json.loads(path.read_bytes()) if path.exists() else {}
+    if previous.get("core") != str(core):
+        previous = dict(core=str(core), selection=uuid4().hex)
+        save(root, previous, path.name)
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            owner = asyncio.run(request(core, "owner"))
+            break
+        except RequestRejected as exc:
+            if str(exc) != "unavailable" or time.monotonic() >= deadline:
+                raise
+            if stop.wait(.1):
+                raise InterruptedError("启动已取消")
+    if owner.get("social_companion") == 1:
+        asyncio.run(request(core, "social_select_profile", owner_id=owner["owner_id"], selection=previous["selection"]))
 
 
 def preflight(data, restoring):
@@ -365,6 +387,7 @@ class Session:
                 if args.start_host:
                     args.host_credentials = self.load_credentials(data)
                 with owned_host(args) as host_process:
+                    select_social_profile(self.root, core, self.stop)
                     self.host_process = host_process
                     runtime = LocalRuntime(args, trace)
                     self.runtime = runtime

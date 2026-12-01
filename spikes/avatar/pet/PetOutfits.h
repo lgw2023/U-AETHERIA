@@ -28,6 +28,7 @@ typedef void (^PetDrawValidation)(void (^reply)(BOOL valid));
 @property(copy) void (^willChangePresentation)(BOOL manual);
 @property(copy) void (^willRetireStatic)(void);
 @property(readonly) PortraitView *touchPortrait;
+@property(readonly) PortraitView *companionPortrait;
 @property(readonly) NSString *staticSelection;
 @property(readonly) NSDictionary *staticOwnership;
 @property BOOL watchStaticBinding;

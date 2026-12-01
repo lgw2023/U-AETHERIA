@@ -25,6 +25,7 @@ NSString *workshopImageDigest(NSImage *image);
           assigned:(void (^)(NSUInteger index))assigned ended:(void (^)(BOOL finished))ended;
 @property(readonly) BOOL idleDrawn;
 - (NSImage *)smileImage;
+- (NSImage *)staticExpression:(NSString *)name;
 - (NSString *)imageDigest;
 - (void)cancelMotion;
 - (NSDictionary *)state;

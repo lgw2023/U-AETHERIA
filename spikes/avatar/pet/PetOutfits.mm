@@ -536,10 +536,14 @@ static NSImage *fullPortrait(NSData *data) {
 }
 - (BOOL)ownsPresentation { return (_active && ![self defaultActive]) || _preview || _ticket || _awaitingCore || _staticLoading; }
 - (PortraitView *)touchPortrait {
+    PortraitView *view = self.companionPortrait;
+    return view == _view && !self.expressionsInstalled ? nil : view;
+}
+- (PortraitView *)companionPortrait {
     if (_leaseInvalid || _reconciling || _awaitingCore || _motionRun || _candidateID || _receipt ||
         _ticket || _request || _preview || _staticLoading || _confirming || _view.didDraw || _portrait.didDraw) return nil;
     if (self.defaultPresented) return _portrait;
-    return self.expressionsInstalled && [self automaticScope] ? _view : nil;
+    return [self automaticScope] ? _view : nil;
 }
 - (NSDictionary *)staticOwnership {
     return @{@"active":_active ?: @{}, @"renderer_lease":_rendererLease ?: @"", @"revision":@(_revision)};

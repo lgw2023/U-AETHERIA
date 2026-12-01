@@ -54,6 +54,70 @@ def renderer_controls(app, bootstrap_pid, helper):
     return pid, act, press
 
 
+def installed_social(core, scope, out, act, press, endpoint):
+    from memory_acceptance import review, seed
+
+    char = scope.character_id
+    target = {"character_id":char,"owner_id":scope.owner_id}
+    title = f"关系与情绪 · 安装验收角色 · {char}"
+    def state():
+        return ipc(core,"social_status",**target)
+    def use(label):
+        press("companion-press",title,label)
+    def domain(label):
+        press("companion-segment",title,label)
+
+    press("inspect")
+    for texts in (("我们一起核对了分工，也都完成了约定的任务","我们核对过分工，也都按约定完成了任务"),("我们一起完成了阅读计划",)):
+        for text in texts:
+            event = seed(core,dict(character_id=char,conversation_id=scope.conversation_id),text)
+            candidate = ipc(core,"memory_extract",character_id=char,allow=True,source_event_id=event)["candidate_id"]
+        review(core,char,candidate,"accept")
+    assert len(endpoint.requests)==3
+    press("press","关系与情绪…")
+    before = state()
+    assert all(not row["enabled"] for row in before["settings"].values())
+    for index,(section,service,purpose,toggle) in enumerate((
+        ("与 Owner 的关系","relationship","wording","启用关系措辞联动"),
+        ("角色自身情绪","emotion","expression","启用情绪表情联动"))):
+        if index:
+            domain(section)
+        use("查看来源")
+        domain("已审核记忆")
+        use("允许评估所选记忆")
+        use("接受")
+        until(state,lambda r:r[service]["version"]==1)
+        use(toggle)
+        until(state,lambda r:r["settings"][purpose]["enabled"])
+    accepted = state()
+    press("close-window",title)
+    press("open-companion")
+    press("companion-check",SETTINGS,"1")
+    press("companion-press",SETTINGS,"保存")
+    press("companion-press",SETTINGS,"启用")
+    press("close-window","快捷聊天")
+    press("close-window",SETTINGS)
+    rows = until(lambda:ledger(core),lambda rows:any(r["status"]=="displayed" for r in rows),55)
+    event = next(r for r in rows if r["status"]=="displayed")
+    bubble = until(lambda:act("companion-state",BUBBLE),lambda r:r and event["message"] in r["labels"])
+    press("companion-press",BUBBLE,"查看原因")
+    why = until(lambda:act("companion-state",BUBBLE),lambda r:r and any("default/认真" in s for s in r["labels"]))
+    with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+        frozen,visual=map(json.loads,db.execute("SELECT frozen,visual FROM proactive_social WHERE event_id=?",(event["event_id"],)).fetchone())
+    assert visual["resource"]=="default/认真" and len(visual["digest"])==64 and not visual["fallback"]
+    assert event["message"]=="想一起理理思路吗？我在。" and set(frozen)=={"expression","wording"}
+    press("companion-press",BUBBLE,"继续聊天")
+    press("press","关系与情绪…")
+    use("关闭关系措辞联动")
+    domain("角色自身情绪")
+    use("关闭情绪表情联动")
+    use("停止使用当前情绪")
+    stopped=until(state,lambda r:r["emotion"]["validity"]=="stopped")
+    assert not any(r["enabled"] for r in stopped["settings"].values()) and len(endpoint.requests)==3
+    return dict(before=before,accepted=accepted,stopped=stopped,event=event,frozen=frozen,visual=visual,
+                bubble=bubble,why=why,explicit_loopback=3,management_http=0,proactive_http=0,real_provider_http=0)
+
+
 def run(opts):
     os.umask(0o077)
     out, app = opts.output.resolve(), opts.app.resolve()
@@ -125,74 +189,77 @@ def run(opts):
                 bootstrap.press("角色、文字服务与会话…")
                 pid, act, press = renderer_controls(app, bootstrap_pid, helper)
 
-                def settings_state():
-                    return ipc(core, "proactive_status", **scope._asdict())["settings"]
+                if opts.social:
+                    installed = installed_social(core,scope,out,act,press,endpoint)
+                else:
+                    def settings_state():
+                        return ipc(core, "proactive_status", **scope._asdict())["settings"]
 
-                def bubble():
-                    return act("companion-state", BUBBLE)
+                    def bubble():
+                        return act("companion-state", BUBBLE)
 
-                assert not settings_state()["enabled"] and cash(core) == [0,0,0]
-                press("inspect")
-                draft = "A22-private-unsent-draft" if opts.model else ""
-                if draft:
-                    press("input", draft)
-                    until(lambda:act("inspect"), lambda chat:chat and chat["draft"] == draft)
-                protected = domain_state(core)
-                press("open-companion")
-                press("companion-check", SETTINGS, "1")
-                review = {}
-                if opts.model:
-                    press("companion-model", SETTINGS)
-                    for label in ("表达风格","互动偏好"):
-                        press("companion-persona", SETTINGS, label)
+                    assert not settings_state()["enabled"] and cash(core) == [0,0,0]
+                    press("inspect")
+                    draft = "A22-private-unsent-draft" if opts.model else ""
+                    if draft:
+                        press("input", draft)
+                        until(lambda:act("inspect"), lambda chat:chat and chat["draft"] == draft)
+                    protected = domain_state(core)
+                    press("open-companion")
+                    press("companion-check", SETTINGS, "1")
+                    review = {}
+                    if opts.model:
+                        press("companion-model", SETTINGS)
+                        for label in ("表达风格","互动偏好"):
+                            press("companion-persona", SETTINGS, label)
+                        press("companion-press", SETTINGS, "保存")
+                        review = until(lambda:act("companion-state", SETTINGS),
+                                       lambda r:r and any(route["model"] in label for label in r["labels"]))
+                        press("companion-press", SETTINGS, "取消")
+                        until(lambda:act("companion-state", SETTINGS),
+                              lambda r:r and not any(route["model"] in label for label in r["labels"]))
+                        assert not settings_state()["enabled"] and cash(core) == [0,0,0] and not endpoint.requests
                     press("companion-press", SETTINGS, "保存")
-                    review = until(lambda:act("companion-state", SETTINGS),
-                                   lambda r:r and any(route["model"] in label for label in r["labels"]))
-                    press("companion-press", SETTINGS, "取消")
-                    until(lambda:act("companion-state", SETTINGS),
-                          lambda r:r and not any(route["model"] in label for label in r["labels"]))
-                    assert not settings_state()["enabled"] and cash(core) == [0,0,0] and not endpoint.requests
-                press("companion-press", SETTINGS, "保存")
-                press("companion-press", SETTINGS, "授权并启用" if opts.model else "启用")
-                enabled = until(settings_state, lambda r:r["enabled"])
-                press("close-window", "快捷聊天")
-                press("close-window", SETTINGS)
-                row = until(lambda:ledger(core), lambda rows:any(r["status"] == "displayed" for r in rows), 45)[-1]
-                visible = until(bubble, lambda b:b and row["message"] in b["labels"])
-                assert json.loads(row["stages"]) == ["accepted","started","visual_committed","completed"]
-                assert not visible["focused"] and row["displayed_at"] and len(endpoint.requests) == int(opts.model)
-                press("companion-press", BUBBLE, "查看原因")
-                reason = until(bubble, lambda b:b and any("搭话间隔" in text for text in b["labels"]))
-                press("companion-press", BUBBLE, "继续聊天")
-                chat = press("inspect")
-                assert chat["history"] == "" and chat["draft"] == draft and cash(core) == [0,0,0]
-                assert domain_state(core) == protected
-                assert ledger(core)[-1]["status"] == "continued"
-                sent = "从实际安装的桌宠继续聊天。"
-                press("input",sent)
-                press("press","发送")
-                reply = until(lambda:act("inspect"), lambda r:r and "回复　" in r["history"])
-                assert sent in reply["history"] and row["message"] not in reply["history"]
-                press("open-companion")
-                press("companion-check", SETTINGS, "0")
-                press("companion-press", SETTINGS, "保存")
-                disabled = until(settings_state, lambda r:not r["enabled"])
-                assert cash(core)[:2] == [1,int(opts.model)] and len(endpoint.requests) == 1 + int(opts.model)
-                if opts.model:
-                    assert enabled["content_mode"] == row["content_mode"] == "model"
-                    with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
-                        attempt, = db.execute("SELECT input_hash,categories FROM proactive_attempts")
-                        assert json.loads(attempt[1]) == ["instruction","trigger","display_name","language",*approved]
-                        outgoing = endpoint.requests[0]
-                        block, = outgoing["messages"][0]["content"]
-                        assert outgoing["system"] == INSTRUCTION and sha256(
-                            (INSTRUCTION+"\0"+block["text"]).encode()).hexdigest() == attempt[0]
-                        doc = json.loads(block["text"])
-                        assert doc == dict(display_name="安装验收角色",language="zh",trigger="scheduled_check_in",
-                                           persona=[dict(field=k,value=v,scene="synthetic") for k,v in approved.items()])
-                        assert any("角色名称和语言、表达风格、互动偏好" in line for line in reason["labels"])
-                        assert db.execute("SELECT event_id,generation,delivery FROM proactive_attempts").fetchall() == [
-                            (row["event_id"],"speak","continued")]
+                    press("companion-press", SETTINGS, "授权并启用" if opts.model else "启用")
+                    enabled = until(settings_state, lambda r:r["enabled"])
+                    press("close-window", "快捷聊天")
+                    press("close-window", SETTINGS)
+                    row = until(lambda:ledger(core), lambda rows:any(r["status"] == "displayed" for r in rows), 45)[-1]
+                    visible = until(bubble, lambda b:b and row["message"] in b["labels"])
+                    assert json.loads(row["stages"]) == ["accepted","started","visual_committed","completed"]
+                    assert not visible["focused"] and row["displayed_at"] and len(endpoint.requests) == int(opts.model)
+                    press("companion-press", BUBBLE, "查看原因")
+                    reason = until(bubble, lambda b:b and any("搭话间隔" in text for text in b["labels"]))
+                    press("companion-press", BUBBLE, "继续聊天")
+                    chat = press("inspect")
+                    assert chat["history"] == "" and chat["draft"] == draft and cash(core) == [0,0,0]
+                    assert domain_state(core) == protected
+                    assert ledger(core)[-1]["status"] == "continued"
+                    sent = "从实际安装的桌宠继续聊天。"
+                    press("input",sent)
+                    press("press","发送")
+                    reply = until(lambda:act("inspect"), lambda r:r and "回复　" in r["history"])
+                    assert sent in reply["history"] and row["message"] not in reply["history"]
+                    press("open-companion")
+                    press("companion-check", SETTINGS, "0")
+                    press("companion-press", SETTINGS, "保存")
+                    disabled = until(settings_state, lambda r:not r["enabled"])
+                    assert cash(core)[:2] == [1,int(opts.model)] and len(endpoint.requests) == 1 + int(opts.model)
+                    if opts.model:
+                        assert enabled["content_mode"] == row["content_mode"] == "model"
+                        with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+                            attempt, = db.execute("SELECT input_hash,categories FROM proactive_attempts")
+                            assert json.loads(attempt[1]) == ["instruction","trigger","display_name","language",*approved]
+                            outgoing = endpoint.requests[0]
+                            block, = outgoing["messages"][0]["content"]
+                            assert outgoing["system"] == INSTRUCTION and sha256(
+                                (INSTRUCTION+"\0"+block["text"]).encode()).hexdigest() == attempt[0]
+                            doc = json.loads(block["text"])
+                            assert doc == dict(display_name="安装验收角色",language="zh",trigger="scheduled_check_in",
+                                               persona=[dict(field=k,value=v,scene="synthetic") for k,v in approved.items()])
+                            assert any("角色名称和语言、表达风格、互动偏好" in line for line in reason["labels"])
+                            assert db.execute("SELECT event_id,generation,delivery FROM proactive_attempts").fetchall() == [
+                                (row["event_id"],"speak","continued")]
             finally:
                 if launch.poll() is None:
                     bootstrap.act("quit")
@@ -207,6 +274,10 @@ def run(opts):
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
     for owned in pids:
         asyncio.run(gone(owned))
+    if opts.social:
+        save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
+                                    renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
+        return
     save(out/"summary.json", dict(app=str(app), source=manifest["source"], cdhash=codesign(app), enabled=enabled,
          review=review, visible=visible, reason=reason, wire=endpoint.requests, event=row,
          protected_tables=sorted(protected), continued_draft=chat["draft"], reply=reply, disabled=disabled, pids_gone=sorted(pids),
@@ -217,6 +288,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ("app","output","control","dsh"):
         cli.add_argument("--"+name, type=Path, required=True)
+    cli.add_argument("--social", action="store_true")
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")
     cli.add_argument("--node", type=Path)

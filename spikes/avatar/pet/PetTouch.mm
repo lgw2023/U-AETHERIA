@@ -30,7 +30,7 @@
         _overlay = [[PortraitView alloc] initWithFrame:stage.bounds];
         _overlay.imageScaling = NSImageScaleProportionallyUpOrDown;
         _overlay.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-        _overlay.accessibilityLabel = url ? @"轻触 · 自然微笑" : @"主动陪伴 · 自然微笑";
+        _overlay.accessibilityLabel = url ? @"轻触 · 自然微笑" : @"主动陪伴表情";
         _overlay.hidden = YES;
         [stage addSubview:_overlay];
         _log = url;

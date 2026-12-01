@@ -1,8 +1,8 @@
 """Core relationship authority, scoped event history and read-only projection."""
 from .identity import Rejected, new_id, now_ms
 from .memory import VISIBILITY, time_bound
-from .social_evidence import expected_version
-from .social_signals import LocalSocialAdapter, relationship_proposal
+from .social_evidence import expected_version, write_transaction
+from .social_signals import DailySocialAdapter, relationship_proposal
 
 KEY = "(owner_id,character_id,subject_actor_id,scope_id)=(?,?,?,?)"
 
@@ -11,7 +11,7 @@ class Relationship:
     def __init__(self, evidence, conversations, *, adapter=None, clock=now_ms):
         self.evidence, self.conversations, self.clock = evidence, conversations, clock
         self.db = evidence.db
-        self.adapter = adapter if adapter is not None else LocalSocialAdapter()
+        self.adapter = adapter if adapter is not None else DailySocialAdapter()
 
     def access(self, character, subject, scope_id):
         scope, permission = self.evidence.memory.access(character)
@@ -45,8 +45,7 @@ class Relationship:
         proposal = self.adapter.relationship(dict(memory), dimension)
         if proposal is None:
             return {"candidate_id":None, "status":"no_signal"}
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with write_transaction(self.db):
             key, actual = self.access(character, subject, scope_id)
             if permission != actual:
                 raise Rejected("evidence_unavailable")
@@ -166,8 +165,7 @@ class Relationship:
                 "evidence_refs":[ref for item in state.values() for ref in item["evidence_refs"]]}
 
     def review(self, character, request_key, change):
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with write_transaction(self.db):
             scope, permission = self.evidence.memory.access(character)
             prior = self.evidence.replay("relationship_reviews", scope, request_key, change)
             if prior is not None:
@@ -188,6 +186,11 @@ class Relationship:
                     expected_version(row["base_version"], head)
                     if self.evidence_invalidations(row, permission, now):
                         raise Rejected("evidence_unavailable")
+                    if self.db.execute(f"""SELECT 1 FROM relationship_consumption
+                            WHERE {KEY} AND dimension=? AND source_event_id IN
+                                (SELECT source_event_id FROM social_evidence_links WHERE evidence_set_id=?) LIMIT 1""",
+                                       (*key, dimension, row["evidence_set_id"])).fetchone():
+                        raise Rejected("evidence_consumed")
                     self.db.executemany("INSERT INTO relationship_consumption VALUES (?,?,?,?,?,?,?)",
                                         [(*key, dimension, ref["source_event_id"], row["id"])
                                          for ref in self.evidence.rows(row["evidence_set_id"])])

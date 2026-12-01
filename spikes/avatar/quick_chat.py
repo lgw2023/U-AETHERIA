@@ -9,11 +9,14 @@ from uuid import uuid4
 from aetheria_m0.__main__ import request
 from aetheria_m0.history_search import SEARCH_FIELDS
 from aetheria_m0.conversation import CONVERSATION_FIELDS, RESET, RESET_PREVIEW
+from aetheria_m0.social_companion import METHODS as COMPANION_METHODS
 from aetheria_m0.core import valid_id
 from aetheria_m0.service_settings import METHODS as SERVICE_METHODS, INPUTS as SERVICE_INPUTS, document as service_document
 from aetheria_m0.identity import Rejected, profile_fields
 from aetheria_m0.wire import ProtocolError, RequestRejected
 
+
+SOCIAL_METHODS = COMPANION_METHODS - {"social_select_profile"}
 
 LIFECYCLE_METHODS = {
     "manage_list": "character_manage_list",
@@ -198,6 +201,8 @@ class QuickChat:
             return await self.service(key, item)
         if key in LIFECYCLE_METHODS:
             return await self.lifecycle(key, item)
+        if key in SOCIAL_METHODS:
+            return await request(self.state, key, **item)
         if key in PERSONA_FIELDS:
             return await self.persona(key, item)
         if key in PROFILE_METHODS:
@@ -216,6 +221,7 @@ class QuickChat:
                     "conversation_manager": owner.get("conversation_manager", 0),
                     "pending_create": bool(char and owner.get("conversation_manager") == 1
                                            and self.creation_file(owner["owner_id"], char).is_file()),
+                    "social_companion": owner.get("social_companion", 0),
                     "persona_review": owner.get("persona_review", 0),
                     "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": binding}
         scope = {k: item[k] for k in ("character_id", "conversation_id") if k in item}
@@ -474,7 +480,7 @@ class QuickChat:
         if method == "memory_review":
             change = fields.get("change")
             if not isinstance(change, dict) or change.get("action") not in (
-                    "accept", "reject", "edit", "correct", "forget"):
+                    "accept", "update", "reject", "edit", "correct", "forget"):
                 return {"error": "invalid_request"}
         result = await request(self.state, method, character_id=character, **fields)
         # Evidence is loaded through its own checked, paginated route.
@@ -533,7 +539,7 @@ class QuickChat:
             lock = self.lifecycle_lock
         elif key in PROFILE_METHODS:
             lock = self.profile_lock
-        elif key in PERSONA_FIELDS:
+        elif key in PERSONA_FIELDS or key in SOCIAL_METHODS:
             lock = self.persona_lock
         with lock:
             if self.closed:

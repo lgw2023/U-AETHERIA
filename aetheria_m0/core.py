@@ -27,6 +27,7 @@ from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, Provid
 from .identity import LEGACY, Scope
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
+from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
 from .social_signals import TEST_WINDOWS
 from .store import Rejected, Store, VERSION
@@ -537,7 +538,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "profile_receipts": 1, "persona_review": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -698,6 +699,11 @@ class Core:
                 raise Rejected("persistence_failed") from None
         if method in DOMAIN_COMMANDS:
             return self.domain_command(method, request)
+        if method in SOCIAL_COMPANION_METHODS:
+            result = self.store.social_companion.command(method, request, valid_id)
+            if method == "social_apply":
+                self.wake.set()
+            return result
         if method in SOCIAL_COMMANDS:
             result = social_command(self.store, method, request, valid_id)
             if method.endswith("_review"):

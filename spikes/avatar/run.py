@@ -160,7 +160,7 @@ def bridge(args, catalog):
     native_link = None
     chat = None
     if pet:
-        from quick_chat import CONVERSATION_METHODS, SERVICE_METHODS, LIFECYCLE_METHODS, MEMORY_FIELDS, PERSONA_FIELDS, PROFILE_METHODS, QuickChat
+        from quick_chat import SOCIAL_METHODS, CONVERSATION_METHODS, SERVICE_METHODS, LIFECYCLE_METHODS, MEMORY_FIELDS, PERSONA_FIELDS, PROFILE_METHODS, QuickChat
         def binding_changed(scope):
             if native_link:
                 native_link.rebind(scope)
@@ -305,7 +305,7 @@ def bridge(args, catalog):
                         result = asyncio.run(request(args.core_state,key))
                     except (ProtocolError, OSError, TimeoutError, EOFError):
                         raise Invalid("perception unavailable") from None
-                elif chat and (key in CONVERSATION_METHODS or key in SERVICE_METHODS or key in LIFECYCLE_METHODS or key in PERSONA_FIELDS or key in PROFILE_METHODS or key in ("chat_choices", "chat_bind", "chat_submit", "chat_cancel", "chat_snapshot")):
+                elif chat and (key in CONVERSATION_METHODS or key in SERVICE_METHODS or key in LIFECYCLE_METHODS or key in PERSONA_FIELDS or key in SOCIAL_METHODS or key in PROFILE_METHODS or key in ("chat_choices", "chat_bind", "chat_submit", "chat_cancel", "chat_snapshot")):
                     result = chat.call(key, item)
                 elif chat and key in MEMORY_FIELDS:
                     result = chat.memory_call(key, item)

@@ -257,7 +257,7 @@ class ContextTests(TestCase):
                 tables = [t for t, in old.db.execute("SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
                 before = {t:list(map(tuple,old.db.execute(f'SELECT * FROM "{t}"'))) for t in tables}
             with closing(Store(path)) as upgraded:
-                self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0],17)
+                self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0],upgraded.schema_version)
                 for t,rows in before.items():
                     self.assertEqual(list(map(tuple,upgraded.db.execute(f'SELECT * FROM "{t}"'))),rows,t)
                 self.assertFalse(upgraded.db.execute("SELECT * FROM proactive_idle_use").fetchall())

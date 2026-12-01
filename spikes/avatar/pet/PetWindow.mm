@@ -243,8 +243,8 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                       [_preferencesURL URLByDeletingLastPathComponent]];
         _companion.binding = _binding;
         _companion.presentationScope = ^NSDictionary *{ return [weak companionScope]; };
-        _companion.portrait = ^PortraitView *{ return [weak staticPortrait]; };
-        _companion.loadExpression = ^NSImage *(NSDictionary *scope) { return [weak smileForScope:scope]; };
+        _companion.portrait = ^PortraitView *{ return [weak companionPortrait]; };
+        _companion.loadExpression = ^NSDictionary *(NSDictionary *scope, NSString *state) { return [weak companionImage:scope state:state]; };
         _companion.openChat = ^{ [weak action:@"chat"]; };
     }
     _follower.willReplaceCommand = ^{
@@ -801,32 +801,56 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     __weak PetController *weak = self;
     [_touch request:scope source:source load:^NSImage *{ return [weak smileForScope:scope]; }];
 }
+- (NSDictionary *)companionImage:(NSDictionary *)scope state:(NSString *)state {
+    NSString *outfit = scope[@"outfit"];
+    BOOL workshop = [outfit isEqual:@"default"];
+    NSString *name = [state isEqual:@"engaged"] ? @"认真" : [state isEqual:@"settled"] ? @"平静" : @"自然微笑";
+    NSString *route = workshop ? name : [name isEqual:@"认真"] ? @"E07" :
+        [name isEqual:@"平静"] ? ([outfit isEqual:@"work"] ? @"W01" : @"E02") : @"E01";
+    NSImage *image = [self expressionForScope:scope route:route];
+    BOOL fallback = NO;
+    if (!image && [scope[@"neutral"] length] && (workshop || [post(@"expression_check",scope[@"lease"])[@"valid"] boolValue])) {
+        route = scope[@"neutral"];
+        image = scope[@"original"];
+        fallback = YES;
+    }
+    return image ? @{@"image":image, @"resource":[outfit stringByAppendingPathComponent:route],
+                     @"fallback":@(fallback)} : nil;
+}
 - (NSImage *)smileForScope:(NSDictionary *)scope {
+    return [self expressionForScope:scope route:[scope[@"outfit"] isEqual:@"default"] ? @"自然微笑" : @"E01"];
+}
+- (NSImage *)expressionForScope:(NSDictionary *)scope route:(NSString *)route {
     NSString *key = scope[@"outfit"];
-    if ([key isEqual:@"default"]) return [_workshop smileImage];
+    if ([key isEqual:@"default"]) return [_workshop staticExpression:route];
     NSDictionary *lease = scope[@"lease"];
     if (![post(@"expression_check",lease)[@"valid"] boolValue]) return nil;
     for (NSDictionary *entry in expressionDescriptor(key)[@"entries"]) {
-        if (![entry[@"id"] isEqual:@"E01"]) continue;
-        NSImage *image = readOutfitImage(expressionImagePath(key, @"E01"), entry[@"sha256"]);
+        if (![entry[@"id"] isEqual:route]) continue;
+        NSImage *image = readOutfitImage(expressionImagePath(key, route), entry[@"sha256"]);
         return image && [post(@"expression_check",lease)[@"valid"] boolValue] ? image : nil;
     }
     return nil;
 }
+- (PortraitView *)companionPortrait {
+    return _outfits ? _outfits.companionPortrait : [self staticPortrait];
+}
 - (NSDictionary *)companionScope {
-    if (!_companion || _finishing || _manualWorkshop || _touch.active || _touch.loading ||
+    if (!_companion || _finishing || _touch.active || _touch.loading ||
         _chat.occupiesPresentation || _bindingArchived || ![self flag:@"expressions"] || [self flag:@"still"] ||
         ![self canShow] || !_panel.isOnActiveSpace || _panel.hasDisplacedGesture ||
         ![_health[@"core"] isEqual:@"online"]) return nil;
-    PortraitView *source = [self staticPortrait];
+    PortraitView *source = [self companionPortrait];
     if (!source.image || source.window != _panel || source.isHiddenOrHasHiddenAncestor) return nil;
     NSDictionary *idle = _follower.companionIdle;
     if (!idle) return nil;
     BOOL outfit = source != _portrait;
     NSDictionary *lease = outfit ? [_outfits automaticScope] : nil;
-    if (outfit && !lease) return nil;
-    if (!outfit && ![config[@"workshop"][@"expressions"] containsObject:@"自然微笑"]) return nil;
-    return @{@"idle":idle, @"binding":_binding, @"window":@(_panel.windowNumber),
+    if (outfit ? (!lease || ![self automaticForActiveOutfit]) : _manualWorkshop) return nil;
+    NSString *neutral = outfit ? ([_outfits.activeOutfit isEqual:@"work"] ? @"W01" : @"E02") : @"待机";
+    NSString *selection = outfit ? _outfits.staticSelection : [_workshop state][@"selection"];
+    return @{@"neutral": [selection isEqual:neutral] ? neutral : @"", @"original":source.image,
+             @"idle":idle, @"binding":_binding, @"window":@(_panel.windowNumber),
              @"outfit":outfit ? _outfits.activeOutfit : @"default", @"lease":lease ?: @{}};
 }
 - (void)interruptCompanion { [_companion interrupt]; }

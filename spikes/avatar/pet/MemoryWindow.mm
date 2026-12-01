@@ -428,6 +428,10 @@ static id cursor(NSDictionary *page) {
 
 - (void)show:(NSDictionary *)item {
     _target = item;
+    BOOL replace = NO;
+    for (NSDictionary *conflict in item[@"conflicts"])
+        if ([conflict[@"kind"] isEqual:@"different_value"] && [item[@"topic"] isEqual:@"interaction.shared"]) replace = YES;
+    _accept.title = replace ? @"更新共同经历" : @"接受";
     NSString *content = stringValue(item[@"content"]);
     NSString *subject = stringValue(item[@"subject_actor_id"]);
     NSDictionary *kinds = @{@"fact":@"事实", @"summary":@"摘要", @"reflection":@"反思", @"model":@"自述模型"};
@@ -478,7 +482,7 @@ static id cursor(NSDictionary *page) {
         return;
     }
     NSString *action = sender == _save ? (self.candidates ? @"edit" : @"correct") :
-        sender == _accept ? @"accept" : sender == _reject ? @"reject" : @"forget";
+        sender == _accept ? ([_accept.title isEqual:@"更新共同经历"] ? @"update" : @"accept") : sender == _reject ? @"reject" : @"forget";
     NSMutableDictionary *change = [@{@"action":action, @"expected_version":_target[@"version"]} mutableCopy];
     if (sender == _save) change[@"content"] = [_edit.stringValue copy];
     _pending = @{@"change":[change copy], @"request_key":NSUUID.UUID.UUIDString, @"target_id":_target[@"id"]};

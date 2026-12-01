@@ -64,7 +64,7 @@ static NSString *clockText(id number) {
     NSTimeInterval _contextDeadline;
     NSTextField *_start, *_end, *_status, *_latest, *_scopeLabel;
     NSAlert *_consent;
-    NSDictionary *_settings, *_event;
+    NSDictionary *_settings, *_event, *_visual;
     double _nextPulse, _until, _drawTime, _leaseUntil;
     BOOL _available, _inFlight, _ended, _handling, _settingsBusy, _displayed;
     NSUInteger _revision;
@@ -111,7 +111,7 @@ static NSString *clockText(id number) {
     if (_ended || !_binding.count) return;
     BOOL available = [self eligible];
     double now = nowMs();
-    if (_event && (!available || (_contextDeadline && NSDate.date.timeIntervalSince1970 * 1000 >= _contextDeadline) || ([_event[@"content_mode"] isEqual:@"model"] && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
+    if (_event && (!available || (_contextDeadline && NSDate.date.timeIntervalSince1970 * 1000 >= _contextDeadline) || (([_event[@"content_mode"] isEqual:@"model"] || [_event[@"social"] count]) && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
                   NSDate.date.timeIntervalSince1970 * 1000)) [self clearTip];
     if (_handling || _inFlight || (available == _available && now < _nextPulse)) return;
 
@@ -149,8 +149,23 @@ static NSString *clockText(id number) {
     _event = claim;
     NSTimeInterval remaining = [claim[@"expires_at"] doubleValue] - NSDate.date.timeIntervalSince1970 * 1000;
     _until = nowMs() + MIN(remaining, 90000);
-    NSImage *(^load)(NSDictionary *) = self.loadExpression;
-    [_expression request:scope source:source load:^NSImage *{ return load(scope); }];
+    NSDictionary *(^load)(NSDictionary *, NSString *) = self.loadExpression;
+    NSString *state = claim[@"social"][@"expression"][@"state"];
+    // PetTouch joins the background load before the main-thread draw callback.
+    __block NSDictionary *asset;
+    __weak ProactiveCompanion *weak = self;
+    _expression.didPresent = ^(NSImage *image, double at) {
+        ProactiveCompanion *s = weak;
+        if (!s || s->_event != claim) return;
+        NSString *digest = workshopImageDigest(image);
+        if (!digest) { [s failedPresentation:@"image_digest"]; return; }
+        s->_visual = @{@"resource":asset[@"resource"], @"fallback":asset[@"fallback"], @"digest":digest};
+        [s presentTip:image at:at];
+    };
+    [_expression request:scope source:source load:^NSImage *{
+        asset = load(scope, state);
+        return asset[@"image"];
+    }];
 }
 
 - (void)validateDraw:(void (^)(BOOL))reply {
@@ -160,7 +175,7 @@ static NSString *clockText(id number) {
     dispatch_async(_io, ^{
         NSDictionary *check = post(@"proactive_validate", @{@"binding":binding, @"event_id":event[@"event_id"]});
         dispatch_async(dispatch_get_main_queue(), ^{
-            BOOL leased = ![event[@"content_mode"] isEqual:@"model"] || nowMs() < self->_leaseUntil;
+            BOOL leased = (![event[@"content_mode"] isEqual:@"model"] && ![event[@"social"] count]) || nowMs() < self->_leaseUntil;
             double deadline = [check[@"valid_until"] doubleValue];
             reply((!deadline || NSDate.date.timeIntervalSince1970 * 1000 < deadline) && leased && self->_event == event && [self eligible] && nowMs() < self->_until && [check[@"valid"] boolValue]);
         });
@@ -168,14 +183,14 @@ static NSString *clockText(id number) {
 }
 
 - (void)buildTip {
-    _tip = [[CompanionPanel alloc] initWithContentRect:NSMakeRect(0,0,346,142)
+    _tip = [[CompanionPanel alloc] initWithContentRect:NSMakeRect(0,0,370,198)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     _tip.releasedWhenClosed = NO;
     _tip.hidesOnDeactivate = NO;
     _tip.hasShadow = YES;
     _tip.title = @"本机主动陪伴";
-    NSStackView *stack = [[NSStackView alloc] initWithFrame:NSMakeRect(14,8,318,126)];
+    NSStackView *stack = [[NSStackView alloc] initWithFrame:NSMakeRect(14,8,342,182)];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
@@ -192,9 +207,9 @@ static NSString *clockText(id number) {
     _tipReason = multiline(reasonText());
     _tipReason.textColor = NSColor.secondaryLabelColor;
     [stack addArrangedSubview:_tipReason];
-    [_tipReason.widthAnchor constraintLessThanOrEqualToConstant:318].active = YES;
+    [_tipReason.widthAnchor constraintLessThanOrEqualToConstant:342].active = YES;
     [_tip.contentView addSubview:stack];
-    [_message.widthAnchor constraintLessThanOrEqualToConstant:318].active = YES;
+    [_message.widthAnchor constraintLessThanOrEqualToConstant:342].active = YES;
 }
 
 - (void)presentTip:(NSImage *)image at:(double)when {
@@ -213,6 +228,11 @@ static NSString *clockText(id number) {
     _tipReason.stringValue = [NSString stringWithFormat:@"%@ · %@ %@", _sourceLabel.stringValue, reasonText(), generated ? source : @""];
     if ([_event[@"reason"] isEqual:@"resumed_interaction"])
         _tipReason.stringValue = @"已达到搭话间隔。电脑恢复互动，当前可显示本机问候。";
+    NSString *local = _event[@"social"][@"wording"] ? @" · 已确认的共同经历用于本机措辞" : @"";
+    NSString *affect = _event[@"social"][@"expression"] ? @" · 已确认的角色情绪用于本机表情" : @"";
+    _tipReason.stringValue = [_tipReason.stringValue stringByAppendingFormat:@"%@%@ · %@%@",
+        local, affect, _visual[@"resource"], [_visual[@"fallback"] boolValue] ? @"（回退）" : @""];
+    if (!generated) _tipReason.stringValue = [_tipReason.stringValue stringByAppendingString:@" · 模型出站：无"];
     _drawTime = when;
     _message.stringValue = _event[@"message"];
     _message.presented = NO;
@@ -247,7 +267,7 @@ static NSString *clockText(id number) {
         ++self->_assignments;
         if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_native", @"event_id":event[@"event_id"],
             @"message":self->_message.stringValue, @"pet_window":@(pet.windowNumber), @"tip_window":@(self->_tip.windowNumber),
-            @"expression":@"自然微笑", @"draw_ms":@(when), @"digest":workshopImageDigest(image) ?: @"",
+            @"expression":[self->_visual[@"resource"] lastPathComponent], @"visual":self->_visual, @"draw_ms":@(when), @"digest":workshopImageDigest(image) ?: @"",
             @"stages":stages(), @"became_key":@(self->_tip.keyWindow)});
 #endif
         [self settle:@"displayed" completion:^(BOOL ok) {
@@ -265,6 +285,8 @@ static NSString *clockText(id number) {
     NSDictionary *key = @{@"binding":binding, @"event_id":event[@"event_id"]};
     NSMutableDictionary *body = [key mutableCopy];
     body[@"action"] = action;
+    if ([action isEqual:@"displayed"] && _visual && _event[@"social_visual_receipt"])
+        body[@"visual"] = _visual;
     body[@"stages"] = [action isEqual:@"displayed"] ? stages() : @[];
     dispatch_async(_io, ^{
         NSDictionary *result = post(@"proactive_settle", body);
@@ -284,6 +306,8 @@ static NSString *clockText(id number) {
 - (void)clearTip {
     _event = nil;
     _drawTime = 0;
+    _visual = nil;
+    _expression.didPresent = nil;
     _displayed = NO;
     [_tip orderOut:nil];
     if (_tip.parentWindow) [_pet removeChildWindow:_tip];
@@ -464,6 +488,13 @@ static NSString *clockText(id number) {
     id last = response[@"last"];
     _latest.stringValue = [last isKindOfClass:NSDictionary.class] ?
         [NSString stringWithFormat:@"最近一次搭话 · %@\n%@", last[@"message"], reasonText()] : @"尚无搭话记录。";
+    if ([last isKindOfClass:NSDictionary.class] && last[@"visual"]) {
+        NSDictionary *basis = last[@"social"];
+        NSString *outgoing = [last[@"content_mode"] isEqual:@"model"] ? @"模型出站：角色名、语言和获准字段" : @"模型出站：无";
+        _latest.stringValue = [_latest.stringValue stringByAppendingFormat:@"\n%@%@%@ · %@%@",
+            basis[@"wording"] ? @"已审核关系措辞 · " : @"", basis[@"expression"] ? @"有效角色情绪 · " : @"",
+            last[@"visual"][@"resource"], outgoing, [last[@"visual"][@"fallback"] boolValue] ? @" · 表情已回退" : @""];
+    }
     NSDictionary *latest = response[@"latest"];
     if ([latest isKindOfClass:NSDictionary.class] && [latest[@"content_mode"] isEqual:@"model"]) {
         NSDictionary *labels = @{@"budget_exhausted":@"额度已用尽", @"silent":@"模型选择静默", @"timeout":@"生成超时",

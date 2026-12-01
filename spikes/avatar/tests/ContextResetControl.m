@@ -54,7 +54,7 @@ int main(int argc, const char **argv) {
         if ([action hasPrefix:@"companion-"] || [action isEqual:@"close-window"]) {
             if (argc < 5) return 4;
             NSString *title = [NSString stringWithUTF8String:argv[4]];
-            if (![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天"] containsObject:title]) return 4;
+            if (![title hasPrefix:@"关系与情绪 · 安装验收角色 · "] && ![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天"] containsObject:title]) return 4;
             for (id window in attr(ax,kAXWindowsAttribute)) {
                 if (![attr(window,kAXTitleAttribute) isEqual:title]) continue;
                 if ([action isEqual:@"close-window"]) return press(attr(window,kAXCloseButtonAttribute));
@@ -92,6 +92,10 @@ int main(int argc, const char **argv) {
                     BOOL current = [attr(enabled,kAXValueAttribute) boolValue];
                     return current == (atoi(argv[5]) != 0) ? 0 : press(enabled);
                 }
+                if ([action isEqual:@"companion-segment"] && argc == 6) {
+                    NSString *label = [NSString stringWithUTF8String:argv[5]];
+                    return press(find(window,@"AXRadioButton",label,12) ?: find(window,@"AXButton",label,12));
+                }
                 if ([action isEqual:@"companion-press"] && argc == 6)
                     return press(find(window,@"AXButton",[NSString stringWithUTF8String:argv[5]],12));
             }
@@ -101,6 +105,12 @@ int main(int argc, const char **argv) {
             if (![attr(window,kAXTitleAttribute) isEqual:@"快捷聊天"]) continue;
             id input = find(window,@"AXTextArea",@"消息输入",12);
             id history = find(window,@"AXTextArea",@"聊天历史",12);
+            if ([action isEqual:@"social-capability"]) {
+                id entry = find(window,@"AXButton",@"关系与情绪…",12);
+                if (!entry) return 7;
+                return emit(@{@"enabled":attr(entry,kAXEnabledAttribute) ?: @NO,
+                              @"help":attr(entry,kAXHelpAttribute) ?: @""});
+            }
             if ([action isEqual:@"inspect"]) {
                 NSDictionary *data = @{@"draft":input ? attr(input,kAXValueAttribute) ?: @"" : @"",
                     @"history":history ? attr(history,kAXValueAttribute) ?: @"" : @"",
