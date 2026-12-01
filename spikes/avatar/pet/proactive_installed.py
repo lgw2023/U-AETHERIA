@@ -42,8 +42,8 @@ def run(opts):
         scope = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
     save(ui / "chat-binding.json", dict(core=str(core), **scope._asdict()))
     placement = dict(width=186, x=.83, y=.64)
-    if opts.display_uuid:
-        placement["screen"] = opts.display_uuid
+    if display_uuid := opts.display_uuid or os.environ.get("AETHERIA_VISIBLE_DISPLAY_UUID"):
+        placement["screen"] = display_uuid
     (ui / "window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=placement)))
 
     helper = out / "pet-control"

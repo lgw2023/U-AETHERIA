@@ -234,6 +234,8 @@ def run(opts):
     args.node, args.dsh = opts.node, opts.dsh
     args.proactive_test_interval = opts.interval
     placement = dict(top=True, placement=dict(width=186, x=.83, y=.64))
+    if display_uuid := os.environ.get("AETHERIA_VISIBLE_DISPLAY_UUID"):
+        placement["placement"]["screen"] = display_uuid
     (out / "window.plist").write_bytes(plistlib.dumps(placement))
     visible = out / "visible-windows"
     subprocess.run(["xcrun","clang","-fobjc-arc",Path(__file__).resolve().parents[1] / "tests/VisibleWindows.m",

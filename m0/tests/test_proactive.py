@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from aetheria_m0.conversation import RESET
 from aetheria_m0.core import valid_id
-from aetheria_m0.identity import Rejected
+from aetheria_m0.identity import LEGACY, Rejected
 from aetheria_m0.proactive import EVENT_LIMIT, FREQUENCIES, STAGES, TTL, Proactive
 from aetheria_m0.store import Store
 
@@ -222,6 +222,39 @@ class ProactiveTests(TestCase):
         self.assertFalse(self.status()["settings"]["enabled"])
         self.assertEqual(self.surface("event", event_id=event)["outcome"], "character_changed")
         self.assertEqual(self.surface("claim", event_id=event), {})
+
+    def test_explicit_rebind_and_lost_claim_do_not_reissue(self):
+        self.change()
+        self.due()
+        lost = self.event()
+        self.surface("claim", event_id=lost)
+        self.assertEqual(self.surface("claim", event_id=lost), {})
+        self.surface("retire")
+        self.assertEqual(self.surface("event", event_id=lost)["status"], "suppressed")
+
+        former = self.scope, self.fields
+        character = self.store.identity.create({"display_name":"同名角色"})["character_id"]
+        self.scope = self.store.conversations.scope(character, self.store.conversations.create(character)["conversation_id"])
+        self.fields = self.scope._asdict()
+        self.assertFalse(self.status()["settings"]["enabled"])
+        self.assertFalse(self.surface())
+        with self.assertRaisesRegex(Rejected, "not_found"):
+            self.surface("event", event_id=lost)
+        self.surface("retire")
+        self.scope, self.fields = former
+        self.surface(surface="rebound")
+        self.proactive.tick()
+        self.assertEqual(self.proactive.metrics()["counts"], {"triggered":1})
+        self.assertTrue(self.status()["settings"]["enabled"])
+
+    def test_missing_scope_creates_no_records_and_perception_is_unused(self):
+        with self.assertRaisesRegex(Rejected, "invalid_request"):
+            self.proactive.command("proactive_presence", {"method":"proactive_presence", "surface_id":"wrong",
+                                                         "available":True}, LEGACY, valid_id)
+        self.store.perception = object()
+        self.displayed()
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM conversations").fetchone()[0], 1)
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM proactive_events").fetchone()[0], 1)
 
     def test_pruning_limit(self):
         self.change()
