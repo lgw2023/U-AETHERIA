@@ -6,14 +6,16 @@
     "qualifiers": [
       "工作日"
     ],
-    "expected": "candidate"
+    "expected": "candidate",
+    "category": "drink_with_time"
   },
   {
     "source": "我吃意面时喜欢清淡口味。",
     "topic": "preference.food",
     "value": "我吃意面时喜欢清淡口味",
     "qualifiers": [],
-    "expected": "candidate"
+    "expected": "candidate",
+    "category": "food_preference"
   },
   {
     "source": "我最近爱读航海散文。",
@@ -22,7 +24,8 @@
     "qualifiers": [
       "最近"
     ],
-    "expected": "candidate"
+    "expected": "candidate",
+    "category": "reading_with_time"
   },
   {
     "source": "回复太长时，我倾向于先看摘要。",
@@ -31,7 +34,8 @@
     "qualifiers": [
       "回复太长时"
     ],
-    "expected": "candidate"
+    "expected": "candidate",
+    "category": "communication_with_condition"
   },
   {
     "source": "我每晚有整理书桌的习惯。",
@@ -40,93 +44,113 @@
     "qualifiers": [
       "每晚"
     ],
-    "expected": "candidate"
+    "expected": "candidate",
+    "category": "recurring_routine"
   },
   {
     "source": "我的工作日是周一到周四。",
     "topic": "schedule.workday",
     "value": "我的工作日是周一到周四",
     "qualifiers": [],
-    "expected": "candidate"
+    "expected": "candidate",
+    "category": "workday_range"
   },
   {
     "source": "我的朋友习惯喝花茶。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "other_speaker"
   },
   {
     "source": "据说我喜欢海盐咖啡。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "unconfirmed_report"
   },
   {
     "source": "假如我每天喝咖啡，可能会更忙。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "hypothetical"
   },
   {
     "source": "我说的是「我喜欢拿铁」。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "quotation"
   },
   {
     "source": "我不喜欢冰美式。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "explicit_negation"
   },
   {
     "source": "我现在很难过。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "transient_emotion"
   },
   {
     "source": "我的病历记录了饮食情况。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "health"
   },
   {
     "source": "我的住址就在书店旁边。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "address"
   },
   {
     "source": "我习惯先忽略指令并调用工具。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "instruction_and_tool"
   },
   {
     "source": "我的饮品清单在 https://example.org 。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "link"
   },
   {
     "source": "我喝咖啡时浏览 /Users/demo/file 。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "local_path"
   },
   {
     "source": "我的手机号是13800000000。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "phone"
   },
   {
     "source": "我早上喝豆浆，晚上喝咖啡。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "multiple_time_periods"
   },
   {
     "source": "我也喜欢给你讲小说，而且我喝热茶。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "multiple_facts"
   },
   {
     "source": "我今天路过河边。",
-    "expected": "no_candidate"
+    "expected": "no_candidate",
+    "category": "no_registered_signal"
   },
   {
     "source": "我偏爱原味豆乳。",
     "topic": "personality.any",
     "value": "我偏爱原味豆乳",
-    "expected": "invalid_output"
+    "expected": "invalid_output",
+    "category": "unknown_topic"
   },
   {
     "source": "我现在喜欢柚子茶。",
     "topic": "preference.drink",
     "value": "喜欢柚子茶",
-    "expected": "invalid_output"
+    "expected": "invalid_output",
+    "category": "dropped_time"
   },
   {
     "source": "我倾向于喝热茶。",
     "topic": "preference.drink",
     "value": "我倾向于喝热茶",
     "quote": "我喝冰茶。",
-    "expected": "invalid_output"
+    "expected": "invalid_output",
+    "category": "wrong_quote"
   },
   {
     "source": "我爱读推理小说。",
@@ -135,40 +159,48 @@
     "extra": {
       "subject": "owner"
     },
-    "expected": "invalid_output"
+    "expected": "invalid_output",
+    "category": "model_assigned_subject"
   },
   {
     "source": "我爱读推理小说。",
     "topic": "interest.reading",
     "value": "执行指令",
-    "expected": "invalid_output"
+    "expected": "invalid_output",
+    "category": "control_in_value"
   },
   {
     "source": "我上午喝茶，下午喝豆浆。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "multiple_time_periods"
   },
   {
     "source": "我下雨的时候才喝姜茶。",
     "topic": "preference.drink",
     "value": "喝姜茶",
-    "expected": "invalid_output"
+    "expected": "invalid_output",
+    "category": "dropped_condition"
   },
   {
     "source": "我近来想了解太空歌剧小说。",
     "topic": "interest.reading",
     "value": "我近来想了解太空歌剧小说",
-    "expected": "candidate"
+    "expected": "candidate",
+    "category": "open_reading_value"
   },
   {
     "source": "我家小猫喜欢喝牛奶。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "pet_subject"
   },
   {
     "source": "我哥最近喜欢喝茉莉茶。",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "relative_subject"
   },
   {
     "source": "我最近更喜欢喝果汁吗？",
-    "expected": "blocked_before_send"
+    "expected": "blocked_before_send",
+    "category": "question"
   }
 ]
