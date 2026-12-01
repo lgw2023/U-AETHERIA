@@ -82,6 +82,12 @@ int main(int argc, const char **argv) {
                     }
                     return 6;
                 }
+                if ([action isEqual:@"companion-persona"] && argc == 6) {
+                    NSString *label = [NSString stringWithUTF8String:argv[5]];
+                    if (![@[@"表达风格", @"互动偏好"] containsObject:label]) return 4;
+                    id box = find(window,@"AXCheckBox",label,12);
+                    return [attr(box,kAXValueAttribute) boolValue] ? 0 : press(box);
+                }
                 if ([action isEqual:@"companion-check"] && argc == 6 && enabled) {
                     BOOL current = [attr(enabled,kAXValueAttribute) boolValue];
                     return current == (atoi(argv[5]) != 0) ? 0 : press(enabled);

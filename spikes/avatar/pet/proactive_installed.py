@@ -8,10 +8,13 @@ import os
 from pathlib import Path
 import plistlib
 import subprocess
+import sqlite3
 from uuid import uuid4
 from unittest.mock import patch
 from m0.tests.live_integration import configure as configure_route
 
+from aetheria_m0.live import PERSONA_CATEGORIES
+from aetheria_m0.proactive_generation import INSTRUCTION
 from aetheria_m0.store import Store
 from credential_signing_acceptance import InstalledWindow, codesign
 from history_window_acceptance import cash, save
@@ -38,9 +41,14 @@ def run(opts):
     profile = dict(id=str(uuid4()), core=str(core), mode="attach", ui=str(ui),
                    runtime_manifest="Contents/Resources/build.json")
     save(root / "profile.json", profile)
+    approved = {"expression_style":"A22-style", "interaction_preference":"A22-preference"}
     with closing(Store(core / "core.sqlite")) as store:
         character = store.identity.create({"display_name":"安装验收角色"})["character_id"]
         scope = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
+        if opts.model:
+            for version, (field, value) in enumerate(approved.items(), start=1):
+                store.persona.control(character,field,dict(action="edit", field_id=field, expected_persona_version=version,
+                                                           value={"value":value,"scene":"synthetic"}))
     save(ui / "chat-binding.json", dict(core=str(core), **scope._asdict()))
     placement = dict(width=186, x=.83, y=.64)
     if display_uuid := opts.display_uuid or os.environ.get("AETHERIA_VISIBLE_DISPLAY_UUID"):
@@ -66,7 +74,7 @@ def run(opts):
         env = {}
         if opts.model:
             args.start_host, args.provider_port = "live", None
-            route = configure_route(core,endpoint,calls=1)
+            route = configure_route(core,endpoint,calls=1,categories=PERSONA_CATEGORIES)
             env[route["credential_ref"]] = endpoint.key
             endpoint.responder = lambda text, _: ('{"kind":"speak","text":"要聊一会儿吗？"}'
                                                    if "scheduled_check_in" in text else "synthetic reply")
@@ -121,14 +129,19 @@ def run(opts):
                 press("inspect")
                 press("open-companion")
                 press("companion-check", SETTINGS, "1")
-                press("companion-press", SETTINGS, "保存")
+                review = {}
                 if opts.model:
-                    press("companion-press", SETTINGS, "取消")
                     press("companion-model", SETTINGS)
+                    for label in ("表达风格","互动偏好"):
+                        press("companion-persona", SETTINGS, label)
                     press("companion-press", SETTINGS, "保存")
+                    review = until(lambda:act("companion-state", SETTINGS),
+                                   lambda r:r and any(route["model"] in label for label in r["labels"]))
+                    press("companion-press", SETTINGS, "取消")
                     until(lambda:act("companion-state", SETTINGS),
-                          lambda review:review and any(route["model"] in label for label in review["labels"]))
-                    assert cash(core) == [0,0,0] and not endpoint.requests
+                          lambda r:r and not any(route["model"] in label for label in r["labels"]))
+                    assert not settings_state()["enabled"] and cash(core) == [0,0,0] and not endpoint.requests
+                press("companion-press", SETTINGS, "保存")
                 press("companion-press", SETTINGS, "授权并启用" if opts.model else "启用")
                 enabled = until(settings_state, lambda r:r["enabled"])
                 press("close-window", "快捷聊天")
@@ -155,8 +168,17 @@ def run(opts):
                 assert cash(core)[:2] == [1,int(opts.model)] and len(endpoint.requests) == 1 + int(opts.model)
                 if opts.model:
                     assert enabled["content_mode"] == row["content_mode"] == "model"
-                    import sqlite3
                     with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+                        attempt, = db.execute("SELECT input_hash,categories FROM proactive_attempts")
+                        assert json.loads(attempt[1]) == ["instruction","trigger","display_name","language",*approved]
+                        outgoing = endpoint.requests[0]
+                        block, = outgoing["messages"][0]["content"]
+                        assert outgoing["system"] == INSTRUCTION and sha256(
+                            (INSTRUCTION+"\0"+block["text"]).encode()).hexdigest() == attempt[0]
+                        doc = json.loads(block["text"])
+                        assert doc == dict(display_name="安装验收角色",language="zh",trigger="scheduled_check_in",
+                                           persona=[dict(field=k,value=v,scene="synthetic") for k,v in approved.items()])
+                        assert any("角色名称和语言、表达风格、互动偏好" in line for line in reason["labels"])
                         assert db.execute("SELECT event_id,generation,delivery FROM proactive_attempts").fetchall() == [
                             (row["event_id"],"speak","continued")]
             finally:
@@ -174,7 +196,7 @@ def run(opts):
     for owned in pids:
         asyncio.run(gone(owned))
     save(out/"summary.json", dict(app=str(app), source=manifest["source"], cdhash=codesign(app), enabled=enabled,
-         visible=visible, reason=reason, event=row, reply=reply, disabled=disabled, pids_gone=sorted(pids),
+         review=review, visible=visible, reason=reason, wire=endpoint.requests, event=row, reply=reply, disabled=disabled, pids_gone=sorted(pids),
          admissions=int(opts.model), proactive_http=int(opts.model), explicit_loopback_http=1, real_provider_http=0, exits=exits, launcher=launcher))
 
 

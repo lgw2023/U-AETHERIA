@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from aetheria_m0.core import Core
 from aetheria_m0.identity import now_ms
+from aetheria_m0.live import read_route
 from aetheria_m0.proactive_generation import INSTRUCTION
 from aetheria_m0.store import Store
 from m0.tests.live_integration import configure
@@ -71,7 +72,7 @@ async def run(root, dsh, endpoint):
                 assert set(body) == {"model","stream","system","messages","max_tokens"}
                 message, = body["messages"]
                 block, = message["content"]
-                assert body["system"] == INSTRUCTION and body["max_tokens"] == 128
+                assert body["system"] == INSTRUCTION and body["max_tokens"] == min(128,core.live.public["max_output_tokens"])
                 assert json.loads(block["text"]) == {"trigger":"scheduled_check_in","display_name":"A22-name","language":"zh"}
                 assert sha256((body["system"]+"\0"+block["text"]).encode()).hexdigest() == attempt["input_hash"]
             assert not store.db.execute("SELECT 1 FROM operations UNION ALL SELECT 1 FROM live_admissions").fetchone()
@@ -86,10 +87,16 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dsh", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--service-output-limit",type=int,choices=range(1,2049),metavar="TOKENS",default=128)
     args = parser.parse_args()
     with TemporaryDirectory() as tmp, provider() as endpoint:
         root = Path(tmp)
         cfg = configure(root, endpoint, calls=1)
+        path = root / "live-route.json"
+        cfg["max_output_tokens"] = args.service_output_limit
+        path.write_text(json.dumps(cfg))
+        cfg["approved_scope"] = read_route(root).grant
+        path.write_text(json.dumps(cfg))
         with patch.dict(os.environ, {cfg["credential_ref"]:endpoint.key}):
             report = asyncio.run(run(root, args.dsh, endpoint))
         args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2))
