@@ -26,10 +26,13 @@ class ContextualCompanion:
     @cached_property
     def boot_id(self):
         # Compare monotonic deadlines only within the kernel boot that issued them.
-        if sys.platform == "darwin":
-            return subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
-                                           text=True, timeout=1).strip()
-        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        try:
+            if sys.platform == "darwin":
+                return subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
+                                               text=True, timeout=1, stderr=subprocess.DEVNULL).strip()
+            return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
 
     def use(self, scope):
         return self.db.execute("SELECT * FROM proactive_idle_use WHERE owner_id=? AND character_id=?",
@@ -47,6 +50,8 @@ class ContextualCompanion:
         if action == "grant":
             if not self.supported or type(hours) is not int or hours not in (1, 4, 8):
                 raise Rejected("invalid_request")
+            if not self.boot_id:
+                raise Rejected("unavailable")
             # Reuse a shorter M2.2 grant without extending its original expiry.
             duration = hours * 3_600_000
             if capture["status"] != "granted":
@@ -80,6 +85,8 @@ class ContextualCompanion:
             return "binding_changed", None
         grants = self.capture.grants()
         cap = grants[CATEGORY]
+        if not self.boot_id:
+            return "unavailable", None
         now = self.policy.clock()
         remaining = use["expires_at"] - now
         if use["boot_id"] == self.boot_id:
@@ -109,6 +116,7 @@ class ContextualCompanion:
 
     def reset(self):
         self.capture.invalidate(CATEGORY)
+        self.capture.purge()
         self.binding = self.sample_clock = None
         self.return_until = 0
 
@@ -139,10 +147,14 @@ class ContextualCompanion:
         if (mono < previous_mono or abs((now-wall) - (mono-previous_mono)*1000) > 1000 or now >= until
                 or (mono-previous_mono)*1000 >= self.capture.ttl_ms):
             self.return_until = 0
+            self.sample_clock = None
             return "waiting", 0
         if obs["payload"]["state"] == "idle":
             return "idle", 0
-        return ("resumed" if now < self.return_until else "active"), until
+        if now < self.return_until:
+            return "resumed", until
+        self.return_until = 0
+        return "active", until
 
     def gate(self, scope):
         state, _ = self.state(scope)

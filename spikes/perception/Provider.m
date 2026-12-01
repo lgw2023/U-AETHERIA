@@ -274,6 +274,9 @@ int main(void) {
         [config[@"refresh_s"] doubleValue] < 1)
       return 2;
 #ifdef AETHERIA_IDLE_ONLY
+#ifndef AETHERIA_IDLE_FIXTURE
+    if ([config[@"synthetic_idle"] boolValue]) return 2;
+#endif
     if (![config[@"data_category"] isEqual:@"idle_state"] || ![config[@"idle_only"] isEqual:@YES]) return 2;
 #endif
     // Host teardown closes the pipe even after SIGKILL. The child cannot

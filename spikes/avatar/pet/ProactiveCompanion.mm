@@ -478,7 +478,8 @@ static NSString *clockText(id number) {
     }
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_settings", @"notice":_status.stringValue,
-        @"latest":_latest.stringValue, @"context_label":_contextLabel.stringValue, @"settings":row ?: @{}, @"window":@(_settingsWindow.windowNumber)});
+        @"latest":_latest.stringValue, @"context_enabled":response[@"context"][@"enabled"] ?: @NO,
+        @"context_revoked":@([response[@"context"][@"state"] isEqual:@"revoked"]), @"settings":row ?: @{}, @"window":@(_settingsWindow.windowNumber)});
 #endif
 }
 

@@ -157,7 +157,7 @@ def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interv
         after = pet.runtime.sequence
         action(pet, "context_grant")
         action(pet, "consent")
-        pet.wait(lambda r:r["kind"] == "proactive_settings" and "有效至" in r["context_label"], after)
+        pet.wait(lambda r:r["kind"] == "proactive_settings" and r["context_enabled"], after)
         action(pet, "hide_settings")
         # A transition has a short source lifetime. A normal intervening greeting is valid.
         limit = time.monotonic() + 260
@@ -425,7 +425,7 @@ def run(opts):
             if opts.model:
                 settings(pet,"open",lambda r:bool(r["settings"]))
                 if opts.contextual:
-                    settings(pet,"context_revoke",lambda r:"已撤销" in r["context_label"])
+                    settings(pet,"context_revoke",lambda r:r["context_revoked"])
                     assert not ipc(core, "status")["perception_helper_pids"]
                     assert not ipc(core, "status")["idle_metrics"]["cached"]
                 settings(pet,"save",lambda r:r["settings"].get("enabled") is False,enabled=False,model=True)
