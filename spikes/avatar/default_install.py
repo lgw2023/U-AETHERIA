@@ -32,7 +32,15 @@ DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
 
 def registered(root):
-    return os.path.lexists(root) or os.path.lexists(root.parent / LOCK)
+    if os.path.lexists(root):
+        return True
+    try:
+        lock = (root.parent / LOCK).lstat()
+    except FileNotFoundError:
+        return False
+    # A cancelled first publisher can leave an empty coordination lock.
+    # The durable byte is written only after the private tree exists.
+    return stat.S_ISREG(lock.st_mode) and lock.st_size > 0
 
 
 @contextmanager
@@ -70,7 +78,7 @@ def publication(state, checkpoint):
             except BlockingIOError:
                 time.sleep(.05)
         checkpoint()
-        yield
+        yield lock
 
 
 def publish(root, name, data):
@@ -147,8 +155,12 @@ def install(state, path, update, checkpoint):
         stage = Path(directory)
         prepare(path, stage, update, checkpoint)
         update(stage="wait")
-        with publication(state, checkpoint):
+        with publication(state, checkpoint) as lock:
             root.mkdir(mode=0o700, exist_ok=True)
+            if not os.fstat(lock.fileno()).st_size:
+                lock.write(b"1")
+                lock.flush()
+                os.fsync(lock.fileno())
             changed = []
             for name in CONTENTS:
                 checkpoint()

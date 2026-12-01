@@ -39,6 +39,11 @@ def exercise(source, output):
         with assets.startup_source(state, fallback) as root:
             assert root == fallback
             diagnostics.startup(root, None, {}, {})
+        (state/assets.LOCK).touch(mode=0o600)
+        with assets.startup_source(state, fallback) as root:
+            assert root == fallback
+        record("empty-lock", registered=assets.registered(private), root=str(fallback))
+
         def start(path=selected, outfit="default"):
             body = dict(owner=owner, import_id=str(uuid4()), sample=str(path), outfit=outfit)
             assert task.start(body)["task"]["import_id"] == body["import_id"]
@@ -136,6 +141,10 @@ def exercise(source, output):
         start()
         task.close()
         record("close", outcome=finish("cancelled"))
+        shutil.rmtree(private)
+        with assets.startup_source(state, fallback) as root:
+            assert root == private and not read_portrait(DEFAULT, root)
+        record("removed-installation", registered=assets.registered(private), selected=str(root))
 
 
 if __name__ == "__main__":
