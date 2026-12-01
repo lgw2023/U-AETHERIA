@@ -42,6 +42,7 @@ def inject_test_environment(document, values):
     encoded = {name + "_BASE64": base64.b64encode(url.encode("ascii")).decode("ascii")
                for name, url in values.items()}
     for target in candidates:
+        target["PreferredScreenCaptureFormat"] = "screenshots"
         # Xcode launches the UI test runner as the test host. Preserve all of its
         # generated injection/library settings and add only fixture configuration.
         for key in ("EnvironmentVariables", "TestingEnvironmentVariables"):

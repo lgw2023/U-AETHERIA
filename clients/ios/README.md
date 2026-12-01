@@ -1,4 +1,4 @@
-# iPhone 客户端 · IOS-01 至 IOS-07
+# iPhone 客户端 · IOS-01 至 IOS-08 候选
 
 [IOS-01 / PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124)、[IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 和 [IOS-03 / PR #174](https://github.com/lgw2023/U-AETHERIA/pull/174) 已合并，依次交付 SwiftUI 四页与确定性 Mock、前台渲染候选、本地分段对话与停止/核对。[对话运行说明](dialogue/README.md)和 [Renderer README](renderer/README.md)分别记录已有实验的输入与验收范围。
 
@@ -8,9 +8,11 @@
 
 [IOS-06 / PR #198](https://github.com/lgw2023/U-AETHERIA/pull/198) 已通过 Mac 正式验收并合并，Issue #195 已完成。当前会话关键词搜索、发言人筛选、空批继续、命中原文及返回原位置均已实测；受测 `56a740dd3c7684404fc09111a1457d5a8e685269`，合并 `55cdfd50005128a2507678a04368a2029ca97f1c`。当时四组/十一阶段、Swift 156/156、原生 UI 20/20 通过，八份附件与 UI 自己的 SQLite/oracle 对账。详见 [Core 搜索说明](core-search.md)与[正式回执](https://github.com/lgw2023/U-AETHERIA/pull/198#issuecomment-7284214524)。
 
-当前 [IOS-07 / Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 增加同角色已有 active 会话目录、显式选择及草稿隔离。已实现并提供十二阶段验收工具链，**待最终提交的 Mac 正式构建、网络与原生验收**。详见 [Core 会话选择说明](core-conversations.md)。
+当前 [IOS-07 / Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 增加同角色已有 active 会话目录、显式选择及草稿隔离。[PR #203](https://github.com/lgw2023/U-AETHERIA/pull/203) 已验收并合并；[组合 Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/203#issuecomment-7303985440) 记录实际十二阶段、183 Swift、22 UI 和十份附件。详见 [Core 会话选择说明](core-conversations.md)。
 
 默认四页继续使用内存 Mock，不调用 Provider 或持久化用户内容。IOS-02 的只读资源桥与 IOS-04 的 Core 会话均由 Debug Simulator 显式配置；真机与 Release 不启用这些桥。IOS-04 尚未交付公共 API、设备配对或产品同步。Mac 唯一权威的产品方向见 [ADR-0021](../../docs/decisions/0021-macos-ios-client-architecture.md)；API 与配对设计分别见 [ADR-0022](../../docs/decisions/0022-api-and-client-contracts.md)、[ADR-0023](../../docs/decisions/0023-device-pairing-and-local-sync.md)。
+
+[IOS-08 / Issue #212](https://github.com/lgw2023/U-AETHERIA/issues/212) 增加会话创建、改名、归档及恢复候选。管理桥、Swift 状态与传输、独立网络探针及第七套原生管理夹具的运行与证据见 [Core 会话管理](core-management.md)。
 
 ## 打开与运行
 
@@ -113,7 +115,7 @@ python3 -B clients/ios/scripts/validate.py \
   --output-parent ../u-aetheria-evidence
 ```
 
-当前入口按顺序执行十二阶段：
+当前 IOS-08 候选入口按顺序执行十三阶段（在 conversation-network 后增加 management-network）：
 
 | 阶段名 | 内容 |
 |---|---|
@@ -127,6 +129,7 @@ python3 -B clients/ios/scripts/validate.py \
 | `history-network` | 独立 Swift 历史分页、固定快照、新消息/最新页及在途操作探针，与自身 SQLite 对账 |
 | `search-network` | 独立 Swift 搜索、空批继续、原文及前后文、冻结快照与实际 SQLite 对账 |
 | `conversation-network` | 独立同角色会话目录、A/B 显式绑定与操作/草稿隔离探针，逐 scope 与自身 SQLite 对账 |
+| `management-network` | 独立 Swift 管理命令、丢回执恢复、版本冲突、旧回执与 SQLite 核对 |
 | `simulator-build` | Simulator `build-for-testing` |
 | `simulator-ui-tests` | Simulator `test-without-building` 与夹具证据/清理检查 |
 
