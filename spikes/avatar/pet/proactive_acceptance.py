@@ -4,6 +4,7 @@ import asyncio
 from contextlib import ExitStack, closing
 from datetime import datetime
 from unittest.mock import patch
+from uuid import uuid4
 from hashlib import sha256
 import json
 import os
@@ -119,7 +120,7 @@ def functional(pet, endpoint, core, scope, out, visible, interval):
          disabled=disabled, http=1, live_admissions=0, runtime=provenance()))
 
 
-def residency(pet, endpoint, core, out, visible, interval, seconds, connection=None):
+def residency(pet, endpoint, core, scope, out, visible, interval, seconds, connection=None):
     frame = place(pet, visible, out)
     settings(pet, "open", lambda row: bool(row["settings"]))
     after = pet.runtime.sequence
@@ -150,7 +151,15 @@ def residency(pet, endpoint, core, out, visible, interval, seconds, connection=N
     assert baseline == ([0, 0, 0], 0)
     samples, closed = [], set()
     paused_for_suppression = False
-    busy_observed = False
+    suppression_observed = False
+
+    def pause(minutes):
+        target = scope._asdict()
+        status = ipc(core, "proactive_status", **target)
+        saved = ipc(core, "proactive_configure", **target, request_key=uuid4().hex,
+                    expected_version=status["settings"]["version"],
+                    change={"pause_minutes":minutes, "stamp":status["stamp"]})
+        assert bool(saved["paused_until"]) == bool(minutes)
     start = None
     with (out / "samples.jsonl").open("x", buffering=1) as stream:
         while True:
@@ -174,11 +183,11 @@ def residency(pet, endpoint, core, out, visible, interval, seconds, connection=N
             if seconds == FULL_RESIDENCY_SECONDS and next_image:
                 expired = any(row["event_id"] == next_image["event_id"] and row["status"] == "expired" for row in rows)
                 if expired and not paused_for_suppression:
-                    pet.window("still", "still")
+                    pause(60)
                     paused_for_suppression = True
-                elif paused_for_suppression and not busy_observed and status["proactive"]["counts"].get("busy"):
-                    pet.window("still", "still")
-                    busy_observed = True
+                elif paused_for_suppression and not suppression_observed and status["proactive"]["counts"].get("paused"):
+                    pause(0)
+                    suppression_observed = True
             if current["event_displayed"] and current["event_id"] not in closed:
                 if not next_image or current["event_id"] != next_image["event_id"]:
                     action(pet, "close")
@@ -214,7 +223,7 @@ def residency(pet, endpoint, core, out, visible, interval, seconds, connection=N
     save(out / "measurement-sealed.json", timing)
     if seconds == FULL_RESIDENCY_SECONDS:
         assert counts["expired"] and counts["closed"] >= 2 and timing["displayed"] >= 3 and len(events) <= 256
-        assert busy_observed and counts["suppressed"]
+        assert suppression_observed and counts["suppressed"]
     return set(pids.values()) - {os.getpid(), pet.process.pid}
 
 
@@ -272,7 +281,7 @@ def run(opts):
             connection = None
             pet = stack.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
         if opts.residency:
-            pids = residency(pet, endpoint, core, out, visible, opts.interval, opts.seconds, connection)
+            pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection)
         else:
             functional(pet, endpoint, core, scope, out, visible, opts.interval)
             pids = set()
