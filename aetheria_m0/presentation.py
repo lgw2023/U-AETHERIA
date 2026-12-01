@@ -15,6 +15,8 @@ def intent(store, scope, row, generation, outfit, recipient, streaming, core_epo
         raise Rejected("invalid_request")
     if not store.conversations.active(scope):
         raise Rejected("scope_inactive")
+    if store.context_reset(row["id"]):
+        raise Rejected("context_invalidated")
     snapshot = store.context_for_turn(row["id"])
     if snapshot and not turn_snapshot_live(
         store, *snapshot, recipient=recipient, in_flight=row["turn_state"] != "completed"
@@ -182,19 +184,20 @@ class WorkshopPresentations:
 
         # A late assistant/tool result from an older turn cannot move the binding backwards.
         latest = core.store.db.execute("""
-            SELECT e.operation, d.version, c.permission_version FROM experience_sources e
+            SELECT e.operation, d.version, c.permission_version, d.context_generation FROM experience_sources e
             JOIN conversation_history h ON h.seq=e.history_seq
             JOIN conversations d ON d.id=e.conversation_id
             JOIN characters c ON c.id=e.character_id
             WHERE e.owner_id=? AND e.character_id=? AND e.conversation_id=? AND h.kind='user'
+                AND h.seq > d.context_boundary
             ORDER BY e.history_seq DESC LIMIT 1
         """, scope).fetchone()
         if not latest:
             if method in ("workshop_receipt", "workshop_validate"):
                 raise Rejected("stale_presentation")
             return {"semantic_state": "idle"}
-        op, conversation_version, permission_version = latest
-        versions = (conversation_version, permission_version)
+        op, conversation_version, permission_version, context_generation = latest
+        versions = (conversation_version, permission_version, context_generation)
         if method == "workshop_receipt":
             return slot.receive(core, op, versions, request)
         recipient = getattr(core, "effective_recipient", core.recipient)

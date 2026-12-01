@@ -49,6 +49,39 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
   }
 }
 
+// Keep a read transaction until fetch has accepted the request. A reset that
+// already committed wins; a writer waiting for this reader ends an in-flight turn.
+async function sendCurrent(url, options, recordRequest) {
+  if (!env.AETHERIA_CONTEXT_DATABASE) {
+    recordRequest?.()
+    return transport(url, options)
+  }
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(env.AETHERIA_CONTEXT_DATABASE, { readOnly: true })
+  try {
+    db.exec('BEGIN')
+    const session = env.AETHERIA_SPIKE_SESSION
+    const row = db.prepare(`
+      SELECT d.context_generation AS current_generation, q.context_generation AS accepted,
+             coalesce(json_extract(b.metadata,'$.context_generation'),1) AS seeded
+      FROM context_builds b LEFT JOIN conversation_contexts c USING(session)
+      LEFT JOIN conversations d ON d.id=c.conversation_id
+      LEFT JOIN conversation_turns q ON q.context_session=b.session
+      WHERE b.session=?
+    `).get(session)
+    if (!row || (row.current_generation !== null &&
+        (row.accepted !== row.current_generation || row.seeded !== row.current_generation)))
+      throw Error('context_reset')
+    recordRequest?.()
+    return transport(url, options)
+  } finally { db.close() }
+}
+
+if (env.AETHERIA_CONTEXT_DATABASE && !env.AETHERIA_LIVE_CONFIG) {
+  globalThis.fetch = (url, options) => options?.method === 'POST'
+    ? sendCurrent(url, options) : transport(url, options)
+}
+
 if (env.AETHERIA_LIVE_CONFIG) {
   globalThis.fetch = async (url, options = {}) => {
     const expected = env.DEEPSEEK_BASE_URL.replace(/(?:\/v1)?$/, '/v1/messages')
@@ -115,9 +148,9 @@ if (env.AETHERIA_LIVE_CONFIG) {
       ] }],
     })
     const prefix = env.AETHERIA_LIVE_WITNESS
-    writeFileSync(prefix + '.request.json', payload, { mode: 0o600, flag: 'wx' })
-    const response = await transport(url, { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
-      headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) })
+    const recordRequest = () => writeFileSync(prefix + '.request.json', payload, { mode: 0o600, flag: 'wx' })
+    const response = await sendCurrent(url, { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
+      headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) }, recordRequest)
     const requestId = ['request-id', 'x-request-id', 'x-deepseek-request-id'].map(k => response.headers.get(k)).find(Boolean)
     writeFileSync(prefix + '.response.json', JSON.stringify({ status: response.status, request_id: requestId ?? null }),
       { mode: 0o600, flag: 'wx' })

@@ -55,9 +55,19 @@ def conversation_generation_live(store, scope, admitted):
     )
 
 
+def context_generation_live(store, scope, metadata):
+    if scope == LEGACY:
+        return True
+    generation = store.conversations.context_stamp(scope)["context_generation"]
+    manifest = metadata.get("cognitive_manifest", metadata)
+    return metadata.get("context_generation", 1) == manifest.get("context_generation", 1) == generation
+
+
 def turn_snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None, in_flight=True):
     # A completed conversation entry has its own historical projection rules.
     # An ongoing turn must still belong to its original lifecycle generation.
+    if not context_generation_live(store, scope, metadata):
+        return False
     if scope != LEGACY and not metadata.get("cognitive_manifest") and (admitted := metadata.get("scope")):
         current = store.identity.get(scope.character_id)
         if (current["permission_version"] != admitted["permission_version"]
@@ -136,6 +146,8 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
             document["social"] = social
     metadata = {key: value for key, value in document.items() if key not in {"turns", "identity", "persona", "social"}}
     if scoped:
+        if store.schema_version >= 14:
+            metadata.update(store.conversations.context_stamp(scope))
         metadata.update(scope={key: value for key, value in identity.items()
                                if key not in {"display_name", "description", "language"}},
                         experience_refs=[ref for turn in result for ref in turn["experience_refs"]])
@@ -159,6 +171,8 @@ def scoped_history(store, scope):
         AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
                        WHERE (s.owner_id,s.character_id,s.operation)=(q.owner_id,q.character_id,q.operation))"""
+    if store.schema_version >= 14:
+        eligible += " AND q.context_generation=(SELECT context_generation FROM conversations WHERE id=q.conversation_id)"
     total = store.db.execute(f"""
         SELECT count(*) FROM conversation_turns q LEFT JOIN turns t ON t.operation=q.operation
         WHERE {eligible}

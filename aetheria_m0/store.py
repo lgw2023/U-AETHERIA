@@ -16,13 +16,14 @@ from .relationship import Relationship
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 13
+VERSION = 14
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
 
 class Store:
     def __init__(self, path, *, emotion_policies=None):
+        self.schema_version = VERSION
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
@@ -75,6 +76,8 @@ class Store:
         point = fault["point"] if fault else None
         call = fault["callId"] if fault else None
         with self.db:
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
             row = self.db.execute("""
                 SELECT o.input,o.fixture_point,o.fixture_call,t.owner_id,t.character_id,t.conversation_id,
                        coalesce(t.interrupt,0)
@@ -116,7 +119,7 @@ class Store:
         """).fetchone()
         return (Scope(*row[:3]), row["id"], row["input"]) if row else None
 
-    def withdraw_queued(self, owner, character, conversation=None):
+    def withdraw_queued(self, owner, character, conversation=None, *, cause="archived"):
         # Lifecycle callers wrap this in the same transaction as the archive.
         rows = self.db.execute("""
             SELECT q.operation FROM queue q JOIN conversation_turns t ON t.operation=q.operation
@@ -126,7 +129,24 @@ class Store:
         for (op,) in rows:
             self.db.execute("UPDATE conversation_turns SET withdrawn_at=? WHERE operation=?", (now_ms(), op))
             self.db.execute("DELETE FROM queue WHERE operation=?", (op,))
-            self.record(op, "terminal:cancelled", "terminal", "core", state="cancelled", content="archived")
+            self.record(op, "terminal:cancelled", "terminal", "core", state="cancelled", content=cause)
+
+        if cause == "context_reset":
+            self.retire_unmapped_unknowns(conversation)
+
+    def retire_unmapped_unknowns(self, conversation=None):
+        # A crash before DSH returned a message ID leaves no recipient to query.
+        # The caller owns the transaction that advanced the boundary or recovered the Core.
+        rows = self.db.execute("""
+            SELECT t.operation,t.session FROM turns t JOIN conversation_turns q USING(operation)
+            JOIN conversations d ON d.id=q.conversation_id
+            WHERE t.state='unknown' AND t.message IS NULL AND q.context_generation<>d.context_generation
+                AND (? IS NULL OR d.id=?)
+        """, (conversation, conversation)).fetchall()
+        for op, session in rows:
+            self.record(op, "terminal:cancelled", "terminal", "core", session=session,
+                        state="cancelled", content="context_reset")
+            self.db.execute("UPDATE turns SET state='cancelled' WHERE operation=?", (op,))
 
     def retire_queue(self, grant, cause):
         """A missing admission belongs to a synthetic Host (including pre-A7 queues)."""
@@ -148,13 +168,15 @@ class Store:
         row = self.db.execute("SELECT route FROM live_admissions WHERE operation=?", (op,)).fetchone()
         return json.loads(row[0]) if row else None
 
-    def claim(self, session):
+    def claim(self, session, expected=None):
         with self.db:
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
             row = self.db.execute("""
                 SELECT o.id,o.input,o.fixture_point,o.fixture_call FROM queue q
                 JOIN operations o ON o.id=q.operation ORDER BY q.position LIMIT 1
             """).fetchone()
-            if row:
+            if row and (expected is None or expected == row["id"]):
                 self.db.execute("UPDATE conversation_turns SET context_session=? WHERE operation=?", (session, row["id"]))
                 self.db.execute("INSERT INTO turns(operation,session,state) VALUES (?,?,'dispatching')",
                                 (row["id"], session))
@@ -252,11 +274,23 @@ class Store:
         with self.db:
             self.db.execute("UPDATE turns SET state='cancelling' WHERE operation=? AND state='running'", (op,))
 
+    def context_reset(self, op):
+        if self.schema_version < 14:
+            return False
+        return self.db.execute("""
+            SELECT 1 FROM conversation_turns q JOIN conversations d ON d.id=q.conversation_id
+            WHERE q.operation=? AND q.context_generation<>d.context_generation
+        """, (op,)).fetchone() is not None
+
     def settle(self, op, state, messages, *, source="dsh", native_seq=None, cause=None):
         with self.db:
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
             turn = self.native_turn(op)
             if turn["state"] in ("completed", "cancelled", "failed"):
                 return
+            if self.context_reset(op):
+                state, source, cause = "cancelled", "core", "context_reset"
             if state == "completed":
                 for message in messages:
                     self.record(op, "assistant:" + message["messageId"], "assistant", source,
@@ -270,11 +304,16 @@ class Store:
 
     def interrupted(self):
         with self.db:
+            if not self.db.in_transaction:
+                self.db.execute("BEGIN IMMEDIATE")
             interrupted = self.db.execute("SELECT * FROM turns WHERE state IN (?,?,?)", IN_FLIGHT).fetchall()
             for turn in interrupted:
                 self.record(turn["operation"], "terminal:unknown", "terminal", "core",
                             session=turn["session"], native_id=turn["message"], state="unknown")
             self.db.execute("UPDATE turns SET state='unknown' WHERE state IN (?,?,?)", IN_FLIGHT)
+
+            if self.schema_version >= 14:
+                self.retire_unmapped_unknowns()
 
     def tools(self, op):
         return [dict(row) for row in self.db.execute("""
@@ -316,7 +355,7 @@ class Store:
         # Core may accept queued input on the same SQLite connection meanwhile.
         session_predicate = "t.session=? AND" if session is not None else ""
         return self.db.execute(f"""
-            SELECT t.operation,t.session,t.message,t.number AS turn,t.state
+            SELECT t.operation,t.session,t.message,t.number AS turn,t.attempt,t.state
             FROM turns t
             WHERE {session_predicate} t.message IS NOT NULL AND (
                 t.state='unknown' OR EXISTS (

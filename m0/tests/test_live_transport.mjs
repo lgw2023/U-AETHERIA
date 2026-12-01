@@ -82,3 +82,46 @@ test('bound Keychain target is checked again at the Messages send boundary', asy
     rmSync(directory, { recursive: true })
   }
 })
+
+test('scoped DSH at HTTP preparation requires both the admitted turn and the seeded generation', async () => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const directory = mkdtempSync(join(tmpdir(), 'a20-outbound-'))
+  const path = join(directory, 'core.sqlite')
+  const db = new DatabaseSync(path)
+  const before = globalThis.fetch
+  const saved = [process.env.AETHERIA_CONTEXT_DATABASE, process.env.AETHERIA_SPIKE_SESSION]
+  let sends = 0
+  try {
+    db.exec(`CREATE TABLE context_builds(session TEXT,metadata TEXT);
+      CREATE TABLE conversation_contexts(session TEXT, conversation_id TEXT);
+      CREATE TABLE conversations(id TEXT,context_generation INTEGER);
+      CREATE TABLE conversation_turns(context_session TEXT,context_generation INTEGER);
+      INSERT INTO context_builds VALUES ('seed','{"hash":"identical"}');
+      INSERT INTO conversation_contexts VALUES ('seed','A');
+      INSERT INTO conversations VALUES ('A',1),('B',1);`)
+    process.env.AETHERIA_CONTEXT_DATABASE = path
+    process.env.AETHERIA_SPIKE_SESSION = 'seed'
+    globalThis.fetch = () => ++sends
+    await import('../../aetheria_m0/live_transport.mjs?outbound-reset-fixture')
+    const send = () => fetch('http://127.0.0.1:1/v1/messages', { method: 'POST' })
+    await assert.rejects(send(), /context_reset/)
+    db.exec("INSERT INTO conversation_turns VALUES ('seed',1); UPDATE conversations SET context_generation=2 WHERE id='B'")
+    assert.equal(await send(), 1)
+    db.exec("UPDATE conversations SET context_generation=2 WHERE id='A'")
+    await assert.rejects(send(), /context_reset/)
+    db.exec("UPDATE conversation_turns SET context_generation=2")
+    await assert.rejects(send(), /context_reset/)
+    assert.equal(sends, 1)
+  } finally {
+    db.close()
+    globalThis.fetch = before
+    for (const [i, key] of ['AETHERIA_CONTEXT_DATABASE', 'AETHERIA_SPIKE_SESSION'].entries()) {
+      if (saved[i] === undefined) delete process.env[key]
+      else process.env[key] = saved[i]
+    }
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

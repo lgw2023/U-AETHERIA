@@ -17,7 +17,10 @@ SCOPE_FIELDS = {"owner_id", "character_id"}
 TARGET_FIELDS = SCOPE_FIELDS | {"conversation_id"}
 WRITE_FIELDS = SCOPE_FIELDS | {"expected_permission_version", "request_key"}
 LIFECYCLE_FIELDS = WRITE_FIELDS | {"conversation_id", "expected_version"}
+RESET = "conversation_reset_context"
+RESET_PREVIEW = "conversation_reset_preview"
 CONVERSATION_WRITES = {
+    RESET: LIFECYCLE_FIELDS | {"expected_context_generation", "expected_user_seq"},
     "conversation_create_receipted": WRITE_FIELDS,
     "conversation_rename_receipted": WRITE_FIELDS | {"conversation_id", "expected_metadata_revision", "title"},
     "conversation_archive_receipted": LIFECYCLE_FIELDS,
@@ -26,6 +29,8 @@ CONVERSATION_WRITES = {
 CONVERSATION_FIELDS = {
     **CONVERSATION_WRITES,
     **SEARCH_FIELDS,
+    RESET_PREVIEW: TARGET_FIELDS,
+    "conversation_context_window": TARGET_FIELDS | {"cursor"},
     "conversation_manage_list": SCOPE_FIELDS | {"filter_state", "cursor", "start_at"},
     "conversation_manage_get": TARGET_FIELDS,
     "conversation_manage_history": TARGET_FIELDS | {"cursor", "limit"},
@@ -88,6 +93,57 @@ class Conversations:
             "next_cursor": {**binding, "after": items[-1]["conversation_id"]} if len(rows) > PAGE_SIZE else None,
         }
 
+    def context_stamp(self, scope):
+        row = self.db.execute("""
+            SELECT context_generation,context_boundary FROM conversations WHERE (owner_id,character_id,id)=(?,?,?)
+        """, scope).fetchone()
+        if row is None:
+            raise Rejected("not_found")
+        return dict(row)
+
+    def user_watermark(self, scope):
+        return self.db.execute("""
+            SELECT coalesce(max(h.seq),0) FROM conversation_turns q
+            JOIN conversation_history h ON h.operation=q.operation AND h.kind='user'
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+        """, scope).fetchone()[0]
+
+    def reset_preview(self, scope):
+        with self.db:
+            self.db.execute("BEGIN")
+            current = self.get(scope)
+            if current["state"] != "active" or current["character_state"] != "active":
+                raise Rejected("archived")
+            parent = self.identity.get(scope.character_id)
+            pending = self.db.execute("""
+                SELECT coalesce(t.state,'queued') AS state,count(*) AS n
+                FROM conversation_turns q LEFT JOIN turns t ON t.operation=q.operation
+                WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND q.context_generation=?
+                    AND q.withdrawn_at IS NULL
+                    AND (t.state IS NULL OR t.state IN ('dispatching','running','cancelling','unknown'))
+                GROUP BY t.state
+            """, (*scope, current["context_generation"])).fetchall()
+            return {**scope._asdict(), "character_name": parent["display_name"], "title": current["title"],
+                    "number": current["number"], "pending": dict(pending), "expected_version": current["version"],
+                    "expected_permission_version": parent["permission_version"],
+                    "expected_context_generation": current["context_generation"],
+                    "expected_user_seq": self.user_watermark(scope)}
+
+    def reset(self, scope, current, request, withdraw):
+        if current["state"] != "active":
+            raise Rejected("archived")
+        version_check(request["expected_version"], current["version"])
+        version_check(request["expected_context_generation"], current["context_generation"])
+        boundary = request["expected_user_seq"]
+        if type(boundary) is not int or boundary < 0:
+            raise Rejected("invalid_request")
+        if self.user_watermark(scope) != boundary:
+            raise Rejected("version_conflict")
+        self.db.execute("""
+            UPDATE conversations SET context_generation=context_generation+1,context_boundary=? WHERE id=?
+        """, (boundary, scope.conversation_id))
+        withdraw(*scope, cause="context_reset")
+
     def write(self, method, request, withdraw):
         owner, character = request["owner_id"], request["character_id"]
         key = request["request_key"]
@@ -116,7 +172,10 @@ class Conversations:
                 else:
                     scope = Scope(owner, character, request["conversation_id"])
                     current = self.get(scope)
-                    if method == "conversation_rename_receipted":
+                    if method == RESET:
+                        self.reset(scope, current, request, withdraw)
+                        changed = True
+                    elif method == "conversation_rename_receipted":
                         version_check(request["expected_metadata_revision"], current["metadata_revision"])
                         title = normalize_title(request["title"])
                         changed = title != current["title"]
@@ -130,6 +189,8 @@ class Conversations:
                         changed = self._set_state(scope, current, state, withdraw)
                     current = self.get(scope)
                 result = {k: current[k] for k in ("conversation_id", "version", "metadata_revision", "state")}
+                if method == RESET:
+                    result.update(context_generation=current["context_generation"], context_boundary=current["context_boundary"])
                 result.update(changed=changed)
                 self.db.execute("""
                     INSERT INTO conversation_receipts(owner_id,request_key,method,digest,character_id,conversation_id,result)
@@ -163,9 +224,9 @@ class Conversations:
             SELECT q.operation, q.id AS turn_id, coalesce(t.state,'queued') AS state FROM conversation_turns q
             LEFT JOIN turns t ON t.operation=q.operation
             WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND q.withdrawn_at IS NULL
-              AND (t.state IS NULL OR t.state IN ('dispatching','running','cancelling'))
+              AND q.context_generation=? AND (t.state IS NULL OR t.state IN ('dispatching','running','cancelling'))
             ORDER BY t.state IS NULL,q.rowid LIMIT 1
-        """, scope).fetchone()
+        """, (*scope, result["context_generation"])).fetchone()
         return {**result, "current": dict(row) if row else None}
 
     def scope(self, character, conversation):
@@ -278,10 +339,17 @@ class Conversations:
             raise Rejected("invalid_cursor")
         return fields
 
-    def history_window(self, scope, cursor, *, center=None, cutoff=None):
+    def history_window(self, scope, cursor, *, center=None, cutoff=None, current_only=False):
         conversation = self.get(scope)
         binding = dict(scope._asdict(), version=1, lifecycle=conversation["version"],
                        permission=self.identity.get(scope.character_id)["permission_version"])
+
+        generation_filter = ""
+        generation_args = ()
+        if current_only:
+            binding["context_generation"] = conversation["context_generation"]
+            generation_filter = "AND q.context_generation=?"
+            generation_args = (conversation["context_generation"],)
 
         def continuation(direction, anchor):
             return self.signed(dict(binding, direction=direction, anchor=anchor, as_of=high))
@@ -311,9 +379,9 @@ class Conversations:
             return self.db.execute(f"""
                 SELECT h.seq FROM conversation_turns q
                 JOIN conversation_history h INDEXED BY conversation_history_operation_seq ON h.operation=q.operation
-                WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.seq BETWEEN ? AND ?
+                WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.seq BETWEEN ? AND ? {generation_filter}
                 ORDER BY h.seq {sort} LIMIT ?
-            """, (*scope, lo, hi, limit)).fetchall()
+            """, (*scope, lo, hi, *generation_args, limit)).fetchall()
 
         centered = center is not None and cursor is None
         if centered:
