@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import time
+from threading import Event
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -33,7 +34,7 @@ class Scenario:
         self.core, self.endpoint, self.scope = core, endpoint, scope
         self.policy, self.driver, self.db = core.proactive, core.generation_driver, core.store.db
         self.basic = dict(enabled=True,frequency="hourly",quiet_start=None,quiet_end=None)
-        self.policy.frequencies = {"hourly":1000}
+        self.next_tick = time.monotonic() + 5
         self.surface = "a22-primary"
 
     def change(self, change):
@@ -67,6 +68,9 @@ class Scenario:
         async with asyncio.timeout(seconds):
             while not condition():
                 if renew:
+                    if time.monotonic() >= self.next_tick:
+                        self.policy.tick()
+                        self.next_tick = time.monotonic() + 5
                     self.pulse()
                 await asyncio.sleep(.04)
 
@@ -161,11 +165,19 @@ async def race(dsh, point, action):
                 await s.join()
         else:
             if point in ("before_text","half_stream"):
-                gate = s.endpoint.hold(text,before_text=point=="before_text")
+                reached, gate = Event(), Event()
+                def chunks():
+                    if point == "half_stream":
+                        yield '{"kind":"speak",'
+                    reached.set()
+                    gate.wait(12)
+                    yield '"text":"迟到。"}' if point == "half_stream" else SPEAK
+                s.endpoint.streams[text] = chunks
             s.driver.launch()
             if point in ("before_text","half_stream"):
                 try:
-                    await s.wait(lambda:s.endpoint.requested[text])
+                    await s.wait(reached.is_set)
+                    assert s.event(eid)["message"] is None and not s.delivery("claim",event_id=eid)
                     # The receiver is held at a known stream boundary, independently of Core event polling.
                     await s.revoke(action)
                     await s.wait(s.driver.task.done,8,renew=False)
@@ -255,12 +267,34 @@ async def persona(dsh, categories, optional, mutation):
                     input_hash=evidence,body=payload)
 
 
+async def failure(dsh, reason):
+    async with scenario(dsh) as s:
+        s.enable()
+        eid = s.due()
+        text = s.driver.current(s.event(eid))[0]
+        if reason == "service":
+            s.endpoint.failures[text] = (503,"private-fixture-error")
+        else:
+            s.endpoint.hold(text,before_text=True)
+        start = time.monotonic()
+        s.driver.launch()
+        await s.join()
+        elapsed = time.monotonic()-start
+        row = s.event(eid)
+        assert row["message"] is None and row["status"] == "suppressed" and row["outcome"] in ("generation_failed","timeout"), row
+        assert s.driver.review(s.scope)["used"] == 1 and len(s.endpoint.requests) == 1
+        assert not s.delivery("claim",event_id=eid)
+        return dict(failure=reason,settlement=row["outcome"],elapsed=elapsed,admissions=1,proactive_http=1)
+
+
 async def main(dsh, output):
     cases = [("before_fetch",s) for s in ("pause","user","reset","credential","route")]
     cases += [("before_text",s) for s in ("disable","archive","permission","user","lease")]
     cases += [("half_stream",s) for s in ("interaction","dnd","scope","reset","ttl","user")]
     cases += [("terminal","local"),("before_draw","pause"),("displayed","user")]
     with output.open("x", buffering=1) as stream:
+        for failure_mode in ("service", "timeout"):
+            print(json.dumps(await failure(dsh,failure_mode)),file=stream)
         for point,action in cases:
             report = await race(dsh,point,action)
             print(json.dumps(report),file=stream)

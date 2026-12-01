@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import plistlib
-import shutil
 import subprocess
 from uuid import uuid4
 from unittest.mock import patch
@@ -55,7 +54,13 @@ def run(opts):
     manifest = json.loads(code.read_bytes())
     assert manifest["renderer"]["mode"] == "web"
     args = parser().parse_args(["--state",str(out),"--core-state",str(core),"--start-host","dsh"])
-    args.node, args.dsh = opts.node, opts.dsh
+    deps = manifest["dependencies"]
+    args.node, args.dsh = (Path(deps[name]["path"]) for name in ("node", "dsh"))
+    assert args.dsh.resolve() == opts.dsh.resolve()
+    if opts.node is not None:
+        assert args.node.resolve() == opts.node.resolve()
+    args.bundled = True
+    runtime = app / "Contents/Resources/runtime/spikes/avatar"
     args.proactive_test_interval = 20
     with provider() as endpoint:
         env = {}
@@ -67,7 +72,8 @@ def run(opts):
                                                    if "scheduled_check_in" in text else "synthetic reply")
         else:
             args.provider_port = endpoint.server_port
-        with patch.dict(os.environ,env), owned_host(args) as host:
+        args.host_credentials = env
+        with patch("pet_window.HERE",runtime), owned_host(args) as host:
             asyncio.run(ready(core))
             initial = ipc(core, "status")
             launch = subprocess.Popen(["/usr/bin/open","-n","-W","--env",f"CFFIXED_USER_HOME={home}",app],
@@ -120,8 +126,8 @@ def run(opts):
                     press("companion-press", SETTINGS, "取消")
                     press("companion-model", SETTINGS)
                     press("companion-press", SETTINGS, "保存")
-                    review = press("companion-state", SETTINGS)
-                    assert any(route["model"] in label for label in review["labels"])
+                    until(lambda:act("companion-state", SETTINGS),
+                          lambda review:review and any(route["model"] in label for label in review["labels"]))
                     assert cash(core) == [0,0,0] and not endpoint.requests
                 press("companion-press", SETTINGS, "授权并启用" if opts.model else "启用")
                 enabled = until(settings_state, lambda r:r["enabled"])
@@ -178,5 +184,5 @@ if __name__ == "__main__":
         cli.add_argument("--"+name, type=Path, required=True)
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")
-    cli.add_argument("--node", type=Path, default=shutil.which("node"))
+    cli.add_argument("--node", type=Path)
     run(cli.parse_args())

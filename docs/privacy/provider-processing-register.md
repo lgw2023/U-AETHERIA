@@ -99,3 +99,9 @@ SDK 的 `initialize` 校验 provider/model 并接受 `maxTokens`。定制单模�
 2026-11-27 的显式授权为 A7 三类加 `approved_character_persona`。接收方为 DeepSeek 官方 API，HTTPS base 为 `https://api.deepseek.com/anthropic`，provider 为 `deepseek-official`，model 为 `deepseek-flash`。凭据引用 `AETHERIA_DIALOGUE_KEY`。限隔离虚构角色、三个新会话、最多三次调用、单次最多 256 输出 tokens。实际请求 3 次，单轮输出分别为 5、15、10 tokens，合计 391 输入、30 输出 tokens。三次均取得 HTTP 200 和 SSE 终态。结束后已停用，持久额度剩余 0/3，第四次提交在本机被阻断。A7 和 A9 的历史额度均已使用完毕。
 
 本机 loopback 验收使用相同 DSH 传输路径。新增外发类别限八个已提交有效人格字段及其场景，每项只含 field、value、scene。证据、审核、候选、origin 及版本仅保存在本机。处理地区、适用留存和训练条款、下游处理方仍为 unknown。OD-006、OD-031 继续按原记录跟踪。[精确 grant、输入、验收及停用流程](../quality/avatar-a12-live-persona-acceptance.md)
+
+## AVA-A22 主动生成的独立用途
+
+主动陪伴使用 A14 当前启用的 Messages 接收方和 A17 凭据。每个获准机会最多一次 POST，发送固定指令和一个 JSON 数据对象，其中含 scheduled_check_in、角色名称、语言。独立勾选且文字路由允许的有效人格字段，以 field、value、scene 三项发送。成长来源按原 MemoryVersion 再核对。API 鉴权头由受控 DSH 执行链设置。
+
+每次最多 128 输出 tokens，并取文字服务上限与 128 的较小值。按角色、资料域和接收方记录的主动总额度为 1–8 次。模型可选择静默。失败、撤销和 Unknown 保留已用次数。验收接收方均为本机 IPv4 loopback，新增真实 Provider 请求 0。既有 A7/A9/A12 授权及使用记录独立保存。OD-006 和 OD-031 保持开放。[验收记录](../quality/avatar-a22-proactive-generation-acceptance.md)

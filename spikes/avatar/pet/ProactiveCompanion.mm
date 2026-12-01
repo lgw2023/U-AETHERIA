@@ -293,12 +293,12 @@ static NSString *clockText(id number) {
 }
 
 - (void)interrupt {
-    // Retire the original surface even when a brief interaction ends between heartbeats.
+    // Publish busy even when a brief interaction ends between heartbeats.
     // The serial queue orders this fence before the next availability declaration.
     NSDictionary *binding = _binding;
     if (!_ended && _available && binding.count) {
         _available = NO;
-        dispatch_async(_io, ^{ post(@"proactive_retire", @{@"binding":binding}); });
+        dispatch_async(_io, ^{ post(@"proactive_presence", @{@"binding":binding, @"available":@NO}); });
     }
     ++_revision;
     [self clearTip];

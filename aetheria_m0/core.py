@@ -96,6 +96,7 @@ class Core:
         while True:
             await asyncio.sleep(PROACTIVE_TICK)
             try:
+                self.generation_driver.refresh_grants()
                 self.proactive.tick()
                 self.generation_driver.launch()
             except sqlite3.Error:

@@ -69,15 +69,18 @@ int main(int argc, const char **argv) {
                     id popup = find(window,@"AXPopUpButton",@"内容模式",12);
                     if (!popup) return 6;
                     if ([attr(popup,kAXValueAttribute) isEqual:@"模型生成短句"]) return 0;
-                    id choice = find(popup,@"AXMenuItem",@"模型生成短句",6);
-                    if (!choice) {
-                        if (press(popup)) return 6;
-                        for (int i=0; i<20 && !choice; ++i) {
-                            [NSThread sleepForTimeInterval:.025];
-                            choice = find(popup,@"AXMenuItem",@"模型生成短句",6);
-                        }
+                    if (find(window,@"AXSheet",nil,8) || press(popup)) return 6;
+                    id choice = nil;
+                    for (int i=0; i<30 && !choice; ++i) {
+                        [NSThread sleepForTimeInterval:.025];
+                        choice = find(popup,@"AXMenuItem",@"模型生成短句",6);
                     }
-                    return press(choice);
+                    if (press(choice)) return 6;
+                    for (int i=0; i<30; ++i) {
+                        if ([attr(popup,kAXValueAttribute) isEqual:@"模型生成短句"]) return 0;
+                        [NSThread sleepForTimeInterval:.025];
+                    }
+                    return 6;
                 }
                 if ([action isEqual:@"companion-check"] && argc == 6 && enabled) {
                     BOOL current = [attr(enabled,kAXValueAttribute) boolValue];

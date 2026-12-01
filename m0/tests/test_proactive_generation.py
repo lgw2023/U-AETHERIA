@@ -120,6 +120,20 @@ class GenerationTests(unittest.TestCase):
         del os.environ["AETHERIA_TRIAL_KEY"]
         self.assertFalse(self.driver.review(self.scope)["credential_available"])
 
+    def test_observed_rotation_requires_review_after_restoring_the_same_key(self):
+        change = self.authorize()
+        old = self.configure(change)
+        self.opportunity()
+        with patch.dict(os.environ, AETHERIA_TRIAL_KEY="replacement"):
+            self.boot()
+            self.driver.recover()
+        self.boot()
+        self.driver.recover()
+        self.assertIsNone(self.policy.settings(self.scope)["grant_id"])
+        self.assertEqual(self.opportunity()["outcome"], "authorization_changed")
+        self.assertEqual(self.driver.review(self.scope)["used"], 1)
+        self.assertEqual(self.configure(self.authorize())["grant_id"], old["grant_id"])
+
     def test_transaction_rolls_back_grant_and_cooldown(self):
         db = self.store.db
         db.execute("""CREATE TEMP TRIGGER break_receipt BEFORE INSERT ON proactive_receipts
@@ -139,7 +153,7 @@ class GenerationTests(unittest.TestCase):
 
     def test_strict_completed_structure(self):
         for value in ("", "a"*121, "a\nb", "a\u2028b", "https://example.com", "www.example.org",
-                      "a\u202eb", "[工具]", "<tag>", " 你好", "\ud800"):
+                      "tel:+123", "javascript:action", "a\u202eb", "[工具]", "<tag>", " 你好", "\ud800"):
             with self.subTest(value=value), self.assertRaises(Rejected):
                 result_text(json.dumps({"kind":"speak","text":value}))
         for raw in ('{"kind":"silent","text":""}', '{"kind":"silent","kind":"speak","text":"x"}',

@@ -127,8 +127,12 @@ def renderer(args, runtime, binary, catalog):
         bundled = getattr(args, "bundled", False)
         if bundled:
             command += ["-parentPipe", "YES"]
-        proc = subprocess.Popen(command, stdin=subprocess.PIPE if bundled else None,
-                                env=child_environment(False) if bundled else None)
+        # Standalone developer launches can also own a live Host. Keep route keys out of AppKit/WebKit.
+        renderer_env = child_environment(False) if bundled else {
+            key: value for key, value in os.environ.items()
+            if key != "DEEPSEEK_API_KEY" and not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", key)
+        }
+        proc = subprocess.Popen(command, stdin=subprocess.PIPE if bundled else None, env=renderer_env)
         runtime.process = proc
         runtime.record({"kind": "process_started", "backend": args.backend})
         try:

@@ -165,3 +165,7 @@ A20 已合并并安装到本机日常应用。受验 head 为 `8525da99de0777f5a
 ### AVA-A21 本机主动陪伴
 
 macOS 桌宠提供按角色启用的实验设置、到期搭话、勿扰及暂停。Core 保存独立事件账本与原生回执，以会话、权限和当前上下文代次约束投递。[操作](../ui-ux/user-flows/proactive.md#ava-a21-本机实验) · [验收](../quality/avatar-a21-proactive-companion-acceptance.md)
+
+### AVA-A22 模型生成主动陪伴
+
+Mac 本机实验沿用 A21 的到期机会和原生显示租约。角色可独立授权 A14 接收方生成有限次短句。Core 将准入、实际出站、生成结果及展示回执关联至同一事件；普通聊天优先。OD-009、OD-006、OD-031 继续开放。[使用流程](../ui-ux/user-flows/proactive.md#ava-a22-模型生成短句) · [专项记录](../quality/avatar-a22-proactive-generation-acceptance.md)
