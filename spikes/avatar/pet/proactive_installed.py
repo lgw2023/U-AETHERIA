@@ -29,6 +29,31 @@ SETTINGS = "主动陪伴 · 本机实验"
 BUBBLE = "本机主动陪伴"
 
 
+def renderer_controls(app, bootstrap_pid, helper):
+    renderer = app / "Contents/Helpers/AetheriaPet.app"
+
+    def renderer_pid():
+        def children(pid):
+            proc = subprocess.run(["pgrep","-P",str(pid)], capture_output=True, text=True)
+            return [int(p) for p in proc.stdout.split()]
+        for launcher in children(bootstrap_pid):
+            for pid in children(launcher):
+                result = subprocess.run(["ps","-p",str(pid),"-o","comm="], capture_output=True, text=True)
+                if result.stdout.strip() == str(renderer/"Contents/MacOS/AetheriaPet"):
+                    return pid
+
+    pid = until(renderer_pid, bool)
+
+    def act(action, *fields):
+        result = subprocess.run([helper,renderer,str(pid),action,*fields], capture_output=True, timeout=8)
+        return ((json.loads(result.stdout) if result.stdout else True) if result.returncode == 0 else None)
+
+    def press(action, *fields):
+        return until(lambda:act(action, *fields), bool)
+
+    return act, press
+
+
 def run(opts):
     os.umask(0o077)
     out, app = opts.output.resolve(), opts.app.resolve()
@@ -98,26 +123,7 @@ def run(opts):
                 bootstrap.press("保存并连接")
                 bootstrap.wait(f"已连接 · {args.start_host} Host")
                 bootstrap.press("角色、文字服务与会话…")
-                renderer = app / "Contents/Helpers/AetheriaPet.app"
-
-                def renderer_pid():
-                    def children(pid):
-                        proc = subprocess.run(["pgrep","-P",str(pid)], capture_output=True, text=True)
-                        return [int(p) for p in proc.stdout.split()]
-                    for launcher in children(bootstrap_pid):
-                        for pid in children(launcher):
-                            result = subprocess.run(["ps","-p",str(pid),"-o","comm="], capture_output=True, text=True)
-                            if result.stdout.strip() == str(renderer/"Contents/MacOS/AetheriaPet"):
-                                return pid
-
-                pid = until(renderer_pid, bool)
-
-                def act(action, *fields):
-                    result = subprocess.run([helper,renderer,str(pid),action,*fields], capture_output=True, timeout=8)
-                    return ((json.loads(result.stdout) if result.stdout else True) if result.returncode == 0 else None)
-
-                def press(action, *fields):
-                    return until(lambda:act(action, *fields), bool)
+                act, press = renderer_controls(app, bootstrap_pid, helper)
 
                 def settings_state():
                     return ipc(core, "proactive_status", **scope._asdict())["settings"]
