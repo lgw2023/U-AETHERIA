@@ -177,7 +177,8 @@ def bridge(args, catalog):
         from static_outfits import StaticPackages
         static = StaticPackages(args.state / "static-packages")
         outfits = OutfitLink(args.core_state, config["character_id"], static, config.get("conversation_id"))
-        outfits.diagnostics.startup(root, portrait, workshop, media)
+        outfits.diagnostics.startup(root, portrait, workshop, media,
+                                   "配置的外部精选目录" if getattr(args, "art_pack", None) else "开发环境 PACK")
         config["default_source"] = outfits.diagnostics.loaded["source"]
         config["diagnostic_private_roots"] = [str(p) for p in (args.state, args.core_state, outfits.diagnostics.art) if p]
         if args.core_state:
@@ -287,7 +288,8 @@ def bridge(args, catalog):
                         result = {**result, "import_input": {k: task[k] for k in (
                             "input_type", "input_name", "zip_bytes", "zip_sha256", "entry", "manifest_sha256",
                             "motion_manifest_sha256", "schema", "sample_commit", "source_indexes",
-                            "expression_index_sha256", "stage", "components", "existing_expressions") if k in task}}
+                            "expression_index_sha256", "stage", "components", "existing_expressions",
+                            "installed", "reused", "source_bytes", "error") if k in task}}
                 elif outfits and key == "resource_import":
                     result = outfits.importer.start(item)
                 elif outfits and key == "resource_cancel":

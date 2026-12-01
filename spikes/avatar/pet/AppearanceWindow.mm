@@ -523,8 +523,6 @@ static NSString *diagnosticJSON(id value) {
         [cards addArrangedSubview:[NSStackView stackViewWithViews:@[image,description]]];
     }
     [self add:cards to:_stack];
-    [self addDetails];
-    [self addPreview];
     _importDescription = [NSTextField wrappingLabelWithString:@""];
     [self add:_importDescription to:_stack];
     [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
@@ -532,6 +530,8 @@ static NSString *diagnosticJSON(id value) {
         [self button:@"取消安装" command:@"import/cancel"]]]];
     _importStatus = [NSTextField wrappingLabelWithString:@""];
     [self add:_importStatus to:_stack];
+    [self addDetails];
+    [self addPreview];
     [_stack addArrangedSubview:heading(@"在桌宠上使用")];
     [_stack addArrangedSubview:[NSStackView stackViewWithViews:@[
         [self button:@"恢复自动表现" command:@"workshop_resume"], [self button:@"刷新状态" command:@"refresh"],

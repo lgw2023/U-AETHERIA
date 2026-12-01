@@ -160,9 +160,9 @@ class ResourceDiagnostics:
             task.result()
         self.cache.clear()
 
-    def startup(self, root, portrait, workshop, media):
+    def startup(self, root, portrait, workshop, media, fallback_label="外部精选目录"):
         self.art = Path(root)
-        self.loaded = dict(root=str(root), source="私有安装" if self.art == self.private else "外部精选目录", checked_at=now(), idle=portrait is not None,
+        self.loaded = dict(root=str(root), source="私有安装" if self.art == self.private else fallback_label, checked_at=now(), idle=portrait is not None,
                            expressions=workshop.get("expressions", []),
                            clips=[clip["name"] for clip in workshop.get("clips", [])],
                            accepted_routes=sorted(media), idle_sha256=PORTRAITS[DEFAULT][1] if portrait else None)
@@ -279,6 +279,10 @@ class ResourceDiagnostics:
                               and all(f["status"] == READY for f in files) else "需处理",
                               checked_at=now(), cached=False, files=files, components=components,
                               local_file_bytes=sum(f.get("bytes", 0) for f in files))
+                if card == "default":
+                    report["restart_required"] = bool(private and report["status"] == READY and
+                        (self.art != self.private or not self.loaded.get("idle") or
+                         len(self.loaded["expressions"]) != 8 or len(self.loaded["clips"]) != 7))
                 self.cache[card] = before, report
                 return report, mode == "check"
         except (Changed, OSError):
@@ -292,9 +296,7 @@ class ResourceDiagnostics:
             return "私有安装 · 未安装"
         if report["status"] != READY:
             return "私有安装 · 需要修复，请查看资源详情"
-        loaded = self.loaded
-        if (self.art != self.private or not loaded.get("idle") or
-                len(loaded["expressions"]) != 8 or len(loaded["clips"]) != 7):
+        if report["restart_required"]:
             return "磁盘资源就绪。资源已安装，请退出并重新打开应用载入"
         return "磁盘资源就绪 · 本次运行已从私有安装载入"
 

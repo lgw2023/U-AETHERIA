@@ -109,10 +109,17 @@ class OutfitImport:
         try:
             checkpoint()
             receipt = install_default(self.static.root.parent, path, self.update, checkpoint)
-            self.update(stage="complete", running=False, **receipt)
+            result = dict(stage="complete", **receipt)
         except Exception as exc:
-            self.update(stage="cancelled" if isinstance(exc, InterruptedError) else "failed",
-                        running=False, error=str(exc) or type(exc).__name__)
+            result = dict(stage="cancelled" if isinstance(exc, InterruptedError) else "failed",
+                          error=str(exc) or type(exc).__name__)
+        try:
+            receipt = {**self.snapshot(), **result, "running": False}
+            replace_file(self.static.root.parent / "deepseek-install-receipt.json",
+                         json.dumps(receipt, ensure_ascii=False).encode())
+        except OSError as exc:
+            result = dict(stage="failed", error=f"安装回执写入失败 · {exc}")
+        self.update(running=False, **result)
 
     def run(self, outfit, path, identity):
         motion = self.motions[outfit]

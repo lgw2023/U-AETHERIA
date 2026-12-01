@@ -32,7 +32,7 @@ DIRECTORY = os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY
 
 
 def registered(root):
-    return os.path.lexists(root)
+    return os.path.lexists(root) or os.path.lexists(root.parent / LOCK)
 
 
 @contextmanager
@@ -117,20 +117,26 @@ def prepare(path, stage, update, checkpoint):
                     all(p.startswith(TOP + "/") for p in files), "八模型归档布局不符")
             update(stage="extract", entry=TOP + "/" + INDEX)
             total = 0
-            for name, (size, _) in FILES.items():
+            selected_bytes = 0
+            for full_name, info in files.items():
+                name = full_name.removeprefix(TOP + "/")
+                if name not in FILES:
+                    total += transfer(archive, stream, info, None, checkpoint, total, max_item=4 << 20)
+                    continue
+                size, _ = FILES[name]
                 checkpoint()
-                info = files[TOP + "/" + name]
                 require(info.file_size == size, "成员长度与登记不符")
                 dest = stage / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 with dest.open("xb") as out:
                     total += transfer(archive, stream, info, out, checkpoint, total)
+                selected_bytes += size
                 require(valid(stage, name), "原件摘要与登记不符")
                 if name != INDEX:
                     # ImageIO must decode the complete image to produce a new PNG.
                     subprocess.run(["/usr/bin/sips", "-s", "format", "png", str(dest), "--out", str(stage / "decoded.png")],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=True, timeout=10)
-            require(total == 4596691, "安装清单字节数不符")
+            require(total == 50400123 and selected_bytes == 4596691, "安装清单字节数不符")
         (stage / MANIFEST).write_bytes(RECORD)
         checkpoint()
 

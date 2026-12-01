@@ -66,7 +66,7 @@ def entry_path(files):
     return candidates[0]
 
 
-def transfer(archive, stream, info, output, checkpoint, previous):
+def transfer(archive, stream, info, output, checkpoint, previous, *, max_item=MAX_ITEM):
     # ZipExtFile checks the local header/name and overlapping compressed ranges.
     # Count the actual decoder output: ZipExtFile.read clips it to the declared size.
     size = crc = 0
@@ -81,7 +81,7 @@ def transfer(archive, stream, info, output, checkpoint, previous):
             while block:
                 data = decoder.decompress(block, BLOCK) if decoder else block
                 size += len(data)
-                base.require(size <= min(MAX_ITEM, info.file_size) and previous + size <= MAX_TOTAL,
+                base.require(size <= min(max_item, info.file_size) and previous + size <= MAX_TOTAL,
                              "ZIP 实际展开大小超限")
                 crc = zlib.crc32(data, crc)
                 if output:
