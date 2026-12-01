@@ -55,6 +55,7 @@ def run(opts):
     half, release_stream = Event(), Event()
     original = WorkshopLink.companion
     dropped, surfaces = [], set()
+    lost_grant_receipts = []
     def hook(link,method,body):
         nonlocal available, sequence
         if method == "proactive_validate" and not before_draw.is_set():
@@ -67,6 +68,10 @@ def run(opts):
                 sequence += 1
                 available = body["available"]
                 presence.notify_all()
+        if (opts.contextual and method == "proactive_configure" and body["change"].get("context_action") == "grant"
+                and result.get("version") and not lost_grant_receipts):
+            lost_grant_receipts.append(result["version"])
+            return {"error":"unavailable"}
         if method=="proactive_settle" and body["action"]=="displayed" and result.get("displayed_at") and not dropped:
             dropped.append((body["event_id"],result["displayed_at"]))
             return {"error":"unavailable"}
@@ -120,7 +125,10 @@ def run(opts):
                 after = pet.runtime.sequence
                 action(pet, "context_grant")
                 action(pet, "consent")
-                pet.wait(lambda r:r["kind"] == "proactive_settings" and r["context_enabled"], after)
+                pending = pet.wait(lambda r:r["kind"] == "proactive_settings" and r["context_enabled"], after)
+                assert "待核对" in pending["notice"]
+                recovered = settings(pet, "refresh", lambda r:"已恢复原操作结果" in r["notice"])
+                assert lost_grant_receipts == [recovered["settings"]["version"]]
                 until(lambda:ipc(core,"status")["idle_metrics"]["samples"], bool)
             action(pet,"hide_settings")
             due()
@@ -197,7 +205,7 @@ def run(opts):
         assert host.wait(timeout=16)==0
         asyncio.run(gone(lost_pid))
         save(out/"summary.json",dict(before_draw=first,stopped=stopped,native=image,recovered=ack,manual=manual,
-             renderer_lost=lost,surfaces=sorted(surfaces),proactive_http=4,ordinary_http=0,real_provider_http=0))
+             grant_receipt_versions=lost_grant_receipts,renderer_lost=lost,surfaces=sorted(surfaces),proactive_http=4,ordinary_http=0,real_provider_http=0))
 
 
 if __name__=="__main__":
