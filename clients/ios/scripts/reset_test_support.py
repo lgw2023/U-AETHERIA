@@ -394,7 +394,8 @@ def verify_reset(runtime, record, *, native):
     if native:
         require(observed["normal"]["previous_operation"] == checks["original_operation"]
                 and observed["recovered"]["is_archived"] is True
-                and checks["draft_a"] == "retained draft alpha" and checks["draft_b"] == "isolate draft bravo",
+                and checks["draft_a"] == "retained draft alpha" and checks["draft_b"] == "isolate draft bravo"
+                and checks["draft_before_normal"] == checks["draft_after_normal"] == NEW_TEXT,
                 "Native workspace, draft or archive isolation failed")
         original = next(t for t in final["turns"] if t["operation"] == checks["original_operation"])
         require(original["conversation_id"] == a and original["state"] == "cancelled"

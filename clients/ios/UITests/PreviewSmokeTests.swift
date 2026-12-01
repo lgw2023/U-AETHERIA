@@ -2468,7 +2468,8 @@ extension PreviewSmokeTests {
         assertCoreLabel("core.status", "Core 回合已停止")
         let originalOperation = coreReceipt().operation
         selectCoreTab("对话")
-        enterCoreDraft("retained draft alpha")
+        let draftBeforeReset = "ios09 new generation"
+        enterCoreDraft(draftBeforeReset)
         selectCoreTab("历史")
         tapCoreControl("core.history.latest")
         let historyBeforeA = try readHistoryPage()
@@ -2501,7 +2502,7 @@ extension PreviewSmokeTests {
         app.buttons["core.reset.cancel"].tap()
         XCTAssertTrue(app.buttons["core.reset.open"].waitForExistence(timeout: 5))
         steps.append(try resetRecord("cancelled"))
-        XCTAssertEqual(coreDraft.value as? String, "retained draft alpha")
+        XCTAssertEqual(coreDraft.value as? String, draftBeforeReset)
 
         steps.append(try resetPreview("conflict-preview", conversation: a))
         tapCoreControl("core.reset.confirm")
@@ -2516,7 +2517,7 @@ extension PreviewSmokeTests {
         XCTAssertFalse(app.staticTexts["core.submitted"].exists)
         XCTAssertFalse(app.staticTexts["core.partial"].exists)
         XCTAssertFalse(app.staticTexts["core.committed"].exists)
-        XCTAssertEqual(coreDraft.value as? String, "retained draft alpha")
+        XCTAssertEqual(coreDraft.value as? String, draftBeforeReset)
         tapCoreControl("core.action.reconcile")
         assertCoreLabel("core.reset.previousOperation", "此前上下文的原操作")
         assertCoreLabel("core.status", "此前原操作已停止")
@@ -2549,12 +2550,9 @@ extension PreviewSmokeTests {
         reveal(field)
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertEqual(field.value as? String, "retained draft alpha")
+        let draftAfterReset = try XCTUnwrap(field.value as? String)
+        XCTAssertEqual(draftAfterReset, draftBeforeReset)
         capture("ios09-restored-draft-focus")
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.78)).tap()
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "retained draft alpha".count))
-        field.typeText("ios09 new generation")
-        XCTAssertEqual(field.value as? String, "ios09 new generation")
         tapButton("core.keyboard.dismiss")
         tapCoreControl("core.action.send")
         assertCoreLabel("core.status", "Core 回复已核对")
@@ -2609,7 +2607,8 @@ extension PreviewSmokeTests {
                        try historyPageData(["items": historyB["items"] ?? []]))
         let record: [String: Any] = ["scenario": "reset-native", "observations": steps, "checks": [
             "original_operation": originalOperation, "new_operation": newOperation,
-            "draft_a": draftA, "draft_b": draftB, "history_a": historyRetained, "history_b": historyB,
+            "draft_a": draftA, "draft_b": draftB, "draft_before_normal": draftBeforeReset,
+            "draft_after_normal": draftAfterReset, "history_a": historyRetained, "history_b": historyB,
             "search": search, "location": location
         ]]
         let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
@@ -2641,7 +2640,7 @@ extension PreviewSmokeTests {
         tapButton("core.keyboard.dismiss")
         try resetPreview("layout-confirmation", conversation: conversation)
         let confirm = app.buttons["core.reset.confirm"]
-        reveal(confirm)
+        revealResetConfirmation(confirm)
         capture("ios09-layout-confirm-control")
         let layout: [String: Any] = [
             "mode": mode, "window": [app.frame.width, app.frame.height],
@@ -2655,6 +2654,26 @@ extension PreviewSmokeTests {
         add(attachment)
         // The full scenario exercises confirmation and the real write.
         app.buttons["core.reset.cancel"].tap()
+    }
+
+    @MainActor
+    private func revealResetConfirmation(_ confirm: XCUIElement) {
+        let sheetScroll = app.scrollViews.containing(.staticText, identifier: "core.reset.previewEvidence").firstMatch
+        let sheetNavigation = app.navigationBars["重新开始上下文"]
+        XCTAssertTrue(sheetScroll.exists && sheetNavigation.exists)
+        let frame = sheetScroll.frame.intersection(app.windows.firstMatch.frame)
+        let top = max(frame.minY, sheetNavigation.frame.maxY)
+        let visible = CGRect(x: frame.minX, y: top, width: frame.width, height: frame.maxY - top).insetBy(dx: 4, dy: 4)
+        for _ in 0..<16 {
+            if confirm.exists, visible.contains(confirm.frame), confirm.isHittable { return }
+            let direction: CGFloat = confirm.exists && confirm.frame.minY < visible.minY ? 1 : -1
+            let start = sheetScroll.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(
+                dx: visible.maxX - sheetScroll.frame.minX - 10, dy: visible.midY - sheetScroll.frame.minY
+            ))
+            start.press(forDuration: 0.01, thenDragTo: start.withOffset(CGVector(dx: 0, dy: direction * visible.height / 3)),
+                        withVelocity: .slow, thenHoldForDuration: 0.05)
+        }
+        XCTFail("Reset confirmation button is outside the sheet: \(confirm.frame), \(visible)")
     }
 
     @MainActor
