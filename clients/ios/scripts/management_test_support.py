@@ -10,6 +10,7 @@ from history_test_support import verify_history_pages
 from core_test_support import CoreBridge, verify_core_audit
 from core_bridge import BridgeError
 from core_bridge.management import ITEM_FIELDS, WRITES
+from management_invariants import ZERO_COUNTERS, valid_management_profile
 
 
 def save(path, value):
@@ -30,6 +31,7 @@ class NativeManagementBridge(CoreBridge):
                     "live_admissions": db.execute("SELECT count(*) FROM live_admissions").fetchone()[0],
                     "proactive_attempts": db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0],
                     "proactive_grants": db.execute("SELECT count(*) FROM proactive_grants").fetchone()[0],
+                    "proactive_idle_uses": db.execute("SELECT count(*) FROM proactive_idle_use").fetchone()[0],
                     "receipt_keys": [r[0] for r in db.execute("SELECT request_key FROM conversation_receipts ORDER BY rowid")]}
 
     def external_rename(self, target, key, title):
@@ -98,7 +100,7 @@ def require(ok, message):
 
 def check_projection(event):
     sql = event["sqlite"]
-    require((sql["schema"], sql["live_admissions"], sql["proactive_attempts"], sql["proactive_grants"]) == (16, 0, 0, 0),
+    require(valid_management_profile(sql, schema_key="schema"),
             "Unexpected schema, live admission or proactive activity")
     if event["status"] != 200:
         return
@@ -234,6 +236,9 @@ def verify_native(runtime, exported, output):
         if key in durable:
             require(e["reply"]["receipt"] == durable[key]["result"], "Immutable receipt mismatch")
     initial, final = load("initial.json"), load("final.json")
+    require(valid_management_profile(audit, schema_key="schema_version")
+            and all(valid_management_profile(snapshot, schema_key="schema") for snapshot in (initial, final)),
+            "Unexpected schema or activity in management profile snapshots")
     require(set(final["receipt_keys"]) - set(initial["receipt_keys"]) == set(durable) | set(load("external-keys.json")),
             "Unaccounted durable management receipt")
     require(len(durable) == 7 and audit["management_writes_match_ledger"] and not audit["requests_truncated"]
@@ -241,6 +246,7 @@ def verify_native(runtime, exported, output):
     require(audit["operation_count"] == 3 and len(audit["admissions"]) == 3
             and set(audit["submissions_per_operation"].values()) == {1}, "Unexpected or duplicate chat admission")
     save(output / "management-joined.json", {"status": "passed", "attachments": found, "schema": final["schema"],
+         **{key: final[key] for key in ZERO_COUNTERS},
          "operations": audit["operation_count"], "ui_receipt_keys": sorted(durable), "attempts": attempts,
          "fixture_seed_receipts": len(initial["receipt_keys"]), "external_receipts": load("external-keys.json"),
          "total_durable_receipts": len(final["receipt_keys"]), "http_observations": len(events)})

@@ -27,10 +27,15 @@ class PerceptionSupervisor:
         self.directory = config.state / "perception-bin"
         self.lock = asyncio.Lock()
         self.build_lock = asyncio.Lock()
+        self.deadline = None
 
     async def binary(self, name):
         if sys.platform != "darwin":
             raise ProtocolError("unavailable")
+        if getattr(self.config, "idle_helper", None):
+            if name != "Provider":
+                raise ProtocolError("unavailable")
+            return self.config.idle_helper
         source = NATIVE / (name + ".m")
         digest = hashlib.sha256(
             source.read_bytes()
@@ -110,18 +115,24 @@ class PerceptionSupervisor:
 
     async def sync(self):
         async with self.lock:
+            if self.deadline:
+                self.deadline.cancel()
+                self.deadline = None
             plan = (
-                (await self.core.call("_perception_plan"))["grants"]
+                await self.core.call("_perception_plan")
                 if self.core
-                else []
+                else {"grants": []}
             )
-            wanted = {g["data_category"]: g for g in plan}
+            wanted = {g["data_category"]: g for g in plan["grants"]}
+            if plan.get("lease_remaining") is not None:
+                loop = asyncio.get_running_loop()
+                self.deadline = loop.call_later(plan["lease_remaining"], self.check_expiry)
             retired = []
             for cat, (version, task) in tuple(self.active.items()):
                 row = wanted.get(cat, {})
                 if (
                     row.get("version"),
-                    row.get("guard_version"),
+                    row.get("guard_version"), row.get("context_version"),
                 ) != version or task.done():
                     self.active.pop(cat)
                     task.cancel()
@@ -130,9 +141,15 @@ class PerceptionSupervisor:
             for cat, g in wanted.items():
                 if cat not in self.active:
                     self.active[cat] = (
-                        (g["version"], g["guard_version"]),
+                        (g["version"], g["guard_version"], g.get("context_version")),
                         asyncio.create_task(self.collect(self.core, cat, g)),
                     )
+
+    def check_expiry(self):
+        async def synchronize():
+            with suppress(*DISCONNECT):
+                await self.sync()
+        asyncio.create_task(synchronize())
 
     async def collect(self, core, category, grant):
         delay = 0.15
@@ -142,7 +159,8 @@ class PerceptionSupervisor:
             try:
                 binding = await core.call(
                     "_perception_begin",
-                    {"category": category, "version": grant["version"]},
+                    {"category": category, "version": grant["version"],
+                     **({"context_version": grant["context_version"]} if "context_version" in grant else {})},
                 )
                 async with asyncio.timeout(
                     max(0, grant["expires_at"] / 1000 - time.time())
@@ -151,6 +169,7 @@ class PerceptionSupervisor:
                     self.pids[category] = proc.pid
                     payload = {
                         **binding,
+                        "synthetic_idle": getattr(self.config, "synthetic_idle", False),
                         "observation_types": [category],
                         "interval_s": self.config.perception_interval,
                         "idle_threshold_s": self.config.perception_idle,
@@ -172,12 +191,14 @@ class PerceptionSupervisor:
                 pass
             finally:
                 try:
-                    await self.stop_proc(proc)
-                finally:
-                    self.pids.pop(category, None)
                     if binding:
                         with suppress(*DISCONNECT):
                             await core.call("_perception_end", {"binding": binding})
+                finally:
+                    try:
+                        await self.stop_proc(proc)
+                    finally:
+                        self.pids.pop(category, None)
             if time.time() * 1000 >= grant["expires_at"] or not binding:
                 return
             await asyncio.sleep(delay)

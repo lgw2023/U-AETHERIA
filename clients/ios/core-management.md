@@ -46,4 +46,4 @@ python3 -B clients/ios/scripts/management_test_support.py \
   --output "$EVIDENCE/rechecked-management"
 ```
 
-最终同一干净提交串行仓库四组与 iOS 13 阶段，全退出0、零跳过、两摘要 clean_commit=true；新增原生专项通过、真实 XCTest 附件独立对账后才可合并。深浅色、最大字号、键盘、横屏、减少动态、AX、返回焦点；同构建证据与失败保全；清理 owned 进程/配置/资料及恢复 Simulator。VoiceOver 实听、真机、完整真实素材按实际记录。GitHub Actions 保持关闭。A20/A21/A22 为已合并共享主线，禁止启用真实 Provider 或主动陪伴配置；验证 schema 16 正常启动、管理写入无额外模型准入。
+最终同一干净提交串行仓库四组与 iOS 13 阶段，全退出0、零跳过、两摘要 clean_commit=true；新增原生专项通过、真实 XCTest 附件独立对账后才可合并。深浅色、最大字号、键盘、横屏、减少动态、AX、返回焦点；同构建证据与失败保全；清理 owned 进程/配置/资料及恢复 Simulator。VoiceOver 实听、真机、完整真实素材按实际记录。GitHub Actions 保持关闭。A20/A21/A22/A23 为已合并共享主线，禁止启用真实 Provider、主动陪伴配置或情境采集。原 Mac 受测提交 9832545b437b380df1222d335ede9471d8b26e79 的 schema 为 16；A23 组合候选的 schema 为 17。网络及原生证据必须与受测 checkout 的 `aetheria_m0.store.VERSION` 精确相等，不能接受旧版本或任意更高版本。实际 SQLite 的 live_admissions、proactive_attempts、proactive_grants 和 proactive_idle_use 行数均须为 0；检查每次原生观察、起止快照与最终审计。A23 组合仍待 Mac 正式门禁，不将原回执改称 schema 17 实测。

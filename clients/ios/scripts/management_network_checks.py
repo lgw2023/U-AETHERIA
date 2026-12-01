@@ -13,6 +13,7 @@ import sys
 from core_network_checks import run_owned_process
 from core_test_support import IOS_ROOT, CoreBridge
 from core_bridge import BridgeError
+from management_invariants import ZERO_COUNTERS, valid_management_profile
 
 
 def verify(result, audit):
@@ -23,8 +24,7 @@ def verify(result, audit):
             or audit.get("management_writes_truncated") is not False
             or audit.get("management_unreconciled_committed_keys") != []
             or audit.get("management_distinct_observed_keys") != 5
-            or tuple(audit.get(k) for k in ("schema_version", "live_admissions", "proactive_attempts", "proactive_grants"))
-                != (16, 0, 0, 0)
+            or not valid_management_profile(audit, schema_key="schema_version")
             or audit.get("operation_count") != 0 or audit.get("admissions") != []
             or audit.get("requests_truncated") is not False
             or not audit.get("cleanup") or not all(audit["cleanup"].values())):
@@ -46,7 +46,8 @@ def verify(result, audit):
             raise RuntimeError("Swift management response differs from HTTP/SQLite audit")
     return {"sqlite_matches_swift": True, "operations": audit["operation_count"],
             "distinct_receipts": len(audit["management_receipts"]), "validated_replies": len(writes),
-            "observed_replies": len(records), "schema": audit["schema_version"], "live_admissions": audit["live_admissions"]}
+            "observed_replies": len(records), "schema": audit["schema_version"],
+            **{key: audit[key] for key in ZERO_COUNTERS}}
 
 
 def main():

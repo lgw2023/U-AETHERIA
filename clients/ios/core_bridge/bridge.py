@@ -1009,7 +1009,8 @@ class CoreBridge:
                             schema_version=db.execute("PRAGMA user_version").fetchone()[0],
                             live_admissions=db.execute("SELECT count(*) FROM live_admissions").fetchone()[0],
                             proactive_attempts=db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0],
-                            proactive_grants=db.execute("SELECT count(*) FROM proactive_grants").fetchone()[0])
+                            proactive_grants=db.execute("SELECT count(*) FROM proactive_grants").fetchone()[0],
+                            proactive_idle_uses=db.execute("SELECT count(*) FROM proactive_idle_use").fetchone()[0])
                 finally:
                     db.close()
             admitted = self._admissions

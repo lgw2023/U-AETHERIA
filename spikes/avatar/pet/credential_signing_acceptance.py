@@ -156,6 +156,7 @@ def run(opts):
                     if backup.execute("PRAGMA user_version").fetchone() != db.execute("PRAGMA user_version").fetchone():
                         backup.backup(db)
             with cold(opts.app,opts.control,home,core) as window:
+                recovered = ipc(core,"status")["credential_loaded"]
                 seed_review(home,core)
                 window.manage()
                 window.press("移除凭据")
@@ -164,7 +165,8 @@ def run(opts):
             window.wait("缺少凭据")
             assert ipc(core,"status")["credential_loaded"] is False
             assert not (core/"live-route.json").exists() and usage(core)==0
-        result.update(removed=True,management_admissions=0,provider_requests=0,
+        assert recovered
+        result.update(removed=True,original_recovered=True,management_admissions=0,provider_requests=0,
                       files_scanned=scan([opts.output,opts.app,opts.update],keys))
     (opts.output/"summary.json").write_text(json.dumps(result,ensure_ascii=False,indent=2))
 
