@@ -269,6 +269,11 @@ static NSString *diagnosticJSON(id value) {
     NSMutableArray *lines = [NSMutableArray new];
     [lines addObject:[NSString stringWithFormat:@"%@　%@", _report[@"title"], _report[@"status"]]];
     NSDictionary *loaded = _report[@"loaded"];
+    if (loaded) {
+        [lines addObject:[NSString stringWithFormat:@"运行来源 · %@　磁盘检查 · %@", loaded[@"source"], _report[@"disk_source"]]];
+        if (_state[@"default_disk"]) [lines addObject:_state[@"default_disk"]];
+        if (_report[@"installation_record"]) [lines addObject:[@"安装记录 · " stringByAppendingString:_report[@"installation_record"]]];
+    }
     if (loaded) [lines addObject:[NSString stringWithFormat:@"本次运行已加载　全身待机%@，%lu 种表情，%@",
         [loaded[@"idle"] boolValue] ? @"可用" : @"缺失", (unsigned long)[loaded[@"expressions"] count],
         [loaded[@"clips"] componentsJoinedByString:@"、"]]];
@@ -628,10 +633,10 @@ static NSString *diagnosticJSON(id value) {
             _detailError = @"资源正在更新，请在安装结束后重新检查。";
             [self showDetails];
         } else if (![task[@"running"] boolValue]) {
-            [self loadDetails:@"refresh"];
+            [self loadDetails:[_selection isEqual:@"default"] ? @"check" : @"refresh"];
         }
     }
-    if ([task[@"outfit"] isEqual:_selection] && [task[@"stage"] isEqual:@"complete"] && ![task isEqual:oldImport])
+    if (![_selection isEqual:@"default"] && [task[@"outfit"] isEqual:_selection] && [task[@"stage"] isEqual:@"complete"] && ![task isEqual:oldImport])
         [_preview installed];
     for (NSString *key in _portraits) {
         NSString *status = state[@"resources"][key];
@@ -655,8 +660,8 @@ static NSString *diagnosticJSON(id value) {
     _defaultStage.hidden = _defaultPet.hidden = !workshop;
     _outfitStageMotion.hidden = _previewExpressions.hidden = _previewMotion.hidden = workshop;
     _expressions.hidden = _motionTitle.hidden = workshop;
-    _importDescription.hidden = workshop;
-    for (NSString *identifier in @[@"import/$", @"outfit/preview/$", @"outfit/repair/$", @"outfit/play/$",
+    _buttons[@"import/$"].title = workshop ? @"安装或修复默认资源…" : @"安装或修复整套资源…";
+    for (NSString *identifier in @[@"outfit/preview/$", @"outfit/repair/$", @"outfit/play/$",
                                     @"outfit/stop/$", @"outfit/motion-install/$"])
         _buttons[identifier].hidden = workshop;
     _buttons[@"outfit/apply/default"].hidden = workshop;
@@ -679,18 +684,19 @@ static NSString *diagnosticJSON(id value) {
     _current.stringValue = [NSString stringWithFormat:@"桌宠当前使用　%@\n桌宠当前画面　%@",name,_state[@"picture"]];
     _mode.stringValue = _state[@"mode"];
     BOOL base = [_selection isEqual:@"base"];
-    _importDescription.stringValue = base ? @"包含 E02 静态衣装、全身八表情、取书阅读放书动作" :
+    _importDescription.stringValue = workshop ? [NSString stringWithFormat:@"本次运行来源 · %@\n%@", config[@"default_source"], _state[@"default_disk"]] : base ? @"包含 E02 静态衣装、全身八表情、取书阅读放书动作" :
         @"完整样本包含 W01、全身三表情和合书至空手动作。旧十四源样本可安装 W01 和动作。";
     NSDictionary *task = _state[@"import_task"];
     NSMutableArray *lines = [NSMutableArray new];
-    if (task.count) {
-        NSString *name = [task[@"outfit"] isEqual:@"base"] ? @"基础装" : @"工作装";
+    if ([task[@"outfit"] isEqual:_selection]) {
+        NSString *name = workshop ? @"默认 DeepSeek" : [task[@"outfit"] isEqual:@"base"] ? @"基础装" : @"工作装";
         NSDictionary *parts = @{@"static":@"静态衣装", @"expressions":([task[@"outfit"] isEqual:@"work"] ? @"三表情" : @"八表情"), @"motion":@"动作"};
         NSString *stage = task[@"stage"], *target = parts[task[@"target"] ?: @""] ?: @"";
         NSString *title = @{@"archive":@"正在读取 ZIP", @"extract":@"正在展开 ZIP", @"verify":@"正在核验样本", @"prepare":@"正在准备资源", @"wait":@"等待发布",
                             @"complete":@"资源已就绪", @"cancelled":@"已取消", @"failed":@"安装失败"}[stage];
         if ([stage isEqual:@"complete"] && [task[@"outfit"] isEqual:@"work"] && !task[@"components"][@"expressions"])
             title = [NSString stringWithFormat:@"十四源样本已就绪 · 三表情%@", resourceName(resources[@"work-expressions"])];
+        if (workshop && [stage isEqual:@"complete"]) title = @"磁盘资源读回成功";
         if (!title) title = [([stage isEqual:@"publish"] ? @"正在安装" : @"正在核验") stringByAppendingString:target];
         [lines addObject:[NSString stringWithFormat:@"%@ · %@", name, title]];
         NSDictionary *status = @{@"installed":@"安装并核验成功", @"reused":@"已就绪，无需改动",
@@ -701,13 +707,13 @@ static NSString *diagnosticJSON(id value) {
         }
         if ([stage isEqual:@"failed"] || [stage isEqual:@"cancelled"]) {
             if ([stage isEqual:@"failed"]) [lines addObject:task[@"error"]];
-            [lines addObject:[NSString stringWithFormat:@"如需重试，选中%@并再次点击整套安装。",name]];
+            [lines addObject:[NSString stringWithFormat:@"如需重试，选中%@并再次选择安装或修复。",name]];
         }
     }
     if ([_state[@"import_feedback"] length]) [lines addObject:_state[@"import_feedback"]];
     _importStatus.stringValue = [lines componentsJoinedByString:@"\n"];
-    _importStatus.hidden = workshop || !lines.count;
-    _buttons[@"import/cancel"].hidden = workshop || ![task[@"running"] boolValue];
+    _importStatus.hidden = !lines.count;
+    _buttons[@"import/cancel"].hidden = ![task[@"running"] boolValue];
     _expressionTitle.stringValue = [(base ? @"全身八表情 · " : @"全身三表情 · ") stringByAppendingString:expressionStatus];
     _motionTitle.stringValue = [NSString stringWithFormat:@"%@ · %@", config[@"outfit_motions"][_selection][@"title"],
                                 resourceName(resources[[_selection stringByAppendingString:@"-motion"]])];

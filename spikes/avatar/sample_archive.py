@@ -22,9 +22,9 @@ BLOCK = 64 << 10
 GUIDANCE = "请选择当前衣装的完整样本 ZIP 或 sample.json（工作装也支持十四源样本）"
 
 
-def members(archive):
+def members(archive, *, max_members=MAX_MEMBERS, max_item=MAX_ITEM):
     infos = archive.infolist()
-    base.require(len(infos) <= MAX_MEMBERS, "ZIP 成员过多")
+    base.require(len(infos) <= max_members, "ZIP 成员过多")
     files, dirs, seen, spellings = {}, set(), set(), {}
     total = 0
     for info in infos:
@@ -52,7 +52,7 @@ def members(archive):
         if not directory:
             files[name] = info
         total += info.file_size
-        base.require(info.file_size <= MAX_ITEM and total <= MAX_TOTAL, "ZIP 展开大小超限")
+        base.require(info.file_size <= max_item and total <= MAX_TOTAL, "ZIP 展开大小超限")
     base.require(not dirs.intersection(files), "ZIP 文件与目录冲突")
     return files, dirs
 
