@@ -21,7 +21,7 @@ from history_window_acceptance import cash, save
 from local_app_acceptance import until
 from proactive_acceptance import ledger
 from quick_chat_acceptance import ipc
-from workshop_acceptance import owned_host, parser
+from workshop_acceptance import domain_state, owned_host, parser
 from m0.tests.integration import gone, ready
 from m0.tests.provider import provider
 
@@ -127,6 +127,11 @@ def run(opts):
 
                 assert not settings_state()["enabled"] and cash(core) == [0,0,0]
                 press("inspect")
+                draft = "A22-private-unsent-draft" if opts.model else ""
+                if draft:
+                    press("input", draft)
+                    until(lambda:act("inspect"), lambda chat:chat and chat["draft"] == draft)
+                protected = domain_state(core)
                 press("open-companion")
                 press("companion-check", SETTINGS, "1")
                 review = {}
@@ -154,7 +159,8 @@ def run(opts):
                 reason = until(bubble, lambda b:b and any("搭话间隔" in text for text in b["labels"]))
                 press("companion-press", BUBBLE, "继续聊天")
                 chat = press("inspect")
-                assert chat["history"] == chat["draft"] == "" and cash(core) == [0,0,0]
+                assert chat["history"] == "" and chat["draft"] == draft and cash(core) == [0,0,0]
+                assert domain_state(core) == protected
                 assert ledger(core)[-1]["status"] == "continued"
                 sent = "从实际安装的桌宠继续聊天。"
                 press("input",sent)
@@ -196,7 +202,8 @@ def run(opts):
     for owned in pids:
         asyncio.run(gone(owned))
     save(out/"summary.json", dict(app=str(app), source=manifest["source"], cdhash=codesign(app), enabled=enabled,
-         review=review, visible=visible, reason=reason, wire=endpoint.requests, event=row, reply=reply, disabled=disabled, pids_gone=sorted(pids),
+         review=review, visible=visible, reason=reason, wire=endpoint.requests, event=row,
+         protected_tables=sorted(protected), continued_draft=chat["draft"], reply=reply, disabled=disabled, pids_gone=sorted(pids),
          admissions=int(opts.model), proactive_http=int(opts.model), explicit_loopback_http=1, real_provider_http=0, exits=exits, launcher=launcher))
 
 

@@ -17,6 +17,7 @@ from aetheria_m0.proactive_generation import result_text
 from aetheria_m0.store import Store
 from m0.tests.live_integration import configure
 from m0.tests.test_identity_conversation import new_conversation
+from m0.tests.test_memory import source
 
 
 class GenerationTests(unittest.TestCase):
@@ -183,14 +184,21 @@ class UpgradeTests(unittest.TestCase):
             path = Path(tmp)/"db"
             with patch("aetheria_m0.store.VERSION",15), closing(Store(path)) as old:
                 _, scope = new_conversation(old)
+                evidence = source(old, scope, "previous-chat", "我喜欢咖啡", reply="旧会话回复")
+                candidate = old.memory.extract(scope.character_id,evidence)["candidate_id"]
+                old.memory.review(scope.character_id,candidate,"approve",dict(action="accept",expected_version=1))
+                old.persona.control(scope.character_id,"previous-style",dict(action="edit",field_id="expression_style",
+                                   expected_persona_version=1,value={"value":"既有风格","scene":"合成场景"}))
                 with old.db:
+                    old.db.execute("INSERT INTO live_admissions VALUES('previous-chat','previous-grant','{}')")
                     old.db.execute("INSERT INTO proactive_settings VALUES(?,?,4,1,'rare',60,120,NULL,12345)",scope[:2])
                     old.db.execute("INSERT INTO proactive_receipts VALUES (?,?,?,'key','sha','{}')",scope)
                     old.db.execute("""INSERT INTO proactive_events(event_id,owner_id,character_id,conversation_id,
                         permission_version,conversation_version,context_generation,settings_version,surface_id,
                         policy_version,reason,message,due_at,created_at,expires_at,status)
                         VALUES('e',?,?,?,1,1,1,4,'p',1,'scheduled_check_in','hello',1,2,3,'closed')""",scope)
-                tables = ("proactive_settings","proactive_receipts","proactive_events","live_admissions","conversation_history")
+                tables = [name for name, in old.db.execute(
+                    "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
                 before = {t: list(map(tuple,old.db.execute(f"SELECT * FROM {t}"))) for t in tables}
             sql = Path("aetheria_m0/migrations/016.sql").read_text()
             with patch.object(Path,"read_text",return_value=sql+"\nSELECT * FROM missing_fixture;"):

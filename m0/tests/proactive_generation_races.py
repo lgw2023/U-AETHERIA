@@ -84,6 +84,18 @@ class Scenario:
             self.change({"pause_minutes":60})
         elif action == "disable":
             self.change({**self.basic, "enabled":False})
+        elif action == "service_disable":
+            service = self.core.settings
+            await self.core.command(dict(method="service_disable", **service.scope, request_key=new_id(),
+                                         expected_revision=service.status()["revision"]))
+            await service.transition
+            assert not self.core.live.enabled and self.policy.settings(self.scope)["grant_id"] is None
+        elif action == "source_forget":
+            self.core.store.memory.review(self.scope.character_id,self.memory,new_id(),
+                                          dict(action="forget",expected_version=1))
+        elif action == "role_archive":
+            await self.core.command(dict(method="character_archive",character_id=self.scope.character_id,
+                                         expected_version=self.core.store.identity.get(self.scope.character_id)["version"]))
         elif action == "local":
             self.change(self.basic)
         elif action == "dnd":
@@ -151,8 +163,12 @@ async def scenario(dsh, categories=BASE_CATEGORIES):
 
 
 async def race(dsh, point, action):
-    async with scenario(dsh) as s:
-        s.enable()
+    async with scenario(dsh, PERSONA_CATEGORIES if action == "source_forget" else BASE_CATEGORIES) as s:
+        if action == "source_forget":
+            s.memory = seed(s)
+            s.enable(["expression_style","interaction_preference"])
+        else:
+            s.enable()
         eid = s.due()
         text = s.driver.current(s.event(eid))[0]
         if point == "before_fetch":
@@ -272,8 +288,8 @@ async def failure(dsh, reason):
         s.enable()
         eid = s.due()
         text = s.driver.current(s.event(eid))[0]
-        if reason == "service":
-            s.endpoint.failures[text] = (503,"private-fixture-error")
+        if reason in ("service","authentication"):
+            s.endpoint.failures[text] = (503 if reason == "service" else 401,"private-fixture-error")
         else:
             s.endpoint.hold(text,before_text=True)
         start = time.monotonic()
@@ -288,12 +304,12 @@ async def failure(dsh, reason):
 
 
 async def main(dsh, output):
-    cases = [("before_fetch",s) for s in ("pause","user","reset","credential","route")]
-    cases += [("before_text",s) for s in ("disable","archive","permission","user","lease")]
-    cases += [("half_stream",s) for s in ("interaction","dnd","scope","reset","ttl","user")]
+    cases = [("before_fetch",s) for s in ("pause","user","reset","credential","route","service_disable")]
+    cases += [("before_text",s) for s in ("disable","archive","role_archive","permission","user","lease")]
+    cases += [("half_stream",s) for s in ("interaction","dnd","scope","reset","ttl","user","source_forget","service_disable")]
     cases += [("terminal","local"),("before_draw","pause"),("displayed","user")]
     with output.open("x", buffering=1) as stream:
-        for failure_mode in ("service", "timeout"):
+        for failure_mode in ("service", "authentication", "timeout"):
             print(json.dumps(await failure(dsh,failure_mode)),file=stream)
         for point,action in cases:
             report = await race(dsh,point,action)
