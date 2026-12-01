@@ -13,9 +13,15 @@ final class CoreSessionStore: ObservableObject {
     @Published private(set) var configurationError: String?
     @Published private(set) var history = CoreHistorySession()
     @Published private(set) var historyShowsNewest = true
+    @Published var selectedTab = 0
+    @Published var searchDraft = ""
+    @Published var searchSpeaker = CoreHistorySearchSpeaker.all
+    @Published private(set) var search = CoreHistorySearchSession()
+    @Published private(set) var locationShowsTarget = true
 
     private var client: CorePreviewClient?
     private var historyClient: CoreHistoryClient?
+    private var searchClient: CoreHistorySearchClient?
     private var didStart = false
     private var didOpenHistory = false
     private var didRequestInitialHistory = false
@@ -29,6 +35,9 @@ final class CoreSessionStore: ObservableObject {
             let configuration = try CorePreviewConfiguration(base64Encoded: encodedConfiguration)
             historyClient = CoreHistoryClient(configuration: configuration) { [weak self] history in
                 self?.history = history
+            }
+            searchClient = CoreHistorySearchClient(configuration: configuration) { [weak self] search in
+                self?.search = search
             }
             client = CorePreviewClient(configuration: configuration) { [weak self] state in
                 self?.receive(state)
@@ -93,6 +102,85 @@ final class CoreSessionStore: ObservableObject {
 
     func checkHistory() { historyClient?.checkForUpdates() }
 
+    var canSearch: Bool {
+        search.canSearch && (try? CoreHistorySearchQuery.normalize(searchDraft)) != nil
+    }
+
+    func searchInputChanged() { searchClient?.setQuery(searchDraft, speaker: searchSpeaker) }
+    func searchMessages() { _ = searchClient?.search(query: searchDraft, speaker: searchSpeaker) }
+    func continueSearch() { _ = searchClient?.continueSearch() }
+    func locateSearchItem(_ item: CoreHistorySearchItem) {
+        locationShowsTarget = true
+        _ = searchClient?.locate(item)
+    }
+    func olderContext() {
+        locationShowsTarget = false
+        _ = searchClient?.loadOlderContext()
+    }
+    func newerContext() {
+        locationShowsTarget = false
+        _ = searchClient?.loadNewerContext()
+    }
+    func reloadLocation() {
+        locationShowsTarget = true
+        _ = searchClient?.reloadLocation()
+    }
+    func backToSearchResults() { searchClient?.backToResults() }
+
+    /// Native evidence contains only accepted content and identity. Signed
+    /// query cursors and locate targets are never exposed in diagnostics.
+    var searchReceipt: String {
+        guard let page = search.results,
+              let data = try? JSONEncoder().encode(page),
+              var value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              var record = searchReceiptScope else { return "{}" }
+        value.removeValue(forKey: "next_cursor")
+        if let cursor = page.nextCursor {
+            value["next_position"] = ["as_of": cursor.asOf, "upper": cursor.upper, "offset": cursor.offset]
+        } else {
+            value["next_position"] = NSNull()
+        }
+        value["items"] = (value["items"] as? [[String: Any]] ?? []).map { item in
+            var safe = item
+            safe.removeValue(forKey: "target")
+            return safe
+        }
+        record["search"] = value
+        record["applied_lease"] = search.lastAppliedSearchLease
+        return receiptJSON(record)
+    }
+
+    var locationReceipt: String {
+        guard let location = search.location,
+              let data = try? JSONEncoder().encode(location.page),
+              var page = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              var record = searchReceiptScope else { return "{}" }
+        page.removeValue(forKey: "older")
+        page.removeValue(forKey: "newer")
+        page["has_older"] = location.page.older != nil
+        page["has_newer"] = location.page.newer != nil
+        record["selected_message_id"] = search.selectedMessageID
+        record["location"] = ["page": page, "state": location.state,
+                              "character_state": location.characterState]
+        record["applied_lease"] = search.lastAppliedLocateLease
+        return receiptJSON(record)
+    }
+
+    private var searchReceiptScope: [String: Any]? {
+        guard let scope = search.scope else { return nil }
+        return ["scenario": "current", "bridge_id": scope.bridgeID,
+                "core_generation": scope.coreGeneration, "owner_id": scope.ownerID,
+                "character_id": scope.characterID, "conversation_id": scope.conversationID,
+                "query": search.query, "speaker": search.speaker.rawValue,
+                "request_count": search.requestCount]
+    }
+
+    private func receiptJSON(_ value: [String: Any]) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
+    }
+
     /// Available only in the explicitly requested native evidence view. These
     /// are the actual page values; tokens and signed cursors are excluded.
     var historyReceipt: String {
@@ -117,6 +205,7 @@ final class CoreSessionStore: ObservableObject {
         let wasActive = state.isActive
         state = next
         historyClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
+        searchClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         if didOpenHistory, next.isActive, next.connection == .online {
             if history.page == nil, !history.requiresReload, !didRequestInitialHistory, history.canLoadLatest {
                 if historyClient?.loadLatest() == true {

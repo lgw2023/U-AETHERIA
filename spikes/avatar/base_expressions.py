@@ -8,6 +8,7 @@ from assets import member
 from pet import qiguang_sample as sample
 from pet import qiguang_full_work_sample as full_work
 from work_motion import digest
+from resource_diagnostics import stamp
 
 PACK = "qiguang-base-full-expressions"
 LIMIT = 9 << 20
@@ -59,6 +60,7 @@ class ExpressionPackage:
         sample.require(outfit in ("base", "work"), "unknown outfit")
         self.outfit = outfit
         self.identity = DIGEST if outfit == "base" else WORK_DIGEST
+        self._smile = None
         self.limit = LIMIT if outfit == "base" else WORK_LIMIT
         self.neutral = package(outfit)["entry_route"].split("/")[1]
         self.static = static
@@ -85,15 +87,29 @@ class ExpressionPackage:
         if neutral is not None:
             sample.require(images[self.neutral] == neutral, "installed neutral image differs")
 
+    def _source_stamp(self):
+        root = self.static.root.parent
+        directory = self.static.directory(package(self.outfit))
+        return tuple(stamp(root, path.relative_to(root)) for path in
+                     (self.path, directory / "install.json", directory / "portrait.png"))
+
     def image(self, code):
         sample.require(code in self.ids, "unknown expression")
+        before = self._source_stamp() if code == "E01" else None
+        cached = self._smile
+        if cached and cached[0] == before:
+            return cached[1]
         data = sample._regular_bytes(self.path, limit=self.limit)
         try:
             record = plistlib.loads(data)
         except (plistlib.InvalidFileException, OverflowError, TypeError, IndexError) as exc:
             raise ValueError("invalid expression package") from exc
         self.validate(record)
-        return record["images"][code]
+        image = record["images"][code]
+        if before is not None:
+            sample.require(before == self._source_stamp(), "expression source changed during read")
+            self._smile = (before, image)
+        return image
 
     def prepare(self, path, manifest, neutral):
         images = {}

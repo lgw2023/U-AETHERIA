@@ -89,19 +89,26 @@ int main(int argc, const char **argv) {
             return 6;
         // AppKit can enter the menu tracking run loop before the synchronous AX press replies.
         BOOL outfitAction = [command containsString:@"合书至空手"] || [command containsString:@"取书、阅读、放书"];
-        AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)node, outfitAction ? .12 : 1.0);
-        AXError opened = AXUIElementPerformAction((__bridge AXUIElementRef)status, kAXPressAction);
-        if (opened != kAXErrorSuccess && opened != kAXErrorCannotComplete) {
-            fprintf(stderr, "status press %d\n", opened);
-            return 6;
-        }
+        // The status item's AXPress may return only after menu tracking finishes.
+        // Look for the requested item while the menu is still open.
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+            AXUIElementPerformAction((__bridge AXUIElementRef)status, kAXPressAction);
+        });
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:3];
         while (deadline.timeIntervalSinceNow > 0) {
             id item = nil;
             if (outfitAction) {
                 id group = named(children(status).firstObject, @"栖光外观", 2);
                 item = named(group, command, 3);
-            } else item = named(status, command, 5) ?: named(node, command, 5);
+            } else {
+                id menu = children(status).firstObject;
+                for (id child in children(menu))
+                    if ([attr((__bridge AXUIElementRef)child, kAXTitleAttribute) isEqual:command]) {
+                        item = child;
+                        break;
+                    }
+                if (!item && menu) item = named(menu, command, 4);
+            }
             if (item) {
                 AXError result = AXUIElementPerformAction((__bridge AXUIElementRef)item, kAXPressAction);
                 return result == kAXErrorSuccess || result == kAXErrorCannotComplete ? 0 : 7;

@@ -925,11 +925,355 @@ final class PreviewSmokeTests: XCTestCase {
         add(receipt)
     }
 
+    @MainActor
+    func testCoreSearchPagingReturnsToSameResultsAndOriginal() throws {
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_SEARCH_CONFIG_BASE64", searchEvidence: true)
+        try submitSearchQuery("ios06", speaker: "user")
+        var searches = [[String: Any]]()
+        var locations = [[String: Any]]()
+        var seen = Set<String>()
+        var snapshot = 0
+        for index in 0..<12 {
+            let record = try readSearchRecord("initial-\(index)")
+            let page = try searchPage(record)
+            let ids = try searchMessageIDs(record)
+            if index == 0 { snapshot = try historyInteger(page, "as_of") }
+            XCTAssertEqual(try historyInteger(page, "as_of"), snapshot)
+            XCTAssertTrue(seen.isDisjoint(with: ids), "Search repeated messages across batches")
+            seen.formUnion(ids)
+            searches.append(record)
+            if page["next_position"] is NSNull { break }
+            tapCoreControl("core.search.continue")
+        }
+        XCTAssertGreaterThanOrEqual(searches.count, 4)
+        XCTAssertGreaterThanOrEqual(seen.count, 70)
+        XCTAssertTrue(try searchPage(XCTUnwrap(searches.last))["next_position"] is NSNull)
+
+        // Exercise the speaker filter using actual persistent assistant rows.
+        try submitSearchQuery("mock reply", speaker: "assistant")
+        let assistant = try readSearchRecord("assistant-filter")
+        XCTAssertFalse(try searchItems(assistant).isEmpty)
+        XCTAssertTrue(try searchItems(assistant).allSatisfy { $0["kind"] as? String == "assistant" })
+        searches.append(assistant)
+
+        try submitSearchQuery("ios06", speaker: "user")
+        searches.append(try readSearchRecord("selection-first-batch"))
+        tapCoreControl("core.search.continue")
+        let selectedResults = try readSearchRecord("selected-results")
+        searches.append(selectedResults)
+        let items = try searchItems(selectedResults)
+        XCTAssertGreaterThan(items.count, 12)
+        let selected = items[12]
+        let seq = try historyInteger(selected, "seq")
+        let messageID = try XCTUnwrap(selected["message_id"] as? String)
+        let open = app.buttons["core.search.open.\(seq)"]
+        reveal(open)
+        let firstFrame = open.frame
+        let targetBody = app.staticTexts["core.search.context.body.\(seq)"]
+        open.tap()
+        XCTAssertTrue(targetBody.waitForExistence(timeout: 10))
+        assertFullyVisible(targetBody)
+        locations.append(try readLocationRecord("selection-warmup"))
+        tapCoreControl("core.search.back")
+        XCTAssertEqual(open.frame.minY, firstFrame.minY, accuracy: 2)
+        let before = try searchReturnState(selectedResults, selectedSequence: seq)
+        XCTAssertEqual(before["selected_message_id"] as? String, messageID)
+        tapCoreControl("core.search.open.\(seq)")
+        XCTAssertTrue(targetBody.waitForExistence(timeout: 10))
+        assertFullyVisible(targetBody)
+        locations.append(try readLocationRecord("selected"))
+        tapCoreControl("core.search.context.older")
+        locations.append(try readLocationRecord("older-context"))
+        tapCoreControl("core.search.context.newer")
+        let newer = try readLocationRecord("newer-context")
+        locations.append(newer)
+        let beforeBackCount = try historyInteger(newer, "request_count")
+        tapCoreControl("core.search.back")
+        let afterRecord = try readSearchRecord("returned-results")
+        let after = try searchReturnState(afterRecord, selectedSequence: seq)
+        XCTAssertEqual(try searchMessageIDs(afterRecord), try searchMessageIDs(selectedResults))
+        XCTAssertEqual(after["selected_message_id"] as? String, messageID)
+        XCTAssertEqual(try historyInteger(after, "request_count"), beforeBackCount)
+        try assertSearchFramesEqual(before, after)
+        capture("core-search-return-preserves-selected-result-and-position")
+
+        selectCoreTab("对话")
+        enterCoreDraft("ios06 native new message while reading search results")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        assertCoreLabel("core.committed", "mock reply")
+        enterCoreDraft("unsent draft while searching history")
+        let frozen = try readSearchRecord("frozen-after-completed")
+        XCTAssertEqual(try historyPageData(searchPage(frozen)), try historyPageData(searchPage(selectedResults)))
+        searches.append(frozen)
+        let frozenLocation = try readLocationRecord("frozen-after-completed", verifyVisible: false)
+        XCTAssertEqual(try historyPageData(XCTUnwrap(frozenLocation["location"] as? [String: Any])),
+                       try historyPageData(XCTUnwrap(newer["location"] as? [String: Any])))
+        locations.append(frozenLocation)
+        tapCoreControl("core.search.submit")
+        let refreshed = try readSearchRecord("refreshed-after-completed")
+        XCTAssertGreaterThan(try historyInteger(searchPage(refreshed), "as_of"), snapshot)
+        searches.append(refreshed)
+
+        selectCoreTab("对话")
+        XCTAssertEqual(coreDraft.value as? String, "unsent draft while searching history")
+        reveal(coreDraft)
+        coreDraft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        coreDraft.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.78)).tap()
+        app.typeText(" kept")
+        XCTAssertEqual(coreDraft.value as? String, "unsent draft while searching history kept")
+        tapButton("core.keyboard.dismiss")
+        let operation = try historyOperationEvidence()
+        XCTAssertEqual(operation["submission_count"] as? Int, 1)
+        XCTAssertEqual(operation["phase"] as? String, "completed")
+        XCTAssertTrue(try searchItems(refreshed).contains {
+            $0["operation"] as? String == operation["operation"] as? String
+        })
+        try attachNativeSearch("search-native-paging", searches: searches, locations: locations,
+                               operation: operation,
+                               returnState: ["before": before, "after": after,
+                                             "before_back_request_count": beforeBackCount])
+    }
+
+    @MainActor
+    func testCoreSearchEmptyBatchAndActiveOperationSurviveRecovery() throws {
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_SEARCH_CONFIG_BASE64", searchEvidence: true)
+        try submitSearchQuery("ios06 oldest", speaker: "all")
+        let first = try readSearchRecord("empty-first")
+        XCTAssertTrue(try searchItems(first).isEmpty)
+        XCTAssertFalse(try searchPage(first)["next_position"] is NSNull)
+        XCTAssertTrue(app.staticTexts["core.search.empty"].label.contains("继续查找"))
+        var searches = [first]
+        var found: [String: Any]?
+        for index in 0..<4 {
+            tapCoreControl("core.search.continue")
+            var next = try readSearchRecord("empty-continue-\(index)")
+            if !(try searchItems(next)).isEmpty {
+                next["scenario"] = "empty-continued"
+                found = next
+                searches.append(next)
+                break
+            }
+            searches.append(next)
+        }
+        let hit = try XCTUnwrap(found)
+        let item = try XCTUnwrap(searchItems(hit).first)
+        let seq = try historyInteger(item, "seq")
+        tapCoreControl("core.search.open.\(seq)")
+        let selected = try readLocationRecord("selected")
+        selectCoreTab("对话")
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.partial", "mock")
+        enterCoreDraft("next draft survives independent search")
+        let originalOperation = coreReceipt()
+        selectCoreTab("搜索")
+        tapCoreControl("core.search.context.reload")
+        // Limit native body assertions while the actual Core's 45-second hold
+        // is live; the full accepted page is still joined to SQLite afterwards.
+        let during = try readLocationRecord("during-active", maximumBodyAssertions: 1)
+        XCTAssertEqual(try historyPageData(XCTUnwrap(during["location"] as? [String: Any])),
+                       try historyPageData(XCTUnwrap(selected["location"] as? [String: Any])))
+        selectCoreTab("对话")
+        assertCoreLabel("core.partial", "mock")
+        XCTAssertEqual(coreDraft.value as? String, "next draft survives independent search")
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        XCTAssertEqual(coreReceipt(), originalOperation)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        let operation = try historyOperationEvidence()
+        XCTAssertEqual(operation["phase"] as? String, "interrupted")
+
+        selectCoreTab("连接")
+        let beforeReconnect = try XCTUnwrap(UInt64(readCoreValue("core.search.locationLease")))
+        let beforeCount = try XCTUnwrap(Int(readCoreValue("core.search.requestCount")))
+        tapCoreControl("core.action.disconnect")
+        selectCoreTab("搜索")
+        XCTAssertFalse(app.buttons["core.search.context.reload"].isEnabled)
+        let offline = try readLocationRecord("offline")
+        selectCoreTab("连接")
+        tapCoreControl("core.action.reconnect")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        XCTAssertEqual(Int(readCoreValue("core.search.requestCount")), beforeCount)
+        selectCoreTab("搜索")
+        tapCoreControl("core.search.context.reload")
+        let reconnected = try readLocationRecord("reconnected")
+        let afterReconnect = try XCTUnwrap((reconnected["applied_lease"] as? NSNumber)?.uint64Value)
+        XCTAssertGreaterThan(afterReconnect, beforeReconnect)
+        selectCoreTab("连接")
+        let countBeforeHome = try XCTUnwrap(Int(readCoreValue("core.search.requestCount")))
+        XCUIDevice.shared.press(.home)
+        let background = XCTNSPredicateExpectation(
+            predicate: NSPredicate { candidate, _ in
+                guard let application = candidate as? XCUIApplication else { return false }
+                return application.state == .runningBackground || application.state == .runningBackgroundSuspended
+            }, object: app
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [background], timeout: 5), .completed)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        selectCoreTab("连接")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        XCTAssertEqual(Int(readCoreValue("core.search.requestCount")), countBeforeHome)
+        selectCoreTab("搜索")
+        tapCoreControl("core.search.context.reload")
+        let home = try readLocationRecord("home")
+        let afterHome = try XCTUnwrap((home["applied_lease"] as? NSNumber)?.uint64Value)
+        XCTAssertGreaterThan(afterHome, afterReconnect)
+        for record in [offline, reconnected, home] {
+            XCTAssertEqual(try historyPageData(XCTUnwrap(record["location"] as? [String: Any])),
+                           try historyPageData(XCTUnwrap(selected["location"] as? [String: Any])))
+            XCTAssertEqual(record["query"] as? String, "ios06 oldest")
+        }
+        XCTAssertEqual(coreReceipt(), originalOperation)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        selectCoreTab("对话")
+        XCTAssertEqual(coreDraft.value as? String, "next draft survives independent search")
+        reveal(coreDraft)
+        coreDraft.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        coreDraft.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.78)).tap()
+        app.typeText(" kept")
+        XCTAssertEqual(coreDraft.value as? String, "next draft survives independent search kept")
+        capture("core-search-recovery-keeps-query-original-operation-and-draft")
+        try attachNativeSearch("search-native-active", searches: searches,
+                               locations: [selected, during, offline, reconnected, home], operation: operation,
+                               recovery: ["before_reconnect": beforeReconnect,
+                                          "after_reconnect": afterReconnect, "after_home": afterHome])
+    }
+
+    @MainActor
+    private func submitSearchQuery(_ query: String, speaker: String) throws {
+        selectCoreTab("搜索")
+        let field = app.descendants(matching: .any).matching(identifier: "core.search.query").firstMatch
+        reveal(field)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        if let existing = field.value as? String, existing != "输入关键词", !existing.isEmpty {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.96, dy: 0.78)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count))
+        }
+        field.typeText(query)
+        XCTAssertEqual(field.value as? String, query)
+        tapButton("core.search.keyboard.dismiss")
+        XCTAssertTrue(waitForKeyboardHidden())
+        tapCoreControl("core.search.speaker.\(speaker)")
+        tapCoreControl("core.search.submit")
+    }
+
+    @MainActor
+    private func readSearchRecord(_ scenario: String) throws -> [String: Any] {
+        selectCoreTab("搜索")
+        XCTAssertTrue(app.staticTexts["core.search.loaded"].exists
+                      || app.staticTexts["core.search.loaded"].waitForExistence(timeout: 10))
+        assertCoreLabel("core.search.loading", "读取就绪")
+        selectCoreTab("连接")
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(readCoreValue("core.search.receipt").utf8)) as? [String: Any])
+        record["scenario"] = scenario
+        selectCoreTab("搜索")
+        for item in try searchItems(record) {
+            let seq = try historyInteger(item, "seq")
+            let summary = app.staticTexts["core.search.summary.\(seq)"]
+            XCTAssertTrue(summary.exists, "Missing native search result \(seq)")
+            XCTAssertEqual(summary.label, item["summary"] as? String)
+        }
+        return record
+    }
+
+    @MainActor
+    private func readLocationRecord(_ scenario: String, verifyVisible: Bool = true,
+                                    maximumBodyAssertions: Int = 20) throws -> [String: Any] {
+        selectCoreTab("搜索")
+        if verifyVisible {
+            XCTAssertTrue(app.staticTexts["core.search.context.loaded"].exists
+                          || app.staticTexts["core.search.context.loaded"].waitForExistence(timeout: 10))
+            assertCoreLabel("core.search.loading", "读取就绪")
+        }
+        selectCoreTab("连接")
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(
+            with: Data(readCoreValue("core.search.locationReceipt").utf8)) as? [String: Any])
+        record["scenario"] = scenario
+        selectCoreTab("搜索")
+        if verifyVisible {
+            let location = try XCTUnwrap(record["location"] as? [String: Any])
+            let page = try XCTUnwrap(location["page"] as? [String: Any])
+            let items = try XCTUnwrap(page["items"] as? [[String: Any]])
+            XCTAssertLessThanOrEqual(items.count, 20)
+            for item in items.prefix(maximumBodyAssertions) {
+                let seq = try historyInteger(item, "seq")
+                if (item["content_omitted"] as? NSNumber)?.intValue == 1 {
+                    XCTAssertTrue(app.staticTexts["core.search.context.omitted.\(seq)"].exists)
+                } else if let content = item["content"] as? String {
+                    let body = app.staticTexts["core.search.context.body.\(seq)"]
+                    XCTAssertTrue(body.exists)
+                    XCTAssertEqual(body.label, content)
+                } else {
+                    XCTAssertTrue(app.staticTexts["core.search.context.noContent.\(seq)"].exists)
+                }
+            }
+        }
+        return record
+    }
+
+    private func searchPage(_ record: [String: Any]) throws -> [String: Any] {
+        try XCTUnwrap(record["search"] as? [String: Any])
+    }
+
+    private func searchItems(_ record: [String: Any]) throws -> [[String: Any]] {
+        try XCTUnwrap(searchPage(record)["items"] as? [[String: Any]])
+    }
+
+    private func searchMessageIDs(_ record: [String: Any]) throws -> [String] {
+        try searchItems(record).map { try XCTUnwrap($0["message_id"] as? String) }
+    }
+
+    @MainActor
+    private func searchReturnState(_ record: [String: Any], selectedSequence: Int) throws -> [String: Any] {
+        selectCoreTab("连接")
+        let selected = readCoreValue("core.search.selectedMessageID")
+        let count = try XCTUnwrap(Int(readCoreValue("core.search.requestCount")))
+        selectCoreTab("搜索")
+        let row = app.staticTexts["core.search.summary.\(selectedSequence)"]
+        XCTAssertTrue(row.exists)
+        let frame = row.frame
+        XCTAssertTrue(app.frame.intersects(frame), "Selected result lost its visible reading position")
+        return ["query": try XCTUnwrap(record["query"]), "speaker": try XCTUnwrap(record["speaker"]),
+                "message_ids": try searchMessageIDs(record), "selected_message_id": selected,
+                "scroll_frame": ["x": frame.origin.x, "y": frame.origin.y,
+                                 "width": frame.width, "height": frame.height], "request_count": count]
+    }
+
+    private func assertSearchFramesEqual(_ before: [String: Any], _ after: [String: Any]) throws {
+        let first = try XCTUnwrap(before["scroll_frame"] as? [String: Any])
+        let second = try XCTUnwrap(after["scroll_frame"] as? [String: Any])
+        for key in ["x", "y", "width", "height"] {
+            XCTAssertEqual(try XCTUnwrap((first[key] as? NSNumber)?.doubleValue),
+                           try XCTUnwrap((second[key] as? NSNumber)?.doubleValue), accuracy: 2)
+        }
+    }
+
+    @MainActor
+    private func attachNativeSearch(_ scenario: String, searches: [[String: Any]], locations: [[String: Any]],
+                                    operation: [String: Any], returnState: [String: Any]? = nil,
+                                    recovery: [String: UInt64]? = nil) throws {
+        var value: [String: Any] = ["scenario": scenario, "searches": searches,
+                                   "locations": locations, "operation": operation]
+        if let returnState { value["return_state"] = returnState }
+        if let recovery { value["recovery_leases"] = recovery }
+        let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .prettyPrinted])
+        let receipt = XCTAttachment(string: try XCTUnwrap(String(data: data, encoding: .utf8)))
+        receipt.name = scenario
+        receipt.lifetime = .keepAlways
+        add(receipt)
+    }
+
     private enum CoreFixtureError: Error { case missingConfiguration }
 
     @MainActor
     private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
-                                   historyEvidence: Bool = false) throws {
+                                   historyEvidence: Bool = false, searchEvidence: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -939,6 +1283,7 @@ final class PreviewSmokeTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--preview-core-session"]
         if historyEvidence { app.launchArguments.append("--preview-history-evidence") }
+        if searchEvidence { app.launchArguments.append("--preview-search-evidence") }
         // Preserve Base64 through .xctestrun and never attach the secret-bearing
         // launch configuration to XCResult or test failure messages.
         app.launchEnvironment["AETHERIA_CORE_CONFIG_BASE64"] = encoded
@@ -968,7 +1313,7 @@ final class PreviewSmokeTests: XCTestCase {
     private func tapCoreControl(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
         let control = app.buttons.matching(identifier: identifier).firstMatch
         reveal(control, file: file, line: line)
-        if identifier.hasPrefix("core.history."), !control.isEnabled {
+        if (identifier.hasPrefix("core.history.") || identifier.hasPrefix("core.search.")), !control.isEnabled {
             let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: control)
             XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 10), .completed, file: file, line: line)
         }
@@ -992,7 +1337,7 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private func selectCoreTab(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
         let tab = app.tabBars.buttons[label]
-        let title = label == "连接" ? "Core 连接" : (label == "历史" ? "Core 历史" : "Core 对话")
+        let title = ["连接": "Core 连接", "历史": "Core 历史", "搜索": "Core 搜索"][label] ?? "Core 对话"
         let screen = app.navigationBars[title]
         XCTAssertTrue(tab.exists || tab.waitForExistence(timeout: 5), file: file, line: line)
         if !tab.isSelected { tab.tap() }

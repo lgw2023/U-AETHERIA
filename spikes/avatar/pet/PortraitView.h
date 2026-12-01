@@ -3,6 +3,8 @@
 @interface PortraitView : NSImageView
 @property(copy) void (^didDraw)(void);
 - (void)displayForReceipt;
+@property(readonly) double lastVisibleDrawMs;
+- (BOOL)containsArtworkAtWindowPoint:(NSPoint)point;
 #ifdef PET_INSTRUMENTATION
 @property BOOL preventDraw;
 @property BOOL delayNextReceipt;

@@ -10,9 +10,13 @@ IOS-03 受测提交 `81126990188159337054bad7bd4c20a1b5a606c9` 已通过仓库�
 
 IOS-04 最终受测提交为 `b3920c069866269be2f1673ebb62c101a4595d44`，代码树为 `ddf113c6eeed57aeb158a41a92e774b2c3281394`，合并提交为 `f47ff8959dd703d8d0779c093e1a36be810e66b9`。仓库四组与当时的 iOS 九阶段在同一干净提交全部退出 0、零跳过，108 项 Swift 测试、4 个真实网络场景和 16 项原生 UI 通过。四份原生附件已与 **UI 阶段自己的 SQLite audit** 逐项匹配，正常桥 3 个 operation、丢回应桥 1 个。实际 VoiceOver 实听和真机验收未执行，IOS-02 全套真实素材专项未重跑。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/183#issuecomment-7276341621)与 [Core 会话说明](../../clients/ios/core-session.md)记录这次历史验收。
 
-当前 [IOS-05 / Issue #189](https://github.com/lgw2023/U-AETHERIA/issues/189) 已实现独立历史页及其任务/响应 lease，等待最终提交的 Mac 验收。它复用 A18 的 `conversation_history_window` 和 `conversation_status`，仅保留最多 20 条、120 KiB 的一页，沿 Core 返回的 cursor 在固定快照中翻页。状态查询只提示新消息，不替换当前页；显式“回到最新”才读取新快照。作用域、Core generation 或历史 lifecycle 改变后清除旧页并要求显式重新载入，历史读取不修改在途操作或草稿。
+[IOS-05 / PR #191](https://github.com/lgw2023/U-AETHERIA/pull/191) 已验收并合并，Issue #189 已完成。独立历史页复用 A18 的 `conversation_history_window` 和 `conversation_status`，仅保留最多 20 条、120 KiB 的一页，沿 Core cursor 在固定快照中翻页。状态查询只提示新消息，不替换当前页；显式“回到最新”才读取新快照。作用域、Core generation 或历史 lifecycle 改变后清除旧页并要求显式重新载入，历史读取不修改在途操作或草稿。
 
-本轮入口新增 `history-network`，共十阶段；Swift 测试保留 IOS-04 的 108 项并增加历史测试，原生 UI 为原 16 项加历史 2 项，共 18 项，均须取得本轮 Mac 结果。历史 UI 使用第三套独立桥，23 个实际提交的播种 operation 加 2 个原生 operation，共 25 个；原正常桥 3 个及丢回应桥 1 个继续单独核对。两份历史原生附件须与 UI 自己的历史桥审计核对，详见 [Core 历史说明](../../clients/ios/core-history.md)。这些实验尚未交付公共 API、设备配对或产品同步；iOS 17 等配置不冻结下述平台选型。
+IOS-05 最终受测 `b8ef6d83bba0a0a7aa5279c704b55f6dc8bbdf6e`、tree `125df6211686139cb22012e4b2aface1883742c5` 的仓库四组、当时十阶段、130 项 Swift 和 18 项原生 UI 全部通过，零跳过、两摘要均为干净提交。六份附件与 UI 自己的 SQLite 对账一致，三桥为 3、1、25 个 operation；历史桥 24 completed、1 cancelled、74 条历史。同一构建完成七组界面专项和 51 张截图；VoiceOver 实听、真机及 IOS-02 完整真实素材专项未执行。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/191#issuecomment-7279406839)。合并为 `fb9769c187356155ed11bedc7b4d1792969bb605`，核对树为 `7f66d4a0e6ff7049d959ee6df53a16389e635984`，iOS 子树与受测版本一致。
+
+当前 [IOS-06 / Issue #195](https://github.com/lgw2023/U-AETHERIA/issues/195) 复用 A19，为固定当前会话提供关键词搜索、发言人筛选、空批继续查找、命中原文及前后文、返回原结果位置。搜索独立于 operation 和普通历史，最多保留一页结果及一页原文；加上普通历史总计三个有界页。查询按 UTF-8 字面语义匹配，定位始终使用同一 signed target。恢复后保留已见页，由用户显式继续/核对原文；新的消息仅在重新搜索后进入结果。
+
+IOS-06 已实现，待 Mac 正式验收。当前入口新增独立 `search-network`，共十一阶段，原生 UI 共 20 项。第四套 UI 搜索桥通过真实提交创建 70 个 completed seed，再由两项原生用例各提交一次，共 72 个 operation；原 3/1/25 三桥保持。八份原生附件分别与 UI 自己对应桥的 SQLite 对账，搜索完整性另与独立字面查询 oracle 核对。详见 [Core 搜索说明](../../clients/ios/core-search.md)。这些实验尚未交付公共 API、设备配对或产品同步；iOS 17 等配置不冻结下述平台选型。
 
 ## 技术方向
 
