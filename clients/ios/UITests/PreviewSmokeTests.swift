@@ -1293,7 +1293,7 @@ final class PreviewSmokeTests: XCTestCase {
         let searchA = try readSearchRecord("conversation-a")
         let hit = try XCTUnwrap(searchItems(searchA).first)
         tapCoreControl("core.search.open.\(try historyInteger(hit, "seq"))")
-        _ = try readLocationRecord("conversation-a", maximumBodyAssertions: 3)
+        let locationA = try readLocationRecord("conversation-a", maximumBodyAssertions: 3)
 
         try chooseConversation(b)
         sessions.append(try conversationSession("selected-b"))
@@ -1349,12 +1349,20 @@ final class PreviewSmokeTests: XCTestCase {
         tapCoreControl("core.action.reconnect")
         waitForCoreAppliedLease(after: beforeReconnect)
         sessions.append(try conversationSession("reconnected-b"))
+        let reconnectLease = coreAppliedLease()
+        let reconnectB = coreReceipt()
         XCTAssertEqual(readCoreValue("core.conversationID"), b)
         selectCoreTab("对话")
         let afterReconnect = try XCTUnwrap(coreDraft.value as? String)
         XCTAssertEqual(afterReconnect, nextDraft)
         try conversationHomeAndReconcile()
         sessions.append(try conversationSession("home-b"))
+        let homeLease = coreAppliedLease()
+        let homeB = coreReceipt()
+        XCTAssertEqual(reconnectB, homeB)
+        XCTAssertEqual(homeB.operation, operationB["operation"] as? String)
+        XCTAssertEqual(homeB.turn, operationB["turn_id"] as? String)
+        XCTAssertEqual(homeB.generation, operationB["core_generation"] as? String)
         XCTAssertEqual(readCoreValue("core.conversationID"), b)
         selectCoreTab("对话")
         let afterHome = try XCTUnwrap(coreDraft.value as? String)
@@ -1366,8 +1374,11 @@ final class PreviewSmokeTests: XCTestCase {
                                 "b_restored": restoredB, "next_before_reconnect": nextDraft,
                                 "next_after_reconnect": afterReconnect, "next_after_home": afterHome],
                      "same_id": ["before_lease": beforeSame, "after_lease": afterSame],
-                     "cleared_readers": cleared],
-            history: [historyA, historyB], searches: [searchA, searchB])
+                     "cleared_readers": cleared,
+                     "original_operation": ["after_reconnect": reconnectB.operation, "after_home": homeB.operation],
+                     "recovery_leases": ["before_reconnect": beforeReconnect, "after_reconnect": reconnectLease,
+                                         "after_home": homeLease]],
+            history: [historyA, historyB], searches: [searchA, searchB], locations: [locationA])
     }
 
     @MainActor
@@ -1575,12 +1586,13 @@ final class PreviewSmokeTests: XCTestCase {
     private func attachNativeConversations(_ scenario: String, directory: [[String: Any]],
                                            sessions: [[String: Any]], operations: [[String: Any]],
                                            checks: [String: Any], history: [[String: Any]] = [],
-                                           searches: [[String: Any]] = []) throws {
+                                           searches: [[String: Any]] = [],
+                                           locations: [[String: Any]] = []) throws {
         var checkFields = checks
         let recovery = checkFields.removeValue(forKey: "recovery_leases")
         var value: [String: Any] = ["protocol": 1, "scenario": scenario, "directory": directory,
                                   "sessions": sessions, "operations": operations, "checks": checkFields,
-                                  "history_pages": history, "searches": searches]
+                                  "history_pages": history, "searches": searches, "locations": locations]
         if let recovery { value["recovery_leases"] = recovery }
         let data = try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .prettyPrinted])
         let receipt = XCTAttachment(string: try XCTUnwrap(String(data: data, encoding: .utf8)))

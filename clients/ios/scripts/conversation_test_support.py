@@ -12,7 +12,7 @@ import uuid
 from core_test_support import CoreBridge, verify_core_audit
 from history_test_support import bridge_request, digest, verify_history_pages
 from search_test_support import (ORACLE_SQL as SEARCH_ORACLE_SQL,
-                                 build_search_oracle, verify_search_traversal)
+                                 build_search_oracle, verify_location_records, verify_search_traversal)
 
 
 ACTIVE_CONVERSATIONS = 18
@@ -396,6 +396,22 @@ def verify_scoped_readers(receipt, audit, oracle, fixture):
     return joined
 
 
+def verify_original_location(receipt, audit, oracle, conversation_a):
+    locations = receipt.get("locations", [])
+    search_a = next(record for record in receipt["searches"] if record["conversation_id"] == conversation_a)
+    hit = next(iter(search_a["search"]["items"]), {})
+    if (not isinstance(locations, list) or len(locations) != 1
+            or locations[0].get("conversation_id") != conversation_a
+            or locations[0].get("selected_message_id") != hit.get("message_id")
+            or locations[0].get("query") != search_a["query"]
+            or locations[0].get("speaker") != search_a["speaker"]
+            or locations[0].get("location", {}).get("page", {}).get("as_of") != search_a["search"]["as_of"]
+            or audit.get("location_reads_match_ledger") is not True or audit.get("location_reads_truncated") is not False):
+        raise RuntimeError("Native original did not match the selected A search hit and complete SQLite location ledger")
+    _scope(locations[0], audit, oracle)
+    return verify_location_records(locations, _view(audit, conversation_a))
+
+
 def _verify_scoped_search_oracle(oracle, audit):
     if (type(oracle.get("protocol")) is not int or oracle["protocol"] != 1
             or oracle.get("source") != "independent read-only SQLite literal query"
@@ -474,10 +490,6 @@ def verify_conversation_native_receipt(receipt, audit, fixture, seeds, oracle):
         _same_nonempty(drafts, ("before", "after_reconnect", "after_home", "after_return"))
         if drafts.get("after_append") != drafts["before"] + " kept":
             raise RuntimeError("Recovered conversation draft was not actually appended")
-        leases = receipt.get("recovery_leases", {})
-        keys = ("before_reconnect", "after_reconnect", "after_home")
-        if set(leases) != set(keys) or any(not _integer(leases[key], 1) for key in keys) or not leases[keys[0]] < leases[keys[1]] < leases[keys[2]]:
-            raise RuntimeError("Conversation recovery lacks distinct successful operation responses")
         reader_report = None
     else:
         named = _named(receipt["sessions"], ("initial-a", "selected-b", "returned-a", "returned-b", "reconnected-b", "home-b"))
@@ -495,7 +507,15 @@ def verify_conversation_native_receipt(receipt, audit, fixture, seeds, oracle):
             raise RuntimeError("Selecting the current conversation replaced its binding")
         if not _all_true(checks.get("cleared_readers"), ("history", "search_results", "search_location")):
             raise RuntimeError("Cross-conversation history/search reader retirement was not observed")
+        operation_b = next(record["operation"] for record in receipt["operations"] if record["conversation_id"] == b)
+        if checks.get("original_operation") != {"after_reconnect": operation_b, "after_home": operation_b}:
+            raise RuntimeError("Reconnect or Home did not preserve the original B operation")
         reader_report = verify_scoped_readers(receipt, audit, oracle, fixture)
+        reader_report["locations"] = verify_original_location(receipt, audit, oracle, a)
+    leases = receipt.get("recovery_leases", {})
+    keys = ("before_reconnect", "after_reconnect", "after_home")
+    if set(leases) != set(keys) or any(not _integer(leases[key], 1) for key in keys) or not leases[keys[0]] < leases[keys[1]] < leases[keys[2]]:
+        raise RuntimeError("Conversation recovery lacks distinct successful operation responses")
     if any(named[name]["conversation_id"] != identifier for name, identifier in expected.items()):
         raise RuntimeError("Native selected/reconnected conversation order differs from the intended explicit selections")
     if not named["initial-a"]["applied_lease"] < named["selected-b"]["applied_lease"] < named["returned-a"]["applied_lease"]:
@@ -505,7 +525,8 @@ def verify_conversation_native_receipt(receipt, audit, fixture, seeds, oracle):
                         or named["returned-b"]["applied_lease"] != named["home-b"]["applied_lease"]):
         raise RuntimeError("Reconnect or Home replaced the selected B binding")
     return {"scenario": scenario, "directory": directory, "sessions": sessions,
-            "operations": len(receipt["operations"]), "readers": reader_report, "sqlite_matches_native": True}
+            "operations": len(receipt["operations"]), "readers": reader_report,
+            "recovery_leases": leases, "sqlite_matches_native": True}
 
 
 def verify_conversation_probe(result, runtime):

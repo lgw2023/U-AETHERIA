@@ -41,12 +41,12 @@ class EvidenceFixture:
                       **{key: True for key in ("host_started", "core_ready", "operation_ids_unique", "all_operations_in_scope",
                                               "admitted_requests_match_ledger", "successful_posts_match_ledger", "history_matches_operations",
                                               "conversation_reads_match_ledger", "selection_reads_match_ledger", "history_reads_match_ledger",
-                                              "search_reads_match_ledger")},
+                                              "search_reads_match_ledger", "location_reads_match_ledger")},
                       **{key: False for key in ("requests_truncated", "conversation_reads_truncated", "selection_reads_truncated",
-                                               "history_reads_truncated", "search_reads_truncated")},
+                                               "history_reads_truncated", "search_reads_truncated", "location_reads_truncated")},
                       "operation_count": 3 if dropped else 4, "operations": [], "history": [], "admissions": [],
                       "submissions_per_operation": {}, "conversation_reads": [], "selection_reads": [],
-                      "history_reads": [], "search_reads": [], "submit_response_dropped": dropped,
+                      "history_reads": [], "search_reads": [], "location_reads": [], "submit_response_dropped": dropped,
                       "cleanup": {key: True for key in ("http_closed", "host_stopped", "core_processes_stopped", "private_state_removed")}}
         self.seeds, self.operations, self.content = [], [], {}
         specs = [("seed-a", "conv-01", "ios07 seed a", False), ("seed-b", "conv-17", "ios07 seed b", False),
@@ -192,14 +192,28 @@ class EvidenceFixture:
                                "drafts": {**{key: "next draft" for key in ("before", "after_reconnect", "after_home", "after_return")},
                                           "after_append": "next draft kept"}}}
         left, right = self.reader("conv-01"), self.reader("conv-17")
+        hit = left[1]["search"]["items"][0]
+        original_page = {key: value for key, value in left[0].items()
+                         if key not in ("scenario", "bridge_id", "core_generation")}
+        location = {"page": original_page, "state": "active", "character_state": "active"}
+        safe_page = {key: original_page[key] for key in (*support.SCOPE_FIELDS, "version", "lifecycle",
+                                                         "permission", "as_of", "has_older", "has_newer")}
+        safe_page["items"] = self.audit["history_reads"][0]["items"]
+        self.audit["location_reads"].append({**self.common("conv-01"), **location, "page": safe_page,
+                                             "target": {"message_id": hit["message_id"]},
+                                             "query_sha256": digest("ios07")})
+        original = {**self.common("conv-01"), "scenario": "conversation-a", "selected_message_id": hit["message_id"],
+                    "query": "ios07", "speaker": "user", "location": location, "applied_lease": 3, "request_count": 2}
         return {"protocol": 1, "scenario": "conversation-native-selection", "directory": directory,
                 "sessions": [self.session(name, identifier, lease) for name, identifier, lease in
                              (("initial-a", "conv-01", 0), ("selected-b", "conv-17", 1), ("returned-a", "conv-01", 2),
                               ("returned-b", "conv-17", 3), ("reconnected-b", "conv-17", 3), ("home-b", "conv-17", 3))],
                 "operations": self.operations, "history_pages": [left[0], right[0]], "searches": [left[1], right[1]],
+                "locations": [original], "recovery_leases": {"before_reconnect": 3, "after_reconnect": 5, "after_home": 7},
                 "checks": {"drafts": {"a_before": "draft A", "a_restored": "draft A", "b_before": "draft B", "b_restored": "draft B",
                                       "next_before_reconnect": "next B", "next_after_reconnect": "next B", "next_after_home": "next B"},
                            "same_id": {"before_lease": 3, "after_lease": 3},
+                           "original_operation": {"after_reconnect": "new-b", "after_home": "new-b"},
                            "cleared_readers": {"history": True, "search_results": True, "search_location": True}}}
 
     def verify(self, receipt):
@@ -353,6 +367,24 @@ class ConversationEvidenceTests(unittest.TestCase):
         with self.assertRaises(RuntimeError): fixture.verify(receipt)
         fixture, receipt = self.make(dropped=True); receipt["recovery_leases"]["after_home"] = 5
         with self.assertRaises(RuntimeError): fixture.verify(receipt)
+
+    def test_selection_requires_native_original_and_preserved_b_operation(self):
+        fixture, receipt = self.make()
+        receipt["locations"][0]["selected_message_id"] = "foreign-message"
+        with self.assertRaises(RuntimeError):
+            fixture.verify(receipt)
+        fixture, receipt = self.make()
+        fixture.audit["location_reads"].clear()
+        with self.assertRaises(RuntimeError):
+            fixture.verify(receipt)
+        fixture, receipt = self.make()
+        receipt["checks"]["original_operation"]["after_home"] = "new-a"
+        with self.assertRaises(RuntimeError):
+            fixture.verify(receipt)
+        fixture, receipt = self.make()
+        receipt["recovery_leases"]["after_home"] = receipt["recovery_leases"]["after_reconnect"]
+        with self.assertRaises(RuntimeError):
+            fixture.verify(receipt)
 
     def test_drop_fixture_must_have_real_drop_and_one_admission(self):
         fixture, receipt = self.make(dropped=True); fixture.audit["submit_response_dropped"] = False

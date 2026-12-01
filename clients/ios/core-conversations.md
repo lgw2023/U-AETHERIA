@@ -76,7 +76,7 @@
 
 App 在 `--preview-conversations-evidence` 下输出实际已接纳的目录 DTO、绑定身份与 binding lease。UITests 还核对可见标题、草稿值、禁用按钮、读取清空和原操作身份，生成两份附件：
 
-- `conversation-native-selection`：完整 16/2 目录遍历、同 ID 不换绑定、A→B→A→B 草稿与发送归属、旧阅读页清理、A/B 实际历史和搜索、B 重连和 Home 返回保持目标。
+- `conversation-native-selection`：完整 16/2 目录遍历、同 ID 不换绑定、A→B→A→B 草稿与发送归属、旧阅读页清理、A/B 实际历史和搜索、A 命中原文、B 重连和 Home 返回保持目标与原 operation，并记录递增的核对 lease。
 - `conversation-native-active`：丢回应 Unknown 与 hold 时阻止切换、按原 operation 核对并取消；随后断开/重连及 Home 后显式核对同一终态，草稿保留并继续追加，终态后可选择 B 再返回 A。
 
 在途 hold 的检查须在 Core 已有 45 秒期限内完成；本例提前加载目录，完成短测后及时取消。IOS-04 原生场景继续覆盖在途跨断开/Home 的既有行为。
