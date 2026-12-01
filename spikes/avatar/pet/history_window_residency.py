@@ -10,11 +10,12 @@ import plistlib
 import subprocess
 
 from aetheria_m0.store import Store
-from history_window_acceptance import measure, nav, read_while_live, save
+from history_window_acceptance import cash, measure, nav, read_while_live, save
 from history_window_fixture import fixture
 from history_search_acceptance import first_search, open_search, search_control
 from local_app_acceptance import opened, run_pet
-from quick_chat_acceptance import control, inspect, ipc
+from quick_chat_acceptance import control, held_turn, inspect, ipc
+from workshop_follow_acceptance import visual
 from workshop_acceptance import owned_host, parser
 from m0.tests.integration import gone, ready
 from m0.tests.provider import provider
@@ -39,6 +40,8 @@ def run(opts):
     # The pet reapplies its saved anchor when AppKit updates the display work area.
     # Keep the A19 idle placement inside the four-window layout after that update.
     placement = dict(width=186, x=.38, y=.32) if opts.search else dict(width=186, x=.02, y=.02)
+    if opts.context_reset:
+        placement = dict(width=186, x=.83, y=.64)
     (ui / "window.plist").write_bytes(plistlib.dumps(dict(top=True, placement=placement)))
     src = Path(__file__).resolve().parents[1] / "tests/VisibleWindows.m"
     subprocess.run(["xcrun","clang","-fobjc-arc",src,"-framework","Foundation","-framework","CoreGraphics",
@@ -59,8 +62,36 @@ def run(opts):
                 control(pet, "conversation", id=scope.conversation_id)
                 control(pet, "bind")
                 inspect(pet, lambda r: r["send_enabled"] and r["scope"]["conversation_id"] == scope.conversation_id)
-                nav(pet, "older")
-                read_while_live(pet, endpoint, scope, core, out)
+                if not opts.context_reset:
+                    nav(pet, "older")
+                    read_while_live(pet, endpoint, scope, core, out)
+                if opts.context_reset:
+                    previous, old_gate = held_turn(pet, endpoint, "旧上下文流式赋图")
+                    try:
+                        old_image, old_receipt = visual(pet, previous, "speaking")
+                        assert old_image["command_id"] == old_receipt["command_id"]
+                        prior = cash(core)[:2], len(endpoint.requests)
+                        control(pet, "input", text="常驻合成草稿")
+                        control(pet, "reset")
+                        inspect(pet, lambda r: "旧回复" in r["reset_preview"])
+                        control(pet, "confirmReset")
+                        empty = inspect(pet, lambda r: r["context_generation"] == 2 and "新上下文" in r["page_status"])
+                    finally:
+                        old_gate.set()
+                    assert empty["draft"] == "常驻合成草稿" and empty["history"] == ""
+                    assert prior == (cash(core)[:2], len(endpoint.requests))
+                    operation, gate = held_turn(pet, endpoint, "新上下文的赋图核对")
+                    try:
+                        image, receipt = visual(pet, operation, "speaking")
+                        assert image["digest"] == pet.window()["image_digest"]
+                        assert image["command_id"] == receipt["command_id"] and receipt["stages"][-1] == "completed"
+                    finally:
+                        gate.set()
+                    inspect(pet, lambda r: not r["operation"] and "回复　" in r["history"])
+                    ended = ipc(core, "get", operation=previous, **scope._asdict())
+                    assert ended["turn_state"] == "cancelled" and not ended["response"]
+                    save(out / "reset-preflight.json", dict(empty=empty, operation=operation, image=image, receipt=receipt,
+                         previous=ended, old_image=old_image, old_receipt=old_receipt))
                 search_state = None
                 if opts.search:
                     open_search(pet)
@@ -116,4 +147,5 @@ if __name__ == "__main__":
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--app", type=Path, required=True)
     cli.add_argument("--search", action="store_true", help="exercise A19 and retain the search and original windows")
+    cli.add_argument("--context-reset", action="store_true", help="reset via AppKit and verify the new turn before measuring")
     run(cli.parse_args())

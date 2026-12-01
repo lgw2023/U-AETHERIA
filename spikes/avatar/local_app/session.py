@@ -347,7 +347,8 @@ class Session:
             args = parser().parse_args(["--state", str(ui), "--core-state", str(core)])
             args.node, args.dsh = (Path(deps[k]["path"]) for k in ("node", "dsh"))
             args.start_host = "live" if data["mode"] == "owned" else None
-            args.art_pack = Path(self.build["art_pack"])
+            if self.build.get("art_pack"):
+                args.art_pack = Path(self.build["art_pack"])
             args.bundled, args.stop_event = True, self.stop
             args.probe = self.build["renderer"]["mode"] == "instrumentation"
             stream = (self.root/"trace.jsonl").open("a") if args.probe else nullcontext(None)

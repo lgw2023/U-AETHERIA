@@ -352,6 +352,7 @@ class CognitiveContextOrchestrator:
         context_hash = sha256(history.encode(semantic)).hexdigest()
         manifest = {
             **policy,
+            **self.store.conversations.context_stamp(scope),
             "context_id": context_hash, "context_hash": context_hash, "orchestrator_version": VERSION,
             "generated_at": timestamp, "expires_at": min(expires, default=None),
             "identity_version": identity["profile_version"], "conversation_version": identity["conversation_version"],
@@ -363,7 +364,7 @@ class CognitiveContextOrchestrator:
             "history_as_of_seq": cutoff, "query_version": getattr(self.query, "version", "custom"),
             "memory_review_revision": self.store.memory_projection.revision(scope[:2]),
         }
-        metadata = {"hash": context_hash, "cognitive_manifest": manifest,
+        metadata = {"context_generation": manifest["context_generation"], "hash": context_hash, "cognitive_manifest": manifest,
                     "scope": {key: val for key, val in header.items() if key not in {"display_name", "language"}},
                     "token_budget": budget.maximum, "estimated_tokens": size(document),
                     "included_turns": len(document["turns"]), "omitted_turns": conversation.available-len(document["turns"])}
@@ -580,6 +581,7 @@ class CognitiveContextOrchestrator:
             ]
         manifest = {
             **policy,
+            **self.store.conversations.context_stamp(scope),
             "composition_strategy": strategy,
             "context_id": context_hash, "context_hash": context_hash, "orchestrator_version": VERSION,
             "generated_at": timestamp, "expires_at": min(expires, default=None),
@@ -600,7 +602,7 @@ class CognitiveContextOrchestrator:
             manifest["trimmed_persona_fields"] = [unit.reference["field_id"] for unit in optional["persona"].units
                                                  if unit not in selected["persona"]]
         scope_meta = {key: val for key, val in identity.items() if key not in {"display_name", "description", "language"}}
-        metadata = {"hash": context_hash, "cognitive_manifest": manifest, "scope": scope_meta,
+        metadata = {"context_generation": manifest["context_generation"], "hash": context_hash, "cognitive_manifest": manifest, "scope": scope_meta,
                     "token_budget": budget.maximum, "estimated_tokens": size(document),
                     "included_turns": len(document["turns"]),
                     "omitted_turns": conversation.available - len(document["turns"])}

@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 import sys
-from contextlib import contextmanager
+from contextlib import nullcontext, contextmanager
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -118,11 +118,16 @@ def bridge(args, catalog):
     prepared_at = time.monotonic()
     routes, packs, packages = prepare(args, catalog)
     appearance = getattr(args, "appearance", DEFAULT)
-    pack = {"root": args.art_pack} if getattr(args, "art_pack", None) else {}
-    portrait = read_portrait(appearance, **pack)
-    workshop, media = {}, {}
-    if (portrait or appearance == DEFAULT) and getattr(args, "pet", False) and not packages:
-        workshop, media = read_workshop(appearance, **pack)
+    fallback = getattr(args, "art_pack", None) or PACK
+    source = nullcontext(fallback)
+    if appearance == DEFAULT and getattr(args, "pet_runtime", None) and not packages:
+        from default_install import startup_source
+        source = startup_source(args.state, fallback)
+    with source as root:
+        portrait = read_portrait(appearance, root=root)
+        workshop, media = {}, {}
+        if (portrait or appearance == DEFAULT) and getattr(args, "pet", False) and not packages:
+            workshop, media = read_workshop(appearance, root=root)
     verified_at = time.monotonic()
     epoch = secrets.token_urlsafe(24)
     catalog.lease(epoch, continuous=getattr(args, "pet", False))
@@ -172,7 +177,9 @@ def bridge(args, catalog):
         from static_outfits import StaticPackages
         static = StaticPackages(args.state / "static-packages")
         outfits = OutfitLink(args.core_state, config["character_id"], static, config.get("conversation_id"))
-        outfits.diagnostics.startup(pack.get("root", PACK), portrait, workshop, media)
+        outfits.diagnostics.startup(root, portrait, workshop, media,
+                                   "配置的外部精选目录" if getattr(args, "art_pack", None) else "开发环境 PACK")
+        config["default_source"] = outfits.diagnostics.loaded["source"]
         config["diagnostic_private_roots"] = [str(p) for p in (args.state, args.core_state, outfits.diagnostics.art) if p]
         if args.core_state:
             from workshop_link import WorkshopLink
@@ -281,7 +288,8 @@ def bridge(args, catalog):
                         result = {**result, "import_input": {k: task[k] for k in (
                             "input_type", "input_name", "zip_bytes", "zip_sha256", "entry", "manifest_sha256",
                             "motion_manifest_sha256", "schema", "sample_commit", "source_indexes",
-                            "expression_index_sha256", "stage", "components", "existing_expressions") if k in task}}
+                            "expression_index_sha256", "stage", "components", "existing_expressions",
+                            "installed", "reused", "source_bytes", "error") if k in task}}
                 elif outfits and key == "resource_import":
                     result = outfits.importer.start(item)
                 elif outfits and key == "resource_cancel":
@@ -316,6 +324,7 @@ def bridge(args, catalog):
                     result = pet.poll()
                     if outfits and item.get("check_packages"):
                         result["import_task"] = outfits.importer.snapshot()
+                        result["default_disk"] = outfits.diagnostics.disk_summary()
                     if outfits and item.get("appearance_scope"):
                         method = "outfit_inspect_window" if item.get("check_packages") else "outfit_watch"
                         result["appearance"] = outfits.call(method, item["appearance_scope"])

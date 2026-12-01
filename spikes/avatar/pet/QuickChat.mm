@@ -14,6 +14,7 @@ static const NSUInteger HistoryTextBytes = 256 * 1024;
 
 static NSString *failure(NSString *code) {
     NSDictionary *messages = @{
+        @"reset_unavailable": @"请升级本机 Core 以重新开始上下文，草稿已保留",
         @"history_unavailable": @"请升级本机 Core 以浏览历史，当前绑定和草稿已保留",
         @"invalid_cursor": @"阅读快照已失效，请回到最新",
         @"archived": @"角色或会话已归档，请重新选择",
@@ -41,7 +42,13 @@ static NSString *failure(NSString *code) {
     NSString *_managerOwner, *_conversationOwner;
     ConversationWindow *_conversationManager;
     NSDictionary *_locateTarget;
-    NSButton *_manageConversations;
+    NSButton *_manageConversations, *_resetContext;
+    NSAlert *_resetSheet;
+    NSDictionary *_pendingReset;
+    NSString *_boundOwner;
+    NSNumber *_contextGeneration;
+    BOOL _resetBusy, _resetConflict;
+    NSUInteger _resetBindingRevision;
     NSDictionary *_choiceStates;
     NSNumber *_conversationVersion;
     BOOL _archived;
@@ -390,7 +397,8 @@ static NSString *failure(NSString *code) {
     NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona,_manage,_manageConversations]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     _serviceButton = [self button:@"文字服务…" action:@selector(openService:)];
-    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton,_serviceButton]];
+    _resetContext = [self button:@"重新开始上下文…" action:@selector(resetContext:)];
+    NSStackView *buttons = [NSStackView stackViewWithViews:@[_send,_cancel,_retry,_memoryButton,_serviceButton,_resetContext]];
     _mode = [NSTextField wrappingLabelWithString:@"当前连接 · 模式待确认"];
     _turns = [NSPopUpButton new];
     _turns.target = self;
@@ -441,6 +449,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)coreRestarted {
+    ++_resetBindingRevision;
     [_conversationManager invalidateSearch];
     [_service coreRestarted];
     [_memory connectionLost:@"unavailable"];
@@ -526,7 +535,99 @@ static NSString *failure(NSString *code) {
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
 - (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
-- (void)windowWillClose:(NSNotification *)note { ++_revision; [self stop]; }
+- (void)windowWillClose:(NSNotification *)note { ++_revision; ++_resetBindingRevision; [self stop]; }
+
+- (NSURL *)resetJournal {
+    return [_draftFile URLByAppendingPathExtension:@"context-reset"];
+}
+
+- (void)commitReset:(NSDictionary *)request {
+    NSUInteger revision = _resetBindingRevision;
+    _resetBusy = YES;
+    [self controls];
+    [self rpc:@"conversation_reset_context" body:request done:^(NSDictionary *reply) {
+        self->_resetBusy = NO;
+        if (revision != self->_resetBindingRevision || ![self->_pendingReset isEqual:request]) {
+            [self controls];
+            return;
+        }
+        NSString *error = reply[@"error"];
+        if (error || ![reply[@"receipt"][@"context_generation"] isKindOfClass:NSNumber.class]) {
+            self->_resetConflict = [error isEqual:@"version_conflict"] || [error isEqual:@"archived"];
+            self->_notice.stringValue = self->_resetConflict ? @"会话已变化，请重新预览并确认。草稿已保留。" :
+                [error isEqual:@"reset_unavailable"] ? failure(error) : @"重置结果待核对，请恢复原操作。草稿已保留。";
+        } else {
+            NSURL *journal = [self resetJournal];
+            if (journal) [NSFileManager.defaultManager removeItemAtURL:journal error:nil];
+            self->_pendingReset = nil;
+            self->_resetConflict = NO;
+            [self resetHistory];
+            self->_notice.stringValue = @"Core 已确认重置，正在读取当前上下文。";
+            [self refresh];
+        }
+        [self controls];
+    }];
+}
+
+- (void)resetContext:(id)sender {
+    if (_resetBusy || !_online || !_boundOwner || _archived || _input.hasMarkedText) return;
+    if (_pendingReset && ![_pendingReset[@"owner_id"] isEqual:_boundOwner]) {
+        _notice.stringValue = @"待核对操作属于原 Owner，请恢复原连接。";
+        return;
+    }
+    if (_pendingReset && !_resetConflict) {
+        [self commitReset:_pendingReset];
+        return;
+    }
+    NSMutableDictionary *target = [_scope mutableCopy];
+    target[@"owner_id"] = _boundOwner;
+    NSUInteger revision = _resetBindingRevision;
+    _resetBusy = YES;
+    [self controls];
+    [self rpc:@"conversation_reset_preview" body:target done:^(NSDictionary *preview) {
+        self->_resetBusy = NO;
+        [self controls];
+        if (revision != self->_resetBindingRevision || !self->_window.visible) return;
+        if (preview[@"error"]) {
+            self->_notice.stringValue = failure(preview[@"error"]);
+            return;
+        }
+        NSMutableDictionary *request = [target mutableCopy];
+        for (NSString *key in @[@"expected_version", @"expected_permission_version", @"expected_context_generation", @"expected_user_seq"]) {
+            if (![preview[key] isKindOfClass:NSNumber.class]) {
+                self->_notice.stringValue = failure(@"reset_unavailable");
+                return;
+            }
+            request[key] = preview[key];
+        }
+        request[@"request_key"] = self->_pendingReset[@"request_key"] ?: NSUUID.UUID.UUIDString;
+        NSDictionary *pending = preview[@"pending"];
+        NSString *name = [preview[@"title"] isKindOfClass:NSString.class] ?
+            [NSString stringWithFormat:@"%@（会话 %@）", preview[@"title"], preview[@"number"]] :
+            [NSString stringWithFormat:@"会话 %@", preview[@"number"]];
+        NSAlert *sheet = [NSAlert new];
+        sheet.messageText = [NSString stringWithFormat:@"为「%@ · %@」重新开始上下文？",preview[@"character_name"],name];
+        sheet.informativeText = [NSString stringWithFormat:
+            @"旧回复中有 %ld 个排队、%ld 个执行中、%ld 个结果待核对。确认后这些回复将结束投递。下次发送从新边界开始。历史、未发送草稿、获准记忆与人格、已用额度均保留。",
+            (long)[pending[@"queued"] integerValue], (long)([pending[@"running"] integerValue]+
+            [pending[@"dispatching"] integerValue]+[pending[@"cancelling"] integerValue]), (long)[pending[@"unknown"] integerValue]];
+        [sheet addButtonWithTitle:@"取消"];
+        [sheet addButtonWithTitle:@"重新开始"];
+        self->_resetSheet = sheet;
+        [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse answer) {
+            self->_resetSheet = nil;
+            if (answer != NSAlertSecondButtonReturn || revision != self->_resetBindingRevision || !self->_window.visible) return;
+            NSURL *journal = [self resetJournal];
+            if (journal && ![request writeToURL:journal error:nil]) {
+                self->_notice.stringValue = @"原请求未能保存，请检查本机资料目录。";
+                return;
+            }
+            self->_resetConflict = NO;
+            self->_pendingReset = [request copy];
+            [self commitReset:self->_pendingReset];
+        }];
+    }];
+}
 
 - (void)controls {
     if (!_busy && _refreshCandidate) {
@@ -536,7 +637,12 @@ static NSString *failure(NSString *code) {
         return;
     }
     BOOL canRead = !_busy && (!_read || _readError) && (_online || _archived);
-    _older.enabled = canRead && [_focus[@"older"] isKindOfClass:NSDictionary.class];
+    BOOL fullHistory = [_contextGeneration integerValue] > 1 && _focus[@"context_generation"] &&
+        ![_focus[@"older"] isKindOfClass:NSDictionary.class];
+    _older.title = fullHistory ? @"浏览完整历史" : @"更早消息";
+    _older.enabled = canRead && (fullHistory || [_focus[@"older"] isKindOfClass:NSDictionary.class]);
+    _resetContext.enabled = !_busy && !_resetBusy && _scope.count && _boundOwner && _online && !_archived;
+    _resetContext.title = _pendingReset ? (_resetConflict ? @"重新核对上下文…" : @"恢复上下文重置") : @"重新开始上下文…";
     _newer.enabled = canRead && [_focus[@"newer"] isKindOfClass:NSDictionary.class];
     _latest.enabled = canRead && (_browsing || _readError);
     _retryPage.hidden = !_readError || [_readError isEqual:@"history_unavailable"];
@@ -561,6 +667,7 @@ static NSString *failure(NSString *code) {
     if (sender != _retryPage) {
         _locateTarget = nil;
         _read = sender == _older ? @"older" : sender == _newer ? @"newer" : @"latest";
+        if (sender == _older && ![_focus[@"older"] isKindOfClass:NSDictionary.class]) _read = @"all";
         _readCursor = sender == _older ? _focus[@"older"] :
             sender == _newer ? _focus[@"newer"] : nil;
     }
@@ -577,6 +684,7 @@ static NSString *failure(NSString *code) {
     _locateTarget = nil;
     _readCursor = nil;
     _scopeVersion = nil;
+    _contextGeneration = nil;
     _readError = nil;
     _browsing = _turnPinned = _receiptChecked = NO;
     [_pages removeAllObjects];
@@ -601,7 +709,7 @@ static NSString *failure(NSString *code) {
 
 // The installed app gives each canonical Core its own private UI directory.
 - (NSURL *)draftFileFor:(NSDictionary *)scope {
-    if (![NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"]) return nil;
+    if (![[NSUserDefaults.standardUserDefaults stringForKey:@"petPreferences"] isAbsolutePath]) return nil;
     for (NSString *key in @[@"character_id", @"conversation_id"]) {
         NSString *value = scope[key];
         if (![value isKindOfClass:NSString.class] || !value.length || value.length > 64 ||
@@ -632,6 +740,7 @@ static NSString *failure(NSString *code) {
 
 - (void)takeScope:(NSDictionary *)scope {
     if (![_scope isEqual:scope]) {
+        ++_resetBindingRevision;
         [_memory bind:@{} title:@"正在校验角色与会话"];
         NSString *old = _scope[@"conversation_id"];
         if (old && (_input.string.length || _sendID))
@@ -646,6 +755,10 @@ static NSString *failure(NSString *code) {
         _scope = scope;
         _notice.stringValue = @"";
         _draftFile = [self draftFileFor:scope];
+        NSURL *journal = [self resetJournal];
+        _pendingReset = journal ? [NSDictionary dictionaryWithContentsOfURL:journal error:nil] : nil;
+        _resetConflict = NO;
+        _boundOwner = nil;
         if (_draftFile) {
             NSDictionary *record = [NSDictionary dictionaryWithContentsOfURL:_draftFile error:nil];
             if ([record[@"text"] isKindOfClass:NSString.class] &&
@@ -833,6 +946,7 @@ static NSString *failure(NSString *code) {
 
 - (void)bindSelection:(NSDictionary *)body acknowledge:(NSDictionary *)acknowledge {
     if (_busy || !_window.visible) return;
+    ++_resetBindingRevision;
     [self clearBasis];
     _busy = YES;
     ++_revision;
@@ -937,6 +1051,8 @@ static NSString *failure(NSString *code) {
             self->_conversationVersion = r[@"conversation_version"];
         }
         self->_scopeVersion = r[@"scope_version"];
+        self->_boundOwner = r[@"owner_id"];
+        self->_contextGeneration = r[@"context_generation"];
         NSDictionary *page = [r[@"page"] isKindOfClass:NSDictionary.class] ? r[@"page"] : nil;
         if (page && ([page[@"items"] count] > HistoryRowsPerPage ||
             [NSJSONSerialization dataWithJSONObject:page options:NSJSONWritingWithoutEscapingSlashes error:nil].length > HistoryPageBytes)) {
@@ -1037,7 +1153,7 @@ static NSString *failure(NSString *code) {
     NSRange locatedMatch = NSMakeRange(NSNotFound, 0);
     if (page) {
         BOOL older = [_read isEqual:@"older"], newer = [_read isEqual:@"newer"];
-        _browsing = older || newer || located;
+        _browsing = older || newer || located || [_read isEqual:@"all"];
         NSDictionary *previous = _focus;
         NSSet *nextIDs = [NSSet setWithArray:[page[@"items"] valueForKey:@"seq"]];
         BOOL separated = NO;
@@ -1060,7 +1176,7 @@ static NSString *failure(NSString *code) {
         _focus = page;
         [_pages removeAllObjects];
         [_pages addObject:page];
-        if (_browsing && !located && previous && _pages.count < HistoryPageLimit) {
+        if (_browsing && !located && ![_read isEqual:@"all"] && previous && _pages.count < HistoryPageLimit) {
             // A byte-limited page traversed in reverse may intersect the preserved
             // page without containing the reader's anchor. Keep its other records.
             NSMutableArray *remaining = [NSMutableArray array];
@@ -1128,7 +1244,10 @@ static NSString *failure(NSString *code) {
     if (_readError) _pageStatus.stringValue = failure(_readError);
     else if (_browsing && [r[@"high"] compare:_seq] == NSOrderedDescending) _pageStatus.stringValue = @"有新消息";
     else if (!_focus) _pageStatus.stringValue = @"正在读取…";
+    else if (_focus[@"context_generation"] && ![_focus[@"items"] count]) _pageStatus.stringValue = @"新上下文 · 等待下一次发送";
     else if (![_focus[@"items"] count]) _pageStatus.stringValue = @"暂无已提交记录";
+    else if (!_browsing && _focus[@"context_generation"]) _pageStatus.stringValue =
+        [NSString stringWithFormat:@"当前上下文 · 第 %@ 代", _focus[@"context_generation"]];
     else _pageStatus.stringValue = ![_focus[@"older"] isKindOfClass:NSDictionary.class] ?
         (_browsing ? @"已到最早消息" : @"已显示全部消息") : (_browsing ? ([_focus[@"newer"] isKindOfClass:NSDictionary.class] ? @"正在阅读历史快照" : @"已到本次快照末尾") : @"最新消息");
     NSDictionary *current = [r[@"current"] isKindOfClass:NSDictionary.class] ? r[@"current"] : nil;
@@ -1152,7 +1271,7 @@ static NSString *failure(NSString *code) {
     _epoch = stream[@"generation"];
     NSDictionary *states = @{@"queued":@"已排队", @"dispatching":@"正在准备回复", @"running":@"正在回复",
                               @"cancelling":@"正在取消回复"};
-    _status.stringValue = op ? states[_turnState] ?: @"正在同步" : @"已连接";
+    _status.stringValue = op ? states[_turnState] ?: @"正在同步" : [r[@"ending_reset_reply"] boolValue] ? @"新边界已生效，正在结束旧回复" : @"已连接";
     if (!page && (_browsing || (!resetStream && !advances))) return;
     NSTextStorage *storage = _history.textStorage;
     NSAssert(!page || [added lengthOfBytesUsingEncoding:NSUTF8StringEncoding] <= HistoryTextBytes,
@@ -1316,7 +1435,10 @@ static NSString *failure(NSString *code) {
         return;
     }
     NSString *copied = nil;
-    if ([action isEqual:@"measureReadingWindow"]) {
+    if ([action isEqual:@"confirmReset"] || [action isEqual:@"dismissReset"]) {
+        if (_resetSheet) [_window endSheet:_resetSheet.window returnCode:[action isEqual:@"confirmReset"] ?
+            NSAlertSecondButtonReturn : NSAlertFirstButtonReturn];
+    } else if ([action isEqual:@"measureReadingWindow"]) {
         NSUInteger index = [command[@"screen"] unsignedIntegerValue];
         if (index < NSScreen.screens.count) {
             NSRect area = NSScreen.screens[index].visibleFrame;
@@ -1368,7 +1490,7 @@ static NSString *failure(NSString *code) {
         [_input selectAll:nil];
         [_input insertText:command[@"text"] replacementRange:NSMakeRange(NSNotFound,0)];
     } else {
-        NSDictionary *buttons = @{@"bind":_bindButton, @"create":_create, @"send":_send,
+        NSDictionary *buttons = @{@"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send,
                                   @"older":_older, @"newer":_newer, @"latest":_latest, @"retryPage":_retryPage, @"doubleSend":_send, @"cancel":_cancel, @"retry":_retry};
         NSButton *button = buttons[action];
         if (button.enabled) [button performClick:nil];
@@ -1413,7 +1535,8 @@ static NSString *failure(NSString *code) {
         @"viewport_first":@(firstVisible), @"anchor_index":@(index), @"anchor_line_y":@(anchorLineY), @"anchor_line_height":@(anchorLineHeight), @"anchor":anchor, @"copied":copied ?: @"", @"selected_text":[_history.string substringWithRange:_history.selectedRange] ?: @"",
 
         @"windows":@(count), @"window":@(_window.windowNumber), @"busy":@(_busy),
-        @"heading":_heading.stringValue, @"status":_status.stringValue, @"notice":_notice.stringValue,
+        @"reset_preview":_resetSheet.informativeText ?: @"", @"reset_title":_resetContext.title,
+        @"context_generation":_contextGeneration ?: @0, @"heading":_heading.stringValue, @"status":_status.stringValue, @"notice":_notice.stringValue,
         @"mode":_mode.stringValue, @"turns":_turns.itemTitles, @"selected_turn":_turns.selectedItem.representedObject ?: @{},
         @"basis":_basis.shown ? _basisText.string : @"",
         @"pages":@(_pages.count), @"page_reads":@(_pageReads), @"page_ms":@(_pageMS),

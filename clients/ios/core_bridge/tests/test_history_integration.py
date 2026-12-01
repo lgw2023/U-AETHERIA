@@ -84,6 +84,21 @@ class HistoryIntegrationTests(unittest.TestCase):
         self.assertTrue(audit["successful_posts_match_ledger"] and audit["history_reads_match_ledger"])
         self.assertFalse(audit["history_reads_truncated"])
 
+    def test_macos_context_reset_keeps_ios_full_history_snapshot(self):
+        from aetheria_m0.conversation import CONVERSATION_WRITES, RESET, RESET_PREVIEW
+
+        old = self.complete("重置前仍可读")
+        before = self.page()
+        scope = self.bridge._scope
+        preview = self.bridge._rpc(RESET_PREVIEW, **scope)
+        body = {k: preview[k] for k in CONVERSATION_WRITES[RESET] - {"request_key"}}
+        self.bridge._rpc(RESET, **body, request_key="from-macos")
+        self.assertEqual(self.page(), before)
+        current = self.bridge._rpc("conversation_context_window", **scope)
+        self.assertEqual(current["items"], [])
+        new = self.complete("重置后继续")
+        self.assertEqual({row["operation"] for row in self.page()["items"]}, {old, new})
+
     def test_real_more_than_twenty_rows_page_in_one_snapshot_without_resubmission(self):
         operations = self.seed()
         before = self.bridge.audit()

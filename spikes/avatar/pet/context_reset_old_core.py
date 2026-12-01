@@ -1,0 +1,65 @@
+"""Exercise the A20 QuickChat button against an isolated pre-reset Core bundle."""
+import argparse
+import asyncio
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+from context_preview_acceptance import save
+from local_app_acceptance import opened, run_pet
+from m0.tests.integration import eventually
+from quick_chat import request
+from quick_chat_acceptance import choose, control, inspect, ipc
+
+
+def run(opts):
+    os.umask(0o077)
+    out = opts.output.resolve()
+    out.mkdir()
+    state, ui = out / "core", out / "app"
+    ui.mkdir()
+    old = opts.old_app / "Contents/Resources/runtime"
+    with (out / "host.log").open("w") as log:
+        host = subprocess.Popen([sys.executable, "-B", "-m", "aetheria_m0", "--state", state,
+                                 "start", "--adapter", "mock"], cwd=old, env=dict(os.environ, PYTHONPATH=str(old)),
+                                stdout=log, stderr=log)
+        try:
+            owner = asyncio.run(eventually(lambda: request(state, "owner"), lambda row: row.get("owner_id"),
+                                           "previous Core unavailable"))
+            assert owner.get("history_search") == 1 and "context_reset" not in owner
+            ipc(state, "character_create", profile={"display_name": "旧版合成角色"})
+            with opened(opts.app, ui) as connection:
+                pet = run_pet(connection, state, "attach")
+                connection.send("chat")
+                inspect(pet, lambda r: r["visible"] and not r["busy"])
+                bound = choose(pet, "旧版合成角色")
+                draft = control(pet, "input", text="旧版保留的草稿")["draft"]
+                control(pet, "reset")
+                current = inspect(pet, lambda r: "升级本机 Core" in r["notice"])
+                assert current["scope"] == bound["scope"] and current["draft"] == draft
+                assert current["history"] == bound["history"] and not current["reset_preview"]
+            with closing(sqlite3.connect((state/"core.sqlite").as_uri()+"?mode=ro", uri=True)) as db:
+                counts = [db.execute("SELECT count(*) FROM " + table).fetchone()[0]
+                          for table in ("operations", "live_admissions")]
+                assert counts == [0, 0]
+            save(out/"summary.json", dict(status="passed", notice=current["notice"], operations=0, admissions=0,
+                 old_build=json.loads((old.parent/"build.json").read_bytes())["source"],
+                 app_build=json.loads((opts.app/"Contents/Resources/build.json").read_bytes())["source"]))
+        finally:
+            if host.poll() is None:
+                try:
+                    ipc(state, "stop")
+                except OSError:
+                    host.terminate()
+                host.wait(timeout=20)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("app", "old-app", "output"):
+        parser.add_argument("--"+name, required=True, type=Path)
+    run(parser.parse_args())
