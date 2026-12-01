@@ -23,7 +23,7 @@ from conversation_test_support import conversation_bridges
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("dialogue-contracts", "core-bridge", "renderer-python", "renderer-node", "renderer-browser",
-          "swift-package", "core-network", "history-network", "search-network", "conversation-network",
+          "swift-package", "core-network", "history-network", "search-network", "conversation-network", "management-network",
           "simulator-build", "simulator-ui-tests")
 
 
@@ -102,7 +102,7 @@ def run_stage(name, command, root, output, timeout):
                                      timeout=timeout, check=False)
             result["exit_code"] = process.returncode
             result["status"] = "passed" if process.returncode == 0 else "failed"
-            if name in ("core-network", "history-network", "search-network", "conversation-network") and process.returncode == 2:
+            if name in ("core-network", "history-network", "search-network", "conversation-network", "management-network") and process.returncode == 2:
                 result["status"] = "blocked"
                 result["reason"] = f"Core network prerequisites unavailable; see {name}/summary.json."
         except subprocess.TimeoutExpired:
@@ -244,18 +244,26 @@ def main():
                 conversation_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["conversation-network"] = run_stage(
                 "conversation-network", conversation_command, root, output, stage_timeout)
+            management_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "management_network_checks.py"),
+                                  "--output", str(output / "management-network")]
+            if args.swift_build_system:
+                management_command.extend(["--swift-build-system", args.swift_build_system])
+            report["results"]["management-network"] = run_stage(
+                "management-network", management_command, root, output, stage_timeout)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             report["results"]["swift-package"] = blocked(str(error))
             report["results"]["core-network"] = blocked(str(error))
             report["results"]["history-network"] = blocked(str(error))
             report["results"]["search-network"] = blocked(str(error))
             report["results"]["conversation-network"] = blocked(str(error))
+            report["results"]["management-network"] = blocked(str(error))
     else:
         report["results"]["swift-package"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["core-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["history-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["search-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["conversation-network"] = blocked("Swift toolchain unavailable on this host.")
+        report["results"]["management-network"] = blocked("Swift toolchain unavailable on this host.")
 
     xcodebuild = shutil.which("xcodebuild")
     xcrun = shutil.which("xcrun")

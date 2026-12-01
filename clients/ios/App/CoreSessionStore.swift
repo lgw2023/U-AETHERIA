@@ -23,13 +23,16 @@ final class CoreSessionStore: ObservableObject {
     @Published private(set) var conversationSelectionError: String?
     @Published private(set) var selectedConversation: CoreConversationItem?
     @Published private(set) var bindingLease: UInt64 = 0
+    @Published private(set) var management = CoreManagementSession()
     let conversationsEnabled: Bool
+    let managementEnabled: Bool
 
     private var configuration: CorePreviewConfiguration?
     private var client: CorePreviewClient?
     private var historyClient: CoreHistoryClient?
     private var searchClient: CoreHistorySearchClient?
     private var conversationsClient: CoreConversationsClient?
+    private var managementClient: CoreConversationManagementClient?
     private var candidateClient: CorePreviewClient?
     private var clientEpoch: UInt64 = 0
     private var nextClientEpoch: UInt64 = 0
@@ -48,8 +51,10 @@ final class CoreSessionStore: ObservableObject {
     private var didRequestInitialHistory = false
 
     init(encodedConfiguration: String? = ProcessInfo.processInfo.environment["AETHERIA_CORE_CONFIG_BASE64"],
-         conversationsEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-conversations")) {
+         conversationsEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-conversations"),
+         managementEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-management")) {
         self.conversationsEnabled = conversationsEnabled
+        self.managementEnabled = conversationsEnabled && managementEnabled
         do {
             guard let encodedConfiguration else {
                 configurationError = "缺少本轮 Core 联调配置，请通过正式验收入口启动。"
@@ -68,6 +73,11 @@ final class CoreSessionStore: ObservableObject {
                     self?.receiveConversations(directory)
                 }
             }
+            if self.managementEnabled {
+                managementClient = CoreConversationManagementClient(configuration: configuration) { [weak self] next in
+                    self?.receiveManagement(next)
+                }
+            }
             client = CorePreviewClient(configuration: configuration) { [weak self] state in
                 guard self?.clientEpoch == 0 else { return }
                 self?.receive(state)
@@ -80,7 +90,7 @@ final class CoreSessionStore: ObservableObject {
 
     var draftLength: Int { draft.unicodeScalars.count }
     var canSend: Bool {
-        !isSelectingConversation && state.canSend && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSelectingConversation && management.pending == nil && state.canSend && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && draftLength <= 4_000
     }
 
@@ -107,7 +117,7 @@ final class CoreSessionStore: ObservableObject {
     }
 
     var canSelectConversation: Bool {
-        conversationsEnabled && !isSelectingConversation && state.canSelectConversation
+        conversationsEnabled && !isSelectingConversation && management.pending == nil && state.canSelectConversation
             && conversations.page?.parent.state == "active" && !conversations.requiresReload
     }
 
@@ -116,6 +126,7 @@ final class CoreSessionStore: ObservableObject {
     }
 
     var conversationSelectionNotice: String? {
+        if management.pending != nil { return "会话管理结果尚待核对。请进入管理页核对原请求，当前草稿保留。" }
         if isSelectingConversation { return "正在核对所选会话，原草稿保留。" }
         if state.operationID != nil && ![.completed, .interrupted, .failed].contains(state.phase) {
             return "当前回合尚未核对到终态。可先停止并核对原操作，再切换会话。"
@@ -123,6 +134,40 @@ final class CoreSessionStore: ObservableObject {
         if state.connection != .online { return "重新连接后可选择会话，草稿仍按原会话保留。" }
         if conversations.page?.parent.state == "archived" { return "当前伙伴已归档，暂时不能切换会话。" }
         return nil
+    }
+
+    var canManageWrite: Bool {
+        managementEnabled && !isSelectingConversation && state.canSelectConversation && management.canRead
+    }
+
+    func loadManagement(_ filter: String) { _ = managementClient?.loadFirst(filterState: filter) }
+    func nextManagement() { _ = managementClient?.loadNext() }
+    func previewManagement(_ id: String) { _ = managementClient?.preview(id: id) }
+    func dismissManagementPreview() { managementClient?.dismissPreview() }
+
+    func submitManagement(_ command: CoreManagementCommand) {
+        guard canManageWrite else { return }
+        _ = managementClient?.submit(command)
+    }
+
+    func reconcileManagement() {
+        guard managementEnabled, !isSelectingConversation, state.canSelectConversation else { return }
+        _ = managementClient?.reconcile()
+    }
+
+    private func receiveManagement(_ next: CoreManagementSession) {
+        let oldKey = management.result?.requestKey
+        management = next
+        if let result = next.result, result.requestKey != oldKey, next.scope == state.scope {
+            if result.current.conversationID == state.scope?.conversationID {
+                selectedConversation = result.current
+            }
+            // A live directory loaded before a write is not authoritative after
+            // the write. Discard its cursor and rows; the user refreshes.
+            conversationsClient?.retire()
+            conversationsClient?.bind(scope: state.scope, active: state.isActive, online: state.connection == .online)
+            announce("会话管理回执已核对，请刷新目录。草稿保留。")
+        }
     }
 
     func openConversations() {
@@ -405,6 +450,7 @@ final class CoreSessionStore: ObservableObject {
         historyClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         searchClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         conversationsClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
+        managementClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         if didOpenHistory, next.isActive, next.connection == .online {
             if history.page == nil, !history.requiresReload, !didRequestInitialHistory, history.canLoadLatest {
                 if historyClient?.loadLatest() == true {

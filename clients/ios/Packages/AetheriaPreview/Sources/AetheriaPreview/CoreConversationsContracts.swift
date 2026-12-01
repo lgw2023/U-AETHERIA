@@ -28,15 +28,16 @@ public struct CoreConversationsCursor: Equatable, Sendable, Encodable {
         case permissionVersion = "permission_version", filterState = "filter_state", after
     }
 
-    public init(opaqueJSON: Data) throws {
+    public init(opaqueJSON: Data, filterState: String = "active") throws {
         guard opaqueJSON.count <= 8_192 else { throw CorePreviewError.invalidResponse }
         let object = try CoreHistoryWire.object(opaqueJSON)
         try CoreHistoryWire.keys(object, ["owner_id", "character_id", "permission_version", "filter_state", "after"])
         ownerID = try CoreHistoryWire.identifier(object["owner_id"])
         characterID = try CoreHistoryWire.identifier(object["character_id"])
         permissionVersion = try CoreHistoryWire.integer(object["permission_version"], minimum: 1)
-        guard object["filter_state"] as? String == "active" else { throw CorePreviewError.invalidResponse }
-        filterState = "active"
+        guard ["active", "archived"].contains(filterState),
+              object["filter_state"] as? String == filterState else { throw CorePreviewError.invalidResponse }
+        self.filterState = filterState
         after = try CoreHistoryWire.identifier(object["after"])
         guard after.utf8.count <= 64 else { throw CorePreviewError.invalidResponse }
         self.opaqueJSON = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
@@ -94,15 +95,16 @@ public struct CoreConversationItem: Equatable, Sendable, Identifiable, Encodable
         try values.encode(metadataRevision, forKey: .metadataRevision)
     }
 
-    fileprivate init(object: [String: Any]) throws {
+    init(object: [String: Any], expectedState: String = "active") throws {
         try CoreHistoryWire.keys(object, ["conversation_id", "number", "state", "version", "created_at", "title", "metadata_revision"])
         conversationID = try CoreHistoryWire.identifier(object["conversation_id"])
         number = try CoreHistoryWire.integer(object["number"], minimum: 1)
         version = try CoreHistoryWire.integer(object["version"], minimum: 1)
         createdAt = try CoreHistoryWire.integer(object["created_at"], minimum: 1)
         metadataRevision = try CoreHistoryWire.integer(object["metadata_revision"], minimum: 1)
-        guard object["state"] as? String == "active" else { throw CorePreviewError.invalidResponse }
-        state = "active"
+        guard ["active", "archived"].contains(expectedState),
+              object["state"] as? String == expectedState else { throw CorePreviewError.invalidResponse }
+        state = expectedState
         if object["title"] is NSNull {
             title = nil
         } else {
@@ -131,7 +133,8 @@ public struct CoreConversationsPage: Equatable, Sendable, Encodable {
         try values.encode(nextCursor, forKey: .nextCursor)
     }
 
-    init(object: [String: Any]) throws {
+    init(object: [String: Any], filterState: String = "active") throws {
+        guard ["active", "archived"].contains(filterState) else { throw CorePreviewError.invalidResponse }
         try CoreHistoryWire.keys(object, ["parent", "items", "next_cursor"])
         guard try CoreHistoryWire.asciiEncodedSize(object) <= CoreHistoryWire.maximumPageBytes
         else { throw CorePreviewError.responseTooLarge }
@@ -139,12 +142,12 @@ public struct CoreConversationsPage: Equatable, Sendable, Encodable {
               let rows = object["items"] as? [[String: Any]], rows.count <= 16
         else { throw CorePreviewError.invalidResponse }
         self.parent = try CoreConversationsParent(object: parent)
-        items = try rows.map { try CoreConversationItem(object: $0) }
+        items = try rows.map { try CoreConversationItem(object: $0, expectedState: filterState) }
         if object["next_cursor"] is NSNull {
             nextCursor = nil
         } else {
             guard let cursor = object["next_cursor"] as? [String: Any] else { throw CorePreviewError.invalidResponse }
-            nextCursor = try CoreConversationsCursor(opaqueJSON: JSONSerialization.data(withJSONObject: cursor, options: [.sortedKeys]))
+            nextCursor = try CoreConversationsCursor(opaqueJSON: JSONSerialization.data(withJSONObject: cursor, options: [.sortedKeys]), filterState: filterState)
         }
         var previous = ""
         var numbers = Set<Int>()
@@ -190,7 +193,8 @@ enum CoreConversationsWire {
               let payload = object["conversations"] as? [String: Any]
         else { throw CorePreviewError.invalidResponse }
         let page = try CoreConversationsPage(object: payload)
-        guard page.validates(scope: scope, cursor: cursor) else { throw CorePreviewError.invalidResponse }
+        guard cursor.map({ $0.filterState == "active" }) ?? true,
+              page.validates(scope: scope, cursor: cursor) else { throw CorePreviewError.invalidResponse }
         return .init(scope: scope, page: page)
     }
 

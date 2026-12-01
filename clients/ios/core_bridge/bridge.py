@@ -1,6 +1,6 @@
 """Owned loopback transport to a fresh synthetic M0 Host/Core and SQLite profile.
 
-Only the explicit IOS-04/05/06 routes below are exposed. This protocol is private to the
+Only explicit development routes are exposed; IOS-08 requires a separate opt-in. This protocol is private to the
 development harness and intentionally does not impersonate the OpenAPI draft.
 """
 
@@ -32,6 +32,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from aetheria_m0.__main__ import request as core_request
 from aetheria_m0.wire import ProtocolError, RequestRejected
+from .management import ConversationManagement, EXTRA_FIELDS as MANAGEMENT_FIELDS, ROUTES as MANAGEMENT_ROUTES, WRITES as MANAGEMENT_WRITES
 
 
 PROTOCOL = 1
@@ -46,7 +47,7 @@ OPERATION_ROUTES = {"/ios04/submit", "/ios04/snapshot", "/ios04/cancel"}
 HISTORY_ROUTES = {"/ios04/history", "/ios04/history-status"}
 SEARCH_ROUTES = {"/ios04/history-search", "/ios04/history-locate"}
 CONVERSATION_ROUTES = {"/ios07/conversations", "/ios07/session"}
-POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES
+POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES
 CONVERSATION_CURSOR_FIELDS = {"owner_id", "character_id", "permission_version", "filter_state", "after"}
 CONVERSATION_ITEM_FIELDS = {"conversation_id", "number", "state", "version", "created_at", "title", "metadata_revision"}
 HISTORY_CURSOR_FIELDS = {"owner_id", "character_id", "conversation_id", "version", "lifecycle",
@@ -65,7 +66,7 @@ SEARCH_ITEM_FIELDS = {"seq", "message_id", "operation", "turn_id", "conversation
                       "title", "number", "state", "lifecycle", "target", "summary"}
 SAFE_ERRORS = {
     "invalid_request": 400, "not_found": 404, "id_conflict": 409,
-    "queue_full": 409, "archived": 409, "stale_owner": 409, "invalid_cursor": 409,
+    "queue_full": 409, "archived": 409, "stale_owner": 409, "invalid_cursor": 409, "version_conflict": 409,
     "persistence_failed": 503, "unavailable": 503, "stopping": 503,
 }
 
@@ -109,8 +110,12 @@ class CoreBridge:
     """
 
     def __init__(self, *, output_directory: Path, drop_submit_response: bool = False,
-                 multi_conversation: bool = False):
-        if type(drop_submit_response) is not bool or type(multi_conversation) is not bool:
+                 multi_conversation: bool = False, conversation_management: bool = False,
+                 drop_management_response: bool = False):
+        if (type(drop_submit_response) is not bool or type(multi_conversation) is not bool
+                or type(conversation_management) is not bool or type(drop_management_response) is not bool
+                or (conversation_management and not multi_conversation)
+                or (drop_management_response and not conversation_management)):
             raise BridgeError("invalid_fixture", 400)
         self.output_directory = Path(output_directory).resolve()
         if self.output_directory == ROOT or ROOT in self.output_directory.parents:
@@ -119,6 +124,9 @@ class CoreBridge:
         self._token = secrets.token_urlsafe(32)
         self._drop_submit_response = drop_submit_response
         self._multi_conversation = multi_conversation
+        self._management = ConversationManagement(self, BridgeError) if conversation_management else None
+        self._drop_management_response = drop_management_response
+        self._management_dropped = False
         self._dropped = False
         self._temporary = None
         self._state = None
@@ -245,13 +253,16 @@ class CoreBridge:
         return {**self._scope, "conversation_id": value["conversation_id"]}
 
     def _check_body(self, path, value):
-        if path in CONVERSATION_ROUTES and not self._multi_conversation:
+        if ((path in CONVERSATION_ROUTES and not self._multi_conversation)
+                or (path in MANAGEMENT_ROUTES and self._management is None)):
             raise BridgeError("not_found", 404)
-        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES else COMMON_INPUT
+        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES else COMMON_INPUT
         if path == "/ios07/session":
             identifiers = SCOPE_INPUT - {"core_generation"}
         expected = identifiers | ({"text"} if path == "/ios04/submit" else set())
-        if path in ("/ios04/history", "/ios07/conversations"):
+        if path in MANAGEMENT_ROUTES:
+            expected |= MANAGEMENT_FIELDS[path]
+        elif path in ("/ios04/history", "/ios07/conversations"):
             expected |= {"cursor"}
         elif path == "/ios04/history-search":
             expected |= {"query", "speaker", "cursor"}
@@ -265,6 +276,8 @@ class CoreBridge:
                 or (not self._multi_conversation and value["conversation_id"] != self._scope["conversation_id"])):
             raise BridgeError("scope_mismatch", 403)
         scope = self._request_scope(value)
+        if path in MANAGEMENT_ROUTES:
+            self._management.check(path, value)
         if path == "/ios04/submit":
             text = value["text"]
             if not isinstance(text, str) or not text.strip() or len(text) > TEXT_LIMIT:
@@ -309,13 +322,13 @@ class CoreBridge:
     def _signature(value):
         return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
-    def _valid_conversation_cursor(self, cursor, permission=None):
+    def _valid_conversation_cursor(self, cursor, permission=None, *, filter_state="active"):
         if cursor is None:
             return True
         return (isinstance(cursor, dict) and cursor.keys() == CONVERSATION_CURSOR_FIELDS
                 and cursor.get("owner_id") == self._scope["owner_id"]
                 and cursor.get("character_id") == self._scope["character_id"]
-                and cursor.get("filter_state") == "active"
+                and cursor.get("filter_state") == filter_state
                 and self._integer(cursor.get("permission_version"), 1)
                 and (permission is None or cursor["permission_version"] == permission)
                 and isinstance(cursor.get("after"), str) and len(cursor["after"]) <= 64
@@ -369,13 +382,13 @@ class CoreBridge:
             raise BridgeError("invalid_cursor", 409)
         return target, current
 
-    def _conversations(self, scope, cursor):
+    def _conversations(self, scope, cursor, *, filter_state="active"):
         self._conversation_capability()
         _, parent = self._conversation_target(scope, require_active=False)
-        if not self._valid_conversation_cursor(cursor, parent["permission_version"]):
+        if filter_state not in ("active", "archived") or not self._valid_conversation_cursor(cursor, parent["permission_version"], filter_state=filter_state):
             raise BridgeError("invalid_cursor", 409)
         page = self._rpc("conversation_manage_list", owner_id=scope["owner_id"],
-                         character_id=scope["character_id"], filter_state="active", cursor=cursor, start_at=None)
+                         character_id=scope["character_id"], filter_state=filter_state, cursor=cursor, start_at=None)
         current = self._conversation_parent()
         if current["permission_version"] != parent["permission_version"]:
             raise BridgeError("invalid_cursor", 409)
@@ -391,7 +404,7 @@ class CoreBridge:
         for item in page["items"]:
             if (not isinstance(item, dict) or item.keys() != CONVERSATION_ITEM_FIELDS
                     or not isinstance(item.get("conversation_id"), str) or not IDENTIFIER.fullmatch(item["conversation_id"])
-                    or item["conversation_id"] <= previous or item.get("state") != "active"
+                    or item["conversation_id"] <= previous or item.get("state") != filter_state
                     or any(not self._integer(item.get(k), 1) for k in ("number", "version", "created_at", "metadata_revision"))
                     or item["number"] in numbers
                     or not self._valid_conversation_title(item["title"])):
@@ -404,7 +417,7 @@ class CoreBridge:
             numbers.add(item["number"])
             previous = item["conversation_id"]
         following = page["next_cursor"]
-        if (not self._valid_conversation_cursor(following, current["permission_version"])
+        if (not self._valid_conversation_cursor(following, current["permission_version"], filter_state=filter_state)
                 or (following is not None and (len(page["items"]) != 16 or following["after"] != previous))):
             raise BridgeError("invalid_core_conversation", 502)
         if len(_encoded(page)) > PAGE_LIMIT:
@@ -771,6 +784,8 @@ class CoreBridge:
             elif path == "/ios07/conversations":
                 result = {**self._envelope(generation, scope),
                           "conversations": self._conversations(scope, value["cursor"])}
+            elif path in MANAGEMENT_ROUTES:
+                result = {**self._envelope(generation, scope), **self._management.dispatch(path, value, scope)}
             elif path == "/ios04/history":
                 result = {**self._envelope(generation, scope), "history": self._history(value["cursor"], scope)}
             elif path == "/ios04/history-status":
@@ -800,6 +815,9 @@ class CoreBridge:
             dropped = path == "/ios04/submit" and self._drop_submit_response and not self._dropped
             if dropped:
                 self._dropped = True
+            if path in MANAGEMENT_WRITES and self._drop_management_response and not self._management_dropped:
+                dropped = True
+                self._management_dropped = True
             if path in HISTORY_ROUTES:
                 self._record_history(path, generation, result)
             elif path in SEARCH_ROUTES:
@@ -936,6 +954,7 @@ class CoreBridge:
             if self._final_audit is not None:
                 return json.loads(json.dumps(self._final_audit))
             rows, history, search_contents, conversations = [], [], {}, []
+            management_audit = None
             path = self._state / "core.sqlite" if self._state is not None else None
             if path is not None and path.exists():
                 db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
@@ -982,6 +1001,8 @@ class CoreBridge:
                             item["title_sha256"] = _digest(item.pop("title"))
                             item["display_name_sha256"] = _digest(item.pop("display_name"))
                             conversations.append(item)
+                    if self._management is not None:
+                        management_audit = self._management.audit(db)
                 finally:
                     db.close()
             admitted = self._admissions
@@ -1148,6 +1169,11 @@ class CoreBridge:
                               selection_reads_match_ledger=bool(selection_matches),
                               selection_reads_truncated=sum(self._request_counts[f"{route}:200"]
                                                             for route in ("/ios04/session", "/ios07/session")) > len(self._selection_reads))
+            if self._management is not None:
+                report.update(management_audit or {"management_writes_match_ledger": False})
+                report.update(management_response_dropped=self._management_dropped,
+                              management_writes_truncated=sum(self._request_counts[f"{route}:200"] for route in MANAGEMENT_WRITES)
+                              != len(self._management.writes))
             return report
 
     def close(self):
