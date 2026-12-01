@@ -46,6 +46,8 @@ class AssistedTests(unittest.TestCase):
                     '{"kind":"no_candidate","reason":"text"}','x'*4097):
             with self.assertRaisesRegex(Rejected,"invalid_output"):
                 policy.result(raw,"我喝柠檬茶。")
+        multi = "我早餐喝豆浆，我晚餐喝拿铁。"
+        self.assertEqual(policy.selection(multi,7,len(multi)),"我晚餐喝拿铁。")
         safe = "我" + "喝" * 999
         self.assertEqual(policy.selection(safe,0,len(safe)),safe)
         for text,start,end in ((safe+"茶",0,1001),("他说我喜欢咖啡。",2,8),("我朋友说：“有啊。我喜欢茶。”",9,14),

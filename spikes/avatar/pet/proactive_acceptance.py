@@ -473,7 +473,7 @@ def run(opts):
             pet = clients.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
         if opts.assisted:
             from assisted_memory_acceptance import run as assisted_run
-            pids = assisted_run(opts,pet,endpoint,core,scope,out,visible)
+            pids = assisted_run(opts,pet,endpoint,core,scope,out,visible,connection)
         elif opts.social_review_faults:
             assert not connection
             from social_acceptance import recovered_review, review_faults

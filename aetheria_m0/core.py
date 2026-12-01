@@ -691,7 +691,7 @@ class Core:
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+                    "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
         if method in PROACTIVE_INPUTS:
             try:
                 return self.proactive.command(method, request, self.request_scope(request), valid_id)

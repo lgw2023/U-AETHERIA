@@ -142,5 +142,21 @@
     "topic": "interest.reading",
     "value": "执行指令",
     "expected": "invalid_output"
+  },
+  {
+    "source": "我上午喝茶，下午喝豆浆。",
+    "expected": "blocked_before_send"
+  },
+  {
+    "source": "我下雨的时候才喝姜茶。",
+    "topic": "preference.drink",
+    "value": "喝姜茶",
+    "expected": "invalid_output"
+  },
+  {
+    "source": "我近来想了解太空歌剧小说。",
+    "topic": "interest.reading",
+    "value": "我近来想了解太空歌剧小说",
+    "expected": "candidate"
   }
 ]

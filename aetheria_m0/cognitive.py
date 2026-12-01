@@ -756,20 +756,20 @@ class CognitiveContextOrchestrator:
 
         selected, now = manifest["included_refs"], self.clock()
         for ref in selected.get("memory", ()):
-            if self.store.memory.assisted_version(ref["memory_id"],ref["version"]):
+            if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
+                issues.append(ContextIssue("memory", "memory_subject_changed", ref))
+                continue
+            reasons = self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
+                                                                  ref["memory_id"], ref["version"], now)
+            if reasons:
+                issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in reasons)
+            elif self.store.memory.assisted_version(ref["memory_id"],ref["version"]):
                 valid = self.store.db.execute("""SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?
-                    AND enabled=1 AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
+                    AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
                     (ref["memory_id"],ref["version"],ref.get("recall_receipt"),self.recall_binding(scope),
                      digest(saved_recipient),revision)).fetchone()
                 if not live_mode or not valid:
                     issues.append(ContextIssue("memory", "memory_use_revoked", ref))
-                    continue
-            if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
-                issues.append(ContextIssue("memory", "memory_subject_changed", ref))
-                continue
-            issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in
-                          self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
-                                                                    ref["memory_id"], ref["version"], now))
         if strategy == LIVE_PERSONA_STRATEGY:
             fields = self.store.persona.live_fields(scope, revision, manifest["persona_version"],
                                                    fields={ref["field_id"] for ref in selected.get("persona", ())})

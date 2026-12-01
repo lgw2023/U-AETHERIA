@@ -254,7 +254,7 @@ class AssistedMemory:
             self.root.mkdir(mode=0o700, exist_ok=True)
             directory = self.root / attempt
             directory.mkdir(mode=0o700)
-            async with asyncio.timeout(32), DSHAdapter.open(self.core.config, attempt, extraction=(key,directory)) as adapter:
+            async with asyncio.timeout(25), DSHAdapter.open(self.core.config, attempt, extraction=(key,directory)) as adapter:
                 self.pid = adapter.pid
                 await adapter.bridge.call("watchExtraction")
                 self.validate(scope,key)

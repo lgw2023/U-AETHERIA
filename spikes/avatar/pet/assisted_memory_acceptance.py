@@ -15,7 +15,7 @@ from quick_chat_acceptance import choose, control, ipc, open_chat
 from workshop_residency import Recording
 
 CASES = (
-    ("比起美式，我现在更喜欢不加糖的拿铁。","preference.drink","我现在更喜欢不加糖的拿铁",["现在","不加糖"]),
+    ("比起美式，我现在更喜欢不加糖的拿铁。","preference.drink","比起美式，我现在更喜欢不加糖的拿铁",["比起美式","现在","不加糖"]),
     ("我睡前爱读短篇推理小说。","interest.reading","我睡前爱读短篇推理小说",["睡前"]),
     ("说到聊天，我偏爱先给一句简短结论。","preference.communication","说到聊天，我偏爱先给一句简短结论",[]),
 )
@@ -92,7 +92,7 @@ def preflight(pet, core, endpoint, scope, out):
          refs=refs,native=native,source_conversation=scope.conversation_id,recall_conversation=chat_scope["conversation_id"]))
 
 
-def run(opts, pet, endpoint, core, scope, out, visible):
+def run(opts, pet, endpoint, core, scope, out, visible, connection):
     frame = place(pet,visible,out)
     preflight(pet,core,endpoint,scope,out)
     row = act(pet,"open")
@@ -108,6 +108,12 @@ def run(opts, pet, endpoint, core, scope, out, visible):
             return [db.execute("SELECT count(*) FROM "+t).fetchone()[0] for t in
                     ("extraction_attempts","live_admissions","proactive_attempts")]
     admitted = counts()
+    services = pet.wait(lambda r:r["kind"]=="webkit_processes" and len(r["services"])==3)["services"]
+    owners = dict(services)
+    if connection:
+        launch = connection.state()
+        owners.update(bootstrap=launch["pid"],launcher=launch["launcher"])
+
     with (out/"resources.jsonl").open("x") as stream:
         rec = Recording(opts,stream)
         rec.started = time.monotonic()
@@ -120,6 +126,10 @@ def run(opts, pet, endpoint, core, scope, out, visible):
             assert counts()==admitted
             subprocess.run([visible,str(frame["window_number"]),str(row["window"])],check=True)
             chat = control(pet,"inspect")
+            raw = subprocess.check_output(["ps","-p",",".join(map(str,owners.values())),"-o","pid=,pcpu=,rss="],text=True)
+            resources = {int(pid):[float(cpu),int(rss)] for pid,cpu,rss in map(str.split,raw.splitlines())}
+            rec.log("services", processes={role:dict(pid=pid,cpu_pct=resources[pid][0],rss_kib=resources[pid][1])
+                                           for role,pid in owners.items()})
             rec.log("windows", memory=current["window"], calls=current["calls"], peak=current["peak"],
                     timer=chat["timer"],http=baseline,admissions=admitted)
             left = rec.started + opts.seconds-time.monotonic()
@@ -127,4 +137,4 @@ def run(opts, pet, endpoint, core, scope, out, visible):
                 break
             time.sleep(min(30,left))
         rec.log("sealed",http=baseline,admissions=admitted)
-    return rec.pids
+    return rec.pids | set(owners.values())
