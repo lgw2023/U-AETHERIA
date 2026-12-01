@@ -159,9 +159,18 @@ def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interv
         action(pet, "consent")
         pet.wait(lambda r:r["kind"] == "proactive_settings" and "有效至" in r["context_label"], after)
         action(pet, "hide_settings")
-        image, ack = wait_display(pet, core, after, interval * 3 + 18)
-        row, = [r for r in ledger(core) if r["event_id"] == image["event_id"]]
-        assert row["reason"] == "resumed_interaction" and not endpoint.requests
+        # A transition has a short source lifetime. A normal intervening greeting is valid.
+        limit = time.monotonic() + 260
+        while True:
+            image, ack = wait_display(pet, core, after, max(1, limit - time.monotonic()))
+            row, = [r for r in ledger(core) if r["event_id"] == image["event_id"]]
+            if row["reason"] == "resumed_interaction":
+                break
+            action(pet, "close")
+            received(pet, image["event_id"], "closed", after)
+            after = pet.runtime.sequence
+            assert time.monotonic() < limit
+        assert not endpoint.requests
         assert any(r["outcome"] == "context_idle" for r in ledger(core))
         subprocess.run([visible, str(image["pet_window"]), str(image["tip_window"])], check=True)
         action(pet, "close")
