@@ -94,3 +94,19 @@ A5 的 `zh-explicit-4` 对有限的完整中文陈述进行规范化，按各个
 | 工作装缺 E07 | `work/W01` | 是 | `2f64ac9c9bef6ce6819f54a046094b1fba7ed3b3a43408b18d5a607a1b1f72f1` |
 
 原件见 `outfit-daily/social-matrix.json`。A22 合成模型事件 `328653aec9c2416dbe5ea9ff19c76a96` 只冻结情绪用于本机静态图，原主动请求的正文参数为 `trigger`、`display_name`、`language`。实际 HTTP 顶层键为 `max_tokens`、`messages`、`model`、`stream`、`system`。显示后停止使用该情绪，同一气泡撤下。普通显式聊天 3 个 POST，获准 A22 主动生成 1 个，管理 0 个。完整请求见 `model-daily/native-model-wire.json`。
+
+## 代码复核、短测及交付记录
+
+| 验收 | 观察结果 | 证据目录 |
+| --- | --- | --- |
+| 绘制前失效 | 实际 Renderer 在调用 Core 绘制复验时暂停。停止使用该情绪后释放回调；已生成的模型事件 `8408c95a1ad24c27b4d8d115c5e68b00` 被抑制，赋图 0、展示回执 0，原机会准入及 POST 各 1。 | `regress/social-before-draw/before-draw.json` |
+| 正常签名候选与旧 Core | 经 LaunchServices 与实际 AX 控件核对 A5 审核后的关系、情绪、两个用途开关、原因面板、停止使用与进程退出。候选包事件 `ad1c354b0e2f41f5b1ea9edb492b36e2` 的原因同时显示两种本机用途、实际资源及“模型出站：无”。连接实际 A23 旧 Core 后，入口禁用并提示升级，聊天绑定和草稿仍可用。 | `installed-daily/summary.json`、`regress/old-core/summary.json` |
+| A17 | A23 合成 Keychain 项在原签名及搬移后的同一签名下均可恢复。A24 的新 ad-hoc 签名报告未获旧项授权；原签名随后恢复并删除该合成项。管理准入及 Provider 请求均为 0。 | `regress/a17-signing/summary.json` |
+| 原主动与聊天 | A21 丢展示回执、A23 绘制优先级、半流 Stop、显示后 idle、Renderer 失联；A3 聊天、A4 原生回执、A5 记忆、A6 预览、A11 人格审核、A13 角色生命周期、A15 会话管理、A20 上下文重置均通过。 | `regress/{a21-receipt,a23-priority,a3,a4,a5,a6,a11,a13,a15,a20}/` |
+| 轻触与原有路由 | 静态基础装、工作装和轻触优先级、设置冷启动/保存、A7、A9、A12 的独立合成路由契约均通过。实际有限试航配置只读核对，A7、A9、A12 各为 disabled，使用量为 2/2、3/3、3/3。 | `regress/{touch,settings,scope-a7,scope-a9,scope-a12}/`、`routes-before.json` |
+
+7 个 A24 签名或原生专项及上述 18 项串行回归均退出 0，原始退出记录分别为 `*-daily.exit.json` 与 `regress/exits`。所有模型请求只到隔离 loopback，新增真实 Provider 请求为 0。
+
+代码复核沿证据准入、v17 迁移、幂等事务、时钟回拨、用途撤销、事件失效、原生绘制、DSH 实际出站逐段检查。正式包和已验原生短测的产品代码均与最终 PR 文件逐项对照。签名包的 117 个运行文件及 56 个构建输入以 `fac2c25535f5e137cf3918bad306c3f09e7caa33` 为基准；后续专项只增加短测逻辑及报告。A24 短测入口与恢复夹具在 `3757f7abf9c32d003093272b10db7217164bdf24` 核对；既有原生回归还使用仅更新本报告的 `213fb4de26b627155e620bcb5d84447f079ef0d4`。正式常驻的预检、采样、验图和回收逻辑保持相同，运行时、签名模式、DSH、实际资源与显示夹具均单独记录。
+
+最终干净提交、四组本机门禁、精确合并与文件树核对见 [PR #217](https://github.com/lgw2023/U-AETHERIA/pull/217)。实际日常安装路径、merge build、CDHash、旧包恢复位置、从安装位置进行的 LaunchServices 和 A17 重验见 [Issue #216](https://github.com/lgw2023/U-AETHERIA/issues/216)。
