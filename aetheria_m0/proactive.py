@@ -340,6 +340,8 @@ class Proactive:
                 active, stamp, _ = self.target(scope)
                 previous = matching and mono < p.lease_until and p.stamp == stamp
                 if p and not previous:
+                    if self.context.binding:
+                        self.context.reset()
                     self.presence = None
                     self.reconcile(now, mono)
                 if not active:
@@ -355,6 +357,8 @@ class Proactive:
                 return result
             if method == "proactive_retire":
                 if matching:
+                    if self.context.binding:
+                        self.context.reset()
                     self.presence = None
                     self.reconcile(now, mono)
                 return {}

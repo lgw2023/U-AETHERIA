@@ -88,6 +88,8 @@ class ContextTests(TestCase):
         authorize(self.policy,self.scope)
         self.age(1_800_001)
         self.assertEqual(self.state(),"expired")
+        self.now -= 60_000
+        self.assertEqual(self.state(),"expired")
         self.assertIsNone(self.context.plan())
         authorize(self.policy,self.scope,"off")
         self.assertIsNone(self.context.gate(self.scope))
@@ -172,7 +174,7 @@ class ContextTests(TestCase):
         self.assertEqual(collector.binding["rules"][0]["bundle_id"],"org.fixture.sensitive")
         collector.frame("active")
         collector.frame("sensitive_context_suppressed",reason="app_excluded")
-        self.assertEqual(self.state(),"unavailable")
+        self.assertEqual(self.state(),"guard_suppressed")
         projection = repr(self.context.status(self.scope))
         for value in ("idle_bucket_s","org.fixture","lease","payload"):
             self.assertNotIn(value,projection)

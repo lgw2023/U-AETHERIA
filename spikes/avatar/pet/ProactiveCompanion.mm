@@ -486,6 +486,7 @@ static NSString *clockText(id number) {
     NSDictionary *labels = @{@"off":@"未开启", @"active":@"电脑近期有互动", @"idle":@"当前持续无输入",
         @"resumed":@"恢复互动", @"paused":@"已暂停", @"expired":@"授权到期", @"revoked":@"用途授权已撤销",
         @"waiting":@"已授权，等待新鲜状态", @"capture_changed":@"采集授权已变化，需重新核对",
+        @"guard_suppressed":@"敏感应用排除已抑制采集", @"session_inactive":@"登录会话暂不可用",
         @"guard_missing":@"敏感应用排除需要独立的前台应用授权", @"binding_changed":@"角色或会话已变化，需重新授权"};
     NSDictionary *context = _settings[@"context"];
     if (![context[@"supported"] boolValue]) { _contextLabel.stringValue = @"当前 Host 未提供受限感知，请连接支持此功能的 Host。"; return; }
@@ -551,7 +552,9 @@ static NSString *clockText(id number) {
             if (![binding isEqual:self->_binding]) { [self readSettings]; return; }
             [self updateSettings:response notice:notice];
             if ([notice isEqual:@"设置结果待核对，请刷新。"]) {
-                self->_save.enabled = self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
+                self->_contextEnable.enabled = self->_contextOff.enabled = self->_contextPause.enabled =
+                    self->_contextRevoke.enabled = self->_captureRevoke.enabled = self->_save.enabled =
+                    self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
             }
         });
     });
@@ -637,7 +640,8 @@ static NSString *clockText(id number) {
     NSDictionary *body = @{@"binding":binding, @"request_key":key, @"expected_version":settings[@"settings"][@"version"], @"change":complete};
     dispatch_async(_io, ^{
         NSString *notice = nil;
-        if (![@{@"request_key":key} writeToURL:journal error:nil]) notice = @"设置未保存，无法记录原操作。";
+        if ([NSFileManager.defaultManager fileExistsAtPath:journal.path]) notice = @"设置结果待核对，请刷新。";
+        else if (![@{@"request_key":key} writeToURL:journal error:nil]) notice = @"设置未保存，无法记录原操作。";
         else {
             NSDictionary *reply = post(@"proactive_configure", body);
             NSString *error = reply[@"error"];
@@ -654,7 +658,9 @@ static NSString *clockText(id number) {
             if (![binding isEqual:self->_binding]) { [self readSettings]; return; }
             [self updateSettings:response notice:notice];
             if ([notice isEqual:@"设置结果待核对，请刷新。"])
-                self->_save.enabled = self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
+                self->_contextEnable.enabled = self->_contextOff.enabled = self->_contextPause.enabled =
+                    self->_contextRevoke.enabled = self->_captureRevoke.enabled = self->_save.enabled =
+                    self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
             [self interrupt];
         });
     });

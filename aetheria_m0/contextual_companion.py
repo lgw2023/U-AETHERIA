@@ -1,5 +1,11 @@
 """Local idle_state → proactive_use. Raw samples never leave PermissionService."""
 
+from contextlib import nullcontext
+from functools import cached_property
+from pathlib import Path
+import subprocess
+import sys
+
 from .identity import Rejected
 
 CATEGORY = "idle_state"
@@ -16,6 +22,14 @@ class ContextualCompanion:
         self.sample_clock = None
         self.return_until = 0
         self.peak = 0
+
+    @cached_property
+    def boot_id(self):
+        # Compare monotonic deadlines only within the kernel boot that issued them.
+        if sys.platform == "darwin":
+            return subprocess.check_output(["/usr/sbin/sysctl", "-n", "kern.bootsessionuuid"],
+                                           text=True, timeout=1).strip()
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
 
     def use(self, scope):
         return self.db.execute("SELECT * FROM proactive_idle_use WHERE owner_id=? AND character_id=?",
@@ -39,8 +53,10 @@ class ContextualCompanion:
                 verb = "resume" if capture["status"] == "paused" else "grant"
                 capture = self.capture._change(CATEGORY, verb, capture["version"], duration)
             until = min(capture["expires_at"], self.policy.clock() + duration)
-            self.db.execute("""INSERT OR REPLACE INTO proactive_idle_use VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                            (*scope, self.capture.installation, *stamp, capture["version"], version, "granted", until))
+            steady_expiry = self.policy.monotonic() + (until - self.policy.clock()) / 1000
+            self.db.execute("""INSERT OR REPLACE INTO proactive_idle_use VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (*scope, self.capture.installation, *stamp, capture["version"], version, "granted", until,
+                             self.boot_id, steady_expiry))
         elif action == "revoke_capture" and hours == 0 and use:
             self.capture._change(CATEGORY, "revoke", capture["version"], None)
         elif action in ("pause", "revoke", "off") and hours == 0 and use:
@@ -64,14 +80,23 @@ class ContextualCompanion:
             return "binding_changed", None
         grants = self.capture.grants()
         cap = grants[CATEGORY]
-        if use["expires_at"] <= self.policy.clock() or cap["status"] == "expired":
+        now = self.policy.clock()
+        remaining = use["expires_at"] - now
+        if use["boot_id"] == self.boot_id:
+            remaining = min(remaining, int(1000 * (use["monotonic_expiry"] - self.policy.monotonic())))
+        if remaining <= 0 or cap["status"] == "expired":
+            # Latch an observed expiry across a clock correction and a Core restart.
+            with nullcontext() if self.db.in_transaction else self.db:
+                self.db.execute("""UPDATE proactive_idle_use SET status='expired'
+                    WHERE owner_id=? AND character_id=? AND use_version=? AND status='granted'""",
+                                (*scope[:2], use["use_version"]))
             return "expired", None
         if cap["status"] != "granted" or cap["version"] != use["capture_version"]:
             return "capture_changed", None
         guard = self.capture.idle_guard(grants)
         if guard is None:
             return "guard_missing", None
-        expires = min(use["expires_at"], cap["expires_at"], grants["frontmost_app"]["expires_at"] if guard else cap["expires_at"])
+        expires = min(now + remaining, cap["expires_at"], grants["frontmost_app"]["expires_at"] if guard else cap["expires_at"])
         p = self.policy.presence
         settings = self.policy.settings(scope)
         if not settings["enabled"] or (settings["paused_until"] or 0) > self.policy.clock():
@@ -102,7 +127,12 @@ class ContextualCompanion:
             return ("unavailable" if self.capture.providers.get(CATEGORY) == "provider_unavailable" else "waiting"), 0
         now, mono = self.policy.clock(), self.policy.monotonic()
         if not self.sample_clock or not self.capture.recent:
-            return ("waiting" if self.capture.providers.get(CATEGORY) in (None, "starting", "active") else "unavailable"), 0
+            provider = self.capture.providers.get(CATEGORY)
+            if provider == "sensitive_context_suppressed":
+                return "guard_suppressed", 0
+            if provider == "suspended":
+                return "session_inactive", 0
+            return ("waiting" if provider in (None, "starting", "active") else "unavailable"), 0
         wall, previous_mono = self.sample_clock
         obs = self.capture.recent[-1]
         until = min(permit[1]["expires_at"], obs["expires_at"])
