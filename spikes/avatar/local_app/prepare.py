@@ -87,7 +87,7 @@ def prepare(args):
                         *(["-DPET_INSTRUMENTATION"] if args.instrumentation else []),
                         stage/"src"/LOCAL/"Bootstrap.m", "-o", exe], check=True)
         idle = helpers / "IdleState"
-        subprocess.run(["/usr/bin/clang", "-O2", "-fobjc-arc", "-DAETHERIA_IDLE_ONLY",
+        subprocess.run(["/usr/bin/clang", "-O2", "-mmacosx-version-min=15.7", "-fobjc-arc", "-DAETHERIA_IDLE_ONLY",
                         *(["-DAETHERIA_IDLE_FIXTURE"] if args.instrumentation else []),
                         "-framework", "AppKit", "-framework", "ApplicationServices", "-framework", "Security",
                         stage/"src/spikes/perception/Provider.m", "-o", idle], check=True)
