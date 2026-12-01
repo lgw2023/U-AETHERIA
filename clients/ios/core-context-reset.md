@@ -1,6 +1,6 @@
-# IOS-09 · 重新开始上下文（桥接候选）
+# IOS-09 · 重新开始上下文
 
-[Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 承接 IOS-08。基线为 `5ca65dc037a62cab6b4324bea3be5f010703292e`，包含 A24 schema 18。**本次远端提交仅交付桥接协议、回执审计、测试及客户端实施契约。尚未实现 SwiftUI 或完成正式 Mac 验收。**
+[Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 承接 IOS-08，并复用 AVA-A20 的持久上下文重置。起始主线 `5ca65dc037a62cab6b4324bea3be5f010703292e` 包含 A24。
 
 ## 用户语义与范围
 
@@ -21,18 +21,19 @@ preview 为 A20 原投影，包含 owner_id/character_id/conversation_id、chara
 
 明确 version_conflict/id_conflict 时重新确认；不明 transport/stale_core/失去响应等保留 immutable pending。Core 进程 generation 仅属于传输，同一 authority（bridge/owner/character/conversation）重新握手后可显式重放原 key/payload，不跨 authority 恢复。预览读取和重置本身零 chat submit/cancel；A20 原事务负责撤回。若 current 已归档，应阻止聊天并明确状态，不静默重新绑定。命令与草稿仅存于当前开发客户端运行内，不宣称生产离线队列。
 
-## 已写入的候选及证据
+## 客户端与本机验收
 
-- `core_bridge/context_reset.py` 校验协议、保存有界预览/尝试/回复日志，与 SQLite durable receipt/digest 匹配。仅响应可用的回执能解开已持久但未核对的命令。审计读取实际 schema 和 live_admissions、proactive_attempts、proactive_grants、proactive_idle_use、social_use 行数，合成 fixture 必须为0。
-- `core_bridge/bridge.py` 接入两路由和独立 `drop_reset_response` 夹具。丢回应在真实 Core commit 后注入。保留旧桥请求和证据口径。
-- `test_context_reset_protocol.py` 隔离 stub authority 与内存 SQLite 的7项定向测试已实际运行通过；`test_context_reset_integration.py` 提供真实 Host/Core HTTP 测试和边界源码，尚待真实运行。原 scope、A/B 旧历史、新代 context window、CAS、后续外部重置后重放、零额外准入及持久 receipt 可核对。
+`CoreContextResetTransport` 使用有界 URLSession 请求并独立校验预览、请求 key、历史 receipt 和当前投影。`CoreContextResetClient` 单独持有在途任务和 lease。退出前台、断开及重新握手会退役旧响应。恢复通过同一桥、Owner、角色及会话重放原命令，仅更新 Core 进程代次。待核对时可从私有桥握手续租原作用域，避免会话已归档时普通选中会话握手阻断回执恢复。已归档会话可继续阅览，发送暂停。
 
-## 本地开发与验收
+重置确认、执行和核对期间会阻止换绑、新发送及 IOS-08 写入。成功后对话页从新上下文等待发送。此前原操作仍可显式核对，旧提交与回复单独标识。完整历史、分页、搜索和原文沿用原读取会话及其位置。
 
-参照 IOS-08 的 bounded transport 与 pending/lease，但独立 reset DTO/transport/client、互斥和原生入口。不能只将 Python 预览结果接到一个立即写入按钮。严格 DTO、确认时固定 key/payload、后台/断开退役响应但不遗失待决、明确冲突后重新确认、恢复后不自动发送。成功后退休旧对话工作区的显示资格，完整历史和搜索语义继续保持；不能因重置将同 authority 的未发送草稿清空。原 operation 若需查阅，按原 ID/代次核对，不重新提交或认作新回复。
+在受测 checkout 运行：
 
-增加真实 Swift URLSession probe、独立 `reset-network` 阶段（位于 management-network 后，共14阶段）。网络需实际 A/B、旧/新代、预览取消、用户水位冲突、丢回执同 key、后续外部 reset、重新握手、归档/权限错误。保留原七桥及其13份正式原生附件，新增独立 UI reset fixture；每次预览/回执/current 与该阶段自己的只读 SQLite 快照及 Core context 构建证据匹配。检查同一会话新代近期上下文不含旧标记，完整历史/搜索/原文仍可读，B 不变。不能用 network probe 资料代替原生资料。对证据的错 key/边界/代次/漏操作/旧 receipt 代替 current/混合 fixture 做负例。
+```sh
+REDOCLY_TELEMETRY=off python3 scripts/local_checks.py --output-parent <仓库外证据位置>
+python3 -B clients/ios/scripts/validate.py --simulator-id <专用设备ID> --output-parent <仓库外证据位置>
+```
 
-同一最终干净 SHA 串行仓库4组与 iOS14阶段全 exit0、零跳过、两摘要 clean_commit=true。保留原190 Swift、26 UI、七桥 operation 3/1/25/72/4/3/3 与十三附件；新数量以实际运行记录。schema 从受测 checkout 的 Store.VERSION 精确核对，避免与 A25 等并行开发硬编码冲突。新增 profile 五项零计数使用实际 SQLite，只运行合成 mock，不开启真实 Provider、情境采集、主动陪伴和社会状态授权。
+两个入口在同一最终干净提交串行运行。iOS 共十四阶段，`reset-network` 使用自己的 Host/Core 及 Swift 探针；原生测试使用第八套桥。正式 XCResult 的第十四份回执与所属桥的 HTTP 请求、实际 SQLite 持久回执及当前投影、真实 Core 构建记录核对。原十三份附件继续分别与其所属桥的证据对账。两套 reset 夹具逐次检查实际 schema 与受测版本精确一致，检查 live_admissions、proactive_attempts、proactive_grants、proactive_idle_use 和 social_use 五表零行。
 
-同正式构建专项覆盖深浅色、最大字号、横屏键盘、减少动态、AX、确认与取消、焦点及草稿、旧历史和搜索返回位置。原失败证据完整保留，只清理 owned 资源，恢复已有 Simulator 状态。DCO 签署修复，最终回执登记 PR 并从 GitHub 回读一致。正式门禁未通过前 Draft/Open，GitHub Actions 关闭。
+[Draft PR #222](https://github.com/lgw2023/U-AETHERIA/pull/222) 登记最终 SHA、门禁与同构建专项结果。

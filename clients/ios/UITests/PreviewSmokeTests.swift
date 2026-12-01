@@ -1606,7 +1606,8 @@ final class PreviewSmokeTests: XCTestCase {
     @MainActor
     private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
                                    historyEvidence: Bool = false, searchEvidence: Bool = false,
-                                   conversationsEvidence: Bool = false, management: Bool = false) throws {
+                                   conversationsEvidence: Bool = false, management: Bool = false,
+                                   contextReset: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -1616,6 +1617,9 @@ final class PreviewSmokeTests: XCTestCase {
         app.terminate()
         app.launchArguments = ["--preview-core-session"]
         if management { app.launchArguments += ["--preview-core-management", "--preview-management-evidence"] }
+        if contextReset {
+            app.launchArguments += ["--preview-core-context-reset", "--preview-context-reset-evidence"]
+        }
         if historyEvidence { app.launchArguments.append("--preview-history-evidence") }
         if searchEvidence { app.launchArguments.append("--preview-search-evidence") }
         if conversationsEvidence {
@@ -2428,5 +2432,248 @@ extension PreviewSmokeTests {
     private func coreOperationFromChat() -> String {
         closeManagement()
         return coreReceipt().operation
+    }
+}
+
+extension PreviewSmokeTests {
+    @MainActor
+    func testCoreContextReset() throws {
+        let encoded = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_RESET_FIXTURE_BASE64"])
+        let json = try XCTUnwrap(Data(base64Encoded: encoded))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
+        let a = try XCTUnwrap(fixture["conversation_a_id"] as? String)
+        let b = try XCTUnwrap(fixture["conversation_b_id"] as? String)
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_RESET_CONFIG_BASE64",
+                              conversationsEvidence: true, management: true, contextReset: true)
+
+        if let encodedLayout = ProcessInfo.processInfo.environment["AETHERIA_CORE_RESET_LAYOUT_BASE64"] {
+            let mode = String(decoding: try XCTUnwrap(Data(base64Encoded: encodedLayout)), as: UTF8.self)
+            try resetLayout(mode)
+            return
+        }
+        try chooseConversation(b)
+        selectCoreTab("对话")
+        enterCoreDraft("isolate draft bravo")
+        selectCoreTab("历史")
+        tapCoreControl("core.history.latest")
+        let historyBeforeB = try readHistoryPage()
+        try chooseConversation(a)
+        selectCoreTab("对话")
+
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.partial", "mock")
+        XCTAssertFalse(app.buttons["core.reset.open"].isEnabled)
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        let originalOperation = coreReceipt().operation
+        selectCoreTab("对话")
+        enterCoreDraft("retained draft alpha")
+        selectCoreTab("历史")
+        tapCoreControl("core.history.latest")
+        let historyBeforeA = try readHistoryPage()
+        let oldItems = try XCTUnwrap(historyBeforeA["items"] as? [[String: Any]])
+        let oldMarker = try XCTUnwrap(oldItems.first { $0["content"] as? String == "ios09 legacy alpha" })
+        let oldBody = app.staticTexts["core.history.body.\(try historyInteger(oldMarker, "seq"))"]
+        reveal(oldBody)
+        let oldFrame = oldBody.frame
+        selectCoreTab("对话")
+
+        openManagement()
+        var management = [[String: Any]]()
+        try managementTarget(a, records: &management)
+        editManagementTitle("IOS-09 alpha")
+        managementConfirm("rename", target: a)
+        XCTAssertTrue(app.staticTexts["core.management.pending"].waitForExistence(timeout: 10))
+        closeManagement()
+        selectCoreTab("对话")
+        XCTAssertFalse(app.buttons["core.reset.open"].isEnabled)
+        XCTAssertFalse(app.buttons["core.action.send"].isEnabled)
+        openManagement()
+        managementTap("reconcile")
+        _ = try managementResult("rename", records: &management)
+        closeManagement()
+        selectCoreTab("对话")
+
+        var steps = [[String: Any]]()
+        steps.append(try resetPreview("cancel-preview", conversation: a))
+        capture("ios09-confirmation-cancel")
+        app.buttons["core.reset.cancel"].tap()
+        XCTAssertTrue(app.buttons["core.reset.open"].waitForExistence(timeout: 5))
+        steps.append(try resetRecord("cancelled"))
+        XCTAssertEqual(coreDraft.value as? String, "retained draft alpha")
+
+        steps.append(try resetPreview("conflict-preview", conversation: a))
+        tapCoreControl("core.reset.confirm")
+        assertCoreLabel("core.reset.status", "上下文或会话已更新。请重新读取预览并确认。")
+        steps.append(try resetRecord("conflict"))
+        capture("ios09-cas-reconfirm")
+
+        steps.append(try resetPreview("normal-preview", conversation: a))
+        tapCoreControl("core.reset.confirm")
+        assertCoreLabel("core.reset.status", "当前上下文第 2 代。草稿仍待发送。")
+        steps.append(try resetRecord("normal"))
+        XCTAssertFalse(app.staticTexts["core.submitted"].exists)
+        XCTAssertFalse(app.staticTexts["core.partial"].exists)
+        XCTAssertFalse(app.staticTexts["core.committed"].exists)
+        XCTAssertEqual(coreDraft.value as? String, "retained draft alpha")
+        tapCoreControl("core.action.reconcile")
+        assertCoreLabel("core.reset.previousOperation", "此前上下文的原操作")
+        assertCoreLabel("core.status", "此前原操作已停止")
+        capture("ios09-old-operation-separate")
+
+        let historyRetained = try readHistoryPage()
+        XCTAssertEqual(try historyPageData(["items": historyBeforeA["items"] ?? []]),
+                       try historyPageData(["items": historyRetained["items"] ?? []]))
+        XCTAssertEqual(oldBody.frame.minY, oldFrame.minY, accuracy: 2)
+        capture("ios09-history-reading-position")
+        try submitSearchQuery("ios09 legacy alpha", speaker: "user")
+        let search = try readSearchRecord("reset-old-search")
+        let hit = try XCTUnwrap(searchItems(search).first)
+        let seq = try historyInteger(hit, "seq")
+        let result = app.buttons["core.search.open.\(seq)"]
+        reveal(result)
+        let initialFrame = result.frame
+        result.tap()
+        let body = app.staticTexts["core.search.context.body.\(seq)"]
+        assertCoreLabel("core.search.context.body.\(seq)", "ios09 legacy alpha")
+        reveal(body)
+        let location = try readLocationRecord("reset-old-original")
+        capture("ios09-original-after-reset")
+        tapCoreControl("core.search.back")
+        XCTAssertEqual(result.frame.minY, initialFrame.minY, accuracy: 2)
+        XCTAssertEqual(try searchMessageIDs(readSearchRecord("reset-return")), try searchMessageIDs(search))
+
+        selectCoreTab("对话")
+        let field = coreDraft
+        reveal(field)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "retained draft alpha")
+        capture("ios09-restored-draft-focus")
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: "retained draft alpha".count))
+        field.typeText("ios09 new generation")
+        tapButton("core.keyboard.dismiss")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        let newOperation = coreReceipt().operation
+        selectCoreTab("对话")
+        enterCoreDraft("retained draft alpha")
+        steps.append(try resetPreview("loss-preview", conversation: a))
+        tapCoreControl("core.reset.confirm")
+        assertCoreLabel("core.reset.pending", "上下文重置结果待核对。请核对原请求，草稿仍然保留。")
+        steps.append(try resetRecord("unknown"))
+        XCTAssertFalse(app.buttons["core.reset.cancel"].exists)
+        XCTAssertFalse(app.buttons["core.action.send"].isEnabled)
+
+        selectCoreTab("连接")
+        tapCoreControl("core.action.disconnect")
+        selectCoreTab("对话")
+        steps.append(try resetRecord("offline"))
+        XCTAssertFalse(app.buttons["core.reset.recover"].isEnabled)
+        selectCoreTab("连接")
+        tapCoreControl("core.action.reconnect")
+        selectCoreTab("对话")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        steps.append(try resetRecord("reconnected"))
+        XCTAssertFalse(try conversationButton(b).isEnabled)
+        openManagement()
+        _ = try managementPage("active", records: &management)
+        XCTAssertFalse(app.buttons["core.management.create"].isEnabled)
+        closeManagement()
+        selectCoreTab("对话")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        steps.append(try resetRecord("home"))
+        capture("ios09-recovery-original-command")
+        tapCoreControl("core.reset.recover")
+        assertCoreLabel("core.reset.status", "当前会话或角色已归档。可继续查看历史，发送已暂停。")
+        steps.append(try resetRecord("recovered"))
+        XCTAssertFalse(app.buttons["core.action.send"].isEnabled)
+        XCTAssertFalse(app.buttons["core.reset.open"].isEnabled)
+        XCTAssertFalse(app.staticTexts["core.committed"].exists)
+        let draftA = try XCTUnwrap(coreDraft.value as? String)
+        capture("ios09-recovered-current-archived")
+
+        try chooseConversation(b)
+        selectCoreTab("对话")
+        let draftB = try XCTUnwrap(coreDraft.value as? String)
+        selectCoreTab("历史")
+        tapCoreControl("core.history.latest")
+        let historyB = try readHistoryPage()
+        XCTAssertEqual(try historyPageData(["items": historyBeforeB["items"] ?? []]),
+                       try historyPageData(["items": historyB["items"] ?? []]))
+        let record: [String: Any] = ["scenario": "reset-native", "observations": steps, "checks": [
+            "original_operation": originalOperation, "new_operation": newOperation,
+            "draft_a": draftA, "draft_b": draftB, "history_a": historyRetained, "history_b": historyB,
+            "search": search, "location": location
+        ]]
+        let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+        let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+        attachment.name = "reset-native"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
+    private func resetLayout(_ mode: String) throws {
+        if mode == "landscape-keyboard" {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertGreaterThan(app.frame.width, app.frame.height)
+        }
+        let fixture = try resetRecord("layout")
+        let conversation = try XCTUnwrap(fixture["conversation_id"] as? String)
+        enterCoreDraft("layout draft")
+        try resetPreview("layout-preview", conversation: conversation)
+        capture("ios09-layout-confirmation")
+        app.buttons["core.reset.cancel"].tap()
+        XCTAssertTrue(app.buttons["core.reset.open"].waitForExistence(timeout: 5))
+        let field = coreDraft
+        reveal(field)
+        field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "layout draft")
+        capture("ios09-layout-draft-keyboard")
+        tapButton("core.keyboard.dismiss")
+        try resetPreview("layout-confirmation", conversation: conversation)
+        let confirm = app.buttons["core.reset.confirm"]
+        reveal(confirm)
+        capture("ios09-layout-confirm-control")
+        let layout: [String: Any] = [
+            "mode": mode, "window": [app.frame.width, app.frame.height],
+            "confirm_frame": [confirm.frame.minX, confirm.frame.minY, confirm.frame.width, confirm.frame.height],
+            "confirm_label": confirm.label, "confirm_enabled": confirm.isEnabled
+        ]
+        let data = try JSONSerialization.data(withJSONObject: layout, options: [.sortedKeys])
+        let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+        attachment.name = "ios09-layout-observation"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        // The full scenario exercises confirmation and the real write.
+        app.buttons["core.reset.cancel"].tap()
+    }
+
+    @MainActor
+    @discardableResult
+    private func resetPreview(_ kind: String, conversation: String) throws -> [String: Any] {
+        tapCoreControl("core.reset.open")
+        XCTAssertTrue(app.buttons["core.reset.cancel"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["core.reset.heading"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["core.reset.character"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["core.reset.generation"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["core.reset.pendingTurns"].exists)
+        assertCoreLabel("core.reset.conversationID", "会话 ID \(conversation)")
+        return try resetRecord(kind, identifier: "core.reset.previewEvidence")
+    }
+
+    @MainActor
+    private func resetRecord(_ kind: String, identifier: String = "core.reset.evidence") throws -> [String: Any] {
+        let element = app.staticTexts[identifier]
+        XCTAssertTrue(element.waitForExistence(timeout: 5))
+        var record = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(element.label.utf8)) as? [String: Any])
+        record["kind"] = kind
+        return record
     }
 }

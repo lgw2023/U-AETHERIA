@@ -58,12 +58,13 @@ class ContextResetIntegrationTests(unittest.TestCase):
         other = self.bridge._rpc("conversation_create", character_id=self.a["character_id"])
         self.b = {**self.a, "conversation_id": other["conversation_id"]}
 
-    def request(self, path, body=None):
+    def request(self, path, body=None, headers=None):
         channel = http.client.HTTPConnection("127.0.0.1", int(self.config["base_url"].rsplit(":", 1)[1]), timeout=8)
         try:
             channel.request("GET" if body is None else "POST", path,
                             None if body is None else json.dumps(body).encode(),
-                            {"Authorization": "Bearer " + self.config["token"], "Content-Type": "application/json"})
+                            {"Authorization": "Bearer " + self.config["token"], "Content-Type": "application/json",
+                             **(headers or {})})
             response = channel.getresponse()
             return response.status, json.loads(response.read())
         finally:
@@ -95,6 +96,52 @@ class ContextResetIntegrationTests(unittest.TestCase):
 
     def page(self, scope):
         return self.checked("/ios04/history", {**scope, "cursor": None})["history"]
+
+    def test_real_reset_http_authority_precedes_core_dispatch(self):
+        preview = self.checked(PREVIEW, self.a)["preview"]
+        body = {**self.a, **{key: preview[key] for key in FIELDS}, "request_key": "never-dispatch"}
+        for path, value in ((PREVIEW, self.a), (RESET, body)):
+            for headers, status, code in (
+                ({"Authorization": "Bearer wrong-token"}, 401, "unauthorized"),
+                ({"Origin": "http://127.0.0.1"}, 403, "invalid_origin"),
+                ({"Host": "localhost"}, 403, "invalid_origin"),
+            ):
+                self.assertEqual(self.request(path, value, headers), (status, {"error": {"code": code}}))
+            for patch, status, code in (
+                ({"owner_id": preview["owner_id"]}, 400, "invalid_request"),
+                ({"character_id": "foreign-character"}, 403, "scope_mismatch"),
+                ({"bridge_id": "foreign-bridge"}, 403, "scope_mismatch"),
+                ({"core_generation": "retired-generation"}, 409, "stale_core"),
+                ({"conversation_id": "missing-conversation"}, 404, "not_found"),
+            ):
+                self.assertEqual(self.request(path, {**value, **patch}), (status, {"error": {"code": code}}))
+        other = self.checked(PREVIEW, self.b)["preview"]
+        self.assertEqual(other["conversation_id"], self.b["conversation_id"])
+        self.assertEqual(self.bridge.audit()["context_reset_receipts"], [])
+
+    def test_real_preview_counts_and_withdraws_another_clients_pending_operation(self):
+        old = uuid.uuid4().hex
+        self.checked("/ios04/submit", {**self.a, "operation": old, "text": "hold"})
+        preview = self.checked(PREVIEW, self.a)["preview"]
+        self.assertEqual(sum(preview["pending"].values()), 1)
+        body = {**self.a, **{key: preview[key] for key in FIELDS}, "request_key": "withdraw-old-operation"}
+        with self.assertRaises(http.client.RemoteDisconnected):
+            self.request(RESET, body)
+        reply = self.checked(RESET, body)
+        self.assertEqual(reply["receipt"]["context_boundary"], preview["expected_user_seq"])
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            reply = self.checked("/ios04/snapshot", {**self.a, "operation": old})
+            if reply["operation"]["turn_state"] == "cancelled":
+                self.assertIsNone(reply["prefix"])
+                break
+            time.sleep(0.04)
+        else:
+            self.fail("A20 did not retire the old operation")
+        audit = self.bridge.audit()
+        self.assertEqual(audit["operation_count"], 1)
+        self.assertEqual(audit["submissions_per_operation"], {old: 1})
+        self.assertTrue(audit["context_reset_matches_ledger"])
 
     def test_real_stale_preview_lost_reset_and_new_context_preserve_history_and_b(self):
         old = self.complete(self.a, "ios09 old context marker")

@@ -1,4 +1,4 @@
-# iPhone 客户端 · IOS-01 至 IOS-08 候选
+# iPhone 客户端 · IOS-01 至 IOS-09
 
 [IOS-01 / PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124)、[IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 和 [IOS-03 / PR #174](https://github.com/lgw2023/U-AETHERIA/pull/174) 已合并，依次交付 SwiftUI 四页与确定性 Mock、前台渲染候选、本地分段对话与停止/核对。[对话运行说明](dialogue/README.md)和 [Renderer README](renderer/README.md)分别记录已有实验的输入与验收范围。
 
@@ -13,6 +13,8 @@
 默认四页继续使用内存 Mock，不调用 Provider 或持久化用户内容。IOS-02 的只读资源桥与 IOS-04 的 Core 会话均由 Debug Simulator 显式配置；真机与 Release 不启用这些桥。IOS-04 尚未交付公共 API、设备配对或产品同步。Mac 唯一权威的产品方向见 [ADR-0021](../../docs/decisions/0021-macos-ios-client-architecture.md)；API 与配对设计分别见 [ADR-0022](../../docs/decisions/0022-api-and-client-contracts.md)、[ADR-0023](../../docs/decisions/0023-device-pairing-and-local-sync.md)。
 
 [IOS-08 / Issue #212](https://github.com/lgw2023/U-AETHERIA/issues/212) 增加会话创建、改名、归档及恢复候选。管理桥、Swift 状态与传输、独立网络探针及第七套原生管理夹具的运行与证据见 [Core 会话管理](core-management.md)。
+
+[IOS-09 / Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 为当前会话增加「重新开始上下文…」。Debug Simulator 需同时启用 Core、会话选择和管理，并添加 `--preview-core-context-reset`。确认后保留聊天历史和草稿。回执丢失时可核对原请求。详见 [上下文重置](core-context-reset.md)。
 
 ## 打开与运行
 
@@ -115,7 +117,7 @@ python3 -B clients/ios/scripts/validate.py \
   --output-parent ../u-aetheria-evidence
 ```
 
-当前 IOS-08 候选入口按顺序执行十三阶段（在 conversation-network 后增加 management-network）：
+正式入口依次执行十四阶段，`reset-network` 位于 `management-network` 之后。
 
 | 阶段名 | 内容 |
 |---|---|
@@ -130,14 +132,13 @@ python3 -B clients/ios/scripts/validate.py \
 | `search-network` | 独立 Swift 搜索、空批继续、原文及前后文、冻结快照与实际 SQLite 对账 |
 | `conversation-network` | 独立同角色会话目录、A/B 显式绑定与操作/草稿隔离探针，逐 scope 与自身 SQLite 对账 |
 | `management-network` | 独立 Swift 管理命令、丢回执恢复、版本冲突、旧回执与 SQLite 核对 |
+| `reset-network` | 独立 Swift 重置探针，核对预览、原 CAS、真实 Core 重启、回执重放和 SQLite 构建记录 |
 | `simulator-build` | Simulator `build-for-testing` |
 | `simulator-ui-tests` | Simulator `test-without-building` 与夹具证据/清理检查 |
 
-IOS-06 已验的 156 项 Swift Package 测试继续保留，本轮增加 27 项目录/传输/状态/草稿测试，源码总数 183；原生 UI 从 20 项扩展至 22 项，其中原有 12 项继续覆盖默认 Mock。新增源码尚待 Mac 实际编译和运行。验约直接读取仓库 OpenAPI 与 Event Schema；WebSocket 候选仍标为 Proposed。Chromium 使用现有锁定的 Playwright 和官方安装入口。
+对话契约读取仓库 OpenAPI 与 Event Schema。Chromium 使用锁定的 Playwright。Simulator 阶段启动独立的正常和失败渲染桥，以及八套 Core 桥。正常、丢提交响应、历史、搜索、两套会话选择及管理夹具分别应有 3、1、25、72、4、3、3 项 Core operation，每项只受理一次。新重置夹具包含 A/B 合成会话、故障注入及真实 Core 进程重启。
 
-UI 阶段自动启动正常/失败渲染桥，以及原有正常、丢提交响应、历史、搜索四桥和会话选择 normal/drop 两桥，共六套专属 Core 桥，以 Base64 注入 Runner，结束时关闭夹具并删除临时运行文件。历史桥先通过真实 submit 创建 23 个合成 operation，两个历史 UI 用例各提交一次；搜索桥独立创建 70 个已完成 seed，两个搜索 UI 用例各提交一次。原四桥分别 3、1、25、72 个 operation；新增同角色会话 normal/drop 两桥分别 4、3 个 operation，每桥先真实提交两个种子。每项恰好一次接纳提交。直接从未配置桥的 Xcode Test 入口运行这些用例会明确失败，请使用本脚本完成正式验收。真实 Core 检查需要系统允许私有 Unix socket；受执行环境限制而未执行的检查不计通过。
-
-`core-network` 自动核对操作身份和 SQLite；`history-network` 核对逐页内容与固定快照；`search-network` 核对完整搜索结果、原文身份及同阶段 SQLite 字面匹配 oracle。正式 XCResult 的四份 Core、两份历史和两份搜索附件，分别与 UI 自己的 `core-runtime/`、`history-runtime/`、`search-runtime/` 对账。新增两份会话选择附件还须与 UI 自己的 `conversation-runtime/normal` 和 `dropped-response` 对账，共十份正式附件。网络探针或另一阶段的数据库不能替代原生证据。步骤见 [Core 会话选择说明](core-conversations.md)及 [Core 会话说明](core-session.md)、[Core 历史说明](core-history.md)和 [Core 搜索说明](core-search.md)。
+正式 XCResult 的四份 Core、两份历史、两份搜索、两份会话选择、三份管理及一份重置附件，分别与同一 Simulator 阶段所属桥的 HTTP 或 SQLite 证据对账。网络探针保留独立证据。证据内的实际 schema 必须等于受测 checkout 的 Store 版本。正式入口负责向 Runner 注入临时配置、关闭桥及移除临时运行文件。
 
 优先选择已启动、iOS 17 或以上的可用 iPhone Simulator。可以用 `--simulator-id <UDID>` 或 `IOS_SIMULATOR_ID` 指定已存在的设备。脚本不擦除或关闭模拟器，构建目录与 `.xcresult` 均保存在仓库外。
 

@@ -85,25 +85,52 @@ public final class CorePreviewClient {
 
     /// A new generation is admitted only by this explicit handshake. Existing
     /// owner/character/conversation identity cannot silently change on reconnect.
-    public func connect() {
+    public func connect() { connect(recoveringResetIn: nil) }
+
+    /// The selected conversation may have been archived since the reset was
+    /// confirmed. Renew the process generation from the owned bridge session
+    /// while retaining the immutable target. The reset reply verifies its
+    /// current lifecycle, and the caller keeps mutation blocked until then.
+    public func reconnectForContextReset(_ command: CoreResetCommand) {
+        guard let scope = state.scope, command.canReplay(in: scope),
+              state.operationID == nil || state.terminal else { return }
+        connect(recoveringResetIn: scope)
+    }
+
+    private func connect(recoveringResetIn resetScope: CorePreviewScope?) {
         guard state.isActive, let token = replaceWork() else { return }
         let previousScope = state.scope
-        let operationID = state.operationID
+        let operationID = resetScope == nil ? state.operationID : nil
         change { $0.connection = .connecting; $0.error = nil }
         work = Task { [weak self] in
             guard let self, self.current(token) else { return }
             do {
-                let reply = try await self.transport.session()
+                let reply: CorePreviewEnvelope
+                if resetScope != nil {
+                    reply = try await CorePreviewTransport(configuration: self.configuration).session()
+                } else {
+                    reply = try await self.transport.session()
+                }
                 guard self.current(token) else { return }
+                let bound: CorePreviewScope
+                if let resetScope {
+                    guard reply.bridgeID == resetScope.bridgeID, reply.scope.ownerID == resetScope.ownerID,
+                          reply.scope.characterID == resetScope.characterID else { throw CorePreviewError.invalidResponse }
+                    bound = .init(bridgeID: resetScope.bridgeID, coreGeneration: reply.coreGeneration,
+                                  ownerID: resetScope.ownerID, characterID: resetScope.characterID,
+                                  conversationID: resetScope.conversationID)
+                } else {
+                    bound = reply.scope
+                }
                 guard reply.protocolVersion == 1, reply.scope.valid,
                       reply.bridgeID == self.configuration.bridgeID,
                       let name = reply.displayName, !name.isEmpty, name.utf8.count <= 1_024,
                       reply.operation == nil, reply.prefix == nil, reply.accepted == nil,
-                      previousScope.map({ $0.sameAuthority(as: reply.scope) }) ?? true
+                      previousScope.map({ $0.sameAuthority(as: bound) }) ?? true
                 else { throw CorePreviewError.invalidResponse }
                 self.change {
                     if previousScope?.coreGeneration != reply.coreGeneration { $0.partialText = "" }
-                    $0.scope = reply.scope
+                    $0.scope = bound
                     $0.displayName = name
                     $0.connection = .online
                     $0.error = nil
@@ -116,7 +143,7 @@ public final class CorePreviewClient {
                     try self.apply(snapshot, scope: reply.scope, operationID: operationID, token: token)
                     try await self.poll(scope: reply.scope, operationID: operationID, token: token)
                 }
-            } catch { self.failed(error, token: token) }
+            } catch { self.failed(error, token: token, preserveTerminal: resetScope != nil) }
         }
     }
 
@@ -295,12 +322,12 @@ public final class CorePreviewClient {
         }
     }
 
-    private func failed(_ error: Error, token: UInt64) {
+    private func failed(_ error: Error, token: UInt64, preserveTerminal: Bool = false) {
         guard current(token), !Task.isCancelled else { return }
         let code = (error as? CorePreviewError)?.code ?? "transport"
         change {
             $0.connection = .unavailable
-            if $0.operationID != nil { $0.phase = .unknown }
+            if $0.operationID != nil && !(preserveTerminal && $0.terminal) { $0.phase = .unknown }
             $0.error = code
         }
     }

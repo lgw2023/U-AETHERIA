@@ -22,7 +22,7 @@ IOS-06 已通过 Mac 正式验收并合并。受测 `56a740dd3c7684404fc09111a14
 
 [IOS-08 / PR #214](https://github.com/lgw2023/U-AETHERIA/pull/214) 已验收合并：创建、改名、归档、恢复与持久回执重放。A23 组合受测 `dbc99b077d35037d37a5f7c5d85b262d7d871dda`，仓库四组和十三阶段、190 Swift、26 UI、七桥十三附件通过，合并 `5ca65dc037a62cab6b4324bea3be5f010703292e`。A24 的101项交叉桥回归通过，但包含 A24 的最终树未独立全量重跑 iOS 门禁。详见 [正式回执](https://github.com/lgw2023/U-AETHERIA/pull/214#issuecomment-7312269521) 与 [会话管理](../../clients/ios/core-management.md)。
 
-[IOS-09 / Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 新增 A20 上下文重置桥接候选；SwiftUI、真实网络与原生正式验收待完成。[上下文重置契约](../../clients/ios/core-context-reset.md)。
+[IOS-09 / Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 将 A20 持久重置接入 Debug Simulator 的原生会话。当前会话可显式预览、确认及核对原回执，保留完整历史、草稿、获准长期记忆和人格。[上下文重置契约](../../clients/ios/core-context-reset.md)。
 
 ## 技术方向
 

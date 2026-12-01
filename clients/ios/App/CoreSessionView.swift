@@ -43,6 +43,7 @@ private struct CoreConversationView: View {
     @ObservedObject var store: CoreSessionStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var composerFocused: Bool
+    @AccessibilityFocusState(for: .voiceOver) private var resetAccessibilityFocused: Bool
     @AccessibilityFocusState(for: .voiceOver) private var draftAccessibilityFocused: Bool
 
     private enum ScrollTarget: Hashable { case composer }
@@ -58,7 +59,8 @@ private struct CoreConversationView: View {
                     controls
                     composer.id(ScrollTarget.composer)
                     CoreStatusPanel(store: store)
-                    if store.state.operationID != nil { operationContent }
+                    if store.state.operationID != nil, store.contextReset.pending == nil,
+                       !store.operationIsFromPreviousContext || store.showsPreviousOperation { operationContent }
                 }
                 .padding()
             }
@@ -73,6 +75,14 @@ private struct CoreConversationView: View {
         }
         .background(Color(uiColor: .systemGroupedBackground))
         .navigationTitle("Core 对话")
+        .sheet(isPresented: Binding(
+            get: { store.contextReset.preview != nil },
+            set: { if !$0 { store.dismissResetPreview() } }
+        ), onDismiss: { resetAccessibilityFocused = true }) {
+            if let preview = store.contextReset.preview {
+                CoreResetConfirmationView(store: store, preview: preview)
+            }
+        }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
                 Spacer()
@@ -84,6 +94,11 @@ private struct CoreConversationView: View {
 
     private var operationContent: some View {
         VStack(alignment: .leading, spacing: 16) {
+            if store.operationIsFromPreviousContext {
+                Text("此前上下文的原操作")
+                    .font(.headline)
+                    .accessibilityIdentifier("core.reset.previousOperation")
+            }
             if let accepted = store.state.cancellationAccepted {
                 Text(accepted
                      ? "Core 已受理停止请求；最终结果按原操作核对。"
@@ -94,7 +109,8 @@ private struct CoreConversationView: View {
             }
             PreviewPanel {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("本次显式提交").font(.caption.weight(.semibold))
+                    Text(store.operationIsFromPreviousContext ? "此前提交" : "本次显式提交")
+                        .font(.caption.weight(.semibold))
                     Text(store.state.submittedText)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -115,7 +131,8 @@ private struct CoreConversationView: View {
             if let committed = store.state.committedText {
                 PreviewPanel {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Core 已提交的回复").font(.caption.weight(.semibold))
+                        Text(store.operationIsFromPreviousContext ? "此前 Core 已提交的回复" : "Core 已提交的回复")
+                            .font(.caption.weight(.semibold))
                         Text(committed)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: false, vertical: true)
@@ -139,16 +156,83 @@ private struct CoreConversationView: View {
                     .disabled(store.isSelectingConversation || !store.state.canCancel)
                     .accessibilityIdentifier("core.action.cancel")
                     Button(action: store.reconcile) {
-                        Text("核对原操作")
+                        Text(store.operationIsFromPreviousContext ? "核对此前原操作" : "核对原操作")
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .buttonStyle(.bordered)
-                    .disabled(store.isSelectingConversation || !store.state.canReconcile)
+                    .disabled(!store.canReconcileOperation)
                     .accessibilityIdentifier("core.action.reconcile")
                 }
+                if store.contextResetEnabled { resetControls }
             }
         }
+    }
+
+    @ViewBuilder private var resetControls: some View {
+        let reset = store.contextReset
+        if reset.pending != nil {
+            Text(reset.isBusy ? "正在核对 Core 持久回执…" : "上下文重置结果待核对。请核对原请求，草稿仍然保留。")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("core.reset.pending")
+            Button("核对原重置请求", action: store.recoverReset)
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .disabled(!store.canRecoverReset)
+                .accessibilityIdentifier("core.reset.recover")
+        } else {
+            Button(reset.isBusy ? "正在读取 Core 预览…" : "重新开始上下文…", action: store.previewReset)
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .disabled(!store.canPreviewReset)
+                .accessibilityFocused($resetAccessibilityFocused)
+                .accessibilityIdentifier("core.reset.open")
+        }
+        if let status = resetStatus {
+            Text(status)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("core.reset.status")
+        }
+        if reset.isArchived, let current = reset.result?.current {
+            Text("当前上下文第 \(current.contextGeneration) 代")
+                .font(.caption)
+                .accessibilityIdentifier("core.reset.currentGeneration")
+        }
+        if ProcessInfo.processInfo.arguments.contains("--preview-context-reset-evidence") {
+            Text(store.resetEvidence)
+                .font(.system(size: 1))
+                .lineLimit(1)
+                .accessibilityIdentifier("core.reset.evidence")
+        }
+    }
+
+    private var resetStatus: String? {
+        let reset = store.contextReset
+        if reset.isArchived { return "当前会话或角色已归档。可继续查看历史，发送已暂停。" }
+        if reset.pending != nil {
+            return reset.isOnline ? nil : "重新连接 Mac Core 后可核对原请求。"
+        }
+        switch reset.error {
+        case "version_conflict", "id_conflict":
+            return "上下文或会话已更新。请重新读取预览并确认。"
+        case "stale_core":
+            return "Mac Core 已重新启动。请重新连接并读取预览。"
+        case "unsupported_context_reset", "not_found":
+            return "当前 Mac Core 未提供上下文重置。"
+        case .some:
+            return "未能读取上下文预览。请核对连接状态后重试。"
+        case .none:
+            break
+        }
+        if let current = reset.result?.current {
+            return "当前上下文第 \(current.contextGeneration) 代。草稿仍待发送。"
+        }
+        if !reset.isOnline { return "连接 Mac Core 后可预览上下文重置。" }
+        if !store.canPreviewReset && !reset.holdsWorkspace {
+            return "请先核对当前回合或会话操作。"
+        }
+        return nil
     }
 
     private var composer: some View {
@@ -193,6 +277,64 @@ private struct CoreConversationView: View {
             AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
         } else {
             AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        }
+    }
+}
+
+@MainActor
+private struct CoreResetConfirmationView: View {
+    @ObservedObject var store: CoreSessionStore
+    let preview: CoreResetPreview
+    @AccessibilityFocusState(for: .voiceOver) private var headingFocused: Bool
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("核对当前会话")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityFocused($headingFocused)
+                        .accessibilityIdentifier("core.reset.heading")
+                    LabeledContent("角色", value: preview.characterName)
+                        .accessibilityIdentifier("core.reset.character")
+                    LabeledContent("会话", value: preview.title ?? "未命名会话")
+                        .accessibilityIdentifier("core.reset.title")
+                    LabeledContent("会话编号", value: String(preview.number))
+                        .accessibilityIdentifier("core.reset.number")
+                    Text("会话 ID \(preview.scope.conversationID)")
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("core.reset.conversationID")
+                    LabeledContent("当前上下文代次", value: String(preview.versions.generation))
+                        .accessibilityIdentifier("core.reset.generation")
+                    Text("重新开始后，接下来的对话不再使用此前的近期聊天作为当前上下文。原聊天记录和未发送草稿仍然保留，已获准使用的长期记忆和人格仍然有效。")
+                    Text("预览时，其他客户端尚待结束的旧回合数为 \(preview.pending.values.reduce(0, +))。已经发生的外部操作不会被撤回。")
+                        .accessibilityIdentifier("core.reset.pendingTurns")
+                    Button("重新开始", role: .destructive, action: store.confirmReset)
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                        .disabled(!store.canConfirmReset)
+                        .accessibilityIdentifier("core.reset.confirm")
+                    if ProcessInfo.processInfo.arguments.contains("--preview-context-reset-evidence") {
+                        Text(store.resetEvidence)
+                            .font(.system(size: 1))
+                            .lineLimit(1)
+                            .accessibilityIdentifier("core.reset.previewEvidence")
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding()
+            }
+            .navigationTitle("重新开始上下文")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消", action: store.dismissResetPreview)
+                        .accessibilityIdentifier("core.reset.cancel")
+                }
+            }
+            .onAppear { headingFocused = true }
         }
     }
 }
@@ -530,6 +672,16 @@ private struct CoreStatusPanel: View {
     }
 
     private var phaseTitle: String {
+        if store.contextReset.pending != nil { return "等待上下文重置回执" }
+        if store.operationIsFromPreviousContext {
+            if !store.showsPreviousOperation { return "当前上下文尚未发送" }
+            switch store.state.phase {
+            case .reconciling: return "正在核对此前原操作"
+            case .completed: return "此前原操作的回复已核对"
+            case .interrupted: return "此前原操作已停止"
+            default: return "此前原操作的结果"
+            }
+        }
         switch store.state.phase {
         case .idle: return "尚未发送"
         case .submitting: return "正在提交到 Mac Core"
