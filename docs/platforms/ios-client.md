@@ -18,7 +18,11 @@ IOS-05 最终受测 `b8ef6d83bba0a0a7aa5279c704b55f6dc8bbdf6e`、tree `125df6211
 
 IOS-06 已通过 Mac 正式验收并合并。受测 `56a740dd3c7684404fc09111a1457d5a8e685269`、tree `103094ffcdba55a4411bb83279260894b75f9f9d`；四组、当时十一阶段、Swift 156/156 和原生 UI 20/20 全部通过。合并提交 `55cdfd50005128a2507678a04368a2029ca97f1c`，实际合并 tree `afd43765861cea88ac30649cbd4d2f97c3706775`，iOS 子树与受测一致。[正式回执](https://github.com/lgw2023/U-AETHERIA/pull/198#issuecomment-7284214524)记录八附件及同构建十组专项、99 张截图。第四套 UI 搜索桥通过真实提交创建 70 个 completed seed，再由两项原生用例各提交一次，共 72 个 operation；原 3/1/25 三桥保持。八份原生附件分别与 UI 自己对应桥的 SQLite 对账，搜索完整性另与独立字面查询 oracle 核对。详见 [Core 搜索说明](../../clients/ios/core-search.md)。这些实验尚未交付公共 API、设备配对或产品同步；iOS 17 等配置不冻结下述平台选型。
 
-[IOS-07 / Issue #202](https://github.com/lgw2023/U-AETHERIA/issues/202) 已提供同角色已有 active 会话目录、显式选择与有界草稿隔离的实现，待最终提交 Mac 正式验收。复用 A15 的 16 项目录分页及当前目标核对；候选握手成功后才替换工作区，未决/Unknown 回合保留原停止核对并暂禁切换。当前入口十二阶段，新增独立 conversation-network、两项原生场景及两个独立多会话桥；详情见 [会话选择说明](../../clients/ios/core-conversations.md)。
+[IOS-07 / PR #203](https://github.com/lgw2023/U-AETHERIA/pull/203) 已验收合并：同角色已有会话分页选择、候选握手和有界草稿隔离。组合受测 `2b5b2207922a87405c1e7d26fc8b014bc856d8a1`，合并 `07cbabdebc08585e6e87fb437d890dbffab7ac0f`。详见 [组合正式回执](https://github.com/lgw2023/U-AETHERIA/pull/203#issuecomment-7303985440)。
+
+[IOS-08 / PR #214](https://github.com/lgw2023/U-AETHERIA/pull/214) 已验收合并：创建、改名、归档、恢复与持久回执重放。A23 组合受测 `dbc99b077d35037d37a5f7c5d85b262d7d871dda`，仓库四组和十三阶段、190 Swift、26 UI、七桥十三附件通过，合并 `5ca65dc037a62cab6b4324bea3be5f010703292e`。A24 的101项交叉桥回归通过，但包含 A24 的最终树未独立全量重跑 iOS 门禁。详见 [正式回执](https://github.com/lgw2023/U-AETHERIA/pull/214#issuecomment-7312269521) 与 [会话管理](../../clients/ios/core-management.md)。
+
+[IOS-09 / Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 新增 A20 上下文重置桥接候选；SwiftUI、真实网络与原生正式验收待完成。[上下文重置契约](../../clients/ios/core-context-reset.md)。
 
 ## 技术方向
 
