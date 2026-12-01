@@ -164,3 +164,78 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets):
         action(pet,"close")
         received(pet,event,"closed")
         assert len(endpoint.requests)==3
+
+
+def review_faults(pet, endpoint, core, scope, out):
+    from threading import Event
+    from unittest.mock import patch
+    from memory_acceptance import seed, review
+    from quick_chat import QuickChat
+    from quick_chat_acceptance import ipc, inspect
+
+    char = scope.character_id
+    native_scope = dict(character_id=char,conversation_id=scope.conversation_id)
+    peer = ipc(core,"character_create",profile=dict(display_name="合成陪伴角色"))["character_id"]
+    other = ipc(core,"conversation_create",character_id=peer)["conversation_id"]
+    for i in range(10):
+        event = seed(core,native_scope,"我们一起核对了分工，也都完成了约定的任务")
+        cid = ipc(core,"memory_extract",character_id=char,source_event_id=event,allow=True)["candidate_id"]
+    review(core,char,cid,"accept")
+    assert open_chat(pet)["scope"]==native_scope
+    social(pet,"open")
+    first = social(pet,"sources")
+    second = social(pet,"next")
+    ids = [i["turn_id"] for r in (first,second) for i in r["items"]]
+    assert [first["count"],second["count"]]==[8,2] and len(set(ids))==10
+    social(pet,"list",index=0)
+    proposed = social(pet,"evaluate")["items"][0]
+    original = QuickChat.handle
+    lost = []
+    async def drop(bridge,key,item):
+        result = await original(bridge,key,item)
+        if key=="social_apply" and not lost:
+            lost.append(dict(key=item["request_key"],receipt=result))
+            return {"error":"unavailable"}
+        return result
+    with patch.object(QuickChat,"handle",drop):
+        row = social(pet,"reject")
+    assert row["notice"]=="已核对原操作回执。" and row["state"]["relationship"]["version"]==0
+    audit = social(pet,"list",index=2)
+    assert len(audit["items"])==1 and audit["items"][0]["candidate_id"]==proposed["id"]
+    social(pet,"list",index=0)
+    social(pet,"use")
+    social(pet,"close")
+    control(pet,"character",id=peer)
+    inspect(pet,lambda r:r["character_id"]==peer and not r["busy"])
+    isolated=social(pet,"open")
+    assert isolated["count"]==0 and not isolated["state"]["settings"]["wording"]["enabled"]
+    social(pet,"close")
+    control(pet,"character",id=char)
+    inspect(pet,lambda r:r["character_id"]==char and not r["busy"])
+    social(pet,"open")
+    assert social(pet,"inspect")["state"]["settings"]["wording"]["enabled"]
+    entered, release = Event(), Event()
+    async def delayed(bridge,key,item):
+        result = await original(bridge,key,item)
+        if key=="social_page" and item["character_id"]==char and not entered.is_set():
+            entered.set()
+            release.wait(5)
+        return result
+    with patch.object(QuickChat,"handle",delayed):
+        control(pet,"social",social="refresh")
+        try:
+            assert entered.wait(4)
+            control(pet,"character",id=peer)
+        finally:
+            release.set()
+    inspect(pet,lambda r:r["character_id"]==peer and not r["busy"])
+    assert social(pet,"open")["state"]["character_id"]==peer
+    social(pet,"close")
+    control(pet,"close")
+    v=ipc(core,"character_get",character_id=char)["version"]
+    archived=ipc(core,"character_archive",character_id=char,expected_version=v)
+    ipc(core,"character_restore",character_id=char,expected_version=archived["version"])
+    restored = ipc(core,"social_status",character_id=char,owner_id=scope.owner_id)
+    assert not restored["settings"]["wording"]["enabled"] and len(endpoint.requests)==10
+    save(out/"review-faults.json",dict(pages=[first["count"],second["count"]],turns=ids,lost=lost,
+         rejected=audit["items"],other=peer,other_conversation=other,restored=restored,explicit_http=10,management_http=0))

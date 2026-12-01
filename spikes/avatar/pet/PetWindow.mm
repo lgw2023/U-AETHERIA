@@ -840,7 +840,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     return _outfits ? _outfits.companionPortrait : [self staticPortrait];
 }
 - (NSDictionary *)companionScope {
-    if (!_companion || _finishing || _manualWorkshop || _touch.active || _touch.loading ||
+    if (!_companion || _finishing || _touch.active || _touch.loading ||
         _chat.occupiesPresentation || _bindingArchived || ![self flag:@"expressions"] || [self flag:@"still"] ||
         ![self canShow] || !_panel.isOnActiveSpace || _panel.hasDisplacedGesture ||
         ![_health[@"core"] isEqual:@"online"]) return nil;
@@ -850,7 +850,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
     if (!idle) return nil;
     BOOL outfit = source != _portrait;
     NSDictionary *lease = outfit ? [_outfits automaticScope] : nil;
-    if (outfit && (!lease || ![self automaticForActiveOutfit])) return nil;
+    if (outfit ? (!lease || ![self automaticForActiveOutfit]) : _manualWorkshop) return nil;
     NSString *neutral = outfit ? ([_outfits.activeOutfit isEqual:@"work"] ? @"W01" : @"E02") : @"待机";
     NSString *selection = outfit ? _outfits.staticSelection : [_workshop state][@"selection"];
     return @{@"neutral": [selection isEqual:neutral] ? neutral : @"", @"original":source.image,

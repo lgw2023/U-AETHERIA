@@ -455,7 +455,11 @@ def run(opts):
             synthetic_art(stack)
             connection = None
             pet = stack.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
-        if opts.social_matrix:
+        if opts.social_review_faults:
+            from social_acceptance import review_faults
+            review_faults(pet, endpoint, core, scope, out)
+            pids = set()
+        elif opts.social_matrix:
             from social_acceptance import matrix
             matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model, opts.social_assets)
             pids = set()
@@ -506,6 +510,7 @@ if __name__ == "__main__":
     cli.add_argument("--drop-receipt", action="store_true")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--social-matrix", action="store_true")
+    cli.add_argument("--social-review-faults", action="store_true")
     cli.add_argument("--social-assets", type=Path)
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--contextual", action="store_true")
