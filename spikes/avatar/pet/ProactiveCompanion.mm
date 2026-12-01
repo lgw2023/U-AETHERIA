@@ -1,0 +1,540 @@
+#import "ProactiveCompanion.h"
+#import "PetTouch.h"
+#import "WorkshopPlayer.h"
+#import "../apple/Spike.h"
+#import <QuartzCore/QuartzCore.h>
+
+static NSArray *stages(void) { return @[@"accepted", @"started", @"visual_committed", @"completed"]; }
+static NSArray *frequencies(void) { return @[@"hourly", @"occasional", @"rare"]; }
+static NSString *reasonText(void) { return @"已达到该角色的搭话间隔，当前桌宠可见且空闲，未处于勿扰或暂停时段。"; }
+
+static NSTextField *multiline(NSString *text) {
+    NSTextField *field = [NSTextField wrappingLabelWithString:text];
+    field.selectable = NO;
+    return field;
+}
+
+static NSNumber *minuteOfDay(NSString *text) {
+    if (![text rangeOfString:@"^[0-9]{2}:[0-9]{2}$" options:NSRegularExpressionSearch].length) return nil;
+    NSArray *parts = [text componentsSeparatedByString:@":"];
+    NSInteger hour = [parts[0] integerValue], minute = [parts[1] integerValue];
+    return hour < 24 && minute < 60 ? @(hour * 60 + minute) : nil;
+}
+
+static NSString *clockText(id number) {
+    if (![number isKindOfClass:NSNumber.class]) return @"";
+    NSInteger minute = [number integerValue];
+    return [NSString stringWithFormat:@"%02ld:%02ld", (long)(minute/60), (long)(minute%60)];
+}
+
+@interface CompanionLabel : NSTextField
+@property BOOL presented;
+@end
+@implementation CompanionLabel
+- (void)drawRect:(NSRect)dirty {
+    [super drawRect:dirty];
+    if (NSGraphicsContext.currentContext.isDrawingToScreen &&
+        !NSIsEmptyRect(NSIntersectionRect(dirty, self.visibleRect))) self.presented = YES;
+}
+@end
+
+@interface CompanionPanel : NSPanel
+@end
+@implementation CompanionPanel
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+
+@implementation ProactiveCompanion {
+    __weak NSPanel *_pet;
+    NSURL *_directory;
+    dispatch_queue_t _io;
+    PetTouch *_expression;
+    CompanionPanel *_tip;
+    CompanionLabel *_message;
+    NSButton *_whyButton, *_closeButton, *_continueButton;
+    NSTextField *_tipReason;
+    NSWindow *_settingsWindow;
+    NSButton *_enable, *_save, *_pause, *_pauseLong, *_resume, *_refresh;
+    NSPopUpButton *_frequency;
+    NSTextField *_start, *_end, *_status, *_latest, *_scopeLabel;
+    NSAlert *_consent;
+    NSDictionary *_settings, *_event;
+    double _nextPulse, _until, _drawTime;
+    BOOL _available, _inFlight, _ended, _handling, _settingsBusy, _displayed;
+    NSUInteger _revision;
+#ifdef PET_INSTRUMENTATION
+    NSUInteger _requests, _peakRequests, _assignments;
+#endif
+}
+
+@synthesize binding = _binding;
+
+- (instancetype)initWithPet:(NSPanel *)pet journalDirectory:(NSURL *)directory {
+    if ((self = [super init])) {
+        _pet = pet;
+        _directory = directory;
+        _io = dispatch_queue_create("org.uaetheria.pet.proactive", DISPATCH_QUEUE_SERIAL);
+        _expression = [[PetTouch alloc] initWithStage:pet.contentView log:nil];
+        __weak ProactiveCompanion *weak = self;
+        _expression.currentScope = ^NSDictionary *{ return weak.presentationScope ? weak.presentationScope() : nil; };
+        _expression.validateDraw = ^(void (^reply)(BOOL)) { [weak validateDraw:reply]; };
+        _expression.didPresent = ^(NSImage *image, double at) { [weak presentTip:image at:at]; };
+        _expression.didEnd = ^(NSString *phase, NSString *reason) {
+            ProactiveCompanion *s = weak;
+            if (s && s->_event && !s->_drawTime) [s failedPresentation:reason];
+        };
+    }
+    return self;
+}
+
+- (void)setBinding:(NSDictionary *)binding {
+    if ([_binding isEqual:binding]) return;
+    [self interrupt];
+    _binding = [binding copy];
+    _settings = nil;
+    if (_consent) [_settingsWindow endSheet:_consent.window returnCode:NSModalResponseCancel];
+    if (_settingsWindow.visible) [self readSettings];
+}
+
+- (BOOL)eligible {
+    return !_ended && !_handling && _binding.count && !_settingsWindow.visible &&
+        self.presentationScope && self.presentationScope() != nil;
+}
+
+- (void)poll {
+    if (_ended || !_binding.count) return;
+    BOOL available = [self eligible];
+    double now = nowMs();
+    if (_event && (!available || now >= _until || [_event[@"expires_at"] doubleValue] <=
+                  NSDate.date.timeIntervalSince1970 * 1000)) [self clearTip];
+    if (_handling || _inFlight || (available == _available && now < _nextPulse)) return;
+
+    _available = available;
+    _nextPulse = now + 2000;
+    _inFlight = YES;
+    NSUInteger revision = _revision;
+    NSDictionary *binding = _binding;
+#ifdef PET_INSTRUMENTATION
+    ++_requests;
+    _peakRequests = MAX(_peakRequests, 1u);
+#endif
+    dispatch_async(_io, ^{
+        NSDictionary *state = post(@"proactive_presence", @{@"binding":binding, @"available":@(available)});
+        NSDictionary *claim = nil;
+        if (available && [state[@"status"] isEqual:@"pending"])
+            claim = post(@"proactive_claim", @{@"binding":binding, @"event_id":state[@"event_id"]});
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_inFlight = NO;
+            if (self->_ended || revision != self->_revision) return;
+            if (self->_event && ![self->_event[@"event_id"] isEqual:state[@"event_id"]]) [self clearTip];
+            if ([claim[@"status"] isEqual:@"claimed"] && [self eligible]) [self prepare:claim];
+        });
+    });
+}
+
+- (void)prepare:(NSDictionary *)claim {
+    NSDictionary *scope = self.presentationScope();
+    PortraitView *source = self.portrait();
+    if (!scope || !source || !self.loadExpression) return;
+    _event = claim;
+    NSTimeInterval remaining = [claim[@"expires_at"] doubleValue] - NSDate.date.timeIntervalSince1970 * 1000;
+    _until = nowMs() + MIN(remaining, 90000);
+    NSImage *(^load)(NSDictionary *) = self.loadExpression;
+    [_expression request:scope source:source load:^NSImage *{ return load(scope); }];
+}
+
+- (void)validateDraw:(void (^)(BOOL))reply {
+    NSDictionary *event = _event;
+    NSDictionary *binding = _binding;
+    if (!event || ![self eligible]) { reply(NO); return; }
+    dispatch_async(_io, ^{
+        NSDictionary *check = post(@"proactive_validate", @{@"binding":binding, @"event_id":event[@"event_id"]});
+        dispatch_async(dispatch_get_main_queue(), ^{
+            reply(self->_event == event && [self eligible] && nowMs() < self->_until && [check[@"valid"] boolValue]);
+        });
+    });
+}
+
+- (void)buildTip {
+    _tip = [[CompanionPanel alloc] initWithContentRect:NSMakeRect(0,0,346,142)
+        styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+        backing:NSBackingStoreBuffered defer:NO];
+    _tip.releasedWhenClosed = NO;
+    _tip.hidesOnDeactivate = NO;
+    _tip.hasShadow = YES;
+    _tip.title = @"本机主动陪伴";
+    NSStackView *stack = [[NSStackView alloc] initWithFrame:NSMakeRect(14,8,318,126)];
+    stack.orientation = NSUserInterfaceLayoutOrientationVertical;
+    stack.alignment = NSLayoutAttributeLeading;
+    stack.spacing = 7;
+    NSTextField *label = [NSTextField labelWithString:@"本机主动陪伴"];
+    label.textColor = NSColor.secondaryLabelColor;
+    _message = [CompanionLabel wrappingLabelWithString:@""];
+    _message.maximumNumberOfLines = 3;
+    _whyButton = [NSButton buttonWithTitle:@"查看原因" target:self action:@selector(why:)];
+    _closeButton = [NSButton buttonWithTitle:@"关闭" target:self action:@selector(dismiss:)];
+    _continueButton = [NSButton buttonWithTitle:@"继续聊天" target:self action:@selector(continueChat:)];
+    [stack addArrangedSubview:label];
+    [stack addArrangedSubview:_message];
+    [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_whyButton, _continueButton, _closeButton]]];
+    _tipReason = multiline(reasonText());
+    _tipReason.textColor = NSColor.secondaryLabelColor;
+    [stack addArrangedSubview:_tipReason];
+    [_tipReason.widthAnchor constraintLessThanOrEqualToConstant:318].active = YES;
+    [_tip.contentView addSubview:stack];
+    [_message.widthAnchor constraintLessThanOrEqualToConstant:318].active = YES;
+}
+
+- (void)presentTip:(NSImage *)image at:(double)when {
+    if (!_event || ![self eligible] || nowMs() >= _until) { [self failedPresentation:@"ineligible"]; return; }
+    NSPanel *pet = _pet;
+    if (!_tip) [self buildTip];
+    _drawTime = when;
+    _message.stringValue = _event[@"message"];
+    _message.presented = NO;
+    _tipReason.hidden = YES;
+    _whyButton.enabled = _closeButton.enabled = _continueButton.enabled = NO;
+    NSRect work = pet.screen.visibleFrame, frame = _tip.frame, anchor = pet.frame;
+    CGFloat x = NSMinX(anchor) - frame.size.width - 10;
+    if (x < NSMinX(work)) x = NSMaxX(anchor) + 10;
+    x = MAX(NSMinX(work), MIN(x, NSMaxX(work) - frame.size.width));
+    CGFloat y = MAX(NSMinY(work), MIN(NSMaxY(anchor)-frame.size.height, NSMaxY(work)-frame.size.height));
+    [_tip setFrameOrigin:NSMakePoint(x,y)];
+    _tip.level = pet.level;
+    [pet addChildWindow:_tip ordered:NSWindowAbove];
+    [_tip orderFront:nil];
+    NSDictionary *event = _event;
+    NSUInteger revision = _revision;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 150 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (self->_event != event || revision != self->_revision) return;
+        [self->_message setNeedsDisplay:YES];
+        [self->_tip displayIfNeeded];
+        [CATransaction flush];
+        if (![self eligible] || !self->_message.presented || !self->_tip.visible ||
+            !(self->_tip.occlusionState & NSWindowOcclusionStateVisible) || !self->_expression.visiblePortrait ||
+            !self->_tip.isOnActiveSpace) {
+            NSString *reason = ![self eligible] ? @"ineligible" : !self->_message.presented ? @"bubble_undrawn" :
+                !self->_tip.visible ? @"bubble_hidden" : !self->_expression.visiblePortrait ? @"portrait_retired" :
+                !self->_tip.isOnActiveSpace ? @"space_changed" : @"bubble_occluded";
+            [self failedPresentation:reason];
+            return;
+        }
+#ifdef PET_INSTRUMENTATION
+        ++self->_assignments;
+        if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_native", @"event_id":event[@"event_id"],
+            @"message":self->_message.stringValue, @"pet_window":@(pet.windowNumber), @"tip_window":@(self->_tip.windowNumber),
+            @"expression":@"自然微笑", @"draw_ms":@(when), @"digest":workshopImageDigest(image) ?: @"",
+            @"stages":stages(), @"became_key":@(self->_tip.keyWindow)});
+#endif
+        [self settle:@"displayed" completion:^(BOOL ok) {
+            if (self->_event != event) return;
+            if (!ok) { [self clearTip]; return; }
+            self->_displayed = YES;
+            self->_whyButton.enabled = self->_closeButton.enabled = self->_continueButton.enabled = YES;
+        }];
+    });
+}
+
+- (void)settle:(NSString *)action completion:(void (^)(BOOL))completion {
+    NSDictionary *event = _event, *binding = _binding;
+    if (!event) { if (completion) completion(NO); return; }
+    NSDictionary *key = @{@"binding":binding, @"event_id":event[@"event_id"]};
+    NSMutableDictionary *body = [key mutableCopy];
+    body[@"action"] = action;
+    body[@"stages"] = [action isEqual:@"displayed"] ? stages() : @[];
+    dispatch_async(_io, ^{
+        NSDictionary *result = post(@"proactive_settle", body);
+        if (![result[@"status"] isEqual:action] && (!result || [result[@"error"] isEqual:@"unavailable"])) {
+            NSDictionary *read = post(@"proactive_event", key);
+            if ([read[@"status"] isEqual:action]) result = read;
+            else if ([action isEqual:@"displayed"] && [read[@"status"] isEqual:@"claimed"])
+                result = post(@"proactive_settle", body);
+            else if (([action isEqual:@"closed"] || [action isEqual:@"continued"]) &&
+                     [read[@"status"] isEqual:@"displayed"]) result = post(@"proactive_settle", body);
+        }
+        BOOL ok = [result[@"status"] isEqual:action];
+#ifdef PET_INSTRUMENTATION
+        if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_receipt", @"event_id":event[@"event_id"],
+            @"action":action, @"ok":@(ok), @"result":result ?: @{}});
+#endif
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok && [binding isEqual:self->_binding]); });
+    });
+}
+
+- (void)clearTip {
+    _event = nil;
+    _drawTime = 0;
+    _displayed = NO;
+    [_tip orderOut:nil];
+    if (_tip.parentWindow) [_pet removeChildWindow:_tip];
+    [_expression retire:@"proactive"];
+}
+
+- (void)failedPresentation:(NSString *)reason {
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_native_failed",
+        @"reason":reason ?: @"unknown", @"event_id":_event[@"event_id"] ?: @""});
+#else
+    (void)reason;
+#endif
+    [self settle:@"failed" completion:nil];
+    [self clearTip];
+}
+
+- (void)interrupt {
+    ++_revision;
+    [self clearTip];
+    _nextPulse = 0;
+}
+
+- (void)endTip:(NSString *)action then:(void (^)(void))then {
+    if (!_event || !_displayed || _handling) return;
+    _handling = YES;
+    NSUInteger revision = _revision;
+    [self settle:action completion:^(BOOL ok) {
+        self->_handling = NO;
+        if (ok && revision == self->_revision && then) then();
+    }];
+    [self clearTip];
+}
+
+- (void)dismiss:(id)sender { [self endTip:@"closed" then:nil]; }
+- (void)why:(id)sender {
+    if (!_displayed) return;
+    _tipReason.hidden = !_tipReason.hidden;
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue] && !_tipReason.hidden)
+        evidence(@{@"kind":@"proactive_reason", @"event_id":_event[@"event_id"], @"reason":_tipReason.stringValue});
+#endif
+}
+- (void)continueChat:(id)sender { [self endTip:@"continued" then:self.openChat]; }
+
+- (void)buildSettings {
+    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,514,376)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
+    _settingsWindow.releasedWhenClosed = NO;
+    _settingsWindow.title = @"主动陪伴 · 本机实验";
+    _scopeLabel = multiline(@""); _status = multiline(@""); _latest = multiline(@"");
+    _enable = [NSButton checkboxWithTitle:@"对此角色启用主动陪伴" target:nil action:nil];
+    _frequency = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
+    [_frequency addItemsWithTitles:@[@"较常 · 每小时", @"适中 · 每 3 小时", @"较少 · 每 6 小时"]];
+    _start = [NSTextField textFieldWithString:@""]; _end = [NSTextField textFieldWithString:@""];
+    _start.placeholderString = _end.placeholderString = @"HH:mm";
+    [_start.widthAnchor constraintEqualToConstant:70].active = YES;
+    [_end.widthAnchor constraintEqualToConstant:70].active = YES;
+    NSStackView *quiet = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"勿扰时段"], _start,
+        [NSTextField labelWithString:@"至"], _end, [NSTextField labelWithString:@"本机时间，留空取消"]]];
+    _save = [NSButton buttonWithTitle:@"保存" target:self action:@selector(save:)];
+    _refresh = [NSButton buttonWithTitle:@"刷新" target:self action:@selector(reload:)];
+    _pause = [NSButton buttonWithTitle:@"暂停 1 小时" target:self action:@selector(pause:)];
+    _pauseLong = [NSButton buttonWithTitle:@"暂停 4 小时" target:self action:@selector(pause:)];
+    _resume = [NSButton buttonWithTitle:@"恢复搭话" target:self action:@selector(pause:)];
+    NSStackView *root = [NSStackView stackViewWithViews:@[_scopeLabel, _status, _enable,
+        [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"频率"], _frequency]],
+        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], _latest]];
+    root.orientation = NSUserInterfaceLayoutOrientationVertical;
+    root.alignment = NSLayoutAttributeLeading;
+    root.spacing = 12;
+    root.translatesAutoresizingMaskIntoConstraints = NO;
+    NSView *content = _settingsWindow.contentView;
+    [content addSubview:root];
+    [NSLayoutConstraint activateConstraints:@[
+        [root.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [root.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [root.topAnchor constraintEqualToAnchor:content.topAnchor constant:18],
+        [root.bottomAnchor constraintLessThanOrEqualToAnchor:content.bottomAnchor constant:-14],
+        [_status.widthAnchor constraintLessThanOrEqualToAnchor:root.widthAnchor],
+        [_latest.widthAnchor constraintLessThanOrEqualToAnchor:root.widthAnchor],
+        [_scopeLabel.widthAnchor constraintLessThanOrEqualToAnchor:root.widthAnchor]
+    ]];
+    [_settingsWindow center];
+}
+
+- (void)openSettings {
+    [self interrupt];
+    if (!_settingsWindow) [self buildSettings];
+    [_settingsWindow makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+    [self readSettings];
+}
+
+- (NSURL *)journal:(NSDictionary *)binding {
+    return [_directory URLByAppendingPathComponent:[NSString stringWithFormat:@"proactive-%@.%@.plist",
+        binding[@"character_id"], binding[@"conversation_id"]]];
+}
+
+- (void)controls {
+    NSDictionary *settings = _settings[@"settings"];
+    BOOL active = [_settings[@"active"] boolValue] && !_settingsBusy;
+    BOOL enabled = [settings[@"enabled"] boolValue];
+    _enable.enabled = _frequency.enabled = _start.enabled = _end.enabled = _save.enabled = active;
+    _pause.enabled = _pauseLong.enabled = active && enabled;
+    id paused = settings[@"paused_until"];
+    _resume.enabled = active && enabled && [paused isKindOfClass:NSNumber.class] &&
+        [paused doubleValue] > NSDate.date.timeIntervalSince1970 * 1000;
+    _refresh.enabled = !_settingsBusy;
+}
+
+- (void)updateSettings:(NSDictionary *)response notice:(NSString *)notice {
+    _settings = response[@"settings"] ? response : nil;
+    NSDictionary *row = _settings[@"settings"];
+    BOOL enabled = [row[@"enabled"] boolValue];
+    _scopeLabel.stringValue = _settings ? [NSString stringWithFormat:@"%@ · %@", response[@"character"], response[@"conversation"]] :
+        @"请选择有效的角色与会话";
+    _enable.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    NSUInteger index = [frequencies() indexOfObject:row[@"frequency"] ?: @""];
+    [_frequency selectItemAtIndex:index == NSNotFound ? 1 : index];
+    _start.stringValue = clockText(row[@"quiet_start"]);
+    _end.stringValue = clockText(row[@"quiet_end"]);
+    _status.stringValue = notice ?: (!row ? @"当前无法读取主动陪伴设置。" : (enabled ? @"已启用" : @"已关闭"));
+    [self controls];
+    if (!notice && _resume.enabled) {
+        NSDate *until = [NSDate dateWithTimeIntervalSince1970:[row[@"paused_until"] doubleValue]/1000];
+        _status.stringValue = [@"已暂停至 " stringByAppendingString:
+            [NSDateFormatter localizedStringFromDate:until dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
+    }
+    id last = response[@"last"];
+    _latest.stringValue = [last isKindOfClass:NSDictionary.class] ?
+        [NSString stringWithFormat:@"最近一次搭话 · %@\n%@", last[@"message"], reasonText()] : @"尚无搭话记录。";
+#ifdef PET_INSTRUMENTATION
+    if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_settings", @"notice":_status.stringValue,
+        @"latest":_latest.stringValue, @"settings":row ?: @{}, @"window":@(_settingsWindow.windowNumber)});
+#endif
+}
+
+- (void)reload:(id)sender { [self readSettings]; }
+- (void)readSettings {
+    if (_settingsBusy) return;
+    NSDictionary *binding = _binding;
+    if (!binding.count) { [self updateSettings:@{} notice:@"请先在快捷聊天中选择角色与会话。"]; return; }
+    _settingsBusy = YES;
+    [self controls];
+    NSURL *journal = [self journal:binding];
+    dispatch_async(_io, ^{
+        NSDictionary *saved = [NSDictionary dictionaryWithContentsOfURL:journal error:nil];
+        NSString *notice = nil;
+        if (saved[@"request_key"]) {
+            NSDictionary *receipt = post(@"proactive_receipt", @{@"binding":binding, @"request_key":saved[@"request_key"]});
+            if (receipt[@"version"] || [receipt[@"error"] isEqual:@"not_found"]) {
+                [NSFileManager.defaultManager removeItemAtURL:journal error:nil];
+                notice = receipt[@"version"] ? @"已恢复原操作结果。" : @"原操作尚未提交，请重新检查并保存。";
+            } else notice = @"设置结果待核对，请刷新。";
+        }
+        NSDictionary *response = post(@"proactive_status", @{@"binding":binding});
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_settingsBusy = NO;
+            if (self->_ended) return;
+            if (![binding isEqual:self->_binding]) { [self readSettings]; return; }
+            [self updateSettings:response notice:notice];
+            if ([notice isEqual:@"设置结果待核对，请刷新。"]) {
+                self->_save.enabled = self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
+            }
+        });
+    });
+}
+
+- (void)save:(id)sender {
+    if (!_save.enabled) return;
+    BOOL enabled = _enable.state == NSControlStateValueOn;
+    NSNumber *start = minuteOfDay(_start.stringValue), *end = minuteOfDay(_end.stringValue);
+    if ((_start.stringValue.length || _end.stringValue.length) && (!start || !end || [start isEqual:end])) {
+        _status.stringValue = @"请输入不同的起止时间，例如 22:00 至 07:00，或将两栏留空。";
+        return;
+    }
+    NSMutableDictionary *change = [@{@"enabled":@(enabled), @"frequency":frequencies()[_frequency.indexOfSelectedItem]} mutableCopy];
+    if (start) { change[@"quiet_start"] = start; change[@"quiet_end"] = end; }
+    if (!enabled || [_settings[@"settings"][@"enabled"] boolValue]) { [self commit:change]; return; }
+
+    _consent = [NSAlert new];
+    _consent.messageText = [@"启用主动陪伴 · " stringByAppendingString:_settings[@"character"]];
+    _consent.informativeText = @"桌宠按本机时间、搭话间隔和当前聊天及桌宠状态决定是否显示短句。"
+        @"搭话文案固定在本机，不读取屏幕、输入或剪贴板。可在桌宠菜单的「主动陪伴…」中暂停或关闭。";
+    [_consent addButtonWithTitle:@"启用"];
+    [_consent addButtonWithTitle:@"取消"];
+    NSDictionary *scope = _binding;
+    [_consent beginSheetModalForWindow:_settingsWindow completionHandler:^(NSModalResponse response) {
+        self->_consent = nil;
+        if (response == NSAlertFirstButtonReturn && [scope isEqual:self->_binding]) [self commit:change];
+    }];
+}
+
+- (void)pause:(NSButton *)sender {
+    if (!sender.enabled) return;
+    [self commit:@{@"pause_minutes":@(sender == _resume ? 0 : (sender == _pause ? 60 : 240))}];
+}
+
+- (void)commit:(NSDictionary *)change {
+    NSDictionary *binding = _binding, *settings = _settings;
+    if (_settingsBusy || !settings || !binding.count) return;
+    _settingsBusy = YES;
+    [self controls];
+    NSURL *journal = [self journal:binding];
+    NSString *key = NSUUID.UUID.UUIDString;
+    NSMutableDictionary *complete = [change mutableCopy];
+    complete[@"stamp"] = settings[@"stamp"];
+    if (complete[@"enabled"] && !complete[@"quiet_start"]) complete[@"quiet_start"] = complete[@"quiet_end"] = NSNull.null;
+    NSDictionary *body = @{@"binding":binding, @"request_key":key, @"expected_version":settings[@"settings"][@"version"], @"change":complete};
+    dispatch_async(_io, ^{
+        NSString *notice = nil;
+        if (![@{@"request_key":key} writeToURL:journal error:nil]) notice = @"设置未保存，无法记录原操作。";
+        else {
+            NSDictionary *reply = post(@"proactive_configure", body);
+            NSString *error = reply[@"error"];
+            if (reply[@"version"] || [@[@"version_conflict", @"stale_binding", @"stale_owner", @"archived",
+                @"invalid_request", @"id_conflict", @"not_found"] containsObject:error ?: @""]) {
+                [NSFileManager.defaultManager removeItemAtURL:journal error:nil];
+                notice = reply[@"version"] ? nil : @"设置或绑定已变更，请检查后重新保存。";
+            } else notice = @"设置结果待核对，请刷新。";
+        }
+        NSDictionary *response = post(@"proactive_status", @{@"binding":binding});
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_settingsBusy = NO;
+            if (self->_ended) return;
+            if (![binding isEqual:self->_binding]) { [self readSettings]; return; }
+            [self updateSettings:response notice:notice];
+            if ([notice isEqual:@"设置结果待核对，请刷新。"])
+                self->_save.enabled = self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
+            [self interrupt];
+        });
+    });
+}
+
+- (void)finish {
+    _ended = YES;
+    [self interrupt];
+    [_settingsWindow close];
+    [_expression finish];
+    NSDictionary *binding = _binding;
+    if (binding.count) dispatch_async(_io, ^{ post(@"proactive_retire", @{@"binding":binding}); });
+    dispatch_sync(_io, ^{});
+}
+
+#ifdef PET_INSTRUMENTATION
+- (void)probe:(NSDictionary *)command {
+    NSString *action = command[@"action"];
+    if ([action isEqual:@"open"]) [self openSettings];
+    else if ([action isEqual:@"save"]) {
+        _enable.state = [command[@"enabled"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
+        [_frequency selectItemAtIndex:[command[@"frequency"] integerValue]];
+        _start.stringValue = command[@"start"] ?: @"";
+        _end.stringValue = command[@"end"] ?: @"";
+        [_save performClick:nil];
+    } else if ([action isEqual:@"consent"]) [_consent.buttons.firstObject performClick:nil];
+    else if ([action isEqual:@"pause"]) [_pause performClick:nil];
+    else if ([action isEqual:@"resume"]) [_resume performClick:nil];
+    else if ([action isEqual:@"refresh"]) [_refresh performClick:nil];
+    else if ([action isEqual:@"hide_settings"]) [_settingsWindow close];
+    else if ([action isEqual:@"why"]) [_whyButton performClick:nil];
+    else if ([action isEqual:@"close"]) [_closeButton performClick:nil];
+    else if ([action isEqual:@"continue"]) [_continueButton performClick:nil];
+    else if ([action isEqual:@"inspect"]) evidence(@{@"kind":@"proactive_metrics", @"metrics":[self metrics]});
+}
+
+- (NSDictionary *)metrics {
+    return @{@"requests":@(_requests), @"peak_in_flight":@(_peakRequests), @"in_flight":@(_inFlight),
+        @"assignments":@(_assignments), @"event_id":_event[@"event_id"] ?: @"",
+        @"tip_visible":@(_tip.visible), @"tip_window":@(_tip.windowNumber), @"event_displayed":@(_displayed), @"expression":[_expression metrics]};
+}
+#endif
+@end

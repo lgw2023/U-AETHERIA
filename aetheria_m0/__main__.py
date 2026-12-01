@@ -37,6 +37,7 @@ def parser():
         start.add_argument("--perception-interval", type=int, default=5, help="preview sampling interval in seconds")
         start.add_argument("--perception-idle", type=int, default=30, help="preview idle threshold in seconds")
         start.add_argument("--perception-ttl", type=int, default=15000, help="preview observation lifetime in milliseconds")
+        start.add_argument("--proactive-test-interval", type=int, help=argparse.SUPPRESS)
         start.add_argument("--fixture-faults", action="store_true", help=argparse.SUPPRESS)
     commands.add_parser("perception-settings")
     commands.add_parser("perception-pause")
@@ -158,6 +159,10 @@ async def main(config):
             args.append("--emotion-test-windows")
         if config.cognitive_context_preview:
             args.append("--cognitive-context-preview")
+        if config.proactive_test_interval is not None:
+            if config.adapter == "live" or not config.fixture_faults or not 10 <= config.proactive_test_interval <= 600:
+                raise ProtocolError("invalid_request")
+            args.extend(["--proactive-test-interval", str(config.proactive_test_interval)])
         if config.fixture_faults:
             args.append("--fixture-faults")
         if config.command == "start":

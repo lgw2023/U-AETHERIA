@@ -9,6 +9,8 @@
 @property(readonly) NSUInteger sourceCount, expressionCount;
 @end
 
+NSString *workshopImageDigest(NSImage *image);
+
 // The native portrait owns both static artwork and one-shot workshop playback.
 @interface WorkshopPlayer : NSObject
 - (instancetype)initWithView:(NSImageView *)view options:(NSDictionary *)options;

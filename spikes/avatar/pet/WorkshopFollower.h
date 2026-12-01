@@ -10,6 +10,7 @@
 - (void)configureVisible:(BOOL)visible automatic:(BOOL)automatic motion:(BOOL)motion expressions:(BOOL)expressions;
 @property(copy) void (^willReplaceCommand)(void);
 @property(readonly) NSDictionary *completedIdle;
+@property(readonly) NSDictionary *companionIdle;
 @property(readonly) BOOL switching;
 - (void)poll;
 - (void)finish;

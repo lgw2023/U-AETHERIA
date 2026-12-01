@@ -7,6 +7,7 @@ typedef void (^ChatBind)(NSDictionary *selection, ChatBindingCompletion completi
 - (instancetype)initWithBind:(ChatBind)bind;
 @property (nonatomic, copy) void (^validatedBinding)(NSDictionary *binding);
 @property (nonatomic, copy) void (^bindingArchived)(NSDictionary *binding, BOOL archived);
+@property(readonly) BOOL occupiesPresentation;
 - (void)open;
 - (void)stop;
 - (void)coreRestarted;

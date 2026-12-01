@@ -3,8 +3,10 @@
 import asyncio
 from hashlib import sha256
 from threading import Lock
+from uuid import uuid4
 
 from aetheria_m0.__main__ import request
+from aetheria_m0.proactive import SETTINGS, SURFACE
 from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
@@ -18,11 +20,14 @@ class WorkshopLink:
         self.revision = -1
         self.generation = 0
         self.lock = Lock()
+        self.companion_surface = uuid4().hex
+        self.companion_present = False
 
     def rebind(self, scope):
         # The AppKit follower drains its old receipt/retire queue before this call.
         with self.lock:
-            self.scope.update(scope)
+            self.retire_companion()
+            self.scope = {**scope, "surface_id": self.scope["surface_id"]}
             self.generation = 0
 
     def call(self, method, body):
@@ -32,8 +37,8 @@ class WorkshopLink:
         with self.lock:
             if self.closed or revision < self.revision or (method in ("workshop_receipt", "workshop_validate") and revision != self.revision):
                 return {"local_end": "retired_window"}
-            expected = {k: self.scope[k] for k in ("character_id", "conversation_id")}
-            if body.get("binding") != expected or not self.scope["conversation_id"]:
+            expected = {k: self.scope.get(k) for k in ("character_id", "conversation_id")}
+            if body.get("binding") != expected or not self.scope.get("conversation_id"):
                 if method == "workshop_receipt":
                     return {"local_end": "stale_binding"}
                 return {"semantic_state": "idle"}
@@ -59,9 +64,46 @@ class WorkshopLink:
             except (EOFError, ProtocolError, OSError, TimeoutError) as exc:
                 return {"unavailable": str(exc) if isinstance(exc, ProtocolError) else type(exc).__name__}
 
+    def companion(self, method, body):
+        with self.lock:
+            scope = {key: self.scope.get(key) for key in ("character_id", "conversation_id")}
+            if self.closed or not all(scope.values()) or body.get("binding") != scope:
+                return {"error": "stale_binding"}
+            settings = method in SETTINGS
+            fields = (SETTINGS if settings else SURFACE)[method]
+            if body.keys() != fields | {"binding"}:
+                return {"error": "invalid_request"}
+            try:
+                params = {**scope, **{key: body[key] for key in fields}}
+                if settings:
+                    owner = asyncio.run(request(self.state, "owner"))
+                    if owner.get("proactive_companion") != 1:
+                        return {"error": "unsupported_version"}
+                    params["owner_id"] = owner["owner_id"]
+                else:
+                    params["surface_id"] = self.companion_surface
+                if method == "proactive_presence":
+                    self.companion_present = True
+                return asyncio.run(request(self.state, method, **params))
+            except RequestRejected as exc:
+                return {"error": str(exc)}
+            except (EOFError, ProtocolError, OSError, TimeoutError):
+                return {"error": "unavailable"}
+
+    def retire_companion(self):
+        if not self.companion_present:
+            return
+        self.companion_present = False
+        try:
+            asyncio.run(request(self.state, "proactive_retire", surface_id=self.companion_surface,
+                                character_id=self.scope["character_id"], conversation_id=self.scope["conversation_id"]))
+        except (EOFError, ProtocolError, OSError, TimeoutError):
+            pass
+
     def close(self):
         with self.lock:
             self.closed = True
+            self.retire_companion()
             if self.generation:
                 try:
                     asyncio.run(request(self.state, "workshop_retire", **self.scope, generation=self.generation))

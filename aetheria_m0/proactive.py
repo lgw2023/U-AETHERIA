@@ -1,0 +1,366 @@
+"""Mac-local scheduled companionship and its independent delivery ledger."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from hashlib import sha256
+import json
+import time
+
+from .identity import LEGACY, Rejected, new_id, now_ms, version_check
+
+TICK = 5
+LEASE = 8
+MAX_LATENESS = 20_000
+TTL = 90_000
+EVENT_LIMIT = 256
+POLICY_VERSION = 1
+FREQUENCIES = {"hourly": 3_600_000, "occasional": 10_800_000, "rare": 21_600_000}
+MESSAGES = ("我在这里。想聊的话，随时叫我。", "今天过得怎么样？", "有空的话，要不要聊一会儿？")
+STAGES = ["accepted", "started", "visual_committed", "completed"]
+OPEN = ("pending", "claimed", "displayed")
+SCOPE = {"character_id", "conversation_id"}
+SETTINGS = {"proactive_status": set(), "proactive_configure": {"request_key", "expected_version", "change"},
+            "proactive_receipt": {"request_key"}}
+SURFACE = {"proactive_presence": {"available"}, "proactive_retire": set(),
+           "proactive_claim": {"event_id"}, "proactive_validate": {"event_id"}, "proactive_event": {"event_id"},
+           "proactive_settle": {"event_id", "action", "stages"}}
+INPUTS = ({method: fields | SCOPE | {"owner_id"} for method, fields in SETTINGS.items()}
+          | {method: fields | SCOPE | {"surface_id"} for method, fields in SURFACE.items()})
+
+
+@dataclass
+class Presence:
+    scope: tuple
+    stamp: tuple
+    surface: str
+    available: bool
+    since: int
+    lease_until: float
+
+
+class Proactive:
+    def __init__(self, store, busy, *, clock=now_ms, monotonic=time.monotonic, calendar=None, frequencies=None):
+        self.store, self.db, self.busy = store, store.db, busy
+        self.clock, self.monotonic = clock, monotonic
+        self.calendar = calendar or self.local_calendar
+        self.frequencies = FREQUENCIES if frequencies is None else frequencies
+        self.presence = None
+        self.last_sample = None
+        self.ticks = 0
+        self.counts = {}
+        self.last_reason = None
+
+    @staticmethod
+    def local_calendar(now):
+        # Re-read the system's zone after a timezone change. The cooldown is UTC.
+        time.tzset()
+        return datetime.fromtimestamp(now / 1000).astimezone()
+
+    def boot(self):
+        with self.db:
+            event = self.open_event()
+            if event:
+                now = self.clock()
+                expired = now >= event["expires_at"]
+                self.end(event, now, "expired" if expired else "suppressed",
+                         "ttl" if expired else "core_restart")
+
+    def metrics(self):
+        return {"ticks": self.ticks, "counts": dict(self.counts), "last_reason": self.last_reason}
+
+    def settings(self, scope):
+        row = self.db.execute("SELECT * FROM proactive_settings WHERE (owner_id,character_id)=(?,?)",
+                              scope[:2]).fetchone()
+        if row is None:
+            return dict(version=1, enabled=False, frequency="occasional", quiet_start=None, quiet_end=None,
+                        paused_until=None, next_due=None)
+        return {k: bool(row[k]) if k == "enabled" else row[k] for k in
+                ("version", "enabled", "frequency", "quiet_start", "quiet_end", "paused_until", "next_due")}
+
+    def target(self, scope):
+        character = self.store.identity.get(scope.character_id)
+        conversation = self.store.conversations.get(scope)
+        active = character["state"] == conversation["state"] == "active"
+        return active, (character["permission_version"], conversation["version"], conversation["context_generation"]), {
+            "character": character["display_name"], "conversation": conversation["title"] or f"会话 {conversation['number']}"
+        }
+
+    def status(self, scope):
+        active, stamp, names = self.target(scope)
+        last = self.db.execute("""
+            SELECT * FROM proactive_events WHERE (owner_id,character_id)=(?,?) AND displayed_at IS NOT NULL
+            ORDER BY rowid DESC LIMIT 1
+        """, scope[:2]).fetchone()
+        return {**names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
+                "last": self.project(last) if last else None, "now": self.clock()}
+
+    def receipt(self, scope, key):
+        return self.db.execute("""
+            SELECT digest,result,character_id,conversation_id FROM proactive_receipts WHERE (owner_id,request_key)=(?,?)
+        """, (scope.owner_id, key)).fetchone()
+
+    def configure(self, scope, request):
+        payload = {k: request[k] for k in ("expected_version", "change")}
+        digest = sha256(json.dumps([*scope, payload], sort_keys=True).encode()).hexdigest()
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            existing = self.receipt(scope, request["request_key"])
+            if existing:
+                if existing["digest"] != digest:
+                    raise Rejected("id_conflict")
+                return json.loads(existing["result"])
+            active, stamp, _ = self.target(scope)
+            if not active:
+                raise Rejected("archived")
+            settings = self.settings(scope)
+            version_check(request["expected_version"], settings["version"])
+            change = request["change"]
+            if not isinstance(change, dict) or change.get("stamp") != list(stamp):
+                raise Rejected("stale_binding")
+            now = self.clock()
+            self.apply_change(settings, {k: v for k, v in change.items() if k != "stamp"}, now)
+            settings["version"] += 1
+            self.db.execute("""
+                INSERT INTO proactive_settings VALUES (?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(owner_id,character_id) DO UPDATE SET version=excluded.version, enabled=excluded.enabled,
+                  frequency=excluded.frequency,quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,
+                  paused_until=excluded.paused_until,next_due=excluded.next_due
+            """, (*scope[:2], *(settings[k] for k in ("version", "enabled", "frequency", "quiet_start",
+                                                     "quiet_end", "paused_until", "next_due"))))
+            event = self.open_event()
+            if event and (event["owner_id"], event["character_id"]) == scope[:2]:
+                self.end(event, now, "suppressed", "settings_changed")
+            self.db.execute("INSERT INTO proactive_receipts VALUES (?,?,?,?,?,?)",
+                            (*scope, request["request_key"], digest, json.dumps(settings)))
+            return settings
+
+    def apply_change(self, settings, change, now):
+        if change.keys() == {"pause_minutes"}:
+            minutes = change["pause_minutes"]
+            if type(minutes) is not int or minutes not in (0, 60, 240) or not settings["enabled"]:
+                raise Rejected("invalid_request")
+            settings["paused_until"] = now + minutes * 60_000 if minutes else None
+            return
+        if change.keys() != {"enabled", "frequency", "quiet_start", "quiet_end"}:
+            raise Rejected("invalid_request")
+        enabled, frequency = change["enabled"], change["frequency"]
+        start, end = change["quiet_start"], change["quiet_end"]
+        if (type(enabled) is not bool or not isinstance(frequency, str) or frequency not in self.frequencies
+                or not ((start is None and end is None) or
+                        (type(start) is int and type(end) is int and 0 <= start < 1440 and 0 <= end < 1440 and start != end))):
+            raise Rejected("invalid_request")
+        due = settings["next_due"]
+        if enabled and (not settings["enabled"] or frequency != settings["frequency"]):
+            due = max(due or 0, now + self.frequencies[frequency])
+        settings.update(enabled=enabled, frequency=frequency, quiet_start=start, quiet_end=end, next_due=due)
+        if not enabled:
+            settings["paused_until"] = None
+
+    def open_event(self):
+        return self.db.execute("""
+            SELECT rowid,* FROM proactive_events WHERE status IN ('pending','claimed','displayed')
+        """).fetchone()
+
+    @staticmethod
+    def quiet(settings, calendar):
+        start, end = settings["quiet_start"], settings["quiet_end"]
+        if start is None:
+            return False
+        minute = calendar.hour * 60 + calendar.minute
+        return start <= minute < end if start < end else minute >= start or minute < end
+
+    def gate(self, presence, settings, now, mono):
+        active, stamp, _ = self.target(presence.scope)
+        if not active or stamp != presence.stamp:
+            return "binding_changed"
+        if not settings["enabled"]:
+            return "disabled"
+        if (settings["paused_until"] or 0) > now:
+            return "paused"
+        if self.quiet(settings, self.calendar(now)):
+            return "quiet_hours"
+        if mono >= presence.lease_until:
+            return "surface_lost"
+        if not presence.available or self.busy():
+            return "busy"
+        return None
+
+    def end(self, event, now, status, outcome):
+        self.db.execute("UPDATE proactive_events SET status=?,outcome=?,settled_at=? WHERE event_id=?",
+                        (status, outcome, now, event["event_id"]))
+
+    def reconcile(self, now, mono, clock_changed=False):
+        event = self.open_event()
+        if not event:
+            return None
+        if now >= event["expires_at"]:
+            self.end(event, now, "expired", "ttl")
+            return None
+        p = self.presence
+        valid = p and (*p.scope, p.surface) == tuple(event[k] for k in
+            ("owner_id", "character_id", "conversation_id", "surface_id"))
+        same_stamp = valid and p.stamp == tuple(event[k] for k in
+            ("permission_version", "conversation_version", "context_generation"))
+        settings = self.settings(p.scope) if same_stamp else None
+        if clock_changed:
+            reason = "clock_changed"
+        elif not same_stamp or event["settings_version"] != settings["version"]:
+            reason = "binding_changed"
+        else:
+            reason = self.gate(p, settings, now, mono)
+        if reason:
+            self.end(event, now, "suppressed", reason)
+            return None
+        return event
+
+    def clock_changed(self, now, mono):
+        last = self.last_sample
+        return last is not None and (abs(now - last[0] - (mono - last[1]) * 1000) > MAX_LATENESS
+                                     or mono - last[1] > LEASE)
+
+    def tick(self):
+        p = self.presence
+        if not p:
+            return
+        now, mono = self.clock(), self.monotonic()
+        jumped = self.clock_changed(now, mono)
+        self.last_sample = (now, mono)
+        self.ticks += 1
+        with self.db:
+            event = self.reconcile(now, mono, jumped)
+            settings = self.settings(p.scope)
+            due = settings["next_due"]
+            if (settings["enabled"] and due is not None and now >= due and
+                    mono < p.lease_until and not event):
+                reason = self.gate(p, settings, now, mono)
+                if jumped or now - due > MAX_LATENESS or p.since > due:
+                    reason = "missed"
+                self.schedule(p, settings, now, due, reason)
+        if mono >= p.lease_until:
+            self.presence = None
+
+    def schedule(self, presence, settings, now, due, outcome):
+        status = "suppressed" if outcome else "pending"
+        message = None if outcome else MESSAGES[(due // self.frequencies[settings["frequency"]]) % len(MESSAGES)]
+        self.db.execute("UPDATE proactive_settings SET next_due=? WHERE (owner_id,character_id)=(?,?)",
+                        (now + self.frequencies[settings["frequency"]], *presence.scope[:2]))
+        self.db.execute("""
+            INSERT INTO proactive_events(event_id,owner_id,character_id,conversation_id,permission_version,
+                conversation_version,context_generation,settings_version,surface_id,policy_version,reason,message,
+                due_at,created_at,expires_at,status,outcome,settled_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        """, (new_id(), *presence.scope, *presence.stamp, settings["version"], presence.surface,
+              POLICY_VERSION, "scheduled_check_in", message, due, now, now + TTL, status, outcome,
+              now if outcome else None))
+        self.db.execute("""
+            DELETE FROM proactive_events WHERE rowid <=
+                (SELECT rowid FROM proactive_events ORDER BY rowid DESC LIMIT 1 OFFSET ?)
+        """, (EVENT_LIMIT,))
+        key = outcome or "triggered"
+        self.last_reason = key
+        self.counts[key] = self.counts.get(key, 0) + 1
+
+    @staticmethod
+    def project(event):
+        return {k: event[k] for k in ("event_id", "character_id", "conversation_id", "policy_version",
+                                       "reason", "message", "status", "outcome", "created_at", "expires_at",
+                                       "displayed_at", "settled_at")} | {
+            "stages": json.loads(event["stages"]) if event["stages"] else []
+        }
+
+    def delivery(self, method, scope, request):
+        surface = request["surface_id"]
+        now, mono = self.clock(), self.monotonic()
+        p = self.presence
+        jumped = self.clock_changed(now, mono) if p else False
+        matching = p and p.surface == surface and p.scope == scope
+        with self.db:
+            if method == "proactive_event":
+                row = self.db.execute("""
+                    SELECT * FROM proactive_events WHERE event_id=? AND
+                        (owner_id,character_id,conversation_id,surface_id)=(?,?,?,?)
+                """, (request["event_id"], *scope, surface)).fetchone()
+                if not row:
+                    raise Rejected("not_found")
+                return self.project(row)
+            if method == "proactive_presence":
+                if p and not matching and mono < p.lease_until:
+                    return {}
+                active, stamp, _ = self.target(scope)
+                previous = matching and mono < p.lease_until and p.stamp == stamp
+                if p and not previous:
+                    self.presence = None
+                    self.reconcile(now, mono)
+                if not active:
+                    return {}
+                candidate = Presence(scope, stamp, surface, request["available"],
+                                     p.since if previous else now, mono + LEASE)
+                self.presence = candidate
+                event = self.reconcile(now, mono, jumped)
+                return {"event_id": event["event_id"], "status": event["status"]} if event else {}
+            if method == "proactive_retire":
+                if matching:
+                    self.presence = None
+                    self.reconcile(now, mono)
+                return {}
+            if not matching:
+                return {}
+            event = self.reconcile(now, mono, jumped)
+            if method == "proactive_settle" and (not event or event["event_id"] != request["event_id"]):
+                row = self.db.execute("""
+                    SELECT * FROM proactive_events WHERE event_id=? AND
+                    (owner_id,character_id,conversation_id,surface_id)=(?,?,?,?)
+                """, (request["event_id"], *scope, surface)).fetchone()
+                if row and row["status"] == request["action"] and row["status"] in ("closed", "continued"):
+                    return {"status": row["status"]}
+            if not event or event["event_id"] != request["event_id"]:
+                return {}
+            if method == "proactive_claim" and event["status"] == "pending":
+                self.db.execute("UPDATE proactive_events SET status='claimed' WHERE event_id=?", (event["event_id"],))
+                return {**self.project(event), "status": "claimed"}
+            if method == "proactive_validate":
+                return {"valid": event["status"] == "claimed"}
+            if method == "proactive_settle":
+                return self.settle(event, request, now)
+        return {}
+
+    def settle(self, event, request, now):
+        action, stages = request["action"], request["stages"]
+        if action == "displayed" and stages == STAGES:
+            if event["status"] == "claimed":
+                self.db.execute("""
+                    UPDATE proactive_events SET status='displayed', displayed_at=?, stages=? WHERE event_id=?
+                """, (now, json.dumps(STAGES), event["event_id"]))
+            return {"status": "displayed", "displayed_at": event["displayed_at"] or now}
+        if stages == [] and action in ("closed", "continued") and event["status"] == "displayed":
+            self.end(event, now, action, "user")
+            return {"status": action}
+        if stages == [] and action == "failed" and event["status"] == "claimed":
+            self.end(event, now, "suppressed", "native_unavailable")
+            return {"status": "suppressed"}
+        return {}
+
+    def command(self, method, request, scope, valid_id):
+        if scope == LEGACY or request.keys() - {"id", "method"} != INPUTS[method]:
+            raise Rejected("invalid_request")
+        if method in SETTINGS:
+            if request["owner_id"] != scope.owner_id:
+                raise Rejected("stale_owner")
+            if method == "proactive_status":
+                return self.status(scope)
+            if not valid_id(request["request_key"]):
+                raise Rejected("invalid_request")
+            if method == "proactive_receipt":
+                row = self.receipt(scope, request["request_key"])
+                if not row or (row["character_id"], row["conversation_id"]) != scope[1:]:
+                    raise Rejected("not_found")
+                return json.loads(row["result"])
+            return self.configure(scope, request)
+        if not valid_id(request["surface_id"]) or ("event_id" in request and not valid_id(request["event_id"])):
+            raise Rejected("invalid_request")
+        if method == "proactive_settle" and (not isinstance(request["stages"], list) or
+                request["action"] not in ("displayed", "closed", "continued", "failed")):
+            raise Rejected("invalid_request")
+        if method == "proactive_presence" and type(request["available"]) is not bool:
+            raise Rejected("invalid_request")
+        return self.delivery(method, scope, request)

@@ -1,0 +1,20 @@
+#import <AppKit/AppKit.h>
+
+@class PortraitView;
+
+@interface ProactiveCompanion : NSObject
+- (instancetype)initWithPet:(NSPanel *)pet journalDirectory:(NSURL *)directory;
+@property(nonatomic, copy) NSDictionary *binding;
+@property(copy) NSDictionary *(^presentationScope)(void);
+@property(copy) NSImage *(^loadExpression)(NSDictionary *scope);
+@property(copy) PortraitView *(^portrait)(void);
+@property(copy) void (^openChat)(void);
+- (void)poll;
+- (void)interrupt;
+- (void)openSettings;
+- (void)finish;
+#ifdef PET_INSTRUMENTATION
+- (void)probe:(NSDictionary *)command;
+- (NSDictionary *)metrics;
+#endif
+@end
