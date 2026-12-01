@@ -134,6 +134,19 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(self.driver.review(self.scope)["used"], 1)
         self.assertEqual(self.configure(self.authorize())["grant_id"], old["grant_id"])
 
+    def test_service_stop_fences_open_event_before_the_scheduler_ticks(self):
+        self.configure(self.authorize())
+        event = self.opportunity()
+        self.core.stop_live("route_disabled_or_changed", revoked=True)
+        self.assertIsNone(self.policy.settings(self.scope)["grant_id"])
+        self.assertIsNone(self.policy.open_event())
+        self.assertEqual(self.driver.review(self.scope)["used"], 1)
+        attempt = self.store.db.execute("SELECT * FROM proactive_attempts WHERE event_id=?", (event["event_id"],)).fetchone()
+        self.assertIsNone(attempt["sent_at"])
+        self.assertEqual(attempt["outcome"], "live_unavailable")
+        self.boot()
+        self.assertEqual(self.opportunity()["outcome"], "authorization_changed")
+
     def test_transaction_rolls_back_grant_and_cooldown(self):
         db = self.store.db
         db.execute("""CREATE TEMP TRIGGER break_receipt BEFORE INSERT ON proactive_receipts
@@ -153,7 +166,7 @@ class GenerationTests(unittest.TestCase):
 
     def test_strict_completed_structure(self):
         for value in ("", "a"*121, "a\nb", "a\u2028b", "https://example.com", "www.example.org",
-                      "tel:+123", "javascript:action", "a\u202eb", "[工具]", "<tag>", " 你好", "\ud800"):
+                      "tel:+123", "javascript:action", "例子.中国", "a\u202eb", "[工具]", "<tag>", " 你好", "\ud800"):
             with self.subTest(value=value), self.assertRaises(Rejected):
                 result_text(json.dumps({"kind":"speak","text":value}))
         for raw in ('{"kind":"silent","text":""}', '{"kind":"silent","kind":"speak","text":"x"}',

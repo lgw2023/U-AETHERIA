@@ -96,7 +96,8 @@ class Core:
         while True:
             await asyncio.sleep(PROACTIVE_TICK)
             try:
-                self.generation_driver.refresh_grants()
+                if self.proactive.presence:
+                    self.generation_driver.refresh_grants(self.proactive.presence.scope)
                 self.proactive.tick()
                 self.generation_driver.launch()
             except sqlite3.Error:
@@ -228,6 +229,8 @@ class Core:
             return scope, history, metadata
 
     def stop_live(self, cause, *, revoked):
+        if cause in ("service_changed", "configuration_changed", "route_disabled_or_changed", "credential_source_mismatch"):
+            self.generation_driver.revoke_service()
         self.store.retire_queue("", cause)
         if self.active:
             self.store.settle(self.active, "cancelled" if revoked else "unknown", [], source="core", cause=cause)

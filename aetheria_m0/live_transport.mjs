@@ -126,8 +126,14 @@ if (env.AETHERIA_LIVE_CONFIG) {
       } finally { db.close() }
     }
     if (proactive) {
-      if (!Number.isSafeInteger(admission.deadline) || body.messages.length !== 1 ||
-          body.messages[0].role !== 'user' || body.messages[0].content.some(b => b.type !== 'text'))
+      if (!Number.isSafeInteger(admission.deadline) || body.messages.length !== 1 || body.messages[0].role !== 'user')
+        throw Error('unapproved_request')
+      const [first, ...sdkNotes] = body.messages[0].content
+      // DSH appends workspace and clock notes to its internal input. Drop both when constructing the wire body.
+      if (first?.type !== 'text' || first.text !== admission.text || sdkNotes.length > 2 ||
+          sdkNotes.some(note => note.type !== 'text' || typeof note.text !== 'string' ||
+            !(note.text.startsWith('<system-reminder>\nThe following information describes your current session:') ||
+              note.text.startsWith('Time sampled while preparing turn 1, step 1:'))))
         throw Error('unapproved_request')
       const payload = { model: body.model, max_tokens: body.max_tokens, stream: true,
         system: admission.context, messages: [{ role: 'user', content: [{ type: 'text', text: admission.text }] }] }

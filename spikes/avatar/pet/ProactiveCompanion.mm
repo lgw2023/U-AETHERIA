@@ -426,6 +426,12 @@ static NSString *clockText(id number) {
     _start.stringValue = clockText(row[@"quiet_start"]);
     _end.stringValue = clockText(row[@"quiet_end"]);
     _status.stringValue = notice ?: (!row ? @"当前无法读取主动陪伴设置。" : (enabled ? @"已启用" : @"已关闭"));
+    if (!notice && enabled && [row[@"content_mode"] isEqual:@"model"]) {
+        if (![model[@"available"] boolValue]) _status.stringValue = @"模型生成已暂停 · 请核对文字服务和凭据后刷新。";
+        else if (![model[@"authorized"] boolValue]) _status.stringValue = @"需要重新核对模型主动陪伴授权。";
+        else if ([model[@"used"] integerValue] >= [model[@"max_calls"] integerValue])
+            _status.stringValue = @"主动额度已用尽 · 可在此核对并增加总额度，或切回本机短句。";
+    }
     if (row && !response[@"model"] && !notice)
         _status.stringValue = @"当前 Core 支持本机短句；使用模型模式需更新 Core。";
     [self controls];

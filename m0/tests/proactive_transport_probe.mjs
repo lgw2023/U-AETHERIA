@@ -15,6 +15,7 @@ const options = { method: 'POST', headers: { 'x-api-key': env[env.AETHERIA_LIVE_
 await watchProactive()
 admit(text, instruction, async () => mode !== 'source', Date.now() + (mode === 'expired' ? -10 : 1800))
 if (mode === 'tool') body.tools = [{ name: 'unapproved' }]
+if (mode === 'extra_block') body.messages[0].content.push({ type: 'text', text: 'unapproved' })
 if (mode === 'extra_message') body.messages.push({ role: 'user', content: [{ type: 'text', text: 'unapproved' }] })
 if (mode === 'model') body.model += '-changed'
 if (mode === 'tokens') ++body.max_tokens

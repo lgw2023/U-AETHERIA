@@ -65,6 +65,6 @@ if __name__ == "__main__":
     args = cli.parse_args()
     with provider() as endpoint, args.output.open("x") as stream:
         for mode in ("once","address","model","tokens","key","key_binding","revision","tool","source",
-                     "extra_message","input","expired","fence","attempt","redirect"):
+                     "extra_message","extra_block","input","expired","fence","attempt","redirect"):
             with tempfile.TemporaryDirectory() as tmp:
                 print(json.dumps(run(Path(tmp).resolve(),endpoint,mode)),file=stream,flush=True)
