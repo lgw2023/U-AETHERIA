@@ -128,7 +128,7 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, id
         def activity(name):
             fd = os.open(out/"fixture.fifo",os.O_WRONLY | os.O_NONBLOCK)
             with os.fdopen(fd,"w") as fifo:
-                fifo.write(name+"\\n")
+                fifo.write(name+"\n")
             return until(lambda:ipc(core,"proactive_status",**scope._asdict())["context"]["state"],
                          lambda state:state==name or name=="active" and state=="resumed")
         helper = until(lambda:ipc(core,"status")["perception_helper_pids"].get("idle_state"),bool)
