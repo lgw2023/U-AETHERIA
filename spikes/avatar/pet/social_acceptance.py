@@ -42,6 +42,7 @@ def preflight(pet, endpoint, scope, out):
         assert row["count"] == 1, row
         sources = social(pet, "sources")["items"]
         assert len({r["turn_id"] for r in sources}) == 2-index
+        assert {r["source_excerpt"] for r in sources} == set(sentences[2:] if index else sentences[:2])
         social(pet, "list", index=0)
         proposed = social(pet, "evaluate")
         assert proposed["count"] == 1 and proposed["items"][0]["status"] == "pending", proposed
@@ -198,6 +199,39 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, id
         received(pet,event,"closed")
         assert len(endpoint.requests)==3
 
+        from memory_acceptance import review, seed
+        chat_scope=dict(character_id=scope.character_id,conversation_id=scope.conversation_id)
+        source=seed(core,chat_scope,"我们一起散完了步")
+        candidate=ipc(core,"memory_extract",character_id=scope.character_id,allow=True,source_event_id=source)["candidate_id"]
+        updated=review(core,scope.character_id,candidate,"update")
+        assert updated["memory_version"]==2
+        open_chat(pet)
+        social(pet,"open")
+        social(pet,"domain",index=1)
+        social(pet,"evaluate")
+        fresh=social(pet,"accept")["state"]["emotion"]
+        assert fresh["state"]=="settled" and fresh["version"]==3
+        social(pet,"close")
+        control(pet,"close")
+        after=pet.runtime.sequence
+        event=display("newer-accepted-source","平静",{"expression"})
+        change=review(core,scope.character_id,updated["memory_id"],"correct",version=2,content="共同完成：读书计划")
+        until(lambda:metrics(pet),lambda r:not r["tip_visible"],10)
+        with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+            status=db.execute("SELECT status,outcome FROM proactive_events WHERE event_id=?",(event,)).fetchone()
+        assert status==("suppressed","social_state_changed")
+        review(core,scope.character_id,updated["memory_id"],"forget",version=change["version"])
+        open_chat(pet)
+        social(pet,"open")
+        social(pet,"domain",index=1)
+        audit=social(pet,"list",index=2)
+        assert all(not item.get("evidence_refs") for item in audit["items"])
+        social(pet,"close")
+        control(pet,"close")
+        assert len(endpoint.requests)==4
+        save(out/"source-withdrawal.json",dict(event_id=event,source=source,memory=updated,fresh=fresh,
+             withdrawn=status,audit=audit["items"],explicit_http=4,proactive_http=0))
+
 
 def review_faults(pet, endpoint, core, scope, out):
     from threading import Event
@@ -272,3 +306,38 @@ def review_faults(pet, endpoint, core, scope, out):
     assert not restored["settings"]["wording"]["enabled"] and len(endpoint.requests)==10
     save(out/"review-faults.json",dict(pages=[first["count"],second["count"]],turns=ids,lost=lost,
          rejected=audit["items"],other=peer,other_conversation=other,restored=restored,explicit_http=10,management_http=0))
+    open_chat(pet)
+    control(pet,"character",id=char)
+    inspect(pet,lambda r:r["character_id"]==char and not r["busy"])
+    social(pet,"open")
+    pending = []
+    async def ambiguous(bridge,key,item):
+        reply = await original(bridge,key,item)
+        if key=="social_apply":
+            pending.append(dict(key=item["request_key"],result=reply))
+            return {"error":"unavailable"}
+        if key=="social_receipt":
+            return {"error":"unavailable"}
+        return reply
+    with patch.object(QuickChat,"handle",ambiguous):
+        row=social(pet,"use")
+        assert "待核对" in row["notice"] and row["state"]["settings"]["wording"]["enabled"]
+    assert len(pending)==1
+    return pending[0]
+
+
+def recovered_review(pet, core, scope, original, out):
+    from quick_chat_acceptance import ipc, inspect
+    from pathlib import Path
+
+    open_chat(pet)
+    control(pet,"character",id=scope.character_id)
+    inspect(pet,lambda r:r["character_id"]==scope.character_id and not r["busy"])
+    row=social(pet,"open")
+    assert row["notice"]=="已核对原操作回执。" and row["state"]["settings"]["wording"]["enabled"]
+    result=ipc(core,"social_receipt",owner_id=scope.owner_id,character_id=scope.character_id,request_key=original["key"])
+    assert result==original["result"] and row["state"]["settings"]["wording"]["version"]==result["version"]
+    assert not list(Path(out).glob("social-*.plist"))
+    save(out/"cold-receipt.json",dict(original=original,result=result,state=row["state"],notice=row["notice"]))
+    social(pet,"close")
+    control(pet,"close")

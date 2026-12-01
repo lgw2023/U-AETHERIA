@@ -209,9 +209,13 @@ static NSString *refText(NSDictionary *r) {
     NSDictionary *rel = _status[@"relationship"], *emotion = _status[@"emotion"];
     NSMutableArray *tags = [NSMutableArray new];
     for (NSString *dim in dimensions()) [tags addObject:label(rel[@"state"][dim][@"state"])];
+    NSString *why = label(emotion[@"validity"]);
+    if ([emotion[@"validity"] isEqual:@"current"]) why = @"角色短期模拟";
+    if ([emotion[@"validity"] isEqual:@"unknown"])
+        why = [emotion[@"version"] integerValue] ? @"当前未启用原情绪策略" : @"尚无已接受的共同经历评估";
     _summary.stringValue = [NSString stringWithFormat:@"熟悉 / 信任 / 自愿分享（v%@）  %@\n标签仅限已确认经历。其他互动仍需单独同意。\n角色情绪（v%@）  %@ · %@ · 有效至 %@",
         rel[@"version"],[tags componentsJoinedByString:@" / "], emotion[@"version"], label(emotion[@"state"]),
-        [emotion[@"validity"] isEqual:@"current"] ? @"角色短期模拟" : label(emotion[@"validity"]),dateText(emotion[@"valid_until"])];
+        why,dateText(emotion[@"valid_until"])];
     NSTimeInterval until = [emotion[@"valid_until"] isKindOfClass:NSNumber.class] ? [emotion[@"valid_until"] doubleValue]/1000 : 0;
     if (until && [emotion[@"validity"] isEqual:@"current"]) {
         __weak SocialWindow *weak = self;
@@ -236,6 +240,8 @@ static NSString *refText(NSDictionary *r) {
         if ([r[@"reason"] isKindOfClass:NSString.class]) [lines addObject:r[@"reason"]];
         for (NSDictionary *ref in r[@"evidence_refs"]) [lines addObject:refText(ref)];
     } else if (r) {
+        if ([r[@"source_excerpt"] isKindOfClass:NSString.class])
+            [lines addObject:[@"用户当时的陈述：" stringByAppendingString:r[@"source_excerpt"]]];
         [lines addObject:refText(@{@"memory_id":_source[@"id"], @"memory_version":_source[@"version"],
             @"source_event_id":r[@"source_event_id"], @"occurred_at":r[@"occurred_at"],
             @"conversation_id":r[@"conversation_id"], @"turn_id":r[@"turn_id"]})];

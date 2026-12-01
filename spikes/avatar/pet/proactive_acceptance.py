@@ -448,7 +448,8 @@ def run(opts):
         else:
             args.provider_port = endpoint.server_port
         binary = None if opts.app else (opts.binary or build(args, out / "build"))
-        host = stack.enter_context(owned_host(args))
+        host_stack = stack.enter_context(ExitStack())
+        host = host_stack.enter_context(owned_host(args))
         asyncio.run(ready(core))
         if opts.app:
             root = out / "app"
@@ -461,11 +462,24 @@ def run(opts):
         else:
             synthetic_art(stack)
             connection = None
-            pet = stack.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
+            clients = stack.enter_context(ExitStack())
+            pet = clients.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
         if opts.social_review_faults:
-            from social_acceptance import review_faults
-            review_faults(pet, endpoint, core, scope, out)
-            pids = set()
+            assert not connection
+            from social_acceptance import recovered_review, review_faults
+            pending = review_faults(pet, endpoint, core, scope, out)
+            previous = ipc(core,"status")
+            pids = {pet.process.pid,host.pid,previous["core_pid"],previous["dsh_pid"]}
+            pet.quit()
+            clients.close()
+            ipc(core,"stop")
+            assert host.wait(timeout=20)==0
+            host_stack.close()
+            host = host_stack.enter_context(owned_host(args))
+            asyncio.run(ready(core))
+            pet = clients.enter_context(session(args,binary,Catalog(out/"assets"),out/"restart.jsonl"))
+            recovered_review(pet,core,scope,pending,out)
+            assert len(endpoint.requests)==10
         elif opts.social_matrix:
             from social_acceptance import matrix
             matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model, opts.social_assets, opts.social_idle)

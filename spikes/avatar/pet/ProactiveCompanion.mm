@@ -232,6 +232,7 @@ static NSString *clockText(id number) {
     NSString *affect = _event[@"social"][@"expression"] ? @" · 已确认的角色情绪用于本机表情" : @"";
     _tipReason.stringValue = [_tipReason.stringValue stringByAppendingFormat:@"%@%@ · %@%@",
         local, affect, _visual[@"resource"], [_visual[@"fallback"] boolValue] ? @"（回退）" : @""];
+    if (!generated) _tipReason.stringValue = [_tipReason.stringValue stringByAppendingString:@" · 模型出站：无"];
     _drawTime = when;
     _message.stringValue = _event[@"message"];
     _message.presented = NO;

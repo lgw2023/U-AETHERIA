@@ -34,15 +34,23 @@ class SocialEvidence:
         for ref in self.memory.evidence(scope, memory=memory_id, version=version, limit=-1):
             if conversation is not None and conversation != ref["conversation_id"]:
                 continue
-            raw = self.memory.collect_source(scope, ref["source_event_id"])
-            turn = self.db.execute("SELECT state FROM turns WHERE operation=?", (raw["operation"],)).fetchone()
-            claim = admitted_claim(Source(raw["kind"], raw["actor_kind"], raw["content"] or "", raw["state"]), ref["rules_version"])
-            if (turn and turn["state"] == "completed" and raw["actor_kind"] == "owner" and claim
-                    and raw["occurred_at"] <= now and raw["received_at"] <= now
-                    and (claim.memory_type, claim.topic, claim.content) ==
-                    (memory["memory_type"], memory["topic"], memory["content"])):
+            if self.completed_source(scope, ref, memory, now) is not None:
                 matching.setdefault(ref["turn_id"], ref)
         return memory, list(matching.values())
+
+    def completed_source(self, scope, ref, memory, now):
+        raw = self.memory.collect_source(scope, ref["source_event_id"])
+        if raw["actor_kind"] != "owner" or raw["occurred_at"] > now or raw["received_at"] > now:
+            return None
+        turn = self.db.execute("SELECT state FROM turns WHERE operation=?", (raw["operation"],)).fetchone()
+        if not turn or turn["state"] != "completed":
+            return None
+        claim = admitted_claim(Source(raw["kind"], raw["actor_kind"], raw["content"] or "", raw["state"]),
+                               ref["rules_version"])
+        if (claim and claim.sensitivity == "ordinary" and (claim.memory_type, claim.topic, claim.content) ==
+                (memory["memory_type"], memory["topic"], memory["content"])):
+            return raw["content"]
+        return None
 
     def save(self, scope, purpose, memory, refs, now):
         evidence_set = new_id()

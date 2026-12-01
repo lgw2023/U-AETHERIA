@@ -1,7 +1,7 @@
 """Role-private Owner review and local presentation. No transport dependencies."""
 import json
 
-from .identity import Rejected
+from .identity import Rejected, now_ms
 from .memory import VISIBILITY, digest, time_bound
 from .social_evidence import expected_version, write_transaction
 from .social_signals import DAILY_POLICY, DAILY_TTL
@@ -198,9 +198,16 @@ class SocialCompanion:
             return {**page, "items":[{k:row[k] for k in ("id","version","content","topic","subject_actor_id")}
                                      for row in page["items"] if row["memory_type"] in ("fact","summary")]}
         if kind == "sources" and isinstance(target, dict) and target.keys() == {"id","version"} and valid_id(target["id"]):
-            self.store.memory_projection.approved(scope, permission, subject, target["id"], time_bound(target["version"]))
-            return self.store.memory.evidence_page(scope[1], None, target["id"], target["version"],
-                                                    time_bound(0 if cursor is None else cursor), limit)
+            now = now_ms()
+            memory = self.store.memory_projection.approved(scope, permission, subject, target["id"],
+                                                           time_bound(target["version"]), timestamp=now)
+            page = self.store.memory.evidence_page(scope[1], None, target["id"], target["version"],
+                                                   time_bound(0 if cursor is None else cursor), limit)
+            for ref in page["items"]:
+                text = self.store.relationship.evidence.completed_source(scope, ref, memory, now)
+                if text is not None:
+                    ref["source_excerpt"] = text.encode("utf-8")[:512].decode("utf-8", errors="ignore")
+            return page
         if target is not None or kind not in ("candidates","audit"):
             raise Rejected("invalid_request")
         service = self.store.relationship if relation else self.store.emotion
