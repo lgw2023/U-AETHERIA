@@ -105,3 +105,9 @@ SDK 的 `initialize` 校验 provider/model 并接受 `maxTokens`。定制单模�
 主动陪伴使用 A14 当前启用的 Messages 接收方和 A17 凭据。每个获准机会最多一次 POST，发送固定指令和一个 JSON 数据对象，其中含 scheduled_check_in、角色名称、语言。独立勾选且文字路由允许的有效人格字段，以 field、value、scene 三项发送。成长来源按原 MemoryVersion 再核对。API 鉴权头由受控 DSH 执行链设置。
 
 每次最多 128 输出 tokens，并取文字服务上限与 128 的较小值。按角色、资料域和接收方记录的主动总额度为 1–8 次。模型可选择静默。失败、撤销和 Unknown 保留已用次数。验收接收方均为本机 IPv4 loopback，新增真实 Provider 请求 0。既有 A7/A9/A12 授权及使用记录独立保存。OD-006 和 OD-031 保持开放。[验收记录](../quality/avatar-a22-proactive-generation-acceptance.md)
+
+## AVA-A23 本机主动决策用途
+
+local_capture 的本机接收方是 Core。proactive_use 按 Owner、资料安装标识、角色和会话权限版本单独授权，数据类别限 idle_state。Helper 读取距最近输入的间隔，向 Core 发出的观察只含粗粒度状态及租约校验所需元数据。只有已配置敏感排除且另有有效前台应用许可时，Helper 才在内部核对应用标识。Core 在内存中短暂保留观察，持久账本记录授权、既有调度事件及最小结算原因。
+
+Provider 仍按 A22 的 scheduled_check_in 使用固定指令、角色名称、语言和核准的可选人格字段。空闲或恢复状态、应用身份、时间戳及观察标识不会进入请求。普通聊天、记忆和关系记录与本机感知分开。[验收证据](../quality/avatar-a23-contextual-companion-acceptance.md)

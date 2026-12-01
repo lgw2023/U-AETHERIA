@@ -156,6 +156,9 @@ def run(opts):
                     if backup.execute("PRAGMA user_version").fetchone() != db.execute("PRAGMA user_version").fetchone():
                         backup.backup(db)
             with cold(opts.app,opts.control,home,core) as window:
+                window.wait("当前 Host 已加载")
+                assert ipc(core,"status")["credential_loaded"]
+                result["original_recovered"] = True
                 seed_review(home,core)
                 window.manage()
                 window.press("移除凭据")
