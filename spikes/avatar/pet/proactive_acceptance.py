@@ -482,7 +482,8 @@ def run(opts):
             assert len(endpoint.requests)==10
         elif opts.social_matrix:
             from social_acceptance import matrix
-            matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model, opts.social_assets, opts.social_idle)
+            matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model, opts.social_assets, opts.social_idle,
+                   opts.social_before_draw)
             pids = set()
         elif opts.residency or opts.model:
             with ExitStack() as observers:
@@ -530,6 +531,7 @@ if __name__ == "__main__":
     cli.add_argument("--binary", type=Path)
     cli.add_argument("--drop-receipt", action="store_true")
     cli.add_argument("--social", action="store_true")
+    cli.add_argument("--social-before-draw", action="store_true")
     cli.add_argument("--social-matrix", action="store_true")
     cli.add_argument("--social-review-faults", action="store_true")
     cli.add_argument("--social-assets", type=Path)

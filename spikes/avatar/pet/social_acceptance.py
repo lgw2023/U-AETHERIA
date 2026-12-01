@@ -70,7 +70,7 @@ def verify_image(core, image):
     return frozen
 
 
-def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, idle):
+def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, idle, before_draw=False):
     from uuid import uuid4
     from unittest.mock import patch
     from base_expressions import ExpressionPackage
@@ -186,6 +186,47 @@ def matrix(pet, endpoint, core, scope, out, visible, interval, model, assets, id
             action(pet,"close")
             received(pet,event,"closed")
         assert len(endpoint.requests)==3
+    elif before_draw:
+        from threading import Event
+        from proactive_acceptance import ledger
+        from workshop_link import WorkshopLink
+
+        assert model
+        entered, release = Event(), Event()
+        original = WorkshopLink.companion
+        target = []
+
+        def hold_draw(link, method, body):
+            if method == "proactive_validate" and not entered.is_set():
+                target.append(body["event_id"])
+                entered.set()
+                assert release.wait(10)
+            return original(link, method, body)
+
+        with patch.object(WorkshopLink, "companion", hold_draw):
+            try:
+                assert entered.wait(interval + 30)
+                state = ipc(core, "social_apply", owner_id=scope.owner_id, character_id=scope.character_id,
+                            permission_version=1, request_key=uuid4().hex, domain="emotion",
+                            change=dict(action="stop", expected_version=1))
+                assert state["version"] == 2
+            finally:
+                release.set()
+        event, = target
+        rows = until(lambda: ledger(core), lambda items: any(
+            r["event_id"] == event and r["status"] == "suppressed" for r in items))
+        row = next(r for r in rows if r["event_id"] == event)
+        assert row["outcome"] == "social_state_changed" and row["displayed_at"] is None
+        assert not metrics(pet)["assignments"] and not metrics(pet)["tip_visible"]
+        with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro", uri=True)) as db:
+            frozen, visual = db.execute("SELECT frozen,visual FROM proactive_social WHERE event_id=?", (event,)).fetchone()
+            admissions = db.execute("SELECT count(*) FROM proactive_attempts WHERE event_id=?", (event,)).fetchone()[0]
+        assert set(json.loads(frozen)) == {"expression"} and visual is None and admissions == 1
+        model_requests = [req for req in endpoint.requests if req.get("system") == INSTRUCTION]
+        assert len(model_requests) == 1 and len(endpoint.requests) == 4
+        save(out/"before-draw.json", dict(event=row, frozen=json.loads(frozen), visual=visual,
+            assignments=0, proactive_http=len(model_requests), explicit_http=3, admissions=admissions,
+            requests=model_requests))
     elif model:
         event = display("model-with-local-expression","认真",{"expression"})
         result = ipc(core,"social_apply",owner_id=scope.owner_id,character_id=scope.character_id,
