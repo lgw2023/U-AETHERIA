@@ -246,12 +246,8 @@ static NSString *clockText(id number) {
     dispatch_async(_io, ^{
         NSDictionary *result = post(@"proactive_settle", body);
         if (![result[@"status"] isEqual:action] && (!result || [result[@"error"] isEqual:@"unavailable"])) {
-            NSDictionary *read = post(@"proactive_event", key);
-            if ([read[@"status"] isEqual:action]) result = read;
-            else if ([action isEqual:@"displayed"] && [read[@"status"] isEqual:@"claimed"])
-                result = post(@"proactive_settle", body);
-            else if (([action isEqual:@"closed"] || [action isEqual:@"continued"]) &&
-                     [read[@"status"] isEqual:@"displayed"]) result = post(@"proactive_settle", body);
+            // An ambiguous delivery is recovered from the original ledger entry only.
+            result = post(@"proactive_event", key);
         }
         BOOL ok = [result[@"status"] isEqual:action];
 #ifdef PET_INSTRUMENTATION
@@ -508,6 +504,7 @@ static NSString *clockText(id number) {
     NSDictionary *binding = _binding;
     if (binding.count) dispatch_async(_io, ^{ post(@"proactive_retire", @{@"binding":binding}); });
     dispatch_sync(_io, ^{});
+    _inFlight = NO;
 }
 
 #ifdef PET_INSTRUMENTATION
