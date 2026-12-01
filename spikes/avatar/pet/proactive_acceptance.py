@@ -17,6 +17,7 @@ import time
 from threading import Event, Thread
 from contextlib import contextmanager
 
+from aetheria_m0.proactive_generation import INSTRUCTION
 from aetheria_m0.store import Store
 from evidence import FULL_RESIDENCY_SECONDS, dist
 from history_window_acceptance import cash, save
@@ -335,7 +336,19 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
             db.row_factory = sqlite3.Row
             attempts = [dict(r) for r in db.execute("SELECT * FROM proactive_attempts")]
         if seconds == FULL_RESIDENCY_SECONDS:
-            assert len(attempts) == 4 and all(r["sent_at"] for r in attempts)
+            assert len(attempts) == 4
+            if contextual:
+                posted = [r for r in attempts if r["sent_at"] is not None]
+                assert len(posted) == len(endpoint.requests) - 1
+                assert all(r["delivery"] == "suppressed" and r["outcome"].startswith("context_")
+                           for r in attempts if r["sent_at"] is None)
+                for body in (r for r in endpoint.requests if r.get("system") == INSTRUCTION):
+                    msg, = body["messages"]
+                    block, = msg["content"]
+                    assert json.loads(block["text"]) == dict(trigger="scheduled_check_in", display_name="合成陪伴角色", language="zh")
+                assert sum(r.get("system") == INSTRUCTION for r in endpoint.requests) == len(posted)
+            else:
+                assert all(r["sent_at"] for r in attempts)
         save(out/"generation.json",dict(attempts=attempts,requests=endpoint.requests))
         timing.update(admissions=len(attempts), explicit_http=1)
     else:
@@ -345,7 +358,8 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
     if seconds == FULL_RESIDENCY_SECONDS:
         if model:
             assert counts["closed"] >= 1 and any(r["outcome"] == "budget_exhausted" for r in events)
-            assert len(endpoint.requests) == 5 and any(r["outcome"] == "silent" for r in events)
+            if not contextual:
+                assert len(endpoint.requests) == 5 and any(r["outcome"] == "silent" for r in events)
         else:
             assert counts["expired"] and counts["closed"] >= 2 and timing["displayed"] >= 3 and len(events) <= 256
             assert suppression_observed and counts["suppressed"]
