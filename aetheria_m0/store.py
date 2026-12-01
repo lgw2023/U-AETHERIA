@@ -13,10 +13,11 @@ from .memory_retrieval import KeywordRetrieval, MemoryProjection
 from .perception import PermissionService
 from .persona import Persona
 from .relationship import Relationship
+from .social_companion import SocialCompanion
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 17
+VERSION = 18
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -45,6 +46,7 @@ class Store:
             evidence = SocialEvidence(self.memory, self.memory_projection)
             self.relationship = Relationship(evidence, self.conversations)
             self.emotion = Emotion(evidence, policies=emotion_policies)
+            self.social_companion = SocialCompanion(self)
             self.social_projection = LocalSocialProjection(self.relationship, self.emotion)
             self.cognitive = CognitiveContextOrchestrator(self)
         except Exception:

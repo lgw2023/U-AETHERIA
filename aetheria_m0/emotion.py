@@ -1,8 +1,8 @@
 """Character-only short-lived affect and read-time temporal projection."""
 from .identity import Rejected, new_id, now_ms
 from .memory import VISIBILITY, time_bound
-from .social_evidence import expected_version
-from .social_signals import LocalSocialAdapter, emotion_proposal
+from .social_evidence import expected_version, write_transaction
+from .social_signals import DAILY_POLICY, DAILY_TTL, HoldWindow, DailySocialAdapter, emotion_proposal
 
 KEY = "(owner_id,character_id,subject_actor_id)=(?,?,?)"
 UNKNOWN = {"state": "unknown", "precision": "unknown"}
@@ -12,8 +12,8 @@ class Emotion:
     def __init__(self, evidence, *, adapter=None, clock=now_ms, policies=None):
         self.evidence, self.clock = evidence, clock
         self.db = evidence.db
-        self.adapter = adapter if adapter is not None else LocalSocialAdapter()
-        self.policies = {} if policies is None else dict(policies)
+        self.adapter = adapter if adapter is not None else DailySocialAdapter()
+        self.policies = {DAILY_POLICY: HoldWindow(), **(policies or {})}
 
     def access(self, character):
         scope, permission = self.evidence.memory.access(character)
@@ -26,6 +26,7 @@ class Emotion:
 
     def evaluate(self, character, subject, memory_id, memory_version, permission, expected, policy, ttl_ms):
         if (not isinstance(policy, str) or not 1 <= len(policy) <= 64 or policy not in self.policies
+                or (policy == DAILY_POLICY and ttl_ms != DAILY_TTL)
                 or type(ttl_ms) is not int or not 1 <= ttl_ms <= 3_600_000):
             raise Rejected("invalid_request")
         key, actual = self.access(character)
@@ -39,8 +40,7 @@ class Emotion:
         proposed = self.adapter.emotion(dict(memory))
         if proposed is None:
             return {"candidate_id":None, "status":"no_signal"}
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        with write_transaction(self.db):
             key, actual = self.access(character)
             if actual != permission:
                 raise Rejected("evidence_unavailable")
@@ -66,7 +66,9 @@ class Emotion:
                 return {"candidate_id":prior["id"], "status":self.inspect(character, prior["id"])["status"]}
             observed, received = ref["occurred_at"], ref["received_at"]
             until = observed + ttl_ms
-            if now >= until:
+            if self.stopped(key, observed):
+                return {"candidate_id":None, "status":"stopped"}
+            if self.expired(key, policy, until, now):
                 return {"candidate_id":None, "status":"expired"}
             latest = self.latest(key, expected)
             if latest and (observed, received, ref["history_seq"]) <= self.observation_order(latest):
@@ -99,16 +101,38 @@ class Emotion:
     def latest(self, key, version):
         row = self.db.execute(f"SELECT candidate_id FROM emotion_state_versions WHERE {KEY} AND version=?",
                               (*key, version)).fetchone()
-        return self.candidate(key[:2], row["candidate_id"]) if row else None
+        return self.candidate(key[:2], row["candidate_id"]) if row and row["candidate_id"] else None
 
     @staticmethod
     def observation_order(row):
         return row["observed_at"], row["received_at"], row["history_seq"]
 
+    def expired(self, key, policy, until, now):
+        if policy != DAILY_POLICY:
+            return now >= until
+        floor = self.db.execute("""
+            SELECT expired_through FROM emotion_expiry_floor WHERE owner_id=? AND character_id=?
+        """, key[:2]).fetchone()
+        if floor and until <= floor[0]:
+            return True
+        if now < until:
+            return False
+        with write_transaction(self.db):
+            self.db.execute("""INSERT INTO emotion_expiry_floor VALUES (?,?,?)
+                ON CONFLICT(owner_id,character_id) DO UPDATE SET
+                expired_through=max(excluded.expired_through,expired_through)""", (*key[:2], now))
+        return True
+
+    def stopped(self, key, observed):
+        return self.db.execute(f"""SELECT 1 FROM emotion_state_versions WHERE {KEY}
+            AND candidate_id IS NULL AND updated_at>=? LIMIT 1""", (*key, observed)).fetchone() is not None
+
     def invalidations(self, row, permission, now):
         reasons = [item[0] for item in self.db.execute("""
             SELECT reason FROM emotion_invalidations WHERE candidate_id=? ORDER BY reason
         """, (row["id"],))]
+        if self.stopped((row["owner_id"], row["character_id"], row["subject_actor_id"]), row["observed_at"]):
+            reasons.append("stopped")
         if not reasons and not self.evidence.live(row["evidence_set_id"], permission, now):
             reasons.append("evidence_unavailable")
         return reasons
@@ -124,19 +148,33 @@ class Emotion:
                 status = "invalid"
             elif row["base_version"] != self.head(key):
                 status = "stale"
-            elif now >= row["valid_until"]:
+            elif self.expired(key, row["policy"], row["valid_until"], now):
                 status = "expired"
         return {**row, "scope_id":VISIBILITY, "status":status, "invalidations":invalid,
                 "signal":row["signal"] if not invalid else None, "reason":row["reason"] if not invalid else None,
                 "evidence_refs":self.evidence.rows(row["evidence_set_id"]) if not invalid else []}
 
     def review(self, character, request_key, change):
-        with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+        if change["action"] == "accept":
+            key, _ = self.access(character)
+            candidate = self.candidate(key[:2], change["candidate_id"])
+            self.expired(key, candidate["policy"], candidate["valid_until"], self.clock())
+        with write_transaction(self.db):
             key, permission = self.access(character)
             prior = self.evidence.replay("emotion_reviews", key[:2], request_key, change)
             if prior is not None:
                 return prior
+            if change["action"] == "stop":
+                version, now = self.head(key), self.clock()
+                expected_version(change["expected_version"], version)
+                row = self.latest(key, version)
+                if not row:
+                    raise Rejected("not_found")
+                self.db.execute("INSERT INTO emotion_state_versions VALUES (?,?,?,?,?,NULL,?)",
+                                (*key, version+1, version, max(now, row["observed_at"])))
+                result = {"version":version+1, "candidate_id":None, "action":"stop"}
+                self.evidence.review("emotion_reviews", key[:2], request_key, change, result, now)
+                return result
             row = self.candidate(key[:2], change["candidate_id"])
             if row["status"] != "pending":
                 raise Rejected("review_closed")
@@ -149,7 +187,7 @@ class Emotion:
                 expected_version(row["base_version"], head)
                 if self.invalidations(row, permission, now):
                     raise Rejected("evidence_unavailable")
-                if now >= row["valid_until"]:
+                if self.expired(key, row["policy"], row["valid_until"], now):
                     raise Rejected("expired")
                 self.db.execute("INSERT INTO emotion_state_versions VALUES (?,?,?,?,?,?,?)",
                                 (*key, head+1, head or None, row["id"], now))
@@ -170,14 +208,14 @@ class Emotion:
                   "observed_at":None, "updated_at":None, "valid_until":None, "validity":"unknown", **UNKNOWN}
         row = self.latest(key, version)
         if row is None:
-            return result
+            return {**result, "validity":"stopped" if version else "unknown"}
         updated = self.db.execute(f"SELECT updated_at FROM emotion_state_versions WHERE {KEY} AND version=?",
                                   (*key, version)).fetchone()[0]
         result.update(observed_at=row["observed_at"], updated_at=updated, valid_until=row["valid_until"])
         if self.invalidations(row, permission, now):
             return {**result, "validity":"invalid"}
         effective_now = max(now, updated)
-        if effective_now >= row["valid_until"]:
+        if self.expired(key, row["policy"], row["valid_until"], effective_now):
             return {**result, "validity":"expired"}
         policy = self.policies.get(row["policy"])
         if policy is None:

@@ -2,6 +2,7 @@
 from hashlib import sha256
 import json
 
+from .social_signals import shared_topic
 from .identity import Rejected, new_id, now_ms, version_check
 from .memory_extractor import LocalChineseExtractor, RULES_VERSION, Source, admitted_claim, allowed_edit
 
@@ -125,7 +126,7 @@ class Memory:
                     AND (status='rejected' OR (status='accepted' AND memory_id=? AND permission_version=?))))
             ORDER BY created_at,id LIMIT 1
         """, (*scope, signature, subject, claim.memory_type, claim.topic, claim.content,
-              current["id"] if current and current["content"] == claim.content else None, permission)).fetchone()
+              current["id"] if current and current["content"] == claim.content and not shared_topic(claim.topic) else None, permission)).fetchone()
         if prior:
             if claim.explicit_request:
                 self.db.execute("UPDATE memory_candidates SET explicit_request=1 WHERE id=?", (prior["id"],))
@@ -298,16 +299,30 @@ class Memory:
             raise Rejected("version_conflict")
         if current and current["permission_version"] != permission:
             raise Rejected("evidence_unavailable")
-        if current and current["content"] == row["content"]:
+        same_content = current and current["content"] == row["content"]
+        additional_sources = same_content and shared_topic(row["topic"])
+        if same_content and not additional_sources:
             memory_id, version = current["id"], current["version"]
         else:
-            if (current is not None) != (action == "update"):
+            if additional_sources:
+                # A subsequent completed experience needs a new, explicitly approved
+                # version. Frozen source links of the older MemoryVersion stay intact.
+                previous = self.usable_ids(scope, permission, memory=current["id"], version=current["version"])
+                evidence = list(dict.fromkeys([*previous, *evidence]))
+            elif (current is not None) != (action == "update"):
                 raise Rejected("memory_conflict")
             if current and current["change_reason"] == "user_correction" and row["occurred_at"] <= current["created_at"]:
                 raise Rejected("version_conflict")
             valid_from = time_bound(change.get("valid_from", row["occurred_at"]))
             valid_until = change.get("valid_until")
-            if valid_from > timestamp or (current and valid_from <= current["valid_from"]):
+            if additional_sources:
+                valid_from = timestamp
+                if current["valid_until"] is not None and current["valid_until"] <= timestamp:
+                    raise Rejected("evidence_unavailable")
+                if "valid_until" not in change:
+                    valid_until = current["valid_until"]
+            if valid_from > timestamp or (current and (valid_from < current["valid_from"]
+                    or valid_from == current["valid_from"] and not additional_sources)):
                 raise Rejected("invalid_request")
             if valid_until is not None and time_bound(valid_until) <= valid_from:
                 raise Rejected("invalid_request")

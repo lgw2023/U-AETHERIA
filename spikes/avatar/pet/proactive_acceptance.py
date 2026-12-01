@@ -59,7 +59,7 @@ def received(pet, event, received_action, after=0):
                     and r["event_id"] == event and r["ok"], after)
 
 
-def wait_display(pet, core, after, timeout):
+def wait_display(pet, core, after, timeout, *, expression="自然微笑"):
     image = pet.wait(lambda r: r["kind"] == "proactive_native", after, timeout)
     event = image["event_id"]
     ack = received(pet, event, "displayed", after)
@@ -67,7 +67,7 @@ def wait_display(pet, core, after, timeout):
     assert durable["displayed_at"] == ack["result"]["displayed_at"]
     assert json.loads(durable["stages"]) == image["stages"]
     assert image["digest"] and not image["became_key"] and durable["message"] == image["message"]
-    assert image["expression"] == "自然微笑" and image["draw_ms"] > 0
+    assert image["expression"] == expression and image["draw_ms"] > 0
     return image, ack
 
 
@@ -212,8 +212,12 @@ def generation_preflight(pet, endpoint, core, scope, out, frame, visible, interv
     return image
 
 
-def residency(pet, endpoint, core, scope, out, visible, interval, seconds, connection=None, model=False, contextual=False):
+def residency(pet, endpoint, core, scope, out, visible, interval, seconds, connection=None, model=False, contextual=False, social=False):
     frame = place(pet, visible, out)
+    if social:
+        from social_acceptance import preflight, verify_image
+        preflight(pet, endpoint, scope, out)
+        (out / "preflight.json").rename(out / "chat-preflight.json")
     if model:
         image = generation_preflight(pet,endpoint,core,scope,out,frame,visible,interval,contextual)
         tip = image["tip_window"]
@@ -225,7 +229,9 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
         action(pet, "consent")
         pet.wait(lambda r: r["kind"] == "proactive_settings" and r["settings"].get("enabled"), after)
         action(pet, "hide_settings")
-        image, ack = wait_display(pet, core, after, interval + 18)
+        image, ack = wait_display(pet, core, after, interval + 18, expression="认真" if social else "自然微笑")
+        if social:
+            save(out/"social-frozen.json",verify_image(core, image))
         tip = image["tip_window"]
         assert image["pet_window"] == frame["window_number"]
         subprocess.run([visible, str(frame["window_number"]), str(tip)], check=True)
@@ -234,7 +240,7 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
         received(pet, image["event_id"], "closed")
         if seconds > 0:
             # Keep a real later prompt visible past its deadline, then close subsequent prompts.
-            next_image, _ = wait_display(pet, core, pet.runtime.sequence, interval + 18)
+            next_image, _ = wait_display(pet, core, pet.runtime.sequence, interval + 18, expression="认真" if social else "自然微笑")
         else:
             next_image = None
     status = ipc(core, "status")
@@ -249,6 +255,8 @@ def residency(pet, endpoint, core, scope, out, visible, interval, seconds, conne
     baseline = cash(core), len(endpoint.requests)
     if model:
         assert baseline[0][:2] == [1,1] and baseline[1] == 2
+    elif social:
+        assert baseline[0][:2] == [3,0] and baseline[1] == 3
     else:
         assert baseline == ([0, 0, 0], 0)
     samples, closed = [], set()
@@ -409,7 +417,7 @@ def run(opts):
         endpoint = stack.enter_context(provider())
         if opts.model:
             args.start_host, args.provider_port = "live", None
-            route = configure_route(core, endpoint, calls=2)
+            route = configure_route(core, endpoint, calls=4 if opts.social_matrix else 2)
             stack.enter_context(patch.dict(os.environ,{route["credential_ref"]:endpoint.key}))
             replies = iter(['{"kind":"speak","text":"想聊一会儿吗？"}', '{"kind":"silent"}',
                             '{"kind":"speak","text":"我在这里，想说说话吗？"}', '{"kind":"silent"}'])
@@ -431,11 +439,15 @@ def run(opts):
             synthetic_art(stack)
             connection = None
             pet = stack.enter_context(session(args, binary, Catalog(out/"assets"), out/"trace.jsonl"))
-        if opts.residency or opts.model:
+        if opts.social_matrix:
+            from social_acceptance import matrix
+            matrix(pet, endpoint, core, scope, out, visible, opts.interval, opts.model)
+            pids = set()
+        elif opts.residency or opts.model:
             with ExitStack() as observers:
                 if opts.model:
                     observers.enter_context(sdk_samples(ipc(core,"status")["core_pid"],out))
-                pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection, opts.model, opts.contextual)
+                pids = residency(pet, endpoint, core, scope, out, visible, opts.interval, opts.seconds, connection, opts.model, opts.contextual, opts.social)
             if opts.model:
                 settings(pet,"open",lambda r:bool(r["settings"]))
                 if opts.contextual:
@@ -476,6 +488,8 @@ if __name__ == "__main__":
     cli.add_argument("--app", type=Path)
     cli.add_argument("--binary", type=Path)
     cli.add_argument("--drop-receipt", action="store_true")
+    cli.add_argument("--social", action="store_true")
+    cli.add_argument("--social-matrix", action="store_true")
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--contextual", action="store_true")
     cli.add_argument("--residency", action="store_true")

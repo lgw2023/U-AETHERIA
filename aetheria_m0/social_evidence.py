@@ -1,9 +1,20 @@
 """Shared evidence and review primitives for two independent Core domains."""
+from contextlib import contextmanager
 import json
 
 from .identity import Rejected, new_id
 from .memory import digest, time_bound
 from .memory_extractor import Source, admitted_claim
+
+
+@contextmanager
+def write_transaction(db):
+    if db.in_transaction:
+        yield
+    else:
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            yield
 
 
 def expected_version(expected, current):
@@ -25,7 +36,7 @@ class SocialEvidence:
                 continue
             raw = self.memory.collect_source(scope, ref["source_event_id"])
             turn = self.db.execute("SELECT state FROM turns WHERE operation=?", (raw["operation"],)).fetchone()
-            claim = admitted_claim(Source(raw["kind"], raw["actor_kind"], raw["content"] or "", raw["state"]))
+            claim = admitted_claim(Source(raw["kind"], raw["actor_kind"], raw["content"] or "", raw["state"]), ref["rules_version"])
             if (turn and turn["state"] == "completed" and raw["actor_kind"] == "owner" and claim
                     and raw["occurred_at"] <= now and raw["received_at"] <= now
                     and (claim.memory_type, claim.topic, claim.content) ==

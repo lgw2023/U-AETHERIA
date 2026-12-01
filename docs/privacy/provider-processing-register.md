@@ -111,3 +111,7 @@ SDK 的 `initialize` 校验 provider/model 并接受 `maxTokens`。定制单模�
 local_capture 的本机接收方是 Core。proactive_use 按 Owner、资料安装标识、角色和会话权限版本单独授权，数据类别限 idle_state。Helper 读取距最近输入的间隔，向 Core 发出的观察只含粗粒度状态及租约校验所需元数据。只有已配置敏感排除且另有有效前台应用许可时，Helper 才在内部核对应用标识。Core 在内存中短暂保留观察，持久账本记录授权、既有调度事件及最小结算原因。
 
 Provider 仍按 A22 的 scheduled_check_in 使用固定指令、角色名称、语言和核准的可选人格字段。空闲或恢复状态、应用身份、时间戳及观察标识不会进入请求。普通聊天、记忆和关系记录与本机感知分开。[验收证据](../quality/avatar-a23-contextual-companion-acceptance.md)
+
+## AVA-A24 本机用途
+
+关系和角色情绪评估使用版本化的本机明确陈述规则。审核、纠正、固定短句选择、表情选择及其展示回执均在当前资料中处理。角色关系与自身情绪有独立用途开关，默认关闭。A22 获准生成短句时沿用原请求字段。关系、角色情绪、活动、记忆与来源引用留在本机。A24 不启用 `--social-context`。

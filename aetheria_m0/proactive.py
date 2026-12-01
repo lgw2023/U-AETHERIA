@@ -4,9 +4,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 import json
+import re
 import time
 
 from .contextual_companion import ContextualCompanion
+from .social_companion import PHRASES
 from .identity import LEGACY, Rejected, new_id, now_ms, version_check
 
 TICK = 5
@@ -14,6 +16,8 @@ LEASE = 8
 MAX_LATENESS = 20_000
 TTL = 90_000
 EVENT_LIMIT = 256
+VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
+                    "work/E01", "work/W01", "work/E07"}
 POLICY_VERSION = 1
 FREQUENCIES = {"hourly": 3_600_000, "occasional": 10_800_000, "rare": 21_600_000}
 MESSAGES = ("我在这里。想聊的话，随时叫我。", "今天过得怎么样？", "有空的话，要不要聊一会儿？")
@@ -217,6 +221,12 @@ class Proactive:
         if not event:
             return None
         if now >= event["expires_at"]:
+            # Observing the event's emotion deadline also retires the underlying
+            # daily state, including when the next wall-clock sample goes backwards.
+            expression = self.frozen(event).get("expression")
+            if expression and now >= expression["valid_until"]:
+                self.store.emotion.expired((event["owner_id"], event["character_id"]), expression["policy"],
+                                          expression["valid_until"], now)
             self.end(event, now, "expired", "ttl")
             return None
         p = self.presence
@@ -231,6 +241,8 @@ class Proactive:
             reason = "binding_changed"
         else:
             reason = self.gate(p, settings, now, mono)
+        if not reason and not self.store.social_companion.live(event, self.frozen(event)):
+            reason = "social_state_changed"
         if not reason and event["content_mode"] == "model":
             try:
                 self.generator.current(event)
@@ -287,6 +299,16 @@ class Proactive:
                 self.context.return_until = 0
             else:
                 message = MESSAGES[(due // self.frequencies[settings["frequency"]]) % len(MESSAGES)]
+        frozen = {}
+        expires = now + TTL
+        if not outcome:
+            frozen = self.store.social_companion.snapshot(presence.scope[:2], presence.stamp[0],
+                                                        mode == "local" and reason != "resumed_interaction", True)
+            if "wording" in frozen:
+                reason = "reviewed_relationship"
+                message = PHRASES[frozen["wording"]["state"]]
+            for item in frozen.values():
+                expires = min(expires, item["valid_until"] or expires)
         status = "suppressed" if outcome else "pending"
         self.db.execute("UPDATE proactive_settings SET next_due=? WHERE (owner_id,character_id)=(?,?)",
                         (now + self.frequencies[settings["frequency"]], *presence.scope[:2]))
@@ -296,8 +318,10 @@ class Proactive:
                 due_at,created_at,expires_at,status,outcome,settled_at,content_mode)
             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (event, *presence.scope, *presence.stamp, settings["version"], presence.surface,
-              POLICY_VERSION, reason, message, due, now, now + TTL, status, outcome,
+              POLICY_VERSION, reason, message, due, now, expires, status, outcome,
               now if outcome else None, mode))
+        if frozen:
+            self.db.execute("INSERT INTO proactive_social VALUES(?,?,NULL)", (event, json.dumps(frozen)))
         self.db.execute("""
             DELETE FROM proactive_events WHERE rowid <=
                 (SELECT rowid FROM proactive_events ORDER BY rowid DESC LIMIT 1 OFFSET ?)
@@ -306,8 +330,20 @@ class Proactive:
         self.last_reason = key
         self.counts[key] = self.counts.get(key, 0) + 1
 
+    def frozen(self, event):
+        row = self.db.execute("SELECT frozen FROM proactive_social WHERE event_id=?", (event["event_id"],)).fetchone()
+        return json.loads(row[0]) if row else {}
+
     def project(self, event):
         info = {}
+        social = self.db.execute("SELECT frozen,visual FROM proactive_social WHERE event_id=?", (event["event_id"],)).fetchone()
+        if social:
+            frozen = json.loads(social["frozen"])
+            if self.store.social_companion.live(event, frozen):
+                info["social"] = {purpose:{"state":ref["state"], "version":ref["version"], "policy":ref["policy"]}
+                                  for purpose, ref in frozen.items()}
+            if social["visual"]:
+                info["visual"] = json.loads(social["visual"])
         if event["content_mode"] == "model":
             attempt = self.db.execute("SELECT categories,generation FROM proactive_attempts WHERE event_id=?",
                                       (event["event_id"],)).fetchone()
@@ -376,7 +412,7 @@ class Proactive:
                 return {}
             if method == "proactive_claim" and event["status"] == "pending":
                 self.db.execute("UPDATE proactive_events SET status='claimed' WHERE event_id=?", (event["event_id"],))
-                return {**self.project(event), "status": "claimed"}
+                return {**self.project(event), "status": "claimed", "social_visual_receipt":True}
             if method == "proactive_validate":
                 return {"valid": event["status"] == "claimed", "valid_until": self.context.state(scope)[1]}
             if method == "proactive_settle":
@@ -386,11 +422,31 @@ class Proactive:
     def settle(self, event, request, now):
         action, stages = request["action"], request["stages"]
         if action == "displayed" and stages == STAGES:
+            if event["status"] not in ("claimed", "displayed"):
+                return {}
+            visual = request.get("visual")
+            if visual is None and self.frozen(event):
+                raise Rejected("visual_required")
+            if visual is not None:
+                if (not isinstance(visual, dict) or visual.keys() != {"resource","digest","fallback"}
+                        or not isinstance(visual["resource"], str) or visual["resource"] not in VISUAL_RESOURCES or type(visual["fallback"]) is not bool
+                        or not isinstance(visual["digest"], str) or not re.fullmatch("[a-f0-9]{64}", visual["digest"])):
+                    raise Rejected("invalid_request")
+                prior = self.db.execute("SELECT visual FROM proactive_social WHERE event_id=?",
+                                        (event["event_id"],)).fetchone()
+                if event["status"] == "displayed" and (not prior or not prior[0] or json.loads(prior[0]) != visual):
+                    raise Rejected("id_conflict")
+                self.db.execute("""INSERT INTO proactive_social VALUES(?,'{}',?)
+                    ON CONFLICT(event_id) DO UPDATE SET visual=excluded.visual WHERE visual IS NULL""",
+                                (event["event_id"], json.dumps(visual)))
             if event["status"] == "claimed":
                 self.db.execute("""
                     UPDATE proactive_events SET status='displayed', displayed_at=?, stages=? WHERE event_id=?
                 """, (now, json.dumps(STAGES), event["event_id"]))
-            return {"status": "displayed", "displayed_at": event["displayed_at"] or now}
+            receipt = {"status": "displayed", "displayed_at": event["displayed_at"] or now}
+            if visual is not None:
+                receipt.update(event_id=event["event_id"], visual=visual)
+            return receipt
         if stages == [] and action in ("closed", "continued") and event["status"] == "displayed":
             self.end(event, now, action, "user")
             return {"status": action}
@@ -400,7 +456,8 @@ class Proactive:
         return {}
 
     def command(self, method, request, scope, valid_id):
-        if scope == LEGACY or request.keys() - {"id", "method"} != INPUTS[method]:
+        optional = {"visual"} if method == "proactive_settle" and request.get("action") == "displayed" else set()
+        if scope == LEGACY or request.keys() - {"id", "method"} - optional != INPUTS[method]:
             raise Rejected("invalid_request")
         if method in SETTINGS:
             if request["owner_id"] != scope.owner_id:

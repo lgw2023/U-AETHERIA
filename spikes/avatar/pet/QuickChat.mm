@@ -5,6 +5,7 @@
 #import "LifecycleWindow.h"
 #import "ConversationWindow.h"
 #import "PersonaWindow.h"
+#import "SocialWindow.h"
 #import "../apple/Spike.h"
 
 static const NSUInteger HistoryPageLimit = 2;
@@ -54,6 +55,9 @@ static NSString *failure(NSString *code) {
     BOOL _archived;
     NSNumber *_permission;
     PersonaWindow *_persona;
+    SocialWindow *_social;
+    NSButton *_openSocial;
+    NSString *_socialOwner;
     NSString *_personaOwner;
     NSButton *_openPersona;
     NSString *_ownerID, *_refreshCandidate;
@@ -112,6 +116,7 @@ static NSString *failure(NSString *code) {
         _bind = [bind copy];
         _memory = [MemoryWindow new];
         _persona = [PersonaWindow new];
+        _social = [SocialWindow new];
         _profile = [ProfileWindow new];
         _service = [ServiceWindow new];
         _manager = [LifecycleWindow new];
@@ -391,10 +396,11 @@ static NSString *failure(NSString *code) {
     [_conversations setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     _newCharacter = [self button:@"新建角色…" action:@selector(openProfile:)];
     _editProfile = [self button:@"编辑资料…" action:@selector(openProfile:)];
+    _openSocial = [self button:@"关系与情绪…" action:@selector(openSocial:)];
     _openPersona = [self button:@"角色人格…" action:@selector(openPersona:)];
     _manage = [self button:@"管理角色…" action:@selector(openManager:)];
     _manageConversations = [self button:@"管理会话…" action:@selector(openConversationManager:)];
-    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona,_manage,_manageConversations]];
+    NSStackView *profiles = [NSStackView stackViewWithViews:@[_newCharacter,_editProfile,_openPersona,_openSocial,_manage,_manageConversations]];
     _memoryButton = [self button:@"角色记忆" action:@selector(openMemory:)];
     _serviceButton = [self button:@"文字服务…" action:@selector(openService:)];
     _resetContext = [self button:@"重新开始上下文…" action:@selector(resetContext:)];
@@ -450,6 +456,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)coreRestarted {
+    [_social close];
     ++_resetBindingRevision;
     [_conversationManager invalidateSearch];
     [_service coreRestarted];
@@ -473,6 +480,7 @@ static NSString *failure(NSString *code) {
         [self invalidateReplyProjection];
         [self refresh];
     }
+    [_social invalidate];
     [_persona memoryChanged:character];
 }
 - (void)openService:(id)sender { [_service open]; }
@@ -508,6 +516,7 @@ static NSString *failure(NSString *code) {
     if (![method isEqual:@"manage_copy"]) {
         [_conversationManager close];
         [_profile invalidateCharacter:character];
+        [_social close];
         [_persona closeForCharacter:character];
         if ([_scope[@"character_id"] isEqual:character]) {
             ++_sourceRevision;
@@ -528,6 +537,9 @@ static NSString *failure(NSString *code) {
     else [self choices:candidate ?: @""];
 }
 
+- (void)openSocial:(id)sender {
+    [_social openForOwner:_socialOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
+}
 - (void)openPersona:(id)sender {
     [_persona openForOwner:_personaOwner character:_characters.selectedItem.representedObject name:_characters.selectedItem.title];
 }
@@ -535,7 +547,7 @@ static NSString *failure(NSString *code) {
     [_profile openForOwner:_ownerID character:sender == _editProfile ? _characters.selectedItem.representedObject : nil];
 }
 - (void)openMemory:(id)sender { [self clearBasis]; [_memory open]; }
-- (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
+- (void)stop { [_conversationManager close]; [_service close]; [_manager close]; [_persona close]; [_social close]; [_profile close]; [self clearBasis]; [_memory close]; [_timer invalidate]; _timer = nil; }
 - (void)windowWillClose:(NSNotification *)note { ++_revision; ++_resetBindingRevision; [self stop]; }
 
 - (NSURL *)resetJournal {
@@ -650,6 +662,7 @@ static NSString *failure(NSString *code) {
     _retryPage.enabled = canRead;
     _manage.enabled = !_busy && _managerOwner != nil;
     _newCharacter.enabled = !_busy && _ownerID != nil;
+    _openSocial.enabled = !_busy && _socialOwner && _characters.selectedItem.representedObject;
     _openPersona.enabled = !_busy && _personaOwner && _characters.selectedItem.representedObject;
     _editProfile.enabled = _newCharacter.enabled && _managerOwner && _characters.selectedItem.representedObject != nil;
     NSString *candidate = _conversations.selectedItem.representedObject;
@@ -741,6 +754,7 @@ static NSString *failure(NSString *code) {
 
 - (void)takeScope:(NSDictionary *)scope {
     if (![_scope isEqual:scope]) {
+        [_social close];
         ++_resetBindingRevision;
         [_memory bind:@{} title:@"正在校验角色与会话"];
         NSString *old = _scope[@"conversation_id"];
@@ -796,7 +810,7 @@ static NSString *failure(NSString *code) {
 - (void)conversationCandidateChanged:(id)sender { [self controls]; }
 - (void)characterChanged:(id)sender {
     [_conversationManager close];
-    [_persona close];
+    [_persona close]; [_social close];
     [_profile close];
     [self choices:_characters.selectedItem.representedObject];
 }
@@ -818,6 +832,7 @@ static NSString *failure(NSString *code) {
             self->_managerOwner = nil;
             self->_conversationOwner = nil;
             [self->_conversationManager close];
+            [self->_social close]; self->_socialOwner = nil;
             self->_personaOwner = nil;
             [self->_persona close];
             self->_ownerID = nil;
@@ -845,6 +860,11 @@ static NSString *failure(NSString *code) {
             self->_create.title = [r[@"pending_create"] boolValue] ? @"继续新建" : @"新建会话";
             self->_manage.toolTip = managerOwner ? nil : @"本机 Core 未提供角色生命周期回执";
             self->_personaOwner = [r[@"persona_review"] integerValue] == 1 ? r[@"owner_id"] : nil;
+            NSString *socialOwner = [r[@"social_companion"] integerValue] == 1 ? r[@"owner_id"] : nil;
+            if (![self->_socialOwner isEqual:socialOwner] || ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]])
+                [self->_social close];
+            self->_socialOwner = socialOwner;
+            self->_openSocial.toolTip = socialOwner ? nil : @"请升级本机 Core 以审核关系与角色情绪";
             self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_newCharacter.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
@@ -976,6 +996,7 @@ static NSString *failure(NSString *code) {
 }
 
 - (void)refresh {
+    [_social follow];
 #ifdef PET_INSTRUMENTATION
     if (_pauseStream) return;
 #endif
@@ -1024,6 +1045,7 @@ static NSString *failure(NSString *code) {
         BOOL rotated = self->_permission && ![self->_permission isEqual:permission];
         if (rotated || (archived && !self->_archived && [r[@"character_state"] isEqual:@"archived"])) {
             [self->_profile invalidateCharacter:self->_scope[@"character_id"]];
+            [self->_social close];
             [self->_persona closeForCharacter:self->_scope[@"character_id"]];
         }
         if (rotated) {
@@ -1416,6 +1438,11 @@ static NSString *failure(NSString *code) {
     if ([action isEqual:@"manager"]) {
         if ([command[@"manager"] isEqual:@"open"] && _manage.enabled) [_manage performClick:nil];
         evidence(@{@"kind":@"chat_probe", @"action":action, @"manager":[_manager probe:command]});
+        return;
+    }
+    if ([action isEqual:@"social"]) {
+        if ([command[@"social"] isEqual:@"open"] && _openSocial.enabled) [_openSocial performClick:nil];
+        evidence(@{@"kind":@"chat_probe", @"action":action, @"social":[_social probe:command]});
         return;
     }
     if ([action isEqual:@"persona"]) {

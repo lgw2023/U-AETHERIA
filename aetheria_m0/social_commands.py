@@ -50,6 +50,8 @@ def command(store, method, request, valid_id):
                 raise Rejected("invalid_request")
             identifier("subject_actor_id", source=change)
             identifier("scope_id", source=change)
+        elif not relationship and action == "stop" and change.keys() == common:
+            pass
         elif action in ("accept", "reject") and change.keys() == common | {"candidate_id"}:
             identifier("candidate_id", source=change)
         else:
