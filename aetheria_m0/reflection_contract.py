@@ -1,7 +1,7 @@
 """Bounded wire contract for an Owner-confirmed personality review."""
 import json
 
-from .assisted_claim import safe
+from .role_observation import behavior_text_safe
 from .identity import Rejected
 from .persona import value_json
 
@@ -30,7 +30,7 @@ def unique(pairs):
 def payload(field, current, observations):
     if field not in FIELDS or not 2 <= len(observations) <= 4:
         raise Rejected("evidence_unavailable")
-    if current and not all(safe(text) for text in current.values()):
+    if current and not all(behavior_text_safe(text) for text in current.values()):
         raise Rejected("ineligible_field_value")
     data = {"field": field, "current": current, "observations": [
         {"number": index, "text": text} for index, text in enumerate(observations, 1)]}
@@ -49,7 +49,7 @@ def result(raw, field, count):
             return None
         if (not isinstance(obj, dict) or obj.keys() != {"kind", "field", "value", "scene", "reason", "evidence"}
                 or obj["kind"] != "suggestion" or obj["field"] != field
-                or not all(safe(obj[k]) for k in ("value", "scene", "reason")) or len(obj["reason"]) > 100):
+                or not all(behavior_text_safe(obj[k]) for k in ("value", "scene", "reason")) or len(obj["reason"]) > 100):
             raise ValueError
         numbers = obj["evidence"]
         if (not isinstance(numbers, list) or not 2 <= len(numbers) <= count

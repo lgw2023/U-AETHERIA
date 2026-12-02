@@ -232,7 +232,7 @@ class AssistedPersona(AssistedMemory):
         if proposal:
             suggestion, reason, numbers = proposal
             field, version = row["field_id"], row["persona_version"]
-            refs = [plan["evidence"][n-1] for n in numbers]
+            refs = plan["evidence"]
             scope2, permission = self.persona.access(scope.character_id)
             current = self.persona.values(scope2, permission, version).get(field)
             if not current or suggestion != current[0]:
@@ -247,6 +247,8 @@ class AssistedPersona(AssistedMemory):
                 self.db.executemany("INSERT INTO evolution_evidence VALUES (?,?,?,?,?,?,?,?,?)",
                     [(*scope2,cid,field,r["memory_id"],r["memory_version"],r["evidence_id"],r["source_event_id"],
                       self.memory.owner_actor()) for r in refs])
+                self.db.executemany("INSERT INTO reflection_evidence_review VALUES (?,?,?,?,?,?)",
+                    [(*scope2,cid,r["evidence_id"],n,n in numbers) for n,r in enumerate(refs,1)])
         status = "candidate" if cid else "no_candidate"
         self.db.execute("UPDATE reflection_attempts SET status=?,candidate_id=? WHERE request_key=?",
                         (status,cid,row["request_key"]))

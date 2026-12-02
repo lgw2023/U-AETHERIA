@@ -16,7 +16,6 @@ TOPICS = {
     "observation.expression_style.analogy": ("expression_style", "用类比解释", r"比作|比喻|类比|打比方"),
     "observation.interaction_preference.options": ("interaction_preference", "提供选择", r"选项|选择|两种|几种|方案"),
     "observation.interaction_preference.followup": ("interaction_preference", "追问与核对", r"追问|核对|跟进|补问"),
-
 }
 EXCLUDED = re.compile(r"希望|要求你|想让你|盼望|明天|将会|请先|你应该|下次|将来|以后|应该|我喜欢|我想要|我更喜欢|我宁愿|请你|能否|会不会|好像|似乎|大概|猜|转述|据说|假如|如果|第三方|朋友|同事|他们|她|他说|拒绝|离线|付费|频率|桌面|屏幕|心情|关系|自称|自述")
 END = "。！!"
@@ -36,11 +35,23 @@ def selection(source, start, end, topic):
     return quote
 
 
+def behavior_text_safe(text):
+    if not isinstance(text, str):
+        return False
+    # The A25 extractor excludes example framing and negative Owner preferences.
+    # These particular verb phrases describe observed behavior. Check a normalized
+    # copy while preserving the exact original text for review and transport.
+    checked = unicodedata.normalize("NFKC",text).replace("我观察到你","我注意到你")
+    checked = re.sub(r"举例(?=说明|解释|论证|再|子)", "用例子", checked)
+    checked = re.sub(r"并没有(?=先问|先询问|先确认|先概括|先总结|回应|倾听)", "没有", checked)
+    return assisted_claim.safe(checked)
+
+
 def eligible(topic, text):
     if topic not in TOPICS or not isinstance(text, str) or not 1 <= len(text) <= 180:
         return False
     normal = unicodedata.normalize("NFKC", text)
-    return (assisted_claim.safe(normal.replace("我观察到你", "我注意到你"))
+    return (behavior_text_safe(normal)
             and not SENSITIVE.search(normal) and not EXCLUDED.search(normal)
             and "你" in normal and not re.search(r"[。！？!?;；]", normal.rstrip(END))
             and not normal.endswith(("?", "？")) and bool(re.search(TOPICS[topic][2], normal)))

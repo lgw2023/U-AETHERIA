@@ -38,6 +38,15 @@ CREATE INDEX reflection_spend ON reflection_attempts(grant_id);
 CREATE INDEX reflection_pending ON reflection_attempts(status) WHERE status='admitted';
 CREATE TRIGGER reflection_chat_priority AFTER INSERT ON queue
  BEGIN UPDATE reflection_attempts SET status='cancelled' WHERE status='admitted'; END;
+-- Every selected observation is a dependency. The model may cite a proper subset.
+CREATE TABLE reflection_evidence_review (
+ owner_id TEXT NOT NULL, character_id TEXT NOT NULL, candidate_id TEXT NOT NULL, evidence_id TEXT NOT NULL,
+ preview_number INTEGER NOT NULL CHECK(preview_number BETWEEN 1 AND 4),
+ model_cited INTEGER NOT NULL CHECK(model_cited IN (0,1)),
+ PRIMARY KEY(owner_id,character_id,candidate_id,evidence_id), UNIQUE(candidate_id,preview_number),
+ FOREIGN KEY(owner_id,character_id,candidate_id,evidence_id)
+   REFERENCES evolution_evidence(owner_id,character_id,candidate_id,evidence_id)
+);
 CREATE TABLE reflection_text_grants (
  owner_id TEXT NOT NULL, character_id TEXT NOT NULL, field_id TEXT NOT NULL,
  origin_version INTEGER NOT NULL, receipt TEXT NOT NULL UNIQUE, binding_hash TEXT NOT NULL, content_hash TEXT NOT NULL,

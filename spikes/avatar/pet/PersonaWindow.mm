@@ -28,6 +28,8 @@ static NSString *valueText(id pair) {
 static NSString *references(NSArray *rows) {
     NSMutableArray *lines = [NSMutableArray new];
     for (NSDictionary *r in rows) {
+        if (r[@"preview_number"]) [lines addObject:[NSString stringWithFormat:@"观察 %@ · %@",
+            r[@"preview_number"],[r[@"model_cited"] boolValue] ? @"模型引用" : @"送审，模型未引用"]];
         if (r[@"quote"]) [lines addObject:[NSString stringWithFormat:@"记忆 %@ v%@\nOwner 原文 %@\n审核值 %@",r[@"memory_id"],r[@"memory_version"],r[@"quote"],r[@"content"]]];
         [lines addObject:[NSString stringWithFormat:@"会话 %@ · 回合 %@\n来源 %@",r[@"conversation_id"],r[@"turn_id"],r[@"source_event_id"]]];
     }

@@ -55,7 +55,7 @@ async def run(dsh):
         ext = cmd("assisted_preview",**extraction)
         cmd("assisted_authorize",review=ext["review"],max_calls=2)
         ext = cmd("assisted_preview",**extraction)
-        proposal = dict(kind="suggestion",field=field,value=value,scene=scene,reason="四条相关观察",evidence=[1,2,3,4])
+        proposal = dict(kind="suggestion",field=field,value=value,scene=scene,reason="前两条提到归纳和解释",evidence=[1,2])
         def reply(prompt,_):
             if "scheduled_check_in" in prompt:
                 return SPEAK
@@ -77,6 +77,8 @@ async def run(dsh):
         await s.core.reflection.task
         cand=cmd("reflection_receipt",request_key=sel["request_key"])["candidate_id"]
         assert cand and s.event(eid)["status"]=="suppressed" and len(s.endpoint.requests)==2
+        selected=persona.inspect(char,cand)["evidence_refs"]
+        assert {r["preview_number"]:bool(r["model_cited"]) for r in selected}=={1:True,2:True,3:False,4:False}
         target=dict(candidate_id=cand,expected_candidate_version=1)
         persona.test_policies[field]="auto_with_evidence"
         rejected("automatic_unavailable",review,"auto",1,**target)
@@ -106,10 +108,10 @@ async def run(dsh):
         review("rollback",4,target_version=2)
         assert persona.values(scope[:2],1,5)[field][1]==2 and not cmd("reflection_text_review",field_id=field)["enabled"]
         allow()
-        store.memory.review(char,refs[0]["memory_id"],new_id(),dict(action="forget",expected_version=1))
+        store.memory.review(char,refs[3]["memory_id"],new_id(),dict(action="forget",expected_version=1))
         assert field not in persona.live_fields(scope,1,5,recipient=s.core.effective_recipient)
         assert not cmd("reflection_sources",field_id=field,after=0)["items"]
-        return dict(posts=len(s.endpoint.requests), autonomous_wire=wire, refs_consumed=len(refs), candidate=cand,
+        return dict(posts=len(s.endpoint.requests), autonomous_wire=wire, refs_consumed=len(refs), cited=[1,2], forgotten_uncited=4, candidate=cand,
                     edited_origin=2, rolled_back_version=5, stale_projection=False)
 
 

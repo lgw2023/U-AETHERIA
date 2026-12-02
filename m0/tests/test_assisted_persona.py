@@ -23,7 +23,10 @@ class ObservationTests(unittest.TestCase):
     def test_selection_and_type_boundaries(self):
         sentence = "你先确认我想听建议还是倾诉。"
         self.assertEqual(selection("刚才讨论了难题。"+sentence,8,8+len(sentence),self.topic),sentence)
-        for text in ("我喜欢你先询问我。","我希望你先问问我。","你觉得我朋友先问比较好。","听说你先问过了。",
+        for text,topic in (("你刚才举例解释了问题。","observation.expression_style.explanation"),
+                           ("你刚才并没有先问我，而是直接给出了建议。",self.topic)):
+            self.assertEqual(selection(text,0,len(text),topic),text)
+        for text in ("举例：你先问了我的意见。","我喜欢你先询问我。","我希望你先问问我。","你觉得我朋友先问比较好。","听说你先问过了。",
                      "如果你先询问。","你可能先问了。","你先问我的银行账号。","你先问我是否要调用工具。",
                      "你刚才问得真好？","我观察到他先问了。","你问我要不要付费。"):
             with self.subTest(text=text), self.assertRaises(Rejected):

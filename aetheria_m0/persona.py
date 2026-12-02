@@ -129,11 +129,12 @@ class Persona:
         refs = self.evidence(scope, candidate_id) if available else []
         if row["extractor"] == "persona_reflection":
             for ref in refs:
-                observation = self.db.execute("""SELECT o.quote,v.content FROM role_observations o
+                observation = self.db.execute("""SELECT o.quote,v.content,n.preview_number,n.model_cited
+                      FROM reflection_evidence_review n JOIN role_observations o USING(evidence_id)
                       JOIN memory_source_links l USING(evidence_id) JOIN memory_versions v
                       ON (v.memory_id,v.version)=(l.memory_id,l.version)
-                      WHERE (l.evidence_id,l.memory_id,l.version)=(?,?,?)""",
-                      (ref["evidence_id"],ref["memory_id"],ref["memory_version"])).fetchone()
+                      WHERE (n.candidate_id,l.evidence_id,l.memory_id,l.version)=(?,?,?,?)""",
+                      (candidate_id,ref["evidence_id"],ref["memory_id"],ref["memory_version"])).fetchone()
                 if observation:
                     ref.update(dict(observation))
         return {key: row[key] for key in (
