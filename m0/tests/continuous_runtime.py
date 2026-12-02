@@ -29,8 +29,10 @@ async def measure(root,dsh,endpoint,mode):
     start=time.monotonic()
     wall=datetime.now(timezone.utc).isoformat()
     samples=[]
+    owned=set()
     with host(root,dsh,env) as process:
-        await ready(root)
+        initial_status=await ready(root)
+        owned.update(initial_status[key] for key in ("host_pid","core_pid","dsh_pid"))
         _,scope=await create(root,"后台调度计时")
         fields=dict(**scope,owner_id=(await request(root,"owner"))["owner_id"])
         async def cmd(name,**params):
@@ -55,6 +57,8 @@ async def measure(root,dsh,endpoint,mode):
             first=await eventually(pulse,lambda s:s["used"]==1 and s["sent"]==1,"first fetch",30)
             item=first["items"][0]
             old=await request(root,"status")
+            if old["continuous_dsh_pid"]:
+                owned.add(old["continuous_dsh_pid"])
             if mode!="enabled":
                 assert old["continuous_dsh_pid"]
                 if mode=="core":
@@ -73,6 +77,8 @@ async def measure(root,dsh,endpoint,mode):
                 while time.monotonic()-start<660:
                     sample=await pulse()
                     s=await request(root,"status")
+                    if s["continuous_dsh_pid"]:
+                        owned.add(s["continuous_dsh_pid"])
                     samples.append(dict(elapsed=round(time.monotonic()-start,3),admitted=sample["used"],sent=sample["sent"],
                                         queued=s["queued"],http=len(endpoint.requests),worker=s["continuous_dsh_pid"]))
                     if sample["pending"]==2:
@@ -105,7 +111,10 @@ async def measure(root,dsh,endpoint,mode):
         assert len(endpoint.requests)==2 and not list((root/"continuous-runtime").iterdir())
         result=dict(receipt=receipt,replayed_http=0,background_http=1)
     else:
-        result=dict(attempts=stamps,fetch_gap_ms=stamps[1][1]-stamps[0][1],chat_seconds=latency,
+        for pid in owned:
+            await gone(pid)
+        assert not (root/"host.sock").exists() and not list((root/"continuous-runtime").iterdir())
+        result=dict(clean_exit=True,pids_gone=sorted(owned),worker_directories=0,attempts=stamps,fetch_gap_ms=stamps[1][1]-stamps[0][1],chat_seconds=latency,
                     samples=samples,background_http=2)
     return dict(start=wall,end=datetime.now(timezone.utc).isoformat(),elapsed=time.monotonic()-start,
                 mode=mode,actual_http=len(endpoint.requests),real_provider_http=0,**result)
