@@ -34,6 +34,8 @@ async def scenario(root, dsh, receiver, stage, action):
         service = core.reflection
         field,one,two,value,scene = CASES[0]
 
+        if action=="no_candidate":
+            two=("explanation","你这次没有概括重点，直接解释了细节。")
         def command(name, **fields):
             driver = core.assisted if name.startswith("observation_") else service
             return driver.command(scope,name,dict(scope._asdict(),**fields),valid_id)
@@ -114,13 +116,6 @@ async def scenario(root, dsh, receiver, stage, action):
                 os.environ[cfg["credential_ref"]]+="-changed"
             elif action=="chat":
                 store.submit("ordinary","普通对话",scope=scope)
-            elif action=="competing":
-                try:
-                    command("reflection_confirm",**dict(req,request_key=new_id()),preview=plan["preview"])
-                except Rejected:
-                    pass
-                else:
-                    raise AssertionError("concurrent confirmation admitted")
         with patch.object(DSHAdapter,"open",instrument):
             first=command("reflection_confirm",**req,preview=plan["preview"])
             assert command("reflection_confirm",**req,preview=plan["preview"])==first
@@ -145,11 +140,42 @@ async def scenario(root, dsh, receiver, stage, action):
         receipt=command("reflection_receipt",request_key=key)
         posts=len(receiver.requests)
         assert posts==int(stage not in ("fetch","admission")), (stage,action,receipt,posts)
-        expected={"false_reference":"invalid_output","no_candidate":"no_candidate","timeout":"timeout","competing":"candidate"}
+        expected={"false_reference":"invalid_output","no_candidate":"no_candidate","timeout":"timeout","reject":"candidate"}
         if action in expected:
             assert receipt["status"]==expected[action],receipt
         else:
             assert receipt["status"] not in ("candidate","no_candidate","admitted"),receipt
+        if action=="reject":
+            cid=receipt["candidate_id"]
+            declined=store.persona.control(scope.character_id,new_id(),dict(action="reject",candidate_id=cid,
+                                           expected_candidate_version=1,expected_persona_version=1))
+            assert declined["status"]=="rejected"
+            command("reflection_disable")
+            assert not command("reflection_sources",field_id=field,after=0)["items"]
+            try:
+                command("reflection_preview",**dict(req,request_key=new_id()))
+            except Rejected as exc:
+                assert str(exc)=="evidence_unavailable"
+            else:
+                raise AssertionError("rejected evidence was offered again")
+        if action=="no_candidate":
+            actual=json.loads(receiver.requests[0]["messages"][0]["content"][0]["text"])
+            assert [obs["text"] for obs in actual["observations"]]==[one[1],two[1]]
+            fresh={**req,"request_key":new_id()}
+            for disable in (False,True):
+                if disable:
+                    command("reflection_disable")
+                    unapproved=command("reflection_preview",**fresh)
+                    assert not unapproved["authorized"] and unapproved["used"]==1
+                    command("reflection_authorize",**fresh,review=unapproved["review"],max_calls=1)
+                checked=command("reflection_preview",**fresh)
+                assert checked["authorized"] and checked["used"]==checked["max_calls"]==1
+                try:
+                    command("reflection_confirm",**fresh,preview=checked["preview"])
+                except Rejected as exc:
+                    assert str(exc)=="budget_exhausted"
+                else:
+                    raise AssertionError("exhausted quota admitted another attempt")
         assert store.db.execute("SELECT count(*) FROM reflection_attempts").fetchone()[0]==1
         assert not receiver.discovery_requests and not list(service.root.glob("*"))
         return dict(stage=stage,action=action,receipt=receipt,posts=posts)
@@ -160,7 +186,7 @@ async def run(args):
         for stage,actions in (("admission",("cancel","chat","lock")),("fetch",("lock","unlock_cycle","change_version",
                   "disable","permission","forget","route","reset","archive","cancel","credential")),
                   ("stream",("lock","change_version","correct","disable","credential","chat","timeout")),
-                  ("commit",("cancel","forget","pause","credential","reset")),("complete",("false_reference","no_candidate"))):
+                  ("commit",("cancel","forget","pause","credential","reset")),("complete",("false_reference","no_candidate","reject"))):
             for action in actions:
                 with TemporaryDirectory() as tmp, provider() as receiver:
                     print(json.dumps(await scenario(Path(tmp),args.dsh,receiver,stage,action)),file=stream,flush=True)
