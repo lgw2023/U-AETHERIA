@@ -14,7 +14,7 @@ import uuid
 
 from aetheria_m0.store import VERSION
 from clients.ios.core_bridge import BridgeError, CoreBridge
-from clients.ios.core_bridge.memory_center import STATUS, QUEUE, INSPECT, SEARCH, EVIDENCE, REVIEW, ROUTES, ZERO
+from clients.ios.core_bridge.memory_center import STATUS, QUEUE, INSPECT, SEARCH, EVIDENCE, REVIEW, OUTCOME, ROUTES, ZERO
 from clients.ios.core_bridge.role_selection import CHARACTERS, CONVERSATIONS, SESSION
 
 ENVELOPE = ("bridge_id", "core_generation", "character_id", "conversation_id")
@@ -125,29 +125,39 @@ class MemoryCenterIntegrationTests(unittest.TestCase):
                                    (command["target_id"],)).fetchone()
             self.assertEqual(candidate, (status or "pending", command["change"]["expected_version"] + bool(status)))
 
-    def test_lost_committed_receipt_is_unavailable_after_archive_and_restore(self):
+    def test_lost_committed_receipt_resolves_after_archive_and_restore(self):
         command = self.review_command("accept")
         with self.assertRaises(http.client.RemoteDisconnected):
             self.request(REVIEW, command)
         self.lifecycle("character_archive")
         self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "archived"}}))
+        historical = {"action": "accept", "status": "accepted", "version": 2, "memory_version": 1}
+        outcome = self.ok(OUTCOME, command)
+        self.assertEqual(outcome["outcome"], "committed")
+        self.assertEqual(outcome["receipt"], historical)
+        self.assertEqual(outcome["permission_version"], command["expected_permission_version"])
         self.assert_unavailable_after_restore(command)
+        self.assertEqual(self.ok(OUTCOME, command)["receipt"], historical)
         self.assert_ledger(command, "accepted")
-        self.assertEqual(self.bridge.audit()["memory_unreconciled_committed_keys"], [command["request_key"]])
+        self.assertEqual(self.bridge.audit()["memory_unreconciled_committed_keys"], [])
+        self.assertTrue(self.bridge.audit()["memory_receipts_match_ledger"])
 
     def test_archive_before_review_refuses_same_command_without_commit(self):
         command = self.review_command("accept")
         self.lifecycle("character_archive")
         self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "archived"}}))
+        self.assertEqual(self.ok(OUTCOME, command)["outcome"], "not_committed")
         self.assert_unavailable_after_restore(command)
+        self.assertEqual(self.ok(OUTCOME, command)["outcome"], "not_committed")
         self.assert_ledger(command, None)
+        self.assertTrue(self.bridge.audit()["memory_receipts_match_ledger"])
 
-    def test_reject_can_commit_after_checked_permission_has_expired(self):
+    def test_reject_cannot_commit_after_checked_permission_has_expired(self):
         command = self.review_command("reject")
         rpc = self.bridge._rpc
 
         def schedule(method, **fields):
-            if method == "memory_review":
+            if method == "memory_review_guarded":
                 self.lifecycle("character_archive")
                 self.lifecycle("character_restore")
             return rpc(method, **fields)
@@ -155,9 +165,11 @@ class MemoryCenterIntegrationTests(unittest.TestCase):
         # Serialize two real lifecycle writes in the gap before the real review RPC.
         with patch.object(self.bridge, "_rpc", side_effect=schedule):
             self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "memory_permission_changed"}}))
-        self.assert_ledger(command, "rejected")
+        self.assert_ledger(command, None)
         self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "memory_permission_changed"}}))
-        self.assertEqual(self.bridge.audit()["memory_unreconciled_committed_keys"], [command["request_key"]])
+        self.assertEqual(self.ok(OUTCOME, command)["outcome"], "not_committed")
+        self.assertEqual(self.bridge.audit()["memory_unreconciled_committed_keys"], [])
+        self.assertTrue(self.bridge.audit()["memory_receipts_match_ledger"])
 
     def test_original_receipt_after_core_restart_and_other_client_correction(self):
         command = self.review_command("accept")
@@ -180,6 +192,8 @@ class MemoryCenterIntegrationTests(unittest.TestCase):
         self.assertEqual([session[k] for k in ("owner_id", "character_id", "conversation_id")],
                          [self.owner, self.a["character_id"], self.a["conversation_id"]])
         self.a["core_generation"] = session["core_generation"]
+        outcome = self.ok(OUTCOME, {**command, **self.a})
+        self.assertEqual(outcome["receipt"], {"action": "accept", "status": "accepted", "version": 2, "memory_version": 1})
         restored = self.ok(REVIEW, {**command, **self.a})["receipt"]
         self.assertEqual((restored["memory_id"], restored["memory_version"]), (first["id"], first["version"]))
         current, = self.search()
@@ -197,6 +211,7 @@ class MemoryCenterIntegrationTests(unittest.TestCase):
         anchor = {**self.a, "conversation_id": second}
         self.assertEqual(self.search(anchor), [current])
         self.assertEqual(self.request(REVIEW, {**command, **anchor}), (409, {"error": {"code": "id_conflict"}}))
+        self.assertEqual(self.request(OUTCOME, {**command, **anchor}), (409, {"error": {"code": "id_conflict"}}))
         self.assert_ledger(command, "accepted")
 
     def test_review_receipt_recovery_correction_and_local_suppression(self):
@@ -245,6 +260,7 @@ class MemoryCenterIntegrationTests(unittest.TestCase):
         self.assertEqual(self.search(b), [])
         self.assertEqual(self.request(INSPECT, {**self.scoped(b), "candidate_id": candidate}), (404, {"error": {"code": "not_found"}}))
         self.assertEqual(self.request(REVIEW, {**accept, **self.scoped(b)}), (409, {"error": {"code": "id_conflict"}}))
+        self.assertEqual(self.request(OUTCOME, {**accept, **self.scoped(b)}), (409, {"error": {"code": "id_conflict"}}))
 
         forget = {**self.scoped(), "target_id": memory, "request_key": "forget-coffee",
                   "change": {"action": "forget", "expected_version": corrected["version"]}}

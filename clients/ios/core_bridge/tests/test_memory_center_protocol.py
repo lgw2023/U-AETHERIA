@@ -5,7 +5,7 @@ import unittest
 
 from aetheria_m0.store import VERSION
 
-from clients.ios.core_bridge.memory_center import MemoryCenter, STATUS, QUEUE, INSPECT, SEARCH, EVIDENCE, REVIEW, ZERO, digest
+from clients.ios.core_bridge.memory_center import MemoryCenter, STATUS, QUEUE, INSPECT, SEARCH, EVIDENCE, REVIEW, OUTCOME, ZERO, digest
 
 
 class Error(Exception):
@@ -24,6 +24,8 @@ class FakeCore:
         self.foreign = False
         self.bad_receipt = False
         self.bump = False
+        self.review_capability = 1
+        self.receipt_outcome = {"outcome": "committed", "receipt": {"action": "reject", "status": "rejected", "version": 2}}
 
     def _conversation_target(self, scope):
         if self.archived:
@@ -33,7 +35,7 @@ class FakeCore:
     def _rpc(self, method, **args):
         self.calls.append((method, args))
         if method == "owner":
-            return {"owner_id": "owner", "assisted_memory": self.capability}
+            return {"owner_id": "owner", "assisted_memory": self.capability, "memory_review_receipts": self.review_capability}
         if method in ("memory_inspect", "memory_candidates"):
             row = dict(owner_id="owner", character_id="other" if self.foreign else args["character_id"],
                        id=args.get("candidate_id", "candidate"), version=1, permission_version=1,
@@ -53,7 +55,11 @@ class FakeCore:
                                    message_id="msg", turn_id="turn", history_seq=3, permission_version=1,
                                    suppressed=int(self.blocked), visibility_scope="character_private", source_kind="user", quote="tea")],
                     "next_cursor": None}
-        if method == "memory_review":
+        if method == "memory_review_outcome":
+            return self.receipt_outcome
+        if method == "memory_review_guarded":
+            assert args["expected_permission_version"] == self.permission
+            assert args["conversation_id"]
             action = args["change"]["action"]
             if self.bump:
                 self.permission += 1
@@ -84,6 +90,9 @@ class ProtocolTests(unittest.TestCase):
         self.core.capability = True
         self.reject("unsupported_memory_center", lambda: self.run_route(QUEUE, {"cursor": None}))
         self.core.capability = 1
+        self.core.review_capability = 0
+        self.reject("unsupported_memory_center", lambda: self.run_route(STATUS, {}))
+        self.core.review_capability = 1
         self.core.permission = 2
         self.reject("memory_permission_changed", lambda: self.run_route(REVIEW, self.command))
         self.assertFalse(self.center.attempts)
@@ -145,6 +154,20 @@ class ProtocolTests(unittest.TestCase):
         self.core.archived = True
         self.reject("archived", lambda: self.run_route(REVIEW, self.command))
         self.assertEqual(len(self.center.attempts), 1)
+        outcome = self.run_route(OUTCOME, self.command)
+        self.assertEqual(outcome["receipt"], {"action": "reject", "status": "rejected", "version": 2})
+        self.assertEqual(outcome["permission_version"], 1)
+        self.assertEqual(len(self.center.attempts), 1)
+        self.reject("id_conflict", lambda: self.run_route(OUTCOME, self.command, dict(self.scope, conversation_id="a2")))
+
+    def test_read_only_outcome_does_not_leak_or_retry(self):
+        for status in ("unknown", "not_committed"):
+            self.core.receipt_outcome = {"outcome": status}
+            self.assertEqual(self.run_route(OUTCOME, self.command)["outcome"], status)
+        self.core.receipt_outcome = {"outcome": "committed", "receipt": {"action": "reject", "status": "rejected", "version": 2, "content": "secret"}}
+        self.reject("invalid_core_memory", lambda: self.run_route(OUTCOME, self.command))
+        self.assertFalse(self.center.attempts)
+        self.assertTrue(all(method != "memory_review_guarded" for method, _ in self.core.calls))
 
     def test_audit_lost_reply_then_same_key_recovery(self):
         self.run_route(REVIEW, self.command)
@@ -158,9 +181,10 @@ class ProtocolTests(unittest.TestCase):
                 db.execute("CREATE TABLE " + table + "(id)")
             self.center.record(REVIEW, self.command, self.scope, {}, dropped=True)
             self.assertEqual(self.center.audit(db)["memory_unreconciled_committed_keys"], ["key"])
-            self.run_route(REVIEW, self.command)
-            self.center.record(REVIEW, self.command, self.scope, {})
+            result = self.run_route(OUTCOME, self.command)
+            self.center.record(OUTCOME, {**self.env, **self.command}, self.scope, result)
             self.assertTrue(self.center.audit(db)["memory_receipts_match_ledger"])
+            self.assertEqual(len(self.center.attempts), 1)
             self.assertEqual(self.center.audit(db)["memory_schema"], VERSION)
             db.execute("INSERT INTO assisted_recall VALUES (1)")
             self.assertEqual(self.center.audit(db)["memory_counts"]["assisted_recall"], 1)

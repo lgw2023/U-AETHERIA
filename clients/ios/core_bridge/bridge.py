@@ -246,9 +246,10 @@ class CoreBridge:
         except RequestRejected as exc:
             code = str(exc)
             safe = SAFE_ERRORS
-            if method in {"memory_candidates", "memory_inspect", "memory_search", "memory_evidence", "memory_review"}:
+            if method in {"memory_candidates", "memory_inspect", "memory_search", "memory_evidence",
+                          "memory_review", "memory_review_guarded", "memory_review_outcome"}:
                 safe = {**SAFE_ERRORS, **{k: 409 for k in ("review_closed", "evidence_unavailable", "sensitive",
-                        "subject_unresolved", "proposal_unverified", "memory_conflict")}}
+                        "subject_unresolved", "proposal_unverified", "memory_conflict", "memory_permission_changed")}}
             raise BridgeError(code if code in safe else "core_rejected", safe.get(code, 502)) from None
         except (OSError, EOFError, TimeoutError, ProtocolError):
             raise BridgeError("core_unavailable") from None

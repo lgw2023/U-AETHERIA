@@ -13,10 +13,12 @@ INSPECT = PREFIX + "inspect"
 SEARCH = PREFIX + "search"
 EVIDENCE = PREFIX + "evidence"
 REVIEW = PREFIX + "review"
+OUTCOME = PREFIX + "review-outcome"
 P = {"expected_permission_version"}
 EXTRA_FIELDS = {STATUS: set(), QUEUE: P | {"cursor"}, INSPECT: P | {"candidate_id"},
                 SEARCH: P | {"query", "cursor"}, EVIDENCE: P | {"target_kind", "target_id", "version", "subject_actor_id", "cursor"},
-                REVIEW: P | {"target_id", "request_key", "change"}}
+                REVIEW: P | {"target_id", "request_key", "change"},
+                OUTCOME: P | {"target_id", "request_key", "change"}}
 ROUTES = set(EXTRA_FIELDS)
 ACTIONS = {"accept", "update", "edit", "reject", "correct", "forget"}
 TYPES = {"fact", "summary", "reflection", "model"}
@@ -52,6 +54,7 @@ class MemoryCenter:
         self.attempts = []
         self.replies = []
         self.reads = []
+        self.outcomes = []
 
     def invalid(self):
         return self.error("invalid_core_memory", 502)
@@ -75,7 +78,7 @@ class MemoryCenter:
                     or (value["target_kind"] == "candidate" and value["subject_actor_id"] is not None)
                     or (value["target_kind"] == "memory" and not identifier(value["subject_actor_id"]))):
                 raise self.error("invalid_request", 400)
-        if path == REVIEW:
+        if path in (REVIEW, OUTCOME):
             c = value["change"]
             if (not isinstance(c, dict) or not isinstance(c.get("action"), str) or c["action"] not in ACTIONS
                     or not integer(c.get("expected_version")) or c["expected_version"] == 2**63 - 1):
@@ -95,12 +98,15 @@ class MemoryCenter:
             if c.keys() != fields:
                 raise self.error("invalid_request", 400)
 
-    def stamp(self, scope):
+    def capability(self, scope):
         owner = self.bridge._rpc("owner")
         if not isinstance(owner, dict) or owner.get("owner_id") != scope["owner_id"]:
             raise self.error("core_identity_mismatch", 502)
-        if type(owner.get("assisted_memory")) is not int or owner["assisted_memory"] != 1:
+        if any(type(owner.get(k)) is not int or owner[k] != 1 for k in ("assisted_memory", "memory_review_receipts")):
             raise self.error("unsupported_memory_center", 409)
+
+    def stamp(self, scope):
+        self.capability(scope)
         _, parent = self.bridge._conversation_target(scope)
         return parent["permission_version"]
 
@@ -205,25 +211,67 @@ class MemoryCenter:
             raise self.invalid()
         return dict(row)
 
+    def freeze(self, value, scope):
+        key = value["request_key"]
+        permission = value["expected_permission_version"]
+        payload = digest([value["target_id"], value["change"]])
+        proof = digest(["memory-review-guarded-v1", [scope[k] for k in ("owner_id", "character_id", "conversation_id")],
+                        key, permission, payload])
+        command = {**scope, "request_key": key, "permission_version": permission, "target_id": value["target_id"],
+                   "action": value["change"]["action"], "payload_sha256": payload, "request_hash": proof}
+        if key in self.commands and self.commands[key] != command:
+            raise self.error("id_conflict", 409)
+        if key not in self.commands and len(self.commands) >= LIMIT:
+            raise self.error("memory_evidence_limit", 429)
+        self.commands[key] = command
+        return command
+
+    def outcome(self, row, value):
+        if not isinstance(row, dict) or row.get("outcome") not in ("committed", "not_committed", "unknown"):
+            raise self.invalid()
+        if row["outcome"] != "committed":
+            if row.keys() != {"outcome"}:
+                raise self.invalid()
+            return dict(row)
+        if row.keys() != {"outcome", "receipt"}:
+            raise self.invalid()
+        receipt = row["receipt"]
+        action = value["change"]["action"]
+        expected = {"accept": "accepted", "update": "accepted", "edit": "pending", "reject": "rejected",
+                    "correct": "active", "forget": "suppressed_local"}[action]
+        fields = {"action", "status", "version"} | ({"memory_version"} if action in ("accept", "update") else set())
+        if (not isinstance(receipt, dict) or receipt.keys() != fields or receipt["action"] != action
+                or receipt["status"] != expected or not integer(receipt["version"])
+                or receipt["version"] != value["change"]["expected_version"] + (action != "forget")
+                or ("memory_version" in receipt and not integer(receipt["memory_version"]))):
+            raise self.invalid()
+        return {"outcome": "committed", "receipt": dict(receipt)}
+
     def dispatch(self, path, value, scope):
         if len(self.attempts) >= LIMIT or len(self.reads) >= LIMIT:
             raise self.error("memory_evidence_limit", 429)
+        call = self.bridge._rpc
+        # Freeze even when the current permission/anchor preflight rejects.
+        # That is not proof of the original command's durable outcome.
+        command = self.freeze(value, scope) if path in (REVIEW, OUTCOME) else None
+        if path == OUTCOME:
+            self.capability(scope)
+            result = self.outcome(call("memory_review_outcome", **scope, request_key=command["request_key"],
+                                       expected_permission_version=command["permission_version"],
+                                       payload_sha256=command["payload_sha256"]), value)
+            # This is the ORIGINAL permission, not a new authorization stamp.
+            return {"permission_version": command["permission_version"], "request_key": command["request_key"], **result}
         permission = self.stamp(scope)
         args = {k: scope[k] for k in ("owner_id", "character_id")}
-        call = self.bridge._rpc
         if path == STATUS:
             return {"permission_version": permission}
         if permission != value["expected_permission_version"]:
             raise self.error("memory_permission_changed", 409)
         if path == REVIEW:
-            key = value["request_key"]
-            command = {**scope, "request_key": key, "permission_version": permission, "target_id": value["target_id"],
-                       "action": value["change"]["action"], "request_hash": digest([value["target_id"], value["change"]])}
-            if key in self.commands and self.commands[key] != command:
-                raise self.error("id_conflict", 409)
-            self.commands[key] = command
+            key = command["request_key"]
             self.attempts.append(dict(command))
-            row = self.receipt(call("memory_review", **args, target_id=value["target_id"], request_key=key, change=value["change"]), value)
+            row = self.receipt(call("memory_review_guarded", **scope, expected_permission_version=permission,
+                                    target_id=value["target_id"], request_key=key, change=value["change"]), value)
             self.replies.append({**command, "receipt": row})
             result = {"request_key": key, "receipt": row}
         elif path == INSPECT:
@@ -282,6 +330,9 @@ class MemoryCenter:
         if path == REVIEW:
             self.replies[-1]["response_dropped"] = dropped
         else:
+            if path == OUTCOME:
+                self.outcomes.append({**self.commands[value["request_key"]], "outcome": result["outcome"],
+                                      **({"receipt": result["receipt"]} if "receipt" in result else {})})
             self.reads.append({**scope, "route": path, "permission_version": result["permission_version"],
                                "bridge_id": value["bridge_id"], "core_generation": value["core_generation"],
                                "request_sha256": digest({k: value[k] for k in EXTRA_FIELDS[path]}), "response_sha256": digest(result)})
@@ -293,6 +344,11 @@ class MemoryCenter:
             if row is not None:
                 durable[key] = {"request_hash": row[0], "action": row[1], "candidate_id": row[2], "memory_id": row[3], "result": json.loads(row[4])}
         matched = True
+        for key, row in durable.items():
+            cmd = self.commands[key]
+            target = "memory_id" if cmd["action"] in ("correct", "forget") else "candidate_id"
+            matched &= bool(row["request_hash"] == cmd["request_hash"] and row["action"] == cmd["action"]
+                            and row[target] == cmd["target_id"])
         for r in self.replies:
             key = r["request_key"]
             row = durable.get(key)
@@ -300,12 +356,26 @@ class MemoryCenter:
             matched &= bool(row and row["request_hash"] == r["request_hash"] and row["action"] == r["action"] and row[target] == r["target_id"] and row["result"] == r["receipt"])
             if r.get("response_dropped") is False:
                 available.add(key)
+        for observed in self.outcomes:
+            key = observed["request_key"]
+            row = durable.get(key)
+            if observed["outcome"] == "committed":
+                fields = ("status", "version", "memory_version") if observed["action"] in ("accept", "update") else ("status", "version")
+                expected = {"action": row["action"], **{k: row["result"].get(k) for k in fields}} if row else None
+                matched &= expected == observed.get("receipt")
+                if expected == observed.get("receipt") and row is not None:
+                    available.add(key)
+            elif observed["outcome"] == "not_committed":
+                epoch = db.execute("SELECT permission_version FROM characters WHERE owner_id=? AND id=?",
+                                   (observed["owner_id"], observed["character_id"])).fetchone()
+                matched &= bool(row is None and epoch is not None and epoch[0] > observed["permission_version"])
         # Bridge-wide request keys must not acquire a second character ledger row.
         for key, cmd in self.commands.items():
             if db.execute("SELECT count(*) FROM memory_reviews WHERE owner_id=? AND request_key=?", (cmd["owner_id"], key)).fetchone()[0] > 1:
                 matched = False
         unresolved = sorted(set(durable) - available)
         return {"memory_attempts": self.attempts, "memory_replies": self.replies, "memory_reads": self.reads,
+                "memory_outcomes": self.outcomes,
                 "memory_unreconciled_committed_keys": unresolved, "memory_receipts_match_ledger": bool(matched and not unresolved),
                 "memory_schema": db.execute("PRAGMA user_version").fetchone()[0],
                 "memory_counts": {table: db.execute("SELECT count(*) FROM " + table).fetchone()[0] for table in ZERO}}

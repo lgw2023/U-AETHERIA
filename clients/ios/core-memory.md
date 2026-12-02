@@ -1,3 +1,28 @@
+# IOS-11 记忆中心：共享 Core 解阻候选
+
+关联 #227/#228 和 [共享 Core 新契约](../../docs/quality/ios11-memory-review-authority.md)。以 Mac 已复现提交 `0a3dcb97d922a063d761539bc920403a7bdd9361`（tree 8edce0a29874f571e1ed7a1234992c6749da0356）为直接基线；保留旧三例原始证据与 4+15 基线验收回执。当前是修复候选，不是新正式 Mac 验收。A25+IOS-10 schema19 原生组合已于旧提交补齐，后续仍按最终干净提交完整跑。
+
+## 变更后的第七条私有路由
+
+`/ios11/review` 的 HTTP 字段与原协议不变，但只调用 Core `memory_review_guarded`，不得降级到旧 `memory_review`。新增 `POST /ios11/review-outcome`，请求字段与 review 完全相同（原 scope、进程代次、expected_permission_version、target_id、request_key、change）。客户端无需另行实现 JSON hash；桥按原冻结载荷计算两级 digest，仅把 payload_sha256（不含正文）及原 scope/key/permission 送入只读 Core outcome。旧 Core 必须通过两项精确能力标记 assisted_memory=1、memory_review_receipts=1 才开放本模块。旧 IOS-04~10 夹具仍不开放新路由。
+
+成功的 outcome 回复保留原 envelope、request_key、permission_version（**原命令权限**，不是现行授权），outcome 为 committed / not_committed / unknown。committed 独有 receipt：action/status/version，以及 accept/update 的 memory_version。不返回 memory_id/candidate_id、正文、证据或当前投影；若需要新对象 ID，另走当前获准的列表/详情读取。其他两个 outcome 不得含 receipt。仍检查桥身份、精确原 tuple grant 和当前 Core generation；只读 outcome 不要求原角色/anchor 当前 active，不执行 memory_review、无业务写入。只有新 Core 同一连续 authority 的实际权限已经推进且无匹配持久行才可证明 not_committed。同 epoch 查无记录仍 unknown。
+
+桥在权限前检前即冻结该 key 的 scope/权限/target/action/digest（包括第一次被归档前检拒绝）；后续异载荷/异 anchor/异角色拒绝。不改变原 key、原 permission、原 CAS 或原 payload。Core 写事务检查权限；桥事后检查失败仍可能已提交，按原命令显式查询。桥 ledger audit 单独记录 memory_outcomes，与原持久 receipt 的最小投影匹配才计为已核对。not_committed 还需 SQL 无原行且权限实际推进；unknown 不算完成。证据上界、响应大小与最终代次检查保留。
+
+## 客户端恢复与验收
+
+- 有效权限下网络丢失可显式读取 outcome；committed 结束原待决，当前投影仅另行刷新。旧接受回执不能覆盖已纠正新版本。
+- 归档/恢复导致读取拒绝，撤下正文和依据；不能用新角色替换 pending。允许在同一 bridge/Owner 的原 anchor 获得最新进程 generation 后仅核对历史 outcome（不能用普通 active-only 握手冒充原 scope；可用现有 bootstrap 代次核对路径，保留原目标）。恢复后不自动展示内容或重试。
+- not_committed 结束旧 pending，若用户仍想写须重新读取当前权限/目标，重新确认新 key。unknown 仍阻止重复写与换绑；不把错误码或无行当作失败。不可跨数据库回退或 authority 推断。
+- 原两条“缺失历史回执/过期 reject 写入”的复现测试在修复候选中分别改名并反向断言：test_lost_committed_receipt_resolves_after_archive_and_restore、test_reject_cannot_commit_after_checked_permission_has_expired。旧测试和日志固定于旧 SHA，不再把复现 bug 当作通过条件。第三条先归档后提交的测试增加 not_committed 检查。原 IOS-10 基线用例逐名保留。
+- 先运行 m0.tests.test_memory_review_authority、旧 m0.tests.test_memory 等真实 Store/A25 相关回归；再运行 clients.ios.core_bridge.tests.test_memory_center_protocol、test_memory_center_integration 和完整现有桥测试。实际验证已提交/未提交的同码区别、事务内六动作权限 fence、回执最小披露、错 scope/hash、真实 Core 重启与故障回滚。旧 Mac memory_review 及旧 receipt digest 保持兼容。新 authority 的远端隔离 7 项通过不代表桥接、完整 Store 或 Mac 已通过。
+- 通过后继续产品 Swift DTO/状态机、原生记忆中心、跨模块互斥、memory-network、第十桥和同次新增附件。严格区分只读 outcome 与 current，基线 140/116/197/28（旧三例语义转换的映射明确记录），最终新增测试数量以真实记录为准。复用旧网络诊断的 12 次合成聊天、10+1 证据分页、三版本、tombstone/invalidations/context suppression 和原历史回读，补齐新恢复契约实际 HTTP/客户端/SQLite 逐时对账。
+
+下附原候选接口和产品范围供历史参考。原文中“尚无 Core 权限 CAS/只读回执”已由本节候选替代，原测试状态仍以实际新验收为准。
+
+---
+
 # IOS-11 · Core 角色长期记忆中心（桥接开发候选）
 
 关联 Issue #227。基线为合入 IOS-10/A25 的 main 7644710aca08229ccffe9a1493c05fa3155702c6，tree 598b66d9671089d5f5765863fbe66b2dfb5d5330，schema 19。A26 #226 独立推进。限定 clients/ios 与 iOS 文档。复用 A5/A25 已有 Memory 权威，禁止新增公共 API、数据库迁移或真实 Provider 请求。
