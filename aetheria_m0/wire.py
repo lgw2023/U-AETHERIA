@@ -105,6 +105,8 @@ class Peer:
                     self.response = None
                 if "result" not in frame:
                     error = frame.get("error")
+                    if not sdk and method == "memory_review_guarded" and error == "memory_permission_changed":
+                        raise ProtocolError(error)
                     raise ProtocolError(error if isinstance(error, str) and error in PUBLIC_ERRORS
                                         else "request_rejected")
                 return frame["result"]
