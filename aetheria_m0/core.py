@@ -548,7 +548,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -729,8 +729,13 @@ class Core:
         if method in ASSISTED_FIELDS:
             return self.assisted.command(self.request_scope(request), method, request, valid_id)
         if method in MEMORY_COMMANDS:
-            result = memory_command(self.store, method, request, valid_id)
-            if method == "memory_review":
+            try:
+                result = memory_command(self.store, method, request, valid_id)
+            except sqlite3.Error:
+                if method in ("memory_review_guarded", "memory_review_outcome"):
+                    raise Rejected("persistence_failed") from None
+                raise
+            if method in ("memory_review", "memory_review_guarded"):
                 self.wake.set()
             return result
         if method in OUTFIT_INPUTS:

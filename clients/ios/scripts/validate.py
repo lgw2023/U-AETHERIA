@@ -22,12 +22,13 @@ from conversation_test_support import conversation_bridges
 from management_test_support import management_bridge, verify_native as verify_management_native
 from reset_test_support import reset_native_bridge, verify_native as verify_reset_native
 from role_test_support import role_native_bridge, verify_native as verify_role_native
+from memory_test_support import memory_native_bridge, verify_native as verify_memory_native
 from native_receipts import verify_existing
 
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("dialogue-contracts", "core-bridge", "renderer-python", "renderer-node", "renderer-browser",
-          "swift-package", "core-network", "history-network", "search-network", "conversation-network", "management-network", "reset-network", "role-network",
+          "swift-package", "core-network", "history-network", "search-network", "conversation-network", "management-network", "reset-network", "role-network", "memory-network",
           "simulator-build", "simulator-ui-tests")
 
 
@@ -267,6 +268,12 @@ def main():
                 role_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["role-network"] = run_stage(
                 "role-network", role_command, root, output, stage_timeout)
+            memory_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "memory_network_checks.py"),
+                             "--output", str(output / "memory-network")]
+            if args.swift_build_system:
+                memory_command.extend(["--swift-build-system", args.swift_build_system])
+            report["results"]["memory-network"] = run_stage(
+                "memory-network", memory_command, root, output, stage_timeout)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             report["results"]["swift-package"] = blocked(str(error))
             report["results"]["core-network"] = blocked(str(error))
@@ -276,6 +283,7 @@ def main():
             report["results"]["management-network"] = blocked(str(error))
             report["results"]["reset-network"] = blocked(str(error))
             report["results"]["role-network"] = blocked(str(error))
+            report["results"]["memory-network"] = blocked(str(error))
     else:
         report["results"]["swift-package"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["core-network"] = blocked("Swift toolchain unavailable on this host.")
@@ -285,6 +293,7 @@ def main():
         report["results"]["management-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["reset-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["role-network"] = blocked("Swift toolchain unavailable on this host.")
+        report["results"]["memory-network"] = blocked("Swift toolchain unavailable on this host.")
 
     xcodebuild = shutil.which("xcodebuild")
     xcrun = shutil.which("xcrun")
@@ -354,10 +363,11 @@ def main():
                     management_values = stack.enter_context(management_bridge(output / "management-runtime"))
                     reset_values = stack.enter_context(reset_native_bridge(output / "reset-runtime"))
                     role_values = stack.enter_context(role_native_bridge(output / "role-runtime"))
+                    memory_values = stack.enter_context(memory_native_bridge(output / "memory-runtime"))
                     test_run = stack.enter_context(renderer_test_run(
                         derived_data / "Build" / "Products", {
                             **values, **core_values, **history_values, **search_values, **conversation_values,
-                            **management_values, **reset_values, **role_values}))
+                            **management_values, **reset_values, **role_values, **memory_values}))
                     report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
                         xcodebuild, "-xctestrun", str(test_run),
                         "-destination", f"platform=iOS Simulator,id={simulator['id']}",
@@ -372,7 +382,7 @@ def main():
                     verify_management_native(output / "management-runtime", attachments, output / "management-runtime")
                     ui_summary = json.loads(capture([xcrun, "xcresulttool", "get", "test-results", "summary",
                         "--path", str(output / "ui-tests.xcresult")], root, timeout=60))
-                    if ui_summary["skippedTests"] or ui_summary["failedTests"] or ui_summary["passedTests"] < 28:
+                    if ui_summary["skippedTests"] or ui_summary["failedTests"] or ui_summary["passedTests"] < 29:
                         raise ValueError("Formal native suite omitted a required test or failed")
                     (output / "xcresult-summary.json").write_text(json.dumps(ui_summary, indent=2) + "\n")
                     probe_path = output / "reset-network" / "probe-result.json"
@@ -382,6 +392,10 @@ def main():
                     verify_role_native(output / "role-runtime", attachments,
                                        json.loads(role_probe.read_text()) if role_probe.is_file() else None)
                     report["role_runtime"] = {"joined": "role-runtime/joined.json"}
+                    memory_probe = output / "memory-network" / "probe-result.json"
+                    verify_memory_native(output / "memory-runtime", attachments,
+                                       json.loads(memory_probe.read_text()) if memory_probe.is_file() else None)
+                    report["memory_runtime"] = {"joined": "memory-runtime/joined.json"}
                     existing = verify_existing(output, attachments)
                     (output / "existing-native-joined.json").write_text(
                         json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

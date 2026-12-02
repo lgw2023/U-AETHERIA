@@ -18,7 +18,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
     def run_validation(self, *, bridge_cleanup_error=False, run_cleanup_error=False,
                        run_setup_error=False, core_cleanup_error=False, history_cleanup_error=False,
                        search_cleanup_error=False, conversation_cleanup_error=False, management_join_error=False,
-                       ui_status="passed", build_status="passed", reset_join_error=False):
+                       ui_status="passed", build_status="passed", reset_join_error=False, memory_join_error=False):
         repository = Path(__file__).resolve().parents[4]
         events = []
         invocations = {}
@@ -28,7 +28,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
             if command == ["git", "rev-parse", "--show-toplevel"]:
                 return str(repository)
             if "test-results" in command:
-                return json.dumps({"skippedTests": 0, "failedTests": 0, "passedTests": 28})
+                return json.dumps({"skippedTests": 0, "failedTests": 0, "passedTests": 29})
             if "devices" in command:
                 return json.dumps({"devices": {runtime_id: [{
                     "udid": "synthetic-simulator", "name": "iPhone fixture",
@@ -134,7 +134,19 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 raise ValueError("synthetic reset attachment mismatch")
 
         @contextmanager
+        def memory(_output):
+            yield {"AETHERIA_CORE_MEMORY_CONFIG": "synthetic-memory-config",
+                   "AETHERIA_CORE_MEMORY_FIXTURE": "synthetic-memory-fixture"}
+
+        def verify_memory(runtime, exported, independent):
+            self.assertEqual(runtime.parent, exported.parent)
+            if memory_join_error:
+                raise ValueError("synthetic memory attachment mismatch")
+
+        @contextmanager
         def test_run(products, _values):
+            self.assertIn("AETHERIA_CORE_MEMORY_FIXTURE", _values)
+            self.assertIn("AETHERIA_CORE_MEMORY_CONFIG", _values)
             self.assertIn("AETHERIA_CORE_CONFIG", _values)
             self.assertIn("AETHERIA_CORE_DROP_CONFIG", _values)
             self.assertIn("AETHERIA_CORE_HISTORY_CONFIG", _values)
@@ -182,6 +194,8 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(validate, "verify_reset_native", verify_reset))
                 stack.enter_context(mock.patch.object(validate, "role_native_bridge", reset))
                 stack.enter_context(mock.patch.object(validate, "verify_role_native", return_value={}))
+                stack.enter_context(mock.patch.object(validate, "memory_native_bridge", memory))
+                stack.enter_context(mock.patch.object(validate, "verify_memory_native", verify_memory))
                 stack.enter_context(mock.patch.object(validate, "verify_existing", return_value={}))
                 stack.enter_context(mock.patch.object(validate, "renderer_test_run", test_run))
                 stack.enter_context(redirect_stdout(io.StringIO()))
@@ -230,6 +244,9 @@ class ValidationStageLifetimeTests(unittest.TestCase):
     def test_reset_attachment_mismatch_fails_complete_stage(self):
         self.assert_cleanup_failure("reset attachment mismatch", reset_join_error=True)
 
+    def test_memory_attachment_mismatch_fails_complete_stage(self):
+        self.assert_cleanup_failure("memory attachment mismatch", memory_join_error=True)
+
     def test_normal_ui_and_cleanup_pass_every_required_stage(self):
         exit_code, report, invocations, events = self.run_validation()
         self.assertEqual(exit_code, 0)
@@ -241,6 +258,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
         self.assertTrue(report["history_runtime"]["evidence_verified"])
         self.assertTrue(report["search_runtime"]["evidence_verified"])
         self.assertTrue(report["conversation_runtime"]["evidence_verified"])
+        self.assertEqual(list(invocations).index("memory-network"), list(invocations).index("role-network") + 1)
         self.assertIn("history-network", invocations)
         self.assertIn("search-network", invocations)
         self.assertEqual(list(invocations).index("search-network"), list(invocations).index("history-network") + 1)

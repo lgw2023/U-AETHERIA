@@ -13,7 +13,7 @@ from .service_settings import INPUTS as SERVICE_INPUTS, METHODS as SERVICE_METHO
 from .core import diagnostic
 from .assisted_persona import COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import FIELDS as ASSISTED_FIELDS
-from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS
+from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS, GUARDED_FIELDS as GUARDED_MEMORY_FIELDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS
 from .social_companion import INPUTS as COMPANION_INPUTS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, FIELDS as SOCIAL_FIELDS
@@ -165,6 +165,11 @@ class Host:
                 if method == "proactive_settle" and fields.get("action") == "displayed" and "visual" in fields:
                     expected = expected | {"visual"}
                 if fields.keys() != expected:
+                    await send(writer, {"error": "invalid_request"})
+                    return
+            if method in GUARDED_MEMORY_FIELDS:
+                fields = {k: v for k, v in request.items() if k != "method"}
+                if fields.keys() != GUARDED_MEMORY_FIELDS[method]:
                     await send(writer, {"error": "invalid_request"})
                     return
             if method in ASSISTED_FIELDS or method in REFLECTION_COMMANDS:

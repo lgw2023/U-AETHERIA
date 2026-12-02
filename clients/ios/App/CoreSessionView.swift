@@ -53,6 +53,10 @@ private struct CoreConversationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     CoreDisclosure()
+                    if let memory = store.memory {
+                        NavigationLink("角色长期记忆") { CoreMemoryView(store: store, client: memory) }
+                            .accessibilityIdentifier("core.memory.open")
+                    }
                     if store.conversationsEnabled { CoreConversationBinding(store: store) }
                     // Keep the editor above variable-height receipts. Applying a
                     // snapshot must not push a focused draft behind the keyboard.
