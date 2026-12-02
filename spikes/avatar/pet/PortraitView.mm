@@ -22,6 +22,7 @@
     if (_preventDraw) return;
 #endif
     [super drawRect:dirty];
+    ++_drawCount;
     if (!_presenting || !NSGraphicsContext.currentContext.isDrawingToScreen ||
         !self.window.visible || !(self.window.occlusionState & NSWindowOcclusionStateVisible) ||
         self.isHiddenOrHasHiddenAncestor || self.alphaValue != 1 || NSIsEmptyRect(NSIntersectionRect(dirty,self.visibleRect))) return;

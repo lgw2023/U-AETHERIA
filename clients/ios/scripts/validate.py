@@ -20,11 +20,13 @@ from history_test_support import history_bridge
 from search_test_support import search_bridge
 from conversation_test_support import conversation_bridges
 from management_test_support import management_bridge, verify_native as verify_management_native
+from reset_test_support import reset_native_bridge, verify_native as verify_reset_native
+from native_receipts import verify_existing
 
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("dialogue-contracts", "core-bridge", "renderer-python", "renderer-node", "renderer-browser",
-          "swift-package", "core-network", "history-network", "search-network", "conversation-network", "management-network",
+          "swift-package", "core-network", "history-network", "search-network", "conversation-network", "management-network", "reset-network",
           "simulator-build", "simulator-ui-tests")
 
 
@@ -150,7 +152,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
     print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01/02/03 preview and IOS-04/05/06/07/08 independent Host/Core acceptance",
+        "scope": "IOS-01/02/03 preview and IOS-04/05/06/07/08/09 independent Host/Core acceptance",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -174,6 +176,7 @@ def main():
             "search_original_return_position_focus_and_accessibility": "not_run",
             "conversation_native_receipts_match_own_sqlite": "not_run",
             "conversation_selection_drafts_focus_and_accessibility": "not_run",
+            "context_reset_layout_keyboard_and_accessibility": "not_run",
         },
     }
 
@@ -251,6 +254,12 @@ def main():
                 management_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["management-network"] = run_stage(
                 "management-network", management_command, root, output, stage_timeout)
+            reset_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "reset_network_checks.py"),
+                             "--output", str(output / "reset-network")]
+            if args.swift_build_system:
+                reset_command.extend(["--swift-build-system", args.swift_build_system])
+            report["results"]["reset-network"] = run_stage(
+                "reset-network", reset_command, root, output, stage_timeout)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             report["results"]["swift-package"] = blocked(str(error))
             report["results"]["core-network"] = blocked(str(error))
@@ -258,6 +267,7 @@ def main():
             report["results"]["search-network"] = blocked(str(error))
             report["results"]["conversation-network"] = blocked(str(error))
             report["results"]["management-network"] = blocked(str(error))
+            report["results"]["reset-network"] = blocked(str(error))
     else:
         report["results"]["swift-package"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["core-network"] = blocked("Swift toolchain unavailable on this host.")
@@ -265,6 +275,7 @@ def main():
         report["results"]["search-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["conversation-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["management-network"] = blocked("Swift toolchain unavailable on this host.")
+        report["results"]["reset-network"] = blocked("Swift toolchain unavailable on this host.")
 
     xcodebuild = shutil.which("xcodebuild")
     xcrun = shutil.which("xcrun")
@@ -332,9 +343,11 @@ def main():
                     search_values = stack.enter_context(search_bridge(output / "search-runtime"))
                     conversation_values = stack.enter_context(conversation_bridges(output / "conversation-runtime"))
                     management_values = stack.enter_context(management_bridge(output / "management-runtime"))
+                    reset_values = stack.enter_context(reset_native_bridge(output / "reset-runtime"))
                     test_run = stack.enter_context(renderer_test_run(
                         derived_data / "Build" / "Products", {
-                            **values, **core_values, **history_values, **search_values, **conversation_values, **management_values}))
+                            **values, **core_values, **history_values, **search_values, **conversation_values,
+                            **management_values, **reset_values}))
                     report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
                         xcodebuild, "-xctestrun", str(test_run),
                         "-destination", f"platform=iOS Simulator,id={simulator['id']}",
@@ -347,6 +360,19 @@ def main():
                     capture([xcrun, "xcresulttool", "export", "attachments", "--path", str(output / "ui-tests.xcresult"),
                              "--output-path", str(attachments)], root, timeout=180)
                     verify_management_native(output / "management-runtime", attachments, output / "management-runtime")
+                    ui_summary = json.loads(capture([xcrun, "xcresulttool", "get", "test-results", "summary",
+                        "--path", str(output / "ui-tests.xcresult")], root, timeout=60))
+                    if ui_summary["skippedTests"] or ui_summary["failedTests"] or ui_summary["passedTests"] < 27:
+                        raise ValueError("Formal native suite omitted a required test or failed")
+                    (output / "xcresult-summary.json").write_text(json.dumps(ui_summary, indent=2) + "\n")
+                    probe_path = output / "reset-network" / "probe-result.json"
+                    independent = json.loads(probe_path.read_text()) if probe_path.is_file() else None
+                    verify_reset_native(output / "reset-runtime", attachments, independent)
+                    existing = verify_existing(output, attachments)
+                    (output / "existing-native-joined.json").write_text(
+                        json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    report["reset_runtime"] = {"joined": "reset-runtime/reset-joined.json"}
+                    report["existing_native_receipts"] = "existing-native-joined.json"
                     report["management_runtime"] = {"joined": "management-runtime/management-joined.json"}
                 report["renderer_runtime"].update({
                     "bridges_closed": True,

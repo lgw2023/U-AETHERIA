@@ -142,7 +142,9 @@ static NSString *clockText(id number) {
     });
 }
 
+- (BOOL)ownsPresentation { return _event || _handling || _expression.active || _expression.loading; }
 - (void)prepare:(NSDictionary *)claim {
+    if (self.willPresent) self.willPresent();
     NSDictionary *scope = self.presentationScope();
     PortraitView *source = self.portrait();
     if (!scope || !source || !self.loadExpression) return;

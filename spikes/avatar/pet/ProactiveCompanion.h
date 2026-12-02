@@ -10,6 +10,8 @@
 @property(copy) PortraitView *(^portrait)(void);
 @property(copy) void (^openChat)(void);
 - (void)poll;
+@property(copy) void (^willPresent)(void);
+@property(readonly) BOOL ownsPresentation;
 - (void)interrupt;
 - (void)openSettings;
 - (void)finish;

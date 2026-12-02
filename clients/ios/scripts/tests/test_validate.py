@@ -18,7 +18,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
     def run_validation(self, *, bridge_cleanup_error=False, run_cleanup_error=False,
                        run_setup_error=False, core_cleanup_error=False, history_cleanup_error=False,
                        search_cleanup_error=False, conversation_cleanup_error=False, management_join_error=False,
-                       ui_status="passed", build_status="passed"):
+                       ui_status="passed", build_status="passed", reset_join_error=False):
         repository = Path(__file__).resolve().parents[4]
         events = []
         invocations = {}
@@ -27,6 +27,8 @@ class ValidationStageLifetimeTests(unittest.TestCase):
         def capture(command, *_args, **_kwargs):
             if command == ["git", "rev-parse", "--show-toplevel"]:
                 return str(repository)
+            if "test-results" in command:
+                return json.dumps({"skippedTests": 0, "failedTests": 0, "passedTests": 27})
             if "devices" in command:
                 return json.dumps({"devices": {runtime_id: [{
                     "udid": "synthetic-simulator", "name": "iPhone fixture",
@@ -121,6 +123,17 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 raise ValueError("synthetic management attachment mismatch")
 
         @contextmanager
+        def reset(_output):
+            yield {"AETHERIA_CORE_RESET_CONFIG": "synthetic-reset-config",
+                   "AETHERIA_CORE_RESET_FIXTURE": "synthetic-reset-fixture"}
+
+        def verify_reset(runtime, exported, independent):
+            self.assertEqual(runtime.parent, exported.parent)
+            self.assertIsNone(independent)
+            if reset_join_error:
+                raise ValueError("synthetic reset attachment mismatch")
+
+        @contextmanager
         def test_run(products, _values):
             self.assertIn("AETHERIA_CORE_CONFIG", _values)
             self.assertIn("AETHERIA_CORE_DROP_CONFIG", _values)
@@ -132,6 +145,8 @@ class ValidationStageLifetimeTests(unittest.TestCase):
             self.assertIn("AETHERIA_CORE_CONVERSATIONS_DROP_FIXTURE", _values)
             self.assertIn("AETHERIA_CORE_MANAGEMENT_CONFIG", _values)
             self.assertIn("AETHERIA_CORE_MANAGEMENT_FIXTURE", _values)
+            self.assertIn("AETHERIA_CORE_RESET_CONFIG", _values)
+            self.assertIn("AETHERIA_CORE_RESET_FIXTURE", _values)
             events.append("test-run-setup")
             if run_setup_error:
                 raise ValueError("synthetic test-run setup failure")
@@ -163,6 +178,9 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(validate, "conversation_bridges", conversations))
                 stack.enter_context(mock.patch.object(validate, "management_bridge", management))
                 stack.enter_context(mock.patch.object(validate, "verify_management_native", verify_management))
+                stack.enter_context(mock.patch.object(validate, "reset_native_bridge", reset))
+                stack.enter_context(mock.patch.object(validate, "verify_reset_native", verify_reset))
+                stack.enter_context(mock.patch.object(validate, "verify_existing", return_value={}))
                 stack.enter_context(mock.patch.object(validate, "renderer_test_run", test_run))
                 stack.enter_context(redirect_stdout(io.StringIO()))
                 exit_code = validate.main()
@@ -207,6 +225,9 @@ class ValidationStageLifetimeTests(unittest.TestCase):
     def test_management_attachment_mismatch_fails_complete_stage(self):
         self.assert_cleanup_failure("management attachment mismatch", management_join_error=True)
 
+    def test_reset_attachment_mismatch_fails_complete_stage(self):
+        self.assert_cleanup_failure("reset attachment mismatch", reset_join_error=True)
+
     def test_normal_ui_and_cleanup_pass_every_required_stage(self):
         exit_code, report, invocations, events = self.run_validation()
         self.assertEqual(exit_code, 0)
@@ -222,6 +243,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
         self.assertIn("search-network", invocations)
         self.assertEqual(list(invocations).index("search-network"), list(invocations).index("history-network") + 1)
         self.assertEqual(list(invocations).index("conversation-network"), list(invocations).index("search-network") + 1)
+        self.assertEqual(list(invocations).index("reset-network"), list(invocations).index("management-network") + 1)
         self.assertNotIn("error", report["renderer_runtime"])
         self.assertEqual(events, ["bridges-entered", "cores-entered", "history-entered", "search-entered",
                                   "conversations-entered", "management-entered", "test-run-setup", "test-run-removed", "management-closed",

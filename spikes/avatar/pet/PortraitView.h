@@ -4,6 +4,7 @@
 @property(copy) void (^didDraw)(void);
 - (void)displayForReceipt;
 @property(readonly) double lastVisibleDrawMs;
+@property(readonly) NSUInteger drawCount;
 - (BOOL)containsArtworkAtWindowPoint:(NSPoint)point;
 #ifdef PET_INSTRUMENTATION
 @property BOOL preventDraw;
