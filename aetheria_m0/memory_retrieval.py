@@ -109,6 +109,8 @@ class KeywordRetrieval:
                 (av.memory_id,av.version)=(i.id,v.version)) OR EXISTS (SELECT 1 FROM eligible_assisted_recall ar WHERE
                 (ar.memory_id,ar.version)=(i.id,v.version) AND ar.enabled=1 AND ar.recipient=:recipient
                 AND ar.binding_hash=:recall_binding AND ar.permission_version=:permission))"""
+        if context_only and exact is None:
+            recall_gate += " AND i.topic NOT GLOB 'observation.*'"
         cursor = after or (None, None, None, None)
         return self.db.execute(f"""
             WITH eligible AS MATERIALIZED (

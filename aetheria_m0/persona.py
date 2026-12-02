@@ -102,6 +102,13 @@ class Persona:
         refs = self.evidence(scope, candidate_id)
         if not refs:
             return False
+        if candidate["extractor"] == "persona_reflection" and self.db.execute("""
+                SELECT 1 FROM evolution_evidence r JOIN experience_sources x USING(source_event_id)
+                JOIN conversations c ON c.id=x.conversation_id JOIN conversation_turns q ON q.operation=x.operation
+                JOIN turns t ON t.operation=x.operation WHERE r.candidate_id=? AND
+                (c.state<>'active' OR q.withdrawn_at IS NOT NULL OR t.state<>'completed') LIMIT 1
+            """, (candidate_id,)).fetchone():
+            return False
         try:
             for memory_id, version in {(ref["memory_id"], ref["memory_version"]) for ref in refs}:
                 self.memory_projection.approved(scope, permission, candidate["subject_actor_id"], memory_id, version)
@@ -119,6 +126,16 @@ class Persona:
         field_id = row["field_id"]
         before = self.values(scope, permission, row["base_persona_version"]).get(field_id)
         field = next(field for field in self.fields(scope) if field["id"] == field_id)
+        refs = self.evidence(scope, candidate_id) if available else []
+        if row["extractor"] == "persona_reflection":
+            for ref in refs:
+                observation = self.db.execute("""SELECT o.quote,v.content FROM role_observations o
+                      JOIN memory_source_links l USING(evidence_id) JOIN memory_versions v
+                      ON (v.memory_id,v.version)=(l.memory_id,l.version)
+                      WHERE (l.evidence_id,l.memory_id,l.version)=(?,?,?)""",
+                      (ref["evidence_id"],ref["memory_id"],ref["memory_version"])).fetchone()
+                if observation:
+                    ref.update(dict(observation))
         return {key: row[key] for key in (
             "id", "owner_id", "character_id", "subject_actor_id", "base_persona_version",
             "permission_version", "visibility_scope", "confidence", "extractor", "model", "rules_version",
@@ -128,7 +145,7 @@ class Persona:
               "before": json.loads(before[0]) if before else None,
               "after": json.loads(row["edited_value"] or row["suggested_value"]) if available else None,
               "edited": row["edited_value"] is not None, "locked": bool(field["locked"]),
-              "evidence_refs": self.evidence(scope, candidate_id) if available else []}
+              "evidence_refs": refs}
 
     def evaluate(self, character, memory_id, memory_version, expected, permission_version):
         scope, permission = self.access(character)
@@ -250,10 +267,16 @@ class Persona:
             raise Rejected("evidence_unavailable")
         version = self.current(actual) if version is None else version
         return {"version": version, "fields": {
-            key: json.loads(value) for key, (value, _) in self.values(actual, permission, version).items()
+            key: json.loads(value) for key, (value, origin) in self.values(actual, permission, version).items()
+            if not self.is_reflected_origin(actual, origin)
         }}
 
-    def live_fields(self, scope, permission, version, *, fields=LIVE_FIELDS, excluded=None):
+    def is_reflected_origin(self, scope, origin):
+        return self.db.execute("""SELECT 1 FROM persona_versions v JOIN evolution_candidates c ON c.id=v.candidate_id
+            WHERE (v.owner_id,v.character_id,v.version)=(?,?,?) AND c.extractor='persona_reflection'""",
+            (*scope,origin)).fetchone() is not None
+
+    def live_fields(self, scope, permission, version, *, fields=LIVE_FIELDS, excluded=None, recipient=None):
         """Project human-authored origins at this version under current evidence permissions."""
         actual, current_permission = self.access(scope.character_id)
         if actual != scope[:2] or permission != current_permission:
@@ -274,11 +297,14 @@ class Persona:
             if excluded is not None:
                 excluded[field] = "origin_unapproved"
             candidate = row["candidate_id"]
+            receipt = None
             evidence, expiry = [], None
             if candidate and row["action"] == "accept":
                 reviewed = self.candidate(actual, candidate)
                 if (reviewed["subject_actor_id"] != subject or reviewed["field_id"] != field
                         or reviewed["status"] != "accepted" or reviewed["permission_version"] != permission):
+                    continue
+                if reviewed["extractor"] == "persona_reflection" and not self.evidence_valid(actual, permission, candidate):
                     continue
                 try:
                     evidence, expiry = self.live_evidence(actual, permission, subject, candidate)
@@ -286,6 +312,11 @@ class Persona:
                     if excluded is not None:
                         excluded[field] = "evidence_invalid"
                     continue
+                if reviewed["extractor"] == "persona_reflection":
+                    gate = getattr(self, "reflection_use", None)
+                    receipt = gate(scope, field, row["origin_version"], row["value"], evidence, recipient) if gate and recipient else None
+                    if not receipt:
+                        continue
             elif candidate or row["action"] != "edit":
                 continue
             try:
@@ -297,6 +328,8 @@ class Persona:
             reference = {"field_id": field, "version": version, "origin_version": row["origin_version"],
                          "origin": "growth" if candidate else "manual", "subject_actor_id": subject,
                          "evidence": evidence, "valid_until": expiry}
+            if receipt:
+                reference["reflection_receipt"] = receipt
             result[field] = {"field": field, **value}, reference
             if excluded is not None:
                 del excluded[field]
@@ -446,7 +479,7 @@ class Persona:
             field = self.writable(scope, candidate["field_id"])
             if field["locked"]:
                 raise Rejected("field_locked")
-            if action == "auto" and (field["mutability"] != "auto_with_evidence" or self.paused(scope)
+            if action == "auto" and (candidate["extractor"] == "persona_reflection" or field["mutability"] != "auto_with_evidence" or self.paused(scope)
                                      or candidate["edited_value"] is not None):
                 raise Rejected("automatic_unavailable")
         if action == "edit_candidate":
