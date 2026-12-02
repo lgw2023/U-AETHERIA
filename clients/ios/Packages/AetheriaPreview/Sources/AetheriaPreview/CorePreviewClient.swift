@@ -81,6 +81,20 @@ public final class CorePreviewClient {
         self.onChange = onChange
     }
 
+    /// The IOS-10 response is the final handshake for this binding. Future reconnects
+    /// are pinned to its exact target through IOS-07, including after a Core restart.
+    public convenience init(configuration: CorePreviewConfiguration, selected: CoreRoleSelection,
+                            onChange: @escaping (CorePreviewSession) -> Void) throws {
+        guard selected.scope.valid, selected.scope.bridgeID == configuration.bridgeID
+        else { throw CorePreviewError.invalidResponse }
+        let target = CoreConversationTarget(scope: selected.scope, conversationID: selected.item.id)
+        self.init(configuration: configuration, transport: CorePreviewTransport(configuration: configuration, conversation: target),
+                  onChange: onChange)
+        state.scope = selected.scope
+        state.displayName = selected.role.displayName
+        state.connection = .online
+    }
+
     deinit { work?.cancel() }
 
     /// A new generation is admitted only by this explicit handshake. Existing
@@ -114,8 +128,7 @@ public final class CorePreviewClient {
                 guard self.current(token) else { return }
                 let bound: CorePreviewScope
                 if let resetScope {
-                    guard reply.bridgeID == resetScope.bridgeID, reply.scope.ownerID == resetScope.ownerID,
-                          reply.scope.characterID == resetScope.characterID else { throw CorePreviewError.invalidResponse }
+                    guard reply.bridgeID == resetScope.bridgeID, reply.scope.ownerID == resetScope.ownerID else { throw CorePreviewError.invalidResponse }
                     bound = .init(bridgeID: resetScope.bridgeID, coreGeneration: reply.coreGeneration,
                                   ownerID: resetScope.ownerID, characterID: resetScope.characterID,
                                   conversationID: resetScope.conversationID)
@@ -131,7 +144,7 @@ public final class CorePreviewClient {
                 self.change {
                     if previousScope?.coreGeneration != reply.coreGeneration { $0.partialText = "" }
                     $0.scope = bound
-                    $0.displayName = name
+                    if resetScope == nil { $0.displayName = name }
                     $0.connection = .online
                     $0.error = nil
                 }

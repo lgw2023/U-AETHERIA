@@ -37,7 +37,7 @@ class ConversationManagement:
             state = value["filter_state"]
             if state not in ("active", "archived"):
                 raise self.error("invalid_request", 400)
-            if not b._valid_conversation_cursor(value["cursor"], filter_state=state):
+            if not b._valid_conversation_cursor(value["cursor"], filter_state=state, scope=b._request_scope(value)):
                 raise self.error("invalid_cursor", 409)
             return
         for name in ("target_id", "request_key"):

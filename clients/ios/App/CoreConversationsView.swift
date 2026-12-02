@@ -12,6 +12,11 @@ struct CoreConversationBinding: View {
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
             if let scope = store.state.scope {
+                if store.rolesEnabled {
+                    Text("\(store.state.displayName) · \(scope.characterID)")
+                        .font(.subheadline)
+                        .accessibilityIdentifier("core.roles.current")
+                }
                 Text("会话标识 \(scope.conversationID.prefix(12))")
                     .font(.caption.monospaced()).foregroundStyle(.primary)
                     .accessibilityLabel("当前会话标识 \(scope.conversationID)")
@@ -34,7 +39,7 @@ struct CoreConversationsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     Color.clear.frame(height: 1).id("conversations-top")
                     CoreConversationBinding(store: store)
-                    Text("选择同一伙伴的已有会话。草稿按会话保留，切换后仍需手动发送。")
+                    Text(store.rolesEnabled ? "选择伙伴，再选择要打开的会话。" : "选择同一伙伴的已有会话。草稿按会话保留，切换后仍需手动发送。")
                         .font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     if store.managementEnabled {
                         Button { managementPresented = true } label: {
@@ -44,41 +49,45 @@ struct CoreConversationsView: View {
                         .buttonStyle(.bordered).tint(.primary)
                         .accessibilityIdentifier("core.management.open")
                     }
-                    actions
-                    Text(store.conversations.isLoading ? "正在读取" : "读取就绪")
-                        .font(.caption).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("core.conversations.loading")
-                    if let notice = store.conversationSelectionNotice {
-                        Text(notice).font(.callout)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("core.conversations.notice")
-                    }
-                    if let error = store.conversationSelectionError {
-                        Text(error).font(.callout)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("core.conversations.selectionError")
-                    }
-                    if let error = store.conversations.error {
-                        Text(error == "conversations_scope_changed"
-                             ? "已切换会话，请刷新列表后继续选择。"
-                             : "会话列表未能更新（\(error)）。可重新连接后刷新，当前草稿保留。")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("core.conversations.error")
-                    }
-                    if let page = store.conversations.page {
-                        Text("本页 \(page.items.count) 个会话")
-                            .font(.caption).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("core.conversations.loaded")
-                        if page.items.isEmpty {
-                            Text("当前没有可选择的会话。")
-                                .accessibilityIdentifier("core.conversations.empty")
-                        }
-                        ForEach(page.items) { item in row(item) }
+                    if store.rolesEnabled {
+                        rolePicker
                     } else {
-                        Text(store.conversations.isLoading ? "正在读取会话列表…" : "刷新后查看已有会话。")
-                            .foregroundStyle(.secondary)
-                            .accessibilityIdentifier("core.conversations.unloaded")
+                        actions
+                        Text(store.conversations.isLoading ? "正在读取" : "读取就绪")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("core.conversations.loading")
+                        if let notice = store.conversationSelectionNotice {
+                            Text(notice).font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("core.conversations.notice")
+                        }
+                        if let error = store.conversationSelectionError {
+                            Text(error).font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("core.conversations.selectionError")
+                        }
+                        if let error = store.conversations.error {
+                            Text(error == "conversations_scope_changed"
+                                 ? "已切换会话，请刷新列表后继续选择。"
+                                 : "会话列表未能更新（\(error)）。可重新连接后刷新，当前草稿保留。")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("core.conversations.error")
+                        }
+                        if let page = store.conversations.page {
+                            Text("本页 \(page.items.count) 个会话")
+                                .font(.caption).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("core.conversations.loaded")
+                            if page.items.isEmpty {
+                                Text("当前没有可选择的会话。")
+                                    .accessibilityIdentifier("core.conversations.empty")
+                            }
+                            ForEach(page.items) { item in row(item) }
+                        } else {
+                            Text(store.conversations.isLoading ? "正在读取会话列表…" : "刷新后查看已有会话。")
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("core.conversations.unloaded")
+                        }
                     }
                     Text("最多保留八份其他会话的未发送草稿。离开 App 本次运行后，草稿会清空。")
                         .font(.caption).foregroundStyle(.secondary)
@@ -96,6 +105,65 @@ struct CoreConversationsView: View {
         .onAppear { store.openConversations() }
         .sheet(isPresented: $managementPresented) {
             NavigationStack { CoreConversationManagementView(store: store) }
+        }
+    }
+
+    @ViewBuilder private var rolePicker: some View {
+        Button("刷新角色目录") { store.loadRoles() }
+            .accessibilityIdentifier("core.roles.refresh")
+            .disabled(!store.canBrowseRoles)
+        if let notice = store.conversationSelectionNotice { Text(notice) }
+        if let error = store.conversationSelectionError { Text(error) }
+        if let error = store.roles.error {
+            Text(reason(error)).accessibilityIdentifier("core.roles.error")
+        }
+        if store.roles.busy { ProgressView("正在核对角色与会话") }
+        if store.roles.role == nil, let page = store.roles.directory {
+            ForEach(page.items) { role in
+                Button { store.browseRole(role) } label: {
+                    VStack(alignment: .leading) {
+                        Text(role.displayName)
+                        Text(role.id).font(.caption.monospaced())
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityIdentifier("core.roles.role.\(role.id)")
+                .disabled(!store.canBrowseRoles)
+            }
+            if page.next != nil {
+                Button("下一页角色") { store.loadRoles(next: true) }
+                    .disabled(!store.canBrowseRoles)
+                    .accessibilityIdentifier("core.roles.next")
+            }
+        }
+        if let role = store.roles.role, let page = store.roles.conversations {
+            Text("\(role.displayName) 的会话").font(.headline)
+            Text(role.id).font(.caption.monospaced())
+            if page.items.isEmpty {
+                Text("此角色暂无在用会话。").accessibilityIdentifier("core.roles.empty")
+            }
+            ForEach(page.items) { item in
+                Button { store.selectRoleConversation(item) } label: {
+                    VStack(alignment: .leading) {
+                        Text("打开 \(item.displayTitle)")
+                        Text(item.id).font(.caption.monospaced())
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .disabled(!store.canBrowseRoles || (role.id == store.state.scope?.characterID && item.id == store.state.scope?.conversationID))
+                .accessibilityIdentifier("core.roles.select.\(item.id)")
+            }
+            if page.nextCursor != nil {
+                Button("下一页会话") { store.browseRole(role, next: true) }.disabled(!store.canBrowseRoles)
+            }
+        }
+    }
+
+    private func reason(_ code: String) -> String {
+        switch code {
+        case "archived", "not_found": return "目标已归档或不可用。请刷新角色目录。"
+        case "version_conflict", "invalid_cursor": return "角色权限、资料或会话版本已变化。请刷新并重新确认。"
+        case "stale_core", "transport": return "连接已改变。请重新连接并刷新角色目录。"
+        case "unsupported_role_selection": return "当前 Core 不支持角色选择。"
+        default: return "身份核对失败（\(code)）。原会话和草稿已保留，请刷新后重试。"
         }
     }
 

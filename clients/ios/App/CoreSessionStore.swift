@@ -27,6 +27,11 @@ final class CoreSessionStore: ObservableObject {
     @Published private(set) var contextReset = CoreResetSession()
     @Published private(set) var previousContextOperation: String?
     @Published private(set) var showsPreviousOperation = false
+    @Published private(set) var roles = CoreRolesSession()
+    private let roleTrace = ProcessInfo.processInfo.arguments.contains("--preview-role-evidence") ? CoreRoleTrace() : nil
+    var roleEvidence: String { (try? roleTrace?.json()) ?? "[]" }
+    let rolesEnabled: Bool
+    private var rolesClient: CoreRolesClient?
     let contextResetEnabled: Bool
     let conversationsEnabled: Bool
     let managementEnabled: Bool
@@ -58,10 +63,12 @@ final class CoreSessionStore: ObservableObject {
     init(encodedConfiguration: String? = ProcessInfo.processInfo.environment["AETHERIA_CORE_CONFIG_BASE64"],
          conversationsEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-conversations"),
          managementEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-management"),
-         contextResetEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-context-reset")) {
+         contextResetEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-context-reset"),
+         rolesEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-roles")) {
         self.conversationsEnabled = conversationsEnabled
         self.managementEnabled = conversationsEnabled && managementEnabled
         self.contextResetEnabled = self.managementEnabled && contextResetEnabled
+        self.rolesEnabled = self.contextResetEnabled && rolesEnabled
         do {
             guard let encodedConfiguration else {
                 configurationError = "缺少本轮 Core 联调配置，请通过正式验收入口启动。"
@@ -88,6 +95,13 @@ final class CoreSessionStore: ObservableObject {
             if self.contextResetEnabled {
                 contextResetClient = CoreContextResetClient(configuration: configuration) { [weak self] next in
                     self?.receiveReset(next)
+                }
+            }
+            if self.rolesEnabled {
+                let trace = roleTrace
+                rolesClient = CoreRolesClient(configuration: configuration, observe: trace.map { recorder in { @Sendable in recorder.append($0) } }) { [weak self] next in
+                    self?.roles = next
+                    self?.isSelectingConversation = next.selecting
                 }
             }
             client = CorePreviewClient(configuration: configuration) { [weak self] state in
@@ -203,6 +217,7 @@ final class CoreSessionStore: ObservableObject {
     private func receiveManagement(_ next: CoreManagementSession) {
         let oldKey = management.result?.requestKey
         management = next
+        updateRoleAvailability()
         if let result = next.result, result.requestKey != oldKey, next.scope == state.scope {
             if result.current.conversationID == state.scope?.conversationID {
                 selectedConversation = result.current
@@ -258,6 +273,7 @@ final class CoreSessionStore: ObservableObject {
             announce("上下文重置结果待核对。")
         }
         contextReset = next
+        updateRoleAvailability()
     }
 
     var resetEvidence: String {
@@ -298,6 +314,10 @@ final class CoreSessionStore: ObservableObject {
     }
 
     func openConversations() {
+        if rolesEnabled {
+            if roles.directory == nil { loadRoles() }
+            return
+        }
         if conversations.page == nil, !conversations.requiresReload { _ = conversationsClient?.loadFirst() }
     }
     func refreshConversations() { _ = conversationsClient?.loadFirst() }
@@ -306,7 +326,7 @@ final class CoreSessionStore: ObservableObject {
     /// A directory row never mutates the active operation. Build a separate
     /// candidate and commit the workspace only after its own handshake succeeds.
     func selectConversation(_ item: CoreConversationItem) {
-        guard let source = state.scope, item.conversationID != source.conversationID else { return }
+        guard !rolesEnabled, let source = state.scope, item.conversationID != source.conversationID else { return }
         guard canSelectConversation, conversations.page?.items.contains(item) == true,
               let permissionVersion = conversations.page?.parent.permissionVersion,
               let configuration, nextClientEpoch < UInt64.max else { return }
@@ -364,6 +384,61 @@ final class CoreSessionStore: ObservableObject {
             conversationSelectionError = "切换期间当前状态已改变，原会话与草稿已保留。"
             return
         }
+        install(candidate, epoch: epoch, transition: pending.transition, item: pending.item)
+    }
+
+    private func updateRoleAvailability() {
+        let available = state.canSelectConversation && !contextReset.holdsWorkspace && management.pending == nil
+        rolesClient?.bind(available ? state.scope : nil)
+    }
+
+    var canBrowseRoles: Bool {
+        rolesEnabled && state.canSelectConversation && !roles.busy && !contextReset.holdsWorkspace && management.pending == nil
+    }
+
+    func loadRoles(next: Bool = false) {
+        guard canBrowseRoles else { return }
+        conversationSelectionError = nil
+        rolesClient?.roles(next: next)
+    }
+
+    func browseRole(_ role: CoreRole, next: Bool = false) {
+        guard canBrowseRoles else { return }
+        rolesClient?.browse(role, next: next)
+    }
+
+    func selectRoleConversation(_ item: CoreConversationItem) {
+        guard canBrowseRoles, let source = state.scope, let configuration, nextClientEpoch < UInt64.max else { return }
+        let originalDraft = draft
+        let originalLease = bindingLease
+        conversationSelectionError = nil
+        rolesClient?.select(item) { [weak self] selected in
+            guard let self else { return }
+            guard self.bindingLease == originalLease, self.state.scope == source, self.state.canSelectConversation,
+                  self.management.pending == nil, !self.contextReset.holdsWorkspace, self.draft == originalDraft,
+                  selected.source == source else {
+                self.conversationSelectionError = "切换期间状态已改变。请刷新后重新选择，原草稿已保留。"
+                return
+            }
+            do {
+                let transition = try self.drafts.preparingSelection(selected, from: source, currentDraft: originalDraft)
+                self.nextClientEpoch += 1
+                let epoch = self.nextClientEpoch
+                let candidate = try CorePreviewClient(configuration: configuration, selected: selected) { [weak self] next in
+                    guard self?.clientEpoch == epoch else { return }
+                    self?.receive(next)
+                }
+                self.install(candidate, epoch: epoch, transition: transition, item: item)
+            } catch CoreConversationDraftError.capacity {
+                self.conversationSelectionError = "已保留八份其他会话草稿。请先回到其中一份并清空或发送。"
+            } catch {
+                self.conversationSelectionError = "未能切换。请检查草稿是否超过 4,000 个 Unicode 码点，并刷新目录。"
+            }
+        }
+    }
+
+    private func install(_ candidate: CorePreviewClient, epoch: UInt64, transition: CoreConversationDraftTransition,
+                         item: CoreConversationItem) {
         let previous = client
         clientEpoch = epoch
         bindingLease = epoch
@@ -372,11 +447,12 @@ final class CoreSessionStore: ObservableObject {
         pendingSelection = nil
         isSelectingConversation = false
         previous?.retire() // Its callback epoch is no longer accepted.
-        drafts = pending.transition.vault
-        draft = pending.transition.draft
-        selectedConversation = pending.item
+        drafts = transition.vault
+        draft = transition.draft
+        selectedConversation = item
         previousContextOperation = nil
         showsPreviousOperation = false
+        lastManagementCommand = nil
         lastResetCommand = nil
         didOpenHistory = false
         didRequestInitialHistory = false
@@ -384,7 +460,7 @@ final class CoreSessionStore: ObservableObject {
         searchDraft = ""
         searchSpeaker = .all
         locationShowsTarget = true
-        receive(next) // Retires and clears old history/search/directory leases.
+        receive(candidate.state, verifiedSwitch: true)
         selectedTab = 0
         announce("已切换会话，当前草稿仍未发送。")
     }
@@ -597,11 +673,11 @@ final class CoreSessionStore: ObservableObject {
         return text
     }
 
-    private func receive(_ next: CorePreviewSession) {
+    private func receive(_ next: CorePreviewSession, verifiedSwitch: Bool = false) {
         let previousPhase = state.phase
         let previousConnection = state.connection
         let wasActive = state.isActive
-        if let previous = state.scope, let current = next.scope,
+        if !verifiedSwitch, let previous = state.scope, let current = next.scope,
            previous.bridgeID != current.bridgeID || previous.ownerID != current.ownerID
             || previous.characterID != current.characterID {
             drafts.clear()
@@ -609,6 +685,7 @@ final class CoreSessionStore: ObservableObject {
             selectedConversation = nil
         }
         state = next
+        updateRoleAvailability()
         historyClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         searchClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         conversationsClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)

@@ -1,4 +1,4 @@
-# iPhone 客户端 · IOS-01 至 IOS-09
+# iPhone 客户端 · IOS-01 至 IOS-10
 
 [IOS-01 / PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124)、[IOS-02 / PR #168](https://github.com/lgw2023/U-AETHERIA/pull/168) 和 [IOS-03 / PR #174](https://github.com/lgw2023/U-AETHERIA/pull/174) 已合并，依次交付 SwiftUI 四页与确定性 Mock、前台渲染候选、本地分段对话与停止/核对。[对话运行说明](dialogue/README.md)和 [Renderer README](renderer/README.md)分别记录已有实验的输入与验收范围。
 
@@ -15,6 +15,8 @@
 [IOS-08 / Issue #212](https://github.com/lgw2023/U-AETHERIA/issues/212) 增加会话创建、改名、归档及恢复候选。管理桥、Swift 状态与传输、独立网络探针及第七套原生管理夹具的运行与证据见 [Core 会话管理](core-management.md)。
 
 [IOS-09 / Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 为当前会话增加「重新开始上下文…」。Debug Simulator 需同时启用 Core、会话选择和管理，并添加 `--preview-core-context-reset`。确认后保留聊天历史和草稿。回执丢失时可核对原请求。详见 [上下文重置](core-context-reset.md)。
+
+IOS-10 可从角色目录选择另一位伙伴及其会话。真实 Core 核对角色与会话版本后切换工作区，返回时恢复该会话的原草稿。启动参数与验收入口见[跨角色选择与作用域隔离](core-roles.md)。
 
 ## 打开与运行
 

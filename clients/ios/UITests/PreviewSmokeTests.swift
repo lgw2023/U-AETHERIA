@@ -1601,13 +1601,136 @@ final class PreviewSmokeTests: XCTestCase {
         add(receipt)
     }
 
+    @MainActor
+    func testExplicitRolesPreserveWorkspaceAndDraftThroughRestart() throws {
+        let encoded = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_ROLES_FIXTURE_BASE64"])
+        let info = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Data(base64Encoded: encoded))) as? [String: Any])
+        func id(_ key: String) throws -> String { try XCTUnwrap(info[key] as? String) }
+        let a = try id("a"), a1 = try id("a1"), b = try id("b"), b1 = try id("b1"), b2 = try id("b2")
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_ROLES_CONFIG_BASE64",
+                              conversationsEvidence: true, management: true, contextReset: true, roles: true)
+        var bindings = [String]()
+        func bound(_ role: String, _ chat: String) throws {
+            let row = try conversationSession("role")
+            XCTAssertEqual(row["character_id"] as? String, role)
+            XCTAssertEqual(row["conversation_id"] as? String, chat)
+            bindings.append(try XCTUnwrap(row["conversation_id"] as? String))
+            selectCoreTab("对话")
+        }
+        func browse(_ role: String) {
+            selectCoreTab("会话")
+            tapCoreControl("core.roles.refresh")
+            let first = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "core.roles.role.")).firstMatch
+            XCTAssertTrue(first.waitForExistence(timeout: 8))
+            let button = app.buttons["core.roles.role.\(role)"]
+            if !button.exists { tapCoreControl("core.roles.next") }
+            tapCoreControl("core.roles.role.\(role)")
+        }
+        func choose(_ role: String, _ chat: String) {
+            browse(role)
+            tapCoreControl("core.roles.select.\(chat)")
+        }
+
+        try bound(a, a1)
+        enterCoreDraft("alpha unsent")
+        try submitSearchQuery("role alpha history", speaker: "user")
+        let searchA = try readSearchRecord("alpha")
+        let hit = try XCTUnwrap(searchItems(searchA).first)
+        tapCoreControl("core.search.open.\(try historyInteger(hit, "seq"))")
+        let original = try readLocationRecord("alpha", maximumBodyAssertions: 2)
+        tapCoreControl("core.search.back")
+        XCTAssertEqual(try searchMessageIDs(readSearchRecord("return")), try searchMessageIDs(searchA))
+        selectCoreTab("会话")
+        tapCoreControl("core.roles.next")
+        browse(try id("empty"))
+        XCTAssertTrue(app.staticTexts["core.roles.empty"].waitForExistence(timeout: 8))
+        choose(b, b1)
+        XCTAssertTrue(app.staticTexts["core.roles.error"].waitForExistence(timeout: 8))
+        selectCoreTab("对话")
+        XCTAssertEqual(coreDraft.value as? String, "alpha unsent")
+        choose(b, b1)
+        try bound(b, b1)
+        XCTAssertNotEqual(coreDraft.value as? String, "alpha unsent")
+        selectCoreTab("连接")
+        for key in ["historyCleared", "searchCleared", "locationCleared"] {
+            XCTAssertEqual(readCoreValue("core.conversations." + key), "true")
+        }
+        selectCoreTab("对话")
+        enterCoreDraft("hold")
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.partial", "mock")
+        selectCoreTab("会话")
+        XCTAssertFalse(app.buttons["core.roles.refresh"].isEnabled)
+        selectCoreTab("对话")
+        tapCoreControl("core.action.cancel")
+        assertCoreLabel("core.status", "Core 回合已停止")
+        let operation = try conversationOperation("bravo")
+        selectCoreTab("对话")
+        enterCoreDraft("bravo unsent")
+        var management = [[String: Any]]()
+        openManagement()
+        try managementTarget(b2, records: &management)
+        editManagementTitle("bravo second")
+        managementConfirm("rename", target: b2)
+        XCTAssertTrue(app.staticTexts["core.management.error"].waitForExistence(timeout: 10))
+        management.append(try managementRecord("pending"))
+        closeManagement()
+        XCTAssertFalse(app.buttons["core.roles.refresh"].isEnabled)
+        openManagement()
+        managementTap("reconcile")
+        _ = try managementResult("rename", records: &management)
+        closeManagement()
+        choose(b, b2)
+        try bound(b, b2)
+        XCTAssertNotEqual(coreDraft.value as? String, "bravo unsent")
+        tapCoreControl("core.reset.open")
+        tapCoreControl("core.reset.confirm")
+        assertCoreLabel("core.reset.pending", "上下文重置结果待核对。请核对原请求，草稿仍然保留。")
+        let command = try resetRecord("unknown")
+        selectCoreTab("会话")
+        XCTAssertFalse(app.buttons["core.roles.refresh"].isEnabled)
+        selectCoreTab("连接")
+        tapCoreControl("core.action.disconnect")
+        tapCoreControl("core.action.reconnect")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        assertCoreLabel("core.conversationID", b2)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        selectCoreTab("对话")
+        tapCoreControl("core.reset.recover")
+        assertCoreLabel("core.reset.status", "当前上下文第 2 代。草稿仍待发送。")
+        let recovered = try resetRecord("recovered")
+        XCTAssertEqual(recovered["result_key"] as? String, command["request_key"] as? String)
+        XCTAssertEqual(recovered["character_id"] as? String, b)
+        XCTAssertEqual(recovered["conversation_id"] as? String, b2)
+        choose(b, b1)
+        try bound(b, b1)
+        XCTAssertEqual(coreDraft.value as? String, "bravo unsent")
+        XCTAssertFalse(app.staticTexts["core.submitted"].exists)
+        choose(a, a1)
+        try bound(a, a1)
+        XCTAssertEqual(coreDraft.value as? String, "alpha unsent")
+        capture("ios10-returned-role-draft")
+        selectCoreTab("连接")
+        let trace = try XCTUnwrap(app.staticTexts["core.roles.trace"].value as? String)
+        let record: [String: Any] = ["bridge_id": try id("bridge_id"), "bindings": bindings,
+            "observations": try JSONSerialization.jsonObject(with: Data(trace.utf8)),
+            "operation": try XCTUnwrap(operation["operation"]), "search": searchA, "original": original, "management": management,
+            "reset_key": try XCTUnwrap(command["request_key"]), "reset_before": command, "reset_after": recovered]
+        let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+        let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+        attachment.name = "roles-native"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private enum CoreFixtureError: Error { case missingConfiguration }
 
     @MainActor
     private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
                                    historyEvidence: Bool = false, searchEvidence: Bool = false,
                                    conversationsEvidence: Bool = false, management: Bool = false,
-                                   contextReset: Bool = false) throws {
+                                   contextReset: Bool = false, roles: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -1616,6 +1739,7 @@ final class PreviewSmokeTests: XCTestCase {
         }
         app.terminate()
         app.launchArguments = ["--preview-core-session"]
+        if roles { app.launchArguments += ["--preview-core-roles", "--preview-role-evidence"] }
         if management { app.launchArguments += ["--preview-core-management", "--preview-management-evidence"] }
         if contextReset {
             app.launchArguments += ["--preview-core-context-reset", "--preview-context-reset-evidence"]

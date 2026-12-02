@@ -11,6 +11,7 @@ let package = Package(
         .executable(name: "CoreHistorySearchProbe", targets: ["CoreHistorySearchProbe"]),
         .executable(name: "CoreConversationsProbe", targets: ["CoreConversationsProbe"]),
         .executable(name: "CoreManagementProbe", targets: ["CoreManagementProbe"]),
+        .executable(name: "CoreRolesProbe", targets: ["CoreRolesProbe"]),
         .executable(name: "CoreContextResetProbe", targets: ["CoreContextResetProbe"])
     ],
     targets: [
@@ -25,6 +26,8 @@ let package = Package(
                           path: "Executables/CoreConversationsProbe"),
         .executableTarget(name: "CoreManagementProbe", dependencies: ["AetheriaPreview"],
                           path: "Executables/CoreManagementProbe"),
+        .executableTarget(name: "CoreRolesProbe", dependencies: ["AetheriaPreview"],
+                          path: "Executables/CoreRolesProbe"),
         .executableTarget(name: "CoreContextResetProbe", dependencies: ["AetheriaPreview"],
                           path: "Executables/CoreContextResetProbe"),
         .testTarget(name: "AetheriaPreviewTests", dependencies: ["AetheriaPreview"],
