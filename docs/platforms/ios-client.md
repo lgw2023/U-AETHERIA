@@ -20,9 +20,11 @@ IOS-06 已通过 Mac 正式验收并合并。受测 `56a740dd3c7684404fc09111a14
 
 [IOS-07 / PR #203](https://github.com/lgw2023/U-AETHERIA/pull/203) 已验收合并：同角色已有会话分页选择、候选握手和有界草稿隔离。组合受测 `2b5b2207922a87405c1e7d26fc8b014bc856d8a1`，合并 `07cbabdebc08585e6e87fb437d890dbffab7ac0f`。详见 [组合正式回执](https://github.com/lgw2023/U-AETHERIA/pull/203#issuecomment-7303985440)。
 
-[IOS-08 / PR #214](https://github.com/lgw2023/U-AETHERIA/pull/214) 已验收合并：创建、改名、归档、恢复与持久回执重放。A23 组合受测 `dbc99b077d35037d37a5f7c5d85b262d7d871dda`，仓库四组和十三阶段、190 Swift、26 UI、七桥十三附件通过，合并 `5ca65dc037a62cab6b4324bea3be5f010703292e`。A24 的101项交叉桥回归通过，但包含 A24 的最终树未独立全量重跑 iOS 门禁。详见 [正式回执](https://github.com/lgw2023/U-AETHERIA/pull/214#issuecomment-7312269521) 与 [会话管理](../../clients/ios/core-management.md)。
+[IOS-08 / PR #214](https://github.com/lgw2023/U-AETHERIA/pull/214) 已验收合并：创建、改名、归档、恢复与持久回执重放。A23 组合受测 `dbc99b077d35037d37a5f7c5d85b262d7d871dda`，仓库四组和十三阶段、190 Swift、26 UI、七桥十三附件通过，合并 `5ca65dc037a62cab6b4324bea3be5f010703292e`。A24 的101项交叉桥回归当时通过；包含 A24 的完整 schema 18 原生组合回归已于 IOS-09 正式验收补齐。详见 [正式回执](https://github.com/lgw2023/U-AETHERIA/pull/214#issuecomment-7312269521) 与 [会话管理](../../clients/ios/core-management.md)。
 
-[IOS-09 / Issue #221](https://github.com/lgw2023/U-AETHERIA/issues/221) 将 A20 持久重置接入 Debug Simulator 的原生会话。当前会话可显式预览、确认及核对原回执，保留完整历史、草稿、获准长期记忆和人格。[上下文重置契约](../../clients/ios/core-context-reset.md)。
+[IOS-09 / PR #222](https://github.com/lgw2023/U-AETHERIA/pull/222) 已验收合并，Issue #221 Completed：A20 持久上下文重置、原回执恢复、完整历史及草稿保留。正式受测 `389f64e5fab95400c1c361cfc9188cd1907b95a3`，合并 `f1ea7d1e9c84a0f74355b348152d14a7fd5c688b`，tree `1734a4d9fddc8f2fd265da980131574997f34383` 与受测完全一致。包含 A24 与 #219 的仓库4组、iOS14阶段、113 Core bridge、113 renderer Python、194 Swift、27 UI、八桥十四附件通过。[Mac 回执](https://github.com/lgw2023/U-AETHERIA/pull/222#issuecomment-7318933162) · [上下文重置](../../clients/ios/core-context-reset.md)。
+
+[IOS-10 / Issue #224](https://github.com/lgw2023/U-AETHERIA/issues/224) 开发候选：跨角色显式选择与会话作用域隔离。新私有桥候选与隔离协议测试已提交，真实 Host/Core、Swift 和原生验收待完成。[实施契约](../../clients/ios/core-roles.md)。
 
 ## 技术方向
 
