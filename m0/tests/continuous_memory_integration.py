@@ -17,7 +17,7 @@ from m0.tests.live_integration import configure, host
 from m0.tests.provider import provider
 
 
-async def scenario(root, dsh, endpoint, tokens):
+async def scenario(root, dsh, endpoint, tokens, guarded):
     cfg = configure(root,endpoint,categories=MEMORY_CATEGORIES,tokens=tokens)
     text = "工作日里，我更爱喝冰滴咖啡。"
     def respond(message, archive):
@@ -70,7 +70,25 @@ async def scenario(root, dsh, endpoint, tokens):
         async def review(target,action,**change):
             return await request(root,"memory_review",**char,target_id=target,request_key=new_id(),
                                  change=dict(action=action,expected_version=1,**change))
-        mid = (await review(item["candidate_id"],"accept"))["memory_id"]
+        guarded_receipt=None
+        if guarded:
+            from aetheria_m0.memory_review_authority import digest
+            change=dict(action="accept",expected_version=1)
+            key=new_id()
+            target=item["candidate_id"]
+            stamp=item["permission_version"]
+            capability=await request(root,"owner")
+            assert capability["memory_review_receipts"]==capability["continuous_memory"]==1
+            await expect_rejected(root,"memory_permission_changed","memory_review_guarded",**binding,
+                                  target_id=target,request_key=new_id(),change=change,expected_permission_version=stamp+1)
+            fields=dict(**binding,request_key=key,expected_permission_version=stamp)
+            accepted=await request(root,"memory_review_guarded",**fields,target_id=target,change=change)
+            mid=accepted["memory_id"]
+            outcome_fields=dict(**fields,payload_sha256=digest([target,change]))
+            guarded_receipt=await request(root,"memory_review_outcome",**outcome_fields)
+            assert guarded_receipt==dict(outcome="committed",receipt=dict(action="accept",status="accepted",version=2,memory_version=1))
+        else:
+            mid = (await review(item["candidate_id"],"accept"))["memory_id"]
         other = await conversation(root,scope)
         async def recall(expected):
             result = await turn(other,"咖啡")
@@ -88,11 +106,13 @@ async def scenario(root, dsh, endpoint, tokens):
         await recall(True)
         await request(root,"memory_review",**char,target_id=mid,request_key=new_id(),change=dict(action="forget",expected_version=2))
         await recall(False)
+        if guarded:
+            assert await request(root,"memory_review_outcome",**outcome_fields)==guarded_receipt
         assert not endpoint.discovery_requests
         assert (await command("receipt", request_key=item["request_key"]))==receipt
     return dict(local_opportunities=1,auto_admissions=1,auto_http=1,actual_auto_payload=payload,
                 receipt=receipt,ordinary_http=len(endpoint.requests)-1,persona_reflection_http=0,
-                cross_session_recall=[False,True,False,True,False],real_provider_http=0)
+                cross_session_recall=[False,True,False,True,False],guarded_receipt=guarded_receipt,real_provider_http=0)
 
 
 if __name__=="__main__":
@@ -100,7 +120,8 @@ if __name__=="__main__":
     cli.add_argument("--dsh",type=Path,required=True)
     cli.add_argument("--output",type=Path,required=True)
     cli.add_argument("--tokens", type=int, default=128)
+    cli.add_argument("--guarded",action="store_true")
     args=cli.parse_args()
     with tempfile.TemporaryDirectory(dir="/tmp",prefix="a27-loop-") as folder, provider() as endpoint:
-        result=asyncio.run(scenario(Path(folder),args.dsh.resolve(),endpoint,args.tokens))
+        result=asyncio.run(scenario(Path(folder),args.dsh.resolve(),endpoint,args.tokens,args.guarded))
     args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2))
