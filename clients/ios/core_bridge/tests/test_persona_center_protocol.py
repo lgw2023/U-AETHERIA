@@ -1,4 +1,5 @@
 """Isolated persona bridge protocol tests with stub Core, not Host acceptance."""
+from contextlib import closing
 import json
 import sqlite3
 import unittest
@@ -156,7 +157,7 @@ class PersonaProtocolTests(unittest.TestCase):
     def test_audit_reconciles_lost_reply_via_read_only_outcome(self):
         result=self.call(CONTROL,self.command)
         self.center.record(CONTROL,{**self.env,**self.command},self.scope,result,dropped=True)
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.row_factory=sqlite3.Row
             db.execute("CREATE TABLE persona_reviews(seq,owner_id,character_id,request_key,request_hash,action,result)")
             cmd=self.center.commands["original"]

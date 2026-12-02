@@ -21,3 +21,8 @@ Host/Core 都核对精确字段；仅非 SDK persona_control_guarded 的 persona
 远端 Python 3.13.5 对新 persona_control_authority.py 和 test_persona_control_authority_protocol.py 使用真实 SQLite、stub 域/identity、真实 SQL 锁及事务，8/8通过。受测 blob 分别 93e898f1272c776bf18472e1b5f567c048cc614e 和 66ec8a4ed8c954a4bf007c89664981b92928a643。未运行完整 Store、Host/Core。新增真实 Store、Peer 传输测试源码需完整 checkout 实跑；后续桥接、Swift、Xcode 原生仍待完成。
 
 下一步私有 iOS12 opt-in：stamp、current/version、候选列表、候选详情（真实 A26 全部实际送审证据及 model_cited）、control、outcome。读使用真实 scope + stamp 前后核对及独立 lease；候选页过滤后可短页甚至空页仍有 next cursor。权限/角色/anchor变化撤下正文；依据有效性由 Core 每次重读，不把 stamp 当无限期证据许可。候选接受不等于外发许可。新写由 guarded 独占，原命令冻结并以 outcome 只读核对，冲突保留草稿且重新确认。锁和暂停不会停止 A27 所有后台用途。原 IOS-11基线 143/117/202/29、16阶段、10桥16附件。正式 persona-network 第17阶段与第11原生桥另建，实际 Store.VERSION 动态核对、普通15用途表零行；A27 并行合入需另核查控制修订单调性、用途及 schema。GitHub Actions关闭。完整本机证据留SSD。
+
+
+### 远端追加实跑记录
+
+Python 3.13.5 对实际 Peer.call/read/send/receive 源码（内存 transport，conversation 常量 stub）新增6项错误透传测试，6/6通过。关闭隔离 SQLite 测试连接、修正大小写负例后，三个隔离套件在同一次执行中合计22/22通过，无资源泄漏警告。实际最终受测 Git blob：authority 93e898f1272c776bf18472e1b5f567c048cc614e、authority protocol 66ec8a4ed8c954a4bf007c89664981b92928a643、bridge 7f01b5a71225b76da11937bbd1c4bcea35360544、bridge protocol bcaaae5b5debbcf3c1429b0f876c9146c6fe1c47、wire f00f60cb70afa5810856db7b13b9761162d9d778、wire protocol a1b6b260728d3aa769080f18c64f363738ef811b。完整真实 Store、Host/Core、Swift 与 Mac 尚未执行；前文早期隔离测试记录的旧测试 blob 仅用于历史对照。

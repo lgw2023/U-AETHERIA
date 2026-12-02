@@ -25,8 +25,13 @@ control/outcome 原 change 使用 Core 七种人工 action 的严格 shape（edi
 
 ## 已完成及待验收
 
-共享 authority 隔离8/8、bridge PersonaCenter 隔离8/8（Python3.13.5，stub Core/域与真实内存/文件 SQLite）。受测 module/test blob: persona_control_authority.py 93e898f1272c776bf18472e1b5f567c048cc614e / test_persona_control_authority_protocol.py 66ec8a4ed8c954a4bf007c89664981b92928a643；persona_center.py 7f01b5a71225b76da11937bbd1c4bcea35360544 / test_persona_center_protocol.py 9ec179db444233370ac896bb26abfb1c7c85e82b。新增实际 Store、Peer wire、HTTP boundary 与 Host/Core 集成测试是待完整 checkout 实跑源码；真实 Mac 尚未验收。先执行新增测试和全部旧桥，再修正实际缺陷，不放宽断言。重点验证同PersonaVersion 的旧 Mac lock/pause ABA、真实角色/会话退役、事务后 HTTP409精确透传、只读历史结局、候选来源失效与回滚。旧 Mac digest、手工优先及 A26 依赖语义不变。
+共享 authority 隔离8/8、bridge PersonaCenter 隔离8/8（Python3.13.5，stub Core/域与真实内存/文件 SQLite）。受测 module/test blob: persona_control_authority.py 93e898f1272c776bf18472e1b5f567c048cc614e / test_persona_control_authority_protocol.py 66ec8a4ed8c954a4bf007c89664981b92928a643；persona_center.py 7f01b5a71225b76da11937bbd1c4bcea35360544 / test_persona_center_protocol.py 9ec179db444233370ac896bb26abfb1c7c85e82b。新增实际 Store、HTTP boundary 与 Host/Core 集成测试是待完整 checkout 实跑源码；真实 Mac 尚未验收。先执行新增测试和全部旧桥，再修正实际缺陷，不放宽断言。重点验证同PersonaVersion 的旧 Mac lock/pause ABA、真实角色/会话退役、事务后 HTTP409精确透传、只读历史结局、候选来源失效与回滚。旧 Mac digest、手工优先及 A26 依赖语义不变。
 
 Swift/SwiftUI 待实现：独立严格 DTO、有界 URLSession、当前与历史独立 lease、分页、候选详情、编辑/清除、锁/暂停、版本回滚、接受/编辑后再审/拒绝、原键 outcome 与当前分离。角色人格跨同角色会话共享，原命令仍限定原 anchor；不把人格锁当作禁止用户手工编辑，或将暂停解释为 A27 后台任务开关。IOS-08/09/10/11 pending、未决聊天和新控制互斥；保留原草稿和工作区，冲突保留输入并重新核对。完成独立 persona-network 第17阶段与第11原生桥，同次新 XCResult 附件；两夹具各自实际 HTTP/SQLite/Swift 或 UI 对账，真实合成 A11/A26 已有候选，A26四来源含未引用依赖；校验十五用途表普通夹具零行，合法 A26种子另证。测试同 epoch unknown、两种权限/lifecycle fence、错 scope/key/version/引用、原键恢复、真实 Core 重启、失效与历史不复活，读/人工管理零模型准入。
 
 保留 IOS-11 的143 Core bridge、117 renderer Python、202 Swift、29 UI、16阶段、10桥16附件全部基线。schema 精确引用实际 Store.VERSION。若 A27 合入，实际核对新用途/迁移/控制修订单调性及共享文件，保留两线规则。最终同一干净提交串行仓库四组、完整 iOS门禁（预计17阶段），全 exit0、零跳过，两摘要 clean_commit=true；同构建深浅色、最大字号、横屏键盘、减少动态、AX、焦点和旧工作区；共享 Core 受影响 Mac 原生/常驻按 AGENTS.md。DCO、非强制快进、失败保全、owned清理、GitHub回执回读；PR Draft/Issue Open 直至远端正式核树。GitHub Actions关闭，完整证据留本机SSD，真机/VoiceOver实听/真实素材/Provider/生产同步未测明确记录。
+
+
+### 远端追加实跑记录
+
+Python 3.13.5 对实际 Peer.call/read/send/receive 源码（内存 transport，conversation 常量 stub）新增6项错误透传测试，6/6通过。关闭隔离 SQLite 测试连接、修正大小写负例后，三个隔离套件在同一次执行中合计22/22通过，无资源泄漏警告。实际最终受测 Git blob：authority 93e898f1272c776bf18472e1b5f567c048cc614e、authority protocol 66ec8a4ed8c954a4bf007c89664981b92928a643、bridge 7f01b5a71225b76da11937bbd1c4bcea35360544、bridge protocol bcaaae5b5debbcf3c1429b0f876c9146c6fe1c47、wire f00f60cb70afa5810856db7b13b9761162d9d778、wire protocol a1b6b260728d3aa769080f18c64f363738ef811b。完整真实 Store、Host/Core、Swift 与 Mac 尚未执行；前文早期隔离测试记录的旧测试 blob 仅用于历史对照。

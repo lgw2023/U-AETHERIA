@@ -57,7 +57,7 @@ class PersonaControlWireTests(unittest.IsolatedAsyncioTestCase):
         await self.reject("persona_control_guarded", "persona_permission_changed", "request_rejected", sdk=True)
 
     async def test_unknown_and_malformed_errors_remain_filtered(self):
-        for error in ("persona_permission_changed: detail", "MEMORY_PERMISSION_CHANGED", None,
+        for error in ("persona_permission_changed: detail", "PERSONA_PERMISSION_CHANGED", None,
                       {"code": "persona_permission_changed"}, ["persona_permission_changed"]):
             with self.subTest(error=error):
                 await self.reject("persona_control_guarded", error, "request_rejected")
