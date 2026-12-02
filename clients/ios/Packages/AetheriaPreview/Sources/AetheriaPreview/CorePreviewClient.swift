@@ -111,6 +111,12 @@ public final class CorePreviewClient {
         connect(recoveringResetIn: scope)
     }
 
+    public func reconnectForMemory(_ command: CoreMemoryCommand) {
+        guard let scope = state.scope, scope.sameAuthority(as: command.scope),
+              state.operationID == nil || state.terminal else { return }
+        connect(recoveringResetIn: scope)
+    }
+
     private func connect(recoveringResetIn resetScope: CorePreviewScope?) {
         guard state.isActive, let token = replaceWork() else { return }
         let previousScope = state.scope

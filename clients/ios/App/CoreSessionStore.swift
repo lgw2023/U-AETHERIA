@@ -30,6 +30,13 @@ final class CoreSessionStore: ObservableObject {
     @Published private(set) var roles = CoreRolesSession()
     private let roleTrace = ProcessInfo.processInfo.arguments.contains("--preview-role-evidence") ? CoreRoleTrace() : nil
     var roleEvidence: String { (try? roleTrace?.json()) ?? "[]" }
+    @Published private(set) var memoryPending = false
+    private(set) var memory: CoreMemoryClient?
+    let memoryTrace = ProcessInfo.processInfo.arguments.contains("--preview-memory-evidence") ? CoreRoleTrace() : nil
+    var canStartMemoryWrite: Bool {
+        state.canSelectConversation && !isSelectingConversation && !roles.busy && management.pending == nil &&
+        !contextReset.holdsWorkspace && !contextReset.isArchived && selectedConversation?.state != "archived" && !memoryPending
+    }
     let rolesEnabled: Bool
     private var rolesClient: CoreRolesClient?
     let contextResetEnabled: Bool
@@ -104,6 +111,14 @@ final class CoreSessionStore: ObservableObject {
                     self?.isSelectingConversation = next.selecting
                 }
             }
+            if ProcessInfo.processInfo.arguments.contains("--preview-core-memory") {
+                let trace = memoryTrace
+                let transport = CoreMemoryTransport(configuration: configuration, observe: trace.map { recorder in { @Sendable in recorder.append($0) } })
+                memory = CoreMemoryClient(transport: transport) { [weak self] pending in
+                    self?.memoryPending = pending
+                    self?.updateRoleAvailability()
+                }
+            }
             client = CorePreviewClient(configuration: configuration) { [weak self] state in
                 guard self?.clientEpoch == 0 else { return }
                 self?.receive(state)
@@ -116,7 +131,7 @@ final class CoreSessionStore: ObservableObject {
 
     var draftLength: Int { draft.unicodeScalars.count }
     var canSend: Bool {
-        !isSelectingConversation && management.pending == nil && !contextReset.holdsWorkspace
+        !memoryPending && !isSelectingConversation && management.pending == nil && !contextReset.holdsWorkspace
             && !contextReset.isArchived && state.canSend && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && draftLength <= 4_000
     }
@@ -153,7 +168,9 @@ final class CoreSessionStore: ObservableObject {
     func disconnect() { retireCandidate(); client?.disconnect() }
     func reconnect() {
         retireCandidate()
-        if let command = contextReset.pending {
+        if let command = memory?.pending {
+            client?.reconnectForMemory(command)
+        } else if let command = contextReset.pending {
             client?.reconnectForContextReset(command)
         } else {
             client?.reconnect()
@@ -165,7 +182,7 @@ final class CoreSessionStore: ObservableObject {
     }
 
     var canSelectConversation: Bool {
-        conversationsEnabled && !isSelectingConversation && management.pending == nil
+        conversationsEnabled && !memoryPending && !isSelectingConversation && management.pending == nil
             && !contextReset.holdsWorkspace && state.canSelectConversation
             && conversations.page?.parent.state == "active" && !conversations.requiresReload
     }
@@ -191,7 +208,7 @@ final class CoreSessionStore: ObservableObject {
     }
 
     var canManageWrite: Bool {
-        managementEnabled && !isSelectingConversation && !contextReset.holdsWorkspace
+        managementEnabled && !memoryPending && !isSelectingConversation && !contextReset.holdsWorkspace
             && state.canSelectConversation && management.canRead
     }
 
@@ -220,6 +237,7 @@ final class CoreSessionStore: ObservableObject {
         updateRoleAvailability()
         if let result = next.result, result.requestKey != oldKey, next.scope == state.scope {
             if result.current.conversationID == state.scope?.conversationID {
+                memory?.invalidate(permission: nil, active: result.current.state == "active")
                 selectedConversation = result.current
                 if result.current.state == "active" {
                     contextResetClient?.observeActiveConversation()
@@ -234,7 +252,7 @@ final class CoreSessionStore: ObservableObject {
     }
 
     private var workspaceAvailableForReset: Bool {
-        contextResetEnabled && !isSelectingConversation && management.pending == nil && state.canSelectConversation
+        contextResetEnabled && !memoryPending && !isSelectingConversation && management.pending == nil && state.canSelectConversation
     }
 
     var canPreviewReset: Bool { workspaceAvailableForReset && contextReset.canPreview }
@@ -368,7 +386,7 @@ final class CoreSessionStore: ObservableObject {
             }
             return
         }
-        guard management.pending == nil, !contextReset.holdsWorkspace,
+        guard !memoryPending, management.pending == nil, !contextReset.holdsWorkspace,
               state.scope == pending.source, state.canSelectConversation,
               conversations.scope == pending.source, !conversations.requiresReload,
               conversations.page?.parent.state == "active",
@@ -388,12 +406,12 @@ final class CoreSessionStore: ObservableObject {
     }
 
     private func updateRoleAvailability() {
-        let available = state.canSelectConversation && !contextReset.holdsWorkspace && management.pending == nil
+        let available = !memoryPending && state.canSelectConversation && !contextReset.holdsWorkspace && management.pending == nil
         rolesClient?.bind(available ? state.scope : nil)
     }
 
     var canBrowseRoles: Bool {
-        rolesEnabled && state.canSelectConversation && !roles.busy && !contextReset.holdsWorkspace && management.pending == nil
+        rolesEnabled && !memoryPending && state.canSelectConversation && !roles.busy && !contextReset.holdsWorkspace && management.pending == nil
     }
 
     func loadRoles(next: Bool = false) {
@@ -415,7 +433,7 @@ final class CoreSessionStore: ObservableObject {
         rolesClient?.select(item) { [weak self] selected in
             guard let self else { return }
             guard self.bindingLease == originalLease, self.state.scope == source, self.state.canSelectConversation,
-                  self.management.pending == nil, !self.contextReset.holdsWorkspace, self.draft == originalDraft,
+                  !self.memoryPending, self.management.pending == nil, !self.contextReset.holdsWorkspace, self.draft == originalDraft,
                   selected.source == source else {
                 self.conversationSelectionError = "切换期间状态已改变。请刷新后重新选择，原草稿已保留。"
                 return
@@ -475,6 +493,7 @@ final class CoreSessionStore: ObservableObject {
 
     private func receiveConversations(_ next: CoreConversationsSession) {
         conversations = next
+        if let parent = next.page?.parent { memory?.invalidate(permission: parent.permissionVersion, active: parent.state == "active") }
         if let pending = pendingSelection,
            next.scope != pending.source || next.requiresReload
             || next.page?.parent.state != "active"
@@ -685,6 +704,7 @@ final class CoreSessionStore: ObservableObject {
             selectedConversation = nil
         }
         state = next
+        memory?.bind(next.isActive && next.connection == .online ? next.scope : nil)
         updateRoleAvailability()
         historyClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         searchClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)

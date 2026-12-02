@@ -1,10 +1,13 @@
 """Private Host socket validation for M1.1 Memory commands."""
 from .identity import Rejected
+from . import memory_review_authority
+
+GUARDED_FIELDS = memory_review_authority.FIELDS
 
 COMMANDS = frozenset({
     "memory_external_create", "memory_extract", "memory_candidates", "memory_inspect", "memory_evidence",
     "memory_review", "memory_audit", "memory_search", "memory_project",
-})
+}) | frozenset(GUARDED_FIELDS)
 FIELDS = ("label", "allow", "source_event_id", "candidate_id", "memory_id", "memory_version", "target_id",
           "request_key", "change", "query", "status", "subject_actor_id", "permission_version", "keyword")
 REVIEW_FIELDS = {
@@ -18,6 +21,9 @@ REVIEW_FIELDS = {
 
 
 def command(store, method, request, valid_id):
+    if method in GUARDED_FIELDS:
+        return memory_review_authority.command(store, method, request, valid_id, REVIEW_FIELDS)
+
     def identifier(name, optional=False):
         value = request.get(name)
         if value is None and optional:

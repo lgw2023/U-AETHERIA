@@ -14,7 +14,7 @@ from .core import diagnostic
 from .continuous_memory import COMMANDS as COGNITION_COMMANDS
 from .assisted_persona import COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import FIELDS as ASSISTED_FIELDS
-from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS
+from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS, GUARDED_FIELDS as GUARDED_MEMORY_FIELDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS
 from .social_companion import INPUTS as COMPANION_INPUTS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, FIELDS as SOCIAL_FIELDS
@@ -168,6 +168,11 @@ class Host:
                 if method == "proactive_presence" and "cognition_idle" in fields:
                     expected = expected | {"cognition_idle"}
                 if fields.keys() != expected:
+                    await send(writer, {"error": "invalid_request"})
+                    return
+            if method in GUARDED_MEMORY_FIELDS:
+                fields = {k: v for k, v in request.items() if k != "method"}
+                if fields.keys() != GUARDED_MEMORY_FIELDS[method]:
                     await send(writer, {"error": "invalid_request"})
                     return
             if method in ASSISTED_FIELDS or method in REFLECTION_COMMANDS or method in COGNITION_COMMANDS:

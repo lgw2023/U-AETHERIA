@@ -121,12 +121,28 @@ class ContextResetIntegrationTests(unittest.TestCase):
 
     def test_real_preview_counts_and_withdraws_another_clients_pending_operation(self):
         old = uuid.uuid4().hex
+        stale = self.command(self.a)
         self.checked("/ios04/submit", {**self.a, "operation": old, "text": "hold"})
+        deadline = time.monotonic() + 8
+        while True:
+            snapshot = self.checked("/ios04/snapshot", {**self.a, "operation": old})
+            if snapshot["prefix"] is not None:
+                break
+            self.assertLess(time.monotonic(), deadline, snapshot)
+            time.sleep(.025)
+        # An obsolete preview must not consume the one-shot post-commit fault.
+        self.assertEqual(self.request(RESET, stale), (409, {"error": {"code": "version_conflict"}}))
+        self.assertFalse(self.bridge.audit()["context_reset_response_dropped"])
         preview = self.checked(PREVIEW, self.a)["preview"]
         self.assertEqual(sum(preview["pending"].values()), 1)
         body = {**self.a, **{key: preview[key] for key in FIELDS}, "request_key": "withdraw-old-operation"}
         with self.assertRaises(http.client.RemoteDisconnected):
-            self.request(RESET, body)
+            response = self.request(RESET, body)
+            self.fail(f"Expected a dropped post-commit reply, received {response!r}")
+        pending = self.bridge.audit()
+        self.assertTrue(pending["context_reset_response_dropped"])
+        self.assertEqual(pending["context_reset_unreconciled_committed_keys"],
+                         [[self.bridge._scope["owner_id"], body["request_key"]]])
         reply = self.checked(RESET, body)
         self.assertEqual(reply["receipt"]["context_boundary"], preview["expected_user_seq"])
         deadline = time.monotonic() + 8
