@@ -11,14 +11,14 @@ from aetheria_m0.assisted_claim import INSTRUCTION
 from aetheria_m0.identity import new_id
 from aetheria_m0.live import MEMORY_CATEGORIES
 from m0.tests.cognitive_integration import conversation
-from m0.tests.identity_integration import create, send, state
+from m0.tests.identity_integration import create, expect_rejected, send, state
 from m0.tests.integration import eventually, ready
 from m0.tests.live_integration import configure, host
 from m0.tests.provider import provider
 
 
-async def scenario(root, dsh, endpoint):
-    cfg = configure(root,endpoint,categories=MEMORY_CATEGORIES)
+async def scenario(root, dsh, endpoint, tokens):
+    cfg = configure(root,endpoint,categories=MEMORY_CATEGORIES,tokens=tokens)
     text = "工作日里，我更爱喝冰滴咖啡。"
     def respond(message, archive):
         if archive is None:
@@ -47,6 +47,8 @@ async def scenario(root, dsh, endpoint):
         local = await command("status")
         assert len(local["items"])==1 and local["used"]==local["sent"]==0
         await command("ignore",source_event_id=local["items"][0]["source_event_id"])
+        for maximum, days in ((0,1),(9,1),(3,0),(3,8)):
+            await expect_rejected(root,"invalid_request","cognition_review",**binding,maximum=maximum,days=days)
         grant = await command("review",maximum=3,days=1)
         assert grant["purpose"]=="continuous_memory"
         await command("authorize",maximum=3,days=1,review=grant["review"])
@@ -60,7 +62,7 @@ async def scenario(root, dsh, endpoint):
         item = completed["items"][0]
         receipt = await command("receipt",request_key=item["request_key"])
         assert receipt["status"]=="candidate" and receipt["attempt_id"]==item["attempt_id"]
-        payload = dict(model=cfg["model"],max_tokens=cfg["max_output_tokens"],stream=True,system=INSTRUCTION,
+        payload = dict(model=cfg["model"],max_tokens=min(256,cfg["max_output_tokens"]),stream=True,system=INSTRUCTION,
                        messages=[dict(role="user",content=[dict(type="text",text=text)])])
         assert endpoint.requests[-1]==payload and len(endpoint.requests)==5
         await command("mode",mode="paused",revision=completed["revision"])
@@ -97,7 +99,8 @@ if __name__=="__main__":
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--dsh",type=Path,required=True)
     cli.add_argument("--output",type=Path,required=True)
+    cli.add_argument("--tokens", type=int, default=128)
     args=cli.parse_args()
     with tempfile.TemporaryDirectory(dir="/tmp",prefix="a27-loop-") as folder, provider() as endpoint:
-        result=asyncio.run(scenario(Path(folder),args.dsh.resolve(),endpoint))
+        result=asyncio.run(scenario(Path(folder),args.dsh.resolve(),endpoint,args.tokens))
     args.output.write_text(json.dumps(result,ensure_ascii=False,indent=2))
