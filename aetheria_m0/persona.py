@@ -397,21 +397,25 @@ class Persona:
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             scope, permission = self.access(character)
-            existing = self.db.execute(f"""
-                SELECT request_hash,result FROM persona_reviews WHERE {SCOPE} AND request_key=?
-            """, (*scope, request_key)).fetchone()
-            if existing:
-                if existing["request_hash"] != signature:
-                    raise Rejected("id_conflict")
-                return json.loads(existing["result"])
-            candidate = change.get("candidate_id")
-            result = self.apply_control(scope, permission, change)
-            self.db.execute("""
-                INSERT INTO persona_reviews(owner_id,character_id,request_key,request_hash,candidate_id,action,
-                                            result,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)
-            """, (*scope, request_key, signature, candidate, change["action"], json.dumps(result),
-                  self.author(scope, change["action"]), now_ms()))
-            return result
+            return self._control_locked(scope, permission, request_key, change, signature)
+
+    def _control_locked(self, scope, permission, request_key, change, signature):
+        """Reuse the existing domain write and receipt under the caller transaction."""
+        existing = self.db.execute(f"""
+            SELECT request_hash,result FROM persona_reviews WHERE {SCOPE} AND request_key=?
+        """, (*scope, request_key)).fetchone()
+        if existing:
+            if existing["request_hash"] != signature:
+                raise Rejected("id_conflict")
+            return json.loads(existing["result"])
+        candidate = change.get("candidate_id")
+        result = self.apply_control(scope, permission, change)
+        self.db.execute("""
+            INSERT INTO persona_reviews(owner_id,character_id,request_key,request_hash,candidate_id,action,
+                                        result,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?)
+        """, (*scope, request_key, signature, candidate, change["action"], json.dumps(result),
+              self.author(scope, change["action"]), now_ms()))
+        return result
 
     def apply_control(self, scope, permission, change):
         action = change["action"]
