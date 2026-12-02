@@ -286,28 +286,33 @@ class Memory:
         if action not in ("accept", "update", "edit", "reject", "correct", "forget"):
             raise Rejected("invalid_request")
         proof = digest([target, change])
-        actor, timestamp, review_id = self.owner_actor(), now_ms(), new_id()
         with self.db:
-            prior = self.db.execute("""
-                SELECT request_hash,result FROM memory_reviews WHERE (owner_id,character_id,request_key)=(?,?,?)
-            """, (*scope, request_key)).fetchone()
-            if prior:
-                if prior["request_hash"] != proof:
-                    raise Rejected("id_conflict")
-                return json.loads(prior["result"])
-            if action in {"forget", "correct"}:
-                result = self.change_item(scope, permission, target, action, change, review_id, actor, timestamp)
-                candidate_id, memory_id = None, target
-            else:
-                result = self.change_candidate(scope, permission, target, action, change, review_id, actor, timestamp)
-                candidate_id, memory_id = target, result.get("memory_id")
-            self.db.execute("""
-                INSERT INTO memory_reviews(id,owner_id,character_id,request_key,request_hash,candidate_id,memory_id,
-                                           action,result,created_by,created_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?)
-            """, (review_id, *scope, request_key, proof, candidate_id, memory_id, action,
-                  json.dumps(result, sort_keys=True), actor, timestamp))
-            return result
+            return self._review_locked(scope, permission, target, request_key, change, proof)
+
+    def _review_locked(self, scope, permission, target, request_key, change, proof):
+        """Caller owns the transaction; preserve the shared domain mutation and receipt."""
+        action = change["action"]
+        actor, timestamp, review_id = self.owner_actor(), now_ms(), new_id()
+        prior = self.db.execute("""
+            SELECT request_hash,result FROM memory_reviews WHERE (owner_id,character_id,request_key)=(?,?,?)
+        """, (*scope, request_key)).fetchone()
+        if prior:
+            if prior["request_hash"] != proof:
+                raise Rejected("id_conflict")
+            return json.loads(prior["result"])
+        if action in {"forget", "correct"}:
+            result = self.change_item(scope, permission, target, action, change, review_id, actor, timestamp)
+            candidate_id, memory_id = None, target
+        else:
+            result = self.change_candidate(scope, permission, target, action, change, review_id, actor, timestamp)
+            candidate_id, memory_id = target, result.get("memory_id")
+        self.db.execute("""
+            INSERT INTO memory_reviews(id,owner_id,character_id,request_key,request_hash,candidate_id,memory_id,
+                                       action,result,created_by,created_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?)
+        """, (review_id, *scope, request_key, proof, candidate_id, memory_id, action,
+              json.dumps(result, sort_keys=True), actor, timestamp))
+        return result
 
     def change_candidate(self, scope, permission, candidate_id, action, change, review_id, actor, timestamp):
         row = self.candidate(scope, candidate_id)
