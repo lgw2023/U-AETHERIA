@@ -34,6 +34,15 @@ static void collectLabels(id node, NSMutableArray *labels, NSUInteger depth) {
     for (id child in attr(node,kAXChildrenAttribute)) collectLabels(child,labels,depth-1);
 }
 
+static void collectControls(id node, NSMutableArray *rows, NSUInteger depth) {
+    if (!node || !depth) return;
+    NSString *role = attr(node,kAXRoleAttribute);
+    if (role && [@[@"AXButton",@"AXSheet",@"AXPopUpButton",@"AXMenu",@"AXMenuItem",@"AXStaticText"] containsObject:role])
+        [rows addObject:@[role,attr(node,kAXTitleAttribute) ?: @"",attr(node,kAXDescriptionAttribute) ?: @"",
+            attr(node,kAXValueAttribute) ?: @"",attr(node,kAXEnabledAttribute) ?: @NO]];
+    for (id child in attr(node,kAXChildrenAttribute)) collectControls(child,rows,depth-1);
+}
+
 static int emit(NSDictionary *data) {
     NSData *json = [NSJSONSerialization dataWithJSONObject:data options:0 error:nil];
     fwrite(json.bytes,1,json.length,stdout);
@@ -57,6 +66,11 @@ int main(int argc, const char **argv) {
             if (![title hasPrefix:@"安装验收角色 · 角色人格 · "] && ![title hasPrefix:@"关系与情绪 · 安装验收角色 · "] && ![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天", @"角色记忆"] containsObject:title]) return 4;
             for (id window in attr(ax,kAXWindowsAttribute)) {
                 if (![attr(window,kAXTitleAttribute) isEqual:title]) continue;
+                if ([action isEqual:@"companion-controls"]) {
+                    NSMutableArray *rows = [NSMutableArray new];
+                    collectControls(window,rows,16);
+                    return emit(@{@"controls":rows});
+                }
                 if ([action isEqual:@"close-window"]) return press(attr(window,kAXCloseButtonAttribute));
                 if ([action isEqual:@"companion-choice"] && argc==7) {
                     NSString *name = [NSString stringWithUTF8String:argv[5]];
@@ -64,6 +78,8 @@ int main(int argc, const char **argv) {
                     id container = [name isEqual:@"观察主题"] ? find(window,@"AXSheet",nil,10) : window;
                     id menu = find(container,@"AXPopUpButton",[name isEqual:@"观察主题"] ? nil : name,14);
                     if ([attr(menu,kAXValueAttribute) isEqual:choice]) return 0;
+                    id shown = find(menu,@"AXMenuItem",choice,6);
+                    if (shown) return press(shown);
                     if (press(menu)) return 6;
                     for (int i=0; i<30; ++i) {
                         id entry = find(menu,@"AXMenuItem",choice,6);
@@ -87,6 +103,10 @@ int main(int argc, const char **argv) {
                     }
                     if (argc != 6) return 4;
                     NSString *text = [NSString stringWithUTF8String:argv[5]];
+                    if ([action isEqual:@"memory-selected"]) {
+                        id popup = find(window,@"AXPopUpButton",@"本会话已提交的用户消息",12);
+                        return [attr(popup,kAXValueAttribute) isEqual:text] ? 0 : 6;
+                    }
                     if ([action isEqual:@"memory-source"]) {
                         id popup = find(window,@"AXPopUpButton",@"本会话已提交的用户消息",12);
                         if (press(popup)) return 6;

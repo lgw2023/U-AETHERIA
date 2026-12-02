@@ -8,6 +8,10 @@ static NSString *stringValue(id value) {
 static NSString *reason(NSString *code) {
     NSDictionary *messages = @{
         @"evidence_unavailable": @"来源已失效或权限已变更",
+        @"busy": @"文字服务正在处理其他任务，请稍后再确认",
+        @"source_already_reviewed": @"此来源已有处理记录，请查看原审核结果",
+        @"source_ineligible": @"这条消息不符合角色行为观察条件",
+        @"ineligible_selection": @"请选择符合所选观察主题的本人完整陈述",
         @"subject_unresolved": @"主体尚未确认",
         @"sensitive": @"受限信息无法晋升",
         @"proposal_unverified": @"未保存。此值超出当前主题可校验范围，草稿已保留",

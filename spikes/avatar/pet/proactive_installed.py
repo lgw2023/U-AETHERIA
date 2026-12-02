@@ -49,7 +49,13 @@ def renderer_controls(app, bootstrap_pid, helper):
         return ((json.loads(result.stdout) if result.stdout else True) if result.returncode == 0 else None)
 
     def press(action, *fields):
-        return until(lambda:act(action, *fields), bool)
+        try:
+            return until(lambda:act(action, *fields), bool)
+        except AssertionError:
+            if fields and (action.startswith("companion-") or action.startswith("memory-")):
+                save(helper.parent/"failed-control.json",dict(action=action,fields=fields,
+                     window=act("companion-controls",fields[0])))
+            raise
 
     return pid, act, press
 
@@ -193,6 +199,7 @@ def installed_reflection(core, scope, act, press, endpoint):
             seq=chat(quote)
             press("press",memory)
             press("memory-source",memory,f"#{seq}　{quote}")
+            press("memory-selected",memory,f"#{seq}　{quote}")
             press("companion-press",memory,"记录角色行为观察…")
             press("companion-choice",memory,"观察主题","表达风格 · "+label)
             press("companion-press",memory,"我确认并提交待审")
