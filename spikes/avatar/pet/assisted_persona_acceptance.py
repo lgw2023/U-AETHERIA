@@ -145,7 +145,7 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
     # Poll WindowServer between the slower full-chain resource samples. Each
     # interruption ends a segment. Start the next one from zero on the same surfaces.
     stop, lock = Event(), Lock()
-    clock = {"since":None, "epoch":0, "failure":None}
+    clock = {"since":None, "last_verified":None, "epoch":0, "failure":None}
     def monitor():
         try:
             with (out/"geometry.jsonl").open("x",buffering=1) as log:
@@ -160,6 +160,8 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
                             clock["since"]=None
                         elif clock["since"] is None:
                             clock.update(since=now,epoch=clock["epoch"]+1)
+                        if not sample.returncode:
+                            clock["last_verified"]=now
                         print(json.dumps(dict(time=time.time(),monotonic=now,epoch=clock["epoch"],
                              code=sample.returncode,geometry=sample.stderr)),file=log)
                     stop.wait(1)
@@ -185,7 +187,7 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
                 with lock:
                     assert not clock["failure"],clock["failure"]
                     since=clock["since"]
-                    elapsed=time.monotonic()-since if since is not None else 0
+                    elapsed=clock["last_verified"]-since if since is not None else 0
                     if elapsed>=opts.seconds:
                         rec.log("sealed",epoch=clock["epoch"],start_monotonic=since,continuous_s=elapsed,
                                 http=baseline,admissions=admissions)
