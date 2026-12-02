@@ -37,7 +37,7 @@ def run(opts):
     field,one,two,_,_ = CASES[0]
     with closing(Store(core/"core.sqlite")) as store:
         _,scope = new_conversation(store,"原生反思恢复角色")
-        reports=[(topic,quote,source(store,scope,new_id(),quote)) for topic,quote in (one,two)]
+        reports=[(topic,quote,source(store,scope,new_id(),quote)) for topic,quote in (one,two,("structure","你这次分段阐述了要点。"))]
     ui = root/"ui"/sha256(os.fsencode(core)).hexdigest()
     ui.mkdir(parents=True)
     save(ui/"chat-binding.json",dict(core=str(core),**scope._asdict()))
@@ -99,12 +99,28 @@ def run(opts):
                 item(pet,"表达风格")
                 restored=action(pet,"receipt")["notice"]
                 assert receipts[-1]["status"] in restored and last()==receipts[-1],restored
-            assert len(endpoint.requests)==2 and not endpoint.discovery_requests
-            with closing(sqlite3.connect(core/"core.sqlite")) as db:
-                assert db.execute("SELECT count(*) FROM evolution_candidates").fetchone()==(0,)
-                assert db.execute("SELECT count(*) FROM reflection_attempts").fetchone()==(2,)
+                assert len(endpoint.requests)==2 and not endpoint.discovery_requests
+                with closing(sqlite3.connect(core/"core.sqlite")) as db:
+                    assert db.execute("SELECT count(*) FROM evolution_candidates").fetchone()==(0,)
+                    assert db.execute("SELECT count(*) FROM reflection_attempts").fetchone()==(2,)
+                # A new, independently confirmed evaluation includes an uncited observation.
+                action(pet,"reflect")
+                for _ in range(3):
+                    action(pet,"addReport")
+                action(pet,"previewReports")
+                probe(pet,"quota",index=2)
+                action(pet,"authorizeReports")
+                assert len(endpoint.requests)==2
+                action(pet,"confirmReports")
+                pending=until(lambda:probe(pet),lambda r:r["selected"].get("status")=="pending" and not r["busy"])
+                refs=pending["selected"]["evidence_refs"]
+                assert len(refs)==3 and [r["preview_number"] for r in refs if r["model_cited"]]==[1,2]
+                assert "送审，模型未引用" in pending["detail"] and "你这次分段阐述了要点。" in pending["detail"]
+                action(pet,"reject")
+            assert len(endpoint.requests)==3 and not endpoint.discovery_requests
             save(out/"summary.json",dict(attempts=receipts,old_renderer=renderer,reopened=pet.process.pid,
-                                        receipt=restored,posts=2,candidates=0))
+                    receipt=restored,posts_before_new_confirmation=2,candidates_after_recovery=0,
+                    new_request_posts=1,review=pending["detail"]))
 
 
 if __name__=="__main__":
