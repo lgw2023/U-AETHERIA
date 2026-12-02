@@ -8,6 +8,10 @@ static NSString *stringValue(id value) {
 static NSString *reason(NSString *code) {
     NSDictionary *messages = @{
         @"evidence_unavailable": @"来源已失效或权限已变更",
+        @"busy": @"文字服务正在处理其他任务，请稍后再确认",
+        @"source_already_reviewed": @"此来源已有处理记录，请查看原审核结果",
+        @"source_ineligible": @"这条消息不符合角色行为观察条件",
+        @"ineligible_selection": @"请选择符合所选观察主题的本人完整陈述",
         @"subject_unresolved": @"主体尚未确认",
         @"sensitive": @"受限信息无法晋升",
         @"proposal_unverified": @"未保存。此值超出当前主题可校验范围，草稿已保留",
@@ -36,7 +40,9 @@ static id cursor(NSDictionary *page) {
     NSTextView *_evidence;
     NSButton *_extract, *_next, *_search, *_accept, *_reject, *_save, *_forget, *_more, *_retry, *_refresh;
     NSDictionary *_binding, *_target, *_pending;
-    NSButton *_assist, *_preview, *_authorize, *_confirmExtraction, *_disableExtraction, *_restore, *_cancelExtraction, *_recall;
+    NSAlert *_observationSheet;
+    NSPopUpButton *_observationTopics;
+    NSButton *_observe, *_assist, *_preview, *_authorize, *_confirmExtraction, *_disableExtraction, *_restore, *_cancelExtraction, *_recall;
     NSPopUpButton *_budget;
     NSDictionary *_assistFields, *_assistPlan, *_recallPlan;
     NSString *_original;
@@ -76,6 +82,7 @@ static id cursor(NSDictionary *page) {
     _source.enabled = _section.enabled = ready;
     _items.enabled = ready && _items.numberOfItems;
     _extract.enabled = ready && _source.selectedItem.representedObject;
+    _observe.enabled = _extract.enabled && [_binding[@"role_observation"] boolValue];
     _assist.enabled = _extract.enabled && [_binding[@"assisted_memory"] boolValue];
     _preview.enabled = ready && _original && !_assistPlan;
     _budget.enabled = _authorize.enabled = ready && _assistPlan;
@@ -111,6 +118,7 @@ static id cursor(NSDictionary *page) {
     _source.action = @selector(sourceChanged:);
     [_source setAccessibilityLabel:@"本会话已提交的用户消息"];
     _extract = [self button:@"提取候选" action:@selector(extract:)];
+    _observe = [self button:@"记录角色行为观察…" action:@selector(observe:)];
     _assist = [self button:@"模型辅助提取…" action:@selector(assistance:)];
     _preview = [self button:@"核对选段" action:@selector(assistance:)];
     _budget = [NSPopUpButton new];
@@ -160,7 +168,7 @@ static id cursor(NSDictionary *page) {
     NSStackView *(^row)(NSArray *) = ^NSStackView *(NSArray *views){ return [NSStackView stackViewWithViews:views]; };
     NSStackView *stack = row(@[_role,row(@[_source,_extract,_assist]),row(@[_section,_keyword,_search,_refresh]),
         row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
-        row(@[_restore,_cancelExtraction,_disableExtraction]),
+        row(@[_observe,_restore,_cancelExtraction,_disableExtraction]),
         [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
         _edit,row(@[_accept,_reject,_save,_forget,_recall]),row(@[_retry,_notice])]);
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -355,6 +363,68 @@ static id cursor(NSDictionary *page) {
             [self controls];
         });
     });
+}
+
+- (void)observe:(id)sender {
+    NSDictionary *src = _source.selectedItem.representedObject;
+    if (!src) return;
+    NSDictionary *source = @{@"source_event_id":src[@"source_event_id"], @"seq":src[@"seq"]};
+    [self rpc:@"observation_source" fields:source done:^(NSDictionary *r) {
+        if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
+        NSAlert *alert = [NSAlert new];
+        alert.messageText = @"记录角色行为观察";
+        alert.informativeText = @"在本人原文中选择完整陈述，并核对同回合回复。确认后，以你对当前角色已发生行为的报告提交审核。";
+        [alert addButtonWithTitle:@"我确认并提交待审"];
+        [alert addButtonWithTitle:@"取消"];
+        NSTextView *(^reader)(NSString *) = ^NSTextView *(NSString *content) {
+            NSTextView *view = [[NSTextView alloc] initWithFrame:NSMakeRect(0,0,440,74)];
+            view.editable = NO;
+            view.string = content;
+            view.textContainer.widthTracksTextView = YES;
+            return view;
+        };
+        NSTextView *original = reader(r[@"text"]);
+        NSPopUpButton *topics = [NSPopUpButton new];
+        for (NSDictionary *topic in r[@"topics"]) {
+            NSString *field = [topic[@"field"] isEqual:@"expression_style"] ? @"表达风格" : @"互动偏好";
+            [topics addItemWithTitle:[NSString stringWithFormat:@"%@ · %@",field,topic[@"label"]]];
+            topics.lastItem.representedObject = topic[@"id"];
+        }
+        NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0,0,440,227)];
+        NSArray *views = @[reader(r[@"reply"]), original];
+        for (NSUInteger n=0; n<2; n++) {
+            NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0,30+n*100,440,74)];
+            scroll.hasVerticalScroller = YES;
+            scroll.documentView = views[n];
+            [panel addSubview:scroll];
+            NSTextField *label = [NSTextField labelWithString:n ? @"本人原文（可选段）" : @"同回合已提交的角色回复"];
+            [label setFrameOrigin:NSMakePoint(0,105+n*100)];
+            [panel addSubview:label];
+        }
+        topics.frame = NSMakeRect(0,0,300,27);
+        [panel addSubview:topics];
+        alert.accessoryView = panel;
+        self->_observationSheet = alert;
+        self->_observationTopics = topics;
+        [original setSelectedRange:NSMakeRange(0,original.string.length)];
+        NSUInteger generation = self->_revision;
+        [alert beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse response) {
+            self->_observationSheet = nil; self->_observationTopics = nil;
+            if (response != NSAlertFirstButtonReturn || generation != self->_revision || !self->_window.visible) return;
+            NSRange range = original.selectedRange;
+            if (!range.length) { self->_notice.stringValue = @"请选择完整观察原文"; return; }
+            NSUInteger start = [[original.string substringToIndex:range.location] lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
+            NSUInteger length = [[original.string substringWithRange:range] lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
+            NSMutableDictionary *fields = [source mutableCopy];
+            [fields addEntriesFromDictionary:@{@"topic":topics.selectedItem.representedObject, @"review":r[@"review"],
+                                               @"start":@(start), @"end":@(start+length), @"confirmed":@YES}];
+            [self rpc:@"observation_record" fields:fields done:^(NSDictionary *reply) {
+                if (reply[@"error"]) { self->_notice.stringValue = reason(reply[@"error"]); return; }
+                self->_section.selectedSegment = 0;
+                [self loadPage:nil selectID:reply[@"candidate_id"] autoSelect:YES];
+            }];
+        }];
+    }];
 }
 
 - (void)sourceChanged:(id)sender { [self resetAssistance]; _selectedSource = _source.selectedItem.representedObject; [self controls]; }
@@ -592,8 +662,8 @@ static id cursor(NSDictionary *page) {
     _target = item;
     BOOL replace = NO;
     for (NSDictionary *conflict in item[@"conflicts"])
-        if ([conflict[@"kind"] isEqual:@"different_value"] && (item[@"proposal"] || [item[@"topic"] isEqual:@"interaction.shared"])) replace = YES;
-    _accept.title = replace ? (item[@"proposal"] ? @"更新此记忆" : @"更新共同经历") : @"接受";
+        if ([conflict[@"kind"] isEqual:@"different_value"] && (item[@"proposal"] || [item[@"topic"] hasPrefix:@"observation."] || [item[@"topic"] isEqual:@"interaction.shared"])) replace = YES;
+    _accept.title = replace ? ((item[@"proposal"] || [item[@"topic"] hasPrefix:@"observation."]) ? @"更新此记忆" : @"更新共同经历") : @"接受";
     NSString *content = stringValue(item[@"content"]);
     NSString *subject = stringValue(item[@"subject_actor_id"]);
     NSDictionary *kinds = @{@"fact":@"事实", @"summary":@"摘要", @"reflection":@"反思", @"model":@"自述模型"};
@@ -686,7 +756,10 @@ static id cursor(NSDictionary *page) {
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)probe:(NSDictionary *)command {
     NSString *action = command[@"memory"];
-    if ([action isEqual:@"measure"] && _window.visible) {
+    if ([action isEqual:@"confirm_observation"] && _observationSheet) {
+        [_observationTopics selectItemAtIndex:[command[@"index"] integerValue]];
+        [_observationSheet.buttons.firstObject performClick:nil];
+    } else if ([action isEqual:@"measure"] && _window.visible) {
         NSUInteger index = [command[@"screen"] unsignedIntegerValue];
         if (index < NSScreen.screens.count) {
             NSRect area = NSScreen.screens[index].visibleFrame;
@@ -714,7 +787,7 @@ static id cursor(NSDictionary *page) {
         NSRange range = [_original rangeOfString:command[@"text"]];
         if (range.location != NSNotFound) [_evidence setSelectedRange:range];
     } else if (_window) {
-        NSDictionary *buttons = @{@"assist":_assist,@"preview":_preview,@"authorize":_authorize,@"confirm":_confirmExtraction,
+        NSDictionary *buttons = @{@"observe":_observe,@"assist":_assist,@"preview":_preview,@"authorize":_authorize,@"confirm":_confirmExtraction,
             @"restore":_restore,@"cancel_extraction":_cancelExtraction,@"disable_extraction":_disableExtraction,@"recall":_recall,
             @"extract":_extract, @"accept":_accept, @"reject":_reject, @"save":_save,
             @"forget":_forget, @"refresh":_refresh, @"retry":_retry, @"next":_next, @"more":_more, @"search":_search};
@@ -723,7 +796,7 @@ static id cursor(NSDictionary *page) {
         if ([command[@"double"] boolValue] && button.enabled) [button performClick:nil];
     }
     @synchronized(self) {
-        return @{@"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
+        return @{@"observation_sheet":@(_observationSheet != nil), @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
             @"title":_role.stringValue ?: @"", @"summary":_summary.stringValue ?: @"", @"notice":_notice.stringValue ?: @"",
             @"sources":_source.itemTitles ?: @[], @"items":_items.itemTitles ?: @[], @"target":_target[@"id"] ?: @"",
             @"version":_target[@"version"] ?: @0, @"draft":_edit.stringValue ?: @"", @"evidence":_evidence.string ?: @"",

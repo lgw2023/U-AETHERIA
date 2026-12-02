@@ -22,6 +22,7 @@ def time_bound(value):
 class Memory:
     def __init__(self, db, identity, extractor=None):
         self.db = db
+        self.observations = db.execute('PRAGMA user_version').fetchone()[0] >= 20
         self.assisted = db.execute('PRAGMA user_version').fetchone()[0] >= 19
         self.identity = identity
         self.extractor = extractor if extractor is not None else LocalChineseExtractor()
@@ -210,6 +211,9 @@ class Memory:
                 if ref["permission_version"] == permission and not ref["suppressed"]:
                     result = self.db.execute("SELECT quote FROM assisted_results WHERE evidence_id=?",
                                              (ref["evidence_id"],)).fetchone()
+                    if not result and self.observations:
+                        result = self.db.execute("SELECT quote FROM role_observations WHERE evidence_id=?",
+                                                 (ref["evidence_id"],)).fetchone()
                     if result:
                         ref["quote"] = result[0]
         return {"items": rows[:limit], "next_cursor": rows[limit-1]["history_seq"] if len(rows) > limit else None}
@@ -399,6 +403,9 @@ class Memory:
 
     @staticmethod
     def can_edit(row, content, *, assisted):
+        if row["topic"].startswith("observation."):
+            from .role_observation import eligible
+            return eligible(row["topic"], content)
         if assisted:
             from .assisted_claim import editable
             return row["memory_type"] == "fact" and editable(row["topic"], content)

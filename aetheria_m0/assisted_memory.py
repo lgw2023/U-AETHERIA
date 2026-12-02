@@ -13,6 +13,8 @@ from .memory import VISIBILITY, digest
 from .wire import ProtocolError
 
 FIELDS = {
+    "observation_source": ("source_event_id",),
+    "observation_record": ("source_event_id", "start", "end", "topic", "review", "confirmed"),
     "assisted_source": ("source_event_id",),
     "assisted_preview": ("source_event_id", "start", "end", "renderer_pid", "request_key"),
     "assisted_authorize": ("review", "max_calls"),
@@ -30,6 +32,9 @@ def hash_text(text):
 
 
 class AssistedMemory:
+    transport = "extraction"
+    bridge_name = "Extraction"
+
     def __init__(self, core):
         self.core = core
         self.db = core.store.db
@@ -91,6 +96,9 @@ class AssistedMemory:
             LEFT JOIN memory_extractions x ON x.evidence_id=e.id LEFT JOIN assisted_results r ON r.evidence_id=e.id
             WHERE e.source_event_id=?
         """, (event,)).fetchone()
+        if evidence and self.memory.observations and self.db.execute(
+                "SELECT 1 FROM role_observations WHERE evidence_id=?", (evidence["id"],)).fetchone():
+            raise Rejected("source_already_reviewed")
         if evidence and (evidence["permission_version"] != permission or evidence["candidate_id"] or evidence["attempt_id"]):
             raise Rejected("source_already_reviewed")
         return raw, (permission, conv["version"], conv["context_generation"]), evidence
@@ -140,6 +148,9 @@ class AssistedMemory:
         if any(k not in req for k in keys) or any(not valid_id(req[k]) for k in keys
                 if k in {"source_event_id", "request_key", "memory_id"}):
             raise Rejected("invalid_request")
+        if method.startswith("observation_"):
+            from .role_observation import command
+            return command(self, scope, method, req)
         if method == "assisted_receipt":
             return self.receipt(scope, req["request_key"])
         if method == "assisted_cancel":
@@ -182,26 +193,32 @@ class AssistedMemory:
                 raise Rejected("authorization_changed")
             if plan["used"] >= plan["max_calls"]:
                 raise Rejected("budget_exhausted")
-            # Only supersede an unfinished model generation that has not submitted fetch.
-            driver = self.core.generation_driver
-            pending = self.db.execute("""SELECT a.event_id,a.sent_at FROM proactive_attempts a
-                JOIN proactive_events e USING(event_id) WHERE e.status='pending' AND e.content_mode='model'
-                AND a.generation IN ('admitted','generating')""").fetchone()
-            previous_task = driver.task
-            if pending and pending["sent_at"] is not None:
-                raise Rejected("busy")
-            if pending:
-                event = driver.policy.open_event()
-                if not event or event["event_id"] != pending["event_id"]:
-                    raise Rejected("busy")
-                driver.policy.end(event, driver.policy.clock(), "suppressed", "owner_extraction")
-                driver.finish(event["event_id"], "owner_extraction")
+            previous_task = self.reserve_resource("owner_extraction")
             attempt = new_id()
             self.db.execute("""INSERT INTO extraction_attempts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'admitted',?,NULL)""",
                             (key, attempt, frozen[-2], *frozen[:-2], plan["preview"], now_ms()))
         self.active = key
         self.task = asyncio.create_task(self.run(scope, key, previous_task))
         return self.receipt(scope, key)
+
+    def reserve_resource(self, reason):
+        if self.core.assisted.active or self.core.reflection.active or self.core.active or self.core.store.queued():
+            raise Rejected("busy")
+        # Only supersede an unfinished model generation that has not submitted fetch.
+        driver = self.core.generation_driver
+        pending = self.db.execute("""SELECT a.event_id,a.sent_at FROM proactive_attempts a
+            JOIN proactive_events e USING(event_id) WHERE e.status='pending' AND e.content_mode='model'
+            AND a.generation IN ('admitted','generating')""").fetchone()
+        previous_task = driver.task
+        if pending and pending["sent_at"] is not None:
+            raise Rejected("busy")
+        if pending:
+            event = driver.policy.open_event()
+            if not event or event["event_id"] != pending["event_id"]:
+                raise Rejected("busy")
+            driver.policy.end(event, driver.policy.clock(), "suppressed", reason)
+            driver.finish(event["event_id"], reason)
+        return previous_task
 
     def recall(self, scope, method, req):
         mid, version = req["memory_id"], req["memory_version"]
@@ -254,11 +271,11 @@ class AssistedMemory:
             self.root.mkdir(mode=0o700, exist_ok=True)
             directory = self.root / attempt
             directory.mkdir(mode=0o700)
-            async with asyncio.timeout(25), DSHAdapter.open(self.core.config, attempt, extraction=(key,directory)) as adapter:
+            async with asyncio.timeout(25), DSHAdapter.open(self.core.config, attempt, **{self.transport: (key, directory)}) as adapter:
                 self.pid = adapter.pid
-                await adapter.bridge.call("watchExtraction")
+                await adapter.bridge.call("watch" + self.bridge_name)
                 self.validate(scope,key)
-                await adapter.bridge.call("admitExtraction", dict(text=plan["text"], instruction=policy.INSTRUCTION,
+                await adapter.bridge.call("admit" + self.bridge_name, dict(text=plan["text"], instruction=plan["instruction"],
                                                                   deadline=now_ms()+2000))
                 message = await adapter.prompt(plan["text"])
                 event = asyncio.create_task(adapter.next_event())
@@ -274,7 +291,7 @@ class AssistedMemory:
                         if frame["event"] == "terminal":
                             if frame["kind"] != "completed" or len(frame["messages"]) != 1:
                                 raise Rejected("generation_failed")
-                            proposal = policy.result(frame["messages"][0]["text"], plan["text"])
+                            proposal = self.parse_result(frame["messages"][0]["text"], plan)
                             break
                         if frame["event"] not in ("turn","attempt","delta"):
                             raise Rejected("invalid_output")
@@ -287,20 +304,7 @@ class AssistedMemory:
                 row, plan = self.validate(scope,key)
                 if row["sent_at"] is None:
                     raise Rejected("unknown")
-                raw, stamp, evidence = self.source(scope,row["source_event_id"])
-                eid = evidence["id"] if evidence else new_id()
-                if not evidence:
-                    self.db.execute("INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)",
-                                    (eid,*scope[:2],row["source_event_id"],stamp[0],VISIBILITY,self.memory.owner_actor(),now_ms()))
-                cid = None
-                if proposal:
-                    claim, quals = proposal
-                    cid = self.memory.propose(scope[:2],stamp[0],raw,claim,creator="memory_extraction")
-                self.db.execute("INSERT INTO assisted_results VALUES (?,?,?,?,?,?,?,?)",
-                                (eid,attempt,cid,plan["model"],policy.RULES,plan["text"] if proposal else None,
-                                 claim.content if proposal else None,json.dumps(quals) if proposal else None))
-                outcome = "candidate" if cid else "no_candidate"
-                self.db.execute("UPDATE extraction_attempts SET status=? WHERE request_key=?", (outcome,key))
+                outcome = self.save_result(scope, row, plan, proposal)
         except Rejected as exc:
             outcome = str(exc)
         except TimeoutError:
@@ -312,6 +316,27 @@ class AssistedMemory:
                 shutil.rmtree(directory)
             self.end(key,outcome)
             self.active = self.pid = None
+
+    def parse_result(self, raw, plan):
+        return policy.result(raw, plan["text"])
+
+    def save_result(self, scope, row, plan, proposal):
+        attempt, key = row["attempt_id"], row["request_key"]
+        raw, stamp, evidence = self.source(scope,row["source_event_id"])
+        eid = evidence["id"] if evidence else new_id()
+        if not evidence:
+            self.db.execute("INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)",
+                            (eid,*scope[:2],row["source_event_id"],stamp[0],VISIBILITY,self.memory.owner_actor(),now_ms()))
+        cid = None
+        if proposal:
+            claim, quals = proposal
+            cid = self.memory.propose(scope[:2],stamp[0],raw,claim,creator="memory_extraction")
+        self.db.execute("INSERT INTO assisted_results VALUES (?,?,?,?,?,?,?,?)",
+                        (eid,attempt,cid,plan["model"],policy.RULES,plan["text"] if proposal else None,
+                         claim.content if proposal else None,json.dumps(quals) if proposal else None))
+        outcome = "candidate" if cid else "no_candidate"
+        self.db.execute("UPDATE extraction_attempts SET status=? WHERE request_key=?", (outcome,key))
+        return outcome
 
     async def stop(self):
         if self.task and not self.task.done():

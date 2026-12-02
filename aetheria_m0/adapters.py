@@ -50,14 +50,14 @@ class DSHAdapter:
 
     @classmethod
     @asynccontextmanager
-    async def open(cls, config, session, *, proactive=None, extraction=None):
+    async def open(cls, config, session, *, proactive=None, extraction=None, reflection=None):
         live = getattr(config, "live", None)
         root = config.state / "runtime"
         if live:
             live.check(config.state)
             root = live.runtime_root(config.state)
-        if proactive or extraction:
-            event, root = proactive or extraction
+        if proactive or extraction or reflection:
+            event, root = proactive or extraction or reflection
             if not live:
                 raise ProtocolError("route_disabled_or_changed")
         env = isolated_environment(root)
@@ -67,6 +67,9 @@ class DSHAdapter:
         if extraction:
             env["AETHERIA_EXTRACTION_REQUEST"] = event
             env["AETHERIA_EXTRACTION_PARENT"] = str(os.getpid())
+        if reflection:
+            env["AETHERIA_REFLECTION_REQUEST"] = event
+            env["AETHERIA_REFLECTION_PARENT"] = str(os.getpid())
         workspace = root / "workspace"
         workspace.mkdir(mode=0o700, exist_ok=True)
         package = json.loads((config.dsh.parent.parent / "package.json").read_text())
@@ -84,8 +87,8 @@ class DSHAdapter:
             base = route["endpoint"]
             model_options = {"provider": route["provider"], "model": route["model"],
                              "maxTokens": route["max_output_tokens"], "reasoningEffort": "off"}
-            if proactive or extraction:
-                model_options["maxTokens"] = min(256 if extraction else 128, route["max_output_tokens"])
+            if proactive or extraction or reflection:
+                model_options["maxTokens"] = min(256 if extraction or reflection else 128, route["max_output_tokens"])
             # A one-entry text catalog disables official listing and its idle refresh.
             options = {"apiKeyEnv": ref, "baseURL": base, "models": [{"id": route["model"]}],
                        "modelsMaxAgeMs": 0, "streamIdleTimeoutMs": 30000, "retryPolicy": {"mode": "normal", "maxRetries": 0}}
@@ -96,7 +99,7 @@ class DSHAdapter:
             from .credential_binding import BINDING, GENERATION
             if BINDING in os.environ:
                 env[BINDING] = os.environ[BINDING]
-                if proactive or extraction:
+                if proactive or extraction or reflection:
                     env[GENERATION] = os.environ.get(GENERATION, "")
             env.update({ref: os.environ[ref]}, AETHERIA_LIVE_REF=ref, AETHERIA_LIVE_MODEL=route["model"],
                        AETHERIA_LIVE_TOKENS=str(model_options["maxTokens"]), AETHERIA_LIVE_REVISION=live.revision,

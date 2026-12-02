@@ -105,6 +105,12 @@ function checkRecall(db, session) {
       if (row?.receipt !== ref.recall_receipt || row.valid_from > now ||
           (row.valid_until !== null && row.valid_until <= now)) throw Error('memory_use_revoked')
     }
+    for (const ref of manifest.included_refs.persona ?? []) {
+      if (ref.reflection_receipt && (!db.prepare(
+          'SELECT 1 FROM eligible_reflection_text WHERE receipt=? AND field_id=? AND origin_version=?'
+        ).get(ref.reflection_receipt, ref.field_id, ref.origin_version) ||
+        (ref.valid_until != null && ref.valid_until <= Date.now()))) throw Error('persona_use_revoked')
+    }
     for (const ref of manifest.included_refs.conversation ?? []) {
       if (ref.assistant_included) {
         const prior = parent.get(ref.turn_id,manifest.conversation_id)?.context_session
@@ -138,8 +144,8 @@ if (env.AETHERIA_LIVE_CONFIG) {
         !body.messages.some(m => m.role === 'user' && m.content.some(b => b.type === 'text' && b.text === admission.text)))
       throw Error('route_mismatch')
     const proactive = Boolean(env.AETHERIA_PROACTIVE_EVENT)
-    const extraction = Boolean(env.AETHERIA_EXTRACTION_REQUEST)
-    const dedicated = proactive || extraction
+    const selectedEvidence = Boolean(env.AETHERIA_EXTRACTION_REQUEST || env.AETHERIA_REFLECTION_REQUEST)
+    const dedicated = proactive || selectedEvidence
     const marker = '\nAETHERIA_HISTORY_V1 '
     const markerIndex = admission.context.indexOf(marker)
     if (!dedicated && markerIndex < 0) throw Error('route_mismatch')
@@ -148,7 +154,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
     if (config.enabled !== true || config.approved_scope !== env.AETHERIA_LIVE_GRANT ||
         config.endpoint !== env.DEEPSEEK_BASE_URL || config.provider !== 'deepseek-official' ||
         config.model !== body.model || config.credential_ref !== env.AETHERIA_LIVE_REF ||
-        (dedicated ? Math.min(extraction ? 256 : 128, config.max_output_tokens) : config.max_output_tokens) !== body.max_tokens) throw Error('unapproved_request')
+        (dedicated ? Math.min(selectedEvidence ? 256 : 128, config.max_output_tokens) : config.max_output_tokens) !== body.max_tokens) throw Error('unapproved_request')
     if (env.AETHERIA_KEYCHAIN_TARGET !== undefined) {
       const binding = JSON.parse(env.AETHERIA_KEYCHAIN_TARGET)
       const directory = dirname(env.AETHERIA_LIVE_CONFIG)
@@ -174,7 +180,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
         throw Error('unapproved_request')
       const payload = { model: body.model, max_tokens: body.max_tokens, stream: true,
         system: admission.context, messages: [{ role: 'user', content: [{ type: 'text', text: admission.text }] }] }
-      const send = extraction ? sendExtraction : sendProactive
+      const send = selectedEvidence ? sendExtraction : sendProactive
       const response = await send(url, { method: 'POST', signal: options.signal, redirect: 'error', body: JSON.stringify(payload),
         headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) },
         payload, admission, transport)

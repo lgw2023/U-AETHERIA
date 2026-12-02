@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 
 let watch
 export async function watchExtraction() {
-  if (watch || !process.env.AETHERIA_EXTRACTION_REQUEST) throw Error('unapproved_request')
+  if (watch || !(process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST)) throw Error('unapproved_request')
   const { DatabaseSync } = await import('node:sqlite')
   const db = new DatabaseSync(process.env.AETHERIA_CONTEXT_DATABASE)
   db.exec('PRAGMA busy_timeout=1000')
@@ -18,7 +18,17 @@ export function sendExtraction(url, options, payload, admission, transport) {
   try {
     db.exec('BEGIN IMMEDIATE')
     const env = process.env
-    const row = db.prepare(`
+    const reflection = Boolean(env.AETHERIA_REFLECTION_REQUEST)
+    const reflectionSQL = `
+      SELECT a.*,g.binding,d.salt FROM reflection_attempts a JOIN reflection_grants g ON g.id=a.grant_id,
+      proactive_domain d WHERE a.request_key=? AND a.attempt_id=? AND g.enabled=1
+      AND a.status='admitted' AND a.sent_at IS NULL AND (a.expires_at IS NULL OR a.expires_at>?)
+      AND NOT EXISTS(SELECT 1 FROM queue)
+      AND NOT EXISTS(SELECT 1 FROM turns WHERE state IN ('dispatching','running','cancelling'))`
+    // Core validates all frozen dependencies after watch and before admit. data_version
+    // rejects every intervening commit, including lock changes without a new PersonaVersion.
+    const row = reflection ? db.prepare(reflectionSQL).get(env.AETHERIA_REFLECTION_REQUEST,
+        env.AETHERIA_SPIKE_SESSION, Date.now()) : db.prepare(`
       SELECT a.*, h.content, g.binding, d.salt FROM extraction_attempts a
       JOIN extraction_grants g ON g.id=a.grant_id AND g.enabled=1
       JOIN experience_sources x USING(source_event_id) JOIN conversation_history h ON h.seq=x.history_seq
@@ -35,27 +45,30 @@ export function sendExtraction(url, options, payload, admission, transport) {
         AND NOT EXISTS (SELECT 1 FROM memory_evidence e LEFT JOIN memory_extractions l ON l.evidence_id=e.id
           LEFT JOIN assisted_results r ON r.evidence_id=e.id WHERE e.source_event_id=x.source_event_id
           AND (e.permission_version<>a.permission_version OR l.candidate_id IS NOT NULL OR r.attempt_id IS NOT NULL))
+        AND NOT EXISTS (SELECT 1 FROM role_observations o JOIN memory_evidence e ON e.id=o.evidence_id
+                        WHERE e.source_event_id=x.source_event_id)
         AND NOT EXISTS (SELECT 1 FROM queue)
         AND NOT EXISTS (SELECT 1 FROM turns WHERE state IN ('dispatching','running','cancelling'))
         AND (SELECT count(*) FROM extraction_attempts b JOIN extraction_grants h ON h.id=b.grant_id
              WHERE h.budget_id=g.budget_id)<=g.max_calls
     `).get(env.AETHERIA_EXTRACTION_REQUEST,env.AETHERIA_SPIKE_SESSION)
     const hash = value => createHash('sha256').update(value).digest('hex')
-    if (!row || process.ppid !== Number(env.AETHERIA_EXTRACTION_PARENT) ||
+    if (!row || process.ppid !== Number(reflection ? env.AETHERIA_REFLECTION_PARENT : env.AETHERIA_EXTRACTION_PARENT) ||
         version !== db.prepare('PRAGMA data_version').get().data_version ||
         hash(readFileSync(env.AETHERIA_LIVE_CONFIG)) !== env.AETHERIA_LIVE_REVISION ||
-        hash(row.content) !== row.source_hash || [...row.content].slice(row.start,row.end).join('') !== admission.text ||
+        (!reflection && (hash(row.content) !== row.source_hash || [...row.content].slice(row.start,row.end).join('') !== admission.text)) ||
         hash(admission.context + '\0' + admission.text) !== row.input_hash) throw Error('unapproved_request')
     process.kill(row.renderer_pid, 0)
     const binding = JSON.parse(row.binding)
-    if (binding.purpose !== 'memory_extraction' || binding.messages_url !== String(url) ||
+    if (binding.purpose !== (reflection ? 'persona_reflection' : 'memory_extraction') || binding.messages_url !== String(url) ||
         binding.model !== payload.model || binding.route_revision !== env.AETHERIA_LIVE_REVISION ||
         binding.max_tokens !== payload.max_tokens || binding.credential_target.credential_ref !== env.AETHERIA_LIVE_REF ||
         binding.credential_source !== (env.AETHERIA_KEYCHAIN_TARGET === undefined ? 'environment' : 'keychain') ||
         binding.credential_generation !== (env.AETHERIA_KEYCHAIN_GENERATION ?? '') ||
         createHmac('sha256',row.salt).update(env[env.AETHERIA_LIVE_REF]).digest('hex') !== binding.credential_tag)
       throw Error('route_mismatch')
-    db.prepare('UPDATE extraction_attempts SET sent_at=? WHERE attempt_id=?').run(Date.now(),row.attempt_id)
+    db.prepare(reflection ? 'UPDATE reflection_attempts SET sent_at=? WHERE attempt_id=?' :
+      'UPDATE extraction_attempts SET sent_at=? WHERE attempt_id=?').run(Date.now(),row.attempt_id)
     if (Date.now() >= admission.deadline || performance.now()-started > 2000) throw Error('unapproved_request')
     const response = transport(url,options)
     db.exec('COMMIT')
