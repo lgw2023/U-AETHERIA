@@ -1,6 +1,9 @@
 """Isolated protocol and SQLite audit tests; no real Host/Core claim."""
+from contextlib import closing
 import sqlite3
 import unittest
+
+from aetheria_m0.store import VERSION
 
 from clients.ios.core_bridge.memory_center import MemoryCenter, STATUS, QUEUE, INSPECT, SEARCH, EVIDENCE, REVIEW, ZERO, digest
 
@@ -146,8 +149,8 @@ class ProtocolTests(unittest.TestCase):
     def test_audit_lost_reply_then_same_key_recovery(self):
         self.run_route(REVIEW, self.command)
         r = self.center.replies[-1]
-        with sqlite3.connect(":memory:") as db:
-            db.execute("PRAGMA user_version=19")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute(f"PRAGMA user_version={VERSION}")
             db.execute("CREATE TABLE memory_reviews(owner_id,character_id,request_key,request_hash,action,candidate_id,memory_id,result)")
             import json
             db.execute("INSERT INTO memory_reviews VALUES (?,?,?,?,?,?,?,?)", ("owner", "a", "key", r["request_hash"], "reject", "candidate", None, json.dumps(r["receipt"])))
@@ -158,7 +161,7 @@ class ProtocolTests(unittest.TestCase):
             self.run_route(REVIEW, self.command)
             self.center.record(REVIEW, self.command, self.scope, {})
             self.assertTrue(self.center.audit(db)["memory_receipts_match_ledger"])
-            self.assertEqual(self.center.audit(db)["memory_schema"], 19)
+            self.assertEqual(self.center.audit(db)["memory_schema"], VERSION)
             db.execute("INSERT INTO assisted_recall VALUES (1)")
             self.assertEqual(self.center.audit(db)["memory_counts"]["assisted_recall"], 1)
             db.execute("UPDATE memory_reviews SET request_hash='wrong'")

@@ -2,11 +2,14 @@
 from contextlib import closing
 import http.client
 import json
+import os
+import signal
 from pathlib import Path
 import sqlite3
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import uuid
 
 from aetheria_m0.store import VERSION
@@ -94,6 +97,107 @@ class MemoryCenterIntegrationTests(unittest.TestCase):
 
     def search(self, scope=None):
         return self.ok(SEARCH, {**self.scoped(scope), "query": QUERY, "cursor": None})["items"]
+
+    def review_command(self, action):
+        candidate, _ = self.seed_candidate("我喜欢咖啡")
+        detail = self.ok(INSPECT, {**self.scoped(), "candidate_id": candidate})["candidate"]
+        return {**self.scoped(), "target_id": candidate, "request_key": "original-review",
+                "change": {"action": action, "expected_version": detail["version"]}}
+
+    def lifecycle(self, method):
+        character = self.a["character_id"]
+        parent = self.bridge._rpc("character_get", character_id=character)
+        return self.bridge._rpc(method, character_id=character, expected_version=parent["version"])
+
+    def assert_unavailable_after_restore(self, command):
+        restored = self.lifecycle("character_restore")
+        self.assertGreater(restored["permission_version"], command["expected_permission_version"])
+        self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "memory_permission_changed"}}))
+
+    def assert_ledger(self, command, status):
+        uri = (self.bridge._state / "core.sqlite").as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            rows = db.execute("SELECT result FROM memory_reviews WHERE owner_id=? AND character_id=? "
+                              "AND request_key=? AND candidate_id=?",
+                              (self.owner, self.a["character_id"], command["request_key"], command["target_id"])).fetchall()
+            self.assertEqual([json.loads(row[0])["status"] for row in rows], [status] if status else [])
+            candidate = db.execute("SELECT status, version FROM memory_candidates WHERE id=?",
+                                   (command["target_id"],)).fetchone()
+            self.assertEqual(candidate, (status or "pending", command["change"]["expected_version"] + bool(status)))
+
+    def test_lost_committed_receipt_is_unavailable_after_archive_and_restore(self):
+        command = self.review_command("accept")
+        with self.assertRaises(http.client.RemoteDisconnected):
+            self.request(REVIEW, command)
+        self.lifecycle("character_archive")
+        self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "archived"}}))
+        self.assert_unavailable_after_restore(command)
+        self.assert_ledger(command, "accepted")
+        self.assertEqual(self.bridge.audit()["memory_unreconciled_committed_keys"], [command["request_key"]])
+
+    def test_archive_before_review_refuses_same_command_without_commit(self):
+        command = self.review_command("accept")
+        self.lifecycle("character_archive")
+        self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "archived"}}))
+        self.assert_unavailable_after_restore(command)
+        self.assert_ledger(command, None)
+
+    def test_reject_can_commit_after_checked_permission_has_expired(self):
+        command = self.review_command("reject")
+        rpc = self.bridge._rpc
+
+        def schedule(method, **fields):
+            if method == "memory_review":
+                self.lifecycle("character_archive")
+                self.lifecycle("character_restore")
+            return rpc(method, **fields)
+
+        # Serialize two real lifecycle writes in the gap before the real review RPC.
+        with patch.object(self.bridge, "_rpc", side_effect=schedule):
+            self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "memory_permission_changed"}}))
+        self.assert_ledger(command, "rejected")
+        self.assertEqual(self.request(REVIEW, command), (409, {"error": {"code": "memory_permission_changed"}}))
+        self.assertEqual(self.bridge.audit()["memory_unreconciled_committed_keys"], [command["request_key"]])
+
+    def test_original_receipt_after_core_restart_and_other_client_correction(self):
+        command = self.review_command("accept")
+        with self.assertRaises(http.client.RemoteDisconnected):
+            self.request(REVIEW, command)
+        first, = self.search()
+        correction = self.bridge._rpc(
+            "memory_review", owner_id=self.owner, character_id=self.a["character_id"],
+            target_id=first["id"], request_key="other-client-correction",
+            change={"action": "correct", "expected_version": first["version"], "content": "喜欢：茶"})
+        os.kill(self.bridge._status()["core_pid"], signal.SIGKILL)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            status, session = self.request("/ios04/session")
+            if status == 200 and session["core_generation"] != self.a["core_generation"]:
+                break
+            time.sleep(0.03)
+        else:
+            self.fail("Owned Core did not restart")
+        self.assertEqual([session[k] for k in ("owner_id", "character_id", "conversation_id")],
+                         [self.owner, self.a["character_id"], self.a["conversation_id"]])
+        self.a["core_generation"] = session["core_generation"]
+        restored = self.ok(REVIEW, {**command, **self.a})["receipt"]
+        self.assertEqual((restored["memory_id"], restored["memory_version"]), (first["id"], first["version"]))
+        current, = self.search()
+        self.assertEqual((current["version"], current["content"]), (correction["version"], "喜欢：茶"))
+
+        second = self.bridge._rpc("conversation_create", character_id=self.a["character_id"])["conversation_id"]
+        role = next(r for r in self.ok(CHARACTERS, {**self.a, "cursor": None})["characters"]["items"]
+                    if r["character_id"] == self.a["character_id"])
+        fields = {"target_character_id": role["character_id"], "expected_permission_version": role["permission_version"],
+                  "expected_profile_version": role["profile_version"]}
+        page = self.ok(CONVERSATIONS, {**self.a, **fields, "cursor": None})["conversations"]
+        target = next(r for r in page["items"] if r["conversation_id"] == second)
+        self.ok(SESSION, {**self.a, **fields, "target_conversation_id": second,
+                          "expected_version": target["version"], "expected_metadata_revision": target["metadata_revision"]})
+        anchor = {**self.a, "conversation_id": second}
+        self.assertEqual(self.search(anchor), [current])
+        self.assertEqual(self.request(REVIEW, {**command, **anchor}), (409, {"error": {"code": "id_conflict"}}))
+        self.assert_ledger(command, "accepted")
 
     def test_review_receipt_recovery_correction_and_local_suppression(self):
         self.assertEqual(self.search(), [])
