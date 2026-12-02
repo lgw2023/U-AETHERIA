@@ -13,7 +13,7 @@ from uuid import uuid4
 from unittest.mock import patch
 from m0.tests.live_integration import configure as configure_route
 
-from aetheria_m0.live import PERSONA_CATEGORIES
+from aetheria_m0.live import MEMORY_CATEGORIES, PERSONA_CATEGORIES
 from aetheria_m0.proactive_generation import INSTRUCTION
 from aetheria_m0.store import Store
 from credential_signing_acceptance import InstalledWindow, codesign
@@ -118,6 +118,65 @@ def installed_social(core, scope, out, act, press, endpoint):
                 bubble=bubble,why=why,explicit_loopback=3,management_http=0,proactive_http=0,real_provider_http=0)
 
 
+def installed_assisted(core, scope, act, press, endpoint):
+    from assisted_memory_acceptance import CASES
+    from aetheria_m0.assisted_claim import INSTRUCTION
+    quote, _, value, _ = CASES[0]
+    message = "今天聊一件小事。" + quote
+    title = "角色记忆"
+
+    def labels():
+        result = act("memory-read",title)
+        return " ".join(result["labels"]) if result else ""
+
+    def click(label):
+        press("companion-press",title,label)
+
+    press("input",message)
+    press("press","发送")
+    until(lambda:act("inspect"),lambda r:r and "回复　" in r["history"])
+    press("press",title)
+    press("memory-source",title,"#1　"+message)
+    click("模型辅助提取…")
+    until(lambda:act("memory-read",title),lambda r:r and r["evidence"]==message)
+    press("memory-select",title,quote)
+    click("核对选段")
+    preview = until(lambda:act("memory-read",title),lambda r:r and INSTRUCTION in r["evidence"])
+    assert preview["evidence"].endswith(quote)
+    click("授权额度")
+    until(labels,lambda s:"获准累计 3 次" in s)
+    assert len(endpoint.requests)==1
+    click("确认本次提取")
+    candidate = until(lambda:act("memory-read",title), lambda r:r and "模型提议" in r["evidence"])
+    assert quote in candidate["evidence"] and value in candidate["evidence"]
+    click("接受")
+    until(labels,lambda s:"已接受" in s)
+    press("companion-segment",title,"有效记忆")
+    until(labels,lambda s:value in s)
+    click("文字聊天用途…")
+    click("允许此版本用于文字聊天")
+    until(labels,lambda s:"已允许此版本" in s)
+    press("close-window",title)
+    press("press","新建会话")
+    with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+        other = until(lambda:db.execute("SELECT id FROM conversations WHERE character_id=? AND id<>?",
+            (scope.character_id,scope.conversation_id)).fetchone(),bool)[0]
+    question = "拿铁应该怎么点"
+    press("input",question)
+    press("press","发送")
+    until(lambda:act("inspect"),lambda r:r and question in r["history"] and "回复　" in r["history"])
+    assert len(endpoint.requests)==3 and endpoint.requests[1]["system"]==INSTRUCTION
+    assert endpoint.requests[1]["messages"] == [{"role":"user","content":[{"type":"text","text":quote}]}]
+    assert endpoint.archives[question]["memory"] == [dict(type="fact",content=value)]
+    with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+        meta = json.loads(db.execute("""SELECT b.metadata FROM context_builds b JOIN conversation_turns q
+            ON q.context_session=b.session WHERE conversation_id=?""",(other,)).fetchone()[0])
+    ref, = meta["cognitive_manifest"]["included_refs"]["memory"]
+    assert ref["version"]==1 and ref["recall_receipt"] and ref["evidence"]
+    return dict(preview=preview,candidate=candidate,memory=ref,source_conversation=scope.conversation_id,recall_conversation=other,
+                extraction=endpoint.requests[1],ordinary=endpoint.requests[2],real_provider_http=0)
+
+
 def run(opts):
     os.umask(0o077)
     out, app = opts.output.resolve(), opts.app.resolve()
@@ -161,7 +220,13 @@ def run(opts):
     args.proactive_test_interval = 20
     with provider() as endpoint:
         env = {}
-        if opts.model:
+        if opts.assisted:
+            from assisted_memory_acceptance import reply
+            args.start_host, args.provider_port = "live", None
+            route = configure_route(core,endpoint,calls=8,categories=MEMORY_CATEGORIES)
+            env[route["credential_ref"]] = endpoint.key
+            endpoint.responder = reply
+        elif opts.model:
             args.start_host, args.provider_port = "live", None
             route = configure_route(core,endpoint,calls=1,categories=PERSONA_CATEGORIES)
             env[route["credential_ref"]] = endpoint.key
@@ -189,7 +254,9 @@ def run(opts):
                 bootstrap.press("角色、文字服务与会话…")
                 pid, act, press = renderer_controls(app, bootstrap_pid, helper)
 
-                if opts.social:
+                if opts.assisted:
+                    installed = installed_assisted(core, scope, act, press, endpoint)
+                elif opts.social:
                     installed = installed_social(core,scope,out,act,press,endpoint)
                 else:
                     def settings_state():
@@ -274,7 +341,7 @@ def run(opts):
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.social:
+    if opts.social or opts.assisted:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
                                     renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
         return
@@ -288,6 +355,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ("app","output","control","dsh"):
         cli.add_argument("--"+name, type=Path, required=True)
+    cli.add_argument("--assisted", action="store_true")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")

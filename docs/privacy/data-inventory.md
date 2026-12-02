@@ -57,3 +57,9 @@ Before release, compare this inventory to actual network requests, SDK behavior,
 | 原图长期保存 | 尚未实现 | 默认关闭 | 不适用 |
 
 原始图像不得进入 SQLite、Event Bus、普通日志、崩溃转储、诊断包或备份。若未来实现原图保存，必须单独定义加密、保留期限、删除水位、备份恢复和 UI 回执（OD-027）。实际 Vision Provider、endpoint、region、训练/保留条款必须从运行配置和服务协议核实（OD-031）；未知字段不得猜测。
+
+## AVA-A25 长期记忆资料
+
+所选消息已有的 Source Event 是来源权威。新增本机数据包括选区起止、原文和输入摘要、提取授权与已消耗 attempt、审核引用与候选、准确版本用途同意回执。候选、版本、审核修改、纠正和停止使用沿用 A5 的生命周期。原始响应、SSE、请求副本仅用于临时执行，受控进程退出或冷启动恢复时清理。本机专项证据中的捕获正文使用独立的合成资料。
+
+查看原文、历史浏览和本机检索均可离线。只有确认提取的选段发往核对的接收方。文字聊天另按当前路由与版本用途构建投影。[用途和出站字段](provider-processing-register.md#ava-a25-选段提取及文字聊天召回)

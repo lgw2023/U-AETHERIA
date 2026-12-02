@@ -9,7 +9,7 @@ from . import history
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
-from .memory import VISIBILITY
+from .memory import VISIBILITY, digest
 
 VERSION = 1
 PREVIEW_STRATEGY = "cognitive_preview_v1"
@@ -426,11 +426,23 @@ class CognitiveContextOrchestrator:
             ))
         return block("conversation", units, available=total, reason="no_eligible_turn"), cutoff, skipped, reply_stripped
 
+    def recall_binding(self, scope):
+        callback = getattr(self, "assisted_binding", None)
+        if callback:
+            try:
+                return callback(scope, recall=True, ready=False)[0]
+            except Rejected:
+                pass
+        return None
+
     def live_memory_block(self, request, policy, timestamp):
         terms = tuple(term for term in self.query.terms(request.user_input)[:16]
                       if isinstance(term, str) and 1 < len(term) <= 24 and term.strip() == term)
         scope, permission, subject = request.scope, policy["permission_version"], policy["subject_actor_id"]
-        memories = self.store.memory_projection.relevant(scope, permission, subject, terms, timestamp)
+        binding = self.recall_binding(scope)
+        recipient = digest(asdict(request.recipient))
+        memories = self.store.memory_projection.relevant(scope, permission, subject, terms, timestamp,
+                                                        recipient=recipient, recall_binding=binding)
         units = []
         for row in memories:
             evidence = self.store.memory.evidence(scope[:2], memory=row["id"], version=row["version"], limit=9)
@@ -440,6 +452,12 @@ class CognitiveContextOrchestrator:
                 "subject_actor_id": subject, "evidence": refs(evidence[:8]),
                 "more_evidence": len(evidence) > 8, "valid_until": row["valid_until"],
             }
+            if self.store.memory.assisted_version(row["id"], row["version"]):
+                consent = self.store.db.execute("""SELECT receipt FROM eligible_assisted_recall WHERE memory_id=? AND version=?
+                    AND enabled=1 AND binding_hash=? AND recipient=?""", (row["id"],row["version"],binding,recipient)).fetchone()
+                if not consent:
+                    continue
+                reference["recall_receipt"] = consent[0]
             # Outbound payload carries only the minimal approved item content, never local IDs or source chains.
             units.append(ContextUnit({"type": row["memory_type"], "content": row["content"]}, reference))
         return block("memory", units, reason="no_reliable_query" if not terms else "no_relevant_approved_item")
@@ -741,9 +759,17 @@ class CognitiveContextOrchestrator:
             if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
                 issues.append(ContextIssue("memory", "memory_subject_changed", ref))
                 continue
-            issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in
-                          self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
-                                                                    ref["memory_id"], ref["version"], now))
+            reasons = self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
+                                                                  ref["memory_id"], ref["version"], now)
+            if reasons:
+                issues.extend(ContextIssue("memory", f"memory_{reason}", ref) for reason in reasons)
+            elif self.store.memory.assisted_version(ref["memory_id"],ref["version"]):
+                valid = self.store.db.execute("""SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?
+                    AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
+                    (ref["memory_id"],ref["version"],ref.get("recall_receipt"),self.recall_binding(scope),
+                     digest(saved_recipient),revision)).fetchone()
+                if not live_mode or not valid:
+                    issues.append(ContextIssue("memory", "memory_use_revoked", ref))
         if strategy == LIVE_PERSONA_STRATEGY:
             fields = self.store.persona.live_fields(scope, revision, manifest["persona_version"],
                                                    fields={ref["field_id"] for ref in selected.get("persona", ())})
@@ -813,7 +839,7 @@ class CognitiveContextOrchestrator:
                                 if original else history.snapshot_live(self.store, *prior, recipient=recipient))
                         if not live:
                             issues.append(ContextIssue("conversation", "conversation_reply_invalidated", ref))
-                        elif strategy == LIVE_PERSONA_STRATEGY and original:
+                        elif live_mode and original:
                             pending.extend(original["included_refs"].get("conversation", ()))
 
         if dispatch:

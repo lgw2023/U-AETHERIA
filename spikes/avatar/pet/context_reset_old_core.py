@@ -30,7 +30,8 @@ def run(opts):
         try:
             owner = asyncio.run(eventually(lambda: request(state, "owner"), lambda row: row.get("owner_id"),
                                            "previous Core unavailable"))
-            assert owner.get("history_search") == 1 and ("social_companion" if opts.social else "context_reset") not in owner
+            capability = "assisted_memory" if opts.assisted else "social_companion" if opts.social else "context_reset"
+            assert owner.get("history_search") == 1 and capability not in owner
             ipc(state, "character_create", profile={"display_name": "旧版合成角色"})
             with opened(opts.app, ui) as connection:
                 pet = run_pet(connection, state, "attach")
@@ -38,7 +39,25 @@ def run(opts):
                 inspect(pet, lambda r: r["visible"] and not r["busy"])
                 bound = choose(pet, "旧版合成角色")
                 draft = control(pet, "input", text="旧版保留的草稿")["draft"]
-                if opts.social:
+                if opts.assisted:
+                    from memory_acceptance import act
+                    from quick_chat_acceptance import send_from_field
+                    send_from_field(pet, "我喜欢茶")
+                    inspect(pet, lambda r: not r["operation"] and "回复" in r["history"])
+                    control(pet, "input", text=draft)
+                    sources = act(pet, "open")["sources"]
+                    index, = [i for i,title in enumerate(sources) if title.endswith("　我喜欢茶")]
+                    act(pet, "source", index=index)
+                    helper = out/"control"
+                    subprocess.run(["xcrun","clang","-fobjc-arc",Path(__file__).resolve().parents[1]/"tests/ContextResetControl.m",
+                                    "-framework","AppKit","-framework","ApplicationServices","-o",helper],check=True)
+                    cap = json.loads(subprocess.check_output([helper,opts.app/"Contents/Helpers/AetheriaPet.app",
+                                                              str(pet.process.pid),"memory-capability","角色记忆"]))
+                    assert cap == {"assisted":False,"local":True}, cap
+                    assert act(pet,"assist")["evidence"] == ""
+                    current = control(pet,"inspect")
+                    current["notice"] = "A24 capability fallback to local extraction"
+                elif opts.social:
                     assert control(pet,"social",social="open")["social"] == {"visible":False}
                     current = control(pet,"inspect")
                     helper = out/"control"
@@ -52,12 +71,12 @@ def run(opts):
                     control(pet, "reset")
                     current = inspect(pet, lambda r: "升级本机 Core" in r["notice"])
                 assert current["scope"] == bound["scope"] and current["draft"] == draft
-                assert current["history"] == bound["history"] and not current["reset_preview"]
+                assert (opts.assisted or current["history"] == bound["history"]) and not current["reset_preview"]
             with closing(sqlite3.connect((state/"core.sqlite").as_uri()+"?mode=ro", uri=True)) as db:
                 counts = [db.execute("SELECT count(*) FROM " + table).fetchone()[0]
                           for table in ("operations", "live_admissions")]
-                assert counts == [0, 0]
-            save(out/"summary.json", dict(status="passed", notice=current["notice"], operations=0, admissions=0,
+                assert counts == [int(opts.assisted), 0]
+            save(out/"summary.json", dict(status="passed", notice=current["notice"], operations=counts[0], admissions=0,
                  old_build=json.loads((old.parent/"build.json").read_bytes())["source"],
                  app_build=json.loads((opts.app/"Contents/Resources/build.json").read_bytes())["source"]))
         finally:
@@ -71,6 +90,7 @@ def run(opts):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--assisted", action="store_true")
     parser.add_argument("--social",action="store_true")
     for name in ("app", "old-app", "output"):
         parser.add_argument("--"+name, required=True, type=Path)

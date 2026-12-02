@@ -16,6 +16,7 @@ from . import history_search
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES, RESET, RESET_PREVIEW
 from .perception import command as perception_command
 from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
+from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
 from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
@@ -83,6 +84,8 @@ class Core:
         self.runtime_started = asyncio.Event()
         self.settings = ServiceSettings(self) if hasattr(config, "state") else None
         self.generation_driver = ProactiveGeneration(self)
+        self.assisted = AssistedMemory(self)
+        self.store.cognitive.assisted_binding = self.assisted.binding
         self.proactive.generator = self.generation_driver
         config.live = self.live
         self.connection = self.live.state if self.live else None
@@ -233,6 +236,7 @@ class Core:
     def stop_live(self, cause, *, revoked):
         if cause in ("service_changed", "configuration_changed", "route_disabled_or_changed", "credential_source_mismatch"):
             self.generation_driver.revoke_service()
+            self.assisted.revoke_service()
         self.store.retire_queue("", cause)
         if self.active:
             self.store.settle(self.active, "cancelled" if revoked else "unknown", [], source="core", cause=cause)
@@ -296,6 +300,7 @@ class Core:
                 if self.active is None:
                     pending = self.store.next_input()
                     if pending:
+                        await self.assisted.stop()
                         await self.generation_driver.stop()
                     if pending and not self.can_dispatch(scope, pending[0], used, pending[1]):
                         return True
@@ -538,7 +543,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "assisted_memory": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -686,7 +691,7 @@ class Core:
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+                    "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
         if method in PROACTIVE_INPUTS:
             try:
                 return self.proactive.command(method, request, self.request_scope(request), valid_id)
@@ -714,6 +719,8 @@ class Core:
             if method == "persona_control":
                 self.wake.set()
             return result
+        if method in ASSISTED_FIELDS:
+            return self.assisted.command(self.request_scope(request), method, request, valid_id)
         if method in MEMORY_COMMANDS:
             result = memory_command(self.store, method, request, valid_id)
             if method == "memory_review":
@@ -850,6 +857,7 @@ async def run(config):
         core = Core(config, store)
         core.proactive.boot()
         core.generation_driver.recover()
+        core.assisted.recover()
         core.settings.boot()
         scheduler = asyncio.create_task(core.schedule_companionship())
         try:
@@ -870,6 +878,7 @@ async def run(config):
             pass
         finally:
             scheduler.cancel()
+            await core.assisted.stop()
             await core.generation_driver.stop()
             await asyncio.gather(scheduler, return_exceptions=True)
             if core.live:

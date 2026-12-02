@@ -36,6 +36,10 @@ static id cursor(NSDictionary *page) {
     NSTextView *_evidence;
     NSButton *_extract, *_next, *_search, *_accept, *_reject, *_save, *_forget, *_more, *_retry, *_refresh;
     NSDictionary *_binding, *_target, *_pending;
+    NSButton *_assist, *_preview, *_authorize, *_confirmExtraction, *_disableExtraction, *_restore, *_cancelExtraction, *_recall;
+    NSPopUpButton *_budget;
+    NSDictionary *_assistFields, *_assistPlan, *_recallPlan;
+    NSString *_original;
     NSURL *_unsavedURL;
     NSString *_unsavedText;
     NSString *_title, *_query;
@@ -72,6 +76,14 @@ static id cursor(NSDictionary *page) {
     _source.enabled = _section.enabled = ready;
     _items.enabled = ready && _items.numberOfItems;
     _extract.enabled = ready && _source.selectedItem.representedObject;
+    _assist.enabled = _extract.enabled && [_binding[@"assisted_memory"] boolValue];
+    _preview.enabled = ready && _original && !_assistPlan;
+    _budget.enabled = _authorize.enabled = ready && _assistPlan;
+    _confirmExtraction.enabled = ready && [_assistPlan[@"authorized"] boolValue] &&
+        [_assistPlan[@"used"] integerValue] < [_assistPlan[@"max_calls"] integerValue];
+    _restore.enabled = _cancelExtraction.enabled = _disableExtraction.enabled = ready && [_binding[@"assisted_memory"] boolValue];
+    _recall.enabled = chosen && !self.candidates && [_target[@"assisted"] boolValue];
+    _recall.title = !_recallPlan ? @"文字聊天用途…" : ([_recallPlan[@"enabled"] boolValue] ? @"撤销此版本用途" : @"允许此版本用于文字聊天");
     _next.enabled = ready && _listCursor;
     _keyword.enabled = _search.enabled = ready && !self.candidates;
     _accept.enabled = _reject.enabled = chosen && self.candidates;
@@ -84,7 +96,7 @@ static id cursor(NSDictionary *page) {
 }
 
 - (void)build {
-    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,690,530)
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,775,660)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskResizable
         backing:NSBackingStoreBuffered defer:NO];
     _window.title = @"角色记忆";
@@ -99,6 +111,18 @@ static id cursor(NSDictionary *page) {
     _source.action = @selector(sourceChanged:);
     [_source setAccessibilityLabel:@"本会话已提交的用户消息"];
     _extract = [self button:@"提取候选" action:@selector(extract:)];
+    _assist = [self button:@"模型辅助提取…" action:@selector(assistance:)];
+    _preview = [self button:@"核对选段" action:@selector(assistance:)];
+    _budget = [NSPopUpButton new];
+    [_budget setAccessibilityLabel:@"提取累计额度"];
+    for (NSInteger n=1; n<=8; n++) [_budget addItemWithTitle:[NSString stringWithFormat:@"%ld 次",(long)n]];
+    [_budget selectItemAtIndex:2];
+    _authorize = [self button:@"授权额度" action:@selector(assistance:)];
+    _confirmExtraction = [self button:@"确认本次提取" action:@selector(assistance:)];
+    _disableExtraction = [self button:@"停用提取" action:@selector(assistance:)];
+    _cancelExtraction = [self button:@"取消提取" action:@selector(assistance:)];
+    _restore = [self button:@"查看原请求" action:@selector(assistance:)];
+    _recall = [self button:@"文字聊天用途…" action:@selector(recallUse:)];
     _section = [NSSegmentedControl segmentedControlWithLabels:@[@"待审候选", @"有效记忆"]
                                      trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(first:)];
     _section.selectedSegment = 0;
@@ -134,10 +158,11 @@ static id cursor(NSDictionary *page) {
     _notice = [NSTextField wrappingLabelWithString:@""];
     _retry = [self button:@"重试原请求" action:@selector(retry:)];
     NSStackView *(^row)(NSArray *) = ^NSStackView *(NSArray *views){ return [NSStackView stackViewWithViews:views]; };
-    NSStackView *stack = row(@[_role,row(@[_source,_extract]),row(@[_section,_keyword,_search,_refresh]),
-        row(@[_items,_next]),_summary,scroll,_more,
-        [NSTextField labelWithString:@"编辑限于当前主题已知值。例如饮品偏好可填“喜欢：茶”或“喜欢：咖啡”。"],
-        _edit,row(@[_accept,_reject,_save,_forget]),row(@[_retry,_notice])]);
+    NSStackView *stack = row(@[_role,row(@[_source,_extract,_assist]),row(@[_section,_keyword,_search,_refresh]),
+        row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
+        row(@[_restore,_cancelExtraction,_disableExtraction]),
+        [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
+        _edit,row(@[_accept,_reject,_save,_forget,_recall]),row(@[_retry,_notice])]);
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
@@ -191,6 +216,7 @@ static id cursor(NSDictionary *page) {
             _notice.stringValue = @"无法保存本机审核草稿，已在当前窗口保留";
         } else if ([_unsavedURL isEqual:url]) { _unsavedURL = nil; _unsavedText = nil; }
     }
+    [self resetAssistance];
     _target = nil;
     _edit.stringValue = _summary.stringValue = _evidence.string = @"";
     _evidenceCursor = nil;
@@ -331,7 +357,143 @@ static id cursor(NSDictionary *page) {
     });
 }
 
-- (void)sourceChanged:(id)sender { _selectedSource = _source.selectedItem.representedObject; [self controls]; }
+- (void)sourceChanged:(id)sender { [self resetAssistance]; _selectedSource = _source.selectedItem.representedObject; [self controls]; }
+- (NSURL *)requestURL {
+    return [self draftURL:[@"request-" stringByAppendingString:stringValue(_binding[@"conversation_id"])]];
+}
+
+- (void)resetAssistance {
+    _assistFields = _assistPlan = nil;
+    _original = nil;
+    _recallPlan = nil;
+}
+
+- (void)assistance:(id)sender {
+    if (sender == _restore || sender == _cancelExtraction) {
+        NSString *key = [NSString stringWithContentsOfURL:[self requestURL] encoding:NSUTF8StringEncoding error:nil];
+        if (!key.length) { _notice.stringValue = @"本会话没有已确认的提取请求"; return; }
+        [self rpc:sender == _restore ? @"assisted_receipt" : @"assisted_cancel" fields:@{@"request_key":key}
+            done:^(NSDictionary *r){ [self extractionReceipt:r]; }];
+        return;
+    }
+    if (sender == _disableExtraction) {
+        [self rpc:@"assisted_disable" fields:@{} done:^(NSDictionary *r){
+            [self resetAssistance];
+            self->_notice.stringValue = r[@"error"] ? reason(r[@"error"]) : @"已停用模型提取";
+        }];
+        return;
+    }
+    if (sender == _assist) {
+        [self clearDetail];
+        NSDictionary *src = _source.selectedItem.representedObject;
+        if (!src) return;
+        _assistFields = @{@"source_event_id":src[@"source_event_id"], @"seq":src[@"seq"]};
+        [self rpc:@"assisted_source" fields:_assistFields done:^(NSDictionary *r){
+            if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
+            self->_original = r[@"text"];
+            self->_evidence.string = self->_original;
+            [self->_evidence setSelectedRange:NSMakeRange(0,self->_original.length)];
+            [self->_window makeFirstResponder:self->_evidence];
+            self->_notice.stringValue = @"请在上方原文中选中一项完整的本人事实，再核对发送内容。";
+        }];
+        return;
+    }
+    if (sender == _preview) {
+        NSRange range = _evidence.selectedRange;
+        if (!_original || ![_original isEqual:_evidence.string] || !range.length) return;
+        NSString *prefix = [_original substringToIndex:range.location];
+        NSString *selected = [_original substringWithRange:range];
+        NSUInteger start = [prefix lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
+        NSUInteger end = start + [selected lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
+        _assistFields = @{@"source_event_id":_assistFields[@"source_event_id"], @"seq":_assistFields[@"seq"],
+                          @"start":@(start), @"end":@(end), @"request_key":NSUUID.UUID.UUIDString, @"renderer_pid":@(NSProcessInfo.processInfo.processIdentifier)};
+        [self previewExtraction];
+        return;
+    }
+    if (sender == _authorize && _assistPlan) {
+        [self rpc:@"assisted_authorize" fields:@{@"review":_assistPlan[@"review"], @"max_calls":@(_budget.indexOfSelectedItem+1)}
+            done:^(NSDictionary *r){
+                if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
+                [self previewExtraction];
+            }];
+        return;
+    }
+    if (sender == _confirmExtraction && [_assistPlan[@"authorized"] boolValue]) {
+        NSString *key = _assistFields[@"request_key"];
+        NSURL *url = [self requestURL];
+        if (!url || ![key writeToURL:url atomically:YES encoding:NSUTF8StringEncoding error:nil]) {
+            _notice.stringValue = @"无法保存本机对账键"; return;
+        }
+        NSMutableDictionary *fields = [_assistFields mutableCopy];
+        fields[@"preview"] = _assistPlan[@"preview"]; fields[@"request_key"] = key;
+        [self resetAssistance];
+        [self rpc:@"assisted_confirm" fields:fields done:^(NSDictionary *r){
+            [self extractionReceipt:r];
+            if ([r[@"status"] isEqual:@"admitted"]) [self pollExtraction:key revision:self->_revision];
+        }];
+    }
+}
+
+- (void)previewExtraction {
+    [self rpc:@"assisted_preview" fields:_assistFields done:^(NSDictionary *r){
+        if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
+        self->_assistPlan = r;
+        self->_evidence.string = [NSString stringWithFormat:@"固定指令\n%@\n\n准确选段\n%@",r[@"instruction"],r[@"text"]];
+        self->_summary.stringValue = [NSString stringWithFormat:@"用途 memory_extraction　%@ / %@\n%@　凭据 %@ / %@（代次 %@）\n已用 %@ 次，获准累计 %@ 次，单次上限 %@ tokens",
+            r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_target"][@"credential_ref"],r[@"credential_source"],r[@"credential_generation"],
+            r[@"used"],r[@"max_calls"],r[@"max_tokens"]];
+        self->_notice.stringValue = @"仅检查已知受限模式，请核对选段中的主体和私人信息。";
+    }];
+}
+
+- (void)pollExtraction:(NSString *)key revision:(NSUInteger)revision {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 450*NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        if (self->_revision != revision || !self->_window.visible) return;
+        if (self->_busy) { [self pollExtraction:key revision:revision]; return; }
+        [self rpc:@"assisted_receipt" fields:@{@"request_key":key} done:^(NSDictionary *r){
+            if ([r[@"status"] isEqual:@"admitted"]) [self pollExtraction:key revision:revision];
+            else [self extractionReceipt:r];
+        }];
+    });
+}
+
+- (void)extractionReceipt:(NSDictionary *)r {
+    if (r[@"error"]) { _notice.stringValue = reason(r[@"error"]); return; }
+    NSString *cid = stringValue(r[@"candidate_id"]);
+    _notice.stringValue = [NSString stringWithFormat:@"提取状态 %@　%@",r[@"status"],
+                          r[@"sent_at"] != NSNull.null ? @"已出站" : @"无已登记出站"];
+    if (cid.length) {
+        _section.selectedSegment = 0;
+        [self rpc:@"memory_inspect" fields:@{@"candidate_id":cid} done:^(NSDictionary *detail){
+            if (detail[@"error"]) { self->_notice.stringValue = reason(detail[@"error"]); return; }
+            if (![detail[@"status"] isEqual:@"pending"]) { [self loadPage:nil]; return; }
+            [self clearPage];
+            [self->_items addItemWithTitle:stringValue(detail[@"content"])];
+            self->_items.selectedItem.representedObject = detail;
+            [self show:detail];
+        }];
+    }
+}
+
+- (void)recallUse:(id)sender {
+    if (!_target || self.candidates) return;
+    NSMutableDictionary *fields = [@{@"memory_id":_target[@"id"],@"memory_version":_target[@"version"]} mutableCopy];
+    BOOL confirm = _recallPlan != nil;
+    if (confirm) { fields[@"review"] = _recallPlan[@"review"]; fields[@"allow"] = @(![_recallPlan[@"enabled"] boolValue]); }
+    [self rpc:confirm ? @"assisted_recall_set" : @"assisted_recall_review" fields:fields done:^(NSDictionary *r){
+        if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); self->_recallPlan=nil; return; }
+        if (confirm) {
+            self->_recallPlan=nil;
+            self->_notice.stringValue = [r[@"enabled"] boolValue] ? @"已允许此版本用于文字聊天" : @"已撤销此版本的文字聊天用途";
+            if (self.changed) self.changed(self->_binding[@"character_id"]);
+        } else {
+            self->_recallPlan=r;
+            self->_notice.stringValue = [NSString stringWithFormat:@"核对 %@ / %@，仅限当前角色和 v%@。",r[@"messages_url"],r[@"model"],fields[@"memory_version"]];
+        }
+    }];
+}
+
+
 - (void)extract:(id)sender {
     NSDictionary *source = _source.selectedItem.representedObject;
     if (!source) return;
@@ -430,8 +592,8 @@ static id cursor(NSDictionary *page) {
     _target = item;
     BOOL replace = NO;
     for (NSDictionary *conflict in item[@"conflicts"])
-        if ([conflict[@"kind"] isEqual:@"different_value"] && [item[@"topic"] isEqual:@"interaction.shared"]) replace = YES;
-    _accept.title = replace ? @"更新共同经历" : @"接受";
+        if ([conflict[@"kind"] isEqual:@"different_value"] && (item[@"proposal"] || [item[@"topic"] isEqual:@"interaction.shared"])) replace = YES;
+    _accept.title = replace ? (item[@"proposal"] ? @"更新此记忆" : @"更新共同经历") : @"接受";
     NSString *content = stringValue(item[@"content"]);
     NSString *subject = stringValue(item[@"subject_actor_id"]);
     NSDictionary *kinds = @{@"fact":@"事实", @"summary":@"摘要", @"reflection":@"反思", @"model":@"自述模型"};
@@ -440,6 +602,12 @@ static id cursor(NSDictionary *page) {
     if ([item[@"conflicts"] count]) [blocks addObject:@"存在同主题冲突"];
     _summary.stringValue = [NSString stringWithFormat:@"%@　·　%@ v%@\n主体 %@　%@",content,kinds[item[@"memory_type"]] ?: item[@"memory_type"],
         item[@"version"],subject.length ? subject : @"未确认",[blocks componentsJoinedByString:@"，"]];
+    if (NSDictionary *proposal = item[@"proposal"]) {
+        _evidence.string = [NSString stringWithFormat:@"原文　%@\n主题　%@　主体　Owner\n模型提议　%@\n限定　%@\n%@%@\n",
+            proposal[@"quote"],item[@"topic"],proposal[@"proposed_value"],[proposal[@"qualifiers"] componentsJoinedByString:@"、"],
+            [item[@"owner_edited"] boolValue] ? @"当前值经 Owner 编辑。 " : @"",
+            item[@"current_content"] ? [@"现有记忆　" stringByAppendingString:item[@"current_content"]] : @""];
+    }
     NSURL *url = [self draftURL:item[@"id"]];
     NSString *draft = [_unsavedURL isEqual:url] ? _unsavedText :
         (url ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil] : nil);
@@ -466,6 +634,7 @@ static id cursor(NSDictionary *page) {
         }
         NSMutableString *text = [self->_evidence.string mutableCopy];
         for (NSDictionary *row in r[@"items"]) {
+            if (stringValue(row[@"quote"]).length) [text appendFormat:@"原文片段　%@\n",row[@"quote"]];
             [text appendFormat:@"会话 %@　消息 #%@\n来源 %@\n证据 %@　权限 v%@　规则 %@\n\n",
                 row[@"conversation_id"], row[@"history_seq"], row[@"source_event_id"], row[@"evidence_id"],
                 row[@"permission_version"], row[@"rules_version"]];
@@ -482,7 +651,7 @@ static id cursor(NSDictionary *page) {
         return;
     }
     NSString *action = sender == _save ? (self.candidates ? @"edit" : @"correct") :
-        sender == _accept ? ([_accept.title isEqual:@"更新共同经历"] ? @"update" : @"accept") : sender == _reject ? @"reject" : @"forget";
+        sender == _accept ? ([_accept.title hasPrefix:@"更新"] ? @"update" : @"accept") : sender == _reject ? @"reject" : @"forget";
     NSMutableDictionary *change = [@{@"action":action, @"expected_version":_target[@"version"]} mutableCopy];
     if (sender == _save) change[@"content"] = [_edit.stringValue copy];
     _pending = @{@"change":[change copy], @"request_key":NSUUID.UUID.UUIDString, @"target_id":_target[@"id"]};
@@ -517,7 +686,15 @@ static id cursor(NSDictionary *page) {
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)probe:(NSDictionary *)command {
     NSString *action = command[@"memory"];
-    if ([action isEqual:@"close"]) [self close];
+    if ([action isEqual:@"measure"] && _window.visible) {
+        NSUInteger index = [command[@"screen"] unsignedIntegerValue];
+        if (index < NSScreen.screens.count) {
+            NSRect area = NSScreen.screens[index].visibleFrame;
+            [_window setFrameOrigin:NSMakePoint(NSMinX(area)+12,NSMidY(area)-NSHeight(_window.frame)/2)];
+            _window.level = NSFloatingWindowLevel + 1;
+            [_window makeKeyAndOrderFront:nil];
+        }
+    } else if ([action isEqual:@"close"]) [self close];
     else if ([action isEqual:@"source"] || [action isEqual:@"item"]) {
         NSPopUpButton *popup = [action isEqual:@"source"] ? _source : _items;
         NSInteger i = [command[@"index"] integerValue];
@@ -533,8 +710,13 @@ static id cursor(NSDictionary *page) {
     } else if ([action isEqual:@"draft"] || [action isEqual:@"keyword"]) {
         NSTextField *field = [action isEqual:@"draft"] ? _edit : _keyword;
         if (field.enabled) field.stringValue = command[@"text"];
+    } else if ([action isEqual:@"select_text"] && _original) {
+        NSRange range = [_original rangeOfString:command[@"text"]];
+        if (range.location != NSNotFound) [_evidence setSelectedRange:range];
     } else if (_window) {
-        NSDictionary *buttons = @{@"extract":_extract, @"accept":_accept, @"reject":_reject, @"save":_save,
+        NSDictionary *buttons = @{@"assist":_assist,@"preview":_preview,@"authorize":_authorize,@"confirm":_confirmExtraction,
+            @"restore":_restore,@"cancel_extraction":_cancelExtraction,@"disable_extraction":_disableExtraction,@"recall":_recall,
+            @"extract":_extract, @"accept":_accept, @"reject":_reject, @"save":_save,
             @"forget":_forget, @"refresh":_refresh, @"retry":_retry, @"next":_next, @"more":_more, @"search":_search};
         NSButton *button = buttons[action];
         if (button.enabled) [button performClick:nil];

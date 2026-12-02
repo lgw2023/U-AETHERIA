@@ -68,6 +68,8 @@ class KeywordRetrieval:
                 refs = self.memory.evidence(scope, memory=item["id"], version=item["version"], limit=9)
                 item["evidence_refs"] = refs[:8]
                 item["more_evidence"] = len(refs) > 8
+            if self.memory.assisted_version(item["id"],item["version"]):
+                item["assisted"] = True
             items.append(item)
         next_cursor = None
         if len(rows) > limit:
@@ -76,7 +78,7 @@ class KeywordRetrieval:
         return {"items": items, "next_cursor": next_cursor}
 
     def query(self, scope, permission, subject, kind, keyword, status, visibility, start, end, timestamp,
-              after, limit, context_only, *, exact=None, preview_terms=None):
+              after, limit, context_only, *, exact=None, preview_terms=None, recipient=None, recall_binding=None):
         # The materialized boundary guarantees there is no keyword evaluation on
         # rows outside Owner/Character/Actor/lifecycle/evidence scope.
         if status == "forgotten":
@@ -101,6 +103,12 @@ class KeywordRetrieval:
                         SELECT 1 FROM memory_suppressed_turns s
                         WHERE (s.owner_id,s.character_id,s.operation)=(x.owner_id,x.character_id,x.operation)))
                 )"""
+        recall_gate = ""
+        if preview_terms is not None and self.memory.assisted:
+            recall_gate = """AND (NOT EXISTS (SELECT 1 FROM assisted_versions av WHERE
+                (av.memory_id,av.version)=(i.id,v.version)) OR EXISTS (SELECT 1 FROM eligible_assisted_recall ar WHERE
+                (ar.memory_id,ar.version)=(i.id,v.version) AND ar.enabled=1 AND ar.recipient=:recipient
+                AND ar.binding_hash=:recall_binding AND ar.permission_version=:permission))"""
         cursor = after or (None, None, None, None)
         return self.db.execute(f"""
             WITH eligible AS MATERIALIZED (
@@ -114,7 +122,7 @@ class KeywordRetrieval:
                   AND (:terms IS NULL OR i.memory_type IN ('fact','summary'))
                   AND (:start IS NULL OR v.valid_until IS NULL OR v.valid_until>:start)
                   AND (:end IS NULL OR v.valid_from<:end)
-                  AND {lifecycle}
+                  AND {lifecycle} {recall_gate}
             ), ranked AS (
                 SELECT *, CASE WHEN :keyword='' THEN 0 WHEN lower(content)=:keyword THEN -2 ELSE -1 END AS rank,
                        -valid_from AS time_rank,-version AS version_rank
@@ -131,6 +139,7 @@ class KeywordRetrieval:
               "kind": kind, "keyword": keyword, "status": status, "visibility": visibility,
               "start": start, "end": end, "now": timestamp, "limit": limit, "context_only": context_only,
               "memory_id": exact[0] if exact else None, "memory_version": exact[1] if exact else None,
+              "recipient": recipient, "recall_binding": recall_binding,
               "terms": json.dumps(preview_terms) if preview_terms is not None else None,
               **dict(zip(("rank", "time_rank", "id", "version_rank"), cursor))}).fetchall()
 
@@ -158,14 +167,14 @@ class MemoryProjection:
             raise Rejected("evidence_unavailable")
         return dict(rows[0])
 
-    def relevant(self, scope, permission, subject, terms, timestamp):
+    def relevant(self, scope, permission, subject, terms, timestamp, *, recipient=None, recall_binding=None):
         if not terms:
             return []
         actual = self.retrieval.memory.access(scope.character_id)
         if actual != (scope[:2], permission) or not self.conversations.active(scope):
             raise Rejected("evidence_unavailable")
         return self.retrieval.query(scope[:2], permission, subject, None, "", "active", VISIBILITY, None, None,
-                                    timestamp, None, 5, True, preview_terms=terms)
+                                    timestamp, None, 5, True, preview_terms=terms, recipient=recipient, recall_binding=recall_binding)
 
     def invalidations(self, scope, permission, subject, memory_id, version, timestamp):
         reasons = tuple(row[0] for row in self.retrieval.db.execute("""

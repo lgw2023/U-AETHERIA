@@ -55,7 +55,10 @@ PROFILE_KEYS = {"display_name", "description", "language"}
 
 
 # Only the on-demand memory controls cross this independent bridge.
+from aetheria_m0.assisted_memory import FIELDS as ASSISTED_FIELDS
+
 MEMORY_FIELDS = {
+    **ASSISTED_FIELDS,
     "turn_persona_context": ("operation", "turn_id"),
     "turn_memory_context": ("operation", "turn_id"),
     "memory_candidates": ("after", "limit"),
@@ -82,6 +85,8 @@ class QuickChat:
         self.path = args.state / "chat-binding.json"
         self.lock = Lock()
         self.memory_lock = Lock()
+        self.extraction_lock = Lock()
+        self.extraction_request = None
         self.profile_lock = Lock()
         self.lifecycle_lock = Lock()
         self.conversation_lock = Lock()
@@ -216,7 +221,7 @@ class QuickChat:
             status = await request(self.state, "status")
             owner = await request(self.state, "owner")
             convs = await self.conversation_choices(owner, char, binding)
-            return {"owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
+            return {"assisted_memory": owner.get("assisted_memory",0), "owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
                     "lifecycle_receipts": owner.get("lifecycle_receipts", 0),
                     "conversation_manager": owner.get("conversation_manager", 0),
                     "pending_create": bool(char and owner.get("conversation_manager") == 1
@@ -241,8 +246,7 @@ class QuickChat:
             temp = self.path.with_suffix(".tmp")
             temp.write_text(json.dumps(saved))
             temp.replace(self.path)
-            self.scope = scope
-            self.generation += 1
+            await asyncio.to_thread(self.retire_extraction, scope)
             await asyncio.to_thread(self.binding_changed, scope)
             return {"binding": scope}
         if not self.scope or scope != self.scope:
@@ -451,7 +455,7 @@ class QuickChat:
             return {"error": "stale_owner"}
         self.require_active(status)
         fields = {k: item[k] for k in MEMORY_FIELDS[method] if k in item}
-        if method == "memory_extract":
+        if method in ("memory_extract", "assisted_source", "assisted_preview", "assisted_confirm"):
             seq = item.get("seq")
             if type(seq) is not int or not 1 <= seq <= status["history_seq"]:
                 return {"error": "evidence_unavailable"}
@@ -476,6 +480,37 @@ class QuickChat:
                     "items": [{k: v for k, v in row.items() if k in
                                ("version", "status", "type", "content", "sources", "more_sources")}
                               for row in result["items"]]}
+        if method in ASSISTED_FIELDS:
+            if method == "assisted_confirm":
+                # Bind and retire the short admission handshake independently of memory reads.
+                # Core returns a durable attempt here; inference continues asynchronously.
+                with self.extraction_lock:
+                    if not bound():
+                        return {"error": "stale_binding"}
+                    key = dict(owner_id=status["owner_id"], **scope, request_key=fields["request_key"])
+                    pending = self.extraction_request
+                    if pending and pending != key:
+                        try:
+                            previous = await request(self.state, "assisted_receipt", **pending)
+                        except RequestRejected as exc:
+                            if str(exc) != "not_found":
+                                raise
+                        else:
+                            if previous.get("status") == "admitted":
+                                return {"error": "busy"}
+                    self.extraction_request = key
+                    try:
+                        result = await request(self.state, method, owner_id=status["owner_id"], **scope, **fields)
+                    except RequestRejected:
+                        self.extraction_request = pending if pending == key else None
+                        raise
+            else:
+                result = await request(self.state, method, owner_id=status["owner_id"], **scope, **fields)
+                if method in ("assisted_receipt","assisted_cancel") and result.get("status") != "admitted":
+                    with self.extraction_lock:
+                        if self.extraction_request and self.extraction_request["request_key"] == fields["request_key"]:
+                            self.extraction_request = None
+            return result if bound() else {"error": "stale_binding"}
         character = scope["character_id"]
         if method == "memory_review":
             change = fields.get("change")
@@ -513,6 +548,19 @@ class QuickChat:
         if status["state"] != "active" or status["character_state"] != "active":
             raise ProtocolError("archived")
 
+    def retire_extraction(self, new_scope=None):
+        with self.extraction_lock:
+            if new_scope is not None:
+                self.scope = new_scope
+                self.generation += 1
+            pending = self.extraction_request
+            if pending:
+                try:
+                    asyncio.run(request(self.state, "assisted_cancel", **pending))
+                except (ProtocolError, OSError, TimeoutError, EOFError):
+                    pass
+                self.extraction_request = None
+
     def close(self):
         with self.lock:
             self.closed = True
@@ -526,8 +574,7 @@ class QuickChat:
             pass  # Drain the role-scoped operation before retiring its bridge.
         with self.profile_lock:
             pass  # Drain an already dispatched profile write.
-        with self.memory_lock:
-            pass  # Drain a dispatched memory command before retiring the renderer.
+        self.retire_extraction()
 
     def call(self, key, item):
         lock = self.lock
