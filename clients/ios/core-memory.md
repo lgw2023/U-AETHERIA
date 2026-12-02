@@ -1,0 +1,52 @@
+# IOS-11 · Core 角色长期记忆中心（桥接开发候选）
+
+关联 Issue #227。基线为合入 IOS-10/A25 的 main 7644710aca08229ccffe9a1493c05fa3155702c6，tree 598b66d9671089d5f5765863fbe66b2dfb5d5330，schema 19。A26 #226 独立推进。限定 clients/ios 与 iOS 文档。复用 A5/A25 已有 Memory 权威，禁止新增公共 API、数据库迁移或真实 Provider 请求。
+
+## 初期范围和用户语义
+
+在 Debug Simulator 的既有真实角色/会话选择模式新增独立 opt-in（客户端建议 --preview-core-memory）。显示当前已核对角色；记忆权威为 Owner+Character，当前会话只是客户端 anchor。同角色不同会话可读取同一记忆；不同角色绝不共享数据。查看待审候选、有效记忆、筛选、主动打开证据、显式接受/拒绝/编辑/同题更新/纠正/停止使用。原始聊天继续保留；suppressed_local 表示已在本机停止使用，不表示物理删除或跨设备删除完成。
+
+首期桥不暴露 memory_extract、memory_project、assisted_authorize/submit/recall 或源删除接口。普通候选通过独立合成 fixture 的真实 Core 本机提取播种；既有 A25 辅助候选经相同 review 权威处理，但不自动授予 recall 用途。首期 active search 固定为已有效记忆，不支持查看全部历史版本或 forgotten 内容。证据页普通来源提供原始来源身份和序号，不伪造原文；A25 有 Core 返回的获准 quote 时仅在显式证据页展示。已接受版本证据走现有 exact active fact/summary approved 权威；其他类型若此权威不支持，明确不可用，不放宽 Core 门禁。未解决主体、限制内容和失效候选不展示正文或证据；编辑只改内容，不改主体。完整原文定位如需要，走 IOS-06/10 既有独立 scope/target 核验，不能从证据元数据伪造签名定位凭证。
+
+## 私有桥候选
+
+CoreBridge 新参数 memory_center=True，必须同时启用 role_selection=True 与 multi_conversation=True。drop_memory_response=True 仅用于合成测试；第一笔成功 review 在完成最终 generation 和响应长度校验后故意丢回复。原 IOS-04~10 路由不变。沿用严格 POST、Host/Origin、Bearer、JSON 字段、32 KiB 请求/128 KiB 响应预算。
+
+所有 /ios11/* 请求使用现有 bridge_id/core_generation/character_id/conversation_id，不允许客户端注入 owner_id。每个请求的精确三元组须先获 IOS-10 目标 grant，Core owner 必须精确返回 assisted_memory=1（本候选 A25 能力基线）；当前角色和 anchor 会话须 active。所有响应包含原 scope envelope 和实际 permission_version。status 为只读获取权限代次，其余请求带冻结的 expected_permission_version。bridge 前后复核实际角色权限和 anchor 生命周期；这不是 Core 审核事务内的权限 CAS。
+
+| 路由 | 额外请求字段 | 额外响应 |
+| --- | --- | --- |
+| /ios11/status | 无 | permission_version |
+| /ios11/candidates | expected_permission_version, cursor | items, next_cursor；固定 pending |
+| /ios11/inspect | expected_permission_version, candidate_id | candidate |
+| /ios11/search | expected_permission_version, query, cursor | items, next_cursor；固定 active |
+| /ios11/evidence | expected_permission_version, target_kind, target_id, version, subject_actor_id, cursor | items, next_cursor |
+| /ios11/review | expected_permission_version, target_id, request_key, change | request_key, receipt；独立重读 current |
+
+search query 精确三个字段 keyword（至多80 Unicode scalars）、memory_type（null 或 Core 已有类型）、subject_actor_id（null 或稳定 ID）。页面固定10条。cursor 为 null 或 {binding, after}；binding 绑定路由、完整 scope、bridge、进程代次、权限和参数；after 保留 Core 原 cursor（candidate ID、证据 history_seq 或 search 原 dict）。binding 是防止误用的摘要，不是新的权限令牌。Core 的检索 cursor 仍独立验证实际 revision。拒绝非法类型、缺字段、错误 role/anchor/permission/generation、重复项和无进展游标；目录是可变读取不是冻结快照。UI 刷新才读取新列表，错误/权限/切换必须撤下原详情。
+
+candidate 投影：id/version/permission_version/status/memory_type/topic/blocks/subject_actor_id/content；详情额外 conflicts（kind + 对应 ID/version）。受限、阻断、旧权限正文为 null，详情不得补造。active memory 投影：id/subject_actor_id/version/permission_version/status/memory_type/topic/content/assisted。列表不含 evidence_refs 或完整 Core 内部字段。evidence 的 target_kind=candidate 时 subject_actor_id=null、version=实际候选版本，前后核对同一候选；target_kind=memory 时使用实际 subject_actor_id 与 memory version，经 Core 现有 approved 门禁。证据投影 evidence_id/source_event_id/conversation_id/message_id/turn_id/history_seq/source_kind/permission_version，quote 仅 Core 实际提供时保留。客户端严格解码有界字段，不把无 quote 的来源称为原文。
+
+review change 精确 action+expected_version；edit/correct 另含原 content（非空、至多1200 Unicode scalars）；accept/update 可选 valid_from/valid_until（Core 毫秒时间，until 可 null）。reject/forget 不接受额外字段。Core 校验内容、冲突、有效时间、主体、证据和 CAS。receipt 是实际 Core 的 candidate_id 或 memory_id、version/status；accept/update 额外 memory_id/memory_version；forget 保持原 memory version，状态 suppressed_local。receipt 不等于当前对象，禁止用它覆盖更新的当前列表或详情。写入后显式重查当前投影。
+
+## 不可变 pending 与必须验证的边界
+
+在同一 owned bridge 生命周期内，request_key 一旦尝试即绑定完整 owner/character/conversation、permission、target、action 和 Core 原 request_hash（按 [target_id,change] 的排序紧凑 ASCII JSON SHA-256）。同 key 同原载荷/原权限可在同一 authority 新 Core generation 显式重放；异角色、异 anchor、异载荷拒绝。不跨 bridge/Owner 恢复，不向 Core 新增字段，不能把原 key 换成其他角色的新写入。客户端保持一个冻结 pending，确认时不可变；普通网络、后台、Unknown、迟到回执、归档、权限变化时不自动重发、不产生新 key、不以列表推断是否提交。
+
+**已知契约限制：** Core memory_review 在查找持久 receipt 之前执行 memory.access；没有独立只读按 key 回执命令，也没有把 expected_permission_version 加入 review 的原子事务 CAS。桥的前后检查不能消除另一客户端在中间改变角色权限的竞态。归档/权限变化或 post-check 拒绝时，原写入可能已提交；客户端必须保留 Unknown、原身份与原 key/载荷，撤下失效内容并阻止重复写入/换绑，不允许修改原 permission 或把拒绝显示为未提交。如果权限代次变化后无法合法恢复，显示明确阻断并交远端协调；本包不得擅改共享 Core、绕过权限读表作为产品回执、放宽门禁或宣称已经原子解决。真实竞态若阻断正式交付，先登记证据与所需最小 Core 契约，保留 Draft。
+
+Swift 复用原 bounded URLSession、独立读取/候选/写入 lease。Home/断连/换绑/权限或生命周期失效退役读取，编辑文字按原作用域保存；没有有效读取时撤下旧内容，不轮询或后台自动提取。记忆写入只在明确确认、在线前台、无 IOS-08/09 pending、未决聊天或角色/会话候选时发出；待核对阻止换绑/新写入，普通读取不取消对话。对 CAS 明确冲突要重新读目标，保留草稿，重新确认分配新 key；若先前已有未知提交，不把后续权限拒绝或冲突直接当作无写入。能力缺失/错误类型明确不可用。Mock 页面保持原样，不混用合成资料与真实 Core 显示。
+
+## 测试与正式验收
+
+远端 Python 3.13.5 已对隔离 MemoryCenter 与 stub Core/内存 SQLite 执行9项测试，全部通过。已实测文件 Git blob：
+- memory_center.py b689393926c2b21f2ff07683f32bda901ffc3151
+- test_memory_center_protocol.py 88f3c4e6e5144552b8ca930b7c7514277c6384bb
+
+bridge.py 的接入及 test_memory_center_integration.py 是待实际完整仓库运行的源码。不要把隔离测试称作真实 HTTP/Host/Core 或 Mac 验收。首先运行真实边界、集成、既有全套桥回归，修复实测问题。检查全部真实 DTO、原生 Swift、独立 memory-network、原生第十桥及新增同次 XCResult 附件。网络和 UI 使用各自真实 Host/Core 和真实 SQLite 的合成角色、同角色至少两个会话、第二角色、真实已提交 Owner 消息与本机提取候选；覆盖分页、同题冲突/编辑/接受/拒绝/更新、纠正、停止使用、原历史保留、旧 evidence/版本、错 scope/Owner/actor、拒绝旧 key、同 key 回执丢失与真实 Core 重启、权限归档及迟到响应。普通 read-only 路径与审批前后业务计数对账。外部更改、旧回执、权限失效时不能用最终 SQLite 投影代替旧观察。
+
+现有 memory_reads 记录 scope/代次和请求/响应 hash，memory_receipts_match_ledger 核对实际 memory_reviews 原 request_hash/action/目标/receipt 与未核对 committed key；它不是完整的逐时内容、来源或 tombstone oracle。新增阶段各自保存逐次 HTTP/Swift 或 UI 与 SQLite 只读投影、memory_versions、来源链、tombstone、invalidations、持久回执和真实 Context 行为对账；既有九桥十五附件全部保留，禁止用网络证据代替原生证据。证据验收负例覆盖伪造 scope、版本、回执、漏操作、来源、混合 fixture、过期 lease。真正授权的 A25 合成预播种如需独立辅助候选，单独记录合法 seed 计数，不使所有 assisted 表零的断言失真。
+
+正式基线 IOS-10：125 Core bridge、116 renderer Python、197 Swift、28 UI、15阶段、九套桥、十五附件。新增 memory-network 后预计16阶段；全部实际数量以执行记录为准。补齐 A25+IOS-10 schema19 完整原生组合。每套新 profile 精确检查实际 Store.VERSION；普通本机提取 fixture 十张用途表（live_admissions/proactive_attempts/proactive_grants/proactive_idle_use/social_use/extraction_grants/extraction_attempts/assisted_results/assisted_versions/assisted_recall）实际 SQL 零行。A26 若并行合入，须检查实际新增门禁与默认关闭、模型用途表，禁止硬编码 schema。
+
+同一最终干净提交串行仓库四组和完整 iOS 阶段，全部 exit0、零跳过，两份 summary clean_commit=true。正式同构建深浅色、最大字号、横屏键盘、减少动态、AX、焦点、原历史/搜索/草稿。只清理 owned 进程/Simulator/配置/资料。DCO、非强制快进、完整回执登记 Draft PR 并 GitHub 回读逐字节一致，完整本机证据留 SSD。GitHub Actions 保持关闭。真机、VoiceOver实听、真实素材、真实模型提取/召回授权、人格管理、生产同步留后续，未执行明确记录。
