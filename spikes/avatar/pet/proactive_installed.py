@@ -177,6 +177,57 @@ def installed_assisted(core, scope, act, press, endpoint):
                 extraction=endpoint.requests[1],ordinary=endpoint.requests[2],real_provider_http=0)
 
 
+def installed_reflection(core, scope, act, press, endpoint):
+    from m0.tests.assisted_persona_integration import CASES
+    from aetheria_m0.reflection_contract import INSTRUCTION
+    field,one,two,value,scene = CASES[0]
+    persona = "安装验收角色 · 角色人格 · "+scope.character_id
+    memory = "角色记忆"
+    with closing(sqlite3.connect((core/"core.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
+        def chat(text):
+            press("input",text)
+            press("press","发送")
+            return until(lambda:db.execute("""SELECT h.seq FROM conversation_history h JOIN turns t USING(operation)
+                         WHERE h.kind='user' AND h.content=? AND t.state='completed'""",(text,)).fetchone(),bool)[0]
+        for (_,quote),label in zip((one,two),("概括重点","展开说明")):
+            seq=chat(quote)
+            press("press",memory)
+            press("memory-source",memory,f"#{seq}　{quote}")
+            press("companion-press",memory,"记录角色行为观察…")
+            press("companion-choice",memory,"观察主题","表达风格 · "+label)
+            press("companion-press",memory,"我确认并提交待审")
+            until(lambda:act("memory-read",memory),lambda r:r and quote in r["evidence"])
+            press("companion-press",memory,"接受")
+            until(lambda:db.execute("SELECT 1 FROM memory_versions WHERE content=? AND status='active'",(quote,)).fetchone(),bool)
+            press("close-window",memory)
+        press("press","角色人格…")
+        press("companion-choice",persona,"选择条目","特质 · 表达风格 · 可编辑")
+        press("companion-press",persona,"模型辅助成长评估…")
+        for _ in range(2):
+            press("companion-press",persona,"加入证据")
+        press("companion-press",persona,"核对本次出站")
+        press("companion-press",persona,"设置累计额度")
+        assert len(endpoint.requests)==2
+        press("companion-press",persona,"确认本次反思")
+        press("companion-press",persona,"接受")
+        version=until(lambda:db.execute("SELECT max(version) FROM persona_versions").fetchone()[0],lambda v:v==2)
+        press("companion-segment",persona,"当前人格")
+        press("companion-choice",persona,"选择条目","特质 · 表达风格 · 可编辑")
+        press("companion-press",persona,"文字聊天用途…")
+        press("companion-press",persona,"允许此字段用于文字聊天")
+        press("close-window",persona)
+        text="合成安装验收文字表达"
+        chat(text)
+        assert endpoint.archives[text]["persona"]==[dict(field=field,value=value,scene=scene)]
+        assert len(endpoint.requests)==4 and endpoint.requests[2]["system"]==INSTRUCTION
+        manifest=json.loads(db.execute("""SELECT b.metadata FROM context_builds b JOIN conversation_turns t
+            ON t.context_session=b.session JOIN conversation_history h USING(operation) WHERE h.content=?""",(text,)).fetchone()[0])
+        ref,=manifest["cognitive_manifest"]["included_refs"]["persona"]
+        assert ref["reflection_receipt"] and len(ref["evidence"])==2
+        return dict(version=version,reflection=endpoint.requests[2],ordinary=endpoint.requests[3],reference=ref,
+                    real_provider_http=0,explicit_loopback_http=4)
+
+
 def run(opts):
     os.umask(0o077)
     out, app = opts.output.resolve(), opts.app.resolve()
@@ -220,7 +271,13 @@ def run(opts):
     args.proactive_test_interval = 20
     with provider() as endpoint:
         env = {}
-        if opts.assisted:
+        if opts.reflection:
+            from assisted_persona_acceptance import reply
+            args.start_host, args.provider_port = "live", None
+            route = configure_route(core,endpoint,calls=8,categories=PERSONA_CATEGORIES)
+            env[route["credential_ref"]] = endpoint.key
+            endpoint.responder = reply
+        elif opts.assisted:
             from assisted_memory_acceptance import reply
             args.start_host, args.provider_port = "live", None
             route = configure_route(core,endpoint,calls=8,categories=MEMORY_CATEGORIES)
@@ -254,7 +311,9 @@ def run(opts):
                 bootstrap.press("角色、文字服务与会话…")
                 pid, act, press = renderer_controls(app, bootstrap_pid, helper)
 
-                if opts.assisted:
+                if opts.reflection:
+                    installed = installed_reflection(core,scope,act,press,endpoint)
+                elif opts.assisted:
                     installed = installed_assisted(core, scope, act, press, endpoint)
                 elif opts.social:
                     installed = installed_social(core,scope,out,act,press,endpoint)
@@ -341,7 +400,7 @@ def run(opts):
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.social or opts.assisted:
+    if opts.social or opts.assisted or opts.reflection:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
                                     renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
         return
@@ -355,6 +414,7 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     for name in ("app","output","control","dsh"):
         cli.add_argument("--"+name, type=Path, required=True)
+    cli.add_argument("--reflection", action="store_true")
     cli.add_argument("--assisted", action="store_true")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--model", action="store_true")

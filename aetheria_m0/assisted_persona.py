@@ -7,7 +7,7 @@ import shutil
 
 from . import reflection_contract as contract
 from .assisted_memory import AssistedMemory, hash_text
-from .identity import Rejected, new_id, now_ms
+from .identity import Rejected, Scope, new_id, now_ms
 from .memory import VISIBILITY, digest
 from .role_observation import TOPICS, eligible
 
@@ -40,6 +40,16 @@ class AssistedPersona(AssistedMemory):
     def recover(self):
         with self.db:
             self.db.execute("UPDATE reflection_attempts SET status='unknown' WHERE status='admitted'")
+            # An observed route/credential change permanently retires the old purpose receipt.
+            for table, text in (("reflection_grants",False), ("reflection_text_grants",True)):
+                for row in self.db.execute(f"SELECT rowid,* FROM {table} WHERE enabled=1").fetchall():
+                    scope = Scope(row["owner_id"],row["character_id"],None)
+                    try:
+                        identity = self.binding(scope,text=text,ready=False)[0]
+                    except Rejected:
+                        identity = None
+                    if identity != row["binding_hash"]:
+                        self.db.execute(f"UPDATE {table} SET enabled=0 WHERE rowid=?", (row["rowid"],))
         if self.root.is_dir() and not self.root.is_symlink():
             for path in self.root.iterdir():
                 if path.is_dir() and not path.is_symlink() and self.db.execute(

@@ -491,8 +491,10 @@ static BOOL writable(NSDictionary *schema) {
         if ([self failed:r]) return;
         [self->_reports removeAllItems];
         for (NSDictionary *report in r[@"items"]) {
-            [self->_reports addItemWithTitle:[NSString stringWithFormat:@"v%@ · %@",report[@"memory_version"],report[@"text"]]];
-            self->_reports.lastItem.representedObject = report;
+            NSString *title = [NSString stringWithFormat:@"v%@ · %@",report[@"memory_version"],report[@"text"]];
+            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+            item.representedObject = report;
+            [self->_reports.menu addItem:item];
         }
         self->_reportCursor = r[@"next_cursor"] == NSNull.null ? nil : r[@"next_cursor"];
         self->_notice.stringValue = @"选择 2–4 条不同回合的已审核观察。";

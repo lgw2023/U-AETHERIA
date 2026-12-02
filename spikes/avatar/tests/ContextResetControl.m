@@ -54,10 +54,24 @@ int main(int argc, const char **argv) {
         if ([action hasPrefix:@"companion-"] || [action hasPrefix:@"memory-"] || [action isEqual:@"close-window"]) {
             if (argc < 5) return 4;
             NSString *title = [NSString stringWithUTF8String:argv[4]];
-            if (![title hasPrefix:@"关系与情绪 · 安装验收角色 · "] && ![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天", @"角色记忆"] containsObject:title]) return 4;
+            if (![title hasPrefix:@"安装验收角色 · 角色人格 · "] && ![title hasPrefix:@"关系与情绪 · 安装验收角色 · "] && ![@[@"主动陪伴 · 本机实验", @"本机主动陪伴", @"快捷聊天", @"角色记忆"] containsObject:title]) return 4;
             for (id window in attr(ax,kAXWindowsAttribute)) {
                 if (![attr(window,kAXTitleAttribute) isEqual:title]) continue;
                 if ([action isEqual:@"close-window"]) return press(attr(window,kAXCloseButtonAttribute));
+                if ([action isEqual:@"companion-choice"] && argc==7) {
+                    NSString *name = [NSString stringWithUTF8String:argv[5]];
+                    NSString *choice = [NSString stringWithUTF8String:argv[6]];
+                    id container = [name isEqual:@"观察主题"] ? find(window,@"AXSheet",nil,10) : window;
+                    id menu = find(container,@"AXPopUpButton",[name isEqual:@"观察主题"] ? nil : name,14);
+                    if ([attr(menu,kAXValueAttribute) isEqual:choice]) return 0;
+                    if (press(menu)) return 6;
+                    for (int i=0; i<30; ++i) {
+                        id entry = find(menu,@"AXMenuItem",choice,6);
+                        if (entry) return press(entry);
+                        [NSThread sleepForTimeInterval:.025];
+                    }
+                    return 6;
+                }
                 if ([action hasPrefix:@"memory-"] && [title isEqual:@"角色记忆"]) {
                     id area = find(window,@"AXTextArea",@"获准来源",12);
                     if ([action isEqual:@"memory-capability"]) {

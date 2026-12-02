@@ -3,6 +3,7 @@ import json
 import sqlite3
 import subprocess
 import time
+from threading import Event, Lock, Thread
 
 from aetheria_m0.reflection_contract import INSTRUCTION
 from m0.tests.assisted_persona_integration import CASES
@@ -114,23 +115,56 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
     if connection:
         launch = connection.state()
         owners.update(bootstrap=launch["pid"],launcher=launch["launcher"])
-    with (out/"resources.jsonl").open("x") as stream:
-        rec = Recording(opts,stream)
-        rec.started = time.monotonic()
-        rec.log("start",renderer=pet.process.pid,window=frame["window_number"],persona=row["window"])
-        while True:
-            rec.sample(pet,core)
-            current = probe(pet)
-            assert current["visible"] and current["window"]==row["window"] and pet.window()["window_number"]==frame["window_number"]
-            assert len(endpoint.requests)==baseline and counts()==admissions
-            subprocess.run([visible,str(frame["window_number"]),str(row["window"])],check=True)
-            chat = control(pet,"inspect")
-            raw = subprocess.check_output(["ps","-p",",".join(map(str,owners.values())),"-o","pid=,pcpu=,rss="],text=True)
-            rec.log("services",processes=[line.split() for line in raw.splitlines()],owners=owners)
-            rec.log("windows",persona=current["window"],timer=chat["timer"],http=baseline,admissions=admissions)
-            left = rec.started+opts.seconds-time.monotonic()
-            if left<=0:
-                break
-            time.sleep(min(30,left))
-        rec.log("sealed",http=baseline,admissions=admissions)
+    # Poll WindowServer between the slower full-chain resource samples. Each
+    # interruption ends a segment. Start the next one from zero on the same surfaces.
+    stop, lock = Event(), Lock()
+    clock = {"since":None, "epoch":0, "failure":None}
+    def monitor():
+        try:
+            with (out/"geometry.jsonl").open("x",buffering=1) as log:
+                while not stop.is_set():
+                    sample=subprocess.run([visible,str(frame["window_number"]),str(row["window"])],capture_output=True,text=True)
+                    now=time.monotonic()
+                    with lock:
+                        if sample.returncode:
+                            if clock["since"] is not None:
+                                save(out/f"interrupted-{clock['epoch']:03}.json",dict(start_monotonic=clock["since"],
+                                     failed_monotonic=now,geometry=sample.stderr,renderer=pet.process.pid))
+                            clock["since"]=None
+                        elif clock["since"] is None:
+                            clock.update(since=now,epoch=clock["epoch"]+1)
+                        print(json.dumps(dict(time=time.time(),monotonic=now,epoch=clock["epoch"],
+                             code=sample.returncode,geometry=sample.stderr)),file=log)
+                    stop.wait(1)
+        except Exception as exc:
+            with lock:
+                clock["failure"]=repr(exc)
+    watcher=Thread(target=monitor,name="persona-window-geometry")
+    watcher.start()
+    try:
+        with (out/"resources.jsonl").open("x") as stream:
+            rec = Recording(opts,stream)
+            rec.started = time.monotonic()
+            rec.log("start",renderer=pet.process.pid,window=frame["window_number"],persona=row["window"])
+            while True:
+                rec.sample(pet,core)
+                current = probe(pet)
+                assert current["visible"] and current["window"]==row["window"] and pet.window()["window_number"]==frame["window_number"]
+                assert len(endpoint.requests)==baseline and counts()==admissions
+                chat = control(pet,"inspect")
+                raw = subprocess.check_output(["ps","-p",",".join(map(str,owners.values())),"-o","pid=,pcpu=,rss="],text=True)
+                rec.log("services",processes=[line.split() for line in raw.splitlines()],owners=owners)
+                rec.log("windows",persona=current["window"],timer=chat["timer"],http=baseline,admissions=admissions)
+                with lock:
+                    assert not clock["failure"],clock["failure"]
+                    since=clock["since"]
+                    elapsed=time.monotonic()-since if since is not None else 0
+                    if elapsed>=opts.seconds:
+                        rec.log("sealed",epoch=clock["epoch"],start_monotonic=since,continuous_s=elapsed,
+                                http=baseline,admissions=admissions)
+                        break
+                time.sleep(min(30,opts.seconds-elapsed))
+    finally:
+        stop.set()
+        watcher.join()
     return rec.pids | set(owners.values())

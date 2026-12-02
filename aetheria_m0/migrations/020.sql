@@ -64,5 +64,6 @@ CREATE VIEW eligible_reflection_text AS
        OR EXISTS(SELECT 1 FROM memory_tombstones t WHERE t.memory_id=v.memory_id)
        OR EXISTS(SELECT 1 FROM memory_suppressed_turns s WHERE s.operation=x.operation)));
 -- A later rollback requires a fresh receipt even if it restores the same origin.
-CREATE TRIGGER retire_reflection_text AFTER INSERT ON persona_versions
- BEGIN UPDATE reflection_text_grants SET enabled=0 WHERE owner_id=NEW.owner_id AND character_id=NEW.character_id AND enabled=1; END;
+CREATE TRIGGER retire_reflection_text AFTER INSERT ON persona_change_history
+ BEGIN UPDATE reflection_text_grants SET enabled=0 WHERE owner_id=NEW.owner_id AND character_id=NEW.character_id
+       AND field_id=NEW.field_id AND enabled=1; END;

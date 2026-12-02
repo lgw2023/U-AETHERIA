@@ -12,6 +12,11 @@ TOPICS = {
     "observation.expression_style.explanation": ("expression_style", "展开说明", r"举例|例子|解释|说明|分步|逐条"),
     "observation.interaction_preference.ask": ("interaction_preference", "先询问需要", r"问|确认|征求"),
     "observation.interaction_preference.respond": ("interaction_preference", "回应与倾听", r"倾听|倾诉|复述|回应|建议|办法"),
+    "observation.expression_style.structure": ("expression_style", "分层组织", r"分段|分层|列表|分点|条目|小标题"),
+    "observation.expression_style.analogy": ("expression_style", "用类比解释", r"比作|比喻|类比|打比方"),
+    "observation.interaction_preference.options": ("interaction_preference", "提供选择", r"选项|选择|两种|几种|方案"),
+    "observation.interaction_preference.followup": ("interaction_preference", "追问与核对", r"追问|核对|跟进|补问"),
+
 }
 EXCLUDED = re.compile(r"希望|要求你|想让你|盼望|明天|将会|请先|你应该|下次|将来|以后|应该|我喜欢|我想要|我更喜欢|我宁愿|请你|能否|会不会|好像|似乎|大概|猜|转述|据说|假如|如果|第三方|朋友|同事|他们|她|他说|拒绝|离线|付费|频率|桌面|屏幕|心情|关系|自称|自述")
 END = "。！!"
@@ -56,6 +61,11 @@ def command(service, scope, method, req):
         if admitted_claim(Source(raw["kind"], raw["actor_kind"], text, raw["state"])):
             raise Rejected("source_ineligible")
         snapshot = service.core.store.context_for_turn(raw["operation"])
+        if snapshot:
+            meta = snapshot[1]
+            original = meta.get("cognitive_manifest", meta.get("scope", {}))
+            if original.get("permission_version", stamp[0]) != stamp[0]:
+                raise Rejected("evidence_unavailable")
         if snapshot and not snapshot_live(service.core.store, *snapshot, recipient=service.core.effective_recipient):
             raise Rejected("evidence_unavailable")
         reply = db.execute("""
