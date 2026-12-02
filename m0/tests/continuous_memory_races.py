@@ -73,6 +73,12 @@ async def scenario(root,dsh,receiver,stage,action):
                 cmd("mode",mode="paused",revision=cmd("status")["revision"])
             elif action=="disable":
                 cmd("revoke",revision=cmd("status")["revision"])
+            elif action in ("clock_forward","clock_back","expiry"):
+                base=bg.clock()
+                delta=-86_400_000 if action=="clock_back" else 86_400_001
+                bg.clock=lambda:base+delta
+                if action!="expiry":
+                    bg.clock_changed()
             elif action=="ignore":
                 cmd("ignore",source_event_id=sid)
             elif action=="role":
@@ -159,7 +165,7 @@ async def scenario(root,dsh,receiver,stage,action):
 
 
 async def run(dsh,out):
-    matrix={"admission":["pause","chat","manual"],"fetch":["ignore","role","archive","permission","reset","route","credential","forget","disable"],
+    matrix={"admission":["pause","chat","manual"],"fetch":["ignore","role","archive","permission","reset","route","credential","forget","disable","clock_forward","clock_back","expiry"],
             "stream":["chat","pause","forget","timeout"],"commit":["disable","permission","route","credential","reset"],
             "complete":["success","no_candidate"]}
     with out.open("x") as stream:
