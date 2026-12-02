@@ -4,14 +4,39 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import new_id
 from m0.tests.identity_integration import create, send, state
-from m0.tests.integration import ready
+from m0.tests.integration import eventually, ready
 from m0.tests.live_integration import configure, host
 from m0.tests.provider import provider
+
+
+async def offline(root):
+    with subprocess.Popen([sys.executable,"-Bm","aetheria_m0","--state",str(root),"start","--adapter","mock"]) as process:
+        try:
+            await eventually(lambda:request(root,"status"),lambda r:r["runtime"]=="ready","local Host startup")
+            _, scope = await create(root,"离线发现")
+            owner = (await request(root,"owner"))["owner_id"]
+            async def status():
+                return await request(root,"cognition_status",owner_id=owner,**scope)
+            for enabled in (False,True):
+                view = await status()
+                if enabled:
+                    await request(root,"cognition_mode",owner_id=owner,**scope,mode="local",revision=view["revision"])
+                op = new_id()
+                await send(root,scope,op,"我喜欢喝红茶。")
+                await state(root,scope,op,"completed")
+                view = await status()
+                assert len(view["items"]) == int(enabled) and view["used"] == view["sent"] == 0
+            return dict(adapter="mock",completed_turns=2,local_opportunities=1,admissions=0,model_http=0)
+        finally:
+            process.terminate()
+            process.wait(timeout=10)
 
 
 async def run(root, dsh, endpoint):
@@ -73,4 +98,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(dir="/tmp") as folder, provider() as endpoint:
         result=asyncio.run(run(Path(folder),args.dsh,endpoint))
+    with tempfile.TemporaryDirectory(dir="/tmp") as folder:
+        result["offline"]=asyncio.run(offline(Path(folder)))
     args.output.write_text(json.dumps(result,indent=2))
