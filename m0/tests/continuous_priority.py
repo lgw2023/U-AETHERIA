@@ -25,7 +25,7 @@ async def run(dsh, foreground):
         auth=cognition("review",maximum=1,days=1)
         cognition("authorize",maximum=1,days=1,review=auth["review"])
         field,one,two,*_=CASES[0]
-        if foreground=="reflection":
+        if foreground!="proactive":
             opposite="你刚才没有先概括重点，而是直接举例说明了结论。"
             for topic,text in (one,(two[0],opposite)):
                 sid=source(core.store,scope,new_id(),text)
@@ -54,11 +54,22 @@ async def run(dsh, foreground):
         bg.tick()
         key=bg.active
         assert key
-        s.endpoint.responder=lambda *_: '{"kind":"no_candidate"}' if foreground=="reflection" else SPEAK
-        if foreground=="reflection":
+        replies = {"reflection":'{"kind":"no_candidate"}', "proactive":SPEAK,
+                   "reject":json.dumps(dict(kind="suggestion",field=field,value="简明解释",scene="说明问题时",
+                                           reason="两次已核对观察的表现有差异。",evidence=[1,2]),ensure_ascii=False)}
+        s.endpoint.responder=lambda *_: replies[foreground]
+        if foreground!="proactive":
             cmd(core.reflection,"reflection_confirm",**sel,preview=plan["preview"])
             await core.reflection.task
-            assert cmd(core.reflection,"reflection_receipt",request_key=sel["request_key"])["status"]=="no_candidate"
+            result=cmd(core.reflection,"reflection_receipt",request_key=sel["request_key"])
+            if foreground=="reject":
+                assert result["status"]=="candidate",result
+                declined=core.store.persona.control(scope.character_id,new_id(),dict(action="reject",candidate_id=result["candidate_id"],
+                                                   expected_candidate_version=1,expected_persona_version=1))
+                assert declined["status"]=="rejected" and core.store.persona.current(scope[:2])==1
+                cmd(core.reflection,"reflection_disable")
+            else:
+                assert result["status"]=="no_candidate"
             assert not cognition("growth",field_id=field)["items"]
         else:
             event=s.due()
@@ -77,5 +88,5 @@ if __name__=="__main__":
     cli.add_argument("--output",type=Path,required=True)
     cli.add_argument("--dsh",type=Path,required=True)
     args=cli.parse_args()
-    results=[asyncio.run(run(args.dsh,kind)) for kind in ("reflection","proactive")]
+    results=[asyncio.run(run(args.dsh,kind)) for kind in ("reflection","reject","proactive")]
     args.output.write_text(json.dumps(results,indent=2))
