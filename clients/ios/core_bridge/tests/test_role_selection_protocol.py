@@ -1,6 +1,8 @@
 """Isolated IOS-10 protocol tests; no fake Host/Core acceptance claim."""
 import copy
+from contextlib import closing
 import sqlite3
+from aetheria_m0.store import VERSION
 import unittest
 
 from clients.ios.core_bridge.role_selection import RoleSelection, CHARACTERS, CONVERSATIONS, SESSION
@@ -148,15 +150,15 @@ class RoleSelectionProtocolTests(unittest.TestCase):
 
     def test_audit_joins_exact_scopes_and_reads_real_counts(self):
         self.roles.record(SESSION, self.command, self.dispatch(SESSION, self.command))
-        with sqlite3.connect(":memory:") as db:
-            db.execute("PRAGMA user_version=18")
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute(f"PRAGMA user_version={VERSION}")
             db.execute("CREATE TABLE conversations(owner_id,character_id,id)")
             db.executemany("INSERT INTO conversations VALUES (?,?,?)", [self.roles.key(self.a), self.roles.key(self.b)])
             for table in ("live_admissions", "proactive_attempts", "proactive_grants", "proactive_idle_use", "social_use"):
                 db.execute("CREATE TABLE " + table + "(id)")
             report = self.roles.audit(db)
             self.assertTrue(report["role_grants_match_ledger"])
-            self.assertEqual(report["role_schema"], 18)
+            self.assertEqual(report["role_schema"], VERSION)
             self.assertEqual(report["role_social_use"], 0)
             db.execute("UPDATE conversations SET character_id='r00' WHERE id='b'")
             db.execute("INSERT INTO social_use VALUES (1)")

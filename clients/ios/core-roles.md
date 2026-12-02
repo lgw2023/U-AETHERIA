@@ -1,10 +1,10 @@
-# IOS-10 · 跨角色显式选择与会话作用域隔离（桥接开发候选）
+# IOS-10 · 跨角色显式选择与会话作用域隔离
 
 [Issue #224](https://github.com/lgw2023/U-AETHERIA/issues/224)。基线 `f1ea7d1e9c84a0f74355b348152d14a7fd5c688b`，tree `1734a4d9fddc8f2fd265da980131574997f34383`，包含 IOS-09、A24、#219；A25 #220/#223 独立开发。仅修改 iOS，复用 A13/Core 角色生命周期、A15 会话和 IOS-04~09 已验收路由。不新增共享 Core 命令、迁移或公共 API。
 
 ## 用户路径及权限边界
 
-只在 Debug Simulator 显式开启 Core/会话/管理/重置及新角色能力（拟用 `--preview-core-roles`）时展示角色选择。用户先浏览当前 Owner 在用角色，再浏览候选角色的在用会话。两类目录各一页最多16项，按稳定 ID 前进；同名可区分，空角色不自动创建会话。明确选中目标后验证角色权限及资料版本、会话生命周期及 metadata 版本；候选失败或过期，原绑定及草稿不动。现有客户端未决聊天、管理/重置必须先核对；禁止自动发送、自动新建、自动回到默认角色。
+只在 Debug Simulator 显式开启 Core/会话/管理/重置及新角色能力（`--preview-core-roles`）时展示角色选择。用户先浏览当前 Owner 在用角色，再浏览候选角色的在用会话。两类目录各一页最多16项，按稳定 ID 前进；同名可区分，空角色不自动创建会话。明确选中目标后验证角色权限及资料版本、会话生命周期及 metadata 版本；候选失败或过期，原绑定及草稿不动。现有客户端未决聊天、管理/重置必须先核对；禁止自动发送、自动新建、自动回到默认角色。
 
 此阶段不交付角色资源绑定、角色编辑、记忆/人格管理、跨 Owner、生产设备配对/同步。不得将原固定预览图或 persona 标成新角色真实资源。
 
@@ -24,21 +24,19 @@ Core owner 需精确声明 lifecycle_receipts=1、conversation_manager=1，旧 C
 
 不维护桥端可变当前角色、也不临时更改 _scope。已核对的 tuple 在 owned bridge 生命周期内保留（最多4096，超限拒绝），Core 重启后可沿原身份重握手，不跨 bridge/owner。Grant 只代表已明确核对的身份；Core 对每个业务动作继续执行真实 scope/permission/lifecycle/CAS 检查。客户端必须退役迟到响应，权限变化后显式重新确认新选择；旧回执仅在原 scope 恢复。当前角色归档仍按既有 Core 语义保留允许的历史/原操作核对，禁止发送或静默绑定其他角色。
 
-## 已实现与远端验证范围
+## 客户端与本机验收
 
-- role_selection.py：角色/目标会话目录、候选四版本检查、精确 tuple grant、redacted observations 和 SQLite scope grant/schema/五表计数。
-- bridge.py/management.py：独立 opt-in；所有既有业务请求使用其经过校验的完整不可变 scope，A15 目录 parent/cursor/target、IOS-08 管理 cursor 和原审计按实际角色校验；旧 fixture 不开放新路由。原证据断言保留，未用最终目录状态替代未来新增的逐时观察 oracle。
-- test_role_selection_protocol.py：Python 3.13.5 隔离 stub/内存 SQLite 8/8 通过；实测 Git blobs module `bbbc2355aeee5caf8f666443a8dd391f4414e294`、tests `b3485b3f852710532df330c2c6ff1a7f29ac8163`。这不是完整 checkout、Core、HTTP 或 Swift 的实跑。
-- test_role_selection_integration.py：实际桥边界与真实 Host/Core 多角色、不同历史、搜索/定位、管理和 reset 的测试源码，待实跑。远端候选尚非可发布客户端。
+在 Debug Simulator 使用 `--preview-core-session --preview-core-conversations --preview-core-management --preview-core-context-reset --preview-core-roles`。通过「会话」标签选择角色，按照完整稳定 ID 区分同名角色，再选择其会话。空目录支持返回并刷新。切换成功后打开聊天页，显示已确认的角色与会话。遇到版本冲突可在原工作区刷新并重新确认。
 
-## Mac 后续实施
+`CoreRolesTransport` 严格解析源 envelope、目标身份、四项版本和实际投影。角色握手本身可直接建立工作区。后续断线重连使用 IOS-07 的精确目标。IOS-09 结果待核对时，默认入口只提供原桥、原 Owner 的新进程代次，角色名、会话和原命令参数继续来自原工作区。
 
-Swift 独立严格 DTO/transport/client，使用有界 URLSession。保持当前桥/Owner；角色与会话目录及候选有独立 lease。只在已确认的候选仍匹配源 binding lease、generation、目标身份与版本时接纳新工作区，失败、后台、断连等退休候选而不修改源。通过 /ios10/session 得到目标 selection 后进行对应的原 session 校验与绑定，不以源 envelope 当作目标。必要时重复核对候选 stamp，禁止在角色或会话发生变化时继续采用旧选择。初次/恢复普通 CorePreviewTransport 固定已确认 tuple；旧 pending 的 reset recovery 只从默认会话取相同桥/Owner 的新 generation，不能用默认角色覆盖原跨角色 tuple。沿实际 DTO 校验调整。
+`CoreRolesClient` 使用单页状态与独立请求资格。后台、断连、作用域或未决状态改变时退役请求。草稿库在接纳候选时检查容量，恢复目标草稿并保存原草稿。旧工作区的操作、历史、搜索、原文、管理和重置结果在同一次主线程切换中退役。
 
-当前 CoreConversationDrafts 有同角色 guard；扩展专门的已核对同 bridge/owner 跨角色路径，全键仍为 bridge/owner/character/conversation，保持全局8份 parked 非空草稿、每份4000 Unicode scalars，无静默驱逐。旧同角色调用的严格 guard 不放宽。成功后原子切换全部 operation/history/search/locate/management/reset 作用域，旧页退役；恢复原角色草稿。未决/Unknown/管理与 reset 待决全部阻止换绑。角色选择与现有会话切换在角色 fixture 均需新握手，旧 fixture 沿用 IOS-07。
+`clients/ios/scripts/validate.py` 含独立的 `role-network` 阶段。网络和第九套原生 fixture 分别创建 18 个合成角色，通过真实 HTTP 播种 A、B 的聊天历史。两套 fixture 都在目录预览后改名以验证 CAS，随后在 B 的第二个会话丢弃 reset 回复并重启 owned Core。每次角色 HTTP 读取在锁内采集前后只读 SQLite 投影。验收逐次比较目录、分页游标、目标身份和版本，再核对 Swift 接纳的投影、实际绑定顺序和 SQLite 操作、回执。原生证据使用同次 XCResult 的 `roles-native` 附件。
 
-新增独立 role-network（预计15阶段）和第九套原生 UI fixture；分别使用实际 Host/Core、至少两角色和各自多会话、空角色/重名/归档/分页，播种真实合成历史。验证跨角色 A→B→A、B 内换会话、空角色、CAS、旧 cursor/target/operation/receipt、权限与生命周期竞态、Core 重启/Home/迟到回应、管理/重置和草稿隔离。原 operation 按原身份一次接纳。角色浏览/选择零业务写入或聊天准入。分别生成逐次 HTTP 与只读 SQLite 角色/会话投影 oracle、独立网络/原生证据、同次 XCResult 新附件。role_grants_match_ledger 只证明 tuple 存在，不能代替目录逐时状态/版本/内容对账。新校验负例包括跨角色伪造、篡改版本、漏写、过期 lease、混合 fixture。
+正式门禁按顺序执行，证据目录位于仓库外。
 
-最终保留 IOS-09 113 Core bridge/113 renderer Python/194 Swift/27 UI 全部逐名回归、八桥十四附件及全部14阶段。新增角色阶段与原生数量以实际门禁为准。每个新 profile 精确核验实际 Store.VERSION，live_admissions/proactive_attempts/proactive_grants/proactive_idle_use/social_use 实际 SQL 零行。并行 A25 合入时核对其迁移与实际依赖，不硬编码 schema 18。
-
-同一最终干净提交串行仓库4组及完整 iOS 门禁，全部退出0、零跳过、两摘要 clean_commit=true；同正式构建深浅色、最大字号、横屏键盘、减少动态、AX、焦点、草稿及历史搜索回归。失败保全、清理 owned 资源、DCO、非强制快进、回执 GitHub 回读一致。PR Draft / Issue Open 直至远端核树合并；GitHub Actions 保持关闭。仅合成 profile / mock adapter，真机、VoiceOver 实听、真实 Provider、完整真实素材、生产同步按未执行范围明确记录。完整本机证据留 Mac。
+```sh
+REDOCLY_TELEMETRY=off python3 scripts/local_checks.py --output-parent "$evidence"
+python3 -B clients/ios/scripts/validate.py --simulator-id "$simulator" --output-parent "$evidence"
+```

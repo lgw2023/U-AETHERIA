@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 import uuid
 
 from aetheria_m0.store import VERSION
@@ -53,7 +54,8 @@ class RoleSelectionIntegrationTests(unittest.TestCase):
         self.bridge.start()
         self.addCleanup(self.bridge.close)
         self.config = self.bridge.launch_configuration()
-        self.a = {k: self.ok("/ios04/session")[k] for k in ENVELOPE}
+        session = self.ok("/ios04/session")
+        self.a = {k: session[k] for k in ENVELOPE}
         self.owner = self.bridge._scope["owner_id"]
         role = self.bridge._rpc("character_create", profile={"display_name": self.bridge._display_name})
         self.b_role = role["character_id"]
@@ -110,6 +112,37 @@ class RoleSelectionIntegrationTests(unittest.TestCase):
 
     def search(self, scope, query):
         return self.ok("/ios04/history-search", {**scope, "query": query, "speaker": "user", "cursor": None})["search"]
+
+    def test_archive_restore_retires_preview_and_same_role_other_conversation_requires_its_own_grant(self):
+        roles = self.ok(CHARACTERS, {**self.a, "cursor": None})["characters"]["items"]
+        role = next(row for row in roles if row["character_id"] == self.b_role)
+        target = self.directory(self.a, role)["items"][0]
+        command = self.command(self.a, role, target)
+        archived = self.bridge._rpc("character_archive", character_id=self.b_role,
+                                    expected_version=role["profile_version"])
+        self.reject(SESSION, command, 409, "archived")
+        self.bridge._rpc("character_restore", character_id=self.b_role, expected_version=archived["version"])
+        self.reject(SESSION, command, 409, "version_conflict")
+        self.reject("/ios04/history-status", self.b, 403, "scope_mismatch")
+        newer = self.ok(CHARACTERS, {**self.a, "cursor": None})["characters"]["items"]
+        new_role = next(row for row in newer if row["character_id"] == self.b_role)
+        self.assertGreater(new_role["permission_version"], role["permission_version"])
+        self.ok(SESSION, self.command(self.a, new_role, target))
+        second = self.bridge._rpc("conversation_create", character_id=self.b_role)["conversation_id"]
+        self.directory(self.b, new_role)
+        self.reject("/ios07/session", {k: v for k, v in dict(self.b, conversation_id=second).items()
+                                       if k != "core_generation"}, 403, "scope_mismatch")
+        self.reject("/ios04/history-status", dict(self.b, conversation_id=second), 403, "scope_mismatch")
+
+    def test_generation_change_during_candidate_never_grants_the_target(self):
+        roles = self.ok(CHARACTERS, {**self.a, "cursor": None})["characters"]["items"]
+        role = next(row for row in roles if row["character_id"] == self.b_role)
+        command = self.command(self.a, role, self.directory(self.a, role)["items"][0])
+        initial = self.bridge._status()
+        with patch.object(self.bridge, "_status", side_effect=[initial, {**initial, "generation": "new"}]):
+            self.reject(SESSION, command, 409, "stale_core")
+        self.reject("/ios04/history-status", self.b, 403, "scope_mismatch")
+        self.assertFalse(any(r["route"] == SESSION for r in self.bridge._roles.observations))
 
     def test_actual_selection_and_cross_role_operation_history_management_reset(self):
         initial = self.counts()

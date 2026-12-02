@@ -600,6 +600,10 @@ private struct CoreConnectionView: View {
                         }
                         if ProcessInfo.processInfo.arguments.contains("--preview-conversations-evidence") {
                             diagnostic("会话目录回执", store.conversationsReceipt, "core.conversations.receipt")
+                            if store.rolesEnabled && ProcessInfo.processInfo.arguments.contains("--preview-role-evidence") {
+                                Text("角色核对记录").accessibilityValue(store.roleEvidence)
+                                    .accessibilityIdentifier("core.roles.trace")
+                            }
                             diagnostic("已绑定会话回执", store.conversationSessionReceipt, "core.conversations.sessionReceipt")
                             diagnostic("已应用会话选择代次", String(store.bindingLease), "core.conversations.bindingLease")
                             diagnostic("普通历史已清空", String(store.history.page == nil), "core.conversations.historyCleared")

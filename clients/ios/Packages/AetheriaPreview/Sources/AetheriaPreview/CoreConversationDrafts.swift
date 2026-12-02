@@ -45,6 +45,18 @@ public struct CoreConversationDrafts: Equatable, Sendable {
         guard source.valid, target.valid, source.bridgeID == target.bridgeID,
               source.ownerID == target.ownerID, source.characterID == target.characterID
         else { throw CoreConversationDraftError.invalidScope }
+        return try preparingTransition(from: source, currentDraft: currentDraft, to: target)
+    }
+
+    public func preparingSelection(_ selected: CoreRoleSelection, from source: CorePreviewScope,
+                                   currentDraft: String) throws -> CoreConversationDraftTransition {
+        guard source.valid, selected.source == source, selected.scope.valid, selected.role.ownerID == source.ownerID
+        else { throw CoreConversationDraftError.invalidScope }
+        return try preparingTransition(from: source, currentDraft: currentDraft, to: selected.scope)
+    }
+
+    private func preparingTransition(from source: CorePreviewScope, currentDraft: String,
+                                     to target: CorePreviewScope) throws -> CoreConversationDraftTransition {
         guard currentDraft.unicodeScalars.count <= Self.maximumScalars else { throw CoreConversationDraftError.invalidDraft }
         let from = Key(source), to = Key(target)
         guard from != to else { return .init(vault: self, draft: currentDraft) }

@@ -1,7 +1,9 @@
 """IOS-09 isolated protocol tests; not a substitute for Host/Core integration."""
 from copy import deepcopy
 import json
+from contextlib import closing
 import sqlite3
+from aetheria_m0.store import VERSION
 import unittest
 
 from clients.ios.core_bridge.context_reset import ContextReset, PREVIEW, RESET, METHOD, digest
@@ -112,9 +114,9 @@ class ContextResetProtocolTests(unittest.TestCase):
             self.core.current.update(owner_id="owner", context_generation=5, context_boundary=7)
 
     def test_dropped_or_uncertain_reply_needs_durable_reconciliation(self):
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.row_factory = sqlite3.Row
-            db.execute("PRAGMA user_version=18")
+            db.execute(f"PRAGMA user_version={VERSION}")
             db.execute("CREATE TABLE conversation_receipts(owner_id,request_key,method,digest,character_id,conversation_id,result)")
             for name in ("live_admissions", "proactive_attempts", "proactive_grants", "proactive_idle_use", "social_use"):
                 db.execute(f"CREATE TABLE {name}(id INTEGER)")
