@@ -441,6 +441,10 @@ static NSString *failure(NSString *code) {
     ]];
 }
 
+- (NSNumber *)cognitionIdle {
+    if (![_cognitionCapability boolValue]) return nil;
+    return @(_online && !_archived && !_busy && !_operation.length && !_resetBusy && !_input.hasMarkedText && !_input.string.length);
+}
 - (BOOL)occupiesPresentation { return _window.visible || _busy; }
 - (void)open {
     if (!_window) [self buildWindow];

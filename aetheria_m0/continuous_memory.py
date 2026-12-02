@@ -259,7 +259,7 @@ class ContinuousMemory(AssistedMemory):
         policy = self.core.proactive
         p = policy.presence
         settings = policy.settings(scope)
-        return (p and p.scope==scope and p.available and policy.monotonic()<p.lease_until
+        return (p and p.scope==scope and p.cognition_idle and policy.monotonic()<p.lease_until
                 and not policy.quiet(settings,policy.calendar(now)) and (settings["paused_until"] or 0)<=now
                 and not policy.context.gate(scope) and not policy.open_event()
                 and not self.core.active and not self.core.store.queued() and not self.core.assisted.active
@@ -366,7 +366,7 @@ class ContinuousMemory(AssistedMemory):
         with self.db:
             if p and p.scope!=self.scope_of(setting):
                 self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE id=?", (setting["id"],))
-            elif not p or not p.available:
+            elif not p or not p.cognition_idle:
                 self.preempt("surface_lost")
 
     def preempt(self, reason):

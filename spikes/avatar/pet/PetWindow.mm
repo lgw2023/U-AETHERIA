@@ -271,6 +271,13 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
         _companion.portrait = ^PortraitView *{ return [weak companionPortrait]; };
         _companion.loadExpression = ^NSDictionary *(NSDictionary *scope, NSString *state) { return [weak companionImage:scope state:state]; };
         _companion.willPresent = ^{ [weak retireAmbient:@"companion"]; };
+        _companion.cognitionIdle = ^NSNumber *{
+            PetController *s = weak;
+            NSNumber *idle = s ? s->_chat.cognitionIdle : nil;
+            if (!idle) return nil;
+            return @(idle.boolValue && !s->_finishing && !s->_sleeping && !s->_bindingArchived &&
+                     !NSApp.hidden && [s->_health[@"core"] isEqual:@"online"] && s->_panel.isOnActiveSpace);
+        };
         _companion.openChat = ^{ [weak action:@"chat"]; };
     }
     _follower.willReplaceCommand = ^{

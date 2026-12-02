@@ -20,7 +20,7 @@ from m0.tests.live_integration import configure, host
 from m0.tests.provider import provider
 
 
-async def measure(root,dsh,endpoint,mode,out):
+async def measure(root,dsh,endpoint,mode):
     route=configure(root,endpoint)
     env={**os.environ,route["credential_ref"]:endpoint.key}
     texts=["我喜欢喝绿茶。","我喜欢喝红茶。","我喜欢喝热咖啡。"]
@@ -46,10 +46,8 @@ async def measure(root,dsh,endpoint,mode,out):
         await cmd("mode",mode="local",revision=initial["revision"])
         plan=await cmd("review",maximum=2,days=1)
         await cmd("authorize",maximum=2,days=1,review=plan["review"])
-        gate=endpoint.hold(texts[0],before_text=True) if mode!="enabled" else None
+        gate=None
         # Install the hold only after the ordinary turn has committed.
-        if gate:
-            gate.set()
         await turn(texts[0])
         if mode!="enabled":
             gate=endpoint.hold(texts[0],before_text=True)
@@ -99,7 +97,9 @@ async def measure(root,dsh,endpoint,mode,out):
             for _ in range(6):
                 s=await pulse()
                 receipt=await cmd("receipt",request_key=item["request_key"])
-                assert receipt["attempt_id"]==item["attempt_id"] and receipt["status"]=="unknown",receipt
+                terminal = {"unknown"} if mode=="core" else {"unknown","cancelled"}
+                assert receipt["attempt_id"]==item["attempt_id"] and receipt["status"] in terminal,receipt
+                assert receipt["sent_at"]==item["sent_at"]
                 assert s["used"]==s["sent"]==1 and s["pending"]==0
                 await asyncio.sleep(2)
         assert len(endpoint.requests)==2 and not list((root/"continuous-runtime").iterdir())
@@ -118,5 +118,5 @@ if __name__=="__main__":
     cli.add_argument("--dsh",type=Path,required=True)
     args=cli.parse_args()
     with tempfile.TemporaryDirectory(dir="/tmp",prefix="a27-runtime-") as folder, provider() as endpoint:
-        result=asyncio.run(measure(Path(folder),args.dsh.resolve(),endpoint,args.mode,args.output))
+        result=asyncio.run(measure(Path(folder),args.dsh.resolve(),endpoint,args.mode))
     args.output.write_text(json.dumps(result,indent=2))

@@ -165,6 +165,8 @@ class Host:
                 expected = (OUTFIT_INPUTS.get(method) or PROACTIVE_INPUTS.get(method) or COMPANION_INPUTS[method])
                 if method == "proactive_settle" and fields.get("action") == "displayed" and "visual" in fields:
                     expected = expected | {"visual"}
+                if method == "proactive_presence" and "cognition_idle" in fields:
+                    expected = expected | {"cognition_idle"}
                 if fields.keys() != expected:
                     await send(writer, {"error": "invalid_request"})
                     return
