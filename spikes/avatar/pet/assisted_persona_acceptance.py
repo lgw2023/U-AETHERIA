@@ -98,13 +98,31 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
     preflight(pet,core,endpoint,scope,out)
     if not opts.residency:
         return {pet.process.pid}
-    row = probe(pet)
-    for screen in range(frame["screens"]):
-        row = probe(pet,"measure",screen=screen)
-        if subprocess.run([visible,str(frame["window_number"]),str(row["window"])],capture_output=True).returncode==0:
+    # Screen membership can change during the chat preflight. Read the current
+    # topology, then require both actual windows to pass the same geometry check.
+    with (out/"placement.jsonl").open("x",buffering=1) as placements:
+        while True:
+            frame = pet.window()
+            for offset in range(frame["screens"]):
+                if offset:
+                    frame = pet.window("move","move")
+                if subprocess.run([visible,str(frame["window_number"])],capture_output=True).returncode:
+                    continue
+                for screen in range(frame["screens"]):
+                    row = probe(pet,"measure",screen=screen)
+                    test = subprocess.run([visible,str(frame["window_number"]),str(row["window"])],
+                                          capture_output=True,text=True)
+                    print(json.dumps(dict(time=time.time(),screen=screen,code=test.returncode,
+                                          geometry=test.stderr)),file=placements)
+                    if not test.returncode:
+                        break
+                else:
+                    continue
+                break
+            else:
+                time.sleep(5)
+                continue
             break
-    else:
-        raise AssertionError("No unobscured placement for persona window and pet")
     baseline = len(endpoint.requests)
     def counts():
         with sqlite3.connect(core/"core.sqlite") as db:
