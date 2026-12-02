@@ -52,7 +52,7 @@ class FakeCore:
                                    evidence_refs=[{"quote": "private source"}])], "next_cursor": None}
         if method == "memory_evidence":
             return {"items": [dict(evidence_id="ev", source_event_id="source", conversation_id="other-chat",
-                                   message_id="msg", turn_id="turn", history_seq=3, permission_version=1,
+                                   message_id="msg", turn_id="turn", actor_id="actor", history_seq=3, permission_version=1,
                                    suppressed=int(self.blocked), visibility_scope="character_private", source_kind="user", quote="tea")],
                     "next_cursor": None}
         if method == "memory_review_outcome":
@@ -96,6 +96,28 @@ class ProtocolTests(unittest.TestCase):
         self.core.permission = 2
         self.reject("memory_permission_changed", lambda: self.run_route(REVIEW, self.command))
         self.assertFalse(self.center.attempts)
+
+    def test_closed_candidate_hides_text_and_conflicts(self):
+        source = self.core._rpc("memory_inspect", character_id="a", candidate_id="candidate")
+        source.update(status="accepted", conflicts=[{"kind":"different_value","memory_id":"m","version":1}])
+        row = self.center.project_candidate(source, self.scope, 1, "candidate")
+        self.assertIsNone(row["content"])
+        self.assertEqual(row["conflicts"], [])
+
+    def test_memory_version_retired_during_source_read_does_not_return_first_page(self):
+        original = self.core._rpc
+        reads = []
+        def rpc(method, **args):
+            if method == "memory_evidence":
+                reads.append(args)
+                if len(reads) == 2:
+                    raise Error("evidence_unavailable", 409)
+            return original(method, **args)
+        self.core._rpc = rpc
+        self.reject("evidence_unavailable", lambda: self.run_route(EVIDENCE, {
+            "target_id":"memory", "target_kind":"memory", "subject_actor_id":"actor", "version":1, "cursor":None}))
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(reads[0], reads[1])
 
     def test_invalid_change(self):
         for patch in ({"expected_version": True}, {"action": "extract"}, {"content": "unexpected"}, {"subject_actor_id": "else"}):

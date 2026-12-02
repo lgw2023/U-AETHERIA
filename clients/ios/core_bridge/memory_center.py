@@ -25,7 +25,8 @@ TYPES = {"fact", "summary", "reflection", "model"}
 LIMIT = 4096
 PAGE = 10
 ZERO = ("live_admissions", "proactive_attempts", "proactive_grants", "proactive_idle_use", "social_use",
-        "extraction_grants", "extraction_attempts", "assisted_results", "assisted_versions", "assisted_recall")
+        "extraction_grants", "extraction_attempts", "assisted_results", "assisted_versions", "assisted_recall",
+        "role_observations", "reflection_grants", "reflection_attempts", "reflection_evidence_review", "reflection_text_grants")
 
 
 def integer(v, minimum=1):
@@ -151,7 +152,7 @@ class MemoryCenter:
         out = {k: row[k] for k in ("id", "version", "permission_version", "status", "memory_type", "topic", "blocks")}
         out["subject_actor_id"] = subject
         out["content"] = None
-        if row["permission_version"] == permission and row["sensitivity"] == "ordinary" and not row["blocks"]:
+        if row["status"] == "pending" and row["permission_version"] == permission and row["sensitivity"] == "ordinary" and not row["blocks"]:
             if not bounded(row.get("content"), 4000):
                 raise self.invalid()
             out["content"] = row["content"]
@@ -183,7 +184,7 @@ class MemoryCenter:
                 "assisted": row.get("assisted", False)}
 
     def project_evidence(self, row, permission):
-        ids = ("evidence_id", "source_event_id", "conversation_id", "message_id", "turn_id")
+        ids = ("evidence_id", "source_event_id", "conversation_id", "message_id", "turn_id", "actor_id")
         if (not isinstance(row, dict) or any(not identifier(row.get(k)) for k in ids)
                 or not integer(row.get("history_seq")) or not integer(row.get("permission_version"))
                 or row["permission_version"] != permission or type(row.get("suppressed")) is not int or row["suppressed"] != 0
@@ -288,7 +289,7 @@ class MemoryCenter:
                 target = value["target_id"]
                 if value["target_kind"] == "candidate":
                     row = self.project_candidate(call("memory_inspect", **args, candidate_id=target), scope, permission, target)
-                    if row["content"] is None or row["version"] != value["version"]:
+                    if row["status"] != "pending" or row["content"] is None or row["version"] != value["version"]:
                         raise self.error("evidence_unavailable", 409)
                     fields = {"candidate_id": target}
                 else:
@@ -320,6 +321,11 @@ class MemoryCenter:
                 latest = self.project_candidate(call("memory_inspect", **args, candidate_id=target), scope, permission, target)
                 if latest != row:
                     raise self.error("version_conflict", 409)
+            elif path == EVIDENCE:
+                # Forget/correction can retire an exact version without a role permission bump.
+                current = call("memory_evidence", **args, **fields, after=after or 0, limit=PAGE)
+                if current != page:
+                    raise self.error("evidence_unavailable", 409)
             result = {"items": items, "next_cursor": cursor}
         if self.stamp(scope) != permission:
             # A review may already have committed. Do not turn this into proof of failure.

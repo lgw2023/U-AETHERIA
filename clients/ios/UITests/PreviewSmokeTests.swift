@@ -1724,13 +1724,187 @@ final class PreviewSmokeTests: XCTestCase {
         add(attachment)
     }
 
+    @MainActor
+    func testCoreMemoryReviewVersionsSourcesAndHistoricalOutcome() throws {
+        continueAfterFailure = false
+        let encoded = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_MEMORY_FIXTURE_BASE64"])
+        let info = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Data(base64Encoded: encoded))) as? [String: Any])
+        let anchor = try XCTUnwrap(info["anchor"] as? [String: String])
+        func id(_ key: String) throws -> String { try XCTUnwrap(info[key] as? String) }
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_MEMORY_CONFIG_BASE64", conversationsEvidence: true,
+                              management: true, contextReset: true, roles: true, memory: true)
+        enterCoreDraft("ios11 retained draft")
+        func openMemory() { tapCoreControl("core.memory.open") }
+        func leaveMemory() { app.navigationBars["角色长期记忆"].buttons.firstMatch.tap() }
+        func section(_ name: String) {
+            let button = app.segmentedControls.buttons[name]
+            reveal(button)
+            button.tap()
+        }
+        func row(_ content: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "memory.row.", content)).firstMatch
+        }
+        func select(_ content: String) {
+            let button = row(content)
+            XCTAssertTrue(button.waitForExistence(timeout: 8))
+            reveal(button)
+            button.tap()
+        }
+        func act(_ action: String, _ name: String) {
+            tapCoreControl("memory.action." + action)
+            let alert = app.alerts.firstMatch
+            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            if action == "forget" { XCTAssertTrue(alert.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "原始聊天记录仍然保留")).firstMatch.exists) }
+            alert.buttons["确认" + name].tap()
+        }
+        func edit(_ text: String) {
+            let field = app.descendants(matching: .any).matching(identifier: "memory.draft").firstMatch
+            reveal(field)
+            tapCoreControl("memory.clearDraft")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            field.typeText(text)
+            app.buttons["memory.keyboard"].tap()
+            XCTAssertEqual(field.value as? String, text)
+        }
+        func selectChat(_ role: String, _ chat: String) {
+            if app.navigationBars["角色长期记忆"].exists { leaveMemory() }
+            selectCoreTab("会话")
+            tapCoreControl("core.roles.refresh")
+            tapCoreControl("core.roles.role." + role)
+            tapCoreControl("core.roles.select." + chat)
+            XCTAssertTrue(app.navigationBars["Core 对话"].waitForExistence(timeout: 8))
+            openMemory()
+            section("有效记忆")
+        }
+        if let code = ProcessInfo.processInfo.environment["AETHERIA_CORE_MEMORY_LAYOUT_BASE64"],
+           let data = Data(base64Encoded: code), let mode = String(data: data, encoding: .utf8) {
+            if mode == "landscape-keyboard" { XCUIDevice.shared.orientation = .landscapeLeft }
+            defer { XCUIDevice.shared.orientation = .portrait }
+            openMemory()
+            tapCoreControl("memory.refresh")
+            tapCoreControl("memory.row." + (try id("candidate")))
+            let field = app.descendants(matching: .any).matching(identifier: "memory.draft").firstMatch
+            reveal(field)
+            field.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertEqual(field.value as? String, "喜欢：咖啡")
+            capture("ios11-layout-draft-keyboard")
+            app.buttons["memory.keyboard"].tap()
+            tapCoreControl("memory.action.accept")
+            let confirm = app.alerts.buttons["确认接受"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.isEnabled && confirm.isHittable)
+            if mode == "landscape-keyboard" { XCTAssertGreaterThan(app.frame.width, app.frame.height) }
+            capture("ios11-layout-confirmation")
+            let evidence: [String: Any] = ["mode": mode, "window": [app.frame.width, app.frame.height],
+                "confirm_frame": [confirm.frame.minX,confirm.frame.minY,confirm.frame.width,confirm.frame.height],
+                "confirm_label": confirm.label, "confirm_enabled": confirm.isEnabled]
+            let attachment = XCTAttachment(string: String(decoding: try JSONSerialization.data(withJSONObject: evidence), as: UTF8.self))
+            attachment.name = "ios11-layout-observation"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            app.alerts.buttons["取消"].tap()
+            leaveMemory()
+            XCTAssertEqual(coreDraft.value as? String, "ios11 retained draft")
+            return
+        }
+        openMemory()
+        section("有效记忆")
+        XCTAssertTrue(app.staticTexts["没有符合条件的记忆"].waitForExistence(timeout: 5))
+        section("待审候选")
+        tapCoreControl("memory.row." + (try id("candidate")))
+        tapCoreControl("memory.evidence")
+        tapCoreControl("memory.moreSources")
+        act("accept", "接受")
+        XCTAssertTrue(app.buttons["memory.recover"].waitForExistence(timeout: 8))
+        leaveMemory()
+        selectCoreTab("会话")
+        XCTAssertFalse(app.buttons["core.roles.refresh"].isEnabled)
+        selectCoreTab("连接")
+        tapCoreControl("core.action.disconnect")
+        tapCoreControl("core.action.reconnect")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        selectCoreTab("对话")
+        openMemory()
+        tapCoreControl("memory.recover")
+        assertCoreLabel("memory.status", "Core 已确认提交。可重新读取当前版本。")
+        section("有效记忆")
+        select("喜欢：咖啡")
+        tapCoreControl("memory.evidence")
+        XCTAssertTrue(app.buttons["memory.moreSources"].waitForExistence(timeout: 8))
+        section("待审候选")
+        select("喜欢：绿茶")
+        edit("喜欢：红茶")
+        act("edit", "保存候选编辑")
+        tapCoreControl("memory.refresh")
+        select("喜欢：红茶")
+        act("update", "更新同题记忆")
+        section("有效记忆")
+        select("喜欢：红茶")
+        edit("喜欢：茶")
+        act("correct", "纠正记忆")
+        tapCoreControl("memory.refresh")
+        select("喜欢：茶")
+        let role = try XCTUnwrap(anchor["character_id"])
+        selectChat(role, try id("secondary"))
+        select("喜欢：茶")
+        selectChat(try id("peer"), try id("other"))
+        XCTAssertTrue(app.staticTexts["没有符合条件的记忆"].waitForExistence(timeout: 8))
+        selectChat(role, try XCTUnwrap(anchor["conversation_id"]))
+        select("喜欢：茶")
+        act("forget", "停止使用")
+        assertCoreLabel("memory.status", "Core 已确认停止在本机使用（suppressed_local）。")
+        tapCoreControl("memory.refresh")
+        XCTAssertTrue(app.staticTexts["没有符合条件的记忆"].waitForExistence(timeout: 8))
+        var history = [[String: Any]]()
+        func readOriginalHistory() throws {
+            leaveMemory()
+            selectCoreTab("历史")
+            tapCoreControl("core.history.latest")
+            var page = try readHistoryPage()
+            history.append(page)
+            while page["has_older"] as? Bool == true {
+                tapCoreControl("core.history.older")
+                page = try readHistoryPage()
+                history.append(page)
+            }
+        }
+        try readOriginalHistory()
+        selectCoreTab("对话")
+        selectChat(role, try id("secondary"))
+        try readOriginalHistory()
+        selectCoreTab("对话")
+        selectChat(role, try XCTUnwrap(anchor["conversation_id"]))
+        section("待审候选")
+        tapCoreControl("memory.row." + (try id("reject")))
+        act("reject", "拒绝")
+        tapCoreControl("memory.refresh")
+        tapCoreControl("memory.row." + (try id("undelivered")))
+        act("reject", "拒绝")
+        tapCoreControl("memory.recover")
+        assertCoreLabel("memory.status", "结果仍未知，保留原请求。")
+        tapCoreControl("memory.recover")
+        assertCoreLabel("memory.status", "原请求未提交。请重新读取目标后确认。")
+        let trace = try XCTUnwrap(app.staticTexts["memory.trace"].value as? String)
+        let record: [String: Any] = ["bridge_id": try XCTUnwrap(anchor["bridge_id"]), "history": history,
+            "observations": try JSONSerialization.jsonObject(with: Data(trace.utf8))]
+        leaveMemory()
+        XCTAssertEqual(coreDraft.value as? String, "ios11 retained draft")
+        let data = try JSONSerialization.data(withJSONObject: record, options: [.sortedKeys])
+        let attachment = XCTAttachment(string: String(decoding: data, as: UTF8.self))
+        attachment.name = "memory-native"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     private enum CoreFixtureError: Error { case missingConfiguration }
 
     @MainActor
     private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
                                    historyEvidence: Bool = false, searchEvidence: Bool = false,
                                    conversationsEvidence: Bool = false, management: Bool = false,
-                                   contextReset: Bool = false, roles: Bool = false) throws {
+                                   contextReset: Bool = false, roles: Bool = false, memory: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -1739,6 +1913,7 @@ final class PreviewSmokeTests: XCTestCase {
         }
         app.terminate()
         app.launchArguments = ["--preview-core-session"]
+        if memory { app.launchArguments += ["--preview-core-memory", "--preview-memory-evidence"] }
         if roles { app.launchArguments += ["--preview-core-roles", "--preview-role-evidence"] }
         if management { app.launchArguments += ["--preview-core-management", "--preview-management-evidence"] }
         if contextReset {

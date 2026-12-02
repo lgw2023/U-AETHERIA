@@ -1,3 +1,13 @@
+# IOS-11 原生角色长期记忆中心
+
+在 Simulator 的 Debug 构建中，使用已有 Core 会话配置，传入 `--preview-core-session --preview-core-memory`，从「对话 → 角色长期记忆」进入。要使用跨角色和会话选择，同时开启 IOS-07～10 的参数。启动测试桥时须单独打开 `memory_center`。当前角色和会话来自桥的已核对绑定。
+
+「待审候选」可读取详情、查看冲突和来源、接受、拒绝、编辑或更新同题记忆。「有效记忆」按关键词、类型和主体检索，支持翻页、版本化纠正和停止使用。来源按需读取，每页至多十条，保留来源会话、消息序号和身份。只有 Core 实际返回引文时才展示引文。
+
+每次确认固定原作用域、权限、目标、版本、载荷和请求键。结果待核对时，在原角色与会话中点击「核对原请求」读取只读历史结局。Core 重启后先在「连接」重新连接。确认提交后重新读取当前记忆；未知时保留原请求；权限已推进且 Core 确认未提交时，用户可以重新读取并确认新的审核。
+
+`clients/ios/scripts/memory_network_checks.py --output <仓库外目录>` 调用产品客户端与独立 Host/Core 通信。完整 `validate.py` 另起原生夹具，将本次 XCResult 的 `memory-native` 附件与该夹具的 HTTP、逐次 SQLite 快照、记忆投影及写入回执对账。
+
 ## 2026-12-02 · Mac 第二次解阻复验与 A26 组合候选
 
 [PR #228 Mac 复验回执](https://github.com/lgw2023/U-AETHERIA/pull/228#issuecomment-7343080754)：实际受测 `dd7f8b13f39264f23ffe9378c8af99d66db4ea1f` / tree `eb25092534979f1266aa071eb3f7e903b9ea75ed`。三个原竞态的 SQLite 结果已修正，前两例 HTTP/outcome 通过；第三例 guarded reject 在权限 1→3 后零写入、not_committed，但首次 POST 502 core_rejected 而非 409 memory_permission_changed。原因是 Peer.call 把私有精确错误折叠为 request_rejected。本机独立副本精确两行补丁后 Store+记忆32/32，全桥首次140/141（原 context-reset 丢回复 RemoteDisconnected 未出现），同一副本复跑141/141。旧失败保留，不视作当前实际 head 正式通过。
@@ -60,7 +70,7 @@ CoreBridge 新参数 memory_center=True，必须同时启用 role_selection=True
 
 search query 精确三个字段 keyword（至多80 Unicode scalars）、memory_type（null 或 Core 已有类型）、subject_actor_id（null 或稳定 ID）。页面固定10条。cursor 为 null 或 {binding, after}；binding 绑定路由、完整 scope、bridge、进程代次、权限和参数；after 保留 Core 原 cursor（candidate ID、证据 history_seq 或 search 原 dict）。binding 是防止误用的摘要，不是新的权限令牌。Core 的检索 cursor 仍独立验证实际 revision。拒绝非法类型、缺字段、错误 role/anchor/permission/generation、重复项和无进展游标；目录是可变读取不是冻结快照。UI 刷新才读取新列表，错误/权限/切换必须撤下原详情。
 
-candidate 投影：id/version/permission_version/status/memory_type/topic/blocks/subject_actor_id/content；详情额外 conflicts（kind + 对应 ID/version）。受限、阻断、旧权限正文为 null，详情不得补造。active memory 投影：id/subject_actor_id/version/permission_version/status/memory_type/topic/content/assisted。列表不含 evidence_refs 或完整 Core 内部字段。evidence 的 target_kind=candidate 时 subject_actor_id=null、version=实际候选版本，前后核对同一候选；target_kind=memory 时使用实际 subject_actor_id 与 memory version，经 Core 现有 approved 门禁。证据投影 evidence_id/source_event_id/conversation_id/message_id/turn_id/history_seq/source_kind/permission_version，quote 仅 Core 实际提供时保留。客户端严格解码有界字段，不把无 quote 的来源称为原文。
+candidate 投影：id/version/permission_version/status/memory_type/topic/blocks/subject_actor_id/content；详情额外 conflicts（kind + 对应 ID/version）。受限、阻断、旧权限正文为 null，详情不得补造。active memory 投影：id/subject_actor_id/version/permission_version/status/memory_type/topic/content/assisted。列表不含 evidence_refs 或完整 Core 内部字段。evidence 的 target_kind=candidate 时 subject_actor_id=null、version=实际候选版本，前后核对同一候选；target_kind=memory 时使用实际 subject_actor_id 与 memory version，经 Core 现有 approved 门禁。证据投影 evidence_id/source_event_id/conversation_id/message_id/turn_id/actor_id/history_seq/source_kind/permission_version，quote 仅 Core 实际提供时保留。客户端严格解码有界字段，不把无 quote 的来源称为原文。
 
 review change 精确 action+expected_version；edit/correct 另含原 content（非空、至多1200 Unicode scalars）；accept/update 可选 valid_from/valid_until（Core 毫秒时间，until 可 null）。reject/forget 不接受额外字段。Core 校验内容、冲突、有效时间、主体、证据和 CAS。receipt 是实际 Core 的 candidate_id 或 memory_id、version/status；accept/update 额外 memory_id/memory_version；forget 保持原 memory version，状态 suppressed_local。receipt 不等于当前对象，禁止用它覆盖更新的当前列表或详情。写入后显式重查当前投影。
 
