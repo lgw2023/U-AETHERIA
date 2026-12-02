@@ -24,6 +24,10 @@ final class CoreSessionStore: ObservableObject {
     @Published private(set) var selectedConversation: CoreConversationItem?
     @Published private(set) var bindingLease: UInt64 = 0
     @Published private(set) var management = CoreManagementSession()
+    @Published private(set) var contextReset = CoreResetSession()
+    @Published private(set) var previousContextOperation: String?
+    @Published private(set) var showsPreviousOperation = false
+    let contextResetEnabled: Bool
     let conversationsEnabled: Bool
     let managementEnabled: Bool
 
@@ -33,6 +37,7 @@ final class CoreSessionStore: ObservableObject {
     private var searchClient: CoreHistorySearchClient?
     private var conversationsClient: CoreConversationsClient?
     private var managementClient: CoreConversationManagementClient?
+    private var contextResetClient: CoreContextResetClient?
     private var candidateClient: CorePreviewClient?
     private var clientEpoch: UInt64 = 0
     private var nextClientEpoch: UInt64 = 0
@@ -52,9 +57,11 @@ final class CoreSessionStore: ObservableObject {
 
     init(encodedConfiguration: String? = ProcessInfo.processInfo.environment["AETHERIA_CORE_CONFIG_BASE64"],
          conversationsEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-conversations"),
-         managementEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-management")) {
+         managementEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-management"),
+         contextResetEnabled: Bool = ProcessInfo.processInfo.arguments.contains("--preview-core-context-reset")) {
         self.conversationsEnabled = conversationsEnabled
         self.managementEnabled = conversationsEnabled && managementEnabled
+        self.contextResetEnabled = self.managementEnabled && contextResetEnabled
         do {
             guard let encodedConfiguration else {
                 configurationError = "缺少本轮 Core 联调配置，请通过正式验收入口启动。"
@@ -78,6 +85,11 @@ final class CoreSessionStore: ObservableObject {
                     self?.receiveManagement(next)
                 }
             }
+            if self.contextResetEnabled {
+                contextResetClient = CoreContextResetClient(configuration: configuration) { [weak self] next in
+                    self?.receiveReset(next)
+                }
+            }
             client = CorePreviewClient(configuration: configuration) { [weak self] state in
                 guard self?.clientEpoch == 0 else { return }
                 self?.receive(state)
@@ -90,7 +102,8 @@ final class CoreSessionStore: ObservableObject {
 
     var draftLength: Int { draft.unicodeScalars.count }
     var canSend: Bool {
-        !isSelectingConversation && management.pending == nil && state.canSend && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSelectingConversation && management.pending == nil && !contextReset.holdsWorkspace
+            && !contextReset.isArchived && state.canSend && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && draftLength <= 4_000
     }
 
@@ -102,30 +115,57 @@ final class CoreSessionStore: ObservableObject {
 
     func sendDraft() {
         guard canSend, client?.send(text: draft) == true else { return }
+        previousContextOperation = nil
+        showsPreviousOperation = false
         draft = ""
         explicitSendCount += 1
         announce("已向本轮 Mac Core 提交，正在核对实际操作。")
     }
 
     func cancel() { if !isSelectingConversation { client?.cancel() } }
-    func reconcile() { if !isSelectingConversation { client?.reconcile() } }
+    var canReconcileOperation: Bool {
+        !isSelectingConversation && !contextReset.holdsWorkspace && state.canReconcile
+    }
+
+    var operationIsFromPreviousContext: Bool {
+        previousContextOperation != nil && previousContextOperation == state.operationID
+    }
+
+    func reconcile() {
+        guard canReconcileOperation else { return }
+        if operationIsFromPreviousContext { showsPreviousOperation = true }
+        client?.reconcile()
+    }
     func disconnect() { retireCandidate(); client?.disconnect() }
-    func reconnect() { retireCandidate(); client?.reconnect() }
+    func reconnect() {
+        retireCandidate()
+        if let command = contextReset.pending {
+            client?.reconnectForContextReset(command)
+        } else {
+            client?.reconnect()
+        }
+    }
     func setActive(_ active: Bool) {
         if !active { retireCandidate() }
         client?.setActive(active)
     }
 
     var canSelectConversation: Bool {
-        conversationsEnabled && !isSelectingConversation && management.pending == nil && state.canSelectConversation
+        conversationsEnabled && !isSelectingConversation && management.pending == nil
+            && !contextReset.holdsWorkspace && state.canSelectConversation
             && conversations.page?.parent.state == "active" && !conversations.requiresReload
     }
 
     var currentConversationTitle: String {
-        selectedConversation?.displayTitle ?? "当前会话"
+        if let current = contextReset.result?.current, current.conversationID == state.scope?.conversationID,
+           current.metadataRevision >= (selectedConversation?.metadataRevision ?? 0) {
+            return current.title ?? "会话 \(current.number)"
+        }
+        return selectedConversation?.displayTitle ?? "当前会话"
     }
 
     var conversationSelectionNotice: String? {
+        if contextReset.holdsWorkspace { return "请先完成上下文预览或核对重新开始的原请求。" }
         if management.pending != nil { return "会话管理结果尚待核对。请进入管理页核对原请求，当前草稿保留。" }
         if isSelectingConversation { return "正在核对所选会话，原草稿保留。" }
         if state.operationID != nil && ![.completed, .interrupted, .failed].contains(state.phase) {
@@ -137,7 +177,8 @@ final class CoreSessionStore: ObservableObject {
     }
 
     var canManageWrite: Bool {
-        managementEnabled && !isSelectingConversation && state.canSelectConversation && management.canRead
+        managementEnabled && !isSelectingConversation && !contextReset.holdsWorkspace
+            && state.canSelectConversation && management.canRead
     }
 
     func loadManagement(_ filter: String) { _ = managementClient?.loadFirst(filterState: filter) }
@@ -154,7 +195,8 @@ final class CoreSessionStore: ObservableObject {
     }
 
     func reconcileManagement() {
-        guard managementEnabled, !isSelectingConversation, state.canSelectConversation else { return }
+        guard managementEnabled, !isSelectingConversation, !contextReset.holdsWorkspace,
+              state.canSelectConversation else { return }
         _ = managementClient?.reconcile()
     }
 
@@ -164,6 +206,9 @@ final class CoreSessionStore: ObservableObject {
         if let result = next.result, result.requestKey != oldKey, next.scope == state.scope {
             if result.current.conversationID == state.scope?.conversationID {
                 selectedConversation = result.current
+                if result.current.state == "active" {
+                    contextResetClient?.observeActiveConversation()
+                }
             }
             // A live directory loaded before a write is not authoritative after
             // the write. Discard its cursor and rows; the user refreshes.
@@ -171,6 +216,85 @@ final class CoreSessionStore: ObservableObject {
             conversationsClient?.bind(scope: state.scope, active: state.isActive, online: state.connection == .online)
             announce("会话管理回执已核对，请刷新目录。草稿保留。")
         }
+    }
+
+    private var workspaceAvailableForReset: Bool {
+        contextResetEnabled && !isSelectingConversation && management.pending == nil && state.canSelectConversation
+    }
+
+    var canPreviewReset: Bool { workspaceAvailableForReset && contextReset.canPreview }
+    var canConfirmReset: Bool { workspaceAvailableForReset && contextReset.preview != nil && !contextReset.isBusy }
+    var canRecoverReset: Bool { workspaceAvailableForReset && contextReset.canRecover }
+
+    func previewReset() {
+        guard canPreviewReset else { return }
+        _ = contextResetClient?.preview()
+    }
+
+    func dismissResetPreview() { contextResetClient?.dismissPreview() }
+
+    func confirmReset() {
+        guard canConfirmReset else { return }
+        if contextResetClient?.confirm() == true,
+           ProcessInfo.processInfo.arguments.contains("--preview-context-reset-evidence") {
+            lastResetCommand = contextReset.pending
+        }
+    }
+
+    func recoverReset() {
+        guard canRecoverReset else { return }
+        _ = contextResetClient?.recover()
+    }
+
+    private var lastResetCommand: CoreResetCommand?
+
+    private func receiveReset(_ next: CoreResetSession) {
+        if let result = next.result, result.requestKey != contextReset.result?.requestKey,
+           result.scope == state.scope {
+            previousContextOperation = state.operationID
+            showsPreviousOperation = false
+            announce(next.isArchived ? "原重置回执已核对，当前会话已归档。" : "上下文已重新开始，草稿仍未发送。")
+        } else if next.error == "reset_unknown", contextReset.error != next.error {
+            announce("上下文重置结果待核对。")
+        }
+        contextReset = next
+    }
+
+    var resetEvidence: String {
+        guard let scope = contextReset.scope else { return "{}" }
+        var record = receiptScope(scope)
+        record["explicit_sends"] = explicitSendCount
+        record["pending"] = contextReset.pending != nil
+        record["error"] = contextReset.error
+        record["is_archived"] = contextReset.isArchived
+        record["previous_operation"] = previousContextOperation
+        if let command = contextReset.pending ?? lastResetCommand,
+           command.canReplay(in: scope) {
+            record["request_key"] = command.requestKey
+            record["payload"] = resetJSONObject(command.versions)
+        }
+        if let preview = contextReset.preview,
+           var row = resetJSONObject(preview.versions) as? [String: Any] {
+            row["owner_id"] = scope.ownerID
+            row["character_id"] = scope.characterID
+            row["conversation_id"] = scope.conversationID
+            row["character_name"] = preview.characterName
+            row["number"] = preview.number
+            row["title"] = preview.title as Any? ?? NSNull()
+            row["pending"] = preview.pending
+            record["preview"] = row
+        }
+        if let result = contextReset.result {
+            record["result_key"] = result.requestKey
+            record["receipt"] = resetJSONObject(result.receipt)
+            record["current"] = resetJSONObject(result.current)
+        }
+        return receiptJSON(record)
+    }
+
+    private func resetJSONObject<T: Encodable>(_ value: T) -> Any? {
+        guard let data = try? JSONEncoder().encode(value) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
     }
 
     func openConversations() {
@@ -224,7 +348,8 @@ final class CoreSessionStore: ObservableObject {
             }
             return
         }
-        guard management.pending == nil, state.scope == pending.source, state.canSelectConversation,
+        guard management.pending == nil, !contextReset.holdsWorkspace,
+              state.scope == pending.source, state.canSelectConversation,
               conversations.scope == pending.source, !conversations.requiresReload,
               conversations.page?.parent.state == "active",
               conversations.page?.parent.permissionVersion == pending.permissionVersion,
@@ -250,6 +375,9 @@ final class CoreSessionStore: ObservableObject {
         drafts = pending.transition.vault
         draft = pending.transition.draft
         selectedConversation = pending.item
+        previousContextOperation = nil
+        showsPreviousOperation = false
+        lastResetCommand = nil
         didOpenHistory = false
         didRequestInitialHistory = false
         historyShowsNewest = true
@@ -485,6 +613,7 @@ final class CoreSessionStore: ObservableObject {
         searchClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         conversationsClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         managementClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
+        contextResetClient?.bind(scope: next.scope, active: next.isActive, online: next.connection == .online)
         if didOpenHistory, next.isActive, next.connection == .online {
             if history.page == nil, !history.requiresReload, !didRequestInitialHistory, history.canLoadLatest {
                 if historyClient?.loadLatest() == true {
@@ -498,7 +627,7 @@ final class CoreSessionStore: ObservableObject {
             }
         }
         // Streaming prefixes do not repeatedly interrupt VoiceOver or input.
-        if next.isActive, previousPhase != next.phase {
+        if next.isActive, previousPhase != next.phase, !operationIsFromPreviousContext || showsPreviousOperation {
             switch next.phase {
             case .completed: announce("Mac Core 的完整回复已核对。新草稿仍未发送。")
             case .interrupted: announce("Mac Core 回合已停止，新草稿保留。")

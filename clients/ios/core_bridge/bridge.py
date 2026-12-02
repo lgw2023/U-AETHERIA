@@ -1,6 +1,6 @@
 """Owned loopback transport to a fresh synthetic M0 Host/Core and SQLite profile.
 
-Only explicit development routes are exposed; IOS-08 requires a separate opt-in. This protocol is private to the
+Only explicit development routes are exposed; IOS-08 and IOS-09 require separate opt-ins. This protocol is private to the
 development harness and intentionally does not impersonate the OpenAPI draft.
 """
 
@@ -33,6 +33,7 @@ if str(ROOT) not in sys.path:
 from aetheria_m0.__main__ import request as core_request
 from aetheria_m0.wire import ProtocolError, RequestRejected
 from .management import ConversationManagement, EXTRA_FIELDS as MANAGEMENT_FIELDS, ROUTES as MANAGEMENT_ROUTES, WRITES as MANAGEMENT_WRITES
+from .context_reset import ContextReset, EXTRA_FIELDS as RESET_FIELDS, ROUTES as RESET_ROUTES, PREVIEW as RESET_PREVIEW_PATH, RESET as RESET_PATH
 
 
 PROTOCOL = 1
@@ -47,7 +48,7 @@ OPERATION_ROUTES = {"/ios04/submit", "/ios04/snapshot", "/ios04/cancel"}
 HISTORY_ROUTES = {"/ios04/history", "/ios04/history-status"}
 SEARCH_ROUTES = {"/ios04/history-search", "/ios04/history-locate"}
 CONVERSATION_ROUTES = {"/ios07/conversations", "/ios07/session"}
-POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES
+POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES
 CONVERSATION_CURSOR_FIELDS = {"owner_id", "character_id", "permission_version", "filter_state", "after"}
 CONVERSATION_ITEM_FIELDS = {"conversation_id", "number", "state", "version", "created_at", "title", "metadata_revision"}
 HISTORY_CURSOR_FIELDS = {"owner_id", "character_id", "conversation_id", "version", "lifecycle",
@@ -111,11 +112,15 @@ class CoreBridge:
 
     def __init__(self, *, output_directory: Path, drop_submit_response: bool = False,
                  multi_conversation: bool = False, conversation_management: bool = False,
-                 drop_management_response: bool = False):
+                 drop_management_response: bool = False, context_reset: bool = False,
+                 drop_reset_response: bool = False):
         if (type(drop_submit_response) is not bool or type(multi_conversation) is not bool
                 or type(conversation_management) is not bool or type(drop_management_response) is not bool
+                or type(context_reset) is not bool or type(drop_reset_response) is not bool
                 or (conversation_management and not multi_conversation)
-                or (drop_management_response and not conversation_management)):
+                or (context_reset and not multi_conversation)
+                or (drop_management_response and not conversation_management)
+                or (drop_reset_response and not context_reset)):
             raise BridgeError("invalid_fixture", 400)
         self.output_directory = Path(output_directory).resolve()
         if self.output_directory == ROOT or ROOT in self.output_directory.parents:
@@ -127,6 +132,9 @@ class CoreBridge:
         self._management = ConversationManagement(self, BridgeError) if conversation_management else None
         self._drop_management_response = drop_management_response
         self._management_dropped = False
+        self._context_reset = ContextReset(self, BridgeError) if context_reset else None
+        self._drop_reset_response = drop_reset_response
+        self._reset_dropped = False
         self._dropped = False
         self._temporary = None
         self._state = None
@@ -254,14 +262,17 @@ class CoreBridge:
 
     def _check_body(self, path, value):
         if ((path in CONVERSATION_ROUTES and not self._multi_conversation)
-                or (path in MANAGEMENT_ROUTES and self._management is None)):
+                or (path in MANAGEMENT_ROUTES and self._management is None)
+                or (path in RESET_ROUTES and self._context_reset is None)):
             raise BridgeError("not_found", 404)
-        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES else COMMON_INPUT
+        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES else COMMON_INPUT
         if path == "/ios07/session":
             identifiers = SCOPE_INPUT - {"core_generation"}
         expected = identifiers | ({"text"} if path == "/ios04/submit" else set())
         if path in MANAGEMENT_ROUTES:
             expected |= MANAGEMENT_FIELDS[path]
+        elif path in RESET_ROUTES:
+            expected |= RESET_FIELDS[path]
         elif path in ("/ios04/history", "/ios07/conversations"):
             expected |= {"cursor"}
         elif path == "/ios04/history-search":
@@ -278,6 +289,8 @@ class CoreBridge:
         scope = self._request_scope(value)
         if path in MANAGEMENT_ROUTES:
             self._management.check(path, value)
+        if path in RESET_ROUTES:
+            self._context_reset.check(path, value)
         if path == "/ios04/submit":
             text = value["text"]
             if not isinstance(text, str) or not text.strip() or len(text) > TEXT_LIMIT:
@@ -786,6 +799,8 @@ class CoreBridge:
                           "conversations": self._conversations(scope, value["cursor"])}
             elif path in MANAGEMENT_ROUTES:
                 result = {**self._envelope(generation, scope), **self._management.dispatch(path, value, scope)}
+            elif path in RESET_ROUTES:
+                result = {**self._envelope(generation, scope), **self._context_reset.dispatch(path, value, scope)}
             elif path == "/ios04/history":
                 result = {**self._envelope(generation, scope), "history": self._history(value["cursor"], scope)}
             elif path == "/ios04/history-status":
@@ -820,6 +835,13 @@ class CoreBridge:
                 self._management_dropped = True
             if path in MANAGEMENT_WRITES:
                 self._management.writes[-1]["response_dropped"] = dropped
+            if path == RESET_PATH:
+                if self._drop_reset_response and not self._reset_dropped:
+                    dropped = True
+                    self._reset_dropped = True
+                self._context_reset.replies[-1]["response_dropped"] = dropped
+            if path == RESET_PREVIEW_PATH:
+                self._context_reset.previews[-1]["response_available"] = True
             if path in HISTORY_ROUTES:
                 self._record_history(path, generation, result)
             elif path in SEARCH_ROUTES:
@@ -957,6 +979,7 @@ class CoreBridge:
                 return json.loads(json.dumps(self._final_audit))
             rows, history, search_contents, conversations = [], [], {}, []
             management_audit = None
+            reset_audit = None
             path = self._state / "core.sqlite" if self._state is not None else None
             if path is not None and path.exists():
                 db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
@@ -1011,6 +1034,8 @@ class CoreBridge:
                             proactive_attempts=db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0],
                             proactive_grants=db.execute("SELECT count(*) FROM proactive_grants").fetchone()[0],
                             proactive_idle_uses=db.execute("SELECT count(*) FROM proactive_idle_use").fetchone()[0])
+                    if self._context_reset is not None:
+                        reset_audit = self._context_reset.audit(db)
                 finally:
                     db.close()
             admitted = self._admissions
@@ -1182,6 +1207,13 @@ class CoreBridge:
                 report.update(management_response_dropped=self._management_dropped,
                               management_writes_truncated=sum(self._request_counts[f"{route}:200"] for route in MANAGEMENT_WRITES)
                               != len(self._management.writes))
+            if self._context_reset is not None:
+                report.update(reset_audit or {"context_reset_matches_ledger": False})
+                report.update(context_reset_response_dropped=self._reset_dropped,
+                              context_reset_previews_truncated=self._request_counts[f"{RESET_PREVIEW_PATH}:200"]
+                              != sum(r.get("response_available") is True for r in self._context_reset.previews),
+                              context_reset_replies_truncated=self._request_counts[f"{RESET_PATH}:200"]
+                              != sum(type(r.get("response_dropped")) is bool for r in self._context_reset.replies))
             return report
 
     def close(self):
