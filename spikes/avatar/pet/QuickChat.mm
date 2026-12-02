@@ -708,7 +708,6 @@ static NSString *failure(NSString *code) {
     _pageStatus.stringValue = @"正在读取…";
     [self clearBasis];
     [_turns removeAllItems];
-    binding[@"continuous_memory"] = _cognitionCapability ?: @0;
     [_persona bindReflection:nil];
     _bindingGeneration = _permission = _conversationVersion = nil;
     [self setMode:nil];
