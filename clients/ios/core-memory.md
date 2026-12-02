@@ -1,3 +1,13 @@
+## 2026-12-02 · Mac 第二次解阻复验与 A26 组合候选
+
+[PR #228 Mac 复验回执](https://github.com/lgw2023/U-AETHERIA/pull/228#issuecomment-7343080754)：实际受测 `dd7f8b13f39264f23ffe9378c8af99d66db4ea1f` / tree `eb25092534979f1266aa071eb3f7e903b9ea75ed`。三个原竞态的 SQLite 结果已修正，前两例 HTTP/outcome 通过；第三例 guarded reject 在权限 1→3 后零写入、not_committed，但首次 POST 502 core_rejected 而非 409 memory_permission_changed。原因是 Peer.call 把私有精确错误折叠为 request_rejected。本机独立副本精确两行补丁后 Store+记忆32/32，全桥首次140/141（原 context-reset 丢回复 RemoteDisconnected 未出现），同一副本复跑141/141。旧失败保留，不视作当前实际 head 正式通过。
+
+远端已将原补丁不变落地于 `28bc5f85163765a4b9550a3246741dd902c61a9c`，新增 m0.tests.test_memory_review_wire 的六项实际 Peer NDJSON 隔离回归，原 wire 5/6、补丁后6/6。仅 method=memory_review_guarded、非 SDK 且精确 memory_permission_changed 才透传；不扩大 PUBLIC_ERRORS，不将通用 request_rejected/502猜测为权限变化。使用实际 Peer.call/read/send/receive，内存 transport 和 conversation 常量 stub；不是完整 Host/Core 或 Mac。A26 的 wire 也应用同一两行，原 A26 blob 4f73a0cae65b1483dc3a7e0130c70e1d74231c74，修正 blob 1d11d588c6e777903fdccd8e29cd3af7a13b788c，隔离6/6。
+
+main 已合入 A26 #229，实际提交 `a2b947735d785c0c094147aa45cddc11e574d653` / tree `6d4c06643e9c0227e9ac5d8e416935a63eb2dd5d`，Store.VERSION=20。IOS-11 分支整合此 main；以 A26 完整树为基底，四个重合文件 core.py/host.py/memory.py/wire.py 分别只移植原 guarded capability/dispatch、精确 Host 字段、交易 helper 和两行透传；保持 A26 role_observation/reflection、旧审核与新增 PUBLIC_ERRORS。没有新增迁移。新组合未实跑完整仓库/Mac；不得引用 schema19 的32项、141项或旧4+15门禁作为当前组合结果。
+
+本地优先在实际合并 head 跑 wire、Store authority、旧 Memory/A25/A26、真实 HTTP 第三例，确认 409 + 零写入 + not_committed。再跑全桥并针对原 context-reset RemoteDisconnected 偶发失败进行确定性诊断和保留失败证据；不得用简单重跑或放宽断言掩盖问题。按当前 Store.VERSION 精确检查 schema20；迁移 019→020 与 A26 旧数据兼容，原十表外还要以实际 SQL 检查 role_observations、reflection_grants、reflection_attempts、reflection_evidence_review、reflection_text_grants，普通 IOS-11 本机提取夹具全部为零；独立 A26 合法种子另证。确认 guarded 修改没有破坏 A26 来源/记忆失效与依赖人格投影，实际遗忘观察后撤销派生字段、原 A25/A26 额度及用途授权不扩大。之后继续产品 Swift/SwiftUI、正式16阶段、第10原生桥和同次记忆附件。全程保留 Draft/Open、Actions关闭、不访问真实资料或 Provider。Mac 桌宠常驻要求按实际受影响范围及 AGENTS 执行，不能把 A26 原正式观测冒充新组合实测。
+
 # IOS-11 记忆中心：共享 Core 解阻候选
 
 关联 #227/#228 和 [共享 Core 新契约](../../docs/quality/ios11-memory-review-authority.md)。以 Mac 已复现提交 `0a3dcb97d922a063d761539bc920403a7bdd9361`（tree 8edce0a29874f571e1ed7a1234992c6749da0356）为直接基线；保留旧三例原始证据与 4+15 基线验收回执。当前是修复候选，不是新正式 Mac 验收。A25+IOS-10 schema19 原生组合已于旧提交补齐，后续仍按最终干净提交完整跑。

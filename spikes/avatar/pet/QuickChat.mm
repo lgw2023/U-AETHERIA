@@ -70,7 +70,7 @@ static NSString *failure(NSString *code) {
     NSTextField *_mode;
     NSPopover *_basis;
     NSTextView *_basisText;
-    NSNumber *_bindingGeneration, *_assistedCapability;
+    NSNumber *_bindingGeneration, *_assistedCapability, *_observationCapability;
     NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
@@ -708,6 +708,7 @@ static NSString *failure(NSString *code) {
     _pageStatus.stringValue = @"正在读取…";
     [self clearBasis];
     [_turns removeAllItems];
+    [_persona bindReflection:nil];
     _bindingGeneration = _permission = _conversationVersion = nil;
     [self setMode:nil];
     [_memory clearSources];
@@ -866,6 +867,7 @@ static NSString *failure(NSString *code) {
             self->_socialOwner = socialOwner;
             self->_openSocial.toolTip = socialOwner ? nil : @"请升级本机 Core 以审核关系与角色情绪";
             self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
+            self->_observationCapability = r[@"role_observation"];
             self->_assistedCapability = r[@"assisted_memory"];
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_newCharacter.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
@@ -1153,8 +1155,10 @@ static NSString *failure(NSString *code) {
     _bindingGeneration = r[@"binding_generation"];
     binding[@"binding_generation"] = _bindingGeneration;
     if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
+    [_persona bindReflection:(!_archived && [_observationCapability boolValue]) ? binding : nil];
     if (!_archived) {
         NSMutableDictionary *memoryBinding = [binding mutableCopy];
+        memoryBinding[@"role_observation"] = _observationCapability ?: @0;
         memoryBinding[@"assisted_memory"] = _assistedCapability ?: @0;
         [_memory bind:memoryBinding title:_heading.stringValue];
     }

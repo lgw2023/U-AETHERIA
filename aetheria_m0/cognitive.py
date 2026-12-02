@@ -486,7 +486,7 @@ class CognitiveContextOrchestrator:
             persona_version = self.store.persona.current(scope[:2])
             excluded_fields = {}
             fields = self.store.persona.live_fields(scope, policy["permission_version"], persona_version,
-                                                   excluded=excluded_fields)
+                                                   excluded=excluded_fields, recipient=request.recipient)
             optional["persona"] = block("persona", (
                 ContextUnit(payload, {**ref, "content_sha256": sha256(history.encode(payload)).hexdigest()})
                 for payload, ref in fields.values()
@@ -692,7 +692,7 @@ class CognitiveContextOrchestrator:
         expires = []
         refs = manifest["included_refs"].get("persona", ())
         fields = {} if blocked else self.store.persona.live_fields(
-            scope, manifest["permission_version"], version, fields={r["field_id"] for r in refs})
+            scope, manifest["permission_version"], version, fields={r["field_id"] for r in refs}, recipient=recipient)
         for ref in refs:
             field = ref["field_id"]
             item = {"field": field, "status": "unavailable" if blocked else "invalid"}
@@ -772,7 +772,7 @@ class CognitiveContextOrchestrator:
                     issues.append(ContextIssue("memory", "memory_use_revoked", ref))
         if strategy == LIVE_PERSONA_STRATEGY:
             fields = self.store.persona.live_fields(scope, revision, manifest["persona_version"],
-                                                   fields={ref["field_id"] for ref in selected.get("persona", ())})
+                                                   fields={ref["field_id"] for ref in selected.get("persona", ())}, recipient=recipient)
             for ref in selected.get("persona", ()):
                 current = fields.get(ref["field_id"])
                 if (not current or any(ref.get(k) != v for k, v in current[1].items())

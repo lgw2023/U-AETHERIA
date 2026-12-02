@@ -121,12 +121,12 @@ class ProactiveGeneration:
         binding.update(character_id=scope.character_id, purpose=purpose,
                        permission_version=core.store.identity.get(scope.character_id)["permission_version"],
                        revision=core.settings.revision(route), route_revision=route.revision,
-                       max_tokens=min(256 if purpose == "memory_extraction" else 128, info["max_output_tokens"]), persona_allowed=route.persona_enabled)
+                       max_tokens=min(256 if purpose in ("memory_extraction", "persona_reflection") else 128, info["max_output_tokens"]), persona_allowed=route.persona_enabled)
         # An environment credential has no Keychain generation. Bind its actual selection privately.
         binding["credential_tag"] = self.credential_tag(key)
         if purpose != "scheduled_check_in":
             binding.update(core.settings.scope, categories=["selected_owner_text"] if purpose == "memory_extraction"
-                           else ["approved_character_memory"])
+                           else ["selected_role_observations"] if purpose == "persona_reflection" else ["approved_character_memory"])
             del binding["persona_allowed"]
         identity = digest(binding)
         # A returning recipient retains its spent allowance across A14 edits and A17 rotations.
@@ -197,7 +197,7 @@ class ProactiveGeneration:
         return text, sha256((INSTRUCTION + "\0" + text).encode()).hexdigest(), refs, grant
 
     def admit(self, event, presence, settings, now):
-        if self.core.assisted.active or (self.task and not self.task.done()):
+        if self.core.reflection.active or self.core.assisted.active or (self.task and not self.task.done()):
             raise Rejected("busy")
         _, fingerprint, refs, grant = self.snapshot(presence.scope, settings)
         if self.used(grant["budget_id"]) >= grant["max_calls"]:
