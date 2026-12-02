@@ -46,7 +46,7 @@ def classify(text):
 def discover(store, operation, clock=now_ms):
     db = store.db
     row = db.execute("""
-        SELECT s.id,s.character_id,x.source_event_id,x.history_seq,h.content,s.opened_at
+        SELECT s.id,s.character_id,x.source_event_id,x.history_seq,x.received_at,h.content,s.opened_at
         FROM conversation_turns q JOIN cognition_scopes s ON s.conversation_id=q.conversation_id
         JOIN conversation_history h ON h.operation=q.operation AND h.entry_key='user'
         JOIN experience_sources x ON x.history_seq=h.seq AND x.actor_id=s.actor_id
@@ -57,7 +57,7 @@ def discover(store, operation, clock=now_ms):
     if not row or not (match := classify(row["content"])):
         return
     now = clock()
-    if now < row["opened_at"]:
+    if now < max(row["opened_at"],row["received_at"]) or now-row["received_at"]>=DAY:
         return
     db.execute("UPDATE cognition_opportunities SET status='expired' WHERE status='pending' AND expires_at<=?", (now,))
     counts = db.execute("SELECT count(*),count(*) FILTER(WHERE character_id=?) FROM cognition_opportunities WHERE status='pending'",
@@ -68,5 +68,5 @@ def discover(store, operation, clock=now_ms):
     db.execute("""INSERT INTO cognition_opportunities VALUES (?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(source_event_id) DO NOTHING""",
                (row["source_event_id"], row["id"], row["character_id"], *match, RULES,
-                hash_text(row["content"]), now, now+DAY, "queue_full" if counts[0]>=32 or counts[1]>=16 else "pending",
+                hash_text(row["content"]), now, row["received_at"]+DAY, "queue_full" if counts[0]>=32 or counts[1]>=16 else "pending",
                 grant[0] if grant and match[0]=="owner_fact" else None))

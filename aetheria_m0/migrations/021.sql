@@ -31,6 +31,7 @@ CREATE TABLE continuous_attempts (
 );
 CREATE INDEX continuous_spend ON continuous_attempts(grant_id);
 CREATE INDEX continuous_interval ON continuous_attempts(admitted_at DESC);
+CREATE INDEX continuous_sent_interval ON continuous_attempts(sent_at DESC) WHERE sent_at IS NOT NULL;
 CREATE INDEX continuous_running ON continuous_attempts(status) WHERE status='admitted';
 CREATE TABLE continuous_results (
  evidence_id TEXT PRIMARY KEY REFERENCES memory_evidence(id), attempt_id TEXT UNIQUE NOT NULL REFERENCES continuous_attempts(attempt_id),
@@ -49,6 +50,10 @@ CREATE TABLE growth_dismissals (
  scope_id TEXT NOT NULL REFERENCES cognition_scopes(id), signature TEXT NOT NULL, dismissed_at INTEGER NOT NULL,
  PRIMARY KEY(scope_id,signature)
 );
+CREATE INDEX growth_dismissed ON growth_dismissals(signature);
+CREATE TABLE growth_reviews (
+ signature TEXT PRIMARY KEY, attempt_id TEXT NOT NULL UNIQUE REFERENCES reflection_attempts(attempt_id)
+);
 CREATE TRIGGER cognition_retire AFTER UPDATE OF mode ON cognition_scopes WHEN NEW.mode IN ('closed','paused')
 BEGIN
  UPDATE cognition_opportunities SET status=NEW.mode WHERE scope_id=NEW.id AND status='pending';
@@ -65,6 +70,15 @@ CREATE TRIGGER continuous_chat_priority AFTER INSERT ON queue
  BEGIN UPDATE continuous_attempts SET status='chat_priority' WHERE status='admitted'; END;
 CREATE TRIGGER continuous_end AFTER UPDATE OF status ON continuous_attempts WHEN OLD.status='admitted'
  BEGIN UPDATE cognition_opportunities SET status=NEW.status WHERE source_event_id=NEW.source_event_id; END;
+CREATE TRIGGER cognition_manual_observation AFTER INSERT ON role_observations
+ BEGIN UPDATE cognition_opportunities SET status='owner_review' WHERE status='pending' AND source_event_id=(
+   SELECT source_event_id FROM memory_evidence WHERE id=NEW.evidence_id); END;
+CREATE TRIGGER cognition_manual_extraction AFTER INSERT ON memory_extractions WHEN NEW.candidate_id IS NOT NULL
+ BEGIN UPDATE cognition_opportunities SET status='owner_review' WHERE status='pending' AND source_event_id=(
+   SELECT source_event_id FROM memory_evidence WHERE id=NEW.evidence_id); END;
+CREATE TRIGGER cognition_assisted_result AFTER INSERT ON assisted_results
+ BEGIN UPDATE cognition_opportunities SET status='owner_extraction' WHERE status='pending' AND source_event_id=(
+   SELECT source_event_id FROM memory_evidence WHERE id=NEW.evidence_id); END;
 CREATE TRIGGER continuous_revoke AFTER UPDATE OF enabled ON continuous_grants WHEN NEW.enabled=0
  BEGIN
  UPDATE continuous_attempts SET status='revoked' WHERE grant_id=NEW.id AND status='admitted';

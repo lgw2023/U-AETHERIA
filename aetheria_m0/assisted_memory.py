@@ -282,6 +282,7 @@ class AssistedMemory:
                 self.validate(scope,key)
                 await adapter.bridge.call("admit" + self.bridge_name, dict(text=plan["text"], instruction=plan["instruction"],
                                                                   deadline=self.fetch_deadline(scope, row)))
+                self.validate(scope,key)
                 message = await adapter.prompt(plan["text"])
                 event = asyncio.create_task(adapter.next_event())
                 try:

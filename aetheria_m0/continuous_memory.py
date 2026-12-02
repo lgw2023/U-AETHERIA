@@ -11,7 +11,7 @@ from .memory import digest
 from .reflection_contract import FIELDS
 
 COMMANDS = {
-    "cognition_depart": (), "cognition_status": (), "cognition_mode": ("mode", "revision"),
+    "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
     "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
     "cognition_revoke": ("revision",), "cognition_ignore": ("source_event_id",),
     "cognition_growth": ("field_id",), "cognition_dismiss": ("field_id", "signature"),
@@ -122,14 +122,14 @@ class ContinuousMemory(AssistedMemory):
         return dict(review=review, used=used, sent=sent, maximum=maximum, days=days,
                     **{k:v for k,v in binding.items() if k!="credential_tag"}), identity, binding
 
-    def status(self, scope):
+    def status(self, scope, before=None):
         now = self.clock()
         setting = self.current(scope)
         grant = self.grant(setting)
         rows = self.db.execute("""
-            SELECT o.source_event_id,o.kind,o.topic,o.status,o.expires_at,s.permission_version,x.history_seq AS seq,
+            SELECT o.rowid AS cursor,o.source_event_id,o.kind,o.topic,o.status,o.expires_at,s.permission_version,x.history_seq AS seq,
                    a.request_key,a.attempt_id,a.sent_at,r.candidate_id,c.status AS review_status,
-                   CASE WHEN s.permission_version=p.permission_version AND v.state='active'
+                   CASE WHEN s.mode!='closed' AND s.permission_version=p.permission_version AND v.state='active'
                        AND v.context_generation=s.context_generation AND q.withdrawn_at IS NULL
                        AND NOT EXISTS(SELECT 1 FROM memory_suppressed_turns t WHERE t.operation=x.operation)
                        THEN h.content END AS text
@@ -139,11 +139,11 @@ class ContinuousMemory(AssistedMemory):
             JOIN conversations v ON v.id=s.conversation_id LEFT JOIN continuous_attempts a USING(source_event_id)
             LEFT JOIN continuous_results r USING(attempt_id) LEFT JOIN memory_candidates c ON c.id=r.candidate_id
             WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
-            ORDER BY o.created_at DESC, x.history_seq DESC LIMIT 32""", scope).fetchall()
+            AND o.rowid<? ORDER BY o.rowid DESC LIMIT 33""", (*scope,before if before is not None else 2**63-1)).fetchall()
         used, sent = self.usage(scope)
-        last = self.db.execute("SELECT max(admitted_at) FROM continuous_attempts").fetchone()[0]
+        last = self.db.execute("SELECT max(last_at) FROM (SELECT max(admitted_at) AS last_at FROM continuous_attempts UNION ALL SELECT max(sent_at) FROM continuous_attempts)").fetchone()[0]
         return dict(mode=setting["mode"] if setting else "closed", revision=self.revision(scope),
-                    items=[dict(row) for row in rows], used=used, sent=sent,
+                    items=[dict(row) for row in rows[:32]], next_cursor=rows[31]["cursor"] if len(rows)>32 else None, used=used, sent=sent,
                     maximum=grant["max_calls"] if grant else 0, expires_at=grant["expires_at"] if grant else None,
                     next_at=last+INTERVAL if last is not None else now,
                     pending=self.db.execute("""SELECT count(*) FROM memory_candidates WHERE owner_id=?
@@ -151,7 +151,7 @@ class ContinuousMemory(AssistedMemory):
                         (*scope[:2], self.memory.access(scope.character_id)[1])).fetchone()[0])
 
     def growth(self, scope, setting, field):
-        if field not in FIELDS:
+        if not isinstance(field,str) or field not in FIELDS:
             raise Rejected("invalid_request")
         persona = self.core.store.persona
         if not setting or setting["mode"]!="local" or persona.paused(scope[:2]) or persona.writable(scope[:2],field)["locked"]:
@@ -179,10 +179,20 @@ class ContinuousMemory(AssistedMemory):
                 break
         if len(items)<2:
             return {"items":[]}
-        signature = digest([*scope,field,persona.current(scope[:2]),items])
-        if self.db.execute("SELECT 1 FROM growth_dismissals WHERE signature=?", (signature,)).fetchone():
+        signature = self.growth_signature(scope,field,persona.current(scope[:2]),items)
+        if self.db.execute("""SELECT 1 FROM growth_dismissals WHERE signature=?
+                           UNION ALL SELECT 1 FROM growth_reviews WHERE signature=?""", (signature,signature)).fetchone():
             return {"items":[]}
         return dict(items=items, signature=signature)
+
+    @staticmethod
+    def growth_signature(scope, field, version, evidence):
+        return digest([*scope,field,version,sorted((r["memory_id"],r["memory_version"],r["evidence_id"]) for r in evidence)])
+
+    def record_reflection(self, scope, plan, attempt):
+        if self.current(scope):
+            signature = self.growth_signature(scope,plan["field"],plan["persona_version"],plan["evidence"])
+            self.db.execute("INSERT OR IGNORE INTO growth_reviews VALUES (?,?)",(signature,attempt))
 
     def command(self, scope, method, req, valid_id):
         if (not scope.conversation_id or req.get("owner_id")!=scope.owner_id
@@ -200,6 +210,11 @@ class ContinuousMemory(AssistedMemory):
             setting = self.current(scope)
             if "revision" in req and req["revision"]!=self.revision(scope):
                 raise Rejected("version_conflict")
+            if method=="cognition_history":
+                before=req["before"]
+                if type(before) is not int or not 1<=before<2**63:
+                    raise Rejected("invalid_cursor")
+                return self.status(scope,before)
             if method=="cognition_mode":
                 self.change_mode(scope,setting,req["mode"])
             elif method=="cognition_revoke":
@@ -263,10 +278,14 @@ class ContinuousMemory(AssistedMemory):
         if (self.active or setting["mode"]!="local" or not grant or not self.available(scope,now)
                 or not grant["starts_at"]<=now<grant["expires_at"]):
             return
+        try:
+            self.binding(scope)
+        except Rejected:
+            return
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            last = self.db.execute("SELECT max(admitted_at) FROM continuous_attempts").fetchone()[0]
-            if last is not None and now-last<INTERVAL or self.usage(scope)[0]>=grant["max_calls"]:
+            last = self.db.execute("SELECT max(last_at) FROM (SELECT max(admitted_at) AS last_at FROM continuous_attempts UNION ALL SELECT max(sent_at) FROM continuous_attempts)").fetchone()[0]
+            if (last is not None and now-last<INTERVAL) or self.usage(scope)[0]>=grant["max_calls"]:
                 return
             row = self.db.execute("""SELECT * FROM cognition_opportunities WHERE scope_id=? AND status='pending'
                 AND grant_id=? AND created_at<=? ORDER BY created_at,rowid LIMIT 1""",(setting["id"],grant["id"],now)).fetchone()
@@ -300,12 +319,19 @@ class ContinuousMemory(AssistedMemory):
                 or self.db.execute("SELECT 1 FROM extraction_attempts WHERE source_event_id=? AND (status='admitted' OR sent_at IS NOT NULL)",
                                    (opp["source_event_id"],)).fetchone()):
             raise Rejected("source_ineligible")
-        return dict(text=text, instruction=assisted_claim.INSTRUCTION, model=binding["model"])
+        return dict(text=text, topic=opp["topic"], instruction=assisted_claim.INSTRUCTION, model=binding["model"])
+
+    def parse_result(self, raw, plan):
+        proposal = super().parse_result(raw, plan)
+        if proposal and proposal[0].topic!=plan["topic"]:
+            raise Rejected("invalid_output")
+        return proposal
 
     def fetch_deadline(self, scope, row):
         p = self.core.proactive
         now = self.clock()
-        return min(now+2000, now+int(1000*(p.presence.lease_until-p.monotonic())),
+        _, context_until = p.context.state(scope)
+        return min(context_until or now+2000, now+2000, now+int(1000*(p.presence.lease_until-p.monotonic())),
                    (now//60_000+1)*60_000)
 
     def validate(self, scope, key):

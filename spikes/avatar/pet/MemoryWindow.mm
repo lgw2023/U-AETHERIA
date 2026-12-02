@@ -398,10 +398,13 @@ static id cursor(NSDictionary *page) {
     }
     if (!_opportunities.numberOfItems) [_opportunities addItemWithTitle:@"此会话暂无机会"];
     _cognitionAction = [NSPopUpButton new];
+    [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
+    [_opportunities setAccessibilityLabel:@"认知机会"];
     NSDictionary *names = @{@"local":closed ? @"开启本机发现" : @"恢复本机发现", @"paused":@"暂停发现与提取",
         @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"revoke":@"撤销后台模型授权",
-        @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
+        @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObject:local ? @"paused" : @"local"];
+    if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
     if (!closed) [actions addObject:@"closed"];
     if (local) [actions addObject:@"review"];
     if ([state[@"maximum"] integerValue]) [actions addObject:@"revoke"];
@@ -440,6 +443,7 @@ static id cursor(NSDictionary *page) {
         }
         NSString *method=@"cognition_mode";
         NSDictionary *args=@{@"revision":state[@"revision"],@"mode":action};
+        if ([action isEqual:@"older"]) { method=@"cognition_history"; args=@{@"before":state[@"next_cursor"]}; }
         if ([action isEqual:@"revoke"]) { method=@"cognition_revoke"; args=@{@"revision":state[@"revision"]}; }
         if ([action isEqual:@"ignore"]) { method=@"cognition_ignore"; args=@{@"source_event_id":item[@"source_event_id"]}; }
         [self rpc:method fields:args done:^(NSDictionary *r){
