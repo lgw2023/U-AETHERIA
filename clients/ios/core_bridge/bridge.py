@@ -36,6 +36,7 @@ from .management import ConversationManagement, EXTRA_FIELDS as MANAGEMENT_FIELD
 from .context_reset import ContextReset, EXTRA_FIELDS as RESET_FIELDS, ROUTES as RESET_ROUTES, PREVIEW as RESET_PREVIEW_PATH, RESET as RESET_PATH
 from .role_selection import RoleSelection, EXTRA_FIELDS as ROLE_FIELDS, ROUTES as ROLE_ROUTES
 from .memory_center import MemoryCenter, EXTRA_FIELDS as MEMORY_FIELDS, ROUTES as MEMORY_ROUTES, REVIEW as MEMORY_REVIEW
+from .persona_center import PersonaCenter, EXTRA_FIELDS as PERSONA_FIELDS, ROUTES as PERSONA_ROUTES, CONTROL as PERSONA_CONTROL
 
 
 PROTOCOL = 1
@@ -50,7 +51,7 @@ OPERATION_ROUTES = {"/ios04/submit", "/ios04/snapshot", "/ios04/cancel"}
 HISTORY_ROUTES = {"/ios04/history", "/ios04/history-status"}
 SEARCH_ROUTES = {"/ios04/history-search", "/ios04/history-locate"}
 CONVERSATION_ROUTES = {"/ios07/conversations", "/ios07/session"}
-POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES
+POST_ROUTES = OPERATION_ROUTES | HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES | PERSONA_ROUTES
 CONVERSATION_CURSOR_FIELDS = {"owner_id", "character_id", "permission_version", "filter_state", "after"}
 CONVERSATION_ITEM_FIELDS = {"conversation_id", "number", "state", "version", "created_at", "title", "metadata_revision"}
 HISTORY_CURSOR_FIELDS = {"owner_id", "character_id", "conversation_id", "version", "lifecycle",
@@ -116,13 +117,16 @@ class CoreBridge:
                  multi_conversation: bool = False, conversation_management: bool = False,
                  drop_management_response: bool = False, context_reset: bool = False,
                  drop_reset_response: bool = False, role_selection: bool = False,
-                 memory_center: bool = False, drop_memory_response: bool = False):
+                 memory_center: bool = False, drop_memory_response: bool = False,
+                 persona_center: bool = False, drop_persona_response: bool = False):
         if (type(drop_submit_response) is not bool or type(multi_conversation) is not bool
                 or type(conversation_management) is not bool or type(drop_management_response) is not bool
                 or type(context_reset) is not bool or type(drop_reset_response) is not bool
                 or (conversation_management and not multi_conversation)
                 or type(role_selection) is not bool or (role_selection and not multi_conversation)
                 or type(memory_center) is not bool or (memory_center and not role_selection)
+                or type(persona_center) is not bool or (persona_center and not role_selection)
+                or type(drop_persona_response) is not bool or (drop_persona_response and not persona_center)
                 or type(drop_memory_response) is not bool or (drop_memory_response and not memory_center)
                 or (context_reset and not multi_conversation)
                 or (drop_management_response and not conversation_management)
@@ -141,6 +145,9 @@ class CoreBridge:
         self._context_reset = ContextReset(self, BridgeError) if context_reset else None
         self._roles = RoleSelection(self, BridgeError) if role_selection else None
         self._memory = MemoryCenter(self, BridgeError) if memory_center else None
+        self._persona = PersonaCenter(self, BridgeError) if persona_center else None
+        self._drop_persona_response = drop_persona_response
+        self._persona_dropped = False
         self._drop_memory_response = drop_memory_response
         self._memory_dropped = False
         self._drop_reset_response = drop_reset_response
@@ -250,6 +257,10 @@ class CoreBridge:
                           "memory_review", "memory_review_guarded", "memory_review_outcome"}:
                 safe = {**SAFE_ERRORS, **{k: 409 for k in ("review_closed", "evidence_unavailable", "sensitive",
                         "subject_unresolved", "proposal_unverified", "memory_conflict", "memory_permission_changed")}}
+            if method in {"persona_control_stamp", "persona_control_guarded", "persona_control_outcome",
+                          "persona_get", "persona_versions", "persona_candidates", "persona_inspect"}:
+                safe = {**SAFE_ERRORS, **{k: 409 for k in ("review_closed", "evidence_unavailable", "field_locked",
+                        "field_read_only", "proposal_unverified", "persona_permission_changed")}}
             raise BridgeError(code if code in safe else "core_rejected", safe.get(code, 502)) from None
         except (OSError, EOFError, TimeoutError, ProtocolError):
             raise BridgeError("core_unavailable") from None
@@ -279,9 +290,10 @@ class CoreBridge:
                 or (path in MANAGEMENT_ROUTES and self._management is None)
                 or (path in RESET_ROUTES and self._context_reset is None)
                 or (path in ROLE_ROUTES and self._roles is None)
-                or (path in MEMORY_ROUTES and self._memory is None)):
+                or (path in MEMORY_ROUTES and self._memory is None)
+                or (path in PERSONA_ROUTES and self._persona is None)):
             raise BridgeError("not_found", 404)
-        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES else COMMON_INPUT
+        identifiers = SCOPE_INPUT if path in HISTORY_ROUTES | SEARCH_ROUTES | CONVERSATION_ROUTES | MANAGEMENT_ROUTES | RESET_ROUTES | ROLE_ROUTES | MEMORY_ROUTES | PERSONA_ROUTES else COMMON_INPUT
         if path == "/ios07/session":
             identifiers = SCOPE_INPUT - {"core_generation"}
         expected = identifiers | ({"text"} if path == "/ios04/submit" else set())
@@ -293,6 +305,8 @@ class CoreBridge:
             expected |= ROLE_FIELDS[path]
         elif path in MEMORY_ROUTES:
             expected |= MEMORY_FIELDS[path]
+        elif path in PERSONA_ROUTES:
+            expected |= PERSONA_FIELDS[path]
         elif path in ("/ios04/history", "/ios07/conversations"):
             expected |= {"cursor"}
         elif path == "/ios04/history-search":
@@ -318,6 +332,8 @@ class CoreBridge:
             self._roles.check(path, value)
         if path in MEMORY_ROUTES:
             self._memory.check(path, value)
+        if path in PERSONA_ROUTES:
+            self._persona.check(path, value)
         if path in MANAGEMENT_ROUTES:
             self._management.check(path, value)
         if path in RESET_ROUTES:
@@ -837,6 +853,8 @@ class CoreBridge:
                 result = {**self._envelope(generation, scope), **self._roles.dispatch(path, value, scope)}
             elif path in MEMORY_ROUTES:
                 result = {**self._envelope(generation, scope), **self._memory.dispatch(path, value, scope)}
+            elif path in PERSONA_ROUTES:
+                result = {**self._envelope(generation, scope), **self._persona.dispatch(path, value, scope)}
             elif path in MANAGEMENT_ROUTES:
                 result = {**self._envelope(generation, scope), **self._management.dispatch(path, value, scope)}
             elif path in RESET_ROUTES:
@@ -889,6 +907,11 @@ class CoreBridge:
                     dropped = True
                     self._memory_dropped = True
                 self._memory.record(path, value, scope, result, dropped=dropped)
+            if path in PERSONA_ROUTES:
+                if path == PERSONA_CONTROL and self._drop_persona_response and not self._persona_dropped:
+                    dropped = True
+                    self._persona_dropped = True
+                self._persona.record(path, value, scope, result, dropped=dropped)
             if path in HISTORY_ROUTES:
                 self._record_history(path, generation, result)
             elif path in SEARCH_ROUTES:
@@ -1029,6 +1052,7 @@ class CoreBridge:
             reset_audit = None
             role_audit = None
             memory_audit = None
+            persona_audit = None
             path = self._state / "core.sqlite" if self._state is not None else None
             if path is not None and path.exists():
                 db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
@@ -1089,6 +1113,8 @@ class CoreBridge:
                         role_audit = self._roles.audit(db)
                     if self._memory is not None:
                         memory_audit = self._memory.audit(db)
+                    if self._persona is not None:
+                        persona_audit = self._persona.audit(db)
                 finally:
                     db.close()
             admitted = self._admissions
@@ -1282,6 +1308,13 @@ class CoreBridge:
                               != len(self._memory.reads),
                               memory_replies_truncated=self._request_counts[f"{MEMORY_REVIEW}:200"]
                               != sum(type(row.get("response_dropped")) is bool for row in self._memory.replies))
+            if self._persona is not None:
+                report.update(persona_audit or {"persona_receipts_match_ledger": False})
+                report.update(persona_center=True, persona_response_dropped=self._persona_dropped,
+                              persona_reads_truncated=sum(self._request_counts[f"{route}:200"] for route in PERSONA_ROUTES - {PERSONA_CONTROL})
+                              != len(self._persona.reads),
+                              persona_replies_truncated=self._request_counts[f"{PERSONA_CONTROL}:200"]
+                              != sum(type(row.get("response_dropped")) is bool for row in self._persona.replies))
             return report
 
     def close(self):
@@ -1338,6 +1371,9 @@ class CoreBridge:
                 if self._memory is not None:
                     report.update(memory_center=True, memory_receipts_match_ledger=False,
                                   memory_reads_truncated=True, memory_replies_truncated=True)
+                if self._persona is not None:
+                    report.update(persona_center=True, persona_receipts_match_ledger=False,
+                                  persona_reads_truncated=True, persona_replies_truncated=True)
             finally:
                 if self._temporary is not None:
                     self._temporary.cleanup()
