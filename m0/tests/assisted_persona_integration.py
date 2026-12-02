@@ -44,6 +44,7 @@ async def run(root, dsh, receiver):
             await send(root,scope,op,text)
             turn = await state(root,scope,op,"completed")
             return op,turn
+        dependency = {}
         for field,one,two,value,scene in CASES:
             refs = []
             for topic,quote in (one,two):
@@ -97,6 +98,41 @@ async def run(root, dsh, receiver):
                               ON t.context_session=b.session WHERE t.operation=?""",(op,)).fetchone()[0])["cognitive_manifest"]
                 uses.append(dict(stage=stage,payload=payload,refs=manifest["included_refs"].get("persona",[])))
             evidence.append(dict(field=field,reflection=body,attempt=receipt,version=accepted["version"],uses=uses))
+            dependency[field] = refs[0]
+        version = evidence[-1]["version"]
+        for report in evidence:
+            field = report["field"]
+            async def allow():
+                reviewed = await cmd("reflection_text_review",field_id=field)
+                await cmd("reflection_text_set",field_id=field,review=reviewed["review"],allow=True)
+            async def projected(stage):
+                text = "字段验证 "+field+" "+stage
+                op,_ = await chat(text)
+                payload = receiver.archives[text].get("persona",[])
+                with sqlite3.connect(root/"core.sqlite") as db:
+                    manifest = json.loads(db.execute("""SELECT metadata FROM context_builds b JOIN conversation_turns t
+                               ON t.context_session=b.session WHERE t.operation=?""",(op,)).fetchone()[0])["cognitive_manifest"]
+                entry = dict(stage=stage,payload=payload,refs=manifest["included_refs"].get("persona",[]))
+                report["uses"].append(entry)
+                return [item for item in payload if item["field"]==field]
+            async def update(action,base,**change):
+                result=await request(root,"persona_control",character_id=scope["character_id"],request_key=new_id(),
+                                     change=dict(action=action,expected_persona_version=base,**change))
+                return result["version"]
+            await allow()
+            base=version
+            manual=dict(value="优先澄清",scene="讨论时")
+            version=await update("edit",version,field_id=field,value=manual)
+            assert await projected("manual")==[dict(field=field,**manual)]
+            version=await update("rollback",version,target_version=base)
+            assert not await projected("restored_requires_consent")
+            await allow()
+            assert await projected("restored_allowed")==report["uses"][1]["payload"]
+            ref=dependency[field]
+            await request(root,"memory_review",character_id=scope["character_id"],target_id=ref["memory_id"],
+                          request_key=new_id(),change=dict(action="forget",expected_version=ref["memory_version"]))
+            assert not await projected("forgotten")
+            assert not (await cmd("reflection_sources",field_id=field,after=0))["items"]
     assert not receiver.discovery_requests
     return evidence
 

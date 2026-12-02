@@ -72,12 +72,13 @@ int main(int argc, const char **argv) {
                     return emit(@{@"controls":rows});
                 }
                 if ([action isEqual:@"close-window"]) return press(attr(window,kAXCloseButtonAttribute));
-                if ([action isEqual:@"companion-choice"] && argc==7) {
+                if (([action isEqual:@"companion-choice"] || [action isEqual:@"companion-selected"]) && argc==7) {
                     NSString *name = [NSString stringWithUTF8String:argv[5]];
                     NSString *choice = [NSString stringWithUTF8String:argv[6]];
                     id container = [name isEqual:@"观察主题"] ? find(window,@"AXSheet",nil,10) : window;
                     id menu = find(container,@"AXPopUpButton",[name isEqual:@"观察主题"] ? nil : name,14);
                     if ([attr(menu,kAXValueAttribute) isEqual:choice]) return 0;
+                    if ([action isEqual:@"companion-selected"]) return 6;
                     id shown = find(menu,@"AXMenuItem",choice,6);
                     if (shown) return press(shown);
                     if (press(menu)) return 6;

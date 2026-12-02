@@ -50,7 +50,10 @@ def renderer_controls(app, bootstrap_pid, helper):
 
     def press(action, *fields):
         try:
-            return until(lambda:act(action, *fields), bool)
+            result = until(lambda:act(action, *fields), bool)
+            if action=="companion-choice":
+                until(lambda:act("companion-selected",*fields),bool)
+            return result
         except AssertionError:
             if fields and (action.startswith("companion-") or action.startswith("memory-")):
                 save(helper.parent/"failed-control.json",dict(action=action,fields=fields,
