@@ -52,7 +52,7 @@ static BOOL writable(NSDictionary *schema) {
     NSURL *_file;
     NSDictionary *_current, *_selected, *_pending;
     NSMutableDictionary *_drafts, *_selections, *_pages;
-    NSDictionary *_reflectionBinding, *_plan, *_textPlan;
+    NSDictionary *_reflectionBinding, *_plan, *_textPlan, *_growth;
     NSString *_reflectionField, *_requestKey;
     NSMutableArray *_choices;
     NSPopUpButton *_reports, *_quota;
@@ -128,12 +128,12 @@ static BOOL writable(NSDictionary *schema) {
     _quota = [NSPopUpButton new];
     for (int i=1; i<=8; ++i) [_quota addItemWithTitle:[NSString stringWithFormat:@"%d 次",i]];
     _selectionRow = [NSStackView stackViewWithViews:@[_reports,[self button:@"addReport" title:@"加入证据"],
-        [self button:@"nextReports" title:@"下一页来源"],[self button:@"previewReports" title:@"核对本次出站"]]];
+        [self button:@"removeReport" title:@"移除末条"],[self button:@"nextReports" title:@"下一页来源"],[self button:@"previewReports" title:@"核对本次出站"]]];
     _reflectionRow = [NSStackView stackViewWithViews:@[_quota,[self button:@"authorizeReports" title:@"设置累计额度"],
         [self button:@"confirmReports" title:@"确认本次反思"],[self button:@"leaveReports" title:@"取消"],
         [self button:@"disableReports" title:@"停用反思"]]];
     NSStackView *uses = [NSStackView stackViewWithViews:@[[self button:@"reflect" title:@"模型辅助成长评估…"],
-        [self button:@"textUse" title:@"允许此字段用于文字聊天…"],[self button:@"receipt" title:@"查看原反思请求"]]];
+        [self button:@"growth" title:@"有新的成长材料…"],[self button:@"dismissGrowth" title:@"忽略本组"],[self button:@"textUse" title:@"允许此字段用于文字聊天…"],[self button:@"receipt" title:@"查看原反思请求"]]];
     _notice = [NSTextField wrappingLabelWithString:@""];
     NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,navigation,picker,scroll,_inputs,actions,uses,_selectionRow,_reflectionRow,recovery,_notice]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
@@ -271,6 +271,10 @@ static BOOL writable(NSDictionary *schema) {
         [_reflectionBinding[@"character_id"] isEqual:_target];
     BOOL reflecting = _reflectionField != nil;
     _selectionRow.hidden = _reflectionRow.hidden = !reflecting;
+    BOOL growth = supports && !reflecting && [_growth[@"items"] count]>=2;
+    [self show:@"growth" when:growth enabled:ready];
+    [self show:@"dismissGrowth" when:growth enabled:ready];
+    [self show:@"removeReport" when:reflecting enabled:ready && !_plan && !_running && _choices.count];
     [self show:@"reflect" when:supports && !reflecting enabled:ready && !locked && ![_current[@"paused"] boolValue]];
     [self show:@"textUse" when:supports && !reflecting enabled:ready && _current[@"fields"][_selected[@"id"]] != nil];
     _buttons[@"textUse"].title = !_textPlan ? @"文字聊天用途…" : ([_textPlan[@"enabled"] boolValue] ? @"撤销此字段文字用途" : @"允许此字段用于文字聊天");
@@ -312,7 +316,7 @@ static BOOL writable(NSDictionary *schema) {
     NSMutableDictionary *body = [fields mutableCopy];
     body[@"owner_id"] = _owner;
     body[@"character_id"] = _target;
-    if ([method hasPrefix:@"reflection_"]) [body addEntriesFromDictionary:_reflectionBinding];
+    if ([method hasPrefix:@"reflection_"] || [method hasPrefix:@"cognition_"]) [body addEntriesFromDictionary:_reflectionBinding];
     _busy = YES;
     [self controls];
     NSUInteger rev = _revision;
@@ -395,6 +399,7 @@ static BOOL writable(NSDictionary *schema) {
 }
 - (void)selectRow:(id)sender {
     [self clearDetail];
+    _growth=nil;
     NSDictionary *r = _items.selectedItem.representedObject;
     if (!r) { [_selections removeObjectForKey:self.paneKey]; [self controls]; return; }
     _selections[self.paneKey] = [self rowKey:r];
@@ -404,6 +409,12 @@ static BOOL writable(NSDictionary *schema) {
         _detail.string = [NSString stringWithFormat:@"%@ · %@\n当前值　%@\n%@ · %@",label(r[@"field_group"]),label(r[@"id"]),
             valueText(pair),writable(r) ? @"允许手动编辑" : @"只读",[r[@"locked"] boolValue] ? @"建议已锁定" : @"未锁定"];
         [self editPair:pair key:r[@"id"]];
+        if ([_reflectionBinding[@"continuous_memory"] boolValue] && [_reflectionBinding[@"character_id"] isEqual:_target] &&
+            [@[@"expression_style",@"interaction_preference"] containsObject:r[@"id"]]) {
+            [self rpc:@"cognition_growth" fields:@{@"field_id":r[@"id"]} done:^(NSDictionary *reply){
+                if (![self failed:reply]) self->_growth=reply;
+            }];
+        }
     } else if (_pane == Memories) {
         [self sources:r after:nil];
     } else if (self.candidatePane) {
@@ -470,6 +481,7 @@ static BOOL writable(NSDictionary *schema) {
 - (void)bindReflection:(NSDictionary *)binding {
     if ([_reflectionBinding isEqual:binding]) return;
     [self retireReflection];
+    _growth=nil;
     _reflectionBinding = [binding copy];
     _textPlan = nil;
     if (_window.visible) { ++_revision; _busy = NO; [self refresh]; }
@@ -495,6 +507,7 @@ static BOOL writable(NSDictionary *schema) {
         if ([self failed:r]) return;
         [self->_reports removeAllItems];
         for (NSDictionary *report in r[@"items"]) {
+            if ([self->_choices containsObject:report]) continue;
             NSString *title = [NSString stringWithFormat:@"v%@ · %@",report[@"memory_version"],report[@"text"]];
             NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
             item.representedObject = report;
@@ -542,8 +555,30 @@ static BOOL writable(NSDictionary *schema) {
         [self refresh];
     }
 }
+- (void)showSelectedReports {
+    NSMutableString *text=[[NSString stringWithFormat:@"%@ · 当前值 %@",label(_reflectionField),valueText(_current[@"fields"][_reflectionField])] mutableCopy];
+    for (NSDictionary *r in _choices) [text appendFormat:@"\n\n记忆 %@ v%@ · 来源 %@\n原文 %@\n审核后 %@",r[@"memory_id"],r[@"memory_version"],r[@"source_event_id"],r[@"quote"],r[@"text"]];
+    _detail.string=text;
+}
+
 - (BOOL)reflectionAction:(NSString *)key {
-    if ([key isEqual:@"reflect"]) {
+    if ([key isEqual:@"growth"] || [key isEqual:@"dismissGrowth"]) {
+        NSString *field=_selected[@"id"];
+        if (!_growth[@"signature"]) return YES;
+        BOOL dismiss=[key isEqual:@"dismissGrowth"];
+        NSDictionary *fields=dismiss ? @{@"field_id":field,@"signature":_growth[@"signature"]} : @{@"field_id":field};
+        [self rpc:dismiss ? @"cognition_dismiss" : @"cognition_growth" fields:fields done:^(NSDictionary *r){
+            if ([self failed:r]) return;
+            if (dismiss || ![r[@"signature"] isEqual:self->_growth[@"signature"]]) { [self refresh]; return; }
+            self->_reflectionField=field;
+            self->_requestKey=NSUUID.UUID.UUIDString;
+            self->_choices=[r[@"items"] mutableCopy];
+            [self showSelectedReports];
+            [self reportPage:@0];
+        }];
+    } else if ([key isEqual:@"removeReport"]) {
+        [_choices removeLastObject]; [self showSelectedReports]; [self reportPage:@0];
+    } else if ([key isEqual:@"reflect"]) {
         _reflectionField = _selected[@"id"]; _choices = [NSMutableArray new]; _requestKey = NSUUID.UUID.UUIDString;
         _detail.string = [NSString stringWithFormat:@"%@ · 当前值 %@",label(_reflectionField),valueText(_current[@"fields"][_reflectionField])];
         [self reportPage:@0];

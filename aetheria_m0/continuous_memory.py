@@ -1,0 +1,350 @@
+"""Owner-scoped discovery settings and the Core's background extraction lease."""
+import asyncio
+import json
+import shutil
+
+from . import assisted_claim
+from .assisted_memory import AssistedMemory, hash_text
+from .cognition import DAY, RULES, classify
+from .identity import Rejected, Scope, new_id
+from .memory import digest
+from .reflection_contract import FIELDS
+
+COMMANDS = {
+    "cognition_depart": (), "cognition_status": (), "cognition_mode": ("mode", "revision"),
+    "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
+    "cognition_revoke": ("revision",), "cognition_ignore": ("source_event_id",),
+    "cognition_growth": ("field_id",), "cognition_dismiss": ("field_id", "signature"),
+    "cognition_receipt": ("request_key",),
+}
+INTERVAL = 600_000
+
+
+class ContinuousMemory(AssistedMemory):
+    transport = "continuous"
+    bridge_name = "Continuous"
+    result_table = "continuous_results"
+    attempt_table = "continuous_attempts"
+
+    def __init__(self, core):
+        super().__init__(core)
+        self.epoch = new_id()
+        self.clock = core.proactive.clock
+        self.core.store.cognition_clock = self.clock
+
+    @property
+    def root(self):
+        return self.core.config.state / "continuous-runtime"
+
+    def recover(self):
+        with self.db:
+            self.db.execute("UPDATE continuous_attempts SET status='unknown' WHERE status='admitted'")
+        if self.root.is_dir() and not self.root.is_symlink():
+            for path in self.root.iterdir():
+                if not path.is_symlink() and path.is_dir() and self.db.execute(
+                        "SELECT 1 FROM continuous_attempts WHERE attempt_id=?", (path.name,)).fetchone():
+                    shutil.rmtree(path)
+        self.refresh_binding()
+
+    def current(self, scope=None):
+        row = self.db.execute("SELECT * FROM cognition_scopes WHERE mode!='closed'").fetchone()
+        if row and (scope is None or self.scope_of(row)==scope):
+            return row
+
+    @staticmethod
+    def scope_of(row):
+        return Scope(*(row[k] for k in Scope._fields))
+
+    def grant(self, setting):
+        if setting:
+            return self.db.execute("SELECT * FROM continuous_grants WHERE scope_id=? AND enabled=1",
+                                   (setting["id"],)).fetchone()
+
+    def revision(self, scope):
+        # Include closed scopes so an old enable command cannot replay after disable.
+        row = self.db.execute("SELECT id,mode,after_seq FROM cognition_scopes WHERE owner_id=? ORDER BY rowid DESC LIMIT 1",
+                              (scope.owner_id,)).fetchone()
+        grant = self.grant(self.current(scope))
+        return digest([*scope, tuple(row) if row else None, grant["id"] if grant else None])
+
+    def boundary(self):
+        return self.db.execute("SELECT coalesce(max(seq),0) FROM conversation_history").fetchone()[0]
+
+    def binding(self, scope, *, ready=True):
+        return self.core.generation_driver.binding(scope, require_ready=ready, purpose="continuous_memory")
+
+    def revoke_service(self):
+        with self.db:
+            self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE enabled=1")
+
+    def refresh_binding(self):
+        setting = self.current()
+        grant = self.grant(setting)
+        if grant:
+            try:
+                identity = self.binding(self.scope_of(setting),ready=False)[0]
+            except Rejected:
+                identity = None
+            if identity != grant["binding_hash"] or self.clock() >= grant["expires_at"]:
+                self.revoke_service()
+
+    def usage(self, scope):
+        return self.db.execute("""SELECT count(*),count(a.sent_at) FROM cognition_scopes s
+            JOIN continuous_grants g ON g.scope_id=s.id JOIN continuous_attempts a ON a.grant_id=g.id
+            WHERE s.owner_id=? AND s.character_id=?""", scope[:2]).fetchone()
+
+    def change_mode(self, scope, setting, mode):
+        if mode not in ("local", "paused", "closed"):
+            raise Rejected("invalid_request")
+        if setting and setting["mode"] == mode:
+            return
+        if setting:
+            self.db.execute("UPDATE cognition_scopes SET mode=?,after_seq=? WHERE id=?",
+                            (mode,self.boundary(),setting["id"]))
+        elif mode=="local":
+            active, stamp, _ = self.core.proactive.target(scope)
+            if not active:
+                raise Rejected("archived")
+            self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE mode!='closed'")
+            self.db.execute("INSERT INTO cognition_scopes VALUES (?,?,?,?,?,?,?,'local',?,?,?)",
+                            (new_id(),*scope,*stamp,self.boundary(),self.clock(),self.memory.owner_actor()))
+        elif mode!="closed":
+            raise Rejected("stale_binding")
+
+    def review(self, scope, setting, maximum, days):
+        if not setting or setting["mode"]!="local":
+            raise Rejected("stale_binding")
+        used, sent = self.usage(scope)
+        if type(maximum) is not int or not max(1,used)<=maximum<=8 or type(days) is not int or not 1<=days<=7:
+            raise Rejected("invalid_request")
+        identity, _, binding = self.binding(scope)
+        review = digest([self.revision(scope), *scope, identity, used, maximum, days, RULES, assisted_claim.INSTRUCTION])
+        return dict(review=review, used=used, sent=sent, maximum=maximum, days=days,
+                    **{k:v for k,v in binding.items() if k!="credential_tag"}), identity, binding
+
+    def status(self, scope):
+        now = self.clock()
+        setting = self.current(scope)
+        grant = self.grant(setting)
+        rows = self.db.execute("""
+            SELECT o.source_event_id,o.kind,o.topic,o.status,o.expires_at,s.permission_version,x.history_seq AS seq,
+                   a.request_key,a.attempt_id,a.sent_at,r.candidate_id,c.status AS review_status,
+                   CASE WHEN s.permission_version=p.permission_version AND v.state='active'
+                       AND v.context_generation=s.context_generation AND q.withdrawn_at IS NULL
+                       AND NOT EXISTS(SELECT 1 FROM memory_suppressed_turns t WHERE t.operation=x.operation)
+                       THEN h.content END AS text
+            FROM cognition_scopes s JOIN cognition_opportunities o ON o.scope_id=s.id
+            JOIN experience_sources x USING(source_event_id) JOIN conversation_history h ON h.seq=x.history_seq
+            JOIN conversation_turns q ON q.operation=x.operation JOIN characters p ON p.id=s.character_id
+            JOIN conversations v ON v.id=s.conversation_id LEFT JOIN continuous_attempts a USING(source_event_id)
+            LEFT JOIN continuous_results r USING(attempt_id) LEFT JOIN memory_candidates c ON c.id=r.candidate_id
+            WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
+            ORDER BY o.created_at DESC, x.history_seq DESC LIMIT 32""", scope).fetchall()
+        used, sent = self.usage(scope)
+        last = self.db.execute("SELECT max(admitted_at) FROM continuous_attempts").fetchone()[0]
+        return dict(mode=setting["mode"] if setting else "closed", revision=self.revision(scope),
+                    items=[dict(row) for row in rows], used=used, sent=sent,
+                    maximum=grant["max_calls"] if grant else 0, expires_at=grant["expires_at"] if grant else None,
+                    next_at=last+INTERVAL if last is not None else now,
+                    pending=self.db.execute("""SELECT count(*) FROM memory_candidates WHERE owner_id=?
+                        AND character_id=? AND permission_version=? AND status='pending'""",
+                        (*scope[:2], self.memory.access(scope.character_id)[1])).fetchone()[0])
+
+    def growth(self, scope, setting, field):
+        if field not in FIELDS:
+            raise Rejected("invalid_request")
+        persona = self.core.store.persona
+        if not setting or setting["mode"]!="local" or persona.paused(scope[:2]) or persona.writable(scope[:2],field)["locked"]:
+            return {"items":[]}
+        # Select exact reviewed versions in the authorized conversation and generation.
+        rows = self.db.execute("""
+            SELECT l.memory_id,l.version AS memory_version,l.evidence_id FROM role_observations o
+            JOIN memory_source_links l USING(evidence_id) JOIN memory_evidence e ON e.id=l.evidence_id
+            JOIN experience_sources x USING(source_event_id) JOIN conversation_turns q USING(operation)
+            JOIN memory_items i ON i.id=l.memory_id JOIN memory_versions v ON (v.memory_id,v.version)=(l.memory_id,l.version)
+            WHERE (l.owner_id,l.character_id,x.conversation_id)=(?,?,?) AND q.context_generation=?
+            AND i.topic GLOB ? AND v.status='active' AND e.permission_version=?
+            AND NOT EXISTS(SELECT 1 FROM evolution_evidence z WHERE z.source_event_id=x.source_event_id AND z.field_id=?)
+            ORDER BY l.rowid DESC LIMIT 32""", (*scope,setting["context_generation"],"observation."+field+".*",
+                                                 setting["permission_version"],field))
+        items = []
+        for ref in rows:
+            try:
+                item = self.core.reflection.evidence_row(scope,field,setting["permission_version"],dict(ref))
+            except Rejected:
+                continue
+            if all(item["turn_id"]!=r["turn_id"] and item["memory_id"]!=r["memory_id"] for r in items):
+                items.append(item)
+            if len(items)==4:
+                break
+        if len(items)<2:
+            return {"items":[]}
+        signature = digest([*scope,field,persona.current(scope[:2]),items])
+        if self.db.execute("SELECT 1 FROM growth_dismissals WHERE signature=?", (signature,)).fetchone():
+            return {"items":[]}
+        return dict(items=items, signature=signature)
+
+    def command(self, scope, method, req, valid_id):
+        if (not scope.conversation_id or req.get("owner_id")!=scope.owner_id
+                or req.keys()-{"method","id"}!={"owner_id","character_id","conversation_id",*COMMANDS[method]}):
+            raise Rejected("stale_binding")
+        if method=="cognition_depart":
+            with self.db:
+                self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE (owner_id,character_id,conversation_id)=(?,?,?) AND mode!='closed'",scope)
+            return {}
+        self.memory.access(scope.character_id)
+        if self.core.store.conversations.get(scope)["state"]!="active":
+            raise Rejected("archived")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            setting = self.current(scope)
+            if "revision" in req and req["revision"]!=self.revision(scope):
+                raise Rejected("version_conflict")
+            if method=="cognition_mode":
+                self.change_mode(scope,setting,req["mode"])
+            elif method=="cognition_revoke":
+                if setting:
+                    self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
+            elif method=="cognition_ignore":
+                if not setting or not valid_id(req["source_event_id"]):
+                    raise Rejected("invalid_request")
+                self.db.execute("UPDATE cognition_opportunities SET status='ignored' WHERE scope_id=? AND source_event_id=? AND status='pending'",
+                                (setting["id"],req["source_event_id"]))
+                self.db.execute("""UPDATE continuous_attempts SET status='ignored' WHERE status='admitted' AND
+                                source_event_id IN (SELECT source_event_id FROM cognition_opportunities WHERE scope_id=? AND source_event_id=?)""",
+                                (setting["id"],req["source_event_id"]))
+            elif method=="cognition_receipt":
+                row = self.db.execute("""SELECT a.* FROM continuous_attempts a JOIN continuous_grants g ON g.id=a.grant_id
+                    JOIN cognition_scopes s ON s.id=g.scope_id WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
+                    AND a.request_key=?""", (*scope,req["request_key"])).fetchone()
+                if not row:
+                    raise Rejected("not_found")
+                return {k:row[k] for k in ("request_key","attempt_id","status","sent_at")}
+            elif method in ("cognition_growth","cognition_dismiss"):
+                plan = self.growth(scope,setting,req["field_id"])
+                if method=="cognition_growth":
+                    return plan
+                if not plan["items"] or plan["signature"]!=req["signature"]:
+                    raise Rejected("version_conflict")
+                self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
+            elif method in ("cognition_authorize","cognition_review"):
+                plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"])
+                if method=="cognition_review":
+                    return plan
+                if req["review"]!=plan["review"]:
+                    raise Rejected("authorization_changed")
+                now = self.clock()
+                self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
+                self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
+                                (new_id(),setting["id"],identity,json.dumps(binding),req["maximum"],now,
+                                 now+req["days"]*DAY,self.boundary()))
+            return self.status(scope)
+
+    def available(self, scope, now):
+        policy = self.core.proactive
+        p = policy.presence
+        settings = policy.settings(scope)
+        return (p and p.scope==scope and p.available and policy.monotonic()<p.lease_until
+                and not policy.quiet(settings,policy.calendar(now)) and (settings["paused_until"] or 0)<=now
+                and not policy.context.gate(scope) and not policy.open_event()
+                and not self.core.active and not self.core.store.queued() and not self.core.assisted.active
+                and not self.core.reflection.active and not (self.core.generation_driver.task and not self.core.generation_driver.task.done()))
+
+    def tick(self):
+        setting = self.current()
+        if not setting:
+            return
+        self.refresh_binding()
+        now = self.clock()
+        with self.db:
+            self.db.execute("UPDATE cognition_opportunities SET status='expired' WHERE status='pending' AND expires_at<=?",(now,))
+        grant = self.grant(setting)
+        scope = self.scope_of(setting)
+        if (self.active or setting["mode"]!="local" or not grant or not self.available(scope,now)
+                or not grant["starts_at"]<=now<grant["expires_at"]):
+            return
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            last = self.db.execute("SELECT max(admitted_at) FROM continuous_attempts").fetchone()[0]
+            if last is not None and now-last<INTERVAL or self.usage(scope)[0]>=grant["max_calls"]:
+                return
+            row = self.db.execute("""SELECT * FROM cognition_opportunities WHERE scope_id=? AND status='pending'
+                AND grant_id=? AND created_at<=? ORDER BY created_at,rowid LIMIT 1""",(setting["id"],grant["id"],now)).fetchone()
+            if not row:
+                return
+            try:
+                plan = self.plan_for(scope,setting,grant,row)
+            except Rejected as exc:
+                self.db.execute("UPDATE cognition_opportunities SET status=? WHERE source_event_id=?",(str(exc),row["source_event_id"]))
+                return
+            key = new_id()
+            self.db.execute("INSERT INTO continuous_attempts VALUES (?,?,?,?,?,?,'admitted',?,NULL)",
+                            (key,new_id(),grant["id"],row["source_event_id"],hash_text(assisted_claim.INSTRUCTION+"\0"+plan["text"]),self.epoch,now))
+            self.db.execute("UPDATE cognition_opportunities SET status='admitted' WHERE source_event_id=?",(row["source_event_id"],))
+        self.active = key
+        self.task = asyncio.create_task(self.run(scope,key))
+
+    def plan_for(self, scope, setting, grant, opp):
+        now = self.clock()
+        if (not setting or setting["mode"]!="local" or not grant or grant["id"]!=opp["grant_id"]
+                or not grant["starts_at"]<=now<grant["expires_at"] or not opp["created_at"]<=now<opp["expires_at"]
+                or not self.available(scope,now)):
+            raise Rejected("invalidated")
+        identity, _, binding = self.binding(scope)
+        raw, stamp, _ = self.source(scope,opp["source_event_id"])
+        text = raw["content"]
+        if (identity!=grant["binding_hash"] or stamp!=tuple(setting[k] for k in ("permission_version","conversation_version","context_generation"))
+                or raw["history_seq"]<=max(setting["after_seq"],grant["after_seq"]) or hash_text(text)!=opp["source_hash"]
+                or opp["rules"]!=RULES or classify(text)!=("owner_fact",opp["topic"])
+                or self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(),opp["topic"])
+                or self.db.execute("SELECT 1 FROM extraction_attempts WHERE source_event_id=? AND (status='admitted' OR sent_at IS NOT NULL)",
+                                   (opp["source_event_id"],)).fetchone()):
+            raise Rejected("source_ineligible")
+        return dict(text=text, instruction=assisted_claim.INSTRUCTION, model=binding["model"])
+
+    def fetch_deadline(self, scope, row):
+        p = self.core.proactive
+        now = self.clock()
+        return min(now+2000, now+int(1000*(p.presence.lease_until-p.monotonic())),
+                   (now//60_000+1)*60_000)
+
+    def validate(self, scope, key):
+        row = self.db.execute("SELECT * FROM continuous_attempts WHERE request_key=?", (key,)).fetchone()
+        if not row or self.active!=key or row["status"]!="admitted" or row["host_epoch"]!=self.epoch:
+            raise Rejected("invalidated")
+        setting = self.current(scope)
+        opp = self.db.execute("SELECT * FROM cognition_opportunities WHERE source_event_id=?", (row["source_event_id"],)).fetchone()
+        return row,self.plan_for(scope,setting,self.grant(setting),opp)
+
+    def end(self, key, status):
+        with self.db:
+            self.db.execute("UPDATE continuous_attempts SET status=? WHERE request_key=? AND status='admitted'",(status,key))
+
+    def clock_changed(self):
+        setting = self.current()
+        if setting:
+            with self.db:
+                self.preempt("clock_changed")
+                self.db.execute("UPDATE cognition_opportunities SET status='clock_changed' WHERE scope_id=? AND status='pending'",
+                                (setting["id"],))
+                self.db.execute("UPDATE cognition_scopes SET after_seq=? WHERE id=?",(self.boundary(),setting["id"]))
+                grant = self.grant(setting)
+                if grant and self.clock()<grant["starts_at"]:
+                    self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=?",(grant["id"],))
+
+    def surface_changed(self):
+        p = self.core.proactive.presence
+        setting = self.current()
+        if not setting:
+            return
+        with self.db:
+            if p and p.scope!=self.scope_of(setting):
+                self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE id=?", (setting["id"],))
+            elif not p or not p.available:
+                self.preempt("surface_lost")
+
+    def preempt(self, reason):
+        # The caller owns the admission transaction. The predecessor exits before the next SDK starts.
+        if self.active:
+            self.db.execute("UPDATE continuous_attempts SET status=? WHERE request_key=? AND status='admitted'",(reason,self.active))
+            return self.task

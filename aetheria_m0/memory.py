@@ -22,6 +22,7 @@ def time_bound(value):
 class Memory:
     def __init__(self, db, identity, extractor=None):
         self.db = db
+        self.result_table = "model_memory_results" if db.execute("PRAGMA user_version").fetchone()[0] >= 21 else "assisted_results"
         self.observations = db.execute('PRAGMA user_version').fetchone()[0] >= 20
         self.assisted = db.execute('PRAGMA user_version').fetchone()[0] >= 19
         self.identity = identity
@@ -88,8 +89,8 @@ class Memory:
                 return {"candidate_id": admitted["candidate_id"]}
             evidence_id = None
             if self.assisted:
-                other = self.db.execute("""
-                    SELECT e.id,e.permission_version,r.candidate_id FROM assisted_results r
+                other = self.db.execute(f"""
+                    SELECT e.id,e.permission_version,r.candidate_id FROM {self.result_table} r
                     JOIN memory_evidence e ON e.id=r.evidence_id
                     WHERE (e.owner_id,e.character_id,e.source_event_id)=(?,?,?)
                 """, (*scope, source_event_id)).fetchone()
@@ -209,7 +210,7 @@ class Memory:
         if self.assisted:
             for ref in rows[:limit]:
                 if ref["permission_version"] == permission and not ref["suppressed"]:
-                    result = self.db.execute("SELECT quote FROM assisted_results WHERE evidence_id=?",
+                    result = self.db.execute(f"SELECT quote FROM {self.result_table} WHERE evidence_id=?",
                                              (ref["evidence_id"],)).fetchone()
                     if not result and self.observations:
                         result = self.db.execute("SELECT quote FROM role_observations WHERE evidence_id=?",
@@ -260,7 +261,7 @@ class Memory:
         if "evidence_unavailable" in blocks:
             candidate["content"] = None
         if self.assisted and not blocks:
-            source = self.db.execute("""SELECT quote,proposed_value,qualifiers,rules_version FROM assisted_results
+            source = self.db.execute(f"""SELECT quote,proposed_value,qualifiers,rules_version FROM {self.result_table}
                                        WHERE candidate_id=? ORDER BY evidence_id LIMIT 1""", (candidate_id,)).fetchone()
             if source:
                 candidate["proposal"] = {**dict(source), "qualifiers": json.loads(source["qualifiers"])}

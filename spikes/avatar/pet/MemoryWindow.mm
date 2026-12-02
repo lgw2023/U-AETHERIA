@@ -40,6 +40,9 @@ static id cursor(NSDictionary *page) {
     NSTextView *_evidence;
     NSButton *_extract, *_next, *_search, *_accept, *_reject, *_save, *_forget, *_more, *_retry, *_refresh;
     NSDictionary *_binding, *_target, *_pending;
+    NSButton *_cognition;
+    NSAlert *_cognitionSheet;
+    NSPopUpButton *_cognitionAction, *_opportunities, *_maximum, *_days;
     NSAlert *_observationSheet;
     NSPopUpButton *_observationTopics;
     NSButton *_observe, *_assist, *_preview, *_authorize, *_confirmExtraction, *_disableExtraction, *_restore, *_cancelExtraction, *_recall;
@@ -77,6 +80,7 @@ static id cursor(NSDictionary *page) {
 - (void)controls {
     BOOL ready = _online && !_busy && !_pending;
     BOOL chosen = ready && _target != nil;
+    _cognition.enabled = ready && [_binding[@"continuous_memory"] boolValue];
     _refresh.enabled = _online && !_busy;
     _retry.enabled = _online && !_busy && _pending;
     _source.enabled = _section.enabled = ready;
@@ -139,6 +143,7 @@ static id cursor(NSDictionary *page) {
     _keyword.target = self;
     _keyword.action = @selector(first:);
     _search = [self button:@"查询" action:@selector(first:)];
+    _cognition = [self button:@"持续认知…" action:@selector(cognition:)];
     _refresh = [self button:@"刷新" action:@selector(first:)];
     _items = [NSPopUpButton new];
     _items.target = self;
@@ -166,7 +171,7 @@ static id cursor(NSDictionary *page) {
     _notice = [NSTextField wrappingLabelWithString:@""];
     _retry = [self button:@"重试原请求" action:@selector(retry:)];
     NSStackView *(^row)(NSArray *) = ^NSStackView *(NSArray *views){ return [NSStackView stackViewWithViews:views]; };
-    NSStackView *stack = row(@[_role,row(@[_source,_extract,_assist]),row(@[_section,_keyword,_search,_refresh]),
+    NSStackView *stack = row(@[row(@[_role,_cognition]),row(@[_source,_extract,_assist]),row(@[_section,_keyword,_search,_refresh]),
         row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
         row(@[_observe,_restore,_cancelExtraction,_disableExtraction]),
         [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
@@ -363,6 +368,108 @@ static id cursor(NSDictionary *page) {
             [self controls];
         });
     });
+}
+
+- (void)cognition:(id)sender {
+    [self rpc:@"cognition_status" fields:@{} done:^(NSDictionary *r){
+        if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
+        [self showCognition:r];
+    }];
+}
+
+- (void)showCognition:(NSDictionary *)state {
+    BOOL local = [state[@"mode"] isEqual:@"local"];
+    BOOL closed = [state[@"mode"] isEqual:@"closed"];
+    NSAlert *sheet = [NSAlert new];
+    _cognitionSheet = sheet;
+    sheet.messageText = [NSString stringWithFormat:@"持续认知 · %@",_title];
+    sheet.informativeText = [NSString stringWithFormat:@"%@。范围包括此角色、此会话内所有获准客户端的本人消息。\n待审 %@ 条，累计准入 %@ 次，已出站 %@ 次，当前授权 %@ 次。\n空闲且未处于勿扰时运行；最早 %@，授权到期 %@。",
+        closed ? @"已关闭" : local ? @"本机发现已开启" : @"已暂停",state[@"pending"],state[@"used"],state[@"sent"],state[@"maximum"],
+        [NSDate dateWithTimeIntervalSince1970:[state[@"next_at"] doubleValue]/1000],
+        [state[@"expires_at"] isKindOfClass:NSNumber.class] ? [NSDate dateWithTimeIntervalSince1970:[state[@"expires_at"] doubleValue]/1000] : @"—"];
+    _opportunities = [NSPopUpButton new];
+    for (NSDictionary *item in state[@"items"]) {
+        NSString *status = stringValue(item[@"review_status"]).length ? item[@"review_status"] : item[@"status"];
+        NSString *title = [NSString stringWithFormat:@"#%@ · %@ · %@ · %@",item[@"seq"],
+            [item[@"kind"] isEqual:@"observation"] ? @"待核对观察" : @"本人事实",status,
+            stringValue(item[@"text"]).length ? item[@"text"] : @"来源已失效"];
+        [_opportunities addItemWithTitle:title];
+        _opportunities.lastItem.representedObject = item;
+    }
+    if (!_opportunities.numberOfItems) [_opportunities addItemWithTitle:@"此会话暂无机会"];
+    _cognitionAction = [NSPopUpButton new];
+    NSDictionary *names = @{@"local":closed ? @"开启本机发现" : @"恢复本机发现", @"paused":@"暂停发现与提取",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"revoke":@"撤销后台模型授权",
+        @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
+    NSMutableArray *actions = [NSMutableArray arrayWithObject:local ? @"paused" : @"local"];
+    if (!closed) [actions addObject:@"closed"];
+    if (local) [actions addObject:@"review"];
+    if ([state[@"maximum"] integerValue]) [actions addObject:@"revoke"];
+    if ([state[@"items"] count]) [actions addObjectsFromArray:@[@"source",@"ignore"]];
+    for (NSString *key in actions) { [_cognitionAction addItemWithTitle:names[key]]; _cognitionAction.lastItem.representedObject=key; }
+    _maximum = [NSPopUpButton new]; _days = [NSPopUpButton new];
+    for (int i=1; i<=8; ++i) [_maximum addItemWithTitle:[NSString stringWithFormat:@"%d 次",i]];
+    [_maximum selectItemAtIndex:MAX(2,[state[@"used"] integerValue]-1)];
+    for (int i=1; i<=7; ++i) [_days addItemWithTitle:[NSString stringWithFormat:@"%d 天",i]];
+    NSStackView *limits = [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"授权累计上限"],_maximum,
+        [NSTextField labelWithString:@"有效期"],_days]];
+    NSStackView *panel = [NSStackView stackViewWithViews:@[_opportunities,_cognitionAction,limits]];
+    panel.orientation = NSUserInterfaceLayoutOrientationVertical;
+    panel.alignment = NSLayoutAttributeLeading;
+    panel.frame = NSMakeRect(0,0,430,100);
+    [_opportunities.widthAnchor constraintEqualToConstant:420].active=YES;
+    sheet.accessoryView = panel;
+    [sheet addButtonWithTitle:@"执行所选操作"]; [sheet addButtonWithTitle:@"返回记忆"];
+    NSUInteger revision = _revision;
+    [sheet beginSheetModalForWindow:_window completionHandler:^(NSModalResponse response) {
+        self->_cognitionSheet=nil;
+        if (response!=NSAlertFirstButtonReturn || revision!=self->_revision || !self->_window.visible) return;
+        NSString *action = self->_cognitionAction.selectedItem.representedObject;
+        NSDictionary *item = self->_opportunities.selectedItem.representedObject;
+        if ([action isEqual:@"source"]) {
+            if (!stringValue(item[@"text"]).length) { self->_notice.stringValue=@"来源已失效"; return; }
+            self->_selectedSource=@{@"seq":item[@"seq"],@"source_event_id":item[@"source_event_id"],@"title":item[@"text"]};
+            [self fillSources]; [self controls];
+            if ([item[@"kind"] isEqual:@"observation"]) [self observe:nil];
+            else [self assistance:self->_assist];
+            return;
+        }
+        if ([action isEqual:@"review"]) {
+            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)}];
+            return;
+        }
+        NSString *method=@"cognition_mode";
+        NSDictionary *args=@{@"revision":state[@"revision"],@"mode":action};
+        if ([action isEqual:@"revoke"]) { method=@"cognition_revoke"; args=@{@"revision":state[@"revision"]}; }
+        if ([action isEqual:@"ignore"]) { method=@"cognition_ignore"; args=@{@"source_event_id":item[@"source_event_id"]}; }
+        [self rpc:method fields:args done:^(NSDictionary *r){
+            if (r[@"error"]) self->_notice.stringValue=reason(r[@"error"]);
+            else [self showCognition:r];
+        }];
+    }];
+}
+
+- (void)reviewContinuous:(NSDictionary *)limits {
+    [self rpc:@"cognition_review" fields:limits done:^(NSDictionary *r){
+        if (r[@"error"]) { self->_notice.stringValue=reason(r[@"error"]); return; }
+        NSAlert *sheet=[NSAlert new];
+        self->_cognitionSheet=sheet;
+        sheet.messageText=@"授权后台提取待审记忆";
+        sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
+            self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
+            r[@"maximum"],r[@"days"],r[@"max_tokens"]];
+        [sheet addButtonWithTitle:@"授权未来新消息"]; [sheet addButtonWithTitle:@"取消"];
+        NSUInteger generation=self->_revision;
+        [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse response){
+            self->_cognitionSheet=nil;
+            if (response!=NSAlertFirstButtonReturn || generation!=self->_revision || !self->_window.visible) return;
+            NSMutableDictionary *args=[limits mutableCopy]; args[@"review"]=r[@"review"];
+            [self rpc:@"cognition_authorize" fields:args done:^(NSDictionary *reply){
+                if (reply[@"error"]) self->_notice.stringValue=reason(reply[@"error"]);
+                else [self showCognition:reply];
+            }];
+        }];
+    }];
 }
 
 - (void)observe:(id)sender {
@@ -767,7 +874,12 @@ static id cursor(NSDictionary *page) {
             _window.level = NSFloatingWindowLevel + 1;
             [_window makeKeyAndOrderFront:nil];
         }
-    } else if ([action isEqual:@"close"]) [self close];
+    } else if ([action isEqual:@"cognition_choose"] && _cognitionSheet) {
+        NSInteger index=[_cognitionAction indexOfItemWithRepresentedObject:command[@"choice"]];
+        if(index>=0) { [_cognitionAction selectItemAtIndex:index]; [_cognitionSheet.buttons.firstObject performClick:nil]; }
+    } else if ([action isEqual:@"cognition_confirm"] && _cognitionSheet) [_cognitionSheet.buttons.firstObject performClick:nil];
+    else if ([action isEqual:@"cognition_back"] && _cognitionSheet) [_cognitionSheet.buttons.lastObject performClick:nil];
+    else if ([action isEqual:@"close"]) [self close];
     else if ([action isEqual:@"source"] || [action isEqual:@"item"]) {
         NSPopUpButton *popup = [action isEqual:@"source"] ? _source : _items;
         NSInteger i = [command[@"index"] integerValue];
@@ -787,7 +899,7 @@ static id cursor(NSDictionary *page) {
         NSRange range = [_original rangeOfString:command[@"text"]];
         if (range.location != NSNotFound) [_evidence setSelectedRange:range];
     } else if (_window) {
-        NSDictionary *buttons = @{@"observe":_observe,@"assist":_assist,@"preview":_preview,@"authorize":_authorize,@"confirm":_confirmExtraction,
+        NSDictionary *buttons = @{@"cognition":_cognition,@"observe":_observe,@"assist":_assist,@"preview":_preview,@"authorize":_authorize,@"confirm":_confirmExtraction,
             @"restore":_restore,@"cancel_extraction":_cancelExtraction,@"disable_extraction":_disableExtraction,@"recall":_recall,
             @"extract":_extract, @"accept":_accept, @"reject":_reject, @"save":_save,
             @"forget":_forget, @"refresh":_refresh, @"retry":_retry, @"next":_next, @"more":_more, @"search":_search};
@@ -796,7 +908,7 @@ static id cursor(NSDictionary *page) {
         if ([command[@"double"] boolValue] && button.enabled) [button performClick:nil];
     }
     @synchronized(self) {
-        return @{@"observation_sheet":@(_observationSheet != nil), @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
+        return @{@"cognition_sheet":_cognitionSheet.messageText ?: @"", @"cognition_state":_cognitionSheet.informativeText ?: @"", @"observation_sheet":@(_observationSheet != nil), @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
             @"title":_role.stringValue ?: @"", @"summary":_summary.stringValue ?: @"", @"notice":_notice.stringValue ?: @"",
             @"sources":_source.itemTitles ?: @[], @"items":_items.itemTitles ?: @[], @"target":_target[@"id"] ?: @"",
             @"version":_target[@"version"] ?: @0, @"draft":_edit.stringValue ?: @"", @"evidence":_evidence.string ?: @"",

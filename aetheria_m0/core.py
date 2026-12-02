@@ -16,6 +16,7 @@ from . import history_search
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES, RESET, RESET_PREVIEW
 from .perception import command as perception_command
 from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
+from .continuous_memory import ContinuousMemory, COMMANDS as COGNITION_COMMANDS
 from .assisted_persona import AssistedPersona, COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
@@ -87,6 +88,7 @@ class Core:
         self.generation_driver = ProactiveGeneration(self)
         self.assisted = AssistedMemory(self)
         self.reflection = AssistedPersona(self)
+        self.continuous = ContinuousMemory(self)
         self.store.persona.reflection_use = self.reflection.text_receipt
         self.store.cognitive.assisted_binding = self.assisted.binding
         self.proactive.generator = self.generation_driver
@@ -106,8 +108,11 @@ class Core:
             try:
                 if self.proactive.presence:
                     self.generation_driver.refresh_grants(self.proactive.presence.scope)
+                if self.proactive.presence and self.proactive.clock_changed(self.proactive.clock(), self.proactive.monotonic()):
+                    self.continuous.clock_changed()
                 self.proactive.tick()
                 self.generation_driver.launch()
+                self.continuous.tick()
             except sqlite3.Error:
                 diagnostic("proactive_persistence_failed")
 
@@ -241,6 +246,7 @@ class Core:
             self.generation_driver.revoke_service()
             self.assisted.revoke_service()
             self.reflection.revoke_service()
+            self.continuous.revoke_service()
         self.store.retire_queue("", cause)
         if self.active:
             self.store.settle(self.active, "cancelled" if revoked else "unknown", [], source="core", cause=cause)
@@ -304,6 +310,7 @@ class Core:
                 if self.active is None:
                     pending = self.store.next_input()
                     if pending:
+                        await self.continuous.stop()
                         await self.assisted.stop()
                         await self.reflection.stop()
                         await self.generation_driver.stop()
@@ -548,7 +555,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -696,10 +703,14 @@ class Core:
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "reflection_dsh_pid": self.reflection.pid, "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+                    "continuous_dsh_pid": self.continuous.pid, "reflection_dsh_pid": self.reflection.pid, "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
         if method in PROACTIVE_INPUTS:
             try:
-                return self.proactive.command(method, request, self.request_scope(request), valid_id)
+                scope = self.request_scope(request)
+                result = self.proactive.command(method, request, scope, valid_id)
+                if method in ("proactive_presence","proactive_retire"):
+                    self.continuous.surface_changed()
+                return result
             except sqlite3.Error:
                 raise Rejected("persistence_failed") from None
         if method in SERVICE_METHODS and self.settings:
@@ -724,6 +735,8 @@ class Core:
             if method == "persona_control":
                 self.wake.set()
             return result
+        if method in COGNITION_COMMANDS:
+            return self.continuous.command(self.request_scope(request), method, request, valid_id)
         if method in REFLECTION_COMMANDS:
             return self.reflection.command(self.request_scope(request), method, request, valid_id)
         if method in ASSISTED_FIELDS:
@@ -866,6 +879,7 @@ async def run(config):
         core.generation_driver.recover()
         core.assisted.recover()
         core.reflection.recover()
+        core.continuous.recover()
         core.settings.boot()
         scheduler = asyncio.create_task(core.schedule_companionship())
         try:
@@ -888,6 +902,7 @@ async def run(config):
             scheduler.cancel()
             await core.assisted.stop()
             await core.reflection.stop()
+            await core.continuous.stop()
             await core.generation_driver.stop()
             await asyncio.gather(scheduler, return_exceptions=True)
             if core.live:

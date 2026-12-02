@@ -17,7 +17,7 @@ from .social_companion import SocialCompanion
 from .social_evidence import SocialEvidence
 from .social_projection import LocalSocialProjection
 
-VERSION = 20
+VERSION = 21
 QUEUE_LIMIT = 32
 IN_FLIGHT = ("dispatching", "running", "cancelling")
 
@@ -25,6 +25,7 @@ IN_FLIGHT = ("dispatching", "running", "cancelling")
 class Store:
     def __init__(self, path, *, emotion_policies=None):
         self.schema_version = VERSION
+        self.cognition_clock = now_ms
         self.db = sqlite3.connect(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA foreign_keys=ON")
@@ -303,6 +304,9 @@ class Store:
             self.record(op, "terminal:" + state, "terminal", source, session=turn["session"],
                         native_id=turn["message"], native_seq=native_seq, state=state, content=cause)
             self.db.execute("UPDATE turns SET state=? WHERE operation=?", (state, op))
+            if state == "completed" and self.schema_version >= 21:
+                from .cognition import discover
+                discover(self, op, self.cognition_clock)
 
     def interrupted(self):
         with self.db:
