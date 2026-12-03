@@ -1,5 +1,7 @@
 """Safely scoped keyword retrieval and an opt-in Memory projection."""
-import json
+import sqlite3
+
+from .memory_relevance import MAX_ELIGIBLE, VM_BUDGET
 
 from .identity import Rejected, now_ms
 from .memory import VISIBILITY, digest, time_bound
@@ -78,7 +80,7 @@ class KeywordRetrieval:
         return {"items": items, "next_cursor": next_cursor}
 
     def query(self, scope, permission, subject, kind, keyword, status, visibility, start, end, timestamp,
-              after, limit, context_only, *, exact=None, preview_terms=None, recipient=None, recall_binding=None):
+              after, limit, context_only, *, exact=None, automatic=False, recipient=None, recall_binding=None):
         # The materialized boundary guarantees there is no keyword evaluation on
         # rows outside Owner/Character/Actor/lifecycle/evidence scope.
         if status == "forgotten":
@@ -92,19 +94,19 @@ class KeywordRetrieval:
                         v.valid_from,v.valid_until,v.confidence,v.importance,v.change_reason,v.review_id,v.created_by,v.created_at"""
             lifecycle = """t.seq IS NULL AND v.permission_version=:permission AND v.status=:status
                 AND (:status!='active' OR (v.valid_from<=:now AND (v.valid_until IS NULL OR v.valid_until>:now)))
-                AND NOT EXISTS (SELECT 1 FROM memory_items f JOIN memory_tombstones ft ON ft.memory_id=f.id
-                    WHERE (f.owner_id,f.character_id,f.subject_actor_id,f.topic)=
+                AND NOT EXISTS (SELECT 1 FROM memory_tombstones ft CROSS JOIN memory_items f ON f.id=ft.memory_id
+                    WHERE (ft.owner_id,ft.character_id)=(i.owner_id,i.character_id) AND (f.owner_id,f.character_id,f.subject_actor_id,f.topic)=
                           (i.owner_id,i.character_id,i.subject_actor_id,i.topic))
-                AND EXISTS (SELECT 1 FROM memory_source_links l WHERE l.memory_id=i.id AND l.version=v.version)
+                AND EXISTS (SELECT 1 FROM memory_source_links l WHERE (l.owner_id,l.character_id,l.memory_id,l.version)=(i.owner_id,i.character_id,i.id,v.version))
                 AND NOT EXISTS (
                     SELECT 1 FROM memory_source_links l JOIN memory_evidence e ON e.id=l.evidence_id
                     JOIN experience_sources x ON x.source_event_id=e.source_event_id
-                    WHERE l.memory_id=i.id AND l.version=v.version AND (e.permission_version<>:permission OR EXISTS (
+                    WHERE (l.owner_id,l.character_id,l.memory_id,l.version)=(i.owner_id,i.character_id,i.id,v.version) AND (e.permission_version<>:permission OR EXISTS (
                         SELECT 1 FROM memory_suppressed_turns s
                         WHERE (s.owner_id,s.character_id,s.operation)=(x.owner_id,x.character_id,x.operation)))
                 )"""
         recall_gate = ""
-        if preview_terms is not None and self.memory.assisted:
+        if automatic and self.memory.assisted:
             recall_gate = """AND (NOT EXISTS (SELECT 1 FROM assisted_versions av WHERE
                 (av.memory_id,av.version)=(i.id,v.version)) OR EXISTS (SELECT 1 FROM eligible_assisted_recall ar WHERE
                 (ar.memory_id,ar.version)=(i.id,v.version) AND ar.enabled=1 AND ar.recipient=:recipient
@@ -112,24 +114,12 @@ class KeywordRetrieval:
         if context_only and exact is None:
             recall_gate += " AND i.topic NOT GLOB 'observation.*'"
         cursor = after or (None, None, None, None)
-        return self.db.execute(f"""
-            WITH eligible AS MATERIALIZED (
-                SELECT {select}
-                FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
-                LEFT JOIN memory_tombstones t ON t.memory_id=i.id
-                WHERE (i.owner_id,i.character_id,i.visibility_scope)=(:owner,:character,:visibility)
-                  AND (:memory_id IS NULL OR (i.id,v.version)=(:memory_id,:memory_version))
-                  AND (:subject IS NULL OR i.subject_actor_id=:subject)
-                  AND (:kind IS NULL OR i.memory_type=:kind)
-                  AND (:terms IS NULL OR i.memory_type IN ('fact','summary'))
-                  AND (:start IS NULL OR v.valid_until IS NULL OR v.valid_until>:start)
-                  AND (:end IS NULL OR v.valid_from<:end)
-                  AND {lifecycle} {recall_gate}
-            ), ranked AS (
+        eligible_limit = f"LIMIT {MAX_ELIGIBLE + 1}" if automatic else ""
+        selection = "SELECT * FROM eligible" if automatic else """
+            , ranked AS (
                 SELECT *, CASE WHEN :keyword='' THEN 0 WHEN lower(content)=:keyword THEN -2 ELSE -1 END AS rank,
                        -valid_from AS time_rank,-version AS version_rank
                 FROM eligible x WHERE (:keyword='' OR instr(lower(content),:keyword)>0)
-                  AND (:terms IS NULL OR EXISTS (SELECT 1 FROM json_each(:terms) WHERE instr(lower(content),value)>0))
                   AND (:context_only=0 OR x.memory_type NOT IN ('reflection','model') OR NOT EXISTS (
                       SELECT 1 FROM eligible f WHERE f.memory_type='fact'
                         AND (f.subject_actor_id,f.topic)=(x.subject_actor_id,x.topic)))
@@ -137,12 +127,29 @@ class KeywordRetrieval:
             SELECT * FROM ranked
             WHERE :rank IS NULL OR (rank,time_rank,id,version_rank)>(:rank,:time_rank,:id,:version_rank)
             ORDER BY rank,time_rank,id,version_rank LIMIT :limit
+        """
+        return self.db.execute(f"""
+            WITH eligible AS MATERIALIZED (
+                SELECT {select}
+                FROM memory_items i JOIN memory_versions v
+                  ON (v.owner_id,v.character_id,v.memory_id)=(i.owner_id,i.character_id,i.id)
+                LEFT JOIN memory_tombstones t ON (t.owner_id,t.character_id,t.memory_id)=(i.owner_id,i.character_id,i.id)
+                WHERE (i.owner_id,i.character_id,i.visibility_scope)=(:owner,:character,:visibility)
+                  AND (:memory_id IS NULL OR (i.id,v.version)=(:memory_id,:memory_version))
+                  AND (:subject IS NULL OR i.subject_actor_id=:subject)
+                  AND (:kind IS NULL OR i.memory_type=:kind)
+                  AND (:automatic=0 OR i.memory_type IN ('fact','summary'))
+                  AND (:start IS NULL OR v.valid_until IS NULL OR v.valid_until>:start)
+                  AND (:end IS NULL OR v.valid_from<:end)
+                  AND {lifecycle} {recall_gate}
+                {eligible_limit}
+            ) {selection}
         """, {"owner": scope[0], "character": scope[1], "permission": permission, "subject": subject,
               "kind": kind, "keyword": keyword, "status": status, "visibility": visibility,
               "start": start, "end": end, "now": timestamp, "limit": limit, "context_only": context_only,
               "memory_id": exact[0] if exact else None, "memory_version": exact[1] if exact else None,
               "recipient": recipient, "recall_binding": recall_binding,
-              "terms": json.dumps(preview_terms) if preview_terms is not None else None,
+              "automatic": automatic,
               **dict(zip(("rank", "time_rank", "id", "version_rank"), cursor))}).fetchall()
 
 
@@ -175,8 +182,37 @@ class MemoryProjection:
         actual = self.retrieval.memory.access(scope.character_id)
         if actual != (scope[:2], permission) or not self.conversations.active(scope):
             raise Rejected("evidence_unavailable")
-        return self.retrieval.query(scope[:2], permission, subject, None, "", "active", VISIBILITY, None, None,
-                                    timestamp, None, 5, True, preview_terms=terms, recipient=recipient, recall_binding=recall_binding)
+        # The eligible-row cap bounds ranking work. The VM cap also bounds work
+        # finding eligible rows in a large, sparse or mostly invalid collection.
+        db = self.retrieval.db
+        steps = 0
+
+        def stop_at_budget():
+            nonlocal steps
+            steps += 1000
+            return steps >= VM_BUDGET
+
+        db.set_progress_handler(stop_at_budget, 1000)
+        try:
+            rows = self.retrieval.query(scope[:2], permission, subject, None, "", "active", VISIBILITY, None, None,
+                                        timestamp, None, 5, True, automatic=True, recipient=recipient,
+                                        recall_binding=recall_binding)
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT or steps < VM_BUDGET:
+                raise
+            return []
+        finally:
+            db.set_progress_handler(None, 0)
+            self.last_recall_vm_steps_floor1000 = steps
+        # Never rank a partial eligible set. Oversized scopes omit optional recall.
+        if len(rows) > MAX_ELIGIBLE:
+            return []
+        ranked = []
+        for row in rows:
+            score = terms.score(row["topic"], row["content"])
+            if score:
+                ranked.append((-score, -row["valid_from"], row["id"], -row["version"], row))
+        return [entry[-1] for entry in sorted(ranked)[:5]]
 
     def invalidations(self, scope, permission, subject, memory_id, version, timestamp):
         reasons = tuple(row[0] for row in self.retrieval.db.execute("""

@@ -48,8 +48,8 @@ async def run(root,dsh,endpoint):
             receipt=command("receipt",request_key=sel["request_key"])
             assert receipt["status"]=="candidate",receipt
             return sid,receipt["candidate_id"]
-        def projection():
-            snapshot=store.cognitive.build_live_memory(LiveMemoryContextRequest(other,"平日",core.effective_recipient,core.live.snapshot()))
+        def projection(query="我平日爱喝什么？"):
+            snapshot=store.cognitive.build_live_memory(LiveMemoryContextRequest(other,query,core.effective_recipient,core.live.snapshot()))
             return snapshot.manifest["included_refs"].get("memory",[])
         cases=[("我平日爱喝燕麦拿铁。","preference.drink"),("我平日做饭喜欢少盐。","preference.food"),
                ("我平日爱读诗集。","interest.reading"),("我平日喜欢用短句聊天。","preference.communication"),
@@ -65,6 +65,7 @@ async def run(root,dsh,endpoint):
             assert not prep["enabled"]
             command("recall_set",memory_id=mid,memory_version=version,review=prep["review"],allow=True)
         allow(1)
+        assert not projection("平日")
         selected=projection()
         assert [(r["memory_id"],r["version"]) for r in selected]==[(mid,1)]
         duplicate,cid=await extract(*cases[0])

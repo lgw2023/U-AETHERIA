@@ -67,8 +67,7 @@ def measure(folder, scaled, count):
             _, policy = store.cognitive.live_permission(scope, requests[0].recipient, requests[0].route)
             def block(req):
                 return store.cognitive.live_memory_block(req, policy, stamp)
-            for req in requests:
-                block(req)
+            included = [[u.reference["memory_id"] for u in block(req).units] for req in requests]
             samples = []
             for _ in range(12):
                 for req in requests:
@@ -87,7 +86,7 @@ def measure(folder, scaled, count):
                     block(req)
                 finally:
                     store.db.set_progress_handler(None, 0)
-                steps.append(calls*100)
+                steps.append(getattr(store.memory_projection, "last_recall_vm_steps_floor1000", calls*100))
             tracemalloc.start()
             try:
                 for req in requests:
@@ -96,9 +95,9 @@ def measure(folder, scaled, count):
             finally:
                 tracemalloc.stop()
             ordered = sorted(samples)
-            return dict(eligible=count, db_sha256=sha(path), queries=QUERIES, samples_ms=samples,
+            return dict(eligible=count, db_sha256=sha(path), queries=QUERIES, returned=included, samples_ms=samples,
                         p50_ms=ordered[math.ceil(.5*len(ordered))-1], p95_ms=ordered[math.ceil(.95*len(ordered))-1],
-                        sqlite_vm_steps_floor100=steps, python_peak_bytes=peak,
+                        sqlite_vm_steps=steps, vm_step_resolution=1000 if hasattr(store.memory_projection, "last_recall_vm_steps_floor1000") else 100, python_peak_bytes=peak,
                         process_peak_rss_bytes_macos=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 

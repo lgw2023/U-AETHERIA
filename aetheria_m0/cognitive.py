@@ -10,6 +10,7 @@ from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
 from .memory import VISIBILITY, digest
+from .memory_relevance import LocalKeywordQuery, RecallQuery
 
 VERSION = 1
 PREVIEW_STRATEGY = "cognitive_preview_v1"
@@ -18,8 +19,6 @@ BLOCKS = ("identity_profile", "conversation", "memory", "persona", "relationship
 LIVE_PERSONA_STRATEGY = "live_persona_v1"
 LIVE_STRATEGIES = (LIVE_MEMORY_STRATEGY, LIVE_PERSONA_STRATEGY)
 LIVE_MEMORY_BLOCKS = ("identity_profile", "memory", "conversation")
-TERM_PATTERN = re.compile(r"[a-z][a-z0-9-]{1,23}|[\u3400-\u9fff]+")
-COMMON_TERMS = frozenset("我们 你们 他们 今天 现在 什么 怎么 如何 可以 一起 一下 这个 那个 有关 关于 我想 想问 的吗 了吗 喜欢".split())
 
 
 @dataclass(frozen=True)
@@ -141,19 +140,6 @@ class MemoryQueryAdapter(Protocol):
     def terms(self, text: str) -> tuple[str, ...]: ...
 
 
-class LocalKeywordQuery:
-    version = "zh-bigram-en-word-v1"
-
-    def terms(self, text):
-        terms = {}
-        for term in TERM_PATTERN.findall(text[:160].lower()):
-            words = [term] if term.isascii() else (term[i:i+2] for i in range(len(term)-1))
-            for word in words:
-                if word not in COMMON_TERMS:
-                    terms[word] = None
-        return tuple(terms)[:16]
-
-
 def refs(rows):
     return [{"evidence_id": item["evidence_id"], "source_event_id": item["source_event_id"]}
             for item in rows]
@@ -209,10 +195,14 @@ class CognitiveContextOrchestrator:
                                             "experience_refs": sources}))
         return block("conversation", units, available=total, reason="no_eligible_turn"), cutoff, corrected
 
+    def memory_query(self, text):
+        if isinstance(self.query, LocalKeywordQuery):
+            return self.query.plan(text)
+        return RecallQuery.literal(self.query.terms(text))
+
     def memory_block(self, request, policy, timestamp):
         # Adapters choose terms only. Subject, scope and purpose come from Policy.
-        terms = tuple(term for term in self.query.terms(request.user_input)[:16]
-                      if isinstance(term, str) and 1 < len(term) <= 24 and term.strip() == term)
+        terms = self.memory_query(request.user_input)
         scope, permission, subject = request.scope, policy["permission_version"], policy["subject_actor_id"]
         memories = self.store.memory_projection.relevant(scope, permission, subject, terms, timestamp)
         units = []
@@ -436,8 +426,7 @@ class CognitiveContextOrchestrator:
         return None
 
     def live_memory_block(self, request, policy, timestamp):
-        terms = tuple(term for term in self.query.terms(request.user_input)[:16]
-                      if isinstance(term, str) and 1 < len(term) <= 24 and term.strip() == term)
+        terms = self.memory_query(request.user_input)
         scope, permission, subject = request.scope, policy["permission_version"], policy["subject_actor_id"]
         binding = self.recall_binding(scope)
         recipient = digest(asdict(request.recipient))
