@@ -40,6 +40,27 @@ class RelevanceTests(TestCase):
                 self.assertFalse(LocalKeywordQuery().plan(text))
         self.assertGreater(LocalKeywordQuery().plan("请替我选杯饮料。").score("preference.drink", "红茶"), 0)
 
+    def test_related_attributes_and_opposite_preference_are_not_evidence(self):
+        planner = LocalKeywordQuery()
+        for question in ("我最不爱喝哪种饮料？", "我喜欢面条搭配什么？", "我喜欢的咖啡产地在哪里？"):
+            with self.subTest(question=question):
+                self.assertFalse(planner.plan(question))
+        self.assertEqual(planner.plan("我喜欢喝什么？").score("preference.drink", "我不喜欢红茶"), 0)
+
+    def test_subjects_modifiers_and_parallel_targets(self):
+        planner = LocalKeywordQuery()
+        for question, expected in (
+            ("朋友的口味先放在一边，只问我本人喜欢吃什么。", {"preference.food"}),
+            ("我没问作息，只想知道我的睡前读物。", {"interest.reading"}),
+            ("我自己出游，餐盒和水壶各装什么？", {"preference.food", "preference.drink"}),
+            ("帮我挑晚间读物，也说说我的晚间惯例。", {"interest.reading", "schedule.routine"}),
+            ("同事的喜好先放一边，只问我丈夫喜欢喝什么。", set()),
+            ("别用记忆，只说我本人喜欢吃什么。", set()),
+            ("我的水杯是什么颜色？", set()),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(set(planner.plan(question).topics), expected)
+
     def test_reset_markers_and_scoped_workday_requests(self):
         from m0.tests.context_reset_integration import GENERATION_MARKERS, TEXTS, seed
         with closing(Store(":memory:")) as store:

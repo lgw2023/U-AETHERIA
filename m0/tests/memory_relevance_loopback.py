@@ -21,11 +21,20 @@ from m0.tests.provider import provider
 
 BUDGET_QUERY = "说说我的饮品、主食、阅读和交流偏好。"
 
+# Exercise the repaired phenomena with six eligible facts. Expected versions
+# come from the pre-existing regression cases; the product never reads them.
+SEMANTIC_CASES = {
+    case["query"]: case["expected"]
+    for case in json.loads(Path(__file__).with_name("memory_relevance_cases.json").read_text())["cases"]
+    if case["id"] in {"Q070", "Q078", "Q092", "Q093", "Q095", "Q097", "Q099", "Q113", "Q125"}
+}
+
 QUERIES = {
     "unapproved": [("owner", "红茶")],
     "four": [("owner", "你还记得我喜欢喝什么吗？"), ("owner", "午后想来杯提神的饮料，你有什么推荐？"),
              ("owner", "有什么推荐？"), ("owner", "我喜欢读哪类小说？"), ("peer", "红茶"),
              ("owner", "我想给孩子点杯饮料。"), ("owner", BUDGET_QUERY)],
+    "six": [("owner", question) for question in SEMANTIC_CASES],
     "corrected_local": [("owner", "绿茶")],
     "corrected": [("owner", "现在我喜欢喝什么茶？")],
     "revoked": [("owner", "绿茶")],
@@ -94,7 +103,12 @@ async def capture(root, dsh, endpoint, output, *, app=None, verify=False):
                         r["content_sha256"] for r in refs]
                     assert not any(i["memory_id"] in json.dumps(post) for i in versions)
                     assert all(set(i)=={"type","content"} for i in content)
-                    if verify and query != BUDGET_QUERY:
+                    if verify and checkpoint == "six":
+                        wanted = {(index["items"][name], int(version)) for label in SEMANTIC_CASES[query]
+                                  for name, version in [label.split(":")]}
+                        received = [(v["memory_id"], v["version"]) for v in versions]
+                        assert len(received) == len(wanted) and set(received) == wanted, (query, received, wanted)
+                    elif verify and query != BUDGET_QUERY:
                         expected = {"你还记得我喜欢喝什么吗？":("tea",1),
                                     "午后想来杯提神的饮料，你有什么推荐？":("tea",1),
                                     "我喜欢读哪类小说？":("novel",1), "现在我喜欢喝什么茶？":("tea",2)}.get(query)
