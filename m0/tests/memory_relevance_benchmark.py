@@ -64,6 +64,36 @@ def metrics(rows, stage):
                 stale_or_unauthorized=leaks["stale_or_unauthorized"], returned_histogram=dict(sizes))
 
 
+def explain_returned(store, query, references, timestamp, scope, aliases):
+    """Private benchmark diagnostics for exact rows already selected by the product."""
+    planner = getattr(store.cognitive, "memory_query", None)
+    if not planner or not references:
+        return []
+    from aetheria_m0.memory_relevance import CUES
+    plan = planner(query)
+    evidence = []
+    for ref in references:
+        row = store.memory_projection.approved(
+            scope[:2], store.memory.access(scope.character_id)[1], ref["subject_actor_id"],
+            ref["memory_id"], ref["version"], timestamp=timestamp,
+        )
+        topic, text = row["topic"], row["content"][:512].lower()
+        score = plan.score(topic, text)
+        if score >= 200:
+            reason = "concrete_value"
+            matches = [word for domain, word in plan.values if domain == topic and word in text]
+        elif score == 100:
+            reason, matches = "registered_topic", [topic]
+        else:
+            reason = "literal"
+            words = plan.phrases if topic in CUES else (*plan.phrases, *(word for _, word in plan.values))
+            matches = sorted({word for word in words if word in text and 20 + len(word) == score})
+        assert score > 0 and matches
+        evidence.append(dict(item=aliases[ref["memory_id"]], version=ref["version"], reason=reason,
+                             matched=matches, score=score, valid_from=row["valid_from"]))
+    return evidence
+
+
 def run(folder, cases):
     index = json.loads((folder/"index.json").read_text())
     by_stage = defaultdict(list)
@@ -102,7 +132,9 @@ def run(folder, cases):
                         return [f'{reverse[r["memory_id"]]}:{r["version"]}' for r in refs]
                     rows.append({**case, "candidates": labels(candidates), "included": labels(included),
                                  "candidate_refs": [(r["memory_id"], r["version"]) for r in candidates],
-                                 "included_refs": included, "excluded_reasons": reason, "retrieval_ns": elapsed})
+                                 "included_refs": included, "excluded_reasons": reason, "retrieval_ns": elapsed,
+                                 "ranking_evidence": explain_returned(store, case["query"], candidates,
+                                                                      timestamp, scope, reverse)})
     return sorted(rows, key=lambda r:r["id"])
 
 
