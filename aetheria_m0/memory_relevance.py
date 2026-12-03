@@ -21,7 +21,20 @@ CUES = {
     "schedule.routine": ("作息 惯例 晚间 晚上 每晚 夜间 夜里 睡前 日常习惯", "散步 整理书桌"),
 }
 DIRECTIVE = re.compile(r"^(?:请|麻烦)?(?:简短|详细|分点)(?:地)?(?:回答|解释|说明)(?:一下|这个|以下|[：:])")
-PERSONAL = re.compile(r"我|你还记得|按.{0,8}(?:口味|习惯|喜好)|推荐|帮忙选|想来杯|想看本|合口|纠正后|聊聊|说说")
+KEYWORDS = frozenset(word for pair in CUES.values() for group in pair for word in group.split())
+PERSONAL = re.compile(
+    r"我(?:的|自己|本人|还|以[前往]|之[前后]|原[来有]|说|提|会|要|爱|平|先|晚|想(?!知道|打听|了解他)|需要|喜欢|希望|惯|上|哪|每|又)|"
+    r"(?:给|替|帮|按|依|合|问|轮到|照|招待)我|记得我|想起我|我亲口|合口|"
+    r"按(?:平常|以往|原来|日常)?(?:口味|习惯|喜好)|想来杯|想看本|纠正后|改口后|纠正过|"
+    r"^(?:今天|平时|午后|晚上)?(?:喝什么|吃什么|读什么)|"
+    r"^(?:请|再|继续)?(?:聊聊|说说|复述一下|帮忙选|推荐我|推荐一|选一|想喝|换一种)"
+)
+# Refuse ambiguous attribution before considering even an exact value. In
+# particular, first-person framing ("我想知道…") need not make the fact mine.
+OTHER = re.compile(
+    r"(?:我(?:的)?(?:哥|姐|弟|妹|爸|妈|孩子|爱人|同学|伴侣)|[他她]们?|别人|对方|小孩|"
+    r"(?:小|老|阿)[赵钱孙李周吴郑王刘陈张林许黄陆谢杨徐宋韩马胡郭][^，。！？]{0,12}(?:喝|吃|读|喜欢|口味|偏好))"
+)
 NON_RECALL = re.compile(
     r"别翻|不(?:要|用)(?:查|翻|用记忆)|别用记忆|不谈个人|不要推荐|"
     r"同事|朋友|妈妈|爸爸|家人|室友|同名|他[的话喜欢]|她|你自己|你本人|你的喜好|"
@@ -69,18 +82,29 @@ class LocalKeywordQuery:
             return RecallQuery((), (), ())
         text = text.strip().lower()
         request = " ".join(part for part in CLAUSES.split(text) if not NEGATED.search(part))
-        if DIRECTIVE.search(text) or NON_RECALL.search(request) or re.search(r"别翻|别用记忆|不谈个人|先别", text):
+        if DIRECTIVE.search(text) or OTHER.search(request) or NON_RECALL.search(request) or re.search(r"别翻|别用记忆|不谈个人|先别", text):
             return RecallQuery((), (), ())
         topics, values = [], []
-        # Topic expansion requires a personal question, a recommendation, or a
-        # compact lookup. Concrete value mentions retain legacy literal lookup.
-        compact = len(request.strip()) <= 12 and not re.search(r"[的怎为]|一下", request)
-        intent = PERSONAL.search(request) or compact
+        # A bare registered value or a list of lookup terms is meaningful on
+        # its own. A short sentence about somebody else is not a bare lookup.
+        tokens = TOKEN.findall(request)
+        lookup = any(token in KEYWORDS for token in tokens)
+        lookup = lookup or all(part in KEYWORDS for part in re.split(r"[与和及、]+", request.strip()))
+        selection = re.fullmatch(r"(.+?)(?:的口味|应该怎么点|应该怎么选)", request.strip())
+        intent = PERSONAL.search(request) or lookup or (selection and selection[1] in KEYWORDS)
+        if not intent:
+            # A complete legacy phrase can still match its own text without
+            # expanding its constituent words to all memories on that topic.
+            exact = request.strip()
+            if (3 <= len(exact) <= 24 and TOKEN.fullmatch(exact) and exact not in GENERIC
+                    and not re.search(r"[我你他她喜]|什么|怎样", exact)):
+                return RecallQuery((), (), (exact,))
+            return RecallQuery((), (), ())
         for topic, (general, specific) in CUES.items():
             names = [word for word in specific.split() if word in request]
             values.extend((topic, word) for word in names)
-            if (not names or topic == "schedule.workday") and intent and any(word in request for word in general.split()):
+            if (not names or topic == "schedule.workday") and any(word in request for word in general.split()):
                 topics.append(topic)
-        phrases = tuple(word for word in TOKEN.findall(request) if word not in GENERIC
-                        and (word.isascii() or len(word) >= 3 or compact and len(request.strip()) <= 3))
+        phrases = tuple(word for word in tokens if word not in GENERIC
+                        and (word.isascii() or len(word) >= 3 or word in KEYWORDS))
         return RecallQuery(tuple(topics), tuple(values), phrases[:16])
