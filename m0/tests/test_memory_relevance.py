@@ -40,6 +40,16 @@ class RelevanceTests(TestCase):
                 self.assertFalse(LocalKeywordQuery().plan(text))
         self.assertGreater(LocalKeywordQuery().plan("请替我选杯饮料。").score("preference.drink", "红茶"), 0)
 
+    def test_reset_markers_and_scoped_workday_requests(self):
+        from m0.tests.context_reset_integration import GENERATION_MARKERS, TEXTS, seed
+        with closing(Store(":memory:")) as store:
+            scope, _ = seed(store)
+            def included(text):
+                req = CognitiveContextRequest(scope, text, ProviderRecipient.loopback(8123))
+                return bool(store.cognitive.build(req).document.get("memory"))
+            self.assertEqual([included(t) for t in GENERATION_MARKERS], [True, False, False, False])
+            self.assertTrue(all(included(text) for text in TEXTS))
+
     def test_optional_recall_limits_do_not_affect_literal_or_exact_lookups(self):
         with closing(Store(":memory:")) as store:
             _, scope = new_conversation(store)
