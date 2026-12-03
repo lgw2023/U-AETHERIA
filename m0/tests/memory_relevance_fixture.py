@@ -36,7 +36,7 @@ def config(root, dsh=None):
                            fixture_faults=False, provider_port=None)
 
 
-async def seed(root, dsh, endpoint):
+async def seed(root, dsh, endpoint, *, facts_only=False):
     root.mkdir(mode=0o700)
     route = configure(root, endpoint, categories=MEMORY_CATEGORIES)
     index = {"items": {}, "checkpoints": {}}
@@ -112,6 +112,9 @@ async def seed(root, dsh, endpoint):
             if name == "short":
                 checkpoint("four")
         checkpoint("six")
+        if facts_only:
+            assert len(endpoint.requests) == len(FACTS) and not endpoint.discovery_requests
+            return index
         preview = store.conversations.reset_preview(chat)
         store.conversations.write(RESET, dict(chat._asdict(), request_key=new_id(),
                                   **{k:v for k,v in preview.items() if k.startswith("expected_")}), store.withdraw_queued)
