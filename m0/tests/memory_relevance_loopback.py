@@ -5,6 +5,7 @@ from contextlib import closing
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -81,6 +82,12 @@ async def capture(root, dsh, endpoint, output, *, app=None, verify=False):
                             WHERE (i.id,v.version)=(?,?)
                         """, (i["memory_id"],i["version"])).fetchone())) for i in versions]
                     assert content == archive.get("memory", [])
+                    if native:
+                        displayed = re.findall(r"^(事实|摘要) · v(\d+) · 当前有效\n([^\n]+)$",
+                                               native["basis"], re.MULTILINE)
+                        labels = {"fact": "事实", "summary": "摘要"}
+                        assert displayed == [(labels[item["type"]], str(ref["version"]), item["content"])
+                                             for item, ref in zip(content, versions, strict=True)]
                     refs = manifest["included_refs"].get("memory", [])
                     assert [hashlib.sha256(i["content"].encode()).hexdigest() for i in content] == [
                         r["content_sha256"] for r in refs]
