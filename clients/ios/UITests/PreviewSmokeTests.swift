@@ -153,15 +153,7 @@ final class PreviewSmokeTests: XCTestCase {
         let draft = "landscape synthetic draft"
         typeNewMockDraft(draft)
 
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let landscape = XCTNSPredicateExpectation(
-            predicate: NSPredicate { element, _ in
-                guard let window = element as? XCUIElement else { return false }
-                return window.frame.width > window.frame.height
-            },
-            object: app.windows.firstMatch
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        rotateToLandscape()
         XCTAssertEqual(draftField.value as? String, draft)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("landscape-draft-keyboard-shown")
@@ -1781,7 +1773,7 @@ final class PreviewSmokeTests: XCTestCase {
         open()
         if let mode = ProcessInfo.processInfo.environment["AETHERIA_CORE_PERSONA_LAYOUT_BASE64"],
            let data = Data(base64Encoded: mode), let layout = String(data: data, encoding: .utf8) {
-            if layout == "landscape-keyboard" { XCUIDevice.shared.orientation = .landscapeLeft }
+            if layout == "landscape-keyboard" { rotateToLandscape() }
             defer { XCUIDevice.shared.orientation = .portrait }
             field()
             let valueField = app.descendants(matching: .any).matching(identifier: "persona.value").firstMatch
@@ -1789,10 +1781,7 @@ final class PreviewSmokeTests: XCTestCase {
             valueField.tap()
             valueField.typeText("layout")
             XCTAssertTrue(app.keyboards.firstMatch.exists)
-            let capture = XCTAttachment(screenshot: app.screenshot())
-            capture.name = "persona-layout-" + layout
-            capture.lifetime = .keepAlways
-            add(capture)
+            capture("persona-layout-" + layout)
             app.buttons["persona.keyboard"].tap()
             XCTAssertFalse(app.keyboards.firstMatch.exists)
             input("persona.scene", "outside")
@@ -1800,10 +1789,7 @@ final class PreviewSmokeTests: XCTestCase {
             let confirm = app.alerts.buttons["确认保存字段"]
             XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.isEnabled)
             try app.performAccessibilityAudit(for: .textClipped)
-            let confirmation = XCTAttachment(screenshot: app.screenshot())
-            confirmation.name = "persona-confirmation-" + layout
-            confirmation.lifetime = .keepAlways
-            add(confirmation)
+            capture("persona-confirmation-" + layout)
             app.alerts.buttons["取消"].tap()
             XCTAssertEqual(valueField.value as? String, "layout")
             leave()
@@ -1925,7 +1911,7 @@ final class PreviewSmokeTests: XCTestCase {
         }
         if let code = ProcessInfo.processInfo.environment["AETHERIA_CORE_MEMORY_LAYOUT_BASE64"],
            let data = Data(base64Encoded: code), let mode = String(data: data, encoding: .utf8) {
-            if mode == "landscape-keyboard" { XCUIDevice.shared.orientation = .landscapeLeft }
+            if mode == "landscape-keyboard" { rotateToLandscape() }
             defer { XCUIDevice.shared.orientation = .portrait }
             openMemory()
             tapCoreControl("memory.refresh")
@@ -2557,6 +2543,29 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
+    private func rotateToLandscape(file: StaticString = #filePath, line: UInt = #line) {
+        // The keyboard can own windows that still report portrait geometry after rotation.
+        // Measure the window containing app navigation and wait for UIKit to lay out its scene.
+        let window = app.windows.containing(.navigationBar, identifier: nil).firstMatch
+        func waitForWindow(landscape: Bool) -> Bool {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard window.exists else { return false }
+                let frame = window.frame
+                return landscape ? frame.width > frame.height : frame.height > frame.width
+            }, object: nil)
+            return XCTWaiter.wait(for: [ready], timeout: 8) == .completed
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        if !waitForWindow(landscape: true) {
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertTrue(waitForWindow(landscape: false), file: file, line: line)
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(waitForWindow(landscape: true), file: file, line: line)
+        }
+        XCTAssertGreaterThan(app.frame.width, app.frame.height, file: file, line: line)
+    }
+
+    @MainActor
     private func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -2708,7 +2717,7 @@ extension PreviewSmokeTests {
         // Commit no changes in this layout scenario.
         managementTap("clearTitle")
         let layout = String(decoding: Data(base64Encoded: ProcessInfo.processInfo.environment["IOS08_LAYOUT_BASE64"] ?? "") ?? Data(), as: UTF8.self)
-        if layout == "landscape" { XCUIDevice.shared.orientation = .landscapeLeft }
+        if layout == "landscape" { rotateToLandscape() }
         revealManagement(field)
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -3068,7 +3077,7 @@ extension PreviewSmokeTests {
     @MainActor
     private func resetLayout(_ mode: String) throws {
         if mode == "landscape-keyboard" {
-            XCUIDevice.shared.orientation = .landscapeLeft
+            rotateToLandscape()
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
         }
         let fixture = try resetRecord("layout")
