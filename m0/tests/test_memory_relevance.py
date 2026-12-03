@@ -42,7 +42,8 @@ class RelevanceTests(TestCase):
 
     def test_related_attributes_and_opposite_preference_are_not_evidence(self):
         planner = LocalKeywordQuery()
-        for question in ("我最不爱喝哪种饮料？", "我喜欢面条搭配什么？", "我喜欢的咖啡产地在哪里？"):
+        for question in ("我最不爱喝哪种饮料？", "我喜欢面条搭配什么？", "我喜欢的咖啡产地在哪里？",
+                         "我不想看哪类小说？", "我喜欢的饮料放几勺糖？", "我喜欢的小说是谁写的？"):
             with self.subTest(question=question):
                 self.assertFalse(planner.plan(question))
         self.assertEqual(planner.plan("我喜欢喝什么？").score("preference.drink", "我不喜欢红茶"), 0)

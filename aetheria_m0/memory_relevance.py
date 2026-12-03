@@ -58,11 +58,12 @@ EXCLUDED_CLAUSE = re.compile(
     r"^(?:我)?不是(?:问|说|指)|(?:先)?(?:放一边|放在一边|暂且不论|暂且不谈|先不提|先不谈)$"
 )
 CLAUSES = re.compile(r"[，,。；;！？!?]|而是|只(?:想知道|问|说)")
-NEGATIVE_PREFERENCE = re.compile(r"不(?:太|怎么|再)?(?:爱|喜欢|喜爱|偏好)|讨厌|厌恶|反感|不愿(?:喝|吃|读|看)|最不想")
+NEGATIVE_PREFERENCE = re.compile(r"不(?:太|怎么|再)?(?:爱|喜欢|喜爱|偏好)|讨厌|厌恶|反感|不(?:愿意?|想)(?:喝|吃|读|看)|最不想")
 # Questions about a related object's attributes require evidence for that field.
 # The existing preference domains store the preferred item or activity.
 DETAIL_REQUEST = re.compile(
     r"(?:配|搭配|搭|加|蘸|拌|用)(?:的)?(?:哪|什么|何种)|"
+    r"(?:加|放|用)(?:多少|几)(?:克|勺|杯|滴)|(?:是谁|谁)(?:写|创作|制作)的|"
     r"配料|配方|口感|甜度|糖度|浓度|品牌|牌子|产地|地点|地址|书名|叫什么|什么颜色"
 )
 # A time modifier on the requested object does not ask for an activity schedule.
