@@ -65,3 +65,15 @@ iPhone 可查看最近一次成功同步且允许缓存的角色资料、消息�
 ## 数据与同步协议深化
 
 Mac/iPhone Snapshot、增量事件、cursor、离线命令、冲突、Host instance 变化和撤销配对的完整提案见 [Mac ↔ iPhone Local Sync Protocol](../database/mac-iphone-sync-protocol.md)。逻辑实体/物理表映射见 [Production Entity-to-Table Mapping](../database/production-entity-table-map.md)。当前配对 SQL 仍是草案，需先完成 canonicalization 和编号 migration。
+
+
+## IOS-13 / IOS-14 实施切分（2026-12-03，开发范围提案）
+
+为避免将设备信任和数据同步混成一个交付，分为两个独立工作包：
+
+- **IOS-13：可信配对与设备撤销。** Device/Installation/Pairing/Session 身份，Mac 短期 challenge、iPhone 设备证明、Mac 显式批准、Host 身份验证、短期会话凭据、Keychain 生命周期、设备列表与撤销。配对只建立连接信任，不自动授予 Character、Memory、Perception、模型用途或通知权限。
+- **IOS-14：本地同步。** Snapshot、watermark、增量 Event、cursor、iPhone 缓存与密钥、离线草稿/获准命令、冲突和撤权/删除水位恢复。未配对前不启动数据同步；配对成功不等于同步完成。
+
+IOS-13 不选择 TLS pinning、密钥协商、Secure Enclave 或 refresh-token 算法。以上仍由 OD-028 和 Spike C 的安全证据决定；未通过安全 Spike 不得开放生产配对。Bonjour/mDNS 仅用于发现。当前 OpenAPI 和 device-sync-schema-draft.sql 仍是提案，不等同于已实现路由或生产迁移。
+
+范围、缺口和验收矩阵见 [IOS-13 Device Pairing Contract](../quality/ios13-device-pairing-acceptance.md) 与 [Issue #236](https://github.com/lgw2023/U-AETHERIA/issues/236)。本段不改变 ADR-0023 的提议状态，也不关闭 OD-026/028/029。
