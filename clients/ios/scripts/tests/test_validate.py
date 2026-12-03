@@ -28,7 +28,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
             if command == ["git", "rev-parse", "--show-toplevel"]:
                 return str(repository)
             if "test-results" in command:
-                return json.dumps({"skippedTests": 0, "failedTests": 0, "passedTests": 29})
+                return json.dumps({"skippedTests": 0, "failedTests": 0, "passedTests": 30})
             if "devices" in command:
                 return json.dumps({"devices": {runtime_id: [{
                     "udid": "synthetic-simulator", "name": "iPhone fixture",
@@ -194,6 +194,9 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(validate, "verify_reset_native", verify_reset))
                 stack.enter_context(mock.patch.object(validate, "role_native_bridge", reset))
                 stack.enter_context(mock.patch.object(validate, "verify_role_native", return_value={}))
+                stack.enter_context(mock.patch.object(validate, "persona_native_bridge", memory))
+                stack.enter_context(mock.patch.object(validate, "verify_persona_native", return_value={}))
+                stack.enter_context(mock.patch.object(validate, "verify_ordinary_profiles", return_value={}))
                 stack.enter_context(mock.patch.object(validate, "memory_native_bridge", memory))
                 stack.enter_context(mock.patch.object(validate, "verify_memory_native", verify_memory))
                 stack.enter_context(mock.patch.object(validate, "verify_existing", return_value={}))

@@ -53,6 +53,10 @@ private struct CoreConversationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     CoreDisclosure()
+                    if let persona = store.persona {
+                        NavigationLink("角色人格") { CorePersonaView(store: store, client: persona) }
+                            .accessibilityIdentifier("core.persona.open")
+                    }
                     if let memory = store.memory {
                         NavigationLink("角色长期记忆") { CoreMemoryView(store: store, client: memory) }
                             .accessibilityIdentifier("core.memory.open")
