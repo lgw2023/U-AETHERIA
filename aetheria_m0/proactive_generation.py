@@ -121,11 +121,11 @@ class ProactiveGeneration:
         binding.update(character_id=scope.character_id, purpose=purpose,
                        permission_version=core.store.identity.get(scope.character_id)["permission_version"],
                        revision=core.settings.revision(route), route_revision=route.revision,
-                       max_tokens=min(256 if purpose in ("memory_extraction", "persona_reflection") else 128, info["max_output_tokens"]), persona_allowed=route.persona_enabled)
+                       max_tokens=min(256 if purpose in ("memory_extraction", "persona_reflection", "continuous_memory") else 128, info["max_output_tokens"]), persona_allowed=route.persona_enabled)
         # An environment credential has no Keychain generation. Bind its actual selection privately.
         binding["credential_tag"] = self.credential_tag(key)
         if purpose != "scheduled_check_in":
-            binding.update(core.settings.scope, categories=["selected_owner_text"] if purpose == "memory_extraction"
+            binding.update(core.settings.scope, categories=["selected_owner_text"] if purpose in ("memory_extraction", "continuous_memory")
                            else ["selected_role_observations"] if purpose == "persona_reflection" else ["approved_character_memory"])
             del binding["persona_allowed"]
         identity = digest(binding)
@@ -202,6 +202,7 @@ class ProactiveGeneration:
         _, fingerprint, refs, grant = self.snapshot(presence.scope, settings)
         if self.used(grant["budget_id"]) >= grant["max_calls"]:
             raise Rejected("budget_exhausted")
+        self.core.continuous.preempt("proactive_priority")
         lease = now + int((presence.lease_until - self.policy.monotonic()) * 1000)
         self.db.execute("""
             INSERT INTO proactive_attempts(event_id,attempt_id,grant_id,owner_id,character_id,conversation_id,
@@ -266,6 +267,9 @@ class ProactiveGeneration:
     async def run(self, event_id):
         outcome = "unknown"
         try:
+            previous = self.core.continuous.task
+            if previous and not previous.done():
+                await asyncio.shield(previous)
             event, (text, attempt, _) = self.validate(event_id)
             # Each attempt owns one isolated SDK process, workspace and Session. Cleanup joins its exit.
             parent = self.core.config.state / "proactive-runtime"

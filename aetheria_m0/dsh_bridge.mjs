@@ -49,7 +49,7 @@ export function apply(ctx) {
     }
     socket.write(data)
   }
-  if ((process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST)) socket.once('close', () => process.exit(0))
+  if ((process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST || process.env.AETHERIA_CONTINUOUS_REQUEST)) socket.once('close', () => process.exit(0))
   socket.on('error', () => socket.destroy())
   ctx.effect(() => () => socket.destroy())
 
@@ -99,23 +99,26 @@ export function apply(ctx) {
           await watchProactive()
           result = { watching: true }
           break
+        case 'watchContinuous':
         case 'watchReflection':
         case 'watchExtraction':
           await watchExtraction()
           result = { watching: true }
           break
+        case 'admitContinuous':
         case 'admitReflection':
         case 'admitExtraction':
         case 'admitProactive':
+          if (Boolean(process.env.AETHERIA_CONTINUOUS_REQUEST) !== (request.method === 'admitContinuous')) throw Error()
           if (Boolean(process.env.AETHERIA_REFLECTION_REQUEST) !== (request.method === 'admitReflection')) throw Error()
           if (Boolean(process.env.AETHERIA_EXTRACTION_REQUEST) !== (request.method === 'admitExtraction')) throw Error()
-          if (!live || !(process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST) || historyContext !== undefined ||
+          if (!live || !(process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST || process.env.AETHERIA_CONTINUOUS_REQUEST) || historyContext !== undefined ||
               typeof request.instruction !== 'string' || typeof request.text !== 'string') throw Error()
           admit(request.text, request.instruction, selectedSource, request.deadline)
           result = { admitted: true }
           break
         case 'admitText':
-          if (!live || (process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST) || typeof request.text !== 'string' || !historyContext) throw Error()
+          if (!live || (process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST || process.env.AETHERIA_CONTINUOUS_REQUEST) || typeof request.text !== 'string' || !historyContext) throw Error()
           admit(request.text, historyContext, selectedSource)
           result = { admitted: true }
           break
@@ -271,7 +274,7 @@ export function apply(ctx) {
         }
         break
       case 'tool/call':
-        if ((process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST) && active) send({ event: 'invalid_result', ...identity(active) })
+        if ((process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST || process.env.AETHERIA_CONTINUOUS_REQUEST) && active) send({ event: 'invalid_result', ...identity(active) })
         if (active?.messageId && data.turn === active.turn && data.name === TOOL) {
           const call = { ...identity(active), callId: data.callId }
           const key = callKey(data.turn, data.callId)
@@ -298,7 +301,7 @@ export function apply(ctx) {
       }
       case 'assistant/message':
         if (active && active.turn === data.turn) {
-          if ((process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST) && data.message.content.some(b => !['text','thinking'].includes(b.type)))
+          if ((process.env.AETHERIA_PROACTIVE_EVENT || process.env.AETHERIA_EXTRACTION_REQUEST || process.env.AETHERIA_REFLECTION_REQUEST || process.env.AETHERIA_CONTINUOUS_REQUEST) && data.message.content.some(b => !['text','thinking'].includes(b.type)))
             send({ event: 'invalid_result', ...identity(active) })
           active.messages.push(assistantMessage(data.message, event.seq, event.time))
         }

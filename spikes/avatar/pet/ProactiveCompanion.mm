@@ -66,6 +66,7 @@ static NSString *clockText(id number) {
     NSAlert *_consent;
     NSDictionary *_settings, *_event, *_visual;
     double _nextPulse, _until, _drawTime, _leaseUntil;
+    NSNumber *_lastCognitionIdle;
     BOOL _available, _inFlight, _ended, _handling, _settingsBusy, _displayed;
     NSUInteger _revision;
 #ifdef PET_INSTRUMENTATION
@@ -110,12 +111,15 @@ static NSString *clockText(id number) {
 - (void)poll {
     if (_ended || !_binding.count) return;
     BOOL available = [self eligible];
+    NSNumber *idle = self.cognitionIdle ? self.cognitionIdle() : nil;
+    if (idle && (_settingsWindow.visible || _handling || _ended)) idle = @NO;
     double now = nowMs();
     if (_event && (!available || (_contextDeadline && NSDate.date.timeIntervalSince1970 * 1000 >= _contextDeadline) || (([_event[@"content_mode"] isEqual:@"model"] || [_event[@"social"] count]) && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
                   NSDate.date.timeIntervalSince1970 * 1000)) [self clearTip];
-    if (_handling || _inFlight || (available == _available && now < _nextPulse)) return;
+    if (_handling || _inFlight || (available == _available && (idle == _lastCognitionIdle || [idle isEqual:_lastCognitionIdle]) && now < _nextPulse)) return;
 
     _available = available;
+    _lastCognitionIdle = idle;
     _nextPulse = now + 2000;
     _inFlight = YES;
     NSUInteger revision = _revision;
@@ -125,7 +129,9 @@ static NSString *clockText(id number) {
     _peakRequests = MAX(_peakRequests, 1u);
 #endif
     dispatch_async(_io, ^{
-        NSDictionary *state = post(@"proactive_presence", @{@"binding":binding, @"available":@(available)});
+        NSMutableDictionary *presence = [@{@"binding":binding, @"available":@(available)} mutableCopy];
+        if (idle) presence[@"cognition_idle"] = idle;
+        NSDictionary *state = post(@"proactive_presence", presence);
         NSDictionary *claim = nil;
         if (available && [state[@"status"] isEqual:@"pending"])
             claim = post(@"proactive_claim", @{@"binding":binding, @"event_id":state[@"event_id"]});
@@ -331,7 +337,8 @@ static NSString *clockText(id number) {
     // Publish busy even when a brief interaction ends between heartbeats.
     // The serial queue orders this fence before the next availability declaration.
     NSDictionary *binding = _binding;
-    if (!_ended && _available && binding.count) {
+    if (!_ended && (_available || _lastCognitionIdle.boolValue) && binding.count) {
+        _lastCognitionIdle = _lastCognitionIdle ? @NO : nil;
         _available = NO;
         dispatch_async(_io, ^{ post(@"proactive_presence", @{@"binding":binding, @"available":@NO}); });
     }

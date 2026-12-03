@@ -70,7 +70,7 @@ static NSString *failure(NSString *code) {
     NSTextField *_mode;
     NSPopover *_basis;
     NSTextView *_basisText;
-    NSNumber *_bindingGeneration, *_assistedCapability, *_observationCapability;
+    NSNumber *_bindingGeneration, *_cognitionCapability, *_assistedCapability, *_observationCapability;
     NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
@@ -441,6 +441,10 @@ static NSString *failure(NSString *code) {
     ]];
 }
 
+- (NSNumber *)cognitionIdle {
+    if (![_cognitionCapability boolValue]) return nil;
+    return @(_online && !_archived && !_busy && !_operation.length && !_resetBusy && !_input.hasMarkedText && !_input.string.length);
+}
 - (BOOL)occupiesPresentation { return _window.visible || _busy; }
 - (void)open {
     if (!_window) [self buildWindow];
@@ -868,6 +872,7 @@ static NSString *failure(NSString *code) {
             self->_openSocial.toolTip = socialOwner ? nil : @"请升级本机 Core 以审核关系与角色情绪";
             self->_openPersona.toolTip = self->_personaOwner ? nil : @"本机 Core 未提供人格审核能力";
             self->_observationCapability = r[@"role_observation"];
+            self->_cognitionCapability = r[@"continuous_memory"];
             self->_assistedCapability = r[@"assisted_memory"];
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_newCharacter.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
@@ -1155,6 +1160,7 @@ static NSString *failure(NSString *code) {
     _bindingGeneration = r[@"binding_generation"];
     binding[@"binding_generation"] = _bindingGeneration;
     if ([r[@"owner_id"] isKindOfClass:NSString.class]) binding[@"owner_id"] = r[@"owner_id"];
+    binding[@"continuous_memory"] = _cognitionCapability ?: @0;
     [_persona bindReflection:(!_archived && [_observationCapability boolValue]) ? binding : nil];
     if (!_archived) {
         NSMutableDictionary *memoryBinding = [binding mutableCopy];

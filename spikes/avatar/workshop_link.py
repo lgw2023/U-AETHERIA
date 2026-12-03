@@ -71,6 +71,8 @@ class WorkshopLink:
                 return {"error": "stale_binding"}
             settings = method in SETTINGS
             fields = (SETTINGS if settings else SURFACE)[method]
+            if method == "proactive_presence" and "cognition_idle" in body:
+                fields = fields | {"cognition_idle"}
             if method == "proactive_settle" and "visual" in body:
                 fields = fields | {"visual"}
             if body.keys() != fields | {"binding"}:

@@ -204,9 +204,11 @@ class AssistedPersona(AssistedMemory):
                 raise Rejected("budget_exhausted")
             previous = self.reserve_resource("owner_reflection")
             expiry = min((r["expires"] for r in plan["evidence"] if r["expires"] is not None), default=None)
+            attempt_id = new_id()
             self.db.execute("""INSERT INTO reflection_attempts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,'admitted',?,NULL,NULL)""",
-                (key,new_id(),grant["id"],*scope,req["field_id"],plan["persona_version"],req["renderer_pid"],
+                (key,attempt_id,grant["id"],*scope,req["field_id"],plan["persona_version"],req["renderer_pid"],
                  json.dumps(req["selection"]), plan["preview"],hash_text(contract.INSTRUCTION+"\0"+plan["text"]),expiry,now_ms()))
+            self.core.continuous.record_reflection(scope,plan,attempt_id)
         self.active = key
         self.task = asyncio.create_task(self.run(scope,key,previous))
         return self.receipt(scope,key)
