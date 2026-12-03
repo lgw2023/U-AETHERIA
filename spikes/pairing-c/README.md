@@ -1,0 +1,45 @@
+# IOS-13 配对实验夹具
+
+研究结果见[安全 Spike C 报告](../../docs/spikes/spike-c-results.md)。所有 Python、Swift、SQLite 和证书输入均属于独立实验。程序没有生产 Core 客户端或通用 RPC 转发器。默认测试只在回环接口运行。
+
+## 本机复现
+
+在此目录运行。Mac 专项使用 Apple Silicon、完整 Xcode、已安装的 iOS Simulator runtime。用仓库外的证据目录和虚拟环境。示例工具链为 Python 3.12、cryptography 51.0.0 和 asn1crypto 1.5.1。
+
+```sh
+evidence=$(mktemp -d /Volumes/SSD1/ios13-recheck.XXXXXX)
+python3.12 -m venv "$evidence/venv"
+py="$evidence/venv/bin/python"
+"$py" -m pip install cryptography==51.0.0 asn1crypto==1.5.1
+"$py" -B -m unittest -v
+"$py" -B bonjour_check.py
+```
+
+Apple 专项会安装、卸载自己的探针。请使用专为本次创建的 Simulator；下面的退出清理只针对新建的 UDID。从本机可用 runtime 列表选取对应版本。
+
+```sh
+(
+  set -eu
+  sim=$(xcrun simctl create IOS13-Disposable com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+  trap 'xcrun simctl shutdown "$sim" 2>/dev/null || true; xcrun simctl delete "$sim"' EXIT
+  xcrun simctl boot "$sim"
+  xcrun simctl bootstatus "$sim" -b
+  "$py" -B apple_checks.py "$evidence/apple" "$sim"
+  "$py" -B installation_check.py "$sim"
+)
+```
+
+`apple_checks.py` 比较默认系统信任与每安装独占锚，测量 Keychain/硬件 API，再对同一模拟器 app 实际卸载重装。`installation_check.py` 通过私有管道传入合成引导信息。标准 PKCS#10 DER 由可信测试协调器编码，Security.framework 在设备进程中签名，私钥不交给协调器。设备独立握手、兑换、公钥证书入钥匙串、mTLS、凭据存取和撤销清理。Host 的批准由本地测试驱动显式触发。模拟器的系统授权提示不在该测试覆盖范围内。
+
+## 一次性真机权限窗口
+
+`privacy_fixture.py` 生成一个独立 Xcode 工程，资源只含测试根的公有 DER、预期 DNS 名和本次服务标识。它在指定接口开一个临时的纯 TLS 握手服务，没有配对或业务路由。注册仅限该接口，默认窗口 600 秒，到期或中断后取消注册、关闭端口并回收临时私钥。下面以 lo0 构建和检查工程。
+
+```sh
+"$py" -B privacy_fixture.py lo0 "$evidence/privacy-build" --seconds 2
+xcodebuild -project "$evidence/privacy-build/Privacy.xcodeproj" -scheme Privacy -sdk iphoneos \
+  -derivedDataPath "$evidence/DerivedData" SYMROOT="$evidence/Products" OBJROOT="$evidence/Intermediates" \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+约定真实 iPhone 验收窗口后，维护者选择实际 Wi-Fi 的 en 接口和新目录启动该脚本，保留进程，使用当前生成的工程、开发团队及测试机签名运行。每轮生成全新根，旧工程不会接受新一轮的服务。使用者只需在同一 Wi-Fi 的前台探针中触发发现，先拒绝，然后从设置放行并重试；维护者记录权限提示、连接、设备签名和清理结果。无需安装信任根或重置整机隐私。该 Mac CLI 专门用于验证手机侧。Mac 侧权限归属另需从正式签名的 app 启动实际 helper。
