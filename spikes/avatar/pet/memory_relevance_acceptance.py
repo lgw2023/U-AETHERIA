@@ -14,8 +14,10 @@ def native_turn(app, core, owner, scope, query, endpoint):
     with TemporaryDirectory(dir="/tmp", prefix="a28-ui-") as temp:
         root = Path(temp)
         ui = root/"ui"/hashlib.sha256(str(core).encode()).hexdigest()
-        ui.mkdir(parents=True)
+        ui.parent.mkdir(mode=0o700)
+        ui.mkdir(mode=0o700)
         (ui/"chat-binding.json").write_text(json.dumps(dict(core=str(core), owner_id=owner, **scope)))
+        (ui/"chat-binding.json").chmod(0o600)
         with opened(app, root) as connection:
             pet = run_pet(connection, core, "attach")
             assert open_chat(pet)["scope"] == scope

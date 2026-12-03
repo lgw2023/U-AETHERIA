@@ -20,6 +20,12 @@ class RelevanceTests(TestCase):
         self.assertGreater(plan.score("legacy.opaque", "我平时喜欢红茶"), 0)
         self.assertGreater(LocalKeywordQuery().plan("周日").score("schedule.workday", "工作日：周日"), 0)
 
+    def test_compound_lookup_keeps_each_concrete_value(self):
+        for text in ("咖啡或红茶", "cognitive:corrected-memory 咖啡或红茶"):
+            plan = LocalKeywordQuery().plan(text)
+            self.assertGreater(plan.score("legacy.opaque", "喜欢：红茶"), 0)
+            self.assertEqual(plan.score("preference.drink", "喜欢：牛奶"), 0)
+
     def test_third_person_questions_and_weak_fragments_do_not_match_owner(self):
         for text in ("小刘爱喝什么？", "小刘喜欢喝红茶吗？", "我姐姐通常喝什么？",
                      "我想知道张三喜欢喝什么。", "按小刘的口味推荐饮料。", "我喜"):

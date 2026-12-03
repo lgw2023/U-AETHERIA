@@ -88,8 +88,9 @@ class LocalKeywordQuery:
         # A bare registered value or a list of lookup terms is meaningful on
         # its own. A short sentence about somebody else is not a bare lookup.
         tokens = TOKEN.findall(request)
-        lookup = any(token in KEYWORDS for token in tokens)
-        lookup = lookup or all(part in KEYWORDS for part in re.split(r"[与和及、]+", request.strip()))
+        lookup = any(all(part in KEYWORDS for part in re.split(r"[与和及或、]", token))
+                     for token in request.split())
+        lookup = lookup or any(token in KEYWORDS for token in tokens)
         selection = re.fullmatch(r"(.+?)(?:的口味|应该怎么点|应该怎么选)", request.strip())
         intent = PERSONAL.search(request) or lookup or (selection and selection[1] in KEYWORDS)
         if not intent:
