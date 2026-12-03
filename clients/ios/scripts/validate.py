@@ -22,13 +22,14 @@ from conversation_test_support import conversation_bridges
 from management_test_support import management_bridge, verify_native as verify_management_native
 from reset_test_support import reset_native_bridge, verify_native as verify_reset_native
 from role_test_support import role_native_bridge, verify_native as verify_role_native
+from persona_test_support import verify_ordinary_profiles, persona_native_bridge, verify_native as verify_persona_native
 from memory_test_support import memory_native_bridge, verify_native as verify_memory_native
 from native_receipts import verify_existing
 
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
 STAGES = ("dialogue-contracts", "core-bridge", "renderer-python", "renderer-node", "renderer-browser",
-          "swift-package", "core-network", "history-network", "search-network", "conversation-network", "management-network", "reset-network", "role-network", "memory-network",
+          "swift-package", "core-network", "history-network", "search-network", "conversation-network", "management-network", "reset-network", "role-network", "memory-network", "persona-network",
           "simulator-build", "simulator-ui-tests")
 
 
@@ -274,6 +275,12 @@ def main():
                 memory_command.extend(["--swift-build-system", args.swift_build_system])
             report["results"]["memory-network"] = run_stage(
                 "memory-network", memory_command, root, output, stage_timeout)
+            persona_command = [sys.executable, "-B", str(IOS_ROOT / "scripts" / "persona_network_checks.py"),
+                             "--output", str(output / "persona-network")]
+            if args.swift_build_system:
+                persona_command.extend(["--swift-build-system", args.swift_build_system])
+            report["results"]["persona-network"] = run_stage(
+                "persona-network", persona_command, root, output, stage_timeout)
         except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
             report["results"]["swift-package"] = blocked(str(error))
             report["results"]["core-network"] = blocked(str(error))
@@ -284,6 +291,7 @@ def main():
             report["results"]["reset-network"] = blocked(str(error))
             report["results"]["role-network"] = blocked(str(error))
             report["results"]["memory-network"] = blocked(str(error))
+            report["results"]["persona-network"] = blocked(str(error))
     else:
         report["results"]["swift-package"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["core-network"] = blocked("Swift toolchain unavailable on this host.")
@@ -294,6 +302,7 @@ def main():
         report["results"]["reset-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["role-network"] = blocked("Swift toolchain unavailable on this host.")
         report["results"]["memory-network"] = blocked("Swift toolchain unavailable on this host.")
+        report["results"]["persona-network"] = blocked("Swift toolchain unavailable on this host.")
 
     xcodebuild = shutil.which("xcodebuild")
     xcrun = shutil.which("xcrun")
@@ -364,10 +373,11 @@ def main():
                     reset_values = stack.enter_context(reset_native_bridge(output / "reset-runtime"))
                     role_values = stack.enter_context(role_native_bridge(output / "role-runtime"))
                     memory_values = stack.enter_context(memory_native_bridge(output / "memory-runtime"))
+                    persona_values = stack.enter_context(persona_native_bridge(output / "persona-runtime"))
                     test_run = stack.enter_context(renderer_test_run(
                         derived_data / "Build" / "Products", {
                             **values, **core_values, **history_values, **search_values, **conversation_values,
-                            **management_values, **reset_values, **role_values, **memory_values}))
+                            **management_values, **reset_values, **role_values, **memory_values, **persona_values}))
                     report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
                         xcodebuild, "-xctestrun", str(test_run),
                         "-destination", f"platform=iOS Simulator,id={simulator['id']}",
@@ -382,7 +392,7 @@ def main():
                     verify_management_native(output / "management-runtime", attachments, output / "management-runtime")
                     ui_summary = json.loads(capture([xcrun, "xcresulttool", "get", "test-results", "summary",
                         "--path", str(output / "ui-tests.xcresult")], root, timeout=60))
-                    if ui_summary["skippedTests"] or ui_summary["failedTests"] or ui_summary["passedTests"] < 29:
+                    if ui_summary["skippedTests"] or ui_summary["failedTests"] or ui_summary["passedTests"] < 30:
                         raise ValueError("Formal native suite omitted a required test or failed")
                     (output / "xcresult-summary.json").write_text(json.dumps(ui_summary, indent=2) + "\n")
                     probe_path = output / "reset-network" / "probe-result.json"
@@ -396,6 +406,11 @@ def main():
                     verify_memory_native(output / "memory-runtime", attachments,
                                        json.loads(memory_probe.read_text()) if memory_probe.is_file() else None)
                     report["memory_runtime"] = {"joined": "memory-runtime/joined.json"}
+                    persona_probe = output / "persona-network" / "probe-result.json"
+                    verify_persona_native(output / "persona-runtime", attachments,
+                                       json.loads(persona_probe.read_text()) if persona_probe.is_file() else None)
+                    report["persona_runtime"] = {"joined": "persona-runtime/joined.json"}
+                    verify_ordinary_profiles(output)
                     existing = verify_existing(output, attachments)
                     (output / "existing-native-joined.json").write_text(
                         json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

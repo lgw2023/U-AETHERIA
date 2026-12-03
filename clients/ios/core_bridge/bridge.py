@@ -35,7 +35,7 @@ from aetheria_m0.wire import ProtocolError, RequestRejected
 from .management import ConversationManagement, EXTRA_FIELDS as MANAGEMENT_FIELDS, ROUTES as MANAGEMENT_ROUTES, WRITES as MANAGEMENT_WRITES
 from .context_reset import ContextReset, EXTRA_FIELDS as RESET_FIELDS, ROUTES as RESET_ROUTES, PREVIEW as RESET_PREVIEW_PATH, RESET as RESET_PATH
 from .role_selection import RoleSelection, EXTRA_FIELDS as ROLE_FIELDS, ROUTES as ROLE_ROUTES
-from .memory_center import MemoryCenter, EXTRA_FIELDS as MEMORY_FIELDS, ROUTES as MEMORY_ROUTES, REVIEW as MEMORY_REVIEW
+from .memory_center import ZERO as PURPOSE_TABLES, MemoryCenter, EXTRA_FIELDS as MEMORY_FIELDS, ROUTES as MEMORY_ROUTES, REVIEW as MEMORY_REVIEW
 from .persona_center import PersonaCenter, EXTRA_FIELDS as PERSONA_FIELDS, ROUTES as PERSONA_ROUTES, CONTROL as PERSONA_CONTROL
 
 
@@ -1053,12 +1053,16 @@ class CoreBridge:
             role_audit = None
             memory_audit = None
             persona_audit = None
+            purpose_rows = None
+            store_schema = None
             path = self._state / "core.sqlite" if self._state is not None else None
             if path is not None and path.exists():
                 db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)
                 db.row_factory = sqlite3.Row
                 try:
                     db.execute("BEGIN")  # One consistent ledger/history read while Core can still settle.
+                    store_schema = db.execute("PRAGMA user_version").fetchone()[0]
+                    purpose_rows = {name: db.execute("SELECT count(*) FROM " + name).fetchone()[0] for name in PURPOSE_TABLES}
                     for row in db.execute("""
                         SELECT o.id,o.input,q.id AS turn_id,q.owner_id,q.character_id,q.conversation_id,
                                coalesce(t.state,'queued') AS turn_state,m.text AS response
@@ -1225,6 +1229,7 @@ class CoreBridge:
                 history_matches &= ((len(assistants) == 1 and assistants[0]["content_sha256"] == row["response_sha256"])
                                     if row["response_sha256"] is not None else not assistants)
             report = {"protocol": PROTOCOL, "bridge_id": self.bridge_id, "adapter": "mock",
+                    "purpose_rows": purpose_rows, "store_schema": store_schema,
                     "host_started": self._proc is not None, "core_ready": bool(self._core_pids),
                     "scope": dict(self._scope), "host_pid": self._proc.pid if self._proc else None,
                     "core_pids": sorted(self._core_pids), "core_generations": sorted(self._generations),

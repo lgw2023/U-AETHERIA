@@ -1,5 +1,8 @@
 """Real Store checks for the scoped Persona authority; Mac gate runs these."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from threading import Barrier
 import sqlite3
 import tempfile
 import unittest
@@ -137,6 +140,28 @@ class PersonaControlAuthorityTests(unittest.TestCase):
         self.assertEqual(self.store.persona.control(c, legacy["request_key"], legacy["change"]), original)
         with self.assertRaisesRegex(Rejected, "id_conflict"):
             self.outcome(legacy)
+
+    def test_two_database_clients_cannot_both_commit_the_same_revision(self):
+        commands = [self.prepare("pause", paused=True),
+                    self.prepare("lock", field_id="interest", locked=True)]
+        barrier = Barrier(2)
+
+        def submit(cmd):
+            with closing(Store(self.path)) as store:
+                barrier.wait(timeout=5)
+                try:
+                    return command(store, WRITE, cmd, valid_id)["receipt"]["action"]
+                except Rejected as exc:
+                    return str(exc)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            results = list(workers.map(submit, commands))
+        self.assertEqual(results.count("version_conflict"), 1)
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.stamp()["control_revision"], 1)
+        for cmd, result in zip(commands, results):
+            expected = "unknown" if result == "version_conflict" else "committed"
+            self.assertEqual(self.outcome(cmd)["outcome"], expected)
 
     def test_transaction_lock_and_atomic_rollback(self):
         other = sqlite3.connect(self.path, timeout=0)

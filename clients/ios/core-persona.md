@@ -35,3 +35,12 @@ Swift/SwiftUI 待实现：独立严格 DTO、有界 URLSession、当前与历史
 ### 远端追加实跑记录
 
 Python 3.13.5 对实际 Peer.call/read/send/receive 源码（内存 transport，conversation 常量 stub）新增6项错误透传测试，6/6通过。关闭隔离 SQLite 测试连接、修正大小写负例后，三个隔离套件在同一次执行中合计22/22通过，无资源泄漏警告。实际最终受测 Git blob：authority 93e898f1272c776bf18472e1b5f567c048cc614e、authority protocol 66ec8a4ed8c954a4bf007c89664981b92928a643、bridge 7f01b5a71225b76da11937bbd1c4bcea35360544、bridge protocol bcaaae5b5debbcf3c1429b0f876c9146c6fe1c47、wire f00f60cb70afa5810856db7b13b9761162d9d778、wire protocol a1b6b260728d3aa769080f18c64f363738ef811b。完整真实 Store、Host/Core、Swift 与 Mac 尚未执行；前文早期隔离测试记录的旧测试 blob 仅用于历史对照。
+
+
+## Mac 客户端与验收入口
+
+IOS-12 已接入 A27 合并提交 af4fdc1 的 021 迁移。Owner 能力同时发布 continuous_memory 和 persona_control_receipts。Debug Simulator 通过 `--preview-core-persona` 读取本次桥配置。在人格页显式复核字段、候选或历史版本后才可确认变更。换绑、后台、失效或读租约到期时撤下正文。桥代次变化后，用原请求的 scope、stamp、change 和 key 在同一 authority 上核对历史结局。
+
+`clients/ios/scripts/validate.py` 将 persona-network 加在 memory-network 之后。网络探针和 XCTest 各启动独立 Host、Core、端口和 SQLite，分别保留 HTTP 事件、实际客户端响应及逐请求数据库快照。两套夹具先记录普通库的十五表计数，再用真实观察与记忆审核路径提交四份合成来源，并调用 A26 原有候选持久化函数写入合成结果。四条送审依赖中两条被引用。种子不发起模型请求。遗忘未引用来源后，当前视图、历史预览和回滚按实际依赖过滤。第十一桥的客户端观察只从当次 XCResult 的 persona-native 附件导出。
+
+离线恢复以保留在 Simulator 客户端进程内的冻结命令为基础，覆盖网络断开、切换前后台与独立 Core 进程重启。
