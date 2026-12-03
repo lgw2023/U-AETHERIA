@@ -126,10 +126,15 @@ async def scenario(root, dsh, endpoint):
         other = await conversation(root,scope)
         await send(root,other,"recall1","红茶的口味")
         assert (await state(root,other,"recall1","completed"))["response"]==marked
-        question = "红茶怎么泡"
+        # First prove that a general brewing question omits the private preference.
+        await send(root,other,"brewing","红茶怎么泡")
+        await state(root,other,"brewing","completed")
+        assert not endpoint.archives["红茶怎么泡"].get("memory")
+        question = "我平时喜欢喝哪种红茶？"
         gate = endpoint.hold(question)
         await send(root,other,"held",question)
         await seeing_delta(root,other,"held")
+        assert endpoint.archives[question]["memory"] == [dict(type="fact",content=text.rstrip("。"))]
         op = await request(root,"get",operation="held",**other)
         keys = dict(operation="held",turn_id=op["turn_id"])
         assert (await request(root,"stream_prefix",**keys,**other))["prefix"]

@@ -1,0 +1,35 @@
+"""Regression cases for the private relevance scorer and its resource limits."""
+from contextlib import closing
+from unittest import TestCase
+from unittest.mock import patch
+
+from aetheria_m0.cognitive import CognitiveContextRequest, ProviderRecipient
+from aetheria_m0.memory_relevance import LocalKeywordQuery
+from aetheria_m0.store import Store
+from m0.tests.test_identity_conversation import new_conversation
+from m0.tests.test_memory import source
+
+
+class RelevanceTests(TestCase):
+    def test_rank_discriminative_value_then_topic_then_time(self):
+        plan = LocalKeywordQuery().plan("我的工作日和最爱喝的红茶")
+        exact = plan.score("preference.drink", "喜欢：红茶")
+        self.assertGreater(exact, plan.score("schedule.workday", "工作日：周二"))
+        self.assertGreater(plan.score("schedule.workday", "工作日：周二"), 0)
+        self.assertEqual(plan.score("preference.drink", "喜欢：牛奶"), 0)
+        self.assertGreater(plan.score("legacy.opaque", "我平时喜欢红茶"), 0)
+        self.assertGreater(LocalKeywordQuery().plan("周日").score("schedule.workday", "工作日：周日"), 0)
+
+    def test_optional_recall_limits_do_not_affect_literal_or_exact_lookups(self):
+        with closing(Store(":memory:")) as store:
+            _, scope = new_conversation(store)
+            event = source(store, scope, "drink", "我喜欢红茶")
+            cid = store.memory.extract(scope.character_id, event)["candidate_id"]
+            mid = store.memory.review(scope.character_id, cid, "accept", dict(action="accept", expected_version=1))["memory_id"]
+            request = CognitiveContextRequest(scope, "我的饮品偏好", ProviderRecipient.loopback(8123))
+            with patch("aetheria_m0.memory_retrieval.MAX_ELIGIBLE", 0):
+                self.assertNotIn("memory", store.cognitive.build(request).document)
+                managed = store.retrieval.search(scope.character_id, {"keyword":"红茶"}, None, 1)
+                self.assertEqual(managed["items"][0]["id"], mid)
+                self.assertEqual(store.memory_projection.approved(scope[:2], 1, store.memory.owner_actor(), mid, 1)["id"], mid)
+            self.assertEqual(store.cognitive.build(request).document["memory"][0]["memory_id"], mid)

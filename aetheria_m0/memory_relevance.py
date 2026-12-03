@@ -16,7 +16,8 @@ CUES = {
                          "推理小说 科幻小说 历史小说 航海散文 漫画 诗集"),
     "preference.communication": ("交流 沟通 聊天方式 回复 答复 回答 解释方式 解释该写 回复长度",
                                  "简短 详细 分点 短句 摘要"),
-    "schedule.workday": ("工作日 上班 排班 班表 工作时间 哪些天工作 哪几天工作 哪些日子工作", ""),
+    "schedule.workday": ("工作日 上班 排班 班表 工作时间 哪些天工作 哪几天工作 哪些日子工作",
+                         "周一 周二 周三 周四 周五 周六 周日"),
     "schedule.routine": ("作息 惯例 晚间 晚上 每晚 夜间 夜里 睡前 日常习惯", "散步 整理书桌"),
 }
 DIRECTIVE = re.compile(r"^(?:请|麻烦)?(?:简短|详细|分点)(?:地)?(?:回答|解释|说明)(?:一下|这个|以下|[：:])")
@@ -78,7 +79,7 @@ class LocalKeywordQuery:
         for topic, (general, specific) in CUES.items():
             names = [word for word in specific.split() if word in request]
             values.extend((topic, word) for word in names)
-            if not names and intent and any(word in request for word in general.split()):
+            if (not names or topic == "schedule.workday") and intent and any(word in request for word in general.split()):
                 topics.append(topic)
         phrases = tuple(word for word in TOKEN.findall(request) if word not in GENERIC
                         and (word.isascii() or len(word) >= 3 or compact and len(request.strip()) <= 3))

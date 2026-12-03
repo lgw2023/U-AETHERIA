@@ -106,14 +106,19 @@ def run(folder, cases):
     return sorted(rows, key=lambda r:r["id"])
 
 
-def main(folder, output, split):
+def main(folder, output, split, answers):
     all_cases = json.loads(CASES.read_text())["cases"]
+    if answers:
+        from m0.tests.memory_relevance_annotation import apply_answers
+        items = json.loads((folder/"index.json").read_text())["items"]
+        all_cases = apply_answers(all_cases, answers, CASES, items)
     rows = run(folder, [c for c in all_cases if split == "all" or c["split"] == split])
     groups = defaultdict(list)
     for row in rows:
+        row["metrics"] = {s:metrics([row], s) for s in ("candidates", "included")}
         for group in ("all", row["split"], row["split"]+"/"+row["family"]):
             groups[group].append(row)
-    result = dict(corpus_sha256=sha(CASES), input_sha256={p.name:sha(p) for p in sorted(folder.glob("*"))
+    result = dict(corpus_sha256=sha(CASES), independent_answers_sha256=sha(answers) if answers else None, input_sha256={p.name:sha(p) for p in sorted(folder.glob("*"))
                   if p.is_file() and p.name != "core.sqlite"}, rows=rows,
                   metrics={k:{s:metrics(v,s) for s in ("candidates","included")} for k,v in groups.items()})
     with output.open("x") as stream:
@@ -125,5 +130,6 @@ if __name__ == "__main__":
     parser.add_argument("fixture", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--split", choices=("all","dev","holdout"), default="all")
+    parser.add_argument("--answers", type=Path, help="Completed independent blind annotation packet")
     args = parser.parse_args()
-    main(args.fixture, args.output, args.split)
+    main(args.fixture, args.output, args.split, args.answers)
