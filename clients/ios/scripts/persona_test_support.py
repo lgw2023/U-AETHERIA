@@ -1,15 +1,20 @@
 """Isolated IOS-12 fixtures. Snapshots contain only generated test data."""
+import asyncio
 from contextlib import closing, contextmanager
 import json
 import os
+from pathlib import Path
+import shutil
 import signal
 import sqlite3
+import subprocess
+import tempfile
 import time
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
-from core_test_support import CoreBridge
+from core_test_support import CoreBridge, IOS_ROOT
 from core_bridge import BridgeError
 from core_bridge.memory_center import ZERO
 from core_bridge.persona_center import ROUTES, STATUS, CURRENT, CONTROL, OUTCOME, INSPECT, VERSION as DETAIL, VERSIONS, CANDIDATES
@@ -18,7 +23,9 @@ from reset_test_support import load, require, save, ENVELOPE
 from aetheria_m0.core import Core, valid_id
 from aetheria_m0.persona_control_authority import digest, fingerprint
 from aetheria_m0.store import Store, VERSION
-from aetheria_m0.persona import value_json
+from aetheria_m0.live import PERSONA_CATEGORIES
+from m0.tests.live_integration import configure
+from m0.tests.provider import provider
 
 TEST_NAME = "PreviewSmokeTests/testCorePersonaControlAndHistoricalOutcome()"
 
@@ -95,6 +102,54 @@ class PersonaFixture(CoreBridge):
                     self.forget = None
 
 
+def fixture_dsh():
+    if configured := os.environ.get("AETHERIA_IOS_TEST_DSH"):
+        return Path(configured).resolve(strict=True)
+    relative = Path("m0/runtime/node_modules/@deepseek-ai/dsh/lib/bin.js")
+    checkout = IOS_ROOT.parents[1]
+    common = Path(subprocess.check_output(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=checkout, text=True).strip())
+    for parent in (checkout, common.parent):
+        if (parent / relative).is_file():
+            return (parent / relative).resolve()
+    raise RuntimeError("Install the locked m0/runtime dependencies, or set AETHERIA_IOS_TEST_DSH.")
+
+
+async def reflected_seed(store, scope, refs, output, database):
+    # Only the isolated seeding process can authorize this synthetic loopback recipient.
+    # The mock Host that serves iOS never gets a model route or credentials.
+    with tempfile.TemporaryDirectory(prefix="ios12-reflection-") as folder, provider() as receiver:
+        root = Path(folder).resolve()
+        (root / "core.sqlite").symlink_to(database)
+        route = configure(root, receiver, calls=1, categories=PERSONA_CATEGORIES)
+        config = SimpleNamespace(adapter="live", state=root, node=shutil.which("node"), dsh=fixture_dsh(),
+                                 provider_port=None, fixture_faults=False)
+        with patch.dict(os.environ, {route["credential_ref"]: receiver.key}):
+            core = Core(config, store)
+            core.runtime_state = "ready"
+            def call(method, **fields):
+                return core.reflection.command(scope, method, dict(scope._asdict(), **fields), valid_id)
+            selection = [{k: r[k] for k in ("memory_id", "memory_version", "evidence_id")} for r in refs]
+            request = dict(field_id="expression_style", selection=selection, renderer_pid=os.getpid(), request_key=uuid4().hex)
+            plan = call("reflection_preview", **request)
+            call("reflection_authorize", **request, review=plan["review"], max_calls=1)
+            plan = call("reflection_preview", **request)
+            proposal = dict(kind="suggestion",field="expression_style",value="先概括",scene="说明时",
+                            reason="前两份观察描述了概括和说明。",evidence=[1,2])
+            receiver.responder = lambda text, _: json.dumps(proposal, ensure_ascii=False)
+            call("reflection_confirm", **request, preview=plan["preview"])
+            await asyncio.wait_for(core.reflection.task, 32)
+            receipt = call("reflection_receipt", request_key=request["request_key"])
+            require(receipt["status"] == "candidate" and receipt["sent_at"] is not None, "A26 did not persist its result")
+            require(len(receiver.requests) == 1 and not receiver.discovery_requests, "Unexpected A26 request count")
+            body, = receiver.requests
+            require(body["messages"] == [dict(role="user",content=[dict(type="text",text=plan["text"])])]
+                    and all(r["text"] in plan["text"] for r in refs), "Actual model input differs from four reviewed sources")
+            call("reflection_disable")
+            save(output / "a26-seed.json", dict(selection=selection, body=body, receipt=receipt, response=proposal))
+            return receipt["candidate_id"]
+
+
 def seed(bridge, anchor, secondary):
     """Create eligible and subsequently forgotten dependencies through the actual domain."""
     config = bridge.launch_configuration()
@@ -121,7 +176,7 @@ def seed(bridge, anchor, secondary):
                 sid = turn(envelope, text)
                 cid = store.memory.extract(char, sid)["candidate_id"]
             accepted = store.memory.review(char, cid, uuid4().hex, dict(action="update" if i else "accept", expected_version=1))
-            key = f"seed-{i:02}"
+            key = f"-seed-{i:02}"
             with patch("aetheria_m0.persona.new_id", return_value=key):
                 candidate = store.persona.evaluate(char, accepted["memory_id"], accepted["memory_version"], 1, 1)["candidate_id"]
             require(candidate == key, "A11 candidate seed failed")
@@ -142,13 +197,9 @@ def seed(bridge, anchor, secondary):
             store.memory.review(char, cid, uuid4().hex, dict(action="accept", expected_version=1))
         refs = core.reflection.sources(scope, field, 0)["items"]
         require(len(refs) == 4 and len({r["memory_id"] for r in refs}) == 4, "Incomplete A26 sources")
-        row = dict(field_id=field, persona_version=1, request_key="fixture-result")
-        # Synthetic provider output, using the existing A26 persistence routine.
-        with store.db, patch("aetheria_m0.assisted_persona.new_id", return_value="seed-reflection"):
-            core.reflection.save_result(scope, row, dict(evidence=refs, model="fixture"),
-                (value_json(dict(value="先概括", scene="说明时")), "四份观察经审核。", [1, 2]))
+        suggestion = asyncio.run(reflected_seed(store, scope, refs, bridge.output_directory, bridge._state / "core.sqlite"))
         bridge.forget = refs[-1]["memory_id"]
-        return dict(reject=key, suggestion="seed-reflection", refs=refs)
+        return dict(reject=key, suggestion=suggestion, refs=refs)
 
 
 def legacy_controls(bridge, scope):
@@ -319,8 +370,15 @@ def verify(output, record, native):
     with read_db(output/"ordinary.sqlite") as db:
         require(not any(counts(db).values()), "Ordinary fixture has purpose rows")
     with read_db(output/"seed.sqlite") as db:
+        seed = load(output/"a26-seed.json")
+        attempt, = db.execute("SELECT * FROM reflection_attempts").fetchall()
+        require(attempt["candidate_id"] == fixture["suggestion"] == seed["receipt"]["candidate_id"]
+                and attempt["status"] == "candidate" and attempt["sent_at"] is not None
+                and json.loads(attempt["selection"]) == seed["selection"], "Missing authorized A26 seed attempt")
+        require(db.execute("SELECT count(*) FROM reflection_grants WHERE enabled = 1").fetchone()[0] == 0,
+                "A26 seed grant still active")
         baseline = counts(db)
-        require(baseline == {t:4 if t in ("role_observations","reflection_evidence_review") else 0 for t in ZERO},
+        require(baseline == {t:{"role_observations":4,"reflection_evidence_review":4,"reflection_grants":1,"reflection_attempts":1}.get(t,0) for t in ZERO},
                 "Unexpected A26 preseed")
     events = [json.loads(s) for s in (output/"http.jsonl").read_text().splitlines()]
     require(len(load(output/"legacy-rpc.json")) == 4, "Missing old Mac controls")
@@ -368,7 +426,7 @@ def verify_ordinary_profiles(output):
         location = str(path.parent.relative_to(output))
         expected = {t: 0 for t in ZERO}
         if location == "persona-runtime":
-            expected.update(role_observations=4, reflection_evidence_review=4)
+            expected.update(role_observations=4, reflection_evidence_review=4, reflection_grants=1, reflection_attempts=1)
         require(audit["store_schema"] == VERSION and audit["purpose_rows"] == expected,
                 "Schema or purpose ledger mismatch in " + location)
         require(all(audit["cleanup"].values()), "Incomplete cleanup in " + location)

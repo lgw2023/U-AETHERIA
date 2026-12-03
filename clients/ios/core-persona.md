@@ -41,6 +41,6 @@ Python 3.13.5 对实际 Peer.call/read/send/receive 源码（内存 transport，
 
 IOS-12 已接入 A27 合并提交 af4fdc1 的 021 迁移。Owner 能力同时发布 continuous_memory 和 persona_control_receipts。Debug Simulator 通过 `--preview-core-persona` 读取本次桥配置。在人格页显式复核字段、候选或历史版本后才可确认变更。换绑、后台、失效或读租约到期时撤下正文。桥代次变化后，用原请求的 scope、stamp、change 和 key 在同一 authority 上核对历史结局。
 
-`clients/ios/scripts/validate.py` 将 persona-network 加在 memory-network 之后。网络探针和 XCTest 各启动独立 Host、Core、端口和 SQLite，分别保留 HTTP 事件、实际客户端响应及逐请求数据库快照。两套夹具先记录普通库的十五表计数，再用真实观察与记忆审核路径提交四份合成来源，并调用 A26 原有候选持久化函数写入合成结果。四条送审依赖中两条被引用。种子不发起模型请求。遗忘未引用来源后，当前视图、历史预览和回滚按实际依赖过滤。第十一桥的客户端观察只从当次 XCResult 的 persona-native 附件导出。
+`clients/ios/scripts/validate.py` 将 persona-network 加在 memory-network 之后。网络探针和 XCTest 各启动独立 Host、Core、端口和 SQLite，分别保留 HTTP 事件、实际客户端响应及逐请求数据库快照。两套夹具先记录普通库的十五表计数，再用真实观察与记忆审核路径选择四份合成来源。预播种通过 A26 原权限、一次额度、DSH 和独立本机回环接收器，核对实际 POST、持久 attempt 与四条来源后关闭种子授权。回环结果只引用其中两条。此步骤使用 m0/runtime 锁定的本机依赖，也支持通过 AETHERIA_IOS_TEST_DSH 指定同版本入口。iOS 管理操作的模型请求增量为零。遗忘未引用来源后，当前视图、历史预览和回滚按实际依赖过滤。第十一桥的客户端观察只从当次 XCResult 的 persona-native 附件导出。
 
 离线恢复以保留在 Simulator 客户端进程内的冻结命令为基础，覆盖网络断开、切换前后台与独立 Core 进程重启。
