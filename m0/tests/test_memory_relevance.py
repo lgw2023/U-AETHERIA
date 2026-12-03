@@ -1,0 +1,87 @@
+"""Regression cases for the private relevance scorer and its resource limits."""
+from contextlib import closing
+from unittest import TestCase
+from unittest.mock import patch
+
+from aetheria_m0.cognitive import CognitiveContextRequest, ProviderRecipient
+from aetheria_m0.memory_relevance import LocalKeywordQuery
+from aetheria_m0.store import Store
+from m0.tests.test_identity_conversation import new_conversation
+from m0.tests.test_memory import source
+
+
+class RelevanceTests(TestCase):
+    def test_rank_discriminative_value_then_topic_then_time(self):
+        plan = LocalKeywordQuery().plan("我的工作日和最爱喝的红茶")
+        exact = plan.score("preference.drink", "喜欢：红茶")
+        self.assertGreater(exact, plan.score("schedule.workday", "工作日：周二"))
+        self.assertGreater(plan.score("schedule.workday", "工作日：周二"), 0)
+        self.assertEqual(plan.score("preference.drink", "喜欢：牛奶"), 0)
+        self.assertGreater(plan.score("legacy.opaque", "我平时喜欢红茶"), 0)
+        self.assertGreater(LocalKeywordQuery().plan("周日").score("schedule.workday", "工作日：周日"), 0)
+
+    def test_compound_lookup_keeps_each_concrete_value(self):
+        for text in ("咖啡或红茶", "cognitive:corrected-memory 咖啡或红茶"):
+            plan = LocalKeywordQuery().plan(text)
+            self.assertGreater(plan.score("legacy.opaque", "喜欢：红茶"), 0)
+            self.assertEqual(plan.score("preference.drink", "喜欢：牛奶"), 0)
+
+    def test_third_person_questions_and_weak_fragments_do_not_match_owner(self):
+        for text in ("小刘爱喝什么？", "小刘喜欢喝红茶吗？", "我姐姐通常喝什么？",
+                     "我想知道张三喜欢喝什么。", "按小刘的口味推荐饮料。", "我喜"):
+            with self.subTest(text=text):
+                plan = LocalKeywordQuery().plan(text)
+                self.assertEqual(plan.score("preference.drink", "我喜欢喝红茶"), 0)
+
+    def test_first_person_request_for_someone_else(self):
+        for text in ("我想给孩子点杯饮料。", "能给我丈夫推荐晚餐吗？", "我喜欢的人爱喝什么？",
+                     "我想给小美选杯饮料。", "我需要帮顾客挑种饮品。", "我想请问王老师爱喝什么？"):
+            with self.subTest(text=text):
+                self.assertFalse(LocalKeywordQuery().plan(text))
+        self.assertGreater(LocalKeywordQuery().plan("请替我选杯饮料。").score("preference.drink", "红茶"), 0)
+
+    def test_related_attributes_and_opposite_preference_are_not_evidence(self):
+        planner = LocalKeywordQuery()
+        for question in ("我最不爱喝哪种饮料？", "我喜欢面条搭配什么？", "我喜欢的咖啡产地在哪里？",
+                         "我不想看哪类小说？", "我喜欢的饮料放几勺糖？", "我喜欢的小说是谁写的？"):
+            with self.subTest(question=question):
+                self.assertFalse(planner.plan(question))
+        self.assertEqual(planner.plan("我喜欢喝什么？").score("preference.drink", "我不喜欢红茶"), 0)
+
+    def test_subjects_modifiers_and_parallel_targets(self):
+        planner = LocalKeywordQuery()
+        for question, expected in (
+            ("朋友的口味先放在一边，只问我本人喜欢吃什么。", {"preference.food"}),
+            ("我没问作息，只想知道我的睡前读物。", {"interest.reading"}),
+            ("我自己出游，餐盒和水壶各装什么？", {"preference.food", "preference.drink"}),
+            ("帮我挑晚间读物，也说说我的晚间惯例。", {"interest.reading", "schedule.routine"}),
+            ("同事的喜好先放一边，只问我丈夫喜欢喝什么。", set()),
+            ("别用记忆，只说我本人喜欢吃什么。", set()),
+            ("我的水杯是什么颜色？", set()),
+        ):
+            with self.subTest(question=question):
+                self.assertEqual(set(planner.plan(question).topics), expected)
+
+    def test_reset_markers_and_scoped_workday_requests(self):
+        from m0.tests.context_reset_integration import GENERATION_MARKERS, TEXTS, seed
+        with closing(Store(":memory:")) as store:
+            scope, _ = seed(store)
+            def included(text):
+                req = CognitiveContextRequest(scope, text, ProviderRecipient.loopback(8123))
+                return bool(store.cognitive.build(req).document.get("memory"))
+            self.assertEqual([included(t) for t in GENERATION_MARKERS], [True, False, False, False])
+            self.assertTrue(all(included(text) for text in TEXTS))
+
+    def test_optional_recall_limits_do_not_affect_literal_or_exact_lookups(self):
+        with closing(Store(":memory:")) as store:
+            _, scope = new_conversation(store)
+            event = source(store, scope, "drink", "我喜欢红茶")
+            cid = store.memory.extract(scope.character_id, event)["candidate_id"]
+            mid = store.memory.review(scope.character_id, cid, "accept", dict(action="accept", expected_version=1))["memory_id"]
+            request = CognitiveContextRequest(scope, "我的饮品偏好", ProviderRecipient.loopback(8123))
+            with patch("aetheria_m0.memory_retrieval.MAX_ELIGIBLE", 0):
+                self.assertNotIn("memory", store.cognitive.build(request).document)
+                managed = store.retrieval.search(scope.character_id, {"keyword":"红茶"}, None, 1)
+                self.assertEqual(managed["items"][0]["id"], mid)
+                self.assertEqual(store.memory_projection.approved(scope[:2], 1, store.memory.owner_actor(), mid, 1)["id"], mid)
+            self.assertEqual(store.cognitive.build(request).document["memory"][0]["memory_id"], mid)

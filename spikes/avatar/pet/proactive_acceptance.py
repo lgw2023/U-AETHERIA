@@ -565,6 +565,7 @@ if __name__ == "__main__":
     cli.add_argument("--continuous", action="store_true")
     cli.add_argument("--reflection", action="store_true")
     cli.add_argument("--assisted", action="store_true")
+    cli.add_argument("--verified-geometry", action="store_true", help="restart assisted residency timing on occlusion or display changes")
     cli.add_argument("--residency", action="store_true")
     cli.add_argument("--interval", type=int, default=20)
     cli.add_argument("--seconds", type=int, default=FULL_RESIDENCY_SECONDS)

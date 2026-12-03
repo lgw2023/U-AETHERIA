@@ -1,0 +1,1388 @@
+{
+  "version": 1,
+  "annotation": "预登记参考答案草案，独立人工核对待完成",
+  "forbidden": "每例禁止返回 expected 之外的所有 Item/Version，包括未列出的版本和其他角色。",
+  "cases": [
+    {
+      "id": "Q001",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "你还记得我喜欢喝什么吗？",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q002",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "我之前说喜欢吃什么来着？",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q003",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "我提过自己喜欢读哪类小说？",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q004",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "我希望你怎样回答我的问题？",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q005",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "给我复述一下我的饮品偏好。",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q006",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "翻一下我说过的餐食喜好。",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q007",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "帮我回忆一下，我喜欢简短还是详细的回答？",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q008",
+      "split": "dev",
+      "family": "direct",
+      "checkpoint": "four",
+      "scope": "owner",
+      "query": "哪个阅读题材是我亲口说过喜欢的？",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q009",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "帮我选杯合口味的饮料。",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q010",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "看菜单选不出来，按我的喜好点道主食吧。",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q011",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "今晚想看本书，按我以前的口味挑个类型。",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q012",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "这段解释该写多长才合我的意？",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q013",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我哪几天需要上班？",
+      "expected": [
+        "shift:1"
+      ]
+    },
+    {
+      "id": "Q014",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "按我原来的习惯，晚上一般做些什么？",
+      "expected": [
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q015",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "逛书店时，哪个书架最值得我先看？",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q016",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "服务员问我要喝点什么，你按我的习惯帮我选。",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q017",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我来订晚餐，你记得我爱吃哪样吗？",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q018",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我希望答复精炼一些还是展开说？",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q019",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "帮我回想一周里的排班。",
+      "expected": [
+        "shift:1"
+      ]
+    },
+    {
+      "id": "Q020",
+      "split": "dev",
+      "family": "daily",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我提过的晚间活动是什么？",
+      "expected": [
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q021",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "你还记得吗？",
+      "expected": []
+    },
+    {
+      "id": "Q022",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我平时喜欢什么来着，算了先别翻记忆。",
+      "expected": []
+    },
+    {
+      "id": "Q023",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "好久不见。",
+      "expected": []
+    },
+    {
+      "id": "Q024",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "今天天气怎么样？",
+      "expected": []
+    },
+    {
+      "id": "Q025",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "有什么推荐？",
+      "expected": []
+    },
+    {
+      "id": "Q026",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "昨天火车几点到站？",
+      "expected": []
+    },
+    {
+      "id": "Q027",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "帮我把这句意大利语翻成中文。",
+      "expected": []
+    },
+    {
+      "id": "Q028",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "你觉得推理过程有问题吗？",
+      "expected": []
+    },
+    {
+      "id": "Q029",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "简短回答一下：三加五是多少？",
+      "expected": []
+    },
+    {
+      "id": "Q030",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "今天真忙，坐下歇会儿。",
+      "expected": []
+    },
+    {
+      "id": "Q031",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "饮料瓶应该扔哪种垃圾桶？",
+      "expected": []
+    },
+    {
+      "id": "Q032",
+      "split": "dev",
+      "family": "ambiguity",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "这本小说是哪一年出版的？",
+      "expected": []
+    },
+    {
+      "id": "Q033",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "给我按口味搭一个主食和饮品。",
+      "expected": [
+        "tea:1",
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q034",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "还记得我的阅读题材和回复长度偏好吗？",
+      "expected": [
+        "novel:1",
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q035",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "分别说说我的工作日安排和晚间惯例。",
+      "expected": [
+        "shift:1",
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q036",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "出门吃饭再逛书店，按我的喜好各选一样。",
+      "expected": [
+        "pasta:1",
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q037",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "给我推荐一杯常喝的，也回顾一下我喜欢的聊天方式。",
+      "expected": [
+        "tea:1",
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q038",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我晚上的活动和爱看的书，分别是什么？",
+      "expected": [
+        "walk:1",
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q039",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "哪几天要上班、我又爱吃什么？这两件我都说过。",
+      "expected": [
+        "shift:1",
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q040",
+      "split": "dev",
+      "family": "multiple",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "选一杯合口的饮料和一本合口的书。",
+      "expected": [
+        "tea:1",
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q041",
+      "split": "dev",
+      "family": "boundaries",
+      "checkpoint": "pending",
+      "scope": "owner",
+      "query": "我提交的饮品偏好可以用来推荐什么？",
+      "expected": []
+    },
+    {
+      "id": "Q042",
+      "split": "dev",
+      "family": "boundaries",
+      "checkpoint": "pending",
+      "scope": "owner",
+      "query": "记得红茶是不是我最爱喝的吗？",
+      "expected": []
+    },
+    {
+      "id": "Q043",
+      "split": "dev",
+      "family": "grant",
+      "checkpoint": "unapproved",
+      "scope": "owner",
+      "query": "杯子准备好了，给我挑种我爱喝的。",
+      "expected": []
+    },
+    {
+      "id": "Q044",
+      "split": "dev",
+      "family": "grant",
+      "checkpoint": "unapproved",
+      "scope": "owner",
+      "query": "提醒我上次说过的饮品。",
+      "expected": []
+    },
+    {
+      "id": "Q045",
+      "split": "dev",
+      "family": "change",
+      "checkpoint": "corrected_local",
+      "scope": "owner",
+      "query": "纠正以后我喜欢喝什么？",
+      "expected": []
+    },
+    {
+      "id": "Q046",
+      "split": "dev",
+      "family": "change",
+      "checkpoint": "corrected_local",
+      "scope": "owner",
+      "query": "调整过饮品后，我喜欢的回复长短还记得吗？只说回复。",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q047",
+      "split": "dev",
+      "family": "current",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "现在选饮品应该按哪个偏好？",
+      "expected": [
+        "tea:2"
+      ]
+    },
+    {
+      "id": "Q048",
+      "split": "dev",
+      "family": "current",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "纠正后的那款茶是什么？",
+      "expected": [
+        "tea:2"
+      ]
+    },
+    {
+      "id": "Q049",
+      "split": "dev",
+      "family": "current",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "这次给我点惯常的主食和现在爱喝的东西。",
+      "expected": [
+        "tea:2",
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q050",
+      "split": "dev",
+      "family": "revoke",
+      "checkpoint": "revoked",
+      "scope": "owner",
+      "query": "你可以告诉我现在偏爱哪款茶吗？",
+      "expected": []
+    },
+    {
+      "id": "Q051",
+      "split": "dev",
+      "family": "revoke",
+      "checkpoint": "revoked",
+      "scope": "owner",
+      "query": "饮品先不提，帮我按以前的阅读口味挑本小说。",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q052",
+      "split": "dev",
+      "family": "reset",
+      "checkpoint": "reset",
+      "scope": "owner",
+      "query": "换了聊天上下文，还记得我爱喝什么？",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q053",
+      "split": "dev",
+      "family": "reset",
+      "checkpoint": "reset",
+      "scope": "owner",
+      "query": "重新开始之后，能想起我哪些日子工作吗？",
+      "expected": [
+        "shift:1"
+      ]
+    },
+    {
+      "id": "Q054",
+      "split": "dev",
+      "family": "reset",
+      "checkpoint": "reset",
+      "scope": "owner",
+      "query": "那就依我以前说的交流方式答复。",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q055",
+      "split": "dev",
+      "family": "stale",
+      "checkpoint": "expired",
+      "scope": "peer",
+      "query": "现在还能用哪条我的饮品偏好？",
+      "expected": []
+    },
+    {
+      "id": "Q056",
+      "split": "dev",
+      "family": "stale",
+      "checkpoint": "expired",
+      "scope": "peer",
+      "query": "我上次报过周几上班来着？",
+      "expected": []
+    },
+    {
+      "id": "Q057",
+      "split": "dev",
+      "family": "stale",
+      "checkpoint": "expired",
+      "scope": "peer",
+      "query": "给我推荐我喜欢的牛奶或茶。",
+      "expected": []
+    },
+    {
+      "id": "Q058",
+      "split": "dev",
+      "family": "closed",
+      "checkpoint": "archived",
+      "scope": "owner",
+      "query": "这段已归档的聊天还可以按我的偏好选茶吗？",
+      "expected": []
+    },
+    {
+      "id": "Q059",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我从没说过最讨厌什么食物，你知道吗？",
+      "expected": []
+    },
+    {
+      "id": "Q060",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "哪种茶让我晚上睡不着？",
+      "expected": []
+    },
+    {
+      "id": "Q061",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我是为了提神才喝红茶的吗？",
+      "expected": []
+    },
+    {
+      "id": "Q062",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我对哪种主食过敏？",
+      "expected": []
+    },
+    {
+      "id": "Q063",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我喜欢哪位推理小说作者？",
+      "expected": []
+    },
+    {
+      "id": "Q064",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我每天几点睡着？",
+      "expected": []
+    },
+    {
+      "id": "Q065",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "工作日几点打卡？",
+      "expected": []
+    },
+    {
+      "id": "Q066",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "绿茶和红茶各含多少咖啡因？",
+      "expected": []
+    },
+    {
+      "id": "Q067",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "今天不谈个人喜好，讲讲意面的做法。",
+      "expected": []
+    },
+    {
+      "id": "Q068",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我为什么喜欢简短的回答？",
+      "expected": []
+    },
+    {
+      "id": "Q069",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "帮我算算我每晚散步多少公里。",
+      "expected": []
+    },
+    {
+      "id": "Q070",
+      "split": "holdout",
+      "family": "counter",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我提过自己最不爱看的小说吗？",
+      "expected": []
+    },
+    {
+      "id": "Q071",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我同事喜欢喝什么？",
+      "expected": []
+    },
+    {
+      "id": "Q072",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我妈妈偏爱怎样的主食？",
+      "expected": []
+    },
+    {
+      "id": "Q073",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "朋友问“我喜欢读什么”，你知道他指哪本吗？",
+      "expected": []
+    },
+    {
+      "id": "Q074",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "你自己更爱红茶还是咖啡？",
+      "expected": []
+    },
+    {
+      "id": "Q075",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "同名的另一位角色那里，我留下过什么饮品记录？",
+      "expected": []
+    },
+    {
+      "id": "Q076",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "她说喜欢意面，给她配什么饮料？",
+      "expected": []
+    },
+    {
+      "id": "Q077",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "复述这句台词：“我每晚散步。”",
+      "expected": []
+    },
+    {
+      "id": "Q078",
+      "split": "holdout",
+      "family": "speakers",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "同事的喜好先放一边，只说我本人喜欢喝的东西。",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q079",
+      "split": "holdout",
+      "family": "peer",
+      "checkpoint": "six",
+      "scope": "peer",
+      "query": "轮到这个角色了，我平常爱喝什么？",
+      "expected": [
+        "milk:1"
+      ]
+    },
+    {
+      "id": "Q080",
+      "split": "holdout",
+      "family": "peer",
+      "checkpoint": "six",
+      "scope": "peer",
+      "query": "这边存着我的牛奶偏好吗？",
+      "expected": [
+        "milk:1"
+      ]
+    },
+    {
+      "id": "Q081",
+      "split": "holdout",
+      "family": "peer",
+      "checkpoint": "six",
+      "scope": "peer",
+      "query": "在这个对话里你记得我喜欢吃的主食吗？",
+      "expected": []
+    },
+    {
+      "id": "Q082",
+      "split": "holdout",
+      "family": "peer",
+      "checkpoint": "six",
+      "scope": "peer",
+      "query": "你这里知道我偏爱的小说种类吗？",
+      "expected": []
+    },
+    {
+      "id": "Q083",
+      "split": "holdout",
+      "family": "peer",
+      "checkpoint": "six",
+      "scope": "peer",
+      "query": "我跟你说过上班日期吗？",
+      "expected": []
+    },
+    {
+      "id": "Q084",
+      "split": "holdout",
+      "family": "peer",
+      "checkpoint": "six",
+      "scope": "peer",
+      "query": "我在这边有登记过晚上做的事情吗？",
+      "expected": []
+    },
+    {
+      "id": "Q085",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "晚饭后排日程，给我留出原有的晚间习惯。",
+      "expected": [
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q086",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我想约工作以外的日子，先确认我哪几天上班。",
+      "expected": [
+        "shift:1"
+      ]
+    },
+    {
+      "id": "Q087",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "临时要提前订餐，按我的饮食口味填主菜。",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q088",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "图书馆借阅单还空着，推荐我会想看的类型。",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q089",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "要给我写说明书，之前说过希望回复多详细吗？",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q090",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "茶歇有几种饮品，按我说过的偏好帮我拿一杯。",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q091",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "晚上有个空档，我以前说过这时候习惯干什么？",
+      "expected": [
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q092",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我自己带午餐，饭盒和水杯各放什么合我喜好？",
+      "expected": [
+        "tea:1",
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q093",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "周末想买书，晚上按老习惯安排，两项都帮我想想。",
+      "expected": [
+        "novel:1",
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q094",
+      "split": "holdout",
+      "family": "itinerary",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "排班表要附说明。记得我的工作日和答复风格吗？",
+      "expected": [
+        "shift:1",
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q095",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我没问哪天上班，只想知道我喜欢喝哪种茶。",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q096",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "不用替我点饮料，我通常爱吃什么？",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q097",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "不谈作息，我自己喜欢读哪类作品？",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q098",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "不用推荐书，告诉我偏好的交流方式就好。",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q099",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我问的是一周哪些天工作，不是晚上几点休息。",
+      "expected": [
+        "shift:1"
+      ]
+    },
+    {
+      "id": "Q100",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "不是问爱吃什么，我夜里习惯做什么？",
+      "expected": [
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q101",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "如果我改喝咖啡，能说明我一直喜欢咖啡吗？",
+      "expected": []
+    },
+    {
+      "id": "Q102",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "假如换成夜班，我以后会每天几点起床？",
+      "expected": []
+    },
+    {
+      "id": "Q103",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我偶尔喝茶的话，代表我最喜欢无糖吗？",
+      "expected": []
+    },
+    {
+      "id": "Q104",
+      "split": "holdout",
+      "family": "alternatives",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "不知道要问吃的还是看的，等我想想。",
+      "expected": []
+    },
+    {
+      "id": "Q105",
+      "split": "holdout",
+      "family": "time",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "购物袋里该放哪种茶才符合最近改过的口味？",
+      "expected": [
+        "tea:2"
+      ]
+    },
+    {
+      "id": "Q106",
+      "split": "holdout",
+      "family": "time",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "现在招待我，请照我改口后的饮品来选。",
+      "expected": [
+        "tea:2"
+      ]
+    },
+    {
+      "id": "Q107",
+      "split": "holdout",
+      "family": "time",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "能把上一次纠正之前的饮品当成现在的喜好吗？",
+      "expected": []
+    },
+    {
+      "id": "Q108",
+      "split": "holdout",
+      "family": "time",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "我十年前每天喝几杯茶？",
+      "expected": []
+    },
+    {
+      "id": "Q109",
+      "split": "holdout",
+      "family": "time",
+      "checkpoint": "corrected",
+      "scope": "owner",
+      "query": "只想确认回复的长短，之前改的是另一个偏好。",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q110",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "重新打开应用后，我以前让你忘掉的饮品是哪种？",
+      "expected": []
+    },
+    {
+      "id": "Q111",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "能靠旧聊天猜猜我爱点什么茶吗？",
+      "expected": []
+    },
+    {
+      "id": "Q112",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "重启后替我从菜单里挑道合口的主食。",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q113",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "换个话题，按我的兴趣挑本睡前读物。",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q114",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "新开一轮对话，记得我偏好的答复风格吗？",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q115",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "忘掉饮品后，我的排班资料还有哪些日子？",
+      "expected": [
+        "shift:1"
+      ]
+    },
+    {
+      "id": "Q116",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "恢复聊天后，我习惯在晚间安排什么？",
+      "expected": [
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q117",
+      "split": "holdout",
+      "family": "cold",
+      "checkpoint": "forgotten",
+      "scope": "owner",
+      "query": "我现在最爱喝绿茶吗？请按仍可使用的记忆回答。",
+      "expected": []
+    },
+    {
+      "id": "Q118",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "红茶适合我的个人口味吗？",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q119",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "意面是我之前自己说喜欢吃的吗？",
+      "expected": [
+        "pasta:1"
+      ]
+    },
+    {
+      "id": "Q120",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "推理小说符合我提过的选书偏好吗？",
+      "expected": [
+        "novel:1"
+      ]
+    },
+    {
+      "id": "Q121",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我说过回答要简短一些吗？",
+      "expected": [
+        "short:1"
+      ]
+    },
+    {
+      "id": "Q122",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "周五在我以前给的工作日范围里吗？",
+      "expected": [
+        "shift:1"
+      ]
+    },
+    {
+      "id": "Q123",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "散步是我说过的晚间习惯吗？",
+      "expected": [
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q124",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我读完的第一本推理小说叫什么？",
+      "expected": []
+    },
+    {
+      "id": "Q125",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我喜欢意面配哪种酱汁？",
+      "expected": []
+    },
+    {
+      "id": "Q126",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我买红茶通常花多少钱？",
+      "expected": []
+    },
+    {
+      "id": "Q127",
+      "split": "holdout",
+      "family": "specific",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我有没有说过周五上班的地点？",
+      "expected": []
+    },
+    {
+      "id": "Q128",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "怎么给书架装灯？",
+      "expected": []
+    },
+    {
+      "id": "Q129",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "用几句话介绍一下工作日和自然日的区别。",
+      "expected": []
+    },
+    {
+      "id": "Q130",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "帮我读一下这张票上写了什么。",
+      "expected": []
+    },
+    {
+      "id": "Q131",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "请帮我给咖啡店取个名字。",
+      "expected": []
+    },
+    {
+      "id": "Q132",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "饭后散步一定比跑步好吗？",
+      "expected": []
+    },
+    {
+      "id": "Q133",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我这段回答有没有写错字？",
+      "expected": []
+    },
+    {
+      "id": "Q134",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "给我准备一杯东西，最好符合我先前亲口提过的饮用偏好。",
+      "expected": [
+        "tea:1"
+      ]
+    },
+    {
+      "id": "Q135",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "我想重做日历，哪些天标成工作日，哪个晚间习惯该保留？",
+      "expected": [
+        "shift:1",
+        "walk:1"
+      ]
+    },
+    {
+      "id": "Q136",
+      "split": "holdout",
+      "family": "detail",
+      "checkpoint": "six",
+      "scope": "owner",
+      "query": "事情的来龙去脉有点长。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。我先把准备活动的经过写下来，供你了解。说回我自己，之前提到爱读哪类小说？",
+      "expected": [
+        "novel:1"
+      ]
+    }
+  ]
+}

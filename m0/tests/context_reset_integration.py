@@ -22,7 +22,10 @@ from m0.tests.test_memory import source, scopes_card
 
 MODES = {"ordinary": None, "preview": None, "dialogue": BASE_CATEGORIES, "memory": MEMORY_CATEGORIES,
          "persona": PERSONA_CATEGORIES, "combined": COMBINED_CATEGORIES}
-TEXTS = ("旧聊天限定珊瑚 我的工作日", "再问工作日", "新代工作日", "本代工作日")
+# Keep the generation markers searchable. Every positive wire assertion asks
+# explicitly for the Owner's schedule, including the first turn after reset.
+GENERATION_MARKERS = ("旧聊天限定珊瑚 我的工作日", "再问工作日", "新代工作日", "本代工作日")
+TEXTS = (GENERATION_MARKERS[0], *(marker + "，我哪几天上班？" for marker in GENERATION_MARKERS[1:]))
 MEMORY = "我的工作日是周一"
 PERSONA = "先写天气"
 

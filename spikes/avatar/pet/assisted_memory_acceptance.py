@@ -1,5 +1,5 @@
 """Native A25 selection, exact wire/manifest proof and steady-state residency."""
-from contextlib import closing
+from contextlib import closing, nullcontext
 import json
 import sqlite3
 import subprocess
@@ -114,7 +114,11 @@ def run(opts, pet, endpoint, core, scope, out, visible, connection):
         launch = connection.state()
         owners.update(bootstrap=launch["pid"],launcher=launch["launcher"])
 
-    with (out/"resources.jsonl").open("x") as stream:
+    observer = nullcontext()
+    if getattr(opts, "verified_geometry", False):
+        from memory_relevance_visibility import VisiblePeriod, reposition
+        observer = VisiblePeriod(visible, frame["window_number"], row["window"]).recording(out)
+    with observer as period, (out/"resources.jsonl").open("x") as stream:
         rec = Recording(opts,stream)
         rec.started = time.monotonic()
         rec.log("start",renderer=pet.process.pid,window=frame["window_number"],memory=row["window"])
@@ -124,7 +128,11 @@ def run(opts, pet, endpoint, core, scope, out, visible, connection):
             assert current["visible"] and current["window"]==row["window"] and current["peak"]<=1
             assert pet.window()["window_number"]==frame["window_number"] and len(endpoint.requests)==baseline
             assert counts()==admitted
-            subprocess.run([visible,str(frame["window_number"]),str(row["window"])],check=True)
+            if period:
+                if period.read() is None:
+                    reposition(pet, visible, frame["window_number"], row["window"], act)
+            else:
+                subprocess.run([visible,str(frame["window_number"]),str(row["window"])],check=True)
             chat = control(pet,"inspect")
             raw = subprocess.check_output(["ps","-p",",".join(map(str,owners.values())),"-o","pid=,pcpu=,rss="],text=True)
             resources = {int(pid):[float(cpu),int(rss)] for pid,cpu,rss in map(str.split,raw.splitlines())}
@@ -132,9 +140,11 @@ def run(opts, pet, endpoint, core, scope, out, visible, connection):
                                            for role,pid in owners.items()})
             rec.log("windows", memory=current["window"], calls=current["calls"], peak=current["peak"],
                     timer=chat["timer"],http=baseline,admissions=admitted)
-            left = rec.started + opts.seconds-time.monotonic()
+            elapsed = (period.read() or 0) if period else time.monotonic() - rec.started
+            left = opts.seconds - elapsed
             if left<=0:
                 break
             time.sleep(min(30,left))
-        rec.log("sealed",http=baseline,admissions=admitted)
+        verified = dict(continuous_s=elapsed, epoch=period.epoch) if period else {}
+        rec.log("sealed", http=baseline, admissions=admitted, **verified)
     return rec.pids | set(owners.values())
