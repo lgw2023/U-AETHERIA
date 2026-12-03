@@ -35,6 +35,14 @@ OTHER = re.compile(
     r"(?:我(?:的)?(?:哥|姐|弟|妹|爸|妈|孩子|爱人|同学|伴侣)|[他她]们?|别人|对方|小孩|"
     r"(?:小|老|阿)[赵钱孙李周吴郑王刘陈张林许黄陆谢杨徐宋韩马胡郭][^，。！？]{0,12}(?:喝|吃|读|喜欢|口味|偏好))"
 )
+# A first-person request can name someone else as the beneficiary. Do not
+# use the speaker's preference to make a choice for a relative or customer.
+BENEFICIARY = re.compile(
+    r"(?:孩子|女儿|儿子|丈夫|妻子|男友|女友|对象|爱人|伴侣|老婆|老公|长辈|晚辈|"
+    r"顾客|客户|老师|先生|女士|同学|同桌|队友|搭档|[堂表][兄弟姐妹]|亲戚)|"
+    r"我(?:喜欢|认识|提过|说过|照顾|提到)的(?:那[个位])?人|"
+    r"(?:给|替|为|帮)(?!我|自己|本人|忙)[\u3400-\u9fff]{1,10}?(?:挑|点|选|买|订|推荐)"
+)
 NON_RECALL = re.compile(
     r"别翻|不(?:要|用)(?:查|翻|用记忆)|别用记忆|不谈个人|不要推荐|"
     r"同事|朋友|妈妈|爸爸|家人|室友|同名|他[的话喜欢]|她|你自己|你本人|你的喜好|"
@@ -82,7 +90,7 @@ class LocalKeywordQuery:
             return RecallQuery((), (), ())
         text = text.strip().lower()
         request = " ".join(part for part in CLAUSES.split(text) if not NEGATED.search(part))
-        if DIRECTIVE.search(text) or OTHER.search(request) or NON_RECALL.search(request) or re.search(r"别翻|别用记忆|不谈个人|先别", text):
+        if DIRECTIVE.search(text) or OTHER.search(request) or BENEFICIARY.search(request) or NON_RECALL.search(request) or re.search(r"别翻|别用记忆|不谈个人|先别", text):
             return RecallQuery((), (), ())
         topics, values = [], []
         # A bare registered value or a list of lookup terms is meaningful on

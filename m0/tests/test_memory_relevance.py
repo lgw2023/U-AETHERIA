@@ -33,6 +33,13 @@ class RelevanceTests(TestCase):
                 plan = LocalKeywordQuery().plan(text)
                 self.assertEqual(plan.score("preference.drink", "我喜欢喝红茶"), 0)
 
+    def test_first_person_request_for_someone_else(self):
+        for text in ("我想给孩子点杯饮料。", "能给我丈夫推荐晚餐吗？", "我喜欢的人爱喝什么？",
+                     "我想给小美选杯饮料。", "我需要帮顾客挑种饮品。", "我想请问王老师爱喝什么？"):
+            with self.subTest(text=text):
+                self.assertFalse(LocalKeywordQuery().plan(text))
+        self.assertGreater(LocalKeywordQuery().plan("请替我选杯饮料。").score("preference.drink", "红茶"), 0)
+
     def test_optional_recall_limits_do_not_affect_literal_or_exact_lookups(self):
         with closing(Store(":memory:")) as store:
             _, scope = new_conversation(store)
