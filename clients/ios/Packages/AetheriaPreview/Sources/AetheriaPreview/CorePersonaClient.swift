@@ -23,6 +23,7 @@ public final class CorePersonaClient: ObservableObject {
     private let onPending: (Bool) -> Void
     private var prepared: PersonaCommand?
     private var draftStamp: PersonaStamp?
+    private var draftOrigin: Int?
     private var expiry: Task<Void, Never>?
     private var readLease = UUID()
     private var writeLease = UUID()
@@ -59,6 +60,7 @@ public final class CorePersonaClient: ObservableObject {
         draftScene = ""
         draftTarget = nil
         draftStamp = nil
+        draftOrigin = nil
     }
 
     private func clearViews() {
@@ -119,15 +121,57 @@ public final class CorePersonaClient: ObservableObject {
             let doc = try await transport.document(scope, latest, version: nil)
             guard lease == readLease else { return }
             stamp = latest
-            current = doc
-            // Evidence can expire independently of control_revision (for example another source conversation).
-            expiry = Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 60_000_000_000)
-                guard !Task.isCancelled, let self, self.scope == scope, self.stamp == latest else { return }
-                self.retire()
-                self.message = "读取已到期，请刷新以核对当前有效来源。"
-            }
+            applyCurrent(doc)
+            scheduleRevalidation(scope, latest)
             message = ""
+        }
+    }
+
+    // A source conversation can retire without changing the persona or memory revision.
+    // Renew visible projections without dismissing an editor or replacing the owner's draft.
+    private func scheduleRevalidation(_ scope: CorePreviewScope, _ expected: PersonaStamp) {
+        expiry?.cancel()
+        expiry = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.revalidate(scope, expected)
+        }
+    }
+
+    private func revalidate(_ scope: CorePreviewScope, _ expected: PersonaStamp) async {
+        guard self.scope == scope, stamp == expected, pending == nil else { return }
+        let lease = readLease
+        let selectedVersion = history?.version
+        let selectedCandidate = candidate?.id
+        defer {
+            if self.scope == scope, stamp == expected, pending == nil {
+                scheduleRevalidation(scope, expected)
+            }
+        }
+        do {
+            let next = try await transport.status(scope)
+            guard lease == readLease, self.scope == scope, stamp == expected else { return }
+            if next != expected {
+                await refresh()
+                return
+            }
+            let doc = try await transport.document(scope, next, version: nil)
+            var preview: PersonaDocument?
+            var detail: PersonaCandidate?
+            if let selectedVersion { preview = try await transport.document(scope, next, version: selectedVersion) }
+            if let selectedCandidate { detail = try await transport.inspect(scope, next, id: selectedCandidate) }
+            guard lease == readLease, self.scope == scope, stamp == expected else { return }
+            applyCurrent(doc)
+            history = preview
+            candidate = detail
+            if detail?.evidenceState == "invalid" {
+                clearDraft()
+                prepared = nil
+            }
+        } catch {
+            guard lease == readLease, self.scope == scope, stamp == expected else { return }
+            retire()
+            message = "暂时无法核对来源，请刷新人格。"
         }
     }
 
@@ -178,10 +222,20 @@ public final class CorePersonaClient: ObservableObject {
         }
     }
 
+    private func applyCurrent(_ doc: PersonaDocument) {
+        current = doc
+        if let id = draftTarget, draftOrigin != nil, doc.fields[id] == nil {
+            // The editor may contain a value copied from a projection that Core has now withdrawn.
+            clearDraft()
+            prepared = nil
+        }
+    }
+
     public func beginDraft(target: String, value: PersonaValue?) {
         guard draftTarget != target else { return }
         draftTarget = target
         draftStamp = stamp
+        draftOrigin = current?.fieldOrigins[target]
         draftValue = value?.value ?? ""
         draftScene = value?.scene ?? ""
         prepared = nil
@@ -271,7 +325,12 @@ public final class CorePersonaClient: ObservableObject {
                 {
                     clearDraft()
                 }
-                message = "版本或权限已变化，请对照当前值和草稿重新确认。"
+                if let latest = stamp {
+                    message =
+                        "请对照当前值与草稿重新确认。人格版本 \(cmd.stamp.personaVersion) → \(latest.personaVersion)，字段控制修订 \(cmd.stamp.controlRevision) → \(latest.controlRevision)，记忆修订 \(cmd.stamp.memoryRevision) → \(latest.memoryRevision)。"
+                } else {
+                    message = "版本或权限已变化，请重新读取人格。"
+                }
             } else if !historical {
                 await recover()
             } else {

@@ -16,7 +16,7 @@ guarded 成功仅返回 receipt，outcome committed 返回 outcome + receipt。r
 
 Host/Core 都核对精确字段；仅非 SDK persona_control_guarded 的 persona_permission_changed 精确透传，旧 PUBLIC_ERRORS 与 IOS-11 memory 权威透传不变。其余冲突 version_conflict；不得把通用 502 推断为未提交。
 
-## 测试边界与待完成工作
+## 固定交接提交 8f12785 的测试边界与后续计划
 
 远端 Python 3.13.5 对新 persona_control_authority.py 和 test_persona_control_authority_protocol.py 使用真实 SQLite、stub 域/identity、真实 SQL 锁及事务，8/8通过。受测 blob 分别 93e898f1272c776bf18472e1b5f567c048cc614e 和 66ec8a4ed8c954a4bf007c89664981b92928a643。未运行完整 Store、Host/Core。新增真实 Store、Peer 传输测试源码需完整 checkout 实跑；后续桥接、Swift、Xcode 原生仍待完成。
 
@@ -26,3 +26,5 @@ Host/Core 都核对精确字段；仅非 SDK persona_control_guarded 的 persona
 ### 远端追加实跑记录
 
 Python 3.13.5 对实际 Peer.call/read/send/receive 源码（内存 transport，conversation 常量 stub）新增6项错误透传测试，6/6通过。关闭隔离 SQLite 测试连接、修正大小写负例后，三个隔离套件在同一次执行中合计22/22通过，无资源泄漏警告。实际最终受测 Git blob：authority 93e898f1272c776bf18472e1b5f567c048cc614e、authority protocol 66ec8a4ed8c954a4bf007c89664981b92928a643、bridge 7f01b5a71225b76da11937bbd1c4bcea35360544、bridge protocol bcaaae5b5debbcf3c1429b0f876c9146c6fe1c47、wire f00f60cb70afa5810856db7b13b9761162d9d778、wire protocol a1b6b260728d3aa769080f18c64f363738ef811b。完整真实 Store、Host/Core、Swift 与 Mac 尚未执行；前文早期隔离测试记录的旧测试 blob 仅用于历史对照。
+
+Mac 实现及可重复执行的验收入口见[角色人格管理中心](../../clients/ios/core-persona.md)。

@@ -1,6 +1,6 @@
-# IOS-12 · 角色人格管理（Core/桥开发候选）
+# IOS-12 · 角色人格管理中心
 
-关联 #232。共享权威详见 [ios12-persona-control-authority.md](../../docs/quality/ios12-persona-control-authority.md)。基线 IOS-11 main 7fbfa25d3f8445df40cb1e1eb6a3eabfc837e9a5 / tree 7728a31654415c51c6b0ad5d0822b8db3e26993a，schema20；A27 #230/#231 独立推进。首期只管理已有 Persona 和已有候选，不提供模型反思、自动评估、角色观察新建、外发用途授权、后台调度、身份/资源或生产配对同步。
+关联 #232。共享权威详见 [ios12-persona-control-authority.md](../../docs/quality/ios12-persona-control-authority.md)。基线 IOS-11 main 7fbfa25d3f8445df40cb1e1eb6a3eabfc837e9a5 / tree 7728a31654415c51c6b0ad5d0822b8db3e26993a，schema20。本轮集成已合入 main 的 A27 #231，实际 Store.VERSION 为 21。首期只管理已有 Persona 和已有候选，不提供模型反思、自动评估、角色观察新建、外发用途授权、后台调度、身份/资源或生产配对同步。
 
 ## 私有协议
 
@@ -21,9 +21,9 @@ stamp 精确五字段 permission_version/anchor_version/persona_version/control_
 
 页固定10条；cursor null 或 {binding,after}，binding 为 route/scope/bridge/generation/stamp 摘要，after 版本整数或候选稳定 ID。Core 可能过滤掉已失效候选，短页甚至空页仍可有推进的 next_cursor，客户端禁止提前判定结束。拒绝跨 scope、代次、stamp 或不推进游标。
 
-control/outcome 原 change 使用 Core 七种人工 action 的严格 shape（edit,lock,pause,rollback,accept,reject,edit_candidate），expected_persona_version 必须等于 stamp。禁止 auto。bridge 前检前冻结完整原 scope/原 stamp/key/action/payload hash，任何异角色/anchor/载荷复用拒绝。实际写调用 guarded，先核对 stamp 再提交；Core 在事务中再次核对权限、anchor、人格/控制/记忆修订和目标 CAS。原成功回复是最小历史 receipt（action/version/control_revision，候选动作另 status/candidate_version），不是当前人格。outcome 不要求角色/anchor 仍 active，仍走原 grant、当前 Core generation、原冻结请求，只向 Core 发送 payload digest。committed 结束原 pending 后按当前权限另读；not_committed 结束原 pending，若继续必须重新读取、确认、新key；unknown 保留原 pending，不自动重发。归档/恢复角色或原会话生命周期推进的永久 fence 可证明原 guarded 命令未提交；同权限和anchor下查无行仍 unknown。历史回复不恢复失效内容。桥不使用 SQLite 作为产品权威；audit 只对实际 persona_reviews/request_hash 与最小回执、fenced no-row、是否已交付核对。逐时内容/字段来源/锁/pause 等 oracle 仍须正式专项完成。
+control/outcome 原 change 使用 Core 七种人工 action 的严格 shape（edit,lock,pause,rollback,accept,reject,edit_candidate），expected_persona_version 必须等于 stamp。禁止 auto。bridge 前检前冻结完整原 scope/原 stamp/key/action/payload hash，任何异角色/anchor/载荷复用拒绝。实际写调用 guarded，先核对 stamp 再提交；Core 在事务中再次核对权限、anchor、人格/控制/记忆修订和目标 CAS。原成功回复是最小历史 receipt（action/version/control_revision，候选动作另 status/candidate_version），不是当前人格。outcome 不要求角色/anchor 仍 active，仍走原 grant、当前 Core generation、原冻结请求，只向 Core 发送 payload digest。committed 结束原 pending 后按当前权限另读；not_committed 结束原 pending，若继续必须重新读取、确认、新key；unknown 保留原 pending，不自动重发。归档/恢复角色或原会话生命周期推进的永久 fence 可证明原 guarded 命令未提交；同权限和anchor下查无行仍 unknown。历史回复不恢复失效内容。桥不使用 SQLite 作为产品权威；audit 只对实际 persona_reviews/request_hash 与最小回执、fenced no-row、是否已交付核对。网络和原生专项分别核对每次请求时的字段来源、锁和暂停状态。
 
-## 已完成及待验收
+## 固定交接提交 8f12785 的验收范围
 
 共享 authority 隔离8/8、bridge PersonaCenter 隔离8/8（Python3.13.5，stub Core/域与真实内存/文件 SQLite）。受测 module/test blob: persona_control_authority.py 93e898f1272c776bf18472e1b5f567c048cc614e / test_persona_control_authority_protocol.py 66ec8a4ed8c954a4bf007c89664981b92928a643；persona_center.py 7f01b5a71225b76da11937bbd1c4bcea35360544 / test_persona_center_protocol.py 9ec179db444233370ac896bb26abfb1c7c85e82b。新增实际 Store、HTTP boundary 与 Host/Core 集成测试是待完整 checkout 实跑源码；真实 Mac 尚未验收。先执行新增测试和全部旧桥，再修正实际缺陷，不放宽断言。重点验证同PersonaVersion 的旧 Mac lock/pause ABA、真实角色/会话退役、事务后 HTTP409精确透传、只读历史结局、候选来源失效与回滚。旧 Mac digest、手工优先及 A26 依赖语义不变。
 
@@ -39,7 +39,7 @@ Python 3.13.5 对实际 Peer.call/read/send/receive 源码（内存 transport，
 
 ## Mac 客户端与验收入口
 
-IOS-12 已接入 A27 合并提交 af4fdc1 的 021 迁移。Owner 能力同时发布 continuous_memory 和 persona_control_receipts。Debug Simulator 通过 `--preview-core-persona` 读取本次桥配置。在人格页显式复核字段、候选或历史版本后才可确认变更。换绑、后台、失效或读租约到期时撤下正文。桥代次变化后，用原请求的 scope、stamp、change 和 key 在同一 authority 上核对历史结局。
+IOS-12 已接入 A27 合并提交 af4fdc1 的 021 迁移。Owner 能力同时发布 continuous_memory 和 persona_control_receipts。Debug Simulator 通过 `--preview-core-persona` 读取本次桥配置。在人格页显式复核字段、候选或历史版本后才可确认变更。换绑、后台或权限失效时撤下正文。停留在页面期间按读租约复核当前及已选详情，核对成功时保留输入中的草稿。桥代次变化后，用原请求的 scope、stamp、change 和 key 在同一 authority 上核对历史结局。
 
 `clients/ios/scripts/validate.py` 将 persona-network 加在 memory-network 之后。网络探针和 XCTest 各启动独立 Host、Core、端口和 SQLite，分别保留 HTTP 事件、实际客户端响应及逐请求数据库快照。两套夹具先记录普通库的十五表计数，再用真实观察与记忆审核路径选择四份合成来源。预播种通过 A26 原权限、一次额度、DSH 和独立本机回环接收器，核对实际 POST、持久 attempt 与四条来源后关闭种子授权。回环结果只引用其中两条。此步骤使用 m0/runtime 锁定的本机依赖，也支持通过 AETHERIA_IOS_TEST_DSH 指定同版本入口。iOS 管理操作的模型请求增量为零。遗忘未引用来源后，当前视图、历史预览和回滚按实际依赖过滤。第十一桥的客户端观察只从当次 XCResult 的 persona-native 附件导出。
 

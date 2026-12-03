@@ -1761,7 +1761,7 @@ final class PreviewSmokeTests: XCTestCase {
             tapCoreControl("persona.moreCandidates")
             tapCoreControl("persona.candidate." + id)
         }
-        func field() { top(); tapCoreControl("persona.field.interest") }
+        func field() { tapCoreControl("persona.field.interest") }
         func input(_ id: String, _ text: String) {
             let field = app.descendants(matching: .any).matching(identifier: id).firstMatch
             reveal(field)

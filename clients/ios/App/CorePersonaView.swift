@@ -9,8 +9,10 @@
         @State private var sourceVersion: Int?
         @State private var pane = 0
         @State private var fieldID: String?
+        @State private var group = "trait"
         @State private var confirmation: PersonaCommand?
-        @FocusState private var editing: Bool
+        private enum Input { case value, scene }
+        @FocusState private var editing: Input?
         @AccessibilityFocusState private var statusFocus: Bool
 
         var body: some View {
@@ -71,7 +73,7 @@
             .toolbar {
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("收起键盘") { editing = false }.accessibilityIdentifier("persona.keyboard")
+                    Button("收起键盘") { editing = nil }.accessibilityIdentifier("persona.keyboard")
                 }
             }
             .alert(
@@ -130,7 +132,7 @@
 
         private func action(_ change: PersonaChange, enabled: Bool = true) -> some View {
             Button(label(change)) {
-                editing = false
+                editing = nil
                 confirmation = client.prepare(change)
             }
             .disabled(!enabled || !store.canStartPersonaWrite || client.reading)
@@ -142,52 +144,57 @@
         }
 
         @ViewBuilder private var editor: some View {
-            TextField("字段值", text: $client.draftValue, axis: .vertical).focused($editing)
+            TextField("字段值", text: $client.draftValue, axis: .vertical).focused($editing, equals: .value)
                 .accessibilityIdentifier("persona.value")
-            TextField("适用场景", text: $client.draftScene, axis: .vertical).focused($editing)
+            TextField("适用场景", text: $client.draftScene, axis: .vertical).focused($editing, equals: .scene)
                 .accessibilityIdentifier("persona.scene")
             if !draft.valid { Text("请填写值和场景，并控制在 Core 的 240 字节 JSON 限额内。").font(.caption) }
         }
 
         @ViewBuilder private func fields(_ doc: PersonaDocument) -> some View {
+            let groups = ["identity": "身份", "core": "核心人格", "trait": "特质", "dynamic": "动态", "relationship": "关系"]
+            Picker("字段分组", selection: $group) {
+                ForEach(["identity", "core", "trait", "dynamic", "relationship"], id: \.self) {
+                    Text(groups[$0] ?? $0).tag($0)
+                }
+            }.pickerStyle(.menu).accessibilityIdentifier("persona.group")
+            let rows = doc.fieldSchema.filter { $0.fieldGroup == group }
+            ForEach(rows) { field in
+                Button {
+                    editing = nil
+                    fieldID = field.id
+                    client.beginDraft(target: field.id, value: doc.fields[field.id])
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(field.id).font(.headline)
+                        Text(value(doc.fields[field.id])).font(.body)
+                    }
+                }.accessibilityIdentifier("persona.field." + field.id)
+            }
+            if let field = rows.first(where: { $0.id == fieldID }) {
+                Section(field.id) {
+                    Text("当前值 " + value(doc.fields[field.id]))
+                    Text("\(field.mutability) · \(field.locked ? "已锁定" : "未锁定")")
+                    if let origin = doc.fieldOrigins[field.id] {
+                        Button("查看来源版本 \(origin)") {
+                            sourceVersion = origin
+                            pane = 2
+                        }
+                    }
+                    if field.editable && client.draftTarget == field.id {
+                        editor
+                        action(.edit(field.id, draft), enabled: draft.valid)
+                        Button("清除字段") { confirmation = client.prepare(.edit(field.id, nil)) }
+                            .disabled(!store.canStartPersonaWrite || doc.fields[field.id] == nil)
+                            .accessibilityIdentifier("persona.clear")
+                        action(.lock(field.id, !field.locked))
+                    }
+                }
+            }
             Section("自动成长") {
                 Text(doc.paused ? "已暂停" : "已启用").accessibilityIdentifier("persona.paused")
                 action(.pause(!doc.paused))
                 Text("此设置仅控制人格自动成长。锁定字段仍可由你手工编辑。").font(.footnote)
-            }
-            ForEach(["identity", "core", "trait", "dynamic", "relationship"], id: \.self) { group in
-                Section(
-                    ["identity": "身份", "core": "核心人格", "trait": "特质", "dynamic": "动态", "relationship": "关系"][
-                        group] ?? group
-                ) {
-                    ForEach(doc.fieldSchema.filter { $0.fieldGroup == group }) { field in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(field.id).font(.headline)
-                            Text(value(doc.fields[field.id]))
-                            Text("\(field.mutability) · \(field.locked ? "已锁定" : "未锁定")").font(.caption)
-                            if let origin = doc.fieldOrigins[field.id] {
-                                Button("查看来源版本 \(origin)") {
-                                    sourceVersion = origin
-                                    pane = 2
-                                }
-                            }
-                        }
-                        if field.editable {
-                            Button("管理 " + field.id) {
-                                fieldID = field.id
-                                client.beginDraft(target: field.id, value: doc.fields[field.id])
-                            }.accessibilityIdentifier("persona.field." + field.id)
-                            if fieldID == field.id && client.draftTarget == field.id {
-                                editor
-                                action(.edit(field.id, draft), enabled: draft.valid)
-                                Button("清除字段") { confirmation = client.prepare(.edit(field.id, nil)) }
-                                    .disabled(!store.canStartPersonaWrite || doc.fields[field.id] == nil)
-                                    .accessibilityIdentifier("persona.clear")
-                                action(.lock(field.id, !field.locked))
-                            }
-                        }
-                    }
-                }
             }
         }
 

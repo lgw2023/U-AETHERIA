@@ -3,7 +3,7 @@ import XCTest
 @testable import AetheriaPreview
 
 private actor PersonaService: CorePersonaTransporting {
-    enum Mode { case normal, delayedDetail, delayedWrite, conflict, missing }
+    enum Mode { case normal, projected, delayedDetail, delayedWrite, conflict, missing }
     private var mode = Mode.normal
     private var continuation: CheckedContinuation<Void, Never>?
     private var revision = 0
@@ -27,7 +27,9 @@ private actor PersonaService: CorePersonaTransporting {
             await withCheckedContinuation { continuation = $0 }
         }
         return PersonaDocument(
-            version: 1, paused: false, fields: [:], fieldSchema: [], fieldOrigins: [:],
+            version: 1, paused: false,
+            fields: mode == .projected ? ["interest": PersonaValue(value: "retired", scene: "source")] : [:],
+            fieldSchema: [], fieldOrigins: mode == .projected ? ["interest": 1] : [:],
             fieldChanges: nil, reason: nil, evidenceRefs: nil, restoredFrom: nil)
     }
     func versions(_ scope: CorePreviewScope, _ stamp: PersonaStamp, after: PersonaCursor?)
@@ -148,6 +150,18 @@ final class CorePersonaTests: XCTestCase {
         let fresh = try XCTUnwrap(client.prepare(.pause(true)))
         XCTAssertNotEqual(fresh.key, cmd.key)
     }
+    func testWithdrawnSourceClearsCopiedEditorEvenAtSamePersonaVersion() async {
+        await service.set(.projected)
+        let client = await makeClient()
+        client.beginDraft(target: "interest", value: client.current?.fields["interest"])
+        XCTAssertEqual(client.draftValue, "retired")
+        await service.set(.normal)
+        await client.refresh()
+        XCTAssertEqual(client.current?.version, 1)
+        XCTAssertNil(client.draftTarget)
+        XCTAssertEqual(client.draftValue, "")
+    }
+
     func testValueLimitCountsASCIIEscapes() {
         XCTAssertTrue(PersonaValue(value: String(repeating: "木", count: 35), scene: "abc").valid)
         XCTAssertFalse(PersonaValue(value: String(repeating: "木", count: 35), scene: "abcde").valid)
