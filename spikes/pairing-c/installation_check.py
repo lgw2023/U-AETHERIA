@@ -1,5 +1,6 @@
-"""The fixture owns the simulated QR/UI and DER encoder. iOS owns the key, wire requests and secrets."""
+"""iOS constructs and signs its installation binding and sends it over TLS."""
 
+import asyncio
 import base64
 import json
 import plistlib
@@ -9,13 +10,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-from asn1crypto import csr, keys
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 
 from apple_checks import BUNDLE, compile_for
 from authority import uid
-from pki import DER, public_id
+from pki import DER
 from test_spike import Spike
 
 
@@ -32,7 +30,26 @@ def state_counts(authority, stage):
         print(stage, json.dumps(states, sort_keys=True))
 
 
-def run(sim):
+async def approve(authority, challenge, helper, team):
+    from mac_approval import managed_host, signed_review
+
+    async with managed_host() as host:
+        result = await signed_review(
+            host, authority, challenge, helper, team, fixture_action="approved"
+        )
+        assert result == {"result": "approved"}
+        with authority.tx() as db:
+            print(
+                "AppKit approval",
+                dict(
+                    db.execute(
+                        "SELECT * FROM approval WHERE challenge=?", (challenge,)
+                    ).fetchone()
+                ),
+            )
+
+
+def run(sim, helper, team):
     fixture = Spike()
     try:
         fixture.setUp()
@@ -95,44 +112,16 @@ def run(sim):
                             anchor=encode(fixture.ca.cert.public_bytes(DER)),
                         )
                     )
-                    public = ec.EllipticCurvePublicKey.from_encoded_point(
-                        ec.SECP256R1(), base64.b64decode(read()["public"])
-                    )
-                    spki = public.public_bytes(
-                        DER, serialization.PublicFormat.SubjectPublicKeyInfo
-                    )
-                    request = csr.CertificationRequest.load(
-                        base64.b64decode(
-                            "".join(fixture.body["csr"].splitlines()[1:-1])
-                        )
-                    )
-                    request["certification_request_info"]["subject_pk_info"] = (
-                        keys.PublicKeyInfo.load(spki)
-                    )
-                    send(
-                        {
-                            "csrInfo": encode(
-                                request["certification_request_info"].dump()
-                            )
-                        }
-                    )
-                    request["signature"] = base64.b64decode(read()["signature"])
-                    pem = (
-                        "-----BEGIN CERTIFICATE REQUEST-----\n"
-                        + encode(request.dump())
-                        + "\n-----END CERTIFICATE REQUEST-----\n"
-                    )
-                    send(dict(fixture.body, csr=pem))
+                    send({k: v for k, v in fixture.body.items() if k != "csr"})
+                    local = read()
                     assert read() == {"state": "pending-no-session"}
                     state_counts(fixture.auth, "pending")
                     review = fixture.auth.review(fixture.qr["id"])
                     assert (
-                        review["fingerprint"] == public_id(public)
-                        and review["installation"] == fixture.install
+                        review["fingerprint"] == local["fingerprint"]
+                        and review["installation"] == local["installation"]
                     )
-                    assert fixture.auth.decide(fixture.qr["id"], True) == {
-                        "result": "approved"
-                    }
+                    asyncio.run(approve(fixture.auth, fixture.qr["id"], helper, team))
                     send({"action": "continue"})
                     assert read() == {"state": "issued-stored-rotated"}
                     state_counts(fixture.auth, "rotated")
@@ -142,7 +131,7 @@ def run(sim):
                     assert read() == {"state": "revoked-clean"}
                     assert device.wait(timeout=5) == 0
                     print(
-                        "iOS simulator → Mac TLS: CSR, mTLS pending, local approval, session Keychain rotation, revoke, 3 items removed"
+                        "iOS simulator → Mac TLS: native installation proof, mTLS pending, local approval, session Keychain rotation, revoke, 3 items removed"
                     )
                 finally:
                     device.stdin.close()
@@ -153,4 +142,4 @@ def run(sim):
 
 
 if __name__ == "__main__":
-    run(sys.argv[1])
+    run(sys.argv[1], Path(sys.argv[2]), sys.argv[3])

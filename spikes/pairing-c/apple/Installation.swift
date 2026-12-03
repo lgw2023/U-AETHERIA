@@ -4,12 +4,6 @@ import Security
 
 // This simulated installation accepts fixture coordination on its private stdin.
 // Stdout carries only public key, signature and non-secret outcomes.
-enum Failure: Error {
-  case input, key, trust, transport
-  case status(OSStatus)
-}
-typealias Fields = [String: String]
-
 func input() throws -> Fields {
   guard let line = readLine(), line.utf8.count < 16384 else { throw Failure.input }
   return try JSONDecoder().decode(Fields.self, from: Data(line.utf8))
@@ -26,65 +20,6 @@ func bytes(_ fields: Fields, _ name: String) throws -> Data {
 }
 func ok(_ code: OSStatus) throws { if code != 0 { throw Failure.status(code) } }
 
-struct Transport {
-  let port: NWEndpoint.Port
-  let dns: String
-  let anchor: SecCertificate
-  func call(_ route: String, _ body: Fields, identity: SecIdentity? = nil) throws -> Fields {
-    let queue = DispatchQueue(label: "spike-c.installation")
-    let done = DispatchSemaphore(value: 0)
-    let params = parameters(dns: dns, anchor: anchor, queue: queue, identity: identity) { _ in
-      done.signal()
-    }
-    let conn = NWConnection(host: "127.0.0.1", port: port, using: params)
-    let data = try JSONSerialization.data(withJSONObject: ["route": route, "body": body])
-    guard data.count <= 8192 else { throw Failure.input }
-    var size = UInt32(data.count).bigEndian
-    let frame = withUnsafeBytes(of: &size) { Data($0) } + data
-    var answer: Fields?
-    conn.stateUpdateHandler = { state in
-      switch state {
-      case .ready:
-        conn.send(
-          content: frame,
-          completion: .contentProcessed { err in
-            guard err == nil else {
-              done.signal()
-              return
-            }
-            conn.receive(minimumIncompleteLength: 4, maximumLength: 4) { header, _, _, err in
-              guard err == nil, let header, header.count == 4 else {
-                done.signal()
-                return
-              }
-              let n = header.reduce(0) { ($0 << 8) | Int($1) }
-              guard (1...8192).contains(n) else {
-                done.signal()
-                return
-              }
-              conn.receive(minimumIncompleteLength: n, maximumLength: n) { body, _, _, err in
-                if err == nil, let body, body.count == n {
-                  answer = try? JSONDecoder().decode(Fields.self, from: body)
-                }
-                done.signal()
-              }
-            }
-          })
-      case .failed: done.signal()
-      default: break
-      }
-    }
-    conn.start(queue: queue)
-    _ = done.wait(timeout: .now() + 5)
-    return try queue.sync {
-      conn.stateUpdateHandler = nil
-      conn.cancel()
-      guard let answer else { throw Failure.transport }
-      return answer
-    }
-  }
-}
-
 @main struct Installation {
   static func run() throws {
     let setup = try input()
@@ -92,13 +27,15 @@ struct Transport {
       let dns = setup["dns"], let port = NWEndpoint.Port(setup["port"] ?? ""),
       let anchor = SecCertificateCreateWithData(nil, try bytes(setup, "anchor") as CFData)
     else { throw Failure.input }
-    let transport = Transport(port: port, dns: dns, anchor: anchor)
+    let transport = Transport(
+      endpoint: .hostPort(host: "127.0.0.1", port: port), dns: dns, anchor: anchor)
     let label = "org.uaetheria.spike-c." + run
-    let tag = Data(label.utf8)
-    let keyQuery: [String: Any] = [
-      kSecClass as String: kSecClassKey,
-      kSecAttrApplicationTag as String: tag,
-    ]
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(run)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = InstallationStore(
+      service: label, markerURL: directory.appendingPathComponent("binding"))
+    let keyQuery = store.keyQuery
     let certQuery: [String: Any] = [
       kSecClass as String: kSecClassCertificate, kSecAttrLabel as String: label,
     ]
@@ -108,31 +45,15 @@ struct Transport {
       SecItemDelete(certQuery as CFDictionary)
       SecItemDelete(keyQuery as CFDictionary)
     }
-    let attrs: [String: Any] = [
-      kSecAttrTokenID as String: kSecAttrTokenIDSecureEnclave,
-      kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-      kSecAttrKeySizeInBits as String: 256,
-      kSecPrivateKeyAttrs as String: [
-        kSecAttrApplicationTag as String: tag,
-        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-        kSecAttrIsPermanent as String: true,
-      ],
-    ]
-    var error: Unmanaged<CFError>?
-    guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &error),
-      let publicKey = SecKeyCopyPublicKey(key),
-      let point = SecKeyCopyExternalRepresentation(publicKey, &error) as Data?
-    else { throw Failure.key }
-    try emit(["public": point.base64EncodedString()])
-    // The trusted harness builds the standard PKCS#10 DER using a library.
-    let info = try bytes(input(), "csrInfo")
-    guard
-      let signature = SecKeyCreateSignature(
-        key, .ecdsaSignatureMessageX962SHA256,
-        info as CFData, &error) as Data?
-    else { throw Failure.key }
-    try emit(["signature": signature.base64EncodedString()])
-    let issued = try transport.call("redeem", input())
+    defer { try? store.clean() }
+    let challenge = try input()
+    let (binding, _) = try store.load()
+    let proof = try store.proof(challenge)
+    try emit([
+      "installation": binding.installation.uuidString.lowercased(),
+      "fingerprint": binding.fingerprint,
+    ])
+    let issued = try transport.call("redeem", challenge.merging(proof) { _, new in new })
     guard issued["result"] == "pending", let pem = issued["certificate"] else {
       throw Failure.trust
     }

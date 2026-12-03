@@ -16,7 +16,7 @@ from unittest.mock import Mock
 from device import reconnect
 
 from cryptography.hazmat.primitives import serialization
-from authority import Authority, DENIED, CAP, uid
+from authority import Authority, DENIED, CAP, uid, receipt_for
 from gateway import Listener, call, listening
 from pki import Issuer, PEM, enrollment, new_key, public_id
 
@@ -260,7 +260,7 @@ class Spike(unittest.TestCase):
         new = self.wire("refresh", rotate)
         self.assertEqual(new["result"], "issued")
         self.assertEqual(
-            self.wire("receipt", {"operation": rotate["operation"]}),
+            self.wire("receipt", receipt_for("refresh", rotate)),
             {"result": "committed"},
         )
         self.assertEqual(self.wire("refresh", dict(rotate, operation=uid())), DENIED)
@@ -504,7 +504,7 @@ class Spike(unittest.TestCase):
         self.auth.decide(self.qr["id"], True)
         key = {"operation": uid()}
         self.assertEqual(self.wire("bootstrap", key)["result"], "issued")
-        self.assertEqual(self.wire("receipt", key), {"result": "committed"})
+        self.assertEqual(self.wire("receipt", receipt_for("bootstrap", key)), {"result": "committed"})
         self.assertEqual(self.wire("bootstrap", key), DENIED)
         self.assertEqual(self.wire("bootstrap", {"operation": uid()}), DENIED)
         with self.auth.tx() as db:

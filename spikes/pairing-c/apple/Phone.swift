@@ -7,14 +7,34 @@ import SwiftUI
   @State private var browser: NWBrowser?
   @State private var checking = false
   @State private var generation = UUID()
+  @State private var fingerprint = ""
   var body: some Scene {
     WindowGroup {
       VStack(spacing: 16) {
         Text("配对权限验证")
         Text(status)
+        if !fingerprint.isEmpty {
+          Text("本次安装公钥 SHA-256").font(.caption)
+          Text(fingerprint).font(.system(.footnote, design: .monospaced)).textSelection(.enabled)
+        }
         Button("查找验证用 Mac") { browse() }
         Link("打开系统设置", destination: URL(string: UIApplication.openSettingsURLString)!)
-      }.onAppear { runFixture() }
+        Button("清理本次测试身份") {
+          do {
+            try installation().clean()
+            fingerprint = ""
+            status = "已核对测试项清理"
+          } catch { status = "清理需重试" }
+        }.disabled(checking)
+      }.onAppear {
+        if CommandLine.arguments.contains("-fixture") {
+          runFixture()
+          return
+        }
+        do { fingerprint = try installation().load().0.fingerprint } catch {
+          status = "无法读取安装身份，请解锁并核对安装记录。"
+        }
+      }
     }
   }
   func browse() {
@@ -47,25 +67,44 @@ import SwiftUI
       else { return }
       checking = true
       DispatchQueue.global().async {
-        let result = tlsProbe(candidate, anchor: anchor, endpoint: endpoint)
-        var message = "未能验证 Host 身份"
-        if result == "ready" {
-          let marker = FileManager.default.temporaryDirectory.appendingPathComponent(
-            "fixture-marker")
-          let keys = try? keyProbe(run: inputs.run, mode: "seed", marker: marker)
-          let clean = try? keyProbe(run: inputs.run, mode: "clean", marker: marker)
-          message =
-            "已验证测试 Host 身份。设备密钥签名" + (keys?["referenceSign"] as? Bool == true ? "成功" : "未完成")
-          message +=
-            clean?["finalRead"] as? [Int32] == [-25300, -25300, -25300] ? "，测试项已清理。" : "，清理需核对。"
-        }
+        let message: String
+        do {
+          let observed = try verifyHost(endpoint, candidate, anchor)
+          message = "已解析测试 Host，通过 TLS 名称和证书验证，Host 已核对设备签名。"
+          DispatchQueue.main.async { if generation == current { fingerprint = observed } }
+        } catch { message = "无法验证测试 Host 或设备签名。" }
         DispatchQueue.main.async {
           guard generation == current else { return }
+          browser?.cancel()
+          checking = false
           status = message
         }
       }
     }
     b.start(queue: .main)
+  }
+  func installation() throws -> InstallationStore {
+    guard let bundleID = Bundle.main.bundleIdentifier else { throw BindingError.invalid }
+    let directory = FileManager.default.urls(
+      for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return InstallationStore(
+      service: bundleID + ".c2-installation",
+      markerURL: directory.appendingPathComponent("c2-marker"))
+  }
+  func verifyHost(_ endpoint: NWEndpoint, _ candidate: Candidate, _ anchor: SecCertificate) throws
+    -> String
+  {
+    let transport = Transport(endpoint: endpoint, dns: candidate.dns, anchor: anchor)
+    let store = try installation()
+    let challenge = try transport.call("challenge", [:])
+    let signature = try store.proof(challenge)
+    let result = try transport.call("prove", signature)
+    let fingerprint = try store.load().0.fingerprint
+    guard result == ["result": "verified", "fingerprint": fingerprint] else {
+      throw BindingError.invalid
+    }
+    return fingerprint
   }
   func publicInputs() throws -> (Inputs, SecCertificate) {
     guard let url = Bundle.main.url(forResource: "inputs", withExtension: "json") else {
@@ -86,7 +125,40 @@ import SwiftUI
       do {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
         let (inputs, _) = try publicInputs()
-        let result = try probe(inputs, mode: mode, marker: folder.appendingPathComponent("marker"))
+        let result: [String: Any]
+        if mode.hasPrefix("binding-") {
+          let store = try installation()
+          if mode == "binding-clean" {
+            try store.clean()
+            result = ["clean": true]
+          } else if mode == "binding-locked" {
+            do {
+              _ = try store.load(readRecord: { (errSecInteractionNotAllowed, nil) })
+              result = ["locked": false]
+            } catch BindingError.locked { result = ["locked": true] }
+          } else {
+            let orphan =
+              store.record.read().0 == errSecSuccess
+              && !FileManager.default.fileExists(atPath: store.markerURL.path)
+            do {
+              let binding = try store.load().0
+              var fields: [String: Any] = [
+                "id": binding.installation.uuidString, "fp": binding.fingerprint,
+                "marker": binding.marker.uuidString, "orphan": orphan,
+              ]
+              if mode == "binding-wire", let c = inputs.candidates.first,
+                let port = NWEndpoint.Port(rawValue: c.port)
+              {
+                let (_, anchor) = try publicInputs()
+                fields["verified"] = try verifyHost(
+                  .hostPort(host: "127.0.0.1", port: port), c, anchor)
+              }
+              result = fields
+            } catch BindingError.quarantine { result = ["quarantine": true] }
+          }
+        } else {
+          result = try probe(inputs, mode: mode, marker: folder.appendingPathComponent("marker"))
+        }
         try JSONSerialization.data(withJSONObject: result).write(
           to: folder.appendingPathComponent(mode + ".json"), options: .atomic)
       } catch { DispatchQueue.main.async { status = "验证无法完成" } }

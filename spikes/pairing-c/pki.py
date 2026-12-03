@@ -104,3 +104,40 @@ def verified_request(pem, nonce):
         UUID(csr.subject.get_attributes_for_oid(NameOID.COMMON_NAME)[0].value)
     )
     return installation, public
+
+
+def verified_installation(body):
+    import base64
+    import json
+    from cryptography.exceptions import InvalidSignature
+
+    def decode(field):
+        return base64.b64decode(body[field], validate=True)
+
+    raw = decode("statement")
+    public = serialization.load_der_public_key(decode("public"))
+    if not isinstance(public, ec.EllipticCurvePublicKey) or not isinstance(
+        public.curve, ec.SECP256R1
+    ):
+        raise ValueError("P-256 required")
+    try:
+        public.verify(decode("signature"), raw, ec.ECDSA(hashes.SHA256()))
+    except InvalidSignature as exc:
+        raise ValueError("installation proof") from exc
+    fields = json.loads(raw)
+    if not isinstance(fields, dict):
+        raise ValueError("installation fields")
+    install, marker = str(UUID(fields["installation"])), str(UUID(fields["marker"]))
+    expected = dict(
+        protocol="uaetheria-install-c2",
+        installation=install,
+        marker=marker,
+        fingerprint=public_id(public),
+        host=body["host"],
+        challenge=body["id"],
+        nonce=body["nonce"],
+        cap=body["cap"],
+    )
+    if fields != expected:
+        raise ValueError("installation binding")
+    return install, public, marker

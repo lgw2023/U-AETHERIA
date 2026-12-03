@@ -1,4 +1,4 @@
-"""One attended iPhone privacy window. TLS handshake only, one interface, no domain routes."""
+"""One attended iPhone privacy window. TLS and device possession proof, one interface, no domain routes."""
 
 import argparse
 import base64
@@ -15,8 +15,11 @@ import time
 from pathlib import Path
 
 from apple_checks import SOURCE
-from authority import uid
+from authority import secret, uid
+from gateway import read_frame, write_frame
+from pki import public_id, verified_installation
 from pki import DER, PEM, Issuer, new_key
+from cryptography.exceptions import UnsupportedAlgorithm
 from cryptography.hazmat.primitives import serialization
 
 
@@ -24,7 +27,12 @@ def project(folder, inputs):
     # Synchronized folder contains only these two Swift sources and public test inputs.
     src = folder / "Phone"
     src.mkdir(parents=True)
-    for file in ("Probe.swift", "Phone.swift"):
+    for file in (
+        "Probe.swift",
+        "Phone.swift",
+        "BoundInstallation.swift",
+        "Transport.swift",
+    ):
         shutil.copy(SOURCE / file, src / file)
     (src / "inputs.json").write_text(json.dumps(inputs))
     directory = folder / "Privacy.xcodeproj"
@@ -134,6 +142,34 @@ def project(folder, inputs):
     return directory
 
 
+class PrivacyProof:
+    """One foreground probe; challenges are short-lived and consumed once."""
+
+    def __init__(self, host):
+        self.host = host
+        self.pending = None
+
+    def respond(self, request):
+        if request == {"route": "challenge", "body": {}}:
+            challenge = dict(
+                host=self.host, id=uid(), nonce=secret(), cap="privacy.probe"
+            )
+            self.pending = (time.monotonic() + 60, challenge)
+            return challenge
+        pending, self.pending = self.pending, None
+        if request["route"] != "prove" or not pending or time.monotonic() >= pending[0]:
+            return {"result": "denied"}
+        proof = request["body"]
+        if not isinstance(proof, dict) or set(proof) != {
+            "signature",
+            "public",
+            "statement",
+        }:
+            return {"result": "denied"}
+        _, key, _ = verified_installation({**proof, **pending[1]})
+        return {"result": "verified", "fingerprint": public_id(key)}
+
+
 def run(interface, folder, seconds):
     if folder.exists() or not 1 <= seconds <= 600:
         raise ValueError("supply a new output directory and a 1–600 second window")
@@ -192,6 +228,7 @@ def run(interface, folder, seconds):
             port,
             flush=True,
         )
+        proof = PrivacyProof(ident)
         registration = subprocess.Popen(
             [
                 "dns-sd",
@@ -216,10 +253,24 @@ def run(interface, folder, seconds):
                 with sock:
                     sock.settimeout(1)
                     try:
-                        with tls.wrap_socket(sock, server_side=True):
-                            pass
-                    except OSError:
+                        with tls.wrap_socket(sock, server_side=True) as stream:
+                            request = read_frame(stream)
+                            try:
+                                result = proof.respond(request)
+                            except (
+                                ValueError,
+                                KeyError,
+                                TypeError,
+                                AttributeError,
+                                UnsupportedAlgorithm,
+                                RecursionError,
+                            ):
+                                result = {"result": "denied"}
+                            write_frame(stream, result)
+                    except (OSError, EOFError, ValueError, RecursionError):
                         pass
+        except KeyboardInterrupt:
+            pass
         finally:
             if registration.poll() is None:
                 registration.terminate()

@@ -36,6 +36,8 @@ def compile_for(sdk, target, name, out, *linker):
         "-target",
         target,
         SOURCE / "Probe.swift",
+        SOURCE / "BoundInstallation.swift",
+        SOURCE / "Transport.swift",
         SOURCE / name,
         "-o",
         out,

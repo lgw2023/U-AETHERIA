@@ -6,11 +6,12 @@ import sqlite3
 import time
 from contextlib import closing, contextmanager
 from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
-from pki import PEM, public_id, verified_request
+from pki import PEM, public_id, verified_request, verified_installation
 
 
 def uid():
@@ -29,11 +30,52 @@ DENIED = {"result": "unavailable"}
 CAP = "pairing.status"
 
 
+def payload_digest(body):
+    # Wire payloads have ASCII field names and string values. Hash the full request.
+    return digest(
+        json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    )
+
+
+def receipt_for(kind, body):
+    return {
+        "operation": body["operation"],
+        "kind": kind,
+        "digest": payload_digest(body),
+    }
+
+
+class Quarantined(RuntimeError):
+    pass
+
+
 class Authority:
-    def __init__(self, path, host, issuer, clock=time.time):
+    def __init__(self, path, host, issuer, clock=time.time, *, witness=None):
         self.path, self.host, self.issuer, self.clock = path, host, issuer, clock
-        with self.tx() as db:
-            db.executescript("""
+        self.witness = witness or Path(path).with_suffix(".witness")
+        # Test default is a sibling. Restoration copies only the ordinary database.
+        # Rollback-journal ATTACH gives one atomic commit for both on a local filesystem.
+        with self.connection() as db:
+            tables = db.execute(
+                "SELECT name FROM main.sqlite_master WHERE type='table'"
+            ).fetchall()
+            known = db.execute(
+                "SELECT name FROM guard.sqlite_master WHERE name='epoch'"
+            ).fetchone()
+            if bool(tables) != bool(known):
+                raise Quarantined(
+                    "missing installation witness or legacy/unavailable database"
+                )
+            if tables:
+                self.verify_epoch(db)
+            else:
+                stamp = uid()
+                for schema in ("main", "guard"):
+                    db.execute(
+                        f"CREATE TABLE {schema}.epoch(id INTEGER PRIMARY KEY CHECK(id=1), stamp TEXT NOT NULL)"
+                    )
+                    db.execute(f"INSERT INTO {schema}.epoch VALUES(1,?)", (stamp,))
+            schema_sql = """
                 CREATE TABLE IF NOT EXISTS challenge(
                     id TEXT PRIMARY KEY, host TEXT, cap TEXT, verifier TEXT, until REAL,
                     state TEXT, attempts INTEGER DEFAULT 0, request TEXT, payload TEXT,
@@ -49,7 +91,21 @@ class Authority:
                 CREATE TABLE IF NOT EXISTS observed_time(id INTEGER PRIMARY KEY, latest REAL);
                 INSERT OR IGNORE INTO observed_time VALUES(1,0);
                 CREATE TABLE IF NOT EXISTS throttle(slot INTEGER PRIMARY KEY, count INTEGER);
-            """)
+                CREATE TABLE IF NOT EXISTS outcome(
+                    owner TEXT NOT NULL, pairing TEXT NOT NULL REFERENCES pairing(id),
+                    operation TEXT NOT NULL, kind TEXT NOT NULL, payload_digest TEXT NOT NULL,
+                    result TEXT NOT NULL, PRIMARY KEY(owner,pairing,operation));
+                CREATE TABLE IF NOT EXISTS installation_binding(
+                    host TEXT, installation TEXT, fingerprint TEXT, marker TEXT,
+                    PRIMARY KEY(host,installation));
+                CREATE TABLE IF NOT EXISTS current_host(id INTEGER PRIMARY KEY CHECK(id=1), host TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS approval(
+                    challenge TEXT PRIMARY KEY, host TEXT, principal TEXT, decided REAL, result TEXT);
+            """
+            for statement in schema_sql.split(";"):
+                if statement.strip():
+                    db.execute(statement)
+            db.execute("INSERT OR REPLACE INTO current_host VALUES(1,?)", (host,))
             # Reboot/reopen closes incomplete ceremonies. A new host invalidates old relations.
             db.execute(
                 "UPDATE challenge SET state='expired' WHERE state IN ('issued','pending')"
@@ -60,13 +116,55 @@ class Authority:
                 (host,),
             )
 
+            db.execute("""UPDATE session SET state='revoked' WHERE pairing IN
+                          (SELECT id FROM pairing WHERE state='revoked')""")
+            self.advance_epoch(db)
+
+    @staticmethod
+    def verify_epoch(db):
+        try:
+            matches = db.execute("""SELECT 1 FROM main.epoch m JOIN guard.epoch g
+                                    ON m.id=g.id AND m.stamp=g.stamp WHERE m.id=1""").fetchone()
+        except sqlite3.OperationalError as exc:
+            raise Quarantined("missing recovery witness") from exc
+        if not matches:
+            raise Quarantined("restore requires new trust establishment")
+
+    @staticmethod
+    def advance_epoch(db):
+        stamp = uid()
+        for schema in ("main", "guard"):
+            db.execute(f"UPDATE {schema}.epoch SET stamp=? WHERE id=1", (stamp,))
+
     @contextmanager
-    def tx(self):
+    def connection(self):
         with closing(sqlite3.connect(self.path, timeout=3)) as db, db:
             db.row_factory = sqlite3.Row
             db.execute("PRAGMA foreign_keys=ON")
+            db.execute("ATTACH DATABASE ? AS guard", (str(self.witness),))
+            for schema in ("main", "guard"):
+                if (
+                    db.execute(f"PRAGMA {schema}.journal_mode").fetchone()[0]
+                    != "delete"
+                ):
+                    raise Quarantined("requires rollback journals")
+                db.execute(f"PRAGMA {schema}.synchronous=FULL")
             db.execute("BEGIN IMMEDIATE")
             yield db
+
+    @contextmanager
+    def tx(self):
+        with self.connection() as db:
+            self.verify_epoch(db)
+            if (
+                db.execute("SELECT host FROM current_host WHERE id=1").fetchone()[0]
+                != self.host
+            ):
+                raise Quarantined("retired Host")
+            before = db.total_changes
+            yield db
+            if db.total_changes != before:
+                self.advance_epoch(db)
 
     def observed_time(self, db):
         # A deadline that the authority has already observed cannot revive on clock rollback.
@@ -95,6 +193,14 @@ class Authority:
             return dict(row) if row else None
 
     def decide(self, challenge, approve):
+        # First-round unit fixture. The Mac entry point derives its principal from a private pipe.
+        return self.local_decision(
+            challenge, "approved" if approve else "rejected", "unit-fixture"
+        )
+
+    def local_decision(self, challenge, state, principal):
+        if state not in ("approved", "rejected", "cancelled"):
+            return DENIED
         with self.tx() as db:
             row = db.execute(
                 "SELECT * FROM challenge WHERE id=? AND host=?", (challenge, self.host)
@@ -105,10 +211,23 @@ class Authority:
                 db.execute(
                     "UPDATE challenge SET state='expired' WHERE id=?", (challenge,)
                 )
+                db.execute(
+                    "INSERT INTO approval VALUES(?,?,?,?,?)",
+                    (
+                        challenge,
+                        self.host,
+                        principal,
+                        self.observed_time(db),
+                        "expired",
+                    ),
+                )
                 return DENIED
-            state = "approved" if approve else "rejected"
+            db.execute(
+                "INSERT INTO approval VALUES(?,?,?,?,?)",
+                (challenge, self.host, principal, self.observed_time(db), state),
+            )
             db.execute("UPDATE challenge SET state=? WHERE id=?", (state, challenge))
-            if approve:
+            if state == "approved":
                 db.execute(
                     "INSERT INTO pairing VALUES(?,?,?,?,'active')",
                     (uid(), challenge, "fixture-owner", uid()),
@@ -146,7 +265,12 @@ class Authority:
             "platform",
             "version",
         }
-        if set(body) != required or self.issuer is None:
+        native = set(body) == (required - {"csr"}) | {
+            "statement",
+            "signature",
+            "public",
+        }
+        if (not native and set(body) != required) or self.issuer is None:
             return DENIED
         row = db.execute(
             "SELECT * FROM challenge WHERE id=? AND host=?", (body["id"], self.host)
@@ -171,8 +295,20 @@ class Authority:
         ):
             return DENIED
         try:
-            installation, public = verified_request(body["csr"], body["nonce"])
-        except (ValueError, IndexError, UnsupportedAlgorithm, x509.AttributeNotFound):
+            if native:
+                installation, public, marker = verified_installation(body)
+            else:
+                installation, public = verified_request(body["csr"], body["nonce"])
+                marker = "legacy-csr"
+        except (
+            ValueError,
+            TypeError,
+            AttributeError,
+            KeyError,
+            IndexError,
+            UnsupportedAlgorithm,
+            x509.AttributeNotFound,
+        ):
             return DENIED
         if (
             any(
@@ -184,6 +320,17 @@ class Authority:
             or body["platform"] != "iOS"
         ):
             return DENIED
+        fingerprint = public_id(public)
+        prior = db.execute(
+            "SELECT fingerprint,marker FROM installation_binding WHERE host=? AND installation=?",
+            (self.host, installation),
+        ).fetchone()
+        if prior and tuple(prior) != (fingerprint, marker):
+            return DENIED
+        db.execute(
+            "INSERT OR IGNORE INTO installation_binding VALUES(?,?,?,?)",
+            (self.host, installation, fingerprint, marker),
+        )
         cert = (
             self.issuer.issue(installation, public, client=True)
             .public_bytes(PEM)
@@ -208,6 +355,12 @@ class Authority:
         return {"result": "pending", "certificate": cert}
 
     def rpc(self, route, body, peer_certificate):
+        try:
+            return self._rpc(route, body, peer_certificate)
+        except (Quarantined, sqlite3.DatabaseError):
+            return DENIED
+
+    def _rpc(self, route, body, peer_certificate):
         # Peer is obtained exclusively from the verified TLS connection. Bind the specific
         # enrollment certificate, including its serial, to avoid cross-pairing key reuse.
         with self.tx() as db:
@@ -223,7 +376,7 @@ class Authority:
             ):
                 return DENIED
             row = db.execute(
-                """SELECT c.*, p.id AS pid,p.state AS paired FROM challenge c
+                """SELECT c.*, p.id AS pid,p.state AS paired,p.owner AS owner FROM challenge c
                                 LEFT JOIN pairing p ON p.challenge=c.id WHERE c.certificate=? AND c.host=?""",
                 (peer_certificate, self.host),
             ).fetchone()
@@ -251,7 +404,17 @@ class Authority:
                 (pid, operation),
             ).fetchone()
             if route == "receipt":
-                return {"result": "committed"} if previous else DENIED
+                if set(body) != {"operation", "kind", "digest"}:
+                    return DENIED
+                outcome = db.execute(
+                    """SELECT result FROM outcome WHERE owner=? AND pairing=? AND operation=?
+                       AND kind=? AND payload_digest=?""",
+                    (row["owner"], pid, operation, body["kind"], body["digest"]),
+                ).fetchone()
+                return {"result": outcome["result"]} if outcome else DENIED
+            expected = {"operation", "refresh"} if route == "refresh" else {"operation"}
+            if set(body) != expected:
+                return DENIED
             if previous:
                 return DENIED  # Unknown result is reconciled via receipt, never re-deliver a secret.
             end = now + 600
@@ -285,6 +448,17 @@ class Authority:
                     min(now + 30, end),
                     end,
                     operation,
+                ),
+            )
+            db.execute(
+                "INSERT INTO outcome VALUES(?,?,?,?,?,?)",
+                (
+                    row["owner"],
+                    pid,
+                    operation,
+                    route,
+                    payload_digest(body),
+                    "committed",
                 ),
             )
             return {"result": "issued", "access": access, "refresh": refresh}
