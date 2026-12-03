@@ -24,7 +24,8 @@ BUDGET_QUERY = "说说我的饮品、主食、阅读和交流偏好。"
 QUERIES = {
     "unapproved": [("owner", "红茶")],
     "four": [("owner", "你还记得我喜欢喝什么吗？"), ("owner", "午后想来杯提神的饮料，你有什么推荐？"),
-             ("owner", "有什么推荐？"), ("owner", "我喜欢读哪类小说？"), ("peer", "红茶"), ("owner", BUDGET_QUERY)],
+             ("owner", "有什么推荐？"), ("owner", "我喜欢读哪类小说？"), ("peer", "红茶"),
+             ("owner", "我想给孩子点杯饮料。"), ("owner", BUDGET_QUERY)],
     "corrected_local": [("owner", "绿茶")],
     "corrected": [("owner", "现在我喜欢喝什么茶？")],
     "revoked": [("owner", "绿茶")],
