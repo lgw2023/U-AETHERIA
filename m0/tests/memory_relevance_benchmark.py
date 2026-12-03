@@ -15,16 +15,10 @@ from aetheria_m0.cognitive import LiveMemoryContextRequest
 from aetheria_m0.core import Core
 from aetheria_m0.identity import Rejected, Scope
 from aetheria_m0.store import Store
+from m0.tests.memory_relevance_annotation import allowed_versions, apply_answers
 from m0.tests.memory_relevance_fixture import FIXTURE_KEY, config
 
 CASES = Path(__file__).with_name("memory_relevance_cases.json")
-# Eligibility oracle comes from the scripted Owner transactions, independently of relevance.
-SIX = {"tea:1", "pasta:1", "novel:1", "short:1", "shift:1", "walk:1"}
-ALLOWED = {
-    "pending": set(), "unapproved": set(), "four": SIX - {"shift:1", "walk:1"},
-    "six": SIX, "reset": SIX, "corrected": SIX - {"tea:1"} | {"tea:2"}, "archived": set(),
-    **{k: SIX - {"tea:1"} for k in ("corrected_local", "revoked", "forgotten", "expired")},
-}
 
 
 def sha(path):
@@ -50,9 +44,7 @@ def metrics(rows, stage):
         else:
             empty += 1
             spurious += bool(result)
-        allowed = ALLOWED[row["checkpoint"]]
-        if row["scope"] == "peer":
-            allowed = set() if row["checkpoint"] == "expired" else {"milk:1"}
+        allowed = allowed_versions(row)
         for item in result:
             if item not in allowed:
                 foreign = item.startswith("colleague:") or (item.startswith("milk:") != (row["scope"] == "peer"))
@@ -141,7 +133,6 @@ def run(folder, cases):
 def main(folder, output, split, answers):
     all_cases = json.loads(CASES.read_text())["cases"]
     if answers:
-        from m0.tests.memory_relevance_annotation import apply_answers
         items = json.loads((folder/"index.json").read_text())["items"]
         all_cases = apply_answers(all_cases, answers, CASES, items)
     rows = run(folder, [c for c in all_cases if split == "all" or c["split"] == split])
