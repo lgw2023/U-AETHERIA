@@ -1,16 +1,22 @@
 """Private Host commands. An adapter cannot call the user review path."""
 from .identity import Rejected
 from .memory import time_bound
+from . import persona_control_authority
+
+GUARDED_FIELDS = persona_control_authority.FIELDS
 
 COMMANDS = frozenset({
     "persona_get", "persona_versions", "persona_evaluate", "persona_candidates",
     "persona_inspect", "persona_control", "persona_audit",
-})
+}) | frozenset(GUARDED_FIELDS)
 FIELDS = ("persona_version", "expected_persona_version", "pending_only")
 USER_ACTIONS = frozenset({"edit", "accept", "reject", "edit_candidate", "lock", "pause", "rollback"})
 
 
 def command(store, method, request, valid_id):
+    if method in GUARDED_FIELDS:
+        return persona_control_authority.command(store, method, request, valid_id)
+
     def identifier(name):
         value = request.get(name)
         if not valid_id(value):

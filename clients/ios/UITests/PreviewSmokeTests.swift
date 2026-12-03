@@ -153,15 +153,7 @@ final class PreviewSmokeTests: XCTestCase {
         let draft = "landscape synthetic draft"
         typeNewMockDraft(draft)
 
-        XCUIDevice.shared.orientation = .landscapeLeft
-        let landscape = XCTNSPredicateExpectation(
-            predicate: NSPredicate { element, _ in
-                guard let window = element as? XCUIElement else { return false }
-                return window.frame.width > window.frame.height
-            },
-            object: app.windows.firstMatch
-        )
-        XCTAssertEqual(XCTWaiter.wait(for: [landscape], timeout: 5), .completed)
+        rotateToLandscape()
         XCTAssertEqual(draftField.value as? String, draft)
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         capture("landscape-draft-keyboard-shown")
@@ -1725,6 +1717,147 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testCorePersonaControlAndHistoricalOutcome() throws {
+        continueAfterFailure = false
+        let payload = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_PERSONA_FIXTURE_BASE64"])
+        let info = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Data(base64Encoded: payload))) as? [String: Any])
+        let anchor = try XCTUnwrap(info["anchor"] as? [String: String])
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_PERSONA_CONFIG_BASE64", conversationsEvidence: true,
+                              management: true, contextReset: true, roles: true, memory: true, persona: true)
+        enterCoreDraft("ios12 retained draft")
+        func open() { tapCoreControl("core.persona.open") }
+        func leave() { app.navigationBars["角色人格"].buttons.firstMatch.tap() }
+        func top() {
+            guard let scroll = contentScrollView else { return }
+            for _ in 0..<12 {
+                let picker = app.segmentedControls.firstMatch
+                if picker.exists && visibleContentFrame.contains(picker.frame) { return }
+                scroll.swipeDown(velocity: .fast)
+            }
+        }
+        func pane(_ name: String) {
+            top()
+            let button = app.segmentedControls.buttons[name]
+            reveal(button)
+            button.tap()
+        }
+        func act(_ identifier: String, _ name: String) {
+            tapCoreControl(identifier)
+            let confirm = app.alerts.buttons["确认" + name]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 4))
+            confirm.tap()
+        }
+        func selectCandidate(_ id: String) {
+            top()
+            tapCoreControl("persona.refresh")
+            tapCoreControl("persona.moreCandidates")
+            tapCoreControl("persona.candidate." + id)
+        }
+        func field() { tapCoreControl("persona.field.interest") }
+        func input(_ id: String, _ text: String) {
+            let field = app.descendants(matching: .any).matching(identifier: id).firstMatch
+            reveal(field)
+            field.tap()
+            field.typeText(text)
+            app.buttons["persona.keyboard"].tap()
+        }
+        func workspace(_ role: String, _ chat: String) {
+            leave()
+            selectCoreTab("会话")
+            tapCoreControl("core.roles.refresh")
+            tapCoreControl("core.roles.role." + role)
+            tapCoreControl("core.roles.select." + chat)
+            XCTAssertTrue(app.navigationBars["Core 对话"].waitForExistence(timeout: 8))
+            open()
+        }
+        open()
+        if let mode = ProcessInfo.processInfo.environment["AETHERIA_CORE_PERSONA_LAYOUT_BASE64"],
+           let data = Data(base64Encoded: mode), let layout = String(data: data, encoding: .utf8) {
+            if layout == "landscape-keyboard" { rotateToLandscape() }
+            defer { XCUIDevice.shared.orientation = .portrait }
+            field()
+            let valueField = app.descendants(matching: .any).matching(identifier: "persona.value").firstMatch
+            reveal(valueField)
+            valueField.tap()
+            valueField.typeText("layout")
+            XCTAssertTrue(app.keyboards.firstMatch.exists)
+            capture("persona-layout-" + layout)
+            app.buttons["persona.keyboard"].tap()
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+            input("persona.scene", "outside")
+            tapCoreControl("persona.action.edit")
+            let confirm = app.alerts.buttons["确认保存字段"]
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.isEnabled)
+            try app.performAccessibilityAudit(for: .textClipped)
+            capture("persona-confirmation-" + layout)
+            app.alerts.buttons["取消"].tap()
+            XCTAssertEqual(valueField.value as? String, "layout")
+            leave()
+            XCTAssertTrue(app.navigationBars["Core 对话"].exists)
+            return
+        }
+        XCTAssertTrue(app.staticTexts["当前人格版本 1"].waitForExistence(timeout: 8))
+        pane("成长建议")
+        let declined = try XCTUnwrap(info["reject"] as? String)
+        let suggestion = try XCTUnwrap(info["suggestion"] as? String)
+        selectCandidate(declined)
+        act("persona.action.reject", "拒绝建议")
+        selectCandidate(suggestion)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "模型未引用")).firstMatch.exists)
+        act("persona.action.edit_candidate", "保存候选编辑")
+        selectCandidate(suggestion)
+        act("persona.action.accept", "接受建议")
+        pane("当前人格")
+        field()
+        act("persona.action.lock", "锁定字段")
+        field()
+        input("persona.value", "garden")
+        input("persona.scene", "outside")
+        act("persona.action.edit", "保存字段")
+        field()
+        act("persona.action.lock", "解锁字段")
+        workspace(try XCTUnwrap(anchor["character_id"]), try XCTUnwrap(info["secondary"] as? String))
+        XCTAssertTrue(app.staticTexts["当前人格版本 3"].waitForExistence(timeout: 8))
+        workspace(try XCTUnwrap(info["peer"] as? String), try XCTUnwrap(info["other"] as? String))
+        XCTAssertTrue(app.staticTexts["当前人格版本 1"].waitForExistence(timeout: 8))
+        workspace(try XCTUnwrap(anchor["character_id"]), try XCTUnwrap(anchor["conversation_id"]))
+        field()
+        act("persona.clear", "清除字段")
+        pane("版本历史")
+        tapCoreControl("persona.version.2")
+        XCTAssertTrue(app.staticTexts["没有有效字段"].exists)
+        act("persona.action.rollback", "回滚为新版本")
+        pane("当前人格")
+        act("persona.action.pause", "暂停自动成长")
+        XCTAssertTrue(app.buttons["persona.recover"].waitForExistence(timeout: 10))
+        leave()
+        selectCoreTab("会话")
+        XCTAssertFalse(app.buttons["core.roles.refresh"].isEnabled)
+        selectCoreTab("连接")
+        tapCoreControl("core.action.disconnect")
+        tapCoreControl("core.action.reconnect")
+        assertCoreLabel("core.connectionStatus", "Mac Core 已连接")
+        selectCoreTab("对话")
+        open()
+        tapCoreControl("persona.recover")
+        assertCoreLabel("persona.paused", "已暂停")
+        act("persona.action.pause", "恢复自动成长")
+        field()
+        act("persona.action.lock", "锁定字段")
+        assertCoreLabel("persona.status", "结果仍未知，已保留原请求。")
+        tapCoreControl("persona.recover")
+        assertCoreLabel("persona.status", "原请求未提交，请重新核对后确认。")
+        let trace = try XCTUnwrap(app.staticTexts["persona.trace"].value as? String)
+        let observations = try JSONSerialization.jsonObject(with: Data(trace.utf8))
+        let result: [String: Any] = ["bridge_id": try XCTUnwrap(anchor["bridge_id"]), "observations": observations]
+        let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: result), uniformTypeIdentifier: "public.json")
+        attachment.name = "persona-native"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+
+    @MainActor
     func testCoreMemoryReviewVersionsSourcesAndHistoricalOutcome() throws {
         continueAfterFailure = false
         let encoded = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_MEMORY_FIXTURE_BASE64"])
@@ -1778,7 +1911,7 @@ final class PreviewSmokeTests: XCTestCase {
         }
         if let code = ProcessInfo.processInfo.environment["AETHERIA_CORE_MEMORY_LAYOUT_BASE64"],
            let data = Data(base64Encoded: code), let mode = String(data: data, encoding: .utf8) {
-            if mode == "landscape-keyboard" { XCUIDevice.shared.orientation = .landscapeLeft }
+            if mode == "landscape-keyboard" { rotateToLandscape() }
             defer { XCUIDevice.shared.orientation = .portrait }
             openMemory()
             tapCoreControl("memory.refresh")
@@ -1904,7 +2037,7 @@ final class PreviewSmokeTests: XCTestCase {
     private func launchCoreFixture(environmentKey: String = "AETHERIA_CORE_CONFIG_BASE64",
                                    historyEvidence: Bool = false, searchEvidence: Bool = false,
                                    conversationsEvidence: Bool = false, management: Bool = false,
-                                   contextReset: Bool = false, roles: Bool = false, memory: Bool = false) throws {
+                                   contextReset: Bool = false, roles: Bool = false, memory: Bool = false, persona: Bool = false) throws {
         guard let encoded = ProcessInfo.processInfo.environment[environmentKey],
               let data = Data(base64Encoded: encoded),
               (try? JSONSerialization.jsonObject(with: data)) is [String: Any] else {
@@ -1913,6 +2046,7 @@ final class PreviewSmokeTests: XCTestCase {
         }
         app.terminate()
         app.launchArguments = ["--preview-core-session"]
+        if persona { app.launchArguments += ["--preview-core-persona", "--preview-persona-evidence"] }
         if memory { app.launchArguments += ["--preview-core-memory", "--preview-memory-evidence"] }
         if roles { app.launchArguments += ["--preview-core-roles", "--preview-role-evidence"] }
         if management { app.launchArguments += ["--preview-core-management", "--preview-management-evidence"] }
@@ -2409,6 +2543,29 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
+    private func rotateToLandscape(file: StaticString = #filePath, line: UInt = #line) {
+        // The keyboard can own windows that still report portrait geometry after rotation.
+        // Measure the window containing app navigation and wait for UIKit to lay out its scene.
+        let window = app.windows.containing(.navigationBar, identifier: nil).firstMatch
+        func waitForWindow(landscape: Bool) -> Bool {
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                guard window.exists else { return false }
+                let frame = window.frame
+                return landscape ? frame.width > frame.height : frame.height > frame.width
+            }, object: nil)
+            return XCTWaiter.wait(for: [ready], timeout: 8) == .completed
+        }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        if !waitForWindow(landscape: true) {
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertTrue(waitForWindow(landscape: false), file: file, line: line)
+            XCUIDevice.shared.orientation = .landscapeLeft
+            XCTAssertTrue(waitForWindow(landscape: true), file: file, line: line)
+        }
+        XCTAssertGreaterThan(app.frame.width, app.frame.height, file: file, line: line)
+    }
+
+    @MainActor
     private func capture(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         attachment.name = name
@@ -2560,7 +2717,7 @@ extension PreviewSmokeTests {
         // Commit no changes in this layout scenario.
         managementTap("clearTitle")
         let layout = String(decoding: Data(base64Encoded: ProcessInfo.processInfo.environment["IOS08_LAYOUT_BASE64"] ?? "") ?? Data(), as: UTF8.self)
-        if layout == "landscape" { XCUIDevice.shared.orientation = .landscapeLeft }
+        if layout == "landscape" { rotateToLandscape() }
         revealManagement(field)
         field.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
@@ -2920,7 +3077,7 @@ extension PreviewSmokeTests {
     @MainActor
     private func resetLayout(_ mode: String) throws {
         if mode == "landscape-keyboard" {
-            XCUIDevice.shared.orientation = .landscapeLeft
+            rotateToLandscape()
             XCTAssertGreaterThan(app.frame.width, app.frame.height)
         }
         let fixture = try resetRecord("layout")

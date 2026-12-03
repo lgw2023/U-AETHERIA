@@ -555,7 +555,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "social_companion": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "persona_control_receipts": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -731,8 +731,13 @@ class Core:
                 self.wake.set()
             return result
         if method in PERSONA_COMMANDS:
-            result = persona_command(self.store, method, request, valid_id)
-            if method == "persona_control":
+            try:
+                result = persona_command(self.store, method, request, valid_id)
+            except sqlite3.Error:
+                if method in ("persona_control_stamp", "persona_control_guarded", "persona_control_outcome"):
+                    raise Rejected("persistence_failed") from None
+                raise
+            if method in ("persona_control", "persona_control_guarded"):
                 self.wake.set()
             return result
         if method in COGNITION_COMMANDS:

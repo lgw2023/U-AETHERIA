@@ -33,7 +33,7 @@ struct AetheriaPreviewApp: App {
     @ViewBuilder
     private var modeRoot: some View {
         #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("--preview-core-session") {
+        if ProcessInfo.processInfo.arguments.contains("--preview-core-session") || ProcessInfo.processInfo.arguments.contains("--preview-core-persona") {
             CoreSessionRootView()
         } else {
             PreviewRootView()

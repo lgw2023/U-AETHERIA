@@ -107,6 +107,8 @@ class Peer:
                     error = frame.get("error")
                     if not sdk and method == "memory_review_guarded" and error == "memory_permission_changed":
                         raise ProtocolError(error)
+                    if not sdk and method == "persona_control_guarded" and error == "persona_permission_changed":
+                        raise ProtocolError(error)
                     raise ProtocolError(error if isinstance(error, str) and error in PUBLIC_ERRORS
                                         else "request_rejected")
                 return frame["result"]
