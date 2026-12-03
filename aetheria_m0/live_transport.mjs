@@ -144,7 +144,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
         !body.messages.some(m => m.role === 'user' && m.content.some(b => b.type === 'text' && b.text === admission.text)))
       throw Error('route_mismatch')
     const proactive = Boolean(env.AETHERIA_PROACTIVE_EVENT)
-    const selectedEvidence = Boolean(env.AETHERIA_EXTRACTION_REQUEST || env.AETHERIA_REFLECTION_REQUEST)
+    const selectedEvidence = Boolean(env.AETHERIA_EXTRACTION_REQUEST || env.AETHERIA_REFLECTION_REQUEST || env.AETHERIA_CONTINUOUS_REQUEST)
     const dedicated = proactive || selectedEvidence
     const marker = '\nAETHERIA_HISTORY_V1 '
     const markerIndex = admission.context.indexOf(marker)

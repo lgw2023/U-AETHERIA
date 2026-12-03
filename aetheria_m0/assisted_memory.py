@@ -34,6 +34,8 @@ def hash_text(text):
 class AssistedMemory:
     transport = "extraction"
     bridge_name = "Extraction"
+    result_table = "assisted_results"
+    attempt_table = "extraction_attempts"
 
     def __init__(self, core):
         self.core = core
@@ -91,9 +93,9 @@ class AssistedMemory:
         if (not completed or raw["conversation_id"] != scope.conversation_id or conv["state"] != "active"
                 or raw["kind"] != "user" or raw["actor_kind"] != "owner" or raw["actor_id"] != self.memory.owner_actor()):
             raise Rejected("evidence_unavailable")
-        evidence = self.db.execute("""
+        evidence = self.db.execute(f"""
             SELECT e.id,e.permission_version,x.candidate_id,r.attempt_id FROM memory_evidence e
-            LEFT JOIN memory_extractions x ON x.evidence_id=e.id LEFT JOIN assisted_results r ON r.evidence_id=e.id
+            LEFT JOIN memory_extractions x ON x.evidence_id=e.id LEFT JOIN {self.memory.result_table} r ON r.evidence_id=e.id
             WHERE e.source_event_id=?
         """, (event,)).fetchone()
         if evidence and self.memory.observations and self.db.execute(
@@ -193,6 +195,9 @@ class AssistedMemory:
                 raise Rejected("authorization_changed")
             if plan["used"] >= plan["max_calls"]:
                 raise Rejected("budget_exhausted")
+            sent = self.db.execute("SELECT sent_at,status FROM continuous_attempts WHERE source_event_id=?", (req["source_event_id"],)).fetchone()
+            if sent and sent["sent_at"] is not None and sent["status"]=="admitted":
+                raise Rejected("busy")
             previous_task = self.reserve_resource("owner_extraction")
             attempt = new_id()
             self.db.execute("""INSERT INTO extraction_attempts VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'admitted',?,NULL)""",
@@ -218,7 +223,7 @@ class AssistedMemory:
                 raise Rejected("busy")
             driver.policy.end(event, driver.policy.clock(), "suppressed", reason)
             driver.finish(event["event_id"], reason)
-        return previous_task
+        return self.core.continuous.preempt(reason) or previous_task
 
     def recall(self, scope, method, req):
         mid, version = req["memory_id"], req["memory_version"]
@@ -276,7 +281,8 @@ class AssistedMemory:
                 await adapter.bridge.call("watch" + self.bridge_name)
                 self.validate(scope,key)
                 await adapter.bridge.call("admit" + self.bridge_name, dict(text=plan["text"], instruction=plan["instruction"],
-                                                                  deadline=now_ms()+2000))
+                                                                  deadline=self.fetch_deadline(scope, row)))
+                self.validate(scope,key)
                 message = await adapter.prompt(plan["text"])
                 event = asyncio.create_task(adapter.next_event())
                 try:
@@ -317,6 +323,9 @@ class AssistedMemory:
             self.end(key,outcome)
             self.active = self.pid = None
 
+    def fetch_deadline(self, scope, row):
+        return now_ms()+2000
+
     def parse_result(self, raw, plan):
         return policy.result(raw, plan["text"])
 
@@ -331,11 +340,11 @@ class AssistedMemory:
         if proposal:
             claim, quals = proposal
             cid = self.memory.propose(scope[:2],stamp[0],raw,claim,creator="memory_extraction")
-        self.db.execute("INSERT INTO assisted_results VALUES (?,?,?,?,?,?,?,?)",
+        self.db.execute(f"INSERT INTO {self.result_table} VALUES (?,?,?,?,?,?,?,?)",
                         (eid,attempt,cid,plan["model"],policy.RULES,plan["text"] if proposal else None,
                          claim.content if proposal else None,json.dumps(quals) if proposal else None))
         outcome = "candidate" if cid else "no_candidate"
-        self.db.execute("UPDATE extraction_attempts SET status=? WHERE request_key=?", (outcome,key))
+        self.db.execute(f"UPDATE {self.attempt_table} SET status=? WHERE request_key=?", (outcome,key))
         return outcome
 
     async def stop(self):

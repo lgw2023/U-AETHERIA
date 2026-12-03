@@ -26,7 +26,7 @@ def reply(text, archive):
                            reason="两条观察记录了相关行为。",evidence=[1,2]),ensure_ascii=False)
 
 
-def preflight(pet, core, endpoint, scope, out):
+def preflight(pet, core, endpoint, scope, out, *, growth=False):
     chat = open_chat(pet)["scope"]
     assert chat == dict(character_id=scope.character_id,conversation_id=scope.conversation_id)
     observations = []
@@ -47,9 +47,12 @@ def preflight(pet, core, endpoint, scope, out):
         action(pet,"open")
         action(pet,"pane",index=0)
         item(pet,title)
-        action(pet,"reflect")
-        action(pet,"addReport")
-        row = action(pet,"addReport")
+        if growth:
+            row = action(pet,"growth")
+        else:
+            action(pet,"reflect")
+            action(pet,"addReport")
+            row = action(pet,"addReport")
         assert one[1] in row["detail"] and two[1] in row["detail"],row
         action(pet,"previewReports")
         if not index:
@@ -71,7 +74,7 @@ def preflight(pet, core, endpoint, scope, out):
         assert len(endpoint.requests)==before+1 and body["system"]==INSTRUCTION
         assert set(body)=={"model","system","stream","messages","max_tokens"}
         content = json.loads(body["messages"][0]["content"][0]["text"])
-        assert content==dict(field=field,current=None,observations=[dict(number=n,text=t[1]) for n,t in enumerate((one,two),1)])
+        assert content==dict(field=field,current=None,observations=[dict(number=n,text=t[1]) for n,t in enumerate((two,one) if growth else (one,two),1)])
         candidate = row["selected"]
         action(pet,"accept")
         action(pet,"pane",index=0)
@@ -95,7 +98,13 @@ def preflight(pet, core, endpoint, scope, out):
 
 def run(opts,pet,endpoint,core,scope,out,visible,connection):
     frame = place(pet,visible,out) if opts.residency else pet.window()
-    preflight(pet,core,endpoint,scope,out)
+    if opts.continuous:
+        from continuous_acceptance import automatic, pause
+        automatic(pet,core,endpoint,scope,out)
+        preflight(pet,core,endpoint,scope,out,growth=True)
+        pause(pet,core,endpoint,scope,out)
+    else:
+        preflight(pet,core,endpoint,scope,out)
     if not opts.residency:
         return {pet.process.pid}
     # Screen membership can change during the chat preflight. Read the current
@@ -127,7 +136,7 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
     def counts():
         with sqlite3.connect(core/"core.sqlite") as db:
             return [db.execute("SELECT count(*) FROM "+t).fetchone()[0] for t in
-                    ("reflection_attempts","extraction_attempts","live_admissions","proactive_attempts")]
+                    ("reflection_attempts","extraction_attempts","live_admissions","proactive_attempts","continuous_attempts")]
     admissions = counts()
     owners = dict(pet.wait(lambda r:r["kind"]=="webkit_processes" and len(r["services"])==3)["services"])
     if connection:
@@ -136,7 +145,7 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
     # Poll WindowServer between the slower full-chain resource samples. Each
     # interruption ends a segment. Start the next one from zero on the same surfaces.
     stop, lock = Event(), Lock()
-    clock = {"since":None, "epoch":0, "failure":None}
+    clock = {"since":None, "last_verified":None, "epoch":0, "failure":None}
     def monitor():
         try:
             with (out/"geometry.jsonl").open("x",buffering=1) as log:
@@ -151,6 +160,8 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
                             clock["since"]=None
                         elif clock["since"] is None:
                             clock.update(since=now,epoch=clock["epoch"]+1)
+                        if not sample.returncode:
+                            clock["last_verified"]=now
                         print(json.dumps(dict(time=time.time(),monotonic=now,epoch=clock["epoch"],
                              code=sample.returncode,geometry=sample.stderr)),file=log)
                     stop.wait(1)
@@ -176,7 +187,7 @@ def run(opts,pet,endpoint,core,scope,out,visible,connection):
                 with lock:
                     assert not clock["failure"],clock["failure"]
                     since=clock["since"]
-                    elapsed=time.monotonic()-since if since is not None else 0
+                    elapsed=clock["last_verified"]-since if since is not None else 0
                     if elapsed>=opts.seconds:
                         rec.log("sealed",epoch=clock["epoch"],start_monotonic=since,continuous_s=elapsed,
                                 http=baseline,admissions=admissions)

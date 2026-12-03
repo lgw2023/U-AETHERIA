@@ -41,6 +41,7 @@ class Presence:
     available: bool
     since: int
     lease_until: float
+    cognition_idle: bool = False
 
 
 class Proactive:
@@ -383,7 +384,7 @@ class Proactive:
                 if not active:
                     return {}
                 candidate = Presence(scope, stamp, surface, request["available"],
-                                     p.since if previous else now, mono + LEASE)
+                                     p.since if previous else now, mono + LEASE, request.get("cognition_idle",request["available"]))
                 self.presence = candidate
                 event = self.reconcile(now, mono, jumped)
                 result = {"event_id": event["event_id"], "status": event["status"]} if event and event["message"] else {}
@@ -461,6 +462,10 @@ class Proactive:
 
     def command(self, method, request, scope, valid_id):
         optional = {"visual"} if method == "proactive_settle" and request.get("action") == "displayed" else set()
+        if method=="proactive_presence" and "cognition_idle" in request:
+            if type(request["cognition_idle"]) is not bool:
+                raise Rejected("invalid_request")
+            optional.add("cognition_idle")
         if scope == LEGACY or request.keys() - {"id", "method"} - optional != INPUTS[method]:
             raise Rejected("invalid_request")
         if method in SETTINGS:

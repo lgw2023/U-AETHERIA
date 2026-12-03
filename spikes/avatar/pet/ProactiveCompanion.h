@@ -6,6 +6,7 @@
 - (instancetype)initWithPet:(NSPanel *)pet journalDirectory:(NSURL *)directory;
 @property(nonatomic, copy) NSDictionary *binding;
 @property(copy) NSDictionary *(^presentationScope)(void);
+@property(copy) NSNumber *(^cognitionIdle)(void);
 @property(copy) NSDictionary *(^loadExpression)(NSDictionary *scope, NSString *state);
 @property(copy) PortraitView *(^portrait)(void);
 @property(copy) void (^openChat)(void);

@@ -55,11 +55,13 @@ PROFILE_KEYS = {"display_name", "description", "language"}
 
 
 # Only the on-demand memory controls cross this independent bridge.
+from aetheria_m0.continuous_memory import COMMANDS as COGNITION_FIELDS
 from aetheria_m0.assisted_persona import COMMANDS as REFLECTION_FIELDS
 from aetheria_m0.assisted_memory import FIELDS as ASSISTED_FIELDS
 
 MEMORY_FIELDS = {
     **ASSISTED_FIELDS,
+    **COGNITION_FIELDS,
     **REFLECTION_FIELDS,
     "turn_persona_context": ("operation", "turn_id"),
     "turn_memory_context": ("operation", "turn_id"),
@@ -224,7 +226,7 @@ class QuickChat:
             status = await request(self.state, "status")
             owner = await request(self.state, "owner")
             convs = await self.conversation_choices(owner, char, binding)
-            return {"role_observation": owner.get("role_observation",0), "assisted_memory": owner.get("assisted_memory",0), "owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
+            return {"continuous_memory": owner.get("continuous_memory",0), "role_observation": owner.get("role_observation",0), "assisted_memory": owner.get("assisted_memory",0), "owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
                     "lifecycle_receipts": owner.get("lifecycle_receipts", 0),
                     "conversation_manager": owner.get("conversation_manager", 0),
                     "pending_create": bool(char and owner.get("conversation_manager") == 1
@@ -245,6 +247,10 @@ class QuickChat:
                 if checked.get("error"):
                     return checked
                 self.require_active(checked)
+            if self.scope and self.scope!=scope:
+                owner = await request(self.state, "owner")
+                if owner.get("continuous_memory")==1:
+                    await request(self.state, "cognition_depart", owner_id=owner["owner_id"], **self.scope)
             saved = dict(core=str(self.state.resolve()), **scope)
             temp = self.path.with_suffix(".tmp")
             temp.write_text(json.dumps(saved))
@@ -483,6 +489,9 @@ class QuickChat:
                     "items": [{k: v for k, v in row.items() if k in
                                ("version", "status", "type", "content", "sources", "more_sources")}
                               for row in result["items"]]}
+        if method in COGNITION_FIELDS:
+            result = await request(self.state, method, owner_id=status["owner_id"], **scope, **fields)
+            return result if bound() else {"error": "stale_binding"}
         if method in ASSISTED_FIELDS or method in REFLECTION_FIELDS:
             reflection = method in REFLECTION_FIELDS
             pending_attr = "reflection_request" if reflection else "extraction_request"
