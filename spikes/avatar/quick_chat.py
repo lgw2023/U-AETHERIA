@@ -202,6 +202,17 @@ class QuickChat:
             raise
         return {**result, "request_key": pending["request_key"]}
 
+    async def chat_route(self, status, *, check_disk=False):
+        route = status.get("route")
+        if not route or route.get("mode") == "synthetic":
+            return route
+        basis = status.get("basis_revision")
+        if check_disk or (basis and route.get("runtime") == "ready" and route.get("grant") != basis[-1]):
+            settings = await self.service("service_status", {})
+            if settings.get("disk_changed"):
+                return {**route, "status": "configuration_changed", "memory_available": False}
+        return route
+
     async def handle(self, key, item):
         if not self.state:
             return {"error": "no_core"}
@@ -233,7 +244,7 @@ class QuickChat:
                                            and self.creation_file(owner["owner_id"], char).is_file()),
                     "social_companion": owner.get("social_companion", 0),
                     "persona_review": owner.get("persona_review", 0),
-                    "context_mode": status.get("context_mode"), "route": status.get("route"), "characters": chars, "character": char, "conversations": convs, "binding": binding}
+                    "context_mode": status.get("context_mode"), "route": await self.chat_route(status, check_disk=owner.get("service_settings") == 1), "characters": chars, "character": char, "conversations": convs, "binding": binding}
         scope = {k: item[k] for k in ("character_id", "conversation_id") if k in item}
         if key == "chat_bind":
             if item.get("create") is True:
@@ -328,7 +339,7 @@ class QuickChat:
                 "permission_version": revision[2] if revision else None,
                 "binding_generation": self.generation, "page": page, "page_error": page_error, "high": high,
                 "scope_version": scope_version, "receipt": receipt, "current": current,
-                "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "conversation_version": status.get("version"), "title": status.get("title"), "context_mode": status.get("context_mode"), "route": status.get("route")}
+                "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "conversation_version": status.get("version"), "title": status.get("title"), "context_mode": status.get("context_mode"), "route": await self.chat_route(status)}
 
     async def service(self, method, item):
         owner = await request(self.state, "owner")

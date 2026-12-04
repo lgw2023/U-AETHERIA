@@ -5,6 +5,8 @@
 - (void)open;
 - (void)close;
 - (void)bind:(NSDictionary *)binding title:(NSString *)title;
+- (void)serviceChanged;
+- (void)observeBasis:(NSArray *)basis route:(NSDictionary *)route;
 - (void)connectionLost:(NSString *)reason;
 - (void)selectSourceAtSequence:(NSNumber *)seq;
 - (void)replaceSources:(NSArray *)rows;

@@ -7,6 +7,7 @@
 #import "PersonaWindow.h"
 #import "SocialWindow.h"
 #import "../apple/Spike.h"
+#import "GuidanceCapture.h"
 
 static const NSUInteger HistoryPageLimit = 2;
 static const NSUInteger HistoryRowsPerPage = 20;
@@ -37,7 +38,11 @@ static NSString *failure(NSString *code) {
     MemoryWindow *_memory;
     ProfileWindow *_profile;
     ServiceWindow *_service;
-    NSButton *_serviceButton;
+    NSButton *_serviceButton, *_guideAction, *_guideTarget;
+    NSTextField *_guideText;
+    NSStackView *_guide;
+    NSDictionary *_route, *_unboundChoices;
+    NSTimeInterval _nextChoicesRead;
     LifecycleWindow *_manager;
     NSButton *_manage;
     NSString *_managerOwner, *_conversationOwner;
@@ -122,7 +127,7 @@ static NSString *failure(NSString *code) {
         _manager = [LifecycleWindow new];
         _conversationManager = [ConversationWindow new];
         __weak QuickChat *weak = self;
-        _service.routeChanged = ^{ [weak invalidateReplyProjection]; };
+        _service.routeChanged = ^{ [weak serviceChanged]; };
         _manager.changed = ^(NSDictionary *current, NSString *method) {
             [weak lifecycleChanged:current method:method];
         };
@@ -192,6 +197,7 @@ static NSString *failure(NSString *code) {
 - (void)turnChanged:(id)sender { _turnPinned = YES; [self clearBasis]; }
 
 - (void)setMode:(NSString *)mode {
+    if (!mode) _route = nil;
     _mode.toolTip = nil;
     _mode.stringValue = [mode isEqual:@"cognitive_preview"] ? @"当前连接 · 本机认知预览" :
         [mode isEqual:@"live_persona"] ? @"当前连接 · 角色人格路由" :
@@ -203,7 +209,8 @@ static NSString *failure(NSString *code) {
 - (void)showRoute:(NSDictionary *)reply {
     [self setMode:reply[@"context_mode"]];
     NSDictionary *route = reply[@"route"];
-    if (![route isKindOfClass:NSDictionary.class]) return;
+    _route = [route isKindOfClass:NSDictionary.class] ? route : nil;
+    if (!_route) return;
     if ([route[@"mode"] isEqual:@"synthetic"]) {
         _mode.stringValue = [NSString stringWithFormat:@"%@ · 合成 %@ / %@ · %@", _mode.stringValue, route[@"service"], route[@"model"],
             [route[@"status"] isEqual:@"ready"] ? @"可用" : @"正在连接或不可用"];
@@ -213,7 +220,7 @@ static NSString *failure(NSString *code) {
     NSDictionary *states = @{@"disabled":@"已配置，未启用", @"unconfigured":@"未配置",
         @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
-        @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
+        @"configuration_changed":@"配置已变更，需重新核对", @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
         @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合",
         @"context_invalidated":personaConfigured ? @"上下文依据已变更，原回复已撤回" : @"记忆已变更，原回复已撤回",
         @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",
@@ -390,6 +397,10 @@ static NSString *failure(NSString *code) {
     _heading.font = [NSFont boldSystemFontOfSize:16];
     _status = [NSTextField wrappingLabelWithString:@""];
     _notice = [NSTextField wrappingLabelWithString:@""];
+    _guideText = [NSTextField wrappingLabelWithString:@""];
+    _guideAction = [self button:@"" action:@selector(followGuide:)];
+    _guide = [NSStackView stackViewWithViews:@[_guideText,_guideAction]];
+    _guide.hidden = YES;
     NSStackView *choices = [NSStackView stackViewWithViews:@[_characters,_conversations,_bindButton,_create]];
     _conversations.translatesAutoresizingMaskIntoConstraints = NO;
     [_conversations.widthAnchor constraintLessThanOrEqualToConstant:220].active = YES;
@@ -421,7 +432,7 @@ static NSString *failure(NSString *code) {
     _retryPage = [self button:@"重试读取" action:@selector(navigate:)];
     _pageStatus = [NSTextField wrappingLabelWithString:@""];
     NSStackView *navigation = [NSStackView stackViewWithViews:@[_older,_newer,_latest,_retryPage,_pageStatus]];
-    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,choices,profiles,_mode,_status,navigation,history,basisRow,input,buttons,_notice]];
+    NSStackView *stack = [NSStackView stackViewWithViews:@[_heading,_guide,choices,profiles,_mode,_status,navigation,history,basisRow,input,buttons,_notice]];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 8;
@@ -466,8 +477,8 @@ static NSString *failure(NSString *code) {
     [_service coreRestarted];
     [_memory connectionLost:@"unavailable"];
     [self resetHistory];
-    [self controls];
-    [self refresh];
+    if (_window.visible && !_busy) [self reload:nil];
+    else [self controls];
 }
 - (void)invalidateReplyProjection {
     ++_sourceRevision;
@@ -646,6 +657,55 @@ static NSString *failure(NSString *code) {
     }];
 }
 
+- (void)serviceChanged {
+    [self invalidateReplyProjection];
+    [_memory serviceChanged];
+    if (!_window.visible) return;
+    if (_busy) _refreshCandidate = _characters.selectedItem.representedObject ?: @"";
+    else [self choices:_characters.selectedItem.representedObject];
+}
+
+- (void)followGuide:(id)sender {
+    if (!_guide.hidden && _guideTarget.enabled) [_guideTarget performClick:nil];
+}
+
+- (void)updateGuide {
+    NSString *text = nil;
+    NSButton *target = nil;
+    NSString *character = _characters.selectedItem.representedObject;
+    NSString *state = _route[@"status"];
+    if (_route && !character && _ownerID) {
+        text = @"先创建一个角色，再开始聊天。";
+        target = _newCharacter;
+    } else if (_route && [_create.title isEqual:@"继续新建"] && _conversationOwner) {
+        text = @"上次新建的结果待核对。";
+        target = _create;
+    } else if ([@[@"credential_missing",@"credential_source_mismatch"] containsObject:state ?: @""]) {
+        text = @"请打开启动器的「本机连接…」，核对凭据来源并重新连接。";
+    } else if ([@[@"unconfigured",@"disabled",@"configuration_changed",@"invalid_configuration",
+                  @"approval_required",@"route_disabled_or_changed",@"model_unavailable"] containsObject:state ?: @""]) {
+        text = [state isEqual:@"unconfigured"] ? @"设置文字服务后即可连接聊天。" :
+            [state isEqual:@"disabled"] ? @"文字服务已停用，可核对后启用。" : @"请重新核对文字服务并应用配置。";
+        target = _serviceButton;
+    } else if (_route[@"model"] && _route[@"remaining_calls"] && [_route[@"remaining_calls"] integerValue] == 0) {
+        text = @"本次额度已用完，可在文字服务中调整。";
+        target = _serviceButton;
+    } else if (_route && character && _conversationOwner &&
+               (![_scope[@"character_id"] isEqual:character] || _archived ||
+                ![_scope[@"conversation_id"] isEqual:_conversations.selectedItem.representedObject])) {
+        BOOL existing = _conversations.selectedItem.representedObject &&
+            ![_choiceStates[_conversations.selectedItem.representedObject] isEqual:@"archived"];
+        text = existing ? @"选择要聊天的会话并绑定，也可以新建。" : @"为所选角色新建会话即可开始聊天。";
+        target = existing ? _bindButton : _create;
+    }
+    _guideTarget = target;
+    _guide.hidden = !text;
+    _guideText.stringValue = text ?: @"";
+    _guideAction.hidden = !target;
+    _guideAction.title = target.title ?: @"";
+    _guideAction.enabled = !_busy && target.enabled;
+}
+
 - (void)controls {
     if (!_busy && _refreshCandidate) {
         NSString *candidate = _refreshCandidate;
@@ -679,6 +739,7 @@ static NSString *failure(NSString *code) {
     _send.enabled = !_busy && _online;
     _input.editable = !_busy && _scope.count;
     _cancel.enabled = !_busy && _online && [_turnState isEqual:@"running"];
+    [self updateGuide];
 }
 
 - (void)navigate:(NSButton *)sender {
@@ -814,6 +875,7 @@ static NSString *failure(NSString *code) {
 - (void)reload:(id)sender { _receiptChecked = NO; [self choices:nil]; }
 - (void)conversationCandidateChanged:(id)sender { [self controls]; }
 - (void)characterChanged:(id)sender {
+    [_memory close];
     [_conversationManager close];
     [_persona close]; [_social close];
     [_profile close];
@@ -824,6 +886,7 @@ static NSString *failure(NSString *code) {
     [self clearBasis];
     _busy = YES;
     NSUInteger revision = ++_revision;
+    _route = nil;
     _status.stringValue = @"正在连接…";
     [self controls];
     [self rpc:@"chat_choices" body:candidate ? @{@"character_id":candidate} : @{} done:^(NSDictionary *r){
@@ -832,6 +895,8 @@ static NSString *failure(NSString *code) {
             if (self->_window.visible) [self reload:nil];
             return;
         }
+        self->_unboundChoices = !self->_scope.count ? r : nil;
+        self->_nextChoicesRead = NSProcessInfo.processInfo.systemUptime + 3;
         if (r[@"error"]) {
             [self->_manager close];
             self->_managerOwner = nil;
@@ -1008,7 +1073,21 @@ static NSString *failure(NSString *code) {
 #ifdef PET_INSTRUMENTATION
     if (_pauseStream) return;
 #endif
-    if (!_window.visible || !_scope.count || _busy || _polling) return;
+    if (!_window.visible || _busy || _polling) return;
+    if (!_scope.count) {
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        if (!_unboundChoices || now < _nextChoicesRead) return;
+        _nextChoicesRead = now + 3;
+        _polling = YES;
+        NSUInteger revision = _revision;
+        NSString *candidate = _characters.selectedItem.representedObject;
+        [self rpc:@"chat_choices" body:candidate ? @{@"character_id":candidate} : @{} done:^(NSDictionary *r) {
+            self->_polling = NO;
+            if (!self->_window.visible || self->_busy || revision != self->_revision || [r isEqual:self->_unboundChoices]) return;
+            [self choices:[r[@"binding"] count] ? nil : candidate];
+        }];
+        return;
+    }
     _polling = YES;
     NSUInteger revision = _revision;
     NSMutableDictionary *body = [_scope mutableCopy];
@@ -1167,6 +1246,7 @@ static NSString *failure(NSString *code) {
         memoryBinding[@"role_observation"] = _observationCapability ?: @0;
         memoryBinding[@"assisted_memory"] = _assistedCapability ?: @0;
         [_memory bind:memoryBinding title:_heading.stringValue];
+        [_memory observeBasis:r[@"basis_revision"] route:_route];
     }
     NSDictionary *page = [r[@"page"] isKindOfClass:NSDictionary.class] ? r[@"page"] : nil;
     NSDictionary *oldRanges = _ranges;
@@ -1439,6 +1519,7 @@ static NSString *failure(NSString *code) {
 }
 - (void)probe:(NSDictionary *)command {
     NSString *action = command[@"chat"];
+    if ([action isEqual:@"captureGuide"] && !_guide.hidden) captureGuidance(@[_guide], @"guide.png");
     if ([action isEqual:@"service"]) {
         if ([command[@"service"] isEqual:@"open"]) [_serviceButton performClick:nil];
         evidence(@{@"kind":@"chat_probe",@"action":action,@"service":[_service probe:command]});
@@ -1533,7 +1614,7 @@ static NSString *failure(NSString *code) {
         [_input selectAll:nil];
         [_input insertText:command[@"text"] replacementRange:NSMakeRange(NSNotFound,0)];
     } else {
-        NSDictionary *buttons = @{@"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send,
+        NSDictionary *buttons = @{@"guide":_guideAction, @"reset":_resetContext, @"bind":_bindButton, @"create":_create, @"send":_send,
                                   @"older":_older, @"newer":_newer, @"latest":_latest, @"retryPage":_retryPage, @"doubleSend":_send, @"cancel":_cancel, @"retry":_retry};
         NSButton *button = buttons[action];
         if (button.enabled) [button performClick:nil];
@@ -1578,6 +1659,7 @@ static NSString *failure(NSString *code) {
         @"viewport_first":@(firstVisible), @"anchor_index":@(index), @"anchor_line_y":@(anchorLineY), @"anchor_line_height":@(anchorLineHeight), @"anchor":anchor, @"copied":copied ?: @"", @"selected_text":[_history.string substringWithRange:_history.selectedRange] ?: @"",
 
         @"windows":@(count), @"window":@(_window.windowNumber), @"busy":@(_busy),
+        @"guide":_guide.hidden ? @"" : _guideText.stringValue, @"guide_action":_guideTarget.title ?: @"",
         @"reset_preview":_resetSheet.informativeText ?: @"", @"reset_title":_resetContext.title,
         @"context_generation":_contextGeneration ?: @0, @"heading":_heading.stringValue, @"status":_status.stringValue, @"notice":_notice.stringValue,
         @"mode":_mode.stringValue, @"turns":_turns.itemTitles, @"selected_turn":_turns.selectedItem.representedObject ?: @{},
