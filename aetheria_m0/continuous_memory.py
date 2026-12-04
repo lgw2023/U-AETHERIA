@@ -71,7 +71,9 @@ class ContinuousMemory(AssistedMemory):
         return self.db.execute("SELECT coalesce(max(seq),0) FROM conversation_history").fetchone()[0]
 
     def binding(self, scope, *, ready=True):
-        return self.core.generation_driver.binding(scope, require_ready=ready, purpose="continuous_memory")
+        _, budget, binding = self.core.generation_driver.binding(scope, require_ready=ready, purpose="continuous_memory")
+        binding = {**binding, "discovery_rules": RULES}
+        return digest(binding), budget, binding
 
     def revoke_service(self):
         with self.db:

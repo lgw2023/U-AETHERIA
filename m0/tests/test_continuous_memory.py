@@ -1,11 +1,13 @@
 """A27 authority, whole-message rules, expiry and admission boundaries."""
 from contextlib import closing
+import json
 from pathlib import Path
 import sqlite3
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
+from aetheria_m0 import assisted_claim
 from aetheria_m0.cognition import DAY, classify
 from aetheria_m0.core import Core, valid_id
 from aetheria_m0.identity import Rejected, new_id, now_ms
@@ -46,6 +48,30 @@ class ContinuousTests(unittest.TestCase):
             self.assertIsNone(classify(text),text)
         self.assertEqual(classify("你刚才并没有先问我，而是直接给出了建议。")[0],"observation")
 
+    def test_development_and_promoted_regression_partitions(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        cases = [case for name in ("dev", "regression") for case in
+                 json.loads((fixtures / f"continuous_discovery_{name}.json").read_bytes())]
+        for row in cases:
+            with self.subTest(text=row["text"]):
+                expected = (row["kind"], row["topic"]) if row["kind"] else None
+                self.assertEqual(classify(row["text"]), expected)
+
+    def test_extraction_preserves_condition_time_location_and_intent(self):
+        cases = [
+            ("preference.drink", "下雨的时候我才喝姜茶。", ("我才喝姜茶", "下雨的时候我喝姜茶")),
+            ("schedule.routine", "我睡前会去阳台给花浇水。", ("我会去阳台给花浇水", "我睡前会给花浇水")),
+            ("interest.reading", "我想读带地图的航海小说。", ("我长期喜欢航海小说", "我想读航海小说")),
+        ]
+        for topic, text, rewrites in cases:
+            selected = assisted_claim.selection(text, 0, len(text))
+            output = dict(kind="fact", topic=topic, quote=text, value=text[:-1], qualifiers=[])
+            claim, _ = assisted_claim.result(json.dumps(output), selected)
+            self.assertEqual(claim.content, text[:-1])
+            for rewrite in rewrites:
+                with self.subTest(value=rewrite), self.assertRaisesRegex(Rejected, "invalid_output"):
+                    assisted_claim.result(json.dumps({**output, "value": rewrite}), selected)
+
     def test_completion_and_opportunity_commit_or_rollback_together(self):
         s=self.store
         s.submit("old","我喜欢喝红茶。",scope=self.scope)
@@ -58,7 +84,7 @@ class ContinuousTests(unittest.TestCase):
         s.record_context("failed-session",{},self.scope)
         s.claim("failed-session")
         s.settle("failed","failed",[])
-        s.submit("new","我喜欢喝热咖啡。",scope=self.scope)
+        s.submit("new","下雨的时候我才喝姜茶。",scope=self.scope)
         self.assertFalse(self.cmd("status")["items"])
         s.record_context("new-session",{},self.scope)
         s.claim("new-session")
