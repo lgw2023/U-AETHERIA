@@ -2,6 +2,7 @@
 
 import argparse
 import base64
+import hashlib
 import ipaddress
 import json
 import plistlib
@@ -24,7 +25,7 @@ from cryptography.hazmat.primitives import serialization
 
 
 def project(folder, inputs):
-    # Synchronized folder contains only these two Swift sources and public test inputs.
+    # Synchronized folder contains only the probe Swift sources and public test inputs.
     src = folder / "Phone"
     src.mkdir(parents=True)
     for file in (
@@ -32,6 +33,7 @@ def project(folder, inputs):
         "Phone.swift",
         "BoundInstallation.swift",
         "Transport.swift",
+        "PhoneSession.swift",
     ):
         shutil.copy(SOURCE / file, src / file)
     (src / "inputs.json").write_text(json.dumps(inputs))
@@ -170,7 +172,21 @@ class PrivacyProof:
         return {"result": "verified", "fingerprint": public_id(key)}
 
 
-def run(interface, folder, seconds):
+def run(interface, folder, seconds, *, helper=None, simulated_decision=None, context=None):
+    if simulated_decision and (interface != "lo0" or not helper):
+        raise ValueError("automated decisions require a Simulator loopback fixture")
+    if helper and context is None:
+        import asyncio
+        from mac_approval import managed_host
+
+        async def supervised():
+            async with managed_host() as host:
+                await asyncio.to_thread(run, interface, folder, seconds, helper=helper,
+                                        simulated_decision=simulated_decision,
+                                        context=(asyncio.get_running_loop(), host))
+        return asyncio.run(supervised())
+    if helper:
+        from c3.phone_host import PhoneHost
     if folder.exists() or not 1 <= seconds <= 600:
         raise ValueError("supply a new output directory and a 1–600 second window")
     if interface == "lo0":
@@ -209,15 +225,21 @@ def run(interface, folder, seconds):
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version = ssl.TLSVersion.TLSv1_3
         tls.load_cert_chain(leaf, private)
+        if helper:
+            tls.load_verify_locations(cadata=ca.cert.public_bytes(PEM).decode())
+            tls.verify_mode = ssl.CERT_OPTIONAL
         listener.bind((address, 0))
         listener.listen(4)
         listener.settimeout(0.25)
         _, port = listener.getsockname()
         public = dict(
+            expires=time.time() + seconds,
             run=ident,
             anchor=base64.b64encode(ca.cert.public_bytes(DER)).decode(),
             candidates=[dict(name="valid", port=port, dns=dns, expected=True)],
         )
+        if helper:
+            public["session"] = True
         path = project(folder, public)
         print(
             "Foreground privacy fixture",
@@ -228,7 +250,26 @@ def run(interface, folder, seconds):
             port,
             flush=True,
         )
+        audit_path = folder / "host-receipts.jsonl"
+
+        def audit(event, **fields):
+            # All callers provide only fixed metadata. Never serialize a wire request.
+            entry = dict(
+                event=event,
+                run=ident,
+                expectedDNS=dns,
+                anchorSHA256=hashlib.sha256(ca.cert.public_bytes(DER)).hexdigest(),
+                time=time.time(),
+                **fields,
+            )
+            with audit_path.open("a", encoding="utf-8") as log:
+                log.write(json.dumps(entry, sort_keys=True) + "\n")
+
+        audit("open", interface=interface)
         proof = PrivacyProof(ident)
+        session = PhoneHost(folder, ident, ca, helper, audit, context, simulated_decision) if helper else None
+        if session:
+            session.counts("initial")
         registration = subprocess.Popen(
             [
                 "dns-sd",
@@ -243,7 +284,7 @@ def run(interface, folder, seconds):
         )
         try:
             end = time.monotonic() + seconds
-            while time.monotonic() < end:
+            while time.monotonic() < end and not (context and context[1].stopping.is_set()):
                 if registration.poll() is not None:
                     raise RuntimeError("Bonjour registration stopped")
                 try:
@@ -256,7 +297,18 @@ def run(interface, folder, seconds):
                         with tls.wrap_socket(sock, server_side=True) as stream:
                             request = read_frame(stream)
                             try:
-                                result = proof.respond(request)
+                                if time.monotonic() >= end:
+                                    raise TimeoutError()
+                                peer = stream.getpeercert(binary_form=True)
+                                result = (session.respond(request, ssl.DER_cert_to_PEM_cert(peer) if peer else None)
+                                          if session else proof.respond(request))
+                                if result.get("result") == "verified":
+                                    audit(
+                                        "host-independent-verify",
+                                        spkiSHA256=result["fingerprint"],
+                                    )
+                                elif result.get("result") == "denied":
+                                    audit("denied", code="challenge_or_shape")
                             except (
                                 ValueError,
                                 KeyError,
@@ -265,16 +317,29 @@ def run(interface, folder, seconds):
                                 UnsupportedAlgorithm,
                                 RecursionError,
                             ):
+                                audit("denied", code="invalid_proof")
                                 result = {"result": "denied"}
                             write_frame(stream, result)
-                    except (OSError, EOFError, ValueError, RecursionError):
-                        pass
+                    except (OSError, EOFError, ValueError, RecursionError) as exc:
+                        audit(
+                            "transport-error",
+                            code=getattr(exc, "errno", None),
+                            category=type(exc).__name__,
+                        )
         except KeyboardInterrupt:
             pass
         finally:
             if registration.poll() is None:
                 registration.terminate()
             registration.wait(timeout=3)
+            if session:
+                session.close()
+    audit(
+        "cleanup",
+        registrationExited=registration.poll() is not None,
+        listenerClosed=listener.fileno() == -1,
+        temporaryKeysRemoved=not Path(temp).exists(),
+    )
 
 
 if __name__ == "__main__":
@@ -282,5 +347,8 @@ if __name__ == "__main__":
     parser.add_argument("interface")
     parser.add_argument("new_output_directory", type=Path)
     parser.add_argument("--seconds", type=int, default=600)
+    parser.add_argument("--approval-helper", type=Path)
+    parser.add_argument("--simulated-decision", choices=["approved", "rejected", "cancelled"])
     args = parser.parse_args()
-    run(args.interface, args.new_output_directory, args.seconds)
+    run(args.interface, args.new_output_directory, args.seconds, helper=args.approval_helper,
+        simulated_decision=args.simulated_decision)

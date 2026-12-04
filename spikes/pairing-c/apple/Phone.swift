@@ -1,6 +1,22 @@
+import CryptoKit
 import Network
 import Security
 import SwiftUI
+
+// A retry invalidates work already queued and work waiting for a reply. Cleanup runs after
+// the bounded transport call drains, on the same queue as every identity mutation.
+final class PhoneOperations: @unchecked Sendable {
+  let queue = DispatchQueue(label: "org.uaetheria.spike-c.phone.operations")
+  private let lock = NSLock()
+  private var current = UUID()
+  func replace() -> UUID {
+    lock.withLock {
+      current = UUID()
+      return current
+    }
+  }
+  func valid(_ ticket: UUID) -> Bool { lock.withLock { ticket == current } }
+}
 
 @main struct PhoneProbe: App {
   @State private var status = "准备就绪"
@@ -8,6 +24,8 @@ import SwiftUI
   @State private var checking = false
   @State private var generation = UUID()
   @State private var fingerprint = ""
+  // Enqueued work drains in order, including network calls, fixture operations and deletion.
+  private static let operations = PhoneOperations()
   var body: some Scene {
     WindowGroup {
       VStack(spacing: 16) {
@@ -20,28 +38,44 @@ import SwiftUI
         Button("查找验证用 Mac") { browse() }
         Link("打开系统设置", destination: URL(string: UIApplication.openSettingsURLString)!)
         Button("清理本次测试身份") {
-          do {
-            try installation().clean()
-            fingerprint = ""
-            status = "已核对测试项清理"
-          } catch { status = "清理需重试" }
-        }.disabled(checking)
+          invalidateBrowse()
+          status = "正在等待在途请求并清理"
+          let current = generation
+          Self.operations.queue.async {
+            do {
+              try PhoneSession().clean()
+              try installation().clean()
+              receipt("cleanup", ["missing": true])
+              DispatchQueue.main.async {
+                guard generation == current else { return }
+                fingerprint = ""
+                status = "已核对测试项清理"
+              }
+            } catch { DispatchQueue.main.async { if generation == current { status = "清理需重试" } } }
+          }
+        }
+        Button("记录锁屏读取与签名") { lockSample() }
+        Button("取消查找") {
+          invalidateBrowse()
+          status = "已取消"
+        }
       }.onAppear {
         if CommandLine.arguments.contains("-fixture") {
           runFixture()
           return
         }
-        do { fingerprint = try installation().load().0.fingerprint } catch {
-          status = "无法读取安装身份，请解锁并核对安装记录。"
-        }
       }
     }
   }
-  func browse() {
-    generation = UUID()
-    let current = generation
-    checking = false
+  func invalidateBrowse() {
+    generation = Self.operations.replace()
     browser?.cancel()
+    browser = nil
+    checking = false
+  }
+  func browse() {
+    invalidateBrowse()
+    let current = generation
     let b = NWBrowser(for: .bonjour(type: "_uae-spike._tcp", domain: "local."), using: .tcp)
     browser = b
     status = "正在查找"
@@ -50,7 +84,10 @@ import SwiftUI
       switch state {
       case .waiting(.dns(let code)) where code == kDNSServiceErr_PolicyDenied,
         .failed(.dns(let code)) where code == kDNSServiceErr_PolicyDenied:
-        status = "局域网访问受限。可在设置中允许后重新查找。"
+        status = "Local Network policy-denied (DNS \(code))。可在设置中允许后重新查找。"
+        if let inputs = try? publicInputs().0 {
+          receipt("policy-denied", ["dnsCode": Int(code), "run": inputs.run])
+        }
       case .failed: status = "查找失败，可重新查找。"
       default: break
       }
@@ -66,13 +103,15 @@ import SwiftUI
         })
       else { return }
       checking = true
-      DispatchQueue.global().async {
+      Self.operations.queue.async {
         let message: String
         do {
-          let observed = try verifyHost(endpoint, candidate, anchor)
-          message = "已解析测试 Host，通过 TLS 名称和证书验证，Host 已核对设备签名。"
+          let observed = try verifyHost(
+            endpoint, candidate, anchor, current: { Self.operations.valid(current) })
+          message = inputs.session == true ? "本机批准、会话轮换、撤销和凭据清理已完成。" : "已解析测试 Host，通过 TLS 名称和证书验证，Host 已核对设备签名。"
           DispatchQueue.main.async { if generation == current { fingerprint = observed } }
-        } catch { message = "无法验证测试 Host 或设备签名。" }
+        } catch ReviewDecision.noSession { message = "本机未批准配对，未建立会话。" }
+        catch { message = "测试链路未完成，可查看本次事件后重试。" }
         DispatchQueue.main.async {
           guard generation == current else { return }
           browser?.cancel()
@@ -92,18 +131,44 @@ import SwiftUI
       service: bundleID + ".c2-installation",
       markerURL: directory.appendingPathComponent("c2-marker"))
   }
-  func verifyHost(_ endpoint: NWEndpoint, _ candidate: Candidate, _ anchor: SecCertificate) throws
+  func verifyHost(
+    _ endpoint: NWEndpoint, _ candidate: Candidate, _ anchor: SecCertificate,
+    current: @escaping () -> Bool = { true }, deliver: () throws -> Void = {}
+  ) throws
     -> String
   {
     let transport = Transport(endpoint: endpoint, dns: candidate.dns, anchor: anchor)
     let store = try installation()
+    guard current() else { throw CancellationError() }
+    let (binding, key) = try store.load()
     let challenge = try transport.call("challenge", [:])
-    let signature = try store.proof(challenge)
+    try deliver()
+    guard current() else { throw CancellationError() }
+    let signature = try InstallationStore.proof(challenge, binding: binding, key: key)
+    let inputs = try publicInputs().0
+    guard challenge["host"] == inputs.run else { throw Failure.trust }
+    if inputs.session == true {
+      let spki = binding.fingerprint
+      let marker = SHA256.hash(data: Data(binding.marker.uuidString.lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
+      let installationID = SHA256.hash(data: Data(binding.installation.uuidString.lowercased().utf8)).map { String(format: "%02x", $0) }.joined()
+      DispatchQueue.main.async {
+        if current() { self.fingerprint = spki; status = "请在 Mac 核对安装公钥并处理配对请求。" }
+      }
+      try PhoneSession().exercise(transport, challenge, signature, binding: binding, current: current) { event in
+        receipt(event, ["run": inputs.run, "dns": candidate.dns, "spkiSHA256": spki,
+                        "markerSHA256": marker, "installationSHA256": installationID])
+      }
+      return spki
+    }
     let result = try transport.call("prove", signature)
-    let fingerprint = try store.load().0.fingerprint
+    guard current() else { throw CancellationError() }
+    let fingerprint = binding.fingerprint
     guard result == ["result": "verified", "fingerprint": fingerprint] else {
       throw BindingError.invalid
     }
+    receipt(
+      "verified",
+      ["run": try publicInputs().0.run, "dns": candidate.dns, "spkiSHA256": fingerprint])
     return fingerprint
   }
   func publicInputs() throws -> (Inputs, SecCertificate) {
@@ -111,27 +176,184 @@ import SwiftUI
       throw CocoaError(.fileNoSuchFile)
     }
     let inputs = try JSONDecoder().decode(Inputs.self, from: Data(contentsOf: url))
+    if let expires = inputs.expires, Date().timeIntervalSince1970 >= expires {
+      throw BindingError.invalid
+    }
     guard let anchor = SecCertificateCreateWithData(nil, inputs.anchor as CFData) else {
       throw CocoaError(.fileReadCorruptFile)
     }
     return (inputs, anchor)
+  }
+  func receipt(_ event: String, _ fields: [String: Any]) {
+    let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    var entry = fields
+    entry["event"] = event
+    entry["time"] = Date().timeIntervalSince1970
+    try? JSONSerialization.data(withJSONObject: entry).write(
+      to: folder.appendingPathComponent(event + ".json"), options: .atomic)
+  }
+  func lockSample() {
+    invalidateBrowse()
+    let ticket = generation
+    let app = UIApplication.shared
+    let background = app.beginBackgroundTask(withName: "closure-lock-sample")
+    status = "请在 20 秒内锁屏，随后解锁并返回。"
+    Self.operations.queue.async {
+      defer { DispatchQueue.main.async { app.endBackgroundTask(background) } }
+      do {
+        let store = try installation()
+        let (binding, key) = try store.load()
+        let start = ProcessInfo.processInfo.systemUptime
+        while ProcessInfo.processInfo.systemUptime - start < 20 && Self.operations.valid(ticket) {
+          let protected = DispatchQueue.main.sync { app.isProtectedDataAvailable }
+          if !protected {
+            let read = store.record.read().0
+            var error: Unmanaged<CFError>?
+            let sig = SecKeyCreateSignature(
+              key, .ecdsaSignatureMessageX962SHA256, Data(UUID().uuidString.utf8) as CFData, &error)
+            let code = error.map { CFErrorGetCode($0.takeRetainedValue()) }
+            // Cache only redacted statuses in RAM until protected files can be written after unlock.
+            let fields: [String: Any] = [
+              "read": Int(read), "sign": code ?? 0, "signatureReturned": sig != nil,
+              "fp": binding.fingerprint, "protectedDataAvailable": false,
+            ]
+            DispatchQueue.main.async { recordAfterUnlock(fields, binding: binding, ticket: ticket) }
+            return
+          }
+          Thread.sleep(forTimeInterval: 0.2)
+        }
+        receipt("lock-sample", ["observed": false])
+      } catch { receipt("lock-sample", ["error": (error as NSError).code]) }
+    }
+  }
+  func recordAfterUnlock(_ fields: [String: Any], binding: Binding, ticket: UUID) {
+    guard Self.operations.valid(ticket) else { return }
+    guard UIApplication.shared.isProtectedDataAvailable else {
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+        recordAfterUnlock(fields, binding: binding, ticket: ticket)
+      }
+      return
+    }
+    Self.operations.queue.async {
+      var result = fields
+      do {
+        let store = try installation()
+        // Existing marker and record are prerequisites. Never bootstrap to verify unlock.
+        let bytes = try Data(contentsOf: store.markerURL)
+        guard store.record.read().0 == errSecSuccess,
+          try JSONDecoder().decode(Binding.self, from: bytes) == binding
+        else { throw BindingError.quarantine }
+        result["sameBindingAfterUnlock"] = try store.load().0 == binding
+      } catch { result["unlockError"] = (error as NSError).code }
+      receipt("lock-sample", result)
+    }
+  }
+  func preflight() throws -> [String: Any] {
+    let base = try installation()
+    let store = InstallationStore(
+      service: base.service + ".offline",
+      markerURL: base.markerURL.appendingPathExtension("offline"))
+    var result: [String: Any] = [:]
+    do {
+      try store.requireMissing()
+      let (binding, key) = try store.load()
+      let message = Data(UUID().uuidString.utf8)
+      var error: Unmanaged<CFError>?
+      guard
+        let sig = SecKeyCreateSignature(
+          key, .ecdsaSignatureMessageX962SHA256,
+          message as CFData, &error)
+      else { throw error!.takeRetainedValue() }
+      let verified = try InstallationStore.publicKey(key).isValidSignature(
+        P256.Signing.ECDSASignature(derRepresentation: sig as Data), for: message)
+      let (again, reopened) = try store.load()
+      guard verified, again == binding,
+        try InstallationStore.fingerprint(reopened) == binding.fingerprint
+      else { throw BindingError.invalid }
+      guard SecKeyCopyExternalRepresentation(key, &error) == nil, let denied = error
+      else { throw BindingError.invalid }
+      result = [
+        "verified": verified, "reopened": true, "spkiSHA256": binding.fingerprint,
+        "exportError": CFErrorGetCode(denied.takeRetainedValue()),
+      ]
+    } catch {
+      result["error"] = (error as NSError).code
+      result["domain"] = (error as NSError).domain
+    }
+    try store.clean()
+    try store.requireMissing()
+    result["missing"] = true
+    return result
+  }
+  func delayedReply() {
+    let gate = Self.operations
+    let ticket = gate.replace()
+    let release = DispatchSemaphore(value: 0)
+    gate.queue.async {
+      do {
+        let (inputs, anchor) = try publicInputs()
+        guard let c = inputs.candidates.first, let port = NWEndpoint.Port(rawValue: c.port) else {
+          throw BindingError.invalid
+        }
+        _ = try verifyHost(
+          .hostPort(host: "127.0.0.1", port: port), c, anchor,
+          current: { gate.valid(ticket) },
+          deliver: {
+            DispatchQueue.main.async {
+              let retry = gate.replace()
+              gate.queue.async {
+                if gate.valid(retry) { receipt("unexpected-retry", ["ran": true]) }
+              }
+              _ = gate.replace()
+              gate.queue.async {
+                do {
+                  let store = try installation()
+                  try store.clean()
+                  gate.queue.async {
+                    do {
+                      try store.requireMissing()
+                      receipt("delayed", ["missing": true])
+                    } catch { receipt("delayed", ["missing": false]) }
+                  }
+                } catch { receipt("delayed", ["cleanError": (error as NSError).code]) }
+              }
+              release.signal()
+            }
+            guard release.wait(timeout: .now() + 3) == .success else { throw BindingError.invalid }
+          })
+        receipt("unexpected-retry", ["oldCompleted": true])
+      } catch is CancellationError { receipt("late-cancelled", ["oldCancelled": true]) } catch {
+        receipt("delayed", ["error": (error as NSError).code])
+      }
+    }
   }
   func runFixture() {
     guard let modeIndex = CommandLine.arguments.firstIndex(of: "-fixture"),
       CommandLine.arguments.indices.contains(modeIndex + 1)
     else { return }
     let mode = CommandLine.arguments[modeIndex + 1]
-    DispatchQueue.global().async {
+    if mode == "delayed" {
+      delayedReply()
+      return
+    }
+    Self.operations.queue.async {
       do {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let (inputs, _) = try publicInputs()
+        if mode == "offline" {
+          receipt(mode, try preflight())
+          return
+        }
+        if mode == "binding-clean" {
+          try installation().clean()
+          try JSONSerialization.data(withJSONObject: ["clean": true]).write(
+            to: folder.appendingPathComponent(mode + ".json"), options: .atomic)
+          receipt("cleanup", ["missing": true])
+          return
+        }
         let result: [String: Any]
         if mode.hasPrefix("binding-") {
           let store = try installation()
-          if mode == "binding-clean" {
-            try store.clean()
-            result = ["clean": true]
-          } else if mode == "binding-locked" {
+          if mode == "binding-locked" {
             do {
               _ = try store.load(readRecord: { (errSecInteractionNotAllowed, nil) })
               result = ["locked": false]
@@ -146,7 +368,7 @@ import SwiftUI
                 "id": binding.installation.uuidString, "fp": binding.fingerprint,
                 "marker": binding.marker.uuidString, "orphan": orphan,
               ]
-              if mode == "binding-wire", let c = inputs.candidates.first,
+              if mode == "binding-wire", let c = try publicInputs().0.candidates.first,
                 let port = NWEndpoint.Port(rawValue: c.port)
               {
                 let (_, anchor) = try publicInputs()
@@ -157,11 +379,15 @@ import SwiftUI
             } catch BindingError.quarantine { result = ["quarantine": true] }
           }
         } else {
-          result = try probe(inputs, mode: mode, marker: folder.appendingPathComponent("marker"))
+          result = try probe(
+            publicInputs().0, mode: mode, marker: folder.appendingPathComponent("marker"))
         }
         try JSONSerialization.data(withJSONObject: result).write(
           to: folder.appendingPathComponent(mode + ".json"), options: .atomic)
-      } catch { DispatchQueue.main.async { status = "验证无法完成" } }
+      } catch {
+        receipt(mode, ["error": (error as NSError).code, "domain": (error as NSError).domain])
+        DispatchQueue.main.async { status = "验证无法完成" }
+      }
     }
   }
 }

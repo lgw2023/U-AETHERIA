@@ -1,6 +1,5 @@
 """Exercise a signed HostRoot executable across processes. No system trust changes."""
 
-import argparse
 import os
 import secrets
 import ssl
@@ -84,6 +83,8 @@ def certificate(signer, root, subject, dns=None):
 
 
 def exercise(binary, evidence):
+    if not os.getenv("C2_TEST_KEYCHAIN"):
+        raise ValueError("dedicated synthetic Keychain required")
     ident = str(uuid4())
 
     def invoke(action, data=b"", ok=True):
@@ -238,9 +239,6 @@ def locked_keychain(binary):
 
 
 if __name__ == "__main__":
-    p = argparse.ArgumentParser()
-    p.add_argument("binary", type=Path)
-    p.add_argument("evidence", type=Path)
-    a = p.parse_args()
-    exercise(a.binary, a.evidence)
-    locked_keychain(a.binary)
+    raise SystemExit(
+        "Historical C2 driver retired. Use closure/check_signer.py with an explicit synthetic C2_TEST_KEYCHAIN."
+    )
