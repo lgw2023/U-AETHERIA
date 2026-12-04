@@ -73,7 +73,7 @@ def exercise(opts, index, text, topic, question, qualifiers):
                 archive = endpoint.archives[question]
                 refs = json.loads(db.execute("""SELECT b.metadata FROM context_builds b JOIN conversation_turns t
                         ON t.context_session=b.session WHERE t.operation=?""", (operation,)).fetchone()[0]
-                        )["cognitive_manifest"]["included_refs"]["memory"]
+                        )["cognitive_manifest"]["included_refs"].get("memory", [])
                 expected = [dict(type="fact", content=text[:-1])] if mid else []
                 assert archive.get("memory", []) == expected
                 assert [(r["memory_id"],r["version"]) for r in refs] == ([(mid, 1)] if mid else [])

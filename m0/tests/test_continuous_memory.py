@@ -48,8 +48,10 @@ class ContinuousTests(unittest.TestCase):
             self.assertIsNone(classify(text),text)
         self.assertEqual(classify("你刚才并没有先问我，而是直接给出了建议。")[0],"observation")
 
-    def test_development_partition(self):
-        cases = json.loads((Path(__file__).parent/"fixtures/continuous_discovery_dev.json").read_bytes())
+    def test_development_and_promoted_regression_partitions(self):
+        fixtures = Path(__file__).parent / "fixtures"
+        cases = [case for name in ("dev", "regression") for case in
+                 json.loads((fixtures / f"continuous_discovery_{name}.json").read_bytes())]
         for row in cases:
             with self.subTest(text=row["text"]):
                 expected = (row["kind"], row["topic"]) if row["kind"] else None
