@@ -1,5 +1,6 @@
 #import "ServiceWindow.h"
 #import "../apple/Spike.h"
+#import "GuidanceCapture.h"
 
 static NSArray *baseCategories() {
     return @[@"current_input", @"character_identity", @"recent_conversation_text"];
@@ -19,7 +20,7 @@ static NSString *describe(NSDictionary *r) {
 
 static NSString *stateName(NSString *state) {
     return @{@"ready":@"本机运行时已就绪", @"disabled":@"已停用", @"applying":@"应用中",
-             @"unconfigured":@"未配置", @"configuration_changed":@"磁盘配置已变化，需重新核对",
+             @"invalid_configuration":@"配置无效", @"approval_required":@"需要重新核对", @"unconfigured":@"未配置", @"configuration_changed":@"磁盘配置已变化，需重新核对",
              @"credential_missing":@"当前 Host 缺少匹配凭据", @"credential_source_mismatch":@"DSH 凭据来源不匹配",
              @"sdk_ready":@"等待显式聊天", @"completed":@"最近回复已完成",
              @"authentication":@"供应商鉴权失败", @"unsupported":@"此 Host 版本仅支持查看模式",
@@ -152,11 +153,11 @@ static NSString *stateName(NSString *state) {
     _checked = nil;
     if (invalidate) [self persist];
     _reviewText.stringValue = @"";
-    _notice.stringValue = @"编辑中的草稿";
+    _notice.stringValue = @"正在编辑本地草稿，应用前请离线核对。";
     [self controls];
 }
 - (void)controlTextDidChange:(NSNotification *)note { [self changed:note.object]; }
-- (void)save:(id)sender { if ([self persist]) _notice.stringValue = @"草稿已保存"; }
+- (void)save:(id)sender { if ([self persist]) _notice.stringValue = _checked ? @"草稿已保存并已核对，可应用。" : @"草稿已保存在本机，下一步可离线核对。"; }
 
 - (void)rpc:(NSString *)method fields:(NSDictionary *)fields done:(void (^)(NSDictionary *))done {
     _busy = YES;
@@ -193,7 +194,7 @@ static NSString *stateName(NSString *state) {
             availability = @"修改文字服务需以 live 模式启动 Host";
         else
             availability = [r[@"can_send"] boolValue] ? @"可提交聊天" : @"当前无法发送";
-        self->_current.stringValue = [NSString stringWithFormat:@"Host 模式 %@ · %@ %@\n%@\n%@",
+        self->_current.stringValue = [NSString stringWithFormat:@"当前应用的文字服务 · %@ · %@ %@\n%@\n%@",
             mode, stateName(r[@"state"]), stateName(connection), unsupported ? @"此版本无法读取文字服务详情" : describe(r[@"applied"]), availability];
         NSDictionary *last = r[@"last"];
         if ([last[@"state"] length])
@@ -216,14 +217,16 @@ static NSString *stateName(NSString *state) {
                 self->_notice.stringValue = @"本机草稿无法读取，请检查 Renderer 状态目录后重新读取";
                 return;
             }
+            self->_reviewText.stringValue = @"";
             self->_pending = record[@"pending"];
             self->_checked = nil;
             [self fill:record[@"draft"] ?: r[@"disk"]];
-            self->_notice.stringValue = record[@"draft"] ? @"已读取本机草稿" : @"";
+            self->_notice.stringValue = record[@"draft"] ? @"已读取本机草稿，可离线核对后应用。" : @"填写本地草稿，核对后可启用或应用。";
         }
         if (self->_checked && ![self->_checked[@"revision"] isEqual:r[@"revision"]]) {
             self->_checked = nil;
-            self->_reviewText.stringValue = @"配置已变化，请重新核对";
+            self->_reviewText.stringValue = @"";
+            self->_notice.stringValue = @"配置已变化，请重新核对本地草稿。";
         }
         if (restore && self->_pending) [self dispatchPending:NO];
     }];
@@ -237,7 +240,16 @@ static NSString *stateName(NSString *state) {
     else if (!_busy && !_pending) [self read:NO];
 }
 - (void)refresh:(id)sender { _polls = 0; if (_pending) [self dispatchPending:NO]; else [self read:!_file]; }
-- (void)coreRestarted { if (_window.visible && !_busy) [self refresh:nil]; }
+- (void)coreRestarted {
+    if (!_window.visible) return;
+    if (_file && (_dirty || _pending)) [self persist];
+    ++_generation;
+    _busy = NO;
+    _polls = 0;
+    _checked = nil;
+    _reviewText.stringValue = @"";
+    [self read:YES];
+}
 - (void)close { [_window close]; }
 - (void)windowWillClose:(NSNotification *)note {
     if (_file && (_dirty || _pending)) [self persist];
@@ -292,7 +304,8 @@ static NSString *stateName(NSString *state) {
             [self persist];
             self->_reviewText.stringValue = [@"本次离线核对\n" stringByAppendingString:describe(r[@"review"])];
         } else self->_reviewText.stringValue = @"";
-        self->_notice.stringValue = [NSString stringWithFormat:@"原操作 %@ %@",stateName(error ?: state),stateName(r[@"reason"])];
+        self->_notice.stringValue = [state isEqual:@"reviewed"] ? @"草稿已离线核对，选择「启用或应用修改」后生效。" :
+            [NSString stringWithFormat:@"原操作 %@ %@",stateName(error ?: state),stateName(r[@"reason"])];
         [self read:NO];
     }];
 }
@@ -301,6 +314,7 @@ static NSString *stateName(NSString *state) {
 - (NSDictionary *)probe:(NSDictionary *)command {
     if (!_window) return @{@"visible":@NO,@"busy":@NO};
     NSString *action = command[@"service"];
+    if ([action isEqual:@"captureDraft"]) captureGuidance(@[_save,_notice], @"draft.png");
     if ([action isEqual:@"fill"] && _review.enabled) {
         NSDictionary *draft = command[@"fields"];
         for (NSString *k in _fields) if (draft[k]) {
@@ -319,7 +333,7 @@ static NSString *stateName(NSString *state) {
     if (button.enabled) [button performClick:nil];
     return @{@"visible":@(_window.visible),@"window":@(_window.windowNumber),@"busy":@(_busy),
         @"draft":[self draft],@"status":_status ?: @{},@"checked":_checked ?: @{},@"pending":_pending ?: @{},
-        @"notice":_notice.stringValue ?: @"",@"current":_current.stringValue ?: @"",@"review_text":_reviewText.stringValue ?: @""};
+        @"notice":_notice.stringValue ?: @"",@"apply_enabled":@(_apply.enabled),@"current":_current.stringValue ?: @"",@"review_text":_reviewText.stringValue ?: @""};
 }
 #endif
 @end

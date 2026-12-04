@@ -1,5 +1,6 @@
 #import "MemoryWindow.h"
 #import "../apple/Spike.h"
+#import "GuidanceCapture.h"
 
 static NSString *stringValue(id value) {
     return [value isKindOfClass:NSString.class] ? value : @"";
@@ -21,6 +22,8 @@ static NSString *reason(NSString *code) {
         @"archived": @"角色或会话已归档",
         @"stale_binding": @"会话绑定已变更",
         @"invalid_request": @"请求超出支持范围",
+        @"authorization_changed": @"用途或接收方已变化，请重新核对",
+        @"memory_category_unapproved": @"当前文字服务尚未启用记忆用途",
         @"unavailable": @"Core 连接中断"
     };
     return messages[code] ?: [NSString stringWithFormat:@"Core 返回 %@", code];
@@ -40,6 +43,13 @@ static id cursor(NSDictionary *page) {
     NSTextView *_evidence;
     NSButton *_extract, *_next, *_search, *_accept, *_reject, *_save, *_forget, *_more, *_retry, *_refresh;
     NSDictionary *_binding, *_target, *_pending;
+    NSButton *_viewAccepted, *_reviewAccepted, *_cancelUse;
+    NSDictionary *_accepted;
+    NSArray *_basis;
+    NSString *_serviceRevision;
+    NSNumber *_validUntil;
+    NSUInteger _useEpoch;
+    BOOL _canReviewAccepted, _verifyAccepted, _reviewAfterEvidence, _routeAllowsMemory;
     NSButton *_cognition;
     NSAlert *_cognitionSheet;
     NSPopUpButton *_cognitionAction, *_opportunities, *_maximum, *_days;
@@ -93,7 +103,14 @@ static id cursor(NSDictionary *page) {
     _confirmExtraction.enabled = ready && [_assistPlan[@"authorized"] boolValue] &&
         [_assistPlan[@"used"] integerValue] < [_assistPlan[@"max_calls"] integerValue];
     _restore.enabled = _cancelExtraction.enabled = _disableExtraction.enabled = ready && [_binding[@"assisted_memory"] boolValue];
-    _recall.enabled = chosen && !self.candidates && [_target[@"assisted"] boolValue];
+    _viewAccepted.hidden = !_accepted;
+    _viewAccepted.enabled = ready && _accepted;
+    _reviewAccepted.hidden = !_accepted || !_canReviewAccepted || !_routeAllowsMemory;
+    _reviewAccepted.enabled = ready && !_reviewAccepted.hidden;
+    _cancelUse.hidden = !_recallPlan;
+    _cancelUse.enabled = ready && _recallPlan;
+    _recall.enabled = chosen && !self.candidates && [_target[@"assisted"] boolValue] &&
+        ([_target[@"memory_type"] isEqual:@"fact"] || [_target[@"memory_type"] isEqual:@"summary"]);
     _recall.title = !_recallPlan ? @"文字聊天用途…" : ([_recallPlan[@"enabled"] boolValue] ? @"撤销此版本用途" : @"允许此版本用于文字聊天");
     _next.enabled = ready && _listCursor;
     _keyword.enabled = _search.enabled = ready && !self.candidates;
@@ -104,6 +121,10 @@ static id cursor(NSDictionary *page) {
     _forget.enabled = chosen && !self.candidates;
     _more.enabled = chosen && _evidenceCursor;
     _save.title = self.candidates ? @"保存编辑（仍待审）" : @"保存纠正";
+    if (_verifyAccepted && _accepted && ready && _window.visible) {
+        _verifyAccepted = NO;
+        [self findAccepted:nil action:nil];
+    }
 }
 
 - (void)build {
@@ -135,6 +156,9 @@ static id cursor(NSDictionary *page) {
     _cancelExtraction = [self button:@"取消提取" action:@selector(assistance:)];
     _restore = [self button:@"查看原请求" action:@selector(assistance:)];
     _recall = [self button:@"文字聊天用途…" action:@selector(recallUse:)];
+    _viewAccepted = [self button:@"查看此版本" action:@selector(openAccepted:)];
+    _reviewAccepted = [self button:@"核对文字聊天用途" action:@selector(openAccepted:)];
+    _cancelUse = [self button:@"取消核对" action:@selector(cancelUse:)];
     _section = [NSSegmentedControl segmentedControlWithLabels:@[@"待审候选", @"有效记忆"]
                                      trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(first:)];
     _section.selectedSegment = 0;
@@ -175,7 +199,7 @@ static id cursor(NSDictionary *page) {
         row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
         row(@[_observe,_restore,_cancelExtraction,_disableExtraction]),
         [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
-        _edit,row(@[_accept,_reject,_save,_forget,_recall]),row(@[_retry,_notice])]);
+        _edit,row(@[_accept,_reject,_save,_forget,_recall]),row(@[_retry,_notice]),row(@[_viewAccepted,_reviewAccepted,_cancelUse])]);
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
@@ -230,6 +254,7 @@ static id cursor(NSDictionary *page) {
         } else if ([_unsavedURL isEqual:url]) { _unsavedURL = nil; _unsavedText = nil; }
     }
     [self resetAssistance];
+    _reviewAfterEvidence = NO;
     _target = nil;
     _edit.stringValue = _summary.stringValue = _evidence.string = @"";
     _evidenceCursor = nil;
@@ -246,6 +271,8 @@ static id cursor(NSDictionary *page) {
     if (!changed && _online) return;
     _online = binding.count != 0;
     if (changed) {
+        [self serviceChanged];
+        _basis = nil;
         ++_revision;
         _busy = NO;
         [self clearPage];
@@ -268,6 +295,7 @@ static id cursor(NSDictionary *page) {
         return;
     }
     if (!_online) return;
+    [self serviceChanged];
     ++_revision;
     _online = _busy = NO;
     [self clearPage];
@@ -335,6 +363,7 @@ static id cursor(NSDictionary *page) {
 
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)note {
+    [self serviceChanged];
     ++_revision;
     _busy = NO;
     _pending = nil;
@@ -656,13 +685,111 @@ static id cursor(NSDictionary *page) {
     }
 }
 
+- (void)clearAccepted {
+    _accepted = nil;
+    _validUntil = nil;
+    _verifyAccepted = _canReviewAccepted = _reviewAfterEvidence = NO;
+}
+
+- (BOOL)watchingUse { return _window.visible && (_accepted || (_target && !self.candidates && [_target[@"assisted"] boolValue])); }
+
+- (void)serviceChanged {
+    ++_useEpoch;
+    _serviceRevision = nil;
+    if (_accepted || _recallPlan) _notice.stringValue = @"配置已变化，可重新查看记忆和核对用途。";
+    [self clearAccepted];
+    _recallPlan = nil;
+    _routeAllowsMemory = NO;
+    [self controls];
+}
+
+- (void)observeBasis:(NSArray *)basis route:(NSDictionary *)route {
+    if (![basis isKindOfClass:NSArray.class]) basis = nil;
+    NSString *revision = route[@"service_revision"];
+    if (revision && _serviceRevision && ![_serviceRevision isEqual:revision]) [self serviceChanged];
+    if (revision) _serviceRevision = revision;
+    BOOL allowed = [route[@"memory_available"] boolValue];
+    if ([_basis isEqual:basis] && allowed == _routeAllowsMemory &&
+        (!_validUntil || NSDate.date.timeIntervalSince1970 * 1000 < _validUntil.doubleValue)) return;
+    if (_basis.count == 4 && basis.count == 4 &&
+        (![_basis[0] isEqual:basis[0]] || ![_basis[2] isEqual:basis[2]] || ![_basis[3] isEqual:basis[3]]))
+        [self serviceChanged];
+    if ((_basis && ![_basis isEqual:basis]) || allowed != _routeAllowsMemory ||
+        (_validUntil && NSDate.date.timeIntervalSince1970 * 1000 >= _validUntil.doubleValue)) {
+        ++_useEpoch;
+        if (_recallPlan) _notice.stringValue = @"记忆或服务已变化，请重新核对用途。";
+        _recallPlan = nil;
+        _reviewAfterEvidence = NO;
+        _validUntil = nil;
+        _verifyAccepted = _accepted != nil;
+    }
+    _basis = basis;
+    _routeAllowsMemory = allowed;
+    [self controls];
+}
+
+- (void)openAccepted:(NSButton *)sender {
+    if (!_accepted || _busy || _pending) return;
+    [self findAccepted:nil action:sender];
+}
+
+- (void)findAccepted:(id)after action:(NSButton *)action {
+    NSDictionary *receipt = _accepted;
+    NSUInteger epoch = _useEpoch;
+    NSMutableDictionary *fields = [@{@"query":@{}, @"limit":@12} mutableCopy];
+    if (after) fields[@"cursor"] = after;
+    [self rpc:@"memory_search" fields:fields done:^(NSDictionary *r) {
+        if (receipt != self->_accepted || epoch != self->_useEpoch) return;
+        if (r[@"error"]) {
+            self->_canReviewAccepted = NO;
+            self->_notice.stringValue = [r[@"error"] isEqual:@"invalid_cursor"] ?
+                @"记忆列表已变化，请再次查看此版本。" : reason(r[@"error"]);
+            return;
+        }
+        NSDictionary *match = nil;
+        for (NSDictionary *item in r[@"items"])
+            if ([item[@"id"] isEqual:receipt[@"memory_id"]]) { match = item; break; }
+        if (!match && cursor(r)) { [self findAccepted:cursor(r) action:action]; return; }
+        if (![match[@"version"] isEqual:receipt[@"memory_version"]] || ![match[@"status"] isEqual:@"active"]) {
+            [self clearAccepted];
+            self->_recallPlan = nil;
+            self->_notice.stringValue = match ?
+                [NSString stringWithFormat:@"记忆已更新，当前为 v%@。请重新选择。",match[@"version"]] :
+                @"此版本已不在有效记忆中。";
+            [self loadPage:nil selectID:nil autoSelect:NO];
+            return;
+        }
+        self->_validUntil = [match[@"valid_until"] isKindOfClass:NSNumber.class] ? match[@"valid_until"] : nil;
+        self->_canReviewAccepted = [match[@"assisted"] boolValue] &&
+            [@[@"fact",@"summary"] containsObject:match[@"memory_type"]];
+        if (!action) return;
+        [self clearPage];
+        self->_section.selectedSegment = 1;
+        self->_query = self->_keyword.stringValue = @"";
+        [self->_items addItemWithTitle:stringValue(match[@"content"])];
+        self->_items.selectedItem.representedObject = match;
+        self->_reviewAfterEvidence = action == self->_reviewAccepted && self->_canReviewAccepted && self->_routeAllowsMemory;
+        self->_notice.stringValue = @"已保存到本机";
+        [self show:match];
+    }];
+}
+
+- (void)cancelUse:(id)sender {
+    _recallPlan = nil;
+    _notice.stringValue = @"已取消用途核对，记忆保留在本机。";
+    [self controls];
+}
+
 - (void)recallUse:(id)sender {
     if (!_target || self.candidates) return;
     NSMutableDictionary *fields = [@{@"memory_id":_target[@"id"],@"memory_version":_target[@"version"]} mutableCopy];
-    BOOL confirm = _recallPlan != nil;
+    NSUInteger epoch = _useEpoch;
+    BOOL confirm = sender == _recall && _recallPlan != nil;
     if (confirm) { fields[@"review"] = _recallPlan[@"review"]; fields[@"allow"] = @(![_recallPlan[@"enabled"] boolValue]); }
     [self rpc:confirm ? @"assisted_recall_set" : @"assisted_recall_review" fields:fields done:^(NSDictionary *r){
-        if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); self->_recallPlan=nil; return; }
+        if (epoch != self->_useEpoch) return;
+        if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); self->_recallPlan=nil;
+            self->_verifyAccepted = self->_accepted != nil; return; }
         if (confirm) {
             self->_recallPlan=nil;
             self->_notice.stringValue = [r[@"enabled"] boolValue] ? @"已允许此版本用于文字聊天" : @"已撤销此版本的文字聊天用途";
@@ -705,6 +832,7 @@ static id cursor(NSDictionary *page) {
 
 - (void)first:(id)sender {
     if (_busy) return;
+    [self clearAccepted];
     _pending = nil;
     _query = [_keyword.stringValue copy];
     _notice.stringValue = @"";
@@ -758,6 +886,7 @@ static id cursor(NSDictionary *page) {
 }
 
 - (void)selected:(id)sender {
+    if (sender) [self clearAccepted];
     [self clearDetail];
     NSDictionary *item = _items.selectedItem.representedObject;
     if (!item) return;
@@ -822,6 +951,10 @@ static id cursor(NSDictionary *page) {
         }
         self->_evidence.string = text.length ? text : @"没有获准来源";
         self->_evidenceCursor = cursor(r);
+        if (self->_reviewAfterEvidence) {
+            self->_reviewAfterEvidence = NO;
+            [self recallUse:nil];
+        }
     }];
 }
 
@@ -854,11 +987,17 @@ static id cursor(NSDictionary *page) {
             if (![error isEqual:@"proposal_unverified"]) [self loadPage:nil selectID:target autoSelect:NO];
             return;
         }
+        [self clearAccepted];
         [self clearPage];
         [self removeDraft:target];
-        NSDictionary *labels = @{@"pending":@"编辑已保存，候选仍待审", @"accepted":@"已接受", @"rejected":@"已拒绝",
+        NSDictionary *labels = @{@"pending":@"编辑已保存，候选仍待审", @"accepted":@"已接受，已保存到本机", @"rejected":@"已拒绝",
             @"active":@"纠正已保存", @"suppressed_local":@"已在本机停止使用，原始聊天仍保留"};
         self->_notice.stringValue = labels[r[@"status"]] ?: stringValue(r[@"status"]);
+        if ([r[@"status"] isEqual:@"accepted"] && stringValue(r[@"memory_id"]).length &&
+            [r[@"memory_version"] isKindOfClass:NSNumber.class] && [r[@"memory_version"] integerValue] > 0) {
+            self->_accepted = @{@"memory_id":r[@"memory_id"], @"memory_version":r[@"memory_version"]};
+            self->_verifyAccepted = YES;
+        }
         BOOL edited = [r[@"status"] isEqual:@"active"] || [r[@"status"] isEqual:@"pending"];
         [self loadPage:nil selectID:edited ? target : nil autoSelect:NO];
     }];
@@ -867,6 +1006,7 @@ static id cursor(NSDictionary *page) {
 #ifdef PET_INSTRUMENTATION
 - (NSDictionary *)probe:(NSDictionary *)command {
     NSString *action = command[@"memory"];
+    if ([action isEqual:@"captureAccepted"] && _accepted) captureGuidance(@[_notice,_viewAccepted,_reviewAccepted], @"accepted.png");
     if ([action isEqual:@"confirm_observation"] && _observationSheet) {
         [_observationTopics selectItemAtIndex:[command[@"index"] integerValue]];
         [_observationSheet.buttons.firstObject performClick:nil];
@@ -904,7 +1044,7 @@ static id cursor(NSDictionary *page) {
         if (range.location != NSNotFound) [_evidence setSelectedRange:range];
     } else if (_window) {
         NSDictionary *buttons = @{@"cognition":_cognition,@"observe":_observe,@"assist":_assist,@"preview":_preview,@"authorize":_authorize,@"confirm":_confirmExtraction,
-            @"restore":_restore,@"cancel_extraction":_cancelExtraction,@"disable_extraction":_disableExtraction,@"recall":_recall,
+            @"view_accepted":_viewAccepted,@"review_accepted":_reviewAccepted,@"cancel_use":_cancelUse,@"restore":_restore,@"cancel_extraction":_cancelExtraction,@"disable_extraction":_disableExtraction,@"recall":_recall,
             @"extract":_extract, @"accept":_accept, @"reject":_reject, @"save":_save,
             @"forget":_forget, @"refresh":_refresh, @"retry":_retry, @"next":_next, @"more":_more, @"search":_search};
         NSButton *button = buttons[action];
@@ -913,6 +1053,7 @@ static id cursor(NSDictionary *page) {
     }
     @synchronized(self) {
         return @{@"cognition_sheet":_cognitionSheet.messageText ?: @"", @"cognition_state":_cognitionSheet.informativeText ?: @"", @"observation_sheet":@(_observationSheet != nil), @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
+            @"service_revision":_serviceRevision ?: @"", @"can_view":@(_viewAccepted.enabled), @"can_review":@(_reviewAccepted.enabled), @"use_preview":@(_recallPlan != nil),
             @"title":_role.stringValue ?: @"", @"summary":_summary.stringValue ?: @"", @"notice":_notice.stringValue ?: @"",
             @"sources":_source.itemTitles ?: @[], @"items":_items.itemTitles ?: @[], @"target":_target[@"id"] ?: @"",
             @"version":_target[@"version"] ?: @0, @"draft":_edit.stringValue ?: @"", @"evidence":_evidence.string ?: @"",
