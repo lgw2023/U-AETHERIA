@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 from unittest.mock import patch
+from uuid import uuid4
 
 from assisted_memory_acceptance import CASES, reply
 from character_editor_acceptance import profile, save_fields
@@ -182,6 +183,25 @@ def run(opts):
             assert act(pet, "open")["visible"]
             assert act(pet, "active")["version"] == 2
             assert act(pet, "recall")["use_preview"]
+            old = applied["status"]
+            settled(pet, lambda r: r["service_revision"] == old["revision"])
+            control(pet, "pauseStream")
+            service_scope = {key:old[key] for key in ("host_id", "owner_id")}
+            fields = dict(**service_scope, expected_revision=old["revision"], draft=applied["draft"])
+            checked_again = ipc(core, "service_review", **fields, request_key=uuid4().hex)
+            key = uuid4().hex
+            ipc(core, "service_apply", **fields, review_key=checked_again["request_key"], request_key=key)
+            deadline = time.monotonic() + 30
+            while ipc(core, "service_receipt", **service_scope, request_key=key)["state"] == "applying":
+                assert time.monotonic() < deadline
+                time.sleep(.1)
+            current = ipc(core, "service_status", **service_scope)
+            assert current["state"] == "ready" and old["revision"] != current["revision"]
+            assert current["applied"]["grant"] == old["applied"]["grant"]
+            control(pet, "resumeStream")
+            settled(pet, lambda r: not r["use_preview"] and r["service_revision"] == current["revision"])
+            assert len(endpoint.requests) == 3
+            report["same_grant_new_revision"] = True
             # External disk revision after review. Re-read without changing the active grant.
             settings(pet, "open")
             settings(pet, "review")

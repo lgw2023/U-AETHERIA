@@ -42,7 +42,7 @@ static NSString *failure(NSString *code) {
     NSTextField *_guideText;
     NSStackView *_guide;
     NSDictionary *_route, *_unboundChoices;
-    NSTimeInterval _nextChoicesRead;
+    NSTimeInterval _nextChoicesRead, _nextServiceRead;
     LifecycleWindow *_manager;
     NSButton *_manage;
     NSString *_managerOwner, *_conversationOwner;
@@ -915,6 +915,7 @@ static NSString *failure(NSString *code) {
             if ((self->_ownerID && ![self->_ownerID isEqual:r[@"owner_id"]]) ||
                 (self->_characters.selectedItem && ![self->_characters.selectedItem.representedObject isEqual:r[@"character"]])) {
                 [self->_profile close];
+                [self->_memory close];
                 [self->_conversationManager close];
             }
             if (![self->_personaOwner isEqual:r[@"owner_id"]] || [r[@"persona_review"] integerValue] != 1 ||
@@ -1095,6 +1096,11 @@ static NSString *failure(NSString *code) {
     NSUInteger reading = _readingGeneration;
     NSString *read = _readError ? @"hold" : (_read ?: (_browsing ? @"hold" : @"follow"));
     body[@"read"] = read;
+    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (_memory.watchingUse && now >= _nextServiceRead) {
+        body[@"observe_service"] = @YES;
+        _nextServiceRead = now + 2;
+    }
     if ([read isEqual:@"locate"] && _locateTarget) body[@"target"] = _locateTarget;
     if (_scopeVersion) body[@"scope_version"] = _scopeVersion;
     if (_readCursor) body[@"cursor"] = _readCursor;

@@ -209,6 +209,8 @@ class QuickChat:
         basis = status.get("basis_revision")
         if check_disk or (basis and route.get("runtime") == "ready" and route.get("grant") != basis[-1]):
             settings = await self.service("service_status", {})
+            if settings.get("revision"):
+                route = {**route, "service_revision": settings["revision"]}
             if settings.get("disk_changed"):
                 return {**route, "status": "configuration_changed", "memory_available": False}
         return route
@@ -334,12 +336,13 @@ class QuickChat:
             stream = await request(self.state, "stream_prefix", **scope, operation=current["operation"],
                                    turn_id=current["turn_id"])
         revision = status.get("basis_revision")
+        route = await self.chat_route(status, check_disk=item.get("observe_service") is True)
         return {"archived": archived, "context_generation": generation,
                 "ending_reset_reply": status.get("ending_reset_reply", False), "character_state": status["character_state"], "owner_id": status.get("owner_id"),
                 "permission_version": revision[2] if revision else None,
                 "binding_generation": self.generation, "page": page, "page_error": page_error, "high": high,
                 "scope_version": scope_version, "receipt": receipt, "current": current,
-                "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "conversation_version": status.get("version"), "title": status.get("title"), "context_mode": status.get("context_mode"), "route": await self.chat_route(status)}
+                "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "conversation_version": status.get("version"), "title": status.get("title"), "context_mode": status.get("context_mode"), "route": route}
 
     async def service(self, method, item):
         owner = await request(self.state, "owner")

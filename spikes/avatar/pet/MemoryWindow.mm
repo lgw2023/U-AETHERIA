@@ -46,6 +46,7 @@ static id cursor(NSDictionary *page) {
     NSButton *_viewAccepted, *_reviewAccepted, *_cancelUse;
     NSDictionary *_accepted;
     NSArray *_basis;
+    NSString *_serviceRevision;
     NSNumber *_validUntil;
     NSUInteger _useEpoch;
     BOOL _canReviewAccepted, _verifyAccepted, _reviewAfterEvidence, _routeAllowsMemory;
@@ -690,8 +691,11 @@ static id cursor(NSDictionary *page) {
     _verifyAccepted = _canReviewAccepted = _reviewAfterEvidence = NO;
 }
 
+- (BOOL)watchingUse { return _window.visible && (_accepted || (_target && !self.candidates && [_target[@"assisted"] boolValue])); }
+
 - (void)serviceChanged {
     ++_useEpoch;
+    _serviceRevision = nil;
     if (_accepted || _recallPlan) _notice.stringValue = @"配置已变化，可重新查看记忆和核对用途。";
     [self clearAccepted];
     _recallPlan = nil;
@@ -701,6 +705,9 @@ static id cursor(NSDictionary *page) {
 
 - (void)observeBasis:(NSArray *)basis route:(NSDictionary *)route {
     if (![basis isKindOfClass:NSArray.class]) basis = nil;
+    NSString *revision = route[@"service_revision"];
+    if (revision && _serviceRevision && ![_serviceRevision isEqual:revision]) [self serviceChanged];
+    if (revision) _serviceRevision = revision;
     BOOL allowed = [route[@"memory_available"] boolValue];
     if ([_basis isEqual:basis] && allowed == _routeAllowsMemory &&
         (!_validUntil || NSDate.date.timeIntervalSince1970 * 1000 < _validUntil.doubleValue)) return;
@@ -1046,7 +1053,7 @@ static id cursor(NSDictionary *page) {
     }
     @synchronized(self) {
         return @{@"cognition_sheet":_cognitionSheet.messageText ?: @"", @"cognition_state":_cognitionSheet.informativeText ?: @"", @"observation_sheet":@(_observationSheet != nil), @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
-            @"can_view":@(_viewAccepted.enabled), @"can_review":@(_reviewAccepted.enabled), @"use_preview":@(_recallPlan != nil),
+            @"service_revision":_serviceRevision ?: @"", @"can_view":@(_viewAccepted.enabled), @"can_review":@(_reviewAccepted.enabled), @"use_preview":@(_recallPlan != nil),
             @"title":_role.stringValue ?: @"", @"summary":_summary.stringValue ?: @"", @"notice":_notice.stringValue ?: @"",
             @"sources":_source.itemTitles ?: @[], @"items":_items.itemTitles ?: @[], @"target":_target[@"id"] ?: @"",
             @"version":_target[@"version"] ?: @0, @"draft":_edit.stringValue ?: @"", @"evidence":_evidence.string ?: @"",
