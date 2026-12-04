@@ -2,6 +2,9 @@
 
 import argparse
 import base64
+import ctypes
+import select
+import hashlib
 import ipaddress
 import json
 import plistlib
@@ -170,33 +173,73 @@ class PrivacyProof:
         return {"result": "verified", "fingerprint": public_id(key)}
 
 
+def local_endpoint(interface):
+    if interface == "lo0":
+        return socket.AF_INET, ("127.0.0.1", 0), 0xFFFFFFFF
+    if not re.fullmatch(r"en[0-9]+", interface):
+        raise ValueError("select the local Wi-Fi/Ethernet interface")
+    index = socket.if_nametoindex(interface)
+    ip = subprocess.run(
+        ["ipconfig", "getifaddr", interface], capture_output=True, text=True
+    ).stdout.strip()
+    if ip and any(
+        ipaddress.ip_address(ip) in ipaddress.ip_network(net)
+        for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16")
+    ):
+        return socket.AF_INET, (ip, 0), index
+    # IPv6 link-local cannot leave this link. Use the interface scope explicitly.
+    info = subprocess.check_output(["ifconfig", interface], text=True)
+    for ip, scope in re.findall(r"inet6 ([0-9a-fA-F:]+)%([a-z0-9]+) ", info):
+        if scope == interface and ipaddress.IPv6Address(ip).is_link_local:
+            return socket.AF_INET6, (ip, 0, 0, index), index
+    raise ValueError("no private or link-local address on selected interface")
+
+
+class Registration:
+    def __init__(self, index, name, port):
+        self.api = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        self.ref = ctypes.c_void_p()
+        # The service exists only while this process owns the DNSServiceRef. Even a hard exit closes its fd.
+        status = self.api.DNSServiceRegister(
+            ctypes.byref(self.ref),
+            ctypes.c_uint32(0),
+            ctypes.c_uint32(index),
+            name.encode(),
+            b"_uae-spike._tcp",
+            b"local.",
+            None,
+            ctypes.c_uint16(socket.htons(port)),
+            0,
+            None,
+            None,
+            None,
+        )
+        if status:
+            raise OSError(status, "DNSServiceRegister")
+        self.fd = self.api.DNSServiceRefSockFD(self.ref)
+
+    def check(self):
+        if self.fd < 0 or (
+            select.select([self.fd], [], [], 0)[0]
+            and self.api.DNSServiceProcessResult(self.ref)
+        ):
+            raise RuntimeError("Bonjour registration stopped")
+
+    def close(self):
+        self.api.DNSServiceRefDeallocate(self.ref)
+        self.ref = None
+
+
 def run(interface, folder, seconds):
     if folder.exists() or not 1 <= seconds <= 600:
         raise ValueError("supply a new output directory and a 1–600 second window")
-    if interface == "lo0":
-        address = "127.0.0.1"
-        scope = ["-lo"]
-    else:
-        if not re.fullmatch(r"en[0-9]+", interface):
-            raise ValueError("select the local Wi-Fi/Ethernet interface")
-        address = subprocess.check_output(
-            ["ipconfig", "getifaddr", interface], text=True
-        ).strip()
-        local = ipaddress.ip_address(address)
-        if not any(
-            local in ipaddress.ip_network(net)
-            for net in (
-                "10.0.0.0/8",
-                "172.16.0.0/12",
-                "192.168.0.0/16",
-                "169.254.0.0/16",
-            )
-        ):
-            raise ValueError("select an interface with a private IPv4 address")
-        scope = ["-i", interface]
+    family, address, index = local_endpoint(interface)
     ca, key, ident = Issuer(), new_key(), uid()
     dns = ident + ".local"
-    with tempfile.TemporaryDirectory() as temp, socket.socket() as listener:
+    with (
+        tempfile.TemporaryDirectory() as temp,
+        socket.socket(family, socket.SOCK_STREAM) as listener,
+    ):
         leaf, private = Path(temp) / "leaf", Path(temp) / "key"
         leaf.write_bytes(
             ca.issue("fixture", key.public_key(), dns=dns).public_bytes(PEM)
@@ -209,11 +252,14 @@ def run(interface, folder, seconds):
         tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         tls.minimum_version = ssl.TLSVersion.TLSv1_3
         tls.load_cert_chain(leaf, private)
-        listener.bind((address, 0))
+        if family == socket.AF_INET6:
+            listener.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        listener.bind(address)
         listener.listen(4)
         listener.settimeout(0.25)
-        _, port = listener.getsockname()
+        port = listener.getsockname()[1]
         public = dict(
+            expires=time.time() + seconds,
             run=ident,
             anchor=base64.b64encode(ca.cert.public_bytes(DER)).decode(),
             candidates=[dict(name="valid", port=port, dns=dns, expected=True)],
@@ -228,24 +274,28 @@ def run(interface, folder, seconds):
             port,
             flush=True,
         )
+        audit_path = folder / "host-receipts.jsonl"
+
+        def audit(event, **fields):
+            # All callers provide only fixed metadata. Never serialize a wire request.
+            entry = dict(
+                event=event,
+                run=ident,
+                expectedDNS=dns,
+                anchorSHA256=hashlib.sha256(ca.cert.public_bytes(DER)).hexdigest(),
+                time=time.time(),
+                **fields,
+            )
+            with audit_path.open("a", encoding="utf-8") as log:
+                log.write(json.dumps(entry, sort_keys=True) + "\n")
+
+        audit("open", interface=interface)
         proof = PrivacyProof(ident)
-        registration = subprocess.Popen(
-            [
-                "dns-sd",
-                *scope,
-                "-R",
-                "IOS13-" + ident,
-                "_uae-spike._tcp",
-                "local",
-                str(port),
-            ],
-            stdout=subprocess.DEVNULL,
-        )
+        registration = Registration(index, "IOS13-" + ident, port)
         try:
             end = time.monotonic() + seconds
             while time.monotonic() < end:
-                if registration.poll() is not None:
-                    raise RuntimeError("Bonjour registration stopped")
+                registration.check()
                 try:
                     sock, _ = listener.accept()
                 except TimeoutError:
@@ -256,7 +306,16 @@ def run(interface, folder, seconds):
                         with tls.wrap_socket(sock, server_side=True) as stream:
                             request = read_frame(stream)
                             try:
+                                if time.monotonic() >= end:
+                                    raise TimeoutError()
                                 result = proof.respond(request)
+                                if result.get("result") == "verified":
+                                    audit(
+                                        "host-independent-verify",
+                                        spkiSHA256=result["fingerprint"],
+                                    )
+                                elif result.get("result") == "denied":
+                                    audit("denied", code="challenge_or_shape")
                             except (
                                 ValueError,
                                 KeyError,
@@ -265,16 +324,25 @@ def run(interface, folder, seconds):
                                 UnsupportedAlgorithm,
                                 RecursionError,
                             ):
+                                audit("denied", code="invalid_proof")
                                 result = {"result": "denied"}
                             write_frame(stream, result)
-                    except (OSError, EOFError, ValueError, RecursionError):
-                        pass
+                    except (OSError, EOFError, ValueError, RecursionError) as exc:
+                        audit(
+                            "transport-error",
+                            code=getattr(exc, "errno", None),
+                            category=type(exc).__name__,
+                        )
         except KeyboardInterrupt:
             pass
         finally:
-            if registration.poll() is None:
-                registration.terminate()
-            registration.wait(timeout=3)
+            registration.close()
+    audit(
+        "cleanup",
+        registrationExited=registration.ref is None,
+        listenerClosed=listener.fileno() == -1,
+        temporaryKeysRemoved=not Path(temp).exists(),
+    )
 
 
 if __name__ == "__main__":

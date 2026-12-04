@@ -33,6 +33,13 @@ struct InstallationStore {
     if FileManager.default.fileExists(atPath: markerURL.path) {
       try FileManager.default.removeItem(at: markerURL)
     }
+    try requireMissing()
+  }
+  func requireMissing() throws {
+    do {
+      _ = try markerURL.resourceValues(forKeys: [.isRegularFileKey])
+      throw BindingError.quarantine
+    } catch let error as CocoaError where error.code == .fileReadNoSuchFile {}
     guard record.read().0 == errSecItemNotFound,
       SecItemCopyMatching(keyQuery as CFDictionary, nil) == errSecItemNotFound
     else { throw BindingError.quarantine }
@@ -63,6 +70,11 @@ struct InstallationStore {
     // An orphan can survive uninstall. Retire only our exact items before creating a new key.
     try clean()
     var error: Unmanaged<CFError>?
+    guard
+      let acl = SecAccessControlCreateWithFlags(
+        nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .privateKeyUsage, &error
+      )
+    else { throw error!.takeRetainedValue() }
     let attrs: [String: Any] = [
       kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
       kSecAttrKeySizeInBits as String: 256,
@@ -70,7 +82,7 @@ struct InstallationStore {
       kSecPrivateKeyAttrs as String: [
         kSecAttrIsPermanent as String: true,
         kSecAttrApplicationTag as String: keyQuery[kSecAttrApplicationTag as String]!,
-        kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+        kSecAttrAccessControl as String: acl,
       ],
     ]
     guard let key = SecKeyCreateRandomKey(attrs as CFDictionary, &error) else {
@@ -107,6 +119,11 @@ struct InstallationStore {
   }
   func proof(_ challenge: [String: String]) throws -> [String: String] {
     let (binding, key) = try load()
+    return try Self.proof(challenge, binding: binding, key: key)
+  }
+  static func proof(_ challenge: [String: String], binding: Binding, key: SecKey) throws -> [String:
+    String]
+  {
     guard let host = challenge["host"], let id = challenge["id"], let nonce = challenge["nonce"],
       let cap = challenge["cap"]
     else { throw BindingError.invalid }

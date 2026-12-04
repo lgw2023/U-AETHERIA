@@ -50,8 +50,18 @@ class Quarantined(RuntimeError):
 
 
 class Authority:
-    def __init__(self, path, host, issuer, clock=time.time, *, witness=None):
+    def __init__(
+        self,
+        path,
+        host,
+        issuer,
+        clock=time.time,
+        *,
+        witness=None,
+        reserved_pairing=None,
+    ):
         self.path, self.host, self.issuer, self.clock = path, host, issuer, clock
+        self.reserved_pairing = reserved_pairing
         self.witness = witness or Path(path).with_suffix(".witness")
         # Test default is a sibling. Restoration copies only the ordinary database.
         # Rollback-journal ATTACH gives one atomic commit for both on a local filesystem.
@@ -230,7 +240,7 @@ class Authority:
             if state == "approved":
                 db.execute(
                     "INSERT INTO pairing VALUES(?,?,?,?,'active')",
-                    (uid(), challenge, "fixture-owner", uid()),
+                    (self.reserved_pairing or uid(), challenge, "fixture-owner", uid()),
                 )
             return {"result": state}
 

@@ -218,6 +218,7 @@ func tlsProbe(_ candidate: Candidate, anchor: SecCertificate, endpoint: NWEndpoi
 }
 
 struct Inputs: Codable {
+  var expires: Double? = nil
   let run: String
   let anchor: Data
   let candidates: [Candidate]

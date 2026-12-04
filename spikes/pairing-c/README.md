@@ -53,13 +53,10 @@ export PYTHONPATH="$(cd ../.. && pwd)"
 export PYTHONDONTWRITEBYTECODE=1
 identity=$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')
 test -n "$identity" || exit 1
-swiftc apple/HostRoot.swift -o "$evidence/host-root"
-codesign -f --options runtime --timestamp=none -s "$identity" "$evidence/host-root"
 swiftc -D C2_FIXTURE_CONTROLS apple/Approval.swift -o "$evidence/approval-fixture"
 codesign -f -i org.uaetheria.spike-c2.approval.fixture --options runtime --timestamp=none -s "$identity" "$evidence/approval-fixture"
 team=$(codesign -dv --verbose=4 "$evidence/approval-fixture" 2>&1 | sed -n 's/^TeamIdentifier=//p')
 C2_SQLITE_EVIDENCE="$evidence/restore" "$py" -m unittest -v test_spike test_c2
-"$py" host_root_check.py "$evidence/host-root" "$evidence"
 "$py" signed_lab_check.py "$identity" "$team" "$evidence/signed-lab"
 "$py" installation_check.py "$sim" "$evidence/approval-fixture" "$team"
 "$py" phone_binding_check.py "$sim" "$evidence/app-binding"
@@ -67,3 +64,13 @@ C2_SQLITE_EVIDENCE="$evidence/restore" "$py" -m unittest -v test_spike test_c2
 ```
 
 人工审批版编译同一份 `Approval.swift`，省略 `C2_FIXTURE_CONTROLS`，签名标识取 `org.uaetheria.spike-c2.approval`；Host 调用 `signed_review` 时省略 `fixture_action`。该入口和测试控制只位于 Spike。真机放行后，核对探针显示的完整公钥指纹、服务端回传的签名确认，再点「清理本次测试身份」。清理成功后退出探针和 Mac 夹具。
+
+## Final closure 隔离专项
+
+C2 旧的 HostRoot CLI 在本分支已退役。评审原实现请使用固定父提交。closure 目录的原生签名器只接受系统提供的 IPC peer。每次构建把合成 namespace、独立钥匙串位置、两枚叶公钥和本次世代封进测试程序。开发签名的固定请求驱动仅用于实验。
+
+在本目录导出 `PYTHONPATH="$PWD:$PWD/../.."` 和 `PYTHONDONTWRITEBYTECODE=1`。以仓库外全新目录作为 `run`，指定 `C2_TEST_KEYCHAIN="$run/synthetic.keychain-db"` 后执行 `python closure/check_signer.py "$run" "$identity"`。脚本使用 Swift、Go 标准库 X.509、本机 Security framework 和 SQLite。会生成单独的测试钥匙串并精确删除。Apple 证书必须来自本次核验过的 Team。SQLite、私有签名产物和系统日志只保留在 SSD。
+
+`closure/device_build.py` 不带工程参数时生成无局域网输入的真机预检包。实际设备运行 `-fixture offline`，读回 Documents/offline.json。只有该项通过后，才启动一次性私网窗口。设备与 Mac 同一局域网时，`privacy_fixture.py` 可绑定选定接口的私网 IPv4 或带 scope 的 IPv6 链路本地地址。交互式探针必须持有尚未过期的 run。到期后回收旧夹具、重新生成工程并签名安装。测试身份清理使用串行队列和只读 missing 回查。锁屏采样按钮在限时后台任务中亲自调用 Security API，设备挂起导致的缺样单独登记。
+
+`closure/phone_check.py` 使用专用 Simulator，一次新回环夹具覆盖延迟回包、重试、取消和清理，输出双端验签摘要。`closure/stage.py` 从当前安装的固定 A28 复制正式主包，逐件签名，更新摘要后封签。通过 LaunchServices 打开该副本并传入 `--closure-offline` 可单独检查运行目录、UUID 与 helper 责任链。前台观察时从同一路径启动局域网专项。
