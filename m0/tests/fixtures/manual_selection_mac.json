@@ -1,0 +1,112 @@
+[
+  {
+    "source": "我晚上会去阳台给花浇水？",
+    "start": 0,
+    "end": 11,
+    "selection": "我晚上会去阳台给花浇水",
+    "expected": "reject"
+  },
+  {
+    "source": "点粥时我爱加一把花生碎?",
+    "start": 0,
+    "end": 11,
+    "selection": "点粥时我爱加一把花生碎",
+    "expected": "reject"
+  },
+  {
+    "source": "以下是一个虚构例句：\n我晚上会去阳台给花浇水。",
+    "start": 11,
+    "end": 23,
+    "selection": "我晚上会去阳台给花浇水。",
+    "expected": "reject"
+  },
+  {
+    "source": "小周说：\n我晚上会去阳台给花浇水。",
+    "start": 5,
+    "end": 17,
+    "selection": "我晚上会去阳台给花浇水。",
+    "expected": "reject"
+  },
+  {
+    "source": "同事的原话如下：\n点粥时我爱加一把花生碎。",
+    "start": 9,
+    "end": 21,
+    "selection": "点粥时我爱加一把花生碎。",
+    "expected": "reject"
+  },
+  {
+    "source": "下雨时，\n我晚上会去阳台给花浇水。",
+    "start": 5,
+    "end": 17,
+    "selection": "我晚上会去阳台给花浇水。",
+    "expected": "reject"
+  },
+  {
+    "source": "只有周末，\n点粥时我爱加一把花生碎。",
+    "start": 6,
+    "end": 18,
+    "selection": "点粥时我爱加一把花生碎。",
+    "expected": "reject"
+  },
+  {
+    "source": "我晚上会去阳台给花浇水，\n但只限周末。",
+    "start": 0,
+    "end": 11,
+    "selection": "我晚上会去阳台给花浇水",
+    "expected": "reject"
+  },
+  {
+    "source": "我每天会去阳台给花浇水。",
+    "start": 0,
+    "end": 12,
+    "selection": "我每天会去阳台给花浇水。",
+    "expected": "allow",
+    "topic": "schedule.routine"
+  },
+  {
+    "source": "我爱拍照，我每天会去阳台给花浇水。",
+    "start": 5,
+    "end": 17,
+    "selection": "我每天会去阳台给花浇水。",
+    "expected": "allow",
+    "topic": "schedule.routine"
+  },
+  {
+    "source": "下雨了。我每天会去阳台给花浇水。",
+    "start": 4,
+    "end": 16,
+    "selection": "我每天会去阳台给花浇水。",
+    "expected": "allow",
+    "topic": "schedule.routine"
+  },
+  {
+    "source": "点粥时，我爱加一把花生碎。",
+    "start": 0,
+    "end": 13,
+    "selection": "点粥时，我爱加一把花生碎。",
+    "expected": "allow",
+    "topic": "preference.food"
+  },
+  {
+    "source": "小周说：\n我每天会去阳台给花浇水。",
+    "start": 5,
+    "end": 17,
+    "selection": "我每天会去阳台给花浇水。",
+    "expected": "reject"
+  },
+  {
+    "source": "我晚上会去阳台给花浇水\n但只限周末。",
+    "start": 0,
+    "end": 11,
+    "selection": "我晚上会去阳台给花浇水",
+    "expected": "reject"
+  },
+  {
+    "source": "我爱拍照，我晚上会去阳台给花浇水。",
+    "start": 5,
+    "end": 17,
+    "selection": "我晚上会去阳台给花浇水。",
+    "expected": "allow",
+    "topic": "schedule.routine"
+  }
+]
