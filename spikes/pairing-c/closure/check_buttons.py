@@ -134,6 +134,19 @@ for entry in o.values():
         )
 b.write_bytes(plistlib.dumps(doc))
 sim = sys.argv[2]
+container_query = [
+    "xcrun",
+    "simctl",
+    "get_app_container",
+    sim,
+    "org.uaetheria.spike-c.privacy",
+    "data",
+]
+previous = subprocess.run(container_query, capture_output=True, text=True)
+old_events = set()
+if previous.returncode == 0:
+    timeline = Path(previous.stdout.strip()) / "Documents/Timeline"
+    old_events = {f.name for f in timeline.glob("*.json")}
 subprocess.run(
     [
         "xcodebuild",
@@ -146,6 +159,8 @@ subprocess.run(
         "id=" + sim,
         "-derivedDataPath",
         p / "dd",
+        "SYMROOT=" + str(p / "products"),
+        "OBJROOT=" + str(p / "objects"),
         "-parallel-testing-enabled",
         "NO",
         "-resultBundlePath",
@@ -153,25 +168,15 @@ subprocess.run(
     ],
     check=True,
 )
-container = Path(
-    subprocess.check_output(
-        [
-            "xcrun",
-            "simctl",
-            "get_app_container",
-            sim,
-            "org.uaetheria.spike-c.privacy",
-            "data",
-        ],
-        text=True,
-    ).strip()
-)
+container = Path(subprocess.check_output(container_query, text=True).strip())
 events = [
     json.loads(f.read_bytes())
     for f in (container / "Documents/Timeline").glob("*.json")
+    if f.name not in old_events
 ]
 buttons = [e for e in events if e["event"] == "browse-button"]
 assert len(buttons) == 4
+assert [e["run"] for e in events if e["event"] == "browse-start"] == [ident]
 for e in buttons:
     scoped = [i for i in events if i.get("attempt") == e["attempt"]]
     start = [i for i in scoped if i["event"] == "browse-start"]
