@@ -43,7 +43,14 @@ async def managed_host():
 
 
 async def signed_review(
-    host, authority, challenge, helper, team, *, fixture_action=None
+    host,
+    authority,
+    challenge,
+    helper,
+    team,
+    *,
+    fixture_action=None,
+    generation_live=None,
 ):
     review = authority.review(challenge)
     core = host.proc
@@ -108,6 +115,8 @@ async def signed_review(
                 or host.proc is not core
                 or core.returncode is not None
             ):
+                return DENIED
+            if generation_live is not None and not await generation_live():
                 return DENIED
             actor = f"uid={os.getuid()} team={team} id={identifier} pid={child.pid}"
             try:

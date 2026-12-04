@@ -1,5 +1,7 @@
 """One attended iPhone privacy window. TLS and device possession proof, one interface, no domain routes."""
 
+import ctypes
+import select
 import argparse
 import base64
 import hashlib
@@ -170,6 +172,41 @@ class PrivacyProof:
             return {"result": "denied"}
         _, key, _ = verified_installation({**proof, **pending[1]})
         return {"result": "verified", "fingerprint": public_id(key)}
+
+
+class Registration:
+    def __init__(self, index, name, port):
+        self.api = ctypes.CDLL("/usr/lib/libSystem.B.dylib")
+        self.ref = ctypes.c_void_p()
+        # The service exists only while this process owns the DNSServiceRef. Even a hard exit closes its fd.
+        status = self.api.DNSServiceRegister(
+            ctypes.byref(self.ref),
+            ctypes.c_uint32(0),
+            ctypes.c_uint32(index),
+            name.encode(),
+            b"_uae-spike._tcp",
+            b"local.",
+            None,
+            ctypes.c_uint16(socket.htons(port)),
+            0,
+            None,
+            None,
+            None,
+        )
+        if status:
+            raise OSError(status, "DNSServiceRegister")
+        self.fd = self.api.DNSServiceRefSockFD(self.ref)
+
+    def check(self):
+        if self.fd < 0 or (
+            select.select([self.fd], [], [], 0)[0]
+            and self.api.DNSServiceProcessResult(self.ref)
+        ):
+            raise RuntimeError("Bonjour registration stopped")
+
+    def close(self):
+        self.api.DNSServiceRefDeallocate(self.ref)
+        self.ref = None
 
 
 def run(interface, folder, seconds, *, helper=None, simulated_decision=None, context=None):

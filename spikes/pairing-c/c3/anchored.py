@@ -31,21 +31,21 @@ class EpochItem:
 
 
 class AnchoredAuthority(Authority):
-    def __init__(self, path, host, issuer, *, witness, item, enroll=False):
+    def __init__(self, path, host, issuer, *, witness, item, enroll=False, replace=False, reserved_pairing=None):
         if item.host != host:
             raise Quarantined("installation identity mismatch")
         self.item = item
         # Enrolment is a separate local provisioning action on an exclusively owned, empty directory.
-        if enroll:
+        if enroll or replace:
             if path.exists() or witness.exists():
                 raise Quarantined("enrolment requires empty storage")
             self.initial_epoch = uid()
-            item.access("create", self.initial_epoch)
+            item.access("replace" if replace else "create", self.initial_epoch)
         else:
             if not path.is_file() or not witness.is_file():
                 raise Quarantined("missing installation state")
             self.initial_epoch = None
-        super().__init__(path, host, issuer, witness=witness)
+        super().__init__(path, host, issuer, witness=witness, reserved_pairing=reserved_pairing)
         self.initial_epoch = None
 
     def verify_epoch(self, db):

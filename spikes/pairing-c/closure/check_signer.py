@@ -8,6 +8,7 @@ import secrets
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from uuid import uuid4
@@ -27,6 +28,11 @@ def cmd(*args, **kw):
 
 
 def test(out, identity, interlocked=False):
+    with tempfile.TemporaryDirectory(prefix="ios13-owner-", dir="/tmp") as name:
+        exercise(out, identity, interlocked, Path(name))
+
+
+def exercise(out, identity, interlocked, private):
     keychain = Path(os.environ["C2_TEST_KEYCHAIN"])
     assert keychain == out / "synthetic.keychain-db" and not keychain.exists()
     out.mkdir(mode=0o700)
@@ -52,6 +58,7 @@ def test(out, identity, interlocked=False):
         nextPairing=str(uuid4()),
         nextGeneration=str(uuid4()),
         raceKey=str(uuid4()),
+        supervisor=str(private / "supervisor.sock"),
     )
     (out / "Config.swift").write_text(
         "enum ClosureConfig {\n"
@@ -101,6 +108,60 @@ def test(out, identity, interlocked=False):
         )
 
     sign(signer, "org.uaetheria.spike-c2.signer")
+    runtime = private / "runtime"
+    runtime.mkdir()
+    tree = subprocess.check_output(
+        [
+            "git",
+            "-C",
+            SOURCE.parents[2],
+            "ls-tree",
+            "-r",
+            "--name-only",
+            "c2094f8",
+            "aetheria_m0",
+        ]
+    )
+    files = {}
+    for name in tree.decode().splitlines():
+        if Path(name).suffix not in (".py", ".sql", ".mjs"):
+            continue
+        content = subprocess.check_output(["git", "show", "c2094f8:" + name])
+        dest = runtime / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(content)
+        files[name] = hashlib.sha256(content).hexdigest()
+    python = Path(sys.executable).resolve()
+    settings = dict(
+        runtime=str(runtime),
+        socket=config["supervisor"],
+        state=str(private / "state"),
+        python=str(python),
+        pythonSHA=hashlib.sha256(python.read_bytes()).hexdigest(),
+    )
+    manifest = ",\n".join(json.dumps(k) + ":" + json.dumps(v) for k, v in files.items())
+    (out / "HostConfig.swift").write_text(
+        "enum HostConfig {\n"
+        + "\n".join(f"static let {k} = {json.dumps(v)}" for k, v in settings.items())
+        + "\nstatic let files=["
+        + manifest
+        + "]\n}"
+    )
+    guardian = out / "host-supervisor"
+    cmd(
+        "swiftc",
+        "-import-objc-header",
+        SOURCE / "peer.h",
+        SOURCE / "HostSupervisor.swift",
+        out / "HostConfig.swift",
+        out / "peer.o",
+        "-framework",
+        "Security",
+        "-lbsm",
+        "-o",
+        guardian,
+    )
+    sign(guardian, "org.uaetheria.spike-c2.host-supervisor")
     seq = 0
 
     def call(
@@ -193,14 +254,34 @@ def test(out, identity, interlocked=False):
             ),
         )
 
+    def start_owner():
+        owner = subprocess.Popen([guardian], stdin=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 10
+            while not (private / "state/host.sock").is_socket():
+                if owner.poll() is not None or time.monotonic() >= deadline:
+                    raise RuntimeError("supervised Host did not start")
+                time.sleep(0.03)
+            return owner
+        except BaseException:
+            owner.stdin.close()
+            owner.wait(timeout=12)
+            raise
+
+    owner = None
     passwd = secrets.token_hex(24)
     original = subprocess.check_output(["security", "list-keychains", "-d", "user"])
     cmd("security", "create-keychain", "-p", passwd, keychain)
     try:
+        owner = start_owner()
         root = x509.load_der_x509_certificate(call("bootstrap", ADMIN, "bootstrap"))
         root.verify_directly_issued_by(root)
         call("outer decrypt ACL", ADMIN, "outer-acl")
         call("same hardware wrapped restore", ADMIN, "restore-check")
+        if interlocked and os.environ.get("IOS13_LIMIT_FIXTURE") == "1":
+            quota_cases(config, call, leaf, grant, client, unit_digest, run, pair)
+            call("retire", ADMIN, "retire")
+            return
         msg = leaf("issue-client", client)
         call("device before proof grant", HOST, msg, False)
         call(
@@ -363,6 +444,18 @@ def test(out, identity, interlocked=False):
                 "SELECT 1 FROM issued WHERE key=?", (fresh,)
             ).fetchone()
             db.execute("DROP TRIGGER abort_issue")
+        with sqlite3.connect(config["ledger"]) as db:
+            rows = db.execute("SELECT * FROM audit").fetchall()
+            assert 0 < len(rows) <= 256 and all(len(str(row)) < 512 for row in rows)
+            assert any(r[3:6] == (HOST, "denied", "issue-transaction") for r in rows)
+            assert any(r[3] == "unverified" and r[4] == "denied" for r in rows)
+            assert not any(v in repr(rows) for v in (client, server, unit_digest, unit_challenge, passwd))
+            db.execute("CREATE TRIGGER audit_fault BEFORE INSERT ON audit BEGIN SELECT RAISE(ABORT,'fixture'); END")
+        attempted = str(uuid4())
+        call("audit storage fault", HOST, leaf("issue-client", client, attempted), False)
+        with sqlite3.connect(config["ledger"]) as db:
+            assert not db.execute("SELECT 1 FROM issued WHERE key=?", (attempted,)).fetchall()
+            db.execute("DROP TRIGGER audit_fault")
         for state in ("expire", "quarantine", "revoke"):
             # Reset only this synthetic policy so each gate is independently exercised.
             with sqlite3.connect(config["ledger"]) as db:
@@ -413,6 +506,15 @@ def test(out, identity, interlocked=False):
         sign(out / "approval", "org.uaetheria.spike-c2.approval.fixture")
         with sqlite3.connect(config["ledger"]) as db:
             db.execute("UPDATE policy SET state='active',until=unixepoch()+300")
+        cmd(
+            "swiftc",
+            "-D",
+            "C2_FIXTURE_CONTROLS",
+            SOURCE / "RecoveryApproval.swift",
+            "-o",
+            out / "recover-approval",
+        )
+        sign(out / "recover-approval", "org.uaetheria.spike-c2.recovery.fixture")
         from integration import integrate
 
         integrate(
@@ -425,6 +527,7 @@ def test(out, identity, interlocked=False):
             TEAM,
             pair,
             config["nextPairing"],
+            private / "state",
             lambda op, challenge=None, payload=None: (
                 issue_verified(
                     config["nextGeneration"], config["nextPairing"], challenge, payload
@@ -444,15 +547,77 @@ def test(out, identity, interlocked=False):
             ),
         )
         call("retired generation and grant", HOST, msg, False)
+        generation, pairing = config["nextGeneration"], config["nextPairing"]
+        cached = leaf("issue-host", server, str(uuid4()), generation, pairing)
+        cert = call("live host new", HOST, cached)
+        assert cert == call("live host retry", HOST, cached)
+        ch = str(uuid4())
+        call("liveness proof", ADMIN, grant(generation, pairing, ch, unit_digest))
+        def count():
+            with sqlite3.connect(config["ledger"]) as db:
+                return db.execute("SELECT count(*) FROM issued").fetchone()[0]
+        before = count()
+        def offline(label):
+            fresh = leaf("issue-client", client, str(uuid4()), generation, pairing, ch, unit_digest)
+            call(label + " new", HOST, fresh, False)
+            call(label + " cached", HOST, cached, False)
+            assert count() == before
+        cmd(python, "-S", "-E", "-B", "-m", "aetheria_m0", "--state", private / "state",
+            "stop", cwd=runtime, stdout=subprocess.DEVNULL)
+        deadline = time.monotonic() + 5
+        while (private / "state/host.sock").exists():
+            if time.monotonic() > deadline: raise TimeoutError("Host shutdown")
+            time.sleep(0.025)
+        offline("dead Host")
+        owner.stdin.close()
+        owner.wait(timeout=12)
+        offline("dead supervisor")
+        owner = start_owner()
+        offline("replacement supervisor")
         call("retire", ADMIN, "retire")
         call("retired wrapper missing", ADMIN, "restore-check", False)
     finally:
+        if owner is not None and owner.poll() is None:
+            owner.stdin.close()
+            owner.wait(timeout=12)
         cmd("security", "delete-keychain", keychain)
         assert (
             subprocess.check_output(["security", "list-keychains", "-d", "user"])
             == original
         )
     print("exact keychain removed and search list verified")
+
+
+def quota_cases(config, call, leaf, grant, client, payload, generation, pairing):
+    challenge = str(uuid4())
+    call("quota proof", ADMIN, grant(generation, pairing, challenge, payload))
+    def message():
+        return leaf("issue-client", client, str(uuid4()), generation, pairing, challenge, payload)
+    for _ in range(5):
+        call("device within window", HOST, message())
+    requests = [message(), message()]
+    binaries = [call("boundary", HOST, m, build_only=True) for m in requests]
+    workers = [subprocess.Popen([b], stdout=subprocess.PIPE) for b in binaries]
+    replies = [p.communicate(timeout=8)[0] for p in workers]
+    assert sorted(p.returncode == 0 for p in workers) == [False, True]
+    index = next(i for i, reply in enumerate(replies) if reply)
+    assert call("sixth serial exact retry", HOST, requests[index]) == replies[index]
+    call("seventh serial", HOST, message(), False)
+    # Only this explicitly interlocked fixture ages its own rows.
+    with sqlite3.connect(config["ledger"]) as db:
+        db.execute("UPDATE issued SET issued_at=issued_at-65")
+    for _ in range(6):
+        last = message()
+        reply = call("through twelfth serial", HOST, last)
+    with sqlite3.connect(config["ledger"]) as db:
+        assert db.execute("SELECT count(*) FROM issued").fetchone() == (12,)
+        db.execute("UPDATE issued SET issued_at=issued_at-65")
+    call("thirteenth serial", HOST, message(), False)
+    assert call("cumulative exact retry", HOST, last) == reply
+    new = str(uuid4())
+    call("changed payload grant", ADMIN, grant(generation, pairing, new, "a"*64))
+    call("same key different validated payload", HOST,
+         leaf("issue-client",client,last.split("\n")[1],generation,pairing,new,"a"*64),False)
 
 
 if __name__ == "__main__":

@@ -62,7 +62,8 @@ def read_business(path):
 
 
 class Recovery:
-    def __init__(self, home, attest):
+    def __init__(self, home, attest, item=None):
+        self.item = item
         self.home = home
         self.attest = attest
         self.control = home / "control.json"
@@ -85,7 +86,7 @@ class Recovery:
     def ready(self):
         try:
             state = self.state()
-            if state["phase"] != "READY_UNPAIRED":
+            if state["phase"] not in ("READY_PAIRED", "READY_UNPAIRED"):
                 raise Quarantined("operator recovery required")
             folder = self.home / str(UUID(state["generation"]))
             if folder.is_symlink() or any(
@@ -104,13 +105,27 @@ class Recovery:
                     (f"{(folder / 'witness').as_uri()}?mode=ro",),
                 )
                 Authority.verify_epoch(db)
+                if self.item and self.item.access("read") != db.execute(
+                    "SELECT stamp FROM epoch WHERE id=1").fetchone()[0]:
+                    raise Quarantined("independent epoch mismatch")
+                if state["phase"] == "READY_UNPAIRED" and db.execute(
+                    "SELECT 1 FROM pairing WHERE state='active' LIMIT 1").fetchone():
+                    raise Quarantined("pairing control mismatch")
                 if db.execute("SELECT host FROM current_host").fetchall() != [
-                    (state["pin"],)
+                    (self.item.host if self.item else state["pin"],)
                 ]:
                     raise Quarantined("generation owner mismatch")
             return folder
         except (OSError, ValueError, sqlite3.Error, TypeError) as exc:
             raise Quarantined("invalid live state") from exc
+
+    def open_service(self, authority_type, issuer=None, reserved_pairing=None):
+        """Called before enabling issuance, listener or registration in this single-owner Spike."""
+        if self.item is None:
+            raise Quarantined("trusted installation required")
+        folder = self.ready()
+        return authority_type(folder / "auth", self.item.host, issuer, witness=folder / "witness",
+                              item=self.item, reserved_pairing=reserved_pairing)
 
     def restore(
         self,
@@ -168,7 +183,12 @@ class Recovery:
         if new == old or digest(self.attest()) != new:
             raise Quarantined("root rollover failed")
         checkpoint("rotated")
-        auth = Authority(folder / "auth", new, None, witness=folder / "witness")
+        if self.item:
+            from c3.anchored import AnchoredAuthority
+            auth = AnchoredAuthority(folder / "auth", self.item.host, None,
+                                     witness=folder / "witness", item=self.item, replace=True)
+        else:
+            auth = Authority(folder / "auth", new, None, witness=folder / "witness")
         with auth.tx() as db:
             if any(
                 db.execute(f"SELECT count(*) FROM {name}").fetchone()[0]

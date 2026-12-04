@@ -18,7 +18,7 @@ int acceptPeer(void) {
     return fd;
 }
 
-int authorizedPeer(int fd, const char *identifier) {
+static uint64_t checkedPeer(int fd, const char *identifier, int requireParent) {
     audit_token_t peer, self;
     socklen_t length = sizeof(peer);
     mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
@@ -26,7 +26,7 @@ int authorizedPeer(int fd, const char *identifier) {
         task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t)&self, &count) != KERN_SUCCESS)
         return 0;
     pid_t parent = getppid();
-    if (parent <= 1 || audit_token_to_pid(peer) != parent || audit_token_to_euid(peer) != geteuid() ||
+    if ((requireParent && (parent <= 1 || audit_token_to_pid(peer) != parent)) || audit_token_to_euid(peer) != geteuid() ||
         audit_token_to_asid(peer) != audit_token_to_asid(self)) return 0;
     NSString *req = [NSString stringWithFormat:@"anchor apple generic and certificate leaf[subject.OU] = \"962554J6D3\" and identifier \"%s\"", identifier];
     SecRequirementRef requirement = NULL;
@@ -37,7 +37,41 @@ int authorizedPeer(int fd, const char *identifier) {
         SecCodeCheckValidity(guest,kSecCSStrictValidate,requirement)==0 && parent==getppid();
     if (guest) CFRelease(guest);
     if (requirement) CFRelease(requirement);
-    return ok;
+    if (!ok) return 0;
+    return ((uint64_t)(uint32_t)audit_token_to_pid(peer)<<32) | (uint32_t)audit_token_to_pidversion(peer);
+}
+int authorizedPeer(int fd,const char *identifier) { return checkedPeer(fd,identifier,1)!=0; }
+static int localSocket(const char *path,int serve) {
+    struct sockaddr_un a={.sun_family=AF_UNIX};
+    if (strlcpy(a.sun_path,path,sizeof(a.sun_path))>=sizeof(a.sun_path)) return -1;
+    int fd=socket(AF_UNIX,SOCK_STREAM,0);
+    if (fd<0) return -1;
+    int rc=serve ? bind(fd,(struct sockaddr*)&a,sizeof(a)) : connect(fd,(struct sockaddr*)&a,sizeof(a));
+    if(rc || (serve && listen(fd,8))) { close(fd);return -1; }
+    return fd;
+}
+int guardListen(const char *path) { return localSocket(path,1); }
+int guardService(int listener,int live) {
+    struct pollfd fds[2]={{STDIN_FILENO,POLLIN,0},{listener,POLLIN,0}};
+    int ready=poll(fds,2,50);
+    if(ready<0 || fds[0].revents) return 0;
+    if(fds[1].revents&POLLIN) {
+        int fd=accept(listener,NULL,NULL);
+        if(fd>=0) {
+            if(live && checkedPeer(fd,"org.uaetheria.spike-c2.signer",0)) writeFrame(fd,"alive",5);
+            close(fd);
+        }
+    }
+    return 1;
+}
+uint64_t guardInstance(const char *path) {
+    int fd=localSocket(path,0);
+    if(fd<0) return 0;
+    uint8_t msg[8];
+    uint64_t peer=checkedPeer(fd,"org.uaetheria.spike-c2.host-supervisor",0);
+    int n=receiveRequest(fd,msg,8);
+    close(fd);
+    return n==5 && !memcmp(msg,"alive",5) ? peer : 0;
 }
 
 static int exact(int fd, uint8_t *out, size_t n, uint64_t deadline) {

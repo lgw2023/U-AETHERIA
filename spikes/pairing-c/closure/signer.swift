@@ -66,7 +66,21 @@ func certificate(
 }
 
 @main struct Signer {
-  static func transact(_ fd: Int32) throws -> Data {
+  struct Audit {
+    var role = "unverified"
+    var operation = "unknown"
+    var generation = "unknown"
+    var reason = "peer"
+    let correlation = UUID().uuidString.lowercased()
+
+    func persist(_ ledger: Ledger, _ outcome: String) throws {
+      // Only closed enums, compiled constants and a local UUID enter audit rows.
+      try ledger.exec("CREATE TABLE IF NOT EXISTS audit(run TEXT,generation TEXT,operation TEXT,principal TEXT,result TEXT,reason TEXT,correlation TEXT)")
+      try ledger.exec("INSERT INTO audit VALUES('\(ClosureConfig.generation)','\(generation)','\(operation)','\(role)','\(outcome)','\(reason)','\(correlation)')")
+      try ledger.exec("DELETE FROM audit WHERE rowid <= (SELECT rowid FROM audit ORDER BY rowid DESC LIMIT 1 OFFSET 256)")
+    }
+  }
+  static func transact(_ fd: Int32, _ audit: inout Audit) throws -> Data {
     let admin = "org.uaetheria.spike-c2.management"
     let host = "org.uaetheria.spike-c2.supervisor"
     let management = authorizedPeer(fd, admin) == 1
@@ -75,6 +89,8 @@ func certificate(
       guard authorizedPeer(fd, principal) == 1 else { throw ClosureError.denied }
     }
     try checkPeer()
+    audit.role = principal
+    audit.reason = "frame"
     var bytes = [UInt8](repeating: 0, count: 8192)
     let n = receiveRequest(fd, &bytes, 8192)
     guard n > 0 else { throw ClosureError.denied }
@@ -82,6 +98,12 @@ func certificate(
     let raw = Data(bytes.prefix(Int(n)))
     guard let text = String(data: raw, encoding: .utf8) else { throw ClosureError.denied }
     let fields = text.components(separatedBy: "\n")
+    let operations = ["bootstrap","bind-verified","outer-acl","pair-fresh","attest","rotate","restore-check","revoke","quarantine","expire","retire","issue-client","issue-host"]
+    if let op = fields.first, operations.contains(op) { audit.operation = op }
+    audit.generation = fields.dropFirst().prefix(2).first(where: {
+      $0 == ClosureConfig.generation || $0 == ClosureConfig.nextGeneration
+    }) ?? "unknown"
+    audit.reason = "policy"
     let root = try HostRoot()
     try checkPeer()
     let ledger = try Ledger(management && text == "bootstrap")
@@ -111,8 +133,11 @@ func certificate(
 
       case "bootstrap":
         try ledger.exec(
-          "CREATE TABLE policy(generation TEXT,pairing TEXT,operation TEXT,spki TEXT,state TEXT,until INTEGER,version TEXT); CREATE TABLE root_pin(spki TEXT); CREATE TABLE issued(key TEXT PRIMARY KEY,digest TEXT,cert TEXT,generation TEXT,operation TEXT,issued_at INTEGER); CREATE TABLE grant_history(challenge TEXT PRIMARY KEY,generation TEXT,pairing TEXT,payload TEXT,spki TEXT,current INTEGER)"
+          "CREATE TABLE policy(generation TEXT,pairing TEXT,operation TEXT,spki TEXT,state TEXT,until INTEGER,version TEXT); CREATE TABLE supervisor(instance TEXT); CREATE TABLE root_pin(spki TEXT); CREATE TABLE issued(key TEXT PRIMARY KEY,digest TEXT,cert TEXT,generation TEXT,operation TEXT,issued_at INTEGER); CREATE TABLE grant_history(challenge TEXT PRIMARY KEY,generation TEXT,pairing TEXT,payload TEXT,spki TEXT,current INTEGER)"
         )
+        let instance = guardInstance(ClosureConfig.supervisor)
+        guard instance != 0 else { throw ClosureError.denied }
+        try ledger.exec("INSERT INTO supervisor VALUES('\(instance)')")
         let key = try root.bootstrap()
         try ledger.exec("INSERT INTO root_pin VALUES('\(hex(key.publicKey.derRepresentation))')")
         reply = try certificate(key, key.publicKey, 0)
@@ -164,6 +189,9 @@ func certificate(
         let spki = Data(base64Encoded: fields[4])
       else { throw ClosureError.denied }
       func active() throws {
+        let instance = guardInstance(ClosureConfig.supervisor)
+        guard instance != 0, try ledger.row("SELECT instance FROM supervisor") == [String(instance)]
+        else { throw ClosureError.denied }
         guard
           try ledger.row(
             "SELECT state FROM policy WHERE generation='\(fields[2])' AND pairing='\(fields[3])' AND operation='\(fields[0])' AND spki='\(fields[4])' AND version='2' AND until>unixepoch()"
@@ -192,6 +220,7 @@ func certificate(
         reply = data
       } else {
         // Count committed new serials under the same write lock. Lost-response retries are free.
+        audit.reason = "limit"
         let budget = fields[0] == "issue-host" ? 2 : 6
         guard
           let counts = try ledger.row(
@@ -199,6 +228,7 @@ func certificate(
           ),
           let total = Int(counts[0]), let recent = Int(counts[1]), total < 12, recent < budget
         else { throw ClosureError.denied }
+        audit.reason = "issue-transaction"
         reply = try certificate(
           hardware, P256.Signing.PublicKey(derRepresentation: spki),
           fields[0] == "issue-client" ? 2 : 1)
@@ -224,6 +254,8 @@ func certificate(
       try active()
     }
     try checkPeer()
+    audit.reason = "commit"
+    try audit.persist(ledger, "accepted")
     try ledger.exec("COMMIT")
     return reply
   }
@@ -235,11 +267,17 @@ func certificate(
     let fd = acceptPeer()
     guard fd >= 0 else { exit(2) }
     defer { close(fd) }
+    var audit = Audit()
     do {
-      let reply = try transact(fd)
+      let reply = try transact(fd, &audit)
       _ = reply.withUnsafeBytes { writeFrame(fd, $0.baseAddress, UInt32(reply.count)) }
     } catch {
-      fputs("signer denied \((error as NSError).code)\n", stderr)
+      do {
+        let failed = try Ledger(true)
+        try audit.persist(failed, "denied")
+        try failed.exec("COMMIT")
+      } catch { fputs("audit unavailable\n", stderr) }
+      fputs("signer denied\n", stderr)
       exit(1)
     }
   }
