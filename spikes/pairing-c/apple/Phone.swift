@@ -326,6 +326,22 @@ final class PhoneOperations: @unchecked Sendable {
     Self.operations.queue.async {
       do {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        if mode == "integrated" {
+          try attendedSession()
+          return
+        }
+        if mode == "binding-public" {
+          let store = try installation()
+          let (binding, key) = try store.load()
+          receipt(
+            mode,
+            [
+              "spki": try InstallationStore.publicKey(key).derRepresentation.base64EncodedString(),
+              "fp": binding.fingerprint, "id": binding.installation.uuidString,
+              "marker": binding.marker.uuidString,
+            ])
+          return
+        }
         if mode == "offline" {
           receipt(mode, try preflight())
           return

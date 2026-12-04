@@ -27,12 +27,12 @@ def cmd(*args, **kw):
     return subprocess.run(args, check=True, **kw)
 
 
-def test(out, identity):
+def test(out, identity, phone=None):
     with tempfile.TemporaryDirectory(prefix="c2-supervised-", dir="/tmp") as tmp:
-        exercise(out, identity, Path(tmp))
+        exercise(out, identity, Path(tmp), phone)
 
 
-def exercise(out, identity, private):
+def exercise(out, identity, private, phone):
     if not os.environ.get("C2_TEST_KEYCHAIN"):
         raise SystemExit(
             "set C2_TEST_KEYCHAIN to the new synthetic.keychain-db in the new run directory"
@@ -53,6 +53,18 @@ def exercise(out, identity, private):
         ).decode()
 
     client, server = map(spki, keys)
+    if phone:
+        key = serialization.load_der_public_key(
+            base64.b64decode(phone["spki"], validate=True)
+        )
+        if (
+            not isinstance(key, ec.EllipticCurvePublicKey)
+            or not isinstance(key.curve, ec.SECP256R1)
+            or hashlib.sha256(base64.b64decode(phone["spki"])).hexdigest()
+            != phone["fp"]
+        ):
+            raise ValueError("phone SPKI mismatch")
+        client = phone["spki"]
     config = dict(
         keychain=str(keychain),
         ledger=str(out / "ledger.sqlite"),
@@ -237,6 +249,27 @@ def exercise(out, identity, private):
             time.sleep(0.03)
         root = x509.load_der_x509_certificate(call("bootstrap", ADMIN, "bootstrap"))
         root.verify_directly_issued_by(root)
+        if phone:
+            from attended import ceremony
+
+            host = x509.load_der_x509_certificate(
+                call("host leaf", HOST, leaf("issue-host", server, str(uuid4())))
+            )
+            try:
+                ceremony(
+                    out,
+                    phone,
+                    root,
+                    host,
+                    keys[1],
+                    lambda: call("phone leaf", HOST, leaf("issue-client", client)),
+                    lambda op: call(op, ADMIN, op),
+                    pair,
+                    private / "state",
+                )
+            finally:
+                call("retire", ADMIN, "retire")
+            return
         call("outer decrypt ACL", ADMIN, "outer-acl")
         call("same hardware wrapped restore", ADMIN, "restore-check")
         msg = leaf("issue-client", client)
@@ -494,4 +527,8 @@ def exercise(out, identity, private):
 
 
 if __name__ == "__main__":
-    test(Path(sys.argv[1]).resolve(), sys.argv[2])
+    test(
+        Path(sys.argv[1]).resolve(),
+        sys.argv[2],
+        json.loads(Path(sys.argv[3]).read_bytes()) if len(sys.argv) > 3 else None,
+    )

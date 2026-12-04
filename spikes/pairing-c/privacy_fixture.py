@@ -33,6 +33,7 @@ def project(folder, inputs):
     for file in (
         "Probe.swift",
         "Phone.swift",
+        "AttendedSession.swift",
         "BoundInstallation.swift",
         "Transport.swift",
     ):

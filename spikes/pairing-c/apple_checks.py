@@ -39,6 +39,7 @@ def compile_for(sdk, target, name, out, *linker):
         SOURCE / "BoundInstallation.swift",
         SOURCE / "Transport.swift",
         SOURCE / name,
+        *([SOURCE / "AttendedSession.swift"] if name == "Phone.swift" else []),
         "-o",
         out,
         *linker,
