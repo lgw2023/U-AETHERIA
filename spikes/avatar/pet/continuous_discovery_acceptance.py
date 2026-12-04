@@ -1,4 +1,4 @@
-"""A30 Host/DSH discovery through the native A29 exact-version controls."""
+"""Host/DSH discovery through the native exact-version controls."""
 import argparse
 import asyncio
 from contextlib import closing
@@ -25,12 +25,14 @@ from m0.tests.integration import gone
 from m0.tests.provider import provider
 
 CASES = (
-    ("下雨的时候我才喝姜茶。", "preference.drink", "我喜欢喝什么？", ["下雨的时候", "才"]),
-    ("我想读带地图的航海小说。", "interest.reading", "我想读什么小说？", ["想读", "带地图的"]),
+    ("下雨天我才喝热豆浆。", "下雨的时候我才喝姜茶。", "preference.drink", "我喜欢喝什么？", ["下雨的时候", "才"]),
+    ("我最近想读带插图的历史小说。", "我想读带地图的航海小说。", "interest.reading", "我想读什么小说？", ["想读", "带地图的"]),
+    ("点粥时我爱加一把芝麻。", "点粥时我爱加一把花生碎。", "preference.food", "我爱吃什么？", ["点粥时", "一把"]),
+    ("我睡觉前会去阳台给花浇水。", "我晚上会去阳台给花浇水。", "schedule.routine", "我晚上的作息是什么？", ["晚上", "去阳台"]),
 )
 
 
-def exercise(opts, index, text, topic, question, qualifiers):
+def exercise(opts, index, local_text, text, topic, question, qualifiers):
     out = opts.output / topic
     out.mkdir()
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp, provider() as endpoint:
@@ -51,7 +53,6 @@ def exercise(opts, index, text, topic, question, qualifiers):
             manager(pet)
             choose(pet, "local", "本机发现已开启")
             back(pet)
-            local_text = "下雨天我才喝热豆浆。" if index == 0 else "我最近想读带插图的历史小说。"
             ask(pet, core, scope, local_text)
             local = ipc(core, "cognition_status", **binding)
             assert len(local["items"]) == len(endpoint.requests) == 1 and local["used"] == local["sent"] == 0

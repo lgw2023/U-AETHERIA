@@ -5,6 +5,7 @@ import unicodedata
 
 from .identity import Rejected
 from .memory_extractor import Claim, SENSITIVE
+from .owner_fact_patterns import FACTS
 from .proactive_generation import LINK
 
 RULES = "owner-extractive-zh-1"
@@ -63,8 +64,13 @@ def selection(source, start, end):
     if before and (before.count("“") > before.count("”") or before.count("「") > before.count("」")
                    or before.count('"') % 2 or re.search(r"(?:举例|假设|转述|原话|他说|她说)[：:，,]", before)):
         raise Rejected("ineligible_selection")
-    if start and source[start-1] in "，," and DEPENDENT.search(SENTENCE.split(before)[-1]):
-        raise Rejected("ineligible_selection")
+    if start and source[start-1] in "，,":
+        prefix = SENTENCE.split(before)[-1]
+        # A time or meal clause in a recognized fact belongs to the selection.
+        if DEPENDENT.search(prefix) or any(
+            FACTS[topic].fullmatch(prefix + text) for topic in ("schedule.routine", "preference.food")
+        ):
+            raise Rejected("ineligible_selection")
     clause = text.rstrip("。！？!?；;")
     periods = list(PERIOD.finditer(clause))
     if (not safe(text) or text.endswith(("？","?")) or len(text) > 1000 or len(text.encode()) > 4096 or
@@ -75,7 +81,13 @@ def selection(source, start, end):
 
 
 def editable(topic, value):
-    return topic in TOPICS and safe(value) and len(value) <= 180 and bool(re.search(TOPICS[topic], value))
+    if topic not in TOPICS or not safe(value) or len(value) > 180:
+        return False
+    if re.search(TOPICS[topic], value):
+        return True
+    # For meals and routines a full first-person statement also supplies topic
+    # evidence. A time word or a dish mentioned in isolation is insufficient.
+    return topic in ("schedule.routine", "preference.food") and bool(FACTS[topic].fullmatch(value))
 
 
 def result(raw, selected):
