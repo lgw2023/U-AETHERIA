@@ -70,6 +70,15 @@ enum BrowseInputError: Error { case missing, expired, damaged }
           runFixture()
           return
         }
+        if let deadline = (try? publicInputs())?.0.expires {
+          DispatchQueue.main.asyncAfter(deadline: .now() + max(0, deadline - Date().timeIntervalSince1970)) {
+            invalidateBrowse()
+            status = "本次查找已结束：输入已过期。"
+            receipt("resource-expired", [:])
+          }
+        } else if case .failure(BrowseInputError.expired) = Result(catching: { try publicInputs() }) {
+          status = "本次查找已结束：输入已过期。"
+        }
       }
     }
   }

@@ -141,9 +141,42 @@ def integrate(
             platform="iOS",
             version="fixture",
         )
+        if not point:
+            # Signer commits first. The Authority transaction then fails on its pending update.
+            with authority.tx() as db:
+                db.execute(
+                    "CREATE TRIGGER abort_pending BEFORE UPDATE OF state ON challenge "
+                    "WHEN NEW.state='pending' BEGIN SELECT RAISE(ABORT,'fixture'); END"
+                )
+            assert wire("redeem", body) == DENIED
+            with authority.tx() as db:
+                assert (
+                    db.execute(
+                        "SELECT state FROM challenge WHERE id=?", (challenge["id"],)
+                    ).fetchone()[0]
+                    == "issued"
+                )
+                assert all(
+                    db.execute("SELECT count(*) FROM " + table).fetchone()[0] == 0
+                    for table in ("pairing", "session", "installation_binding")
+                )
+                db.execute("DROP TRIGGER abort_pending")
+            with sqlite3.connect(out / "ledger.sqlite") as db:
+                (committed,) = db.execute(
+                    "SELECT cert FROM issued WHERE key=?", (challenge["id"],)
+                ).fetchone()
         pending = wire("redeem", body)
         assert pending["result"] == "pending"
         peer = x509.load_pem_x509_certificate(pending["certificate"].encode())
+        if not point:
+            import base64
+
+            assert peer.public_bytes(serialization.Encoding.DER) == base64.b64decode(
+                committed
+            )
+            print(
+                "signer committed / Authority aborted: exact retry returned identical certificate"
+            )
         identity = pem("client", peer.public_bytes(PEM)), keyfile("client-key", keys[0])
         assert wire("bootstrap", {"operation": uid()}) == DENIED
 

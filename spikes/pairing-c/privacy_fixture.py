@@ -209,7 +209,7 @@ class Registration:
         self.ref = None
 
 
-def run(interface, folder, seconds, *, helper=None, simulated_decision=None, context=None):
+def run(interface, folder, seconds, *, helper=None, simulated_decision=None, context=None, prepared=None):
     if simulated_decision and (interface != "lo0" or not helper):
         raise ValueError("automated decisions require a Simulator loopback fixture")
     if helper and context is None:
@@ -220,7 +220,7 @@ def run(interface, folder, seconds, *, helper=None, simulated_decision=None, con
             async with managed_host() as host:
                 await asyncio.to_thread(run, interface, folder, seconds, helper=helper,
                                         simulated_decision=simulated_decision,
-                                        context=(asyncio.get_running_loop(), host))
+                                        context=(asyncio.get_running_loop(), host), prepared=prepared)
         return asyncio.run(supervised())
     if helper:
         from c3.phone_host import PhoneHost
@@ -247,7 +247,10 @@ def run(interface, folder, seconds, *, helper=None, simulated_decision=None, con
         ):
             raise ValueError("select an interface with a private IPv4 address")
         scope = ["-i", interface]
-    ca, key, ident = Issuer(), new_key(), uid()
+    ca, ident, expires = prepared or (Issuer(), uid(), time.time() + seconds)
+    if expires <= time.time():
+        raise ValueError("test window ended before startup")
+    key = new_key()
     dns = ident + ".local"
     with tempfile.TemporaryDirectory() as temp, socket.socket() as listener:
         leaf, private = Path(temp) / "leaf", Path(temp) / "key"
@@ -270,7 +273,7 @@ def run(interface, folder, seconds, *, helper=None, simulated_decision=None, con
         listener.settimeout(0.25)
         _, port = listener.getsockname()
         public = dict(
-            expires=time.time() + seconds,
+            expires=expires,
             run=ident,
             anchor=base64.b64encode(ca.cert.public_bytes(DER)).decode(),
             candidates=[dict(name="valid", port=port, dns=dns, expected=True)],
@@ -320,7 +323,7 @@ def run(interface, folder, seconds, *, helper=None, simulated_decision=None, con
             stdout=subprocess.DEVNULL,
         )
         try:
-            end = time.monotonic() + seconds
+            end = time.monotonic() + min(seconds, expires-time.time())
             while time.monotonic() < end and not (context and context[1].stopping.is_set()):
                 if registration.poll() is not None:
                     raise RuntimeError("Bonjour registration stopped")

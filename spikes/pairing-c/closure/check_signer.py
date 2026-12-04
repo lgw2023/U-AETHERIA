@@ -715,6 +715,28 @@ def quota_cases(config, call, leaf, grant, client, payload, generation, pairing)
         False,
     )
 
+    for count in range(1, 13):
+        if count > 1 and count % 2 == 1:
+            with sqlite3.connect(config["ledger"]) as db:
+                db.execute(
+                    "UPDATE issued SET issued_at=issued_at-65 WHERE operation='issue-host'"
+                )
+        host_request = leaf(
+            "issue-host", config["hostSPKI"], str(uuid4()), generation, pairing
+        )
+        host_cert = call("host cumulative " + str(count), HOST, host_request)
+    with sqlite3.connect(config["ledger"]) as db:
+        db.execute(
+            "UPDATE issued SET issued_at=issued_at-65 WHERE operation='issue-host'"
+        )
+    call(
+        "host thirteenth serial",
+        HOST,
+        leaf("issue-host", config["hostSPKI"], str(uuid4()), generation, pairing),
+        False,
+    )
+    assert call("host twelfth cached", HOST, host_request) == host_cert
+
 
 if __name__ == "__main__":
     import argparse
