@@ -114,6 +114,18 @@ class ContinuousTests(unittest.TestCase):
         ):
             self.assertFalse(assisted_claim.editable(topic, text))
 
+    def test_manual_selection_keeps_adjacent_conditions(self):
+        for fact in ("我晚上会去阳台给花浇水", "点粥时我爱加一把花生碎"):
+            for message in ("下雨时，" + fact + "。", fact + "，但只限周末。",
+                            "这里举个例子，" + fact + "。"):
+                start = message.index(fact)
+                with self.subTest(message=message), self.assertRaisesRegex(Rejected, "ineligible_selection"):
+                    assisted_claim.selection(message, start, start + len(fact))
+            for message in ("我喜欢喝红茶，" + fact + "。", fact + "，我喜欢喝红茶。",
+                            "就我而言，" + fact + "。", "下雨了。" + fact + "。"):
+                start = message.index(fact)
+                self.assertEqual(assisted_claim.selection(message, start, start + len(fact)), fact)
+
     def test_completion_and_opportunity_commit_or_rollback_together(self):
         s=self.store
         s.submit("old","我喜欢喝红茶。",scope=self.scope)
