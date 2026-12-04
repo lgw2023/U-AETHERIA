@@ -5,7 +5,7 @@ from . import assisted_claim, role_observation
 from .assisted_memory import hash_text
 from .identity import Rejected, now_ms
 
-RULES = "whole-owner-zh-1"
+RULES = "whole-owner-zh-2"
 DAY = 86_400_000
 
 # A closed grammar over complete messages. A25's selection and registered
@@ -20,11 +20,59 @@ PATTERNS = {
     "schedule.workday": r"我的工作日是周[一二三四五六日](?:到周[一二三四五六日])?",
     "schedule.routine": r"我(?:每天|每晚|每早|每周[一二三四五六日]|周末|睡前)(?:有整理书桌的习惯|整理书桌|读书|散步)",
 }
-FACTS = {topic: re.compile("(?:" + pattern + ")[。！!]?", re.UNICODE) for topic, pattern in PATTERNS.items()}
+# Bound both the action and its object. Only the subject's own utterance may
+# match; the optional comma separates a time/topic phrase from that subject.
+COMMA = r"[，,]?"
+TIME = r"(?:工作日里?|周末|每天|每晚|每早|早晨|早上|清晨|晚上|睡前|平时)"
+HABIT = r"(?:一般|通常|总是|习惯|常常|经常|喜欢|爱|会)"
+DAY_NAME = r"(?:周|星期|礼拜)[一二三四五六日天]"
+SPAN = DAY_NAME + r"(?:到|至)" + DAY_NAME
+TEA = r"(?:桂花|茉莉|蜜桃|柚子|薄荷|生姜|姜)?(?:乌龙茶|乌龙|红茶|绿茶|花茶|茶)"
+BEVERAGE = "(?:" + TEA + "|" + DRINK + ")"
+BOOK = r"(?:带(?:有)?(?:地图|插图|注释)的)?(?:短篇|长篇)?(?:航海|推理|科幻|历史)?(?:小说|散文|诗集|漫画)"
+ORDER = r"(?:平时|一般|通常|常常|习惯|会)(?:点|选|要)(?:一杯)?"
+CONDITION = r"(?:下雨|下雪|天冷|降温)(?:的时候|时|天)?"
+MEAL = r"(?:点|吃)(?:面条|面|米饭|意面|汤面|拌面)"
+SIDE = r"加(?:上)?(?:一份|一些|一点|点|一个)?(?:青菜|蔬菜|鸡蛋|香菜|葱花|豆腐)"
+SHELF = r"(?:会|一般|通常|总是|习惯)?先(?:看|去看|找)" + BOOK + r"(?:那|这)一排"
+READ_REPLY = r"(?:看|读)(?:回复|回答|解释)(?:时|的时候)"
+FIRST = HABIT + r"先(?:看|找|读)(?:一句)?(?:结论|摘要|要点|重点)"
+PLACE_ACTION = (r"(?:去|到|在)(?:阳台|院子|花园)(?:里|上)?(?:给花浇水|浇花)"
+                r"|(?:去|到|在)(?:书房|房间)(?:里)?(?:读书|整理书桌)"
+                r"|(?:去|到|在)(?:公园|楼下|小区)(?:里)?散步")
+FAMILIES = {
+    "preference.drink": (
+        WHEN + r"(?:喝东西|点饮料|喝饮料)(?:时|的时候)?" + COMMA + "我" + ORDER + BEVERAGE,
+        CONDITION + COMMA + r"我才(?:喝|点)" + BEVERAGE,
+        r"我(?:只有|只在)" + CONDITION + r"才喝" + BEVERAGE,
+    ),
+    "preference.food": (
+        MEAL + r"(?:时|的时候)" + COMMA + r"我" + HABIT + SIDE,
+        "我" + MEAL + r"(?:时|的时候)" + HABIT + SIDE,
+    ),
+    "interest.reading": (
+        WHEN + r"我(?:" + TIME + r")?逛书店(?:时|的时候)?" + SHELF,
+        r"逛书店(?:时|的时候)" + COMMA + "我" + SHELF,
+        r"我(?:现在|最近|这阵子|目前)?想(?:读|看)(?:一本)?" + BOOK,
+    ),
+    "preference.communication": (
+        "我" + READ_REPLY + FIRST, READ_REPLY + COMMA + "我" + FIRST,
+    ),
+    "schedule.workday": (
+        "我把" + SPAN + r"(?:排成|排为|安排为|定为|设为)(?:我的)?(?:工作日|上班日)",
+        SPAN + r"是我的(?:工作日|上班日)",
+    ),
+    "schedule.routine": (
+        "我" + TIME + r"(?:会|习惯|常常)?(?:" + PLACE_ACTION + ")",
+        TIME + COMMA + r"我(?:会|习惯|常常)?(?:" + PLACE_ACTION + ")",
+    ),
+}
+FACTS = {topic: re.compile("(?:" + "|".join((pattern, *FAMILIES[topic])) + ")[。！!]?")
+         for topic, pattern in PATTERNS.items()}
 
 
 def classify(text):
-    if not isinstance(text, str) or not 1 <= len(text) <= 180 or len(text.encode()) > 720:
+    if not isinstance(text, str) or not 1 <= len(text) <= 180 or len(text.encode(errors="surrogatepass")) > 720:
         return None
     for topic, pattern in FACTS.items():
         if pattern.fullmatch(text) and assisted_claim.editable(topic, text):
