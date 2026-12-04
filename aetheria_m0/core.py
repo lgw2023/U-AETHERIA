@@ -703,7 +703,7 @@ class Core:
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
-                    "continuous_dsh_pid": self.continuous.pid, "reflection_dsh_pid": self.reflection.pid, "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+                    "local_memory_model_pid": self.continuous.model_pid, "continuous_dsh_pid": self.continuous.pid, "reflection_dsh_pid": self.reflection.pid, "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
         if method in PROACTIVE_INPUTS:
             try:
                 scope = self.request_scope(request)

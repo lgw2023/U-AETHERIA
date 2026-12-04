@@ -186,6 +186,74 @@ def installed_assisted(core, scope, act, press, endpoint):
                 extraction=endpoint.requests[1],ordinary=endpoint.requests[2],real_provider_http=0)
 
 
+def installed_selection_sequence(core, scope, out, act, press, endpoint):
+    from aetheria_m0.assisted_claim import INSTRUCTION as extraction_instruction
+    fixtures = Path(__file__).resolve().parents[3] / "m0/tests/fixtures/manual_selection_mac.json"
+    cases = json.loads(fixtures.read_text())
+    # Start with the original installed-app sequence (reported speech, lost qualifier, independent clause).
+    cases = cases[-3:] + cases[:-3]
+    title = "角色记忆"
+    observations = []
+    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        def counts():
+            attempts = db.execute("SELECT count(*) FROM extraction_attempts").fetchone()[0]
+            return len(endpoint.requests), attempts
+
+        def read():
+            return act("memory-read", title)
+
+        def preview(case):
+            source, quote = case["source"], case["selection"]
+            start, end = case["start"], case["end"]
+            assert source[start:end] == quote and source.count(quote) == 1
+            utf16 = [len(source[:i].encode("utf-16-le")) // 2 for i in (start, end)]
+            press("memory-select", title, quote)
+            selected = until(read, lambda r: r and r["evidence"] == source and r["selection_utf16"] == utf16)
+            save(out / "last-selection.json", dict(case=case, window=selected, completed=len(observations)))
+            press("companion-press", title, "核对选段")
+            if case["expected"] == "allow":
+                expected = f"固定指令\n{extraction_instruction}\n\n准确选段\n{quote}"
+                result = until(read, lambda r: r and r["evidence"] == expected)
+            else:
+                result = until(read, lambda r: r and "请选择符合所选观察主题的本人完整陈述" in r["labels"]
+                               and r["evidence"] == source)
+            return dict(selected=selected, result=result)
+
+        for case in cases:
+            before = counts()
+            source = case["source"]
+            press("input", source)
+            press("press", "发送")
+            seq, = until(lambda: db.execute("""
+                SELECT h.seq FROM conversation_history h JOIN turns t USING(operation)
+                JOIN conversation_turns q USING(operation)
+                WHERE q.conversation_id=? AND h.kind='user' AND h.content=? AND t.state='completed'
+            """, (scope.conversation_id, source)).fetchone(), bool)
+            until(lambda: act("inspect"), lambda r: r and f"我　{source}\n\n回复　" in r["history"])
+            sent = counts()
+            assert sent == (before[0] + 1, before[1]), (before, sent)
+            press("press", title)
+            label = f"#{seq}　{source.splitlines()[0]}"
+            press("memory-source", title, label)
+            press("memory-selected", title, label)
+            press("companion-press", title, "模型辅助提取…")
+            until(read, lambda r: r and r["evidence"] == source)
+            result = preview(case)
+            assert counts() == sent, (case, counts(), sent)
+            observations.append(dict(seq=seq, **case, **result, preview_http=0, extraction_attempts=0))
+            save(out / "selection-sequence.json", observations)
+
+        # A second action for the same source must preserve an already loaded original.
+        press("companion-press", title, "模型辅助提取…")
+        until(read, lambda r: r and r["evidence"] == source and r["preview_enabled"])
+        press("memory-source", title, label)
+        press("memory-selected", title, label)
+        reselected = preview(case)
+        assert counts() == (len(cases), 0)
+    return dict(cases=observations, same_source_reselection=reselected, conversation=scope.conversation_id,
+                source_chat_loopback_http=len(cases), preview_http=0, extraction_attempts=0, real_provider_http=0)
+
+
 def installed_reflection(core, scope, act, press, endpoint, *, continuous=False):
     from m0.tests.assisted_persona_integration import CASES
     from aetheria_m0.reflection_contract import INSTRUCTION
@@ -320,10 +388,10 @@ def run(opts):
             route = configure_route(core,endpoint,calls=8,categories=PERSONA_CATEGORIES)
             env[route["credential_ref"]] = endpoint.key
             endpoint.responder = reply
-        elif opts.assisted:
+        elif opts.assisted or opts.selection_sequence:
             from assisted_memory_acceptance import reply
             args.start_host, args.provider_port = "live", None
-            route = configure_route(core,endpoint,calls=8,categories=MEMORY_CATEGORIES)
+            route = configure_route(core,endpoint,calls=16 if opts.selection_sequence else 8,categories=MEMORY_CATEGORIES)
             env[route["credential_ref"]] = endpoint.key
             endpoint.responder = reply
         elif opts.model:
@@ -356,6 +424,8 @@ def run(opts):
 
                 if opts.reflection or opts.continuous:
                     installed = installed_reflection(core,scope,act,press,endpoint,continuous=opts.continuous)
+                elif opts.selection_sequence:
+                    installed = installed_selection_sequence(core, scope, out, act, press, endpoint)
                 elif opts.assisted:
                     installed = installed_assisted(core, scope, act, press, endpoint)
                 elif opts.social:
@@ -443,7 +513,7 @@ def run(opts):
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.social or opts.assisted or opts.reflection or opts.continuous:
+    if opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
                                     renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
         return
@@ -460,6 +530,7 @@ if __name__ == "__main__":
     cli.add_argument("--continuous", action="store_true")
     cli.add_argument("--reflection", action="store_true")
     cli.add_argument("--assisted", action="store_true")
+    cli.add_argument("--selection-sequence", action="store_true")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")

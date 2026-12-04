@@ -22,9 +22,11 @@ def time_bound(value):
 class Memory:
     def __init__(self, db, identity, extractor=None):
         self.db = db
-        self.result_table = "model_memory_results" if db.execute("PRAGMA user_version").fetchone()[0] >= 21 else "assisted_results"
-        self.observations = db.execute('PRAGMA user_version').fetchone()[0] >= 20
-        self.assisted = db.execute('PRAGMA user_version').fetchone()[0] >= 19
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        self.full_message = version >= 22
+        self.result_table = "model_memory_results" if version >= 21 else "assisted_results"
+        self.observations = version >= 20
+        self.assisted = version >= 19
         self.identity = identity
         self.extractor = extractor if extractor is not None else LocalChineseExtractor()
 
@@ -217,7 +219,16 @@ class Memory:
                                                  (ref["evidence_id"],)).fetchone()
                     if result:
                         ref["quote"] = result[0]
+                        ref.update(self.quote_span(ref["evidence_id"]))
         return {"items": rows[:limit], "next_cursor": rows[limit-1]["history_seq"] if len(rows) > limit else None}
+
+    def quote_span(self, evidence_id):
+        if self.full_message:
+            row = self.db.execute("SELECT start,end FROM local_discovery_spans WHERE evidence_id=?",
+                                  (evidence_id,)).fetchone()
+            if row:
+                return dict(row)
+        return {}
 
     def usable_ids(self, scope, permission, *, candidate=None, memory=None, version=None):
         # All supporting sources must satisfy the gate, including beyond the
@@ -261,10 +272,12 @@ class Memory:
         if "evidence_unavailable" in blocks:
             candidate["content"] = None
         if self.assisted and not blocks:
-            source = self.db.execute(f"""SELECT quote,proposed_value,qualifiers,rules_version FROM {self.result_table}
+            source = self.db.execute(f"""SELECT evidence_id,quote,proposed_value,qualifiers,rules_version FROM {self.result_table}
                                        WHERE candidate_id=? ORDER BY evidence_id LIMIT 1""", (candidate_id,)).fetchone()
             if source:
                 candidate["proposal"] = {**dict(source), "qualifiers": json.loads(source["qualifiers"])}
+                evidence_id = candidate["proposal"].pop("evidence_id")
+                candidate["proposal"].update(self.quote_span(evidence_id))
                 candidate["owner_edited"] = bool(self.db.execute(
                     "SELECT 1 FROM memory_reviews WHERE candidate_id=? AND action='edit' LIMIT 1",
                     (candidate_id,)).fetchone())
@@ -386,7 +399,10 @@ class Memory:
 
     def edit_candidate(self, scope, row, change):
         content = change.get("content", row["content"])
-        if not self.can_edit(row, content, assisted=row["created_by"] == "memory_extraction"):
+        from_local = self.full_message and self.db.execute("""
+            SELECT 1 FROM continuous_results JOIN local_discovery_spans USING(evidence_id)
+            WHERE candidate_id=? LIMIT 1""", (row["id"],)).fetchone() is not None
+        if not self.can_edit(row, content, assisted=row["created_by"] == "memory_extraction", local=from_local):
             raise Rejected("proposal_unverified")
         subject = change.get("subject_actor_id", row["subject_actor_id"])
         if subject is None:
@@ -408,10 +424,13 @@ class Memory:
         return {"candidate_id": row["id"], "status": "pending", "version": row["version"] + 1}
 
     @staticmethod
-    def can_edit(row, content, *, assisted):
+    def can_edit(row, content, *, assisted, local=False):
         if row["topic"].startswith("observation."):
             from .role_observation import eligible
             return eligible(row["topic"], content)
+        if local and assisted:
+            from .full_message_claim import editable
+            return row["memory_type"] == "fact" and editable(row["topic"], content)
         if assisted:
             from .assisted_claim import editable
             return row["memory_type"] == "fact" and editable(row["topic"], content)
@@ -445,7 +464,10 @@ class Memory:
             raise Rejected("evidence_unavailable")
         evidence = self.usable_ids(scope, permission, memory=memory_id, version=row["version"])
         content = change.get("content")
-        if not self.can_edit(row, content, assisted=self.assisted_version(memory_id, row["version"])):
+        from_local = self.full_message and self.db.execute("""
+            SELECT 1 FROM memory_source_links JOIN local_discovery_spans USING(evidence_id)
+            WHERE memory_id=? AND version=? LIMIT 1""", (memory_id, row["version"])).fetchone() is not None
+        if not self.can_edit(row, content, assisted=self.assisted_version(memory_id, row["version"]), local=from_local):
             raise Rejected("proposal_unverified")
         if row["valid_until"] is not None and row["valid_until"] <= timestamp:
             raise Rejected("evidence_unavailable")

@@ -100,7 +100,15 @@ int main(int argc, const char **argv) {
                     if ([action isEqual:@"memory-read"]) {
                         NSMutableArray *labels = [NSMutableArray new];
                         collectLabels(window,labels,12);
-                        return emit(@{@"labels":labels, @"evidence":attr(area,kAXValueAttribute) ?: @""});
+                        id preview = find(window,@"AXButton",@"核对选段",12);
+                        id value = attr(area,kAXSelectedTextRangeAttribute);
+                        CFRange range;
+                        NSArray *span = @[];
+                        if (value && CFGetTypeID((__bridge CFTypeRef)value) == AXValueGetTypeID() &&
+                            AXValueGetValue((__bridge AXValueRef)value,kAXValueCFRangeType,&range))
+                            span = @[@(range.location), @(range.location + range.length)];
+                        return emit(@{@"labels":labels, @"evidence":attr(area,kAXValueAttribute) ?: @"",
+                            @"preview_enabled":attr(preview,kAXEnabledAttribute) ?: @NO, @"selection_utf16":span});
                     }
                     if (argc != 6) return 4;
                     NSString *text = [NSString stringWithUTF8String:argv[5]];
