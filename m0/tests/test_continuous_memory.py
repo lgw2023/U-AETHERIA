@@ -72,6 +72,60 @@ class ContinuousTests(unittest.TestCase):
                 with self.subTest(value=rewrite), self.assertRaisesRegex(Rejected, "invalid_output"):
                     assisted_claim.result(json.dumps({**output, "value": rewrite}), selected)
 
+    def test_meals_reading_replies_and_routines_at_completion(self):
+        self.mode("local")
+        for topic, text in (
+            ("preference.food", "点米线时我常加一勺辣油。"),
+            ("preference.food", "我吃炒饭的时候通常配一份小菜。"),
+            ("preference.food", "吃饭时我习惯把鸡蛋留到最后。"),
+            ("interest.reading", "我这阵子想读配有插画的探险小说。"),
+            ("preference.communication", "我看长回复时总是先看最后的结论。"),
+            ("schedule.routine", "我睡觉前会在厨房泡好明早的燕麦。"),
+            ("schedule.routine", "每天早上，我会到窗边给薄荷浇水。"),
+        ):
+            with self.subTest(text=text):
+                event = source(self.store, self.scope, new_id(), text)
+                item = next(i for i in self.cmd("status")["items"] if i["source_event_id"] == event)
+                self.assertEqual((item["kind"], item["topic"], item["text"]), ("owner_fact", topic, text))
+
+    def test_topic_evidence_for_meals_and_routines(self):
+        for when in ("睡前", "睡觉前", "晚上"):
+            self.assertEqual(classify(f"我{when}会去窗边浇花。"), ("owner_fact", "schedule.routine"))
+        for text, topic in (
+            ("睡觉前，我会到阳台浇花。", "schedule.routine"),
+            ("点粥时，我爱放一撮芝麻。", "preference.food"),
+        ):
+            self.assertEqual(classify(text), ("owner_fact", topic))
+            self.assertEqual(assisted_claim.selection(text, 0, len(text)), text)
+            cut = text.index("我")
+            with self.assertRaisesRegex(Rejected, "ineligible_selection"):
+                assisted_claim.selection(text, cut, len(text))
+            payload = dict(kind="fact", topic=topic, quote=text, value=text[:-1], qualifiers=[])
+            claim, _ = assisted_claim.result(json.dumps(payload), text)
+            self.assertEqual((claim.subject_kind, claim.content), ("owner", text[:-1]))
+            for change in (dict(value=text[cut:-1]), dict(quote=text[cut:])):
+                with self.assertRaisesRegex(Rejected, "invalid_output"):
+                    assisted_claim.result(json.dumps({**payload, **change}), text)
+        for topic, text in (
+            ("schedule.routine", "我晚上喜欢喝红茶"),
+            ("preference.food", "点粥时我喜欢用短句回复"),
+            ("schedule.routine", "我同事睡觉前会到阳台浇花"),
+            ("preference.food", "我点粥时爱加一撮芝麻，也喜欢喝茶"),
+        ):
+            self.assertFalse(assisted_claim.editable(topic, text))
+
+    def test_manual_selection_keeps_adjacent_conditions(self):
+        for fact in ("我晚上会去阳台给花浇水", "点粥时我爱加一把花生碎"):
+            for message in ("下雨时，" + fact + "。", fact + "，但只限周末。",
+                            "这里举个例子，" + fact + "。"):
+                start = message.index(fact)
+                with self.subTest(message=message), self.assertRaisesRegex(Rejected, "ineligible_selection"):
+                    assisted_claim.selection(message, start, start + len(fact))
+            for message in ("我喜欢喝红茶，" + fact + "。", fact + "，我喜欢喝红茶。",
+                            "就我而言，" + fact + "。", "下雨了。" + fact + "。"):
+                start = message.index(fact)
+                self.assertEqual(assisted_claim.selection(message, start, start + len(fact)), fact)
+
     def test_completion_and_opportunity_commit_or_rollback_together(self):
         s=self.store
         s.submit("old","我喜欢喝红茶。",scope=self.scope)
