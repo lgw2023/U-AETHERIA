@@ -23,7 +23,7 @@ import sys
 import json
 from pki import PEM, enrollment, public_id
 from vfs import vfs
-from recovery import Recovery, digest, read_business, AUTH_TABLES
+from recovery import Admission, Recovery, digest, read_business, AUTH_TABLES
 
 
 def integrate(
@@ -38,8 +38,13 @@ def integrate(
     next_pairing,
     supervised_state,
     fresh_issue,
+    point=None,
 ):
-    with tempfile.TemporaryDirectory() as tmp, ExitStack() as cleanup, ExitStack() as live:
+    with (
+        tempfile.TemporaryDirectory() as tmp,
+        ExitStack() as cleanup,
+        ExitStack() as live,
+    ):
         tmp = Path(tmp)
 
         def pem(name, data):
@@ -75,21 +80,43 @@ def integrate(
         old.mkdir()
         previous = public_id(root.public_key())
         item = EpochItem(out / "anchor-item", out / "c3-anchor.keychain-db", uid())
-        subprocess.run(["clang","-O2","-Wno-deprecated-declarations","-framework","Security",
-                        "-framework","CoreFoundation",Path(__file__).resolve().parents[1]/"c3/anchor_item.c",
-                        "-o",item.binary],check=True)
-        subprocess.run(["codesign","-s","-","-f",item.binary],check=True)
-        subprocess.run(["security","create-keychain","-p",secrets.token_hex(24),item.keychain],check=True)
-        with_keys = ExitStack()
-        with_keys.callback(subprocess.run, ["security","delete-keychain",item.keychain], check=True)
-        cleanup.callback(with_keys.close)
+        subprocess.run(
+            [
+                "clang",
+                "-O2",
+                "-Wno-deprecated-declarations",
+                "-framework",
+                "Security",
+                "-framework",
+                "CoreFoundation",
+                Path(__file__).resolve().parents[1] / "c3/anchor_item.c",
+                "-o",
+                item.binary,
+            ],
+            check=True,
+        )
+        subprocess.run(["codesign", "-s", "-", "-f", item.binary], check=True)
+        subprocess.run(
+            ["security", "create-keychain", "-p", secrets.token_hex(24), item.keychain],
+            check=True,
+        )
+        cleanup.callback(
+            subprocess.run, ["security", "delete-keychain", item.keychain], check=True
+        )
         attestor = lambda: admin("attest")
         recovery = Recovery(home, attestor, item)
         business = b'[{"id":"scene-1","title":"Closure fixture"}]'
         (old / "business.json").write_bytes(business)
-        AnchoredAuthority(old/"auth",item.host,None,witness=old/"witness",item=item,enroll=True)
+        AnchoredAuthority(
+            old / "auth",
+            item.host,
+            None,
+            witness=old / "witness",
+            item=item,
+            enroll=True,
+        )
         recovery.record("READY_UNPAIRED", old.name, previous)
-        authority = recovery.open_service(VerifiedAuthority, issue, pairing)
+        authority = Admission(recovery, VerifiedAuthority, issue, pairing).require()
         server_key = keyfile("server-key", keys[1])
         endpoint = live.enter_context(
             listening(
@@ -190,7 +217,6 @@ def integrate(
         assert listing == ["business.json"]
         print("actual fixture backup manifest", listing, digest(business))
 
-
         registration = Registration(0xFFFFFFFF, "IOS13-Recovery-" + uid(), endpoint[1])
         live.callback(registration.close)
 
@@ -199,8 +225,6 @@ def integrate(
                 admin("quarantine")
             live.close()
             assert registration.ref is None
-
-
 
         next_roots = []
 
@@ -236,15 +260,48 @@ def integrate(
                         child.kill()
                         child.wait()
 
+        def checkpoint(phase):
+            if phase == point:
+                import os
+                import signal
+
+                assert registration.ref is None
+                from recovery import atomic
+
+                atomic(
+                    out / "cold-private.json",
+                    json.dumps(
+                        dict(
+                            point=phase,
+                            host=item.host,
+                            worker=os.getpid(),
+                            endpoint=endpoint,
+                            credentials=[peer.public_bytes(PEM).decode(), second],
+                        )
+                    ).encode(),
+                )
+                os.kill(os.getpid(), signal.SIGKILL)
+
         folder = recovery.restore(
-            backup / "business.json", digest(business), old, stop, local_confirm, rotate
+            backup / "business.json",
+            digest(business),
+            old,
+            stop,
+            local_confirm,
+            rotate,
+            checkpoint,
         )
+        checkpoint("switched")
         assert read_business(folder / "business.json") == business
         newpin = recovery.state()["pin"]
         assert newpin != previous
         # Reopen in a fresh interpreter with only trusted installation config and actual signer attestation.
-        cold = subprocess.run([sys.executable, Path(__file__).with_name("cold_probe.py"), out, item.host],
-                              input=json.dumps([peer.public_bytes(PEM).decode(), second]),text=True,check=True)
+        subprocess.run(
+            [sys.executable, Path(__file__).with_name("cold_probe.py"), out, item.host],
+            input=json.dumps([peer.public_bytes(PEM).decode(), second]),
+            text=True,
+            check=True,
+        )
         new = recovery.open_service(VerifiedAuthority)
         denied(lambda r, b: new.rpc(r, b, peer.public_bytes(PEM).decode()))
         with new.tx() as db:
@@ -283,11 +340,12 @@ def integrate(
             x509.SubjectAlternativeName
         ).value.get_values_for_type(x509.DNSName)[0]
 
-        authority = recovery.open_service(
+        authority = Admission(
+            recovery,
             VerifiedAuthority,
             lambda challenge, payload: fresh_issue("issue-client", challenge, payload),
             reserved_pairing=next_pairing,
-        )
+        ).require()
         endpoint = live.enter_context(
             listening(
                 Listener(
@@ -306,7 +364,7 @@ def integrate(
         ]:
             try:
                 call(endpoint, name, pin, "status", {}, ident)
-            except ssl.SSLError:
+            except (ssl.SSLError, ConnectionResetError, BrokenPipeError):
                 pass
             else:
                 raise AssertionError("old pin or certificate accepted")

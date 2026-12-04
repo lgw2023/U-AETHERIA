@@ -31,7 +31,18 @@ class EpochItem:
 
 
 class AnchoredAuthority(Authority):
-    def __init__(self, path, host, issuer, *, witness, item, enroll=False, replace=False, reserved_pairing=None):
+    def __init__(
+        self,
+        path,
+        host,
+        issuer,
+        *,
+        witness,
+        item,
+        enroll=False,
+        replace=False,
+        reserved_pairing=None,
+    ):
         if item.host != host:
             raise Quarantined("installation identity mismatch")
         self.item = item
@@ -45,7 +56,9 @@ class AnchoredAuthority(Authority):
             if not path.is_file() or not witness.is_file():
                 raise Quarantined("missing installation state")
             self.initial_epoch = None
-        super().__init__(path, host, issuer, witness=witness, reserved_pairing=reserved_pairing)
+        super().__init__(
+            path, host, issuer, witness=witness, reserved_pairing=reserved_pairing
+        )
         self.initial_epoch = None
 
     def verify_epoch(self, db):

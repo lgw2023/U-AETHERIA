@@ -82,6 +82,8 @@ def check(sim, out):
             finally:
                 simctl("terminate", sim, BUNDLE)
 
+        marker = stage("marker-contract")
+        assert marker.get("saveReadback") and marker.get("reopenQuarantined") and marker.get("missing"), marker
         offline = stage("offline")
         assert (
             offline.get("verified")

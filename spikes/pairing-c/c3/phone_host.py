@@ -29,7 +29,7 @@ class PhoneHost:
                 ).fetchone()[0]
                 for name in ("pairing", "session")
             }
-        self.audit(event, **rows)
+        self.audit(event, case=self.challenge, **rows)
 
     async def approve(self, ceremony):
         decision = asyncio.create_task(
@@ -96,7 +96,7 @@ class PhoneHost:
                         (self.auth.host, review["installation"], review["fingerprint"]),
                     ).fetchone()[0]
                 self.audit(
-                    "host-independent-verify",
+                    "host-independent-verify", case=self.challenge,
                     markerSHA256=hashlib.sha256(marker.encode()).hexdigest(),
                     spkiSHA256=review["fingerprint"],
                     installationSHA256=hashlib.sha256(

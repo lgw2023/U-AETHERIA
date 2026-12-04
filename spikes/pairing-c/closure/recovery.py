@@ -9,7 +9,7 @@ import stat
 from contextlib import closing
 from uuid import UUID, uuid4
 
-from authority import Authority, Quarantined
+from authority import Authority, DENIED, Quarantined
 
 AUTH_TABLES = (
     "pairing",
@@ -105,11 +105,18 @@ class Recovery:
                     (f"{(folder / 'witness').as_uri()}?mode=ro",),
                 )
                 Authority.verify_epoch(db)
-                if self.item and self.item.access("read") != db.execute(
-                    "SELECT stamp FROM epoch WHERE id=1").fetchone()[0]:
+                if (
+                    self.item
+                    and self.item.access("read")
+                    != db.execute("SELECT stamp FROM epoch WHERE id=1").fetchone()[0]
+                ):
                     raise Quarantined("independent epoch mismatch")
-                if state["phase"] == "READY_UNPAIRED" and db.execute(
-                    "SELECT 1 FROM pairing WHERE state='active' LIMIT 1").fetchone():
+                if (
+                    state["phase"] == "READY_UNPAIRED"
+                    and db.execute(
+                        "SELECT 1 FROM pairing WHERE state='active' LIMIT 1"
+                    ).fetchone()
+                ):
                     raise Quarantined("pairing control mismatch")
                 if db.execute("SELECT host FROM current_host").fetchall() != [
                     (self.item.host if self.item else state["pin"],)
@@ -124,8 +131,14 @@ class Recovery:
         if self.item is None:
             raise Quarantined("trusted installation required")
         folder = self.ready()
-        return authority_type(folder / "auth", self.item.host, issuer, witness=folder / "witness",
-                              item=self.item, reserved_pairing=reserved_pairing)
+        return authority_type(
+            folder / "auth",
+            self.item.host,
+            issuer,
+            witness=folder / "witness",
+            item=self.item,
+            reserved_pairing=reserved_pairing,
+        )
 
     def restore(
         self,
@@ -185,8 +198,15 @@ class Recovery:
         checkpoint("rotated")
         if self.item:
             from c3.anchored import AnchoredAuthority
-            auth = AnchoredAuthority(folder / "auth", self.item.host, None,
-                                     witness=folder / "witness", item=self.item, replace=True)
+
+            auth = AnchoredAuthority(
+                folder / "auth",
+                self.item.host,
+                None,
+                witness=folder / "witness",
+                item=self.item,
+                replace=True,
+            )
         else:
             auth = Authority(folder / "auth", new, None, witness=folder / "witness")
         with auth.tx() as db:
@@ -198,3 +218,27 @@ class Recovery:
         checkpoint("before-switch")
         self.record("READY_UNPAIRED", generation, new)
         return self.ready()
+
+
+class Admission:
+    """Cold entry point. Only a successfully opened Authority can own an endpoint."""
+
+    def __init__(self, recovery, authority_type, issuer=None, reserved_pairing=None):
+        self.authority = None
+        self.reason = None
+        try:
+            self.authority = recovery.open_service(
+                authority_type, issuer, reserved_pairing
+            )
+        except Quarantined as exc:
+            self.reason = str(exc)
+
+    def require(self):
+        if self.authority is None:
+            raise Quarantined(self.reason)
+        return self.authority
+
+    def rpc(self, route, body, certificate):
+        if self.authority is None:
+            return DENIED
+        return self.authority.rpc(route, body, certificate)

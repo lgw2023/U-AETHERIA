@@ -18,7 +18,10 @@ final class PhoneOperations: @unchecked Sendable {
   func valid(_ ticket: UUID) -> Bool { lock.withLock { ticket == current } }
 }
 
+enum BrowseInputError: Error { case missing, expired, damaged }
+
 @main struct PhoneProbe: App {
+  @Environment(\.scenePhase) private var phase
   @State private var status = "准备就绪"
   @State private var browser: NWBrowser?
   @State private var checking = false
@@ -56,9 +59,12 @@ final class PhoneOperations: @unchecked Sendable {
         }
         Button("记录锁屏读取与签名") { lockSample() }
         Button("取消查找") {
+          receipt("cancel-button", ["attempt": generation.uuidString])
           invalidateBrowse()
           status = "已取消"
         }
+      }.onChange(of: phase) { value in
+        receipt("lifecycle", ["state": String(describing: value)])
       }.onAppear {
         if CommandLine.arguments.contains("-fixture") {
           runFixture()
@@ -76,10 +82,34 @@ final class PhoneOperations: @unchecked Sendable {
   func browse() {
     invalidateBrowse()
     let current = generation
+    let attempt = current.uuidString
+    receipt("browse-button", ["attempt": attempt])
+    let inputs: Inputs
+    let anchor: SecCertificate
+    do {
+      (inputs, anchor) = try publicInputs()
+      guard let expiry = inputs.expires, expiry.isFinite, !inputs.candidates.isEmpty,
+        UUID(uuidString: inputs.run) != nil else { throw BrowseInputError.damaged }
+      DispatchQueue.main.asyncAfter(deadline: .now() + max(0, expiry - Date().timeIntervalSince1970)) {
+        guard generation == current else { return }
+        invalidateBrowse()
+        status = "本次查找已结束：输入已过期。"
+        receipt("window-ended", ["run": inputs.run, "attempt": attempt])
+      }
+    } catch {
+      let reason: String
+      switch error {
+      case BrowseInputError.missing: reason = "missing"; status = "无法查找：缺少测试输入。"
+      case BrowseInputError.expired: reason = "expired"; status = "本次查找已结束：输入已过期。"
+      default: reason = "damaged"; status = "无法查找：测试输入已损坏。"
+      }
+      receipt("browse-ended", ["attempt": attempt, "reason": reason])
+      return
+    }
     let b = NWBrowser(for: .bonjour(type: "_uae-spike._tcp", domain: "local."), using: .tcp)
     browser = b
     status = "正在查找"
-    if let inputs = try? publicInputs().0 { receipt("browse-start", ["run": inputs.run]) }
+    receipt("browse-start", ["run": inputs.run, "attempt": attempt])
     b.stateUpdateHandler = { state in
       guard generation == current else { return }
       switch state {
@@ -95,8 +125,8 @@ final class PhoneOperations: @unchecked Sendable {
     }
     b.browseResultsChangedHandler = { results, _ in
       guard generation == current, !checking else { return }
-      guard let (inputs, anchor) = try? publicInputs(), let candidate = inputs.candidates.first
-      else { return }
+      guard let expiry = inputs.expires, Date().timeIntervalSince1970 < expiry, let candidate = inputs.candidates.first
+      else { invalidateBrowse(); status = "本次查找已结束：输入已过期。"; return }
       guard
         let endpoint = results.map(\.endpoint).first(where: {
           if case .service(let name, _, _, _) = $0 { return name == "IOS13-" + inputs.run }
@@ -157,7 +187,7 @@ final class PhoneOperations: @unchecked Sendable {
         if current() { self.fingerprint = spki; status = "请在 Mac 核对安装公钥并处理配对请求。" }
       }
       try PhoneSession().exercise(transport, challenge, signature, binding: binding, current: current) { event in
-        receipt(event, ["run": inputs.run, "dns": candidate.dns, "spkiSHA256": spki,
+        receipt(event, ["run": inputs.run, "case": challenge["id"] ?? "", "dns": candidate.dns, "spkiSHA256": spki,
                         "markerSHA256": marker, "installationSHA256": installationID])
       }
       return spki
@@ -174,12 +204,17 @@ final class PhoneOperations: @unchecked Sendable {
     return fingerprint
   }
   func publicInputs() throws -> (Inputs, SecCertificate) {
-    guard let url = Bundle.main.url(forResource: "inputs", withExtension: "json") else {
-      throw CocoaError(.fileNoSuchFile)
+    var name = "inputs"
+    #if targetEnvironment(simulator) && IOS13_UI_FIXTURE
+      if let fixture = ProcessInfo.processInfo.environment["IOS13_INPUT"],
+         ["missing", "expired", "damaged"].contains(fixture) { name = fixture }
+    #endif
+    guard let url = Bundle.main.url(forResource: name, withExtension: "json") else {
+      throw BrowseInputError.missing
     }
     let inputs = try JSONDecoder().decode(Inputs.self, from: Data(contentsOf: url))
     if let expires = inputs.expires, Date().timeIntervalSince1970 >= expires {
-      throw BindingError.invalid
+      throw BrowseInputError.expired
     }
     guard let anchor = SecCertificateCreateWithData(nil, inputs.anchor as CFData) else {
       throw CocoaError(.fileReadCorruptFile)
@@ -190,6 +225,7 @@ final class PhoneOperations: @unchecked Sendable {
     let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     var entry = fields
     entry["event"] = event
+    entry["pid"] = ProcessInfo.processInfo.processIdentifier
     entry["time"] = Date().timeIntervalSince1970
     guard let bytes = try? JSONSerialization.data(withJSONObject: entry) else { return }
     let timeline = folder.appendingPathComponent("Timeline", isDirectory: true)
@@ -344,6 +380,29 @@ final class PhoneOperations: @unchecked Sendable {
     Self.operations.queue.async {
       do {
         let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #if targetEnvironment(simulator)
+        if mode == "marker-contract" {
+          let base = try installation()
+          let store = InstallationStore(service: base.service + ".marker-test",
+                                        markerURL: base.markerURL.appendingPathExtension("test"))
+          defer { try? store.clean() }
+          try store.requireMissing()
+          do { _ = try store.load(setExcluded: { _, _ in }); throw BindingError.invalid }
+          catch BindingError.quarantine {}
+          do { _ = try store.load(); throw BindingError.invalid } catch BindingError.quarantine {}
+          try store.clean()
+          _ = try store.load()
+          _ = try store.load()
+          var url = store.markerURL
+          var attributes = URLResourceValues()
+          attributes.isExcludedFromBackup = false
+          try url.setResourceValues(attributes)
+          do { _ = try store.load(); throw BindingError.invalid } catch BindingError.quarantine {}
+          try store.clean()
+          receipt(mode, ["missing": true, "saveReadback": true, "reopenQuarantined": true])
+          return
+        }
+        #endif
         if mode == "offline" {
           receipt(mode, try preflight())
           return

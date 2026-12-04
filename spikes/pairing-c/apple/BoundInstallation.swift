@@ -44,7 +44,13 @@ struct InstallationStore {
       SecItemCopyMatching(keyQuery as CFDictionary, nil) == errSecItemNotFound
     else { throw BindingError.quarantine }
   }
-  func load(readRecord: (() -> (OSStatus, Data?))? = nil) throws -> (Binding, SecKey) {
+  private func verifyMarker() throws {
+    let fresh = URL(fileURLWithPath: markerURL.path)
+    guard try fresh.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup == true
+    else { throw BindingError.quarantine }
+  }
+  func load(setExcluded: (inout URL, URLResourceValues) throws -> Void = { try $0.setResourceValues($1) },
+            readRecord: (() -> (OSStatus, Data?))? = nil) throws -> (Binding, SecKey) {
     let stored = readRecord?() ?? record.read()
     if stored.0 != errSecItemNotFound { try Self.check(stored.0) }
     // Only an actual ENOENT starts a fresh installation. Protected/corrupt data fails closed.
@@ -53,6 +59,7 @@ struct InstallationStore {
       where e.code == .fileReadNoSuchFile
     { data = nil }
     if let data {
+      try verifyMarker()
       let marker = try JSONDecoder().decode(Binding.self, from: data)
       guard let bytes = stored.1, try JSONDecoder().decode(Binding.self, from: bytes) == marker
       else {
@@ -92,12 +99,13 @@ struct InstallationStore {
     let binding = Binding(
       installation: UUID(), marker: UUID(), fingerprint: try Self.fingerprint(key))
     let bytes = try JSONEncoder().encode(binding)
-    try Self.check(record.save(bytes))
     try bytes.write(to: markerURL, options: [.atomic, .completeFileProtection])
     var url = markerURL
     var values = URLResourceValues()
     values.isExcludedFromBackup = true
-    try url.setResourceValues(values)
+    try setExcluded(&url, values)
+    try verifyMarker()
+    try Self.check(record.save(bytes))
     return (binding, key)
   }
   static func checkNonexportable(_ key: SecKey) throws {
