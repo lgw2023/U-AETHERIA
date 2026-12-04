@@ -42,6 +42,14 @@ BOUNDARY = re.compile(r"[，,。！？!?；;\n]")
 DEPENDENT = re.compile(r"比起|相比|要是|假如|如果|当.+时|以前|曾经|仅在|听说|举例|原话|转述|[说问][：:，,]?$")
 PERIOD = re.compile(r"(?:早上|上午|中午|下午|晚上|夜里|早晨|睡前|早餐|午餐|晚餐|平时|周末|工作日)")
 FRAMING = re.compile(r"^(?:说到(?:聊天|饮品|阅读)|谈到(?:聊天|饮品|阅读)|就我而言)[，,]")
+EXAMPLE_INTRO = re.compile(
+    r"(?:例如|比如|比方说|举(?:一个|个)?例(?:子)?|"
+    r"(?:^|是|为|作)(?:一[个条段种])?(?:虚构的?|假设的?)?(?:例句|例子|示例|反例|假设|转述)|"
+    r"(?:原话|引语|引文)(?:如下|是))$"
+)
+ATTACHED_CONDITION = re.compile(
+    r"只[有在限]|仅[在限]|如果|要是|除非|前提是|^(?:但|不过)|(?:时(?:候)?|的话|的日子|的情况下|期间)$"
+)
 
 
 def safe(text):
@@ -65,9 +73,14 @@ def selection(source, start, end):
     if before and (before.count("“") > before.count("”") or before.count("「") > before.count("」")
                    or before.count('"') % 2 or re.search(r"(?:举例|假设|转述|原话|他说|她说)[：:，,]", before)):
         raise Rejected("ineligible_selection")
-    left_cut = start > 0 and source[start-1] in "，,"
+    # A line break after the writer's comma does not detach the preceding condition.
+    previous = before.rstrip()
+    following = source[end:].lstrip()
+    if re.search(r"[?？][!?！？]*$", text) or re.match(r"[!！]*[?？]", following):
+        raise Rejected("ineligible_selection")
+    left_cut = previous.endswith(("，", ","))
     if left_cut:
-        prefix = SENTENCE.split(before)[-1]
+        prefix = SENTENCE.split(previous)[-1]
         # A time or meal clause in a recognized fact belongs to the selection.
         if DEPENDENT.search(prefix) or any(
             FACTS[topic].fullmatch(prefix + text) for topic in WHOLE_FACT_TOPICS
@@ -75,21 +88,37 @@ def selection(source, start, end):
             raise Rejected("ineligible_selection")
     clause = text.rstrip("。！？!?；;")
     periods = list(PERIOD.finditer(clause))
-    if (not safe(text) or text.endswith(("？","?")) or len(text) > 1000 or len(text.encode()) > 4096 or
+    if (not safe(text) or len(text) > 1000 or len(text.encode()) > 4096 or
             "我" not in clause or SENTENCE.search(clause) or (len(periods) > 1 and re.search(r"[，,]|但是|而|却", clause)) or
             re.search(r"还喜欢|也喜欢|而且|另外|同时|但是|但我|而我|[，,].*?(?:晚上|早上|周末|平时).*?(?:喝|吃|喜欢)", clause)):
         raise Rejected("ineligible_selection")
-    right_cut = end < len(source) and source[end] in "，," and not SENTENCE.fullmatch(text[-1])
-    if (left_cut or right_cut) and any(FACTS[topic].fullmatch(text) for topic in WHOLE_FACT_TOPICS):
-        # A comma can attach an omitted condition in either direction. Keep
-        # the selection only when the surrounding clauses stand on their own.
+    if not before and end == len(source):
+        return text
+    whole_topic = next((topic for topic in WHOLE_FACT_TOPICS if FACTS[topic].fullmatch(text)), None)
+    if whole_topic:
+        # An explicit example can introduce the next sentence, including on a new line.
+        last_clause = BOUNDARY.split(previous.rstrip(" ：:，,。！？!?；;"))[-1].strip()
+        needs_whole_fact = not re.search(TOPICS[whole_topic], text)
+        if EXAMPLE_INTRO.search(last_clause) or (needs_whole_fact and previous.endswith((":", "："))):
+            raise Rejected("ineligible_selection")
+        if (before.endswith("\n") and previous and not SENTENCE.fullmatch(previous[-1])
+                and ATTACHED_CONDITION.search(last_clause)):
+            raise Rejected("ineligible_selection")
+        right_cut = following.startswith(("，", ",")) and not SENTENCE.fullmatch(text[-1])
         adjacent = []
         if left_cut and not FRAMING.fullmatch(prefix):
             adjacent.append(prefix[:-1])
         if right_cut:
-            adjacent.append(SENTENCE.split(source[end+1:], maxsplit=1)[0])
-        for clause in adjacent:
-            if len(clause) > 180 or not any(pattern.fullmatch(clause) for pattern in FACTS.values()):
+            adjacent.append(SENTENCE.split(following[1:].lstrip(), maxsplit=1)[0])
+        for neighbour in adjacent:
+            neighbour = neighbour.strip()
+            if ATTACHED_CONDITION.search(neighbour) or EXAMPLE_INTRO.search(neighbour):
+                raise Rejected("ineligible_selection")
+            # Existing topic evidence is independent of whether this neighbour fits our grammar.
+            # The new fallback needs positive evidence that the adjacent clause stands alone.
+            if needs_whole_fact and (len(neighbour) > 180 or not any(
+                pattern.fullmatch(neighbour) for pattern in FACTS.values()
+            )):
                 raise Rejected("ineligible_selection")
     return text
 
