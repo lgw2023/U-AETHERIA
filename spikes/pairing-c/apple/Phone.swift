@@ -79,6 +79,7 @@ final class PhoneOperations: @unchecked Sendable {
     let b = NWBrowser(for: .bonjour(type: "_uae-spike._tcp", domain: "local."), using: .tcp)
     browser = b
     status = "正在查找"
+    if let inputs = try? publicInputs().0 { receipt("browse-start", ["run": inputs.run]) }
     b.stateUpdateHandler = { state in
       guard generation == current else { return }
       switch state {
@@ -102,6 +103,7 @@ final class PhoneOperations: @unchecked Sendable {
           return false
         })
       else { return }
+      receipt("bonjour-service-selected", ["run": inputs.run, "dns": candidate.dns])
       checking = true
       Self.operations.queue.async {
         let message: String
@@ -189,8 +191,11 @@ final class PhoneOperations: @unchecked Sendable {
     var entry = fields
     entry["event"] = event
     entry["time"] = Date().timeIntervalSince1970
-    try? JSONSerialization.data(withJSONObject: entry).write(
-      to: folder.appendingPathComponent(event + ".json"), options: .atomic)
+    guard let bytes = try? JSONSerialization.data(withJSONObject: entry) else { return }
+    let timeline = folder.appendingPathComponent("Timeline", isDirectory: true)
+    try? FileManager.default.createDirectory(at: timeline, withIntermediateDirectories: true)
+    try? bytes.write(to: timeline.appendingPathComponent(UUID().uuidString + ".json"), options: .atomic)
+    try? bytes.write(to: folder.appendingPathComponent(event + ".json"), options: .atomic)
   }
   func lockSample() {
     invalidateBrowse()
@@ -344,6 +349,7 @@ final class PhoneOperations: @unchecked Sendable {
           return
         }
         if mode == "binding-clean" {
+          try PhoneSession().clean()
           try installation().clean()
           try JSONSerialization.data(withJSONObject: ["clean": true]).write(
             to: folder.appendingPathComponent(mode + ".json"), options: .atomic)

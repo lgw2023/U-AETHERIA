@@ -114,7 +114,7 @@ def check(sim, out, helper):
         verified = rows["host-independent-verify"]
         event = events["session-clean"]
         assert all(
-            verified[k] == event[k] for k in ("spkiSHA256", "installationSHA256")
+            verified[k] == event[k] for k in ("spkiSHA256", "installationSHA256", "markerSHA256")
         )
         assert rows["local-" + decision]["session"] == 0
         assert (

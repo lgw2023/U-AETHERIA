@@ -90,8 +90,14 @@ class PhoneHost:
             if result.get("result") == "pending":
                 self.pending_cert = result["certificate"]
                 review = self.auth.review(self.challenge)
+                with self.auth.tx() as db:
+                    marker = db.execute(
+                        "SELECT marker FROM installation_binding WHERE host=? AND installation=? AND fingerprint=?",
+                        (self.auth.host, review["installation"], review["fingerprint"]),
+                    ).fetchone()[0]
                 self.audit(
                     "host-independent-verify",
+                    markerSHA256=hashlib.sha256(marker.encode()).hexdigest(),
                     spkiSHA256=review["fingerprint"],
                     installationSHA256=hashlib.sha256(
                         review["installation"].encode()
