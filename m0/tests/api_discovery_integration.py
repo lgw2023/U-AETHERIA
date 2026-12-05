@@ -1,4 +1,4 @@
-"""Mac isolated Host/DSH, installed local model, loopback chat and versioned recall."""
+"""Mac isolated Host/DSH, discovery API, loopback chat and versioned recall."""
 import argparse
 import asyncio
 from contextlib import closing
@@ -101,41 +101,29 @@ async def exercise_versions(root, db, endpoint, scope, owner, candidate, value, 
     await check("forgotten")
 
 
-async def wait_inference(root, scope, db, model_pids, stats):
-    # Renewal reflects the available native surface. Never modify the production clock or quota.
-    first_runtime = None
-    async with asyncio.timeout(320):
+async def wait_inference(root, scope, db, core_pid, resources):
+    async with asyncio.timeout(160):
         while True:
             await request(root, "proactive_presence", **scope, surface_id="native-fixture", available=True)
-            runtime = await request(root, "status")
-            pid = runtime["local_memory_model_pid"]
-            if pid:
-                if first_runtime is None:
-                    first_runtime = time.monotonic()
-                model_pids.add(pid)
-                sample = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True)
-                if sample.stdout.strip().isdigit():
-                    rss = int(sample.stdout) * 1024
-                    stats["rss_samples"] += 1
-                    stats["max_sampled_model_rss_bytes"] = max(stats["max_sampled_model_rss_bytes"] or 0, rss)
+            sample = subprocess.run(["ps", "-o", "rss=", "-p", str(core_pid)], capture_output=True, text=True)
+            if sample.stdout.strip().isdigit():
+                resources["samples"] += 1
+                resources["peak_core_rss_bytes"] = max(resources["peak_core_rss_bytes"], int(sample.stdout) * 1024)
             row = db.execute("SELECT * FROM continuous_attempts").fetchone()
-            if row and row["status"] != "admitted" and not pid:
-                stats["observed_model_span_seconds"] = (time.monotonic() - first_runtime
-                                                       if first_runtime is not None else None)
+            if row and row["status"] != "admitted":
                 return dict(row)
             await asyncio.sleep(.2)
 
 
-async def scenario(root, dsh, config_path, name, text, expected, endpoint, report):
-    (root / "local-memory-model.json").write_bytes(config_path.read_bytes())
+async def scenario(root, dsh, api_config, name, text, expected, endpoint, report):
+    (root / "memory-api.json").write_text(json.dumps(api_config))
     chat = configure(root, endpoint, calls=16, categories=MEMORY_CATEGORIES)
     env = {**os.environ, chat["credential_ref"]: endpoint.key}
     endpoint.responder = lambda message, archive: "普通合成回复"
     baseline = len(endpoint.requests)
-    owned, model_pids = set(), set()
-    resources = dict(rss_samples=0, max_sampled_model_rss_bytes=None, observed_model_span_seconds=None,
-                     poll_seconds=.2)
-    report.update(source=text, resources=resources, recall_stages=[], chat_endpoint=chat["endpoint"])
+    owned = set()
+    resources = report["client_resources"] = dict(samples=0, peak_core_rss_bytes=0)
+    report.update(source=text, recall_stages=[], chat_endpoint=chat["endpoint"])
     try:
         with host(root, dsh, env) as proc:
             first = await ready(root)
@@ -148,10 +136,10 @@ async def scenario(root, dsh, config_path, name, text, expected, endpoint, repor
             status = await cognition("status")
             assert status["mode"] == "closed"
             await cognition("mode", mode="local", revision=status["revision"])
-            plan = await cognition("local_review", maximum=1, days=1)
-            assert plan["purpose"] == "local_full_message"
-            report["binding"] = {k: plan[k] for k in ("provider", "model", "model_sha256", "runtime_sha256", "purpose")}
-            await cognition("local_authorize", maximum=1, days=1, review=plan["review"])
+            plan = await cognition("api_review", maximum=1, days=1)
+            assert plan["purpose"] == "api_full_message"
+            report["binding"] = {k: plan[k] for k in ("provider", "model", "messages_url", "credential_ref", "purpose")}
+            await cognition("api_authorize", maximum=1, days=1, review=plan["review"])
             assert len(endpoint.requests) == baseline
             db_url = (root / "core.sqlite").as_uri() + "?mode=ro"
             with closing(sqlite3.connect(db_url, uri=True)) as db:
@@ -159,9 +147,11 @@ async def scenario(root, dsh, config_path, name, text, expected, endpoint, repor
                 start = time.monotonic()
                 op = await turn(root, scope, text)
                 assert len(endpoint.requests) == baseline + 1
-                attempt = await wait_inference(root, scope, db, model_pids, resources)
+                attempt = await wait_inference(root, scope, db, first["core_pid"], resources)
                 report["chat_to_settled_seconds"] = time.monotonic() - start
                 report["attempt"] = attempt
+                if attempt["sent_at"] is not None:
+                    report["observed_api_seconds"] = time.time() - attempt["sent_at"] / 1000
                 event, source = db.execute("""SELECT x.source_event_id,h.content FROM conversation_history h
                     JOIN experience_sources x ON x.history_seq=h.seq AND x.operation=h.operation
                     WHERE h.kind='user' AND h.operation=?""", (op,)).fetchone()
@@ -199,7 +189,6 @@ async def scenario(root, dsh, config_path, name, text, expected, endpoint, repor
                         await cognition("mode", mode="paused", revision=current["revision"])
                         await exercise_versions(root, db, endpoint, scope, owner, result["candidate_id"],
                                                 result["proposed_value"], report["recall_stages"])
-                assert (await request(root, "status"))["local_memory_model_pid"] is None
             await request(root, "stop")
             assert proc.wait(timeout=15) == 0
     finally:
@@ -207,19 +196,20 @@ async def scenario(root, dsh, config_path, name, text, expected, endpoint, repor
         refs = [ref for stage in report["recall_stages"] for ref in stage["manifest_memory"]]
         report["included_version_references"] = len(refs)
         report["distinct_included_versions"] = len({(r["memory_id"], r["version"]) for r in refs})
-        report["observed_model_pids"] = sorted(model_pids)
-        for pid in sorted(owned | model_pids):
+        for pid in sorted(owned):
             await gone(pid)
-        report["verified_gone_pids"] = sorted(owned | model_pids)
+        report["verified_gone_pids"] = sorted(owned)
         report["host_socket_retired"] = not (root / "host.sock").exists()
         assert report["host_socket_retired"]
 
 
 async def run(args):
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    config = args.model_config.resolve(strict=True)
+    config = {"provider": args.provider}
+    if args.model:
+        config["model"] = args.model
     dsh = args.dsh.resolve(strict=True)
-    report = dict(run_type=args.run_type, model_config_sha256=sha256(config.read_bytes()).hexdigest(), cases={})
+    report = dict(run_type="discovery-api", provider=args.provider, cases={})
     # Separate databases avoid the ten-minute interval without changing runtime behavior.
     for name, text, quote in CASES:
         case = report["cases"][name] = {}
@@ -243,7 +233,7 @@ async def run(args):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--dsh", type=Path, required=True)
-    cli.add_argument("--model-config", type=Path, required=True)
+    cli.add_argument("--provider", choices=("dashscope", "openai"), required=True)
+    cli.add_argument("--model")
     cli.add_argument("--output", type=Path, required=True)
-    cli.add_argument("--run-type", choices=("real-model", "fixture-runtime"), default="real-model")
     raise SystemExit(0 if asyncio.run(run(cli.parse_args())) else 1)

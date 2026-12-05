@@ -22,11 +22,11 @@ static NSString *reason(NSString *code) {
         @"archived": @"角色或会话已归档",
         @"stale_binding": @"会话绑定已变更",
         @"invalid_request": @"请求超出支持范围",
-        @"local_model_unconfigured": @"尚未配置本机提取模型。请在此 Core 的状态目录配置 local-memory-model.json。",
-        @"local_model_unavailable": @"本机提取模型或运行程序不可用，请检查模型配置及文件。",
-        @"local_model_changed": @"本机模型或运行程序已变化，请核对文件并重新授权。",
-        @"local_model_invalid_output": @"本机提取模型未返回可核对的结果。",
-        @"local_model_timeout": @"本机提取模型运行超时。",
+        @"memory_api_unconfigured": @"尚未配置发现 API。请核对 memory-api.json 和 Host 的服务凭据。",
+        @"memory_api_unavailable": @"发现 API 不可用，请检查服务与凭据。",
+        @"memory_api_changed": @"发现服务已变化，请重新核对。",
+        @"memory_api_invalid_output": @"发现 API未返回可核对的结果。",
+        @"memory_api_timeout": @"发现 API运行超时。",
         @"authorization_changed": @"用途或接收方已变化，请重新核对",
         @"memory_category_unapproved": @"当前文字服务尚未启用记忆用途",
         @"unavailable": @"Core 连接中断"
@@ -437,17 +437,17 @@ static id cursor(NSDictionary *page) {
         [NSDate dateWithTimeIntervalSince1970:[state[@"next_at"] doubleValue]/1000],
         [state[@"expires_at"] isKindOfClass:NSNumber.class] ? [NSDate dateWithTimeIntervalSince1970:[state[@"expires_at"] doubleValue]/1000] : @"—"];
     if (local) {
-        NSString *modelError = stringValue(state[@"local_model_error"]);
-        NSString *model = modelError.length ? reason(modelError) : stringValue(state[@"local_model"]);
-        NSString *purpose = [state[@"grant_purpose"] isEqual:@"local_full_message"] ? @"已授权本机完整消息" :
+        NSString *modelError = stringValue(state[@"memory_api_error"]);
+        NSString *model = modelError.length ? reason(modelError) : stringValue(state[@"memory_api"]);
+        NSString *purpose = [state[@"grant_purpose"] isEqual:@"api_full_message"] ? @"已授权 API 完整消息" :
             ([state[@"maximum"] integerValue] ? @"已授权原后台提取" : @"等待授权");
-        sheet.informativeText = [sheet.informativeText stringByAppendingFormat:@"\n本机模型：%@。%@",model,purpose];
+        sheet.informativeText = [sheet.informativeText stringByAppendingFormat:@"\n发现 API：%@。%@",model,purpose];
     }
     _opportunities = [NSPopUpButton new];
     for (NSDictionary *item in state[@"items"]) {
         NSString *status = stringValue(item[@"review_status"]).length ? item[@"review_status"] : item[@"status"];
         if ([item[@"kind"] isEqual:@"full_message"]) {
-            if ([status hasPrefix:@"local_model_"]) status = reason(status);
+            if ([status hasPrefix:@"memory_api_"]) status = reason(status);
             else if ([status isEqual:@"invalid_output"]) status = @"模型建议未通过原文核对";
         }
         NSString *title = [NSString stringWithFormat:@"#%@ · %@ · %@ · %@",item[@"seq"],
@@ -461,12 +461,12 @@ static id cursor(NSDictionary *page) {
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
     NSDictionary *names = @{@"local":closed ? @"开启本机发现" : @"恢复本机发现", @"paused":@"暂停发现与提取",
-        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"local_review":@"核对本机完整消息授权…", @"revoke":@"撤销后台模型授权",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对API 完整消息授权…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObject:local ? @"paused" : @"local"];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
     if (!closed) [actions addObject:@"closed"];
-    if (local) [actions addObjectsFromArray:@[@"review",@"local_review"]];
+    if (local) [actions addObjectsFromArray:@[@"review",@"api_review"]];
     if ([state[@"maximum"] integerValue]) [actions addObject:@"revoke"];
     if ([state[@"items"] count]) [actions addObjectsFromArray:@[@"source",@"ignore"]];
     for (NSString *key in actions) { [_cognitionAction addItemWithTitle:names[key]]; _cognitionAction.lastItem.representedObject=key; }
@@ -497,8 +497,8 @@ static id cursor(NSDictionary *page) {
             else [self assistance:self->_assist];
             return;
         }
-        if ([action isEqual:@"review"] || [action isEqual:@"local_review"]) {
-            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)} local:[action isEqual:@"local_review"]];
+        if ([action isEqual:@"review"] || [action isEqual:@"api_review"]) {
+            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)} api:[action isEqual:@"api_review"]];
             return;
         }
         NSString *method=@"cognition_mode";
@@ -513,15 +513,15 @@ static id cursor(NSDictionary *page) {
     }];
 }
 
-- (void)reviewContinuous:(NSDictionary *)limits local:(BOOL)local {
-    [self rpc:(local ? @"cognition_local_review" : @"cognition_review") fields:limits done:^(NSDictionary *r){
+- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api {
+    [self rpc:(api ? @"cognition_api_review" : @"cognition_review") fields:limits done:^(NSDictionary *r){
         if (r[@"error"]) { self->_notice.stringValue=reason(r[@"error"]); return; }
         NSAlert *sheet=[NSAlert new];
         self->_cognitionSheet=sheet;
-        sheet.messageText=local ? @"授权本机模型发现待审记忆" : @"授权后台提取待审记忆";
-        if (local) {
-            sheet.informativeText=[NSString stringWithFormat:@"%@ · 本机完整消息提取\n授权后，此会话新完成的一整条本人消息可送至本机 %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选。聊天引用已保存记忆时另行核对版本和用途。\n模型 SHA-256：%@\n运行程序 SHA-256：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
-                self->_title,r[@"model"],r[@"model_sha256"],r[@"runtime_sha256"],r[@"maximum"],r[@"days"]];
+        sheet.messageText=api ? @"授权云端 API 发现待审记忆" : @"授权后台提取待审记忆";
+        if (api) {
+            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
+                self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],r[@"maximum"],r[@"days"]];
         } else sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
             r[@"maximum"],r[@"days"],r[@"max_tokens"]];
@@ -531,7 +531,7 @@ static id cursor(NSDictionary *page) {
             self->_cognitionSheet=nil;
             if (response!=NSAlertFirstButtonReturn || generation!=self->_revision || !self->_window.visible) return;
             NSMutableDictionary *args=[limits mutableCopy]; args[@"review"]=r[@"review"];
-            [self rpc:(local ? @"cognition_local_authorize" : @"cognition_authorize") fields:args done:^(NSDictionary *reply){
+            [self rpc:(api ? @"cognition_api_authorize" : @"cognition_authorize") fields:args done:^(NSDictionary *reply){
                 if (reply[@"error"]) self->_notice.stringValue=reason(reply[@"error"]);
                 else [self showCognition:reply];
             }];

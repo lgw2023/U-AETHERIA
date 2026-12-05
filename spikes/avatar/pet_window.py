@@ -130,7 +130,7 @@ def renderer(args, runtime, binary, catalog):
         # Standalone developer launches can also own a live Host. Keep route keys out of AppKit/WebKit.
         renderer_env = child_environment(False) if bundled else {
             key: value for key, value in os.environ.items()
-            if key != "DEEPSEEK_API_KEY" and not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", key)
+            if key not in ("DEEPSEEK_API_KEY", "OPENAI_API_KEY", "huawei_dashscope") and not re.fullmatch(r"AETHERIA_[A-Z0-9_]{1,60}_KEY", key)
         }
         proc = subprocess.Popen(command, stdin=subprocess.PIPE if bundled else None, env=renderer_env)
         runtime.process = proc
@@ -199,6 +199,9 @@ def owned_host(args):
         if bundled:
             selected = vars(args).pop("host_credentials", None)
             host_env = dict(child_environment(selected is None), AETHERIA_HOST_PARENT_PIPE="1")
+            for ref in ("huawei_dashscope", "OPENAI_API_KEY"):
+                if ref in os.environ:
+                    host_env[ref] = os.environ[ref]
             if selected is not None:
                 host_env.update(selected)
                 selected.clear()

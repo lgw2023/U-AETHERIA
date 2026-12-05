@@ -1,4 +1,4 @@
-"""Completed Store turns, local-only inference admission and per-version live chat context."""
+"""Completed Store turns, API inference admission and per-version live chat context."""
 import asyncio
 from contextlib import closing
 import hashlib
@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from aetheria_m0 import full_message_claim, local_model
+from aetheria_m0 import full_message_claim, memory_api
 from aetheria_m0.cognition import classify
 from aetheria_m0.continuous_memory import INTERVAL
 from aetheria_m0.core import Core, valid_id
@@ -35,14 +35,14 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.driver = self.core.continuous
         _, self.scope = new_conversation(self.store)
         self.other = scopes_card(self.store, self.scope.character_id)
-        self.binding = dict(purpose=full_message_claim.PURPOSE, provider="llama.cpp", model="fixture",
-                            messages_url="unix:private/llama-server", model_sha256="a" * 64,
-                            runtime_sha256="c" * 64, max_tokens=512)
-        self.enterContext(patch.object(local_model, "binding", side_effect=lambda state: self.binding.copy()))
+        self.binding = dict(purpose=full_message_claim.PURPOSE, provider="dashscope", model="fixture",
+                            messages_url="https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
+                            credential_ref=cfg["credential_ref"], max_tokens=512)
+        self.enterContext(patch.object(memory_api, "binding", side_effect=lambda state: self.binding.copy()))
         self.sent = []
         self.output = '{"kind":"no_candidate"}'
         self.after_send = None
-        self.enterContext(patch.object(local_model, "infer", side_effect=self.infer))
+        self.enterContext(patch.object(memory_api, "infer", side_effect=self.infer))
         self.presence(self.core)
         self.cmd("mode", mode="local", revision=self.cmd("status")["revision"])
 
@@ -52,10 +52,9 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         core.continuous.clock = store.cognition_clock = lambda: self.now
         return core
 
-    async def infer(self, state, binding, instruction, text, before_send, *, on_runtime=None):
-        self.assertEqual(state, self.root)
+    async def infer(self, binding, instruction, text, before_send):
         self.assertEqual(binding["purpose"], full_message_claim.PURPOSE)
-        self.assertEqual(binding["model_sha256"], self.binding["model_sha256"])
+        self.assertEqual(binding["model"], self.binding["model"])
         self.assertEqual(instruction, full_message_claim.INSTRUCTION)
         before_send()
         self.sent.append(text)
@@ -71,7 +70,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         return self.driver.command(self.scope, "cognition_" + name,
                                    {**self.scope._asdict(), **fields}, valid_id)
 
-    def grant(self, prefix="local_", maximum=3):
+    def grant(self, prefix="api_", maximum=3):
         plan = self.cmd(prefix + "review", maximum=maximum, days=1)
         self.cmd(prefix + "authorize", maximum=maximum, days=1, review=plan["review"])
         return plan
@@ -172,7 +171,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         legacy = self.grant(prefix="")
         self.assertNotEqual(legacy["purpose"], full_message_claim.PURPOSE)
         with self.assertRaisesRegex(Rejected, "authorization_changed"):
-            self.cmd("local_authorize", maximum=3, days=1, review=legacy["review"])
+            self.cmd("api_authorize", maximum=3, days=1, review=legacy["review"])
         novel = "换季时我总在回家路上多走一站。"
         self.assertIsNone(classify(novel))
         old_event = source(self.store, self.scope, new_id(), novel)
@@ -286,16 +285,70 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(events), 20)
         self.assertEqual(len(set(events)), 20)
 
+    def mark_grant_as_legacy(self):
+        grant = self.driver.grant(self.driver.current(self.scope))
+        legacy = dict(purpose="local_full_message", provider="llama.cpp", model="old-weights")
+        with self.store.db:
+            self.store.db.execute("UPDATE continuous_grants SET binding=?,binding_hash=? WHERE id=?",
+                                  (json.dumps(legacy), "old-local-hash", grant["id"]))
+        return grant
+
+    async def test_valid_local_grant_carries_scope_limits_pending_and_history_into_api(self):
+        self.grant(maximum=2)
+        text = "我晚上会去阳台给花浇水。"
+        source(self.store, self.scope, new_id(), text)
+        await self.advance()
+        old = self.mark_grant_as_legacy()
+        self.now += INTERVAL + 1
+        with patch.object(memory_api, "binding", side_effect=Rejected("memory_api_unconfigured")):
+            self.driver.recover()
+            event = source(self.store, self.scope, new_id(), text)
+            self.driver.tick()
+            self.assertEqual(self.sent, [text])
+        self.driver.recover()
+        self.driver.recover()
+        current = self.driver.grant(self.driver.current(self.scope))
+        self.assertNotEqual(current["id"], old["id"])
+        for field in ("scope_id", "after_seq", "starts_at", "expires_at", "max_calls"):
+            self.assertEqual(current[field], old[field])
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM continuous_grants").fetchone()[0], 2)
+        self.assertEqual(self.store.db.execute("SELECT grant_id FROM continuous_attempts").fetchone()[0], old["id"])
+        pending = self.store.db.execute("SELECT grant_id,rules,status FROM cognition_opportunities WHERE source_event_id=?",
+                                        (event,)).fetchone()
+        self.assertEqual(tuple(pending), (current["id"], full_message_claim.RULES, "pending"))
+        await self.advance()
+        self.assertEqual(self.sent, [text, text])
+        self.assertEqual(tuple(self.driver.usage(self.scope)), (2, 2))
+        self.now += INTERVAL + 1
+        source(self.store, self.scope, new_id(), text)
+        self.driver.tick()
+        self.assertEqual(tuple(self.driver.usage(self.scope)), (2, 2))
+
+    def test_revoked_local_grant_stays_revoked(self):
+        self.grant()
+        self.mark_grant_as_legacy()
+        self.cmd("revoke", revision=self.cmd("status")["revision"])
+        self.driver.recover()
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertEqual(self.cmd("status")["sent"], 0)
+
+    def test_expired_local_grant_stays_expired(self):
+        self.grant()
+        self.now = self.mark_grant_as_legacy()["expires_at"]
+        self.driver.recover()
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertEqual(self.cmd("status")["sent"], 0)
+
     async def test_model_change_before_send_requires_new_review_and_new_source(self):
         plan = self.grant()
         text = "我晚上会去阳台给花浇水\n但只限周末。"
         source(self.store, self.scope, new_id(), text)
-        self.binding["model_sha256"] = "b" * 64
+        self.binding["model"] = "changed-model"
         self.driver.tick()
         self.assertEqual(self.sent, [])
         self.assertIsNone(self.driver.task)
         with self.assertRaisesRegex(Rejected, "authorization_changed"):
-            self.cmd("local_authorize", maximum=3, days=1, review=plan["review"])
+            self.cmd("api_authorize", maximum=3, days=1, review=plan["review"])
         self.grant()
         self.driver.tick()
         self.assertIsNone(self.driver.task)
