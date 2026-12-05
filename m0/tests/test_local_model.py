@@ -27,6 +27,8 @@ sock = sys.argv[sys.argv.index("--host") + 1]
 if (root / "injected-socket").exists():
     signal.pause()
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_):
+        pass  # The Unix socket has no client IP address.
     def do_GET(self):
         self.respond({"status": "ok"})
     def do_POST(self):
@@ -47,7 +49,7 @@ class LocalModelTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         server = self.root / "synthetic-llama-server"
         server.write_text(f"#!{sys.executable}\n" + _SERVER, encoding="utf-8")
         server.chmod(0o700)
