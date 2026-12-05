@@ -634,6 +634,8 @@ static id cursor(NSDictionary *page) {
         [self clearDetail];
         NSDictionary *src = _source.selectedItem.representedObject;
         if (!src) return;
+        // AppKit can deliver the popup action after the assisted-source reply.
+        [self selectSource:src];
         NSDictionary *fields = @{@"source_event_id":src[@"source_event_id"], @"seq":src[@"seq"]};
         _assistFields = fields;
         [self rpc:@"assisted_source" fields:fields done:^(NSDictionary *r){
