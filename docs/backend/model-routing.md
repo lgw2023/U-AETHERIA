@@ -1,7 +1,7 @@
 # Model Routing
 
 ## 路由输入
-TaskType、用户选定 Provider、模型能力、隐私等级、授权接收方、预算/延迟偏好、当前可用性。
+TaskType、用户选定 Provider、模型能力、隐私等级、授权接收方、预算/延迟偏好、当前可用性。产品推理任务使用云端 API。Core/DSH 按目标服务和用途核验出站授权。断网时可继续使用本机审核、关键词检索等能力。见 [ADR-0016](../decisions/0016-model-routing-and-context.md)。
 
 ## 候选任务类型
 dialogue、memory_extraction、reflection、vision、asr、tts、embedding、moderation。
