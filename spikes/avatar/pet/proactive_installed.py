@@ -272,7 +272,7 @@ def installed_discovery_status(core, scope, act, press, endpoint, progress):
     return dict(**progress, **counts, real_provider_http=0)
 
 
-def installed_followup(core, scope, act, press, endpoint):
+def installed_followup(core, scope, act, press, endpoint, *, resident):
     from aetheria_m0.proactive import FOLLOWUP_MESSAGES
     from memory_acceptance import review, seed
 
@@ -337,9 +337,13 @@ def installed_followup(core, scope, act, press, endpoint):
     assert settled["last"]["event_id"] == event["event_id"] and settled["followup"]["state"] == "offered"
     assert len(endpoint.requests) == 1
     press("open-companion")
-    press("companion-check", SETTINGS, "0")
-    press("companion-press", SETTINGS, "保存")
-    until(state, lambda r: not r["settings"]["enabled"])
+    if resident:
+        press("companion-press", SETTINGS, "暂停 1 小时")
+        until(state, lambda r: r["settings"]["paused_until"] and r["followup"]["state"] == "offered")
+    else:
+        press("companion-check", SETTINGS, "0")
+        press("companion-press", SETTINGS, "保存")
+        until(state, lambda r: not r["settings"]["enabled"])
     press("close-window", SETTINGS)
     press("close-window", "快捷聊天")
     return dict(preview=preview, reviewed_version=reviewed["memory_version"], event=event, bubble=bubble,
@@ -757,7 +761,7 @@ def run(opts):
                 elif opts.assisted:
                     installed = installed_assisted(core, scope, act, press, endpoint)
                 elif opts.followup:
-                    installed = installed_followup(core, scope, act, press, endpoint)
+                    installed = installed_followup(core, scope, act, press, endpoint, resident=bool(opts.resident_seconds))
                     if opts.resident_seconds:
                         installed["residency"] = followup_residency(opts, out, core, dict(
                             bootstrap=bootstrap_pid, renderer=pid, host=initial["host_pid"],
