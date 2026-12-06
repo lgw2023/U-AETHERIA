@@ -15,6 +15,7 @@
 | 复用 | Hybrid，按能力复用、适配或重写 |
 | 人格成长 | 日常习惯、性格、核心人设均可随经历演化；用户可查看、编辑、回滚；默认自动提交范围及GROW优先级仍待OD-001 |
 | DSH | 陪伴环境独立管理模型、插件、凭据和会话 |
+| AI 模型推理 | 统一使用按用途授权的云端 API，Core 在 Mac 管理 SQLite 与版本授权。见 [ADR-0016](0016-model-routing-and-context.md) |
 | 感知披露 | 首次逐项询问前台应用、空闲和截图能力，后续渐进提示 |
 
 ## 决策状态
@@ -43,7 +44,7 @@
 | [0013 渐进式披露](0013-progressive-disclosure.md) | 首次询问和场景提示 | 产品方向已确认，UI/触发待验证 |
 | [0014 身份与关系主体](0014-identity-and-relationship-subjects.md) | Owner、Character、Actor、Experience | 提议 |
 | [0015 本地安全与密钥](0015-local-security-and-secrets.md) | 进程认证、权限、凭据和威胁模型 | 提议 |
-| [0016 模型路由与上下文](0016-model-routing-and-context.md) | DSH 与 Core 的推理任务边界 | 提议 |
+| [0016 模型路由与上下文](0016-model-routing-and-context.md) | DSH 与 Core 的推理任务边界 | 云端 API 已确认，其余编排细节为提议 |
 | [0017 调度与时间](0017-scheduler-and-time.md) | 持久提醒、时区、睡眠恢复 | 提议 |
 | [0018 角色资源包](0018-avatar-assets-and-packaging.md) | 模型、衣装、动作、许可和资源生命周期 | 提议 |
 | [0019 可观测性与质量门禁](0019-observability-and-quality.md) | Trace、测试、指标和发布阻断 | 提议 |

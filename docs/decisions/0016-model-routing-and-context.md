@@ -1,6 +1,6 @@
 # ADR-0016 模型路由、上下文编排与推理任务边界
 
-**状态：提议。** DSH 承担聊天、Agent、插件和命令执行已确认；本 ADR 细化 Core 与 DSH 的边界。依赖 ADR-0002、0004、0006、0009。
+**状态**　2026-12-05 已确认项目统一通过云端 API 运行 AI 模型推理，以减少设备内存和算力占用。DSH 承担聊天、Agent、插件和命令执行。其余路由与上下文编排细节为提议。依赖 ADR-0002、0004、0006、0009。
 
 ## 决策问题
 
@@ -22,6 +22,12 @@
 
 Core 是编排权威不表示 Core 可以绕过 DSH 执行命令或插件。Core 只拥有角色数据写入权、上下文选择权和产品策略权。
 
+## 推理位置
+
+产品中的文本生成、记忆提取、反思、图像理解、语音识别与合成、向量编码及生成式媒体，凡需模型推理，均调用为该用途配置的云端 API。已有设备端推理入口迁移到云端。缺少服务、授权或连接时报告该能力不可用，按下表降级。新增能力按各自阶段实现和验收。
+
+Core 在本机保存 SQLite 记录并核对来源、版本、用途和接收方。关键词检索、确定性规则、采集、播放与 Live2D 渲染继续在设备上执行。
+
 ## 路由契约
 
 每次推理任务形成 InferenceRequest，包含 task_id、task_type、purpose、correlation_id、provider/model 逻辑选择、输入数据引用及分类、角色/回合/授权版本、token/时延/费用预算，以及 streaming/cancel/retention 要求。
@@ -37,7 +43,7 @@ InferenceResult 包含实际 provider/model、请求 ID、耗时、用量（若�
 | memory_extract | 经批准的轻量模型任务 | 保留候选，不阻塞下一轮 |
 | memory_reflect | 可选高能力模型任务 | 延后，不直接修改人格 |
 | screen_understanding | 获准视觉 Provider | 丢弃过期截图，不转交未授权 Provider |
-| embedding | 本地优先或明确配置的 Provider | 关键词检索 |
+| embedding | 获准的云端向量编码 API | 本机关键词检索 |
 | asr / tts | 用户选择的 Voice Provider | 保留文字通道，不重发已送达文字 |
 | media_generation | 用户配置的 Provider | 失败保留意图，不自动重复扣费请求 |
 
