@@ -1,6 +1,7 @@
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 from unittest import TestCase
 from zoneinfo import ZoneInfo
@@ -262,3 +263,127 @@ class ProactiveTests(TestCase):
             self.due(available=False)
         with closing(self.store.db.execute("SELECT count(DISTINCT event_id),count(*) FROM proactive_events")) as query:
             self.assertEqual(tuple(query.fetchone()), (EVENT_LIMIT, EVENT_LIMIT))
+
+    def test_bubble_pause_updates_role_and_records_exactly_one_decision(self):
+        self.change(start=23*60, end=7*60)
+        self.due()
+        event = self.event()
+        claim = self.surface("claim", event_id=event)
+        self.assertIs(claim["pause_hour_supported"], True)
+        self.stage(event, "displayed", STAGES)
+        previous = self.status()["settings"]
+        pause_until = self.wall + 3_600_000
+        expected = {"event_id": event, "status": "closed", "outcome": "paused_hour", "paused_until": pause_until}
+        self.assertEqual(self.stage(event, "pause_hour"), expected)
+        current = self.status()["settings"]
+        self.assertEqual(current, {**previous, "paused_until": pause_until, "version": previous["version"] + 1})
+        self.age(1000)
+        self.assertEqual(self.stage(event, "pause_hour"), expected)
+        self.assertEqual(self.status()["settings"], current)
+        visible = self.surface("event", event_id=event)
+        self.assertEqual({key: visible[key] for key in expected}, expected)
+        self.assertEqual(visible["stages"], STAGES)
+        self.assertEqual(self.stage(event, "closed"), {})
+        self.assertEqual(self.stage(event, "continued"), {})
+        with self.assertRaisesRegex(Rejected, "version_conflict"):
+            self.command("proactive_configure", request_key="stale-setting", expected_version=previous["version"],
+                         change={"pause_minutes": 0, "stamp": self.status()["stamp"]})
+        for table in ("proactive_attempts", "live_admissions", "operations", "conversation_history",
+                      "relationship_events"):
+            self.assertEqual(self.store.db.execute(f"SELECT count(*) FROM {table}").fetchone()[0], 0, table)
+
+    def test_bubble_pause_requires_display_and_winning_feedback(self):
+        self.change()
+        self.due()
+        event = self.event()
+        previous = self.status()["settings"]
+        self.assertEqual(self.stage(event, "pause_hour"), {})
+        self.surface("claim", event_id=event)
+        self.assertEqual(self.stage(event, "pause_hour"), {})
+        self.stage(event, "displayed", STAGES)
+        self.assertEqual(self.stage(event, "closed"), {"status": "closed"})
+        self.assertEqual(self.stage(event, "pause_hour"), {})
+        self.assertEqual(self.surface("event", event_id=event)["outcome"], "user")
+        self.assertEqual(self.status()["settings"], previous)
+
+    def test_bubble_pause_rejects_wrong_scope_and_surface(self):
+        event = self.displayed()
+        previous = self.status()["settings"]
+        role = self.store.identity.create({"display_name": "同名角色"})["character_id"]
+        for character in (self.scope.character_id, role):
+            conversation = self.store.conversations.create(character)["conversation_id"]
+            other = self.store.conversations.scope(character, conversation)
+            other_settings = self.proactive.settings(other)
+            fields = {"event_id": event, "action": "pause_hour", "stages": [], "surface_id": "first",
+                      "character_id": character, "conversation_id": conversation}
+            self.assertEqual(self.proactive.command("proactive_settle", fields, other, valid_id), {})
+            self.assertEqual(self.proactive.settings(other), other_settings)
+        self.assertEqual(self.surface("settle", surface="second", event_id=event, action="pause_hour", stages=[]), {})
+        self.assertEqual(self.status()["settings"], previous)
+        self.assertEqual(self.stage(event, "pause_hour")["status"], "closed")
+        self.assertIsNone(self.proactive.settings(other)["paused_until"])
+        self.assertEqual(self.surface("settle", surface="second", event_id=event, action="pause_hour", stages=[]), {})
+
+    def test_bubble_pause_after_expiration_or_settings_change_keeps_current_policy(self):
+        event = self.displayed()
+        previous = self.status()["settings"]
+        self.age(TTL)
+        self.assertEqual(self.stage(event, "pause_hour"), {})
+        self.assertEqual(self.surface("event", event_id=event)["status"], "expired")
+        self.assertEqual(self.status()["settings"], previous)
+
+        self.due()
+        event = self.event()
+        self.surface("claim", event_id=event)
+        self.stage(event, "displayed", STAGES)
+        later = self.change(pause_minutes=240)
+        self.assertEqual(self.stage(event, "pause_hour"), {})
+        self.assertEqual(self.status()["settings"], later)
+        self.assertEqual(self.surface("event", event_id=event)["outcome"], "settings_changed")
+
+    def test_bubble_pause_survives_restart_then_resumes_at_its_deadline(self):
+        event = self.displayed()
+        original = self.stage(event, "pause_hour")
+        self.store.close()
+        self.store = Store(self.path)
+        self.open()
+        self.surface()
+        saved = self.status()["settings"]
+        self.assertEqual(saved["paused_until"], original["paused_until"])
+        self.assertEqual(self.stage(event, "pause_hour"), original)
+        self.age(3_599_999)
+        self.surface()
+        self.assertEqual(self.proactive.gate(self.proactive.presence, saved, self.wall, self.mono), "paused")
+        self.age(1)
+        self.assertIsNone(self.proactive.gate(self.proactive.presence, saved, self.wall, self.mono))
+        self.assertEqual(self.proactive.metrics()["counts"], {})
+
+    def test_bubble_pause_replay_after_explicit_resume_preserves_new_settings(self):
+        event = self.displayed()
+        original = self.stage(event, "pause_hour")
+        self.age(2000)
+        self.change(pause_minutes=0)
+        self.assertIsNone(self.proactive.gate(self.proactive.presence, self.status()["settings"], self.wall, self.mono))
+        self.due()
+        next_event = self.event()
+        self.assertNotEqual(event, next_event)
+        current = self.status()["settings"]
+        self.assertEqual(self.stage(event, "pause_hour"), original)
+        self.assertEqual(self.status()["settings"], current)
+        self.assertEqual(self.surface("event", event_id=next_event)["status"], "pending")
+
+    def test_bubble_pause_and_event_settlement_roll_back_together(self):
+        event = self.displayed()
+        previous = self.status()["settings"]
+        for table in ("proactive_events", "proactive_settings"):
+            with self.subTest(table=table):
+                self.store.db.execute(f"""CREATE TEMP TRIGGER fail_pause AFTER UPDATE ON {table}
+                    BEGIN SELECT RAISE(ABORT, 'fixture abort'); END""")
+                try:
+                    with self.assertRaisesRegex(sqlite3.IntegrityError, "fixture abort"):
+                        self.stage(event, "pause_hour")
+                finally:
+                    self.store.db.execute("DROP TRIGGER fail_pause")
+                self.assertEqual(self.status()["settings"], previous)
+                self.assertEqual(self.surface("event", event_id=event)["status"], "displayed")
+        self.assertEqual(self.stage(event, "pause_hour")["outcome"], "paused_hour")

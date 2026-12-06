@@ -12,7 +12,7 @@ from unittest.mock import patch
 from aetheria_m0.core import Core
 from aetheria_m0.identity import Rejected
 from aetheria_m0.live import PERSONA_CATEGORIES, read_route
-from aetheria_m0.proactive import EVENT_LIMIT
+from aetheria_m0.proactive import EVENT_LIMIT, STAGES
 from aetheria_m0.proactive_generation import result_text
 from aetheria_m0.store import Store
 from m0.tests.live_integration import configure
@@ -147,6 +147,35 @@ class GenerationTests(unittest.TestCase):
         self.assertEqual(attempt["outcome"], "live_unavailable")
         self.boot()
         self.assertEqual(self.opportunity()["outcome"], "authorization_changed")
+
+    def test_displayed_model_bubble_pause_preserves_grant_and_spent_budget(self):
+        saved = self.configure(self.authorize(total=2))
+        event_id = self.opportunity()["event_id"]
+        db = self.store.db
+        # Supply the completed model output. Admission, delivery, and all
+        # subsequent scheduling run against the real Core and grant ledger.
+        with db:
+            db.execute("UPDATE proactive_events SET message=? WHERE event_id=?", ("有空聊聊吗？", event_id))
+            self.driver.finish(event_id, "speak")
+        delivery = {"surface_id": "surface", "event_id": event_id}
+        claim = self.policy.delivery("proactive_claim", self.scope, delivery)
+        self.assertTrue(claim["pause_hour_supported"])
+        self.assertEqual(claim["content_mode"], "model")
+        self.policy.delivery("proactive_settle", self.scope, {**delivery, "action": "displayed", "stages": STAGES})
+        review = self.driver.review(self.scope)
+        self.assertEqual((review["authorized"], review["max_calls"], review["used"]), (True, 2, 1))
+        pause = {**delivery, "action": "pause_hour", "stages": []}
+        receipt = self.policy.delivery("proactive_settle", self.scope, pause)
+        self.assertEqual(receipt["outcome"], "paused_hour")
+        with db:
+            db.execute("UPDATE proactive_settings SET next_due=? WHERE grant_id=?", (self.policy.clock(), saved["grant_id"]))
+        self.policy.tick()
+        self.assertEqual(self.policy.status(self.scope)["latest"]["outcome"], "paused")
+        self.assertEqual(self.policy.delivery("proactive_settle", self.scope, pause), receipt)
+        self.assertEqual(self.policy.settings(self.scope)["grant_id"], saved["grant_id"])
+        self.assertEqual(self.driver.review(self.scope), review)
+        attempts = db.execute("SELECT event_id,grant_id,generation FROM proactive_attempts").fetchall()
+        self.assertEqual([tuple(row) for row in attempts], [(event_id, saved["grant_id"], "speak")])
 
     def test_transaction_rolls_back_grant_and_cooldown(self):
         db = self.store.db

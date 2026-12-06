@@ -16,6 +16,7 @@ LEASE = 8
 MAX_LATENESS = 20_000
 TTL = 90_000
 EVENT_LIMIT = 256
+BUBBLE_PAUSE_MS = 60 * 60_000
 VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
                     "work/E01", "work/W01", "work/E07"}
 POLICY_VERSION = 1
@@ -337,6 +338,8 @@ class Proactive:
 
     def project(self, event):
         info = {}
+        if event["outcome"] == "paused_hour":
+            info["paused_until"] = event["settled_at"] + BUBBLE_PAUSE_MS
         social = self.db.execute("SELECT frozen,visual FROM proactive_social WHERE event_id=?", (event["event_id"],)).fetchone()
         if social:
             frozen = json.loads(social["frozen"])
@@ -363,11 +366,19 @@ class Proactive:
         jumped = self.clock_changed(now, mono) if p else False
         matching = p and p.surface == surface and p.scope == scope
         with self.db:
+            if method == "proactive_settle" and request["action"] == "pause_hour":
+                if request["stages"] != []:
+                    return {}
+                # Fence the displayed event and its settings against concurrent
+                # edits. A repeated click reads that event's original deadline.
+                self.db.execute("BEGIN IMMEDIATE")
+                row = self.surface_event(scope, surface, request["event_id"])
+                if row and row["status"] == "closed" and row["outcome"] == "paused_hour":
+                    return self.pause_receipt(row["event_id"], row["settled_at"])
+                if not row or row["status"] != "displayed":
+                    return {}
             if method == "proactive_event":
-                row = self.db.execute("""
-                    SELECT * FROM proactive_events WHERE event_id=? AND
-                        (owner_id,character_id,conversation_id,surface_id)=(?,?,?,?)
-                """, (request["event_id"], *scope, surface)).fetchone()
+                row = self.surface_event(scope, surface, request["event_id"])
                 if not row:
                     raise Rejected("not_found")
                 return self.project(row)
@@ -403,25 +414,45 @@ class Proactive:
                 return {}
             event = self.reconcile(now, mono, jumped)
             if method == "proactive_settle" and (not event or event["event_id"] != request["event_id"]):
-                row = self.db.execute("""
-                    SELECT * FROM proactive_events WHERE event_id=? AND
-                    (owner_id,character_id,conversation_id,surface_id)=(?,?,?,?)
-                """, (request["event_id"], *scope, surface)).fetchone()
-                if row and row["status"] == request["action"] and row["status"] in ("closed", "continued"):
+                row = self.surface_event(scope, surface, request["event_id"])
+                if (row and row["status"] == request["action"] and row["status"] in ("closed", "continued")
+                        and row["outcome"] != "paused_hour"):
                     return {"status": row["status"]}
             if not event or not event["message"] or event["event_id"] != request["event_id"]:
                 return {}
             if method == "proactive_claim" and event["status"] == "pending":
                 self.db.execute("UPDATE proactive_events SET status='claimed' WHERE event_id=?", (event["event_id"],))
-                return {**self.project(event), "status": "claimed", "social_visual_receipt":True}
+                return {**self.project(event), "status": "claimed", "social_visual_receipt":True,
+                        "pause_hour_supported": True}
             if method == "proactive_validate":
                 return {"valid": event["status"] == "claimed", "valid_until": self.context.state(scope)[1]}
             if method == "proactive_settle":
                 return self.settle(event, request, now)
         return {}
 
+    def surface_event(self, scope, surface, event_id):
+        return self.db.execute("""
+            SELECT * FROM proactive_events WHERE event_id=? AND
+                (owner_id,character_id,conversation_id,surface_id)=(?,?,?,?)
+        """, (event_id, *scope, surface)).fetchone()
+
+    @staticmethod
+    def pause_receipt(event_id, settled_at):
+        return {"event_id": event_id, "status": "closed", "outcome": "paused_hour",
+                "paused_until": settled_at + BUBBLE_PAUSE_MS}
+
     def settle(self, event, request, now):
         action, stages = request["action"], request["stages"]
+        if action == "pause_hour" and stages == [] and event["status"] == "displayed":
+            receipt = self.pause_receipt(event["event_id"], now)
+            changed = self.db.execute("""
+                UPDATE proactive_settings SET version=version+1,paused_until=?
+                WHERE owner_id=? AND character_id=? AND enabled=1 AND version=?
+            """, (receipt["paused_until"], event["owner_id"], event["character_id"], event["settings_version"]))
+            if changed.rowcount == 1:
+                self.end(event, now, "closed", "paused_hour")
+                return receipt
+            return {}
         if action == "displayed" and stages == STAGES:
             if event["status"] not in ("claimed", "displayed"):
                 return {}
@@ -484,7 +515,7 @@ class Proactive:
         if not valid_id(request["surface_id"]) or ("event_id" in request and not valid_id(request["event_id"])):
             raise Rejected("invalid_request")
         if method == "proactive_settle" and (not isinstance(request["stages"], list) or
-                request["action"] not in ("displayed", "closed", "continued", "failed")):
+                request["action"] not in ("displayed", "closed", "continued", "failed", "pause_hour")):
             raise Rejected("invalid_request")
         if method == "proactive_presence" and type(request["available"]) is not bool:
             raise Rejected("invalid_request")
