@@ -9,6 +9,7 @@ from pathlib import Path
 import plistlib
 import subprocess
 import sqlite3
+import time
 from uuid import uuid4
 from unittest.mock import patch
 from m0.tests.live_integration import configure as configure_route
@@ -269,6 +270,128 @@ def installed_discovery_status(core, scope, act, press, endpoint, progress):
     assert counts["sources"] == counts["discovery_attempts"] == counts["discovery_sent"] == 0
     assert counts["chat_loopback_posts"] == 0 and cash(core) == [0, 0, 0]
     return dict(**progress, **counts, real_provider_http=0)
+
+
+def installed_followup(core, scope, act, press, endpoint, *, resident):
+    from aetheria_m0.proactive import FOLLOWUP_MESSAGES
+    from memory_acceptance import review, seed
+
+    title = "角色记忆"
+    message = FOLLOWUP_MESSAGES["preference.drink"]
+    char = scope.character_id
+
+    def state():
+        return ipc(core, "proactive_status", **scope._asdict())
+
+    def plan(button):
+        press("companion-press", title, "安排一次续聊…")
+        preview = until(lambda: act("memory-read", title),
+                        lambda r: r and any(message in label for label in r["labels"]))
+        press("companion-press", title, button)
+        return preview
+
+    press("inspect")
+    original = "我喜欢咖啡"
+    source = seed(core, {"character_id": char, "conversation_id": scope.conversation_id}, original)
+    candidate = ipc(core, "memory_extract", character_id=char, allow=True, source_event_id=source)["candidate_id"]
+    reviewed = review(core, char, candidate, "accept")
+    assert len(endpoint.requests) == 1 and state()["followup"] is None
+    press("open-companion")
+    press("companion-check", SETTINGS, "1")
+    press("companion-press", SETTINGS, "保存")
+    press("companion-press", SETTINGS, "启用")
+    until(state, lambda r: r["settings"]["enabled"])
+    press("close-window", SETTINGS)
+
+    press("press", "角色记忆")
+    press("companion-segment", title, "有效记忆")
+    preview = plan("取消")
+    assert state()["followup"] is None
+    plan("确认安排")
+    waiting = until(state, lambda r: r["followup"] and r["followup"]["state"] == "waiting")
+    press("close-window", title)
+    press("open-companion")
+    press("companion-press", SETTINGS, "撤销续聊使用")
+    until(state, lambda r: r["followup"] is None)
+    press("close-window", SETTINGS)
+
+    press("press", "角色记忆")
+    press("companion-segment", title, "有效记忆")
+    plan("确认安排")
+    replacement = until(state, lambda r: r["followup"])
+    assert replacement["followup"]["key"] != waiting["followup"]["key"]
+    press("close-window", title)
+    press("close-window", "快捷聊天")
+    rows = until(lambda: ledger(core),
+                 lambda rows: any(r["status"] == "displayed" and r["reason"] == "memory_followup" for r in rows), 65)
+    event, = [r for r in rows if r["status"] == "displayed" and r["reason"] == "memory_followup"]
+    bubble = until(lambda: act("companion-state", BUBBLE), lambda r: r and message in r["labels"])
+    assert event["message"] == message and not bubble["focused"] and original not in str(bubble)
+    press("companion-press", BUBBLE, "查看原因")
+    why = until(lambda: act("companion-state", BUBBLE),
+                lambda r: r and any("模型出站：无" in label and "记忆主题" in label for label in r["labels"]))
+    press("companion-press", BUBBLE, "继续聊天")
+    chat = press("inspect")
+    assert original in chat["history"] and message not in chat["history"] and chat["draft"] == ""
+    settled = until(state, lambda r: r["last"] and r["last"]["status"] == "continued")
+    assert settled["last"]["event_id"] == event["event_id"] and settled["followup"]["state"] == "offered"
+    assert len(endpoint.requests) == 1
+    press("open-companion")
+    if resident:
+        press("companion-press", SETTINGS, "暂停 1 小时")
+        until(state, lambda r: r["settings"]["paused_until"] and r["followup"]["state"] == "offered")
+    else:
+        press("companion-check", SETTINGS, "0")
+        press("companion-press", SETTINGS, "保存")
+        until(state, lambda r: not r["settings"]["enabled"])
+    press("close-window", SETTINGS)
+    press("close-window", "快捷聊天")
+    return dict(preview=preview, reviewed_version=reviewed["memory_version"], event=event, bubble=bubble,
+                why=why, chat_returned=True, cancelled=True, explicit_loopback_http=1,
+                proactive_http=0, real_provider_http=0)
+
+
+def followup_residency(opts, out, core, pids, endpoint):
+    started = time.monotonic()
+    start_wall = time.time()
+    deadline = started + opts.resident_seconds
+    samples = []
+    observed_dsh = set()
+    sent = len(endpoint.requests)
+    with (out / "residency-samples.jsonl").open("w", buffering=1) as log:
+        while True:
+            status = ipc(core, "status")
+            assert status["core_pid"] == pids["core"] and status["host_pid"] == pids["host"]
+            processes = dict(pids, dsh=status["dsh_pid"])
+            sample = {}
+            for role, pid in processes.items():
+                proc = subprocess.run(["ps", "-p", str(pid), "-o", "%cpu=,rss="],
+                                      text=True, capture_output=True) if pid else None
+                if role == "dsh":
+                    if pid:
+                        observed_dsh.add(pid)
+                    if not proc or proc.returncode:
+                        # DSH can exit between the Core status response and ps.
+                        sample[role] = None
+                        continue
+                proc.check_returncode()
+                cpu, rss = proc.stdout.split()
+                sample[role] = dict(pid=pid, cpu=float(cpu), rss_mib=int(rss) / 1024)
+            rows = ledger(core)
+            assert not any(r["status"] in ("pending", "claimed", "displayed") for r in rows)
+            now = time.monotonic()
+            item = dict(elapsed_s=now-started, sampled_at_unix=time.time(), processes=sample)
+            samples.append(item)
+            log.write(json.dumps(item) + "\n")
+            if now >= deadline:
+                break
+            time.sleep(min(30, deadline-now))
+    assert len(endpoint.requests) == sent
+    result = dict(started_at_unix=start_wall, finished_at_unix=time.time(), elapsed_s=samples[-1]["elapsed_s"],
+                  new_loopback_http=0, samples=samples, observed_dsh_pids=sorted(observed_dsh))
+    save(out / "residency.json", result)
+    return dict(elapsed_s=result["elapsed_s"], samples=len(samples), new_loopback_http=0,
+                observed_dsh_pids=sorted(observed_dsh))
 
 
 def installed_social(core, scope, out, act, press, endpoint):
@@ -654,6 +777,12 @@ def run(opts):
                     installed = installed_selection_sequence(core, scope, out, act, press, endpoint)
                 elif opts.assisted:
                     installed = installed_assisted(core, scope, act, press, endpoint)
+                elif opts.followup:
+                    installed = installed_followup(core, scope, act, press, endpoint, resident=bool(opts.resident_seconds))
+                    if opts.resident_seconds:
+                        installed["residency"] = followup_residency(opts, out, core, dict(
+                            bootstrap=bootstrap_pid, renderer=pid, host=initial["host_pid"],
+                            core=initial["core_pid"]), endpoint)
                 elif opts.social:
                     installed = installed_social(core,scope,out,act,press,endpoint)
                 else:
@@ -737,11 +866,13 @@ def run(opts):
             ipc(core,"stop")
             assert host.wait(timeout=15) == 0
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
+    if opts.followup and opts.resident_seconds:
+        pids.update(installed["residency"]["observed_dsh_pids"])
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.bubble_pause or opts.discovery_status:
+    if opts.bubble_pause or opts.discovery_status or opts.followup:
         assert not (core / "host.sock").exists()
-    if opts.discovery_status or opts.bubble_pause or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
+    if opts.discovery_status or opts.bubble_pause or opts.followup or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
                                     renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
         return
@@ -763,10 +894,17 @@ if __name__ == "__main__":
     cli.add_argument("--bubble-pause", action="store_true",
                      help="pause a displayed bubble for one hour; add --model for a loopback-generated bubble")
     cli.add_argument("--social", action="store_true")
+    cli.add_argument("--followup", action="store_true")
+    cli.add_argument("--resident-seconds", type=int, default=0)
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")
     cli.add_argument("--node", type=Path)
     args = cli.parse_args()
+    if args.resident_seconds < 0 or (args.resident_seconds and not args.followup):
+        cli.error("--resident-seconds requires --followup")
+    if args.followup and any((args.assisted, args.selection_sequence, args.reflection, args.continuous,
+                               args.bubble_pause, args.model, args.discovery_status, args.social)):
+        cli.error("--followup is a separate installed-app scenario")
     if args.discovery_status and any((args.assisted, args.selection_sequence, args.reflection, args.continuous,
                                       args.bubble_pause, args.model, args.social)):
         cli.error("--discovery-status is a separate installed-app scenario")

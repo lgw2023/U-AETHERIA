@@ -28,6 +28,8 @@ static NSString *reason(NSString *code) {
         @"memory_api_invalid_output": @"发现 API 未返回可核对的结果。",
         @"memory_api_timeout": @"发现 API 运行超时。",
         @"authorization_changed": @"用途或接收方已变化，请重新核对",
+        @"followup_requires_local": @"请先在「主动陪伴…」启用本机固定短句。",
+        @"followup_topic_unavailable": @"此主题暂不支持主动续聊",
         @"memory_category_unapproved": @"当前文字服务尚未启用记忆用途",
         @"unavailable": @"Core 连接中断"
     };
@@ -109,7 +111,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     NSNumber *_validUntil;
     NSUInteger _useEpoch;
     BOOL _canReviewAccepted, _verifyAccepted, _reviewAfterEvidence, _routeAllowsMemory;
-    NSButton *_cognition;
+    NSButton *_cognition, *_followup;
+    NSAlert *_followupSheet;
     NSAlert *_cognitionSheet;
     NSPopUpButton *_cognitionAction, *_opportunities, *_maximum, *_days;
     NSAlert *_observationSheet;
@@ -170,6 +173,10 @@ static NSString *discoverySummary(NSDictionary *state) {
     _cancelUse.enabled = ready && _recallPlan;
     _recall.enabled = chosen && !self.candidates && [_target[@"assisted"] boolValue] &&
         ([_target[@"memory_type"] isEqual:@"fact"] || [_target[@"memory_type"] isEqual:@"summary"]);
+    _followup.hidden = ![_binding[@"proactive_followup"] boolValue] || self.candidates;
+    _followup.enabled = chosen && [@[@"preference.drink", @"preference.food", @"interest.reading"]
+        containsObject:stringValue(_target[@"topic"])] &&
+        [@[@"fact", @"summary"] containsObject:stringValue(_target[@"memory_type"])];
     _recall.title = !_recallPlan ? @"文字聊天用途…" : ([_recallPlan[@"enabled"] boolValue] ? @"撤销此版本用途" : @"允许此版本用于文字聊天");
     _next.enabled = ready && _listCursor;
     _keyword.enabled = _search.enabled = ready && !self.candidates;
@@ -215,6 +222,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     _cancelExtraction = [self button:@"取消提取" action:@selector(assistance:)];
     _restore = [self button:@"查看原请求" action:@selector(assistance:)];
     _recall = [self button:@"文字聊天用途…" action:@selector(recallUse:)];
+    _followup = [self button:@"安排一次续聊…" action:@selector(planFollowup:)];
     _viewAccepted = [self button:@"查看此版本" action:@selector(openAccepted:)];
     _reviewAccepted = [self button:@"核对文字聊天用途" action:@selector(openAccepted:)];
     _cancelUse = [self button:@"取消核对" action:@selector(cancelUse:)];
@@ -258,7 +266,7 @@ static NSString *discoverySummary(NSDictionary *state) {
         row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
         row(@[_observe,_restore,_cancelExtraction,_disableExtraction]),
         [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
-        _edit,row(@[_accept,_reject,_save,_forget,_recall]),row(@[_retry,_notice]),row(@[_viewAccepted,_reviewAccepted,_cancelUse])]);
+        _edit,row(@[_accept,_reject,_save,_forget,_recall,_followup]),row(@[_retry,_notice]),row(@[_viewAccepted,_reviewAccepted,_cancelUse])]);
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
@@ -325,9 +333,11 @@ static NSString *discoverySummary(NSDictionary *state) {
     _listCursor = nil;
 }
 
-- (void)dismissCognitionSheet {
+- (void)dismissSheets {
     NSWindow *sheet = _cognitionSheet.window;
     if (sheet.sheetParent) [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseCancel];
+    NSWindow *followup = _followupSheet.window;
+    if (followup.sheetParent) [followup.sheetParent endSheet:followup returnCode:NSModalResponseCancel];
 }
 
 - (void)bind:(NSDictionary *)binding title:(NSString *)title {
@@ -335,7 +345,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     if (!changed && _online) return;
     _online = binding.count != 0;
     if (changed) {
-        [self dismissCognitionSheet];
+        [self dismissSheets];
         [self serviceChanged];
         _basis = nil;
         ++_revision;
@@ -360,7 +370,7 @@ static NSString *discoverySummary(NSDictionary *state) {
         return;
     }
     if (!_online) return;
-    [self dismissCognitionSheet];
+    [self dismissSheets];
     [self serviceChanged];
     ++_revision;
     _online = _busy = NO;
@@ -444,7 +454,7 @@ static NSString *discoverySummary(NSDictionary *state) {
 
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)note {
-    [self dismissCognitionSheet];
+    [self dismissSheets];
     [self serviceChanged];
     ++_revision;
     _busy = NO;
@@ -458,7 +468,9 @@ static NSString *discoverySummary(NSDictionary *state) {
     if (_busy || !_online || !_window.visible) return;
     _busy = YES;
     [self controls];
-    NSMutableDictionary *body = [_binding mutableCopy];
+    NSMutableDictionary *body = [method hasPrefix:@"proactive_"] ?
+        [@{@"binding":@{@"character_id":_binding[@"character_id"], @"conversation_id":_binding[@"conversation_id"]}} mutableCopy] :
+        [_binding mutableCopy];
     [body addEntriesFromDictionary:fields];
     NSUInteger revision = _revision;
     dispatch_async(_io, ^{
@@ -479,6 +491,39 @@ static NSString *discoverySummary(NSDictionary *state) {
             [self controls];
         });
     });
+}
+
+- (void)planFollowup:(NSButton *)sender {
+    if (!sender.enabled || _followupSheet || !_target) return;
+    NSDictionary *selection = @{@"memory_id":_target[@"id"], @"memory_version":_target[@"version"]};
+    [self rpc:@"proactive_followup_preview" fields:selection done:^(NSDictionary *reply) {
+        if (reply[@"error"]) { self->_notice.stringValue = reason(reply[@"error"]); return; }
+        NSAlert *sheet = [NSAlert new];
+        sheet.messageText = @"安排一次本机续聊";
+        sheet.informativeText = [NSString stringWithFormat:
+            @"%@ · %@ · 记忆 v%@\n\n「%@」\n\n在此会话下一次合格的本机搭话机会使用这句邀请，有效期最长 24 小时。确认后替换此会话原来的计划。记忆正文留在记忆窗口，此次续聊没有模型请求。可在「主动陪伴…」撤销。",
+            reply[@"character"], reply[@"conversation"], selection[@"memory_version"], reply[@"message"]];
+        [sheet addButtonWithTitle:@"确认安排"];
+        [sheet addButtonWithTitle:@"取消"];
+        self->_followupSheet = sheet;
+        NSUInteger revision = self->_revision;
+        [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse result) {
+            self->_followupSheet = nil;
+            if (result != NSAlertFirstButtonReturn || revision != self->_revision) return;
+            NSDictionary *change = @{@"stamp":reply[@"stamp"], @"followup_memory":selection[@"memory_id"],
+                @"followup_version":selection[@"memory_version"]};
+            NSString *key = NSUUID.UUID.UUIDString;
+            [self rpc:@"proactive_configure" fields:@{@"request_key":key, @"expected_version":reply[@"settings_version"],
+                @"change":change} done:^(NSDictionary *saved) {
+                if ([saved[@"error"] isEqual:@"unavailable"]) {
+                    [self rpc:@"proactive_receipt" fields:@{@"request_key":key} done:^(NSDictionary *receipt) {
+                        self->_notice.stringValue = receipt[@"version"] ? @"已安排一次本机续聊。" :
+                            @"未取得确认回执，可在「主动陪伴…」刷新核对。";
+                    }];
+                } else self->_notice.stringValue = saved[@"version"] ? @"已安排一次本机续聊。" : reason(saved[@"error"]);
+            }];
+        }];
+    }];
 }
 
 - (void)cognition:(id)sender {
