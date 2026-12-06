@@ -51,7 +51,7 @@ def exercise(opts, index, local_text, text, topic, question, qualifiers):
             scope = create_chat(pet, "合成验收角色")["scope"]
             binding = {**scope, "owner_id": ipc(core, "owner")["owner_id"]}
             manager(pet)
-            choose(pet, "local", "本机发现已开启")
+            choose(pet, "local", "本机来源登记：已开启")
             back(pet)
             ask(pet, core, scope, local_text)
             local = ipc(core, "cognition_status", **binding)
@@ -59,7 +59,8 @@ def exercise(opts, index, local_text, text, topic, question, qualifiers):
             manager(pet)
             choose(pet, "review", "授权后台提取待审记忆")
             memory(pet, "cognition_confirm")
-            settled(pet, lambda r: "当前授权 3 次" in r["cognition_state"])
+            settled(pet, lambda r: "云端完整消息发现：仅有原后台提取授权" in r["cognition_state"])
+            assert ipc(core, "cognition_status", **binding)["maximum"] == 3
             back(pet)
             ask(pet, core, scope, text)
             completed = until(lambda: ipc(core, "cognition_status", **binding), lambda r: r["pending"] == 1, 45)

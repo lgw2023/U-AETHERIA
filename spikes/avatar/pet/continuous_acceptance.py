@@ -46,14 +46,15 @@ def automatic(pet, core, endpoint, scope, out):
     chat_turn(pet,endpoint,chat,"我喜欢喝茶。")
     assert not status()["items"]
     manager(pet)
-    choose(pet,"local","本机发现已开启")
+    choose(pet,"local","本机来源登记：已开启")
     back(pet)
     chat_turn(pet,endpoint,chat,"我喜欢喝豆浆。")
     assert len(status()["items"])==1 and len(endpoint.requests)==2
     manager(pet)
     choose(pet,"review","授权后台提取待审记忆")
     memory(pet,"cognition_confirm")
-    settled(pet,lambda r:"当前授权 3 次" in r["cognition_state"])
+    settled(pet,lambda r:"云端完整消息发现：仅有原后台提取授权" in r["cognition_state"])
+    assert status()["maximum"] == 3
     back(pet)
     chat_turn(pet,endpoint,chat,FACT)
     deadline = time.monotonic()+45

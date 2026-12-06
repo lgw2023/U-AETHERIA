@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -74,6 +75,75 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         plan = self.cmd(prefix + "review", maximum=maximum, days=1)
         self.cmd(prefix + "authorize", maximum=maximum, days=1, review=plan["review"])
         return plan
+
+    def test_full_message_status_is_scoped_and_read_only(self):
+        visible = {key: self.binding[key] for key in ("provider", "model", "messages_url")}
+        awaiting = dict(state="not_authorized", configured_recipient=visible, authorized_recipient=None)
+        changes = self.store.db.total_changes
+        self.assertEqual(self.cmd("status")["full_message_api"], awaiting)
+        plan = self.cmd("api_review", maximum=3, days=1)
+        self.assertEqual(self.cmd("status")["full_message_api"], awaiting)
+        self.assertEqual(self.store.db.total_changes, changes)
+        self.cmd("api_authorize", maximum=3, days=1, review=plan["review"])
+        granted = dict(state="authorized", configured_recipient=visible, authorized_recipient=visible)
+        changes = self.store.db.total_changes
+        with closing(sqlite3.connect(self.path)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            self.assertEqual(self.cmd("status")["full_message_api"], granted)
+            self.assertEqual(self.cmd("history", before=999)["full_message_api"], granted)
+        other = self.driver.command(self.other, "cognition_status", self.other._asdict(), valid_id)
+        self.assertEqual(other["mode"], "closed")
+        self.assertEqual(other["full_message_api"], awaiting)
+        self.assertEqual(self.store.db.total_changes, changes)
+        paused = self.cmd("mode", mode="paused", revision=self.cmd("status")["revision"])
+        self.assertEqual((paused["mode"], paused["full_message_api"]), ("paused", granted))
+        closed = self.cmd("mode", mode="closed", revision=paused["revision"])
+        self.assertEqual((closed["mode"], closed["full_message_api"]), ("closed", awaiting))
+        self.assertEqual(self.sent, [])
+
+    def test_full_message_status_uses_approved_binding_and_current_validity(self):
+        self.grant(prefix="")
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "legacy_only")
+        self.grant()
+        changes = self.store.db.total_changes
+        with patch.object(memory_api, "binding", side_effect=Rejected("memory_api_unconfigured")):
+            status = self.cmd("status")
+            self.assertEqual(status["full_message_api"], dict(
+                state="unavailable", configured_recipient=None, authorized_recipient=None))
+            self.assertEqual(status["memory_api_error"], "memory_api_unconfigured")
+        with patch.dict(os.environ, {self.binding["credential_ref"]: "rotated-fixture-token"}):
+            changed = self.cmd("status")["full_message_api"]
+            self.assertEqual(changed["state"], "binding_changed")
+            self.assertIsNone(changed["authorized_recipient"])
+        with patch.dict(self.binding, provider="openai", model="other-fixture",
+                        messages_url="https://api.openai.com/v1/responses"):
+            changed = self.cmd("status")["full_message_api"]
+            self.assertEqual(changed["configured_recipient"]["provider"], "openai")
+            self.assertEqual(changed["state"], "binding_changed")
+            self.assertIsNone(changed["authorized_recipient"])
+        self.now = self.cmd("status")["expires_at"]
+        expired = self.cmd("status")["full_message_api"]
+        self.assertEqual(expired["state"], "expired")
+        self.assertIsNone(expired["authorized_recipient"])
+        self.assertEqual(self.store.db.total_changes, changes)
+        revoked = self.cmd("revoke", revision=self.cmd("status")["revision"])["full_message_api"]
+        self.assertEqual(revoked["state"], "not_authorized")
+        self.assertIsNone(revoked["authorized_recipient"])
+        self.assertEqual(self.sent, [])
+
+    async def test_full_message_status_at_limit_uses_admissions(self):
+        self.grant(maximum=1)
+        source(self.store, self.scope, new_id(), "我晚上会去阳台给花浇水。")
+        with patch.object(memory_api, "infer", side_effect=Rejected("memory_api_unavailable")):
+            await self.advance()
+        changes = self.store.db.total_changes
+        status = self.cmd("status")
+        self.assertEqual((status["used"], status["sent"], status["maximum"]), (1, 0, 1))
+        projection = status["full_message_api"]
+        self.assertEqual(projection["state"], "exhausted")
+        self.assertEqual(projection["authorized_recipient"], projection["configured_recipient"])
+        self.assertEqual(self.store.db.total_changes, changes)
+        self.assertEqual(self.sent, [])
 
     async def advance(self):
         self.presence(self.core)

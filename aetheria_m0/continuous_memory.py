@@ -78,8 +78,10 @@ class ContinuousMemory(AssistedMemory):
         binding = {**binding, "discovery_rules": RULES}
         return digest(binding), budget, binding
 
-    def api_binding(self):
-        binding = {**memory_api.binding(self.core.config.state), "discovery_rules": full_message_claim.RULES}
+    def api_binding(self, configured=None):
+        if configured is None:
+            configured = memory_api.binding(self.core.config.state)
+        binding = {**configured, "discovery_rules": full_message_claim.RULES}
         key = os.environ[binding["credential_ref"]].encode()
         binding["credential_tag"] = self.core.generation_driver.credential_tag(key)
         return digest(binding), binding
@@ -174,6 +176,35 @@ class ContinuousMemory(AssistedMemory):
             visible = {key:value for key,value in binding.items() if key != "credential_tag"}
         return dict(review=review, used=used, sent=sent, maximum=maximum, days=days, **visible), identity, binding
 
+    def full_message_api_status(self, grant, used, now, configured):
+        # Only expose recipient fields from official discovery routes. The binding
+        # also contains private credential identity used for the pre-send check.
+        def recipient(binding):
+            return {key: binding[key] for key in ("provider", "model", "messages_url")}
+
+        result = dict(state="not_authorized", configured_recipient=recipient(configured) if configured else None,
+                      authorized_recipient=None)
+        if not grant:
+            return result
+        bound = json.loads(grant["binding"])
+        if now >= grant["expires_at"]:
+            result["state"] = "expired"
+        elif now < grant["starts_at"]:
+            result["state"] = "unavailable"
+        elif bound.get("purpose") == "continuous_memory":
+            result["state"] = "legacy_only"
+        elif bound.get("purpose") == full_message_claim.PURPOSE:
+            if not configured:
+                result["state"] = "unavailable"
+            else:
+                identity, _ = self.api_binding(configured)
+                if identity != grant["binding_hash"] or identity != digest(bound):
+                    result["state"] = "binding_changed"
+                else:
+                    result["state"] = "exhausted" if used >= grant["max_calls"] else "authorized"
+                    result["authorized_recipient"] = recipient(bound)
+        return result
+
     def status(self, scope, before=None):
         now = self.clock()
         setting = self.current(scope)
@@ -207,12 +238,13 @@ class ContinuousMemory(AssistedMemory):
             items.append(item)
         next_cursor = items[-1]["cursor"] if items and len(items) < len(rows) else None
         try:
-            model_state = memory_api.binding(self.core.config.state)["model"]
+            configured = memory_api.binding(self.core.config.state)
             model_error = None
         except Rejected as exc:
-            model_state, model_error = None, str(exc)
+            configured, model_error = None, str(exc)
         return dict(mode=setting["mode"] if setting else "closed", revision=self.revision(scope),
-                    memory_api=model_state, memory_api_error=model_error,
+                    memory_api=configured["model"] if configured else None, memory_api_error=model_error,
+                    full_message_api=self.full_message_api_status(grant, used, now, configured),
                     grant_purpose=json.loads(grant["binding"]).get("purpose") if grant else None,
                     items=items, next_cursor=next_cursor, used=used, sent=sent,
                     maximum=grant["max_calls"] if grant else 0, expires_at=grant["expires_at"] if grant else None,
@@ -277,7 +309,7 @@ class ContinuousMemory(AssistedMemory):
         if self.core.store.conversations.get(scope)["state"]!="active":
             raise Rejected("archived")
         with self.db:
-            self.db.execute("BEGIN IMMEDIATE")
+            self.db.execute("BEGIN" if method in ("cognition_status", "cognition_history") else "BEGIN IMMEDIATE")
             setting = self.current(scope)
             if "revision" in req and req["revision"]!=self.revision(scope):
                 raise Rejected("version_conflict")
