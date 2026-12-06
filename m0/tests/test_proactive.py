@@ -8,9 +8,10 @@ from zoneinfo import ZoneInfo
 
 from aetheria_m0.conversation import RESET
 from aetheria_m0.core import valid_id
-from aetheria_m0.identity import LEGACY, Rejected
-from aetheria_m0.proactive import EVENT_LIMIT, FREQUENCIES, STAGES, TTL, Proactive
+from aetheria_m0.identity import LEGACY, Rejected, now_ms
+from aetheria_m0.proactive import EVENT_LIMIT, FOLLOWUP_MESSAGES, FREQUENCIES, STAGES, TTL, Proactive
 from aetheria_m0.store import Store
+from m0.tests.test_memory import source
 
 
 class ProactiveTests(TestCase):
@@ -83,6 +84,132 @@ class ProactiveTests(TestCase):
         self.surface("claim", event_id=event)
         self.stage(event, "displayed", STAGES)
         return event
+
+    def approved_for_followup(self, text="我喜欢咖啡", **fields):
+        self.key += 1
+        char = self.scope.character_id
+        event = source(self.store, self.scope, f"source-{self.key}", text)
+        candidate = self.store.memory.extract(char, event)["candidate_id"]
+        accepted = self.store.memory.review(char, candidate, f"accept-{self.key}", {
+            "action": "accept", "expected_version": 1, **fields})
+        self.wall = now_ms()
+        return accepted["memory_id"]
+
+    def plan_followup(self, mid):
+        self.change()
+        status = self.status()
+        preview = self.command("proactive_followup_preview", memory_id=mid, memory_version=1)
+        self.assertIsNone(status["followup"])
+        self.assertEqual(self.status()["settings"], status["settings"])
+        self.assertEqual(preview["settings_version"], status["settings"]["version"])
+        self.assertEqual(preview["stamp"], status["stamp"])
+        self.change(followup_memory=mid, followup_version=1)
+        return preview
+
+    def test_followup_once_after_busy_and_cold_restart(self):
+        mid = self.approved_for_followup()
+        preview = self.plan_followup(mid)
+        self.assertEqual(preview["message"], FOLLOWUP_MESSAGES["preference.drink"])
+        state = self.status()["followup"]
+        self.assertEqual(state["state"], "waiting")
+        self.busy = True
+        self.due()
+        self.assertEqual(self.proactive.last_reason, "busy")
+        self.assertEqual(self.status()["followup"], state)
+        self.busy = False
+        self.due()
+        event = self.event()
+        card = self.surface("claim", event_id=event)
+        self.assertEqual((card["reason"], card["message"]), ("memory_followup", preview["message"]))
+        self.assertNotIn(mid, str(card))
+        self.assertNotIn("咖啡", str(card))
+        self.assertEqual(self.stage(event, "displayed", STAGES)["status"], "displayed")
+        self.assertEqual(self.stage(event, "continued"), {"status": "continued"})
+        self.store.close()
+        self.store = Store(self.path)
+        self.open()
+        self.assertEqual(self.status()["followup"]["state"], "offered")
+        self.due()
+        self.assertEqual(self.surface("claim", event_id=self.event())["reason"], "scheduled_check_in")
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0], 0)
+
+    def test_followup_withdrawal_and_receipt_cannot_rearm(self):
+        mid = self.approved_for_followup()
+        self.plan_followup(mid)
+        key = self.status()["followup"]["key"]
+        self.due()
+        event = self.event()
+        self.surface("claim", event_id=event)
+        self.stage(event, "displayed", STAGES)
+        self.change(cancel_followup=key)
+        self.assertIsNone(self.status()["followup"])
+        self.assertIsNone(self.status()["last"]["message"])
+        self.assertEqual(self.stage(event, "continued"), {})
+        self.assertTrue(self.command("proactive_receipt", request_key=key)["enabled"])
+        self.assertIsNone(self.status()["followup"])
+
+    def test_followup_correction_and_expired_version_are_fenced(self):
+        mid = self.approved_for_followup()
+        preview = self.plan_followup(mid)
+        self.due()
+        event = self.event()
+        self.surface("claim", event_id=event)
+        self.store.memory.review(self.scope.character_id, mid, "correct", {
+            "action": "correct", "expected_version": 1, "content": "喜欢：茶"})
+        self.assertEqual(self.surface("validate", event_id=event), {})
+        end = self.surface("event", event_id=event)
+        self.assertEqual((end["outcome"], end["message"]), ("followup_unavailable", None))
+        with self.assertRaisesRegex(Rejected, "evidence_unavailable"):
+            self.change(followup_memory=mid, followup_version=1)
+        with self.assertRaisesRegex(Rejected, "evidence_unavailable"):
+            self.command("proactive_followup_preview", memory_id=mid, memory_version=1)
+        self.assertEqual(preview["message"], FOLLOWUP_MESSAGES["preference.drink"])
+
+    def test_followup_context_generation_and_cross_role_scope(self):
+        mid = self.approved_for_followup()
+        self.plan_followup(mid)
+        old_scope, old_fields = self.scope, self.fields
+        new_chat = self.store.conversations.create(old_scope.character_id)["conversation_id"]
+        self.scope = self.store.conversations.scope(old_scope.character_id, new_chat)
+        self.fields = self.scope._asdict()
+        self.assertIsNone(self.status()["followup"])
+        self.due()
+        event = self.event()
+        self.assertEqual(self.surface("claim", event_id=event)["reason"], "scheduled_check_in")
+        self.stage(event, "failed")
+        self.surface("retire")
+        peer = self.store.identity.create({"display_name": "同名角色"})["character_id"]
+        self.scope = self.store.conversations.scope(peer, self.store.conversations.create(peer)["conversation_id"])
+        self.fields = self.scope._asdict()
+        self.change()
+        with self.assertRaisesRegex(Rejected, "evidence_unavailable"):
+            self.command("proactive_followup_preview", memory_id=mid, memory_version=1)
+        self.scope, self.fields = old_scope, old_fields
+        with self.store.db:
+            self.store.db.execute("UPDATE conversations SET context_generation=context_generation+1 WHERE id=?",
+                                  (old_scope.conversation_id,))
+        self.assertIsNone(self.status()["followup"])
+        self.due()
+        self.assertEqual(self.surface("claim", event_id=self.event())["reason"], "scheduled_check_in")
+
+    def test_followup_expiry_is_durable_and_plan_does_not_change_interval(self):
+        mid = self.approved_for_followup(valid_until=now_ms()+120_000)
+        self.plan_followup(mid)
+        expiry = self.status()["followup"]["expires_at"]
+        self.assertLess(expiry, self.status()["settings"]["next_due"])
+        self.age(expiry-self.wall)
+        self.assertIsNone(self.status()["followup"])
+        self.wall -= 1000
+        self.open()
+        self.assertIsNone(self.status()["followup"])
+
+    def test_followup_rejects_unenabled_or_unsupported_topic(self):
+        mid = self.approved_for_followup("我的工作日是周一")
+        with self.assertRaisesRegex(Rejected, "followup_requires_local"):
+            self.command("proactive_followup_preview", memory_id=mid, memory_version=1)
+        self.change()
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            self.command("proactive_followup_preview", memory_id=mid, memory_version=1)
 
     def test_default_opt_in_cooldown_and_independent_ledger(self):
         self.assertFalse(self.status()["settings"]["enabled"])

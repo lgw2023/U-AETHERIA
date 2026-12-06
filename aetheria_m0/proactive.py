@@ -8,8 +8,9 @@ import re
 import time
 
 from .contextual_companion import ContextualCompanion
+from .social_evidence import write_transaction
 from .social_companion import PHRASES
-from .identity import LEGACY, Rejected, new_id, now_ms, version_check
+from .identity import LEGACY, Rejected, Scope, new_id, now_ms, version_check
 
 TICK = 5
 LEASE = 8
@@ -17,6 +18,13 @@ MAX_LATENESS = 20_000
 TTL = 90_000
 EVENT_LIMIT = 256
 BUBBLE_PAUSE_MS = 60 * 60_000
+FOLLOWUP_TTL = 24 * 60 * 60_000
+FOLLOWUP_MESSAGES = {
+    "preference.drink": "想接着聊聊饮品吗？最近喝到过什么喜欢的？",
+    "preference.food": "想接着聊聊吃的吗？最近有哪道菜想推荐？",
+    "interest.reading": "想接着聊聊阅读吗？最近有读到想分享的书吗？",
+}
+BINDING_STAMP = ("permission_version", "conversation_version", "context_generation")
 VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
                     "work/E01", "work/W01", "work/E07"}
 POLICY_VERSION = 1
@@ -26,7 +34,8 @@ STAGES = ["accepted", "started", "visual_committed", "completed"]
 OPEN = ("pending", "claimed", "displayed")
 SCOPE = {"character_id", "conversation_id"}
 SETTINGS = {"proactive_status": set(), "proactive_configure": {"request_key", "expected_version", "change"},
-            "proactive_receipt": {"request_key"}}
+            "proactive_receipt": {"request_key"},
+            "proactive_followup_preview": {"memory_id", "memory_version"}}
 SURFACE = {"proactive_presence": {"available"}, "proactive_retire": set(),
            "proactive_claim": {"event_id"}, "proactive_validate": {"event_id"}, "proactive_event": {"event_id"},
            "proactive_settle": {"event_id", "action", "stages"}}
@@ -95,6 +104,77 @@ class Proactive:
             "character": character["display_name"], "conversation": conversation["title"] or f"会话 {conversation['number']}"
         }
 
+    def followup_memory(self, scope, permission, memory_id, version, now):
+        memory = self.store.memory_projection.approved(
+            scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now)
+        if memory["topic"] not in FOLLOWUP_MESSAGES:
+            raise Rejected("followup_topic_unavailable")
+        return memory
+
+    def followup_preview(self, scope, memory_id, version):
+        active, stamp, names = self.target(scope)
+        settings = self.settings(scope)
+        if not active:
+            raise Rejected("archived")
+        if not settings["enabled"] or settings["content_mode"] != "local":
+            raise Rejected("followup_requires_local")
+        memory = self.followup_memory(scope, stamp[0], memory_id, version, self.clock())
+        return {**names, "stamp": list(stamp), "settings_version": settings["version"],
+                "message": FOLLOWUP_MESSAGES[memory["topic"]]}
+
+    def followup(self, scope, stamp, now):
+        row = self.db.execute("""
+            SELECT * FROM proactive_followups WHERE (owner_id,character_id,conversation_id)=(?,?,?)
+        """, scope).fetchone()
+        if row is None:
+            return None, None
+        if now >= row["expires_at"]:
+            # Latch observed expiry across a wall-clock rollback and restart.
+            with write_transaction(self.db):
+                self.db.execute("""
+                    DELETE FROM proactive_followups WHERE (owner_id,character_id,conversation_id,request_key)=(?,?,?,?)
+                """, (*scope, row["request_key"]))
+            return None, None
+        if now < row["authorized_at"] or stamp != tuple(row[k] for k in BINDING_STAMP):
+            return None, None
+        try:
+            memory = self.followup_memory(scope, stamp[0], row["memory_id"], row["memory_version"], now)
+        except Rejected:
+            return None, None
+        return row, memory
+
+    def change_followup(self, scope, stamp, settings, change, request_key, now):
+        if change.keys() == {"cancel_followup"}:
+            updated = self.db.execute("""
+                DELETE FROM proactive_followups WHERE (owner_id,character_id,conversation_id,request_key)=(?,?,?,?)
+            """, (*scope, change["cancel_followup"]))
+            if not updated.rowcount:
+                raise Rejected("version_conflict")
+            return
+        if change.keys() != {"followup_memory", "followup_version"}:
+            raise Rejected("invalid_request")
+        memory_id, version = change["followup_memory"], change["followup_version"]
+        if not settings["enabled"] or settings["content_mode"] != "local":
+            raise Rejected("followup_requires_local")
+        memory = self.followup_memory(scope, stamp[0], memory_id, version, now)
+        expires = min(now + FOLLOWUP_TTL, memory["valid_until"] or now + FOLLOWUP_TTL)
+        self.db.execute("""
+            INSERT OR REPLACE INTO proactive_followups VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)
+        """, (*scope, request_key, *stamp, memory_id, version, now, expires))
+
+    @staticmethod
+    def validate_followup_ref(memory_id, version, valid_id):
+        if not valid_id(memory_id) or type(version) is not int or not 1 <= version < 2**63:
+            raise Rejected("invalid_request")
+
+    def live_followup(self, event, now):
+        scope = Scope(event["owner_id"], event["character_id"], event["conversation_id"])
+        active, stamp, _ = self.target(scope)
+        if not active:
+            return False
+        row, _ = self.followup(scope, stamp, now)
+        return bool(row and row["offered_event_id"] == event["event_id"])
+
     def status(self, scope):
         active, stamp, names = self.target(scope)
         last = self.db.execute("""
@@ -107,8 +187,12 @@ class Proactive:
             WHERE (e.owner_id,e.character_id)=(?,?) ORDER BY e.rowid DESC LIMIT 1
         """, scope[:2]).fetchone()
         model = self.generator.review(scope) if self.generator else {"available": False}
+        now = self.clock()
+        row, _ = self.followup(scope, stamp, now) if active else (None, None)
+        followup = (dict(key=row["request_key"], expires_at=row["expires_at"],
+                         state="offered" if row["offered_event_id"] else "waiting") if row else None)
         return {"context": self.context.status(scope), "model": model, "latest": dict(latest) if latest else None, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
-                "last": self.project(last) if last else None, "now": self.clock()}
+                "last": self.project(last) if last else None, "now": now, "followup": followup}
 
     def receipt(self, scope, key):
         return self.db.execute("""
@@ -145,8 +229,13 @@ class Proactive:
                     raise Rejected("invalid_request")
             if "context_action" in change:
                 self.context.change(scope, stamp, change, settings["version"] + 1)
+            elif "followup_memory" in change or "cancel_followup" in change:
+                self.change_followup(scope, stamp, settings, change, request["request_key"], now)
             else:
                 self.apply_change(settings, change, now)
+                if not settings["enabled"] or settings["content_mode"] != "local":
+                    self.db.execute("DELETE FROM proactive_followups WHERE (owner_id,character_id)=(?,?)",
+                                    scope[:2])
             settings["version"] += 1
             self.db.execute("""
                 INSERT INTO proactive_settings VALUES (?,?,?,?,?,?,?,?,?,?,?)
@@ -243,6 +332,8 @@ class Proactive:
             reason = "binding_changed"
         else:
             reason = self.gate(p, settings, now, mono)
+        if not reason and event["reason"] == "memory_followup" and not self.live_followup(event, now):
+            reason = "followup_unavailable"
         if not reason and not self.store.social_companion.live(event, self.frozen(event)):
             reason = "social_state_changed"
         if not reason and event["content_mode"] == "model":
@@ -274,6 +365,9 @@ class Proactive:
             self.db.execute("BEGIN IMMEDIATE")
             event = self.reconcile(now, mono, jumped)
             settings = self.settings(p.scope)
+            self.db.execute("""
+                DELETE FROM proactive_followups WHERE (owner_id,character_id,conversation_id)=(?,?,?) AND expires_at<=?
+            """, (*p.scope, now))
             due = settings["next_due"]
             if (settings["enabled"] and due is not None and now >= due and
                     mono < p.lease_until and not event):
@@ -304,8 +398,18 @@ class Proactive:
         frozen = {}
         expires = now + TTL
         if not outcome:
+            if mode == "local" and reason == "scheduled_check_in":
+                row, memory = self.followup(presence.scope, presence.stamp, now)
+                if row and not row["offered_event_id"]:
+                    reason = "memory_followup"
+                    message = FOLLOWUP_MESSAGES[memory["topic"]]
+                    expires = min(expires, row["expires_at"])
+                    self.db.execute("""
+                        UPDATE proactive_followups SET offered_event_id=?
+                        WHERE (owner_id,character_id,conversation_id)=(?,?,?)
+                    """, (event, *presence.scope))
             frozen = self.store.social_companion.snapshot(presence.scope[:2], presence.stamp[0],
-                                                        mode == "local" and reason != "resumed_interaction", True)
+                                                        mode == "local" and reason == "scheduled_check_in", True)
             if "wording" in frozen:
                 reason = "reviewed_relationship"
                 message = PHRASES[frozen["wording"]["state"]]
@@ -353,6 +457,8 @@ class Proactive:
                                       (event["event_id"],)).fetchone()
             if attempt:
                 info.update(categories=json.loads(attempt["categories"]), generation=attempt["generation"])
+        if event["reason"] == "memory_followup" and not self.live_followup(event, self.clock()):
+            info["message"] = None
         return {k: event[k] for k in ("event_id", "character_id", "conversation_id", "policy_version",
                                        "reason", "message", "content_mode", "status", "outcome", "created_at", "expires_at",
                                        "displayed_at", "settled_at")} | info | {
@@ -366,12 +472,13 @@ class Proactive:
         jumped = self.clock_changed(now, mono) if p else False
         matching = p and p.surface == surface and p.scope == scope
         with self.db:
+            if method in ("proactive_claim", "proactive_validate", "proactive_settle"):
+                self.db.execute("BEGIN IMMEDIATE")
             if method == "proactive_settle" and request["action"] == "pause_hour":
                 if request["stages"] != []:
                     return {}
                 # Fence the displayed event and its settings against concurrent
                 # edits. A repeated click reads that event's original deadline.
-                self.db.execute("BEGIN IMMEDIATE")
                 row = self.surface_event(scope, surface, request["event_id"])
                 if row and row["status"] == "closed" and row["outcome"] == "paused_hour":
                     return self.pause_receipt(row["event_id"], row["settled_at"])
@@ -504,6 +611,10 @@ class Proactive:
                 raise Rejected("stale_owner")
             if method == "proactive_status":
                 return self.status(scope)
+            if method == "proactive_followup_preview":
+                memory_id, version = request["memory_id"], request["memory_version"]
+                self.validate_followup_ref(memory_id, version, valid_id)
+                return self.followup_preview(scope, memory_id, version)
             if not valid_id(request["request_key"]):
                 raise Rejected("invalid_request")
             if method == "proactive_receipt":
@@ -511,6 +622,12 @@ class Proactive:
                 if not row or (row["character_id"], row["conversation_id"]) != scope[1:]:
                     raise Rejected("not_found")
                 return json.loads(row["result"])
+            change = request["change"]
+            if isinstance(change, dict):
+                if "followup_memory" in change:
+                    self.validate_followup_ref(change["followup_memory"], change.get("followup_version"), valid_id)
+                if "cancel_followup" in change and not valid_id(change["cancel_followup"]):
+                    raise Rejected("invalid_request")
             return self.configure(scope, request)
         if not valid_id(request["surface_id"]) or ("event_id" in request and not valid_id(request["event_id"])):
             raise Rejected("invalid_request")

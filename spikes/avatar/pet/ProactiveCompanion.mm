@@ -61,6 +61,8 @@ static NSString *clockText(id number) {
     NSPopUpButton *_frequency, *_mode, *_budget;
     NSButton *_style, *_preference;
     NSTextField *_sourceLabel, *_contextLabel;
+    NSButton *_cancelFollowup;
+    NSTextField *_followupStatus;
     NSButton *_contextEnable, *_contextPause, *_contextRevoke, *_captureRevoke, *_contextOff;
     NSPopUpButton *_hours;
     NSTimeInterval _contextDeadline;
@@ -244,6 +246,8 @@ static NSString *clockText(id number) {
     _tipReason.stringValue = [NSString stringWithFormat:@"%@ · %@ %@", _sourceLabel.stringValue, reasonText(), generated ? source : @""];
     if ([_event[@"reason"] isEqual:@"resumed_interaction"])
         _tipReason.stringValue = @"已达到搭话间隔。电脑恢复互动，当前可显示本机问候。";
+    if ([_event[@"reason"] isEqual:@"memory_followup"])
+        _tipReason.stringValue = @"本机续聊 · 使用你为此会话确认的一次记忆主题邀请。";
     NSString *local = _event[@"social"][@"wording"] ? @" · 已确认的共同经历用于本机措辞" : @"";
     NSString *affect = _event[@"social"][@"expression"] ? @" · 已确认的角色情绪用于本机表情" : @"";
     _tipReason.stringValue = [_tipReason.stringValue stringByAppendingFormat:@"%@%@ · %@%@",
@@ -419,7 +423,7 @@ static NSString *clockText(id number) {
 - (void)continueChat:(id)sender { [self endTip:@"continued" then:self.openChat]; }
 
 - (void)buildSettings {
-    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,555)
+    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,580)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     _settingsWindow.releasedWhenClosed = NO;
     _settingsWindow.title = @"主动陪伴 · 本机实验";
@@ -454,11 +458,14 @@ static NSString *clockText(id number) {
     _captureRevoke = [NSButton buttonWithTitle:@"撤销空闲采集" target:self action:@selector(contextAction:)];
     _contextOff = [NSButton buttonWithTitle:@"关闭情境模式" target:self action:@selector(contextAction:)];
     _contextLabel = multiline(@"");
+    _followupStatus = multiline(@"");
+    _cancelFollowup = [NSButton buttonWithTitle:@"撤销续聊使用" target:self action:@selector(cancelFollowup:)];
+    NSStackView *followup = [NSStackView stackViewWithViews:@[_followupStatus,_cancelFollowup]];
     NSStackView *context = [NSStackView stackViewWithViews:@[_contextEnable,_hours]];
     NSStackView *root = [NSStackView stackViewWithViews:@[_scopeLabel, _status, _enable,
         [NSStackView stackViewWithViews:@[_mode, [NSTextField labelWithString:@"主动总额度"], _budget, _style, _preference]],
         [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"频率"], _frequency]],
-        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, [NSStackView stackViewWithViews:@[_contextPause,_contextRevoke,_captureRevoke,_contextOff]], _contextLabel, _latest]];
+        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, [NSStackView stackViewWithViews:@[_contextPause,_contextRevoke,_captureRevoke,_contextOff]], _contextLabel, followup, _latest]];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
     root.alignment = NSLayoutAttributeLeading;
     root.spacing = 12;
@@ -508,6 +515,7 @@ static NSString *clockText(id number) {
         [paused doubleValue] > NSDate.date.timeIntervalSince1970 * 1000;
     _contextEnable.enabled = _hours.enabled = active && [_settings[@"context"][@"supported"] boolValue];
     _captureRevoke.enabled = _contextOff.enabled = _contextRevoke.enabled = _contextPause.enabled = active && [_settings[@"context"][@"enabled"] boolValue];
+    _cancelFollowup.enabled = active && !_cancelFollowup.hidden;
     _refresh.enabled = !_settingsBusy;
 }
 
@@ -536,6 +544,15 @@ static NSString *clockText(id number) {
     }
     if (row && !response[@"model"] && !notice)
         _status.stringValue = @"当前 Core 支持本机短句；使用模型模式需更新 Core。";
+    id followup = response[@"followup"];
+    BOOL hasFollowup = [followup isKindOfClass:NSDictionary.class];
+    _followupStatus.hidden = followup == nil;
+    _cancelFollowup.hidden = !hasFollowup;
+    NSDate *deadline = hasFollowup ? [NSDate dateWithTimeIntervalSince1970:[followup[@"expires_at"] doubleValue]/1000] : nil;
+    _followupStatus.stringValue = !hasFollowup ? @"本机续聊 · 可从「有效记忆」安排" :
+        [followup[@"state"] isEqual:@"offered"] ? @"本机续聊 · 本次机会已使用" :
+        [@"本机续聊 · 等待机会，有效至 " stringByAppendingString:
+            [NSDateFormatter localizedStringFromDate:deadline dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
     [self controls];
     [self showContext:_settings[@"context"][@"state"]];
     if (!notice && _resume.enabled) {
@@ -545,7 +562,8 @@ static NSString *clockText(id number) {
     }
     id last = response[@"last"];
     _latest.stringValue = [last isKindOfClass:NSDictionary.class] ?
-        [NSString stringWithFormat:@"最近一次搭话 · %@\n%@", last[@"message"], reasonText()] : @"尚无搭话记录。";
+        [NSString stringWithFormat:@"最近一次搭话 · %@\n%@", [last[@"message"] isKindOfClass:NSString.class] ?
+            last[@"message"] : @"原内容已不可用", reasonText()] : @"尚无搭话记录。";
     if ([last isKindOfClass:NSDictionary.class] && last[@"visual"]) {
         NSDictionary *basis = last[@"social"];
         NSString *outgoing = [last[@"content_mode"] isEqual:@"model"] ? @"模型出站：角色名、语言和获准字段" : @"模型出站：无";
@@ -644,7 +662,7 @@ static NSString *clockText(id number) {
             if ([notice isEqual:@"设置结果待核对，请刷新。"]) {
                 self->_contextEnable.enabled = self->_contextOff.enabled = self->_contextPause.enabled =
                     self->_contextRevoke.enabled = self->_captureRevoke.enabled = self->_save.enabled =
-                    self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
+                    self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = self->_cancelFollowup.enabled = NO;
             }
         });
     });
@@ -712,6 +730,10 @@ static NSString *clockText(id number) {
     }];
 }
 
+- (void)cancelFollowup:(NSButton *)sender {
+    if (sender.enabled) [self commit:@{@"cancel_followup":_settings[@"followup"][@"key"]}];
+}
+
 - (void)pause:(NSButton *)sender {
     if (!sender.enabled) return;
     [self commit:@{@"pause_minutes":@(sender == _resume ? 0 : (sender == _pause ? 60 : 240))}];
@@ -750,7 +772,7 @@ static NSString *clockText(id number) {
             if ([notice isEqual:@"设置结果待核对，请刷新。"])
                 self->_contextEnable.enabled = self->_contextOff.enabled = self->_contextPause.enabled =
                     self->_contextRevoke.enabled = self->_captureRevoke.enabled = self->_save.enabled =
-                    self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = NO;
+                    self->_pause.enabled = self->_pauseLong.enabled = self->_resume.enabled = self->_cancelFollowup.enabled = NO;
             [self interrupt];
         });
     });
