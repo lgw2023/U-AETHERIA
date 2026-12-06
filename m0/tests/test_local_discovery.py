@@ -76,6 +76,135 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.cmd(prefix + "authorize", maximum=maximum, days=1, review=plan["review"])
         return plan
 
+    def preview_dashscope_replacing_openai(self):
+        with patch.dict(self.binding, provider="openai", model="old-fixture",
+                        messages_url="https://api.openai.com/v1/responses"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+        previous = self.driver.grant(self.driver.current(self.scope))["id"]
+        changes = self.store.db.total_changes
+        plan = self.cmd("api_review", maximum=3, days=1)
+        self.assertEqual((plan["provider"], plan["model"]), ("dashscope", self.binding["model"]))
+        self.assertEqual(self.store.db.total_changes, changes)
+        return previous, dict(maximum=3, days=1, review=plan["review"])
+
+    def test_recipient_confirmation_survives_scheduler_retiring_previous_grant(self):
+        previous, confirmation = self.preview_dashscope_replacing_openai()
+        self.driver.tick()
+        other = self.driver.command(self.other, "cognition_status", self.other._asdict(), valid_id)
+        self.driver.command(self.other, "cognition_mode", {
+            **self.other._asdict(), "mode": "closed", "revision": other["revision"]}, valid_id)
+        status = self.cmd("status")
+        self.assertEqual(status["full_message_api"]["state"], "not_authorized")
+        self.assertIsNone(status["full_message_api"]["authorized_recipient"])
+        grants = self.store.db.execute("SELECT id,enabled FROM continuous_grants").fetchall()
+        self.assertEqual([tuple(row) for row in grants], [(previous, 0)])
+
+        status = self.cmd("api_authorize", **confirmation)
+        self.assertEqual(status["full_message_api"]["state"], "authorized")
+        self.assertEqual(status["full_message_api"]["authorized_recipient"], {
+            key: self.binding[key] for key in ("provider", "model", "messages_url")})
+        with self.assertRaisesRegex(Rejected, "authorization_changed"):
+            self.cmd("api_authorize", **confirmation)
+        self.driver.tick()
+        self.assertEqual(tuple(self.store.db.execute(
+            "SELECT count(*),sum(enabled) FROM continuous_grants").fetchone()), (2, 1))
+        self.assertEqual(tuple(self.driver.usage(self.scope)), (0, 0))
+        self.assertEqual(self.sent, [])
+
+    def test_explicit_revoke_invalidates_replacement_preview_on_either_side_of_tick(self):
+        for retire_first in (False, True):
+            with self.subTest(retire_first=retire_first):
+                _, confirmation = self.preview_dashscope_replacing_openai()
+                if retire_first:
+                    self.driver.tick()
+                self.cmd("revoke", revision=self.cmd("status")["revision"])
+                self.driver.tick()
+                with self.assertRaisesRegex(Rejected, "authorization_changed"):
+                    self.cmd("api_authorize", **confirmation)
+                self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+
+    def test_replacement_confirmation_checks_the_reviewed_recipient_terms_and_credential(self):
+        _, confirmation = self.preview_dashscope_replacing_openai()
+        self.driver.tick()
+        with patch.dict(self.binding, provider="openai", messages_url="https://api.openai.com/v1/responses"):
+            with self.assertRaisesRegex(Rejected, "authorization_changed"):
+                self.cmd("api_authorize", **confirmation)
+        with patch.dict(self.binding, model="different-fixture"):
+            with self.assertRaisesRegex(Rejected, "authorization_changed"):
+                self.cmd("api_authorize", **confirmation)
+        with patch.dict(os.environ, {self.binding["credential_ref"]: "different-test-credential"}):
+            with self.assertRaisesRegex(Rejected, "authorization_changed"):
+                self.cmd("api_authorize", **confirmation)
+        for change in ({"maximum": 4}, {"days": 2}):
+            with self.subTest(change=change), self.assertRaisesRegex(Rejected, "authorization_changed"):
+                self.cmd("api_authorize", **(confirmation | change))
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertEqual(self.sent, [])
+
+    def test_same_recipient_renewal_invalidates_earlier_preview(self):
+        self.grant()
+        earlier = self.cmd("api_review", maximum=4, days=1)
+        self.grant(maximum=2)
+        with self.assertRaisesRegex(Rejected, "authorization_changed"):
+            self.cmd("api_authorize", maximum=4, days=1, review=earlier["review"])
+        self.assertEqual(self.cmd("status")["maximum"], 2)
+
+    def test_intervening_grant_cannot_resurrect_old_confirmation_after_its_own_cleanup(self):
+        _, confirmation = self.preview_dashscope_replacing_openai()
+        self.driver.tick()
+        # A different client enables OpenAI, whose new grant is then retired
+        # before this client's DashScope sheet is confirmed.
+        with patch.dict(self.binding, provider="openai", model="another-fixture",
+                        messages_url="https://api.openai.com/v1/responses"):
+            self.grant()
+        self.driver.tick()
+        with self.assertRaisesRegex(Rejected, "authorization_changed"):
+            self.cmd("api_authorize", **confirmation)
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+
+    def test_replacement_preview_does_not_survive_pause_resume_or_core_restart(self):
+        for change in ("pause_resume", "restart"):
+            with self.subTest(change=change):
+                _, confirmation = self.preview_dashscope_replacing_openai()
+                self.driver.tick()
+                if change == "pause_resume":
+                    paused = self.cmd("mode", mode="paused", revision=self.cmd("status")["revision"])
+                    self.cmd("mode", mode="local", revision=paused["revision"])
+                else:
+                    self.core = self.new_core(self.store)
+                    self.driver = self.core.continuous
+                    self.driver.recover()
+                with self.assertRaisesRegex(Rejected, "authorization_changed"):
+                    self.cmd("api_authorize", **confirmation)
+                self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+
+    def test_service_revocation_invalidates_review_after_old_grant_cleanup(self):
+        _, confirmation = self.preview_dashscope_replacing_openai()
+        self.driver.tick()
+        self.driver.revoke_service()
+        with self.assertRaisesRegex(Rejected, "authorization_changed"):
+            self.cmd("api_authorize", **confirmation)
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+
+    def test_cleanup_for_different_target_or_expiry_cannot_validate_a_preview(self):
+        _, confirmation = self.preview_dashscope_replacing_openai()
+        # The scheduler observed a third binding when it removed the OpenAI grant.
+        with patch.dict(self.binding, model="intermediate-fixture"):
+            self.driver.tick()
+        with self.assertRaisesRegex(Rejected, "authorization_changed"):
+            self.cmd("api_authorize", **confirmation)
+
+        self.grant()
+        renewal = self.cmd("api_review", maximum=4, days=2)
+        self.now = self.cmd("status")["expires_at"]
+        with self.assertRaisesRegex(Rejected, "authorization_changed"):
+            self.cmd("api_authorize", maximum=4, days=2, review=renewal["review"])
+        self.driver.tick()
+        with self.assertRaisesRegex(Rejected, "authorization_changed"):
+            self.cmd("api_authorize", maximum=4, days=2, review=renewal["review"])
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+
     def test_full_message_status_is_scoped_and_read_only(self):
         visible = {key: self.binding[key] for key in ("provider", "model", "messages_url")}
         awaiting = dict(state="not_authorized", configured_recipient=visible, authorized_recipient=None)
@@ -411,8 +540,9 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_model_change_before_send_requires_new_review_and_new_source(self):
         plan = self.grant()
+        previous = self.driver.grant(self.driver.current(self.scope))["id"]
         text = "我晚上会去阳台给花浇水\n但只限周末。"
-        source(self.store, self.scope, new_id(), text)
+        event = source(self.store, self.scope, new_id(), text)
         self.binding["model"] = "changed-model"
         self.driver.tick()
         self.assertEqual(self.sent, [])
@@ -422,6 +552,9 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.grant()
         self.driver.tick()
         self.assertIsNone(self.driver.task)
+        row = self.store.db.execute("SELECT grant_id,status FROM cognition_opportunities WHERE source_event_id=?",
+                                    (event,)).fetchone()
+        self.assertEqual(tuple(row), (previous, "revoked"))
         source(self.store, self.scope, new_id(), text)
         await self.advance()
         self.assertEqual(self.sent, [text])
