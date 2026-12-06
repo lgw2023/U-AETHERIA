@@ -139,6 +139,106 @@ def installed_bubble_pause(core, scope, sibling, peer, act, press, endpoint, mod
                 pause_additional_posts=len(endpoint.requests) - before, real_provider_http=0)
 
 
+def installed_discovery_status(core, scope, act, press, endpoint):
+    from aetheria_m0.memory_api import PROVIDERS
+
+    memory = "角色记忆"
+    observed = {}
+
+    def click(label):
+        press("companion-press", memory, label)
+
+    def choose(label):
+        press("companion-choice", memory, "持续认知操作", label)
+        click("执行所选操作")
+
+    def visible(*parts, alternatives=()):
+        def texts():
+            window = act("companion-state", memory)
+            return "\n".join(window["labels"]) if window else ""
+        return until(texts, lambda body: all(part in body for part in parts)
+                     and (not alternatives or any(label in body for label in alternatives)))
+
+    def check(stage, mode, state, state_label, provider, model, authorized=False):
+        registration = {"closed": "已关闭", "local": "已开启", "paused": "已暂停"}[mode]
+        where = "已授权接收方：" if authorized else "当前配置的接收方："
+        display_name = {"dashscope": "阿里云百炼", "openai": "OpenAI"}[provider]
+        url = PROVIDERS[provider][0]
+        # A scheduler tick may have already retired the mismatched grant by
+        # the time the user refreshes the window or we read the Core receipt.
+        valid_states = {state, "not_authorized"} if state == "binding_changed" else {state}
+        visible_states = {state_label, "尚未授权"} if state == "binding_changed" else {state_label}
+        body = visible("本机来源登记：" + registration, where + display_name + " / " + model, url,
+                       alternatives=["云端完整消息发现：" + label for label in visible_states])
+        row = ipc(core, "cognition_status", **scope._asdict())
+        info = row["full_message_api"]
+        recipient = dict(provider=provider, model=model, messages_url=url)
+        assert info["state"] in valid_states and info["configured_recipient"] == recipient, info
+        assert info["authorized_recipient"] == (recipient if authorized else None), info
+        assert ("已授权接收方：" in body) == authorized
+        assert row["mode"] == mode and row["used"] == row["sent"] == 0
+        assert not endpoint.requests
+        observed[stage] = dict(status=info, mode=mode, labels=body)
+
+    def grant_count():
+        with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+            return db.execute("SELECT count(*) FROM continuous_grants").fetchone()[0]
+
+    press("inspect")
+    press("press", memory)
+    click("持续认知…")
+    initial_model = "a34-status-openai"
+    check("closed", "closed", "not_authorized", "尚未授权", "openai", initial_model)
+    press("companion-selected", memory, "持续认知操作", "刷新状态")
+    click("执行所选操作")
+    check("refreshed", "closed", "not_authorized", "尚未授权", "openai", initial_model)
+    choose("开启本机来源登记")
+    check("sources", "local", "not_authorized", "尚未授权", "openai", initial_model)
+    choose("核对云端完整消息授权…")
+    visible("授权云端 API 发现待审记忆", initial_model, PROVIDERS["openai"][0])
+    click("取消")
+    click("持续认知…")
+    check("cancelled", "local", "not_authorized", "尚未授权", "openai", initial_model)
+    assert grant_count() == 0
+
+    choose("核对后台模型授权…")
+    click("授权未来新消息")
+    check("legacy", "local", "legacy_only", "仅有原后台提取授权", "openai", initial_model)
+    choose("核对云端完整消息授权…")
+    click("授权未来新消息")
+    check("authorized", "local", "authorized", "已授权", "openai", initial_model, authorized=True)
+    choose("刷新状态")
+    check("authorized_refresh", "local", "authorized", "已授权", "openai", initial_model, authorized=True)
+    choose("暂停发现与提取")
+    check("paused", "paused", "authorized", "已授权", "openai", initial_model, authorized=True)
+    assert "当前不会发送" in observed["paused"]["labels"]
+    choose("恢复本机来源登记")
+    check("resumed", "local", "authorized", "已授权", "openai", initial_model, authorized=True)
+    assert grant_count() == 2
+
+    changed_model = "a34-status-dashscope"
+    pending = core / "memory-api.new"
+    save(pending, dict(provider="dashscope", model=changed_model))
+    pending.replace(core / "memory-api.json")
+    choose("刷新状态")
+    check("changed", "local", "binding_changed", "接收方或凭据已变化", "dashscope", changed_model)
+    assert initial_model not in observed["changed"]["labels"]
+    choose("核对云端完整消息授权…")
+    visible("授权云端 API 发现待审记忆", changed_model, PROVIDERS["dashscope"][0])
+    click("授权未来新消息")
+    check("new_recipient", "local", "authorized", "已授权", "dashscope", changed_model, authorized=True)
+    choose("撤销后台模型授权")
+    check("revoked", "local", "not_authorized", "尚未授权", "dashscope", changed_model)
+    click("返回记忆")
+    press("close-window", memory)
+    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        attempts, sent = db.execute("SELECT count(*), count(sent_at) FROM continuous_attempts").fetchone()
+        sources = db.execute("SELECT count(*) FROM cognition_opportunities").fetchone()[0]
+    assert sources == attempts == sent == len(endpoint.requests) == 0 and cash(core) == [0, 0, 0]
+    return dict(states=observed, sources=sources, discovery_attempts=attempts, discovery_sent=sent,
+                chat_loopback_posts=len(endpoint.requests), real_provider_http=0)
+
+
 def installed_social(core, scope, out, act, press, endpoint):
     from memory_acceptance import review, seed
 
@@ -354,7 +454,7 @@ def installed_reflection(core, scope, act, press, endpoint, *, continuous=False)
             assert ipc(core,"cognition_status",**scope._asdict())["mode"]=="closed"
             press("press",memory)
             click("持续认知…")
-            choose("开启本机发现")
+            choose("开启本机来源登记")
             choose("核对后台模型授权…")
             click("授权未来新消息")
             click("返回记忆")
@@ -460,7 +560,15 @@ def run(opts):
     args.proactive_test_interval = 20
     with provider() as endpoint:
         env = {}
-        if opts.reflection or opts.continuous:
+        if opts.discovery_status:
+            args.start_host, args.provider_port = "live", None
+            route = configure_route(core, endpoint, calls=1, categories=MEMORY_CATEGORIES)
+            # No source messages are created. Override both inherited discovery
+            # credentials so this status-only scenario uses synthetic values.
+            env.update({route["credential_ref"]: endpoint.key,
+                        "huawei_dashscope": "a34-fixture-only", "OPENAI_API_KEY": "a34-fixture-only"})
+            save(core / "memory-api.json", dict(provider="openai", model="a34-status-openai"))
+        elif opts.reflection or opts.continuous:
             from assisted_persona_acceptance import reply
             if opts.continuous:
                 from continuous_acceptance import reply
@@ -502,7 +610,9 @@ def run(opts):
                 bootstrap.press("角色、文字服务与会话…")
                 pid, act, press = renderer_controls(app, bootstrap_pid, helper)
 
-                if opts.bubble_pause:
+                if opts.discovery_status:
+                    installed = installed_discovery_status(core, scope, act, press, endpoint)
+                elif opts.bubble_pause:
                     installed = installed_bubble_pause(core, scope, sibling, peer, act, press, endpoint, opts.model)
                 elif opts.reflection or opts.continuous:
                     installed = installed_reflection(core,scope,act,press,endpoint,continuous=opts.continuous)
@@ -595,9 +705,9 @@ def run(opts):
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.bubble_pause:
+    if opts.bubble_pause or opts.discovery_status:
         assert not (core / "host.sock").exists()
-    if opts.bubble_pause or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
+    if opts.discovery_status or opts.bubble_pause or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
                                     renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
         return
@@ -615,6 +725,7 @@ if __name__ == "__main__":
     cli.add_argument("--reflection", action="store_true")
     cli.add_argument("--assisted", action="store_true")
     cli.add_argument("--selection-sequence", action="store_true")
+    cli.add_argument("--discovery-status", action="store_true", help="inspect cloud discovery authorization without sending source messages")
     cli.add_argument("--bubble-pause", action="store_true",
                      help="pause a displayed bubble for one hour; add --model for a loopback-generated bubble")
     cli.add_argument("--social", action="store_true")
@@ -622,6 +733,9 @@ if __name__ == "__main__":
     cli.add_argument("--display-uuid")
     cli.add_argument("--node", type=Path)
     args = cli.parse_args()
+    if args.discovery_status and any((args.assisted, args.selection_sequence, args.reflection, args.continuous,
+                                      args.bubble_pause, args.model, args.social)):
+        cli.error("--discovery-status is a separate installed-app scenario")
     if args.bubble_pause and any((args.assisted, args.selection_sequence, args.reflection, args.continuous, args.social)):
         cli.error("--bubble-pause can run alone or with --model")
     run(args)

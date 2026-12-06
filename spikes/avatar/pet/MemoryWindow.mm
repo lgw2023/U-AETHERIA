@@ -25,8 +25,8 @@ static NSString *reason(NSString *code) {
         @"memory_api_unconfigured": @"尚未配置发现 API。请核对 memory-api.json 和 Host 的服务凭据。",
         @"memory_api_unavailable": @"发现 API 不可用，请检查服务与凭据。",
         @"memory_api_changed": @"发现服务已变化，请重新核对。",
-        @"memory_api_invalid_output": @"发现 API未返回可核对的结果。",
-        @"memory_api_timeout": @"发现 API运行超时。",
+        @"memory_api_invalid_output": @"发现 API 未返回可核对的结果。",
+        @"memory_api_timeout": @"发现 API 运行超时。",
         @"authorization_changed": @"用途或接收方已变化，请重新核对",
         @"memory_category_unapproved": @"当前文字服务尚未启用记忆用途",
         @"unavailable": @"Core 连接中断"
@@ -37,6 +37,60 @@ static NSString *reason(NSString *code) {
 static id cursor(NSDictionary *page) {
     id value = page[@"next_cursor"];
     return value == NSNull.null ? nil : value;
+}
+
+static NSString *discoveryRecipient(id recipient) {
+    if (![recipient isKindOfClass:NSDictionary.class]) return nil;
+    NSString *provider = stringValue(recipient[@"provider"]), *model = stringValue(recipient[@"model"]);
+    NSString *address = stringValue(recipient[@"messages_url"]);
+    if (!provider.length || !model.length || !address.length) return nil;
+    NSString *name = @{@"dashscope":@"阿里云百炼", @"openai":@"OpenAI"}[provider] ?: provider;
+    return [NSString stringWithFormat:@"%@ / %@\n%@", name, model, address];
+}
+
+static NSString *discoveryDate(id milliseconds) {
+    if (![milliseconds isKindOfClass:NSNumber.class]) return @"—";
+    NSDate *date = [NSDate dateWithTimeIntervalSince1970:[milliseconds doubleValue] / 1000];
+    return [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
+}
+
+static NSString *discoverySummary(NSDictionary *state) {
+    NSDictionary *modes = @{@"local":@"已开启", @"paused":@"已暂停", @"closed":@"已关闭"};
+    NSString *mode = stringValue(state[@"mode"]);
+    NSMutableArray<NSString *> *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:
+        @"本机来源登记：%@。范围为此角色在本会话中由获准客户端新完成的本人消息。", modes[mode] ?: @"状态未知"]];
+    NSDictionary *api = [state[@"full_message_api"] isKindOfClass:NSDictionary.class] ? state[@"full_message_api"] : nil;
+    NSString *configured = discoveryRecipient(api[@"configured_recipient"]);
+    NSString *authorized = discoveryRecipient(api[@"authorized_recipient"]);
+    NSString *status = stringValue(api[@"state"]);
+    NSDictionary *reasons = @{
+        @"not_authorized":@"尚未授权。",
+        @"legacy_only":@"仅有原后台提取授权。符合原规则的本人陈述可按该授权发送。使用完整消息发现需另行授权。",
+        @"exhausted":@"额度已用尽，继续发送需要重新核对额度。",
+        @"expired":@"授权已到期，需要重新核对。",
+        @"binding_changed":@"接收方或凭据已变化，需要重新核对。",
+        @"unavailable":@"服务不可用。"
+    };
+    BOOL bound = authorized && ([status isEqual:@"authorized"] || [status isEqual:@"exhausted"]);
+    NSString *explanation = reasons[status];
+    if ([status isEqual:@"authorized"] && bound) {
+        explanation = [mode isEqual:@"local"] ? @"已授权，符合条件的新消息可在空闲且未处于勿扰时发送。" :
+            @"已授权，来源登记未开启，当前不会发送。";
+    }
+    if ([status isEqual:@"exhausted"] && !bound) explanation = nil;
+    [lines addObject:[@"云端完整消息发现：" stringByAppendingString:explanation ?: @"当前 Core 未提供可核验的授权状态。"]];
+    if (bound) [lines addObject:[@"已授权接收方：" stringByAppendingString:authorized]];
+    else if (configured) [lines addObject:[@"当前配置的接收方：" stringByAppendingString:configured]];
+    else if (api && [state[@"memory_api_error"] isEqual:@"memory_api_unconfigured"])
+        [lines addObject:reason(@"memory_api_unconfigured")];
+    [lines addObject:[NSString stringWithFormat:@"此角色累计准入 %@ 次，已出站 %@ 次，待审 %@ 条。",
+        state[@"used"], state[@"sent"], state[@"pending"]]];
+    BOOL legacy = [status isEqual:@"legacy_only"];
+    if (bound || legacy) [lines addObject:[NSString stringWithFormat:@"%@累计上限 %@ 次，到期 %@。",
+        legacy ? @"原后台提取授权" : @"云端完整消息授权", state[@"maximum"], discoveryDate(state[@"expires_at"])]];
+    if ((legacy || ([status isEqual:@"authorized"] && bound)) && [mode isEqual:@"local"])
+        [lines addObject:[@"计次间隔允许的最早时间：" stringByAppendingString:discoveryDate(state[@"next_at"])]];
+    return [lines componentsJoinedByString:@"\n"];
 }
 
 @implementation MemoryWindow {
@@ -271,11 +325,17 @@ static id cursor(NSDictionary *page) {
     _listCursor = nil;
 }
 
+- (void)dismissCognitionSheet {
+    NSWindow *sheet = _cognitionSheet.window;
+    if (sheet.sheetParent) [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseCancel];
+}
+
 - (void)bind:(NSDictionary *)binding title:(NSString *)title {
     BOOL changed = ![_binding isEqual:binding];
     if (!changed && _online) return;
     _online = binding.count != 0;
     if (changed) {
+        [self dismissCognitionSheet];
         [self serviceChanged];
         _basis = nil;
         ++_revision;
@@ -300,6 +360,7 @@ static id cursor(NSDictionary *page) {
         return;
     }
     if (!_online) return;
+    [self dismissCognitionSheet];
     [self serviceChanged];
     ++_revision;
     _online = _busy = NO;
@@ -383,6 +444,7 @@ static id cursor(NSDictionary *page) {
 
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)note {
+    [self dismissCognitionSheet];
     [self serviceChanged];
     ++_revision;
     _busy = NO;
@@ -432,17 +494,7 @@ static id cursor(NSDictionary *page) {
     NSAlert *sheet = [NSAlert new];
     _cognitionSheet = sheet;
     sheet.messageText = [NSString stringWithFormat:@"持续认知 · %@",_title];
-    sheet.informativeText = [NSString stringWithFormat:@"%@。范围包括此角色、此会话内所有获准客户端的本人消息。\n待审 %@ 条，累计准入 %@ 次，已出站 %@ 次，当前授权 %@ 次。\n空闲且未处于勿扰时运行；最早 %@，授权到期 %@。",
-        closed ? @"已关闭" : local ? @"本机发现已开启" : @"已暂停",state[@"pending"],state[@"used"],state[@"sent"],state[@"maximum"],
-        [NSDate dateWithTimeIntervalSince1970:[state[@"next_at"] doubleValue]/1000],
-        [state[@"expires_at"] isKindOfClass:NSNumber.class] ? [NSDate dateWithTimeIntervalSince1970:[state[@"expires_at"] doubleValue]/1000] : @"—"];
-    if (local) {
-        NSString *modelError = stringValue(state[@"memory_api_error"]);
-        NSString *model = modelError.length ? reason(modelError) : stringValue(state[@"memory_api"]);
-        NSString *purpose = [state[@"grant_purpose"] isEqual:@"api_full_message"] ? @"已授权 API 完整消息" :
-            ([state[@"maximum"] integerValue] ? @"已授权原后台提取" : @"等待授权");
-        sheet.informativeText = [sheet.informativeText stringByAppendingFormat:@"\n发现 API：%@。%@",model,purpose];
-    }
+    sheet.informativeText = discoverySummary(state);
     _opportunities = [NSPopUpButton new];
     for (NSDictionary *item in state[@"items"]) {
         NSString *status = stringValue(item[@"review_status"]).length ? item[@"review_status"] : item[@"status"];
@@ -460,13 +512,16 @@ static id cursor(NSDictionary *page) {
     _cognitionAction = [NSPopUpButton new];
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
-    NSDictionary *names = @{@"local":closed ? @"开启本机发现" : @"恢复本机发现", @"paused":@"暂停发现与提取",
-        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对API 完整消息授权…", @"revoke":@"撤销后台模型授权",
+    NSDictionary *names = @{@"refresh":@"刷新状态", @"local":closed ? @"开启本机来源登记" : @"恢复本机来源登记", @"paused":@"暂停发现与提取",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对云端完整消息授权…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
-    NSMutableArray *actions = [NSMutableArray arrayWithObject:local ? @"paused" : @"local"];
+    NSMutableArray *actions = [NSMutableArray arrayWithObjects:@"refresh", local ? @"paused" : @"local", nil];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
     if (!closed) [actions addObject:@"closed"];
-    if (local) [actions addObjectsFromArray:@[@"review",@"api_review"]];
+    if (local) {
+        [actions addObject:@"review"];
+        if (state[@"full_message_api"] || state[@"memory_api"] || state[@"memory_api_error"]) [actions addObject:@"api_review"];
+    }
     if ([state[@"maximum"] integerValue]) [actions addObject:@"revoke"];
     if ([state[@"items"] count]) [actions addObjectsFromArray:@[@"source",@"ignore"]];
     for (NSString *key in actions) { [_cognitionAction addItemWithTitle:names[key]]; _cognitionAction.lastItem.representedObject=key; }
@@ -488,6 +543,7 @@ static id cursor(NSDictionary *page) {
         self->_cognitionSheet=nil;
         if (response!=NSAlertFirstButtonReturn || revision!=self->_revision || !self->_window.visible) return;
         NSString *action = self->_cognitionAction.selectedItem.representedObject;
+        if ([action isEqual:@"refresh"]) { [self cognition:nil]; return; }
         NSDictionary *item = self->_opportunities.selectedItem.representedObject;
         if ([action isEqual:@"source"]) {
             if (!stringValue(item[@"text"]).length) { self->_notice.stringValue=@"来源已失效"; return; }
