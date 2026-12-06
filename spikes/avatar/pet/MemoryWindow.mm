@@ -22,6 +22,11 @@ static NSString *reason(NSString *code) {
         @"archived": @"角色或会话已归档",
         @"stale_binding": @"会话绑定已变更",
         @"invalid_request": @"请求超出支持范围",
+        @"memory_api_unconfigured": @"尚未配置发现 API。请核对 memory-api.json 和 Host 的服务凭据。",
+        @"memory_api_unavailable": @"发现 API 不可用，请检查服务与凭据。",
+        @"memory_api_changed": @"发现服务已变化，请重新核对。",
+        @"memory_api_invalid_output": @"发现 API未返回可核对的结果。",
+        @"memory_api_timeout": @"发现 API运行超时。",
         @"authorization_changed": @"用途或接收方已变化，请重新核对",
         @"memory_category_unapproved": @"当前文字服务尚未启用记忆用途",
         @"unavailable": @"Core 连接中断"
@@ -322,33 +327,48 @@ static id cursor(NSDictionary *page) {
 - (BOOL)hasSelectedSource { return _selectedSource != nil; }
 - (NSUInteger)sourceCount { return _sources.count; }
 
-- (void)clearSources { _selectedSource = nil; [_sources removeAllObjects]; [self fillSources]; }
+- (void)selectSource:(NSDictionary *)source {
+    BOOL same = _selectedSource == source ||
+        ([_selectedSource[@"source_event_id"] isEqual:source[@"source_event_id"]] &&
+         [_selectedSource[@"seq"] isEqual:source[@"seq"]]);
+    if (!same) {
+        if (_assistFields) {
+            _evidence.string = _summary.stringValue = _notice.stringValue = @"";
+        }
+        [self resetAssistance];
+    }
+    _selectedSource = source;
+}
+
+- (void)clearSources {
+    [self selectSource:nil];
+    [_sources removeAllObjects];
+    [self fillSources];
+    [self controls];
+}
 
 - (void)selectSourceAtSequence:(NSNumber *)seq {
-    _selectedSource = nil;
+    NSDictionary *selected = nil;
     for (NSDictionary *source in _sources)
-        if ([source[@"seq"] isEqual:seq]) { _selectedSource = source; break; }
+        if ([source[@"seq"] isEqual:seq]) { selected = source; break; }
+    [self selectSource:selected];
     [self fillSources];
     [self controls];
 }
 
 - (void)replaceSources:(NSArray *)rows {
-    [_sources removeAllObjects];
+    NSMutableArray *sources = [NSMutableArray array];
     for (NSDictionary *row in rows) {
-        if ([row[@"kind"] isEqual:@"user"] && [row[@"source_event_id"] isKindOfClass:NSString.class])
-            [self addSource:row];
+        if (![row[@"kind"] isEqual:@"user"] || ![row[@"source_event_id"] isKindOfClass:NSString.class]) continue;
+        NSString *content = stringValue(row[@"content"]);
+        NSString *preview = [content componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject;
+        if (preview.length > 52) preview = [preview substringToIndex:[preview rangeOfComposedCharacterSequenceAtIndex:52].location];
+        [sources addObject:@{@"source_event_id":row[@"source_event_id"], @"seq":row[@"seq"],
+            @"title":[NSString stringWithFormat:@"#%@　%@", row[@"seq"], preview]}];
     }
+    if ([_sources isEqual:sources]) return;
+    _sources = sources;
     [self fillSources];
-}
-
-- (void)addSource:(NSDictionary *)row {
-    NSString *content = stringValue(row[@"content"]);
-    NSString *preview = [content componentsSeparatedByCharactersInSet:NSCharacterSet.newlineCharacterSet].firstObject;
-    if (preview.length > 52) preview = [preview substringToIndex:[preview rangeOfComposedCharacterSequenceAtIndex:52].location];
-    NSDictionary *item = @{@"source_event_id":row[@"source_event_id"], @"seq":row[@"seq"],
-        @"title":[NSString stringWithFormat:@"#%@　%@", row[@"seq"], preview]};
-    [_sources addObject:item];
-
 }
 
 - (void)open {
@@ -416,11 +436,22 @@ static id cursor(NSDictionary *page) {
         closed ? @"已关闭" : local ? @"本机发现已开启" : @"已暂停",state[@"pending"],state[@"used"],state[@"sent"],state[@"maximum"],
         [NSDate dateWithTimeIntervalSince1970:[state[@"next_at"] doubleValue]/1000],
         [state[@"expires_at"] isKindOfClass:NSNumber.class] ? [NSDate dateWithTimeIntervalSince1970:[state[@"expires_at"] doubleValue]/1000] : @"—"];
+    if (local) {
+        NSString *modelError = stringValue(state[@"memory_api_error"]);
+        NSString *model = modelError.length ? reason(modelError) : stringValue(state[@"memory_api"]);
+        NSString *purpose = [state[@"grant_purpose"] isEqual:@"api_full_message"] ? @"已授权 API 完整消息" :
+            ([state[@"maximum"] integerValue] ? @"已授权原后台提取" : @"等待授权");
+        sheet.informativeText = [sheet.informativeText stringByAppendingFormat:@"\n发现 API：%@。%@",model,purpose];
+    }
     _opportunities = [NSPopUpButton new];
     for (NSDictionary *item in state[@"items"]) {
         NSString *status = stringValue(item[@"review_status"]).length ? item[@"review_status"] : item[@"status"];
+        if ([item[@"kind"] isEqual:@"full_message"]) {
+            if ([status hasPrefix:@"memory_api_"]) status = reason(status);
+            else if ([status isEqual:@"invalid_output"]) status = @"模型建议未通过原文核对";
+        }
         NSString *title = [NSString stringWithFormat:@"#%@ · %@ · %@ · %@",item[@"seq"],
-            [item[@"kind"] isEqual:@"observation"] ? @"待核对观察" : @"本人事实",status,
+            [item[@"kind"] isEqual:@"observation"] ? @"待核对观察" : ([item[@"kind"] isEqual:@"full_message"] ? @"完整消息" : @"本人事实"),status,
             stringValue(item[@"text"]).length ? item[@"text"] : @"来源已失效"];
         [_opportunities addItemWithTitle:title];
         _opportunities.lastItem.representedObject = item;
@@ -430,12 +461,12 @@ static id cursor(NSDictionary *page) {
     [_cognitionAction setAccessibilityLabel:@"持续认知操作"];
     [_opportunities setAccessibilityLabel:@"认知机会"];
     NSDictionary *names = @{@"local":closed ? @"开启本机发现" : @"恢复本机发现", @"paused":@"暂停发现与提取",
-        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"revoke":@"撤销后台模型授权",
+        @"closed":@"关闭持续认知", @"review":@"核对后台模型授权…", @"api_review":@"核对API 完整消息授权…", @"revoke":@"撤销后台模型授权",
         @"older":@"更早的机会", @"source":@"核对所选来源", @"ignore":@"忽略所选机会"};
     NSMutableArray *actions = [NSMutableArray arrayWithObject:local ? @"paused" : @"local"];
     if ([state[@"next_cursor"] isKindOfClass:NSNumber.class]) [actions addObject:@"older"];
     if (!closed) [actions addObject:@"closed"];
-    if (local) [actions addObject:@"review"];
+    if (local) [actions addObjectsFromArray:@[@"review",@"api_review"]];
     if ([state[@"maximum"] integerValue]) [actions addObject:@"revoke"];
     if ([state[@"items"] count]) [actions addObjectsFromArray:@[@"source",@"ignore"]];
     for (NSString *key in actions) { [_cognitionAction addItemWithTitle:names[key]]; _cognitionAction.lastItem.representedObject=key; }
@@ -460,14 +491,14 @@ static id cursor(NSDictionary *page) {
         NSDictionary *item = self->_opportunities.selectedItem.representedObject;
         if ([action isEqual:@"source"]) {
             if (!stringValue(item[@"text"]).length) { self->_notice.stringValue=@"来源已失效"; return; }
-            self->_selectedSource=@{@"seq":item[@"seq"],@"source_event_id":item[@"source_event_id"],@"title":item[@"text"]};
+            [self selectSource:@{@"seq":item[@"seq"],@"source_event_id":item[@"source_event_id"],@"title":item[@"text"]}];
             [self fillSources]; [self controls];
             if ([item[@"kind"] isEqual:@"observation"]) [self observe:nil];
             else [self assistance:self->_assist];
             return;
         }
-        if ([action isEqual:@"review"]) {
-            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)}];
+        if ([action isEqual:@"review"] || [action isEqual:@"api_review"]) {
+            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)} api:[action isEqual:@"api_review"]];
             return;
         }
         NSString *method=@"cognition_mode";
@@ -482,13 +513,16 @@ static id cursor(NSDictionary *page) {
     }];
 }
 
-- (void)reviewContinuous:(NSDictionary *)limits {
-    [self rpc:@"cognition_review" fields:limits done:^(NSDictionary *r){
+- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api {
+    [self rpc:(api ? @"cognition_api_review" : @"cognition_review") fields:limits done:^(NSDictionary *r){
         if (r[@"error"]) { self->_notice.stringValue=reason(r[@"error"]); return; }
         NSAlert *sheet=[NSAlert new];
         self->_cognitionSheet=sheet;
-        sheet.messageText=@"授权后台提取待审记忆";
-        sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
+        sheet.messageText=api ? @"授权云端 API 发现待审记忆" : @"授权后台提取待审记忆";
+        if (api) {
+            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
+                self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],r[@"maximum"],r[@"days"]];
+        } else sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
             r[@"maximum"],r[@"days"],r[@"max_tokens"]];
         [sheet addButtonWithTitle:@"授权未来新消息"]; [sheet addButtonWithTitle:@"取消"];
@@ -497,7 +531,7 @@ static id cursor(NSDictionary *page) {
             self->_cognitionSheet=nil;
             if (response!=NSAlertFirstButtonReturn || generation!=self->_revision || !self->_window.visible) return;
             NSMutableDictionary *args=[limits mutableCopy]; args[@"review"]=r[@"review"];
-            [self rpc:@"cognition_authorize" fields:args done:^(NSDictionary *reply){
+            [self rpc:(api ? @"cognition_api_authorize" : @"cognition_authorize") fields:args done:^(NSDictionary *reply){
                 if (reply[@"error"]) self->_notice.stringValue=reason(reply[@"error"]);
                 else [self showCognition:reply];
             }];
@@ -567,7 +601,10 @@ static id cursor(NSDictionary *page) {
     }];
 }
 
-- (void)sourceChanged:(id)sender { [self resetAssistance]; _selectedSource = _source.selectedItem.representedObject; [self controls]; }
+- (void)sourceChanged:(id)sender {
+    [self selectSource:_source.selectedItem.representedObject];
+    [self controls];
+}
 - (NSURL *)requestURL {
     return [self draftURL:[@"request-" stringByAppendingString:stringValue(_binding[@"conversation_id"])]];
 }
@@ -597,8 +634,12 @@ static id cursor(NSDictionary *page) {
         [self clearDetail];
         NSDictionary *src = _source.selectedItem.representedObject;
         if (!src) return;
-        _assistFields = @{@"source_event_id":src[@"source_event_id"], @"seq":src[@"seq"]};
-        [self rpc:@"assisted_source" fields:_assistFields done:^(NSDictionary *r){
+        // AppKit can deliver the popup action after the assisted-source reply.
+        [self selectSource:src];
+        NSDictionary *fields = @{@"source_event_id":src[@"source_event_id"], @"seq":src[@"seq"]};
+        _assistFields = fields;
+        [self rpc:@"assisted_source" fields:fields done:^(NSDictionary *r){
+            if (self->_assistFields != fields) return;
             if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
             self->_original = r[@"text"];
             self->_evidence.string = self->_original;
@@ -621,8 +662,10 @@ static id cursor(NSDictionary *page) {
         return;
     }
     if (sender == _authorize && _assistPlan) {
+        NSDictionary *plan = _assistPlan;
         [self rpc:@"assisted_authorize" fields:@{@"review":_assistPlan[@"review"], @"max_calls":@(_budget.indexOfSelectedItem+1)}
             done:^(NSDictionary *r){
+                if (self->_assistPlan != plan) return;
                 if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
                 [self previewExtraction];
             }];
@@ -645,7 +688,9 @@ static id cursor(NSDictionary *page) {
 }
 
 - (void)previewExtraction {
-    [self rpc:@"assisted_preview" fields:_assistFields done:^(NSDictionary *r){
+    NSDictionary *fields = _assistFields;
+    [self rpc:@"assisted_preview" fields:fields done:^(NSDictionary *r){
+        if (self->_assistFields != fields) return;
         if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
         self->_assistPlan = r;
         self->_evidence.string = [NSString stringWithFormat:@"固定指令\n%@\n\n准确选段\n%@",r[@"instruction"],r[@"text"]];

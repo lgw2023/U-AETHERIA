@@ -105,6 +105,9 @@ class Peer:
                     self.response = None
                 if "result" not in frame:
                     error = frame.get("error")
+                    if (not sdk and method in ("cognition_api_review", "cognition_api_authorize")
+                            and error in ("memory_api_unconfigured", "memory_api_unavailable")):
+                        raise ProtocolError(error)
                     if not sdk and method == "memory_review_guarded" and error == "memory_permission_changed":
                         raise ProtocolError(error)
                     if not sdk and method == "persona_control_guarded" and error == "persona_permission_changed":

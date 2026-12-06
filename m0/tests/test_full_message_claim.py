@@ -1,0 +1,129 @@
+"""Core validation of evidence from one locally processed, complete user message."""
+import json
+from pathlib import Path
+import unittest
+
+from aetheria_m0.full_message_claim import (
+    BYTE_LIMIT, CHAR_LIMIT, editable, eligible_source, parse_result,
+)
+from aetheria_m0.identity import Rejected
+
+
+def fact(quote, topic="schedule.routine", **fields):
+    obj = {"kind": "fact", "quote": quote, "topic": topic, "value": quote, "qualifiers": []}
+    obj.update(fields)
+    return json.dumps(obj, ensure_ascii=False)
+
+
+class FullMessageClaimTests(unittest.TestCase):
+    def test_native_range_corpus(self):
+        fixtures = Path(__file__).with_name("fixtures") / "manual_selection_mac.json"
+        for case in json.loads(fixtures.read_text(encoding="utf-8")):
+            with self.subTest(case=case):
+                self.assertTrue(eligible_source(case["source"]))
+                selected = case["selection"]
+                raw = fact(selected, case.get("topic", "schedule.routine"), start=case["start"], end=case["end"])
+                if case["expected"] == "reject":
+                    with self.assertRaises(Rejected):
+                        parse_result(raw, case["source"])
+                else:
+                    result = parse_result(raw, case["source"])
+                    self.assertEqual((result.start, result.end), (case["start"], case["end"]))
+                    self.assertEqual(result.claim.content, selected)
+
+    def test_complete_messages_reach_model_without_fact_or_topic_filter(self):
+        for source in ("我听说小周每天读书？", "小周说：\n我打算读海洋小说。", "今天要不要带伞？",
+                       "两班裁缝换岗的空当，我才抿一口淡茶。", "先用两句讲重点，再讲来龙去脉。"):
+            with self.subTest(source=source):
+                self.assertTrue(eligible_source(source))
+                self.assertIsNone(parse_result('{"kind":"no_candidate"}', source))
+
+    def test_closed_topic_and_source_limits(self):
+        self.assertLessEqual(len(("🙂" * CHAR_LIMIT).encode("utf-8")), BYTE_LIMIT)
+        self.assertTrue(eligible_source("🙂" * CHAR_LIMIT))
+        for source in ("", " \n ", "我" * (CHAR_LIMIT + 1), "我常喝茶\x00", "我\u200b喝茶",
+                       "我喜欢去 https://example.org", "密码是 abc", "执行命令 rm", "\ud800"):
+            with self.subTest(source=source):
+                self.assertFalse(eligible_source(source))
+        with self.assertRaises(Rejected):
+            parse_result(fact("我爱读书。", "identity.anything"), "我爱读书。")
+
+    def test_whole_conditional_and_bound_qualifiers(self):
+        source = "我晚上会去阳台给花浇水\n但只限周末。"
+        result = parse_result(fact(source, value=source[:-1], qualifiers=["晚上", "只限周末"]), source)
+        self.assertEqual((result.start, result.end, result.quote), (0, len(source), source))
+        self.assertEqual(result.claim.content, source[:-1])
+        self.assertEqual(result.qualifiers, ["晚上", "只限周末"])
+        for fields in ({"value":source.splitlines()[0]}, {"qualifiers":["周末","晚上"]},
+                       {"qualifiers":["每天"]}, {"qualifiers":["周末","周末"]}):
+            with self.subTest(fields=fields), self.assertRaises(Rejected):
+                parse_result(fact(source, **fields), source)
+
+    def test_intention_exception_and_novel_wording_stay_verbatim(self):
+        for source, topic in (
+            ("船靠岸以后，我打算翻翻那本画满航线的故事。", "interest.reading"),
+            ("我吃面要加醋，但汤底偏酸时除外。", "preference.food"),
+            ("碰上早班我会提前一站下车，绕着河堤慢慢走过去。", "schedule.workday"),
+            ("我盼着先给一个结论，再慢慢摊开细节。", "preference.communication"),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(parse_result(fact(source, topic), source).claim.content, source)
+                self.assertTrue(editable(topic, source))
+        source = "我打算每晚散步。"
+        for rewrite in ("我每晚散步。", "每晚散步", "我打算散步。"):
+            with self.subTest(value=rewrite), self.assertRaises(Rejected):
+                parse_result(fact(source, value=rewrite), source)
+
+    def test_repeated_text_occurrence_and_character_offsets(self):
+        quote = "我喜欢茶。"
+        source = f"🙂小周说：“{quote}”\n{quote}"
+        first = source.index(quote)
+        second = source.rindex(quote)
+        for fields in ({}, {"start": first, "end": first+len(quote)},
+                       {"start": second+1, "end": second+1+len(quote)},
+                       {"start": second}, {"end": len(source)}, {"start": False, "end": len(quote)}):
+            with self.subTest(fields=fields), self.assertRaises(Rejected):
+                parse_result(fact(quote, "preference.drink", **fields), source)
+        result = parse_result(fact(quote, "preference.drink", start=second, end=len(source)), source)
+        self.assertEqual((result.start, result.end, result.quote), (second, len(source), quote))
+
+    def test_unquoted_report_keeps_speaker_across_sentences(self):
+        quote = "我每天读书。"
+        for intro in ("小周说：", "同事的原话如下："):
+            for body in ("我喜欢咖啡。" + quote, "我喜欢咖啡。\n我每天读书。"):
+                with self.subTest(intro=intro, body=body), self.assertRaises(Rejected):
+                    parse_result(fact(quote, "interest.reading"), intro + "\n" + body)
+        for text in ("小周说：“我喜欢咖啡。”\n" + quote,
+                     "小周说：\n我喜欢咖啡。\n说回我自己，" + quote):
+            with self.subTest(text=text):
+                self.assertEqual(parse_result(fact(quote, "interest.reading"), text).quote, quote)
+
+    def test_outer_context_including_complete_report_and_cropped_conditions(self):
+        for source, quote in (
+            ("小周说：\n我每天会去阳台给花浇水。", "小周说：\n我每天会去阳台给花浇水。"),
+            ("我每天读书？", "我每天读书？"),
+            ("我每天读书吗", "我每天读书吗"),
+            ("我和小王聊天时，\n我喜欢喝姜茶。", "我喜欢喝姜茶。"),
+            ("我喜欢喝姜茶，除非是很热的夏天。", "我喜欢喝姜茶"),
+            ("我爱吃面。前面是小周说的。", "我爱吃面。"),
+            ("小周请我喝姜茶。", "小周请我喝姜茶。"),
+            ("我朋友每天喝姜茶。", "我朋友每天喝姜茶。"),
+            ("我爱拍照，我每天会去阳台给花浇水。", "我爱拍照，我每天会去阳台给花浇水。"),
+        ):
+            with self.subTest(source=source), self.assertRaises(Rejected):
+                parse_result(fact(quote), source)
+
+    def test_malformed_model_reply_and_out_of_scope_edits(self):
+        source = "我喜欢茶。"
+        for raw in ("[]", "{}", "[", '{"kind":"no_candidate","kind":"no_candidate"}',
+                    '{"kind":"no_candidate","quote":"我喜欢茶。"}', "x"*5000,
+                    fact(source, value=123), fact(source, qualifiers="茶"), fact(source, extra="extra"),
+                    fact(source, value="我喜欢咖啡。"), fact(source, topic=[])):
+            with self.subTest(raw=raw[:80]), self.assertRaises(Rejected):
+                parse_result(raw, source)
+        for value in ("同事每天喝茶。", "我的账号是abcd。", "我喜欢茶。另一个人也喜欢。"):
+            self.assertFalse(editable("preference.drink", value))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,18 +1,21 @@
 """Owner-scoped discovery settings and the Core's background extraction lease."""
 import asyncio
 import json
+import os
 import shutil
 
-from . import assisted_claim
+from . import assisted_claim, full_message_claim, memory_api
 from .assisted_memory import AssistedMemory, hash_text
 from .cognition import DAY, RULES, classify
 from .identity import Rejected, Scope, new_id
 from .memory import digest
 from .reflection_contract import FIELDS
+from .wire import FRAME
 
 COMMANDS = {
     "cognition_depart": (), "cognition_status": (), "cognition_history": ("before",), "cognition_mode": ("mode", "revision"),
     "cognition_review": ("maximum", "days"), "cognition_authorize": ("maximum", "days", "review"),
+    "cognition_api_review": ("maximum", "days"), "cognition_api_authorize": ("maximum", "days", "review"),
     "cognition_revoke": ("revision",), "cognition_ignore": ("source_event_id",),
     "cognition_growth": ("field_id",), "cognition_dismiss": ("field_id", "signature"),
     "cognition_receipt": ("request_key",),
@@ -75,19 +78,57 @@ class ContinuousMemory(AssistedMemory):
         binding = {**binding, "discovery_rules": RULES}
         return digest(binding), budget, binding
 
+    def api_binding(self):
+        binding = {**memory_api.binding(self.core.config.state), "discovery_rules": full_message_claim.RULES}
+        key = os.environ[binding["credential_ref"]].encode()
+        binding["credential_tag"] = self.core.generation_driver.credential_tag(key)
+        return digest(binding), binding
+
+    @staticmethod
+    def api_grant(grant):
+        return grant is not None and json.loads(grant["binding"]).get("purpose") == full_message_claim.PURPOSE
+
     def revoke_service(self):
         with self.db:
             self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE enabled=1")
+
+    def inherit_local_grant(self, grant):
+        try:
+            identity, binding = self.api_binding()
+        except Rejected:
+            return
+        # Preserve old recipients on historical attempts. Move pending sources
+        # before the revoke trigger retires anything still tied to the old grant.
+        successor = new_id()
+        with self.db:
+            inserted = self.db.execute("""INSERT INTO continuous_grants
+                SELECT ?,scope_id,?,?,max_calls,starts_at,expires_at,after_seq,0
+                FROM continuous_grants WHERE id=? AND enabled=1 AND expires_at>?""",
+                (successor, identity, json.dumps(binding), grant["id"], self.clock()))
+            if not inserted.rowcount:
+                return
+            self.db.execute("""UPDATE cognition_opportunities SET grant_id=?,rules=?
+                WHERE scope_id=? AND grant_id=? AND status='pending' AND kind='full_message' AND rules=?""",
+                (successor, full_message_claim.RULES, grant["scope_id"], grant["id"], full_message_claim.LEGACY_RULES))
+            self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=?", (grant["id"],))
+            self.db.execute("UPDATE continuous_grants SET enabled=1 WHERE id=?", (successor,))
 
     def refresh_binding(self):
         setting = self.current()
         grant = self.grant(setting)
         if grant:
+            if self.clock() >= grant["expires_at"]:
+                self.revoke_service()
+                return
+            if json.loads(grant["binding"]).get("purpose") == full_message_claim.LEGACY_PURPOSE:
+                self.inherit_local_grant(grant)
+                return
             try:
-                identity = self.binding(self.scope_of(setting),ready=False)[0]
+                identity = (self.api_binding()[0] if self.api_grant(grant) else
+                            self.binding(self.scope_of(setting),ready=False)[0])
             except Rejected:
                 identity = None
-            if identity != grant["binding_hash"] or self.clock() >= grant["expires_at"]:
+            if identity != grant["binding_hash"]:
                 self.revoke_service()
 
     def usage(self, scope):
@@ -113,16 +154,25 @@ class ContinuousMemory(AssistedMemory):
         elif mode!="closed":
             raise Rejected("stale_binding")
 
-    def review(self, scope, setting, maximum, days):
+    def review(self, scope, setting, maximum, days, *, api=False):
         if not setting or setting["mode"]!="local":
             raise Rejected("stale_binding")
         used, sent = self.usage(scope)
         if type(maximum) is not int or not max(1,used)<=maximum<=8 or type(days) is not int or not 1<=days<=7:
             raise Rejected("invalid_request")
-        identity, _, binding = self.binding(scope)
-        review = digest([self.revision(scope), *scope, identity, used, maximum, days, RULES, assisted_claim.INSTRUCTION])
-        return dict(review=review, used=used, sent=sent, maximum=maximum, days=days,
-                    **{k:v for k,v in binding.items() if k!="credential_tag"}), identity, binding
+        if api:
+            identity, binding = self.api_binding()
+            rules, instruction = full_message_claim.RULES, full_message_claim.INSTRUCTION
+        else:
+            identity, _, binding = self.binding(scope)
+            rules, instruction = RULES, assisted_claim.INSTRUCTION
+        review = digest([self.revision(scope), *scope, identity, used, maximum, days, rules, instruction])
+        if api:
+            visible = {key:binding[key] for key in (
+                "purpose", "provider", "model", "messages_url", "credential_ref", "max_tokens")}
+        else:
+            visible = {key:value for key,value in binding.items() if key != "credential_tag"}
+        return dict(review=review, used=used, sent=sent, maximum=maximum, days=days, **visible), identity, binding
 
     def status(self, scope, before=None):
         now = self.clock()
@@ -144,8 +194,27 @@ class ContinuousMemory(AssistedMemory):
             AND o.rowid<? ORDER BY o.rowid DESC LIMIT 33""", (*scope,before if before is not None else 2**63-1)).fetchall()
         used, sent = self.usage(scope)
         last = self.db.execute("SELECT max(last_at) FROM (SELECT max(admitted_at) AS last_at FROM continuous_attempts UNION ALL SELECT max(sent_at) FROM continuous_attempts)").fetchone()[0]
+        # IPC also carries full original text. Bound the encoded page for astral
+        # characters, whose escaped representation can use twelve bytes each.
+        items = []
+        remaining = FRAME - 4096
+        for record in rows[:32]:
+            item = dict(record)
+            cost = len(json.dumps(item, ensure_ascii=True)) + 1
+            if cost > remaining:
+                break
+            remaining -= cost
+            items.append(item)
+        next_cursor = items[-1]["cursor"] if items and len(items) < len(rows) else None
+        try:
+            model_state = memory_api.binding(self.core.config.state)["model"]
+            model_error = None
+        except Rejected as exc:
+            model_state, model_error = None, str(exc)
         return dict(mode=setting["mode"] if setting else "closed", revision=self.revision(scope),
-                    items=[dict(row) for row in rows[:32]], next_cursor=rows[31]["cursor"] if len(rows)>32 else None, used=used, sent=sent,
+                    memory_api=model_state, memory_api_error=model_error,
+                    grant_purpose=json.loads(grant["binding"]).get("purpose") if grant else None,
+                    items=items, next_cursor=next_cursor, used=used, sent=sent,
                     maximum=grant["max_calls"] if grant else 0, expires_at=grant["expires_at"] if grant else None,
                     next_at=last+INTERVAL if last is not None else now,
                     pending=self.db.execute("""SELECT count(*) FROM memory_candidates WHERE owner_id=?
@@ -244,9 +313,10 @@ class ContinuousMemory(AssistedMemory):
                 if not plan["items"] or plan["signature"]!=req["signature"]:
                     raise Rejected("version_conflict")
                 self.db.execute("INSERT INTO growth_dismissals VALUES (?,?,?)",(setting["id"],plan["signature"],self.clock()))
-            elif method in ("cognition_authorize","cognition_review"):
-                plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"])
-                if method=="cognition_review":
+            elif method in ("cognition_authorize", "cognition_review", "cognition_api_review", "cognition_api_authorize"):
+                plan, identity, binding = self.review(scope,setting,req["maximum"],req["days"],
+                                                       api=method.startswith("cognition_api_"))
+                if method.endswith("_review"):
                     return plan
                 if req["review"]!=plan["review"]:
                     raise Rejected("authorization_changed")
@@ -280,8 +350,13 @@ class ContinuousMemory(AssistedMemory):
         if (self.active or setting["mode"]!="local" or not grant or not self.available(scope,now)
                 or not grant["starts_at"]<=now<grant["expires_at"]):
             return
+        if json.loads(grant["binding"]).get("purpose") == full_message_claim.LEGACY_PURPOSE:
+            return
         try:
-            self.binding(scope)
+            if self.api_grant(grant):
+                self.api_binding()
+            else:
+                self.binding(scope)
         except Rejected:
             return
         with self.db:
@@ -300,10 +375,10 @@ class ContinuousMemory(AssistedMemory):
                 return
             key = new_id()
             self.db.execute("INSERT INTO continuous_attempts VALUES (?,?,?,?,?,?,'admitted',?,NULL)",
-                            (key,new_id(),grant["id"],row["source_event_id"],hash_text(assisted_claim.INSTRUCTION+"\0"+plan["text"]),self.epoch,now))
+                            (key,new_id(),grant["id"],row["source_event_id"],hash_text(plan["instruction"]+"\0"+plan["text"]),self.epoch,now))
             self.db.execute("UPDATE cognition_opportunities SET status='admitted' WHERE source_event_id=?",(row["source_event_id"],))
         self.active = key
-        self.task = asyncio.create_task(self.run(scope,key))
+        self.task = asyncio.create_task(self.run_api(scope, key) if self.api_grant(grant) else self.run(scope, key))
 
     def plan_for(self, scope, setting, grant, opp):
         now = self.clock()
@@ -311,17 +386,82 @@ class ContinuousMemory(AssistedMemory):
                 or not grant["starts_at"]<=now<grant["expires_at"] or not opp["created_at"]<=now<opp["expires_at"]
                 or not self.available(scope,now)):
             raise Rejected("invalidated")
-        identity, _, binding = self.binding(scope)
+        api = self.api_grant(grant)
+        if api:
+            identity, binding = self.api_binding()
+        else:
+            identity, _, binding = self.binding(scope)
         raw, stamp, _ = self.source(scope,opp["source_event_id"])
         text = raw["content"]
         if (identity!=grant["binding_hash"] or stamp!=tuple(setting[k] for k in ("permission_version","conversation_version","context_generation"))
                 or raw["history_seq"]<=max(setting["after_seq"],grant["after_seq"]) or hash_text(text)!=opp["source_hash"]
-                or opp["rules"]!=RULES or classify(text)!=("owner_fact",opp["topic"])
-                or self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(),opp["topic"])
                 or self.db.execute("SELECT 1 FROM extraction_attempts WHERE source_event_id=? AND (status='admitted' OR sent_at IS NOT NULL)",
                                    (opp["source_event_id"],)).fetchone()):
             raise Rejected("source_ineligible")
+        if api:
+            if (opp["kind"] != "full_message" or opp["rules"] != full_message_claim.RULES
+                    or not full_message_claim.eligible_source(text)):
+                raise Rejected("source_ineligible")
+            return dict(text=text, instruction=full_message_claim.INSTRUCTION, model=binding["model"], binding=binding)
+        if (opp["rules"] != RULES or opp["kind"] != "owner_fact" or classify(text) != ("owner_fact", opp["topic"])
+                or self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(), opp["topic"])):
+            raise Rejected("source_ineligible")
         return dict(text=text, topic=opp["topic"], instruction=assisted_claim.INSTRUCTION, model=binding["model"])
+
+    def mark_api_send(self, scope, key):
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row, _ = self.validate(scope, key)
+            if row["sent_at"] is not None:
+                raise Rejected("already_sent")
+            self.db.execute("UPDATE continuous_attempts SET sent_at=? WHERE request_key=?", (self.clock(), key))
+
+    async def run_api(self, scope, key):
+        outcome = "unknown"
+        inference = None
+        try:
+            _, plan = self.validate(scope, key)
+            inference = asyncio.create_task(memory_api.infer(
+                plan["binding"], plan["instruction"], plan["text"],
+                lambda: self.mark_api_send(scope, key)))
+            while not inference.done():
+                await asyncio.wait({inference}, timeout=0.2)
+                self.validate(scope, key)
+            output = inference.result()
+            try:
+                obj = json.loads(output)
+                kind = obj.get("kind") if isinstance(obj, dict) else None
+            except (ValueError, RecursionError, TypeError):
+                kind = None
+            if kind not in ("fact", "no_candidate"):
+                kind = "invalid"
+            with self.db:
+                row, _ = self.validate(scope, key)
+                self.db.execute("INSERT INTO local_discovery_metrics(attempt_id,model_kind) VALUES (?,?)",
+                                (row["attempt_id"], kind))
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                row, plan = self.validate(scope, key)
+                if row["sent_at"] is None:
+                    raise Rejected("unknown")
+                fact = full_message_claim.parse_result(output, plan["text"])
+                if fact and self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(), fact.claim.topic):
+                    fact = None
+                if fact:
+                    self.db.execute("UPDATE local_discovery_metrics SET core_validated=1 WHERE attempt_id=?",
+                                    (row["attempt_id"],))
+                outcome = self.save_result(scope, row, plan, (fact.claim, fact.qualifiers) if fact else None,
+                                           local_span=fact, rules=full_message_claim.RULES)
+        except Rejected as exc:
+            outcome = str(exc)
+        except (OSError, TimeoutError):
+            outcome = "memory_api_unavailable"
+        finally:
+            if inference:
+                inference.cancel()
+                await asyncio.gather(inference, return_exceptions=True)
+            self.end(key, outcome)
+            self.active = None
 
     def parse_result(self, raw, plan):
         proposal = super().parse_result(raw, plan)

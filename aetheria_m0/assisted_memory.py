@@ -329,20 +329,32 @@ class AssistedMemory:
     def parse_result(self, raw, plan):
         return policy.result(raw, plan["text"])
 
-    def save_result(self, scope, row, plan, proposal):
+    def save_result(self, scope, row, plan, proposal, *, local_span=None, rules=policy.RULES):
         attempt, key = row["attempt_id"], row["request_key"]
         raw, stamp, evidence = self.source(scope,row["source_event_id"])
         eid = evidence["id"] if evidence else new_id()
         if not evidence:
             self.db.execute("INSERT INTO memory_evidence VALUES (?,?,?,?,?,?,?,?)",
                             (eid,*scope[:2],row["source_event_id"],stamp[0],VISIBILITY,self.memory.owner_actor(),now_ms()))
-        cid = None
+        cid = quote = content = qualifiers = None
         if proposal:
             claim, quals = proposal
-            cid = self.memory.propose(scope[:2],stamp[0],raw,claim,creator="memory_extraction")
+            content = claim.content
+            qualifiers = json.dumps(quals)
+            quote = local_span.quote if local_span else plan["text"]
+            current = None
+            if local_span:
+                current = self.memory.current_for(scope[:2], self.memory.owner_actor(), claim.memory_type, claim.topic)
+            if not current or current["content"] != claim.content:
+                cid = self.memory.propose(scope[:2],stamp[0],raw,claim,creator="memory_extraction")
+            if local_span and cid:
+                prior = self.memory.candidate(scope[:2], cid)
+                if prior["status"] != "pending" or prior["created_by"] != "memory_extraction":
+                    cid = None
         self.db.execute(f"INSERT INTO {self.result_table} VALUES (?,?,?,?,?,?,?,?)",
-                        (eid,attempt,cid,plan["model"],policy.RULES,plan["text"] if proposal else None,
-                         claim.content if proposal else None,json.dumps(quals) if proposal else None))
+                        (eid,attempt,cid,plan["model"],rules,quote,content,qualifiers))
+        if local_span:
+            self.db.execute("INSERT INTO local_discovery_spans VALUES (?,?,?)", (eid, local_span.start, local_span.end))
         outcome = "candidate" if cid else "no_candidate"
         self.db.execute(f"UPDATE {self.attempt_table} SET status=? WHERE request_key=?", (outcome,key))
         return outcome

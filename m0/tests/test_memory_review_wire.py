@@ -44,6 +44,13 @@ class MemoryReviewWireTests(unittest.IsolatedAsyncioTestCase):
             await self.exchange(method, {"error": error}, sdk=sdk)
         self.assertEqual(str(caught.exception), expected)
 
+    async def test_memory_api_setup_reasons_only_on_local_review_channel(self):
+        for method in ("cognition_api_review", "cognition_api_authorize"):
+            for error in ("memory_api_unconfigured", "memory_api_unavailable"):
+                await self.reject(method, error, error)
+                await self.reject(method, error, "request_rejected", sdk=True)
+        await self.reject("assisted_preview", "memory_api_unconfigured", "request_rejected")
+
     async def test_guarded_private_permission_error_is_exact(self):
         self.assertNotIn("memory_permission_changed", PUBLIC_ERRORS)
         await self.reject("memory_review_guarded", "memory_permission_changed", "memory_permission_changed")
