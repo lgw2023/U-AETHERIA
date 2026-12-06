@@ -125,6 +125,10 @@ class ProactiveTests(TestCase):
         self.assertNotIn("咖啡", str(card))
         self.assertEqual(self.stage(event, "displayed", STAGES)["status"], "displayed")
         self.assertEqual(self.stage(event, "continued"), {"status": "continued"})
+        sibling = self.store.conversations.create(self.scope.character_id)["conversation_id"]
+        other = self.store.conversations.scope(self.scope.character_id, sibling)
+        self.assertIsNone(self.proactive.status(other)["last"])
+        self.assertNotEqual(self.proactive.status(other)["latest"]["event_id"], event)
         self.store.close()
         self.store = Store(self.path)
         self.open()

@@ -179,13 +179,15 @@ class Proactive:
         active, stamp, names = self.target(scope)
         last = self.db.execute("""
             SELECT * FROM proactive_events WHERE (owner_id,character_id)=(?,?) AND displayed_at IS NOT NULL
+              AND (reason<>'memory_followup' OR conversation_id=?)
             ORDER BY rowid DESC LIMIT 1
-        """, scope[:2]).fetchone()
+        """, scope).fetchone()
         latest = self.db.execute("""
             SELECT e.content_mode,e.status,e.outcome,e.event_id,a.generation FROM proactive_events e
             LEFT JOIN proactive_attempts a USING(event_id)
-            WHERE (e.owner_id,e.character_id)=(?,?) ORDER BY e.rowid DESC LIMIT 1
-        """, scope[:2]).fetchone()
+            WHERE (e.owner_id,e.character_id)=(?,?) AND (e.reason<>'memory_followup' OR e.conversation_id=?)
+            ORDER BY e.rowid DESC LIMIT 1
+        """, scope).fetchone()
         model = self.generator.review(scope) if self.generator else {"available": False}
         now = self.clock()
         row, _ = self.followup(scope, stamp, now) if active else (None, None)
