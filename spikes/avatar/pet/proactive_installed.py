@@ -356,25 +356,42 @@ def followup_residency(opts, out, core, pids, endpoint):
     start_wall = time.time()
     deadline = started + opts.resident_seconds
     samples = []
+    observed_dsh = set()
     sent = len(endpoint.requests)
-    while True:
-        sample = {}
-        for role, pid in pids.items():
-            cpu, rss = subprocess.check_output(["ps", "-p", str(pid), "-o", "%cpu=,rss="],
-                                               text=True).split()
-            sample[role] = dict(pid=pid, cpu=float(cpu), rss_mib=int(rss) / 1024)
-        rows = ledger(core)
-        assert not any(r["status"] in ("pending", "claimed", "displayed") for r in rows)
-        now = time.monotonic()
-        samples.append(dict(elapsed_s=now-started, processes=sample))
-        if now >= deadline:
-            break
-        time.sleep(min(30, deadline-now))
+    with (out / "residency-samples.jsonl").open("w", buffering=1) as log:
+        while True:
+            status = ipc(core, "status")
+            assert status["core_pid"] == pids["core"] and status["host_pid"] == pids["host"]
+            processes = dict(pids, dsh=status["dsh_pid"])
+            sample = {}
+            for role, pid in processes.items():
+                proc = subprocess.run(["ps", "-p", str(pid), "-o", "%cpu=,rss="],
+                                      text=True, capture_output=True) if pid else None
+                if role == "dsh":
+                    if pid:
+                        observed_dsh.add(pid)
+                    if not proc or proc.returncode:
+                        # DSH can exit between the Core status response and ps.
+                        sample[role] = None
+                        continue
+                proc.check_returncode()
+                cpu, rss = proc.stdout.split()
+                sample[role] = dict(pid=pid, cpu=float(cpu), rss_mib=int(rss) / 1024)
+            rows = ledger(core)
+            assert not any(r["status"] in ("pending", "claimed", "displayed") for r in rows)
+            now = time.monotonic()
+            item = dict(elapsed_s=now-started, sampled_at_unix=time.time(), processes=sample)
+            samples.append(item)
+            log.write(json.dumps(item) + "\n")
+            if now >= deadline:
+                break
+            time.sleep(min(30, deadline-now))
     assert len(endpoint.requests) == sent
     result = dict(started_at_unix=start_wall, finished_at_unix=time.time(), elapsed_s=samples[-1]["elapsed_s"],
-                  new_loopback_http=0, samples=samples)
+                  new_loopback_http=0, samples=samples, observed_dsh_pids=sorted(observed_dsh))
     save(out / "residency.json", result)
-    return dict(elapsed_s=result["elapsed_s"], samples=len(samples), new_loopback_http=0)
+    return dict(elapsed_s=result["elapsed_s"], samples=len(samples), new_loopback_http=0,
+                observed_dsh_pids=sorted(observed_dsh))
 
 
 def installed_social(core, scope, out, act, press, endpoint):
@@ -765,7 +782,7 @@ def run(opts):
                     if opts.resident_seconds:
                         installed["residency"] = followup_residency(opts, out, core, dict(
                             bootstrap=bootstrap_pid, renderer=pid, host=initial["host_pid"],
-                            core=initial["core_pid"], dsh=initial["dsh_pid"]), endpoint)
+                            core=initial["core_pid"]), endpoint)
                 elif opts.social:
                     installed = installed_social(core,scope,out,act,press,endpoint)
                 else:
@@ -849,6 +866,8 @@ def run(opts):
             ipc(core,"stop")
             assert host.wait(timeout=15) == 0
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
+    if opts.followup and opts.resident_seconds:
+        pids.update(installed["residency"]["observed_dsh_pids"])
     for owned in pids:
         asyncio.run(gone(owned))
     if opts.bubble_pause or opts.discovery_status or opts.followup:
