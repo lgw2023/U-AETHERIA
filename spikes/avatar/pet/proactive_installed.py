@@ -1,7 +1,7 @@
 """Drive the installed non-instrumented app through LaunchServices and scoped AX."""
 import argparse
 import asyncio
-from contextlib import closing
+from contextlib import ExitStack, closing
 from hashlib import sha256
 import json
 import os
@@ -139,11 +139,26 @@ def installed_bubble_pause(core, scope, sibling, peer, act, press, endpoint, mod
                 pause_additional_posts=len(endpoint.requests) - before, real_provider_http=0)
 
 
-def installed_discovery_status(core, scope, act, press, endpoint):
+def discovery_counts(core, endpoint):
+    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        sources = db.execute("SELECT count(*) FROM cognition_opportunities").fetchone()[0]
+        attempts, sent = db.execute("SELECT count(*), count(sent_at) FROM continuous_attempts").fetchone()
+        grants = db.execute("SELECT count(*) FROM continuous_grants").fetchone()[0]
+        admissions = db.execute("SELECT count(*) FROM live_admissions").fetchone()[0]
+    return dict(sources=sources, discovery_attempts=attempts, discovery_sent=sent, grants=grants,
+                chat_model_admissions=admissions, chat_loopback_posts=len(endpoint.requests))
+
+
+def save_discovery_progress(out, core, endpoint, progress):
+    # Runs after the isolated Host stops, including when a window assertion failed.
+    save(out / "discovery-progress.json", {**progress, **discovery_counts(core, endpoint)})
+
+
+def installed_discovery_status(core, scope, act, press, endpoint, progress):
     from aetheria_m0.memory_api import PROVIDERS
 
     memory = "角色记忆"
-    observed = {}
+    observed = progress["states"]
 
     def click(label):
         press("companion-press", memory, label)
@@ -216,6 +231,12 @@ def installed_discovery_status(core, scope, act, press, endpoint):
     check("resumed", "local", "authorized", "已授权", "openai", initial_model, authorized=True)
     assert grant_count() == 2
 
+    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        (old_grant_id, old_provider, old_model), = db.execute(
+            "SELECT id, json_extract(binding,'$.provider'), json_extract(binding,'$.model') "
+            "FROM continuous_grants WHERE enabled=1")
+    assert (old_provider, old_model) == ("openai", initial_model)
+    race = progress["recipient_switch"] = dict(old_grant_id=old_grant_id, confirmation_attempts=0)
     changed_model = "a34-status-dashscope"
     pending = core / "memory-api.new"
     save(pending, dict(provider="dashscope", model=changed_model))
@@ -225,18 +246,29 @@ def installed_discovery_status(core, scope, act, press, endpoint):
     assert initial_model not in observed["changed"]["labels"]
     choose("核对云端完整消息授权…")
     visible("授权云端 API 发现待审记忆", changed_model, PROVIDERS["dashscope"][0])
-    click("授权未来新消息")
+    # Wait on the real scheduler while the original review sheet stays open.
+    # AX may be slower than the scheduler; record the ordering actually observed.
+    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        def old_enabled():
+            return db.execute("SELECT enabled FROM continuous_grants WHERE id=?", (old_grant_id,)).fetchone()[0]
+        race["old_enabled_at_visible_review"] = old_enabled()
+        race["old_enabled_before_confirm"] = until(old_enabled, lambda enabled: enabled == 0)
+    visible("授权云端 API 发现待审记忆", changed_model, PROVIDERS["dashscope"][0])
+    assert grant_count() == 2 and not endpoint.requests
+    # A lost AX result is an inconclusive test. Never retry a confirmation press.
+    race["confirmation_attempts"] = 1
+    race["confirmation_ax_succeeded"] = bool(act("companion-press", memory, "授权未来新消息"))
+    assert race["confirmation_ax_succeeded"]
     check("new_recipient", "local", "authorized", "已授权", "dashscope", changed_model, authorized=True)
+    assert grant_count() == 3
     choose("撤销后台模型授权")
     check("revoked", "local", "not_authorized", "尚未授权", "dashscope", changed_model)
     click("返回记忆")
     press("close-window", memory)
-    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
-        attempts, sent = db.execute("SELECT count(*), count(sent_at) FROM continuous_attempts").fetchone()
-        sources = db.execute("SELECT count(*) FROM cognition_opportunities").fetchone()[0]
-    assert sources == attempts == sent == len(endpoint.requests) == 0 and cash(core) == [0, 0, 0]
-    return dict(states=observed, sources=sources, discovery_attempts=attempts, discovery_sent=sent,
-                chat_loopback_posts=len(endpoint.requests), real_provider_http=0)
+    counts = discovery_counts(core, endpoint)
+    assert counts["sources"] == counts["discovery_attempts"] == counts["discovery_sent"] == 0
+    assert counts["chat_loopback_posts"] == 0 and cash(core) == [0, 0, 0]
+    return dict(**progress, **counts, real_provider_http=0)
 
 
 def installed_social(core, scope, out, act, press, endpoint):
@@ -558,9 +590,11 @@ def run(opts):
     args.bundled = True
     runtime = app / "Contents/Resources/runtime/spikes/avatar"
     args.proactive_test_interval = 20
-    with provider() as endpoint:
+    with provider() as endpoint, ExitStack() as evidence:
         env = {}
         if opts.discovery_status:
+            progress = {"states": {}}
+            evidence.callback(save_discovery_progress, out, core, endpoint, progress)
             args.start_host, args.provider_port = "live", None
             route = configure_route(core, endpoint, calls=1, categories=MEMORY_CATEGORIES)
             # No source messages are created. Override both inherited discovery
@@ -611,7 +645,7 @@ def run(opts):
                 pid, act, press = renderer_controls(app, bootstrap_pid, helper)
 
                 if opts.discovery_status:
-                    installed = installed_discovery_status(core, scope, act, press, endpoint)
+                    installed = installed_discovery_status(core, scope, act, press, endpoint, progress)
                 elif opts.bubble_pause:
                     installed = installed_bubble_pause(core, scope, sibling, peer, act, press, endpoint, opts.model)
                 elif opts.reflection or opts.continuous:

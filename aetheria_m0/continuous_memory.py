@@ -32,6 +32,8 @@ class ContinuousMemory(AssistedMemory):
     def __init__(self, core):
         super().__init__(core)
         self.epoch = new_id()
+        self.api_review_epoch = self.epoch
+        self.retired_review_revision = {}
         self.clock = core.proactive.clock
         self.core.store.cognition_clock = self.clock
 
@@ -90,9 +92,14 @@ class ContinuousMemory(AssistedMemory):
     def api_grant(grant):
         return grant is not None and json.loads(grant["binding"]).get("purpose") == full_message_claim.PURPOSE
 
+    def invalidate_api_reviews(self):
+        self.api_review_epoch = new_id()
+        self.retired_review_revision.clear()
+
     def revoke_service(self):
         with self.db:
             self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE enabled=1")
+        self.invalidate_api_reviews()
 
     def inherit_local_grant(self, grant):
         try:
@@ -131,7 +138,21 @@ class ContinuousMemory(AssistedMemory):
             except Rejected:
                 identity = None
             if identity != grant["binding_hash"]:
-                self.revoke_service()
+                if identity is None or not self.api_grant(grant):
+                    self.revoke_service()
+                    return
+                # A preview for this exact replacement route can straddle the
+                # scheduler retiring the old grant. Keep just this transition,
+                # without moving any source or granting the new route.
+                scope = self.scope_of(setting)
+                with self.db:
+                    self.db.execute("BEGIN IMMEDIATE")
+                    before = self.revision(scope)
+                    changed = self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=? AND enabled=1",
+                                              (grant["id"],)).rowcount
+                    after = self.revision(scope)
+                if changed:
+                    self.retired_review_revision = {(after, identity): before}
 
     def usage(self, scope):
         return self.db.execute("""SELECT count(*),count(a.sent_at) FROM cognition_scopes s
@@ -141,7 +162,7 @@ class ContinuousMemory(AssistedMemory):
     def change_mode(self, scope, setting, mode):
         if mode not in ("local", "paused", "closed"):
             raise Rejected("invalid_request")
-        if setting and setting["mode"] == mode:
+        if (setting["mode"] if setting else "closed") == mode:
             return
         if setting:
             self.db.execute("UPDATE cognition_scopes SET mode=?,after_seq=? WHERE id=?",
@@ -153,8 +174,9 @@ class ContinuousMemory(AssistedMemory):
             self.db.execute("UPDATE cognition_scopes SET mode='closed' WHERE mode!='closed'")
             self.db.execute("INSERT INTO cognition_scopes VALUES (?,?,?,?,?,?,?,'local',?,?,?)",
                             (new_id(),*scope,*stamp,self.boundary(),self.clock(),self.memory.owner_actor()))
-        elif mode!="closed":
+        else:
             raise Rejected("stale_binding")
+        self.invalidate_api_reviews()
 
     def review(self, scope, setting, maximum, days, *, api=False):
         if not setting or setting["mode"]!="local":
@@ -162,13 +184,19 @@ class ContinuousMemory(AssistedMemory):
         used, sent = self.usage(scope)
         if type(maximum) is not int or not max(1,used)<=maximum<=8 or type(days) is not int or not 1<=days<=7:
             raise Rejected("invalid_request")
+        revision = self.revision(scope)
         if api:
             identity, binding = self.api_binding()
             rules, instruction = full_message_claim.RULES, full_message_claim.INSTRUCTION
+            grant = self.grant(setting)
+            renewing = (grant is not None and grant["binding_hash"] == identity
+                        and grant["starts_at"] <= self.clock() < grant["expires_at"])
+            revision = [self.api_review_epoch, self.retired_review_revision.get((revision, identity), revision),
+                        renewing]
         else:
             identity, _, binding = self.binding(scope)
             rules, instruction = RULES, assisted_claim.INSTRUCTION
-        review = digest([self.revision(scope), *scope, identity, used, maximum, days, rules, instruction])
+        review = digest([revision, *scope, identity, used, maximum, days, rules, instruction])
         if api:
             visible = {key:binding[key] for key in (
                 "purpose", "provider", "model", "messages_url", "credential_ref", "max_tokens")}
@@ -323,6 +351,7 @@ class ContinuousMemory(AssistedMemory):
             elif method=="cognition_revoke":
                 if setting:
                     self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE scope_id=? AND enabled=1",(setting["id"],))
+                    self.invalidate_api_reviews()
             elif method=="cognition_ignore":
                 if not setting or not valid_id(req["source_event_id"]):
                     raise Rejected("invalid_request")
@@ -357,6 +386,7 @@ class ContinuousMemory(AssistedMemory):
                 self.db.execute("INSERT INTO continuous_grants VALUES (?,?,?,?,?,?,?,?,1)",
                                 (new_id(),setting["id"],identity,json.dumps(binding),req["maximum"],now,
                                  now+req["days"]*DAY,self.boundary()))
+                self.invalidate_api_reviews()
             return self.status(scope)
 
     def available(self, scope, now):
