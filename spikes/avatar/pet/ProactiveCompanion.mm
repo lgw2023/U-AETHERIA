@@ -52,7 +52,9 @@ static NSString *clockText(id number) {
     PetTouch *_expression;
     CompanionPanel *_tip;
     CompanionLabel *_message;
-    NSButton *_whyButton, *_closeButton, *_continueButton;
+    NSButton *_whyButton, *_closeButton, *_continueButton, *_tipPause;
+    NSStackView *_tipActions;
+    double _pauseNoticeUntil;
     NSTextField *_tipReason;
     NSWindow *_settingsWindow;
     NSButton *_enable, *_save, *_pause, *_pauseLong, *_resume, *_refresh;
@@ -114,6 +116,7 @@ static NSString *clockText(id number) {
     NSNumber *idle = self.cognitionIdle ? self.cognitionIdle() : nil;
     if (idle && (_settingsWindow.visible || _handling || _ended)) idle = @NO;
     double now = nowMs();
+    if (_pauseNoticeUntil && (!available || now >= _pauseNoticeUntil)) [self clearTip];
     if (_event && (!available || (_contextDeadline && NSDate.date.timeIntervalSince1970 * 1000 >= _contextDeadline) || (([_event[@"content_mode"] isEqual:@"model"] || [_event[@"social"] count]) && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
                   NSDate.date.timeIntervalSince1970 * 1000)) [self clearTip];
     if (_handling || _inFlight || (available == _available && (idle == _lastCognitionIdle || [idle isEqual:_lastCognitionIdle]) && now < _nextPulse)) return;
@@ -150,6 +153,7 @@ static NSString *clockText(id number) {
 
 - (BOOL)ownsPresentation { return _event || _handling || _expression.active || _expression.loading; }
 - (void)prepare:(NSDictionary *)claim {
+    if (_pauseNoticeUntil) [self clearTip];
     if (self.willPresent) self.willPresent();
     NSDictionary *scope = self.presentationScope();
     PortraitView *source = self.portrait();
@@ -191,14 +195,14 @@ static NSString *clockText(id number) {
 }
 
 - (void)buildTip {
-    _tip = [[CompanionPanel alloc] initWithContentRect:NSMakeRect(0,0,370,198)
+    _tip = [[CompanionPanel alloc] initWithContentRect:NSMakeRect(0,0,370,230)
         styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
         backing:NSBackingStoreBuffered defer:NO];
     _tip.releasedWhenClosed = NO;
     _tip.hidesOnDeactivate = NO;
     _tip.hasShadow = YES;
     _tip.title = @"本机主动陪伴";
-    NSStackView *stack = [[NSStackView alloc] initWithFrame:NSMakeRect(14,8,342,182)];
+    NSStackView *stack = [[NSStackView alloc] initWithFrame:NSMakeRect(14,8,342,214)];
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
@@ -209,9 +213,13 @@ static NSString *clockText(id number) {
     _whyButton = [NSButton buttonWithTitle:@"查看原因" target:self action:@selector(why:)];
     _closeButton = [NSButton buttonWithTitle:@"关闭" target:self action:@selector(dismiss:)];
     _continueButton = [NSButton buttonWithTitle:@"继续聊天" target:self action:@selector(continueChat:)];
+    _tipPause = [NSButton buttonWithTitle:@"暂停此角色搭话 1 小时" target:self action:@selector(pauseFromTip:)];
+    _tipPause.accessibilityLabel = _tipPause.title;
+    _tipActions = [NSStackView stackViewWithViews:@[_whyButton, _continueButton, _closeButton]];
     [stack addArrangedSubview:_sourceLabel];
     [stack addArrangedSubview:_message];
-    [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_whyButton, _continueButton, _closeButton]]];
+    [stack addArrangedSubview:_tipActions];
+    [stack addArrangedSubview:_tipPause];
     _tipReason = multiline(reasonText());
     _tipReason.textColor = NSColor.secondaryLabelColor;
     [stack addArrangedSubview:_tipReason];
@@ -245,7 +253,9 @@ static NSString *clockText(id number) {
     _message.stringValue = _event[@"message"];
     _message.presented = NO;
     _tipReason.hidden = YES;
-    _whyButton.enabled = _closeButton.enabled = _continueButton.enabled = NO;
+    _tipActions.hidden = NO;
+    _tipPause.hidden = ![_event[@"pause_hour_supported"] boolValue];
+    _tipPause.enabled = _whyButton.enabled = _closeButton.enabled = _continueButton.enabled = NO;
     NSRect work = pet.screen.visibleFrame, frame = _tip.frame, anchor = pet.frame;
     CGFloat x = NSMinX(anchor) - frame.size.width - 10;
     if (x < NSMinX(work)) x = NSMaxX(anchor) + 10;
@@ -278,18 +288,27 @@ static NSString *clockText(id number) {
             @"expression":[self->_visual[@"resource"] lastPathComponent], @"visual":self->_visual, @"draw_ms":@(when), @"digest":workshopImageDigest(image) ?: @"",
             @"stages":stages(), @"became_key":@(self->_tip.keyWindow)});
 #endif
-        [self settle:@"displayed" completion:^(BOOL ok) {
+        [self settle:@"displayed" completion:^(BOOL ok, NSDictionary *receipt) {
             if (self->_event != event) return;
             if (!ok) { [self clearTip]; return; }
             self->_displayed = YES;
+            self->_tipPause.enabled = !self->_tipPause.hidden;
             self->_whyButton.enabled = self->_closeButton.enabled = self->_continueButton.enabled = YES;
         }];
     });
 }
 
-- (void)settle:(NSString *)action completion:(void (^)(BOOL))completion {
+- (BOOL)receipt:(NSDictionary *)receipt confirms:(NSString *)action event:(NSString *)eventID {
+    if ([action isEqual:@"pause_hour"])
+        return [receipt[@"event_id"] isEqual:eventID] && [receipt[@"status"] isEqual:@"closed"] &&
+            [receipt[@"outcome"] isEqual:@"paused_hour"] && [receipt[@"paused_until"] isKindOfClass:NSNumber.class];
+    if ([action isEqual:@"closed"] && [receipt[@"outcome"] isEqual:@"paused_hour"]) return NO;
+    return [receipt[@"status"] isEqual:action];
+}
+
+- (void)settle:(NSString *)action completion:(void (^)(BOOL, NSDictionary *))completion {
     NSDictionary *event = _event, *binding = _binding;
-    if (!event) { if (completion) completion(NO); return; }
+    if (!event) { if (completion) completion(NO, nil); return; }
     NSDictionary *key = @{@"binding":binding, @"event_id":event[@"event_id"]};
     NSMutableDictionary *body = [key mutableCopy];
     body[@"action"] = action;
@@ -298,21 +317,23 @@ static NSString *clockText(id number) {
     body[@"stages"] = [action isEqual:@"displayed"] ? stages() : @[];
     dispatch_async(_io, ^{
         NSDictionary *result = post(@"proactive_settle", body);
-        if (![result[@"status"] isEqual:action] && (!result || [result[@"error"] isEqual:@"unavailable"])) {
-            // An ambiguous delivery is recovered from the original ledger entry only.
+        BOOL pauseNeedsReceipt = [action isEqual:@"pause_hour"] && ![self receipt:result confirms:action event:event[@"event_id"]];
+        if (!result || [result[@"error"] isEqual:@"unavailable"] || pauseNeedsReceipt) {
+            // Read the original event once. Never replay a write to infer its outcome.
             result = post(@"proactive_event", key);
         }
-        BOOL ok = [result[@"status"] isEqual:action];
+        BOOL ok = [self receipt:result confirms:action event:event[@"event_id"]];
 #ifdef PET_INSTRUMENTATION
         if ([config[@"probe"] boolValue]) evidence(@{@"kind":@"proactive_receipt", @"event_id":event[@"event_id"],
             @"action":action, @"ok":@(ok), @"result":result ?: @{}});
 #endif
-        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok && [binding isEqual:self->_binding]); });
+        if (completion) dispatch_async(dispatch_get_main_queue(), ^{ completion(ok && [binding isEqual:self->_binding], result); });
     });
 }
 
 - (void)clearTip {
     _event = nil;
+    _pauseNoticeUntil = 0;
     _drawTime = 0;
     _visual = nil;
     _expression.didPresent = nil;
@@ -351,11 +372,39 @@ static NSString *clockText(id number) {
     if (!_event || !_displayed || _handling) return;
     _handling = YES;
     NSUInteger revision = _revision;
-    [self settle:action completion:^(BOOL ok) {
+    NSString *eventID = _event[@"event_id"];
+    [self settle:action completion:^(BOOL ok, NSDictionary *receipt) {
         self->_handling = NO;
-        if (ok && revision == self->_revision && then) then();
+        if (revision != self->_revision || self->_ended) return;
+        if ([action isEqual:@"pause_hour"] && !self->_event && [self eligible]) {
+            BOOL expired = [receipt[@"event_id"] isEqual:eventID] && [receipt[@"outcome"] isEqual:@"ttl"];
+            [self showPauseNotice:ok ? receipt[@"paused_until"] : nil expired:expired];
+        }
+        if (ok && then) then();
     }];
     [self clearTip];
+}
+
+- (void)showPauseNotice:(NSNumber *)deadline expired:(BOOL)expired {
+    _tipActions.hidden = _tipPause.hidden = _tipReason.hidden = YES;
+    _sourceLabel.stringValue = @"主动陪伴";
+    if (deadline) {
+        NSDate *date = [NSDate dateWithTimeIntervalSince1970:deadline.doubleValue / 1000];
+        NSString *time = [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
+        _message.stringValue = [@"此角色已暂停搭话至 " stringByAppendingString:time];
+    } else if (expired) {
+        _message.stringValue = @"本次搭话已过期。";
+    } else {
+        _message.stringValue = @"未取得暂停回执，可在「主动陪伴…」核对当前状态。";
+    }
+    _pauseNoticeUntil = nowMs() + 3000;
+    [_pet addChildWindow:_tip ordered:NSWindowAbove];
+    [_tip orderFront:nil];
+}
+
+- (void)pauseFromTip:(NSButton *)sender {
+    if (sender.enabled && !sender.hidden && [_event[@"pause_hour_supported"] boolValue])
+        [self endTip:@"pause_hour" then:nil];
 }
 
 - (void)dismiss:(id)sender { [self endTip:@"closed" then:nil]; }
@@ -511,7 +560,7 @@ static NSString *clockText(id number) {
             @"paused":@"暂停", @"quiet_hours":@"勿扰", @"ttl":@"已过期", @"busy":@"正在交互",
             @"authorization_changed":@"需要重新核对授权", @"live_unavailable":@"文字服务不可用",
             @"user_interaction":@"用户已开始聊天", @"pending":@"已生成，等待展示", @"claimed":@"已领取", @"displayed":@"已实际展示",
-            @"closed":@"已展示并关闭", @"continued":@"已继续聊天", @"suppressed":@"本次已抑制"};
+            @"paused_hour":@"已从搭话提示暂停 1 小时", @"closed":@"已展示并关闭", @"continued":@"已继续聊天", @"suppressed":@"本次已抑制"};
         NSString *state = labels[[latest[@"outcome"] description]] ?: labels[latest[@"status"]] ?: @"已结束";
         if ([@[@"admitted", @"generating"] containsObject:latest[@"generation"] ?: @""]) state = @"已准入，正在生成";
         _latest.stringValue = [NSString stringWithFormat:@"模型生成短句 · %@\n%@", state, _latest.stringValue];
@@ -739,6 +788,7 @@ static NSString *clockText(id number) {
     else if ([action isEqual:@"refresh"]) [_refresh performClick:nil];
     else if ([action isEqual:@"hide_settings"]) [_settingsWindow close];
     else if ([action isEqual:@"why"]) [_whyButton performClick:nil];
+    else if ([action isEqual:@"pause_hour"]) [_tipPause performClick:nil];
     else if ([action isEqual:@"close"]) [_closeButton performClick:nil];
     else if ([action isEqual:@"continue"]) [_continueButton performClick:nil];
     else if ([action isEqual:@"inspect"]) evidence(@{@"kind":@"proactive_metrics", @"metrics":[self metrics]});

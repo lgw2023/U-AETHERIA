@@ -63,6 +63,82 @@ def renderer_controls(app, bootstrap_pid, helper):
     return pid, act, press
 
 
+def installed_bubble_pause(core, scope, sibling, peer, act, press, endpoint, model):
+    def settings(target):
+        return ipc(core, "proactive_status", **target._asdict())["settings"]
+
+    def recent():
+        return [event for event in ledger(core) if event["character_id"] == scope.character_id]
+
+    peer_before = settings(peer)
+    assert not settings(scope)["enabled"] and not endpoint.requests and cash(core) == [0, 0, 0]
+    press("inspect")
+    press("open-companion")
+    press("companion-check", SETTINGS, "1")
+    if model:
+        press("companion-model", SETTINGS)
+    press("companion-press", SETTINGS, "保存")
+    press("companion-press", SETTINGS, "授权并启用" if model else "启用")
+    enabled = until(lambda: settings(scope), lambda row: row["enabled"])
+    assert enabled["content_mode"] == ("model" if model else "local")
+    press("close-window", "快捷聊天")
+    press("close-window", SETTINGS)
+
+    rows = until(recent, lambda rows: any(row["status"] == "displayed" for row in rows), 55)
+    displayed, = [row for row in rows if row["status"] == "displayed"]
+    event_id = displayed["event_id"]
+    before = len(endpoint.requests)
+    assert before == int(model)
+    window = until(lambda: act("companion-state", BUBBLE),
+                   lambda row: row and displayed["message"] in row["labels"])
+    assert not window["focused"] and json.loads(displayed["stages"]) == [
+        "accepted", "started", "visual_committed", "completed"]
+    press("companion-press", BUBBLE, "暂停此角色搭话 1 小时")
+    notice = until(lambda: act("companion-state", BUBBLE),
+                   lambda row: row and any("此角色已暂停搭话至 " in label for label in row["labels"]))
+    assert not notice["focused"]
+    target = dict(character_id=scope.character_id, conversation_id=scope.conversation_id,
+                  surface_id=displayed["surface_id"], event_id=event_id)
+    closed = until(lambda: ipc(core, "proactive_event", **target), lambda event: event["status"] == "closed")
+    assert closed["outcome"] == "paused_hour" and closed["displayed_at"] == displayed["displayed_at"]
+    paused = settings(scope)
+    deadline = closed["settled_at"] + 3_600_000
+    assert paused["paused_until"] == deadline and paused["version"] == enabled["version"] + 1
+    assert settings(sibling) == paused and settings(peer) == peer_before
+    assert paused["enabled"] and paused["grant_id"] == enabled["grant_id"]
+
+    replay = ipc(core, "proactive_settle", **target, action="pause_hour", stages=[])
+    assert replay == dict(event_id=event_id, status="closed", outcome="paused_hour", paused_until=deadline)
+    assert closed["paused_until"] == deadline and settings(scope)["paused_until"] == deadline
+    assert settings(scope)["version"] == paused["version"]
+    until(lambda: act("companion-state", BUBBLE), lambda bubble: bubble is None)
+    assert act("inspect") is None
+    # Wait for the normal accelerated scheduler to evaluate a subsequent opportunity.
+    rows = until(recent, lambda rows: any(row["outcome"] == "paused" and row["due_at"] > displayed["due_at"]
+                                         for row in rows), 60)
+    suppressed = [row for row in rows if row["due_at"] > displayed["due_at"]]
+    assert all(row["status"] == "suppressed" and row["displayed_at"] is None for row in suppressed)
+    assert not act("companion-state", BUBBLE)
+    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        attempts = db.execute("SELECT event_id FROM proactive_attempts ORDER BY rowid").fetchall()
+    assert attempts == ([(event_id,)] if model else [])
+    assert len(endpoint.requests) == before and cash(core) == [0, 0, 0]
+
+    # Check that the existing settings surface can see and explicitly resume this pause.
+    press("open-companion")
+    summary = until(lambda: act("companion-state", SETTINGS),
+                    lambda row: row and any("已暂停至" in label for label in row["labels"]))
+    press("companion-press", SETTINGS, "恢复搭话")
+    resumed = until(lambda: settings(scope), lambda row: row["paused_until"] is None)
+    assert resumed["version"] == paused["version"] + 1 and resumed["enabled"]
+    assert settings(peer) == peer_before and len(endpoint.requests) == before
+    return dict(displayed=displayed, bubble=window, notice=notice, receipt=closed, replay=replay, paused=paused,
+                suppressed=suppressed, settings_window=summary, resumed=resumed,
+                other_character=peer_before, sibling_conversation=sibling.conversation_id,
+                proactive_attempts=len(attempts), proactive_loopback_posts=before,
+                pause_additional_posts=len(endpoint.requests) - before, real_provider_http=0)
+
+
 def installed_social(core, scope, out, act, press, endpoint):
     from memory_acceptance import review, seed
 
@@ -353,6 +429,10 @@ def run(opts):
     with closing(Store(core / "core.sqlite")) as store:
         character = store.identity.create({"display_name":"安装验收角色"})["character_id"]
         scope = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
+        if opts.bubble_pause:
+            sibling = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
+            other = store.identity.create({"display_name":"另一个安装验收角色"})["character_id"]
+            peer = store.conversations.scope(other, store.conversations.create(other)["conversation_id"])
         if opts.model:
             for version, (field, value) in enumerate(approved.items(), start=1):
                 store.persona.control(character,field,dict(action="edit", field_id=field, expected_persona_version=version,
@@ -422,7 +502,9 @@ def run(opts):
                 bootstrap.press("角色、文字服务与会话…")
                 pid, act, press = renderer_controls(app, bootstrap_pid, helper)
 
-                if opts.reflection or opts.continuous:
+                if opts.bubble_pause:
+                    installed = installed_bubble_pause(core, scope, sibling, peer, act, press, endpoint, opts.model)
+                elif opts.reflection or opts.continuous:
                     installed = installed_reflection(core,scope,act,press,endpoint,continuous=opts.continuous)
                 elif opts.selection_sequence:
                     installed = installed_selection_sequence(core, scope, out, act, press, endpoint)
@@ -513,7 +595,9 @@ def run(opts):
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
+    if opts.bubble_pause:
+        assert not (core / "host.sock").exists()
+    if opts.bubble_pause or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
                                     renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
         return
@@ -531,8 +615,13 @@ if __name__ == "__main__":
     cli.add_argument("--reflection", action="store_true")
     cli.add_argument("--assisted", action="store_true")
     cli.add_argument("--selection-sequence", action="store_true")
+    cli.add_argument("--bubble-pause", action="store_true",
+                     help="pause a displayed bubble for one hour; add --model for a loopback-generated bubble")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")
     cli.add_argument("--node", type=Path)
-    run(cli.parse_args())
+    args = cli.parse_args()
+    if args.bubble_pause and any((args.assisted, args.selection_sequence, args.reflection, args.continuous, args.social)):
+        cli.error("--bubble-pause can run alone or with --model")
+    run(args)
