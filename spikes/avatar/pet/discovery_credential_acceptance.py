@@ -17,7 +17,7 @@ from aetheria_m0.identity import Scope
 from credential_acceptance import scan
 from credential_signing_acceptance import InstalledWindow, codesign, cold
 from local_app_acceptance import ipc, until
-from m0.tests.integration import gone, ready
+from m0.tests.integration import gone
 from m0.tests.provider import provider
 from proactive_installed import followup_residency, renderer_controls
 
@@ -149,7 +149,12 @@ def external_host(runtime, core):
     with subprocess.Popen([sys.executable, "-S", "-E", "-B", "-m", "aetheria_m0", "--state", core,
                            "start", "--adapter", "mock"], cwd=runtime, env=env) as host:
         try:
-            asyncio.run(ready(core))
+            def connected():
+                try:
+                    return status(core)
+                except (OSError, EOFError):
+                    return {}
+            until(connected, lambda row: row.get("host_pid") == host.pid and row.get("core_pid"))
             yield host
         finally:
             host.terminate()
