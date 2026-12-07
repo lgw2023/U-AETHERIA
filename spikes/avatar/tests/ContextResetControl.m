@@ -144,6 +144,15 @@ int main(int argc, const char **argv) {
                     return emit(@{@"labels":labels, @"enabled":attr(enabled,kAXValueAttribute) ?: NSNull.null,
                                   @"focused":attr(window,kAXMainAttribute) ?: @NO});
                 }
+                if ([action isEqual:@"companion-pacing-state"] && [title isEqual:@"主动陪伴 · 本机实验"]) {
+                    id box = find(window,@"AXCheckBox",@"连续两次关闭气泡后，延长下次搭话间隔",12);
+                    id save = find(window,@"AXButton",@"保存",12);
+                    if (!box || !save) return 6;
+                    NSMutableArray *labels = [NSMutableArray new];
+                    collectLabels(window,labels,12);
+                    return emit(@{@"labels":labels, @"adaptive":attr(box,kAXValueAttribute) ?: NSNull.null,
+                                  @"ready":attr(save,kAXEnabledAttribute) ?: @NO});
+                }
                 if ([action isEqual:@"companion-model"]) {
                     id popup = find(window,@"AXPopUpButton",@"内容模式",12);
                     if (!popup) return 6;

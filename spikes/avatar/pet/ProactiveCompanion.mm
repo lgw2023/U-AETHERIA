@@ -567,8 +567,9 @@ static NSString *clockText(id number) {
         _status.stringValue = [@"已暂停至 " stringByAppendingString:
             [NSDateFormatter localizedStringFromDate:until dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
     }
+    // The saved deadline remains in force even when adaptation is disabled.
     if (enabled && [row[@"adaptive_pacing"] isKindOfClass:NSNumber.class] &&
-        [row[@"adaptive_pacing"] boolValue] && [row[@"next_due"] isKindOfClass:NSNumber.class]) {
+        [row[@"next_due"] isKindOfClass:NSNumber.class]) {
         NSDate *next = [NSDate dateWithTimeIntervalSince1970:[row[@"next_due"] doubleValue]/1000];
         _status.stringValue = [_status.stringValue stringByAppendingFormat:@"\n下次搭话机会不早于 %@",
             [NSDateFormatter localizedStringFromDate:next dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
