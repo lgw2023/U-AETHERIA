@@ -19,19 +19,19 @@ static NSString *itemMessage(NSString *state) {
              @"owner_edit":@"系统拒绝修改此项。可用原签名包在原位置移除，再重新输入。",
              @"conflict":@"凭据已改变，请重新读取", @"unavailable":@"钥匙串暂不可用"}[state] ?: @"钥匙串暂不可用";
 }
-static NSMutableDictionary *itemQuery(NSString *account) {
+static NSMutableDictionary *itemQuery(NSString *account, BOOL discovery) {
 #ifdef PET_INSTRUMENTATION
-    NSString *service = @"org.uaetheria.local.probe.text";
+    NSString *service = discovery ? @"org.uaetheria.local.probe.discovery" : @"org.uaetheria.local.probe.text";
 #else
-    NSString *service = @"org.uaetheria.local.text";
+    NSString *service = discovery ? @"org.uaetheria.local.discovery" : @"org.uaetheria.local.text";
 #endif
     return [@{(__bridge id)kSecClass:(__bridge id)kSecClassGenericPassword,
               (__bridge id)kSecAttrService:service, (__bridge id)kSecAttrAccount:account} mutableCopy];
 }
 // Authentication UI is disabled for unattended reads and enabled only on explicit request.
 // Called only on the Bootstrap main thread. Cancel/denial never imply a missing item.
-static NSDictionary *readItem(NSString *account, BOOL interactive) {
-    NSMutableDictionary *query = itemQuery(account);
+static NSDictionary *readItemInDomain(NSString *account, BOOL interactive, BOOL discovery) {
+    NSMutableDictionary *query = itemQuery(account, discovery);
     query[(__bridge id)kSecReturnData] = @YES;
     CFTypeRef value = NULL;
     SecKeychainSetUserInteractionAllowed(interactive);
@@ -44,12 +44,12 @@ static NSDictionary *readItem(NSString *account, BOOL interactive) {
         ![record[@"key"] length]) return @{@"state":@"unavailable"};
     return @{@"state":@"ok", @"generation":record[@"generation"], @"key":record[@"key"]};
 }
-static NSString *changeItem(NSString *account, NSString *previous, NSString *operation, NSString *generation,
-                            NSString *key, BOOL interactive) {
-    NSDictionary *old = readItem(account, interactive);
+static NSString *changeItemInDomain(NSString *account, NSString *previous, NSString *operation, NSString *generation,
+                                    NSString *key, BOOL interactive, BOOL discovery) {
+    NSDictionary *old = readItemInDomain(account, interactive, discovery);
     if (![@[@"ok",@"missing"] containsObject:old[@"state"]]) return old[@"state"];
     if (![(old[@"generation"] ?: @"") isEqual:previous]) return @"conflict";
-    NSMutableDictionary *query = itemQuery(account);
+    NSMutableDictionary *query = itemQuery(account, discovery);
     OSStatus code;
     SecKeychainSetUserInteractionAllowed(interactive);
     if ([operation isEqual:@"remove"]) {
@@ -64,4 +64,13 @@ static NSString *changeItem(NSString *account, NSString *previous, NSString *ope
     }
     SecKeychainSetUserInteractionAllowed(false);
     return itemState(code);
+}
+
+static inline NSDictionary *readItem(NSString *account, BOOL interactive) {
+    return readItemInDomain(account, interactive, NO);
+}
+
+static inline NSString *changeItem(NSString *account, NSString *previous, NSString *operation, NSString *generation,
+                                   NSString *key, BOOL interactive) {
+    return changeItemInDomain(account, previous, operation, generation, key, interactive, NO);
 }

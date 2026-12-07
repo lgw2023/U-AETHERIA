@@ -8,6 +8,7 @@ import stat
 import sys
 
 from .perception_host import PerceptionSupervisor
+from .discovery_credentials import PROVIDERS, deliver, launch_pipe, managed_mode, take_handoff
 from .conversation import CONVERSATION_FIELDS
 from .service_settings import INPUTS as SERVICE_INPUTS, METHODS as SERVICE_METHODS
 from .core import diagnostic
@@ -43,6 +44,7 @@ def secure_root(path, *, create):
 class Host:
     def __init__(self, config, core_args):
         self.config, self.core_args = config, core_args
+        self.discovery = take_handoff()
         self.stopping = asyncio.Event()
         self.core = None
         self.proc = None
@@ -56,10 +58,13 @@ class Host:
         isolated = ["-S", "-E"] if os.environ.get("AETHERIA_HOST_PARENT_PIPE") == "1" else []
         argv = [sys.executable, *isolated, "-B", "-m", "aetheria_m0", "--state", str(self.config.state),
                 "_core", *self.core_args]
-        self.proc = await asyncio.create_subprocess_exec(
-            *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-            start_new_session=True, limit=FRAME,
-        )
+        with launch_pipe(self.discovery) as (handoff_env, fds, handoff):
+            self.proc = await asyncio.create_subprocess_exec(
+                *argv, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                start_new_session=True, limit=FRAME, env={**os.environ, **handoff_env}, pass_fds=fds,
+            )
+            with suppress(BrokenPipeError):
+                deliver(handoff)
         self.core = Peer(self.proc.stdout, self.proc.stdin)
         hello = await self.core.call("hello", {"version": 1})
         if hello["version"] != 1:
@@ -221,6 +226,9 @@ class Host:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise ProtocolError("host_running") from None
+            if managed_mode(self.config.state):
+                for _, ref, _, _ in PROVIDERS.values():
+                    os.environ.pop(ref, None)
             if path.exists():
                 path.unlink()
             loop = asyncio.get_running_loop()

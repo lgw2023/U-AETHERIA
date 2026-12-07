@@ -199,3 +199,7 @@ macOS 在明确开启的角色和会话内发现新完成的本人消息，独�
 [按明确关闭反馈放慢搭话](../ui-ux/user-flows/proactive.md#ava-a36-根据明确反馈放慢搭话)复用已有原生气泡及 Core 事件回执，按角色显式启用，使用同一设置版本的实际展示结果决定有界的下一次冷却。不追加模型调用或关系、人格推断。v24 新字段默认关闭，自动记忆选题仍待独立用途设计。候选验收及发版以对应 PR 回执为准。
 
 A36 已从实际 merge `75d043e6632e08d832f908a5461c3c738debd64b` 安装并通过日常路径冒烟，见 [PR #254](https://github.com/lgw2023/U-AETHERIA/pull/254)。A36.1 仅补齐保留冷却的可见性与原生回归，schema 保持 24；候选与实际安装以 [#257](https://github.com/lgw2023/U-AETHERIA/issues/257) 的回执为准。
+
+## AVA-A37 原生配置云端记忆发现
+
+Mac 自有连接的「记忆发现服务…」可离线核对现有百炼或 OpenAI 接收方，管理独立钥匙串凭据并明确重连。完整消息出站沿用角色记忆中的独立授权。旧环境配置继续兼容，受管配置按资料、Owner、目标和代次核对。[配置与用途边界](../quality/avatar-a32-local-memory.md#mac-原生配置a37) · [验收工单](https://github.com/lgw2023/U-AETHERIA/issues/260)

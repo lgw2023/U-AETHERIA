@@ -6,8 +6,9 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
+from uuid import uuid4
 
-from aetheria_m0 import memory_api
+from aetheria_m0 import discovery_credentials as cfg, memory_api
 from aetheria_m0.identity import Rejected
 
 
@@ -63,6 +64,39 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(request["input"], [{"role": "system", "content": "固定指令"},
                                            {"role": "user", "content": "合成原文"}])
         writer.close.assert_called_once()
+
+    async def test_managed_transport_uses_only_the_exact_handoff(self):
+        scope = {"owner_id":uuid4().hex, "host_id":uuid4().hex}
+        revision, generation = uuid4().hex, uuid4().hex
+        target = cfg.target(scope, "openai")
+        row = dict(revision=revision, generation=generation, target=target, model="fixture", state="present")
+        for name, value in ((cfg.CONFIG, cfg.config_for(row)), (cfg.MANAGED, row)):
+            path = self.state / name
+            path.write_text(json.dumps(value))
+            path.chmod(0o600)
+        key = "fixture-managed-openai"
+        with patch.object(memory_api, "_scope", scope), patch.object(memory_api, "_managed", {
+                "target":target, "revision":revision, "generation":generation, "key":key}):
+            binding = memory_api.binding(self.state)
+            writer, opener = self.connection(b"")
+            with self.assertRaisesRegex(Rejected, "authorization_changed"):
+                await memory_api.infer(binding, "instructions", "synthetic source",
+                                       Mock(side_effect=Rejected("authorization_changed")))
+            writer.write.assert_not_called()
+            opener.reset_mock()
+            with patch.object(memory_api, "_managed", None):
+                with self.assertRaisesRegex(Rejected, "memory_api_unconfigured"):
+                    await memory_api.infer(binding, "instructions", "synthetic source", Mock())
+            opener.assert_not_called()
+            response = dict(status="completed", output=[dict(type="message", role="assistant",
+                content=[dict(type="output_text", text='{"kind":"no_candidate"}')])])
+            body = json.dumps(response).encode()
+            writer, _ = self.connection(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n" + body)
+            self.assertEqual(await memory_api.infer(binding, "instructions", "synthetic source", Mock()), '{"kind":"no_candidate"}')
+            head, raw = writer.write.call_args.args[0].split(b"\r\n\r\n", 1)
+            self.assertIn(b"Authorization: Bearer fixture-managed-openai", head)
+            self.assertNotIn(b"Authorization: Bearer fixture-openai", head)
+            self.assertEqual(json.loads(raw)["input"][-1]["content"], "synthetic source")
 
     async def test_revoked_after_connect_sends_nothing(self):
         plan = memory_api.binding(self.state)

@@ -56,6 +56,16 @@ static NSString *discoveryDate(id milliseconds) {
     return [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
 }
 
+static BOOL nativeDiscoveryConfig(NSDictionary *state) {
+    return [state[@"memory_api_service"] isEqual:@1] &&
+        [NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"];
+}
+
+static NSString *discoveryConfigurationHint(BOOL native) {
+    return native ? @"尚未配置可读取的发现凭据。请打开应用的「本机连接…」→「记忆发现服务…」核对。"
+                  : reason(@"memory_api_unconfigured");
+}
+
 static NSString *discoverySummary(NSDictionary *state) {
     NSDictionary *modes = @{@"local":@"已开启", @"paused":@"已暂停", @"closed":@"已关闭"};
     NSString *mode = stringValue(state[@"mode"]);
@@ -84,7 +94,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     if (bound) [lines addObject:[@"已授权接收方：" stringByAppendingString:authorized]];
     else if (configured) [lines addObject:[@"当前配置的接收方：" stringByAppendingString:configured]];
     else if (api && [state[@"memory_api_error"] isEqual:@"memory_api_unconfigured"])
-        [lines addObject:reason(@"memory_api_unconfigured")];
+        [lines addObject:discoveryConfigurationHint(nativeDiscoveryConfig(state))];
     [lines addObject:[NSString stringWithFormat:@"此角色累计准入 %@ 次，已出站 %@ 次，待审 %@ 条。",
         state[@"used"], state[@"sent"], state[@"pending"]]];
     BOOL legacy = [status isEqual:@"legacy_only"];
@@ -599,7 +609,8 @@ static NSString *discoverySummary(NSDictionary *state) {
             return;
         }
         if ([action isEqual:@"review"] || [action isEqual:@"api_review"]) {
-            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)} api:[action isEqual:@"api_review"]];
+            [self reviewContinuous:@{@"maximum":@(self->_maximum.indexOfSelectedItem+1),@"days":@(self->_days.indexOfSelectedItem+1)}
+                 api:[action isEqual:@"api_review"] nativeConfig:nativeDiscoveryConfig(state)];
             return;
         }
         NSString *method=@"cognition_mode";
@@ -614,9 +625,13 @@ static NSString *discoverySummary(NSDictionary *state) {
     }];
 }
 
-- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api {
+- (void)reviewContinuous:(NSDictionary *)limits api:(BOOL)api nativeConfig:(BOOL)nativeConfig {
     [self rpc:(api ? @"cognition_api_review" : @"cognition_review") fields:limits done:^(NSDictionary *r){
-        if (r[@"error"]) { self->_notice.stringValue=reason(r[@"error"]); return; }
+        if (r[@"error"]) {
+            self->_notice.stringValue = [r[@"error"] isEqual:@"memory_api_unconfigured"] ?
+                discoveryConfigurationHint(nativeConfig) : reason(r[@"error"]);
+            return;
+        }
         NSAlert *sheet=[NSAlert new];
         self->_cognitionSheet=sheet;
         sheet.messageText=api ? @"授权云端 API 发现待审记忆" : @"授权后台提取待审记忆";

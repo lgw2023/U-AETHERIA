@@ -12,7 +12,8 @@ import time
 import uuid
 
 from .credential_binding import loaded
-from . import history_search
+from . import history_search, memory_api
+from .discovery_credentials import take_handoff
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES, RESET, RESET_PREVIEW
 from .perception import command as perception_command
 from .outfits import INPUTS as OUTFIT_INPUTS, Outfits
@@ -700,6 +701,7 @@ class Core:
                 perception["idle_metrics"] = dict(samples=svc.counts["idle_state"], cached=len(svc.recent),
                     peak=self.proactive.context.peak, markers=int(self.proactive.context.return_until > self.proactive.clock()))
             return {**perception, **(loaded(self.settings.scope) if self.settings else {}),
+                    "memory_api_service": memory_api.status(self.config.state, self.settings.scope) if self.settings else None,
                     "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
@@ -871,6 +873,7 @@ class Core:
 
 
 async def run(config):
+    discovery = take_handoff()
     reader, writer = await stdio()
     with (config.state / "core.lock").open("a") as lock:
         try:
@@ -885,6 +888,7 @@ async def run(config):
             diagnostic("unsupported_version")
             return
         core = Core(config, store)
+        memory_api.configure_handoff(core.settings.scope, discovery)
         core.proactive.boot()
         core.generation_driver.recover()
         core.assisted.recover()
