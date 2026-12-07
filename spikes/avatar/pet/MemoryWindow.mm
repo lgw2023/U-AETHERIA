@@ -595,7 +595,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
 - (void)reloadOverview:(id)sender { [self refreshOverview]; }
 
 - (void)refreshOverview {
-    if (!self.showingOverview || !_window.visible || !_window.keyWindow) return;
+    if (!self.showingOverview || !_window.visible) return;
     [self clearOverview];
     if (!_online) {
         [self paintOverview:nil message:@"请先连接并绑定有效的角色与会话。" fallback:@"状态不可用"];
@@ -625,7 +625,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         NSDictionary *reply = post(@"memory_overview", body);
         dispatch_async(dispatch_get_main_queue(), ^{
             self->_overviewInFlight = NO;
-            if (epoch == self->_overviewEpoch && self.showingOverview && self->_window.keyWindow) {
+            if (epoch == self->_overviewEpoch && self.showingOverview && self->_window.visible) {
                 if (!reply || reply[@"error"]) {
                     BOOL old = [reply[@"error"] isEqual:@"overview_unsupported"];
                     [self paintOverview:nil message:old ? @"当前 Core 未提供概览能力。" :
