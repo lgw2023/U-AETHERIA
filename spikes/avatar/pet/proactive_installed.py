@@ -28,6 +28,8 @@ from m0.tests.provider import provider
 
 SETTINGS = "主动陪伴 · 本机实验"
 BUBBLE = "本机主动陪伴"
+PACING_ORIGINAL = "节奏验收原会话"
+PACING_PEER = "节奏验收对照会话"
 
 
 def renderer_controls(app, bootstrap_pid, helper):
@@ -280,57 +282,102 @@ def installed_adaptive_pacing(core, scope, act, press, endpoint, *, resident):
         return [r for r in ledger(core) if r["character_id"] == scope.character_id]
 
     def state():
-        return act("companion-state", SETTINGS)
+        return act("companion-pacing-state", SETTINGS)
+
+    def chat_identity():
+        heading = "安装验收角色 · " + PACING_ORIGINAL
+        window = until(lambda: act("companion-state", "快捷聊天"),
+                       lambda r: r and heading in r["labels"] and "已连接" in r["labels"])
+        assert not any(PACING_PEER in label for label in window["labels"])
+        return window
+
+    def due_label(window):
+        labels = [line for label in (window or {}).get("labels", [])
+                  for line in label.splitlines() if line.startswith("下次搭话机会不早于 ")]
+        return labels[0] if len(labels) == 1 else None
 
     assert not settings()["adaptive_pacing"] and not settings()["enabled"]
     press("inspect")
+    original_chat = chat_identity()
     press("open-companion")
     press("companion-check", SETTINGS, "1")
     press("companion-adaptive", SETTINGS, "1")
     press("companion-press", SETTINGS, "保存")
     press("companion-press", SETTINGS, "启用")
     initial = until(settings, lambda r: r["enabled"] and r["adaptive_pacing"])
-    until(state, lambda r: r and any("下次搭话机会不早于" in t for t in r["labels"]))
+    until(state, lambda r: due_label(r) and r["ready"] and r["adaptive"])
     press("close-window", SETTINGS)
     press("close-window", "快捷聊天")
-    observed = []
     seen = set()
-    interval = None
-    for action in ("closed", "closed", "continued", "closed"):
+    interval = 20_000
+
+    def feedback(action, baseline, *, extend=False, due=None, previous=None):
         recent = until(rows, lambda rs: any(r["status"] == "displayed" and r["event_id"] not in seen for r in rs), 70)
         event, = [r for r in recent if r["status"] == "displayed" and r["event_id"] not in seen]
         seen.add(event["event_id"])
+        assert all(event[k] == v for k, v in scope._asdict().items())
         bubble = until(lambda: act("companion-state", BUBBLE),
                        lambda r: r and event["message"] in r["labels"])
         assert not bubble["focused"]
         before = settings()
-        interval = interval or before["next_due"] - event["created_at"]
-        assert interval == 20_000
-        if len(observed) == 2:
-            # No intervening opportunity before the extended cooldown.
-            assert event["due_at"] == observed[-1]["after"]["next_due"]
-            assert not any(observed[-1]["event"]["created_at"] < r["created_at"] < event["created_at"] for r in recent)
+        assert before["next_due"] - event["created_at"] == interval
+        if due is not None:
+            assert event["due_at"] == due and event["created_at"] >= due
+            assert not any(previous["created_at"] < r["created_at"] < event["created_at"] for r in recent)
         press("companion-press", BUBBLE, "继续聊天" if action == "continued" else "关闭")
         settled = until(rows, lambda rs: any(r["event_id"] == event["event_id"] and r["status"] == action for r in rs))
         row, = [r for r in settled if r["event_id"] == event["event_id"]]
         assert row["outcome"] == "user"
         after = settings()
-        expected = max(before["next_due"], row["settled_at"] + 2 * interval) if len(observed) == 1 else before["next_due"]
-        assert after["next_due"] == expected and after["version"] == initial["version"]
-        assert after["frequency"] == initial["frequency"] and after["grant_id"] == initial["grant_id"]
-        observed.append(dict(event=row, before=before, after=after, bubble=bubble))
+        expected = max(before["next_due"], row["settled_at"] + 2 * interval) if extend else before["next_due"]
+        assert after["next_due"] == expected
+        for key in ("version", "frequency", "grant_id", "adaptive_pacing"):
+            assert after[key] == baseline[key]
+        result = dict(event=row, before=before, after=after, bubble=bubble)
         if action == "continued":
             chat = press("inspect")
             assert chat["history"] == "" and chat["draft"] == ""
+            result["chat"] = chat_identity()
             press("close-window", "快捷聊天")
+        return result
 
+    # Preserve the original four-feedback test independently of opt-out.
+    observed = []
+    for action in ("closed", "closed", "continued", "closed"):
+        index = len(observed)
+        kwargs = {}
+        if index == 2:
+            kwargs.update(due=observed[-1]["after"]["next_due"], previous=observed[-1]["event"])
+        observed.append(feedback(action, initial, extend=index == 1, **kwargs))
+
+    # The fourth and fifth closes form a new pair. Opt out while its actual
+    # extended deadline is still in the future, not after a normal interval.
+    extended = feedback("closed", initial, extend=True)
+    deadline = extended["after"]["next_due"]
+    assert deadline > extended["before"]["next_due"]
     press("open-companion")
-    window = until(state, lambda r: r and any("下次搭话机会不早于" in t for t in r["labels"]))
+    window = until(state, lambda r: due_label(r) and r["ready"] and r["adaptive"])
     before = settings()
+    assert before["next_due"] == deadline and int(time.time() * 1000) < deadline
+    label = due_label(window)
     press("companion-adaptive", SETTINGS, "0")
     press("companion-press", SETTINGS, "保存")
     disabled = until(settings, lambda r: not r["adaptive_pacing"])
-    assert disabled["next_due"] == before["next_due"] and disabled["enabled"]
+    assert disabled["next_due"] == deadline and disabled["enabled"]
+    assert disabled["version"] == before["version"] + 1
+    assert disabled["frequency"] == before["frequency"] and disabled["grant_id"] == before["grant_id"]
+    # Reopen to require the saved state, rather than trusting the old label.
+    press("close-window", SETTINGS)
+    press("open-companion")
+    press("companion-press", SETTINGS, "刷新")
+    disabled_window = until(state, lambda r: due_label(r) == label and r["ready"] and r["adaptive"] == 0)
+    assert settings() == disabled and int(time.time() * 1000) < deadline
+    press("close-window", SETTINGS)
+    after_opt_out = [
+        feedback("closed", disabled, due=deadline, previous=extended["event"]),
+        feedback("closed", disabled),
+    ]
+    press("open-companion")
     if resident:
         press("companion-press", SETTINGS, "暂停 1 小时")
         until(settings, lambda r: r["paused_until"])
@@ -340,8 +387,9 @@ def installed_adaptive_pacing(core, scope, act, press, endpoint, *, resident):
         until(settings, lambda r: not r["enabled"])
     press("close-window", SETTINGS)
     assert not endpoint.requests and cash(core) == [0, 0, 0]
-    return dict(initial=initial, feedback=observed, disabled=disabled, window=window,
-                loopback_http=0, proactive_http=0, real_provider_http=0)
+    return dict(initial=initial, feedback=observed, original_chat=original_chat,
+                extended=extended, disabled=disabled, window=window, disabled_window=disabled_window,
+                after_opt_out=after_opt_out, loopback_http=0, proactive_http=0, real_provider_http=0)
 
 
 def installed_followup(core, scope, act, press, endpoint, *, resident):
@@ -756,6 +804,11 @@ def run(opts):
     with closing(Store(core / "core.sqlite")) as store:
         character = store.identity.create({"display_name":"安装验收角色"})["character_id"]
         scope = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
+        if opts.adaptive_pacing:
+            peer = store.conversations.create(character)["conversation_id"]
+            with store.db:
+                store.db.executemany("UPDATE conversations SET title=? WHERE id=?",
+                                     [(PACING_ORIGINAL, scope.conversation_id), (PACING_PEER, peer)])
         if opts.bubble_pause:
             sibling = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
             other = store.identity.create({"display_name":"另一个安装验收角色"})["character_id"]
