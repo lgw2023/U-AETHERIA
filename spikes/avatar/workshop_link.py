@@ -6,7 +6,7 @@ from threading import Lock
 from uuid import uuid4
 
 from aetheria_m0.__main__ import request
-from aetheria_m0.proactive import SETTINGS, SURFACE
+from aetheria_m0.proactive import PRESENCE_OPTIONAL, SETTINGS, SURFACE
 from aetheria_m0.wire import ProtocolError, RequestRejected
 
 
@@ -22,6 +22,7 @@ class WorkshopLink:
         self.lock = Lock()
         self.companion_surface = uuid4().hex
         self.companion_present = False
+        self.auto_followup_supported = None
 
     def rebind(self, scope):
         # The AppKit follower drains its old receipt/retire queue before this call.
@@ -71,8 +72,8 @@ class WorkshopLink:
                 return {"error": "stale_binding"}
             settings = method in SETTINGS
             fields = (SETTINGS if settings else SURFACE)[method]
-            if method == "proactive_presence" and "cognition_idle" in body:
-                fields = fields | {"cognition_idle"}
+            if method == "proactive_presence":
+                fields = fields | (body.keys() & PRESENCE_OPTIONAL)
             if method == "proactive_settle" and "visual" in body:
                 fields = fields | {"visual"}
             if body.keys() != fields | {"binding"}:
@@ -81,6 +82,7 @@ class WorkshopLink:
                 params = {**scope, **{key: body[key] for key in fields}}
                 if settings:
                     owner = asyncio.run(request(self.state, "owner"))
+                    self.auto_followup_supported = owner.get("proactive_auto_followup") == 1
                     if owner.get("proactive_companion") != 1:
                         return {"error": "unsupported_version"}
                     if (method == "proactive_configure" and isinstance(params.get("change"), dict)
@@ -90,6 +92,11 @@ class WorkshopLink:
                 else:
                     params["surface_id"] = self.companion_surface
                 if method == "proactive_presence":
+                    if params.get("auto_followup") is True and self.auto_followup_supported is None:
+                        owner = asyncio.run(request(self.state, "owner"))
+                        self.auto_followup_supported = owner.get("proactive_auto_followup") == 1
+                    if not self.auto_followup_supported:
+                        params.pop("auto_followup", None)
                     self.companion_present = True
                 return asyncio.run(request(self.state, method, **params))
             except RequestRejected as exc:
