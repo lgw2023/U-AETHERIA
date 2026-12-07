@@ -62,12 +62,12 @@ def read_config(path, *, private=False):
     return record
 
 
-def managed_mode(state, config=None):
+def managed_mode(state):
     state = Path(state)
     if os.path.lexists(state / MANAGED):
         return True
     try:
-        cfg = read_config(state / CONFIG) if config is None else config
+        cfg = read_config(state / CONFIG)
         return "managed_revision" in (cfg or {})
     except (OSError, ValueError, RecursionError):
         return False

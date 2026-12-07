@@ -22,6 +22,7 @@ from m0.tests.provider import provider
 from proactive_installed import followup_residency, renderer_controls
 
 PROVIDERS = {"dashscope":"阿里云百炼", "openai":"OpenAI"}
+EMPTY_ENV = {"huawei_dashscope":"", "OPENAI_API_KEY":""}
 ENV = {"huawei_dashscope":"a37-legacy-dashscope-fixture", "OPENAI_API_KEY":"a37-legacy-openai-fixture"}
 
 
@@ -103,7 +104,7 @@ def status_without_leaks(core, launcher, keys, app, helper):
     return pids
 
 
-def grant_native(core, launcher, app, helper, scope, recipient, *, authorize):
+def grant_native(core, launcher, app, helper, scope, recipient, *, authorize, revoke=False):
     launcher.press("角色、文字服务与会话…")
     _, act, press = renderer_controls(app, launcher.labels()["pid"], helper)
     press("inspect")
@@ -125,6 +126,10 @@ def grant_native(core, launcher, app, helper, scope, recipient, *, authorize):
     if authorize:
         assert press("companion-press", memory, "授权未来新消息")
         until(lambda: totals(core), lambda count: count["enabled"] == 1)
+        if revoke:
+            choose("撤销后台模型授权")
+            until(lambda: totals(core), lambda count: count["enabled"] == 0)
+        press("companion-press", memory, "返回记忆")
     else:
         press("companion-press", memory, "取消")
         assert totals(core)["enabled"] == 0
@@ -164,7 +169,7 @@ def run(opts):
                     "-framework","AppKit","-framework","ApplicationServices","-o",helper], check=True)
     with provider() as endpoint:
         try:
-            with cold(app, opts.control, home, core) as launcher:
+            with cold(app, opts.control, home, core, fixture_env=EMPTY_ENV) as launcher:
                 phase["fresh"] = discovery_status(core, "unconfigured")
                 assert totals(core) == dict(schema=24, attempts=0, sources=0, text_admissions=0, grants=0, enabled=0)
                 owner = ipc(core, "owner")
@@ -187,7 +192,10 @@ def run(opts):
                 assert not (core / config.CONFIG).exists()
                 native.open(launcher)
                 native.stop()
-                native.review("dashscope")
+                native.act("model", "invalid model")
+                native.press("核对发现服务目标")
+                native.wait("核对模型名称")
+                native.review("dashscope", "deepseek-v4.1-flash")
                 with (core / "host.lock").open("a") as other:
                     fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     native.press("仅保存发现服务设置")
@@ -248,15 +256,28 @@ def run(opts):
                     save_key(native, keys[2])
                     phase["openai"] = connect(native, launcher, core, "ready")
                     assert totals(core)["grants"] == 1 and totals(core)["enabled"] == 0
+                    phase["openai_review_and_revoke"] = grant_native(
+                        core, launcher, app, helper, scope, phase["openai"]["recipient"], authorize=True, revoke=True)
+                    assert totals(core)["grants"] == 2 and totals(core)["enabled"] == 0
             if not opts.smoke and not opts.resident_seconds:
                 with cold(app, opts.control, home, core, fixture_env=ENV) as launcher:
                     phase["managed_with_legacy_environment"] = discovery_status(core, "ready")
                     assert phase["managed_with_legacy_environment"]["source"] == "keychain"
                     phase["processes_checked"] = status_without_leaks(core, launcher, keys, app, helper)
+                if opts.updated:
+                    updated = opts.updated.resolve()
+                    updated_hash = codesign(updated)
+                    assert updated_hash != cdhash
+                    with cold(updated, opts.control, home, core, fixture_env=ENV) as launcher:
+                        state = status(core)["memory_api_service"]
+                        assert state["source"] == "keychain" and state["credential_state"] in ("ready", "missing")
+                        assert state["recipient"] == phase["openai"]["recipient"]
+                        assert totals(core)["enabled"] == 0
+                        phase["signed_update"] = {**state, "original_cdhash":cdhash, "updated_cdhash":updated_hash}
                 peer = out / "peer"
                 peer_home = out / "peer-home"
                 peer_home.mkdir()
-                with cold(app, opts.control, peer_home, peer):
+                with cold(app, opts.control, peer_home, peer, fixture_env=EMPTY_ENV):
                     pass
                 for file in (config.CONFIG, config.MANAGED):
                     shutil.copy2(core / file, peer / file)
@@ -292,7 +313,7 @@ def run(opts):
         finally:
             (out / "progress.json").write_text(json.dumps(phase,ensure_ascii=False,indent=2))
             for name in sorted(keychain_touched):
-                with cold(app, opts.control, home, core) as launcher:
+                with cold(app, opts.control, home, core, fixture_env=EMPTY_ENV) as launcher:
                     native.open(launcher)
                     native.stop()
                     view = native.review(name)
@@ -320,6 +341,7 @@ if __name__ == "__main__":
     for name in ("app","output","control"):
         cli.add_argument("--" + name, type=Path, required=True)
     cli.add_argument("--older", type=Path)
+    cli.add_argument("--updated", type=Path)
     cli.add_argument("--smoke", action="store_true")
     cli.add_argument("--resident-seconds", type=int, default=0)
     run(cli.parse_args())

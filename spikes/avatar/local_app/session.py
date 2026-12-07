@@ -417,10 +417,12 @@ class Session:
         if op == "discovery_target":
             if self.discovery_pending or editor["snapshot"] != discovery_config.selection_snapshot(core):
                 raise ValueError(discovery.STALE)
+            editor.pop("review", None)
             try:
                 choice = discovery.selected(core, command["provider"], command["model"])
             except (ValueError, KeyError, TypeError):
-                raise ValueError("请选择受支持的发现服务，并核对模型名称。") from None
+                emit("discovery_target_error", token=editor["token"], message="请选择受支持的发现服务，并核对模型名称。")
+                return
             review = uuid4().hex
             editor.update(choice=choice, review=review)
             emit("discovery_target", token=editor["token"], review=review, selected=choice)

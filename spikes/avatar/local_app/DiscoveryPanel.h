@@ -76,7 +76,7 @@ static NSString *discoveryProviderName(NSString *provider) {
 }
 
 - (void)build {
-    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,624,420)
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,624,580)
         styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     _window.releasedWhenClosed = NO;
     _window.delegate = self;
@@ -277,6 +277,9 @@ static NSString *discoveryProviderName(NSString *provider) {
         _editing = YES;
         _review.enabled = _provider.enabled = _model.enabled = _connect.enabled = YES;
         _status.stringValue = @"自有连接已停止。选择提供方并核对完整接收地址后，可保存设置或管理专用凭据。";
+    } else if ([kind isEqual:@"discovery_target_error"] && [_token isEqual:message[@"token"]]) {
+        _review.enabled = _provider.enabled = _model.enabled = YES;
+        _target.stringValue = message[@"message"];
     } else if ([kind isEqual:@"discovery_target"] && [_token isEqual:message[@"token"]]) {
         _selection = message[@"selected"];
         _reviewToken = message[@"review"];

@@ -51,7 +51,7 @@ def key_for(plan):
             return _managed["key"]
         raise Rejected("memory_api_unconfigured")
     key = os.environ.get(plan["credential_ref"], "")
-    if not re.fullmatch(r"[!-~]+", key):
+    if not key:
         raise Rejected("memory_api_unconfigured")
     return key
 
@@ -130,6 +130,8 @@ class BufferedReply:
 
 async def infer(plan, instruction, source, before_send):
     key = key_for(plan)
+    if not re.fullmatch(r"[!-~]+", key):
+        raise Rejected("memory_api_unconfigured")
     url = urlsplit(plan["messages_url"])
     body = json.dumps(payload(plan, instruction, source), ensure_ascii=False).encode()
     try:
