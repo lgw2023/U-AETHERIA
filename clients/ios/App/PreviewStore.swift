@@ -1,4 +1,5 @@
 import AetheriaPreview
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -10,6 +11,11 @@ final class PreviewStore: ObservableObject {
     @Published private(set) var dialogue = DialoguePreviewSession()
     @Published private(set) var notice: String?
     @Published private(set) var dialogueProbeCount = 0
+
+    @Published private(set) var localPortrait = LocalPortraitSelection<CGImage>()
+    private let portraitLoader = LocalPortraitLoader()
+    private var portraitTask: Task<Void, Never>?
+    private let portraitLog = Logger(subsystem: "AetheriaPreview", category: "LocalPortrait")
 
     @Published private var sceneIsActive = true
     private lazy var dialogueDriver = DialoguePreviewDriver { [weak self] delivery in
@@ -31,6 +37,59 @@ final class PreviewStore: ObservableObject {
             && dialogue.suspension == nil && session.connection == .online
     }
     var canInjectLateDialogueFixture: Bool { dialogueDriver.canInjectLate }
+
+    func beginLocalPortraitSelection() -> UUID? {
+        portraitTask?.cancel()
+        portraitTask = nil
+        return localPortrait.beginSelection()
+    }
+
+    func readLocalPortrait(_ url: URL, selection id: UUID) {
+        guard localPortrait.startReading(id) else { return }
+        let loader = portraitLoader
+        portraitTask = Task { [weak self] in
+            let result: Result<CGImage, LocalPortraitLoader.Failure>
+            do {
+                result = .success(try await loader.load(url))
+            } catch {
+                guard !Task.isCancelled else { return }
+                result = .failure(error as? LocalPortraitLoader.Failure ?? .unreadable)
+            }
+            guard !Task.isCancelled, let self else { return }
+            portraitTask = nil
+            localPortrait.finish(id, with: result)
+            switch result {
+            case .success: portraitLog.notice("Portrait committed")
+            case .failure(let failure):
+                portraitLog.notice("Selection failed: \(String(describing: failure), privacy: .public)")
+                UIAccessibility.post(notification: .announcement, argument: "未能载入本机外观。")
+            }
+        }
+    }
+
+    func failLocalPortraitSelection(_ id: UUID) {
+        localPortrait.finish(id, with: .failure(.unreadable))
+    }
+
+    func cancelLocalPortraitSelection(_ id: UUID) {
+        localPortrait.cancel(id)
+    }
+
+    func clearLocalPortrait() {
+        portraitTask?.cancel()
+        portraitTask = nil
+        localPortrait.clear()
+        portraitLog.notice("Portrait cleared")
+    }
+
+    func setLocalPortraitForeground(_ foreground: Bool) {
+        if !foreground {
+            portraitTask?.cancel()
+            portraitTask = nil
+        }
+        localPortrait.setForeground(foreground)
+        portraitLog.notice("Foreground: \(foreground, privacy: .public)")
+    }
 
     func setDraft(_ text: String) { session.setDraft(text) }
 
@@ -61,20 +120,23 @@ final class PreviewStore: ObservableObject {
     }
 
     func clearCache() {
+        clearLocalPortrait()
         retireDialogue()
-        if session.clearCache() { report("合成角色、消息、记忆与草稿已清除。") }
+        if session.clearCache() { report("本机图片、合成角色、消息、记忆与草稿已清除。") }
     }
 
     func revoke() {
+        clearLocalPortrait()
         retireDialogue()
         if session.revoke() {
-            report("Mock 已撤销，合成缓存与草稿已清除。", priority: .high)
+            report("Mock 已撤销，本机图片、合成缓存与草稿已清除。", priority: .high)
         }
     }
 
     func reset() {
+        clearLocalPortrait()
         retireDialogue()
-        if session.reset() { report("预览已重置，可以重新开始。", priority: .high) }
+        if session.reset() { report("预览已重置，本机图片已清除，可以重新开始。", priority: .high) }
     }
 
     func sendDraft() {
@@ -119,6 +181,7 @@ final class PreviewStore: ObservableObject {
     func setSceneActive(_ active: Bool) {
         guard sceneIsActive != active else { return }
         sceneIsActive = active
+        portraitLog.notice("Scene active: \(active, privacy: .public)")
         if active { resumeDialogueIfPossible() }
         else { suspendDialogue(.background) }
     }

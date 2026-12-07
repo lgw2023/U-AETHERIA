@@ -10,10 +10,12 @@
 		A10000000000000000000002 /* PreviewStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000002 /* PreviewStore.swift */; };
 		A10000000000000000000003 /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000003 /* Components.swift */; };
 		A10000000000000000000004 /* CompanionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000004 /* CompanionView.swift */; };
+		A10000000000000000000113 /* LocalPortraitView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000113 /* LocalPortraitView.swift */; };
 		A10000000000000000000005 /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000005 /* ChatView.swift */; };
 		A10000000000000000000006 /* MemoriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* MemoriesView.swift */; };
 		A10000000000000000000007 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* SettingsView.swift */; };
 		A10000000000000000000008 /* PreviewSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* PreviewSmokeTests.swift */; };
+		A10000000000000000000114 /* LocalPortraitUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000114 /* LocalPortraitUITests.swift */; };
 		A10000000000000000000009 /* AetheriaPreview in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AetheriaPreview */; };
 		A1000000000000000000000A /* AvatarPreviewStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AvatarPreviewStage.swift */; };
 		A1000000000000000000000B /* AvatarWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* AvatarWebView.swift */; };
@@ -41,10 +43,12 @@
 		A20000000000000000000002 /* PreviewStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewStore.swift; sourceTree = "<group>"; };
 		A20000000000000000000003 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		A20000000000000000000004 /* CompanionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompanionView.swift; sourceTree = "<group>"; };
+		A20000000000000000000113 /* LocalPortraitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPortraitView.swift; sourceTree = "<group>"; };
 		A20000000000000000000005 /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		A20000000000000000000006 /* MemoriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoriesView.swift; sourceTree = "<group>"; };
 		A20000000000000000000007 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* PreviewSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewSmokeTests.swift; sourceTree = "<group>"; };
+		A20000000000000000000114 /* LocalPortraitUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPortraitUITests.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* AetheriaPreview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AetheriaPreview.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000A /* AetheriaPreviewUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AetheriaPreviewUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000B /* AvatarPreviewStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPreviewStage.swift; sourceTree = "<group>"; };
@@ -90,6 +94,7 @@
 				A20000000000000000000002,
 				A20000000000000000000003,
 				A20000000000000000000004,
+				A20000000000000000000113,
 				A20000000000000000000005,
 				A20000000000000000000006,
 				A20000000000000000000007,
@@ -108,7 +113,7 @@
 		};
 		A70000000000000000000003 /* UITests */ = {
 			isa = PBXGroup;
-			children = (A20000000000000000000008,);
+			children = (A20000000000000000000008, A20000000000000000000114,);
 			path = UITests;
 			sourceTree = "<group>";
 		};
@@ -200,6 +205,7 @@
 				A10000000000000000000002,
 				A10000000000000000000003,
 				A10000000000000000000004,
+				A10000000000000000000113,
 				A10000000000000000000005,
 				A10000000000000000000006,
 				A10000000000000000000007,
@@ -218,7 +224,7 @@
 		A40000000000000000000004 /* Test Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
-			files = (A10000000000000000000008,);
+			files = (A10000000000000000000008, A10000000000000000000114,);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */

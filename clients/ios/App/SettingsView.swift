@@ -68,12 +68,12 @@ struct SettingsView: View {
                 Button("清除本机预览数据", role: .destructive) {
                     confirmClear = true
                 }
-                .disabled(!store.session.canEditDraft)
+                .disabled(!store.session.canEditDraft && store.localPortrait.portrait == nil && !store.localPortrait.isLoading)
                 .accessibilityIdentifier("action.clearCache")
             } header: {
                 Text("本机预览数据")
             } footer: {
-                Text("合成角色、消息、记忆与草稿只保存在内存中，结束本次运行后清空。")
+                Text("本机图片、合成角色、消息、记忆与草稿只保存在内存中，结束本次运行后清空。")
             }
 
             Section {
@@ -93,24 +93,24 @@ struct SettingsView: View {
             } header: {
                 Text("预览生命周期")
             } footer: {
-                Text("撤销会停止 Mock 会话并清除合成数据。重置会回到尚未开始的状态。")
+                Text("撤销会停止 Mock 会话并清除合成数据和本机图片。重置会清除上述内容并回到尚未开始的状态。")
             }
 
             Section("关于本轮预览") {
                 Text("iPhone 客户端 · 本机预览")
                     .font(.headline)
-                Text("四页交互、分段合成回复和停止／核对。角色画面可在模拟器加载获准本机资源。")
+                Text("四页交互、分段合成回复和停止／核对。在陪伴页可选取本机图片，退出 App 进程后清除。")
                     .foregroundStyle(.secondary)
                 PreviewNotice()
             }
         }
         .navigationTitle("设置")
         .confirmationDialog("清除本机预览数据？", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("清除合成数据与草稿", role: .destructive, action: store.clearCache)
+            Button("清除图片、合成数据与草稿", role: .destructive, action: store.clearCache)
                 .accessibilityIdentifier("action.confirmClearCache")
             Button("取消", role: .cancel) {}
         } message: {
-            Text("合成角色、消息、记忆与草稿将被清除。当前 Mock 连接状态保留，在线时可以手动重新载入示例。")
+            Text("本机图片、合成角色、消息、记忆与草稿将被清除。当前 Mock 连接状态保留，在线时可以手动重新载入示例。")
         }
         .sheet(item: $confirmation, onDismiss: {
             focusedAction = returnFocus
@@ -123,8 +123,8 @@ struct SettingsView: View {
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text(revoking
-                         ? "停止本次 Mock 会话并清除合成缓存与草稿。重新体验需要先重置预览。"
-                         : "清除本次运行的全部合成内容、Mock 状态与草稿，回到尚未开始的状态。")
+                         ? "停止本次 Mock 会话并清除本机图片、合成缓存与草稿。重新体验需要先重置预览。"
+                         : "清除本次运行的本机图片、全部合成内容、Mock 状态与草稿，回到尚未开始的状态。")
                     Button(revoking ? "撤销并清除" : "重置并清除", role: .destructive) {
                         if revoking {
                             returnFocus = .reset

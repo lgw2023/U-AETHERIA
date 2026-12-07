@@ -92,7 +92,9 @@ private struct PreviewRootView: View {
             }
             .tag(PreviewTab.settings)
         }
-        .onAppear { store.setSceneActive(scenePhase == .active) }
-        .onChange(of: scenePhase) { _, phase in store.setSceneActive(phase == .active) }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            store.setSceneActive(phase == .active)
+            store.setLocalPortraitForeground(phase != .background)
+        }
     }
 }
