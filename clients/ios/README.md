@@ -43,7 +43,7 @@ Release 的默认陪伴页提供「载入本机外观」。用系统 Files 选�
 | IOS-14 Core 工作区 | Debug Simulator 的独立合成 Core 工作区。 |
 | 生产跨设备连接 | 暂缓实施。角色权威绑定、设备配对及同步属于此范围，真正的模型对话另行交付。 |
 
-用正式 `scripts/validate.py` 回归时，验证器在独立的 Simulator 夹具 App 的 Documents 目录放入非角色合成图片，由系统 Files 提供文件。单独运行 Release UI 专项前，可使用 `python3 -B clients/ios/scripts/local_portrait_fixtures.py <UDID>` 准备同一组夹具，再用 Release Scheme 运行 `AetheriaPreviewUITests/LocalPortraitUITests`。使用独立 Simulator，避免修改日常设备状态。
+正式 `scripts/validate.py` 保留原生 Core/Renderer 回归，并随 Swift Package 执行图片解码和选择代次测试。IOS-15 的系统选图专项直接运行 Release 配置下的 `AetheriaPreviewUITests/LocalPortraitUITests`。运行前用 `python3 -B clients/ios/scripts/local_portrait_fixtures.py <UDID>` 把非角色合成图放入独立夹具 App 的 Documents 目录，由系统 Files 提供文件。使用独立 Simulator，避免修改日常设备状态。
 
 ## 默认四页 Mock 的行为
 

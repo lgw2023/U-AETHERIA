@@ -44,7 +44,7 @@ struct LocalPortraitView: View {
         }
         .sheet(item: $pickerSelection) { selection in
             LocalDocumentPicker { url in
-                pickerSelection = nil
+                if pickerSelection?.id == selection.id { pickerSelection = nil }
                 if let url { store.readLocalPortrait(url, selection: selection.id) }
                 else { store.cancelLocalPortraitSelection(selection.id) }
             }
@@ -83,7 +83,6 @@ struct LocalPortraitView: View {
         }
     }
 }
-
 
 @MainActor
 private struct LocalDocumentPicker: UIViewControllerRepresentable {

@@ -67,10 +67,6 @@ final class PreviewStore: ObservableObject {
         }
     }
 
-    func failLocalPortraitSelection(_ id: UUID) {
-        localPortrait.finish(id, with: .failure(.unreadable))
-    }
-
     func cancelLocalPortraitSelection(_ id: UUID) {
         localPortrait.cancel(id)
     }

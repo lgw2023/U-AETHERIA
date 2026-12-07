@@ -166,12 +166,12 @@ final class LocalPortraitUITests: XCTestCase {
         let target = app.cells[name]
         for _ in 0..<6 {
             if title.exists {
-                tapFileCell(target)
+                tap(target)
                 return
             }
             if directory.exists {
                 tap(directory)
-                tapFileCell(target)
+                tap(target)
                 return
             }
             if fixtures.exists {
@@ -196,15 +196,15 @@ final class LocalPortraitUITests: XCTestCase {
         XCTFail("System Files picker could not reach \(folder). \(app.debugDescription)")
     }
 
-    private func tapFileCell(_ cell: XCUIElement) {
-        tap(cell)
-    }
-
+    private enum TestFailure: Error { case portraitMissing }
     private enum FixtureColor { case pink, green }
 
     private func verifyPortrait(color: FixtureColor, screenshot: String) throws {
         let portrait = app.images["localPortrait.image"]
-        XCTAssertTrue(portrait.waitForExistence(timeout: 10), app.staticTexts["localPortrait.status"].label)
+        guard portrait.waitForExistence(timeout: 10) else {
+            XCTFail(app.staticTexts["localPortrait.status"].label)
+            throw TestFailure.portraitMissing
+        }
         XCTAssertEqual(portrait.label, "已选取的静态图片")
         reveal(portrait)
         let shot = portrait.screenshot()
