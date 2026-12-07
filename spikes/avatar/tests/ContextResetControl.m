@@ -91,6 +91,21 @@ int main(int argc, const char **argv) {
                 }
                 if ([action hasPrefix:@"memory-"] && [title isEqual:@"角色记忆"]) {
                     id area = find(window,@"AXTextArea",@"获准来源",12);
+                    if ([action isEqual:@"memory-auto-detail"] && argc==6) {
+                        NSString *label = [NSString stringWithUTF8String:argv[5]];
+                        if (![@[@"自动续聊授权详情",@"自动续聊计划详情"] containsObject:label]) return 4;
+                        id sheet = find(window,@"AXSheet",nil,12);
+                        id detail = find(sheet,@"AXTextArea",label,14);
+                        id scroll = find(sheet,@"AXScrollArea",nil,14);
+                        if (!detail || !scroll) return 6;
+                        CGSize size = CGSizeZero;
+                        NSSize view = NSZeroSize;
+                        id frame = attr(scroll,kAXSizeAttribute);
+                        if (frame && AXValueGetValue((__bridge AXValueRef)frame,kAXValueCGSizeType,&size))
+                            view = NSSizeFromCGSize(size);
+                        return emit(@{@"text":attr(detail,kAXValueAttribute) ?: @"",
+                                      @"width":@(view.width), @"height":@(view.height)});
+                    }
                     if ([action isEqual:@"memory-capability"]) {
                         id assisted = find(window,@"AXButton",@"模型辅助提取…",12);
                         id local = find(window,@"AXButton",@"提取候选",12);

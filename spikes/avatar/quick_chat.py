@@ -240,6 +240,7 @@ class QuickChat:
             owner = await request(self.state, "owner")
             convs = await self.conversation_choices(owner, char, binding)
             return {"proactive_followup": owner.get("proactive_followup", 0),
+                    "proactive_auto_followup": owner.get("proactive_auto_followup", 0),
                     "continuous_memory": owner.get("continuous_memory",0), "role_observation": owner.get("role_observation",0), "assisted_memory": owner.get("assisted_memory",0), "owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
                     "lifecycle_receipts": owner.get("lifecycle_receipts", 0),
                     "conversation_manager": owner.get("conversation_manager", 0),

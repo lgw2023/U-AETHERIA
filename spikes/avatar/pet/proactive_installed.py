@@ -471,6 +471,151 @@ def installed_followup(core, scope, act, press, endpoint, *, resident):
                 proactive_http=0, real_provider_http=0)
 
 
+AUTO_ORIGINAL = "自动续聊验收原会话"
+AUTO_PEER = "自动续聊验收对照会话"
+
+
+def installed_auto_followup(core, scope, sibling, act, press, endpoint):
+    from aetheria_m0.auto_followup import MESSAGES, PLAN_TTL, REASON
+    from m0.tests.test_auto_followup import FOOD, candidate_for
+    from memory_acceptance import review, seed
+
+    title = "角色记忆"
+    chat_title = "快捷聊天"
+    role = "安装验收角色"
+    coffee = "我喜欢咖啡"
+
+    def state(target=scope):
+        return ipc(core, "proactive_status", **target._asdict())
+
+    def plan():
+        return state()["auto_followup"]
+
+    def memory():
+        press("press", "角色记忆")
+        press("companion-segment", title, "有效记忆")
+
+    def detail(label):
+        view = press("memory-auto-detail", title, label)
+        assert view["width"] >= 420 and view["height"] >= 170 and view["text"]
+        return view
+
+    def view_plan():
+        press("companion-press", title, "查看自动续聊计划…")
+        return detail("自动续聊计划详情")
+
+    press("inspect")
+    accepted = {}
+    for text in (FOOD, coffee):
+        source = seed(core, dict(character_id=scope.character_id, conversation_id=scope.conversation_id), text)
+        with closing(Store(core / "core.sqlite")) as store:
+            candidate = candidate_for(store, scope, source, text)
+        accepted[text] = review(core, scope.character_id, candidate, "accept")
+    assert len(endpoint.requests) == 2 and plan() is None
+    initial_cash = cash(core)
+    press("open-companion")
+    press("companion-check", SETTINGS, "1")
+    press("companion-press", SETTINGS, "保存")
+    press("companion-press", SETTINGS, "启用")
+    until(state, lambda r: r["settings"]["enabled"])
+    press("close-window", SETTINGS)
+
+    memory()
+    empty = view_plan()
+    assert "此会话没有自动续聊计划" in empty["text"]
+    press("companion-press", title, "关闭")
+    for value in (FOOD, "喜欢：咖啡"):
+        press("companion-choice", title, "当前页条目", value)
+        press("companion-press", title, "加入自动续聊草稿")
+
+    def preview(action):
+        press("companion-press", title, "核对自动续聊（2）…")
+        result = detail("自动续聊授权详情")
+        text = result["text"]
+        assert all(value in text for value in (role, AUTO_ORIGINAL, FOOD, "喜欢：咖啡",
+            "7 天", "2 次", "24 小时", "撤销单项或全部", MESSAGES["preference.food"], MESSAGES["preference.drink"]))
+        assert text.index("饮食 v1") < text.index("饮品 v1")
+        press("companion-press", title, action)
+        return result
+
+    cancelled = preview("取消")
+    assert plan() is None
+    deadline = state()["settings"]["next_due"]
+    confirmed = preview("确认自动续聊")
+    first_plan = until(plan, lambda p: p and p["remaining"] == 2)
+    # Opening the memory window makes the pet busy, so any intervening schedule
+    # change must correspond to a real original opportunity, not a save.
+    if state()["settings"]["next_due"] != deadline:
+        assert any(row["due_at"] == deadline and row["status"] == "suppressed" for row in ledger(core))
+    waiting = view_plan()
+    assert "剩余 2 次" in waiting["text"] and waiting["text"].count("等待机会") == 2
+    press("companion-press", title, "关闭")
+    press("close-window", title)
+    press("close-window", chat_title)
+
+    events, reasons = [], []
+    for topic, action, terminal in [
+        ("preference.food", "关闭", "closed"), ("preference.drink", "继续聊天", "continued")
+    ]:
+        message = MESSAGES[topic]
+        rows = until(lambda: ledger(core),
+                     lambda rows: any(r["status"] == "displayed" and r["reason"] == REASON for r in rows), 70)
+        event, = [r for r in rows if r["reason"] == REASON and r["status"] == "displayed"]
+        assert event["message"] == message and event["conversation_id"] == scope.conversation_id
+        assert event["content_mode"] == "local" and event["displayed_at"] >= event["created_at"]
+        bubble = until(lambda: act("companion-state", BUBBLE), lambda b: b and message in b["labels"])
+        assert not bubble["focused"]
+        assert all(text not in str(bubble) for text in (FOOD, coffee, "喜欢：咖啡"))
+        press("companion-press", BUBBLE, "查看原因")
+        reasons.append(until(lambda: act("companion-state", BUBBLE), lambda b: b and any(
+            "本机自动续聊" in label and "模型出站：无" in label and "v1" in label and "计划有效至" in label
+            for label in b["labels"])))
+        press("companion-press", BUBBLE, action)
+        receipt = until(state, lambda s: s["last"] and s["last"]["status"] == terminal)
+        events.append(receipt["last"])
+        sibling_state = state(sibling)
+        assert sibling_state["auto_followup"] is None and sibling_state["last"] is None
+        assert not sibling_state["latest"] or sibling_state["latest"]["event_id"] != event["event_id"]
+
+    chat = press("inspect")
+    identity = press("companion-state", chat_title)
+    assert f"{role} · {AUTO_ORIGINAL}" in identity["labels"]
+    assert FOOD in chat["history"] and coffee in chat["history"] and chat["draft"] == ""
+    assert not any(message in chat["history"] for message in MESSAGES.values())
+    used = plan()
+    assert used["remaining"] == 0 and [i["delivery"] for i in used["items"]] == ["closed", "continued"]
+    assert used["expires_at"] - first_plan["expires_at"] == 0
+    assert events[1]["created_at"] - events[0]["created_at"] >= 20_000
+
+    memory()
+    used_ui = view_plan()
+    assert "剩余 0 次" in used_ui["text"] and used_ui["text"].count("已使用") == 2
+    press("companion-choice", title, "要撤销的自动续聊项目", "饮食 v1")
+    press("companion-press", title, "撤销所选项")
+    until(plan, lambda p: p["items"][0]["state"] == "invalid")
+    fixed = review(core, scope.character_id, accepted[coffee]["memory_id"], "correct", content="喜欢：茶")
+    assert fixed["version"] == 2
+    until(plan, lambda p: p["items"][1]["state"] == "invalid")
+    invalid = view_plan()
+    assert invalid["text"].count("已失效") == 2 and "v2" not in invalid["text"]
+    assert state()["last"]["message"] is None and "auto_followup" not in state()["last"]
+    press("companion-press", title, "撤销全部")
+    revoked = until(plan, lambda p: p["state"] == "revoked")
+    press("close-window", title)
+    press("close-window", chat_title)
+
+    assert cash(core) == initial_cash and len(endpoint.requests) == 2
+    assert len([r for r in ledger(core) if r["reason"] == REASON]) == 2
+    with closing(sqlite3.connect((core / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 25
+        assert db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0] == 0
+        authorized, expires = db.execute("SELECT authorized_at,expires_at FROM local_auto_followup_plans").fetchone()
+        assert expires - authorized == PLAN_TTL
+    return dict(schema=25, cancelled=cancelled, confirmed=confirmed, waiting=waiting, used=used_ui,
+                invalid=invalid, revoked=revoked, events=events, reasons=reasons, chat_returned=True,
+                source_seed_loopback_http=2, proactive_loopback_http=0, real_provider_http=0)
+
+
 def followup_residency(opts, out, core, pids, endpoint):
     started = time.monotonic()
     start_wall = time.time()
@@ -804,6 +949,11 @@ def run(opts):
     with closing(Store(core / "core.sqlite")) as store:
         character = store.identity.create({"display_name":"安装验收角色"})["character_id"]
         scope = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
+        if opts.auto_followup:
+            sibling = store.conversations.scope(character, store.conversations.create(character)["conversation_id"])
+            with store.db:
+                store.db.executemany("UPDATE conversations SET title=? WHERE id=?",
+                                     [(AUTO_ORIGINAL, scope.conversation_id), (AUTO_PEER, sibling.conversation_id)])
         if opts.adaptive_pacing:
             peer = store.conversations.create(character)["conversation_id"]
             with store.db:
@@ -908,6 +1058,8 @@ def run(opts):
                         installed["residency"] = followup_residency(opts, out, core, dict(
                             bootstrap=bootstrap_pid, renderer=pid, host=initial["host_pid"],
                             core=initial["core_pid"]), endpoint)
+                elif opts.auto_followup:
+                    installed = installed_auto_followup(core, scope, sibling, act, press, endpoint)
                 elif opts.followup:
                     installed = installed_followup(core, scope, act, press, endpoint, resident=bool(opts.resident_seconds))
                     if opts.resident_seconds:
@@ -1001,11 +1153,12 @@ def run(opts):
         pids.update(installed["residency"]["observed_dsh_pids"])
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.bubble_pause or opts.discovery_status or opts.followup or opts.adaptive_pacing:
+    if opts.bubble_pause or opts.discovery_status or opts.followup or opts.auto_followup or opts.adaptive_pacing:
         assert not (core / "host.sock").exists()
-    if opts.discovery_status or opts.bubble_pause or opts.followup or opts.adaptive_pacing or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
+    if opts.discovery_status or opts.bubble_pause or opts.followup or opts.auto_followup or opts.adaptive_pacing or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
-                                    renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
+                                    renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher,
+                                    host_socket_gone=not (core / "host.sock").exists()))
         return
     save(out/"summary.json", dict(app=str(app), source=manifest["source"], cdhash=codesign(app), enabled=enabled,
          review=review, visible=visible, reason=reason, wire=endpoint.requests, event=row,
@@ -1026,6 +1179,7 @@ if __name__ == "__main__":
                      help="pause a displayed bubble for one hour; add --model for a loopback-generated bubble")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--followup", action="store_true")
+    cli.add_argument("--auto-followup", action="store_true")
     cli.add_argument("--adaptive-pacing", action="store_true")
     cli.add_argument("--resident-seconds", type=int, default=0)
     cli.add_argument("--model", action="store_true")
@@ -1034,6 +1188,10 @@ if __name__ == "__main__":
     args = cli.parse_args()
     if args.resident_seconds < 0 or (args.resident_seconds and not (args.followup or args.adaptive_pacing)):
         cli.error("--resident-seconds requires --followup or --adaptive-pacing")
+    if args.auto_followup and any((args.followup, args.adaptive_pacing, args.assisted, args.selection_sequence,
+                                  args.reflection, args.continuous, args.bubble_pause, args.model,
+                                  args.discovery_status, args.social)):
+        cli.error("--auto-followup is a separate installed-app scenario")
     if args.adaptive_pacing and any((args.followup, args.assisted, args.selection_sequence, args.reflection,
                                       args.continuous, args.bubble_pause, args.model, args.discovery_status, args.social)):
         cli.error("--adaptive-pacing is a separate installed-app scenario")

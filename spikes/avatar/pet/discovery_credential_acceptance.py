@@ -180,7 +180,7 @@ def run(opts):
         try:
             with cold(app, opts.control, home, core, fixture_env=EMPTY_ENV) as launcher:
                 phase["fresh"] = discovery_status(core, "unconfigured")
-                assert totals(core) == dict(schema=24, attempts=0, sources=0, text_admissions=0, grants=0, enabled=0)
+                assert totals(core) == dict(schema=25, attempts=0, sources=0, text_admissions=0, grants=0, enabled=0)
                 owner = ipc(core, "owner")
                 character = ipc(core, "character_create", profile={"display_name":"发现验收角色"})["character_id"]
                 conversation = ipc(core, "conversation_create", character_id=character)["conversation_id"]

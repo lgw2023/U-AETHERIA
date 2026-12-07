@@ -30,10 +30,40 @@ static NSString *reason(NSString *code) {
         @"authorization_changed": @"用途或接收方已变化，请重新核对",
         @"followup_requires_local": @"请先在「主动陪伴…」启用本机固定短句。",
         @"followup_topic_unavailable": @"此主题暂不支持主动续聊",
+        @"duplicate_followup_topic": @"每个主题只能选择一个准确版本。",
+        @"auto_followup_used": @"此记忆版本已用于一次本机自动续聊。",
         @"memory_category_unapproved": @"当前文字服务尚未启用记忆用途",
         @"unavailable": @"Core 连接中断"
     };
     return messages[code] ?: [NSString stringWithFormat:@"Core 返回 %@", code];
+}
+
+static NSString *autoTopic(id topic) {
+    return (@{@"preference.drink":@"饮品", @"preference.food":@"饮食",
+              @"interest.reading":@"阅读"})[stringValue(topic)];
+}
+
+static NSString *autoDate(id date) {
+    if (![date isKindOfClass:NSNumber.class]) return @"";
+    return [NSDateFormatter localizedStringFromDate:[NSDate dateWithTimeIntervalSince1970:[date doubleValue]/1000]
+        dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle];
+}
+
+static NSScrollView *autoText(NSString *text, NSString *label, CGFloat height) {
+    NSScrollView *scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 450, height)];
+    scroll.hasVerticalScroller = YES;
+    scroll.borderType = NSBezelBorder;
+    NSTextView *view = [[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, scroll.contentSize.width, height)];
+    view.editable = NO;
+    view.font = [NSFont systemFontOfSize:13];
+    view.textContainerInset = NSMakeSize(5, 5);
+    view.autoresizingMask = NSViewWidthSizable;
+    view.verticallyResizable = YES;
+    view.textContainer.widthTracksTextView = YES;
+    view.string = text;
+    [view setAccessibilityLabel:label];
+    scroll.documentView = view;
+    return scroll;
 }
 
 static id cursor(NSDictionary *page) {
@@ -122,7 +152,10 @@ static NSString *discoverySummary(NSDictionary *state) {
     NSUInteger _useEpoch;
     BOOL _canReviewAccepted, _verifyAccepted, _reviewAfterEvidence, _routeAllowsMemory;
     NSButton *_cognition, *_followup;
-    NSAlert *_followupSheet;
+    NSAlert *_followupSheet, *_autoSheet;
+    NSButton *_autoItem, *_autoConfirm, *_autoView, *_autoClear;
+    NSMutableArray<NSDictionary *> *_autoDraft;
+    NSDictionary *_autoPending;
     NSAlert *_cognitionSheet;
     NSPopUpButton *_cognitionAction, *_opportunities, *_maximum, *_days;
     NSAlert *_observationSheet;
@@ -148,6 +181,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     if ((self = [super init])) {
         _io = dispatch_queue_create("org.uaetheria.pet.memory", DISPATCH_QUEUE_SERIAL);
         _sources = [NSMutableArray new];
+        _autoDraft = [NSMutableArray new];
         _query = @"";
     }
     return self;
@@ -160,11 +194,12 @@ static NSString *discoverySummary(NSDictionary *state) {
 - (BOOL)candidates { return _section.selectedSegment == 0; }
 
 - (void)controls {
-    BOOL ready = _online && !_busy && !_pending;
+    BOOL ready = _online && !_busy && !_pending && !_autoPending;
     BOOL chosen = ready && _target != nil;
     _cognition.enabled = ready && [_binding[@"continuous_memory"] boolValue];
     _refresh.enabled = _online && !_busy;
-    _retry.enabled = _online && !_busy && _pending;
+    _retry.enabled = _online && !_busy && (_pending || _autoPending);
+    _retry.title = _autoPending ? @"重试自动续聊原请求" : @"重试原请求";
     _source.enabled = _section.enabled = ready;
     _items.enabled = ready && _items.numberOfItems;
     _extract.enabled = ready && _source.selectedItem.representedObject;
@@ -187,6 +222,16 @@ static NSString *discoverySummary(NSDictionary *state) {
     _followup.enabled = chosen && [@[@"preference.drink", @"preference.food", @"interest.reading"]
         containsObject:stringValue(_target[@"topic"])] &&
         [@[@"fact", @"summary"] containsObject:stringValue(_target[@"memory_type"])];
+    BOOL autoSupported = [_binding[@"proactive_auto_followup"] boolValue];
+    _autoItem.hidden = _autoConfirm.hidden = _autoClear.hidden = !autoSupported || self.candidates;
+    _autoView.hidden = !autoSupported || self.candidates;
+    NSDictionary *selection = [self autoSelection];
+    BOOL included = selection && [_autoDraft containsObject:selection];
+    _autoItem.title = included ? @"移出自动续聊草稿" : @"加入自动续聊草稿";
+    _autoItem.enabled = _followup.enabled && (included || _autoDraft.count < 3);
+    _autoConfirm.enabled = _autoClear.enabled = ready && _autoDraft.count > 0;
+    _autoConfirm.title = [NSString stringWithFormat:@"核对自动续聊（%lu）…", (unsigned long)_autoDraft.count];
+    _autoView.enabled = ready;
     _recall.title = !_recallPlan ? @"文字聊天用途…" : ([_recallPlan[@"enabled"] boolValue] ? @"撤销此版本用途" : @"允许此版本用于文字聊天");
     _next.enabled = ready && _listCursor;
     _keyword.enabled = _search.enabled = ready && !self.candidates;
@@ -233,6 +278,10 @@ static NSString *discoverySummary(NSDictionary *state) {
     _restore = [self button:@"查看原请求" action:@selector(assistance:)];
     _recall = [self button:@"文字聊天用途…" action:@selector(recallUse:)];
     _followup = [self button:@"安排一次续聊…" action:@selector(planFollowup:)];
+    _autoItem = [self button:@"加入自动续聊草稿" action:@selector(toggleAutoItem:)];
+    _autoConfirm = [self button:@"核对自动续聊（0）…" action:@selector(previewAutoPlan:)];
+    _autoClear = [self button:@"清空草稿" action:@selector(clearAutoDraft:)];
+    _autoView = [self button:@"查看自动续聊计划…" action:@selector(viewAutoPlan:)];
     _viewAccepted = [self button:@"查看此版本" action:@selector(openAccepted:)];
     _reviewAccepted = [self button:@"核对文字聊天用途" action:@selector(openAccepted:)];
     _cancelUse = [self button:@"取消核对" action:@selector(cancelUse:)];
@@ -276,7 +325,7 @@ static NSString *discoverySummary(NSDictionary *state) {
         row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
         row(@[_observe,_restore,_cancelExtraction,_disableExtraction]),
         [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
-        _edit,row(@[_accept,_reject,_save,_forget,_recall,_followup]),row(@[_retry,_notice]),row(@[_viewAccepted,_reviewAccepted,_cancelUse])]);
+        _edit,row(@[_accept,_reject,_save,_forget,_recall,_followup]),row(@[_autoItem,_autoConfirm,_autoClear,_autoView]),row(@[_retry,_notice]),row(@[_viewAccepted,_reviewAccepted,_cancelUse])]);
     stack.orientation = NSUserInterfaceLayoutOrientationVertical;
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
@@ -348,6 +397,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     if (sheet.sheetParent) [sheet.sheetParent endSheet:sheet returnCode:NSModalResponseCancel];
     NSWindow *followup = _followupSheet.window;
     if (followup.sheetParent) [followup.sheetParent endSheet:followup returnCode:NSModalResponseCancel];
+    NSWindow *automatic = _autoSheet.window;
+    if (automatic.sheetParent) [automatic.sheetParent endSheet:automatic returnCode:NSModalResponseCancel];
 }
 
 - (void)bind:(NSDictionary *)binding title:(NSString *)title {
@@ -362,7 +413,8 @@ static NSString *discoverySummary(NSDictionary *state) {
         _busy = NO;
         [self clearPage];
         [self clearSources];
-        _pending = nil;
+        _pending = _autoPending = nil;
+        [_autoDraft removeAllObjects];
         _query = _keyword.stringValue = @"";
         _section.selectedSegment = 0;
         _notice.stringValue = @"";
@@ -468,7 +520,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     [self serviceChanged];
     ++_revision;
     _busy = NO;
-    _pending = nil;
+    _pending = _autoPending = nil;
+    [_autoDraft removeAllObjects];
     [self clearPage];
     [_source removeAllItems];
     _notice.stringValue = @"";
@@ -532,6 +585,146 @@ static NSString *discoverySummary(NSDictionary *state) {
                     }];
                 } else self->_notice.stringValue = saved[@"version"] ? @"已安排一次本机续聊。" : reason(saved[@"error"]);
             }];
+        }];
+    }];
+}
+
+- (NSDictionary *)autoSelection {
+    if (!_target[@"id"] || !_target[@"version"]) return nil;
+    return @{@"memory_id":_target[@"id"], @"memory_version":_target[@"version"]};
+}
+
+- (void)toggleAutoItem:(NSButton *)sender {
+    NSDictionary *selection = [self autoSelection];
+    if (!sender.enabled || !selection) return;
+    if ([_autoDraft containsObject:selection]) [_autoDraft removeObject:selection];
+    else if (_autoDraft.count < 3) [_autoDraft addObject:selection];
+    [self controls];
+}
+
+- (void)clearAutoDraft:(id)sender {
+    [_autoDraft removeAllObjects];
+    [self controls];
+}
+
+- (void)saveAutoChange:(NSDictionary *)change version:(NSNumber *)version stamp:(NSArray *)stamp {
+    NSMutableDictionary *fields = [change mutableCopy];
+    fields[@"stamp"] = stamp;
+    _autoPending = @{@"request_key":NSUUID.UUID.UUIDString, @"expected_version":version, @"change":fields};
+    [self commitAutoPlan];
+}
+
+- (void)commitAutoPlan {
+    if (!_autoPending) return;
+    NSString *key = _autoPending[@"request_key"];
+    BOOL saving = _autoPending[@"change"][@"auto_followup"] != nil;
+    [self rpc:@"proactive_configure" fields:_autoPending done:^(NSDictionary *saved) {
+        [self rpc:@"proactive_receipt" fields:@{@"request_key":key} done:^(NSDictionary *receipt) {
+            if (![receipt[@"auto_followup"] isKindOfClass:NSDictionary.class]) {
+                if (saved[@"error"] && ![saved[@"error"] isEqual:@"unavailable"]) {
+                    self->_autoPending = nil;
+                    self->_notice.stringValue = reason(saved[@"error"]);
+                } else self->_notice.stringValue = @"自动续聊尚未取得回执，可重试原请求。";
+                return;
+            }
+            self->_autoPending = nil;
+            if (saving) [self->_autoDraft removeAllObjects];
+            [self rpc:@"proactive_status" fields:@{} done:^(NSDictionary *status) {
+                NSDictionary *current = [status[@"auto_followup"] isKindOfClass:NSDictionary.class] ?
+                    status[@"auto_followup"] : nil;
+                if (saving && [current[@"key"] isEqual:key] && [current[@"state"] isEqual:@"active"])
+                    self->_notice.stringValue = @"自动续聊计划已确认。可随时查看或撤销。";
+                else if (!saving)
+                    self->_notice.stringValue = @"已取得自动续聊撤销回执。";
+                else self->_notice.stringValue = @"已读取原回执，请查看当前计划。";
+            }];
+        }];
+    }];
+}
+
+- (void)previewAutoPlan:(NSButton *)sender {
+    if (!sender.enabled || _autoSheet) return;
+    NSArray *selection = [_autoDraft copy];
+    [self rpc:@"proactive_auto_followup_preview" fields:@{@"items":selection} done:^(NSDictionary *reply) {
+        if (reply[@"error"]) { self->_notice.stringValue = reason(reply[@"error"]); return; }
+        NSMutableArray *lines = [NSMutableArray arrayWithObject:
+            [NSString stringWithFormat:@"%@ · %@\n有效期自确认起最多 7 天，共 %@ 次。同角色自动邀请至少间隔 24 小时。\n每项最多一次，记忆较早到期时以记忆期限为准。",
+                reply[@"character"], reply[@"conversation"], reply[@"maximum"]]];
+        for (NSDictionary *item in reply[@"items"]) {
+            NSString *deadline = autoDate(item[@"valid_until"]);
+            [lines addObject:[NSString stringWithFormat:@"%@ v%@\n%@\n「%@」%@",
+                autoTopic(item[@"topic"]), item[@"memory_version"], item[@"content"], item[@"message"],
+                deadline.length ? [@"\n记忆有效至 " stringByAppendingString:deadline] : @""]];
+        }
+        [lines addObject:@"确认后替换此角色此前的自动续聊计划。可在「查看自动续聊计划…」撤销单项或全部。邀请使用本机固定短句，模型出站为零。"];
+        NSAlert *sheet = [NSAlert new];
+        sheet.messageText = @"确认本机自动续聊";
+        sheet.accessoryView = autoText([lines componentsJoinedByString:@"\n\n"], @"自动续聊授权详情", 300);
+        [sheet addButtonWithTitle:@"确认自动续聊"];
+        [sheet addButtonWithTitle:@"取消"];
+        self->_autoSheet = sheet;
+        NSUInteger revision = self->_revision;
+        [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse result) {
+            self->_autoSheet = nil;
+            if (result != NSAlertFirstButtonReturn || revision != self->_revision) return;
+            [self saveAutoChange:@{@"auto_followup":selection, @"preview":reply[@"preview"]}
+                version:reply[@"settings_version"] stamp:reply[@"stamp"]];
+        }];
+    }];
+}
+
+- (void)viewAutoPlan:(NSButton *)sender {
+    if (!sender.enabled || _autoSheet) return;
+    [self rpc:@"proactive_status" fields:@{} done:^(NSDictionary *status) {
+        if (status[@"error"]) { self->_notice.stringValue = reason(status[@"error"]); return; }
+        NSDictionary *plan = [status[@"auto_followup"] isKindOfClass:NSDictionary.class] ? status[@"auto_followup"] : nil;
+        BOOL active = [plan[@"state"] isEqual:@"active"];
+        NSPopUpButton *choices = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(0,0,300,28)];
+        choices.accessibilityLabel = @"要撤销的自动续聊项目";
+        NSMutableArray *lines = [NSMutableArray arrayWithObject:[NSString stringWithFormat:@"%@ · %@",
+            status[@"character"], status[@"conversation"]]];
+        if (plan) {
+            [lines addObject:[NSString stringWithFormat:@"%@ · 剩余 %@ 次 · 有效至 %@",
+                active ? @"已确认" : @"已失效", plan[@"remaining"], autoDate(plan[@"expires_at"])]];
+            for (NSDictionary *item in plan[@"items"]) {
+                NSString *topic = autoTopic(item[@"topic"]);
+                NSString *title = topic ? [NSString stringWithFormat:@"%@ v%@",topic,item[@"memory_version"]] :
+                    [NSString stringWithFormat:@"第 %@ 项",item[@"position"]];
+                NSString *state = (@{@"waiting":@"等待机会", @"used":@"已使用", @"invalid":@"已失效"})[item[@"state"]];
+                [lines addObject:[NSString stringWithFormat:@"%@ · %@ · 有效至 %@", title, state, autoDate(item[@"expires_at"])]];
+                if (active && topic) {
+                    [choices addItemWithTitle:title];
+                    choices.lastItem.representedObject = item[@"position"];
+                }
+            }
+        } else [lines addObject:@"此会话没有自动续聊计划。可从「有效记忆」逐项选择。"];
+        NSAlert *sheet = [NSAlert new];
+        sheet.messageText = @"本机自动续聊计划";
+        NSScrollView *details = autoText([lines componentsJoinedByString:@"\n\n"], @"自动续聊计划详情", 190);
+        if (choices.numberOfItems) {
+            NSView *accessory = [[NSView alloc] initWithFrame:NSMakeRect(0,0,450,224)];
+            [details setFrameOrigin:NSMakePoint(0,34)];
+            [accessory addSubview:details];
+            [accessory addSubview:choices];
+            sheet.accessoryView = accessory;
+        } else sheet.accessoryView = details;
+        [sheet addButtonWithTitle:@"关闭"];
+        if (active) {
+            [sheet addButtonWithTitle:@"撤销全部"];
+            if (choices.numberOfItems) [sheet addButtonWithTitle:@"撤销所选项"];
+        }
+        self->_autoSheet = sheet;
+        NSUInteger revision = self->_revision;
+        [sheet beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse result) {
+            self->_autoSheet = nil;
+            if (!active || revision != self->_revision ||
+                (result != NSAlertSecondButtonReturn && result != NSAlertThirdButtonReturn)) return;
+            NSMutableDictionary *ref = [@{@"key":plan[@"key"]} mutableCopy];
+            if (result == NSAlertThirdButtonReturn) {
+                if (!choices.selectedItem.representedObject) return;
+                ref[@"position"] = choices.selectedItem.representedObject;
+            }
+            [self saveAutoChange:@{@"revoke_auto_followup":ref} version:status[@"settings"][@"version"] stamp:status[@"stamp"]];
         }];
     }];
 }
@@ -1134,6 +1327,7 @@ static NSString *discoverySummary(NSDictionary *state) {
 }
 
 - (void)retry:(id)sender {
+    if (_autoPending) { [self commitAutoPlan]; return; }
     if (!_pending) return;
     [self rpc:@"memory_review" fields:_pending done:^(NSDictionary *r){
         NSString *error = r[@"error"];

@@ -20,7 +20,7 @@ from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FI
 from .social_companion import INPUTS as COMPANION_INPUTS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, FIELDS as SOCIAL_FIELDS
 from .outfits import INPUTS as OUTFIT_INPUTS
-from .proactive import INPUTS as PROACTIVE_INPUTS
+from .proactive import INPUTS as PROACTIVE_INPUTS, PRESENCE_OPTIONAL
 from .presentation import WORKSHOP_METHODS
 from .wire import DOMAIN_COMMANDS, FRAME, IO_TIMEOUT, Peer, ProtocolError, receive, send
 
@@ -170,8 +170,8 @@ class Host:
                 expected = (OUTFIT_INPUTS.get(method) or PROACTIVE_INPUTS.get(method) or COMPANION_INPUTS[method])
                 if method == "proactive_settle" and fields.get("action") == "displayed" and "visual" in fields:
                     expected = expected | {"visual"}
-                if method == "proactive_presence" and "cognition_idle" in fields:
-                    expected = expected | {"cognition_idle"}
+                if method == "proactive_presence":
+                    expected = expected | (fields.keys() & PRESENCE_OPTIONAL)
                 if fields.keys() != expected:
                     await send(writer, {"error": "invalid_request"})
                     return

@@ -5,7 +5,6 @@ from contextlib import aclosing
 from itertools import groupby
 import fcntl
 import os
-import re
 import sqlite3
 import sys
 import time
@@ -28,7 +27,7 @@ from .live import read_route, route_memory_enabled, route_persona_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, context_generation_live, conversation_generation_live, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
-from .identity import LEGACY, Scope
+from .identity import LEGACY, Scope, valid_id
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
@@ -37,14 +36,9 @@ from .social_signals import TEST_WINDOWS
 from .store import Rejected, Store, VERSION
 from .wire import DOMAIN_COMMANDS, ProtocolError, receive, send, stdio
 
-ID = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
 FAULTS = {"before_effect", "after_effect", "after_receipt"}
 TURN_TIMEOUT = 45
 RUNTIME_ERRORS = (EOFError, OSError, ProtocolError, ValueError, KeyError)
-
-
-def valid_id(value):
-    return isinstance(value, str) and bool(ID.fullmatch(value))
 
 
 def diagnostic(code):
@@ -66,6 +60,10 @@ class Core:
         self.proactive = Proactive(store, lambda: bool(self.active or store.queued()),
                                    frequencies={"hourly": interval * 1000, "occasional": interval * 1000,
                                                 "rare": interval * 1000} if interval else None)
+        # The existing short schedule fixture is accepted only for loopback
+        # DSH here. Normal hosts keep the 24-hour role cooldown.
+        if interval and config.adapter == "dsh" and config.fixture_faults:
+            self.proactive.auto_followup.cooldown = interval * 1000
         self.proactive.context.supported = bool(getattr(config, "idle_helper", None))
         self.backend: Adapter | None = None
         self.active = None
@@ -556,7 +554,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_followup": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "persona_control_receipts": 1, "social_companion": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_followup": 1, "proactive_auto_followup": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "persona_control_receipts": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
