@@ -77,16 +77,21 @@ class ServiceSettings:
         row = self.latest(mutation=True)
         return f"{row['serial'] if row else 0}.{disk.revision or disk.state}"
 
-    def status(self):
+    def runtime_status(self):
         core = self.core
         disk = read_route(self.directory) if core.live else None
         remaining = core.live.remaining(self.db) if core.live else 0
         drift = bool(disk and disk != core.live)
         status = "applying" if self.switching else "configuration_changed" if drift else core.runtime_state
         ready = status == "ready" and core.live and core.live.enabled and not self.deferred_receipt
+        return disk, drift, status, remaining, bool(ready and remaining)
+
+    def status(self):
+        core = self.core
+        disk, drift, status, _, can_send = self.runtime_status()
         last = self.latest()
         return {**self.scope, "adapter": core.config.adapter, "state": status,
-                "connection": core.connection, "can_send": bool(ready and remaining), "disk_changed": drift,
+                "connection": core.connection, "can_send": can_send, "disk_changed": drift,
                 "revision": self.revision(disk) if disk else "", "disk": projection(disk, self.db, self.scope),
                 "applied": projection(core.live, self.db, self.scope), "last": json.loads(last["result"]) if last else {}}
 

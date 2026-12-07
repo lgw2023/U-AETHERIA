@@ -11,7 +11,7 @@ import time
 import uuid
 
 from .credential_binding import loaded
-from . import history_search, memory_api
+from . import history_search, memory_api, memory_overview
 from .discovery_credentials import take_handoff
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES, RESET, RESET_PREVIEW
 from .perception import command as perception_command
@@ -554,7 +554,7 @@ class Core:
         identity, conversations = self.store.identity, self.store.conversations
         if method == "owner":
             capability = {"service_settings": 1, **self.settings.scope, "adapter": self.config.adapter} if self.settings else {}
-            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_followup": 1, "proactive_auto_followup": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "persona_control_receipts": 1, "social_companion": 1}
+            return {**identity.owner(), **capability, "lifecycle_receipts": 1, "conversation_manager": 1, "history_search": 1, "context_reset": 1, "proactive_companion": 1, "proactive_followup": 1, "proactive_auto_followup": 1, "proactive_generation": 1, "role_observation": 1, "assisted_memory": 1, "continuous_memory": 1, "memory_overview": 1, "memory_review_receipts": 1, "profile_receipts": 1, "persona_review": 1, "persona_control_receipts": 1, "social_companion": 1}
         if method in ("character_list", "character_manage_list"):
             after = request.get("after")
             if after is not None and not valid_id(after):
@@ -704,6 +704,8 @@ class Core:
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
                     "continuous_dsh_pid": self.continuous.pid, "reflection_dsh_pid": self.reflection.pid, "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
+        if method == memory_overview.METHOD:
+            return memory_overview.project(self, request)
         if method in PROACTIVE_INPUTS:
             try:
                 scope = self.request_scope(request)

@@ -135,9 +135,49 @@ static NSString *discoverySummary(NSDictionary *state) {
     return [lines componentsJoinedByString:@"\n"];
 }
 
+static NSDictionary *overviewObject(id value) {
+    return [value isKindOfClass:NSDictionary.class] ? value : nil;
+}
+
+static NSString *overviewState(NSDictionary *row, NSDictionary *labels) {
+    return labels[stringValue(row[@"state"])] ?: @"状态不可用";
+}
+
+static NSString *overviewPlan(NSDictionary *row) {
+    NSString *state = overviewState(row, @{
+        @"none":@"当前会话无计划", @"waiting":@"等待搭话机会", @"active":@"等待搭话机会",
+        @"offered":@"本次机会已用", @"used":@"次数已用完", @"expired":@"已到期",
+        @"invalid":@"计划已失效", @"revoked":@"已撤销", @"replaced":@"已被新计划替换"
+    });
+    if ([row[@"remaining"] isKindOfClass:NSNumber.class] && ![row[@"state"] isEqual:@"none"])
+        state = [state stringByAppendingFormat:@" · 剩余 %@ 次", row[@"remaining"]];
+    NSString *deadline = autoDate(row[@"expires_at"]);
+    return deadline.length ? [state stringByAppendingFormat:@" · 截止 %@", deadline] : state;
+}
+
+typedef NS_ENUM(NSInteger, OverviewAction) {
+    OverviewText = 1, OverviewCognition, OverviewCandidates, OverviewMemory, OverviewCompanion, OverviewAutomatic
+};
+
+@interface MemoryOverviewDocument : NSView
+@end
+
+@implementation MemoryOverviewDocument
+- (BOOL)isFlipped { return YES; }
+@end
+
 @implementation MemoryWindow {
     NSDictionary *_selectedSource;
     NSWindow *_window;
+    NSView *_listView, *_overviewView;
+    NSTextField *_overviewScope, *_overviewReceipt;
+    NSTextField *_textStatus, *_discoveryStatus, *_grantStatus, *_cognitionStatus, *_candidateStatus;
+    NSTextField *_companionStatus, *_followupStatus, *_automaticStatus;
+    NSButton *_overview, *_overviewBack, *_overviewRefresh;
+    NSArray<NSButton *> *_overviewActions;
+    dispatch_queue_t _overviewIO;
+    NSUInteger _overviewEpoch;
+    BOOL _overviewInFlight, _overviewWanted, _overviewListNeedsReload;
     NSPopUpButton *_source, *_items;
     NSSegmentedControl *_section;
     NSTextField *_role, *_edit, *_keyword, *_notice, *_summary;
@@ -180,6 +220,7 @@ static NSString *discoverySummary(NSDictionary *state) {
 - (instancetype)init {
     if ((self = [super init])) {
         _io = dispatch_queue_create("org.uaetheria.pet.memory", DISPATCH_QUEUE_SERIAL);
+        _overviewIO = dispatch_queue_create("org.uaetheria.pet.memory-overview", DISPATCH_QUEUE_SERIAL);
         _sources = [NSMutableArray new];
         _autoDraft = [NSMutableArray new];
         _query = @"";
@@ -196,7 +237,18 @@ static NSString *discoverySummary(NSDictionary *state) {
 - (void)controls {
     BOOL ready = _online && !_busy && !_pending && !_autoPending;
     BOOL chosen = ready && _target != nil;
+    _overview.enabled = !_busy;
     _cognition.enabled = ready && [_binding[@"continuous_memory"] boolValue];
+    for (NSButton *entry in _overviewActions) {
+        BOOL available = ready;
+        if (entry.tag == OverviewText) available = self.openTextSettings != nil;
+        if (entry.tag == OverviewCognition) available = _cognition.enabled;
+        if (entry.tag == OverviewCompanion) available = ready && self.openCompanionSettings &&
+            [_binding[@"proactive_companion"] boolValue];
+        if (entry.tag == OverviewAutomatic) available = ready && [_binding[@"proactive_auto_followup"] boolValue];
+        entry.enabled = available;
+    }
+    _overviewRefresh.enabled = _online && !_overviewInFlight && [_binding[@"memory_overview"] boolValue];
     _refresh.enabled = _online && !_busy;
     _retry.enabled = _online && !_busy && (_pending || _autoPending);
     _retry.title = _autoPending ? @"重试自动续聊原请求" : @"重试原请求";
@@ -242,7 +294,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     _forget.enabled = chosen && !self.candidates;
     _more.enabled = chosen && _evidenceCursor;
     _save.title = self.candidates ? @"保存编辑（仍待审）" : @"保存纠正";
-    if (_verifyAccepted && _accepted && ready && _window.visible) {
+    if (_verifyAccepted && _accepted && ready && _window.visible && !self.showingOverview) {
         _verifyAccepted = NO;
         [self findAccepted:nil action:nil];
     }
@@ -257,7 +309,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     _window.releasedWhenClosed = NO;
     _window.contentMinSize = NSMakeSize(630,510);
     [_window center];
-    _role = [NSTextField labelWithString:@""];
+    _role = [NSTextField wrappingLabelWithString:@""];
     _role.font = [NSFont boldSystemFontOfSize:17];
     _source = [NSPopUpButton new];
     _source.target = self;
@@ -294,6 +346,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     _keyword.action = @selector(first:);
     _search = [self button:@"查询" action:@selector(first:)];
     _cognition = [self button:@"持续认知…" action:@selector(cognition:)];
+    _overview = [self button:@"记忆与陪伴概览" action:@selector(openOverview:)];
     _refresh = [self button:@"刷新" action:@selector(first:)];
     _items = [NSPopUpButton new];
     _items.target = self;
@@ -321,7 +374,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     _notice = [NSTextField wrappingLabelWithString:@""];
     _retry = [self button:@"重试原请求" action:@selector(retry:)];
     NSStackView *(^row)(NSArray *) = ^NSStackView *(NSArray *views){ return [NSStackView stackViewWithViews:views]; };
-    NSStackView *stack = row(@[row(@[_role,_cognition]),row(@[_source,_extract,_assist]),row(@[_section,_keyword,_search,_refresh]),
+    NSStackView *stack = row(@[row(@[_overview,_cognition]),_role,row(@[_source,_extract,_assist]),row(@[_section,_keyword,_search,_refresh]),
         row(@[_items,_next]),_summary,scroll,row(@[_more,_preview,_budget,_authorize,_confirmExtraction]),
         row(@[_observe,_restore,_cancelExtraction,_disableExtraction]),
         [NSTextField labelWithString:@"核对原文、主体、主题、时间与条件后接受。修改内容会留下 Owner 审核记录。"],
@@ -330,7 +383,7 @@ static NSString *discoverySummary(NSDictionary *state) {
     stack.alignment = NSLayoutAttributeLeading;
     stack.spacing = 7;
     stack.translatesAutoresizingMaskIntoConstraints = NO;
-    NSView *root = _window.contentView;
+    NSView *root = _listView = _window.contentView;
     [root addSubview:stack];
     [NSLayoutConstraint activateConstraints:@[
         [stack.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:14],
@@ -338,11 +391,259 @@ static NSString *discoverySummary(NSDictionary *state) {
         [stack.topAnchor constraintEqualToAnchor:root.topAnchor constant:14],
         [stack.bottomAnchor constraintEqualToAnchor:root.bottomAnchor constant:-14],
         [_source.widthAnchor constraintEqualToConstant:420], [_items.widthAnchor constraintEqualToConstant:420],
+        [_role.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [_keyword.widthAnchor constraintEqualToConstant:185], [_summary.widthAnchor constraintEqualToAnchor:stack.widthAnchor],
         [scroll.widthAnchor constraintEqualToAnchor:stack.widthAnchor], [scroll.heightAnchor constraintGreaterThanOrEqualToConstant:72],
         [_edit.widthAnchor constraintEqualToAnchor:stack.widthAnchor]
     ]];
 }
+
+- (BOOL)showingOverview { return _overviewView && _window.contentView == _overviewView; }
+
+- (NSTextField *)overviewLabel {
+    NSTextField *label = [NSTextField wrappingLabelWithString:@""];
+    label.selectable = NO;
+    [label setContentCompressionResistancePriority:NSLayoutPriorityRequired
+                                     forOrientation:NSLayoutConstraintOrientationVertical];
+    return label;
+}
+
+- (void)buildOverview {
+    _overviewView = [NSView new];
+    _overviewScope = [self overviewLabel];
+    _overviewScope.font = [NSFont boldSystemFontOfSize:15];
+    _overviewReceipt = [self overviewLabel];
+    _overviewReceipt.textColor = NSColor.secondaryLabelColor;
+    _textStatus = [self overviewLabel];
+    _discoveryStatus = [self overviewLabel];
+    _grantStatus = [self overviewLabel];
+    _cognitionStatus = [self overviewLabel];
+    _candidateStatus = [self overviewLabel];
+    _companionStatus = [self overviewLabel];
+    _followupStatus = [self overviewLabel];
+    _automaticStatus = [self overviewLabel];
+
+    NSArray *titles = @[@"文字服务…", @"持续认知与授权…", @"查看待审候选", @"查看有效记忆",
+                        @"主动陪伴与一次续聊…", @"查看自动续聊计划…"];
+    NSMutableArray *actions = [NSMutableArray new];
+    for (NSString *title in titles) {
+        NSButton *entry = [self button:title action:@selector(overviewAction:)];
+        entry.tag = actions.count + 1;
+        [actions addObject:entry];
+    }
+    _overviewActions = actions;
+    BOOL launcher = [NSUserDefaults.standardUserDefaults boolForKey:@"parentPipe"];
+    NSTextField *discoveryPath = [self overviewLabel];
+    discoveryPath.stringValue = launcher ?
+        @"设置路径：U-AETHERIA 菜单 → 本机连接… → 记忆发现服务…" :
+        @"设置路径：在 Core 资料目录核对 memory-api.json，并为 Host 配置对应的发现服务凭据。";
+    discoveryPath.textColor = NSColor.secondaryLabelColor;
+    NSTextField *uses = [self overviewLabel];
+    uses.stringValue = @"选择有效记忆后，可核对此版本的「文字聊天用途」或安排续聊。";
+    uses.textColor = NSColor.secondaryLabelColor;
+    NSStackView *rows = [NSStackView stackViewWithViews:@[
+        _overviewScope, _overviewReceipt, _textStatus, actions[0], _discoveryStatus, discoveryPath,
+        _grantStatus, _cognitionStatus, actions[1], _candidateStatus, actions[2], uses, actions[3],
+        _companionStatus, _followupStatus, actions[4], _automaticStatus, actions[5]
+    ]];
+    rows.orientation = NSUserInterfaceLayoutOrientationVertical;
+    rows.alignment = NSLayoutAttributeLeading;
+    rows.spacing = 6;
+    rows.translatesAutoresizingMaskIntoConstraints = NO;
+
+    _overviewBack = [self button:@"返回记忆列表" action:@selector(closeOverview:)];
+    _overviewRefresh = [self button:@"刷新概览" action:@selector(reloadOverview:)];
+    NSStackView *header = [NSStackView stackViewWithViews:@[_overviewBack, _overviewRefresh]];
+    header.translatesAutoresizingMaskIntoConstraints = NO;
+    NSScrollView *scroll = [NSScrollView new];
+    scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
+    MemoryOverviewDocument *document = [MemoryOverviewDocument new];
+    document.translatesAutoresizingMaskIntoConstraints = NO;
+    scroll.documentView = document;
+    [document addSubview:rows];
+    [_overviewView addSubview:header];
+    [_overviewView addSubview:scroll];
+    [NSLayoutConstraint activateConstraints:@[
+        [header.leadingAnchor constraintEqualToAnchor:_overviewView.leadingAnchor constant:14],
+        [header.topAnchor constraintEqualToAnchor:_overviewView.topAnchor constant:12],
+        [scroll.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:6],
+        [scroll.leadingAnchor constraintEqualToAnchor:_overviewView.leadingAnchor],
+        [scroll.trailingAnchor constraintEqualToAnchor:_overviewView.trailingAnchor],
+        [scroll.bottomAnchor constraintEqualToAnchor:_overviewView.bottomAnchor],
+        [document.widthAnchor constraintEqualToAnchor:scroll.contentView.widthAnchor],
+        [rows.leadingAnchor constraintEqualToAnchor:document.leadingAnchor constant:16],
+        [rows.trailingAnchor constraintEqualToAnchor:document.trailingAnchor constant:-18],
+        [rows.topAnchor constraintEqualToAnchor:document.topAnchor constant:5],
+        [rows.bottomAnchor constraintEqualToAnchor:document.bottomAnchor constant:-16]
+    ]];
+    for (NSView *view in rows.arrangedSubviews) {
+        if ([view isKindOfClass:NSTextField.class])
+            [view.widthAnchor constraintEqualToAnchor:rows.widthAnchor].active = YES;
+    }
+    [self paintOverview:nil message:@"" fallback:@"状态不可用"];
+}
+
+- (void)paintOverview:(NSDictionary *)reply message:(NSString *)message fallback:(NSString *)fallback {
+    NSString *character = stringValue(reply[@"character"]), *conversation = stringValue(reply[@"conversation"]);
+    _overviewScope.stringValue = character.length && conversation.length ?
+        [NSString stringWithFormat:@"角色：%@\n会话：%@", character, conversation] :
+        (_online && _title.length ? _title : @"角色与会话待 Core 核对");
+    _overviewReceipt.stringValue = message;
+
+    NSDictionary *text = overviewObject(reply[@"text"]);
+    NSString *textState = overviewState(text, @{
+        @"unconfigured":@"未配置", @"disabled":@"已停用", @"invalid_configuration":@"配置无效",
+        @"approval_required":@"需重新核对接收范围", @"configuration_changed":@"配置已变更，请重新核对",
+        @"credential_missing":@"缺少凭据，请在「本机连接…」核对",
+        @"credential_source_mismatch":@"凭据来源不匹配，请在「本机连接…」核对",
+        @"ready":@"可发送", @"sdk_ready":@"可发送，服务鉴权待验证",
+        @"completed":@"已完成文字回合", @"streaming":@"正在回复", @"authenticating":@"正在连接或鉴权",
+        @"authentication":@"服务鉴权失败", @"model_unavailable":@"模型不可用", @"rate_limit":@"服务限流",
+        @"exhausted":@"本次额度已用完", @"applying":@"正在应用配置", @"starting":@"正在连接",
+        @"recovering":@"正在重连", @"connection_lost":@"连接中断", @"disconnected":@"连接中断",
+        @"timeout":@"连接超时", @"route_disabled_or_changed":@"路由已停用或更改",
+        @"context_invalidated":@"原回复已撤回，可核对后继续",
+        @"user":@"上一回合已取消", @"synthetic_ready":@"本机合成文字服务可用",
+        @"synthetic_unavailable":@"本机合成文字服务不可用"
+    });
+    NSDictionary *discovery = overviewObject(reply[@"discovery"]);
+    NSString *configured = (@{@"ready":@"本机凭据可读取，外部服务鉴权待验证",
+        @"missing":@"缺少可读取的凭据", @"pending":@"本机配置待完成", @"invalid":@"本机配置无效",
+        @"unconfigured":@"未配置"})[stringValue(discovery[@"credential_state"])] ?: @"状态不可用";
+    NSDictionary *grant = overviewObject(reply[@"discovery_grant"]);
+    NSString *grantState = overviewState(grant, @{
+        @"not_authorized":@"无有效完整消息授权",
+        @"legacy_only":@"仅有原后台提取授权",
+        @"authorized":@"已授权，发送仍需满足空闲等条件", @"expired":@"授权已到期",
+        @"exhausted":@"额度已用尽", @"binding_changed":@"配置或凭据已变化，需重新核对",
+        @"unavailable":@"授权暂不可用，请核对配置"
+    });
+    if ([grant[@"remaining"] isKindOfClass:NSNumber.class] && [grant[@"expires_at"] isKindOfClass:NSNumber.class])
+        grantState = [grantState stringByAppendingFormat:@" · 剩余 %@ 次 · 截止 %@", grant[@"remaining"], autoDate(grant[@"expires_at"])];
+    NSDictionary *cognition = overviewObject(reply[@"cognition"]);
+    NSString *mode = (@{@"local":@"本机来源登记已开启", @"paused":@"已暂停", @"closed":@"已关闭"})[
+        stringValue(cognition[@"mode"])] ?: @"状态不可用";
+    NSString *pending = [cognition[@"pending"] isKindOfClass:NSNumber.class] ?
+        [NSString stringWithFormat:@"%@ 条", cognition[@"pending"]] : @"状态不可用";
+    NSDictionary *companion = overviewObject(reply[@"proactive"]);
+    NSString *pacing = overviewState(companion, @{@"enabled":@"已启用", @"paused":@"已暂停", @"off":@"已关闭"});
+    if (autoDate(companion[@"paused_until"]).length)
+        pacing = [pacing stringByAppendingFormat:@"至 %@", autoDate(companion[@"paused_until"])];
+    if (autoDate(companion[@"next_at"]).length)
+        pacing = [pacing stringByAppendingFormat:@" · 下次搭话机会不早于 %@。实际展示取决于届时状态。", autoDate(companion[@"next_at"])];
+    else if ([companion[@"state"] isEqual:@"enabled"])
+        pacing = [pacing stringByAppendingString:@" · 暂无已安排的搭话时间"];
+
+    _textStatus.stringValue = [@"文字服务　" stringByAppendingString:reply ? textState : fallback];
+    _discoveryStatus.stringValue = [@"云端完整消息发现配置　" stringByAppendingString:reply ? configured : fallback];
+    _grantStatus.stringValue = [@"当前会话的完整消息用途　" stringByAppendingString:reply ? grantState : fallback];
+    _cognitionStatus.stringValue = [@"持续认知　" stringByAppendingString:reply ? mode : fallback];
+    _candidateStatus.stringValue = [@"当前角色待审候选　" stringByAppendingString:reply ? pending : fallback];
+    _companionStatus.stringValue = [@"主动陪伴　" stringByAppendingString:reply ? pacing : fallback];
+    _followupStatus.stringValue = [@"一次续聊　" stringByAppendingString:reply ? overviewPlan(overviewObject(reply[@"followup"])) : fallback];
+    _automaticStatus.stringValue = [@"自动续聊　" stringByAppendingString:reply ? overviewPlan(overviewObject(reply[@"auto_followup"])) : fallback];
+}
+
+- (void)openOverview:(id)sender {
+    if (_busy || self.showingOverview) return;
+    if (!_overviewView) [self buildOverview];
+    _window.contentView = _overviewView;
+    _window.title = @"角色记忆 · 记忆与陪伴概览";
+    _window.autorecalculatesKeyViewLoop = YES;
+    [_window recalculateKeyViewLoop];
+    [_window makeFirstResponder:_overviewBack];
+    [self refreshOverview];
+}
+
+- (void)closeOverview:(id)sender {
+    if (!self.showingOverview) return;
+    [self clearOverview];
+    _window.contentView = _listView;
+    _window.title = @"角色记忆";
+    [_window recalculateKeyViewLoop];
+    [_window makeFirstResponder:_overview];
+    if (sender && _overviewListNeedsReload) {
+        [self fillSources];
+        [self first:nil];
+    }
+    if (sender) [self controls];
+}
+
+- (void)overviewAction:(NSButton *)entry {
+    if (!entry.enabled || !self.showingOverview) return;
+    if (entry.tag == OverviewText) { self.openTextSettings(); return; }
+    if (entry.tag == OverviewCompanion) { self.openCompanionSettings(); return; }
+    [self closeOverview:nil];
+    if (entry.tag == OverviewCognition) [self cognition:entry];
+    if (entry.tag == OverviewAutomatic) [self viewAutoPlan:entry];
+    if (entry.tag == OverviewCandidates || entry.tag == OverviewMemory) {
+        _section.selectedSegment = entry.tag == OverviewCandidates ? 0 : 1;
+        if (!self.candidates) _keyword.stringValue = @"";
+        [self fillSources];
+        [self first:nil];
+    }
+}
+
+- (void)clearOverview {
+    ++_overviewEpoch;
+    _overviewWanted = NO;
+    [self paintOverview:nil message:@"返回后将重新核对状态。" fallback:@"待核对"];
+}
+
+- (void)reloadOverview:(id)sender { [self refreshOverview]; }
+
+- (void)refreshOverview {
+    if (!self.showingOverview || !_window.visible || !_window.keyWindow) return;
+    [self clearOverview];
+    if (!_online) {
+        [self paintOverview:nil message:@"请先连接并绑定有效的角色与会话。" fallback:@"状态不可用"];
+    } else if (![_binding[@"memory_overview"] boolValue]) {
+        [self paintOverview:nil message:@"当前 Core 未提供概览能力，可使用已有管理入口。" fallback:@"旧 Core 未提供"];
+    } else {
+        [self paintOverview:nil message:@"正在从 Core 核对当前会话…" fallback:@"正在读取"];
+        _overviewWanted = YES;
+        [self readOverview];
+    }
+    [self controls];
+}
+
+- (void)readOverview {
+    if (_overviewInFlight || !_overviewWanted) return;
+    _overviewWanted = NO;
+    NSMutableDictionary *body = [NSMutableDictionary new];
+    for (NSString *key in @[@"owner_id", @"character_id", @"conversation_id", @"binding_generation", @"stamp", @"core_generation"])
+        body[key] = _binding[key];
+    if (body.count != 6) {
+        [self paintOverview:nil message:@"当前绑定尚未核对，请刷新。" fallback:@"状态不可用"];
+        return;
+    }
+    _overviewInFlight = YES;
+    NSUInteger epoch = _overviewEpoch;
+    dispatch_async(_overviewIO, ^{
+        NSDictionary *reply = post(@"memory_overview", body);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self->_overviewInFlight = NO;
+            if (epoch == self->_overviewEpoch && self.showingOverview && self->_window.keyWindow) {
+                if (!reply || reply[@"error"]) {
+                    BOOL old = [reply[@"error"] isEqual:@"overview_unsupported"];
+                    [self paintOverview:nil message:old ? @"当前 Core 未提供概览能力。" :
+                        @"暂时无法核对当前状态，请重新连接或手动刷新。"
+                        fallback:old ? @"旧 Core 未提供" : @"状态不可用"];
+                } else {
+                    NSString *checked = autoDate(@(NSDate.date.timeIntervalSince1970 * 1000));
+                    [self paintOverview:reply message:[@"上次核对　" stringByAppendingString:checked] fallback:@"状态不可用"];
+                }
+            }
+            [self readOverview];
+            [self controls];
+        });
+    });
+}
+
+- (void)windowDidBecomeKey:(NSNotification *)note { [self refreshOverview]; }
+- (void)windowDidResignKey:(NSNotification *)note { if (self.showingOverview) [self clearOverview]; }
 
 // Read a draft only when its exact candidate or memory is opened. Draft files
 // contain user edits, never a catalog of previously visited messages or targets.
@@ -403,7 +704,7 @@ static NSString *discoverySummary(NSDictionary *state) {
 
 - (void)bind:(NSDictionary *)binding title:(NSString *)title {
     BOOL changed = ![_binding isEqual:binding];
-    if (!changed && _online) return;
+    if (!changed && _online && [_title isEqual:title]) return;
     _online = binding.count != 0;
     if (changed) {
         [self dismissSheets];
@@ -411,6 +712,7 @@ static NSString *discoverySummary(NSDictionary *state) {
         _basis = nil;
         ++_revision;
         _busy = NO;
+        _overviewListNeedsReload = self.showingOverview;
         [self clearPage];
         [self clearSources];
         _pending = _autoPending = nil;
@@ -422,7 +724,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     _binding = binding;
     _title = [title copy];
     _role.stringValue = _title ?: @"请先绑定角色与会话";
-    if (_online && _window.visible) { [self fillSources]; [self loadPage:nil]; }
+    if (self.showingOverview) [self refreshOverview];
+    else if (_online && _window.visible) { [self fillSources]; [self loadPage:nil]; }
     [self controls];
 }
 
@@ -436,6 +739,8 @@ static NSString *discoverySummary(NSDictionary *state) {
     [self serviceChanged];
     ++_revision;
     _online = _busy = NO;
+    _overviewListNeedsReload = self.showingOverview;
+    [self refreshOverview];
     [self clearPage];
     [_source removeAllItems];
     _notice.stringValue = _pending ? @"审核结果未确认。重新连接后可重试原请求或刷新核对。" : reason(code);
@@ -516,6 +821,7 @@ static NSString *discoverySummary(NSDictionary *state) {
 
 - (void)close { if (_window.visible) [_window close]; }
 - (void)windowWillClose:(NSNotification *)note {
+    [self closeOverview:nil];
     [self dismissSheets];
     [self serviceChanged];
     ++_revision;
@@ -1197,6 +1503,7 @@ static NSString *discoverySummary(NSDictionary *state) {
 - (void)loadPage:(id)after { [self loadPage:after selectID:nil autoSelect:YES]; }
 
 - (void)loadPage:(id)after selectID:(NSString *)preferred autoSelect:(BOOL)autoSelect {
+    _overviewListNeedsReload = NO;
     [self clearPage];
     if (!_online) { _summary.stringValue = @"请连接有效会话后刷新"; [self controls]; return; }
     _summary.stringValue = @"正在读取…";

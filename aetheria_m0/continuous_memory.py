@@ -236,9 +236,6 @@ class ContinuousMemory(AssistedMemory):
         return result
 
     def status(self, scope, before=None):
-        now = self.clock()
-        setting = self.current(scope)
-        grant = self.grant(setting)
         rows = self.db.execute("""
             SELECT o.rowid AS cursor,o.source_event_id,o.kind,o.topic,o.status,o.expires_at,s.permission_version,x.history_seq AS seq,
                    a.request_key,a.attempt_id,a.sent_at,r.candidate_id,c.status AS review_status,
@@ -253,8 +250,6 @@ class ContinuousMemory(AssistedMemory):
             LEFT JOIN continuous_results r USING(attempt_id) LEFT JOIN memory_candidates c ON c.id=r.candidate_id
             WHERE (s.owner_id,s.character_id,s.conversation_id)=(?,?,?)
             AND o.rowid<? ORDER BY o.rowid DESC LIMIT 33""", (*scope,before if before is not None else 2**63-1)).fetchall()
-        used, sent = self.usage(scope)
-        last = self.db.execute("SELECT max(last_at) FROM (SELECT max(admitted_at) AS last_at FROM continuous_attempts UNION ALL SELECT max(sent_at) FROM continuous_attempts)").fetchone()[0]
         # IPC also carries full original text. Bound the encoded page for astral
         # characters, whose escaped representation can use twelve bytes each.
         items = []
@@ -267,21 +262,30 @@ class ContinuousMemory(AssistedMemory):
             remaining -= cost
             items.append(item)
         next_cursor = items[-1]["cursor"] if items and len(items) < len(rows) else None
+        last = self.db.execute("SELECT max(last_at) FROM (SELECT max(admitted_at) AS last_at FROM continuous_attempts UNION ALL SELECT max(sent_at) FROM continuous_attempts)").fetchone()[0]
         try:
             configured = memory_api.binding(self.core.config.state)
             model_error = None
         except Rejected as exc:
             configured, model_error = None, str(exc)
-        return dict(memory_api_service=1, mode=setting["mode"] if setting else "closed", revision=self.revision(scope),
+        state = self.status_metadata(scope, configured)
+        return dict(state, memory_api_service=1, revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
+                    items=items, next_cursor=next_cursor, next_at=last+INTERVAL if last is not None else self.clock())
+
+    def status_metadata(self, scope, configured):
+        now = self.clock()
+        setting = self.current(scope)
+        grant = self.grant(setting)
+        used, sent = self.usage(scope)
+        pending = self.db.execute("""SELECT count(*) FROM memory_candidates WHERE owner_id=?
+            AND character_id=? AND permission_version=? AND status='pending'""",
+            (*scope[:2], self.memory.access(scope.character_id)[1])).fetchone()[0]
+        return dict(mode=setting["mode"] if setting else "closed",
                     full_message_api=self.full_message_api_status(grant, used, now, configured),
                     grant_purpose=json.loads(grant["binding"]).get("purpose") if grant else None,
-                    items=items, next_cursor=next_cursor, used=used, sent=sent,
-                    maximum=grant["max_calls"] if grant else 0, expires_at=grant["expires_at"] if grant else None,
-                    next_at=last+INTERVAL if last is not None else now,
-                    pending=self.db.execute("""SELECT count(*) FROM memory_candidates WHERE owner_id=?
-                        AND character_id=? AND permission_version=? AND status='pending'""",
-                        (*scope[:2], self.memory.access(scope.character_id)[1])).fetchone()[0])
+                    used=used, sent=sent, maximum=grant["max_calls"] if grant else 0,
+                    expires_at=grant["expires_at"] if grant else None, pending=pending)
 
     def growth(self, scope, setting, field):
         if not isinstance(field,str) or field not in FIELDS:

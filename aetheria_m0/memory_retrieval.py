@@ -80,7 +80,8 @@ class KeywordRetrieval:
         return {"items": items, "next_cursor": next_cursor}
 
     def query(self, scope, permission, subject, kind, keyword, status, visibility, start, end, timestamp,
-              after, limit, context_only, *, exact=None, automatic=False, recipient=None, recall_binding=None):
+              after, limit, context_only, *, exact=None, automatic=False, recipient=None, recall_binding=None,
+              metadata_only=False):
         # The materialized boundary guarantees there is no keyword evaluation on
         # rows outside Owner/Character/Actor/lifecycle/evidence scope.
         if status == "forgotten":
@@ -115,7 +116,13 @@ class KeywordRetrieval:
             recall_gate += " AND i.topic NOT GLOB 'observation.*'"
         cursor = after or (None, None, None, None)
         eligible_limit = f"LIMIT {MAX_ELIGIBLE + 1}" if automatic else ""
-        selection = "SELECT * FROM eligible" if automatic else """
+        if metadata_only:
+            select = "i.memory_type,i.topic,v.created_by"
+            selection = "SELECT * FROM eligible LIMIT :limit"
+        elif automatic:
+            selection = "SELECT * FROM eligible"
+        else:
+            selection = """
             , ranked AS (
                 SELECT *, CASE WHEN :keyword='' THEN 0 WHEN lower(content)=:keyword THEN -2 ELSE -1 END AS rank,
                        -valid_from AS time_rank,-version AS version_rank
@@ -165,13 +172,14 @@ class MemoryProjection:
             SELECT coalesce(max(seq),0) FROM memory_reviews WHERE (owner_id,character_id)=(?,?)
         """, scope).fetchone()[0]
 
-    def approved(self, scope, permission_version, subject, memory_id, version, *, timestamp=None):
+    def approved(self, scope, permission_version, subject, memory_id, version, *, timestamp=None, metadata_only=False):
         """Exact role-level version for another local cognitive use. The caller grants that use."""
         actual, permission = self.retrieval.memory.access(scope[1])
         if actual != scope or permission != permission_version:
             raise Rejected("evidence_unavailable")
         rows = self.retrieval.query(scope, permission, subject, None, "", "active", VISIBILITY, None, None,
-                                    now_ms() if timestamp is None else timestamp, None, 1, True, exact=(memory_id, version))
+                                    now_ms() if timestamp is None else timestamp, None, 1, True,
+                                    exact=(memory_id, version), metadata_only=metadata_only)
         if not rows or rows[0]["memory_type"] not in ("fact", "summary"):
             raise Rejected("evidence_unavailable")
         return dict(rows[0])

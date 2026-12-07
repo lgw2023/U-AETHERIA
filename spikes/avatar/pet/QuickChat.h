@@ -5,6 +5,7 @@ typedef void (^ChatBind)(NSDictionary *selection, ChatBindingCompletion completi
 
 @interface QuickChat : NSObject <NSWindowDelegate>
 - (instancetype)initWithBind:(ChatBind)bind;
+@property (nonatomic, copy) void (^openCompanionSettings)(void);
 @property (nonatomic, copy) void (^validatedBinding)(NSDictionary *binding);
 @property (nonatomic, copy) void (^bindingArchived)(NSDictionary *binding, BOOL archived);
 @property(readonly) BOOL occupiesPresentation;

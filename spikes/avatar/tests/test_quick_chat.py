@@ -209,6 +209,50 @@ class QuickChatTests(unittest.TestCase):
             self.assertEqual(link.call("workshop_receipt", body | {"generation": 9}), {"local_end": "retired_window"})
             ipc.assert_not_awaited()
 
+    def test_overview_requires_exact_binding_and_old_core_never_reads_content(self):
+        chat = QuickChat(self.args, lambda _: None)
+        body = dict(self.scope, owner_id="owner", stamp=[1, 1, 1], core_generation="core",
+                    binding_generation=0)
+        with patch("quick_chat.request", AsyncMock(return_value={"owner_id": "owner"})) as ipc:
+            for item, reason in ((body, "stale_binding"), (body | {"allow": True}, "invalid_request"),
+                                 (body | {"binding_generation": False}, "invalid_request")):
+                self.assertEqual(chat.memory_call("memory_overview", item), {"error": reason})
+            ipc.assert_not_awaited()
+            chat.scope = self.scope
+            self.assertEqual(chat.memory_call("memory_overview", body), {"error": "overview_unsupported"})
+            self.assertEqual(chat.memory_call("memory_overview", body | {"owner_id": "peer"}),
+                             {"error": "stale_owner"})
+            self.assertEqual([call.args[1] for call in ipc.await_args_list], ["owner", "owner"])
+
+    def test_overview_retires_old_results_even_when_rebound_to_the_same_scope(self):
+        chat = QuickChat(self.args, lambda _: None)
+        chat.scope = self.scope
+        body = dict(self.scope, owner_id="owner", stamp=[1, 1, 1], core_generation="core",
+                    binding_generation=0)
+        entered, release = Event(), Event()
+
+        async def fetch(_, method, **fields):
+            if method == "owner":
+                return {"owner_id": "owner", "memory_overview": 1}
+            self.assertEqual(method, "memory_overview")
+            self.assertNotIn("binding_generation", fields)
+            entered.set()
+            self.assertTrue(release.wait(3))
+            return {"character": "该响应已过时"}
+
+        with ThreadPoolExecutor(1) as pool, patch("quick_chat.request", fetch):
+            read = pool.submit(chat.memory_call, "memory_overview", body)
+            try:
+                self.assertTrue(entered.wait(3))
+                chat.retire_extraction({"character_id": "a", "conversation_id": "second"})
+                chat.retire_extraction(self.scope)
+            finally:
+                release.set()
+            self.assertEqual(read.result(), {"error": "stale_binding"})
+            self.assertEqual(chat.memory_call("memory_overview", body), {"error": "stale_binding"})
+            self.assertEqual(chat.memory_call("memory_overview", body | {"binding_generation": 2}),
+                             {"character": "该响应已过时"})
+
     def test_memory_source_must_be_the_user_row_in_this_binding(self):
         chat = QuickChat(self.args, lambda _: None)
         chat.scope = self.scope

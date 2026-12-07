@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.history_search import SEARCH_FIELDS
+from aetheria_m0.memory_overview import METHOD as OVERVIEW, FIELDS as OVERVIEW_FIELDS
 from aetheria_m0.conversation import CONVERSATION_FIELDS, RESET, RESET_PREVIEW
 from aetheria_m0.social_companion import METHODS as COMPANION_METHODS
 from aetheria_m0.core import valid_id
@@ -60,6 +61,7 @@ from aetheria_m0.assisted_persona import COMMANDS as REFLECTION_FIELDS
 from aetheria_m0.assisted_memory import FIELDS as ASSISTED_FIELDS
 
 MEMORY_FIELDS = {
+    OVERVIEW: (),
     **ASSISTED_FIELDS,
     **COGNITION_FIELDS,
     **REFLECTION_FIELDS,
@@ -241,6 +243,8 @@ class QuickChat:
             convs = await self.conversation_choices(owner, char, binding)
             return {"proactive_followup": owner.get("proactive_followup", 0),
                     "proactive_auto_followup": owner.get("proactive_auto_followup", 0),
+                    "proactive_companion": owner.get("proactive_companion", 0),
+                    "memory_overview": owner.get("memory_overview", 0),
                     "continuous_memory": owner.get("continuous_memory",0), "role_observation": owner.get("role_observation",0), "assisted_memory": owner.get("assisted_memory",0), "owner_id": owner["owner_id"], "profile_receipts": owner.get("profile_receipts", 0),
                     "lifecycle_receipts": owner.get("lifecycle_receipts", 0),
                     "conversation_manager": owner.get("conversation_manager", 0),
@@ -342,6 +346,8 @@ class QuickChat:
         return {"archived": archived, "context_generation": generation,
                 "ending_reset_reply": status.get("ending_reset_reply", False), "character_state": status["character_state"], "owner_id": status.get("owner_id"),
                 "permission_version": revision[2] if revision else None,
+                "overview_stamp": [revision[2], status["version"], generation] if revision else None,
+                "core_generation": revision[0] if revision else None,
                 "binding_generation": self.generation, "page": page, "page_error": page_error, "high": high,
                 "scope_version": scope_version, "receipt": receipt, "current": current,
                 "basis_revision": status.get("basis_revision"), "stream": stream, "number": status["number"], "conversation_version": status.get("version"), "title": status.get("title"), "context_mode": status.get("context_mode"), "route": route}
@@ -473,8 +479,22 @@ class QuickChat:
                     and item.get("binding_generation") == self.generation
                     and all(item.get(k) == v for k, v in scope.items()))
 
+        if method == OVERVIEW and (not isinstance(item, dict)
+                                   or item.keys() != OVERVIEW_FIELDS | {"binding_generation"}
+                                   or type(item["binding_generation"]) is not int):
+            return {"error": "invalid_request"}
         if not bound():
             return {"error": "stale_binding"}
+        if method == OVERVIEW:
+            owner = await request(self.state, "owner")
+            if item["owner_id"] != owner["owner_id"]:
+                return {"error": "stale_owner"}
+            if owner.get("memory_overview") != 1:
+                return {"error": "overview_unsupported"}
+            if not bound():
+                return {"error": "stale_binding"}
+            result = await request(self.state, method, **{k: item[k] for k in OVERVIEW_FIELDS})
+            return result if bound() else {"error": "stale_binding"}
         status = await request(self.state, "conversation_status", **scope)
         if "owner_id" in item and item["owner_id"] != status.get("owner_id"):
             return {"error": "stale_owner"}
