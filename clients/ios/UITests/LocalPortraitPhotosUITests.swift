@@ -24,7 +24,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         selectPhoto(.png)
         try verifyPortrait(.png, screenshot: "ios15-first-pixels")
 
-        app.buttons["localPortrait.choose"].tap()
+        tapPortraitControl("localPortrait.choose")
         tap(pickerCancel)
         XCTAssertTrue(pickerCancel.waitForNonExistence(timeout: 15))
         try verifyPortrait(.png, screenshot: "ios15-picker-cancel")
@@ -42,7 +42,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         waitForExpectations(timeout: 10)
         try verifyPortrait(.jpeg, screenshot: "ios15-oversized-retains")
 
-        tap(app.buttons["localPortrait.clear"])
+        tapPortraitControl("localPortrait.clear")
         XCTAssertFalse(app.images["localPortrait.image"].exists)
         XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
         tap(app.buttons["action.connectMock"])
@@ -138,7 +138,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         reveal(app.images["localPortrait.image"])
         XCTAssertTrue(app.images["localPortrait.image"].isHittable)
         capture("ios15-landscape-layout")
-        tap(app.buttons["localPortrait.clear"])
+        tapPortraitControl("localPortrait.clear")
         XCTAssertFalse(app.images["localPortrait.image"].exists)
         XCTAssertTrue(app.buttons["localPortrait.choose"].exists)
         if environment["IOS15_RESIDENCY"] == "1" {
@@ -157,7 +157,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
     private enum TestFailure: Error { case portraitMissing }
 
     private func selectPhoto(_ fixture: Fixture) {
-        tap(app.buttons["localPortrait.choose"])
+        tapPortraitControl("localPortrait.choose")
         XCTAssertTrue(pickerCancel.waitForExistence(timeout: 15), app.debugDescription)
         let image = app.images.matching(identifier: "PXGGridLayout-Info").element(boundBy: fixture.rawValue)
         XCTAssertTrue(image.waitForExistence(timeout: 20), app.debugDescription)
@@ -166,6 +166,15 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: image.frame.midX, dy: image.frame.midY)).tap()
         XCTAssertTrue(pickerCancel.waitForNonExistence(timeout: 15), app.debugDescription)
+    }
+
+    private func tapPortraitControl(_ identifier: String, file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons[identifier]
+        XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
+        reveal(button)
+        XCTAssertTrue(visibleContentFrame.contains(button.frame), "Control is clipped: \(identifier)",
+                      file: file, line: line)
+        button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     private func verifyPortrait(_ fixture: Fixture, screenshot: String) throws {
