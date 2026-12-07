@@ -131,6 +131,7 @@
         @ViewBuilder private func detail(_ row: CoreMemoryRow) -> some View {
             GroupBox("版本 \(row.version) · \(row.memoryType.rawValue)") {
                 Text(row.content ?? "正文受限")
+                    .accessibilityIdentifier("memory.detail.content")
                 Text("主体 " + (row.subjectActorId ?? "尚未确定"))
                 ForEach(row.blocks ?? [], id: \.self) { Text("阻断原因 " + $0) }
                 ForEach(Array((row.conflicts ?? []).enumerated()), id: \.offset) { _, conflict in

@@ -16,7 +16,7 @@ from uuid import uuid4
 
 from core_test_support import CoreBridge, IOS_ROOT
 from core_bridge import BridgeError
-from core_bridge.memory_center import ZERO
+from purpose_oracle import counts, file_sha256, read_purpose, require_profile, require_unchanged, verify_audit
 from core_bridge.persona_center import ROUTES, STATUS, CURRENT, CONTROL, OUTCOME, INSPECT, VERSION as DETAIL, VERSIONS, CANDIDATES
 from history_test_support import bridge_request
 from reset_test_support import load, require, save, ENVELOPE
@@ -41,9 +41,7 @@ class PersonaFixture(CoreBridge):
         self.forget = None
 
     def snapshot(self, filename):
-        with closing(sqlite3.connect((self._state / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as src:
-            with closing(sqlite3.connect(self.output_directory / filename)) as dst:
-                src.backup(dst)
+        self.copy_sqlite(self.output_directory / filename)
 
     def restart_owned_core(self):
         prior = self._status()
@@ -91,6 +89,7 @@ class PersonaFixture(CoreBridge):
                 raise
             finally:
                 self.snapshot(entry["sqlite"])
+                entry["sqlite_sha256"] = file_sha256(self.output_directory / entry["sqlite"])
                 entry["finished_ns"] = time.time_ns()
                 with (self.output_directory / "http.jsonl").open("a") as stream:
                     stream.write(json.dumps(entry) + "\n")
@@ -259,8 +258,9 @@ def persona_fixture(output):
         bridge.snapshot("ordinary.sqlite")
         seeds = seed(bridge, anchor, secondary)
         fixture = dict(anchor=anchor, owner=initial["owner_id"], secondary=secondary, peer=peer, other=other, **seeds)
-        save(output / "fixture.json", fixture)
         bridge.snapshot("seed.sqlite")
+        fixture["purpose_baselines"] = {name: file_sha256(output / name) for name in ("ordinary.sqlite", "seed.sqlite")}
+        save(output / "fixture.json", fixture)
         try:
             yield bridge, fixture
         finally:
@@ -279,10 +279,6 @@ def read_db(path):
     db = sqlite3.connect(path.as_uri()+"?mode=ro", uri=True)
     db.row_factory = sqlite3.Row
     return closing(db)
-
-
-def counts(db):
-    return {t: db.execute("SELECT count(*) FROM " + t).fetchone()[0] for t in ZERO}
 
 
 def check_point(db, entry, fixture):
@@ -367,8 +363,10 @@ def verify(output, record, native):
     fixture, audit = load(output/"fixture.json"), load(output/"audit.json")
     require(audit["bridge_id"] == fixture["anchor"]["bridge_id"] == record["bridge_id"], "Mixed persona fixtures")
     require(all(audit["cleanup"].values()) and audit["persona_receipts_match_ledger"], "Unreconciled receipt or process")
-    with read_db(output/"ordinary.sqlite") as db:
-        require(not any(counts(db).values()), "Ordinary fixture has purpose rows")
+    digests = fixture["purpose_baselines"]
+    require_profile(read_purpose(output / "ordinary.sqlite", digest=digests["ordinary.sqlite"]))
+    baseline = read_purpose(output / "seed.sqlite", digest=digests["seed.sqlite"])
+    require_profile(baseline, a26=True)
     with read_db(output/"seed.sqlite") as db:
         seed = load(output/"a26-seed.json")
         attempt, = db.execute("SELECT * FROM reflection_attempts").fetchall()
@@ -377,9 +375,8 @@ def verify(output, record, native):
                 and json.loads(attempt["selection"]) == seed["selection"], "Missing authorized A26 seed attempt")
         require(db.execute("SELECT count(*) FROM reflection_grants WHERE enabled = 1").fetchone()[0] == 0,
                 "A26 seed grant still active")
-        baseline = counts(db)
-        require(baseline == {t:{"role_observations":4,"reflection_evidence_review":4,"reflection_grants":1,"reflection_attempts":1}.get(t,0) for t in ZERO},
-                "Unexpected A26 preseed")
+    require_unchanged(verify_audit(output, audit), baseline)
+    require_unchanged(read_purpose(output / "final.sqlite"), baseline)
     events = [json.loads(s) for s in (output/"http.jsonl").read_text().splitlines()]
     require(len(load(output/"legacy-rpc.json")) == 4, "Missing old Mac controls")
     workspaces = {(e["body"]["character_id"],e["body"]["conversation_id"]) for e in events if e["path"] == CURRENT and "reply" in e}
@@ -388,9 +385,9 @@ def verify(output, record, native):
     expected = []
     actions, outcomes = [], []
     for event in events:
-        with read_db(output/event["sqlite"]) as db:
-            require(db.execute("PRAGMA user_version").fetchone()[0] == VERSION and not db.execute("PRAGMA foreign_key_check").fetchone(), "Invalid schema")
-            require(counts(db) == baseline, "Purpose access changed during persona management")
+        path = output / event["sqlite"]
+        require_unchanged(read_purpose(path, digest=event["sqlite_sha256"]), baseline)
+        with read_db(path) as db:
             check_point(db,event,fixture)
         if "reply" in event:
             if event["path"] == CONTROL:
@@ -405,7 +402,7 @@ def verify(output, record, native):
     require(any(e["path"] == CANDIDATES and not e["reply"]["items"] and e["reply"]["next_cursor"] for e in events if "reply" in e), "Missing empty page continuation")
     require(len({e["body"]["core_generation"] for e in events}) == 2, "Missing process restart")
     report = dict(status="passed", native=native, bridge_id=record["bridge_id"], schema=VERSION, points=len(events),
-                  observations=len(expected), actions=actions, outcomes=outcomes, purpose_rows=baseline,cleanup=audit["cleanup"])
+                  observations=len(expected), actions=actions, outcomes=outcomes, purpose_rows=counts(baseline),cleanup=audit["cleanup"])
     save(output/"joined.json",report)
     return report
 
@@ -424,12 +421,11 @@ def verify_ordinary_profiles(output):
     for path in sorted(output.glob("*-runtime/**/audit.json")):
         audit = load(path)
         location = str(path.parent.relative_to(output))
-        expected = {t: 0 for t in ZERO}
-        if location == "persona-runtime":
-            expected.update(role_observations=4, reflection_evidence_review=4, reflection_grants=1, reflection_attempts=1)
-        require(audit["store_schema"] == VERSION and audit["purpose_rows"] == expected,
-                "Schema or purpose ledger mismatch in " + location)
+        point = verify_audit(path.parent, audit)
+        require_profile(point, a26=location == "persona-runtime")
         require(all(audit["cleanup"].values()), "Incomplete cleanup in " + location)
-        profiles[location] = dict(bridge_id=audit["bridge_id"], purpose_rows=expected, schema=VERSION)
+        profiles[location] = dict(bridge_id=audit["bridge_id"], purpose_rows=counts(point),
+                                  proactive_settings=point["settings"], schema=point["schema"])
     require(len(profiles) == len({p["bridge_id"] for p in profiles.values()}) == 11, "Expected eleven independent native profiles")
     save(output/"native-purpose-ledgers.json", profiles)
+    return profiles

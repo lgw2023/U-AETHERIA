@@ -1717,6 +1717,116 @@ final class PreviewSmokeTests: XCTestCase {
     }
 
     @MainActor
+    func testCoreIntegratedWorkspace() throws {
+        continueAfterFailure = false
+        let payload = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_WORKSPACE_FIXTURE_BASE64"])
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(Data(base64Encoded: payload))) as? [String: Any])
+        let anchor = try XCTUnwrap(fixture["anchor"] as? [String: String])
+        let memoryID = try XCTUnwrap(fixture["memory_id"] as? String)
+        let memoryVersion = try XCTUnwrap(fixture["memory_version"] as? Int)
+        try launchCoreFixture(environmentKey: "AETHERIA_CORE_WORKSPACE_CONFIG_BASE64", conversationsEvidence: true,
+                              management: true, contextReset: true, roles: true, memory: true, persona: true)
+        let originalText = "ios14 original turn"
+        let draft = "ios14 unsent draft"
+        enterCoreDraft(originalText)
+        tapCoreControl("core.action.send")
+        assertCoreLabel("core.status", "Core 回复已核对")
+        let operation = coreReceipt()
+
+        selectCoreTab("对话")
+        enterCoreDraft(draft)
+        capture("workspace-chat-draft")
+        selectCoreTab("历史")
+        XCTAssertTrue(app.staticTexts["core.history.loaded"].waitForExistence(timeout: 10))
+        capture("workspace-history")
+        tapCoreControl("core.history.search")
+        try submitSearchQuery("ios14 original", speaker: "user")
+        let search = try readSearchRecord("workspace")
+        let result = try XCTUnwrap(try searchItems(search).first)
+        XCTAssertEqual(try searchItems(search).count, 1)
+        let seq = try historyInteger(result, "seq")
+        tapCoreControl("core.search.open.\(seq)")
+        assertCoreLabel("core.search.context.body.\(seq)", originalText)
+        let location = try XCTUnwrap(try readLocationRecord("workspace")["location"] as? [String: Any])
+        let page = try XCTUnwrap(location["page"] as? [String: Any])
+        let rows = try XCTUnwrap(page["items"] as? [[String: Any]])
+        let original = try XCTUnwrap(rows.first { ($0["seq"] as? Int) == seq })
+        capture("workspace-search-original")
+
+        func navigate(_ destination: String) {
+            let menu = app.navigationBars.buttons["core.workspace.menu"]
+            XCTAssertTrue(menu.waitForExistence(timeout: 4), "Current reader has no workspace navigation")
+            XCTAssertTrue(menu.isHittable)
+            menu.tap()
+            let button = app.buttons["core.workspace." + destination]
+            XCTAssertTrue(button.waitForExistence(timeout: 4) && button.isHittable)
+            button.tap()
+        }
+
+        navigate("memory")
+        XCTAssertTrue(app.navigationBars["角色长期记忆"].waitForExistence(timeout: 6))
+        let activeMemory = app.segmentedControls.buttons["有效记忆"]
+        reveal(activeMemory)
+        activeMemory.tap()
+        let memory = app.buttons["memory.row." + memoryID]
+        reveal(memory)
+        memory.tap()
+        XCTAssertTrue(app.staticTexts["版本 \(memoryVersion) · fact"].waitForExistence(timeout: 8))
+        let memoryContent = readCoreValue("memory.detail.content")
+        tapCoreControl("memory.evidence")
+        XCTAssertTrue(app.staticTexts["会话 " + (anchor["conversation_id"] ?? "")].waitForExistence(timeout: 8))
+        let memoryTrace = try XCTUnwrap(app.staticTexts["memory.trace"].value as? String)
+        capture("workspace-memory-version-and-source")
+
+        navigate("persona")
+        XCTAssertTrue(app.navigationBars["角色人格"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["当前人格版本 1"].waitForExistence(timeout: 8))
+        tapCoreControl("persona.action.pause")
+        XCTAssertTrue(app.alerts.buttons["确认暂停自动成长"].waitForExistence(timeout: 5))
+        capture("workspace-persona-version-and-confirmation")
+        app.alerts.buttons["确认暂停自动成长"].tap()
+        assertCoreLabel("persona.status", "历史结局待核对，已保留原请求。")
+        XCTAssertTrue(app.buttons["persona.recover"].isEnabled)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.buttons["persona.recover"].waitForExistence(timeout: 10))
+
+        navigate("chat")
+        XCTAssertTrue(app.navigationBars["Core 对话"].waitForExistence(timeout: 6))
+        reveal(coreDraft)
+        XCTAssertEqual(coreDraft.value as? String, draft)
+        XCTAssertFalse(app.buttons["core.action.send"].isEnabled)
+        capture("workspace-chat-pending-after-home")
+
+        // Return to the same pending command without submitting it again.
+        tapCoreControl("core.workspace.pendingPersona")
+        tapCoreControl("persona.recover")
+        assertCoreLabel("persona.paused", "已暂停")
+        let personaTrace = try XCTUnwrap(app.staticTexts["persona.trace"].value as? String)
+        navigate("chat")
+        XCTAssertTrue(app.navigationBars["Core 对话"].waitForExistence(timeout: 6))
+        reveal(coreDraft)
+        XCTAssertEqual(coreDraft.value as? String, draft)
+        XCTAssertTrue(app.buttons["core.action.send"].isEnabled)
+        try app.performAccessibilityAudit(for: .textClipped)
+        capture("workspace-chat-reconciled")
+        XCTAssertEqual(coreReceipt(), operation)
+        XCTAssertEqual(readCoreValue("core.submissionCount"), "1")
+        let originalKeys = ["seq", "message_id", "content", "operation", "turn_id"]
+        let record: [String: Any] = [
+            "bridge_id": try XCTUnwrap(anchor["bridge_id"]), "operation": operation.operation, "turn_id": operation.turn,
+            "original": original.filter { originalKeys.contains($0.key) }, "draft": draft, "submission_count": 1,
+            "memory_version": memoryVersion, "memory_content": memoryContent,
+            "memory": try JSONSerialization.jsonObject(with: Data(memoryTrace.utf8)),
+            "persona": try JSONSerialization.jsonObject(with: Data(personaTrace.utf8)),
+        ]
+        let attachment = XCTAttachment(data: try JSONSerialization.data(withJSONObject: record), uniformTypeIdentifier: "public.json")
+        attachment.name = "workspace-native"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @MainActor
     func testCorePersonaControlAndHistoricalOutcome() throws {
         continueAfterFailure = false
         let payload = try XCTUnwrap(ProcessInfo.processInfo.environment["AETHERIA_CORE_PERSONA_FIXTURE_BASE64"])

@@ -1,6 +1,6 @@
 """Exercise the complete validation entry point with synthetic tool outcomes."""
 
-from contextlib import contextmanager, ExitStack, redirect_stdout
+from contextlib import contextmanager, ExitStack, nullcontext, redirect_stdout
 import copy
 import io
 import json
@@ -28,7 +28,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
             if command == ["git", "rev-parse", "--show-toplevel"]:
                 return str(repository)
             if "test-results" in command:
-                return json.dumps({"skippedTests": 0, "failedTests": 0, "passedTests": 30})
+                return json.dumps({"skippedTests": 0, "failedTests": 0, "passedTests": 31})
             if "devices" in command:
                 return json.dumps({"devices": {runtime_id: [{
                     "udid": "synthetic-simulator", "name": "iPhone fixture",
@@ -197,6 +197,8 @@ class ValidationStageLifetimeTests(unittest.TestCase):
                 stack.enter_context(mock.patch.object(validate, "persona_native_bridge", memory))
                 stack.enter_context(mock.patch.object(validate, "verify_persona_native", return_value={}))
                 stack.enter_context(mock.patch.object(validate, "verify_ordinary_profiles", return_value={}))
+                stack.enter_context(mock.patch.object(validate, "workspace_native_bridge", return_value=nullcontext({})))
+                stack.enter_context(mock.patch.object(validate, "verify_workspace", return_value={"bridge_id": "workspace"}))
                 stack.enter_context(mock.patch.object(validate, "memory_native_bridge", memory))
                 stack.enter_context(mock.patch.object(validate, "verify_memory_native", verify_memory))
                 stack.enter_context(mock.patch.object(validate, "verify_existing", return_value={}))

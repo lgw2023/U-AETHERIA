@@ -13,7 +13,8 @@ import uuid
 
 from core_test_support import CoreBridge, verify_core_audit
 from core_bridge import BridgeError
-from core_bridge.memory_center import ROUTES, REVIEW, OUTCOME, SEARCH, EVIDENCE, QUEUE, INSPECT, ZERO, digest
+from core_bridge.memory_center import ROUTES, REVIEW, OUTCOME, SEARCH, EVIDENCE, QUEUE, INSPECT, digest
+from purpose_oracle import counts, file_sha256, read_purpose, require_profile, verify_audit
 from core_bridge.role_selection import CHARACTERS, CONVERSATIONS, SESSION
 from history_test_support import bridge_request
 from reset_test_support import ENVELOPE, load, require, save
@@ -39,9 +40,7 @@ class MemoryFixture(CoreBridge):
 
     def snapshot(self, index):
         path = self.output_directory / f"point-{index:03}.sqlite"
-        with closing(sqlite3.connect((self._state / "core.sqlite").as_uri() + "?mode=ro", uri=True)) as src:
-            with closing(sqlite3.connect(path)) as dst:
-                src.backup(dst)
+        self.copy_sqlite(path)
         return path.name
 
     def _handle(self, path, value):
@@ -99,6 +98,7 @@ class MemoryFixture(CoreBridge):
                 raise
             finally:
                 entry["sqlite"] = self.snapshot(len(self.events))
+                entry["sqlite_sha256"] = file_sha256(self.output_directory / entry["sqlite"])
                 self.events.append(entry)
                 with (self.output_directory / "http.jsonl").open("a") as stream:
                     stream.write(json.dumps(entry) + "\n")
@@ -284,16 +284,16 @@ def verify(output, record, native):
         and lost["body"]["core_generation"] != committed["body"]["core_generation"],
         "Missing restart recovery",
     )
+    final_purpose = verify_audit(output, audit)
+    require_profile(final_purpose)
+    require_profile(read_purpose(output / f"point-{len(events):03}.sqlite"))
     actions, outcomes, evidence_pages, seen_versions = [], [], [], set()
     for event in events:
         body, reply, path = event["body"], event.get("reply"), event["path"]
-        with closing(sqlite3.connect((output / event["sqlite"]).as_uri() + "?mode=ro", uri=True)) as db:
+        point = output / event["sqlite"]
+        require_profile(read_purpose(point, digest=event["sqlite_sha256"]))
+        with closing(sqlite3.connect(point.as_uri() + "?mode=ro", uri=True)) as db:
             db.row_factory = sqlite3.Row
-            require(
-                db.execute("PRAGMA user_version").fetchone()[0] == VERSION
-                and all(db.execute("SELECT count(*) FROM " + t).fetchone()[0] == 0 for t in ZERO),
-                "Unexpected schema or authority use",
-            )
             if reply is None:
                 continue
             role = body["character_id"]
@@ -536,7 +536,7 @@ def verify(output, record, native):
         evidence_pages=evidence_pages,
         operations=len(ops),
         observations=len(expected),
-        zero=dict.fromkeys(ZERO, 0),
+        zero=counts(final_purpose),
     )
     save(output / "joined.json", summary)
     return summary

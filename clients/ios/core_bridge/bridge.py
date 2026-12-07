@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
-from contextlib import suppress
+from contextlib import closing, suppress
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -1054,6 +1054,7 @@ class CoreBridge:
             memory_audit = None
             persona_audit = None
             purpose_rows = None
+            proactive_settings = None
             store_schema = None
             path = self._state / "core.sqlite" if self._state is not None else None
             if path is not None and path.exists():
@@ -1063,6 +1064,8 @@ class CoreBridge:
                     db.execute("BEGIN")  # One consistent ledger/history read while Core can still settle.
                     store_schema = db.execute("PRAGMA user_version").fetchone()[0]
                     purpose_rows = {name: db.execute("SELECT count(*) FROM " + name).fetchone()[0] for name in PURPOSE_TABLES}
+                    proactive_settings = [dict(row) for row in db.execute(
+                        "SELECT * FROM proactive_settings ORDER BY owner_id, character_id")]
                     for row in db.execute("""
                         SELECT o.id,o.input,q.id AS turn_id,q.owner_id,q.character_id,q.conversation_id,
                                coalesce(t.state,'queued') AS turn_state,m.text AS response
@@ -1229,7 +1232,7 @@ class CoreBridge:
                 history_matches &= ((len(assistants) == 1 and assistants[0]["content_sha256"] == row["response_sha256"])
                                     if row["response_sha256"] is not None else not assistants)
             report = {"protocol": PROTOCOL, "bridge_id": self.bridge_id, "adapter": "mock",
-                    "purpose_rows": purpose_rows, "store_schema": store_schema,
+                    "purpose_rows": purpose_rows, "proactive_settings": proactive_settings, "store_schema": store_schema,
                     "host_started": self._proc is not None, "core_ready": bool(self._core_pids),
                     "scope": dict(self._scope), "host_pid": self._proc.pid if self._proc else None,
                     "core_pids": sorted(self._core_pids), "core_generations": sorted(self._generations),
@@ -1322,6 +1325,13 @@ class CoreBridge:
                               != sum(type(row.get("response_dropped")) is bool for row in self._persona.replies))
             return report
 
+    def copy_sqlite(self, destination):
+        source = (self._state / "core.sqlite").as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(source, uri=True)) as db:
+            with closing(sqlite3.connect(destination)) as copy:
+                destination.chmod(0o600)
+                db.backup(copy)
+
     def close(self):
         if self._closed:
             return
@@ -1355,6 +1365,13 @@ class CoreBridge:
             audit_failed = False
             try:
                 report = self.audit()
+                if report["store_schema"] is not None:
+                    # Core and HTTP are stopped. Retain the actual database for
+                    # the acceptance oracle before deleting the private profile.
+                    snapshot = self.output_directory / "purpose-final.sqlite"
+                    self.copy_sqlite(snapshot)
+                    with snapshot.open("rb") as stream:
+                        report["purpose_sqlite_sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
             except Exception:
                 # A partially initialized/corrupt SQLite profile must not
                 # prevent removal of this bridge's owned temporary state.
