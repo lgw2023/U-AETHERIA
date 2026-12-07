@@ -15,11 +15,14 @@ struct CoreConversationBinding: View {
                 if store.rolesEnabled {
                     Text("\(store.state.displayName) · \(scope.characterID)")
                         .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("core.roles.current")
                 }
                 Text("会话标识 \(scope.conversationID.prefix(12))")
                     .font(.caption.monospaced()).foregroundStyle(.primary)
-                    .accessibilityLabel("当前会话标识 \(scope.conversationID)")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel("当前会话标识")
+                    .accessibilityValue(scope.conversationID)
                     .accessibilityIdentifier("core.conversations.current")
             }
         }

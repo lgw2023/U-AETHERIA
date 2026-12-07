@@ -2,23 +2,28 @@
 import AetheriaPreview
 import SwiftUI
 
+private enum CoreWorkspaceDestination: Hashable {
+    case memory, persona
+}
+
 @MainActor
 struct CoreSessionRootView: View {
     @StateObject private var store = CoreSessionStore()
+    @State private var workspacePaths: [Int: [CoreWorkspaceDestination]] = [:]
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $store.selectedTab) {
-            NavigationStack { CoreConversationView(store: store) }
+            workspaceTab(0) { CoreConversationView(store: store) }
                 .tabItem { Label("对话", systemImage: "bubble.left.and.bubble.right") }
                 .tag(0)
             NavigationStack { CoreConnectionView(store: store) }
                 .tabItem { Label("连接", systemImage: "network") }
                 .tag(1)
-            NavigationStack { CoreHistoryView(store: store) }
+            workspaceTab(2) { CoreHistoryView(store: store) }
                 .tabItem { Label("历史", systemImage: "clock.arrow.circlepath") }
                 .tag(2)
-            NavigationStack { CoreSearchView(store: store) }
+            workspaceTab(3) { CoreSearchView(store: store) }
                 .tabItem { Label("搜索", systemImage: "magnifyingglass") }
                 .tag(3)
             if store.conversationsEnabled {
@@ -27,6 +32,7 @@ struct CoreSessionRootView: View {
                     .tag(4)
             }
         }
+        .onChange(of: store.bindingLease) { _, _ in workspacePaths.removeAll() }
         .onAppear {
             store.setActive(scenePhase == .active)
             if scenePhase == .active { store.connectIfNeeded() }
@@ -34,6 +40,64 @@ struct CoreSessionRootView: View {
         .onChange(of: scenePhase) { _, phase in
             store.setActive(phase == .active)
             if phase == .active { store.connectIfNeeded() }
+        }
+    }
+
+    private func workspaceTab<Content: View>(_ tab: Int, @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack(path: Binding(
+            get: { workspacePaths[tab, default: []] },
+            set: { workspacePaths[tab] = $0 }
+        )) {
+            content()
+                .toolbar { workspaceMenu(tab: tab, current: nil) }
+                .navigationDestination(for: CoreWorkspaceDestination.self) { destination in
+                    workspaceDestination(destination)
+                        .toolbar { workspaceMenu(tab: tab, current: destination) }
+                }
+        }
+    }
+
+    @ViewBuilder
+    private func workspaceDestination(_ destination: CoreWorkspaceDestination) -> some View {
+        switch destination {
+        case .memory:
+            if let client = store.memory { CoreMemoryView(store: store, client: client) }
+        case .persona:
+            if let client = store.persona { CorePersonaView(store: store, client: client) }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private func workspaceMenu(tab: Int, current: CoreWorkspaceDestination?) -> some ToolbarContent {
+        if store.memory != nil || store.persona != nil {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if store.memory != nil, current != .memory {
+                        Button("角色长期记忆", systemImage: "book.closed") {
+                            workspacePaths[tab] = [.memory]
+                        }
+                        .accessibilityIdentifier("core.workspace.memory")
+                    }
+                    if store.persona != nil, current != .persona {
+                        Button("角色人格", systemImage: "person.crop.circle") {
+                            workspacePaths[tab] = [.persona]
+                        }
+                        .accessibilityIdentifier("core.workspace.persona")
+                    }
+                    if tab != 0 || current != nil {
+                        Button("返回对话", systemImage: "bubble.left") {
+                            workspacePaths[tab] = []
+                            workspacePaths[0] = []
+                            store.selectedTab = 0
+                        }
+                        .accessibilityIdentifier("core.workspace.chat")
+                    }
+                } label: {
+                    Label("当前会话工作区", systemImage: "square.grid.2x2")
+                        .labelStyle(.iconOnly)
+                }
+                .accessibilityIdentifier("core.workspace.menu")
+            }
         }
     }
 }
@@ -53,12 +117,12 @@ private struct CoreConversationView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     CoreDisclosure()
-                    if let persona = store.persona {
-                        NavigationLink("角色人格") { CorePersonaView(store: store, client: persona) }
+                    if store.persona != nil {
+                        NavigationLink("角色人格", value: CoreWorkspaceDestination.persona)
                             .accessibilityIdentifier("core.persona.open")
                     }
-                    if let memory = store.memory {
-                        NavigationLink("角色长期记忆") { CoreMemoryView(store: store, client: memory) }
+                    if store.memory != nil {
+                        NavigationLink("角色长期记忆", value: CoreWorkspaceDestination.memory)
                             .accessibilityIdentifier("core.memory.open")
                     }
                     if store.conversationsEnabled { CoreConversationBinding(store: store) }
@@ -275,6 +339,15 @@ private struct CoreConversationView: View {
                     .buttonStyle(.borderedProminent)
                     .disabled(!store.canSend)
                     .accessibilityIdentifier("core.action.send")
+                }
+                if store.personaPending {
+                    NavigationLink("人格操作待核对", value: CoreWorkspaceDestination.persona)
+                        .accessibilityHint("保留草稿。核对原请求后可以发送。")
+                        .accessibilityIdentifier("core.workspace.pendingPersona")
+                } else if store.memoryPending {
+                    NavigationLink("记忆审核待核对", value: CoreWorkspaceDestination.memory)
+                        .accessibilityHint("保留草稿。核对原请求后可以发送。")
+                        .accessibilityIdentifier("core.workspace.pendingMemory")
                 }
                 Text("输入将发送到本轮专用的 Mac Core 合成资料目录。未发送草稿仅留在 App 内，结束本次运行后清空。")
                     .font(.caption2)

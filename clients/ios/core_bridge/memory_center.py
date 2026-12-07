@@ -26,7 +26,11 @@ LIMIT = 4096
 PAGE = 10
 ZERO = ("live_admissions", "proactive_attempts", "proactive_grants", "proactive_idle_use", "social_use",
         "extraction_grants", "extraction_attempts", "assisted_results", "assisted_versions", "assisted_recall",
-        "role_observations", "reflection_grants", "reflection_attempts", "reflection_evidence_review", "reflection_text_grants")
+        "role_observations", "reflection_grants", "reflection_attempts", "reflection_evidence_review", "reflection_text_grants",
+        "perception_grants", "perception_requests", "social_operations", "proactive_events", "proactive_receipts",
+        "proactive_social", "cognition_scopes", "continuous_grants", "cognition_opportunities",
+        "continuous_attempts", "continuous_results", "growth_dismissals", "growth_reviews",
+        "local_discovery_spans", "local_discovery_metrics", "proactive_followups")
 
 
 def integer(v, minimum=1):

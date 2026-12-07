@@ -25,6 +25,7 @@ from role_test_support import role_native_bridge, verify_native as verify_role_n
 from persona_test_support import verify_ordinary_profiles, persona_native_bridge, verify_native as verify_persona_native
 from memory_test_support import memory_native_bridge, verify_native as verify_memory_native
 from native_receipts import verify_existing
+from workspace_test_support import verify_workspace, workspace_native_bridge
 
 
 IOS_ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,7 @@ def capture(command, cwd, timeout=30):
 def checkout(root):
     return {
         "head": capture(["git", "rev-parse", "HEAD"], root),
+        "tree": capture(["git", "rev-parse", "HEAD^{tree}"], root),
         "dirty": bool(capture(["git", "status", "--porcelain", "--untracked-files=normal"], root)),
     }
 
@@ -155,7 +157,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
     print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01/02/03 preview and IOS-04/05/06/07/08/09/10 independent Host/Core acceptance",
+        "scope": "IOS-01/02/03 preview and IOS-04 through IOS-14 independent Host/Core acceptance",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -374,10 +376,12 @@ def main():
                     role_values = stack.enter_context(role_native_bridge(output / "role-runtime"))
                     memory_values = stack.enter_context(memory_native_bridge(output / "memory-runtime"))
                     persona_values = stack.enter_context(persona_native_bridge(output / "persona-runtime"))
+                    workspace_values = stack.enter_context(workspace_native_bridge(output / "integrated-workspace"))
                     test_run = stack.enter_context(renderer_test_run(
                         derived_data / "Build" / "Products", {
                             **values, **core_values, **history_values, **search_values, **conversation_values,
-                            **management_values, **reset_values, **role_values, **memory_values, **persona_values}))
+                            **management_values, **reset_values, **role_values, **memory_values, **persona_values,
+                            **workspace_values}))
                     report["results"]["simulator-ui-tests"] = run_stage("simulator-ui-tests", [
                         xcodebuild, "-xctestrun", str(test_run),
                         "-destination", f"platform=iOS Simulator,id={simulator['id']}",
@@ -392,7 +396,7 @@ def main():
                     verify_management_native(output / "management-runtime", attachments, output / "management-runtime")
                     ui_summary = json.loads(capture([xcrun, "xcresulttool", "get", "test-results", "summary",
                         "--path", str(output / "ui-tests.xcresult")], root, timeout=60))
-                    if ui_summary["skippedTests"] or ui_summary["failedTests"] or ui_summary["passedTests"] < 30:
+                    if ui_summary["skippedTests"] or ui_summary["failedTests"] or ui_summary["passedTests"] < 31:
                         raise ValueError("Formal native suite omitted a required test or failed")
                     (output / "xcresult-summary.json").write_text(json.dumps(ui_summary, indent=2) + "\n")
                     probe_path = output / "reset-network" / "probe-result.json"
@@ -410,7 +414,11 @@ def main():
                     verify_persona_native(output / "persona-runtime", attachments,
                                        json.loads(persona_probe.read_text()) if persona_probe.is_file() else None)
                     report["persona_runtime"] = {"joined": "persona-runtime/joined.json"}
-                    verify_ordinary_profiles(output)
+                    profiles = verify_ordinary_profiles(output)
+                    workspace = verify_workspace(output / "integrated-workspace", attachments)
+                    if workspace["bridge_id"] in {profile["bridge_id"] for profile in profiles.values()}:
+                        raise ValueError("Integrated workspace must use its own Core fixture")
+                    report["workspace_runtime"] = {"joined": "integrated-workspace/joined.json"}
                     existing = verify_existing(output, attachments)
                     (output / "existing-native-joined.json").write_text(
                         json.dumps(existing, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
