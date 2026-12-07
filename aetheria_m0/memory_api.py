@@ -57,24 +57,31 @@ def key_for(plan):
 
 
 def status(state, scope):
+    return inspect_configuration(state, scope)[0]
+
+
+def inspect_configuration(state, scope):
+    """Report locally readable configuration and its binding from the same read."""
     managed = managed_mode(state)
     result = {**scope, "source": "keychain" if managed else "environment",
               "credential_state": "unconfigured", "recipient": None}
+    binding = None
     try:
         plan, phase = configured(state)
         if plan is None:
-            return result
+            return result, binding
         result["recipient"] = {k: plan[k] for k in ("provider", "model", "messages_url", "credential_ref")}
         if managed and phase != "present":
             result["credential_state"] = phase
         else:
             key_for(plan)
             result["credential_state"] = "ready"
+            binding = plan
     except Rejected:
         result["credential_state"] = "missing"
     except (OSError, KeyError, ValueError, TypeError, RecursionError):
         result["credential_state"] = "invalid"
-    return result
+    return result, binding
 
 
 def binding(state):

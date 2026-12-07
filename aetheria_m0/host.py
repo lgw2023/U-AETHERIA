@@ -15,6 +15,7 @@ from .core import diagnostic
 from .continuous_memory import COMMANDS as COGNITION_COMMANDS
 from .assisted_persona import COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import FIELDS as ASSISTED_FIELDS
+from .memory_overview import METHOD as OVERVIEW, FIELDS as OVERVIEW_FIELDS
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, FIELDS as MEMORY_FIELDS, GUARDED_FIELDS as GUARDED_MEMORY_FIELDS
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, FIELDS as PERSONA_FIELDS, GUARDED_FIELDS as GUARDED_PERSONA_FIELDS
 from .social_companion import INPUTS as COMPANION_INPUTS
@@ -150,7 +151,7 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in COGNITION_COMMANDS.keys() | REFLECTION_COMMANDS.keys() | ASSISTED_FIELDS.keys() | OUTFIT_INPUTS.keys() | PROACTIVE_INPUTS.keys() | SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | COMPANION_INPUTS.keys() | {"turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
+            if not isinstance(method, str) or method not in COGNITION_COMMANDS.keys() | REFLECTION_COMMANDS.keys() | ASSISTED_FIELDS.keys() | OUTFIT_INPUTS.keys() | PROACTIVE_INPUTS.keys() | SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | COMPANION_INPUTS.keys() | {OVERVIEW, "turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
@@ -192,9 +193,10 @@ class Host:
                 if fields.keys() != expected:
                     await send(writer, {"error":"invalid_request"})
                     return
-            if method in SERVICE_METHODS:
-                fields = {k:v for k,v in request.items() if k != "method"}
-                if fields.keys() != SERVICE_INPUTS[method]:
+            if method in SERVICE_METHODS or method == OVERVIEW:
+                fields = {k: v for k, v in request.items() if k != "method"}
+                expected = OVERVIEW_FIELDS if method == OVERVIEW else SERVICE_INPUTS[method]
+                if fields.keys() != expected:
                     await send(writer, {"error": "invalid_request"})
                     return
             if method in CONVERSATION_FIELDS:

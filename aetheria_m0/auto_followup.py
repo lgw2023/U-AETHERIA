@@ -23,8 +23,9 @@ class AutoFollowup:
         self.db = proactive.db
         self.cooldown = cooldown
 
-    def memory(self, scope, permission, ref, now):
-        memory = self.proactive.followup_memory(scope, permission, ref["memory_id"], ref["memory_version"], now)
+    def memory(self, scope, permission, ref, now, *, metadata_only=False):
+        memory = self.proactive.followup_memory(scope, permission, ref["memory_id"], ref["memory_version"], now,
+                                                metadata_only=metadata_only)
         if memory["created_by"] != self.proactive.store.memory.owner_actor():
             raise Rejected("evidence_unavailable")
         return memory
@@ -139,7 +140,7 @@ class AutoFollowup:
                 or now >= item["expires_at"]):
             return False
         try:
-            return self.memory(scope, stamp[0], item, now)["topic"] == item["topic"]
+            return self.memory(scope, stamp[0], item, now, metadata_only=True)["topic"] == item["topic"]
         except Rejected:
             self.db.execute("""
                 UPDATE local_auto_followup_items SET retired='invalid'
@@ -147,13 +148,14 @@ class AutoFollowup:
             """, (*scope[:2], plan["plan_key"], item["position"]))
             return False
 
-    def status(self, scope, active, stamp, now):
+    def status(self, scope, active, stamp, now, *, summary=False):
         with write_transaction(self.db):
             self.expire(now)
             plan = self.plan(scope)
             if not plan:
                 return None
             items = []
+            retirement = set()
             for item in self.items(scope, plan):
                 live = self.live_item(scope, active, stamp, plan, item, now)
                 state = ("used" if item["event_id"] else "waiting") if live else "invalid"
@@ -164,8 +166,19 @@ class AutoFollowup:
                 if live:
                     result.update(topic=item["topic"], memory_version=item["memory_version"])
                 items.append(result)
-            return {"key": plan["plan_key"], "state": plan["state"], "expires_at": plan["expires_at"],
-                    "remaining": sum(item["state"] == "waiting" for item in items), "items": items}
+                if not live:
+                    retirement.add(item["retired"] or "invalid")
+            remaining = sum(item["state"] == "waiting" for item in items)
+            state = plan["state"]
+            if summary:
+                if state == "active" and not remaining:
+                    if retirement:
+                        state = next(iter(retirement)) if len(retirement) == 1 else "invalid"
+                    else:
+                        state = "used"
+                return {"state": state, "expires_at": plan["expires_at"], "remaining": remaining}
+            return {"key": plan["plan_key"], "state": state, "expires_at": plan["expires_at"],
+                    "remaining": remaining, "items": items}
 
     def admit(self, presence, event, now):
         scope = presence.scope
