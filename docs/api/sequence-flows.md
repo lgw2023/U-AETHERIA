@@ -16,7 +16,7 @@ POST forget with Idempotency-Key → 202 operation_id → GET operation。目标
 
 ## 配对
 
-Mac 本地用户创建 challenge → iPhone 扫码并验证 Host 身份/提交单次证明 → Host 用户确认设备与能力 → Pairing active → credential rotation。mDNS 只发现，不认证。当前 OpenAPI 尚未表达完整 proof、Host approval、配对前查询和凭据交付，不能把现有 redeem 请求体当作完整握手。
+供后续连接方式选型使用的安全顺序为 Mac 本地用户发起授权 → iPhone 验证 Host 身份并提交单次证明 → Host 用户确认设备与能力 → 激活 Pairing → 凭据轮换。当前 OpenAPI 尚未表达完整 proof、Host approval、配对前查询和凭据交付，不能把现有 redeem 请求体当作完整握手。
 
 ## 同步
 

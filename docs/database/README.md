@@ -23,7 +23,7 @@ M1.1 用 [004.sql](../../aetheria_m0/migrations/004.sql) 原地升级至 v4。Me
 - [实体模型](entity-model.md)
 - [生产实体到物理表映射计划](production-entity-table-map.md)
 - [生产 SQLite 迁移顺序计划](migration-sequence-plan.md)
-- [Mac ↔ iPhone 本地同步协议](mac-iphone-sync-protocol.md)
+- [Mac ↔ iPhone 同步协议草案](mac-iphone-sync-protocol.md)
 - [纠正、遗忘、删除与传播矩阵](deletion-and-propagation-matrix.md)
 - [Ownership & Transaction Contract](ownership-and-transaction-contract.md)
 - [WP-11 数据库与同步设计审计](../quality/wp11-database-sync-audit.md)

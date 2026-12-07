@@ -23,7 +23,7 @@ Every release candidate must archive:
 - Hardened runtime/entitlements are minimal and reviewed.
 - For an Electron build, Renderer sandbox, context isolation, CSP and preload allowlist are checked; another approved shell must verify equivalent process/UI privilege boundaries. This gate does not select the shell ([OD-014](../implementation/open-decisions.md#od-014)).
 - Core/DSH/Perception processes have explicit data directories and least-privilege access.
-- Local API listener binds only to the intended interface and requires authenticated sessions.
+- Local Host IPC enforces access to the selected profile.
 - Installation, first launch, TCC prompts, update and uninstall behavior are verified on supported macOS versions.
 - User data removal is a separate explicit action from application uninstall.
 - No unauthorized local YUI/test assets are included in public package.
@@ -31,13 +31,12 @@ Every release candidate must archive:
 ## 3. iOS release gates
 
 - App Store/TestFlight build uses only approved capabilities and content.
-- Local Network, notifications, microphone, speech, photos/files permission descriptions match actual feature use.
+- Notifications, microphone, speech and photos/files permission descriptions match actual feature use.
 - PrivacyInfo.xcprivacy, SDK privacy manifests, required-reason APIs, privacy labels and policy URL match the exact build.
 - No DSH runtime or macOS perception provider is bundled.
-- Pairing credentials use Keychain; cache scope and revocation disclosure are accurate.
+- Cache scope and the effect of revoking shipped permissions are accurately disclosed.
 - Background/lock-screen claims match actual iOS lifecycle behavior.
 - TestFlight is not used to bypass App Store content rules.
-- App Review notes explain Mac-host pairing and local network use.
 
 ## 4. Cross-platform and content gates
 

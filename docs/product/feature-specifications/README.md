@@ -13,7 +13,9 @@
 - [PER-002 用户授权的屏幕理解](PER-002-screen-understanding.md)
 - [PRO-001 主动决策与投递](PRO-001-proactive.md)
 - [AVA-001 Live2D 角色表现](AVA-001-avatar.md)
-- [DEV-001 Mac/iPhone 配对与同步](DEV-001-device-sync.md)
+## 暂缓的跨设备功能
+
+- [DEV-001 Mac/iPhone 配对与同步](DEV-001-device-sync.md)（待产品确定连接方式和验收）
 
 ## 规格维护规则
 

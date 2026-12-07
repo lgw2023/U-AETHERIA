@@ -1,6 +1,6 @@
 # Companion API
 
-Companion Public API 是 macOS Core 对受信任客户端提供的产品边界。iPhone 使用 HTTPS/REST 与 WebSocket；macOS UI 经 Host 的窄接口访问同一 Core Use Case，具体本机传输见 [Process IPC](../specifications/process-ipc.md)。本机 IPC 不建立第二套业务规则。Renderer 和 iPhone 不直连 SQLite、内部 Repository 或 DSH 私有 API。
+Companion Public API 描述受信任客户端访问 Core 的候选契约。iPhone 跨设备连接方式待产品选定。macOS UI 经 Host 的窄接口访问同一 Core Use Case，具体本机传输见 [Process IPC](../specifications/process-ipc.md)。本机 IPC 不建立第二套业务规则。Renderer 和 iPhone 不直连 SQLite、内部 Repository 或 DSH 私有 API。
 
 ## 契约文件
 

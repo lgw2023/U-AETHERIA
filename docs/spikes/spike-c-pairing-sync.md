@@ -1,5 +1,21 @@
 # Spike C：Mac-iPhone 配对与本地同步
 
+## IOS-13 局域网探针归档 · 2026-12-07
+
+在同一 Wi-Fi 上，测试 iPhone 于北京时间 10:07:57.906 取得 `peer_ready`。10:08:06，原签名 Mac R1 通过正常菜单在 `en1` 取得 `resolve / matched` 并完成清理。10:08:16.959，iPhone 停止同次发布，取得 `peer_released`（`user_stop`，`was_ready=true`）。首轮两端处于不同 Wi-Fi，Mac 记录为 `browse / not_observed`。测试后已恢复原网络。
+
+Mac 首次权限提示、系统开关唯一归属及单 App 拒绝后再放行均未获证。活动期退出及 helper 清理有独立回执。历史生产配对准入结论为 **C，暂缓**。2026-12-07 产品范围变更结束局域网验收；以上观察与未观察项一并存档。原始证据留在 Mac SSD。
+
+| 脱敏证据 | SHA-256 |
+| --- | --- |
+| [R1 跨设备回执（2,310 字节）](https://drive.google.com/file/d/1Xfy4rPDXWid7H2iXx6WqWIdCkpc8_T_U/view) | `7cae271cf5f327a7379535995e2f31d8e859f4e2d696be6e98e8d81effda9d89` |
+| [R1 活动期退出回执](https://drive.google.com/file/d/1LCTYaZm6-hWww3xa8KPvUX_vmJoW3ZGo/view) | `779d14becb4933e48ed7c7dda13d2e9ac1ec30a43bfa45a80f0d7b9db6012d2c` |
+| [3ddd601 安全评审交接](https://drive.google.com/file/d/1jkHn6NsV0j4xzsIwLfLOLY4cBFe2BKIg/view) | `fe0f8946c8e3c2704d32dbe451e949a15ba90f19e688ac96e04730e9d8c63d60` |
+
+## 原始 Spike 计划
+
+下列内容保留立项时的测试设想。已取得的结果以相应回执为准。
+
 **目标：** 验证设备身份、显式配对、加密连接、撤销、离线缓存和事件游标。
 
 ## 关联项

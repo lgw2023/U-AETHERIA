@@ -1,10 +1,12 @@
 # ADR-0023 Mac 主机配对、设备身份与本地同步
 
-**状态：Mac-host 产品模式已确认；配对和同步协议提议。** 确认日期：2026-11-20。依赖 ADR-0008、0011、0014、0015、0020、0021、0022。
+**产品范围修订于 2026-12-07。** Mac-host 模式于 2026-11-20 确认。依赖 ADR-0008、0011、0014、0015、0020、0021、0022。
 
 ## 决策
 
-首版 Mac 是权威主机，iPhone 通过显式配对访问 Mac Core。设备身份与用户/角色身份分离。首版同步范围仅为 Mac 与已配对 iPhone 的本地连接、缓存刷新和离线草稿提交；不提供云同步。
+Mac 是权威主机。正式版本移除基于局域网的设备发现和直连，包括自动发现、手动输入局域网地址，以及这些操作专用的入口、提示和本地网络权限申请。Mac 上的 Host/Core 私有 IPC 和 iPhone 本机预览各自独立工作。
+
+设备配对及同步暂缓。若重新立项，先确认用户场景和产品实际采用的连接方式，再定义身份、授权、故障恢复和相应验收。下列身份与同步设计供届时评审。
 
 ## 身份实体
 
@@ -26,7 +28,7 @@
 5. 服务端签发短期访问 Token 和可轮换的刷新凭据；密钥存入 macOS Keychain/iOS Keychain。
 6. iPhone 获取角色列表和获准数据范围；不默认复制全部聊天、截图或私密附件。
 
-Bonjour/mDNS 可用于局域网发现，但不得作为认证机制。服务发现、TLS 证书固定、密钥派生、配对码熵和刷新 Token 轮换必须由安全 Spike 确定。
+任何后续连接方式均需验证对端身份，并明确凭据轮换与撤销。具体握手和界面随选型评审。
 
 ## 同步语义
 
@@ -49,9 +51,9 @@ iPhone 可查看最近一次成功同步且允许缓存的角色资料、消息�
 
 首版不将 Mac API 暴露到公网，不承诺蜂窝网络直接访问。用户自建 VPN/Tailscale 等方案可作为社区文档研究方向，但需单独评估认证、路由、可达性和支持边界。官方 Relay/云端 Core 需新 ADR。
 
-## 验收
+## 验收范围
 
-配对、刷新凭据、撤销、设备重装、Mac 睡眠、Wi-Fi 切换、局域网断开、重复提交、游标回退、缓存清除和角色删除均有测试。Mac 离线时 iPhone 不显示权威写入成功；Mac 恢复后草稿按幂等规则提交。未配对设备不能枚举角色或设备。
+同一 Wi-Fi、Bonjour 发布与解析、跨设备连接以及系统本地网络权限开关均已移出产品验收和发布准入。今后若交付配对或同步，按获批方案定义 Host 身份验证、安装授权、撤销、重试及适用的数据一致性测试。
 
 
 ## 实施规格映射
@@ -67,13 +69,13 @@ iPhone 可查看最近一次成功同步且允许缓存的角色资料、消息�
 Mac/iPhone Snapshot、增量事件、cursor、离线命令、冲突、Host instance 变化和撤销配对的完整提案见 [Mac ↔ iPhone Local Sync Protocol](../database/mac-iphone-sync-protocol.md)。逻辑实体/物理表映射见 [Production Entity-to-Table Mapping](../database/production-entity-table-map.md)。当前配对 SQL 仍是草案，需先完成 canonicalization 和编号 migration。
 
 
-## IOS-13 / IOS-14 实施切分（2026-12-03，开发范围提案）
+## IOS-13 / IOS-14 原工作包（2026-12-03 提案，供后续评审参考）
 
 为避免将设备信任和数据同步混成一个交付，分为两个独立工作包：
 
 - **IOS-13：可信配对与设备撤销。** Device/Installation/Pairing/Session 身份，Mac 短期 challenge、iPhone 设备证明、Mac 显式批准、Host 身份验证、短期会话凭据、Keychain 生命周期、设备列表与撤销。配对只建立连接信任，不自动授予 Character、Memory、Perception、模型用途或通知权限。
 - **IOS-14：本地同步。** Snapshot、watermark、增量 Event、cursor、iPhone 缓存与密钥、离线草稿/获准命令、冲突和撤权/删除水位恢复。未配对前不启动数据同步；配对成功不等于同步完成。
 
-IOS-13 不选择 TLS pinning、密钥协商、Secure Enclave 或 refresh-token 算法。以上仍由 OD-028 和 Spike C 的安全证据决定；未通过安全 Spike 不得开放生产配对。Bonjour/mDNS 仅用于发现。当前 OpenAPI 和 device-sync-schema-draft.sql 仍是提案，不等同于已实现路由或生产迁移。
+IOS-13 局域网实测已作为[技术探针](../spikes/spike-c-pairing-sync.md)归档。探针的安全评审结论为 C，生产配对暂缓。OpenAPI 和 device-sync-schema-draft.sql 中的候选项留作设计资料。
 
 范围、缺口和验收矩阵见 [IOS-13 Device Pairing Contract](../quality/ios13-device-pairing-acceptance.md) 与 [Issue #236](https://github.com/lgw2023/U-AETHERIA/issues/236)。本段不改变 ADR-0023 的提议状态，也不关闭 OD-026/028/029。

@@ -3,7 +3,7 @@
 ## Product defaults
 
 - Companion Core runs locally on the Mac Host.
-- iPhone connects to the paired Mac; no mandatory account or cloud Core in the first release.
+- The iPhone preview uses synthetic data on the device. Any future cross-device transfer needs a defined connection method and an updated inventory.
 - No default analytics or telemetry upload is specified.
 - User-initiated diagnostics require preview and confirmation.
 - API credentials are stored in OS credential stores, not role exports.
@@ -20,8 +20,7 @@
 | Window/app metadata | Mac local event store | Contextual awareness | No by default |
 | Screenshot | Mac temporary/local store per permission | User-authorized visual understanding | Only to the selected authorized vision provider |
 | Voice input/audio | Device/Provider temporary path | ASR and playback | Depends on selected ASR/TTS provider and explicit settings |
-| iPhone cache | iPhone local store | Offline browsing and drafts | Mac only when paired and connected |
-| Pairing credentials | Keychain | Device authentication | Never exported in role backup |
+| iPhone preview content | On-device preview state | Synthetic interactions and drafts | None |
 | Diagnostics | Local export | Troubleshooting | Only after user explicitly shares it |
 
 ## Provider disclosure

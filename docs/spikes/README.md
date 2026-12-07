@@ -6,7 +6,7 @@ Spike 用于回答会改变架构决策的技术问题。Spike 不是生产实�
 
 - [Spike A：DSH 专用运行时与 IPC](spike-a-dsh-runtime.md) · [首轮结果](spike-a-results.md) · [第二轮结果](spike-a-round-2.md)
 - [Spike B：Live2D 双端渲染](spike-b-live2d.md)
-- [Spike C：Mac-iPhone 配对与同步](spike-c-pairing-sync.md)
+- [Spike C：IOS-13 局域网探针归档及原始计划](spike-c-pairing-sync.md)
 - [Spike D：记忆、人格与关系状态](spike-d-memory-growth.md)
 - [Spike 验收矩阵](../implementation/acceptance-matrix.md#spike-验收追踪)
 - [Reference Core Invariants](../../spikes/reference-core/README.md)：可执行的领域不变量参考模型（非生产代码）

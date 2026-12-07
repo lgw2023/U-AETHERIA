@@ -1,5 +1,7 @@
 # End-to-End Acceptance Matrix
 
+涉及跨设备配对或同步的用例待连接方式选定后另订产品验收。本机数据与权限用例继续适用。
+
 **状态：Planned acceptance suite。** 所有场景在执行报告产生前均为 Planned；本文件不表示已实现或已通过。
 
 | E2E ID | 场景 | 主要模块 | 关键验收 | 平台 |

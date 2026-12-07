@@ -2,6 +2,8 @@
 
 **状态：Planned。** 下文“证据”列是应提交的证据类型，不是已存在报告。功能优先级与可选能力的适用范围以 [Feature Catalog](../product/feature-catalog.md) 为准；Voice/Goal/Growth 等候选场景不自动成为 P0 门禁。
 
+涉及跨设备连接的 DEV、UI 和 Spike C 用例保留为设计参考。正式验收以实际立项的连接方式和范围为准。[IOS-13 范围变更](../quality/ios13-device-pairing-acceptance.md)
+
 本矩阵定义可复现验收场景。每条测试应在执行报告中记录平台、OS、应用/Core/DSH 版本、输入、预期、实际结果和证据位置。
 
 | ID | 场景 | 预期 | 证据 |

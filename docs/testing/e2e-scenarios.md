@@ -8,7 +8,7 @@
 4. Permission revoked while screenshot processing pending → no send/store/remember.
 5. Proactive event duplicated during call/DND → no voice delivery.
 6. Switch outfit while previous model loading → only latest generation becomes active.
-7. Pair iPhone → cache → Mac offline → local draft → reconnect → explicit user submit (or resume an already submitted, eligible queued command).
-8. Revoke iPhone pairing → credentials invalid → cache wipe on next reachable client.
+7. Future device scope (transport decision required): pair iPhone → cache → Mac offline → local draft → reconnect → explicit user submit (or resume an already submitted, eligible queued command).
+8. Under the same future scope: revoke iPhone pairing → credentials invalid → cache wipe on next reachable client.
 9. Restore old backup after forget/delete → tombstone prevents resurrection.
 10. DSH tool result unknown after crash → query original tool_call_id, no duplicate side effect.

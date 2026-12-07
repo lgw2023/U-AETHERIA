@@ -11,7 +11,7 @@
 - Release：签名、安装、升级、回滚、备份恢复和 App Store 审核准备。
 
 ## Gates
-P0 功能必须有 unit + contract + integration；涉及 UI 流程需 E2E；涉及系统权限需平台实机测试。安全、删除、跨角色隔离和配对撤销为阻断项。
+P0 功能必须有 unit + contract + integration；涉及 UI 流程需 E2E；涉及系统权限需平台实机测试。安全、删除和跨角色隔离为阻断项。设备配对如重新立项，再按选定连接方式定义撤销验收。
 
 ## Determinism
 注入 clock、随机种子和 mock provider。失败场景覆盖 timeout、断网、重复事件、乱序、进程崩溃、DB busy、权限撤回和外部副作用 Unknown。

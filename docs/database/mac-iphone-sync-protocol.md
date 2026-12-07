@@ -1,6 +1,7 @@
-# Mac ↔ iPhone Local Sync Protocol
+# Mac ↔ iPhone Sync Protocol
 
-**状态：Proposed protocol contract；不提供云同步。**  
+**状态：候选数据契约。配对和同步须在选定连接方式后另订产品需求与验收。**
+
 **依据：** ADR-0020、ADR-0023、DEV-001、API/WebSocket、iOS Cache Schema Draft。
 
 ## 1. Authority and scope
@@ -29,7 +30,7 @@ Mac Host Core 是唯一权威写入者。iPhone 是配对客户端，可持有�
 6. 服务端发放 snapshot manifest：server_instance_id、schema/API version、snapshot_id、snapshot watermark、permission scope 和 resource manifest。
 7. iPhone 校验 manifest 后将 snapshot 写入本地缓存；完成事务后提交本地 cursor。
 
-mDNS/Bonjour 仅发现服务，不作为身份认证或授权。以上为目标握手；当前 OpenAPI 仅包含部分 challenge/redeem/status 路由，缺少完整 proof、Host approval、配对前查询和凭据交付，见 [API 覆盖矩阵](../api/operation-idempotency-pagination-matrix.md)。
+上述步骤描述设备证明、用户批准与同步事务的依赖关系。当前 OpenAPI 仅包含部分 challenge/redeem/status 路由，缺少完整 proof、Host approval、配对前查询和凭据交付，见 [API 覆盖矩阵](../api/operation-idempotency-pagination-matrix.md)。
 
 ## 4. Snapshot protocol
 

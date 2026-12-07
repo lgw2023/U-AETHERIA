@@ -13,7 +13,7 @@
 | PER-002 | 用户授权的屏幕理解 | macOS | P0 | Committed direction | [PER-002](feature-specifications/PER-002-screen-understanding.md) |
 | PRO-001 | 主动决策、勿扰、冷却和去重 | macOS | P0 | Committed direction | [PRO-001](feature-specifications/PRO-001-proactive.md) |
 | AVA-001 | Live2D 加载、动作、表情、衣装 | Mac/iPhone 前台 | P0 | Committed | [AVA-001](feature-specifications/AVA-001-avatar.md) |
-| DEV-001 | iPhone 配对、撤销和离线缓存 | Mac/iPhone | P0 | Committed | [DEV-001](feature-specifications/DEV-001-device-sync.md) |
+| DEV-001 | 跨设备配对、撤销和离线缓存 | Mac/iPhone | P0 | Deferred | [DEV-001](feature-specifications/DEV-001-device-sync.md) |
 | GROW-001 | 人格版本、经历驱动演化与用户控制 | Mac Core；iPhone 获准查看/命令范围待定 | TBD | Proposed | [人格成长策略](personality-growth-policy.md) |
 | PER-003 | iOS 主动分享内容 | iOS | P1 | Proposed | [感知场景](perception-scenarios.md) |
 | VOI-001 | 前台 ASR/TTS 和播放回执 | Mac/iPhone | P1 | Proposed | [音频系统](../specifications/audio-system.md) |
@@ -33,7 +33,7 @@
 - Deferred：首版明确不做或暂缓。
 - Rejected：明确放弃并记录理由。
 
-P0/P1/P2 是已登记功能的排序；TBD 表示尚未分配优先级，Deferred 表示暂缓。当前仍为 **10 项 P0**。GROW-001 补齐既有追踪 ID，其功能拆分、默认自动提交策略和首发范围由 [OD-001](../implementation/open-decisions.md#od-001) 决定，不因已有 API/领域草案而计入 P0。人格可随经历演化的产品方向继续遵循 ADR-0010。
+P0/P1/P2 是已登记功能的排序；TBD 表示尚未分配优先级，Deferred 表示暂缓。保留 **10 项 P0 追踪条目**。其中 DEV-001 保留原排序，待产品确定跨设备连接方式后重新定义范围和验收。当前发布清单不含该项。GROW-001 补齐既有追踪 ID，其功能拆分、默认自动提交策略和首发范围由 [OD-001](../implementation/open-decisions.md#od-001) 决定，不因已有 API/领域草案而计入 P0。人格可随经历演化的产品方向继续遵循 ADR-0010。
 
 旧端功能对照中的每一行应关联 Feature ID；尚未映射的旧功能不自动进入承诺范围。UI 页面、API 草案或验收条目不得独立改变这里的优先级和产品承诺。
 

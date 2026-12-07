@@ -38,7 +38,7 @@ Spike A 必须比较启动时间、流式传输、崩溃恢复、安全性、跨
 
 - Renderer 经 Host 的窄接口访问 Core；若采用 Electron，则通过受限 preload。禁止暴露任意 Node、shell、文件系统或凭据访问。
 - Main 与 Core 握手使用一次性随机凭据或 OS 可验证身份；凭据不得写入日志。
-- 本机 Core 使用经评审的私有管道、loopback 或受控本地 socket；局域网访问只能由 Pairing Service 显式开放。
+- 本机 Core 通过经评审的私有管道、loopback 或受控本地 socket 接受同机调用。
 - IPC 方法采用 allowlist；每个方法声明权限、输入上限和副作用等级。
 - 不能接受任意文件路径、任意 DSH profile 路径或 Provider secret。
 - 每个请求校验 owner/character/device scope 和当前 permission_version。

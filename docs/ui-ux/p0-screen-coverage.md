@@ -15,7 +15,8 @@
 | PER-002 | macOS Pet Window / Settings | User-initiated Share Action | [permissions](user-flows/permissions.md) | ShareAction、CaptureScopePreview、PermissionRow | Ready、Capturing、Processing、Expired、Revoked |
 | PRO-001 | macOS Pet Window | macOS Settings / Proactive | [proactive](user-flows/proactive.md) | ProactiveToast、QuietHours、ChannelSelector | Pending、Delivered、Suppressed、Expired、DND |
 | AVA-001 | Pet Window / Character Studio | Asset Preview | [avatar-outfit](user-flows/avatar-outfit.md) | AvatarStage、OutfitSelector、MotionPreview | Loading、Ready、Degraded、Unsupported、Failed |
-| DEV-001 | iOS Companion | iOS Settings / [macOS Device Center](screens/macos-device-center.md) | [device-pairing](user-flows/device-pairing.md) | DeviceStatus、OfflineBanner、ConflictResolver | Awaiting Approval、Paired、Offline、Pending Local、Revoked |
+
+[DEV-001 配对与同步](user-flows/device-pairing.md) 暂缓。既有 [Device Center 设计](screens/macos-device-center.md) 和下表涉及同步、配对的状态供后续选型评审使用，不计入当前交付。
 
 ## 2. 当前页面覆盖
 
