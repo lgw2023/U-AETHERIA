@@ -1,6 +1,7 @@
 """Local Owner, Character, Profile and Actor authority."""
 from hashlib import sha256
 import json
+import re
 import time
 from typing import NamedTuple
 from uuid import uuid4
@@ -17,7 +18,12 @@ class Scope(NamedTuple):
 
 
 LEGACY = Scope(None, None, None)
+ID = re.compile(r"[a-zA-Z0-9_-]{1,64}\Z")
 PROFILE_FIELDS = ("display_name", "description", "language", "model_ref", "outfit_ref")
+
+
+def valid_id(value):
+    return isinstance(value, str) and bool(ID.fullmatch(value))
 
 
 def now_ms():

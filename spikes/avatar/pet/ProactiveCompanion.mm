@@ -119,7 +119,7 @@ static NSString *clockText(id number) {
     if (idle && (_settingsWindow.visible || _handling || _ended)) idle = @NO;
     double now = nowMs();
     if (_pauseNoticeUntil && (!available || now >= _pauseNoticeUntil)) [self clearTip];
-    if (_event && (!available || (_contextDeadline && NSDate.date.timeIntervalSince1970 * 1000 >= _contextDeadline) || (([_event[@"content_mode"] isEqual:@"model"] || [_event[@"social"] count]) && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
+    if (_event && (!available || (_contextDeadline && NSDate.date.timeIntervalSince1970 * 1000 >= _contextDeadline) || (([_event[@"content_mode"] isEqual:@"model"] || _event[@"auto_followup"] || [_event[@"social"] count]) && now >= _leaseUntil) || now >= _until || [_event[@"expires_at"] doubleValue] <=
                   NSDate.date.timeIntervalSince1970 * 1000)) [self clearTip];
     if (_handling || _inFlight || (available == _available && (idle == _lastCognitionIdle || [idle isEqual:_lastCognitionIdle]) && now < _nextPulse)) return;
 
@@ -134,7 +134,7 @@ static NSString *clockText(id number) {
     _peakRequests = MAX(_peakRequests, 1u);
 #endif
     dispatch_async(_io, ^{
-        NSMutableDictionary *presence = [@{@"binding":binding, @"available":@(available)} mutableCopy];
+        NSMutableDictionary *presence = [@{@"binding":binding, @"available":@(available), @"auto_followup":@YES} mutableCopy];
         if (idle) presence[@"cognition_idle"] = idle;
         NSDictionary *state = post(@"proactive_presence", presence);
         NSDictionary *claim = nil;
@@ -248,6 +248,15 @@ static NSString *clockText(id number) {
         _tipReason.stringValue = @"已达到搭话间隔。电脑恢复互动，当前可显示本机问候。";
     if ([_event[@"reason"] isEqual:@"memory_followup"])
         _tipReason.stringValue = @"本机续聊 · 使用你为此会话确认的一次记忆主题邀请。";
+    NSDictionary *automatic = _event[@"auto_followup"];
+    if (automatic) {
+        NSString *topic = (@{@"preference.drink":@"饮品", @"preference.food":@"饮食",
+                             @"interest.reading":@"阅读"})[automatic[@"topic"]] ?: @"记忆";
+        NSDate *until = [NSDate dateWithTimeIntervalSince1970:[automatic[@"plan_expires_at"] doubleValue]/1000];
+        _tipReason.stringValue = [NSString stringWithFormat:@"本机自动续聊 · 获准主题：%@ v%@ · 计划有效至 %@",
+            topic, automatic[@"memory_version"],
+            [NSDateFormatter localizedStringFromDate:until dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
+    }
     NSString *local = _event[@"social"][@"wording"] ? @" · 已确认的共同经历用于本机措辞" : @"";
     NSString *affect = _event[@"social"][@"expression"] ? @" · 已确认的角色情绪用于本机表情" : @"";
     _tipReason.stringValue = [_tipReason.stringValue stringByAppendingFormat:@"%@%@ · %@%@",
@@ -306,6 +315,8 @@ static NSString *clockText(id number) {
     if ([action isEqual:@"pause_hour"])
         return [receipt[@"event_id"] isEqual:eventID] && [receipt[@"status"] isEqual:@"closed"] &&
             [receipt[@"outcome"] isEqual:@"paused_hour"] && [receipt[@"paused_until"] isKindOfClass:NSNumber.class];
+    if ([action isEqual:@"displayed"] && [receipt[@"reason"] isEqual:@"memory_auto_followup"] &&
+        !receipt[@"auto_followup"]) return NO;
     if ([action isEqual:@"closed"] && [receipt[@"outcome"] isEqual:@"paused_hour"]) return NO;
     return [receipt[@"status"] isEqual:action];
 }
@@ -414,6 +425,23 @@ static NSString *clockText(id number) {
 - (void)dismiss:(id)sender { [self endTip:@"closed" then:nil]; }
 - (void)why:(id)sender {
     if (!_displayed) return;
+    if (_event[@"auto_followup"] && _tipReason.hidden) {
+        NSDictionary *event = _event, *binding = _binding;
+        _whyButton.enabled = NO;
+        dispatch_async(_io, ^{
+            NSDictionary *current = post(@"proactive_event", @{@"binding":binding, @"event_id":event[@"event_id"]});
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (event != self->_event) return;
+                if (![current[@"status"] isEqual:@"displayed"] || !current[@"auto_followup"]) {
+                    [self clearTip];
+                    return;
+                }
+                self->_whyButton.enabled = YES;
+                self->_tipReason.hidden = NO;
+            });
+        });
+        return;
+    }
     _tipReason.hidden = !_tipReason.hidden;
 #ifdef PET_INSTRUMENTATION
     if ([config[@"probe"] boolValue] && !_tipReason.hidden)

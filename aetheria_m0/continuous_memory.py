@@ -1,7 +1,6 @@
 """Owner-scoped discovery settings and the Core's background extraction lease."""
 import asyncio
 import json
-import os
 import shutil
 
 from . import assisted_claim, full_message_claim, memory_api
@@ -84,7 +83,7 @@ class ContinuousMemory(AssistedMemory):
         if configured is None:
             configured = memory_api.binding(self.core.config.state)
         binding = {**configured, "discovery_rules": full_message_claim.RULES}
-        key = os.environ[binding["credential_ref"]].encode()
+        key = memory_api.key_for(binding).encode()
         binding["credential_tag"] = self.core.generation_driver.credential_tag(key)
         return digest(binding), binding
 
@@ -130,7 +129,10 @@ class ContinuousMemory(AssistedMemory):
                 self.revoke_service()
                 return
             if json.loads(grant["binding"]).get("purpose") == full_message_claim.LEGACY_PURPOSE:
-                self.inherit_local_grant(grant)
+                if memory_api.managed_mode(self.core.config.state):
+                    self.revoke_service()
+                else:
+                    self.inherit_local_grant(grant)
                 return
             try:
                 identity = (self.api_binding()[0] if self.api_grant(grant) else
@@ -270,7 +272,7 @@ class ContinuousMemory(AssistedMemory):
             model_error = None
         except Rejected as exc:
             configured, model_error = None, str(exc)
-        return dict(mode=setting["mode"] if setting else "closed", revision=self.revision(scope),
+        return dict(memory_api_service=1, mode=setting["mode"] if setting else "closed", revision=self.revision(scope),
                     memory_api=configured["model"] if configured else None, memory_api_error=model_error,
                     full_message_api=self.full_message_api_status(grant, used, now, configured),
                     grant_purpose=json.loads(grant["binding"]).get("purpose") if grant else None,

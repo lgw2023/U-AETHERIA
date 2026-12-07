@@ -75,7 +75,7 @@ static NSString *failure(NSString *code) {
     NSTextField *_mode;
     NSPopover *_basis;
     NSTextView *_basisText;
-    NSNumber *_bindingGeneration, *_cognitionCapability, *_assistedCapability, *_observationCapability, *_followupCapability;
+    NSNumber *_bindingGeneration, *_cognitionCapability, *_assistedCapability, *_observationCapability, *_followupCapability, *_autoFollowupCapability;
     NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
@@ -940,6 +940,7 @@ static NSString *failure(NSString *code) {
             self->_observationCapability = r[@"role_observation"];
             self->_cognitionCapability = r[@"continuous_memory"];
             self->_followupCapability = r[@"proactive_followup"];
+            self->_autoFollowupCapability = r[@"proactive_auto_followup"];
             self->_assistedCapability = r[@"assisted_memory"];
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_newCharacter.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
@@ -1253,6 +1254,7 @@ static NSString *failure(NSString *code) {
         memoryBinding[@"role_observation"] = _observationCapability ?: @0;
         memoryBinding[@"assisted_memory"] = _assistedCapability ?: @0;
         memoryBinding[@"proactive_followup"] = _followupCapability ?: @0;
+        memoryBinding[@"proactive_auto_followup"] = _autoFollowupCapability ?: @0;
         [_memory bind:memoryBinding title:_heading.stringValue];
         [_memory observeBasis:r[@"basis_revision"] route:_route];
     }

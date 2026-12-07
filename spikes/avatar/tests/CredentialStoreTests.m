@@ -12,7 +12,8 @@ int main(int argc, const char **argv) {
         if (argc != 2) return 2;
 #ifdef PET_INSTRUMENTATION
         NSString *account = [NSString stringWithUTF8String:argv[1]];
-        return [readItem(account, NO)[@"state"] isEqual:@"missing"] ? 0 : 1;
+        return [readItem(account, NO)[@"state"] isEqual:@"missing"] &&
+            [readItemInDomain(account, NO, YES)[@"state"] isEqual:@"missing"] ? 0 : 1;
 #else
         NSString *account = [@"test." stringByAppendingString:NSUUID.UUID.UUIDString];
         NSString *first = NSUUID.UUID.UUIDString, *second = NSUUID.UUID.UUIDString;
@@ -20,7 +21,11 @@ int main(int argc, const char **argv) {
         if (![readItem(account, NO)[@"state"] isEqual:@"missing"]) return 3;
         if (![changeItem(account,@"",@"save",first,k1,NO) isEqual:@"ok"]) return 4;
         int result = 1;
+        BOOL discoveryCreated = NO;
         @try {
+            if (![readItemInDomain(account, NO, YES)[@"state"] isEqual:@"missing"] ||
+                ![changeItemInDomain(account,@"",@"save",first,k1,NO,YES) isEqual:@"ok"]) return 14;
+            discoveryCreated = YES;
             NSTask *probe = [NSTask new];
             probe.executableURL = [NSURL fileURLWithPath:[NSString stringWithUTF8String:argv[1]]];
             probe.arguments = @[account];
@@ -31,7 +36,8 @@ int main(int argc, const char **argv) {
             if (![changeItem(account,@"",@"save",second,k2,NO) isEqual:@"conflict"]) return 8;
             if (![changeItem(account,first,@"save",second,k2,NO) isEqual:@"ok"]) return 9;
             if (![changeItem(account,first,@"remove",NSUUID.UUID.UUIDString,@"",NO) isEqual:@"conflict"]) return 10;
-            if (![readItem(account,NO)[@"key"] isEqual:k2]) return 11;
+            if (![readItem(account,NO)[@"key"] isEqual:k2] ||
+                ![readItemInDomain(account,NO,YES)[@"key"] isEqual:k1]) return 11;
             if (![itemState(errSecUserCanceled) isEqual:@"cancelled"] ||
                 ![itemState(errSecNotAvailable) isEqual:@"unavailable"] ||
                 ![itemState(errSecInteractionNotAllowed) isEqual:@"interaction_required"] ||
@@ -39,6 +45,8 @@ int main(int argc, const char **argv) {
                 ![itemState(errSecAuthFailed) isEqual:@"denied"]) return 12;
             result = 0;
         } @finally {
+            if (discoveryCreated && ![changeItemInDomain(account,first,@"remove",second,@"",NO,YES) isEqual:@"ok"])
+                result = 15;
             NSDictionary *item = readItem(account, NO);
             if (![changeItem(account,item[@"generation"],@"remove",NSUUID.UUID.UUIDString,@"",NO) isEqual:@"ok"] ||
                 ![readItem(account,NO)[@"state"] isEqual:@"missing"]) result = 13;

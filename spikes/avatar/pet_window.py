@@ -3,7 +3,7 @@
 import argparse
 import asyncio
 from collections import deque
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import fcntl
 import json
 import os
@@ -22,6 +22,7 @@ from assets import Catalog
 
 sys.path.insert(0, str(HERE.parents[1]))
 from aetheria_m0.__main__ import request
+from aetheria_m0.discovery_credentials import PROVIDERS, deliver, launch_pipe, managed_mode
 from aetheria_m0.wire import ProtocolError
 
 
@@ -199,16 +200,23 @@ def owned_host(args):
         if bundled:
             selected = vars(args).pop("host_credentials", None)
             host_env = dict(child_environment(selected is None), AETHERIA_HOST_PARENT_PIPE="1")
-            for ref in ("huawei_dashscope", "OPENAI_API_KEY"):
-                if ref in os.environ:
-                    host_env[ref] = os.environ[ref]
+            if not managed_mode(args.core_state):
+                for _, ref, _, _ in PROVIDERS.values():
+                    if ref in os.environ:
+                        host_env[ref] = os.environ[ref]
             if selected is not None:
                 host_env.update(selected)
                 selected.clear()
-        proc = subprocess.Popen(cmd, cwd=HERE.parents[1], stdin=subprocess.PIPE if bundled else None,
-                                env=host_env)
+        discovery = vars(args).pop("discovery_credential", None) if bundled else None
+        with launch_pipe(discovery) as (handoff_env, fds, handoff):
+            proc = subprocess.Popen(cmd, cwd=HERE.parents[1], stdin=subprocess.PIPE if bundled else None,
+                                    env={**host_env, **handoff_env} if host_env is not None else None, pass_fds=fds)
+            with suppress(BrokenPipeError):
+                deliver(handoff)
         if host_env is not None:
             host_env.clear()
+        if discovery is not None:
+            discovery.clear()
     try:
         if proc:
             end = time.monotonic() + 18

@@ -16,6 +16,7 @@ static NSDictionary *readJSON(NSData *data) {
     return [value isKindOfClass:NSDictionary.class] ? value : nil;
 }
 #import "Keychain.h"
+#import "DiscoveryPanel.h"
 
 static BOOL validSignature(void) {
     SecStaticCodeRef code = NULL;
@@ -30,6 +31,7 @@ static BOOL validSignature(void) {
 @end
 @implementation Starter {
     NSWindow *_window;
+    DiscoveryPanel *_discovery;
     NSTextField *_path, *_status;
     NSPopUpButton *_mode;
     NSButton *_start, *_chat, *_disconnect;
@@ -89,7 +91,14 @@ static BOOL validSignature(void) {
     [stack addArrangedSubview:[NSStackView stackViewWithViews:@[_start, _chat, _disconnect,
         [self button:@"退出应用" action:@selector(quit:)]]]];
     _start.enabled = _chat.enabled = _disconnect.enabled = NO;
-    [stack addArrangedSubview:[self button:@"准备与依赖修复…" action:@selector(preparation:)]];
+    [stack addArrangedSubview:[NSStackView stackViewWithViews:@[
+        [self button:@"记忆发现服务…" action:@selector(discovery:)],
+        [self button:@"准备与依赖修复…" action:@selector(preparation:)]]]];
+    _discovery = [DiscoveryPanel new];
+    __weak Starter *weak = self;
+    _discovery.send = ^(NSDictionary *message) { [weak send:message]; };
+    _discovery.reserve = ^(BOOL reserved) { [weak reserveConnection:reserved]; };
+    _discovery.relaunch = ^{ [weak start:nil]; };
     _credentialInfo = [NSTextField wrappingLabelWithString:@"自有连接的凭据来源 · 启动环境"];
     [stack addArrangedSubview:_credentialInfo];
     [_credentialInfo.widthAnchor constraintEqualToAnchor:_path.widthAnchor].active = YES;
@@ -121,6 +130,11 @@ static BOOL validSignature(void) {
         [edit.submenu addItemWithTitle:item[0] action:NSSelectorFromString(item[1]) keyEquivalent:item[2]];
     NSApp.mainMenu = menu;
     [self show:nil];
+}
+- (void)discovery:(id)sender { if (!_broken && !_changing && _input) [_discovery open]; }
+- (void)reserveConnection:(BOOL)reserved {
+    if (reserved) [self resetEditor];
+    _path.editable = _mode.enabled = _start.enabled = !(_running || _broken || reserved);
 }
 - (void)preparation:(id)sender {
     NSURL *url = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"build.json"];
@@ -276,7 +290,7 @@ static BOOL validSignature(void) {
                  @"operation":remove ? @"remove" : @"save"}];
 }
 - (void)start:(id)sender {
-    if (!_start.enabled) return;
+    if (!_start.enabled || _discovery.reserved) return;
     [self resetEditor];
     _selected = nil;
     _credentialInfo.stringValue = @"正在读取当前资料的凭据来源…";
@@ -296,10 +310,12 @@ static BOOL validSignature(void) {
     NSString *kind = m[@"kind"];
     if ([kind isEqual:@"load_item"]) {
         _queries++;
-        NSDictionary *item = readItem(m[@"account"],NO);
+        NSDictionary *item = readItemInDomain(m[@"account"],NO,[m[@"domain"] isEqual:@"discovery"]);
         NSMutableDictionary *reply = [item mutableCopy];
         reply[@"action"] = @"loaded"; reply[@"ticket"] = m[@"ticket"];
         [self send:reply];
+    } else if ([kind hasPrefix:@"discovery_"]) {
+        [_discovery receive:m];
     } else if ([kind isEqual:@"selection"]) {
         _selected = m[@"selected"];
         _credentialInfo.stringValue = [NSString stringWithFormat:@"下次连接 · 钥匙串 · %@ · %@\n%@",
@@ -356,7 +372,7 @@ static BOOL validSignature(void) {
     } else if ([kind isEqual:@"health"] && _running) {
         BOOL online = [m[@"core"] isEqual:@"online"];
         _chat.enabled = online;
-        _manage.enabled = online && _mode.indexOfSelectedItem == 0 && !_stopOwned.enabled;
+        _manage.enabled = online && _mode.indexOfSelectedItem == 0 && !_stopOwned.enabled && !_discovery.reserved;
         if (!_selected && !_token && [_credentialInfo.stringValue hasPrefix:@"正在读取"])
             _credentialInfo.stringValue = _mode.indexOfSelectedItem == 0 ? @"凭据来源 · Host 启动环境" : @"外部 Host · 从「文字服务…」查看实际来源";
         if (online && _selected && !_token && [_credentialInfo.stringValue hasPrefix:@"下次连接 · 钥匙串"] &&
@@ -378,7 +394,7 @@ static BOOL validSignature(void) {
         [self resetEditor];
         _running = NO;
         _chat.enabled = _disconnect.enabled = NO;
-        _path.editable = _mode.enabled = _start.enabled = YES;
+        _path.editable = _mode.enabled = _start.enabled = !_discovery.reserved;
         _status.stringValue = m[@"error"] ?: @"本次连接已退出，请重新连接。";
         if ([m[@"quit"] boolValue]) [NSApp terminate:nil];
     }

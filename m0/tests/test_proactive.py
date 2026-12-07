@@ -14,7 +14,7 @@ from aetheria_m0.store import Store
 from m0.tests.test_memory import source
 
 
-class ProactiveTests(TestCase):
+class ProactiveFixture:
     def setUp(self):
         root = TemporaryDirectory()
         self.addCleanup(root.cleanup)
@@ -100,6 +100,18 @@ class ProactiveTests(TestCase):
         self.assertEqual(self.stage(event, "displayed", STAGES)["status"], "displayed")
         return event
 
+    def approved_for_followup(self, text="我喜欢咖啡", **fields):
+        self.key += 1
+        char = self.scope.character_id
+        event = source(self.store, self.scope, f"source-{self.key}", text)
+        candidate = self.store.memory.extract(char, event)["candidate_id"]
+        accepted = self.store.memory.review(char, candidate, f"accept-{self.key}", {
+            "action": "accept", "expected_version": 1, **fields})
+        self.wall = now_ms()
+        return accepted["memory_id"]
+
+
+class ProactiveTests(ProactiveFixture, TestCase):
     def test_pacing_default_off_keeps_original_interval(self):
         self.change()
         self.assertFalse(self.status()["settings"]["adaptive_pacing"])
@@ -234,20 +246,10 @@ class ProactiveTests(TestCase):
             with old.db:
                 old.db.execute("INSERT INTO proactive_settings VALUES(?,?,4,1,'rare',60,120,NULL,12345,'local',NULL)", scope[:2])
             before = tuple(old.db.execute("SELECT * FROM proactive_settings").fetchone())
-        with closing(Store(path)) as upgraded:
+        with patch("aetheria_m0.store.VERSION", 24), closing(Store(path)) as upgraded:
             self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 24)
             self.assertEqual(tuple(upgraded.db.execute("SELECT * FROM proactive_settings").fetchone()), before + (0,))
             self.assertEqual(upgraded.db.execute("PRAGMA foreign_key_check").fetchall(), [])
-
-    def approved_for_followup(self, text="我喜欢咖啡", **fields):
-        self.key += 1
-        char = self.scope.character_id
-        event = source(self.store, self.scope, f"source-{self.key}", text)
-        candidate = self.store.memory.extract(char, event)["candidate_id"]
-        accepted = self.store.memory.review(char, candidate, f"accept-{self.key}", {
-            "action": "accept", "expected_version": 1, **fields})
-        self.wall = now_ms()
-        return accepted["memory_id"]
 
     def plan_followup(self, mid):
         self.change()

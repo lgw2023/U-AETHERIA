@@ -7,6 +7,7 @@ import json
 import re
 import time
 
+from .auto_followup import AutoFollowup, MESSAGES as FOLLOWUP_MESSAGES, REASON as AUTO_FOLLOWUP, STAMP as BINDING_STAMP
 from .contextual_companion import ContextualCompanion
 from .social_evidence import write_transaction
 from .social_companion import PHRASES
@@ -19,12 +20,6 @@ TTL = 90_000
 EVENT_LIMIT = 256
 BUBBLE_PAUSE_MS = 60 * 60_000
 FOLLOWUP_TTL = 24 * 60 * 60_000
-FOLLOWUP_MESSAGES = {
-    "preference.drink": "想接着聊聊饮品吗？最近喝到过什么喜欢的？",
-    "preference.food": "想接着聊聊吃的吗？最近有哪道菜想推荐？",
-    "interest.reading": "想接着聊聊阅读吗？最近有读到想分享的书吗？",
-}
-BINDING_STAMP = ("permission_version", "conversation_version", "context_generation")
 VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
                     "work/E01", "work/W01", "work/E07"}
 POLICY_VERSION = 1
@@ -35,10 +30,12 @@ OPEN = ("pending", "claimed", "displayed")
 SCOPE = {"character_id", "conversation_id"}
 SETTINGS = {"proactive_status": set(), "proactive_configure": {"request_key", "expected_version", "change"},
             "proactive_receipt": {"request_key"},
-            "proactive_followup_preview": {"memory_id", "memory_version"}}
+            "proactive_followup_preview": {"memory_id", "memory_version"},
+            "proactive_auto_followup_preview": {"items"}}
 SURFACE = {"proactive_presence": {"available"}, "proactive_retire": set(),
            "proactive_claim": {"event_id"}, "proactive_validate": {"event_id"}, "proactive_event": {"event_id"},
            "proactive_settle": {"event_id", "action", "stages"}}
+PRESENCE_OPTIONAL = {"auto_followup", "cognition_idle"}
 INPUTS = ({method: fields | SCOPE | {"owner_id"} for method, fields in SETTINGS.items()}
           | {method: fields | SCOPE | {"surface_id"} for method, fields in SURFACE.items()})
 
@@ -52,6 +49,7 @@ class Presence:
     since: int
     lease_until: float
     cognition_idle: bool = False
+    auto_followup: bool = False
 
 
 class Proactive:
@@ -61,6 +59,7 @@ class Proactive:
         self.calendar = calendar or self.local_calendar
         self.frequencies = FREQUENCIES if frequencies is None else frequencies
         self.context = ContextualCompanion(self)
+        self.auto_followup = AutoFollowup(self)
         self.generator = None
         self.presence = None
         self.last_sample = None
@@ -75,11 +74,12 @@ class Proactive:
         return datetime.fromtimestamp(now / 1000).astimezone()
 
     def boot(self):
-        with self.db:
+        with write_transaction(self.db):
+            now = self.clock()
+            self.auto_followup.expire(now)
             self.db.execute("UPDATE proactive_attempts SET generation='unknown' WHERE generation IN ('admitted','generating')")
             event = self.open_event()
             if event:
-                now = self.clock()
                 expired = now >= event["expires_at"]
                 self.end(event, now, "expired" if expired else "suppressed",
                          "ttl" if expired else "core_restart")
@@ -183,13 +183,13 @@ class Proactive:
         active, stamp, names = self.target(scope)
         last = self.db.execute("""
             SELECT * FROM proactive_events WHERE (owner_id,character_id)=(?,?) AND displayed_at IS NOT NULL
-              AND (reason<>'memory_followup' OR conversation_id=?)
+              AND (reason NOT IN ('memory_followup','memory_auto_followup') OR conversation_id=?)
             ORDER BY rowid DESC LIMIT 1
         """, scope).fetchone()
         latest = self.db.execute("""
             SELECT e.content_mode,e.status,e.outcome,e.event_id,a.generation FROM proactive_events e
             LEFT JOIN proactive_attempts a USING(event_id)
-            WHERE (e.owner_id,e.character_id)=(?,?) AND (e.reason<>'memory_followup' OR e.conversation_id=?)
+            WHERE (e.owner_id,e.character_id)=(?,?) AND (e.reason NOT IN ('memory_followup','memory_auto_followup') OR e.conversation_id=?)
             ORDER BY e.rowid DESC LIMIT 1
         """, scope).fetchone()
         model = self.generator.review(scope) if self.generator else {"available": False}
@@ -198,7 +198,8 @@ class Proactive:
         followup = (dict(key=row["request_key"], expires_at=row["expires_at"],
                          state="offered" if row["offered_event_id"] else "waiting") if row else None)
         return {"context": self.context.status(scope), "model": model, "latest": dict(latest) if latest else None, **names, "active": active, "stamp": list(stamp), "settings": self.settings(scope),
-                "last": self.project(last) if last else None, "now": now, "followup": followup}
+                "last": self.project(last) if last else None, "now": now, "followup": followup,
+                "auto_followup": self.auto_followup.status(scope, active, stamp, now)}
 
     def receipt(self, scope, key):
         return self.db.execute("""
@@ -233,7 +234,12 @@ class Proactive:
                     settings["content_mode"] = mode
                 else:
                     raise Rejected("invalid_request")
-            if "context_action" in change:
+            auto_receipt = None
+            if "auto_followup" in change or "revoke_auto_followup" in change:
+                if any(type(v) is not int for v in payload["change"]["stamp"]):
+                    raise Rejected("invalid_request")
+                auto_receipt = self.auto_followup.change(scope, change, request["request_key"], now)
+            elif "context_action" in change:
                 self.context.change(scope, stamp, change, settings["version"] + 1)
             elif "followup_memory" in change or "cancel_followup" in change:
                 self.change_followup(scope, stamp, settings, change, request["request_key"], now)
@@ -257,9 +263,10 @@ class Proactive:
             event = self.open_event()
             if event and (event["owner_id"], event["character_id"]) == scope[:2]:
                 self.end(event, now, "suppressed", "settings_changed")
+            result = settings if auto_receipt is None else {**settings, "auto_followup": auto_receipt}
             self.db.execute("INSERT INTO proactive_receipts VALUES (?,?,?,?,?,?)",
-                            (*scope, request["request_key"], digest, json.dumps(settings)))
-            return settings
+                            (*scope, request["request_key"], digest, json.dumps(result)))
+            return result
 
     def apply_change(self, settings, change, now):
         if change.keys() == {"pause_minutes"}:
@@ -370,6 +377,9 @@ class Proactive:
             reason = self.gate(p, settings, now, mono)
         if not reason and event["reason"] == "memory_followup" and not self.live_followup(event, now):
             reason = "followup_unavailable"
+        if not reason and event["reason"] == AUTO_FOLLOWUP and (
+                not p.auto_followup or self.auto_followup.event_detail(event, now) is None):
+            reason = "followup_unavailable"
         if not reason and not self.store.social_companion.live(event, self.frozen(event)):
             reason = "social_state_changed"
         if not reason and event["content_mode"] == "model":
@@ -389,9 +399,11 @@ class Proactive:
 
     def tick(self):
         p = self.presence
+        now = self.clock()
+        self.auto_followup.expire(now)
         if not p:
             return
-        now, mono = self.clock(), self.monotonic()
+        mono = self.monotonic()
         jumped = self.clock_changed(now, mono)
         if jumped and self.context.binding:
             self.context.reset()
@@ -444,6 +456,12 @@ class Proactive:
                         UPDATE proactive_followups SET offered_event_id=?
                         WHERE (owner_id,character_id,conversation_id)=(?,?,?)
                     """, (event, *presence.scope))
+                elif presence.auto_followup:
+                    item = self.auto_followup.admit(presence, event, now)
+                    if item:
+                        reason = AUTO_FOLLOWUP
+                        message = FOLLOWUP_MESSAGES[item["topic"]]
+                        expires = min(expires, item["expires_at"])
             frozen = self.store.social_companion.snapshot(presence.scope[:2], presence.stamp[0],
                                                         mode == "local" and reason == "scheduled_check_in", True)
             if "wording" in frozen:
@@ -495,6 +513,12 @@ class Proactive:
                 info.update(categories=json.loads(attempt["categories"]), generation=attempt["generation"])
         if event["reason"] == "memory_followup" and not self.live_followup(event, self.clock()):
             info["message"] = None
+        if event["reason"] == AUTO_FOLLOWUP:
+            detail = self.auto_followup.event_detail(event, self.clock())
+            if detail is None:
+                info["message"] = None
+            else:
+                info["auto_followup"] = detail
         return {k: event[k] for k in ("event_id", "character_id", "conversation_id", "policy_version",
                                        "reason", "message", "content_mode", "status", "outcome", "created_at", "expires_at",
                                        "displayed_at", "settled_at")} | info | {
@@ -538,7 +562,9 @@ class Proactive:
                 if not active:
                     return {}
                 candidate = Presence(scope, stamp, surface, request["available"],
-                                     p.since if previous else now, mono + LEASE, request.get("cognition_idle",request["available"]))
+                                     p.since if previous else now, mono + LEASE,
+                                     request.get("cognition_idle", request["available"]),
+                                     request.get("auto_followup", False))
                 self.presence = candidate
                 event = self.reconcile(now, mono, jumped)
                 result = {"event_id": event["event_id"], "status": event["status"]} if event and event["message"] else {}
@@ -638,10 +664,10 @@ class Proactive:
 
     def command(self, method, request, scope, valid_id):
         optional = {"visual"} if method == "proactive_settle" and request.get("action") == "displayed" else set()
-        if method=="proactive_presence" and "cognition_idle" in request:
-            if type(request["cognition_idle"]) is not bool:
+        if method == "proactive_presence":
+            optional = request.keys() & PRESENCE_OPTIONAL
+            if any(type(request[field]) is not bool for field in optional):
                 raise Rejected("invalid_request")
-            optional.add("cognition_idle")
         if scope == LEGACY or request.keys() - {"id", "method"} - optional != INPUTS[method]:
             raise Rejected("invalid_request")
         if method in SETTINGS:
@@ -653,6 +679,8 @@ class Proactive:
                 memory_id, version = request["memory_id"], request["memory_version"]
                 self.validate_followup_ref(memory_id, version, valid_id)
                 return self.followup_preview(scope, memory_id, version)
+            if method == "proactive_auto_followup_preview":
+                return self.auto_followup.preview(scope, request["items"], self.clock())
             if not valid_id(request["request_key"]):
                 raise Rejected("invalid_request")
             if method == "proactive_receipt":
