@@ -1179,6 +1179,7 @@ static OSStatus restoreKey(EventHandlerCallRef call, EventRef event, void *conte
                     [owner configureWorkshop];
                 }
             };
+            _chat.openCompanionSettings = ^{ [weak action:@"proactive"]; };
             _chat.validatedBinding = ^(NSDictionary *binding) { [weak adoptChatBinding:binding]; };
         }
         [_chat open];

@@ -108,9 +108,10 @@ class Proactive:
             "character": character["display_name"], "conversation": conversation["title"] or f"会话 {conversation['number']}"
         }
 
-    def followup_memory(self, scope, permission, memory_id, version, now):
+    def followup_memory(self, scope, permission, memory_id, version, now, *, metadata_only=False):
         memory = self.store.memory_projection.approved(
-            scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now)
+            scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now,
+            metadata_only=metadata_only)
         if memory["topic"] not in FOLLOWUP_MESSAGES:
             raise Rejected("followup_topic_unavailable")
         return memory
@@ -127,25 +128,30 @@ class Proactive:
                 "message": FOLLOWUP_MESSAGES[memory["topic"]]}
 
     def followup(self, scope, stamp, now):
+        state, row, memory = self.checked_followup(scope, stamp, now)
+        return (row, memory) if state in ("waiting", "offered") else (None, None)
+
+    def checked_followup(self, scope, stamp, now, *, metadata_only=False):
         row = self.db.execute("""
             SELECT * FROM proactive_followups WHERE (owner_id,character_id,conversation_id)=(?,?,?)
         """, scope).fetchone()
         if row is None:
-            return None, None
+            return "none", None, None
         if now >= row["expires_at"]:
             # Latch observed expiry across a wall-clock rollback and restart.
             with write_transaction(self.db):
                 self.db.execute("""
                     DELETE FROM proactive_followups WHERE (owner_id,character_id,conversation_id,request_key)=(?,?,?,?)
                 """, (*scope, row["request_key"]))
-            return None, None
+            return "expired", row, None
         if now < row["authorized_at"] or stamp != tuple(row[k] for k in BINDING_STAMP):
-            return None, None
+            return "invalid", row, None
         try:
-            memory = self.followup_memory(scope, stamp[0], row["memory_id"], row["memory_version"], now)
+            memory = self.followup_memory(scope, stamp[0], row["memory_id"], row["memory_version"], now,
+                                          metadata_only=metadata_only)
         except Rejected:
-            return None, None
-        return row, memory
+            return "invalid", row, None
+        return ("offered" if row["offered_event_id"] else "waiting"), row, memory
 
     def change_followup(self, scope, stamp, settings, change, request_key, now):
         if change.keys() == {"cancel_followup"}:

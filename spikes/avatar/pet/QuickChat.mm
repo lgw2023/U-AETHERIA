@@ -76,6 +76,7 @@ static NSString *failure(NSString *code) {
     NSPopover *_basis;
     NSTextView *_basisText;
     NSNumber *_bindingGeneration, *_cognitionCapability, *_assistedCapability, *_observationCapability, *_followupCapability, *_autoFollowupCapability;
+    NSNumber *_overviewCapability, *_companionCapability;
     NSUInteger _basisRevision, _sourceRevision;
     NSPopUpButton *_characters, *_conversations;
     NSButton *_bindButton, *_create, *_retry, *_send, *_cancel;
@@ -127,6 +128,8 @@ static NSString *failure(NSString *code) {
         _manager = [LifecycleWindow new];
         _conversationManager = [ConversationWindow new];
         __weak QuickChat *weak = self;
+        _memory.openTextSettings = ^{ [weak openService:nil]; };
+        _memory.openCompanionSettings = ^{ if (weak.openCompanionSettings) weak.openCompanionSettings(); };
         _service.routeChanged = ^{ [weak serviceChanged]; };
         _manager.changed = ^(NSDictionary *current, NSString *method) {
             [weak lifecycleChanged:current method:method];
@@ -660,6 +663,7 @@ static NSString *failure(NSString *code) {
 - (void)serviceChanged {
     [self invalidateReplyProjection];
     [_memory serviceChanged];
+    [_memory refreshOverview];
     if (!_window.visible) return;
     if (_busy) _refreshCandidate = _characters.selectedItem.representedObject ?: @"";
     else [self choices:_characters.selectedItem.representedObject];
@@ -941,6 +945,8 @@ static NSString *failure(NSString *code) {
             self->_cognitionCapability = r[@"continuous_memory"];
             self->_followupCapability = r[@"proactive_followup"];
             self->_autoFollowupCapability = r[@"proactive_auto_followup"];
+            self->_overviewCapability = r[@"memory_overview"];
+            self->_companionCapability = r[@"proactive_companion"];
             self->_assistedCapability = r[@"assisted_memory"];
             self->_ownerID = [r[@"profile_receipts"] integerValue] == 1 ? r[@"owner_id"] : nil;
             self->_newCharacter.toolTip = self->_ownerID ? nil : @"请升级本机 Core 以保存角色资料";
@@ -1255,6 +1261,12 @@ static NSString *failure(NSString *code) {
         memoryBinding[@"assisted_memory"] = _assistedCapability ?: @0;
         memoryBinding[@"proactive_followup"] = _followupCapability ?: @0;
         memoryBinding[@"proactive_auto_followup"] = _autoFollowupCapability ?: @0;
+        memoryBinding[@"proactive_companion"] = _companionCapability ?: @0;
+        memoryBinding[@"memory_overview"] = _overviewCapability ?: @0;
+        if ([_overviewCapability boolValue]) {
+            memoryBinding[@"stamp"] = r[@"overview_stamp"];
+            memoryBinding[@"core_generation"] = r[@"core_generation"];
+        }
         [_memory bind:memoryBinding title:_heading.stringValue];
         [_memory observeBasis:r[@"basis_revision"] route:_route];
     }
