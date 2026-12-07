@@ -161,10 +161,26 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         XCTAssertTrue(pickerCancel.waitForExistence(timeout: 15), app.debugDescription)
         let image = app.images.matching(identifier: "PXGGridLayout-Info").element(boundBy: fixture.rawValue)
         XCTAssertTrue(image.waitForExistence(timeout: 20), app.debugDescription)
+        let window = app.windows.firstMatch
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        if !window.frame.contains(image.frame) {
+            // At the largest text size the system privacy message can fill
+            // the sheet and move even the first row below the screen.
+            let closePrivacyMessage = app.buttons.matching(NSPredicate(
+                format: "label IN %@ AND identifier != %@", ["Close", "关闭"], "Cancel"
+            )).firstMatch
+            if closePrivacyMessage.exists {
+                let close = closePrivacyMessage.frame
+                origin.withOffset(CGVector(dx: close.midX, dy: close.midY)).tap()
+            }
+            let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                window.frame.contains(image.frame)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 10), .completed, app.debugDescription)
+        }
         // The Photos grid is hosted by a system process. On iOS 26.5 its
         // accessibility images expose frames but do not have a hit point.
-        app.coordinate(withNormalizedOffset: .zero)
-            .withOffset(CGVector(dx: image.frame.midX, dy: image.frame.midY)).tap()
+        origin.withOffset(CGVector(dx: image.frame.midX, dy: image.frame.midY)).tap()
         XCTAssertTrue(pickerCancel.waitForNonExistence(timeout: 15), app.debugDescription)
     }
 
