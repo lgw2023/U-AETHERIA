@@ -452,7 +452,11 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     rows.translatesAutoresizingMaskIntoConstraints = NO;
 
     _overviewBack = [self button:@"返回记忆列表" action:@selector(closeOverview:)];
+    _overviewBack.keyEquivalent = @"\e";
+    _overviewBack.keyEquivalentModifierMask = 0;
     _overviewRefresh = [self button:@"刷新概览" action:@selector(reloadOverview:)];
+    _overviewRefresh.keyEquivalent = @"r";
+    _overviewRefresh.keyEquivalentModifierMask = NSEventModifierFlagCommand;
     NSStackView *header = [NSStackView stackViewWithViews:@[_overviewBack, _overviewRefresh]];
     header.translatesAutoresizingMaskIntoConstraints = NO;
     NSScrollView *scroll = [NSScrollView new];
@@ -813,7 +817,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     if (!_window) [self build];
     BOOL opening = !_window.visible;
     [_window makeKeyAndOrderFront:nil];
-    if (!opening) return;
+    if (!opening) {
+        if (self.showingOverview && !_overviewInFlight) [self refreshOverview];
+        return;
+    }
     _role.stringValue = _title ?: @"请先绑定角色与会话";
     [self fillSources];
     [self first:nil];
