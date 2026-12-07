@@ -40,7 +40,11 @@ class DiscoveryWindow(InstalledWindow):
         self.wait("自有连接已停止")
 
     def review(self, service, model=None):
-        self.act("select", PROVIDERS[service])
+        choice = PROVIDERS[service]
+        if self.labels().get("selection") != choice:
+            self.act("select", choice)
+            self.wait("提供方或模型已调整")
+            until(self.labels, lambda row: row.get("selection") == choice)
         if model:
             self.act("model", model)
         self.press("核对发现服务目标")

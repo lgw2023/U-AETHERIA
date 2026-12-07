@@ -421,11 +421,11 @@ class Session:
             try:
                 choice = discovery.selected(core, command["provider"], command["model"])
             except (ValueError, KeyError, TypeError):
-                emit("discovery_target_error", token=editor["token"], message="请选择受支持的发现服务，并核对模型名称。")
+                emit("discovery_target_error", token=editor["token"], request=command["request"], message="请选择受支持的发现服务，并核对模型名称。")
                 return
             review = uuid4().hex
             editor.update(choice=choice, review=review)
-            emit("discovery_target", token=editor["token"], review=review, selected=choice)
+            emit("discovery_target", token=editor["token"], request=command["request"], review=review, selected=choice)
         elif op == "discovery_begin":
             # The native starter holds the same lock as Host until the commit reply.
             operation, previous = command.get("operation"), command.get("previous")

@@ -22,7 +22,7 @@ static NSString *discoveryProviderName(NSString *provider) {
     NSPopUpButton *_provider;
     NSSecureTextField *_secret;
     NSButton *_stop, *_review, *_configure, *_write, *_remove, *_authorize, *_connect;
-    NSString *_core, *_token, *_reviewToken, *_previous;
+    NSString *_core, *_token, *_request, *_reviewToken, *_previous;
     NSDictionary *_selection;
     BOOL _reserved, _editing, _changing, _cancelled, _interactive;
     int _lease;
@@ -53,7 +53,7 @@ static NSString *discoveryProviderName(NSString *provider) {
 - (void)resetReview {
     [self clearSecret];
     _selection = nil;
-    _reviewToken = _previous = nil;
+    _request = _reviewToken = _previous = nil;
     _interactive = NO;
     _configure.enabled = _write.enabled = _remove.enabled = _authorize.enabled = _secret.enabled = NO;
 }
@@ -178,6 +178,7 @@ static NSString *discoveryProviderName(NSString *provider) {
 
 - (void)invalidateReview {
     [self resetReview];
+    _review.enabled = _provider.enabled = _model.enabled = _editing && !_changing;
     _target.stringValue = @"提供方或模型已调整，请重新核对目标。";
 }
 
@@ -185,9 +186,10 @@ static NSString *discoveryProviderName(NSString *provider) {
     if (!_editing || _changing || !_token) return;
     [self resetReview];
     _review.enabled = _provider.enabled = _model.enabled = NO;
+    _request = NSUUID.UUID.UUIDString;
     NSString *provider = _provider.indexOfSelectedItem == 1 ? @"openai" : @"dashscope";
     NSString *model = _model.stringValue;
-    self.send(@{@"action":@"discovery_target", @"token":_token, @"provider":provider,
+    self.send(@{@"action":@"discovery_target", @"token":_token, @"provider":provider, @"request":_request,
                 @"model":model.length ? model : NSNull.null});
 }
 
@@ -277,10 +279,10 @@ static NSString *discoveryProviderName(NSString *provider) {
         _editing = YES;
         _review.enabled = _provider.enabled = _model.enabled = _connect.enabled = YES;
         _status.stringValue = @"自有连接已停止。选择提供方并核对完整接收地址后，可保存设置或管理专用凭据。";
-    } else if ([kind isEqual:@"discovery_target_error"] && [_token isEqual:message[@"token"]]) {
+    } else if ([kind isEqual:@"discovery_target_error"] && [_token isEqual:message[@"token"]] && [_request isEqual:message[@"request"]]) {
         _review.enabled = _provider.enabled = _model.enabled = YES;
         _target.stringValue = message[@"message"];
-    } else if ([kind isEqual:@"discovery_target"] && [_token isEqual:message[@"token"]]) {
+    } else if ([kind isEqual:@"discovery_target"] && [_token isEqual:message[@"token"]] && [_request isEqual:message[@"request"]]) {
         _selection = message[@"selected"];
         _reviewToken = message[@"review"];
         _review.enabled = _provider.enabled = _model.enabled = YES;

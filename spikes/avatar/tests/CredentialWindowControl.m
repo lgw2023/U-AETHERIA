@@ -46,14 +46,20 @@ int main(int argc, const char **argv) {
                 visit(window,0,controls,labels);
                 if ([action isEqual:@"status"]) {
                     NSMutableDictionary *buttons = [NSMutableDictionary new];
+                    NSString *selection = @"";
                     for (id control in controls) {
                         AXUIElementRef node = (__bridge AXUIElementRef)control;
-                        if (![attribute(node,kAXRoleAttribute) isEqual:@"AXButton"]) continue;
+                        NSString *role = attribute(node,kAXRoleAttribute);
+                        if ([role isEqual:@"AXPopUpButton"]) {
+                            NSString *value = attribute(node,kAXValueAttribute);
+                            if ([value isKindOfClass:NSString.class]) selection = value;
+                        }
+                        if (![role isEqual:@"AXButton"]) continue;
                         NSString *name = attribute(node,kAXTitleAttribute);
                         if (name.length) buttons[name] = attribute(node,kAXEnabledAttribute) ?: @NO;
                     }
                     NSDictionary *result = @{@"pid":@(app.processIdentifier),@"path":app.bundleURL.path,
-                                             @"labels":labels,@"buttons":buttons};
+                                             @"labels":labels,@"buttons":buttons,@"selection":selection};
                     NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
                     fwrite(json.bytes,1,json.length,stdout);
                     return 0;
@@ -76,9 +82,14 @@ int main(int argc, const char **argv) {
                             visit(element,0,items,[NSMutableArray new]);
                             for (id item in items) {
                                 AXUIElementRef option = (__bridge AXUIElementRef)item;
-                                if ([attribute(option,kAXRoleAttribute) isEqual:@"AXMenuItem"] &&
-                                    [attribute(option,kAXTitleAttribute) isEqual:choice])
-                                    return AXUIElementPerformAction(option,kAXPressAction) == kAXErrorSuccess ? 0 : 11;
+                                if (![attribute(option,kAXRoleAttribute) isEqual:@"AXMenuItem"] ||
+                                    ![attribute(option,kAXTitleAttribute) isEqual:choice]) continue;
+                                if (AXUIElementPerformAction(option,kAXPressAction) != kAXErrorSuccess) return 11;
+                                for (int j=0; j<30; ++j) {
+                                    [NSThread sleepForTimeInterval:.025];
+                                    if ([attribute(element,kAXValueAttribute) isEqual:choice]) return 0;
+                                }
+                                return 13;
                             }
                         }
                         return 12;
