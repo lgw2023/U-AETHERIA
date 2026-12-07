@@ -648,25 +648,18 @@ static NSString *discoverySummary(NSDictionary *state) {
     [self rpc:@"proactive_auto_followup_preview" fields:@{@"items":selection} done:^(NSDictionary *reply) {
         if (reply[@"error"]) { self->_notice.stringValue = reason(reply[@"error"]); return; }
         NSMutableArray *lines = [NSMutableArray arrayWithObject:
-            [NSString stringWithFormat:@"%@ · %@
-有效期自确认起最多 7 天，共 %@ 次。同角色自动邀请至少间隔 24 小时。
-每项最多一次，记忆较早到期时以记忆期限为准。",
+            [NSString stringWithFormat:@"%@ · %@\n有效期自确认起最多 7 天，共 %@ 次。同角色自动邀请至少间隔 24 小时。\n每项最多一次，记忆较早到期时以记忆期限为准。",
                 reply[@"character"], reply[@"conversation"], reply[@"maximum"]]];
         for (NSDictionary *item in reply[@"items"]) {
             NSString *deadline = autoDate(item[@"valid_until"]);
-            [lines addObject:[NSString stringWithFormat:@"%@ v%@
-%@
-「%@」%@",
+            [lines addObject:[NSString stringWithFormat:@"%@ v%@\n%@\n「%@」%@",
                 autoTopic(item[@"topic"]), item[@"memory_version"], item[@"content"], item[@"message"],
-                deadline.length ? [@"
-记忆有效至 " stringByAppendingString:deadline] : @""]];
+                deadline.length ? [@"\n记忆有效至 " stringByAppendingString:deadline] : @""]];
         }
         [lines addObject:@"确认后替换此角色此前的自动续聊计划。可在「查看自动续聊计划…」撤销单项或全部。邀请使用本机固定短句，模型出站为零。"];
         NSAlert *sheet = [NSAlert new];
         sheet.messageText = @"确认本机自动续聊";
-        sheet.accessoryView = autoText([lines componentsJoinedByString:@"
-
-"], @"自动续聊授权详情", 300);
+        sheet.accessoryView = autoText([lines componentsJoinedByString:@"\n\n"], @"自动续聊授权详情", 300);
         [sheet addButtonWithTitle:@"确认自动续聊"];
         [sheet addButtonWithTitle:@"取消"];
         self->_autoSheet = sheet;
@@ -707,9 +700,7 @@ static NSString *discoverySummary(NSDictionary *state) {
         } else [lines addObject:@"此会话没有自动续聊计划。可从「有效记忆」逐项选择。"];
         NSAlert *sheet = [NSAlert new];
         sheet.messageText = @"本机自动续聊计划";
-        NSScrollView *details = autoText([lines componentsJoinedByString:@"
-
-"], @"自动续聊计划详情", 190);
+        NSScrollView *details = autoText([lines componentsJoinedByString:@"\n\n"], @"自动续聊计划详情", 190);
         if (choices.numberOfItems) {
             NSView *accessory = [[NSView alloc] initWithFrame:NSMakeRect(0,0,450,224)];
             [details setFrameOrigin:NSMakePoint(0,34)];
