@@ -85,6 +85,160 @@ class ProactiveTests(TestCase):
         self.stage(event, "displayed", STAGES)
         return event
 
+    def set_pacing(self, adaptive=True, enabled=True):
+        status = self.status()
+        self.key += 1
+        return self.command("proactive_configure", request_key=f"key-{self.key}",
+                            expected_version=status["settings"]["version"],
+                            change=dict(enabled=enabled, frequency="hourly", quiet_start=None, quiet_end=None,
+                                        adaptive_pacing=adaptive, stamp=status["stamp"]))
+
+    def next_displayed(self):
+        self.due()
+        event = self.event()
+        self.assertEqual(self.surface("claim", event_id=event)["status"], "claimed")
+        self.assertEqual(self.stage(event, "displayed", STAGES)["status"], "displayed")
+        return event
+
+    def test_pacing_default_off_keeps_original_interval(self):
+        self.change()
+        self.assertFalse(self.status()["settings"]["adaptive_pacing"])
+        for _ in range(2):
+            event = self.next_displayed()
+            before = self.status()["settings"]
+            self.assertEqual(self.stage(event, "closed"), {"status": "closed"})
+            self.assertEqual(self.status()["settings"], before)
+
+    def test_pacing_two_closes_delays_once_and_continue_breaks_pair(self):
+        self.set_pacing()
+        interval = FREQUENCIES["hourly"]
+        first = self.next_displayed()
+        before = self.status()["settings"]["next_due"]
+        self.stage(first, "closed")
+        self.assertEqual(self.status()["settings"]["next_due"], before)
+        second = self.next_displayed()
+        before = self.status()["settings"]
+        self.stage(second, "closed")
+        delayed = self.status()["settings"]
+        self.assertEqual(delayed["next_due"], self.wall + 2 * interval)
+        self.assertEqual(delayed["version"], before["version"])
+        self.assertEqual(delayed["frequency"], before["frequency"])
+        self.assertEqual(delayed["grant_id"], before["grant_id"])
+        self.age(1000)
+        self.assertEqual(self.stage(second, "closed"), {"status": "closed"})
+        self.assertEqual(self.status()["settings"], delayed)
+        self.store.close()
+        self.store = Store(self.path)
+        self.open()
+        self.assertEqual(self.status()["settings"], delayed)
+        third = self.next_displayed()
+        ordinary = self.status()["settings"]["next_due"]
+        self.stage(third, "continued")
+        self.assertEqual(self.status()["settings"]["next_due"], ordinary)
+        fourth = self.next_displayed()
+        ordinary = self.status()["settings"]["next_due"]
+        self.stage(fourth, "closed")
+        self.assertEqual(self.status()["settings"]["next_due"], ordinary)
+        self.assertEqual(self.store.db.execute("SELECT count(*) FROM proactive_attempts").fetchone()[0], 0)
+
+    def test_pacing_timeout_and_settings_revision_break_pair(self):
+        self.set_pacing()
+        self.stage(self.next_displayed(), "closed")
+        expired = self.next_displayed()
+        self.age(TTL + 1)
+        self.surface()
+        self.assertEqual(self.surface("event", event_id=expired)["status"], "expired")
+        event = self.next_displayed()
+        ordinary = self.status()["settings"]["next_due"]
+        self.stage(event, "closed")
+        self.assertEqual(self.status()["settings"]["next_due"], ordinary)
+        self.set_pacing()
+        event = self.next_displayed()
+        ordinary = self.status()["settings"]["next_due"]
+        self.stage(event, "closed")
+        self.assertEqual(self.status()["settings"]["next_due"], ordinary)
+
+    def test_pacing_non_displayed_events_do_not_count(self):
+        self.set_pacing()
+        self.stage(self.next_displayed(), "closed")
+        self.due()
+        claimed = self.event()
+        self.surface("claim", event_id=claimed)
+        self.assertEqual(self.stage(claimed, "closed"), {})
+        self.stage(claimed, "failed")
+        second = self.next_displayed()
+        self.stage(second, "closed")
+        self.assertEqual(self.status()["settings"]["next_due"], self.wall + 2 * FREQUENCIES["hourly"])
+
+    def test_pacing_is_role_scoped(self):
+        self.set_pacing()
+        self.stage(self.next_displayed(), "closed")
+        original, fields = self.scope, self.fields
+        previous = self.proactive.settings(original)
+        self.surface("retire")
+        peer = self.store.identity.create({"display_name": "同名角色"})["character_id"]
+        self.scope = self.store.conversations.scope(peer, self.store.conversations.create(peer)["conversation_id"])
+        self.fields = self.scope._asdict()
+        try:
+            self.set_pacing()
+            event = self.next_displayed()
+            ordinary = self.status()["settings"]["next_due"]
+            self.stage(event, "closed")
+            self.assertEqual(self.status()["settings"]["next_due"], ordinary)
+            self.assertEqual(self.proactive.settings(original), previous)
+        finally:
+            self.surface("retire")
+            self.scope, self.fields = original, fields
+
+    def test_pacing_disable_preserves_due_and_requires_opt_in_again(self):
+        self.set_pacing()
+        self.stage(self.next_displayed(), "closed")
+        self.stage(self.next_displayed(), "closed")
+        delayed = self.status()["settings"]["next_due"]
+        self.set_pacing(adaptive=False)
+        self.assertFalse(self.status()["settings"]["adaptive_pacing"])
+        self.assertEqual(self.status()["settings"]["next_due"], delayed)
+        self.set_pacing()
+        self.set_pacing(enabled=False)
+        self.change()
+        self.assertFalse(self.status()["settings"]["adaptive_pacing"])
+
+    def test_pacing_invalid_type_and_atomic_settlement(self):
+        with self.assertRaisesRegex(Rejected, "invalid_request"):
+            self.set_pacing(adaptive=1)
+        self.set_pacing()
+        self.stage(self.next_displayed(), "closed")
+        second = self.next_displayed()
+        before = self.status()["settings"]
+        with self.store.db:
+            self.store.db.execute("""
+                CREATE TRIGGER pacing_failure BEFORE UPDATE OF next_due ON proactive_settings
+                WHEN NEW.next_due > OLD.next_due
+                BEGIN SELECT RAISE(ABORT,'fixture'); END
+            """)
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.stage(second, "closed")
+        self.assertEqual(self.status()["settings"], before)
+        self.assertEqual(self.surface("event", event_id=second)["status"], "displayed")
+        with self.store.db:
+            self.store.db.execute("DROP TRIGGER pacing_failure")
+        self.stage(second, "closed")
+        self.assertEqual(self.status()["settings"]["next_due"], self.wall + 2 * FREQUENCIES["hourly"])
+
+    def test_v23_pacing_migration_keeps_old_settings(self):
+        from unittest.mock import patch
+        path = self.path.with_name("v23.sqlite")
+        with patch("aetheria_m0.store.VERSION", 23), closing(Store(path)) as old:
+            character = old.identity.create({"display_name": "迁移角色"})["character_id"]
+            scope = old.conversations.scope(character, old.conversations.create(character)["conversation_id"])
+            with old.db:
+                old.db.execute("INSERT INTO proactive_settings VALUES(?,?,4,1,'rare',60,120,NULL,12345,'local',NULL)", scope[:2])
+            before = tuple(old.db.execute("SELECT * FROM proactive_settings").fetchone())
+        with closing(Store(path)) as upgraded:
+            self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0], 24)
+            self.assertEqual(tuple(upgraded.db.execute("SELECT * FROM proactive_settings").fetchone()), before + (0,))
+            self.assertEqual(upgraded.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+
     def approved_for_followup(self, text="我喜欢咖啡", **fields):
         self.key += 1
         char = self.scope.character_id

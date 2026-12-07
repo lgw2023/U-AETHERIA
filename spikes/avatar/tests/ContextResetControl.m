@@ -171,6 +171,12 @@ int main(int argc, const char **argv) {
                     BOOL current = [attr(enabled,kAXValueAttribute) boolValue];
                     return current == (atoi(argv[5]) != 0) ? 0 : press(enabled);
                 }
+                if ([action isEqual:@"companion-adaptive"] && argc == 6) {
+                    id box = find(window,@"AXCheckBox",@"连续两次关闭气泡后，延长下次搭话间隔",12);
+                    if (!box) return 6;
+                    BOOL current = [attr(box,kAXValueAttribute) boolValue];
+                    return current == (atoi(argv[5]) != 0) ? 0 : press(box);
+                }
                 if ([action isEqual:@"companion-segment"] && argc == 6) {
                     NSString *label = [NSString stringWithUTF8String:argv[5]];
                     return press(find(window,@"AXRadioButton",label,12) ?: find(window,@"AXButton",label,12));

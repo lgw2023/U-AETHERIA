@@ -92,9 +92,13 @@ class Proactive:
                               scope[:2]).fetchone()
         if row is None:
             return dict(version=1, enabled=False, frequency="occasional", quiet_start=None, quiet_end=None,
-                        paused_until=None, next_due=None, content_mode="local", grant_id=None)
-        return {k: bool(row[k]) if k == "enabled" else row[k] for k in
-                ("version", "enabled", "frequency", "quiet_start", "quiet_end", "paused_until", "next_due", "content_mode", "grant_id")}
+                        paused_until=None, next_due=None, content_mode="local", grant_id=None, adaptive_pacing=False)
+        result = {k: bool(row[k]) if k == "enabled" else row[k] for k in
+                  ("version", "enabled", "frequency", "quiet_start", "quiet_end", "paused_until", "next_due", "content_mode", "grant_id")}
+        # A role disabled by the character permission fence must not silently
+        # restore its former opt-in through an older client's enable request.
+        result["adaptive_pacing"] = bool(row["enabled"] and row["adaptive_pacing"])
+        return result
 
     def target(self, scope):
         character = self.store.identity.get(scope.character_id)
@@ -240,13 +244,16 @@ class Proactive:
                                     scope[:2])
             settings["version"] += 1
             self.db.execute("""
-                INSERT INTO proactive_settings VALUES (?,?,?,?,?,?,?,?,?,?,?)
+                INSERT INTO proactive_settings(owner_id,character_id,version,enabled,frequency,quiet_start,
+                    quiet_end,paused_until,next_due,content_mode,grant_id,adaptive_pacing)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(owner_id,character_id) DO UPDATE SET version=excluded.version, enabled=excluded.enabled,
                   frequency=excluded.frequency,quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,
                   paused_until=excluded.paused_until,next_due=excluded.next_due,
-                  content_mode=excluded.content_mode,grant_id=excluded.grant_id
+                  content_mode=excluded.content_mode,grant_id=excluded.grant_id,adaptive_pacing=excluded.adaptive_pacing
             """, (*scope[:2], *(settings[k] for k in ("version", "enabled", "frequency", "quiet_start",
-                                                     "quiet_end", "paused_until", "next_due", "content_mode", "grant_id"))))
+                                                     "quiet_end", "paused_until", "next_due", "content_mode", "grant_id",
+                                                     "adaptive_pacing"))))
             event = self.open_event()
             if event and (event["owner_id"], event["character_id"]) == scope[:2]:
                 self.end(event, now, "suppressed", "settings_changed")
@@ -261,20 +268,47 @@ class Proactive:
                 raise Rejected("invalid_request")
             settings["paused_until"] = now + minutes * 60_000 if minutes else None
             return
-        if change.keys() != {"enabled", "frequency", "quiet_start", "quiet_end"}:
+        if change.keys() - {"adaptive_pacing"} != {"enabled", "frequency", "quiet_start", "quiet_end"}:
             raise Rejected("invalid_request")
         enabled, frequency = change["enabled"], change["frequency"]
+        adaptive = change.get("adaptive_pacing", settings["adaptive_pacing"])
         start, end = change["quiet_start"], change["quiet_end"]
-        if (type(enabled) is not bool or not isinstance(frequency, str) or frequency not in self.frequencies
+        if (type(enabled) is not bool or type(adaptive) is not bool or not isinstance(frequency, str) or frequency not in self.frequencies
                 or not ((start is None and end is None) or
                         (type(start) is int and type(end) is int and 0 <= start < 1440 and 0 <= end < 1440 and start != end))):
             raise Rejected("invalid_request")
         due = settings["next_due"]
         if enabled and (not settings["enabled"] or frequency != settings["frequency"]):
             due = max(due or 0, now + self.frequencies[frequency])
-        settings.update(enabled=enabled, frequency=frequency, quiet_start=start, quiet_end=end, next_due=due)
+        settings.update(enabled=enabled, frequency=frequency, quiet_start=start, quiet_end=end, next_due=due,
+                        adaptive_pacing=enabled and adaptive)
         if not enabled:
             settings["paused_until"] = None
+
+    def extend_after_close(self, event, now):
+        # This runs in the displayed event's settlement transaction. Inspect
+        # only the last two actually displayed events under this exact settings
+        # revision; a timeout or Continue breaks the pair. Suppressed offers
+        # that never displayed are not user feedback.
+        target = (event["owner_id"], event["character_id"])
+        settings = self.settings(target)
+        if not settings["adaptive_pacing"] or settings["version"] != event["settings_version"]:
+            return
+        rows = self.db.execute("""
+            SELECT event_id,status,outcome FROM proactive_events
+            WHERE (owner_id,character_id,permission_version,settings_version)=(?,?,?,?)
+              AND displayed_at IS NOT NULL
+            ORDER BY rowid DESC LIMIT 2
+        """, (*target, event["permission_version"], event["settings_version"])).fetchall()
+        if (len(rows) != 2 or rows[0]["event_id"] != event["event_id"]
+                or any((row["status"], row["outcome"]) != ("closed", "user") for row in rows)):
+            return
+        deadline = now + 2 * self.frequencies[settings["frequency"]]
+        self.db.execute("""
+            UPDATE proactive_settings SET next_due=max(next_due,?)
+            WHERE (owner_id,character_id)=(?,?) AND enabled=1 AND adaptive_pacing=1
+              AND version=? AND next_due IS NOT NULL
+        """, (deadline, *target, settings["version"]))
 
     def open_event(self):
         return self.db.execute("""
@@ -594,6 +628,8 @@ class Proactive:
             return receipt
         if stages == [] and action in ("closed", "continued") and event["status"] == "displayed":
             self.end(event, now, action, "user")
+            if action == "closed":
+                self.extend_after_close(event, now)
             return {"status": action}
         if stages == [] and action == "failed" and event["status"] == "claimed":
             self.end(event, now, "suppressed", "native_unavailable")

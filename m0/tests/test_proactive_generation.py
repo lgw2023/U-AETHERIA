@@ -177,6 +177,32 @@ class GenerationTests(unittest.TestCase):
         attempts = db.execute("SELECT event_id,grant_id,generation FROM proactive_attempts").fetchall()
         self.assertEqual([tuple(row) for row in attempts], [(event_id, saved["grant_id"], "speak")])
 
+    def test_model_close_feedback_delays_without_changing_grant(self):
+        saved = self.configure({**self.authorize(total=2), "adaptive_pacing": True})
+        db = self.store.db
+        for index in range(2):
+            event_id = self.opportunity()["event_id"]
+            # Simulate completed generation; use real admission and settlement.
+            with db:
+                db.execute("UPDATE proactive_events SET message=? WHERE event_id=?", ("有空聊聊吗？", event_id))
+                self.driver.finish(event_id, "speak")
+            delivery = {"surface_id": "surface", "event_id": event_id}
+            self.assertEqual(self.policy.delivery("proactive_claim", self.scope, delivery)["status"], "claimed")
+            self.assertEqual(self.policy.delivery("proactive_settle", self.scope,
+                {**delivery, "action": "displayed", "stages": STAGES})["status"], "displayed")
+            before = self.policy.settings(self.scope)["next_due"]
+            self.assertEqual(self.policy.delivery("proactive_settle", self.scope,
+                {**delivery, "action": "closed", "stages": []}), {"status": "closed"})
+            after = self.policy.settings(self.scope)
+            settled = db.execute("SELECT settled_at FROM proactive_events WHERE event_id=?", (event_id,)).fetchone()[0]
+            expected = max(before, settled + 2 * self.policy.frequencies["hourly"]) if index else before
+            self.assertEqual(after["next_due"], expected)
+            self.assertEqual(after["grant_id"], saved["grant_id"])
+            self.assertEqual(after["version"], saved["version"])
+        review = self.driver.review(self.scope)
+        self.assertEqual((review["authorized"], review["max_calls"], review["used"]), (True, 2, 2))
+        self.assertEqual(tuple(db.execute("SELECT count(*),count(sent_at) FROM proactive_attempts").fetchone()), (2, 0))
+
     def test_transaction_rolls_back_grant_and_cooldown(self):
         db = self.store.db
         db.execute("""CREATE TEMP TRIGGER break_receipt BEFORE INSERT ON proactive_receipts
