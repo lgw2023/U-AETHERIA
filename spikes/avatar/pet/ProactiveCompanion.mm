@@ -57,7 +57,7 @@ static NSString *clockText(id number) {
     double _pauseNoticeUntil;
     NSTextField *_tipReason;
     NSWindow *_settingsWindow;
-    NSButton *_enable, *_save, *_pause, *_pauseLong, *_resume, *_refresh;
+    NSButton *_enable, *_adaptive, *_save, *_pause, *_pauseLong, *_resume, *_refresh;
     NSPopUpButton *_frequency, *_mode, *_budget;
     NSButton *_style, *_preference;
     NSTextField *_sourceLabel, *_contextLabel;
@@ -423,7 +423,7 @@ static NSString *clockText(id number) {
 - (void)continueChat:(id)sender { [self endTip:@"continued" then:self.openChat]; }
 
 - (void)buildSettings {
-    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,580)
+    _settingsWindow = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,590,620)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable backing:NSBackingStoreBuffered defer:NO];
     _settingsWindow.releasedWhenClosed = NO;
     _settingsWindow.title = @"主动陪伴 · 本机实验";
@@ -431,6 +431,9 @@ static NSString *clockText(id number) {
     _enable = [NSButton checkboxWithTitle:@"对此角色启用主动陪伴" target:nil action:nil];
     _frequency = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_frequency addItemsWithTitles:@[@"较常 · 每小时", @"适中 · 每 3 小时", @"较少 · 每 6 小时"]];
+    _adaptive = [NSButton checkboxWithTitle:@"连续两次关闭气泡后，延长下次搭话间隔" target:nil action:nil];
+    _adaptive.accessibilityLabel = _adaptive.title;
+    _adaptive.toolTip = @"仅使用本机已展示气泡的关闭反馈，下次最早间隔为所选间隔的两倍；不会自动提高频率。";
     _mode = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     [_mode addItemsWithTitles:@[@"本机固定短句", @"模型生成短句"]];
     _mode.accessibilityLabel = @"内容模式";
@@ -465,7 +468,7 @@ static NSString *clockText(id number) {
     NSStackView *root = [NSStackView stackViewWithViews:@[_scopeLabel, _status, _enable,
         [NSStackView stackViewWithViews:@[_mode, [NSTextField labelWithString:@"主动总额度"], _budget, _style, _preference]],
         [NSStackView stackViewWithViews:@[[NSTextField labelWithString:@"频率"], _frequency]],
-        quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, [NSStackView stackViewWithViews:@[_contextPause,_contextRevoke,_captureRevoke,_contextOff]], _contextLabel, followup, _latest]];
+        _adaptive, quiet, [NSStackView stackViewWithViews:@[_save, _refresh, _pause, _pauseLong, _resume]], context, [NSStackView stackViewWithViews:@[_contextPause,_contextRevoke,_captureRevoke,_contextOff]], _contextLabel, followup, _latest]];
     root.orientation = NSUserInterfaceLayoutOrientationVertical;
     root.alignment = NSLayoutAttributeLeading;
     root.spacing = 12;
@@ -505,6 +508,7 @@ static NSString *clockText(id number) {
     BOOL active = [_settings[@"active"] boolValue] && !_settingsBusy;
     BOOL enabled = [settings[@"enabled"] boolValue];
     _enable.enabled = _frequency.enabled = _start.enabled = _end.enabled = _save.enabled = active;
+    _adaptive.enabled = active && !_adaptive.hidden;
     _mode.enabled = active && _settings[@"model"] != nil;
     BOOL model = _mode.indexOfSelectedItem == 1;
     _budget.enabled = active && model;
@@ -526,6 +530,9 @@ static NSString *clockText(id number) {
     _scopeLabel.stringValue = _settings ? [NSString stringWithFormat:@"%@ · %@", response[@"character"], response[@"conversation"]] :
         @"请选择有效的角色与会话";
     _enable.state = enabled ? NSControlStateValueOn : NSControlStateValueOff;
+    _adaptive.hidden = ![row[@"adaptive_pacing"] isKindOfClass:NSNumber.class];
+    _adaptive.state = [row[@"adaptive_pacing"] isKindOfClass:NSNumber.class] && [row[@"adaptive_pacing"] boolValue]
+        ? NSControlStateValueOn : NSControlStateValueOff;
     [_mode selectItemAtIndex:[row[@"content_mode"] isEqual:@"model"] ? 1 : 0];
     NSDictionary *model = response[@"model"];
     [_budget selectItemAtIndex:MAX(0, MIN(7, [model[@"max_calls"] integerValue] - 1))];
@@ -559,6 +566,12 @@ static NSString *clockText(id number) {
         NSDate *until = [NSDate dateWithTimeIntervalSince1970:[row[@"paused_until"] doubleValue]/1000];
         _status.stringValue = [@"已暂停至 " stringByAppendingString:
             [NSDateFormatter localizedStringFromDate:until dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
+    }
+    if (enabled && [row[@"adaptive_pacing"] isKindOfClass:NSNumber.class] &&
+        [row[@"adaptive_pacing"] boolValue] && [row[@"next_due"] isKindOfClass:NSNumber.class]) {
+        NSDate *next = [NSDate dateWithTimeIntervalSince1970:[row[@"next_due"] doubleValue]/1000];
+        _status.stringValue = [_status.stringValue stringByAppendingFormat:@"\n下次搭话机会不早于 %@",
+            [NSDateFormatter localizedStringFromDate:next dateStyle:NSDateFormatterShortStyle timeStyle:NSDateFormatterShortStyle]];
     }
     id last = response[@"last"];
     _latest.stringValue = [last isKindOfClass:NSDictionary.class] ?
@@ -677,6 +690,7 @@ static NSString *clockText(id number) {
         return;
     }
     NSMutableDictionary *change = [@{@"enabled":@(enabled), @"frequency":frequencies()[_frequency.indexOfSelectedItem]} mutableCopy];
+    if (!_adaptive.hidden) change[@"adaptive_pacing"] = @(_adaptive.state == NSControlStateValueOn);
     if (start) { change[@"quiet_start"] = start; change[@"quiet_end"] = end; }
     BOOL model = _mode.indexOfSelectedItem == 1;
     if (model) change[@"content_mode"] = @"model";

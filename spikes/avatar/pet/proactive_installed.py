@@ -272,6 +272,78 @@ def installed_discovery_status(core, scope, act, press, endpoint, progress):
     return dict(**progress, **counts, real_provider_http=0)
 
 
+def installed_adaptive_pacing(core, scope, act, press, endpoint, *, resident):
+    def settings():
+        return ipc(core, "proactive_status", **scope._asdict())["settings"]
+
+    def rows():
+        return [r for r in ledger(core) if r["character_id"] == scope.character_id]
+
+    def state():
+        return act("companion-state", SETTINGS)
+
+    assert not settings()["adaptive_pacing"] and not settings()["enabled"]
+    press("inspect")
+    press("open-companion")
+    press("companion-check", SETTINGS, "1")
+    press("companion-adaptive", SETTINGS, "1")
+    press("companion-press", SETTINGS, "保存")
+    press("companion-press", SETTINGS, "启用")
+    initial = until(settings, lambda r: r["enabled"] and r["adaptive_pacing"])
+    until(state, lambda r: r and any("下次搭话机会不早于" in t for t in r["labels"]))
+    press("close-window", SETTINGS)
+    press("close-window", "快捷聊天")
+    observed = []
+    seen = set()
+    interval = None
+    for action in ("closed", "closed", "continued", "closed"):
+        recent = until(rows, lambda rs: any(r["status"] == "displayed" and r["event_id"] not in seen for r in rs), 70)
+        event, = [r for r in recent if r["status"] == "displayed" and r["event_id"] not in seen]
+        seen.add(event["event_id"])
+        bubble = until(lambda: act("companion-state", BUBBLE),
+                       lambda r: r and event["message"] in r["labels"])
+        assert not bubble["focused"]
+        before = settings()
+        interval = interval or before["next_due"] - event["created_at"]
+        assert interval == 20_000
+        if len(observed) == 2:
+            # No intervening opportunity before the extended cooldown.
+            assert event["due_at"] == observed[-1]["after"]["next_due"]
+            assert not any(observed[-1]["event"]["created_at"] < r["created_at"] < event["created_at"] for r in recent)
+        press("companion-press", BUBBLE, "继续聊天" if action == "continued" else "关闭")
+        settled = until(rows, lambda rs: any(r["event_id"] == event["event_id"] and r["status"] == action for r in rs))
+        row, = [r for r in settled if r["event_id"] == event["event_id"]]
+        assert row["outcome"] == "user"
+        after = settings()
+        expected = max(before["next_due"], row["settled_at"] + 2 * interval) if len(observed) == 1 else before["next_due"]
+        assert after["next_due"] == expected and after["version"] == initial["version"]
+        assert after["frequency"] == initial["frequency"] and after["grant_id"] == initial["grant_id"]
+        observed.append(dict(event=row, before=before, after=after, bubble=bubble))
+        if action == "continued":
+            chat = press("inspect")
+            assert chat["history"] == "" and chat["draft"] == ""
+            press("close-window", "快捷聊天")
+
+    press("open-companion")
+    window = until(state, lambda r: r and any("下次搭话机会不早于" in t for t in r["labels"]))
+    before = settings()
+    press("companion-adaptive", SETTINGS, "0")
+    press("companion-press", SETTINGS, "保存")
+    disabled = until(settings, lambda r: not r["adaptive_pacing"])
+    assert disabled["next_due"] == before["next_due"] and disabled["enabled"]
+    if resident:
+        press("companion-press", SETTINGS, "暂停 1 小时")
+        until(settings, lambda r: r["paused_until"])
+    else:
+        press("companion-check", SETTINGS, "0")
+        press("companion-press", SETTINGS, "保存")
+        until(settings, lambda r: not r["enabled"])
+    press("close-window", SETTINGS)
+    assert not endpoint.requests and cash(core) == [0, 0, 0]
+    return dict(initial=initial, feedback=observed, disabled=disabled, window=window,
+                loopback_http=0, proactive_http=0, real_provider_http=0)
+
+
 def installed_followup(core, scope, act, press, endpoint, *, resident):
     from aetheria_m0.proactive import FOLLOWUP_MESSAGES
     from memory_acceptance import review, seed
@@ -777,6 +849,12 @@ def run(opts):
                     installed = installed_selection_sequence(core, scope, out, act, press, endpoint)
                 elif opts.assisted:
                     installed = installed_assisted(core, scope, act, press, endpoint)
+                elif opts.adaptive_pacing:
+                    installed = installed_adaptive_pacing(core, scope, act, press, endpoint, resident=bool(opts.resident_seconds))
+                    if opts.resident_seconds:
+                        installed["residency"] = followup_residency(opts, out, core, dict(
+                            bootstrap=bootstrap_pid, renderer=pid, host=initial["host_pid"],
+                            core=initial["core_pid"]), endpoint)
                 elif opts.followup:
                     installed = installed_followup(core, scope, act, press, endpoint, resident=bool(opts.resident_seconds))
                     if opts.resident_seconds:
@@ -866,13 +944,13 @@ def run(opts):
             ipc(core,"stop")
             assert host.wait(timeout=15) == 0
     pids = {bootstrap_pid,pid,initial["host_pid"],initial["core_pid"],initial["dsh_pid"]}
-    if opts.followup and opts.resident_seconds:
+    if (opts.followup or opts.adaptive_pacing) and opts.resident_seconds:
         pids.update(installed["residency"]["observed_dsh_pids"])
     for owned in pids:
         asyncio.run(gone(owned))
-    if opts.bubble_pause or opts.discovery_status or opts.followup:
+    if opts.bubble_pause or opts.discovery_status or opts.followup or opts.adaptive_pacing:
         assert not (core / "host.sock").exists()
-    if opts.discovery_status or opts.bubble_pause or opts.followup or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
+    if opts.discovery_status or opts.bubble_pause or opts.followup or opts.adaptive_pacing or opts.social or opts.assisted or opts.selection_sequence or opts.reflection or opts.continuous:
         save(out/"summary.json",dict(app=str(app),source=manifest["source"],cdhash=codesign(app),**installed,
                                     renderer=pid,pids_gone=sorted(pids),exits=exits,launcher=launcher))
         return
@@ -895,13 +973,17 @@ if __name__ == "__main__":
                      help="pause a displayed bubble for one hour; add --model for a loopback-generated bubble")
     cli.add_argument("--social", action="store_true")
     cli.add_argument("--followup", action="store_true")
+    cli.add_argument("--adaptive-pacing", action="store_true")
     cli.add_argument("--resident-seconds", type=int, default=0)
     cli.add_argument("--model", action="store_true")
     cli.add_argument("--display-uuid")
     cli.add_argument("--node", type=Path)
     args = cli.parse_args()
-    if args.resident_seconds < 0 or (args.resident_seconds and not args.followup):
-        cli.error("--resident-seconds requires --followup")
+    if args.resident_seconds < 0 or (args.resident_seconds and not (args.followup or args.adaptive_pacing)):
+        cli.error("--resident-seconds requires --followup or --adaptive-pacing")
+    if args.adaptive_pacing and any((args.followup, args.assisted, args.selection_sequence, args.reflection,
+                                      args.continuous, args.bubble_pause, args.model, args.discovery_status, args.social)):
+        cli.error("--adaptive-pacing is a separate installed-app scenario")
     if args.followup and any((args.assisted, args.selection_sequence, args.reflection, args.continuous,
                                args.bubble_pause, args.model, args.discovery_status, args.social)):
         cli.error("--followup is a separate installed-app scenario")

@@ -259,5 +259,7 @@ class ContextTests(TestCase):
             with closing(Store(path)) as upgraded:
                 self.assertEqual(upgraded.db.execute("PRAGMA user_version").fetchone()[0],upgraded.schema_version)
                 for t,rows in before.items():
+                    if t == "proactive_settings":
+                        rows = [row + (0,) for row in rows]
                     self.assertEqual(list(map(tuple,upgraded.db.execute(f'SELECT * FROM "{t}"'))),rows,t)
                 self.assertFalse(upgraded.db.execute("SELECT * FROM proactive_idle_use").fetchall())
