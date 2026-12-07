@@ -9,42 +9,83 @@ import re
 import ssl
 from urllib.parse import urlsplit
 
-from .full_message_claim import PURPOSE
 from .identity import Rejected
 
-PROVIDERS = {
-    "dashscope": ("https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-                  "huawei_dashscope", "deepseek-v4.1-flash", 4096),
-    "openai": ("https://api.openai.com/v1/responses", "OPENAI_API_KEY", "gpt-6.2-sol", 4096),
-}
+from .discovery_credentials import CONFIG, PROVIDERS, managed_mode, managed_record, model_for, read_config
+from .discovery_credentials import target, valid_key
+
 REPLY_LIMIT = 128 * 1024
+_managed = None
+_scope = None
+
+
+def configure_handoff(scope, credential):
+    global _scope, _managed
+    _scope, _managed = scope, credential
+
+
+def configured(state):
+    if managed_mode(state):
+        row = managed_record(state, _scope or {})
+        return {**row["target"], "model": row["model"], "managed_revision": row["revision"],
+                "managed_generation": row["generation"], "max_tokens": PROVIDERS[row["target"]["provider"]][3]}, row["state"]
+    cfg = read_config(Path(state) / CONFIG)
+    if cfg is None:
+        provider = next((p for p, (_, ref, _, _) in PROVIDERS.items() if os.environ.get(ref)), None)
+        if provider is None:
+            return None, "unconfigured"
+        cfg = {"provider": provider}
+    if set(cfg) - {"provider", "model"}:
+        raise ValueError("invalid discovery configuration")
+    provider = cfg["provider"]
+    if "model" in cfg and cfg["model"] is None:
+        raise ValueError("invalid discovery model")
+    return dict(**target({}, provider), model=model_for(provider, cfg.get("model")), max_tokens=PROVIDERS[provider][3]), "environment"
+
+
+def key_for(plan):
+    if "managed_revision" in plan:
+        identity = target({k: plan[k] for k in ("owner_id", "host_id")}, plan["provider"])
+        if (_managed and _managed["target"] == identity and _managed["revision"] == plan["managed_revision"]
+                and _managed["generation"] == plan["managed_generation"] and valid_key(_managed["key"])):
+            return _managed["key"]
+        raise Rejected("memory_api_unconfigured")
+    key = os.environ.get(plan["credential_ref"], "")
+    if not re.fullmatch(r"[!-~]+", key):
+        raise Rejected("memory_api_unconfigured")
+    return key
+
+
+def status(state, scope):
+    managed = managed_mode(state)
+    result = {**scope, "source": "keychain" if managed else "environment",
+              "credential_state": "unconfigured", "recipient": None}
+    try:
+        plan, phase = configured(state)
+        if plan is None:
+            return result
+        result["recipient"] = {k: plan[k] for k in ("provider", "model", "messages_url", "credential_ref")}
+        if managed and phase != "present":
+            result["credential_state"] = phase
+        else:
+            key_for(plan)
+            result["credential_state"] = "ready"
+    except Rejected:
+        result["credential_state"] = "missing"
+    except (OSError, KeyError, ValueError, TypeError, RecursionError):
+        result["credential_state"] = "invalid"
+    return result
 
 
 def binding(state):
-    """The configuration selects a provider and model, never a credential destination."""
+    """Select only an official recipient, with credentials scoped to that source."""
     try:
-        path = Path(state) / "memory-api.json"
-        if path.exists():
-            with path.open("rb") as stream:
-                raw = stream.read(4097)
-            if len(raw) > 4096:
-                raise ValueError
-            cfg = json.loads(raw)
-            if not isinstance(cfg, dict) or set(cfg) - {"provider", "model"}:
-                raise ValueError
-            provider = cfg["provider"]
-        else:
-            cfg = {}
-            provider = next((p for p, (_, ref, _, _) in PROVIDERS.items() if os.environ.get(ref)), "dashscope")
-        url, ref, default, limit = PROVIDERS[provider]
-        model = cfg.get("model", default)
-        if not isinstance(model, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,95}", model):
-            raise ValueError
-        if not os.environ.get(ref):
+        plan, phase = configured(state)
+        if plan is None or phase not in ("environment", "present"):
             raise Rejected("memory_api_unconfigured")
-        return dict(purpose=PURPOSE, provider=provider, model=model, messages_url=url,
-                    credential_ref=ref, max_tokens=limit)
-    except (OSError, TypeError, ValueError, KeyError):
+        key_for(plan)
+        return plan
+    except (OSError, TypeError, ValueError, KeyError, RecursionError):
         raise Rejected("memory_api_unconfigured") from None
 
 
@@ -88,15 +129,13 @@ class BufferedReply:
 
 
 async def infer(plan, instruction, source, before_send):
+    key = key_for(plan)
     url = urlsplit(plan["messages_url"])
     body = json.dumps(payload(plan, instruction, source), ensure_ascii=False).encode()
     try:
         async with asyncio.timeout(120):
             reader, writer = await asyncio.open_connection(url.hostname, 443, ssl=ssl.create_default_context())
             try:
-                key = os.environ.get(plan["credential_ref"], "")
-                if not re.fullmatch(r"[!-~]+", key):
-                    raise Rejected("memory_api_unconfigured")
                 headers = (f"POST {url.path} HTTP/1.1\r\nHost: {url.hostname}\r\nAuthorization: Bearer {key}\r\n"
                            f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n")
                 # No await between the final SQLite permission check and the write.

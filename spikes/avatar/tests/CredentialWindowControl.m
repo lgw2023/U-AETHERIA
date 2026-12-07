@@ -15,7 +15,8 @@ static void visit(AXUIElementRef element, unsigned depth, NSMutableArray *contro
         id label = attribute(element,kAXValueAttribute);
         if ([label isKindOfClass:NSString.class]) [labels addObject:label];
     }
-    if ([role isEqual:@"AXButton"] || [role isEqual:@"AXTextField"]) [controls addObject:(__bridge id)element];
+    if ([role isEqual:@"AXButton"] || [role isEqual:@"AXTextField"] || [role isEqual:@"AXPopUpButton"] ||
+        [role isEqual:@"AXMenuItem"]) [controls addObject:(__bridge id)element];
     for (id child in attribute(element,kAXChildrenAttribute)) visit((__bridge AXUIElementRef)child,depth+1,controls,labels);
 }
 
@@ -24,6 +25,8 @@ int main(int argc, const char **argv) {
         if (argc < 3 || !AXIsProcessTrusted()) return 2;
         NSString *path = [NSString stringWithUTF8String:argv[1]];
         NSString *action = [NSString stringWithUTF8String:argv[2]];
+        BOOL discovery = [action hasPrefix:@"discovery-"];
+        if (discovery) action = [action substringFromIndex:10];
         for (NSRunningApplication *app in [NSRunningApplication runningApplicationsWithBundleIdentifier:@"org.uaetheria.local"]) {
             if (![app.bundleURL.path isEqual:path]) continue;
             if ([action isEqual:@"quit"]) return [app terminate] ? 0 : 3;
@@ -32,7 +35,8 @@ int main(int argc, const char **argv) {
             CFRelease(ax);
             for (id item in windows) {
                 AXUIElementRef window = (__bridge AXUIElementRef)item;
-                if (![attribute(window,kAXTitleAttribute) isEqual:@"开始使用 · 本机连接"]) continue;
+                NSString *title = discovery ? @"记忆发现服务" : @"开始使用 · 本机连接";
+                if (![attribute(window,kAXTitleAttribute) isEqual:title]) continue;
                 if ([action isEqual:@"close"]) {
                     id button = attribute(window,kAXCloseButtonAttribute);
                     return button && AXUIElementPerformAction((__bridge AXUIElementRef)button,kAXPressAction)
@@ -41,7 +45,15 @@ int main(int argc, const char **argv) {
                 NSMutableArray *controls = [NSMutableArray array], *labels = [NSMutableArray array];
                 visit(window,0,controls,labels);
                 if ([action isEqual:@"status"]) {
-                    NSDictionary *result = @{@"pid":@(app.processIdentifier),@"path":app.bundleURL.path,@"labels":labels};
+                    NSMutableDictionary *buttons = [NSMutableDictionary new];
+                    for (id control in controls) {
+                        AXUIElementRef node = (__bridge AXUIElementRef)control;
+                        if (![attribute(node,kAXRoleAttribute) isEqual:@"AXButton"]) continue;
+                        NSString *name = attribute(node,kAXTitleAttribute);
+                        if (name.length) buttons[name] = attribute(node,kAXEnabledAttribute) ?: @NO;
+                    }
+                    NSDictionary *result = @{@"pid":@(app.processIdentifier),@"path":app.bundleURL.path,
+                                             @"labels":labels,@"buttons":buttons};
                     NSData *json = [NSJSONSerialization dataWithJSONObject:result options:0 error:nil];
                     fwrite(json.bytes,1,json.length,stdout);
                     return 0;
@@ -53,7 +65,29 @@ int main(int argc, const char **argv) {
                     if ([action isEqual:@"press"] && argc == 4 && [role isEqual:@"AXButton"] &&
                         [attribute(element,kAXTitleAttribute) isEqual:[NSString stringWithUTF8String:argv[3]]])
                         return AXUIElementPerformAction(element,kAXPressAction) == kAXErrorSuccess ? 0 : 4;
+                    if (argc == 4 && [action isEqual:@"select"] && [role isEqual:@"AXPopUpButton"] &&
+                        [attribute(element,kAXDescriptionAttribute) isEqual:discovery ? @"发现服务提供方" : @"连接方式"]) {
+                        NSString *choice = [NSString stringWithUTF8String:argv[3]];
+                        if ([attribute(element,kAXValueAttribute) isEqual:choice]) return 0;
+                        if (AXUIElementPerformAction(element,kAXPressAction) != kAXErrorSuccess) return 10;
+                        for (int i=0; i<30; ++i) {
+                            [NSThread sleepForTimeInterval:.025];
+                            NSMutableArray *items = [NSMutableArray new];
+                            visit(element,0,items,[NSMutableArray new]);
+                            for (id item in items) {
+                                AXUIElementRef option = (__bridge AXUIElementRef)item;
+                                if ([attribute(option,kAXRoleAttribute) isEqual:@"AXMenuItem"] &&
+                                    [attribute(option,kAXTitleAttribute) isEqual:choice])
+                                    return AXUIElementPerformAction(option,kAXPressAction) == kAXErrorSuccess ? 0 : 11;
+                            }
+                        }
+                        return 12;
+                    }
                     if (![role isEqual:@"AXTextField"]) continue;
+                    if ([action isEqual:@"model"] && discovery && argc == 4 &&
+                        [attribute(element,kAXDescriptionAttribute) isEqual:@"发现服务模型"])
+                        return AXUIElementSetAttributeValue(element,kAXValueAttribute,
+                            (__bridge CFStringRef)[NSString stringWithUTF8String:argv[3]]) == kAXErrorSuccess ? 0 : 5;
                     if ([action isEqual:@"core"] && argc == 4 &&
                         [attribute(element,kAXDescriptionAttribute) isEqual:@"Core 资料目录"])
                         return AXUIElementSetAttributeValue(element,kAXValueAttribute,

@@ -23,6 +23,9 @@ CONTENTS = RESOURCES.parent
 sys.path[:0] = [str(HERE), str(HERE.parent), str(CODE)]
 
 import credentials
+import discovery
+from aetheria_m0 import discovery_credentials as discovery_config
+from aetheria_m0.credential_binding import database_scope
 from aetheria_m0.credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION, SQLITE_FLAG
 from dependencies import digest, inspect
 from pet_window import Catalog, Runtime, owned_host, parser, supervise
@@ -200,7 +203,7 @@ class LocalRuntime(Runtime):
         route = state.get("route") or {}
         return dict(host="online" if state.get("host_pid") else "unavailable",
                     core="online" if state.get("core_pid") else "unavailable",
-                    **{k: state.get(k) for k in ("host_pid", "core_pid", "dsh_pid", "runtime", "adapter", "credential_loaded")},
+                    **{k: state.get(k) for k in ("host_pid", "core_pid", "dsh_pid", "runtime", "adapter", "credential_loaded", "memory_api_service")},
                     remaining_calls=route.get("remaining_calls"), grant=bool(route.get("grant")))
 
 
@@ -211,6 +214,7 @@ class Session:
         self.thread = self.runtime = None
         self.stop = threading.Event()
         self.host_process = self.preview = self.editor = None
+        self.discovery_preview = self.discovery_editor = self.discovery_pending = None
         self.load_reply = queue.Queue(maxsize=1)
         self.load_ticket = None
         self.probe = build["renderer"]["mode"] == "instrumentation"
@@ -237,8 +241,25 @@ class Session:
             return {BINDING:"null"}
         if selected is None:
             return None
+        reply = self.fetch_item(selected["account"])
+        env = {BINDING:json.dumps(selected["target"]), GENERATION:reply.get("generation", ""),
+               REVIEWED_REVISION:selected["revision"], SELECTION:selected["review_key"]}
+        # Node enabled its built-in SQLite module by default in 22.13 / 23.4.
+        version = self.build["dependencies"]["node"]["version"].removeprefix("v").split(".")
+        major, minor = map(int, version[:2])
+        if (major == 22 and minor < 13) or (major == 23 and minor < 4):
+            env[SQLITE_FLAG] = "1"
+        if reply.get("state") == "ok":
+            env[selected["target"]["credential_ref"]] = reply.pop("key")
+        journal = self.journal(ui, selected)
+        _, stamp = credentials.mutation_stamp(data["core"], selected["account"], self.probe)
+        note = credentials.reconciliation(journal, reply["state"], env[GENERATION], stamp)
+        emit("selection", selected=selected, state=reply["state"], recovery=note)
+        return env
+
+    def fetch_item(self, account, *, domain="text"):
         self.load_ticket = uuid4().hex
-        emit("load_item", account=selected["account"], ticket=self.load_ticket)
+        emit("load_item", account=account, ticket=self.load_ticket, domain=domain)
         try:
             deadline = time.monotonic() + 15
             while not self.stop.is_set() and time.monotonic() < deadline:
@@ -246,32 +267,27 @@ class Session:
                     reply = self.load_reply.get(timeout=.25)
                 except queue.Empty:
                     continue
-                if reply.get("ticket") != self.load_ticket:
-                    continue
-                env = {BINDING:json.dumps(selected["target"]), GENERATION:reply.get("generation", ""),
-                       REVIEWED_REVISION:selected["revision"], SELECTION:selected["review_key"]}
-                # Node enabled its built-in SQLite module by default in 22.13 / 23.4.
-                version = self.build["dependencies"]["node"]["version"].removeprefix("v").split(".")
-                major, minor = map(int, version[:2])
-                if (major == 22 and minor < 13) or (major == 23 and minor < 4):
-                    env[SQLITE_FLAG] = "1"
-                if reply.get("state") == "ok":
-                    env[selected["target"]["credential_ref"]] = reply.pop("key")
-                journal = self.journal(ui, selected)
-                _, stamp = credentials.mutation_stamp(data["core"], selected["account"], self.probe)
-                note = credentials.reconciliation(journal, reply["state"], env[GENERATION], stamp)
-                emit("selection", selected=selected, state=reply["state"], recovery=note)
-                return env
+                if reply.get("ticket") == self.load_ticket:
+                    return reply
             raise InterruptedError("启动已取消")
         finally:
             self.load_ticket = None
+
+    def load_discovery(self, core):
+        row = discovery.read(core) if discovery_config.managed_mode(core) else None
+        if row and row["state"] == "present":
+            reply = self.fetch_item(discovery_config.account(row["target"]), domain="discovery")
+            selected = discovery.handoff(row, reply)
+            emit("discovery_keychain", state=reply["state"] if selected or reply["state"] != "ok" else "conflict")
+            return selected
+        return None
 
     @staticmethod
     def journal(ui, selected):
         path = ui / ("credential-operation-" + selected["account"] + ".json")
         return json.loads(path.read_bytes()) if path.exists() else None
 
-    def current_review(self):
+    def owned_connection(self):
         runtime, host = self.runtime, self.host_process
         if not runtime or not runtime.active or not host or host.poll() is not None:
             raise ValueError("仅可管理本应用当前启动的连接")
@@ -279,6 +295,11 @@ class Session:
         status = asyncio.run(request(core, "status"))
         if status.get("host_pid") != host.pid or not status.get("core_pid"):
             raise ValueError("Host 归属已变化，请重新连接")
+        return runtime, status
+
+    def current_review(self):
+        runtime, status = self.owned_connection()
+        core = runtime.args.core_state
         selected = credentials.checked(self.saved)
         scope = {k:selected["target"][k] for k in ("owner_id","host_id")}
         service = asyncio.run(request(core, "service_status", **scope))
@@ -287,6 +308,23 @@ class Session:
                 or self.runtime is not runtime or not runtime.active):
             raise ValueError(credentials.STALE)
         return selected, runtime.generation, status
+
+    def stop_owned(self, generation, status):
+        self.stop.set()
+        self.thread.join(35)
+        if self.thread.is_alive() or self.host_process or self.runtime:
+            raise ValueError("自有连接仍在退出，请稍后重新核对")
+        receipt = json.loads((self.root/"connection-exit.json").read_bytes())
+        if (receipt["owned_host_pid"] != status["host_pid"] or receipt["generation"] != generation
+                or receipt["owned_host_exit"] != 0 or receipt["renderer_exit"] != 0):
+            raise ValueError("自有连接退出未确认，请重新连接后核对")
+        for name in ("host_pid", "core_pid", "dsh_pid"):
+            if status.get(name):
+                try:
+                    os.kill(status[name], 0)
+                except ProcessLookupError:
+                    continue
+                raise ValueError("自有执行链仍在运行")
 
     def manage(self, command):
         op = command["action"]
@@ -303,21 +341,7 @@ class Session:
             self.preview = None
             ui = Path(self.saved["ui"])
             save(ui, selected, "credential-draft.json")
-            self.stop.set()
-            self.thread.join(35)
-            if self.thread.is_alive() or self.host_process or self.runtime:
-                raise ValueError("自有连接仍在退出，请稍后重新核对")
-            receipt = json.loads((self.root/"connection-exit.json").read_bytes())
-            if (receipt["owned_host_pid"] != status["host_pid"] or receipt["generation"] != generation
-                    or receipt["owned_host_exit"] != 0 or receipt["renderer_exit"] != 0):
-                raise ValueError("自有连接退出未确认，请重新连接后核对")
-            for name in ("host_pid", "core_pid", "dsh_pid"):
-                if status.get(name):
-                    try:
-                        os.kill(status[name], 0)
-                    except ProcessLookupError:
-                        continue
-                    raise ValueError("自有执行链仍在运行")
+            self.stop_owned(generation, status)
             with credentials.disconnected(self.saved["core"]):
                 if credentials.checked(self.saved) != selected:
                     raise ValueError(credentials.STALE)
@@ -344,11 +368,93 @@ class Session:
             save(core, {"id":journal["id"]}, name)
             emit("credential_commit", token=command["token"], account=selected["account"], **journal)
 
+    def manage_discovery(self, command):
+        op = command["action"]
+        if op == "discovery_preview":
+            self.discovery_preview = None
+            service, token = None, None
+            if self.runtime and self.runtime.active:
+                core = self.runtime.args.core_state
+                if self.saved["mode"] == "owned":
+                    runtime, status = self.owned_connection()
+                    service = status.get("memory_api_service")
+                    if service:
+                        token = uuid4().hex
+                        self.discovery_preview = (token, runtime.generation, core, discovery_config.selection_snapshot(core))
+                else:
+                    status = asyncio.run(request(core, "status"))
+                    service = status.get("memory_api_service")
+                emit("discovery_preview", token=token, core=str(core), service=service,
+                     external=self.saved["mode"] == "attach")
+            else:
+                emit("discovery_preview", token=None, core=None, service=None, external=False)
+            return
+        if op == "discovery_stop":
+            runtime, status = self.owned_connection()
+            core = runtime.args.core_state
+            snapshot = discovery_config.selection_snapshot(core)
+            if self.discovery_preview != (command.get("token"), runtime.generation, core, snapshot):
+                raise ValueError(discovery.STALE)
+            self.discovery_preview = None
+            self.stop_owned(runtime.generation, status)
+            with credentials.disconnected(core):
+                if snapshot != discovery_config.selection_snapshot(core):
+                    raise ValueError(discovery.STALE)
+                self.discovery_editor = dict(token=uuid4().hex, core=core, scope=database_scope(core), snapshot=snapshot)
+            emit("discovery_edit", token=self.discovery_editor["token"], core=str(core))
+            return
+        if op == "discovery_cancel":
+            if not self.discovery_pending:
+                self.discovery_preview = self.discovery_editor = None
+            return
+        editor = self.discovery_editor
+        if not editor or command.get("token") != editor["token"] or self.runtime or self.host_process:
+            raise ValueError(discovery.STALE)
+        core = editor["core"]
+        if (self.saved["mode"] != "owned" or self.saved["core"] != str(core)
+                or database_scope(core) != editor["scope"]):
+            raise ValueError(discovery.STALE)
+        if op == "discovery_target":
+            if self.discovery_pending or editor["snapshot"] != discovery_config.selection_snapshot(core):
+                raise ValueError(discovery.STALE)
+            try:
+                choice = discovery.selected(core, command["provider"], command["model"])
+            except (ValueError, KeyError, TypeError):
+                raise ValueError("请选择受支持的发现服务，并核对模型名称。") from None
+            review = uuid4().hex
+            editor.update(choice=choice, review=review)
+            emit("discovery_target", token=editor["token"], review=review, selected=choice)
+        elif op == "discovery_begin":
+            # The native starter holds the same lock as Host until the commit reply.
+            operation, previous = command.get("operation"), command.get("previous")
+            if (self.discovery_pending or not editor.get("review") or editor["review"] != command.get("review")
+                    or editor["snapshot"] != discovery_config.selection_snapshot(core)
+                    or operation not in ("configure", "save", "remove")
+                    or not (previous == "" or discovery_config.valid_id(previous))):
+                raise ValueError(discovery.STALE)
+            choice = editor["choice"]
+            row = discovery.stage(core, choice, operation, previous, save)
+            if operation == "configure":
+                self.discovery_editor = None
+                emit("discovery_done", token=editor["token"], phase=row["state"], result="ok", operation=operation)
+            else:
+                self.discovery_pending = (row, operation)
+                emit("discovery_commit", token=editor["token"], account=choice["account"],
+                     previous=previous, operation=operation, id=row["revision"])
+        elif op == "discovery_finish":
+            if not self.discovery_pending:
+                raise ValueError(discovery.STALE)
+            pending, operation = self.discovery_pending
+            self.discovery_pending = self.discovery_editor = None
+            row = discovery.finish(core, pending, operation, command.get("result"), save)
+            emit("discovery_done", token=editor["token"], phase=row["state"],
+                 result=command.get("result"), operation=operation)
+
     def launch(self, command):
         if self.thread and self.thread.is_alive():
             return
-        self.preview = None
-        self.editor = None
+        self.preview = self.editor = None
+        self.discovery_preview = self.discovery_editor = self.discovery_pending = None
         self.stop.clear()
         self.thread = threading.Thread(target=self.run, args=(command,))
         self.thread.start()
@@ -386,6 +492,7 @@ class Session:
                 emit("saved", profile=data)
                 if args.start_host:
                     args.host_credentials = self.load_credentials(data)
+                    args.discovery_credential = self.load_discovery(core)
                 with owned_host(args) as host_process:
                     select_social_profile(self.root, core, self.stop)
                     self.host_process = host_process
@@ -433,6 +540,12 @@ class Session:
                     self.launch(command)
                 elif op == "loaded" and command.get("ticket") == self.load_ticket:
                     self.load_reply.put_nowait(command)
+                elif op.startswith("discovery_"):
+                    try:
+                        self.manage_discovery(command)
+                    except (OSError, ValueError, KeyError, TypeError, Rejected, ProtocolError, EOFError, sqlite3.Error, RecursionError) as exc:
+                        self.discovery_pending = self.discovery_editor = None
+                        emit("discovery_error", message=str(exc) if isinstance(exc, ValueError) else discovery.STALE)
                 elif op.startswith("credential_"):
                     try:
                         self.manage(command)

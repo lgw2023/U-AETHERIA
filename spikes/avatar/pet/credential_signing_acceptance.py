@@ -51,7 +51,7 @@ class InstalledWindow:
 
 
 @contextmanager
-def cold(app, control, home, core, *, fixture_env=None):
+def cold(app, control, home, core, *, fixture_env=None, adapter="live", attach=False):
     extra = [arg for name, value in (fixture_env or {}).items() for arg in ("--env", f"{name}={value}")]
     launch = subprocess.Popen(["open","-n","-W","--env",f"CFFIXED_USER_HOME={home}",*extra,app],
                               env={"HOME":str(Path.home()),"PATH":"/usr/bin:/bin"},cwd="/")
@@ -67,8 +67,10 @@ def cold(app, control, home, core, *, fixture_env=None):
         until(window.labels, lambda s:any("连接方式后" in label or "核对目录后连接" in label
                                          for label in s.get("labels",[])))
         window.act("core",str(core))
+        if attach:
+            window.act("select", "连接已有 Host")
         window.press("保存并连接")
-        window.wait("已连接 · live Host")
+        window.wait(f"已连接 · {adapter} Host")
         yield window
     finally:
         if launch.poll() is None:
