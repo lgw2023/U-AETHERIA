@@ -9,7 +9,9 @@ from unittest import TestCase
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from aetheria_m0.store import Store
 from core_test_support import CoreBridge
+from m0.tests.test_memory import source
 from purpose_oracle import counts, file_sha256, read_purpose, require_profile, require_unchanged, verify_audit
 from workspace_test_support import active_settings
 
@@ -61,6 +63,76 @@ class PurposeOracleTests(TestCase):
         self.change(path, "DROP TABLE local_discovery_metrics")
         with self.assertRaisesRegex(ValueError, "local_discovery_metrics"):
             read_purpose(path)
+
+    def test_schema_25_requires_both_followup_tables_in_database_and_bridge(self):
+        point = verify_audit(self.empty.parent, self.audit)
+        self.assertEqual(point["schema"], 25)
+        self.assertEqual(len(counts(point)), 33)
+        for table in ("local_auto_followup_plans", "local_auto_followup_items"):
+            with self.subTest(table=table):
+                bad = deepcopy(self.audit)
+                self.assertEqual(bad["purpose_rows"].pop(table), 0)
+                with self.assertRaisesRegex(ValueError, "differs from SQLite"):
+                    verify_audit(self.empty.parent, bad)
+                path = self.copy()
+                self.change(path, f"DROP TABLE {table}")
+                with self.assertRaisesRegex(ValueError, table):
+                    read_purpose(path)
+
+    def test_schema_25_distinguishes_created_rows_and_authorized_invalidation(self):
+        directory = self.directory / "authorized-followup"
+
+        def snapshot(bridge, name):
+            path = directory / name
+            bridge.copy_sqlite(path)
+            return read_purpose(path, digest=file_sha256(path))
+
+        with CoreBridge(output_directory=directory) as bridge:
+            fields = dict(bridge._scope)
+            path = bridge._state / "core.sqlite"
+            with closing(Store(path)) as store:
+                scope = store.conversations.scope(fields["character_id"], fields["conversation_id"])
+                event = source(store, scope, "ios15-followup-seed", "我喜欢咖啡")
+                candidate = store.memory.extract(scope.character_id, event)["candidate_id"]
+                approved = store.memory.review(scope.character_id, candidate, "ios15-approve",
+                                               {"action": "accept", "expected_version": 1})
+            settings = active_settings(fields)
+            self.insert_settings(path, settings)
+            empty = snapshot(bridge, "before.sqlite")
+            require_profile(empty, settings=[settings])
+
+            refs = [{key: approved[key] for key in ("memory_id", "memory_version")}]
+            preview = bridge._rpc("proactive_auto_followup_preview", **fields, items=refs)
+            bridge._rpc("proactive_configure", **fields, expected_version=preview["settings_version"],
+                        request_key="ios15-authorize", change={"stamp": preview["stamp"],
+                        "auto_followup": refs, "preview": preview["preview"]})
+            authorized = snapshot(bridge, "authorized.sqlite")
+            for table in ("local_auto_followup_plans", "local_auto_followup_items"):
+                self.assertEqual(counts(authorized)[table], 1)
+                # Hold all other ledgers constant to verify each unauthorized
+                # increment is rejected independently at a recorded point.
+                expected = deepcopy(authorized)
+                expected["rows"][table] = empty["rows"][table]
+                with self.assertRaisesRegex(ValueError, table):
+                    require_unchanged(authorized, expected)
+
+            bridge._rpc("memory_review", character_id=fields["character_id"], target_id=approved["memory_id"],
+                        request_key="ios15-forget", change={"action": "forget", "expected_version": 1})
+            expected = deepcopy(authorized)
+            item, = authorized["rows"]["local_auto_followup_items"]
+            expected["rows"]["local_auto_followup_items"] = [self.changed_row(item, retired="invalid")]
+            require_unchanged(snapshot(bridge, "source-invalidated.sqlite"), expected)
+
+            character = bridge._rpc("character_get", character_id=fields["character_id"])
+            bridge._rpc("character_archive", character_id=fields["character_id"], expected_version=character["version"])
+        plan, = authorized["rows"]["local_auto_followup_plans"]
+        expected["rows"]["local_auto_followup_plans"] = [self.changed_row(plan, state="invalid")]
+        settings, = authorized["settings"]
+        expected["settings"] = [dict(settings, version=settings["version"] + 1, enabled=0,
+                                     paused_until=None, next_due=None)]
+        final = verify_audit(directory, bridge.audit())
+        require_unchanged(final, expected)
+        self.assertEqual(counts(authorized), counts(final))
 
     def test_illegal_scope_or_grant_increment_even_with_forged_zero(self):
         path = self.copy()
