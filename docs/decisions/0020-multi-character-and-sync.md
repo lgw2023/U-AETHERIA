@@ -39,7 +39,7 @@
 
 ## 取舍
 
-首版快照迁移容易验证且无需托管账户，但用户需手动导出和恢复。自动同步体验更连续，却要求完整解决密钥、冲突和删除传播。首版不做云同步或多主机权威写入；已配对 Mac–iPhone 的本地缓存与投影同步按 ADR-0023 设计。快照迁移与该本地同步是不同流程。
+首版快照迁移容易验证且无需托管账户，但用户需手动导出和恢复。自动同步体验更连续，却要求完整解决密钥、冲突和删除传播。首版不做云同步或多主机权威写入；跨设备缓存与投影同步的候选语义见 ADR-0023。
 
 ## 验证与重审
 
@@ -48,4 +48,4 @@
 
 ## 同步边界的实现规格
 
-首版仍仅支持 Mac Host 与已配对 iPhone 的本地连接、缓存刷新和离线草稿提交，不引入云同步。Snapshot/Incremental Event/Conflict/Revocation 细则见 [Mac ↔ iPhone Local Sync Protocol](../database/mac-iphone-sync-protocol.md)。
+设备配对与同步待实际连接方式确定后另订范围和验收。Snapshot/Incremental Event/Conflict/Revocation 细则见 [Mac ↔ iPhone Local Sync Protocol](../database/mac-iphone-sync-protocol.md)。

@@ -2,7 +2,7 @@
 
 ## 职责
 
-macOS Host 管理 Electron Main/Renderer（当前候选）、Companion Core、陪伴专用 DSH Runtime、Perception Provider、SQLite、资源目录和 iPhone 配对 API。
+macOS Host 管理 Electron Main/Renderer（当前候选）、Companion Core、陪伴专用 DSH Runtime、Perception Provider、SQLite 和资源目录。
 
 ## 进程生命周期
 
@@ -14,7 +14,7 @@ Host supervisor 是应用启动/退出协调者（Electron 候选中对应 Main�
 
 ## 本机 API
 
-本机 UI/内部服务通过受限 IPC 或已认证本机 API 访问 Core；局域网 API 只允许已配对且获准的设备访问。loopback 绑定和服务发现均不作为身份认证。设备 REST/WebSocket 使用加密通道、配对凭据和角色范围授权。具体 listener 绑定、TLS 证书、Bonjour service type、证书轮换待 ADR-0023 Spike。
+本机 UI 和内部服务通过受限 IPC 或已认证的本机 API 访问 Core。Host 校验调用方身份与作用域。正式应用不提供局域网设备发现或直连入口。
 
 ## 数据与运维
 

@@ -5,8 +5,8 @@
 ## 决策
 
 1. macOS 是首版 Companion Core 的权威主机，负责角色状态、人格、记忆、关系、主动策略、感知编排及陪伴专用 DSH。
-2. iPhone 是配对移动客户端，不运行完整 DSH，也不承载角色权威状态。
-3. Mac 可用且网络可达时，iPhone 连接 Mac Core；Mac 离线时，iPhone 只能浏览本地已缓存内容、编辑本地草稿和执行明确标注为本地的有限操作。离线操作不得伪装成已同步或已改变角色权威状态。
+2. iPhone 是移动客户端，不运行完整 DSH，也不承载角色权威状态。
+3. 如后续引入跨设备功能，Mac 离线时，iPhone 只能浏览本地已缓存内容、编辑本地草稿和执行明确标注为本地的有限操作。离线操作不得伪装成已同步或已改变角色权威状态。
 4. 首版不提供云端 Core、强制账号体系或自动云同步。远程 Relay 是未来独立决策，不得将 Mac 本地端口直接暴露到公网。
 5. macOS 与 iOS 使用各自原生系统能力和 UI 技术，共享领域模型、API 契约、事件语义和资源 manifest，而非强求共享整个客户端实现。
 6. macOS 继续保留既有 Windows 目标的规划兼容性，但当前优先交付顺序调整为 macOS 主端与 iPhone 客户端；Windows 具体交付窗口另行评审。
@@ -37,11 +37,11 @@ iOS 不提供 macOS 桌面式的全局应用监测能力。屏幕分享、后台
 - 共享层：OpenAPI、JSON Schema、版本化领域模型和测试 fixture。Swift 客户端由 OpenAPI Generator 或等价方案生成/校验，工具选型待验证。
 - Core：沿用 Python Companion Core 的候选方案；iOS 不直接运行 Python Core。
 
-Spike A 首轮验证范围为 macOS Host、Core 与 DSH 的本机进程通信。iPhone 仍由配对服务连接 Mac Core。配对、缓存与离线行为由 Spike C 验证。[Spike A 验证报告](../spikes/spike-a-results.md)
+Spike A 首轮验证范围为 macOS Host、Core 与 DSH 的本机进程通信。IOS-13 的跨设备实验已归档。[Spike A 验证报告](../spikes/spike-a-results.md)
 
 ## 网络与配对
 
-iPhone 通过用户发起的配对流程连接 Mac。首选局域网发现和加密连接；服务发现、证书信任、密钥轮换和跨子网连接方式由 ADR-0023 定义。配对失败时提供手动连接/二维码等候选路径，最终 UX 待 Spike 决定。不得要求用户开放公网端口。
+局域网设备发现和直连已移出正式产品。未来如需跨设备交互，先按用户场景确定连接方式，再设计配对流程及验收。[ADR-0023](0023-device-pairing-and-local-sync.md)
 
 ## 未决技术事项
 
@@ -50,11 +50,10 @@ iPhone 通过用户发起的配对流程连接 Mac。首选局域网发现和加
 - Live2D iOS Native 与 Web 渲染的选型。
 - macOS Electron + Swift helper 与全 SwiftUI 的长期边界。
 - iPhone 前台、锁屏、后台通知与音频的具体能力矩阵。
-- 同一局域网以外是否提供用户自建 VPN 指南；不等同于官方 Relay。
 
 ## 验收
 
-Mac Core 停止时，iPhone 明确显示离线状态，只展示缓存并允许保存草稿；不得显示“记忆已保存”或“角色已成长”。Mac 恢复后按 ADR-0023 对账。Mac 与 iPhone 同一角色的文本、人格版本、衣装选择和授权状态一致。拒绝系统权限后相关能力显示 unavailable，不阻断基本聊天。App Store 构建不包含桌面专属权限或不支持的后台运行假设。
+若后续交付跨设备缓存，Mac Core 停止时，iPhone 明确显示离线状态，只展示缓存并允许保存草稿；不得显示“记忆已保存”或“角色已成长”。Mac 恢复后按 ADR-0023 对账。Mac 与 iPhone 同一角色的文本、人格版本、衣装选择和授权状态一致。拒绝系统权限后相关能力显示 unavailable，不阻断基本聊天。App Store 构建不包含桌面专属权限或不支持的后台运行假设。
 
 
 ## 实施规格映射

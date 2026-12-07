@@ -2,9 +2,9 @@
 
 采用 SwiftUI 原生导航与系统交互。Tab：Companion、Chat、Memories、Settings。Live2D 只在 App 前台展示；后台不依赖持续运行 Agent。
 
-## Mac 连接状态
+## Mac 连接状态（待产品选型）
 
-顶部或连接页展示 Host 名称、在线状态和最后同步时间。Mac 不可达时切换 Offline Banner；允许浏览获准缓存和编辑草稿。任何待提交内容均显示 Pending Local 标记。
+后续如交付跨设备连接，再按实际采用的方案制定状态展示与验收。既有设计候选包括展示 Host 名称、在线状态和最后同步时间。Mac 不可达时切换 Offline Banner；允许浏览获准缓存和编辑草稿。任何待提交内容均显示 Pending Local 标记。
 
 ## 触摸和无障碍
 

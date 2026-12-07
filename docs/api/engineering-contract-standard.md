@@ -8,7 +8,7 @@
 - Mac Companion Core 是业务状态权威；API Layer 负责认证、授权、输入验证、幂等、路由和响应映射。
 - iPhone 和 macOS UI 不直接访问 SQLite、Repository、DSH 私有 API。
 - REST 用于命令提交和权威状态查询；WebSocket 用于增量流、通知和执行状态，不成为第二套写入 API。
-- 仅在 loopback/LAN 传输不构成认证。角色业务请求必须绑定认证 principal 与作用域；iPhone 请求另校验 installation/pairing，本机用户不凭空创建手机 Pairing。配对前的最小 metadata/challenge 流程使用独立 bootstrap 授权，不能据此开放角色数据。
+- loopback 绑定不能证明调用方身份。角色业务请求必须绑定认证 principal 与作用域；iPhone 请求另校验 installation/pairing，本机用户不凭空创建手机 Pairing。配对前的最小 metadata/challenge 流程使用独立 bootstrap 授权，不能据此开放角色数据。
 - API Version、App Version、Event Schema、DB Schema、DSH Adapter 和 Asset Package 版本分别管理。
 
 ## 2. Request identity

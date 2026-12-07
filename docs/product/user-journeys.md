@@ -5,7 +5,7 @@
 端到端完整场景见 [E2E-01](../architecture/end-to-end-scenario-catalog.md#e2e-01-首次相遇创建并呈现角色)。
 
 1. 用户安装并启动 macOS Host。
-2. 欢迎页解释本地数据位置、Mac 主端与 iPhone 客户端关系。
+2. 欢迎页解释本地数据位置和 Mac Host 的作用。
 3. 用户创建角色或导入角色卡；名字相同不自动合并。
 4. 用户设置基础人设、语言、称呼和初始边界。
 5. 用户选择 Live2D 资源；缺失/未授权资源不能进入公开包。
@@ -33,11 +33,11 @@
 
 端到端场景见 [E2E-04](../architecture/end-to-end-scenario-catalog.md#e2e-04-环境感知到主动搭话)。
 
-## J05 Mac 与 iPhone 配对
+## J05 Mac 与 iPhone 配对（待产品选型）
 
 端到端场景见 [E2E-07](../architecture/end-to-end-scenario-catalog.md#e2e-07-maciphone-配对离线和恢复)。
 
-Mac 创建短期配对挑战，iPhone 扫码并在 Mac 确认设备和权限。配对成功后 iPhone 拉取最小缓存。Mac 不可达时进入离线缓存状态，草稿标记 pending_local；恢复后按原 request ID 提交并处理冲突。
+J05 留作跨设备需求索引。后续若采用设备配对，再按选定的连接方式设计用户操作、授权与恢复流程。
 
 ## J06 换装和资源安装
 

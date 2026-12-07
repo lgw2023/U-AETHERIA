@@ -61,7 +61,7 @@ Core 模式的“历史”页展示当前合成会话已经保存的记录，包
 
 历史读取拥有独立任务与响应 lease，不取消运行中的生成、不重复提交，也不修改下一份草稿。断开与进入后台退役历史请求，同一作用域下保留已见页；恢复后核对水位。authority、Core generation 或历史 lifecycle 改变时清除旧页并要求显式重新载入。普通读取失败保留已见页；无效 cursor 禁用旧翻页入口。
 
-本切片复用已合并 A18 的 `conversation_history_window` 与 `conversation_status`，没有新增 Core 命令、数据库迁移或公共 API。生产配对、Keychain/TLS、离线持久缓存与产品同步继续按既有 Proposed 决策推进。
+本切片复用已合并 A18 的 `conversation_history_window` 与 `conversation_status`，没有新增 Core 命令、数据库迁移或公共 API。离线持久缓存仍属独立设计。生产配对或同步须先确定产品使用的连接方式，再制定需求和验收标准。
 
 ## IOS-06 当前会话搜索
 
@@ -182,7 +182,7 @@ REDOCLY_TELEMETRY=off python3 scripts/local_checks.py --output-parent ../u-aethe
 | IOS-04 | 已完成；PR #183 合并，Issue #180 Completed，真实 Core 操作与原生回执通过，详见下方和 [Core 会话说明](core-session.md) |
 | IOS-05 | 已完成；PR #191 合并，Issue #189 Completed，固定快照历史、连续阅读和同阶段证据通过，详见下方 |
 | IOS-06 | 已实现，待 Mac 验收；Issue #195 跟踪当前会话关键词搜索、原文预览和返回位置，详见 [Core 搜索说明](core-search.md) |
-| 配对与同步 | 通过 Spike C 验证身份、信任、撤销和缓存事务后，逐步替换 Mock；不在 IOS-01 内提前定义生产路由 |
+| 配对与同步 | 当前使用 Mock。IOS-13 局域网探针已归档；后续配对或同步按产品选定的连接方式另行立项 |
 
 第三线的代码入口保持在 `clients/ios/`；主线 Core、SQLite 迁移、公共 API/Event 和现有 Avatar 工程由对应开发线继续推进。
 

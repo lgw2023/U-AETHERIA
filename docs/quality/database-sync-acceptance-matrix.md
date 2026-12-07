@@ -1,5 +1,7 @@
 # Database & Sync Design Acceptance Matrix
 
+涉及跨设备配对或同步的用例待连接方式选定后另订产品验收。本机数据与权限用例继续适用。
+
 **状态：Planned design tests。** 只有在测试执行记录、版本、fixture 和结果被附加后才可改为 Passed。
 
 | ID | Scenario | Expected result | Contract |

@@ -2,26 +2,16 @@
 
 ## 首版
 
-Mac 是本地服务主机。Companion Core、SQLite、Perception、DSH 和 API listener 均运行在 Mac。iPhone 通过显式配对和加密局域网连接使用 Core。
+Mac 启动器通过本机 IPC 连接 Host。Companion Core、SQLite、资源库、Perception 和专属 DSH Runtime 均在 Mac 运行。iPhone 当前提供独立预览。
 
-    iPhone App
-       | paired secure API
-       v
-    macOS Host
-      |-- Companion Core (authoritative)
-      |-- SQLite + asset store
-      |-- DSH Runtime (isolated profile)
-      |-- Perception providers
-      |-- REST / WebSocket API
-
-首版不部署云端 Core、公共 Relay 或托管数据库。Mac 关闭时 iPhone 离线模式见 ADR-0023。
+局域网设备发现与直连已移出产品范围。将来若提供设备配对或同步，再依据选定连接方式更新部署拓扑。首版不部署云端 Core、公共 Relay 或托管数据库。
 
 ## 部署原则
 
 - 数据目录与应用程序目录分离。
 - 角色数据不放入 Git 仓库或应用安装目录。
 - DSH profile 与用户工作 DSH 隔离。
-- 网络服务默认仅对配对设备开放。
+- 桌面组件通过受限的本机接口访问 Core。
 - 每个组件独立健康状态。
 - 更新前备份，恢复前核对删除标记。
 - 公开发行不包含本机私有模型或用户数据。

@@ -5,7 +5,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 ## 产品方向与本机预览
 
 - **主机：** macOS Companion Host，拥有 Companion Core、SQLite、感知服务和陪伴专用 DSH 的生命周期。
-- **移动端目标：** iPhone Client 通过显式配对连接 Mac，离线范围拟限于缓存浏览、草稿和有限本地功能。配对与产品客户端处于设计/验证准备阶段。
+- **移动端目标：** iPhone 客户端保留本机预览。产品已移除局域网设备发现与直连。后续设备配对或同步在选定连接方式后另订需求和验收。[产品范围](docs/decisions/0023-device-pairing-and-local-sync.md)
 - **发行目标：** macOS 独立发行，iOS 计划经 TestFlight 测试后进入 App Store。正式发行处于规划阶段。
 - **视觉：** 默认显示 DeepSeek 蓝色大肥鱼。macOS 桌宠与前台预览可以从八款拟人形象中选择，桌宠支持六款逐帧动作与全部八款的八种表情。前台预览显示所选角色的静态形象。[启动与切换](spikes/avatar/pet/README.md)
 - **代码许可：** 自有软件采用 Apache-2.0。第三方代码、SDK、模型、美术、语音和角色资源分别授权。
@@ -117,6 +117,6 @@ WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHE
 
 四姿势 1200 ms 合书、原生样本、两衣装工作室与 15 张静态继续保留。当前网页放书使用既有原件；原生放书、生产 Binding 和平台专项各自交付。A15 [PR #132](https://github.com/lgw2023/U-AETHERIA/pull/132) 已保留，A16 [#136 / PR #138](https://github.com/lgw2023/U-AETHERIA/pull/138) 与 iOS [PR #124](https://github.com/lgw2023/U-AETHERIA/pull/124) 独立推进。
 
-M3 iPhone 产品客户端、M4 主动行为与设备同步、M5 正式发行处于规划阶段。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)
+M3 iPhone 产品客户端、M4 主动行为与 M5 正式发行处于规划阶段。跨设备同步待产品选型。[阶段和退出条件](docs/implementation/roadmap.md) · [基线核查](docs/quality/documentation-consistency-review.md#7-2026-11-24-main-基线校准)
 
 [#148 工作装合书至空手原生样本 R01](https://github.com/lgw2023/U-AETHERIA/issues/148) 使用独立十四源样本，显式 Play 从 WP01 开始，2820 ms 后回 W01。见[制包、构建及本机验收命令](docs/art-direction/prompts/qiguang-work-close-putdown-native-local-codex-2026-11-29.md)和[原件实窗记录](docs/quality/qiguang-work-close-putdown-native-r01-2026-11-29.md)。

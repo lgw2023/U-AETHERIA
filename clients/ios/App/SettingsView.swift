@@ -99,7 +99,7 @@ struct SettingsView: View {
             Section("关于本轮预览") {
                 Text("iPhone 客户端 · 本机预览")
                     .font(.headline)
-                Text("四页交互、分段合成回复和停止／核对。角色画面可在模拟器加载获准本机资源，真实 Mac 配对与跨设备同步仍待接入。")
+                Text("四页交互、分段合成回复和停止／核对。角色画面可在模拟器加载获准本机资源。")
                     .foregroundStyle(.secondary)
                 PreviewNotice()
             }

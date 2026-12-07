@@ -5,7 +5,7 @@
 
 ## 1. 目的
 
-提供 macOS Host 的系统级设置入口，集中管理感知授权、主动行为、Provider、设备配对、资源和诊断；不把不同用途权限合并成一个总开关。
+提供 macOS Host 的系统级设置入口，集中管理感知授权、主动行为、Provider、资源和诊断；不把不同用途权限合并成一个总开关。
 
 ## 2. 信息架构
 
@@ -13,7 +13,6 @@
 - Perception：前台 App、窗口元数据、空闲状态、一次性屏幕理解；分别显示授权用途、状态、最近观察和暂停/撤回。
 - Proactive：全局暂停、DND、忙碌状态、允许渠道、静默时段、冷却和来源偏好。
 - Providers：LLM/ASR/TTS/Vision Provider、数据接收方说明、连接状态和凭据配置入口。
-- Devices：已配对 iPhone、设备能力、最后同步时间、撤销和重新配对。
 - Avatar & Assets：当前角色资源、资源包状态、许可/内容标签和管理入口。
 - Privacy & Data：数据目录、导出、备份、诊断预览、缓存清理和删除入口。
 - Advanced：日志级别、诊断状态、版本和 capability report。
@@ -28,11 +27,11 @@
 
 ## 5. 状态
 
-Loading、Ready、Provider Unconfigured、Permission Denied、Revoked、Host Degraded、Offline Device、Pending Changes、Conflict。角色/授权/Host 业务设置保存成功须等待对应 Core 提交回执；明确属于本机 UI 的偏好按本地持久化结果反馈，不能显示为角色权威保存。
+Loading、Ready、Provider Unconfigured、Permission Denied、Revoked、Host Degraded、Pending Changes、Conflict。角色/授权/Host 业务设置保存成功须等待对应 Core 提交回执；明确属于本机 UI 的偏好按本地持久化结果反馈，不能显示为角色权威保存。
 
 ## 6. 验收
 
-每个用途单独授权、撤回和展示接收方；L1/L2 权限明确区分；Provider 切换触发数据接收方披露；撤销配对与清理缓存分开说明；关闭主动行为后不产生新投递；Voice Provider 未配置时不显示可用语音能力。
+每个用途单独授权、撤回和展示接收方；L1/L2 权限明确区分；Provider 切换触发数据接收方披露；关闭主动行为后不产生新投递；Voice Provider 未配置时不显示可用语音能力。
 
 ## M2.2 本机 L1 预览
 

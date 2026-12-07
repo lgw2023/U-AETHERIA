@@ -6,12 +6,8 @@ info:
     Draft contract for paired macOS Host clients. Not a deployed API.
     The Mac Companion Core remains the authoritative state writer.
 servers:
-  - url: https://{host}:{port}/api/v1
-    variables:
-      host:
-        default: companion.local
-      port:
-        default: "9443"
+  - url: /api/v1
+    description: Draft API base path. The product has no selected cross-device endpoint.
 security:
   - pairedDeviceBearer: []
 tags:

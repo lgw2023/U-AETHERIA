@@ -17,7 +17,6 @@
 - [ ] Code signature and notarization verified.
 - [ ] Core and DSH version compatibility verified.
 - [ ] Permission grant/deny/revoke tested.
-- [ ] iPhone pairing, revocation and offline behavior tested.
 - [ ] Database migration and rollback tested.
 - [ ] Sleep/wake and process shutdown tested.
 - [ ] 已安装版本的插件／服务子进程能够启动、取消和退出，验证记录与实际运行版本对应。
@@ -26,8 +25,8 @@
 ## iOS Client
 
 - [ ] TestFlight build installed on supported devices.
-- [ ] API compatibility and Mac offline mode tested.
-- [ ] Keychain credential storage and pairing revocation tested.
+- [ ] Test API compatibility and offline behavior for the features shipped.
+- [ ] If this build stores credentials, verify Keychain storage and revocation for the relevant feature.
 - [ ] Privacy manifest and App Store privacy labels reviewed.
 - [ ] App Review metadata, age rating and content policy reviewed.
 - [ ] Foreground Live2D and the notification capabilities actually shipped are tested; voice is tested if VOI-001 is included in this release. P1/APNs proposals are not promoted to required P0 features by this checklist.

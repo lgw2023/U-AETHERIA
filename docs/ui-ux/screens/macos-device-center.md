@@ -1,7 +1,7 @@
 # macOS Device Center
 
 **Feature ID:** DEV-001  
-**状态：Proposed UI contract。**
+**状态：后续设计参考。** 当前版本不展示该页面。若后续产品需要设备管理，再按实际连接方式确定入口、操作与验收。
 
 ## 目的
 

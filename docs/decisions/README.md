@@ -7,7 +7,7 @@
 | 选择 | 当前约束 |
 |---|---|
 | 主端 | macOS Companion Host；Core/SQLite/DSH 由 Mac 管理 |
-| 移动端 | iPhone 配对客户端；Mac 离线时仅缓存、草稿和有限本地功能 |
+| 移动端 | iPhone 客户端；配对与同步待连接方式选型 |
 | iOS 发行 | App Store 为目标渠道，TestFlight 用于测试 |
 | 软件代码许可 | Apache-2.0 |
 | 社区治理 | Founder-led，逐步授权领域 Maintainer |
@@ -51,7 +51,7 @@
 | [0020 多角色与跨设备同步](0020-multi-character-and-sync.md) | 本地隔离、异机迁移和同步边界 | 首版不做云同步；Mac-host 细化见 0023 |
 | [0021 macOS / iPhone 架构](0021-macos-ios-client-architecture.md) | Mac 主端、iPhone 配对客户端 | 产品方向已确认，平台细节待验证 |
 | [0022 API 与客户端契约](0022-api-and-client-contracts.md) | OpenAPI、WebSocket、版本和 SDK | 架构方向已确认，端点待验证 |
-| [0023 设备配对与本地同步](0023-device-pairing-and-local-sync.md) | 设备身份、配对、游标和离线草稿 | Mac-host 已确认，安全协议待验证 |
+| [0023 设备配对与本地同步](0023-device-pairing-and-local-sync.md) | 设备身份、配对、游标和离线草稿 | Mac-host 已确认；跨设备连接待选型，局域网探针已归档 |
 | [0024 部署与运维](0024-deployment-operations-and-release.md) | macOS Host、iOS 发布、备份和恢复 | 产品方向已确认，工具待验证 |
 | [0025 Founder-led 治理](0025-founder-led-community-governance.md) | 项目决策权、维护者和社区贡献 | Founder-led 已确认 |
 | [0026 Apache-2.0 与资产许可](0026-open-source-licensing-and-assets.md) | 软件、文档、SDK 和资源许可 | Apache-2.0 已确认，资产审计待完成 |
@@ -87,7 +87,7 @@
 | Gate 0 | ADR 状态与依赖清晰；身份、API、写入所有权和权限契约经评审 |
 | Spike A | 陪伴 DSH 独立运行、插件/审批/退出和工作环境隔离 |
 | Spike B | Live2D 在 macOS/iOS 的授权、渲染、动作和内存实测 |
-| Spike C | Mac-iPhone 配对、断线、离线草稿、游标和撤销测试 |
+| Spike C | IOS-13 局域网探针已归档；未来配对、同步按选型验收 |
 | Spike D | 记忆召回、纠正、幂等、崩溃恢复和删除标记 |
 | M0–M5 | 见[实施路线](../implementation/roadmap.md)及[验收矩阵](../implementation/acceptance-matrix.md) |
 

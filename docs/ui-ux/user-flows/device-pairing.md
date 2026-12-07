@@ -1,6 +1,6 @@
 # Mac/iPhone 配对和离线
 
-**Feature ID:** DEV-001。页面：[Mac Device Center](../screens/macos-device-center.md)、[iOS Settings](../screens/ios-settings.md)。场景：E2E-07；验收：DEV-01、DEV-02，见 [验收矩阵](../../implementation/acceptance-matrix.md)。
+**Feature ID:** DEV-001。页面：[Mac Device Center](../screens/macos-device-center.md)、[iOS Settings](../screens/ios-settings.md)。E2E-07、DEV-01 和 DEV-02 为已有设计编号。未来产品确认连接方式后，重新制定用户流程与验收。以下为上一轮设计记录。
 
 1. Mac Device Center 创建短时配对挑战。
 2. iPhone 扫码，显示 Mac 主机名称和请求访问范围。

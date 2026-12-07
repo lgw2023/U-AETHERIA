@@ -15,7 +15,8 @@
 | PER-002 | 用户授权屏幕理解 | [Screen Understanding](feature-specifications/PER-002-screen-understanding.md) | 一次性分享入口/Permission Center | Perception IPC | Temporary Resource/Observation | 敏感窗口、撤权竞态、Provider scope | PER-03..06 |
 | PRO-001 | 主动决策与投递 | [Proactive](feature-specifications/PRO-001-proactive.md) | Pet Window/Proactive Settings | proactive-settings + internal engine | Trigger/Decision/Delivery | DND、Busy、Expiry、Cooldown、Consent | PRO-01..04 |
 | AVA-001 | Live2D 角色表现 | [Avatar](feature-specifications/AVA-001-avatar.md) | Pet Window/Character Studio | avatar presentation + Renderer IPC | Asset Package/Binding/Generation | 资源失败、unsupported、权限/许可 | AV-01..05 |
-| DEV-001 | iPhone 配对与同步 | [Device Sync](feature-specifications/DEV-001-device-sync.md) | Device Settings/iOS Companion | pairing challenges/pairings/events | Device/Installation/Pairing/Cursor | 撤销、Host Offline、cursor conflict | DEV-01/02 |
+
+[DEV-001 跨设备配对与同步](feature-specifications/DEV-001-device-sync.md) 保留原追踪顺序，当前发布暂缓。页面与验收编号在连接方式确定后复核。
 
 ## 2. 统一 P0 用户状态要求
 
@@ -82,7 +83,6 @@ P0 功能达到 In Review 前，必须具备：
 | PER-001 / PER-002 | E2E-04、E2E-08 | Permission → Observation → Trigger → Policy → Proactive |
 | PRO-001 | E2E-04 | Trigger → Decision → Final Gate → Delivery Receipt |
 | AVA-001 | E2E-01、E2E-02、E2E-06、E2E-09 | Presentation Coordinator → Asset Manifest → Renderer → Receipt |
-| DEV-001 | E2E-05、E2E-07、E2E-08 | Pairing → Snapshot/Events → Client Transaction → Cursor/Cache |
 
 端到端场景详细定义见 [End-to-End Scenario Catalog](../architecture/end-to-end-scenario-catalog.md)；API/IPC/Event 映射见 [E2E Contract Map](../architecture/e2e-api-ipc-event-map.md)。
 

@@ -5,13 +5,15 @@
 1. macOS Host Shell 确定数据目录、取得单实例锁并初始化安全 IPC（Electron Main 为候选实现）。
 2. Main 启动 Companion Core，传递一次性握手信息；Core 校验数据版本并报告健康状态。
 3. Main 启动/连接陪伴 DSH runtime，核对 profile、DSH 版本和插件清单。
-4. 启动 REST/WebSocket listener 和 Pairing Service；只开放受配对授权的接口。
+4. Host 通过受限本机接口向 UI 提供 Core 服务。
 5. Renderer 加载，取得不含秘密的启动快照；只有 Core 可写且角色状态恢复后才允许提交新回合。
 6. Perception 按用户授权逐项启动；单个 Provider 不可用不阻塞聊天。
 
-## iPhone 连接
+## iPhone 连接（待产品选型）
 
-1. App 前台时检查本地网络权限和 Mac Host 可达性。
+当前产品不提供局域网发现或直连。下列步骤是未来采用设备连接时的设计参考。
+
+1. App 按获批连接方式检查连接状态。
 2. 通过已配对凭据完成认证；服务端校验 Pairing、Installation、授权版本和能力。
 3. 客户端读取服务端兼容元数据和当前 cursor。
 4. 在本地事务中应用缓存事件并推进 cursor。
@@ -32,7 +34,7 @@ iPhone 显示离线状态和最后同步时间。只允许浏览获准缓存、�
 1. 停止接受新回合，保留未提交输入草稿。
 2. 取消过期主动候选、音频播放和可安全取消的感知采集。
 3. 等待有界时间处理已提交事务和 Outbox；无法确认的外部执行标记 unknown。
-4. 关闭 API listener 和配对会话，刷新可安全持久化的游标。
+4. 关闭本次启动的服务接口，刷新可安全持久化的游标。
 5. 关闭 Renderer，停止 Core 和 Perception 自有子进程。
 6. 仅停止由本安装实例启动的陪伴 DSH；不触碰工作 DSH。
 7. 写入退出诊断摘要并释放单实例锁。
