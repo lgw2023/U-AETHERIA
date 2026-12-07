@@ -25,8 +25,19 @@ public actor LocalPortraitLoader {
         try Task.checkCancellation()
         guard url.isFileURL else { throw Failure.unsupported }
         let bytes = try await readSelection(url)
+        return try load(bytes: bytes)
+    }
+
+    public func load(bytes: Data) throws -> CGImage {
         try Task.checkCancellation()
+        guard bytes.count <= Self.byteLimit else { throw Failure.tooLarge }
         return try Self.decode(bytes)
+    }
+
+    /// Call synchronously inside the Photos provider's file representation callback.
+    public static func readFileRepresentation(_ url: URL) throws -> Data {
+        guard url.isFileURL else { throw Failure.unsupported }
+        return try read(url)
     }
 
     private func readSelection(_ url: URL) async throws -> Data {
@@ -215,6 +226,10 @@ public struct LocalPortraitSelection<Portrait> {
         guard selection == id, !isLoading else { return false }
         isLoading = true
         return true
+    }
+
+    public func isReading(_ id: UUID) -> Bool {
+        selection == id && isLoading
     }
 
     public mutating func finish(_ id: UUID, with result: Result<Portrait, LocalPortraitLoader.Failure>) {

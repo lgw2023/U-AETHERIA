@@ -31,6 +31,22 @@ final class LocalPortraitTests: XCTestCase {
         XCTAssertEqual(image.height, 120)
     }
 
+    func testReadsBoundedRepresentationBeforeTemporaryURLExpires() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        try fixture(.jpeg, width: 120, height: 60, orientation: 6).write(to: url)
+        let bytes = try LocalPortraitLoader.readFileRepresentation(url)
+        try FileManager.default.removeItem(at: url)
+        let image = try await loader.load(bytes: bytes)
+        XCTAssertEqual(image.width, 60)
+        XCTAssertEqual(image.height, 120)
+
+        try Data(count: LocalPortraitLoader.byteLimit + 1).write(to: url)
+        XCTAssertThrowsError(try LocalPortraitLoader.readFileRepresentation(url)) {
+            XCTAssertEqual($0 as? LocalPortraitLoader.Failure, .tooLarge)
+        }
+    }
+
     func testDisplayDownsamplesWithoutCropping() async throws {
         let image = try await load(fixture(.png, width: 4096, height: 1024))
         XCTAssertEqual(image.width, 2048)

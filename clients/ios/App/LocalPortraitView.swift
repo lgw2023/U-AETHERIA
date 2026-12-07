@@ -1,7 +1,6 @@
 import AetheriaPreview
+import PhotosUI
 import SwiftUI
-import UIKit
-import UniformTypeIdentifiers
 
 @MainActor
 struct LocalPortraitView: View {
@@ -29,7 +28,7 @@ struct LocalPortraitView: View {
                 Text(status)
                     .font(.subheadline)
                     .accessibilityIdentifier("localPortrait.status")
-                Text("选取 PNG 或 JPEG，仅在本次运行中显示。角色绑定、Mac 同步和真实对话均与此预览独立。")
+                Text("从系统照片中选取一张 PNG 或 JPEG，仅在本次运行中显示。角色绑定、Mac 同步和真实对话均与此预览独立。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -43,9 +42,10 @@ struct LocalPortraitView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(item: $pickerSelection) { selection in
-            LocalDocumentPicker { url in
-                if pickerSelection?.id == selection.id { pickerSelection = nil }
-                if let url { store.readLocalPortrait(url, selection: selection.id) }
+            LocalPhotoPicker { provider in
+                guard pickerSelection?.id == selection.id else { return }
+                pickerSelection = nil
+                if let provider { store.readLocalPortrait(provider, selection: selection.id) }
                 else { store.cancelLocalPortraitSelection(selection.id) }
             }
             .ignoresSafeArea()
@@ -61,7 +61,7 @@ struct LocalPortraitView: View {
             case .tooLarge: detail = "图片超过 16 MiB 或 4096 × 4096 像素限制。"
             case .unsupported: detail = "请选择单帧 PNG 或 JPEG。"
             case .invalid: detail = "图片损坏或不完整。"
-            case .unreadable: detail = "无法读取选取的文件。"
+            case .unreadable: detail = "无法读取选取的照片。"
             }
             return detail + (store.localPortrait.portrait == nil ? "" : " 上一张图片已保留。")
         }
@@ -85,32 +85,32 @@ struct LocalPortraitView: View {
 }
 
 @MainActor
-private struct LocalDocumentPicker: UIViewControllerRepresentable {
-    let onSelection: (URL?) -> Void
+private struct LocalPhotoPicker: UIViewControllerRepresentable {
+    let onSelection: (NSItemProvider?) -> Void
 
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.png, .jpeg], asCopy: false)
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var configuration = PHPickerConfiguration()
+        configuration.filter = .all(of: [.images, .not(.livePhotos)])
+        configuration.selectionLimit = 1
+        configuration.preferredAssetRepresentationMode = .current
+        let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = context.coordinator
         return picker
     }
 
-    func updateUIViewController(_ picker: UIDocumentPickerViewController, context: Context) {}
+    func updateUIViewController(_ picker: PHPickerViewController, context: Context) {}
     func makeCoordinator() -> Coordinator { Coordinator(onSelection: onSelection) }
 
     @MainActor
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onSelection: (URL?) -> Void
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let onSelection: (NSItemProvider?) -> Void
 
-        init(onSelection: @escaping (URL?) -> Void) {
+        init(onSelection: @escaping (NSItemProvider?) -> Void) {
             self.onSelection = onSelection
         }
 
-        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            onSelection(urls.first)
-        }
-
-        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            onSelection(nil)
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            onSelection(results.first?.itemProvider)
         }
     }
 }

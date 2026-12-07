@@ -32,9 +32,9 @@ open clients/ios/AetheriaPreview.xcodeproj
 
 ## IOS-15 本机静态外观
 
-Release 的默认陪伴页提供「载入本机外观」。用系统 Files 选取设备上已有的单帧 PNG 或 JPEG，随后可以替换或清除。未开始 Mock、Mock 离线及撤销后都能打开本机预览。当前图片只保存在 App 进程的内存中，退出进程即清除。取消或读取失败保留上一张图。设置中的全清除、撤销和重置也会清除本机图片。
+Release 的默认陪伴页提供「载入本机外观」。用系统照片选择器选取一张单帧 PNG 或 JPEG，随后可以替换或清除。未开始 Mock、Mock 离线及撤销后都能打开本机预览。当前图片只保存在 App 进程的内存中，退出进程即清除。取消或读取失败保留上一张图。设置中的全清除、撤销和重置也会清除本机图片。
 
-读取限 16 MiB（读满时另探测一字节判定超限），源宽高各限 4096 像素，最多 16,777,216 像素。ImageIO 展示解码长边限 2048 像素，保留 PNG 透明度、比例及 EXIF 方向。读取仅使用选中文件的临时访问权限，完成后释放。App 不写原件、不保存路径或书签，也不发送图片。进入后台取消未完成读取，回到前台显示已经确认的内存图片。
+读取限 16 MiB（读满时另探测一字节判定超限），源宽高各限 4096 像素，最多 16,777,216 像素。ImageIO 展示解码长边限 2048 像素，保留 PNG 透明度、比例及 EXIF 方向。App 只读取用户选中项的原始文件表示，在系统回调内完成有界读取。照片库权限、原件写入、路径持久化和图片上传均不在此流程中。进入后台取消未完成读取，回到前台显示已经确认的内存图片。
 
 | 入口 | 范围 |
 |---|---|
@@ -43,7 +43,9 @@ Release 的默认陪伴页提供「载入本机外观」。用系统 Files 选�
 | IOS-14 Core 工作区 | Debug Simulator 的独立合成 Core 工作区。 |
 | 生产跨设备连接 | 暂缓实施。角色权威绑定、设备配对及同步属于此范围，真正的模型对话另行交付。 |
 
-正式 `scripts/validate.py` 保留原生 Core/Renderer 回归，并随 Swift Package 执行图片解码和选择代次测试。IOS-15 的系统选图专项直接运行 Release 配置下的 `AetheriaPreviewUITests/LocalPortraitUITests`。运行前用 `python3 -B clients/ios/scripts/local_portrait_fixtures.py <UDID>` 把非角色合成图放入独立夹具 App 的 Documents 目录，由系统 Files 提供文件。使用独立 Simulator，避免修改日常设备状态。
+正式 `scripts/validate.py` 保留原生 Core/Renderer 回归，并随 Swift Package 执行图片解码和选择代次测试。系统选图专项运行 Release 配置下的 `AetheriaPreviewUITests/LocalPortraitPhotosUITests`。在独立 Simulator 上，用 `swift clients/ios/scripts/local_portrait_photos.swift <输出目录>` 生成三张非角色合成图，再用 `xcrun simctl addmedia <UDID> <输出目录>/PortraitJPEG.jpg <输出目录>/PortraitPNG.png <输出目录>/OverLimitPNG.png` 导入。
+
+Files 的系统文件交付在 iOS 26.5 Simulator 复现 `NSCocoaErrorDomain` 256，首期入口改为系统照片单选。原 Files 用例和夹具保留在 `UITests/Historical/LocalPortraitUITests.swift` 与 `scripts/local_portrait_fixtures.py`，原始验收结果见负责人补验决定。[PR #263 补验决定](https://github.com/lgw2023/U-AETHERIA/pull/263#issuecomment-7480253207)
 
 ## 默认四页 Mock 的行为
 

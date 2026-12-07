@@ -15,7 +15,7 @@
 		A10000000000000000000006 /* MemoriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000006 /* MemoriesView.swift */; };
 		A10000000000000000000007 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000007 /* SettingsView.swift */; };
 		A10000000000000000000008 /* PreviewSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000008 /* PreviewSmokeTests.swift */; };
-		A10000000000000000000114 /* LocalPortraitUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000114 /* LocalPortraitUITests.swift */; };
+		A10000000000000000000114 /* LocalPortraitPhotosUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000000000000000000114 /* LocalPortraitPhotosUITests.swift */; };
 		A10000000000000000000009 /* AetheriaPreview in Frameworks */ = {isa = PBXBuildFile; productRef = A90000000000000000000002 /* AetheriaPreview */; };
 		A1000000000000000000000A /* AvatarPreviewStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000B /* AvatarPreviewStage.swift */; };
 		A1000000000000000000000B /* AvatarWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2000000000000000000000C /* AvatarWebView.swift */; };
@@ -48,7 +48,7 @@
 		A20000000000000000000006 /* MemoriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoriesView.swift; sourceTree = "<group>"; };
 		A20000000000000000000007 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A20000000000000000000008 /* PreviewSmokeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewSmokeTests.swift; sourceTree = "<group>"; };
-		A20000000000000000000114 /* LocalPortraitUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPortraitUITests.swift; sourceTree = "<group>"; };
+		A20000000000000000000114 /* LocalPortraitPhotosUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalPortraitPhotosUITests.swift; sourceTree = "<group>"; };
 		A20000000000000000000009 /* AetheriaPreview.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AetheriaPreview.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000A /* AetheriaPreviewUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AetheriaPreviewUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2000000000000000000000B /* AvatarPreviewStage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarPreviewStage.swift; sourceTree = "<group>"; };
