@@ -173,6 +173,7 @@ class ValidationStageLifetimeTests(unittest.TestCase):
             with ExitStack() as stack:
                 stack.enter_context(mock.patch.object(sys, "argv", [
                     "validate.py", "--output-parent", directory,
+                    "--simulator-id", "synthetic-simulator",
                 ]))
                 stack.enter_context(mock.patch.object(validate, "capture", side_effect=capture))
                 stack.enter_context(mock.patch.object(validate, "checkout", return_value={
