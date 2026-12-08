@@ -73,6 +73,10 @@ public actor LocalPortraitLoader {
             path.map { open($0, O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW) } ?? -1
         }
         guard fd >= 0 else { throw Failure.unreadable }
+        return try read(descriptor: fd)
+    }
+
+    static func read(descriptor fd: Int32) throws -> Data {
         let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? file.close() }
 
@@ -93,12 +97,12 @@ public actor LocalPortraitLoader {
         throw Failure.tooLarge
     }
 
-    private static func decode(_ bytes: Data) throws -> CGImage {
+    static func decode(_ bytes: Data, savedPNG: Bool = false) throws -> CGImage {
         let type: UTType
         if bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) {
             type = .png
             try bytes.withUnsafeBytes { try validatePNG($0) }
-        } else if bytes.starts(with: [0xff, 0xd8]) {
+        } else if !savedPNG, bytes.starts(with: [0xff, 0xd8]) {
             type = .jpeg
             try bytes.withUnsafeBytes { try validateJPEG($0) }
         } else {
@@ -119,7 +123,8 @@ public actor LocalPortraitLoader {
             throw Failure.invalid
         }
         // The per-edge limits also cap the total at 16,777,216 pixels.
-        guard width <= sourceEdgeLimit, height <= sourceEdgeLimit else { throw Failure.tooLarge }
+        let edgeLimit = savedPNG ? displayEdgeLimit : sourceEdgeLimit
+        guard max(width, height) <= edgeLimit else { throw Failure.tooLarge }
 
         try Task.checkCancellation()
         log.notice("Decode started")
@@ -213,6 +218,17 @@ public struct LocalPortraitSelection<Portrait> {
     private var isForeground = true
 
     public init() {}
+
+    public var isSelecting: Bool { selection != nil }
+
+    /// A cold read can fill an empty selection, but must never replace a
+    /// newer preview or a picker that is still open.
+    @discardableResult
+    public mutating func restore(_ portrait: Portrait) -> Bool {
+        guard isForeground, selection == nil, self.portrait == nil else { return false }
+        self.portrait = portrait
+        return true
+    }
 
     public mutating func beginSelection() -> UUID? {
         guard isForeground else { return nil }

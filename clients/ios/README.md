@@ -30,20 +30,22 @@ open clients/ios/AetheriaPreview.xcodeproj
 
 当前实验配置为 iOS 17、Swift 5 语言模式及 Swift Package tools 5.9；需支持 iOS 17 部署目标且包含可用 iOS Simulator SDK 的 Xcode 工具链。Package 的 macOS 13 条目用于在 Mac 执行状态测试。这些配置不确定产品的最低系统或支持设备矩阵；正式选型仍由 [iOS 平台规格](../../docs/platforms/ios-client.md) 管理。工程可构建 iPhoneOS arm64 Release，发行签名、图标和商店提交材料仍待配置。
 
-## IOS-15 本机静态外观
+## 本机静态外观
 
-Release 的默认陪伴页提供「载入本机外观」。用系统照片选择器选取一张单帧 PNG 或 JPEG，随后可以替换或清除。未开始 Mock、Mock 离线及撤销后都能打开本机预览。当前图片只保存在 App 进程的内存中，退出进程即清除。取消或读取失败保留上一张图。设置中的全清除、撤销和重置也会清除本机图片。
+Release 的默认陪伴页提供「载入本机外观」。用系统照片选择器选取一张单帧 PNG 或 JPEG，默认只在当前进程临时预览。点「保存为本机外观」后，App 会在下一次冷启动自动恢复该图，未开始 Mock 或无法连接 Mac 时也可使用。临时替换和选图失败保留此前保存的图片；再次明确保存才会替换。恢复失败会显示原因，受保护的数据暂不可用时可在解锁后恢复。
 
-读取限 16 MiB（读满时另探测一字节判定超限），源宽高各限 4096 像素，最多 16,777,216 像素。ImageIO 展示解码长边限 2048 像素，保留 PNG 透明度、比例及 EXIF 方向。App 只读取用户选中项的原始文件表示，在系统回调内完成有界读取。照片库权限、原件写入、路径持久化和图片上传均不在此流程中。进入后台取消未完成读取，回到前台显示已经确认的内存图片。
+「清除图片」、设置中的「清除本机预览数据」、「模拟撤销」及「重置预览」均释放当前预览和删除已保存图片，磁盘清除失败时可重试。
+
+读取限 16 MiB（读满时另探测一字节判定超限），源宽高各限 4096 像素，最多 16,777,216 像素。ImageIO 展示解码长边限 2048 像素，保留 PNG 透明度、比例及 EXIF 方向。App 只读取用户选中项的原始文件表示，在系统回调内完成有界读取。保存时由展示像素重新编码为一张长边不超过 2048 像素、大小不超过 16 MiB 的单帧 PNG。App 仅在沙盒 `Library/Application Support/LocalPortrait` 保留一张 `portrait.png`。同目录 `portrait.pending` 仅在提交时使用，目录和持久图片设置完整数据保护和备份排除。App 不保留原件、原始文件名、来源路径、照片标识或 EXIF/GPS，不请求照片库全库权限，不修改或上传系统照片。进入后台取消未完成的读取与解码，回到前台继续显示已经确认的图片。
 
 | 入口 | 范围 |
 |---|---|
-| IOS-15 本机静态外观 | 默认陪伴页，Release 和 Debug 均可用，独立于 Mock。仅提供用户所选图片的本机展示。 |
+| 本机静态外观 | 默认陪伴页，Release 和 Debug 均可用，独立于 Mock。用户可保存一张本机外观，正式角色绑定由生产同步功能另行处理。 |
 | IOS-02 Renderer | Debug Simulator 的私有 WebKit 渲染实验。选定本机静态图时优先显示该图并卸载实验视图，清除后可恢复实验。 |
 | IOS-14 Core 工作区 | Debug Simulator 的独立合成 Core 工作区。 |
 | 生产跨设备连接 | 暂缓实施。角色权威绑定、设备配对及同步属于此范围，真正的模型对话另行交付。 |
 
-正式 `scripts/validate.py` 保留原生 Core/Renderer 回归，并随 Swift Package 执行图片解码和选择代次测试。系统选图专项运行 Release 配置下的 `AetheriaPreviewUITests/LocalPortraitPhotosUITests`。在独立 Simulator 上，用 `swift clients/ios/scripts/local_portrait_photos.swift <输出目录>` 生成三张非角色合成图，再用 `xcrun simctl addmedia <UDID> <输出目录>/PortraitJPEG.jpg <输出目录>/PortraitPNG.png <输出目录>/OverLimitPNG.png` 导入。
+正式 `scripts/validate.py` 保留原生 Core/Renderer 回归，并随 Swift Package 执行图片解码、选择代次、存储故障与竞态测试。系统选图和持久化专项运行 Release 配置下的 `AetheriaPreviewUITests/LocalPortraitPhotosUITests`。在独立 Simulator 上，用 `swift clients/ios/scripts/local_portrait_photos.swift <输出目录>` 生成三张非角色合成图，再用 `xcrun simctl addmedia <UDID> <输出目录>/PortraitJPEG.jpg <输出目录>/PortraitPNG.png <输出目录>/OverLimitPNG.png` 导入。
 
 Files 的系统文件交付在 iOS 26.5 Simulator 复现 `NSCocoaErrorDomain` 256，首期入口改为系统照片单选。原 Files 用例和夹具保留在 `UITests/Historical/LocalPortraitUITests.swift` 与 `scripts/local_portrait_fixtures.py`，原始验收结果见负责人补验决定。[PR #263 补验决定](https://github.com/lgw2023/U-AETHERIA/pull/263#issuecomment-7480253207)
 
@@ -59,7 +61,7 @@ Files 的系统文件交付在 iOS 26.5 Simulator 复现 `NSCocoaErrorDomain` 25
 | 模拟重连 | 恢复在线并核对尚未完成的原回合；草稿继续等待手动发送，空缓存不会自动重新载入 |
 | 清除本机预览数据 | 清除本机图片、合成角色、消息、记忆、草稿与可见回执；保留示例 Host 和连接状态 |
 | 重新载入合成示例 | 仅在线且缓存为空时可用；保留此时新写的草稿，不发送它 |
-| 模拟撤销 | 立即清空本机图片、合成缓存、草稿及 Host；阻止重新载入和发送，直到显式重置 |
+| 模拟撤销 | 清除本机图片、合成缓存、草稿及 Host；阻止重新载入和发送，直到显式重置 |
 | 重置预览 | 清除本机图片并回到未开始状态，之后可重新开始 Mock |
 
 草稿最多保留 4,000 个完整 Unicode 字符；聊天保留最近 60 条消息。输出期间可以编辑下一份草稿，片段和最终消息不会主动滚动页面或抢走输入焦点。切页保留回合；进入后台停止投递，返回后核对原回合。内容只属于当前 App 进程，结束本次运行后消失。时间来自固定合成时钟，界面标为“示例时间”，不代表真实同步时间。

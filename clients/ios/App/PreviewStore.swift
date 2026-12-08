@@ -4,8 +4,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The UI owns one in-memory preview and a separate, synthetic dialogue authority.
-/// There is no network transport, credential, persistence or provider connection.
+/// The UI owns one local portrait and a separate in-memory synthetic dialogue session.
 @MainActor
 final class PreviewStore: ObservableObject {
     @Published private(set) var session = PreviewSession()
@@ -14,6 +13,23 @@ final class PreviewStore: ObservableObject {
     @Published private(set) var dialogueProbeCount = 0
 
     @Published private(set) var localPortrait = LocalPortraitSelection<CGImage>()
+    enum SavedPortrait: Equatable {
+        case pending, restoring, empty, saved, failed(LocalPortraitStorage.Failure)
+    }
+
+    enum PortraitOperation: Equatable {
+        case idle, saving, clearing, saveFailed(LocalPortraitStorage.Failure), clearFailed(LocalPortraitStorage.Failure)
+    }
+
+    @Published private(set) var savedPortrait: SavedPortrait = .pending
+    @Published private(set) var portraitOperation: PortraitOperation = .idle
+    enum PortraitOrigin { case temporary, saved, restored }
+
+    @Published private(set) var portraitOrigin: PortraitOrigin = .temporary
+    private var portraitInForeground = true
+    private let portraitStorage = LocalPortraitStorage()
+    private var portraitRestore: Task<Void, Never>?
+    private var portraitMutation: Task<Void, Never>?
     private let portraitLoader = LocalPortraitLoader()
     private var portraitReadProgress: Progress?
     private var portraitTask: Task<Void, Never>?
@@ -40,8 +56,28 @@ final class PreviewStore: ObservableObject {
     }
     var canInjectLateDialogueFixture: Bool { dialogueDriver.canInjectLate }
 
+    var canChoosePortrait: Bool {
+        switch portraitOperation {
+        case .idle, .saveFailed: portraitInForeground
+        case .saving, .clearing, .clearFailed: false
+        }
+    }
+
+    var canSavePortrait: Bool {
+        canChoosePortrait && !localPortrait.isSelecting && localPortrait.portrait != nil && portraitOrigin == .temporary
+    }
+
+    var canClearPortrait: Bool {
+        guard portraitOperation != .clearing else { return false }
+        if case .clearFailed = portraitOperation { return true }
+        return localPortrait.portrait != nil || localPortrait.isSelecting || savedPortrait != .empty
+    }
+
     func beginLocalPortraitSelection() -> UUID? {
+        guard canChoosePortrait else { return nil }
         cancelLocalPortraitRead()
+        cancelPortraitRestore()
+        portraitOperation = .idle
         return localPortrait.beginSelection()
     }
 
@@ -86,27 +122,142 @@ final class PreviewStore: ObservableObject {
     private func finishLocalPortrait(_ id: UUID, with result: Result<CGImage, LocalPortraitLoader.Failure>) {
         localPortrait.finish(id, with: result)
         switch result {
-        case .success: portraitLog.notice("Portrait committed")
+        case .success:
+            portraitOrigin = .temporary
+            portraitLog.notice("Portrait committed")
         case .failure(let failure):
             portraitLog.notice("Selection failed: \(String(describing: failure), privacy: .public)")
             UIAccessibility.post(notification: .announcement, argument: "未能载入本机外观。")
         }
+        restorePortraitIfNeeded()
     }
 
     func cancelLocalPortraitSelection(_ id: UUID) {
         localPortrait.cancel(id)
+        restorePortraitIfNeeded()
+    }
+
+    func saveLocalPortrait() {
+        guard canSavePortrait, let image = localPortrait.portrait else { return }
+        cancelPortraitRestore()
+        portraitOperation = .saving
+        let available = UIApplication.shared.isProtectedDataAvailable
+        let storage = portraitStorage
+        portraitMutation = Task { [weak self] in
+            do {
+                try await storage.save(image, protectedDataAvailable: available)
+                guard !Task.isCancelled, let self else { return }
+                savedPortrait = .saved
+                portraitOrigin = .saved
+                portraitOperation = .idle
+                UIAccessibility.post(notification: .announcement, argument: "已保存到本机，下次启动自动恢复。")
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                portraitOperation = .saveFailed(portraitFailure(error, fallback: .writeFailed))
+                restorePortraitIfNeeded()
+            }
+        }
     }
 
     func clearLocalPortrait() {
+        clearLocalPortrait(reporting: nil)
+    }
+
+    private func clearLocalPortrait(reporting message: String?) {
+        guard portraitOperation != .clearing else { return }
         cancelLocalPortraitRead()
+        cancelPortraitRestore()
+        portraitMutation?.cancel()
         localPortrait.clear()
-        portraitLog.notice("Portrait cleared")
+        portraitOrigin = .temporary
+        portraitOperation = .clearing
+        let available = UIApplication.shared.isProtectedDataAvailable
+        let storage = portraitStorage
+        portraitMutation = Task { [weak self] in
+            do {
+                try await storage.clear(protectedDataAvailable: available)
+                guard let self else { return }
+                savedPortrait = .empty
+                portraitOperation = .idle
+                portraitLog.notice("Portrait cleared")
+                report(message ?? "本机图片已清除。")
+            } catch {
+                guard let self else { return }
+                let failure = portraitFailure(error, fallback: .deleteFailed)
+                portraitOperation = .clearFailed(failure)
+                report(clearPortraitFailureMessage(failure), priority: .high)
+            }
+        }
+    }
+
+    func clearPortraitFailureMessage(_ failure: LocalPortraitStorage.Failure) -> String {
+        failure == .protectedDataUnavailable
+            ? "受保护的数据暂不可用，解锁后可重试清除。"
+            : "无法删除已保存的本机图片，请重试。"
     }
 
     func setLocalPortraitForeground(_ foreground: Bool) {
-        if !foreground { cancelLocalPortraitRead() }
+        portraitInForeground = foreground
         localPortrait.setForeground(foreground)
+        if foreground {
+            retryProtectedPortraitRestore()
+        } else {
+            cancelLocalPortraitRead()
+            cancelPortraitRestore()
+        }
         portraitLog.notice("Foreground: \(foreground, privacy: .public)")
+    }
+
+    func retryProtectedPortraitRestore() {
+        if savedPortrait == .failed(.protectedDataUnavailable), UIApplication.shared.isProtectedDataAvailable {
+            savedPortrait = .pending
+        }
+        restorePortraitIfNeeded()
+    }
+
+    func retryLocalPortraitRestore() {
+        guard case .failed = savedPortrait else { return }
+        savedPortrait = .pending
+        restorePortraitIfNeeded()
+    }
+
+    private func restorePortraitIfNeeded() {
+        guard savedPortrait == .pending, portraitInForeground,
+              !localPortrait.isSelecting, canChoosePortrait else { return }
+        savedPortrait = .restoring
+        let storage = portraitStorage
+        let available = UIApplication.shared.isProtectedDataAvailable
+        portraitRestore = Task { [weak self] in
+            do {
+                let image = try await storage.restore(protectedDataAvailable: available)
+                guard !Task.isCancelled, let self else { return }
+                savedPortrait = image == nil ? .empty : .saved
+                if let image, localPortrait.restore(image) {
+                    portraitOrigin = .restored
+                    portraitLog.notice("Saved portrait restored")
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                savedPortrait = .failed(portraitFailure(error, fallback: .unreadable))
+                if !available { retryProtectedPortraitRestore() }
+            }
+        }
+    }
+
+    private func portraitFailure(_ error: Error, fallback: LocalPortraitStorage.Failure) -> LocalPortraitStorage.Failure {
+        let failure = error as? LocalPortraitStorage.Failure ?? fallback
+        switch failure {
+        case .unreadable, .writeFailed, .deleteFailed:
+            return UIApplication.shared.isProtectedDataAvailable ? failure : .protectedDataUnavailable
+        default:
+            return failure
+        }
+    }
+
+    private func cancelPortraitRestore() {
+        portraitRestore?.cancel()
+        portraitRestore = nil
+        if savedPortrait == .restoring { savedPortrait = .pending }
     }
 
     private func cancelLocalPortraitRead() {
@@ -145,23 +296,21 @@ final class PreviewStore: ObservableObject {
     }
 
     func clearCache() {
-        clearLocalPortrait()
         retireDialogue()
-        if session.clearCache() { report("本机图片、合成角色、消息、记忆与草稿已清除。") }
+        let cleared = session.clearCache()
+        clearLocalPortrait(reporting: cleared ? "本机图片、合成角色、消息、记忆与草稿已清除。" : nil)
     }
 
     func revoke() {
-        clearLocalPortrait()
         retireDialogue()
-        if session.revoke() {
-            report("Mock 已撤销，本机图片、合成缓存与草稿已清除。", priority: .high)
-        }
+        let revoked = session.revoke()
+        clearLocalPortrait(reporting: revoked ? "Mock 已撤销，本机图片、合成缓存与草稿已清除。" : nil)
     }
 
     func reset() {
-        clearLocalPortrait()
         retireDialogue()
-        if session.reset() { report("预览已重置，本机图片已清除，可以重新开始。", priority: .high) }
+        let reset = session.reset()
+        clearLocalPortrait(reporting: reset ? "预览已重置，本机图片已清除，可以重新开始。" : nil)
     }
 
     func sendDraft() {

@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 @main
 @MainActor
@@ -95,6 +96,9 @@ private struct PreviewRootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             store.setSceneActive(phase == .active)
             store.setLocalPortraitForeground(phase != .background)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            store.retryProtectedPortraitRestore()
         }
     }
 }

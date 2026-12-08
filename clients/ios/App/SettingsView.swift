@@ -68,12 +68,20 @@ struct SettingsView: View {
                 Button("清除本机预览数据", role: .destructive) {
                     confirmClear = true
                 }
-                .disabled(!store.session.canEditDraft && store.localPortrait.portrait == nil && !store.localPortrait.isLoading)
+                .disabled(store.portraitOperation == .clearing
+                          || (!store.session.canEditDraft && !store.canClearPortrait))
                 .accessibilityIdentifier("action.clearCache")
+                if store.portraitOperation == .clearing {
+                    Text("正在清除本机图片…")
+                } else if case .clearFailed(let failure) = store.portraitOperation {
+                    Text(store.clearPortraitFailureMessage(failure))
+                    Button("重试清除图片", action: store.clearLocalPortrait)
+                        .accessibilityIdentifier("action.retryClearPortrait")
+                }
             } header: {
                 Text("本机预览数据")
             } footer: {
-                Text("本机图片、合成角色、消息、记忆与草稿只保存在内存中，结束本次运行后清空。")
+                Text("已保存的外观下次启动会恢复。临时图片、合成角色、消息、记忆与草稿在退出 App 后清除。")
             }
 
             Section {
@@ -81,13 +89,14 @@ struct SettingsView: View {
                     returnFocus = .revoke
                     confirmation = .revoke
                 }
-                .disabled(!store.session.canEditDraft)
+                .disabled(!store.session.canEditDraft || store.portraitOperation == .clearing)
                 .accessibilityIdentifier("action.revoke")
                 .accessibilityFocused($focusedAction, equals: .revoke)
                 Button("重置预览", role: .destructive) {
                     returnFocus = .reset
                     confirmation = .reset
                 }
+                .disabled(store.portraitOperation == .clearing)
                 .accessibilityIdentifier("action.reset")
                 .accessibilityFocused($focusedAction, equals: .reset)
             } header: {
@@ -99,7 +108,7 @@ struct SettingsView: View {
             Section("关于本轮预览") {
                 Text("iPhone 客户端 · 本机预览")
                     .font(.headline)
-                Text("四页交互、分段合成回复和停止／核对。在陪伴页可选取本机图片，退出 App 进程后清除。")
+                Text("四页交互、分段合成回复和停止／核对。在陪伴页可临时预览图片，或保存为下次启动时恢复的本机外观。")
                     .foregroundStyle(.secondary)
                 PreviewNotice()
             }
@@ -110,7 +119,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("action.confirmClearCache")
             Button("取消", role: .cancel) {}
         } message: {
-            Text("本机图片、合成角色、消息、记忆与草稿将被清除。当前 Mock 连接状态保留，在线时可以手动重新载入示例。")
+            Text("临时及已保存的本机图片、合成角色、消息、记忆与草稿将被清除。当前 Mock 连接状态保留，在线时可以手动重新载入示例。")
         }
         .sheet(item: $confirmation, onDismiss: {
             focusedAction = returnFocus
@@ -123,8 +132,8 @@ struct SettingsView: View {
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
                     Text(revoking
-                         ? "停止本次 Mock 会话并清除本机图片、合成缓存与草稿。重新体验需要先重置预览。"
-                         : "清除本次运行的本机图片、全部合成内容、Mock 状态与草稿，回到尚未开始的状态。")
+                         ? "停止本次 Mock 会话并清除临时及已保存的本机图片、合成缓存与草稿。重新体验需要先重置预览。"
+                         : "清除临时及已保存的本机图片、全部合成内容、Mock 状态与草稿，回到尚未开始的状态。")
                     Button(revoking ? "撤销并清除" : "重置并清除", role: .destructive) {
                         if revoking {
                             returnFocus = .reset
