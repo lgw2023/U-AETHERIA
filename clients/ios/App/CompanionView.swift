@@ -12,6 +12,10 @@ struct CompanionView: View {
                 PreviewDisclosure()
                 ConnectionSummary(session: store.session)
 
+                if selectedTab == .companion {
+                    LocalPortraitView()
+                }
+
                 if let character = store.session.character {
                     characterPanel(character)
                     recentInteraction
@@ -45,9 +49,10 @@ struct CompanionView: View {
     private func characterPanel(_ character: PreviewCharacter) -> some View {
         PreviewPanel {
             VStack(alignment: .leading, spacing: 20) {
-                AvatarPreviewStage(isSelected: selectedTab == .companion)
-
-                Divider()
+                if store.localPortrait.portrait == nil {
+                    AvatarPreviewStage(isSelected: selectedTab == .companion)
+                    Divider()
+                }
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text(character.name)

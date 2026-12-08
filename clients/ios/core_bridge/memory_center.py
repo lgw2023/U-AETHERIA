@@ -30,7 +30,8 @@ ZERO = ("live_admissions", "proactive_attempts", "proactive_grants", "proactive_
         "perception_grants", "perception_requests", "social_operations", "proactive_events", "proactive_receipts",
         "proactive_social", "cognition_scopes", "continuous_grants", "cognition_opportunities",
         "continuous_attempts", "continuous_results", "growth_dismissals", "growth_reviews",
-        "local_discovery_spans", "local_discovery_metrics", "proactive_followups")
+        "local_discovery_spans", "local_discovery_metrics", "proactive_followups",
+        "local_auto_followup_plans", "local_auto_followup_items")
 
 
 def integer(v, minimum=1):

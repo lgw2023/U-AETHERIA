@@ -1,6 +1,8 @@
 import AetheriaPreview
+import OSLog
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// The UI owns one in-memory preview and a separate, synthetic dialogue authority.
 /// There is no network transport, credential, persistence or provider connection.
@@ -10,6 +12,12 @@ final class PreviewStore: ObservableObject {
     @Published private(set) var dialogue = DialoguePreviewSession()
     @Published private(set) var notice: String?
     @Published private(set) var dialogueProbeCount = 0
+
+    @Published private(set) var localPortrait = LocalPortraitSelection<CGImage>()
+    private let portraitLoader = LocalPortraitLoader()
+    private var portraitReadProgress: Progress?
+    private var portraitTask: Task<Void, Never>?
+    private let portraitLog = Logger(subsystem: "AetheriaPreview", category: "LocalPortrait")
 
     @Published private var sceneIsActive = true
     private lazy var dialogueDriver = DialoguePreviewDriver { [weak self] delivery in
@@ -31,6 +39,82 @@ final class PreviewStore: ObservableObject {
             && dialogue.suspension == nil && session.connection == .online
     }
     var canInjectLateDialogueFixture: Bool { dialogueDriver.canInjectLate }
+
+    func beginLocalPortraitSelection() -> UUID? {
+        cancelLocalPortraitRead()
+        return localPortrait.beginSelection()
+    }
+
+    func readLocalPortrait(_ provider: NSItemProvider, selection id: UUID) {
+        guard localPortrait.startReading(id) else { return }
+        guard let type = provider.registeredTypeIdentifiers.first(where: {
+            $0 == UTType.png.identifier || $0 == UTType.jpeg.identifier
+        }) else {
+            finishLocalPortrait(id, with: .failure(.unsupported))
+            return
+        }
+
+        portraitReadProgress = provider.loadFileRepresentation(forTypeIdentifier: type) { [weak self] url, error in
+            let bytes = Result {
+                guard let url, error == nil else { throw LocalPortraitLoader.Failure.unreadable }
+                return try LocalPortraitLoader.readFileRepresentation(url)
+            }
+            Task { @MainActor [weak self] in
+                self?.decodeLocalPortrait(bytes, selection: id)
+            }
+        }
+    }
+
+    private func decodeLocalPortrait(_ bytes: Result<Data, Error>, selection id: UUID) {
+        guard localPortrait.isReading(id) else { return }
+        portraitReadProgress = nil
+        let loader = portraitLoader
+        portraitTask = Task { [weak self] in
+            let result: Result<CGImage, LocalPortraitLoader.Failure>
+            do {
+                result = .success(try await loader.load(bytes: bytes.get()))
+            } catch {
+                guard !Task.isCancelled else { return }
+                result = .failure(error as? LocalPortraitLoader.Failure ?? .unreadable)
+            }
+            guard !Task.isCancelled, let self else { return }
+            portraitTask = nil
+            finishLocalPortrait(id, with: result)
+        }
+    }
+
+    private func finishLocalPortrait(_ id: UUID, with result: Result<CGImage, LocalPortraitLoader.Failure>) {
+        localPortrait.finish(id, with: result)
+        switch result {
+        case .success: portraitLog.notice("Portrait committed")
+        case .failure(let failure):
+            portraitLog.notice("Selection failed: \(String(describing: failure), privacy: .public)")
+            UIAccessibility.post(notification: .announcement, argument: "未能载入本机外观。")
+        }
+    }
+
+    func cancelLocalPortraitSelection(_ id: UUID) {
+        localPortrait.cancel(id)
+    }
+
+    func clearLocalPortrait() {
+        cancelLocalPortraitRead()
+        localPortrait.clear()
+        portraitLog.notice("Portrait cleared")
+    }
+
+    func setLocalPortraitForeground(_ foreground: Bool) {
+        if !foreground { cancelLocalPortraitRead() }
+        localPortrait.setForeground(foreground)
+        portraitLog.notice("Foreground: \(foreground, privacy: .public)")
+    }
+
+    private func cancelLocalPortraitRead() {
+        portraitReadProgress?.cancel()
+        portraitReadProgress = nil
+        portraitTask?.cancel()
+        portraitTask = nil
+    }
 
     func setDraft(_ text: String) { session.setDraft(text) }
 
@@ -61,20 +145,23 @@ final class PreviewStore: ObservableObject {
     }
 
     func clearCache() {
+        clearLocalPortrait()
         retireDialogue()
-        if session.clearCache() { report("合成角色、消息、记忆与草稿已清除。") }
+        if session.clearCache() { report("本机图片、合成角色、消息、记忆与草稿已清除。") }
     }
 
     func revoke() {
+        clearLocalPortrait()
         retireDialogue()
         if session.revoke() {
-            report("Mock 已撤销，合成缓存与草稿已清除。", priority: .high)
+            report("Mock 已撤销，本机图片、合成缓存与草稿已清除。", priority: .high)
         }
     }
 
     func reset() {
+        clearLocalPortrait()
         retireDialogue()
-        if session.reset() { report("预览已重置，可以重新开始。", priority: .high) }
+        if session.reset() { report("预览已重置，本机图片已清除，可以重新开始。", priority: .high) }
     }
 
     func sendDraft() {
@@ -119,6 +206,7 @@ final class PreviewStore: ObservableObject {
     func setSceneActive(_ active: Bool) {
         guard sceneIsActive != active else { return }
         sceneIsActive = active
+        portraitLog.notice("Scene active: \(active, privacy: .public)")
         if active { resumeDialogueIfPossible() }
         else { suspendDialogue(.background) }
     }

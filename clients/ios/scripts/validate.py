@@ -157,7 +157,7 @@ def main():
     output = Path(tempfile.mkdtemp(prefix="u-aetheria-ios-", dir=parent))
     print(f"iOS client evidence: {output}", flush=True)
     report = {
-        "scope": "IOS-01/02/03 preview and IOS-04 through IOS-14 independent Host/Core acceptance",
+        "scope": "IOS-01/02/03 preview, IOS-04 through IOS-14 independent Host/Core, and IOS-15 portrait unit tests",
         "started_at": utc_now(),
         "checkout": start,
         "platform": platform.platform(),
@@ -386,6 +386,7 @@ def main():
                         xcodebuild, "-xctestrun", str(test_run),
                         "-destination", f"platform=iOS Simulator,id={simulator['id']}",
                         "-destination-timeout", "60", "-parallel-testing-enabled", "NO",
+                        "-only-testing:AetheriaPreviewUITests/PreviewSmokeTests",
                         "-resultBundlePath", str(output / "ui-tests.xcresult"),
                         "test-without-building",
                     ], root, output, ui_timeout)

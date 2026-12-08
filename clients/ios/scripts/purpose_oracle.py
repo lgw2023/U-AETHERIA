@@ -41,6 +41,8 @@ LEDGERS = """
     SELECT * FROM local_discovery_spans;
     SELECT * FROM local_discovery_metrics;
     SELECT * FROM proactive_followups;
+    SELECT * FROM local_auto_followup_plans;
+    SELECT * FROM local_auto_followup_items;
 """
 SETTINGS = """
     SELECT owner_id, character_id, version, enabled, frequency, quiet_start, quiet_end,
