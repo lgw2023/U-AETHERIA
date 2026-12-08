@@ -678,29 +678,29 @@ static NSString *failure(NSString *code) {
     NSButton *target = nil;
     NSString *character = _characters.selectedItem.representedObject;
     NSString *state = _route[@"status"];
-    if (_route && !character && _ownerID) {
-        text = @"先创建一个角色，再开始聊天。";
-        target = _newCharacter;
-    } else if (_route && [_create.title isEqual:@"继续新建"] && _conversationOwner) {
+    if (_route && [_create.title isEqual:@"继续新建"] && character && _conversationOwner) {
         text = @"上次新建的结果待核对。";
         target = _create;
-    } else if ([@[@"credential_missing",@"credential_source_mismatch"] containsObject:state ?: @""]) {
-        text = @"请打开启动器的「本机连接…」，核对凭据来源并重新连接。";
-    } else if ([@[@"unconfigured",@"disabled",@"configuration_changed",@"invalid_configuration",
-                  @"approval_required",@"route_disabled_or_changed",@"model_unavailable"] containsObject:state ?: @""]) {
-        text = [state isEqual:@"unconfigured"] ? @"设置文字服务后即可连接聊天。" :
-            [state isEqual:@"disabled"] ? @"文字服务已停用，可核对后启用。" : @"请重新核对文字服务并应用配置。";
-        target = _serviceButton;
-    } else if (_route[@"model"] && _route[@"remaining_calls"] && [_route[@"remaining_calls"] integerValue] == 0) {
-        text = @"本次额度已用完，可在文字服务中调整。";
-        target = _serviceButton;
+    } else if (_route && !character && _ownerID) {
+        text = @"先创建一个角色，再开始聊天。";
+        target = _newCharacter;
     } else if (_route && character && _conversationOwner &&
                (![_scope[@"character_id"] isEqual:character] || _archived ||
                 ![_scope[@"conversation_id"] isEqual:_conversations.selectedItem.representedObject])) {
         BOOL existing = _conversations.selectedItem.representedObject &&
             ![_choiceStates[_conversations.selectedItem.representedObject] isEqual:@"archived"];
-        text = existing ? @"选择要聊天的会话并绑定，也可以新建。" : @"为所选角色新建会话即可开始聊天。";
+        text = existing ? @"选择要聊天的会话并绑定，也可以新建。" : @"为所选角色新建并绑定会话。文字服务可稍后设置。";
         target = existing ? _bindButton : _create;
+    } else if ([@[@"credential_missing",@"credential_source_mismatch"] containsObject:state ?: @""]) {
+        text = @"请打开启动器的「本机连接…」，核对凭据来源并重新连接。";
+    } else if ([@[@"unconfigured",@"disabled",@"configuration_changed",@"invalid_configuration",
+                  @"approval_required",@"route_disabled_or_changed",@"model_unavailable"] containsObject:state ?: @""]) {
+        text = [state isEqual:@"unconfigured"] ? @"发送前请设置文字服务。也可稍后设置，继续管理角色和会话。" :
+            [state isEqual:@"disabled"] ? @"文字服务已停用，可核对后启用。" : @"请重新核对文字服务并应用配置。";
+        target = _serviceButton;
+    } else if (_route[@"model"] && _route[@"remaining_calls"] && [_route[@"remaining_calls"] integerValue] == 0) {
+        text = @"本次额度已用完，可在文字服务中调整。";
+        target = _serviceButton;
     }
     _guideTarget = target;
     _guide.hidden = !text;
@@ -1486,6 +1486,10 @@ static NSString *failure(NSString *code) {
 
 - (void)send:(id)sender {
     if (_busy || !_online || _input.hasMarkedText || !_input.string.length) return;
+    if (!_sendID && [_route[@"status"] isEqual:@"unconfigured"]) {
+        if ([self persistInput]) _notice.stringValue = @"文字服务未配置，草稿已保留。打开「文字服务…」核对并启用后，再点发送。";
+        return;
+    }
     NSString *text = [_input.string copy];
     if (!_sendID || ![_sendText isEqual:text]) _sendID = NSUUID.UUID.UUIDString;
     _editedSinceSend = NO;

@@ -348,7 +348,7 @@ static BOOL validSignature(void) {
         [self resetEditor];
         _start.enabled = YES;
         NSString *message = [result isEqual:@"ok"] ? ([m[@"operation"] isEqual:@"remove"] ?
-            @"凭据已移除，尚未连接" : @"已保存，尚未连接") : itemMessage(result);
+            @"凭据已移除，尚未连接。核对后点击「保存并连接」。" : @"已保存，尚未连接。核对后点击「保存并连接」。") : itemMessage(result);
         _credentialInfo.stringValue = [NSString stringWithFormat:@"%@\n下次连接 · 钥匙串 · %@",message,[self describeTarget:_selected]];
     } else if ([kind isEqual:@"credential_error"] || [kind isEqual:@"credential_notice"]) {
         [self resetEditor];
@@ -367,7 +367,7 @@ static BOOL validSignature(void) {
             _start.enabled = YES;
             if (m[@"error"] && ![p isKindOfClass:NSDictionary.class]) _path.stringValue = @"";
             _status.stringValue = m[@"error"] ?: ([p isKindOfClass:NSDictionary.class] ?
-                @"已读取保存的配置。核对目录后连接，继续上次使用。" : @"选择资料目录和连接方式后，点击「保存并连接」。");
+                @"已读取保存的配置。核对目录后连接，继续上次使用。" : @"已填入默认本机资料目录。核对目录和连接方式后，点击「保存并连接」。");
         } else _status.stringValue = @"配置已保存，Host 与桌宠正在启动…";
     } else if ([kind isEqual:@"health"] && _running) {
         BOOL online = [m[@"core"] isEqual:@"online"];
