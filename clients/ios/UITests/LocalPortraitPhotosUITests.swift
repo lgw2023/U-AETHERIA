@@ -20,7 +20,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
     func testPhotosPickerShowsActualPixelsAndIsolatesMock() throws {
         app.launch()
         XCTAssertEqual(app.staticTexts["connection.status"].label, "未开始")
-        XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
+        XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
         selectPhoto(.png)
         try verifyPortrait(.png, screenshot: "ios15-first-pixels")
 
@@ -44,7 +44,7 @@ final class LocalPortraitPhotosUITests: XCTestCase {
 
         tapPortraitControl("localPortrait.clear")
         XCTAssertFalse(app.images["localPortrait.image"].exists)
-        XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
+        XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
         tap(app.buttons["action.connectMock"])
         tap(app.tabBars.buttons["设置"])
         tap(app.buttons["action.disconnect"])
@@ -66,26 +66,26 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         tap(app.buttons["action.clearCache"])
         tap(app.buttons.matching(identifier: "action.confirmClearCache").firstMatch)
         tap(app.tabBars.buttons["陪伴"])
-        XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
+        XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
 
         selectPhoto(.png)
         tap(app.tabBars.buttons["设置"])
         tap(app.buttons["action.revoke"])
         tap(app.buttons.matching(identifier: "action.confirmRevoke").firstMatch)
         tap(app.tabBars.buttons["陪伴"])
-        XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
+        XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
 
         selectPhoto(.png)
         tap(app.tabBars.buttons["设置"])
         tap(app.buttons["action.reset"])
         tap(app.buttons.matching(identifier: "action.confirmReset").firstMatch)
         tap(app.tabBars.buttons["陪伴"])
-        XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
+        XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
 
         selectPhoto(.png)
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
+        XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
         XCTAssertFalse(app.images["localPortrait.image"].exists)
     }
 
@@ -145,10 +145,150 @@ final class LocalPortraitPhotosUITests: XCTestCase {
             app.terminate()
             XCTAssertEqual(app.state, .notRunning)
             app.launch()
-            XCTAssertTrue(app.staticTexts["尚未选取图片"].exists)
+            XCTAssertTrue(app.staticTexts["尚未选取图片"].waitForExistence(timeout: 10))
             XCTAssertFalse(app.images["localPortrait.image"].exists)
             capture("ios15-relaunch-empty")
         }
+    }
+
+    func testPersistentPortraitColdStartReplacementAndEveryClear() throws {
+        app.launch()
+        assertPortraitStatus("尚未选取图片")
+        selectPhoto(.png)
+        try verifyPortrait(.png, screenshot: "ios16-temporary-png")
+        try diskCheckpoint("temporary", expected: "empty")
+        try relaunchEmpty(checkpoint: "temporary-relaunch")
+
+        selectPhoto(.png)
+        savePortrait()
+        try diskCheckpoint("first-save", expected: "png")
+        try relaunchRestored(.png, checkpoint: "first-cold-restore")
+        selectPhoto(.jpeg)
+        assertPortraitStatus("当前为临时预览，下次启动仍恢复此前保存的图片。")
+        try verifyPortrait(.jpeg, screenshot: "ios16-temporary-oriented-jpeg")
+        try diskCheckpoint("temporary-replacement", expected: "png")
+        try relaunchRestored(.png, checkpoint: "temporary-replacement-relaunch")
+
+        selectPhoto(.jpeg)
+        savePortrait()
+        try relaunchRestored(.jpeg, checkpoint: "replacement-cold-restore")
+        selectPhoto(.overLimit)
+        let rejected = NSPredicate(format: "label CONTAINS %@", "上一张图片已保留")
+        expectation(for: rejected, evaluatedWith: app.staticTexts["localPortrait.status"])
+        waitForExpectations(timeout: 10)
+        try verifyPortrait(.jpeg, screenshot: "ios16-invalid-replacement-keeps-jpeg")
+        try relaunchRestored(.jpeg, checkpoint: "invalid-replacement-relaunch")
+        tapPortraitControl("localPortrait.clear")
+        try relaunchEmpty(checkpoint: "clear-picture")
+
+        for (operation, confirmation) in [("clearCache", "ClearCache"), ("revoke", "Revoke"), ("reset", "Reset")] {
+            selectPhoto(.png)
+            savePortrait()
+            if operation == "revoke" {
+                tap(app.buttons["action.connectMock"])
+            }
+            tap(app.tabBars.buttons["设置"])
+            XCTAssertEqual(app.staticTexts["mock.sentCount"].label, "0")
+            tap(app.buttons["action.\(operation)"])
+            tap(app.buttons.matching(identifier: "action.confirm\(confirmation)").firstMatch)
+            tap(app.tabBars.buttons["陪伴"])
+            try relaunchEmpty(checkpoint: "settings-\(operation)")
+        }
+    }
+
+    func testPersistentPortraitColdStartLayoutAndResidency() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["IOS16_ACCESSIBLE_LAYOUT"] == "1" {
+            XCTAssertTrue(UIAccessibility.isReduceMotionEnabled)
+        }
+        app.launch()
+        selectPhoto(.png)
+        savePortrait()
+        try relaunchRestored(.png, checkpoint: "residency-cold-restore")
+
+        if environment["IOS16_RESIDENCY"] == "1" {
+            try diskCheckpoint("residency-start", expected: "png")
+            let start = ContinuousClock.now
+            let deadline = start + .seconds(1800)
+            print("IOS-16 residence started \(Date().ISO8601Format()) \(start)")
+            while ContinuousClock.now < deadline {
+                try await Task.sleep(until: min(.now + .seconds(30), deadline), clock: .continuous)
+                XCTAssertEqual(app.state, .runningForeground)
+                XCTAssertTrue(app.images["localPortrait.image"].isHittable)
+            }
+            let end = ContinuousClock.now
+            print("IOS-16 residence ended \(Date().ISO8601Format()) \(end) elapsed \(start.duration(to: end))")
+            try diskCheckpoint("residency-end", expected: "png")
+            try verifyPortrait(.png, screenshot: "ios16-residency-finish")
+            app.terminate()
+            XCTAssertEqual(app.state, .notRunning)
+            try diskCheckpoint("residency-exit", expected: "png")
+            app.launch()
+            assertPortraitStatus("已从本机恢复外观。")
+        }
+
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 10) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        try verifyPortrait(.png, screenshot: "ios16-restored-after-home")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let window = app.windows.firstMatch
+        let rotated = NSPredicate { _, _ in window.frame.width > window.frame.height }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: rotated, object: nil)], timeout: 15)
+        let portrait = app.images["localPortrait.image"]
+        reveal(portrait)
+        XCTAssertTrue(portrait.isHittable)
+        XCTAssertTrue(visibleContentFrame.contains(portrait.frame))
+        capture("ios16-restored-landscape")
+        tapPortraitControl("localPortrait.clear")
+        try relaunchEmpty(checkpoint: "layout-cleanup")
+    }
+
+    private func savePortrait() {
+        tapPortraitControl("localPortrait.save")
+        assertPortraitStatus("已保存到本机，下次启动自动恢复。")
+    }
+
+    private func assertPortraitStatus(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
+        let status = app.staticTexts["localPortrait.status"]
+        let expected = NSPredicate(format: "label == %@", text)
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: expected, object: status)], timeout: 10)
+        XCTAssertEqual(result, .completed, "Expected \(text), saw \(status.label)", file: file, line: line)
+    }
+
+    private func relaunchRestored(_ fixture: Fixture, checkpoint: String) throws {
+        app.terminate()
+        XCTAssertEqual(app.state, .notRunning)
+        app.launch()
+        XCTAssertEqual(app.staticTexts["connection.status"].label, "未开始")
+        assertPortraitStatus("已从本机恢复外观。")
+        try verifyPortrait(fixture, screenshot: "ios16-\(checkpoint)")
+        try diskCheckpoint(checkpoint, expected: fixture == .png ? "png" : "jpeg")
+    }
+
+    private func relaunchEmpty(checkpoint: String) throws {
+        assertPortraitStatus(checkpoint == "temporary-relaunch" ? "当前为临时预览。" : "尚未选取图片")
+        try diskCheckpoint("\(checkpoint)-before", expected: "empty")
+        app.terminate()
+        XCTAssertEqual(app.state, .notRunning)
+        app.launch()
+        assertPortraitStatus("尚未选取图片")
+        XCTAssertFalse(app.images["localPortrait.image"].exists)
+        try diskCheckpoint(checkpoint, expected: "empty")
+    }
+
+    /// The Release app receives no instrumentation. An optional loopback
+    /// observer in the test runner verifies disk state at these UI boundaries.
+    private func diskCheckpoint(_ name: String, expected: String) throws {
+        guard let endpoint = ProcessInfo.processInfo.environment["IOS16_DISK_OBSERVER"] else { return }
+        let url = try XCTUnwrap(URL(string: "\(endpoint)/\(name)/\(expected)"))
+        let observed = expectation(description: "Disk checkpoint \(name)")
+        URLSession.shared.dataTask(with: url) { _, response, error in
+            XCTAssertNil(error)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+            observed.fulfill()
+        }.resume()
+        wait(for: [observed], timeout: 15)
     }
 
     private var pickerCancel: XCUIElement { app.buttons["Cancel"] }
@@ -188,8 +328,12 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         let button = app.buttons[identifier]
         XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
         reveal(button)
-        XCTAssertTrue(visibleContentFrame.contains(button.frame), "Control is clipped: \(identifier)",
-                      file: file, line: line)
+        let reachable = NSPredicate { _, _ in
+            button.isEnabled && button.isHittable && self.visibleContentFrame.contains(button.frame)
+        }
+        let ready = XCTNSPredicateExpectation(predicate: reachable, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "Control is unreachable: \(identifier)",
+                       file: file, line: line)
         button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 

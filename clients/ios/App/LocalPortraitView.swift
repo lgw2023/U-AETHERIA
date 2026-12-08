@@ -28,13 +28,13 @@ struct LocalPortraitView: View {
                 Text(status)
                     .font(.subheadline)
                     .accessibilityIdentifier("localPortrait.status")
-                Text("从系统照片中选取一张 PNG 或 JPEG，仅在本次运行中显示。角色绑定、Mac 同步和真实对话均与此预览独立。")
+                Text("从系统照片选取一张 PNG 或 JPEG。保存后的图片只用于这台设备的外观预览。角色绑定、Mac 同步和对话各自独立。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 ViewThatFits(in: .horizontal) {
-                    HStack { chooseButton; clearButton }
-                    VStack(alignment: .leading) { chooseButton; clearButton }
+                    HStack { chooseButton; saveButton; clearButton; retryRestoreButton }
+                    VStack(alignment: .leading) { chooseButton; saveButton; clearButton; retryRestoreButton }
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.large)
@@ -54,6 +54,20 @@ struct LocalPortraitView: View {
     }
 
     private var status: String {
+        switch store.portraitOperation {
+        case .saving: return "正在保存本机外观…"
+        case .clearing: return "正在清除本机图片…"
+        case .saveFailed(let failure):
+            let message: String
+            switch failure {
+            case .protectedDataUnavailable: message = "受保护的数据暂不可用，解锁后可重试保存。"
+            case .tooLarge: message = "展示图片超过 16 MiB 或 2048 像素长边限制。"
+            default: message = "无法保存本机外观，请重试。"
+            }
+            return message + (store.savedPortrait == .saved ? " 此前保存的外观已保留。" : "")
+        case .clearFailed(let failure): return store.clearPortraitFailureMessage(failure)
+        case .idle: break
+        }
         if store.localPortrait.isLoading { return "正在读取图片…" }
         if let failure = store.localPortrait.failure {
             let detail: String
@@ -65,21 +79,62 @@ struct LocalPortraitView: View {
             }
             return detail + (store.localPortrait.portrait == nil ? "" : " 上一张图片已保留。")
         }
-        return store.localPortrait.portrait == nil ? "尚未选取图片" : "正在显示本机静态图片"
+        if store.localPortrait.portrait != nil {
+            switch store.portraitOrigin {
+            case .saved: return "已保存到本机，下次启动自动恢复。"
+            case .restored: return "已从本机恢复外观。"
+            case .temporary:
+                switch store.savedPortrait {
+                case .saved: return "当前为临时预览，下次启动仍恢复此前保存的图片。"
+                case .failed: return "当前为临时预览。此前保存的外观暂时无法确认。"
+                default: return "当前为临时预览。"
+                }
+            }
+        }
+        switch store.savedPortrait {
+        case .pending, .restoring: return "正在检查已保存的外观…"
+        case .failed(.protectedDataUnavailable): return "受保护的数据暂不可用，解锁后可恢复外观。"
+        case .failed(.invalid), .failed(.tooLarge): return "已保存的外观损坏或不符合图片限制。"
+        case .failed: return "无法读取已保存的外观，请重试。"
+        default: return "尚未选取图片"
+        }
     }
 
     private var chooseButton: some View {
         Button(store.localPortrait.portrait == nil ? "载入本机外观" : "替换图片") {
             if let id = store.beginLocalPortraitSelection() { pickerSelection = PickerSelection(id: id) }
         }
+        .disabled(!store.canChoosePortrait)
         .accessibilityIdentifier("localPortrait.choose")
     }
 
     @ViewBuilder
+    private var saveButton: some View {
+        if store.localPortrait.portrait != nil, store.portraitOrigin == .temporary {
+            Button("保存为本机外观", action: store.saveLocalPortrait)
+                .disabled(!store.canSavePortrait)
+                .accessibilityIdentifier("localPortrait.save")
+        }
+    }
+
+    @ViewBuilder
+    private var retryRestoreButton: some View {
+        if case .failed = store.savedPortrait, store.localPortrait.portrait == nil, store.portraitOperation == .idle {
+            Button("重试恢复", action: store.retryLocalPortraitRestore)
+                .accessibilityIdentifier("localPortrait.retryRestore")
+        }
+    }
+
+    @ViewBuilder
     private var clearButton: some View {
-        if store.localPortrait.portrait != nil || store.localPortrait.isLoading {
-            Button("清除图片", action: store.clearLocalPortrait)
-                .accessibilityIdentifier("localPortrait.clear")
+        if store.canClearPortrait {
+            if case .clearFailed = store.portraitOperation {
+                Button("重试清除", action: store.clearLocalPortrait)
+                    .accessibilityIdentifier("localPortrait.retryClear")
+            } else {
+                Button("清除图片", action: store.clearLocalPortrait)
+                    .accessibilityIdentifier("localPortrait.clear")
+            }
         }
     }
 }
