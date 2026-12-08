@@ -235,7 +235,11 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         let window = app.windows.firstMatch
         let rotated = NSPredicate { _, _ in window.frame.width > window.frame.height }
         await fulfillment(of: [XCTNSPredicateExpectation(predicate: rotated, object: nil)], timeout: 15)
-        try verifyPortrait(.png, screenshot: "ios16-restored-landscape")
+        let portrait = app.images["localPortrait.image"]
+        reveal(portrait)
+        XCTAssertTrue(portrait.isHittable)
+        XCTAssertTrue(visibleContentFrame.contains(portrait.frame))
+        capture("ios16-restored-landscape")
         tapPortraitControl("localPortrait.clear")
         try relaunchEmpty(checkpoint: "layout-cleanup")
     }
@@ -324,8 +328,12 @@ final class LocalPortraitPhotosUITests: XCTestCase {
         let button = app.buttons[identifier]
         XCTAssertTrue(button.waitForExistence(timeout: 10), file: file, line: line)
         reveal(button)
-        XCTAssertTrue(visibleContentFrame.contains(button.frame), "Control is clipped: \(identifier)",
-                      file: file, line: line)
+        let reachable = NSPredicate { _, _ in
+            button.isEnabled && button.isHittable && self.visibleContentFrame.contains(button.frame)
+        }
+        let ready = XCTNSPredicateExpectation(predicate: reachable, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed, "Control is unreachable: \(identifier)",
+                       file: file, line: line)
         button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
