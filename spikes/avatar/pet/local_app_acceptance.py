@@ -236,6 +236,9 @@ def run(opts):
             c.send("chat")
             inspect(pet, lambda r:r["visible"] and not r["busy"])
             card = create_source(pet, core)
+            if opts.mode == "A":
+                unbound = inspect(pet, lambda r: r["guide_action"] == "新建会话" and not r["busy"])
+                assert not unbound["scope"] and not unbound["send_enabled"]
             opened_service = settings(pet, "open")
             assert opened_service["status"]["state"] == "unconfigured"
             if opts.mode == "A":
@@ -274,6 +277,7 @@ def run(opts):
                 if opts.mode == "A":
                     control(pet,"send")
                     failed = inspect(pet,lambda r:not r["busy"] and "草稿已保留" in r["notice"])
+                    assert "文字服务未配置" in failed["notice"] and failed["guide_action"] == "文字服务…"
                     assert "未配置" in failed["mode"] and failed["draft"] == "留到下次打开的中文草稿"
                     assert not usage(core) and not endpoint.requests
             save(opts.output/"receiver-bodies.json",endpoint.requests)
