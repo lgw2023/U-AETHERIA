@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>U-AETHERIA Avatar Studio</title>
+<link rel="stylesheet" href="/studio.css">
+<script type="module" src="/studio.js"></script>
+<header>
+  <div class="identity"><span class="mark" aria-hidden="true"></span><div><small>U-AETHERIA</small><strong>Avatar Studio</strong></div></div>
+  <div class="source">
+    <label for="model">已核验素材</label><select id="model"></select>
+    <label class="upload" for="upload">导入 Recipe ZIP</label><input id="upload" type="file" accept=".zip,application/zip">
+  </div>
+  <div class="exports"><a id="recipe" download="recipe.json">导出 Recipe</a><a id="report" download="report.json">导出报告</a></div>
+</header>
+<main>
+  <aside class="layers">
+    <div class="section"><h2>部件层级</h2><span id="count"></span></div>
+    <div id="tree"></div>
+  </aside>
+  <section class="desk" aria-label="角色画布">
+    <div class="tools">
+      <div class="tabs" role="group" aria-label="视觉证据">
+        <button data-mode="neutral">中性重建</button>
+        <button data-mode="reference">原画</button>
+        <button data-mode="diff">像素差分</button>
+      </div>
+      <div class="overlay"><label><input type="checkbox" id="overlay" checked> 边界与网格</label>
+      <label for="surface" class="sr-only">底色</label><select id="surface"><option value="dark">深底</option><option value="light">浅底</option></select></div>
+    </div>
+    <div id="stage">
+      <div id="canvas-wrap"><canvas id="viewport" aria-label="角色重建图与所选部件网格"></canvas></div>
+      <span id="resolution"></span>
+    </div>
+    <div class="motion">
+      <label for="pose">语义动作</label><select id="pose"></select>
+      <button id="stop">停止</button>
+      <span id="mode-label"></span>
+    </div>
+  </section>
+  <aside class="inspection">
+    <div class="section"><h2>验收报告</h2><span id="version"></span></div>
+    <dl id="metrics"></dl>
+    <h3>能力状态</h3><ul id="capabilities"></ul>
+    <h3>部件信息</h3><dl id="part"></dl>
+    <h3>诊断</h3><ul id="diagnostics"></ul>
+  </aside>
+</main>
+<footer id="status" role="status" aria-live="polite"></footer>
+</html>

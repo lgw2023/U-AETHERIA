@@ -1,0 +1,602 @@
+{
+  "$id": "https://u-aetheria.invalid/avatar-studio/recipe-v1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actions": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "head",
+              "gaze",
+              "blink",
+              "breath",
+              "lip_sync",
+              "physics",
+              "expression",
+              "action",
+              "embodied"
+            ]
+          },
+          "probe": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "probe"
+        ],
+        "type": "object"
+      },
+      "minProperties": 0,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "anchors": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "point": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "inferred",
+              "confirmed",
+              "frozen",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "point",
+          "status"
+        ],
+        "type": "object"
+      },
+      "minProperties": 0,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "body_form_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+      "type": "string"
+    },
+    "canvas": {
+      "additionalProperties": false,
+      "properties": {
+        "anatomy": {
+          "const": "character"
+        },
+        "axes": {
+          "const": "right-down"
+        },
+        "origin": {
+          "const": "top-left"
+        },
+        "rgba": {
+          "const": "straight-rgba8"
+        },
+        "size": {
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "units": {
+          "const": "source-pixel"
+        }
+      },
+      "required": [
+        "size",
+        "origin",
+        "axes",
+        "units",
+        "anatomy",
+        "rgba"
+      ],
+      "type": "object"
+    },
+    "character_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+      "type": "string"
+    },
+    "declared_capabilities": {
+      "items": {
+        "enum": [
+          "head",
+          "gaze",
+          "blink",
+          "breath",
+          "lip_sync",
+          "physics",
+          "expression",
+          "action",
+          "embodied"
+        ]
+      },
+      "minItems": 0,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "embodied_states": {
+      "items": {
+        "enum": [
+          "DoubleSupport",
+          "Staggered",
+          "Neutral",
+          "Idle"
+        ]
+      },
+      "minItems": 0,
+      "type": "array",
+      "uniqueItems": true
+    },
+    "joints": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "parent": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pivot": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parent",
+          "pivot"
+        ],
+        "type": "object"
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "notes": {
+      "items": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "minItems": 0,
+      "type": "array"
+    },
+    "outfit_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+      "type": "string"
+    },
+    "package_id": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+      "type": "string"
+    },
+    "package_version": {
+      "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$",
+      "type": "string"
+    },
+    "parameters": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "effects": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "channel": {
+                  "enum": [
+                    "x",
+                    "y",
+                    "rotate",
+                    "scale_x",
+                    "scale_y",
+                    "opacity"
+                  ]
+                },
+                "gain": {
+                  "type": "number"
+                },
+                "target": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "target",
+                "channel",
+                "gain"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "range": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          }
+        },
+        "required": [
+          "range",
+          "effects"
+        ],
+        "type": "object"
+      },
+      "minProperties": 0,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "parts": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "bounds": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "hidden_source": {
+            "enum": [
+              "authored",
+              "unknown"
+            ]
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "mesh": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "neutral_opacity": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "occluded_by": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "minItems": 0,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "ownership": {
+            "enum": [
+              "exclusive",
+              "allocate",
+              "hidden"
+            ]
+          },
+          "parent": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "pivot": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "semantic": {
+            "enum": [
+              "root",
+              "torso",
+              "neck",
+              "head",
+              "skin",
+              "hair",
+              "lid",
+              "iris",
+              "sclera",
+              "mouth",
+              "brow",
+              "limb",
+              "foot",
+              "clothing",
+              "accessory",
+              "overlay",
+              "unspecified"
+            ]
+          },
+          "side": {
+            "enum": [
+              "left",
+              "right",
+              "center",
+              "unspecified"
+            ]
+          },
+          "source": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "inferred",
+              "confirmed",
+              "frozen",
+              "unknown"
+            ]
+          },
+          "weights": {
+            "additionalProperties": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "z": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "semantic",
+          "status",
+          "side",
+          "parent",
+          "z",
+          "neutral_opacity",
+          "ownership",
+          "weights"
+        ],
+        "type": "object"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "type": "array"
+    },
+    "physics": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "damping": {
+            "type": "number"
+          },
+          "driver": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "frequency_hz": {
+            "type": "number"
+          },
+          "output": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "driver",
+          "output",
+          "frequency_hz",
+          "damping"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "minItems": 0,
+      "type": "array"
+    },
+    "reference": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+      "type": "string"
+    },
+    "renderer_mappings": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "adapter_version": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+            "type": "string"
+          },
+          "channels": {
+            "additionalProperties": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "minProperties": 0,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "entrypoints": {
+            "additionalProperties": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minProperties": 0,
+            "propertyNames": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "candidate",
+              "experimental"
+            ]
+          }
+        },
+        "required": [
+          "adapter_version",
+          "status",
+          "channels",
+          "entrypoints"
+        ],
+        "type": "object"
+      },
+      "minProperties": 0,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "sources": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "author": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "distribution": {
+            "enum": [
+              "private",
+              "redistributable",
+              "conditional",
+              "unknown"
+            ]
+          },
+          "file": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "layer": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "license": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "member": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "member_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "offset": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "origin": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "rgba_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "inferred",
+              "confirmed",
+              "frozen",
+              "unknown"
+            ]
+          }
+        },
+        "required": [
+          "file",
+          "sha256",
+          "author",
+          "origin",
+          "license",
+          "distribution",
+          "status"
+        ],
+        "type": "object"
+      },
+      "minProperties": 1,
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "transparent_rgb": {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "character_id",
+    "body_form_id",
+    "outfit_id",
+    "package_id",
+    "package_version",
+    "canvas",
+    "sources",
+    "anchors",
+    "joints",
+    "parts",
+    "parameters",
+    "actions",
+    "declared_capabilities",
+    "renderer_mappings"
+  ],
+  "type": "object"
+}

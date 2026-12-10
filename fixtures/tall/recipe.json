@@ -1,0 +1,445 @@
+{
+  "actions": {
+    "blink": {
+      "kind": "blink",
+      "probe": {
+        "blink": 1
+      }
+    },
+    "breathe": {
+      "kind": "breath",
+      "probe": {
+        "breath": 1
+      }
+    },
+    "head-tilt": {
+      "kind": "head",
+      "probe": {
+        "turn": 1
+      }
+    },
+    "look-left": {
+      "kind": "gaze",
+      "probe": {
+        "gaze": 1
+      }
+    },
+    "pendant-response": {
+      "kind": "physics",
+      "probe": {
+        "turn": 1
+      }
+    }
+  },
+  "anchors": {
+    "neckPivot": {
+      "point": [
+        65,
+        102
+      ],
+      "status": "confirmed"
+    },
+    "pelvisPivot": {
+      "point": [
+        66,
+        188
+      ],
+      "status": "confirmed"
+    },
+    "pendantPivot": {
+      "point": [
+        102,
+        58
+      ],
+      "status": "confirmed"
+    }
+  },
+  "body_form_id": "elongated",
+  "canvas": {
+    "anatomy": "character",
+    "axes": "right-down",
+    "origin": "top-left",
+    "rgba": "straight-rgba8",
+    "size": [
+      132,
+      316
+    ],
+    "units": "source-pixel"
+  },
+  "character_id": "tall-fixture",
+  "declared_capabilities": [
+    "head",
+    "gaze",
+    "blink",
+    "breath",
+    "physics"
+  ],
+  "joints": {
+    "head": {
+      "parent": "root",
+      "pivot": "neckPivot"
+    },
+    "pendant": {
+      "parent": "head",
+      "pivot": "pendantPivot"
+    },
+    "root": {
+      "parent": null,
+      "pivot": "pelvisPivot"
+    }
+  },
+  "outfit_id": "default",
+  "package_id": "tall-fixture.elongated",
+  "package_version": "1.0.0",
+  "parameters": {
+    "blink": {
+      "effects": [
+        {
+          "channel": "opacity",
+          "gain": 1,
+          "target": "lid-l"
+        },
+        {
+          "channel": "opacity",
+          "gain": 1,
+          "target": "lid-r"
+        }
+      ],
+      "range": [
+        0,
+        1
+      ]
+    },
+    "breath": {
+      "effects": [
+        {
+          "channel": "scale_x",
+          "gain": 0.035,
+          "target": "coat"
+        }
+      ],
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "gaze": {
+      "effects": [
+        {
+          "channel": "x",
+          "gain": 3,
+          "target": "iris-l"
+        },
+        {
+          "channel": "x",
+          "gain": 3,
+          "target": "iris-r"
+        }
+      ],
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "swing": {
+      "effects": [
+        {
+          "channel": "rotate",
+          "gain": 9,
+          "target": "pendant"
+        }
+      ],
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "turn": {
+      "effects": [
+        {
+          "channel": "rotate",
+          "gain": 4,
+          "target": "head"
+        }
+      ],
+      "range": [
+        -1,
+        1
+      ]
+    }
+  },
+  "parts": [
+    {
+      "id": "coat",
+      "neutral_opacity": 1,
+      "ownership": "allocate",
+      "parent": "root",
+      "semantic": "torso",
+      "side": "center",
+      "source": "coat",
+      "status": "confirmed",
+      "weights": {
+        "root": 1
+      },
+      "z": 0
+    },
+    {
+      "id": "face",
+      "neutral_opacity": 1,
+      "ownership": "allocate",
+      "parent": "head",
+      "semantic": "head",
+      "side": "center",
+      "source": "face",
+      "status": "confirmed",
+      "weights": {
+        "head": 0.9,
+        "root": 0.1
+      },
+      "z": 1
+    },
+    {
+      "id": "white-r",
+      "neutral_opacity": 1,
+      "ownership": "allocate",
+      "parent": "head",
+      "semantic": "sclera",
+      "side": "right",
+      "source": "white-r",
+      "status": "confirmed",
+      "weights": {
+        "head": 1
+      },
+      "z": 2
+    },
+    {
+      "id": "white-l",
+      "neutral_opacity": 1,
+      "ownership": "allocate",
+      "parent": "head",
+      "semantic": "sclera",
+      "side": "left",
+      "source": "white-l",
+      "status": "confirmed",
+      "weights": {
+        "head": 1
+      },
+      "z": 3
+    },
+    {
+      "id": "iris-r",
+      "neutral_opacity": 1,
+      "ownership": "allocate",
+      "parent": "head",
+      "semantic": "iris",
+      "side": "right",
+      "source": "iris-r",
+      "status": "confirmed",
+      "weights": {
+        "head": 1
+      },
+      "z": 4
+    },
+    {
+      "id": "iris-l",
+      "neutral_opacity": 1,
+      "ownership": "allocate",
+      "parent": "head",
+      "semantic": "iris",
+      "side": "left",
+      "source": "iris-l",
+      "status": "confirmed",
+      "weights": {
+        "head": 1
+      },
+      "z": 5
+    },
+    {
+      "id": "chain",
+      "neutral_opacity": 1,
+      "ownership": "allocate",
+      "parent": "pendant",
+      "semantic": "accessory",
+      "side": "center",
+      "source": "chain",
+      "status": "confirmed",
+      "weights": {
+        "pendant": 1
+      },
+      "z": 6
+    },
+    {
+      "hidden_source": "authored",
+      "id": "lid-r",
+      "neutral_opacity": 0,
+      "ownership": "hidden",
+      "parent": "head",
+      "semantic": "lid",
+      "side": "right",
+      "source": "lid-r",
+      "status": "confirmed",
+      "weights": {
+        "head": 1
+      },
+      "z": 7
+    },
+    {
+      "hidden_source": "authored",
+      "id": "lid-l",
+      "neutral_opacity": 0,
+      "ownership": "hidden",
+      "parent": "head",
+      "semantic": "lid",
+      "side": "left",
+      "source": "lid-l",
+      "status": "confirmed",
+      "weights": {
+        "head": 1
+      },
+      "z": 8
+    }
+  ],
+  "physics": [
+    {
+      "damping": 0.6,
+      "driver": "turn",
+      "frequency_hz": 3,
+      "output": "swing"
+    }
+  ],
+  "reference": "reference",
+  "renderer_mappings": {},
+  "schema_version": 1,
+  "sources": {
+    "chain": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "chain.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "46544ff221964481d31211c20bb0cad10782b2ebf69fb8f874db509106948d89",
+      "status": "frozen"
+    },
+    "coat": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "coat.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "16d318b584c213b6101968d470672fd6707e495e1921d20c5f9456f96b3f2104",
+      "status": "frozen"
+    },
+    "face": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "face.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "4df9036d707b5c3a25806d3334bf0b8fa47d361eb50fe6f5362100806888f5ca",
+      "status": "frozen"
+    },
+    "iris-l": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "iris-l.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "298feab8b1028fdf44f3f6921e706a299dd60878cabaf5977de244e202baa7e9",
+      "status": "frozen"
+    },
+    "iris-r": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "iris-r.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "13b390ef43ab5a843d88bf42c23dc5987561e477ea74e9d40a99fd09322b2593",
+      "status": "frozen"
+    },
+    "lid-l": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "lid-l.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "e3181da4e3770dcd48e2a4154e21b6f8d9a6b98062a1a280f33647aaf50717a5",
+      "status": "frozen"
+    },
+    "lid-r": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "lid-r.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "122a978fbb4cb904507b71cd6bc3ea2ecda5142032f52137048158bd505f5fd0",
+      "status": "frozen"
+    },
+    "reference": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "reference.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "d97a963a29ec02b7bf5ea0403aaaeb05d14a621b87db9a37e7f13993e62f4a56",
+      "status": "frozen"
+    },
+    "white-l": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "white-l.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "297f195a91eb27fd4ebf46101d32ea34f9d87adebbedf770d85d498037a30fe2",
+      "status": "frozen"
+    },
+    "white-r": {
+      "author": "U-AETHERIA / local research",
+      "distribution": "redistributable",
+      "file": "white-r.png",
+      "license": "CC0-1.0",
+      "offset": [
+        0,
+        0
+      ],
+      "origin": "Original Studio synthetic fixture",
+      "sha256": "d894989c48bf3b4023b55b8cb57972e138ede009b32d8a3096d0e57ced95bc6a",
+      "status": "frozen"
+    }
+  }
+}

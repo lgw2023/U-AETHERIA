@@ -1,0 +1,105 @@
+"""Loopback-only workshop; accepts explicitly selected Recipes and ZIPs."""
+from functools import partial
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from io import BytesIO
+from pathlib import Path
+import tempfile
+from urllib.parse import urlsplit
+from zipfile import BadZipFile, ZipFile
+
+from .compiler import compile_recipe
+from .io import MAX_FILE, digest, json_bytes, read_json, zip_members
+
+ROOT = Path(__file__).absolute().parents[1]
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/studio.css": ("studio.css", "text/css; charset=utf-8"),
+    "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
+}
+
+
+def compile_zip(blob):
+    with ZipFile(BytesIO(blob)) as archive, tempfile.TemporaryDirectory(prefix="import-", dir=ROOT / "out") as temp:
+        root = Path(temp)
+        entries = zip_members(archive)
+        if "recipe.json" not in entries:
+            raise ValueError("ZIP 需要在根目录包含 recipe.json")
+        recipe = read_json(archive.read(entries["recipe.json"]))
+        for name, entry in entries.items():
+            target = root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(archive.read(entry))
+        return compile_recipe(recipe, root)
+
+
+class Workshop(BaseHTTPRequestHandler):
+    def __init__(self, *args, catalog, **kwargs):
+        self.catalog = catalog
+        super().__init__(*args, **kwargs)
+
+    def send_data(self, data, content_type="application/json; charset=utf-8", status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def local(self):
+        host = self.headers.get("Host")
+        origin = self.headers.get("Origin")
+        allowed = f"127.0.0.1:{self.server.server_port}"
+        return host == allowed and origin in (None, f"http://{allowed}")
+
+    def do_GET(self):
+        if not self.local():
+            self.send_data(b'{"error":"loopback host required"}', status=403)
+            return
+        path = urlsplit(self.path).path
+        if path in STATIC:
+            name, content_type = STATIC[path]
+            self.send_data((ROOT / "web" / name).read_bytes(), content_type)
+            return
+        if path == "/catalog":
+            self.send_data(json_bytes({key: pack["name"] for key, pack in self.catalog.items()}))
+            return
+        if path.startswith("/package/"):
+            _, _, key, name = path.split("/", 3) if path.count("/") >= 3 else ("", "", "", "")
+            data = self.catalog.get(key, {}).get("files", {}).get(name)
+            if data is not None:
+                self.send_data(data, "image/png" if name.endswith(".png") else "application/json; charset=utf-8")
+                return
+        self.send_data(b'{"error":"resource unavailable"}', status=404)
+
+    def do_POST(self):
+        if not self.local() or self.path != "/import" or self.headers.get("Content-Type") != "application/zip":
+            self.send_data(b'{"error":"local ZIP required"}', status=403)
+            return
+        try:
+            size = int(self.headers.get("Content-Length", "-1"))
+            if not 1 <= size <= MAX_FILE:
+                raise ValueError("ZIP 大小超出限制")
+            files = compile_zip(self.rfile.read(size))
+            manifest = read_json(files["manifest.json"])
+            key = digest(files["manifest.json"])[:24]
+            self.catalog[key] = {"name": manifest["package_id"], "files": files}
+            self.send_data(json_bytes({"key": key, "name": manifest["package_id"]}))
+        except (ValueError, KeyError, TypeError, OSError, BadZipFile) as error:
+            self.send_data(json_bytes({"error": str(error)}), status=400)
+
+
+def run(port, inputs):
+    (ROOT / "out").mkdir(exist_ok=True)
+    items = [ROOT / "fixtures" / name / "recipe.json" for name in ("wide", "tall")]
+    catalog = {}
+    for item in items + inputs:
+        recipe = read_json(item.read_bytes())
+        files = compile_recipe(recipe, item.parent)
+        key = digest(files["manifest.json"])[:24]
+        catalog[key] = {"name": recipe["package_id"], "files": files}
+    handler = partial(Workshop, catalog=catalog)
+    with HTTPServer(("127.0.0.1", port), handler) as server:
+        print(f"Workshop http://127.0.0.1:{server.server_port}/", flush=True)
+        server.serve_forever()
