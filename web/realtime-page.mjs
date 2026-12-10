@@ -47,6 +47,7 @@ async function select() {
     const timeline = new Timeline(evaluator, reviewTracks(recipe, report));
     const player = new RealtimePlayer(renderer, time => timeline.sample(time % 2.6));
     player.onError = error => { result.textContent = error.message; };
+    player.onTimeout = player.onError;
     session = {player, renderer, evaluator, timeline};
     preview.replaceChildren(canvas);
     renderer.draw(timeline.sample(0));

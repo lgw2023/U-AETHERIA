@@ -96,15 +96,19 @@ BROWSER_VERIFY = """async ({key, checks, names}) => {
   stale(neutral);
   await Promise.resolve();
   const rejectedAcrossGeneration = adapter.report.draws === originalDraws;
-  const superseded = complete;
   await new Promise(requestAnimationFrame);
-  superseded(neutral);
+  const current = complete;
+  await new Promise(requestAnimationFrame);
+  const boundedAcrossTicks = current !== stale && complete === current;
+  current(neutral);
   await Promise.resolve();
-  const rejectedOutOfOrder = adapter.report.draws === originalDraws;
+  const drewCurrent = adapter.report.draws === originalDraws + 1;
+  await new Promise(requestAnimationFrame);
+  const beforeStop = adapter.report.draws;
   asyncPlayer.stop();
   complete(neutral);
   await Promise.resolve();
-  const rejectedAfterStop = adapter.report.draws === originalDraws;
+  const rejectedAfterStop = adapter.report.draws === beforeStop;
   asyncPlayer.dispose();
   const timeline = new Timeline(evaluator, reviewTracks(recipe, report));
   const live = new RealtimePlayer(adapter, time => timeline.sample(time));
@@ -128,7 +132,7 @@ BROWSER_VERIFY = """async ({key, checks, names}) => {
   try { await budgetTest.load(recipe.canvas.size, geo.parts, textures); }
   catch (error) { budgetRejected = error.message === 'Texture budget exceeded'; }
   return {recorded,renderer,beforeStatic,afterStatic,boundedSamples,idle,hidden,resumed,
-    rejectedAcrossGeneration,rejectedOutOfOrder,rejectedAfterStop,liveResult,owned,released,stillAlive,budgetRejected,
+    rejectedAcrossGeneration,boundedAcrossTicks,drewCurrent,rejectedAfterStop,liveResult,owned,released,stillAlive,budgetRejected,
     budgetReleased:budgetTest.ownership(),errors};
 }"""
 
@@ -234,7 +238,7 @@ def compare(result, recipe, geo, textures, checks, report, output):
     assert result["idle"] == result["hidden"]
     assert result["resumed"]["currentPose"]
     assert len(result["boundedSamples"]) == 5
-    for key in ("rejectedAcrossGeneration", "rejectedOutOfOrder", "rejectedAfterStop", "budgetRejected"):
+    for key in ("rejectedAcrossGeneration", "boundedAcrossTicks", "drewCurrent", "rejectedAfterStop", "budgetRejected"):
         assert result[key], (key, result[key])
     assert not any(result["released"].values()) and not any(result["budgetReleased"].values())
     assert not result["stillAlive"], result["stillAlive"]
