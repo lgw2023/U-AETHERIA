@@ -118,15 +118,17 @@ BROWSER_VERIFY = """async ({key, checks, names}) => {
   const liveResult = {ticks:live.ticks, poses:liveFrames.size,
     draws:adapter.report.draws-liveStart.draws, readbacks:adapter.report.readbacks-liveStart.readbacks};
   const owned = adapter.ownership();
+  const objects = Array.from(adapter.resources);
   adapter.dispose();
   const released = adapter.ownership();
+  const stillAlive = objects.filter(([resource, kind]) => adapter.gl['is' + kind](resource)).map(([, kind]) => kind);
   canvas.remove();
   const budgetTest = new WebGLPoseRenderer(document.createElement('canvas'), {maxTextureBytes:1});
   let budgetRejected = false;
   try { await budgetTest.load(recipe.canvas.size, geo.parts, textures); }
   catch (error) { budgetRejected = error.message === 'Texture budget exceeded'; }
   return {recorded,renderer,beforeStatic,afterStatic,boundedSamples,idle,hidden,resumed,
-    rejectedAcrossGeneration,rejectedOutOfOrder,rejectedAfterStop,liveResult,owned,released,budgetRejected,
+    rejectedAcrossGeneration,rejectedOutOfOrder,rejectedAfterStop,liveResult,owned,released,stillAlive,budgetRejected,
     budgetReleased:budgetTest.ownership(),errors};
 }"""
 
@@ -235,6 +237,7 @@ def compare(result, recipe, geo, textures, checks, report, output):
     for key in ("rejectedAcrossGeneration", "rejectedOutOfOrder", "rejectedAfterStop", "budgetRejected"):
         assert result[key], (key, result[key])
     assert not any(result["released"].values()) and not any(result["budgetReleased"].values())
+    assert not result["stillAlive"], result["stillAlive"]
     assert not result["errors"], result["errors"]
     assert result["liveResult"]["draws"] >= 8 and result["liveResult"]["poses"] >= 8
     assert result["liveResult"]["readbacks"] == 0

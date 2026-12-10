@@ -231,7 +231,15 @@ export class WebGLPoseRenderer {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
-    for (const [resource, kind] of this.resources) this.gl['delete' + kind](resource);
+    const gl = this.gl;
+    gl.useProgram(null);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    for (const [resource, kind] of this.resources) gl['delete' + kind](resource);
+    this.program = this.output = this.cache = null;
     this.resources.clear();
     this.textures.clear();
     this.layers.clear();
