@@ -13,7 +13,7 @@ from psd_tools import PSDImage
 
 from studio.compiler import compile_recipe, publish
 from studio.io import digest, json_bytes, read_json
-from studio.pose import transforms
+from studio.pose import pose_frame, transforms
 from studio.recipe import validate
 
 
@@ -300,3 +300,25 @@ class SemanticChecks(TestCase):
         gate.start()
         self.assertFalse(gate.accept(stopped))
         self.assertTrue(gate.accept(gate.issue()))
+
+    def test_sparse_deformation_compiles_and_keeps_neutral(self):
+        recipe, root = fixture()
+        baseline = compile_recipe(recipe, root)
+        part = next(part for part in recipe["parts"] if part["id"] == "chain")
+        part["mesh"] = [2, 2]
+        part["deformation"] = dict(version=1, max_offset_px=4,
+                                   controls={"bend": [dict(vertex=3, offset=[3, 0])]})
+        recipe["parameters"]["bend"] = dict(range=[-2, 2], effects=[])
+        files = compile_recipe(recipe, root)
+        self.assertEqual(files["neutral.png"], baseline["neutral.png"])
+        self.assertEqual(files["layers/chain.png"], baseline["layers/chain.png"])
+        geo = read_json(files["geometry.json"])
+        before = pose_frame(recipe, geo["joint_order"], geo["parts"], {})
+        after = pose_frame(recipe, geo["joint_order"], geo["parts"], {"bend": 1})
+        neutral = next(p for p in before["parts"] if p["id"] == "chain")
+        bent = next(p for p in after["parts"] if p["id"] == "chain")
+        self.assertEqual(neutral["matrix"], bent["matrix"])
+        self.assertEqual(neutral["vertices"][:3], bent["vertices"][:3])
+        self.assertAlmostEqual(bent["vertices"][3][0] - neutral["vertices"][3][0], 3)
+        with self.assertRaisesRegex(ValueError, "mesh exceeds displacement limit"):
+            pose_frame(recipe, geo["joint_order"], geo["parts"], {"bend": 2})

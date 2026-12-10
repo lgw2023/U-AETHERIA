@@ -1,3 +1,5 @@
+import {deform} from './mesh.mjs';
+
 // Renderer-independent counterpart of studio.pose. Affine arrays are row-major 2x3.
 const identity = [1, 0, 0, 0, 1, 0];
 const minScale = 1e-4;
@@ -23,6 +25,7 @@ function checked(matrix, id) {
 }
 
 function local(channels, [px, py]) {
+  if (!channels) return identity;
   const angle = (channels.rotate ?? 0) * Math.PI / 180;
   const sx = 1 + (channels.scale_x ?? 0);
   const sy = 1 + (channels.scale_y ?? 0);
@@ -43,6 +46,32 @@ export class PoseEvaluator {
     this.parts = geometry.parts.map(part => [part, Object.entries(part.weights).sort(compareKeys)]);
   }
 
+  evaluateMotion(motion, {time, generation}, values = {}) {
+    const binding = this.recipe.motion_binding;
+    if (!binding || motion?.version !== binding.version || motion.facing !== binding.facing) {
+      return {status: 'unsupported'};
+    }
+    if (!Number.isInteger(generation) || motion.generation !== generation || motion.time !== time) {
+      return {status: 'stale'};
+    }
+    const pair = point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite);
+    invariant(pair(motion.rootOffset) && Array.isArray(motion.feet) && motion.feet.length === 2,
+      'Invalid embodied input');
+    const controls = {...values};
+    const feet = new Map();
+    for (const foot of motion.feet) {
+      invariant((foot.side === 'left' || foot.side === 'right') && !feet.has(foot.side) &&
+        (foot.contact === 'support' || foot.contact === 'swing') && pair(foot.local),
+        'Invalid anatomical foot target');
+      feet.set(foot.side, foot.contact);
+      const {x, y} = binding[foot.side];
+      [controls[x], controls[y]] = foot.local;
+    }
+    const frame = this.evaluate(controls, time);
+    return {status: 'ok', frame: {...frame, generation, rootOffset: [...motion.rootOffset],
+      contacts: Object.fromEntries(feet), movement: motion.movement}};
+  }
+
   evaluate(values = {}, time = 0, {meshTargets = false} = {}) {
     invariant(Number.isFinite(time) && time >= 0 && time <= maxAffine, 'Invalid pose time');
     const effects = new Map();
@@ -59,7 +88,9 @@ export class PoseEvaluator {
     }
     const world = new Map([[null, identity]]);
     for (const [id, parent, pivot] of this.joints) {
-      world.set(id, checked(multiply(world.get(parent), local(effects.get(id) ?? {}, pivot)), id));
+      const base = world.get(parent);
+      const pose = local(effects.get(id), pivot);
+      world.set(id, pose === identity ? base : checked(multiply(base, pose), id));
     }
     const parts = this.parts.map(([part, weights]) => {
       const blended = Array(6).fill(0);
@@ -67,11 +98,14 @@ export class PoseEvaluator {
         const matrix = world.get(id);
         for (let index = 0; index < blended.length; index++) blended[index] += weight * matrix[index];
       }
-      const channels = effects.get(part.id) ?? {};
-      const matrix = checked(multiply(blended, local(channels, part.pivot_point)), part.id);
-      const opacity = Math.min(1, Math.max(0, part.neutral_opacity + (channels.opacity ?? 0)));
+      const channels = effects.get(part.id);
+      const pose = local(channels, part.pivot_point);
+      const matrix = checked(pose === identity ? blended : multiply(blended, pose), part.id);
+      const opacity = Math.min(1, Math.max(0, part.neutral_opacity + (channels?.opacity ?? 0)));
       const target = {id: part.id, matrix, opacity};
-      if (meshTargets) {
+      if (part.deformation) {
+        target.vertices = deform(part, values, world, pose, matrix);
+      } else if (meshTargets) {
         const [a, b, x, c, d, y] = matrix;
         target.vertices = part.geometry.vertices.map(([px, py]) => [a * px + b * py + x, c * px + d * py + y]);
       }
@@ -167,6 +201,13 @@ export function reviewTracks(recipe, report) {
     tracks[name] = [[0, 0]];
     if (start) tracks[name].push([start, 0]);
     tracks[name].push([start + .3, a.probe[name]], [start + .65, 0], [start + 1, low], [start + 1.3, 0]);
+  }
+  for (const part of recipe.parts) {
+    for (const name of Object.keys(part.deformation?.controls ?? {})) {
+      if (tracks[name]) continue;
+      const [low, high] = recipe.parameters[name].range;
+      tracks[name] = [[0, 0], [.65, high], [1.3, 0], [1.95, low], [2.6, 0]];
+    }
   }
   for (const {output, driver, frequency_hz, damping} of recipe.physics ?? []) {
     const keys = tracks[driver];

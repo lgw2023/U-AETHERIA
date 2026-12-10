@@ -133,9 +133,33 @@ def validate(recipe):
             require(part["neutral_opacity"] == 1 and "hidden_source" not in part,
                     f"visible ownership requires full neutral opacity: {name}")
     parameters = recipe["parameters"]
+    mesh_parameters = set()
+    for name, part in parts.items():
+        if "deformation" not in part:
+            continue
+        deformation = part["deformation"]
+        columns, rows = part.get("mesh", (0, 0))
+        count = columns * rows
+        limit = deformation["max_offset_px"]
+        require(4 <= count <= 1024 and 0 < limit <= 256, f"invalid deformation grid or limit: {name}")
+        controls = deformation.get("controls", {})
+        weights = deformation.get("vertex_weights")
+        require(controls or weights, f"missing deformation input: {name}")
+        if weights is not None:
+            require(len(weights) == count and all(set(w) <= set(joints)
+                    and abs(sum(w.values()) - 1) <= 1e-8 for w in weights),
+                    f"invalid vertex weights: {name}")
+        for parameter, offsets in controls.items():
+            require(parameter in parameters, f"unknown mesh control: {name}/{parameter}")
+            vertices = {point["vertex"] for point in offsets}
+            require(len(vertices) == len(offsets) and all(0 <= v < count for v in vertices),
+                    f"invalid control vertex: {name}/{parameter}")
+        mesh_parameters.update(controls)
+
     for name, definition in parameters.items():
         low, high = definition["range"]
         require(-1000 <= low <= 0 <= high <= 1000 and low < high, f"invalid parameter range: {name}")
+        require(definition["effects"] or name in mesh_parameters, f"unbound parameter: {name}")
         targets = set()
         for effect in definition["effects"]:
             target, channel = effect["target"], effect["channel"]
@@ -144,9 +168,15 @@ def validate(recipe):
             require((target, channel) not in targets and 0 < abs(effect["gain"]) <= 10000,
                     f"invalid or duplicate effect: {name}/{target}/{channel}")
             targets.add((target, channel))
+    if binding := recipe.get("motion_binding"):
+        motion = [binding[side][axis] for side in ("left", "right") for axis in ("x", "y")]
+        require(len(set(motion)) == 4 and set(motion) <= parameters.keys(),
+                "motion binding needs four independent bound parameters")
     validate_scale_envelope(recipe)
     for name, action in recipe["actions"].items():
         kind = action["kind"]
+        require(not mesh_parameters.intersection(action["probe"]),
+                f"mesh controls require WebGL verification, outside affine action probes: {name}")
         require("side" not in action or kind in ("blink", "gaze"), f"invalid action side: {name}")
         if kind == "head":
             require("neckPivot" in anchors and anchors["neckPivot"]["status"] != "unknown",

@@ -37,7 +37,7 @@ def runtime_value(value, name):
             f"invalid runtime value: {name}")
 
 
-def transforms(recipe, order, parts, values, *, mute_parts=(), joints_out=None):
+def transforms(recipe, order, parts, values, *, mute_parts=(), joints_out=None, locals_out=None):
     effects = defaultdict(lambda: defaultdict(float))
     for name, value in sorted(values.items()):
         require(name in recipe["parameters"], f"unknown runtime parameter: {name}")
@@ -60,6 +60,8 @@ def transforms(recipe, order, parts, values, *, mute_parts=(), joints_out=None):
     for part in parts:
         channels = effects[part["id"]]
         local = local_transform(channels, part["pivot_point"])
+        if locals_out is not None and "deformation" in part:
+            locals_out[part["id"]] = local
         blended = sum(world[joint] * weight for joint, weight in sorted(part["weights"].items()))
         yield checked(blended @ local, part["id"]), min(1, max(0, part["neutral_opacity"] + channels.get("opacity", 0)))
 
@@ -68,14 +70,42 @@ def transform_points(matrix, points):
     return np.asarray(points) @ matrix[:2, :2].T + matrix[:2, 2]
 
 
+def deform_points(part, matrix, local, joints, values):
+    geometry = part["geometry"]
+    deformation = part["deformation"]
+    rest = np.array(geometry["vertices"])
+    offsets = np.zeros_like(rest)
+    for name, points in sorted(deformation.get("controls", {}).items()):
+        for point in points:
+            offsets[point["vertex"]] += np.asarray(point["offset"]) * values.get(name, 0)
+    if "vertex_weights" in deformation:
+        local_points = transform_points(local, rest + offsets)
+        vertices = np.array([
+            sum(transform_points(joints[joint], point) * weight for joint, weight in sorted(weights.items()))
+            for point, weights in zip(local_points, deformation["vertex_weights"], strict=True)
+        ])
+    else:
+        vertices = transform_points(matrix, rest + offsets)
+    limit = deformation["max_offset_px"]
+    require(np.max(np.linalg.norm(offsets, axis=1)) <= limit and
+            np.max(np.linalg.norm(vertices - transform_points(matrix, rest), axis=1)) <= limit,
+            f"mesh exceeds displacement limit: {part['id']}")
+    return vertices.tolist()
+
+
 def pose_frame(recipe, order, parts, values, *, time=0, mesh_targets=False):
     """Prepare one pose without owning any textures or renderer state."""
     runtime_value(time, "time")
     require(time >= 0, "negative pose time")
     targets = []
-    for part, (matrix, opacity) in zip(parts, transforms(recipe, order, parts, values)):
+    flexible = any("deformation" in part for part in parts)
+    locals_out, joints = ({}, {}) if flexible else (None, None)
+    states = transforms(recipe, order, parts, values, joints_out=joints, locals_out=locals_out)
+    for part, (matrix, opacity) in zip(parts, states):
         target = dict(id=part["id"], matrix=matrix[:2].ravel().tolist(), opacity=opacity)
-        if mesh_targets:
+        if "deformation" in part:
+            target["vertices"] = deform_points(part, matrix, locals_out[part["id"]], joints, values)
+        elif mesh_targets:
             target["vertices"] = transform_points(matrix, part["geometry"]["vertices"]).tolist()
         targets.append(target)
     return dict(time=time, canvas=recipe["canvas"]["size"], parts=targets)

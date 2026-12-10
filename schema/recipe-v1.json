@@ -194,6 +194,65 @@
       },
       "type": "object"
     },
+    "motion_binding": {
+      "additionalProperties": false,
+      "properties": {
+        "facing": {
+          "enum": [
+            "left",
+            "right",
+            "front",
+            "back"
+          ]
+        },
+        "left": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "y": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "type": "object"
+        },
+        "right": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            },
+            "y": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "type": "object"
+        },
+        "version": {
+          "const": 1
+        }
+      },
+      "required": [
+        "version",
+        "facing",
+        "left",
+        "right"
+      ],
+      "type": "object"
+    },
     "notes": {
       "items": {
         "minLength": 1,
@@ -247,7 +306,7 @@
               ],
               "type": "object"
             },
-            "minItems": 1,
+            "minItems": 0,
             "type": "array"
           },
           "range": {
@@ -283,6 +342,73 @@
             "maxItems": 4,
             "minItems": 4,
             "type": "array"
+          },
+          "deformation": {
+            "additionalProperties": false,
+            "properties": {
+              "controls": {
+                "additionalProperties": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "offset": {
+                        "items": {
+                          "type": "number"
+                        },
+                        "maxItems": 2,
+                        "minItems": 2,
+                        "type": "array"
+                      },
+                      "vertex": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "vertex",
+                      "offset"
+                    ],
+                    "type": "object"
+                  },
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "minProperties": 1,
+                "propertyNames": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "max_offset_px": {
+                "type": "number"
+              },
+              "version": {
+                "const": 1
+              },
+              "vertex_weights": {
+                "items": {
+                  "additionalProperties": {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "minProperties": 1,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$",
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "maxItems": 1024,
+                "minItems": 4,
+                "type": "array"
+              }
+            },
+            "required": [
+              "version",
+              "max_offset_px"
+            ],
+            "type": "object"
           },
           "gaze_bounds": {
             "items": {

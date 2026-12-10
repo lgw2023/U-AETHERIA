@@ -16,6 +16,7 @@ STATIC = {
     "/studio.css": ("studio.css", "text/css; charset=utf-8"),
     "/studio.js": ("studio.js", "text/javascript; charset=utf-8"),
     "/realtime": ("realtime.html", "text/html; charset=utf-8"),
+    "/mesh.mjs": ("mesh.mjs", "text/javascript; charset=utf-8"),
     "/pose-runtime.mjs": ("pose-runtime.mjs", "text/javascript; charset=utf-8"),
     "/webgl-adapter.mjs": ("webgl-adapter.mjs", "text/javascript; charset=utf-8"),
     "/realtime-player.mjs": ("realtime-player.mjs", "text/javascript; charset=utf-8"),

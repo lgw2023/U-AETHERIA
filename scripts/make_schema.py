@@ -61,16 +61,21 @@ properties = dict(
                        ownership=enum("exclusive", "allocate", "hidden"),
                        weights=mapping(scalar, 1)),
                   bounds=bounds, gaze_bounds=bounds, pivot=ident, mesh=offset, occluded_by=arr(ident, unique=True),
+                  deformation=obj(dict(version={"const": 1}, max_offset_px=number),
+                                  controls=mapping(arr(obj(dict(vertex=integer, offset=point)), 1), 1),
+                                  vertex_weights=arr(mapping(scalar, 1), 4, 1024)),
                   hidden_source=enum("authored", "unknown")), 1, 256),
     parameters=mapping(obj(dict(range=point, effects=arr(
         obj(dict(target=ident, channel=enum("x", "y", "rotate", "scale_x", "scale_y", "opacity"),
-                 gain=number)), 1)))),
+                 gain=number)))))),
     actions=mapping(obj(dict(kind=capability, probe=mapping(number, 1)), side=enum("left", "right"))),
     declared_capabilities=arr(capability, unique=True),
     renderer_mappings=mapping(obj(dict(adapter_version=ident, status=enum("candidate", "experimental"),
                                       channels=mapping(ident), entrypoints=mapping(string)))),
 )
-root = obj(properties, reference=ident, transparent_rgb=ident, notes=arr(string),
+motion_foot = obj(dict(x=ident, y=ident))
+root = obj(properties, motion_binding=obj(dict(version={"const": 1}, facing=enum("left", "right", "front", "back"),
+                                                left=motion_foot, right=motion_foot)), reference=ident, transparent_rgb=ident, notes=arr(string),
            physics=arr(obj(dict(driver=ident, output=ident, frequency_hz=number, damping=number)),
                        maximum=16),
            embodied_states=arr(enum("DoubleSupport", "Staggered", "Neutral", "Idle"), unique=True))

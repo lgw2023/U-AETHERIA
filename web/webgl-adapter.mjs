@@ -1,3 +1,5 @@
+import {meshGuard, meshIdentity} from './mesh.mjs';
+
 // Experimental WebGL2 consumer of the renderer-independent pose frame.
 const vertexSource = `#version 300 es
 layout(location = 0) in vec2 position;
@@ -108,7 +110,15 @@ export class WebGLPoseRenderer {
       gl.enableVertexAttribArray(index);
       gl.vertexAttribPointer(index, 2, gl.FLOAT, false, 16, index * 8);
     }
-    return {vao, count: triangles.length};
+    const layer = {vao, count: triangles.length};
+    if (part.deformation) {
+      layer.guard = meshGuard(part.geometry);
+      layer.positions = this.own('Buffer');
+      gl.bindBuffer(gl.ARRAY_BUFFER, layer.positions);
+      gl.bufferData(gl.ARRAY_BUFFER, part.geometry.vertices.length * 8, gl.DYNAMIC_DRAW);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 8, 0);
+    }
+    return layer;
   }
 
   async load(size, parts, getTexture, signal) {
@@ -144,6 +154,7 @@ export class WebGLPoseRenderer {
           }
         }
         this.layers.set(part.id, {...this.geometry(part), texture});
+        if (part.deformation) this.dynamicLayers = true;
       }
       invariant(gl.getError() === gl.NO_ERROR, 'WebGL package upload failed');
     } catch (error) {
@@ -158,15 +169,25 @@ export class WebGLPoseRenderer {
     const {width, height} = this.canvas;
     invariant(frame.canvas[0] === width && frame.canvas[1] === height && frame.parts.length === this.layers.size,
       'Pose does not match the loaded package geometry');
+    const [rootX, rootY] = frame.rootOffset ?? [0, 0];
+    invariant(Number.isFinite(rootX) && Number.isFinite(rootY), 'Invalid root offset');
     const layerOrder = this.layers.keys();
-    for (const {id, matrix, opacity} of frame.parts) {
+    const meshes = this.dynamicLayers ? new Map() : null;
+    for (const {id, matrix, opacity, vertices} of frame.parts) {
       invariant(layerOrder.next().value === id && matrix.length === 6 &&
         matrix.every(value => Number.isFinite(value) && Math.abs(value) <= 1e7) &&
         Number.isFinite(opacity) && opacity >= 0 && opacity <= 1, 'Invalid pose target');
       const [a, b, , c, d] = matrix;
       invariant(a * d - b * c >= 1e-4 * Math.hypot(a, b, c, d) && a * d > b * c, 'Folded pose target');
+      const layer = meshes && this.layers.get(id);
+      if (layer?.guard && opacity) {
+        const coordinates = layer.guard(vertices, id).flat();
+        meshes.set(id, {coordinates, key: coordinates.join(',')});
+      }
     }
-    const key = frame.parts.map(p => p.opacity === 0 ? p.id : [p.id, p.opacity, ...p.matrix].join(',')).join('|');
+    const partsKey = frame.parts.map(p => p.opacity === 0 ? p.id :
+      [p.id, p.opacity, meshes?.get(p.id)?.key ?? p.matrix.join(',')].join(',')).join('|');
+    const key = rootX || rootY ? rootX + ',' + rootY + '|' + partsKey : partsKey;
     if (this.frameKey === key) {
       this.report.cacheHits++;
       if (forcePresent) this.present();
@@ -183,9 +204,18 @@ export class WebGLPoseRenderer {
       for (const {id, matrix, opacity} of frame.parts) {
         if (!opacity) continue;
         const part = this.layers.get(id);
-        const [a, b, x, c, d, y] = matrix;
-        gl.uniform3f(this.uniforms.xformX, a, b, x);
-        gl.uniform3f(this.uniforms.xformY, c, d, y);
+        const mesh = meshes?.get(id);
+        const [a, b, x, c, d, y] = mesh ? meshIdentity : matrix;
+        if (mesh && mesh.key !== part.positionKey) {
+          const start = performance.now();
+          gl.bindBuffer(gl.ARRAY_BUFFER, part.positions);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(mesh.coordinates));
+          part.positionKey = mesh.key;
+          this.report.meshUploads = (this.report.meshUploads ?? 0) + 1;
+          this.report.meshUploadMs = (this.report.meshUploadMs ?? 0) + performance.now() - start;
+        }
+        gl.uniform3f(this.uniforms.xformX, a, b, x + rootX);
+        gl.uniform3f(this.uniforms.xformY, c, d, y + rootY);
         gl.uniform1f(this.uniforms.opacity, opacity);
         gl.bindVertexArray(part.vao);
         gl.bindTexture(gl.TEXTURE_2D, part.texture);
