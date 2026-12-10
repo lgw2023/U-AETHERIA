@@ -1,4 +1,4 @@
-"""Run R02 checkout checks and retain evidence for the current commit."""
+"""Run Avatar Studio checkout checks and retain evidence for the current commit."""
 import argparse
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -72,10 +72,11 @@ def main():
     parser.add_argument("--output-parent", type=Path, default=ROOT / "evidence")
     parser.add_argument("--browser-python", default=sys.executable,
                         help="Python with Playwright as well as the Studio requirements")
+    parser.add_argument("--node", default="node")
     parser.add_argument("--cpu-only", action="store_true")
     args = parser.parse_args()
     args.output_parent.mkdir(parents=True, exist_ok=True)
-    output = Path(mkdtemp(prefix="r02-checks-", dir=args.output_parent.resolve()))
+    output = Path(mkdtemp(prefix="r03-checks-", dir=args.output_parent.resolve()))
     temp = output / "tmp"
     temp.mkdir()
     env = dict(os.environ, TMPDIR=str(temp), PYTHONDONTWRITEBYTECODE="1")
@@ -87,6 +88,15 @@ def main():
     with (output / "unit.log").open("w") as log:
         results["unit"] = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests", "-v"],
                                          cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+    with (output / "javascript.tap").open("w") as log:
+        tests = sorted((ROOT / "tests").glob("*.test.mjs"))
+        try:
+            results["javascript"] = subprocess.run(
+                [args.node, "--test", "--test-reporter=tap", *tests], cwd=ROOT, env=env,
+                stdout=log, stderr=subprocess.STDOUT).returncode
+        except OSError as error:
+            log.write(str(error) + "\n")
+            results["javascript"] = 1
     try:
         fixture_builds(output, sys.executable, env)
         results["determinism"] = 0
