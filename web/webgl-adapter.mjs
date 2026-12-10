@@ -1,0 +1,242 @@
+// Experimental WebGL2 consumer of the renderer-independent pose frame.
+const vertexSource = `#version 300 es
+layout(location = 0) in vec2 position;
+layout(location = 1) in vec2 uv;
+uniform vec3 xformX;
+uniform vec3 xformY;
+uniform vec2 canvasSize;
+out vec2 texCoord;
+void main() {
+  vec3 p = vec3(position, 1.);
+  vec2 target = vec2(dot(xformX, p), dot(xformY, p));
+  gl_Position = vec4(target / canvasSize * vec2(2., -2.) + vec2(-1., 1.), 0., 1.);
+  texCoord = uv;
+}`;
+
+const fragmentSource = `#version 300 es
+precision highp float;
+in vec2 texCoord;
+uniform sampler2D partTexture;
+uniform float opacity;
+out vec4 rgba;
+void main() {
+  rgba = texture(partTexture, texCoord) * opacity;
+}`;
+
+const budget = 128 * 1024 * 1024;
+
+function invariant(condition, message) {
+  if (!condition) throw Error(message);
+}
+
+export class WebGLPoseRenderer {
+  constructor(canvas, {maxTextureBytes = budget} = {}) {
+    const gl = canvas.getContext('webgl2', {alpha: true, premultipliedAlpha: true, antialias: false});
+    invariant(gl, 'WebGL2 is unavailable');
+    this.canvas = canvas;
+    this.gl = gl;
+    this.maxTextureBytes = maxTextureBytes;
+    this.resources = new Map();
+    this.layers = new Map();
+    this.textures = new Map();
+    this.report = {draws: 0, presents: 0, cacheHits: 0, readbacks: 0, textureBytes: 0};
+    this.disposed = false;
+  }
+
+  own(kind) {
+    const resource = this.gl['create' + kind]();
+    invariant(resource, 'Unable to allocate ' + kind);
+    this.resources.set(resource, kind);
+    return resource;
+  }
+
+  initializeProgram() {
+    const gl = this.gl;
+    const shaders = [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]].map(([type, source]) => {
+      const shader = gl.createShader(type);
+      invariant(shader, 'Unable to allocate Shader');
+      this.resources.set(shader, 'Shader');
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      invariant(gl.getShaderParameter(shader, gl.COMPILE_STATUS), gl.getShaderInfoLog(shader));
+      return shader;
+    });
+    this.program = this.own('Program');
+    for (const shader of shaders) gl.attachShader(this.program, shader);
+    gl.linkProgram(this.program);
+    invariant(gl.getProgramParameter(this.program, gl.LINK_STATUS), gl.getProgramInfoLog(this.program));
+    for (const shader of shaders) {
+      gl.detachShader(this.program, shader);
+      gl.deleteShader(shader);
+      this.resources.delete(shader);
+    }
+    gl.useProgram(this.program);
+    this.uniforms = Object.fromEntries(['xformX', 'xformY', 'canvasSize', 'opacity', 'partTexture']
+      .map(name => [name, gl.getUniformLocation(this.program, name)]));
+    gl.uniform2f(this.uniforms.canvasSize, this.canvas.width, this.canvas.height);
+  }
+
+  allocateTexture(width, height, bitmap = null) {
+    const gl = this.gl;
+    const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    invariant(width > 0 && height > 0 && width <= limit && height <= limit, 'Texture exceeds device limits');
+    const bytes = width * height * 4;
+    invariant(this.report.textureBytes + bytes <= this.maxTextureBytes, 'Texture budget exceeded');
+    const texture = this.own('Texture');
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    for (const param of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, param, gl.CLAMP_TO_EDGE);
+    for (const param of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, param, gl.LINEAR);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, width, height);
+    if (bitmap) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+    invariant(gl.getError() === gl.NO_ERROR, 'WebGL texture upload failed');
+    this.report.textureBytes += bytes;
+    return texture;
+  }
+
+  geometry(part) {
+    const gl = this.gl;
+    const [left, top, right, bottom] = part.bounds;
+    const vertices = part.geometry.vertices.flatMap(([x, y]) => [x, y, (x - left) / (right - left), (y - top) / (bottom - top)]);
+    const triangles = part.geometry.triangles.flat();
+    const vao = this.own('VertexArray');
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.own('Buffer'));
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.own('Buffer'));
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(triangles), gl.STATIC_DRAW);
+    for (let index = 0; index < 2; index++) {
+      gl.enableVertexAttribArray(index);
+      gl.vertexAttribPointer(index, 2, gl.FLOAT, false, 16, index * 8);
+    }
+    return {vao, count: triangles.length};
+  }
+
+  async load(size, parts, getTexture, signal) {
+    invariant(!this.disposed && !this.program, 'Create a fresh renderer for a different package');
+    try {
+      signal?.throwIfAborted();
+      [this.canvas.width, this.canvas.height] = size;
+      const gl = this.gl;
+      this.initializeProgram();
+      this.output = this.allocateTexture(...size);
+      this.cache = this.own('Framebuffer');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.cache);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.output, 0);
+      invariant(gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE, 'Incomplete frame cache');
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      for (const part of parts) {
+        const input = getTexture(part);
+        let texture = this.textures.get(input.key);
+        if (!texture) {
+          const response = await fetch(input.url, {signal});
+          if (!response.ok) throw Error('Texture could not load: ' + part.id);
+          const bitmap = await createImageBitmap(await response.blob(),
+            {premultiplyAlpha: 'premultiply', colorSpaceConversion: 'none'});
+          try {
+            signal?.throwIfAborted();
+            invariant(!this.disposed && !gl.isContextLost(), 'Renderer unavailable during upload');
+            invariant(bitmap.width === part.bounds[2] - part.bounds[0] &&
+                      bitmap.height === part.bounds[3] - part.bounds[1], 'Texture registration mismatch');
+            texture = this.allocateTexture(bitmap.width, bitmap.height, bitmap);
+            this.textures.set(input.key, texture);
+          } finally {
+            bitmap.close();
+          }
+        }
+        this.layers.set(part.id, {...this.geometry(part), texture});
+      }
+      invariant(gl.getError() === gl.NO_ERROR, 'WebGL package upload failed');
+    } catch (error) {
+      this.dispose();
+      throw error;
+    }
+  }
+
+  draw(frame, {forcePresent = false, synchronize = false} = {}) {
+    const gl = this.gl;
+    invariant(!this.disposed && !gl.isContextLost(), 'Renderer is unavailable');
+    const {width, height} = this.canvas;
+    invariant(frame.canvas[0] === width && frame.canvas[1] === height && frame.parts.length === this.layers.size,
+      'Pose does not match the loaded package geometry');
+    const layerOrder = this.layers.keys();
+    for (const {id, matrix, opacity} of frame.parts) {
+      invariant(layerOrder.next().value === id && matrix.length === 6 &&
+        matrix.every(value => Number.isFinite(value) && Math.abs(value) <= 1e7) &&
+        Number.isFinite(opacity) && opacity >= 0 && opacity <= 1, 'Invalid pose target');
+      const [a, b, , c, d] = matrix;
+      invariant(a * d - b * c >= 1e-4 * Math.hypot(a, b, c, d) && a * d > b * c, 'Folded pose target');
+    }
+    const key = frame.parts.map(p => p.opacity === 0 ? p.id : [p.id, p.opacity, ...p.matrix].join(',')).join('|');
+    if (this.frameKey === key) {
+      this.report.cacheHits++;
+      if (forcePresent) this.present();
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.cache);
+      gl.viewport(0, 0, width, height);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.useProgram(this.program);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(this.uniforms.partTexture, 0);
+      for (const {id, matrix, opacity} of frame.parts) {
+        if (!opacity) continue;
+        const part = this.layers.get(id);
+        const [a, b, x, c, d, y] = matrix;
+        gl.uniform3f(this.uniforms.xformX, a, b, x);
+        gl.uniform3f(this.uniforms.xformY, c, d, y);
+        gl.uniform1f(this.uniforms.opacity, opacity);
+        gl.bindVertexArray(part.vao);
+        gl.bindTexture(gl.TEXTURE_2D, part.texture);
+        gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_SHORT, 0);
+      }
+      gl.bindVertexArray(null);
+      this.frameKey = key;
+      this.report.draws++;
+      this.present();
+    }
+    if (synchronize) return this.read();
+    return null;
+  }
+
+  present() {
+    const gl = this.gl;
+    const {width, height} = this.canvas;
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.cache);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    this.report.presents++;
+  }
+
+  read() {
+    const gl = this.gl;
+    const {width, height} = this.canvas;
+    const pixels = this.readBuffer ??= new Uint8Array(width * height * 4);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.cache);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+    invariant(gl.getError() === gl.NO_ERROR, 'WebGL readback failed');
+    this.report.readbacks++;
+    return pixels;
+  }
+
+  ownership() {
+    const counts = {};
+    for (const kind of this.resources.values()) counts[kind] = (counts[kind] ?? 0) + 1;
+    return {...counts, textureBytes: this.report.textureBytes, cachedFrames: Number(Boolean(this.frameKey)), atlases: 0};
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const [resource, kind] of this.resources) this.gl['delete' + kind](resource);
+    this.resources.clear();
+    this.textures.clear();
+    this.layers.clear();
+    this.readBuffer = null;
+    this.frameKey = null;
+    this.report.textureBytes = 0;
+  }
+}

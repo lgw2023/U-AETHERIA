@@ -10,3 +10,9 @@
 | Python | `requirements.txt` 固定 Pillow、NumPy、psd-tools、jsonschema 和传递依赖。运行采用库原有分发许可。归档交付源码与文档，可由 uv 安装依赖 |
 
 新增付费 API 调用 **0**。SDK、许可证、托管计算和外部服务购买 **0**。本轮生成 0 张正式角色补绘，Gemini 任务在本机整理。素材清点与动态验收均使用已获准的本地文件和工具。
+
+## R02 增量
+
+WebGL2 适配器、独立姿态求值和候选流程为 Apache-2.0 自有实现。对 LangCore 的双遍性能测量继续位于 `adapters/langcore/`，随原探针依 AGPL-3.0-only 保管。两侧各自运行，正式 LangCore/Cubism/S04/LOCO 原件仍留在已有的本机目录。
+
+DeepSeek 高清立绘和表情板显示 CC BY-NC-SA 4.0 及逐件上游署名。Atlas 三视图记录为公开展示的派生参考，并保留上游声明。R01 素材清单的外部授权分类仍为 `unknown_or_blocked`。实际补绘参考板和提示词在 SSD1 私有保存，授权范围确认后可选用单张参考板提交。R02 新增付费 API 调用、采购、托管运行支出和外部美术生成均为 0。

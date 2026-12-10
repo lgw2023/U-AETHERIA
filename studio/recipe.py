@@ -1,4 +1,5 @@
 """Recipe v1 structural and cross-reference checks."""
+from collections import defaultdict
 from functools import lru_cache
 from math import isfinite
 from pathlib import Path
@@ -6,6 +7,8 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 from .io import read_json, relative
+
+MIN_SCALE = 1e-4
 
 
 @lru_cache
@@ -51,6 +54,19 @@ def joint_order(joints):
     for name in sorted(joints):
         visit(name)
     return order
+
+
+def validate_scale_envelope(recipe):
+    """Each local scale is affine in independent parameters, so its minimum occurs at a box corner."""
+    changes = defaultdict(float)
+    for param in recipe["parameters"].values():
+        low, high = param["range"]
+        for effect in param["effects"]:
+            if effect["channel"] in ("scale_x", "scale_y"):
+                gain = effect["gain"]
+                changes[effect["target"], effect["channel"]] += min(gain * low, gain * high)
+    for (target, channel), change in changes.items():
+        require(1 + change >= MIN_SCALE, f"singular or folded parameter envelope: {target}/{channel}")
 
 
 def validate(recipe):
@@ -99,6 +115,10 @@ def validate(recipe):
         if "bounds" in part:
             x, y, right, bottom = part["bounds"]
             require(0 <= x < right <= width and 0 <= y < bottom <= height, f"invalid crop: {name}")
+        if "gaze_bounds" in part:
+            x, y, right, bottom = part["gaze_bounds"]
+            require(part["semantic"] == "iris" and 0 <= x < right <= width and 0 <= y < bottom <= height,
+                    f"invalid gaze aperture: {name}")
         if "mesh" in part:
             require(all(2 <= n <= 128 for n in part["mesh"]), f"invalid grid: {name}")
         require(all(target in parts and parts[target]["z"] > part["z"]
@@ -124,8 +144,10 @@ def validate(recipe):
             require((target, channel) not in targets and 0 < abs(effect["gain"]) <= 10000,
                     f"invalid or duplicate effect: {name}/{target}/{channel}")
             targets.add((target, channel))
+    validate_scale_envelope(recipe)
     for name, action in recipe["actions"].items():
         kind = action["kind"]
+        require("side" not in action or kind in ("blink", "gaze"), f"invalid action side: {name}")
         if kind == "head":
             require("neckPivot" in anchors and anchors["neckPivot"]["status"] != "unknown",
                     "head action requires neckPivot")

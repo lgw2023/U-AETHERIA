@@ -84,6 +84,10 @@ def prepare(spike, root):
         ("open-mouth", "lip_sync", {"jaw": 1}), ("hair-response", "physics", {"turn": 1}),
     ]:
         action(recipe, name, kind, **probe)
+    # The frozen renderer implements closed-eye masking and respiration independently.
+    # Keep these affine probes as diagnostics without declaring equivalent CPU capability.
+    recipe["declared_capabilities"] = [kind for kind in recipe["declared_capabilities"]
+                                       if kind not in ("blink", "breath")]
     recipe["renderer_mappings"] = {
         "langcore": dict(adapter_version="spike-r01", status="experimental",
                          channels=dict(turn="ParamAngleZ", gaze="ParamEyeBallX", blink="pairedEyeOpen",

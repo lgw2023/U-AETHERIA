@@ -1,44 +1,84 @@
 """Renderer-neutral affine skinning and reference rasterization."""
 from collections import defaultdict
-from math import cos, radians, sin, tau
+from math import cos, isfinite, radians, sin, tau
 
 import numpy as np
 from PIL import Image
 
-from .recipe import require
+from .recipe import MIN_SCALE, require
+
+MAX_AFFINE = 1e7
+IDENTITY = np.eye(3)
 
 
 def local_transform(channels, pivot):
-    x, y = pivot
     angle = radians(channels.get("rotate", 0))
     c, s = cos(angle), sin(angle)
     sx = 1 + channels.get("scale_x", 0)
     sy = 1 + channels.get("scale_y", 0)
+    require(sx >= MIN_SCALE and sy >= MIN_SCALE, "singular or folded local transform")
     linear = np.array([[c * sx, -s * sy], [s * sx, c * sy]])
-    shift = np.array(pivot) - linear @ [x, y] + [channels.get("x", 0), channels.get("y", 0)]
+    shift = np.array(pivot) - linear @ pivot + [channels.get("x", 0), channels.get("y", 0)]
     return np.array([[*linear[0], shift[0]], [*linear[1], shift[1]], [0, 0, 1]])
 
 
-def transforms(recipe, order, parts, values):
+def checked(matrix, name):
+    require(np.max(np.abs(matrix)) <= MAX_AFFINE, f"non-finite or excessive transform: {name}")
+    a, b, c, d = matrix[:2, :2].ravel()
+    determinant = a * d - b * c
+    # det / largest singular value bounds the minimum singular value from below using the Frobenius norm.
+    require(determinant > 0 and determinant >= MIN_SCALE * np.hypot(np.hypot(a, b), np.hypot(c, d)),
+            f"singular or folded transform: {name}")
+    return matrix
+
+
+def runtime_value(value, name):
+    require(type(value) in (float, int) and -MAX_AFFINE <= value <= MAX_AFFINE and isfinite(value),
+            f"invalid runtime value: {name}")
+
+
+def transforms(recipe, order, parts, values, *, mute_parts=(), joints_out=None):
     effects = defaultdict(lambda: defaultdict(float))
     for name, value in sorted(values.items()):
+        require(name in recipe["parameters"], f"unknown runtime parameter: {name}")
+        runtime_value(value, name)
         param = recipe["parameters"][name]
         low, high = param["range"]
         require(low <= value <= high, f"value outside range: {name}")
         for effect in param["effects"]:
-            effects[effect["target"]][effect["channel"]] += effect["gain"] * value
+            if effect["target"] not in mute_parts:
+                effects[effect["target"]][effect["channel"]] += effect["gain"] * value
     joints = recipe["joints"]
     anchors = recipe["anchors"]
-    world = {None: np.eye(3)}
+    world = {None: IDENTITY}
     for name in order:
         joint = joints[name]
         local = local_transform(effects[name], anchors[joint["pivot"]]["point"])
-        world[name] = world[joint["parent"]] @ local
+        world[name] = checked(world[joint["parent"]] @ local, name)
+    if joints_out is not None:
+        joints_out.update({name: world[name] for name in order})
     for part in parts:
         channels = effects[part["id"]]
         local = local_transform(channels, part["pivot_point"])
         blended = sum(world[joint] * weight for joint, weight in sorted(part["weights"].items()))
-        yield blended @ local, min(1, max(0, part["neutral_opacity"] + channels.get("opacity", 0)))
+        yield checked(blended @ local, part["id"]), min(1, max(0, part["neutral_opacity"] + channels.get("opacity", 0)))
+
+
+def transform_points(matrix, points):
+    return np.asarray(points) @ matrix[:2, :2].T + matrix[:2, 2]
+
+
+def pose_frame(recipe, order, parts, values, *, time=0, mesh_targets=False):
+    """Prepare one pose without owning any textures or renderer state."""
+    runtime_value(time, "time")
+    require(time >= 0, "negative pose time")
+    targets = []
+    for part, (matrix, opacity) in zip(parts, transforms(recipe, order, parts, values)):
+        target = dict(id=part["id"], matrix=matrix[:2].ravel().tolist(), opacity=opacity)
+        if mesh_targets:
+            target["vertices"] = transform_points(matrix, part["geometry"]["vertices"]).tolist()
+        targets.append(target)
+    return dict(time=time, canvas=recipe["canvas"]["size"], parts=targets)
 
 
 def physics_pose(recipe, probe):
@@ -60,33 +100,49 @@ def physics_pose(recipe, probe):
     return result
 
 
+def changed(part, state):
+    matrix, opacity = state
+    return (not np.allclose(matrix, IDENTITY, rtol=0, atol=1e-10)
+            or abs(opacity - part["neutral_opacity"]) > 1e-10)
+
+
+def raster_layer(size, part, image, state):
+    matrix, opacity = state
+    if opacity == 0:
+        return None
+    x, y, right, bottom = part["bounds"]
+    if opacity != 1:
+        image = image.copy()
+        image.putalpha(image.getchannel("A").point([round(i * opacity) for i in range(256)]))
+    if np.allclose(matrix, IDENTITY, rtol=0, atol=1e-10):
+        return image, (x, y)
+    vertices = transform_points(matrix, [[x, y], [right, y], [right, bottom], [x, bottom]])
+    left, top = np.maximum(0, np.floor(vertices.min(axis=0) - 1)).astype(int)
+    right, bottom = np.minimum(size, np.ceil(vertices.max(axis=0) + 1)).astype(int)
+    if left >= right or top >= bottom:
+        return None
+    inverse = np.linalg.inv(matrix) @ np.array([[1, 0, left], [0, 1, top], [0, 0, 1]])
+    inverse[:2, 2] -= [x, y]
+    sampled = image.transform((right - left, bottom - top), Image.Transform.AFFINE,
+                              tuple(inverse[:2].ravel()), Image.Resampling.BILINEAR)
+    return sampled, (left, top)
+
+
+def raster_layers(size, parts, textures, states):
+    return [raster_layer(size, part, textures[part["id"]], state)
+            for part, state in zip(parts, states)]
+
+
+def compose(size, rasters, omit=()):
+    canvas = Image.new("RGBA", size)
+    for index, raster in enumerate(rasters):
+        if raster is not None and index not in omit:
+            canvas.alpha_composite(*raster)
+    return canvas
+
+
 def draw(recipe, order, parts, textures, values):
     size = tuple(recipe["canvas"]["size"])
-    canvas = Image.new("RGBA", size)
-    changes = []
-    for part, (matrix, opacity) in zip(parts, transforms(recipe, order, parts, values)):
-        image = textures[part["id"]]
-        x, y, _, _ = part["bounds"]
-        identity = np.allclose(matrix, np.eye(3), rtol=0, atol=1e-10)
-        if not identity or abs(opacity - part["neutral_opacity"]) > 1e-10:
-            changes.append(part["id"])
-        if opacity == 0:
-            continue
-        if opacity != 1:
-            image = image.copy()
-            image.putalpha(image.getchannel("A").point([round(i * opacity) for i in range(256)]))
-        if identity:
-            canvas.alpha_composite(image, (x, y))
-        elif abs(np.linalg.det(matrix)) >= 1e-8:
-            # Bound the inverse sampling to the transformed extent of this layer.
-            w, h = image.size
-            vertices = matrix @ np.array([[x, x + w, x + w, x], [y, y, y + h, y + h], [1] * 4])
-            left, top = np.maximum(0, np.floor(vertices[:2].min(axis=1) - 1)).astype(int)
-            right, bottom = np.minimum(size, np.ceil(vertices[:2].max(axis=1) + 1)).astype(int)
-            if left < right and top < bottom:
-                inverse = np.linalg.inv(matrix) @ np.array([[1, 0, left], [0, 1, top], [0, 0, 1]])
-                inverse[:2, 2] -= [x, y]
-                sampled = image.transform((right - left, bottom - top), Image.Transform.AFFINE,
-                                          tuple(inverse[:2].ravel()), Image.Resampling.BILINEAR)
-                canvas.alpha_composite(sampled, (left, top))
-    return canvas, changes
+    states = list(transforms(recipe, order, parts, values))
+    return (compose(size, raster_layers(size, parts, textures, states)),
+            [part["id"] for part, state in zip(parts, states) if changed(part, state)])

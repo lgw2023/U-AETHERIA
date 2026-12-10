@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Avatar Studio · WebGL2 实验</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script type="module" src="/realtime-page.mjs"></script>
+</head>
+<body>
+  <main class="live-layout">
+    <header class="live-heading">
+      <h1>WebGL2 实验</h1>
+      <a href="/">返回工坊</a>
+    </header>
+    <div class="live-stage">
+      <aside class="live-controls">
+        <label for="model">角色</label>
+        <select id="model"></select>
+        <div class="live-buttons">
+          <button id="play" disabled>播放</button>
+          <button id="stop" disabled>停止</button>
+        </div>
+        <p id="result" role="status"></p>
+      </aside>
+      <div id="preview" class="live-preview" aria-label="实时角色画布"></div>
+    </div>
+  </main>
+</body>
+</html>

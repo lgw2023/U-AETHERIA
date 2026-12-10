@@ -78,6 +78,12 @@ def wide(root, spike):
             reference.alpha_composite(image, tuple(old_source["offset"]))
         part(recipe, name, semantic, parent, side)
     parameter(recipe, "turn", [("head", "rotate", 7)])
+    for iris in (p for p in recipe["parts"] if p["semantic"] == "iris"):
+        definition = recipe["sources"][iris["source"]]
+        x, y = definition["offset"]
+        with Image.open(root / definition["file"]) as image:
+            w, h = image.size
+        iris["gaze_bounds"] = [x - 3, y - 1, x + w + 3, y + h + 1]
     parameter(recipe, "gaze", [("SightL", "x", 2), ("SightR", "x", 2)])
     action(recipe, "head-tilt", "head", turn=1)
     action(recipe, "look-left", "gaze", gaze=1)
@@ -130,6 +136,12 @@ def tall(root):
         ("pendant-response", "physics", {"turn": 1}),
     ]:
         action(recipe, name, kind, **probe)
+    for side, suffix in (("left", "l"), ("right", "r")):
+        parameter(recipe, f"blink-{side}", [(f"lid-{suffix}", "opacity", 1)], 0)
+        parameter(recipe, f"gaze-{side}", [(f"iris-{suffix}", "x", 3)])
+        for kind in ("blink", "gaze"):
+            name = f"{kind}-{side}"
+            recipe["actions"][name] = dict(kind=kind, side=side, probe={name: 1})
     save(root, recipe, reference)
 
 

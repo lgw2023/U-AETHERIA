@@ -209,13 +209,15 @@
       const target = mode === 'single' ? single(w, h, counts) : dual(w, h, mode === 'reuse', counts);
       active = {
         stop: target.stop, counts,
-        frame(values, dt, bind, capture) {
+        frame(values, dt, bind, capture, synchronize = true) {
           const start = performance.now();
           target.render(values, dt, bind);
           target.scale(canvas);
-          target.gl.readPixels(0, 0, 1, 1, target.gl.RGBA, target.gl.UNSIGNED_BYTE, onePixel);
-          const error = target.gl.getError() || gl.getError();
-          if (error) throw Error('WebGL error ' + error);
+          if (synchronize || capture) {
+            target.gl.readPixels(0, 0, 1, 1, target.gl.RGBA, target.gl.UNSIGNED_BYTE, onePixel);
+            const error = target.gl.getError() || gl.getError();
+            if (error) throw Error('WebGL error ' + error);
+          }
           if (capture) return target.canvas.toDataURL();
           return performance.now() - start;
         },

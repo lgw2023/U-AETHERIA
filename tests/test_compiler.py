@@ -220,3 +220,83 @@ publish(compile_recipe(recipe, source), sys.argv[2], before_switch=lambda: os._e
                 self.assertEqual(report["comparison"]["rgba_different"], 0)
                 self.assertEqual(report["comparison"]["unowned_reference"], 0)
                 self.assertEqual(set(report["proven_capabilities"]), set(recipe["declared_capabilities"]))
+
+
+class SemanticChecks(TestCase):
+    def test_remote_false_positives(self):
+        original, root = fixture()
+        cases = [
+            ("blink", [("lid-l", "x", 3), ("lid-r", "x", 3), ("coat", "x", 3)], "blink"),
+            ("gaze", [("root", "x", 3)], "gaze"),
+            ("breath", [("coat", "scale_x", -1)], "singular or folded"),
+            ("blink", [("lid-l", "opacity", 1), ("lid-r", "x", 3)], "blink"),
+        ]
+        for parameter, effects, error in cases:
+            with self.subTest(parameter=parameter, effects=effects):
+                recipe = deepcopy(original)
+                recipe["parameters"][parameter]["effects"] = [
+                    dict(target=target, channel=channel, gain=gain) for target, channel, gain in effects
+                ]
+                with self.assertRaisesRegex(ValueError, error):
+                    compile_recipe(recipe, root)
+
+    def test_out_of_aperture_and_invisible_target(self):
+        recipe, root = fixture()
+        for effect in recipe["parameters"]["gaze"]["effects"]:
+            effect["gain"] = 16
+        with self.assertRaisesRegex(ValueError, "gaze"):
+            compile_recipe(recipe, root)
+        recipe, root = fixture()
+        for i, part in enumerate(recipe["parts"]):
+            if part["semantic"] == "lid":
+                part["z"] = -20 + i
+        with self.assertRaisesRegex(ValueError, "blink"):
+            compile_recipe(recipe, root)
+
+    def test_combined_and_weighted_folds(self):
+        recipe, root = fixture()
+        recipe["parameters"]["compression"] = dict(range=[0, 1],
+                                                   effects=[dict(target="coat", channel="scale_x", gain=-.98)])
+        with self.assertRaisesRegex(ValueError, "parameter envelope"):
+            compile_recipe(recipe, root)
+        recipe, root = fixture()
+        recipe["parts"][1]["weights"] = {"root": .5, "head": .5}
+        recipe["parameters"]["turn"]["effects"][0]["gain"] = 360
+        with self.assertRaisesRegex(ValueError, "singular or folded transform: face"):
+            compile_recipe(recipe, root)
+
+    def test_runtime_contract_and_generation(self):
+        from studio.realtime import FrameGate, Timeline
+
+        recipe, root = fixture()
+        geometry = read_json(compile_recipe(recipe, root)["geometry.json"])
+        time = .173
+        timeline = Timeline(recipe, geometry, {"turn": [(0, 0), (.25, .8)],
+                                               "blink-left": [(0, 0), (.4, 1)],
+                                               "gaze-right": [(0, 0), (.4, -1)]})
+        self.assertEqual(timeline.sample(time, mesh_targets=True), timeline.sample(time, mesh_targets=True))
+        for invalid in (float("nan"), float("inf"), -1, True):
+            with self.assertRaises(ValueError):
+                timeline.sample(invalid)
+        for inputs in ({"turn": float("nan")}, {"turn": float("inf")}, {"turn": True}, {"unknown": 0}):
+            with self.assertRaises(ValueError):
+                list(transforms(recipe, geometry["joint_order"], geometry["parts"], inputs))
+        neutral = {p["id"]: p for p in timeline.sample(0, mesh_targets=True)["parts"]}
+        frame = {p["id"]: p for p in timeline.sample(time, mesh_targets=True)["parts"]}
+        self.assertNotEqual(frame["chain"]["vertices"], neutral["chain"]["vertices"])
+        self.assertGreater(frame["lid-l"]["opacity"], 0)
+        self.assertEqual(frame["lid-r"]["opacity"], 0)
+        gate = FrameGate()
+        gate.start()
+        old = gate.issue()
+        current = gate.issue()
+        self.assertFalse(gate.accept(old))
+        self.assertTrue(gate.accept(current))
+        self.assertFalse(gate.accept(current))
+        stopped = gate.issue()
+        gate.stop()
+        self.assertIsNone(gate.issue())
+        self.assertFalse(gate.accept(stopped))
+        gate.start()
+        self.assertFalse(gate.accept(stopped))
+        self.assertTrue(gate.accept(gate.issue()))

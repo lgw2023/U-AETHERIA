@@ -6,11 +6,39 @@
         "blink": 1
       }
     },
+    "blink-left": {
+      "kind": "blink",
+      "probe": {
+        "blink-left": 1
+      },
+      "side": "left"
+    },
+    "blink-right": {
+      "kind": "blink",
+      "probe": {
+        "blink-right": 1
+      },
+      "side": "right"
+    },
     "breathe": {
       "kind": "breath",
       "probe": {
         "breath": 1
       }
+    },
+    "gaze-left": {
+      "kind": "gaze",
+      "probe": {
+        "gaze-left": 1
+      },
+      "side": "left"
+    },
+    "gaze-right": {
+      "kind": "gaze",
+      "probe": {
+        "gaze-right": 1
+      },
+      "side": "right"
     },
     "head-tilt": {
       "kind": "head",
@@ -110,6 +138,32 @@
         1
       ]
     },
+    "blink-left": {
+      "effects": [
+        {
+          "channel": "opacity",
+          "gain": 1,
+          "target": "lid-l"
+        }
+      ],
+      "range": [
+        0,
+        1
+      ]
+    },
+    "blink-right": {
+      "effects": [
+        {
+          "channel": "opacity",
+          "gain": 1,
+          "target": "lid-r"
+        }
+      ],
+      "range": [
+        0,
+        1
+      ]
+    },
     "breath": {
       "effects": [
         {
@@ -130,6 +184,32 @@
           "gain": 3,
           "target": "iris-l"
         },
+        {
+          "channel": "x",
+          "gain": 3,
+          "target": "iris-r"
+        }
+      ],
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "gaze-left": {
+      "effects": [
+        {
+          "channel": "x",
+          "gain": 3,
+          "target": "iris-l"
+        }
+      ],
+      "range": [
+        -1,
+        1
+      ]
+    },
+    "gaze-right": {
+      "effects": [
         {
           "channel": "x",
           "gain": 3,

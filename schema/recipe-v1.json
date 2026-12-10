@@ -30,6 +30,12 @@
               "type": "string"
             },
             "type": "object"
+          },
+          "side": {
+            "enum": [
+              "left",
+              "right"
+            ]
           }
         },
         "required": [
@@ -271,6 +277,14 @@
         "additionalProperties": false,
         "properties": {
           "bounds": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "type": "array"
+          },
+          "gaze_bounds": {
             "items": {
               "type": "integer"
             },

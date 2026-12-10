@@ -9,7 +9,8 @@ import numpy as np
 from PIL import Image
 
 from .io import Sources, decode_sidecar, digest, json_bytes, png_bytes
-from .pose import draw, physics_pose
+from .capability import KINDS, Probe
+from .pose import draw
 from .recipe import require, validate
 
 
@@ -78,20 +79,6 @@ def different(a, b):
     return np.any(a != b, axis=2)
 
 
-def capability_result(kind, changed, layers):
-    active = [p for p in layers if p["id"] in changed and p["occupied_pixels"]]
-    by_kind = {
-        "head": {"head", "hair", "skin"}, "gaze": {"iris"},
-        "blink": {"lid"}, "breath": {"torso", "clothing"},
-        "lip_sync": {"mouth"}, "physics": {"hair", "clothing", "accessory"},
-        "expression": {"lid", "brow", "mouth", "overlay"},
-        "action": {"torso", "head", "limb", "foot", "accessory"},
-        "embodied": {"limb", "foot"}
-    }
-    affected = {p["side"] for p in active if p["semantic"] in by_kind[kind]}
-    return bool(affected) and (kind not in ("gaze", "blink") or {"left", "right"} <= affected)
-
-
 def compile_recipe(recipe, source_root):
     order = validate(recipe)
     sources = Sources(Path(source_root), recipe["sources"])
@@ -127,31 +114,29 @@ def compile_recipe(recipe, source_root):
         files["diff.png"] = png_bytes(Image.fromarray(heat))
         require(not comparison["rgba_different"], f"reference pixel gate failed: {comparison}")
     actions = {}
-    for name, action in sorted(recipe["actions"].items()):
-        kind = action["kind"]
-        values = physics_pose(recipe, action["probe"]) if kind == "physics" else action["probe"]
-        frame, affected = draw(recipe, order, layers, textures, values)
-        visible = np.array(frame)
-        base = neutral.copy()
-        base[transparent] = 0
-        visible[visible[:, :, 3] == 0] = 0
-        changed_pixels = int(different(visible, base).sum())
-        verified = changed_pixels > 0 and capability_result(kind, affected, layers)
-        if kind == "physics":
-            direct, _ = draw(recipe, order, layers, textures, action["probe"])
-            direct_rgba = np.array(direct)
-            direct_rgba[direct_rgba[:, :, 3] == 0] = 0
-            verified = verified and bool(different(visible, direct_rgba).any())
-        if kind == "embodied":
-            verified = False  # Exposure is reserved for a tested host/locomotion adapter.
-        actions[name] = {"kind": kind, "changed_pixels": changed_pixels,
-                         "affected_parts": affected, "verified": verified}
-        if verified:
-            files[f"poses/{name}.png"] = png_bytes(frame)
-    capabilities = sorted({a["kind"] for a in actions.values() if a["verified"]})
-    require(set(recipe["declared_capabilities"]) <= set(capabilities), "unverified declared capability")
+    if recipe["actions"]:
+        probes = Probe(recipe, order, layers, textures)
+        for name, action in sorted(recipe["actions"].items()):
+            frame, result = probes.action(action)
+            actions[name] = result
+            if result["static_pose_passed"]:
+                files[f"poses/{name}.png"] = png_bytes(frame)
+    declared = set(recipe["declared_capabilities"])
+    capabilities = {}
+    for kind in sorted(KINDS):
+        samples = [action for action in actions.values() if action["kind"] == kind]
+        expected = {"left", "right", "both"} if kind == "blink" else {"both"}
+        static = expected <= {a["side"] for a in samples if a["static_pose_passed"]}
+        continuous = expected <= {a["side"] for a in samples if a["continuous_motion_passed"]}
+        capabilities[kind] = dict(declared=kind in declared, static_pose_passed=static,
+                                  continuous_motion_passed=continuous, renderer_passed=None,
+                                  platform_passed=None)
+    passing = sorted(kind for kind, status in capabilities.items() if status["static_pose_passed"])
+    unverified = sorted(kind for kind in declared if not capabilities[kind]["continuous_motion_passed"])
+    require(not unverified, f"unverified declared capability: {', '.join(unverified)}")
     report = dict(canvas=recipe["canvas"]["size"], comparison=comparison, actions=actions,
-                  proven_capabilities=capabilities, neutral_rgba_sha256=digest(neutral.tobytes()),
+                  capability_evidence=capabilities, proven_capabilities=passing,
+                  neutral_rgba_sha256=digest(neutral.tobytes()),
                   visible_parts=sum(p["ownership"] != "hidden" and p["occupied_pixels"] > 0 for p in layers),
                   owned_pixels=int((ownership > 0).sum()), layers=len(layers),
                   inferred_crops=sum("bounds" not in p for p in recipe["parts"]),

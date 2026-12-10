@@ -1,6 +1,6 @@
-# U-AETHERIA Avatar Studio R01
+# U-AETHERIA Avatar Studio R02
 
-独立角色资源生产实验。Recipe v1 记录素材身份、像素归属、层级、绑定、语义动作和 Renderer 映射。CLI 与浏览器工坊调用同一编译器。标准及边界见 [Recipe v1](docs/recipe-v1.md)，本轮结果见 [验收报告](docs/acceptance.md)。
+独立角色资源生产实验。Recipe v1 记录素材身份、像素归属、层级、绑定、语义动作和 Renderer 映射。CLI 与浏览器工坊调用同一编译器。标准及边界见 [Recipe v1](docs/recipe-v1.md)，R02 验收范围和重跑方法见 [R02 验收](docs/r02-acceptance.md)，原始基线见 [R01 验收](docs/acceptance.md)。
 
 ## 从空目录复建合成验证
 
@@ -20,9 +20,18 @@ diff -rq out/wide-a/current/ out/wide-b/current/
 .venv/bin/python -m studio serve
 ```
 
-打开 [工坊](http://127.0.0.1:18960/)，在素材栏选择两个夹具。点击部件可查看绘序、边界、枢轴和网格，切换浅底或深底检查轮廓。上方可查看原画、中性重建和差分，下方可选已验证的动作样例并恢复中性。导入 ZIP 时将 `recipe.json` 和 Recipe 引用的源文件放在 ZIP 根目录对应路径。导出按钮提供当次 Recipe 和 JSON 验收报告。
+打开 [工坊](http://127.0.0.1:18960/)，在素材栏选择两个夹具。点击部件可查看绘序、边界、枢轴和网格，切换浅底或深底检查轮廓。上方可查看原画、中性重建和差分，下方可选择通过静态门禁的动作样例并恢复中性。[WebGL2 实验](http://127.0.0.1:18960/realtime) 使用同一编译包，分别验证逐帧求值、绘制和停供帧。导入 ZIP 时将 `recipe.json` 和 Recipe 引用的源文件放在 ZIP 根目录对应路径。导出按钮提供当次 Recipe 和 JSON 验收报告。
 
 `inventory` 接受 PNG、PSD、ZIP，按文件计算 SHA-256。PNG 返回 Alpha 边界和枢轴候选，PSD 返回图层边界和名称语义候选。输入路径以 Recipe 同目录为根，也可在 CLI 中通过 `--inputs` 指定。工坊仅监听 loopback，可用 `--catalog /path/to/recipe.json` 选择额外已获准素材。
+
+## R02 本机专项
+
+```sh
+.venv/bin/python scripts/local_checks.py --cpu-only
+.venv/bin/python scripts/local_checks.py --browser-python "$STUDIO_BROWSER_PYTHON"
+```
+
+浏览器组需要有 Playwright 及 Studio 锁定依赖的 Python、已安装 Chrome。它启动独立 loopback 端口并写入当前提交、退出码、两次完整编译的散列和浏览器证据。主项目的合并检查仍由主仓库保管。
 
 ## 正式素材的本机复建
 
