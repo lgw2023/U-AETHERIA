@@ -86,7 +86,7 @@ async def cold_forget(root, endpoint, config, scope, forget, *, expected_reply="
                 async def read_native():
                     rows = [row async for row in witness.reconcile_session(old["session"], target)]
                     return rows[0] if rows else {}
-    
+
                 original = await eventually(read_native, lambda row: row.get("state")=="known",
                                             "DSH never persisted the stale terminal")
         check(original["kind"]=="completed" and [m["text"] for m in original["messages"]]==[expected_reply],
