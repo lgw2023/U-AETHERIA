@@ -1,4 +1,5 @@
 import {loadLiveRenderer} from '/package/legs/r05-live.mjs';
+import {bindChart} from '/package/legs/row-rig.mjs';
 
 const byId = id => document.getElementById(id);
 const [play, pause, stop, speed, status, root, support] =
@@ -8,7 +9,7 @@ const views = [...document.querySelectorAll('.r05-stage canvas')].map(canvas => 
 }));
 const source = document.createElement('canvas');
 const abort = new AbortController();
-let live, parked = false, wake;
+let live, upper, planUpperBody, parked = false, wake;
 const queue = [];
 let shown = 0;
 const label = {Idle: '中性', Paused: '已暂停', Starting: '起步', Walking: '行走', Braking: '刹停'};
@@ -20,7 +21,8 @@ function command(action) {
 }
 
 function present(packet) {
-  const result = live.draw(packet, packet.generation);
+  const values = upper ? upper.upperValues(upper.amplitude(planUpperBody(packet, live.chart.upper))) : {};
+  const result = live.draw(packet, packet.generation, {values});
   if (result.status !== 'ok') throw Error('LOCO 状态无法用于当前画布');
   if (shown !== live.adapter.report.presents) {
     for (const {canvas, context} of views) {
@@ -44,7 +46,14 @@ function present(packet) {
 }
 
 async function run() {
-  live = await loadLiveRenderer(source, '/package/legs/');
+  live = await loadLiveRenderer(source, '/package/legs/', {async bind(chart) {
+    if (!chart.s05UpperRegistration) return bindChart(chart);
+    [upper, {planUpperBody}] = await Promise.all([
+      import('/package/legs/r08-s05-upper.mjs'), import('/upper-motion.mjs'),
+    ]);
+    document.querySelector('.live-heading span').textContent = 'Avatar Studio R08';
+    return upper.bindS05Upper(chart);
+  }});
   if (live.chart.profile) {
     document.querySelector('.live-heading h1').textContent = '栖光 ' + live.chart.profile;
     document.title = document.querySelector('.live-heading h1').textContent;

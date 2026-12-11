@@ -56,9 +56,10 @@ def stage_rows(spec, profile, samples):
     return rows
 
 
-def measure(chrome, package_dir, session, rows, controls, contacts):
+def measure(chrome, package_dir, session, rows, controls, contacts, *, registered_upper=False,
+            workshop=ArmWorkshop, arm_scale=1):
     files = {p.name: p.read_bytes() for p in package_dir.iterdir() if p.suffix in (".json", ".png")}
-    handler = partial(ArmWorkshop, session=session, catalog={"legs": {"name": "S05 R07 probe", "files": files}})
+    handler = partial(workshop, session=session, catalog={"legs": {"name": "S05 R07 probe", "files": files}})
     with HTTPServer(("127.0.0.1", 0), handler) as server:
         worker = Thread(target=server.serve_forever, daemon=True)
         worker.start()
@@ -71,7 +72,8 @@ def measure(chrome, package_dir, session, rows, controls, contacts):
                     page.goto(f"http://127.0.0.1:{server.server_port}/catalog")
                     return page.evaluate((HERE / "r07-near-arm-witness.mjs").read_text(),
                                          dict(rows=rows, box=WINDOW, controls=controls, contacts=contacts,
-                                              scale=session.plan.scale, movementAnchor=session.plan.source_anchor))
+                                              scale=session.plan.scale, movementAnchor=session.plan.source_anchor,
+                                              registeredUpper=registered_upper, armScale=arm_scale))
                 finally:
                     browser.close()
         finally:

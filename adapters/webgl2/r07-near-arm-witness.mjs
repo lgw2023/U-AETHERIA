@@ -1,10 +1,11 @@
-async ({rows, controls, box, contacts, scale, movementAnchor}) => {
+async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, armScale}) => {
   const base = '/package/legs/';
   const {loadLiveRenderer} = await import(base + 'r05-live.mjs');
   const {bindS05NearArm, driver, sleeve, tip} = await import(base + 'r07-near-arm.mjs');
+  const upper = registeredUpper && await import(base + 'r08-s05-upper.mjs');
   const {planUpperBody} = await import('/upper-motion.mjs');
   const canvas = document.createElement('canvas');
-  const live = await loadLiveRenderer(canvas, base, {bind: bindS05NearArm});
+  const live = await loadLiveRenderer(canvas, base, {bind: upper ? chart => upper.bindS05Upper(chart, armScale) : bindS05NearArm});
   const {adapter, geometry, chart} = live;
   const [width, height] = chart.size;
   const [left, top, right, bottom] = box;
@@ -12,10 +13,12 @@ async ({rows, controls, box, contacts, scale, movementAnchor}) => {
   const rest = geometry.parts[arm].geometry;
   const point = rest.vertices.findIndex(([x, y]) => x === tip[0] && y === tip[1]);
   const draw = (packet, amount, options = {}) => live.draw(packet, packet.generation, {
-    registered: true, synchronize: true, ...options, values: {[driver]: amount},
+    registered: true, synchronize: true, ...options, values: upper ? upper.upperValues(amount) : {[driver]: amount},
   });
-  const amountFor = packet => Math.max(-1, Math.min(1,
-    planUpperBody(packet, chart.upper).arms.right / Math.tanh(1)));
+  const amountFor = packet => {
+    const plan = planUpperBody(packet, chart.upper);
+    return upper ? upper.amplitude(plan) : Math.max(-1, Math.min(1, plan.arms.right / Math.tanh(1)));
+  };
   const packedLength = Math.ceil((bottom - top) * (right - left) / 8);
   const neutral = draw(rows[0].packet, 0).pixels.slice();
   const sha256 = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
@@ -29,6 +32,15 @@ async ({rows, controls, box, contacts, scale, movementAnchor}) => {
   const restAreas = rest.triangles.map(triangle => area(triangle, rest.vertices));
 
   const samples = {};
+  function detail(name) {
+    const image = document.createElement('canvas');
+    [image.width, image.height] = [247, 288];
+    const ctx = image.getContext('2d');
+    ctx.fillStyle = '#dedee4';
+    ctx.fillRect(0, 0, image.width, image.height);
+    ctx.drawImage(canvas, 418, 872, image.width, image.height, 0, 0, image.width, image.height);
+    samples[name + '-detail'] = image.toDataURL().split(',')[1];
+  }
   function display() {
     const views = {};
     for (const [w, h] of [[186, 248], [372, 496]]) {
@@ -62,6 +74,7 @@ async ({rows, controls, box, contacts, scale, movementAnchor}) => {
     let supportError = 0;
     let supportSamples = 0;
     for (const [i, target] of frame.parts.entries()) {
+      if (upper && target.id.startsWith('R08-')) continue;
       if (i !== arm && JSON.stringify(target) !== JSON.stringify(baseline.frame.parts[i])) {
         throw Error('Near-arm controls changed the frozen lower rig or mask');
       }
@@ -102,6 +115,7 @@ async ({rows, controls, box, contacts, scale, movementAnchor}) => {
 
     const displayChanged = {};
     if (sample) {
+      if (upper) detail(sample);
       for (const [key, image] of Object.entries(display())) {
         const pixelCount = image.width * image.height;
         const probe = image.getContext('2d').getImageData(0, 0, image.width, image.height).data;

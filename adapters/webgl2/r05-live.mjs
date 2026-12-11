@@ -18,7 +18,7 @@ export async function loadLiveRenderer(canvas, base, {bind = bindChart} = {}) {
   const sources = new Map(Object.entries(masks.alpha).map(([id, value]) =>
     [id, Uint8Array.from(atob(value), char => char.charCodeAt(0))]));
   const mask = new LiveMask(masks.recipe, sources);
-  const {recipe, geometry} = bind(chart);
+  const {recipe, geometry} = await bind(chart);
   const pose = new PoseEvaluator(recipe, geometry);
   const adapter = new WebGLPoseRenderer(canvas, {clipAtlasSize: mask.size});
   const textureStart = performance.now();
