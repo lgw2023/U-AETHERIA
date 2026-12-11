@@ -46,6 +46,12 @@ def sole(rig, side, archive, output):
         sources.append(dict(id=part.name, path=path, sha256=frozen["sha256"], sourceOrigin=part.xy))
 
     alpha = rig.verify.local(layers, full_reveal=True)[..., 3]
+    return measure_sole(alpha, [left, top], baseline=rig.contact[side], sources=sources,
+                        side=side, output=output)
+
+
+def measure_sole(alpha, origin, *, baseline, sources, side, output, heel_sign=-1):
+    left, top = origin
     mask = alpha >= 128
     y, x = np.where(mask)
     if output:
@@ -62,12 +68,13 @@ def sole(rig, side, archive, output):
     ground = int(y.max())+top
     heel = next(i for i, point in enumerate(hull) if point[1] == ground)
     toe = len(hull)-1-next(i for i, point in enumerate(reversed(hull)) if point[1] == ground)
-    baseline = rig.contact[side]
+    heel_chain = hull[heel::-1] if heel_sign < 0 else hull[toe:]
+    toe_chain = hull[toe:] if heel_sign < 0 else hull[heel::-1]
     return dict(sources=sources, pixels=int(mask.sum()), rows=runs, supportHull=hull, contour=contour,
                 maskOrigin=[left, top], neutral=dict(y=ground, spansXHalfOpen=runs[-1][1],
                 referencePoint=baseline["source_xy_px"], projectionOffsetY=baseline["offset_y_source_px"]),
-                heel=dict(point=hull[heel], events=events(hull[heel::-1])),
-                toe=dict(point=hull[toe], events=events(hull[toe:])))
+                heel=dict(point=heel_chain[0], events=events(heel_chain)),
+                toe=dict(point=toe_chain[0], events=events(toe_chain)))
 
 
 def build(output=None):

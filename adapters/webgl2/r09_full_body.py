@@ -112,6 +112,7 @@ class FullBodySession(PlanSession):
 
 
 class FullBodyWorkshop(LiveWorkshop):
+    preview = None
     def log_request(self, code="-", size="-"):
         if not self.path.startswith("/motion"):
             super().log_request(code, size)
@@ -139,6 +140,9 @@ class FullBodyWorkshop(LiveWorkshop):
           <option value="right">右向</option>
         </select>
 ''' + html[end:]
+            if self.preview:
+                html = html.replace('栖光双向 D36', '栖光双向足部滚动').replace('Avatar Studio R09', 'Avatar Studio R12')
+                html = html.replace("<body>", '<body data-foot-preview="r12">')
             self.send_data(html.encode(), "text/html; charset=utf-8")
         elif self.local() and path in ("/r09-live-page.mjs", "/motion-diagnostics.mjs"):
             self.send_data((HERE / path[1:]).read_bytes(), "text/javascript")
@@ -159,10 +163,9 @@ class FullBodyWorkshop(LiveWorkshop):
             self.send_data(b"{}", status=400)
 
 
-@contextmanager
-def server_for(materials, registrations, port=0, *, clock=None):
+def registered_catalog(materials, registrations):
     profile = json.loads(PROFILE_PATH.read_bytes())
-    catalog, views = {}, {}
+    catalog, views, rigs = {}, {}, {}
     for side, (view, registration_key) in SOURCES.items():
         candidate, rig, _, _ = load_profile(view, materials, "d36")
         path = registrations[side] / "package"
@@ -180,7 +183,14 @@ def server_for(materials, registrations, port=0, *, clock=None):
             if sha256(files[part["texture"]]).hexdigest() != part["padded_png_sha256"]:
                 raise ValueError(f"Unexpected texture {part['id']}")
         views[side] = rig.spec, candidate
+        rigs[side] = rig
         catalog[side] = {"name": candidate.profile_id, "files": files}
+    return catalog, views, rigs
+
+
+@contextmanager
+def server_for(materials, registrations, port=0, *, clock=None):
+    catalog, views, _ = registered_catalog(materials, registrations)
     handler = partial(FullBodyWorkshop, session=FullBodySession(views, clock), catalog=catalog)
     with HTTPServer(("127.0.0.1", port), handler) as server:
         yield server

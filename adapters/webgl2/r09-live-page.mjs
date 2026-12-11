@@ -12,6 +12,7 @@ const states = {Idle: '中性', Paused: '已暂停', Starting: '起步', Walking
 const sideNames = {left: '左足', right: '右足'};
 const modules = {left, right};
 const bind = {left: left.bindS04Upper, right: right.bindS05Upper};
+let footPreview;
 const abort = new AbortController();
 const views = {};
 const queue = [];
@@ -50,7 +51,10 @@ function present(packet) {
   const report = live.adapter.report;
   const uploadBefore = diagnostics && (report.meshUploadMs ?? 0) + (report.clipUploadMs ?? 0);
   const previousFacing = committed?.facing;
-  const result = live.draw(packet, generation, {values: upper.upperValues(amount)});
+  const feet = footPreview?.drive(packet);
+  const result = live.draw(packet, generation, {values: {...upper.upperValues(amount), ...feet?.values},
+    maskPose: feet});
+  const contacts = result.status === 'ok' && feet ? footPreview.contacts(packet,result.frame,feet) : undefined;
   if (result.status !== 'ok') return result.status;
 
   const drew = live.adapter.report.presents !== previous;
@@ -89,17 +93,20 @@ function present(packet) {
       uploadMs, drawMs: Math.max(0, result.drawMs - uploadMs), uploadBytes: result.uploadBytes});
   }
   window.dispatchEvent(new CustomEvent('studio-motion-frame', {detail: {
-    packet, amount, drew, poseTime: result.frame.time, poseGeneration: result.frame.generation, poseMs: result.poseMs, maskMs: result.maskMs, patchMs: result.maskAndPatchMs,
+    packet, amount, contacts, drew, poseTime: result.frame.time, poseGeneration: result.frame.generation, poseMs: result.poseMs, maskMs: result.maskMs, patchMs: result.maskAndPatchMs,
     submitMs: result.drawMs, uploadBytes: result.uploadBytes,
   }}));
   return 'ok';
 }
 
 async function run() {
+  if (document.body.dataset.footPreview) {
+    footPreview = await (await import('/r12-live-feet.mjs')).loadFootPreview();
+  }
   for (const side of ['left', 'right']) {
     diagnostics?.event('load-start', {side});
     const canvas = document.createElement('canvas');
-    const live = await loadLiveRenderer(canvas, '/package/' + side + '/', {bind: bind[side]});
+    const live = await loadLiveRenderer(canvas, '/package/' + side + '/', footPreview?.binding(side) ?? {bind: bind[side]});
     views[side] = {canvas, live};
     diagnostics?.event('load-end', {side, ...live.initialization});
   }

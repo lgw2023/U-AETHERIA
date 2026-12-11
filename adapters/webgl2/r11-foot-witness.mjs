@@ -1,23 +1,24 @@
-async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) => {
+async ({rows, definition, profile, limits, box, controls, video, flexPolicies = [], view = 's05'}) => {
   const base = '/package/legs/';
   const {loadLiveRenderer} = await import(base + 'r05-live.mjs');
-  const {bindS05Upper, amplitude, upperValues} = await import(base + 'r08-s05-upper.mjs');
+  const {bindS04Upper, bindS05Upper, amplitude, upperValues} = await import(base +
+    (view === 's04' ? 'r09-s04-upper.mjs' : 'r08-s05-upper.mjs'));
   const {planUpperBody} = await import('/upper-motion.mjs');
   const {bindRollingFeet, rollingPose, rollingMasks} = await import(base + 'r11-foot-rig.mjs');
   const {allowedContact} = await import('/sole-roll.mjs');
   const {groundClearance} = await import('/leg-joints.mjs');
-  const {bindRightFlex, rightFlex, flexMasks} = await import(base + 'r11-flex-rig.mjs');
-  const leg = definition.sides.right;
+  const {bindLocalFlex, localFlex, flexMasks} = await import(base + 'r11-flex-rig.mjs');
+  const flexSide = flexPolicies[0]?.side;
   const bind = chart => {
     const bound = bindRollingFeet(chart, definition);
-    if (flexPolicy) bindRightFlex(bound, chart, leg, flexPolicy);
+    for (const policy of flexPolicies) bindLocalFlex(bound,chart,definition.sides[policy.side],policy);
     return bound;
   };
-  const rolling = rollingMasks(definition);
+  const jointMasks = flexPolicies.reduce(flexMasks,rollingMasks(definition));
   const canvas = document.createElement('canvas'), baselineCanvas = document.createElement('canvas');
-  const baseline = await loadLiveRenderer(baselineCanvas, '/package/baseline/', {bind: bindS05Upper});
+  const baseline = await loadLiveRenderer(baselineCanvas, '/package/baseline/', {bind: view === 's04' ? bindS04Upper : bindS05Upper});
   const live = await loadLiveRenderer(canvas, base, {
-    bind, jointMasks: flexPolicy ? flexMasks(rolling, flexPolicy) : rolling,
+    bind, jointMasks,
   });
   const [width,height] = live.chart.size;
   const [left,top,right,bottom] = box;
@@ -25,6 +26,7 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
   const context = image.getContext('2d');
   const metrics = [], rejected = [], samples = {}, controlReports = {}, footage = [];
   const commonTimes = new Map();
+  let neutralUpperDonors = 0;
   let crossClockComparisons = 0;
   let crossClockMatches = true;
   const sides = ['right','left'];
@@ -43,22 +45,69 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
   const png = () => image.toDataURL().split(',')[1];
   const upper = packet => upperValues(amplitude(planUpperBody(packet, live.chart.upper)));
 
-  function rasterBottom(frame, side, reveal) {
-    const pixels = live.adapter.draw({...frame, parts: frame.parts.map(part => {
-      if (!boots[side].all.has(part.id)) return {...part, opacity:0};
-      return reveal ? {...part, opacity:1, clip:undefined} : part;
-    })}, {synchronize:true, clipUpdates:[]});
+  function isolatedPixels(frame, keep, reveal = false, renderer = live) {
+    return renderer.adapter.draw({...frame, rootOffset:[0,0], parts:frame.parts.map(part => {
+      if (!keep(part)) return {...part,opacity:0};
+      return reveal ? {...part,opacity:1,clip:undefined} : part;
+    })}, {synchronize:true,clipUpdates:[]});
+  }
+
+  function rasterBottom(pixels, side) {
     for (let y = height-1; y >= top; y--) {
-      const row = (height - y - 1) * width;
+      const row = (height-y-1)*width;
       for (let x = 0; x < width; x++) {
-        if (pixels[(row + x)*4 + 3] >= 128) return y;
+        if (pixels[(row+x)*4+3] >= 128) return y;
       }
     }
     throw Error('GPU boot isolation has no A128 pixels: ' + side);
   }
 
-  function feetMetrics(packet, frame, driven) {
+  function floorVisibility(frame, side, y, full, exposed, final, original) {
+    const index = x => ((height-y-1)*width+x)*4+3;
+    const band = Array.from({length:width},(_,x) => x).filter(x => full[x*4+3] >= 128);
+    const boot = boots[side].all;
+    const layers = [];
+    const rearBootIndex = frame.parts.findIndex(part => boot.has(part.id));
+    for (const [i, part] of frame.parts.entries()) {
+      if (!part.opacity) continue;
+      const source = live.geometry.parts[i];
+      const [m,n,x,p,q,v] = part.matrix;
+      const corners = part.vertices ?? source.geometry.vertices.map(([u,w]) => [m*u+n*w+x,p*u+q*w+v]);
+      if (!corners.some(point => point[1] >= y+.5) || !corners.some(point => point[1] <= y+.5)) continue;
+      const alpha = isolatedPixels(frame,test => test.id === part.id);
+      const values = band.map(x => alpha[index(x)]/255);
+      if (values.some(Boolean)) layers.push({id:part.id,index:i,boot:boot.has(part.id),values});
+    }
+    const foreground = new Map(), background = new Map();
+    let finalBootAtFloor = 0, clippedAtFloor = 0, noFinalCoverage = 0, newlyUncovered = 0, alphaResidual = 0;
+    for (const [i,x] of band.entries()) {
+      let remaining = 1, bootAlpha = 0;
+      const firstBoot = layers.find(layer => layer.boot && layer.values[i] > 0)?.index ?? rearBootIndex;
+      for (let j = layers.length-1; j >= 0; j--) {
+        const layer = layers[j], contribution = remaining*layer.values[i];
+        remaining *= 1-layer.values[i];
+        if (layer.boot) bootAlpha += contribution;
+        else if (contribution >= .5/255) {
+          const map = layer.index > firstBoot ? foreground : background;
+          map.set(layer.id,(map.get(layer.id) ?? 0)+contribution);
+        }
+      }
+      alphaResidual = Math.max(alphaResidual,Math.abs((1-remaining)*255-final[x*4+3]));
+      finalBootAtFloor += Number(bootAlpha >= 127.5/255);
+      clippedAtFloor += Number(exposed[x*4+3] < 128);
+      noFinalCoverage += Number(final[x*4+3] < 128);
+      newlyUncovered += Number(final[x*4+3] < 128 && original[x*4+3] >= 128);
+    }
+    const serialize = map => Object.fromEntries([...map].map(([id,sum]) => [id,Math.round(sum*1000)/1000]));
+    return {fullFloorPixels:band.length, clippedAtFloor, finalBootAtFloor, noFinalCoverage, newlyUncovered, alphaResidual,
+      foreground:serialize(foreground), background:serialize(background)};
+  }
+
+  function feetMetrics(packet, frame, driven, pixels, old) {
     const [rootX,rootY] = packet.rootOffset;
+    const floorRow = (array,y) => array.slice((height-y-1)*width*4,(height-y)*width*4);
+    const final = Object.fromEntries(sides.map(side => [side,floorRow(pixels,profile.sides[side].neutral.y)]));
+    const original = Object.fromEntries(sides.map(side => [side,floorRow(old.pixels,profile.sides[side].neutral.y)]));
     return Object.fromEntries(packet.feet.map(foot => {
       const {side} = foot;
       const sole = profile.sides[side];
@@ -78,10 +127,22 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
       // 1px boundary band using LOCO's authored clearance independently.
       const boundary = state === 'Swing' && -foot.local[1] < 1 &&
         (foot.swingPhase < .12 || foot.swingPhase > .88);
+      const full = isolatedPixels(frame,part => boots[side].all.has(part.id),true);
+      const raster = ground-rasterBottom(full,side);
+      // readPixels reuses a buffer. Keep the floor rows before requesting another draw.
+      const fullRow = floorRow(full,ground);
+      const exposed = isolatedPixels(frame,part => boots[side].all.has(part.id));
+      const visibleRaster = ground-rasterBottom(exposed,side);
+      const floor = state !== 'Swing' && (visibleRaster > 0 || state !== 'FlatSupport') ?
+        floorVisibility(frame,side,ground,fullRow,floorRow(exposed,ground),final[side],original[side]) : undefined;
+      if (floor && visibleRaster > 0) {
+        const baselineBoot = isolatedPixels(old.frame,part => boots[side].all.has(part.id),false,baseline);
+        floor.originalExposedGapPx = ground-rasterBottom(baselineBoot,side);
+      }
       return [side, {state, angle, point, anchor, worldContact:[0,(ground-place(point)[1])/scale,
         (place(point)[0]-profile.coordinates.movementAnchor[0])/scale], geometry, boundary, lockErrorPx,
         witnessPoints:[...sole.supportHull.slice(0,1),...sole.supportHull.slice(-1)].map(place),
-        raster:ground-rasterBottom(frame,side,true), visibleRaster:ground-rasterBottom(frame,side,false),
+        raster, visibleRaster, floor,
         phase:foot.swingPhase, localLift:-foot.local[1]}];
     }));
   }
@@ -89,8 +150,10 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
   function bindings(before, after) {
     return after.parts.every((part,i) => {
       const source = live.geometry.parts[i];
-      if (flexPolicy?.mesh.layers.includes(part.id)) return source.side === 'right' && source.mode === 'row';
-      if (sides.some(side => definition.sides[side].bindings.shaft.includes(part.id))) return true;
+      const flex = flexPolicies.find(policy => policy.mesh.layers.includes(part.id));
+      if (flex) return source.side === flex.side && source.mode === 'row';
+      const bootSide = sides.find(side => definition.sides[side].bindings.shaft.includes(part.id));
+      if (bootSide) return source.side === bootSide && source.mode === 'rigid';
       const previous = before.parts[i];
       return JSON.stringify(previous.matrix) === JSON.stringify(part.matrix) &&
         JSON.stringify(previous.vertices) === JSON.stringify(part.vertices);
@@ -141,18 +204,23 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
 
   function drive(packet, isolated) {
     const pose = rollingPose(packet,definition,profile,limits,isolated);
-    if (flexPolicy) {
-      const foot = packet.feet.find(foot => foot.side === 'right');
-      pose.flex = rightFlex(foot,pose.feet.right,leg,flexPolicy);
-      if (pose.flex.values) Object.assign(pose.values,pose.flex.values);
+    pose.flexes = {};
+    for (const policy of flexPolicies) {
+      const {side} = policy;
+      const foot = packet.feet.find(foot => foot.side === side);
+      const solved = localFlex(foot,pose.feet[side],definition.sides[side],policy);
+      pose.flexes[side] = solved;
+      if (solved.values) Object.assign(pose.values,solved.values);
     }
     return pose;
   }
 
   for (const {packet, phase, track, sample, isolated, event} of rows) {
     const pose = drive(packet,isolated);
-    if (pose.flex && !pose.flex.values) {
-      rejected.push({track,phase,flex:pose.flex.answer,contact:pose.feet.right.state});
+    const missed = Object.entries(pose.flexes).find(([,solution]) => !solution.values);
+    if (missed) {
+      const [side, solution] = missed;
+      rejected.push({track,phase,side,flex:solution.answer,contact:pose.feet[side].state});
       continue;
     }
     const values = upper(packet);
@@ -160,10 +228,15 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
     const result = live.draw(packet, packet.generation, {registered:true, synchronize:true,
       values:{...values,...pose.values}, maskPose:pose});
     if (result.status !== 'ok') throw Error('Foot pose failed: ' + result.status);
+    if (track === 'neutral') neutralUpperDonors = result.frame.parts.filter(part =>
+      /^R0[89]-.*-(cloth|seam)$/.test(part.id) && part.opacity !== 0).length;
     if (sample) capture(track, phase);
-    metrics.push({track, phase, ...masks(old.pixels,result.pixels), feet:feetMetrics(packet,result.frame,pose),
+    metrics.push({track, phase, ...masks(old.pixels,result.pixels), feet:feetMetrics(packet,result.frame,pose,result.pixels,old),
       event, bindings:bindings(old.frame,result.frame),
-      flex:pose.flex?.answer, effectiveAnkleDelta:pose.flex && pose.feet.right.angle-pose.flex.answer.shinAngle,
+      flex:pose.flexes[flexSide]?.answer,
+      coupledFlex:flexPolicies.length > 1 ?
+        Object.fromEntries(Object.entries(pose.flexes).map(([side, solved]) => [side,solved.answer])) : undefined,
+      effectiveAnkleDelta:flexSide && pose.feet[flexSide].angle-pose.flexes[flexSide].answer.shinAngle,
       donors:result.frame.parts.filter(part => part.clip && part.opacity).map(part => part.id),
       uploadBytes:result.uploadBytes, maskMs:result.maskMs});
   }
@@ -172,14 +245,15 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
     // Independent time samplings must start with fresh draw/generation ownership.
     const playerCanvas = document.createElement('canvas');
     const player = await loadLiveRenderer(playerCanvas, base, {
-      bind, jointMasks: flexPolicy ? flexMasks(rolling, flexPolicy) : rolling,
+      bind, jointMasks,
     });
     let held, play, samePause = false, sameResume = false, zeroUpload = false, prior;
     const states = new Set(), observed = new Set(), skippedContacts = [];
     const compare = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
     for (const {packet, label: op} of sequence) {
       const pose = drive(packet);
-      if (pose.flex && !pose.flex.values) throw Error('Right leg rejected during controls: ' + pose.flex.answer.status);
+      const failure = Object.values(pose.flexes).find(solution => !solution.values);
+      if (failure) throw Error('Leg rejected during controls: ' + failure.answer.status);
       const result = player.draw(packet,packet.generation,{values:{...upper(packet),...pose.values},
         synchronize:!!op, maskPose:pose});
       if (result.status !== 'ok') throw Error('Control draw failed: ' + result.status);
@@ -238,5 +312,5 @@ async ({rows, definition, profile, limits, box, controls, video, flexPolicy}) =>
   const renderer = live.adapter.gl.getParameter(
     live.adapter.gl.getExtension('WEBGL_debug_renderer_info').UNMASKED_RENDERER_WEBGL);
   for (const item of [live,baseline]) item.adapter.dispose();
-  return {metrics,rejected,samples,renderer,released:live.adapter.ownership(),controls:controlReports, crossClockComparisons,crossClockMatches,video:footage};
+  return {metrics,rejected,samples,renderer,neutralUpperDonors,released:live.adapter.ownership(),controls:controlReports, crossClockComparisons,crossClockMatches,video:footage};
 }
