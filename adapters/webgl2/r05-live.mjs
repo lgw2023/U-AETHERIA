@@ -12,13 +12,13 @@ async function packageJSON(base, name) {
   return response.json();
 }
 
-export async function loadLiveRenderer(canvas, base) {
+export async function loadLiveRenderer(canvas, base, {bind = bindChart} = {}) {
   const started = performance.now();
   const [chart, masks] = await Promise.all([packageJSON(base, 'chart.json'), packageJSON(base, 'mask-recipe.json')]);
   const sources = new Map(Object.entries(masks.alpha).map(([id, value]) =>
     [id, Uint8Array.from(atob(value), char => char.charCodeAt(0))]));
   const mask = new LiveMask(masks.recipe, sources);
-  const {recipe, geometry} = bindChart(chart);
+  const {recipe, geometry} = bind(chart);
   const pose = new PoseEvaluator(recipe, geometry);
   const adapter = new WebGLPoseRenderer(canvas, {clipAtlasSize: mask.size});
   const textureStart = performance.now();
@@ -29,10 +29,10 @@ export async function loadLiveRenderer(canvas, base) {
     alphaSourceBytes: [...sources.values()].reduce((sum, bytes) => sum + bytes.length, 0), clipTextureSize: mask.size};
   let committed = -1, lastTime = -Infinity;
   return {adapter, chart, geometry, initialization,
-    draw(packet, generation, {registered = false, synchronize = false} = {}) {
+    draw(packet, generation, {registered = false, synchronize = false, values = {}} = {}) {
       if (generation < committed || (generation === committed && packet.time < lastTime)) return {status: 'stale'};
       const start = performance.now();
-      const result = pose.evaluateMotion(packet, {time: packet.time, generation});
+      const result = pose.evaluateMotion(packet, {time: packet.time, generation}, values);
       if (result.status !== 'ok') return result;
       const frame = result.frame;
       const poseMs = performance.now() - start;

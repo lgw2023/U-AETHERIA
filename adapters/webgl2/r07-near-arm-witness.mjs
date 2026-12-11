@@ -1,0 +1,182 @@
+async ({rows, controls, box, contacts, scale, movementAnchor}) => {
+  const base = '/package/legs/';
+  const {loadLiveRenderer} = await import(base + 'r05-live.mjs');
+  const {bindS05NearArm, driver, sleeve, tip} = await import(base + 'r07-near-arm.mjs');
+  const {planUpperBody} = await import('/upper-motion.mjs');
+  const canvas = document.createElement('canvas');
+  const live = await loadLiveRenderer(canvas, base, {bind: bindS05NearArm});
+  const {adapter, geometry, chart} = live;
+  const [width, height] = chart.size;
+  const [left, top, right, bottom] = box;
+  const arm = geometry.parts.findIndex(part => part.id === sleeve);
+  const rest = geometry.parts[arm].geometry;
+  const point = rest.vertices.findIndex(([x, y]) => x === tip[0] && y === tip[1]);
+  const draw = (packet, amount, options = {}) => live.draw(packet, packet.generation, {
+    registered: true, synchronize: true, ...options, values: {[driver]: amount},
+  });
+  const amountFor = packet => Math.max(-1, Math.min(1,
+    planUpperBody(packet, chart.upper).arms.right / Math.tanh(1)));
+  const packedLength = Math.ceil((bottom - top) * (right - left) / 8);
+  const neutral = draw(rows[0].packet, 0).pixels.slice();
+  const sha256 = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
+    .map(value => value.toString(16).padStart(2, '0')).join('');
+  const neutralSha256 = await sha256(neutral);
+  const pixelWords = pixels => new Uint32Array(pixels.buffer, pixels.byteOffset, pixels.length / 4);
+  const area = ([a, b, c], vertices) => {
+    const [[x, y], [u, v], [w, z]] = [vertices[a], vertices[b], vertices[c]];
+    return (u - x) * (z - y) - (v - y) * (w - x);
+  };
+  const restAreas = rest.triangles.map(triangle => area(triangle, rest.vertices));
+
+  const samples = {};
+  function display() {
+    const views = {};
+    for (const [w, h] of [[186, 248], [372, 496]]) {
+      for (const [name, color] of [['light', '#f5f5f5'], ['dark', '#222222']]) {
+        const image = document.createElement('canvas');
+        [image.width, image.height] = [w, h];
+        const ctx = image.getContext('2d');
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(canvas, 0, 0, w, h);
+        views[w + 'x' + h + '-' + name] = image;
+      }
+    }
+    return views;
+  }
+  const measurements = [];
+  let stage;
+  for (const {packet, track, phase, amount: sweep, sample} of rows) {
+    const amount = sweep ?? amountFor(packet);
+    const baseline = draw(packet, 0);
+    const basePixels = baseline.pixels.slice();
+    const baselineDisplay = sample && display();
+    const result = draw(packet, amount);
+    const {frame, pixels, poseMs, drawMs, uploadBytes} = result;
+    const supportOrder = packet.feet.every(foot => frame.contacts[foot.side] === foot.contact);
+    if (!supportOrder || frame.rootOffset.some((v, i) => v !== packet.rootOffset[i]) ||
+        JSON.stringify(frame.contacts) !== JSON.stringify(baseline.frame.contacts)) {
+      throw Error('Near-arm articulation changed LOCO state');
+    }
+    const feet = new Map(packet.feet.map(foot => [foot.side, foot]));
+    let supportError = 0;
+    let supportSamples = 0;
+    for (const [i, target] of frame.parts.entries()) {
+      if (i !== arm && JSON.stringify(target) !== JSON.stringify(baseline.frame.parts[i])) {
+        throw Error('Near-arm controls changed the frozen lower rig or mask');
+      }
+      const part = geometry.parts[i];
+      if (part.mode === 'rigid' && feet.get(part.side).contact === 'support') {
+        const {anchor} = feet.get(part.side);
+        const [x] = contacts[part.side];
+        const [, , dx, , , dy] = target.matrix;
+        const worldX = frame.rootOffset[0] + x + dx - movementAnchor[0];
+        const worldY = -frame.rootOffset[1] - dy;
+        supportError = Math.max(supportError, Math.hypot(worldX - anchor[2] * scale, worldY - anchor[1] * scale));
+        supportSamples++;
+      }
+    }
+    const baseWords = pixelWords(basePixels), words = pixelWords(pixels);
+    const fixed = new Uint8Array(packedLength), articulated = new Uint8Array(packedLength);
+    let protection = 0, changed = 0, index = 0;
+    for (let y = 0; y < height; y++) {
+      const row = (height - 1 - y) * width;
+      for (let x = 0; x < width; x++) {
+        const p = row + x;
+        const different = baseWords[p] !== words[p];
+        if (y < top || y >= bottom || x < left || x >= right) {
+          protection += Number(different);
+        } else {
+          changed += Number(different);
+          fixed[index >> 3] |= Number(basePixels[p * 4 + 3] >= 128) << (index & 7);
+          articulated[index >> 3] |= Number(pixels[p * 4 + 3] >= 128) << (index & 7);
+          index++;
+        }
+      }
+    }
+    const vertices = frame.parts[arm].vertices;
+    const tipOffset = vertices[point].map((v, i) => v - tip[i]);
+    const areas = rest.triangles.map((triangle, i) => area(triangle, vertices) / restAreas[i]);
+    const shoulderMoved = rest.vertices.some(([x, y], i) => y <= 915 &&
+      Math.hypot(x - vertices[i][0], y - vertices[i][1]) > 1e-9);
+
+    const displayChanged = {};
+    if (sample) {
+      for (const [key, image] of Object.entries(display())) {
+        const pixelCount = image.width * image.height;
+        const probe = image.getContext('2d').getImageData(0, 0, image.width, image.height).data;
+        const fixed = baselineDisplay[key].getContext('2d').getImageData(0, 0, image.width, image.height).data;
+        let changed = 0, visible = 0, peak = 0;
+        for (let pixel = 0; pixel < pixelCount; pixel++) {
+          const i = pixel * 4;
+          const delta = Math.max(Math.abs(probe[i] - fixed[i]), Math.abs(probe[i+1] - fixed[i+1]),
+            Math.abs(probe[i+2] - fixed[i+2]));
+          changed += Number(delta > 0);
+          visible += Number(delta >= 8);
+          peak = Math.max(peak, delta);
+        }
+        displayChanged[key] = {changed, peak, pixelsAtLeast8: visible};
+        samples[sample + '-' + key] = image.toDataURL().split(',')[1];
+      }
+    }
+    if (track === 'steady' && phase === '1') {
+      const local = pixels.slice();
+      const world = draw(packet, amount, {registered: false}).pixels;
+      const [dx, dy] = packet.rootOffset;
+      if (!Number.isInteger(dx) || dx === 0 || dy !== 0) throw Error('Missing integer world-root sample');
+      let difference = 0, a128 = 0, maxChannelDelta = 0;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const current = (y * width + x) * 4;
+          const source = current - dx * 4;
+          const exists = x - dx >= 0 && x - dx < width;
+          for (let channel = 0; channel < 4; channel++) {
+            const value = world[current + channel];
+            const expected = exists ? local[source + channel] : 0;
+            const delta = Math.abs(value - expected);
+            difference += Number(delta > 0);
+            maxChannelDelta = Math.max(maxChannelDelta, delta);
+            if (channel === 3) a128 += Number((value >= 128) !== (expected >= 128));
+          }
+        }
+      }
+      stage = {dx, difference, a128, maxChannelDelta};
+    }
+
+    const phaseProduct = tipOffset[0] * (feet.get('right').local[0] - feet.get('left').local[0]);
+    measurements.push({track, phase, amount, tipOffset, phaseProduct, supportError, supportSamples,
+      protection, changed, shoulderMoved, sample, displayChanged,
+      minArea: Math.min(...areas), poseMs, baselinePoseMs: baseline.poseMs, drawMs, uploadBytes,
+      fixed: btoa(String.fromCharCode(...fixed)), articulated: btoa(String.fromCharCode(...articulated))});
+  }
+  const control = {};
+  const same = (a, b) => {
+    const other = pixelWords(b);
+    return pixelWords(a).every((value, i) => value === other[i]);
+  };
+  let holding, previous;
+  for (const [name, packet] of Object.entries(controls)) {
+    const current = {...packet, generation: packet.generation + 2};
+    const amount = amountFor(current);
+    const meshUploads = adapter.report.meshUploads;
+    const result = draw(current, amount);
+    control[name] = {amount, uploadBytes: result.uploadBytes,
+      meshUploads: adapter.report.meshUploads - meshUploads, root: result.frame.rootOffset};
+    if (name === 'idle' || name === 'final') control[name].neutral = same(result.pixels, neutral);
+    if (name === 'pause') {
+      holding = result.pixels.slice();
+      control.stale = draw(previous, amount).status;
+    }
+    if (name === 'resume' || name === 'hold') control[name].samePose = same(result.pixels, holding);
+    previous = current;
+  }
+  const resources = adapter.ownership();
+  const costs = {...adapter.report};
+  const neutralBytes = pixelWords(neutral);
+  const tailBytes = pixelWords(adapter.read());
+  const stopChanges = tailBytes.reduce((count, value, i) => count + Number(value !== neutralBytes[i]), 0);
+  adapter.dispose();
+  return {rows: measurements, samples, control, stopChanges, stage, neutralSha256, resources, costs,
+    armVertexCount: rest.vertices.length, armTriangleCount: rest.triangles.length,
+    armPositionUploadBytes: rest.vertices.length * 2 * Float32Array.BYTES_PER_ELEMENT, released: adapter.ownership()};
+}
