@@ -103,6 +103,7 @@ class TurnSession:
             if (target.target if target else self.facing) in self.walk_views:
                 self.play_queued = True
         elif action in ("pause", "resume", "hide", "show"):
+            previous = self.hidden, self.paused
             was_held = self.hidden or self.paused
             if action in ("pause", "resume"):
                 self.paused = action == "pause"
@@ -111,9 +112,22 @@ class TurnSession:
             held = self.hidden or self.paused
             if held != was_held:
                 getattr(self.walk, "pause" if held else "resume")(self.now)
+            if previous != (self.hidden, self.paused):
                 self._invalidate()
         else:
             raise ValueError(f"Unknown turn action: {action}")
+
+    def retire(self, now):
+        """Withdraw an appearance lease immediately; callers create a new lease."""
+        self._advance(now)
+        self._record("interrupted", self.active)
+        self._record("retired", self.active)
+        self._record("retired", self.pending)
+        self.active = self.pending = self.plan = self.parked_pose = None
+        self.play_queued = False
+        self.hidden = True
+        self.walk.pause(self.now)
+        self._invalidate()
 
     def issue(self, now):
         self._advance(now)
