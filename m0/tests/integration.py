@@ -83,7 +83,7 @@ async def host(root, endpoint, config, *, faults=False, persona=False, social=Fa
 
 async def ready(root, extra=lambda _: True):
     return await eventually(lambda: request(root, "status"),
-                            lambda row: row["runtime"] == "ready" and row["dsh_pid"] and extra(row),
+                            lambda row: row["runtime"] == "ready" and (row["dsh_pid"] or row.get("route_ready")) and extra(row),
                             "runtime did not reach ready")
 
 

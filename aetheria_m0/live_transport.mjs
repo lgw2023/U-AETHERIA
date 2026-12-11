@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 
+import { Witness } from './text_witness.mjs'
 import { sendExtraction } from './extraction_transport.mjs'
 import { sendProactive } from './proactive_transport.mjs'
 
@@ -11,6 +12,73 @@ const env = process.env
 const transport = globalThis.fetch
 let permit
 let used = false
+let textHandoff
+
+export function installTextHandoff(handoff) {
+  if (textHandoff || !env.AETHERIA_TEXT_EPOCH) throw Error('invalid_text_transport')
+  textHandoff = handoff
+}
+
+export function rotateText(session) {
+  if (!textHandoff || permit || !/^m0-[a-f0-9]{32}$/.test(session)) throw Error('invalid_text_rotation')
+  env.AETHERIA_SPIKE_SESSION = session
+  env.AETHERIA_LIVE_WITNESS = join(dirname(env.AETHERIA_LIVE_WITNESS), session)
+  used = false
+}
+
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'ENETUNREACH', 'EHOSTUNREACH',
+  'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_RES_CONTENT_LENGTH_MISMATCH',
+])
+
+export function networkRejection(error) {
+  return NETWORK_CODES.has(error?.cause?.code)
+}
+
+async function sendText(url, options, prefix) {
+  const witness = new Witness(prefix, options.body)
+  const response = await textHandoff(async () => {
+    witness.transportStarted = true
+    try {
+      const reply = await transport(url, options)
+      witness.headersReceived = true
+      return reply
+    } catch (error) {
+      // Only the real fetch can supply this observation. A rejected handoff,
+      // failed witness write or SDK preparation error cannot create it.
+      witness.networkRejected = !options.signal?.aborted && networkRejection(error)
+      throw error
+    }
+  }, witness, url, options.signal)
+  try {
+    const requestID = ['request-id', 'x-request-id', 'x-deepseek-request-id']
+      .map(key => response.headers.get(key)).find(Boolean)
+    const descriptor = { status: response.status, request_id: requestID ?? null }
+    witness.capture('response.json', JSON.stringify(descriptor))
+    witness.response = descriptor
+    if (!response.body) return response
+    witness.openBody(response.ok ? 'sse' : 'http-error')
+    const limit = response.ok ? 1024 * 1024 : 64 * 1024
+    let bytes = 0
+    const record = new TransformStream({ transform(chunk, controller) {
+      try {
+        bytes += chunk.length
+        if (bytes > limit) throw Error('response_size_limit')
+        witness.body.write(chunk)
+        controller.enqueue(chunk)
+      } catch (error) {
+        witness.failed = true
+        throw error
+      }
+    } })
+    return new Response(response.body.pipeThrough(record), { status: response.status, headers: response.headers })
+  } catch (error) {
+    witness.failed = true
+    void response.body?.cancel().catch(() => {})
+    throw error
+  }
+}
 
 export function admit(text, context, selectedSource, deadline) {
   if (permit || used) throw Error('duplicate_admission')
@@ -129,6 +197,8 @@ if (env.AETHERIA_LIVE_CONFIG) {
   globalThis.fetch = async (url, options = {}) => {
     const expected = env.DEEPSEEK_BASE_URL.replace(/(?:\/v1)?$/, '/v1/messages')
     if (String(url) !== expected || options.method !== 'POST' || !permit || used) throw Error('unapproved_request')
+    if (textHandoff && new Headers(options.headers).get('x-deepseek-harness-session-id') !== env.AETHERIA_SPIKE_SESSION)
+      throw Error('unapproved_session')
     const admission = permit
     used = true
     permit = undefined
@@ -161,12 +231,16 @@ if (env.AETHERIA_LIVE_CONFIG) {
       if (binding.messages_url !== new URL(expected).href || binding.provider !== config.provider ||
           binding.credential_ref !== config.credential_ref ||
           binding.host_id !== createHash('sha256').update(directory).digest('hex')) throw Error('credential_target_mismatch')
-      const { DatabaseSync } = await import('node:sqlite')
-      const db = new DatabaseSync(join(directory, 'core.sqlite'), { readOnly: true })
-      try {
-        if (db.prepare('SELECT id FROM owners WHERE local_slot=1').get()?.id !== binding.owner_id)
-          throw Error('credential_target_mismatch')
-      } finally { db.close() }
+      // For ordinary text the Core verifies the Owner in its authoritative
+      // transaction. Other DSH uses still verify their bound DB independently.
+      if (!textHandoff) {
+        const { DatabaseSync } = await import('node:sqlite')
+        const db = new DatabaseSync(join(directory, 'core.sqlite'), { readOnly: true })
+        try {
+          if (db.prepare('SELECT id FROM owners WHERE local_slot=1').get()?.id !== binding.owner_id)
+            throw Error('credential_target_mismatch')
+        } finally { db.close() }
+      }
     }
     if (dedicated) {
       if (!Number.isSafeInteger(admission.deadline) || body.messages.length !== 1 || body.messages[0].role !== 'user')
@@ -223,9 +297,11 @@ if (env.AETHERIA_LIVE_CONFIG) {
       ] }],
     })
     const prefix = env.AETHERIA_LIVE_WITNESS
+    const wire = { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
+      headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) }
+    if (textHandoff) return sendText(String(url), wire, prefix)
     const recordRequest = () => writeFileSync(prefix + '.request.json', payload, { mode: 0o600, flag: 'wx' })
-    const response = await sendCurrent(url, { method: 'POST', signal: options.signal, redirect: 'error', body: payload,
-      headers: Object.fromEntries(['content-type', 'accept', 'anthropic-version', 'x-api-key'].map(k => [k, headers.get(k)])) }, recordRequest)
+    const response = await sendCurrent(url, wire, recordRequest)
     const requestId = ['request-id', 'x-request-id', 'x-deepseek-request-id'].map(k => response.headers.get(k)).find(Boolean)
     writeFileSync(prefix + '.response.json', JSON.stringify({ status: response.status, request_id: requestId ?? null }),
       { mode: 0o600, flag: 'wx' })
