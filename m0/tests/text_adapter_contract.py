@@ -83,6 +83,12 @@ def main(node, cli):
             forged = {**outcome, "kind": "completed", "cause": None,
                       "messages": [{"messageId": "fixture", "text": "首尾次"}]}
             assert not validate_stream(raw, response, forged), name
+        if name == "truncated":
+            body_failure = {**outcome, "cause": "connection_failed"}
+            assert not validate_stream(raw, response, body_failure)
+            assert validate_stream(raw, response, body_failure, body_rejected=True)
+        if completed:
+            assert not validate_stream(raw, response, outcome, body_rejected=True)
         print(name, sdk["code"] or sdk["finish"], sdk["cause"])
 
 
