@@ -1,7 +1,7 @@
 """Independent Mac Core process and automatic serialized turn driver."""
 import asyncio
 from collections import deque
-from contextlib import aclosing, asynccontextmanager
+from contextlib import aclosing, asynccontextmanager, contextmanager
 from itertools import groupby
 import fcntl
 import os
@@ -58,10 +58,12 @@ class Core:
         self.text_database = None
         self.text_database_drift = False
         self.text_credential = (None, None, None)
+        self.dedicated_writes = {}
         if getattr(config, "adapter", None) == "live":
             self.text_database = text_authority.database_identity(config.state / "core.sqlite")
             self.text_data_version = text_authority.data_version(store)
             self.text_wall_offset = time.time_ns() - time.monotonic_ns()
+            config.observe_dedicated_write = self.observe_dedicated_write
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
             store.perception.ttl_ms = config.perception_ttl
@@ -158,8 +160,40 @@ class Core:
 
         self.runtime.add_done_callback(finished)
 
+    @contextmanager
+    def observe_dedicated_write(self, purpose, attempt):
+        # Existing dedicated DSH transports commit one sent_at update under
+        # their SQLite send fence. They cannot send with an ordinary turn active.
+        self.check_text_database()
+        self.dedicated_writes[attempt] = purpose
+        try:
+            yield
+        finally:
+            if not self.text_database_drift:
+                self.check_text_database()
+            self.dedicated_writes.pop(attempt, None)
+
+    def accept_dedicated_write(self):
+        if self.active or not self.dedicated_writes:
+            return False
+        try:
+            if text_authority.database_identity(self.config.state / "core.sqlite") != self.text_database:
+                return False
+            observed = text_authority.data_version(self.store)
+            sent = [attempt for attempt, purpose in self.dedicated_writes.items()
+                    if self.store.db.execute(f"SELECT 1 FROM {purpose}_attempts WHERE attempt_id=? AND sent_at IS NOT NULL",
+                                             (attempt,)).fetchone()]
+            if not sent or observed != text_authority.data_version(self.store):
+                return False
+            for attempt in sent:
+                del self.dedicated_writes[attempt]
+            self.text_data_version = observed
+            return True
+        except (OSError, sqlite3.Error, ProtocolError):
+            return False
+
     def check_text_database(self):
-        if self.text_database_drift or not text_authority.valid_database(self):
+        if (self.text_database_drift or not text_authority.valid_database(self) and not self.accept_dedicated_write()):
             self.text_database_drift = True
             self.deltas.clear()
             self.runtime_state = self.connection = "configuration_changed"

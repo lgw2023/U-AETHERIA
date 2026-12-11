@@ -1,7 +1,7 @@
 """The asynchronous Adapter boundary used by Core and its replaceable implementations."""
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -165,7 +165,11 @@ class DSHAdapter:
                         raise ProtocolError("dsh_handshake")
                     if live and not (await bridge.call("credentialSource"))["selected"]:
                         raise ProtocolError("credential_source_mismatch")
-                yield adapter
+                observer = getattr(config, "observe_dedicated_write", None)
+                purpose = ("proactive" if proactive else "extraction" if extraction else
+                           "reflection" if reflection else "continuous" if continuous else None)
+                with observer(purpose, session) if observer and purpose else nullcontext():
+                    yield adapter
             finally:
                 # Cancellation may arrive while a naturally rotating session is
                 # already shutting down. Join that cleanup before replacing DSH.
