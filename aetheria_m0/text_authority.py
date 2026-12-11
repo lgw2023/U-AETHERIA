@@ -154,6 +154,7 @@ def permit(core, frame, row):
 async def handoff(core, worker, frame):
     async with core.text_order:
         try:
+            core.check_text_database()
             with core.store.db:
                 core.store.db.execute("BEGIN IMMEDIATE")
                 row = core.store.by_message(frame["sessionId"], frame["messageId"])
