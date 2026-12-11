@@ -406,7 +406,7 @@ class Proactive:
     def tick(self):
         p = self.presence
         now = self.clock()
-        self.auto_followup.expire(now)
+        self.auto_followup.expire_scheduled(now)
         if not p:
             return
         mono = self.monotonic()

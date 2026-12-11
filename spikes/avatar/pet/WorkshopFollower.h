@@ -14,6 +14,8 @@
 @property(readonly) NSDictionary *ambientIdle;
 @property(readonly) BOOL switching;
 - (void)poll;
+- (void)notice:(BOOL)connected;
+- (BOOL)observesEmptyState;
 - (void)finish;
 - (void)bind:(NSDictionary *)body completion:(void (^)(NSDictionary *))completion;
 #ifdef PET_INSTRUMENTATION

@@ -7,6 +7,8 @@ import signal
 import stat
 import sys
 
+from . import chat_notices
+from .identity import valid_id
 from .perception_host import PerceptionSupervisor
 from .discovery_credentials import PROVIDERS, deliver, launch_pipe, managed_mode, take_handoff
 from .conversation import CONVERSATION_FIELDS
@@ -51,6 +53,10 @@ class Host:
         self.proc = None
         self.core_restarts = 0
         self.handlers = set()
+        self.chat_subscribers = set()
+        self.chat_supported = None
+        self.chat_epoch = None
+        self.chat_cursor = 0
         self.preview = getattr(config, "perception_preview", False)
         self.idle_only = bool(getattr(config, "idle_helper", None))
         self.perception = PerceptionSupervisor(config) if self.preview or self.idle_only else None
@@ -66,14 +72,24 @@ class Host:
             )
             with suppress(BrokenPipeError):
                 deliver(handoff)
-        self.core = Peer(self.proc.stdout, self.proc.stdin)
-        hello = await self.core.call("hello", {"version": 1})
+        self.chat_cursor = 0
+        self.chat_epoch = None
+        self.chat_supported = None
+        self.core = Peer(self.proc.stdout, self.proc.stdin, notify=self.chat_notice)
+        hello = await self.core.call("hello", {"version": 1, chat_notices.METHOD: chat_notices.VERSION})
         if hello["version"] != 1:
             raise ProtocolError("unsupported_version")
+        self.chat_supported = hello.get(chat_notices.METHOD) == chat_notices.VERSION
+        if self.chat_supported:
+            if self.chat_epoch is not None and self.chat_epoch != hello["generation"]:
+                raise ProtocolError("invalid_frame")
+            self.chat_epoch = hello["generation"]
         if self.perception:
             await self.perception.attach(self.core)
 
     async def retire_core(self):
+        self.retire_chat_subscribers()
+        self.chat_supported = None
         if self.perception:
             await self.perception.detach()
         proc, peer = self.proc, self.core
@@ -118,6 +134,48 @@ class Host:
             self.core_restarts = min(attempt + 1, 3)
             await asyncio.sleep(0.2 * (attempt + 1))
 
+    def retire_chat_subscribers(self):
+        for subscriber in self.chat_subscribers:
+            subscriber.closed.set()
+
+    def chat_notice(self, frame):
+        epoch, cursor = frame.get("epoch"), frame.get("cursor")
+        if (frame.get("event") != chat_notices.METHOD or not valid_id(epoch)
+                or not isinstance(frame.get("reset"), bool) or type(cursor) is not int
+                or set(frame) != {"event", "epoch", "cursor", "reset"}
+                or (self.chat_epoch is not None and epoch != self.chat_epoch)
+                or cursor <= self.chat_cursor):
+            self.retire_chat_subscribers()
+            return
+        # The sole Peer read loop never awaits a subscriber. A gap closes
+        # existing leases, while new leases start at the current watermark.
+        if cursor != self.chat_cursor + 1:
+            self.retire_chat_subscribers()
+        self.chat_epoch, self.chat_cursor = epoch, cursor
+        for subscriber in self.chat_subscribers:
+            subscriber.offer(frame)
+
+    async def subscribe_chat(self, request, reader, writer):
+        if request.keys() != {"method", "version"} or type(request["version"]) is not int:
+            await send(writer, {"error": "invalid_request"})
+            return
+        if request["version"] != chat_notices.VERSION or self.chat_supported is False:
+            await send(writer, {"error": "unsupported_version"})
+            return
+        if not self.chat_supported or not self.core or self.core.reader.done() or len(self.chat_subscribers) >= 4:
+            await send(writer, {"error": "unavailable"})
+            return
+        # No await between taking the watermark and registering for later events.
+        subscriber = chat_notices.Subscriber(self.chat_epoch, self.chat_cursor)
+        self.chat_subscribers.add(subscriber)
+        try:
+            await send(writer, {"version": chat_notices.VERSION, "epoch": subscriber.epoch,
+                                "cursor": subscriber.cursor})
+            await subscriber.relay(reader, writer)
+        finally:
+            self.chat_subscribers.discard(subscriber)
+            writer.transport.abort()
+
     async def connection(self, reader, writer):
         task = asyncio.current_task()
         if len(self.handlers) >= CLIENT_LIMIT:
@@ -133,6 +191,9 @@ class Host:
                 return
             if self.stopping.is_set():
                 await send(writer, {"error": "stopping"})
+                return
+            if method == chat_notices.METHOD:
+                await self.subscribe_chat(request, reader, writer)
                 return
             if method in ("perception_settings", "perception_pause") and self.preview:
                 try:
@@ -151,7 +212,7 @@ class Host:
                     core = {}
                 await send(writer, {"result": {"runtime": "core_unavailable", **core, **host}})
                 return
-            if not isinstance(method, str) or method not in COGNITION_COMMANDS.keys() | REFLECTION_COMMANDS.keys() | ASSISTED_FIELDS.keys() | OUTFIT_INPUTS.keys() | PROACTIVE_INPUTS.keys() | SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | COMPANION_INPUTS.keys() | {OVERVIEW, "turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "presentation_intent", "presentation_receipt"}:
+            if not isinstance(method, str) or method not in COGNITION_COMMANDS.keys() | REFLECTION_COMMANDS.keys() | ASSISTED_FIELDS.keys() | OUTFIT_INPUTS.keys() | PROACTIVE_INPUTS.keys() | SERVICE_METHODS | WORKSHOP_METHODS | DOMAIN_COMMANDS | MEMORY_COMMANDS | PERSONA_COMMANDS | SOCIAL_COMMANDS | COMPANION_INPUTS.keys() | {OVERVIEW, "turn_persona_context", "turn_memory_context", "submit", "get", "cancel", "events", "stream_prefix", "chat_snapshot_fence", "presentation_intent", "presentation_receipt"}:
                 await send(writer, {"error": "invalid_request"})
                 return
             if not self.core:
@@ -162,6 +223,16 @@ class Host:
                       "character_id", "conversation_id", "profile", "expected_version", "display_name", "request_key",
                       "filter_state", "start_at", "cursor", "limit", "interrupt", "version", *MEMORY_FIELDS, *PERSONA_FIELDS, *SOCIAL_FIELDS)
                       if key in request}
+            if method == "conversation_status" and "chat_notice_version" in request:
+                if request["chat_notice_version"] != chat_notices.VERSION or not self.chat_supported:
+                    await send(writer, {"error": "unsupported_version"})
+                    return
+                fields["chat_notice_version"] = chat_notices.VERSION
+            if method == "chat_snapshot_fence":
+                if not self.chat_supported or request.keys() != {"method", "core_epoch", "chat_revision"}:
+                    await send(writer, {"error": "invalid_request"})
+                    return
+                fields["chat_revision"] = request["chat_revision"]
             if method in WORKSHOP_METHODS and "outfit_scope" in request:
                 fields["outfit_scope"] = request["outfit_scope"]
             if method == "get" and "projection" in request:
@@ -214,7 +285,7 @@ class Host:
                 await send(writer, {"error": str(exc)})
             except (EOFError, OSError):
                 await send(writer, {"error": "unavailable"})
-        except (EOFError, OSError, ProtocolError):
+        except (EOFError, OSError, TimeoutError, ProtocolError):
             # Invalid and slow client connections are isolated from the Core.
             pass
         finally:
@@ -250,6 +321,7 @@ class Host:
                     if leased:
                         loop.remove_reader(0)
                     server.close()
+                    self.retire_chat_subscribers()
                     if self.handlers:
                         await asyncio.gather(*list(self.handlers), return_exceptions=True)
                     try:
