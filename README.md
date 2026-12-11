@@ -2,6 +2,8 @@
 
 独立角色资源生产实验。Recipe v1 记录素材身份、像素归属、层级、绑定、语义动作和 Renderer 映射。CLI 与浏览器工坊调用同一编译器。标准及边界见 [Recipe v1](docs/recipe-v1.md)，R03 专项见 [R03 验收](docs/r03-acceptance.md)，R02 基线见 [R02 验收](docs/r02-acceptance.md)，原始基线见 [R01 验收](docs/acceptance.md)。
 
+[R13 转身阶段记录](docs/r13-turn.md) 提供独立的连续 yaw、落脚和双靴实绘复跑。
+
 ## 从空目录复建合成验证
 
 需要 Python 3.13、uv 和这个提交或复核 ZIP。两体型输入和 Recipe 已随工程提供。首装从 Python 包索引获取固定依赖，已有对应 uv 缓存时可加 `--offline`。编译、测试和本地预览不访问外部模型服务。
