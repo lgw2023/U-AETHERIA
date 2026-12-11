@@ -8,7 +8,7 @@ export function rollSole(sole, angle) {
   if (!Number.isFinite(angle) || Math.abs(angle) > 10) throw Error('Sole angle outside audited range');
   if (angle === 0) return {point: sole.neutral.referencePoint, anchor: sole.neutral.referencePoint,
     translation: [0, 0]};
-  const {point: first, events} = angle < 0 ? sole.heel : sole.toe;
+  const {point: first, events} = angle * (sole.heelSign ?? -1) > 0 ? sole.heel : sole.toe;
   let point = first, anchor = first;
   for (const event of events) {
     if (Math.abs(angle) < Math.abs(event.angleDegrees)) break;
@@ -43,15 +43,19 @@ export function footContact(foot, sole, timing, limits) {
   const {mode, phase, doubleSupport, lead} = timing;
   const [landing, liftoff] = doubleSupport;
   const leading = foot.side === lead;
-  const heel = mode === 'steady' && !leading ? -limits.roll : 0;
-  const toe = mode === 'steady' && leading ? limits.roll : 0;
+  const forward = -(sole.heelSign ?? -1);
+  const heel = mode === 'steady' && !leading ? -forward * limits.roll : 0;
+  const toe = mode === 'steady' && leading ? forward * limits.roll : 0;
   let state = 'FlatSupport', angle = 0;
   if (foot.contact === 'swing') {
     state = 'Swing';
     const p = foot.swingPhase;
     if (!(p > 0 && p < 1)) throw Error('Missing LOCO swing phase');
     // The two interior extrema preserve the direction of R10's swing.
-    const knots = [[0, toe], [.32, limits.swing], [.5, 0], [.68, -limits.swing], [1, heel]];
+    const neutralBand = limits.swingNeutralBand ?? 0;
+    const start = toe ? 0 : neutralBand, end = heel ? 1 : 1-neutralBand;
+    const knots = [[0, toe], [start, toe], [.32, forward * limits.swing], [.5, 0],
+      [.68, -forward * limits.swing], [end, heel], [1, heel]];
     for (let i = 1; i < knots.length; i++) {
       const [end, to] = knots[i];
       if (p > end) continue;

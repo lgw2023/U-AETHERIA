@@ -3,12 +3,14 @@ import {readFileSync} from 'node:fs';
 import {add, groundClearance, rotate, subtract} from '../../web/leg-joints.mjs';
 import {rollSole} from '../../web/sole-roll.mjs';
 
-const {sides} = JSON.parse(readFileSync(new URL('./profiles/s05-r11-sole-v1.json', import.meta.url)));
+const source = process.argv[2] ?? new URL('./profiles/s05-r11-sole-v1.json', import.meta.url);
+const {sides} = JSON.parse(readFileSync(source));
 const results = {};
 for (const [side,sole] of Object.entries(sides)) {
   let minClearancePx = Infinity, maxClearancePx = -Infinity, anchorErrorPx = 0, samples = 0;
   const tangentEvents = [], fixedEndpointPenetrationPx = {};
-  for (const [name,sign] of [['heel',-1],['toe',1]]) {
+  const heelSign = sole.heelSign ?? -1;
+  for (const [name,sign] of [['heel',heelSign],['toe',-heelSign]]) {
     const chain = sole[name];
     const placeFixed = q => add(chain.point,rotate(subtract(q,chain.point),sign*4));
     fixedEndpointPenetrationPx[name] = Math.max(0,-groundClearance(sole.contour,placeFixed,sole.neutral.y));
