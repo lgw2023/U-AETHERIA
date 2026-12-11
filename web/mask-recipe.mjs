@@ -58,6 +58,12 @@ function compile(expression, state, depth = 0) {
     check(args.length === 2 && state.inputs.has(id) && [0, 1].includes(axis), 'Unknown mask state reference');
     return {run: ctx => ctx.motion.get(id)[axis], x: false, y: false};
   }
+  if (op === 'posedCurve') {
+    const [curveId, inputId] = args;
+    check(args.length === 2 && state.curves.has(curveId) && state.inputs.has(inputId), 'Unknown posed curve binding');
+    const curve = state.curves.get(curveId);
+    return {run: ctx => rowWeight(curve, inverseRow(curve, ctx.y, ctx.motion.get(inputId)[1])), x: false, y: true};
+  }
   if (op === 'curve') {
     check(args.length === 2 && state.curves.has(args[0]), 'Unknown mask weight curve');
     const coordinate = compile(args[1], state, depth + 1);
@@ -191,23 +197,58 @@ function feather(target, donor, donorMask, rule) {
     if (rule.protectRows.some(([start, end]) => row >= start && row <= end)) continue;
     if (row < donor.box[1] || row >= donor.box[3]) continue;
     const start = (row - top) * width;
-    let first = -1, count = 0;
+    let first = -1, last = -1, count = 0;
     for (let col = 0; col < width; col++) {
       if (target.alpha[start + col] < rule.edgeAlpha) continue;
       if (first < 0) first = col;
+      last = col;
       count++;
     }
     if (count < rule.minSolid) continue;
-    const end = Math.min(right, donor.box[2], left + first + Math.ceil(rule.edgeWidth));
+    const linear = rule.interpolation === 'linear';
+    const protectedEnd = rule.protectEnd === undefined ? right : left + last - rule.protectEnd + 1;
+    const end = Math.min(right, protectedEnd, donor.box[2], left + first + Math.ceil(rule.edgeWidth));
     for (let x = Math.max(left, donor.box[0]); x < end; x++) {
       const i = (row - donor.box[1]) * donorWidth + x - donor.box[0];
       const available = Math.floor((donor.alpha[i] * donorMask[i] + 127) / 255);
-      const edge = smooth((rule.edgeWidth - (x - left - first)) / rule.edgeWidth);
+      const fraction = (rule.edgeWidth - (x - left - first)) / (rule.edgeRamp ?? rule.edgeWidth);
+      const edge = linear ? clamp(fraction, 0, rule.edgeCeiling ?? 1) : smooth(fraction);
+      const material = (available - rule.donorFloor) / (255 - rule.donorFloor);
       mask[start + x - left] = alpha8(1 - edge *
-        smooth((available - rule.donorFloor) / (255 - rule.donorFloor)) * rule.strength);
+        (linear ? clamp(material, 0, 1) : smooth(material)) * rule.strength);
     }
   }
   return mask;
+}
+
+function compositeAlpha(layers, box) {
+  const [x, y, r, b] = box;
+  const width = r - x;
+  const output = new Uint8Array(width * (b - y));
+  for (const layer of layers) {
+    const [sx, sy, sr, sb] = layer.box;
+    for (let row = Math.max(y, sy); row < Math.min(b, sb); row++) {
+      let source = (row - sy) * (sr - sx) + Math.max(x, sx) - sx;
+      let dest = (row - y) * width + Math.max(x, sx) - x;
+      for (let column = Math.max(x, sx); column < Math.min(r, sr); column++) {
+        output[dest] += Math.floor(((255 - output[dest]) * layer.alpha[source++] + 127) / 255);
+        dest++;
+      }
+    }
+  }
+  return output;
+}
+
+function coverageLoss(spec, place, registrations) {
+  const boxes = spec.targets.map(id => place(id).box);
+  const box = [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])),
+    Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
+  check(validBox(box), 'Invalid coverage loss bounds');
+  const rest = compositeAlpha(spec.layers.map(id => registrations.get(id)), box);
+  const posed = compositeAlpha(spec.layers.map(place), box);
+  const alpha = rest.map((value, i) => alpha8(smooth((value - spec.restFloor) / spec.restRamp) *
+    smooth((value - posed[i] - spec.lossFloor) / spec.lossRamp)));
+  return {box, alpha};
 }
 
 export class MaskEvaluator {
@@ -229,12 +270,26 @@ export class MaskEvaluator {
         alpha.length === (layer.box[2] - layer.box[0]) * (layer.box[3] - layer.box[1])), 'Invalid source alpha: ' + id);
       this.layers.set(id, {...layer, alpha});
     }
+    this.fields = new Map(Object.entries(recipe.coverageLoss ?? {}));
+    check(this.fields.size <= 8, 'Too many coverage loss fields');
+    for (const spec of this.fields.values()) {
+      check(Array.isArray(spec.layers) && spec.layers.length > 0 && spec.layers.length <= 64 &&
+        new Set(spec.layers).size === spec.layers.length && spec.layers.every(id => this.layers.get(id)?.alpha) &&
+        Array.isArray(spec.targets) && spec.targets.length > 0 && spec.targets.length <= 64 &&
+        spec.targets.every(id => this.layers.has(id)) &&
+        [spec.restFloor, spec.restRamp, spec.lossFloor, spec.lossRamp].every(v => Number.isFinite(v) && v >= 0 && v <= 255) &&
+        spec.restRamp > 0 && spec.lossRamp > 0, 'Invalid coverage loss field');
+    }
     const state = {inputs: this.inputs, curves: this.curves, remaining: 8192};
     const seen = new Set();
     this.rules = recipe.rules.map(rule => {
       check(this.layers.has(rule.target) && !seen.has(rule.target), 'Invalid or repeated mask target');
       seen.add(rule.target);
-      if (rule.kind === 'reveal') return {...rule, fn: compile(rule.alpha, state)};
+      if (rule.kind === 'reveal') {
+        check(rule.coverageLoss === undefined || this.fields.get(rule.coverageLoss)?.targets.includes(rule.target),
+          'Unknown coverage loss target');
+        return {...rule, fn: compile(rule.alpha, state)};
+      }
       if (rule.kind === 'seam') {
         const donorRule = recipe.rules.find(candidate => candidate.target === rule.donor);
         check(seen.has(rule.donor) && donorRule?.kind === 'reveal' &&
@@ -244,6 +299,10 @@ export class MaskEvaluator {
           Number.isInteger(rule.minSolid) && rule.minSolid >= 1 &&
           Number.isInteger(rule.edgeAlpha) && rule.edgeAlpha >= 1 && rule.edgeAlpha <= 255 &&
           Number.isInteger(rule.donorFloor) && rule.donorFloor >= 0 && rule.donorFloor < 255 &&
+          (rule.interpolation === undefined || rule.interpolation === 'linear') &&
+          (rule.edgeCeiling === undefined || (Number.isFinite(rule.edgeCeiling) && rule.edgeCeiling >= 0 && rule.edgeCeiling <= 1)) &&
+          (rule.edgeRamp === undefined || (Number.isFinite(rule.edgeRamp) && rule.edgeRamp > 0 && rule.edgeRamp <= 32)) &&
+          (rule.protectEnd === undefined || (Number.isInteger(rule.protectEnd) && rule.protectEnd >= 0 && rule.protectEnd <= 32)) &&
           Array.isArray(rule.protectRows) && rule.protectRows.every(range =>
             range.length === 2 && range.every(Number.isSafeInteger) && range[0] <= range[1]), 'Invalid mask seam');
         return rule;
@@ -273,11 +332,25 @@ export class MaskEvaluator {
       return positioned.get(id);
     };
     const masks = new Map();
+    const fields = new Map();
     for (const rule of this.rules) {
       const target = place(rule.target);
       let opacity = 1, bytes;
       if (rule.kind === 'reveal') {
         bytes = paintExpression(target, rule.fn, ctx);
+        if (rule.coverageLoss) {
+          if (!fields.has(rule.coverageLoss)) {
+            fields.set(rule.coverageLoss, coverageLoss(this.fields.get(rule.coverageLoss), place, this.layers));
+          }
+          const field = fields.get(rule.coverageLoss);
+          const [x, y, r, b] = target.box;
+          for (let row = y; row < b; row++) {
+            for (let col = x; col < r; col++) {
+              const i = (row - y) * (r - x) + col - x;
+              bytes[i] = Math.max(bytes[i], sample(field.alpha, field.box, col, row));
+            }
+          }
+        }
       } else if (rule.kind === 'seam') {
         bytes = feather(target, place(rule.donor), masks.get(rule.donor).bytes, rule);
       } else {

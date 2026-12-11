@@ -19,11 +19,11 @@ PHASES = sorted({F(i, 145) for i in range(146)} | {F(i, 1103) for i in range(110
 
 
 def audit(job):
-    direction, mode, materials, output = job
-    candidate, rig, evaluator, _ = load_profile(direction, materials)
+    direction, mode, materials, output, gait = job
+    candidate, rig, evaluator, _ = load_profile(direction, materials, gait, allow_candidate=True)
     plan = StaggeredPlan(rig.spec, candidate, Stage((300, 420), 300))
     rate = candidate.speed("low")
-    plan.cycle = Cycle(1, mode, F(0), F(13), 16 if mode == "steady" else 8, rate, rate)
+    plan.cycle = Cycle(1, mode, F(0), F(13), candidate.stride_px if mode == "steady" else candidate.transition_stride_px, rate, rate)
     rows, failures, feet = [], [], []
     started = perf_counter()
     for phase in PHASES:
@@ -31,12 +31,13 @@ def audit(job):
         pose = plan.snapshot()
         result = evaluator.evaluate(pose, deep_ghost=True)
         issues = problems(pose, result, rig)
-        if result.topology["raw_closed4"]["pixels"]:
-            issues["raw_closed4"] = result.topology["raw_closed4"]
+        for key in ("raw_closed4", "raw_closed8"):
+            if result.topology[key]["pixels"]:
+                issues[key] = result.topology[key]
         if (mode, phase) in (("start", F(0)), ("brake", F(1))):
             if result.rgba_sha256 != rig.spec["frozen_neutral_rgba8_sha256"]:
                 issues["neutral"] = result.rgba_sha256
-        elif abs(float(pose.root_world[2]) * plan.scale * plan.sign - 13) > 16 + 1e-9:
+        elif abs(float(pose.root_world[2]) * plan.scale * plan.sign - 13) > candidate.stride_px + 1e-9:
             issues["root"] = pose.root_world
         if issues:
             failures.append(dict(phase=phase, issues=issues))
@@ -62,9 +63,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("materials", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--gait", choices=("d16", "d36"), default="d16")
     parser.add_argument("--workers", type=int, default=6)
     args = parser.parse_args()
-    jobs = [(d, mode, args.materials, args.output) for d in ("s04", "s05") for mode in MODES]
+    jobs = [(d, mode, args.materials, args.output, args.gait) for d in ("s04", "s05") for mode in MODES]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         results = list(pool.map(audit, jobs))
     save(args.output / "dense-summary.json", results)

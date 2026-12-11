@@ -40,11 +40,18 @@ function present(packet) {
   pause.disabled = state === 'Idle';
   pause.textContent = state === 'Paused' ? '继续' : '暂停';
   stop.disabled = state === 'Idle';
-  speed.disabled = false;
+  speed.disabled = (live.chart.tiers?.length ?? 2) < 2;
 }
 
 async function run() {
   live = await loadLiveRenderer(source, '/package/legs/');
+  if (live.chart.profile) {
+    document.querySelector('.live-heading h1').textContent = '栖光 ' + live.chart.profile;
+    document.title = document.querySelector('.live-heading h1').textContent;
+  }
+  if (live.chart.tiers?.length === 1) {
+    speed.replaceChildren(new Option('实用速度', live.chart.tiers[0]));
+  }
   while (!abort.signal.aborted) {
     const action = queue.shift();
     const response = await fetch(action ? '/motion/' + action : '/motion', {

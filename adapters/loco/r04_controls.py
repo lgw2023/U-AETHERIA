@@ -15,7 +15,6 @@ from s04_walk import StaggeredPlan, movement_states
 from verify_controls import packet
 
 STAGE = Stage((300, 420), 300)
-TIERS = ("low", "high")
 
 
 def near(a, b, tolerance=1e-10):
@@ -54,6 +53,12 @@ def schedule(period, other_period, other_tier, scenario):
         end = period * 12
         events = {period * F(227, 20): ("stop",)}
         boundaries = (F(0), *(period * (F(1, 2) + i) for i in range(12)), end)
+    elif scenario == "pause":
+        pause, gap = period * F(3, 4), F(8, 17)
+        end = 4*period + gap
+        events = {pause: ("pause",), pause + gap: ("resume",),
+                  F(13, 4)*period + gap: ("stop",)}
+        boundaries = (F(0), period/2, 3*period/2+gap, 5*period/2+gap, 7*period/2+gap, end)
     else:
         pause = period * F(3, 4)
         gap = F(8, 17)
@@ -70,8 +75,8 @@ def schedule(period, other_period, other_tier, scenario):
 
 
 def run(job):
-    direction, tier, scenario, materials, output = job
-    candidate, rig, evaluator, _ = load_profile(direction, materials)
+    direction, tier, scenario, materials, output, gait = job
+    candidate, rig, evaluator, _ = load_profile(direction, materials, gait, allow_candidate=True)
     plan = StaggeredPlan(rig.spec, candidate, STAGE)
     controller = Controller(plan, evaluator)
     if tier != "low":
@@ -80,7 +85,7 @@ def run(job):
     play = controller.dispatch("play", 0)
     period = candidate.steady_periods[tier]
     other_tier = "high" if tier == "low" else "low"
-    other = candidate.steady_periods[other_tier]
+    other = candidate.steady_periods.get(other_tier, period)
     events, boundaries, end = schedule(period, other, other_tier, scenario)
     eps = F(1, 10**7)
     # Exact boundaries witness every landing even when the clock overshoots a contact.
@@ -150,9 +155,13 @@ def run(job):
     assert all(foot.chain_px == (0, 0) for foot in final.feet)
     assert all(receipt.state == "presented" for receipt in receipts)
     counts = {side: len(steps) for side, steps in landings.items()}
+    expected_cycles = {"start-stop": 1, "long": 12, "pause": 4}
+    if scenario in expected_cycles:
+        assert near((final.root_world[2] * plan.sign * plan.scale,),
+                    (candidate.transition_stride_px + (expected_cycles[scenario] - 1) * candidate.stride_px,))
     if scenario == "long":
         assert set(counts.values()) == {12}
-        assert all({round(step["step_px"]) for step in steps} == {8, 16} for steps in landings.values())
+        assert all({round(step["step_px"]) for step in steps} == {candidate.transition_stride_px, candidate.stride_px} for steps in landings.values())
     if scenario == "pace":
         assert any(row["mode"] == "steady" and abs(row["velocity"] - float(candidate.speed(other_tier))) < 1e-9
                    for row in rows)
@@ -167,15 +176,17 @@ def run(job):
     return summary
 
 
-def switch(materials, output):
-    left, right = (load_profile(direction, materials) for direction in ("s04", "s05"))
+def switch(materials, output, gait):
+    left, right = (load_profile(direction, materials, gait, allow_candidate=True) for direction in ("s04", "s05"))
     plan = StaggeredPlan(left[1].spec, left[0], STAGE)
     views = {candidate.profile_id: (rig.spec, candidate) for candidate, rig, _, _ in (left, right)}
     evaluator = NativeViews({candidate.profile_id: engine for candidate, _, engine, _ in (left, right)})
     controller = Controller(plan, evaluator, views)
     initial, _ = present(controller, 0, left[1])
+    assert left[0].speed("low") == right[0].speed("low")
     now = F(0)
     rows = []
+    leg_roots = []
     for current, target in ((left, right), (right, left)):
         candidate, rig, *_ = current
         t = candidate.steady_periods["low"]
@@ -188,6 +199,7 @@ def switch(materials, output):
             at = now + t + t*F(sample, 30)
             stopped, row = present(controller, at, rig)
             rows.append(row)
+        leg_roots.append(stopped.root_world[2]*plan.scale)
         assert movement_states(stopped) == ("DoubleSupport", "Neutral", "Idle")
         face = controller.dispatch("face", end, target[0].profile_id)
         assert face.state == "accepted"
@@ -202,18 +214,19 @@ def switch(materials, output):
     assert near(turned.root_world, initial.root_world) and near(turned.stage_root_px, initial.stage_root_px)
     save(output / "bidirectional.json", dict(frames=len(rows), switches=2, initial_root=initial.root_world,
                                               final_root=turned.root_world, rows=rows))
-    return dict(frames=len(rows), switches=2, returned_to_stage_center=True)
+    return dict(frames=len(rows), switches=2, returned_to_stage_center=True,
+                roots_native_px=leg_roots, practical_display_speed_px_s=float(left[0].speed("low"))*186/1086)
 
 
-def planning(matrix, materials, output):
+def planning(matrix, materials, output, gait):
     # Replay each scenario at two cadences and compare their full state at the
     # shared checkpoints, including command boundaries and the final anchors.
     summaries = []
     for number, (direction, tier, scenario) in enumerate(matrix):
-        candidate, rig, _, _ = load_profile(direction, materials)
+        candidate, rig, _, _ = load_profile(direction, materials, gait, allow_candidate=True)
         period = candidate.steady_periods[tier]
         other = "high" if tier == "low" else "low"
-        events, boundaries, end = schedule(period, candidate.steady_periods[other], other, scenario)
+        events, boundaries, end = schedule(period, candidate.steady_periods.get(other, period), other, scenario)
         checkpoints = sorted({F(0), end, *events, *boundaries})
         count = 1467 if number < 8 else 1466
         states = []
@@ -255,18 +268,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("materials", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--gait", choices=("d16", "d36"), default="d16")
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--planning-only", action="store_true")
     args = parser.parse_args()
+    tiers, change = (("low", "high"), "pace") if args.gait == "d16" else (("low",), "pause")
     matrix = [(d, tier, scenario) for d in ("s04", "s05")
-              for tier in TIERS for scenario in ("start-stop", "long", "pace")]
-    planning(matrix, args.materials, args.output)
+              for tier in tiers for scenario in ("start-stop", "long", change)]
+    planning(matrix, args.materials, args.output, args.gait)
     if args.planning_only:
         return
-    jobs = [(*scenario, args.materials, args.output) for scenario in matrix]
+    jobs = [(*scenario, args.materials, args.output, args.gait) for scenario in matrix]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         results = list(pool.map(run, jobs))
-    save(args.output / "control-summary.json", dict(scenarios=results, switch=switch(args.materials, args.output)))
+    save(args.output / "control-summary.json", dict(scenarios=results, switch=switch(args.materials, args.output, args.gait)))
 
 
 if __name__ == "__main__":

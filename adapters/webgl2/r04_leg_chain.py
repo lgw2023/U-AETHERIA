@@ -44,20 +44,28 @@ def package_parts(rig, materials, output):
     increment = ASSET_IDS["s05"]
     test_part = n.Part(increment, Image.open(materials / f"{increment}.png").convert("RGBA"), G03_BOX[:2])
     ordered = [test_part, *(rig.scene.parts[name] for name in n.STACK)]
-    entries = []
-    for index, part in enumerate(ordered):
+    bindings = {}
+    for part in ordered:
         group = "L-leg" if part.name == increment else n.ATTACHMENT.get(part.name)
         mode = "fixed" if not group else "row" if group.endswith("leg") else "rigid"
-        side = SIDES[group[0]] if group else None
+        bindings[part.name] = (mode, group[0] if group else None, "hip" if mode == "row" else None)
+    chart = package_registered(rig, output, ordered, bindings)
+    return dict(chart, clipSize=ATLAS_SIZE,
+                hipCurve=list(zip(n.HIP_PROFILE_Y.tolist(), n.HIP_PROFILE_W.tolist())))
+
+
+def package_registered(rig, output, parts, bindings):
+    entries = []
+    for index, part in enumerate(parts):
+        mode, side, curve = bindings[part.name]
         rgba = np.asarray(part.image)
         image = Image.fromarray(np.pad(rgba, ((1, 1), (1, 1), (0, 0))))
         texture = f"part-{index:02}.png"
         image.save(output / texture)
-        entries.append(dict(id=part.name, mode=mode, side=side, bounds=bounds(part), texture=texture,
+        entries.append(dict(id=part.name, mode=mode, side=SIDES.get(side), curve=curve, bounds=bounds(part), texture=texture,
                             original_rgba8_sha256=sha256(rgba.tobytes()).hexdigest(),
                             padded_png_sha256=digest(output / texture)))
-    return dict(size=[1086, 1448], facing=rig.spec["facing"], clipSize=ATLAS_SIZE, parts=entries,
-                hipCurve=list(zip(rig.native.HIP_PROFILE_Y.tolist(), rig.native.HIP_PROFILE_W.tolist())))
+    return dict(size=[1086, 1448], facing=rig.spec["facing"], parts=entries)
 
 
 def pack_masks(parts, masks):
@@ -281,7 +289,7 @@ def quality(report, rig, chart, rows, input_dir, output):
                              gpu_reference_premult_max=int(delta.max()),
                              gpu_reference_a128_difference=int(((neutral[..., 3] >= 128) !=
                                                                   (reference[..., 3] >= 128)).sum()))
-    x, y, r, b = rig.verify.LOWER
+    x, y, r, b = rig.check.BOX if chart["facing"] == "left" else rig.verify.LOWER
     shape = (b-y, r-x, 4)
     connectivity = {i: ndimage.generate_binary_structure(2, i) for i in (1, 2)}
 
@@ -309,6 +317,7 @@ def quality(report, rig, chart, rows, input_dir, output):
                            rigid=sum(p["mode"] == "rigid" for p in chart["parts"]))
     report["topology_peak"] = {k:max(row[k] for row in metrics) for k in ("new_closed4", "new_closed8")}
     report["dynamic_peak_a128_difference"] = max(row["a128_diff"] for row in metrics)
+    save(output / "leg-chain-quality.json", report)
     assert report["finalDifferent"] == report["protectedChanges"] == 0
     assert report["stage"]["maxChannelDelta"] <= 1 and report["stage"]["a128Different"] == 0, report["stage"]
     assert report["neutral"]["gpu_reference_premult_max"] <= 1
@@ -317,7 +326,6 @@ def quality(report, rig, chart, rows, input_dir, output):
     assert report["peakTarget"] < 1e-9 and report["peakVertex"] < 1e-9 and report["peakStageRoot"] < 1e-9
     assert report["badClip"] and not any(report["released"].values())
     comparison_video(output, frames_for_video)
-    save(output / "leg-chain-quality.json", report)
     board = Image.new("RGB", (3*(r-x), len(gallery)*(b-y+22)), (237, 230, 221))
     draw = ImageDraw.Draw(board)
     for i, (mode, (gpu, cpu, changed)) in enumerate(gallery.items()):

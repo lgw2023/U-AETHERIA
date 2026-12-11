@@ -21,6 +21,10 @@
         }
       }
     },
+    "coverageLoss": {
+      "type": "object", "maxProperties": 8,
+      "additionalProperties": {"$ref": "#/$defs/coverageLoss"}
+    },
     "layers": {
       "type": "object", "maxProperties": 64, "additionalProperties": {"$ref": "#/$defs/layer"}
     },
@@ -41,9 +45,23 @@
         "input": {"type": "string"}, "curve": {"type": "string"}, "padRest": {"const": true}
       }
     },
+    "coverageLoss": {
+      "type": "object", "additionalProperties": false,
+      "required": ["layers", "targets", "restFloor", "restRamp", "lossFloor", "lossRamp"],
+      "properties": {
+        "layers": {"$ref": "#/$defs/layerNames"}, "targets": {"$ref": "#/$defs/layerNames"},
+        "restFloor": {"type": "number", "minimum": 0, "maximum": 255},
+        "restRamp": {"type": "number", "exclusiveMinimum": 0, "maximum": 255},
+        "lossFloor": {"type": "number", "minimum": 0, "maximum": 255},
+        "lossRamp": {"type": "number", "exclusiveMinimum": 0, "maximum": 255}
+      }
+    },
+    "layerNames": {"type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true,
+                   "items": {"type": "string"}},
     "reveal": {
       "type": "object", "required": ["kind", "target", "alpha"], "additionalProperties": false,
-      "properties": {"kind": {"const": "reveal"}, "target": {"type": "string"}, "alpha": {"$ref": "#/$defs/expression"}}
+      "properties": {"kind": {"const": "reveal"}, "target": {"type": "string"}, "alpha": {"$ref": "#/$defs/expression"},
+                     "coverageLoss": {"type": "string"}}
     },
     "seam": {
       "type": "object",
@@ -52,6 +70,10 @@
       "properties": {
         "kind": {"const": "seam"}, "target": {"type": "string"}, "donor": {"type": "string"},
         "strength": {"type": "number", "minimum": 0, "maximum": 1},
+        "interpolation": {"const": "linear"},
+        "edgeCeiling": {"type": "number", "minimum": 0, "maximum": 1},
+        "edgeRamp": {"type": "number", "exclusiveMinimum": 0, "maximum": 32},
+        "protectEnd": {"type": "integer", "minimum": 0, "maximum": 32},
         "edgeWidth": {"type": "number", "exclusiveMinimum": 0, "maximum": 32},
         "edgeAlpha": {"type": "integer", "minimum": 1, "maximum": 255},
         "minSolid": {"type": "integer", "minimum": 1},
@@ -85,6 +107,10 @@
         {
           "type": "array", "minItems": 3, "items": false,
           "prefixItems": [{"const": "curve"}, {"type": "string"}, {"$ref": "#/$defs/expression"}]
+        },
+        {
+          "type": "array", "minItems": 3, "items": false,
+          "prefixItems": [{"const": "posedCurve"}, {"type": "string"}, {"type": "string"}]
         },
         {
           "type": "array", "minItems": 2, "items": false,

@@ -1,6 +1,6 @@
 // Registered layers use a piecewise-linear row chart sampled at pixel centers.
 // This adapter builds static UV geometry and hands joint bindings to PoseEvaluator.
-export function rowMesh(bounds, curve, leg) {
+export function rowMesh(bounds, curve, leg, limit = 16) {
   const [left, top, right, bottom] = bounds;
   const rows = [top, ...curve.map(([y]) => y + .5).filter(y => top < y && y < bottom), bottom];
   const vertices = rows.flatMap(y => [[left, y], [right, y]]);
@@ -23,10 +23,11 @@ export function rowMesh(bounds, curve, leg) {
     return {body: 1 - weight, [leg]: weight};
   });
   return {geometry: {vertices, triangles, grid: [2, rows.length]},
-    deformation: {version: 1, max_offset_px: 18, vertex_weights}};
+    deformation: {version: 1, max_offset_px: limit + 2, vertex_weights}};
 }
 
 export function bindChart(chart) {
+  const limit = chart.motionLimit ?? 16;
   const motion_binding = {version: 1, facing: chart.facing};
   const joints = {body: {parent: null, pivot: 'origin'}};
   const parameters = {};
@@ -36,12 +37,13 @@ export function bindChart(chart) {
     for (const channel of ['x', 'y']) {
       const id = side + '-' + channel;
       motion_binding[side][channel] = id;
-      parameters[id] = {range: [-16, 16], effects: [{target: side, channel, gain: 1}]};
+      parameters[id] = {range: [-limit, limit], effects: [{target: side, channel, gain: 1}]};
     }
   }
   const parts = chart.parts.map(part => {
     const {mode, side, bounds} = part;
-    const chartGeometry = rowMesh(bounds, mode === 'row' ? chart.hipCurve : [[0, 0]], side);
+    const curve = mode === 'row' ? chart.curves?.[part.curve] ?? chart.hipCurve : [[0, 0]];
+    const chartGeometry = rowMesh(bounds, curve, side, limit);
     const geometry = mode === 'row' ? chartGeometry : {geometry: chartGeometry.geometry};
     return {...part, ...geometry, weights: {[mode === 'rigid' ? side : 'body']: 1},
       pivot_point: [0, 0], neutral_opacity: 1};

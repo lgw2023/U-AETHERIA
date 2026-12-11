@@ -1,4 +1,5 @@
 """One-step transitions over the frozen LOCO-R02-B native evaluators."""
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from math import pi, sin
@@ -20,12 +21,13 @@ class Candidate:
     facing: str = "left"
     stride_px: int = 16
     early_stop: bool = False
+    periods: Mapping[str, Fraction] | None = None
 
     def __post_init__(self):
         if (self.facing not in ("left", "right") or self.lead not in SIDES
-                or self.base.facing != self.facing or self.base.stride_px != self.stride_px
-                or self.stride_px != 16):
-            raise ValueError("candidate needs a matching 16 px source and anatomical lead")
+                or self.base.facing != self.facing or self.base.stride_px != 16
+                or self.stride_px <= 0 or self.stride_px % 4):
+            raise ValueError("candidate needs a matching D16 source, anatomical lead and integral quarter-stride")
         for start, end in (self.transition_window, self.steady_window):
             if not 0 <= start < end <= 1:
                 raise ValueError("invalid swing window")
@@ -38,33 +40,38 @@ class Candidate:
 
     @property
     def steady_periods(self):
-        return self.base.steady_periods
+        return self.base.steady_periods if self.periods is None else self.periods
 
     def speed(self, tier):
-        return self.base.speed(tier)
+        return self.stride_px / self.steady_periods[tier]
+
+    @property
+    def transition_stride_px(self):
+        return self.stride_px // 2
 
     def sample(self, mode, u):
+        transition = self.transition_stride_px
         if mode == "start":
-            root, slope = 8 * cumulative_ramp(u), 8 * ease(u)
+            root, slope = transition * cumulative_ramp(u), transition * ease(u)
         elif mode == "brake":
-            root, slope = 8 * (u - cumulative_ramp(u)), 8 * (1 - ease(u))
+            root, slope = transition * (u - cumulative_ramp(u)), transition * (1 - ease(u))
         else:
-            root, slope = 16 * u, 16
+            root, slope = self.stride_px * u, self.stride_px
         lift = self.lifts[("start", "steady", "brake").index(mode)]
         feet = {}
         for side in SIDES:
             leading = side == self.lead
-            offset = (4 if leading else -4) if mode != "start" else 0
+            offset = (transition // 2 if leading else -(transition // 2)) if mode != "start" else 0
             if (mode == "start" and not leading) or (mode == "brake" and leading):
                 feet[side] = (offset, offset, offset, 0., None)
                 continue
             if mode == "steady":
                 first_end, last_start = self.steady_window
                 lo, hi = (last_start, 1) if leading else (0, first_end)
-                distance = 16
+                distance = self.stride_px
             else:
                 lo, hi = self.transition_window
-                distance = 8
+                distance = transition
             p = unit((u - lo) / (hi - lo))
             ground = offset + (distance if p == 1 else 0)
             airborne = 0 < p < 1
@@ -87,13 +94,13 @@ class StaggeredPlan(Plan):
         if not super().play(now, requested_stride_px):
             return False
         if isinstance(self.reach, Candidate):
-            self.cycle = replace(self.cycle, nominal_stride_px=8)
+            self.cycle = replace(self.cycle, nominal_stride_px=self.reach.transition_stride_px)
         return True
 
     def _finish_or_advance(self):
         super()._finish_or_advance()
         if isinstance(self.reach, Candidate) and self.cycle and self.cycle.mode == "brake":
-            self.cycle = replace(self.cycle, nominal_stride_px=8)
+            self.cycle = replace(self.cycle, nominal_stride_px=self.reach.transition_stride_px)
 
     def _snapshot(self, status, cycle, phase, root_px, actual_velocity, curves=None):
         if cycle is None or not isinstance(self.reach, Candidate):

@@ -74,7 +74,7 @@ def reveal_rules(n):
     return [dict(kind="reveal", target=name, alpha=expression) for name, expression in result.items()]
 
 
-def build_mask_recipe(rig):
+def build_mask_recipe(rig, limit=16):
     n = rig.native
     rules = reveal_rules(n)
     seams = ...
@@ -104,11 +104,11 @@ def build_mask_recipe(rig):
         if name in needed_alpha:
             alpha[name] = part.image.getchannel("A").tobytes()
     layers[g03] = dict(box=list(G03_BOX), input="L", curve="hip", padRest=True)
-    # G03 can translate up to 16 px, with 2 px remap padding.
+    pad = limit + 2
     x, y, r, b = G03_BOX
-    x, y, r, b = x - 18, y - 18, r + 18, b + 18
+    x, y, r, b = x - pad, y - pad, r + pad, b + pad
     layers[neutral] = dict(box=[x, y, r, b])
     alpha[neutral] = rig.scene.expected[y:b, x:r, 3].tobytes()
-    recipe = dict(version=1, inputs=dict(L=16, R=16), layers=layers, rules=rules,
+    recipe = dict(version=1, inputs=dict(L=limit, R=limit), layers=layers, rules=rules,
                   curves=dict(hip=[[y, w] for y, w in zip(n.HIP_PROFILE_Y.tolist(), n.HIP_PROFILE_W.tolist(), strict=True)]))
     return recipe, alpha

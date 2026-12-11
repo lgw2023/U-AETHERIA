@@ -43,8 +43,8 @@ def display(image, reference, displacement, size):
 
 
 def video(job):
-    direction, tier, materials, out = job
-    candidate, rig, evaluator, _ = load_profile(direction, materials)
+    direction, tier, materials, out, gait = job
+    candidate, rig, evaluator, _ = load_profile(direction, materials, gait, allow_candidate=True)
     plan = StaggeredPlan(rig.spec, candidate, Stage((0, 0), 1241))
     plan.speed(tier, 0)
     plan.play(0)
@@ -148,17 +148,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("materials", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--gait", choices=("d16", "d36"), default="d16")
     parser.add_argument("--material-only", action="store_true")
     args = parser.parse_args()
     if args.material_only:
         save(args.output / "material-summary.json", material_review(args.materials, args.output))
         return
     args.output.mkdir(parents=True, exist_ok=False, mode=0o700)
-    jobs = [(d, tier, args.materials, args.output) for d in ("s04", "s05") for tier in ("low", "high")]
+    tiers = ("low", "high") if args.gait == "d16" else ("low",)
+    jobs = [(d, tier, args.materials, args.output, args.gait) for d in ("s04", "s05") for tier in tiers]
     with ProcessPoolExecutor(max_workers=2) as pool:
         videos = list(pool.map(video, jobs))
     save(args.output / "visual-summary.json", videos)
-    save(args.output / "material-summary.json", material_review(args.materials, args.output))
+    if args.gait == "d16":
+        save(args.output / "material-summary.json", material_review(args.materials, args.output))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-async ({rows, region, contacts, controls}) => {
+async ({rows, region, contacts, controls, protection = [0, 1026, 1086, 1448], scale = 1241}) => {
   const {planUpperBody} = await import('/upper-motion.mjs');
   const {loadLiveRenderer} = await import('/package/legs/r05-live.mjs');
   const canvas = document.createElement('canvas');
@@ -36,7 +36,7 @@ async ({rows, region, contacts, controls}) => {
       syncDrawMs: result.drawMs, uploadBytes: result.uploadBytes});
     if (result.status !== 'ok') throw Error('Motion packet rejected');
     const frame = result.frame;
-    peakStageRoot = Math.max(peakStageRoot, Math.abs(frame.rootOffset[0] - row.native_root[2]*1241));
+    peakStageRoot = Math.max(peakStageRoot, Math.abs(frame.rootOffset[0] - row.native_root[2]*scale));
     const feet = Object.fromEntries(row.motion.feet.map(foot => [foot.side, foot]));
     for (const [i, target] of frame.parts.entries()) {
       const part = geometry.parts[i];
@@ -61,14 +61,26 @@ async ({rows, region, contacts, controls}) => {
       for (const size of [[186, 248], [372, 496]]) {
         const sample = document.createElement('canvas');
         [sample.width, sample.height] = size;
-        sample.getContext('2d').drawImage(canvas, 0, 0, ...size);
-        samples[row.mode + '-' + size.join('x')] = sample.toDataURL().split(',')[1];
+        const ctx = sample.getContext('2d');
+        const key = row.mode + '-' + size.join('x');
+        ctx.drawImage(canvas, 0, 0, ...size);
+        samples[key] = sample.toDataURL().split(',')[1];
+        for (const [name, color] of [['light', '#f5f5f5'], ['dark', '#222222']]) {
+          ctx.globalCompositeOperation = 'destination-over';
+          ctx.fillStyle = color;
+          ctx.fillRect(0, 0, ...size);
+          samples[key + '-' + name] = sample.toDataURL().split(',')[1];
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.clearRect(0, 0, ...size);
+          ctx.drawImage(canvas, 0, 0, ...size);
+        }
       }
     }
     neutral ??= pixels.slice();
     for (let j = 0; j < pixels.length; j += 4) {
-      const py = height-1-Math.floor(j/(width*4));
-      if (py < 1026 && (pixels[j] !== neutral[j] || pixels[j+1] !== neutral[j+1] ||
+      const py = height-1-Math.floor(j/(width*4)), px = (j / 4) % width;
+      const [left, top, right, bottom] = protection;
+      if ((py < top || py >= bottom || px < left || px >= right) && (pixels[j] !== neutral[j] || pixels[j+1] !== neutral[j+1] ||
           pixels[j+2] !== neutral[j+2] || pixels[j+3] !== neutral[j+3])) protectedChanges++;
     }
     results.push(encode(crop(pixels)));
@@ -76,14 +88,14 @@ async ({rows, region, contacts, controls}) => {
       const localPixels = pixels.slice();
       const staged = live.draw(row.motion, row.motion.generation, {synchronize:true}).pixels;
       const dx = frame.rootOffset[0];
-      if (!Number.isInteger(dx) || dx <= 0 || frame.rootOffset[1] !== 0) throw Error('Invalid stage witness');
+      if (!Number.isInteger(dx) || dx === 0 || frame.rootOffset[1] !== 0) throw Error('Invalid stage witness');
       stage = {channelsDifferent:0, maxChannelDelta:0, a128Different:0};
       for (let j = 0; j < height; j++) {
         for (let i = 0; i < width; i++) {
           const base = (j*width+i)*4;
           const shifted = base-dx*4;
           for (let c = 0; c < 4; c++) {
-            const expected = i >= dx ? localPixels[shifted+c] : 0;
+            const expected = i - dx >= 0 && i - dx < width ? localPixels[shifted+c] : 0;
             const delta = Math.abs(staged[base+c] - expected);
             if (delta) stage.channelsDifferent++;
             stage.maxChannelDelta = Math.max(stage.maxChannelDelta, delta);
