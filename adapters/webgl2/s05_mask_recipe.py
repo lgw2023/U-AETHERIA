@@ -103,12 +103,12 @@ def build_mask_recipe(rig):
         layers[name] = entry
         if name in needed_alpha:
             alpha[name] = part.image.getchannel("A").tobytes()
-    layers[g03] = dict(box=G03_BOX, input="L", curve="hip", padRest=True)
+    layers[g03] = dict(box=list(G03_BOX), input="L", curve="hip", padRest=True)
     # G03 can translate up to 16 px, with 2 px remap padding.
     x, y, r, b = G03_BOX
     x, y, r, b = x - 18, y - 18, r + 18, b + 18
     layers[neutral] = dict(box=[x, y, r, b])
     alpha[neutral] = rig.scene.expected[y:b, x:r, 3].tobytes()
     recipe = dict(version=1, inputs=dict(L=16, R=16), layers=layers, rules=rules,
-                  curves=dict(hip=list(zip(n.HIP_PROFILE_Y.tolist(), n.HIP_PROFILE_W.tolist(), strict=True))))
+                  curves=dict(hip=[[y, w] for y, w in zip(n.HIP_PROFILE_Y.tolist(), n.HIP_PROFILE_W.tolist(), strict=True)]))
     return recipe, alpha
