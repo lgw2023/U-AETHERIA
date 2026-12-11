@@ -4,6 +4,8 @@ from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from fractions import Fraction as F
 from pathlib import Path
+
+from PIL import Image
 from time import perf_counter
 
 from loco2.plan import Cycle, Stage
@@ -19,14 +21,14 @@ PHASES = sorted({F(i, 145) for i in range(146)} | {F(i, 1103) for i in range(110
 
 
 def audit(job):
-    direction, mode, materials, output, gait = job
+    direction, mode, materials, output, gait, phases = job
     candidate, rig, evaluator, _ = load_profile(direction, materials, gait, allow_candidate=True)
     plan = StaggeredPlan(rig.spec, candidate, Stage((300, 420), 300))
     rate = candidate.speed("low")
     plan.cycle = Cycle(1, mode, F(0), F(13), candidate.stride_px if mode == "steady" else candidate.transition_stride_px, rate, rate)
     rows, failures, feet = [], [], []
     started = perf_counter()
-    for phase in PHASES:
+    for phase in phases:
         plan.active_s = plan.cycle.time_at_phase(phase)
         pose = plan.snapshot()
         result = evaluator.evaluate(pose, deep_ghost=True)
@@ -40,6 +42,12 @@ def audit(job):
         elif abs(float(pose.root_world[2]) * plan.scale * plan.sign - 13) > candidate.stride_px + 1e-9:
             issues["root"] = pose.root_world
         if issues:
+            if not failures and any(result.topology[key]["pixels"] for key in ("raw_closed4", "raw_closed8")):
+                bounds = result.topology["raw_closed4"]["bbox_xyxy"] or result.topology["raw_closed8"]["bbox_xyxy"]
+                x, y, r, b = bounds
+                Image.frombytes("RGBA", result.size, result.rgba8).crop(
+                    (max(0, x-24), max(0, y-24), min(result.size[0], r+24), min(result.size[1], b+24))
+                ).save(output / f"{direction}-{mode}-first-closure.png")
             failures.append(dict(phase=phase, issues=issues))
         feet.extend(result.feet)
         rows.append(dict(phase=phase, topology=result.topology, rgba_sha256=result.rgba_sha256,
@@ -63,10 +71,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("materials", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--gait", choices=("d16", "d36"), default="d16")
+    parser.add_argument("--gait", choices=("d16", "d36", "d48"), default="d16")
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--samples", type=int, help="use this many evenly spaced phases per stage")
     args = parser.parse_args()
-    jobs = [(d, mode, args.materials, args.output, args.gait) for d in ("s04", "s05") for mode in MODES]
+    if args.samples is not None and args.samples < 2:
+        parser.error("--samples must include both endpoints")
+    phases = PHASES if args.samples is None else [F(i, args.samples-1) for i in range(args.samples)]
+    views = ("s05",) if args.gait == "d48" else ("s04", "s05")
+    jobs = [(d, mode, args.materials, args.output, args.gait, phases) for d in views for mode in MODES]
     with ProcessPoolExecutor(max_workers=args.workers) as pool:
         results = list(pool.map(audit, jobs))
     save(args.output / "dense-summary.json", results)

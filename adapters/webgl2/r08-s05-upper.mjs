@@ -9,7 +9,8 @@ export function bindS05Upper(chart, armScale = 1) {
   if (chart.s05UpperRegistration !== 'c4fcecf7263ad90baa5630864ca95c213bc480443227f76701616bf3bed5169d') {
     throw Error('S05 upper material has no verified registration');
   }
-  const bound = bindS05NearArm(chart);
+  const candidate = chart.profile === 'S05-R10-D48-CANDIDATE' && chart.upper.stride === 48;
+  const bound = bindS05NearArm(chart, candidate ? chart.profile : undefined);
   for (const effect of bound.recipe.parameters[driver].effects) effect.gain *= armScale;
   for (const kind of ['cloth', 'seam']) {
     const parts = bound.geometry.parts.filter(part => part.id.startsWith('R08-') && part.id.endsWith('-' + kind));

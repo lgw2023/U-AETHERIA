@@ -11,12 +11,13 @@ const ease = (y, start, end) => {
   return t * t * (3 - 2 * t);
 };
 
-export function bindS05NearArm(chart) {
+export function bindS05NearArm(chart, profile = 'S05-R06-PRACTICAL-D36') {
   const {recipe, geometry} = bindChart(chart);
   const arm = geometry.parts.find(part => part.id === sleeve);
-  if (chart.profile !== 'S05-R06-PRACTICAL-D36' || chart.facing !== 'right' || chart.upper?.near !== 'right' ||
+  if (chart.profile !== profile || chart.facing !== 'right' || chart.upper?.near !== 'right' ||
       chart.size.join() !== '1086,1448' || arm?.bounds.join() !== '475,902,603,1123') {
-    throw Error('S05 near arm requires the independent frozen D36 registration');
+    const expected = profile === 'S05-R06-PRACTICAL-D36' ? 'frozen D36' : profile;
+    throw Error('S05 near arm requires the independent ' + expected + ' registration');
   }
 
   return bindNearArm({recipe, geometry}, arm, {

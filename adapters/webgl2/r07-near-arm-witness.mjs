@@ -1,4 +1,4 @@
-async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, armScale, side, detailBox}) => {
+async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, armScale, side, detailBox, videoRows}) => {
   const base = '/package/legs/';
   const {loadLiveRenderer} = await import(base + 'r05-live.mjs');
   const isLeft = side === 'left';
@@ -61,10 +61,19 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
     }
     return views;
   }
+  const encode = bytes => {
+    let encoded = '';
+    for (let i = 0; i < bytes.length; i += 8192) {
+      encoded += String.fromCharCode(...bytes.subarray(i, i + 8192));
+    }
+    return btoa(encoded);
+  };
   const measurements = [];
   let stage;
   for (const {packet, track, phase, amount: sweep, sample} of rows) {
-    const amount = sweep ?? amountFor(packet);
+    const plannedAmount = amountFor(packet);
+    const amount = sweep ?? plannedAmount;
+    const rawArm = planUpperBody(packet, chart.upper).arms[side];
     const baseline = draw(packet, 0);
     const basePixels = baseline.pixels.slice();
     const baselineDisplay = sample && display();
@@ -165,10 +174,11 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
     const near = isLeft ? 'left' : 'right';
     const far = isLeft ? 'right' : 'left';
     const phaseProduct = tipOffset[0] * (feet.get(near).local[0] - feet.get(far).local[0]);
-    measurements.push({track, phase, amount, tipOffset, phaseProduct, supportError, supportSamples,
+    measurements.push({track, phase, amount, rawArm, tipOffset, phaseProduct, supportError, supportSamples,
+      maxLocalX: Math.max(...packet.feet.map(foot => Math.abs(foot.local[0]))),
       protection, changed, shoulderMoved, sample, displayChanged,
       minArea: Math.min(...areas), poseMs, baselinePoseMs: baseline.poseMs, drawMs, uploadBytes,
-      fixed: btoa(String.fromCharCode(...fixed)), articulated: btoa(String.fromCharCode(...articulated))});
+      fixed: encode(fixed), articulated: encode(articulated)});
   }
   const control = {};
   const same = (a, b) => {
@@ -196,8 +206,15 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
   const neutralBytes = pixelWords(neutral);
   const tailBytes = pixelWords(adapter.read());
   const stopChanges = tailBytes.reduce((count, value, i) => count + Number(value !== neutralBytes[i]), 0);
+  const video = [];
+  for (const motion of videoRows ?? []) {
+    const packet = {...motion, generation: motion.generation + 100};
+    draw(packet, amountFor(packet), {registered: false});
+    video.push(Object.fromEntries(Object.entries(display())
+      .map(([key, image]) => [key, image.toDataURL().split(',')[1]])));
+  }
   adapter.dispose();
-  return {rows: measurements, samples, control, stopChanges, stage, neutralSha256, resources, costs,
+  return {video, rows: measurements, samples, control, stopChanges, stage, neutralSha256, resources, costs,
     armVertexCount: rest.vertices.length, armTriangleCount: rest.triangles.length,
     armPositionUploadBytes: rest.vertices.length * 2 * Float32Array.BYTES_PER_ELEMENT, released: adapter.ownership()};
 }

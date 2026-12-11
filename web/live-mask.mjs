@@ -1,7 +1,7 @@
 import {MaskEvaluator} from './mask-recipe.mjs';
 
 // Allocate stable per-rule slots. Translating a mask changes its target box, not its slot.
-export function maskSlots(recipe) {
+export function maskSlots(recipe, extraPad = {}) {
   const limit = 512;
   let x = 0, y = 0, height = 0, width = 0;
   const slots = new Map();
@@ -9,7 +9,8 @@ export function maskSlots(recipe) {
     const layer = recipe.layers[target];
     const [left, top, right, bottom] = layer.box;
     const pad = layer.curve ? recipe.inputs[layer.input] + 5 : layer.input ? 5 : 0;
-    const w = right - left + pad, h = bottom - top + pad;
+    const extent = pad + (extraPad[target] ?? 0);
+    const w = right - left + extent, h = bottom - top + extent;
     if (w > limit) throw new Error('Mask exceeds slot width');
     if (x + w > limit) {
       y += height;
@@ -48,18 +49,18 @@ function patch(slot, bytes, w, h) {
 }
 
 export class LiveMask {
-  constructor(recipe, sources) {
-    this.evaluator = new MaskEvaluator(recipe, sources);
-    const allocation = maskSlots(recipe);
+  constructor(recipe, sources, {extraPad, jointDelta} = {}) {
+    this.evaluator = new MaskEvaluator(recipe, sources, {jointDelta});
+    const allocation = maskSlots(recipe, extraPad);
     this.size = allocation.size;
     this.slots = allocation.slots;
   }
 
-  apply(frame, motion) {
-    const key = JSON.stringify(motion);
+  apply(frame, motion, joints) {
+    const key = JSON.stringify(joints ? [motion, joints.key] : motion);
     const reuse = key === this.lastKey;
     const started = performance.now();
-    if (!reuse) this.masks = this.evaluator.evaluate(motion);
+    if (!reuse) this.masks = this.evaluator.evaluate(motion, joints);
     const evaluationMs = performance.now() - started;
     const updates = [];
     for (const part of frame.parts) {

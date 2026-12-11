@@ -257,7 +257,7 @@ def main():
     parser.add_argument("materials", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--view", choices=("s04", "s05"), default="s05")
-    parser.add_argument("--gait", choices=("d16", "d36"), default="d16")
+    parser.add_argument("--gait", choices=("d16", "d36", "d48"), default="d16")
     parser.add_argument("--candidate", action="store_true", help="Permit prerelease native profiles")
     parser.add_argument("--chrome", default=DEFAULT_CHROME)
     parser.add_argument("--serve", action="store_true")

@@ -27,19 +27,36 @@ class FullBodySession(PlanSession):
         self.was_running = False
         self.sequence = 0
         self.idle_frame = None
+        self.direction_request = None
 
-    def sample(self, action=None, presented=None):
+    def sample(self, action=None, presented=None, request_id=None):
         now = self.clock()
         self.plan.advance(now)
+        direction_events = []
+
+        def direction_event(status, request, side):
+            if request is not None:
+                direction_events.append(dict(status=status, request=request, side=side,
+                                             monotonicSeconds=float(now), generation=self.generation,
+                                             sequence=self.sequence + 1))
+
         if action in ("face-left", "face-right"):
             side = action.removeprefix("face-")
             if side != self.plan.facing:
                 if self.pending is None:
                     self.restart = self.plan.cycle is not None and not self.plan.paused
+                if self.pending:
+                    direction_event("replaced", self.direction_request, self.pending)
                 self.pending = side
+                self.direction_request = request_id
                 self.generation += int(self.plan.stop(now))
+                direction_event("accepted", request_id, side)
             elif self.pending and self.pending != side:
-                self.pending = None
+                direction_event("retired", self.direction_request, self.pending)
+                direction_event("current-direction", request_id, side)
+                self.pending = self.direction_request = None
+            else:
+                direction_event("current-direction", request_id, side)
         elif action == "hide" and not self.hidden:
             self.hidden = True
             self.was_running = self.plan.pause(now)
@@ -74,8 +91,9 @@ class FullBodySession(PlanSession):
                 spec, candidate = self.views[self.pending]
                 if not self.plan.reorient(spec, candidate, now):
                     raise RuntimeError("Could not rebind stopped D36 pose")
-                self.pending = None
                 self.generation += 1
+                direction_event("completed", self.direction_request, self.pending)
+                self.pending = self.direction_request = None
             elif self.restart:
                 self.restart = False
                 self.generation += int(self.plan.play(now))
@@ -86,8 +104,11 @@ class FullBodySession(PlanSession):
                 self.idle_frame = (self.generation, self.sequence)
         else:
             self.idle_frame = None
-        return dict(packet(pose, self.generation, self.plan.scale), sequence=self.sequence, hidden=self.hidden,
-                    pending=self.pending, restart=self.restart, cycle=pose.cycle_mode, profile=pose.profile_id)
+        state = dict(packet(pose, self.generation, self.plan.scale), sequence=self.sequence, hidden=self.hidden,
+                     pending=self.pending, restart=self.restart, cycle=pose.cycle_mode, profile=pose.profile_id)
+        if direction_events:
+            state["directionEvents"] = direction_events
+        return state
 
 
 class FullBodyWorkshop(LiveWorkshop):
@@ -98,7 +119,8 @@ class FullBodyWorkshop(LiveWorkshop):
     def motion(self, action=None):
         query = parse_qs(urlsplit(self.path).query)
         presented = int(query["presented"][0]) if "presented" in query else None
-        return json.dumps(self.session.sample(action, presented)).encode()
+        request_id = int(query["request"][0]) if "request" in query else None
+        return json.dumps(self.session.sample(action, presented, request_id)).encode()
 
     def do_GET(self):
         path = urlsplit(self.path).path
@@ -118,8 +140,8 @@ class FullBodyWorkshop(LiveWorkshop):
         </select>
 ''' + html[end:]
             self.send_data(html.encode(), "text/html; charset=utf-8")
-        elif self.local() and path == "/r09-live-page.mjs":
-            self.send_data((HERE / "r09-live-page.mjs").read_bytes(), "text/javascript")
+        elif self.local() and path in ("/r09-live-page.mjs", "/motion-diagnostics.mjs"):
+            self.send_data((HERE / path[1:]).read_bytes(), "text/javascript")
         elif self.local() and path.startswith(("/package/left/", "/package/right/")) and path.rsplit("/", 1)[-1] in {
                 "r05-live.mjs", "row-rig.mjs", "r07-near-arm.mjs", "r09-s04-upper.mjs", "r08-s05-upper.mjs"}:
             self.send_data((HERE / path.rsplit("/", 1)[-1]).read_bytes(), "text/javascript")

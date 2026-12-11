@@ -58,6 +58,12 @@ function compile(expression, state, depth = 0) {
     check(args.length === 2 && state.inputs.has(id) && [0, 1].includes(axis), 'Unknown mask state reference');
     return {run: ctx => ctx.motion.get(id)[axis], x: false, y: false};
   }
+  if (op === 'jointDelta' && state.jointDelta) {
+    const [group, axis, fallback] = args;
+    check(typeof group === 'string' && [0, 1].includes(axis), 'Invalid joint delta');
+    const compiled = compile(fallback, state, depth + 1);
+    return {run: ctx => ctx.joints?.delta(group, axis, ctx.x, ctx.y) ?? compiled.run(ctx), x: true, y: true};
+  }
   if (op === 'posedCurve') {
     const [curveId, inputId] = args;
     check(args.length === 2 && state.curves.has(curveId) && state.inputs.has(inputId), 'Unknown posed curve binding');
@@ -194,7 +200,7 @@ function feather(target, donor, donorMask, rule) {
   const mask = new Uint8Array(width * (bottom - top)).fill(255);
   const donorWidth = donor.box[2] - donor.box[0];
   for (let row = top; row < bottom; row++) {
-    if (rule.protectRows.some(([start, end]) => row >= start && row <= end)) continue;
+    if (!target.sourceRow && rule.protectRows.some(([start, end]) => row >= start && row <= end)) continue;
     if (row < donor.box[1] || row >= donor.box[3]) continue;
     const start = (row - top) * width;
     let first = -1, last = -1, count = 0;
@@ -209,6 +215,10 @@ function feather(target, donor, donorMask, rule) {
     const protectedEnd = rule.protectEnd === undefined ? right : left + last - rule.protectEnd + 1;
     const end = Math.min(right, protectedEnd, donor.box[2], left + first + Math.ceil(rule.edgeWidth));
     for (let x = Math.max(left, donor.box[0]); x < end; x++) {
+      if (target.sourceRow) {
+        const source = target.sourceRow(x, row);
+        if (rule.protectRows.some(([start, end]) => source >= start - .5 && source < end + .5)) continue;
+      }
       const i = (row - donor.box[1]) * donorWidth + x - donor.box[0];
       const available = Math.floor((donor.alpha[i] * donorMask[i] + 127) / 255);
       const fraction = (rule.edgeWidth - (x - left - first)) / (rule.edgeRamp ?? rule.edgeWidth);
@@ -252,7 +262,7 @@ function coverageLoss(spec, place, registrations) {
 }
 
 export class MaskEvaluator {
-  constructor(recipe, sources) {
+  constructor(recipe, sources, {jointDelta = false} = {}) {
     check(recipe.version === 1 && Array.isArray(recipe.rules) && recipe.rules.length <= 64, 'Unsupported mask recipe');
     this.inputs = new Map(Object.entries(recipe.inputs));
     this.curves = new Map(Object.entries(recipe.curves));
@@ -280,7 +290,7 @@ export class MaskEvaluator {
         [spec.restFloor, spec.restRamp, spec.lossFloor, spec.lossRamp].every(v => Number.isFinite(v) && v >= 0 && v <= 255) &&
         spec.restRamp > 0 && spec.lossRamp > 0, 'Invalid coverage loss field');
     }
-    const state = {inputs: this.inputs, curves: this.curves, remaining: 8192};
+    const state = {inputs: this.inputs, curves: this.curves, jointDelta, remaining: 8192};
     const seen = new Set();
     this.rules = recipe.rules.map(rule => {
       check(this.layers.has(rule.target) && !seen.has(rule.target), 'Invalid or repeated mask target');
@@ -318,17 +328,20 @@ export class MaskEvaluator {
     });
   }
 
-  evaluate(state) {
+  evaluate(state, joints) {
     const motion = new Map();
     for (const [id, limit] of this.inputs) {
       check(Array.isArray(state[id]) && state[id].length === 2 &&
         state[id].every(value => Number.isFinite(value) && Math.abs(value) <= limit), 'Invalid mask motion: ' + id);
       motion.set(id, state[id]);
     }
-    const ctx = {motion, x: 0, y: 0};
+    const ctx = {motion, joints, x: 0, y: 0};
     const positioned = new Map();
     const place = id => {
-      if (!positioned.has(id)) positioned.set(id, location(this.layers.get(id), motion, this.curves));
+      if (!positioned.has(id)) {
+        const layer = this.layers.get(id);
+        positioned.set(id, joints?.position(id, layer) ?? location(layer, motion, this.curves));
+      }
       return positioned.get(id);
     };
     const masks = new Map();

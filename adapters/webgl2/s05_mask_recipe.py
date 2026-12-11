@@ -32,19 +32,19 @@ def state(side, axis):
     return ["state", side, axis]
 
 
-def delta(group, axis):
+def delta(group, axis, joints=False):
     if group is None:
         return 0
     side, kind = group.split("-")
     value = state(side, axis)
-    return mul(["curve", "hip", Y], value) if kind == "leg" else value
+    fallback = mul(["curve", "hip", Y], value) if kind == "leg" else value
+    return ["jointDelta", group, axis, fallback] if joints else fallback
 
 
-def gap(a, b=None):
-    return ["length", *(sub(delta(a, axis), delta(b, axis)) for axis in range(2))]
+def reveal_rules(n, joints=False):
+    def gap(a, b=None):
+        return ["length", *(sub(delta(a, axis, joints), delta(b, axis, joints)) for axis in range(2))]
 
-
-def reveal_rules(n):
     rules = {
         n.L_SKIN: maximum(gap("L-leg", "R-leg"), mul(gap("L-leg", "L-cuff"), smooth(sub(Y, 1169), 22)),
                           mul(mul(gap("L-leg", "R-cuff"), smooth(sub(Y, 1186), 10)), smooth(sub(X, 621), 7))),
@@ -74,9 +74,9 @@ def reveal_rules(n):
     return [dict(kind="reveal", target=name, alpha=expression) for name, expression in result.items()]
 
 
-def build_mask_recipe(rig, limit=16):
+def build_mask_recipe(rig, limit=16, *, joints=False):
     n = rig.native
-    rules = reveal_rules(n)
+    rules = reveal_rules(n, joints)
     seams = ...
     rules.extend(dict(kind="seam", target=target, donor=donor, strength=k, protectRows=protect,
                       minSolid=6, edgeAlpha=128, donorFloor=152, edgeWidth=3.4)

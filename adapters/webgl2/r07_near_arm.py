@@ -30,7 +30,7 @@ class ArmWorkshop(LiveWorkshop):
             super().do_GET()
 
 
-def stage_rows(spec, profile, samples):
+def stage_rows(spec, profile, samples, *, swing_phases=False):
     plan = StaggeredPlan(spec, profile, Stage((0, 0), 1241))
     stationary = packet(plan.snapshot(), 1, plan.scale)
     rows = [dict(packet=stationary, track="neutral", amount=0, sample="neutral")]
@@ -49,7 +49,11 @@ def stage_rows(spec, profile, samples):
             phase = F(idx, samples - 1)
             plan.active_s = plan.cycle.time_at_phase(phase)
             plan.now = F(len(rows), 120)
-            row = dict(packet=packet(plan.snapshot(), 1, plan.scale), track=mode, phase=str(phase))
+            pose = plan.snapshot()
+            row = dict(packet=packet(pose, 1, plan.scale), track=mode, phase=str(phase))
+            if swing_phases:
+                for target, foot in zip(row["packet"]["feet"], pose.feet, strict=True):
+                    target["swingPhase"] = foot.swing_phase
             if mode == "steady" and phase in (F(1, 4), F(3, 4)):
                 row["sample"] = "steady-" + str(phase.numerator)
             rows.append(row)
@@ -57,7 +61,7 @@ def stage_rows(spec, profile, samples):
 
 
 def measure(chrome, package_dir, session, rows, controls, contacts, *, registered_upper=False,
-            workshop=ArmWorkshop, arm_scale=1, box=WINDOW, detail_box=None):
+            workshop=ArmWorkshop, arm_scale=1, box=WINDOW, detail_box=None, video_rows=()):
     files = {p.name: p.read_bytes() for p in package_dir.iterdir() if p.suffix in (".json", ".png")}
     handler = partial(workshop, session=session, catalog={"legs": {"name": "S05 R07 probe", "files": files}})
     with HTTPServer(("127.0.0.1", 0), handler) as server:
@@ -74,7 +78,8 @@ def measure(chrome, package_dir, session, rows, controls, contacts, *, registere
                                          dict(rows=rows, box=box, controls=controls, contacts=contacts,
                                               side=session.plan.reach.facing, detailBox=detail_box,
                                               scale=session.plan.scale, movementAnchor=session.plan.source_anchor,
-                                              registeredUpper=registered_upper, armScale=arm_scale))
+                                              registeredUpper=registered_upper, armScale=arm_scale,
+                                              videoRows=video_rows))
                 finally:
                     browser.close()
         finally:
