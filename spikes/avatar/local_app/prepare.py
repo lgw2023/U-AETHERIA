@@ -46,6 +46,11 @@ def prepare(args):
     dest = args.output.expanduser().absolute()
     if dest.suffix != ".app" or dest.exists() or dest.resolve().is_relative_to(ROOT):
         raise ValueError("选择仓库外的新 .app 路径；保留或移走已有构建")
+    recovery_dest = args.recovery_output.expanduser().absolute() if args.recovery_output else dest.with_name(
+        dest.stem + "-Recovery.app")
+    if (recovery_dest.suffix != ".app" or recovery_dest.exists() or recovery_dest == dest
+            or recovery_dest.parent != dest.parent):
+        raise ValueError("恢复工具需要同一输出目录中的新 .app 路径")
     if git("status", "--porcelain"):
         raise ValueError("请从干净提交准备可核对的应用")
     head = git("rev-parse", "HEAD").decode().strip()
@@ -59,15 +64,19 @@ def prepare(args):
     runtime += outfit_resources(head) + [AVATAR / "deepseek_sources.json"]
     sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
                and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m", LOCAL / "Keychain.h", LOCAL / "DiscoveryPanel.h", Path("spikes/perception/Provider.m")]
-    lock = json.loads(git("show", head + ":m0/runtime/package-lock.json"))
+    lock_bytes = git("show", head + ":m0/runtime/package-lock.json")
+    lock = json.loads(lock_bytes)
     pinned = lock["packages"]["node_modules/@deepseek-ai/dsh"]["version"]
-    deps = inspect(Path(sys.executable).absolute(), args.node.resolve(), args.dsh.resolve(), pinned)
     dest.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
         stage = Path(tmp)
         app = stage / dest.name
         contents = app / "Contents"
         resources = contents / "Resources"
+        resources.mkdir(parents=True)
+        lock_path = resources / "package-lock.json"
+        lock_path.write_bytes(lock_bytes)
+        deps = inspect(Path(sys.executable).absolute(), args.node.resolve(), args.dsh.resolve(), pinned, lock_path)
         code = resources / "runtime"
         exe = contents / "MacOS/U-AETHERIA"
         exe.parent.mkdir(parents=True)
@@ -111,8 +120,40 @@ def prepare(args):
         (contents/"Info.plist").write_bytes(plistlib.dumps(info))
         subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", app], check=True)
         subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], check=True)
+        recovery = stage / recovery_dest.name
+        recovery_contents = recovery / "Contents"
+        recovery_resources = recovery_contents / "Resources"
+        recovery_exe = recovery_contents / "MacOS/AetheriaRecovery"
+        recovery_exe.parent.mkdir(parents=True)
+        recovery_runtime = [p for p in runtime if p.is_relative_to(core)]
+        recovery_runtime += [LOCAL / "dependencies.py", LOCAL / "recovery_entry.py"]
+        for p in recovery_runtime:
+            target = recovery_resources / "runtime" / p
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(git("show", f"{head}:{p}"))
+        for p in ("LICENSE", "NOTICE"):
+            (recovery_resources / p).write_bytes(git("show", f"{head}:{p}"))
+        (recovery_resources / lock_path.name).write_bytes(lock_bytes)
+        (recovery_resources / "build.json").write_text(json.dumps(
+            dict(version=1, source=head, tree=git("rev-parse", head + "^{tree}").decode().strip(),
+                 dependencies=deps, schema=25, formats=["dsh-session-log", "text-worker-v1"],
+                 files={str(p): digest(recovery_resources / "runtime" / p) for p in recovery_runtime}),
+            indent=2) + "\n")
+        (recovery_contents / "Info.plist").write_bytes(plistlib.dumps(dict(
+            CFBundleExecutable=recovery_exe.name, CFBundleIdentifier="org.uaetheria.local.recovery",
+            CFBundleName="Aetheria Recovery", CFBundleVersion="1", CFBundlePackageType="APPL",
+            LSMinimumSystemVersion="15.7", LSBackgroundOnly=True)))
+        recovery_source = stage / "Recovery.m"
+        recovery_source.write_bytes(git("show", f"{head}:{LOCAL / 'Recovery.m'}"))
+        subprocess.run(["/usr/bin/xcrun", "clang", "-O2", "-fobjc-arc", "-mmacosx-version-min=15.7",
+                        "-framework", "Foundation", "-framework", "Security", recovery_source, "-o", recovery_exe],
+                       check=True)
+        subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", recovery], check=True)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--deep", "--strict", recovery], check=True)
+        recovery.rename(recovery_dest)
         app.rename(dest)
     print(dest)
+    print(recovery_dest)
 
 
 if __name__ == "__main__":
@@ -121,5 +162,6 @@ if __name__ == "__main__":
     parser.add_argument("--art-pack", type=Path, default=ROOT/"references/AI角色素材精选_八模型_2026-11-24")
     parser.add_argument("--node", type=Path, required=True)
     parser.add_argument("--dsh", type=Path, required=True)
+    parser.add_argument("--recovery-output", type=Path)
     parser.add_argument("--instrumentation", action="store_true", help="separate private native acceptance build")
     prepare(parser.parse_args())

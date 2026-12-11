@@ -502,7 +502,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         @"approval_required":@"需重新核对接收范围", @"configuration_changed":@"配置已变更，请重新核对",
         @"credential_missing":@"缺少凭据，请在「本机连接…」核对",
         @"credential_source_mismatch":@"凭据来源不匹配，请在「本机连接…」核对",
-        @"ready":@"可发送", @"sdk_ready":@"可发送，服务鉴权待验证",
+        @"ready":@"可发送", @"route_ready":@"可发送，服务鉴权待验证", @"sdk_ready":@"可发送，服务鉴权待验证",
         @"completed":@"已完成文字回合", @"streaming":@"正在回复", @"authenticating":@"正在连接或鉴权",
         @"authentication":@"服务鉴权失败", @"model_unavailable":@"模型不可用", @"rate_limit":@"服务限流",
         @"exhausted":@"本次额度已用完", @"applying":@"正在应用配置", @"starting":@"正在连接",

@@ -53,7 +53,7 @@ def private(path, create=False):
 def verify():
     manifest = json.loads((RESOURCES/"build.json").read_bytes())
     deps = manifest["dependencies"]
-    actual = inspect(*(Path(deps[k]["path"]) for k in ("python", "node", "dsh")), deps["dsh"]["required"])
+    actual = inspect(*(Path(deps[k]["path"]) for k in ("python", "node", "dsh")), deps["dsh"]["required"], RESOURCES / "package-lock.json")
     if actual != deps:
         raise ValueError("本机运行时身份已变化，请用当前路径重新准备应用")
     helper = manifest["idle_helper"]
@@ -203,7 +203,8 @@ class LocalRuntime(Runtime):
         route = state.get("route") or {}
         return dict(host="online" if state.get("host_pid") else "unavailable",
                     core="online" if state.get("core_pid") else "unavailable",
-                    **{k: state.get(k) for k in ("host_pid", "core_pid", "dsh_pid", "runtime", "adapter", "credential_loaded", "memory_api_service")},
+                    **{k: state.get(k) for k in ("host_pid", "core_pid", "dsh_pid", "runtime", "adapter", "credential_loaded", "memory_api_service",
+                                          "text_executor", "route_ready", "text_worker_pid", "text_worker_ready")},
                     remaining_calls=route.get("remaining_calls"), grant=bool(route.get("grant")))
 
 

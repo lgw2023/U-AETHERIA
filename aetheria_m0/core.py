@@ -1,7 +1,7 @@
 """Independent Mac Core process and automatic serialized turn driver."""
 import asyncio
 from collections import deque
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 from itertools import groupby
 import fcntl
 import os
@@ -11,6 +11,9 @@ import time
 import uuid
 
 from .credential_binding import loaded
+from . import text_authority
+from .text_authority import SOURCE as TEXT_SOURCE
+from .text_recovery import reconcile_formats, settle_text
 from . import history_search, memory_api, memory_overview
 from .discovery_credentials import take_handoff
 from .conversation import CONVERSATION_FIELDS, CONVERSATION_WRITES, RESET, RESET_PREVIEW
@@ -25,7 +28,7 @@ from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as pre
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import read_route, route_memory_enabled, route_persona_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, context_generation_live, conversation_generation_live, snapshot_live, turn_snapshot_live
-from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter
+from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope, valid_id
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
@@ -49,6 +52,15 @@ def diagnostic(code):
 class Core:
     def __init__(self, config, store):
         self.config, self.store = config, store
+        self.text_worker = None
+        self.offline_recovery = False
+        self.text_order = asyncio.Lock()
+        self.text_database = None
+        self.text_database_drift = False
+        if getattr(config, "adapter", None) == "live":
+            self.text_database = text_authority.database_identity(config.state / "core.sqlite")
+            self.text_data_version = text_authority.data_version(store)
+            self.text_wall_offset = time.time_ns() - time.monotonic_ns()
         self.perception_preview = getattr(config, "perception_preview", False)
         if self.perception_preview:
             store.perception.ttl_ms = config.perception_ttl
@@ -105,13 +117,14 @@ class Core:
         while True:
             await asyncio.sleep(PROACTIVE_TICK)
             try:
-                if self.proactive.presence:
-                    self.generation_driver.refresh_grants(self.proactive.presence.scope)
-                if self.proactive.presence and self.proactive.clock_changed(self.proactive.clock(), self.proactive.monotonic()):
-                    self.continuous.clock_changed()
-                self.proactive.tick()
-                self.generation_driver.launch()
-                self.continuous.tick()
+                async with self.text_order:
+                    if self.proactive.presence:
+                        self.generation_driver.refresh_grants(self.proactive.presence.scope)
+                    if self.proactive.presence and self.proactive.clock_changed(self.proactive.clock(), self.proactive.monotonic()):
+                        self.continuous.clock_changed()
+                    self.proactive.tick()
+                    self.generation_driver.launch()
+                    self.continuous.tick()
             except sqlite3.Error:
                 diagnostic("proactive_persistence_failed")
 
@@ -121,9 +134,12 @@ class Core:
 
     @property
     def effective_recipient(self):
+        if self.offline_recovery:
+            return self.recipient
         if self.live:
             current = read_route(self.config.state)
-            return self.recipient if current == self.live and current.enabled and not self.retiring else ProviderRecipient.from_live(None)
+            return (self.recipient if current == self.live and current.enabled and not self.retiring
+                    and not self.text_database_drift else ProviderRecipient.from_live(None))
         return self.recipient
 
 
@@ -141,7 +157,40 @@ class Core:
 
         self.runtime.add_done_callback(finished)
 
+    def check_text_database(self):
+        if self.text_database_drift or not text_authority.valid_database(self):
+            self.text_database_drift = True
+            self.deltas.clear()
+            self.runtime_state = self.connection = "configuration_changed"
+            self.retire_session = True
+            self.wake.set()
+            raise ProtocolError("external_database_drift")
+
+    @asynccontextmanager
+    async def text_session(self, session):
+        worker = self.text_worker
+        worker.session = session
+        try:
+            yield worker
+        except BaseException:
+            await worker.close()
+            raise
+        finally:
+            if self.active or self.retire_session:
+                await worker.close()
+
     async def supervise(self):
+        if self.live:
+            worker = self.text_worker = TextWorker(self.config, self.generation)
+            try:
+                await self.supervise_sessions()
+            finally:
+                await worker.close()
+                self.text_worker = None
+        else:
+            await self.supervise_sessions()
+
+    async def supervise_sessions(self):
         factory = DSHAdapter if self.config.adapter in ("dsh", "live") else MockAdapter
         self.store.interrupted()
         queued_grant = None  # Pre-A7 and ordinary synthetic admissions have no live grant.
@@ -160,21 +209,30 @@ class Core:
             rotated = False
             try:
                 if self.live:
+                    self.check_text_database()
                     self.live.check(self.config.state)
                     self.retire_session = False
-                async with factory.open(self.config, session) as adapter:
+                manager = self.text_session(session) if self.text_worker else factory.open(self.config, session)
+                async with manager as adapter:
                     self.backend = adapter
-                    await self.reconcile(adapter, retired)
+                    if self.text_worker:
+                        await reconcile_formats(self, retired)
+                    else:
+                        await self.reconcile(adapter, retired)
                     scope, history, metadata = self.prepare_context()
                     route = ({"provider": DSH_PROVIDER, "model": DSH_MODEL}
                              if self.config.adapter == "dsh" else {"provider": "mock", "model": None})
                     metadata.update(route=self.live.snapshot() if self.live else route, budget_policy=ESTIMATOR_VERSION, tokenizer=None)
-                    await adapter.seed_history(history)
+                    if self.text_worker:
+                        metadata["execution_source"] = TEXT_SOURCE
+                        adapter.seed_history(session, history)
+                    else:
+                        await adapter.seed_history(history)
                     self.store.record_context(session, metadata, scope)
                     self.context, self.scope = metadata, scope
                     self.runtime_state = "ready"
                     if self.live and self.connection == "enabled":
-                        self.connection = "sdk_ready"
+                        self.connection = "route_ready"
                     self.runtime_started.set()
                     rotated = await self.drive(adapter, session, scope)
                     if rotated:
@@ -188,8 +246,18 @@ class Core:
                 diagnostic("dsh_runtime_lost")
                 if self.live:
                     changed = read_route(self.config.state) != self.live
+                    if (self.text_worker and not changed and not self.text_database_drift
+                            and str(exc) != "credential_source_mismatch"):
+                        if self.active:
+                            self.deltas = deque((d for d in self.deltas if d["id"] != self.active), maxlen=64)
+                        self.connection = "timeout" if isinstance(exc, TimeoutError) else "connection_lost"
+                        retired = session
+                        retries = 0
+                        continue
                     reason = "unavailable"
-                    if changed:
+                    if self.text_database_drift:
+                        reason = "configuration_changed"
+                    elif changed:
                         reason = "route_disabled_or_changed"
                     elif isinstance(exc, TimeoutError):
                         reason = "timeout"
@@ -301,12 +369,16 @@ class Core:
             while True:
                 self.wake.clear()
                 if self.live:
+                    self.check_text_database()
                     self.live.check(self.config.state)
                     if self.runtime_state == "unavailable":
                         return False
                     if self.retire_session:
                         return True
                 if self.active is None:
+                    if self.text_worker and self.text_worker.idle_expired:
+                        self.retire_session = True
+                        return True
                     pending = self.store.next_input()
                     if pending:
                         await self.continuous.stop()
@@ -332,6 +404,8 @@ class Core:
                             self.discard_context_turn(op)
                             return True
                         message = await adapter.submit(content)
+                        if self.text_worker and self.active != op:
+                            self.retire_session = True
                         if not valid_id(message):
                             raise ProtocolError("dsh_message_identity")
                         self.store.bound(op, message)
@@ -355,6 +429,7 @@ class Core:
                     done, _ = await asyncio.wait({event, wake}, timeout=timeout,
                                                  return_when=asyncio.FIRST_COMPLETED)
                     if self.live:
+                        self.check_text_database()
                         self.live.check(self.config.state)
                     if self.live and self.retire_session:
                         return True
@@ -393,7 +468,7 @@ class Core:
                 and all(current[key] == snapshot[key]
                         for key in ("profile_version", "conversation_version", "permission_version")))
 
-    def discard_context_turn(self, operation):
+    def discard_context_turn(self, operation, *, join=False):
         # Do not admit a late native answer produced under a revoked projection.
         self.deltas = deque((delta for delta in self.deltas if delta["id"] != operation), maxlen=64)
         snapshot = self.store.context_for_turn(operation)
@@ -413,7 +488,7 @@ class Core:
             cause = "social_context_invalidated" if snapshot and self.store.persona.matches_snapshot(*snapshot) else "persona_context_invalidated"
         if self.live and self.active == operation:
             self.connection = "context_invalidated"
-        self.store.settle(operation, "failed", [], source="core", cause=cause)
+        self.store.settle(operation, "failed", [], source="core", cause=cause, join=join)
 
     @staticmethod
     def target(row):
@@ -438,6 +513,23 @@ class Core:
             raise ProtocolError("mismatched_turn")
         elif kind == "attempt":
             self.store.attempt(op, frame["attemptId"])
+        elif kind == "prepared" and adapter is self.text_worker:
+            await text_authority.handoff(self, adapter, frame)
+        elif kind == "proof" and adapter is self.text_worker:
+            if row["attempt"] != frame["attemptId"] or row["turn_state"] != "running":
+                raise ProtocolError("text_terminal_identity")
+            target = dict(operation=op, session=row["session"], message=row["message"],
+                          attempt=row["attempt"], turn=row["turn"])
+            try:
+                settled = settle_text(self, target)
+            except sqlite3.Error as error:
+                raise ProtocolError("text_settlement_failed") from error
+            if not settled:
+                self.store.settle(op, "unknown", [], source="core", cause="unproven_terminal")
+                self.deltas = deque((item for item in self.deltas if item["id"] != op), maxlen=64)
+                self.connection = "connection_lost"
+            adapter.used_at = time.monotonic()
+            self.active = self.checkpoint = self.interrupt_target = None
         elif kind == "delta":
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]
@@ -454,7 +546,7 @@ class Core:
                                native_seq=frame.get("eventSeq")):
                 allowed = row["turn_state"] == "running" and self.store.tool_requested(op, call)
                 await adapter.authorize_tool({**self.target(row), "callId": call, "allow": allowed})
-        elif kind == "terminal":
+        elif kind == "terminal" and adapter is not self.text_worker:
             self.settle(op, frame)
             self.active = self.checkpoint = self.interrupt_target = None
         elif kind == "checkpoint" and self.config.fixture_faults:
@@ -462,13 +554,13 @@ class Core:
         else:
             raise ProtocolError("unexpected_event")
 
-    def settle(self, op, terminal, *, source="dsh"):
+    def settle(self, op, terminal, *, source="dsh", join=False):
         live_route = self.store.live_route(op)
         if live_route and terminal["kind"] == "completed" and not any(m["text"] for m in terminal["messages"]):
             terminal = {**terminal, "kind": "failed", "cause": "unknown_service_error"}
         if terminal["kind"] == "completed":
             snapshot = self.store.context_for_turn(op)
-            if snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
+            if not join and snapshot and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient):
                 self.discard_context_turn(op)
                 return
             text = "\n".join(m["text"] for m in terminal["messages"])
@@ -481,7 +573,7 @@ class Core:
             if live_route and self.live:
                 self.connection = "completed"
             self.store.settle(op, "completed", terminal["messages"], source=source,
-                              native_seq=terminal.get("eventSeq"))
+                              native_seq=terminal.get("eventSeq"), join=join)
         else:
             state = "cancelled" if terminal["kind"] == "aborted" and terminal["cause"] == "user" else "failed"
             if live_route and self.live:
@@ -493,9 +585,9 @@ class Core:
                 terminal = {**terminal, "cause": cause}
                 if cause in ("authentication", "model_unavailable"):
                     self.runtime_state = "unavailable"
-                    self.store.retire_queue("", cause)
+                    self.store.retire_queue("", cause, join=join)
             self.store.settle(op, state, [], source=source, native_seq=terminal.get("eventSeq"),
-                              cause=terminal.get("cause"))
+                              cause=terminal.get("cause"), join=join)
 
     def request_scope(self, request):
         character, conversation = request.get("character_id"), request.get("conversation_id")
@@ -537,6 +629,16 @@ class Core:
         op = row["id"]
         if not self.backend or self.active != op or row["turn_state"] != "running" or row["turn"] is None:
             return False
+        if self.text_worker:
+            # The RPC holds the handoff arbiter. Retire without waiting for the
+            # untrusted stream and clear unpublished text before confirming.
+            self.retire_session = True
+            self.deltas = deque((delta for delta in self.deltas if delta["id"] != op), maxlen=64)
+            self.store.settle(op, "cancelled", [], source="core", cause="user")
+            self.active = None
+            self.connection = "user"
+            self.wake.set()
+            return True
         accepted = await self.backend.cancel(self.target(row))
         if accepted and self.live and self.active != op:
             return self.store.get(op)["turn_state"] == "cancelled"
@@ -666,9 +768,18 @@ class Core:
         if self.live:
             available = self.runtime_state == "ready" and self.effective_recipient == self.recipient and self.live.enabled
             return {**self.live.snapshot(), **self.live.categories_status(available, self.live.remaining(self.store.db)),
-                    "status": self.connection, "runtime": self.runtime_state}
+                    "status": self.connection, "runtime": self.runtime_state,
+                    **self.text_status}
         return {"mode": "synthetic", "service": "loopback" if self.config.adapter == "dsh" else "mock",
                 "model": DSH_MODEL if self.config.adapter == "dsh" else "mock", "status": self.runtime_state}
+
+    @property
+    def text_status(self):
+        if not self.live:
+            return {}
+        return {"text_executor": TEXT_SOURCE, "route_ready": self.runtime_state == "ready",
+                "text_worker_pid": self.text_worker.pid if self.text_worker else None,
+                "text_worker_ready": bool(self.text_worker and self.text_worker.pid)}
 
     @property
     def context_mode(self):
@@ -679,6 +790,14 @@ class Core:
         return "cognitive_preview" if self.preview else "ordinary"
 
     async def command(self, request):
+        if not self.live:
+            return await self.dispatch_command(request)
+        async with self.text_order:
+            if request.get("method") in ("submit", "events", "stream_prefix"):
+                self.check_text_database()
+            return await self.dispatch_command(request)
+
+    async def dispatch_command(self, request):
         method = request.get("method")
         if method == "hello":
             if request.get("version") != 1:
@@ -700,7 +819,7 @@ class Core:
                     peak=self.proactive.context.peak, markers=int(self.proactive.context.return_until > self.proactive.clock()))
             return {**perception, **(loaded(self.settings.scope) if self.settings else {}),
                     "memory_api_service": memory_api.status(self.config.state, self.settings.scope) if self.settings else None,
-                    "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None,
+                    "core_pid": os.getpid(), "dsh_pid": self.backend.pid if self.backend else None, **self.text_status,
                     "runtime": self.runtime_state, "generation": self.generation, "schema": VERSION,
                     "queued": self.store.queued(), "active": self.active, "checkpoint": self.checkpoint,
                     "continuous_dsh_pid": self.continuous.pid, "reflection_dsh_pid": self.reflection.pid, "extraction_dsh_pid": self.assisted.pid, "proactive_dsh_pid": self.generation_driver.pid, "proactive": self.proactive.metrics(), "dsh_restarts": self.dsh_restarts, "adapter": self.config.adapter, "route": self.route_status, "context_mode": self.context_mode, "context": self.context}
@@ -901,6 +1020,8 @@ async def run(config):
                 request = await receive(reader)
                 request_id = request.get("id")
                 if request.get("method") == "shutdown":
+                    async with core.text_order:
+                        core.retiring = True
                     await send(writer, {"id": request_id, "result": {"stopping": True}})
                     break
                 try:

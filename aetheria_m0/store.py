@@ -1,5 +1,6 @@
 """Core owns this schema and runs every write on its event loop."""
 import json
+from contextlib import nullcontext
 from pathlib import Path
 import sqlite3
 
@@ -151,9 +152,9 @@ class Store:
                         state="cancelled", content="context_reset")
             self.db.execute("UPDATE turns SET state='cancelled' WHERE operation=?", (op,))
 
-    def retire_queue(self, grant, cause):
+    def retire_queue(self, grant, cause, join=False):
         """A missing admission belongs to a synthetic Host (including pre-A7 queues)."""
-        with self.db:
+        with (nullcontext() if join else self.db):
             rows = self.db.execute("""
                 SELECT q.operation FROM queue q LEFT JOIN live_admissions a USING(operation)
                 WHERE a.grant_id IS NOT ?
@@ -215,8 +216,8 @@ class Store:
         with self.db:
             self.db.execute("UPDATE turns SET attempt=? WHERE operation=?", (attempt, op))
 
-    def tool(self, op, call, *, name="spike_effect", arguments=None, native_seq=None, source="dsh"):
-        with self.db:
+    def tool(self, op, call, *, name="spike_effect", arguments=None, native_seq=None, source="dsh", join=False):
+        with (nullcontext() if join else self.db):
             inserted = self.db.execute("""
                 INSERT INTO tool_executions VALUES (?,?,?,'synthetic_local','unknown',NULL,NULL)
                 ON CONFLICT(operation,call_id) DO NOTHING
@@ -227,22 +228,25 @@ class Store:
                             content=json.dumps({"name": name, "arguments": arguments}, ensure_ascii=True))
             return bool(inserted)
 
-    def receipt(self, op, call, proof):
+    def receipt(self, op, call, proof, *, text_worker=False, join=False):
         effect = proof.get("state")
         result = "succeeded" if effect == "succeeded" else (
             "failed" if effect == "unknown" and proof.get("outcome") == "failed" else None
         )
         seq = proof.get("eventSeq")
-        if not (result in ("succeeded", "failed") and proof.get("source") == "dsh-session-log"
+        expected = "text-worker-journal" if text_worker else "dsh-session-log"
+        if text_worker and (result != "failed" or proof.get("result") != "UNKNOWN_TOOL"):
+            return
+        if not (result in ("succeeded", "failed") and proof.get("source") == expected
                 and type(seq) is int and seq >= 0):
             return
-        with self.db:
+        with (nullcontext() if join else self.db):
             updated = self.db.execute("""
                 UPDATE tool_executions SET state=?,result_state=?,evidence_seq=?
                 WHERE operation=? AND call_id=? AND result_state IS NULL
             """, ("succeeded" if result == "succeeded" else "unknown", result, seq, op, call)).rowcount
             if updated:
-                self.record(op, "tool_result:" + call, "tool_result", "dsh_session_log",
+                self.record(op, "tool_result:" + call, "tool_result", "core" if text_worker else "dsh_session_log",
                             session=self.native_turn(op)["session"], native_id=call, native_seq=seq,
                             state=result, content=proof.get("result"), occurred_at=proof.get("occurredAt"))
 
@@ -285,8 +289,8 @@ class Store:
             WHERE q.operation=? AND q.context_generation<>d.context_generation
         """, (op,)).fetchone() is not None
 
-    def settle(self, op, state, messages, *, source="dsh", native_seq=None, cause=None):
-        with self.db:
+    def settle(self, op, state, messages, *, source="dsh", native_seq=None, cause=None, join=False):
+        with (nullcontext() if join else self.db):
             if not self.db.in_transaction:
                 self.db.execute("BEGIN IMMEDIATE")
             turn = self.native_turn(op)

@@ -22,7 +22,7 @@ static NSString *stateName(NSString *state) {
     return @{@"ready":@"本机运行时已就绪", @"disabled":@"已停用", @"applying":@"应用中",
              @"invalid_configuration":@"配置无效", @"approval_required":@"需要重新核对", @"unconfigured":@"未配置", @"configuration_changed":@"磁盘配置已变化，需重新核对",
              @"credential_missing":@"当前 Host 缺少匹配凭据", @"credential_source_mismatch":@"DSH 凭据来源不匹配",
-             @"sdk_ready":@"等待显式聊天", @"completed":@"最近回复已完成",
+             @"route_ready":@"等待显式聊天，服务待验证", @"sdk_ready":@"等待显式聊天", @"completed":@"最近回复已完成",
              @"authentication":@"供应商鉴权失败", @"unsupported":@"此 Host 版本仅支持查看模式",
              @"apply_failed":@"应用失败", @"applied":@"已应用", @"failed":@"失败",
              @"reviewed":@"已离线核对", @"version_conflict":@"配置已变化，草稿已保留，请重新核对",

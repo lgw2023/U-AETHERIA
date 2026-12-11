@@ -223,7 +223,7 @@ static NSString *failure(NSString *code) {
     NSDictionary *states = @{@"disabled":@"已配置，未启用", @"unconfigured":@"未配置",
         @"invalid_configuration":@"配置无效", @"approval_required":@"需重新确认接收范围",
         @"credential_missing":@"缺少凭据", @"credential_source_mismatch":@"凭据来源不匹配",
-        @"configuration_changed":@"配置已变更，需重新核对", @"enabled":@"正在连接", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
+        @"configuration_changed":@"配置已变更，需重新核对", @"enabled":@"正在连接", @"route_ready":@"可发送，服务待验证", @"sdk_ready":@"可发送，服务待验证", @"authenticating":@"正在连接或鉴权",
         @"streaming":@"服务已连接，正在回复", @"completed":@"已完成文字回合",
         @"context_invalidated":personaConfigured ? @"上下文依据已变更，原回复已撤回" : @"记忆已变更，原回复已撤回",
         @"authentication":@"鉴权失败", @"model_unavailable":@"模型不可用",

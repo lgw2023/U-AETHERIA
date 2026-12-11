@@ -10,12 +10,9 @@ import signal
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
-from unittest.mock import patch
 import uuid
 
 from aetheria_m0.__main__ import request
-from aetheria_m0.adapters import DSHAdapter
 from aetheria_m0.live import CATEGORIES, MEMORY_CATEGORIES, read_route, route_persona_enabled
 from m0.tests.cognitive_integration import discarded
 from m0.tests.identity_integration import create, expect_rejected, history, send, seeing_delta, state
@@ -55,6 +52,10 @@ async def run(root, dsh, endpoint, categories=CATEGORIES):
     stored.write_text("version: 1\nrefs:\n  AETHERIA_TRIAL_KEY: shadow-fixture\n")
     stored.chmod(0o600)
     with host(root, dsh, env):
+        pending = await ready(root)
+        assert pending["route_ready"] and not pending["text_worker_ready"]
+        _, scope = await create(root, "A41 credential precedence")
+        await send(root, scope, "shadowed", "shadowed")
         await eventually(lambda: request(root, "status"), lambda r: r["runtime"] == "credential_source_mismatch",
                          "managed store shadow was not refused")
         assert not endpoint.requests
@@ -98,7 +99,7 @@ async def run(root, dsh, endpoint, categories=CATEGORIES):
         await state(root, scope, "cancel", "cancelled")
 
         await ready(root)
-        await cold_recovery(root, scope, endpoint, dsh, cfg, env)
+        await cold_recovery(root, scope, endpoint, cfg)
         await send(root, scope, "lost", "a7-fixture-disconnect")
         await failure(root, scope, "lost", "disconnected")
         endpoint.failures.update(limited=(429, "rate_limit_error"), unknown=(418, "unmapped"),
@@ -257,17 +258,14 @@ async def exercise_live_memory(root, dsh):
 
                 await eventually(core_stopped, lambda s: s.startswith(b"T"), "Core did not pause after forget")
                 cold_gate.set()
-                with patch.dict(os.environ, {mem_cfg["credential_ref"]: endpoint.key}):
-                    runtime = SimpleNamespace(live=read_route(root), state=root, dsh=dsh, node=shutil.which("node"),
-                                              provider_port=None, fixture_faults=False)
-                    target = [{"messageId": old_turn["message"], "turn": old_turn["turn"], "terminal": True}]
-                    async with DSHAdapter.open(runtime, "m0-" + uuid.uuid4().hex) as witness:
-                        async def persisted():
-                            rows = [r async for r in witness.reconcile_session(old_turn["session"], target)]
-                            return rows[0] if rows else {}
+                marker = (root / "live-runtime" / mem_cfg["approved_scope"] / "witness"
+                          / f'proof-{old_turn["session"]}.json')
 
-                        saved = await eventually(persisted, lambda r: r.get("state") == "known",
-                                                 "DSH did not persist stale live terminal")
+                async def persisted():
+                    return json.loads(marker.read_bytes())["outcome"] if marker.is_file() else {}
+
+                saved = await eventually(persisted, lambda row: row.get("state") == "known",
+                                         "Worker did not persist the live terminal")
                 assert saved["kind"] == "completed" and [m["text"] for m in saved["messages"]] == ["preview 工作日：周二"]
                 os.kill(core_pid, signal.SIGKILL)
                 killed = True
@@ -299,24 +297,20 @@ async def failure(root, scope, op, reason, *, timeout=22):
     assert causes == [reason], (op, causes)
 
 
-async def cold_recovery(root, scope, endpoint, dsh, cfg, env):
+async def cold_recovery(root, scope, endpoint, cfg):
     gate = endpoint.hold("cold")
     await send(root, scope, "cold", "cold")
     await seeing_delta(root, scope, "cold")
     initial = await request(root, "status")
     pid = initial["core_pid"]
     old = await request(root, "get", **scope, operation="cold")
-    target = [{"messageId": old["message"], "turn": old["turn"], "terminal": True}]
+    marker = root / "live-runtime" / cfg["approved_scope"] / "witness" / f'proof-{old["session"]}.json'
     os.kill(pid, signal.SIGSTOP)
     try:
         gate.set()
-        with patch.dict(os.environ, {cfg["credential_ref"]: env[cfg["credential_ref"]]}):
-            runtime = SimpleNamespace(live=read_route(root), state=root, dsh=dsh, node=shutil.which("node"),
-                                      provider_port=None, fixture_faults=False)
-            async with DSHAdapter.open(runtime, "m0-" + uuid.uuid4().hex) as witness:
-                async def saved():
-                    return [r async for r in witness.reconcile_session(old["session"], target)]
-                await eventually(saved, lambda rows: rows and rows[0].get("kind") == "completed", "missing cold proof")
+        async def published():
+            return marker.is_file()
+        await eventually(published, bool, "missing durable text proof")
         os.kill(pid, signal.SIGKILL)
         await ready(root, lambda r: r["core_pid"] != pid)
     finally:
@@ -328,6 +322,7 @@ async def cold_recovery(root, scope, endpoint, dsh, cfg, env):
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     parser = argparse.ArgumentParser()
     parser.add_argument("--dsh", required=True, type=Path)
     args = parser.parse_args()
