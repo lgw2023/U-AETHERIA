@@ -50,6 +50,16 @@ async def discarded(root, scope, operation, reason):
     return [row["state"] for row in terminal]
 
 
+async def read_text_terminal(root, turn):
+    marker = root / "live-runtime" / turn["route"]["grant"] / "witness" / f'proof-{turn["session"]}.json'
+
+    async def persisted():
+        return json.loads(marker.read_bytes())["outcome"] if marker.is_file() else {}
+
+    return await eventually(persisted, lambda row: row.get("state") == "known",
+                            "Worker did not persist the live terminal")
+
+
 async def cold_forget(root, endpoint, config, scope, forget, *, expected_reply="preview 喜欢：红茶",
                       invalidation="memory_forgotten"):
     operation, text = "cold-cognitive", "cognitive:cold-cognitive 红茶"
@@ -66,16 +76,19 @@ async def cold_forget(root, endpoint, config, scope, forget, *, expected_reply="
 
         await eventually(stopped, lambda row: row.startswith(b"T"), "Core did not stop after forgetting")
         hold.set()
-        runtime = SimpleNamespace(node=config.node.resolve(), dsh=config.dsh.resolve(), state=root,
-                                  fixture_faults=False, provider_port=endpoint.server_port, live=getattr(config, "live", None))
-        target = [{"messageId":old["message"], "turn":old["turn"], "terminal":True}]
-        async with DSHAdapter.open(runtime, "m0-"+uuid4().hex) as witness:
-            async def read_native():
-                rows = [row async for row in witness.reconcile_session(old["session"], target)]
-                return rows[0] if rows else {}
-
-            original = await eventually(read_native, lambda row: row.get("state")=="known",
-                                        "DSH never persisted the stale terminal")
+        if (old.get("route") or {}).get("grant"):
+            original = await read_text_terminal(root, old)
+        else:
+            runtime = SimpleNamespace(node=config.node.resolve(), dsh=config.dsh.resolve(), state=root,
+                                      fixture_faults=False, provider_port=endpoint.server_port, live=getattr(config, "live", None))
+            target = [{"messageId":old["message"], "turn":old["turn"], "terminal":True}]
+            async with DSHAdapter.open(runtime, "m0-"+uuid4().hex) as witness:
+                async def read_native():
+                    rows = [row async for row in witness.reconcile_session(old["session"], target)]
+                    return rows[0] if rows else {}
+    
+                original = await eventually(read_native, lambda row: row.get("state")=="known",
+                                            "DSH never persisted the stale terminal")
         check(original["kind"]=="completed" and [m["text"] for m in original["messages"]]==[expected_reply],
               "native proof did not contain the dispatched reply")
         os.kill(pid, signal.SIGKILL)

@@ -14,7 +14,7 @@ import uuid
 
 from aetheria_m0.__main__ import request
 from aetheria_m0.live import CATEGORIES, MEMORY_CATEGORIES, read_route, route_persona_enabled
-from m0.tests.cognitive_integration import discarded
+from m0.tests.cognitive_integration import discarded, read_text_terminal
 from m0.tests.identity_integration import create, expect_rejected, history, send, seeing_delta, state
 from m0.tests.integration import eventually, gone, ready
 from m0.tests.provider import provider
@@ -99,7 +99,7 @@ async def run(root, dsh, endpoint, categories=CATEGORIES):
         await state(root, scope, "cancel", "cancelled")
 
         await ready(root)
-        await cold_recovery(root, scope, endpoint, cfg)
+        await cold_recovery(root, scope, endpoint)
         await send(root, scope, "lost", "a7-fixture-disconnect")
         await failure(root, scope, "lost", "disconnected")
         endpoint.failures.update(limited=(429, "rate_limit_error"), unknown=(418, "unmapped"),
@@ -258,14 +258,7 @@ async def exercise_live_memory(root, dsh):
 
                 await eventually(core_stopped, lambda s: s.startswith(b"T"), "Core did not pause after forget")
                 cold_gate.set()
-                marker = (root / "live-runtime" / mem_cfg["approved_scope"] / "witness"
-                          / f'proof-{old_turn["session"]}.json')
-
-                async def persisted():
-                    return json.loads(marker.read_bytes())["outcome"] if marker.is_file() else {}
-
-                saved = await eventually(persisted, lambda row: row.get("state") == "known",
-                                         "Worker did not persist the live terminal")
+                saved = await read_text_terminal(root, old_turn)
                 assert saved["kind"] == "completed" and [m["text"] for m in saved["messages"]] == ["preview 工作日：周二"]
                 os.kill(core_pid, signal.SIGKILL)
                 killed = True
@@ -297,20 +290,17 @@ async def failure(root, scope, op, reason, *, timeout=22):
     assert causes == [reason], (op, causes)
 
 
-async def cold_recovery(root, scope, endpoint, cfg):
+async def cold_recovery(root, scope, endpoint):
     gate = endpoint.hold("cold")
     await send(root, scope, "cold", "cold")
     await seeing_delta(root, scope, "cold")
     initial = await request(root, "status")
     pid = initial["core_pid"]
     old = await request(root, "get", **scope, operation="cold")
-    marker = root / "live-runtime" / cfg["approved_scope"] / "witness" / f'proof-{old["session"]}.json'
     os.kill(pid, signal.SIGSTOP)
     try:
         gate.set()
-        async def published():
-            return marker.is_file()
-        await eventually(published, bool, "missing durable text proof")
+        await read_text_terminal(root, old)
         os.kill(pid, signal.SIGKILL)
         await ready(root, lambda r: r["core_pid"] != pid)
     finally:

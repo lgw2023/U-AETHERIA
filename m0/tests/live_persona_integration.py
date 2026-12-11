@@ -112,6 +112,7 @@ async def main(dsh):
 
 
 if __name__ == "__main__":
+    os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--dsh", type=Path, required=True)
     asyncio.run(main(cli.parse_args().dsh.resolve()))
