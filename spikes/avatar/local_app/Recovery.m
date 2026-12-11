@@ -1,7 +1,6 @@
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
-#import <spawn.h>
-#import <sys/wait.h>
+#import <unistd.h>
 
 int main(int argc, char **argv) {
     @autoreleasepool {
@@ -29,13 +28,9 @@ int main(int argc, char **argv) {
         char *const command[] = {(char *)python.fileSystemRepresentation, "-I", "-B",
             (char *)entry.fileSystemRepresentation, argv[1], argv[2], NULL};
         char *const environment[] = {"PATH=/usr/bin:/bin", "LANG=en_US.UTF-8", NULL};
-        pid_t child;
-        if (posix_spawn(&child, command[0], NULL, NULL, command, environment))
-            return 4;
-        int status;
-        while (waitpid(child, &status, 0) < 0) {
-            if (errno != EINTR) return 4;
-        }
-        return WIFEXITED(status) ? WEXITSTATUS(status) : 4;
+        // Preserve the invocation PID so interruption closes the offline locks.
+        execve(command[0], command, environment);
+        perror("Could not start the pinned recovery runtime");
+        return 4;
     }
 }
