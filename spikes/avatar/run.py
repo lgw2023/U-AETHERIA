@@ -13,6 +13,7 @@ from pathlib import Path
 import secrets
 import select
 import socket
+import stat
 import subprocess
 import tempfile
 import threading
@@ -32,6 +33,59 @@ LIBS = {
     "index.min.js": "c6a16464c7e9295e9d21998e4dc5c6b8baffb17737953f811546e33024391f9e",
 }
 BUNDLE = "org.uaetheria.spikeb.renderer"
+
+
+def socket_identity(path):
+    info = path.lstat()
+    if not stat.S_ISSOCK(info.st_mode):
+        raise OSError("Host control path is not a socket")
+    return info.st_dev, info.st_ino
+
+
+@contextmanager
+def chat_relay_ready(path, upstream, downstream):
+    """Wait for stream input or loss of the private Unix socket name."""
+    if not hasattr(select, "kqueue"):
+        def readable():
+            while downstream not in select.select((upstream, downstream), (), ())[0]:
+                yield
+
+        yield readable()
+        return
+
+    directory = os.open(path.parent, os.O_EVTONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        queue = select.kqueue()
+        try:
+            retired = select.KQ_NOTE_DELETE | select.KQ_NOTE_RENAME | select.KQ_NOTE_REVOKE
+            queue.control([
+                select.kevent(directory, filter=select.KQ_FILTER_VNODE,
+                              flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
+                              fflags=retired | select.KQ_NOTE_WRITE),
+                select.kevent(downstream, filter=select.KQ_FILTER_READ),
+            ], 0)
+            identity = socket_identity(path)
+
+            def readable():
+                # The socket begins unconnected. Register it after the handshake so
+                # a pre-connect readiness event cannot look like a stream EOF.
+                queue.control([select.kevent(upstream, filter=select.KQ_FILTER_READ)], 0)
+                while True:
+                    events = queue.control(None, 3)
+                    for event in events:
+                        if event.flags & select.KQ_EV_ERROR or event.ident == downstream.fileno():
+                            return
+                        if event.ident == directory:
+                            if event.fflags & retired or socket_identity(path) != identity:
+                                return
+                    if any(event.ident == upstream.fileno() for event in events):
+                        yield
+
+            yield readable()
+        finally:
+            queue.close()
+    finally:
+        os.close(directory)
 
 
 def prepare(args, catalog):
@@ -246,9 +300,12 @@ def bridge(args, catalog):
                     return
                 chat_connection = self.connection
             try:
-                with socket.socket(socket.AF_UNIX) as upstream:
+                path = secure_root(chat.state, create=False)
+                with socket.socket(socket.AF_UNIX) as upstream, chat_relay_ready(
+                    path, upstream, self.connection
+                ) as ready:
                     upstream.settimeout(IO_TIMEOUT)
-                    upstream.connect(os.fspath(secure_root(chat.state, create=False)))
+                    upstream.connect(os.fspath(path))
                     upstream.sendall(json.dumps({"method": METHOD, "version": VERSION}).encode() + b"\n")
                     first = b""
                     while b"\n" not in first and len(first) < MAX_FRAME:
@@ -272,10 +329,7 @@ def bridge(args, catalog):
                     self.send_header("X-Content-Type-Options", "nosniff")
                     self.end_headers()
                     self.wfile.write(first)
-                    while True:
-                        readable, _, _ = select.select((upstream, self.connection), (), ())
-                        if self.connection in readable:
-                            return  # EOF or unexpected input retires this one-way lease.
+                    for _ in ready:
                         frame = upstream.recv(MAX_FRAME)
                         if not frame:
                             return
