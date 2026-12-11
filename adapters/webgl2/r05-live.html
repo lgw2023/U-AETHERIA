@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Avatar Studio R05 · 栖光 S05 步态</title>
+  <link rel="stylesheet" href="/studio.css">
+  <link rel="stylesheet" href="/live.css">
+  <script type="module" src="/live-page.mjs"></script>
+</head>
+<body>
+  <main class="live-layout r05">
+    <header class="live-heading">
+      <h1>栖光 S05 步态</h1>
+      <span>Avatar Studio R05</span>
+    </header>
+    <div class="live-stage">
+      <aside class="live-controls">
+        <div class="live-buttons">
+          <button id="play" disabled>播放</button>
+          <button id="pause" disabled>暂停</button>
+          <button id="stop" disabled>停止</button>
+        </div>
+        <label for="speed">速度</label>
+        <select id="speed" disabled>
+          <option value="low">低速</option>
+          <option value="high">高速</option>
+        </select>
+        <output id="status-motion" role="status">正在加载注册纹理</output>
+        <dl>
+          <div class="metric"><dt>世界根位移</dt><dd id="root">—</dd></div>
+          <div class="metric"><dt>支撑</dt><dd id="support">—</dd></div>
+        </dl>
+      </aside>
+      <div class="r05-stage">
+        <figure><canvas width="186" height="248" aria-label="186×248 预览"></canvas><figcaption>186 × 248</figcaption></figure>
+        <figure><canvas width="372" height="496" aria-label="372×496 预览"></canvas><figcaption>372 × 496</figcaption></figure>
+      </div>
+    </div>
+  </main>
+</body>
+</html>

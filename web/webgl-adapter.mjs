@@ -165,7 +165,12 @@ export class WebGLPoseRenderer {
             invariant(!this.disposed && !gl.isContextLost(), 'Renderer unavailable during upload');
             invariant(bitmap.width === part.bounds[2] - part.bounds[0] &&
                       bitmap.height === part.bounds[3] - part.bounds[1], 'Texture registration mismatch');
+            const uploadStarted = performance.now();
             texture = this.allocateTexture(bitmap.width, bitmap.height, bitmap);
+            this.report.layerTextureUploadMs = (this.report.layerTextureUploadMs ?? 0) +
+              performance.now() - uploadStarted;
+            this.report.layerTextureUploadBytes = (this.report.layerTextureUploadBytes ?? 0) +
+              bitmap.width * bitmap.height * 4;
             this.textures.set(input.key, texture);
           } finally {
             bitmap.close();
@@ -199,19 +204,20 @@ export class WebGLPoseRenderer {
     this.report.textureBytes += width * height;
   }
 
-  uploadClips(pixels) {
+  uploadClips(regions) {
     const gl = this.gl;
-    const [width, height] = this.clipAtlasSize;
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, this.clipTexture);
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, pixels);
+    for (const {x, y, width, height, data} of regions) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, x, y, width, height, gl.RED, gl.UNSIGNED_BYTE, data);
+    }
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.activeTexture(gl.TEXTURE0);
     invariant(gl.getError() === gl.NO_ERROR, 'Clip atlas upload failed');
   }
 
-  draw(frame, {forcePresent = false, synchronize = false, clipAtlas = null} = {}) {
+  draw(frame, {forcePresent = false, synchronize = false, clipAtlas = null, clipUpdates = null} = {}) {
     const gl = this.gl;
     invariant(!this.disposed && !gl.isContextLost(), 'Renderer is unavailable');
     const {width, height} = this.canvas;
@@ -222,6 +228,14 @@ export class WebGLPoseRenderer {
     const [clipWidth, clipHeight] = this.clipAtlasSize ?? [0, 0];
     invariant(clipAtlas === null || (this.clipTexture && clipAtlas instanceof Uint8Array &&
       clipAtlas.length === clipWidth * clipHeight), 'Invalid clip atlas pixels');
+    invariant(clipUpdates === null || (this.clipTexture && clipAtlas === null && Array.isArray(clipUpdates) &&
+      clipUpdates.every(({x, y, width: w, height: h, data}) =>
+        [x, y, w, h].every(Number.isSafeInteger) && x >= 0 && y >= 0 && w > 0 && h > 0 &&
+        x + w <= clipWidth && y + h <= clipHeight && data instanceof Uint8Array && data.length === w * h)),
+    'Invalid clip update');
+    const uploads = clipAtlas === null ? clipUpdates : [{
+      x: 0, y: 0, width: clipWidth, height: clipHeight, data: clipAtlas,
+    }];
     const layerOrder = this.layers.keys();
     const meshes = this.dynamicLayers ? new Map() : null;
     for (const {id, matrix, opacity, vertices, clip} of frame.parts) {
@@ -232,7 +246,7 @@ export class WebGLPoseRenderer {
       invariant(a * d - b * c >= 1e-4 * Math.hypot(a, b, c, d) && a * d > b * c, 'Folded pose target');
       if (clip) {
         const [, , w, h, x, y] = clip;
-        invariant(clipAtlas && clip.length === 6 && clip.every(Number.isSafeInteger) &&
+        invariant(uploads && clip.length === 6 && clip.every(Number.isSafeInteger) &&
           w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= clipWidth && y + h <= clipHeight, 'Invalid clip region');
       }
       const layer = meshes && this.layers.get(id);
@@ -242,12 +256,14 @@ export class WebGLPoseRenderer {
       }
     }
     const partsKey = frame.parts.map(p => p.opacity === 0 ? p.id :
-      [p.id, p.opacity, meshes?.get(p.id)?.key ?? p.matrix.join(',')].join(',')).join('|');
+      [p.id, p.opacity, p.clip?.join(',') ?? '', meshes?.get(p.id)?.key ?? p.matrix.join(',')].join(',')).join('|');
     const key = rootX || rootY ? rootX + ',' + rootY + '|' + partsKey : partsKey;
-    if (clipAtlas === null && this.frameKey === key) {
+    if (!uploads?.length && this.frameKey === key) {
       this.report.cacheHits++;
       if (forcePresent) this.present();
     } else {
+      const started = performance.now();
+      const previousUploadsMs = (this.report.clipUploadMs ?? 0) + (this.report.meshUploadMs ?? 0);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.cache);
       gl.viewport(0, 0, width, height);
       gl.clearColor(0, 0, 0, 0);
@@ -258,7 +274,14 @@ export class WebGLPoseRenderer {
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(this.uniforms.partTexture, 0);
       gl.uniform2f(this.uniforms.stageOffset, rootX, rootY);
-      if (clipAtlas !== null) this.uploadClips(clipAtlas);
+      if (uploads?.length) {
+        const uploadStart = performance.now();
+        this.uploadClips(uploads);
+        this.report.clipUploadMs = (this.report.clipUploadMs ?? 0) + performance.now() - uploadStart;
+        this.report.clipUploadBytes = (this.report.clipUploadBytes ?? 0) +
+          uploads.reduce((total, region) => total + region.data.length, 0);
+        this.report.clipUploads = (this.report.clipUploads ?? 0) + uploads.length;
+      }
       for (const {id, matrix, opacity, clip} of frame.parts) {
         if (!opacity) continue;
         const part = this.layers.get(id);
@@ -283,9 +306,13 @@ export class WebGLPoseRenderer {
         gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_SHORT, 0);
       }
       gl.bindVertexArray(null);
-      this.frameKey = clipAtlas === null ? key : null;
+      this.frameKey = key;
       this.report.draws++;
       this.present();
+      const drawMs = performance.now() - started;
+      const uploadMs = (this.report.clipUploadMs ?? 0) + (this.report.meshUploadMs ?? 0) - previousUploadsMs;
+      this.report.drawSubmitMs = (this.report.drawSubmitMs ?? 0) + drawMs;
+      this.report.drawCommandsMs = (this.report.drawCommandsMs ?? 0) + Math.max(0, drawMs - uploadMs);
     }
     if (synchronize) return this.read();
     return null;

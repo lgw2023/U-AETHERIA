@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Avatar Studio Mask Recipe v1",
+  "type": "object",
+  "required": ["version", "inputs", "curves", "layers", "rules"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": 1},
+    "inputs": {
+      "type": "object",
+      "maxProperties": 32,
+      "additionalProperties": {"type": "number", "exclusiveMinimum": 0, "maximum": 128}
+    },
+    "curves": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array", "minItems": 1, "maxItems": 64,
+        "items": {
+          "type": "array", "minItems": 2, "items": false,
+          "prefixItems": [{"type": "number"}, {"type": "number", "minimum": 0, "maximum": 1}]
+        }
+      }
+    },
+    "layers": {
+      "type": "object", "maxProperties": 64, "additionalProperties": {"$ref": "#/$defs/layer"}
+    },
+    "rules": {
+      "type": "array", "maxItems": 64,
+      "items": {"oneOf": [{"$ref": "#/$defs/reveal"}, {"$ref": "#/$defs/seam"}, {"$ref": "#/$defs/coverage"}]}
+    }
+  },
+  "$defs": {
+    "layer": {
+      "type": "object", "required": ["box"], "additionalProperties": false,
+      "dependentRequired": {"curve": ["input"], "padRest": ["curve"]},
+      "properties": {
+        "box": {
+          "type": "array", "minItems": 4, "maxItems": 4,
+          "items": {"type": "integer", "minimum": -8192, "maximum": 8192}
+        },
+        "input": {"type": "string"}, "curve": {"type": "string"}, "padRest": {"const": true}
+      }
+    },
+    "reveal": {
+      "type": "object", "required": ["kind", "target", "alpha"], "additionalProperties": false,
+      "properties": {"kind": {"const": "reveal"}, "target": {"type": "string"}, "alpha": {"$ref": "#/$defs/expression"}}
+    },
+    "seam": {
+      "type": "object",
+      "required": ["kind", "target", "donor", "strength", "edgeWidth", "edgeAlpha", "minSolid", "donorFloor", "protectRows"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "seam"}, "target": {"type": "string"}, "donor": {"type": "string"},
+        "strength": {"type": "number", "minimum": 0, "maximum": 1},
+        "edgeWidth": {"type": "number", "exclusiveMinimum": 0, "maximum": 32},
+        "edgeAlpha": {"type": "integer", "minimum": 1, "maximum": 255},
+        "minSolid": {"type": "integer", "minimum": 1},
+        "donorFloor": {"type": "integer", "minimum": 0, "maximum": 254},
+        "protectRows": {
+          "type": "array",
+          "items": {
+            "type": "array", "minItems": 2, "maxItems": 2, "items": {"type": "integer"}
+          }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object", "required": ["kind", "target", "donor", "threshold", "opacity"], "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "coverage"}, "target": {"type": "string"}, "donor": {"type": "string"},
+        "threshold": {"type": "integer", "minimum": 1, "maximum": 255}, "opacity": {"$ref": "#/$defs/expression"}
+      }
+    },
+    "expression": {
+      "oneOf": [
+        {"type": "number", "minimum": -1000000, "maximum": 1000000},
+        {
+          "type": "array", "minItems": 1, "items": false,
+          "prefixItems": [{"enum": ["x", "y"]}]
+        },
+        {
+          "type": "array", "minItems": 3, "items": false,
+          "prefixItems": [{"const": "state"}, {"type": "string"}, {"enum": [0, 1]}]
+        },
+        {
+          "type": "array", "minItems": 3, "items": false,
+          "prefixItems": [{"const": "curve"}, {"type": "string"}, {"$ref": "#/$defs/expression"}]
+        },
+        {
+          "type": "array", "minItems": 2, "items": false,
+          "prefixItems": [{"enum": ["abs", "smooth", "alpha8"]}, {"$ref": "#/$defs/expression"}]
+        },
+        {
+          "type": "array", "minItems": 3, "items": false,
+          "prefixItems": [
+            {"enum": ["+", "-", "*", "/", "min", "max", "length"]},
+            {"$ref": "#/$defs/expression"}, {"$ref": "#/$defs/expression"}
+          ]
+        },
+        {
+          "type": "array", "minItems": 4, "items": false,
+          "prefixItems": [
+            {"enum": ["clamp", "interval"]}, {"$ref": "#/$defs/expression"},
+            {"$ref": "#/$defs/expression"}, {"$ref": "#/$defs/expression"}
+          ]
+        }
+      ]
+    }
+  }
+}
