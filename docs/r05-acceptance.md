@@ -37,29 +37,34 @@ S04 扩步试片沿用 G02 的冻结注册、纹理、A128 限制和绘序。它
 
 ## 工程与复跑
 
-使用 Python 3.13、R04 所用的 LOCO 锁定环境、本地 Chrome/Playwright、Node.js 和 ffmpeg。命令在 R05 仓库根执行。每次为专项输出指定新目录。
+命令在 R05 仓库根执行。使用 Python 3.13 加载 Studio 的 `requirements.txt`、LOCO 的 `requirements.lock` 及 Playwright。浏览器验收需要本机 Chrome，检查脚本还调用本机 Node.js 和 ffmpeg。下列变量使用 R04 本机验收环境，其他机器可替换为已安装的同等环境和冻结输入目录。每次为专项输出指定新目录。
 
 ```sh
 export R04=${SSD1}/U-AETHERIA-Avatar-Studio-R04
 export LOCO=${SSD1}/Qiguang-C03-LOCO-R02-B
 export R05=${SSD1}/U-AETHERIA-Avatar-Studio-R05
+export R03_CHECKOUT=${SSD1}/.codex/worktrees/avatar-studio-r03/U-AETHERIA-Avatar-Studio
+export C03_INPUT=${SSD1}/.codex/worktrees/avatar-studio-r02/U-AETHERIA-Avatar-Studio/private/c03-r02/input
+export STUDIO_PY="$R03_CHECKOUT/.venv/bin/python"
 export PYTHONPATH=".:$LOCO"
 export PYTHONDONTWRITEBYTECODE=1
-python adapters/webgl2/r05_live.py "$R04/assets" "$R05/live-package" --serve
+"$STUDIO_PY" adapters/webgl2/r05_live.py "$R04/assets" "$R05/live-package" --serve
 ```
 
 实时服务打印 loopback 预览 URL。用速度选择及播放、暂停、继续、停止观察两个实际绘制尺寸。启用正式角色素材的前提是本机冻结输入通过身份校验。
 
 ```sh
-python adapters/webgl2/r05_live.py "$R04/assets" "$R05/recheck"
-python adapters/loco/r05_speed_probe.py "$R04/assets" "$R05/speed-recheck"
+"$STUDIO_PY" adapters/webgl2/r05_live.py "$R04/assets" "$R05/recheck"
+"$STUDIO_PY" adapters/loco/r05_speed_probe.py "$R04/assets" "$R05/speed-recheck"
 node adapters/loco/r05-upper-witness.mjs "$R04/final-recheck"
-python adapters/webgl2/r05_soak.py "$R04/assets" "$R05/recheck/package" "$R05/soak-recheck.json"
+"$STUDIO_PY" adapters/webgl2/r05_soak.py "$R04/assets" "$R05/recheck/package" "$R05/soak-recheck.json"
 R03_S04_TRACE="$R03_CHECKOUT/evidence/s04-controls-g02.json" \
-  python scripts/local_checks.py --output-parent "$R05/checks"
-python scripts/c03_mesh.py "$C03_INPUT/recipe.json" "$R05/c03-build-recheck"
-python adapters/webgl2/c03_mesh.py "$R05/c03-build-recheck/build-a/current" "$R05/c03-gpu-recheck"
+  "$STUDIO_PY" scripts/local_checks.py --output-parent "$R05/checks"
+"$STUDIO_PY" scripts/c03_mesh.py "$C03_INPUT/recipe.json" "$R05/c03-build-recheck"
+"$STUDIO_PY" adapters/webgl2/c03_mesh.py "$R05/c03-build-recheck/build-a/current" "$R05/c03-gpu-recheck"
 ```
+
+退出码为 0 时检查 `recheck/mask-parity.json` 的 `failures` 和 `alphaValues`，以及 `recheck/leg-chain-quality.json` 的 `neutral`、`topology_peak`、`control` 和 `released`。该目录还包含每帧成本和两个尺寸的实际样片。`recheck/package/mask-recipe.json` 列出参与供体取样的注册图层及固定 Alpha，`chart.json` 给出 PNG 散列和素材图层。R04 的 `final-recheck` 是冻结原生控制复跑目录。需要重建时可按 [R04 复跑命令](r04-acceptance.md) 运行 `r04_controls.py`，再把该输出目录传给上半身复核入口。常驻实测读 `soak-recheck.json` 的 `start`、`end`、`elapsed_s`、`samples` 与 `final.released`。
 
 C03 重建两次比较 89 份文件，81 张冻结纹理和中性 PNG 一致，WebGL2 在 129 个登记姿势回归中检查了中性像素、发梢形变和折叠保护。R03 单任务在途、generation 与 282 帧真实 S04 回放进入 checkout 检查。R02 回退依赖及冻结 D16 profile 使用既有通过证据和当前文件身份校验。
 
