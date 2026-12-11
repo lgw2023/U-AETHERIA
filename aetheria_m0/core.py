@@ -57,6 +57,7 @@ class Core:
         self.text_order = asyncio.Lock()
         self.text_database = None
         self.text_database_drift = False
+        self.text_credential = (None, None, None)
         if getattr(config, "adapter", None) == "live":
             self.text_database = text_authority.database_identity(config.state / "core.sqlite")
             self.text_data_version = text_authority.data_version(store)
@@ -166,6 +167,18 @@ class Core:
             self.wake.set()
             raise ProtocolError("external_database_drift")
 
+    def check_text_credential(self):
+        try:
+            stable = text_authority.credential_identity(self) == self.text_credential
+        except (OSError, ValueError, TypeError, KeyError, ProtocolError):
+            stable = False
+        if not stable:
+            self.deltas.clear()
+            self.retire_session = True
+            self.runtime_state = self.connection = "credential_source_mismatch"
+            self.wake.set()
+            raise ProtocolError("credential_source_mismatch")
+
     @asynccontextmanager
     async def text_session(self, session):
         worker = self.text_worker
@@ -181,6 +194,11 @@ class Core:
 
     async def supervise(self):
         if self.live:
+            try:
+                self.text_credential = text_authority.credential_identity(self)
+            except (OSError, ValueError, TypeError, KeyError, ProtocolError):
+                self.runtime_state = self.connection = "credential_source_mismatch"
+                return
             worker = self.text_worker = TextWorker(self.config, self.generation)
             try:
                 await self.supervise_sessions()
@@ -370,6 +388,7 @@ class Core:
                 self.wake.clear()
                 if self.live:
                     self.check_text_database()
+                    self.check_text_credential()
                     self.live.check(self.config.state)
                     if self.runtime_state == "unavailable":
                         return False
@@ -430,6 +449,7 @@ class Core:
                                                  return_when=asyncio.FIRST_COMPLETED)
                     if self.live:
                         self.check_text_database()
+                        self.check_text_credential()
                         self.live.check(self.config.state)
                     if self.live and self.retire_session:
                         return True
@@ -795,6 +815,8 @@ class Core:
         async with self.text_order:
             if request.get("method") in ("submit", "events", "stream_prefix"):
                 self.check_text_database()
+                if self.runtime_state == "ready":
+                    self.check_text_credential()
             return await self.dispatch_command(request)
 
     async def dispatch_command(self, request):

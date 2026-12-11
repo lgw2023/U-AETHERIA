@@ -183,8 +183,7 @@ def verify(core, row, *, offline=False):
                 or authority["url"] != messages_url(route["endpoint"]) or authority["budget"] != route["max_calls"]
                 or not credible_generation(core, authority, route, offline=offline)
                 or authority["operation"] != op or
-                tuple(authority[k] for k in IDS) != (session,row["message"],row["turn"],row["attempt"])
-                or not turn_snapshot_live(core.store, scope, metadata, recipient=core.effective_recipient)):
+                tuple(authority[k] for k in IDS) != (session, row["message"], row["turn"], row["attempt"])):
             return None
         root = core.live.runtime_root(core.config.state)
         for directory in (root.parent, root, root / "witness"):

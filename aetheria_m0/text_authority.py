@@ -61,6 +61,19 @@ def credential_stamp(core, account):
         return None
 
 
+def credential_identity(core):
+    if not core.live or not core.live.enabled or BINDING not in os.environ:
+        return None, None, None
+    route = core.live.public
+    if json.loads(os.environ[BINDING]) != target(core.settings.scope, route):
+        raise ProtocolError("credential_target_mismatch")
+    generation = os.getenv(GENERATION)
+    if not generation:
+        raise ProtocolError("credential_generation_missing")
+    account = credential_account(core, route)
+    return account, credential_stamp(core, account), generation
+
+
 def valid_database(core):
     if core.text_database is None:
         return True
@@ -115,17 +128,9 @@ def permit(core, frame, row):
             or route != core.live.snapshot() or not turn_snapshot_live(
                 core.store, scope, metadata, dispatch=True, recipient=core.effective_recipient)):
         raise ProtocolError("handoff_denied")
-    account = stamp = generation = None
-    if BINDING in os.environ:
-        if json.loads(os.environ[BINDING]) != target(core.settings.scope, core.live.public):
-            raise ProtocolError("credential_target_mismatch")
-        generation = os.environ[GENERATION]
-        if not generation:
-            raise ProtocolError("credential_generation_missing")
-        account = credential_account(core, core.live.public)
-        stamp = credential_stamp(core, account)
-        # A native save may publish its new stamp before a Keychain transaction
-        # fails. Such a stamp cannot vouch for offline use of this loaded item.
+    account, stamp, generation = credential_identity(core)
+    if (account, stamp, generation) != core.text_credential:
+        raise ProtocolError("credential_generation_changed")
     now_ns, wall_ns = monotonic_ns(), time_ns()
     if abs(wall_ns - now_ns - core.text_wall_offset) > 50_000_000:
         raise ProtocolError("clock_discontinuity")
