@@ -126,9 +126,13 @@ class DSHAdapter:
                 f"      name: {json.dumps(str(BRIDGE))}\n"
             )
             command = [config.node, *preload, config.dsh, "--profile", "sdk", "--patch", patch]
+        observer = getattr(config, "observe_dedicated_write", None)
+        purpose = ("proactive" if proactive else "extraction" if extraction else
+                   "reflection" if reflection else "continuous" if continuous else None)
+        boundary = observer(purpose, session) if observer and purpose else nullcontext()
         parent, child = socket.socketpair()
         events = asyncio.Queue(maxsize=64)
-        with parent, child:
+        with parent, child, boundary:
             env.update(DEEPSEEK_BASE_URL=base, AETHERIA_M0="1",
                        AETHERIA_M0_FAULTS="1" if config.fixture_faults else "0",
                        AETHERIA_SPIKE_FD=str(child.fileno()), AETHERIA_SPIKE_SESSION=session,
@@ -165,11 +169,7 @@ class DSHAdapter:
                         raise ProtocolError("dsh_handshake")
                     if live and not (await bridge.call("credentialSource"))["selected"]:
                         raise ProtocolError("credential_source_mismatch")
-                observer = getattr(config, "observe_dedicated_write", None)
-                purpose = ("proactive" if proactive else "extraction" if extraction else
-                           "reflection" if reflection else "continuous" if continuous else None)
-                with observer(purpose, session) if observer and purpose else nullcontext():
-                    yield adapter
+                yield adapter
             finally:
                 # Cancellation may arrive while a naturally rotating session is
                 # already shutting down. Join that cleanup before replacing DSH.

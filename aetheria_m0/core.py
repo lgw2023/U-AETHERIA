@@ -169,9 +169,11 @@ class Core:
         try:
             yield
         finally:
-            if not self.text_database_drift:
-                self.check_text_database()
-            self.dedicated_writes.pop(attempt, None)
+            try:
+                if not self.text_database_drift:
+                    self.check_text_database()
+            finally:
+                self.dedicated_writes.pop(attempt, None)
 
     def accept_dedicated_write(self):
         if self.active or not self.dedicated_writes:
