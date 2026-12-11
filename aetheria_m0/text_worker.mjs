@@ -4,7 +4,7 @@ import { Socket } from 'node:net'
 import { randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join, dirname } from 'node:path'
-import { admit, installTextHandoff, rotateText } from './live_transport.mjs'
+import { admit, installTextHandoff, networkRejection, rotateText } from './live_transport.mjs'
 import { renderHistory } from './dsh_bridge.mjs'
 import { terminalCause } from './reconciliation.mjs'
 import { publicPackage } from './dsh_packages.mjs'
@@ -94,12 +94,11 @@ function handoff(frame) {
 }
 
 async function run(turn, text) {
-  let kind = 'completed', cause = null, finish, usage
-  let answer = ''
-  const observedTools = []
+  let kind = 'completed', cause = null, finish, usage, transportFailure, bodyRejected
+  const textBlocks = new Map()
+  const observedTools = new Map()
   const ids = identity(turn)
   output({ event: 'turn', ...ids, eventSeq: 2 })
-  output({ event: 'attempt', ...ids, revision: 1 })
   try {
     const chunks = provider.stream({
       model, provider: 'deepseek-official', reasoningEffort: 'off', maxTokens,
@@ -109,7 +108,6 @@ async function run(turn, text) {
     let index = 0
     for await (const part of chunks) {
       if (part.type === 'text-delta') {
-        answer += part.text
         for (const char of part.text) {
           if (turn.prefixCount === 8000) break
           turn.prefix += char
@@ -122,14 +120,17 @@ async function run(turn, text) {
         }
         index++
       }
-      if (part.type === 'block-end' && part.block.type === 'tool-call') observedTools.push(part.block)
+      if (part.type === 'block-end') {
+        if (part.block.type === 'tool-call') observedTools.set(part.index, part.block)
+        if (part.block.type === 'text') textBlocks.set(part.index, part.block.text)
+      }
       if (part.type === 'usage') usage = part.usage
       if (part.type === 'finish') finish = part.reason.kind
     }
     let code
     if (finish === 'tool-calls') code = 'TRANSPORT'
     else if (finish === 'max-tokens') code = 'MAX_TOKENS'
-    else if (finish !== 'stop' || !answer) code = 'EMPTY_RESPONSE'
+    else if (finish !== 'stop' || ![...textBlocks.values()].some(Boolean)) code = 'EMPTY_RESPONSE'
     if (code) throw Object.assign(Error(code), { code })
   } catch (error) {
     kind = 'error'
@@ -137,14 +138,19 @@ async function run(turn, text) {
     if (turn.abort.signal.aborted) {
       kind = 'aborted'
       cause = 'user'
+    } else if (turn.witness?.transportStarted && !turn.witness.headersReceived) {
+      if (error.code === 'TIMEOUT') transportFailure = 'idle_timeout'
+      if (error.code === 'TRANSPORT' && turn.witness.networkRejected) transportFailure = 'network_rejection'
+    } else if (turn.witness?.response && error.code === 'TRANSPORT' && networkRejection(error.cause)) {
+      bodyRejected = true
     }
   }
   const witness = turn.witness
   try {
-    if (!turn.authority || !witness?.response || witness.failed) throw Error('unproven_terminal')
+    if (!turn.authority || (!witness?.response && !transportFailure) || witness.failed) throw Error('unproven_terminal')
     const toolCalls = []
     if (finish === 'tool-calls') {
-      for (const item of observedTools) {
+      for (const [, item] of [...observedTools].sort(([left], [right]) => left - right)) {
         if (item.name !== 'spike_effect' || !/^[A-Za-z0-9_-]{1,64}$/.test(item.id) ||
             toolCalls.some(call => call.callId === item.id) || toolCalls.length >= 8) continue
         const eventSeq = 3 + toolCalls.length * 2
@@ -153,10 +159,13 @@ async function run(turn, text) {
             eventSeq: eventSeq + 1, occurredAt: Date.now() } })
       }
     }
+    const answer = [...textBlocks].sort(([left], [right]) => left - right).map(([, text]) => text).join('')
     const messages = kind === 'completed' ? [{ messageId: uid(), eventSeq: 3, occurredAt: Date.now(), text: answer }] : []
     const marker = join(dirname(env.AETHERIA_LIVE_WITNESS), 'proof-' + turn.sessionId + '.json')
     witness.seal(marker, {
-      version: 1, executor: 'b-deepseek-adapter-0.2.2-rc.5', authority: turn.authority, response: witness.response,
+      version: 1, executor: 'b-deepseek-adapter-0.2.2-rc.5', authority: turn.authority,
+      response: witness.response ?? null, ...(transportFailure ? { transport_failure: transportFailure } : {}),
+      ...(bodyRejected ? { body_rejected: true } : {}),
       outcome: { ...ids, state: 'known', userSeq: 2, toolCalls, usage: usage ?? null,
         eventSeq: 4 + toolCalls.length * 2, kind, cause, messages },
     })

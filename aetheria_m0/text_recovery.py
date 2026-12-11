@@ -16,7 +16,6 @@ from .text_authority import (HANDOFF_KEY, IDS, SOURCE, credential_account, crede
 
 SUFFIX_LIMITS = {"request.json": 64 * 1024, "response.json": 4096, "sse": 1024 * 1024,
                  "http-error": 64 * 1024}
-REQUIRED_FILES = {"request.json", "response.json"}
 
 
 def private_directory(path):
@@ -43,127 +42,215 @@ def require(condition):
         raise ValueError("invalid_stream_structure")
 
 
+# These projections follow the locked public DeepSeekAdapter stream. See
+# m0/tests/text_adapter_contract.py before changing SDK or witness semantics.
+BLOCK_EVENTS = {"content_block_start", "content_block_delta", "content_block_stop"}
+STREAM_EVENTS = BLOCK_EVENTS | {"message_start", "message_delta", "message_stop"}
+USAGE_KEYS = {"input_tokens": "inputTokens", "output_tokens": "outputTokens",
+              "cache_read_input_tokens": "cacheReadTokens", "cache_creation_input_tokens": "cacheWriteTokens"}
+TRANSPORT_FAILURES = {"network_rejection": "connection_failed", "idle_timeout": "timeout"}
+MAX_SAFE_INTEGER = (1 << 53) - 1
+
+
+def object_value(value):
+    require(isinstance(value, dict))
+    return value
+
+
+def string_value(value):
+    require(isinstance(value, str))
+    return value
+
+
+def counter(value):
+    require(type(value) in (int, float) and 0 <= value <= MAX_SAFE_INTEGER and int(value) == value)
+    return int(value)
+
+
+def update_usage(usage, raw):
+    for key, value in object_value(raw).items():
+        if key in USAGE_KEYS:
+            usage[USAGE_KEYS[key]] = counter(value)
+
+
+def sse_events(data):
+    # eventsource-parser defers a final CR until it sees the next character.
+    decoded = data.decode("utf-8-sig").removesuffix("\r")
+    for frame in decoded.replace("\r\n", "\n").replace("\r", "\n").split("\n\n")[:-1]:
+        fields = []
+        event_type = None
+        for line in frame.split("\n"):
+            field, _, value = line.partition(":")
+            if field == "event":
+                event_type = value.removeprefix(" ") or None
+            elif field == "data":
+                fields.append(value.removeprefix(" "))
+        if fields:
+            event = object_value(json.loads("\n".join(fields)))
+            kind = string_value(event["type"])
+            require(event_type is None or kind == event_type)
+            yield kind, event
+
+
 def service_error(status, raw):
     try:
         detail = json.loads(raw or b"{}")["error"]
-        kind, message = detail.get("type"), detail.get("message")
+        kind, code, message = (value if isinstance(value, str) else ""
+                               for value in (detail.get("type"), detail.get("code"), detail.get("message")))
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
-        kind = message = None
+        kind = code = message = ""
     if message in ("model_not_found", "model_unavailable", "Model Not Exist"):
         return "model_unavailable"
     if status in (401, 403) or kind in ("authentication_error", "permission_error"):
         return "authentication"
-    if status == 402 or kind in ("quota_exceeded", "insufficient_quota", "insufficient_balance"):
+    description = " ".join((kind, code, message))
+    if status == 402 or re.search(
+        r"\binsufficient[\s_-]+(?:quota|balance|credits?)\b"
+        r"|\b(?:quota|usage[\s_-]+limit)[\s_-]+(?:exceeded|exhausted|reached)\b"
+        r"|\bexceed(?:ed|s)?[\s_-]+(?:(?:your|the)[\s_-]+)?(?:current[\s_-]+)?quota\b"
+        r"|\b(?:balance|credits?)[\s_-]+(?:exhausted|depleted)\b"
+        r"|\bout[\s_-]+of[\s_-]+(?:credits?|budget)\b", description, re.I | re.ASCII
+    ):
         return "quota"
     if status == 429 or kind == "rate_limit_error":
         return "rate_limit"
-    if status is not None and status >= 500 or kind in ("api_error", "overloaded_error"):
+    if (status in (400, 413) or kind == "invalid_request_error" or re.search(
+        r"(?:^|[^a-z0-9])context[\s_-](?:length|window)[\s_-]"
+        r"(?:exceed(?:ed|s)?|overflow(?:ed)?|limit[\s_-]exceeded)(?:$|[^a-z0-9])"
+        r"|\b(?:maximum|max)(?:\s+(?:allowed|supported))?\s+context\s+(?:length|window)\b"
+        r"|\b(?:request|prompt|input|messages?)\s+(?:is\s+|are\s+)?too\s+(?:large|long)"
+        r"\s+for\s+(?:(?:this|the)\s+)?(?:model(?:'s)?\s+)?context(?:\s+window)?\b"
+        r"|\b(?:input|prompt|request)\s+(?:is\s+)?too\s+(?:long|large)\s+for\s+(?:this|the)\s+model\b"
+        r"|\b(?:input|prompt|request|messages?)\b.{0,40}"
+        r"\b(?:exceed(?:s|ed)?|overflows?|is\s+larger\s+than)\b.{0,40}"
+        r"\b(?:the\s+)?(?:model(?:'s)?\s+)?context(?:\s+(?:length|window))?\b",
+        description, re.I | re.ASCII,
+    )):
+        return "unknown_service_error"
+    if status is None or status >= 500 or kind in ("api_error", "overloaded_error"):
         return "server_error"
-    return "unknown_service_error" if status is not None else "server_error"
+    return "unknown_service_error"
 
 
-def validate_stream(raw, response, outcome, model):
+def expected_failure(outcome, cause, usage=None):
+    return (outcome["kind"] == "error" and outcome["cause"] == cause
+            and outcome["messages"] == [] and outcome["toolCalls"] == [] and outcome["usage"] == usage)
+
+
+def validate_stream(raw, response, outcome, *, body_rejected=False):
     status = response["status"]
     if type(status) is not int or not 100 <= status <= 599:
         return False
-    if outcome["kind"] == "aborted":
-        return False  # Cancellation is adjudicated by the durable Core path.
-    data = raw.get("sse")
     if not 200 <= status < 300:
-        return (data is None and outcome["kind"] == "error"
-                and outcome["cause"] == service_error(status, raw.get("http-error"))
-                and not outcome["messages"] and not outcome["toolCalls"] and outcome["usage"] is None)
-    if data is None or "http-error" in raw:
+        return not body_rejected and "sse" not in raw and expected_failure(outcome, service_error(status, raw.get("http-error")))
+    if "sse" not in raw or "http-error" in raw:
         return False
-    opened, blocks = {}, {}
-    answer, tools, usage = [], [], {"input_tokens":0,"output_tokens":0}
-    started, stopped, stop = False, False, None
-    malformed = False
-    stream_error = None
+
+    blocks = {}
+    usage = {"inputTokens": 0, "outputTokens": 0}
+    started = refused = stopped = False
+    reason = None
     try:
-        # SSE is over original UTF-8 bytes. CRLF is normalized only for reading.
-        decoded = data.decode("utf-8").replace("\r\n","\n")
-        for raw in decoded.split("\n\n")[:-1]:
-            fields = [line[5:].removeprefix(" ") for line in raw.split("\n") if line.startswith("data:")]
-            if not fields:
-                continue
-            item = json.loads("\n".join(fields))
-            kind = item["type"]
-            if kind == "ping":
-                continue
+        for kind, event in sse_events(raw["sse"]):
+            if kind == "error":
+                require(not stopped)
+                return not body_rejected and expected_failure(outcome, service_error(None, json.dumps(event)))
+            if kind not in STREAM_EVENTS:
+                continue  # The pinned SDK ignores provider extension events.
             require(not stopped)
             if kind == "message_start":
                 require(not started)
+                message = object_value(event["message"])
+                # The response's model is provider metadata (it can be an alias).
+                # The requested model is checked against the authorized request.
+                update_usage(usage, message["usage"])
                 started = True
-                msg = item["message"]
-                require(msg["id"] and msg["model"] == model)
-                usage.update(msg.get("usage", {}))
-            elif kind == "content_block_start":
-                i, block = item["index"], item["content_block"]
-                require(started and stop is None and i not in blocks)
-                name = block["type"]
-                require(name in ("text", "thinking", "tool_use"))
-                opened[i] = blocks[i] = dict(block, chunks=[])
+                continue
+            require(started)
+            if kind in BLOCK_EVENTS:
+                index = counter(event["index"])
+                if kind == "content_block_start":
+                    require(index not in blocks and reason is None)
+                    block = object_value(event["content_block"])
+                    name = block["type"]
+                    if name == "text":
+                        chunks = [string_value(block["text"])]
+                    elif name == "thinking":
+                        string_value(block["thinking"])
+                        if "signature" in block:
+                            string_value(block["signature"])
+                        chunks = []
+                    else:
+                        require(name == "tool_use" and string_value(block["id"]) and string_value(block["name"]))
+                        object_value(block["input"])
+                        chunks = []
+                    blocks[index] = dict(block, chunks=chunks, closed=False)
+                    continue
+                block = blocks[index]
+                require(not block["closed"])
+                if kind == "content_block_stop":
+                    block["closed"] = True
+                    continue
+                delta = object_value(event["delta"])
+                name, delta_kind = block["type"], delta["type"]
                 if name == "text":
-                    answer.append(block.get("text", ""))
-            elif kind == "content_block_delta":
-                block, delta = opened[item["index"]], item["delta"]
-                delta_kind = delta["type"]
-                if block["type"] == "text":
                     require(delta_kind == "text_delta")
-                    answer.append(delta["text"])
-                elif block["type"] == "tool_use":
+                    block["chunks"].append(string_value(delta["text"]))
+                elif name == "tool_use":
                     require(delta_kind == "input_json_delta")
-                    block["chunks"].append(delta["partial_json"])
+                    block["chunks"].append(string_value(delta["partial_json"]))
                 else:
-                    require(delta_kind in ("thinking_delta","signature_delta"))
-            elif kind == "content_block_stop":
-                block = opened.pop(item["index"])
-                if block["type"] == "tool_use" and block["name"] == "spike_effect":
-                    args = "".join(block["chunks"])
-                    parsed = json.loads(args) if args else block["input"]
-                    if valid_id(block["id"]) and block["id"] not in {t[0] for t in tools} and len(tools) < 8:
-                        tools.append((block["id"], parsed))
+                    require(delta_kind in ("thinking_delta", "signature_delta"))
+                    string_value(delta["thinking" if delta_kind == "thinking_delta" else "signature"])
             elif kind == "message_delta":
-                require(started and not opened)
-                stop = item.get("delta",{}).get("stop_reason") or stop
-                usage.update(item.get("usage",{}))
-            elif kind == "message_stop":
-                require(started and not opened and stop is not None)
-                stopped = True
-            elif kind == "error":
-                stream_error = service_error(None, json.dumps(item))
-                break
+                stop = object_value(event["delta"]).get("stop_reason")
+                if stop == "refusal":
+                    refused = True
+                elif stop is not None:
+                    require(stop in ("end_turn", "stop_sequence", "max_tokens", "tool_use"))
+                    reason = stop
+                if "usage" in event:
+                    update_usage(usage, event["usage"])
             else:
-                raise ValueError("unsupported_event")
-    except (ValueError, KeyError, TypeError, AssertionError):
-        malformed = True
+                require(refused or (reason is not None and all(b["closed"] for b in blocks.values())))
+                stopped = True
 
-    kind, cause, messages, calls = (outcome[k] for k in ("kind","cause","messages","toolCalls"))
-    if stream_error is not None:
-        return kind == "error" and cause == stream_error and not messages and not calls
-    if not stopped or malformed:
-        # A response ending by EOF can prove a disconnection only when the
-        # adapter observed EOF. A missing file or digest mismatch never enters here.
-        return (kind == "error" and not messages and not calls and
-                (cause == "unknown_service_error" if malformed else cause in ("disconnected","timeout")))
-    expected = {to:usage[key] for key,to in (("input_tokens","inputTokens"),("output_tokens","outputTokens"),
-               ("cache_read_input_tokens","cacheReadTokens"),("cache_creation_input_tokens","cacheWriteTokens"))
-                if key in usage}
-    expected["totalTokens"] = sum(expected.values())
-    if outcome["usage"] != expected and not (not blocks and outcome["usage"] is None):
+        if body_rejected:
+            return not stopped and expected_failure(outcome, "connection_failed")
+        if not stopped:
+            return outcome["cause"] in ("disconnected", "timeout") and expected_failure(outcome, outcome["cause"])
+        usage["totalTokens"] = sum(usage.values())
+        if refused:
+            return expected_failure(outcome, "unknown_service_error", usage)
+        if not blocks and reason in ("end_turn", "stop_sequence"):
+            return expected_failure(outcome, "unknown_service_error")
+        tools = []
+        if reason != "max_tokens":
+            for block in blocks.values():
+                if block["type"] != "tool_use":
+                    continue
+                chunks = "".join(block["chunks"])
+                arguments = object_value(json.loads(chunks)) if chunks else block["input"]
+                if block["closed"] and block["name"] == "spike_effect" and valid_id(block["id"]):
+                    if block["id"] not in {item[0] for item in tools} and len(tools) < 8:
+                        tools.append((block["id"], arguments))
+    except (ValueError, KeyError, TypeError, RecursionError):
+        return not body_rejected and expected_failure(outcome, "unknown_service_error")
+
+    answer = "".join("".join(block["chunks"]) for block in blocks.values() if block["type"] == "text")
+    messages, calls = outcome["messages"], outcome["toolCalls"]
+    if outcome["usage"] != usage:
         return False
-    if stop in ("end_turn","stop_sequence") and "".join(answer):
-        return (kind == "completed" and cause is None and not calls and len(messages)==1 and
-                messages[0]["text"] == "".join(answer) and valid_id(messages[0]["messageId"]))
-    if kind != "error" or messages:
-        return False
-    if stop == "tool_use":
-        return cause == "connection_failed" and [(x["callId"],json.loads(x["arguments"])) for x in calls] == tools and all(
-            x["name"] == "spike_effect" and x["receipt"].get("state") == "unknown"
-            and x["receipt"].get("outcome") == "failed" and x["receipt"].get("result") == "UNKNOWN_TOOL"
-            and x["receipt"].get("source") == "text-worker-journal" for x in calls)
-    return not calls and cause == "unknown_service_error"
+    if reason in ("end_turn", "stop_sequence") and answer:
+        return (outcome["kind"] == "completed" and outcome["cause"] is None and calls == [] and len(messages) == 1
+                and messages[0]["text"] == answer and valid_id(messages[0]["messageId"]))
+    if reason == "tool_use":
+        return (outcome["kind"] == "error" and outcome["cause"] == "connection_failed" and messages == []
+                and [(x["callId"], json.loads(x["arguments"])) for x in calls] == tools
+                and all(x["name"] == "spike_effect" and x["receipt"].get("state") == "unknown"
+                        and x["receipt"].get("outcome") == "failed" and x["receipt"].get("result") == "UNKNOWN_TOOL"
+                        and x["receipt"].get("source") == "text-worker-journal" for x in calls))
+    return expected_failure(outcome, "unknown_service_error", usage)
 
 
 def verify(core, row, *, offline=False):
@@ -193,7 +280,7 @@ def verify(core, row, *, offline=False):
         if proof["version"] != 1 or proof["executor"] != SOURCE or proof["authority"] != authority:
             return None
         files, outcome = proof["files"], proof["outcome"]
-        if (not REQUIRED_FILES <= files.keys() <= SUFFIX_LIMITS.keys()
+        if (not {"request.json"} <= files.keys() <= SUFFIX_LIMITS.keys()
                 or authority["request"] != files["request.json"]
                 or tuple(outcome[k] for k in IDS) != tuple(authority[k] for k in IDS)
                 or outcome["state"] != "known" or outcome["userSeq"] != 2):
@@ -204,14 +291,26 @@ def verify(core, row, *, offline=False):
             if expected != dict(bytes=len(raw[suffix]),sha256=digest(raw[suffix])):
                 return None
         sent = json.loads(raw["request.json"])
+        if sent["model"] != route["model"] or sent["max_tokens"] != route["max_output_tokens"]:
+            return None
+        if "transport_failure" in proof:
+            cause = TRANSPORT_FAILURES.get(proof["transport_failure"])
+            if (cause and proof["response"] is None and raw.keys() == {"request.json"}
+                    and "body_rejected" not in proof and expected_failure(outcome, cause)):
+                for suffix in SUFFIX_LIMITS.keys() - raw.keys():
+                    if os.path.lexists(root / "witness" / f"{session}.{suffix}"):
+                        return None
+                return outcome
+            return None
         response = json.loads(raw["response.json"])
         if (response != proof["response"] or (response["request_id"] is not None
-                and (not isinstance(response["request_id"],str) or not 0 < len(response["request_id"]) <= 1024))
-                or sent["model"] != route["model"] or sent["max_tokens"] != route["max_output_tokens"]):
+                and (not isinstance(response["request_id"],str) or not 0 < len(response["request_id"]) <= 1024))):
+            return None
+        if "body_rejected" in proof and proof["body_rejected"] is not True:
             return None
         if (all(isinstance(message.get("text"), str) and len(message["text"]) <= 8000
                 for message in outcome["messages"])
-                and validate_stream(raw, response, outcome, route["model"])):
+                and validate_stream(raw, response, outcome, body_rejected=proof.get("body_rejected", False))):
             return outcome
     except (OSError, ValueError, ProtocolError, KeyError, TypeError, AttributeError, RecursionError):
         return None

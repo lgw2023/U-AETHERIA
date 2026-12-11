@@ -203,9 +203,10 @@ class Store:
                 WHERE operation=? AND entry_key='user'
             """, (message, op, op))
 
-    def turn(self, op, number, native_seq=None):
+    def turn(self, op, number, native_seq=None, *, attempt=None):
         with self.db:
-            self.db.execute("UPDATE turns SET number=? WHERE operation=?", (number, op))
+            self.db.execute("UPDATE turns SET number=?,attempt=COALESCE(?,attempt) WHERE operation=?",
+                            (number, attempt, op))
             if native_seq is not None:
                 self.db.execute("""
                     UPDATE conversation_history SET native_seq=?

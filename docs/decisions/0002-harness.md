@@ -28,6 +28,10 @@ U-AETHERIA 的完整体验以 DeepSeek Harness（DSH）可用为前提。工具�
 
 普通文字使用 DSH 0.2.2-rc.5 的公开 `DeepSeekAdapter`、`resolveAdapterOptions` 和凭据文档读取接口。Core 持有作用域、配额、队列、会话、manifest、历史及认知机会，交接许可绑定到当前 Worker 和一次 operation。Worker 使用 SDK 编解码，通过同一出站过滤器构造固定的 Messages 文档。Tool、Agent、独立记忆发现及其他认知用途继续各用现有入口。升级锁定 SDK 时，应对请求字节、流事件、工具失败、usage、终态及持久化冷读重跑 A40 对照合同。 [候选工单](https://github.com/lgw2023/U-AETHERIA/issues/277)
 
+见证读者对锁定 SDK 的输出做独立、有界的验证，热结算与离线恢复共用同一读者。请求模型由授权和原始请求字节绑定，响应中的模型名称属于服务方元数据，可以是别名。HTTP 头前的本机传输失败凭据绑定同一 handoff、attempt 和请求摘要，仅记录已观察到的网络拒绝或 SDK 空闲超时。带 HTTP 头的网络断流仍保留响应和已读 SSE。缺失见证、丢失 ACK 和 Worker 中断继续按恢复规则处理，任何路径都不会自动重发。
+
+升级 DSH 或更改见证验证前，运行 `python3 -m m0.tests.text_adapter_contract --node <node> --dsh <已锁定的入口>`。该测试把同一组原始字节交给公开 SDK 与独立读者，覆盖合法帧、块顺序、usage、错误和伪造终态。与 A40 的真实回环对照另核对前缀、终态、配额、工具记录和同库回退。
+
 受管理变更与最后发包交接在 Core 仲裁。SQLite 许可事务完成后，Core 等待本机传输确认不超过 350 ms，并受回合及引用期限限制。超时先终止并回收 Worker，再放行管理更新。HTTP 接收时间取决于传输。变更先提交时本轮禁止发包，交接先发生时可能已有一次 POST。后续前缀和终态仍按当下授权核对。活动实例发现数据库或配置漂移会停止准入。停 Host、拿独占锁再做离线替换。绕锁直接更换文件仍可能落在最后检查与本机交接之间。 [R2 准入证据](https://github.com/lgw2023/U-AETHERIA/issues/276#issuecomment-7605770566)
 
 A41 保留 schema 25。文字 Worker 的私有原始见证、v1 终态和 DSH 原会话日志各有读者。冷恢复只调用与实际来源对应的读者。回退需要先运行同版签名冷结算工具，再让原 A40 读取同一个资料目录。 [运行和回退](../delivery/a41-text-recovery.md)

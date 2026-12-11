@@ -1,4 +1,5 @@
 """Identity of the three external runtimes used by this Mac installation."""
+from gzip import decompress
 from hashlib import sha256
 import json
 from pathlib import Path
@@ -10,13 +11,17 @@ def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
+LOCK_RESOURCE = "package-lock.json.gz"
+
+
 PUBLIC_PACKAGES = ("@deepseek-ai/dsh-llm-deepseek", "@deepseek-ai/dsh-credentials-local",
                    "@deepseek-ai/dsh-session-persistence-jsonl", "@deepseek-ai/cordis")
 
 
 def locked_public_runtime(dsh, lockfile):
     modules = dsh.parents[3]
-    lock = json.loads(lockfile.read_bytes())["packages"]
+    lock_bytes = decompress(lockfile.read_bytes())
+    lock = json.loads(lock_bytes)["packages"]
     installed = json.loads((modules / ".package-lock.json").read_bytes())["packages"]
     for location, actual in installed.items():
         expected = lock.get(location, {})
@@ -53,7 +58,7 @@ def locked_public_runtime(dsh, lockfile):
                 todo.append(resolved)
             elif name not in package.get("optionalDependencies", {}):
                 raise ValueError(f"运行时依赖缺失：{name}")
-    return {"lock_sha256": digest(lockfile), "packages": closure}
+    return {"lock_sha256": sha256(lock_bytes).hexdigest(), "packages": closure}
 
 
 def inspect(python, node, dsh, pinned, lockfile=None):

@@ -573,10 +573,15 @@ class Core:
         if op != self.active:
             raise ProtocolError("inactive_event")
         if kind == "turn" and row["turn"] is None and type(turn) is int:
-            self.store.turn(op, turn, frame.get("eventSeq"))
+            attempt = None
+            if adapter is self.text_worker:
+                attempt = frame.get("attemptId")
+                if turn != 1 or not valid_id(attempt):
+                    raise ProtocolError("text_attempt_identity")
+            self.store.turn(op, turn, frame.get("eventSeq"), attempt=attempt)
         elif not ids_match:
             raise ProtocolError("mismatched_turn")
-        elif kind == "attempt":
+        elif kind == "attempt" and adapter is not self.text_worker:
             self.store.attempt(op, frame["attemptId"])
         elif kind == "prepared" and adapter is self.text_worker:
             await text_authority.handoff(self, adapter, frame)

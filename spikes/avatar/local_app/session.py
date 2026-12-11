@@ -27,7 +27,7 @@ import discovery
 from aetheria_m0 import discovery_credentials as discovery_config
 from aetheria_m0.credential_binding import database_scope
 from aetheria_m0.credential_binding import BINDING, GENERATION, REVIEWED_REVISION, SELECTION, SQLITE_FLAG
-from dependencies import digest, inspect
+from dependencies import LOCK_RESOURCE, digest, inspect
 from pet_window import Catalog, Runtime, owned_host, parser, supervise
 from aetheria_m0.__main__ import request
 from aetheria_m0.identity import Rejected
@@ -53,7 +53,7 @@ def private(path, create=False):
 def verify():
     manifest = json.loads((RESOURCES/"build.json").read_bytes())
     deps = manifest["dependencies"]
-    actual = inspect(*(Path(deps[k]["path"]) for k in ("python", "node", "dsh")), deps["dsh"]["required"], RESOURCES / "package-lock.json")
+    actual = inspect(*(Path(deps[k]["path"]) for k in ("python", "node", "dsh")), deps["dsh"]["required"], RESOURCES / LOCK_RESOURCE)
     if actual != deps:
         raise ValueError("本机运行时身份已变化，请用当前路径重新准备应用")
     helper = manifest["idle_helper"]

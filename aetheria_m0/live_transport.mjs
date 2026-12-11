@@ -26,9 +26,30 @@ export function rotateText(session) {
   used = false
 }
 
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'ENETUNREACH', 'EHOSTUNREACH',
+  'ENOTFOUND', 'EAI_AGAIN', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT',
+])
+
+export function networkRejection(error) {
+  return NETWORK_CODES.has(error?.cause?.code)
+}
+
 async function sendText(url, options, prefix) {
   const witness = new Witness(prefix, options.body)
-  const response = await textHandoff(() => transport(url, options), witness, url, options.signal)
+  const response = await textHandoff(async () => {
+    witness.transportStarted = true
+    try {
+      const reply = await transport(url, options)
+      witness.headersReceived = true
+      return reply
+    } catch (error) {
+      // Only the real fetch can supply this observation. A rejected handoff,
+      // failed witness write or SDK preparation error cannot create it.
+      witness.networkRejected = !options.signal?.aborted && networkRejection(error)
+      throw error
+    }
+  }, witness, url, options.signal)
   try {
     const requestID = ['request-id', 'x-request-id', 'x-deepseek-request-id']
       .map(key => response.headers.get(key)).find(Boolean)

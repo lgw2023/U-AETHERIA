@@ -1,5 +1,6 @@
 """Prepare the fixed, ad-hoc signed macOS application from a clean Git revision."""
 import argparse
+from gzip import compress
 import json
 import os
 from pathlib import Path
@@ -8,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from dependencies import digest, inspect
+from dependencies import LOCK_RESOURCE, digest, inspect
 
 ROOT = Path(__file__).resolve().parents[3]
 AVATAR = Path("spikes/avatar")
@@ -65,6 +66,7 @@ def prepare(args):
     sources = [p for p in tracked if p.parent in (AVATAR/"apple", AVATAR/"pet")
                and p.suffix in (".mm", ".hpp", ".h", ".sh")] + [LOCAL / "Bootstrap.m", LOCAL / "Keychain.h", LOCAL / "DiscoveryPanel.h", Path("spikes/perception/Provider.m")]
     lock_bytes = git("show", head + ":m0/runtime/package-lock.json")
+    compressed_lock = compress(lock_bytes, mtime=0)
     lock = json.loads(lock_bytes)
     pinned = lock["packages"]["node_modules/@deepseek-ai/dsh"]["version"]
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -74,8 +76,8 @@ def prepare(args):
         contents = app / "Contents"
         resources = contents / "Resources"
         resources.mkdir(parents=True)
-        lock_path = resources / "package-lock.json"
-        lock_path.write_bytes(lock_bytes)
+        lock_path = resources / LOCK_RESOURCE
+        lock_path.write_bytes(compressed_lock)
         deps = inspect(Path(sys.executable).absolute(), args.node.resolve(), args.dsh.resolve(), pinned, lock_path)
         code = resources / "runtime"
         exe = contents / "MacOS/U-AETHERIA"
@@ -133,7 +135,7 @@ def prepare(args):
             target.write_bytes(git("show", f"{head}:{p}"))
         for p in ("LICENSE", "NOTICE"):
             (recovery_resources / p).write_bytes(git("show", f"{head}:{p}"))
-        (recovery_resources / lock_path.name).write_bytes(lock_bytes)
+        (recovery_resources / LOCK_RESOURCE).write_bytes(compressed_lock)
         (recovery_resources / "build.json").write_text(json.dumps(
             dict(version=1, source=head, tree=git("rev-parse", head + "^{tree}").decode().strip(),
                  dependencies=deps, schema=25, formats=["dsh-session-log", "text-worker-v1"],
