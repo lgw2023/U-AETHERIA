@@ -19,6 +19,26 @@ SOURCE = "b-deepseek-adapter-0.2.2-rc.5"
 LEASE_MS = 350
 
 
+class IdleTextClock:
+    """Re-establish the clock of a text-only route while no turn can hold a permit."""
+
+    def __init__(self, offset):
+        self.offset = offset
+        self.sample = None
+
+    def observe(self, monotonic, wall):
+        proposed = wall - monotonic
+        previous = self.sample
+        if previous is None or abs(proposed - previous[1]) > 1_000_000:
+            self.sample = (monotonic, proposed)
+        elif monotonic - previous[0] >= 500_000_000:
+            self.offset = proposed
+            self.sample = (monotonic, proposed)
+
+    def dispatch(self):
+        self.sample = None
+
+
 def digest(data):
     return sha256(data).hexdigest()
 
@@ -132,7 +152,7 @@ def permit(core, frame, row):
     if (account, stamp, generation) != core.text_credential:
         raise ProtocolError("credential_generation_changed")
     now_ns, wall_ns = monotonic_ns(), time_ns()
-    if abs(wall_ns - now_ns - core.text_wall_offset) > 50_000_000:
+    if abs(wall_ns - now_ns - core.text_clock_offset) > 50_000_000:
         raise ProtocolError("clock_discontinuity")
     now_ms = wall_ns // 1_000_000
     ttl = min(LEASE_MS, int((core.deadline - now_ns / 1e9) * 1000))
