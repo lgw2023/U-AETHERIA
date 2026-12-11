@@ -20,11 +20,24 @@ precision highp float;
 in vec2 texCoord;
 uniform sampler2D partTexture;
 uniform float opacity;
+uniform sampler2D clipTexture;
+uniform ivec4 clipBox;
+uniform ivec2 clipOrigin;
+uniform float canvasHeight;
+uniform vec2 stageOffset;
 out vec4 rgba;
 void main() {
-  rgba = texture(partTexture, texCoord) * opacity;
+  float coverage = 1.;
+  if (clipBox.z > 0) {
+    vec2 pixel = vec2(gl_FragCoord.x, canvasHeight - gl_FragCoord.y) - stageOffset;
+    ivec2 local = ivec2(floor(pixel)) - clipBox.xy;
+    if (any(lessThan(local, ivec2(0))) || any(greaterThanEqual(local, clipBox.zw))) discard;
+    coverage = texelFetch(clipTexture, clipOrigin + local, 0).r;
+  }
+  rgba = texture(partTexture, texCoord) * opacity * coverage;
 }`;
 
+const noClip = [0, 0, 0, 0, 0, 0];
 const budget = 128 * 1024 * 1024;
 
 function invariant(condition, message) {
@@ -32,12 +45,13 @@ function invariant(condition, message) {
 }
 
 export class WebGLPoseRenderer {
-  constructor(canvas, {maxTextureBytes = budget} = {}) {
+  constructor(canvas, {maxTextureBytes = budget, clipAtlasSize = null} = {}) {
     const gl = canvas.getContext('webgl2', {alpha: true, premultipliedAlpha: true, antialias: false});
     invariant(gl, 'WebGL2 is unavailable');
     this.canvas = canvas;
     this.gl = gl;
     this.maxTextureBytes = maxTextureBytes;
+    this.clipAtlasSize = clipAtlasSize;
     this.resources = new Map();
     this.layers = new Map();
     this.textures = new Map();
@@ -73,9 +87,12 @@ export class WebGLPoseRenderer {
       this.resources.delete(shader);
     }
     gl.useProgram(this.program);
-    this.uniforms = Object.fromEntries(['xformX', 'xformY', 'canvasSize', 'opacity', 'partTexture']
+    this.uniforms = Object.fromEntries(['xformX', 'xformY', 'canvasSize', 'opacity', 'partTexture',
+      'clipTexture', 'clipBox', 'clipOrigin', 'canvasHeight', 'stageOffset']
       .map(name => [name, gl.getUniformLocation(this.program, name)]));
     gl.uniform2f(this.uniforms.canvasSize, this.canvas.width, this.canvas.height);
+    gl.uniform1f(this.uniforms.canvasHeight, this.canvas.height);
+    gl.uniform1i(this.uniforms.clipTexture, 1);
   }
 
   allocateTexture(width, height, bitmap = null) {
@@ -129,6 +146,7 @@ export class WebGLPoseRenderer {
       const gl = this.gl;
       this.initializeProgram();
       this.output = this.allocateTexture(...size);
+      this.initializeClips();
       this.cache = this.own('Framebuffer');
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.cache);
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.output, 0);
@@ -163,7 +181,37 @@ export class WebGLPoseRenderer {
     }
   }
 
-  draw(frame, {forcePresent = false, synchronize = false} = {}) {
+  initializeClips() {
+    if (!this.clipAtlasSize) return;
+    const gl = this.gl;
+    const [width, height] = this.clipAtlasSize;
+    const limit = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    invariant(this.clipAtlasSize.length === 2 && [width, height].every(n => Number.isInteger(n) && n > 0 && n <= limit),
+      'Invalid clip atlas size');
+    invariant(this.report.textureBytes + width * height <= this.maxTextureBytes, 'Clip atlas exceeds texture budget');
+    this.clipTexture = this.own('Texture');
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.clipTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R8, width, height);
+    gl.activeTexture(gl.TEXTURE0);
+    this.report.textureBytes += width * height;
+  }
+
+  uploadClips(pixels) {
+    const gl = this.gl;
+    const [width, height] = this.clipAtlasSize;
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, this.clipTexture);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RED, gl.UNSIGNED_BYTE, pixels);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.activeTexture(gl.TEXTURE0);
+    invariant(gl.getError() === gl.NO_ERROR, 'Clip atlas upload failed');
+  }
+
+  draw(frame, {forcePresent = false, synchronize = false, clipAtlas = null} = {}) {
     const gl = this.gl;
     invariant(!this.disposed && !gl.isContextLost(), 'Renderer is unavailable');
     const {width, height} = this.canvas;
@@ -171,14 +219,22 @@ export class WebGLPoseRenderer {
       'Pose does not match the loaded package geometry');
     const [rootX, rootY] = frame.rootOffset ?? [0, 0];
     invariant(Number.isFinite(rootX) && Number.isFinite(rootY), 'Invalid root offset');
+    const [clipWidth, clipHeight] = this.clipAtlasSize ?? [0, 0];
+    invariant(clipAtlas === null || (this.clipTexture && clipAtlas instanceof Uint8Array &&
+      clipAtlas.length === clipWidth * clipHeight), 'Invalid clip atlas pixels');
     const layerOrder = this.layers.keys();
     const meshes = this.dynamicLayers ? new Map() : null;
-    for (const {id, matrix, opacity, vertices} of frame.parts) {
+    for (const {id, matrix, opacity, vertices, clip} of frame.parts) {
       invariant(layerOrder.next().value === id && matrix.length === 6 &&
         matrix.every(value => Number.isFinite(value) && Math.abs(value) <= 1e7) &&
         Number.isFinite(opacity) && opacity >= 0 && opacity <= 1, 'Invalid pose target');
       const [a, b, , c, d] = matrix;
       invariant(a * d - b * c >= 1e-4 * Math.hypot(a, b, c, d) && a * d > b * c, 'Folded pose target');
+      if (clip) {
+        const [, , w, h, x, y] = clip;
+        invariant(clipAtlas && clip.length === 6 && clip.every(Number.isSafeInteger) &&
+          w > 0 && h > 0 && x >= 0 && y >= 0 && x + w <= clipWidth && y + h <= clipHeight, 'Invalid clip region');
+      }
       const layer = meshes && this.layers.get(id);
       if (layer?.guard && opacity) {
         const coordinates = layer.guard(vertices, id).flat();
@@ -188,7 +244,7 @@ export class WebGLPoseRenderer {
     const partsKey = frame.parts.map(p => p.opacity === 0 ? p.id :
       [p.id, p.opacity, meshes?.get(p.id)?.key ?? p.matrix.join(',')].join(',')).join('|');
     const key = rootX || rootY ? rootX + ',' + rootY + '|' + partsKey : partsKey;
-    if (this.frameKey === key) {
+    if (clipAtlas === null && this.frameKey === key) {
       this.report.cacheHits++;
       if (forcePresent) this.present();
     } else {
@@ -201,7 +257,9 @@ export class WebGLPoseRenderer {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(this.uniforms.partTexture, 0);
-      for (const {id, matrix, opacity} of frame.parts) {
+      gl.uniform2f(this.uniforms.stageOffset, rootX, rootY);
+      if (clipAtlas !== null) this.uploadClips(clipAtlas);
+      for (const {id, matrix, opacity, clip} of frame.parts) {
         if (!opacity) continue;
         const part = this.layers.get(id);
         const mesh = meshes?.get(id);
@@ -217,12 +275,15 @@ export class WebGLPoseRenderer {
         gl.uniform3f(this.uniforms.xformX, a, b, x + rootX);
         gl.uniform3f(this.uniforms.xformY, c, d, y + rootY);
         gl.uniform1f(this.uniforms.opacity, opacity);
+        const [left, top, w, h, atlasX, atlasY] = clip ?? noClip;
+        gl.uniform4i(this.uniforms.clipBox, left, top, w, h);
+        gl.uniform2i(this.uniforms.clipOrigin, atlasX, atlasY);
         gl.bindVertexArray(part.vao);
         gl.bindTexture(gl.TEXTURE_2D, part.texture);
         gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_SHORT, 0);
       }
       gl.bindVertexArray(null);
-      this.frameKey = key;
+      this.frameKey = clipAtlas === null ? key : null;
       this.report.draws++;
       this.present();
     }
@@ -267,9 +328,14 @@ export class WebGLPoseRenderer {
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+    if (this.clipTexture) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     gl.bindTexture(gl.TEXTURE_2D, null);
     for (const [resource, kind] of this.resources) gl['delete' + kind](resource);
-    this.program = this.output = this.cache = null;
+    this.program = this.output = this.cache = this.clipTexture = null;
     this.resources.clear();
     this.textures.clear();
     this.layers.clear();

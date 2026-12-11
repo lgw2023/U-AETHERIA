@@ -310,12 +310,14 @@ def measure(page, cdp, key, seconds, output, soak):
         final = page.evaluate("r02.finish()")
         elapsed = monotonic() - start
         timings = final["timings"]
-        counts = {field: final["stats"][field] - before[field] for field in ("draws", "presents", "readbacks", "ticks")}
+        counts = {field: final["stats"][field] - before[field] for field in ("draws", "presents", "readbacks", "ticks", "cacheHits")}
         if hidden:
             assert not any(counts.values()), counts
         else:
             assert counts["draws"] > elapsed * 10 and counts["presents"] == counts["draws"], counts
-            assert counts["readbacks"] == (counts["draws"] if sync else 0), counts
+            # A synchronous cache hit still reads the current framebuffer.
+            submitted = counts["draws"] + counts["cacheHits"]
+            assert counts["readbacks"] == (submitted if sync else 0), counts
         results[name] = dict(started_utc=started, ended_utc=datetime.now(timezone.utc).isoformat(),
                              elapsed_seconds=elapsed, counts=counts, frames_per_second=counts["draws"] / elapsed,
                              submit_p50_ms=float(np.percentile(timings, 50)) if timings else None,

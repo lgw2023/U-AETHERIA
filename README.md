@@ -61,3 +61,5 @@ PYTHONPATH=. .venv/bin/python scripts/deepseek.py "$DEEPSEEK_ZIP" "$DEEPSEEK_MAN
 ```
 
 实验脚本与报告保存在独立仓，正式资产和 GPU 图像留在 SSD1。许可来源见 [许可证与分发](docs/licenses.md)。
+
+[R04 离线双向步态与真实腿链形变验收](docs/r04-acceptance.md)记录冻结 profile、私有素材依赖和原生与 WebGL2 复跑命令。

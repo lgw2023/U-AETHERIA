@@ -1,4 +1,4 @@
-"""S04 one-step transitions over the frozen LOCO-R02-B native evaluator."""
+"""One-step transitions over the frozen LOCO-R02-B native evaluators."""
 from dataclasses import dataclass, replace
 from fractions import Fraction
 from math import pi, sin
@@ -22,8 +22,10 @@ class Candidate:
     early_stop: bool = False
 
     def __post_init__(self):
-        if self.lead not in SIDES or self.base.facing != self.facing or self.stride_px != 16:
-            raise ValueError("S04 candidate needs a 16 px left-facing source and anatomical lead")
+        if (self.facing not in ("left", "right") or self.lead not in SIDES
+                or self.base.facing != self.facing or self.base.stride_px != self.stride_px
+                or self.stride_px != 16):
+            raise ValueError("candidate needs a matching 16 px source and anatomical lead")
         for start, end in (self.transition_window, self.steady_window):
             if not 0 <= start < end <= 1:
                 raise ValueError("invalid swing window")
@@ -68,7 +70,8 @@ class Candidate:
             airborne = 0 < p < 1
             advance_phase = p
             clearance = lift * sin(pi * p) ** 2 if airborne else 0.
-            if mode == "steady" and side == "L" and airborne:
+            near = "L" if self.facing == "left" else "R"
+            if mode == "steady" and side == near and airborne:
                 advance_phase += self.near_swing_bias * sin(pi * p) ** 2
                 # Smooth local clearance over the measured rear-hem seam.
                 seam_rise = ease((u - .22) / .035)
