@@ -9,7 +9,7 @@ const smooth = value => {
 const weight = (y, [a,b]) => smooth((y-a)/(b-a));
 const center = point => add(point, [.5,.5]);
 
-export function bindLeg(bound, definition, side, coupled) {
+export function bindLeg(bound, definition, side, coupled, {roll = false} = {}) {
   const {recipe, geometry} = bound;
   const leg = definition.sides[side];
   const prefix = side + '-leg-';
@@ -26,8 +26,8 @@ export function bindLeg(bound, definition, side, coupled) {
     recipe.joints[id] = {pivot: id, parent: coupled ? parent : side};
     geometry.joint_order.push(id);
     if (name !== 'pelvis') jointParameter(name, 'rotate', 85);
-    if (name === 'pelvis' || name === 'hip') {
-      for (const channel of ['x','y']) jointParameter(name, channel, 5);
+    if (name === 'pelvis' || name === 'hip' || (name === 'ankle' && roll)) {
+      for (const channel of ['x','y']) jointParameter(name, channel, name === 'ankle' ? 12 : 5);
     }
   }
   for (const [group, ids] of Object.entries(leg.bindings)) {

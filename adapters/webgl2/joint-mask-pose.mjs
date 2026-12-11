@@ -58,5 +58,6 @@ export function projectMaskPart(layer, part, target) {
       }
     }
   }
-  return {box, alpha, sourceRow: (x,y) => inverse(x+.5,y+.5)[1]-.5};
+  const sourcePoint = (x,y) => inverse(x+.5,y+.5).map(value => value-.5);
+  return {box, alpha, sourcePoint, sourceRow: (x,y) => sourcePoint(x,y)[1]};
 }
