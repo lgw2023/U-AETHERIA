@@ -256,16 +256,21 @@ class Core:
                     if rotated:
                         self.runtime_state = "starting"
             except RUNTIME_ERRORS as exc:
-                if self.active and self.store.context_reset(self.active):
-                    self.discard_context_turn(self.active)
-                    retired = session
-                    retries = 0
-                    continue
+                if self.text_database_drift:
+                    return
+                if self.active:
+                    snapshot = self.store.context_for_turn(self.active)
+                    stale_context = (self.text_worker and snapshot and read_route(self.config.state) == self.live
+                                     and not turn_snapshot_live(self.store, *snapshot, recipient=self.effective_recipient))
+                    if self.store.context_reset(self.active) or stale_context:
+                        self.discard_context_turn(self.active)
+                        retired = session
+                        retries = 0
+                        continue
                 diagnostic("dsh_runtime_lost")
                 if self.live:
                     changed = read_route(self.config.state) != self.live
-                    if (self.text_worker and not changed and not self.text_database_drift
-                            and str(exc) != "credential_source_mismatch"):
+                    if self.text_worker and not changed and str(exc) != "credential_source_mismatch":
                         if self.active:
                             self.deltas = deque((d for d in self.deltas if d["id"] != self.active), maxlen=64)
                         self.connection = "timeout" if isinstance(exc, TimeoutError) else "connection_lost"
@@ -273,9 +278,7 @@ class Core:
                         retries = 0
                         continue
                     reason = "unavailable"
-                    if self.text_database_drift:
-                        reason = "configuration_changed"
-                    elif changed:
+                    if changed:
                         reason = "route_disabled_or_changed"
                     elif isinstance(exc, TimeoutError):
                         reason = "timeout"
@@ -288,7 +291,8 @@ class Core:
                     return
             finally:
                 self.backend = self.active = self.checkpoint = self.interrupt_target = None
-                self.store.interrupted()
+                if not self.text_database_drift:
+                    self.store.interrupted()
             if self.live and not rotated:
                 return
             if rotated:
@@ -1062,7 +1066,7 @@ async def run(config):
             await core.continuous.stop()
             await core.generation_driver.stop()
             await asyncio.gather(scheduler, return_exceptions=True)
-            if core.live:
+            if core.live and not core.text_database_drift:
                 core.stop_live("host_stopped", revoked=True)
             if core.settings.transition:
                 await core.settings.transition
