@@ -19,6 +19,15 @@ export function bindS05NearArm(chart) {
     throw Error('S05 near arm requires the independent frozen D36 registration');
   }
 
+  return bindNearArm({recipe, geometry}, arm, {
+    driver, pivots, tip, gains,
+    rows: [902, 915, 923, 931, 939, 947, 955, 972, 982, 992, 1002, 1012,
+      1020, 1039, 1048, 1057, 1066, 1075, tip[1], 1123],
+    transitions: [[915, 955], [972, 1020], [1039, 1075]],
+  });
+}
+
+export function bindNearArm({recipe, geometry}, arm, {driver, pivots, tip, gains, rows, transitions}) {
   const joints = Object.keys(pivots);
   for (const [i, name] of joints.entries()) {
     recipe.anchors[name] = {point: pivots[name]};
@@ -28,11 +37,9 @@ export function bindS05NearArm(chart) {
   recipe.parameters[driver] = {range: [-1, 1], effects: joints.map(target =>
     ({target, channel: 'rotate', gain: gains[target]}))};
 
-  const [left, top, right, bottom] = arm.bounds;
+  const [left, , right] = arm.bounds;
   // Include actual bend limits and the hand tip as mesh rows. The shoulder
   // attachment stays at rest and the hand receives the complete wrist pose.
-  const rows = [top, 915, 923, 931, 939, 947, 955, 972, 982, 992, 1002, 1012,
-    1020, 1039, 1048, 1057, 1066, 1075, tip[1], bottom];
   const columns = [left, tip[0], right];
   const vertices = rows.flatMap(y => columns.map(x => [x, y]));
   const triangles = rows.slice(1).flatMap((_, row) =>
@@ -42,9 +49,9 @@ export function bindS05NearArm(chart) {
       return [[a, a + 1, b], [a + 1, b + 1, b]];
     }));
   const vertex_weights = vertices.map(([, y]) => {
-    const shoulder = ease(y, 915, 955);
-    const elbow = ease(y, 972, 1020);
-    const wrist = ease(y, 1039, 1075);
+    const shoulder = ease(y, ...transitions[0]);
+    const elbow = ease(y, ...transitions[1]);
+    const wrist = ease(y, ...transitions[2]);
     return {body: 1 - shoulder, shoulder: shoulder - elbow, elbow: elbow - wrist, wrist};
   });
   arm.geometry = {vertices, triangles, grid: [columns.length, rows.length]};

@@ -1,11 +1,15 @@
-async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, armScale}) => {
+async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, armScale, side, detailBox}) => {
   const base = '/package/legs/';
   const {loadLiveRenderer} = await import(base + 'r05-live.mjs');
-  const {bindS05NearArm, driver, sleeve, tip} = await import(base + 'r07-near-arm.mjs');
-  const upper = registeredUpper && await import(base + 'r08-s05-upper.mjs');
+  const isLeft = side === 'left';
+  const armModule = await import(base + (isLeft ? 'r09-s04-upper.mjs' : 'r07-near-arm.mjs'));
+  const {driver, sleeve, tip} = armModule;
+  const upper = registeredUpper && (isLeft ? armModule : await import(base + 'r08-s05-upper.mjs'));
+  const bind = isLeft ? (upper ? upper.bindS04Upper : armModule.bindS04NearArm) :
+    (upper ? chart => upper.bindS05Upper(chart, armScale) : armModule.bindS05NearArm);
   const {planUpperBody} = await import('/upper-motion.mjs');
   const canvas = document.createElement('canvas');
-  const live = await loadLiveRenderer(canvas, base, {bind: upper ? chart => upper.bindS05Upper(chart, armScale) : bindS05NearArm});
+  const live = await loadLiveRenderer(canvas, base, {bind});
   const {adapter, geometry, chart} = live;
   const [width, height] = chart.size;
   const [left, top, right, bottom] = box;
@@ -17,7 +21,7 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
   });
   const amountFor = packet => {
     const plan = planUpperBody(packet, chart.upper);
-    return upper ? upper.amplitude(plan) : Math.max(-1, Math.min(1, plan.arms.right / Math.tanh(1)));
+    return upper ? upper.amplitude(plan) : Math.max(-1, Math.min(1, ((isLeft ? -plan.arms.left : plan.arms.right) / Math.tanh(1))));
   };
   const packedLength = Math.ceil((bottom - top) * (right - left) / 8);
   const neutral = draw(rows[0].packet, 0).pixels.slice();
@@ -34,11 +38,12 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
   const samples = {};
   function detail(name) {
     const image = document.createElement('canvas');
-    [image.width, image.height] = [247, 288];
+    const [x, y, r, b] = detailBox ?? [418, 872, 665, 1160];
+    [image.width, image.height] = [r - x, b - y];
     const ctx = image.getContext('2d');
     ctx.fillStyle = '#dedee4';
     ctx.fillRect(0, 0, image.width, image.height);
-    ctx.drawImage(canvas, 418, 872, image.width, image.height, 0, 0, image.width, image.height);
+    ctx.drawImage(canvas, x, y, image.width, image.height, 0, 0, image.width, image.height);
     samples[name + '-detail'] = image.toDataURL().split(',')[1];
   }
   function display() {
@@ -74,7 +79,7 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
     let supportError = 0;
     let supportSamples = 0;
     for (const [i, target] of frame.parts.entries()) {
-      if (upper && target.id.startsWith('R08-')) continue;
+      if (upper && target.id.startsWith(isLeft ? 'R09-' : 'R08-')) continue;
       if (i !== arm && JSON.stringify(target) !== JSON.stringify(baseline.frame.parts[i])) {
         throw Error('Near-arm controls changed the frozen lower rig or mask');
       }
@@ -110,7 +115,7 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
     const vertices = frame.parts[arm].vertices;
     const tipOffset = vertices[point].map((v, i) => v - tip[i]);
     const areas = rest.triangles.map((triangle, i) => area(triangle, vertices) / restAreas[i]);
-    const shoulderMoved = rest.vertices.some(([x, y], i) => y <= 915 &&
+    const shoulderMoved = rest.vertices.some(([x, y], i) => y <= (armModule.shoulderY ?? 915) &&
       Math.hypot(x - vertices[i][0], y - vertices[i][1]) > 1e-9);
 
     const displayChanged = {};
@@ -157,7 +162,9 @@ async ({rows, controls, box, contacts, scale, movementAnchor, registeredUpper, a
       stage = {dx, difference, a128, maxChannelDelta};
     }
 
-    const phaseProduct = tipOffset[0] * (feet.get('right').local[0] - feet.get('left').local[0]);
+    const near = isLeft ? 'left' : 'right';
+    const far = isLeft ? 'right' : 'left';
+    const phaseProduct = tipOffset[0] * (feet.get(near).local[0] - feet.get(far).local[0]);
     measurements.push({track, phase, amount, tipOffset, phaseProduct, supportError, supportSamples,
       protection, changed, shoulderMoved, sample, displayChanged,
       minArea: Math.min(...areas), poseMs, baselinePoseMs: baseline.poseMs, drawMs, uploadBytes,

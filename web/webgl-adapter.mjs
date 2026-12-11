@@ -290,9 +290,11 @@ export class WebGLPoseRenderer {
         if (mesh && mesh.key !== part.positionKey) {
           const start = performance.now();
           gl.bindBuffer(gl.ARRAY_BUFFER, part.positions);
-          gl.bufferSubData(gl.ARRAY_BUFFER, 0, new Float32Array(mesh.coordinates));
+          const positions = new Float32Array(mesh.coordinates);
+          gl.bufferSubData(gl.ARRAY_BUFFER, 0, positions);
           part.positionKey = mesh.key;
           this.report.meshUploads = (this.report.meshUploads ?? 0) + 1;
+          this.report.meshUploadBytes = (this.report.meshUploadBytes ?? 0) + positions.byteLength;
           this.report.meshUploadMs = (this.report.meshUploadMs ?? 0) + performance.now() - start;
         }
         gl.uniform3f(this.uniforms.xformX, a, b, x + rootX);

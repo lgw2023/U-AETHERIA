@@ -57,7 +57,7 @@ def stage_rows(spec, profile, samples):
 
 
 def measure(chrome, package_dir, session, rows, controls, contacts, *, registered_upper=False,
-            workshop=ArmWorkshop, arm_scale=1):
+            workshop=ArmWorkshop, arm_scale=1, box=WINDOW, detail_box=None):
     files = {p.name: p.read_bytes() for p in package_dir.iterdir() if p.suffix in (".json", ".png")}
     handler = partial(workshop, session=session, catalog={"legs": {"name": "S05 R07 probe", "files": files}})
     with HTTPServer(("127.0.0.1", 0), handler) as server:
@@ -71,7 +71,8 @@ def measure(chrome, package_dir, session, rows, controls, contacts, *, registere
                     page = browser.new_page()
                     page.goto(f"http://127.0.0.1:{server.server_port}/catalog")
                     return page.evaluate((HERE / "r07-near-arm-witness.mjs").read_text(),
-                                         dict(rows=rows, box=WINDOW, controls=controls, contacts=contacts,
+                                         dict(rows=rows, box=box, controls=controls, contacts=contacts,
+                                              side=session.plan.reach.facing, detailBox=detail_box,
                                               scale=session.plan.scale, movementAnchor=session.plan.source_anchor,
                                               registeredUpper=registered_upper, armScale=arm_scale))
                 finally:
@@ -81,21 +82,21 @@ def measure(chrome, package_dir, session, rows, controls, contacts, *, registere
             worker.join()
 
 
-def decode(mask):
-    left, top, right, bottom = WINDOW
+def decode(mask, box):
+    left, top, right, bottom = box
     height, width = bottom - top, right - left
     return np.unpackbits(np.frombuffer(b64decode(mask), np.uint8), bitorder="little",
                          count=height * width).reshape(height, width).astype(bool)
 
 
-def summarize(report, chart, frozen_rgba, output):
+def summarize(report, chart, frozen_rgba, output, box=WINDOW):
     rows = report.pop("rows")
     regions, masks = {}, {}
     for track in dict.fromkeys(row["track"] for row in rows):
         selected = [row for row in rows if row["track"] == track]
-        union = np.zeros(decode(selected[0]["fixed"]).shape, dtype=bool)
+        union = np.zeros(decode(selected[0]["fixed"], box).shape, dtype=bool)
         for row in selected:
-            fixed, probe = (decode(row.pop(key)) for key in ("fixed", "articulated"))
+            fixed, probe = (decode(row.pop(key), box) for key in ("fixed", "articulated"))
             lost = fixed & ~probe
             union |= lost
             row["lostA128"] = int(np.count_nonzero(lost))
@@ -110,7 +111,7 @@ def summarize(report, chart, frozen_rgba, output):
         masks[track] = union
         union_box = Image.fromarray(union).getbbox()
         regions[track] = dict(samples=len(selected), unionA128=int(np.count_nonzero(union)),
-            bounds=([v + WINDOW[i % 2] for i, v in enumerate(union_box)] if union_box else None),
+            bounds=([v + box[i % 2] for i, v in enumerate(union_box)] if union_box else None),
             tipX=[min(row["tipOffset"][0] for row in selected), max(row["tipOffset"][0] for row in selected)],
             maxLostA128=max(row["lostA128"] for row in selected),
             maxGainedA128=max(row["gainedA128"] for row in selected),
@@ -150,7 +151,7 @@ def summarize(report, chart, frozen_rgba, output):
         report["stage"]["maxChannelDelta"] <= 1
     )
     binding = next(part for part in chart["parts"] if part["id"] == "Fixed-Near-Sleeve-Hand")
-    report.update(status="diagnostic-only", profile=chart["profile"], crop=WINDOW, threshold=COVERAGE_THRESHOLD,
+    report.update(status="diagnostic-only", profile=chart["profile"], crop=box, threshold=COVERAGE_THRESHOLD,
                   inputSleeveSha256=binding["original_rgba8_sha256"], stages=regions,
                   engineeringPass=engineering_pass, sourceCoveragePassed=False, frozenNeutralSha256=expected_sha256,
                   alternatingBaselinePoseP95Ms=float(np.percentile([row["baselinePoseMs"] for row in rows], 95)),

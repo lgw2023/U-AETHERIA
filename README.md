@@ -1,4 +1,4 @@
-# U-AETHERIA Avatar Studio R05
+# U-AETHERIA Avatar Studio R09
 
 独立角色资源生产实验。Recipe v1 记录素材身份、像素归属、层级、绑定、语义动作和 Renderer 映射。CLI 与浏览器工坊调用同一编译器。标准及边界见 [Recipe v1](docs/recipe-v1.md)，R03 专项见 [R03 验收](docs/r03-acceptance.md)，R02 基线见 [R02 验收](docs/r02-acceptance.md)，原始基线见 [R01 验收](docs/acceptance.md)。
 
@@ -66,3 +66,5 @@ PYTHONPATH=. .venv/bin/python scripts/deepseek.py "$DEEPSEEK_ZIP" "$DEEPSEEK_MAN
 
 
 [R05 实时遮罩与全身运动验收](docs/r05-acceptance.md)包含 S05 实时入口、冻结轨迹复跑及实用速度试验。角色空间遮罩使用 [Mask Recipe v1](docs/mask-recipe-v1.md)。上半身登记见 [图层契约和补绘交接](docs/r05-upper-body.md)。
+
+[R09 栖光双向全身 D36 验收](docs/r09-acceptance.md)记录本机真实注册、双向预览与常驻复跑入口。
