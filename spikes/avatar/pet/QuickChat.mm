@@ -1839,7 +1839,7 @@ static NSString *failure(NSString *code) {
         }
     } else if ([action isEqual:@"traceStream"]) _traceStream = YES;
     else if ([action isEqual:@"pauseStream"]) _pauseStream = YES;
-    else if ([action isEqual:@"resumeStream"]) _pauseStream = NO;
+    else if ([action isEqual:@"resumeStream"]) { _pauseStream = NO; [self refresh]; }
     else if ([action isEqual:@"character"] || [action isEqual:@"conversation"]) {
         NSPopUpButton *popup = [action isEqual:@"character"] ? _characters : _conversations;
         if (command[@"id"]) [popup selectItemAtIndex:[popup indexOfItemWithRepresentedObject:command[@"id"]]];

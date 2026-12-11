@@ -52,7 +52,8 @@ class RendererStop(threading.Event):
             stack.callback(os.close, wake_reader)
             os.set_blocking(wake_writer, False)
             os.set_blocking(wake_reader, False)
-            watch = stack.enter_context(select.kqueue())
+            watch = select.kqueue()
+            stack.callback(watch.close)
             watch.control([select.kevent(wake_reader, filter=select.KQ_FILTER_READ,
                                          flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR)], 0)
             stopped = select.kevent(proc.pid, filter=select.KQ_FILTER_PROC,
