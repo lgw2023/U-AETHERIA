@@ -436,8 +436,12 @@ class Core:
                         return True
                 if self.active is None:
                     if self.text_worker and self.text_worker.idle_expired:
-                        self.retire_session = True
-                        return True
+                        # The next input will rotate its logical session if needed.
+                        # Retiring a warm worker during idle needs no Store write.
+                        event.cancel()
+                        await asyncio.gather(event, return_exceptions=True)
+                        await self.text_worker.close()
+                        event = asyncio.create_task(adapter.next_event())
                     pending = self.store.next_input()
                     if pending:
                         await self.continuous.stop()
@@ -487,6 +491,9 @@ class Core:
                         timeout = min(timeout if timeout is not None else 0.5, 0.5)
                     done, _ = await asyncio.wait({event, wake}, timeout=timeout,
                                                  return_when=asyncio.FIRST_COMPLETED)
+                    if not done and self.live and (not self.active or time.monotonic() < self.deadline):
+                        # The next loop performs drift checks before dispatch.
+                        continue
                     if self.live:
                         self.check_text_database()
                         self.check_text_credential()
@@ -494,8 +501,6 @@ class Core:
                     if self.live and self.retire_session:
                         return True
                     if not done:
-                        if self.live and (not self.active or time.monotonic() < self.deadline):
-                            continue
                         raise TimeoutError
                     if event in done:
                         if self.active and not turn_snapshot_live(self.store, scope, self.context, recipient=self.effective_recipient):
