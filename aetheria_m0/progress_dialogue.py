@@ -18,6 +18,7 @@ OMITTED_CHOICE = re.compile(
 )
 REFERENCE_QUESTION = re.compile(r"(?:你觉得|你知道)?我(?:说的|指的)是?谁(?:呀|吧|吗)?[？?]?")
 RESUME = re.compile(rf"(?:还是说|说回|就是|我指的是){progress.REFERENCE}事?[。！!]?")
+REPORT_QUESTION = re.compile(r"[他她](?:当时|那时)?(?:怎么(?:跟我)?说的|(?:跟我)?说了什么)(?:来着)?[？?]?")
 ACTIVITY = re.compile(r"(?:你?还?记得)?我(?:当时|那时)?想去(?:哪儿|哪里|哪一?场)(?:看看?)?吗?[？?]?")
 CLARIFY = re.compile(
     rf"(?:就是|就|是|我(?:指|说|问)的是){progress.REFERENCE}(?:事|演示)?[。！!]?"
@@ -180,7 +181,7 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
 def history_limit(text, turns, roots, now):
     """Newest first. A reply can mention a speaker but cannot establish one."""
     original_length = len(turns)
-    if REPORTED_SPEECH.match(text.strip()):
+    if REPORTED_SPEECH.match(text.strip()) or REPORT_QUESTION.fullmatch(text.strip()):
         topics = set()
         for index, turn in enumerate(turns):
             if turn.generated_at is None or not 0 <= now - turn.generated_at <= FOCUS_MS:

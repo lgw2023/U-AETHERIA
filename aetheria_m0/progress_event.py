@@ -65,6 +65,25 @@ class Entry:
         return self.prefix + sha256(source_id.encode()).hexdigest()
 
 
+# One occasion, never a general interest. An omitted occasion stays
+# unnamed, even when there is only one recent arrangement in the library.
+OCCASION = r"(?:那(?:次|场|回)(?P<event>[一-鿿]{2,12})[，,])?"
+PURPOSE = re.compile(
+    OCCASION + r"我(?:当时|那时)?(?:就是|只是|就)?想(?:去)?看看(?:有没有|会不会有)人"
+    r"(?:拿|带)(?:着)?(?:自己|亲手)[一-鿿]{1,5}的[一-鿿]{1,12}(?:来|过来)[。！!]?"
+)
+FEELING = re.compile(
+    OCCASION + r"(?:我)?(?:想了想|回头想想)[，,](?:我)?更多的是(?P<feeling>好奇|期待|开心|惊喜|失落|遗憾|安心)"
+    r"[，,]也没(?:有)?觉得(?P<denied>遗憾|可惜|轻松|难过|失落|开心)[。！!]?"
+)
+FEELING_QUERY = re.compile(OCCASION + r"我(?:当时|那时|那天)(?:是?觉得|有)?(?P<emotion>遗憾|可惜|轻松|难过|失落|开心|好奇|期待|惊喜|安心)")
+PURPOSE_QUERY = re.compile(OCCASION + r"我(?:当时|那时|那天)(?:到底|究竟)?想去看什么")
+
+
+def occasion_key(phase, event):
+    return phase + "." + sha256((event or "").encode()).hexdigest()
+
+
 def parse(text):
     if (not isinstance(text, str) or len(text) > 180
             or not re.fullmatch(r"[一-鿿0-9，,。！!]+", text)):
@@ -74,6 +93,14 @@ def parse(text):
     if UNSAFE.search(text) and not (text.startswith("听") and not UNSAFE.search(text.replace("这么说", "这样说"))
                                     and narrative.is_choice(text)):
         return None
+    if m := PURPOSE.fullmatch(text):
+        if (m["event"] and not valid_cue(m["event"])) or re.search(r"说|问|转告|告诉|以为|打算|指令|请|从来|一直", text):
+            return None
+        return Entry("occasion", occasion_key("purpose", m["event"]), "")
+    if m := FEELING.fullmatch(text):
+        if m["denied"] == m["feeling"] or (m["event"] and not valid_cue(m["event"])):
+            return None
+        return Entry("occasion", occasion_key("feeling", m["event"]), "")
     if account := narrative.parse(text):
         return Entry("narrative", account.key, "")
     if qualified := QUALIFIED.fullmatch(text):
@@ -127,6 +154,12 @@ def lookup(text):
     original = text
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
+    if m := PURPOSE_QUERY.fullmatch(text):
+        if not m["event"] or valid_cue(m["event"]):
+            return Query("occasion", phase="purpose", cue=m["event"] or "")
+    if (m := FEELING_QUERY.fullmatch(text)) and re.search(r"吗|[？?]", original):
+        if not m["event"] or valid_cue(m["event"]):
+            return Query("occasion", phase="feeling", anchor=m["emotion"], cue=m["event"] or "")
     if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
         return Query("scene", anchor=scene.activity, phase=scene.period)
     if re.fullmatch(r"我(?:当时|那时|已经)?(?:答应|同意)(?:去)?了(?:没有|没)?", text):
@@ -171,7 +204,7 @@ def select(query, rows, now):
             return []
         if age < 0 or (query.day is not None and query.day != age):
             continue
-        if entry.kind == "narrative":
+        if entry.kind in ("narrative", "occasion"):
             continue
         if query.field == "balance":
             if entry.kind in ("plan", "outcome", "scene") or (query.unit and query.unit != entry.unit):
@@ -197,3 +230,28 @@ def select(query, rows, now):
     if entry.kind not in ("update", "done", "linked") or last["received_at"] == matches[-2][1]["received_at"]:
         return []
     return [last]
+
+
+def occasion(db, scope, subject, query, rows, now):
+    prefix = f"{TOPIC}.occasion.{query.phase}."
+    if query.cue:
+        prefix = f"{TOPIC}.occasion.{occasion_key(query.phase, query.cue)}."
+    # A second record can veto a vague query even when it is not
+    # authorized. Only the regular eligible rows can supply content.
+    active = db.execute("""
+        SELECT i.id, v.version FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+        WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
+        AND v.status='active' AND i.topic GLOB ? LIMIT 2
+    """, (*scope[:2], subject, prefix + "*")).fetchall()
+    if len(active) != 1:
+        return []
+    for row in rows:
+        if (row["id"], row["version"]) == tuple(active[0]) and row["received_at"] <= now:
+            entry = parse(row["content"])
+            if query.phase == "feeling":
+                mood = FEELING.fullmatch(row["content"])
+                if not mood or query.anchor not in (mood["feeling"], mood["denied"]):
+                    return []
+            if entry and row["topic"].startswith(entry.prefix):
+                return [row]
+    return []

@@ -115,6 +115,7 @@ class ContextUnit:
     # history receipt should copy identifiers from a previous memory block.
     narrative_roots: frozenset[str] = frozenset()
     generated_at: int | None = None
+    independent_progress: bool = False
 
 
 @dataclass(frozen=True)
@@ -423,7 +424,8 @@ class CognitiveContextOrchestrator:
             prior = manifest.get("included_refs", {}).get("memory", ())
             # A disambiguation exchange must not bring back the competing
             # answers that were omitted on the ambiguous turn itself.
-            boundary = manifest.get("excluded_reasons", {}).get("conversation", {}).get("unclear_reference")
+            excluded = manifest.get("excluded_reasons", {}).get("conversation", {})
+            boundary = excluded.get("unclear_reference") or excluded.get("independent_occasion")
             units.append(ContextUnit(
                 {"entries": entries},
                 {"turn_id": row["turn_id"], "history_seq": row["seq"],
@@ -431,6 +433,7 @@ class CognitiveContextOrchestrator:
                  "experience_refs": sources},
                 frozenset(r["progress_root"] for r in prior if r.get("progress_field") == "narrative"
                           and r.get("progress_root")), manifest.get("generated_at"),
+                any(r.get("progress") and r.get("progress_field") != "narrative" for r in prior),
             ))
             if boundary:
                 break
@@ -450,7 +453,9 @@ class CognitiveContextOrchestrator:
         if not conversation or not conversation.units or not isinstance(self.query, LocalKeywordQuery):
             return terms
         resume = progress_dialogue.RESUME.fullmatch(text)
-        if not (resume or progress_dialogue.ACTIVITY.fullmatch(text) or progress_dialogue.CLARIFY.fullmatch(text) or progress_dialogue.WHEN.fullmatch(text)
+        if not (resume or progress_dialogue.REPORT_QUESTION.fullmatch(text)
+                or progress_dialogue.ACTIVITY.fullmatch(text) or progress_dialogue.CLARIFY.fullmatch(text)
+                or progress_dialogue.WHEN.fullmatch(text)
                 or progress_dialogue.SWITCH.fullmatch(text)
                 or shared_scene.CLARIFY.fullmatch(text) or shared_scene.FOLLOW.fullmatch(text)
                 or shared_scene.FEELING.fullmatch(text) or terms.progress):
@@ -490,18 +495,23 @@ class CognitiveContextOrchestrator:
             if progress_dialogue.REFERENCE_QUESTION.fullmatch(origin) and len(conversation.units) > 1:
                 older = conversation.units[1]
                 seen = original["included_refs"].get("conversation", ())
-                if (older.generated_at is not None and 0 <= timestamp - older.generated_at <= progress_dialogue.FOCUS_MS
+                if (older.generated_at is not None
+                        and 0 <= timestamp - older.generated_at <= progress_dialogue.FOCUS_MS
                         and seen and seen[-1]["turn_id"] == older.reference["turn_id"]
                         and older.reference["assistant_included"]):
                     origin = older.value["entries"][0]["text"]
             if progress_dialogue.OMITTED_CHOICE.fullmatch(origin):
                 query = progress_event.Query("narrative", phase="resume_choice", cue=resume[1])
                 return RecallQuery((), (), (), progress=query)
-        if (progress_dialogue.ACTIVITY.fullmatch(text) and plan.progress
-                and plan.progress.phase == "share_choice" and "想去" in previous["text"]
-                and len(refs) == 1 and refs[0].get("progress_field") == "narrative" and refs[0].get("progress_root")):
-            query = progress_event.Query("narrative", phase="activity", root=refs[0]["progress_root"])
-            return RecallQuery((), (), (), progress=query)
+        if len(refs) == 1 and refs[0].get("progress_field") == "narrative" and refs[0].get("progress_root"):
+            root = refs[0]["progress_root"]
+            if progress_dialogue.REPORT_QUESTION.fullmatch(text):
+                query = progress_event.Query("narrative", phase="report", root=root, anchor=refs[0]["memory_id"])
+                return RecallQuery((), (), (), progress=query)
+            if (progress_dialogue.ACTIVITY.fullmatch(text) and plan.progress
+                    and plan.progress.phase == "share_choice" and "想去" in previous["text"]):
+                query = progress_event.Query("narrative", phase="activity", root=root)
+                return RecallQuery((), (), (), progress=query)
         # A bare episode cue may also parse as a title. Leave title recall
         # intact unless it failed and the owner now identifies an occurrence.
         if plan.event and not refs and shared_scene.CLARIFY.fullmatch(text):
@@ -511,6 +521,9 @@ class CognitiveContextOrchestrator:
 
     def live_memory_block(self, request, policy, timestamp, conversation=None):
         terms = self.followup_query(request, conversation, self.memory_query(request.user_input), timestamp)
+        if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
+                and conversation and any(t.narrative_roots or t.independent_progress for t in conversation.units)):
+            return block("memory", (), reason="unspecified_occasion")
         scope, permission, subject = request.scope, policy["permission_version"], policy["subject_actor_id"]
         binding = self.recall_binding(scope)
         recipient = digest(asdict(request.recipient))
@@ -545,6 +558,8 @@ class CognitiveContextOrchestrator:
                     reference.setdefault("progress_sources", []).append({
                         "memory_id": source["id"], "version": source["version"], "recall_receipt": consent[0],
                     })
+            if terms.progress and terms.progress.field == "occasion":
+                reference["progress_field"] = "occasion"
             if dependencies:
                 reference["progress_root"] = row["id"] if terms.progress.field == "scene" else dependencies[0]["id"]
                 reference["progress_field"] = terms.progress.field
@@ -580,7 +595,12 @@ class CognitiveContextOrchestrator:
             # the activity name for this one, or skip across it to older turns.
             roots = {u.reference["progress_root"] for u in optional["memory"].units
                      if u.reference.get("progress_field") == "narrative"}
-            limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)
+            if any(u.reference.get("progress_field") == "occasion" for u in optional["memory"].units):
+                # An independently recalled purpose or feeling has no
+                # authorized link to any earlier arrangement in this room.
+                limit, reason = 0, "independent_occasion" if conversation.units else None
+            else:
+                limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)
             if reason:
                 skipped[reason] = len(conversation.units) - limit
                 optional["conversation"] = block("conversation", conversation.units[:limit],

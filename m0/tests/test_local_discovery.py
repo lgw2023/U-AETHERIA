@@ -560,6 +560,66 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account(self.decision, new=True)
         self.ask_account(self.result, new=True)
 
+    async def test_pronoun_explicit_followup_revalidates_the_report(self):
+        first, release = await self.narrative(self.promise, self.confirmed)
+        question = "他当时怎么跟我说的？"
+        self.ask_account(question, new=True)
+        self.ask_account("当时是谁让我不用去了？", release, new=True)
+        self.ask_account(question, release)
+        self.recall(first[0], 1, False)
+        self.ask_account(question)
+        self.recall(first[0], 1, True)
+        self.ask_account("当时是谁让我不用去了？", release, new=True)
+        self.now += 601_000
+        self.ask_account(question)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("小陈那场，我还得赶过去吗？", release, new=True)
+        self.ask_account("要不你替我想个办法？")
+        self.ask_account(question)
+
+    purpose = "我就是想看看有没有人拿自己印的小册子来。"
+    motive_question = "我当时到底想去看什么？"
+
+    async def test_one_time_purpose_is_an_exact_quote_not_a_persona_or_a_preference(self):
+        purpose, = await self.narrative(self.purpose)
+        self.ask_account(self.motive_question, purpose, new=True)
+        self.ask_account("我是不是一直都特别喜欢这个？")
+        for text in ("我平常喜欢看什么？", "你喜欢什么？", "我为什么改了主意？", "只看本条。" + self.motive_question,
+                     "那次演出，我当时想去看什么？", "我当时觉得遗憾吗？", "我还剩多少？"):
+            self.ask_account(text, new=True)
+        self.recall(purpose[0], 1, False)
+        self.ask_account(self.motive_question, new=True)
+
+    async def test_one_time_feeling_does_not_supply_a_reason_or_switch_the_event(self):
+        feeling = "想了想，更多的是好奇，也没觉得遗憾。"
+        other = "那次花市，我只是想去看看有没有人带自己做的花盆来。"
+        first, second, mood = await self.narrative(self.purpose, other, feeling)
+        self.ask_account(self.motive_question, new=True)
+        self.recall(first[0], 1, False)
+        self.ask_account(self.motive_question, new=True)
+        self.ask_account("那次花市，我当时想去看什么？", second, new=True)
+        self.ask_account("那次花市，我当时觉得遗憾吗？", new=True)
+        self.ask_account("我当时觉得遗憾吗？", mood, new=True)
+        self.ask_account("我为什么改了主意？", new=True)
+        self.ask_account("我当时什么心情？", new=True)
+        self.review_account(mood[0], "forget")
+        self.ask_account("我当时觉得遗憾吗？", new=True)
+
+    def test_new_occasion_syntax_requires_a_new_discovery_review(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-8"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+
+    async def test_occasion_never_borrows_a_different_arrangement(self):
+        first, purpose = await self.narrative(self.promise, "那次集市，" + self.purpose)
+        self.ask_account("小陈那场，我还得赶过去吗？", first, new=True)
+        self.ask_account(self.motive_question)
+        self.ask_account("那次集市，我当时想去看什么？", purpose)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("那次集市，我当时想去看什么？", purpose, new=True)
+        self.ask_account("我当时觉得遗憾吗？")
+        self.ask_account("我那天想去看什么？", purpose, new=True)
+
     def last_context(self):
         op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
         return self.store.context_for_turn(op)[1]
@@ -576,7 +636,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
 
         self.ask_account("还是说小陈那件事。", release)
         self.assertEqual(self.last_context()["included_turns"], 2)
-        self.ask_account("他当时怎么说的？")
+        self.ask_account("他当时怎么说的？", release)
         self.assertEqual(self.last_context()["included_turns"], 3)
         self.ask_account("她这么一说，我才决定留下。", new=True)
         self.ask_account("就是演示那场。", release)

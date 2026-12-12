@@ -299,3 +299,10 @@ test('an unresolved speaker does not invite a guess or a forced question on a ca
   assert.match(prompt, /不按.*人名猜/)
   assert.match(prompt, /分享.*不必追问/)
 })
+
+test('reported speech is not a transcript, and a single wish is not a trait', () => {
+  const summary = { ...doc, memory: [{ type: 'summary', content: '原话' }] }
+  assert.match(conversationInstructions(summary, '她当时怎么说的？'), /转述大意/)
+  assert.match(conversationInstructions(summary, '你记得我想去哪儿看吗？'), /活动名/)
+  assert.match(conversationInstructions(doc, '我想看看。'), /长期爱好/)
+})

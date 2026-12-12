@@ -339,6 +339,13 @@ def duty_records(query, first, source, entries, dependencies):
             return []
         chain.append((a, row))
 
+    if query.phase == "report":
+        # Never substitute another message from the same arrangement.
+        for index, (entry, row) in enumerate(chain):
+            if row["id"] == query.anchor and entry.stage in ("released", "handover", "unconfirmed"):
+                dependencies.extend(r for _, r in chain[:index+1])
+                return [row]
+        return []
     if query.phase == "activity":
         # The prior decision identified this arrangement via a release.
         # Check that chain again, but send just the named origin.
