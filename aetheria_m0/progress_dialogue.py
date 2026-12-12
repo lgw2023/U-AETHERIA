@@ -14,7 +14,8 @@ REPORTED_SPEECH = re.compile(
     r"^(?:对了[，,]?)?(?:刚才那件事[，,。…]*)?[他她](?:都|既然)?(?:这么|这样|那么)(?:一)?说"
 )
 OMITTED_CHOICE = re.compile(
-    REPORTED_SPEECH.pattern + r"了?[，,]我(?:才|就)(?:决定)?(?:留下了?|留在家里?|待在家里?|没出门|不去了?)[。！!]?"
+    REPORTED_SPEECH.pattern + r"了?[，,]我(?:才|就)(?:决定)?(?:留下了?|留在家里?|待在家里?|没出门|不去了?)"
+    r"(?:[。，,](?:不过|其实|可)?我(?:还是|还)?(?:挺|很|有点)?想去(?:看看)?的?)?[。！!]?"
 )
 REFERENCE_QUESTION = re.compile(r"(?:你觉得|你知道)?我(?:说的|指的)是?谁(?:呀|吧|吗)?[？?]?")
 RESUME = re.compile(rf"(?:还是说|说回|就是|我指的是){progress.REFERENCE}事?[。！!]?")

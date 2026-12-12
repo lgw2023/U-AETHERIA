@@ -620,6 +620,16 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("我当时觉得遗憾吗？")
         self.ask_account("我那天想去看什么？", purpose, new=True)
 
+    async def test_pronoun_clarification_keeps_an_optional_wish_but_not_a_second_story(self):
+        _, release = await self.narrative(self.promise, self.confirmed)
+        clarify = "就是演示那场。"
+        self.ask_account("他都这么说了，我就留下了。其实我还挺想去看看的。", new=True)
+        self.ask_account(clarify, release)
+        self.ask_account("他都这么说了，我就留下了。后来她又说不用去了。", new=True)
+        self.ask_account(clarify)
+        self.ask_account("只看本条。他都这么说了，我就留下了。", new=True)
+        self.ask_account(clarify)
+
     def last_context(self):
         op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
         return self.store.context_for_turn(op)[1]

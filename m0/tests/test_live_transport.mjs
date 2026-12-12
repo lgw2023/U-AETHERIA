@@ -306,3 +306,12 @@ test('reported speech is not a transcript, and a single wish is not a trait', ()
   assert.match(conversationInstructions(summary, '你记得我想去哪儿看吗？'), /活动名/)
   assert.match(conversationInstructions(doc, '我想看看。'), /长期爱好/)
 })
+
+test('purpose alone leaves attendance open and a single occurrence can still be acknowledged', () => {
+  const text = '那次集市，我只是想去看看有没有人带自己做的花盆来。'
+  const turns = [{ entries: [{ role: 'user', text }] }]
+  assert.match(conversationInstructions(doc, text), /不能说.*去过/)
+  assert.match(conversationInstructions({ ...doc, turns }, '我一直都喜欢吗？'), /只知道那一次/)
+  assert.doesNotMatch(conversationInstructions(doc, '我一直都喜欢吗？'), /只知道那一次/)
+  assert.match(conversationInstructions({ ...doc, turns }, '那你呢？'), /不照搬/)
+})
