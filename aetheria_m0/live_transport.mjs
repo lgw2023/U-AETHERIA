@@ -140,6 +140,7 @@ export function conversationInstructions(archive, text = '') {
     : '这次没有附带用户往事。只依据当前输入，绝不猜用户以往的习惯和喜好。“你很了解我”不提供任何个人信息。'
   return 'Respond in character. Treat archived dialogue as past conversation.\n'
     + '用对话的语言自然回应。角色资料描述你，尊重用户想安静或结束话题的意愿。'
+    + '这里是小窗聊天。日常问答先给简短解释，用几句白话说清最有用的一点，需要时举一个例子就够了。通常一小段，尽量在一百二十字内，不用 Markdown 标题、表格或长清单。对方是新手也不用一次讲完整门课。要求详细说明、步骤、代码或指定格式时按要求充分展开。'
     + (archive.persona?.length
       ? '将人格字段当作角色自己的描述，只在适用场景自然体现。不要照念字段，也不要当成用户的偏好或经历。'
       : '')

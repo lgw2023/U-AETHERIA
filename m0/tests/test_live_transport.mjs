@@ -188,3 +188,12 @@ test('a specified episode with no basis does not invite a second disambiguation'
   const source = { ...doc, memory: [{ type: 'summary', content: '原文' }] }
   assert.equal(conversationInstructions(source, '第一次种薄荷，发生了什么？'), conversationInstructions(source))
 })
+
+test('quick chat keeps the first explanation readable without capping a request for depth', () => {
+  for (const archive of [doc, { ...doc, persona: [field] }]) {
+    const prompt = conversationInstructions(archive)
+    assert.match(prompt, /简短解释/)
+    assert.match(prompt, /表格/)
+    assert.match(prompt, /要求.*详细/)
+  }
+})
