@@ -26,15 +26,26 @@ def observed_lower_holes(rows, adjacency):
                 largest=max(hits, default=None))
 
 
+def isolated_top_components(alpha):
+    _, _, stats, _ = cv2.connectedComponentsWithStats(
+        (alpha >= 128).astype(np.uint8), connectivity=8
+    )
+    foreground = stats[1:]
+    if not len(foreground):
+        return []
+    body = int(foreground[:, cv2.CC_STAT_AREA].argmax())
+    return [row.tolist() for i, row in enumerate(foreground)
+            if i != body and row[cv2.CC_STAT_TOP] < 125 and row[cv2.CC_STAT_AREA] >= 4]
+
+
 def forelock_islands(rows, directory):
     hits = []
     for row in rows:
         if not 55 <= row["yaw"] <= 81.25:
             continue
         alpha = rgba(directory / row["file"])[..., 3]
-        _, _, stats, _ = cv2.connectedComponentsWithStats((alpha >= 128).astype(np.uint8), connectivity=8)
-        islands = [stat.tolist() for stat in stats[1:] if stat[1] < 125 and stat[-1] >= 4]
-        hits.extend(dict(yaw=row["yaw"], file=row["file"], component=part) for part in islands)
+        hits.extend(dict(yaw=row["yaw"], file=row["file"], component=part)
+                    for part in isolated_top_components(alpha))
     return hits
 
 
@@ -53,6 +64,7 @@ def compare_dynamic(new, old):
             pixel_diff(rgba(rgba_dir / row["file"]), rgba(new / "neutral" / f"neutral-{yaw:05.2f}.png"))
             for row, yaw in zip((rows[0], rows[-1]), keys, strict=True)
         ]
+        assert all(diff["countsAbove"][0] == diff["maskXor"] == 0 for diff in endpoints[group]), group
         feet = [foot for row in rows for foot in row["feet"].values()]
         assert all(f["drawnYaw"] == f["yaw"] for f in feet)
         assert all(f["world"] == f["anchor"] and f["yaw"] == f["contactYaw"]

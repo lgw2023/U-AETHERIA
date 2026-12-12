@@ -62,3 +62,15 @@ class ProfileOcclusionTest(unittest.TestCase):
         front, side = face.material_amounts(1, .5, xy, [(opaque, depth), (profile, depth)])
         np.testing.assert_array_equal(side, [[.5], [1.]])
         np.testing.assert_array_equal(front + side, np.ones((2, 1)))
+
+
+@unittest.skipUnless(CV2_AVAILABLE and LOCO_AVAILABLE, "requires the Studio turn environment")
+class ForelockTopologyTest(unittest.TestCase):
+    def test_body_reaching_the_top_is_not_a_detached_forelock(self):
+        from adapters.loco.r15_acceptance import isolated_top_components
+
+        alpha = np.zeros((160, 30), np.uint8)
+        alpha[35:150, 10:20] = 255
+        self.assertEqual(isolated_top_components(alpha), [])
+        alpha[20:23, 12:16] = 255
+        self.assertEqual(isolated_top_components(alpha), [[12, 20, 4, 3, 12]])
