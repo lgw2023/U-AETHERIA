@@ -5,7 +5,7 @@ import re
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from . import history
+from . import history, progress_event
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
@@ -448,6 +448,8 @@ class CognitiveContextOrchestrator:
                 "subject_actor_id": subject, "evidence": refs(evidence[:8]),
                 "more_evidence": len(evidence) > 8, "valid_until": row["valid_until"],
             }
+            if row["topic"].startswith(progress_event.TOPIC + "."):
+                reference["progress"] = True
             if self.store.memory.assisted_version(row["id"], row["version"]):
                 consent = self.store.db.execute("""SELECT receipt FROM eligible_assisted_recall WHERE memory_id=? AND version=?
                     AND enabled=1 AND binding_hash=? AND recipient=?""", (row["id"],row["version"],binding,recipient)).fetchone()
@@ -762,6 +764,9 @@ class CognitiveContextOrchestrator:
             if live_mode and ref["subject_actor_id"] != manifest["subject_actor_id"]:
                 issues.append(ContextIssue("memory", "memory_subject_changed", ref))
                 continue
+            if (ref.get("progress") and self.store.memory_projection.revision(scope[:2])
+                    != manifest["memory_review_revision"]):
+                issues.append(ContextIssue("memory", "progress_changed", ref))
             reasons = self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
                                                                   ref["memory_id"], ref["version"], now)
             if reasons:

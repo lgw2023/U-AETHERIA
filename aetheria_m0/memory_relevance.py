@@ -2,9 +2,9 @@
 from dataclasses import dataclass
 import re
 
-from . import named_event
+from . import named_event, progress_event
 
-VERSION = "zh-topic-phrase-v6"
+VERSION = "zh-topic-phrase-v7"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -107,9 +107,10 @@ class RecallQuery:
     values: tuple
     phrases: tuple
     event: tuple | None = None
+    progress: progress_event.Query | None = None
 
     def __bool__(self):
-        return bool(self.event or self.topics or self.values or self.phrases)
+        return bool(self.progress or self.event or self.topics or self.values or self.phrases)
 
     @classmethod
     def literal(cls, terms):
@@ -118,7 +119,7 @@ class RecallQuery:
     def score(self, topic, content, *, received_at=None, now=None):
         if self.event:
             return 300 if named_event.matches(self.event, topic, content, received_at, now) else 0
-        if topic.startswith(named_event.TOPIC + "."):
+        if self.progress or topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + ".")):
             return 0
         text = content[:512].lower()
         if (self.topics or self.values) and NEGATIVE_PREFERENCE.search(text):
@@ -148,6 +149,10 @@ class LocalKeywordQuery:
             return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
+        if not any(rule.search(text) for rule in (OTHER, BENEFICIARY, NON_RECALL)):
+            progress = progress_event.lookup(text)
+            if progress:
+                return RecallQuery((), (), (), progress=progress)
         active = []
         for part in CLAUSES.split(text):
             part = part.strip()

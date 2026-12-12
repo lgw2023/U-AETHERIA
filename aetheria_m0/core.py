@@ -23,7 +23,7 @@ from .continuous_memory import ContinuousMemory, COMMANDS as COGNITION_COMMANDS
 from .assisted_persona import AssistedPersona, COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
-from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested
+from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested, decline_requested
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import BASE_CATEGORIES, read_route, route_memory_enabled, route_persona_enabled
@@ -1004,6 +1004,8 @@ class Core:
             if scope != LEGACY:
                 if chat_pause_requested(content):
                     local_reply = self.proactive.pause_from_chat
+                elif decline_requested(content):
+                    local_reply = self.proactive.decline_from_chat
                 elif forget_requested(content):
                     local_reply = forget_guidance
             if self.live and local_reply is None and not self.store.get(op):

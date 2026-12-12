@@ -1,6 +1,8 @@
 """Safely scoped keyword retrieval and an opt-in Memory projection."""
+from datetime import datetime, timedelta
 import sqlite3
 
+from . import progress_event
 from .memory_relevance import MAX_ELIGIBLE, VM_BUDGET
 
 from .identity import Rejected, now_ms
@@ -205,6 +207,29 @@ class MemoryProjection:
             rows = self.retrieval.query(scope[:2], permission, subject, None, "", "active", VISIBILITY, None, None,
                                         timestamp, None, 5, True, automatic=True, recipient=recipient,
                                         recall_binding=recall_binding)
+            if terms.progress and len(rows) <= MAX_ELIGIBLE:
+                chosen = progress_event.select(terms.progress, rows, timestamp)
+                if not chosen or terms.progress.field != "balance":
+                    return chosen
+                # A hidden later update is a barrier, never a source. Do not
+                # resurrect yesterday's balance when today's grant is revoked.
+                last = chosen[0]
+                unit = progress_event.parse(last["content"]).unit
+                day = terms.progress.day
+                if day is not None:
+                    # Midnight in the local calendar, including DST changes.
+                    date = datetime.fromtimestamp(last["received_at"] / 1000).date()
+                    end = int(datetime.combine(date + timedelta(days=1), datetime.min.time()).timestamp() * 1000)
+                else:
+                    end = 2**63 - 1
+                newer = db.execute("""
+                    SELECT 1 FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+                    WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?) AND i.id<>?
+                    AND v.status='active' AND v.received_at>=? AND v.received_at<? AND i.topic GLOB ?
+                    AND i.topic NOT GLOB 'interaction.progress.plan.*' LIMIT 1
+                    """, (*scope[:2], subject, last["id"], last["received_at"], end,
+                          f"{progress_event.TOPIC}.*.{unit}.*")).fetchone()
+                return [] if newer else chosen
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT or steps < VM_BUDGET:
                 raise

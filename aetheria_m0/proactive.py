@@ -7,7 +7,7 @@ import json
 import re
 import time
 
-from . import named_event
+from . import named_event, progress_event
 from .auto_followup import AutoFollowup, MESSAGES as FOLLOWUP_MESSAGES, REASON as AUTO_FOLLOWUP, STAMP as BINDING_STAMP
 from .contextual_companion import ContextualCompanion
 from .social_evidence import write_transaction
@@ -20,6 +20,7 @@ MAX_LATENESS = 20_000
 TTL = 90_000
 EVENT_LIMIT = 256
 BUBBLE_PAUSE_MS = 60 * 60_000
+PROGRESS_INVITATION = "想接着聊聊上次的事吗？"
 EVENT_INVITATION = "想聊聊我们一起取过的那个名字吗？想安静一会儿也好。"
 FOLLOWUP_TTL = 24 * 60 * 60_000
 VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
@@ -43,8 +44,20 @@ _PAUSE_CHAT = re.compile(
 )
 
 
+def single_event(topic):
+    return topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + "."))
+
+
 def invitation(topic):
+    if topic.startswith(progress_event.TOPIC + "."):
+        return PROGRESS_INVITATION
     return EVENT_INVITATION if topic.startswith(named_event.TOPIC + ".") else FOLLOWUP_MESSAGES[topic]
+
+
+def decline_requested(text):
+    return len(text) <= 80 and bool(re.fullmatch(
+        r"(?:这?件?事(?:情)?(?:已经)?解决了[，,。])?(?:请)?(?:取消这次续聊|(?:不用|不要|别)再(?:跟进|续聊|提醒我这件事)了?)[。！!]?",
+        "".join(text.split())))
 
 
 def chat_pause_requested(text):
@@ -138,7 +151,18 @@ class Proactive:
         memory = self.store.memory_projection.approved(
             scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now,
             metadata_only=metadata_only)
-        if single and memory["memory_type"] == "summary" and memory["topic"].startswith(named_event.TOPIC + "."):
+        if single and memory["memory_type"] == "summary" and single_event(memory["topic"]):
+            if memory["topic"].startswith(progress_event.TOPIC + "."):
+                # Don't follow a closed or overtaken balance. Check metadata
+                # only, never read later accounts for the invitation.
+                kind, unit, _ = memory["topic"][len(progress_event.TOPIC)+1:].split(".")
+                if kind == "done" or self.db.execute("""
+                    SELECT 1 FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+                    WHERE (i.owner_id,i.character_id)=(?,?) AND i.topic GLOB ? AND v.status='active'
+                    AND i.id<>? AND v.received_at >= (SELECT received_at FROM memory_versions
+                        WHERE memory_id=? AND version=?) LIMIT 1
+                """, (*scope[:2], f"{progress_event.TOPIC}.*.{unit}.*", memory_id, memory_id, version)).fetchone():
+                    raise Rejected("followup_topic_unavailable")
             return memory
         if memory["topic"] not in FOLLOWUP_MESSAGES:
             raise Rejected("followup_topic_unavailable")
@@ -465,6 +489,14 @@ class Proactive:
         mode = settings["content_mode"]
         message = None
         reason = "scheduled_check_in"
+        if not outcome and mode == "local":
+            state, row, _ = self.checked_followup(presence.scope, presence.stamp, now, metadata_only=True)
+            if (state == "invalid" and not row["offered_event_id"]
+                    and presence.stamp == tuple(row[k] for k in BINDING_STAMP)):
+                # An invalidated invitation must not become a generic greeting.
+                self.change_followup(presence.scope, presence.stamp, settings,
+                                     {"cancel_followup": row["request_key"]}, None, now)
+                outcome = "followup_unavailable"
         if not outcome:
             if mode == "model":
                 try:
@@ -548,7 +580,7 @@ class Proactive:
         if event["reason"] == "memory_followup":
             if not self.live_followup(event, self.clock()):
                 info["message"] = None
-            elif event["message"] == EVENT_INVITATION:
+            elif event["message"] in (EVENT_INVITATION, PROGRESS_INVITATION):
                 info["presentation"] = "reflective"
         if event["reason"] == AUTO_FOLLOWUP:
             detail = self.auto_followup.event_detail(event, self.clock())
@@ -646,6 +678,25 @@ class Proactive:
     def pause_receipt(event_id, settled_at):
         return {"event_id": event_id, "status": "closed", "outcome": "paused_hour",
                 "paused_until": settled_at + BUBBLE_PAUSE_MS}
+
+    def decline_from_chat(self, scope):
+        """Retire only this chat's explicit invitation in the submit transaction."""
+        removed = self.db.execute("""
+            DELETE FROM proactive_followups WHERE (owner_id,character_id,conversation_id)=(?,?,?)
+        """, scope)
+        if not removed.rowcount:
+            return "这个会话没有安排单次续聊。"
+        settings = self.settings(scope)
+        if settings["enabled"]:
+            # Do not immediately replace the declined offer with a generic greeting.
+            self.db.execute("""
+                UPDATE proactive_settings SET version=version+1, next_due=next_due+?
+                WHERE (owner_id,character_id)=(?,?)
+            """, (self.frequencies[settings["frequency"]], *scope[:2]))
+        event = self.open_event()
+        if event and tuple(event[k] for k in Scope._fields) == tuple(scope):
+            self.end(event, self.clock(), "suppressed", "settings_changed")
+        return "这次续聊已取消。下一次主动问候也会跳过。"
 
     def pause_from_chat(self, scope):
         """Called inside the same immediate transaction as the local reply."""

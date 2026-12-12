@@ -27,7 +27,7 @@ from m0.tests.test_memory import scopes_card, source
 class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        cfg = configure(self.root, SimpleNamespace(server_port=8111), categories=MEMORY_CATEGORIES)
+        cfg = configure(self.root, SimpleNamespace(server_port=8111), calls=40, categories=MEMORY_CATEGORIES)
         self.enterContext(patch.dict(os.environ, {cfg["credential_ref"]: "local-test-only"}))
         self.path = self.root / "core.sqlite"
         self.store = self.enterContext(closing(Store(self.path)))
@@ -357,6 +357,140 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.chat()
         self.assertEqual(len(self.sent), 1)
 
+    async def progress(self, text):
+        self.output = json.dumps(dict(kind="fact", topic="interaction.progress", quote=text,
+                                      value=text, qualifiers=[]))
+        # Move only the incoming message clock. Discovery still observes the
+        # normal inter-admission interval and the same consent boundaries.
+        self.now += INTERVAL + 1
+        with patch("aetheria_m0.conversation.now_ms", return_value=self.now):
+            source(self.store, self.scope, new_id(), text)
+        await self.advance()
+        row = self.store.db.execute("SELECT * FROM continuous_results ORDER BY rowid DESC LIMIT 1").fetchone()
+        self.assertEqual(row["quote"], text)
+        return row["candidate_id"]
+
+    async def test_progress_time_ambiguity_and_invalidated_history(self):
+        self.enterContext(patch("aetheria_m0.memory.now_ms", side_effect=lambda: self.now))
+        self.enterContext(patch("aetheria_m0.memory_retrieval.now_ms", side_effect=lambda: self.now))
+        self.grant(maximum=5)
+        self.store.cognitive.clock = lambda: self.now
+        def review(target, action, **kw):
+            return self.store.memory.review(self.scope.character_id, target, new_id(),
+                                            dict(action=action, expected_version=1, **kw))
+        def fresh(question, expected=None):
+            self.other = scopes_card(self.store, self.scope.character_id)
+            self.chat(expected, question, "summary")
+        plan = "演示又推迟了。我本来想今晚把剩下三页改完。"
+        text = "最后只改了一页，另外两页先放着。小周说明天他去问场地，我还没答应去。"
+        update = "后来又补完一页，现在只剩最后一页。"
+        current = "现在还剩多少？"
+        a = review(await self.progress(plan), "accept")["memory_id"]
+        self.recall(a, 1, True)
+        fresh(current)
+        fresh("演示怎么了？", (a, 1, plan))
+        cid = await self.progress(text)
+        fresh(current)
+        b = review(cid, "accept")["memory_id"]
+        fresh(current)
+        self.recall(b, 1, True)
+        for q in ("我答应了吗？", "去问场地是谁说的？", current):
+            fresh(q, (b, 1, text))
+        for q in ("只看本条。"+current, "我同事问还剩多少？", "去吃饭是谁说的？", "现在还剩几张？",
+                  "昨天收工时还剩多少？", "假如我答应了吗？", "最后只改了一页"):
+            fresh(q)
+        self.now += 86400000
+        self.grant(maximum=5)
+        c = review(await self.progress(update), "accept")["memory_id"]
+        fresh(current)
+        self.recall(c, 1, True)
+        fresh("昨天收工时还剩多少？", (b, 1, text))
+        fresh(current, (c, 1, update))
+        last = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        scope, snapshot = self.store.context_for_turn(last)
+        self.recall(c, 1, False)
+        from aetheria_m0.history import snapshot_live
+        self.assertFalse(snapshot_live(self.store, scope, snapshot, dispatch=True))
+        self.assertFalse(snapshot_live(self.store, scope, snapshot))
+        fresh(current)
+        self.recall(c, 1, True)
+        self.assertFalse(snapshot_live(self.store, scope, snapshot))
+        corrected = "后来又核了一遍，现在还剩两页。"
+        review(c, "correct", content=corrected)
+        fresh(current)
+        self.recall(c, 2, True)
+        fresh(current, (c, 2, corrected))
+        self.store.memory.review(self.scope.character_id, c, new_id(), dict(action="forget", expected_version=2))
+        fresh(current)
+        fresh("昨天收工时还剩多少？", (b, 1, text))
+        self.now += 86400000
+        fresh("昨天收工时还剩多少？")
+        self.grant(maximum=5)
+        another = "我给另一场演示写了两页，还剩九页。"
+        d = review(await self.progress(another), "accept")["memory_id"]
+        self.recall(d, 1, True)
+        fresh(current)
+        self.assertEqual(self.sent, [plan, text, update, another])
+
+    async def test_finished_progress_does_not_prompt_or_fall_back_to_greeting(self):
+        self.enterContext(patch("aetheria_m0.memory.now_ms", side_effect=lambda: self.now))
+        self.enterContext(patch("aetheria_m0.memory_retrieval.now_ms", side_effect=lambda: self.now))
+        self.grant()
+        policy = self.core.proactive
+        policy.clock = lambda: self.now
+        def change(**kw):
+            status = policy.status(self.scope)
+            policy.configure(self.scope, dict(request_key=new_id(), expected_version=status["settings"]["version"],
+                                              change=dict(**kw, stamp=status["stamp"])))
+        async def record(text):
+            cid = await self.progress(text)
+            return self.store.memory.review(self.scope.character_id, cid, new_id(),
+                                            dict(action="accept", expected_version=1))["memory_id"]
+        mid = await record("我写完了两章，还剩一章。")
+        change(enabled=True, frequency="hourly", quiet_start=None, quiet_end=None)
+        change(followup_memory=mid, followup_version=1)
+        done = await record("最后一章也写完了。")
+        self.assertIsNone(policy.status(self.scope)["followup"])
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            policy.followup_preview(self.scope, done, 1)
+        self.now = policy.settings(self.scope)["next_due"]
+        self.presence(self.core)
+        policy.tick()
+        self.assertIsNone(policy.open_event())
+        self.assertEqual(policy.last_reason, "followup_unavailable")
+
+    async def test_progress_one_off_invitation_is_private_and_independent(self):
+        self.enterContext(patch("aetheria_m0.memory.now_ms", side_effect=lambda: self.now))
+        self.enterContext(patch("aetheria_m0.memory_retrieval.now_ms", side_effect=lambda: self.now))
+        self.grant()
+        text = "我写完了两章，还剩三章。"
+        cid = await self.progress(text)
+        mid = self.store.memory.review(self.scope.character_id, cid, new_id(),
+                                       dict(action="accept", expected_version=1))["memory_id"]
+        policy = self.core.proactive
+        policy.clock = lambda: self.now
+        def change(**kw):
+            status = policy.status(self.scope)
+            policy.configure(self.scope, dict(request_key=new_id(), expected_version=status["settings"]["version"],
+                                              change=dict(**kw, stamp=status["stamp"])))
+        change(enabled=True, frequency="hourly", quiet_start=None, quiet_end=None)
+        preview = policy.followup_preview(self.scope, mid, 1)
+        self.assertNotIn("章", preview["message"])
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            policy.auto_followup.preview(self.scope, [dict(memory_id=mid, memory_version=1)], self.now)
+        change(followup_memory=mid, followup_version=1)
+        self.chat(None, "还剩几章？")
+        self.now = policy.settings(self.scope)["next_due"]
+        self.presence(self.core)
+        policy.tick()
+        event = policy.open_event()
+        fields = dict(surface_id="local-test", event_id=event["event_id"])
+        card = policy.delivery("proactive_claim", self.scope, fields)
+        self.assertEqual((card["message"], card["presentation"]), (preview["message"], "reflective"))
+        self.assertNotIn("章", str(card))
+        self.store.memory.review(self.scope.character_id, mid, new_id(), dict(action="forget", expected_version=1))
+        self.assertFalse(policy.delivery("proactive_validate", self.scope, fields))
+
     async def test_named_event_cross_chat_correction_and_forgetting(self):
         self.grant()
         quote = "我们俩今天把第一次一起等日出这件事叫作「木槿微光」。"
@@ -578,36 +712,18 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                                   (json.dumps(legacy), "old-local-hash", grant["id"]))
         return grant
 
-    async def test_valid_local_grant_carries_scope_limits_pending_and_history_into_api(self):
+    async def test_local_grant_never_moves_to_api_or_backfills(self):
         self.grant(maximum=2)
-        text = "我晚上会去阳台给花浇水。"
-        source(self.store, self.scope, new_id(), text)
-        await self.advance()
         old = self.mark_grant_as_legacy()
-        self.now += INTERVAL + 1
-        with patch.object(memory_api, "binding", side_effect=Rejected("memory_api_unconfigured")):
-            self.driver.recover()
-            event = source(self.store, self.scope, new_id(), text)
-            self.driver.tick()
-            self.assertEqual(self.sent, [text])
+        source(self.store, self.scope, new_id(), "我晚上会去阳台给花浇水。")
         self.driver.recover()
-        self.driver.recover()
-        current = self.driver.grant(self.driver.current(self.scope))
-        self.assertNotEqual(current["id"], old["id"])
-        for field in ("scope_id", "after_seq", "starts_at", "expires_at", "max_calls"):
-            self.assertEqual(current[field], old[field])
-        self.assertEqual(self.store.db.execute("SELECT count(*) FROM continuous_grants").fetchone()[0], 2)
-        self.assertEqual(self.store.db.execute("SELECT grant_id FROM continuous_attempts").fetchone()[0], old["id"])
-        pending = self.store.db.execute("SELECT grant_id,rules,status FROM cognition_opportunities WHERE source_event_id=?",
-                                        (event,)).fetchone()
-        self.assertEqual(tuple(pending), (current["id"], full_message_claim.RULES, "pending"))
-        await self.advance()
-        self.assertEqual(self.sent, [text, text])
-        self.assertEqual(tuple(self.driver.usage(self.scope)), (2, 2))
-        self.now += INTERVAL + 1
-        source(self.store, self.scope, new_id(), text)
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertEqual(self.store.db.execute("SELECT enabled FROM continuous_grants WHERE id=?",
+                                               (old["id"],)).fetchone()[0], 0)
+        self.grant()
         self.driver.tick()
-        self.assertEqual(tuple(self.driver.usage(self.scope)), (2, 2))
+        self.assertIsNone(self.driver.task)
+        self.assertEqual(self.sent, [])
 
     def test_revoked_local_grant_stays_revoked(self):
         self.grant()

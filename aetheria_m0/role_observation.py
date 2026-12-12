@@ -47,7 +47,14 @@ def behavior_text_safe(text):
     return assisted_claim.safe(checked)
 
 
+def category(topic):
+    # Existing observations use the bare category. New reports are
+    # independent occurrences, including repeated behavior in the same field.
+    return re.sub(r"\.[0-9a-f]{64}$", "", topic)
+
+
 def eligible(topic, text):
+    topic = category(topic)
     if topic not in TOPICS or not isinstance(text, str) or not 1 <= len(text) <= 180:
         return False
     normal = unicodedata.normalize("NFKC", text)
@@ -102,7 +109,10 @@ def command(service, scope, method, req):
                        (eid, *scope[:2], raw["source_event_id"], stamp[0], VISIBILITY, owner, now_ms()))
             db.execute("INSERT INTO memory_extractions VALUES (?,?,?,?,?,?,?,?,?)",
                        (*scope[:2], eid, None, ledger.extractor.name, ledger.extractor.model, RULES_VERSION, 0, now_ms()))
-        cid = ledger.propose(scope[:2], stamp[0], raw, Claim("fact", "character", topic, quote), creator="role_observation")
+        if ledger.topic_suppressed(scope[:2], ledger.identity.get(scope.character_id)["actor_id"], topic):
+            raise Rejected("evidence_unavailable")
+        occurrence = topic + "." + digest(raw["source_event_id"])
+        cid = ledger.propose(scope[:2], stamp[0], raw, Claim("fact", "character", occurrence, quote), creator="role_observation")
         if not cid or ledger.candidate(scope[:2], cid)["status"] != "pending":
             raise Rejected("source_already_reviewed")
         db.execute("INSERT INTO role_observations VALUES (?,?,?,?,?,?,?,?,?)",

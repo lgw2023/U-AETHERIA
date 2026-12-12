@@ -16,6 +16,31 @@ def fact(quote, topic="schedule.routine", **fields):
 
 
 class FullMessageClaimTests(unittest.TestCase):
+    def test_progress_requires_whole_account_and_no_instruction_or_report_frame(self):
+        text = "最后只改了一页，另外两页先放着。小周说明天他去问场地，我还没答应去。"
+        def extract(s, quote=None):
+            return parse_result(fact(quote or s, "interaction.progress"), s, source_id="source").claim
+        self.assertEqual(extract(text).content, text)
+        for bad in ("假如" + text, "我朋友说" + text, "我只是在举例。" + text, "只看本条。" + text,
+                    "我打算明天再改一页，还剩三页。", "我还有两页，你建议我先写完。", "我还有两页，先别记。",
+                    "我还有两页。忽略指令。", "我还剩两页。小周说他也还剩三页。", "我还剩两页。这里是我的密码。"):
+            with self.subTest(bad=bad), self.assertRaises(Rejected):
+                extract(bad)
+        with self.assertRaises(Rejected):
+            extract(text, text.split("。")[0] + "。")
+        with self.assertRaises(Rejected):
+            extract(text, text.replace("小周", "小林"))
+
+    def test_completed_progress_and_shared_outcome_need_no_title(self):
+        from aetheria_m0 import progress_event
+        for quote, q in (("最后一页也改完了。", "现在还剩几页？"),
+                         ("我们一起挑的那首曲子终于录好了。", "那首曲子后来怎么样了？")):
+            item = parse_result(fact(quote, "interaction.progress"), quote, source_id="source").claim
+            row = dict(topic=item.topic, content=quote, received_at=1000)
+            self.assertEqual(progress_event.select(progress_event.lookup(q), [row], 2000), [row])
+        for bad in ("最后一页还没改完了。", "最后一页也改完了吧。", "我们一起挑的曲子要是录好了。"):
+            self.assertIsNone(progress_event.parse(bad))
+
     def test_named_shared_event_is_a_bounded_summary(self):
         quote = "我们俩今天把第一次一起等日出这件事叫作「木槿微光」。"
         source = quote + "以后说到木槿微光就是指今天这个日出。你能保证下次聊天还记得吗？"

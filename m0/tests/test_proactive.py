@@ -327,6 +327,28 @@ class ProactiveTests(ProactiveFixture, TestCase):
         self.change(followup_memory=mid, followup_version=1)
         return preview
 
+    def test_explicit_decline_cancels_single_invitation_and_skips_next_slot(self):
+        mid = self.approved_for_followup()
+        self.plan_followup(mid)
+        due = self.status()["settings"]["next_due"]
+        text = "事情已经解决了，不用再跟进了。"
+        result = self.chat(text)
+        self.assertIsNone(self.status()["followup"])
+        self.assertIn("取消", result["response"])
+        self.assertIsNone(result.get("route"))
+        self.assertEqual(self.store.queued(), 0)
+        self.assertGreater(self.status()["settings"]["next_due"], due)
+        self.assertIsNone(self.proactive.open_event())
+        self.plan_followup(mid)
+        self.assertEqual(self.chat(text)["response"], result["response"])
+        self.assertIsNotNone(self.status()["followup"])
+        self.due()
+        card = self.surface("claim", event_id=self.event())
+        self.assertEqual(card["reason"], "memory_followup")
+        self.chat("取消这次续聊。", "decline")
+        self.assertIsNone(self.proactive.open_event())
+        self.assertIsNone(self.status()["followup"])
+
     def test_followup_once_after_busy_and_cold_restart(self):
         mid = self.approved_for_followup()
         preview = self.plan_followup(mid)

@@ -4,7 +4,7 @@ import json
 import re
 import unicodedata
 
-from . import named_event
+from . import named_event, progress_event
 from .assisted_claim import (
     ATTACHED_CONDITION, EXAMPLE_INTRO, HARD_END, REPORT_INTRO,
     RETROSPECTIVE_FRAME, TOPICS,
@@ -16,7 +16,7 @@ from .proactive_generation import LINK
 LEGACY_PURPOSE = "local_full_message"
 LEGACY_RULES = "local-full-message-zh-1"
 PURPOSE = "api_full_message"
-RULES = "api-full-message-zh-2"
+RULES = "api-full-message-zh-3"
 CHAR_LIMIT = 1000
 BYTE_LIMIT = 4096
 VALUE_LIMIT = 180
@@ -29,6 +29,10 @@ INSTRUCTION = (
     '另有 interaction.named（共同经历命名）：本人明确给我们共同经历的事情取名，或明确确认当天小标题并要求记住。'
     '此时也用 kind=fact，topic=interaction.named，qualifiers=[]。quote 和 value 只复制完整命名句，保留句末标点和书名引号。'
     '若是“某某某某，喜欢。记住今天这个小标题吧。”则这两句一起复制，第二句保留到句号。不要复制后续重复解释和问题。'
+    '另有 interaction.progress（单次经历）：本人叙述的一件事的变动、原打算和实际进展，或有具体数量的剩余工作。'
+    '允许省略主语的收工小结、后续更新、最后一项完成，以及本人或我们一起经历的具体结果。即便提到计划，也保留原有语气，不把计划当成成果。'
+    '若附有他人提出的安排和本人未答应等回应，必须连同归属一起保留。单纯转述、建议、假设、提问不算。'
+    '这类进展优先于日常事实。用 kind=fact，topic=interaction.progress，qualifiers=[]，quote 和 value 均逐字复制整条消息，含全部标点。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'
     '个人习惯即使只在特定时间或条件下成立，也属于事实；换行可以接续同一陈述，必须保留后续限制。'
     '没有合格陈述，或只有转述、例句、问题、指令、敏感内容时返回 {"kind":"no_candidate"}。'
@@ -129,7 +133,7 @@ def editable(topic, value):
             or len(value) > VALUE_LIMIT or value != value.strip() or "我" not in value):
         return False
     clause = value.rstrip("。！!")
-    if (not clause or named_event.parse(value) or not compatible_topic(topic, clause) or HARD_END.search(clause)
+    if (not clause or progress_event.parse(value) or named_event.parse(value) or not compatible_topic(topic, clause) or HARD_END.search(clause)
             or re.search(r"[？?<>\[\]`{}]", value)
             or any(c in value for c in QUOTING) or REPORT_INTRO.search(value)
             or FRAMED.search(value) or OTHER_OWNER.search(value) or HYPOTHETICAL.search(value)):
@@ -234,7 +238,7 @@ def _unique_object(pairs):
     return obj
 
 
-def parse_result(raw, source):
+def parse_result(raw, source, *, source_id=None):
     """Validate an untrusted local-model reply against the authoritative message."""
     try:
         if (not eligible_source(source) or not isinstance(raw, str) or len(raw) > BYTE_LIMIT
@@ -261,6 +265,12 @@ def parse_result(raw, source):
             if start < 0 or source.find(quote, start + 1) != -1:
                 raise ValueError
             end = start + len(quote)
+        if topic == progress_event.TOPIC:
+            entry = progress_event.parse(source)
+            if not source_id or not entry or quote != source or quals:
+                raise ValueError
+            claim = Claim("summary", "owner", entry.topic(source_id), source)
+            return Proposal(claim, [], quote, start, end)
         if topic == named_event.TOPIC:
             event = named_event.parse(quote, source[end:])
             if start or quals or not event:

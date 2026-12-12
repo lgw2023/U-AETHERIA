@@ -100,27 +100,6 @@ class ContinuousMemory(AssistedMemory):
             self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE enabled=1")
         self.invalidate_api_reviews()
 
-    def inherit_local_grant(self, grant):
-        try:
-            identity, binding = self.api_binding()
-        except Rejected:
-            return
-        # Preserve old recipients on historical attempts. Move pending sources
-        # before the revoke trigger retires anything still tied to the old grant.
-        successor = new_id()
-        with self.db:
-            inserted = self.db.execute("""INSERT INTO continuous_grants
-                SELECT ?,scope_id,?,?,max_calls,starts_at,expires_at,after_seq,0
-                FROM continuous_grants WHERE id=? AND enabled=1 AND expires_at>?""",
-                (successor, identity, json.dumps(binding), grant["id"], self.clock()))
-            if not inserted.rowcount:
-                return
-            self.db.execute("""UPDATE cognition_opportunities SET grant_id=?,rules=?
-                WHERE scope_id=? AND grant_id=? AND status='pending' AND kind='full_message' AND rules=?""",
-                (successor, full_message_claim.RULES, grant["scope_id"], grant["id"], full_message_claim.LEGACY_RULES))
-            self.db.execute("UPDATE continuous_grants SET enabled=0 WHERE id=?", (grant["id"],))
-            self.db.execute("UPDATE continuous_grants SET enabled=1 WHERE id=?", (successor,))
-
     def refresh_binding(self):
         setting = self.current()
         grant = self.grant(setting)
@@ -129,10 +108,8 @@ class ContinuousMemory(AssistedMemory):
                 self.revoke_service()
                 return
             if json.loads(grant["binding"]).get("purpose") == full_message_claim.LEGACY_PURPOSE:
-                if memory_api.managed_mode(self.core.config.state):
-                    self.revoke_service()
-                else:
-                    self.inherit_local_grant(grant)
+                # A local-model review never consented to a network recipient.
+                self.revoke_service()
                 return
             try:
                 identity = (self.api_binding()[0] if self.api_grant(grant) else
@@ -512,7 +489,7 @@ class ContinuousMemory(AssistedMemory):
                 row, plan = self.validate(scope, key)
                 if row["sent_at"] is None:
                     raise Rejected("unknown")
-                fact = full_message_claim.parse_result(output, plan["text"])
+                fact = full_message_claim.parse_result(output, plan["text"], source_id=row["source_event_id"])
                 if fact and self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(), fact.claim.topic):
                     fact = None
                 if fact:

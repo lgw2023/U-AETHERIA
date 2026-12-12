@@ -160,7 +160,12 @@ async def infer(plan, instruction, source, before_send):
                     reply.begin()
                     if reply.status != 200:
                         raise Rejected("memory_api_unavailable")
-                    return result_text(plan["provider"], json.loads(reply.read()))
+                    data = json.loads(reply.read())
+                    if plan["provider"] == "openai" and plan["model"] == "gpt-6.3-astra":
+                        if (data.get("model") != plan["model"] or data.get("store") is not False
+                                or data.get("reasoning", {}).get("effort") != "high"):
+                            raise ValueError
+                    return result_text(plan["provider"], data)
             finally:
                 writer.close()
     except TimeoutError:

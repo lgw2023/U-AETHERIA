@@ -9,7 +9,7 @@ from . import reflection_contract as contract
 from .assisted_memory import AssistedMemory, hash_text
 from .identity import Rejected, Scope, new_id, now_ms
 from .memory import VISIBILITY, digest
-from .role_observation import TOPICS, eligible
+from .role_observation import TOPICS, category, eligible
 
 SELECTION = ("field_id", "selection", "renderer_pid", "request_key")
 COMMANDS = {
@@ -73,7 +73,7 @@ class AssistedPersona(AssistedMemory):
             raise Rejected("invalid_selection")
         actor = self.memory.identity.get(scope.character_id)["actor_id"]
         item = self.core.store.memory_projection.approved(scope[:2], permission, actor, mid, version)
-        topic = item["topic"]
+        topic = category(item["topic"])
         if topic not in TOPICS or TOPICS[topic][0] != field or not eligible(topic, item["content"]):
             raise Rejected("evidence_unavailable")
         row = self.db.execute("""
