@@ -172,7 +172,9 @@ def sleeve_pose(yaw):
     v = min(1, u / 0.83)
     rows = r18_cloth.pose_lining(yaw)
     travel = 0.85 * (s.tracking_weight(v) - s.smooth(v))
-    rows[:, 1:] -= travel * np.array(...)[:, None]
+    # R16's last two sections are also the rear drape behind leg.L.
+    # Rotate about the cuff, preserving both backing sections exactly.
+    rows[:5, 1:] -= travel * np.array(...)[:, None]
     return rows
 
 

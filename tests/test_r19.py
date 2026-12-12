@@ -73,6 +73,8 @@ class RegisteredTurn(unittest.TestCase):
         for q in [45, 90]:
             np.testing.assert_allclose(sleeve_pose(q), pose_lining(q))
         rows = np.stack([sleeve_pose(y) for y in np.linspace(45, 90, 901)])
+        for i, q in enumerate(np.linspace(45, 90, 901)):
+            np.testing.assert_array_equal(rows[i, -2:], pose_lining(q)[-2:])
         self.assertTrue((np.diff(rows[:, :, 1:], axis=2) > 0).all())
         self.assertTrue((np.diff(rows[:, :, 0], axis=1) > 0).all())
         self.assertLessEqual(np.diff(rows[:, :, 1:], axis=0).max(), 1e-10)
