@@ -122,15 +122,13 @@ def lookup(text):
     original = text
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
-    if short := re.fullmatch(r"那([一-鿿]{1,6})呢[？?]?", original):
-        if not re.search(r"那|另|今天|昨天|前天|现在|目前|当时|后来|最后|我|你", short[1]):
-            return Query("narrative", anchor=short[1], phase="resource")
-    if not QUESTION.fullmatch(text) and not text.startswith(("那首", "那本")) and (detail := narrative.question(text)):
-        phase, phrase, obj = detail
-        if phase != "stance" or phrase or not re.fullmatch(r"我(?:当时|那时|已经)?(?:答应|同意)(?:去)?了(?:没有|没)?", text):
-            return Query("narrative", anchor=obj, cue=phrase, phase=phase)
     if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
         return Query("scene", anchor=scene.activity, phase=scene.period)
+    if re.fullmatch(r"我(?:当时|那时|已经)?(?:答应|同意)(?:去)?了(?:没有|没)?", text):
+        return Query("decision")
+    if not QUESTION.fullmatch(text) and (detail := narrative.question(text, original)):
+        phase, phrase, obj = detail
+        return Query("narrative", anchor=obj, cue=phrase, phase=phase)
     cue = ""
     if qualified := QUESTION.fullmatch(text):
         cue, text = qualified[1] or qualified[2], qualified[3]
@@ -145,8 +143,6 @@ def lookup(text):
         return Query("balance", unit=match[2], day=DAYS.get(match["day"]), cue=cue)
     if cue:
         return None
-    if re.fullmatch(r"我(?:当时|那时|已经)?(?:答应|同意)(?:去)?了(?:没有|没)?", text):
-        return Query("decision")
     match = re.fullmatch(r"([一-鿿]{2,10})是谁(?:说|提议)的|谁说(?:要)?([一-鿿]{2,10})", text)
     if match:
         return Query("speaker", match[1] or match[2])

@@ -486,7 +486,43 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.recall(duplicate[0], 1, False)
         self.ask_account("小周那场后来怎么样了？", new=True)
 
+    async def test_narrative_advice_needs_an_explicit_event(self):
+        first, intent, other = await self.narrative(self.plan_text, self.intent_text, self.other_text)
+        q = "另一场演示，我现在要不要临时赶过去？"
+        self.ask_account(q, other)
+        self.ask_account("值得临时赶过去吗？", new=True)
+        self.ask_account("如果" + q, new=True)
+        self.ask_account("只看本条。" + q, new=True)
+        self.ask_account("另一场演示，我还得去吗？", other, new=True)
+        self.recall(other[0], 1, False)
+        self.ask_account(q, new=True)
+        self.ask_account("小周那场，场地怎么样了？", intent, new=True)
+
+    async def test_narrative_planning_is_not_a_decision_or_action(self):
+        plan = self.plan_text.replace("还没决定去不去", "打算去")
+        choice = "小周那场，最后我决定不去了。"
+        first, intent, decision, outcome = await self.narrative(plan, self.intent_text, choice, self.final_text)
+        self.ask_account("一开始我答应了吗？", first)
+        self.ask_account("我之前想去吗？", intent)
+        self.ask_account("我决定不去了吗？", decision)
+        self.ask_account("我最后去了没？", outcome)
+        self.ask_account("那场地呢？", intent)
+        self.ask_account("那我呢？", new=True)
+        self.ask_account("那场地呢？", new=True)
+
+    async def test_narrative_later_reluctance_does_not_erase_a_promise(self):
+        first, intent = await self.narrative(self.plan_text.replace("还没决定去不去", "答应去"), self.intent_text)
+        self.ask_account("小周那场，我答应了吗？", first)
+        self.ask_account("我之前想去吗？", intent)
+        self.ask_account("我答应了吗？", first)
+        self.ask_account("我最后去了没？", intent)
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            self.core.proactive.followup_memory(self.scope, 1, first[0], 1, self.now, single=True)
+
     def test_narrative_limits(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-6"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
         from aetheria_m0 import progress_event as progress
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-5"):
             self.grant()

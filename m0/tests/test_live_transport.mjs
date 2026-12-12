@@ -247,3 +247,13 @@ test('a question that already names the task gets an honest gap without another 
   }
   assert.match(vague, /哪件事/)
 })
+
+test('a follow-up narrows the answer and a group does not identify attendees', () => {
+  const summary = { ...doc, memory: [{ type: 'summary', content: '原话' }] }
+  const prompt = conversationInstructions(summary, '我最后去了没？')
+  assert.match(prompt, /犹豫和决定、答应和到场/)
+  assert.match(prompt, /只答新问/)
+  assert.match(prompt, /群体行动/)
+  assert.match(conversationInstructions(doc, '小陈那次后来怎么样了？'), /哪一点记不清/)
+  assert.match(conversationInstructions(doc, '听我说说就好。'), /多种感受可以并存/)
+})
