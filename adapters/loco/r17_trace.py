@@ -25,7 +25,7 @@ CASES = [
 VIEWS = (("E02", 0), ("G01", 45), ("S05", 90))
 
 
-def arguments():
+def arguments(builder=build):
     p = argparse.ArgumentParser(description=__doc__)
     for key in ("front", "side", "middle", "package", "g02", "art", "history", "out"):
         p.add_argument(key, type=Path)
@@ -34,7 +34,7 @@ def arguments():
     args = p.parse_args()
     args.out.mkdir(mode=0o700, parents=True, exist_ok=bool(args.groups))
     cv2.setNumThreads(1)
-    return build(
+    return builder(
         args.front, args.side, args.middle, args.package, SIZE, head_reference=args.g02, art=args.art
     )[0], args
 
