@@ -7,6 +7,7 @@ uniform vec4 transformA,transformB,crop,extra;
 uniform float u,q;
 uniform vec2 shift,size;
 uniform int k,rows,cols;
+uniform ivec4 activeRect;
 uniform bool phaseFlow,phasePaint,phaseFive,phaseMask;
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 nativeUV;
@@ -442,8 +443,11 @@ void main(){
     vec2 meanHi=fp(.5*(uv.xy+uv.zw));
     vec2 meanLo=.5*(fp(uv.xy-fp(2.*meanHi-uv.zw))+tail.xy+tail.zw);
     vec2 midUV=meanHi-at(0,0).xy;
-    float right=float(gl_FragCoord.x+.5<ceil((468.+shift.x)*size.x/STAGE_W));
-    float left=float(gl_FragCoord.x-.5>floor((26.+shift.x)*size.x/STAGE_W));
+    // Use the exact scissor columns. Reprojecting the left edge through
+    // a float viewport reciprocal can select an out-of-domain neighbour.
+    int column=int(gl_FragCoord.x);
+    float right=float(column+1<activeRect.x+activeRect.z);
+    float left=float(column>activeRect.x);
     vec4 dx=(pairAt(p+vec2(right,0))-pairAt(p-vec2(left,0)))/(right+left);
     float down=float(y<447.),up=float(y>149.);
     vec4 dy=(pairAt(p+vec2(0,down))-pairAt(p-vec2(0,up)))/(up+down);

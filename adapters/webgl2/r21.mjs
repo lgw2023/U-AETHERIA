@@ -365,6 +365,7 @@ export class Studio {
         g.uniform1f(loc.u,u);g.uniform1f(loc.q,q);g.uniform1i(loc.k,k);
         g.uniform2fv(loc.shift,shift);g.uniform2f(loc.size,this.w,this.h);
         if(org||loc.crop)g.uniform4fv(loc.crop,org?.flat()??[0,0,0,0]);
+        if(loc.activeRect)g.uniform4iv(loc.activeRect,rect);
         if(pass.cut)g.uniform1fv(loc['cut[0]'],pass.cut);
         if(pass.rim){
             g.uniform2fv(loc['projectedRim[0]'],pass.rim);
