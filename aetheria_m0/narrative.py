@@ -250,6 +250,9 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
         if len(offers) != 1:
             return []
         roots = [(a, r) for a, r in roots if a.actor == offers[0].actor]
+    elif query.phase == "resume_choice":
+        roots = [(a, r) for a, r in roots if a.stage == "promise" and query.cue in
+                 (a.actor, a.event, re.sub(r"^另一[场次件个]", "", a.event))]
     elif query.phase == "share_choice":
         roots = [(a, r) for a, r in roots if a.actor == query.cue]
     elif query.cue:
@@ -336,6 +339,13 @@ def duty_records(query, first, source, entries, dependencies):
             return []
         chain.append((a, row))
 
+    if query.phase == "activity":
+        # The prior decision identified this arrangement via a release.
+        # Check that chain again, but send just the named origin.
+        if not query.root or chain[-1][0].stage != "released":
+            return []
+        dependencies.extend(r for _, r in chain)
+        return [source]
     indexes = duty_selection(query, [a.stage for a, _ in chain])
     if not indexes:
         return []
@@ -349,7 +359,7 @@ def duty_selection(query, stages):
     end = len(stages) - 1
     if phase == "share_arrival":
         return [end] if stages[end] == "offer" else []
-    if phase == "share_choice":
+    if phase in ("share_choice", "resume_choice"):
         # Do not skip a later request, decision or outcome to find an older release.
         return [end] if stages[end] == "released" else []
     if phase == "past_release":

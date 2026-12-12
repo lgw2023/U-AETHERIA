@@ -9,6 +9,16 @@ import re
 from . import progress_event as progress, shared_scene
 
 FOCUS_MS = 10 * 60_000
+# A pronoun can narrow the current history, never open a memory search.
+REPORTED_SPEECH = re.compile(
+    r"^(?:对了[，,]?)?(?:刚才那件事[，,。…]*)?[他她](?:都|既然)?(?:这么|这样|那么)(?:一)?说"
+)
+OMITTED_CHOICE = re.compile(
+    REPORTED_SPEECH.pattern + r"了?[，,]我(?:才|就)(?:决定)?(?:留下了?|留在家里?|待在家里?|没出门|不去了?)[。！!]?"
+)
+REFERENCE_QUESTION = re.compile(r"(?:你觉得|你知道)?我(?:说的|指的)是?谁(?:呀|吧|吗)?[？?]?")
+RESUME = re.compile(rf"(?:还是说|说回|就是|我指的是){progress.REFERENCE}事?[。！!]?")
+ACTIVITY = re.compile(r"(?:你?还?记得)?我(?:当时|那时)?想去(?:哪儿|哪里|哪一?场)(?:看看?)?吗?[？?]?")
 CLARIFY = re.compile(
     rf"(?:就是|就|是|我(?:指|说|问)的是){progress.REFERENCE}(?:事|演示)?[。！!]?"
 )
@@ -165,3 +175,31 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
     if result:
         dependencies.extend(chain[:chain.index(result[0])+1])
     return result
+
+
+def history_limit(text, turns, roots, now):
+    """Newest first. A reply can mention a speaker but cannot establish one."""
+    original_length = len(turns)
+    if REPORTED_SPEECH.match(text.strip()):
+        topics = set()
+        for index, turn in enumerate(turns):
+            if turn.generated_at is None or not 0 <= now - turn.generated_at <= FOCUS_MS:
+                if not topics:
+                    return 0, "unclear_reference"
+                turns = turns[:index]
+                break
+            if turn.narrative_roots:
+                topics.update(turn.narrative_roots)
+            else:
+                # A separate speech report in ordinary chat can compete
+                # with a recalled arrangement even without a memory receipt.
+                user = turn.value["entries"][0]["text"]
+                topics.update(re.findall(r"([小老阿][一-鿿])(?:刚才?|也|又|刚刚)?(?:说|告诉我|跟我确认)", user))
+            if len(topics) > 1:
+                return 0, "unclear_reference"
+    for index, turn in enumerate(turns):
+        if not roots:
+            roots = turn.narrative_roots
+        elif turn.narrative_roots - roots:
+            return index, "different_arrangement"
+    return len(turns), "stale_reference" if len(turns) < original_length else None

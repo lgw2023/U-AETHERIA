@@ -560,6 +560,64 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account(self.decision, new=True)
         self.ask_account(self.result, new=True)
 
+    def last_context(self):
+        op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        return self.store.context_for_turn(op)[1]
+
+    async def test_pronoun_cannot_pick_the_last_of_two_speakers(self):
+        _, release, other = await self.narrative(
+            self.promise, self.confirmed, self.promise.replace("另一场演示", "野餐").replace("小陈", "小周"))
+        self.ask_account("小陈那场，我还得赶过去吗？", release, new=True)
+        self.ask_account("小周那场，我还得赶过去吗？", other)
+        self.ask_account("他都这么说了，我就留下了。")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("你觉得我说的是谁？")
+        self.assertEqual(self.last_context()["included_turns"], 1)
+
+        self.ask_account("还是说小陈那件事。", release)
+        self.assertEqual(self.last_context()["included_turns"], 2)
+        self.ask_account("他当时怎么说的？")
+        self.assertEqual(self.last_context()["included_turns"], 3)
+        self.ask_account("她这么一说，我才决定留下。", new=True)
+        self.ask_account("就是演示那场。", release)
+        self.ask_account("就是演示那场。", new=True)
+        self.ask_account("朋友说他都这么说了，我就留下了。", new=True)
+        self.ask_account("还是说小陈那件事。")
+
+    async def test_pronoun_history_requires_a_live_uncontested_speaker(self):
+        from aetheria_m0.conversation import RESET
+        from m0.tests.context_reset_integration import confirmation
+        _, release = await self.narrative(self.promise, self.confirmed)
+        who, back = "当时是谁让我不用去了？", "对了，刚才那件事，他都这么说了，我就留下了。"
+        self.ask_account(who, release, new=True)
+        self.ask_account("我去倒杯水。")
+        self.ask_account(back)
+        self.assertEqual(self.last_context()["included_turns"], 2)
+        self.now += 601_000
+        self.ask_account(back)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(who, release, new=True)
+        self.ask_account("小方也说不用跑这一趟了。")
+        self.ask_account(back)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(self.confirmed, new=True)
+        self.ask_account(back)
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        self.core.domain_command(RESET, confirmation(self.store.conversations.reset_preview(self.other), new_id()))
+        self.ask_account(back)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+
+    async def test_sharing_next_question_resolves_the_activity_without_restoring_the_previous_one(self):
+        first, release, other = await self.narrative(
+            self.promise, self.confirmed, self.promise.replace("另一场演示", "聚餐").replace("小陈", "小周"))
+        self.ask_account("小周那场，我还得赶过去吗？", other, new=True)
+        self.ask_account(self.decision, release)
+        self.ask_account("你还记得我想去哪儿看吗？", first)
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        self.ask_account("噢。")
+        self.assertEqual(self.last_context()["included_turns"], 2)
+        self.ask_account("你还记得我想去哪儿看吗？", new=True)
+
     async def test_sharing_isolates_the_previous_arrangement_in_the_same_room(self):
         _, release, other = await self.narrative(
             self.promise, self.confirmed, self.promise.replace("另一场演示", "野餐").replace("小陈", "小周"))

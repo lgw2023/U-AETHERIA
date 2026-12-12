@@ -293,3 +293,9 @@ test('an open choice stays open when the user continues talking without a memory
     assert.match(prompt, /假设.*转述/)
   }
 })
+
+test('an unresolved speaker does not invite a guess or a forced question on a casual update', () => {
+  const prompt = conversationInstructions(doc, '她都这样说了，我就留下了。')
+  assert.match(prompt, /不按.*人名猜/)
+  assert.match(prompt, /分享.*不必追问/)
+})
