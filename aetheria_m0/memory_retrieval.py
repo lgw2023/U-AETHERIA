@@ -1,8 +1,9 @@
 """Safely scoped keyword retrieval and an opt-in Memory projection."""
+from dataclasses import replace
 from datetime import datetime, timedelta
 import sqlite3
 
-from . import progress_event
+from . import progress_dialogue, progress_event
 from .memory_relevance import MAX_ELIGIBLE, VM_BUDGET
 
 from .identity import Rejected, now_ms
@@ -186,7 +187,8 @@ class MemoryProjection:
             raise Rejected("evidence_unavailable")
         return dict(rows[0])
 
-    def relevant(self, scope, permission, subject, terms, timestamp, *, recipient=None, recall_binding=None):
+    def relevant(self, scope, permission, subject, terms, timestamp, *, recipient=None, recall_binding=None,
+                 dependencies=None):
         if not terms:
             return []
         actual = self.retrieval.memory.access(scope.character_id)
@@ -208,6 +210,8 @@ class MemoryProjection:
                                         timestamp, None, 5, True, automatic=True, recipient=recipient,
                                         recall_binding=recall_binding)
             if terms.progress and len(rows) <= MAX_ELIGIBLE:
+                if dependencies is not None and (terms.progress.cue or terms.progress.root):
+                    return progress_dialogue.resolve(db, scope, subject, terms.progress, rows, timestamp, dependencies)
                 chosen = progress_event.select(terms.progress, rows, timestamp)
                 if not chosen or terms.progress.field != "balance":
                     return chosen
@@ -229,7 +233,18 @@ class MemoryProjection:
                     AND i.topic NOT GLOB 'interaction.progress.plan.*' LIMIT 1
                     """, (*scope[:2], subject, last["id"], last["received_at"], end,
                           f"{progress_event.TOPIC}.*.{unit}.*")).fetchone()
-                return [] if newer else chosen
+                if newer:
+                    return []
+                if dependencies is not None and day is None:
+                    # With a single starting point, keep the thread even if the
+                    # user never needed to clarify. Adjacency still matters.
+                    roots = [r for r in rows if r["topic"].startswith(
+                        f"{progress_event.TOPIC}.balance.{unit}.")]
+                    if len(roots) == 1:
+                        query = replace(terms.progress, root=roots[0]["id"])
+                        linked = progress_dialogue.resolve(db, scope, subject, query, rows, timestamp, dependencies)
+                        return linked if linked == chosen else []
+                return chosen
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT or steps < VM_BUDGET:
                 raise

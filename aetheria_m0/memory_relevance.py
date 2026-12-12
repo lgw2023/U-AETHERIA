@@ -4,7 +4,7 @@ import re
 
 from . import named_event, progress_event
 
-VERSION = "zh-topic-phrase-v7"
+VERSION = "zh-topic-phrase-v8"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about

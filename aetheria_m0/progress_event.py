@@ -75,6 +75,8 @@ class Query:
     anchor: str = ""
     unit: str = ""
     day: int | None = None
+    cue: str = ""
+    root: str = ""
 
 
 def lookup(text):

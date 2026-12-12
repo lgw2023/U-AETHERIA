@@ -5,7 +5,7 @@ import re
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from . import history, progress_event
+from . import history, progress_dialogue, progress_event
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
@@ -432,13 +432,52 @@ class CognitiveContextOrchestrator:
                 pass
         return None
 
-    def live_memory_block(self, request, policy, timestamp):
-        terms = self.memory_query(request.user_input)
+    def followup_query(self, request, conversation, terms, timestamp):
+        text = request.user_input.strip()
+        if not conversation or not conversation.units or not isinstance(self.query, LocalKeywordQuery):
+            return terms
+        if not (progress_dialogue.CLARIFY.fullmatch(text) or progress_dialogue.WHEN.fullmatch(text)
+                or terms.progress):
+            return terms
+        unit = conversation.units[0]
+        scope = request.scope
+        row = self.store.db.execute("""
+            SELECT q.operation,h.seq FROM conversation_turns q JOIN conversation_history h USING(operation)
+            JOIN turns t USING(operation)
+            WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
+            ORDER BY h.seq DESC LIMIT 1
+        """, tuple(scope)).fetchone()
+        if not row or row["seq"] != unit.reference["history_seq"]:
+            return terms
+        prior = self.store.context_for_turn(row["operation"])
+        if not prior or prior[0] != scope:
+            return terms
+        original = prior[1].get("cognitive_manifest", {})
+        if (not original or not 0 <= timestamp - original["generated_at"] <= progress_dialogue.FOCUS_MS
+                or not history.context_generation_live(self.store, scope, prior[1])):
+            return terms
+        if not unit.reference["assistant_included"]:
+            # Losing the focus must not silently redirect a follow-up to the
+            # last surviving unrelated item of the same kind.
+            if terms.progress and any(r.get("progress_root") for r in original["included_refs"].get("memory", ())):
+                return RecallQuery((), (), ())
+            return terms
+        previous = unit.value["entries"][0]
+        if previous["role"] != "user" or current_only(previous["text"]):
+            return terms
+        query = progress_dialogue.contextual(text, terms.progress, self.memory_query(previous["text"]).progress,
+                                             original["included_refs"].get("memory", ()))
+        return RecallQuery((), (), (), progress=query) if query else terms
+
+    def live_memory_block(self, request, policy, timestamp, conversation=None):
+        terms = self.followup_query(request, conversation, self.memory_query(request.user_input), timestamp)
         scope, permission, subject = request.scope, policy["permission_version"], policy["subject_actor_id"]
         binding = self.recall_binding(scope)
         recipient = digest(asdict(request.recipient))
+        dependencies = []
         memories = self.store.memory_projection.relevant(scope, permission, subject, terms, timestamp,
-                                                        recipient=recipient, recall_binding=binding)
+                                                        recipient=recipient, recall_binding=binding,
+                                                        dependencies=dependencies)
         units = []
         for row in memories:
             evidence = self.store.memory.evidence(scope[:2], memory=row["id"], version=row["version"], limit=9)
@@ -450,13 +489,26 @@ class CognitiveContextOrchestrator:
             }
             if row["topic"].startswith(progress_event.TOPIC + "."):
                 reference["progress"] = True
-            if self.store.memory.assisted_version(row["id"], row["version"]):
-                consent = self.store.db.execute("""SELECT receipt FROM eligible_assisted_recall WHERE memory_id=? AND version=?
-                    AND enabled=1 AND binding_hash=? AND recipient=?""", (row["id"],row["version"],binding,recipient)).fetchone()
-                if not consent:
+            for source in dependencies or [row]:
+                if not self.store.memory.assisted_version(source["id"], source["version"]):
+                    if dependencies:
+                        return block("memory", ())
                     continue
-                reference["recall_receipt"] = consent[0]
-            # Outbound payload carries only the minimal approved item content, never local IDs or source chains.
+                consent = self.store.db.execute("""SELECT receipt FROM eligible_assisted_recall WHERE memory_id=? AND version=?
+                    AND enabled=1 AND binding_hash=? AND recipient=?""",
+                    (source["id"], source["version"], binding, recipient)).fetchone()
+                if not consent:
+                    return block("memory", ())
+                if source["id"] == row["id"]:
+                    reference["recall_receipt"] = consent[0]
+                else:
+                    reference.setdefault("progress_sources", []).append({
+                        "memory_id": source["id"], "version": source["version"], "recall_receipt": consent[0],
+                    })
+            if dependencies:
+                reference["progress_root"] = dependencies[0]["id"]
+                reference["progress_field"] = terms.progress.field
+            # Local dependencies stay in the manifest. Only the requested version leaves Core.
             units.append(ContextUnit({"type": row["memory_type"], "content": row["content"]}, reference))
         return block("memory", units, reason="no_reliable_query" if not terms else "no_relevant_approved_item")
 
@@ -483,7 +535,7 @@ class CognitiveContextOrchestrator:
         }
         if route_memory_enabled(request.route):
             optional["memory"] = (block("memory", (), reason="current_input_only") if restricted
-                                  else self.live_memory_block(request, policy, timestamp))
+                                  else self.live_memory_block(request, policy, timestamp, conversation))
         order = budget.order
         persona_version = None
         if persona_on:
@@ -767,6 +819,15 @@ class CognitiveContextOrchestrator:
             if (ref.get("progress") and self.store.memory_projection.revision(scope[:2])
                     != manifest["memory_review_revision"]):
                 issues.append(ContextIssue("memory", "progress_changed", ref))
+            for source in ref.get("progress_sources", ()):
+                valid = self.store.db.execute("""SELECT 1 FROM eligible_assisted_recall WHERE memory_id=? AND version=?
+                    AND receipt=? AND binding_hash=? AND recipient=? AND permission_version=?""",
+                    (source["memory_id"], source["version"], source["recall_receipt"], self.recall_binding(scope),
+                     digest(saved_recipient), revision)).fetchone()
+                if (not live_mode or not valid or self.store.memory_projection.invalidations(
+                        scope[:2], revision, ref["subject_actor_id"], source["memory_id"], source["version"], now)):
+                    issues.append(ContextIssue("memory", "progress_source_invalidated", ref))
+                    break
             reasons = self.store.memory_projection.invalidations(scope[:2], revision, ref["subject_actor_id"],
                                                                   ref["memory_id"], ref["version"], now)
             if reasons:

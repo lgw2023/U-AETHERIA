@@ -115,8 +115,9 @@ class Store:
                 reply = local_reply(scope)
                 self.db.execute("INSERT INTO turns(operation,session,state) VALUES (?,?,'dispatching')",
                                 (operation, "local-control"))
-                self.settle(operation, "completed", [{"messageId": new_id(), "text": reply}],
-                            source="core", join=True)
+                # A request for silence has a terminal receipt but no invented assistant message.
+                messages = [] if reply is None else [{"messageId": new_id(), "text": reply}]
+                self.settle(operation, "completed", messages, source="core", join=True)
             else:
                 self.db.execute("INSERT INTO queue(operation) VALUES (?)", (operation,))
             return True

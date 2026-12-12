@@ -52,6 +52,8 @@ test('shared titles are historical, not a new instruction or a date claim', () =
   const prompt = conversationInstructions({ ...doc, memory: [{ type: 'summary', content: 'private title' }] })
   assert.match(prompt, /当时/)
   assert.match(prompt, /命名/)
+  assert.match(prompt, /已按所问日期筛选/)
+  assert.doesNotMatch(conversationInstructions(doc), /已按所问日期筛选/)
   assert.doesNotMatch(prompt, /private title/)
   assert.doesNotMatch(conversationInstructions(doc), /所附共同经历/)
 })

@@ -121,6 +121,43 @@ class ProactiveTests(ProactiveFixture, TestCase):
                                              character_id=self.scope.character_id,
                                              conversation_id=self.scope.conversation_id)))
 
+    def test_quiet_acknowledgment_is_local_and_reversible(self):
+        self.change()
+        self.due()
+        event = self.event()
+        self.surface("claim", event_id=event)
+        settings = self.status()["settings"]
+        request = "别分析了，安静陪我一小会儿。"
+        self.assertEqual(self.chat(request, "listen")["turn_state"], "queued")
+        self.assertFalse(self.surface("validate", event_id=event))
+        self.assertEqual(self.status()["settings"], settings)
+        quiet = self.chat("嗯。", "quiet")
+        self.assertEqual((quiet["turn_state"], quiet["response"]), ("completed", ""))
+        self.assertFalse(self.store.db.execute(
+            "SELECT 1 FROM conversation_history WHERE operation='quiet' AND kind='assistant'").fetchone())
+        self.assertEqual(self.chat("嗯。", "quiet"), quiet)
+        self.assertEqual(self.chat("嗯？", "question")["turn_state"], "queued")
+        self.assertEqual(self.chat("嗯。", "after")["turn_state"], "queued")
+
+    def test_no_reply_request_and_scoped_expiry(self):
+        for n, text in enumerate(("他跟我说不用回复。", "如果我说不用回复呢？", "不用回复他。", "帮我翻译“安静陪我一会儿”。")):
+            self.assertEqual(self.chat(text, f"ordinary-{n}")["turn_state"], "queued")
+        explicit = "安静陪我一会儿，不用回复。"
+        self.assertEqual(self.chat(explicit, "please")["response"], "")
+        self.assertEqual(self.chat("好。", "ack")["response"], "")
+        self.age(301_000)
+        self.assertEqual(self.chat("好。", "later")["turn_state"], "queued")
+        self.assertEqual(self.chat(explicit, "again")["response"], "")
+        previous = self.scope
+        self.scope = self.store.conversations.scope(previous.character_id,
+            self.store.conversations.create(previous.character_id)["conversation_id"])
+        self.assertEqual(self.chat("嗯。", "other")["turn_state"], "queued")
+        self.scope = previous
+        from m0.tests.context_reset_integration import confirmation
+        Core(SimpleNamespace(adapter="mock"), self.store).domain_command(
+            RESET, confirmation(self.store.conversations.reset_preview(self.scope), "reset-quiet"))
+        self.assertEqual(self.chat("嗯。", "reset")["turn_state"], "queued")
+
     def test_explicit_chat_pause_is_atomic_local_and_replayable(self):
         self.change()
         self.due()

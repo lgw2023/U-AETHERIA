@@ -1002,12 +1002,15 @@ class Core:
                 raise Rejected("invalid_request")
             local_reply = None
             if scope != LEGACY:
+                quiet = self.proactive.quiet_turn(scope, content)
                 if chat_pause_requested(content):
                     local_reply = self.proactive.pause_from_chat
                 elif decline_requested(content):
                     local_reply = self.proactive.decline_from_chat
                 elif forget_requested(content):
                     local_reply = forget_guidance
+                elif quiet in ("silent", "continue"):
+                    local_reply = lambda _: None
             if self.live and local_reply is None and not self.store.get(op):
                 if scope == LEGACY:
                     raise Rejected("scoped_conversation_required")
@@ -1016,6 +1019,8 @@ class Core:
                 self.live.check(self.config.state)
             created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live,
                                         local_reply=local_reply)
+            if created and scope != LEGACY:
+                self.proactive.accepted_turn(scope, quiet)
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()

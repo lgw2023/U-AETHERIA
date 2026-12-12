@@ -44,6 +44,12 @@ _PAUSE_CHAT = re.compile(
 )
 
 
+_COMPANY = r"(?:栖光[，,]?)?(?:别分析了[，,。])?(?:请|就|先)?(?:安静|静静)(?:地)?陪(?:着)?我(?:一?小?会儿?|一下)?(?:吧|就好)?"
+_QUIET_COMPANY = re.compile(_COMPANY + r"[。！!]?")
+_NO_REPLY = re.compile(rf"(?:{_COMPANY}[，,。])?(?:这条|这次|现在)?(?:请)?(?:先)?(?:别|不用|不要)(?:回复|回我|说话)(?:了)?[。！!]?")
+_ACK = re.compile(r"(?:嗯嗯?|好的?|唔|谢谢你?)[。…]*")
+
+
 def single_event(topic):
     return topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + "."))
 
@@ -101,6 +107,7 @@ class Proactive:
         self.auto_followup = AutoFollowup(self)
         self.generator = None
         self.presence = None
+        self.quiet_until = {}
         self.last_sample = None
         self.ticks = 0
         self.counts = {}
@@ -388,6 +395,37 @@ class Proactive:
         minute = calendar.hour * 60 + calendar.minute
         return start <= minute < end if start < end else minute >= start or minute < end
 
+    def quiet_turn(self, scope, text):
+        """Classify only explicit requests and short unambiguous acknowledgments."""
+        if len(text) > 64:
+            return None
+        text = "".join(text.split())
+        if _NO_REPLY.fullmatch(text):
+            return "silent"
+        if _QUIET_COMPANY.fullmatch(text):
+            return "acknowledge"
+        if _ACK.fullmatch(text) and scope in self.quiet_until:
+            active, stamp, _ = self.target(scope)
+            if active and self.still_quiet(scope, stamp, self.monotonic()):
+                return "continue"
+        return None
+
+    def accepted_turn(self, scope, action):
+        # The lease is ephemeral, scoped to this conversation generation, and
+        # never extended by a replay or an acknowledgment.
+        if action == "continue":
+            return
+        self.quiet_until.pop(scope, None)
+        if action in ("silent", "acknowledge"):
+            now = self.monotonic()
+            self.quiet_until = {k: v for k, v in self.quiet_until.items() if v[1] > now}
+            _, stamp, _ = self.target(scope)
+            self.quiet_until[scope] = (stamp, now + 300)
+
+    def still_quiet(self, scope, stamp, mono):
+        saved = self.quiet_until.get(scope)
+        return saved is not None and saved[0] == stamp and mono < saved[1]
+
     def gate(self, presence, settings, now, mono):
         active, stamp, _ = self.target(presence.scope)
         if not active or stamp != presence.stamp:
@@ -400,7 +438,7 @@ class Proactive:
             return "quiet_hours"
         if mono >= presence.lease_until:
             return "surface_lost"
-        if not presence.available or self.busy():
+        if not presence.available or self.busy() or self.still_quiet(presence.scope, stamp, mono):
             return "busy"
         return self.context.gate(presence.scope)
 

@@ -370,6 +370,126 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["quote"], text)
         return row["candidate_id"]
 
+    async def progress_pair(self, another="我给另一场演示写了两页，还剩九页。"):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        self.grant(maximum=5)
+        async def add(text):
+            mid = self.store.memory.review(self.scope.character_id, await self.progress(text), new_id(),
+                                           dict(action="accept", expected_version=1))["memory_id"]
+            self.recall(mid, 1, True)
+            return mid, 1, text
+        self.yesterday = await add("最后只改了一页，另外两页先放着。小周说明天他去问场地，我还没答应去。")
+        self.now += 86400000
+        self.grant(maximum=5)
+        self.today = await add("后来又补完一页，现在只剩最后一页。")
+        self.second = await add(another)
+        self.cue = "就是小周去问场地那场。"
+
+    async def test_clarify_then_follow_time_and_consent(self):
+        from aetheria_m0 import history
+        await self.progress_pair()
+        self.chat(None, "现在还剩多少？")
+        self.chat(self.today, self.cue, "summary")
+        op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        snapshot = self.store.context_for_turn(op)
+        self.assertTrue(history.snapshot_live(self.store, *snapshot))
+        self.chat(self.yesterday, "那昨天呢？", "summary")
+        self.chat(self.today, "那现在呢？", "summary")
+        self.chat(self.yesterday, "我答应了吗？", "summary")
+        self.recall(self.yesterday[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, *snapshot, dispatch=True))
+        self.assertFalse(history.snapshot_live(self.store, *snapshot))
+        self.chat(None, "那现在呢？")
+        self.recall(self.yesterday[0], 1, True)
+        self.assertFalse(history.snapshot_live(self.store, *snapshot))
+
+    async def test_clarification_does_not_escape_current_dialogue(self):
+        from aetheria_m0.conversation import RESET
+        from m0.tests.context_reset_integration import confirmation
+        await self.progress_pair()
+        self.chat(None, self.cue)
+        for noise in ("如果是小周去问场地那场。", "只看本条。就是小周去问场地那场。", "我朋友说就是小周去问场地那场。"):
+            self.chat(None, "还剩几页？")
+            self.chat(None, noise)
+        self.chat(None, "还剩几页？")
+        self.chat(None, "先聊点别的吧。")
+        self.chat(None, self.cue)
+        self.chat(None, "还剩几页？")
+        self.now += 3600_000
+        self.chat(None, self.cue)
+        self.chat(None, "还剩几页？")
+        self.other = scopes_card(self.store, self.scope.character_id)
+        self.chat(None, self.cue)
+        self.chat(None, "还剩几页？")
+        self.chat(self.today, self.cue, "summary")
+        self.core.domain_command(RESET, confirmation(self.store.conversations.reset_preview(self.other), new_id()))
+        self.chat(None, "那昨天呢？")
+
+    async def test_competing_anchor_and_missing_update_grant(self):
+        await self.progress_pair("我只写了一页，还剩五页。小周说明天他去问场地，我没答应去。")
+        self.chat(None, "还剩几页？")
+        self.chat(None, self.cue)
+        self.chat(None, "我答应了吗？")
+        self.recall(self.today[0], 1, False)
+        self.chat(None, "还剩几页？")
+        self.chat(None, self.cue)
+
+    async def test_focus_cannot_switch_to_unrelated_record_or_answer_a_different_question(self):
+        await self.progress_pair()
+        self.chat(None, "还剩多少？")
+        self.chat(self.today, self.cue, "summary")
+        self.chat(self.yesterday, "我答应了吗？", "summary")
+        self.chat(None, "那现在呢？")
+        self.chat(None, "还剩多少？")
+        self.chat(self.today, self.cue, "summary")
+        self.recall(self.yesterday[0], 1, False)
+        self.recall(self.today[0], 1, False)
+        self.chat(None, "现在还剩多少？")
+
+    async def test_focus_after_correction_forgetting_and_omitted_authorization(self):
+        await self.progress_pair()
+        self.recall(self.today[0], 1, False)
+        self.chat(None, "还剩多少？")
+        self.chat(None, self.cue)
+        self.recall(self.today[0], 1, True)
+        corrected = "后来又核了一遍，现在还剩两页。"
+        self.store.memory.review(self.scope.character_id, self.today[0], new_id(),
+                                 dict(action="correct", expected_version=1, content=corrected))
+        self.chat(None, "还剩多少？")
+        self.chat(None, self.cue)
+        self.recall(self.today[0], 2, True)
+        self.chat(None, "还剩多少？")
+        self.chat((self.today[0], 2, corrected), self.cue, "summary")
+        self.store.memory.review(self.scope.character_id, self.today[0], new_id(),
+                                 dict(action="forget", expected_version=2))
+        self.chat(None, "还剩多少？")
+        self.chat(None, self.cue)
+
+    async def test_single_project_needs_no_clarification_and_cannot_cross_a_topic_break(self):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        async def add(text):
+            mid = self.store.memory.review(self.scope.character_id, await self.progress(text), new_id(),
+                                           dict(action="accept", expected_version=1))["memory_id"]
+            self.recall(mid, 1, True)
+            return mid, 1, text
+        self.grant(maximum=5)
+        first = await add("我给画册排好两页，还剩四页。")
+        self.now += 86400000
+        self.grant(maximum=5)
+        second = await add("后来又排好两页，还剩两页。")
+        self.chat(second, "剩几页？", "summary")
+        self.chat(first, "那昨天呢？", "summary")
+        self.chat(second, "那今天呢？", "summary")
+        source(self.store, self.scope, new_id(), "换个话题。下面说另一件事。")
+        await add("后来又排好一页，还剩三页。")
+        self.other = scopes_card(self.store, self.scope.character_id)
+        self.chat(None, "还剩几页？")
+        self.chat(None, "就是画册那本。")
+
     async def test_progress_time_ambiguity_and_invalidated_history(self):
         self.enterContext(patch("aetheria_m0.memory.now_ms", side_effect=lambda: self.now))
         self.enterContext(patch("aetheria_m0.memory_retrieval.now_ms", side_effect=lambda: self.now))
