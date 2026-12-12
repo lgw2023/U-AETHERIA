@@ -299,12 +299,12 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         saved_scope, saved = self.store.context_for_turn(op)
         self.assertEqual(saved_scope, self.other)
         manifest = saved["cognitive_manifest"]
-        self.assertEqual(document.get("memory", []), [{"type": kind, "content": expected[2]}] if expected else [])
-        refs = [{"memory_id": expected[0], "version": expected[1]}] if expected else []
+        rows = expected if isinstance(expected, list) else [expected] if expected else []
+        self.assertEqual(document.get("memory", []), [{"type": kind, "content": row[2]} for row in rows])
+        refs = [{"memory_id": mid, "version": v} for mid, v, _ in rows]
         self.assertEqual(manifest["memory_versions"], refs)
-        mapping = [] if not expected else [
-            {**refs[0], "outbound_path": "memory[0]", "content_sha256": hashlib.sha256(expected[2].encode()).hexdigest()}
-        ]
+        mapping = [{**refs[i], "outbound_path": f"memory[{i}]", "content_sha256": hashlib.sha256(row[2].encode()).hexdigest()}
+                   for i, row in enumerate(rows)]
         self.assertEqual(manifest["outbound_mapping"]["memory"], mapping)
 
     def recall(self, mid, version, allow):
@@ -420,6 +420,69 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     intent_text = "小周那场，场地终于订到了。可我现在有点不想去了。"
     other_text = "另一场演示倒是定了，我答应去帮忙。"
     final_text = "小周那场，最后还是他们自己去了。我留在家里把栖光的程序改完了。"
+
+    promise = "另一场演示定下来了，是小陈找我去帮忙的，我答应了。"
+
+    async def test_duty_speaker_and_implicit_advice(self):
+        first, = await self.narrative(self.promise)
+        self.ask_account("谁找我帮忙？我答应过吗？", first, new=True)
+        self.ask_account("小陈那场，我还得赶过去吗？", first, new=True)
+        self.ask_account("那我还得赶过去吗？", first, new=True)
+        self.ask_account("只看本条。那我还得赶过去吗？")
+
+    offer = "小陈那场，小林说他愿意替我，可我还没跟小陈说。"
+    arrival = "小林已经到现场了。我还是没弄清楚他们交接了没有。"
+    confirmed = "小陈刚跟我确认过，小林已经接手了，让我不用再赶过去了。"
+    duty_query = "那我还得赶过去吗？"
+
+    async def test_duty_unsettled_then_released(self):
+        from aetheria_m0 import history
+        first, offer = await self.narrative(self.promise, self.offer)
+        ask = self.ask_account
+        ask("现在可以放心不去了吗？", [first, offer], new=True)
+        self.next_source_room()
+        mid = self.review_account(await self.progress(self.arrival), "accept")["memory_id"]
+        self.recall(mid, 1, True)
+        arrived = mid, 1, self.arrival
+        ask(self.duty_query, [first, arrived], new=True)
+        ask("谁说已经交接了？", arrived)
+        self.next_source_room()
+        pending = await self.progress(self.confirmed)
+        ask(self.duty_query, [first, arrived], new=True)
+        mid = self.review_account(pending, "accept")["memory_id"]
+        ask(self.duty_query, new=True)
+        self.recall(mid, 1, True)
+        confirmed = mid, 1, self.confirmed
+        ask(self.duty_query, confirmed, new=True)
+        ask("谁说已经交接了？", confirmed, new=True)
+        ask("之前答应过，为什么现在可以不赶了？", [first, confirmed], new=True)
+        op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        context = self.store.context_for_turn(op)
+        self.assertTrue(history.snapshot_live(self.store, *context, dispatch=True))
+        self.recall(offer[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, *context, dispatch=True))
+        ask(self.duty_query, new=True)
+
+    decision = "听小陈这么说，我才决定留在家里。其实我还是挺想去看看的。"
+    result = "后来我没去，在家把栖光的程序改完了。"
+
+    async def test_duty_reason_is_not_an_outcome(self):
+        first, released, choice = await self.narrative(self.promise, self.confirmed, self.decision)
+        ask = self.ask_account
+        ask("我是本来就不想去吗？", choice, new=True)
+        ask("我最后去了没？", choice)
+        ask("我为什么改了主意？", [released, choice], new=True)
+        self.next_source_room()
+        mid = self.review_account(await self.progress(self.result), "accept")["memory_id"]
+        self.recall(mid, 1, True)
+        final = mid, 1, self.result
+        ask("那最后呢？", final, new=True)
+        ask("我那天做了什么？", final, new=True)
+        ask("我为什么改了主意？", [released, choice], new=True)
+        ask("谁说已经交接了？", released)
+        ask("我现在还需要去帮忙吗？", released, new=True)
+        self.recall(first[0], 1, False)
+        ask("我为什么改了主意？", new=True)
 
     async def test_narrative_parallel_facts_and_permissions(self):
         from aetheria_m0 import history

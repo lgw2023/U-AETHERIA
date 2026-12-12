@@ -9,6 +9,10 @@ EVENT = r"[一-鿿]{2,12}?"
 ALT = rf"另一[场次件个]{EVENT}"
 STANCE = (r"还没(?:有)?(?:决定|想好)(?:去不去|要不要去)?|还在犹豫|还没答应去?"
           r"|(?:有点)?不想去了?|不太想去了?|有点想去了?|(?:原本)?(?:打算|计划|准备)去|决定(?:不)?去了?|答应(?:了)?去(?:帮忙)?")
+REQUEST = re.compile(
+    rf"(?P<event>{EVENT})(?:已经|终于)?定(?:下来|好)?了[，,。]是?(?P<actor>{PERSON})"
+    r"(?:找|请|托)我去?(?:帮忙|搭把手|帮个忙)的?[，,。]我答应了"
+)
 START = re.compile(
     rf"(?P<event>{EVENT})(?:又)?(?:延期|推迟|改期|延后)了[。，,]"
     rf"(?P<actor>{PERSON})说[他她](?P<action>去?问[一-鿿]{{1,8}})[，,]我(?P<stance>{STANCE})"
@@ -24,6 +28,23 @@ END = re.compile(
     r"(?:把[一-鿿]{1,22}?(?:完|好)了)?"
 )
 ACTION = re.compile(LINK + r"(?:后来|最后)我(?:又?改(?:了)?主意了?[，,])?(?:还是|也)?(?P<act>去了|没去)")
+PARTIES = rf"(?P<actor>{PERSON})(?:刚才?|已经)?(?:跟我确认过?了?|亲自告诉我|亲口跟我说)[，,](?P<substitute>{PERSON})"
+HANDOVER = r"(?:已经|已)?(?:接手|接班|接替我|完成交接|交接好)了"
+RELEASE = r"[，,](?:让|说)?我(?:已经)?(?:不用|不必|无需)再?(?:赶)?(?:过去|去|去帮忙)了"
+TRANSITIONS = {
+    "choice": rf"听(?P<actor>{PERSON})(?:这么|这样)说[，,]我才决定(?:留|待)在家里?"
+              r"(?:[。，,](?:其实)?我(?:还是)?(?:挺|很|有点)?想去(?:看看)?的?)?",
+    "home": r"(?:后来|最后)我没去[，,。]我?(?:留|待)?在家里?把[一-鿿]{1,22}?(?:完|好)了",
+    "offer": LINK + rf"(?P<substitute>{PERSON})说[他她]?(?:愿意|可以|能)(?:替我|顶我的班)[，,]"
+             r"(?:可|但|不过)?我还没(?:有)?(?:跟(?P=actor)说|告诉(?P=actor))",
+    "arrival": rf"(?P<substitute>{PERSON})(?:已经|已)?到(?:了现场|现场了)[。，,]"
+               r"我(?:还是|还)?(?:没弄清楚|不知道|不清楚)(?:[他她]们)?(?:交接|接手)了没有",
+    "released": PARTIES + HANDOVER + RELEASE,
+    "handover": PARTIES + HANDOVER,
+    "unconfirmed": rf"(?:刚才我说错了[，,])?(?P<actor>{PERSON})只说(?P<substitute>{PERSON})到(?:现场)?了[，,]"
+                   r"没说(?:已经)?(?:接手|交接)了?",
+    "reopened": rf"后来(?P<substitute>{PERSON})(?:临时有事)?走了[，,](?P<actor>{PERSON})又来问我能不能(?:过去|去)",
+}
 FRAME = re.compile(r"听|说过|转告|以为|建议|举例|猜|想象|或许|可能|假|如果|要是|朋友|同事|应该|似乎|据|也许|竟然说|告诉|比如|试想")
 CUE = re.compile(rf"那?(?:({PERSON})(?:的)?那[场次件个]|({ALT})(?=[，,]|后来|最后|怎么样|我|$))[，,]?(.*)")
 RESOURCE = re.compile(r"那?([一-鿿]{1,8}?)(?:后来)?(?:怎么样了?|有消息了?|谁(?:订|定|租|借|约|买)的|是?谁订到的)")
@@ -47,6 +68,8 @@ class Account:
     resource: str = ""
     stance: str = ""
     outcome: str = ""
+    stage: str = ""
+    substitute: str = ""
 
     @property
     def key(self):
@@ -62,9 +85,23 @@ def digest(value):
 
 
 def parse(text):
+    for stage, pattern in TRANSITIONS.items():
+        if m := re.fullmatch(pattern, text.rstrip("。！!")):
+            fields = m.groupdict()
+            if stage == "home":
+                if not re.search("没|不|想|打算|计划|说|应该|将|希望|听|觉得|可能|猜", text.split("把", 1)[1]):
+                    return Account(stage=stage, outcome="home")
+                return None
+            if not fields.get("actor") or fields["actor"] != fields.get("substitute"):
+                return Account(stage=stage, **fields)
+            return None
     if FRAME.search(text):
         return None
     text = text.rstrip("。！!")
+    if m := REQUEST.fullmatch(text):
+        if not re.search("我|说|他|她|不|没|提议|要求|让|希望|打算|例|虚构|或|猜|能|似乎", m["event"]):
+            return Account(event=m["event"], actor=m["actor"], stance="答应了", stage="promise")
+        return None
     if m := START.fullmatch(text) or OTHER.fullmatch(text):
         if re.search("我|说|他|她|不|没|提议|要求|让|希望|打算", m["event"]):
             return None
@@ -94,6 +131,21 @@ def question(text, original):
             return "latest", cue, ""
     if re.fullmatch(r"那?另一[场次件个]", text):
         return "other", text.removeprefix("那"), ""
+    if re.search(r"[？?]|吗|呢", original):
+        if re.fullmatch(r"我(?:后来)?(?:为什么|怎么)改了?主意|我改主意的原因是?什么", text):
+            return "reason", cue, ""
+        if re.fullmatch(r"我(?:是)?(?:原来|本来|一开始)就不想去", text):
+            return "intent", cue, ""
+        if text in ("那最后", "那后来"):
+            return "ending", cue, ""
+        if re.fullmatch(r"谁(?:找|请|托)我(?:去|帮忙|去帮忙)的?(?:[？?，,]我答应过?)?", text):
+            return "requester", cue, ""
+        if re.fullmatch(r"谁(?:说|确认)(?:已经)?(?:交接|接手)了|(?:已经)?交接了没有", text):
+            return "handover", cue, ""
+        if re.fullmatch(r"(?:我)?之前答应过[，,]为什么现在可以不(?:赶|去)(?:过去)?了", text):
+            return "change", cue, ""
+        if re.fullmatch(r"(?:那|现在)?我?(?:可以|能)(?:放心)?不去了?|那?我(?:现在)?还(?:得|需要|要)(?:赶)?过去|我现在还需要去帮忙", text):
+            return "obligation", cue, ""
     for name, pattern in QUESTIONS.items():
         if not cue and name in ("advice", "latest"):
             continue
@@ -176,6 +228,8 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
     elif query.phase == "resource":
         actors = {a.actor for a, _ in visible.values() if a.resource == query.anchor}
         roots = [(a, r) for a, r in roots if a.actor in actors or a.action.endswith(query.anchor)]
+    if query.phase in ("requester", "obligation", "change", "handover", "reason", "ending"):
+        roots = [(a, r) for a, r in roots if a.stage == "promise"]
     if len(roots) != 1:
         return [] if roots or hidden or query.field == "narrative" else None
     first, source = roots[0]
@@ -190,7 +244,9 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
             return []
     elif any(topic.startswith(PREFIX + first.key + ".") for topic in hidden):
         return []
-    updates = sorted(((a, r) for a, r in visible.values() if not a.event and a.actor == first.actor),
+    if first.stage:
+        return duty_records(query, first, source, list(visible.values()), dependencies)
+    updates = sorted(((a, r) for a, r in visible.values() if not a.event and not a.stage and a.actor == first.actor),
                      key=lambda pair: pair[1]["received_at"])
     chain = [(first, source), *updates]
     if any(x[1]["received_at"] >= y[1]["received_at"] for x, y in zip(chain, updates)):
@@ -202,3 +258,73 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
     if query.phase == "other":
         dependencies.append(next(r for _, r in visible.values() if r["id"] == query.root))
     return [chain[index][1]]
+
+def duty_records(query, first, source, entries, dependencies):
+    """Resolve each update through its speaker or a unique prior substitute offer."""
+    chain = [(first, source)]
+    offers = {}
+    for a, row in sorted(entries, key=lambda pair: pair[1]["received_at"]):
+        if a.event:
+            continue
+        if a.stage == "offer":
+            offers.setdefault(a.substitute, set()).add(a.actor)
+        if a.stage == "home":
+            # An unnamed ending is useful only after a matching decision or
+            # release, and never disambiguates competing activities.
+            if sum(bool(item.event) for item, _ in entries) != 1 or chain[-1][0].stage not in ("released", "choice"):
+                return []
+        elif a.stage == "arrival":
+            owners = offers.get(a.substitute, set())
+            if first.actor not in owners:
+                continue
+            if len(owners) != 1:
+                return []
+        elif a.actor != first.actor:
+            continue
+        if not a.stage or row["received_at"] <= chain[-1][1]["received_at"]:
+            return []
+        previous = chain[-1][0]
+        if a.stage == "choice" and previous.stage not in ("released", "handover", "unconfirmed", "reopened"):
+            return []
+        if a.stage == "reopened" and previous.substitute != a.substitute:
+            return []
+        if a.stage in ("released", "handover", "unconfirmed") and previous.substitute and previous.substitute != a.substitute:
+            return []
+        chain.append((a, row))
+
+    indexes = duty_selection(query, [a.stage for a, _ in chain])
+    if not indexes:
+        return []
+    dependencies.extend(r for _, r in chain[:max(indexes)+1])
+    return [chain[i][1] for i in indexes]
+
+
+def duty_selection(query, stages):
+    """Select complete quotes in source order. A request to return is not a new promise."""
+    phase = query.phase
+    end = len(stages) - 1
+    if phase in ("initial", "requester"):
+        return [0]
+    if phase in ("latest", "ending", "action", "other"):
+        return [end]
+    if phase == "day":
+        return [end] if stages[end] == "home" else []
+    if stages[end] == "home":
+        end -= 1
+    if phase == "reason":
+        return [end-1, end] if stages[end] == "choice" else []
+    if phase in ("intent", "stance"):
+        return [end] if stages[end] == "choice" else []
+    if stages[end] == "choice":
+        end -= 1
+    if phase == "promise" or query.field == "decision":
+        return [0, end] if stages[end] == "reopened" else [0]
+    if phase == "handover":
+        return [end]
+    if phase in ("obligation", "change", "advice"):
+        if stages[end] == "reopened":
+            return [end]
+        if not end or (phase != "change" and stages[end] == "released"):
+            return [end]
+        return [0, end]
+    return []

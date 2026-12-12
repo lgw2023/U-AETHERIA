@@ -515,7 +515,7 @@ class CognitiveContextOrchestrator:
             if dependencies:
                 reference["progress_root"] = row["id"] if terms.progress.field == "scene" else dependencies[0]["id"]
                 reference["progress_field"] = terms.progress.field
-            # Local dependencies stay in the manifest. Only the requested version leaves Core.
+            # Local dependencies stay in the manifest, outside the approved quotes.
             units.append(ContextUnit({"type": row["memory_type"], "content": row["content"]}, reference))
         return block("memory", units, reason="no_reliable_query" if not terms else "no_relevant_approved_item")
 
@@ -605,6 +605,11 @@ class CognitiveContextOrchestrator:
                     if name == "conversation":
                         budget_trimmed = len(section.units) - len(selected[name])
                         break
+            if name == "memory" and budget_trimmed and any(u.reference.get("progress") for u in section.units):
+                # Never send just the initial promise if the later change did not fit.
+                selected[name].clear()
+                document = render()
+                budget_trimmed = len(section.units)
             counts = {}
             if budget_trimmed:
                 counts["byte_budget"] = budget_trimmed

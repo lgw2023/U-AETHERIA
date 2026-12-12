@@ -66,7 +66,7 @@ class Entry:
 
 
 def parse(text):
-    if (not isinstance(text, str) or len(text) > 180 or UNSAFE.search(text)
+    if (not isinstance(text, str) or len(text) > 180 or UNSAFE.search(text.replace("这么说", "这样说"))
             or not re.fullmatch(r"[一-鿿0-9，,。！!]+", text)):
         return None
     if account := narrative.parse(text):

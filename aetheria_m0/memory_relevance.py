@@ -4,7 +4,7 @@ import re
 
 from . import named_event, progress_event, shared_scene, turn_privacy
 
-VERSION = "zh-topic-phrase-v12"
+VERSION = "zh-topic-phrase-v13"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -150,9 +150,9 @@ class LocalKeywordQuery:
             return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
-        if not any(rule.search(text) for rule in (OTHER, BENEFICIARY, NON_RECALL)):
+        if not OTHER.search(text) and not BENEFICIARY.search(text):
             progress = progress_event.lookup(text)
-            if progress:
+            if progress and (not NON_RECALL.search(text) or progress.phase in ("change", "reason")):
                 return RecallQuery((), (), (), progress=progress)
         active = []
         for part in CLAUSES.split(text):
