@@ -215,6 +215,11 @@ export class Studio {
         g.uniform1f(loc.u,u);g.uniform1f(loc.q,q);g.uniform1i(loc.k,k);
         g.uniform2fv(loc.shift,shift);g.uniform2f(loc.size,this.w,this.h);
         if(org||loc.crop)g.uniform4fv(loc.crop,org?.flat()??[0,0,0,0]);
+        if(pass.rim){
+            g.uniform2fv(loc['projectedRim[0]'],pass.rim);
+            g.uniform1i(loc.rimLeft,rect[0]);
+            this.traffic+=4*pass.rim.length;
+        }
         if(extra)g.uniform4fv(loc.extra,extra);
         if(xf.length){g.uniform4fv(loc.transformA,xf[0]);g.uniform4fv(loc.transformB,xf[1]);}
         if(grid){
@@ -241,7 +246,14 @@ export class Studio {
             g.bindFramebuffer(g.FRAMEBUFFER,this.result.fb);g.clear(g.COLOR_BUFFER_BIT);
             for(const {id,base,passes} of frame.layers){
                 g.bindFramebuffer(g.FRAMEBUFFER,this.layer.fb);g.clear(g.COLOR_BUFFER_BIT);
-                if(base)this.mesh(base);
+                if(base){
+                    if(base.domain){
+                        g.enable(g.SCISSOR_TEST);
+                        g.scissor(...this.region(base.domain,frame.shift));
+                    }
+                    this.mesh(base);
+                    if(base.domain)g.disable(g.SCISSOR_TEST);
+                }
                 for(const pass of passes)this.resolve(pass,frame.shift);
                 if(inspect)inspect(id,this);
                 g.bindFramebuffer(g.FRAMEBUFFER,this.next.fb);

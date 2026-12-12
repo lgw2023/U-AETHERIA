@@ -119,6 +119,10 @@ vec4 taps(sampler2D t,vec2 p,float factor){
     return mix(cv(t,p,phasePaint),.25*v,factor);
 }
 uniform sampler2D rest;
+#ifdef SEAM
+uniform vec2 projectedRim[134];
+uniform int rimLeft;
+#endif
 float patchMask(vec2 p,float l,float r,float t,float b){
     return S(-3.,0.,p.x-l)*(1.-S(0.,3.,p.x-r))*S(-3.,0.,p.y-t)*(1.-S(0.,3.,p.y-b));
 }
@@ -226,7 +230,12 @@ void main(){
     pos=localUV(uv);
     a=cv(first,pos.xy,phasePaint);b=cv(second,pos.zw,phasePaint);
     w=materialWeight(S(.26,.74,u),1.,vec2(a.a,b.a));
-    float owner=float((y<mix(rimA(x),rimB(x),u))==(k==1));
+    bool above=y<mix(rimA(x),rimB(x),u);
+    if(size==vec2(564.,728.)){
+        vec2 edge=projectedRim[int(gl_FragCoord.x)-rimLeft];
+        above=(floor(size.y-gl_FragCoord.y)-edge.x)<edge.y;
+    }
+    float owner=float(above==(k==1));
     mask=S(116.,145.,x)*(1.-S(222.,249.,x))*S(386.,414.,y)*(1.-S(449.,460.,y))*S(0.,3.,min(q,45.-q));
     weights=vec2(1.-w,w)*owner;
 #elif defined(FORK)

@@ -326,6 +326,7 @@ class Model:
         begin = perf_counter()
         draws, info = self.rig.pose_parts(yaw, np.asarray(origin), 620, **kw)
         layers = []
+        shift = np.array(origin) - s.ORIGIN
         for n, angle, v, back in draws:
             t = self.rig.renderer.tracks[n]
             passes = []
@@ -333,9 +334,29 @@ class Model:
             def add(
                 op, box, textures, trans, u, q, grid=None, k=0, extra=None, org=None
             ):
+                # Preserve the strict half-open ownership rule even when
+                # the continuous rim is a few ulps above an integer. The
+                # packet carries geometry, never a rasterized owner mask.
+                rim = None
+                if op == "seam":
+                    sample_x = (
+                        np.arange(
+                            np.floor(box[0] + shift[0]), np.ceil(box[2] + shift[0])
+                        )
+                        - shift[0]
+                    )
+                    ends = [
+                        np.interp(sample_x, *np.array(CURVES[name]).T)
+                        for name in ("rimA", "rimB")
+                    ]
+                    line = s.resolved(*ends, u) + shift[1]
+                    rim = np.column_stack(
+                        (np.floor(line), line - np.floor(line))
+                    ).ravel()
                 passes.append(
                     dict(
                         op=op,
+                        rim=rim,
                         box=box,
                         images=textures,
                         xf=trans,
@@ -359,8 +380,11 @@ class Model:
                 base = self.base(n, t, angle, v, back)
                 if n == "head":
                     self.hair(add, t, angle)
+                    if angle not in (0, 45, 90):
+                        base["domain"] = [30, 48, 469, 462]
                 elif n == "torso" and angle not in (0, 45, 90):
                     self.coat(add, t, angle)
+                    base["domain"] = [132, 382, 429, 591]
             layers.append(dict(id=n, base=base, passes=passes, angle=angle))
         return dict(
             yaw=yaw,

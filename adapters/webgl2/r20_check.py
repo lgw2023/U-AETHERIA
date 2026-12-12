@@ -118,7 +118,8 @@ def packets(model, cases):
 
 
 def hardware(model, cases, out):
-    frames = iter(packets(model, cases))
+    order = sorted(range(len(cases)), key=lambda i: cases[i][0] != "focus")
+    frames = iter(packets(model, (cases[i] for i in order)))
     spec = encode(model.spec)
     (out / "contract.json").write_bytes(spec)
 
@@ -182,7 +183,8 @@ def hardware(model, cases, out):
         # Avoid retaining multi-gigabyte POST bodies in Chromium's
         # debugging network log. Only the diagnostic endpoint receives
         # pixels. Playback never uses this transfer.
-        for i, case in enumerate(cases):
+        for i in order:
+            case = cases[i]
             rec = page.evaluate(
                 """async diag=>{
                 const f=await(await fetch('/next')).json(),chunks=[],layers={};
@@ -294,16 +296,24 @@ def pair(rig, case, stem, root):
         refs[name] = im
     cpu_ms = (perf_counter() - begin) * 1000
     for name in reversed(refs):
-        a, b = refs[name], gpu[name]
+        x0, bottom, width, height = meta["layers"][name]
+        y0 = 728 - bottom - height
+        region = np.s_[y0 : y0 + height, x0 : x0 + width]
+        a, b = refs[name][region], gpu[name][region]
+        assert np.count_nonzero(a[..., 3]) == np.count_nonzero(refs[name][..., 3])
         diff = delta(a, b)
+        diff["xy"] = [diff["xy"][0] + x0, diff["xy"][1] + y0]
+        for point in diff["points"]:
+            point[0] += x0
+            point[1] += y0
         alphas = np.stack([a[..., 3], b[..., 3]])
-        visible = transmission * alphas
+        visible = transmission[:, region[0], region[1]] * alphas
         diff.update(
             raw=alphas.sum((1, 2), dtype=float).tolist(),
             visible=visible.sum((1, 2), dtype=float).tolist(),
             contribution=float(np.abs(visible[0] - visible[1]).max()),
         )
-        transmission *= 1 - alphas / 255
+        transmission[:, region[0], region[1]] *= 1 - alphas / 255
         layers[name] = diff
     a, b = unpremultiply(cpu), unpremultiply(final)
     if group != "focus":
@@ -328,12 +338,20 @@ def pair(rig, case, stem, root):
     else:
         Image.fromarray(a).save(stem.with_suffix(".cpu.png"))
         np.save(stem.with_suffix(".cpu.npy"), cpu)
-    Image.fromarray(b).save(stem.with_suffix(".gpu.png"))
+    Image.fromarray(b).save(stem.with_suffix(".gpu.png"), compress_level=1)
     diff = delta(cpu, final)
     x, y = diff["xy"]
     diff["atPeak"] = {
         n: float(np.abs(refs[n][y, x] - gpu[n][y, x]).max()) for n in refs
     }
+    diff["atA128"] = [
+        {
+            n: float(gpu[n][j, i, 3] - refs[n][j, i, 3])
+            for n in refs
+            if gpu[n][j, i, 3] != refs[n][j, i, 3]
+        }
+        for i, j, *_ in diff["points"]
+    ]
     diff["bytePixels"] = int(np.any(a != b, axis=2).sum())
     if q == 67.5:
         diff["crown"] = int(
