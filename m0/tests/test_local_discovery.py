@@ -498,6 +498,65 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
         self.assertFalse(self.sent)
 
+    async def test_one_time_chat_is_separate_from_history_and_discovery(self):
+        self.grant()
+        self.other = self.scope
+        self.chat(None, "今天有空吗？")
+        self.chat(None, "这条只聊一次，别记住。我喜欢喝栀子茶。")
+        self.chat(None, "我说我喜欢什么？")
+        ops = [r[0] for r in self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid")]
+        contexts = [self.store.context_for_turn(op)[1]["cognitive_manifest"] for op in ops]
+        self.assertFalse(contexts[1]["included_refs"].get("conversation"))
+        self.assertEqual([r["turn_id"] for r in contexts[2]["included_refs"]["conversation"]],
+                         [self.store.get(ops[0])["turn_id"]])
+        self.assertFalse(self.store.db.execute("""
+            SELECT 1 FROM cognition_opportunities o JOIN experience_sources x USING(source_event_id)
+            WHERE x.operation=?""", (ops[1],)).fetchone())
+        self.assertTrue(self.store.db.execute(
+            "SELECT 1 FROM conversation_history WHERE operation=? AND kind='user'", (ops[1],)).fetchone())
+
+        events = list(self.store.db.execute("SELECT source_event_id FROM experience_sources WHERE operation=?", (ops[1],)))
+        self.assertEqual(len(events), 2)
+        for event, in events:
+            with self.assertRaisesRegex(Rejected, "evidence_unavailable"):
+                self.store.memory.collect_source((self.scope.owner_id, self.scope.character_id), event)
+
+    async def test_rapid_dialogue_keeps_discovery_for_actual_accounts(self):
+        self.grant(maximum=2)
+        first = "我改完了两份合同，还差三份。"
+        later = "后来又改好一份，还差两份。"
+        for text in ("早安。", "嗯。", "现在还剩多少？", "栖光，在吗？", "好呀！", "谢谢。", "那昨天呢？",
+                     "今天辛苦啦。", "先安静陪我一会儿。", "只看本条。"+first, "你觉得呢？", "还记得我喜欢喝什么吗？",
+                     "那次我是什么感受？", "我指的是后来那次。", "我现在该怎么办？", "晚安～", "😴", first, later):
+            source(self.store, self.scope, new_id(), text)
+        def queued():
+            return self.store.db.execute("SELECT count(*) FROM cognition_opportunities WHERE status='pending'").fetchone()[0]
+        self.assertEqual(queued(), 2)
+        await self.advance()
+        self.assertEqual(self.sent, [first])
+        self.now += INTERVAL - 1
+        self.presence(self.core)
+        self.driver.tick()
+        self.assertEqual(self.sent, [first])
+        self.now += 1
+        await self.advance()
+        self.assertEqual(self.sent, [first, later])
+        self.assertEqual(queued(), 0)
+
+    async def test_greeting_filter_never_splits_a_claim_or_overrides_ignore(self):
+        self.grant(maximum=3)
+        accounts = ("早呀！我喜欢喝乌龙茶。", "我完成了两页，还剩三页。你觉得明天能改完吗？",
+                    "我们第一次一起画帆船，结果画歪了，我有点泄气。")
+        for text in accounts:
+            event = source(self.store, self.scope, new_id(), text)
+        self.cmd("ignore", source_event_id=event)
+        for _ in range(2):
+            await self.advance()
+            self.now += INTERVAL
+        self.presence(self.core)
+        self.driver.tick()
+        self.assertEqual(self.sent, list(accounts[:2]))
+
     async def test_shared_episode_changes_and_short_emotional_follow_ups(self):
         for mod in ("memory", "memory_retrieval"):
             self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))

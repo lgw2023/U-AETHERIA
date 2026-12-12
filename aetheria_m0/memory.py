@@ -3,6 +3,7 @@ from hashlib import sha256
 import json
 
 from .social_signals import shared_topic
+from .turn_privacy import private
 from .identity import Rejected, new_id, now_ms, version_check
 from .memory_extractor import LocalChineseExtractor, RULES_VERSION, Source, admitted_claim, allowed_edit
 
@@ -68,6 +69,10 @@ class Memory:
         """, (*scope, source_event_id)).fetchone()
         if row is None:
             raise Rejected("not_found")
+        # Both sides of a one-turn exchange are unavailable as evidence.
+        original = self.db.execute("SELECT input FROM operations WHERE id=?", (row["operation"],)).fetchone()
+        if original and private(original["input"]):
+            raise Rejected("evidence_unavailable")
         # A source blocked for a forgotten memory stays out of the extractor,
         # including when it shares a turn with another linked source.
         if self.db.execute("""

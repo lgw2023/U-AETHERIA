@@ -158,6 +158,19 @@ class ProactiveTests(ProactiveFixture, TestCase):
             RESET, confirmation(self.store.conversations.reset_preview(self.scope), "reset-quiet"))
         self.assertEqual(self.chat("嗯。", "reset")["turn_state"], "queued")
 
+    def test_local_only_message_does_not_reach_queue_or_history(self):
+        for index, text in enumerate(("这条不要发给模型。关于我的一次旅行。", "只留在本机，我校好了两页。",
+                                      "这条别上云\n我校完了两页。", "别把这件事发给模型。",
+                                      "这是备注，这条别上云。", "这一条不要上传，今天有点累。")):
+            op = f"note-{index}"
+            with self.subTest(text=text):
+                row = self.chat(text, op)
+                self.assertEqual((row["turn_state"], row["session"]), ("completed", "local-control"))
+                self.assertIn("本机", row["response"])
+                self.assertEqual(self.chat(text, op), row)
+        self.assertFalse(self.store.queued())
+        self.assertEqual(self.chat("帮我解释“这条别上云”是什么意思。", "ordinary")["turn_state"], "queued")
+
     def test_explicit_chat_pause_is_atomic_local_and_replayable(self):
         self.change()
         self.due()

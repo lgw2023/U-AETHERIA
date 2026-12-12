@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from . import named_event, progress_event, shared_scene
+from . import named_event, progress_event, shared_scene, turn_privacy
 
 VERSION = "zh-topic-phrase-v9"
 MAX_ELIGIBLE = 512
@@ -68,7 +68,7 @@ CURRENT_ONLY = re.compile(
 
 
 def current_only(text):
-    return bool(CURRENT_ONLY.search("".join(text.split())))
+    return turn_privacy.private(text) or bool(CURRENT_ONLY.search("".join(text.split())))
 
 
 GLOBAL_BLOCK = re.compile(r"别翻|别用记忆|不谈个人|先别(?!谈|提|说|问|推荐)|不(?:要|用)(?:查|翻|用记忆)|[“”「」]|假如|假设|如果")

@@ -32,6 +32,7 @@ from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter,
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope, valid_id
 from .memory_relevance import current_only
+from .turn_privacy import local_only, local_receipt
 from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command, forget_guidance, forget_requested
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
@@ -488,7 +489,7 @@ class Core:
                         if self.live:
                             self.live.check(self.config.state)
                             self.connection = "authenticating"
-                        if self.store.context_reset(op):
+                        if self.store.context_reset(op) or (scope != LEGACY and local_only(content)):
                             self.discard_context_turn(op)
                             return True
                         message = await adapter.submit(content)
@@ -1003,7 +1004,9 @@ class Core:
             local_reply = None
             if scope != LEGACY:
                 quiet = self.proactive.quiet_turn(scope, content)
-                if chat_pause_requested(content):
+                if local_only(content):
+                    local_reply = local_receipt
+                elif chat_pause_requested(content):
                     local_reply = self.proactive.pause_from_chat
                 elif decline_requested(content):
                     local_reply = self.proactive.decline_from_chat

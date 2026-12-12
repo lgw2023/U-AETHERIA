@@ -4,6 +4,7 @@ import json
 
 from .identity import LEGACY
 from .memory import digest
+from .turn_privacy import private
 
 VERSION = 1
 ESTIMATOR_VERSION = "ascii-json-bytes-v1"
@@ -196,4 +197,4 @@ def scoped_history(store, scope):
         WHERE {eligible} AND h.kind='user'
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
-    return total, high, candidates
+    return total, high, [row for row in candidates if not private(row["content"])]

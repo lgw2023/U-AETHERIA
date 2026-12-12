@@ -396,7 +396,7 @@ static NSString *failure(NSString *code) {
     _retry = [self button:@"重新连接" action:@selector(reload:)];
     _send = [self button:@"发送" action:@selector(send:)];
     _onlyCurrent = [self button:@"只看本条" action:@selector(onlyCurrent:)];
-    _onlyCurrent.toolTip = @"在草稿前加「只看本条。」。本轮不附历史、记忆或人格，也不自动提取记忆。消息仍会保留在会话里。";
+    _onlyCurrent.toolTip = @"「只看本条。」本轮不附历史、记忆或人格，也不自动提取记忆。若也不希望本轮问答进入后续聊天，在正文前写「只聊一次。」。若只留本机，请写「这条别上云。」。三种方式均保留本机聊天记录。";
     _cancel = [self button:@"取消回复" action:@selector(cancel:)];
     _heading = [NSTextField labelWithString:@"尚未绑定会话"];
     _heading.font = [NSFont boldSystemFontOfSize:16];

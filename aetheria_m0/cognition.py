@@ -50,7 +50,7 @@ def discover(store, operation, clock=now_ms):
                        (row["id"], now, now, row["history_seq"])).fetchone()
     rules = RULES
     if grant and grant["purpose"] in (full_message_claim.PURPOSE, full_message_claim.LEGACY_PURPOSE):
-        if not full_message_claim.eligible_source(row["content"]):
+        if not full_message_claim.discovery_input(row["content"]):
             return
         match = ("full_message", "")
         rules = (full_message_claim.LEGACY_RULES if grant["purpose"] == full_message_claim.LEGACY_PURPOSE

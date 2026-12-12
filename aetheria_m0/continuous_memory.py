@@ -445,7 +445,7 @@ class ContinuousMemory(AssistedMemory):
             raise Rejected("source_ineligible")
         if api:
             if (opp["kind"] != "full_message" or opp["rules"] != full_message_claim.RULES
-                    or not full_message_claim.eligible_source(text)):
+                    or not full_message_claim.discovery_input(text)):
                 raise Rejected("source_ineligible")
             return dict(text=text, instruction=full_message_claim.INSTRUCTION, model=binding["model"], binding=binding)
         if (opp["rules"] != RULES or opp["kind"] != "owner_fact" or classify(text) != ("owner_fact", opp["topic"])

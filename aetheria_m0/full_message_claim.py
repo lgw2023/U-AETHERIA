@@ -100,6 +100,34 @@ def eligible_source(text):
     )
 
 
+# Short social replies can exhaust a finite grant before any event reaches the
+# reviewer. Match the whole turn only. Never extract and send a second clause.
+_SOCIAL = re.compile(
+    r"(?:栖光[,、]?)?(?:(?:今天)?(?:早安?|早上好|中午好|下午好|晚上好|晚安|辛苦|谢谢你?|多谢|你好|在吗|再见)"
+    r"|嗯+|好(?:的|吧|了)?|明白了?|知道了|收到|行|可以|不用了|哈哈+|哦+|唔+|拜拜|回头见)"
+    r"(?:呀|啊|啦|呢|哦|哈|了|哟)?[。!?.~…]*"
+)
+_QUIET = re.compile(r"(?:先|请|就)?(?:安静|静静)(?:地)?陪(?:着)?我(?:一?小?会儿?|一下)?(?:吧|就好)?[。!]*")
+_QUESTION = re.compile(r"[^,，、.。!?:;；！？]{1,96}(?:[?]+|吗|呢)[~…]*")
+
+
+def discovery_input(text):
+    """Additional *exclusion* for automatic discovery, never permission to send."""
+    from .memory_relevance import current_only
+    if not eligible_source(text) or current_only(text):
+        return False
+    if len(text) > 120:
+        return True
+    from . import progress_dialogue, shared_scene
+    compact = "".join(text.split())
+    normalized = unicodedata.normalize("NFKC", compact)
+    if not any(c.isalnum() for c in normalized):
+        return False
+    return not (_SOCIAL.fullmatch(normalized) or _QUIET.fullmatch(normalized)
+                or _QUESTION.fullmatch(normalized)
+                or shared_scene.CLARIFY.fullmatch(compact) or progress_dialogue.CLARIFY.fullmatch(compact))
+
+
 # Check the model's label locally. A time qualifier on a preference does
 # not by itself turn that preference into a schedule. Keep novel phrasing
 # available for review when there is no clear conflicting signal.
