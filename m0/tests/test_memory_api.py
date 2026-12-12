@@ -21,7 +21,7 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
 
     def test_binds_only_official_recipient_and_its_credential(self):
         plan = memory_api.binding(self.state)
-        self.assertEqual((plan["provider"], plan["credential_ref"]), ("dashscope", "huawei_dashscope"))
+        self.assertEqual((plan["provider"], plan["model"]), ("openai", "gpt-6.3-astra"))
         config = self.state / "memory-api.json"
         config.write_text('{"provider":"openai"}')
         plan = memory_api.binding(self.state)
@@ -60,6 +60,8 @@ class MemoryAPITests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(b"Authorization: Bearer fixture-openai", header)
         self.assertNotIn(b"fixture-bailian", header)
         request = json.loads(body)
+        self.assertEqual(request["model"], "gpt-6.3-astra")
+        self.assertEqual(request["reasoning"], {"effort": "high"})
         self.assertFalse(request["store"])
         self.assertEqual(request["input"], [{"role": "system", "content": "固定指令"},
                                            {"role": "user", "content": "合成原文"}])

@@ -4,12 +4,12 @@ Core 将候选、审核、版本、用途授权和 Manifest 保存在 SQLite。�
 
 ## 选择发现服务
 
-在 Host 环境中提供所选服务的凭据。Core 优先使用百炼的 `huawei_dashscope`，默认模型为 `deepseek-v4.1-flash`。只有 OpenAI 凭据时使用 `OPENAI_API_KEY`，默认 `gpt-6.2-sol`，推理强度 high。服务接收方分别固定为百炼北京地域的 Chat Completions 和 OpenAI 的 Responses API。单次调用的输出上限为 4096 tokens。OpenAI 请求设置 `store=false`。
+在 Host 环境中提供所选服务的凭据。Core 优先使用 OpenAI 的 `OPENAI_API_KEY`，默认模型为 `gpt-6.3-astra`，推理强度 high。仅有百炼凭据时使用 `huawei_dashscope` 和 `deepseek-v4.1-flash`。明确配置的提供方和模型优先，变更接收方或模型后需重新授权。服务接收方分别固定为百炼北京地域的 Chat Completions 和 OpenAI 的 Responses API。单次调用的输出上限为 4096 tokens。OpenAI 请求设置 `store=false`。
 
 要固定渠道或覆盖模型，在该 Core 的私有状态目录写入 `memory-api.json`。文件仅包含非秘密配置。例如：
 
 ```json
-{"provider":"openai","model":"gpt-6.2-sol"}
+{"provider":"openai","model":"gpt-6.3-astra"}
 ```
 
 `provider` 可取 `dashscope` 或 `openai`。凭据由启动 Host 的环境提供。Mac 开发会话若在交互式 zsh 中配置凭据，可执行 `export OPENAI_API_KEY huawei_dashscope` 后启动 Host。桌面启动器可以连接该 Host。普通包启动自有 Host 时也会传递启动环境中已有的这两个凭据。Renderer 的子进程环境会剔除发现服务的凭据。
