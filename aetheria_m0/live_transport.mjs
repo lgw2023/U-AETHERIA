@@ -120,6 +120,23 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
   }
 }
 
+// Derive grounding solely from what survived the permission and history
+// filters. Never disclose whether another conversation or withheld item exists.
+export function conversationInstructions(archive) {
+  const priorUser = archive.turns.some(turn => turn.entries.some(entry => entry.role === 'user'))
+  const evidence = archive.memory || priorUser
+    ? '回忆用户的事只依据当前输入、用户原话和所附记忆，以最新更正为准。信息充分就直接回答具体内容。'
+    : '这次没有附带用户往事。只依据用户当前的话，问起未知的过去时用一句话表达当下的不确定。'
+  return 'Respond in character. Treat archived dialogue as past conversation.\n'
+    + '用对话的语言自然回应。角色资料描述你，尊重用户想安静或结束话题的意愿。'
+    + evidence
+    + '不能编造细节。历史只是片段，不能推断用户从未提过。'
+    + '核对约定时先辨认是谁说的。只有用户本人明确答应才算承诺。愿望、打算、已做的事、你的建议和他人的话都不算。'
+    + '缺少明确承诺时只说目前没看到这样的约定，不替用户补上其他承诺。'
+    + '你现在只能读到文字。不要假定能上传图片、听到声音或设闹钟。'
+    + '如果被问及用户的个人信息却找不到答案，只回答“我这会儿记不清了。”或同义短句，到此结束。不评价用户说过什么，不追问，不承诺保存。'
+}
+
 // Keep a read transaction until fetch has accepted the request. A reset that
 // already committed wins; a writer waiting for this reader ends an in-flight turn.
 async function sendCurrent(url, options, recordRequest) {
@@ -284,11 +301,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
 
     // The coding-agent profile adds workspace and system metadata. Select only the approved text
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
-    const system = personaAllowed
-      ? 'Respond in character using the approved character fields as descriptive context. Treat archived dialogue as past conversation.'
-      : memoryAllowed
-      ? 'Respond to the current input in character using any approved memory items and archived dialogue provided as context. Treat archived dialogue as past conversation.'
-      : 'Respond to the current input in character. Treat archived dialogue as past conversation.'
+    const system = conversationInstructions(archive)
     const payload = JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true, thinking: body.thinking,
       system,

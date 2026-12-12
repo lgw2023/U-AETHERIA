@@ -16,6 +16,30 @@ def fact(quote, topic="schedule.routine", **fields):
 
 
 class FullMessageClaimTests(unittest.TestCase):
+    def test_one_off_events_and_mislabelled_preferences(self):
+        topics = ("preference.drink", "preference.food", "interest.reading",
+                  "preference.communication", "schedule.workday", "schedule.routine")
+        for source, expected in (
+            ("这周五我要做青瓷项目的汇报，最担心有人问样本量。", None),
+            ("下周二我要去开会。", None),
+            ("我喜欢喝桂花乌龙茶。", "preference.drink"),
+            ("我每天上班前喝桂花乌龙茶。", "preference.drink"),
+            ("我开会时只喝茶。", "preference.drink"),
+            ("我喜欢吃意面。", "preference.food"),
+            ("我最爱读推理小说。", "interest.reading"),
+            ("我工作时不喜欢被反复追问进度。", "preference.communication"),
+            ("我的工作日是周一到周四。", "schedule.workday"),
+            ("我睡前会去阳台给花浇水。", "schedule.routine"),
+        ):
+            for topic in topics:
+                with self.subTest(source=source, topic=topic):
+                    if topic == expected:
+                        self.assertEqual(parse_result(fact(source, topic), source).claim.topic, topic)
+                    else:
+                        with self.assertRaises(Rejected):
+                            parse_result(fact(source, topic), source)
+                        self.assertFalse(editable(topic, source))
+
     def test_native_range_corpus(self):
         fixtures = Path(__file__).with_name("fixtures") / "manual_selection_mac.json"
         for case in json.loads(fixtures.read_text(encoding="utf-8")):

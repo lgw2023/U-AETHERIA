@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { validateArchive } from '../../aetheria_m0/live_transport.mjs'
+import { conversationInstructions, validateArchive } from '../../aetheria_m0/live_transport.mjs'
 
 const doc = { version: 1, identity: { display_name: '测试', description: '', language: 'zh' }, turns: [] }
 const field = { field: 'values', value: '求真', scene: '讨论时' }
@@ -21,6 +21,21 @@ test('persona is optional, bounded, unique and exact for both memory settings', 
   assert.throws(() => validateArchive({ ...doc, persona: [field], memory: [] }, false, true))
   assert.throws(() => validateArchive({ ...doc, social: {}, persona: [field] }, true, true))
   assert.throws(() => validateArchive({ ...doc, identity: { ...doc.identity, id: 'local' } }, false, true))
+})
+
+test('only attributed user history or approved memory can support personal recall', () => {
+  const turn = role => ({ entries: [{ role, text: 'private fixture value' }] })
+  const empty = conversationInstructions(doc)
+  assert.match(empty, /没有附带用户往事/)
+  assert.match(empty, /不能推断.*从未/)
+  assert.match(empty, /承诺/)
+  assert.match(empty, /不能编造/)
+  assert.equal(conversationInstructions({ ...doc, persona: [field], turns: [turn('assistant')] }), empty)
+  for (const context of [{ turns: [turn('user')] }, { memory: [{ type: 'fact', content: 'private fixture value' }] }]) {
+    const prompt = conversationInstructions({ ...doc, ...context })
+    assert.match(prompt, /最新更正/)
+    assert.doesNotMatch(prompt, /private fixture value|没有附带用户往事/)
+  }
 })
 
 test('bound Keychain target is checked again at the Messages send boundary', async () => {
@@ -62,7 +77,13 @@ test('bound Keychain target is checked again at the Messages send boundary', asy
       { provider: 'other' }, { credential_ref: 'AETHERIA_OTHER_KEY' }, { owner_id: randomUUID() }, { host_id: randomUUID() }, {},
     ]) {
       process.env.AETHERIA_KEYCHAIN_TARGET = JSON.stringify({ ...binding, ...delta })
-      globalThis.fetch = async () => { outbound++; return new Response(null, { status: 204 }) }
+      globalThis.fetch = async (_, wire) => {
+        outbound++
+        const { system, messages } = JSON.parse(wire.body)
+        assert.equal(system, conversationInstructions(doc))
+        assert.equal(messages[0].content[1].text, 'fixture')
+        return new Response(null, { status: 204 })
+      }
       const transport = await import('../../aetheria_m0/live_transport.mjs?session=' + randomUUID())
       transport.admit('fixture', '\nAETHERIA_HISTORY_V1 ' + JSON.stringify(doc), async () => true)
       if (Object.keys(delta).length) {

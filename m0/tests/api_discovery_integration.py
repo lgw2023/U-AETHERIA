@@ -128,7 +128,16 @@ async def scenario(root, dsh, api_config, name, text, expected, endpoint, report
         with host(root, dsh, env) as proc:
             first = await ready(root)
             assert first["host_pid"] == proc.pid
-            owned.update(first[k] for k in ("host_pid", "core_pid", "dsh_pid"))
+            owned.update(first[k] for k in ("host_pid", "core_pid"))
+            # A41 starts the text worker on demand. Capture the PID after
+            # actual chat traffic, including any replacement after recall.
+            async def observe_worker():
+                status = await request(root, "status")
+                assert status["core_pid"] == first["core_pid"]
+                if status["text_worker_pid"]:
+                    owned.add(status["text_worker_pid"])
+
+            await observe_worker()
             _, scope = await create(root, "本机发现合成验收角色")
             owner = (await request(root, "owner"))["owner_id"]
             async def cognition(method, **kw):
@@ -146,6 +155,7 @@ async def scenario(root, dsh, api_config, name, text, expected, endpoint, report
                 db.row_factory = sqlite3.Row
                 start = time.monotonic()
                 op = await turn(root, scope, text)
+                await observe_worker()
                 assert len(endpoint.requests) == baseline + 1
                 attempt = await wait_inference(root, scope, db, first["core_pid"], resources)
                 report["chat_to_settled_seconds"] = time.monotonic() - start
@@ -189,6 +199,7 @@ async def scenario(root, dsh, api_config, name, text, expected, endpoint, report
                         await cognition("mode", mode="paused", revision=current["revision"])
                         await exercise_versions(root, db, endpoint, scope, owner, result["candidate_id"],
                                                 result["proposed_value"], report["recall_stages"])
+            await observe_worker()
             await request(root, "stop")
             assert proc.wait(timeout=15) == 0
     finally:
@@ -214,7 +225,7 @@ async def run(args):
     for name, text, quote in CASES:
         case = report["cases"][name] = {}
         try:
-            with tempfile.TemporaryDirectory(dir="/tmp", prefix="ua-memory-") as path, provider() as endpoint:
+            with tempfile.TemporaryDirectory(prefix="ua-memory-") as path, provider() as endpoint:
                 await scenario(Path(path), dsh, config, name, text, quote, endpoint, case)
             case["passed"] = True
         except Exception as exc:

@@ -11,6 +11,21 @@ from m0.tests.test_memory import source
 
 
 class RelevanceTests(TestCase):
+    def test_natural_preference_questions_and_corrections(self):
+        planner = LocalKeywordQuery()
+        for question, topic, content in (
+            ("你知道我希望你回复得详细点，还是短一点吗？", "preference.communication", "我喜欢简短的回复"),
+            ("我希望你说话是什么风格来着？", "preference.communication", "我喜欢详细的解释"),
+            ("我一周通常哪几天上班？", "schedule.workday", "工作日：周二"),
+            ("我最近改口了，现在喜欢喝什么？", "preference.drink", "我喜欢喝红茶"),
+        ):
+            with self.subTest(question=question):
+                self.assertGreater(planner.plan(question).score(topic, content), 0)
+        for question in ("我喜欢详细的回答吗？", "详细回答一下这个问题", "我朋友希望你说话是什么风格？",
+                         "我希望你说话像谁？", "你自己喜欢简短还是详细的回复？"):
+            with self.subTest(question=question):
+                self.assertEqual(planner.plan(question).score("preference.communication", "我喜欢简短的回复"), 0)
+
     def test_rank_discriminative_value_then_topic_then_time(self):
         plan = LocalKeywordQuery().plan("我的工作日和最爱喝的红茶")
         exact = plan.score("preference.drink", "喜欢：红茶")
