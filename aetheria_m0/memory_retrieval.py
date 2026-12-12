@@ -216,7 +216,10 @@ class MemoryProjection:
                     active = db.execute("""
                         SELECT i.id, i.topic, v.version FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
                         WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
-                        AND v.status='active' AND i.topic GLOB 'interaction.progress.scene.*' LIMIT ?
+                        AND v.status='active' AND i.topic GLOB 'interaction.progress.scene.*'
+                        AND NOT EXISTS (SELECT 1 FROM memory_tombstones t
+                                        WHERE (t.owner_id,t.character_id,t.memory_id)=(i.owner_id,i.character_id,i.id))
+                        LIMIT ?
                         """, (*scope[:2], subject, MAX_ELIGIBLE + 1)).fetchall()
                     if len(active) > MAX_ELIGIBLE:
                         return []

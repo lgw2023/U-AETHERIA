@@ -594,6 +594,17 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.chat(None, short)
         self.chat(late, "后来我们在江边等落日怎么样了？", "summary")
 
+        self.store.memory.review(self.scope.character_id, mountain[0], new_id(),
+                                 dict(action="forget", expected_version=1))
+        # Suppression invalidates preceding dialogue receipts. A fresh room
+        # must still find the independently authorized episode.
+        self.other = scopes_card(self.store, self.scope.character_id)
+        self.chat(late, short, "summary")
+        self.store.memory.review(self.scope.character_id, late[0], new_id(),
+                                 dict(action="forget", expected_version=1))
+        self.chat(None, short)
+        self.chat(early, "第一次等落日，发生了什么？", "summary")
+
     async def test_shared_episode_changes_and_short_emotional_follow_ups(self):
         for mod in ("memory", "memory_retrieval"):
             self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
