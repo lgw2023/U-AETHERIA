@@ -122,7 +122,10 @@ def export_contract(turn, data, out):
     compiled = {}
     for part, track in turn.renderer.tracks.items():
         per_view = {}
-        for name, patch, uv in zip(ART_IDS, track.patches, track.uv, strict=True):
+        art_names = {view["yaw"]: name for name, view in data["views"].items()}
+        art_names.update({float(yaw): name for yaw, name in data.get("regionalViews", {}).items()})
+        for patch, uv in zip(track.patches, track.uv, strict=True):
+            name = art_names[patch.view.yaw]
             texture = f"{name}-{part}.png"
             Image.fromarray(patch.pixels).save(out / texture)
             backing = None
@@ -139,7 +142,7 @@ def export_contract(turn, data, out):
                 signedSilhouette=patch.contour,
             )
         part_contract = dict(data["parts"][part])
-        part_contract.pop("meshes")
+        part_contract.pop("meshes", None)
         compiled[part] = dict(
             **part_contract, triangles=track.triangles.tolist(), views=per_view
         )
@@ -160,7 +163,7 @@ def export_contract(turn, data, out):
     )
 
 
-def export_neutral(turn, data, reference, owners, out):
+def export_neutral(turn, data, reference, owners, out, extra_angles=()):
     out.mkdir()
     turn.renderer.size = tuple(data["canvas"])
     summary = {}
@@ -195,7 +198,7 @@ def export_neutral(turn, data, reference, owners, out):
         Image.fromarray(colors[owners[name]]).save(out / f"{name}-owners.png")
     turn.renderer.size = SIZE
     frames = []
-    for yaw in sorted({i * 1.25 for i in range(73)} | {44.99, 45.01, 0.01, 89.99}):
+    for yaw in sorted({i * 1.25 for i in range(73)} | {44.99, 45.01, 0.01, 89.99} | set(extra_angles)):
         pixels, measures = turn.draw(
             yaw, np.array(STAGE.origin_xy_px), STAGE.body_height_px
         )
@@ -314,7 +317,7 @@ def summarize(rows):
     )
 
 
-def main():
+def main(asset_builder=build, export_assets=export_contract, extra_angles=(), argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("front", "side", "middle", "side_package", "output"):
         parser.add_argument(name, type=Path)
@@ -323,10 +326,10 @@ def main():
         action="store_true",
         help="also render both six-step and alternate-lead paths",
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.output.mkdir(mode=0o700)
     started = datetime.now(ZoneInfo("Asia/Shanghai"))
-    turn, data, ref, owners, registration = build(
+    turn, data, ref, owners, registration = asset_builder(
         args.front, args.side, args.middle, args.side_package, SIZE
     )
     evidence = dict(
@@ -353,8 +356,8 @@ def main():
         },
     )
     save_json(args.output / "registration.json", evidence)
-    export_contract(turn, data, args.output / "atlas")
-    dump = export_neutral(turn, data, ref, owners, args.output / "neutral")
+    export_assets(turn, data, args.output / "atlas")
+    dump = export_neutral(turn, data, ref, owners, args.output / "neutral", extra_angles)
     save_json(args.output / "neutral.json", dump)
     print(
         {

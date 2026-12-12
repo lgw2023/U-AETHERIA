@@ -59,7 +59,8 @@ def knee_for_target(hip, neutral_knee, neutral_ankle, ankle, slack):
 
 class BodyTurn:
     def __init__(
-        self, renderer, bindings, order, chains, neutral_feet, head_yaws, slack
+        self, renderer, bindings, order, chains, neutral_feet, head_yaws, slack,
+        *, visual_yaw=None, register_cuff=False,
     ):
         self.renderer = renderer
         self.bindings = bindings
@@ -68,13 +69,19 @@ class BodyTurn:
         self.neutral_feet = neutral_feet
         self.head_yaws = head_yaws
         self.slack = slack
+        self.visual_yaw = {} if visual_yaw is None else visual_yaw
+        self.register_cuff = register_cuff
+
+    def view_yaw(self, part, yaw):
+        curve = self.visual_yaw.get(part)
+        return yaw if curve is None else float(np.interp(yaw, curve[:, 0], curve[:, 1]))
 
     def _series(self, track, yaw, values):
         i, u = track.locate(yaw)
         amount = tracking_weight(u)
         return values[i] * (1 - amount) + values[i + 1] * amount
 
-    def draw(
+    def pose_parts(
         self, yaw, origin, height, *, feet=None, root_depth=0, head_local_yaw=None
     ):
         feet = {} if feet is None else {f.side: f for f in feet}
@@ -100,7 +107,8 @@ class BodyTurn:
                 points,
                 max(4 * u * (1 - u), min(1.0, motion / (0.025 * height))),
             )
-            chain = self._series(self.renderer.tracks[leg], yaw, source_chain) * height
+            leg_yaw = self.view_yaw("leg", yaw)
+            chain = self._series(self.renderer.tracks[leg], leg_yaw, source_chain) * height
             chain[:, :2] += origin
             hip, old_knee, ankle = chain
             neutral_sole = origin + height * basis[:2]
@@ -117,6 +125,8 @@ class BodyTurn:
                 chain,
                 np.stack((hip, knee, target)) - chain,
                 diagnostics,
+                (points[4, 0] - points[0, 0]) / (neutral_boot[4, 0] - neutral_boot[0, 0])
+                if self.register_cuff else 1.0,
             )
 
         ordered = []
@@ -124,7 +134,7 @@ class BodyTurn:
         for part in self.order:
             binding = self.bindings[part]
             track = self.renderer.tracks[part]
-            material_yaw = yaw
+            material_yaw = self.view_yaw("leg" if binding.driver == "leg" else part, yaw)
             backing = 0.0
             if binding.driver == "boot":
                 material_yaw, points, backing = boot_draw[part]
@@ -143,6 +153,7 @@ class BodyTurn:
                     material_yaw = np.interp(
                         world, self.head_yaws.sum(axis=1), self.head_yaws[:, 0]
                     )
+                    material_yaw = self.view_yaw(part, material_yaw)
                     output[part] = dict(
                         localYaw=float(local),
                         worldYaw=float(world),
@@ -150,14 +161,20 @@ class BodyTurn:
                     )
                 points = track.points(material_yaw, origin, height)
                 if binding.driver == "leg":
-                    chain, offsets, diagnostics = chain_targets[part]
+                    chain, offsets, diagnostics, cuff_scale = chain_targets[part]
                     rows = points[:, 1].copy()
                     for column in range(2):
                         points[:, column] += np.interp(
                             rows, chain[:, 1], offsets[:, column]
                         )
+                    if self.register_cuff:
+                        cuff_start = (chain[1, 1] + chain[2, 1]) / 2
+                        weight = np.clip((rows - cuff_start) / (chain[2, 1] - cuff_start), 0, 1)
+                        cuff_x = chain[2, 0] + offsets[2, 0]
+                        points[:, 0] += (points[:, 0] - cuff_x) * weight * (cuff_scale - 1)
+                        diagnostics["cuffWidthScale"] = float(cuff_scale)
                     motion = float(np.linalg.norm(offsets[2, :2]))
-                    _, u = track.locate(yaw)
+                    _, u = track.locate(material_yaw)
                     backing = max(4 * u * (1 - u), min(1.0, motion / (0.015 * height)))
                     diagnostics["ankleTarget"] = tuple(
                         map(float, chain[-1] + offsets[-1])
@@ -167,9 +184,13 @@ class BodyTurn:
                 elif binding.driver == "body":
                     # Registered underpaint engages between art keys. It is
                     # behind the foreground and excluded from neutral identity.
-                    _, u = track.locate(yaw)
+                    _, u = track.locate(material_yaw)
                     backing = 4 * u * (1 - u)
             ordered.append((part, material_yaw, points, backing))
+        return ordered, output
+
+    def draw(self, yaw, origin, height, **pose):
+        ordered, output = self.pose_parts(yaw, origin, height, **pose)
         pixels, stats = self.renderer.draw(ordered)
         for part, info in stats.items():
             output.setdefault(part, {}).update(info)

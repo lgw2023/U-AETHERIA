@@ -175,7 +175,7 @@ def exercise(session, sink, rig):
     )
 
 
-def main():
+def main(asset_builder=build, argv=None):
     # Reuse the frozen R09 WebGL2 loader and immutable registered atlas files.
     from r05_live import DEFAULT_CHROME, sync_playwright
     from r09_full_body import FullBodySession, FullBodyWorkshop, registered_catalog
@@ -192,9 +192,9 @@ def main():
         "output",
     ):
         parser.add_argument(name, type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     args.output.mkdir(mode=0o700)
-    turn, *_ = build(args.front, args.side, args.middle, args.side_package, SIZE)
+    turn, *_ = asset_builder(args.front, args.side, args.middle, args.side_package, SIZE)
     catalog, views, _ = registered_catalog(
         args.materials, {"left": args.s04, "right": args.s05}
     )

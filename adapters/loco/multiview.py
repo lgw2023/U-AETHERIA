@@ -127,6 +127,10 @@ class PatchTrack:
             self.local[k] * (1 - match) + self.local[k + 1] * match
         ) * height + origin
 
+    def material_amounts(self, interval, u, xy, samples):
+        """Per-source contribution after continuous view registration."""
+        return None
+
     def sample_into(self, target, yaw, vertices, backing_amount=0):
         k, u = self.locate(yaw)
         amounts = (1 - smooth(u), smooth(u))
@@ -175,6 +179,7 @@ class PatchTrack:
             colors = np.zeros((len(uv), 4), dtype=np.float32)
             coverage = np.zeros((len(uv), 1), dtype=np.float32)
             registered = []
+            source_uv = []
             for i, amount in zip((k, k + 1), amounts, strict=True):
                 patch = self.patches[i]
                 if amount == 0 or patch.opacity == 0:
@@ -187,6 +192,7 @@ class PatchTrack:
                     # Return to exact source UV as the adjacent key is reached.
                     influence = smooth(min(1, 12 * min(u, 1 - u)))
                     xy = raw + influence * (corrected - raw)
+                source_uv.append(xy)
                 value = sample_raster(self.samples[i], xy)
                 layer = value[:, :4]
                 backing = self.backing[i]
@@ -199,12 +205,17 @@ class PatchTrack:
                     coverage += amount * depth
                     registered.append((layer, depth))
             if coverage_frame and not using_backing:
+                amounts_here = self.material_amounts(k, u, source_uv, registered)
+                if amounts_here is None:
+                    amounts_here = amounts
+                else:
+                    coverage = sum(w * d for w, (_, d) in zip(amounts_here, registered, strict=True))
                 # A sample near its source outline can otherwise leave a line
                 # in the interior of the paired surface. Prefer the sample
                 # whose distance to its native edge fits the output contour.
                 effective = [
                     w / (1 + ((d - coverage) / 3) ** 2)
-                    for w, (layer, d) in zip(amounts, registered, strict=True)
+                    for w, (layer, d) in zip(amounts_here, registered, strict=True)
                 ]
                 total = effective[0] + effective[1]
                 colors = (
