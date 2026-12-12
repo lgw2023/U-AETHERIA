@@ -36,3 +36,43 @@ class RegisteredTurn(unittest.TestCase):
             self.assertGreater(a[..., 3].sum(), 0)
             self.assertGreater(b[..., 3].sum(), 0)
             np.testing.assert_allclose((a + b)[:, 85:, 3], 111, atol=1e-4)
+
+    def test_original_coat_not_used_for_front_interval(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from adapters.loco import r19, r18_cloth
+        from adapters.loco.r16_assets import Bound
+
+        tracks = dict(head=object(), torso=SimpleNamespace(track=object()))
+        rig = SimpleNamespace(
+            renderer=SimpleNamespace(tracks=tracks), visual_yaw={"torso": None}
+        )
+
+        def install(rig):
+            tracks["torso"] = Bound(
+                tracks["torso"].track, r18_cloth.garment, lambda q: q not in (0, 45, 90)
+            )
+            tracks["head"] = SimpleNamespace()
+            tracks["far-lining"] = SimpleNamespace()
+
+        with (
+            patch.object(r19, "Nape"),
+            patch.object(r19, "Strands"),
+            patch.object(r19.r18_head, "bind", install),
+            patch("adapters.loco.r19_panels.Coat"),
+        ):
+            r19.bind(rig, {})
+            early = tracks["torso"].draw.args[0]
+            self.assertIs(early.project, r18_cloth.garment)
+            self.assertIsNot(early, tracks["torso"].late)
+
+    def test_far_sleeve_exit(self):
+        from adapters.loco.r19 import sleeve_pose
+        from adapters.loco.r18_cloth import pose_lining
+
+        for q in [45, 90]:
+            np.testing.assert_allclose(sleeve_pose(q), pose_lining(q))
+        rows = np.stack([sleeve_pose(y) for y in np.linspace(45, 90, 901)])
+        self.assertTrue((np.diff(rows[:, :, 1:], axis=2) > 0).all())
+        self.assertTrue((np.diff(rows[:, :, 0], axis=1) > 0).all())
+        self.assertLessEqual(np.diff(rows[:, :, 1:], axis=0).max(), 1e-10)

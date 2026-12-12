@@ -160,11 +160,11 @@ def depth_strip(rows, z):
     return np.stack([a, np.broadcast_to(rows[:, :1], a.shape), np.broadcast_to(z, a.shape)], 2)
 
 
-def lining(track, yaw, vertices, target, *, trace=None):
+def lining(track, yaw, vertices, target, *, trace=None, pose=pose_lining):
     if not 45 < yaw < 90:
         return 1.0, None
     u = (yaw - 45) / 45
-    rows = pose_lining(yaw)
+    rows = pose(yaw)
     dst, x, y, left, t = s.grid(track, yaw, vertices, target, (220, 392, 410, 626))
     sx, sy = track.sheet.inverse(s.Surface(rows), x, y)
     rgba = s.sample(track.hidden, 4 * sx, 4 * sy)

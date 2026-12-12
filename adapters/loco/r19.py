@@ -165,6 +165,17 @@ class Strands(r18_head.Strands):
         return super().fan(u - 0.27 * u * (1 - u) ** 2, x, y)
 
 
+def sleeve_pose(yaw):
+    # Carry the cuff with the same angular match as the garment. Preserve
+    # the socket depth, wrist identity, vertical motion and both endpoints.
+    u = (yaw - 45) / 45
+    v = min(1, u / 0.83)
+    rows = r18_cloth.pose_lining(yaw)
+    travel = 0.85 * (s.tracking_weight(v) - s.smooth(v))
+    rows[:, 1:] -= travel * np.array(...)[:, None]
+    return rows
+
+
 def bind(rig, refs):
     tr = rig.renderer.tracks
     head, coat = tr["head"], tr["torso"]
@@ -172,9 +183,15 @@ def bind(rig, refs):
     r18_head.bind(rig)
     from .r19_panels import Coat
 
-    tr["torso"].project = Coat(coat.track)
+    from .r16_assets import Bound
+
+    # Capture the continuous R18 material before installing the late
+    # garment. The original rig still points to the R16 alpha selector.
+    early_coat = tr["torso"]
+    tr["torso"] = Bound(coat.track, Coat(coat.track), early_coat.interval)
+    tr["far-lining"].project = partial(r18_cloth.lining, pose=sleeve_pose)
     tr["head"].proxy = Strands(head)
-    for name, bound in (("head", head), ("torso", coat)):
+    for name, bound in (("head", head), ("torso", early_coat)):
         tr[name] = Early(tr[name], partial(nape.draw, bound, name == "head"))
     return rig
 
