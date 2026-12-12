@@ -164,6 +164,7 @@ class Lease:
 
 
 def server_for(model, catalog, views, port=0):
+    revision = getattr(model, "revision", "r20")
     leases = {}
     lock = RLock()
     spec = encode(model.spec)
@@ -180,8 +181,14 @@ def server_for(model, catalog, views, port=0):
                 return self.send_data(spec)
             if name.startswith("texture/") and name[8:] in model.blobs:
                 return self.send_data(model.blobs[name[8:]], "application/octet-stream")
-            if name in ("", "r20.mjs", "r20-live.mjs", "r20.css", "r20.frag"):
-                file = HERE / (name or "r20.html")
+            if name in (
+                "",
+                revision + ".mjs",
+                revision + "-live.mjs",
+                "r20.css",
+                revision + ".frag",
+            ):
+                file = HERE / (name or revision + ".html")
                 typ = {".html": "text/html", ".css": "text/css"}.get(
                     file.suffix, "text/javascript"
                 )
@@ -225,7 +232,7 @@ def server_for(model, catalog, views, port=0):
     )
 
 
-def create(args):
+def create(args, model_class=Model):
     cv2.setNumThreads(1)
     rig, ch, _, __, reg = builder(
         args.front,
@@ -236,7 +243,7 @@ def create(args):
         head_reference=args.g02,
         art=args.art,
     )
-    model = Model(rig, ch, reg)
+    model = model_class(rig, ch, reg)
     catalog, views, _ = registered_catalog(
         args.materials, {"left": args.s04, "right": args.s05}
     )

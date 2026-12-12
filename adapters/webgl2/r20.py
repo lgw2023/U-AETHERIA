@@ -46,6 +46,8 @@ def single_phase():
 
 
 class Model:
+    lattice = staticmethod(lattice)
+
     def __init__(self, rig, chart, registrations):
         self.rig = rig
         self.blobs = {}
@@ -222,7 +224,7 @@ class Model:
 
         def grid(rows):
             a, b = map(strip, rows)
-            return lattice(s.resolved(a, b, u), a, b)
+            return self.lattice(s.resolved(a, b, u), a, b)
 
         xf = [[z, z, x, y] for _, z, x, y in self.nape.paint]
         origins = []
@@ -281,12 +283,20 @@ class Model:
         dst = s.resolved(a, b, h)
         dst[1:-1, 1, 0] -= 3 * np.sin(np.pi * h)
         add(
-            "under", (30, 149, 469, 206), imgs, xf, h, q, lattice(dst, a, b), k, org=org
+            "under",
+            (30, 149, 469, 206),
+            imgs,
+            xf,
+            h,
+            q,
+            self.lattice(dst, a, b),
+            k,
+            org=org,
         )
         u = self.h.progress(k, v)
         a, b = self.h.keys[k : k + 2]
         mesh = s.resolved(a, b, u)
-        d = lattice(mesh[..., :2], a[..., :2], b[..., :2], mesh[..., 2:3])
+        d = self.lattice(mesh[..., :2], a[..., :2], b[..., :2], mesh[..., 2:3])
         add("face", (26, 149, 468, 448), imgs + self.hflow[k], xf, u, q, d, k, org=org)
         if not k:
             add("locks", (287, 365, 468, 448), imgs, xf, u, q, org=org)
@@ -420,7 +430,7 @@ class Model:
             [[4, 4, 0, 0]] * 2,
             u,
             yaw,
-            lattice(dst, src, src, z),
+            self.lattice(dst, src, src, z),
             extra=[socket, rows[1, 3], 0, 0],
         )
 
@@ -446,7 +456,7 @@ class Model:
             xf,
             u,
             q,
-            lattice(s.resolved(a, b, u), a, b, z),
+            self.lattice(s.resolved(a, b, u), a, b, z),
             k,
             org=origins,
         )
@@ -462,7 +472,7 @@ class Model:
             xf,
             u,
             q,
-            lattice(s.resolved(a, b, u), a, b, 3),
+            self.lattice(s.resolved(a, b, u), a, b, 3),
             1,
             org=origins,
         )

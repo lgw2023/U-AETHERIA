@@ -117,7 +117,7 @@ def packets(model, cases):
         yield frame
 
 
-def hardware(model, cases, out):
+def hardware(model, cases, out, module="r20", diagnostic=True, consume=None):
     order = sorted(range(len(cases)), key=lambda i: cases[i][0] != "focus")
     frames = iter(packets(model, (cases[i] for i in order)))
     spec = encode(model.spec)
@@ -137,7 +137,7 @@ def hardware(model, cases, out):
                 )
             if name == "surface":
                 return self.send_data(spec)
-            if name in ("r20.frag", "r20.mjs"):
+            if name in (module + ".frag", module + ".mjs"):
                 return self.send_data((HERE / name).read_bytes(), "text/javascript")
             if name.startswith("texture/") and name[8:] in model.blobs:
                 return self.send_data(model.blobs[name[8:]], "application/octet-stream")
@@ -170,9 +170,12 @@ def hardware(model, cases, out):
         )
         page = browser.new_page()
         page.goto(f"http://127.0.0.1:{server.server_port}/")
-        info = page.evaluate("""async()=>{const {Studio}=await import('/r20.mjs');
-          window.studio=new Studio(document.querySelector('canvas'),true);
-          return studio.load()}""")
+        info = page.evaluate(
+            """async ([module,diag])=>{const {Studio}=await import('/'+module+'.mjs');
+          window.studio=new Studio(document.querySelector('canvas'),diag);
+          return studio.load()}""",
+            [module, diagnostic],
+        )
         assert not any(
             x in info["renderer"].lower()
             for x in ["software", "swiftshader", "llvmpipe"]
@@ -215,11 +218,14 @@ def hardware(model, cases, out):
                 }
                 return {layers,read,diag,retries,cpu:f.cpu};
             }""",
-                case[0] == "focus",
+                diagnostic and case[0] == "focus",
             )
             stem = out / str(i)
-            stem.with_suffix(".bin").write_bytes(server.latest)
-            stem.with_suffix(".meta").write_bytes(encode(rec))
+            if consume:
+                consume(i, stem, server.latest, rec)
+            else:
+                stem.with_suffix(".bin").write_bytes(server.latest)
+                stem.with_suffix(".meta").write_bytes(encode(rec))
             if i % 50 == 0:
                 print(i, flush=True)
         release = page.evaluate("studio.dispose()")
@@ -248,10 +254,14 @@ def delta(a, b):
     )
 
 
-def pair(rig, case, stem, root):
+def pair(rig, case, stem, root, data=None, witness=None):
     group, file, q, origin, kw, count = case
     meta = json.loads(stem.with_suffix(".meta").read_bytes())
-    raw = np.memmap(stem.with_suffix(".bin"), mode="r", dtype="<f4")
+    raw = (
+        np.frombuffer(data, "<f4")
+        if data is not None
+        else np.memmap(stem.with_suffix(".bin"), mode="r", dtype="<f4")
+    )
     offset = 0
 
     def read(x, y, w, h, n):
@@ -316,6 +326,8 @@ def pair(rig, case, stem, root):
         transmission[:, region[0], region[1]] *= 1 - alphas / 255
         layers[name] = diff
     a, b = unpremultiply(cpu), unpremultiply(final)
+    if witness:
+        witness(cpu,final,a,b)
     if group != "focus":
         path = root / group / ("rgba" if "step" in group else "") / file
         prior = np.asarray(Image.open(path))

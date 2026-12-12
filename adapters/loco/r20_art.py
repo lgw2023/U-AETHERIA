@@ -16,7 +16,7 @@ CLASP = np.array(
 )
 
 
-def clasp(t, yaw, vertices, base):
+def clasp(t, yaw, vertices, base, *, crossing=None):
     """Only the two painted visible faces. No hidden texels synthesized."""
     dst, x, y, l, top = s.grid(t, yaw, vertices, base, (265, 430, 320, 492))
     u = s.tracking_weight((yaw - 45) / 45)
@@ -29,6 +29,8 @@ def clasp(t, yaw, vertices, base):
     # Roll the outer rim around the welded highlight. The cloth already
     # present behind the hinge owns uncovered samples. Back is unobserved.
     side = ramp((x - pins[:, 1:2]) * 0.28 + 36 * (u - 0.57), -1, 1)
+    if crossing is not None:
+        side = crossing(x - pins[:, 1:2], u)
     metal = c.material(*sources, side, 1.0)
     signed = np.minimum(x - pins[:, :1], pins[:, 2:3] - x)
     owner = np.clip(signed + 0.5, 0, 1) * np.clip(
@@ -48,7 +50,7 @@ def clasp(t, yaw, vertices, base):
     )
 
 
-def hand(t, yaw, vertices, target):
+def hand(t, yaw, vertices, target, *, bend=None):
     """Separate wrist/hand chart, rooted in the actual far cuff in R16."""
     u = (yaw - 45) / 45
     rows = r19.sleeve_pose(yaw)
@@ -64,6 +66,8 @@ def hand(t, yaw, vertices, target):
     weight = ramp(d, 0, 29) * np.sin(np.pi * u) ** 2
     wx = sx + (sx - 305) * 0.12 * weight
     wy = sy - 2.5 * weight
+    if bend is not None:
+        wx, wy = bend(sx, sy, weight)
     fingers = s.sample(t.hidden, 4 * wx, 4 * wy)
     sleeve = s.sample(t.hidden, 4 * sx, 4 * sy)
     socket = np.interp(u, [0, 0.5, 1], [425, 431, 440])
