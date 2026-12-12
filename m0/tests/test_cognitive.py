@@ -320,6 +320,28 @@ class CognitiveTests(unittest.TestCase):
         with patch.dict("os.environ", {"AETHERIA_DIALOGUE_KEY": "synthetic-key"}):
             return read_route(directory)
 
+    def test_current_input_only_filters_sources_before_projection(self):
+        self.approve("我喜欢咖啡")
+        self.edit_persona(1)
+        question = "只看本条，不要带上之前的内容。我喜欢喝什么？"
+        with TemporaryDirectory() as temp:
+            live = self.live_route(Path(temp), categories=COMBINED_CATEGORIES)
+            self.store.submit("last", "旧消息", scope=self.scope, live=live)
+            self.store.record_context("last-session", {"hash":"last"}, self.scope)
+            self.store.claim("last-session")
+            self.store.settle("last", "completed", [{"messageId":"old", "text":"旧回复"}])
+            def build(text):
+                return self.cognitive.build_live_memory(LiveMemoryContextRequest(
+                    self.scope, text, ProviderRecipient.from_live(live), live.snapshot()))
+            normal = build("我喜欢喝什么？")
+            self.assertTrue(normal.document["turns"])
+            for snapshot in (build(question), self.snapshot(question), build("别调我的长期记忆。我喜欢喝什么？")):
+                self.assertEqual(snapshot.document["turns"], [])
+                self.assertFalse({"memory", "persona", "social"} & snapshot.document.keys())
+                self.assertFalse(snapshot.document["identity"].get("description"))
+                self.assertFalse({"memory", "persona", "conversation"} & snapshot.manifest["included_refs"].keys())
+            self.assertEqual(normal.document, build("我喜欢喝什么？").document)
+
     def test_live_memory_composition_is_memory_only_minimal_and_recipient_bound(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

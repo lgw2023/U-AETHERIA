@@ -23,7 +23,7 @@ from .continuous_memory import ContinuousMemory, COMMANDS as COGNITION_COMMANDS
 from .assisted_persona import AssistedPersona, COMMANDS as REFLECTION_COMMANDS
 from .assisted_memory import AssistedMemory, FIELDS as ASSISTED_FIELDS
 from .proactive_generation import ProactiveGeneration
-from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive
+from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
 from .live import BASE_CATEGORIES, read_route, route_memory_enabled, route_persona_enabled
@@ -31,7 +31,8 @@ from .history import ESTIMATOR_VERSION, build as build_context, context_generati
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
 from .identity import LEGACY, Scope, valid_id
-from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command
+from .memory_relevance import current_only
+from .memory_commands import COMMANDS as MEMORY_COMMANDS, command as memory_command, forget_guidance, forget_requested
 from .persona_commands import COMMANDS as PERSONA_COMMANDS, command as persona_command
 from .social_companion import METHODS as SOCIAL_COMPANION_METHODS
 from .social_commands import COMMANDS as SOCIAL_COMMANDS, command as social_command
@@ -374,8 +375,14 @@ class Core:
                 history, metadata = snapshot.document, snapshot.metadata
                 self.context_operation = pending[1]
             else:
-                history, metadata = build_context(self.store, scope, include_persona=self.config.persona_context,
-                                                 include_social=self.config.social_context, recipient=self.recipient, live=self.live)
+                restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
+                if restricted:
+                    self.context_operation = pending[1]
+                history, metadata = build_context(
+                    self.store, scope, include_persona=self.config.persona_context,
+                    include_social=self.config.social_context, recipient=self.recipient, live=self.live,
+                    restricted=restricted,
+                )
             return scope, history, metadata
 
     def stop_live(self, cause, *, revoked):
@@ -466,7 +473,7 @@ class Core:
                         await self.assisted.stop()
                         await self.reflection.stop()
                         await self.generation_driver.stop()
-                    if pending and not self.can_dispatch(scope, pending[0], used, pending[1]):
+                    if pending and not self.can_dispatch(scope, pending[0], used, pending[1], pending[2]):
                         return True
                     if not self.store.conversations.active(scope):
                         return True
@@ -533,7 +540,7 @@ class Core:
             event.cancel()
             await asyncio.gather(event, return_exceptions=True)
 
-    def can_dispatch(self, scope, pending, used, operation=None):
+    def can_dispatch(self, scope, pending, used, operation=None, text=""):
         if pending != scope or (scope != LEGACY and used):
             return False
         if scope == LEGACY:
@@ -543,6 +550,10 @@ class Core:
         if self.preview or self.live_cognition:
             return (self.context_operation == operation and "cognitive_manifest" in self.context
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
+        # A warm plain session may already have seeded the previous history.
+        # Bind a clean replacement to this operation, even after queue cancellation.
+        if self.context_operation != (operation if current_only(text) else None):
+            return False
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]
         return (self.context.get("memory_suppression_epoch", 0) == self.store.memory.suppression_epoch(scope[:2])
@@ -989,13 +1000,20 @@ class Core:
             interrupt = request.get("interrupt", False)
             if type(interrupt) is not bool or (interrupt and scope == LEGACY):
                 raise Rejected("invalid_request")
-            if self.live and not self.store.get(op):
+            local_reply = None
+            if scope != LEGACY:
+                if chat_pause_requested(content):
+                    local_reply = self.proactive.pause_from_chat
+                elif forget_requested(content):
+                    local_reply = forget_guidance
+            if self.live and local_reply is None and not self.store.get(op):
                 if scope == LEGACY:
                     raise Rejected("scoped_conversation_required")
                 if self.runtime_state != "ready" or (self.settings and (self.settings.switching or self.settings.deferred_receipt)):
                     raise Rejected("live_unavailable")
                 self.live.check(self.config.state)
-            created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live)
+            created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live,
+                                        local_reply=local_reply)
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()

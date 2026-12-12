@@ -1,3 +1,5 @@
+import asyncio
+from types import SimpleNamespace
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -7,7 +9,7 @@ from unittest import TestCase
 from zoneinfo import ZoneInfo
 
 from aetheria_m0.conversation import RESET
-from aetheria_m0.core import valid_id
+from aetheria_m0.core import Core, valid_id
 from aetheria_m0.identity import LEGACY, Rejected, now_ms
 from aetheria_m0.proactive import EVENT_LIMIT, FOLLOWUP_MESSAGES, FREQUENCIES, STAGES, TTL, Proactive
 from aetheria_m0.store import Store
@@ -112,6 +114,69 @@ class ProactiveFixture:
 
 
 class ProactiveTests(ProactiveFixture, TestCase):
+    def chat(self, text, operation="quiet-hour"):
+        core = Core(SimpleNamespace(adapter="mock"), self.store)
+        core.proactive = self.proactive
+        return asyncio.run(core.command(dict(method="submit", operation=operation, text=text,
+                                             character_id=self.scope.character_id,
+                                             conversation_id=self.scope.conversation_id)))
+
+    def test_explicit_chat_pause_is_atomic_local_and_replayable(self):
+        self.change()
+        self.due()
+        event = self.event()
+        self.surface("claim", event_id=event)
+        text = "栖光，我想一个人安静一会。接下来一小时别主动给我发消息，能帮我暂停一下吗？"
+        before = self.status()["settings"]
+        row = self.chat(text)
+        self.assertEqual(row["turn_state"], "completed")
+        self.assertIn("已暂停", row["response"])
+        self.assertFalse(self.store.queued())
+        self.assertFalse(self.surface("validate", event_id=event))
+        saved = self.status()["settings"]
+        self.assertEqual(saved["paused_until"], self.wall + 3_600_000)
+        self.assertEqual(saved["version"], before["version"] + 1)
+        self.age(20_000)
+        self.assertEqual(self.chat(text), row)
+        self.assertEqual(self.status()["settings"], saved)
+        with self.assertRaisesRegex(Rejected, "id_conflict"):
+            self.chat("请暂停主动陪伴一小时")
+        self.assertEqual(self.status()["settings"], saved)
+
+    def test_forget_request_requires_specific_item_in_memory_review(self):
+        row = self.chat("刚才那条回复偏好请你忘掉，以后都别用了。你已经删掉了吗？")
+        self.assertEqual(row["turn_state"], "completed")
+        self.assertIn("停止使用", row["response"])
+        self.assertIn("还没有", row["response"])
+        self.assertFalse(self.store.queued())
+        self.assertEqual(self.chat("别忘了我喜欢的茶", "ordinary")["turn_state"], "queued")
+
+    def test_chat_pause_never_reenables_or_shortens_a_pause(self):
+        text = "请把主动消息暂停一小时。"
+        self.assertIn("已关闭", self.chat(text)["response"])
+        self.assertFalse(self.status()["settings"]["enabled"])
+        self.change()
+        prior = self.change(pause_minutes=240)
+        self.assertIn("已暂停", self.chat(text, "again")["response"])
+        self.assertEqual(self.status()["settings"], prior)
+
+    def test_chat_pause_is_not_inferred_from_reported_or_ambiguous_text(self):
+        prior = self.change()
+        for i, text in enumerate(("小周说接下来一小时别主动给我发消息", "帮我翻译“暂停主动陪伴一小时”",
+                                   "不要暂停主动消息一小时", "明天暂停主动消息一小时", "如果暂停一小时会怎样？",
+                                   "我想静静", "别打扰我写代码", "把音乐暂停一小时")):
+            self.assertEqual(self.chat(text, f"normal-{i}")["turn_state"], "queued")
+        self.assertEqual(self.status()["settings"], prior)
+
+    def test_chat_pause_receipt_and_change_roll_back_together(self):
+        prior = self.change()
+        self.store.db.execute("""CREATE TRIGGER fail_reply BEFORE INSERT ON messages
+                              BEGIN SELECT RAISE(ABORT, 'failed receipt'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.chat("接下来一小时别打扰我")
+        self.assertEqual(self.status()["settings"], prior)
+        self.assertIsNone(self.store.get("quiet-hour"))
+
     def test_pacing_default_off_keeps_original_interval(self):
         self.change()
         self.assertFalse(self.status()["settings"]["adaptive_pacing"])

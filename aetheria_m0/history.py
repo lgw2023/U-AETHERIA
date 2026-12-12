@@ -88,13 +88,17 @@ def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
             and store.social_projection.live(scope, metadata, dispatch=dispatch))
 
 
-def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None):
+def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None, restricted=False):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
     identity = store.conversations.identity_projection(scope) if scoped else {}
     persona, social, social_metadata = None, {}, {}
-    if scoped:
+    if restricted:
+        identity = {**identity, "description": ""}
+        include_persona = include_social = False
+        total, high, candidates = 0, 0, ()
+    elif scoped:
         if include_persona:
             persona = store.persona.projection(scope, identity["permission_version"])
         if include_social:
@@ -168,6 +172,7 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
 
 def scoped_history(store, scope):
     eligible = """(q.owner_id,q.character_id,q.conversation_id)=(?,?,?)
+        AND t.session IS NOT 'local-control'
         AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s
                        WHERE (s.owner_id,s.character_id,s.operation)=(q.owner_id,q.character_id,q.operation))"""

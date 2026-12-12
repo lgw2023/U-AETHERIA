@@ -25,6 +25,26 @@ VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", 
 POLICY_VERSION = 1
 FREQUENCIES = {"hourly": 3_600_000, "occasional": 10_800_000, "rare": 21_600_000}
 MESSAGES = ("我在这里。想聊的话，随时叫我。", "今天过得怎么样？", "有空的话，要不要聊一会儿？")
+# Only a complete first-person request can change a setting. Never parse
+# model output, pasted dialogue, bare durations or ambiguous mood cues.
+_HOUR = r"(?:(?:一|1|１)个?小时|(?:60|六十)分钟)"
+_PROACTIVE = r"主动(?:消息|陪伴|搭话|问候)"
+_PAUSE_CHAT = re.compile(
+    r"(?:栖光[，,。！!]?)?(?:好了[，,]到这里就好[。！])?"
+    r"(?:(?:今天|今晚|今晚上)?我(?:想)?(?:一个人|自己)?(?:安静|待)一?会儿?[，,。]?"
+    r"(?:你?别主动来找我[。！])?)?"
+    r"(?:请|麻烦)?你?(?:能不能|能|可以)?(?:帮我|替我)?把?"
+    rf"(?:{_PROACTIVE}暂停{_HOUR}|暂停{_PROACTIVE}{_HOUR}|暂停{_HOUR}{_PROACTIVE}|"
+    rf"(?:接下来|未来|从现在起)?{_HOUR}内?先?(?:别|不要)"
+    r"(?:打扰我|主动(?:来)?找我|主动给我发消息|主动搭话)(?:[，,。]能帮我暂停一下)?)"
+    r"(?:吧|好吗|吗|可以吗)?[。！？!?]?"
+)
+
+
+def chat_pause_requested(text):
+    return len(text) <= 120 and bool(_PAUSE_CHAT.fullmatch("".join(text.split())))
+
+
 STAGES = ["accepted", "started", "visual_committed", "completed"]
 OPEN = ("pending", "claimed", "displayed")
 SCOPE = {"character_id", "conversation_id"}
@@ -615,6 +635,25 @@ class Proactive:
     def pause_receipt(event_id, settled_at):
         return {"event_id": event_id, "status": "closed", "outcome": "paused_hour",
                 "paused_until": settled_at + BUBBLE_PAUSE_MS}
+
+    def pause_from_chat(self, scope):
+        """Called inside the same immediate transaction as the local reply."""
+        settings = self.settings(scope)
+        if not settings["enabled"]:
+            return "主动陪伴已关闭，不会主动发消息。"
+        now = self.clock()
+        until = max(settings["paused_until"] or 0, now + BUBBLE_PAUSE_MS)
+        if until != settings["paused_until"]:
+            changed = self.db.execute("""
+                UPDATE proactive_settings SET version=version+1,paused_until=?
+                WHERE owner_id=? AND character_id=? AND enabled=1 AND version=?
+            """, (until, *scope[:2], settings["version"]))
+            if changed.rowcount != 1:
+                raise Rejected("version_conflict")
+            event = self.open_event()
+            if event and (event["owner_id"], event["character_id"]) == scope[:2]:
+                self.end(event, now, "suppressed", "settings_changed")
+        return f"主动陪伴已暂停到{self.calendar(until):%m月%d日 %H:%M:%S}。想聊时随时叫我。"
 
     def settle(self, event, request, now):
         action, stages = request["action"], request["stages"]

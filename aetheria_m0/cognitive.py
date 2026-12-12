@@ -10,7 +10,7 @@ from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
 from .memory import VISIBILITY, digest
-from .memory_relevance import LocalKeywordQuery, RecallQuery
+from .memory_relevance import LocalKeywordQuery, RecallQuery, current_only
 
 VERSION = 1
 PREVIEW_STRATEGY = "cognitive_preview_v1"
@@ -247,16 +247,23 @@ class CognitiveContextOrchestrator:
         timestamp = self.clock()
         scope, budget = request.scope, request.budget
         identity, policy = self.permission(scope, request.recipient)
-        persona, persona_version = self.persona_block(scope, policy["permission_version"])
-        relation, emotion, rel_version, emo_version = self.social_blocks(scope, policy["subject_actor_id"])
-        conversation, cutoff, corrected = self.history_block(scope, request.recipient, budget.max_turns)
-        optional = {
-            item.name: item for item in (
-                block("identity_profile", (ContextUnit(identity["description"], {"version": identity["profile_version"]}),)
-                      if identity["description"] else ()),
-                conversation, self.memory_block(request, policy, timestamp), persona, relation, emotion,
-            )
-        }
+        if current_only(request.user_input):
+            optional = {name: block(name, (), reason="current_input_only") for name in BLOCKS}
+            conversation = optional["conversation"]
+            cutoff = corrected = 0
+            persona_version = self.store.persona.current(scope[:2])
+            rel_version = emo_version = None
+        else:
+            persona, persona_version = self.persona_block(scope, policy["permission_version"])
+            relation, emotion, rel_version, emo_version = self.social_blocks(scope, policy["subject_actor_id"])
+            conversation, cutoff, corrected = self.history_block(scope, request.recipient, budget.max_turns)
+            optional = {
+                item.name: item for item in (
+                    block("identity_profile", (ContextUnit(identity["description"], {"version": identity["profile_version"]}),)
+                          if identity["description"] else ()),
+                    conversation, self.memory_block(request, policy, timestamp), persona, relation, emotion,
+                )
+            }
         selected = {name: [] for name in BLOCKS}
         header = {key: val for key, val in identity.items() if key != "description"}
 
@@ -456,26 +463,33 @@ class CognitiveContextOrchestrator:
         timestamp = self.clock()
         scope, budget = request.scope, request.budget
         identity, policy = self.live_permission(scope, request.recipient, request.route)
-        conversation, cutoff, skipped, reply_stripped = self.live_conversation_block(
-            scope, request.recipient, request.route, budget.max_turns,
-        )
+        restricted = current_only(request.user_input)
+        if restricted:
+            conversation = block("conversation", (), reason="current_input_only")
+            cutoff, skipped, reply_stripped = 0, {}, 0
+        else:
+            conversation, cutoff, skipped, reply_stripped = self.live_conversation_block(
+                scope, request.recipient, request.route, budget.max_turns,
+            )
         persona_on = route_persona_enabled(request.route)
         strategy = LIVE_PERSONA_STRATEGY if persona_on else LIVE_MEMORY_STRATEGY
         optional = {
             "identity_profile": block("identity_profile", (
                 ContextUnit(identity["description"], {"version": identity["profile_version"]}),
-            ) if identity["description"] else ()),
+            ) if identity["description"] and not restricted else ()),
             "conversation": conversation,
         }
         if route_memory_enabled(request.route):
-            optional["memory"] = self.live_memory_block(request, policy, timestamp)
+            optional["memory"] = (block("memory", (), reason="current_input_only") if restricted
+                                  else self.live_memory_block(request, policy, timestamp))
         order = budget.order
         persona_version = None
         if persona_on:
             persona_version = self.store.persona.current(scope[:2])
             excluded_fields = {}
-            fields = self.store.persona.live_fields(scope, policy["permission_version"], persona_version,
-                                                   excluded=excluded_fields, recipient=request.recipient)
+            fields = {} if restricted else self.store.persona.live_fields(
+                scope, policy["permission_version"], persona_version, excluded=excluded_fields, recipient=request.recipient,
+            )
             optional["persona"] = block("persona", (
                 ContextUnit(payload, {**ref, "content_sha256": sha256(history.encode(payload)).hexdigest()})
                 for payload, ref in fields.values()

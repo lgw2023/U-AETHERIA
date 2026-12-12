@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-VERSION = "zh-topic-phrase-v4"
+VERSION = "zh-topic-phrase-v5"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -14,7 +14,7 @@ CUES = {
                         "意面 面条 米饭 蔬菜"),
     "interest.reading": ("阅读 书架 书店 读物 看的书 选书 看书 本书 书籍 读哪 读什么 小说 题材 买书 借阅 挑书",
                          "推理小说 科幻小说 历史小说 航海散文 漫画 诗集"),
-    "preference.communication": ("交流 沟通 聊天方式 说话风格 说话是什么风格 说话的风格 回复 答复 回答 解释方式 解释该写 回复长度",
+    "preference.communication": ("交流 沟通 聊天方式 说话风格 说话是什么风格 说话的风格 怎么跟我说话 怎么回我 喜欢你先说什么 回复 答复 回答 解释方式 解释该写 回复长度",
                                  "简短 详细 分点 短句 摘要"),
     "schedule.workday": ("工作日 上班 排班 班表 工作时间 哪些天工作 哪几天工作 哪些日子工作",
                          "周一 周二 周三 周四 周五 周六 周日"),
@@ -23,7 +23,7 @@ CUES = {
 DIRECTIVE = re.compile(r"^(?:请|麻烦)?(?:简短|详细|分点)(?:地)?(?:回答|解释|说明)(?:一下|这个|以下|[：:])")
 KEYWORDS = frozenset(word for pair in CUES.values() for group in pair for word in group.split())
 PERSONAL = re.compile(
-    r"我(?:的|自己|本人|还|以[前往]|之[前后]|原[来有]|说|提|会|要|爱|平|先|晚|想(?!知道|打听|了解他)|需要|喜欢|希望|惯|上|哪|每|又)|"
+    r"我对你的(?:回答|回复|答复).{0,6}偏好|我(?:的|自己|本人|还|以[前往]|之[前后]|原[来有]|说|提|会|要|爱|平|先|晚|想(?!知道|打听|了解他)|需要|喜欢|希望|惯|上|哪|每|又)|"
     r"(?:给|替|帮|按|依|合|问|轮到|照|招待)我|记得我|想起我|我(?:亲口|通常|习惯|偏好|夜里|问的是)|合口|"
     r"我(?:一周(?:通常|一般)?哪|(?:最近|刚刚?)?(?:改口|更正|纠正)了)|"
     r"按(?:平常|以往|原来|日常)?(?:口味|习惯|喜好)|想来杯|想看本|纠正后|改口后|纠正过|改过的口味|只想确认|"
@@ -53,6 +53,22 @@ NON_RECALL = re.compile(
 )
 # Drop only speech/topic exclusions. Absolute refusals, quotation and hypothetical
 # framing apply to the whole utterance, including text before a change of focus.
+# Apply the restriction to a whole turn, before clause splitting. An old
+# reply or persona can repeat the same fact even without the memory block.
+CURRENT_ONLY = re.compile(
+    r"只(?:看|读|用|根据|依据|参考|考虑)(?:这|本|当前)(?:一)?(?:条|句|段|轮|次|消息|输入)|"
+    r"(?:别|不要|不用|不许|禁止|无需|不能)(?:再|去)?(?:调取?|调用|使用|用|读取?|查[看询]?|翻|搜[索]?|检索|参考|带上?|依赖|关联|回忆)"
+    r"[^，。！？；]{0,16}(?:记忆|记录|历史|偏好|往事|以前|之前|过去|上下文|聊天|旧消息)|"
+    r"(?:别|不要|不许|禁止)(?:把|将)?[^，。！？；]{0,16}(?:偏好|记忆|历史|记录|过去|之前|聊天|上下文)"
+    r"[^，。！？；]{0,12}(?:发给|发送|传给|上传|交给|提供给|告诉|带给|给模型)|"
+    r"(?:先别查|不谈个人|别翻|不要翻|不用翻)"
+)
+
+
+def current_only(text):
+    return bool(CURRENT_ONLY.search("".join(text.split())))
+
+
 GLOBAL_BLOCK = re.compile(r"别翻|别用记忆|不谈个人|先别(?!谈|提|说|问|推荐)|不(?:要|用)(?:查|翻|用记忆)|[“”「」]|假如|假设|如果")
 EXCLUDED_CLAUSE = re.compile(
     r"^(?:我)?(?:先)?(?:没(?:有)?|不(?:用|想|必|要)?|别)(?:谈|提|说|问|推荐|点|讲|选|替我)|"
@@ -118,7 +134,7 @@ class LocalKeywordQuery:
         if len(text) > 512:
             return RecallQuery((), (), ())
         text = text.strip().lower()
-        if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
+        if current_only(text) or GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
         active = []
         for part in CLAUSES.split(text):

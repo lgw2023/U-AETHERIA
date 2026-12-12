@@ -11,6 +11,35 @@ from m0.tests.test_memory import source
 
 
 class RelevanceTests(TestCase):
+    def test_one_turn_exclusions_and_communication_requests(self):
+        planner = LocalKeywordQuery()
+        for text in (
+            "别调我的长期记忆。你知道我喜欢什么回复方式吗？",
+            "不用以前的偏好，只看这句话。你觉得我平时喜欢什么回复方式？",
+            "别用记忆。你记得我平时喜欢什么回复方式吗？",
+            "别翻记录，你觉得我喜欢什么回复方式？",
+            "不要使用我的记忆。你觉得我平时喜欢什么回复方式？",
+            "这次别参考我的历史偏好，猜猜我喜欢什么回复方式？",
+            "请不要检索长期记忆，你觉得我喜欢什么回复方式？",
+            "先别查，我喜欢怎样的回复方式？",
+            "只看这一条消息，不要带上任何过去的内容。猜猜我喜欢什么回复方式？",
+            "我喜欢什么回复方式？这次不要用记忆。",
+            "我喜欢什么回复方式？这次不要读取记忆。",
+            "我喜欢什么回复方式？别把我的偏好发给模型。",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(planner.plan(text))
+        for text in (
+            "你记得我平时喜欢什么回复方式吗？",
+            "我平常喜欢你怎么跟我说话？",
+            "我喜欢你怎么回我？",
+            "我对你的回答有什么偏好？",
+            "按我喜欢的回复方式，直接告诉我今天要不要收工。",
+            "咱们之前聊过我喜欢你先说什么，还记得吗？",
+        ):
+            with self.subTest(text=text):
+                self.assertIn("preference.communication", planner.plan(text).topics)
+
     def test_natural_preference_questions_and_corrections(self):
         planner = LocalKeywordQuery()
         for question, topic, content in (

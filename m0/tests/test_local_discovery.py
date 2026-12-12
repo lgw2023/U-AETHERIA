@@ -357,6 +357,17 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.chat()
         self.assertEqual(len(self.sent), 1)
 
+    async def test_only_current_skips_discovery_without_changing_grant(self):
+        self.grant()
+        source(self.store, self.scope, new_id(), "只看本条。我喜欢喝红茶。")
+        self.driver.tick()
+        self.assertIsNone(self.driver.task)
+        self.assertEqual(self.cmd("status")["pending"], 0)
+        normal = "我喜欢喝绿茶。"
+        source(self.store, self.scope, new_id(), normal)
+        await self.advance()
+        self.assertEqual(self.sent, [normal])
+
     async def test_selection_and_older_grants_do_not_authorize_full_text_or_backfill(self):
         old = "我现在喜欢冰拿铁。"
         event = source(self.store, self.scope, new_id(), old)

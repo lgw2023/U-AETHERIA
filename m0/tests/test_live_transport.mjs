@@ -146,3 +146,11 @@ test('scoped DSH at HTTP preparation requires both the admitted turn and the see
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('advice, consent and saved settings are distinct in chat', () => {
+  const prompt = conversationInstructions(doc)
+  assert.match(prompt, /建议.*直接/)
+  assert.match(prompt, /停止使用/)
+  assert.match(prompt, /主动陪伴/)
+  assert.doesNotMatch(prompt, /缺少明确承诺时只说/)
+})

@@ -2,6 +2,7 @@
 
 from . import assisted_claim, full_message_claim, role_observation
 from .assisted_memory import hash_text
+from .memory_relevance import current_only
 from .owner_fact_patterns import FACTS
 from .identity import Rejected, now_ms
 
@@ -39,7 +40,7 @@ def discover(store, operation, clock=now_ms):
         AND q.context_generation=s.context_generation AND h.kind='user'
         AND NOT EXISTS(SELECT 1 FROM memory_suppressed_turns b WHERE b.operation=q.operation)
         """, (operation,)).fetchone()
-    if not row:
+    if not row or current_only(row["content"]):
         return
     now = clock()
     if now < max(row["opened_at"],row["received_at"]) or now-row["received_at"]>=DAY:
