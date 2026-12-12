@@ -429,7 +429,11 @@ class Memory:
             from .role_observation import eligible
             return eligible(row["topic"], content)
         if local and assisted:
-            from .full_message_claim import editable
+            from . import named_event
+            from .full_message_claim import editable, eligible_source
+            if row["memory_type"] == "summary" and eligible_source(content):
+                event = named_event.parse(content)
+                return bool(event and event.topic == row["topic"])
             return row["memory_type"] == "fact" and editable(row["topic"], content)
         if assisted:
             from .assisted_claim import editable

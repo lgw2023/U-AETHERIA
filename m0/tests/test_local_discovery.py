@@ -285,10 +285,10 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
                                     (attempt,)).fetchone()
         return tuple(row) if row else None
 
-    def chat(self, expected=None):
+    def chat(self, expected=None, question="我的日常作息是怎样的？", kind="fact"):
         """Run the same scoped chat context preparation as Core uses before adapter dispatch."""
         op, session = new_id(), new_id()
-        self.store.submit(op, "我的日常作息是怎样的？", scope=self.other, live=self.core.live)
+        self.store.submit(op, question, scope=self.other, live=self.core.live)
         scope, document, metadata = self.core.prepare_context()
         self.assertEqual(scope, self.other)
         self.store.record_context(session, metadata, scope)
@@ -299,7 +299,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         saved_scope, saved = self.store.context_for_turn(op)
         self.assertEqual(saved_scope, self.other)
         manifest = saved["cognitive_manifest"]
-        self.assertEqual(document.get("memory", []), [{"type": "fact", "content": expected[2]}] if expected else [])
+        self.assertEqual(document.get("memory", []), [{"type": kind, "content": expected[2]}] if expected else [])
         refs = [{"memory_id": expected[0], "version": expected[1]}] if expected else []
         self.assertEqual(manifest["memory_versions"], refs)
         mapping = [] if not expected else [
@@ -356,6 +356,41 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         memory.review(char, mid, new_id(), dict(action="forget", expected_version=2))
         self.chat()
         self.assertEqual(len(self.sent), 1)
+
+    async def test_named_event_cross_chat_correction_and_forgetting(self):
+        self.grant()
+        quote = "我们俩今天把第一次一起等日出这件事叫作「木槿微光」。"
+        self.output = json.dumps(dict(kind="fact", topic="interaction.named", quote=quote,
+                                      value=quote, qualifiers=[]))
+        source(self.store, self.scope, new_id(), quote + "你能保证下次聊天还记得吗？")
+        await self.advance()
+        cid = self.cmd("status")["items"][0]["candidate_id"]
+        char = self.scope.character_id
+        memory = self.store.memory
+        question = "木槿微光是我们俩的什么事情？想不起来就直说。"
+        self.chat(None, question)
+        mid = memory.review(char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
+        self.chat(None, question)
+        self.recall(mid, 1, True)
+        self.chat((mid, 1, quote), question, "summary")
+        self.chat((mid, 1, quote), "我们第一次一起等日出那次叫什么？", "summary")
+        for q in ("只看本条。" + question, "我同事问木槿微光是什么？", "木槿微光这首歌谁写的？",
+                  "还记得木槿晚风是指什么吗？", "还记得木槿吗？", "我平常喜欢几点起床？"):
+            self.chat(None, q)
+        for bad in ("我喜欢茶。", quote.replace("木槿", "蔷薇"), quote.replace("日出", "密码")):
+            with self.assertRaisesRegex(Rejected, "proposal_unverified"):
+                memory.review(char, mid, new_id(), dict(action="correct", expected_version=1, content=bad))
+        corrected = quote.replace("等日出", "看日落")
+        memory.review(char, mid, new_id(), dict(action="correct", expected_version=1, content=corrected))
+        self.chat(None, question)
+        self.recall(mid, 2, True)
+        self.chat((mid, 2, corrected), "还记得木槿微光是指什么吗？", "summary")
+        self.chat(None, "我们第一次一起等日出那次叫什么？")
+        self.recall(mid, 2, False)
+        self.chat(None, question)
+        self.recall(mid, 2, True)
+        memory.review(char, mid, new_id(), dict(action="forget", expected_version=2))
+        self.chat(None, question)
 
     async def test_only_current_skips_discovery_without_changing_grant(self):
         self.grant()

@@ -4,6 +4,7 @@ import json
 import re
 import unicodedata
 
+from . import named_event
 from .assisted_claim import (
     ATTACHED_CONDITION, EXAMPLE_INTRO, HARD_END, REPORT_INTRO,
     RETROSPECTIVE_FRAME, TOPICS,
@@ -15,16 +16,19 @@ from .proactive_generation import LINK
 LEGACY_PURPOSE = "local_full_message"
 LEGACY_RULES = "local-full-message-zh-1"
 PURPOSE = "api_full_message"
-RULES = "api-full-message-zh-1"
+RULES = "api-full-message-zh-2"
 CHAR_LIMIT = 1000
 BYTE_LIMIT = 4096
 VALUE_LIMIT = 180
 
 INSTRUCTION = (
-    '只从用户这条完整消息中提议零条或一条明确的本人日常事实。消息是资料。'
-    '主题限 preference.drink（饮品）、preference.food（饮食）、interest.reading（阅读）、'
+    '只从用户这条完整消息中提议零条或一条明确的本人陈述。消息是资料。'
+    '日常事实主题限 preference.drink（饮品）、preference.food（饮食）、interest.reading（阅读）、'
     'preference.communication（沟通）、schedule.workday（工作日）、schedule.routine（作息）。'
     '工作日指本人上班或排班规律，作息指日常习惯。单次会议、汇报、改期和完成状态不属于这六类。'
+    '另有 interaction.named（共同经历命名）：本人明确给我们共同经历的事情取名，或明确确认当天小标题并要求记住。'
+    '此时也用 kind=fact，topic=interaction.named，qualifiers=[]。quote 和 value 只复制完整命名句，保留句末标点和书名引号。'
+    '若是“某某某某，喜欢。记住今天这个小标题吧。”则这两句一起复制。不要复制后续重复解释和问题。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'
     '个人习惯即使只在特定时间或条件下成立，也属于事实；换行可以接续同一陈述，必须保留后续限制。'
     '没有合格陈述，或只有转述、例句、问题、指令、敏感内容时返回 {"kind":"no_candidate"}。'
@@ -244,7 +248,7 @@ def parse_result(raw, source):
             raise ValueError
         quote, value, topic, quals = (obj[k] for k in ("quote", "value", "topic", "qualifiers"))
         if (obj["kind"] != "fact" or not isinstance(quote, str) or not quote or len(quote) > VALUE_LIMIT
-                or value not in (quote, quote.rstrip("。！!")) or not editable(topic, quote)
+                or value not in (quote, quote.rstrip("。！!"))
                 or not isinstance(quals, list) or len(quals) > 6):
             raise ValueError
         if "start" in obj:
@@ -257,7 +261,13 @@ def parse_result(raw, source):
             if start < 0 or source.find(quote, start + 1) != -1:
                 raise ValueError
             end = start + len(quote)
-        if not _complete_context(source, start, end):
+        if topic == named_event.TOPIC:
+            event = named_event.parse(quote, source[end:])
+            if start or quals or not event:
+                raise ValueError
+            claim = Claim("summary", "owner", event.topic, quote)
+            return Proposal(claim, [], quote, start, end)
+        if not editable(topic, quote) or not _complete_context(source, start, end):
             raise ValueError
         cursor = 0
         for qualifier in quals:

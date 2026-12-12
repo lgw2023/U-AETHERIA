@@ -42,6 +42,14 @@ test('only attributed user history or approved memory can support personal recal
   }
 })
 
+test('shared titles are historical, not a new instruction or a date claim', () => {
+  const prompt = conversationInstructions({ ...doc, memory: [{ type: 'summary', content: 'private title' }] })
+  assert.match(prompt, /当时/)
+  assert.match(prompt, /命名/)
+  assert.doesNotMatch(prompt, /private title/)
+  assert.doesNotMatch(conversationInstructions(doc), /所附共同经历/)
+})
+
 test('bound Keychain target is checked again at the Messages send boundary', async () => {
   const { createHash, randomUUID } = await import('node:crypto')
   const { mkdtempSync, rmSync, writeFileSync, realpathSync } = await import('node:fs')

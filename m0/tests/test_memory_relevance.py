@@ -1,5 +1,9 @@
 """Regression cases for the private relevance scorer and its resource limits."""
 from contextlib import closing
+from datetime import datetime
+import json
+
+from aetheria_m0.full_message_claim import parse_result
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -11,6 +15,23 @@ from m0.tests.test_memory import source
 
 
 class RelevanceTests(TestCase):
+    def test_event_titles_do_not_capture_personal_questions(self):
+        planner = LocalKeywordQuery()
+        for q, topic in (("我提过的晚间活动是什么？", "schedule.routine"), ("纠正后的那款茶是什么？", "preference.drink")):
+            self.assertGreater(planner.plan(q).score(topic, "我喜欢喝红茶。"), 0)
+
+    def test_four_character_title_needs_correct_calendar_day(self):
+        quote = "灯塔晚风，喜欢。记住今天这个小标题吧。"
+        result = json.dumps(dict(kind="fact", topic="interaction.named", quote=quote, value=quote, qualifiers=[]))
+        claim = parse_result(result, quote + "你明天真的还会记得吗？").claim
+        query = LocalKeywordQuery().plan("早呀栖光，昨天那四个字还记得不？")
+        received = datetime(2026, 12, 10, 23, 59).timestamp() * 1000
+        for day in (10, 11, 12):
+            now = datetime(2026, 12, day, 23, 59).timestamp() * 1000
+            self.assertEqual(bool(query.score(claim.topic, claim.content, received_at=received, now=now)), day == 11)
+        for q in ("咱俩起的标题叫什么？", "还记得「灯塔晚风」是指什么吗？"):
+            self.assertGreater(LocalKeywordQuery().plan(q).score(claim.topic, claim.content), 0)
+
     def test_one_turn_exclusions_and_communication_requests(self):
         planner = LocalKeywordQuery()
         for text in (

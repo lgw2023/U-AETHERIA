@@ -217,9 +217,11 @@ class MemoryProjection:
             return []
         ranked = []
         for row in rows:
-            score = terms.score(row["topic"], row["content"])
+            score = terms.score(row["topic"], row["content"], received_at=row["received_at"], now=timestamp)
             if score:
                 ranked.append((-score, -row["valid_from"], row["id"], -row["version"], row))
+        if terms.event and len(ranked) != 1:
+            return []  # Multiple approved names for the activity need clarification.
         return [entry[-1] for entry in sorted(ranked)[:5]]
 
     def invalidations(self, scope, permission, subject, memory_id, version, timestamp):

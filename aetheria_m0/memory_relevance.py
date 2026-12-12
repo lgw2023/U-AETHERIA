@@ -2,7 +2,9 @@
 from dataclasses import dataclass
 import re
 
-VERSION = "zh-topic-phrase-v5"
+from . import named_event
+
+VERSION = "zh-topic-phrase-v6"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -104,15 +106,20 @@ class RecallQuery:
     topics: tuple
     values: tuple
     phrases: tuple
+    event: tuple | None = None
 
     def __bool__(self):
-        return bool(self.topics or self.values or self.phrases)
+        return bool(self.event or self.topics or self.values or self.phrases)
 
     @classmethod
     def literal(cls, terms):
         return cls((), (), tuple(t for t in terms[:16] if isinstance(t, str) and 2 <= len(t) <= 24))
 
-    def score(self, topic, content):
+    def score(self, topic, content, *, received_at=None, now=None):
+        if self.event:
+            return 300 if named_event.matches(self.event, topic, content, received_at, now) else 0
+        if topic.startswith(named_event.TOPIC + "."):
+            return 0
         text = content[:512].lower()
         if (self.topics or self.values) and NEGATIVE_PREFERENCE.search(text):
             return 0
@@ -134,7 +141,12 @@ class LocalKeywordQuery:
         if len(text) > 512:
             return RecallQuery((), (), ())
         text = text.strip().lower()
-        if current_only(text) or GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
+        if current_only(text):
+            return RecallQuery((), (), ())
+        event = named_event.lookup(text)
+        if event:
+            return RecallQuery((), (), (), event)
+        if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
         active = []
         for part in CLAUSES.split(text):

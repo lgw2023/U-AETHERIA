@@ -16,6 +16,21 @@ def fact(quote, topic="schedule.routine", **fields):
 
 
 class FullMessageClaimTests(unittest.TestCase):
+    def test_named_shared_event_is_a_bounded_summary(self):
+        quote = "我们俩今天把第一次一起等日出这件事叫作「木槿微光」。"
+        source = quote + "以后说到木槿微光就是指今天这个日出。你能保证下次聊天还记得吗？"
+        proposal = parse_result(fact(quote, "interaction.named"), source)
+        self.assertEqual((proposal.quote, proposal.start, proposal.end), (quote, 0, len(quote)))
+        self.assertEqual((proposal.claim.memory_type, proposal.claim.subject_kind), ("summary", "owner"))
+        self.assertEqual(proposal.claim.content, quote)
+        for invalid in ("朋友说：" + quote, "假如" + quote, quote + "其实这只是例句。",
+                        quote + "别记这件事。", quote + "以后说到木槿微光就是指今天这个日落。",
+                        quote + "但名字已经改了。", "只看本条。" + quote):
+            with self.subTest(invalid=invalid), self.assertRaises(Rejected):
+                parse_result(fact(quote, "interaction.named"), invalid)
+        with self.assertRaises(Rejected):
+            parse_result(fact(quote, "interaction.named", value=quote.replace("日出", "日落")), source)
+
     def test_one_off_events_and_mislabelled_preferences(self):
         topics = ("preference.drink", "preference.food", "interest.reading",
                   "preference.communication", "schedule.workday", "schedule.routine")
