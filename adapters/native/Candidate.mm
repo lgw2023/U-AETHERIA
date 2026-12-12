@@ -414,8 +414,11 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
         _poseBusy = YES;
         NSInteger epoch = _epoch;
         dispatch_async(io, ^{
-          NSDictionary *r = poseReply(data[@"body"]);
+          double begin = CACurrentMediaTime() * 1000;
+          NSMutableDictionary *r = [poseReply(data[@"body"]) mutableCopy];
+          double end = CACurrentMediaTime() * 1000;
           dispatch_async(dispatch_get_main_queue(), ^{
+            r[@"native"] = @[ @(entry), @(begin), @(end), @(CACurrentMediaTime() * 1000) ];
             self->_poseBusy = NO;
             if (r && epoch == self->_epoch && self->_ready)
                 reply(r, nil);

@@ -10,8 +10,49 @@ def identity(r):
     return tuple(r[k] for k in FIELDS)
 
 
+def reconcile(keys, transfers, responses, retired, invalidations):
+    """Reconcile host truth with WebKit, including a reply crossing a command.
+
+    A late callback supplies timing only. It cannot release a motion boundary.
+    Host times are in ms. JS cancellation and native invalidation are distinct.
+    """
+    assert set(keys) == set(transfers)
+    assert all(
+        k in transfers for k, t in responses.items() if t["status"] == "committed"
+    )
+    late = []
+    for k in keys:
+        x, t = transfers[k], responses.get(k)
+        assert t and t["attempt"] == x["attempt"]
+        if t["status"] == "committed":
+            continue
+        assert t["status"] == "late" and k in retired and not t["critical"]
+        session, window, epoch, gen, seq = k
+        barrier = min(
+            (
+                invalidations[key]
+                for key in ((session, epoch + 1), (session, epoch, gen + 1))
+                if key in invalidations
+            ),
+            default=None,
+        )
+        assert barrier is not None and x["committed"] <= barrier
+        late.append(
+            dict(
+                sequence=seq,
+                epoch=epoch,
+                generation=gen,
+                windowId=window,
+                beforeInvalidationMs=barrier - x["committed"],
+            )
+        )
+    return late
+
+
 def inspect(out, frames, sync, commits, done):
     receipts = {}
+    retired = set()
+    invalidations = {}
     transfers = {}
     states = Counter()
     queue = []
@@ -19,12 +60,20 @@ def inspect(out, frames, sync, commits, done):
     release = None
     for event in rows(out / "events.jsonl"):
         kind, r = event["native"], event["data"]
+        if kind == "invalidated":
+            invalidations[(r["session"], r["epoch"])] = event["time"] * 1000
         if kind == "transfer" and r["status"] == "committed":
+            assert identity(r) not in transfers
             transfers[identity(r)] = r
         if kind == "layer":
             layers.append(r)
         if kind != "web":
             continue
+        if r["kind"] == "advance":
+            data = r["data"]
+            invalidations[(data["session"], data["epoch"], data["generation"])] = (
+                event["time"] * 1000
+            )
         if r["kind"] == "release":
             release = r["data"]
         if r["kind"] != "pixelTrace":
@@ -32,7 +81,10 @@ def inspect(out, frames, sync, commits, done):
         t = r["data"]
         states[t["status"]] += 1
         queue.append(t["depth"])
-        if t["status"] == "committed":
+        if t["status"] == "retired":
+            retired.add(identity(t))
+        if t["status"] in ("committed", "late"):
+            assert identity(t) not in receipts
             receipts[identity(t)] = t
     assert release["retired"] and release["receipt"]["retired"]
     assert not any(release["result"].values()) and not any(
@@ -42,7 +94,7 @@ def inspect(out, frames, sync, commits, done):
     by_id = {identity(f): f for f in frames}
     keys = [identity(c["frame"]) for _, c in commits]
     assert len(keys) == len(set(keys)) and keys == sorted(keys, key=lambda k: k[-1])
-    assert set(keys) == set(receipts) == set(transfers)
+    late = reconcile(keys, transfers, receipts, retired, invalidations)
     gpu = {identity(c["frame"]): (t, c) for t, c in done}
     assert (
         len(gpu) == len(done)
@@ -51,7 +103,11 @@ def inspect(out, frames, sync, commits, done):
     )
     protected = [identity(r) for r in frames if r["critical"]]
     assert all(k in gpu for k in protected)
-    committed = {(a, b, g, s) for a, b, e, g, s in keys}
+    committed = {
+        (a, b, g, s)
+        for a, b, e, g, s in keys
+        if receipts[(a, b, e, g, s)]["status"] == "committed"
+    }
     assert all(
         not r["motionAck"]
         or (r["session"], r["windowId"], *r["motionAck"]) in committed
@@ -101,6 +157,15 @@ def inspect(out, frames, sync, commits, done):
             roundtrip=t["resumed"] - t["sent"],
             uncertainty=(native["hi"] - native["lo"]) / 2,
         )
+        if "nativePose" in f:
+            entry, begin, end, answer = f["nativePose"]
+            v.update(
+                poseToHostEstimate=entry - offset - f["send"],
+                poseDispatch=begin - entry,
+                poseExchange=end - begin,
+                poseReturnQueue=answer - end,
+                poseResumeEstimate=f["received"] + offset - answer,
+            )
         for name, value in v.items():
             stages[name].append(value)
         point = dict(
@@ -124,6 +189,7 @@ def inspect(out, frames, sync, commits, done):
         prev = f, x, point
     return dict(
         trace=states,
+        lateAfterCommit=late,
         maxDepth=max(queue),
         critical=len(protected),
         layers=layers,

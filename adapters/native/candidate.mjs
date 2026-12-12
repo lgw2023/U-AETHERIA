@@ -313,6 +313,7 @@ export class Candidate {
         row.headers = row.received = now();
         raw = result.body;
         row.server = result.trace;
+        row.nativePose = result.native;
       } else {
         const r = await fetch('/pose', { method: 'POST', body });
         row.headers = now();

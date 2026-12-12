@@ -22,6 +22,7 @@ from adapters.webgl2.r20_live import (
     registered_catalog,
 )
 from adapters.webgl2.r21 import Model
+from .archive import Archive
 
 HERE = Path(__file__).resolve().parent
 WEBGL = HERE.parent / "webgl2"
@@ -105,6 +106,7 @@ def server_for(
     stats = dict(leases=0, retired=0, replaced=0, requests=0)
     transfers = (out / "transport.jsonl").open("x")
 
+    archive = Archive(transfers)
     slot = None
 
     def sample(msg):
@@ -126,11 +128,8 @@ def server_for(
         with lock:
             writes.append([msg.get("session"), msg.get("id"), size, accepted, done])
             if len(writes) >= 100:
-                batch = list(writes)
+                archive.offer(list(writes))
                 writes.clear()
-            else:
-                return
-        transfers.write(json.dumps(batch) + "\n")
 
     # One inherited stream, no listening address. One response per request.
     def pipe(conn):
@@ -367,10 +366,9 @@ def server_for(
         channel = staticmethod(pipe)
 
         def report(self):
-            with lock:
-                transfers.write(json.dumps(list(writes)) + "\n")
-                transfers.close()
-                return dict(**stats, active=lease is not None)
+            with transfers:
+                audit = archive.finish(list(writes))
+            return dict(**stats, active=lease is not None, archive=audit)
 
     server = Service(("127.0.0.1", 0), partial(Local, catalog=catalog, session=None))
     server.daemon_threads = False
