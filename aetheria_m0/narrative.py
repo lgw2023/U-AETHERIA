@@ -339,15 +339,16 @@ def duty_selection(query, stages):
         return [end] if stages[end] == "choice" else []
     if stages[end] == "choice":
         end -= 1
-    if phase == "promise" or query.field == "decision":
-        if stages[end] == "reopened":
-            return [end-1, end] if stages[end-1] == "released" else [end]
+    advice = phase in ("obligation", "change", "advice")
+    promise = phase == "promise" or query.field == "decision"
+    if stages[end] == "reopened" and (advice or promise):
+        # The release still explains why the original obligation ended.
+        return [end-1, end] if stages[end-1] == "released" else [end]
+    if promise:
         return [0]
     if phase == "handover":
         return [end]
-    if phase in ("obligation", "change", "advice"):
-        if stages[end] == "reopened":
-            return [end]
+    if advice:
         if not end or (phase != "change" and stages[end] == "released"):
             return [end]
         return [0, end]

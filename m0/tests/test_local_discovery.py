@@ -507,7 +507,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     async def test_duty_again_is_a_request(self):
         reopened = "后来小林临时有事走了，小陈又来问我能不能过去。"
         first, old, new = await self.narrative(self.promise, self.confirmed, reopened)
-        self.ask_account(self.duty_query, new, new=True)
+        self.ask_account(self.duty_query, [old, new], new=True)
         self.ask_account("我答应了吗？", [old, new], new=True)
         self.ask_account("一开始我答应了吗？", first, new=True)
         self.ask_account("当时是谁让我不用去了？", old, new=True)
@@ -939,6 +939,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.chat(None, self.cue)
 
     async def test_single_project_needs_no_clarification_and_cannot_cross_a_topic_break(self):
+        self.start_day_series()
         for mod in ("memory", "memory_retrieval"):
             self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
         self.store.cognitive.clock = lambda: self.now
@@ -1151,6 +1152,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.chat(None, "第一次我们在江边等落日时发生了什么？")
 
     async def test_progress_time_ambiguity_and_invalidated_history(self):
+        self.start_day_series()
         self.enterContext(patch("aetheria_m0.memory.now_ms", side_effect=lambda: self.now))
         self.enterContext(patch("aetheria_m0.memory_retrieval.now_ms", side_effect=lambda: self.now))
         self.grant(maximum=5)

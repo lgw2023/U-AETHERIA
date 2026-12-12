@@ -266,3 +266,10 @@ test('separate what the owner knows from what third parties know or have done', 
   assert.match(conversationInstructions(doc, '那我还得过去吗？'), /只问一个/)
   assert.match(conversationInstructions(doc, '只是想说说。'), /自己选择.*没赶上/)
 })
+
+test('listening does not assign emotions or interfere with a later request for advice', () => {
+  const listen = conversationInstructions(doc, '我想去，却没赶上。你就听我说说。')
+  assert.match(listen, /不替对方命名情绪/)
+  assert.doesNotMatch(conversationInstructions(doc, '想听你的意见了。'), /不替对方命名情绪/)
+  assert.match(conversationInstructions(doc, '我只是想倾诉，不要给建议。'), /不替对方命名情绪/)
+})
