@@ -26,7 +26,7 @@ from .proactive_generation import ProactiveGeneration
 from .proactive import INPUTS as PROACTIVE_INPUTS, TICK as PROACTIVE_TICK, Proactive, chat_pause_requested, decline_requested
 from .presentation import WORKSHOP_METHODS, WorkshopPresentations, intent as presentation_intent
 from .service_settings import METHODS as SERVICE_METHODS, ServiceSettings
-from .live import BASE_CATEGORIES, read_route, route_memory_enabled, route_persona_enabled
+from .live import VALID_CATEGORIES, read_route, route_memory_enabled, route_persona_enabled
 from .history import ESTIMATOR_VERSION, build as build_context, context_generation_live, conversation_generation_live, snapshot_live, turn_snapshot_live
 from .adapters import Adapter, DSHAdapter, DSH_MODEL, DSH_PROVIDER, MockAdapter, TextWorker
 from .cognitive import CognitiveContextRequest, LiveMemoryContextRequest, ProviderRecipient
@@ -139,15 +139,16 @@ class Core:
         return bool(self.live and self.live.enabled and (self.live.memory_enabled or self.live.persona_enabled))
 
     @property
-    def can_rebase_text_clock(self):
-        # Absolute deadlines in memory/persona or social context still use the
-        # stricter Core-epoch fence. Plain chat carries no timed source grant.
-        return (self.live and self.live.public.get("data_categories") == BASE_CATEGORIES
+    def can_sample_text_clock(self):
+        # Sampling while idle grants nothing. A combined route may or may
+        # not include time-limited evidence on the next turn.
+        return (self.live and self.live.public.get("data_categories") in VALID_CATEGORIES
                 and not (self.preview or self.config.persona_context or self.config.social_context))
 
-    @property
-    def text_clock_offset(self):
-        return self.idle_text_clock.offset if self.can_rebase_text_clock else self.text_wall_offset
+    def text_clock_anchor(self, expiry):
+        if expiry is None and self.can_sample_text_clock:
+            return self.idle_text_clock.offset
+        return self.text_wall_offset
 
     @property
     def effective_recipient(self):
@@ -463,7 +464,7 @@ class Core:
                         await self.text_worker.close()
                         event = asyncio.create_task(adapter.next_event())
                     pending = self.store.next_input()
-                    if self.can_rebase_text_clock:
+                    if self.can_sample_text_clock:
                         if pending is None:
                             # No active permit or queued input can cross this boundary.
                             self.idle_text_clock.observe(time.monotonic_ns(), time.time_ns())

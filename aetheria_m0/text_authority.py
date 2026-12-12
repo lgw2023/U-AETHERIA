@@ -20,7 +20,7 @@ LEASE_MS = 350
 
 
 class IdleTextClock:
-    """Re-establish the clock of a text-only route while no turn can hold a permit."""
+    """Sample a stable idle offset while no ordinary turn can hold a permit."""
 
     def __init__(self, offset):
         self.offset = offset
@@ -111,8 +111,19 @@ def earliest_expiry(store, scope, metadata, deadline):
         manifest = pending.pop().get("cognitive_manifest")
         if not manifest:
             continue
-        if manifest.get("expires_at") is not None:
-            deadline = min(manifest["expires_at"], deadline)
+        limits = [deadline, manifest.get("expires_at")]
+        # An anchor used only to resolve a reference is not part of the
+        # outbound text. It can still impose an earlier deadline.
+        for memory in manifest["included_refs"].get("memory", ()):
+            for origin in memory.get("progress_sources", ()):
+                row = store.db.execute("""
+                    SELECT valid_until FROM memory_versions
+                    WHERE (owner_id,character_id,memory_id,version)=(?,?,?,?) AND status='active'
+                """, (*scope[:2], origin["memory_id"], origin["version"])).fetchone()
+                if row is None:
+                    raise ProtocolError("handoff_denied")
+                limits.append(row[0])
+        deadline = min((limit for limit in limits if limit is not None), default=None)
         for ref in manifest["included_refs"].get("conversation", ()):
             if not ref["assistant_included"] or ref["turn_id"] in seen:
                 continue
@@ -124,6 +135,13 @@ def earliest_expiry(store, scope, metadata, deadline):
             if parent and (original := store.context_for_turn(parent[0])):
                 pending.append(original[1])
     return deadline
+
+
+def check_clock(core, offset, expiry):
+    # Keep the Core epoch for every timed source, including inherited ones.
+    # No sample or correction may be taken during a turn.
+    if abs(offset - core.text_clock_anchor(expiry)) > 50_000_000:
+        raise ProtocolError("clock_discontinuity")
 
 
 def permit(core, frame, row):
@@ -151,12 +169,12 @@ def permit(core, frame, row):
     account, stamp, generation = credential_identity(core)
     if (account, stamp, generation) != core.text_credential:
         raise ProtocolError("credential_generation_changed")
+    expiry = earliest_expiry(core.store, scope, metadata, None)
     now_ns, wall_ns = monotonic_ns(), time_ns()
-    if abs(wall_ns - now_ns - core.text_clock_offset) > 50_000_000:
-        raise ProtocolError("clock_discontinuity")
+    check_clock(core, wall_ns - now_ns, expiry)
     now_ms = wall_ns // 1_000_000
     ttl = min(LEASE_MS, int((core.deadline - now_ns / 1e9) * 1000))
-    end = earliest_expiry(core.store, scope, metadata, now_ms + ttl)
+    end = min(expiry, now_ms + ttl) if expiry is not None else now_ms + ttl
     if end <= now_ms:
         raise ProtocolError("handoff_expired")
     grant = dict(operation=op, scope=scope._asdict(), epoch=core.generation,
