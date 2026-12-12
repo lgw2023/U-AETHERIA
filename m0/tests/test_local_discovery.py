@@ -393,6 +393,112 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.cmd("mode", mode="local", revision=self.cmd("status")["revision"])
         self.grant(maximum=5)
 
+    async def narrative(self, *lines):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        self.grant(maximum=5)
+        result = []
+        for text in lines:
+            if result:
+                self.next_source_room()
+            mid = self.review_account(await self.progress(text), "accept")["memory_id"]
+            self.recall(mid, 1, True)
+            result.append((mid, 1, text))
+        return result
+
+    def review_account(self, target, action, version=1, **kwargs):
+        return self.store.memory.review(self.scope.character_id, target, new_id(),
+                                        dict(action=action, expected_version=version, **kwargs))
+
+    def ask_account(self, question, expected=None, *, new=False):
+        if new:
+            self.other = scopes_card(self.store, self.scope.character_id)
+        self.chat(expected, question, "summary")
+
+    plan_text = "演示又延期了。小周说他去问场地，我还没决定去不去。"
+    intent_text = "小周那场，场地终于订到了。可我现在有点不想去了。"
+    other_text = "另一场演示倒是定了，我答应去帮忙。"
+    final_text = "小周那场，最后还是他们自己去了。我留在家里把栖光的程序改完了。"
+
+    async def test_narrative_parallel_facts_and_permissions(self):
+        from aetheria_m0 import history
+        first, intent, other = await self.narrative(self.plan_text, self.intent_text, self.other_text)
+        ask = self.ask_account
+        ask("谁说要去问场地？", first)
+        ask("那时我答应了吗？", first)
+        ask("场地怎么样了？", intent, new=True)
+        ask("所以我已经决定不去了？", intent)
+        ask("另一场演示，我答应了吗？", other, new=True)
+        ask("那小周那场呢？", intent)
+        self.next_source_room()
+        pending = await self.progress(self.final_text)
+        q = "小周那场后来怎么样了？"
+        ask(q, intent, new=True)
+        mid = self.review_account(pending, "accept")["memory_id"]
+        ask(q, new=True)
+        self.recall(mid, 1, True)
+        last = mid, 1, self.final_text
+        ask(q, last, new=True)
+        op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        context = self.store.context_for_turn(op)
+        ref, = context[1]["cognitive_manifest"]["included_refs"]["memory"]
+        self.assertEqual([r["memory_id"] for r in ref["progress_sources"]], [first[0], intent[0]])
+        ask("我最后去了没？", last)
+        ask("我那天做了什么？", last)
+        ask("另一场呢？", other)
+        ask("那小周那场呢？", last)
+        ask("那场地呢？", intent)
+        ask("只看本条。" + q)
+        ask("小周那场，我之前想去吗？", intent, new=True)
+        self.assertTrue(history.snapshot_live(self.store, *context))
+        self.recall(intent[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, *context, dispatch=True))
+        ask(q, new=True)
+        ask("另一场演示后来怎么样了？", other, new=True)
+        self.recall(intent[0], 1, True)
+        self.recall(first[0], 1, False)
+        ask(q, new=True)
+        self.recall(first[0], 1, True)
+        self.assertFalse(history.snapshot_live(self.store, *context))
+        self.review_account(first[0], "correct", content=self.plan_text.replace("小周", "小林"))
+        ask("谁说要去问场地？", new=True)
+        self.recall(first[0], 2, True)
+        ask("谁说要去问场地？", (first[0], 2, self.plan_text.replace("小周", "小林")), new=True)
+        ask(q, new=True)
+        self.review_account(first[0], "forget", 2)
+        ask("谁说要去问场地？", new=True)
+        self.assertEqual(self.sent, [self.plan_text, self.intent_text, self.other_text, self.final_text])
+
+    async def test_narrative_change_of_mind_and_conflict(self):
+        change = "小周那场，后来我又改主意，还是去了。"
+        first, intent, actual = await self.narrative(self.plan_text, self.intent_text, change)
+        self.ask_account("小周那场，我最后去了没？", actual)
+        self.ask_account("我之前想去吗？", intent)
+        self.next_source_room()
+        mid = self.review_account(await self.progress(self.final_text), "accept")["memory_id"]
+        self.recall(mid, 1, True)
+        self.ask_account("小周那场，我最后去了没？", new=True)
+
+    async def test_narrative_ambiguous_origins(self):
+        _, duplicate, _ = await self.narrative(self.plan_text, self.plan_text.replace("演示", "演讲"), self.intent_text)
+        self.ask_account("小周那场后来怎么样了？")
+        self.recall(duplicate[0], 1, False)
+        self.ask_account("小周那场后来怎么样了？", new=True)
+
+    def test_narrative_limits(self):
+        from aetheria_m0 import progress_event as progress
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-5"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+        for prefix in ("假如", "听说", "他告诉我", "你建议", "我朋友说", "比如", "或许", "我猜"):
+            for s in (self.plan_text, self.intent_text, self.other_text, self.final_text):
+                with self.subTest(text=prefix + s):
+                    self.assertIsNone(progress.parse(prefix + s))
+        for s in ("小周说他去问场地。", "我刚才说错了，去问场地的是小林。", "小周那场，后来我可能去了。",
+                  "小周那场，最后他们自己去了。我也去了。"):
+            self.assertIsNone(progress.parse(s))
+
     async def test_explicit_progress_across_rooms_uses_only_requested_account(self):
         from aetheria_m0 import history
         await self.progress_pair()

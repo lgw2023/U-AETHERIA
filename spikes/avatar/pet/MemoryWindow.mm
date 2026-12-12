@@ -274,7 +274,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     BOOL namedEvent = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.named."] &&
         [_target[@"memory_type"] isEqual:@"summary"];
     BOOL sharedScene = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.scene."];
-    BOOL progressEvent = !sharedScene && [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress."] &&
+    BOOL progressEvent = !sharedScene && ![stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.narrative."] && [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress."] &&
         [_target[@"memory_type"] isEqual:@"summary"];
     BOOL closedOrLinked = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.done."] ||
         [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.linked."];

@@ -33,7 +33,11 @@ def contextual(text, query, prior_query, prior_refs):
         phrase = cue[1]
         if progress.valid_cue(phrase):
             return replace(prior_query, cue=phrase)
-    if query and query.cue:
+    if query and query.phase == "other":
+        if len(prior_refs) == 1 and prior_refs[0].get("progress_root"):
+            return replace(query, root=prior_refs[0]["progress_root"])
+        return None
+    if query and query.cue and not (query.field == "narrative" and SWITCH.fullmatch(text)):
         return query
     if len(prior_refs) != 1 or not prior_refs[0].get("progress"):
         return None
@@ -58,6 +62,8 @@ def contextual(text, query, prior_query, prior_refs):
     when = WHEN.fullmatch(text)
     if when and ref.get("progress_field") == "balance":
         query = progress.Query("balance", day=progress.DAYS.get(when[1]))
+    if query and query.field == "narrative":
+        return query if query.cue else replace(query, root=root)
     if query and query.field in ("balance", "decision", "speaker"):
         return replace(query, root=root)
     return None

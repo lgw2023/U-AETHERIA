@@ -16,7 +16,7 @@ from .proactive_generation import LINK
 LEGACY_PURPOSE = "local_full_message"
 LEGACY_RULES = "local-full-message-zh-1"
 PURPOSE = "api_full_message"
-RULES = "api-full-message-zh-5"
+RULES = "api-full-message-zh-6"
 CHAR_LIMIT = 1000
 BYTE_LIMIT = 4096
 VALUE_LIMIT = 180
@@ -33,6 +33,7 @@ INSTRUCTION = (
     '允许省略主语的收工小结、后续更新、最后一项完成，以及本人或我们一起经历的具体结果。即便提到计划，也保留原有语气，不把计划当成成果。'
     '本人叙述我们一起做过的事、实际结果及本人当时感受也属于单次经历，仅保留这条原话，不能推断长期性格或偏好。'
     '若附有他人提出的安排和本人未答应等回应，必须连同归属一起保留。单纯转述、建议、假设、提问不算。'
+    '无数量的安排也算进展，包括活动改期后本人尚未决定、条件落实但仍犹豫、另一次答应帮忙、改主意或最终行动。带人名指代的后续叙述可独立提议。'
     '这类进展优先于日常事实。用 kind=fact，topic=interaction.progress，qualifiers=[]，quote 和 value 均逐字复制整条消息，含全部标点。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'
     '个人习惯即使只在特定时间或条件下成立，也属于事实；换行可以接续同一陈述，必须保留后续限制。'

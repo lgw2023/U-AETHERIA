@@ -4,7 +4,7 @@ from datetime import datetime
 from hashlib import sha256
 import re
 
-from . import shared_scene
+from . import narrative, shared_scene
 
 TOPIC = "interaction.progress"
 UNITS = "页张件份幅段封章篇本项个首箱册集块套组条卷"
@@ -69,6 +69,8 @@ def parse(text):
     if (not isinstance(text, str) or len(text) > 180 or UNSAFE.search(text)
             or not re.fullmatch(r"[一-鿿0-9，,。！!]+", text)):
         return None
+    if account := narrative.parse(text):
+        return Entry("narrative", account.key, "")
     if qualified := QUALIFIED.fullmatch(text):
         cue, account = qualified.groups()
         units = set(COUNT.findall(account))
@@ -120,6 +122,13 @@ def lookup(text):
     original = text
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
+    if short := re.fullmatch(r"那([一-鿿]{1,6})呢[？?]?", original):
+        if not re.search(r"那|另|今天|昨天|前天|现在|目前|当时|后来|最后|我|你", short[1]):
+            return Query("narrative", anchor=short[1], phase="resource")
+    if not QUESTION.fullmatch(text) and not text.startswith(("那首", "那本")) and (detail := narrative.question(text)):
+        phase, phrase, obj = detail
+        if phase != "stance" or phrase or not re.fullmatch(r"我(?:当时|那时|已经)?(?:答应|同意)(?:去)?了(?:没有|没)?", text):
+            return Query("narrative", anchor=obj, cue=phrase, phase=phase)
     if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
         return Query("scene", anchor=scene.activity, phase=scene.period)
     cue = ""
@@ -160,6 +169,8 @@ def select(query, rows, now):
         except (ValueError, TypeError, OSError, OverflowError):
             return []
         if age < 0 or (query.day is not None and query.day != age):
+            continue
+        if entry.kind == "narrative":
             continue
         if query.field == "balance":
             if entry.kind in ("plan", "outcome", "scene") or (query.unit and query.unit != entry.unit):

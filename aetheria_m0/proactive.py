@@ -52,7 +52,7 @@ _ACK = re.compile(r"(?:嗯嗯?|好的?|唔|谢谢你?)[。…]*")
 
 def single_event(topic):
     return (topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + "."))
-            and not topic.startswith(progress_event.TOPIC + ".scene."))
+            and not topic.startswith((progress_event.TOPIC + ".scene.", progress_event.TOPIC + ".narrative.")))
 
 
 def invitation(topic):

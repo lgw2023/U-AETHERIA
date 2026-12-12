@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 import sqlite3
 
-from . import progress_dialogue, progress_event, shared_scene
+from . import narrative, progress_dialogue, progress_event, shared_scene
 from .memory_relevance import MAX_ELIGIBLE, VM_BUDGET
 
 from .identity import Rejected, now_ms
@@ -210,6 +210,15 @@ class MemoryProjection:
                                         timestamp, None, 5, True, automatic=True, recipient=recipient,
                                         recall_binding=recall_binding)
             if terms.progress and len(rows) <= MAX_ELIGIBLE:
+                query = terms.progress
+                if query.field in ("narrative", "speaker", "decision"):
+                    result = narrative.resolve(db, scope, subject, query, rows, timestamp, dependencies)
+                    if result is not None:
+                        if not query.root and query.field != "narrative" and progress_event.select(query, rows, timestamp):
+                            return []
+                        return result
+                    if query.field == "narrative":
+                        return []
                 if terms.progress.field == "scene":
                     if dependencies is None:
                         return []
