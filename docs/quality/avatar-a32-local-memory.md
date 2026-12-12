@@ -4,7 +4,7 @@ Core 将候选、审核、版本、用途授权和 Manifest 保存在 SQLite。�
 
 ## 选择发现服务
 
-在 Host 环境中提供所选服务的凭据。Core 优先使用 OpenAI 的 `OPENAI_API_KEY`，默认模型为 `gpt-6.3-astra`，推理强度 high。仅有百炼凭据时使用 `huawei_dashscope` 和 `deepseek-v4.1-flash`。明确配置的提供方和模型优先，变更接收方或模型后需重新授权。服务接收方分别固定为百炼北京地域的 Chat Completions 和 OpenAI 的 Responses API。单次调用的输出上限为 4096 tokens。OpenAI 请求设置 `store=false`。
+在 Host 环境中提供所选服务的凭据。Core 优先使用 OpenAI 的 `OPENAI_API_KEY`，默认模型为 `gpt-6.3-astra`，推理强度 low。仅有百炼凭据时使用 `huawei_dashscope` 和 `deepseek-v4.1-flash`。明确配置的提供方和模型优先，变更接收方或模型后需重新授权。服务接收方分别固定为百炼北京地域的 Chat Completions 和 OpenAI 的 Responses API。单次调用的输出上限为 4096 tokens。OpenAI 请求设置 `store=false`。
 
 要固定渠道或覆盖模型，在该 Core 的私有状态目录写入 `memory-api.json`。文件仅包含非秘密配置。例如：
 
