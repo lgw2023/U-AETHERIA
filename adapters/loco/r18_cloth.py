@@ -88,7 +88,14 @@ def garment(track, yaw, vertices, target, *, trace=None):
     if edge < 1 or not k:
         base = np.zeros_like(target)
         track.sample_into(base, yaw, vertices, 0)
-        mix = edge if k else edge * ramp(y, 436, 462)
+        # At the endpoints the historical torso and head have complementary
+        # ownership cuts. A separately interpolated torso cannot meet the
+        # moving jaw. Keep the registered collar until it reaches the key.
+        if k:
+            throat = ramp(x, 217, 235) * (1 - ramp(x, 281, 295)) * (1 - ramp(y, 422, 439))
+            mix = s.resolved(edge, 1, throat)
+        else:
+            mix = edge * ramp(y, 436, 462)
         part = s.resolved(
             base[t : t + len(y), left : left + x.shape[1]], part, np.asarray(mix, dtype="f")[..., None]
         )

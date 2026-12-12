@@ -174,13 +174,31 @@ class Strands(Head):
         t = perf_counter()
         za = -ramp(sx, axis - 1, axis + 2)
         zb = b[..., 2]
-        n0 = n[..., 3].copy()
         native_x = x - np.interp(y, mesh[:, 0, 1], start - self.keys[2][:, 9, 0])
         slot = line(
             y,
             ...,
         )
         fine = (native_x > slot) & (y >= 272) & (y < 319)
+        # Integrate the fine stroke across a projected pixel. The tip can
+        # be narrower than the spacing of adjacent fragment centres.
+        band = np.s_[
+            np.searchsorted(y[:, 0], 270) : np.searchsorted(y[:, 0], 321),
+            np.searchsorted(x[0], 335) : np.searchsorted(x[0], 395),
+        ]
+        uv = b[band]
+        scale = self.textures[2][1]
+        taps = (-1 / 3, 0, 1 / 3)
+        ink = (
+            sum(
+                s.sample(self.textures[2][0], uv[..., 0] - ox + i * scale, uv[..., 1] - oy + j * scale)
+                for i in taps
+                for j in taps
+            )
+            / 9
+        )
+        n[band] = np.where(fine[band][..., None], ink, n[band])
+        n0 = n[..., 3].copy()
         # Positive z advances from the root at 272 to the tip at 317.
         # The blank space between the two strokes is native alpha.
         zb = np.where(fine, np.minimum(zb, 272 + (u - 0.49) * 220 - y), zb)
