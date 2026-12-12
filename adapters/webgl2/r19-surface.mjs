@@ -85,6 +85,11 @@ export class Surface {
   load(spec,images) {
     if(this.dead||this.textures.size)throw Error('Requires a fresh context binding');
     const gl=this.gl;
+    const {flow,paint}=spec.phases??{flow:32,paint:32};
+    if(![0,32].includes(flow)||![0,32].includes(paint))throw Error('Unsupported sample phases');
+    gl.useProgram(this.program);
+    gl.uniform1i(this.uniform.phaseFlow,Number(flow===32));
+    gl.uniform1i(this.uniform.phasePaint,Number(paint===32));
     for(const [name,[w,h]] of Object.entries(spec.images)){
       this.textures.set(name,this.texture(w,h,images[name],'paint'));
     }

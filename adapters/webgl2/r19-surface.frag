@@ -8,7 +8,7 @@ uniform vec4 crop; // native crop origins
 uniform vec2 size;
 uniform int kind,rows,cols;
 uniform float u,q;
-uniform bool diagnose,coordinates;
+uniform bool diagnose,coordinates,phaseFlow,phasePaint;
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 nativeUV;
 layout(location=2) out vec4 depthAlpha;
@@ -19,9 +19,9 @@ vec4 fetch0(sampler2D tex,ivec2 p){
     if(any(lessThan(p,ivec2(0)))||any(greaterThanEqual(p,textureSize(tex,0)))) return vec4(0);
     return texelFetch(tex,p,0);
 }
-// OpenCV INTER_LINEAR uses a 32-phase table, including carry to the next pixel.
-vec4 cv(sampler2D tex,vec2 p){
-    vec2 pixel=roundEven(p*32.)/32.;
+// Match each CPU remap path separately. Flow is padded from two to four channels.
+vec4 cv(sampler2D tex,vec2 p,bool quantize){
+    vec2 pixel=quantize?roundEven(p*32.)/32.:p;
     ivec2 b=ivec2(floor(pixel));
     vec2 f=fract(pixel);
     return mix(mix(fetch0(tex,b),fetch0(tex,b+ivec2(1,0)),f.x),
@@ -82,7 +82,7 @@ void main(){
         vec2 mid=.5*(uv.xy+uv.zw)-vec2(25.,148.);
         vec4 dx=.5*(pairAt(p+vec2(1,0))-pairAt(p-vec2(1,0)));
         vec4 dy=.5*(pairAt(p+vec2(0,1))-pairAt(p-vec2(0,1)));
-        vec4 flow=vec4(cv(flowA,mid).xy,cv(flowB,mid).xy);
+        vec4 flow=vec4(cv(flowA,mid,phaseFlow).xy,cv(flowB,mid,phaseFlow).xy);
         uv-=vec4(u,u,1.-u,1.-u)*(dx*flow.xxzz+dy*flow.yyww);
         float edge=lineAt(i,3,f).x;
         bool eye=x>=edge&&x<lineAt(i,8,f).x&&y>at(3,0).y-5.&&y<at(6,0).y+5.;
@@ -131,7 +131,7 @@ void main(){
     }
     vec4 pos=uv*vec4(transformA.xy,transformB.xy)+vec4(transformA.zw,transformB.zw);
     nativeUV=coordinates?vec4(p,uv.xy):pos+crop;
-    vec4 a=cv(first,pos.xy),b=cv(second,pos.zw);
+    vec4 a=cv(first,pos.xy,phasePaint),b=cv(second,pos.zw,phasePaint);
     if(kind==5)b=vec4(0);
     depthAlpha=vec4(z,a.a,b.a);
     b*=trim;

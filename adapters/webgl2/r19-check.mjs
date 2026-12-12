@@ -26,7 +26,7 @@ export async function start(diagnostic) {
   const upload=now();
   engine.load({...spec,images:Object.fromEntries(needed.map(n=>[n,spec.images[n]]))},images);
   for(const name in images)delete images[name];
-  return {caps:engine.caps,init,upload:now()-upload,bytes:{...engine.bytes}};
+  return {caps:engine.caps,phases:spec.phases,init,upload:now()-upload,bytes:{...engine.bytes}};
 }
 export function check(i){
   const input=spec.cases[i];

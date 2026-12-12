@@ -191,6 +191,16 @@ def run(src, out, perf):
                 end[k] for k in ("images", "indices", "survivors", "queries", "error")
             )
         )
+        if not perf:
+            # Float targets, before canvas conversion. One half of an 8-bit
+            # level is the budget. Inspect A128 disagreements independently.
+            for name, row in records.items():
+                assert row["repeats"] and not row["vertices"] and not row["xy"], name
+                for key in ("rgba", "alpha", "coverage", "contribution"):
+                    assert row[key]["peak"] < 0.5, (name, key, row[key])
+                assert row["weight"]["peak"] < 0.001, name
+                assert row["depth"]["peak"] < 0.001, name
+                assert row["uv"]["peak"] < 1 / 64, name
         browser.close()
 
 

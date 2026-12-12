@@ -12,6 +12,18 @@ from adapters.loco.multiview import strip_triangles
 from adapters.loco.r17_trace import arguments, SIZE
 
 
+def phase_count(channels):
+    """Probe the same float remap path as the oracle, before padding flow to RGBA."""
+    ramp = np.arange(64, dtype="f")[None, :, None]
+    pixels = np.broadcast_to(ramp, (64, 64, channels)).copy()
+    x = np.array([[3.1, 7.23, 11.99]], dtype="f")
+    observed = s.sample(pixels, x, x)[..., 0]
+    for count, expected in [(32, np.rint(x * 32) / 32), (0, x)]:
+        if np.allclose(observed, expected, atol=2e-6, rtol=0):
+            return count
+    raise ValueError(f"Unsupported {channels}-channel remap phases: {observed}")
+
+
 def xy(box):
     l, t, r, b = box
     y, x = np.mgrid[t:b, l:r].astype("f")
@@ -38,7 +50,10 @@ def zpair(mesh):
 class Cases:
     def __init__(self, out):
         self.out = out
-        self.data = dict(images={}, indices={}, cases=[])
+        self.data = dict(
+            images={}, indices={}, cases=[],
+            phases=dict(flow=phase_count(2), paint=phase_count(4)),
+        )
         self.tex = {}
 
     def texture(self, name, im, scale=1, offset=(0, 0), origin=(0, 0), roi=None):
