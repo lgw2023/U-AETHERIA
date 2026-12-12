@@ -179,6 +179,9 @@ def hardware(model, cases, out):
         info["version"] = browser.version
         save_json(out / "device.json", info)
         print(info, flush=True)
+        # Avoid retaining multi-gigabyte POST bodies in Chromium's
+        # debugging network log. Only the diagnostic endpoint receives
+        # pixels. Playback never uses this transfer.
         for i, case in enumerate(cases):
             rec = page.evaluate(
                 """async diag=>{
@@ -191,17 +194,24 @@ def hardware(model, cases, out):
                     read+=performance.now()-t;
                 });
                 const t=performance.now();chunks.push(studio.read());read+=performance.now()-t;
-                const data=new Float32Array(chunks.reduce((n,a)=>n+a.length,0));
-                let cursor=0;
-                for(const a of chunks){data.set(a,cursor);cursor+=a.length;}
+                let retries=0;
                 for(let retry=0;;retry++){
                     try{
-                        const r=await fetch('/pixels',{method:'POST',body:data.buffer});
+                        let body;
+                        if(!retry)body=new Blob(chunks);
+                        else{
+                            retries++;
+                            const data=new Float32Array(chunks.reduce((n,a)=>n+a.length,0));
+                            let cursor=0;
+                            for(const a of chunks){data.set(a,cursor);cursor+=a.length;}
+                            body=data.buffer;
+                        }
+                        const r=await fetch('/pixels',{method:'POST',body});
                         if(!r.ok)throw Error('readback '+r.status);
                         await r.text();break;
                     }catch(e){if(retry===3)throw e;await new Promise(r=>setTimeout(r,200));}
                 }
-                return {layers,read,diag,cpu:f.cpu};
+                return {layers,read,diag,retries,cpu:f.cpu};
             }""",
                 case[0] == "focus",
             )
