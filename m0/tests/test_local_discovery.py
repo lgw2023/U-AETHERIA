@@ -392,6 +392,46 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         memory.review(char, mid, new_id(), dict(action="forget", expected_version=2))
         self.chat(None, question)
 
+    async def test_named_event_single_invitation_is_independent_and_revalidated(self):
+        self.grant()
+        quote = "今天我和你给这次实验起了个四字标题，叫灯塔晚风。"
+        self.output = json.dumps(dict(kind="fact", topic="interaction.named", quote=quote,
+                                      value=quote, qualifiers=[]))
+        source(self.store, self.scope, new_id(), quote)
+        await self.advance()
+        cid = self.cmd("status")["items"][0]["candidate_id"]
+        char = self.scope.character_id
+        memory = self.store.memory
+        mid = memory.review(char, cid, new_id(), dict(action="accept", expected_version=1))["memory_id"]
+        policy = self.core.proactive
+        policy.clock = lambda: self.now
+        def configure_local(**change):
+            status = policy.status(self.scope)
+            return policy.configure(self.scope, dict(request_key=new_id(), expected_version=status["settings"]["version"],
+                                                    change=dict(**change, stamp=status["stamp"])))
+        configure_local(enabled=True, frequency="hourly", quiet_start=None, quiet_end=None)
+        preview = policy.followup_preview(self.scope, mid, 1)
+        self.assertNotIn("灯塔晚风", preview["message"])
+        self.assertIn("名字", preview["message"])
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            policy.auto_followup.preview(self.scope, [dict(memory_id=mid, memory_version=1)], self.now)
+        configure_local(followup_memory=mid, followup_version=1)
+        self.chat(None, "咱俩起的标题叫什么？")
+        self.now = policy.settings(self.scope)["next_due"]
+        self.presence(self.core)
+        policy.tick()
+        event = policy.open_event()
+        card = policy.delivery("proactive_claim", self.scope,
+                               dict(surface_id="local-test", event_id=event["event_id"]))
+        self.assertEqual((card["reason"], card["message"], card["presentation"]),
+                         ("memory_followup", preview["message"], "reflective"))
+        self.assertNotIn("灯塔晚风", str(card))
+        memory.review(char, mid, new_id(), dict(action="forget", expected_version=1))
+        self.assertFalse(policy.delivery("proactive_validate", self.scope,
+                                         dict(surface_id="local-test", event_id=event["event_id"])))
+        self.assertIsNone(policy.open_event())
+        self.assertEqual(len(self.sent), 1)
+
     async def test_only_current_skips_discovery_without_changing_grant(self):
         self.grant()
         source(self.store, self.scope, new_id(), "只看本条。我喜欢喝红茶。")

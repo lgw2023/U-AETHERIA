@@ -7,6 +7,7 @@ import json
 import re
 import time
 
+from . import named_event
 from .auto_followup import AutoFollowup, MESSAGES as FOLLOWUP_MESSAGES, REASON as AUTO_FOLLOWUP, STAMP as BINDING_STAMP
 from .contextual_companion import ContextualCompanion
 from .social_evidence import write_transaction
@@ -19,6 +20,7 @@ MAX_LATENESS = 20_000
 TTL = 90_000
 EVENT_LIMIT = 256
 BUBBLE_PAUSE_MS = 60 * 60_000
+EVENT_INVITATION = "想聊聊我们一起取过的那个名字吗？想安静一会儿也好。"
 FOLLOWUP_TTL = 24 * 60 * 60_000
 VISUAL_RESOURCES = {"default/待机", "default/自然微笑", "default/认真", "default/平静", "base/E01", "base/E02", "base/E07",
                     "work/E01", "work/W01", "work/E07"}
@@ -39,6 +41,10 @@ _PAUSE_CHAT = re.compile(
     r"(?:打扰我|主动(?:来)?找我|主动给我发消息|主动搭话)(?:[，,。]能帮我暂停一下)?)"
     r"(?:吧|好吗|吗|可以吗)?[。！？!?]?"
 )
+
+
+def invitation(topic):
+    return EVENT_INVITATION if topic.startswith(named_event.TOPIC + ".") else FOLLOWUP_MESSAGES[topic]
 
 
 def chat_pause_requested(text):
@@ -128,10 +134,12 @@ class Proactive:
             "character": character["display_name"], "conversation": conversation["title"] or f"会话 {conversation['number']}"
         }
 
-    def followup_memory(self, scope, permission, memory_id, version, now, *, metadata_only=False):
+    def followup_memory(self, scope, permission, memory_id, version, now, *, metadata_only=False, single=False):
         memory = self.store.memory_projection.approved(
             scope[:2], permission, self.store.memory.owner_actor(), memory_id, version, timestamp=now,
             metadata_only=metadata_only)
+        if single and memory["memory_type"] == "summary" and memory["topic"].startswith(named_event.TOPIC + "."):
+            return memory
         if memory["topic"] not in FOLLOWUP_MESSAGES:
             raise Rejected("followup_topic_unavailable")
         return memory
@@ -143,9 +151,9 @@ class Proactive:
             raise Rejected("archived")
         if not settings["enabled"] or settings["content_mode"] != "local":
             raise Rejected("followup_requires_local")
-        memory = self.followup_memory(scope, stamp[0], memory_id, version, self.clock())
+        memory = self.followup_memory(scope, stamp[0], memory_id, version, self.clock(), single=True)
         return {**names, "stamp": list(stamp), "settings_version": settings["version"],
-                "message": FOLLOWUP_MESSAGES[memory["topic"]]}
+                "message": invitation(memory["topic"])}
 
     def followup(self, scope, stamp, now):
         state, row, memory = self.checked_followup(scope, stamp, now)
@@ -168,7 +176,7 @@ class Proactive:
             return "invalid", row, None
         try:
             memory = self.followup_memory(scope, stamp[0], row["memory_id"], row["memory_version"], now,
-                                          metadata_only=metadata_only)
+                                          metadata_only=metadata_only, single=True)
         except Rejected:
             return "invalid", row, None
         return ("offered" if row["offered_event_id"] else "waiting"), row, memory
@@ -186,7 +194,7 @@ class Proactive:
         memory_id, version = change["followup_memory"], change["followup_version"]
         if not settings["enabled"] or settings["content_mode"] != "local":
             raise Rejected("followup_requires_local")
-        memory = self.followup_memory(scope, stamp[0], memory_id, version, now)
+        memory = self.followup_memory(scope, stamp[0], memory_id, version, now, single=True)
         expires = min(now + FOLLOWUP_TTL, memory["valid_until"] or now + FOLLOWUP_TTL)
         self.db.execute("""
             INSERT OR REPLACE INTO proactive_followups VALUES (?,?,?,?,?,?,?,?,?,?,?,NULL)
@@ -476,7 +484,7 @@ class Proactive:
                 row, memory = self.followup(presence.scope, presence.stamp, now)
                 if row and not row["offered_event_id"]:
                     reason = "memory_followup"
-                    message = FOLLOWUP_MESSAGES[memory["topic"]]
+                    message = invitation(memory["topic"])
                     expires = min(expires, row["expires_at"])
                     self.db.execute("""
                         UPDATE proactive_followups SET offered_event_id=?
@@ -537,8 +545,11 @@ class Proactive:
                                       (event["event_id"],)).fetchone()
             if attempt:
                 info.update(categories=json.loads(attempt["categories"]), generation=attempt["generation"])
-        if event["reason"] == "memory_followup" and not self.live_followup(event, self.clock()):
-            info["message"] = None
+        if event["reason"] == "memory_followup":
+            if not self.live_followup(event, self.clock()):
+                info["message"] = None
+            elif event["message"] == EVENT_INVITATION:
+                info["presentation"] = "reflective"
         if event["reason"] == AUTO_FOLLOWUP:
             detail = self.auto_followup.event_detail(event, self.clock())
             if detail is None:

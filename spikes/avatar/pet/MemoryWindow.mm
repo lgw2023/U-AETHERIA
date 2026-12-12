@@ -271,8 +271,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     _recall.enabled = chosen && !self.candidates && [_target[@"assisted"] boolValue] &&
         ([_target[@"memory_type"] isEqual:@"fact"] || [_target[@"memory_type"] isEqual:@"summary"]);
     _followup.hidden = ![_binding[@"proactive_followup"] boolValue] || self.candidates;
-    _followup.enabled = chosen && [@[@"preference.drink", @"preference.food", @"interest.reading"]
-        containsObject:stringValue(_target[@"topic"])] &&
+    BOOL namedEvent = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.named."] &&
+        [_target[@"memory_type"] isEqual:@"summary"];
+    _followup.enabled = chosen && (namedEvent || [@[@"preference.drink", @"preference.food", @"interest.reading"]
+        containsObject:stringValue(_target[@"topic"])]) &&
         [@[@"fact", @"summary"] containsObject:stringValue(_target[@"memory_type"])];
     BOOL autoSupported = [_binding[@"proactive_auto_followup"] boolValue];
     _autoItem.hidden = _autoConfirm.hidden = _autoClear.hidden = !autoSupported || self.candidates;
@@ -280,7 +282,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     NSDictionary *selection = [self autoSelection];
     BOOL included = selection && [_autoDraft containsObject:selection];
     _autoItem.title = included ? @"移出自动续聊草稿" : @"加入自动续聊草稿";
-    _autoItem.enabled = _followup.enabled && (included || _autoDraft.count < 3);
+    _autoItem.enabled = _followup.enabled && !namedEvent && (included || _autoDraft.count < 3);
     _autoConfirm.enabled = _autoClear.enabled = ready && _autoDraft.count > 0;
     _autoConfirm.title = [NSString stringWithFormat:@"核对自动续聊（%lu）…", (unsigned long)_autoDraft.count];
     _autoView.enabled = ready;
@@ -1572,17 +1574,18 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     for (NSDictionary *conflict in item[@"conflicts"])
         if ([conflict[@"kind"] isEqual:@"different_value"] && (item[@"proposal"] || [item[@"topic"] hasPrefix:@"observation."] || [item[@"topic"] isEqual:@"interaction.shared"])) replace = YES;
     _accept.title = replace ? ((item[@"proposal"] || [item[@"topic"] hasPrefix:@"observation."]) ? @"更新此记忆" : @"更新共同经历") : @"接受";
+    BOOL namedEvent = [stringValue(item[@"topic"]) hasPrefix:@"interaction.named."];
     NSString *content = stringValue(item[@"content"]);
     NSString *subject = stringValue(item[@"subject_actor_id"]);
     NSDictionary *kinds = @{@"fact":@"事实", @"summary":@"摘要", @"reflection":@"反思", @"model":@"自述模型"};
     NSMutableArray *blocks = [NSMutableArray new];
     for (NSString *code in item[@"blocks"]) [blocks addObject:reason(code)];
     if ([item[@"conflicts"] count]) [blocks addObject:@"存在同主题冲突"];
-    _summary.stringValue = [NSString stringWithFormat:@"%@　·　%@ v%@\n主体 %@　%@",content,kinds[item[@"memory_type"]] ?: item[@"memory_type"],
+    _summary.stringValue = [NSString stringWithFormat:@"%@　·　%@ v%@\n主体 %@　%@",content,namedEvent ? @"共同经历" : (kinds[item[@"memory_type"]] ?: item[@"memory_type"]),
         item[@"version"],subject.length ? subject : @"未确认",[blocks componentsJoinedByString:@"，"]];
     if (NSDictionary *proposal = item[@"proposal"]) {
         _evidence.string = [NSString stringWithFormat:@"原文　%@\n主题　%@　主体　Owner\n模型提议　%@\n限定　%@\n%@%@\n",
-            proposal[@"quote"],item[@"topic"],proposal[@"proposed_value"],[proposal[@"qualifiers"] componentsJoinedByString:@"、"],
+            proposal[@"quote"],namedEvent ? @"共同经历命名" : item[@"topic"],proposal[@"proposed_value"],[proposal[@"qualifiers"] componentsJoinedByString:@"、"],
             [item[@"owner_edited"] boolValue] ? @"当前值经 Owner 编辑。 " : @"",
             item[@"current_content"] ? [@"现有记忆　" stringByAppendingString:item[@"current_content"]] : @""];
     }
