@@ -68,7 +68,7 @@ def crown_seat(u):
     return (1 - u) * seats[0] + u * seats[1] + [0.0, 12 * u * (1 - u)]
 
 
-def arch(track, yaw, vertices, target):
+def arch(track, yaw, vertices, target, *, projection=None):
     dst, x, y, left, top = grid(track, yaw, vertices, target, (201, 48, 353, 150))
     u = tracking_weight((yaw - 45) / 22.5)
     pivots = [
@@ -80,6 +80,8 @@ def arch(track, yaw, vertices, target):
     bend = 4 * u * (1 - u)
 
     width = 1 - 0.74 * bend**2
+    if projection is not None:
+        width, x = projection(width, x, y, seat, bend)
     part = np.zeros_like(dst)
     side = smooth(np.clip((u - 0.483) / 0.034, 0, 1))
     for i, amount in enumerate((1 - side, side)):

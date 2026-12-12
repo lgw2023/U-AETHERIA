@@ -90,6 +90,15 @@ def uvflow(a, b):
 
 
 class Head:
+    profile_min = 285
+
+    @staticmethod
+    def progress(k, v):
+        return (0.74 * v + 0.26 * v**3.35) if k else v + 0.38 * v * (1 - v)
+
+    def finish(self, k, u, q, x, y, rgb, weight):
+        return rgb, weight
+
     def __init__(self, bound):
         self.track = bound.track
         self.keys = [chart(i) for i in range(3)]
@@ -264,7 +273,7 @@ class Head:
         k = int(q >= 67.5)
         v = (q - 45) / 22.5 - k
         # Decelerate the orbit as projected lateral travel decreases.
-        u = (0.74 * v + 0.26 * v**3.35) if k else v + 0.38 * v * (1 - v)
+        u = self.progress(k, v)
         mesh = (1 - u) * self.keys[k] + u * self.keys[k + 1]
         self.mesh = mesh
         if q <= 45 or q >= 90:
@@ -276,7 +285,7 @@ class Head:
         else:
             rgb = dst.copy()
         if k:
-            region = np.s_[:, int(np.searchsorted(x[0], 285)) :]
+            region = np.s_[:, int(np.searchsorted(x[0], self.profile_min)) :]
             pixels, own = self.occlusion(u, mesh, x[region], y[region])
             rgb[region] = s.resolved(rgb[region], pixels, own[..., None])
         # Keep the frozen crown and the existing collar ownership partition.
@@ -289,6 +298,7 @@ class Head:
             * (1 - ramp(y, 437, 449))
             * np.where(neck, 1 - ramp(y, 410, 416), 1)
         )
+        rgb, w = self.finish(k, u, q, x, y, rgb, w)
         dst[:] = s.resolved(dst, rgb, w.astype("f")[..., None])
 
 

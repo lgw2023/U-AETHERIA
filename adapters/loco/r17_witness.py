@@ -52,10 +52,11 @@ def spacing(rig, args):
     w.save_json(args.out / "spacing.json", rows)
 
 
-def regression(rig, args):
+def regression(rig, args, *, bound=False):
     """Supply the historical pose lists directly, retaining the original clocks."""
     out = args.out
-    rig.renderer.tracks["head"] = Candidate(rig.renderer.tracks["head"])
+    if not bound:
+        rig.renderer.tracks["head"] = Candidate(rig.renderer.tracks["head"])
     observer = old.Contacts(rig)
     total = 0
     for name in args.groups:
@@ -220,8 +221,8 @@ def scan(rig, args):
     w.save_json(out / "reverse.json", reverse)
 
 
-def performance(rig, args):
-    head = Head(rig.renderer.tracks["head"])
+def performance(rig, args, factory=Head):
+    head = factory(rig.renderer.tracks["head"])
     rows = []
     for yaw in [70, 75, *np.linspace(68, 89.5, 24)]:
         start = perf_counter()
