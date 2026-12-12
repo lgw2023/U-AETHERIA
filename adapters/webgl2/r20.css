@@ -1,0 +1,35 @@
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#27263b;--line:#cec9bc;--accent:#8e571c;font:15px "PingFang SC",sans-serif;color:var(--ink);background:#f7f4eb}
+body{margin:0}
+header,.row,.actions,.ticks,dl{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{height:64px;padding:0 4vw;color:#fff8e2;background:var(--ink);font:12px Menlo,monospace;letter-spacing:.1em}
+header b{font:600 18px Georgia;letter-spacing:.13em;color:#f4cd86}
+#source{color:#f4cd86}
+main{display:grid;grid-template-columns:1fr minmax(340px,35%);max-width:1440px;margin:auto;min-height:calc(100vh - 64px)}
+section{isolation:isolate;position:relative;display:grid;place-items:center;overflow:hidden;background-color:#e3e4e3;background-image:radial-gradient(#45455c29 .85px,transparent .85px);background-size:18px 18px}
+section:before{content:"";position:absolute;width:78%;aspect-ratio:1;border-radius:100%;border:1px solid #faf7eb;outline:1px solid #faf7eb;outline-offset:8px;z-index:-1;background:#f5f2e996}
+section small,.status{position:absolute;left:28px}
+section small{top:26px}
+.status{bottom:32px;font-size:14px}
+i{display:inline-block;background:#38705d;border-radius:100%;width:8px;height:8px;margin-right:9px}
+canvas{position:relative;max-height:min(84vh,820px);width:min(95%,64vh);object-fit:contain}
+aside{padding:clamp(22px,2.3vw,38px) clamp(22px,3.4vw,60px);align-self:center}
+small,.sub,p,dt{font-size:12px;letter-spacing:.06em;color:#635e58}
+small{font-family:Menlo,monospace;letter-spacing:.18em}
+h1{font:500 44px "Songti SC",serif;margin:9px 0 24px}
+em{font:16px "PingFang SC";margin-left:10px;letter-spacing:.3em}
+fieldset{border:0;padding:0;margin:0;min-width:0}
+output{font:26px Georgia;color:var(--accent);font-variant-numeric:tabular-nums}
+button,select{font:inherit;color:inherit;background:transparent;padding:11px 6px;border:1px solid #bbb5a9;border-radius:5px;cursor:pointer}
+button{flex:1}
+select{padding:6px;font-size:14px}
+button:hover:enabled{background:#e5d9bf;color:#322735}
+button:disabled{opacity:.45;cursor:wait}
+input,progress{display:block;width:100%;accent-color:var(--accent);margin:14px 0 4px}
+progress{height:5px}
+.ticks button{padding:3px 0;border:0;font:12px Menlo;color:var(--accent)}
+.bar{border-top:1px solid var(--line);padding-top:16px;margin:20px 0 14px}
+.primary{background:var(--ink);color:white;border:0;width:100%;margin:18px 0 10px;padding:14px}
+dl{margin:18px 0}dd{font:14px Menlo;margin:6px 0}
+p{min-height:32px;line-height:1.6}
+@media(max-width:740px){main{display:block}header span:first-of-type{display:none}section{min-height:380px}canvas{width:65%;max-height:58vh}aside{max-width:540px;margin:auto}section small{display:none}}
