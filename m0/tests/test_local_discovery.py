@@ -498,6 +498,31 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
         self.assertFalse(self.sent)
 
+    async def test_owner_feedback_stays_local_under_full_message_grant(self):
+        self.grant(maximum=1)
+        reports = ("你刚才那个比喻我一下就听懂了。", "这回你又打了个比喻，挺清楚的。")
+        for report in reports:
+            source(self.store, self.scope, new_id(), report)
+        source(self.store, self.scope, new_id(), "只聊一次。你刚才的比喻很清楚。")
+        event = "我改完了两份合同，还差三份。"
+        source(self.store, self.scope, new_id(), event)
+        await self.advance()
+        self.assertEqual(self.sent, [event])
+        self.assertEqual(self.cmd("status")["used"], 1)
+        notes = [r for r in self.cmd("status")["items"] if r["kind"]=="observation"]
+        self.assertEqual([r["text"] for r in notes], list(reversed(reports)))
+        for row in notes:
+            self.assertIsNone(row["attempt_id"])
+            self.assertFalse(full_message_claim.discovery_input(row["text"]))
+            args = dict(self.scope._asdict(), source_event_id=row["source_event_id"])
+            preview = self.core.assisted.command(self.scope, "observation_source", args, valid_id)
+            self.assertEqual(preview["suggested_topic"], "observation.expression_style.analogy")
+            self.assertEqual(row["topic"], preview["suggested_topic"])
+        self.assertFalse(self.store.db.execute("SELECT 1 FROM role_observations").fetchone())
+        self.assertFalse(self.cmd("growth", field_id="expression_style")["items"])
+        self.cmd("ignore", source_event_id=notes[0]["source_event_id"])
+        self.assertEqual(self.cmd("status")["items"][1]["status"], "ignored")
+
     async def test_one_time_chat_is_separate_from_history_and_discovery(self):
         self.grant()
         self.other = self.scope

@@ -12,7 +12,7 @@ static NSString *reason(NSString *code) {
         @"busy": @"文字服务正在处理其他任务，请稍后再确认",
         @"source_already_reviewed": @"此来源已有处理记录，请查看原审核结果",
         @"source_ineligible": @"这条消息不符合角色行为观察条件",
-        @"ineligible_selection": @"请选择符合所选观察主题的本人完整陈述",
+        @"ineligible_selection": @"请选择你对她实际做法的完整描述。单纯要求她怎样做不算行为观察。",
         @"subject_unresolved": @"主体尚未确认",
         @"sensitive": @"受限信息无法晋升",
         @"proposal_unverified": @"未保存。此值超出当前主题可校验范围，草稿已保留",
@@ -1166,6 +1166,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     }];
 }
 
+- (void)observationTopicChanged:(NSPopUpButton *)sender {
+    _observationSheet.buttons.firstObject.enabled = (sender.selectedItem.representedObject != nil);
+}
+
 - (void)observe:(id)sender {
     NSDictionary *src = _source.selectedItem.representedObject;
     if (!src) return;
@@ -1174,7 +1178,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         if (r[@"error"]) { self->_notice.stringValue = reason(r[@"error"]); return; }
         NSAlert *alert = [NSAlert new];
         alert.messageText = @"记录角色行为观察";
-        alert.informativeText = @"在本人原文中选择完整陈述，并核对同回合回复。确认后，以你对当前角色已发生行为的报告提交审核。";
+        NSString *suggestion = stringValue(r[@"suggested_topic"]);
+        alert.informativeText = suggestion.length
+            ? @"本机根据你的原话预选了一个主题。请核对她实际做过的事和原文，主题可以改。确认后只提交待审。"
+            : @"选择你描述她实际做法的完整陈述，核对回复和主题。确认后只提交待审。";
         [alert addButtonWithTitle:@"我确认并提交待审"];
         [alert addButtonWithTitle:@"取消"];
         NSTextView *(^reader)(NSString *) = ^NSTextView *(NSString *content) {
@@ -1190,7 +1197,14 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
             NSString *field = [topic[@"field"] isEqual:@"expression_style"] ? @"表达风格" : @"互动偏好";
             [topics addItemWithTitle:[NSString stringWithFormat:@"%@ · %@",field,topic[@"label"]]];
             topics.lastItem.representedObject = topic[@"id"];
+            if ([suggestion isEqual:topic[@"id"]]) [topics selectItem:topics.lastItem];
         }
+        if (!suggestion.length) {
+            [topics addItemWithTitle:@"请选择观察主题"];
+            [topics selectItem:topics.lastItem];
+        }
+        topics.target = self;
+        topics.action = @selector(observationTopicChanged:);
         NSView *panel = [[NSView alloc] initWithFrame:NSMakeRect(0,0,440,227)];
         NSArray *views = @[reader(r[@"reply"]), original];
         for (NSUInteger n=0; n<2; n++) {
@@ -1207,11 +1221,13 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         alert.accessoryView = panel;
         self->_observationSheet = alert;
         self->_observationTopics = topics;
+        [self observationTopicChanged:topics];
         [original setSelectedRange:NSMakeRange(0,original.string.length)];
         NSUInteger generation = self->_revision;
         [alert beginSheetModalForWindow:self->_window completionHandler:^(NSModalResponse response) {
             self->_observationSheet = nil; self->_observationTopics = nil;
             if (response != NSAlertFirstButtonReturn || generation != self->_revision || !self->_window.visible) return;
+            if (!topics.selectedItem.representedObject) return;
             NSRange range = original.selectedRange;
             if (!range.length) { self->_notice.stringValue = @"请选择完整观察原文"; return; }
             NSUInteger start = [[original.string substringToIndex:range.location] lengthOfBytesUsingEncoding:NSUTF32LittleEndianStringEncoding]/4;
@@ -1683,7 +1699,10 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     NSString *action = command[@"memory"];
     if ([action isEqual:@"captureAccepted"] && _accepted) captureGuidance(@[_notice,_viewAccepted,_reviewAccepted], @"accepted.png");
     if ([action isEqual:@"confirm_observation"] && _observationSheet) {
-        [_observationTopics selectItemAtIndex:[command[@"index"] integerValue]];
+        if (command[@"index"]) {
+            [_observationTopics selectItemAtIndex:[command[@"index"] integerValue]];
+            [self observationTopicChanged:_observationTopics];
+        }
         [_observationSheet.buttons.firstObject performClick:nil];
     } else if ([action isEqual:@"measure"] && _window.visible) {
         NSUInteger index = [command[@"screen"] unsignedIntegerValue];
@@ -1727,7 +1746,8 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         if ([command[@"double"] boolValue] && button.enabled) [button performClick:nil];
     }
     @synchronized(self) {
-        return @{@"cognition_sheet":_cognitionSheet.messageText ?: @"", @"cognition_state":_cognitionSheet.informativeText ?: @"", @"observation_sheet":@(_observationSheet != nil), @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
+        return @{@"cognition_sheet":_cognitionSheet.messageText ?: @"", @"cognition_state":_cognitionSheet.informativeText ?: @"", @"observation_sheet":@(_observationSheet != nil),
+            @"observation_topic":_observationTopics.selectedItem.representedObject ?: @"", @"visible":@(_window.visible), @"window":@(_window.windowNumber), @"busy":@(_busy),
             @"service_revision":_serviceRevision ?: @"", @"can_view":@(_viewAccepted.enabled), @"can_review":@(_reviewAccepted.enabled), @"use_preview":@(_recallPlan != nil),
             @"title":_role.stringValue ?: @"", @"summary":_summary.stringValue ?: @"", @"notice":_notice.stringValue ?: @"",
             @"sources":_source.itemTitles ?: @[], @"items":_items.itemTitles ?: @[], @"target":_target[@"id"] ?: @"",

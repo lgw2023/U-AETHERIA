@@ -19,14 +19,8 @@ def classify(text):
             except Rejected:
                 return None
             return "owner_fact", topic
-    if text.startswith(("我注意到你", "我观察到你", "刚才你", "这次你", "你刚才", "你刚听完", "你这次")):
-        for topic in role_observation.TOPICS:
-            try:
-                role_observation.selection(text, 0, len(text), topic)
-            except Rejected:
-                continue
-            return "observation", topic
-    return None
+    topics = role_observation.report_topics(text)
+    return ("observation", topics[0]) if topics else None
 
 
 def discover(store, operation, clock=now_ms):
@@ -49,16 +43,16 @@ def discover(store, operation, clock=now_ms):
                        WHERE scope_id=? AND enabled=1 AND starts_at<=? AND expires_at>? AND after_seq<?""",
                        (row["id"], now, now, row["history_seq"])).fetchone()
     rules = RULES
-    if grant and grant["purpose"] in (full_message_claim.PURPOSE, full_message_claim.LEGACY_PURPOSE):
+    match = classify(row["content"])
+    if (grant and grant["purpose"] in (full_message_claim.PURPOSE, full_message_claim.LEGACY_PURPOSE)
+            and (not match or match[0] != "observation")):
         if not full_message_claim.discovery_input(row["content"]):
             return
         match = ("full_message", "")
         rules = (full_message_claim.LEGACY_RULES if grant["purpose"] == full_message_claim.LEGACY_PURPOSE
                  else full_message_claim.RULES)
-    else:
-        match = classify(row["content"])
-        if not match:
-            return
+    if not match:
+        return
     db.execute("UPDATE cognition_opportunities SET status='expired' WHERE status='pending' AND expires_at<=?", (now,))
     counts = db.execute("SELECT count(*),count(*) FILTER(WHERE character_id=?) FROM cognition_opportunities WHERE status='pending'",
                         (row["character_id"],)).fetchone()

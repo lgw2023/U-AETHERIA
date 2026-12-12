@@ -174,3 +174,17 @@ test('advice, consent and saved settings are distinct in chat', () => {
   assert.match(prompt, /主动陪伴/)
   assert.doesNotMatch(prompt, /缺少明确承诺时只说/)
 })
+
+test('a specified episode with no basis does not invite a second disambiguation', () => {
+  const ambiguous = conversationInstructions(doc, '还记得我们一起散步吗？')
+  assert.match(ambiguous, /指哪一次/)
+  for (const question of ['散步那回，后来怎么样了？', '第一次种薄荷，发生了什么？', '我说的是后来那次。']) {
+    const prompt = conversationInstructions(doc, question)
+    assert.doesNotMatch(prompt, /指哪一次|指哪件事/)
+    assert.match(prompt, /记不清/)
+    assert.ok(!prompt.includes(question))
+  }
+  assert.equal(conversationInstructions(doc, '后来你觉得我应该怎么办？'), ambiguous)
+  const source = { ...doc, memory: [{ type: 'summary', content: '原文' }] }
+  assert.equal(conversationInstructions(source, '第一次种薄荷，发生了什么？'), conversationInstructions(source))
+})

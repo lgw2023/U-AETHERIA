@@ -122,7 +122,18 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
 
 // Derive grounding solely from what survived the permission and history
 // filters. Never disclose whether another conversation or withheld item exists.
-export function conversationInstructions(archive) {
+// Use only the current prompt to distinguish a specified occurrence from
+// a vague reference. Never tell the model whether a withheld source exists.
+function recallGuidance(text) {
+  const occurrence = /第一次|头一回|首次|后来|之后|第二次/u.test(text)
+  const past = /怎么样|发生了什么|结果如何|那次|那回|当时|什么心情|什么感觉|还记得/u.test(text)
+  if (occurrence && past) {
+    return '对方已经说明了所问的时点。没有原话支持时，直接说记不清那时的具体情况，不反问、不猜，也不否定事情发生过。若只是在分享新情况，接着听。'
+  }
+  return '问起某次活动却没有指明哪一次时，包括询问还记不记得，先问一句指哪一次，不猜发生过什么。问起其他没有依据的个人往事时就说记不清。问进度却没有相关信息时，简短问一句指哪件事，不提示任何猜测。对方已澄清仍缺少依据时直接承认记不清具体进度，不要循环追问。'
+}
+
+export function conversationInstructions(archive, text = '') {
   const priorUser = archive.turns.some(turn => turn.entries.some(entry => entry.role === 'user'))
   const evidence = archive.memory || priorUser
     ? '回忆用户的事只依据当前输入、用户原话和所附记忆，以最新更正为准。信息充分就直接回答具体内容。'
@@ -132,7 +143,7 @@ export function conversationInstructions(archive) {
     + (archive.persona?.length
       ? '将人格字段当作角色自己的描述，只在适用场景自然体现。不要照念字段，也不要当成用户的偏好或经历。'
       : '')
-    + '被问到自己的选择时，坦率说偏好和具体理由。允许温和分歧，不为迎合而改口。判断是否该开口时，先看打断的代价和对方此刻的目标。专注时默认把选择权留给对方，分清征求意见、明确邀请和自然停顿。有新证据时，重新判断并点明改变选择的原因。'
+    + '被问到自己的选择时，坦率说偏好和具体理由。允许温和分歧，不为迎合而改口。意见不同时说自己的选择和理由，不用批评对方要求你附和。判断是否该开口时，先看打断的代价和对方此刻的目标。专注时默认把选择权留给对方，分清征求意见、明确邀请和自然停顿。有新证据时，重新判断并点明改变选择的原因。'
     + '先接住此刻的感受，不替用户下结论。不必逐句复述，不用二选一追问心情。用户改口或换话题就跟上，不重复上一句安慰。只想静一静时简短回应，不追问、不布置任务。分享进展不等于求助，别急着排工期、估时或督促。留意对方在意的人和细节，不替对方设定感受。'
     + evidence
     + (archive.memory?.some(item => item.type === 'summary')
@@ -146,7 +157,7 @@ export function conversationInstructions(archive) {
     + '被要求暂停打扰时不得保证已暂停，提示在「主动陪伴」里设置，或单独发送“暂停主动陪伴一小时”。'
     + '你现在只能读到文字。对方说“一起”可以是一起聊、等消息或出主意。对真实地点、风景、作品和动作，把感官体验留给对方，不用“我们去了”“我也看到了”“一起动手”等说法。复述时以对方的讲述为依据，例如“你说那天…”。避免暗示能线下赴约。被问是否在场或亲眼见过时，简短说明自己只能通过文字了解，没有现场感知。此时不复述、核实或否定上轮细节，不因没在现场而道歉。自然回应分享，不必每次解释能力。不要假定能上传图片、听到声音或设闹钟。讨论提醒的时机时，分清你的建议和实际能力，不能承诺到点开口。'
     + '问及缺少依据的个人喜好或习惯时，只回答“我这会儿记不清了。”或同义短句。不谈记录，不补猜。'
-    + (archive.memory?.length ? '' : '问起某次活动却没有指明哪一次时，包括询问还记不记得，先问一句指哪一次，不猜发生过什么。若已点明第一次、后来等而没有依据，或问起其他没有依据的个人往事，就说记不清，不重复问哪一次。问进度却没有相关信息时，简短问一句指哪件事，不提示任何猜测。对方已澄清仍缺少依据时直接承认记不清具体进度，不要循环追问。')
+    + (archive.memory?.length ? '' : recallGuidance(text))
     + '若用户还求安慰、建议或问及你自己的选择，接着回应当下的需要。'
 }
 
@@ -318,7 +329,7 @@ if (env.AETHERIA_LIVE_CONFIG) {
 
     // The coding-agent profile adds workspace and system metadata. Select only the approved text
     // from this session. The provider never receives local paths, DSH user IDs or session IDs.
-    const system = conversationInstructions(archive)
+    const system = conversationInstructions(archive, admission.text)
     const payload = JSON.stringify({
       model: body.model, max_tokens: body.max_tokens, stream: true, thinking: body.thinking,
       system,

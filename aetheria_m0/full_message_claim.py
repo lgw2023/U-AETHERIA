@@ -116,6 +116,10 @@ def discovery_input(text):
     from .memory_relevance import current_only
     if not eligible_source(text) or current_only(text):
         return False
+    # Apply the same exclusion to pending full-message work at dispatch.
+    from . import role_observation
+    if role_observation.report_topics(text):
+        return False
     if len(text) > 120:
         return True
     from . import progress_dialogue, shared_scene
