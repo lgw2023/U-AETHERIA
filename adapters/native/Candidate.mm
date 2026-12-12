@@ -9,6 +9,9 @@
 #include "PetPanel.inc"
 
 typedef void (^Reply)(id, NSString *);
+#include "Channel.inc"
+static dispatch_queue_t logger;
+static dispatch_semaphore_t capacity;
 static void record(NSString *kind, NSDictionary *data) {
     NSDictionary *event = @{
         @"native" : kind,
@@ -16,12 +19,16 @@ static void record(NSString *kind, NSDictionary *data) {
         @"wall" : @(NSDate.date.timeIntervalSince1970),
         @"data" : data
     };
-    NSData *json = [NSJSONSerialization dataWithJSONObject:event options:0 error:nullptr];
-    if (!json)
+    if (dispatch_semaphore_wait(capacity, DISPATCH_TIME_NOW))
         abort();
-    fwrite(json.bytes, 1, json.length, stdout);
-    fputc('\n', stdout);
-    fflush(stdout);
+    dispatch_async(logger, ^{
+      NSData *json = [NSJSONSerialization dataWithJSONObject:event options:0 error:nullptr];
+      if (!json)
+          abort();
+      fwrite(json.bytes, 1, json.length, stdout);
+      fputc('\n', stdout);
+      dispatch_semaphore_signal(capacity);
+    });
 }
 static void after(double t, dispatch_block_t action) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, t * NSEC_PER_SEC), dispatch_get_main_queue(), action);
@@ -47,6 +54,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     NSWindow *_cover;
     NSURL *_url;
     NSInteger _epoch, _restart;
+    BOOL _poseBusy;
     BOOL _live, _finishing, _ready;
     NSView *_stage;
     MetalOutput *_output;
@@ -86,8 +94,8 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 - (void)dispatch:(NSString *)action {
     if (!_ready || !_live || _finishing)
         return;
-    if ([action isEqual:@"hide"])
-        _output.surface.hidden = YES;
+    if ([action isEqual:@"hide"] || [action isEqual:@"stop"] || [action isEqual:@"quit"])
+        [_output invalidate:_output.floorEpoch + 1];
     [_view callAsyncJavaScript:@"window.control(command)"
                      arguments:@{@"command" : action}
                        inFrame:nil
@@ -113,13 +121,13 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     _url = [NSURL URLWithString:_config[@"url"]];
     _folder = _config[@"out"];
     _live = [_config[@"mode"] isEqual:@"live"];
-    _panel =
-        [[PetPanel alloc] initWithContentRect:NSMakeRect(0, 0, 186, 248)
-                                    styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel |
-                                              NSWindowStyleMaskMiniaturizable
-                                      backing:NSBackingStoreBuffered
-                                        defer:NO];
-    _panel.title = @"栖光 · R22 隔离候选";
+    _panel = [[PetPanel alloc]
+        initWithContentRect:NSMakeRect(0, 0, 186, 248)
+                  styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel |
+                            NSWindowStyleMaskMiniaturizable
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    _panel.title = @"栖光 · R23 隔离候选";
     _panel.opaque = NO;
     _panel.backgroundColor = NSColor.clearColor;
     _panel.hasShadow = NO;
@@ -214,6 +222,9 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     [_panel close];
     record(@"closed", @{@"code" : @(code), @"epoch" : @(_epoch)});
     after(.35, ^{
+      dispatch_sync(logger, ^{
+        fflush(stdout);
+      });
       exit(code);
     });
 }
@@ -374,6 +385,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 - (void)userContentController:(WKUserContentController *)controller
       didReceiveScriptMessage:(WKScriptMessage *)message
                  replyHandler:(Reply)reply {
+    double entry = CACurrentMediaTime() * 1000;
     WKSecurityOrigin *origin = message.frameInfo.securityOrigin;
     if (_finishing || message.webView != _view || !message.frameInfo.mainFrame ||
         ![origin.host isEqual:_url.host] || ![origin.protocol isEqual:@"http"] ||
@@ -385,12 +397,59 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     NSDictionary *body = message.body;
     NSString *kind = body[@"kind"];
     NSDictionary *data = body[@"data"];
-    if ([kind isEqual:@"pixels"]) {
-        reply(@([_output show:data]), nil);
+    if ([kind isEqual:@"clock"]) {
+        reply(@{@"entry" : @(entry), @"exit" : @(CACurrentMediaTime() * 1000)}, nil);
         return;
     }
-    if ([kind isEqual:@"invalidate"])
-        [_output invalidate:[data[@"epoch"] integerValue]];
+    if ([kind isEqual:@"cut"] && [_config[@"mode"] isEqual:@"disconnect"]) {
+        shutdown(channel, SHUT_RDWR);
+        reply(@YES, nil);
+        return;
+    }
+    if ([kind isEqual:@"pose"]) {
+        if (!_ready || _poseBusy || ![_config[@"options"][@"pose"] isEqual:@"direct"]) {
+            reply(nil, @"unexpected pose");
+            return;
+        }
+        _poseBusy = YES;
+        NSInteger epoch = _epoch;
+        dispatch_async(io, ^{
+          NSDictionary *r = poseReply(data[@"body"]);
+          dispatch_async(dispatch_get_main_queue(), ^{
+            self->_poseBusy = NO;
+            if (r && epoch == self->_epoch && self->_ready)
+                reply(r, nil);
+            else
+                reply(nil, @"pose channel retired");
+          });
+        });
+        return;
+    }
+    if ([kind isEqual:@"pixels"]) {
+        if (!_ready) {
+            reply(nil, @"not ready");
+            return;
+        }
+        [_output show:data entry:entry reply:reply];
+        return;
+    }
+    if ([kind isEqual:@"invalidate"] && [data[@"session"] isEqual:_output.session]) {
+        NSInteger floor = [data[@"epoch"] integerValue];
+        if ([data[@"clear"] boolValue])
+            [_output invalidate:floor];
+        else
+            _output.floorEpoch = MAX(_output.floorEpoch, floor);
+        record(@"invalidated", @{
+            @"epoch" : @(floor),
+            @"blank" : @(!_output.surface),
+            @"requested" : data[@"requested"],
+            @"session" : _output.session
+        });
+    }
+    if ([kind isEqual:@"advance"] && [data[@"session"] isEqual:_output.session] &&
+        [data[@"epoch"] integerValue] == _output.floorEpoch) {
+        _output.generation = MAX(_output.generation, [data[@"generation"] integerValue]);
+    }
     if ([kind isEqual:@"sample"]) {
         NSString *s = data[@"label"];
         if (!s.length || s.length > 32 ||
@@ -408,20 +467,34 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
         [self sample:s reply:reply];
         return;
     }
-    if (!_live || ![kind isEqual:@"frame"])
+    if (!_live || ![@[ @"frame", @"pixelTrace" ] containsObject:kind])
         record(@"web", body);
     if ([kind isEqual:@"options"]) {
         NSMutableDictionary *options = [_config[@"options"] mutableCopy];
+        options[@"windowId"] = @(_epoch);
         if (_restart && !_live)
             options[@"mode"] = @"recovered";
         reply(options, nil);
         return;
     }
     if ([kind isEqual:@"ready"]) {
+        if (_ready) {
+            reply(nil, @"duplicate ready");
+            return;
+        }
+        _output.session = data[@"session"];
+        __weak Candidate *owner = self;
+        _output.failed = ^{
+          [owner finish:7];
+        };
+        _output.serial = [_config[@"options"][@"pixels"] isEqual:@"serial"];
+        _output.pressure =
+            [@[ @"pressure", @"fault", @"exitTest", @"disconnect" ] containsObject:_config[@"mode"]];
+        _output.budget = [_config[@"options"][@"budget"] integerValue];
         _ready = YES;
-        _output.audit = [_config[@"mode"] isEqual:@"observe"];
+        _output.audit = [@[ @"observe", @"pairs", @"control" ] containsObject:_config[@"mode"]];
     }
-    if ([kind isEqual:@"begin"] && _output.audit)
+    if ([kind isEqual:@"begin"] && [_config[@"mode"] isEqual:@"observe"])
         after(.3, ^{
           [self observe:0];
         });
@@ -454,12 +527,23 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
 
 int main() {
     @autoreleasepool {
-        NSDictionary *config =
-            [NSJSONSerialization JSONObjectWithData:[NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile]
-                                            options:0
-                                              error:nullptr];
+        NSDictionary *config = [NSJSONSerialization
+            JSONObjectWithData:[NSFileHandle.fileHandleWithStandardInput readDataToEndOfFile]
+                       options:0
+                         error:nullptr];
         if (!config)
             return 1;
+        logger = dispatch_queue_create("r23.log", DISPATCH_QUEUE_SERIAL);
+        capacity = dispatch_semaphore_create(1024);
+        setvbuf(stdout, nullptr, _IOFBF, 65536);
+        io = dispatch_queue_create("r23.io", dispatch_queue_attr_make_with_qos_class(
+                                                 DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+        channel = [config[@"channel"] intValue];
+        int yes = 1;
+        struct timeval timeout = {3, 0};
+        setsockopt(channel, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
+        setsockopt(channel, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        setsockopt(channel, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
         NSApplication *app = [NSApplication sharedApplication];
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
         Candidate *candidate = [Candidate new];

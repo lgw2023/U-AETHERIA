@@ -1,4 +1,4 @@
-import { Candidate, calibrate, now, delay } from './candidate.mjs';
+import { Candidate, now, delay } from './candidate.mjs';
 
 const port = window.webkit?.messageHandlers?.candidate;
 const log = (kind, data = {}) => {
@@ -17,22 +17,40 @@ const tick = async (...commands) => {
 };
 const checkFrame = async (label) => {
   await pet.drain();
+  await pet.bridge.flush();
   // Give WebKit a compositing opportunity, then observe the window separately.
   await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   await delay(120);
-  await log('sample', { label, png: stage.toDataURL(), sequence: pet.ack?.[1] });
+  await log('sample', { label, png: stage.toDataURL(), sequence: pet.canvasAck?.[1] });
 };
-async function pairs() {
+async function pairs(full) {
   const studio = pet.studio;
   for (const i of await (await fetch('/pairs')).json()) {
     const frame = await (await fetch('/pairs/' + i)).json();
     const parts = [];
+    const row = {
+      created: now(),
+      due: now(),
+      critical: true,
+      epoch: pet.epoch,
+      session: pet.session,
+      windowId: pet.options.windowId,
+      generation: 0,
+      sequence: studio.sequence + 1,
+    };
+    if (!pet.canvasAck) await log('advance', row);
+    pet.canvasAck = [0, row.sequence];
     const draw = studio.draw(frame, 0, studio.sequence + 1, false, (id, g) => {
       const { rect } = frame.layers.find((l) => l.id === id);
       parts.push(g.read(true, 0, rect));
     });
     assert(draw, 'pair draw');
     parts.push(studio.read());
+    if (!full) {
+      pet.display.clearRect(0, 0, stage.width, stage.height);
+      pet.display.drawImage(studio.canvas, 0, 0);
+      assert(await pet.enqueue(row), 'pair commit');
+    }
     const response = await fetch('/pixels/' + i, { method: 'POST', body: new Blob(parts) });
     assert(response.ok, 'failed pair transfer ' + i);
     await log('pair', { i, yaw: frame.yaw, layers: parts.length - 1 });
@@ -79,7 +97,7 @@ async function exercise() {
   await log('cycle', { action: 'hide' });
   await tick('show');
   assert(stage.toDataURL() === hash && !pet.present(held, old), 'old frame on show');
-  await log('held', { blank, held: held.generation, restored: pet.ack[0], staleRejected: true });
+  await log('held', { blank, held: held.generation, restored: pet.canvasAck[0], staleRejected: true });
   await tick('resume');
   await until('Walking');
   await tick('stop');
@@ -116,6 +134,61 @@ async function exercise() {
   await log('late', { rejected: true });
 }
 
+async function waitActive() {
+  const end = now() + 1500;
+  while (!pet.bridge.active && now() < end) await delay(1);
+  assert(pet.bridge.active, 'no active pixels');
+  await delay(12);
+}
+async function pressure() {
+  await tick('play');
+  await until('Walking');
+  for (const ms of [50, 100, 300, 650, 650]) {
+    await pet.bridge.flush();
+    pet.injection = { replyDelay: ms };
+    const first = await tick();
+    const start = now();
+    while (now() - start < ms + 60) {
+      await delay(25);
+      await tick();
+    }
+    await pet.bridge.flush();
+    const last = pet.last.sequence;
+    assert(last > first.sequence && last === pet.bridge.committed[1], 'backlog');
+    await log('pressure', { ms, first: first.sequence, last, elapsed: now() - start });
+  }
+  pet.injection = { busy: true };
+  await tick();
+  await pet.bridge.flush();
+  for (const action of ['hide', 'resize', 'stop', 'revoke']) {
+    await pet.bridge.flush();
+    pet.injection = { inject: 300 };
+    const old = await tick();
+    await waitActive();
+    const at = now();
+    if (action === 'resize') {
+      await pet.resize(372);
+      await log('size', { width: 372 });
+    } else if (action === 'revoke') {
+      const release = await pet.retire();
+      await log('release', release);
+    } else await tick(action);
+    const elapsed = now() - at;
+    const blank = !pet.display.getImageData(0, 0, stage.width, stage.height).data.some(Boolean);
+    if (action !== 'stop') assert(blank, 'not blank');
+    await pet.bridge.flush();
+    assert(pet.bridge.committed[1] !== old.sequence, 'retired commit');
+    await log('retirement', { action, sequence: old.sequence, at, elapsed, blank });
+    if (action === 'hide') await tick('show');
+    if (action === 'stop') {
+      await until('Idle');
+      assert(pet.bridge.committed[1] === pet.last.sequence, 'stable stop');
+      await log('stable', { sequence: pet.last.sequence, mode: pet.last.mode });
+      await tick('play');
+      await until('Walking');
+    }
+  }
+}
 // A single lease supplies both cameras, both feet, and both renderers.
 async function run(options) {
   const { mode, duration, hz, actions = [] } = options;
@@ -128,13 +201,23 @@ async function run(options) {
     entry = 0,
     draws = 0;
   const period = 1000 / hz;
+  let syncing = null,
+    syncError;
   await log('begin', { start, wall: Date.now(), hz, mode, duration, width: stage.width });
   while (now() - start < duration && !pet.dead && !pet.quit) {
     if (now() < due - 0.5) await delay(due - now() - 0.5);
-    if (now() >= nextSync) {
-      pet.sync = await calibrate();
-      await log('sync', pet.sync);
+    if (!syncing && now() >= nextSync) {
       nextSync = now() + 30000;
+      syncing = pet
+        .clock()
+        .then(() => log('sync', pet.sync))
+        .then(() => {
+          syncing = null;
+        })
+        .catch((e) => {
+          pet.dead = true;
+          syncError = e;
+        });
     }
     const t = now(),
       dt = t - start;
@@ -171,7 +254,7 @@ async function run(options) {
         wait = 'front';
       }
     }
-    const frame = await pet.step(t);
+    const frame = await pet.step(t, due);
     if (frame) {
       draws++;
       if (frame.mode !== lastMode) {
@@ -184,24 +267,51 @@ async function run(options) {
     due += period;
     if (now() - due > period) due = now();
   }
+  await syncing;
+  if (syncError) throw syncError;
+  await pet.bridge.flush();
   await log('end', { draws, start, elapsed: now() - start, wall: Date.now() });
 }
 
 async function main() {
   const options = await log('options', { userAgent: navigator.userAgent, scale: devicePixelRatio });
   const { mode, width, warm } = options;
-  await pet.boot(width, warm);
+  await pet.boot(width, warm, options);
   await log('sync', pet.sync);
   await log('ready', { session: pet.session, width });
-  if (mode === 'pairs') await pairs();
-  else if (mode === 'control') await exercise();
+  if (mode === 'pairs' || mode === 'history') await pairs(mode === 'history');
+  else if (mode === 'pressure') await pressure();
+  else if (mode === 'exitTest' || mode === 'disconnect') {
+    await tick({ yaw: 0 });
+    pet.injection = { inject: 250 };
+    const old = tick({ yaw: 45 });
+    await waitActive();
+    if (mode === 'disconnect') {
+      await log('cut');
+      let failed = false;
+      try {
+        await log('pose', { body: JSON.stringify({ key: pet.key, time: now() }) });
+      } catch {
+        failed = true;
+      }
+      assert(failed, 'unexpected connection');
+      await log('disconnected', { failed });
+    }
+    await log('release', await pet.retire());
+    assert(!(await old), 'retired');
+    await pet.bridge.flush();
+  } else if (mode === 'control') await exercise();
   else if (mode === 'probe' || mode === 'recovered' || mode === 'fault') {
     await tick({ yaw: mode === 'recovered' ? 0 : 45 });
     await checkFrame(mode);
     if (mode === 'fault') {
       const ext = pet.studio.gl.getExtension('WEBGL_lose_context');
       assert(ext, 'context loss injection unavailable');
+      pet.injection = { inject: 300 };
+      const old = tick({ yaw: 67.5 });
+      await waitActive();
       ext.loseContext();
+      await old;
       return;
     }
   } else {
@@ -210,6 +320,7 @@ async function main() {
       window.control = (c) => {
         if (c === 'quit') {
           options.duration = 0;
+          pet.invalidate();
           pet.quit = true;
           return;
         }
@@ -218,7 +329,7 @@ async function main() {
     }
     await run(options);
   }
-  await log('release', await pet.retire());
+  if (!pet.dead) await log('release', await pet.retire());
   await log('done');
 }
 main().catch((e) => log('failure', { reason: String(e), stack: e.stack }));

@@ -2,6 +2,8 @@
 
 import json
 import secrets
+import struct
+import hashlib
 import socket
 import threading
 import time
@@ -27,6 +29,7 @@ MODULES = {
     "/r21.frag": WEBGL / "r21.frag",
     "/r21.mjs": WEBGL / "r21.mjs",
     "/candidate.mjs": HERE / "candidate.mjs",
+    "/bridge.mjs": HERE / "bridge.mjs",
     "/driver.mjs": HERE / "driver.mjs",
 }
 SHARED = frozenset(
@@ -60,14 +63,19 @@ def load(args):
     return model, {"right": catalog["right"]}, views
 
 
-def witnesses(model, root):
+def witnesses(model, root, full=False):
     from adapters.webgl2.r20_check import inputs, packets
 
     cases = list(inputs(root))
+    if full:
+        assert len(cases) == 1642 and sum(c[-1] for c in cases) == 1715
+        return dict(enumerate(packets(model, cases)))
     return {i: next(packets(model, [cases[i]])) for i in FOCUS}
 
 
-def server_for(model, catalog, views, out, cases=None, persistent=True, fast=False):
+def server_for(
+    model, catalog, views, out, cases=None, persistent=True, fast=False, frozen=None
+):
     pack = encode
     if fast:
         import orjson
@@ -96,6 +104,66 @@ def server_for(model, catalog, views, out, cases=None, persistent=True, fast=Fal
     writes = deque(maxlen=128)
     stats = dict(leases=0, retired=0, replaced=0, requests=0)
     transfers = (out / "transport.jsonl").open("x")
+
+    slot = None
+
+    def sample(msg):
+        nonlocal lease, key, slot
+        if not lease or key != msg.get("key"):
+            raise LookupError
+        data = lease.sample(msg)
+        packet = lease.clock.in_flight
+        if packet and packet.turn and packet.turn.ended:
+            data["boundary"] = True
+        stats["requests"] += 1
+        if data.get("retired"):
+            lease = key = slot = None
+            stats["retired"] += 1
+        return data
+
+    def written(msg, size, accepted):
+        done = ms()
+        with lock:
+            writes.append([msg.get("session"), msg.get("id"), size, accepted, done])
+            if len(writes) >= 100:
+                batch = list(writes)
+                writes.clear()
+            else:
+                return
+        transfers.write(json.dumps(batch) + "\n")
+
+    # One inherited stream, no listening address. One response per request.
+    def pipe(conn):
+        nonlocal slot
+        with conn, conn.makefile("rb") as stream:
+            while line := stream.readline(4097):
+                accepted = ms()
+                if len(line) > 4096 or not line.endswith(b"\n"):
+                    return
+                msg = json.loads(line)
+                pose = "ticket" not in msg
+                with lock:
+                    begin = ms()
+                    if pose:
+                        try:
+                            data = sample(msg)
+                        except LookupError:
+                            data = None
+                    else:
+                        data = None
+                        if slot and slot[:2] == (msg["ticket"], msg["frame"]):
+                            data = slot[2]
+                            slot = None
+                    end = ms()
+                raw = data or b""
+                if pose and data:
+                    body = pack(data)
+                    encoded = ms()
+                    raw = encode([accepted, begin, end, encoded, ms()]) + b"\n" + body
+                conn.sendall(struct.pack("!I", len(raw)))
+                conn.sendall(raw)
+                if pose and data:
+                    written(msg, len(body), accepted)
 
     class Local(FullBodyWorkshop):
         protocol_version = "HTTP/1.1" if persistent else "HTTP/1.0"
@@ -162,7 +230,7 @@ def server_for(model, catalog, views, out, cases=None, persistent=True, fast=Fal
             return self.send_error(404)
 
         def do_POST(self):
-            nonlocal lease, key
+            nonlocal lease, key, slot
             accepted = ms()
             if (
                 not self.allowed()
@@ -173,6 +241,47 @@ def server_for(model, catalog, views, out, cases=None, persistent=True, fast=Fal
             if not size.isdecimal() or self.headers.get("Transfer-Encoding"):
                 return self.send_error(400)
             size = int(size)
+            if self.path == "/slot":
+                if size not in (186 * 248 * 4, 372 * 496 * 4, 564 * 728 * 4):
+                    return self.send_error(400)
+                try:
+                    frame = json.loads(self.headers.get("X-Frame", ""))
+                    if (
+                        not isinstance(frame, dict)
+                        or not isinstance(frame.get("session"), str)
+                        or not all(
+                            type(frame.get(k)) is int and frame[k] >= 0
+                            for k in ("epoch", "generation", "sequence", "windowId")
+                        )
+                        or set(frame)
+                        != {"windowId", "session", "epoch", "generation", "sequence"}
+                        or len(self.headers["X-Frame"]) > 512
+                    ):
+                        raise ValueError
+                except (ValueError, TypeError):
+                    return self.send_error(400)
+                old = self.headers.get("X-Lease")
+                if not key or old != key:
+                    return self.send_error(410)
+                raw = self.rfile.read(size)
+                if len(raw) != size:
+                    return self.send_error(400)
+                ticket = secrets.token_hex(16)
+                with lock:
+                    # One writer. A rejected ticket may never have been fetched.
+                    # Only a newer sequence or an explicit retry can replace it.
+                    if old != key or (
+                        slot is not None
+                        and (
+                            slot[1]["session"] != frame["session"]
+                            or slot[1]["sequence"] > frame["sequence"]
+                            or slot[1]["epoch"] > frame["epoch"]
+                            or slot[1]["generation"] > frame["generation"]
+                        )
+                    ):
+                        return self.send_error(409)
+                    slot = (ticket, frame, raw)
+                return self.send_data(ticket.encode(), "text/plain")
             if (
                 cases
                 and self.path.startswith("/pixels/")
@@ -188,6 +297,26 @@ def server_for(model, catalog, views, out, cases=None, persistent=True, fast=Fal
                 body = self.rfile.read(size)
                 if len(body) != size:
                     return self.send_error(400)
+                if frozen:
+                    import zstandard
+
+                    archive = frozen / "verified" / "gpu" / f"{i}.zst"
+                    prior = zstandard.decompress(archive.read_bytes())
+                    same = prior == body
+                    with (out / "history.jsonl").open("a") as log:
+                        print(
+                            json.dumps(
+                                dict(
+                                    i=i,
+                                    layers=len(rects),
+                                    same=same,
+                                    sha=hashlib.sha256(body).hexdigest(),
+                                )
+                            ),
+                            file=log,
+                        )
+
+                    return self.send_data(b"{}")
                 stem = out / str(i)
                 stem.with_suffix(".meta").write_bytes(
                     encode(
@@ -209,16 +338,13 @@ def server_for(model, catalog, views, out, cases=None, persistent=True, fast=Fal
                     elif self.path == "/lease":
                         if lease is not None:
                             stats["replaced"] += 1
+                        slot = None
                         key = secrets.token_urlsafe()
                         lease = Lease(views, model)
                         stats["leases"] += 1
                         data = dict(key=key)
                     elif self.path == "/pose" and lease and key == msg.get("key"):
-                        data = lease.sample(msg)
-                        stats["requests"] += 1
-                        if data.get("retired"):
-                            lease = key = None
-                            stats["retired"] += 1
+                        data = sample(msg)
                     else:
                         return self.send_error(410)
                     end = ms()
@@ -235,16 +361,11 @@ def server_for(model, catalog, views, out, cases=None, persistent=True, fast=Fal
             )
             self.end_headers()
             self.wfile.write(body)
-            done = ms()
-            with lock:
-                writes.append(
-                    [msg.get("session"), msg.get("id"), len(body), accepted, done]
-                )
-                if len(writes) >= 100:
-                    transfers.write(json.dumps(list(writes)) + "\n")
-                    writes.clear()
+            written(msg, len(body), accepted)
 
     class Service(ThreadingHTTPServer):
+        channel = staticmethod(pipe)
+
         def report(self):
             with lock:
                 transfers.write(json.dumps(list(writes)) + "\n")

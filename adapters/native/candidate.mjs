@@ -1,3 +1,4 @@
+import { PixelBridge, identity } from './bridge.mjs';
 import { Studio } from '/r21.mjs';
 import { loadLiveRenderer } from '/package/right/r05-live.mjs';
 import { bindS05Upper, amplitude, upperValues } from '/package/right/r08-s05-upper.mjs';
@@ -50,7 +51,16 @@ export class Candidate {
     this.notify = notify;
     this.id = this.epoch = 0;
     this.session = crypto.randomUUID();
-    this.ack = null;
+    this.canvasAck = null;
+    this.bridge = new PixelBridge(
+      (frame, attempt) => this.transfer(frame, attempt),
+      (data) => this.notify('pixelTrace', data),
+      (e) => {
+        this.dead = true;
+        this.invalidate();
+        this.notify('failure', { reason: String(e) });
+      },
+    );
     this.pending = [];
     this.commands = [];
     this.held = false;
@@ -66,12 +76,52 @@ export class Candidate {
       this.notify('lost', { session: this.session });
     };
   }
+  async transfer(frame, attempt) {
+    const { bytes, ...meta } = frame;
+    const data = { ...meta, attempt };
+    if (this.options.pixels === 'binary') {
+      const r = await fetch('/slot', {
+        method: 'POST',
+        headers: {
+          'X-Lease': this.key,
+          'X-Frame': JSON.stringify(identity(frame)),
+        },
+        body: bytes,
+      });
+      if (!r.ok) throw Error('binary upload ' + r.status);
+      data.ticket = await r.text();
+    }
+    if (this.injection && !attempt) {
+      Object.assign(data, this.injection);
+      this.injection = null;
+    }
+    data.posted = now();
+    return this.notify('pixels', data);
+  }
+  async clock() {
+    const sync = await calibrate();
+    if (!window.webkit) {
+      this.sync = sync;
+      return;
+    }
+    let best;
+    for (let i = 0; i < 7; i++) {
+      const a = now(),
+        { entry, exit } = await this.notify('clock'),
+        b = now();
+      const lo = exit - b - 1,
+        hi = entry - a + 1;
+      if (!best || hi - lo < best.hi - best.lo) best = { a, b, entry, exit, lo, hi };
+    }
+    this.sync = { ...sync, native: best };
+  }
   canvas() {
     const c = document.createElement('canvas');
     c.addEventListener('webglcontextlost', this.lost);
     return c;
   }
-  async boot(width, warm) {
+  async boot(width, warm, options) {
+    this.options = options;
     const canvas = this.canvas();
     this.walk = await loadLiveRenderer(canvas, '/package/right/', { bind: bindS05Upper });
     const gl = this.walk.adapter.gl;
@@ -85,7 +135,7 @@ export class Candidate {
     const r = await post('/lease', {});
     check(r.ok, 'lease');
     this.key = (await r.json()).key;
-    this.sync = await calibrate();
+    await this.clock();
   }
   async prewarm() {
     const { key } = await (await post('/lease', {})).json();
@@ -108,7 +158,9 @@ export class Candidate {
   }
   invalidate() {
     this.epoch++;
-    if (window.webkit) this.notify('invalidate', { epoch: this.epoch });
+    this.bridge.cancel();
+    if (window.webkit)
+      this.notify('invalidate', { epoch: this.epoch, session: this.session, clear: true, requested: now() });
     this.display.clearRect(0, 0, this.stage.width, this.stage.height);
   }
   command(c) {
@@ -118,6 +170,14 @@ export class Candidate {
       this.invalidate();
     } else {
       this.epoch++;
+      this.bridge.cancel();
+      if (window.webkit)
+        this.notify('invalidate', {
+          epoch: this.epoch,
+          session: this.session,
+          clear: c === 'stop',
+          requested: now(),
+        });
       if (c === 'pause' || c === 'resume') this.held = c === 'pause';
     }
     if (this.commands.length >= 32) throw Error('command overflow');
@@ -184,7 +244,7 @@ export class Candidate {
       p.hidden ||
       p.retired ||
       row.epoch !== this.epoch ||
-      (this.ack && (p.generation < this.ack[0] || p.sequence <= this.ack[1]))
+      (this.canvasAck && (p.generation < this.canvasAck[0] || p.sequence <= this.canvasAck[1]))
     )
       return false;
     const gl = p.walk ? this.walk.adapter.gl : this.studio.gl;
@@ -199,6 +259,7 @@ export class Candidate {
     check(d, 'renderer rejected pose');
     const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     gl.flush();
+    row.flushed = now();
     this.pending.push({ gl, fence, query, timer, row });
     const { width: w, height: h } = this.stage;
     this.display.clearRect(0, 0, w, h);
@@ -213,16 +274,24 @@ export class Candidate {
       );
     } else this.display.drawImage(this.studio.canvas, 0, 0);
     Object.assign(row, d, { copied: now(), depth: this.pending.length, width: w });
-    this.ack = [p.generation, p.sequence];
+    this.canvasAck = [p.generation, p.sequence];
     this.last = p;
     this.lastRow = row;
     return true;
   }
-  async step(time) {
+  async step(time, due = time) {
     check(!this.dead && !this.busy, 'overlapping request');
     this.busy = true;
     try {
-      const row = { created: now(), id: ++this.id, epoch: this.epoch, session: this.session, time };
+      const row = {
+        created: now(),
+        id: ++this.id,
+        epoch: this.epoch,
+        session: this.session,
+        time,
+        due,
+        windowId: this.options.windowId,
+      };
       const commands = this.commands.splice(0);
       const msg = {
         key: this.key,
@@ -231,21 +300,31 @@ export class Candidate {
         time,
         commands,
         lead: this.lead,
-        ack: this.ack,
+        ack: window.webkit ? this.bridge.committed : this.canvasAck,
       };
       row.commands = commands;
       row.queued = now();
       this.poll();
       const body = JSON.stringify(msg);
       row.send = now();
-      const r = await fetch('/pose', { method: 'POST', body });
-      row.headers = now();
-      check(r.ok, 'pose ' + r.status);
-      const raw = await r.text();
-      row.received = now();
+      let raw;
+      if (this.options.pose === 'direct') {
+        const result = await this.notify('pose', { body });
+        row.headers = row.received = now();
+        raw = result.body;
+        row.server = result.trace;
+      } else {
+        const r = await fetch('/pose', { method: 'POST', body });
+        row.headers = now();
+        check(r.ok, 'pose ' + r.status);
+        raw = await r.text();
+        row.received = now();
+        row.server = JSON.parse(r.headers.get('X-Trace'));
+      }
       const p = JSON.parse(raw);
       row.parsed = now();
-      row.server = JSON.parse(r.headers.get('X-Trace'));
+      row.motionAck = msg.ack;
+      row.boundary = !!p.boundary;
       const { generation, sequence, mode, paused, events, root, facing, contact } = p;
       Object.assign(row, {
         generation,
@@ -263,39 +342,59 @@ export class Candidate {
         backend: p.hidden ? 'hidden' : p.walk ? 'D36' : 'R21',
         sync: this.sync.t0,
       });
+      row.critical = !!(
+        p.boundary ||
+        paused ||
+        events?.length ||
+        commands.length ||
+        mode !== this.last?.mode ||
+        generation !== this.last?.generation ||
+        mode === 'Idle'
+      );
+      if (window.webkit && generation > (this.last?.generation ?? -1) && row.epoch === this.epoch) {
+        this.bridge.cancel();
+        this.notify('advance', identity(row));
+      }
       row.renderQueued = now();
       if (!this.present(p, row)) {
         this.notify('rejected', { ...row, hidden: p.hidden ?? false });
         return null;
       }
-      if (window.webkit) {
-        const { width, height } = this.stage;
-        const bytes = new Uint8Array(this.display.getImageData(0, 0, width, height).data.buffer);
-        row.readback = now();
-        let pixels;
-        if (bytes.toBase64) pixels = bytes.toBase64();
-        else {
-          let binary = '';
-          for (let i = 0; i < bytes.length; i += 16384)
-            binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
-          pixels = btoa(binary);
-        }
-        row.encoded = now();
-        const accepted = await this.notify('pixels', {
-          generation,
-          sequence,
-          width,
-          height,
-          epoch: this.epoch,
-          pixels,
-        });
-        row.nativeAck = now();
-        check(accepted, 'native presentation rejected');
-      }
+      if (window.webkit && !(await this.enqueue(row))) return null;
       return p;
     } finally {
       this.busy = false;
     }
+  }
+  async enqueue(row) {
+    const { width, height } = this.stage;
+    row.readStart = now();
+    const bytes = new Uint8Array(this.display.getImageData(0, 0, width, height).data.buffer);
+    row.readback = now();
+    row.encodeStart = now();
+    const frame = {
+      ...identity(row),
+      width,
+      height,
+      created: row.created,
+      target: row.due + (this.sync.native.lo + this.sync.native.hi) / 2 + this.options.budget,
+    };
+    if (this.options.pixels === 'binary') frame.bytes = bytes;
+    else if (bytes.toBase64) frame.pixels = bytes.toBase64();
+    else {
+      let binary = '';
+      for (let i = 0; i < bytes.length; i += 16384)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      frame.pixels = btoa(binary);
+    }
+    row.encoded = now();
+    const result = this.bridge.offer(frame, row.critical);
+    if (row.critical || this.options.pixels === 'serial') {
+      const ok = await result;
+      if (!ok && row.epoch === this.epoch) throw Error('required commit absent');
+      if (!ok) return null;
+    }
+    return true;
   }
   async retire() {
     this.dead = true;

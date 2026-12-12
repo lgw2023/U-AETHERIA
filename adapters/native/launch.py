@@ -1,4 +1,4 @@
-"""R22 local acceptance runner. The app gets one origin and no product state."""
+"""R23 local acceptance runner. The app gets one origin and no product state."""
 
 import argparse
 import gc
@@ -123,7 +123,7 @@ def chrome(config, out):
         return 0 if done.is_set() else 2
 
 
-def app(binary, config, out):
+def app(binary, config, out, channel):
     with (
         (out / "events.jsonl").open("xb") as stdout,
         (out / "app.log").open("xb") as stderr,
@@ -133,10 +133,20 @@ def app(binary, config, out):
             for k in ("HOME", "USER", "TMPDIR", "LANG", "PATH")
             if k in os.environ
         }
+        parent, child = socket.socketpair()
+        config["channel"] = child.fileno()
+        worker = threading.Thread(target=channel, args=(parent,))
+        worker.start()
         born = time.time()
         with subprocess.Popen(
-            [binary], stdin=subprocess.PIPE, stdout=stdout, stderr=stderr, env=env
+            [binary],
+            pass_fds=(child.fileno(),),
+            stdin=subprocess.PIPE,
+            stdout=stdout,
+            stderr=stderr,
+            env=env,
         ) as proc:
+            child.close()
             stop = threading.Event()
             thread = threading.Thread(
                 target=monitor, args=(out, stop, psutil.Process(proc.pid), born)
@@ -155,6 +165,7 @@ def app(binary, config, out):
                     proc.wait()
                 stop.set()
                 thread.join()
+                worker.join()
             return proc.returncode
 
 
@@ -190,6 +201,7 @@ def guard_checks(server, access):
         request("/lease", "POST", dict(same, Origin="http://foreign.invalid"))[0] == 403
     )
     assert request("/pose", "POST", same)[0] == 410
+    assert request("/slot", "POST", same)[0] == 400
     assert request("/import", "POST", same)[0] == 410
     assert request("/pairs", headers=same)[0] in (200, 404)
     return True
@@ -204,6 +216,10 @@ def main():
         "mode",
         choices=[
             "probe",
+            "pressure",
+            "exitTest",
+            "disconnect",
+            "history",
             "observe",
             "control",
             "pairs",
@@ -226,6 +242,12 @@ def main():
     parser.add_argument(
         "--fast", action="store_true", help="Opt in to orjson for pose replies"
     )
+    parser.add_argument(
+        "--pixels", choices=["serial", "async", "binary"], default="async"
+    )
+    parser.add_argument("--pose", choices=["http", "direct"], default="http")
+    parser.add_argument("--frozen", type=Path)
+    parser.add_argument("--budget", type=int, choices=range(26), default=0)
     parser.add_argument("--warm", action="store_true")
     parser.add_argument("--chrome", action="store_true")
     parser.add_argument(
@@ -236,6 +258,9 @@ def main():
     out.mkdir(parents=True, mode=0o700)
     options = dict(
         mode=args.mode,
+        pixels=args.pixels,
+        pose=args.pose,
+        budget=args.budget,
         width=args.width,
         warm=args.warm,
         fast=args.fast,
@@ -255,9 +280,23 @@ def main():
     )
     (out / "start.json").write_text(json.dumps(start))
     model, catalog, views = load(args.inputs)
-    cases = witnesses(model, args.reference) if args.mode == "pairs" else None
+    full = args.mode == "history"
+    if full and not args.frozen:
+        parser.error("history needs --frozen")
+    cases = (
+        witnesses(model, args.reference, full)
+        if args.mode in ("pairs", "history")
+        else None
+    )
     server, access = server_for(
-        model, catalog, views, out, cases, not args.close, args.fast
+        model,
+        catalog,
+        views,
+        out,
+        cases,
+        not args.close,
+        args.fast,
+        args.frozen if full else None,
     )
     config = dict(
         **access, options=options, mode=args.mode, width=args.width, out=str(out)
@@ -282,7 +321,9 @@ def main():
         try:
             checked = guard_checks(server, access)
             result = (
-                chrome(config, out) if args.chrome else app(args.binary, config, out)
+                chrome(config, out)
+                if args.chrome
+                else app(args.binary, config, out, server.channel)
             )
         finally:
             server.shutdown()

@@ -243,11 +243,15 @@ def timing(out):
         if event["native"] in ("commit", "metal", "present"):
             receipts[event["native"]].append((event["time"], event["data"]))
             continue
+        if event["native"] == "transfer":
+            continue
         if event["native"] != "web":
             other.append(event)
             continue
         env = event["data"]
         kind, r = env["kind"], env["data"]
+        if kind == "pixelTrace":
+            continue
         if kind == "sync":
             sync[r["t0"]] = r
         elif kind == "begin":
@@ -337,7 +341,14 @@ def timing(out):
         commits = receipts["commit"]
         done = receipts["metal"]
         presentations = receipts["present"]
-        assert [v["seq"] for _, v in commits] == [r["sequence"] for r in frames]
+        if "windowId" in frames[0]:
+            from .stages import inspect
+
+            result["bridge"] = inspect(out, frames, sync, commits, done)
+            by_seq = {r["sequence"]: r for r in frames}
+            frames = [by_seq[v["seq"]] for _, v in commits]
+        else:
+            assert [v["seq"] for _, v in commits] == [r["sequence"] for r in frames]
         activeGaps = [
             1000 * (b[0] - a[0])
             for a, b, x, y in zip(commits, commits[1:], frames, frames[1:])
