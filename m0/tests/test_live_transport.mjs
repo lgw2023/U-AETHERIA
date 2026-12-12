@@ -197,3 +197,13 @@ test('quick chat keeps the first explanation readable without capping a request 
     assert.match(prompt, /要求.*详细/)
   }
 })
+
+test('emotional corrections and relative time stay anchored to their source', () => {
+  for (const archive of [doc, { ...doc, persona: [field] }]) {
+    const prompt = conversationInstructions(archive)
+    assert.match(prompt, /纠正.*动机/)
+    const recall = conversationInstructions({ ...archive, memory: [{ type: 'summary', content: '原文' }] })
+    assert.match(recall, /相对时间.*原话/)
+    assert.doesNotMatch(recall, /小周|问场地|显摆|装裱/)
+  }
+})
