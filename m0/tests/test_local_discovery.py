@@ -560,6 +560,21 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account(self.decision, new=True)
         self.ask_account(self.result, new=True)
 
+    async def test_sharing_isolates_the_previous_arrangement_in_the_same_room(self):
+        _, release, other = await self.narrative(
+            self.promise, self.confirmed, self.promise.replace("另一场演示", "野餐").replace("小陈", "小周"))
+        self.ask_account("小周那场，我还得赶过去吗？", other, new=True)
+        self.ask_account(self.decision, release)
+        def snapshot():
+            op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+            return self.store.context_for_turn(op)[1]
+        self.assertEqual(snapshot()["included_turns"], 0)
+        self.assertEqual(snapshot()["cognitive_manifest"]["excluded_reasons"]["conversation"]["different_arrangement"], 1)
+        self.ask_account("谁说已经交接了？", release)
+        self.assertEqual(snapshot()["included_turns"], 1)
+        self.ask_account("小周那场，我还得赶过去吗？", other)
+        self.assertEqual(snapshot()["included_turns"], 0)
+
     async def test_duty_reason_is_not_an_outcome(self):
         first, released, choice = await self.narrative(self.promise, self.confirmed, self.decision)
         ask = self.ask_account

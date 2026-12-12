@@ -282,3 +282,14 @@ test('casual updates keep an open outcome and do not invite a recap or unsolicit
   assert.match(conversationInstructions({ ...doc, memory }, '听完她的话，我决定留下。'), /决定.*没去成/)
   assert.match(conversationInstructions({ ...doc, memory }), /不追问.*交代过/)
 })
+
+test('an open choice stays open when the user continues talking without a memory block', () => {
+  const user = { role: 'user', text: '我决定留在家。' }
+  const first = conversationInstructions(doc, user.text)
+  const follow = conversationInstructions({ ...doc, turns: [{ entries: [user] }] }, '我只是好奇。')
+  for (const prompt of [first, follow]) {
+    assert.match(prompt, /决定.*行动结果/)
+    assert.match(prompt, /遗憾.*可惜/)
+    assert.match(prompt, /假设.*转述/)
+  }
+})

@@ -111,6 +111,9 @@ class ContextBlock:
 class ContextUnit:
     value: object
     reference: dict
+    # Scheduling metadata only. Neither the outbound text nor the new
+    # history receipt should copy identifiers from a previous memory block.
+    narrative_roots: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -415,11 +418,15 @@ class CognitiveContextOrchestrator:
             projected = history.project(self.store, row, include_reply=include_reply)
             entries = [e for e in projected["entries"] if e["role"] in ("user", "assistant")]
             sources = history.experience_refs(self.store, row, include_reply=include_reply)
+            manifest = snapshot[1].get("cognitive_manifest", {}) if snapshot else {}
+            prior = manifest.get("included_refs", {}).get("memory", ())
             units.append(ContextUnit(
                 {"entries": entries},
                 {"turn_id": row["turn_id"], "history_seq": row["seq"],
                  "assistant_included": any(e["role"] == "assistant" for e in entries),
                  "experience_refs": sources},
+                frozenset(r["progress_root"] for r in prior if r.get("progress_field") == "narrative"
+                          and r.get("progress_root")),
             ))
         return block("conversation", units, available=total, reason="no_eligible_turn"), cutoff, skipped, reply_stripped
 
@@ -543,6 +550,17 @@ class CognitiveContextOrchestrator:
         if route_memory_enabled(request.route):
             optional["memory"] = (block("memory", (), reason="current_input_only") if restricted
                                   else self.live_memory_block(request, policy, timestamp, conversation))
+            # History is newest first. Do not let a prior arrangement supply
+            # the activity name for this one, or skip across it to older turns.
+            roots = {u.reference["progress_root"] for u in optional["memory"].units
+                     if u.reference.get("progress_field") == "narrative"}
+            if roots:
+                for index, turn in enumerate(conversation.units):
+                    if turn.narrative_roots - roots:
+                        skipped["different_arrangement"] = len(conversation.units) - index
+                        optional["conversation"] = block("conversation", conversation.units[:index],
+                                                        available=conversation.available)
+                        break
         order = budget.order
         persona_version = None
         if persona_on:
