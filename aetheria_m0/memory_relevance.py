@@ -2,9 +2,9 @@
 from dataclasses import dataclass
 import re
 
-from . import named_event, progress_event, shared_scene, turn_privacy
+from . import named_event, narrative, progress_event, shared_scene, turn_privacy
 
-VERSION = "zh-topic-phrase-v13"
+VERSION = "zh-topic-phrase-v14"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -150,6 +150,11 @@ class LocalKeywordQuery:
             return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
+        # A whole account of a handover may name "他们". Only these closed
+        # forms can refer to the user's own arrangement before OTHER filters.
+        if shared := narrative.continuation(text):
+            phase, cue = shared
+            return RecallQuery((), (), (), progress=progress_event.Query("narrative", cue=cue, phase=phase))
         if not OTHER.search(text) and not BENEFICIARY.search(text):
             progress = progress_event.lookup(text)
             if progress and (not NON_RECALL.search(text) or progress.phase in ("change", "reason")):

@@ -45,6 +45,23 @@ TRANSITIONS = {
                    r"没说(?:已经)?(?:接手|交接)了?",
     "reopened": rf"后来(?P<substitute>{PERSON})(?:临时有事)?走了[，,](?P<actor>{PERSON})又来问我能不能(?:过去|去)",
 }
+# Chat-only continuations. Recognizing a cue here does not make the new
+# utterance eligible for discovery or permanently link it to an old event.
+SHARED_CHOICE = re.compile(
+    rf"(?:听(?P<heard>{PERSON})(?:这么|这样)说|(?P<speaker>{PERSON})(?:这么|这样)一说|听完(?P<name>{PERSON})的话)"
+    r"[，,]我(?:才|就)决定(?:(?:留|待)在家里?|不去了?)"
+    r"(?:[。，,](?:不过|其实|可)?我(?:还是|还)?(?:挺|很|有点)?想去(?:看看)?的?)?"
+    r"(?:[。，,]你?先?听我说(?:就好|说)?)?[。！!]?"
+)
+
+
+def continuation(text):
+    if choice := SHARED_CHOICE.fullmatch(text):
+        return "share_choice", choice["heard"] or choice["speaker"] or choice["name"]
+    if arrival := re.fullmatch(TRANSITIONS["arrival"], text.rstrip("。！!")):
+        return "share_arrival", arrival["substitute"]
+
+
 FRAME = re.compile(r"听|说过|转告|以为|建议|举例|猜|想象|或许|可能|假|如果|要是|朋友|同事|应该|似乎|据|也许|竟然说|告诉|比如|试想")
 CUE = re.compile(rf"那?(?:({PERSON})(?:的)?那[场次件个]|({ALT})(?=[，,]|后来|最后|怎么样|我|$))[，,]?(.*)")
 RESOURCE = re.compile(r"那?([一-鿿]{1,8}?)(?:后来)?(?:怎么样了?|有消息了?|谁(?:订|定|租|借|约|买)的|是?谁订到的)")
@@ -228,6 +245,13 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
         roots = [(a, r) for a, r in roots if a.event == query.cue + previous.event]
     elif query.root:
         roots = [(a, r) for a, r in roots if r["id"] == query.root]
+    elif query.phase == "share_arrival":
+        offers = [a for a, _ in visible.values() if a.stage == "offer" and a.substitute == query.cue]
+        if len(offers) != 1:
+            return []
+        roots = [(a, r) for a, r in roots if a.actor == offers[0].actor]
+    elif query.phase == "share_choice":
+        roots = [(a, r) for a, r in roots if a.actor == query.cue]
     elif query.cue:
         roots = [(a, r) for a, r in roots if query.cue in (a.event, a.actor)]
     elif query.field == "speaker":
@@ -323,6 +347,11 @@ def duty_selection(query, stages):
     """Select complete quotes in source order. A request to return is not a new promise."""
     phase = query.phase
     end = len(stages) - 1
+    if phase == "share_arrival":
+        return [end] if stages[end] == "offer" else []
+    if phase == "share_choice":
+        # Do not skip a later request, decision or outcome to find an older release.
+        return [end] if stages[end] == "released" else []
     if phase == "past_release":
         return [stages.index("released")] if stages.count("released") == 1 else []
     if phase in ("initial", "requester"):

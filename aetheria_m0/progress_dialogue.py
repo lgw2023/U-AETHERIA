@@ -29,7 +29,8 @@ def contextual(text, query, prior_query, prior_refs):
         if phase != "unspecified":
             return replace(prior_query, phase=phase)
     cue = CLARIFY.fullmatch(text)
-    if cue and not prior_refs and prior_query and prior_query.field == "narrative":
+    if (cue and not prior_refs and prior_query and prior_query.field == "narrative"
+            and not prior_query.phase.startswith("share_")):
         if progress.valid_cue(cue[1]):
             return replace(prior_query, cue=cue[1])
     # A pair of approved quotes can have one focus. Never pick the first

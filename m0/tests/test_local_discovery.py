@@ -474,6 +474,92 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
     decision = "听小陈这么说，我才决定留在家里。其实我还是挺想去看看的。"
     result = "后来我没去，在家把栖光的程序改完了。"
 
+    async def test_sharing_choice_recalls_only_the_confirmation(self):
+        _, offer, _, release = await self.narrative(self.promise, self.offer, self.arrival, self.confirmed)
+        self.ask_account(self.decision, release, new=True)
+        self.ask_account("只看本条。" + self.decision, new=True)
+        self.recall(offer[0], 1, False)
+        self.ask_account(self.decision, new=True)
+
+    async def test_sharing_choice_accepts_conversational_wording_without_broadening_discovery(self):
+        from aetheria_m0 import progress_event
+        _, release = await self.narrative(self.promise, self.confirmed)
+        for text in ("听小陈这样说，我才决定待在家。不过我还是很想去看看。",
+                     "小陈这么一说，我就决定不去了。其实我还挺想去的。",
+                     "听完小陈的话，我才决定留在家。你先听我说就好。"):
+            self.assertIsNone(progress_event.parse(text))
+            self.ask_account(text, release, new=True)
+        for text in ("小陈这么一说，我就决定不去吃饭了。", "听小陈这么说，我才决定换个地方。",
+                     "如果" + self.decision, "她说" + self.decision, "我没听小陈这么说，我才决定留在家里。",
+                     "只看本条。" + self.decision, "小陈今天来喝杯茶。", "听小陈这么说，我才决定不去。别翻记录。"):
+            self.ask_account(text, new=True)
+
+    async def test_sharing_arrival_requires_a_unique_relevant_offer(self):
+        other = self.promise.replace("另一场演示", "展览").replace("小陈", "小周")
+        _, offer, second = await self.narrative(self.promise, self.offer, other)
+        self.ask_account("小周那场，我还得赶过去吗？", second, new=True)
+        self.ask_account(self.arrival, offer)
+        self.ask_account(self.arrival.replace("小林", "小方"), new=True)
+        self.ask_account("如果" + self.arrival, new=True)
+        self.ask_account("只看本条。" + self.arrival, new=True)
+        self.next_source_room()
+        mid = self.review_account(await self.progress(self.offer.replace("小陈", "小周")), "accept")["memory_id"]
+        self.ask_account(self.arrival, new=True)
+        self.recall(mid, 1, True)
+        self.ask_account(self.arrival, new=True)
+
+    async def test_sharing_is_not_a_question_that_can_be_redirected(self):
+        await self.narrative(self.promise, self.confirmed)
+        self.ask_account(self.decision.replace("小陈", "小周"), new=True)
+        self.ask_account("就是小陈那场。")
+
+    async def test_sharing_never_revives_a_superseded_confirmation(self):
+        first, offer, release = await self.narrative(self.promise, self.offer, self.confirmed)
+        self.ask_account(self.arrival, new=True)
+        self.ask_account(self.decision, release, new=True)
+        self.next_source_room()
+        cid = await self.progress("后来小林临时有事走了，小陈又来问我能不能过去。")
+        mid = self.review_account(cid, "accept")["memory_id"]
+        self.ask_account(self.decision, new=True)
+        self.recall(mid, 1, True)
+        self.ask_account(self.decision, new=True)
+
+    async def test_sharing_does_not_resolve_a_namesake_or_guess_an_unnamed_result(self):
+        _, released, other = await self.narrative(
+            self.promise, self.confirmed, self.promise.replace("另一场演示", "野餐").replace("小陈", "小吴"))
+        self.ask_account("小吴那场，我还得赶过去吗？", other, new=True)
+        self.ask_account(self.decision, released)
+        self.ask_account("今天我去了趟公园。")
+        self.ask_account(self.result)
+        self.next_source_room()
+        mid = self.review_account(await self.progress(self.promise.replace("另一场演示", "展览")), "accept")["memory_id"]
+        self.recall(mid, 1, True)
+        self.ask_account(self.decision, new=True)
+        self.recall(mid, 1, False)
+        self.ask_account(self.decision, new=True)
+
+    async def test_sharing_rechecks_snapshot_and_corrected_confirmation(self):
+        from aetheria_m0 import history
+        first, release = await self.narrative(self.promise, self.confirmed)
+        self.ask_account(self.decision, release, new=True)
+        op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        context = self.store.context_for_turn(op)
+        self.assertTrue(history.snapshot_live(self.store, *context, dispatch=True))
+        self.recall(first[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, *context, dispatch=True))
+        self.ask_account(self.decision, new=True)
+        self.recall(first[0], 1, True)
+        corrected = "小陈只说小林到了，没说已经接手。"
+        self.review_account(release[0], "correct", content=corrected)
+        self.ask_account(self.decision, new=True)
+        self.recall(release[0], 2, True)
+        self.ask_account(self.decision, new=True)
+
+    async def test_sharing_requires_an_open_decision(self):
+        await self.narrative(self.promise, self.confirmed, self.decision)
+        self.ask_account(self.decision, new=True)
+        self.ask_account(self.result, new=True)
+
     async def test_duty_reason_is_not_an_outcome(self):
         first, released, choice = await self.narrative(self.promise, self.confirmed, self.decision)
         ask = self.ask_account

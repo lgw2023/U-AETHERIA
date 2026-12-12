@@ -273,3 +273,12 @@ test('listening does not assign emotions or interfere with a later request for a
   assert.doesNotMatch(conversationInstructions(doc, '想听你的意见了。'), /不替对方命名情绪/)
   assert.match(conversationInstructions(doc, '我只是想倾诉，不要给建议。'), /不替对方命名情绪/)
 })
+
+test('casual updates keep an open outcome and do not invite a recap or unsolicited advice', () => {
+  const update = conversationInstructions(doc, '我还没告诉他。')
+  assert.match(update, /没告诉.*不知道/)
+  assert.match(update, /分享.*不.*支招/)
+  const memory = [{ type: 'summary', content: '原话' }]
+  assert.match(conversationInstructions({ ...doc, memory }, '听完她的话，我决定留下。'), /决定.*没去成/)
+  assert.match(conversationInstructions({ ...doc, memory }), /不追问.*交代过/)
+})
