@@ -30,6 +30,10 @@ test('only attributed user history or approved memory can support personal recal
   assert.match(empty, /不能推断.*从未/)
   assert.match(empty, /承诺/)
   assert.match(empty, /不能编造/)
+  assert.match(empty, /绝不猜/)
+  assert.match(empty, /不谈记录/)
+  assert.match(empty, /当下的需要/)
+  assert.match(empty, /无法保证/)
   assert.equal(conversationInstructions({ ...doc, persona: [field], turns: [turn('assistant')] }), empty)
   for (const context of [{ turns: [turn('user')] }, { memory: [{ type: 'fact', content: 'private fixture value' }] }]) {
     const prompt = conversationInstructions({ ...doc, ...context })
