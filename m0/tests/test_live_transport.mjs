@@ -236,3 +236,14 @@ test('a revoked progress anchor blocks dispatch including reuse in a past reply'
     assert.throws(() => checkRecall(db, 'first'), /memory_use_revoked/)
   } finally { db.close() }
 })
+
+test('a question that already names the task gets an honest gap without another request to identify it', () => {
+  const vague = conversationInstructions(doc, '现在还剩多少？')
+  for (const question of ['小林那批，还剩多少？', '只看本条。小林那批，今天还剩几份？', '另一份提案还剩几页？']) {
+    const prompt = conversationInstructions(doc, question)
+    assert.notEqual(prompt, vague)
+    assert.match(prompt, /已经指明.*不再追问/)
+    assert.doesNotMatch(prompt, /小林|提案/)
+  }
+  assert.match(vague, /哪件事/)
+})

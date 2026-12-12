@@ -514,6 +514,47 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.grant()
         self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
 
+    async def test_switch_between_named_balances_without_repeating_the_question(self):
+        await self.progress_pair()
+        self.chat(None, "那小周那场呢？")
+        self.chat(self.yesterday, "小周那场，昨天还剩几页？", "summary")
+        self.chat(self.second, "另一场演示还剩几页？", "summary")
+        self.chat(self.today, "那小周那场呢？", "summary")
+        self.chat(self.second, "另一场演示呢？", "summary")
+        self.chat(None, "那未知那场呢？")
+        self.chat(None, "那小周那场呢？")
+        for question in ("我同事问另一场演示还剩几页？", "如果另一场演示还剩几页？",
+                         "另一场演示还剩几份？", "只看本条。另一场演示还剩几页？"):
+            self.chat(None, question)
+        self.chat(self.yesterday, "我答应了吗？", "summary")
+        self.chat(None, "那小周那场呢？")
+
+    async def test_three_distinct_rooms_keep_letter_counts_and_correction_separate(self):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        reports = []
+        for text in ("我在整理信笺，还剩四封。", "信笺那批，又理好了两封，还剩两封。", "信笺那批，最后一封也理好了。"):
+            self.now += 86400000
+            self.next_source_room()
+            mid = self.store.memory.review(self.scope.character_id, await self.progress(text), new_id(),
+                                           dict(action="accept", expected_version=1))["memory_id"]
+            self.recall(mid, 1, True)
+            reports.append((mid, 1, text))
+        self.chat(reports[2], "信笺那批，现在还剩几封？", "summary")
+        self.chat(reports[1], "那昨天呢？", "summary")
+        self.chat(reports[0], "那前天收工时呢？", "summary")
+        self.chat(reports[2], "那现在呢？", "summary")
+        corrected = "信笺那批，核对后还剩一封。"
+        self.store.memory.review(self.scope.character_id, mid, new_id(),
+                                 dict(action="correct", expected_version=1, content=corrected))
+        self.chat(None, "信笺那批，现在还剩几封？")
+        self.recall(mid, 2, True)
+        self.other = scopes_card(self.store, self.scope.character_id)
+        self.chat((mid, 2, corrected), "信笺那批，现在还剩几封？", "summary")
+        self.store.memory.review(self.scope.character_id, mid, new_id(), dict(action="forget", expected_version=2))
+        self.chat(None, "信笺那批，现在还剩几封？")
+
     async def test_clarify_then_follow_time_and_consent(self):
         from aetheria_m0 import history
         await self.progress_pair()

@@ -437,6 +437,7 @@ class CognitiveContextOrchestrator:
         if not conversation or not conversation.units or not isinstance(self.query, LocalKeywordQuery):
             return terms
         if not (progress_dialogue.CLARIFY.fullmatch(text) or progress_dialogue.WHEN.fullmatch(text)
+                or progress_dialogue.SWITCH.fullmatch(text)
                 or shared_scene.CLARIFY.fullmatch(text) or shared_scene.FOLLOW.fullmatch(text)
                 or shared_scene.FEELING.fullmatch(text) or terms.progress):
             return terms

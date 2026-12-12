@@ -125,6 +125,10 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
 // Use only the current prompt to distinguish a specified occurrence from
 // a vague reference. Never tell the model whether a withheld source exists.
 function recallGuidance(text) {
+  const specificTask = /(?:[一-鿿]{2,18}的?那一?[场件次批份组个本项套]|另一?[场件次批份组个本项套][一-鿿]{2,10})[，,]?(?:[一-鿿]{0,8}(?:剩下?|差)(?:几|多少)|呢[？?]?$)/u
+  if (specificTask.test(text)) {
+    return '对方已经指明所问的事。没有这件事在所问时点的明确进展时，直接说记不清，不再追问是哪一件，不用其他事情的数字填补。'
+  }
   const occurrence = /第一次|头一回|首次|后来|之后|第二次/u.test(text)
   const past = /怎么样|发生了什么|结果如何|那次|那回|当时|什么心情|什么感觉|还记得/u.test(text)
   if (occurrence && past) {

@@ -31,7 +31,11 @@ THIRD = re.compile(r"他|她|同事|朋友|别人|同学|老板|同伴|家人|[�
 
 
 # A cue is part of this account, never copied from a previous conversation.
-QUALIFIED = re.compile(r"([一-鿿]{2,18}?)(?:的)?那一?(?:场|件|次|批|份|组|个|本|项|套)[，,](.+)")
+CLASSIFIER = r"(?:场|件|次|批|份|组|个|本|项|套)"
+REFERENCE = rf"([一-鿿]{{2,18}}?)(?:的)?那一?{CLASSIFIER}"
+ALTERNATE = rf"(另一?{CLASSIFIER}[一-鿿]{{2,10}}?)"
+QUALIFIED = re.compile(REFERENCE + r"[，,](.+)")
+QUESTION = re.compile(rf"(?:{REFERENCE}|{ALTERNATE})[，,]?((?:前天|昨天|昨晚|今天|现在|目前|如今)?(?:还|只)?(?:剩|差).+)")
 UNCERTAIN = re.compile(r"没|未|不|应该|或许|想|将|快|差点|要|会|算是|大概|估计|听|猜|说|似乎|据|替|帮")
 BALANCE_UPDATE = re.compile(
     rf"(?:我?(?:后来|刚才|今天)?又[一-鿿]{{1,3}}(?:完|好|了)了?{COUNT.pattern}[，,])?"
@@ -119,10 +123,12 @@ def lookup(text):
     if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
         return Query("scene", anchor=scene.activity, phase=scene.period)
     cue = ""
-    if qualified := QUALIFIED.fullmatch(text):
+    if qualified := QUESTION.fullmatch(text):
+        cue, text = qualified[1] or qualified[2], qualified[3]
+    elif qualified := QUALIFIED.fullmatch(text):
         cue, text = qualified.groups()
-        if not valid_cue(cue):
-            return None
+    if cue and not valid_cue(cue):
+        return None
     match = re.fullmatch(
         rf"(?P<day>前天|昨天|昨晚|今天|现在|目前|如今|那天|当时)?(?:我|咱们)?(?:收工|停下|结束|下班)?(?:时|的时候)?"
         rf"(?:我)?(?:还|只)?(?:剩下?|差|有)(?:多少|几)([{UNITS}]?)(?:没[一-鿿]{{1,4}}|要[一-鿿]{{1,4}})?", text)

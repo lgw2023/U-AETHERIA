@@ -10,8 +10,9 @@ from . import progress_event as progress, shared_scene
 
 FOCUS_MS = 10 * 60_000
 CLARIFY = re.compile(
-    r"(?:就是|就|是|我(?:指|说|问)的是)([一-鿿]{2,18}?)(?:的)?那(?:一)?(?:场|件|次|批|份|组|个|本|项|套)(?:事|演示)?[。！!]?"
+    rf"(?:就是|就|是|我(?:指|说|问)的是){progress.REFERENCE}(?:事|演示)?[。！!]?"
 )
+SWITCH = re.compile(rf"那?(?:{progress.REFERENCE}|{progress.ALTERNATE})呢[？?]?")
 WHEN = re.compile(r"那?(前天|昨天|昨晚|今天|现在|目前)(?:收工时|下班时)?呢[？?]?")
 # A bare 'later' plus a different task or object is not evidence of continuity.
 CONTINUATION = re.compile(
@@ -48,6 +49,12 @@ def contextual(text, query, prior_query, prior_refs):
             if phase != "unspecified":
                 return progress.Query("scene", root=root, phase=phase)
         return None
+    # A new explicit task replaces the focus. Do not silently carry over
+    # another task's date, unit or source id.
+    if ref.get("progress_field") == "balance" and (switch := SWITCH.fullmatch(text)):
+        phrase = switch[1] or switch[2]
+        if progress.valid_cue(phrase):
+            return progress.Query("balance", cue=phrase)
     when = WHEN.fullmatch(text)
     if when and ref.get("progress_field") == "balance":
         query = progress.Query("balance", day=progress.DAYS.get(when[1]))
