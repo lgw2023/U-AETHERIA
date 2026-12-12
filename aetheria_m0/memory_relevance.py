@@ -2,9 +2,9 @@
 from dataclasses import dataclass
 import re
 
-from . import named_event, progress_event
+from . import named_event, progress_event, shared_scene
 
-VERSION = "zh-topic-phrase-v8"
+VERSION = "zh-topic-phrase-v9"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -145,7 +145,7 @@ class LocalKeywordQuery:
         if current_only(text):
             return RecallQuery((), (), ())
         event = named_event.lookup(text)
-        if event:
+        if event and not shared_scene.REMEMBER.fullmatch(text):
             return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())

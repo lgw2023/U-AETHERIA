@@ -490,6 +490,63 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.chat(None, "还剩几页？")
         self.chat(None, "就是画册那本。")
 
+    def test_previous_discovery_permission_does_not_include_shared_feelings(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-3"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+        self.driver.tick()
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertFalse(self.sent)
+
+    async def test_shared_episode_changes_and_short_emotional_follow_ups(self):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        self.grant(maximum=5)
+        async def approve(text):
+            mid = self.store.memory.review(self.scope.character_id, await self.progress(text), new_id(),
+                                           dict(action="accept", expected_version=1))["memory_id"]
+            self.recall(mid, 1, True)
+            return mid, 1, text
+        first = await approve("我们第一次一起在江边等落日，结果下雨了，我有点失落。")
+        later = await approve("后来我们又在江边等落日，这次看到了粉色的云，我挺开心的。")
+        policy = self.core.proactive
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            policy.followup_memory(self.scope, policy.target(self.scope)[1][0], later[0], 1, self.now, single=True)
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            policy.followup_memory(self.scope, policy.target(self.scope)[1][0], first[0], 1, self.now)
+        query = "后来我们在江边等落日怎么样了？"
+        for bad in ("我们一起在江边等落日怎么样了？", "如果" + query, "只看本条。" + query, "我朋友问" + query,
+                    "那后来呢？", "我当时什么心情？", "我们第一次在山顶等落日怎么样了？"):
+            self.chat(None, bad)
+        self.chat(first, "你还记得我们第一次一起在江边等落日吗？", "summary")
+        self.chat(None, "还记得我们一起在江边等落日吗？")
+        self.chat(later, "我说的是后来那次。", "summary")
+        self.chat(None, "你还记得我们当时约好要去江边等落日吗？")
+        self.chat(later, query, "summary")
+        self.chat(first, "那第一次呢？", "summary")
+        self.chat(first, "我当时什么心情？", "summary")
+        self.chat(later, "那后来呢？", "summary")
+        self.chat(later, "那次我是什么感觉？", "summary")
+        self.chat(None, "最近怎么样？")
+        self.chat(None, "那第一次呢？")
+        self.other = scopes_card(self.store, self.scope.character_id)
+        self.chat(None, "那后来呢？")
+        self.chat(first, "我们第一次在江边等落日那次怎么样了？", "summary")
+        self.recall(later[0], 1, False)
+        self.chat(None, "后来呢？")
+        self.chat(None, query)
+        self.recall(later[0], 1, True)
+        self.chat(later, query, "summary")
+        self.store.memory.review(self.scope.character_id, later[0], new_id(),
+                                 dict(action="forget", expected_version=1))
+        self.chat(None, "我当时什么心情？")
+        self.chat(None, query)
+        self.chat(first, "第一次我们在江边等落日时发生了什么？", "summary")
+        duplicate = await approve("我们第一次一起在江边等落日，结果天晴了。")
+        self.assertNotEqual(first[0], duplicate[0])
+        self.chat(None, "第一次我们在江边等落日时发生了什么？")
+
     async def test_progress_time_ambiguity_and_invalidated_history(self):
         self.enterContext(patch("aetheria_m0.memory.now_ms", side_effect=lambda: self.now))
         self.enterContext(patch("aetheria_m0.memory_retrieval.now_ms", side_effect=lambda: self.now))

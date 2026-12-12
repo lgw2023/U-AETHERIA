@@ -273,7 +273,8 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     _followup.hidden = ![_binding[@"proactive_followup"] boolValue] || self.candidates;
     BOOL namedEvent = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.named."] &&
         [_target[@"memory_type"] isEqual:@"summary"];
-    BOOL progressEvent = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress."] &&
+    BOOL sharedScene = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.scene."];
+    BOOL progressEvent = !sharedScene && [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress."] &&
         [_target[@"memory_type"] isEqual:@"summary"];
     _followup.enabled = chosen && (namedEvent || progressEvent || [@[@"preference.drink", @"preference.food", @"interest.reading"]
         containsObject:stringValue(_target[@"topic"])]) &&
@@ -1146,7 +1147,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         self->_cognitionSheet=sheet;
         sheet.messageText=api ? @"授权云端 API 发现待审记忆" : @"授权后台提取待审记忆";
         if (api) {
-            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选，包括日常事实、共同命名和单次进展。进展会保留整条原话，可能包含他人的安排，请逐条核对。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
+            sheet.informativeText=[NSString stringWithFormat:@"%@ · API 完整消息提取\n授权后，此会话新完成的一整条本人消息可送至 %@ / %@。每条最多 1000 个字符、4096 字节，模型可提出零条或一条待审候选，包括日常事实、共同命名、单次进展和共同经历中本人当时的感受。进展会保留整条原话，可能包含他人的安排，请逐条核对。聊天引用已保存记忆时另行核对版本和用途。\n接收地址：%@\n凭据引用：%@\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟；失败仍计次。",
                 self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_ref"],r[@"maximum"],r[@"days"]];
         } else sheet.informativeText=[NSString stringWithFormat:@"%@ · continuous_memory\n只处理授权后本会话各获准客户端的新完成消息。固定指令与完整一条本人事实会送至 %@ / %@，%@。凭据 %@ / %@。\n六个主题为饮品、饮食、阅读、交流、工作日、日常作息。例：“工作日里，我更爱喝冰滴咖啡。”混合内容跳过，最长 180 字、720 字节。\n累计上限 %@ 次，期限 %@ 天，间隔至少 10 分钟，每次最多 %@ tokens。失败仍计次。结果由你审核。",
             self->_title,r[@"provider"],r[@"model"],r[@"messages_url"],r[@"credential_source"],r[@"credential_target"][@"credential_ref"],
@@ -1587,7 +1588,7 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
         item[@"version"],subject.length ? subject : @"未确认",[blocks componentsJoinedByString:@"，"]];
     if (NSDictionary *proposal = item[@"proposal"]) {
         _evidence.string = [NSString stringWithFormat:@"原文　%@\n主题　%@　主体　Owner\n模型提议　%@\n限定　%@\n%@%@\n",
-            proposal[@"quote"],namedEvent ? @"共同经历命名" : ([item[@"topic"] hasPrefix:@"interaction.progress."] ? @"单次进展（含原话）" : item[@"topic"]),proposal[@"proposed_value"],[proposal[@"qualifiers"] componentsJoinedByString:@"、"],
+            proposal[@"quote"],namedEvent ? @"共同经历命名" : ([item[@"topic"] hasPrefix:@"interaction.progress.scene."] ? @"共同经历（含原话）" : [item[@"topic"] hasPrefix:@"interaction.progress."] ? @"单次进展（含原话）" : item[@"topic"]),proposal[@"proposed_value"],[proposal[@"qualifiers"] componentsJoinedByString:@"、"],
             [item[@"owner_edited"] boolValue] ? @"当前值经 Owner 编辑。 " : @"",
             item[@"current_content"] ? [@"现有记忆　" stringByAppendingString:item[@"current_content"]] : @""];
     }

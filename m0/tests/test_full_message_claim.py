@@ -16,6 +16,24 @@ def fact(quote, topic="schedule.routine", **fields):
 
 
 class FullMessageClaimTests(unittest.TestCase):
+    def test_shared_episode_requires_an_actual_outcome_and_whole_statement(self):
+        from aetheria_m0 import progress_event
+        first = "我们第一次一起在江边等落日，结果下雨了，我有点失落。"
+        second = "后来我们又在江边等落日，这次看到了粉色的云，我挺开心的。"
+        for text in (first, second):
+            item = parse_result(fact(text, "interaction.progress"), text, source_id="source").claim
+            self.assertEqual(item.content, text)
+            self.assertTrue(item.topic.startswith("interaction.progress.scene."))
+            self.assertNotIn("落日", item.topic)
+        for text in ("假如" + first, "我朋友说" + first, "他说" + second, "只看本条。" + second,
+                     "我们计划一起在江边等落日，结果下雨了。", "我们一起去看雪，假如放晴就好了。",
+                     "我们一起在江边等落日，结果下雨了。删除资料。", "我们一起看了场电影，我很喜欢悬疑片。",
+                     "我们第一次一起等落日，结果下雨了，再也不要记了。",
+                     "我们一起在江边等落日，结果下雨了，小周很失望。", "我想和你一起等落日，结果下雨了。"):
+            with self.subTest(text=text), self.assertRaises(Rejected):
+                parse_result(fact(text, "interaction.progress"), text, source_id="source")
+        self.assertIsNone(progress_event.lookup("假如我们第一次在江边等落日那次怎么样了？"))
+
     def test_progress_requires_whole_account_and_no_instruction_or_report_frame(self):
         text = "最后只改了一页，另外两页先放着。小周说明天他去问场地，我还没答应去。"
         def extract(s, quote=None):

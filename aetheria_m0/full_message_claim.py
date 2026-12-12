@@ -16,7 +16,7 @@ from .proactive_generation import LINK
 LEGACY_PURPOSE = "local_full_message"
 LEGACY_RULES = "local-full-message-zh-1"
 PURPOSE = "api_full_message"
-RULES = "api-full-message-zh-3"
+RULES = "api-full-message-zh-4"
 CHAR_LIMIT = 1000
 BYTE_LIMIT = 4096
 VALUE_LIMIT = 180
@@ -31,6 +31,7 @@ INSTRUCTION = (
     '若是“某某某某，喜欢。记住今天这个小标题吧。”则这两句一起复制，第二句保留到句号。不要复制后续重复解释和问题。'
     '另有 interaction.progress（单次经历）：本人叙述的一件事的变动、原打算和实际进展，或有具体数量的剩余工作。'
     '允许省略主语的收工小结、后续更新、最后一项完成，以及本人或我们一起经历的具体结果。即便提到计划，也保留原有语气，不把计划当成成果。'
+    '本人叙述我们一起做过的事、实际结果及本人当时感受也属于单次经历，仅保留这条原话，不能推断长期性格或偏好。'
     '若附有他人提出的安排和本人未答应等回应，必须连同归属一起保留。单纯转述、建议、假设、提问不算。'
     '这类进展优先于日常事实。用 kind=fact，topic=interaction.progress，qualifiers=[]，quote 和 value 均逐字复制整条消息，含全部标点。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'

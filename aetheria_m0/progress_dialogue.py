@@ -6,7 +6,7 @@ the starting point, and the ordinary memory gate runs again for each question.
 from dataclasses import replace
 import re
 
-from . import progress_event as progress
+from . import progress_event as progress, shared_scene
 
 FOCUS_MS = 10 * 60_000
 CLARIFY = re.compile(
@@ -22,6 +22,11 @@ CONTINUATION = re.compile(
 
 def contextual(text, query, prior_query, prior_refs):
     """Return a more specific query or None. Only the user's words can disambiguate."""
+    if (not prior_refs and prior_query and prior_query.field == "scene"
+            and prior_query.phase == "unspecified" and (clarify := shared_scene.CLARIFY.fullmatch(text))):
+        phase = shared_scene.period(clarify["when"])
+        if phase != "unspecified":
+            return replace(prior_query, phase=phase)
     cue = CLARIFY.fullmatch(text)
     if cue and not prior_refs and prior_query and prior_query.field == "balance":
         phrase = cue[1]
@@ -32,6 +37,14 @@ def contextual(text, query, prior_query, prior_refs):
     ref = prior_refs[0]
     root = ref.get("progress_root")
     if not root:
+        return None
+    if ref.get("progress_field") == "scene":
+        if shared_scene.FEELING.fullmatch(text):
+            return progress.Query("scene", root=root, phase="same")
+        if follow := shared_scene.FOLLOW.fullmatch(text):
+            phase = shared_scene.period(follow["when"])
+            if phase != "unspecified":
+                return progress.Query("scene", root=root, phase=phase)
         return None
     when = WHEN.fullmatch(text)
     if when and ref.get("progress_field") == "balance":

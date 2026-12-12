@@ -4,6 +4,8 @@ from datetime import datetime
 from hashlib import sha256
 import re
 
+from . import shared_scene
+
 TOPIC = "interaction.progress"
 UNITS = "页张件份幅段封章篇本项个首箱册集块套组条卷"
 NUMBER = r"(?:[零一二两三四五六七八九十百]{1,5}|[0-9]{1,4})"
@@ -52,6 +54,8 @@ def parse(text):
     units = set(COUNT.findall(main))
     if THIRD.search(main):
         return None
+    if not report and not INTENT.search(main) and (scene := shared_scene.parse(main)):
+        return Entry("scene", scene.key, "")
     if not report and not INTENT.search(main) and not re.search(r"没|未|不|应该|或许|打算|想", main):
         if FINISHED.fullmatch(main):
             return Entry("done", units.pop(), "")
@@ -77,11 +81,15 @@ class Query:
     day: int | None = None
     cue: str = ""
     root: str = ""
+    phase: str = ""
 
 
 def lookup(text):
+    original = text
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
+    if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
+        return Query("scene", anchor=scene.activity, phase=scene.period)
     match = re.fullmatch(
         rf"(?P<day>昨天|昨晚|今天|现在|目前|如今|那天|当时)?(?:我|咱们)?(?:收工|停下|结束|下班)?(?:时|的时候)?"
         rf"(?:我)?(?:还|只)?(?:剩下?|差|有)(?:多少|几)([{UNITS}]?)(?:没[一-鿿]{{1,4}}|要[一-鿿]{{1,4}})?", text)
@@ -113,7 +121,7 @@ def select(query, rows, now):
         if age < 0 or (query.day is not None and query.day != age):
             continue
         if query.field == "balance":
-            if entry.kind in ("plan", "outcome") or (query.unit and query.unit != entry.unit):
+            if entry.kind in ("plan", "outcome", "scene") or (query.unit and query.unit != entry.unit):
                 continue
         elif query.field == "subject":
             if entry.kind == "outcome":

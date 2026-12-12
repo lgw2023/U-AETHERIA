@@ -51,7 +51,8 @@ _ACK = re.compile(r"(?:嗯嗯?|好的?|唔|谢谢你?)[。…]*")
 
 
 def single_event(topic):
-    return topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + "."))
+    return (topic.startswith((named_event.TOPIC + ".", progress_event.TOPIC + "."))
+            and not topic.startswith(progress_event.TOPIC + ".scene."))
 
 
 def invitation(topic):
@@ -410,17 +411,26 @@ class Proactive:
                 return "continue"
         return None
 
-    def accepted_turn(self, scope, action):
+    def accepted_turn(self, scope, operation, action):
         # The lease is ephemeral, scoped to this conversation generation, and
         # never extended by a replay or an acknowledgment.
         if action == "continue":
+            stamp, until, _ = self.quiet_until[scope]
+            self.quiet_until[scope] = (stamp, until, operation)
             return
         self.quiet_until.pop(scope, None)
         if action in ("silent", "acknowledge"):
             now = self.monotonic()
             self.quiet_until = {k: v for k, v in self.quiet_until.items() if v[1] > now}
             _, stamp, _ = self.target(scope)
-            self.quiet_until[scope] = (stamp, now + 300)
+            self.quiet_until[scope] = (stamp, now + 300, operation)
+
+    def quiet_pose(self, scope, operation):
+        saved = self.quiet_until.get(scope)
+        if not saved or saved[2] != operation:
+            return False
+        active, stamp, _ = self.target(scope)
+        return active and self.still_quiet(scope, stamp, self.monotonic())
 
     def still_quiet(self, scope, stamp, mono):
         saved = self.quiet_until.get(scope)

@@ -5,7 +5,7 @@ import re
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from . import history, progress_dialogue, progress_event
+from . import history, progress_dialogue, progress_event, shared_scene
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
@@ -437,7 +437,8 @@ class CognitiveContextOrchestrator:
         if not conversation or not conversation.units or not isinstance(self.query, LocalKeywordQuery):
             return terms
         if not (progress_dialogue.CLARIFY.fullmatch(text) or progress_dialogue.WHEN.fullmatch(text)
-                or terms.progress):
+                or shared_scene.CLARIFY.fullmatch(text) or shared_scene.FOLLOW.fullmatch(text)
+                or shared_scene.FEELING.fullmatch(text) or terms.progress):
             return terms
         unit = conversation.units[0]
         scope = request.scope
@@ -506,7 +507,7 @@ class CognitiveContextOrchestrator:
                         "memory_id": source["id"], "version": source["version"], "recall_receipt": consent[0],
                     })
             if dependencies:
-                reference["progress_root"] = dependencies[0]["id"]
+                reference["progress_root"] = row["id"] if terms.progress.field == "scene" else dependencies[0]["id"]
                 reference["progress_field"] = terms.progress.field
             # Local dependencies stay in the manifest. Only the requested version leaves Core.
             units.append(ContextUnit({"type": row["memory_type"], "content": row["content"]}, reference))

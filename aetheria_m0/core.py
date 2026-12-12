@@ -1020,7 +1020,7 @@ class Core:
             created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live,
                                         local_reply=local_reply)
             if created and scope != LEGACY:
-                self.proactive.accepted_turn(scope, quiet)
+                self.proactive.accepted_turn(scope, op, quiet)
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()
@@ -1070,7 +1070,8 @@ class Core:
             if not valid_id(outfit):
                 raise Rejected("invalid_request")
             item = presentation_intent(self.store, scope, row, request.get("generation"), outfit,
-                                       self.effective_recipient, any(d["id"] == op for d in self.deltas), self.generation)
+                                       self.effective_recipient, any(d["id"] == op for d in self.deltas), self.generation,
+                                       quiet=self.proactive.quiet_pose(scope, op))
             command_id = item["command_id"]
             delivery = self.presentation_deliveries.get(command_id)
             if method == "presentation_intent":
