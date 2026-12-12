@@ -1,6 +1,7 @@
 """Reproduce the R15 cadences, projected material contacts and 1x movies."""
 
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 from fractions import Fraction
 from functools import partial
 from hashlib import sha256
@@ -207,12 +208,26 @@ def review(args):
     )
 
 
+def run_batch(args, names):
+    # One set of private decoded textures for all groups. Keep the
+    # full raster and timestamps independent for each actual sample.
+    cv2.setNumThreads(1)
+    binding = build(*args.assets, w.SIZE, head_reference=args.g02, art=args.art)
+    contacts = Contacts(binding[0])
+    counts = {}
+    for name in names:
+        _, counts[name] = work(args, name, binding, contacts)
+        print(name, counts[name], flush=True)
+    return counts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("full", "review", "controls"))
     parser.add_argument("assets", type=Path, nargs=4)
     for key in ("g02", "art", "history", "out"):
         parser.add_argument(key, type=Path)
+    parser.add_argument("--jobs", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--walk", type=Path, nargs=3)
     args = parser.parse_args()
     if args.mode == "controls":
@@ -225,15 +240,16 @@ def main():
         f"{a}-{b}-{step}step-{lead}" for step, lead in ((4, "R"), (4, "L"), (6, "R")) for a, b in w.DIRECTIONS
     ]
     extras = ["extra-" + a + "-" + b for a, b in w.DIRECTIONS]
-    # One set of private decoded textures for all groups. Keep the
-    # full raster and timestamps independent for each actual sample.
-    cv2.setNumThreads(1)
-    binding = build(*args.assets, w.SIZE, head_reference=args.g02, art=args.art)
-    contacts = Contacts(binding[0])
-    counts = {}
-    for name in ["neutral", *groups, *extras]:
-        _, counts[name] = work(args, name, binding, contacts)
-        print(name, counts[name], flush=True)
+    names = ["neutral", *groups, *extras]
+    if args.jobs == 1:
+        counts = run_batch(args, names)
+    else:
+        # A single rig for each batch. Do not rebuild it for every cadence.
+        batches = [names[i :: args.jobs] for i in range(args.jobs)]
+        counts = {}
+        with ProcessPoolExecutor(args.jobs) as pool:
+            for result in pool.map(partial(run_batch, args), batches):
+                counts.update(result)
     assert sum(counts[k] for k in extras) == 281
     assert sum(counts[k] for k in groups) == 1032
     # Keep supplementary frames separate from the six historical groups.

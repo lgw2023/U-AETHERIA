@@ -81,7 +81,7 @@ def arch(track, yaw, vertices, target):
 
     width = 1 - 0.74 * bend**2
     part = np.zeros_like(dst)
-    side = smooth(np.clip((u - 0.40) / 0.20, 0, 1))
+    side = smooth(np.clip((u - 0.483) / 0.034, 0, 1))
     for i, amount in enumerate((1 - side, side)):
         if not amount:
             continue
@@ -231,6 +231,35 @@ def paint_head(track, yaw, vertices, target):
     dst, x, y, left, t = grid(track, yaw, vertices, target, (30, 48, 469, 462))
     old = base[t : t + len(y), left : left + x.shape[1]]
     yaw = float(np.interp(yaw, track.curve[:, 1], track.curve[:, 0]))
+    if yaw < 45:
+        # The exclusive E02 tuft cut also owns a one-pixel crown arc.
+        # Underlay the *actual* FringeCrown seat throughout this interval.
+        u = tracking_weight(yaw / 45)
+        strength = smooth(min(1, u * 12, (1 - u) * 12))
+        dx = x - 268 - 6 * u
+        strip = sample(track.early, 107 + 2 * dx, 2 * (y - 115.5 - 0.6 * u))
+        old += (
+            strip
+            * (1 - old[..., 3:] / 255)
+            * (
+                strength * smooth(np.clip((19 - np.abs(dx)) / 6, 0, 1)) * smooth(np.clip((131 - y) / 6, 0, 1))
+            )[..., None]
+        )
+        # Seat the shaft on the neighboring intact arc, including the
+        # left rim of the E02 cut. Underpaint stays behind both pieces.
+        offset = x - (236 + 25 * u)
+        arc = sample(track.crown, 135 + 5 * offset, 43 + 5 * (y - 118))
+        old += (
+            arc
+            * (1 - old[..., 3:] / 255)
+            * (
+                strength
+                * smooth(np.clip((20 - np.abs(offset)) / 6, 0, 1))
+                * smooth(np.clip((132 - y) / 6, 0, 1))
+            )[..., None]
+        )
+        over(dst, old)
+        return ratio, (old[..., 3], left, t)
     if yaw < 67.5:
         u = tracking_weight((yaw - 45) / 22.5)
         # Same seat curve as the independent tuft. The donor is below
