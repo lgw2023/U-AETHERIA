@@ -1,0 +1,2 @@
+import Foundation
+print(ProcessInfo.processInfo.thermalState.rawValue,ProcessInfo.processInfo.isLowPowerModeEnabled)

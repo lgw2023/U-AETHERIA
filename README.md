@@ -72,3 +72,5 @@ PYTHONPATH=. .venv/bin/python scripts/deepseek.py "$DEEPSEEK_ZIP" "$DEEPSEEK_MAN
 [R05 实时遮罩与全身运动验收](docs/r05-acceptance.md)包含 S05 实时入口、冻结轨迹复跑及实用速度试验。角色空间遮罩使用 [Mask Recipe v1](docs/mask-recipe-v1.md)。上半身登记见 [图层契约和补绘交接](docs/r05-upper-body.md)。
 
 [R09 栖光双向全身 D36 验收](docs/r09-acceptance.md)记录本机真实注册、双向预览与常驻复跑入口。
+
+[R22 AppKit 透明窗口候选](docs/r22-native.md)复用 R21 的实时求值与着色，并独立核验实际窗口合成、显示证据和进程生命周期。
