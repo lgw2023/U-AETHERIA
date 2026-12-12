@@ -66,8 +66,13 @@ class Entry:
 
 
 def parse(text):
-    if (not isinstance(text, str) or len(text) > 180 or UNSAFE.search(text.replace("这么说", "这样说"))
+    if (not isinstance(text, str) or len(text) > 180
             or not re.fullmatch(r"[一-鿿0-9，,。！!]+", text)):
+        return None
+    # “这么说” in an attributed reason is not a question. Keep the
+    # original quote intact and retain the general exclusion elsewhere.
+    if UNSAFE.search(text) and not (text.startswith("听") and not UNSAFE.search(text.replace("这么说", "这样说"))
+                                    and narrative.is_choice(text)):
         return None
     if account := narrative.parse(text):
         return Entry("narrative", account.key, "")

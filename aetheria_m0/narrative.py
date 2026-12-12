@@ -84,6 +84,10 @@ def digest(value):
     return sha256(value.encode()).hexdigest()
 
 
+def is_choice(text):
+    return bool(re.fullmatch(TRANSITIONS["choice"], text.rstrip("。！!")))
+
+
 def parse(text):
     for stage, pattern in TRANSITIONS.items():
         if m := re.fullmatch(pattern, text.rstrip("。！!")):
@@ -132,6 +136,8 @@ def question(text, original):
     if re.fullmatch(r"那?另一[场次件个]", text):
         return "other", text.removeprefix("那"), ""
     if re.search(r"[？?]|吗|呢", original):
+        if re.fullmatch(r"(?:当时|之前|那时)是?谁(?:说|让)我不用(?:再)?(?:赶过去|过去|去)了?", text):
+            return "past_release", cue, ""
         if re.fullmatch(r"我(?:后来)?(?:为什么|怎么)改了?主意|我改主意的原因是?什么", text):
             return "reason", cue, ""
         if re.fullmatch(r"我(?:是)?(?:原来|本来|一开始)就不想去", text):
@@ -144,8 +150,10 @@ def question(text, original):
             return "handover", cue, ""
         if re.fullmatch(r"(?:我)?之前答应过[，,]为什么现在可以不(?:赶|去)(?:过去)?了", text):
             return "change", cue, ""
-        if re.fullmatch(r"(?:那|现在)?我?(?:可以|能)(?:放心)?不去了?|那?我(?:现在)?还(?:得|需要|要)(?:赶)?过去|我现在还需要去帮忙", text):
+        if re.fullmatch(r"(?:那|现在)?我?(?:可以|能)(?:放心)?不去了?|我现在还需要去帮忙", text):
             return "obligation", cue, ""
+        if not cue and re.fullmatch(r"那?我(?:现在)?还(?:得|需要|要)(?:赶)?过去", text):
+            return "obligation", "", ""
     for name, pattern in QUESTIONS.items():
         if not cue and name in ("advice", "latest"):
             continue
@@ -228,8 +236,6 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
     elif query.phase == "resource":
         actors = {a.actor for a, _ in visible.values() if a.resource == query.anchor}
         roots = [(a, r) for a, r in roots if a.actor in actors or a.action.endswith(query.anchor)]
-    if query.phase in ("requester", "obligation", "change", "handover", "reason", "ending"):
-        roots = [(a, r) for a, r in roots if a.stage == "promise"]
     if len(roots) != 1:
         return [] if roots or hidden or query.field == "narrative" else None
     first, source = roots[0]
@@ -245,7 +251,10 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
     elif any(topic.startswith(PREFIX + first.key + ".") for topic in hidden):
         return []
     if first.stage:
-        return duty_records(query, first, source, list(visible.values()), dependencies)
+        picked = duty_records(query, first, source, list(visible.values()), dependencies)
+        if picked and query.phase == "other":
+            dependencies.append(next(r for _, r in visible.values() if r["id"] == query.root))
+        return picked
     updates = sorted(((a, r) for a, r in visible.values() if not a.event and not a.stage and a.actor == first.actor),
                      key=lambda pair: pair[1]["received_at"])
     chain = [(first, source), *updates]
@@ -259,6 +268,21 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
         dependencies.append(next(r for _, r in visible.values() if r["id"] == query.root))
     return [chain[index][1]]
 
+
+# Allow transitions with a clear direction. In particular, a stale
+# arrival report must not silently supersede a confirmed release.
+PREDECESSORS = {
+    "offer": {"promise"},
+    "arrival": {"offer"},
+    "unconfirmed": {"promise", "offer", "arrival"},
+    "handover": {"promise", "offer", "arrival", "unconfirmed"},
+    "released": {"promise", "offer", "arrival", "unconfirmed", "handover"},
+    "reopened": {"offer", "arrival", "handover", "released"},
+    "choice": {"unconfirmed", "handover", "released", "reopened"},
+    "home": {"released", "choice"},
+}
+
+
 def duty_records(query, first, source, entries, dependencies):
     """Resolve each update through its speaker or a unique prior substitute offer."""
     chain = [(first, source)]
@@ -271,7 +295,7 @@ def duty_records(query, first, source, entries, dependencies):
         if a.stage == "home":
             # An unnamed ending is useful only after a matching decision or
             # release, and never disambiguates competing activities.
-            if sum(bool(item.event) for item, _ in entries) != 1 or chain[-1][0].stage not in ("released", "choice"):
+            if sum(bool(item.event) for item, _ in entries) != 1:
                 return []
         elif a.stage == "arrival":
             owners = offers.get(a.substitute, set())
@@ -281,14 +305,10 @@ def duty_records(query, first, source, entries, dependencies):
                 return []
         elif a.actor != first.actor:
             continue
-        if not a.stage or row["received_at"] <= chain[-1][1]["received_at"]:
+        previous, prior_row = chain[-1]
+        if previous.stage not in PREDECESSORS.get(a.stage, ()) or row["received_at"] <= prior_row["received_at"]:
             return []
-        previous = chain[-1][0]
-        if a.stage == "choice" and previous.stage not in ("released", "handover", "unconfirmed", "reopened"):
-            return []
-        if a.stage == "reopened" and previous.substitute != a.substitute:
-            return []
-        if a.stage in ("released", "handover", "unconfirmed") and previous.substitute and previous.substitute != a.substitute:
+        if previous.substitute and a.substitute and previous.substitute != a.substitute:
             return []
         chain.append((a, row))
 
@@ -303,6 +323,8 @@ def duty_selection(query, stages):
     """Select complete quotes in source order. A request to return is not a new promise."""
     phase = query.phase
     end = len(stages) - 1
+    if phase == "past_release":
+        return [stages.index("released")] if stages.count("released") == 1 else []
     if phase in ("initial", "requester"):
         return [0]
     if phase in ("latest", "ending", "action", "other"):
@@ -318,7 +340,9 @@ def duty_selection(query, stages):
     if stages[end] == "choice":
         end -= 1
     if phase == "promise" or query.field == "decision":
-        return [0, end] if stages[end] == "reopened" else [0]
+        if stages[end] == "reopened":
+            return [end-1, end] if stages[end-1] == "released" else [end]
+        return [0]
     if phase == "handover":
         return [end]
     if phase in ("obligation", "change", "advice"):

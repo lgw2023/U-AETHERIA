@@ -257,3 +257,12 @@ test('a follow-up narrows the answer and a group does not identify attendees', (
   assert.match(conversationInstructions(doc, '小陈那次后来怎么样了？'), /哪一点记不清/)
   assert.match(conversationInstructions(doc, '听我说说就好。'), /多种感受可以并存/)
 })
+
+test('separate what the owner knows from what third parties know or have done', () => {
+  const prompt = conversationInstructions({ ...doc, memory: [{ type: 'summary', content: '用户原话' }] })
+  assert.match(prompt, /未告知.*不知道/)
+  assert.match(prompt, /没有.*确认.*无人/)
+  assert.match(prompt, /先后顺序.*原因/)
+  assert.match(conversationInstructions(doc, '那我还得过去吗？'), /只问一个/)
+  assert.match(conversationInstructions(doc, '只是想说说。'), /自己选择.*没赶上/)
+})

@@ -1,6 +1,7 @@
 """Completed Store turns, API inference admission and per-version live chat context."""
 import asyncio
 from contextlib import closing
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -370,7 +371,14 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(row["quote"], text)
         return row["candidate_id"]
 
+    def start_day_series(self):
+        # Leave room for several 10-minute intervals on the same local date,
+        # including when the suite itself runs just before midnight.
+        tomorrow = datetime.fromtimestamp(self.now / 1000) + timedelta(days=1)
+        self.now = int(tomorrow.replace(hour=12, minute=0, second=0, microsecond=0).timestamp() * 1000)
+
     async def progress_pair(self, another="我给另一场演示写了两页，还剩九页。"):
+        self.start_day_series()
         for mod in ("memory", "memory_retrieval"):
             self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
         self.store.cognitive.clock = lambda: self.now
@@ -483,6 +491,95 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         ask("我现在还需要去帮忙吗？", released, new=True)
         self.recall(first[0], 1, False)
         ask("我为什么改了主意？", new=True)
+
+    async def test_duty_handover_alone_and_correction(self):
+        handover = "小陈亲口跟我说，小林已完成交接了。"
+        first, consent = await self.narrative(self.promise, handover)
+        self.ask_account(self.duty_query, [first, consent], new=True)
+        correction = "刚才我说错了，小陈只说小林到了，没说已经接手。"
+        self.review_account(consent[0], "correct", content=correction)
+        self.ask_account(self.duty_query, new=True)
+        self.recall(consent[0], 2, True)
+        self.ask_account(self.duty_query, [first, (consent[0], 2, correction)], new=True)
+        self.review_account(consent[0], "forget", 2)
+        self.ask_account(self.duty_query)
+
+    async def test_duty_again_is_a_request(self):
+        reopened = "后来小林临时有事走了，小陈又来问我能不能过去。"
+        first, old, new = await self.narrative(self.promise, self.confirmed, reopened)
+        self.ask_account(self.duty_query, new, new=True)
+        self.ask_account("我答应了吗？", [old, new], new=True)
+        self.ask_account("一开始我答应了吗？", first, new=True)
+        self.ask_account("当时是谁让我不用去了？", old, new=True)
+
+    async def test_duty_similar_events_need_clarification(self):
+        other = self.promise.replace("另一场演示", "展览").replace("小陈", "小周")
+        first, second = await self.narrative(self.promise, other)
+        self.ask_account(self.duty_query, new=True)
+        self.ask_account("就是小周那场。", second)
+        self.ask_account("小陈那场，我还得赶过去吗？", first, new=True)
+        self.next_source_room()
+        mid = self.review_account(await self.progress(other.replace("小周", "小陈")), "accept")["memory_id"]
+        self.recall(mid, 1, True)
+        self.ask_account("小陈那场，我还得赶过去吗？", new=True)
+        self.recall(mid, 1, False)
+        self.ask_account("小陈那场，我还得赶过去吗？", new=True)
+
+    async def test_duty_sequence_alone_never_supplies_reason(self):
+        _, released, final = await self.narrative(self.promise, self.confirmed, self.result)
+        self.ask_account("我为什么改了主意？", new=True)
+        self.ask_account("我最后去了没？", final, new=True)
+        self.ask_account("我现在还需要去帮忙吗？", released, new=True)
+
+    def test_duty_no_attribution_by_proximity(self):
+        from aetheria_m0 import progress_event
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-7"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+        for text in (self.promise, self.offer, self.arrival, self.confirmed, self.decision, self.result):
+            for prefix in ("你建议", "假如", "听说", "我朋友说", "有人猜", "据说"):
+                self.assertIsNone(progress_event.parse(prefix + text))
+        for text in ("小林说小陈已经同意。", "小陈那场，小林说小陈已经同意我不用去了。",
+                     "小陈刚跟我确认过，小陈已经接手了，让我不用再赶过去了。",
+                     "小陈那场，小林说他愿意替我，可我还没跟小周说。"):
+            self.assertIsNone(progress_event.parse(text))
+
+    async def test_duty_budget_does_not_drop_only_the_change(self):
+        from aetheria_m0.cognitive import LiveMemoryContextRequest, LiveMemoryBudgetProfile
+        await self.narrative(self.promise, self.offer)
+        def prepare(budget):
+            return self.store.cognitive.build_live_memory(LiveMemoryContextRequest(
+                self.other, self.duty_query, self.core.effective_recipient, self.core.live.snapshot(), budget))
+        full = prepare(LiveMemoryBudgetProfile())
+        self.assertEqual(len(full.document["memory"]), 2)
+        tight = prepare(LiveMemoryBudgetProfile(maximum=full.metadata["estimated_tokens"] - 1))
+        self.assertNotIn("memory", tight.document)
+        self.assertEqual(tight.manifest["memory_versions"], [])
+
+    async def test_duty_ambiguous_helper_and_unrelated_outcome(self):
+        other = self.promise.replace("另一场演示", "展览").replace("小陈", "小周")
+        await self.narrative(self.promise, self.offer, other, self.offer.replace("小陈", "小周"), self.arrival)
+        self.ask_account("小陈那场，我还得赶过去吗？", new=True)
+        self.ask_account("小周那场，谁说已经交接了？", new=True)
+
+    async def test_duty_previous_narrative_topics(self):
+        start = "骑行改期了。阿宁说她去问租车，我还在犹豫。"
+        update = "阿宁那次，车终于租到了。我有点不想去了。"
+        result = "阿宁那次，最后她们自己去了。我在家把相册整理好了。"
+        first, second, end = await self.narrative(start, update, result)
+        self.ask_account("谁说要去问租车？", first, new=True)
+        self.ask_account("车怎么样了？", second, new=True)
+        self.ask_account("所以我已经决定不去了？", second)
+        self.ask_account("阿宁那次后来怎么样了？", end, new=True)
+        self.ask_account("我之前想去吗？", second)
+        self.ask_account("我那天做了什么？", end)
+
+    async def test_duty_does_not_infer_that_other_people_agreed(self):
+        await self.narrative(self.promise, self.offer)
+        self.ask_account("如果我为什么改了主意？", new=True)
+        self.ask_account("小林说小陈已经同意了。", new=True)
+        self.ask_account("你建议我不去了吗？", new=True)
+        self.ask_account("我为什么改了主意？", new=True)
 
     async def test_narrative_parallel_facts_and_permissions(self):
         from aetheria_m0 import history
@@ -735,6 +832,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.chat(None, "那小周那场呢？")
 
     async def test_three_distinct_rooms_keep_letter_counts_and_correction_separate(self):
+        self.start_day_series()
         for mod in ("memory", "memory_retrieval"):
             self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
         self.store.cognitive.clock = lambda: self.now
