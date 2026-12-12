@@ -31,6 +31,18 @@ class FullMessageClaimTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             parse_result(fact(quote, "interaction.named", value=quote.replace("日出", "日落")), source)
 
+    def test_explicit_title_confirmation_omits_the_plan_and_future_question(self):
+        text = "灯塔晚风，喜欢。记住今天这个小标题吧，明天我来找你接着聊。你明天真的还会记得吗？"
+        quote = text.split("你明天")[0]
+        result = parse_result(fact(quote, "interaction.named"), text)
+        self.assertEqual(result.claim.content, "今天的小标题是「灯塔晚风」。")
+        self.assertEqual(result.quote, quote)
+        with self.assertRaises(Rejected):
+            parse_result(fact(quote, "interaction.named"), text.replace("接着聊", "别记了"))
+        wrong = "今天我和你给这次实验起了个四字标题，叫灯塔晚风。"
+        with self.assertRaises(Rejected):
+            parse_result(fact(wrong, "schedule.routine"), wrong)
+
     def test_one_off_events_and_mislabelled_preferences(self):
         topics = ("preference.drink", "preference.food", "interest.reading",
                   "preference.communication", "schedule.workday", "schedule.routine")

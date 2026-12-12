@@ -28,7 +28,7 @@ INSTRUCTION = (
     '工作日指本人上班或排班规律，作息指日常习惯。单次会议、汇报、改期和完成状态不属于这六类。'
     '另有 interaction.named（共同经历命名）：本人明确给我们共同经历的事情取名，或明确确认当天小标题并要求记住。'
     '此时也用 kind=fact，topic=interaction.named，qualifiers=[]。quote 和 value 只复制完整命名句，保留句末标点和书名引号。'
-    '若是“某某某某，喜欢。记住今天这个小标题吧。”则这两句一起复制。不要复制后续重复解释和问题。'
+    '若是“某某某某，喜欢。记住今天这个小标题吧。”则这两句一起复制，第二句保留到句号。不要复制后续重复解释和问题。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'
     '个人习惯即使只在特定时间或条件下成立，也属于事实；换行可以接续同一陈述，必须保留后续限制。'
     '没有合格陈述，或只有转述、例句、问题、指令、敏感内容时返回 {"kind":"no_candidate"}。'
@@ -129,7 +129,7 @@ def editable(topic, value):
             or len(value) > VALUE_LIMIT or value != value.strip() or "我" not in value):
         return False
     clause = value.rstrip("。！!")
-    if (not clause or not compatible_topic(topic, clause) or HARD_END.search(clause)
+    if (not clause or named_event.parse(value) or not compatible_topic(topic, clause) or HARD_END.search(clause)
             or re.search(r"[？?<>\[\]`{}]", value)
             or any(c in value for c in QUOTING) or REPORT_INTRO.search(value)
             or FRAMED.search(value) or OTHER_OWNER.search(value) or HYPOTHETICAL.search(value)):
@@ -265,7 +265,7 @@ def parse_result(raw, source):
             event = named_event.parse(quote, source[end:])
             if start or quals or not event:
                 raise ValueError
-            claim = Claim("summary", "owner", event.topic, quote)
+            claim = Claim("summary", "owner", event.topic, event.content)
             return Proposal(claim, [], quote, start, end)
         if not editable(topic, quote) or not _complete_context(source, start, end):
             raise ValueError

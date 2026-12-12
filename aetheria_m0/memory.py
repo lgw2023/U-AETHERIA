@@ -433,7 +433,7 @@ class Memory:
             from .full_message_claim import editable, eligible_source
             if row["memory_type"] == "summary" and eligible_source(content):
                 event = named_event.parse(content)
-                return bool(event and event.topic == row["topic"])
+                return bool(event and event.topic == row["topic"] and event.content == content)
             return row["memory_type"] == "fact" and editable(row["topic"], content)
         if assisted:
             from .assisted_claim import editable

@@ -26,10 +26,11 @@ class RelevanceTests(TestCase):
         claim = parse_result(result, quote + "你明天真的还会记得吗？").claim
         query = LocalKeywordQuery().plan("早呀栖光，昨天那四个字还记得不？")
         received = datetime(2026, 12, 10, 23, 59).timestamp() * 1000
+        self.assertEqual(query, LocalKeywordQuery().plan("昨天那四个字还记得不？"))
         for day in (10, 11, 12):
             now = datetime(2026, 12, day, 23, 59).timestamp() * 1000
             self.assertEqual(bool(query.score(claim.topic, claim.content, received_at=received, now=now)), day == 11)
-        for q in ("咱俩起的标题叫什么？", "还记得「灯塔晚风」是指什么吗？"):
+        for q in ("咱俩起的标题叫什么？", "还记得「灯塔晚风」是指什么吗？", "还记得灯塔晚风吗？"):
             self.assertGreater(LocalKeywordQuery().plan(q).score(claim.topic, claim.content), 0)
 
     def test_one_turn_exclusions_and_communication_requests(self):
