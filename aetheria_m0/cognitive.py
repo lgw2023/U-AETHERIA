@@ -466,8 +466,13 @@ class CognitiveContextOrchestrator:
         previous = unit.value["entries"][0]
         if previous["role"] != "user" or current_only(previous["text"]):
             return terms
-        query = progress_dialogue.contextual(text, terms.progress, self.memory_query(previous["text"]).progress,
-                                             original["included_refs"].get("memory", ()))
+        refs = original["included_refs"].get("memory", ())
+        plan = self.memory_query(previous["text"])
+        # A bare episode cue may also parse as a title. Leave title recall
+        # intact unless it failed and the owner now identifies an occurrence.
+        if plan.event and not refs and shared_scene.CLARIFY.fullmatch(text):
+            plan = LocalKeywordQuery().plan(previous["text"], clarified_scene=True)
+        query = progress_dialogue.contextual(text, terms.progress, plan.progress, refs)
         return RecallQuery((), (), (), progress=query) if query else terms
 
     def live_memory_block(self, request, policy, timestamp, conversation=None):

@@ -211,7 +211,16 @@ class MemoryProjection:
                                         recall_binding=recall_binding)
             if terms.progress and len(rows) <= MAX_ELIGIBLE:
                 if terms.progress.field == "scene":
-                    return shared_scene.select(terms.progress, rows, dependencies) if dependencies is not None else []
+                    if dependencies is None:
+                        return []
+                    active = db.execute("""
+                        SELECT i.id, i.topic, v.version FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+                        WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
+                        AND v.status='active' AND i.topic GLOB 'interaction.progress.scene.*' LIMIT ?
+                        """, (*scope[:2], subject, MAX_ELIGIBLE + 1)).fetchall()
+                    if len(active) > MAX_ELIGIBLE:
+                        return []
+                    return shared_scene.select(terms.progress, rows, dependencies, active)
                 if dependencies is not None and (terms.progress.cue or terms.progress.root):
                     return progress_dialogue.resolve(db, scope, subject, terms.progress, rows, timestamp, dependencies)
                 chosen = progress_event.select(terms.progress, rows, timestamp)

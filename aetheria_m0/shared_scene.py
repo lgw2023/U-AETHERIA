@@ -23,6 +23,14 @@ QUESTION = re.compile(
     rf"{OPEN}(?P<activity>[一-鿿]{{3,26}}?)(?:的?那(?:次|回|天)|时)?"
     r"(?:后来怎么样了|怎么样了?|发生了什么|结果如何|结果呢|还记得吗|我当时什么心情|我是什么感觉)[？?。]?"
 )
+# Ellipsis needs an explicit episode cue. A bare noun or a substring is
+# insufficient, and an explicit location must match the original one.
+SHORT = re.compile(
+    rf"(?P<before>{ORDER})?(?:一起|一块儿?)?(?P<activity>[一-鿿]{{3,26}}?)"
+    r"(?P<episode>的?那(?:次|回|天))?[，,]?(?P<after>后来|之后)?"
+    r"(?:结果怎么样了?|怎么样了?|发生了什么|结果如何|还记得吗|我当时什么心情|我是什么感觉)[？?。]?"
+)
+PLACE = re.compile(r"在[一-鿿]{1,6}?(?:边|旁|前|里|下|顶|岸|台|园|馆|院|场|屋|室|上|外|口)([一-鿿]{3,26})")
 REMEMBER = re.compile(rf"你?还?记得[，,]?{OPEN}(?P<activity>[一-鿿]{{3,26}}?)(?:的?那次)?吗[？?。]?")
 CLARIFY = re.compile(rf"(?:就是|我(?:指|说)的是)(?P<when>{ORDER})(?:那次|那回)?[。！!]?")
 FOLLOW = re.compile(rf"(?:那|那么)?(?P<when>{ORDER})呢[？?。]?")
@@ -65,7 +73,12 @@ def parse(text):
 
 def lookup(text):
     match = QUESTION.fullmatch(text) or REMEMBER.fullmatch(text)
-    if not match or BLOCK.search(text) or not order(match):
+    if not match:
+        match = SHORT.fullmatch(text)
+        if (not match or not (match["before"] or match["episode"]) or
+                re.search(r"我|你|他|她|咱|假|如果|转述|据说|听说|不|没|别", match["activity"])):
+            return None
+    if BLOCK.search(text) or not order(match):
         return None
     phase = order(match)
     if "后来怎么样" in text and match.re is QUESTION:
@@ -75,7 +88,7 @@ def lookup(text):
     return Scene(match["activity"], phase)
 
 
-def select(query, rows, dependencies):
+def select(query, rows, dependencies, active):
     scenes = {}
     for row in rows:
         if row["topic"].startswith("interaction.progress.scene."):
@@ -91,7 +104,25 @@ def select(query, rows, dependencies):
             return [source]
         activity = previous.activity
     else:
-        activity = query.anchor
+        activities = set()
+        for scene, _ in scenes.values():
+            place = PLACE.fullmatch(scene.activity)
+            if scene.activity == query.anchor or (place and place[1] == query.anchor):
+                activities.add(scene.activity)
+        if len(activities) != 1:
+            return []
+        activity, = activities
+
+    # A withdrawn source must not make a vague cue look unique. Only use
+    # metadata to veto a choice, never inspect unavailable source content.
+    partial = not query.root and not query.anchor.startswith("在")
+    prefix = "interaction.progress.scene." + sha256(activity.encode()).hexdigest() + "."
+    for item in active:
+        visible = scenes.get(item["id"])
+        if visible and visible[1]["version"] == item["version"]:
+            continue
+        if partial or (query.phase == "unspecified" and item["topic"].startswith(prefix)):
+            return []
     matches = [row for scene, row in scenes.values() if scene.activity == activity and
                (query.phase == "unspecified" or scene.period == query.phase)]
     if len(matches) != 1:

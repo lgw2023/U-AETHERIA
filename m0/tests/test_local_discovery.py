@@ -557,6 +557,43 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.driver.tick()
         self.assertEqual(self.sent, list(accounts[:2]))
 
+    async def test_abbreviated_event_requires_a_unique_activity_even_after_revocation(self):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        self.grant(maximum=5)
+        async def approve(text):
+            mid = self.store.memory.review(self.scope.character_id, await self.progress(text), new_id(),
+                                           dict(action="accept", expected_version=1))["memory_id"]
+            self.recall(mid, 1, True)
+            return mid, 1, text
+        early = await approve("我们第一次一起在江边等落日，结果下雨了，我有点失落。")
+        late = await approve("后来我们又在江边等落日，这次看到了粉色的云，我挺开心的。")
+        short = "等落日那回，后来怎么样了？"
+        self.chat(late, short, "summary")
+        self.chat(early, "那第一次呢？", "summary")
+        self.chat(early, "我当时什么心情？", "summary")
+        self.chat(None, "等落日那次还记得吗？")
+        self.chat(late, "我说的是后来那次。", "summary")
+        self.chat(early, "第一次等落日，发生了什么？", "summary")
+        self.chat(late, "后来我们一起等落日怎么样了？", "summary")
+        for wrong in ("等落日那次，怎么样了？", "那天傍晚？", "落日那次怎么样了？", "在山顶等落日那回，后来怎么样了？",
+                      "第一次去等落日，发生了什么？", "如果" + short, "别提" + short, "我朋友问" + short,
+                      "只看本条。" + short, "朋友说“" + short + "”", "那后来呢？"):
+            self.chat(None, wrong)
+        self.recall(late[0], 1, False)
+        self.chat(None, "等落日那次还记得吗？")
+        self.chat(None, "我们在江边等落日怎么样了？")
+        self.chat(None, short)
+        self.recall(late[0], 1, True)
+        mountain = await approve("后来我们又在山顶等落日，结果起雾了，我有点失落。")
+        self.chat(None, short)
+        self.chat(None, "第一次等落日，发生了什么？")
+        self.chat(mountain, "后来在山顶等落日那次，结果怎么样？", "summary")
+        self.recall(mountain[0], 1, False)
+        self.chat(None, short)
+        self.chat(late, "后来我们在江边等落日怎么样了？", "summary")
+
     async def test_shared_episode_changes_and_short_emotional_follow_ups(self):
         for mod in ("memory", "memory_retrieval"):
             self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))

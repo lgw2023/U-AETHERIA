@@ -138,14 +138,15 @@ class RecallQuery:
 class LocalKeywordQuery:
     version = VERSION
 
-    def plan(self, text):
+    def plan(self, text, *, clarified_scene=False):
         if len(text) > 512:
             return RecallQuery((), (), ())
         text = text.strip().lower()
         if current_only(text):
             return RecallQuery((), (), ())
         event = named_event.lookup(text)
-        if event and not shared_scene.REMEMBER.fullmatch(text):
+        if (event and not shared_scene.REMEMBER.fullmatch(text)
+                and not (clarified_scene and shared_scene.SHORT.fullmatch(text))):
             return RecallQuery((), (), (), event)
         if GLOBAL_BLOCK.search(text) or DIRECTIVE.search(text):
             return RecallQuery((), (), ())
