@@ -224,7 +224,9 @@ class MemoryProjection:
                     if len(active) > MAX_ELIGIBLE:
                         return []
                     return shared_scene.select(terms.progress, rows, dependencies, active)
-                if dependencies is not None and (terms.progress.cue or terms.progress.root):
+                if terms.progress.cue or terms.progress.root:
+                    if dependencies is None:
+                        return []
                     return progress_dialogue.resolve(db, scope, subject, terms.progress, rows, timestamp, dependencies)
                 chosen = progress_event.select(terms.progress, rows, timestamp)
                 if not chosen or terms.progress.field != "balance":
@@ -249,7 +251,10 @@ class MemoryProjection:
                           f"{progress_event.TOPIC}.*.{unit}.*")).fetchone()
                 if newer:
                     return []
-                if dependencies is not None and day is None:
+                linked_account = last["topic"].startswith(f"{progress_event.TOPIC}.linked.")
+                if linked_account and dependencies is None:
+                    return []
+                if dependencies is not None and (day is None or linked_account):
                     # With a single starting point, keep the thread even if the
                     # user never needed to clarify. Adjacency still matters.
                     roots = [r for r in rows if r["topic"].startswith(
@@ -258,7 +263,7 @@ class MemoryProjection:
                         query = replace(terms.progress, root=roots[0]["id"])
                         linked = progress_dialogue.resolve(db, scope, subject, query, rows, timestamp, dependencies)
                         return linked if linked == chosen else []
-                return chosen
+                return [] if linked_account else chosen
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode != sqlite3.SQLITE_INTERRUPT or steps < VM_BUDGET:
                 raise

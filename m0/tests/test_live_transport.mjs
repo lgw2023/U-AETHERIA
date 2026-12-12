@@ -207,3 +207,32 @@ test('emotional corrections and relative time stay anchored to their source', ()
     assert.doesNotMatch(recall, /小周|问场地|显摆|装裱/)
   }
 })
+
+test('a revoked progress anchor blocks dispatch including reuse in a past reply', async () => {
+  const { checkRecall } = await import('../../aetheria_m0/live_transport.mjs')
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(':memory:')
+  try {
+    db.exec(`CREATE TABLE context_builds(session,metadata);
+      CREATE TABLE conversation_turns(id,conversation_id,context_session);
+      CREATE TABLE memory_reviews(seq,owner_id,character_id);
+      CREATE TABLE eligible_assisted_recall(memory_id,version,receipt);
+      CREATE TABLE memory_versions(memory_id,version,valid_from,valid_until);
+      INSERT INTO conversation_turns VALUES ('prior','room','first');
+      INSERT INTO eligible_assisted_recall VALUES ('root',1,'r'),('end',1,'e');
+      INSERT INTO memory_versions VALUES ('root',1,0,NULL),('end',1,0,NULL);`)
+    const save = (session, included_refs) => db.prepare('INSERT INTO context_builds VALUES (?,?)').run(
+      session, JSON.stringify({ cognitive_manifest: { owner_id: 'o', character_id: 'c', conversation_id: 'room',
+        memory_review_revision: 0, included_refs } }))
+    save('first', { memory: [{ memory_id: 'end', version: 1, progress: true, recall_receipt: 'e',
+      progress_sources: [{ memory_id: 'root', version: 1, recall_receipt: 'r' }] }] })
+    save('next', { conversation: [{ turn_id: 'prior', assistant_included: true }] })
+    checkRecall(db, 'next')
+    db.exec("UPDATE eligible_assisted_recall SET receipt='new' WHERE memory_id='root'")
+    for (const session of ['first', 'next'])
+      assert.throws(() => checkRecall(db, session), /memory_use_revoked/)
+    db.exec(`UPDATE eligible_assisted_recall SET receipt='r' WHERE memory_id='root';
+      UPDATE memory_versions SET valid_until=1 WHERE memory_id='root'`)
+    assert.throws(() => checkRecall(db, 'first'), /memory_use_revoked/)
+  } finally { db.close() }
+})

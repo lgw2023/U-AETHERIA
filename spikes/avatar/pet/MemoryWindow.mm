@@ -276,7 +276,9 @@ typedef NS_ENUM(NSInteger, OverviewAction) {
     BOOL sharedScene = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.scene."];
     BOOL progressEvent = !sharedScene && [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress."] &&
         [_target[@"memory_type"] isEqual:@"summary"];
-    _followup.enabled = chosen && (namedEvent || progressEvent || [@[@"preference.drink", @"preference.food", @"interest.reading"]
+    BOOL closedOrLinked = [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.done."] ||
+        [stringValue(_target[@"topic"]) hasPrefix:@"interaction.progress.linked."];
+    _followup.enabled = chosen && !closedOrLinked && (namedEvent || progressEvent || [@[@"preference.drink", @"preference.food", @"interest.reading"]
         containsObject:stringValue(_target[@"topic"])]) &&
         [@[@"fact", @"summary"] containsObject:stringValue(_target[@"memory_type"])];
     BOOL autoSupported = [_binding[@"proactive_auto_followup"] boolValue];

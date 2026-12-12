@@ -30,11 +30,27 @@ UNSAFE = re.compile(
 THIRD = re.compile(r"他|她|同事|朋友|别人|同学|老板|同伴|家人|[小老阿][一-鿿](?:又|还|只|已|改|做|写)|说|转告|提议|告诉")
 
 
+# A cue is part of this account, never copied from a previous conversation.
+QUALIFIED = re.compile(r"([一-鿿]{2,18}?)(?:的)?那一?(?:场|件|次|批|份|组|个|本|项|套)[，,](.+)")
+UNCERTAIN = re.compile(r"没|未|不|应该|或许|想|将|快|差点|要|会|算是|大概|估计|听|猜|说|似乎|据|替|帮")
+BALANCE_UPDATE = re.compile(
+    rf"(?:我?(?:后来|刚才|今天)?又[一-鿿]{{1,3}}(?:完|好|了)了?{COUNT.pattern}[，,])?"
+    rf"(?:核对后|现在|目前)?(?:还|只)?(?:剩下?|差)(?:最后)?{COUNT.pattern}[。！!]?"
+)
+DAYS = {"前天": 2, "昨天": 1, "昨晚": 1, "今天": 0}
+
+
+def valid_cue(phrase):
+    return not (UNSAFE.search(phrase) or INTENT.search(phrase) or COUNT.search(phrase)
+                or re.search(r"朋友|同事|说|问的是|不|没|的话|其他|那个|他|她|别人|那场|那批|听闻|转达", phrase))
+
+
 @dataclass(frozen=True)
 class Entry:
     kind: str
     unit: str
     action: str
+    cue: str = ""
 
     @property
     def prefix(self):
@@ -49,6 +65,14 @@ def parse(text):
     if (not isinstance(text, str) or len(text) > 180 or UNSAFE.search(text)
             or not re.fullmatch(r"[一-鿿0-9，,。！!]+", text)):
         return None
+    if qualified := QUALIFIED.fullmatch(text):
+        cue, account = qualified.groups()
+        units = set(COUNT.findall(account))
+        if (len(units) != 1 or not valid_cue(cue) or THIRD.search(account)
+                or INTENT.search(account) or UNCERTAIN.search(account)
+                or not (FINISHED.fullmatch(account) or BALANCE_UPDATE.fullmatch(account))):
+            return None
+        return Entry("linked", units.pop(), "", cue)
     report = REPORT.search(text)
     main = text[:report.start()] if report else text
     units = set(COUNT.findall(main))
@@ -85,16 +109,27 @@ class Query:
 
 
 def lookup(text):
+    # A specific update can use the preceding approved balance as chat
+    # context. It does not authorize discovery or future reuse of this turn.
+    if (account := parse(text)) and account.cue:
+        return Query("balance", unit=account.unit, cue=account.cue)
     original = text
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
     if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
         return Query("scene", anchor=scene.activity, phase=scene.period)
+    cue = ""
+    if qualified := QUALIFIED.fullmatch(text):
+        cue, text = qualified.groups()
+        if not valid_cue(cue):
+            return None
     match = re.fullmatch(
-        rf"(?P<day>昨天|昨晚|今天|现在|目前|如今|那天|当时)?(?:我|咱们)?(?:收工|停下|结束|下班)?(?:时|的时候)?"
+        rf"(?P<day>前天|昨天|昨晚|今天|现在|目前|如今|那天|当时)?(?:我|咱们)?(?:收工|停下|结束|下班)?(?:时|的时候)?"
         rf"(?:我)?(?:还|只)?(?:剩下?|差|有)(?:多少|几)([{UNITS}]?)(?:没[一-鿿]{{1,4}}|要[一-鿿]{{1,4}})?", text)
     if match and ("剩" in text or "差" in text or "没" in text):
-        return Query("balance", unit=match[2], day={"昨天": 1, "昨晚": 1, "今天": 0}.get(match["day"]))
+        return Query("balance", unit=match[2], day=DAYS.get(match["day"]), cue=cue)
+    if cue:
+        return None
     if re.fullmatch(r"我(?:当时|那时|已经)?(?:答应|同意)(?:去)?了(?:没有|没)?", text):
         return Query("decision")
     match = re.fullmatch(r"([一-鿿]{2,10})是谁(?:说|提议)的|谁说(?:要)?([一-鿿]{2,10})", text)
@@ -141,6 +176,6 @@ def select(query, rows, now):
         return []
     matches.sort(key=lambda pair: pair[1]["received_at"])
     entry, last = matches[-1]
-    if entry.kind not in ("update", "done") or last["received_at"] == matches[-2][1]["received_at"]:
+    if entry.kind not in ("update", "done", "linked") or last["received_at"] == matches[-2][1]["received_at"]:
         return []
     return [last]

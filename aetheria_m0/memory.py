@@ -439,7 +439,12 @@ class Memory:
             if row["memory_type"] == "summary" and eligible_source(content):
                 if row["topic"].startswith(progress_event.TOPIC + "."):
                     entry = progress_event.parse(content)
-                    return bool(entry and row["topic"].startswith(entry.prefix))
+                    if not entry or not row["topic"].startswith(entry.prefix):
+                        return False
+                    if entry.cue:
+                        before = progress_event.parse(row["content"])
+                        return bool(before and before.cue == entry.cue)
+                    return True
                 event = named_event.parse(content)
                 return bool(event and event.topic == row["topic"] and event.content == content)
             return row["memory_type"] == "fact" and editable(row["topic"], content)

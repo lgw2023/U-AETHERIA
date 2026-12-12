@@ -12,7 +12,7 @@ FOCUS_MS = 10 * 60_000
 CLARIFY = re.compile(
     r"(?:就是|就|是|我(?:指|说|问)的是)([一-鿿]{2,18}?)(?:的)?那(?:一)?(?:场|件|次|批|份|组|个|本|项|套)(?:事|演示)?[。！!]?"
 )
-WHEN = re.compile(r"那?(昨天|昨晚|今天|现在|目前)(?:收工时|下班时)?呢[？?]?")
+WHEN = re.compile(r"那?(前天|昨天|昨晚|今天|现在|目前)(?:收工时|下班时)?呢[？?]?")
 # A bare 'later' plus a different task or object is not evidence of continuity.
 CONTINUATION = re.compile(
     rf"^(?:后来|接着|之后|刚才|今天)?我?又(?:[一-鿿]{{1,3}}(?:完|好|了)|完成)了?{progress.NUMBER}"
@@ -30,8 +30,10 @@ def contextual(text, query, prior_query, prior_refs):
     cue = CLARIFY.fullmatch(text)
     if cue and not prior_refs and prior_query and prior_query.field == "balance":
         phrase = cue[1]
-        if not progress.UNSAFE.search(phrase) and not re.search(r"朋友|同事|说|问的是|不是|的话|其他|那个", phrase):
+        if progress.valid_cue(phrase):
             return replace(prior_query, cue=phrase)
+    if query and query.cue:
+        return query
     if len(prior_refs) != 1 or not prior_refs[0].get("progress"):
         return None
     ref = prior_refs[0]
@@ -48,7 +50,7 @@ def contextual(text, query, prior_query, prior_refs):
         return None
     when = WHEN.fullmatch(text)
     if when and ref.get("progress_field") == "balance":
-        query = progress.Query("balance", day={"昨天": 1, "昨晚": 1, "今天": 0}.get(when[1]))
+        query = progress.Query("balance", day=progress.DAYS.get(when[1]))
     if query and query.field in ("balance", "decision", "speaker"):
         return replace(query, root=root)
     return None
@@ -58,7 +60,7 @@ def matches(cue, entry, text):
     report = progress.REPORT.search(text)
     if report:
         who = report[0][1:3]
-        if cue in (who + entry.action, who + entry.action.removeprefix("去"), entry.action):
+        if cue in (who, who + entry.action, who + entry.action.removeprefix("去"), entry.action):
             return True
         text = text[:report.start()]
     return (cue in text and not progress.COUNT.search(cue)
@@ -72,7 +74,7 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
         if not row["topic"].startswith(progress.TOPIC + "."):
             continue
         entry = progress.parse(row["content"])
-        if (entry and row["topic"].startswith(entry.prefix) and entry.kind in ("balance", "update", "done")
+        if (entry and row["topic"].startswith(entry.prefix) and entry.kind in ("balance", "update", "done", "linked")
                 and (not query.unit or query.unit == entry.unit)):
             entries[row["id"]] = (entry, row)
     roots = [(entry, row) for entry, row in entries.values() if entry.kind == "balance" and
@@ -82,9 +84,11 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
     entry, first = roots[0]
     # Do not inspect the content of an ungranted update. A missing version,
     # ambiguous ordering or intervening user turn must not silently revive a balance.
+    balances = [(e, r) for e, r in entries.values() if e.kind == "balance" and e.unit == entry.unit]
     chain = []
     previous = None
-    for source in db.execute("""
+    adjacent = True
+    sources = db.execute("""
             SELECT i.id,v.version,v.received_at,x.conversation_id,q.context_generation,x.history_seq
             FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
             JOIN memory_source_links l ON (l.memory_id,l.version)=(i.id,v.version)
@@ -93,20 +97,38 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
             JOIN conversation_turns q ON q.operation=x.operation
             WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?) AND v.status='active'
             AND i.topic GLOB ? AND i.topic NOT GLOB 'interaction.progress.plan.*'
-            AND v.received_at>=? ORDER BY v.received_at LIMIT 65
-            """, (*scope[:2], subject, f"{progress.TOPIC}.*.{entry.unit}.*", first["received_at"])):
+            AND (v.received_at>=? OR i.topic GLOB 'interaction.progress.balance.*')
+            ORDER BY v.received_at LIMIT 65
+            """, (*scope[:2], subject, f"{progress.TOPIC}.*.{entry.unit}.*", first["received_at"])).fetchall()
+    if len(sources) > 64:
+        return []
+    for source in sources:
         pair = entries.get(source["id"])
-        if not pair or pair[1]["version"] != source["version"] or len(chain) >= 64:
+        if not pair or pair[1]["version"] != source["version"]:
             return []
         kind, row = pair
+        if source["received_at"] < first["received_at"]:
+            continue
         if previous is None:
             if row["id"] != first["id"]:
                 return []
         elif previous["received_at"] >= source["received_at"]:
             return []
         elif kind.kind == "balance":
-            # A separate, explicit new starting point ends the preceding chain.
-            break
+            # Later unqualified turns belong to that other thread. An explicit
+            # reference can return to this one, even in a different room.
+            adjacent = False
+            continue
+        elif kind.cue:
+            targets = [r["id"] for e, r in balances if matches(kind.cue, e, r["content"])]
+            if len(targets) != 1:
+                return []
+            if targets[0] != first["id"]:
+                adjacent = False
+                continue
+            adjacent = True
+        elif not adjacent:
+            continue
         elif (previous["conversation_id"] != source["conversation_id"]
               or previous["context_generation"] != source["context_generation"]
               or previous["history_seq"] >= source["history_seq"]

@@ -387,6 +387,133 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.second = await add(another)
         self.cue = "就是小周去问场地那场。"
 
+    def next_source_room(self):
+        self.core.proactive.delivery("proactive_retire", self.scope, {"surface_id": "local-test"})
+        self.scope = scopes_card(self.store, self.scope.character_id)
+        self.cmd("mode", mode="local", revision=self.cmd("status")["revision"])
+        self.grant(maximum=5)
+
+    async def test_explicit_progress_across_rooms_uses_only_requested_account(self):
+        from aetheria_m0 import history
+        await self.progress_pair()
+        self.now += 86400000
+        self.next_source_room()
+        done = "小周那场，最后一页也补完了。"
+        self.chat(self.today, done, "summary")
+        cid = await self.progress(done)
+        query = "小周那场，现在还剩几页？"
+        def fresh(expected=None, text=query):
+            self.other = scopes_card(self.store, self.scope.character_id)
+            self.chat(expected, text, "summary")
+        # Until review, only the independently approved previous report exists.
+        fresh(self.today)
+        def review(target, action, version=1, **change):
+            return self.store.memory.review(self.scope.character_id, target, new_id(),
+                                            dict(action=action, expected_version=version, **change))
+        mid = review(cid, "accept")["memory_id"]
+        fresh()
+        self.recall(mid, 1, True)
+        current = mid, 1, done
+        fresh(current)
+        op = self.store.db.execute("SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0]
+        receipt = self.store.context_for_turn(op)
+        ref, = receipt[1]["cognitive_manifest"]["included_refs"]["memory"]
+        self.assertEqual([s["memory_id"] for s in ref["progress_sources"]], [self.yesterday[0], self.today[0]])
+        self.chat(self.today, "那昨天呢？", "summary")
+        self.chat(self.yesterday, "那前天收工时呢？", "summary")
+        self.chat(current, "那现在呢？", "summary")
+        self.chat(self.yesterday, "我答应了吗？", "summary")
+        self.chat(self.second, "另一场演示那场，还剩几页？", "summary")
+        fresh(None, "现在还剩多少？")
+        self.chat(current, "就是小周那场。", "summary")
+        self.chat(None, "只看本条。" + query)
+        self.assertTrue(history.snapshot_live(self.store, *receipt))
+        self.recall(self.today[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, *receipt, dispatch=True))
+        fresh()
+        self.recall(self.today[0], 1, True)
+        self.recall(self.yesterday[0], 1, False)
+        fresh()
+        self.recall(self.yesterday[0], 1, True)
+        self.assertFalse(history.snapshot_live(self.store, *receipt))
+        with self.assertRaisesRegex(Rejected, "proposal_unverified"):
+            review(mid, "correct", content="小林那场，核对后还剩一页。")
+        corrected = "小周那场，核对后还剩一页。"
+        review(mid, "correct", content=corrected)
+        fresh()
+        self.recall(mid, 2, True)
+        fresh((mid, 2, corrected))
+        self.recall(mid, 2, False)
+        fresh()
+        self.recall(mid, 2, True)
+        review(mid, "forget", 2)
+        fresh()
+        self.assertEqual(self.sent[-1], done)
+
+    async def test_same_cue_must_not_choose_a_room_by_recency_or_missing_grant(self):
+        await self.progress_pair("我还剩五页。小周说明天他去问场地，我没答应去。")
+        self.next_source_room()
+        cid = await self.progress("小周那场，最后一页也核完了。")
+        mid = self.store.memory.review(self.scope.character_id, cid, new_id(),
+                                       dict(action="accept", expected_version=1))["memory_id"]
+        self.recall(mid, 1, True)
+        for enabled in (True, False):
+            if not enabled:
+                self.recall(self.second[0], 1, False)
+            self.chat(None, "小周那场，还剩几页？")
+            self.chat(None, "还剩几页？")
+            self.chat(None, self.cue)
+
+    async def test_unqualified_completion_cannot_bridge_rooms(self):
+        await self.progress_pair()
+        self.next_source_room()
+        cid = await self.progress("最后一页也改完了。")
+        mid = self.store.memory.review(self.scope.character_id, cid, new_id(),
+                                       dict(action="accept", expected_version=1))["memory_id"]
+        self.recall(mid, 1, True)
+        self.chat(None, "还剩几页？")
+        self.chat(self.today, self.cue, "summary")
+
+    def test_cross_room_reports_require_unambiguous_statements(self):
+        from aetheria_m0 import progress_event
+        for text in ("如果小周那场，最后一页也写完了。", "小周那场，最后一页没写完了。",
+                     "小周那场，最后一页他写完了。", "朋友说小周那场，还剩一页。",
+                     "另一个人那场，打算还剩一页。", "小周那场，最后一页也快写完了。",
+                     "小周那场，最后一页也要写完了。", "小周那场，后来又写好一张，还剩一页。"):
+            with self.subTest(text=text):
+                self.assertIsNone(progress_event.parse(text))
+
+    async def test_linked_completion_silences_existing_invitation_across_rooms(self):
+        await self.progress_pair()
+        policy = self.core.proactive
+        policy.clock = lambda: self.now
+        origin = self.scope
+        def change(**kw):
+            status = policy.status(origin)
+            policy.configure(origin, dict(request_key=new_id(), expected_version=status["settings"]["version"],
+                                          change=dict(**kw, stamp=status["stamp"])))
+        change(enabled=True, frequency="hourly", quiet_start=None, quiet_end=None)
+        change(followup_memory=self.second[0], followup_version=1)
+        self.next_source_room()
+        cid = await self.progress("另一场演示那场，最后一页也写完了。")
+        mid = self.store.memory.review(self.scope.character_id, cid, new_id(),
+                                       dict(action="accept", expected_version=1))["memory_id"]
+        self.assertIsNone(policy.status(origin)["followup"])
+        with self.assertRaisesRegex(Rejected, "followup_topic_unavailable"):
+            policy.followup_preview(origin, mid, 1)
+        policy.delivery("proactive_retire", self.scope, {"surface_id": "local-test"})
+        self.scope = origin
+        self.now = policy.settings(origin)["next_due"]
+        self.presence(self.core)
+        policy.tick()
+        self.assertIsNone(policy.open_event())
+        self.assertEqual(policy.last_reason, "followup_unavailable")
+
+    def test_new_linked_syntax_requires_fresh_discovery_grant(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-4"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+
     async def test_clarify_then_follow_time_and_consent(self):
         from aetheria_m0 import history
         await self.progress_pair()

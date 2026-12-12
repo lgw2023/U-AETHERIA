@@ -164,7 +164,7 @@ class Proactive:
                 # Don't follow a closed or overtaken balance. Check metadata
                 # only, never read later accounts for the invitation.
                 kind, unit, _ = memory["topic"][len(progress_event.TOPIC)+1:].split(".")
-                if kind == "done" or self.db.execute("""
+                if kind in ("done", "linked") or self.db.execute("""
                     SELECT 1 FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
                     WHERE (i.owner_id,i.character_id)=(?,?) AND i.topic GLOB ? AND v.status='active'
                     AND i.id<>? AND v.received_at >= (SELECT received_at FROM memory_versions
