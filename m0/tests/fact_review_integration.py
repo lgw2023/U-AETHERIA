@@ -29,12 +29,21 @@ async def exercise(root, dsh, endpoint):
         initial = await ready(root)
         _, scope = await create(root, '独立合成样例')
         owner = (await request(root, 'owner'))['owner_id']
-        for op in ('ordinary', 'review', 'preserve', 'cancel', 'cold', 'reset'):
+        for op in ('ordinary', 'review', 'preserve', 'cancel', 'cold',
+                   'share', 'curious', 'admit', 'restart', 'reset'):
             ordinary = op == 'ordinary'
             q = '陪我聊会儿。' if ordinary else '她说“明早检查”。她已经检查过了吗？'
             draft = '当然可以。' if ordinary else '她还没检查。明早再检查。'
             if op == 'preserve':
                 draft = '光凭这句话还不知道。'
+            if op in ('share', 'curious', 'admit', 'restart', 'reset'):
+                q = '这次我又去了那个展厅。'
+                draft = '上回你没去，这回推门了。后来呢？'
+                if op == 'curious':
+                    draft = '我有点好奇，里面怎么样？'
+                elif op == 'admit':
+                    q = '我有点开心，也挺失落的。'
+                    draft = '开心和失落可以同时在。你肯定舍不得。'
             gate, started = threading.Event(), threading.Event()
 
             def fragments():
@@ -61,7 +70,7 @@ async def exercise(root, dsh, endpoint):
                     assert (await request(root, 'cancel', operation=op, **scope))['accepted']
                 elif op == 'reset':
                     await reset(root, Scope(owner, **scope), 'clear-context')
-                elif op == 'cold':
+                elif op in ('cold', 'restart'):
                     pid = (await request(root, 'status'))['core_pid']
                     os.kill(pid, signal.SIGSTOP)
                     try:
@@ -81,17 +90,22 @@ async def exercise(root, dsh, endpoint):
                 original = (await read_text_terminal(root, row))['messages'][0]
                 assert original['text'] == draft
                 assert [e['content'] for e in entries] == [row['response']]
-                if op in ('cold', 'review'):
+                if op in ('share', 'restart', 'admit'):
+                    assert row['response'] == ('开心和失落可以同时在。' if op == 'admit' else '后来呢？')
+                    assert entries[0]['native_id'].startswith('review-')
+                elif op in ('cold', 'review'):
                     assert draft != row['response'] and '明早检查' in row['response']
                     assert entries[0]['native_id'].startswith('review-')
                 else:
                     assert row['response'] == draft
                 assert (await send(root, scope, op, q))['response'] == row['response']
-                if op == 'preserve':
+                if op in ('preserve', 'curious'):
                     context = endpoint.requests[-1]['messages'][0]['content'][0]['text']
                     archive = json.loads(context.split('AETHERIA_HISTORY_V1 ', 1)[1])
                     prior = [e['text'] for t in archive['turns'] for e in t['entries'] if e['role'] == 'assistant']
-                    assert prior and all('她还没检查' not in a for a in prior)
+                    assert prior and all('她还没检查' not in a and '推门' not in a for a in prior)
+                    if op == 'curious':
+                        assert '后来呢？' in prior
             else:
                 assert not entries and row['response'] is None
             assert len(endpoint.requests) == count + 1

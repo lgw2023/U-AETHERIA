@@ -56,3 +56,32 @@ class SharingTests(unittest.TestCase):
         for s in ('程序跑通了。','晚安。','分析一下我刚才的改动。','帮我写一段故事，我今天又去了那个院子。',
                   '如果我又去了那里。', '我还没决定。你觉得呢？','我去倒杯水。'):
             self.assertIsNone(plan_review(s, {}), s)
+
+    def test_reported_progress_does_not_fill_surroundings(self):
+        q = '挺开心的，也有点失落。'
+        safe = '开心和失落可以同时在。'
+        for invented in ('共事了那么久，最后一个同事也走了。', '一定是想起了许多往事吧。',
+                         '这以后没人能陪你了。', '那一刻你心里自然就空了。'):
+            self.assertEqual(check(q, safe + invented), safe)
+        self.assertEqual(check(q, safe + '共事了那么久。这种默契靠时间才有。'), safe)
+        self.assertEqual(check(q, safe + '我也喜欢这种坦率。'), safe + '我也喜欢这种坦率。')
+
+    def test_prior_feeling_is_not_evidence_about_a_new_occasion(self):
+        q = '这次我去了一趟。'
+        for draft in ('你挺开心的。', '我觉得你舍不得。', '你其实不开心。'):
+            self.assertNotEqual(check(q, draft, ('user', '上次我很开心也舍不得。')), draft)
+        self.assertEqual(check('我今天不开心。', '你不开心。'), '你不开心。')
+        self.assertNotEqual(check('我今天不开心。', '你很开心。'), '你很开心。')
+        self.assertEqual(check('这回我进去了。', '嗯，这回走进去了。'), '嗯，这回走进去了。')
+
+    def test_observation_and_motive(self):
+        user = ('user', '其实我就看了一眼。')
+        self.assertNotEqual(check('其实就看了眼门牌。', '想起不少事吧。'), '想起不少事吧。')
+        q = '我停下来，是为了看门牌吗？'
+        for bad in ('多半是另有原因。', '没错。', '那只是个由头。', '是想看看。'):
+            self.assertNotEqual(check(q, bad, user), bad)
+        safe = '看了不代表就是为了看它，原因我不知道。'
+        self.assertEqual(check(q, safe, user), safe)
+        answer = '是的，你说过。'
+        self.assertEqual(check(q, answer, ('user', '我停下来是为了看门牌。')), answer)
+        self.assertEqual(check('我停下来，是为了看门牌吗？你写个故事。', answer), answer)

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from .sharing_review import sharing_review
+from .sharing_review import motive_review, sharing_review
 
 
 # Match a *short* prospective phrase. Keep its surface form, not surrounding
@@ -119,6 +119,8 @@ def plan_review(text, archive):
         return sharing_review(text, archive)
     if len(text) > 420 or _MODAL.search(text):
         return None
+    if motive := motive_review(text, archive):
+        return motive
     # Keep declarative clauses before the final question. For tag questions
     # the assertion being challenged belongs to the question, not the evidence.
     parts = re.split(r'(?<=[。！？!?；\n])', text.rstrip('。！？!?\n'))

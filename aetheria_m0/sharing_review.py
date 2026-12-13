@@ -8,7 +8,7 @@ _FEELING = re.compile(
     r'高兴|开心|激动|兴奋|满足|欣慰|踏实|轻松|释然|放心|松了?(?:一口|口)气|如释重负|'
     r'感慨|感动|紧张|担心|无奈|焦虑|不安|委屈|害怕|犹豫|鼓起勇气|下定决心|累|疲惫|心酸')
 _PERSONAL = re.compile(
-    r'这次|这回|上次|上回|那次|那回|当时|后来|又去|再去|路过|经过|第一次|终于|总算|'
+    r'其实|就看|就听|这次|这回|上次|上回|那次|那回|当时|后来|又去|再去|路过|经过|第一次|终于|总算|'
     r'我(?:留|收|取|放|买|带|也|又|还|就|把|只|没|在|去|刚|今天|当时|有点|觉得|因为)|以前|当年|从前|旧[一-鿿]')
 _SKIP = re.compile(
     r'[?？]|[吗呢][。！!]?\s*$|怎么办|怎么做|你觉得|你说说|帮我|给我|建议我|分析|写一|翻译|'
@@ -21,13 +21,14 @@ _DETAIL = re.compile(
     r'(?:推|拉|敲|拧|打开|关|跨|踏|迈|走|伸|摸|拿|掏|举|放|坐|拍|翻|收|拆|摆|搬|整理|收拾)'
     r'(?:开|上|下|住|起|进|出|过|回|好|完|到|着|了|一|门|手|脚|头|身)|'
     r'(?:看|瞥|望|瞧|打量|盯|听|闻|尝|感受|观察|注意)(?:见|到|过|了|着|清|遍|向|进|出|一)|'
+    r'想起|回想|忍不住|耗人|没人|再也|自然(?:也|就)|了(?:那|这)么久|最后一[一-鿿]|'
     r'改(?:了|过)?主意|归了?位|老样子|一如既往|跟以前一样')
 _SELF = re.compile(r'我(?:自己|也|倒|还|听|挺|有点|有些|很|好|真|觉得|喜欢|会|想|更|对|不)')
-_NEG = re.compile(r'没(?:有)?|并非|不是|从未|不曾|不会|不太|不怎么|并不')
-_UNRELIABLE = re.compile(r'[？?]|[吗呢]$|如果|假如|猜|可能|也许|没说|说不准|听说|据说|[他她它你]|说[过的：“]|[“”「」"]')
+_NEG = re.compile(r'没(?:有)?|不(?!舍)|并非|不是|从未|不曾|不会|不太|不怎么|并不')
+_UNRELIABLE = re.compile(r'[？?]|[吗呢]$|如果|假如|猜|可能|也许|没说|说不准|听说|据说|[他她你]|说[过的：“]|[“”「」"]')
 _SEPARATOR = re.compile(r'[，,。；;！!\n]')
 _END = re.compile(r'[^。！？!?；;\n]+[。！？!?；;\n]*')
-_OPEN = re.compile(r'(?:什么|怎么|怎样|哪|如何|有没有|有没|吗)[^，,。]{0,12}[？?]$')
+_OPEN = re.compile(r'(?:什么|怎么|怎样|哪|如何|有没有|有没|呢|吗)[^，,。]{0,12}[？?]$')
 _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
 
 
@@ -48,7 +49,15 @@ def _supported(match, clause, evidence):
 
 @dataclass(frozen=True)
 class SharingReview:
-    evidence: tuple[str, ...]
+    current: tuple[str, ...]
+    previous: tuple[str, ...]
+
+    def _grounded(self, clause):
+        # Only earlier-event clauses can borrow support from past turns.
+        # Never borrow an old reaction to fill a fresh experience.
+        if _PAST.search(clause):
+            return self.current + self.previous
+        return self.current
 
     def _unsafe(self, sentence):
         for part in re.split(r'[，,：:]|但是|不过', sentence):
@@ -57,16 +66,20 @@ class SharingReview:
                 continue
             # The companion may have her own reaction. First-person framing
             # does not excuse attributing a new fact to the owner.
-            if _SELF.match(clause) and ('你' not in clause or clause.startswith(('我喜欢你说的', '我听你说'))):
+            if (_SELF.match(clause) and ('你' not in clause or clause.startswith('我喜欢你说的'))
+                    and not _DETAIL.search(clause) and not _PAST.search(clause)):
+                continue
+            if clause.startswith('我听着') and '你' not in clause:
                 continue
             claim = clause.rstrip('。！？!?吧呀啊了呢').replace('你', '')
             if not claim:
                 continue
-            if _PAST.search(claim) or _CAUSE.search(claim):
-                if not any(claim in source for source in self.evidence):
+            evidence = self._grounded(claim)
+            if (_PAST.search(claim) or _CAUSE.search(claim)) and not re.search(r'为什么|什么让|怎么会', claim):
+                if not any(claim in source for source in evidence):
                     return True
             for m in _FEELING.finditer(claim):
-                if not _supported(m, claim, self.evidence):
+                if not _supported(m, claim, evidence):
                     return True
             # Ask whether something happened, but not how an unreported
             # action felt. A question mark alone never certifies a premise.
@@ -74,7 +87,14 @@ class SharingReview:
                     r'还是|又|终于|肯定|一定|果然|是不是|的时候|之后|那一刻', clause):
                 continue
             for m in _DETAIL.finditer(clause):
-                if not _supported(m, clause, self.evidence):
+                if (m[0].endswith('完') and not _NEG.search(clause) and not _PAST.search(clause)
+                        and not any(m[0] in s for s in self.current)
+                        and _supported(m, clause, self.previous[:2])):
+                    continue
+                if (m[0] == '走进' and '走进去' in clause and not _NEG.search(clause)
+                        and any('进去' in s and not _NEG.search(s) for s in evidence)):
+                    continue
+                if not _supported(m, clause, evidence):
                     return True
         return False
 
@@ -82,19 +102,57 @@ class SharingReview:
         # Keep intact sentences, including genuine follow-up questions.
         # Never paraphrase the user's words into a new personal claim.
         sentences = _END.findall(draft)
-        kept = [s for s in sentences if not self._unsafe(s)]
+        kept = []
+        dropped = False
+        for sentence in sentences:
+            if self._unsafe(sentence):
+                if not dropped:
+                    # A standalone reaction or admission can precede a guess.
+                    opening = re.split('[，,]', sentence, maxsplit=1)[0].strip()
+                    if (opening != sentence.strip() and len(opening) <= 22
+                            and re.fullmatch(r'(?:是我|我刚才|我自己|我也|听你这么说我)[^。！？，,]+', opening)
+                            and not re.search(r'你(?:是|会|在|想)|因为|所以|但是|如果|以为|觉得', opening)
+                            and not self._unsafe(opening)):
+                        kept.append(opening + '。')
+                dropped = True
+            elif not dropped or _OPEN.search(sentence.strip()) or _SELF.match(sentence.strip()):
+                kept.append(sentence)
         if len(kept) == len(sentences):
             return draft
         return ''.join(kept).strip() or '嗯。'
 
 
+_MOTIVE = re.compile(r'^我[^。！？?]{1,36}[，,]是(?:因为|为了|想要?|怕)[^。！？?]{1,36}吗[？?]?$')
+_REASON = re.compile(r'原因|为了|因为|目的|所以|想要|是想|是怕|(?<!刚)才|打算|希望|好让|出于')
+
+
+class UnknownMotive:
+    def apply(self, draft):
+        if re.search(r'多半|另有|由头|肯定|其实是|大概|八成|显然|应该是|你是想|是想|可能是|不太像', draft):
+            return '原因我还不清楚。'
+        if re.match(r'^(?:对|是|是的|不是|没错|当然|不对|不是的)[。！!，,]', draft):
+            return '原因我还不清楚。'
+        return draft
+
+
+def motive_review(text, archive):
+    # Narrow tag question. Never decide from a preceding observation alone.
+    if not _MOTIVE.fullmatch(text):
+        return None
+    prior = [e['text'] for t in archive.get('turns', ()) for e in t['entries'] if e['role'] == 'user']
+    prior.extend(m['content'] for m in archive.get('memory', ()))
+    if any(_REASON.search(s) for s in prior):
+        return None
+    return UnknownMotive()
+
+
 def sharing_review(text, archive):
     if (not text or len(text) > 150 or _SKIP.search(text)
             or not (_PERSONAL.search(text) or _FEELING.search(text))
-            or not re.search(r'了|过|着|刚|只|以前|当时|因为|这[次回]|有点|挺|很', text)):
+            or not re.search(r'了|过|着|刚|只|以前|当时|因为|这[次回]|有点|挺|很|不', text)):
         return None
     # Latest explicit correction supersedes earlier candidate support.
-    lines = [text]
+    lines = []
     lines.extend(entry['text'] for turn in reversed(archive.get('turns', ()))
                  for entry in turn['entries'] if entry['role'] == 'user')
     lines.extend(item['content'] for item in archive.get('memory', ()))
@@ -103,4 +161,4 @@ def sharing_review(text, archive):
         evidence.extend(reversed(list(_parts(line))))
         if _REPAIR.search(line):
             break
-    return SharingReview(tuple(evidence))
+    return SharingReview(tuple(_parts(text)), () if _REPAIR.search(text) else tuple(evidence))
