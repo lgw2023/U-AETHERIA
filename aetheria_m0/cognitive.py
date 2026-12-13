@@ -455,7 +455,7 @@ class CognitiveContextOrchestrator:
         resume = progress_dialogue.RESUME.fullmatch(text)
         if not (resume or progress_dialogue.REPORT_QUESTION.fullmatch(text)
                 or progress_dialogue.ACTIVITY.fullmatch(text) or progress_dialogue.CLARIFY.fullmatch(text)
-                or progress_dialogue.WHEN.fullmatch(text)
+                or progress_event.ITEM_DETAIL.fullmatch(text) or progress_dialogue.WHEN.fullmatch(text)
                 or progress_dialogue.SWITCH.fullmatch(text)
                 or shared_scene.CLARIFY.fullmatch(text) or shared_scene.FOLLOW.fullmatch(text)
                 or shared_scene.FEELING.fullmatch(text) or terms.progress):
@@ -614,12 +614,14 @@ class CognitiveContextOrchestrator:
             # the activity name for this one, or skip across it to older turns.
             roots = {u.reference["progress_root"] for u in optional["memory"].units
                      if u.reference.get("progress_field") == "narrative"}
-            if plan and plan.progress and plan.progress.field == "occasion":
+            item_detail = (progress_event.ITEM_DETAIL.fullmatch(request.user_input.strip())
+                           and any(u.reference.get("progress_field") == "occasion" for u in optional["memory"].units))
+            if item_detail or (plan and plan.progress and plan.progress.field == "occasion"):
                 # Never let a previous answer fill a missing fact on an
                 # occasion switch, even when the lookup returned nothing.
                 # A short clarification needs the user's actual question.
                 # A switch with a prior quote must not resend that answer.
-                clarification = (plan.progress.phase == "edition" and optional["memory"].units
+                clarification = item_detail or (plan.progress.phase == "edition" and optional["memory"].units
                                  and not optional["memory"].units[0].reference.get("progress_sources"))
                 limit = 1 if oral or clarification else 0
                 reason = "independent_occasion" if len(conversation.units) > limit else None

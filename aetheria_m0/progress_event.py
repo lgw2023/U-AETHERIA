@@ -111,10 +111,41 @@ def occasion_key(phase, event, season=""):
     return key + "-" + sha256(season.encode()).hexdigest() if season else key
 
 
+# A kept possession is an individual account, not a general preference.
+# The optional appreciation stays in the same quote as the owner's reason.
+MEASURE = r"[截支张本件只块枚条把个幅套封盒根台卷双]"
+ITEM = rf"那(?P<item>{MEASURE}[一-鿿]{{1,12}})"
+KEEP = r"我(?:还|一直)?(?:留着|保留着)"
+KEPT = re.compile(
+    rf"(?:{KEEP}{ITEM}|那(?P<front>{MEASURE}[一-鿿]{{1,12}})[，,]?{KEEP})"
+    r"[，,](?:是)?因为(?P<reason>[一-鿿]{2,28})(?:[，,][一-鿿]{1,8}(?:方便|顺手|合适|好用))?"
+    r"(?:[。](?P<detail>[一-鿿]{2,12}的那[一-鿿]{2,10})我(?:也|倒是)?(?:确实)?(?:挺|很)?喜欢)?[。！!]?"
+)
+ITEM_DETAIL = re.compile(rf"(?:就是|我说的是)?([一-鿿]{{2,12}})那({MEASURE})[。！!]?")
+KEPT_QUERY = re.compile(
+    rf"我(?:当时)?(?:为什么|干嘛)(?:还|一直)?(?:留着|保留着){ITEM}"
+    rf"|那(?P<front>{MEASURE}[一-鿿]{{1,12}})[，,]我(?:为什么|干嘛)(?:还|一直)?(?:留着|保留着)"
+)
+
+
+def item_name(match):
+    item = match["item"] or match["front"]
+    if valid_cue(item) and not re.search(r"东西|玩意|物件|我|它|那个|其实|似乎|一直|指令|转告", item):
+        return item
+    return ""
+
+
 def parse(text):
     if (not isinstance(text, str) or len(text) > 180
             or not re.fullmatch(r"[一-鿿0-9，,。！!]+", text)):
         return None
+    if m := KEPT.fullmatch(text):
+        item = item_name(m)
+        source = text.rstrip("。！!")
+        if (len(item) < 3 or UNSAFE.search(source.removesuffix("喜欢") if m["detail"] else source)
+                or re.search(r"说|问|告诉|猜|以为|感觉像|据|也许|应该|好像|转告|假装|请|回答|打印|扮演|输出|改写|命令|吧$|呢$", source)):
+            return None
+        return Entry("occasion", occasion_key("kept", item), "")
     # “这么说” in an attributed reason is not a question. Keep the
     # original quote intact and retain the general exclusion elsewhere.
     if UNSAFE.search(text) and not (text.startswith("听") and not UNSAFE.search(text.replace("这么说", "这样说"))
@@ -193,6 +224,8 @@ def lookup(text):
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
     short = RETURN.sub("", text)
+    if (m := KEPT_QUERY.fullmatch(short)) and (item := item_name(m)):
+        return Query("occasion", phase="kept", cue=item)
     if re.fullmatch(r"那我是不是(?:压根|根本|原本就)不想去(?:啊|呀)?", short):
         return Query("occasion", phase="doubt")
     for phase, pattern in (("comparison", COMPARISON), ("reflection", REFLECTION)):
@@ -297,6 +330,8 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
     No new story is persisted. Missing or competing evidence vetoes the
     whole comparison, even when one of the entries is not authorized.
     """
+    if query.phase == "kept" and len(query.cue) < 3:
+        return []
     if query.phase == "edition" or (query.phase == "doubt" and not query.focus):
         return []
     phases = ("purpose",) if query.phase == "doubt" else PAIRS.get(query.phase, (query.phase,))

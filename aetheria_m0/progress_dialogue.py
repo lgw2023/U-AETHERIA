@@ -51,9 +51,13 @@ def contextual(text, query, prior_query, prior_refs):
             and not prior_query.phase.startswith("share_")):
         if progress.valid_cue(cue[1]):
             return replace(prior_query, cue=cue[1])
+    if (prior_query and prior_query.phase == "kept" and not prior_refs
+            and (detail := progress.ITEM_DETAIL.fullmatch(text)) and progress.valid_cue(detail[1])
+            and detail[1].endswith(prior_query.cue[1:])):
+        return replace(prior_query, cue=detail[2] + detail[1])
     if query and query.field == "occasion":
         if query.phase == "edition":
-            if not prior_query or prior_query.field != "occasion" or prior_query.phase in ("edition", "doubt"):
+            if not prior_query or prior_query.field != "occasion" or prior_query.phase in ("edition", "doubt", "kept"):
                 return None
             if not prior_refs:
                 if prior_query.cue and not prior_query.season:

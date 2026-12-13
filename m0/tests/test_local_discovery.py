@@ -820,6 +820,44 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("春天那次。")
 
 
+    async def test_occasion_kept_object_carries_the_whole_reason_only_for_that_object(self):
+        note, other = await self.narrative(
+            "我还留着那张旧车票，是因为背面画着路线，找路方便。姐姐画的那幅画我确实挺喜欢。",
+            "我留着那张新车票，是因为背面有一张小地图。")
+        self.ask_account("我为什么还留着那张旧车票？", note, new=True)
+        self.ask_account("那张新车票，我为什么留着？", other)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        for question in ("我喜欢什么画？", "是不是因为舍不得？", "我为什么还留着它？",
+                         "我为什么留着那张车票？", "我为什么留着那本旧车票？",
+                         "她为什么留着那张旧车票？", "只看本条。我为什么还留着那张旧车票？"):
+            self.ask_account(question, new=True)
+        self.recall(note[0], 1, False)
+        self.ask_account("我为什么还留着那张旧车票？", new=True)
+
+
+    async def test_occasion_item_clarification_only_answers_the_prior_question(self):
+        from aetheria_m0 import progress_event
+        self.assertIsNone(progress_event.lookup("小陈那个。"))
+        small, other = await self.narrative("我留着那截红铅笔，是因为它用起来顺手。",
+                                            "我留着那支绘图笔，是因为它不会漏墨。")
+        question = "我干嘛还留着那支笔来着？"
+        self.ask_account("红铅笔那截。", new=True)
+        self.ask_account(question, new=True)
+        self.ask_account("红铅笔那截。", small)
+        self.ask_account("我为什么留着那张票？", new=True)
+        self.ask_account("红铅笔那截。")
+        self.ask_account(question, new=True)
+        self.now += 601_000
+        self.ask_account("绘图笔那支。")
+        self.ask_account("只看本条。" + question, new=True)
+        self.ask_account("绘图笔那支。")
+
+
+    def test_object_syntax_requires_review_of_the_previous_grant(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-12"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+
     def test_new_occasion_syntax_requires_a_new_discovery_review(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-8"):
             self.grant()

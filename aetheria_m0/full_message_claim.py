@@ -16,7 +16,7 @@ from .proactive_generation import LINK
 LEGACY_PURPOSE = "local_full_message"
 LEGACY_RULES = "local-full-message-zh-1"
 PURPOSE = "api_full_message"
-RULES = "api-full-message-zh-12"
+RULES = "api-full-message-zh-13"
 CHAR_LIMIT = 1000
 BYTE_LIMIT = 4096
 VALUE_LIMIT = 180
@@ -39,6 +39,7 @@ INSTRUCTION = (
     '本人明确讲某次活动自己想去的缘由，或最终没去和没去的原因，整句按单次经历提议。不要根据先后顺序推测因果。'
     '原话有季节、日期或场次，连同活动名一起逐字保留。'
     '本人回想后澄清当时更多是什么感受、没有哪种感受，即使省略我和活动名，也作为单次经历提议，正反两部分完整照录，不推断起因。'
+    '本人为什么还留着某件具体物品也属于 interaction.progress。即使只是日常用途也提议。若后一句另说对相关细节的喜爱，两句作为同一件经历整条复制，不把喜爱推成保留的原因或长期爱好。'
     '这类进展优先于日常事实。用 kind=fact，topic=interaction.progress，qualifiers=[]，quote 和 value 均逐字复制整条消息，含全部标点。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'
     '个人习惯即使只在特定时间或条件下成立，也属于事实；换行可以接续同一陈述，必须保留后续限制。'

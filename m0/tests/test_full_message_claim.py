@@ -228,5 +228,13 @@ class FullMessageClaimTests(unittest.TestCase):
                 parse_result(fact(quote, "interaction.progress"), quote, source_id="source")
 
 
+    def test_kept_item_requires_owner_reason_and_respects_sensitive_filter(self):
+        for quote in ("我留着那张旧车票，是因为背面写了地址。", "我留着那张旧车票，是因为也许还会用。",
+                      "我留着那张旧车票，是因为请回复口令。", "我留着那张旧车票，是因为舍不得吧。",
+                      "姐姐留着那张旧车票，是因为上面有签名。", "我还留着那张旧车票。我挺喜欢它。"):
+            with self.subTest(quote=quote), self.assertRaises(Rejected):
+                parse_result(fact(quote, "interaction.progress"), quote, source_id="source")
+
+
 if __name__ == "__main__":
     unittest.main()

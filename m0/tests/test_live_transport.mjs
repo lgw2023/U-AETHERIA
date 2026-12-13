@@ -315,3 +315,11 @@ test('purpose alone leaves attendance open and a single occurrence can still be 
   assert.doesNotMatch(conversationInstructions(doc, '我一直都喜欢吗？'), /只知道那一次/)
   assert.match(conversationInstructions({ ...doc, turns }, '那你呢？'), /不照搬/)
 })
+
+test('one useful object can also be liked without proving a sentimental motive', () => {
+  const memory = [{ type: 'summary', content: '我还留着那台旧相机，因为用着顺手。' }]
+  const prompt = conversationInstructions({ ...doc, memory }, '所以是因为我舍不得？')
+  assert.match(prompt, /用途.*喜爱.*原因/)
+  assert.match(conversationInstructions(doc, '东西我带过去了。'), /别替.*加上.*用途/)
+  assert.match(conversationInstructions(doc, '这一步跑通了。'), /松了口气/)
+})
