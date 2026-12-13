@@ -111,7 +111,7 @@ def packets(model, cases):
         frame = model.pose(q, origin, **kw)
         for layer in frame["layers"]:
             layer["rect"] = bounds(layer, frame["shift"])
-            if layer["id"].startswith("boot.") and kw:
+            if layer["id"].startswith("boot.") and "feet" in kw:
                 foot = next(f for f in kw["feet"] if f.side == layer["id"][-1])
                 assert foot.yaw == layer["angle"]
         yield frame

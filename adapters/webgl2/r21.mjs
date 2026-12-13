@@ -316,7 +316,7 @@ ${study?'#define STUDY25':''}
         const gate=Math.min(1,12*h),influence=gate*gate*(3-2*gate);
         g.uniform2f(loc.influence,influence,influence-Math.fround(influence));
         g.uniform1f(loc.strength,Math.min(1,10*Math.min(material,1-material)));
-        g.uniform1i(loc.interior,u>0&&u<1);
+        g.uniform1i(loc.interior,!part.flat&&u>0&&u<1);
         g.uniform1i(loc.wide,part.wide??false);
         g.uniform1i(loc.aperture,Number(!!eye));g.uniform1i(loc.warp,Number(!!flowA&&u>0&&u<1));
         g.uniform1i(loc.hasBack,Number(!!(back&&(ba||bb))));g.uniform1f(loc.backing,back);

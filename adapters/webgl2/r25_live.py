@@ -80,6 +80,11 @@ class Lease(live.Lease):
             and c.walk.snapshot().status == "Idle"
         )
 
+    requests = ("acknowledge",)
+
+    def trigger(self, name, generation, ticket, current, ready):
+        return self.motion.request(generation, ticket, current, ready)
+
     def sample(self, msg):
         c, m = self.clock, self.motion
         at = Fraction(round(float(msg["time"]) * 1000), 1000000)
@@ -100,10 +105,13 @@ class Lease(live.Lease):
         self.started = True
         forwarded = []
         for a in actions:
-            if isinstance(a, dict) and "acknowledge" in a:
-                reply = m.request(
+            if isinstance(a, dict) and (
+                name := next((k for k in self.requests if k in a), None)
+            ):
+                reply = self.trigger(
+                    name,
                     a["generation"],
-                    a["acknowledge"],
+                    a[name],
                     c.generation,
                     self.ready() and not takeover and not forwarded,
                 )
@@ -121,6 +129,7 @@ class Lease(live.Lease):
         # presentation has been acknowledged, before issuing the next one.
         if (
             "accepted" in notes
+            or "exiting" in notes
             or "completed" in notes
             or "interrupted" in notes
             or "stop" in actions

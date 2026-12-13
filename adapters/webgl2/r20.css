@@ -46,3 +46,4 @@ section small,.status{background:inherit;padding:4px 8px;border-radius:4px}
 .bar{margin:14px 0 10px;padding-top:12px}
 @media(max-width:740px){section{overflow:auto;min-height:410px}}
 }
+.r25 .greeting{margin-top:8px}

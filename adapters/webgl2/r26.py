@@ -1,10 +1,14 @@
 """R26 keeps the frozen R21 packet and R25 frontal projection."""
 
 from adapters.loco import r26_art
-from .r25_live import LiveModel
+from .r25_live import LiveModel, Lease
+from . import r26_arm
+from adapters.loco import r26_motion
 
 
 class Turn(LiveModel):
+    page = "r26-turn.html"
+
     def __init__(self, *args, front, art):
         super().__init__(*args, front=front, study=True, art=art)
         self.spec.update(
@@ -21,3 +25,34 @@ class Turn(LiveModel):
         self.spec["ornament"].extend(
             self.image(n, t) for n, t in zip(("S05.cloth", "S05.hardware"), plates)
         )
+
+
+class MotionLease(Lease):
+    requests = r26_motion.Motion.commands
+
+    def __init__(self, views, model):
+        super().__init__(views, model)
+        self.motion = r26_motion.Motion(model.clips)
+
+    def trigger(self, *args):
+        return self.motion.request_clip(*args)
+
+    def sample(self, msg):
+        data = super().sample(msg)
+        if "channels" in data:
+            data["motion"] = self.motion.label()
+            r26_arm.apply(self.model, data["frame"], data["channels"])
+        if data.get("retired"):
+            self.motion.cancel(True)
+        return data
+
+
+class Front(LiveModel):
+    page = "r26.html"
+    lease = MotionLease
+
+    def __init__(self, *args, front, psd, motions):
+        super().__init__(*args, front=front)
+        self.clips = r26_motion.library(motions)
+        self.spec["art"].update(dict(r26_motion.CLIPS), WaveLPSD=r26_motion.ART)
+        r26_arm.register(self, psd)

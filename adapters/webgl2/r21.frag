@@ -363,8 +363,11 @@ void main(){
             float region=zone26==1?max(star,bang):S(790.,822.,n.y)*(1.-S(905.,955.,n.y));
             float phase=zone26==1?.54-.135*star+.012*S(300.,490.,n.y):.475+.06*S(405.,695.,n.x);
             float own=region*S(248.,255.,min(a.a,b.a))*S(.21,.33,u)*(1.-S(.67,.81,u));
-            t=mix(t,S(-.09,.09,u-phase),own);
-            weights=vec2(1.-t,t);
+            // Preserve the independently rounded pair at the signed rim.
+            if(own>0.){
+                t=mix(t,S(-.09,.09,u-phase),own);
+                weights=vec2(1.-t,t);
+            }
         }
 #endif
         if(aperture){

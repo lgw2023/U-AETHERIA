@@ -37,6 +37,17 @@ function status(p){
         get('nod').disabled=get('idle').disabled=p.paused||p.mode!=='Idle'||p.facing!=='front';
         if(p.motion&&!p.paused)get('state').textContent=p.motion==='Acknowledge'?'点头认可':'自然待机';
     }
+    if(studio.spec.turn26)get('source').textContent='R26 · 转身美术';
+    if(get('wave')){
+        get('source').textContent='R26 · 正面动作';
+        const label={WaveL:'挥手问候',ListenEnter:'进入倾听',ListenHold:'倾听中',ListenExit:'结束倾听'};
+        if(!p.paused&&label[p.motion])get('state').textContent=label[p.motion];
+        const listen=['ListenEnter','ListenHold'].includes(p.motion);
+        get('wave').disabled=get('nod').disabled||!!label[p.motion]||p.motion==='Acknowledge';
+        get('listen').disabled=get('wave').disabled&&!listen||p.paused;
+        get('listen').dataset.action=listen?'ListenExit':'ListenEnter';
+        get('listen').textContent=listen?'结束倾听':'倾听';
+    }
     get('support').textContent=({R:'右脚',L:'左脚',double:'双脚'})[p.support]??'—';
     get('root').textContent=p.root[2].toFixed(4);
     get('pose').textContent=p.frame?p.frame.cpu.toFixed(2)+' ms':'D36';
@@ -174,7 +185,7 @@ function command(action){
     if(action==='show')hidden=false;
     if(action==='pause')held=true;
     if(action==='resume')held=false;
-    if(action==='acknowledge')action={acknowledge:++ticket,generation:last.generation};
+    if(['acknowledge','WaveL','ListenEnter','ListenExit'].includes(action))action={[action]:++ticket,generation:last.generation};
     if(action?.yaw!==undefined&&commands.at(-1)?.yaw!==undefined)commands.pop();
     commands.push(action);dirty=true;epoch++;
 }
@@ -248,6 +259,7 @@ async function boot(){
         get init(){return init;},get studio(){return studio;},get last(){return last;},
         get epoch(){return epoch;},get walkInit(){return walk.initialization;}};
     get('notice').textContent=companion?'正面停稳后可点头。停止后按「自然待机」恢复呼吸和眨眼。':'拖动角度检查姿态。转身从已停稳的朝向开始。';
+    if(get('wave'))get('notice').textContent='正面停稳后可问候或倾听。倾听会自动结束，也可提前收势。';
     document.documentElement.dataset.ready='true';loop();
 }
 boot().catch(fail);
