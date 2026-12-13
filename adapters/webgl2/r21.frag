@@ -652,7 +652,7 @@ void main(){
     float hinge=S(0.,30.,hand.y-lip)*S(270.,295.,hand.x)*(1.-S(409.,426.,hand.y));
     pos.xy+=vec2((.48-u)*50.,4.)*hinge*S(308.,350.,hand.x)*4.*u*(1.-u)*4.;
 #ifdef TURN27
-    pos.xy+=vec2(5.,9.)*S(.64,.81,u)*S(376.,408.,hand.y)*S(309.,342.,hand.x)*4.;
+    pos.xy+=vec2(5.,9.)*S(.64,.81,u)*S(376.,408.,hand.y)*S(309.,342.,hand.x)*(1.-S(409.,426.,hand.y))*(1.-S(365.,388.,hand.x))*4.;
 #endif
 #else
     float palm=S(0.,27.,hand.y-lip)*S(278.,292.,hand.x)*(1.-S(412.,430.,hand.y));

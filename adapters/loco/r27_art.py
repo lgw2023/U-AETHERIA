@@ -95,6 +95,9 @@ def fingers(x, y, u):
     # Shorten the distal arc into the R16 sleeve. Keep the wrist and
     # thumb on their old socket until the rear hem actually occludes them.
     fold = ramp(u, 0.64, 0.81) * ramp(y, 376, 408) * ramp(x, 309, 342)
+    # Taper before leaving the registered palm. The rest of this donor
+    # contains unrelated underpaint below the finger pads.
+    fold *= (1 - ramp(y, 409, 426)) * (1 - ramp(x, 365, 388))
     return a + 5 * fold, b + 9 * fold
 
 

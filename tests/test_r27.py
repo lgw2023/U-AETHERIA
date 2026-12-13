@@ -88,7 +88,7 @@ class LeaseTests(unittest.TestCase):
 
     def test_wrist_seat(self):
         x = np.arange(288, 370)
-        for y in (339, 355, 370, 376):
+        for y in (339, 355, 370, 376, 426, 545):
             for u in (0.55, 0.65, 0.74, 0.95):
                 np.testing.assert_array_equal(
                     fingers(x, np.full_like(x, y), u), wrist(x, np.full_like(x, y), u)
