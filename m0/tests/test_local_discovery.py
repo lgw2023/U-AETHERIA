@@ -804,6 +804,32 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account(switch, new=True)
 
 
+    async def test_occasion_unanswered_opening_question_can_identify_only_the_subject(self):
+        record, = await self.narrative("春天那场花市，我想去，是因为想买花盆。")
+        opening = "夏天那次花市，我后来为什么没去？"
+        more = "那我当时为什么想去？"
+        self.ask_account(opening, new=True)
+        self.ask_account(more)
+        ctx = self.last_context()
+        self.assertEqual(ctx["included_turns"], 1)
+        turn, = ctx["cognitive_manifest"]["included_refs"]["conversation"]
+        self.assertFalse(turn["assistant_included"])
+        self.ask_account("那春天那次呢？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        for prior in ("只看本条。" + opening, "那次花市，我后来为什么没去？", "你猜我说的是哪场？"):
+            self.ask_account(prior, new=True)
+            self.ask_account(more)
+            self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(opening, new=True)
+        self.now += 601_000
+        self.ask_account(more)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("春天那次花市，我当时为什么想去？", record, new=True)
+        self.recall(record[0], 1, False)
+        self.ask_account("那后来怎么没去呢？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+
+
     async def test_occasion_direct_oral_explanation_does_not_need_a_memory(self):
         await self.narrative("那次市集，我没去，因为下雨了。")
         self.ask_account("那次茶会，我没去，因为要接站。", new=True)

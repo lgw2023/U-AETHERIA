@@ -356,3 +356,10 @@ test('a partial answer distinguishes the subject from the missing fact', () => {
   assert.doesNotMatch(conversationInstructions(doc, '那我当时为什么想去？'), /场合.*不再问.*哪一次/)
   assert.doesNotMatch(prompt, /冬天|加班/)
 })
+
+test('a question about absence cannot establish attendance or the outcome', () => {
+  const turns = [{ entries: [{ role: 'user', text: '夏天那次音乐会，我当时为什么想去？' }] }]
+  const prompt = conversationInstructions({ ...doc, turns }, '那后来怎么没去呢？')
+  assert.match(prompt, /是否成行.*无法确认/)
+  assert.doesNotMatch(prompt, /音乐会/)
+})

@@ -510,6 +510,15 @@ class CognitiveContextOrchestrator:
         if (not refs and terms.progress and terms.progress.field == "occasion"
                 and not terms.progress.cue):
             refs = self.prior_occasion(scope, original, timestamp)
+            # An opening question may itself name an edition. It authorizes
+            # neither a library search nor reuse of the assistant's answer.
+            if (not refs and terms.progress.phase in ("purpose", "absence", "feeling")
+                    and plan.progress and plan.progress.field == "occasion"
+                    and plan.progress.season and progress_event.specific_event(plan.progress.cue)
+                    and original["excluded_reasons"].get("memory", {}).get("no_relevant_approved_item")
+                    and not original["included_refs"].get("conversation")
+                    and not original["blocks"]["conversation"]["trimmed"]):
+                return RecallQuery((), (), (), progress=progress_event.Query("occasion", phase="question_only"))
         if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
                 and progress_event.RETURN.match(text) and not refs and len(conversation.units) > 1
                 and progress_dialogue.PAUSE.fullmatch(previous["text"])):
@@ -555,6 +564,8 @@ class CognitiveContextOrchestrator:
         if plan is None:
             plan = self.memory_query(request.user_input)
         terms = self.followup_query(request, conversation, plan, timestamp)
+        if terms.progress and terms.progress.phase == "question_only":
+            return block("memory", (), reason="occasion_question_only")
         if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
                 and not terms.progress.focus and conversation and conversation.units):
             # An unanswered question can also change the subject. With
@@ -662,11 +673,23 @@ class CognitiveContextOrchestrator:
                 clarification = item_detail or (plan.progress.phase == "edition" and optional["memory"].units
                                  and not optional["memory"].units[0].reference.get("progress_sources"))
                 same_event = optional["memory"].empty_reason == "occasion_context"
-                limit = 1 if oral or clarification or same_event else 0
+                question_only = optional["memory"].empty_reason == "occasion_question_only"
+                limit = 1 if oral or clarification or same_event or question_only else 0
                 reason = "independent_occasion" if len(conversation.units) > limit else None
             else:
                 limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)
-            if reason:
+            if optional["memory"].empty_reason == "occasion_question_only":
+                prior = conversation.units[0]
+                source = self.store.db.execute("""
+                    SELECT source_event_id FROM experience_sources
+                    WHERE history_seq=? AND owner_id=? AND character_id=? AND conversation_id=?
+                """, (prior.reference["history_seq"], *scope)).fetchone()
+                user = ContextUnit({"entries": prior.value["entries"][:1]}, {
+                    **prior.reference, "assistant_included": False,
+                    "experience_refs": [source[0]] if source else [],
+                })
+                optional["conversation"] = block("conversation", (user,), available=conversation.available)
+            elif reason:
                 skipped[reason] = len(conversation.units) - limit
                 optional["conversation"] = block("conversation", conversation.units[:limit],
                                                  available=conversation.available)

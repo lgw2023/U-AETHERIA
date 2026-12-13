@@ -126,7 +126,7 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
 // a vague reference. Never tell the model whether a withheld source exists.
 function recallGuidance(text, priorUser) {
   if (priorUser && /为什么想去|想去看什么|(?:为什么|怎么)没(?:有)?去|当时(?:是?觉得|有)/u.test(text)) {
-    return '上一轮如果已经明确了同一场合，就顺着那一场答，不再问是哪一次。简短点明缺的那一点，可用上一轮辨认场次，不能把自己的旧回答当作用户原话。不把缺席的原因当成初衷，想去也不能证明后来去没去。问题里的假设不等于事实。'
+    return '上一轮如果已经明确了同一场合，就顺着那一场答，不再问是哪一次。简短点明缺的那一点，可用上一轮辨认场次，不能把自己的旧回答当作用户原话。不把缺席的原因当成初衷，想去也不能证明后来去没去。问题里的假设不等于事实。若仅有意愿，被问为何没去时，明确连是否成行也无法确认。用刚才的场次来接话，不把上一问复述一遍。'
   }
   // "Later" can describe an outcome within any edition of the event.
   // The prompt must not signal the existence of suppressed alternatives.
