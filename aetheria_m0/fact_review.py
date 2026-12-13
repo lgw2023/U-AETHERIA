@@ -17,9 +17,10 @@ _NAME = re.compile(r"(?:小|老|阿)[\u4e00-\u9fff](?=说|回|昨|今|已|刚|�
 _DUTY = re.compile(r"我只负责([\u4e00-\u9fff]{1,6})(?=[，。！；,;!\s]|$)")
 _DO = re.compile(r"我(?:到底|后来|真的)?(?:有没有|是否)([\u4e00-\u9fff]{1,4}?)(?:过|了)?[呢吗？?。]*$")
 _PROMISE = re.compile(r"(?:答应|承诺)(?:了)?(?:帮忙|去)?([\u4e00-\u9fff]{1,4}?)了?(?=[，。！；,;!\s]|$)")
-_HEDGE = re.compile(r"不(?:能|好|清楚|一定|知道|代表|等于|证明|确定|见得|说明)|未必|没有.{0,5}依据|没有.{0,5}证据|没找到|没有.{1,7}的(?:消息|记录|说法)|说没说|未提|不足以|不表示|不能据此|难说|会不会|没法|无法|"
+_HEDGE = re.compile(r"没(?:有)?(?:任何|明确|直接)?(?:消息|原话|人|信息|记录|说法|反馈|回复|答复|迹象)|"
+                    r"不(?:能|好|清楚|一定|知道|代表|等于|证明|确定|见得|说明)|未必|没有.{0,5}依据|没有.{0,5}证据|没找到|没有.{1,7}的(?:消息|记录|说法)|说没说|未提|不足以|不表示|不能据此|难说|会不会|没法|无法|"
                     r"看不出|说不[准清]|可能|也许|哪怕|假如|如果|断定不了|没说|没有说|没提|没看到|误以为|不敢|并非|不是说")
-_SPLIT = re.compile(r"[，,。！？!?；;：:\n]|但是|不过|却|但")
+_SPLIT = re.compile(r"[，,。！？!?；;：:\n]|——|但是|不过|却|但")
 
 
 def _verbs(verb):
@@ -81,7 +82,7 @@ class Review:
                     return prefix + f'你说的是负责{self.phrase}，有没有{self.verb}我还不清楚。'
                 if self.kind == 'promise':
                     return prefix + f'答应{self.verb}是一回事，实际进展我还不知道。'
-                return f'光凭“{self.phrase}”，还说不准之前有没有{self.verb}过。'
+                return prefix + f'光凭“{self.phrase}”，还说不准之前有没有{self.verb}过。'
             prefix += sentence
         return draft
 
@@ -101,6 +102,8 @@ class Review:
             if self.kind == 'duty' and not re.search(r'你|您', subject):
                 continue
             if self.kind == 'promise' and re.search(r'答应|承诺|愿意', clause):
+                continue
+            if any(word + '没' + word in clause for word in _verbs(self.verb)):
                 continue
             if re.search(r'过没有|过没|没.{1,6}过也|没.{1,6}还是|有没有|没.{1,5}过与否', clause):
                 continue

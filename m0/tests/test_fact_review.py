@@ -100,3 +100,24 @@ class FactReviewTests(unittest.TestCase):
         self.assertIsNotNone(plan_review(q, archive(('user', q), ('assistant', '已经复核过。'))))
         self.assertIsNone(plan_review('今天已经复核过了吗？', archive(('assistant', '明天复核。'))))
         self.assertIsNone(plan_review('她说“明天复核”。谁被调走了？', archive()))
+
+    def test_missing_report_and_independent_claim_on_either_side_of_dash(self):
+        p = plan_review('她答应测了。谁测了？', archive())
+        for draft in ('目前没有消息说她已经测了。', '没有原话说她测过。', '没人确认她已经测了。'):
+            self.assertEqual(p.apply(draft), draft)
+        bad = '测还没有发生——答应测，不能说明谁测了。'
+        self.assertNotEqual(p.apply(bad), bad)
+        p = plan_review('她说“下班测”。她已经测过了吗？', archive())
+        right = '没有原话说她已经测或没测，所以我不知道。'
+        self.assertEqual(p.apply(right), right)
+        indirect = '和她测没测没有关系。'
+        self.assertEqual(p.apply(indirect), indirect)
+        prefix = '她确认收到了。'
+        self.assertEqual(p.apply(prefix + '她还没测。'), prefix + p.apply('她还没测。'))
+
+    def test_preserve_denial_of_evidence_without_swallowing_contradiction(self):
+        p = plan_review('他说“明早检查”。所以没检查过，对吧？', archive())
+        original = '没消息能证明他还没检查。'
+        self.assertEqual(p.apply(original), original)
+        bad = '没有证据说明他做过——所以他没检查。'
+        self.assertNotEqual(p.apply(bad), bad)
