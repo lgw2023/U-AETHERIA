@@ -362,7 +362,7 @@ void main(){
             float bang=S(320.,395.,n.x)*(1.-S(695.,760.,n.x))*S(300.,360.,n.y)*(1.-S(475.,535.,n.y));
             float region=zone26==1?max(star,bang):S(790.,822.,n.y)*(1.-S(905.,955.,n.y));
             float phase=zone26==1?.54-.135*star+.012*S(300.,490.,n.y):.475+.06*S(405.,695.,n.x);
-            float own=region*S(248.,255.,min(a.a,b.a))*S(.23,.38,u)*(1.-S(.67,.81,u));
+            float own=region*S(248.,255.,min(a.a,b.a))*S(.21,.33,u)*(1.-S(.67,.81,u));
             t=mix(t,S(-.09,.09,u-phase),own);
             weights=vec2(1.-t,t);
         }
