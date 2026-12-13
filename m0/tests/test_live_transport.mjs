@@ -488,3 +488,20 @@ test('short social checks do not capture unrelated questions or build claims out
   assert.equal(attributionPlan(recent, '她说“明天再试”。试过了吗？').plannedAction, true)
   assert.deepEqual(attributionPlan([], '所以没人去过，对吗？谁答应的？').sources, [])
 })
+
+test('earlier intentions are not retrospective evidence even across an intervening commitment', async () => {
+  const { attributionPlan } = await import('../../aetheria_m0/attribution.mjs')
+  const history = first => [
+    { entries: [{ role: 'user', text: first }, { role: 'assistant', text: '那她应该已经试过了。' }] },
+    { entries: [{ role: 'user', text: '小白答应带过去。谁提出的，谁带过去了？' }] },
+  ]
+  const question = '小白说送到了，师傅说“拿到了，周末试”。我没送，师傅已经试过了？'
+  for (const initial of ['我提议让师傅试，小白愿意带。', '我想让师傅试试新机器。']) {
+    const turns = history(initial)
+    assert.equal(attributionPlan(turns, question).plannedAction, true)
+    assert.match(conversationInstructions({ ...doc, turns }, question), /时间核对/)
+  }
+  for (const initial of ['昨天试过了。', '我提议之前她就试过。', '师傅明确没试过。', '昨晚上试过。']) {
+    assert.equal(attributionPlan(history(initial), question).plannedAction, false)
+  }
+})

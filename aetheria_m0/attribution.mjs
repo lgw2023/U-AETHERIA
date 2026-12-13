@@ -54,9 +54,9 @@ function sourceStatements(text) {
 }
 
 // Compare a short prospective predicate with an aspect-marked question.
-// Never infer an actor from proximity. If there is another occurrence of
-// the predicate, leave polarity open for a full comparison with the source.
-const prospective = /(?:打算|准备|计划|改天|回头|等会儿?|一会儿|稍后|下周[一二三四五六日]?|明[天早晚]|周末|今晚|晚上|晚点|待会儿?)(?:再|会|要|去|接着|一起|就)*([\u4e00-\u9fff]{1,4})(?=[，。！？、；”」’",.!?\s]|$)/gu
+// Never infer an actor from proximity. A competing account (including an
+// explicit denial) vetoes the hint. A proposal alone is not such an account.
+const prospective = /(?<!昨|前天|昨天|上个)(?:打算|准备|计划|改天|回头|等会儿?|一会儿|稍后|下周[一二三四五六日]?|明[天早晚]|周末|今晚|晚上|晚点|待会儿?)(?:再|会|要|去|接着|一起|就)*([\u4e00-\u9fff]{1,4})(?=[，。！？、；”」’",.!?\s]|$)/gu
 
 function matchesPlan(statements, question, otherAccounts) {
   const query = question.replace(quotes, '').split(/[。！!；\n]/u).at(-1)
@@ -71,8 +71,16 @@ function matchesPlan(statements, question, otherAccounts) {
   }
   if (hints.size !== 1) return false
   const [action] = hints
-  return !otherAccounts.some(s => s.includes(action)) &&
-    statements.every(s => !s.replace(prospective, '').includes(action))
+  if (otherAccounts.some(s => s.includes(action))) return false
+  return statements.every(statement => {
+    const rest = statement.replace(prospective, '')
+    const first = rest.indexOf(action)
+    if (first === -1) return true
+    // Exempt only clear intent preceding the predicate in the same clause.
+    // Keep even a proposed action ambiguous if the clause also reports a result.
+    const intent = /提议|建议|打算|愿意|想让|希望|计划/u.test(rest.slice(0, first))
+    return intent && !/[过了没未]|已经|后来|其实|先前|之前|结果|确实|昨[天晚]/u.test(rest)
+  })
 }
 
 export function attributionPlan(turns, text, memory = []) {
@@ -119,6 +127,6 @@ export function attributionInstructions(plan) {
     + '意愿、明确答应和实际完成是三件事。说到哪步就保留到哪步，不降级也不升级。一个人的动作不能代表其他人或整体。'
     + '尤其要检验否定句。先分别找同一人同一步做过和没做过的直接证据，两边都没有就说无法判断。'
     + (plan.plannedAction
-      ? '时间核对发现，所问的动作只匹配到未来安排。这一项过去是否做过应判为未知，不能肯定也不能否定。先回应这处不确定性，不把计划说成尚未行动。只有原话里另有同一人同一动作的明确证据才能改变判断。'
+      ? '时间核对提示：问题里的动作与将来的计划相匹配。优先回答过去是否做过，先看有没有独立于计划的原话；若没有，此项结论为未知。禁止用已经发生或还没发生作结论，也别先附和问题里的猜测。'
       : '计划与此前做过、从未做过都相容。若另有明确进展，按进展回答。')
 }
