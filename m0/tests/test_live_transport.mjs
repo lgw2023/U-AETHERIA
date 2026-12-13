@@ -505,3 +505,14 @@ test('earlier intentions are not retrospective evidence even across an interveni
     assert.equal(attributionPlan(history(initial), question).plannedAction, false)
   }
 })
+
+test('personal updates leave room for curiosity without imposing it on a listener', () => {
+  const update = conversationInstructions(doc, '这回我又去了一趟。')
+  assert.match(update, /真好奇.*问一句/)
+  assert.match(update, /别从这次倒推/)
+  assert.doesNotMatch(update, /只用一句短陈述/)
+  const listen = conversationInstructions(doc, '我只想倾诉，你听我说说。')
+  assert.doesNotMatch(listen, /真好奇/)
+  assert.match(listen, /不追问/)
+  assert.match(conversationInstructions(doc, '我今天去了一趟，想请你帮我记住。'), /角色记忆/)
+})

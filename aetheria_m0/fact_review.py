@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
+from .sharing_review import sharing_review
+
 
 # Match a *short* prospective phrase. Keep its surface form, not surrounding
 # names or objects. Do not treat an embedded question as reported evidence.
@@ -113,7 +115,9 @@ class Review:
 
 def plan_review(text, archive):
     """Consult only admitted owner statements. Assistant turns never settle facts."""
-    if len(text) > 420 or not _QUERY.search(text) or _MODAL.search(text):
+    if not _QUERY.search(text):
+        return sharing_review(text, archive)
+    if len(text) > 420 or _MODAL.search(text):
         return None
     # Keep declarative clauses before the final question. For tag questions
     # the assertion being challenged belongs to the question, not the evidence.
