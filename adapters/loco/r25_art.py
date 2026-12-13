@@ -40,14 +40,14 @@ def wrist(x, y, u):
     return x + (x - 320) * 0.095 * roll, y - (x - 320) * 0.055 * roll
 
 
-def lining(t, yaw, vertices, target, **_):
+def lining(t, yaw, vertices, target, *, project_hand=wrist, **_):
     if not 45 < yaw < 90:
         return 1.0, None
     u = (yaw - 45) / 45
     rows = r19.sleeve_pose(yaw)
     dst, x, y, left, top = s.grid(t, yaw, vertices, target, (220, 392, 410, 626))
     a, b = t.sheet.inverse(s.Surface(rows), x, y)
-    sx, sy = wrist(a, b, u)
+    sx, sy = project_hand(a, b, u)
     rgba = s.sample(t.hidden, 4 * sx, 4 * sy)
     socket = np.interp(u, [0, 0.5, 1], [425, 431, 440])
     dz = (y - socket) * 0.25 + (x - rows[1, 3]) * 0.045
@@ -136,7 +136,7 @@ def pendant(x, y, u, old, plates):
     return old
 
 
-def separate(track, root):
+def separate(track, root, *, side_read=None):
     from .r19_panels import Coat
 
     class Jewelled(Coat):
@@ -147,6 +147,8 @@ def separate(track, root):
 
         def read(self, i, x, y):
             old = super().read(i, x, y)
+            if i and side_read and hasattr(self, "turn"):
+                return side_read(*s.uv(self.track.patches[2], x, y), self.turn, old)
             if i or not hasattr(self, "turn"):
                 return old
             a, b = s.uv(self.track.patches[1], x, y)

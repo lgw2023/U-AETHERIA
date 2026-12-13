@@ -233,8 +233,9 @@ export class Studio {
         if(rules.version!=='studio.projection/21.1'||rules.references.some(k=>!(k in spec)))throw Error('Invalid projection');
         this.stage=spec.stage;
         const {profile,depth}=rules;
-        const study=spec.artProfile==='r25-study';
+        const study=spec.artProfile==='r25-study'||spec.turn26;
         const definitions=`
+${spec.turn26?'#define TURN26':''}
 ${spec.eyes25?'#define EYES25':''}
 ${study||spec.artProfile==='r25-nape'?'#define NAPE25':''}
 ${study?'#define STUDY25':''}
@@ -306,6 +307,7 @@ ${study?'#define STUDY25':''}
         const [a,d,ba]=part.views[i],[b,e,bb]=part.views[i+1];
         const [flowA,flowB,mapA,mapB]=pair.fields;
         const loc=this.use('patch',{eyes25:this.spec.eyes25,runs:this.runs,coeff:this.coeff,first:a,second:b,distA:d,distB:e,backA:ba,backB:bb,flowA,flowB,mapA,mapB,eye});
+        if(loc.zone26)g.uniform1i(loc.zone26,i===0?(key==='head'?1:key==='torso'?2:0):0);
         if(loc.expression)g.uniform2fv(loc.expression,expression??[0,0]);
         const h=Math.min(u,1-u),m=h<.12?h*h/.12*(2-h/.12):h;
         g.uniform2f(loc.tracking,u>.5?1-m:m,u>.5?m:1-m);
@@ -368,7 +370,7 @@ ${study?'#define STUDY25':''}
             g.copyTexSubImage2D(g.TEXTURE_2D,0,rect[0],rect[1],...rect);
         }
         const [first,second,flowA,flowB]=images;
-        const loc=this.use(op,{first,second,flowA,flowB,clean:this.spec.ornament?.[0],gold:this.spec.ornament?.[1],strips:this.strips,grid:this.grid,history:this.history,rest:this.rest});
+        const loc=this.use(op,{first,second,flowA,flowB,clean:this.spec.ornament?.[0],gold:this.spec.ornament?.[1],sideCloth:this.spec.ornament?.[2],sideGold:this.spec.ornament?.[3],strips:this.strips,grid:this.grid,history:this.history,rest:this.rest});
         g.uniform1f(loc.u,u);g.uniform1f(loc.q,q);g.uniform1i(loc.k,k);
         g.uniform2fv(loc.shift,shift);g.uniform2f(loc.size,this.w,this.h);
         if(org||loc.crop)g.uniform4fv(loc.crop,org?.flat()??[0,0,0,0]);
@@ -429,7 +431,7 @@ ${study?'#define STUDY25':''}
                         }
                         const h=Math.max(0,Math.min(1,(ty-y)/58));
                         const bow=8*bend**5*Math.sin(1.18*Math.PI*h)*h;
-                        const width=1-.74*bend**2+.083*bend**6;
+                        const width=1-(this.spec.turn26 ? .56 : .74)*bend**2+.083*bend**6;
                         ref=Math.round(sx);slope=scale/width;
                         x0=axis+((ref-sx-bow)*scale-(1-bend**3)*(axis-cx))/width-org[i][0];
                         sy=row-org[i][1];const tap=Math.min(1,4*bend);
@@ -471,7 +473,7 @@ ${study?'#define STUDY25':''}
             const t=now(),data=new Float32Array(grid.flat(2));
             const h=grid.length,w=grid[0].length;
             if(h>48||w>32||!data.every(Number.isFinite))throw Error('Grid out of range');
-            g.activeTexture(g.TEXTURE0+12);g.bindTexture(g.TEXTURE_2D,this.grid);
+            g.activeTexture(g.TEXTURE0+14);g.bindTexture(g.TEXTURE_2D,this.grid);
             g.texSubImage2D(g.TEXTURE_2D,0,0,0,w,h,g.RGBA,g.FLOAT,data);
             g.uniform1i(loc.rows,h/2);g.uniform1i(loc.cols,w);
             this.traffic+=data.byteLength;this.upload+=now()-t;

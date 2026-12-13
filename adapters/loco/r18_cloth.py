@@ -27,7 +27,7 @@ def collar(q, x):
     return s.resolved(front, side, v).astype("f")
 
 
-def garment(track, yaw, vertices, target, *, trace=None):
+def garment(track, yaw, vertices, target, *, trace=None, early=None):
     dst, x, y, left, t = s.grid(track, yaw, vertices, target, (132, 382, 429, 591))
     k, v = track.locate(yaw)
     u = s.tracking_weight(v)
@@ -76,7 +76,7 @@ def garment(track, yaw, vertices, target, *, trace=None):
                 )
             pixels *= s.resolved(np.clip(edge + 0.5, 0, 1), 1, ramp(sy, 433, 445))[..., None]
         colors.append(pixels)
-    w = ramp(u, 0.38, 0.62)
+    w = early(u,x,y,colors) if not k and early else ramp(u, 0.38, 0.62)
     if k:
         w = folded(u, cols, x, y)
     part = material(*colors, w, interior)

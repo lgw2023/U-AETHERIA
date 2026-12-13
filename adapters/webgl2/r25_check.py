@@ -12,7 +12,7 @@ from .r20_check import FOCUS, arguments, builder, encode, hardware, inputs, pair
 from .r25_live import LiveModel
 
 
-def run():
+def run(*, turn=None, bind=None):
     root, garment, mode = sys.argv[-3:]
     del sys.argv[-3:]
     root = Path(root)
@@ -26,8 +26,18 @@ def run():
     ):
         cases.append(("focus", str(q), q / 1000, s.ORIGIN, {}, 0))
 
+    if turn:
+        if not art:
+            raise ValueError("R26 requires the registered G01 cloth")
+        for tick in range(60, 141):
+            cases.append(("focus", str(tick), tick / 4, s.ORIGIN, {}, 0))
+
     def build(*args, **kw):
         rig, chart, _, __, reg = builder(*args, **kw)
+        if turn:
+            if mode == "gpu":
+                return [turn(rig, chart, reg, front=args[0], art=art)]
+            return [bind(rig, art)]
         if mode == "gpu":
             return [LiveModel(rig, chart, reg, front=args[0], study=bool(art), art=art)]
         r25_art.bind(rig, bool(art))

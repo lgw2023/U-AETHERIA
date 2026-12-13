@@ -5,6 +5,12 @@ precision highp sampler2D;
 uniform sampler2D first,second,flowA,flowB,grid,history;
 #if defined(STUDY25) && defined(PANEL)
 uniform sampler2D clean,gold;
+#ifdef TURN26
+uniform sampler2D sideCloth,sideGold;
+#endif
+#endif
+#ifdef TURN26
+uniform int zone26;
 #endif
 uniform vec4 transformA,transformB,crop,extra;
 uniform float u,q;
@@ -349,6 +355,18 @@ void main(){
         if(a.a<255.)a+=inkAt(backA,pos.xy,vec2(0))*backing*((255.-a.a)/255.);
         if(b.a<255.)b+=inkAt(backB,pos.zw,vec2(0))*backing*((255.-b.a)/255.);
     }else if(interior){
+#ifdef TURN26
+        if(zone26>0&&u>.21&&u<.81){
+            vec2 n=pos.xy+crop.xy;
+            float star=S(608.,654.,n.x)*S(176.,218.,n.y)*(1.-S(555.,590.,n.y));
+            float bang=S(320.,395.,n.x)*(1.-S(695.,760.,n.x))*S(300.,360.,n.y)*(1.-S(475.,535.,n.y));
+            float region=zone26==1?max(star,bang):S(790.,822.,n.y)*(1.-S(905.,955.,n.y));
+            float phase=zone26==1?.54-.135*star+.012*S(300.,490.,n.y):.475+.06*S(405.,695.,n.x);
+            float own=region*S(248.,255.,min(a.a,b.a))*S(.23,.38,u)*(1.-S(.67,.81,u));
+            t=mix(t,S(-.09,.09,u-phase),own);
+            weights=vec2(1.-t,t);
+        }
+#endif
         if(aperture){
             float exposure=sat(.5+(pos.x+crop.x-(810.-140.*t))*.5);
             t=mix(t,exposure,edgeGate(6.*min(u,1.-u))*cv(eye,pos.xy,phaseMask).r*
@@ -398,7 +416,11 @@ void main(){
     float bend=4.*u*(1.-u),b3=bend*bend*bend;
     float height=sat((extra.y-y)/58.);
     x-=8.*b3*bend*bend*sin(3.707079331*height)*height;
+#ifdef TURN26
+    float width=1.-.56*bend*bend+.083*b3*b3;
+#else
     float width=1.-.74*bend*bend+.083*b3*b3;
+#endif
     float side=S(.483,.517,u);
     color=vec4(0);
     vec2 raw;
@@ -580,9 +602,14 @@ void main(){
 #ifdef STUDY25
     vec2 hand=pos.xy*.25;
     float lip=369.5-9.5*sat((hand.x-291.)/14.)-8.5*sat((hand.x-305.)/14.)-6.*sat((hand.x-319.)/13.);
+#ifdef TURN26
+    float hinge=S(0.,30.,hand.y-lip)*S(270.,295.,hand.x)*(1.-S(409.,426.,hand.y));
+    pos.xy+=vec2((.48-u)*50.,4.)*hinge*S(308.,350.,hand.x)*4.*u*(1.-u)*4.;
+#else
     float palm=S(0.,27.,hand.y-lip)*S(278.,292.,hand.x)*(1.-S(412.,430.,hand.y));
     float roll=palm*S(311.,338.,hand.x)*(4.*u*(1.-u));
     pos.xy+=vec2(.095,-.055)*(hand.x-320.)*roll*4.;
+#endif
 #endif
     a=inkAt(first,pos.xy,sourceCrop.xy);b=vec4(0);
     float dz=(y-extra.x)*.25+(x-extra.y)*.045;
@@ -653,6 +680,20 @@ void main(){
         vec4 metal=inkAt(gold,local+vec2(offset,0),vec2(0));
         vec4 backing=inkAt(clean,local,vec2(0));
         a=mix(a,metal+backing*(1.-metal.a/255.),open);
+    }
+#endif
+#if defined(TURN26) && defined(PANEL)
+    vec2 pinUV=pos.zw-vec2(190,32);
+    float reveal=S(.49,.64,u)*(1.-S(.84,1.,u));
+    if(reveal>0.&&pinUV.x>38.&&pinUV.x<99.&&pinUV.y>36.&&pinUV.y<135.){
+        float offset=(.038*S(44.,75.,pinUV.y)*(pinUV.x-65.)-.095*max(0.,pinUV.y-99.))*reveal;
+        vec4 metal=inkAt(sideGold,pinUV+vec2(offset,0),vec2(0));
+        b=mix(b,metal+inkAt(sideCloth,pinUV,vec2(0))*(1.-metal.a/255.),reveal);
+    }
+#elif defined(TURN26) && defined(GARMENT)
+    if(k==0){
+        float phase=.45+.08*S(202.,354.,x);
+        w=mix(w,S(-.065,.065,u-phase),S(230.,255.,min(a.a,b.a))*(1.-S(471.,522.,y)));
     }
 #endif
     if(k==1){
