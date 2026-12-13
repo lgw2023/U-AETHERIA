@@ -47,8 +47,15 @@ FOUND = re.compile(
 )
 
 
+REUSED = re.compile(
+    rf"(?:[一-鿿]{{1,4}}(?:上|里|边|下)的?)?那(?P<item>{progress.MEASURE}[一-鿿]{{2,12}})又用上了[。！!]?"
+)
+
+
 def found_followup(previous, query):
     found = FOUND.fullmatch(previous.strip())
+    if not found and progress.valid_cue(previous):
+        found = REUSED.fullmatch(previous.strip())
     if not found:
         return None
     item = found["item"]

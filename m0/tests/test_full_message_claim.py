@@ -31,6 +31,16 @@ class FullMessageClaimTests(unittest.TestCase):
         with self.assertRaises(Rejected):
             parse_result(fact(result, "interaction.progress"), text, source_id="source")
 
+    def test_physical_use_is_not_a_hypothesis_or_a_general_preference(self):
+        stem = "我还留着那把旧雨伞，是因为爸爸补好了伞面，"
+        source = stem + "下雨不漏。"
+        claim = parse_result(fact(source, "interaction.progress"), source, source_id="x").claim
+        self.assertEqual(claim.content, source)
+        for end in ("用着可能不漏。", "用着不漏吗？", "现在不去。", "免得忘记。", "也许不漏。", "以后应该不漏。"):
+            bad = stem + end
+            with self.subTest(end=end), self.assertRaises(Rejected):
+                parse_result(fact(bad, "interaction.progress"), bad, source_id="x")
+
     def test_shared_episode_requires_an_actual_outcome_and_whole_statement(self):
         from aetheria_m0 import progress_event
         first = "我们第一次一起在江边等落日，结果下雨了，我有点失落。"

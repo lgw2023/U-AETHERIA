@@ -4,7 +4,7 @@ import re
 
 from . import named_event, narrative, progress_event, shared_scene, turn_privacy
 
-VERSION = "zh-topic-phrase-v25"
+VERSION = "zh-topic-phrase-v26"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -166,7 +166,7 @@ class LocalKeywordQuery:
                 # A detail alone has no item key. Only an adjacent owner
                 # statement can supply it, after the normal history checks.
                 return RecallQuery((), (), (), progress=progress_event.Query(
-                    "occasion", phase="kept_detail", anchor=phrase))
+                    "occasion", phase="kept_detail", anchor=phrase, result=detail["result"]))
             return RecallQuery((), (), ())
         if not OTHER.search(text) and not BENEFICIARY.search(text):
             progress = progress_event.lookup(text)

@@ -853,6 +853,14 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("那第二次呢？")
         self.assertEqual(self.last_context()["included_turns"], 0)
 
+    def test_physical_use_requires_review_of_the_previous_discovery_grant(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-14"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+        self.driver.tick()
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertFalse(self.sent)
+
     def test_new_scene_result_requires_a_new_discovery_review(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-13"):
             self.grant()
@@ -860,6 +868,29 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.driver.tick()
         self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
         self.assertFalse(self.sent)
+
+    async def test_sharing_uses_a_named_repair_only_with_the_same_result(self):
+        source = "我留着那台旧风扇，是因为妹妹修好了开关，用着不卡。"
+        one, = await self.narrative(source)
+        start = "桌上那台旧风扇又用上了。"
+        follow = "妹妹当时修的开关还真好。"
+        self.ask_account(start, new=True)
+        self.ask_account(follow, one)
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        for wrong in ("妹妹当时修的开关还真松。", "妹妹当时修的电源还真好。", "妹妹当时修的关还真好。"):
+            self.ask_account(start, new=True)
+            self.ask_account(wrong)
+        self.ask_account("听说" + start, new=True)
+        self.ask_account(follow)
+        self.ask_account("我为什么留着那台旧风扇？", one, new=True)
+
+    async def test_sharing_short_part_needs_the_parent_object_and_actual_result(self):
+        source = "我留着那把木椅，是因为爷爷加高了椅背，坐着不滑。"
+        one, = await self.narrative(source)
+        self.ask_account("那把木椅又用上了。", new=True)
+        self.ask_account("爷爷以前加的背还挺高。", one)
+        self.ask_account("那把木椅又用上了。", new=True)
+        self.ask_account("爷爷以前加的背还挺宽。")
 
     async def test_sharing_two_owner_cues_match_one_approved_reason(self):
         one, other = await self.narrative(
