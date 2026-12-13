@@ -12,6 +12,7 @@ import uuid
 
 from .credential_binding import loaded
 from . import text_authority
+from .fact_review import plan_review
 from .text_authority import SOURCE as TEXT_SOURCE
 from .text_recovery import reconcile_formats, settle_text
 from . import history_search, memory_api, memory_overview
@@ -92,6 +93,7 @@ class Core:
         self.wake = asyncio.Event()
         self.offset = 0
         self.deltas = deque(maxlen=64)
+        self.review_operation = None
         self.checkpoint = None
         self.deadline = None
         self.context = None
@@ -493,6 +495,10 @@ class Core:
                         if self.store.context_reset(op) or (scope != LEGACY and local_only(content)):
                             self.discard_context_turn(op)
                             return True
+                        # Only an operation ID survives dispatch. Never publish a
+                        # draft via either stream API while awaiting review.
+                        self.review_operation = (op if adapter is self.text_worker and
+                                                 plan_review(content, adapter.history) else None)
                         message = await adapter.submit(content)
                         if self.text_worker and self.active != op:
                             self.retire_session = True
@@ -632,6 +638,8 @@ class Core:
             adapter.used_at = time.monotonic()
             self.active = self.checkpoint = self.interrupt_target = None
         elif kind == "delta":
+            if self.review_operation == op:
+                return
             if row["turn_state"] == "running" and row["attempt"] == frame["attemptId"]:
                 text = frame["text"]
                 if self.live:
@@ -709,6 +717,8 @@ class Core:
         envelope = {"operation": op, "turn_id": row["turn_id"], "generation": self.generation}
 
         def eligible(current):
+            if self.review_operation == op:
+                return False
             if (adapter is None or adapter is not self.backend or self.active != op or self.scope != scope
                     or current["turn_state"] != "running" or target["attemptId"] is None
                     or self.target(current) != target):

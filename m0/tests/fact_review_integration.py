@@ -1,0 +1,118 @@
+"""Exercise streaming and proof replay through an isolated live worker and local SSE."""
+import argparse
+import asyncio
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+import signal
+import threading
+import time
+import uuid
+
+from aetheria_m0.__main__ import request
+from aetheria_m0.identity import Scope
+from aetheria_m0.live import COMBINED_CATEGORIES
+from m0.tests.cognitive_integration import read_text_terminal
+from m0.tests.context_reset_integration import reset
+from m0.tests.identity_integration import create, history, send, state, seeing_delta
+from m0.tests.integration import ready, gone
+from m0.tests.live_integration import configure, host
+from m0.tests.provider import provider
+
+
+async def exercise(root, dsh, endpoint):
+    cfg = configure(root, endpoint, calls=20, categories=COMBINED_CATEGORIES)
+    endpoint.key = uuid.uuid4().hex
+    env = dict(os.environ, **{cfg["credential_ref"]: endpoint.key})
+    with host(root, dsh, env) as proc:
+        initial = await ready(root)
+        _, scope = await create(root, '独立合成样例')
+        owner = (await request(root, 'owner'))['owner_id']
+        for op in ('ordinary', 'review', 'preserve', 'cancel', 'cold', 'reset'):
+            ordinary = op == 'ordinary'
+            q = '陪我聊会儿。' if ordinary else '她说“明早检查”。她已经检查过了吗？'
+            draft = '当然可以。' if ordinary else '她还没检查。明早再检查。'
+            if op == 'preserve':
+                draft = '光凭这句话还不知道。'
+            gate, started = threading.Event(), threading.Event()
+
+            def fragments():
+                yield draft[:5]
+                started.set()
+                assert gate.wait(20)
+                yield draft[5:]
+
+            endpoint.streams[q] = fragments
+            count = len(endpoint.requests)
+            await send(root, scope, op, q)
+            assert await asyncio.to_thread(started.wait, 20)
+            t0 = time.monotonic()
+            old = await request(root, 'get', operation=op, **scope)
+            try:
+                if ordinary:
+                    await seeing_delta(root, scope, op)
+                await asyncio.sleep(.25)
+                events = await request(root, 'events', operation=op, after=0, **scope)
+                prefix = await request(root, 'stream_prefix', operation=op, turn_id=old['turn_id'], **scope)
+                assert bool(events['deltas']) == ordinary and bool(prefix['prefix']) == ordinary
+                assert old['response'] is None
+                if op == 'cancel':
+                    assert (await request(root, 'cancel', operation=op, **scope))['accepted']
+                elif op == 'reset':
+                    await reset(root, Scope(owner, **scope), 'clear-context')
+                elif op == 'cold':
+                    pid = (await request(root, 'status'))['core_pid']
+                    os.kill(pid, signal.SIGSTOP)
+                    try:
+                        gate.set()
+                        await read_text_terminal(root, old)
+                        os.kill(pid, signal.SIGKILL)
+                        await ready(root, lambda r: r['core_pid'] != pid)
+                    finally:
+                        with suppress(ProcessLookupError):
+                            os.kill(pid, signal.SIGCONT)
+            finally:
+                gate.set()
+            expect = 'cancelled' if op in ('reset', 'cancel') else 'completed'
+            row = await state(root, scope, op, expect)
+            entries = [r for r in await history(root, scope) if r['operation'] == op and r['kind'] == 'assistant']
+            if expect == 'completed':
+                original = (await read_text_terminal(root, row))['messages'][0]
+                assert original['text'] == draft
+                assert [e['content'] for e in entries] == [row['response']]
+                if op in ('cold', 'review'):
+                    assert draft != row['response'] and '明早检查' in row['response']
+                    assert entries[0]['native_id'].startswith('review-')
+                else:
+                    assert row['response'] == draft
+                assert (await send(root, scope, op, q))['response'] == row['response']
+                if op == 'preserve':
+                    context = endpoint.requests[-1]['messages'][0]['content'][0]['text']
+                    archive = json.loads(context.split('AETHERIA_HISTORY_V1 ', 1)[1])
+                    prior = [e['text'] for t in archive['turns'] for e in t['entries'] if e['role'] == 'assistant']
+                    assert prior and all('她还没检查' not in a for a in prior)
+            else:
+                assert not entries and row['response'] is None
+            assert len(endpoint.requests) == count + 1
+            if not ordinary:
+                assert not (await request(root, 'events', operation=op, after=0, **scope))['deltas']
+            print(json.dumps(dict(op=op, state=expect, prefix=bool(prefix['prefix']), chunks=len(events['deltas']),
+                                  elapsed_ms=round((time.monotonic()-t0)*1000, 2),
+                                  answer=row['response']), ensure_ascii=False), flush=True)
+        await request(root, 'stop')
+        assert proc.wait(timeout=15) == 0
+    await gone(initial['host_pid'])
+    await gone(initial['core_pid'])
+    assert not (root/'host.sock').exists()
+
+
+if __name__ == '__main__':
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--dsh', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    args = parser.parse_args()
+    args.output.mkdir()
+    with provider() as ep:
+        asyncio.run(exercise(args.output, args.dsh.resolve(), ep))
