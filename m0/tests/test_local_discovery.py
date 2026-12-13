@@ -920,8 +920,7 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.recall(duplicate[0], 1, enabled)
             self.ask_account("那家花店，我那天进去了吗？", new=True)
 
-    async def reject_visit_fragment(self):
-        text = "我没进去，在门口站了会儿。"
+    async def reject_visit_fragment(self, text="我没进去，在门口站了会儿。"):
         self.output = json.dumps(dict(kind="fact", topic="interaction.progress", quote=text,
                                       value=text, qualifiers=[]))
         self.now += INTERVAL + 1
@@ -1113,6 +1112,26 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([self.store.db.execute("SELECT content FROM conversation_history WHERE seq=?",
                                                 (r["history_seq"],)).fetchone()[0] for r in entries],
                          [self.seen, self.returned])
+
+    async def test_return_cannot_skip_an_undiscovered_turn(self):
+        await self.narrative(self.seen)
+        source(self.store, self.scope, new_id(), "嗯。")
+        await self.reject_visit_fragment(self.returned)
+
+    async def test_return_cannot_span_a_reissued_grant(self):
+        await self.narrative(self.seen)
+        self.grant(maximum=5)
+        await self.reject_visit_fragment(self.returned)
+
+    async def test_return_cannot_span_a_different_session(self):
+        await self.narrative(self.seen)
+        self.next_source_room()
+        await self.reject_visit_fragment(self.returned)
+
+    async def test_return_cannot_span_a_long_gap(self):
+        await self.narrative(self.seen)
+        self.now += 20 * 60_000
+        await self.reject_visit_fragment(self.returned)
 
     def test_return_discovery_rule_requires_renewal(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-16"):

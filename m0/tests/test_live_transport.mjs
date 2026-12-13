@@ -409,3 +409,13 @@ test('outcomes and challenged inferences are grounded even without long-term mem
   assert.match(conversationInstructions(empty, '你怎么知道我看过？'), /直接认领/)
   assert.match(conversationInstructions(empty, '今天又路过了一次。'), /观察也不能证明目的/)
 })
+
+test('brief updates keep privacy and attribution without rehearsing unrelated advice', () => {
+  const prompt = conversationInstructions(doc, '刚才终于走完了。')
+  assert.match(prompt, /停止使用/)
+  assert.match(prompt, /假设、转述/)
+  assert.doesNotMatch(prompt, /征求建议|先给简短解释/)
+  for (const question of ['我想听你的意见。', '今天该怎么办？', '换你呢？']) {
+    assert.match(conversationInstructions(doc, question), /表达选择/)
+  }
+})
