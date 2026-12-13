@@ -34,8 +34,26 @@ _OPEN = re.compile(r'(?:什么|怎么|怎样|哪|如何|有没有|有没|呢|吗
 _QUOTED_REACTION = re.compile(
     r'“([^”]{1,12})”这(?:个|几个|[一二两三四五六七八九十]个)?(?:字|词|句子|说法)[，,]听着(?:就|真|挺|很|有点)[一-鿿]{1,5}[。！!]?')
 _QUESTION_HEAD = re.compile(
-    r'(?P<subject>[一-鿿]{0,10}?)(?:是?什么样(?:子|的)?|怎么样|如何|感觉怎样|感觉怎么样|后来呢)')
+    r'(?P<subject>[一-鿿]{0,10}?)(?:是?什么样(?:子|的)?|是什么|怎么样|如何|感觉怎样|感觉怎么样|后来呢)')
+# A yes/no question can put the entire event in doubt. Temporal adjuncts,
+# repetition and leading degree modifiers place facts outside that focus.
+_POLAR = re.compile(r'(?:吗|(?<!什)么|有没有[^？?]*|是否[^？?]*|([一-鿿])不\1[^？?]*|([一-鿿])没\2[^？?]*)[？?]$')
+_PREMISE = re.compile(
+    r'上(?:一)?[次回]|那[次回]|第一次|还是|又|也这么|还这么|依旧|仍然|照旧|终于|肯定|一定|果然|'
+    r'难道|对吧|对吗|特别|这么|那么|才|为什么|多久|之后|以后|之前的|完[^？?]{0,4}后|'
+    r'(?:的?时候|那一刻|那会儿|[一-鿿]时)(?!间)|还[一-鿿]{1,4}着吗|每(?:次|回)|一直')
+_HABIT = re.compile(r'每(?:次|回|天|晚|周)|向来|总是|一向|从来')
+_RESULT = re.compile(r'(?:^你|你又|^又|^还)?把.{1,16}(?:[在到进出回给成了着]|完)|'
+                     r'石头.{0,6}落(?:了)?地|让你.{1,12}(?:多久|多长时间)')
+_CONCERN = re.compile(r'我(?:有点|有些|挺|很)?担心你(?:会不会|会|太|有点)?([一-鿿]{1,5})[。！!]?')
+_INVITATION = re.compile(r'[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$')
 _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
+
+
+def _neutral_question(clause):
+    return bool(_POLAR.search(clause) and not _PREMISE.search(clause)
+                and not ('是不是' in clause and _FEELING.search(clause))
+                and not _CAUSE.search(clause) and not _HABIT.search(clause))
 
 
 def _normalize(phrase):
@@ -79,6 +97,11 @@ class SharingReview:
             clause = _normalize(part.strip())
             if not clause:
                 continue
+            if _neutral_question(clause) or clause.rstrip('。啊呢！!') in ('我听着', '我在听'):
+                continue
+            concern = _CONCERN.fullmatch(clause)
+            if concern and _FEELING.fullmatch(concern[1]):
+                continue
             # The companion may have her own reaction. First-person framing
             # does not excuse attributing a new fact to the owner.
             if (_SELF.match(clause) and ('你' not in clause or clause.startswith('我喜欢你说的'))
@@ -92,20 +115,20 @@ class SharingReview:
             if not claim:
                 continue
             evidence = self._grounded(claim)
+            if (_HABIT.search(claim) or _RESULT.search(claim)
+                    or (clause.endswith(('？', '?')) and _PREMISE.search(clause) and
+                        re.search(r'又|这么|那么|完.{0,4}后|之后|以后|多久|的时候', clause))):
+                if not any(claim.removesuffix('吗') in source for source in evidence):
+                    return True
             if (_PAST.search(claim) or _CAUSE.search(claim)) and not re.search(r'为什么|什么让|怎么会', claim):
                 if not any(claim in source for source in evidence):
                     return True
             for m in _FEELING.finditer(claim):
                 if not _supported(m, claim, evidence):
                     return True
-            # Ask whether something happened, but not how an unreported
-            # action felt. A question mark alone never certifies a premise.
             if re.search(r'还[一-鿿]{1,4}着吗[？?]$', clause):
                 if not any(claim.removesuffix('吗') in source for source in evidence):
                     return True
-            if _OPEN.search(clause) and re.search(r'有没有|吗[？?]$', clause) and not re.search(
-                    r'还是|又|终于|肯定|一定|果然|是不是|的时候|之后|那一刻', clause):
-                continue
             if _TOTAL.search(clause) and not any(claim in source for source in evidence):
                 return True
             for m in _DETAIL.finditer(clause):
@@ -140,6 +163,12 @@ class SharingReview:
         if not sentence.strip().endswith(('？', '?')):
             return None
         head, *tail = re.split('[，,]', sentence.strip(), maxsplit=1)
+        # A temporal lead-in scopes the following question. Only salvage
+        # an explicit second-person question after an independent assertion.
+        if (tail and tail[0].startswith('你') and _neutral_question(tail[0])
+                and not re.search(r'时$|时候$|后$|前$|既然|如果|因为|看你|那会儿|那一刻|了才$', head)
+                and not re.search(r'那|这|它|他|她|也|还|所以|才', tail[0])):
+            return tail[0]
         match = _QUESTION_HEAD.fullmatch(head)
         if not tail or not match or self._unsafe(head):
             return None
@@ -148,7 +177,9 @@ class SharingReview:
             supported = any(re.search(r'进去|进了|进门|入内', s) and not _NEG.search(s)
                             and not re.search(r'想|打算|准备|计划|决定|会|要', s) for s in self.current)
         else:
-            supported = not subject or subject == '感觉' or any(subject in s for s in self.current)
+            anchor = subject.removesuffix('上')
+            supported = (not subject or subject == '感觉'
+                         or bool(anchor and any(anchor in s for s in self.current)))
         return head + sentence.strip()[-1] if supported else None
 
     def apply(self, draft):
@@ -164,7 +195,9 @@ class SharingReview:
                     if tail and self._standalone(opening.strip()):
                         kept.append(opening.strip() + '。')
                 dropped = True
-            elif not dropped or _OPEN.search(sentence.strip()) or _SELF.match(sentence.strip()):
+            elif (not dropped or _OPEN.search(sentence.strip()) or _neutral_question(sentence.strip())
+                  or re.fullmatch(r'我(?:也|真|挺)?替你(?:开心|高兴|骄傲|难过)[啊呀。！!]*', sentence.strip())
+                  or (_SELF.match(sentence.strip()) and '你' not in sentence)):
                 kept.append(sentence)
         if not dropped:
             return draft
@@ -195,8 +228,15 @@ def motive_review(text, archive):
     return UnknownMotive()
 
 
+def invites_question(text):
+    return bool(_INVITATION.search(text))
+
+
 def sharing_review(text, archive):
-    if (not text or len(text) > 150 or _SKIP.search(text)
+    if not text or len(text) > 150:
+        return None
+    text = _INVITATION.sub('', text)
+    if (_SKIP.search(text)
             or not (_PERSONAL.search(text) or _FEELING.search(text))
             or not re.search(r'了|过|着|刚|只|以前|当时|因为|这[次回]|有点|挺|很|不|没', text)):
         return None

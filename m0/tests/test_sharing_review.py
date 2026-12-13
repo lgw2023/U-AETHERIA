@@ -120,3 +120,33 @@ class SharingTests(unittest.TestCase):
         self.assertNotEqual(check(q, '家里还挤着吗？'), '家里还挤着吗？')
         self.assertEqual(check('今天我又看了一眼，灯还亮着。', '灯还亮着吗？'), '灯还亮着吗？')
         self.assertEqual(check(q, '你还有什么想说的吗？'), '你还有什么想说的吗？')
+
+    def test_question_focus_does_not_license_a_premise(self):
+        q = '刚才我路过那座体育馆。'
+        for safe in ('以前去过吗？', '你以前来过这里吗？', '你累不累？', '你有没有去过？',
+                     '我有点担心你太累。', '你开心吗？', '你是不是去过？', '我很好奇，你以前去过吗？'):
+            self.assertEqual(check(q, safe), safe, safe)
+        for bad in ('你以前来过这里。', '你上次来时也这么开心吗？', '你肯定累坏了。',
+                    '以前来过对吧？', '你看完比赛后累不累？', '你每次都会提前到吧。',
+                    '你把外套挂在了更衣室里。', '你上次也累吗？', '我担心你又累坏了。'):
+            self.assertEqual(check(q, bad), '嗯。', bad)
+
+    def test_change_of_state_and_independent_tail(self):
+        q = '这次总算提交了。'
+        self.assertEqual(check(q, '一块石头可算落地了。'), '嗯。')
+        self.assertEqual(check(q, '你肯定累坏了。你累不累？'), '你累不累？')
+        self.assertEqual(check(q, '你以前来过，你累不累？'), '你累不累？')
+        self.assertEqual(check(q, '你一定很累。还这么累吗？'), '嗯。')
+        self.assertEqual(check(q, '你以前来时，累不累？'), '嗯。')
+        self.assertEqual(check(q, '你很累。我也替你高兴。'), '我也替你高兴。')
+        self.assertEqual(check(q, '你很累。我觉得你做得对。'), '嗯。')
+        self.assertEqual(check('今天我把手套放在了桌上。', '你把手套放在了桌上。'), '你把手套放在了桌上。')
+        self.assertEqual(check('我以前每次都会早点去。', '你以前每次都会早点去。'), '你以前每次都会早点去。')
+
+    def test_an_invitation_allows_curiosity_not_extra_facts(self):
+        q = '我这次只翻到第三页。你有什么想问我的？'
+        self.assertEqual(check(q, '第三页上是什么，让你看了多久？'), '第三页上是什么？')
+        self.assertEqual(check(q, '你以前看过吗？'), '你以前看过吗？')
+        self.assertEqual(check(q, '接下来是什么，让你看了多久？'), '嗯。')
+        self.assertIsNone(plan_review('你有什么想问我的？', {}))
+        self.assertIsNone(plan_review('我刚才去过吗？你有什么想问我的？', {}))

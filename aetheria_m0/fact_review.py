@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from .sharing_review import motive_review, sharing_review
+from .sharing_review import invites_question, motive_review, sharing_review
 
 
 # Match a *short* prospective phrase. Keep its surface form, not surrounding
@@ -115,7 +115,7 @@ class Review:
 
 def plan_review(text, archive):
     """Consult only admitted owner statements. Assistant turns never settle facts."""
-    if not _QUERY.search(text):
+    if not _QUERY.search(text) or invites_question(text):
         return sharing_review(text, archive)
     if len(text) > 420 or _MODAL.search(text):
         return None
