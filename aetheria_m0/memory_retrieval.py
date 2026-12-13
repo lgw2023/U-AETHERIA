@@ -212,7 +212,7 @@ class MemoryProjection:
             if terms.progress and len(rows) <= MAX_ELIGIBLE:
                 query = terms.progress
                 if query.field == "occasion":
-                    return progress_event.occasion(db, scope, subject, query, rows, timestamp)
+                    return progress_event.occasion(db, scope, subject, query, rows, timestamp, dependencies)
                 if query.field in ("narrative", "speaker", "decision"):
                     result = narrative.resolve(db, scope, subject, query, rows, timestamp, dependencies)
                     if result is not None:

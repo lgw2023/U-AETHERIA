@@ -115,7 +115,6 @@ class ContextUnit:
     # history receipt should copy identifiers from a previous memory block.
     narrative_roots: frozenset[str] = frozenset()
     generated_at: int | None = None
-    independent_progress: bool = False
 
 
 @dataclass(frozen=True)
@@ -433,7 +432,6 @@ class CognitiveContextOrchestrator:
                  "experience_refs": sources},
                 frozenset(r["progress_root"] for r in prior if r.get("progress_field") == "narrative"
                           and r.get("progress_root")), manifest.get("generated_at"),
-                any(r.get("progress") and r.get("progress_field") != "narrative" for r in prior),
             ))
             if boundary:
                 break
@@ -519,10 +517,14 @@ class CognitiveContextOrchestrator:
         query = progress_dialogue.contextual(text, terms.progress, plan.progress, refs)
         return RecallQuery((), (), (), progress=query) if query else terms
 
-    def live_memory_block(self, request, policy, timestamp, conversation=None):
-        terms = self.followup_query(request, conversation, self.memory_query(request.user_input), timestamp)
+    def live_memory_block(self, request, policy, timestamp, conversation=None, *, plan=None):
+        if plan is None:
+            plan = self.memory_query(request.user_input)
+        terms = self.followup_query(request, conversation, plan, timestamp)
         if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
-                and conversation and any(t.narrative_roots or t.independent_progress for t in conversation.units)):
+                and not terms.progress.focus and conversation and conversation.units):
+            # An unanswered question can also change the subject. With
+            # history, never resolve an ellipsis by library uniqueness.
             return block("memory", (), reason="unspecified_occasion")
         scope, permission, subject = request.scope, policy["permission_version"], policy["subject_actor_id"]
         binding = self.recall_binding(scope)
@@ -560,7 +562,7 @@ class CognitiveContextOrchestrator:
                     })
             if terms.progress and terms.progress.field == "occasion":
                 reference["progress_field"] = "occasion"
-            if dependencies:
+            elif dependencies:
                 reference["progress_root"] = row["id"] if terms.progress.field == "scene" else dependencies[0]["id"]
                 reference["progress_field"] = terms.progress.field
             # Local dependencies stay in the manifest, outside the approved quotes.
@@ -589,15 +591,16 @@ class CognitiveContextOrchestrator:
             "conversation": conversation,
         }
         if route_memory_enabled(request.route):
+            plan = self.memory_query(request.user_input) if not restricted else None
             optional["memory"] = (block("memory", (), reason="current_input_only") if restricted
-                                  else self.live_memory_block(request, policy, timestamp, conversation))
+                                  else self.live_memory_block(request, policy, timestamp, conversation, plan=plan))
             # History is newest first. Do not let a prior arrangement supply
             # the activity name for this one, or skip across it to older turns.
             roots = {u.reference["progress_root"] for u in optional["memory"].units
                      if u.reference.get("progress_field") == "narrative"}
-            if any(u.reference.get("progress_field") == "occasion" for u in optional["memory"].units):
-                # An independently recalled purpose or feeling has no
-                # authorized link to any earlier arrangement in this room.
+            if plan and plan.progress and plan.progress.field == "occasion":
+                # Never let a previous answer fill a missing fact on an
+                # occasion switch, even when the lookup returned nothing.
                 limit, reason = 0, "independent_occasion" if conversation.units else None
             else:
                 limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)

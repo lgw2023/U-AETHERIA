@@ -605,6 +605,89 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.review_account(mood[0], "forget")
         self.ask_account("我当时觉得遗憾吗？", new=True)
 
+    async def test_occasion_absence_requires_a_first_person_explanation(self):
+        absence = "那次市集，我最后没去，是因为临时得回去值班。"
+        record, = await self.narrative(absence)
+        self.ask_account("那次市集，我后来为什么没去？", record, new=True)
+        for text in ("那次演出，我后来为什么没去？", "那次市集，我当时为什么想去？",
+                     "那次市集，我为什么改了主意？", "我是不是一直不想去？",
+                     "只看本条。那次市集，我后来为什么没去？"):
+            self.ask_account(text, new=True)
+
+
+    async def test_occasion_why_wanting_is_not_why_staying(self):
+        initial, outcome = await self.narrative(
+            "那次市集，我想去是因为好奇有没有人带自己编的篮子来。", "那次市集，我没去，因为下雨了。")
+        self.ask_account("那次市集，我当时为什么想去？", initial, new=True)
+        self.ask_account("那次市集，我最后怎么没去？", outcome)
+        self.ask_account("那次市集，我当初想去看什么来着？", initial)
+        self.ask_account("那次市集，我为什么不想去了？", new=True)
+        self.ask_account("那次市集，他为什么想去？", new=True)
+        self.ask_account("假如那次市集，我当时为什么想去？", new=True)
+        self.ask_account("那次市集，我原本想去，是因为不想值班吗？", new=True)
+
+
+    async def test_occasion_pair_is_explicit_and_atomic_even_after_revocation(self):
+        want, miss, mood, other = await self.narrative(
+            "那次集市，" + self.purpose, "那次集市，我最后没去，是因为下雨了。",
+            "那次集市，回头想想，更多的是好奇，也没觉得遗憾。", "那次花市，" + self.purpose)
+        question = "那次集市，我一开始为什么想去，后来又为什么没去？"
+        self.ask_account(question, [want, miss], new=True)
+        self.ask_account("那次集市，我当时想看什么，是什么心情？", [want, mood], new=True)
+        self.ask_account(question.replace("集市", "花市"), new=True)
+        self.ask_account(question.split("，", 1)[1], new=True)
+        self.ask_account(question, [want, miss], new=True)
+        prior = self.last_context()
+        self.recall(miss[0], 1, False)
+        self.ask_account(question)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("那次集市，我原本为什么想去？", want)
+        self.recall(miss[0], 1, True)
+        self.ask_account(question, [want, miss])
+        self.assertNotEqual(prior["cognitive_manifest"]["included_refs"]["memory"][1]["recall_receipt"],
+                            self.last_context()["cognitive_manifest"]["included_refs"]["memory"][1]["recall_receipt"])
+
+
+    async def test_occasion_followups_keep_only_the_named_focus_and_revalidate_every_link(self):
+        purpose, miss, mood, other = await self.narrative(
+            "那次集市，" + self.purpose, "那次集市，我最后没去，是因为临时加班。",
+            "那次集市，想了想，更多的是好奇，也没觉得遗憾。", "那次茶会，" + self.purpose)
+        start = "那次集市，我当时为什么想去？"
+        self.ask_account("那次茶会，我当时为什么想去？", other, new=True)
+        self.ask_account("那后来怎么没去呢？")
+        self.ask_account(start, purpose)
+        self.ask_account("那后来怎么没去呢？", miss)
+        self.ask_account("那我当时觉得遗憾吗？", mood)
+        saved = self.last_context()
+        self.assertEqual(saved["included_turns"], 0)
+        ref, = saved["cognitive_manifest"]["included_refs"]["memory"]
+        self.assertEqual({i["memory_id"] for i in ref["progress_sources"]}, {purpose[0], miss[0]})
+        self.recall(purpose[0], 1, False)
+        self.ask_account("那我后来怎么没去？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.recall(purpose[0], 1, True)
+        self.ask_account("那次集市，我最后为什么没去？", miss, new=True)
+        self.ask_account("那我当初想去看什么来着？", purpose)
+        self.now += 601_000
+        self.ask_account("那后来怎么没去呢？")
+        self.ask_account("我当时觉得遗憾吗？", mood, new=True)
+        self.ask_account("那后来怎么没去呢？", new=True)
+
+
+    async def test_occasion_unanswered_question_cannot_redirect_to_another_fair(self):
+        mood, = await self.narrative("那次市集，想了想，更多的是好奇，也没觉得遗憾。")
+        self.ask_account("那次茶会，我当时为什么想去？", new=True)
+        self.ask_account("我当时觉得遗憾吗？")
+        self.ask_account("那次市集，我当时觉得遗憾吗？", mood)
+        self.ask_account("那次茶会，我最后为什么没去？")
+        self.ask_account("那我当时觉得遗憾吗？")
+
+
+    def test_occasion_explanation_requires_a_new_discovery_review(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-9"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+
     def test_new_occasion_syntax_requires_a_new_discovery_review(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-8"):
             self.grant()

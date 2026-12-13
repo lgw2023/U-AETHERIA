@@ -45,6 +45,12 @@ def contextual(text, query, prior_query, prior_refs):
             and not prior_query.phase.startswith("share_")):
         if progress.valid_cue(cue[1]):
             return replace(prior_query, cue=cue[1])
+    if query and query.field == "occasion":
+        if query.cue or not prior_refs or any(r.get("progress_field") != "occasion" for r in prior_refs):
+            return query
+        focus = dict.fromkeys((src["memory_id"], src["version"]) for ref in prior_refs
+                              for src in (ref, *ref.get("progress_sources", ())))
+        return replace(query, focus=tuple(focus))
     # A pair of approved quotes can have one focus. Never pick the first
     # when the previous turn had evidence from multiple roots.
     if len(prior_refs) > 1 and len({r.get("progress_root") for r in prior_refs}) == 1:
