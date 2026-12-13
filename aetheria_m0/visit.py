@@ -8,7 +8,7 @@ PREFIX = "interaction.progress.visit."
 MAX_GAP_MS = 20 * 60_000
 PLACE = r"(?P<place>那[家间座所栋个][一-鿿]{1,9}(?:店|铺|馆|院|楼|屋|房|园|场|站|厅|社|坊|室))"
 SIGHTING = re.compile(
-    rf"(?:对了[，,])?(?:我?(?:今天|刚才|刚刚)?(?:我)?(?:又)?"
+    rf"(?:对了[，,])?(?:(?:我(?:今天|刚才|刚刚)?|(?:今天|刚才|刚刚)我?)又?"
     rf"(?:路过|经过|走到|看见|看到了|绕到)|(?:今天|刚才)我?(?:顺着|照着|沿着)(?:走|骑)了一遍[。，,])"
     rf"{PLACE}[，,]?(?:居然|竟然|果然|竟|真的)?还(?:在|开着|在营业)[。！!]?"
 )
@@ -114,3 +114,39 @@ def select(db, scope, subject, query, rows, dependencies):
             chain.extend(children)
     dependencies.extend(chain)
     return chain
+
+
+def recent(db, scope, query, turns, now):
+    """Prefer an uninterrupted, already visible account over a library match."""
+    if not turns or not query or query.field != "visit" or query.phase == "share":
+        return 0
+    # Most recent first. An answer can still be unknown when only the
+    # sighting was mentioned. Never fill that gap from a different visit.
+    parts = []
+    for turn in turns[:3]:
+        entry = turn.value["entries"][0]
+        if (turn.generated_at is None or not 0 <= now - turn.generated_at <= MAX_GAP_MS
+                or not turn.reference["assistant_included"] or entry["role"] != "user"):
+            return 0
+        part = account(entry["text"])
+        if part not in PARENT:
+            break
+        parts.append(part)
+    else:
+        return 0
+    if query.phase == "later":
+        if parts or part != "later." + query.anchor:
+            return 0
+    elif part != "seen." + query.anchor or parts not in ([], ["stop"], ["meaning", "stop"]):
+        return 0
+    count = len(parts) + 1
+    # Filtered or withdrawn turns can separate otherwise adjacent visible
+    # units. Check the actual IDs without reading any omitted messages.
+    ids = db.execute("""
+        SELECT q.id FROM conversation_turns q JOIN conversation_history h USING(operation)
+        JOIN turns t USING(operation)
+        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
+          AND (t.state IN ('completed','cancelled','failed','unknown') OR q.withdrawn_at IS NOT NULL)
+        ORDER BY h.seq DESC LIMIT ?
+    """, (*scope, count)).fetchall()
+    return count if [r[0] for r in ids] == [t.reference["turn_id"] for t in turns[:count]] else 0

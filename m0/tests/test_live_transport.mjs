@@ -389,3 +389,14 @@ test('a listening request is scoped to the speaker and yields to a fresh invitat
   assert.equal(conversationInstructions({ ...doc, turns: [assistant] }, '后来又放回去了。'),
     conversationInstructions(doc, '后来又放回去了。'))
 })
+
+test('a spontaneous account does not trigger missing-memory or disambiguation instructions', () => {
+  for (const text of ['刚才走了一趟，居然还在。', '我没去，在家坐了会儿。', '今天倒是真的去了一趟。']) {
+    const prompt = conversationInstructions(doc, text)
+    assert.doesNotMatch(prompt, /记不清|指哪一次|先给简短解释/)
+    assert.match(prompt, /不预设/)
+    assert.doesNotMatch(prompt, /走了一趟|在家坐/)
+  }
+  assert.match(conversationInstructions(doc, '刚才你说我去过了吗？'), /记不清/)
+  assert.match(conversationInstructions(doc, '今天我刚看完了，换你会怎么选？'), /直接表达选择/)
+})

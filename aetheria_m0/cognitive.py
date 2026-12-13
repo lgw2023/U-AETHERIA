@@ -5,7 +5,7 @@ import re
 from typing import Protocol
 from urllib.parse import urlsplit
 
-from . import history, progress_dialogue, progress_event, shared_scene
+from . import history, progress_dialogue, progress_event, shared_scene, visit
 from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
@@ -659,10 +659,12 @@ class CognitiveContextOrchestrator:
             ) if identity["description"] and not restricted else ()),
             "conversation": conversation,
         }
+        local_visit = 0
         if route_memory_enabled(request.route):
             plan = self.memory_query(request.user_input) if not restricted else None
             oral = plan and progress_dialogue.adjacent_account(plan.progress, conversation.units, timestamp)
-            if restricted or oral:
+            local_visit = visit.recent(self.store.db, scope, plan.progress, conversation.units, timestamp) if plan else 0
+            if restricted or oral or local_visit:
                 reason = "current_input_only" if restricted else "recent_owner_account"
                 optional["memory"] = block("memory", (), reason=reason)
             else:
@@ -696,21 +698,23 @@ class CognitiveContextOrchestrator:
             else:
                 limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)
             # Unmatched details remain ordinary conversation. A match needs
-            # only the owner's opener, never the assistant's previous guess.
-            if (optional["memory"].empty_reason == "occasion_question_only"
+            # only the owner's words, never the assistant's previous guess.
+            if (local_visit or optional["memory"].empty_reason == "occasion_question_only"
                     or (sharing and optional["memory"].units)):
-                if sharing and len(conversation.units) > 1:
-                    skipped["independent_occasion"] = len(conversation.units) - 1
-                prior = conversation.units[0]
-                source = self.store.db.execute("""
-                    SELECT source_event_id FROM experience_sources
-                    WHERE history_seq=? AND owner_id=? AND character_id=? AND conversation_id=?
-                """, (prior.reference["history_seq"], *scope)).fetchone()
-                user = ContextUnit({"entries": prior.value["entries"][:1]}, {
-                    **prior.reference, "assistant_included": False,
-                    "experience_refs": [source[0]] if source else [],
-                })
-                optional["conversation"] = block("conversation", (user,), available=conversation.available)
+                count = local_visit or 1
+                if (local_visit or sharing) and len(conversation.units) > count:
+                    skipped["independent_occasion"] = len(conversation.units) - count
+                users = []
+                for prior in conversation.units[:count]:
+                    source = self.store.db.execute("""
+                        SELECT source_event_id FROM experience_sources
+                        WHERE history_seq=? AND owner_id=? AND character_id=? AND conversation_id=?
+                    """, (prior.reference["history_seq"], *scope)).fetchone()
+                    users.append(ContextUnit({"entries": prior.value["entries"][:1]}, {
+                        **prior.reference, "assistant_included": False,
+                        "experience_refs": [source[0]] if source else [],
+                    }))
+                optional["conversation"] = block("conversation", users, available=conversation.available)
             elif reason:
                 skipped[reason] = len(conversation.units) - limit
                 optional["conversation"] = block("conversation", conversation.units[:limit],
@@ -777,8 +781,10 @@ class CognitiveContextOrchestrator:
                     if name == "conversation":
                         budget_trimmed = len(section.units) - len(selected[name])
                         break
-            if name == "memory" and budget_trimmed and any(u.reference.get("progress") for u in section.units):
-                # Never send just the initial promise if the later change did not fit.
+            if budget_trimmed and (
+                    (name == "memory" and any(u.reference.get("progress") for u in section.units))
+                    or (name == "conversation" and local_visit)):
+                # Do not send a partial account when a required turn did not fit.
                 selected[name].clear()
                 document = render()
                 budget_trimmed = len(section.units)

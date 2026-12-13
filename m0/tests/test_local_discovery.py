@@ -975,6 +975,33 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.recall(start, 1, True)
         self.ask_account(question, [(start, 1, texts[0]), (end, 1, texts[1])], new=True)
 
+    async def test_visit_recent_owner_account_precedes_older_memory_and_excludes_guesses(self):
+        old = await self.visit_pair()
+        start = "刚才路过那家花店，居然还开着。"
+        self.ask_account(start, new=True)
+        self.ask_account("我没进门，只在外面看了一会儿。")
+        self.ask_account("那家花店，我那天进去了吗？")
+        saved = self.last_context()
+        self.assertEqual(saved["included_turns"], 2)
+        self.assertFalse(any(t["assistant_included"] for t in saved["cognitive_manifest"]["included_refs"]["conversation"]))
+        self.ask_account("那家花店，后来我进去了吗？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(start, new=True)
+        self.ask_account("我没进门，只在外面看了一会儿。")
+        self.ask_account("只看本条。那家花店，我那天进去了吗？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("那家花店，我那天进去了吗？", list(old), new=True)
+
+    async def test_visit_recent_owner_account_does_not_need_a_library(self):
+        self.ask_account("刚才路过那家花店，居然还开着。", new=True)
+        self.ask_account("我没进去，在门口站了会儿。")
+        self.ask_account("那家花店，我那天进去了吗？")
+        self.assertEqual(self.last_context()["included_turns"], 2)
+        self.ask_account("刚才路过那家花店，居然还开着。", new=True)
+        self.ask_account("我没进去，在门口站了会儿。")
+        self.ask_account("那家画室，我那天进去了吗？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+
     def test_visit_requires_renewed_discovery(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-15"):
             self.grant()
