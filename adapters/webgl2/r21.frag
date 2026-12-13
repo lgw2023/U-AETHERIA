@@ -3,6 +3,9 @@ precision highp float;
 precision highp int;
 precision highp sampler2D;
 uniform sampler2D first,second,flowA,flowB,grid,history;
+#if defined(STUDY25) && defined(PANEL)
+uniform sampler2D clean,gold;
+#endif
 uniform vec4 transformA,transformB,crop,extra;
 uniform float u,q;
 uniform vec2 shift,size;
@@ -259,6 +262,29 @@ uniform int rimLeft;
 float patchMask(vec2 p,float l,float r,float t,float b){
     return S(-3.,0.,p.x-l)*(1.-S(0.,3.,p.x-r))*S(-3.,0.,p.y-t)*(1.-S(0.,3.,p.y-b));
 }
+#if defined(EYES25) && defined(PATCH)
+uniform sampler2D eyes25;
+uniform vec2 expression;
+vec4 eyePart(vec2 p,float row){
+    if(p.y<1.||p.y>174.)return vec4(0);
+    return inkAt(eyes25,p+vec2(0,176.*row),vec2(0));
+}
+vec4 over25(vec4 a,vec4 b){return a+b*(1.-a.a/255.);}
+vec4 eyelids(vec2 p,vec4 original){
+    if(p.x<1.||p.x>510.||p.y<1.||p.y>174.)return original;
+    float blink=expression.x;
+    float centre=p.x<250.?90.:88.;
+    vec2 uv=vec2(p.x,centre+(p.y-centre-2.*blink)/(1.-.94*blink));
+    vec4 skin=eyePart(p,0.);
+    vec4 white=eyePart(uv,1.);
+    // The lids close over the iris. Its diameter stays constant.
+    vec4 iris=eyePart(p-vec2(2.5*expression.y,0),2.)*(white.a/255.);
+    vec4 opened=over25(eyePart(uv,3.),over25(iris,white));
+    vec4 lid=eyePart(p,4.)*blink*blink;
+    vec4 face=over25(lid,over25(opened*(1.-pow(blink,4.)),skin));
+    return mix(original,over25(eyePart(p,5.),over25(face,original)),sat(5.*blink+4.*abs(expression.y)));
+}
+#endif
 // LINEAR_CURVES
 vec4 roundoff(vec4 a,vec4 b,vec4 sum){
     vec4 z=fp(sum-a);
@@ -347,6 +373,9 @@ void main(){
         weights*=factor/total;
     }
     if(resolvedAlpha<0.)color=fp(a*weights.x)+fp(b*weights.y);
+#ifdef EYES25
+    if(any(notEqual(expression,vec2(0))))color=eyelids(pos.xy+crop.xy-vec2(304,536),color);
+#endif
     record(pos,z,vec2(a.a,b.a),weights);
 #elif defined(SEAT)
     vec4 prev=old();
@@ -412,7 +441,14 @@ void main(){
     tail+=fp(fp(uncorrected-uv)-shiftUV);
     pos=nativeAt(uv,tail);
     a=inkAt(first,pos.xy,sourceCrop.xy);b=inkAt(second,pos.zw,sourceCrop.zw);
-    w=materialWeight(S(.26,.74,u),1.,vec2(a.a,b.a));
+    float trim=S(.26,.74,u);
+#ifdef NAPE25
+    if(min(a.a,b.a)<64.){
+        float crossing=.41+.10*S(408.,443.,y)+.03*S(173.,217.,x);
+        trim=mix(trim,S(crossing-.06,crossing+.06,u),S(40.,190.,abs(a.a-b.a)));
+    }
+#endif
+    w=materialWeight(trim,1.,vec2(a.a,b.a));
     bool above=y<mix(rimA(x),rimB(x),u);
     if(size==vec2(STAGE_W,STAGE_H)){
         vec2 edge=projectedRim[int(gl_FragCoord.x)-rimLeft];
@@ -530,10 +566,24 @@ void main(){
     b*=sat(z.y+.5);
     weights=ordered(z,vec2(a.a,b.a))*neck(p);
     mask=sat(x-seam+.5)*S(155.,205.-40.*S(327.,359.,x),y);
+#elif defined(ARC)
+    uv=chart(p,true,z);
+    if(size.x==STAGE_W)uv=stripUV(p,false,tail);
+    pos=nativeAt(uv,tail);
+    a=inkAt(first,pos.xy,sourceCrop.xy);b=inkAt(second,pos.zw,sourceCrop.zw);
+    weights=vec2(1.-u,u);
+    mask=S(154.,165.,y)*(1.-S(242.,269.,y))*(1.-S(160.,201.,x));
 #elif defined(LINING)
     uv=chart(p,true,z);
     if(size.x==STAGE_W)uv=stripUV(p,false,tail);
     pos=nativeAt(uv,tail);
+#ifdef STUDY25
+    vec2 hand=pos.xy*.25;
+    float lip=369.5-9.5*sat((hand.x-291.)/14.)-8.5*sat((hand.x-305.)/14.)-6.*sat((hand.x-319.)/13.);
+    float palm=S(0.,27.,hand.y-lip)*S(278.,292.,hand.x)*(1.-S(412.,430.,hand.y));
+    float roll=palm*S(311.,338.,hand.x)*(4.*u*(1.-u));
+    pos.xy+=vec2(.095,-.055)*(hand.x-320.)*roll*4.;
+#endif
     a=inkAt(first,pos.xy,sourceCrop.xy);b=vec4(0);
     float dz=(y-extra.x)*.25+(x-extra.y)*.045;
     z=vec2(LINING_Z,LINING_Z-dz);
@@ -595,6 +645,16 @@ void main(){
 #endif
     pos=nativeAt(uv,tail);
     a=inkAt(first,pos.xy,sourceCrop.xy);b=inkAt(second,pos.zw,sourceCrop.zw);
+#if defined(STUDY25) && defined(PANEL)
+    vec2 local=pos.xy+crop.xy-vec2(478,791);
+    float open=S(.04,.21,u)*(1.-S(.54,.69,u));
+    if(open>0.&&local.x>80.&&local.x<157.&&local.y>45.&&local.y<148.){
+        float offset=(local.x-121.)*.095*S(.14,.62,u)+max(local.y-110.,0.)*.112;
+        vec4 metal=inkAt(gold,local+vec2(offset,0),vec2(0));
+        vec4 backing=inkAt(clean,local,vec2(0));
+        a=mix(a,metal+backing*(1.-metal.a/255.),open);
+    }
+#endif
     if(k==1){
         a*=mix(sat(min(uv.x-trimA(uv.y),outerA(uv.y)-uv.x)+.5),1.,S(433.,445.,uv.y));
         b*=mix(sat(min(uv.z-trimB(uv.w),outerB(uv.w)-uv.z)+.5),1.,S(433.,445.,uv.w));

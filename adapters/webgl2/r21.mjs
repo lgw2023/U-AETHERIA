@@ -233,7 +233,11 @@ export class Studio {
         if(rules.version!=='studio.projection/21.1'||rules.references.some(k=>!(k in spec)))throw Error('Invalid projection');
         this.stage=spec.stage;
         const {profile,depth}=rules;
+        const study=spec.artProfile==='r25-study';
         const definitions=`
+${spec.eyes25?'#define EYES25':''}
+${study||spec.artProfile==='r25-nape'?'#define NAPE25':''}
+${study?'#define STUDY25':''}
 #define STAGE_W ${spec.stage[0]}.
 #define STAGE_H ${spec.stage[1]}.
 #define LOCK_DEPTH vec2(${depth.locks})
@@ -243,7 +247,7 @@ export class Studio {
 #define SLOT_ROW ${profile.window[1]}
 `;
         const src=(await (await fetch('/r21.frag')).text()).replace('300 es','300 es'+definitions).replace('// LINEAR_CURVES',curves(spec.seams));
-        for(const op of ['patch','under','seat','shaft','seam','fork','face','profile','locks','lining','garment','panel']){
+        for(const op of ['patch','under','seat','shaft','seam','fork','face','profile','locks','lining','garment','panel',...(study?['arc']:[])]){
             this.program(op,src.replace('300 es','300 es\n#define '+op.toUpperCase()));
         }
         this.program('compose',copy.replace('out vec4 color;', 'uniform highp sampler2D prior; out vec4 color;')
@@ -297,11 +301,12 @@ export class Studio {
         const right=Math.min(this.w,Math.ceil((r+dx)*this.w/this.stage[0])),bottom=Math.min(this.h,Math.ceil((b+dy)*this.h/this.stage[1]));
         return [l,this.h-bottom,right-l,bottom-t];
     }
-    mesh({key,i,u,xy,back,eye}){
+    mesh({key,i,u,xy,back,eye,expression}){
         const g=this.gl,part=this.spec.patch[key],pair=part.pairs[i];
         const [a,d,ba]=part.views[i],[b,e,bb]=part.views[i+1];
         const [flowA,flowB,mapA,mapB]=pair.fields;
-        const loc=this.use('patch',{runs:this.runs,coeff:this.coeff,first:a,second:b,distA:d,distB:e,backA:ba,backB:bb,flowA,flowB,mapA,mapB,eye});
+        const loc=this.use('patch',{eyes25:this.spec.eyes25,runs:this.runs,coeff:this.coeff,first:a,second:b,distA:d,distB:e,backA:ba,backB:bb,flowA,flowB,mapA,mapB,eye});
+        if(loc.expression)g.uniform2fv(loc.expression,expression??[0,0]);
         const h=Math.min(u,1-u),m=h<.12?h*h/.12*(2-h/.12):h;
         g.uniform2f(loc.tracking,u>.5?1-m:m,u>.5?m:1-m);
         const material=u*u*(3-2*u);
@@ -342,7 +347,9 @@ export class Studio {
         }
         const t=now();
         g.uniform2f(loc.size,this.w,this.h);
-        g.activeTexture(g.TEXTURE0+12);g.bindTexture(g.TEXTURE_2D,this.coeff);
+        // The expression atlas puts mapB on unit 12. Use a spare
+        // upload unit, leaving every patch sampler bound through draw.
+        g.activeTexture(g.TEXTURE0+15);g.bindTexture(g.TEXTURE_2D,this.coeff);
         g.texSubImage2D(g.TEXTURE_2D,0,0,0,11,idx.length/3,g.RGBA,g.FLOAT,C);
         g.bindTexture(g.TEXTURE_2D,this.runs);
         const rows=Math.ceil(band.cursor/256);
@@ -361,7 +368,7 @@ export class Studio {
             g.copyTexSubImage2D(g.TEXTURE_2D,0,rect[0],rect[1],...rect);
         }
         const [first,second,flowA,flowB]=images;
-        const loc=this.use(op,{first,second,flowA,flowB,strips:this.strips,grid:this.grid,history:this.history,rest:this.rest});
+        const loc=this.use(op,{first,second,flowA,flowB,clean:this.spec.ornament?.[0],gold:this.spec.ornament?.[1],strips:this.strips,grid:this.grid,history:this.history,rest:this.rest});
         g.uniform1f(loc.u,u);g.uniform1f(loc.q,q);g.uniform1i(loc.k,k);
         g.uniform2fv(loc.shift,shift);g.uniform2f(loc.size,this.w,this.h);
         if(org||loc.crop)g.uniform4fv(loc.crop,org?.flat()??[0,0,0,0]);

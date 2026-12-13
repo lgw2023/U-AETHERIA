@@ -33,3 +33,16 @@ progress{height:5px}
 dl{margin:18px 0}dd{font:14px Menlo;margin:6px 0}
 p{min-height:32px;line-height:1.6}
 @media(max-width:740px){main{display:block}header span:first-of-type{display:none}section{min-height:380px}canvas{width:65%;max-height:58vh}aside{max-width:540px;margin:auto}section small{display:none}}
+
+@scope (.r25) {
+
+section{background:#f1efe9}
+section:before{display:none}
+section[data-ground=dark]{background:#202538;color:#f4eada}
+section[data-ground=dark] small{color:inherit}
+canvas{width:auto;height:auto;max-width:100%;max-height:none}
+aside{padding:20px 30px}h1{margin-bottom:14px}
+section small,.status{background:inherit;padding:4px 8px;border-radius:4px}
+.bar{margin:14px 0 10px;padding-top:12px}
+@media(max-width:740px){section{overflow:auto;min-height:410px}}
+}

@@ -12,6 +12,8 @@ async function post(path,data){
     if(!result.ok)throw Error('Studio '+result.status);
     return result.json();
 }
+const companion=!!get('nod');
+let ticket=0;
 const names={Idle:'回稳',Turn:'转身',Scrub:'角度检查',Starting:'起步',Walking:'行走',Braking:'刹停'};
 let studio,walk,key,ack=null,epoch=0,dead=false,busy=false,held=false,hidden=false,last;
 let commands=[],size=564,dirty=true,auto=true,init;
@@ -29,7 +31,12 @@ function status(p){
     get('angle').value=q.toFixed(2)+'°';
     get('yaw').value=q;
     get('state').textContent=p.paused?'已暂停':names[p.mode]??p.mode;
-    get('source').textContent=p.walk?'R09 · D36':'R21 · WebGL2';
+    get('source').textContent=p.walk?'R09 · D36':companion?
+        (studio.spec.artProfile==='r25-study'?'R25 · 美术试验':'R25 · 发尾精修'):'R21 · WebGL2';
+    if(companion){
+        get('nod').disabled=get('idle').disabled=p.paused||p.mode!=='Idle'||p.facing!=='front';
+        if(p.motion&&!p.paused)get('state').textContent=p.motion==='Acknowledge'?'点头认可':'自然待机';
+    }
     get('support').textContent=({R:'右脚',L:'左脚',double:'双脚'})[p.support]??'—';
     get('root').textContent=p.root[2].toFixed(4);
     get('pose').textContent=p.frame?p.frame.cpu.toFixed(2)+' ms':'D36';
@@ -155,7 +162,7 @@ async function step(time,timed=false){
         const response=now()-t;
         if(dead||token!==epoch)return false;
         const result=present(p,token,timed);
-        dirty=!!(result&&!p.paused&&(p.mode==='Turn'||!['Idle','Scrub'].includes(p.mode)
+        dirty=!!(result&&!p.paused&&(p.motion||p.mode==='Turn'||!['Idle','Scrub'].includes(p.mode)
             ||queue.some(c=>['front','right','play','stop','show','resume'].includes(c))
             ||p.events.some(e=>['accepted','completed'].includes(e.status))));
         return {p,result,response};
@@ -167,7 +174,8 @@ function command(action){
     if(action==='show')hidden=false;
     if(action==='pause')held=true;
     if(action==='resume')held=false;
-    if(typeof action==='object'&&typeof commands.at(-1)==='object')commands.pop();
+    if(action==='acknowledge')action={acknowledge:++ticket,generation:last.generation};
+    if(action?.yaw!==undefined&&commands.at(-1)?.yaw!==undefined)commands.pop();
     commands.push(action);dirty=true;epoch++;
 }
 async function revoke(){
@@ -226,6 +234,7 @@ async function boot(){
     get('revoke').onclick=()=>revoke().catch(fail);
     for(const node of document.querySelectorAll('[data-action]'))node.onclick=()=>command(node.dataset.action);
     for(const node of document.querySelectorAll('[data-yaw]'))node.onclick=()=>command({yaw:Number(node.dataset.yaw)});
+    if(companion)get('ground').onchange=e=>screen.parentElement.dataset.ground=e.target.value;
     let pageHeld=false;
     document.addEventListener('visibilitychange',()=>{
         if(document.hidden&&!hidden){pageHeld=true;command('hide');if(!busy)step(now()).catch(fail);}
@@ -233,11 +242,12 @@ async function boot(){
     });
     window.addEventListener('pagehide',()=>{if(!dead){dead=true;studio.dispose();walk.adapter.dispose();
         navigator.sendBeacon('/pose',JSON.stringify({key,commands:['revoke'],time:now()}));}});
-    await step(0);
+    await step(companion&&location.hash!=='#manual'?now():0);
+    if(companion&&location.hash==='#manual')auto=false;
     window.review={drainWalk,step,command,present,revoke,resize,manual(){auto=false;},
         get init(){return init;},get studio(){return studio;},get last(){return last;},
         get epoch(){return epoch;},get walkInit(){return walk.initialization;}};
-    get('notice').textContent='拖动角度检查姿态。转身从已停稳的朝向开始。';
+    get('notice').textContent=companion?'正面停稳后可点头。停止后按「自然待机」恢复呼吸和眨眼。':'拖动角度检查姿态。转身从已停稳的朝向开始。';
     document.documentElement.dataset.ready='true';loop();
 }
 boot().catch(fail);

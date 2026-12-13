@@ -188,7 +188,7 @@ def server_for(model, catalog, views, port=0):
                 "r20.css",
                 revision + ".frag",
             ):
-                file = HERE / (name or revision + ".html")
+                file = HERE / (name or getattr(model, "page", revision + ".html"))
                 typ = {".html": "text/html", ".css": "text/css"}.get(
                     file.suffix, "text/javascript"
                 )
@@ -214,7 +214,7 @@ def server_for(model, catalog, views, port=0):
                     if len(leases) >= 12:
                         return self.send_error(429)
                     key = token_urlsafe()
-                    leases[key] = Lease(views, model)
+                    leases[key] = getattr(model, "lease", Lease)(views, model)
                     return self.send_data(encode(dict(key=key)))
                 key = msg.get("key")
                 if self.path != "/pose" or key not in leases:
@@ -250,7 +250,7 @@ def create(args, model_class=Model):
     return server_for(model, catalog, views, args.port)
 
 
-def parse():
+def parse(*, r25=False):
     parser = argparse.ArgumentParser(description=__doc__)
     for key in (
         "front",
@@ -265,6 +265,8 @@ def parse():
     ):
         parser.add_argument(key, type=Path)
     parser.add_argument("--port", type=int, default=0)
+    if r25:
+        parser.add_argument("--garment", type=Path)
     return parser.parse_args()
 
 
