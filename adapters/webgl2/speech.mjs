@@ -42,7 +42,7 @@ export class Speech {
             a.abort.abort();
             if(a.node){
                 a.node.onended=null;
-                a.node.stop();
+                if(a.started)a.node.stop();
                 a.node.disconnect();
                 a.node.buffer=null;
             }
@@ -87,6 +87,7 @@ export class Speech {
             node.onended=()=>{if(this.active===a)a.ended=true;};
             a.start=ctx.currentTime+.035;
             node.start(a.start);
+            a.started=true;
             this.starts++;
         }catch{
             if(this.active===a)a.failed=true;
@@ -126,7 +127,7 @@ export class Speech {
                 this.play(this.active);
             }
         }else if(this.active||(!p.plan&&this.ctx))this.release();
-        if(this.ctx&&!this.active&&p.plan==='Interrupt'&&p.cue===3)this.release();
+
         this.inspect=p.source==='Inspect';
         const blocked=p.paused||p.mode!=='Idle'||p.facing!=='front';
         const running=p.cue!=null||p.motion&&p.motion!=='Idle';
