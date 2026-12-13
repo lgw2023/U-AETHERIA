@@ -122,6 +122,12 @@ KEPT = re.compile(
     r"(?:[。](?P<detail>[一-鿿]{2,12}的那[一-鿿]{2,10})我(?:也|倒是)?(?:确实)?(?:挺|很)?喜欢)?[。！!]?"
 )
 ITEM_DETAIL = re.compile(rf"(?:就是|我说的是)?([一-鿿]{{2,12}})那({MEASURE})[。！!]?")
+# A suggested motive is a question, never an account. There is no item
+# name here, so this form cannot select a record by itself.
+KEPT_FOLLOW = re.compile(
+    r"那?我?是不是(?:拿它|留着它(?:是)?为了)(?:纪念|怀念|记住)[一-鿿]{1,10}[？?]?"
+    r"|那?我(?:为什么|干嘛)(?:还|一直)?(?:留着|保留着)它(?:呢|来着)?[？?]?"
+)
 KEPT_QUERY = re.compile(
     rf"我(?:当时)?(?:为什么|干嘛)(?:还|一直)?(?:留着|保留着){ITEM}"
     rf"|那(?P<front>{MEASURE}[一-鿿]{{1,12}})[，,]我(?:为什么|干嘛)(?:还|一直)?(?:留着|保留着)"
@@ -330,6 +336,13 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
     No new story is persisted. Missing or competing evidence vetoes the
     whole comparison, even when one of the entries is not authorized.
     """
+    item_version = None
+    if query.phase == "kept_follow":
+        if len(query.focus) != 1 or not query.cue:
+            return []
+        # Use the ordinary exact lookup, pinned to the prior version.
+        item_version = query.focus[0]
+        query = Query("occasion", phase="kept", cue=query.cue)
     if query.phase == "kept" and len(query.cue) < 3:
         return []
     if query.phase == "edition" or (query.phase == "doubt" and not query.focus):
@@ -374,6 +387,10 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
         entry = parse(row["content"])
         if not entry or not row["topic"].startswith(entry.prefix):
             return []
+        if item_version:
+            account = KEPT.fullmatch(row["content"])
+            if (row["id"], row["version"]) != item_version or not account or account["detail"]:
+                return []
         match = OCCASION_PREFIX.match(row["content"])
         if not season and match:
             # Do not treat an unspecified record as its own edition.

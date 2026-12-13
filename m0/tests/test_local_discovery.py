@@ -830,6 +830,52 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.last_context()["included_turns"], 0)
 
 
+    async def test_occasion_kept_reason_rechecks_exact_owner_quote_for_a_suggested_motive(self):
+        from aetheria_m0 import history
+        one, other = await self.narrative(
+            "那张旧照片我还留着，是因为背面有爸爸画的路线，找路方便。",
+            "我留着那张新照片，是因为背面有一张小地图。")
+        original = "我为什么还留着那张旧照片？"
+        why = "是不是拿它纪念我爸爸？"
+        self.ask_account(why, new=True)
+        self.ask_account(original, one, new=True)
+        self.ask_account(why, one)
+        saved = self.last_context()
+        self.assertEqual(saved["included_turns"], 0)
+        self.assertTrue(history.snapshot_live(self.store, self.other, saved, dispatch=True))
+        self.ask_account(original, one, new=True)
+        self.ask_account("只看本条。" + why)
+        self.ask_account(original, one, new=True)
+        self.ask_account("外面下雨了。")
+        self.ask_account(why)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(original, one, new=True)
+        self.now += 601_000
+        self.ask_account(why)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(original, one, new=True)
+        self.recall(one[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, self.other, saved, dispatch=True))
+        self.ask_account(why)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("我为什么还留着那张新照片？", other, new=True)
+
+
+    async def test_occasion_item_pronoun_keeps_oral_reasons_but_not_an_ambiguous_memory(self):
+        direct = "我留着那张旧车票，是因为背面画着路线。"
+        note, two = await self.narrative(direct,
+            "我还留着那支旧钢笔，是因为它写字顺手。姐姐改的那个笔帽我确实挺喜欢。")
+        question = "我为什么还留着它？"
+        self.ask_account("我为什么还留着那张旧车票？", note, new=True)
+        self.ask_account(question, note)
+        self.ask_account("我为什么还留着那支旧钢笔？", two, new=True)
+        self.ask_account(question)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(direct, new=True)
+        self.ask_account(question)
+        self.assertEqual(self.last_context()["included_turns"], 1)
+
+
     async def test_occasion_direct_oral_explanation_does_not_need_a_memory(self):
         await self.narrative("那次市集，我没去，因为下雨了。")
         self.ask_account("那次茶会，我没去，因为要接站。", new=True)

@@ -56,8 +56,15 @@ def contextual(text, query, prior_query, prior_refs):
             and detail[1].endswith(prior_query.cue[1:])):
         return replace(prior_query, cue=detail[2] + detail[1])
     if query and query.field == "occasion":
+        if query.phase == "kept_follow":
+            if (not prior_query or prior_query.phase != "kept" or len(prior_refs) != 1
+                    or prior_refs[0].get("progress_field") != "occasion"
+                    or prior_refs[0].get("progress_sources")):
+                return None
+            ref = prior_refs[0]
+            return replace(query, cue=prior_query.cue, focus=((ref["memory_id"], ref["version"]),))
         if query.phase == "edition":
-            if not prior_query or prior_query.field != "occasion" or prior_query.phase in ("doubt", "kept"):
+            if not prior_query or prior_query.field != "occasion" or prior_query.phase in ("doubt", "kept", "kept_follow"):
                 return None
             if not prior_refs:
                 if prior_query.cue and not prior_query.season:
@@ -228,6 +235,9 @@ def adjacent_account(query, turns, now):
     entry = progress.parse(first["text"])
     if not entry or entry.kind != "occasion":
         return False
+    if query.phase == "kept_follow":
+        account = progress.KEPT.fullmatch(first["text"])
+        return bool(account and not account["detail"])
     phase = "purpose" if query.phase == "doubt" else query.phase
     return (entry.unit == progress.occasion_key(phase, query.cue, query.season) if query.cue
             else entry.unit.startswith(phase + "."))

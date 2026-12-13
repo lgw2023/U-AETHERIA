@@ -363,3 +363,10 @@ test('a question about absence cannot establish attendance or the outcome', () =
   assert.match(prompt, /是否成行.*无法确认/)
   assert.doesNotMatch(prompt, /音乐会/)
 })
+
+test('uncertainty about another motive does not erase a known practical reason', () => {
+  const memory = [{ type: 'summary', content: '我留着那台旧相机，是因为它很轻。' }]
+  const prompt = conversationInstructions({ ...doc, memory }, '是不是拿它纪念毕业那年？')
+  assert.match(prompt, /明确的用途.*另一种动机/)
+  assert.doesNotMatch(prompt, /毕业那年|旧相机/)
+})
