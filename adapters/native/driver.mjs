@@ -1,0 +1,207 @@
+import { Candidate, now, delay } from './candidate.mjs';
+import { envelope } from './speech.mjs';
+
+const port = window.webkit.messageHandlers.candidate;
+const log = (kind, data = {}) => port.postMessage({ kind, at: now(), data });
+const check = (ok, note) => { if (!ok) throw Error(note); };
+const stage = document.querySelector('canvas');
+const pet = new Candidate(stage,log);
+
+// Only the local fixture owns audio. The PCM monitor sends silence downstream.
+class Owner {
+  async load(id) {
+    await this.stop('replace');
+    const a = this.active = {id};
+    try {
+      const r = await fetch('/'+id.file+'.wav');
+      if (!r.ok) throw Error('missing fixture');
+      const ctx = a.ctx = new AudioContext();
+      await ctx.resume();
+      const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+      if (this.active!==a) return;
+      a.levels=envelope(buf);
+      a.duration=buf.duration;
+      const node=a.node=ctx.createBufferSource();
+      node.buffer=buf;
+      node.connect(ctx.destination);
+      const tap=a.tap=ctx.createScriptProcessor(1024,1,1);
+      node.connect(tap);
+      tap.connect(ctx.destination);
+      tap.onaudioprocess=e=>{
+        if(this.active!==a)return;
+        const b=new Uint8Array(e.inputBuffer.getChannelData(0).buffer);
+        log('pcm',{playback:id.playback,clock:ctx.currentTime,pcm:btoa(String.fromCharCode(...b))});
+      };
+      node.onended=()=>{if(this.active===a)a.ended=true;};
+      a.start=ctx.currentTime+.06;
+      node.start(a.start);
+      a.started=true;
+      log('scheduled',{...id,start:a.start,rate:ctx.sampleRate,duration:a.duration});
+    } catch (e) {
+      a.failed=true;
+      log('unavailable',{...id,reason:String(e)});
+    }
+  }
+  packet(){
+    const a=this.active;
+    if(!a)return;
+    if(a.failed||a.ended)return {...a.id,kind:a.failed?'failed':'ended'};
+    const t=a.ctx.currentTime-a.start;
+    if(t<=0||a.ctx.state!=='running')return;
+    const u=100*t,i=Math.floor(u);
+    const open=(a.levels[i]??0)*(1+i-u)+(a.levels[i+1]??0)*(u-i);
+    return {...a.id,kind:'clock',time:t,open,tail:t>a.duration-.16};
+  }
+  async pause(held){
+    const a=this.active;
+    await (held?a.ctx.suspend():a.ctx.resume());
+    log(held?'paused':'resumed',{...a.id,clock:a.ctx.currentTime,state:a.ctx.state});
+  }
+  async stop(reason){
+    const a=this.active;
+    if(!a)return;
+    this.active=null;
+    const clock=a.ctx?.currentTime;
+    if(a.node){
+      a.node.onended=null;
+      if(a.started)a.node.stop();
+      a.node.disconnect();
+      a.tap.disconnect();
+      a.tap.onaudioprocess=null;
+    }
+    if(a.ctx)await a.ctx.close();
+    log('stopped',{...a.id,reason,clock,ended:!!a.ended,state:a.ctx?.state??'absent'});
+  }
+}
+const owner=new Owner();
+let stale;
+async function tick(control, injected) {
+  if(['hide','show','right','front','stop'].includes(control))pet.command(control);
+  if(['hide','right','front','stop','cancelAudio','switch'].includes(control)){
+    if(owner.active)stale={...owner.active.id,kind:'ended'};
+    await owner.stop(control);
+  }
+  pet.audio=injected??owner.packet();
+  pet.control=control;
+  const p=await pet.step(now());
+  const {audit,playback}=pet.response;
+  if(audit?.load)await owner.load(audit.load);
+  if(owner.active && owner.active.id.playback!==playback)
+    await owner.stop(owner.active.ended?'ended':owner.active.failed?'failed':'invalidated');
+  if(!p)await log('suppressed',{audit,control});
+  return p;
+}
+async function run(ms,until){
+  const end=now()+ms;
+  do{
+    const start=now();
+    const p=await tick();
+    if(until?.(p))return p;
+    await delay(Math.max(1,33-(now()-start)));
+  }while(now()<end);
+  check(!until,'condition timeout '+String(until));
+}
+async function speaking(){
+  return run(7000,p=>p?.motion==='SpeakingActive' && p.position>.35);
+}
+async function idle(){
+  await run(5000,p=>!owner.active && p?.motion==='Idle' && !p.playback);
+  await run(600);
+}
+async function dialogue(){
+  await tick('bind');
+  await run(700);
+  await tick('greeting');
+  await run(3450);
+  await tick('focus');
+  await run(5050);
+  await tick('first');
+  await speaking();
+  await owner.pause(true);
+  const frozen=owner.active.ctx.currentTime;
+  await run(620);
+  check(frozen===owner.active.ctx.currentTime,'pause drift');
+  await owner.pause(false);
+  await idle();
+  await tick('second');
+  await speaking();
+  await run(540);
+  await tick('cancelAudio');
+  await idle();
+  await tick('third');
+  await speaking();
+  const late=await tick(null,stale);
+  check(late.audit.audio==='stale' && late.serial,'stale end');
+  await idle();
+}
+async function exceptions(){
+  await tick('bind');
+  for(const w of [186,372,564]){
+    await pet.bridge.flush();
+    if(w!==stage.width)await pet.resize(w);
+    await log('size',{width:w});
+    await run(420);
+    await pet.drain();
+    await pet.bridge.flush();
+    await delay(150);
+    check(await log('sample',{label:'size'+w,png:stage.toDataURL(),sequence:pet.canvasAck[1]}),'window sample');
+  }
+  await tick('pending');
+  await run(2200,p=>p.audit?.decision==='text');
+  await tick('cancelRequest');
+  await run(2000,p=>p.audit?.product?.state==='cancelled');
+  await tick('failure');
+  await run(3000,p=>p.audit?.product?.state==='failed');
+  check(!owner.active,'failed request spoke');
+  await tick('first');
+  await run(2000,p=>p.audit?.decision==='wait');
+  const replaced=pet.last.audit.product.operation;
+  await tick('quiet');
+  await run(9000,p=>p.audit?.product?.state==='completed');
+  check(!owner.active && pet.last.audit.product.operation!==replaced,'text or superseded turn spoke');
+  await tick('missing');
+  await run(5500,p=>p.audit?.audio==='close');
+  await idle();
+  await tick('hide');
+  const cycle=log('cycle',{action:'hide'});
+  await tick('quiet');
+  check(pet.response.audit.decision==='suppressed','hidden event');
+  await cycle;
+  await tick('show');
+  await run(2900);
+  await tick('second');
+  await speaking();
+  await tick('switch');
+  await idle();
+  await tick('pending');
+  await run(1200,p=>p.audit?.decision==='wait');
+  await tick('right');
+  await run(5000,p=>p?.facing==='right'&&p.mode==='Idle');
+  await tick('front');
+  await run(5000,p=>p?.facing==='front'&&p.mode==='Idle');
+  await tick('cancelRequest');
+  await run(520);
+  await tick('first');
+  await speaking();
+  await tick('stop');
+  await idle();
+  await tick('third');
+  await speaking();
+}
+async function main(){
+  const o=await log('options',{scale:devicePixelRatio});
+  await pet.boot(o.width,false,o);
+  await log('sync',pet.sync);
+  await log('ready',{session:pet.session,width:o.width});
+  if(o.mode==='control')await exceptions();
+  else await dialogue();
+  await owner.stop('revoke');
+  await pet.bridge.flush();
+  await log('release',await pet.retire());
+  await log('done');
+}
+window.addEventListener('pagehide',()=>owner.stop('pagehide'));
+main().catch(async e=>{
+  await owner.stop('error');
+  await log('failure',{reason:String(e),stack:e.stack});
+});
