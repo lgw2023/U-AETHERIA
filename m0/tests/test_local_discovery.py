@@ -1002,6 +1002,123 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("那家画室，我那天进去了吗？")
         self.assertEqual(self.last_context()["included_turns"], 0)
 
+    async def interrupted_visit(self, *lines, deny=False, stale=False):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        self.grant(maximum=6)
+        for line in lines:
+            self.now += 3000
+            with patch("aetheria_m0.conversation.now_ms", return_value=self.now):
+                source(self.store, self.scope, new_id(), line)
+        for idx, line in enumerate(lines):
+            self.output = json.dumps(dict(kind="fact", topic="interaction.progress", quote=line,
+                                          value=line, qualifiers=[]))
+            await self.advance()
+            self.now += INTERVAL + 1
+            if idx == 0 and stale:
+                candidate, = self.store.db.execute("SELECT candidate_id FROM continuous_results").fetchone()
+                self.review_account(candidate, "reject")
+        self.assertEqual(self.sent, list(lines))
+        last = self.store.db.execute("SELECT status FROM continuous_attempts ORDER BY rowid DESC LIMIT 1").fetchone()
+        self.assertEqual(last[0], "invalid_output" if deny else "candidate")
+
+    seen = "刚才路过那家旧书店，居然还开着。"
+    break_text = "等下，编译又报错了。"
+    returned = "说回刚才那家旧书店，我没进去，只在门口站了会儿。"
+    visited = "那家旧书店，我那天进去了吗？"
+
+    async def test_explicit_return_across_two_asides_requires_each_exact_receipt(self):
+        await self.interrupted_visit(self.seen, self.break_text, "水开了。", self.returned)
+        rows = self.store.db.execute("SELECT candidate_id,quote FROM continuous_results ORDER BY rowid").fetchall()
+        self.assertEqual([r["quote"] for r in rows], [self.seen, self.returned])
+        ask = self.ask_account
+        ask(self.visited, new=True)
+        stop = self.review_account(rows[1][0], "accept")["memory_id"]
+        self.recall(stop, 1, True)
+        start = self.review_account(rows[0][0], "accept")["memory_id"]
+        ask(self.visited, new=True)
+        self.recall(start, 1, True)
+        chain = [(start, 1, self.seen), (stop, 1, self.returned)]
+        ask("今天总算进了那家旧书店。", chain, new=True)
+        old = self.last_context()
+        from aetheria_m0 import history
+        self.recall(start, 1, False)
+        for dispatch in (False, True):
+            self.assertFalse(history.snapshot_live(self.store, self.other, old, dispatch=dispatch))
+        ask(self.visited, new=True)
+        self.recall(start, 1, True)
+        self.assertFalse(history.snapshot_live(self.store, self.other, old))
+        ask(self.visited, chain, new=True)
+        with self.assertRaises(Rejected):
+            self.review_account(stop, "correct", content=self.returned.replace("旧书店", "茶馆"))
+        revised = self.returned.replace("站", "等")
+        self.review_account(stop, "correct", content=revised)
+        ask(self.visited, new=True)
+        self.recall(stop, 2, True)
+        ask(self.visited, [chain[0], (stop, 2, revised)], new=True)
+        self.recall(stop, 2, False)
+        ask("刚才我在那做什么？")
+        self.assertFalse(self.last_context()["cognitive_manifest"]["included_refs"]["conversation"][0]["assistant_included"])
+        ask(self.visited, new=True)
+
+    async def test_return_rejects_another_actor(self):
+        await self.interrupted_visit(self.seen, "同事刚从那家旧书店回来。", self.returned, deny=True)
+
+    async def test_return_rejects_another_visit(self):
+        await self.interrupted_visit(self.seen, "后来我又去了那家旧书店，这次我进去了。", self.returned, deny=True)
+
+    async def test_return_rejects_duplicate_sighting(self):
+        await self.interrupted_visit(self.seen, self.seen, self.returned, deny=True)
+
+    async def test_return_rejects_mixed_aside(self):
+        await self.interrupted_visit(self.seen, "程序又报错了。小陈也去过。", self.returned, deny=True)
+
+    async def test_return_rejects_mismatched_place(self):
+        await self.interrupted_visit(self.seen, self.break_text, self.returned.replace("旧书店", "花店"), deny=True)
+
+    async def test_return_rejects_generic_place(self):
+        await self.interrupted_visit(self.seen, self.break_text, self.returned.replace("旧书店", "店"), deny=True)
+
+    async def test_return_rejects_bare_continuation(self):
+        await self.interrupted_visit(self.seen, self.break_text, "我没进去，只在门口站了会儿。", deny=True)
+
+    async def test_return_rejects_stale_parent(self):
+        await self.interrupted_visit(self.seen, self.break_text, self.returned, deny=True, stale=True)
+
+    def test_return_projects_only_matching_owner_turns_without_a_library(self):
+        for line in (self.seen, self.break_text, "水开了。", self.returned, self.visited):
+            self.ask_account(line)
+            if line in (self.returned, self.visited):
+                entries = self.last_context()["cognitive_manifest"]["included_refs"]["conversation"]
+                expected = [self.seen] if line == self.returned else [self.seen, self.returned]
+                self.assertEqual([self.store.db.execute("SELECT content FROM conversation_history WHERE seq=?",
+                                                        (r["history_seq"],)).fetchone()[0] for r in entries], expected)
+                self.assertFalse(any(r["assistant_included"] for r in entries))
+
+    async def test_return_incomplete_local_visit_blocks_older_library_match(self):
+        await self.visit_pair(self.seen)
+        self.ask_account(self.seen, new=True)
+        self.ask_account("小夏也去了那家旧书店。")
+        self.ask_account(self.returned)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(self.visited)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+
+    def test_return_action_does_not_send_local_feelings(self):
+        for line in (self.seen, self.break_text, self.returned,
+                     "嗯，跟怀念没什么关系。就是没想到它还开着。", self.visited):
+            self.ask_account(line)
+        entries = self.last_context()["cognitive_manifest"]["included_refs"]["conversation"]
+        self.assertEqual([self.store.db.execute("SELECT content FROM conversation_history WHERE seq=?",
+                                                (r["history_seq"],)).fetchone()[0] for r in entries],
+                         [self.seen, self.returned])
+
+    def test_return_discovery_rule_requires_renewal(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-16"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+
     def test_visit_requires_renewed_discovery(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-15"):
             self.grant()

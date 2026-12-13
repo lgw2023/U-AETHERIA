@@ -16,7 +16,7 @@ from .proactive_generation import LINK
 LEGACY_PURPOSE = "local_full_message"
 LEGACY_RULES = "local-full-message-zh-1"
 PURPOSE = "api_full_message"
-RULES = "api-full-message-zh-16"
+RULES = "api-full-message-zh-17"
 CHAR_LIMIT = 1000
 BYTE_LIMIT = 4096
 VALUE_LIMIT = 180
@@ -40,7 +40,7 @@ INSTRUCTION = (
     '原话有季节、日期或场次，连同活动名一起逐字保留。'
     '本人回想后澄清当时更多是什么感受、没有哪种感受，即使省略我和活动名，也作为单次经历提议，正反两部分完整照录，不推断起因。'
     '本人为什么还留着某件具体物品也属于 interaction.progress。即使只是日常用途也提议。若后一句另说对相关细节的喜爱，两句作为同一件经历整条复制，不把喜爱推成保留的原因或长期爱好。'
-    '本人路过一处地方看到的现状、只在外面短暂停留、澄清当时感受或另一次进入的事实也可各自按单次经历提议。只抄这条原话，不补地点、动机或先后。'
+    '本人路过一处地方看到的现状、只在外面短暂停留、澄清当时感受或另一次进入的事实也可各自按单次经历提议。明确接回话题的开头也照录。只抄这条原话，不补地点、动机或先后。'
     '这类进展优先于日常事实。用 kind=fact，topic=interaction.progress，qualifiers=[]，quote 和 value 均逐字复制整条消息，含全部标点。'
     '一句消息可以包含多个独立的本人陈述；选择一项符合主题的事实，其他独立内容不必纳入。'
     '个人习惯即使只在特定时间或条件下成立，也属于事实；换行可以接续同一陈述，必须保留后续限制。'
@@ -311,7 +311,7 @@ def parse_result(raw, source, *, source_id=None, predecessor=None):
             if not source_id or not entry or quote != source or quals:
                 raise ValueError
             local_topic = entry.topic(source_id)
-            if entry.kind == "visit" and entry.unit in visit.PARENT:
+            if entry.kind == "visit" and entry.unit.split(".", 1)[0] in visit.PARENT:
                 parent = predecessor and predecessor(entry.unit)
                 if not parent:
                     raise ValueError

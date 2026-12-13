@@ -659,12 +659,12 @@ class CognitiveContextOrchestrator:
             ) if identity["description"] and not restricted else ()),
             "conversation": conversation,
         }
-        local_visit = 0
+        local_visit = None
         if route_memory_enabled(request.route):
             plan = self.memory_query(request.user_input) if not restricted else None
             oral = plan and progress_dialogue.adjacent_account(plan.progress, conversation.units, timestamp)
-            local_visit = visit.recent(self.store.db, scope, plan.progress, conversation.units, timestamp) if plan else 0
-            if restricted or oral or local_visit:
+            local_visit = visit.recent(self.store.db, scope, plan.progress, conversation.units, timestamp) if plan else None
+            if restricted or oral or local_visit is not None:
                 reason = "current_input_only" if restricted else "recent_owner_account"
                 optional["memory"] = block("memory", (), reason=reason)
             else:
@@ -680,7 +680,7 @@ class CognitiveContextOrchestrator:
                 optional["memory"].empty_reason == "missing_scene"
                 or any(u.reference.get("progress_field") == "scene" for u in optional["memory"].units))
             visit_question = plan and plan.progress and plan.progress.field == "visit" and plan.progress.phase != "share"
-            if visit_question or scene_switch:
+            if visit_question or scene_switch or local_visit is not None:
                 # The preceding occasion is an audited dependency, not an
                 # answer about this period, even when this period is missing.
                 limit, reason = 0, "independent_occasion"
@@ -701,11 +701,15 @@ class CognitiveContextOrchestrator:
             # only the owner's words, never the assistant's previous guess.
             if (local_visit or optional["memory"].empty_reason == "occasion_question_only"
                     or (sharing and optional["memory"].units)):
-                count = local_visit or 1
+                owner_turns = local_visit or conversation.units[:1]
+                count = len(owner_turns)
                 if (local_visit or sharing) and len(conversation.units) > count:
-                    skipped["independent_occasion"] = len(conversation.units) - count
+                    # Leave the sighting reachable for the next owner-only
+                    # question after a named continuation.
+                    reason = "visit_aside" if local_visit and plan.progress.phase == "resume" else "independent_occasion"
+                    skipped[reason] = len(conversation.units) - count
                 users = []
-                for prior in conversation.units[:count]:
+                for prior in owner_turns:
                     source = self.store.db.execute("""
                         SELECT source_event_id FROM experience_sources
                         WHERE history_seq=? AND owner_id=? AND character_id=? AND conversation_id=?

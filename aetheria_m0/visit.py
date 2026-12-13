@@ -3,8 +3,7 @@ from hashlib import sha256
 import re
 
 PREFIX = "interaction.progress.visit."
-# The interval for automatic discovery is ten minutes. Do not connect the
-# next eligible turn by skipping over a message that was never discovered.
+# Measure reception, independently of the discovery queue.
 MAX_GAP_MS = 20 * 60_000
 PLACE = r"(?P<place>那[家间座所栋个][一-鿿]{1,9}(?:店|铺|馆|院|楼|屋|房|园|场|站|厅|社|坊|室))"
 SIGHTING = re.compile(
@@ -12,10 +11,26 @@ SIGHTING = re.compile(
     rf"(?:路过|经过|走到|看见|看到了|绕到)|(?:今天|刚才)我?(?:顺着|照着|沿着)(?:走|骑)了一遍[。，,])"
     rf"{PLACE}[，,]?(?:居然|竟然|果然|竟|真的)?还(?:在|开着|在营业)[。！!]?"
 )
-STOP = re.compile(
-    r"我(?:那天|当时|刚才)?没(?:有)?(?:进去|进门|进去看)[，,](?:我)?(?:就|只)?在(?:门口|门外|外面)"
+STOP_BODY = (
+    r"(?:那天|当时|刚才)?没(?:有)?(?:进去|进门|进去看)[，,](?:我)?(?:就|只)?在(?:门口|门外|外面)"
     r"(?:站|等|停|坐|待|看)了(?:一?会儿?|一下|一阵子?)[。！!]?"
 )
+STOP = re.compile("我" + STOP_BODY)
+# A named return must be a statement about this same visit. The owner
+# can omit the subject only inside this explicit continuation.
+RESUME = re.compile(
+    rf"(?:说回|回到|再说说|接着说|对了[，,])(?:刚才|刚刚|之前)(?:说的|提到的|路过的|经过的)?"
+    rf"{PLACE}[，,。](?:我)?{STOP_BODY}"
+)
+# Only whole, self-contained interruptions. Unknown turns are barriers,
+# including additional clauses about a person, a place or another outing.
+ASIDE = re.compile(
+    r"(?:(?:等下|等一下|对了|哎|嗯)[，,])?"
+    r"(?:(?:程序|编译|构建|测试|代码|脚本|下载|更新|安装|打包|网络|电脑|电脑风扇|风扇|洗衣机|水壶|水|雨|风)"
+    r"(?:又|还|终于|刚|已经|还在|总算|好像)?(?:报错|卡住|卡|红|过|跑完|结束|完成|失败|成功|断|响|停|开|烧开|好|变大|大)"
+    r"|我?(?:先)?去(?:倒|接|喝)(?:一?杯|点|口)?水)了?[。！!]?"
+)
+MAX_ASIDES = 2
 MEANING = re.compile(
     r"(?:嗯[，,])?(?:我)?(?:跟|和)(?:怀念|遗憾|伤感|想念|感伤|难过)没(?:什么)?关系[。，,]"
     r"(?:我)?(?:就是|只是)(?:没想到|意外)(?:它)?还(?:在|开着|在营业)[。！!]?"
@@ -35,6 +50,8 @@ def key(text):
 
 
 def account(text):
+    if (m := RESUME.fullmatch(text)) and not UNSAFE.search(m["place"]):
+        return "stop." + key(m["place"])
     if STOP.fullmatch(text):
         return "stop"
     if MEANING.fullmatch(text):
@@ -47,7 +64,9 @@ def account(text):
 
 
 def lookup(text):
-    if m := ASK.fullmatch(text):
+    if m := RESUME.fullmatch(text):
+        phase = "resume"
+    elif m := ASK.fullmatch(text):
         phase = "meaning" if m["feeling"] else "later" if (m["when"] or m["before"]) == "后来" else "stop"
     elif m := SHARE.fullmatch(text):
         phase = "share"
@@ -58,12 +77,60 @@ def lookup(text):
     return None
 
 
-def predecessor(db, attempt, phase):
-    """Bind only to the immediate user turn, under the very same discovery grant.
+def resumed_parent(db, attempt, anchor):
+    """Inspect only turns that went through the same full-message grant.
 
-    Use metadata only. Neither the previous quote nor the assistant reply
-    is in the discovery prompt. A candidate alone never permits live recall.
+    Limit *before* filtering. A private, withdrawn, skipped or otherwise
+    unavailable turn must never turn two distant messages into neighbours.
     """
+    prefix = PREFIX + "seen." + anchor + "."
+    rows = db.execute("""
+        WITH recent AS MATERIALIZED (
+            SELECT p.rowid AS position,p.operation,p.withdrawn_at,x.actor_id,x.received_at,
+                   p.context_generation=t.context_generation AS same_generation
+            FROM experience_sources x JOIN conversation_turns t ON t.operation=x.operation
+            JOIN conversation_turns p ON
+                (p.owner_id,p.character_id,p.conversation_id)=(t.owner_id,t.character_id,t.conversation_id)
+            WHERE x.source_event_id=? AND p.rowid<t.rowid ORDER BY p.rowid DESC LIMIT ?
+        )
+        SELECT c.topic,c.status,CASE WHEN a.status IN ('no_candidate','invalid_output')
+                   THEN h.content END AS aside
+        FROM recent p
+        LEFT JOIN experience_sources y ON y.operation=p.operation AND y.actor_id=p.actor_id
+            AND p.withdrawn_at IS NULL AND p.same_generation
+            AND p.received_at-y.received_at BETWEEN 0 AND ?
+            AND NOT EXISTS (SELECT 1 FROM memory_suppressed_turns s WHERE s.operation=p.operation)
+        LEFT JOIN continuous_attempts a ON a.source_event_id=y.source_event_id
+            AND a.grant_id=? AND a.sent_at IS NOT NULL
+        LEFT JOIN conversation_history h ON h.seq=y.history_seq AND h.kind='user'
+        LEFT JOIN continuous_results r ON r.attempt_id=a.attempt_id
+        LEFT JOIN memory_candidates c ON c.id=r.candidate_id
+            AND NOT EXISTS (SELECT 1 FROM memory_suppressed_sources WHERE evidence_id=r.evidence_id)
+        ORDER BY p.position DESC
+    """, (attempt["source_event_id"], MAX_ASIDES + 1, MAX_GAP_MS, attempt["grant_id"])).fetchall()
+    for row in rows:
+        if row["aside"] and ASIDE.fullmatch(row["aside"]):
+            continue
+        if row["status"] not in ("pending", "accepted") or not row["topic"].startswith(prefix):
+            return None
+        # Count competing sightings even before either one has been reviewed.
+        roots = db.execute("""
+            SELECT c.topic FROM continuous_attempts a JOIN continuous_results r USING(attempt_id)
+            JOIN memory_candidates c ON c.id=r.candidate_id
+            WHERE a.grant_id=? AND c.topic GLOB ? LIMIT 2
+        """, (attempt["grant_id"], prefix + "*")).fetchall()
+        return key(row["topic"]) if len(roots) == 1 else None
+    return None
+
+
+def predecessor(db, attempt, phase):
+    """Only an explicit named return can depart from strict adjacency.
+
+    No previous quote or reply goes in the discovery prompt. A candidate
+    alone never permits live recall.
+    """
+    if phase.startswith("stop."):
+        return resumed_parent(db, attempt, phase.split(".")[1])
     row = db.execute("""
         SELECT c.topic FROM experience_sources x
         JOIN conversation_turns t ON t.operation=x.operation
@@ -86,7 +153,7 @@ def predecessor(db, attempt, phase):
 
 
 def select(db, scope, subject, query, rows, dependencies):
-    if dependencies is None:
+    if dependencies is None or query.phase == "resume":
         return []
     phase = "later" if query.phase == "later" else "seen"
     prefix = PREFIX + phase + "." + query.anchor + "."
@@ -117,31 +184,54 @@ def select(db, scope, subject, query, rows, dependencies):
 
 
 def recent(db, scope, query, turns, now):
-    """Prefer an uninterrupted, already visible account over a library match."""
-    if not turns or not query or query.field != "visit" or query.phase == "share":
-        return 0
-    # Most recent first. An answer can still be unknown when only the
-    # sighting was mentioned. Never fill that gap from a different visit.
-    parts = []
-    for turn in turns[:3]:
-        entry = turn.value["entries"][0]
-        if (turn.generated_at is None or not 0 <= now - turn.generated_at <= MAX_GAP_MS
-                or not turn.reference["assistant_included"] or entry["role"] != "user"):
-            return 0
-        part = account(entry["text"])
-        if part not in PARENT:
-            break
-        parts.append(part)
-    else:
-        return 0
+    """Return matching owner turns (newest first), () to abstain, None to search.
+
+    A named continuation is local even if its antecedent is unavailable.
+    An older library visit must not fill a gap in the current account.
+    """
+    if not query or query.field != "visit":
+        return None
+    resume = query.phase == "resume"
+    if not turns:
+        return () if resume else None
+    window = turns[:3 + MAX_ASIDES]
+    texts = [t.value["entries"][0]["text"] for t in window]
+    parts = [account(text) for text in texts]
+    seen = "seen." + query.anchor
+    named = "stop." + query.anchor
     if query.phase == "later":
-        if parts or part != "later." + query.anchor:
-            return 0
-    elif part != "seen." + query.anchor or parts not in ([], ["stop"], ["meaning", "stop"]):
-        return 0
-    count = len(parts) + 1
-    # Filtered or withdrawn turns can separate otherwise adjacent visible
-    # units. Check the actual IDs without reading any omitted messages.
+        if parts[0] != "later." + query.anchor:
+            return None
+        indices = [0]
+    else:
+        # A feeling is its own turn, not evidence needed to answer an
+        # action question. Keep the physical span for the continuity check.
+        index = 0
+        indices = []
+        if not resume and parts[0] == "meaning":
+            if query.phase == "meaning":
+                indices.append(0)
+            index += 1
+        if not resume and index < len(parts) and parts[index] in ("stop", named):
+            resume = parts[index] == named
+            indices.append(index)
+            index += 1
+        if resume:
+            for _ in range(MAX_ASIDES):
+                if index == len(parts) or not ASIDE.fullmatch(texts[index]):
+                    break
+                index += 1
+        if index == len(parts) or parts[index] != seen:
+            return () if resume or seen in parts or named in parts else None
+        if resume and parts.count(seen) != 1:
+            return ()
+        indices.append(index)
+    count = indices[-1] + 1
+    for turn in window[:count]:
+        if (turn.generated_at is None or not 0 <= now - turn.generated_at <= MAX_GAP_MS
+                or not turn.reference["assistant_included"] or turn.value["entries"][0]["role"] != "user"):
+            return ()
+    # Compare all intervening IDs, including asides excluded from the wire.
     ids = db.execute("""
         SELECT q.id FROM conversation_turns q JOIN conversation_history h USING(operation)
         JOIN turns t USING(operation)
@@ -149,4 +239,6 @@ def recent(db, scope, query, turns, now):
           AND (t.state IN ('completed','cancelled','failed','unknown') OR q.withdrawn_at IS NOT NULL)
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, count)).fetchall()
-    return count if [r[0] for r in ids] == [t.reference["turn_id"] for t in turns[:count]] else 0
+    if [r[0] for r in ids] != [t.reference["turn_id"] for t in window[:count]]:
+        return ()
+    return tuple(window[i] for i in indices)

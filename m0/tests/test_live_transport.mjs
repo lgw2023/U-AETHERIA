@@ -400,3 +400,12 @@ test('a spontaneous account does not trigger missing-memory or disambiguation in
   assert.match(conversationInstructions(doc, '刚才你说我去过了吗？'), /记不清/)
   assert.match(conversationInstructions(doc, '今天我刚看完了，换你会怎么选？'), /直接表达选择/)
 })
+
+test('outcomes and challenged inferences are grounded even without long-term memory', () => {
+  const empty = { turns: [] }
+  const outcome = conversationInstructions(empty, '所以最后谁收到东西了？')
+  assert.match(outcome, /每个人每一步/)
+  assert.match(outcome, /转述保留消息来源/)
+  assert.match(conversationInstructions(empty, '你怎么知道我看过？'), /直接认领/)
+  assert.match(conversationInstructions(empty, '今天又路过了一次。'), /观察也不能证明目的/)
+})
