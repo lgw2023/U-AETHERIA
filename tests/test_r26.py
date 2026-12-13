@@ -5,7 +5,7 @@ import numpy as np
 
 from adapters.loco.r26_motion import Motion, sample
 from adapters.loco.r26_art import shaft, wrist
-from adapters.webgl2.r26_arm import pose, strip_triangles, areas
+from adapters.webgl2.r26_arm import pose, strip_triangles, areas, closed, aperture
 
 
 class Context(unittest.TestCase):
@@ -52,6 +52,20 @@ class Context(unittest.TestCase):
             width, axis = shaft(1 - 0.74 * bend**2, x, y, [0.0, 400.0], bend)
             self.assertGreaterEqual(width, 0.522)
             self.assertTrue(np.isfinite(axis).all())
+
+    def test_palm_projects_about_fixed_pivot(self):
+        wrist = np.array([[755.0, 1047.0]])
+        np.testing.assert_equal(closed(wrist), wrist)
+        uv = np.stack(
+            np.meshgrid(np.linspace(80, 277, 10), np.linspace(158, 337, 15)), -1
+        ).reshape(-1, 2) + [610, 810]
+        for hand in np.linspace(0, 1, 121):
+            u = aperture(hand)
+            t = u * u * (3 - 2 * u)
+            pts = closed(uv) * (1 - t) + uv * t
+            self.assertGreater(
+                areas(pose(pts, "hand", 1, hand), strip_triangles(15, 10)).min(), 0
+            )
 
     def test_articulation(self):
         for key, box in [

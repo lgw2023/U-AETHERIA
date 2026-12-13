@@ -57,9 +57,9 @@ class Probe(Front):
         points = base["xy"]
         # R21 front-only packet. No second view except the palm blend.
         assert base["i"] == 0 and not base["back"]
-        uv = part["pairs"][0]["uv"][:, :2]
+        uv = part["pairs"][0]["uv"][:, :4]
         taken = np.zeros(target.shape[:2], bool)
-        coords = np.zeros((*taken.shape, 2))
+        coords = np.zeros((*taken.shape, 4))
         for tri in triangles:
             dst = points[tri]
             left, top = np.floor(dst.min(0)).astype(int)
@@ -70,9 +70,11 @@ class Probe(Front):
             i, j = yy[keep], xx[keep]
             coords[i, j] = uv[tri[0]] + v[keep] @ (uv[tri[1:]] - uv[tri[0]])
             taken[i, j] = True
-        xy = coords[taken].astype("f")
+        registered = coords[taken].astype("f")
+        xy = registered[:, :2]
 
         def image(i):
+            xy = registered[:, 2 * i : 2 * i + 2]
             tex = self.texture(part["views"][i][0])
             # OpenCV selects its 1/32 phase path for five channels.
             pixels = np.dstack((tex, tex[..., 3]))
@@ -86,7 +88,32 @@ class Probe(Front):
 
         c = image(0)
         if base["u"]:
-            c = s.resolved(c, image(1), s.smooth(base["u"]))
+            from adapters.loco.multiview import sort_out_alpha
+
+            v = s.smooth(base["u"])
+            other = image(1)
+            if v == 1:
+                c = other
+            else:
+
+                def field(i):
+                    tex = self.texture(part["views"][i][0])
+                    uv = registered[:, 2 * i : 2 * i + 2]
+                    return sample_raster(
+                        np.dstack((tex, sort_out_alpha(tex[..., 3]))), uv
+                    )[:, 4:5]
+
+                a, b = field(0), field(1)
+                d = a * (1 - v) + b * v
+                left = (1 - v) / (1 + ((a - d) / 3) ** 2)
+                right = v / (1 + ((b - d) / 3) ** 2)
+                c = (c * left + other * right) / np.maximum(left + right, 1e-7)
+                w = min(1, 10 * min(v, 1 - v))
+                alpha = c[:, 3:]
+                contour = (1 - w) * alpha + w * 255 * np.clip(d + 0.5, 0, 1)
+                c *= np.divide(
+                    contour, alpha, where=alpha > 1e-6, out=np.zeros_like(alpha)
+                )
         if any(base.get("expression", ())):
             expression(
                 c,
@@ -136,7 +163,11 @@ def run():
                 0.18,
                 0.38,
                 0.56,
+                0.62,
+                0.64,
                 0.65,
+                0.66,
+                0.68,
                 0.7,
                 0.72,
                 0.74,
@@ -150,9 +181,14 @@ def run():
                 2.1,
                 2.35,
                 2.5,
+                2.56,
+                2.58,
                 2.6,
                 2.63,
+                2.65,
                 2.67,
+                2.69,
+                2.71,
                 2.74,
                 2.85,
                 3,
@@ -165,7 +201,11 @@ def run():
                 0,
                 0.04,
                 0.31,
+                0.62,
+                0.64,
                 0.65,
+                0.66,
+                0.68,
                 0.93,
                 1.22,
                 1.42,

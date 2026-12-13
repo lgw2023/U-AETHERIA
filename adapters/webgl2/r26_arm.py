@@ -4,7 +4,7 @@
 import numpy as np
 from PIL import Image
 from io import BytesIO
-from adapters.loco.multiview import strip_triangles, areas
+from adapters.loco.multiview import strip_triangles, areas, sort_out_alpha
 from adapters.loco.r26_motion import ART, checked
 from adapters.loco.turn_parts import premultiply, unpremultiply
 from adapters.loco.r17_head import ramp
@@ -87,8 +87,14 @@ def register(model, psd):
     t = model.rig.renderer.tracks["torso"].frozen
     tiles = parts(psd, t)
     images = {}
+    fields = {}
     for name, tile in tiles.items():
         pixels = premultiply(np.asarray(tile)).astype("f")
+        if name in ("hand", "palm"):
+            pixels = np.pad(pixels, ...)
+            fields[name] = model.image(
+                "WaveL.distance." + name, sort_out_alpha(pixels[..., 3])
+            )
         images[name] = model.image("WaveL." + name, pixels)
     base = model.patch["torso-key"]
     model.patch["WaveL.rest"] = {
@@ -99,7 +105,7 @@ def register(model, psd):
     for key in ("sleeve", "hand", "cuff", "cap"):
         x, y, r, b = tiles[key].getbbox()
         if key == "hand":
-            x, y, r, b = ...
+            x, y, r, b = 82, 160, 275, 335
         if key == "cap":
             y = 44
         xs = np.linspace(x - 2, r + 2, 10)
@@ -107,16 +113,22 @@ def register(model, psd):
         uv = np.stack(np.meshgrid(xs, ys), -1).reshape(-1, 2)
         tri = strip_triangles(len(ys), len(xs))
         name = "WaveL." + key
-        model.arm[key] = (uv + ORIGIN, tri)
+        # The closed fingertip cluster is shorter and points down. Both
+        # meshes share the painted wrist, including the cuff underlap.
+        points = uv + ORIGIN
+        first = closed(points) - ORIGIN + 44 if key == "hand" else uv
+        second = uv + 44 if key == "hand" else uv
+        model.arm[key] = (points, tri)
         model.spec["indices"][name] = tri.ravel()
         model.patch[name] = dict(
             indices=name,
-            flat=True,
+            flat=key != "hand",
             origins=[[0, 0]] * 2,
             views=[
-                [images[k], None, None] for k in (key, "palm" if key == "hand" else key)
+                [images[k], fields.get(k), None]
+                for k in (key, "palm" if key == "hand" else key)
             ],
-            pairs=[dict(uv=np.hstack((uv, uv, np.zeros_like(uv))), fields=[])],
+            pairs=[dict(uv=np.hstack((first, second, np.zeros_like(uv))), fields=[])],
         )
 
 
@@ -125,6 +137,15 @@ def turn(points, pivot, degrees):
     c, s = np.cos(angle), np.sin(angle)
     x, y = (points - pivot).T
     return np.column_stack((x * c - y * s, x * s + y * c)) + pivot
+
+
+def closed(points):
+    pivot = np.array([755.0, 1047.0])
+    return turn((points - pivot) * [0.66, 0.70], [0, 0], 36) + pivot
+
+
+def aperture(hand):
+    return np.clip((hand - 0.07) / 0.36, 0, 1)
 
 
 def pose(points, key, arm, hand):
@@ -170,12 +191,15 @@ def apply(model, frame, channels):
     layers[idx]["base"]["key"] = "WaveL.rest"
     extra = []
     for key, (points, tri) in model.arm.items():
+        u = aperture(hand) if key == "hand" else 0
+        if key == "hand":
+            mix = u * u * (3 - 2 * u)
+            points = closed(points) * (1 - mix) + points * mix
         dst = pose(points, key, arm, hand)
         if areas(dst, tri).min() <= 0:
             raise ValueError("Invalid " + key + " deformation")
         xy = (dst - [551.5, 1322]) * 0.5 + [282, 680] + frame["shift"]
         name = "WaveL." + key
-        u = np.clip((hand - 0.19) / 0.12, 0, 1) if key == "hand" else 0
         extra.append(
             dict(
                 id=name,
