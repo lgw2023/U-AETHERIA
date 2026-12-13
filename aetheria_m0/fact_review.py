@@ -1,5 +1,6 @@
 """Bounded, local review of answers about past actions. No database or network access."""
 from dataclasses import dataclass
+from typing import Literal
 import re
 
 
@@ -15,9 +16,9 @@ _MODAL = re.compile(r"如果|假如|假设|要是|万一|比如|比方|举例|�
 _NAME = re.compile(r"(?:小|老|阿)[\u4e00-\u9fff](?=说|回|昨|今|已|刚|还|没|有|也|到底|在|明|确认|会|亲自)")
 _DUTY = re.compile(r"我只负责([\u4e00-\u9fff]{1,6})(?=[，。！；,;!\s]|$)")
 _DO = re.compile(r"我(?:到底|后来|真的)?(?:有没有|是否)([\u4e00-\u9fff]{1,4}?)(?:过|了)?[呢吗？?。]*$")
-_HEDGE = re.compile(r"不(?:能|好|清楚|一定|知道|代表|等于|证明|确定|见得|说明)|未必|没有依据|没有证据|没法|无法|"
+_PROMISE = re.compile(r"(?:答应|承诺)(?:了)?(?:帮忙|去)?([\u4e00-\u9fff]{1,4}?)了?(?=[，。！；,;!\s]|$)")
+_HEDGE = re.compile(r"不(?:能|好|清楚|一定|知道|代表|等于|证明|确定|见得|说明)|未必|没有.{0,5}依据|没有.{0,5}证据|没找到|没有.{1,7}的(?:消息|记录|说法)|说没说|未提|不足以|不表示|不能据此|难说|会不会|没法|无法|"
                     r"看不出|说不[准清]|可能|也许|哪怕|假如|如果|断定不了|没说|没有说|没提|没看到|误以为|不敢|并非|不是说")
-_STRONG = re.compile(r"说明|表明|肯定|确实|可见|所以|意味着|可以确定|就是|证明")
 _SPLIT = re.compile(r"[，,。！？!?；;：:\n]|但是|不过|却|但")
 
 
@@ -64,34 +65,47 @@ def _other_account(statement, verb, actor):
 class Review:
     phrase: str
     verb: str
-    duty: bool = False
+    kind: Literal['plan', 'duty', 'promise'] = 'plan'
 
     def apply(self, draft):
         """Keep the entire original answer unless it asserts an unsupported outcome."""
         words = '|'.join(map(re.escape, _forms(self.verb)))
         assertion = re.compile(
             rf'(?:没(?:有)?|尚未|还未|从未|并未|未曾|已经|早就|已经开始|还没开始)(?:再|去|亲自|开始)?(?:{words})'
-            rf'|(?:{words})(?:过|了|完了|好了)')
-        plain = _QUOTE.sub('', draft)
-        for clause in _SPLIT.split(plain):
-            if not assertion.search(clause) or _QUERY.search(clause):
+            rf'|(?:{words})(?:过|了|完了|好了|(?:出来?)?还没有)')
+        prefix = ''
+        for sentence in re.split(r'(?<=[。！？!?；;\n])', draft):
+            plain = _QUOTE.sub('', sentence)
+            if not _QUERY.search(plain) and self._unsupported(plain, assertion):
+                if self.kind == 'duty':
+                    return prefix + f'你说的是负责{self.phrase}，有没有{self.verb}我还不清楚。'
+                if self.kind == 'promise':
+                    return prefix + f'答应{self.verb}是一回事，实际进展我还不知道。'
+                return f'光凭“{self.phrase}”，还说不准之前有没有{self.verb}过。'
+            prefix += sentence
+        return draft
+
+    def _unsupported(self, sentence, assertion):
+        if re.fullmatch(r'\s*(?:对|是|是的|没错|确实|当然|还没有|没有)[。！!]*\s*', sentence):
+            return self.kind == 'plan'
+        if self.kind == 'plan' and re.match(r'^\s*(?:是的|对|没错)[，,]', sentence):
+            return True
+        previous = ''
+        for clause in _SPLIT.split(sentence):
+            subject = clause
+            if not re.search(r'你|您|他|她', clause) and not _NAME.search(clause):
+                subject = previous
+            previous = clause
+            if not assertion.search(clause) or _HEDGE.search(clause):
                 continue
-            if self.duty and not re.search(r'你|您', clause):
+            if self.kind == 'duty' and not re.search(r'你|您', subject):
                 continue
-            if _HEDGE.search(clause) and not _STRONG.search(_HEDGE.sub('', clause)):
+            if self.kind == 'promise' and re.search(r'答应|承诺|愿意', clause):
                 continue
             if re.search(r'过没有|过没|没.{1,6}过也|没.{1,6}还是|有没有|没.{1,5}过与否', clause):
                 continue
-            if self.duty:
-                # Retain independent answers before the disputed sentence.
-                prefix = ''
-                for sentence in re.split(r'(?<=[。！？])', draft):
-                    if assertion.search(sentence) or re.search(r'你|您', sentence):
-                        break
-                    prefix += sentence
-                return prefix + f'你说的是负责{self.phrase}，有没有{self.verb}我还不清楚。'
-            return f'光凭“{self.phrase}”，还说不准之前有没有{self.verb}过。'
-        return draft
+            return True
+        return False
 
 
 def plan_review(text, archive):
@@ -120,7 +134,18 @@ def plan_review(text, archive):
         if (len(duty) == 1 and not any(asked[1] in m for m in memories)
                 and not any('我' in c and asked[1] in c and not _QUERY.search(c)
                             for s in sources for c in re.split(r'[。，？！,?!]', s))):
-            return Review(duty[0], asked[1], duty=True)
+            return Review(duty[0], asked[1], 'duty')
+
+    # A direct question about who executed a promised action. Do not
+    # resolve the actor from the subject of the promise.
+    promises = list(_PROMISE.finditer(earlier))
+    if len(promises) == 1 and '谁' in tail:
+        promise = promises[0]
+        verb = promise[1]
+        rest = earlier[:promise.start()] + earlier[promise.end():]
+        if (verb in tail and '答应' not in tail and '承诺' not in tail
+                and not any(_other_account(s, verb, None) for s in [*users, rest, *memories])):
+            return Review(promise[0], verb, 'promise')
 
     candidates = []
     for index in range(max(0, len(sources) - 2), len(sources)):
@@ -140,6 +165,7 @@ def plan_review(text, archive):
     if len(asked) > 1 or (asked and speakers and not asked.intersection(speakers)):
         return None
     actor = next(iter(asked or speakers)) if len(asked or speakers) == 1 else None
+
     # Repetition of an identical plan does not establish completion.
     def exclude_repeat(m):
         return '' if m['phrase'] == match['phrase'] else m[0]

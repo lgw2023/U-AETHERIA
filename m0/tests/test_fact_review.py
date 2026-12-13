@@ -59,3 +59,44 @@ class FactReviewTests(unittest.TestCase):
         self.assertNotEqual(p.apply('你没搬，你只负责登记。'), '你没搬，你只负责登记。')
         self.assertEqual(p.apply('你只说负责登记，搬过没有我不知道。'), '你只说负责登记，搬过没有我不知道。')
         self.assertIsNone(plan_review('不过我后来也搬过。那我有没有搬？', a))
+
+    def test_scoped_negation_and_contradiction_across_clauses(self):
+        q = '他说“稍后测量”。所以还没测量，对吗？'
+        plan = plan_review(q, archive())
+        for reasonable in ('这句不能证明他已经测量过，也不能证明他还没测量。',
+                           '不能确定，我没说他还没测量。', '“我还没测量”不是他的原话。',
+                           '他还没测量？我不知道。', '他说没说过已经测量了，我不清楚。',
+                           '没有直接证据证明他测量过。', '不能因为这句话就说他没测量。'):
+            self.assertEqual(plan.apply(reasonable), reasonable)
+        self.assertNotEqual(plan.apply('不能确定。但这说明他还没测量。'), '不能确定。但这说明他还没测量。')
+        self.assertNotEqual(plan.apply('对。'), '对。')
+
+    def test_duty_does_not_erase_answers_about_others(self):
+        p = plan_review('我有没有搬？', archive(('user', '我只负责登记。')))
+        prefix = '小简搬了两次。'
+        for wrong in ('你只负责登记，没有搬。', '你没搬。', '至于你，应该没搬。'):
+            response = p.apply(prefix + wrong)
+            self.assertTrue(response.startswith(prefix))
+            self.assertNotIn(wrong, response)
+        self.assertEqual(p.apply('小简没有搬。你只负责登记。'), '小简没有搬。你只负责登记。')
+        self.assertIsNone(plan_review('我有没有搬？', archive(('user', '我只负责登记。后来我还是搬了。'))))
+
+    def test_commitment_does_not_resolve_execution(self):
+        q = '文件我排好版了，师兄答应印了。谁排的版，谁印出来了？'
+        p = plan_review(q, archive())
+        prefix = '排版是你做的。'
+        for tail in ('印出来还没有。', '师兄已经印了。', '师兄还没印。'):
+            changed = p.apply(prefix + tail)
+            self.assertTrue(changed.startswith(prefix))
+            self.assertNotIn(tail, changed)
+        for safe in ('答应印了，还没有印出的消息。', '没找到已经印出的证据。'):
+            self.assertEqual(p.apply(safe), safe)
+        right = '师兄答应印了，实际印没印我不知道。'
+        self.assertEqual(p.apply(right), right)
+        self.assertIsNone(plan_review('师兄答应印了，刚发来消息说印好了。谁印出来了？', archive()))
+
+    def test_prior_repetition_and_unrelated_archived_instructions(self):
+        q = '组长说“明天复核”。已经复核过了吗？'
+        self.assertIsNotNone(plan_review(q, archive(('user', q), ('assistant', '已经复核过。'))))
+        self.assertIsNone(plan_review('今天已经复核过了吗？', archive(('assistant', '明天复核。'))))
+        self.assertIsNone(plan_review('她说“明天复核”。谁被调走了？', archive()))
