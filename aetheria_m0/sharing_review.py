@@ -9,7 +9,7 @@ _FEELING = re.compile(
     r'感慨|感动|紧张|担心|无奈|焦虑|不安|委屈|害怕|犹豫|鼓起勇气|下定决心|累|疲惫|心酸')
 _PERSONAL = re.compile(
     r'其实|就看|就听|这次|这回|上次|上回|那次|那回|当时|后来|又去|再去|路过|经过|第一次|终于|总算|'
-    r'我(?:留|收|取|放|买|带|也|又|还|就|把|只|没|在|去|刚|今天|当时|有点|觉得|因为)|以前|当年|从前|旧[一-鿿]')
+    r'我(?:站|停|坐|走|留|收|取|放|买|带|也|又|还|就|把|只|没|在|去|刚|今天|当时|有点|觉得|因为)|以前|当年|从前|旧[一-鿿]')
 _SKIP = re.compile(
     r'[?？]|[吗呢][。！!]?\s*$|怎么办|怎么做|你觉得|你说说|帮我|给我|建议我|分析|写一|翻译|'
     r'换你|假如|假设|要是|如果|比如|请你|记得|还记|记住|忘掉|提醒|暂停|推荐|解释一下')
@@ -31,6 +31,10 @@ _UNRELIABLE = re.compile(r'[？?]|[吗呢]$|如果|假如|猜|可能|也许|没�
 _SEPARATOR = re.compile(r'[，,。；;！!\n]')
 _END = re.compile(r'[^。！？!?；;\n]+[。！？!?；;\n]*')
 _OPEN = re.compile(r'(?:什么|怎么|怎样|哪|如何|有没有|有没|呢|吗)[^，,。]{0,12}[？?]$')
+_QUOTED_REACTION = re.compile(
+    r'“([^”]{1,12})”这(?:个|几个|[一二两三四五六七八九十]个)?(?:字|词|句子|说法)[，,]听着(?:就|真|挺|很|有点)[一-鿿]{1,5}[。！!]?')
+_QUESTION_HEAD = re.compile(
+    r'(?P<subject>[一-鿿]{0,10}?)(?:是?什么样(?:子|的)?|怎么样|如何|感觉怎样|感觉怎么样|后来呢)')
 _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
 
 
@@ -67,6 +71,10 @@ class SharingReview:
         return self.current
 
     def _unsafe(self, sentence):
+        # Hearing the wording is a reaction to text, not to a physical sound.
+        quoted = _QUOTED_REACTION.fullmatch(sentence.strip())
+        if quoted and any(quoted[1] in src for src in self.current):
+            return False
         for part in re.split(r'[，,：:]|但是|不过', sentence):
             clause = _normalize(part.strip())
             if not clause:
@@ -78,7 +86,7 @@ class SharingReview:
                 continue
             if re.fullmatch(r'我(?:也|真|挺)?替你(?:开心|高兴|骄傲|难过)[啊呀。！!]*', clause):
                 continue
-            if clause.startswith('我听着') and '你' not in clause:
+            if re.fullmatch(r'我听着(?:也|都|很|挺|有点)[一-鿿]{1,6}[。！!]?', clause) and '你' not in clause:
                 continue
             claim = clause.rstrip('。！？!?吧呀啊了呢').replace('你', '')
             if not claim:
@@ -92,6 +100,9 @@ class SharingReview:
                     return True
             # Ask whether something happened, but not how an unreported
             # action felt. A question mark alone never certifies a premise.
+            if re.search(r'还[一-鿿]{1,4}着吗[？?]$', clause):
+                if not any(claim.removesuffix('吗') in source for source in evidence):
+                    return True
             if _OPEN.search(clause) and re.search(r'有没有|吗[？?]$', clause) and not re.search(
                     r'还是|又|终于|肯定|一定|果然|是不是|的时候|之后|那一刻', clause):
                 continue
@@ -123,13 +134,32 @@ class SharingReview:
         return any((opening in s or (match.start() == 0 and match[1] in s))
                    and not _NEG.search(s) for s in self.current)
 
+    def _independent_question(self, sentence):
+        # Keep an existing wh-question if it stands alone and its referent
+        # is present. Never manufacture a question from a declarative turn.
+        if not sentence.strip().endswith(('？', '?')):
+            return None
+        head, *tail = re.split('[，,]', sentence.strip(), maxsplit=1)
+        match = _QUESTION_HEAD.fullmatch(head)
+        if not tail or not match or self._unsafe(head):
+            return None
+        subject = match['subject']
+        if subject in ('里面', '里头'):
+            supported = any(re.search(r'进去|进了|进门|入内', s) and not _NEG.search(s)
+                            and not re.search(r'想|打算|准备|计划|决定|会|要', s) for s in self.current)
+        else:
+            supported = not subject or subject == '感觉' or any(subject in s for s in self.current)
+        return head + sentence.strip()[-1] if supported else None
+
     def apply(self, draft):
         # A shorter replacement can still contain the same number of sentences.
         kept = []
         dropped = False
         for sentence in _END.findall(draft):
             if self._unsafe(sentence):
-                if not dropped:
+                if question := self._independent_question(sentence):
+                    kept.append(question)
+                elif not dropped:
                     opening, *tail = re.split('[，,]', sentence, maxsplit=1)
                     if tail and self._standalone(opening.strip()):
                         kept.append(opening.strip() + '。')

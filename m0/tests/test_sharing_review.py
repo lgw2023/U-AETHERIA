@@ -100,3 +100,23 @@ class SharingTests(unittest.TestCase):
         self.assertEqual(check('东西我都收好了。', '东西都收好了。'), '东西都收好了。')
         self.assertEqual(check('其实就看了眼牌子。', '看一眼也行。'), '看一眼也行。')
         self.assertNotEqual(check('我没看一眼。', '看一眼也行。'), '看一眼也行。')
+
+    def test_recover_an_independent_open_question_after_a_bad_clause(self):
+        q = '这回我又去了展馆，这次我进去了。'
+        draft = '上回没去，推开门了。里面是什么样子，最先看到了什么？'
+        self.assertEqual(check(q, draft), '里面是什么样子？')
+        self.assertEqual(check('刚才我站在院子外面。', draft), '嗯。')
+        self.assertEqual(check('这回我没有进去。', draft), '嗯。')
+        self.assertEqual(check(q, '新展品怎么样，你摸了哪个？'), '嗯。')
+        self.assertEqual(check(q, '你为什么终于鼓起勇气，先看了什么？'), '嗯。')
+        self.assertEqual(check(q, '感觉怎么样，你是不是很开心？'), '感觉怎么样？')
+
+    def test_do_not_conflate_a_response_to_language_with_witnessing_the_scene(self):
+        q = '今天总算把手续办完了。'
+        opening = '“总算”这两个字，听着就沉。'
+        self.assertEqual(check(q, opening + '桌面还乱着吗？'), opening)
+        self.assertEqual(check(q, opening), opening)
+        self.assertNotEqual(check(q, '我听着你关上门。'), '我听着你关上门。')
+        self.assertNotEqual(check(q, '家里还挤着吗？'), '家里还挤着吗？')
+        self.assertEqual(check('今天我又看了一眼，灯还亮着。', '灯还亮着吗？'), '灯还亮着吗？')
+        self.assertEqual(check(q, '你还有什么想说的吗？'), '你还有什么想说的吗？')
