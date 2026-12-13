@@ -853,6 +853,133 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("那第二次呢？")
         self.assertEqual(self.last_context()["included_turns"], 0)
 
+    async def visit_pair(self, place="刚才路过那家花店，居然还开着。", end="我没进去，在门口站了会儿。"):
+        first, = await self.narrative(place)
+        return first, await self.visit_part(end)
+
+    async def visit_part(self, text):
+        mid = self.review_account(await self.progress(text), "accept")["memory_id"]
+        self.recall(mid, 1, True)
+        return mid, 1, text
+
+    async def test_visit_each_quote_has_independent_grant_and_receipt(self):
+        from aetheria_m0 import history
+        first, end = await self.visit_pair()
+        ask = self.ask_account
+        question = "那家花店，我那天进去了吗？"
+        ask(question, [first, end], new=True)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        for part in (first, end):
+            ask("今天倒是真的进了那家花店。", [first, end], new=True)
+            snapshot = self.store.context_for_turn(self.store.db.execute(
+                "SELECT operation FROM conversation_turns ORDER BY rowid DESC LIMIT 1").fetchone()[0])
+            self.assertTrue(history.snapshot_live(self.store, *snapshot))
+            self.recall(part[0], 1, False)
+            for dispatch in (True, False):
+                self.assertFalse(history.snapshot_live(self.store, *snapshot, dispatch=dispatch))
+            ask("我刚才说在哪里站过？")
+            self.assertFalse(self.last_context()["cognitive_manifest"]["included_refs"]["conversation"][0]["assistant_included"])
+            ask(question, new=True)
+            self.recall(part[0], 1, True)
+            self.assertFalse(history.snapshot_live(self.store, *snapshot))
+        for wrong in ("只看本条。" + question, "那家还在。", "我没进去，在门口站了会儿。",
+                      "那家书店，我那天进去了吗？", "如果今天倒是真的进了那家花店。",
+                      "我同事那天进了那家花店吗？", "那家花店。", "今天想进那家花店。"):
+            ask(wrong, new=True)
+        self.review_account(end[0], "forget")
+        ask(question, new=True)
+
+    async def test_visit_separates_later_entry_and_personal_meaning(self):
+        first, end = await self.visit_pair("对了，刚才照着走了一遍。那家小店居然还在。")
+        feeling = await self.visit_part("嗯，跟怀念没什么关系。就是没想到它还开着。")
+        self.next_source_room()
+        later = await self.visit_part("后来我又去了那家小店，这次我进去了。")
+        ask = self.ask_account
+        ask("那家小店，我那天进去了吗？", [first, end], new=True)
+        ask("那家小店，后来我进去了吗？", later)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        ask("那家小店，我当时是因为怀念吗？", [first, end, feeling])
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.recall(end[0], 1, False)
+        ask("那家小店，我当时是因为怀念吗？", new=True)
+        ask("那家小店，后来我进去了吗？", later, new=True)
+        self.recall(end[0], 1, True)
+        revised = "我没有进去，只在门外等了一会儿。"
+        self.review_account(end[0], "correct", content=revised)
+        ask("那家小店，我那天进去了吗？", new=True)
+        self.recall(end[0], 2, True)
+        ask("那家小店，我那天进去了吗？", [first, (end[0], 2, revised)], new=True)
+        self.review_account(first[0], "forget")
+        ask("那家小店，我当时是因为怀念吗？", new=True)
+
+    async def test_visit_duplicate_place_with_or_without_grant_is_ambiguous(self):
+        first, end = await self.visit_pair()
+        self.next_source_room()
+        duplicate = await self.visit_part(first[2])
+        for enabled in (True, False):
+            self.recall(duplicate[0], 1, enabled)
+            self.ask_account("那家花店，我那天进去了吗？", new=True)
+
+    async def reject_visit_fragment(self):
+        text = "我没进去，在门口站了会儿。"
+        self.output = json.dumps(dict(kind="fact", topic="interaction.progress", quote=text,
+                                      value=text, qualifiers=[]))
+        self.now += INTERVAL + 1
+        with patch("aetheria_m0.conversation.now_ms", return_value=self.now):
+            event = source(self.store, self.scope, new_id(), text)
+        await self.advance()
+        self.assertEqual(self.store.db.execute(
+            "SELECT status FROM continuous_attempts WHERE source_event_id=?", (event,)).fetchone()[0], "invalid_output")
+
+    async def test_visit_fragment_needs_adjacent_owner_source_in_same_grant(self):
+        await self.narrative("刚才路过那家花店，居然还开着。")
+        source(self.store, self.scope, new_id(), "嗯。")
+        await self.reject_visit_fragment()
+        self.next_source_room()
+        await self.visit_part("刚才路过那家书店，居然还开着。")
+        self.next_source_room()
+        await self.reject_visit_fragment()
+
+    async def test_visit_fragment_cannot_span_timeout_or_changed_grant(self):
+        await self.narrative("刚才路过那家书店，居然还开着。")
+        self.now += 3600000
+        await self.reject_visit_fragment()
+        await self.visit_part("刚才路过那家书店，居然还开着。")
+        self.grant(maximum=5)
+        await self.reject_visit_fragment()
+
+    async def test_visit_fast_messages_can_wait_for_independent_discovery_and_review(self):
+        for mod in ("memory", "memory_retrieval"):
+            self.enterContext(patch(f"aetheria_m0.{mod}.now_ms", side_effect=lambda: self.now))
+        self.store.cognitive.clock = lambda: self.now
+        self.grant()
+        texts = ["今天我经过那家钟表铺，竟然还在。", "我没进门，只在外面看了一会儿。"]
+        for text in texts:
+            self.now += 3000
+            with patch("aetheria_m0.conversation.now_ms", return_value=self.now):
+                source(self.store, self.scope, new_id(), text)
+        for text in texts:
+            self.output = json.dumps(dict(kind="fact", topic="interaction.progress", quote=text,
+                                          value=text, qualifiers=[]))
+            await self.advance()
+            self.now += INTERVAL + 1
+        self.assertEqual(self.sent, texts)
+        ids = [r[0] for r in self.store.db.execute("SELECT candidate_id FROM continuous_results ORDER BY rowid")]
+        question = "那家钟表铺，我那天进门了没？"
+        self.ask_account(question, new=True)
+        end = self.review_account(ids[1], "accept")["memory_id"]
+        self.recall(end, 1, True)
+        self.ask_account(question, new=True)
+        start = self.review_account(ids[0], "accept")["memory_id"]
+        self.ask_account(question, new=True)
+        self.recall(start, 1, True)
+        self.ask_account(question, [(start, 1, texts[0]), (end, 1, texts[1])], new=True)
+
+    def test_visit_requires_renewed_discovery(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-15"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+
     def test_physical_use_requires_review_of_the_previous_discovery_grant(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-14"):
             self.grant()

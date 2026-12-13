@@ -677,7 +677,8 @@ class CognitiveContextOrchestrator:
             scene_switch = shared_scene.FOLLOW.fullmatch(request.user_input.strip()) and (
                 optional["memory"].empty_reason == "missing_scene"
                 or any(u.reference.get("progress_field") == "scene" for u in optional["memory"].units))
-            if scene_switch:
+            visit_question = plan and plan.progress and plan.progress.field == "visit" and plan.progress.phase != "share"
+            if visit_question or scene_switch:
                 # The preceding occasion is an audited dependency, not an
                 # answer about this period, even when this period is missing.
                 limit, reason = 0, "independent_occasion"

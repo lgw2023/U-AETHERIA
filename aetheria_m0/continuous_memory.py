@@ -3,7 +3,7 @@ import asyncio
 import json
 import shutil
 
-from . import assisted_claim, full_message_claim, memory_api
+from . import assisted_claim, full_message_claim, memory_api, visit
 from .assisted_memory import AssistedMemory, hash_text
 from .cognition import DAY, RULES, classify
 from .identity import Rejected, Scope, new_id
@@ -489,7 +489,10 @@ class ContinuousMemory(AssistedMemory):
                 row, plan = self.validate(scope, key)
                 if row["sent_at"] is None:
                     raise Rejected("unknown")
-                fact = full_message_claim.parse_result(output, plan["text"], source_id=row["source_event_id"])
+                fact = full_message_claim.parse_result(
+                    output, plan["text"], source_id=row["source_event_id"],
+                    predecessor=lambda phase: visit.predecessor(self.db, row, phase),
+                )
                 if fact and self.memory.topic_suppressed(scope[:2], self.memory.owner_actor(), fact.claim.topic):
                     fact = None
                 if fact:

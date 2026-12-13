@@ -14,7 +14,7 @@ U-AETHERIA 项目禁止使用 `mac-server-data-relay` 技能，禁止访问或�
 
 ## 模型服务测试
 
-后续真实模型测试默认使用 OpenAI 官方 API 的 `OPENAI_API_KEY` 和 GPT-6.3-Astra Low（reasoning.effort=low，store=false）。
+后续真实模型测试默认使用阿里云百炼官方接口，通过 `huawei_dashscope` 环境变量调用 `deepseek-v4.1-flash-1017`。逐次核实实际请求和响应中的模型。不要静默回退到其他模型。
 
 ## 本地验证与合并
 

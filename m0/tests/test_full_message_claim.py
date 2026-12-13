@@ -16,6 +16,17 @@ def fact(quote, topic="schedule.routine", **fields):
 
 
 class FullMessageClaimTests(unittest.TestCase):
+    def test_visit_rejects_free_fragments_and_non_owner_claims(self):
+        text = "刚才经过那家照相馆，竟然还在。"
+        item = parse_result(fact(text, "interaction.progress"), text, source_id="s").claim
+        self.assertEqual(item.content, text)
+        self.assertNotIn("照相馆", item.topic)
+        for bad in ("我没进去，在门口站了会儿。", "我没进去。", "我跟伤感没什么关系。", "那家还在。",
+                    "我猜" + text, "他说" + text, "也许" + text, "如果" + text, "请记住" + text,
+                    "我想去那家照相馆。", "我朋友刚才路过那家照相馆，居然还在。", text + "不要告诉别人。"):
+            with self.subTest(bad=bad), self.assertRaises(Rejected):
+                parse_result(fact(bad, "interaction.progress"), bad, source_id="s")
+
     def test_shared_episode_keeps_a_negated_action_with_the_actual_result(self):
         start = "我们第一次一起去植物园，"
         result = "我没买票，在外面等了一会儿。"

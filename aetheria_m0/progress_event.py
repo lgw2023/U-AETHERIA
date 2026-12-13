@@ -4,7 +4,7 @@ from datetime import datetime
 from hashlib import sha256
 import re
 
-from . import narrative, shared_scene
+from . import narrative, shared_scene, visit
 
 TOPIC = "interaction.progress"
 UNITS = "页张件份幅段封章篇本项个首箱册集块套组条卷"
@@ -150,6 +150,8 @@ def parse(text):
     if (not isinstance(text, str) or len(text) > 180
             or not re.fullmatch(r"[一-鿿0-9，,。！!]+", text)):
         return None
+    if part := visit.account(text):
+        return Entry("visit", part, "")
     if m := KEPT.fullmatch(text):
         item = item_name(m)
         source = text.rstrip("。！!")
@@ -233,6 +235,9 @@ def lookup(text):
     # context. It does not authorize discovery or future reuse of this turn.
     if (account := parse(text)) and account.cue:
         return Query("balance", unit=account.unit, cue=account.cue)
+    if found := visit.lookup(text):
+        phase, anchor = found
+        return Query("visit", anchor=anchor, phase=phase)
     if m := EDITION.fullmatch(text):
         return Query("occasion", phase="edition", season=m["season"])
     original = text
