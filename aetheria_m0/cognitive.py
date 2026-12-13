@@ -448,6 +448,25 @@ class CognitiveContextOrchestrator:
                 pass
         return None
 
+    def prior_occasion(self, scope, original, timestamp):
+        """Follow a single, already revalidated history link, never the last matching topic."""
+        seen = original["included_refs"].get("conversation", ())
+        if (not original["excluded_reasons"].get("memory", {}).get("occasion_context")
+                or len(seen) != 1 or not seen[0]["assistant_included"]):
+            return ()
+        row = self.store.db.execute("""
+            SELECT operation FROM conversation_turns
+            WHERE (owner_id,character_id,conversation_id,id)=(?,?,?,?)
+        """, (*scope, seen[0]["turn_id"])).fetchone()
+        previous = self.store.context_for_turn(row["operation"]) if row else None
+        if (not previous or previous[0] != scope
+                or not history.context_generation_live(self.store, scope, previous[1])):
+            return ()
+        manifest = previous[1].get("cognitive_manifest")
+        if not manifest or not 0 <= timestamp - manifest["generated_at"] <= progress_dialogue.FOCUS_MS:
+            return ()
+        return manifest["included_refs"].get("memory", ())
+
     def followup_query(self, request, conversation, terms, timestamp):
         text = request.user_input.strip()
         if not conversation or not conversation.units or not isinstance(self.query, LocalKeywordQuery):
@@ -488,6 +507,9 @@ class CognitiveContextOrchestrator:
             return terms
         refs = original["included_refs"].get("memory", ())
         plan = self.memory_query(previous["text"])
+        if (not refs and terms.progress and terms.progress.field == "occasion"
+                and not terms.progress.cue):
+            refs = self.prior_occasion(scope, original, timestamp)
         if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
                 and progress_event.RETURN.match(text) and not refs and len(conversation.units) > 1
                 and progress_dialogue.PAUSE.fullmatch(previous["text"])):
@@ -545,6 +567,14 @@ class CognitiveContextOrchestrator:
         memories = self.store.memory_projection.relevant(scope, permission, subject, terms, timestamp,
                                                         recipient=recipient, recall_binding=binding,
                                                         dependencies=dependencies)
+        # Keep one authorized conversation turn to identify the event when
+        # only the requested detail is unknown. Never do this for a switch.
+        if (not memories and terms.progress and terms.progress.focus and plan.progress
+                and plan.progress.phase in ("purpose", "absence", "feeling")
+                and not plan.progress.cue and not plan.progress.season
+                and conversation and conversation.units and conversation.units[0].occasion_refs
+                and all(r.get("named_occasion") for r in conversation.units[0].occasion_refs)):
+            return block("memory", (), reason="occasion_context")
         units = []
         for row in memories:
             evidence = self.store.memory.evidence(scope[:2], memory=row["id"], version=row["version"], limit=9)
@@ -574,6 +604,9 @@ class CognitiveContextOrchestrator:
                     })
             if terms.progress and terms.progress.field == "occasion":
                 reference["progress_field"] = "occasion"
+                event = progress_event.OCCASION_PREFIX.match(row["content"])
+                if event and progress_event.specific_event(event["event"]):
+                    reference["named_occasion"] = True
                 # After a clarification the next turn sees only "that spring".
                 # Keep the resolved question type local to the audited receipt.
                 if plan.progress and plan.progress.phase == "edition":
@@ -628,7 +661,8 @@ class CognitiveContextOrchestrator:
                 # A switch with a prior quote must not resend that answer.
                 clarification = item_detail or (plan.progress.phase == "edition" and optional["memory"].units
                                  and not optional["memory"].units[0].reference.get("progress_sources"))
-                limit = 1 if oral or clarification else 0
+                same_event = optional["memory"].empty_reason == "occasion_context"
+                limit = 1 if oral or clarification or same_event else 0
                 reason = "independent_occasion" if len(conversation.units) > limit else None
             else:
                 limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)

@@ -751,6 +751,59 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.last_context()["included_turns"], 0)
 
 
+    async def test_occasion_unknown_motive_keeps_only_the_adjacent_verified_turn(self):
+        autumn, spring, late = await self.narrative(
+            "秋天那场茶会，我想去，是因为想见老同学。",
+            "春天那次茶会，我没去，因为要接人。",
+            "秋天那次茶会，我没去，因为临时加班。")
+        self.ask_account("秋天那次茶会，我后来为什么没去？", late, new=True)
+        self.ask_account("那春天那次呢？", spring)
+        self.ask_account("那我当时为什么想去？")
+        context = self.last_context()
+        self.assertEqual(context["included_turns"], 1)
+        turn, = context["cognitive_manifest"]["included_refs"]["conversation"]
+        self.assertTrue(turn["assistant_included"])
+        self.ask_account("那秋天那次呢？", autumn)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        ref, = self.last_context()["cognitive_manifest"]["included_refs"]["memory"]
+        self.assertEqual({s["memory_id"] for s in ref["progress_sources"]}, {late[0], spring[0]})
+
+
+    async def test_occasion_missing_detail_cannot_outlive_source_or_follow_a_new_subject(self):
+        from aetheria_m0 import history
+        closed, open_ = await self.narrative(
+            "夏天那场影展，我没去，因为要开会。", "冬天那次影展，我想去，是因为想见老同学。")
+        start = "夏天那次影展，我后来为什么没去？"
+        unknown = "那我当初为什么想去？"
+        switch = "那冬天那次呢？"
+        for interruption in ("夏天那场音乐节，我后来为什么没去？", "只看本条。" + unknown,
+                             "那春天那次呢？", "冬天那场影展，我后来为什么没去？"):
+            self.ask_account(start, closed, new=True)
+            self.ask_account(interruption)
+            self.assertEqual(self.last_context()["included_turns"], 0)
+            self.ask_account(unknown)
+            self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(start, closed, new=True)
+        self.now += 301_000
+        self.ask_account(unknown)
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        self.now += 300_000
+        self.ask_account(switch)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account(start, closed, new=True)
+        self.ask_account(unknown)
+        saved = self.last_context()
+        self.assertTrue(history.snapshot_live(self.store, self.other, saved, dispatch=True))
+        self.recall(closed[0], 1, False)
+        self.assertFalse(history.snapshot_live(self.store, self.other, saved, dispatch=True))
+        self.ask_account(switch)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("冬天那次影展，我当时为什么想去？", open_, new=True)
+        self.ask_account("那后来怎么没去呢？")
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        self.ask_account(switch, new=True)
+
+
     async def test_occasion_direct_oral_explanation_does_not_need_a_memory(self):
         await self.narrative("那次市集，我没去，因为下雨了。")
         self.ask_account("那次茶会，我没去，因为要接站。", new=True)

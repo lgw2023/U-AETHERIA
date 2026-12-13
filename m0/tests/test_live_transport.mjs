@@ -345,3 +345,14 @@ test('ask which object only when the owner gives a bare category without context
   const turns = [{ entries: [{ role: 'user', text: '刚说的是那把蓝伞。' }] }]
   assert.doesNotMatch(conversationInstructions({ ...doc, turns }, vague), /只问.*哪一件物品/)
 })
+
+test('a partial answer distinguishes the subject from the missing fact', () => {
+  const turns = [{ entries: [{ role: 'user', text: '那冬天那次呢？' },
+    { role: 'assistant', text: '冬天那次你临时加班了。' }] }]
+  const prompt = conversationInstructions({ ...doc, turns }, '那我当时为什么想去？')
+  assert.match(prompt, /场合.*不再问.*哪一次/)
+  assert.match(prompt, /不把.*缺席.*初衷/)
+  assert.match(conversationInstructions({ ...doc, turns }, '是不是为了纪念他？'), /别说.*没.*说过/)
+  assert.doesNotMatch(conversationInstructions(doc, '那我当时为什么想去？'), /场合.*不再问.*哪一次/)
+  assert.doesNotMatch(prompt, /冬天|加班/)
+})
