@@ -23,6 +23,8 @@ _DETAIL = re.compile(
     r'(?:看|瞥|望|瞧|打量|盯|听|闻|尝|感受|观察|注意)(?:见|到|过|了|着|清|遍|向|进|出|一)|'
     r'想起|回想|忍不住|耗人|没人|再也|自然(?:也|就)|了(?:那|这)么久|最后一[一-鿿]|'
     r'改(?:了|过)?主意|归了?位|老样子|一如既往|跟以前一样')
+_TOTAL = re.compile(r'(?:全(?:部)?|都|一切)[^，。？！?]{1,8}了')
+_MILESTONE = re.compile(r'(?:总算|终于)(?:把)?([一-鿿]{1,8}?)(?:了|啦)?$')
 _SELF = re.compile(r'我(?:自己|也|倒|还|听|挺|有点|有些|很|好|真|觉得|喜欢|会|想|更|对|不)')
 _NEG = re.compile(r'没(?:有)?|不(?!舍)|并非|不是|从未|不曾|不会|不太|不怎么|并不')
 _UNRELIABLE = re.compile(r'[？?]|[吗呢]$|如果|假如|猜|可能|也许|没说|说不准|听说|据说|[他她你]|说[过的：“]|[“”「」"]')
@@ -32,10 +34,15 @@ _OPEN = re.compile(r'(?:什么|怎么|怎样|哪|如何|有没有|有没|呢|吗
 _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
 
 
+def _normalize(phrase):
+    # Optional aspect/quantity markers do not change what was observed.
+    return re.sub(r'([看瞥望瞧])了?一?眼', r'\1一眼', phrase)
+
+
 def _parts(line):
     for clause in _SEPARATOR.split(line):
         if clause and not _UNRELIABLE.search(clause):
-            yield clause.replace('我', '').strip()
+            yield _normalize(clause.replace('我', '').strip())
 
 
 def _supported(match, clause, evidence):
@@ -61,13 +68,15 @@ class SharingReview:
 
     def _unsafe(self, sentence):
         for part in re.split(r'[，,：:]|但是|不过', sentence):
-            clause = part.strip()
+            clause = _normalize(part.strip())
             if not clause:
                 continue
             # The companion may have her own reaction. First-person framing
             # does not excuse attributing a new fact to the owner.
             if (_SELF.match(clause) and ('你' not in clause or clause.startswith('我喜欢你说的'))
                     and not _DETAIL.search(clause) and not _PAST.search(clause)):
+                continue
+            if re.fullmatch(r'我(?:也|真|挺)?替你(?:开心|高兴|骄傲|难过)[啊呀。！!]*', clause):
                 continue
             if clause.startswith('我听着') and '你' not in clause:
                 continue
@@ -86,6 +95,8 @@ class SharingReview:
             if _OPEN.search(clause) and re.search(r'有没有|吗[？?]$', clause) and not re.search(
                     r'还是|又|终于|肯定|一定|果然|是不是|的时候|之后|那一刻', clause):
                 continue
+            if _TOTAL.search(clause) and not any(claim in source for source in evidence):
+                return True
             for m in _DETAIL.finditer(clause):
                 if (m[0].endswith('完') and not _NEG.search(clause) and not _PAST.search(clause)
                         and not any(m[0] in s for s in self.current)
@@ -98,26 +109,34 @@ class SharingReview:
                     return True
         return False
 
+    def _standalone(self, opening):
+        if len(opening) > 24 or self._unsafe(opening):
+            return False
+        if re.search(r'你(?:是|会|在|想)|因为|所以|但是|如果|以为|觉得', opening):
+            return False
+        if re.fullmatch(r'(?:是我|我刚才|我自己|我也|听你这么说我)[^。！？，,]+', opening):
+            return True
+        # A completed milestone must match an owner's affirmative statement.
+        match = _MILESTONE.search(opening)
+        if not match or not any('总算' in s or '终于' in s for s in self.current):
+            return False
+        return any((opening in s or (match.start() == 0 and match[1] in s))
+                   and not _NEG.search(s) for s in self.current)
+
     def apply(self, draft):
-        # Keep intact sentences, including genuine follow-up questions.
-        # Never paraphrase the user's words into a new personal claim.
-        sentences = _END.findall(draft)
+        # A shorter replacement can still contain the same number of sentences.
         kept = []
         dropped = False
-        for sentence in sentences:
+        for sentence in _END.findall(draft):
             if self._unsafe(sentence):
                 if not dropped:
-                    # A standalone reaction or admission can precede a guess.
-                    opening = re.split('[，,]', sentence, maxsplit=1)[0].strip()
-                    if (opening != sentence.strip() and len(opening) <= 22
-                            and re.fullmatch(r'(?:是我|我刚才|我自己|我也|听你这么说我)[^。！？，,]+', opening)
-                            and not re.search(r'你(?:是|会|在|想)|因为|所以|但是|如果|以为|觉得', opening)
-                            and not self._unsafe(opening)):
-                        kept.append(opening + '。')
+                    opening, *tail = re.split('[，,]', sentence, maxsplit=1)
+                    if tail and self._standalone(opening.strip()):
+                        kept.append(opening.strip() + '。')
                 dropped = True
             elif not dropped or _OPEN.search(sentence.strip()) or _SELF.match(sentence.strip()):
                 kept.append(sentence)
-        if len(kept) == len(sentences):
+        if not dropped:
             return draft
         return ''.join(kept).strip() or '嗯。'
 
@@ -149,7 +168,7 @@ def motive_review(text, archive):
 def sharing_review(text, archive):
     if (not text or len(text) > 150 or _SKIP.search(text)
             or not (_PERSONAL.search(text) or _FEELING.search(text))
-            or not re.search(r'了|过|着|刚|只|以前|当时|因为|这[次回]|有点|挺|很|不', text)):
+            or not re.search(r'了|过|着|刚|只|以前|当时|因为|这[次回]|有点|挺|很|不|没', text)):
         return None
     # Latest explicit correction supersedes earlier candidate support.
     lines = []

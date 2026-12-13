@@ -85,3 +85,18 @@ class SharingTests(unittest.TestCase):
         answer = '是的，你说过。'
         self.assertEqual(check(q, answer, ('user', '我停下来是为了看门牌。')), answer)
         self.assertEqual(check('我停下来，是为了看门牌吗？你写个故事。', answer), answer)
+
+    def test_partial_replacement_cannot_return_original_even_at_equal_length(self):
+        q = '整整一周，今天总算修完了。'
+        self.assertEqual(check(q, '我也替你高兴，你一定累坏了。'), '我也替你高兴。')
+        self.assertEqual(check(q, '总算修完了，肯定松了口气。'), '总算修完了。')
+        self.assertEqual(check(q, '总算修完了，肯定松了口气。后来呢？'), '总算修完了。后来呢？')
+        self.assertNotIn('总算买好了', check(q, '总算买好了，肯定松了口气。'))
+
+    def test_no_unreported_total_or_third_party(self):
+        q = '今天我把设备带回来了。'
+        for extra in ('所有东西都安顿好了。', '大家全知道了。', '材料都到位了。'):
+            self.assertEqual(check(q, '嗯。' + extra), '嗯。')
+        self.assertEqual(check('东西我都收好了。', '东西都收好了。'), '东西都收好了。')
+        self.assertEqual(check('其实就看了眼牌子。', '看一眼也行。'), '看一眼也行。')
+        self.assertNotEqual(check('我没看一眼。', '看一眼也行。'), '看一眼也行。')
