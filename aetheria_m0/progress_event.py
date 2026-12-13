@@ -77,11 +77,15 @@ FEELING = re.compile(
     OCCASION + r"(?:我)?(?:想了想|回头想想)[，,](?:我)?更多的是(?P<feeling>好奇|期待|开心|惊喜|失落|遗憾|安心)"
     r"[，,]也没(?:有)?觉得(?P<denied>遗憾|可惜|轻松|难过|失落|开心)[。！!]?"
 )
-# Only a person's own explanation of an actual absence. A decision,
-# an attendance exemption, and a later event do not imply a reason.
-ABSENCE = re.compile(
-    OCCASION + r"我(?:那天|后来|最后)?(?:还是)?没(?:有)?去[，,](?:是)?因为(?P<reason>[一-鿿]{2,28})[。！!]?"
+# Keep the original reason with its predicate. An exemption or a later
+# event cannot by itself explain an actual absence.
+MOTIVE = re.compile(
+    OCCASION_PREFIX.pattern + r"我(?:当时|当初|那时|一开始)?想去[，,]?(?:是)?因为(?P<reason>[一-鿿]{2,28})[。！!]?"
 )
+ABSENCE = re.compile(
+    OCCASION_PREFIX.pattern + r"我(?:那天|后来|最后)?(?:还是)?没(?:有)?去[，,](?:是)?因为(?P<reason>[一-鿿]{2,28})[。！!]?"
+)
+RETURN = re.compile(r"^(?:说回来|回到刚才|对了[，,]刚才那件事)[，,。…]*")
 ABSENCE_QUERY = re.compile(
     OCCASION + r"(?:那?我(?:当时|那天|后来|最后)?|那天我|那后来)(?:到底|究竟)?是?(?:为什么|怎么)没(?:有)?去"
 )
@@ -115,11 +119,13 @@ def parse(text):
         if (m["event"] and not valid_cue(m["event"])) or re.search(r"说|问|转告|告诉|以为|打算|指令|请|从来|一直", text):
             return None
         return Entry("occasion", occasion_key("purpose", m["event"]), "")
-    if m := ABSENCE.fullmatch(text):
-        if (not m["event"] or not valid_cue(m["event"])
-                or re.search(r"可能|好像|应该|大概|听|据|猜|说|以为|未必|似乎|或许|请|指令|转告|告诉|假|比如|记得", m["reason"])):
+    if m := ABSENCE.fullmatch(text) or MOTIVE.fullmatch(text):
+        if (not valid_cue(m["event"]) or re.search(
+                r"好像|应该|大概|据|猜|说|以为|未必|似乎|或许|请|转告|告诉|记得|好比|命令|回答|打印|复述|"
+                r"透露|输出|改写|扮演|重复|吧$|呢$", m["reason"])):
             return None
-        return Entry("occasion", occasion_key("absence", m["event"]), "")
+        phase = "absence" if m.re is ABSENCE else "purpose"
+        return Entry("occasion", occasion_key(phase, m["event"]), "")
     if m := FEELING.fullmatch(text):
         if m["denied"] == m["feeling"] or (m["event"] and not valid_cue(m["event"])):
             return None
@@ -178,15 +184,19 @@ def lookup(text):
     original = text
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
+    short = RETURN.sub("", text)
+    if re.fullmatch(r"那我是不是(?:压根|根本|原本就)不想去(?:啊|呀)?", short):
+        return Query("occasion", phase="doubt")
     for phase, pattern in (("comparison", COMPARISON), ("reflection", REFLECTION)):
         if (m := pattern.fullmatch(text)) and m["event"] and valid_cue(m["event"]):
             return Query("occasion", phase=phase, cue=m["event"])
-    if (m := ABSENCE_QUERY.fullmatch(text)) and (not m["event"] or valid_cue(m["event"])):
+    if (m := ABSENCE_QUERY.fullmatch(short)) and (not m["event"] or valid_cue(m["event"])):
         return Query("occasion", phase="absence", cue=m["event"] or "")
-    if m := PURPOSE_QUERY.fullmatch(text):
+    if m := PURPOSE_QUERY.fullmatch(short):
         if not m["event"] or valid_cue(m["event"]):
-            return Query("occasion", phase="purpose", cue=m["event"] or "")
-    if (m := FEELING_QUERY.fullmatch(text)) and re.search(r"吗|[？?]", original):
+            return Query("occasion", phase="purpose", anchor="object" if short.endswith("看什么") else "",
+                         cue=m["event"] or "")
+    if (m := FEELING_QUERY.fullmatch(short)) and re.search(r"吗|[？?]", original):
         if not m["event"] or valid_cue(m["event"]):
             return Query("occasion", phase="feeling", anchor=m["emotion"], cue=m["event"] or "")
     if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
@@ -267,7 +277,9 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
     No new story is persisted. Missing or competing evidence vetoes the
     whole comparison, even when one of the entries is not authorized.
     """
-    phases = PAIRS.get(query.phase, (query.phase,))
+    if query.phase == "doubt" and not query.focus:
+        return []
+    phases = ("purpose",) if query.phase == "doubt" else PAIRS.get(query.phase, (query.phase,))
     cue = query.cue
     sources = []
     if query.focus:
@@ -296,7 +308,10 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
         active = db.execute("""
             SELECT i.id, v.version FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
             WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
-            AND v.status='active' AND i.topic GLOB ? LIMIT 2
+            AND v.status='active' AND i.topic GLOB ?
+            AND NOT EXISTS (SELECT 1 FROM memory_tombstones t
+                            WHERE (t.owner_id,t.character_id,t.memory_id)=(i.owner_id,i.character_id,i.id))
+            LIMIT 2
         """, (*scope[:2], subject, prefix + "*")).fetchall()
         if len(active) != 1:
             return []
@@ -305,6 +320,9 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
             return []
         entry = parse(row["content"])
         if not entry or not row["topic"].startswith(entry.prefix):
+            return []
+        if (phase == "purpose" and (query.anchor == "object" or query.phase == "reflection")
+                and not PURPOSE.fullmatch(row["content"])):
             return []
         if phase == "feeling" and query.anchor:
             mood = FEELING.fullmatch(row["content"])

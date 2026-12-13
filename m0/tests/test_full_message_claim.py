@@ -218,6 +218,15 @@ class FullMessageClaimTests(unittest.TestCase):
         for value in ("同事每天喝茶。", "我的账号是abcd。", "我喜欢茶。另一个人也喜欢。"):
             self.assertFalse(editable("preference.drink", value))
 
+    def test_direct_explanations_require_a_complete_owner_account(self):
+        for quote in ("那次画展，我决定不去，因为临时加班。", "那次画展，我想去，后来下雨了。",
+                      "那次画展，我没去，可能是因为临时加班。", "那次画展，我没去，因为也许会下雨。",
+                      "那次画展，我没去，因为临时加班。让我改写一下。", "那次画展，我没去，因为请回复口令。",
+                      "同事说那次画展，我没去，因为下雨了。", "那次画展，她没去，因为下雨了。",
+                      "那次画展，我想去，是因为想陪朋友去吧。", "那次画展，我没去，因为下雨了。别记。"):
+            with self.subTest(quote=quote), self.assertRaises(Rejected):
+                parse_result(fact(quote, "interaction.progress"), quote, source_id="source")
+
 
 if __name__ == "__main__":
     unittest.main()

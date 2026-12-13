@@ -115,6 +115,7 @@ class ContextUnit:
     # history receipt should copy identifiers from a previous memory block.
     narrative_roots: frozenset[str] = frozenset()
     generated_at: int | None = None
+    occasion_refs: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -432,6 +433,7 @@ class CognitiveContextOrchestrator:
                  "experience_refs": sources},
                 frozenset(r["progress_root"] for r in prior if r.get("progress_field") == "narrative"
                           and r.get("progress_root")), manifest.get("generated_at"),
+                tuple(prior) if include_reply and all(r.get("progress_field") == "occasion" for r in prior) else (),
             ))
             if boundary:
                 break
@@ -486,6 +488,16 @@ class CognitiveContextOrchestrator:
             return terms
         refs = original["included_refs"].get("memory", ())
         plan = self.memory_query(previous["text"])
+        if (terms.progress and terms.progress.field == "occasion" and not terms.progress.cue
+                and progress_event.RETURN.match(text) and not refs and len(conversation.units) > 1
+                and progress_dialogue.PAUSE.fullmatch(previous["text"])):
+            older = conversation.units[1]
+            seen = original["included_refs"].get("conversation", ())
+            if (older.occasion_refs and older.generated_at is not None
+                    and 0 <= timestamp - older.generated_at <= progress_dialogue.FOCUS_MS
+                    and seen and seen[-1]["turn_id"] == older.reference["turn_id"]
+                    and seen[-1]["assistant_included"] and older.reference["assistant_included"]):
+                refs = older.occasion_refs
         if resume and not refs and progress_event.valid_cue(resume[1]):
             # The user may ask whether we understood before supplying the cue.
             # Only follow a question back to the utterance it actually saw.
@@ -592,8 +604,12 @@ class CognitiveContextOrchestrator:
         }
         if route_memory_enabled(request.route):
             plan = self.memory_query(request.user_input) if not restricted else None
-            optional["memory"] = (block("memory", (), reason="current_input_only") if restricted
-                                  else self.live_memory_block(request, policy, timestamp, conversation, plan=plan))
+            oral = plan and progress_dialogue.adjacent_account(plan.progress, conversation.units, timestamp)
+            if restricted or oral:
+                reason = "current_input_only" if restricted else "recent_owner_account"
+                optional["memory"] = block("memory", (), reason=reason)
+            else:
+                optional["memory"] = self.live_memory_block(request, policy, timestamp, conversation, plan=plan)
             # History is newest first. Do not let a prior arrangement supply
             # the activity name for this one, or skip across it to older turns.
             roots = {u.reference["progress_root"] for u in optional["memory"].units
@@ -601,7 +617,8 @@ class CognitiveContextOrchestrator:
             if plan and plan.progress and plan.progress.field == "occasion":
                 # Never let a previous answer fill a missing fact on an
                 # occasion switch, even when the lookup returned nothing.
-                limit, reason = 0, "independent_occasion" if conversation.units else None
+                limit = 1 if oral else 0
+                reason = "independent_occasion" if len(conversation.units) > limit else None
             else:
                 limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)
             if reason:

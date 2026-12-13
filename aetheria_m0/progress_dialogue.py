@@ -17,6 +17,12 @@ OMITTED_CHOICE = re.compile(
     REPORTED_SPEECH.pattern + r"了?[，,]我(?:才|就)(?:决定)?(?:留下了?|留在家里?|待在家里?|没出门|不去了?)"
     r"(?:[。，,](?:不过|其实|可)?我(?:还是|还)?(?:挺|很|有点)?想去(?:看看)?的?)?[。！!]?"
 )
+# A single, short interruption may be skipped only on an explicit return.
+PAUSE = re.compile(
+    r"(?:(?:等(?:我)?一?下|等会儿?|稍等)[，,])?我(?:先)?去"
+    r"(?:[倒接喝泡][一杯点口]{0,3}[茶水]|把[茶水]倒掉|洗个?手|开个?门|接个?电话)"
+    r"(?:[，,](?:凉透了|马上回来|一会儿?回来))?[。！!]?"
+)
 REFERENCE_QUESTION = re.compile(r"(?:你觉得|你知道)?我(?:说的|指的)是?谁(?:呀|吧|吗)?[？?]?")
 RESUME = re.compile(rf"(?:还是说|说回|就是|我指的是){progress.REFERENCE}事?[。！!]?")
 REPORT_QUESTION = re.compile(r"[他她](?:当时|那时)?(?:怎么(?:跟我)?说的|(?:跟我)?说了什么)(?:来着)?[？?]?")
@@ -183,6 +189,25 @@ def resolve(db, scope, subject, query, rows, now, dependencies):
     if result:
         dependencies.extend(chain[:chain.index(result[0])+1])
     return result
+
+
+def adjacent_account(query, turns, now):
+    """Only the immediately preceding user statement can stand on its own."""
+    if not turns or not query or query.field != "occasion" or query.phase in progress.PAIRS:
+        return False
+    turn = turns[0]
+    if (turn.generated_at is None or not 0 <= now - turn.generated_at <= FOCUS_MS
+            or not turn.reference["assistant_included"] or turn.occasion_refs or turn.narrative_roots):
+        return False
+    first = turn.value["entries"][0]
+    if first["role"] != "user":
+        return False
+    entry = progress.parse(first["text"])
+    if not entry or entry.kind != "occasion":
+        return False
+    phase = "purpose" if query.phase == "doubt" else query.phase
+    return (entry.unit == progress.occasion_key(phase, query.cue) if query.cue
+            else entry.unit.startswith(phase + "."))
 
 
 def history_limit(text, turns, roots, now):

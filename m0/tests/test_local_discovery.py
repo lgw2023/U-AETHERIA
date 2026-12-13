@@ -688,6 +688,78 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
             self.grant()
         self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
 
+    async def test_occasion_resume_after_a_pause_requires_the_actual_visible_focus(self):
+        want, miss, mood = await self.narrative(
+            "那次集市，" + self.purpose, "那次集市，我没去，因为临时加班。",
+            "那次集市，想了想，更多的是好奇，也没觉得遗憾。")
+        start = "那次集市，我当时想看什么，是什么心情？"
+        follow = "说回来，那后来怎么没去呢？"
+        pause = "等我一下，我去接杯水。"
+        self.ask_account(start, [want, mood], new=True)
+        self.ask_account(pause)
+        self.ask_account(follow, miss)
+        saved = self.last_context()["cognitive_manifest"]["included_refs"]["memory"]
+        self.assertEqual({s["memory_id"] for s in saved[0]["progress_sources"]}, {want[0], mood[0]})
+        for side in ("那次茶会呢？", "小宋说他去跑步了。", "我去另一场市集了。", "只看本条。我去倒杯水。"):
+            self.ask_account(start, [want, mood], new=True)
+            self.ask_account(side)
+            self.ask_account(follow)
+        self.ask_account(start, [want, mood], new=True)
+        self.ask_account(pause)
+        self.now += 601_000
+        self.ask_account(follow)
+        self.ask_account(start, [want, mood], new=True)
+        self.ask_account(pause)
+        self.recall(mood[0], 1, False)
+        self.ask_account(follow)
+
+
+    async def test_occasion_no_show_is_not_a_change_of_heart(self):
+        purpose, miss = await self.narrative("那次集市，" + self.purpose, "那次集市，我后来没去，因为半路下雨了。")
+        doubt = "那我是不是压根不想去啊？"
+        self.ask_account(doubt, new=True)
+        self.ask_account("那次集市，我后来为什么没去？", miss)
+        self.ask_account(doubt, purpose)
+        self.recall(miss[0], 1, False)
+        self.ask_account(doubt)
+        self.ask_account("那我是不是一直都不喜欢这个？", new=True)
+
+
+    async def test_occasion_explanation_can_be_unrelated_to_seeing_an_object(self):
+        purpose, miss = await self.narrative("那场音乐节，我当时想去，是因为想陪妹妹听她第一次现场演出。",
+                                              "那场音乐节，我后来没去，因为半路下雨了。")
+        self.ask_account("那场音乐节，我当时为什么想去？", purpose, new=True)
+        self.ask_account("那后来怎么没去呢？", miss)
+        self.ask_account("那场音乐节，我当时想去看什么？", new=True)
+
+    async def test_occasion_ambiguous_or_withdrawn_versions_do_not_complete_a_pair(self):
+        start, alternative, end = await self.narrative(
+            "那场集市，" + self.purpose, "那场集市，我想去是因为想找旧唱片。", "那次集市，我没去，因为下雨了。")
+        pair = "那次集市，我一开始为什么想去，后来又为什么没去？"
+        self.ask_account(pair, new=True)
+        self.recall(alternative[0], 1, False)
+        self.ask_account(pair, new=True)
+        self.review_account(alternative[0], "forget")
+        self.ask_account(pair, [start, end], new=True)
+        correction = "那次集市，我没去，因为得临时加班。"
+        self.review_account(end[0], "correct", content=correction)
+        self.ask_account(pair)
+        self.recall(end[0], 2, True)
+        self.ask_account(pair, [start, (end[0], 2, correction)])
+        self.review_account(start[0], "forget")
+        self.ask_account(pair)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+
+
+    async def test_occasion_direct_oral_explanation_does_not_need_a_memory(self):
+        await self.narrative("那次市集，我没去，因为下雨了。")
+        self.ask_account("那次茶会，我没去，因为要接站。", new=True)
+        self.ask_account("那后来怎么没去呢？")
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        self.ask_account("那次晚会，我为什么没去？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+
+
     def test_new_occasion_syntax_requires_a_new_discovery_review(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-8"):
             self.grant()

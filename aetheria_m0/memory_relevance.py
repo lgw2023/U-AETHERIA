@@ -4,7 +4,7 @@ import re
 
 from . import named_event, narrative, progress_event, shared_scene, turn_privacy
 
-VERSION = "zh-topic-phrase-v17"
+VERSION = "zh-topic-phrase-v18"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
