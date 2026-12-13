@@ -370,3 +370,22 @@ test('uncertainty about another motive does not erase a known practical reason',
   assert.match(prompt, /明确的用途.*另一种动机/)
   assert.doesNotMatch(prompt, /毕业那年|旧相机/)
 })
+
+test('a listening request is scoped to the speaker and yields to a fresh invitation', () => {
+  const user = text => ({ entries: [{ role: 'user', text }] })
+  const listen = '我只是想说说，你听我说就行。'
+  const current = conversationInstructions(doc, listen)
+  assert.match(current, /不替对方命名情绪/)
+  assert.doesNotMatch(current, /先问一句指哪一次|先给简短解释/)
+  const previous = { ...doc, turns: [user(listen)] }
+  assert.match(conversationInstructions(previous, '后来就又放回去了。'), /不替对方命名情绪/)
+  for (const text of ['说话吧。换你会怎么选？', '听我说完了，现在你拿主意。', '你怎么想', '我还没说完，先帮我算一下。']) {
+    assert.doesNotMatch(conversationInstructions(previous, text), /不替对方命名情绪/)
+  }
+  for (const text of ['她说听我说就行。', '如果我说听我说就行呢？', '“听我说就行”怎么翻译？']) {
+    assert.doesNotMatch(conversationInstructions(doc, text), /不替对方命名情绪/)
+  }
+  const assistant = { entries: [{ role: 'assistant', text: listen }] }
+  assert.equal(conversationInstructions({ ...doc, turns: [assistant] }, '后来又放回去了。'),
+    conversationInstructions(doc, '后来又放回去了。'))
+})

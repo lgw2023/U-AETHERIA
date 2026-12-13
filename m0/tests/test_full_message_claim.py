@@ -16,6 +16,21 @@ def fact(quote, topic="schedule.routine", **fields):
 
 
 class FullMessageClaimTests(unittest.TestCase):
+    def test_shared_episode_keeps_a_negated_action_with_the_actual_result(self):
+        start = "我们第一次一起去植物园，"
+        result = "我没买票，在外面等了一会儿。"
+        text = start + result
+        item = parse_result(fact(text, "interaction.progress"), text, source_id="source").claim
+        self.assertEqual(item.content, text)
+        self.assertTrue(item.topic.startswith("interaction.progress.scene."))
+        for bad in (result, start + "我没买票，在外面等一会儿。", "据说" + text,
+                    start + "我没买票，可能在门口等了一会儿。", start + "我没去，在路边等了一会儿吧。",
+                    start + "我没买票，我打算在外面等一会儿。", start + "我没买票，建议在外面等一会儿。"):
+            with self.subTest(bad=bad), self.assertRaises(Rejected):
+                parse_result(fact(bad, "interaction.progress"), bad, source_id="source")
+        with self.assertRaises(Rejected):
+            parse_result(fact(result, "interaction.progress"), text, source_id="source")
+
     def test_shared_episode_requires_an_actual_outcome_and_whole_statement(self):
         from aetheria_m0 import progress_event
         first = "我们第一次一起在江边等落日，结果下雨了，我有点失落。"

@@ -506,6 +506,12 @@ class CognitiveContextOrchestrator:
         if previous["role"] != "user" or current_only(previous["text"]):
             return terms
         refs = original["included_refs"].get("memory", ())
+        if terms.progress and terms.progress.phase in ("kept_detail", "kept_follow") and not refs:
+            found = progress_dialogue.found_followup(previous["text"], terms.progress)
+            if found:
+                return RecallQuery((), (), (), progress=found)
+        if terms.progress and terms.progress.phase == "kept_detail":
+            return terms
         plan = self.memory_query(previous["text"])
         if (not refs and terms.progress and terms.progress.field == "occasion"
                 and not terms.progress.cue):
@@ -578,6 +584,8 @@ class CognitiveContextOrchestrator:
         memories = self.store.memory_projection.relevant(scope, permission, subject, terms, timestamp,
                                                         recipient=recipient, recall_binding=binding,
                                                         dependencies=dependencies)
+        if not memories and terms.progress and terms.progress.field == "scene" and terms.progress.root:
+            return block("memory", (), reason="missing_scene")
         # Keep one authorized conversation turn to identify the event when
         # only the requested detail is unknown. Never do this for a switch.
         if (not memories and terms.progress and terms.progress.focus and plan.progress
@@ -665,7 +673,15 @@ class CognitiveContextOrchestrator:
                      if u.reference.get("progress_field") == "narrative"}
             item_detail = (progress_event.ITEM_DETAIL.fullmatch(request.user_input.strip())
                            and any(u.reference.get("progress_field") == "occasion" for u in optional["memory"].units))
-            if item_detail or (plan and plan.progress and plan.progress.field == "occasion"):
+            sharing = plan and plan.progress and plan.progress.phase == "kept_detail"
+            scene_switch = shared_scene.FOLLOW.fullmatch(request.user_input.strip()) and (
+                optional["memory"].empty_reason == "missing_scene"
+                or any(u.reference.get("progress_field") == "scene" for u in optional["memory"].units))
+            if scene_switch:
+                # The preceding occasion is an audited dependency, not an
+                # answer about this period, even when this period is missing.
+                limit, reason = 0, "independent_occasion"
+            elif item_detail or (plan and plan.progress and plan.progress.field == "occasion" and not sharing):
                 # Never let a previous answer fill a missing fact on an
                 # occasion switch, even when the lookup returned nothing.
                 # A short clarification needs the user's actual question.
@@ -678,7 +694,12 @@ class CognitiveContextOrchestrator:
                 reason = "independent_occasion" if len(conversation.units) > limit else None
             else:
                 limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)
-            if optional["memory"].empty_reason == "occasion_question_only":
+            # Unmatched details remain ordinary conversation. A match needs
+            # only the owner's opener, never the assistant's previous guess.
+            if (optional["memory"].empty_reason == "occasion_question_only"
+                    or (sharing and optional["memory"].units)):
+                if sharing and len(conversation.units) > 1:
+                    skipped["independent_occasion"] = len(conversation.units) - 1
                 prior = conversation.units[0]
                 source = self.store.db.execute("""
                     SELECT source_event_id FROM experience_sources

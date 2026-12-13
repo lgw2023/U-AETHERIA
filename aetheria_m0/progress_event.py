@@ -121,6 +121,10 @@ KEPT = re.compile(
     r"[，,](?:是)?因为(?P<reason>[一-鿿]{2,28})(?:[，,][一-鿿]{1,8}(?:方便|顺手|合适|好用))?"
     r"(?:[。](?P<detail>[一-鿿]{2,12}的那[一-鿿]{2,10})我(?:也|倒是)?(?:确实)?(?:挺|很)?喜欢)?[。！!]?"
 )
+ATTRIBUTED_DETAIL = re.compile(
+    r"(?P<actor>[一-鿿]{2,3}?)(?:当年|那时|当时|以前)(?P<work>[一-鿿]{1,3}的[一-鿿]{1,6}?)"
+    r"(?:还真|还挺|真的|真是|确实)[一-鿿]{1,6}[。！!]?"
+)
 ITEM_DETAIL = re.compile(rf"(?:就是|我说的是)?([一-鿿]{{2,12}})那({MEASURE})[。！!]?")
 # A suggested motive is a question, never an account. There is no item
 # name here, so this form cannot select a record by itself.
@@ -336,6 +340,25 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
     No new story is persisted. Missing or competing evidence vetoes the
     whole comparison, even when one of the entries is not authorized.
     """
+    if query.phase == "kept_detail":
+        # Accept omission of 旧 only with independent corroboration. Even
+        # an unavailable competitor vetoes the choice, without reading it.
+        if not query.cue or not query.anchor:
+            return []
+        name = query.cue
+        if not name[1:].startswith(("旧", "新")):
+            def exists(item):
+                prefix = occasion_key("kept", item)
+                return _active(db, scope, subject, f"{TOPIC}.occasion.{prefix}.*")
+
+            # A shorter name cannot distinguish the old and new versions.
+            old = name[:1] + "旧" + name[1:]
+            exact = exists(name)
+            if exists(name[:1] + "新" + name[1:]) or (exact and exists(old)):
+                return []
+            if not exact:
+                name = old
+        query = Query("occasion", phase="kept", cue=name, anchor=query.anchor)
     item_version = None
     if query.phase == "kept_follow":
         if len(query.focus) != 1 or not query.cue:
@@ -387,6 +410,17 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
         entry = parse(row["content"])
         if not entry or not row["topic"].startswith(entry.prefix):
             return []
+        if phase == "kept" and query.anchor:
+            account = KEPT.fullmatch(row["content"])
+            if not account or account["detail"]:
+                return []
+            # A shortened noun needs corroboration in the separate use
+            # clause. A prefix alone could refer to another object.
+            detail = re.sub(r"^(?:正面|背面|上面|里面|底下|边上)?有", "", account["reason"])
+            use = row["content"][account.end("reason"):]
+            if detail != query.anchor and not (
+                    detail[:-1] == query.anchor and query.anchor[-1] in use):
+                return []
         if item_version:
             account = KEPT.fullmatch(row["content"])
             if (row["id"], row["version"]) != item_version or not account or account["detail"]:

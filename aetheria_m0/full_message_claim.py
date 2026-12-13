@@ -16,7 +16,7 @@ from .proactive_generation import LINK
 LEGACY_PURPOSE = "local_full_message"
 LEGACY_RULES = "local-full-message-zh-1"
 PURPOSE = "api_full_message"
-RULES = "api-full-message-zh-13"
+RULES = "api-full-message-zh-14"
 CHAR_LIMIT = 1000
 BYTE_LIMIT = 4096
 VALUE_LIMIT = 180

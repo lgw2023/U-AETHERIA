@@ -830,6 +830,119 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.last_context()["included_turns"], 0)
 
 
+    async def test_sharing_correction_keeps_first_visit_separate_from_later_action(self):
+        first, later = await self.narrative(
+            "我们第一次一起去那家茶馆，我只在门外等了一会儿。",
+            "后来我们又去那家茶馆，我进门喝了一杯茶。")
+        query = "第一次去那家茶馆，发生了什么？"
+        self.ask_account(query, first, new=True)
+        self.ask_account("那后来呢？", later)
+        previous = self.last_context()
+        revised = "我们第一次一起去那家茶馆，我没进去，在门口站了一会儿。"
+        self.review_account(first[0], "correct", content=revised)
+        from aetheria_m0 import history
+        self.assertFalse(history.snapshot_live(self.store, self.other, previous))
+        self.ask_account(query, new=True)
+        self.recall(first[0], 2, True)
+        corrected = first[0], 2, revised
+        self.ask_account(query, corrected, new=True)
+        self.ask_account("那后来呢？", later)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("那第一次呢？", corrected)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("那第二次呢？")
+        self.assertEqual(self.last_context()["included_turns"], 0)
+
+    def test_new_scene_result_requires_a_new_discovery_review(self):
+        with patch.object(full_message_claim, "RULES", "api-full-message-zh-13"):
+            self.grant()
+        self.assertEqual(self.cmd("status")["full_message_api"]["state"], "binding_changed")
+        self.driver.tick()
+        self.assertIsNone(self.driver.grant(self.driver.current(self.scope)))
+        self.assertFalse(self.sent)
+
+    async def test_sharing_two_owner_cues_match_one_approved_reason(self):
+        one, other = await self.narrative(
+            "那张旧照片我还留着，是因为背面有姑姑写的字迹。",
+            "我留着那张旧明信片，是因为背面有姑姑写的字迹。")
+        self.ask_account("今天又翻到那张照片了。", new=True)
+        self.ask_account("姑姑当年写的字还真挺清楚。")
+        self.ask_account("今天又翻到那张照片了。", new=True)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("姑姑当年写的字迹还真挺清楚。", one)
+        refs = self.last_context()["cognitive_manifest"]["included_refs"]
+        self.assertFalse(refs["conversation"][0]["assistant_included"])
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        self.ask_account("刚才程序又报错了。")
+        self.ask_account("说回来，那个字我还是认不全。")
+        self.ask_account("刚才又找到了那张旧明信片。", new=True)
+        self.ask_account("我为什么还留着它？", other)
+        self.ask_account("我为什么还留着它？", new=True)
+
+    async def test_sharing_abbreviation_needs_a_second_cue_in_the_use_clause(self):
+        one, = await self.narrative("我留着那本旧相册，是因为里面有哥哥写的歌谱，学歌方便。")
+        self.ask_account("今天又翻到那本相册了。", new=True)
+        self.ask_account("哥哥当时写的歌还挺好听。", one)
+
+    async def test_sharing_missing_competing_or_stale_cues_do_not_search_by_actor(self):
+        source = "我留着那枚旧印章，是因为上面有叔叔刻的字。"
+        one, = await self.narrative(source)
+        start = "今天又找到了那枚印章。"
+        follow = "叔叔当时刻的字还挺好看。"
+        self.ask_account(follow, new=True)
+        for opener in ("只看本条。" + start, "他说" + start, "如果" + start, "今天又找到了那枚徽章。"):
+            self.ask_account(opener, new=True)
+            self.ask_account(follow)
+        for detail in ("伯伯当时刻的字还挺好看。", "只看本条。" + follow, "听说" + follow, "叔叔刻的画还挺好看。"):
+            self.ask_account(start, new=True)
+            self.ask_account(detail)
+        self.ask_account(start, new=True)
+        self.now += 600001
+        self.ask_account(follow)
+        self.ask_account(start, new=True)
+        self.ask_account(follow, one)
+        self.next_source_room()
+        cid = await self.progress(source.replace("旧印章", "印章"))
+        self.review_account(cid, "accept")
+        self.ask_account(start, new=True)
+        self.ask_account(follow)
+
+    async def test_sharing_rechecks_receipts_and_correction_before_using_either_turn(self):
+        from aetheria_m0 import history
+        source = "我留着那块旧木板，是因为上面有弟弟刻的花纹。"
+        start = "今天又翻到那块旧木板了。"
+        follow = "弟弟当年刻的花纹还真细。"
+        await self.narrative()
+        cid = await self.progress(source)
+
+        def pair(expected=None):
+            self.ask_account(start, new=True)
+            self.ask_account(follow, expected)
+            return self.last_context()
+
+        pair()
+        mid = self.review_account(cid, "accept")["memory_id"]
+        pair()
+        self.recall(mid, 1, True)
+        saved = pair((mid, 1, source))
+        self.assertTrue(history.snapshot_live(self.store, self.other, saved, dispatch=True))
+        self.ask_account("刚才说到哪儿了？")
+        indirect = self.last_context()
+        self.recall(mid, 1, False)
+        for snap in (saved, indirect):
+            self.assertFalse(history.snapshot_live(self.store, self.other, snap, dispatch=True))
+        pair()
+        self.recall(mid, 1, True)
+        self.assertFalse(history.snapshot_live(self.store, self.other, saved, dispatch=True))
+        revised = source.replace("上面", "背面")
+        self.review_account(mid, "correct", content=revised)
+        pair()
+        self.recall(mid, 2, True)
+        saved = pair((mid, 2, revised))
+        self.review_account(mid, "forget", 2)
+        self.assertFalse(history.snapshot_live(self.store, self.other, saved))
+        pair()
+
     async def test_occasion_kept_reason_rechecks_exact_owner_quote_for_a_suggested_motive(self):
         from aetheria_m0 import history
         one, other = await self.narrative(

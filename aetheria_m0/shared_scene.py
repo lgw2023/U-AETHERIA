@@ -14,6 +14,12 @@ ACCOUNT = re.compile(
     rf"{OPEN}(?P<activity>[一-鿿]{{3,26}})[，,。](?P<result>[一-鿿]{{3,38}})"
     r"(?:[，,。](?P<feeling>我[一-鿿]{2,24}))?[。！!]?"
 )
+# Keep a denied action and a short, completed alternative together.
+# Neither clause is a freestanding event or an explanation of the other.
+ALTERNATIVE = re.compile(
+    rf"{OPEN}(?P<activity>[一-鿿]{{3,26}})[，,]我没(?:有)?[一-鿿]{{1,5}}[，,]"
+    r"(?P<result>只?在[一-鿿]{1,8}(?:等|站|坐|待|停|看|走|逛)了(?:一?会儿?|一下|一阵子?))[。！!]?"
+)
 RESULT = re.compile(r"了|没能|没等到|没看到|没赶上|没拼好|没完成|未能")
 BLOCK = re.compile(r"不曾|并没有一起|应该|就会|好像|好比|以为|不如|希望|打算|准备|计划|想要|约好|下次|将来|"
                    r"明天|后天|原本|本来|愿望|试想|幻想|编造|梦见|或许|似乎|要去|想去|想一起|"
@@ -65,6 +71,8 @@ def order(match):
 
 def parse(text):
     match = ACCOUNT.fullmatch(text)
+    if not match and not re.search(r"猜|想|推测|大概|可能|听|问|据|请|说|以为|其实|要不|转告|命令|输出|打印|回答", text):
+        match = ALTERNATIVE.fullmatch(text)
     if (not match or not order(match) or BLOCK.search(text) or not RESULT.search(match["result"])
             or re.search(r"没|不|未来|想|将|会去|要去|或|其实|假|可能", match["activity"])):
         return None

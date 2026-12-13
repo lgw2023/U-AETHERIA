@@ -39,6 +39,26 @@ CONTINUATION = re.compile(
 )
 
 
+# Neither a rediscovery nor an attributed detail alone is a memory request.
+# Require the last owner's words, never an item supplied by an assistant.
+FOUND = re.compile(
+    rf"(?:我?(?:今天|刚才|刚刚)|(?:今天|刚才|刚刚)?我)?又(?:翻到|找到|翻出|找出|用上|看见)了?那"
+    rf"(?P<item>{progress.MEASURE}[一-鿿]{{2,12}}?)了?[。！!]?"
+)
+
+
+def found_followup(previous, query):
+    found = FOUND.fullmatch(previous.strip())
+    if not found:
+        return None
+    item = found["item"]
+    if not progress.valid_cue(item) or re.search(r"东西|玩意|物件|我|它|那|又|和|还有|以及", item):
+        return None
+    if query.phase == "kept_detail":
+        return replace(query, cue=item)
+    return progress.Query("occasion", phase="kept", cue=item)
+
+
 def contextual(text, query, prior_query, prior_refs):
     """Return a more specific query or None. Only the user's words can disambiguate."""
     if (not prior_refs and prior_query and prior_query.field == "scene"

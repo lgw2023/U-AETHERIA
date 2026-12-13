@@ -4,7 +4,7 @@ import re
 
 from . import named_event, narrative, progress_event, shared_scene, turn_privacy
 
-VERSION = "zh-topic-phrase-v24"
+VERSION = "zh-topic-phrase-v25"
 MAX_ELIGIBLE = 512
 VM_BUDGET = 500_000
 # Each registry entry separates general questions from specific values. Asking about
@@ -159,6 +159,15 @@ class LocalKeywordQuery:
         # pronoun still requires an adjacent, approved owner account.
         if progress_event.KEPT_FOLLOW.fullmatch(text):
             return RecallQuery((), (), (), progress=progress_event.Query("occasion", phase="kept_follow"))
+        if detail := progress_event.ATTRIBUTED_DETAIL.fullmatch(text):
+            phrase = detail["actor"] + detail["work"]
+            if (progress_event.valid_cue(phrase) and not re.search(
+                    r"^听|据|猜|想|认为|看来|大概|或许|估计|应该|转述|似乎|不许|假装|比如|假定|指令|说|问|[吗呢吧]", text)):
+                # A detail alone has no item key. Only an adjacent owner
+                # statement can supply it, after the normal history checks.
+                return RecallQuery((), (), (), progress=progress_event.Query(
+                    "occasion", phase="kept_detail", anchor=phrase))
+            return RecallQuery((), (), ())
         if not OTHER.search(text) and not BENEFICIARY.search(text):
             progress = progress_event.lookup(text)
             if progress and (not NON_RECALL.search(text) or progress.phase in ("change", "reason", "absence", "purpose", "comparison", "kept")):
