@@ -1,4 +1,4 @@
-"""R23 local acceptance runner. The app gets one origin and no product state."""
+"""R24 local acceptance runner. The app gets one origin and no product state."""
 
 import argparse
 import gc
@@ -134,6 +134,20 @@ def app(binary, config, out, channel):
             if k in os.environ
         }
         parent, child = socket.socketpair()
+        if config["options"]["responseBuffer"]:
+            parent.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 131072)
+            child.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 131072)
+        actual = {
+            name: {
+                key: sock.getsockopt(socket.SOL_SOCKET, opt)
+                for key, opt in (
+                    ("send", socket.SO_SNDBUF),
+                    ("receive", socket.SO_RCVBUF),
+                )
+            }
+            for name, sock in (("server", parent), ("client", child))
+        }
+        (out / "buffers.json").write_text(json.dumps(actual))
         config["channel"] = child.fileno()
         worker = threading.Thread(target=channel, args=(parent,))
         worker.start()
@@ -248,12 +262,23 @@ def main():
     parser.add_argument("--pose", choices=["http", "direct"], default="http")
     parser.add_argument("--frozen", type=Path)
     parser.add_argument("--budget", type=int, choices=range(26), default=0)
+    parser.add_argument("--window-stream", action="store_true")
+    parser.add_argument("--response-buffer", action="store_true")
     parser.add_argument("--warm", action="store_true")
     parser.add_argument("--chrome", action="store_true")
     parser.add_argument(
         "--close", action="store_true", help="Use one HTTP/1.0 connection per request"
     )
     args = parser.parse_args()
+    if args.window_stream and (
+        args.chrome
+        or args.mode != "mixed"
+        or args.width != 564
+        or not 0 < args.seconds <= 60
+    ):
+        parser.error(
+            "marked window sampling is limited to short 564-point native mixed runs"
+        )
     out = args.out.resolve()
     out.mkdir(parents=True, mode=0o700)
     options = dict(
@@ -261,6 +286,8 @@ def main():
         pixels=args.pixels,
         pose=args.pose,
         budget=args.budget,
+        responseBuffer=args.response_buffer,
+        windowStream=args.window_stream,
         width=args.width,
         warm=args.warm,
         fast=args.fast,

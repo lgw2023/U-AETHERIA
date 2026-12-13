@@ -9,4 +9,4 @@ git -C "$repo" show "$rev:spikes/avatar/pet/Geometry.hpp" > "$1/Geometry.hpp"
 git -C "$repo" show "$rev:spikes/avatar/pet/PetWindow.mm" |
   sed -n '/^@interface PetPanel : NSPanel/,/^@interface PetController :/ { /^@interface PetController :/!p; }' > "$1/PetPanel.inc"
 xcrun clang++ -std=c++17 -fobjc-arc -O2 -Wall -Wextra -I "$1" -framework AppKit -framework WebKit \
-  -framework ScreenCaptureKit -framework CoreGraphics -framework QuartzCore -framework Metal Candidate.mm -o "$1/R23"
+  -framework CoreMedia -framework CoreVideo -framework ScreenCaptureKit -framework CoreGraphics -framework QuartzCore -framework Metal Candidate.mm -o "$1/R24"

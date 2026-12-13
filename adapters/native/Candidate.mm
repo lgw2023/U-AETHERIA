@@ -41,6 +41,7 @@ static void save(CGImageRef image, NSString *path) {
 }
 static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.size.width), @(r.size.height) ]; }
 
+#include "WindowStream.inc"
 #include "MetalOutput.inc"
 
 @interface Candidate
@@ -58,6 +59,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     BOOL _live, _finishing, _ready;
     NSView *_stage;
     MetalOutput *_output;
+    WindowStream *_stream;
     NSString *_folder;
     NSTimer *_health;
     double _last;
@@ -127,7 +129,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                             NSWindowStyleMaskMiniaturizable
                     backing:NSBackingStoreBuffered
                       defer:NO];
-    _panel.title = @"栖光 · R23 隔离候选";
+    _panel.title = @"栖光 · R24 隔离候选";
     _panel.opaque = NO;
     _panel.backgroundColor = NSColor.clearColor;
     _panel.hasShadow = NO;
@@ -156,7 +158,19 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                                                   (void)timer;
                                                   [weak health];
                                                 }];
-    [self load];
+    if ([_config[@"options"][@"windowStream"] boolValue]) {
+        [_panel orderFrontRegardless];
+        _stream = [WindowStream new];
+        _last = CACurrentMediaTime();
+        [_stream start:_panel
+                 ready:^(BOOL ok) {
+                   if (ok)
+                       [self load];
+                   else
+                       [self finish:8];
+                 }];
+    } else
+        [self load];
 }
 - (void)clamp {
     NSRect r = _panel.screen.visibleFrame, f = _panel.frame;
@@ -217,6 +231,14 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
         return;
     _finishing = YES;
     [_health invalidate];
+    if (_stream) {
+        [_stream stop:^{
+          [self closePanel:code];
+        }];
+    } else
+        [self closePanel:code];
+}
+- (void)closePanel:(int)code {
     [self detach];
     [_cover orderOut:nil];
     [_panel close];
@@ -490,6 +512,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
         _output.failed = ^{
           [owner finish:7];
         };
+        _output.marked = _stream != nil;
         _output.serial = [_config[@"options"][@"pixels"] isEqual:@"serial"];
         _output.pressure =
             [@[ @"pressure", @"fault", @"exitTest", @"disconnect" ] containsObject:_config[@"mode"]];
@@ -536,10 +559,10 @@ int main() {
                          error:nullptr];
         if (!config)
             return 1;
-        logger = dispatch_queue_create("r23.log", DISPATCH_QUEUE_SERIAL);
+        logger = dispatch_queue_create("r24.log", DISPATCH_QUEUE_SERIAL);
         capacity = dispatch_semaphore_create(1024);
         setvbuf(stdout, nullptr, _IOFBF, 65536);
-        io = dispatch_queue_create("r23.io", dispatch_queue_attr_make_with_qos_class(
+        io = dispatch_queue_create("r24.io", dispatch_queue_attr_make_with_qos_class(
                                                  DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
         channel = [config[@"channel"] intValue];
         int yes = 1;

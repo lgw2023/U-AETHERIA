@@ -8,7 +8,7 @@
 @property NSInteger generation;
 @property NSInteger sequence;
 @property NSInteger epoch;
-@property BOOL audit, serial, pressure, preparing;
+@property BOOL marked, audit, serial, pressure, preparing;
 @property NSInteger budget;
 @property(copy) dispatch_block_t failed;
 @property(copy) NSString *session;
@@ -116,7 +116,7 @@
     }
 
     CAMetalLayer *surface = _surface;
-    BOOL audit = _audit;
+    BOOL audit = _audit, marked = _marked;
     BOOL serial = _serial;
     _busy[slot] = _preparing = YES;
     stamp[@"accepted"] = @(CACurrentMediaTime() * 1000);
@@ -161,6 +161,8 @@
                   dst[3] = a;
               }
           }
+          if (marked)
+              markFrame(buffer.contents, stride, seq);
           stamp[@"converted"] = @(CACurrentMediaTime() * 1000);
           if (audit) {
               CC_SHA256_CTX ctx;

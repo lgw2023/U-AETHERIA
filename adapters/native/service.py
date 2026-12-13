@@ -123,10 +123,12 @@ def server_for(
             stats["retired"] += 1
         return data
 
-    def written(msg, size, accepted):
-        done = ms()
+    def written(msg, size, accepted, detail=None):
+        done = ms() if detail is None else detail[6]
         with lock:
-            writes.append([msg.get("session"), msg.get("id"), size, accepted, done])
+            writes.append(
+                [msg.get("session"), msg.get("id"), size, accepted, done, detail]
+            )
             if len(writes) >= 100:
                 archive.offer(list(writes))
                 writes.clear()
@@ -135,13 +137,21 @@ def server_for(
     def pipe(conn):
         nonlocal slot
         with conn, conn.makefile("rb") as stream:
-            while line := stream.readline(4097):
+            while True:
+                # The request has no length prefix. Observe first buffered data
+                # and the newline separately; peek can already contain the body.
+                waiting = ms()
+                if not stream.peek(1):
+                    return
+                first = ms()
+                line = stream.readline(4097)
                 accepted = ms()
                 if len(line) > 4096 or not line.endswith(b"\n"):
                     return
                 msg = json.loads(line)
                 pose = "ticket" not in msg
                 with lock:
+                    cpu0 = time.thread_time_ns()
                     begin = ms()
                     if pose:
                         try:
@@ -154,15 +164,42 @@ def server_for(
                             data = slot[2]
                             slot = None
                     end = ms()
+                    cpu1 = time.thread_time_ns()
                 raw = data or b""
                 if pose and data:
+                    encoding = ms()
                     body = pack(data)
                     encoded = ms()
                     raw = encode([accepted, begin, end, encoded, ms()]) + b"\n" + body
+                cpu2 = time.thread_time_ns()
+                header = ms()
                 conn.sendall(struct.pack("!I", len(raw)))
+                sent = ms()
+                cpu3 = time.thread_time_ns()
+                sending = ms()
                 conn.sendall(raw)
+                done = ms()
                 if pose and data:
-                    written(msg, len(body), accepted)
+                    cpu4 = time.thread_time_ns()
+                    written(
+                        msg,
+                        len(body),
+                        accepted,
+                        [
+                            waiting,
+                            first,
+                            encoding,
+                            header,
+                            sent,
+                            sending,
+                            done,
+                            (cpu1 - cpu0) / 1e6,
+                            (cpu2 - cpu1) / 1e6,
+                            (cpu3 - cpu2) / 1e6,
+                            (cpu4 - cpu3) / 1e6,
+                            len(raw),
+                        ],
+                    )
 
     class Local(FullBodyWorkshop):
         protocol_version = "HTTP/1.1" if persistent else "HTTP/1.0"

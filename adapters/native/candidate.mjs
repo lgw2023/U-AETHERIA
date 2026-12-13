@@ -314,6 +314,7 @@ export class Candidate {
         raw = result.body;
         row.server = result.trace;
         row.nativePose = result.native;
+        row.wire = result.wire;
       } else {
         const r = await fetch('/pose', { method: 'POST', body });
         row.headers = now();

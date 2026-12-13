@@ -235,7 +235,7 @@ def timing(out):
     transfer = {
         (s, i): (n, a, d)
         for chunk in chunks
-        for s, i, n, a, d in chunk
+        for s, i, n, a, d, *_ in chunk
         if i is not None
     }
     receipts = defaultdict(list)
