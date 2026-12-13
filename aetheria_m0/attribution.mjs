@@ -10,7 +10,7 @@ const markers = [
   ['否定用语', /还没|尚未|没(?:有)?[\u4e00-\u9fff]{1,6}(?:过|呢|[。，”])|从没/],
 ]
 const quotes = /“[^”]*”|「[^」]*」|‘[^’]*’|"[^"]*"/gu
-const hypothetical = /^(?:所以|假如|如果|要是|假设|万一|比如|会不会|是不是|难道)/
+const hypothetical = /^(?:所以|那就|也就是说|假如|如果|要是|假设|万一|比如|会不会|是不是|难道)/
 const asks = /谁|哪位|哪个人|是否|有没有|了没|是吗|对[吧吗]|吗|[？?]/
 
 function questions(text) {
@@ -18,6 +18,7 @@ function questions(text) {
   const result = []
   for (const part of plain.split(/[，,。；！!、\n]/u)) {
     if (!asks.test(part)) continue
+    if (/谁[也都]/.test(part)) continue
     if (/谁|哪位|哪个人/.test(part)) {
       if (/提议|提出|想的|主意|建议|想到|先说/.test(part)) result.push('提议')
       else if (/答应|承诺|保证/.test(part)) result.push('承诺')
@@ -31,11 +32,11 @@ function questions(text) {
   return result.slice(0, 6)
 }
 
-function sourceHints(text) {
+function sourceStatements(text) {
   // Keep assertions before a follow-up question. A question inside quoted
   // speech is not an assertion by its reporter.
   const quoted = []
-  const masked = text.replace(quotes, q => {
+  const masked = text.replaceAll('\0', ' ').replace(quotes, q => {
     quoted.push(asks.test(q) ? '' : q)
     return '\0'
   })
@@ -49,14 +50,38 @@ function sourceHints(text) {
       if (!conditional && !asks.test(clause)) statements.push(restored)
     }
   }
-  return markers.filter(([, re]) => statements.some(s => re.test(s))).map(([tag]) => tag)
+  return statements
 }
 
-export function attributionPlan(turns, text) {
+// Compare a short prospective predicate with an aspect-marked question.
+// Never infer an actor from proximity. If there is another occurrence of
+// the predicate, leave polarity open for a full comparison with the source.
+const prospective = /(?:打算|准备|计划|改天|回头|等会儿?|一会儿|稍后|下周[一二三四五六日]?|明[天早晚]|周末|今晚|晚上|晚点|待会儿?)(?:再|会|要|去|接着|一起|就)*([\u4e00-\u9fff]{1,4})(?=[，。！？、；”」’",.!?\s]|$)/gu
+
+function matchesPlan(statements, question, otherAccounts) {
+  const query = question.replace(quotes, '').split(/[。！!；\n]/u).at(-1)
+  if (!asks.test(query)) return false
+  const hints = new Set()
+  for (const statement of statements) {
+    for (const [, action] of statement.matchAll(prospective)) {
+      if (/[过了没完好着的]/u.test(action)) continue
+      if (query.includes(action + '过') || query.includes(action + '了') ||
+          query.includes('没' + action) || query.includes('没有' + action)) hints.add(action)
+    }
+  }
+  if (hints.size !== 1) return false
+  const [action] = hints
+  return !otherAccounts.some(s => s.includes(action)) &&
+    statements.every(s => !s.replace(prospective, '').includes(action))
+}
+
+export function attributionPlan(turns, text, memory = []) {
   if (!text || /你是谁|我是谁|换你|你会怎么|你觉得|建议我|怎么办|帮我写|怎么写|帮我查/.test(text)) return null
   const tasks = questions(text)
   if (!tasks.length) return null
   const sources = []
+  // Other admitted accounts can veto the plan-only hint, never generate it.
+  const statements = []
   const start = Math.max(0, turns.length - 6)
   for (let i = start; i <= turns.length; ++i) {
     const entries = i === turns.length ? [{ role: 'user', text }] : turns[i].entries
@@ -67,12 +92,19 @@ export function attributionPlan(turns, text) {
         }
         continue
       }
-      const cues = sourceHints(message)
+      const parts = sourceStatements(message)
+      statements.push(...parts)
+      const cues = markers.filter(([, re]) => parts.some(s => re.test(s))).map(([tag]) => tag)
       if (cues.length) sources.push({ turn: i + 1, role, cues })
     }
   }
   if (!sources.length && tasks.length === 1 && !/怎么知道|凭什么|收到|答应|执行|寄出|发了|谁提/.test(text)) return null
-  return { questions: tasks, sources }
+  const otherAccounts = memory.map(m => m.content)
+  for (const t of turns.slice(0, start)) {
+    for (const e of t.entries) if (e.role === 'user') otherAccounts.push(e.text)
+  }
+  const plannedAction = tasks.includes('结果') && matchesPlan(statements, text, otherAccounts)
+  return { questions: tasks, sources, plannedAction }
 }
 
 export function attributionInstructions(plan) {
@@ -86,5 +118,7 @@ export function attributionInstructions(plan) {
     + (plan.questions.includes('提议') ? '每个主意单独溯源，谁最早建议和谁动手分开答。你若提过就认领，没找到就说不清，不能用执行者代替。' : '')
     + '意愿、明确答应和实际完成是三件事。说到哪步就保留到哪步，不降级也不升级。一个人的动作不能代表其他人或整体。'
     + '尤其要检验否定句。先分别找同一人同一步做过和没做过的直接证据，两边都没有就说无法判断。'
-    + (plan.sources.some(s => s.cues.includes('未来')) ? '把将来的安排暂时从证据中剔除，再判断过去。计划与此前做过、从未做过都相容。若另有明确进展，按那个进展回答。' : '')
+    + (plan.plannedAction
+      ? '时间核对发现，所问的动作只匹配到未来安排。这一项过去是否做过应判为未知，不能肯定也不能否定。先回应这处不确定性，不把计划说成尚未行动。只有原话里另有同一人同一动作的明确证据才能改变判断。'
+      : '计划与此前做过、从未做过都相容。若另有明确进展，按进展回答。')
 }

@@ -459,3 +459,32 @@ test('attribution has no access to hidden sources or text in system instructions
   const noHistory = { ...doc, persona: [field], memory: [{ type: 'summary', content: '小绿答应了。' }] }
   assert.doesNotMatch(conversationInstructions(noHistory, question), /小绿|密钥|做完了/)
 })
+
+test('a future action is checked against the queried action, not an unrelated completed step', async () => {
+  const { attributionPlan } = await import('../../aetheria_m0/attribution.mjs')
+  const match = (text, turns = []) => attributionPlan(turns, text)?.plannedAction
+  assert.equal(match('师傅说“拿到了，明早修”。现在已经修过了？'), true)
+  assert.equal(match('同事回复“周末审核”。那就还没审核，对吗？'), true)
+  assert.equal(match('师傅说“拿到了，明早修”。已经用过了？'), false)
+  assert.equal(match('昨晚上修好了。已经修过了？'), false)
+  const q = '她说“明早修”。现在已经修过了？'
+  assert.equal(attributionPlan([], q, [{ type: 'fact', content: '修过了' }]).plannedAction, false)
+  const long = Array.from({ length: 7 }, () => ({ entries: [{ role: 'user', text: '刚才修过了。' }] }))
+  assert.equal(match(q, long), false)
+  const prior = role => [{ entries: [{ role, text: '她说“明早修”。' }] }]
+  assert.equal(match('所以修过了吗？', prior('user')), true)
+  assert.notEqual(match('所以修过了吗？', prior('assistant')), true)
+  assert.notEqual(match('所以修过了吗？'), true)
+  assert.equal(match('师傅说“没修过，明早修”。已经修过了？'), false)
+  assert.equal(match('我已经修过一次。师傅说“明早修”。现在修过了吗？'), false)
+  assert.notEqual(match('要是她打算明早修，那已经修过了？'), true)
+})
+
+test('short social checks do not capture unrelated questions or build claims out of repeated negatives', async () => {
+  const { attributionPlan } = await import('../../aetheria_m0/attribution.mjs')
+  const recent = [{ entries: [{ role: 'user', text: '她答应来。' }] }]
+  assert.equal(attributionPlan(recent, '你是谁？'), null)
+  assert.equal(attributionPlan(recent, '换你会直接做吗？'), null)
+  assert.equal(attributionPlan(recent, '她说“明天再试”。试过了吗？').plannedAction, true)
+  assert.deepEqual(attributionPlan([], '所以没人去过，对吗？谁答应的？').sources, [])
+})
