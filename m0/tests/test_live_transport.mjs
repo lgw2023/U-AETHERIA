@@ -323,3 +323,25 @@ test('one useful object can also be liked without proving a sentimental motive',
   assert.match(conversationInstructions(doc, '东西我带过去了。'), /别替.*加上.*用途/)
   assert.match(conversationInstructions(doc, '这一步跑通了。'), /松了口气/)
 })
+
+test('a later outcome does not identify an occurrence, but a stated season does', () => {
+  for (const question of ['那次集市，我当时为什么想去，后来为什么没去？', '那场茶会，我后来怎么没去？']) {
+    const unsure = conversationInstructions(doc, question)
+    assert.match(unsure, /只问.*哪一次/)
+    assert.doesNotMatch(unsure, /已经说明了所问的时点/)
+    assert.ok(!unsure.includes(question))
+    const specific = conversationInstructions(doc, '秋季' + question)
+    assert.match(specific, /记不清/)
+    assert.doesNotMatch(specific, /指哪一次/)
+    const source = { ...doc, memory: [{ type: 'summary', content: '原文' }] }
+    assert.equal(conversationInstructions(source, question), conversationInstructions(source))
+  }
+})
+
+test('ask which object only when the owner gives a bare category without context', () => {
+  const vague = '我干嘛还留着那把伞来着？'
+  assert.match(conversationInstructions(doc, vague), /只问指哪一件物品/)
+  assert.doesNotMatch(conversationInstructions(doc, '我为什么还留着那把折叠伞？'), /只问指哪一件物品/)
+  const turns = [{ entries: [{ role: 'user', text: '刚说的是那把蓝伞。' }] }]
+  assert.doesNotMatch(conversationInstructions({ ...doc, turns }, vague), /只问.*哪一件物品/)
+})

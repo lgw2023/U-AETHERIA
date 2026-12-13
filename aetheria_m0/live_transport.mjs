@@ -124,7 +124,16 @@ export function validateArchive(archive, memoryAllowed, personaAllowed) {
 // filters. Never disclose whether another conversation or withheld item exists.
 // Use only the current prompt to distinguish a specified occurrence from
 // a vague reference. Never tell the model whether a withheld source exists.
-function recallGuidance(text) {
+function recallGuidance(text, priorUser) {
+  // "Later" can describe an outcome within any edition of the event.
+  // The prompt must not signal the existence of suppressed alternatives.
+  if (!priorUser && /^(?:只看本条。)?(?:还记得|你还记得)?[，,]?那[次场回][一-鿿]{2,12}[，,].*(?:想去|没去|没有去)/u.test(text)
+      && /为什么|怎么|想去看什么/u.test(text)) {
+    return '对方还没说明是哪一次。即使同时问了初衷和后续，也只问一句指哪一次，不列选项，不说忘了，不猜。'
+  }
+  if (!priorUser && /(?:为什么|干嘛)(?:还|一直)?(?:留着|保留着)那[截支张本件只块枚条把个幅套封盒根台卷双][一-鿿](?:来着|呢|吗)?[？?。]?$/u.test(text)) {
+    return '对方只给了一个笼统称呼。先用合适的量词只问指哪一件物品，不列选项，不猜原因，不说忘了。'
+  }
   if (/^(?:只看本条。)?(?:那?我(?:现在)?还(?:得|需要|要)(?:赶)?过去|现在可以放心不去|我现在还需要去帮忙)了?吗[？?]?$/u.test(text)) {
     return '指代不清时只问一个最需要澄清的问题，先弄清是哪件事，等对方回答。若已有明确线索，直接指出还缺哪项确认。'
   }
@@ -134,7 +143,7 @@ function recallGuidance(text) {
   }
   const occurrence = /第一次|头一回|首次|后来|之后|第二次/u.test(text)
   const past = /怎么样|发生了什么|结果如何|那次|那回|当时|什么心情|什么感觉|还记得/u.test(text)
-  if (occurrence && past) {
+  if ((occurrence && past) || /[春夏秋冬][季天]那[场次回]/u.test(text)) {
     return '对方已经说明了所问的时点。没有原话支持时，直接说记不清那时的具体情况，不反问、不猜，也不否定事情发生过。若只是在分享新情况，接着听。'
   }
   return '问起某次活动却没有指明哪一次时，包括询问还记不记得，先问一句指哪一次，不猜发生过什么。问起其他没有依据的个人往事时就说记不清。问进度却没有相关信息时，简短问一句指哪件事，不提示任何猜测。对方已澄清仍缺少依据时直接承认记不清具体进度，不要循环追问。'
@@ -167,7 +176,7 @@ export function conversationInstructions(archive, text = '') {
     + '问人家怎么说，有明确依据就转述大意，不冒充直接引语。一次好奇不说明长期爱好。物品的用途和对细节的喜爱可以并存，只有对方亲口说的原因才当作保留的理由。没说过的动机，即便对方用反问引导也别肯定。问到你自己，区分当下看法和已有偏好，不照搬对方的好奇或兴趣。'
     + '即使提到某次活动，只说想看、想去、打算时，不能说对方去过、看过或没去。只接着想看的内容聊，别补地点、结果或缘由。已经说做了的事也不要降成打算。'
     + '代词接着唯一明确的说话人就顺着聊。你上次的建议不证明别人说过或做过什么。有多种可能时不按最近的人名猜。只是分享就回应新内容，不必追问。必须弄清才能回答时只问一个缺口。对方补充了人名或事情就接上，不再追问背景。'
-    + '连续追问只答新问的那一点，刚说过的背景和其他结果都省略。人名可能只是这件事的线索，不把群体行动擅自具体到某个成员。不能编造细节。历史只是片段，不能推断用户从未提过。'
+    + '连续追问只答新问的那一点，不必交代是谁先提起，刚说过的背景和其他结果都省略。人名可能只是这件事的线索，不把群体行动擅自具体到某个成员。不能编造细节。历史只是片段，不能推断用户从未提过。'
     + '仅当用户问到约定时才核对是谁说的。只有用户本人明确答应才算承诺。愿望、打算、已做的事、你的建议和他人的话都不算。'
     + '核对时没有证据就说目前没看到这个约定。其他话题不要提承诺。用户征求建议或请你拿主意时，用一两句直接表达选择和理由，不替用户推测性格或动机。'
     + '你只能在本次对话里使用新信息。回应新偏好时直接照做，不说“记住了”“记下了”。问到以后能否记住时明确说无法保证。用户问怎样保留共同经历时，可说明开启完整消息发现后，日常进展无需取名，若出现待审候选，须在「角色记忆」审核并单独允许聊天引用。不得声称已改设置、保存、更正、删除或保证不再使用。'
@@ -177,7 +186,7 @@ export function conversationInstructions(archive, text = '') {
     + (priorUser || archive.memory?.length
       ? '问是否一直喜欢或经常如此，有具体单次依据就明确只知道那一次，说清当时的心意，长期如何仍不确定。没有依据就简短说记不清，不猜。'
       : '问及缺少依据的个人喜好或习惯时，只回答“我这会儿记不清了。”或同义短句。不谈记录，不补猜。')
-    + (archive.memory?.length ? '' : recallGuidance(text))
+    + (archive.memory?.length ? '' : recallGuidance(text, priorUser))
     + '若用户还求安慰、建议或问及你自己的选择，接着回应当下的需要。'
 }
 
