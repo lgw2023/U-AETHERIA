@@ -52,6 +52,14 @@ def contextual(text, query, prior_query, prior_refs):
         if progress.valid_cue(cue[1]):
             return replace(prior_query, cue=cue[1])
     if query and query.field == "occasion":
+        if query.phase == "edition":
+            if not prior_query or prior_query.field != "occasion" or prior_query.phase in ("edition", "doubt"):
+                return None
+            if not prior_refs:
+                if prior_query.cue and not prior_query.season:
+                    return replace(prior_query, season=query.season)
+                return None
+            query = replace(prior_query, cue="", season=query.season)
         if query.cue or not prior_refs or any(r.get("progress_field") != "occasion" for r in prior_refs):
             return query
         focus = dict.fromkeys((src["memory_id"], src["version"]) for ref in prior_refs
@@ -206,7 +214,7 @@ def adjacent_account(query, turns, now):
     if not entry or entry.kind != "occasion":
         return False
     phase = "purpose" if query.phase == "doubt" else query.phase
-    return (entry.unit == progress.occasion_key(phase, query.cue) if query.cue
+    return (entry.unit == progress.occasion_key(phase, query.cue, query.season) if query.cue
             else entry.unit.startswith(phase + "."))
 
 

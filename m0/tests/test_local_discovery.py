@@ -760,6 +760,66 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.last_context()["included_turns"], 0)
 
 
+    async def test_occasion_distinct_editions_in_the_reason_cannot_identify_one_event(self):
+        await self.narrative("那次展销会，我想去，是因为春季场有装订体验。",
+                             "那次展销会，我最后没去，是因为秋季场那天我要值班。")
+        self.ask_account("那次展销会，我一开始为什么想去，后来又为什么没去？", new=True)
+        self.ask_account("那次展销会，我当时为什么想去？", new=True)
+        self.ask_account("那后来怎么没去呢？")
+        self.ask_account("秋天那次展销会，我后来为什么没去？", new=True)
+
+
+    async def test_occasion_matching_seasons_only_even_with_one_quote_per_phase(self):
+        first, other, end = await self.narrative(
+            "春天那次茶会，我本来想看看有没有人带自己做的点心来。",
+            "秋天那次茶会，我最后没去，是因为要值班。",
+            "春天那场茶会，我后来没去，因为得去接人。")
+        pair = "那次茶会，我一开始为什么想去，后来又为什么没去？"
+        self.ask_account("春天" + pair, [first, end], new=True)
+        self.ask_account("秋天" + pair, new=True)
+        self.ask_account(pair, new=True)
+        self.ask_account("秋天那回茶会，我后来为什么没去？", other, new=True)
+        self.ask_account("春季那次茶会，我当时为什么想去？", first, new=True)
+        self.ask_account("那后来怎么没去呢？", end)
+        self.recall(end[0], 1, False)
+        self.ask_account("那次茶会，我后来为什么没去？", new=True)
+        self.ask_account("春天那次茶会，我后来为什么没去？", new=True)
+        self.ask_account("只看本条。秋天那次茶会，我后来为什么没去？", new=True)
+
+
+    async def test_occasion_plain_label_is_not_a_third_edition(self):
+        unnamed, other = await self.narrative(
+            "那次集市，我最后没去，因为临时要开会。", "春天那次集市，我当时想去，是因为想找同学。")
+        question = "那次集市，我后来为什么没去？"
+        self.ask_account(question, new=True)
+        self.ask_account("我当时为什么想去？", new=True)
+        self.ask_account("春天那次集市，我后来为什么没去？", new=True)
+        self.recall(other[0], 1, False)
+        self.ask_account(question, new=True)
+        self.review_account(other[0], "forget")
+        self.ask_account(question, unnamed, new=True)
+
+
+    async def test_occasion_clarify_an_edition_then_switch_without_reusing_the_answer(self):
+        first, end, other = await self.narrative(
+            "春天那次集市，我想去，是因为想找旧唱片。", "春天那次集市，我后来没去，因为下雨了。",
+            "秋天那次集市，我没去，因为要开会。")
+        initial = "那次集市，我当时为什么想去？"
+        self.ask_account(initial, new=True)
+        self.ask_account("春天那次。", first)
+        self.assertEqual(self.last_context()["included_turns"], 1)
+        self.ask_account("那后来怎么没去呢？", end)
+        self.ask_account("那秋天那次呢？", other)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("那我当初为什么想去来着？")
+        self.ask_account("那秋天那次呢？", new=True)
+        self.ask_account(initial, new=True)
+        self.now += 601_000
+        self.ask_account("春天那次。")
+        self.ask_account("只看本条。" + initial, new=True)
+        self.ask_account("春天那次。")
+
+
     def test_new_occasion_syntax_requires_a_new_discovery_review(self):
         with patch.object(full_message_claim, "RULES", "api-full-message-zh-8"):
             self.grant()

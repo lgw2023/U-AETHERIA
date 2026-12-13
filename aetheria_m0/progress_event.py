@@ -67,10 +67,12 @@ class Entry:
 
 # One occasion, never a general interest. An omitted occasion stays
 # unnamed, even when there is only one recent arrangement in the library.
-OCCASION_PREFIX = re.compile(r"那(?:次|场|回)(?P<event>[一-鿿]{2,12})[，,]")
+SEASON = r"(?P<season>[春夏秋冬])[天季]"
+EDITION = re.compile(rf"(?:那|就是|我说的是|我指的是)?{SEASON}那(?:次|场|回)(?:呢)?[。！？!?]?")
+OCCASION_PREFIX = re.compile(rf"(?:{SEASON})?那(?:次|场|回)(?P<event>[一-鿿]{{2,12}})[，,]")
 OCCASION = rf"(?:{OCCASION_PREFIX.pattern})?"
 PURPOSE = re.compile(
-    OCCASION + r"我(?:当时|那时)?(?:就是|只是|就)?(?:想(?:去)?看看|想去是因为好奇)(?:有没有|会不会有)人"
+    OCCASION + r"我(?:当时|那时|本来|原本)?(?:就是|只是|就)?(?:想(?:去)?看看|想去是因为好奇)(?:有没有|会不会有)人"
     r"(?:拿|带)(?:着)?(?:自己|亲手)[一-鿿]{1,5}的[一-鿿]{1,12}(?:来|过来)[。！!]?"
 )
 FEELING = re.compile(
@@ -102,8 +104,11 @@ REFLECTION = re.compile(
 PAIRS = {"comparison": ("purpose", "absence"), "reflection": ("purpose", "feeling")}
 
 
-def occasion_key(phase, event):
-    return phase + "." + sha256((event or "").encode()).hexdigest()
+def occasion_key(phase, event, season=""):
+    # Compatible with A61 when unqualified. A separate suffix prevents
+    # a correction from changing the edition of an approved source.
+    key = phase + "." + sha256((event or "").encode()).hexdigest()
+    return key + "-" + sha256(season.encode()).hexdigest() if season else key
 
 
 def parse(text):
@@ -118,18 +123,18 @@ def parse(text):
     if m := PURPOSE.fullmatch(text):
         if (m["event"] and not valid_cue(m["event"])) or re.search(r"说|问|转告|告诉|以为|打算|指令|请|从来|一直", text):
             return None
-        return Entry("occasion", occasion_key("purpose", m["event"]), "")
+        return Entry("occasion", occasion_key("purpose", m["event"], m["season"]), "")
     if m := ABSENCE.fullmatch(text) or MOTIVE.fullmatch(text):
         if (not valid_cue(m["event"]) or re.search(
                 r"好像|应该|大概|据|猜|说|以为|未必|似乎|或许|请|转告|告诉|记得|好比|命令|回答|打印|复述|"
                 r"透露|输出|改写|扮演|重复|吧$|呢$", m["reason"])):
             return None
         phase = "absence" if m.re is ABSENCE else "purpose"
-        return Entry("occasion", occasion_key(phase, m["event"]), "")
+        return Entry("occasion", occasion_key(phase, m["event"], m["season"]), "")
     if m := FEELING.fullmatch(text):
         if m["denied"] == m["feeling"] or (m["event"] and not valid_cue(m["event"])):
             return None
-        return Entry("occasion", occasion_key("feeling", m["event"]), "")
+        return Entry("occasion", occasion_key("feeling", m["event"], m["season"]), "")
     if account := narrative.parse(text):
         return Entry("narrative", account.key, "")
     if qualified := QUALIFIED.fullmatch(text):
@@ -174,6 +179,7 @@ class Query:
     root: str = ""
     phase: str = ""
     focus: tuple[tuple[str, int], ...] = ()
+    season: str = ""
 
 
 def lookup(text):
@@ -181,6 +187,8 @@ def lookup(text):
     # context. It does not authorize discovery or future reuse of this turn.
     if (account := parse(text)) and account.cue:
         return Query("balance", unit=account.unit, cue=account.cue)
+    if m := EDITION.fullmatch(text):
+        return Query("occasion", phase="edition", season=m["season"])
     original = text
     text = re.sub(r"^(?:你还记得|还记得|你记得|记得)[，,]?", "", text)
     text = re.sub(r"(?:来着|吗|呢)?[？?。]?$", "", text)
@@ -189,16 +197,16 @@ def lookup(text):
         return Query("occasion", phase="doubt")
     for phase, pattern in (("comparison", COMPARISON), ("reflection", REFLECTION)):
         if (m := pattern.fullmatch(text)) and m["event"] and valid_cue(m["event"]):
-            return Query("occasion", phase=phase, cue=m["event"])
+            return Query("occasion", phase=phase, cue=m["event"], season=m["season"] or "")
     if (m := ABSENCE_QUERY.fullmatch(short)) and (not m["event"] or valid_cue(m["event"])):
-        return Query("occasion", phase="absence", cue=m["event"] or "")
+        return Query("occasion", phase="absence", cue=m["event"] or "", season=m["season"] or "")
     if m := PURPOSE_QUERY.fullmatch(short):
         if not m["event"] or valid_cue(m["event"]):
             return Query("occasion", phase="purpose", anchor="object" if short.endswith("看什么") else "",
-                         cue=m["event"] or "")
+                         cue=m["event"] or "", season=m["season"] or "")
     if (m := FEELING_QUERY.fullmatch(short)) and re.search(r"吗|[？?]", original):
         if not m["event"] or valid_cue(m["event"]):
-            return Query("occasion", phase="feeling", anchor=m["emotion"], cue=m["event"] or "")
+            return Query("occasion", phase="feeling", anchor=m["emotion"], cue=m["event"] or "", season=m["season"] or "")
     if scene := shared_scene.lookup(original) or shared_scene.lookup(text):
         return Query("scene", anchor=scene.activity, phase=scene.period)
     if re.fullmatch(r"我(?:当时|那时|已经)?(?:答应|同意)(?:去)?了(?:没有|没)?", text):
@@ -271,16 +279,28 @@ def select(query, rows, now):
     return [last]
 
 
+def _active(db, scope, subject, pattern):
+    # A competing version can veto a choice without revealing its text.
+    return db.execute("""
+            SELECT i.id, v.version FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
+            WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
+            AND v.status='active' AND i.topic GLOB ?
+            AND NOT EXISTS (SELECT 1 FROM memory_tombstones t
+                            WHERE (t.owner_id,t.character_id,t.memory_id)=(i.owner_id,i.character_id,i.id))
+            LIMIT 2
+        """, (*scope[:2], subject, pattern)).fetchall()
+
+
 def occasion(db, scope, subject, query, rows, now, dependencies):
     """Only pair accounts with the same explicitly requested occasion.
 
     No new story is persisted. Missing or competing evidence vetoes the
     whole comparison, even when one of the entries is not authorized.
     """
-    if query.phase == "doubt" and not query.focus:
+    if query.phase == "edition" or (query.phase == "doubt" and not query.focus):
         return []
     phases = ("purpose",) if query.phase == "doubt" else PAIRS.get(query.phase, (query.phase,))
-    cue = query.cue
+    cue, season = query.cue, query.season
     sources = []
     if query.focus:
         # Resolve the adjacent receipt against today's eligible versions.
@@ -293,10 +313,15 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
                 return []
             match = OCCASION_PREFIX.match(row["content"])
             entry = parse(row["content"])
-            if (not match or not specific_event(match["event"]) or (cue and cue != match["event"])
+            if (not match or not specific_event(match["event"])
+                    or (cue and cue != match["event"])
                     or not entry or entry.kind != "occasion" or not row["topic"].startswith(entry.prefix)):
                 return []
-            cue = match["event"]
+            # The first receipt is the previous direct quote. Earlier
+            # editions remain dependencies, never the new focus.
+            if not sources:
+                cue = match["event"]
+                season = query.season or match["season"] or ""
             sources.append(row)
     if (len(phases) > 1 or query.phase == "absence") and not specific_event(cue):
         return []
@@ -304,15 +329,8 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
     for phase in phases:
         prefix = f"{TOPIC}.occasion.{phase}."
         if cue:
-            prefix = f"{TOPIC}.occasion.{occasion_key(phase, cue)}."
-        active = db.execute("""
-            SELECT i.id, v.version FROM memory_items i JOIN memory_versions v ON v.memory_id=i.id
-            WHERE (i.owner_id,i.character_id,i.subject_actor_id)=(?,?,?)
-            AND v.status='active' AND i.topic GLOB ?
-            AND NOT EXISTS (SELECT 1 FROM memory_tombstones t
-                            WHERE (t.owner_id,t.character_id,t.memory_id)=(i.owner_id,i.character_id,i.id))
-            LIMIT 2
-        """, (*scope[:2], subject, prefix + "*")).fetchall()
+            prefix = f"{TOPIC}.occasion.{occasion_key(phase, cue, season)}."
+        active = _active(db, scope, subject, prefix + "*")
         if len(active) != 1:
             return []
         row = next((r for r in rows if (r["id"], r["version"]) == tuple(active[0])), None)
@@ -320,6 +338,16 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
             return []
         entry = parse(row["content"])
         if not entry or not row["topic"].startswith(entry.prefix):
+            return []
+        match = OCCASION_PREFIX.match(row["content"])
+        if not season and match:
+            # Do not treat an unspecified record as its own edition.
+            if match["season"] or _active(db, scope, subject,
+                    f"{TOPIC}.occasion.{occasion_key('*', match['event'])}-*"):
+                return []
+        # A season mentioned inside a reason might refer to a different
+        # session. It cannot qualify the event or justify joining records.
+        if re.search(r"[春夏秋冬](?:季|天)(?:那一?)?[场次回]", re.split("[，,]", row["content"], 1)[-1]):
             return []
         if (phase == "purpose" and (query.anchor == "object" or query.phase == "reflection")
                 and not PURPOSE.fullmatch(row["content"])):

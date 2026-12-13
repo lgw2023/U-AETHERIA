@@ -617,7 +617,11 @@ class CognitiveContextOrchestrator:
             if plan and plan.progress and plan.progress.field == "occasion":
                 # Never let a previous answer fill a missing fact on an
                 # occasion switch, even when the lookup returned nothing.
-                limit = 1 if oral else 0
+                # A short clarification needs the user's actual question.
+                # A switch with a prior quote must not resend that answer.
+                clarification = (plan.progress.phase == "edition" and optional["memory"].units
+                                 and not optional["memory"].units[0].reference.get("progress_sources"))
+                limit = 1 if oral or clarification else 0
                 reason = "independent_occasion" if len(conversation.units) > limit else None
             else:
                 limit, reason = progress_dialogue.history_limit(request.user_input, conversation.units, roots, timestamp)
