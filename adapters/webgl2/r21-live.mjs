@@ -13,7 +13,7 @@ async function post(path,data){
     return result.json();
 }
 const companion=!!get('nod');
-let ticket=0;
+let ticket=0,speech,speechControls=[];
 const names={Idle:'回稳',Turn:'转身',Scrub:'角度检查',Starting:'起步',Walking:'行走',Braking:'刹停'};
 let studio,walk,key,ack=null,epoch=0,dead=false,busy=false,held=false,hidden=false,last;
 let commands=[],size=564,dirty=true,auto=true,init;
@@ -190,11 +190,13 @@ async function step(time,timed=false){
     busy=true;
     try{
         const token=epoch,queue=commands.splice(0);
-        const t=now(),p=await post('/pose',{time,key,ack,commands:queue,lead:get('lead').value});
+        const voice=speech?.sample(last);
+        const t=now(),p=await post('/pose',{time,key,ack,voice,commands:queue,lead:get('lead').value});
         const response=now()-t;
         if(dead||token!==epoch)return false;
         const result=present(p,token,timed);
-        dirty=!!(result&&!p.paused&&(p.motion||p.mode==='Turn'||!['Idle','Scrub'].includes(p.mode)
+        if(result)speech?.present(p,voice,t,t+response,now());
+        dirty=commands.length>0||!!(result&&!p.paused&&(p.motion||p.mode==='Turn'||!['Idle','Scrub'].includes(p.mode)
             ||queue.some(c=>['front','right','play','stop','show','resume'].includes(c))
             ||p.events.some(e=>['accepted','completed'].includes(e.status))));
         return {p,result,response};
@@ -202,16 +204,18 @@ async function step(time,timed=false){
 }
 function command(action){
     if(dead)return;
+    speech?.action(action);
     if(action==='hide'){hidden=true;blank();get('state').textContent='已隐藏';}
     if(action==='show')hidden=false;
     if(action==='pause')held=true;
     if(action==='resume')held=false;
-    if(['acknowledge','WaveL','ListenEnter','ListenExit','ThinkEnter','ThinkExit','Smile','Neutral','Focused','Sequence'].includes(action))action={[action]:++ticket,generation:last.generation};
+    if(['acknowledge','WaveL','ListenEnter','ListenExit','ThinkEnter','ThinkExit','Smile','Neutral','Focused','Sequence',...speechControls].includes(action))action={[action]:++ticket,generation:last.generation};
     if(action?.yaw!==undefined&&commands.at(-1)?.yaw!==undefined)commands.pop();
     commands.push(action);dirty=true;epoch++;
 }
 async function revoke(){
     if(dead)return;
+    speech?.release();
     dead=true;epoch++;auto=false;blank();
     const release=studio.dispose();
     for(const [query] of inFlight)walk.adapter.gl.deleteQuery(query);
@@ -236,6 +240,7 @@ async function resize(width){
     }finally{busy=false;}
 }
 function fail(err){
+    speech?.release();
     auto=false;
     get('state').textContent='求值中断';
     get('notice').textContent=err.message;console.error(err);
@@ -251,6 +256,11 @@ async function boot(){
     walk=await loadLiveRenderer(walkCanvas,'/package/right/',{bind:bindS05Upper});
     walkTimer=walk.adapter.gl.getExtension('EXT_disjoint_timer_query_webgl2');
     if(location.hash!=='#cold')await prewarm();
+    if(get('Speech')){
+        const module=await import('/speech.mjs');
+        speech=new module.Speech(command);
+        speechControls=module.controls;
+    }
     get('controls').disabled=false;
     get('yaw').oninput=e=>command({yaw:Number(e.target.value)});
     get('resolution').onchange=async e=>{
@@ -272,16 +282,17 @@ async function boot(){
         if(document.hidden&&!hidden){pageHeld=true;command('hide');if(!busy)step(now()).catch(fail);}
         else if(!document.hidden&&pageHeld){pageHeld=false;command('show');}
     });
-    window.addEventListener('pagehide',()=>{if(!dead){dead=true;studio.dispose();walk.adapter.dispose();
+    window.addEventListener('pagehide',()=>{if(!dead){speech?.release();dead=true;studio.dispose();walk.adapter.dispose();
         navigator.sendBeacon('/pose',JSON.stringify({key,commands:['revoke'],time:now()}));}});
     await step(companion&&location.hash!=='#manual'?now():0);
     if(companion&&location.hash==='#manual')auto=false;
-    window.review={drainWalk,step,command,present,revoke,resize,manual(){auto=false;},
+    window.review={speech,drainWalk,step,command,present,revoke,resize,manual(){auto=false;},
         get init(){return init;},get studio(){return studio;},get last(){return last;},
         get epoch(){return epoch;},get walkInit(){return walk.initialization;}};
     get('notice').textContent=companion?'正面停稳后可点头。停止后按「自然待机」恢复呼吸和眨眼。':'拖动角度检查姿态。转身从已停稳的朝向开始。';
     if(get('wave'))get('notice').textContent='正面停稳后可问候或倾听。倾听会自动结束，也可提前收势。';
     if(get('think'))get('notice').textContent='思考与倾听会自动结束。再次点击可提前收势。表情可单独切换，停止后按自然待机恢复。';
+    if(speech)get('notice').textContent='语音按播放时钟控制开合。嘴形时间轴为独立示例。隐藏会暂停，显示后续播。';
     document.documentElement.dataset.ready='true';loop();
 }
 boot().catch(fail);

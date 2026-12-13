@@ -1,0 +1,13 @@
+.r27 aside{padding:16px 26px}
+.r27 button,.r27 #sequence{padding:8px 4px}
+.r27 summary,.r27 #faces,.r27 .bar,.r27 dl,.r27 h1{margin:9px 0}
+.r27 summary,.r27 .bar{padding:8px 0}
+.r27 .primary{margin:0}
+.r27 .actions{gap:7px}
+.r27 .sound{margin:12px 0 8px}
+#sample{flex:1;min-width:0}
+#meter{width:60%;margin:8px 0;height:6px}
+#stamp{font:13px Menlo}
+input[type=range]{width:70%;margin:8px 0}
+.r27 #yaw{width:100%}
+@media(min-width:741px){.r27 section{position:sticky;top:0;align-self:start;min-height:calc(100vh - 64px)}}

@@ -280,6 +280,20 @@ vec4 over25(vec4 a,vec4 b){return a+b*(1.-a.a/255.);}
 uniform sampler2D face27;
 uniform vec4 brows;
 uniform vec2 lipUp;
+#ifdef MOUTH28
+uniform vec2 mouth28;
+vec4 lipTile(vec2 p,float i,float j){
+    return inkAt(face27,p-vec2(514,704)+vec2(mod(j,6.)*80.,1608.+40.*(17.*floor(j/6.)+i)),vec2(0));
+}
+vec4 speak(vec2 p,vec4 closed){
+    if(mouth28.x<=0.||p.x<=515.||p.x>=592.||p.y<=705.||p.y>=742.)return closed;
+    float a=16.*mouth28.x,f=8.*(mouth28.y+1.);
+    float i=clamp(floor(a),1.,15.),j=min(15.,floor(f));
+    vec4 lo=mix(lipTile(p,i,j),lipTile(p,i,j+1.),f-j);
+    vec4 hi=mix(lipTile(p,i+1.,j),lipTile(p,i+1.,j+1.),f-j);
+    return mix(closed,mix(lo,hi,max(0.,a-i)),patchMask(p,520.,588.,710.,738.)*sat(a));
+}
+#endif
 vec4 features(vec2 p,vec4 c){
     if(p.x>332.&&p.x<778.&&p.y>477.&&p.y<554.){
         bool left=p.x>550.;
@@ -437,6 +451,9 @@ void main(){
 #ifdef EYES25
 #ifdef FACE27
     if(any(notEqual(brows,vec4(0)))||lipUp.x!=0.)color=features(pos.xy+crop.xy,color);
+#ifdef MOUTH28
+    if(mouth28.x>0.)color=speak(pos.xy+crop.xy,color);
+#endif
 #endif
     if(any(notEqual(expression,vec2(0))))color=eyelids(pos.xy+crop.xy-vec2(304,536),color);
 #endif

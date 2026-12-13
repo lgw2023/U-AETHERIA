@@ -113,6 +113,7 @@ class Lease(MotionLease):
 
 class Front(Base):
     page = "r27.html"
+    face_atlas = staticmethod(atlas)
     lease = Lease
 
     def __init__(self, *args, front, **kwargs):
@@ -126,7 +127,7 @@ class Front(Base):
         self.clips.update(library(Path(os.environ["MOTION_ROOT"]), THINK))
         self.spec["art"].update(THINK, face=SOURCES)
         self.spec["face27"] = self.image(
-            "C03.Brows.Lip", atlas(Path(os.environ["FACE"]))
+            "C03.Brows.Lip", self.face_atlas(Path(os.environ["FACE"]))
         )
 
 

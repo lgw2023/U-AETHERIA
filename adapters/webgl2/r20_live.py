@@ -177,6 +177,8 @@ def server_for(model, catalog, views, port=0):
             if not self.local():
                 return self.send_error(403)
             name = self.path[1:]
+            if name in getattr(model, "local_assets", {}):
+                return self.send_data(*model.local_assets[name])
             if name == "surface":
                 return self.send_data(spec)
             if name.startswith("texture/") and name[8:] in model.blobs:
