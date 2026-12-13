@@ -574,6 +574,11 @@ class CognitiveContextOrchestrator:
                     })
             if terms.progress and terms.progress.field == "occasion":
                 reference["progress_field"] = "occasion"
+                # After a clarification the next turn sees only "that spring".
+                # Keep the resolved question type local to the audited receipt.
+                if plan.progress and plan.progress.phase == "edition":
+                    reference["occasion_phase"] = terms.progress.phase
+                    reference["occasion_anchor"] = terms.progress.anchor
             elif dependencies:
                 reference["progress_root"] = row["id"] if terms.progress.field == "scene" else dependencies[0]["id"]
                 reference["progress_field"] = terms.progress.field

@@ -820,6 +820,36 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("春天那次。")
 
 
+    async def test_occasion_switch_immediately_after_clarifying_and_repeat(self):
+        first, last = await self.narrative(
+            "春天那场茶会，我后来没去，因为要开会。", "秋天那场茶会，我后来没去，因为停电了。")
+        question = "那次茶会，我后来为什么没去？"
+        self.ask_account(question, new=True)
+        self.ask_account("春天那次。", first)
+        self.ask_account("那秋天那次呢？", last)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.ask_account("那春天那场呢？", first)
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.recall(last[0], 1, False)
+        self.ask_account("那秋天那次呢？")
+        self.ask_account("那春天那场呢？")
+
+    async def test_occasion_switched_pair_keeps_both_questions_and_requires_both_records(self):
+        a, b, c, d = await self.narrative(
+            "春天那场茶会，我想去，是因为想找同学。", "春天那场茶会，我后来没去，因为要开会。",
+            "秋天那场茶会，我想去，是因为想看看茶具。", "秋天那场茶会，我后来没去，因为停电了。")
+        question = "那次茶会，我当初为什么想去，后来为什么没去？"
+        self.ask_account(question, new=True)
+        self.ask_account("春天那次。", [a, b])
+        self.ask_account("那秋天那次呢？", [c, d])
+        self.assertEqual(self.last_context()["included_turns"], 0)
+        self.recall(a[0], 1, False)
+        self.ask_account("那春天那次呢？")
+        self.ask_account(question, new=True)
+        self.ask_account("秋天那次。", [c, d])
+        self.now += 601_000
+        self.ask_account("那春天那次呢？")
+
     async def test_occasion_kept_object_carries_the_whole_reason_only_for_that_object(self):
         note, other = await self.narrative(
             "我还留着那张旧车票，是因为背面画着路线，找路方便。姐姐画的那幅画我确实挺喜欢。",

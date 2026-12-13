@@ -57,12 +57,23 @@ def contextual(text, query, prior_query, prior_refs):
         return replace(prior_query, cue=detail[2] + detail[1])
     if query and query.field == "occasion":
         if query.phase == "edition":
-            if not prior_query or prior_query.field != "occasion" or prior_query.phase in ("edition", "doubt", "kept"):
+            if not prior_query or prior_query.field != "occasion" or prior_query.phase in ("doubt", "kept"):
                 return None
             if not prior_refs:
                 if prior_query.cue and not prior_query.season:
                     return replace(prior_query, season=query.season)
                 return None
+            if prior_query.phase == "edition":
+                # A prior clarification or switch has no question of its own.
+                # Use only agreeing, live local receipts. The same focus and
+                # authorization checks below also apply to repeated switches.
+                questions = {(r.get("occasion_phase"), r.get("occasion_anchor")) for r in prior_refs}
+                if len(questions) != 1:
+                    return None
+                phase, anchor = questions.pop()
+                if phase not in (*progress.PAIRS, "purpose", "absence", "feeling") or anchor is None:
+                    return None
+                prior_query = replace(prior_query, phase=phase, anchor=anchor)
             query = replace(prior_query, cue="", season=query.season)
         if query.cue or not prior_refs or any(r.get("progress_field") != "occasion" for r in prior_refs):
             return query
