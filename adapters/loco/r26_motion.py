@@ -30,9 +30,9 @@ def checked(path, digest):
     return data
 
 
-def library(root):
+def library(root, files=CLIPS):
     clips = {}
-    for name, (file, digest) in CLIPS.items():
+    for name, (file, digest) in files.items():
         doc = json.loads(checked(root / (file + ".motion3.json"), digest))
         clips[name] = {curve["Id"]: curve["Segments"] for curve in doc["Curves"]}
     return clips
@@ -61,6 +61,7 @@ def sample(points, t):
 
 
 class Motion(Companion):
+    holds = {"Listen": (1.42, HOLD, 1.10)}
     commands = ("acknowledge", *CLIPS)
 
     def __init__(self, clips):
@@ -77,17 +78,17 @@ class Motion(Companion):
             or generation != current
         ):
             return "stale"
-        if name == "ListenExit":
+        if name.endswith("Exit") and (group := name[:-4]) in self.holds:
             self.latest = ticket
             if not ready:
                 return "busy"
-            if self.label() == "ListenExit":
+            if self.label() == name:
                 return "duplicate"
-            if self.label() not in ("ListenEnter", "ListenHold"):
+            if self.label() not in (group + "Enter", group + "Hold"):
                 return "busy"
             if self.exit_at is not None:
                 return "duplicate"
-            self.exit_at = max(1.42, self.elapsed - self.start)
+            self.exit_at = max(self.holds[group][0], self.elapsed - self.start)
             return "exiting"
         reply = super().request(generation, ticket, current, ready)
         if reply == "accepted":
@@ -108,14 +109,22 @@ class Motion(Companion):
         if dt < 0:
             raise ValueError("Nonmonotone motion clock")
         self.elapsed += dt
-        limit = 3.06 if self.clip == "WaveL" else self.exit_time() + 1.10
+        limit = (
+            3.06
+            if self.clip == "WaveL"
+            else self.exit_time() + self.holds[self.clip[:-5]][2]
+        )
         if self.elapsed - self.start >= limit - 1e-9:
             self.cancel()
             return True
         return False
 
     def exit_time(self):
-        return self.exit_at if self.exit_at is not None else 1.42 + HOLD
+        return (
+            self.exit_at
+            if self.exit_at is not None
+            else sum(self.holds[self.clip[:-5]][:2])
+        )
 
     def label(self):
         if self.clip is None:
@@ -125,9 +134,10 @@ class Motion(Companion):
         if self.clip == "WaveL":
             return self.clip
         t = self.elapsed - self.start
+        group = self.clip[:-5]
         if t + 1e-9 >= self.exit_time():
-            return "ListenExit"
-        return "ListenHold" if t + 1e-9 >= 1.42 else "ListenEnter"
+            return group + "Exit"
+        return group + "Hold" if t + 1e-9 >= self.holds[group][0] else self.clip
 
     def pose(self):
         if self.clip in (None, "acknowledge"):

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>栖光 · Avatar Studio R27</title>
+<link rel="stylesheet" href="/r20.css">
+
+
+<header><b>✦ &nbsp; AETHERIA</b><span>AVATAR STUDIO &nbsp; / &nbsp; 27</span><span id="source">WebGL2</span></header>
+<main class="r25 r27">
+<section aria-label="全身舞台">
+    <small>01 &nbsp; / &nbsp; CONTEXT STUDY</small>
+    <canvas width="564" height="728" id="stage"></canvas>
+    <div class="status"><i></i><span id="state">载入本机素材</span></div>
+</section>
+<aside>
+    <small>QIGUANG &nbsp; / &nbsp; C03</small>
+    <h1>栖光 <em>陪伴情境</em></h1>
+    <fieldset id="controls" disabled>
+        <div class="actions"><button data-action="idle" id="idle">自然待机</button><button data-action="acknowledge" id="nod">点头认可</button></div>
+        <div class="actions greeting"><button id="wave" data-action="WaveL">挥手问候</button><button id="listen" data-action="ListenEnter">倾听</button></div>
+        <div class="actions greeting"><button id="think" data-action="ThinkEnter">思考</button><button class="primary" id="sequence" data-action="Sequence">▶ 连续演示</button></div>
+        <div class="actions greeting" id="faces"><button data-action="Smile">微笑</button><button data-action="Focused">专注</button><button data-action="Neutral">中性</button></div>
+        <details><summary>转身与步态</summary>
+        <div class="row bar"><label for="yaw">身体朝向</label><output id="angle">45.00°</output></div>
+        <input type="range" id="yaw" min="0" max="90" step="0.01" value="45">
+        <div class="ticks"><button data-yaw="0">0°</button><button data-yaw="22.5">22.5°</button><button data-yaw="45">45°</button><button data-yaw="67.5">67.5°</button><button data-yaw="90">90°</button></div>
+        <div class="row bar"><label for="lead">R13 · 四步转身</label><select id="lead"><option value="R">右脚先行</option><option value="L">左脚先行</option></select></div>
+        <div class="actions"><button data-action="front">↶ 转向正面</button><button data-action="right">转向右侧 ↷</button></div>
+        <progress id="time" value="0" max="1.36" aria-label="转身进度"></progress>
+        <div class="row sub"><span>双支撑 80 ms / 步</span><span>1.36 s</span></div>
+        <button class="primary" data-action="play">▶　转至右侧并续播 D36</button>
+        </details>
+        <div class="actions"><button id="pause">暂停</button><button data-action="stop">停止并回稳</button></div>
+        <div class="row bar"><label for="resolution">显示分辨率</label><select id="resolution"><option value="564">564 × 728</option><option value="372">372 × 496</option><option value="186">186 × 248</option></select></div>
+        <div class="row"><label for="ground">背景</label><select id="ground"><option value="light">浅色</option><option value="dark">深色</option></select></div>
+        <dl><div><dt>支撑</dt><dd id="support">—</dd></div><div><dt>世界根 Z</dt><dd id="root">—</dd></div><div><dt>姿态求解</dt><dd id="pose">—</dd></div></dl>
+        <div class="actions"><button id="hide">隐藏</button><button id="revoke">撤权并释放</button></div>
+    </fieldset>
+    <p id="notice" role="status">正在核验纹理和控制网…</p>
+</aside>
+</main>
+<script type="module" src="/r21-live.mjs"></script>
+</html>

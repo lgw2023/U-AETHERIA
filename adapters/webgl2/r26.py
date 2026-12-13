@@ -28,11 +28,12 @@ class Turn(LiveModel):
 
 
 class MotionLease(Lease):
+    controller = r26_motion.Motion
     requests = r26_motion.Motion.commands
 
     def __init__(self, views, model):
         super().__init__(views, model)
-        self.motion = r26_motion.Motion(model.clips)
+        self.motion = self.controller(model.clips)
 
     def trigger(self, *args):
         return self.motion.request_clip(*args)

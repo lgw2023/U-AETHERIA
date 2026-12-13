@@ -15,7 +15,7 @@ from .r20_check import arguments, builder, encode, hardware, pair, s
 from .r26 import Front, r26_arm
 
 
-def expression(original, uv, eyes, values):
+def expression(original, uv, eyes, values, up=0):
     blink, gaze = values
     mask = ((uv > 1) & (uv < [510, 174])).all(axis=1)
     p = uv[mask]
@@ -31,7 +31,7 @@ def expression(original, uv, eyes, values):
         return c
 
     white = part(1, lid)
-    iris = part(2, p - [2.5 * gaze, 0]) * white[:, 3:] / 255
+    iris = part(2, p - [2.5 * gaze, -up]) * white[:, 3:] / 255
     s.over(white, iris)
     s.over(white, part(3, lid))
     face = part(0)
@@ -43,7 +43,7 @@ def expression(original, uv, eyes, values):
     original[mask] = s.resolved(original[mask], old, min(1, 5 * blink + 4 * abs(gaze)))
 
 
-class Probe(Front):
+class Raster:
     @lru_cache(None)
     def texture(self, key):
         shape = self.spec["textures"][key]["shape"]
@@ -114,15 +114,21 @@ class Probe(Front):
                 c *= np.divide(
                     contour, alpha, where=alpha > 1e-6, out=np.zeros_like(alpha)
                 )
+        self.features(c, xy + part["origins"][0], base)
+        target[taken] = c
+
+    def features(self, c, native, base):
         if any(base.get("expression", ())):
             expression(
                 c,
-                xy + part["origins"][0] - [304, 536],
+                native - [304, 536],
                 self.texture(self.spec["eyes25"]),
                 base["expression"],
+                base.get("lipUp", [0, 0])[1],
             )
-        target[taken] = c
 
+
+class Probe(Raster, Front):
     def pose(self, q, origin, *, clip, t):
         frame = super().pose(q, origin)
         m = Motion(self.clips)
@@ -223,6 +229,10 @@ def run():
         for t in times:
             cases.append(("focus", clip, 0, s.ORIGIN, dict(clip=clip, t=t), 0))
 
+    verify(model, args, cases)
+
+
+def verify(model, args, cases):
     def save(i, stem, data, meta):
         stem.with_suffix(".zst").write_bytes(zstandard.compress(data, 1))
         stem.with_suffix(".meta").write_bytes(encode(meta))

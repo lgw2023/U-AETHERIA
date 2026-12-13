@@ -47,3 +47,10 @@ section small,.status{background:inherit;padding:4px 8px;border-radius:4px}
 @media(max-width:740px){section{overflow:auto;min-height:410px}}
 }
 .r25 .greeting{margin-top:8px}
+
+@scope (.r27) {
+#sequence{margin:0;padding:12px 4px}
+#faces{margin:20px 0 0}
+#faces [aria-pressed=true]{background:#fae4b5;border-color:#ae7738}
+summary{cursor:pointer;color:#6f5131;margin:18px 0;padding:12px 0;border-block:1px solid #cec9bc}
+}

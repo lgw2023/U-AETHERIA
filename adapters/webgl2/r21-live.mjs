@@ -38,6 +38,7 @@ function status(p){
         if(p.motion&&!p.paused)get('state').textContent=p.motion==='Acknowledge'?'点头认可':'自然待机';
     }
     if(studio.spec.turn26)get('source').textContent='R26 · 转身美术';
+    if(studio.spec.turn27)get('source').textContent='R27 · 转身研究';
     if(get('wave')){
         get('source').textContent='R26 · 正面动作';
         const label={WaveL:'挥手问候',ListenEnter:'进入倾听',ListenHold:'倾听中',ListenExit:'结束倾听'};
@@ -47,6 +48,26 @@ function status(p){
         get('listen').disabled=get('wave').disabled&&!listen||p.paused;
         get('listen').dataset.action=listen?'ListenExit':'ListenEnter';
         get('listen').textContent=listen?'结束倾听':'倾听';
+    }
+    if(get('think')){
+        get('source').textContent=p.walk?'R09 · D36':'R27 · WebGL2';
+        const states={ThinkEnter:'进入思考',ThinkHold:'思考中',ThinkExit:'结束思考'};
+        const thinking=['ThinkEnter','ThinkHold'].includes(p.motion);
+        const blocked=get('nod').disabled;
+        const running=p.cue!=null||!!p.motion&&p.motion!=='Idle';
+        get('think').dataset.action=thinking?'ThinkExit':'ThinkEnter';
+        get('think').textContent=thinking?'结束思考':'思考';
+        get('think').disabled=blocked||running&&!thinking;
+        if(running)get('wave').disabled=get('nod').disabled=true;
+        if(running&&!['ListenEnter','ListenHold'].includes(p.motion))get('listen').disabled=true;
+        get('sequence').disabled=blocked||running||!!p.channels?.face.some(x=>x!==0);
+        const mouth=p.channels?.face[4]??0;
+        for(const button of get('faces').children){
+            button.disabled=blocked;
+            button.setAttribute('aria-pressed',button.dataset.action===(mouth>0?'Smile':mouth<0?'Focused':'Neutral'));
+        }
+        if(!p.paused&&states[p.motion])get('state').textContent=states[p.motion];
+        if(!p.paused&&p.cue!=null)get('state').textContent='连续演示　/　'+get('state').textContent;
     }
     get('support').textContent=({R:'右脚',L:'左脚',double:'双脚'})[p.support]??'—';
     get('root').textContent=p.root[2].toFixed(4);
@@ -185,7 +206,7 @@ function command(action){
     if(action==='show')hidden=false;
     if(action==='pause')held=true;
     if(action==='resume')held=false;
-    if(['acknowledge','WaveL','ListenEnter','ListenExit'].includes(action))action={[action]:++ticket,generation:last.generation};
+    if(['acknowledge','WaveL','ListenEnter','ListenExit','ThinkEnter','ThinkExit','Smile','Neutral','Focused','Sequence'].includes(action))action={[action]:++ticket,generation:last.generation};
     if(action?.yaw!==undefined&&commands.at(-1)?.yaw!==undefined)commands.pop();
     commands.push(action);dirty=true;epoch++;
 }
@@ -260,6 +281,7 @@ async function boot(){
         get epoch(){return epoch;},get walkInit(){return walk.initialization;}};
     get('notice').textContent=companion?'正面停稳后可点头。停止后按「自然待机」恢复呼吸和眨眼。':'拖动角度检查姿态。转身从已停稳的朝向开始。';
     if(get('wave'))get('notice').textContent='正面停稳后可问候或倾听。倾听会自动结束，也可提前收势。';
+    if(get('think'))get('notice').textContent='思考与倾听会自动结束。再次点击可提前收势。表情可单独切换，停止后按自然待机恢复。';
     document.documentElement.dataset.ready='true';loop();
 }
 boot().catch(fail);

@@ -276,6 +276,33 @@ vec4 eyePart(vec2 p,float row){
     return inkAt(eyes25,p+vec2(0,176.*row),vec2(0));
 }
 vec4 over25(vec4 a,vec4 b){return a+b*(1.-a.a/255.);}
+#ifdef FACE27
+uniform sampler2D face27;
+uniform vec4 brows;
+uniform vec2 lipUp;
+vec4 features(vec2 p,vec4 c){
+    if(p.x>332.&&p.x<778.&&p.y>477.&&p.y<554.){
+        bool left=p.x>550.;
+        vec2 b=left?brows.xz:brows.yw;
+        float t=sat(left?(p.x-610.)/152.:(p.x-341.)/147.);
+        float inner=left?1.-t:t;
+        vec2 pt=p-vec2(304.,464.);
+        float dy=6.*b.x+b.y*(4.6*sin(3.14159265*t)+4.*(inner-.5));
+        vec4 clean=inkAt(face27,pt,vec2(0));
+        vec4 ink=inkAt(face27,pt+vec2(0.,96.+dy),vec2(0));
+        vec4 fringe=inkAt(face27,pt+vec2(0.,192.),vec2(0));
+        float mask=patchMask(p,left?604.:337.,left?767.:490.,483.,547.);
+        return mix(c,over25(fringe,over25(ink,clean)),mask*sat(6.*(abs(b.x)+abs(b.y))));
+    }
+    if(p.x>515.&&p.x<592.&&p.y>705.&&p.y<742.&&lipUp.x!=0.){
+        float key=16.*(lipUp.x+1.);
+        vec2 pt=p-vec2(514.,704.)+vec2(0.,288.+40.*floor(key));
+        vec4 ink=mix(inkAt(face27,pt,vec2(0)),inkAt(face27,pt+vec2(0.,40.),vec2(0)),fract(key));
+        return mix(c,ink,patchMask(p,520.,588.,710.,735.)*sat(16.*abs(lipUp.x)));
+    }
+    return c;
+}
+#endif
 vec4 eyelids(vec2 p,vec4 original){
     if(p.x<1.||p.x>510.||p.y<1.||p.y>174.)return original;
     float blink=expression.x;
@@ -284,7 +311,11 @@ vec4 eyelids(vec2 p,vec4 original){
     vec4 skin=eyePart(p,0.);
     vec4 white=eyePart(uv,1.);
     // The lids close over the iris. Its diameter stays constant.
-    vec4 iris=eyePart(p-vec2(2.5*expression.y,0),2.)*(white.a/255.);
+    float up=0.;
+#ifdef FACE27
+    up=lipUp.y;
+#endif
+    vec4 iris=eyePart(p-vec2(2.5*expression.y,-up),2.)*(white.a/255.);
     vec4 opened=over25(eyePart(uv,3.),over25(iris,white));
     vec4 lid=eyePart(p,4.)*blink*blink;
     vec4 face=over25(lid,over25(opened*(1.-pow(blink,4.)),skin));
@@ -366,6 +397,15 @@ void main(){
             // Preserve the independently rounded pair at the signed rim.
             if(own>0.){
                 t=mix(t,S(-.09,.09,u-phase),own);
+#ifdef TURN27
+                if(zone26==1){
+                    float edge=697.+38.*sat((n.y-300.)/73.)+30.*sat((n.y-373.)/57.)+28.*sat((n.y-430.)/118.);
+                    float depth=edge+510.*(u-.405)-n.x;
+                    float band=S(274.,303.,n.y)*(1.-S(550.,570.,n.y))*S(649.,678.,n.x)*(1.-S(849.,872.,n.x));
+                    float area=band*S(248.,255.,min(a.a,b.a))*S(.21,.31,u)*(1.-S(.64,.81,u));
+                    t=mix(t,S(-6.,6.,depth),area);
+                }
+#endif
                 weights=vec2(1.-t,t);
             }
         }
@@ -395,6 +435,9 @@ void main(){
     }
     if(resolvedAlpha<0.)color=fp(a*weights.x)+fp(b*weights.y);
 #ifdef EYES25
+#ifdef FACE27
+    if(any(notEqual(brows,vec4(0)))||lipUp.x!=0.)color=features(pos.xy+crop.xy,color);
+#endif
     if(any(notEqual(expression,vec2(0))))color=eyelids(pos.xy+crop.xy-vec2(304,536),color);
 #endif
     record(pos,z,vec2(a.a,b.a),weights);
@@ -608,6 +651,9 @@ void main(){
 #ifdef TURN26
     float hinge=S(0.,30.,hand.y-lip)*S(270.,295.,hand.x)*(1.-S(409.,426.,hand.y));
     pos.xy+=vec2((.48-u)*50.,4.)*hinge*S(308.,350.,hand.x)*4.*u*(1.-u)*4.;
+#ifdef TURN27
+    pos.xy+=vec2(5.,9.)*S(.64,.81,u)*S(376.,408.,hand.y)*S(309.,342.,hand.x)*4.;
+#endif
 #else
     float palm=S(0.,27.,hand.y-lip)*S(278.,292.,hand.x)*(1.-S(412.,430.,hand.y));
     float roll=palm*S(311.,338.,hand.x)*(4.*u*(1.-u));
@@ -690,6 +736,10 @@ void main(){
     float reveal=S(.49,.64,u)*(1.-S(.84,1.,u));
     if(reveal>0.&&pinUV.x>38.&&pinUV.x<99.&&pinUV.y>36.&&pinUV.y<135.){
         float offset=(.038*S(44.,75.,pinUV.y)*(pinUV.x-65.)-.095*max(0.,pinUV.y-99.))*reveal;
+#ifdef TURN27
+        offset-=.038*S(44.,75.,pinUV.y)*(pinUV.x-65.)*S(81.,94.,pinUV.y)*reveal;
+        reveal*=S(248.,255.,b.a);
+#endif
         vec4 metal=inkAt(sideGold,pinUV+vec2(offset,0),vec2(0));
         b=mix(b,metal+inkAt(sideCloth,pinUV,vec2(0))*(1.-metal.a/255.),reveal);
     }

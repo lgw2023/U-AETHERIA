@@ -235,7 +235,9 @@ export class Studio {
         const {profile,depth}=rules;
         const study=spec.artProfile==='r25-study'||spec.turn26;
         const definitions=`
+${spec.turn27?'#define TURN27':''}
 ${spec.turn26?'#define TURN26':''}
+${spec.face27?'#define FACE27':''}
 ${spec.eyes25?'#define EYES25':''}
 ${study||spec.artProfile==='r25-nape'?'#define NAPE25':''}
 ${study?'#define STUDY25':''}
@@ -302,12 +304,14 @@ ${study?'#define STUDY25':''}
         const right=Math.min(this.w,Math.ceil((r+dx)*this.w/this.stage[0])),bottom=Math.min(this.h,Math.ceil((b+dy)*this.h/this.stage[1]));
         return [l,this.h-bottom,right-l,bottom-t];
     }
-    mesh({key,i,u,xy,back,eye,expression}){
+    mesh({key,i,u,xy,back,eye,expression,brows,lipUp}){
         const g=this.gl,part=this.spec.patch[key],pair=part.pairs[i];
         const [a,d,ba]=part.views[i],[b,e,bb]=part.views[i+1];
         const [flowA,flowB,mapA,mapB]=pair.fields;
-        const loc=this.use('patch',{eyes25:this.spec.eyes25,runs:this.runs,coeff:this.coeff,first:a,second:b,distA:d,distB:e,backA:ba,backB:bb,flowA,flowB,mapA,mapB,eye});
+        const loc=this.use('patch',{eyes25:this.spec.eyes25,runs:this.runs,coeff:this.coeff,first:a,second:b,distA:d,distB:e,backA:ba,backB:bb,flowA,flowB,mapA,mapB,eye,face27:this.spec.face27});
         if(loc.zone26)g.uniform1i(loc.zone26,i===0?(key==='head'?1:key==='torso'?2:0):0);
+        if(loc.brows)g.uniform4fv(loc.brows,brows??[0,0,0,0]);
+        if(loc.lipUp)g.uniform2fv(loc.lipUp,lipUp??[0,0]);
         if(loc.expression)g.uniform2fv(loc.expression,expression??[0,0]);
         const h=Math.min(u,1-u),m=h<.12?h*h/.12*(2-h/.12):h;
         g.uniform2f(loc.tracking,u>.5?1-m:m,u>.5?m:1-m);
@@ -349,13 +353,13 @@ ${study?'#define STUDY25':''}
         }
         const t=now();
         g.uniform2f(loc.size,this.w,this.h);
-        // The expression atlas puts mapB on unit 12. Use a spare
-        // upload unit, leaving every patch sampler bound through draw.
+        // R27 uses all 16 units. Restore the product LUT after the upload.
         g.activeTexture(g.TEXTURE0+15);g.bindTexture(g.TEXTURE_2D,this.coeff);
         g.texSubImage2D(g.TEXTURE_2D,0,0,0,11,idx.length/3,g.RGBA,g.FLOAT,C);
         g.bindTexture(g.TEXTURE_2D,this.runs);
         const rows=Math.ceil(band.cursor/256);
         if(rows)g.texSubImage2D(g.TEXTURE_2D,0,0,0,256,rows,g.RED,g.FLOAT,this.spans);
+        if(this.spec.face27)g.bindTexture(g.TEXTURE_2D,this.images[this.spec.table]);
         this.traffic+=idx.length/3*176+rows*1024;this.upload+=now()-t;
         g.drawArrays(g.TRIANGLES,0,idx.length*2);
     }
