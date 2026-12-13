@@ -43,15 +43,20 @@ _PREMISE = re.compile(
     r'难道|对吧|对吗|特别|这么|那么|才|为什么|多久|之后|以后|之前的|完[^？?]{0,4}后|'
     r'(?:的?时候|那一刻|那会儿|[一-鿿]时)(?!间)|还[一-鿿]{1,4}着吗|每(?:次|回)|一直')
 _HABIT = re.compile(r'每(?:次|回|天|晚|周)|向来|总是|一向|从来')
-_RESULT = re.compile(r'(?:^你|你又|^又|^还)?把.{1,16}(?:[在到进出回给成了着]|完)|'
-                     r'石头.{0,6}落(?:了)?地|让你.{1,12}(?:多久|多长时间)')
+_RESULT = re.compile(r'(?<![那这一每几])把.{1,16}(?:[在到进出回给成了着]|完)|'
+                     r'石头.{0,6}落(?:了)?地|(?:^|就|才)让你|(?:怕是|看来|想必|多半).{0,8}没少')
 _CONCERN = re.compile(r'我(?:有点|有些|挺|很)?担心你(?:会不会|会|太|有点)?([一-鿿]{1,5})[。！!]?')
 _INVITATION = re.compile(r'[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$')
 _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
 
 
+_WHEN = re.compile(r'(?:你)?(.{2,16}?)(?:那里|那儿|这里|这儿)?(?:的时候|那会儿)(.+[？?])')
+_SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺)?替你(?:开心|高兴|骄傲|难过|松了?(?:一|半)?口气)[啊呀。！!]*')
+
+
 def _neutral_question(clause):
-    return bool(_POLAR.search(clause) and not _PREMISE.search(clause)
+    return bool(not re.search(r'[，,：:；;。！!]', clause)
+                and _POLAR.search(clause) and not _PREMISE.search(clause)
                 and not ('是不是' in clause and _FEELING.search(clause))
                 and not _CAUSE.search(clause) and not _HABIT.search(clause))
 
@@ -97,6 +102,13 @@ class SharingReview:
             clause = _normalize(part.strip())
             if not clause:
                 continue
+            # A time phrase can be grounded independently of the question.
+            when = _WHEN.fullmatch(clause)
+            if when and _neutral_question(when[2]):
+                event = when[1]
+                if any(event in s and not _NEG.search(s) and not re.search(
+                        r'要|打算|准备|计划|想|决定|会去', s) for s in self.current):
+                    continue
             if _neutral_question(clause) or clause.rstrip('。啊呢！!') in ('我听着', '我在听'):
                 continue
             concern = _CONCERN.fullmatch(clause)
@@ -107,7 +119,7 @@ class SharingReview:
             if (_SELF.match(clause) and ('你' not in clause or clause.startswith('我喜欢你说的'))
                     and not _DETAIL.search(clause) and not _PAST.search(clause)):
                 continue
-            if re.fullmatch(r'我(?:也|真|挺)?替你(?:开心|高兴|骄傲|难过)[啊呀。！!]*', clause):
+            if _SYMPATHY.fullmatch(clause):
                 continue
             if re.fullmatch(r'我听着(?:也|都|很|挺|有点)[一-鿿]{1,6}[。！!]?', clause) and '你' not in clause:
                 continue
@@ -115,7 +127,7 @@ class SharingReview:
             if not claim:
                 continue
             evidence = self._grounded(claim)
-            if (_HABIT.search(claim) or _RESULT.search(claim)
+            if (_HABIT.search(claim) or _RESULT.search(clause)
                     or (clause.endswith(('？', '?')) and _PREMISE.search(clause) and
                         re.search(r'又|这么|那么|完.{0,4}后|之后|以后|多久|的时候', clause))):
                 if not any(claim.removesuffix('吗') in source for source in evidence):
@@ -196,7 +208,8 @@ class SharingReview:
                         kept.append(opening.strip() + '。')
                 dropped = True
             elif (not dropped or _OPEN.search(sentence.strip()) or _neutral_question(sentence.strip())
-                  or re.fullmatch(r'我(?:也|真|挺)?替你(?:开心|高兴|骄傲|难过)[啊呀。！!]*', sentence.strip())
+                  or _SYMPATHY.fullmatch(sentence.strip())
+                  or _CONCERN.fullmatch(sentence.strip())
                   or (_SELF.match(sentence.strip()) and '你' not in sentence)):
                 kept.append(sentence)
         if not dropped:
@@ -228,14 +241,17 @@ def motive_review(text, archive):
     return UnknownMotive()
 
 
-def invites_question(text):
-    return bool(_INVITATION.search(text))
+def sharing_statement(text):
+    if len(text) > 150:
+        return text
+    # Discard the uncertain report entirely. It cannot provide evidence.
+    return re.sub(r'(?:^|(?<=[，,。]))(?:我)?没(?:注意|留意|看清|听清)有没有[^，,。？！?]{1,24}[，,。]',
+                  '', _INVITATION.sub('', text))
 
 
 def sharing_review(text, archive):
     if not text or len(text) > 150:
         return None
-    text = _INVITATION.sub('', text)
     if (_SKIP.search(text)
             or not (_PERSONAL.search(text) or _FEELING.search(text))
             or not re.search(r'了|过|着|刚|只|以前|当时|因为|这[次回]|有点|挺|很|不|没', text)):

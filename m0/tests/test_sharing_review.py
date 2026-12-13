@@ -150,3 +150,15 @@ class SharingTests(unittest.TestCase):
         self.assertEqual(check(q, '接下来是什么，让你看了多久？'), '嗯。')
         self.assertIsNone(plan_review('你有什么想问我的？', {}))
         self.assertIsNone(plan_review('我刚才去过吗？你有什么想问我的？', {}))
+
+    def test_scope_of_temporal_question_and_following_assertion(self):
+        q = '我刚才路过一片花田。'
+        safe = '路过那儿的时候有人吗？'
+        self.assertEqual(check(q, safe), safe)
+        for other in ('我刚才没路过那片花田。', '这次我打算路过那片花田。', '我刚才在家。'):
+            self.assertEqual(check(other, safe), '嗯。')
+        self.assertEqual(check(q, '你以前来过，你很累，你累不累？'), '嗯。')
+        self.assertEqual(check(q, '那里有什么？让你一直不走。'), '那里有什么？')
+        self.assertEqual(check(q, '那里有什么？让你停下来了。'), '那里有什么？')
+        self.assertEqual(check('没注意有没有下雨。其实我只抬头看了一眼。', '你看见了雨。'), '嗯。')
+        self.assertEqual(check('我这次总算修好了。', '怕是没少耗时间。我也替你松了口气。'), '我也替你松了口气。')

@@ -516,3 +516,12 @@ test('personal updates leave room for curiosity without imposing it on a listene
   assert.match(listen, /不追问/)
   assert.match(conversationInstructions(doc, '我今天去了一趟，想请你帮我记住。'), /角色记忆/)
 })
+
+test('a share inviting a question stays concise without suppressing other tasks', () => {
+  const text = '今天我又去了一趟。你有什么想问我的？'
+  const prompt = conversationInstructions(doc, text)
+  assert.match(prompt, /主动邀你问/)
+  assert.ok(prompt.length < 500)
+  assert.doesNotMatch(conversationInstructions(doc, '帮我翻译。' + text), /主动邀你问/)
+  assert.doesNotMatch(conversationInstructions(doc, '我上次去了吗？' + text), /主动邀你问/)
+})

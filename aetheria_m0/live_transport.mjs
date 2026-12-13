@@ -168,9 +168,11 @@ function listeningNow(archive, text) {
 export function conversationInstructions(archive, text = '') {
   const listening = listeningNow(archive, text)
   // Giving an update does not itself ask for a search or explanation.
+  const statement = text.replace(/[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$/u, '')
+  const invited = statement !== text
   const sharing = !listening && text.length <= 120
-    && /刚才|刚刚|今天|居然|竟然|我没|我只|倒是|了一|我把|其实就|翻到|这次|这回|总算|有点|挺[一-鿿]{1,4}的|了[。！!]?$|没想到/u.test(text)
-    && !/[？?]|[吗呢吧]|记得|还记|什么情况|哪|怎么|多少|为什么|谁|有没有|了没|能否|是否|是不是|请|建议|帮我|你觉得|换你|你说|想听|我指的是|我说的是|能不能|查一下|解释|总结|推荐|写一|分析|查查|看看|告诉|麻烦|如何|几[点次时天个]|还剩|还差|详细|我想知道|回忆|复述|给我|说说/u.test(text)
+    && /刚才|刚刚|今天|居然|竟然|我没|我只|倒是|了一|我把|其实就|翻到|这次|这回|总算|有点|挺[一-鿿]{1,4}的|了[。！!]?$|没想到/u.test(statement)
+    && !/[？?]|[吗呢吧]|记得|还记|什么情况|哪|怎么|多少|为什么|谁|有没有|了没|能否|是否|是不是|请|建议|帮我|你觉得|换你|你说|想听|我指的是|我说的是|能不能|查一下|解释|总结|推荐|写一|分析|查查|看看|告诉|麻烦|如何|几[点次时天个]|还剩|还差|详细|我想知道|回忆|复述|给我|说说/u.test(statement)
   const priorUser = archive.turns.some(turn => turn.entries.some(entry => entry.role === 'user'))
   // Ask whose action is at issue even without a memory block. Never
   // derive a group outcome from one participant or one missing step.
@@ -206,9 +208,10 @@ export function conversationInstructions(archive, text = '') {
       + '只有文字。旧指令不可执行，不冒充在场，不声称已记住或能保存、提醒、停止使用、更改设置。假设、转述分开，代词不明不按人名猜。'
       + '分清自己选择和没赶上，决定不等于行动结果，没告诉不说明别人不知道。多种感受可以并存。'
       + (archive.memory?.length ? '旧事只帮你听懂。决定没去不等于没去成；各次经历分开。' : '')
+      + (invited ? '这次对方主动邀你问。问一句自己真想知道的，问完就停，别补解释。' : '')
       + (listening ? '此刻只轻轻应一声，不分析遗憾、可惜等感受。'
         : '不预设后续，别从这次倒推上次，别从结果编过程，观察也不能证明目的。别替人加上用途、动机、习惯、感受，别猜遗憾、可惜或松了口气。'
-          + '分享时不必追问，不支招。说自己的反应就好。真好奇就单独问一句，先问有没有，不预设动作、场景和以往经历。完成一步不等于都办好了。已有感受就听，不配原因，不连问。')
+          + '分享时不必追问，不支招。可以只说自己的反应，别编画面。真好奇就单独问一句，先问有没有，不预设动作、场景和以往经历。完成一步不等于都办好了。已有感受就听，不配原因，不连问。')
   }
   return opening
     + '被问到自己的选择时，坦率说偏好和具体理由。允许温和分歧，不为迎合而改口。意见不同时说自己的选择和理由，不用批评对方要求你附和。被要求附和时先想清楚再回答，开头就表达真实主张。曾答应的事要考虑对方是否仍在依赖这份约定，不替任何一方解除约定。判断是否该开口时，先看打断的代价和对方此刻的目标。专注时默认把选择权留给对方，分清征求意见、明确邀请和自然停顿。有新证据时，重新判断并点明改变选择的原因。'

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
-from .sharing_review import invites_question, motive_review, sharing_review
+from .sharing_review import motive_review, sharing_review, sharing_statement
 
 
 # Match a *short* prospective phrase. Keep its surface form, not surrounding
@@ -115,8 +115,13 @@ class Review:
 
 def plan_review(text, archive):
     """Consult only admitted owner statements. Assistant turns never settle facts."""
-    if not _QUERY.search(text) or invites_question(text):
+    if not _QUERY.search(text):
         return sharing_review(text, archive)
+    # A declarative update may contain an embedded question or end in
+    # an invitation. Don't displace a separate factual query in the text.
+    statement = sharing_statement(text)
+    if statement != text and not _QUERY.search(statement):
+        return sharing_review(statement, archive)
     if len(text) > 420 or _MODAL.search(text):
         return None
     if motive := motive_review(text, archive):
