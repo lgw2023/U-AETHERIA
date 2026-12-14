@@ -50,6 +50,10 @@ _INVITATION = re.compile(r'[。！!]你有(?:什么|没有什么)想问(?:我的
 _REPAIR = re.compile(r'说错|更正|其实是|记错|搞错|不对[，,。]')
 
 
+# An observed object can anchor a question. The act of looking at it
+# cannot establish a state predicated of it, even with a hedge.
+_OBSERVED = re.compile(r'(?:[看望瞥瞧]一眼|[看望瞥瞧]了?看)(?:那|这)?([一-鿿]{1,10})$')
+_SCENE = re.compile(r'(?:应该|多半|大概|肯定|一定|估计|说不定)(?:还|会|就|已经|也)?(?:有人|没人|有很多|有不少|有一群|在那)')
 _WHEN = re.compile(r'(?:你)?(.{2,16}?)(?:那里|那儿|这里|这儿)?(?:的时候|那会儿)(.+[？?])')
 _SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺)?替你(?:开心|高兴|骄傲|难过|松了?(?:一|半)?口气)[啊呀。！!]*')
 
@@ -93,6 +97,20 @@ class SharingReview:
             return self.current + self.previous
         return self.current
 
+    def _adds_state(self, claim):
+        if _SCENE.search(claim):
+            return not any(claim in s for s in self.current)
+        if '着' not in claim:
+            return False
+        for source in self.current:
+            target = _OBSERVED.search(source)
+            if not target or not claim.startswith(target[1]):
+                continue
+            state = claim[len(target[1]):]
+            if re.fullmatch(r'[一-鿿]{1,6}着', state):
+                return not any(claim in s and not _NEG.search(s[:s.index(claim)]) for s in self.current)
+        return False
+
     def _unsafe(self, sentence):
         # Hearing the wording is a reaction to text, not to a physical sound.
         quoted = _QUOTED_REACTION.fullmatch(sentence.strip())
@@ -114,6 +132,8 @@ class SharingReview:
             concern = _CONCERN.fullmatch(clause)
             if concern and _FEELING.fullmatch(concern[1]):
                 continue
+            if self._adds_state(clause.rstrip('。！？!?吧呀啊了呢')):
+                return True
             # The companion may have her own reaction. First-person framing
             # does not excuse attributing a new fact to the owner.
             if (_SELF.match(clause) and ('你' not in clause or clause.startswith('我喜欢你说的'))
@@ -253,7 +273,8 @@ def sharing_review(text, archive):
     if not text or len(text) > 150:
         return None
     if (_SKIP.search(text)
-            or not (_PERSONAL.search(text) or _FEELING.search(text))
+            or not (_PERSONAL.search(text) or _FEELING.search(text)
+                    or _OBSERVED.search(_normalize(text.rstrip('。！!'))))
             or not re.search(r'了|过|着|刚|只|以前|当时|因为|这[次回]|有点|挺|很|不|没', text)):
         return None
     # Latest explicit correction supersedes earlier candidate support.

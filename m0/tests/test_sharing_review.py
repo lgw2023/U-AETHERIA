@@ -162,3 +162,16 @@ class SharingTests(unittest.TestCase):
         self.assertEqual(check(q, '那里有什么？让你停下来了。'), '那里有什么？')
         self.assertEqual(check('没注意有没有下雨。其实我只抬头看了一眼。', '你看见了雨。'), '嗯。')
         self.assertEqual(check('我这次总算修好了。', '怕是没少耗时间。我也替你松了口气。'), '我也替你松了口气。')
+
+    def test_observed_object_does_not_establish_its_state(self):
+        q = '没留意有没有人。其实我只看了眼窗户。'
+        for bad in ('窗户开着，外面很亮吧。', '窗户还关着呢。', '这个点应该有人在那儿吧。'):
+            self.assertEqual(check(q, bad), '嗯。', bad)
+        for safe in ('窗户开着吗？', '窗户是什么样子的？', '我有点好奇，那边有人吗？'):
+            self.assertEqual(check(q, safe), safe)
+        self.assertEqual(check(q, '窗户开着。你以前来过吗？'), '你以前来过吗？')
+        self.assertEqual(check('我刚才看了一眼窗户，窗户开着。', '窗户开着。'), '窗户开着。')
+        self.assertEqual(check('我刚才看了一眼窗户，窗户没开着。', '窗户开着。'), '嗯。')
+        self.assertEqual(check('刚才我经过一条小路。', '那儿大概没人。有人吗？'), '有人吗？')
+        self.assertEqual(check('我看了一眼灯。', '灯亮着。'), '嗯。')
+        self.assertEqual(check('我只看了一眼门。', '我听着呢。'), '我听着呢。')
