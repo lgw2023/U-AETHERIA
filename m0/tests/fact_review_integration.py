@@ -30,7 +30,7 @@ async def exercise(root, dsh, endpoint):
         _, scope = await create(root, '独立合成样例')
         owner = (await request(root, 'owner'))['owner_id']
         for op in ('ordinary', 'review', 'preserve', 'cancel', 'cold',
-                   'share', 'curious', 'admit', 'open', 'polar', 'invite', 'restart', 'reset'):
+                   'share', 'curious', 'admit', 'open', 'polar', 'invite', 'relative', 'restart', 'reset'):
             ordinary = op == 'ordinary'
             q = '陪我聊会儿。' if ordinary else '她说“明早检查”。她已经检查过了吗？'
             draft = '当然可以。' if ordinary else '她还没检查。明早再检查。'
@@ -53,6 +53,9 @@ async def exercise(root, dsh, endpoint):
             elif op == 'invite':
                 q = '这次我只翻了第二页。你有什么想问我的？'
                 draft = '第二页上是什么？让你停在那里了。'
+            elif op == 'relative':
+                q = '今天我又去了一趟音乐厅。'
+                draft = '这次感觉怎么样？跟你上次听到的一样吗？'
             gate, started = threading.Event(), threading.Event()
 
             def fragments():
@@ -103,9 +106,10 @@ async def exercise(root, dsh, endpoint):
                 original = (await read_text_terminal(root, row))['messages'][0]
                 assert original['text'] == draft
                 assert [e['content'] for e in entries] == [row['response']]
-                if op in ('share', 'restart', 'admit', 'open', 'polar', 'invite'):
+                if op in ('share', 'restart', 'admit', 'open', 'polar', 'invite', 'relative'):
                     answers = {'admit': '开心和失落可以同时在。', 'open': '里面怎么样？',
-                               'polar': '你累不累？', 'invite': '第二页上是什么？'}
+                               'polar': '你累不累？', 'invite': '第二页上是什么？',
+                               'relative': '这次感觉怎么样？'}
                     assert row['response'] == answers.get(op, '后来呢？')
                     assert entries[0]['native_id'].startswith('review-')
                 elif op in ('cold', 'review'):

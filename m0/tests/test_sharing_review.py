@@ -175,3 +175,17 @@ class SharingTests(unittest.TestCase):
         self.assertEqual(check('刚才我经过一条小路。', '那儿大概没人。有人吗？'), '有人吗？')
         self.assertEqual(check('我看了一眼灯。', '灯亮着。'), '嗯。')
         self.assertEqual(check('我只看了一眼门。', '我听着呢。'), '我听着呢。')
+
+    def test_a_relative_clause_is_not_the_question_focus(self):
+        q = '今天我又去了一次，这次进去了。'
+        safe = '进去了感觉怎么样？'
+        for tail in ('里面跟你原来在外面看到的样子像吗？', '跟你之前听到的一样吗？',
+                     '你以前拍的那张照片还在吗？', '和你上次看到的一样吗？'):
+            self.assertEqual(check(q, safe + tail), safe, tail)
+        for genuine in ('你以前看到过吗？', '你之前有没有听到什么？', '跟你想的一样吗？'):
+            self.assertEqual(check(q, genuine), genuine)
+        relative = '和你上次看到的一样吗？'
+        self.assertEqual(check(q, relative, ('user', '上次我看到了展板。')), relative)
+        for role, prior in [('assistant', '上次看到了。'), ('user', '上次我没看到。'),
+                            ('user', '上次我想看到。'), ('user', '上次他看到了。')]:
+            self.assertEqual(check(q, relative, (role, prior)), '嗯。')

@@ -37,6 +37,9 @@ _QUESTION_HEAD = re.compile(
     r'(?P<subject>[一-鿿]{0,10}?)(?:是?什么样(?:子|的)?|是什么|怎么样|如何|感觉怎样|感觉怎么样|后来呢)')
 # A yes/no question can put the entire event in doubt. Temporal adjuncts,
 # repetition and leading degree modifiers place facts outside that focus.
+_RELATIVE = re.compile(
+    r'(?:跟|和|像|比)?你?((?:原来|上一次|上次|上回|那次|以前|之前|当时|从前)[一-鿿]{1,12}?)的'
+    r'(?=一[样致]|那|这|[一-鿿]{1,10}(?:吗|么|呢|[？?]))')
 _POLAR = re.compile(r'(?:吗|(?<!什)么|有没有[^？?]*|是否[^？?]*|([一-鿿])不\1[^？?]*|([一-鿿])没\2[^？?]*)[？?]$')
 _PREMISE = re.compile(
     r'上(?:一)?[次回]|那[次回]|第一次|还是|又|也这么|还这么|依旧|仍然|照旧|终于|肯定|一定|果然|'
@@ -61,6 +64,7 @@ _SYMPATHY = re.compile(r'我(?:这边)?(?:听着)?(?:也|都|真|挺)?替你(?:�
 def _neutral_question(clause):
     return bool(not re.search(r'[，,：:；;。！!]', clause)
                 and _POLAR.search(clause) and not _PREMISE.search(clause)
+                and not _RELATIVE.search(clause)
                 and not ('是不是' in clause and _FEELING.search(clause))
                 and not _CAUSE.search(clause) and not _HABIT.search(clause))
 
@@ -120,6 +124,15 @@ class SharingReview:
             clause = _normalize(part.strip())
             if not clause:
                 continue
+            # The comparison is in doubt, its reference event is not.
+            # Validate that event separately, then check the rest of the
+            # question for independent assumptions rather than skipping it.
+            if clause.endswith(('？', '?')) and (reference := _RELATIVE.search(clause)):
+                event = reference[1]
+                if not any(event in s and not _NEG.search(s) and not re.search(
+                        r'想|打算|准备|计划|决定|应该|可能', s) for s in self._grounded(event)):
+                    return True
+                clause = clause[:reference.start()] + clause[reference.end():]
             # A time phrase can be grounded independently of the question.
             when = _WHEN.fullmatch(clause)
             if when and _neutral_question(when[2]):
