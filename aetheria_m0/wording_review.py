@@ -616,10 +616,21 @@ def appreciation(text):
     if not feedback(text):
         return None
     quote = _QUOTED.search(text)
-    prefix = _PERSONAL.search(text[:quote.start()])
-    if not prefix:
+    if not quote:
         return None
-    rest = text[:prefix.start()] + '。' + text[quote.end():]
+    prefix = _PERSONAL.search(text[:quote.start()])
+    if prefix:
+        rest = text[:prefix.start()] + '。' + text[quote.end():]
+    elif quote.start() == 0:
+        # A fronted citation binds only the immediately adjacent
+        # first-person evaluation. Never cross another speaker or claim.
+        after = text[quote.end():].lstrip('，, ')
+        evaluation = _BOUNDARY.split(after, maxsplit=1)[0]
+        if not _PERSONAL.fullmatch(evaluation):
+            return None
+        rest = after[len(evaluation):]
+    else:
+        return None
     if disputed(rest) or _QUALIFIER.search(outside_quotes(rest)):
         return None
     return quote[quote.lastindex]

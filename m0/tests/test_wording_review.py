@@ -540,3 +540,19 @@ class DecisionTests(unittest.TestCase):
                     '不刺眼才怪。', '我没说不刺眼。', '不是不刺眼。', '不刺眼。其实不对。'):
             self.assertEqual(answer(bad), '你没说过怕光。')
         self.assertEqual(answer(previous, '所以你怕光。'), '你没说过怕光。')
+
+    def test_postposed_evaluation_binds_the_topic_before_judging_the_response(self):
+        import json
+        def render(user, prior='雨停了。伞还开着。', affect='我心里也慢慢亮起来了。', tail='我也喜欢。'):
+            review = plan_review(user, {'turns': [turn('下雨了。', prior)]})
+            draft = dict(voice='听你喜欢那句，' + affect, continuation=tail)
+            return review.apply(json.dumps(draft))
+        cue = '“伞还开着。”我喜欢你这句。'
+        self.assertEqual(render(cue), '听你喜欢那句，我心里也慢慢亮起来了。我也喜欢。')
+        self.assertEqual(render(cue, tail='那就坐一会儿。'), '听你喜欢那句，我心里也慢慢亮起来了。')
+        for user in ('“伞还开着。”我不喜欢你这句。', '“伞收了。”我喜欢你这句。',
+                     '他说“伞还开着。”我喜欢你这句。', cue + '才怪。'):
+            self.assertNotIn('听你喜欢', render(user))
+        for tail in ('我帮你记住了。', '我知道你肯定已经回去了。', '我也开心，因为你去了。'):
+            self.assertNotIn(tail, render(cue, affect=tail))
+        self.assertNotIn('听你喜欢', render(cue, '她说“伞还开着。”'))

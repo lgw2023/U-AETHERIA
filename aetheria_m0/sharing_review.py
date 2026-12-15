@@ -356,6 +356,17 @@ class SharingReview:
             return False
         if self.reacting and (interest := _CURIOSITY.fullmatch(sentence)) and _PREMISE.search(interest[1]):
             return True
+        # Acknowledging an authenticated evaluation and offering a
+        # reaction are distinct acts. Scope the acknowledgment to that
+        # single object. Review the following first person clause afresh.
+        if self.endorsed and self.single_quote and sep and reaction.startswith('我'):
+            cue = lead.removeprefix('听到').removeprefix('听')
+            attitude = _ENDORSEMENT.match(cue)
+            if (attitude and cue[attitude.end():] in ('这句', '那句', '这段', '那段')
+                    and len(reaction) <= 32 and not any(actor in reaction for actor in '你他她')
+                    and not any(check.search(reaction) for check in
+                                (_QUOTED, _REPORT, _CAUSE, _PAST, _HABIT, _QUALIFIER, _DURATION))):
+                return self._unsafe(reaction)
         if (self.reacting and _ENDORSEMENT.search(sentence)
                 and not (_OPEN.search(sentence) or _neutral_question(sentence)) and not self._response(sentence)):
             return True

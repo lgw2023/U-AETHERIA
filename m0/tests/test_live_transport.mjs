@@ -725,3 +725,12 @@ test('a source citation and an interpretation have different jobs from a present
   assert.match(preference, /不猜当时.*此刻的喜好/)
   assert.doesNotMatch(preference, /source 负责引述/)
 })
+
+test('a delivery fact always belongs to the immediate reply regardless of window size', () => {
+  const turns = Array.from({ length: 7 }, (_, i) => ({ entries: [
+    { role: 'user', text: '早点休息' }, { role: 'assistant', text: '测试回答' + i }
+  ] }))
+  const prompt = conversationInstructions({ ...doc, turns }, '为什么这么短？', true, { delivery: 'shortened' })
+  assert.match(prompt, /最末一轮的最后一条 assistant.*不适用于更早.*系统缩短/)
+  assert.doesNotMatch(prompt, /测试回答|turns\[6\]/)
+})
