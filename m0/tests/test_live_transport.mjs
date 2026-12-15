@@ -631,3 +631,14 @@ test('the verification prompt keeps event status independent of the correction',
   assert.match(system, /不能断定相反结果/)
   assert.doesNotMatch(system, /我准备去|到了吗/)
 })
+
+test('the source is bound to the last visible assistant for every target', () => {
+  const archive = { turns: [{ entries: [{ role: 'assistant', text: '之前的回答' }] },
+    { entries: [{ role: 'user', text: '本人的话' }, { role: 'assistant', text: '最近的回答' }] }] }
+  for (const targets of [['user'], ['assistant'], ['user', 'assistant']]) {
+    const system = conversationInstructions(archive, '你刚才说过吗？', true,
+      { mode: 'verify', targets, feedback: true })
+    assert.match(system, /source [^。]+assistant [^。]+turns\[1\]\.entries\[1\]\.text/)
+    assert.doesNotMatch(system, /之前的回答|本人的话|最近的回答/)
+  }
+})

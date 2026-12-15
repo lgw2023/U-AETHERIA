@@ -241,9 +241,12 @@ function adjudicate(archive, targets, structured) {
     // independent. In particular, correcting an unsupported assertion
     // should not require the opposite assertion to be true.
     const event = '先看本人证据。固定谁做、谁接收，别换成对话双方。现实结果分为已证实、已否定、未知。计划、跨度、先后都不能填补未知。'
-    const speechAct = '再看 turns[' + reply[0] + '].entries[' + reply[1] + ']。分清提问、前提、断言和谁的感受。质疑不自证。只纠正无据的断言或前提，撤回断言不能断定相反结果。'
+    // The evidence pointer always identifies the assistant, even if
+    // the disputed speaker is the user or both parties are questioned.
+    const source = 'turns[' + reply[0] + '].entries[' + reply[1] + '].text'
+    const speechAct = '再对照上一条 assistant 原话。分清提问、前提、断言和谁的感受。质疑不自证。只纠正无据的断言或前提，撤回断言不能断定相反结果。'
     return task + event + speechAct
-      + '只输出 JSON 四个字符串。source 逐字复制该条完整原文含标点。decision 用 stand 无错、revise 确实推错、unsure 未知。'
+      + '只输出 JSON 四个字符串。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
       + 'owner 只答本人有没提过，self 答你自己或作必要更正，未问留空。像朋友聊天，各一句短话，不用引号。'
       + '没错只讲原意，确实错了只讲多推的一步。别代答现实结果、复述或谈判断过程。'
   }
