@@ -182,7 +182,9 @@ class WordingReview:
             agent = replace(self, targets=('assistant',))
             if _QUOTED.search(reply):
                 if decision == 'revise':
-                    reply = agent._restore_source(reply)
+                    if not agent._cites_inference(reply):
+                        reply = (agent._restore_source(reply)
+                                 or self._separate_clarification(reply))
                 elif decision != 'stand' or not agent._mentions_modality(reply):
                     reply = None
             if (reply and self._complete(reply)
@@ -245,6 +247,56 @@ class WordingReview:
         tail = answer[quote.end():].strip().removeprefix('这句').rstrip('。！!')
         denial = _SPEAKER.fullmatch(tail.removesuffix('过'))
         return bool(denial and denial[1] == '你' and '没' in denial[0])
+
+    def _separate_clarification(self, reply):
+        """A self-clarification and a retraction are separate acts.
+        If the cited retraction fails, reconsider only the complete,
+        unquoted denial. It must still pass the normal speaker checks.
+        """
+        if not self.paired or set(self.targets) != {'assistant', 'user'}:
+            return None
+        lead, boundary, rest = reply.partition('；')
+        if (not boundary or _QUALIFIER.search(reply) or _QUOTED.search(lead)
+                or not _QUOTED.search(rest) or not rest.startswith(('把', '但把', '我把'))
+                or _SPEAKER.search(rest) or not lead.startswith(('我不是说', '我没有说', '我没说'))
+                or any(x in lead for x in ('假如', '如果', '除非', '虽然', '他说', '她说'))):
+            return None
+        clauses = _BOUNDARY.split(lead)
+        if (len(clauses) == 2 and clauses[1].startswith(('只是', '是根据'))
+                and len(clauses[1]) > 5 and '你' in clauses[1] and '描述' in clauses[1]
+                and all(len(c) > 4 for c in clauses)):
+            return lead + '。'
+        return None
+
+    def _cites_inference(self, reply):
+        """The object of a reported inference belongs to the assistant.
+
+        A correction can mention a detail to withdraw it. Check its
+        unique occurrence in an unqualified, visible assertion. Do not
+        search the user's history to justify this kind of citation.
+        """
+        spans = list(_QUOTED.finditer(reply))
+        if not self.paired or self.subject != 'assistant' or len(spans) != 1:
+            return False
+        span, = spans
+        detail = span[span.lastindex]
+        if not 3 <= len(detail) <= 32 or _BOUNDARY.search(detail):
+            return False
+        visible = outside_quotes(self.previous)
+        if visible.count(detail) != 1 or self.previous.count(detail) != 1:
+            return False
+        sentence = next(part for part in re.split(r'(?<=[。！？!?；;])', visible)
+                        if detail in part)
+        if (not sentence.endswith(('。', '！', '!')) or _SCOPE.search(sentence)
+                or _QUALIFIER.search(sentence) or _UNCERTAIN.search(sentence)
+                or '…' in sentence):
+            return False
+        before = _BOUNDARY.split(reply[:span.start()])[-1]
+        after = _BOUNDARY.split(reply[span.end():])[0]
+        return (before.endswith(('说成', '说成了')) and '把' in before
+                and not _SCOPE.search(before.removeprefix('我').removesuffix('了').removesuffix('说成'))
+                and after.startswith(('是我', '我')) and '多推' in after
+                and not _NEGATED_REPORT.search(after) and not _QUALIFIER.search(reply))
 
     def _restore_source(self, reply):
         """Expand a compressed reference only to a single, intact owner
@@ -464,6 +516,9 @@ class WordingReview:
             if (correction and not quote and draft.endswith(correction)
                     and report.start() >= len(draft) - len(correction)
                     and self._grounded_retraction(claim)):
+                continue
+            if (quote and correction == draft and self._cites_inference(draft)
+                    and report.end() == _QUOTED.search(draft).start()):
                 continue
             if not quote and self._corrects_modality(draft, report, claim):
                 continue

@@ -191,10 +191,10 @@ export function speechSubjects(text) {
     if (clauses.length > 1 && speech.tags.includes(clauses.at(-1))) clauses.pop()
     const tail = clauses.at(-1)
     let match = predicate.exec(tail)
-    if (!match && clauses.length > 1 && new RegExp(speech.interpretation, 'u').test(tail)) {
+    if (!match && new RegExp(speech.interpretation, 'u').test(tail)) {
       const focused = predicate.exec(tail.replace(/^是/u, ''))
       if (focused?.index === 0) match = focused
-      const lead = predicate.exec(clauses.at(-2))
+      const lead = clauses.length > 1 && (predicate.exec(clauses.at(-2)) || new RegExp(speech.quotedLead, 'u').exec(clauses.at(-2)))
       if (!match && lead?.index === 0 && lead[1] === '你') match = lead
     }
     if (match) roles.push(speech.subject[match[1]])
@@ -262,7 +262,11 @@ function adjudicate(archive, targets, structured) {
 }
 
 export function conversationInstructions(archive, text = '', structured = false, guidance = null) {
+  // All recall projections are partial. Never signal the presence of
+  // another version, an excluded source or the cause of its absence.
   const prompt = instructions(archive, text, structured, guidance)
+    + (archive.memory?.length
+      ? '逐项回答。能确定的保留原有时态。缺依据的部分只说自己不清楚，绝不判断对方有没有讲过，也别解释缺失原因。' : '')
   if (!structured) return prompt
   const entries = archive.turns.at(-1)?.entries
   const prior = entries?.length === 2 && entries[1].role === 'assistant' && entries[1].text
@@ -273,7 +277,7 @@ export function conversationInstructions(archive, text = '', structured = false,
       : '只有可见文字，无法确认发送时有无改动。'
   const receipt = '\n【可信交付事实】仅对应 turns[' + (archive.turns.length - 1) + '] 的 assistant。' + fact
     + '\n若被问起经过或长短，用自己的话简短说清这条事实；对方明确提过的要求也可说。'
-    + '不推断当时的动机、兴趣或用意，不还原其他内容。其他时候不提交付。'
+    + '交付长度不能证明当时想怎样回复。对动机、兴趣或用意既不肯定也不否定，不还原其他内容。其他时候不提交付。'
   // After a brief reply, the next question may concern the exchange
   // itself. Avoid burying delivery evidence under unrelated recall tasks.
   // Keep all dedicated fact, capability and memory paths.

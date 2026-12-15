@@ -47,13 +47,14 @@ def subjects(text):
         match = _PREDICATE.search(tail)
         # A predicate can govern an interpretation across a comma. A new
         # speaker or an independent action question takes precedence.
-        if not match and len(clauses) > 1 and re.match(_RULES['interpretation'], tail):
+        if not match and re.match(_RULES['interpretation'], tail):
             # A focused speech predicate introduces its own subject.
             # Only inherit the left subject when the tail has none.
             match = _PREDICATE.match(tail.removeprefix('是'))
-            lead = _PREDICATE.match(clauses[-2])
-            if not match and lead and lead[1] == '你':
-                match = lead
+            if not match and len(clauses) > 1:
+                lead = _PREDICATE.match(clauses[-2]) or re.match(_RULES['quotedLead'], clauses[-2])
+                if lead and lead[1] == '你':
+                    match = lead
         if match:
             result.append(_RULES['subject'][match[1]])
         elif re.match(_RULES['implicit'], tail):

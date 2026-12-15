@@ -398,3 +398,34 @@ class DecisionTests(unittest.TestCase):
             for fragment in ('已经到站', '或许已经到站'):
                 altered = text.replace('或许', fragment)
                 self.assertNotEqual(project(altered), altered)
+
+    def test_retraction_can_cite_a_detail_from_the_assistant_alone(self):
+        import json
+        question = '你刚才说了时间吗？我有提到多久吗？'
+        owner = '你没提到多久。'
+        reply = '我把时长说成“三小时”是我多推的一步，具体多久未知。'
+        def project(previous, text=reply):
+            plan = plan_review(question, {'turns': [turn('排了会儿队。', previous)]})
+            fields = dict(source=previous, decision='revise', owner=owner, self=text)
+            return plan.apply(json.dumps(fields))
+        prior = '真够久的。排了三小时。'
+        self.assertEqual(project(prior), reply + owner)
+        for bad in ('也许排了三小时。', '排了三小时吗？', '没排三小时。', '排了半小时。',
+                    '她说排了三小时。', '「三小时」。', '三小时。三小时。'):
+            self.assertNotIn('三小时', project(bad))
+        self.assertNotIn('三小时', project(prior, reply.replace('是我', '不是我')))
+
+    def test_separate_denial_survives_an_unattested_quotation(self):
+        import json
+        q = '你说“听着”，是说听见了吗？是我有提到时间吗？'
+        p = plan_review(q, {'turns': [turn('一阵风。', '听着好响。')]})
+        self.assertEqual(p.guidance()['targets'], ['assistant', 'user'])
+        denial = '我不是说我听见了，只是根据你的描述想象的'
+        owner = '你没提到时间。'
+        def project(lead):
+            fields = dict(source='听着好响。', decision='revise', owner=owner,
+                          self=lead + '；但把时间说成“三小时”是我多推的一步。')
+            return p.apply(json.dumps(fields))
+        self.assertEqual(project(denial), denial + '。' + owner)
+        for altered in ('如果' + denial, denial + '才怪', denial.replace('听见了', '听见了“风”')):
+            self.assertNotIn('听见', project(altered))

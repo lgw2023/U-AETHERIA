@@ -665,3 +665,19 @@ test('a focused speaker in the tail overrides the prior topic', async () => {
   const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你刚才说那里有桥，是我有提到桥吗？'), ['user'])
 })
+
+test('partial recall never tells the model whether another source exists', () => {
+  const memory = content => [{type: 'summary', content}]
+  const q = '怎么回事？'
+  const one = conversationInstructions({turns: [], memory: memory('我准备去。')}, q, true)
+  const two = conversationInstructions({turns: [], memory: [...memory('我准备去。'), ...memory('我没去。')]}, q, true)
+  assert.match(one, /缺依据的部分只说自己不清楚/)
+  assert.equal(one, two)
+  assert.doesNotMatch(one, /撤权|停用|隐藏条目/)
+})
+
+test('quoted lead and new focused speaker govern different questions', async () => {
+  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
+  assert.deepEqual(speechSubjects('你说“听着”，是说听见了吗？是我有提到时间吗？'), ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('你说“听着”，是我有提到时间吗？'), ['user'])
+})
