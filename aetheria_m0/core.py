@@ -1164,6 +1164,12 @@ async def run(config):
             pass
         finally:
             scheduler.cancel()
+            core.media.discard()
+            core.media.pool.close()
+            if core.media.draining:
+                await core.media.draining
+            if core.media.pool.reaping:
+                await core.media.pool.reaping
             await core.assisted.stop()
             await core.reflection.stop()
             await core.continuous.stop()

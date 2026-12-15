@@ -6,6 +6,7 @@ from io import BytesIO
 from time import monotonic_ns
 from uuid import uuid4
 import wave
+import struct
 
 
 def validate(raw):
@@ -21,8 +22,85 @@ def validate(raw):
     return out.getvalue()
 
 
+class Writer:
+    """One child, one outstanding nonce. No queue and no retry on protocol errors."""
+    idle = 24
+
+    def __init__(self):
+        self.child = self.timer = self.owner = self.reaping = None
+
+    def close(self):
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        p, self.child = self.child, None
+        if p:
+            if p.returncode is None:
+                try:
+                    p.kill()
+                except ProcessLookupError:
+                    pass
+            self.reaping = asyncio.create_task(p.wait())
+
+    async def read(self, job, executable, payload):
+        if self.owner or not 1 <= len(payload) <= 512:
+            raise ValueError("writer busy or input out of bounds")
+        self.owner = job
+        if self.timer:
+            self.timer.cancel()
+            self.timer = None
+        try:
+            if self.reaping:
+                await self.reaping
+            if job.cancelled:
+                return
+            if self.child and self.child.returncode is not None:
+                self.child = None
+            job.times["reused"] = self.child is not None
+            if not self.child:
+                self.child = await asyncio.create_subprocess_exec(
+                    executable, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.DEVNULL)
+            p = job.process = self.child
+            job.times["spawn"] = monotonic_ns()
+            if job.cancelled:
+                self.close()
+                return
+            nonce = bytes.fromhex(job.key)
+            p.stdin.write(struct.pack("<16sI", nonce, len(payload)) + payload)
+            await p.stdin.drain()
+            raw = bytearray()
+            while True:
+                key, rate, n = struct.unpack("<16sII", await p.stdout.readexactly(24))
+                if (key != nonce or job.cancelled or p is not self.child or n > 48000
+                        or rate not in (16000, 22050, 24000, 44100, 48000)
+                        or len(raw) + n * 2 > 60 * rate + 4):
+                    raise ValueError("unexpected PCM block")
+                prefix = rate.to_bytes(4, "little")
+                if not raw:
+                    raw.extend(prefix)
+                if raw[:4] != prefix:
+                    raise ValueError("sample rate changed")
+                if not n:
+                    break
+                raw.extend(await p.stdout.readexactly(n * 2))
+                job.times.setdefault("firstBlock", monotonic_ns())
+                job.times["lastBlock"] = monotonic_ns()
+            job.times["complete"] = monotonic_ns()
+            job.data = validate(raw)
+            job.digest = sha256(job.data).hexdigest()
+            job.times["verified"] = monotonic_ns()
+            self.timer = asyncio.get_running_loop().call_later(self.idle, self.close)
+        except BaseException:
+            self.close()
+            raise
+        finally:
+            self.owner = None
+
+
 class Job:
-    def __init__(self, writer, text, identity):
+    def __init__(self, writer, text, identity, pool=None):
+        self.pool = pool or Writer()
         self.identity = identity
         self.key = uuid4().hex
         self.offset = 0
@@ -34,42 +112,23 @@ class Job:
     def cancel(self):
         self.cancelled = True
         self.data = None
-        if self.process and self.process.returncode is None:
-            try:
-                self.process.kill()
-            except ProcessLookupError:
-                pass
+        if self.pool.owner is self:
+            self.pool.close()
 
     async def render(self, writer, text):
         try:
             if self.cancelled:
                 return
             self.times["start"] = monotonic_ns()
-            # A deterministic unavailable-voice fixture exercises text fallback.
             if text == "嗯，我想一想。":
                 raise FileNotFoundError()
-            p = self.process = await asyncio.create_subprocess_exec(
-                writer, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL)
-            self.times["spawn"] = monotonic_ns()
-            if self.cancelled:
-                self.cancel()
-            raw, _ = await asyncio.wait_for(p.communicate(text.encode()), 11)
-            self.times["complete"] = monotonic_ns()
-            if self.cancelled:
-                return
-            if p.returncode:
-                raise ValueError("writer failed")
-            self.data = validate(raw)
-            self.digest = sha256(self.data).hexdigest()
-            self.times["verified"] = monotonic_ns()
-        except (OSError, ValueError, asyncio.TimeoutError) as exc:
+            await asyncio.wait_for(self.pool.read(self, writer, text.encode()), 11)
+        except (OSError, ValueError, EOFError, asyncio.TimeoutError) as exc:
             self.error = type(exc).__name__
         finally:
-            if self.process and self.process.returncode is None:
-                self.process.kill()
-                await self.process.wait()
-            self.times["reaped"] = monotonic_ns()
+            if self.pool.reaping:
+                await self.pool.reaping
+            self.times["released"] = monotonic_ns()
 
     def packet(self):
         result = dict(job=self.key, times=self.times.copy(), error=self.error)

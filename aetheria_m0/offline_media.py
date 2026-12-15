@@ -1,7 +1,7 @@
 """One volatile playback capability for the isolated C03 mock host."""
 import asyncio
 import os
-from .local_speech import Job
+from .local_speech import Job, Writer
 from hashlib import sha256
 from time import monotonic_ns, time
 from uuid import uuid4
@@ -20,6 +20,7 @@ class OfflineMedia:
         self.pending = self.grant = self.binding = None
         self.until = 0
         self.confirmed = None
+        self.pool = Writer()
         self.writer = os.getenv("QG_LOCAL_WRITER")
         self.job = self.timer = self.draining = None
 
@@ -42,7 +43,7 @@ class OfflineMedia:
                 return {"waiting": True}
             self.pending = None
             self.binding = identity
-            self.job = job = Job(self.writer, text, identity)
+            self.job = job = Job(self.writer, text, identity, self.pool)
             job.times["confirmed_ns"] = self.confirmed
         elif (now >= self.until or job.identity != identity or not isinstance(request, dict)
               or request.get("job") != job.key or request.get("offset") != job.offset
@@ -62,9 +63,7 @@ class OfflineMedia:
             self.timer = self.job = None
             self.grant = dict(playback=uuid4().hex, generation=item["generation"],
                               operation=item["operation"], reply_id=identity[-1],
-                              file=job.key, sha256=job.digest,
-                              smile=text.startswith(("我在听", "真好", "好呀", "你看见")),
-                              nod=text.startswith(("原来", "真好")))
+                              file=job.key, sha256=job.digest)
             return dict(id=self.grant, approved_ns=now, until_ns=self.until)
         packet = job.packet()
         if job.error:
@@ -84,6 +83,7 @@ class OfflineMedia:
     def retire(self, surface, generation):
         if self.binding and self.binding[:2] == (surface, generation):
             self.discard()
+            self.pool.close()
 
     def decide(self, base, status, item, turn, request):
         now = monotonic_ns()
