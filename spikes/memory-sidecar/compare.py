@@ -284,6 +284,14 @@ class Comparison(fixture.LocalDiscoveryTests):
 
 
 class ReservedComparison(Comparison):
+    async def test_crossing(self):
+        from crossing import crossing
+        await crossing(self)
+
+    async def test_relay(self):
+        from relay import relay
+        await relay(self)
+
     async def test_sealed(self):
         from holdlib import holdlib
         await holdlib(self)
@@ -325,7 +333,7 @@ class ReservedComparison(Comparison):
     def grant(self, prefix="api_", maximum=3):
         # Bind the simulated grant to each library's source count.
         return super().grant(prefix, maximum={'test_transfer': 4, 'test_contrast': 5, 'test_descriptive': 6, 'test_attribution': 6, 'test_short': 6,
-                                           'test_novel': 4, 'test_sealed': 4, 'test_fresh': 6, 'test_transfer_items': 6, 'test_transfer_order': 6}.get(self._testMethodName, 8))
+                                           'test_relay': 4, 'test_crossing': 4, 'test_novel': 4, 'test_sealed': 4, 'test_fresh': 6, 'test_transfer_items': 6, 'test_transfer_order': 6}.get(self._testMethodName, 8))
 
 suite = unittest.TestSuite(Comparison(n) for n in ('test_compare', 'test_phases'))
 suite.addTest(ReservedComparison('test_reserved'))
@@ -339,6 +347,8 @@ suite.addTest(ReservedComparison('test_transfer_order'))
 suite.addTest(ReservedComparison('test_fresh'))
 suite.addTest(ReservedComparison('test_sealed'))
 suite.addTest(ReservedComparison('test_novel'))
+suite.addTest(ReservedComparison('test_relay'))
+suite.addTest(ReservedComparison('test_crossing'))
 require(unittest.TextTestRunner().run(suite).wasSuccessful() and not blocked)
 print(json.dumps(dict(import_encoder_ms=cold, index_init_ms=setup, build_ms=build, rows=results, embeddings=encoder.calls,
                       peak_rss=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, network=blocked),

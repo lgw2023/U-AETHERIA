@@ -52,3 +52,11 @@ contain 25, 12 and 10 synthetic probes. Inspect both abstentions and incorrect
 selections. Source-bound matching covers a limited subset of fronting and
 explicit reasons. Resultative complements are retained, even at a recall cost.
 The added fixtures are developer-authored. No service integration or delivery.
+
+### A77 isolated comparison
+
+The relay and crossing fixtures exercise explicit participants, omitted
+speakers and directed actions. The first library was used for development.
+The second ran after freezing the selector. Directional 去 is accepted only
+at an aligned inner action with both participants intact. Fronted patients
+are resolved before the direct form. No application integration.

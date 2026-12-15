@@ -121,6 +121,37 @@ def crossed_anchors(reason, query):
     return False
 
 
+def direct_chain(query, reason, occasion):
+    """Bind the omitted speaker only at a complete causal boundary.
+
+    Compare the full ordered predicate. A directional marker before an
+    embedded action may mark purpose, but never discard its result, person,
+    or negative polarity. Do not expand a partial name.
+    """
+    clauses = re.split(r'[，,]', query.rstrip('？?'))
+    if len(clauses) != 2 or not _ACTION.match(reason):
+        return None
+    statement, question = clauses
+    event = re.search(r'哪一?[次场回]([一-鿿]{2,12})$', question)
+    if not event or event[1] != occasion or not _ABSENCE.search(question):
+        return None
+    if question[:event.start()] not in ('所以没去的是', '没去的是', '耽搁了', '错过了'):
+        return False
+    statement = statement.removeprefix('我')
+    if not _ACTION.match(statement) or re.search(r'没|不|未|或|也许|可能|如果', statement):
+        return False
+    if statement == reason:
+        return True
+    # Only normalize one optional motion marker in the query at an
+    # aligned inner predicate. Require a participant on each side.
+    inner = list(_ACTION.finditer(reason, 1))
+    if len(inner) != 1:
+        return False
+    pivot = inner[0].start()
+    return (pivot >= 3 and len(reason) - pivot >= 3
+            and statement == reason[:pivot] + '去' + reason[pivot:])
+
+
 def cause_binding(query, reason, occasion):
     """Compare an entire causal predicate, including its participants.
 
@@ -145,6 +176,9 @@ def cause_binding(query, reason, occasion):
         # different action or phase into a false match.
         return (predicate + patient == reason and reason.count(patient) == 1
                 and not re.search(r'不|没|未|或|也许', reason))
+    bound = direct_chain(query, reason, occasion)
+    if bound is not None:
+        return bound
     # A cause offered as a yes/no hypothesis must match the whole
     # predicate in multi-participant contexts, not a shared substring.
     cause = re.search(r'(?:是因为|由于)([一-鿿]+)吗[?？]?$', query)
