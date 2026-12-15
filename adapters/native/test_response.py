@@ -53,3 +53,19 @@ class DialogueVariation(TestCase):
                 plan.update(.03,0,0)
                 plan.apply(v)
                 self.assertNotIn('mouth', v)
+
+class WholeReply(TestCase):
+    def test_context(self):
+        for text, kind in [
+            ("恭喜，白忙了一场。", "Neutral"),
+            ("好呀，前面的一切都作废了。", "Neutral"),
+            ("累了就先歇一会儿吧。", "GentleConcern"),
+            ("真好，刚才保存的画全清空了。", "Neutral"),
+            ("太好了，计划取消了。", "Neutral"),
+            ("真好，加班取消了。", "SoftDelight"),
+            ("太好了，这次没有出错。", "SoftDelight"),
+            ("太好了，比赛结束了，我们赢了！", "Pleased"),
+            ("他说“累了就歇会儿”。", "Neutral"),
+            ("累了就先歇，但这不是安慰。", "Neutral"),
+        ]:
+            self.assertEqual(choose(text)[0], kind, text)

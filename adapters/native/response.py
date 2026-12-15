@@ -21,6 +21,18 @@ def choose(text):
     text = text.strip()
     if len(text) > 4096 or re.search(r"[‘’'〈〉【】]|难道|怎么可能|岂|何尝|何必|却|然而|只是|偏偏|可惜|哪有|哪里算|算什么|拒绝|不能|不行|绝非|未必|哪能|但|无缘|才怪|真的吗", text):
         return "Neutral", "ambiguous-or-contrast"
+    # Resolve complete clauses before generic sensitivity words. Never
+    # turn a quoted or negated comfort phrase into a positive cue.
+    if re.search(r"白忙|作废|清空了|收回了|泡汤|白费|白干|全没了|搞砸|落空", text):
+        return "Neutral", "loss-or-irony"
+    if re.fullmatch(r"(?:你)?累了就(?:先)?(?:歇|休息|坐|睡)[^，。！？“”不没]{0,10}[。！]?", text):
+        return "GentleConcern", "rest"
+    if re.fullmatch(r"(?:太好了|真好|好呀)[，！](?:加班|罚款|故障|多余的会议)(?:已经)?(?:取消|结束)了[。！]?", text):
+        return "SoftDelight", "resolved-burden"
+    if re.fullmatch(r"(?:太好了|真好|恭喜)[，！](?:这次)?没有(?:出错|受伤|迟到|损失)[。！]?", text):
+        return "SoftDelight", "averted"
+    if re.search("取消|撤销", text):
+        return "Neutral", "ambiguous-change"
     if re.search(r'[“”「」『』"《》]|但是|可是|然而|不过|虽然|遗憾|抱歉|失败|悲|伤|痛|难过|哭|失去|生病|拒绝|担心|不(?!先把)|没|无法|别|恐怕|糟|讨厌|坏|离开|可惜|未能|焦虑|害怕|失望|去世|累', text):
         return "Neutral", "sensitive-or-mixed"
     if text.count("？")+text.count("?") > 1 or re.search('反话|才怪|并非|是不是|算了|还差|丢了|受挫|摔|病|丧|死|噩耗|离世|辞退|分手|过世|糟糕|后悔|拒|倒霉|失业|悲伤|崩溃|坏消息|讽刺|的话|如果', text):
@@ -88,6 +100,8 @@ class Response:
     def apply(self, v):
         face, roll, lid, pitch, gaze = PROFILES[self.kind]
         t = self.t - self.onset if self.onset is not None else 0
+        if self.silent:
+            t = self.age
         ready = 1 - ease(self.age if self.silent else t, 0, .46)
         breath = sin(self.age * 2.65)
         sustain = self.energy * (1 - ease(self.silence, .12, .48))
@@ -118,7 +132,7 @@ class Response:
                 roll *= .32
                 gaze -= .81 * ease(t, .22, .79)
         elif self.kind == "GentleConcern":
-            accent = .14 * sustain
+            accent = .19 * pulse(t, .16, .54, .68, 1.25) if self.silent else .14 * sustain
             roll *= .75 + .31 * ease(self.age, .25, 1.05)
         elif self.kind == "SoftDelight":
             lid += .12 * pulse(t, .07, .46, .55, 1.04)

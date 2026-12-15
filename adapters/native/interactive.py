@@ -1,4 +1,4 @@
-"""Local R36 entry point. Every launch creates an isolated, initially empty profile."""
+"""Local R37 entry point. Every launch creates an isolated, initially empty profile."""
 
 import argparse
 import json
@@ -22,7 +22,7 @@ def main():
         "mode",
         choices=[
             "live",
-            "sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
+            'fulla','fullb','fullc','edita','editb','editc','comforter','silent','paired','care','chain','stress','muted',"sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",
@@ -58,7 +58,7 @@ def main():
         int(os.getenv("QG_CAPTURE", "3"))
         if args.mode
         in (
-            "sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
+            'fulla','fullb','fullc','edita','editb','editc','comforter','silent','paired','care','chain','stress','muted',"sweepstop","sweepinput","sweepsend","sweepswitch","sweeprevoke","sweepend","wide","attentive","gentle","context","comfort","study","hands","palm","middle","little","cold","returnvoice","retire","matrixa","matrixb","matrixc","historya","historyb","emotions","phrases", "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",
@@ -82,6 +82,14 @@ def main():
         width = 372
     os.environ["QG_OFFER"] = "1" if args.mode.startswith("sweep") or args.mode in ("hands","palm","middle","little") else "0"
     os.environ["QG_ATTENTION"] = "A" if args.mode == "gentle" else "B"
+    if args.mode in ('fulla','edita','comforter','silent','paired','care','chain','muted'):
+        width = 186
+    if args.mode in ('fullb','editb'):
+        width = 372
+    if args.mode == 'chain':
+        os.environ["QG_OFFER"] = "1"
+    if args.mode == 'muted':
+        os.environ.pop("QG_LOCAL_WRITER", None)
     options = dict(
         direct=os.getenv("QG_DIRECT", "1") == "1",
         chatCapture=level >= 2,
@@ -94,7 +102,7 @@ def main():
         pose="direct",
         budget=22,
         responseBuffer=False,
-        duration=180000 if args.mode.startswith(("matrix", "history", "sweep")) else 110000,
+        duration=240000 if args.mode.startswith(("matrix", "history", "sweep","chain","full")) else 110000,
         windowStream=level >= 1,
     )
     start = dict(**stamp(), options=options, platform=platform.platform())

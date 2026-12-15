@@ -308,6 +308,7 @@ export class Candidate {
       msg.attention=this.attention;
       msg.pauseAge=this.pauseAge;
       msg.control=this.control;
+      if(this.barge){msg.barge=this.barge;this.barge=null;}
       if(this.options.qa && this.fault){
         msg.fault=this.fault;
         this.fault=null;
@@ -349,6 +350,8 @@ export class Candidate {
       }
       if(p.media) row.media=p.media;
       this.response=p;
+      // Consume a signed pose-channel result before drawing or waiting on Metal.
+      this.onGrant?.(p,row);
       Object.assign(row,{preview:!!p.preview,authorized:p.authorized,audit:p.audit,poseAt:p.poseAt,motion:p.motion,action:p.motionEvents,
         voice:p.voiceReply,position:p.position,channels:p.channels});
       row.parsed = now();

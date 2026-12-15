@@ -16,6 +16,10 @@ class Owner {
     const a=this.active;
     if (!a || !this.permitted(a) || !media ||
         !Object.keys(a.id).every(k=>a.id[k]===media.id[k]) || until<=now()) return false;
+    if (a.started && a.ctx.currentTime>=a.cut) return false;
+    if (a.approved && media.approved_ns<=a.approved && until>=a.until) return true;
+    if (!Number.isFinite(until) || !Number.isFinite(media.approved_ns)) return false;
+    a.approved=Math.max(a.approved||0,media.approved_ns);
     a.until=until;
     if(a.started) this.arm(a);
     // Await a Host validation made after decoding, never just the grant used
@@ -34,7 +38,7 @@ class Owner {
     if (a.cut!=null && clock>=a.cut) return;
     a.cut=clock+Math.max(0,a.until-observed-25)/1000;
     a.node.stop(a.cut);
-    log('audioDeadline',{playback:a.id.playback,until:a.until,clock,observed,cut:a.cut});
+    log('audioDeadline',{playback:a.id.playback,approved:a.approved,until:a.until,clock,observed,cut:a.cut});
   }
   async load(id,until) {
     if(until) {
@@ -287,7 +291,27 @@ async function main(){
       clearTimeout(watchdog);
       if (expiry) watchdog=setTimeout(()=>owner.stop('expired'),Math.max(0,expiry-Date.now()));
     };
+    let interrupted;
+    pet.onGrant=(p,row)=>{
+      const a=owner.active, m=p.media;
+      if(!a || !m || changing || !p.authorized || a.ended || a.failed) return;
+      const until=Math.min(p.until,m.until_ns/1e6-pet.sync.hi);
+      const previous=a.approved, oldCut=a.cut;
+      const adopted=owner.renew(m,until);
+      if(o.qa) log('adoption',{playback:a.id.playback,sequence:p.sequence,received:row.received,
+        approved:m.approved_ns,previous,until,oldCut,cut:a.cut,clock:a.ctx?.currentTime,
+        decision:!adopted?'rejected':previous===a.approved?'duplicate':'applied'});
+    };
     window.control = async action => {
+      if(action==='edit'){
+        const op=owner.active?.id.operation||pet.response?.interruptible;
+        if(!op || op===interrupted || changing || done) return;
+        interrupted=pet.barge=op;
+        ++fence;
+        if(o.qa)log('editAccepted',{operation:op});
+        await owner.stop('edit');
+        return;
+      }
       if (action === 'changed') { changing=false; ++fence; return; }
       if (action === 'changing') changing=true;
       if (action === 'quit') done = true;
@@ -334,14 +358,14 @@ async function main(){
       if (playback) renew(pet.response.expiry);
       if(playback && !owner.active && !audit?.load && media && !pet.control)
         owner.expiration={...media.id,kind:'expired'};
-      if (!changing && before===fence && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
+      if (!changing && before===fence && !pet.barge && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
         if(media && media.id.playback===playback && until>now()){
           owner.fault=o.qa?pet.audioFault:null;
           pet.audioFault=null;
           void owner.load(media.id,until);
         }
       // Only the preparation handoff needs a closer approval sample.
-      const interval = authorized && pet.response.preparing ? 18 :
+      const interval = authorized && (pet.response.preparing || pet.response.interruptible && !playback) ? 14 :
         (authorized || pet.response.preview || pet.response.pending ? 33 : 100);
       await delay(Math.max(1,interval-(now()-start)));
       return pet.response;

@@ -9,11 +9,14 @@ static NSDictionary *probe;
 static double lastEdit, captureAfter;
 static std::mutex gate;
 double nowMs() { return channelMs(); }
+static void (^mediaFence)(NSString *,dispatch_block_t);
 void evidence(NSDictionary *data) {
     if ([@[@"send:",@"cancel:"] containsObject:data[@"name"]?:@""])
         captureAfter=CACurrentMediaTime()+.21;
     if ([data[@"kind"] isEqual:@"attention"])
         lastEdit=[data[@"active"] boolValue] ? CACurrentMediaTime() : 0;
+    if ([data[@"committedEdit"] boolValue] && mediaFence && !getenv("QG_NO_BARGE"))
+        mediaFence(@"edit", ^{});
     if ([data[@"kind"] isEqual:@"chat_probe"]) probe=data;
     if ([config[@"qa"] boolValue]) record(@"quickChat",data);
 }
@@ -37,7 +40,6 @@ static id exchangeChat(NSString *path, NSDictionary *body) {
 
 // RPCs run on the chat/control queues. Close any in-flight decoder before
 // sending a scope mutation. Never wait for WebKit from the AppKit thread.
-static void (^mediaFence)(NSString *,dispatch_block_t);
 id post(NSString *path, NSDictionary *body) {
     std::lock_guard<std::mutex> lock(gate);
     BOOL changing = [@[@"chat_bind", @"chat_submit", @"conversation_reset_context"] containsObject:path];

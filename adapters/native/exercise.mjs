@@ -128,7 +128,74 @@ export async function exercise(o,advance,log,stale,pet) {
     await idle();
     await run(480);
   };
-  if(o.mode.startsWith('sweep')){
+  if(o.mode.startsWith('full')){
+    for(const text of ['窗边有风。','画完了。','有件事想和你说。','几点出发？','在吗？','今天好累。',
+      '陪我走走吧。','画展选上了！','有个新计划。','要带什么？']){
+      await speakTurn(text);
+    }
+  }else if(o.mode==='chain'){
+    for(const fraction of [0,.10,.25,.40,.50,.65,.80,.95,1]){
+      await submit('画展选上了！');
+      const at=await wait('progress',p=>p.audit?.intent?.elapsed>=.16+1.95*fraction);
+      await log('case',{name:'chain',plan:[fraction,at.sequence,at.audit.intent.elapsed]});
+      await menu('revoke');
+      await wait('fenced',p=>!p.authorized&&!p.playback);
+      await run(650);await menu('restore');await run(1000);
+      // Archived history is not an eligible projection until a new submission.
+      await ready();
+      await log('retry',{plan:[fraction]});
+      await speakTurn('有件事想和你说。');
+      await log('recovered',{plan:[fraction]});
+    }
+  }else if(o.mode.startsWith('edit')){
+    for(const stage of ['prepare','early','middle','late','open']){
+      await submit('画展选上了！');
+      const at=await wait(stage,p=>stage==='prepare'?p.audit?.generating:
+        stage==='open'?p.position>.9&&p.channels?.mouth?.[0]>.65:
+        p.position>({early:.22,middle:2.5,late:4.9})[stage]);
+      await log('case',{name:stage,plan:[at.sequence,at.position]});
+      await ui('input',{text:'等等'});
+      await run(160);
+      await ui('input',{text:'等一下'});
+      await run(930);
+      await ui('input',{text:''});
+      await run(1050);
+    }
+    await submit('给我留盏灯。');await speech();
+    await ui('input',{text:'在吗？'});await ui('send');
+    await speech();await idle();await run(800);
+    await submit('今天好累。');await speech();await menu('stop');await idle();await run(600);
+  }else if(o.mode==='comforter'){
+    for(const text of ['今天好累。','我办到了。','几点出发？','慢慢想。','有件事想和你说。'])
+      await speakTurn(text);
+    await submit('给我留盏灯。');await speech();
+    await ui('input',{text:'我'});await run(1100);
+    await ui('input',{text:'我想问'});await run(1000);
+    await speakTurn('要带什么？');await speakTurn('总算结束了。');await run(2200);
+  }else if(o.mode==='care'){
+    for(const text of ['歇会儿吧。','我办到了。','选一张吧。','白忙了。','临时有变。','再说一次。'])
+      await speakTurn(text);
+  }else if(['paired','muted','silent'].includes(o.mode)){
+    for(const text of ['歇会儿吧。','我办到了。','选一张吧。']){
+      if(o.mode==='paired')await speakTurn(text);
+      else {
+        if(o.mode==='silent')pet.audioFault='decode';
+        await submit(text);
+        await wait('intent',p=>p.audit?.intent);
+        await run(3000);
+      }
+    }
+  }else if(o.mode==='stress'){
+    for(const ms of [110,250,550]){
+      await submit('有件事想和你说。');await speech();
+      await ui('reflow');
+      await log('case',{name:'stall',plan:[ms]});
+      const end=now()+ms;while(now()<end){}
+      await idle();await run(600);
+    }
+    await speakTurn('在吗？');
+  }else if(o.mode.startsWith('sweep')){
+
     let scope=0;
     for(const fraction of [0,.10,.25,.40,.50,.65,.80,.95,1]){
       await wait('authorized',p=>p.authorized);

@@ -608,6 +608,9 @@ class Product:
                 )
             stop, self.pending_stop = self.pending_stop, False
             published = time.monotonic_ns()
+            if self.qa and self.media:
+                self.note("published", start=start, published=published, operation=self.operation,
+                          approved=self.media["approved_ns"], playback=self.media["id"]["playback"])
             return start, self.revision, self.event, self.expiry, stop, self.previous, published, self.operation, self.media
 
     def guard(self, now):
@@ -643,6 +646,15 @@ class Product:
         # An idle refresh published before the old deadline covers a delayed
         # consumer only when both scopes are still identical. Never bridge a
         # missing validation, expired Workshop command or active media gap.
+        # Bound the wait to a fraction of one pose interval. Sample the
+        # guard again after waiting. Never borrow against an unfinished poll.
+        if (self.media and self.future and not self.future.done()
+                and 0 < self.deadline - now < 210_000_000):
+            try:
+                self.future.result(timeout=.008)
+            except TimeoutError:
+                pass
+            now = time.monotonic_ns()
         result = self.future.result() if self.future and self.future.done() else None
         if self.deadline and not self.invalid.is_set() and not self.guard(now):
             if not (result and result[6] < self.deadline and result[1] == self.revision
@@ -979,6 +991,16 @@ class Interactive(Companion):
             ):
                 raise ValueError("invalid QA plan")
             host.fault = (point, delay, count)
+        if msg.get("barge"):
+            with host.lock:
+                if (msg["barge"] == host.operation and (host.encoding or host.media)
+                        and not host.invalid.is_set()):
+                    host.note("barge", operation=host.operation, revision=host.revision)
+                    host.last_stop = time.monotonic_ns()
+                    host.release_media("interrupted")
+                    host.operation = host.intent = None
+                    host.pending_stop = True
+                    msg = dict(msg, control="stop", audio=None)
         packet = msg.get("audio")
         current = host.media
         if packet and current and all(packet.get(k) == v for k, v in current["id"].items()):
@@ -988,7 +1010,7 @@ class Interactive(Companion):
             }.get(packet.get("kind"))
         elif packet:
             msg = dict(msg, audio={"kind": "stale"})
-        if msg.get("audio", {}) and msg["audio"]["kind"] == "expired":
+        if msg.get("audio") and msg["audio"]["kind"] == "expired":
             msg = dict(msg, audio=dict(packet, kind="cancel"))
         valid, stop = host.project()
         polled = time.monotonic_ns()
@@ -1098,6 +1120,8 @@ class Interactive(Companion):
             self.motion.response = plan
             self.motion.linger = bool(not plan and valid and host.feedback == "ended")
         data = super().sample(dict(msg, control=cue if allowed else None))
+        if data.get("playback") or host.encoding:
+            data["interruptible"] = host.operation
         data["preparing"] = bool(plan and plan.t < .08)
         if plan and host.qa:
             data["audit"]["intent"] = dict(job=plan.job, kind=plan.kind, basis=plan.basis,
