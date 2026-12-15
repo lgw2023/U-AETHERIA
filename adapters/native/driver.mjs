@@ -18,6 +18,13 @@ class Owner {
         !Object.keys(a.id).every(k=>a.id[k]===media.id[k]) || until<=now()) return false;
     a.until=until;
     if(a.started) this.arm(a);
+    // Await a Host validation made after decoding, never just the grant used
+    // to fetch the bytes. Use the conservative side of the clock interval.
+    if (a.resume && media.approved_ns/1e6 > a.decoded + pet.sync.hi) {
+      const resume=a.resume;
+      a.resume=null;
+      resume();
+    }
     return true;
   }
   arm(a) {
@@ -57,6 +64,12 @@ class Owner {
       if (this.active!==a) return;
       a.levels=envelope(buf);
       a.duration=buf.duration;
+      if (until && typeof id.file==='string') {
+        a.decoded=now();
+        await new Promise(resolve=>{a.resume=resolve;});
+        if (!this.permitted(a)) return;
+        log('decodedRefresh',{playback:id.playback,decoded:a.decoded,until:a.until});
+      }
       const node=a.node=ctx.createBufferSource();
       node.buffer=buf;
       node.connect(ctx.destination);
@@ -114,6 +127,7 @@ class Owner {
     // Keep one identity-bound terminal report until the next product poll.
     if(reason==='expired') this.expiration={...a.id,kind:'expired'};
     this.active=null;
+    a.resume?.();
     log('stopAccepted',{...a.id,reason,clock:a.ctx?.currentTime,started:!!a.started});
     const clock=a.ctx?.currentTime;
     if(a.node){
@@ -250,12 +264,16 @@ async function main(){
   await log('ready',{session:pet.session,width:o.width});
   if (o.product) {
     owner.monitor=o.pcm;
+    if(o.qa)pet.readClock=()=>owner.active?.started?owner.active.ctx.currentTime-owner.active.start:null;
+    let changing=false;
     let done = false, visible, fence = 0, watchdog, displayTimer;
     const renew = expiry => {
       clearTimeout(watchdog);
       if (expiry) watchdog=setTimeout(()=>owner.stop('expired'),Math.max(0,expiry-Date.now()));
     };
     window.control = async action => {
+      if (action === 'changed') { changing=false; ++fence; return; }
+      if (action === 'changing') changing=true;
       if (action === 'quit') done = true;
       if(action==='pause'||action==='resume'){
         if(owner.active?.started) await owner.pause(action==='pause');
@@ -300,7 +318,7 @@ async function main(){
       if (playback) renew(pet.response.expiry);
       if(playback && !owner.active && !audit?.load && media && !pet.control)
         owner.expiration={...media.id,kind:'expired'};
-      if (before===fence && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
+      if (!changing && before===fence && audit?.load && authorized && now()<pet.response.until && pet.response.expiry>Date.now())
         if(media && media.id.playback===playback && until>now()){
           owner.fault=o.qa?pet.audioFault:null;
           pet.audioFault=null;

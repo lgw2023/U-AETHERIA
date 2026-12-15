@@ -11,6 +11,18 @@
 - (void)installChat {
     _controls=dispatch_queue_create("org.uaetheria.c03.controls",DISPATCH_QUEUE_SERIAL);
     ::config=_config;
+    __weak Candidate *target=self;
+    mediaFence=^(NSString *command,dispatch_block_t done){
+        Candidate *panel=target;
+        if (!panel || !panel->_view || !panel->_ready || panel->_finishing) { done(); return; }
+        [panel->_view callAsyncJavaScript:@"await window.control(command); return true"
+                                arguments:@{@"command":command}
+                                  inFrame:nil inContentWorld:WKContentWorld.pageWorld
+                        completionHandler:^(id result, NSError *error){
+            if (!error && [result boolValue]) done();
+            else record(@"barrierUnavailable", @{@"command":command});
+        }];
+    };
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"petPreferences":[_folder stringByAppendingPathComponent:@"preferences.plist"]}];
     chatFD=[_config[@"chatFD"] intValue];
     int yes=1;

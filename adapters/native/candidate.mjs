@@ -275,6 +275,7 @@ export class Candidate {
       );
     } else this.display.drawImage(this.studio.canvas, 0, 0);
     Object.assign(row, d, { copied: now(), depth: this.pending.length, width: w });
+    if (this.readClock) row.copyAudio=this.readClock();
     this.canvasAck = [p.generation, p.sequence];
     this.last = p;
     this.lastRow = row;

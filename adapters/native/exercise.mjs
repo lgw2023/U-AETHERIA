@@ -113,7 +113,15 @@ export async function exercise(o,advance,log,stale,pet) {
   }else if(o.mode==='race'){
     await submit('窗边有风。');
     await wait('generating',p=>p.audit.generating);
-    await bind(1);
+    await ui('conversation',{id:o.ids[1].conversation_id});
+    await ui('bind');
+    await wait('early switch',async()=> (await ui('inspect')).scope.conversation_id===o.ids[1].conversation_id);
+    await bind(0);
+    await submit('窗边有风。');
+    await wait('decode fence',p=>p.audit.load);
+    await ui('conversation',{id:o.ids[1].conversation_id});
+    await ui('bind');
+    await wait('late switch',async()=> (await ui('inspect')).scope.conversation_id===o.ids[1].conversation_id);
     await bind(0);
     await submit('写点代码。');
     await wait('generating',p=>p.audit.generating);
@@ -138,8 +146,8 @@ export async function exercise(o,advance,log,stale,pet) {
   }else if(o.mode==='edge'){
     await submit('你好，栖光。');
     await wait('grant',p=>p.audit?.load);
-    const limit=now()+150;
-    while(!pet.started() && now()<limit)await new Promise(r=>setTimeout(r,1));
+    const limit=now()+800;
+    while(!pet.started() && now()<limit)await advance();
     if(!pet.started())throw Error('no scheduled source');
     await menu('stop');
     await idle();

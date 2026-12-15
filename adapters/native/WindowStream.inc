@@ -44,7 +44,7 @@ static NSInteger readMark(CVPixelBufferRef b) {
 @end
 @implementation WindowStream {
     SCStream *_stream;
-    NSMutableData *_archive;
+    NSFileHandle *_archive;
     dispatch_queue_t _disk;
     dispatch_semaphore_t _space;
     dispatch_queue_t _samples;
@@ -67,7 +67,7 @@ static NSInteger readMark(CVPixelBufferRef b) {
     if (status.integerValue == SCFrameStatusComplete && CMSampleBufferIsValid(sample))
         seq = readMark(CMSampleBufferGetImageBuffer(sample));
     // Bounded diagnostic readback of the candidate window only. No desktop fallback.
-    if (seq > 0 && seq <= 1800) {
+    if (seq > 0) {
         CVPixelBufferRef b = CMSampleBufferGetImageBuffer(sample);
         if (CVPixelBufferLockBaseAddress(b,kCVPixelBufferLock_ReadOnly)==kCVReturnSuccess) {
             size_t w=CVPixelBufferGetWidth(b),h=CVPixelBufferGetHeight(b),stride=CVPixelBufferGetBytesPerRow(b);
@@ -80,16 +80,17 @@ static NSInteger readMark(CVPixelBufferRef b) {
                 } else {
                     dispatch_async(_disk, ^{
                         // Dedicated QA sink, never a source for the pixel bridge.
-                        // Defer bulk SSD traffic until the measured session ends.
+                        // Stream to SSD on the serial archive queue. Keep the
+                        // original bounded queue even on extended QA runs.
                         uLongf size = compressBound(raw.length);
                         NSMutableData *z = [NSMutableData dataWithLength:size];
-                        if (compress2((Bytef *)z.mutableBytes,&size,(const Bytef *)raw.bytes,raw.length,1)!=Z_OK ||
-                            self->_archive.length + size > 640 * 1024 * 1024) {
+                        if (compress2((Bytef *)z.mutableBytes,&size,(const Bytef *)raw.bytes,raw.length,1)!=Z_OK) {
                             record(@"saveFailed", @{@"seq":@(seq)});
                         } else {
                             uint32_t header[] = {(uint32_t)seq, (uint32_t)size};
-                            [self->_archive appendBytes:header length:sizeof(header)];
-                            [self->_archive appendBytes:z.bytes length:size];
+                            z.length=size;
+                            if (![self->_archive writeData:[NSData dataWithBytes:header length:sizeof(header)] error:nil] ||
+                                ![self->_archive writeData:z error:nil]) record(@"saveFailed", @{@"seq":@(seq)});
                         }
                         dispatch_semaphore_signal(self->_space);
                     });
@@ -112,7 +113,9 @@ static NSInteger readMark(CVPixelBufferRef b) {
         @"w" : @(size.width),
         @"h" : @(size.height)
     });
-    _archive = [NSMutableData data];
+    NSString *path=[self.folder stringByAppendingPathComponent:@"window.zlib"];
+    if (![NSFileManager.defaultManager createFileAtPath:path contents:nil attributes:nil] ||
+        !(_archive=[NSFileHandle fileHandleForWritingAtPath:path])) { ready(NO); return; }
     _disk = dispatch_queue_create("r31.archive", DISPATCH_QUEUE_SERIAL);
     _space = dispatch_semaphore_create(24);
     _samples = dispatch_queue_create("r24.samples", DISPATCH_QUEUE_SERIAL);
@@ -169,7 +172,7 @@ static NSInteger readMark(CVPixelBufferRef b) {
     [_stream stopCaptureWithCompletionHandler:^(NSError *err) {
       dispatch_async(self->_samples, ^{
         dispatch_sync(self->_disk, ^{
-          if(![self->_archive writeToFile:[self.folder stringByAppendingPathComponent:@"window.zlib"] atomically:NO])
+          if(![self->_archive closeAndReturnError:nil])
               record(@"saveFailed",@{});
           self->_archive = nil;
         });
