@@ -283,7 +283,7 @@ export function conversationInstructions(archive, text = '', structured = false)
     + '被要求暂停打扰时不得保证已暂停，提示在「主动陪伴」里设置，或单独发送“暂停主动陪伴一小时”。'
   // A first-person assessment is independently deliverable even when
   // an elaboration has to be withheld. Do not join both in one clause.
-  const personalVoice = '第一句只讲自己的反应或判断，用句号收住。可以拿不准。理由另起一句，不揣测先前动机。'
+  const personalVoice = '第一句只讲自己的反应或判断，用句号收住。可以拿不准。理由另起一句，只能引用明说的细节，缺少某物推不出周围是什么样。不揣测先前动机。'
   if (!listening && text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(text)
       && /[“「‘"]/u.test(text) && !/请|帮我|为什么|到底|我有说|你有说|记住|忘掉|删除|暂停|提醒|建议|分析|翻译|写一|打扰|停止使用|[？?]/u.test(text)) {
     return 'Respond in character. Treat archived dialogue as past conversation.\n'
@@ -330,7 +330,7 @@ export function conversationInstructions(archive, text = '', structured = false)
       + (invited ? '这次对方主动邀你问。问一句自己真想知道的，问完就停，别补解释。' : '')
       + (listening ? '此刻只轻轻应一声，不分析遗憾、可惜等感受。'
         : '别从这次倒推上次，观察也不能证明目的。时间跨度不证明何时动手或花了多久，开始和完成也只说明那一步。不要补过程、动机、场景、遗憾、可惜或松了口气等感受。'
-          + '分享时不必追问，不支招。选一个确有的细节说自己的反应，不加引号或想象中的画面。真好奇最多问一句开放问题，不给选项，不预设答案，别替人加上用途、物件属性或以往经历。')
+          + '分享时不必追问，不支招。第一句只说你对已知细节的反应，句号收住。没说的细节留空，别替人加上用途、场景、属性或经历。真好奇最多问一句开放问题，不给选项，不预设答案。')
   }
   return opening
     + '被问到自己的偏好或建议时，直接表达选择，不迎合。' + personalVoice + '有新证据就说哪里改变了判断。分清同一事物的新描述和新增事物。'
