@@ -24,14 +24,14 @@
 | 蓝色大肥鱼主线 | 使用精选包中的鲸鱼娘/女仆 Q 版原素材，检查原生构图、动作切换与持续运行 | 原生能力已有实现；新的自动语义或展示 Profile 改动才进入对应协调流程 | [DeepSeek 主线计划](deepseek-primary-asset-plan.md)、AVA-001、ADR-0005、OD-010/011/015 |
 | 栖光女性辅助角色 | 维护已验收C03基线；#97独立原生样本复用共用播放器/视图，接收双形态表情及R02完整轮 | 原生专项已通过；分层、建模与生产绑定分别交接 | [原生样本brief](qiguang-native-sample-production-brief.md)、[选型材料](qiguang-c03-selection-review.md)、OD-041 |
 | 外观工作室原型 | #101 / PR #103 的 C03 页面及 #131 / PR #133 两衣装工作室 R02 均已验收合并；工作装四姿势合书、两衣装预览及两阶段演示回执保持 | 生产 Core Binding 与主工程角色管理各自交接 | [工作室 R02 brief](appearance-studio-work-closing-production-brief.md)、ART-W07、Proposed UI |
-| 模型拟人化角色 | 保留已有八款设计与资源，新增制作暂缓 | 后续独立排期，逐角色核对公开视觉来源和资源能力 | AVA-001、OD-012、OD-041 |
+| 模型拟人化角色 | 保留已有八款设计与资源，R 系列推进[DeepSeek Q 版建模](feiyu-studio.md) | 后续独立排期，逐角色核对公开视觉来源和资源能力 | AVA-001、OD-012、OD-041 |
 | 构图与透明素材 | 统一画布、脚底线、深浅背景与小尺寸对照 | 原生窗口、实际屏幕 scale、纹理限制和平台显示验收 | [Q 版规范](chibi-design.md)、OD-010 / OD-011 / OD-015 |
 | 表情和动作设计 | 现有动作时序、打断、恢复与静态替代的实现和复核；新角色关键姿势设计 | 新动作格式、通道并发、自动触发语义、口型和恢复策略变更 | [Coordinator](../specifications/avatar-presentation-coordinator.md)及既有表现映射 |
 | 衣装设计 | 15 张静态、#126 网页合书、#128 四 route 原生样本和 #131 工作室已验收；#144 接续独立网页放书时序与控制 | 原生放书、表情、视角、分层、能力映射与生产应用各自交接 | [放书时序 brief](qiguang-work-book-putdown-timing-brief.md)、[工作室 R02 brief](appearance-studio-work-closing-production-brief.md)、[Binding](../specifications/outfit-and-presentation-binding.md) |
 | 本地预览工具 | 图片/表情板导入、背景、尺寸、锚点、静止与检查记录 | 接入应用的资源选择、回执或权威状态时 | 现有 UI、Binding 与 Coordinator 规格 |
 | 模型与生产资源 | 按选定后端准备分层、静态回退和资源清单 | Live2D/序列帧适配、包安装、性能和跨平台验证 | [Live2D 交接](live2d-production.md)、[Asset Pipeline](../specifications/asset-pipeline.md) |
 
-蓝色大肥鱼作为 P0 主线，固定使用 Release 中已有的蓝发女仆鲸鱼娘 Q 版资产与 GIF。PR #57 的 [A2 验收](../quality/avatar-a2-native-acceptance.md)已完成原画审阅、背向帧放置/镜像颜色/表情裁切修正及 2325.037 秒绑定会话常驻；后续独立工具沿用这些修复。栖光是 P1 女性辅助形象，制作依据为用户提供的两张正式女性 PNG；v0.2 中性稿仅作历史记录，不能作为女性母版底稿。八模型拟人角色的既有六款透明 Q 版与 Qwen/GLM 两款立绘继续保留，新增制作后续独立排期。
+蓝色大肥鱼作为 P0 主线，现有桌宠固定使用 Release 中已有的蓝发女仆鲸鱼娘 Q 版资产与 GIF。PR #57 的 [A2 验收](../quality/avatar-a2-native-acceptance.md)已完成原画审阅、背向帧放置/镜像颜色/表情裁切修正及 2325.037 秒绑定会话常驻；后续独立工具沿用这些修复。栖光是 P1 女性辅助形象，制作依据为用户提供的两张正式女性 PNG；v0.2 中性稿仅作历史记录，不能作为女性母版底稿。八模型拟人角色的既有六款透明 Q 版与 Qwen/GLM 两款立绘继续保留，除 DeepSeek Q 版研究外的新增制作独立排期。
 
 ## 3. 与 Core 和运行时的连接
 
@@ -80,7 +80,7 @@
 7. **保留 ART-W04 WP09–WP14 完成基线。** WP09–WP14 六张静态已验收，[PR #143](https://github.com/lgw2023/U-AETHERIA/pull/143) 已合并、[Issue #142](https://github.com/lgw2023/U-AETHERIA/issues/142) 已 Completed，受测与合并树一致。工作装累计 W01、WP01–WP14 共 15 张已验静态。本机实看八原件及 15 板，实收 88 对，8 次新端点返回全图零差；60 次可信改选形成 8 条/64 阶段观察，生命周期与最终四组均通过。[阶段记录](../quality/qiguang-work-book-exit-c03-r01-2026-11-28.md)。
 8. **已完成的 ART-W04 独立放书时序 R01。** 已完成的 [#144](https://github.com/lgw2023/U-AETHERIA/issues/144) 提供独立 `work-putdown` 单次放书：WP03→WP06→WP07→WP08→WP09→WP10→WP11→WP12→WP13→WP14→W01，共 11 相位，本机实播保留 1860 ms。普通选组与 Stop 回 W01，Play 从 WP03 开始，自然完成及活动减少动态保持 W01；原件正常时钟八轮通过，工程回执见 PR #145。[放书时序 brief](qiguang-work-book-putdown-timing-brief.md) · [本机任务](prompts/qiguang-work-book-putdown-timing-local-codex-2026-11-29.md) · [阶段记录](../quality/qiguang-work-book-putdown-timing-c03-r01-2026-11-29.md)。 本机实收 44 对静态、8 轮实播/8 完成 JSON、40 项接缝观察，控制与清理单独计数。
 9. [#146 工作装合书至空手完整串接 R01](qiguang-work-close-putdown-brief.md) 将十四相位放在同一时间线上。四条件原件实播保留 2820 ms，共享 WP03 驻留 540 ms 后直接下放，W01 驻留 360 ms 后结束。[实播与控制记录](../quality/qiguang-work-close-putdown-r01-2026-11-29.md)。
-10. **其他专项。** 生产绑定、分层建模分别落实。物理 2× 屏幕、真实系统减少动态、WindowServer 呈现时钟与 iPhone 独立排期，八模型扩展继续暂缓。
+10. **其他专项。** 生产绑定、分层建模分别落实。物理 2× 屏幕、真实系统减少动态、WindowServer 呈现时钟与 iPhone 独立排期，其余七款扩展继续暂缓。
 
 [本地预览器](../../spikes/avatar/art-preview/README.md)默认空舞台，导入角色原图后用于构图对照；旧几何角色与栖光中性提示词均不再作为当前角色制作入口。工作包进度归[交付计划](delivery-plan.md)，DeepSeek 细项归[主线计划](deepseek-primary-asset-plan.md)，操作归[本机说明](../../spikes/avatar/pet/README.md)，本轮结果归[外观复核报告](../quality/avatar-appearance-review-2026-11-25.md)。场景定义仍在[美术质量验收](asset-quality-standard.md)，事实归口遵循[文档协调规范](../implementation/documentation-coordination.md)。
 

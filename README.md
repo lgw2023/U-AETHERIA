@@ -15,7 +15,7 @@ U-AETHERIA 是一个面向个人 AI 陪伴的开源平台。它以稳定角色�
 
 ## 四线开发
 
-本地 Codex 统一负责 A 系列（macOS 与 Core）、R 系列（AVATAR-STUDIO）、H 系列（栖光类真人角色）和 iOS 系列的开发、联调与验收。需要 Gemini 绘图时，本地 Codex 提供提示词和参考素材，用户出图并回传原件，本地 Codex 复核和接入。详见[项目开发约定](AGENTS.md)与[美术流程](docs/art-direction/README.md)。
+本地 Codex 统一负责 A 系列（macOS 与 Core）、R 系列（AVATAR-STUDIO、Q 版栖光与[蓝色大肥鱼](docs/art-direction/feiyu-studio.md)的建模和互动）、H 系列（栖光类真人角色）和 iOS 系列的开发、联调与验收。需要 Gemini 绘图时，本地 Codex 提供提示词和参考素材，用户出图并回传原件，本地 Codex 复核和接入。详见[项目开发约定](AGENTS.md)与[美术流程](docs/art-direction/README.md)。
 
 ## 文档入口
 
