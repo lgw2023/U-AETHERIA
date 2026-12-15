@@ -1,0 +1,51 @@
+import json
+import unittest
+
+from aetheria_m0.fact_review import plan_review
+
+
+def review(previous, user='帮画起个名字。', q='你说“晴”，是在取名还是说天晴了？我有提过天气吗？'):
+    entries = [dict(role='user', text=user), dict(role='assistant', text=previous)]
+    return plan_review(q, dict(turns=[dict(entries=entries)]))
+
+
+class TestMeaning(unittest.TestCase):
+    title = '我想叫它「初晴」。'
+    explain = '“晴”是取名的联想，并没有断言天晴了。'
+    owner = '你没提过天气。'
+
+    def answer(self, source, explanation, user='帮画起个名字。'):
+        return review(source, user).apply(json.dumps(dict(
+            source=source, decision='stand', self=explanation, owner=self.owner)))
+
+    def test_title_is_not_a_report(self):
+        self.assertEqual(self.answer(self.title, self.explain), self.explain + self.owner)
+        for source in ['她叫它「初晴」。', '如果让我选，我不会叫它「初晴」。',
+                       '叫它「初晴」吗？', self.title + '外面天晴了。', self.title + '我收回这个名字。',
+                       self.title + '也可以叫「晚晴」。', '你说天晴了。', '我觉得天晴了。']:
+            self.assertNotIn(self.explain, self.answer(source, self.explain), source)
+        for extra in ['你等了很久。', '我看见了。', '我已经保存了。', '不过天晴了。']:
+            self.assertNotIn(extra, self.answer(self.title, self.explain + extra))
+        for wrong in ['“晴”是在断言天晴了。', '“晴”是你的联想。', '“晴”是我亲眼看到的。']:
+            self.assertNotIn(wrong, self.answer(self.title, wrong))
+
+    def test_visible_reference_is_not_authority(self):
+        p = review(self.title)
+        ref = p.guidance()['reference']
+        record = json.dumps(dict(reference=ref, decision='stand', self=self.explain, owner=self.owner))
+        self.assertEqual(p.apply(record), self.explain + self.owner)
+        for changed in [review(self.title, '我说天晴了。'), review('同事叫它「初晴」。'),
+                        review(self.title, q='你说“晴”，是在取名吗？我有提过天气吗？')]:
+            self.assertNotIn(self.explain, changed.apply(record))
+        self.assertNotIn(self.explain, p.apply(record[:-1] + ', "reference":"x"}'))
+
+    def test_optional_scene_and_actual_claim(self):
+        p = review('那是咱们的船。', q='我喜欢你说的“咱们”。')
+        voice = '我也很开心。'
+        tail = '我还想，明早风也许停了，船头那点红安静地等我们走过去。'
+        for text in [voice + '\n\n' + tail, json.dumps(dict(voice=voice, continuation=tail))]:
+            self.assertTrue(p.project(text).intact)
+        for extra in ['你肯定失望了。', '我替你保存了。', '我看到你在等。', '实际上你已经回家了。']:
+            self.assertNotIn(extra, p.apply(voice + '\n\n' + tail + extra))
+        for tail in ['才怪。', '我收回前面的话。', '那是假话。']:
+            self.assertNotIn(voice, p.apply(voice + '\n\n' + tail))

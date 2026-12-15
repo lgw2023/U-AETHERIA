@@ -186,7 +186,8 @@ class DeliveryReview:
             return dict(mode='phases', phases=list(self.content.phases))
         if isinstance(self.content, WordingReview):
             return dict(mode='verify', targets=list(self.content.targets),
-                        feedback=feedback(self.content.question))
+                        feedback=feedback(self.content.question),
+                        **({"reference": self.content.reference} if self.content.reference else {}))
         if isinstance(self.content, SharingReview):
             if self.content.reacting:
                 return dict(mode='feedback', anchor=self.content.anchor)

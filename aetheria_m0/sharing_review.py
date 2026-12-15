@@ -570,6 +570,32 @@ class SharingReview:
             return voice
         return None
 
+    @staticmethod
+    def _reversal(tail):
+        return any(x in tail for x in ('才怪', '收回', '是假话', '说反了', '开玩笑的', '骗你的'))
+
+    def _scene(self, text):
+        """Check an irrealis complement, never another sentence or observer.
+
+        In 'wait for us to ...' motion is a goal, not a completed trip.
+        Remove only that dependent verb for the factual check, leaving
+        the rest (including every other action) subject to normal review.
+        """
+        if not self.reacting or not self.endorsed or not text.endswith('。'):
+            return False
+        head, sep, body = text[:-1].partition('，')
+        if head not in ('我想', '我还想', '我想象', '我在想') or not sep:
+            return False
+        if (not any(w in body.partition('，')[0] for w in ('也许', '或许', '可能', '说不定'))
+                or any(check.search(body) for check in
+                       (_STORAGE, _PAST, _HABIT, _CAUSE, _NEG, _REPORT, _QUALIFIER))
+                or _unsafe_frame(body) or re.search(r'[。！？!?；;：:你他她]|已经|其实|真的|确实|现实|刚才|昨天', body)):
+            return False
+        scene, goal, verb = body.rpartition('等我们')
+        if (not goal or '我' in scene or verb not in ('走来', '走过去', '走过来', '走近', '走到跟前')):
+            return False
+        return not self._unsafe(scene.rstrip('，') + '。')
+
     def project(self, draft):
         """Keep speech separate from protocol data and independent of its elaboration.
 
@@ -577,7 +603,21 @@ class SharingReview:
         interpretation are subject to the same factual and scope checks.
         A dependent continuation cannot outlive a rejected first act.
         """
-        if not self.reacting or not any(c in draft for c in '{}[]`'):
+        if not self.reacting:
+            return Projection(self.apply(draft), draft)
+        if any(key in draft for key in ('voice:', 'voice：', 'continuation:', 'continuation：')):
+            return Projection('嗯。')
+        if not any(c in draft for c in '{}[]`'):
+            # Plain text and structured speech share the same scope.
+            opening, sep, tail = draft.strip().partition('。')
+            if sep and tail.strip() and self._reversal(tail.strip()):
+                return Projection('嗯。', draft)
+            if (sep and tail.strip().startswith(('我想', '我还想', '我在想'))
+                    and self.apply(opening + sep) == opening + sep and not _STORAGE.search(opening)):
+                if self._scene(tail.strip()):
+                    return Projection(draft, draft)
+                if self._unsafe(tail) or _STORAGE.search(tail):
+                    return Projection(opening + sep if not _QUALIFIER.search(opening) else '嗯。', draft)
             return Projection(self.apply(draft), draft)
         record = fields(draft, {'voice', 'continuation'})
         if not record:
@@ -591,7 +631,7 @@ class SharingReview:
         # A concessive link qualifies the continuation, not necessarily
         # the preceding act. A reversal or conditional still binds both.
         scope = tail.removeprefix('不过').removeprefix('但是')
-        if tail and (_QUALIFIER.match(scope) or _unsafe_frame(scope)):
+        if tail and (self._reversal(tail) or _QUALIFIER.match(scope) or _unsafe_frame(scope)):
             return Projection('嗯。', speech)
         first = self.apply(voice)
         if first != voice or _STORAGE.search(voice):
@@ -603,6 +643,8 @@ class SharingReview:
             return Projection(first or '嗯。', speech)
         if not tail:
             return Projection(first, speech)
+        if self._scene(tail):
+            return Projection(speech, speech)
         combined = self.apply(speech)
         if combined == speech and not _STORAGE.search(tail) and self.apply(tail) == tail:
             return Projection(speech, speech)

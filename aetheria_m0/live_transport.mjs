@@ -233,7 +233,7 @@ export function evidencePlan(archive, targets) {
 
 const sourceName = { user: '对方', assistant: '你自己', third: '第三人', unknown: '说话人待确认' }
 
-function adjudicate(archive, targets, structured) {
+function adjudicate(archive, targets, structured, reference) {
   const { owner, reply } = evidencePlan(archive, targets)
   const pair = targets.length > 1
   const task = pair ? '核对' + targets.map(t => sourceName[t]).join('、') + '各自的话，自然提到我和你，不分点。'
@@ -248,6 +248,15 @@ function adjudicate(archive, targets, structured) {
       + (interrogative ? '分开前文的陈述、提问的前提和待选项。选项本身没有被断言。' : '')
       + '把质疑改写成待证的事。假如这件事不成立，上一条仍说得通吗？说得通就没有断定，不必认错。对照当时可知的事实，若你确实断言或预设了无依据的事，才点明多推的那一步并更正。'
     : '没有可核实的上一条助手原话。对自己的言行保留未知，不用更早的回复替代。'
+  if (structured && pair && lastText && typeof reference === 'string' &&
+      /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
+    return task + '只给 JSON {"reference":"' + reference + '","decision":"","owner":"","self":""}。'
+      + 'reference 原样返回，对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，不用抄原句。'
+      + '分清谁取名、谁转述、哪里是设想、哪里仍断言了现实。问题和选项不是陈述。计划不证明结果。'
+      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。'
+      + 'self 用自己的口吻聊那句是什么意思，接住欣赏。只撤回多推的一步，不虚构观察或过去动机。'
+      + 'owner 用你作主语，只回答对方明说了什么。两句各自完整，简短自然，不加引号，不讲核对过程。'
+  }
   // Only the text worker has the atomic projection/recovery path. Use
   // visible source text, never a private ID, as the evidence pointer.
   if (structured && lastText && [...lastText].length <= 100 &&
@@ -362,7 +371,7 @@ function instructions(archive, text, structured, guidance) {
     if (!targets.every(k => ['user', 'assistant', 'third', 'unknown'].includes(k))) throw Error('bad_target')
     return chat + (archive.memory ? '获准记忆只补充本人事实。' : '')
       + (guidance?.feedback ? '欣赏措辞和追问事实可以并存，先答真正问的事。' : '')
-      + adjudicate(archive, targets, structured && /[？?]/u.test(text))
+      + adjudicate(archive, targets, structured && /[？?]/u.test(text), guidance?.reference)
   }
   const reacting = guidance ? guidance.mode === 'feedback'
     : text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(text) && /[“「‘"]/u.test(text)

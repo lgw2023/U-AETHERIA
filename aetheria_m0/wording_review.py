@@ -2,6 +2,7 @@
 from dataclasses import dataclass, replace
 import re
 
+from . import meaning
 from .utterance import fields as decode_fields
 from .speech import outside_quotes, subjects
 
@@ -92,6 +93,8 @@ class WordingReview:
     question: str
     targets: tuple[str, ...]
     paired: bool
+    reference: str = ""
+    request: str = ""
 
     @property
     def subject(self):
@@ -127,7 +130,11 @@ class WordingReview:
         displayed message, not a similar sentence in an older turn.
         """
         fields = decode_fields(draft, {'source', 'decision', 'owner', 'self'})
-        if not fields or not self.previous or fields['source'] != self.previous:
+        if not fields and self.reference:
+            fields = decode_fields(draft, {'reference', 'decision', 'owner', 'self'})
+            if not fields or fields['reference'] != self.reference or self.reference in fields['owner'] + fields['self']:
+                return self.fallback()
+        elif not fields or not self.previous or fields['source'] != self.previous:
             return self.fallback()
         decision = fields['decision']
         owner, reply = fields['owner'].strip(), fields['self'].strip()
@@ -184,7 +191,10 @@ class WordingReview:
                         reply = (agent._restore_source(reply)
                                  or self._separate_clarification(reply))
                 elif decision == 'stand':
-                    if not agent._mentions_modality(reply):
+                    quotes = list(_QUOTED.finditer(reply))
+                    topical = (self.paired and len(quotes) == 1 and meaning.explains(
+                        self.previous, self.request, self.question, reply, quotes[0]))
+                    if not topical and not agent._mentions_modality(reply):
                         reply = agent._contextual_mention(reply)
                 else:
                     reply = None
@@ -578,7 +588,11 @@ def wording_review(archive, question):
             intro = _CHALLENGE.search(clause)
             if intro and intro.start() > 0:
                 targets = subjects(clause[intro.start():] + '?')
-    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, targets, paired)
+    ref = ''
+    if paired and set(targets) == {'assistant', 'user'} and not archive.get('memory') and not archive.get('persona'):
+        ref = meaning.reference(archive, question)
+    return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, targets, paired,
+                         ref, entries[0]['text'] if paired else '')
 
 
 # Approval of a phrase is not assent to the proposition it expresses.
