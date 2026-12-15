@@ -194,7 +194,10 @@ export function speechSubjects(text) {
       if (predicate.test(clauses[head])) break
       head--
     }
-    if (new RegExp(speech.interpretation, 'u').test(clauses[head])) clauses.length = head + 1
+    if (new RegExp(speech.interpretation, 'u').test(clauses[head]) &&
+        predicate.exec(clauses[head].replace(/^是/u, ''))?.index !== 0) {
+      clauses.length = head + 1
+    }
     const tail = clauses.at(-1)
     let match = predicate.exec(tail)
     if (!match && new RegExp(speech.interpretation, 'u').test(tail)) {

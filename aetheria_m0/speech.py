@@ -52,7 +52,10 @@ def subjects(text):
             if _PREDICATE.search(clauses[head]):
                 break
             head -= 1
-        if re.match(_RULES['interpretation'], clauses[head]):
+        # Distinct possible sources are being compared if the head
+        # itself reports speech. Neither is a standalone receipt check.
+        if (re.match(_RULES['interpretation'], clauses[head])
+                and not _PREDICATE.match(clauses[head].removeprefix('是'))):
             clauses = clauses[:head + 1]
         tail = clauses[-1]
         match = _PREDICATE.search(tail)

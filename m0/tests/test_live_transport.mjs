@@ -711,5 +711,6 @@ test('alternative participants do not displace the speaker of a reported phrase'
   const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
   assert.deepEqual(speechSubjects('你说等车，是举例，或是他参加了，还是你认为她去了？我提过车吗？'),
     ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('你说他要去，是他讲过的，还是你推的？'), [])
   assert.deepEqual(speechSubjects('你说等车，是举例，还是她提过车？'), ['third'])
 })
