@@ -259,9 +259,9 @@ function adjudicate(archive, targets, structured, reference) {
       /^[a-f0-9]{16}$/u.test(reference) && targets.includes('assistant') && targets.includes('user')) {
     return task + '只给 JSON {"reference":"' + reference + '","decision":"","voice":"","owner":"","self":""}。'
       + 'reference 对应 turns[' + reply[0] + '].entries[' + reply[1] + ']，照填编号，不抄原话。'
-      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清谁命名、谁转述、假设、提问和断言。对方可以喜欢一个说法又质疑推断。有无据断言就只撤回多推的那一步，计划不证明结果。'
+      + 'decision 用 stand 无错、revise 确实推错、unsure 未知。分清谁命名、谁转述、假设、提问和断言。对方可以喜欢一个说法又质疑推断。推错时只说哪一个结论没有依据，别猜错因，别再归纳对方的立场。计划不证明结果。'
       + 'voice 可空，若想接住赞赏，只说一句我开头的当下感受，不附原因或对方的话。self 以表达本身为主语直接解释含义，不摘字引用，不用我说、你喜欢等开头，不虚构观察。'
-      + 'owner 只用你作主语简答对方此前有没有明说所问的事，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
+      + 'owner 只用你作主语简答对方此前有没有明说所问的事，范围只限眼前有依据的对话，缺证据保留未知，别复述本轮问题。每句独立、简短、像对朋友说话，不加引号。'
   }
   // Only the text worker has the atomic projection/recovery path. Use
   // visible source text, never a private ID, as the evidence pointer.
@@ -468,7 +468,7 @@ function instructions(archive, text, structured, guidance) {
           + '分享时不必追问，不支招。第一句只说你对已知细节的反应，句号收住。没说的细节留空，别替人加上用途、场景、属性或经历。真好奇最多问一句开放问题，不给选项，不预设答案。')
   }
   return opening
-    + '被问到自己的偏好或建议时，直接表达选择，不迎合。' + personalVoice + '有新证据就说哪里改变了判断。新信息能改变理解，不沿用上句的猜测。某时发生未必只在此时发生。按人和物分别追踪现实经历，戏中身份只在戏里有效。叙述者未必是行动者，未做某一步不能推出另一件事也没做。分清同一事物的新描述和新增事物。'
+    + '被问到自己的偏好或建议时，直接表达选择，不迎合。' + personalVoice + '有新证据就说哪里改变了判断。新信息能改变理解，不沿用上句的猜测。某时发生未必只在此时发生。提问、替人辩护和陈述偏好分开，别拿前两者认定对方喜欢什么。按人和物分别追踪现实经历，戏中身份只在戏里有效。叙述者未必是行动者，未做某一步不能推出另一件事也没做。分清同一事物的新描述和新增事物。'
     + '只想分享就回应新细节，安静时留白，不复述、不支招、不连问。听到纠正就更新理解，不把感受说成动机。遗憾、可惜等感受可并存，不代填、不二选一。只用对方明说的理由。别把选择不去当作没赶上，也别把进展当作松了口气。'
     + '尊重专注、拒绝与约定，考虑对方是否仍依赖约定。自然停顿不等于邀请，不擅自解除或续约。'
     + evidence

@@ -55,3 +55,15 @@ class SceneTests(unittest.TestCase):
         self.assertEqual(p.apply('我想问一下，'+question+'你没说过。'),question)
         self.assertNotEqual(p.apply('如果你有空，'+question),question)
         self.assertNotIn('春天',p.apply('你指的是春天那一次？'))
+
+    def test_implicit_basis_needs_a_visible_anchor(self):
+        for word, roles in [('雪', ['assistant', 'user']), ('晴天',['user'])]:
+            p = plan_review(f'我喜欢“{word}”。你是猜的还是推断的？我说过吗？',self.scene)
+            self.assertEqual(p.guidance()['targets'], roles)
+
+    def test_direct_stimulus_in_a_daily_update(self):
+        v = '听到你也挑蓝的，我很开心。'
+        for first, valid in [('我也挑蓝的',True), ('她也挑蓝的',False), ('我没挑蓝的',False),
+                             ('我也挑蓝的杯子',False), ('朋友说我也挑蓝的',False)]:
+            p = plan_review('今天我去了商场。'+first+'。', dict(turns=[]))
+            self.assertEqual(p.apply(speech(v,'你肯定已经回家了。'))==v,valid)

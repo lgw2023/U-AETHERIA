@@ -451,6 +451,23 @@ class Play:
                      for i, span in enumerate(spans))
 
 
+def elicited_reaction(voice, source):
+    """Bind the textual stimulus to a whole direct assertion, swapping
+    the interlocutors only at the subject position. The feeling is the
+    assistant's, not an attribution to the source.
+    """
+    stimulus, comma, feeling = voice.partition('，')
+    if not comma or not present_feeling(feeling):
+        return None
+    for verb in ('听到', '听说', '听', '知道', '读到', '看到'):
+        prefix = verb + '你'
+        if stimulus.removeprefix('我').startswith(prefix):
+            predicate = stimulus.removeprefix('我')[len(prefix):]
+            if predicate and '我' + predicate in source:
+                return Act(voice, 'assistant', 'user statement', 'experience', '我' + predicate)
+    return None
+
+
 def independent_intention(tail):
     """A hypothetical with its own first-person volitional consequent
     cannot be an unfinished condition on the preceding present reaction.

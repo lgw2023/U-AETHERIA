@@ -643,6 +643,16 @@ def wording_review(archive, question):
             intro = _CHALLENGE.search(clause)
             if intro and intro.start() > 0:
                 targets = subjects(clause[intro.start():] + '?')
+    # A contrast can ask how an expression came about without
+    # repeating a speech verb. Only inherit authorship from a uniquely
+    # located, explicitly appreciated span in the preceding answer.
+    if (paired and targets == ('user',) and meaning.praise_object(question, replies[0])):
+        parts = [s for s in re.split('[。？！?!；;]', outside_quotes(question)) if s]
+        if (len(parts) == 3 and subjects(parts[-1] + '?') == targets
+                and parts[1].startswith('你是') and not _SPEAKER.search(parts[1])
+                and any(link in parts[1] for link in ('还是', '或是', '或者'))
+                and any(kind in parts[1] for kind in ('想象', '联想', '推断', '猜', '比喻'))):
+            targets = ('assistant', 'user')
     ref = ''
     if paired and set(targets) == {'assistant', 'user'} and not archive.get('memory') and not archive.get('persona'):
         ref = meaning.reference(archive, question)

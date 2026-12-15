@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
-    Play, independent_intention, opinion_on_line,
+    Play, elicited_reaction, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
@@ -1076,6 +1076,22 @@ class SharingReview:
                 return Projection(voice, speech)
             return Projection('嗯。', speech)
         if not self.reacting:
+            # The personal index alone cannot prove assertion scope:
+            # it may include a clause inside a quote or a condition.
+            if (self.personal and not self.occasion and not _NEG.match(scope)
+                    and not _QUALIFIER.search(speech) and not _STORAGE.search(voice)
+                    and not _unsafe_frame(tail) and not self._reversal(speech)
+                    and not any(check.search(self.current_topic) for check in
+                                (_QUOTED, _QUALIFIER, _REPORT, _NEG))
+                    and outside_quotes(self.current_topic) == self.current_topic
+                    and (act := elicited_reaction(voice, _SEPARATOR.split(self.current_topic)))
+                    and act.evidence[1:] in self.personal
+                    and not _SCOPE_EVENT.search(act.evidence)
+                    and not any(c.endswith(('说', '说过', '问', '比如', '例如', '假设'))
+                                for c in _SEPARATOR.split(self.current_topic))
+                    and not set(self.current_topic).intersection('：:')
+                    and (self._unsafe(voice) or self._unsafe(tail))):
+                return Projection(act.text, speech)
             # A daily update does not endorse a quotation. Field boundaries
             # protect a complete reaction only, never its missing premise.
             if self._unsafe(voice) or _STORAGE.search(voice):
