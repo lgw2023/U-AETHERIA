@@ -149,6 +149,18 @@ class WordingReview:
             return self.fallback()
         if decision == 'revise' and (_ACK.fullmatch(self.previous) or not self.owner):
             return self.fallback()
+        result = self._checked_fields(decision, owner, reply)
+        # A secondary retraction can fail its own citation check. Only
+        # reconsider the entire primary field, after authenticating the
+        # envelope, when the user asked about their own words alone.
+        if (result == self.fallback() and decision == 'revise' and self.targets == ('user',)
+                and self.paired and owner.endswith(('。', '！', '!')) and not _QUOTED.search(owner)):
+            actors = list(_SPEAKER.finditer(owner))
+            if actors and all(actor[1] == '你' for actor in actors):
+                return self._checked_fields('stand', owner, '')
+        return result
+
+    def _checked_fields(self, decision, owner, reply):
         if decision == 'revise' and _QUOTED.search(reply):
             reply = self._restore_source(reply)
             if not reply:

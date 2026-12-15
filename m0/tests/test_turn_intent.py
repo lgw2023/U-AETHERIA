@@ -112,3 +112,15 @@ class IntentTest(unittest.TestCase):
         self.assertIn('“准备周末动手画海报”', reply('准备周末动手画海报。'))
         for line in ('准备周末动手画画。', '准备周末让他画。', '准备周末没画。', '画完才准备周末出发。'):
             self.assertNotIn('我把', reply(line))
+
+    def test_optional_repair_failure_cannot_erase_a_checked_primary_answer(self):
+        ar = history('你们已经去过了。', '那趟怎么样？')
+        p = plan_review('我有说过已经去过吗？', ar)
+        def deliver(owner, source='那趟怎么样？'):
+            return p.apply(json.dumps(dict(source=source, decision='revise', owner=owner,
+                                           self='我把“无据的引语”当成已经去过。')))
+        lead = '没说，你只说打算改天去。'
+        self.assertEqual(deliver(lead), lead)
+        self.assertNotIn(lead, deliver(lead, '你们已经去过了。'))
+        for bad in ('你说过“假的”。', '我说过已经去过。', '没说。', '我已经保存了。', '你只说了，'):
+            self.assertNotIn(bad, deliver(bad))
