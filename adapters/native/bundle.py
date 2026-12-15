@@ -94,12 +94,13 @@ def build():
     (res / "start.zsh").write_text(f"""set -eu
 umask 077
 r=${{0:A:h}}
-case "$1" in attentive|gentle|context|comfort|study|hands|palm|middle|little|cold|returnvoice|retire|matrixa|matrixb|matrixc|historya|historyb|emotions|phrases|company|variety|cut|rhythm|compact|regular|reflow|race|rapid|natural|edge|dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live|matrix|recovery|handoff|small|medium|timeout|thinkquit|audioquit|initial|loadfail|windowclose|webgone|crash|forced) mode=$1;; *) mode=live;; esac
+case "$1" in sweepstop|sweepinput|sweepsend|sweepswitch|sweeprevoke|sweepend|wide|attentive|gentle|context|comfort|study|hands|palm|middle|little|cold|returnvoice|retire|matrixa|matrixb|matrixc|historya|historyb|emotions|phrases|company|variety|cut|rhythm|compact|regular|reflow|race|rapid|natural|edge|dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live|matrix|recovery|handoff|small|medium|timeout|thinkquit|audioquit|initial|loadfail|windowclose|webgone|crash|forced) mode=$1;; *) mode=live;; esac
 runs={quote(str(out.resolve()))}/runs
 mkdir -p "$runs"
 session=$(mktemp -d "$runs/$mode.XXXXXXXX")
 export HOME="$session" TMPDIR="$session" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
 export PYTHONPATH="$r/host-src/spikes/avatar:$r/host-src:$r/studio-src:$r/studio-src/adapters/loco:$r/studio-src/adapters/webgl2:"{quote(":".join(deps))}
+export QG_HALF={quote(os.environ["QG_HALF"])}
 export QG_LOCAL_WRITER="$r/../MacOS/Speech"
 {settings}cd "$r/studio-src"
 exec {quote(sys.executable)} -B -m adapters.native.interactive {shlex.join(map(str, inputs))} "$r/../MacOS/Companion" "$r/host-src" "$session/run" "$mode" >"$session/session.log" 2>&1

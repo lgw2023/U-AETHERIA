@@ -96,6 +96,12 @@ def register(model, psd):
                 "WaveL.distance." + name, sort_out_alpha(pixels[..., 3])
             )
         images[name] = model.image("WaveL." + name, pixels)
+    import os
+    if os.getenv("QG_OFFER") == "1":
+        from .offer import register as register_offer
+        register_offer(model, os.environ["QG_HALF"],
+                       np.pad(premultiply(np.asarray(tiles["hand"])).astype("f"),
+                              ...), ORIGIN)
     base = model.patch["torso-key"]
     model.patch["WaveL.rest"] = {
         **base,
@@ -196,14 +202,19 @@ def apply(model, frame, channels):
     extra = []
     for key, (points, tri) in model.arm.items():
         u = aperture(hand) if key == "hand" else 0
-        if key == "hand":
+        invite = key == "hand" and channels.get("offer", 0) and hasattr(model, "invite")
+        if invite:
+            start, end, tri = model.invite
+            u = min(1., hand/.46)
+            points = start + (end-start)*u*u*(3-2*u)
+        elif key == "hand":
             mix = u * u * (3 - 2 * u)
             points = closed(points) * (1 - mix) + points * mix
         dst = pose(points, key, arm, hand, channels.get("offer", 0))
         if areas(dst, tri).min() <= 0:
             raise ValueError("Invalid " + key + " deformation")
         xy = (dst - [551.5, 1322]) * 0.5 + [282, 680] + frame["shift"]
-        name = "WaveL." + key
+        name = "WaveL.invite" if invite else "WaveL." + key
         extra.append(
             dict(
                 id=name,

@@ -26,3 +26,30 @@ class Meaning(TestCase):
                 plan.apply(v)
                 self.assertEqual(v['mouth'][0], .68)
         self.assertEqual(len(seen), 4)
+
+
+class DialogueVariation(TestCase):
+    def test_scope(self):
+        from .response import Recent
+        for experiment in (False, True):
+            history = Recent()
+            outcomes = []
+            for i in range(20):
+                plan = Response('x', '做得好，终于完成了。', history, experiment)
+                outcomes.append(plan.variant)
+                self.assertLessEqual(len(history.records), 6)
+            self.assertGreaterEqual(len(set(outcomes)), 3)
+            self.assertEqual('offer' in outcomes, experiment)
+            self.assertLessEqual(outcomes.count('offer'), 3)
+
+    def test_tail_and_text(self):
+        for suffix in ['但是我不同意。','可是后来失败了。','“才怪”。','难道真是这样？']:
+            self.assertEqual(choose('太好了！'+'云。'*80+suffix)[0], 'Neutral')
+        for text, kind in [('先歇一下。','GentleConcern'),('安心了。','SoftDelight'),('首先确定颜色。','Focused')]:
+            plan = Response(None, text)
+            self.assertEqual(plan.kind, kind)
+            for _ in range(50):
+                v = dict(face=[0]*5, blink=0, breath=.4)
+                plan.update(.03,0,0)
+                plan.apply(v)
+                self.assertNotIn('mouth', v)

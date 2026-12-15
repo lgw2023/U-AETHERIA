@@ -1072,6 +1072,10 @@ class Interactive(Companion):
             candidate = intent[2]
             pending = host.encoding
             active = host.media
+            if msg.get("attention") and candidate.variant == "offer":
+                candidate.variant = "return"
+                if self.motion.displayed:
+                    self.motion.origin, self.motion.since = self.motion.displayed, None
             if candidate.silent and candidate.age < 1.45 and not b.playback and not attention:
                 plan = candidate
             elif ((pending and pending["job"] == candidate.job)
@@ -1090,7 +1094,7 @@ class Interactive(Companion):
         data["preparing"] = bool(plan and plan.t < .08)
         if plan and host.qa:
             data["audit"]["intent"] = dict(job=plan.job, kind=plan.kind, basis=plan.basis,
-                variant=plan.variant, age=plan.age, energy=plan.energy, pause=plan.silence, position=plan.t,
+                variant=plan.variant, elapsed=plan.t-plan.onset if plan.onset is not None else None, age=plan.age, energy=plan.energy, pause=plan.silence, position=plan.t,
                 stage="text" if plan.silent else "speech" if plan.t else "prepare")
         if host.attending:
             data["audit"]["attention"] = True

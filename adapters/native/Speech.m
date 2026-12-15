@@ -2,6 +2,7 @@
 // No audio device, no speakUtterance, no queued utterances.
 #import <AVFoundation/AVFoundation.h>
 #import <unistd.h>
+#import <poll.h>
 #import <stdatomic.h>
 
 int main(int argc, const char **argv) {
@@ -20,6 +21,13 @@ int main(int argc, const char **argv) {
             alarm(32);
             uint8_t key[16], bytes[512];
             uint32_t size;
+            // Keep the run loop available during the initial silent interval.
+            if (argc == 2) {
+                struct pollfd input = {STDIN_FILENO, POLLIN, 0};
+                while (poll(&input, 1, 0)==0)
+                    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.004]];
+                argc = 1;
+            }
             if (fread(key,1,16,stdin)!=16) return 0;
             alarm(10);
             if (fread(&size,4,1,stdin)!=1 || !size || size>512 || fread(bytes,1,size,stdin)!=size) return 2;

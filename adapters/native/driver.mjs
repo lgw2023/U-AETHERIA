@@ -68,6 +68,11 @@ class Owner {
         const samples=buf.getChannelData(0);
         const hash=await crypto.subtle.digest('SHA-256',samples);
         if(this.active!==a)return;
+        const chunk=8192;
+        for(let at=0;at<samples.length;at+=chunk){
+          const raw=new Uint8Array(samples.slice(at,at+chunk).buffer);
+          log('decodedBlock',{playback:id.playback,at,pcm:btoa(String.fromCharCode(...raw))});
+        }
         log('decodedPCM',{playback:id.playback,rate:buf.sampleRate,length:samples.length,
           digest:Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')});
       }

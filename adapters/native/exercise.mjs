@@ -128,7 +128,31 @@ export async function exercise(o,advance,log,stale,pet) {
     await idle();
     await run(480);
   };
-  if(['attentive','gentle'].includes(o.mode)){
+  if(o.mode.startsWith('sweep')){
+    let scope=0;
+    for(const fraction of [0,.10,.25,.40,.50,.65,.80,.95,1]){
+      await wait('authorized',p=>p.authorized);
+      await submit('画展选上了！');
+      const at=await wait('offer progress',p=>{
+        const a=p.audit?.intent;
+        return a?.variant==='offer' && a.elapsed!=null && a.elapsed>=.16+1.95*fraction;
+      });
+      await log('case',{name:o.mode,plan:[fraction,at.sequence,at.audit.intent.elapsed]});
+      if(o.mode==='sweepstop')await menu('stop');
+      if(o.mode==='sweepinput'||o.mode==='sweepsend'){
+        await ui('input',{text:'在吗？'});
+        if(o.mode==='sweepsend'){await ui('send');await speech();await idle();}
+        else {await run(850);await ui('input',{text:''});await menu('stop');}
+      }
+      if(o.mode==='sweeprevoke'){
+        await menu('revoke');await wait('fenced',p=>!p.authorized&&!p.playback);
+        await run(500);await menu('restore');await run(700);
+      }
+      if(o.mode==='sweepend')await idle();
+      if(o.mode!=='sweepswitch')await run(850);
+      scope=1-scope;await bind(scope);
+    }
+  }else if(['attentive','gentle'].includes(o.mode)){
     for(const text of ['新','新画','新画好看吗？']){
       await ui('input',{text});await run(780);
     }
@@ -166,7 +190,7 @@ export async function exercise(o,advance,log,stale,pet) {
   }else if(o.mode==='phrases'){
     for(const text of ['陪我走走吧。','画展选上了！','有个新计划。','给我留盏灯。','要带什么？','慢慢想。'])
       await speakTurn(text);
-  }else if(['company','compact','regular','emotions'].includes(o.mode)){
+  }else if(['company','compact','regular','emotions','wide'].includes(o.mode)){
     await ready();
     for(const text of ['窗','窗边','窗边有风。']){
       await ui('input',{text});
