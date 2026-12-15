@@ -258,6 +258,9 @@ class OpenOccasion:
         # hidden list of candidates. Keep abstention and clarification
         # independent, including when a denial precedes the question.
         for sentence in sentences:
+            # A speech introduction can be removed only if it carries
+            # no presupposition, condition, competing topic or denial.
+            sentence = re.sub(r'^(?:我)?(?:想|想先)?(?:确认|问)(?:一下)?(?:，|——)', '', sentence)
             m = re.fullmatch(r'(?:你)?(?:能|方便)?(?:说|指|问)(?:的)?是?哪(?:一)?(?:次|场|回|件事)'
                              r'(?P<topic>[一-鿿]*?)(?:呢|呀|吗)?[？?]', sentence)
             if self.topic and sentence.rstrip('？?') in ('哪场' + self.topic, '哪次' + self.topic) and sentence.endswith(('？', '?')):

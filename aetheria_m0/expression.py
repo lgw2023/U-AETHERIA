@@ -376,77 +376,95 @@ def requested_preference(text, voice, tail, scene):
     return Act(voice, 'assistant', choice, 'wish', text)
 
 
-def scripted_turns(voice, tail, request, scene, quote):
-    """Build a cast from the user's request, never from the draft.
-    Bind two complete speech spans irrespective of their wire fields.
-    Attribute only via parallel stage labels seen in the admitted scene.
-    """
-    _, _, invitation = request.partition('。')
-    if (not any(x in invitation for x in ('两', '它们', '和', '与'))
-            or not any(x in invitation for x in ('对白', '对话'))
-            or set(invitation).intersection('我你他她谁')):
-        return ()
-    script = voice + tail
-    if voice in ('那就让它们自己开口。', '好。', '我试试。'):
-        script = tail
-    if not outside_quotes(script):
-        return ()
-    spans = list(quote.finditer(script))
-    if len(spans) != 2 or script[spans[-1].end():].strip():
-        return ()
-    cast = []
-    start = 0
-    for span in spans:
-        label = script[start:span.start()].strip()
-        start = span.end()
-        if label:
-            role = label.rstrip('：:')
-            # A contrastive locative and a shared classifier may be
-            # supplied separately by the scene and the invitation.
-            location, marker, unit = role[:-1].partition('那')
-            located = (marker and len(unit) == 1 and '两' + unit in invitation
-                       and location.endswith(('里', '外', '上', '下', '边'))
-                       and any(location in s or (location[:-1] and location[:-1] in s
-                               and any(location[-1] in other for other in scene))
-                               for s in scene))
-            if (not role.endswith(('说', '问', '答', '回')) or not role[:-1].isalpha()
-                    or not 1 <= len(role[:-1]) <= 10 or set(role).intersection('我你他她不没')
-                    or not (located or any(role[:-1] in source for source in scene))):
+@dataclass(frozen=True)
+class Play:
+    invitation: str
+    scene: tuple[str, ...]
+
+    @classmethod
+    def resolve(cls, outer, scene):
+        """A request for two speakers binds I/you inside direct speech.
+        Quotation count and the number of wire fields have no bearing on
+        this binding. No speaker identity is accepted from model metadata.
+        """
+        request = outer.rstrip('。！!').split('。')[-1]
+        if not request.startswith(('让', '给', '请', '帮', '写', '编', '来')):
+            return None
+        if not any(x in request for x in ('台词', '对白', '结尾', '对话')) and not (
+                request.startswith('让') and '聊' in request and request.endswith(('句', '句吧', '会儿', '会儿吧'))):
+            return None
+        return cls(request, scene)
+
+    def role(self, label):
+        """A stage cue can identify a participant, never supply evidence.
+        Match a scene noun (or its classifier), consuming the entire cue.
+        """
+        role = label.rstrip('：:')
+        if not role.isalpha() or set(role).intersection('我你他她不没'):
+            return None
+        for verb in ('开口', '回答', '问', '说', '答', '回'):
+            if role.endswith(verb):
+                noun = role[:-len(verb)].removesuffix('先')
+                break
+        else:
+            return None
+        location, marker, unit = noun.partition('那')
+        located = (marker and len(unit) == 1 and '两' + unit in self.invitation
+                   and location.endswith(('里', '外', '上', '下', '边'))
+                   and any(location in s or (location[:-1] and location[:-1] in s
+                           and any(location[-1] in other for other in self.scene))
+                           for s in self.scene))
+        if located:
+            return noun
+        # Manner belongs to the stage cue, not the character's speech.
+        base = noun
+        if len(noun) > 4 and noun.endswith('地') and noun[-2] == noun[-3]:
+            base = noun[:-4]
+        if (len(base) > 2 and base[-2] in '这那'
+                and '两' + base[-1] in self.invitation):
+            base = base[:-2].removesuffix('的')
+        if 1 <= len(base) <= 10 and any(base in source for source in (*self.scene, self.invitation)):
+            return base
+        return None
+
+    def actors(self, voice, tail, quote):
+        if (not any(x in self.invitation for x in ('两', '它们', '和', '与'))
+                or set(self.invitation).intersection('我你他她谁')):
+            return ()
+        script = tail if voice in ('那就让它们自己开口。', '好。', '我试试。') else voice + tail
+        spans = list(quote.finditer(script))
+        if (not 2 <= len(spans) <= 4 or not outside_quotes(script)
+                or script[spans[-1].end():].strip()):
+            return ()
+        cast = [None, None]
+        start = 0
+        for i, span in enumerate(spans):
+            cue = script[start:span.start()].strip()
+            start = span.end()
+            actor = self.role(cue) if cue else str(i % 2)
+            if not actor or cast[i % 2] not in (None, actor):
                 return ()
-            label = role[:-1]
-        cast.append(label)
-    if any(cast) and (not all(cast) or cast[0] == cast[1]):
-        return ()
-    if not any(cast):
-        cast = ['A', 'B']
-    return tuple(Act(span[0], cast[i], cast[1-i], 'dramatic', invitation)
-                 for i, span in enumerate(spans))
+            cast[i % 2] = actor
+        if cast[0] == cast[1] or cast[0].isdigit() != cast[1].isdigit():
+            return ()
+        return tuple(Act(span[0], cast[i % 2], cast[1-i % 2], 'dramatic', self.invitation)
+                     for i, span in enumerate(spans))
 
 
-def dramatic_subject(line):
-    """First person in direct speech denotes the character. Second
-    person is permitted under purpose / benefactive, not as witness.
-    Check every clause, including the complement of the purpose.
+def independent_intention(tail):
+    """A hypothetical with its own first-person volitional consequent
+    cannot be an unfinished condition on the preceding present reaction.
+    No part of the hypothesis itself is projected by this check.
     """
-    if line.startswith('你那边怎么') and line.endswith('的？'):
-        quality = line[5:-2]
-        return len(quality) == 2 and quality[0] == quality[1] and quality[0] in '亮暗凉暖冷热静'
-    if not line.startswith('我') or line.count('你') != 1 or set(line).intersection('他她'):
+    if not tail.startswith(('如果', '假如', '要是')) or not tail.endswith('。'):
         return False
-    head, _, rest = line.partition('你')
-    if any(x in line for x in ('听见', '看见', '看到', '听到', '记得', '知道', '收到')):
-        if not re.fullmatch(r'我[一-鿿]{1,8}，是等你[一-鿿]{1,8}的时候，(?:还|也|就)?能(?:看见|听见)我[一-鿿]{0,6}[。！]', line):
-            return False
-    if head.endswith(('替', '为', '帮')):
-        return (rest.startswith('把') and not set(rest).intersection('我你')
-                and not any(x in rest for x in ('发现', '看见', '听见', '知道', '记得')))
-    if head.endswith(('是等', '在等')):
-        condition, marker, goal = rest.partition('的时候，')
-        return (bool(marker and condition) and condition.isalpha()
-                and not set(condition).intersection('你我过了已')
-                and goal.startswith(('还能', '就能', '也能', '能')) and '我' in goal
-                and not set(goal).intersection('了过'))
-    return False
+    premise, comma, result = tail[2:-1].partition('，')
+    if not comma or len(premise) < 2 or not result.startswith(('我会想', '我想')):
+        return False
+    action = result.partition('想')[2]
+    return (len(action) >= 2 and premise.isalpha() and action.isalpha()
+            and not any(x in tail for x in ('才', '收回', '喜欢', '好奇', '选择', '偏爱', '你', '他', '她'))
+            and not _FEELING.search(tail))
 
 
 def opinion_on_line(question, previous, quote, voice, tail):

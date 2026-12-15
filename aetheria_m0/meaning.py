@@ -255,6 +255,16 @@ def present_feeling(sentence, praise=''):
         return False
     state = _remove_one(body[1:], ('现在', '此刻'))
     state = _remove_one(state, ('听着', '听了', '读着', '听得', '读得'))
+    if praise and not comma:
+        # A finite textual object can bind either the stimulus of a
+        # feeling or the object of a reciprocal evaluation. Never infer
+        # agreement with the proposition behind the wording.
+        predicate, verb, obj = state.partition('喜欢')
+        if verb and obj in ('这个说法', '这个词', '这个名字', '这句话'):
+            if predicate.endswith('你') and _AFFECT.fullmatch('我' + predicate[:-1]):
+                return True
+            degree = _remove_one(predicate.removeprefix('也'), ('挺', '很', '真'))
+            return not degree
     inner = state.startswith('心里')
     state = state.removeprefix('心里')
     if _AFFECT.fullmatch('我' + state.removesuffix('的')):

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import re
 
 from .expression import (
-    scripted_turns, dramatic_subject, opinion_on_line,
+    Play, independent_intention, opinion_on_line,
     requested_preference, direct_pair, stage_direction, addresses_character, alternatives, described_object, dialogue_parts, event_interest,
     event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
@@ -146,17 +146,52 @@ class SharingReview:
     prompt: str = ''
 
     @property
-    def dialogue(self):
-        # Only the outer, separate request can open a fictional turn.
-        # A title, a report or an invitation to verify a quote cannot.
-        if not self.reacting or not self.last_reply or not self.single_quote:
-            return False
+    def play(self):
         outer = self.current_topic
-        _, stop, request = outer.partition('。')
-        return bool(stop and request.startswith(('让', '给', '请', '帮', '写', '编', '来'))
-                    and any(w in request for w in ('台词', '对白', '结尾', '对话'))
-                    and not _QUALIFIER.search(outer) and not _REPORT.search(request)
-                    and not _STORAGE.search(request) and not _PAST.search(request))
+        if (not self.reacting or not self.last_reply or not self.prompt or not outer
+                or _QUALIFIER.search(outer) or _STORAGE.search(outer)
+                or _REPORT.search(outer) or _PAST.search(outer)):
+            return None
+        return Play.resolve(outer, self.scene)
+
+    @property
+    def dialogue(self):
+        return self.play is not None
+
+    def _character(self, act):
+        """Evaluate direct speech inside the bound scene. In particular a
+        purpose or beneficiary in fiction is not a claim about the user.
+        Testimony, completed listener actions and real capabilities remain
+        out of scope even inside balanced quotes.
+        """
+        line = act.text[1:-1]
+        if (not 1 < len(line) <= 96 or not line.endswith(('。', '！', '？', '!', '?'))
+                or outside_quotes(line) != line or set(line).intersection('他她')
+                or any(m.search(line) for m in (_REPORT, _HABIT, _DURATION, _STORAGE))
+                or any(x in line for x in ('昨天', '亲眼', '亲耳', '刚才', '已经', '肯定', '一定',
+                                           '用户', '记得', '说过', '知道', '收到'))):
+            return False
+        for clause in _SEPARATOR.split(line):
+            if _PAST.search(clause.replace('一直', '')):
+                return False
+            subject, listener, rest = clause.partition('你')
+            if listener:
+                beneficiary = subject.endswith(('替', '为', '帮', '离', '跟', '和'))
+                if not beneficiary and ('把' in clause or '了' in rest):
+                    return False
+                if _FEELING.search(rest) or '过' in rest:
+                    return False
+            for detail in _DETAIL.finditer(clause):
+                # Mere possibility, fear and purpose are not perception.
+                prefix = clause[:detail.start()]
+                recipient = prefix.partition('让')[2]
+                purpose = recipient and recipient.isalpha() and not set(recipient).intersection('你我他她')
+                potential = prefix.endswith('能') and any(c.endswith('的时候') for c in _SEPARATOR.split(line))
+                if (detail[0] not in ('听见', '看见', '听到', '看到')
+                        or not (potential or purpose or prefix.endswith(('怕', '想')))
+                        or '了' in clause):
+                    return False
+        return True
 
     def _line(self, voice, tail):
         """Keep one self-contained fictional line, never the stage direction.
@@ -920,15 +955,9 @@ class SharingReview:
                 or self._reversal(voice + tail) or _unsafe_frame(voice + tail)):
             return None
         if self.dialogue:
-            script = scripted_turns(voice, tail, self.current_topic, self.scene, _QUOTED)
-            if script and not any(x in voice + tail for x in _MEMORY_VERBS) and all(self._valid_line(a.text[1:-1], exchange=True) or (
-                    dramatic_subject(a.text[1:-1]) and len(a.text) <= 66
-                    and a.text[-2] in '。！？!?' and outside_quotes(a.text[1:-1]) == a.text[1:-1]
-                    and not any(check.search(a.text) for check in
-                                (_PAST, _REPORT, _HABIT, _DURATION, _STORAGE))
-                    and not _DETAIL.search(a.text.replace('能看见我', '').replace('能听见我', ''))
-                    and not any(w in a.text for w in ('昨天', '亲眼', '亲耳', '刚才', '已经', '肯定', '一定')))
-                    for a in script):
+            script = self.play.actors(voice, tail, _QUOTED)
+            if script and not any(x in voice + tail for x in _MEMORY_VERBS) and all(
+                    self._valid_line(a.text[1:-1], exchange=True) or self._character(a) for a in script):
                 return ''.join(a.text for a in script)
         if self.dialogue and tail:
             # The invitation selects the fictional scope. Both role slots
@@ -1035,7 +1064,15 @@ class SharingReview:
         # the preceding act. A reversal or conditional still binds both.
         scope = tail.removeprefix('不过').removeprefix('但是')
         if tail and (self._reversal(tail) or _QUALIFIER.match(scope) or _unsafe_frame(scope)):
-            if self._separate_hypothesis(voice, scope) and self.apply(voice) == voice:
+            # A condition can have a closed consequent even when the
+            # first act contains a comma or an embedded alternative.
+            independent = (not self.reacting and independent_intention(scope)
+                           and not self._reversal(tail) and not _unsafe_frame(scope)
+                           and not _STORAGE.search(speech) and not _NEG.search(scope)
+                           and not _QUALIFIER.search(scope[2:]) and not _REPORT.search(scope)
+                           and voice.startswith('我') and voice.endswith('。')
+                           and not _QUALIFIER.search(voice))
+            if (independent or self._separate_hypothesis(voice, scope)) and self.apply(voice) == voice:
                 return Projection(voice, speech)
             return Projection('嗯。', speech)
         if not self.reacting:

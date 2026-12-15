@@ -1,0 +1,57 @@
+"""Scope changes with the act, not the envelope or the choice of nouns."""
+import json
+import unittest
+
+from aetheria_m0.fact_review import plan_review
+from .test_expression_scope import history, speech
+
+
+class SceneTests(unittest.TestCase):
+    scene = history('有两枚旧邮票，一枚有云，一枚有雪。', '我偏爱“雪”，云也好。')
+
+    def test_cast(self):
+        a, b = '“我怕离你太远。”', '“那我飞低一点，好让你够得着。”'
+        for q in ('我喜欢“雪”。让两枚邮票聊两句吧。', '我喜欢“雪”和“云”。给它们写段对白吧。'):
+            p = plan_review(q, self.scene)
+            self.assertTrue(p.guidance().get('dialogue'))
+            for draft in (a+b, speech(a+b), speech(a,b), speech('云说：'+a, '雪答：'+b)):
+                self.assertEqual(p.apply(draft), a+b)
+            self.assertEqual(p.apply(speech('云问：'+a, '雪答：'+b+'云说：“就这么定吧！”')), a+b+'“就这么定吧！”')
+            for bad in ('“你昨天去了公园。”', '“我已经听见你了。”', '“我记住了。”',
+                        '“你把信取回来了。”', '“我看见你回来了。”', '“你刚才说过。”'):
+                self.assertNotIn(a, p.apply(speech(a, bad)))
+            for role in ('你说：', '用户说：', '老王说：', '假如云说：'):
+                self.assertNotIn(a, p.apply(speech(role+a,'雪说：'+b)))
+            for suffix in ('这是你说的。', '我收回。', '“', '你昨天说过。'):
+                self.assertNotIn(a, p.apply(speech(a,b+suffix)))
+
+    def test_invitation_is_outer(self):
+        for text in ('我喜欢“让邮票聊两句”。', '我喜欢“雪”。他让它们聊两句。',
+                     '我喜欢“雪”。让它们聊两句是你说的吗？', '我喜欢“雪”。别让它们聊两句。'):
+            p = plan_review(text, self.scene)
+            self.assertFalse(p and p.guidance().get('dialogue'))
+
+    def test_stimulus(self):
+        from .test_personal_voice import duet
+        for voice in ('我很高兴你喜欢这个说法。', '我也挺喜欢这个说法。'):
+            self.assertTrue(duet()(voice).startswith(voice))
+            self.assertFalse(duet()(voice, '我收回。').startswith(voice))
+            self.assertFalse(duet('同学喜欢“潮声”。你说潮声，是在想象吗？我有说过听见了吗？')(voice).startswith(voice))
+            for other in ('他', '你'):
+                changed = voice.replace('我',other)
+                self.assertFalse(duet()(changed).startswith(changed))
+
+    def test_consequent_is_not_a_condition_on_curiosity(self):
+        p = plan_review('今天我买了个小风筝。', dict(turns=[]))
+        voice = '我好奇它会是什么样子。'
+        for tail in ('如果它能飞，我想看看。','要是天气好，我想试一试。'):
+            self.assertEqual(p.apply(speech(voice,tail)),voice)
+        for tail in ('如果你也好奇，我才好奇。','要是它能飞，我收回刚才的话。','如果它能飞。'):
+            self.assertNotIn(voice,p.apply(speech(voice,tail)))
+
+    def test_clarification_keeps_only_the_question(self):
+        p = plan_review('后来怎么没去？', dict(turns=[]))
+        question = '你指的是哪一次？'
+        self.assertEqual(p.apply('我想问一下，'+question+'你没说过。'),question)
+        self.assertNotEqual(p.apply('如果你有空，'+question),question)
+        self.assertNotIn('春天',p.apply('你指的是春天那一次？'))

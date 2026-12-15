@@ -372,7 +372,7 @@ function instructions(archive, text, structured, guidance) {
   }
   if (structured && guidance?.mode === 'other' && !archive.turns.length &&
       !archive.memory?.length && !controlsRequested && /(?:为什么|怎么)(?:想去|没去)/u.test(text)) {
-    return chat + '缺少明确前情时只问一句想确认的场次，不猜是哪件事，也不判断对方以前有没有提过。'
+    return chat + '缺少明确前情时只问对方指的是哪一次，直接问，不加引子或事由，不猜是哪件事，也不判断对方以前有没有提过。'
   }
   const phases = guidance?.phases
   if (structured && !targets.length && guidance?.mode === 'phases' && !controlsRequested &&
@@ -468,7 +468,7 @@ function instructions(archive, text, structured, guidance) {
           + '分享时不必追问，不支招。第一句只说你对已知细节的反应，句号收住。没说的细节留空，别替人加上用途、场景、属性或经历。真好奇最多问一句开放问题，不给选项，不预设答案。')
   }
   return opening
-    + '被问到自己的偏好或建议时，直接表达选择，不迎合。' + personalVoice + '有新证据就说哪里改变了判断。新信息能改变理解，不沿用上句的猜测。某时发生未必只在此时发生。分清同一事物的新描述和新增事物。'
+    + '被问到自己的偏好或建议时，直接表达选择，不迎合。' + personalVoice + '有新证据就说哪里改变了判断。新信息能改变理解，不沿用上句的猜测。某时发生未必只在此时发生。按人和物分别追踪现实经历，戏中身份只在戏里有效。叙述者未必是行动者，未做某一步不能推出另一件事也没做。分清同一事物的新描述和新增事物。'
     + '只想分享就回应新细节，安静时留白，不复述、不支招、不连问。听到纠正就更新理解，不把感受说成动机。遗憾、可惜等感受可并存，不代填、不二选一。只用对方明说的理由。别把选择不去当作没赶上，也别把进展当作松了口气。'
     + '尊重专注、拒绝与约定，考虑对方是否仍依赖约定。自然停顿不等于邀请，不擅自解除或续约。'
     + evidence
