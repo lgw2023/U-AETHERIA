@@ -45,13 +45,17 @@ function invariant(condition, message) {
 }
 
 export class WebGLPoseRenderer {
-  constructor(canvas, {maxTextureBytes = budget, clipAtlasSize = null} = {}) {
+  constructor(canvas, {maxTextureBytes = budget, clipAtlasSize = null, sharedCoverage = false} = {}) {
     const gl = canvas.getContext('webgl2', {alpha: true, premultipliedAlpha: true, antialias: false});
     invariant(gl, 'WebGL2 is unavailable');
     this.canvas = canvas;
     this.gl = gl;
     this.maxTextureBytes = maxTextureBytes;
     this.clipAtlasSize = clipAtlasSize;
+    // Only for disjoint source texels on a welded mesh. At a cut, linear
+    // filtering splits one coverage between textures. Source-over would
+    // multiply the shared edge by its own partial transparency a second time.
+    this.sharedCoverage = sharedCoverage;
     this.resources = new Map();
     this.layers = new Map();
     this.textures = new Map();
@@ -270,7 +274,7 @@ export class WebGLPoseRenderer {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.useProgram(this.program);
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.blendFunc(gl.ONE, this.sharedCoverage ? gl.ONE : gl.ONE_MINUS_SRC_ALPHA);
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(this.uniforms.partTexture, 0);
       gl.uniform2f(this.uniforms.stageOffset, rootX, rootY);

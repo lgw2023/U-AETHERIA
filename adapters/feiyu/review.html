@@ -1,0 +1,89 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>蓝色大肥鱼 · Avatar Studio</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#102245;background:#f6f8fc;font:14px "PingFang SC","Microsoft Yahei",sans-serif;--blue:#254fc7;--line:#dbe2f0}header,.row,footer,.brand{display:flex;align-items:center;gap:14px}header{height:66px;justify-content:space-between;padding:0 4vw;background:white;border-bottom:1px solid var(--line)}small,output,time,.num{font:12px ui-monospace,Menlo,monospace;letter-spacing:.045em;font-variant-numeric:tabular-nums;color:#52688e}.brand{font:600 20px "Avenir Next",sans-serif;letter-spacing:-.6px}.brand svg{width:31px;height:31px;color:var(--blue)}main{display:grid;grid-template-columns:minmax(0,1fr) 350px;min-height:calc(100svh - 66px)}section{display:flex;flex-direction:column;justify-content:space-between;min-width:0;padding:24px 3vw 26px;position:relative;isolation:isolate;background:radial-gradient(ellipse at center,#fffef9 15%,#e1edff 85%)}section:before{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(#6386ba40 .8px,transparent .9px) center/20px 20px}section.dark{background:#112241}section.dark :is(.num,time){color:#d3e6ff}aside{padding:30px 28px 22px;border-left:1px solid var(--line);background:#fff}h1{font:700 32px/1.2 "Songti SC","STSong",serif;letter-spacing:.03em;margin:10px 0}h2{font-size:14px;margin:0;letter-spacing:.05em}p{line-height:1.7;color:#506182;font-size:13px;margin:8px 0 15px}hr{border:none;border-top:1px solid var(--line);margin:21px 0}.space{justify-content:space-between}button,select{font:inherit;color:#1d376b;background:#fff;border:1px solid #cbd8ed;border-radius:9px;cursor:pointer;padding:9px 14px}button:hover,select:hover{border-color:#5178e5}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #ef9757;outline-offset:2px}button.primary{background:var(--blue);color:white;min-width:82px;border-color:transparent}button.mini{padding:6px 12px;font-size:13px}select{width:100%;margin:12px 0 4px}input{min-width:0;margin:0;flex:1;accent-color:var(--blue);cursor:pointer}#knobs label{display:grid;align-items:center;grid-template-columns:48px 1fr 46px;gap:10px;margin:15px 0;color:#405475;font-size:13px}output{text-align:right}.muted{color:#71809f}#stage{display:grid;place-items:center;position:relative;margin:8px auto;max-width:100%;width:min(49vw,calc((100svh - 230px)*.75));min-width:min(285px,100%);aspect-ratio:3/4}canvas{position:absolute;width:100%;height:100%}#mesh{pointer-events:none}#playhead{flex:1}footer{min-width:0;max-width:660px;width:100%;margin:0 auto}#info{color:#2150bd;font-weight:600;font-size:12px;letter-spacing:.13em}#error{color:#bf2845}.dot{width:9px;height:9px;border-radius:50%;display:inline-block;background:#28b496;margin-right:6px}.mark{font:italic 17px Georgia,serif;color:#4065af}.tools{flex-wrap:wrap;gap:8px}button[aria-pressed=true]{background:#193977;color:white}#mode{flex:1}#status{min-height:20px;margin:10px 0 0;font-size:12px}@media(max-width:800px){main{grid-template-columns:1fr}aside{border-left:none}#stage{width:min(76vw,43vh)}header{height:50px}section{padding:16px}header small{display:none}footer{gap:8px}#clock{font-size:11px}#model{font-size:11px}}
+</style>
+<header><div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"><path d="M3 12 Q9 5 16 12 T29 12 M3 20 Q9 13 16 20 T29 20 M10 25 Q14 24 19 27"/></svg>Avatar Studio</div><small>U-AETHERIA　 /　 R · FEIYU 01</small></header>
+<main>
+<section>
+<div class="row space"><span class="num" id="model">FRONT　/　E02</span><div class="row tools"><button class="mini" id="wire" aria-pressed="false">网格</button><button class="mini" id="bg" aria-pressed="false">深色底</button></div></div>
+<div id="stage"><canvas id="art" aria-label="蓝色大肥鱼模型"></canvas><canvas id="mesh" width="1086" height="1448"></canvas></div>
+<footer><button class="primary" id="play">播放</button><input id="playhead" aria-label="动画时间" type="range" min="0" max="8" step="0.001" value="0"><time id="clock">0.00 / 8 s</time><button id="reset">回中</button></footer>
+</section>
+<aside><span id="info">DEEPSEEK　 /　 Q 版</span><h1>蓝色大肥鱼</h1>
+<p>正面待机研究 · 1086 × 1448<br>呼吸带动肩颈，长发与鲸尾延迟跟随。</p>
+<hr>
+<div class="row space"><h2>部件</h2><small id="count"></small></div>
+<select id="layer" aria-label="单独查看部件"><option value="">完整角色</option></select>
+<div class="row space"><p id="status">正在装配图层…</p><span class="mark">E02</span></div>
+<hr>
+<div class="row space"><h2>关节控制</h2><button class="mini" id="clear">全部归零</button></div><div id="knobs"></div>
+<p class="muted">拖动滑杆可暂停并调整姿态。回中会恢复完整的中性母版。</p>
+<p id="error" role="alert"></p>
+</aside></main>
+<script id="data" type="application/json">__MODEL__</script>
+<script type="module">
+import {PoseEvaluator} from '__POSE__';
+import {WebGLPoseRenderer} from '__GL__';
+import {at,period} from '__MOTION__';
+const $=id=>document.getElementById(id);
+const model=JSON.parse($('data').textContent), {recipe,geometry,textures,labels}=model;
+const evaluator=new PoseEvaluator(recipe,geometry);
+const names={breath:'呼吸',tilt:'歪头',flick:'发束',rightLock:'右长发',leftLock:'左长发',tail:'尾柄',fin:'尾鳍'};
+let t=0,playing=false,ticket=0,start=0,wire=false,values={},renderer;
+function stop(){playing=false;cancelAnimationFrame(ticket);$('play').textContent='播放'}
+function fail(error){stop();$('error').textContent=error.message;console.error(error)}
+function draw(v){
+ values=v;
+ const frame=evaluator.evaluate(v,t);
+ const id=$('layer').value;
+ const ctx=$('mesh').getContext('2d');
+ ctx.clearRect(0,0,1086,1448);ctx.lineWidth=1.3;ctx.strokeStyle='#00b4bacc';ctx.beginPath();
+ for(const [i,p] of frame.parts.entries()){
+   const src=geometry.parts[i];
+   if(id && p.id!==id){p.opacity=0;continue}
+   if(!wire||!p.vertices)continue;
+   for(const tri of src.geometry.triangles){
+     const [a,b,c]=tri.map(j=>p.vertices[j]);ctx.moveTo(...a);ctx.lineTo(...b);ctx.lineTo(...c);ctx.closePath();
+   }
+ }
+ if(wire)ctx.stroke();
+ renderer.draw(frame,{forcePresent:true});
+ for(const name of Object.keys(names)){
+   const val=v[name]||0;
+   $(name).value=val;$(name).nextElementSibling.value=val.toFixed(2);
+ }
+ $('playhead').value=t;$('clock').textContent=t.toFixed(2)+' / 8 s';
+ $('status').textContent=id? id+' · 单层查看' : (playing?'连续待机':Object.keys(v).length?'手动姿态':'中性母版');
+}
+function tick(now){try{if(!playing)return;t=((now-start)/1000+period)%period;draw(at(t));ticket=requestAnimationFrame(tick)}catch(error){fail(error)}}
+function play(){if(playing){stop();$('status').textContent='已暂停';return}
+ playing=true;start=performance.now()-t*1000;$('play').textContent='暂停';ticket=requestAnimationFrame(tick)}
+function bind(){
+ $('count').textContent=geometry.parts.length+' 层 · '+geometry.joint_order.length+' 个关节';
+ for(const p of [...geometry.parts].reverse())$('layer').add(new Option(labels[p.id],p.id));
+ for(const [id,title] of Object.entries(names)){
+   const l=document.createElement('label');l.textContent=title;
+   const input=document.createElement('input'); Object.assign(input,{id,type:'range',min:-1,max:1,step:.001,value:0});
+   input.oninput=()=>{stop();draw({...values,[id]:Number(input.value)})};
+   l.append(input,document.createElement('output'));$('knobs').append(l);
+ }
+ $('layer').onchange=()=>draw(values);
+ $('play').onclick=play;
+ $('reset').onclick=()=>{stop();t=0;$('layer').value='';wire=false;$('wire').setAttribute('aria-pressed','false');draw({})};
+ $('clear').onclick=()=>{stop();t=0;draw({})};
+ $('playhead').oninput=()=>{stop();t=Number($('playhead').value);draw(at(t))};
+ $('wire').onclick=()=>{wire=!wire;$('wire').setAttribute('aria-pressed',wire);draw(values)};
+ $('bg').onclick=()=>{const b=document.querySelector('section').classList.toggle('dark');$('bg').setAttribute('aria-pressed',b);$('bg').textContent=b?'浅色底':'深色底'};
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&playing){stop();$('status').textContent='已暂停'}});
+ window.addEventListener('pagehide',()=>{stop();renderer.dispose()},{once:true});
+}
+try{
+ renderer=new WebGLPoseRenderer($('art'),{sharedCoverage:true});
+ await renderer.load(recipe.canvas.size,geometry.parts,p=>({key:p.id,url:textures[p.id]}));
+ bind();draw({});
+ if(location.hash==='#test')window.probe={at,draw,renderer,evaluator,model};
+ else if(!matchMedia('(prefers-reduced-motion: reduce)').matches)play();
+}catch(error){fail(error)}
+</script></html>
