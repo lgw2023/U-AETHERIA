@@ -879,6 +879,40 @@ class Core:
                     self.check_text_credential()
             return await self.dispatch_command(request)
 
+    async def c03_poll(self, request):
+        """Single offline read. Use the same scoped commands, never batch receipts."""
+        if (self.live or self.config.adapter != "mock" or not getattr(self.config, "offline_dialogue", False)
+                or not isinstance(request.get("outfit_scope"), dict)):
+            raise Rejected("invalid_request")
+        from .outfits import C03, PROFILE
+        scope = self.request_scope(request)
+        if not self.outfits.registered(scope.character_id):
+            raise Rejected("stale_binding")
+        outfit = request["outfit_scope"]
+        active = outfit.get("active")
+        ticket = active.get("ticket") if isinstance(active, dict) else None
+        if not isinstance(ticket, dict) or ticket.get("outfit_id") != C03["outfit_id"]:
+            raise Rejected("stale_binding")
+        binding = dict(character_id=scope.character_id, conversation_id=scope.conversation_id)
+        status = await self.command(dict(method="conversation_status", **binding))
+        base = dict(binding, surface_id=request.get("surface_id"), generation=request.get("generation"),
+                    outfit_scope=request["outfit_scope"])
+        # inspect and authorize check pending, active, permission, epoch and lease.
+        item = await self.command(dict(method="workshop_state", **base))
+        watch = await self.command(dict(method="outfit_watch", character_id=scope.character_id,
+                                        profile_id=PROFILE, lease=outfit["renderer_lease"],
+                                        selection_id=ticket["selection_id"]))
+        if not watch["owned"] or "active" in watch or watch["core_epoch"] != self.generation:
+            raise Rejected("stale_binding")
+        result = dict(status=status, item=item)
+        op = request.get("operation")
+        if op and item.get("operation") == op:
+            turn = await self.command(dict(method="get", operation=op, **binding))
+            keys = {k:item[k] for k in ("command_id", "core_epoch", "operation", "turn_id")}
+            result["validation"] = await self.command(dict(method="workshop_validate", **base, **keys))
+            result["turn"] = {k:turn.get(k) for k in ("id", "turn_state", "response")}
+        return result
+
     async def dispatch_command(self, request):
         method = request.get("method")
         if method == "hello":
@@ -964,6 +998,8 @@ class Core:
                 return self.outfits.command(request)
             except sqlite3.Error:
                 raise Rejected("persistence_failed") from None
+        if method == "workshop_state" and request.get("projection") == "c03_poll":
+            return await self.c03_poll(request)
         if method in WORKSHOP_METHODS:
             return self.workshop.command(self, self.request_scope(request), request)
         op = request.get("operation")

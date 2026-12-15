@@ -53,6 +53,10 @@ class WorkshopLink:
                 fields = {k: body[k] for k in ("command_id", "core_epoch", "operation", "turn_id")}
                 if method == "workshop_receipt":
                     fields["stages"] = body["stages"]
+            if method == "workshop_state" and body.get("projection") == "c03_poll":
+                fields["projection"] = "c03_poll"
+                if body.get("operation"):
+                    fields["operation"] = body["operation"]
             if "outfit_scope" in body:
                 fields["outfit_scope"] = body["outfit_scope"]
             try:
