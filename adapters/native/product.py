@@ -635,7 +635,22 @@ class Product:
             self.retire("offline_or_unowned")
             return
         try:
-            status = self.ipc("conversation_status", **scope)
+            snapshot = None
+            if self.identity and self.outfit:
+                self.inject("conversation_status")
+                snapshot = self.workshop(
+                    "workshop_state",
+                    self.body(projection="c03_poll", operation=self.operation),
+                )
+                if "status" not in snapshot:
+                    self.note("denied", result=snapshot)
+                    if snapshot.get("rejected") == "stale_binding":
+                        self.displaced = True
+                    self.retire("unavailable")
+                    return
+                status = snapshot["status"]
+            else:
+                status = self.ipc("conversation_status", **scope)
             if status["state"] != "active" or status["character_state"] != "active":
                 self.retire("inactive")
                 return
@@ -650,9 +665,13 @@ class Product:
             )
             if self.identity and identity != self.identity:
                 self.retire("version")
-            if self.package and not self.activate(epoch):
                 return
-            item = self.workshop("workshop_state", self.body())
+            if snapshot:
+                item = snapshot["item"]
+            else:
+                if self.package and not self.activate(epoch):
+                    return
+                item = self.workshop("workshop_state", self.body())
             if "semantic_state" not in item:
                 if self.denied != item:
                     self.note("denied", result=item)
@@ -730,10 +749,18 @@ class Product:
                 self.retire("superseded")
                 return
             keys = self.body(**{k: item[k] for k in KEYS})
-            turn = self.ipc("get", **scope, operation=self.operation)
+            if snapshot:
+                # Delay delivery of a specific real sub-result in the QA domain.
+                self.inject("get")
+                turn = snapshot["turn"]
+                self.inject("workshop_validate")
+                validation = snapshot["validation"]
+            else:
+                turn = self.ipc("get", **scope, operation=self.operation)
+                validation = self.workshop("workshop_validate", keys)
             state = turn["turn_state"]
             if (
-                self.workshop("workshop_validate", keys).get("valid") is not True
+                validation.get("valid") is not True
                 or item["expires_at"] <= time.time() * 1000
             ):
                 # A selection can legitimately change between get and validate.
