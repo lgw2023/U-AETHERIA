@@ -64,13 +64,13 @@ export async function exercise(o,advance,log,stale,pet) {
     await speakTurn('画完了。');
     await idle();
     if(o.mode==='company'){
-      for(const text of ['我看见一朵像鲸鱼的云。','慢慢想。','出门吧。','几点出发？','念两行。'])
+      for(const text of ['我看见一朵像鲸鱼的云。','慢慢想。','出门吧。'])
         await speakTurn(text);
     }
     await run(1400);
   }else if(o.mode==='variety'){
     const n=crypto.getRandomValues(new Uint16Array(1))[0]%80+10;
-    for(const text of ['在吗？','写点代码。','记个数'+n,'我看见'+(n+1)+'盏灯。','我看见'+(n+2)+'只小鸟。','画完了。'])
+    for(const text of ['在吗？','写点代码。','记个数'+n,'我看见'+(n+1)+'盏灯。','我看见'+(n+2)+'只小鸟。','几点出发？','念两行。'])
       await speakTurn(text);
   }else if(o.mode==='cut'){
     await submit('慢慢想。');
@@ -92,6 +92,24 @@ export async function exercise(o,advance,log,stale,pet) {
     }
     await speakTurn('画完了。');
     await run(900);
+  }else if(o.mode==='rapid'){
+    await submit('窗边有风。');
+    await wait('generating',p=>p.audit.generating);
+    await ready();
+    await ui('input',{text:'在吗？'});
+    await ui('send');
+    await wait('new grant',p=>p.audit.load);
+    await wait('new voice',p=>p.channels?.mouth?.[0]>.1);
+    await idle();
+    await submit('画完了。');
+    await wait('generating',p=>p.audit.generating);
+    await menu('hide');
+    await wait('hidden',p=>!p.authorized);
+    await run(750);
+    await menu('show');
+    await wait('restored',p=>p.authorized&&!p.playback);
+    await run(750);
+    await speakTurn('出门吧。');
   }else if(o.mode==='race'){
     await submit('窗边有风。');
     await wait('generating',p=>p.audit.generating);

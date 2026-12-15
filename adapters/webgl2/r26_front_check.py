@@ -55,6 +55,9 @@ class Raster:
         part = self.patch[base["key"]]
         triangles = np.reshape(self.spec["indices"][part["indices"]], (-1, 3))
         points = base["xy"]
+        height, width = target.shape[:2]
+        if (width, height) != (564, 728):
+            points = (points + .5) * [width / 564, height / 728] - .5
         # R21 front-only packet. No second view except the palm blend.
         assert base["i"] == 0 and not base["back"]
         uv = part["pairs"][0]["uv"][:, :4]
@@ -232,7 +235,7 @@ def run():
     verify(model, args, cases)
 
 
-def verify(model, args, cases):
+def verify(model, args, cases, canvas=(564, 728)):
     def save(i, stem, data, meta):
         stem.with_suffix(".zst").write_bytes(zstandard.compress(data, 1))
         stem.with_suffix(".meta").write_bytes(encode(meta))
@@ -252,7 +255,7 @@ def verify(model, args, cases):
             renderer=SimpleNamespace(tracks=tracks),
             pose_parts=lambda *a, **kw: (draws, None),
         )
-        result = pair(ref, case, stem, None, data)
+        result = pair(ref, case, stem, None, data, canvas=canvas)
         result.update(case[4], phase=frame["motion"], channels=frame["channels"])
         stem.with_suffix(".json").write_bytes(encode(result))
         print(
@@ -264,7 +267,7 @@ def verify(model, args, cases):
             flush=True,
         )
 
-    hardware(model, cases, args.out, "r21", False, save)
+    hardware(model, cases, args.out, "r21", False, save, canvas=canvas)
     import json
 
     for i in range(len(cases)):

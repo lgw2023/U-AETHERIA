@@ -94,32 +94,35 @@ def inputs(root):
         yield "focus", str(q) + ".png", q, s.ORIGIN, {}, 0
 
 
-def bounds(layer, shift):
+def bounds(layer, shift, canvas=(564, 728)):
     v = []
     if layer["base"]:
         v.append(layer["base"]["xy"])
     for p in layer["passes"]:
         v.append(np.reshape(p["box"], (2, 2)) + shift)
     points = np.vstack(v)
+    w, h = canvas
+    if canvas != (564, 728):
+        points = (points + .5) * [w / 564, h / 728] - .5
     x, y = np.maximum(0, np.floor(points.min(0)).astype(int) - 2)
-    r, b = np.minimum([564, 728], np.ceil(points.max(0)).astype(int) + 3)
-    return [int(x), int(728 - b), int(r - x), int(b - y)]
+    r, b = np.minimum([w, h], np.ceil(points.max(0)).astype(int) + 3)
+    return [int(x), int(h - b), int(r - x), int(b - y)]
 
 
-def packets(model, cases):
+def packets(model, cases, canvas=(564, 728)):
     for group, file, q, origin, kw, count in cases:
         frame = model.pose(q, origin, **kw)
         for layer in frame["layers"]:
-            layer["rect"] = bounds(layer, frame["shift"])
+            layer["rect"] = bounds(layer, frame["shift"], canvas)
             if layer["id"].startswith("boot.") and "feet" in kw:
                 foot = next(f for f in kw["feet"] if f.side == layer["id"][-1])
                 assert foot.yaw == layer["angle"]
         yield frame
 
 
-def hardware(model, cases, out, module="r20", diagnostic=True, consume=None):
+def hardware(model, cases, out, module="r20", diagnostic=True, consume=None, canvas=(564, 728)):
     order = sorted(range(len(cases)), key=lambda i: cases[i][0] != "focus")
-    frames = iter(packets(model, (cases[i] for i in order)))
+    frames = iter(packets(model, (cases[i] for i in order), canvas))
     spec = encode(model.spec)
     (out / "contract.json").write_bytes(spec)
 
@@ -133,7 +136,7 @@ def hardware(model, cases, out, module="r20", diagnostic=True, consume=None):
             name = self.path[1:]
             if not name:
                 return self.send_data(
-                    b'<canvas width="564" height="728"></canvas>', "text/html"
+                    f'<canvas width="{canvas[0]}" height="{canvas[1]}"></canvas>'.encode(), "text/html"
                 )
             if name == "surface":
                 return self.send_data(spec)
@@ -254,7 +257,8 @@ def delta(a, b):
     )
 
 
-def pair(rig, case, stem, root, data=None, witness=None):
+def pair(rig, case, stem, root, data=None, witness=None, canvas=(564, 728)):
+    width_px, height_px = canvas
     group, file, q, origin, kw, count = case
     meta = json.loads(stem.with_suffix(".meta").read_bytes())
     raw = (
@@ -276,8 +280,8 @@ def pair(rig, case, stem, root, data=None, witness=None):
     for name, rect in meta["layers"].items():
         x, y, w, h = rect
         arr = read(x, y, w, h, 4 if meta["diag"] else 1)
-        gpu[name] = np.zeros((728, 564, 4), "f")
-        gpu[name][728 - y - h : 728 - y, x : x + w] = arr[0]
+        gpu[name] = np.zeros((height_px, width_px, 4), "f")
+        gpu[name][height_px - y - h : height_px - y, x : x + w] = arr[0]
         if meta["diag"]:
             assert np.isfinite(arr).all()
             fields[name] = dict(
@@ -288,12 +292,12 @@ def pair(rig, case, stem, root, data=None, witness=None):
                 localContribution=arr[3, ..., :2].sum((0, 1), dtype=float).tolist(),
                 weight=arr[3, ..., 2:].sum((0, 1), dtype=float).tolist(),
             )
-    final = read(0, 0, 564, 728, 1)[0]
+    final = read(0, 0, width_px, height_px, 1)[0]
     assert offset == raw.size
     draws, _ = rig.pose_parts(q, origin, 620, **kw)
     cpu = np.zeros_like(final)
     layers = {}
-    transmission = np.ones((2, 728, 564), "f")
+    transmission = np.ones((2, height_px, width_px), "f")
     refs = {}
     begin = perf_counter()
     for name, angle, vertices, amount in draws:
@@ -307,7 +311,7 @@ def pair(rig, case, stem, root, data=None, witness=None):
     cpu_ms = (perf_counter() - begin) * 1000
     for name in reversed(refs):
         x0, bottom, width, height = meta["layers"][name]
-        y0 = 728 - bottom - height
+        y0 = height_px - bottom - height
         region = np.s_[y0 : y0 + height, x0 : x0 + width]
         a, b = refs[name][region], gpu[name][region]
         assert np.count_nonzero(a[..., 3]) == np.count_nonzero(refs[name][..., 3])

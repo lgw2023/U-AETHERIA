@@ -333,19 +333,22 @@ ${study?'#define STUDY25':''}
         const idx=this.spec.indices[part.indices],uv=pair.uv;
         const C=this.coeffs;
         const band=new Bands(this);
+        // Evaluate the affine map in integer output pixels. Rounding a scaled
+        // stage coordinate in the fragment can flip a 1/32 texture phase.
+        const sx=this.w/this.stage[0],sy=this.h/this.stage[1];
         if(idx.length>3072||xy.length!==uv.length)throw Error('Invalid mesh');
         for(let j=0,o=0;j<idx.length;j+=3,o+=44){
             const a=idx[j],b=idx[j+1],c=idx[j+2];
             const x=xy[a][0],y=xy[a][1],dx=xy[b][0]-x,dy=xy[b][1]-y,ex=xy[c][0]-x,ey=xy[c][1]-y;
             const det=dx*ey-ex*dy;
             if(!(det>0))throw Error('Folded mesh');
-            const ax=Math.round(x),ay=Math.round(y);
+            const ax=Math.round((x+.5)*sx-.5),ay=Math.round((y+.5)*sy-.5);
             C[o]=ax;C[o+1]=ay;
             band.append(xy[a],xy[b],xy[c],C,o);
             for(let l=0;l<6;l++){
                 const d=uv[b][l]-uv[a][l],e=uv[c][l]-uv[a][l];
-                const gx=(d*ey-e*dy)/det,gy=(e*dx-d*ex)/det;
-                const value=uv[a][l]+gx*(ax-x)+gy*(ay-y);
+                const gx=(d*ey-e*dy)/det/sx,gy=(e*dx-d*ex)/det/sy;
+                const value=uv[a][l]+gx*(ax+.5-(x+.5)*sx)+gy*(ay+.5-(y+.5)*sy);
                 C[o+(l<4?4+l:l-2)]=Math.fround(value);
                 C[o+20+l]=value-Math.fround(value);
                 C[o+(l<4?8+l:12+l)]=gx;

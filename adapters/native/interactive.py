@@ -22,7 +22,7 @@ def main():
         "mode",
         choices=[
             "live",
-            "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race",
+            "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",
@@ -58,7 +58,7 @@ def main():
         int(os.getenv("QG_CAPTURE", "3"))
         if args.mode
         in (
-            "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race",
+            "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race", "rapid",
             "natural",
             "edge",
             "dialogue",

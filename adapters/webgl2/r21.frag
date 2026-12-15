@@ -360,7 +360,7 @@ void main(){
     int run=int(texelFetch(runs,ivec2(row%256,row/256),0).r);
     int column=int(gl_FragCoord.x);
     if(column<run%2048||column>=run/2048)discard;
-    vec2 delta=p-anchor;
+    vec2 delta=floor(vec2(gl_FragCoord.x,size.y-gl_FragCoord.y))-anchor;
 
     vec2 mx=fp(delta.x*midX),my=fp(delta.y*midY);
     vec2 lo=(-fp(fp(-delta.x)*midX+mx))+(-fp(fp(-delta.y)*midY+my))+delta.x*midLowX+delta.y*midLowY;

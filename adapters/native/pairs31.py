@@ -39,7 +39,7 @@ def select(path):
             yield why, d
 
 
-def main():
+def main(select=select, canvas=(564, 728)):
     def build(*args, **kw):
         r, c, _, __, reg = builder(*args, **kw)
         return [Recorded(r, c, reg, front=args[0])]
@@ -54,7 +54,7 @@ def main():
             cases.append(("focus", d["motion"], 0, s.ORIGIN, fields, 0))
             mapping.append(dict(run=run, reason=reason, sequence=d["sequence"]))
     assert cases
-    verify(model, args, cases)
+    verify(model, args, cases, canvas=canvas)
     for i, case in enumerate(mapping):
         d = json.loads((args.out / f"{i}.json").read_bytes())
         assert d["sequence"] == case["sequence"]
