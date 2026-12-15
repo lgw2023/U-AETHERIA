@@ -26,6 +26,7 @@ class Owner {
       const node=a.node=ctx.createBufferSource();
       node.buffer=buf;
       node.connect(ctx.destination);
+      if (this.monitor!==false) {
       const tap=a.tap=ctx.createScriptProcessor(1024,1,1);
       node.connect(tap);
       tap.connect(ctx.destination);
@@ -34,6 +35,7 @@ class Owner {
         const b=new Uint8Array(e.inputBuffer.getChannelData(0).buffer);
         log('pcm',{playback:id.playback,clock:ctx.currentTime,pcm:btoa(String.fromCharCode(...b))});
       };
+      }
       node.onended=()=>{if(this.active===a)a.ended=true;};
       a.start=ctx.currentTime+.06;
       node.start(a.start);
@@ -68,8 +70,8 @@ class Owner {
       a.node.onended=null;
       if(a.started)a.node.stop();
       a.node.disconnect();
-      a.tap.disconnect();
-      a.tap.onaudioprocess=null;
+      a.tap?.disconnect();
+      if(a.tap)a.tap.onaudioprocess=null;
     }
     if(a.ctx)await a.ctx.close();
     log('stopped',{...a.id,reason,clock,ended:!!a.ended,state:a.ctx?.state??'absent'});
@@ -196,6 +198,7 @@ async function main(){
   await log('sync',pet.sync);
   await log('ready',{session:pet.session,width:o.width});
   if (o.product) {
+    owner.monitor=o.pcm;
     let done = false, visible, fence = 0, watchdog;
     const renew = expiry => {
       clearTimeout(watchdog);

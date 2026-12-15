@@ -1,7 +1,7 @@
 // Acceptance only. Operate AppKit controls, observe the same frame stream as live.
 import {now} from './candidate.mjs';
 export async function exercise(o,advance,log,stale) {
-  const ui=(chat,body={})=>log('ui',{chat,...body});
+  const ui=(chat,body={})=>log('ui',{chat,direct:o.direct,...body});
   const menu=action=>log('ui',{menu:action});
   const wait=async (label,ok,ms=8000)=>{
     const end=now()+ms;

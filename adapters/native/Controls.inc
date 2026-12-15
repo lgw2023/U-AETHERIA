@@ -22,7 +22,7 @@
         });
     }];
     _statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    _statusItem.button.title=@"栖光 R30";
+    _statusItem.button.title=@"栖光 R31";
     NSMenu *m=[NSMenu new];
     for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"隐藏栖光",@"hide"],
                        @[@"显示栖光",@"show"],@[@"重置位置",@"place"],@[@"撤销栖光授权（归档测试角色）",@"revoke"],
@@ -42,12 +42,13 @@
     record(@"interactive",@{@"pid":@(getpid()),@"qa":_config[@"qa"]});
     dispatch_sync(logger,^{fflush(stdout);});
     [self openChat];
-    if([_config[@"options"][@"windowStream"] boolValue]) [self sampleChat];
+    if([_config[@"options"][@"chatCapture"] boolValue]) [self sampleChat];
 }
 - (void)sampleChat {
     if(_finishing) return;
     NSView *v=self.chatWindow.contentView;
     if (v.window.visible) {
+        record(@"chatCaptureStart",@{});
         NSBitmapImageRep *rep=[v bitmapImageRepForCachingDisplayInRect:v.bounds];
         [v cacheDisplayInRect:v.bounds toBitmapImageRep:rep];
         NSString *file=[NSString stringWithFormat:@"chat-%ld.png",(long)++_capture];
@@ -55,6 +56,7 @@
         NSString *path=[_folder stringByAppendingPathComponent:file];
         dispatch_async(logger,^{
             [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+            record(@"chatWritten",@{@"file":file});
         });
     }
     after(.16,^{[self sampleChat];});
@@ -97,6 +99,7 @@
         }
         reply(@YES,nil);return;
     }
+    record(@"uiEntry",@{@"action":data[@"chat"]});
     [_chat probe:data];
     reply(@{@"ready":probe[@"send_enabled"]?:@NO,@"cancel":probe[@"cancel_enabled"]?:@NO,
             @"busy":probe[@"busy"]?:@YES,@"scope":probe[@"scope"]?:@{},@"character":probe[@"character_id"]?:@""},nil);

@@ -51,8 +51,19 @@ class Product:
             flush=True,
         )
 
+    def workshop(self, method, body):
+        start = time.monotonic_ns()
+        result = self.link.call(method, body)
+        if self.qa:
+            self.note("workshop", method=method, start=start)
+        return result
+
     def ipc(self, method, **fields):
-        return asyncio.run(request(self.state, method, **fields))
+        start = time.monotonic_ns()
+        result = asyncio.run(request(self.state, method, **fields))
+        if self.qa:
+            self.note("ipc", method=method, start=start)
+        return result
 
     def start(self):
         with (self.out / "host.log").open("ab") as stream:
@@ -72,6 +83,7 @@ class Product:
                     "--offline-dialogue",
                 ],
                 env={
+                    "QG_TIMING": "1" if self.qa else "0",
                     "HOME": str(self.out),
                     "PATH": "/usr/bin:/bin",
                     "TMPDIR": str(self.out),
@@ -155,7 +167,7 @@ class Product:
         # previous WorkshopLink binding, even if a denied state allocated the slot.
         if self.link.generation and self.revision == self.link.revision:
             old = {k: self.link.scope[k] for k in ("character_id", "conversation_id")}
-            result = self.link.call(
+            result = self.workshop(
                 "workshop_retire", dict(revision=self.revision, binding=old)
             )
             self.note(
@@ -249,13 +261,16 @@ class Product:
                 if not line.endswith(b"\n"):
                     return
                 key, body = json.loads(line)
+                start = time.monotonic_ns()
                 data = json.dumps(self.call(key, body), ensure_ascii=False).encode()
+                if self.qa:
+                    self.note("rpc", method=key, start=start)
                 conn.sendall(struct.pack("!I", len(data)) + data)
 
     def receipt(self, keys):
         if not self.identity or keys != self.previous:
             return dict(stages=[])
-        result = self.link.call(
+        result = self.workshop(
             "workshop_receipt",
             dict(keys, stages=["accepted", "started", "visual_committed"]),
         )
@@ -296,7 +311,7 @@ class Product:
             )
             if self.identity and identity != self.identity:
                 self.retire("version")
-            item = self.link.call("workshop_state", self.body())
+            item = self.workshop("workshop_state", self.body())
             if "semantic_state" not in item:
                 if self.denied != item:
                     self.note("denied", result=item)
@@ -331,7 +346,7 @@ class Product:
                             ),
                         ),
                     ]:
-                        result = self.link.call("workshop_validate", body)
+                        result = self.workshop("workshop_validate", body)
                         self.note("negative", kind=kind, result=result)
                         assert not result.get("valid")
                 return
@@ -352,14 +367,14 @@ class Product:
             turn = self.ipc("get", **scope, operation=self.operation)
             state = turn["turn_state"]
             if (
-                self.link.call("workshop_validate", keys).get("valid") is not True
+                self.workshop("workshop_validate", keys).get("valid") is not True
                 or item["expires_at"] <= time.time() * 1000
             ):
                 # A selection can legitimately change between get and validate.
                 if (
                     self.last
                     and self.last[-1] == "completed"
-                    or self.link.call("workshop_state", self.body()).get("operation")
+                    or self.workshop("workshop_state", self.body()).get("operation")
                     != self.operation
                 ):
                     self.retire("validation")
@@ -379,7 +394,7 @@ class Product:
                 and self.previous
                 and self.previous["operation"] != self.operation
             ):
-                result = self.link.call("workshop_validate", self.previous)
+                result = self.workshop("workshop_validate", self.previous)
                 self.note("negative", kind="old_request", result=result)
                 assert not result.get("valid")
             self.previous = keys
@@ -401,10 +416,13 @@ class Product:
 class Interactive(Companion):
     def sample(self, msg):
         host = self.model.fixture
+        queued = time.monotonic_ns()
         with host.lock:
+            entered = time.monotonic_ns()
             if "revoke" in msg.get("commands", []):
                 return super().sample(msg)
             host.poll()
+            polled = time.monotonic_ns()
             b = self.binding
             event = host.event
             if host.pending_stop:
@@ -431,6 +449,8 @@ class Interactive(Companion):
                     self.motion.cancel()
                     self.pending_receipt = None
             data = super().sample(dict(msg, control=None))
+            if host.qa:
+                data["audit"]["timing"] = [queued,entered,polled,time.monotonic_ns()]
             data["authorized"] = bool(host.identity)
             data["expiry"] = host.expiry
             data["audit"].update(ticket=self.ticket, serial=self.motion.serial)

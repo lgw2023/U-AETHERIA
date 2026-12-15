@@ -24,7 +24,11 @@ def main():
     out = args.out.resolve()
     out.mkdir(mode=0o700)
     qa = args.mode != "live"
+    level = int(os.getenv("QG_CAPTURE", "3")) if args.mode == "dialogue" else 0
     options = dict(
+        direct=os.getenv("QG_DIRECT","0")=="1",
+        chatCapture=level>=2,
+        pcm=level>=3,
         mode=args.mode,
         product=True,
         qa=qa,
@@ -34,7 +38,7 @@ def main():
         budget=22,
         responseBuffer=False,
         duration=80000,
-        windowStream=args.mode == "dialogue",
+        windowStream=level>=1,
     )
     start = dict(**stamp(), options=options, platform=platform.platform())
     bundle = args.main.parent / "version.json"
