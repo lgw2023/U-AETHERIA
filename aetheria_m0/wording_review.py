@@ -1,5 +1,6 @@
 """Check a disputed utterance against the last projected turn, never the draft."""
 from dataclasses import dataclass
+import json
 import re
 
 from .speech import subjects
@@ -120,7 +121,46 @@ class WordingReview:
             return f'我上一条说的是「{self.previous}」'
         return '我不确定当时的原话。'
 
+    def _decision(self, draft):
+        """Project only answer fields. The evidence must match the last
+        displayed message, not a similar sentence in an older turn.
+        """
+        try:
+            pairs = json.loads(draft, object_pairs_hook=list)
+            fields = dict(pairs)
+        except (TypeError, ValueError, RecursionError):
+            return self.fallback()
+        if (len(pairs) != 4 or set(fields) != {'source', 'decision', 'owner', 'self'}
+                or not all(type(v) is str for v in fields.values())
+                or not self.previous or fields['source'] != self.previous):
+            return self.fallback()
+        decision = fields['decision']
+        owner, reply = fields['owner'].strip(), fields['self'].strip()
+        if (decision not in ('stand', 'revise', 'unsure')
+                or not self.targets or set(self.targets) - {'user', 'assistant'}
+                or ('user' in self.targets) != bool(owner)
+                or ('assistant' in self.targets or decision == 'revise') != bool(reply)):
+            return self.fallback()
+        if decision == 'revise' and (_ACK.fullmatch(self.previous) or not self.owner):
+            return self.fallback()
+        pieces = {'user': owner, 'assistant': reply}
+        answer = ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))
+        if (len(answer) > 220 or any(c in answer for c in '{}[]') or not answer
+                or _QUOTED.search(answer)):
+            return self.fallback()
+        # Never let the decision label authorize a literal quote, or a
+        # claim about someone else's words. Plain drafts retain every check.
+        for kind, text in pieces.items():
+            first = _SPEAKER.match(text)
+            if first and (first[1] == '我') != (kind == 'assistant'):
+                return self.fallback()
+        return self._verify(answer)
+
     def apply(self, draft):
+        if self.targets and ('{' in draft or draft.lstrip().startswith(('[', '```'))):
+            if not draft.lstrip().startswith('{') or len(draft) > 2048:
+                return self.fallback()
+            return self._decision(draft)
         # In the reply, first and second person swap. A leading denial
         # about the wrong speaker is still an error, even if literally true.
         if self.targets:

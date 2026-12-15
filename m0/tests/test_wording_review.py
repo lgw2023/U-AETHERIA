@@ -228,3 +228,31 @@ class SpeechFocusTests(unittest.TestCase):
             for changed in (draft.replace('结果', '“结果”'), draft.replace('准备', '拒绝'),
                             draft.replace('不确定', '确定'), draft + '他签过了。'):
                 self.assertNotEqual(p.apply(changed), changed)
+
+
+class DecisionTests(unittest.TestCase):
+    def test_projection_requires_previous_evidence_and_complete_answers(self):
+        import json
+        q = '你说过我去了吗？我讲过吗？'
+        turn1 = turn('改天再说。', '上次的答复。')
+        plan = plan_review(q, {'turns': [turn1, turn('还没出门。', '还早。')]})
+        fields = dict(source='还早。', decision='stand', owner='你没讲过。', self='我没有这么说。')
+        encode = lambda d: json.dumps(d, ensure_ascii=False)
+        self.assertEqual(plan.apply(encode(fields)), '我没有这么说。你没讲过。')
+        for delta in [dict(source='上次的答复。'), dict(source='还早'), dict(owner=''),
+                      dict(self=''), dict(self='你没有说过。'), dict(decision='yes'),
+                      dict(extra='隐藏'), dict(owner=7), dict(owner='我说过。')]:
+            self.assertEqual(plan.apply(encode(fields | delta)), '我不确定当时的原话。')
+        for invalid in ('{', '```json\n{}\n```', '[]', '{"owner":1,' + encode(fields)[1:]):
+            self.assertEqual(plan.apply(invalid), '我不确定当时的原话。')
+
+    def test_decision_never_grants_memory_or_resurrects_a_missing_reply(self):
+        import json
+        q = '你上句说过我走了吗？'
+        fields = dict(source='还早。', decision='stand', owner='', self='我已经删除了。')
+        for prev in ('还早。', None):
+            plan = plan_review(q, {'turns': [turn('走吧。', prev)]})
+            self.assertNotIn('删除', plan.apply(json.dumps(fields)))
+        plan = plan_review(q, {'turns': [turn('走吧。', '嗯。')]})
+        fields.update(source='嗯。', decision='revise', self='我猜错了。')
+        self.assertNotIn('猜错', plan.apply(json.dumps(fields)))

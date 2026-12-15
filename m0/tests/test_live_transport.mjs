@@ -589,3 +589,15 @@ test('a short recall retains its limits without echoing history into instruction
   assert.match(text, /不能声称线下/)
   assert.match(text, /不得声称已改设置/)
 })
+
+test('structured evidence requires a projected answer and the reviewed transport', () => {
+  const q = '你说过我签字了吗？'
+  const archive = { turns: [{ entries: [{ role: 'user', text: '签约' }, { role: 'assistant', text: '上次的回答。' }] }] }
+  assert.doesNotMatch(conversationInstructions(archive, q), /JSON/)
+  const prompt = conversationInstructions(archive, q, true)
+  assert.match(prompt, /JSON/)
+  assert.doesNotMatch(prompt, /上次的回答/)
+  assert.doesNotMatch(conversationInstructions(archive, '写一段故事。', true), /JSON/)
+  archive.turns.push({ entries: [{ role: 'user', text: '继续。' }] })
+  assert.doesNotMatch(conversationInstructions(archive, q, true), /JSON/)
+})
