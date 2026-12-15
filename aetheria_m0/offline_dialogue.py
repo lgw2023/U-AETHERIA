@@ -6,6 +6,8 @@ import uuid
 from .adapters import MockAdapter
 
 ANSWERS = {
+    "收到。": "好的。",
+    "好。": "好的。",
     "你好，栖光。": "你好，今天过得怎么样？",
     "今天把那件事做完了。": "原来是这样，我明白了。",
     "这条只要文字。": "好的。",
@@ -22,10 +24,12 @@ class OfflineDialogue(MockAdapter):
         await self.events.put({"event": "turn", **ids})
         await self.events.put({"event": "attempt", **self.target, "revision": 1})
         try:
-            await asyncio.sleep(1.85)
+            # Explicit short-turn fixtures also exercise early Think replacement.
+            fast = text.strip() in ("收到。", "好。")
+            await asyncio.sleep(0.16 if fast else 1.85)
             self.prefix = answer[:2]
             await self.events.put({"event": "delta", **self.target, "revision": 2, "text": self.prefix})
-            await asyncio.sleep(0.85)
+            await asyncio.sleep(0.09 if fast else 0.85)
             terminal = dict(kind="completed", cause=None,
                             messages=[dict(messageId=uuid.uuid4().hex, text=answer)])
             if text.strip() == "测试失败。":

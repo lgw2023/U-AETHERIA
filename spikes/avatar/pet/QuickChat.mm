@@ -209,6 +209,10 @@ static NSString *failure(NSString *code) {
     scroll.documentView = view;
     if (editable) {
         _input = view;
+#ifdef QG_R30
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(endAttention:)
+            name:NSTextDidEndEditingNotification object:view];
+#endif
         [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(inputChanged:)
             name:NSTextDidChangeNotification object:view];
     }
@@ -848,7 +852,15 @@ static NSString *failure(NSString *code) {
     _notice.stringValue = @"草稿保存失败，请检查本机资料目录";
     return NO;
 }
+#ifdef QG_R30
+- (void)endAttention:(NSNotification *)note {
+    evidence(@{@"kind":@"attention", @"active":@NO});
+}
+#endif
 - (void)inputChanged:(NSNotification *)note {
+#ifdef QG_R30
+    evidence(@{@"kind":@"attention", @"active":@(_input.string.length>0)});
+#endif
     CHAT_SPAN(@"inputChanged:");
     if (!_input.hasMarkedText) {
         if (_sendID) _editedSinceSend = YES;

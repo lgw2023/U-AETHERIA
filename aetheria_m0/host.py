@@ -168,6 +168,8 @@ class Host:
                 fields["outfit_scope"] = request["outfit_scope"]
             if method in ("get", "workshop_state") and "projection" in request:
                 fields["projection"] = request["projection"]
+                if method == "workshop_state" and request["projection"] == "c03_poll" and "media" in request:
+                    fields["media"] = request["media"]
             if method in OUTFIT_INPUTS or method in PROACTIVE_INPUTS or method in COMPANION_INPUTS:
                 fields = {k: v for k, v in request.items() if k != "method"}
                 expected = (OUTFIT_INPUTS.get(method) or PROACTIVE_INPUTS.get(method) or COMPANION_INPUTS[method])

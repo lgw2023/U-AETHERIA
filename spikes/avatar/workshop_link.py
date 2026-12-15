@@ -55,6 +55,8 @@ class WorkshopLink:
                     fields["stages"] = body["stages"]
             if method == "workshop_state" and body.get("projection") == "c03_poll":
                 fields["projection"] = "c03_poll"
+                if "media" in body:
+                    fields["media"] = body["media"]
                 if body.get("operation"):
                     fields["operation"] = body["operation"]
             if "outfit_scope" in body:

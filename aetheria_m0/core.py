@@ -73,6 +73,8 @@ class Core:
                     and config.adapter == "mock" else None)
         self.outfits = Outfits(store, self.generation, offline_registry=registry)
         self.workshop = WorkshopPresentations()
+        from .offline_media import OfflineMedia
+        self.media = OfflineMedia()
         interval = getattr(config, "proactive_test_interval", None)
         self.proactive = Proactive(store, lambda: bool(self.active or store.queued()),
                                    frequencies={"hourly": interval * 1000, "occasional": interval * 1000,
@@ -911,6 +913,8 @@ class Core:
             keys = {k:item[k] for k in ("command_id", "core_epoch", "operation", "turn_id")}
             result["validation"] = await self.command(dict(method="workshop_validate", **base, **keys))
             result["turn"] = {k:turn.get(k) for k in ("id", "turn_state", "response")}
+            if result["validation"].get("valid") and request.get("media"):
+                result["media"] = self.media.decide(base, status, item, turn, request["media"])
         return result
 
     async def dispatch_command(self, request):
@@ -1001,7 +1005,10 @@ class Core:
         if method == "workshop_state" and request.get("projection") == "c03_poll":
             return await self.c03_poll(request)
         if method in WORKSHOP_METHODS:
-            return self.workshop.command(self, self.request_scope(request), request)
+            value = self.workshop.command(self, self.request_scope(request), request)
+            if method == "workshop_retire":
+                self.media.retire(request.get("surface_id"), request.get("generation"))
+            return value
         op = request.get("operation")
         if not valid_id(op):
             raise Rejected("invalid_request")
@@ -1024,6 +1031,8 @@ class Core:
                     raise Rejected("live_unavailable")
                 self.live.check(self.config.state)
             created = self.store.submit(op, content, fault, scope=scope, interrupt=interrupt, live=self.live)
+            if created and getattr(self.config, "offline_dialogue", False):
+                self.media.submitted(op)
             if created and interrupt and self.active and self.scope == scope:
                 self.interrupt_target = self.active
             self.wake.set()
