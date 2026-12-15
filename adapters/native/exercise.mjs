@@ -43,7 +43,81 @@ export async function exercise(o,advance,log,stale,pet) {
   if(o.mode==='matrix')pet.fault=['conversation_status',550,1];
   await wait("initial authorization" ,p=>p.authorized);
   await run(800);
-  if(o.mode==='edge'){
+  const speakTurn=async text=>{
+    await submit(text);
+    await wait('scheduled reply',p=>p.playback);
+    await wait('voiced',p=>p.channels?.mouth?.[0]>.12);
+    await idle();
+    await run(480);
+  };
+  if(['company','compact','regular'].includes(o.mode)){
+    await ready();
+    for(const text of ['窗','窗边','窗边有风。']){
+      await ui('input',{text});
+      await run(870);
+    }
+    await wait('listen',p=>p.motion==='ListenHold');
+    await ui('send');
+    await speech();
+    await idle();
+    await run(600);
+    await speakTurn('画完了。');
+    await idle();
+    if(o.mode==='company'){
+      for(const text of ['我看见一朵像鲸鱼的云。','慢慢想。','出门吧。','几点出发？','念两行。'])
+        await speakTurn(text);
+    }
+    await run(1400);
+  }else if(o.mode==='variety'){
+    const n=crypto.getRandomValues(new Uint16Array(1))[0]%80+10;
+    for(const text of ['在吗？','写点代码。','记个数'+n,'我看见'+(n+1)+'盏灯。','我看见'+(n+2)+'只小鸟。','画完了。'])
+      await speakTurn(text);
+  }else if(o.mode==='cut'){
+    await submit('慢慢想。');
+    await wait('synthesis',p=>p.audit.generating);
+    await run(90);
+    await menu('stop');
+    await wait('retired',p=>!p.audit.generating&&!p.playback);
+    await submit('我看见一只蓝色的风筝。');
+    await wait('wide',p=>p.position>.55&&p.channels?.mouth?.[0]>.68);
+    await menu('stop');
+    await speakTurn('出门吧。');
+    await run(700);
+  }else if(o.mode==='rhythm'){
+    for(const text of ['在吗？','窗边有风。','慢慢想。'])await speakTurn(text);
+    for(const text of ['这条只要文字。','这条音频不可用。']){
+      await submit(text);
+      await wait('text',p=>p.audit.product?.state==='completed'&&!p.playback);
+      await run(800);
+    }
+    await speakTurn('画完了。');
+    await run(900);
+  }else if(o.mode==='race'){
+    await submit('窗边有风。');
+    await wait('generating',p=>p.audit.generating);
+    await bind(1);
+    await bind(0);
+    await submit('写点代码。');
+    await wait('generating',p=>p.audit.generating);
+    await menu('revoke');
+    await wait('archived',p=>!p.authorized);
+    await run(600);
+    await menu('restore');
+    await run(600);
+    await bind(0);
+    await speakTurn('画完了。');
+  }else if(o.mode==='reflow'){
+    await submit('你好，栖光。');
+    await ui('reflow',{delta:64,width:372});
+    await run(850);
+    await ui('reflow',{delta:-64,width:564});
+    await speech();
+    await ui('blockMain');
+    await wait('guard',p=>!p.playback);
+    await wait('restored',p=>p.authorized);
+    await ready();
+    await speakTurn('出门吧。');
+  }else if(o.mode==='edge'){
     await submit('你好，栖光。');
     await wait('grant',p=>p.audit?.load);
     const limit=now()+150;
@@ -308,7 +382,7 @@ export async function exercise(o,advance,log,stale,pet) {
     await submit('这条只要文字。');
     await wait('silent',p=>p.audit?.product?.state==='completed'&&!p.playback);
     await submit('这条音频不可用。');
-    await wait('missing',p=>p.audit?.audio==='close');
+    await wait('missing',p=>p.audit?.audio==='close'||p.audit?.product?.state==='completed'&&!p.playback);
     await submit('测试失败。');
     await wait('failed',p=>p.audit?.product?.state==='failed');
     await ready();

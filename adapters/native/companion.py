@@ -92,7 +92,10 @@ class Companion(Lease):
                     self.replace_clip()
                 trigger("ThinkEnter")
             elif action == "text" and self.motion.clip == "ThinkEnter":
-                trigger("ThinkExit")
+                if self.motion.label() == "Attention":
+                    self.replace_clip()
+                else:
+                    trigger("ThinkExit")
             elif action in ("attention", "settle", "prepare", "bind"):
                 settle()
             if action == "prepare" and event.get("grant") and self.ready():

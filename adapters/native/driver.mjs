@@ -41,7 +41,7 @@ class Owner {
     if (this.active) await this.stop('replace');
     const a = this.active = {id,until};
     try {
-      const r = await fetch('/'+id.file+'.wav');
+      const r = await fetch(typeof id.file==='string'?'/speech/'+id.playback:'/'+id.file+'.wav',{cache:'no-store'});
       if (this.active!==a) return;
       if (!r.ok) throw Error('missing fixture');
       const ctx = a.ctx = new AudioContext();
@@ -51,7 +51,7 @@ class Owner {
       if(until){
         const digest=await crypto.subtle.digest('SHA-256',bytes);
         const hash=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
-        check(hash===id.sha256,'fixture digest mismatch');
+        check(hash===id.sha256,'audio digest mismatch');
       }
       const buf = await ctx.decodeAudioData(this.fault==='decode'?new ArrayBuffer(4):bytes);
       if (this.active!==a) return;

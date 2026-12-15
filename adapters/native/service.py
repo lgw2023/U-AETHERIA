@@ -223,6 +223,14 @@ def server_for(model, catalog, views, out, product=None, surface=Companion):
                 return
             if not self.allowed():
                 return self.send_error(403)
+            if self.path.startswith("/speech/"):
+                grant = getattr(product, "media", None)
+                source = getattr(product, "source", None)
+                if (not source or not grant or product.invalid.is_set()
+                        or self.path != "/speech/" + grant["id"]["playback"]
+                        or time.monotonic_ns() >= grant["until_ns"]):
+                    return self.send_error(404)
+                return self.send_data(bytes(source), "audio/wav")
             if self.path == "/pet.css":
                 return self.send_data(CSS, "text/css")
             if self.path in ("/0.wav", "/1.wav", "/2.wav", "/3.wav"):

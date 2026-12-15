@@ -24,7 +24,7 @@
         });
     }];
     _statusItem=[NSStatusBar.systemStatusBar statusItemWithLength:NSVariableStatusItemLength];
-    _statusItem.button.title=@"栖光 R33";
+    _statusItem.button.title=@"栖光 R34";
     NSMenu *m=[NSMenu new];
     for(NSArray *p in @[@[@"快捷聊天",@"chat"],@[@"停止语音",@"stop"],@[@"暂停语音",@"pause"],@[@"继续语音",@"resume"],@[@"隐藏栖光",@"hide"],
                        @[@"显示栖光",@"show"],@[@"重置位置",@"place"],@[@"撤销栖光授权（归档测试角色）",@"revoke"],
@@ -105,6 +105,15 @@
         reply(@YES,nil);
         after(.02,^{ if ([data[@"chat"] isEqual:@"forced"]) kill(getpid(),SIGKILL); else _exit(71); });
         return;
+    }
+    if ([data[@"chat"] isEqual:@"reflow"]) {
+        NSWindow *w = self.chatWindow;
+        NSRect f = w.frame;
+        f.size.width += [data[@"delta"] doubleValue];
+        [w setFrame:f display:YES];
+        [self place:[data[@"width"] integerValue] move:NO];
+        record(@"reflow", @{@"chatWidth":@(w.frame.size.width), @"petWidth":@(_panel.frame.size.width)});
+        reply(@YES,nil); return;
     }
     if ([data[@"chat"] isEqual:@"blockMain"]) {
         record(@"blockedStart",@{});

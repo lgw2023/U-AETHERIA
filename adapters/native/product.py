@@ -1,6 +1,9 @@
 """One fresh local Host, one QuickChat and one Workshop surface per launch."""
 
 import asyncio
+import base64
+import os
+from hashlib import sha256
 from concurrent.futures import ThreadPoolExecutor
 import json
 import struct
@@ -20,7 +23,7 @@ from quick_chat import QuickChat
 from workshop_link import WorkshopLink
 
 from .companion import Companion
-from .handoff import Handoff
+from .handoff import Dialogue
 
 KEYS = ("command_id", "core_epoch", "turn_id", "operation", "generation")
 ERRORS = (OSError, EOFError, TimeoutError, ProtocolError)
@@ -57,6 +60,7 @@ class Product:
         self.smile = False
         self.media = self.feedback = None
         self.attending = self.nod = False
+        self.encoding = self.source = None
         self.closed = False
         self.fault = None
         self.retiring = None
@@ -118,6 +122,7 @@ class Product:
                     "--offline-dialogue",
                 ],
                 env={
+                    "QG_LOCAL_WRITER": os.getenv("QG_LOCAL_WRITER", ""),
                     "QG_TIMING": "1" if self.qa else "0",
                     "HOME": str(self.out),
                     "PATH": "/usr/bin:/bin",
@@ -224,7 +229,42 @@ class Product:
         self.link.rebind(scope)
         self.note("bind", binding=scope, binding_generation=self.chat.generation)
 
+    def collect(self, packet):
+        key = packet["job"]
+        if self.encoding is None:
+            self.encoding = dict(job=key, phase="generate", offset=0)
+            self.source = bytearray()
+            self.note("confirmed", job=key, operation=self.operation, **packet["times"])
+        if self.encoding["job"] != key:
+            raise ProtocolError("wrong job")
+        if packet.get("error"):
+            self.note("synthesis_failed", job=key, reason=packet["error"])
+            self.source = self.encoding = None
+            return False
+        if "chunk" in packet:
+            if packet["offset"] != len(self.source) or packet["size"] > 3000000:
+                raise ProtocolError("bad offset")
+            self.source.extend(base64.b64decode(packet["chunk"], validate=True))
+            self.encoding["offset"] = len(self.source)
+            if len(self.source) == packet["size"]:
+                digest = sha256(self.source).hexdigest()
+                if digest != packet["sha256"]:
+                    raise ProtocolError("bad digest")
+                self.encoding["sha256"] = digest
+                if self.qa:
+                    (self.out / (digest + ".wav")).write_bytes(self.source)
+                self.note("synthesized", job=key, sha256=digest, **packet["times"])
+        return True
+
     def release_media(self, phase):
+        pending, self.encoding = self.encoding, None
+        self.source = None
+        if pending:
+            self.note("synthesis_cancel", job=pending["job"], operation=self.operation)
+            if self.outfit and self.proc.poll() is None:
+                self.workshop("workshop_state", self.body(
+                    projection="c03_poll", operation=self.operation,
+                    media=dict(pending, phase=phase)))
         grant, self.media = self.media, None
         if grant:
             key = grant["id"]
@@ -671,7 +711,7 @@ class Product:
             snapshot = None
             if self.identity and self.outfit:
                 self.inject("conversation_status")
-                media = "acquire" if self.operation else None
+                media = self.encoding or ("acquire" if self.operation else None)
                 if self.media:
                     media = dict(id=self.media["id"], phase=self.feedback or "approved")
                 if self.qa and media:
@@ -690,7 +730,7 @@ class Product:
                 if self.qa:
                     self.note("ipc_return", item=snapshot["item"], validation=snapshot.get("validation"),
                               basis=status["basis_revision"], context=status["context_generation"],
-                              media=snapshot.get("media"), revision=self.revision)
+                              media=(snapshot.get("media") if "id" in (snapshot.get("media") or {}) else None), revision=self.revision)
             else:
                 status = self.ipc("conversation_status", **scope)
             if status["state"] != "active" or status["character_state"] != "active":
@@ -822,7 +862,19 @@ class Product:
                 return
             self.expiry = item["expires_at"]
             grant = snapshot and snapshot.get("media")
+            if grant and grant.get("waiting"):
+                return
+            if grant and "synthesis" in grant:
+                if self.collect(grant["synthesis"]):
+                    return
+                grant = None
+            if self.encoding:
+                if not grant or grant["id"]["file"] != self.encoding["job"] or grant["id"]["sha256"] != self.encoding.get("sha256"):
+                    self.retire("generation_lost")
+                    return
+                self.encoding = None
             if self.media and not grant:
+                self.source = None
                 self.note("media_end", playback=self.media["id"]["playback"],
                           phase=self.feedback if self.feedback in ("ended", "failed", "expired") else "expired")
             self.media = grant
@@ -850,7 +902,7 @@ class Product:
             self.previous = keys
             self.last = signature
             audio = grant["id"]["file"] if grant else None
-            self.smile = audio == 1
+            self.smile = audio == 1 or bool(grant and grant["id"].get("smile"))
             self.event = {
                 **common,
                 **item,
@@ -868,7 +920,7 @@ class Product:
 
 
 class Interactive(Companion):
-    controller = Handoff
+    controller = Dialogue
 
     def sample(self, msg):
         host = self.model.fixture
@@ -956,12 +1008,21 @@ class Interactive(Companion):
         cue = msg.get("control")
         allowed = host.qa and valid and cue in ("greeting", "focus", "acknowledge")
         attention = valid and msg.get("attention") and not event and not b.playback and b.stage in (-1, 5)
+        if not attention:
+            self.typing_since = None
+        elif getattr(self, "typing_since", None) is None:
+            self.typing_since = msg["time"]
+        self.motion.drafting = bool(attention)
+        self.motion.watching = bool(valid and (attention or host.encoding or
+            (msg.get("focused") and not b.playback) or self.motion.label() == "Attention"))
         if event or cue or not valid:
             host.attending = host.nod = False
-        elif attention and not host.attending and not self.motion.clip:
+        elif attention and msg["time"] - self.typing_since >= 520 and not host.attending and not self.motion.clip:
             cue, allowed, host.attending = "focus", True, True
         elif not attention and host.attending:
-            if self.motion.clip == "ListenEnter":
+            if self.motion.label() == "ListenEnter":
+                self.motion.takeover()
+            elif self.motion.clip == "ListenEnter":
                 self.ticket += 1
                 self.trigger("ListenExit", self.clock.generation, self.ticket, self.clock.generation, self.ready())
             host.attending = False
@@ -970,7 +1031,7 @@ class Interactive(Companion):
         data = super().sample(dict(msg, control=cue if allowed else None))
         if host.attending:
             data["audit"]["attention"] = True
-        if (packet and packet.get("kind") == "ended" and packet.get("file") == 3
+        if (packet and packet.get("kind") == "ended" and (packet.get("file") == 3 or packet.get("nod"))
                 and data["audit"].get("audio") == "close"):
             host.nod = True
         if valid and "channels" in data:
@@ -998,6 +1059,7 @@ class Interactive(Companion):
             if grant and host.media and grant["id"]["playback"] == b.playback:
                 data["media"] = grant
         if host.qa:
+            data["audit"]["generating"] = bool(host.encoding)
             data["faultPending"] = bool(host.fault)
             data["audit"]["revision"] = host.revision
         data["audit"].update(ticket=self.ticket, serial=self.motion.serial)

@@ -1,4 +1,4 @@
-"""Local R33 entry point. Every launch creates an isolated, initially empty profile."""
+"""Local R34 entry point. Every launch creates an isolated, initially empty profile."""
 
 import argparse
 import json
@@ -22,6 +22,7 @@ def main():
         "mode",
         choices=[
             "live",
+            "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race",
             "natural",
             "edge",
             "dialogue",
@@ -57,6 +58,7 @@ def main():
         int(os.getenv("QG_CAPTURE", "3"))
         if args.mode
         in (
+            "company", "variety", "cut", "rhythm", "compact", "regular", "reflow", "race",
             "natural",
             "edge",
             "dialogue",
@@ -71,7 +73,7 @@ def main():
         else 0
     )
     level = {"window": 1, "views": 2}.get(args.mode, level)
-    width = {"small": 186, "medium": 372}.get(args.mode, 564)
+    width = {"compact": 186, "regular": 372, "small": 186, "medium": 372}.get(args.mode, 564)
     options = dict(
         direct=os.getenv("QG_DIRECT", "1") == "1",
         chatCapture=level >= 2,
@@ -84,7 +86,7 @@ def main():
         pose="direct",
         budget=22,
         responseBuffer=False,
-        duration=180000 if args.mode == "matrix" else 80000,
+        duration=180000 if args.mode == "matrix" else 110000,
         windowStream=level >= 1,
     )
     start = dict(**stamp(), options=options, platform=platform.platform())

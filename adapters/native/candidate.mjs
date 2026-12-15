@@ -303,6 +303,7 @@ export class Candidate {
         lead: this.lead,
         ack: window.webkit ? this.bridge.committed : this.canvasAck,
       };
+      msg.focused=this.focused;
       msg.attention=this.attention;
       msg.control=this.control;
       if(this.options.qa && this.fault){
@@ -324,6 +325,7 @@ export class Candidate {
         row.headers = row.received = now();
         raw = result.body;
         row.server = result.trace;
+        this.focused=result.focused;
         this.attention=result.attention;
         row.nativePose = result.native;
         row.wire = result.wire;
