@@ -224,11 +224,18 @@ class WordingReview:
         words = span[span.lastindex]
         if words not in source:
             alignments = []
-            for i in range(2, len(words) - 1):
+            # Count total evidence, not a fixed width per side. In a
+            # compact paraphrase the verb can be a single character.
+            # Restore the *whole* original only if both spans uniquely
+            # locate one small gap. A weak anchor also needs a neutral gap.
+            if len(words) < 4:
+                return None
+            for i in range(1, len(words)):
                 left, right = words[:i], words[i:]
                 if source.count(left) == source.count(right) == 1:
                     gap = source.index(right) - source.index(left) - len(left)
-                    if 0 < gap <= 4:
+                    omitted = source[source.index(left) + len(left):source.index(right)]
+                    if 0 < gap <= 4 and (min(len(left), len(right)) >= 2 or not _SCOPE.search(omitted)):
                         alignments.append(i)
             if len(alignments) != 1:
                 return None

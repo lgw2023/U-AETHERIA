@@ -101,3 +101,14 @@ class IntentTest(unittest.TestCase):
     def test_elaboration_cannot_leave_a_hanging_separator(self):
         p = plan_review('我今天把封面画好了。', history('画得怎么样？'))
         self.assertEqual(p.apply('我觉得挺好；你已经拍了照片。'), '我觉得挺好。')
+
+    def test_compressed_reference_needs_unique_order_and_stable_scope(self):
+        def reply(line):
+            ar = history('已经画完了。')
+            ar['turns'][0]['entries'][0]['text'] = line
+            plan = plan_review('你刚才说画完了？', ar)
+            return plan.apply(json.dumps(dict(source='已经画完了。', decision='revise', owner='',
+                                               self='我把“准备周末画”当成已经画完了。')))
+        self.assertIn('“准备周末动手画海报”', reply('准备周末动手画海报。'))
+        for line in ('准备周末动手画画。', '准备周末让他画。', '准备周末没画。', '画完才准备周末出发。'):
+            self.assertNotIn('我把', reply(line))
