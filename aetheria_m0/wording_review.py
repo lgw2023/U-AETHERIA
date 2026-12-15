@@ -183,7 +183,10 @@ class WordingReview:
                     if not agent._cites_inference(reply):
                         reply = (agent._restore_source(reply)
                                  or self._separate_clarification(reply))
-                elif decision != 'stand' or not agent._mentions_modality(reply):
+                elif decision == 'stand':
+                    if not agent._mentions_modality(reply):
+                        reply = agent._contextual_mention(reply)
+                else:
                     reply = None
             if (reply and self._complete(reply)
                     and agent._verify(reply, correction=reply if decision == 'revise' else '') == reply):
@@ -198,6 +201,31 @@ class WordingReview:
                     return owner
                 return self.fallback()
         return ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))
+
+    def _contextual_mention(self, answer):
+        """Bind a mention in an explanation to an entire visible sentence.
+
+        A substring is a locator only. Never attest it as a free-standing
+        proposition or search earlier turns for an alternative source.
+        """
+        spans = list(_QUOTED.finditer(answer))
+        if not self.paired or len(spans) != 1 or _QUALIFIER.search(answer):
+            return None
+        span, = spans
+        locator = span[span.lastindex]
+        if (not 3 <= len(locator) <= 32 or self.previous.count(locator) != 1
+                or not _REPORT.fullmatch(answer[:span.start()])
+                or not answer.startswith('我')
+                or not answer[span.end():].startswith(('是在', '是指', '指的是'))):
+            return None
+        # A subsequent sentence could retract or reassign the statement.
+        source = re.split(r'(?<=[。！？!?；;])', self.previous.rstrip('。！!'))[-1].strip()
+        if (not self.previous.endswith(('。', '！', '!')) or not source.endswith(locator)
+                or len(source) > 64 or outside_quotes(source) != source
+                or _SCOPE.search(source[:-len(locator)]) or _QUALIFIER.search(source)
+                or _UNCERTAIN.search(source) or not supported(source, self.previous, True)):
+            return None
+        return answer[:span.start() + 1] + source + answer[span.end() - 1:]
 
     def _mentions_modality(self, answer):
         """A cited uncertainty marker can itself be the object of a
