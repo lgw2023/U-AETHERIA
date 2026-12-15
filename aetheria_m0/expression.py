@@ -178,3 +178,39 @@ def stance(voice, tail, statement):
     if not outside_quotes(rest) or not outside_quotes(statement):
         return None
     return Act(first + '。', 'assistant', 'viewpoint', 'opinion', statement)
+
+
+def alternatives(text, quote):
+    """A choice between mentioned strings does not endorse either."""
+    spans = list(quote.finditer(text))
+    outer = outside_quotes(text)
+    if (len(spans) != 2 or not outer or not outer.endswith(('？', '?'))
+            or '…还是…' not in outer or any(x in outer for x in ('说过', '提过', '他说', '她说', '我说'))):
+        return ()
+    labels = tuple(m[m.lastindex] for m in spans)
+    if len(set(labels)) == 2 and all(x.isalpha() and 1 <= len(x) <= 12 for x in labels):
+        return labels
+    return ()
+
+
+def named_choice(voice, options, quote):
+    head, separator, reason = voice.partition('，')
+    label = quote.search(head)
+    if (not label or label.end() != len(head) or not separator or not reason
+            or head[:label.start()] not in ('我选', '我会选', '我喜欢', '我更喜欢', '我偏爱')
+            or label[label.lastindex] not in options):
+        return None
+    return Act(head + '。', 'assistant', label[label.lastindex], 'choice', options[0] + ' / ' + options[1])
+
+
+def described_object(topic, sources):
+    """Resolve a restrictive relative against a counted set and its
+    matching member. The same classifier must bind both noun phrases.
+    """
+    m = re.fullmatch(r'[那这](.)([一-鿿])着([一-鿿]{1,8})的([一-鿿]{2,8})', topic)
+    if not m:
+        return False
+    unit, verb, value, noun = m.groups()
+    return any(s.endswith(('两' + unit + noun, '几' + unit + noun)) and
+               '一' + unit + verb + '的是' + value in sources[i+1:i+3]
+               for i, s in enumerate(sources))

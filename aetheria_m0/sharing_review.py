@@ -2,7 +2,10 @@
 from dataclasses import dataclass
 import re
 
-from .expression import addresses_character, dialogue_parts, event_interest, event_response, exchange, stance
+from .expression import (
+    addresses_character, alternatives, described_object, dialogue_parts, event_interest,
+    event_response, exchange, named_choice, stance,
+)
 from .meaning import _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
 from .progress_event import MOTIVE, ABSENCE
@@ -132,6 +135,7 @@ class SharingReview:
     anchor: int | None = None
     single_quote: bool = False
     current_topic: str = ''
+    options: tuple[str, ...] = ()
     scene: tuple[str, ...] = ()
     occasion: bool = False
     goal: str = ''
@@ -712,11 +716,13 @@ class SharingReview:
         if not topic.endswith('好奇'):
             return False
         topic = topic[:-2]
-        for degree in ('有点', '有些', '挺', '很'):
+        for degree in ('有点', '有些', '挺', '很', '更'):
             topic = topic.removesuffix(degree)
         if (not 2 <= len(topic) <= 18 or not topic.isalpha() or set(topic).intersection('你我他她')
                 or any(c.search(topic) for c in (_PAST, _REPORT, _NEG, _DETAIL, _CAUSE, _RESULT, _STORAGE))):
             return False
+        if described_object(topic, self.current):
+            return True
         for source in self.current:
             if _NEG.search(source):
                 continue
@@ -764,6 +770,10 @@ class SharingReview:
                 and not self._reversal(continuation) and not _unsafe_frame(continuation)
                 and not _QUALIFIER.search(continuation) and not _NEG.match(continuation)):
             return opening + '。'
+        if (self.options and not self._reversal(draft) and not _unsafe_frame(draft)
+                and not _QUALIFIER.search(outside_quotes(draft)) and not _NEG.match(continuation)
+                and (choice := named_choice(draft, self.options, _QUOTED))):
+            return choice.text
         if (self.reacting and comma and continuation and not _QUALIFIER.search(draft)
                 and not _NEG.search(draft) and not _PAST.search(draft)
                 and not _CAUSE.search(draft) and not _HABIT.search(draft)
@@ -1101,6 +1111,7 @@ def sharing_review(text, archive):
                              personal, last_reply, ref[0] if ref else None,
                              single_quote=len(list(_QUOTED.finditer(text))) == 1,
                              current_topic=outside_quotes(text),
+                             options=alternatives(text, _QUOTED),
                              scene=tuple(e['text'] for turn in turns[-2:] for e in turn['entries']))
     if not text or len(text) > 150:
         return None

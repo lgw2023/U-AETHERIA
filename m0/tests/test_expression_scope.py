@@ -73,3 +73,18 @@ class ExpressionTests(unittest.TestCase):
         self.assertEqual(p.apply(speech(a, b)), a + b)
         for bad in ('“我已经看见你了。”', '“我会保存你的画。”', '“你昨天回家了。”'):
             self.assertNotIn(a, p.apply(speech(a, bad)))
+
+    def test_compositional_object(self):
+        p = plan_review('今天我买了两张卡片，一张印的是小羊，一张是马。', dict(turns=[]))
+        v = '我对那张印着小羊的卡片更好奇'
+        self.assertEqual(p.apply(speech(v + '，你肯定摸过了。')), v + '。')
+        for other in (v.replace('小羊', '云'), v.replace('张', '枚')):
+            self.assertNotEqual(p.apply(speech(other + '，你肯定摸过了。')), other + '。')
+
+    def test_choice_is_not_a_claim(self):
+        p = plan_review('改成“乘风”还是“落脚”？你有更喜欢的吗？', history('给小舟起名。', '小舟。'))
+        if p is None:
+            self.fail('expected local choice review')
+        choice = '我选“乘风”'
+        self.assertEqual(p.apply(speech(choice + '，你已经坐上船了。')), choice + '。')
+        self.assertNotEqual(p.apply(speech(choice + '，才怪。')), choice + '。')
