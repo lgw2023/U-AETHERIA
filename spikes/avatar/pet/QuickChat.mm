@@ -859,7 +859,13 @@ static NSString *failure(NSString *code) {
 #endif
 - (void)inputChanged:(NSNotification *)note {
 #ifdef QG_R30
-    evidence(@{@"kind":@"attention", @"active":@(_input.string.length>0)});
+    // Only a committed NSTextView edit carries an interruption signal.
+    // Draft restore and history use setString and never take this path.
+    BOOL nonempty = [_input.string stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet].length > 0;
+    evidence(@{@"kind":@"attention", @"active":@(nonempty),
+               @"committedEdit":@(nonempty && !_input.hasMarkedText),
+               @"marked":@(_input.hasMarkedText), @"at":@(nowMs())});
 #endif
     CHAT_SPAN(@"inputChanged:");
     if (!_input.hasMarkedText) {
