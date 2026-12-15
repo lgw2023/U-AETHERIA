@@ -256,3 +256,22 @@ class DecisionTests(unittest.TestCase):
         plan = plan_review(q, {'turns': [turn('走吧。', '嗯。')]})
         fields.update(source='嗯。', decision='revise', self='我猜错了。')
         self.assertNotIn('猜错', plan.apply(json.dumps(fields)))
+
+    def test_a_label_cannot_turn_a_qualified_fragment_into_an_assertion(self):
+        import json
+        q = '你说过邮件已经发送了吗？'
+        for previous, ok in [('邮件已经发送了。', True), ('邮件可能已经发送了。', False),
+                             ('邮件已经发送了吗？', False)]:
+            plan = plan_review(q, {'turns': [turn('准备发。', previous)]})
+            text = '我说成了已经发送，这一步并未确认。'
+            result = plan.apply(json.dumps(dict(source=previous, decision='revise', owner='', self=text)))
+            self.assertEqual(result == text, ok)
+
+    def test_unrequested_defense_and_genuine_repair_are_separate(self):
+        import json
+        for verdict, previous, extra in [('stand', '总算到了。', '这次我没说错。'),
+                                         ('revise', '你一直在赶路。', '我不该推断你一直在赶路。')]:
+            plan = plan_review('我有讲过一直在赶路吗？', {'turns': [turn('终于到了。', previous)]})
+            lead = '你没提过。'
+            raw = json.dumps(dict(source=previous, decision=verdict, owner=lead, self=extra))
+            self.assertEqual(plan.apply(raw), lead if verdict == 'stand' else lead + extra)

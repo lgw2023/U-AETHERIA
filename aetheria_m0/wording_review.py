@@ -136,6 +136,10 @@ class WordingReview:
             return self.fallback()
         decision = fields['decision']
         owner, reply = fields['owner'].strip(), fields['self'].strip()
+        # Optional commentary is a separate field, not a text suffix.
+        # Do not discard a supported correction just because it was unasked.
+        if 'assistant' not in self.targets and decision == 'stand':
+            reply = ''
         if (decision not in ('stand', 'revise', 'unsure')
                 or not self.targets or set(self.targets) - {'user', 'assistant'}
                 or ('user' in self.targets) != bool(owner)
@@ -154,7 +158,19 @@ class WordingReview:
             first = _SPEAKER.match(text)
             if first and (first[1] == '我') != (kind == 'assistant'):
                 return self.fallback()
-        return self._verify(answer)
+        return self._verify(answer, correction=reply if decision == 'revise' else '')
+
+    def _grounded_retraction(self, claim):
+        # Elision is safe only for a continuous excerpt of an unqualified
+        # assertion. Never use similarity or drop a modal to match a quote.
+        if len(claim) < 4 or self.previous.count(claim) != 1:
+            return False
+        left, right = self.previous.split(claim)
+        return (not _SCOPE.search(left + right)
+                and not _QUALIFIER.search(self.previous)
+                and not _UNCERTAIN.search(self.previous)
+                and not _BOUNDARY.search(self.previous.rstrip('。！!'))
+                and not _QUOTED.search(self.previous))
 
     def apply(self, draft):
         if self.targets and ('{' in draft or draft.lstrip().startswith(('[', '```'))):
@@ -242,7 +258,7 @@ class WordingReview:
                 and len(clauses) == 1 and bool(_UNCERTAIN.search(clauses[0]))
                 and not _QUALIFIER.search(after))
 
-    def _verify(self, draft):
+    def _verify(self, draft, *, correction=''):
         if not self.previous and not (self.subject in ('user', 'third') and self.owner):
             # An uncertain coda cannot license an assertion in another clause.
             clause = draft.strip().rstrip('。！!')
@@ -284,6 +300,10 @@ class WordingReview:
             claim = quote[quote.lastindex] if quote else re.split(r'[，。！？；,!?;\n]', tail, maxsplit=1)[0]
             if not claim and tail.startswith(('，', ',')):
                 claim = _BOUNDARY.split(tail[1:], 1)[0]
+            if (correction and not quote and draft.endswith(correction)
+                    and report.start() >= len(draft) - len(correction)
+                    and self._grounded_retraction(claim)):
+                continue
             if not quote and self._corrects_modality(draft, report, claim):
                 continue
             if not supported(claim, self.previous, bool(quote)):
