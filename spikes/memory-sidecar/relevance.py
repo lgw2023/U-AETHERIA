@@ -65,6 +65,42 @@ def reason_anchor(reason, query, similar):
     return similar(core, cause) >= 0.70
 
 
+def described_item(query, item, similar):
+    """Match a moved attribute separately from the category it modifies."""
+    marker = '那' + item[0]
+    if query.count(marker) != 1 or len(item) < 3:
+        return False
+    before, after = query.split(marker)
+    # The attribute must move intact. Keep the classifier and a short,
+    # unqualified noun phrase. Do not match the attribute in a reason.
+    if before.removesuffix('的').removesuffix('色') != item[1]:
+        return False
+    name = _REASON.split(after, 1)[0].rstrip('，,我')
+    category = item[2:]
+    if not name or len(name) > 4:
+        return False
+    if name == category:
+        return True
+    # Sharing only a suffix is weak evidence for different compound nouns.
+    if not similar or (len(category) > 1 and name[0] != category[0]):
+        return False
+    return similar(category, name) >= 0.63
+
+
+def event_name_matches(name, event_name, similar):
+    if event_name in name:
+        return bool(similar and similar(event_name, name) >= 0.80)
+    # A generic object of a failed action may name a category rather
+    # than a particular event. Keep stage and time tests outside this
+    # comparison, and require uniqueness across the entire eligible set.
+    action = _ABSENCE.match(name)
+    if not action or not similar:
+        return False
+    category = name[action.end():].partition('是')[0]
+    return (len(category) >= 2 and category.startswith(event_name[-1])
+            and similar(event_name, category) >= 0.75)
+
+
 def matches(query, source, similar=None):
     # Reuse the source grammar. Unsupported sources cannot confer relevance.
     absent, intent = bool(_ABSENCE.search(query)), bool(_INTENT.search(query))
@@ -80,6 +116,8 @@ def matches(query, source, similar=None):
         description = item[1:]
         if _CREDIT.search(query) or (_CREDIT.match(kept['reason']) and re.search(r'[小老阿][一-鿿]', query)):
             return credit_matches(query, kept['reason'], description)
+        if described_item(query, item, similar):
+            return True
         # Require an explicit distinguishing descriptor or a reverse
         # question with a matching property. A shared classifier is weak.
         explicit = re.search(rf'那{re.escape(item[0])}([一-鿿]{{2,12}})(?=[，,？?]|$)', query)
@@ -104,10 +142,7 @@ def matches(query, source, similar=None):
     # Require an event anchor in addition to a stage and time or reason.
     named = _NAMED.search(query)
     if named and named[1] not in match['event']:
-        # Require the complete source name in an expansion. Semantic
-        # similarity alone cannot bridge two adjacent events.
-        if (not similar or match['event'] not in named[1]
-                or similar(match['event'], named[1]) < 0.80):
+        if not event_name_matches(named[1], match['event'], similar):
             return False
     if not set(match['event']).intersection(query):
         return False

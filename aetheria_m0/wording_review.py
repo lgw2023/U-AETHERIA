@@ -128,6 +128,7 @@ class WordingReview:
                 # A correct answer about one speaker cannot discharge the
                 # other question. No self-report across a missing turn.
                 if ('assistant' in self.targets and not self.previous
+                        or 'user' in self.targets and not self.owner
                         or not set(self.targets).issubset(actors)):
                     return self.fallback()
             elif reports:
