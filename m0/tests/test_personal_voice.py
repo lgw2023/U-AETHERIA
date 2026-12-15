@@ -164,3 +164,24 @@ class PersonalVoiceTests(unittest.TestCase):
         for q in ('我喜欢“在听”。', '我喜欢“写个结尾”。', '我喜欢“在听”。你昨天给它写过台词吗？'):
             check = plan_review(q, prior)
             self.assertFalse(check and check.guidance().get('dialogue'))
+
+    def test_explicit_owner_binding_survives_emphasis_and_fronted_topic(self):
+        history = dict(turns=[dict(entries=[dict(role='user', text='我选绿的。'),
+                                            dict(role='assistant', text='绿的最小，也最多人喜欢。')])])
+        p = plan_review('咦，“最多人喜欢”是怎么知道的？', history)
+        v = '那句“最多人喜欢”是我的猜测，没有依据。'
+        self.assertEqual(p.apply(v + '绿的最小这一点你提到过。'), v)
+        self.assertEqual(p.apply(v + '你之前说过绿的最小。'), v)
+        q = '你刚才说绿的最小吗？我说过它最小吗？'
+        plan = plan_review(q, history)
+        for owner in ('我确实明说过绿色最小。', '我确实明确提到过。', '我明明说了。'):
+            draft = json.dumps(dict(reference=plan.guidance()['reference'], decision='stand',
+                                    voice='', owner=owner, self='刚才指的是绿色的大小。'))
+            self.assertNotIn(owner, plan.apply(draft))
+
+    def test_direct_curiosity_can_end_before_a_speculative_question(self):
+        p = plan_review('今天我买了个杯子。手柄特别长。', dict(turns=[]))
+        for v in ('我对那只手柄有点好奇', '我对长手柄挺好奇的'):
+            self.assertEqual(p.apply(v + '，拿起来会不会很稳。'), v + '。')
+        for v in ('我对你昨天拿起手柄有点好奇', '我对别人的衣服挺好奇的'):
+            self.assertNotEqual(p.apply(v + '，你肯定看过了。'), v + '。')

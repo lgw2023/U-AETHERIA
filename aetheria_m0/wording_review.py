@@ -191,6 +191,13 @@ class WordingReview:
             if (role == 'assistant' and text.startswith(('你', '对方'))
                     and not meaning.endorsed_topic(self.previous, self.question, text)):
                 return self.fallback()
+            # The owner field reports the addressee. Even an unrecognized
+            # verb cannot turn a first-person assertion into owner evidence.
+            # A first-person epistemic frame still needs the addressee.
+            outer = outside_quotes(text)
+            if role == 'user' and outer.startswith('我') and not any(
+                    person in _BOUNDARY.split(outer)[0] for person in ('你', '对方')):
+                return self.fallback()
             first = _SPEAKER.match(text)
             if first and (first[1] == '我') != (role == 'assistant'):
                 return self.fallback()
@@ -663,8 +670,27 @@ class QuotedAttitude:
     Neither the challenged quote nor the model's repetition proves it.
     """
     previous: str
+    owner: tuple[str, ...]
 
     def apply(self, draft):
+        # An optional statement about the listener needs its own support,
+        # even if the preceding sentence correctly acknowledged a guess.
+        # Stop at its boundary. Never reuse assistant words as that support.
+        start = 0
+        for part in re.split(r'(?<=[。！？!?])', draft):
+            outer = outside_quotes(part)
+            if '你' in outer and not any(
+                    part.replace('你', '我') == source for source in self.owner):
+                # A denial of knowledge in a discarded owner sentence
+                # does not undo an explicit admission in the prior one.
+                if (not start or _QUALIFIER.search(draft[:start]) or not outside_quotes(draft[:start])
+                        or any(m[0] != '并不' or not draft.startswith(('清楚', '知道', '确定', '了解'), m.end())
+                               for m in _QUALIFIER.finditer(draft, start))
+                        or not draft[:start].endswith(('。', '！', '!'))):
+                    return '我不确定当时的原话。'
+                draft = draft[:start]
+                break
+            start += len(part)
         for m in _QUOTED.finditer(draft):
             span = m[m.lastindex]
             if _REPORT.search(draft[:m.start()]) and not any(
@@ -680,7 +706,8 @@ def quoted_attitude(text, archive):
         return None
     turns = archive.get('turns', ())
     replies = [e['text'] for t in turns[-1:] for e in t['entries'] if e['role'] == 'assistant']
-    return QuotedAttitude(replies[0] if len(replies) == 1 else '')
+    owner = tuple(e['text'] for t in turns for e in t['entries'] if e['role'] == 'user')
+    return QuotedAttitude(replies[0] if len(replies) == 1 else '', owner)
 
 
 def appreciation(text):

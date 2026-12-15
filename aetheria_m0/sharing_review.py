@@ -602,6 +602,34 @@ class SharingReview:
                          or bool(anchor and any(anchor in s for s in self.current)))
         return head + sentence.strip()[-1] if supported else None
 
+    def _about(self, span):
+        """Bind the object of fronted curiosity to a current mention.
+
+        Never treat a guess about using that object as part of the
+        interest, nor use previous conversation to supply the object.
+        """
+        if not span.startswith('我对') or self._unsafe(span):
+            return False
+        topic = span[2:-1].removesuffix('的')
+        if not topic.endswith('好奇'):
+            return False
+        topic = topic[:-2]
+        for degree in ('有点', '有些', '挺', '很'):
+            topic = topic.removesuffix(degree)
+        if (not 2 <= len(topic) <= 18 or not topic.isalpha() or set(topic).intersection('你我他她')
+                or any(c.search(topic) for c in (_PAST, _REPORT, _NEG, _DETAIL, _CAUSE, _RESULT, _STORAGE))):
+            return False
+        for source in self.current:
+            if _NEG.search(source):
+                continue
+            if source.endswith(topic):
+                return True
+            # A degree phrase can delimit a fronted object (e.g. 手柄特别长).
+            for end in range(2, min(len(source), len(topic)) + 1):
+                if topic.endswith(source[:end]) and _ASSESSMENT.match(source[end:]):
+                    return True
+        return False
+
     def _opening_reaction(self, draft):
         """Recover only a complete reaction or a bound topic and assessment.
 
@@ -617,7 +645,7 @@ class SharingReview:
         for end in range(1, len(clauses)):
             span = '，'.join(clauses[:end]) + '。'
             if clauses[end] and not _NEG.match(clauses[end]) and (
-                    present_feeling(span) or self._assess_mention(span)):
+                    present_feeling(span) or self._assess_mention(span) or self._about(span)):
                 return span
         return None
 
