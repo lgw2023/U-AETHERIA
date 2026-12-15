@@ -71,3 +71,15 @@ class IntentTest(unittest.TestCase):
         p = plan_review('我很喜欢你刚才说的那个想法。', history('刚才是在下雨。'))
         self.assertEqual(p.apply('我也挺喜欢。'), '我也挺喜欢。')
         self.assertNotIn('穿了', p.apply('我上一条说的是「已经穿了」。'))
+
+    def test_open_why_question_does_not_require_a_speech_declaration(self):
+        ar = history('你放下了工作。')
+        p = plan_review('我只是去喝水。你刚才觉得是什么让我停下来的？', ar)
+        self.assertEqual(p.guidance()['targets'], [])
+        p = plan_review('你刚才说我走了，可我有说过走开了吗？', ar)
+        self.assertEqual(p.guidance()['targets'], ['user'])
+
+    def test_embedded_attribution_does_not_become_an_outer_question(self):
+        ar = history('先想想就好。')
+        p = plan_review('你刚才说我做完了，是我说过的，还是你推的？', ar)
+        self.assertEqual(p.guidance()['targets'], [])

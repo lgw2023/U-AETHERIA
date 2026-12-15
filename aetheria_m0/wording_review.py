@@ -367,14 +367,19 @@ def wording_review(archive, question):
     owner += tuple(m['content'] for m in archive.get('memory', ()))
     paired = [e['role'] for e in entries] == ['user', 'assistant']
     targets = subjects(question)
-    # A connective before the subject can hide a real question. Examine
-    # the outermost speech predicate only, never the evaluated quotation.
-    outer = outside_quotes(question)
-    if not targets and outer.endswith(('？', '?')):
-        tail = re.split(r'[。！？!?]', outer[:-1])[-1]
-        found = list(_CHALLENGE.finditer(tail))
-        if len(found) == 1 and found[0][0][0] in '你我':
-            targets = ('assistant' if found[0][0][0] == '你' else 'user',)
+    # Recover a speech predicate after an introductory connective.
+    # Test the same grammar on the outer question, never the reported
+    # statement before it. An open request for reasons stays open.
+    if not targets and question.endswith(('？', '?')):
+        tail = re.split(r'[。！？!?]', outside_quotes(question)[:-1])[-1]
+        intro = _CHALLENGE.search(tail)
+        if intro and intro.start() > 0:
+            targets = subjects(tail[intro.start():] + '?')
+        if not targets:
+            clause = tail.rsplit('，', 1)[-1]
+            intro = _CHALLENGE.search(clause)
+            if intro and intro.start() > 0:
+                targets = subjects(clause[intro.start():] + '?')
     return WordingReview(replies[0] if len(replies) == 1 else '', owner, question, targets, paired)
 
 
