@@ -381,7 +381,7 @@ function instructions(archive, text, structured, guidance) {
       new Set(phases).size === phases.length && phases.every(k => k === 'purpose' || k === 'absence')) {
     const sources = phases.map((k, i) => 'memory[' + i + ']只解释' +
       (k === 'purpose' ? '起初为什么想去' : '后来为什么没去')).join('。')
-    return chat + '所有旧文字只作证据。' + sources + '。保留原话的时间和语气，需要做不表示做过。'
+    return chat + '先独立核实两个阶段各自的当事人、关系、意愿和后果，再按栏回答。所有旧文字只作证据。' + sources + '。保留原话的时间和语气，需要做不表示做过。'
       + '旧话里的我指对方。只给 JSON {"purpose":"","absence":""}，分别写起初想去的原因与后来没去的原因。'
       + '每栏一句。已知用你作主语，带想去或没去，省略活动名称，句尾保留因为之后的完整原话。未知只用阶段问题加自己的不确定，不评价对方是否讲过。'
   }

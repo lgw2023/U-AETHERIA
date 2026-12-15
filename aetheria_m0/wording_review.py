@@ -651,7 +651,10 @@ def wording_review(archive, question):
         if (len(parts) == 3 and subjects(parts[-1] + '?') == targets
                 and parts[1].startswith('你是') and not _SPEAKER.search(parts[1])
                 and any(link in parts[1] for link in ('还是', '或是', '或者'))
-                and any(kind in parts[1] for kind in ('想象', '联想', '推断', '猜', '比喻'))):
+                and (any(kind in parts[1] for kind in ('想象', '联想', '推断', '猜', '比喻'))
+                     or any(parts[1].startswith('你是' + k) for k in ('觉得', '认为'))
+                     or any(link + k in parts[1] for link in ('还是', '或是', '或者')
+                            for k in ('觉得', '认为')))):
             targets = ('assistant', 'user')
     ref = ''
     if paired and set(targets) == {'assistant', 'user'} and not archive.get('memory') and not archive.get('persona'):

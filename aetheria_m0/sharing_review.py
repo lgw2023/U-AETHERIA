@@ -176,8 +176,6 @@ class SharingReview:
                 or any(x in line for x in ('昨天', '亲眼', '亲耳', '刚才', '肯定', '一定',
                                            '用户', '说过', '收到'))):
             return False
-        if ('记得' not in line and not set(line).intersection('他她') and self._valid_line(line, exchange=True)):
-            return True
         for part in DramaticClause.split(act):
             clause = part.text
             if part.role == 'ambiguous':
@@ -201,12 +199,12 @@ class SharingReview:
                 degree = rest.startswith('太') and len(rest) == 3 and rest.endswith('了')
                 if part.role == 'addressee' and ('把' in rest or ('了' in rest and not degree)):
                     return False
-                if _FEELING.search(rest) or '过' in rest:
+                if _FEELING.search(rest) or (part.role == 'addressee' and '过' in rest):
                     return False
             for detail in _DETAIL.finditer(clause):
                 # An invented event within a narrative can involve
                 # movement, but never serve as sensory evidence.
-                if part.role != 'addressee' and not detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意', '感受',
+                if not detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意', '感受',
                                                          '尝', '瞧', '打量', '盯', '想起', '回想')):
                     continue
                 # Mere possibility, fear and purpose are not perception.

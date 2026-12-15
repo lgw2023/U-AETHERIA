@@ -397,6 +397,8 @@ class DramaticClause:
                 role = 'narrative'
             elif mark in right:
                 role = 'ambiguous'
+            elif left.endswith('被') and left.startswith('我'):
+                role = 'agent'
             elif left.startswith('我') and not right.startswith(('把', '曾', '已经')) and left.endswith(('在', '着')):
                 role = 'location'
             elif left.endswith(('替', '为', '帮', '离', '跟', '和', '给', '到', '向')):

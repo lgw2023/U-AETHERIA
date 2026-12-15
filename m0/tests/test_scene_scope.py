@@ -114,3 +114,12 @@ class SceneTests(unittest.TestCase):
             self.assertIn(b,p.apply(speech(line,b)))
         for line in ('“你已经走了。”','“你一直在家。”','“我记得你。”','“你昨天来过。”'):
             self.assertNotIn(b,p.apply(speech(line,b)))
+
+    def test_active_and_passive(self):
+        p = plan_review('我喜欢“雪”。让两枚邮票聊两句吧。', self.scene)
+        first = '“我都快被你吹跑了。”'
+        second = '“你抓住我呀。”'
+        self.assertEqual(p.apply(speech(first,second)),first+second)
+        self.assertNotIn(second,p.apply(speech('“你把他推倒了。”',second)))
+        q = plan_review('我喜欢“雪”。你是在打趣还是觉得我见过雪？我提过这事吗？',self.scene)
+        self.assertEqual(q.guidance()['targets'],['assistant','user'])
