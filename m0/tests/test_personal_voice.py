@@ -158,6 +158,8 @@ class PersonalVoiceTests(unittest.TestCase):
         self.assertEqual(r.text, line)
         self.assertTrue(r.shortened)
         self.assertTrue(p.project(draft(line)).intact)
+        for utterance in ('“小钟认得你。”', '“我喜欢你的铃声。”'):
+            self.assertEqual(p.apply(draft(utterance)), utterance)
         for bad in ('“我会记住你的名字。”', '“我亲眼看见你回去了。”', '“你昨天肯定哭了。”'):
             self.assertNotIn(bad, p.apply(draft(bad)))
         self.assertNotEqual(p.apply(draft(line, '刚才那句是反话。')), line)
@@ -202,3 +204,21 @@ class PersonalVoiceTests(unittest.TestCase):
             self.assertFalse(r and r.guidance().get('mode') == 'phase')
         r = plan_review('春天那场画展，后来怎么没去？', dict(turns=[], memory=[b]))
         self.assertFalse(r and r.guidance().get('mode') == 'phase')
+
+    def test_current_goal_can_be_evaluated_without_replaying_the_trip(self):
+        p = plan_review('夏天那场集市，我想去，是因为想买蓝莓。', dict(turns=[]))
+        for choice in ('蓝莓挺好的。', '想买蓝莓，这个理由很具体。', '夏天想买蓝莓，这个理由挺好，我喜欢。'):
+            self.assertEqual(p.apply(choice + '你买到了一袋。'), choice)
+        for bad in ('冬天想买蓝莓，这个理由很具体。', '去买蓝莓了，这个理由很具体。',
+                    '草莓很好。', '蓝莓真好，你已经买到了。'):
+            self.assertNotEqual(p.apply(bad), bad)
+
+    def test_curiosity_is_independent_of_an_unverified_premise(self):
+        p = plan_review('春天那场集市，我后来没去，因为得去接同事。', dict(turns=[]))
+        for line in ('我有点好奇你接同事时聊了什么。', '我也好奇同事是谁，临时去接他。',
+                     '我有点好奇同事那天是不是也在等你'):
+            self.assertIn(p.apply(json.dumps(dict(voice=line, continuation=''))),
+                          ('我有点好奇。', '我也好奇。', '我也好奇同事是谁。'))
+        for line in ('如果我好奇你来了吗。', '我不好奇你去了哪。', '我有点好奇才怪。',
+                     '“我有点好奇你来了。”', '我有点好奇，那是反话。'):
+            self.assertNotEqual(p.apply(json.dumps(dict(voice=line, continuation=''))), '我有点好奇。')

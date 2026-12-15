@@ -132,6 +132,8 @@ class SharingReview:
     single_quote: bool = False
     current_topic: str = ''
     occasion: bool = False
+    goal: str = ''
+    season: str = ''
 
     @property
     def dialogue(self):
@@ -164,11 +166,23 @@ class SharingReview:
                 or any(check.search(line) for check in
                        (_STORAGE, _PAST, _REPORT, _HABIT, _CAUSE, _RESULT, _DURATION))
                 or any(word in line for word in ('亲眼', '亲耳', '昨天', '刚才', '已经', '肯定', '一定'))
-                or any('你' in clause and not clause.endswith(('吧', '吗', '呢'))
-                       for clause in _SEPARATOR.split(line))
-                or _FEELING.search(line) and '你' in line):
+                or any(not self._dialogue_role(clause) for clause in _SEPARATOR.split(line))
+                or (_FEELING.search(line) and '你' in line)):
             return None
         return quoted[0]
+
+    @staticmethod
+    def _dialogue_role(clause):
+        # Inside the requested fictional line the addressee can be an
+        # object or possessor. That does not support an event *by* them.
+        if '你' not in clause:
+            return True
+        if clause.endswith(('吧', '吗', '呢')):
+            return True
+        before, _, after = clause.partition('你')
+        if not before or '你' in after or _DETAIL.search(clause):
+            return False
+        return not after or (after.startswith('的') and before.startswith('我'))
 
     def _independent_statement(self, sentence, draft):
         """Reconsider a complete present stance after an unrelated rejection.
@@ -360,6 +374,69 @@ class SharingReview:
                 return True
         return False
 
+    def _goal_opinion(self, sentence):
+        """A stated motive supports evaluation of its object or the proposal.
+
+        Leave the action in the scope of wanting. Never recover an
+        accomplished verb by trimming the end of a longer clause.
+        """
+        if not self.goal or not sentence.endswith(('。', '！', '!')):
+            return False
+        text = sentence[:-1]
+        target = self.goal
+        if set(target).intersection('我你他她') or _NEG.search(target):
+            return False
+        if self.season and text.startswith(self.season):
+            text = text[len(self.season):].removeprefix('天').removeprefix('季')
+        text = text.removeprefix('因为')
+        if text.startswith(target + '，'):
+            marker = text[len(target) + 1:].removesuffix('，我喜欢')
+            rest = marker.removeprefix('这个理由').removeprefix('这理由')
+            if rest == marker:
+                return False
+        else:
+            obj = target.removeprefix('想').removeprefix('去')
+            if obj.startswith(('看', '听', '找', '买')):
+                obj = obj[1:]
+            if len(obj) < 2:
+                return False
+            if text.startswith(obj):
+                rest = text[len(obj):]
+            elif text.startswith('为' + obj):
+                activity = text.removeprefix('为' + obj)
+                if not activity.startswith(('去一趟', '跑一趟')):
+                    return False
+                rest = activity[3:]
+            else:
+                return False
+        return self._opinion(rest)
+
+    @staticmethod
+    def _opinion(assessment):
+        degree = _ASSESSMENT.match(assessment)
+        if degree:
+            assessment = assessment[degree.end():]
+        return assessment.removesuffix('的') in (
+            '好', '好听', '特别', '具体', '有趣', '有意思', '妙', '动人', '勾人', '可爱', '单纯', '实在')
+
+    def _curiosity(self, voice, tail):
+        """A first-person attitude may have an unsafe embedded question.
+
+        Only the original complete matrix predicate may stand alone.
+        Exclude quoted, conditional, retracted and unresolved scopes.
+        """
+        if not self.occasion or not voice.startswith('我'):
+            return None
+        head, verb, complement = voice.partition('好奇')
+        predicate = head + verb + '。'
+        if (not verb or not complement or complement.startswith(('怪', '心')) or not present_feeling(predicate)
+                or self._reversal(voice + tail) or _unsafe_frame(voice + tail)
+                or _QUALIFIER.search(voice + tail) or _QUOTED.search(voice + tail)
+                or _STORAGE.search(voice + tail) or _NEG.match(complement.lstrip('，,'))
+                or _NEG.match(tail) or set(complement[:-1]).intersection('。！；;!?')):
+            return None
+        return predicate
+
     def _assess_mention(self, sentence):
         """The current proposal can be liked without affirming its outcome.
 
@@ -383,15 +460,11 @@ class SharingReview:
                 # Reuse the same complete predicate and experiencer.
                 return present_feeling(assessment[1:] + sentence[-1])
             assessment = assessment.removeprefix('我').removeprefix('听着')
-            degree = _ASSESSMENT.match(assessment)
-            if degree:
-                assessment = assessment[degree.end():]
-            return assessment.removesuffix('的') in (
-                '好', '好听', '特别', '具体', '有趣', '有意思', '妙', '动人', '勾人', '可爱')
+            return self._opinion(assessment)
         return False
 
     def _unsafe(self, sentence):
-        if present_feeling(sentence) or self._assess_mention(sentence):
+        if present_feeling(sentence) or self._assess_mention(sentence) or self._goal_opinion(sentence):
             return False
         lead, sep, reaction = sentence.partition('，')
         if self.occasion and not sentence.endswith(('？', '?')):
@@ -645,7 +718,7 @@ class SharingReview:
         for end in range(1, len(clauses)):
             span = '，'.join(clauses[:end]) + '。'
             if clauses[end] and not _NEG.match(clauses[end]) and (
-                    present_feeling(span) or self._assess_mention(span) or self._about(span)):
+                    present_feeling(span) or self._assess_mention(span) or self._goal_opinion(span) or self._about(span)):
                 return span
         return None
 
@@ -787,6 +860,12 @@ class SharingReview:
             return Projection('嗯。')
         voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
         speech = voice + tail
+        # A missing final stop is not permission to pass through a broken
+        # field. A separately complete attitude is still auditable.
+        if (not tail and len(voice) <= 120 and not any(c in voice for c in '{}[]`：:')
+                and not voice.endswith(('。', '！', '？', '!', '?', '…'))
+                and (attitude := self._curiosity(voice, tail))):
+            return Projection(attitude, speech)
         if (not voice or len(speech) > 300
                 or any(k in speech for k in ('voice:', 'voice：', 'continuation:', 'continuation：')) or any(c in speech for c in '{}[]`')
                 or any(x and not x.endswith(('。', '！', '？', '!', '?', '…'))
@@ -806,7 +885,10 @@ class SharingReview:
             # A daily update does not endorse a quotation. Field boundaries
             # protect a complete reaction only, never its missing premise.
             if self._unsafe(voice) or _STORAGE.search(voice):
-                return Projection(self.apply(voice), speech)
+                first = self.apply(voice)
+                if first == '嗯。' and (attitude := self._curiosity(voice, tail)):
+                    first = attitude
+                return Projection(first, speech)
             if not tail:
                 return Projection(self.apply(voice), speech)
             if self._unsafe(tail) or _STORAGE.search(tail):
@@ -951,10 +1033,13 @@ def sharing_review(text, archive):
                              current_topic=outside_quotes(text))
     if not text or len(text) > 150:
         return None
-    if MOTIVE.fullmatch(text) or ABSENCE.fullmatch(text):
+    motive = MOTIVE.fullmatch(text)
+    if motive or ABSENCE.fullmatch(text):
         # A disclosed intention or constraint is itself an update. Do not
         # make review depend on incidental words in the reason.
-        return SharingReview(tuple(_parts(text)), (), occasion=True)
+        return SharingReview(tuple(_parts(text)), (), occasion=True,
+                             goal=motive['reason'] if motive else '',
+                             season=(motive['season'] or '') if motive else '')
     if resumed_sharing(text) and not _SKIP.search(text):
         return SharingReview(tuple(_parts(text)), ())
     if (_SKIP.search(text)
