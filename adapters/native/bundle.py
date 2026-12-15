@@ -31,7 +31,7 @@ def build():
         raise ValueError("need nine local inputs")
     base = Path.cwd()
     native = base / "adapters/native"
-    app = out / "Qiguang-R37.app"
+    app = out / "Qiguang-PT01.app"
     contents = app / "Contents"
     mac = contents / "MacOS"
     res = contents / "Resources"
@@ -39,8 +39,8 @@ def build():
     res.mkdir()
     data = dict(
         CFBundleExecutable="Qiguang",
-        CFBundleName="栖光 R37",
-        CFBundleIdentifier="org.uaetheria.qiguang.r37",
+        CFBundleName="栖光 PT01",
+        CFBundleIdentifier="org.uaetheria.qiguang.pt01",
         CFBundleVersion="37.1",
         CFBundleShortVersionString="37.1",
         CFBundlePackageType="APPL",
@@ -94,7 +94,7 @@ def build():
     (res / "start.zsh").write_text(f"""set -eu
 umask 077
 r=${{0:A:h}}
-case "$1" in fulla|fullb|fullc|edita|editb|editc|comforter|silent|paired|care|chain|stress|muted|sweepstop|sweepinput|sweepsend|sweepswitch|sweeprevoke|sweepend|wide|attentive|gentle|context|comfort|study|hands|palm|middle|little|cold|returnvoice|retire|matrixa|matrixb|matrixc|historya|historyb|emotions|phrases|company|variety|cut|rhythm|compact|regular|reflow|race|rapid|natural|edge|dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live|matrix|recovery|handoff|small|medium|timeout|thinkquit|audioquit|initial|loadfail|windowclose|webgone|crash|forced) mode=$1;; *) mode=live;; esac
+case "$1" in waiting|fulla|fullb|fullc|edita|editb|editc|comforter|silent|paired|care|chain|stress|muted|sweepstop|sweepinput|sweepsend|sweepswitch|sweeprevoke|sweepend|wide|attentive|gentle|context|comfort|study|hands|palm|middle|little|cold|returnvoice|retire|matrixa|matrixb|matrixc|historya|historyb|emotions|phrases|company|variety|cut|rhythm|compact|regular|reflow|race|rapid|natural|edge|dialogue|normal|window|views|interrupt|scope|lifecycle|smoke|live|matrix|recovery|handoff|small|medium|timeout|thinkquit|audioquit|initial|loadfail|windowclose|webgone|crash|forced) mode=$1;; *) mode=live;; esac
 runs={quote(str(out.resolve()))}/runs
 mkdir -p "$runs"
 session=$(mktemp -d "$runs/$mode.XXXXXXXX")

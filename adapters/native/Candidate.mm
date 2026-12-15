@@ -176,7 +176,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                       defer:NO];
 #ifdef QG_R30
     _live=YES;
-    _panel.title=@"栖光 · R37 离线候选";
+    _panel.title=@"栖光 · PT01 离线候选";
 #else
     _panel.title = @"栖光 · R29 隔离候选";
 #endif

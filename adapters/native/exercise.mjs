@@ -128,7 +128,19 @@ export async function exercise(o,advance,log,stale,pet) {
     await idle();
     await run(480);
   };
-  if(o.mode.startsWith('full')){
+  if(o.mode==='waiting'){
+    await submit('画展选上了！');
+    if(pet.response.audit.generating || pet.response.playback)throw Error('missed wait');
+    await log('case',{name:'waiting',plan:[pet.response.sequence]});
+    await ui('input',{text:'等'});
+    await run(180);
+    await ui('input',{text:'等等'});
+    await run(200);
+    await ui('input',{text:''});
+    await run(5000);
+    if(pet.response.playback || pet.response.audit.generating)throw Error('late speech');
+    await speakTurn('有件事想和你说。');
+  }else if(o.mode.startsWith('full')){
     for(const text of ['窗边有风。','画完了。','有件事想和你说。','几点出发？','在吗？','今天好累。',
       '陪我走走吧。','画展选上了！','有个新计划。','要带什么？']){
       await speakTurn(text);
