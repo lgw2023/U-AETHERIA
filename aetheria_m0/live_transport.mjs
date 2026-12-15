@@ -368,7 +368,7 @@ function instructions(archive, text, structured, guidance) {
       !archive.turns.length && !archive.persona?.length && archive.memory?.length === 1 &&
       ['purpose', 'absence'].includes(guidance.phase)) {
     const subject = guidance.phase === 'purpose' ? '起初想去' : '后来没去'
-    return chat + '只回答对方' + subject + '的原因。旧话里的我指对方。用因为开头，保留原话中原因的完整措辞和语气，只答一句，不复述问题。'
+    return chat + '只回答对方' + subject + '的原因。先核实这一次的阶段和人物关系，只据这一次的原话作答。旧话里的我指对方。用因为开头，保留原话中原因的完整措辞和语气，只答一句，不复述问题。'
   }
   if (structured && guidance?.mode === 'other' && !archive.turns.length &&
       !archive.memory?.length && !controlsRequested && /(?:为什么|怎么)(?:想去|没去)/u.test(text)) {

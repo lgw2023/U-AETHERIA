@@ -4,7 +4,7 @@ from hashlib import sha256
 import json
 import re
 
-from .speech import outside_quotes
+from .speech import outside_quotes, subjects
 
 
 def reference(archive, question):
@@ -180,8 +180,14 @@ def praise_object(question, previous):
     Only a direct evaluation can supply the omitted subject of a reaction.
     A mention inside a report, question or withdrawn evaluation cannot.
     """
-    if any(w in outside_quotes(question) for w in ('收回', '才怪', '反话', '不喜欢', '讽刺')):
+    outer = outside_quotes(question)
+    if any(w in outer for w in ('收回', '才怪', '反话', '讽刺')):
         return ''
+    # A question about the speaker's possible dislike is not a denial
+    # of the earlier, separate appreciation. A subsequent assertion is.
+    for part in re.findall(r'[^。！!；;？?]+[？?]?', outer):
+        if '不喜欢' in part and not (part.endswith(('?', '？')) and (subjects(part) or part.startswith('你是') and '还是' in part)):
+            return ''
     quote = _TITLE.search(question)
     if not quote:
         return ''

@@ -201,20 +201,24 @@ class SharingReview:
                     return False
                 if _FEELING.search(rest) or (part.role == 'addressee' and '过' in rest):
                     return False
+            # Evidence of real observation requires a witness. A sound
+            # or sight inside a character's *own* narrative has none of
+            # the authority of an assistant describing the interlocutor.
+            # Keep the barrier for testimony about any participant.
             for detail in _DETAIL.finditer(clause):
-                # An invented event within a narrative can involve
-                # movement, but never serve as sensory evidence.
-                if not detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意', '感受',
-                                                         '尝', '瞧', '打量', '盯', '想起', '回想')):
-                    continue
-                # Mere possibility, fear and purpose are not perception.
                 prefix = clause[:detail.start()]
-                recipient = prefix.partition('让')[2]
-                purpose = recipient and recipient.isalpha() and not set(recipient).intersection('你我他她')
+                sense = detail[0].startswith(('看', '听', '闻', '望', '瞥', '观察', '注意',
+                                              '感受', '尝', '瞧', '打量', '盯', '想起', '回想'))
+                if not sense:
+                    continue
+                if part.role == 'narrative' and not set(clause).intersection('他她'):
+                    if '你' not in line or not clause.endswith('我'):
+                        continue
+                # A modal verb can take the whole sensory predicate as
+                # its complement, without implying that it happened.
                 potential = prefix.endswith('能') and any(c.endswith('的时候') for c in _SEPARATOR.split(line))
-                if (detail[0] not in ('听见', '看见', '听到', '看到')
-                        or not (potential or purpose or prefix.endswith(('怕', '想')))
-                        or '了' in clause):
+                prospective = '能' in prefix and prefix.startswith('我') and not _PAST.search(prefix)
+                if ('了' in clause or not (potential or prospective or prefix.endswith(('怕', '想')))):
                     return False
         return True
 

@@ -123,3 +123,18 @@ class SceneTests(unittest.TestCase):
         self.assertNotIn(second,p.apply(speech('“你把他推倒了。”',second)))
         q = plan_review('我喜欢“雪”。你是在打趣还是觉得我见过雪？我提过这事吗？',self.scene)
         self.assertEqual(q.guidance()['targets'],['assistant','user'])
+
+    def test_cross_question_negation_does_not_retract_praise(self):
+        q = '我喜欢“雪”。你是在打趣还是觉得我不喜欢云？我有说过不喜欢云吗？'
+        p = plan_review(q,self.scene)
+        self.assertEqual(p.guidance()['targets'],['assistant','user'])
+        from aetheria_m0.meaning import praise_object
+        self.assertFalse(praise_object('我喜欢“雪”。其实我不喜欢。','雪'))
+        self.assertEqual(praise_object(q,'雪'),'雪')
+
+    def test_dramatic_perception_does_not_authorize_testimony(self):
+        p = plan_review('我喜欢“雪”。让两枚邮票聊两句吧。', self.scene)
+        a, b = '“我听见远处的钟声了。”','“我也是。”'
+        self.assertEqual(p.apply(speech(a,b)), a+b)
+        for bad in ('“我听见你了。”','“我亲眼看见了那座钟。”','“我听见她在哭。”'):
+            self.assertNotIn(b,p.apply(speech(bad,b)))
