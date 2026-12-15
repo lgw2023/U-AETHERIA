@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .wording_review import approved_wording, conflicting_quote, feedback, resumed_sharing
+from .wording_review import _QUALIFIER, _QUOTED, approved_wording, conflicting_quote, feedback, resumed_sharing
 
 
 _ENDORSEMENT = re.compile(r'你(?:能|也|还|挺|很|真|居然|这么|这么地)?(?:喜欢|欣赏|认同|接受|赞同)')
@@ -129,6 +129,15 @@ class SharingReview:
         if not self.endorsed:
             return None
         if not match:
+            # The same endorsed span can be the topic or the object of
+            # the evaluation. Parse its boundaries before dropping a tail.
+            evaluation = _ENDORSEMENT.match(head)
+            if evaluation and not _QUALIFIER.search(sentence):
+                span = _QUOTED.match(head, evaluation.end())
+                if span and span[span.lastindex] == self.endorsed:
+                    reordered = span[0] + evaluation[0] + head[span.end():]
+                    if _RESPONSE.fullmatch(reordered):
+                        return head if head.endswith(('。', '！', '!')) else head + '。'
             # A deictic topic plus an independent first-person evaluation.
             # Require a complete statement, not an unqualified clause cut
             # out of a longer hypothetical.

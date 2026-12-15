@@ -142,17 +142,28 @@ class WordingReview:
                     if not (self.subject == 'user' and actor == 'assistant'
                             and _ADMISSION.search(draft) and _QUOTED.search(draft)):
                         return self.fallback()
-        if self.subject == 'user' and self.owner:
-            # Preserve a directly responsive negative before an unrelated
-            # self-explanation. Never split a qualification or reversal.
-            pieces = re.split(r'(?<=[。！!；;])', draft, maxsplit=1)
-            if len(pieces) == 2:
-                lead, rest = pieces
-                report = _SPEAKER.search(lead)
-                if (report and report[1] == '你' and '没' in report[0]
-                        and rest.strip().startswith(('我上一', '我刚才', '我之前'))
-                        and not _QUOTED.search(lead) and not _ADMISSION.search(rest)):
-                    draft = lead.rstrip('；;。') + '。'
+        if self.subject == 'user' and self.owner and self.previous and len(self.targets) == 1:
+            # Recheck the complete owner answer independently only if a
+            # separate self-report fails. Never truncate a sound correction.
+            # This does not turn a bare yes/no into evidence.
+            for boundary in re.finditer(r'[。！!；;]', draft):
+                lead, rest = draft[:boundary.end()], draft[boundary.end():]
+                report = _REPORT.match(rest)
+                if not report and not rest.startswith(('我上一', '我刚才', '我之前')):
+                    continue
+                actors = list(_SPEAKER.finditer(lead))
+                if (not actors or any(m[1] != '你' for m in actors) or '没' not in lead
+                        or _QUOTED.search(lead) or _ADMISSION.search(rest)
+                        or _QUALIFIER.search(rest) or _SPEAKER.search(rest[report.end() if report else 1:])):
+                    continue
+                quotes = list(_QUOTED.finditer(rest))
+                mismatch = any(not supported(q[q.lastindex], self.previous, True) for q in quotes)
+                if mismatch or (report and self._verify(draft) == self.fallback()):
+                    return self._verify(lead.rstrip('；;。') + '。')
+                break
+        return self._verify(draft)
+
+    def _verify(self, draft):
         if not self.previous and not (self.subject in ('user', 'third') and self.owner):
             # An uncertain coda cannot license an assertion in another clause.
             clause = draft.strip().rstrip('。！!')

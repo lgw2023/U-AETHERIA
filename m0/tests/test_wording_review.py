@@ -202,3 +202,16 @@ class SpeechFocusTests(unittest.TestCase):
             self.assertNotEqual(plan.apply(fragment), fragment)
         missing = plan_review(question, {'turns': [turn('先问问。', '嗯。'), turn('明天再看。')]})
         self.assertNotEqual(missing.apply(reply), reply)
+
+    def test_independent_answer_survives_failed_report_without_hiding_a_correction(self):
+        p = plan_review('我提过每天都去吗？', {'turns': [turn('周日去了。', '你天天都去。')]})
+        lead = '你没提过每天都去。'
+        valid = lead + '我说的是“你天天都去”，这是我说错了。'
+        self.assertEqual(p.apply(valid), valid)
+        self.assertEqual(p.apply(lead + '我说的是“周六去”。'), lead)
+        self.assertNotEqual(p.apply('没有。我说的是“周六去”。'), '没有。')
+
+    def test_feedback_object_must_match_the_approved_span(self):
+        p = plan_review('我喜欢你说的“留点风”。', {'turns': [turn('这句怎么写？', '留点风。')]})
+        self.assertEqual(p.apply('你喜欢“留点风”就好——我已经保存了。'), '你喜欢“留点风”就好。')
+        self.assertNotIn('你喜欢', p.apply('你喜欢“留点雨”就好——以后也这么说。'))
