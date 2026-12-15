@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
+from .wording_review import disputed, wording_review
 from .sharing_review import motive_review, sharing_review, sharing_statement
 
 
@@ -115,6 +116,8 @@ class Review:
 
 def plan_review(text, archive):
     """Consult only admitted owner statements. Assistant turns never settle facts."""
+    if disputed(text):
+        return wording_review(archive)
     if not _QUERY.search(text):
         return sharing_review(text, archive)
     # A declarative update may contain an embedded question or end in

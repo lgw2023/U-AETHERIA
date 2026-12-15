@@ -89,7 +89,7 @@ def snapshot_live(store, scope, metadata, *, dispatch=False, recipient=None):
             and store.social_projection.live(scope, metadata, dispatch=dispatch))
 
 
-def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None, restricted=False):
+def build(store, scope=LEGACY, *, include_persona=False, include_social=False, recipient=None, live=None, restricted=False, adjacent=False):
     # Each ASCII byte counts as one estimated token. Reserve room for DSH framing;
     # this estimates the history contribution only, independent of model tokenizers.
     scoped = scope != LEGACY
@@ -137,6 +137,8 @@ def build(store, scope=LEGACY, *, include_persona=False, include_social=False, r
         if len(encode([group, *result])) + overhead > TOKEN_BUDGET:
             break
         result.insert(0, group)
+    if adjacent and result and result[-1]["seq"] != last_user_seq(store, scope):
+        result.clear()
     document = {"version": VERSION, "as_of_seq": high,
                 "first_seq": result[0]["seq"] if result else None,
                 "last_seq": result[-1]["seq"] if result else None,
@@ -198,3 +200,15 @@ def scoped_history(store, scope):
         ORDER BY h.seq DESC LIMIT ?
     """, (*scope, *TERMINAL, MAX_TURNS)).fetchall()
     return total, high, [row for row in candidates if not private(row["content"])]
+
+
+def last_user_seq(store, scope):
+    """Check adjacency by sequence alone, even if the last exchange was private."""
+    return store.db.execute("""
+        SELECT max(h.seq) FROM conversation_turns q
+        JOIN conversation_history h USING(operation)
+        LEFT JOIN turns t USING(operation)
+        WHERE (q.owner_id,q.character_id,q.conversation_id)=(?,?,?) AND h.kind='user'
+        AND q.context_generation=(SELECT context_generation FROM conversations WHERE id=q.conversation_id)
+        AND (t.state IN (?,?,?,?) OR q.withdrawn_at IS NOT NULL)
+    """, (*scope, *TERMINAL)).fetchone()[0]

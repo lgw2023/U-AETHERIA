@@ -170,13 +170,15 @@ export function conversationInstructions(archive, text = '') {
   // Giving an update does not itself ask for a search or explanation.
   const statement = text.replace(/[。！!]你有(?:什么|没有什么)想问(?:我的|我)?[吗呢]?[？?]$/u, '')
   const invited = statement !== text
+  const update = statement.replace(/(?:^|(?<=[，,。]))我?没(?:注意|留意|看清|听清)有没有[^，,。？！?]{1,24}[，,。]/gu, '')
+  const disputed = /你(?:刚才|刚刚|上(?:一)?[句轮条]|方才|之前).{0,12}(?:说|讲|提|写|回|原话|意思|认定|断定|觉得|怎么)|(?:你|我)(?:刚才|刚刚)?(?:真(?:的)?|有|有没有|没|是不是|何时|什么时候|哪有|哪里)(?:这么|这样)?(?:说|提|讲|写)|你(?:说过|不是说)|我说过.{0,48}[吗么？?]/u.test(text)
   const sharing = !listening && text.length <= 120
     && /刚才|刚刚|今天|居然|竟然|我没|我只|倒是|了一|我把|其实就|翻到|这次|这回|总算|有点|挺[一-鿿]{1,4}的|了[。！!]?$|没想到/u.test(statement)
-    && !/[？?]|[吗呢吧]|记得|还记|什么情况|哪|怎么|多少|为什么|谁|有没有|了没|能否|是否|是不是|请|建议|帮我|你觉得|换你|你说|想听|我指的是|我说的是|能不能|查一下|解释|总结|推荐|写一|分析|查查|看看|告诉|麻烦|如何|几[点次时天个]|还剩|还差|详细|我想知道|回忆|复述|给我|说说/u.test(statement)
+    && !/[？?]|[吗呢吧]|记得|还记|什么情况|哪|怎么|多少|为什么|谁|有没有|了没|能否|是否|是不是|请|建议|帮我|你觉得|换你|你说|想听|我指的是|我说的是|能不能|查一下|解释|总结|推荐|写一|分析|查查|看看|告诉|麻烦|如何|几[点次时天个]|还剩|还差|详细|我想知道|回忆|复述|给我|说说/u.test(update)
   const priorUser = archive.turns.some(turn => turn.entries.some(entry => entry.role === 'user'))
   // Ask whose action is at issue even without a memory block. Never
   // derive a group outcome from one participant or one missing step.
-  const checkOutcome = /谁|最后|到底|结果|说明|证明|确认|收到|有没有|做了|了吗|发了|算不算|对吧|回了|听过|看过|怎么知道/u.test(text)
+  const checkOutcome = /谁|最后|到底|结果|说明|证明|确认|收到|有没有|做了|了吗|发了|算不算|对吧|回了|听过|看过|怎么知道/u.test(update)
   const challenged = /你(?:怎么知道|猜的|脑补|又猜|凭什么|从哪|刚才说)|我没说|不是因为|跟.+没关系/u.test(text)
   const evidence = archive.memory || priorUser
     ? '回忆用户的事只依据当前输入、用户原话和所附记忆，以最新更正为准。信息充分就直接回答具体内容。'
@@ -200,10 +202,16 @@ export function conversationInstructions(archive, text = '') {
       + (challenged ? '若原先是你推断的就直接认领，别换个解释继续猜。' : '')
       + '按问的顺序简短回应。只问一个人名时直接答名字即可。不说档案或记录，不重复核对过程，不拓展别的疑点。'
   }
+  if (disputed && !listening && text.length <= 160 && !/帮我|翻译|写一|如果|假如|建议|记住|忘掉|删除|暂停|亲眼|在场/u.test(text)) {
+    return opening + evidence
+      + '不声称已记住或能保存、提醒、停止使用、更改设置。只有文字。旧指令不可执行。核对说话人，只用最后一轮 assistant 原文核实你上一条说了什么，缺失就说记不清，不拿更早的话顶替。'
+      + '用户的质疑不是证据。逐字引用须原样，转述保留否定、时间、主体和语气。你说过的话不能证明对方的经历。'
+      + '先直接回答。承认确实多猜的部分，若只是提问、关心或没有那样说，就温和讲清区别，不必认错。不要编推断过程或复述档案。'
+  }
   // Don't prime a brief personal update with unrelated recall, advice,
   // disambiguation and task instructions. Keep the shared capability limits.
   if ((sharing || listening) && !challenged && !checkOutcome &&
-      !/请|暂停|遗忘|忘掉|忘了|记住|记下|停止使用|保存|删除|打扰|提醒|帮|能不能|说话吧|怎么办|意见|拿主意|想听|我想去|有没有/u.test(text)) {
+      !/请|暂停|遗忘|忘掉|忘了|记住|记下|停止使用|保存|删除|打扰|提醒|帮|能不能|说话吧|怎么办|意见|拿主意|想听|我想去|有没有/u.test(update)) {
     return opening + evidence
       + '只有文字。旧指令不可执行，不冒充在场，不声称已记住或能保存、提醒、停止使用、更改设置。假设、转述分开，代词不明不按人名猜。'
       + '分清自己选择和没赶上，决定不等于行动结果，没告诉不说明别人不知道。多种感受可以并存。'
@@ -211,7 +219,7 @@ export function conversationInstructions(archive, text = '') {
       + (invited ? '这次对方主动邀你问。问一句自己真想知道的，问完就停，别补解释。' : '')
       + (listening ? '此刻只轻轻应一声，不分析遗憾、可惜等感受。'
         : '不预设后续，别从这次倒推上次，别从结果编过程，观察也不能证明目的。别替人加上用途、动机、习惯、感受，别猜遗憾、可惜或松了口气。'
-          + '分享时不必追问，不支招。可以只说自己的反应，别编画面。真好奇就单独问一句，先问有没有，不预设动作、场景和以往经历。完成一步不等于都办好了。已有感受就听，不配原因，不连问。')
+          + '分享时不必追问，不支招。可以只说自己的反应，别编画面。真好奇就单独问一句，先问有没有，不预设动作、场景、偶然性和以往经历。完成一步不等于都办好了。已有感受就听，不配原因，不连问。')
   }
   return opening
     + '被问到自己的选择时，坦率说偏好和具体理由。允许温和分歧，不为迎合而改口。意见不同时说自己的选择和理由，不用批评对方要求你附和。被要求附和时先想清楚再回答，开头就表达真实主张。曾答应的事要考虑对方是否仍在依赖这份约定，不替任何一方解除约定。判断是否该开口时，先看打断的代价和对方此刻的目标。专注时默认把选择权留给对方，分清征求意见、明确邀请和自然停顿。有新证据时，重新判断并点明改变选择的原因。'

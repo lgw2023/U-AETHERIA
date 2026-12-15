@@ -10,6 +10,7 @@ from .adapters import DSH_MODEL, DSH_PROVIDER
 from .identity import Rejected, Scope, now_ms
 from .live import MEMORY_CATEGORY, PERSONA_CATEGORY, route_memory_enabled, route_persona_enabled
 from .memory import VISIBILITY, digest
+from .wording_review import disputed
 from .memory_relevance import LocalKeywordQuery, RecallQuery, current_only
 
 VERSION = 1
@@ -651,6 +652,11 @@ class CognitiveContextOrchestrator:
             conversation, cutoff, skipped, reply_stripped = self.live_conversation_block(
                 scope, request.recipient, request.route, budget.max_turns,
             )
+        # A filtered exchange is not permission to reinterpret an older
+        # reply as the last one. Only compare metadata, never read the gap.
+        if (conversation.units and disputed(request.user_input)
+                and conversation.units[0].reference["history_seq"] != history.last_user_seq(self.store, scope)):
+            conversation = block("conversation", (), available=conversation.available, reason="no_eligible_turn")
         persona_on = route_persona_enabled(request.route)
         strategy = LIVE_PERSONA_STRATEGY if persona_on else LIVE_MEMORY_STRATEGY
         optional = {

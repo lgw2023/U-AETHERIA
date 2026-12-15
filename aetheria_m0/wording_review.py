@@ -1,0 +1,86 @@
+"""Check a disputed utterance against the last projected turn, never the draft."""
+from dataclasses import dataclass
+import re
+
+
+_CHALLENGE = re.compile(
+    r'你(?:刚才|刚刚|上(?:一)?[句轮条]|方才|之前).{0,12}(?:说|讲|提|写|回|原话|意思|认定|断定|觉得|怎么)|'
+    r'(?:你|我)(?:刚才|刚刚)?(?:真(?:的)?|有|有没有|没|是不是|何时|什么时候|哪有|哪里)(?:这么|这样)?(?:说|提|讲|写)|'
+    r'你(?:说过|不是说|说的[是原])|我说过.{0,48}[吗么？?]|上(?:一)?[轮句条].{0,10}(?:说|讲|写|原话)')
+_REPORT = re.compile(
+    r'(?:是)?我(?:自己)?(?:刚才|刚刚|上(?:一)?[句条轮]|当时|确实|也|之前|的原话)?(?:也|真|确实)?'
+    r'(?:说|写|提|讲|回(?:答)?)(?:成|错)?(?:了|过|的)?(?:是)?[：:]?'
+    r'|(?:说|写)成了?|我的原话是|我(?:刚才)?的意思是')
+_QUOTED = re.compile(r'“([^”]+)”|「([^」]+)」|‘([^’]+)’|"([^"]+)"')
+
+
+_BOUNDARY = re.compile(r'[，,。！？!?；;：:\n]|——')
+_UNCERTAIN = re.compile(r'不(?:太)?(?:确定|清楚|知道|敢说)|记不[清得]|没法确认|无法确认|说不[清准]')
+_ACK = re.compile(r'(?:嗯+|哦+|好[的啊]?|我在听|我听着)[。！!，,\s]*')
+_ADMISSION = re.compile(r'我.{0,6}(?:推了|推断|猜的|猜错|想多|多想|脑补|多说|说错|误会|加的|理解错)')
+_SCOPE = re.compile(r'不|没|未|别|如果|假如|可能|也许|或许|大概|怕是|好像|似乎|想|打算|准备|计划|希望|猜|担心|愿意|答应|说|问|[他她你我]|昨|明|曾|以前|之前|后来|[“「‘"]')
+
+
+def supported(claim, previous, literal):
+    # A substring inside a question, negation or reported speech can
+    # reverse the meaning. Prefer a complete clause. Never paraphrase a quote.
+    if not claim:
+        return False
+    if claim == previous or claim == previous.rstrip('。！!'):
+        return True
+    for part in re.split(r'(?<=[。！？!?；;\n])', previous):
+        if not literal:
+            part = part.replace('有点', '').replace('稍微', '')
+        if part.endswith(('？', '?')) and not claim.endswith(('？', '?')):
+            continue
+        if claim not in part:
+            continue
+        before, after = part.split(claim, 1)
+        if _SCOPE.search(before) or re.search(r'没有|了吗|[吗呢]|还没|才怪|并不|未必|[”」’"]', after):
+            continue
+        if not after or _BOUNDARY.match(after):
+            return True
+    return False
+
+
+def disputed(text):
+    return len(text) <= 420 and bool(_CHALLENGE.search(text))
+
+
+@dataclass(frozen=True)
+class WordingReview:
+    previous: str
+
+    def fallback(self):
+        if self.previous and len(self.previous) <= 100:
+            return f'我上一条说的是「{self.previous}」'
+        return '我不确定当时的原话。'
+
+    def apply(self, draft):
+        if not self.previous:
+            if _UNCERTAIN.search(draft) and not _REPORT.search(draft) and not _QUOTED.search(draft):
+                return draft
+            return self.fallback()
+        if _ACK.fullmatch(self.previous) and _ADMISSION.search(draft):
+            # Preserve a separate answer to the user's question, never
+            # extract part of a reversal or a dependent clause.
+            head = re.split(r'(?<=[。！!])', draft, 1)[0]
+            if not _ADMISSION.search(head) and re.search(r'没提|没讲|不清楚|不知道|不确定', head):
+                return head
+            return self.fallback()
+        for report in _REPORT.finditer(draft):
+            tail = draft[report.end():].lstrip()
+            quote = _QUOTED.match(tail)
+            claim = quote[quote.lastindex] if quote else re.split(r'[，。！？；,!?;\n]', tail, 1)[0]
+            if not claim and tail.startswith(('，', ',')):
+                claim = _BOUNDARY.split(tail[1:], 1)[0]
+            if not supported(claim, self.previous, bool(quote)):
+                return self.fallback()
+        return draft
+
+
+def wording_review(archive):
+    turns = archive.get('turns', ())
+    entries = turns[-1]['entries'] if turns else ()
+    replies = [e['text'] for e in entries if e['role'] == 'assistant']
+    return WordingReview(replies[0] if len(replies) == 1 else '')

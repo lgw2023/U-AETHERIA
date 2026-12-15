@@ -472,6 +472,21 @@ class CognitiveTests(unittest.TestCase):
             ref["subject_actor_id"] = self.card["actor_id"]
             self.assertFalse(self.cognitive.check(self.other, doc.manifest, combined.recipient).allows())
 
+    def test_disputed_last_reply_cannot_jump_over_a_private_exchange(self):
+        with TemporaryDirectory() as temp:
+            live = self.live_route(Path(temp))
+            request = LiveMemoryContextRequest(self.other, "你上一句说什么？",
+                                               ProviderRecipient.from_live(live), live.snapshot())
+            for op, q in (("visible", "一般交流"), ("private", "只聊一次。不要带出去。")):
+                self.store.record_context(op, {"hash": op}, self.other)
+                self.store.submit(op, q, scope=self.other, live=live)
+                self.store.claim(op)
+                self.store.bound(op, "m-" + op)
+                self.store.turn(op, 1)
+                self.store.settle(op, "completed", [{"messageId": "a-" + op, "text": op}])
+                turns = self.cognitive.build_live_memory(request).document["turns"]
+                self.assertEqual(len(turns), int(op == "visible"))
+
     def test_live_memory_history_scoping_reply_invalidation_and_whole_unit_budget(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)

@@ -13,6 +13,7 @@ import uuid
 from .credential_binding import loaded
 from . import text_authority
 from .fact_review import plan_review
+from .wording_review import disputed
 from .text_authority import SOURCE as TEXT_SOURCE
 from .text_recovery import reconcile_formats, settle_text
 from . import history_search, memory_api, memory_overview
@@ -380,12 +381,13 @@ class Core:
                 self.context_operation = pending[1]
             else:
                 restricted = bool(pending and scope != LEGACY and current_only(pending[2]))
-                if restricted:
+                adjacent = bool(self.live and pending and scope != LEGACY and disputed(pending[2]))
+                if restricted or adjacent:
                     self.context_operation = pending[1]
                 history, metadata = build_context(
                     self.store, scope, include_persona=self.config.persona_context,
                     include_social=self.config.social_context, recipient=self.recipient, live=self.live,
-                    restricted=restricted,
+                    restricted=restricted, adjacent=adjacent,
                 )
             return scope, history, metadata
 
@@ -560,7 +562,7 @@ class Core:
                     and snapshot_live(self.store, scope, self.context, dispatch=True, recipient=self.effective_recipient))
         # A warm plain session may already have seeded the previous history.
         # Bind a clean replacement to this operation, even after queue cancellation.
-        if self.context_operation != (operation if current_only(text) else None):
+        if self.context_operation != (operation if current_only(text) or (self.live and disputed(text)) else None):
             return False
         current = self.store.conversations.identity_projection(scope)
         snapshot = self.context["scope"]

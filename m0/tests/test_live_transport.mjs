@@ -525,3 +525,12 @@ test('a share inviting a question stays concise without suppressing other tasks'
   assert.doesNotMatch(conversationInstructions(doc, '帮我翻译。' + text), /主动邀你问/)
   assert.doesNotMatch(conversationInstructions(doc, '我上次去了吗？' + text), /主动邀你问/)
 })
+
+test('a challenge distinguishes the last reply from the speaker’s evidence', () => {
+  const archive = {turns: [{entries: [{role: 'user', text: '我去看了。'}, {role: 'assistant', text: '累吗？'}]}]}
+  const check = conversationInstructions(archive, '我有说过自己累吗？')
+  assert.match(check, /上一条/)
+  assert.match(check, /不必认错/)
+  assert.ok(check.length < 650)
+  assert.doesNotMatch(conversationInstructions(archive, '你刚才说什么？帮我写一段故事。'), /不必认错/)
+})
