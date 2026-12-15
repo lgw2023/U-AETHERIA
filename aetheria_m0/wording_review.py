@@ -156,7 +156,8 @@ class WordingReview:
         pieces = {'user': owner, 'assistant': reply}
         answer = ''.join(pieces[k] for k in dict.fromkeys((*self.targets, 'assistant')))
         if (len(answer) > 220 or any(c in answer for c in '{}[]') or not answer
-                or _QUOTED.search(owner) or (decision != 'revise' and _QUOTED.search(reply))):
+                or (_QUOTED.search(owner) and not self._denied_topic(owner))
+                or (decision != 'revise' and _QUOTED.search(reply))):
             return self.fallback()
         # Never let the decision label authorize a literal quote, or a
         # claim about someone else's words. Plain drafts retain every check.
@@ -165,6 +166,31 @@ class WordingReview:
             if first and (first[1] == '我') != (kind == 'assistant'):
                 return self.fallback()
         return self._verify(answer, correction=reply if decision == 'revise' else '')
+
+    def _denied_topic(self, answer):
+        """A quoted proposition under denial is mentioned, not attributed.
+
+        Require the disputed span in the actual question and the entire
+        predicate to be negative. Reject collisions with admitted sources.
+        """
+        quotes = list(_QUOTED.finditer(answer))
+        if len(quotes) != 1 or not self.owner or self.subject != 'user':
+            return False
+        quote, = quotes
+        topic = quote[quote.lastindex]
+        before = answer[:quote.start()].strip()
+        if before and not before.endswith(('。', '！', '!')):
+            return False
+        if not 2 <= len(topic) <= 40 or _BOUNDARY.search(topic):
+            return False
+        if any(topic in source for source in self.owner):
+            return False
+        outer = outside_quotes(self.question).rstrip('？?')
+        if outer.count(topic) != 1 or topic not in _BOUNDARY.split(outer)[-1]:
+            return False
+        tail = answer[quote.end():].strip().removeprefix('这句').rstrip('。！!')
+        denial = _SPEAKER.fullmatch(tail.removesuffix('过'))
+        return bool(denial and denial[1] == '你' and '没' in denial[0])
 
     def _restore_source(self, reply):
         """Expand a compressed reference only to a single, intact owner

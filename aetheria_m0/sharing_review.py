@@ -453,7 +453,10 @@ class SharingReview:
                 kept.append(sentence)
         if not dropped:
             return draft
-        return ''.join(kept).strip() or '嗯。'
+        result = ''.join(kept).strip()
+        if result.endswith(('；', ';')):
+            result = result[:-1] + '。'
+        return result or '嗯。'
 
 
 _MOTIVE = re.compile(r'^我[^。！？?]{1,36}[，,]是(?:因为|为了|想要?|怕)[^。！？?]{1,36}吗[？?]?$')

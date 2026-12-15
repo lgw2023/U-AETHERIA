@@ -83,3 +83,21 @@ class IntentTest(unittest.TestCase):
         ar = history('先想想就好。')
         p = plan_review('你刚才说我做完了，是我说过的，还是你推的？', ar)
         self.assertEqual(p.guidance()['targets'], [])
+
+    def test_question_topic_under_denial_is_not_a_verbatim_report(self):
+        q = '我有说过行李已经拿到了吗？'
+        ar = history('还在等吗？')
+        def deliver(answer):
+            p = plan_review(q, ar)
+            return p.apply(json.dumps(dict(source='还在等吗？', decision='stand', owner=answer, self='')))
+        denial = '你只说过打算去。“行李已经拿到了”你没说过。'
+        self.assertEqual(deliver(denial), denial)
+        for draft in ('“行李已经拿到了”你说过。', '你说过“行李已经拿到了”。',
+                      '“行李已经丢了”你没说过。', '“行李已经拿到了”你没说过才怪。'):
+            self.assertNotIn('行李', deliver(draft))
+        ar['turns'][0]['entries'][0]['text'] = '行李已经拿到了。'
+        self.assertNotIn('没说过', deliver(denial))
+
+    def test_elaboration_cannot_leave_a_hanging_separator(self):
+        p = plan_review('我今天把封面画好了。', history('画得怎么样？'))
+        self.assertEqual(p.apply('我觉得挺好；你已经拍了照片。'), '我觉得挺好。')
