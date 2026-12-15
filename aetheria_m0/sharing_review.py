@@ -131,6 +131,7 @@ class SharingReview:
     anchor: int | None = None
     single_quote: bool = False
     current_topic: str = ''
+    occasion: bool = False
 
     def _independent_statement(self, sentence, draft):
         """Reconsider a complete present stance after an unrelated rejection.
@@ -351,6 +352,14 @@ class SharingReview:
         if present_feeling(sentence) or self._assess_mention(sentence):
             return False
         lead, sep, reaction = sentence.partition('，')
+        if self.occasion and not sentence.endswith(('？', '?')):
+            # A disclosed reason supports a mention, never completion of a
+            # proposed action or a new actor. Keep the speaker's response.
+            topic = lead.removeprefix('听你说')
+            bound = sep and any(s.endswith(topic) and not _NEG.search(s) for s in self.current)
+            body = reaction if bound else sentence
+            if not body.startswith('我') or set(body).intersection('你他她'):
+                return True
         if sep and not self.reacting and reaction.startswith('我听着'):
             # A free topic is a premise, not part of the first-person
             # predicate. Accept only a current clause or a bound mention.
@@ -551,6 +560,25 @@ class SharingReview:
                          or bool(anchor and any(anchor in s for s in self.current)))
         return head + sentence.strip()[-1] if supported else None
 
+    def _opening_reaction(self, draft):
+        """Recover only a complete reaction or a bound topic and assessment.
+
+        Evaluate the first utterance separately from subsequent questions.
+        A retraction anywhere still defeats the extraction.
+        """
+        if self.reacting or self._reversal(draft) or _unsafe_frame(draft):
+            return None
+        first = draft.partition('。')[0]
+        if _QUALIFIER.search(first) or _QUOTED.search(first):
+            return None
+        clauses = first.split('，', 2)
+        for end in range(1, len(clauses)):
+            span = '，'.join(clauses[:end]) + '。'
+            if clauses[end] and not _NEG.match(clauses[end]) and (
+                    present_feeling(span) or self._assess_mention(span)):
+                return span
+        return None
+
     def _independent_voice(self, draft):
         """An optional continuation cannot authorize or supply the reaction.
 
@@ -561,6 +589,8 @@ class SharingReview:
         # Evaluate the scope of the first complete attitude separately
         # from its elaboration. A bare reaction needs no claim about the
         # owner or endorsement of a quote. Keep its degree and subject.
+        if opening := self._opening_reaction(draft):
+            return opening
         opening, comma, continuation = draft.partition('，')
         if (comma and continuation and (present_feeling(opening + '。') or self._assess_mention(opening + '。'))
                 and not self._reversal(continuation) and not _unsafe_frame(continuation)
@@ -600,7 +630,7 @@ class SharingReview:
 
     @staticmethod
     def _reversal(tail):
-        return any(x in tail for x in ('才怪', '收回', '是假话', '说反了', '开玩笑的', '骗你的'))
+        return any(x in tail for x in ('反话', '讽刺', '才怪', '收回', '是假话', '说反了', '开玩笑的', '骗你的'))
 
     def _scene(self, text):
         """Check an irrealis complement, never another sentence or observer.
@@ -814,7 +844,7 @@ def sharing_review(text, archive):
     if MOTIVE.fullmatch(text) or ABSENCE.fullmatch(text):
         # A disclosed intention or constraint is itself an update. Do not
         # make review depend on incidental words in the reason.
-        return SharingReview(tuple(_parts(text)), ())
+        return SharingReview(tuple(_parts(text)), (), occasion=True)
     if resumed_sharing(text) and not _SKIP.search(text):
         return SharingReview(tuple(_parts(text)), ())
     if (_SKIP.search(text)

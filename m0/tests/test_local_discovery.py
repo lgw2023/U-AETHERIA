@@ -1348,6 +1348,30 @@ class LocalDiscoveryTests(unittest.IsolatedAsyncioTestCase):
         self.ask_account("只看本条。秋天那次茶会，我后来为什么没去？", new=True)
 
 
+    async def test_elliptical_phase_requires_live_conversation_focus(self):
+        want, miss, other = await self.narrative(
+            "春天那场画展，我想去，是因为想看素描。",
+            "春天那场画展，我没去，因为得去接同事。",
+            "冬天那场画展，我没去，因为要出差。")
+        opening = "春天那场画展，当初为什么想去？"
+        again = "后来怎么没去？"
+        self.ask_account(again, new=True)
+        self.ask_account(opening, want, new=True)
+        self.ask_account(again, miss)
+        self.ask_account("我去开个门。")
+        self.ask_account("说回来，当初为什么想去？", want)
+        self.ask_account("只看本条。后来怎么没去？")
+        self.ask_account(again)
+        self.ask_account(opening, want, new=True)
+        self.ask_account("你看过另一个地方的展览吗？")
+        self.ask_account(again)
+        self.ask_account(opening, want, new=True)
+        self.recall(want[0], 1, False)
+        self.ask_account(again)
+        self.ask_account("春天那场画展，后来怎么没去？", miss, new=True)
+        self.ask_account("上次那件事，当初为什么想去？")
+        self.ask_account("冬天那场画展，后来怎么没去？", other, new=True)
+
     async def test_return_to_one_edition_after_two_breaks(self):
         want, miss, other = await self.narrative(
             "秋天那场影展，我想去，是因为想看动画。",

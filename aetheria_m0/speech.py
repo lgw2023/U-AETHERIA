@@ -69,7 +69,12 @@ def subjects(text):
                 lead = _PREDICATE.match(clauses[-2]) or re.match(_RULES['topicLead'], clauses[-2])
                 if lead and lead[1] == '你':
                     match = lead
-        if match:
+        # An interpretation can itself be the object of a choice.
+        # Do not inherit across a competing speech subject.
+        if not match and part.startswith(tuple(_RULES['focused'])) and any(
+                word in part for word in _RULES['options']):
+            result.append('assistant')
+        elif match:
             result.append(_RULES['subject'][match[1]])
         elif re.match(_RULES['implicit'], tail):
             result.append('unknown')

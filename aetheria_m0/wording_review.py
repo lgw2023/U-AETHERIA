@@ -157,9 +157,10 @@ class WordingReview:
         praise = meaning.praise_object(self.question, self.previous) if voice else ''
         # An explicit denial of an inference in self has its own scope.
         # Only a qualification of the reaction can retract the first act.
-        scope = owner + reply.replace('并不是说', '不是说').replace('并不是在说', '不是在说')
+        qualified = any(m[0] != '并不' or not reply.startswith(('是说', '是在说'), m.end())
+                        for m in _QUALIFIER.finditer(reply))
         if (voice and answer != self.fallback() and (praise or feedback(self.question))
-                and not _QUALIFIER.search(scope) and meaning.present_feeling(voice, praise)):
+                and not qualified and not _QUALIFIER.search(owner) and meaning.present_feeling(voice, praise)):
             return voice + answer
         return answer
 

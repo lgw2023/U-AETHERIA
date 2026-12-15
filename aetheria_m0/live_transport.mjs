@@ -206,7 +206,9 @@ export function speechSubjects(text) {
       const lead = clauses.length > 1 && (predicate.exec(clauses.at(-2)) || new RegExp(speech.topicLead, 'u').exec(clauses.at(-2)))
       if (!match && lead?.index === 0 && lead[1] === '你') match = lead
     }
-    if (match) roles.push(speech.subject[match[1]])
+    if (!match && speech.focused.some(prefix => part.startsWith(prefix)) &&
+        speech.options.some(word => part.includes(word))) roles.push('assistant')
+    else if (match) roles.push(speech.subject[match[1]])
     else if (implicit.test(tail)) roles.push('unknown')
   }
   return roles
@@ -396,7 +398,7 @@ function instructions(archive, text, structured, guidance) {
       (sharing || (structured && !/[？?]|建议|帮我|为什么|怎么|请|分析|解释/u.test(text)))) {
     if (structured) {
       return chat + evidence
-        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 只用一句独立的第一人称短句，说此刻的感受、偏好或好奇，句号收住，别带前提。'
+        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 用“我”开头，只说自己的即时感受、偏好或好奇。一句短句，句号收住。把背景和解释留给下一栏，别把对方的处境写进这一句。'
         + '想多说时才填 continuation，轻轻接一个明说的细节，别补情节。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
     }
     return chat + evidence

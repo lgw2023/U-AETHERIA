@@ -232,6 +232,7 @@ class Query:
     # Independent questions name their own edition. A conversational
     # switch or an inferred topic cannot acquire this property later.
     independent: bool = False
+    focus_required: bool = False
 
 
 def lookup(text):
@@ -262,6 +263,17 @@ def lookup(text):
     named = OCCASION_PREFIX.match(pair)
     if not named or (named['season'] and specific_event(named['event'])):
         parts = re.split(r'[，,？?。；;]', pair[named.end():] if named else pair)
+        if len(parts) == 1 and (parts[0].startswith(('当初', '原本', '当时', '一开始', '后来', '最后', '那时'))
+                                or pair != short):
+            # Supply only the missing grammatical subject. The occasion
+            # still needs an explicit edition or live, auditable receipts.
+            part = parts[0]
+            subject = part if part.startswith(('我', '那我')) else '我' + part
+            for phase, matcher in (('purpose', PURPOSE_QUERY), ('absence', ABSENCE_QUERY)):
+                match = matcher.fullmatch(subject)
+                if match and not match['event'] and not part.endswith('看什么'):
+                    return Query("occasion", phase=phase, cue=named["event"] if named else "",
+                                 season=named["season"] if named else "", focus_required=not named)
         if len(parts) == 2:
             phases = []
             for part in parts:
@@ -398,6 +410,8 @@ def occasion(db, scope, subject, query, rows, now, dependencies):
     No reason for missing evidence is exposed. An omitted edition requires an audited
     focus. Unqualified comparisons still require the entire pair.
     """
+    if query.focus_required and not query.focus:
+        return []
     if query.phase == "kept_detail":
         # Accept omission of 旧 only with independent corroboration. Even
         # an unavailable competitor vetoes the choice, without reading it.

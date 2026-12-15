@@ -71,3 +71,24 @@ class PersonalVoiceTests(unittest.TestCase):
         self.assertTrue(duet(q)(v).startswith(v))
         self.assertTrue(duet()(v, '这只是想象，并不是说你听到了。').startswith(v))
         self.assertNotIn(v, duet()(v, '刚才的开心是反话。'))
+
+    def test_unpunctuated_interpretation_still_asks_about_two_speakers(self):
+        from aetheria_m0.speech import subjects
+        for text in ('你说的是自己的感受还是你觉得我也心动了？',
+                     '你写的是比喻，还是觉得我已经出门了？'):
+            self.assertEqual(subjects(text + '我说过吗？'), ('assistant', 'user'))
+        self.assertEqual(subjects('你说的是谁？'), ())
+
+    def test_reaction_ends_before_an_unsupported_guess_or_question(self):
+        p = plan_review('今天我去过山脚了。', dict(turns=[]))
+        self.assertEqual(p.apply('我听着有点兴奋，昨天你肯定也去过。山高吗？'),
+                         '我听着有点兴奋。山高吗？')
+        note = plan_review('春天那场集市，我想去，是因为想找连环画。', dict(turns=[]))
+        self.assertEqual(note.apply('找连环画这个念头，我听着挺有趣，你肯定也很高兴。'),
+                         '找连环画这个念头，我听着挺有趣。')
+        shift = plan_review('春天那场集市，我后来没去，因为得去接同事。', dict(turns=[]))
+        for extra in ['你接同事去了。', '你已经接到同事了。', '同事把你叫走了。']:
+            self.assertEqual(shift.apply(json.dumps(dict(voice='我有点遗憾。', continuation=extra))),
+                             '我有点遗憾。')
+        for recant in ('是反话。', '刚才那句收回。'):
+            self.assertEqual(shift.apply(json.dumps(dict(voice='我有点遗憾。', continuation=recant))), '嗯。')

@@ -753,3 +753,11 @@ test('daily reaction fields need an admitted review, not a model decision', () =
   assert.doesNotMatch(conversationInstructions(archive, q, false, plan), /continuation/)
   assert.doesNotMatch(conversationInstructions(archive, q, true, {}), /continuation/)
 })
+
+test('a focused alternative asks about the speaker, not the embedded actor', async () => {
+  const { speechSubjects } = await import('../../aetheria_m0/live_transport.mjs')
+  for (const q of ['你说的是自己的感受还是你觉得我也心动了？', '你写的是比喻，还是觉得我已经出门了？']) {
+    assert.deepEqual(speechSubjects(q + '我说过吗？'), ['assistant', 'user'])
+  }
+  assert.deepEqual(speechSubjects('你说的是谁？'), [])
+})
