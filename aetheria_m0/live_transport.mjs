@@ -392,7 +392,13 @@ function instructions(archive, text, structured, guidance) {
     return chat + evidence + personalVoice
       + '直接说自己的偏好，可以不同意。用一两句聊天，不列分析。想象和事实分开，不替人加经历、感受或决定。计划不是结果，转述保留主体。'
   }
-  if (guidance?.mode === 'share' && sharing && !controlsRequested && !checkOutcome && !challenged) {
+  if (guidance?.mode === 'share' && !listening && !controlsRequested && !checkOutcome && !challenged &&
+      (sharing || (structured && !/[？?]|建议|帮我|为什么|怎么|请|分析|解释/u.test(text)))) {
+    if (structured) {
+      return chat + evidence
+        + '随口分享。只给 JSON {"voice":"","continuation":""}。voice 是你此刻想对朋友说的一句完整的话，写自己的感受、偏好或好奇，句末带标点。'
+        + '可只写这一句。continuation 可空，有兴致再接一个小细节。别复述，不替对方推断感受、动机、时长或结果。需要做不表示做过。不必每次都问。'
+    }
     return chat + evidence
       + '对方在随口分享。只接一个细节，第一句说自己的反应。别复述、分析或预设情节。确实好奇才轻轻问一句。'
       + '不从跨度猜投入、先后猜原因、计划猜结果，也不替人加动作、感受和想法。'

@@ -167,11 +167,88 @@ _AFFECT = re.compile(r'我(?:心里)?(?:也|还)?(?:很|挺|有点|有些|真)?(
                      + _FEELING.pattern + r'|想[笑哭])')
 
 
-def present_feeling(sentence):
-    # Share the same closed, object-free predicate with feedback review.
-    # No premise, reason, prior motive or named person can ride along.
-    return bool(sentence.endswith(('。', '！', '!'))
-                and _AFFECT.fullmatch(sentence[:-1].removesuffix('的')))
+def _remove_one(text, alternatives):
+    for prefix in alternatives:
+        if text.startswith(prefix):
+            return text[len(prefix):]
+    return text
+
+
+def praise_object(question, previous):
+    """Resolve a present appreciation separately from its follow-up question.
+
+    Only a direct evaluation can supply the omitted subject of a reaction.
+    A mention inside a report, question or withdrawn evaluation cannot.
+    """
+    if any(w in outside_quotes(question) for w in ('收回', '才怪', '反话', '不喜欢', '讽刺')):
+        return ''
+    quote = _TITLE.search(question)
+    if not quote:
+        return ''
+    word = quote[1] or quote[2] or quote[3]
+    if not word.strip() or len(word) > 40 or previous.count(word) != 1:
+        return ''
+    lead = question[:quote.start()]
+    rest = question[quote.end():]
+    sentence = re.split('[。！!?？；]', rest, 1)[0]
+    if rest[len(sentence):].startswith(('?', '？')):
+        return ''
+    if lead:
+        # Require a first-person matrix attitude. No third-party subject.
+        if not lead.startswith('我'):
+            return ''
+        attitude = _remove_one(lead[1:], ('特别', '真的', '很', '挺', '真', '好'))
+        verb = _remove_one(attitude, ('喜欢', '欣赏'))
+        if verb != attitude and verb in ('', '你说的', '你写的', '你用的', '你刚才说的', '你这个'):
+            return word
+    else:
+        comment = _remove_one(sentence.lstrip('，, '), ('这几个字', '这两个字', '这名字', '这个词', '这句'))
+        if _remove_one(comment, ('我特别', '我很', '真', '挺', '很', '我')) in (
+                '好', '妙', '好听', '喜欢', '欣赏', '有意思'):
+            return word
+    return ''
+
+
+def present_feeling(sentence, praise=''):
+    """Recognize an entire experience with a closed predicate.
+
+    Split off a *textual* stimulus only if the visible speaker supplied
+    it. Hearing with a free object is a perception claim, never an affect.
+    Inner-state metaphors require a mental locus, not just a first person.
+    """
+    if len(sentence) > 64 or not sentence.endswith(('。', '！', '!')):
+        return False
+    body = sentence[:-1]
+    stimulus, comma, state = body.partition('，')
+    if comma:
+        if not praise:
+            return False
+        trigger = _remove_one(stimulus.removeprefix('我'), ('听到', '听', '看到', '读到'))
+        if trigger == stimulus.removeprefix('我'):
+            return False
+        if trigger not in ('你说喜欢', '你这么说', '这句喜欢', '你这样说'):
+            return False
+        body = state if state.startswith('我') else '我' + state
+    elif praise and body.startswith('被夸得'):
+        body = '我' + body[3:]
+    if not body.startswith('我'):
+        return False
+    state = _remove_one(body[1:], ('现在', '此刻'))
+    state = _remove_one(state, ('听着', '听了', '读着'))
+    inner = state.startswith('心里')
+    state = state.removeprefix('心里')
+    if _AFFECT.fullmatch('我' + state.removesuffix('的')):
+        return True
+    state = _remove_one(state, ('也', '还', '倒', '先'))
+    state = _remove_one(state, ('挺', '很', '有点', '有些', '真'))
+    if state.removesuffix('的') in ('好奇', '欢喜', '期待', '想听', '惋惜', '心疼', '意外'):
+        return True
+    if state in ('笑了', '笑了一下', '笑起来了'):
+        return True
+    if inner:
+        change = _remove_one(state, ('一下子', '悄悄'))
+        return change.removesuffix('了一下').removesuffix('了') in ('亮', '暖', '轻', '软', '酸', '热', '松')
+    return False
 
 
 def endorsed_topic(previous, question, answer):

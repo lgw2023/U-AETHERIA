@@ -154,8 +154,9 @@ class WordingReview:
             return self.fallback()
         answer = self._checked_fields(decision, owner, reply)
         voice = fields.get('voice', '').strip()
-        if (voice and answer != self.fallback() and feedback(self.question)
-                and not _QUALIFIER.search(owner + reply) and meaning.present_feeling(voice)):
+        praise = meaning.praise_object(self.question, self.previous) if voice else ''
+        if (voice and answer != self.fallback() and (praise or feedback(self.question))
+                and not _QUALIFIER.search(owner + reply) and meaning.present_feeling(voice, praise)):
             return voice + answer
         return answer
 

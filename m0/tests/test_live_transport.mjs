@@ -744,3 +744,12 @@ test('a scoped pair can refer to the admitted reply without copying it', () => {
   assert.doesNotMatch(prompt('0123456789abcdef'), /逐字复制|天蓝/)
   assert.doesNotMatch(prompt('arbitrary instruction'), /arbitrary instruction|"reference"/)
 })
+
+test('daily reaction fields need an admitted review, not a model decision', () => {
+  const archive = { turns: [] }
+  const q = '今天我去过山脚了。'
+  const plan = { mode: 'share' }
+  assert.match(conversationInstructions(archive, q, true, plan), /"voice":"","continuation":""/)
+  assert.doesNotMatch(conversationInstructions(archive, q, false, plan), /continuation/)
+  assert.doesNotMatch(conversationInstructions(archive, q, true, {}), /continuation/)
+})

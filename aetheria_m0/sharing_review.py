@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from .meaning import _AFFECT, _FEELING
+from .meaning import _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
 from .utterance import Projection, fields
 from .wording_review import (
@@ -322,6 +322,8 @@ class SharingReview:
         return False
 
     def _unsafe(self, sentence):
+        if present_feeling(sentence):
+            return False
         if self.reacting:
             for quote in _QUOTED.finditer(sentence):
                 before = sentence[:quote.start()]
@@ -374,7 +376,7 @@ class SharingReview:
             # the complement for additional claims, keeping its scope.
             if self._present_choice(clause):
                 continue
-            if self.reacting and re.search(r'你(?:一定|肯定|已经|显然)', clause):
+            if re.search(r'你(?:一定|肯定|已经|显然)', clause):
                 return True
             # An isolated predicate between a topic and an assessment
             # introduces a property, even when the topic itself is known.
@@ -529,6 +531,10 @@ class SharingReview:
         # from its elaboration. A bare reaction needs no claim about the
         # owner or endorsement of a quote. Keep its degree and subject.
         opening, comma, continuation = draft.partition('，')
+        if (comma and continuation and present_feeling(opening + '。')
+                and not self._reversal(continuation) and not _unsafe_frame(continuation)
+                and not _QUALIFIER.search(continuation) and not _NEG.match(continuation)):
+            return opening + '。'
         if (self.reacting and comma and continuation and not _QUALIFIER.search(draft)
                 and not _NEG.search(draft) and not _PAST.search(draft)
                 and not _CAUSE.search(draft) and not _HABIT.search(draft)
@@ -594,8 +600,6 @@ class SharingReview:
         interpretation are subject to the same factual and scope checks.
         A dependent continuation cannot outlive a rejected first act.
         """
-        if not self.reacting:
-            return Projection(self.apply(draft), draft)
         if any(key in draft for key in ('voice:', 'voice：', 'continuation:', 'continuation：')):
             return Projection('嗯。')
         if not any(c in draft for c in '{}[]`'):
@@ -603,6 +607,8 @@ class SharingReview:
             opening, sep, tail = draft.strip().partition('。')
             if sep and tail.strip() and self._reversal(tail.strip()):
                 return Projection('嗯。', draft)
+            if not self.reacting:
+                return Projection(self.apply(draft), draft)
             if (sep and tail.strip().startswith(('我想', '我还想', '我在想'))
                     and self.apply(opening + sep) == opening + sep and not _STORAGE.search(opening)):
                 if self._scene(tail.strip()):
@@ -615,7 +621,8 @@ class SharingReview:
             return Projection('嗯。')
         voice, tail = (record[k].strip() for k in ('voice', 'continuation'))
         speech = voice + tail
-        if (not voice or len(speech) > 300 or any(c in speech for c in '{}[]`')
+        if (not voice or len(speech) > 300
+                or any(k in speech for k in ('voice:', 'voice：', 'continuation:', 'continuation：')) or any(c in speech for c in '{}[]`')
                 or any(x and not x.endswith(('。', '！', '？', '!', '?', '…')) for x in (voice, tail))
                 or any(not outside_quotes(x) for x in (voice, tail) if x)):
             return Projection('嗯。')
@@ -624,6 +631,18 @@ class SharingReview:
         scope = tail.removeprefix('不过').removeprefix('但是')
         if tail and (self._reversal(tail) or _QUALIFIER.match(scope) or _unsafe_frame(scope)):
             return Projection('嗯。', speech)
+        if not self.reacting:
+            # A daily update does not endorse a quotation. Field boundaries
+            # protect a complete reaction only, never its missing premise.
+            if self._unsafe(voice) or _STORAGE.search(voice):
+                return Projection(self.apply(voice), speech)
+            if not tail:
+                return Projection(self.apply(voice), speech)
+            if self._unsafe(tail) or _STORAGE.search(tail):
+                if _NEG.match(scope) or _QUALIFIER.search(voice):
+                    return Projection('嗯。', speech)
+                return Projection(self.apply(voice), speech)
+            return Projection(self.apply(speech), speech)
         first = self.apply(voice)
         if first != voice or _STORAGE.search(voice):
             # A safe extraction still needs the surrounding scope.
