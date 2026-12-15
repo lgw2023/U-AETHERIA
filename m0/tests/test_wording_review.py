@@ -360,3 +360,13 @@ class DecisionTests(unittest.TestCase):
         for prior, visible in [('然后呢？', True), ('签了。', False), ('签了。然后呢？', False)]:
             p = plan_review('你上句说办完了吗？', {'turns': [turn('我准备去。', prior)]})
             self.assertEqual(prior in p.apply('我说的是“办完了”。'), visible)
+
+    def test_stance_after_a_rejected_sentence_needs_its_own_scope(self):
+        p = plan_review('我喜欢“青色”。想听你唱两句。', {'turns': [turn('取个名字。', '青色。')]})
+        opening = '你一定很高兴。'
+        voice = '现在我确实挺想唱的。'
+        self.assertEqual(p.apply(opening + voice + '你已经拍了一张照片。'), voice)
+        for draft in (opening + voice + '才怪。', '如果你一定很高兴。' + voice,
+                      '你一定很高兴。“' + voice + '”', opening + '现在我挺想去旅游的。',
+                      opening + '现在我挺想你唱的。', opening + '以前我挺想唱的。'):
+            self.assertNotEqual(p.apply(draft), voice)

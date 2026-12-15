@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 import re
 
+from .speech import outside_quotes
 from .wording_review import (
     _ATTRIBUTED, _QUALIFIER, _QUOTED, _REPORT, approved_reference, conflicting_quote,
     feedback, resumed_sharing, supported,
@@ -136,6 +137,43 @@ class SharingReview:
     last_reply: str = ''
     anchor: int | None = None
     single_quote: bool = False
+    current_topic: str = ''
+
+    def _independent_statement(self, sentence, draft):
+        """Reconsider a complete present stance after an unrelated rejection.
+
+        A fronted time adjunct belongs to the speaker. Normalize only for
+        validation, and deliver the original span. An embedded quote or
+        conditional cannot supply the speaker, object or scope boundary.
+        """
+        text = sentence.strip()
+        if not self.reacting or not text.endswith(('。', '！', '!')) or draft.count(text) != 1:
+            return False
+        outer = outside_quotes(draft)
+        before, found, after = outer.partition(text)
+        if (not found or not before.rstrip().endswith(('。', '！', '!'))
+                or _QUALIFIER.search(outer) or _unsafe_frame(outer)
+                or _REPORT.search(_SEPARATOR.split(before.rstrip()[:-1])[-1])
+                or _NEG.match(after.lstrip())):
+            return False
+        body = text[:-1]
+        for adverb in ('目前', '此刻', '现在'):
+            if body.startswith(adverb):
+                body = body[len(adverb):]
+                break
+        if not body.startswith('我') or not body[1:]:
+            return False
+        predicate = body[1:].removeprefix('确实')
+        stance = '我' + predicate
+        if _AFFECT.fullmatch(stance):
+            return True
+        choice = _CHOICE.fullmatch(stance)
+        if not choice or not self._present_choice(stance) or self._unsafe(stance):
+            return False
+        obj = choice[1].removesuffix('的')
+        return (bool(obj) and obj in self.current_topic
+                and not any(check.search(body) for check in
+                            (_NEG, _DETAIL, _STORAGE, _UNRELIABLE, _CAUSE, _RESULT, _PAST)))
 
     def _present_choice(self, phrase):
         """An attitude's object may be a proposal, not a completed act.
@@ -536,6 +574,8 @@ class SharingReview:
                     elif tail and (self._standalone(opening.strip()) or self._topic_opinion(sentence, opening)):
                         kept.append(opening.strip() + '。')
                 dropped = True
+            elif dropped and not kept and self._independent_statement(sentence, draft):
+                kept.append(sentence.strip())
             elif (not dropped or _OPEN.search(sentence.strip()) or _neutral_question(sentence.strip())
                   or _SYMPATHY.fullmatch(sentence.strip())
                   or _CONCERN.fullmatch(sentence.strip())
@@ -603,7 +643,8 @@ def sharing_review(text, archive):
         ref = approved_reference(text, turns)
         return SharingReview(tuple(_parts(latest)), (), True, ref[1] if ref else None,
                              personal, last_reply, ref[0] if ref else None,
-                             single_quote=len(list(_QUOTED.finditer(text))) == 1)
+                             single_quote=len(list(_QUOTED.finditer(text))) == 1,
+                             current_topic=outside_quotes(text))
     if not text or len(text) > 150:
         return None
     if resumed_sharing(text) and not _SKIP.search(text):
