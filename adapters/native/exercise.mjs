@@ -101,6 +101,17 @@ export async function exercise(o,advance,log,stale,pet) {
     await wait('new grant',p=>p.audit.load);
     await wait('new voice',p=>p.channels?.mouth?.[0]>.1);
     await idle();
+    // Replace an audible operation while the old expression is still visible.
+    await submit('我看见一只蓝色的风筝。');
+    await ready();
+    await ui('input',{text:'出门吧。'});
+    const prior=await wait('open',p=>p.position>.35&&p.channels?.mouth?.[0]>.55);
+    await ui('send');
+    const closed=await advance();
+    if(closed.channels?.mouth?.[0]>0 || closed.playback===prior.playback)
+      throw Error('retired mouth survived new submit');
+    await speech();
+    await idle();
     await submit('画完了。');
     await wait('generating',p=>p.audit.generating);
     await menu('hide');

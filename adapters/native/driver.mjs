@@ -125,7 +125,7 @@ class Owner {
     if(!a)return;
     // The display watchdog can beat onended while a pose is in flight.
     // Keep one identity-bound terminal report until the next product poll.
-    if(reason==='expired') this.expiration={...a.id,kind:'expired'};
+    if(reason==='expired'||reason==='changing') this.expiration={...a.id,kind:'expired'};
     this.active=null;
     a.resume?.();
     log('stopAccepted',{...a.id,reason,clock:a.ctx?.currentTime,started:!!a.started});

@@ -978,7 +978,14 @@ class Interactive(Companion):
                 b.scope = None
             self.motion.cancel()
             self.pending_receipt = None
-        if msg.get("control") == "stop":
+        # Chat can retire media before its replacement projection is ready.
+        # A late terminal packet then correctly fails the identity check above,
+        # but the previous aperture must not survive the loss of its own grant.
+        grant = host.media
+        lost_playback = b.playback and (
+            not grant or grant["id"]["playback"] != b.playback
+        )
+        if lost_playback or msg.get("control") == "stop":
             b.invalidate()
             if self.motion.speaking:
                 self.motion.finish()
