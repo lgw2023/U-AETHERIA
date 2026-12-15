@@ -4,7 +4,7 @@ import re
 
 from .expression import (
     addresses_character, alternatives, described_object, dialogue_parts, event_interest,
-    event_response, exchange, named_choice, stance,
+    event_response, exchange, named_choice, stance, discourse, role_slot, curiosity_object,
 )
 from .meaning import _AFFECT, _FEELING, present_feeling
 from .speech import outside_quotes
@@ -184,9 +184,21 @@ class SharingReview:
         # speaker does not entail a transfer by the listener.
         if exchange and re.fullmatch(r'我(?:正)?在把[一-鿿]{1,12}(?:让|留|送)给你。', line) and not set(line[1:-2]).intersection('你我他她了过'):
             return not any(x in line for x in ('看见', '听见', '看到', '听到', '保存', '记住'))
+        if exchange and line.endswith(('！', '!')) and '你别' in line:
+            address, _, imperative = line[:-1].partition('你别')
+            if (address in ('', '喂，', '嘿，') and imperative.isalpha()
+                    and not set(imperative).intersection('你他她了过') and not _DETAIL.search(imperative)):
+                return True
         if _RESULT.search(line):
             return False
         for sentence in _END.findall(line):
+            if (exchange and sentence.endswith(('？', '?')) and not _DETAIL.search(sentence)
+                    and not any(w in sentence for w in ('听见', '看见', '收到', '记得', '知道', '当时'))
+                    and all(self._dialogue_role(c) or (
+                        c.startswith(('谁', '我')) and c.count('你') == 1
+                        and not set(c).intersection('他她') and c.index('你') > 1)
+                        for c in _SEPARATOR.split(sentence.rstrip('？?')))):
+                continue
             if (exchange and sentence.startswith(('你怎么', '你想', '你愿意')) and sentence.endswith(('？', '?'))
                     and sentence[:-1].isalpha() and not set(sentence[1:]).intersection('你我他她了过')
                     and not _DETAIL.search(sentence)):
@@ -873,9 +885,9 @@ class SharingReview:
         if self.dialogue and tail:
             # The invitation selects the fictional scope. Both role slots
             # must be independent quoted lines; never deliver half a pair.
-            pair = [_QUOTED.fullmatch(part) for part in (voice, tail)]
-            if all(pair) and all(self._valid_line(q[q.lastindex], exchange=True) for q in pair):
-                return voice + tail
+            pair = [role_slot(part, self.current_topic, _QUOTED) for part in (voice, tail)]
+            if all(pair) and all(self._valid_line(q.text[1:-1], exchange=True) for q in pair):
+                return ''.join(q.text for q in pair)
             return None
         if self.dialogue and not tail:
             pair = exchange(voice, _QUOTED, self.current_topic)
@@ -927,6 +939,11 @@ class SharingReview:
                 return Projection(line, speech)
             if _QUOTED.fullmatch(voice) and _QUOTED.fullmatch(tail):
                 return Projection('嗯。', speech)
+        if (not self.reacting and not self.occasion and len(speech) <= 300 and voice.endswith(('。', '？', '?'))
+                and not _QUALIFIER.search(tail) and not self._reversal(tail) and not _unsafe_frame(tail)
+                and not _NEG.match(tail) and not _STORAGE.search(speech)
+                and curiosity_object(voice, self.current) and self._unsafe(voice)):
+            return Projection(voice, speech)
         if self.occasion and self.current and not tail and event_interest(voice, self.current[0], self.goal, self.season):
             return Projection(voice, speech)
         if (self.dialogue and not tail and len(voice) <= 160 and not set(voice).intersection('{}[]`')
@@ -1021,7 +1038,7 @@ class SharingReview:
         # A shorter replacement can still contain the same number of sentences.
         kept = []
         dropped = False
-        for sentence in _END.findall(draft):
+        for sentence in discourse(draft):
             if self.reacting and self._copied_roles(sentence):
                 dropped = True
                 continue

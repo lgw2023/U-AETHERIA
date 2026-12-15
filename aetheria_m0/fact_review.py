@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
+from .speech import outside_quotes
 from .utterance import Projection, fields
 from .progress_event import lookup, visible_phases, MOTIVE, ABSENCE, OCCASION_PREFIX
 from .wording_review import WordingReview, appreciation, direct_feedback, disputed, feedback, quoted_attitude, wording_review
@@ -219,7 +220,13 @@ class DeliveryReview:
     def project(self, draft):
         if isinstance(self.content, SharingReview):
             result = self.content.project(draft)
-            return Projection(self._read_only(result.text), result.spoken)
+            delivered = self._read_only(result.text)
+            # No sub-review may turn a literal or a character's line into
+            # an unfinished assertion. Keep only whole outer utterances.
+            if delivered and not outside_quotes(delivered):
+                from .expression import discourse
+                delivered = ''.join(discourse(delivered)).strip() or '嗯。'
+            return Projection(delivered, result.spoken)
         result = self.content.apply(draft) if self.content else draft
         return Projection(self._read_only(result))
 

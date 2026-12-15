@@ -228,3 +228,74 @@ def described_object(topic, sources):
     return any(s.endswith(('两' + unit + noun, '几' + unit + noun)) and
                '一' + unit + verb + '的是' + value in sources[i+1:i+3]
                for i, s in enumerate(sources))
+
+
+def discourse(text):
+    """Yield original complete units. Sentence punctuation inside an
+    attributed line does not close the enclosing speech act.
+    """
+    from .speech import _QUOTES
+    start = 0
+    stack = []
+    for i, char in enumerate(text):
+        if stack and char == stack[-1]:
+            stack.pop()
+        elif char in _QUOTES:
+            stack.append(_QUOTES[char])
+        elif not stack and char in '。！？!?；;\n':
+            if text[start:i].strip():
+                yield text[start:i+1]
+            start = i + 1
+    if not stack and text[start:].strip():
+        yield text[start:]
+
+
+def role_slot(text, invitation, quote):
+    """Resolve the optional speaker of a single quoted direct utterance
+    from the invitation itself. Do not extract nested or attributed fact.
+    """
+    spans = list(quote.finditer(text))
+    if len(spans) != 1 or spans[0].end() != len(text) or not outside_quotes(text):
+        return None
+    span, = spans
+    lead = text[:span.start()]
+    if not lead:
+        return Act(span[0], 'character', 'character', 'direct', invitation)
+    if not lead.endswith(('：', ':')):
+        return None
+    # An optional introduction has no speech content of its own.
+    intro, sep, label = lead[:-1].rpartition('：')
+    if sep and intro not in ('好，我试着写', '我这样写', '可以', '好'):
+        return None
+    if not label or label[-1] not in '说喊问答':
+        return None
+    label = label[:-1].removesuffix('道')
+    for size in range(min(8, len(label)), 1, -1):
+        speaker = label[:size]
+        if (speaker in invitation and speaker.isalpha() and not set(speaker).intersection('你我他她')
+                and re.fullmatch(r'先?(?:[一-鿿]{1,3}地)?', label[size:])):
+            return Act(span[0], speaker, 'character', 'direct', invitation)
+    return None
+
+
+def curiosity_object(voice, sources):
+    """An embedded wh-question with no participant, possession or result.
+    Bind the entire object head to this turn, not a matching prior event.
+    """
+    head, sep, complement = voice.rstrip('。？?').partition('好奇')
+    if not sep or not present_feeling(head + sep + '。'):
+        return None
+    # Determine the object before interpreting tense on the subordinate
+    # verb. Only the unknown contents are in question here.
+    topic, predicate, what = complement.partition('装')
+    if not predicate or what not in ('什么', '着什么', '的是什么'):
+        return None
+    topic = topic.removesuffix('都').removesuffix('原来')
+    if not topic.startswith(('那', '这')) or len(topic) < 4 or not topic.isalpha():
+        return None
+    noun = topic[2:]
+    for source in sources:
+        if (source.endswith(noun) and '一' + topic[1] in source and
+                not any(x in source for x in ('不', '没', '要是', '假如', '听说', '可能'))):
+            return Act(voice, 'assistant', noun, 'question', source)
+    return None

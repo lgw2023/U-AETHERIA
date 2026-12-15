@@ -102,3 +102,13 @@ class ExpressionTests(unittest.TestCase):
         self.assertEqual(p.apply(speech(v)), v)
         for bad in (v.replace('夏天', '秋天'), v.replace('茉莉', '百合'), v.replace('闻起来', '摘了以后')):
             self.assertNotEqual(p.apply(speech(bad)), bad)
+
+    def test_quoted_turn_boundary(self):
+        from aetheria_m0.expression import discourse
+        parts = ['小猫说：“你听！雨停了？”', '小狗没回答。']
+        self.assertEqual(list(discourse(''.join(parts))), [''.join(parts)])
+        self.assertEqual(list(discourse('风停了。“你听！')), ['风停了。'])
+        p = plan_review('我喜欢“口袋”。给两只书包写句对白吧。', history('小书包。', '一个口袋。'))
+        first, second = '“你别丢下我！”', '“谁丢下你了，我也在等你啊？”'
+        self.assertEqual(p.apply(speech('书包先喊：' + first, second)), first + second)
+        self.assertNotIn(first, p.apply(speech('你昨天说：' + first, second)))
