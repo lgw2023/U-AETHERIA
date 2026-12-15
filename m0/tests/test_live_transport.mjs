@@ -714,3 +714,14 @@ test('alternative participants do not displace the speaker of a reported phrase'
   assert.deepEqual(speechSubjects('你说他要去，是他讲过的，还是你推的？'), [])
   assert.deepEqual(speechSubjects('你说等车，是举例，还是她提过车？'), ['third'])
 })
+
+test('a source citation and an interpretation have different jobs from a present preference', () => {
+  const turns = [{ entries: [{ role: 'user', text: '给它取名。' }, { role: 'assistant', text: '向阳。' }] }]
+  const ask = (q, options) => conversationInstructions({ ...doc, turns }, q, true, options)
+  const answer = ask('你说向阳，是在比喻吗？', { mode: 'verify', targets: ['assistant'] })
+  assert.match(answer, /source 负责引述。self 负责解释/)
+  assert.doesNotMatch(answer, /向阳/)
+  const preference = ask('你自己喜欢哪个？', { delivery: 'original' })
+  assert.match(preference, /不猜当时.*此刻的喜好/)
+  assert.doesNotMatch(preference, /source 负责引述/)
+})

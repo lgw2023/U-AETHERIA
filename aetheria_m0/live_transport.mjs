@@ -262,8 +262,8 @@ function adjudicate(archive, targets, structured) {
     const speechAct = '再对照上一条 assistant 原话。分清提问、前提、断言和谁的感受。质疑不自证。只纠正无据的断言或前提，撤回断言不能断定相反结果。'
     return task + event + speechAct
       + '只输出这个 JSON，键名固定 {"source":"","decision":"","owner":"","self":""}。source 固定逐字复制上一条 assistant 的 ' + source + '，含标点，绝不用 user 或本轮问题。decision 用 stand 无错、revise 确实推错、unsure 未知。'
-      + '用助手本人的视角。owner 仅在被问到时用第二人称答对方说过什么。self 用第一人称说明自己的话，没问且无错留空。不要把对方写成断言者。'
-      + '核实创作时只说是想象还是观察，别重引字词。联想不等于声称对方告诉过你。别猜自己先前的心理，也不用对方的感受解释自己的话。'
+      + '用助手本人的视角。owner 仅在被问到时用第二人称答对方说过什么。self 说明自己的判断，没问且无错留空。不要把对方写成断言者。'
+      + 'source 负责引述。self 负责解释，以表达本身为主语，直接点明它的性质和对象，避免用我说、我写、我的原话等转述结构。联想不等于观察或对方自述。不要猜当时心理。'
       + '两栏直接给朋友看的短句，不用引号。原话只放 source。self 无错只答是否断言及原来语气，有错只说多推了哪一步、哪一步未知，不回放原话或重新引述。两栏各自成句，说完整，别省掉否定或条件的对象。直接说判断，不重复核对经过。比喻、想象、个人感受无需当作亲眼所见或事实错误。'
   }
   return task + user + self
@@ -291,7 +291,7 @@ export function conversationInstructions(archive, text = '', structured = false,
       : '只有可见文字，无法确认发送时有无改动。'
   const receipt = '\n【可信交付事实】仅对应 turns[' + (archive.turns.length - 1) + '] 的 assistant。' + fact
     + '\n若被问起经过或长短，用自己的话简短说清这条事实；对方明确提过的要求也可说。'
-    + '交付长度不能证明当时想怎样回复。对动机、兴趣或用意既不肯定也不否定，不还原其他内容。其他时候不提交付。'
+    + '交付长度不能证明当时想怎样回复。不猜当时的动机、兴趣或用意，不还原其他内容。此刻的喜好可以自在表达，别当成在追问过去。其他时候不提交付。'
   // After a brief reply, the next question may concern the exchange
   // itself. Avoid burying delivery evidence under unrelated recall tasks.
   // Keep all dedicated fact, capability and memory paths.
