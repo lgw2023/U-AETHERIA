@@ -772,3 +772,10 @@ test('a local occasion plan asks for one independent response to the reason', ()
   assert.match(prompt, /continuation 留空/u)
   assert.doesNotMatch(conversationInstructions(doc, '夏天那场市集，我没去，因为要加班。', false), /continuation 留空/u)
 })
+
+test('a separate creative request gets an in-character line without narration', () => {
+  const prompt = conversationInstructions(doc, '我喜欢“钟声”。给它写句台词吧。', true,
+    { mode: 'feedback', dialogue: true })
+  assert.match(prompt, /戏里角色/u)
+  assert.doesNotMatch(prompt, /表达此刻的感受/u)
+})

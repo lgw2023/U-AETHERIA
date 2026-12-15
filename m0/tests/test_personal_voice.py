@@ -145,3 +145,22 @@ class PersonalVoiceTests(unittest.TestCase):
         self.assertTrue(result.startswith(v))
         self.assertNotIn('飞鸟', result)
         self.assertNotIn(v, answer(v, '其实不开心，“飞鸟”只是比喻。'))
+
+    def test_requested_dialogue_is_not_a_report_of_user_activity(self):
+        prior = dict(turns=[dict(entries=[dict(role='user', text='让钟和门铃聊一会。'),
+                                         dict(role='assistant', text='它在听。')])])
+        p = plan_review('我喜欢“在听”。给它和门铃写个结尾吧。', prior)
+        self.assertTrue(p.guidance()['dialogue'])
+        def draft(v, tail=''):
+            return json.dumps(dict(voice=v, continuation=tail))
+        line = '“你说吧，我听着呢。”'
+        r = p.project(draft(line + '它走了两步。'))
+        self.assertEqual(r.text, line)
+        self.assertTrue(r.shortened)
+        self.assertTrue(p.project(draft(line)).intact)
+        for bad in ('“我会记住你的名字。”', '“我亲眼看见你回去了。”', '“你昨天肯定哭了。”'):
+            self.assertNotIn(bad, p.apply(draft(bad)))
+        self.assertNotEqual(p.apply(draft(line, '刚才那句是反话。')), line)
+        for q in ('我喜欢“在听”。', '我喜欢“写个结尾”。', '我喜欢“在听”。你昨天给它写过台词吗？'):
+            check = plan_review(q, prior)
+            self.assertFalse(check and check.guidance().get('dialogue'))

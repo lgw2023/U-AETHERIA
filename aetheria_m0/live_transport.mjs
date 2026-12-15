@@ -383,6 +383,10 @@ function instructions(archive, text, structured, guidance) {
     : text.length <= 180 && /喜欢|欣赏|认同|赞同|同意|反感|反对|收回/u.test(outsideQuotes(text)) && /[“「‘"]/u.test(text)
   if (reacting && !listening && !controlsRequested &&
       !/请|帮我|为什么|到底|我有说|你有说|建议|分析|翻译|打扰/u.test(text)) {
+    if (structured && guidance?.dialogue === true) {
+      return chat + evidence
+        + '对方想接着创作。只给 JSON {"voice":"","continuation":""}。voice 写一句戏里角色直接说的台词，用中文双引号括起来，标点在引号内。不要旁白、说明、回顾或现实判断。continuation 留空。'
+    }
     const i = guidance?.anchor
     const anchored = Number.isInteger(i) && i >= 0 && archive.turns[i]?.entries.some(e => e.role === 'assistant')
     // Only the reviewed worker buffers and projects these two acts.
@@ -405,7 +409,7 @@ function instructions(archive, text, structured, guidance) {
       // Respond to the update itself. No narrative completion is needed.
       return chat + evidence
         + '对方在分享一件事的缘由，回应当下就好。只给 JSON {"voice":"","continuation":""}。'
-        + 'voice 是你自己的反应，用我开头，只说一句完整的短话。可以喜欢某样东西、遗憾或好奇。直接说，不复述背景，不补情节。'
+        + 'voice 只写你此刻最想说的第一人称感受或好奇。第一个字是我，不用逗号，不复述对方，不猜对方的想法和行动。'
         + '意愿和需要都不证明做过。此轮不展开，continuation 留空。'
     }
     if (structured) {

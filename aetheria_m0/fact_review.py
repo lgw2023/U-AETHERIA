@@ -189,6 +189,8 @@ class DeliveryReview:
                         feedback=feedback(self.content.question),
                         **({"reference": self.content.reference} if self.content.reference else {}))
         if isinstance(self.content, SharingReview):
+            if self.content.dialogue:
+                return dict(mode='feedback', anchor=self.content.anchor, dialogue=True)
             if self.content.reacting:
                 return dict(mode='feedback', anchor=self.content.anchor)
             if self.content.occasion:

@@ -133,6 +133,43 @@ class SharingReview:
     current_topic: str = ''
     occasion: bool = False
 
+    @property
+    def dialogue(self):
+        # Only the outer, separate request can open a fictional turn.
+        # A title, a report or an invitation to verify a quote cannot.
+        if not self.reacting or not self.last_reply or not self.single_quote:
+            return False
+        outer = self.current_topic
+        _, stop, request = outer.partition('。')
+        return bool(stop and request.startswith(('给', '请', '帮', '写', '编', '来'))
+                    and any(w in request for w in ('台词', '对白', '结尾', '对话'))
+                    and not _QUALIFIER.search(outer) and not _REPORT.search(request)
+                    and not _STORAGE.search(request) and not _PAST.search(request))
+
+    def _line(self, voice, tail):
+        """Keep one self-contained fictional line, never the stage direction.
+
+        Permit only a direct utterance with no surrounding attribution.
+        Even in a play, the system cannot confirm a memory action,
+        describe a prior observation or assert the listener's state.
+        """
+        quoted = _QUOTED.match(voice)
+        if not self.dialogue or not quoted:
+            return None
+        line = quoted[quoted.lastindex]
+        rest = voice[quoted.end():] + tail
+        if (not 1 < len(line) <= 64 or not line.endswith(('。', '！', '？', '!', '?'))
+                or outside_quotes(line) != line or self._reversal(rest) or _unsafe_frame(rest)
+                or _QUALIFIER.match(rest) or _NEG.match(rest)
+                or any(check.search(line) for check in
+                       (_STORAGE, _PAST, _REPORT, _HABIT, _CAUSE, _RESULT, _DURATION))
+                or any(word in line for word in ('亲眼', '亲耳', '昨天', '刚才', '已经', '肯定', '一定'))
+                or any('你' in clause and not clause.endswith(('吧', '吗', '呢'))
+                       for clause in _SEPARATOR.split(line))
+                or _FEELING.search(line) and '你' in line):
+            return None
+        return quoted[0]
+
     def _independent_statement(self, sentence, draft):
         """Reconsider a complete present stance after an unrelated rejection.
 
@@ -706,6 +743,8 @@ class SharingReview:
             opening, sep, tail = draft.strip().partition('。')
             if sep and tail.strip() and self._reversal(tail.strip()):
                 return Projection('嗯。', draft)
+            if self.dialogue and _QUOTED.match(draft):
+                return Projection(self._line(draft, '') or '嗯。', draft)
             if not self.reacting:
                 return Projection(self.apply(draft), draft)
             if (sep and tail.strip().startswith(('我想', '我还想', '我在想'))
@@ -722,9 +761,12 @@ class SharingReview:
         speech = voice + tail
         if (not voice or len(speech) > 300
                 or any(k in speech for k in ('voice:', 'voice：', 'continuation:', 'continuation：')) or any(c in speech for c in '{}[]`')
-                or any(x and not x.endswith(('。', '！', '？', '!', '?', '…')) for x in (voice, tail))
+                or any(x and not x.endswith(('。', '！', '？', '!', '?', '…'))
+                       and not (self.dialogue and _QUOTED.fullmatch(x)) for x in (voice, tail))
                 or any(not outside_quotes(x) for x in (voice, tail) if x)):
             return Projection('嗯。')
+        if self.dialogue and _QUOTED.match(voice):
+            return Projection(self._line(voice, tail) or '嗯。', speech)
         # A concessive link qualifies the continuation, not necessarily
         # the preceding act. A reversal or conditional still binds both.
         scope = tail.removeprefix('不过').removeprefix('但是')
