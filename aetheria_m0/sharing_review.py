@@ -172,14 +172,31 @@ class SharingReview:
         if not _DURATION.search(clause):
             return False
         claim = clause.rstrip('。！？!?了呢啊吧呀').removeprefix('你')
-        if not self.reacting and not re.search(r'只|才|就|用|剩|实际|真正|一共|都在|连续|花|整整', claim):
+        if not self.reacting and not clause.startswith('你') and not re.search(r'只|才|就|用|剩|实际|真正|一共|都在|连续|花|整整', claim):
             return False
         # Never match a substring inside someone else's action, or
         # reuse the half of a correction the speaker has disowned.
-        candidates = self.personal if self.reacting and clause.startswith('你') else self.current
+        candidates = self.personal if clause.startswith('你') else self.current
         return not any(claim == src.rstrip('了呢啊吧呀') and not _NEG.search(src)
                        and not re.search(r'打算|准备|计划|可能|想要|将要|本来|原定', src)
                        for src in candidates)
+
+    def _grounded_question(self, clause):
+        # Separate the asserted time anchor from the unknown dimension.
+        # Only a current, explicit first-person action licenses that anchor.
+        if not clause.endswith(('？', '?')):
+            return False
+        for marker in ('之后', '以后', '的时候', '那会儿'):
+            event, sep, question = clause[:-1].partition(marker)
+            if not sep or not question or not _QUESTION_HEAD.fullmatch(question):
+                continue
+            event = event.removeprefix('你').removesuffix('了')
+            if len(event) < 2 or not question.startswith(('感觉', '怎么样', '如何')):
+                continue
+            if any(line.rstrip('了') == event and not _NEG.search(line) and not _SCOPE_EVENT.search(line)
+                   for line in self.personal):
+                return True
+        return False
 
     def _unsafe(self, sentence):
         # Generating chat text cannot issue a memory receipt.
@@ -198,6 +215,8 @@ class SharingReview:
         for index, part in enumerate(parts):
             clause = _normalize(part.strip())
             if not clause:
+                continue
+            if self._grounded_question(clause):
                 continue
             if self._unsupported_duration(clause):
                 return True
@@ -401,11 +420,22 @@ def sharing_statement(text):
                   '', _INVITATION.sub('', text))
 
 
+_SCOPE_EVENT = re.compile(r'打算|准备|计划|决定|想|要|将|可能|应该|说|问|愿意|答应|如果|假如|希望')
+
+
+def _personal_actions(text):
+    for clause in _SEPARATOR.split(text):
+        # Require an explicit first-person subject, including common
+        # time adjuncts. Do not erase embedded actors in reported speech.
+        actor = re.match(r'^(?:这次|这回|今天|刚才|后来)?我(.+)$', clause)
+        if actor and '我' not in actor[1] and not _SCOPE_EVENT.search(actor[1]):
+            yield from _parts(actor[1])
+
+
 def sharing_review(text, archive):
+    latest = _REPAIR.split(text)[-1]
     if feedback(text):
-        latest = _REPAIR.split(text)[-1]
-        personal = tuple(part for clause in _SEPARATOR.split(latest) if clause.startswith('我')
-                         for part in _parts(clause))
+        personal = tuple(_personal_actions(latest))
         return SharingReview(tuple(_parts(latest)), (), True,
                              approved_wording(text, archive.get('turns', ())), personal)
     if not text or len(text) > 150:
@@ -427,4 +457,5 @@ def sharing_review(text, archive):
         evidence.extend(reversed(list(_parts(line))))
         if _REPAIR.search(line):
             break
-    return SharingReview(tuple(_parts(text)), () if _REPAIR.search(text) else tuple(evidence))
+    return SharingReview(tuple(_parts(text)), () if _REPAIR.search(text) else tuple(evidence),
+                         personal=tuple(_personal_actions(latest)))

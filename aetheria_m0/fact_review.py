@@ -129,7 +129,10 @@ class DeliveryReview:
             if _STORAGE.search(sentence):
                 break
             prefix.append(sentence)
-        return ''.join(prefix).strip() or '我没有操作记忆。'
+        kept = ''.join(prefix).strip()
+        if kept.endswith(('；', ';')):
+            kept = kept[:-1] + '。'
+        return kept or '我没有操作记忆。'
 
 
 def plan_review(text, archive):

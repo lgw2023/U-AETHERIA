@@ -179,3 +179,14 @@ class SpeechFocusTests(unittest.TestCase):
             claim = '我已经' + op + '了。'
             for q in ('能' + op + '这条记忆吗？', '我有说过这件事吗？'):
                 self.assertNotIn(claim, plan_review(q, history).apply(claim))
+
+    def test_temporal_question_requires_an_attested_action(self):
+        for action in ('登顶', '下车', '进场'):
+            draft = action + '之后感觉怎么样？'
+            for source in ('我今天终于到了，这次我', '这次我没', '这次我打算', '这次同事'):
+                p = plan_review(source + action + '了。', {})
+                self.assertIsNotNone(p)
+                self.assertEqual(p.apply(draft) == draft, source.startswith('我今天'))
+        p = plan_review('后来我又去了那家面馆，这次我进去了。', {})
+        self.assertEqual(p.apply('进去之后感觉怎么样？'), '进去之后感觉怎么样？')
+        self.assertNotEqual(p.apply('坐下之后感觉怎么样？'), '坐下之后感觉怎么样？')
