@@ -1,6 +1,7 @@
 // Diagnostic only. In-band identity in the same BGRA upload as the frame.
 // 8-bit magic, 24-bit sequence and inverted copy. No snapshots retained.
 #import <CoreMedia/CoreMedia.h>
+#import <zlib.h>
 #import <CoreVideo/CoreVideo.h>
 #import <mach/mach_time.h>
 static void markFrame(void *base, size_t stride, NSUInteger seq) {
@@ -41,6 +42,9 @@ static NSInteger readMark(CVPixelBufferRef b) {
 @end
 @implementation WindowStream {
     SCStream *_stream;
+    NSMutableData *_archive;
+    dispatch_queue_t _disk;
+    dispatch_semaphore_t _space;
     dispatch_queue_t _samples;
 }
 - (void)stream:(SCStream *)stream didStopWithError:(NSError *)error {
@@ -61,7 +65,7 @@ static NSInteger readMark(CVPixelBufferRef b) {
     if (status.integerValue == SCFrameStatusComplete && CMSampleBufferIsValid(sample))
         seq = readMark(CMSampleBufferGetImageBuffer(sample));
     // Bounded diagnostic readback of the candidate window only. No desktop fallback.
-    if (seq > 0 && seq <= 1250) {
+    if (seq > 0 && seq <= 1800) {
         CVPixelBufferRef b = CMSampleBufferGetImageBuffer(sample);
         if (CVPixelBufferLockBaseAddress(b,kCVPixelBufferLock_ReadOnly)==kCVReturnSuccess) {
             size_t w=CVPixelBufferGetWidth(b),h=CVPixelBufferGetHeight(b),stride=CVPixelBufferGetBytesPerRow(b);
@@ -69,8 +73,25 @@ static NSInteger readMark(CVPixelBufferRef b) {
                 NSMutableData *raw=[NSMutableData dataWithLength:w*h*4];
                 for(size_t y=0;y<h;y++)
                     memcpy((char*)raw.mutableBytes+4*w*y,(const char*)CVPixelBufferGetBaseAddress(b)+stride*y,4*w);
-                NSString *file=[_folder stringByAppendingPathComponent:[NSString stringWithFormat:@"%ld.bgra",(long)seq]];
-                if(![raw writeToFile:file atomically:YES]) record(@"saveFailed",@{});
+                if (dispatch_semaphore_wait(_space, DISPATCH_TIME_NOW)) {
+                    record(@"saveFailed", @{@"seq":@(seq)});
+                } else {
+                    dispatch_async(_disk, ^{
+                        // Dedicated QA sink, never a source for the pixel bridge.
+                        // Defer bulk SSD traffic until the measured session ends.
+                        uLongf size = compressBound(raw.length);
+                        NSMutableData *z = [NSMutableData dataWithLength:size];
+                        if (compress2((Bytef *)z.mutableBytes,&size,(const Bytef *)raw.bytes,raw.length,1)!=Z_OK ||
+                            self->_archive.length + size > 640 * 1024 * 1024) {
+                            record(@"saveFailed", @{@"seq":@(seq)});
+                        } else {
+                            uint32_t header[] = {(uint32_t)seq, (uint32_t)size};
+                            [self->_archive appendBytes:header length:sizeof(header)];
+                            [self->_archive appendBytes:z.bytes length:size];
+                        }
+                        dispatch_semaphore_signal(self->_space);
+                    });
+                }
             }
             CVPixelBufferUnlockBaseAddress(b,kCVPixelBufferLock_ReadOnly);
         }
@@ -89,6 +110,9 @@ static NSInteger readMark(CVPixelBufferRef b) {
         @"w" : @(size.width),
         @"h" : @(size.height)
     });
+    _archive = [NSMutableData data];
+    _disk = dispatch_queue_create("r31.archive", DISPATCH_QUEUE_SERIAL);
+    _space = dispatch_semaphore_create(24);
     _samples = dispatch_queue_create("r24.samples", DISPATCH_QUEUE_SERIAL);
     [SCShareableContent
         getCurrentProcessShareableContentWithCompletionHandler:^(SCShareableContent *content, NSError *error) {
@@ -142,6 +166,11 @@ static NSInteger readMark(CVPixelBufferRef b) {
     }
     [_stream stopCaptureWithCompletionHandler:^(NSError *err) {
       dispatch_async(self->_samples, ^{
+        dispatch_sync(self->_disk, ^{
+          if(![self->_archive writeToFile:[self.folder stringByAppendingPathComponent:@"window.zlib"] atomically:NO])
+              record(@"saveFailed",@{});
+          self->_archive = nil;
+        });
         record(@"streamStop", @{@"code" : @(err.code)});
         dispatch_async(dispatch_get_main_queue(), ^{
           self->_stream = nil;

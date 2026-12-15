@@ -1,4 +1,5 @@
 """Re-evaluate native samples on the R28 CPU and ANGLE float witness."""
+
 import json
 import os
 from pathlib import Path
@@ -27,9 +28,9 @@ def select(path):
         if d.get("input") == "stop":
             why = "stop"
         if i and d["sequence"] != previous["sequence"] + 1:
-            chosen[i-1] = "before-fallback"
+            chosen[i - 1] = "before-fallback"
         if why:
-            for j in (i-1, i, i+2):
+            for j in (i - 1, i, i + 2):
                 if 0 <= j < len(frames):
                     chosen[j] = why
     for j, why in sorted(chosen.items()):
@@ -42,11 +43,14 @@ def main():
     def build(*args, **kw):
         r, c, _, __, reg = builder(*args, **kw)
         return [Recorded(r, c, reg, front=args[0])]
+
     model, args = arguments(build)
     cases, mapping = [], []
     for run, path in json.loads(os.environ["R31_EVENTS"]).items():
         for reason, d in select(Path(path)):
-            fields = dict(phase=d["motion"], values=d["channels"], sequence=d["sequence"])
+            fields = dict(
+                phase=d["motion"], values=d["channels"], sequence=d["sequence"]
+            )
             cases.append(("focus", d["motion"], 0, s.ORIGIN, fields, 0))
             mapping.append(dict(run=run, reason=reason, sequence=d["sequence"]))
     assert cases
@@ -56,7 +60,7 @@ def main():
         assert d["sequence"] == case["sequence"]
         for row in [d["final"], *d["layers"].values()]:
             assert row["peak"] <= 1 and row["a128"] == row["gt1"] == 0
-    (args.out/"mapping.json").write_text(json.dumps(mapping))
+    (args.out / "mapping.json").write_text(json.dumps(mapping))
 
 
 if __name__ == "__main__":

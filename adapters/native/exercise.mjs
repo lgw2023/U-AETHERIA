@@ -34,8 +34,9 @@ export async function exercise(o,advance,log,stale) {
     await wait('binding',async()=> (await ui('inspect')).scope.conversation_id===id.conversation_id);
     await run(400);
   };
+  await wait("initial authorization",p=>p.authorized);
   await run(800);
-  if(o.mode==='dialogue'){
+  if(['normal','window','views','dialogue'].includes(o.mode)){
     await submit('你好，栖光。');
     await speech();
     await idle();
@@ -81,7 +82,7 @@ export async function exercise(o,advance,log,stale) {
     const late=await advance(stale());
     if(late.audit.audio!=='stale'||!late.playback)throw Error('late ended');
     await idle();
-    await cut('medium',p=>p.position>.4 && mouth(p)>=.27 && mouth(p)<.55);
+    await cut('medium',p=>p.position>.495 && mouth(p)>=.28 && mouth(p)<.61);
     await cut('pause-in-sentence',p=>p.position>.71 && mouth(p)<.01);
     await cut('tail',p=>p.position>2.23);
     await cut('before-start',p=>!!p.audit?.load);
@@ -117,7 +118,7 @@ export async function exercise(o,advance,log,stale) {
     await bind(2);
     await wait('other',p=>!p.authorized);
     await run(800);
-    await bind(0);
+    await bind(1);
     await wait('bound',p=>p.authorized);
     await submit('有件事想和你说。');
     await speech();
@@ -127,12 +128,15 @@ export async function exercise(o,advance,log,stale) {
     await menu('connect');
     await wait('restart',p=>p.authorized);
     await run(850);
-    await bind(0);
+    await bind(1);
     await run(1500);
     await submit('今天把那件事做完了。');
     await speech();
     await idle();
     await run(950);
+    await ui('compete');
+    await wait('replacement',p=>!p.authorized);
+    await run(680);
   } else if(o.mode==='lifecycle'){
     await submit('这条只要文字。');
     await wait('silent',p=>p.audit?.product?.state==='completed'&&!p.playback);

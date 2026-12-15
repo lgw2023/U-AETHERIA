@@ -202,7 +202,7 @@ async function main(){
   await log('ready',{session:pet.session,width:o.width});
   if (o.product) {
     owner.monitor=o.pcm;
-    let done = false, visible, fence = 0, watchdog;
+    let done = false, visible, fence = 0, watchdog, displayTimer;
     const renew = expiry => {
       clearTimeout(watchdog);
       if (expiry) watchdog=setTimeout(()=>owner.stop('expired'),Math.max(0,expiry-Date.now()));
@@ -223,6 +223,16 @@ async function main(){
       pet.audio=injected??owner.packet();
       await pet.step(start);
       const {audit,playback,authorized}=pet.response;
+      clearTimeout(displayTimer);
+      if (authorized) {
+        const remaining=Math.min(500,pet.response.expiry ? pet.response.expiry-Date.now() : 500);
+        displayTimer=setTimeout(()=>{
+          visible=false;
+          ++fence;
+          log('visibility',{allowed:false});
+          owner.stop('expired');
+        }, Math.max(0,remaining));
+      }
       if (visible!==authorized) {
         visible=authorized;
         await log('visibility',{allowed:visible});
@@ -232,11 +242,13 @@ async function main(){
       if (playback) renew(pet.response.expiry);
       if (before===fence && audit?.load && authorized && pet.response.expiry>Date.now())
         void owner.load(audit.load);
-      await delay(Math.max(1,(authorized ? 33 : 100)-(now()-start)));
+      await delay(Math.max(1,(authorized || pet.response.preview || pet.response.pending ? 33 : 100)-(now()-start)));
       return pet.response;
     };
     if (o.qa) await (await import('/exercise.mjs')).exercise(o,advance,log,()=>stale);
     while (!done) await advance();
+    clearTimeout(watchdog);
+    clearTimeout(displayTimer);
   } else if(o.mode==='control')await exceptions();
   else await dialogue();
   await owner.stop('revoke');

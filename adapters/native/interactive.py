@@ -1,4 +1,4 @@
-"""Local R30 entry point. Every launch creates an isolated, initially empty profile."""
+"""Local R31 entry point. Every launch creates an isolated, initially empty profile."""
 
 import argparse
 import json
@@ -18,17 +18,35 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("main", type=Path)
     parser.add_argument("out", type=Path)
-    parser.add_argument("mode", choices=["live", "dialogue", "lifecycle", "smoke", "interrupt", "scope"])
+    parser.add_argument(
+        "mode",
+        choices=[
+            "live",
+            "dialogue",
+            "lifecycle",
+            "smoke",
+            "interrupt",
+            "scope",
+            "normal",
+            "window",
+            "views",
+        ],
+    )
     args = parser.parse_args()
     os.umask(0o077)
     out = args.out.resolve()
     out.mkdir(mode=0o700)
     qa = args.mode != "live"
-    level = int(os.getenv("QG_CAPTURE", "3")) if args.mode in ("dialogue","interrupt","scope") else 0
+    level = (
+        int(os.getenv("QG_CAPTURE", "3"))
+        if args.mode in ("dialogue", "interrupt", "scope")
+        else 0
+    )
+    level = {"window": 1, "views": 2}.get(args.mode, level)
     options = dict(
-        direct=os.getenv("QG_DIRECT","1")=="1",
-        chatCapture=level>=2,
-        pcm=level>=3,
+        direct=os.getenv("QG_DIRECT", "1") == "1",
+        chatCapture=level >= 2,
+        pcm=level >= 3,
         mode=args.mode,
         product=True,
         qa=qa,
@@ -38,7 +56,7 @@ def main():
         budget=22,
         responseBuffer=False,
         duration=80000,
-        windowStream=level>=1,
+        windowStream=level >= 1,
     )
     start = dict(**stamp(), options=options, platform=platform.platform())
     bundle = args.main.parent / "version.json"
@@ -53,8 +71,11 @@ def main():
                 subprocess.check_output(["git", "-C", root, "status", "--porcelain"])
             )
     (out / "start.json").write_text(json.dumps(start))
+    from .registration import verify
+
+    package = verify(args.inputs)
     model, catalog, views = load(args.inputs)
-    with Product(out, args.main, qa) as host:
+    with Product(out, args.main, qa, package) as host:
         if qa:
             options["ids"] = host.ids
         server, access = server_for(model, catalog, views, out, host, Interactive)

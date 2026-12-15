@@ -56,7 +56,8 @@
         record(@"chatCapture",@{@"file":file,@"window":@(v.window.windowNumber)});
         NSString *path=[_folder stringByAppendingPathComponent:file];
         dispatch_async(logger,^{
-            [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];
+            if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:NO])
+                record(@"saveFailed",@{@"file":file});
             record(@"chatWritten",@{@"file":file});
         });
     }
@@ -67,6 +68,11 @@
     record(@"menu",@{@"action":op});
     if ([op isEqual:@"chat"]) { [self openChat]; return; }
     if ([op isEqual:@"place"]) { [self place:564 move:NO];return; }
+    if ([@[@"hide",@"disconnect",@"revoke",@"quit"] containsObject:op]) {
+        _stage.layer.opacity=0;
+        _panel.ignoresMouseEvents=YES;
+        [self state:@"concealed"];
+    }
     if (![op isEqual:@"show"] && ![op isEqual:@"connect"] && ![op isEqual:@"restore"])
         [self dispatch:op];
     if ([op isEqual:@"pause"] || [op isEqual:@"resume"]) return;
@@ -90,6 +96,21 @@
             reply(@YES,nil);return;
         }
         reply(nil,@"No menu action");return;
+    }
+    if ([data[@"chat"] isEqual:@"compete"]) {
+        NSPanel *peer = [[NSPanel alloc] initWithContentRect:NSMakeRect(0,0,64,64)
+            styleMask:NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+        peer.releasedWhenClosed=NO;
+        NSDictionary *request=@{@"action":@"compete",@"peer":@(peer.windowNumber)};
+        record(@"peerWindow",request);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^{
+            NSDictionary *r=post(@"surface",request);
+            dispatch_async(dispatch_get_main_queue(),^{
+                [peer close];
+                reply(r,[r[@"ok"] boolValue]?nil:@"replacement was not fenced");
+            });
+        });
+        return;
     }
     if ([data[@"chat"] isEqual:@"drag"]) {
         for (NSNumber *kind in @[@(NSEventTypeLeftMouseDown),@(NSEventTypeLeftMouseDragged),@(NSEventTypeLeftMouseUp)]) {

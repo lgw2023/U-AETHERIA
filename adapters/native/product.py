@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from aetheria_m0.__main__ import request
+from aetheria_m0.outfits import LEASE, PROFILE
 from aetheria_m0.wire import ProtocolError
 from assets import Catalog
 from quick_chat import QuickChat
@@ -31,7 +32,11 @@ ERRORS = (OSError, EOFError, TimeoutError, ProtocolError)
 
 
 class Product:
-    def __init__(self, out, main, qa):
+    def __init__(self, out, main, qa, package=None):
+        self.package = package
+        self.renderer = self.pending = self.outfit = self.preview = None
+        self.displaced = False
+        self.visual = None
         self.out, self.main, self.qa = out, main, qa
         self.state = out / "host"
         self.lock = threading.RLock()
@@ -48,7 +53,7 @@ class Product:
         self.link = self.chat = None
         # One outstanding authorization request, no speculative action queue.
         self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="scope")
-        self.future = self.projection = None
+        self.future = self.projection = self.projected_keys = None
         self.deadline = 0
         self.valid_until = None
         self.invalid = threading.Event()
@@ -57,7 +62,9 @@ class Product:
         self.smile = False
 
     def note(self, what, **data):
-        self.records.put_nowait(dict(mono_ns=time.monotonic_ns(), wall=time.time(), event=what, **data))
+        self.records.put_nowait(
+            dict(mono_ns=time.monotonic_ns(), wall=time.time(), event=what, **data)
+        )
 
     def write_records(self):
         while (row := self.records.get()) is not None:
@@ -139,6 +146,11 @@ class Product:
                         dict(character_id=c, conversation_id=conv["conversation_id"])
                     )
             self.primary = self.ids[0]["character_id"]
+            if self.package:
+                (self.state / "c03-offline.json").write_text(
+                    json.dumps(dict(character_id=self.primary, package=self.package))
+                )
+                self.note("loaded", package=self.package)
             args = SimpleNamespace(
                 core_state=self.state,
                 state=self.out,
@@ -194,14 +206,89 @@ class Product:
                 result=result,
             )
             self.revision += 1
+        if self.visual:
+            self.note("local_end", reason=why, command=self.visual["command_id"])
+            self.visual = None
+        self.release_renderer()
         self.identity = self.operation = self.last = None
         self.pending_stop = True
 
+    def release_renderer(self):
+        renderer, pending = self.renderer, self.pending
+        self.renderer = self.pending = self.outfit = self.preview = None
+        if renderer:
+            try:
+                if pending:
+                    self.note(
+                        "cancel_pending", result=self.ipc("outfit_cancel", **pending)
+                    )
+                self.note(
+                    "release_renderer", result=self.ipc("outfit_retire", **renderer)
+                )
+            except ERRORS as exc:
+                self.note("local_end", reason=type(exc).__name__)
+
+    def activate(self, epoch):
+        if self.displaced:
+            return False
+        if not self.renderer:
+            opened = self.ipc(
+                "outfit_open", character_id=self.primary, profile_id=PROFILE
+            )
+            if opened["core_epoch"] != epoch:
+                return False
+            self.renderer = {k: opened[k] for k in LEASE}
+            self.pending = self.ipc("outfit_begin", **self.renderer, **self.package)[
+                "ticket"
+            ]
+            self.note("pending", ticket=self.pending)
+            return False
+        if self.pending:
+            if not self.preview:
+                return False
+            active = self.ipc("outfit_frame", **self.pending)["active"]
+            if active["ticket"] != self.pending:
+                self.retire("wrong_ticket")
+                return False
+            self.note("activated", frame=self.preview, active=active)
+            self.pending = None
+            self.preview = None
+            self.outfit = dict(
+                character_id=self.primary,
+                renderer_lease=self.renderer["lease"],
+                active=active,
+            )
+            inspected = self.ipc("outfit_inspect", **self.renderer)
+            if inspected != dict(active=active, pending=False):
+                self.retire("pending")
+                return False
+        watch = self.ipc(
+            "outfit_watch",
+            character_id=self.primary,
+            profile_id=PROFILE,
+            lease=self.renderer["lease"],
+            selection_id=self.outfit["active"]["ticket"]["selection_id"],
+        )
+        if not watch["owned"] or "active" in watch or watch["core_epoch"] != epoch:
+            self.displaced = True
+            self.retire("replaced")
+            return False
+        return True
+
     def body(self, **fields):
+        if self.package:
+            if not self.outfit:
+                raise RuntimeError("no active C03 ticket")
+            fields["outfit_scope"] = self.outfit
         return dict(binding=self.chat.scope, revision=self.revision, **fields)
 
     def call(self, key, item):
-        if key == "surface" and item.get("action") in ("hide", "revoke", "disconnect", "quit"):
+        if key == "surface" and item.get("action") in (
+            "hide",
+            "revoke",
+            "disconnect",
+            "quit",
+        ):
             self.invalid.set()
         with self.lock:
             try:
@@ -238,6 +325,32 @@ class Product:
                     return dict(error="unavailable")
                 op = item["action"]
                 self.note("control", action=op)
+                if op == "compete" and self.qa and self.outfit:
+                    old = self.outfit
+                    peer = self.ipc(
+                        "outfit_open", character_id=self.primary, profile_id=PROFILE
+                    )
+                    lease = {k: peer[k] for k in LEASE}
+                    self.invalid.set()
+                    self.displaced = True
+                    rejected = self.workshop("workshop_state", self.body())
+                    if rejected.get("rejected") != "stale_binding":
+                        return dict(error="replacement")
+                    self.retire("competing_window")
+                    ticket = self.ipc("outfit_begin", **lease, **self.package)["ticket"]
+                    cancelled = self.ipc("outfit_cancel", **ticket)
+                    released = self.ipc("outfit_retire", **lease)
+                    self.note(
+                        "competition",
+                        peer=item["peer"],
+                        renderer_lease=old["renderer_lease"],
+                        rejected=rejected,
+                        cancelled=cancelled,
+                        released=released,
+                    )
+                    return dict(
+                        ok=bool(cancelled.get("cancelled") and released.get("retired"))
+                    )
                 if op in ("hide", "show"):
                     self.hidden = op == "hide"
                     if self.hidden:
@@ -246,6 +359,10 @@ class Product:
                     self.last_stop = time.monotonic_ns()
                     self.operation = None
                 elif op in ("revoke", "restore"):
+                    if op == "revoke":
+                        self.retire("before_archive")
+                    else:
+                        self.displaced = False
                     version = self.ipc("character_get", character_id=self.primary)[
                         "version"
                     ]
@@ -264,6 +381,7 @@ class Product:
                     self.stop()
                     self.retire("disconnected")
                 elif op == "connect" and self.proc.poll() is not None:
+                    self.displaced = False
                     self.start()
                 elif op == "quit":
                     self.quitting = True
@@ -289,19 +407,52 @@ class Product:
         self.worker.submit(self.deliver, keys)
         return dict(stages=[])
 
+    def missed(self, keys):
+        self.worker.submit(self.failed_commit, keys)
+
+    def failed_commit(self, keys):
+        with self.lock:
+            if not self.identity or self.invalid.is_set() or keys != self.previous:
+                self.note(
+                    "local_end", reason="missed_commit", command=keys["command_id"]
+                )
+                return
+            result = self.workshop(
+                "workshop_receipt", dict(keys, stages=["accepted", "started", "failed"])
+            )
+            self.note(
+                "terminal", stage="failed", command=keys["command_id"], result=result
+            )
+
     def deliver(self, keys):
         with self.lock:
             self.confirm(keys)
 
     def confirm(self, keys):
-        if not self.identity or keys != self.previous:
+        if self.invalid.is_set() or not self.identity or keys != self.previous:
             return dict(stages=[])
         result = self.workshop(
             "workshop_receipt",
             dict(keys, stages=["accepted", "started", "visual_committed"]),
         )
         self.note("receipt", result=result)
+        if result.get("stages") == ["accepted", "started", "visual_committed"]:
+            self.visual = keys
         return dict(stages=result.get("stages", []))
+
+    def terminal(self, stage):
+        if self.visual:
+            keys, self.visual = self.visual, None
+            if self.invalid.is_set() or keys["revision"] != self.revision:
+                self.note("local_end", reason=stage, command=keys["command_id"])
+                return
+            result = self.workshop(
+                "workshop_receipt",
+                dict(keys, stages=["accepted", "started", "visual_committed", stage]),
+            )
+            self.note(
+                "terminal", stage=stage, command=keys["command_id"], result=result
+            )
 
     def step(self, action):
         if action == "retire":
@@ -316,29 +467,42 @@ class Product:
             if self.identity and self.event and self.event["state"] == "bound":
                 self.invalid.clear()
             stop, self.pending_stop = self.pending_stop, False
-            return start, self.revision, self.event, self.expiry, stop
+            return start, self.revision, self.event, self.expiry, stop, self.previous
 
     def project(self):
         self.projection = None
         stop = False
         now = time.monotonic_ns()
         if self.future and self.future.done():
-            start, revision, event, expiry, stop = self.future.result()
+            start, revision, event, expiry, stop, keys = self.future.result()
             self.future = None
             if revision == self.revision and not self.invalid.is_set():
                 # Never extend an action across a failed or missing validation.
-                if expiry or not self.operation or (self.last and self.last[-1] in ("cancelled","failed","unknown")):
+                if (
+                    (event and event["state"] == "bound")
+                    or expiry
+                    or not self.operation
+                    or (
+                        self.last
+                        and self.last[-1] in ("cancelled", "failed", "unknown")
+                    )
+                ):
                     self.deadline = start + 500_000_000
                     self.valid_until = expiry
-                if event and (event["state"] == "bound" or (
-                    start > self.last_stop and self.operation == event["operation"]
-                )):
+                if event and (
+                    event["state"] == "bound"
+                    or (start > self.last_stop and self.operation == event["operation"])
+                ):
                     self.projection = event
+                    self.projected_keys = keys
         if self.future is None:
             self.future = self.worker.submit(self.refresh)
-        valid = (not self.invalid.is_set() and now < self.deadline
-                 and (not self.valid_until or self.valid_until > time.time()*1000)
-                 and self.proc.poll() is None)
+        valid = (
+            not self.invalid.is_set()
+            and now < self.deadline
+            and (not self.valid_until or self.valid_until > time.time() * 1000)
+            and self.proc.poll() is None
+        )
         if not valid:
             self.projection = None
             if not self.invalid.is_set() and self.deadline:
@@ -380,6 +544,8 @@ class Product:
             )
             if self.identity and identity != self.identity:
                 self.retire("version")
+            if self.package and not self.activate(epoch):
+                return
             item = self.workshop("workshop_state", self.body())
             if "semantic_state" not in item:
                 if self.denied != item:
@@ -402,7 +568,32 @@ class Product:
                 self.event = dict(
                     **common, state="bound", published=time.monotonic_ns()
                 )
-                self.note("authorized", **self.event)
+                self.note("authorized", **self.event, outfit_scope=self.outfit)
+                if self.qa and self.outfit and not self.previous:
+                    active = self.outfit["active"]
+                    bad = dict(
+                        active, ticket=dict(active["ticket"], selection_id="stale")
+                    )
+                    for name, probe in [
+                        ("active_selection", dict(self.outfit, active=bad)),
+                        ("renderer", dict(self.outfit, renderer_lease="old")),
+                        (
+                            "character",
+                            dict(self.outfit, character_id=self.ids[2]["character_id"]),
+                        ),
+                    ]:
+                        result = self.workshop(
+                            "workshop_state", dict(self.body(), outfit_scope=probe)
+                        )
+                        self.note("negative", kind=name, result=result)
+                        if result.get("rejected") != "stale_binding":
+                            raise RuntimeError("unfenced workshop scope")
+                    wrong = self.workshop(
+                        "workshop_state", dict(self.body(), binding=self.ids[1])
+                    )
+                    self.note("negative", kind="conversation", result=wrong)
+                    if wrong != {"semantic_state": "idle"}:
+                        raise RuntimeError("unfenced conversation")
                 if self.qa and self.previous:
                     for kind, body in [
                         ("window", self.previous),
@@ -466,6 +657,13 @@ class Product:
                 result = self.workshop("workshop_validate", self.previous)
                 self.note("negative", kind="old_request", result=result)
                 assert not result.get("valid")
+            if self.visual and self.visual["command_id"] != keys["command_id"]:
+                self.terminal(
+                    "interrupted"
+                    if state in ("cancelling", "cancelled")
+                    or self.visual["operation"] != self.operation
+                    else "completed"
+                )
             self.previous = keys
             self.last = signature
             audio = AUDIO.get(turn.get("response")) if state == "completed" else None
@@ -479,6 +677,8 @@ class Product:
             }
             self.note("validated", **self.event)
         except ERRORS as exc:
+            if str(exc) == "stale_binding":
+                self.displaced = True
             self.note("lost", reason=type(exc).__name__)
             self.retire("lost")
 
@@ -490,6 +690,14 @@ class Interactive(Companion):
         if "revoke" in msg.get("commands", []):
             with host.lock:
                 return super().sample(msg)
+        if (
+            host.pending
+            and getattr(self, "staged", None)
+            and self.staged[0] == host.pending["selection_id"]
+            and msg.get("ack") == self.staged[1]
+        ):
+            host.preview = self.staged[1]
+            self.staged = None
         valid, stop = host.project()
         polled = time.monotonic_ns()
         b = self.binding
@@ -506,19 +714,40 @@ class Interactive(Companion):
                 self.motion.finish()
                 if self.motion.override == "Smile":
                     self.ticket += 1
-                    self.trigger("Neutral",self.clock.generation,self.ticket,self.clock.generation,self.ready())
+                    self.trigger(
+                        "Neutral",
+                        self.clock.generation,
+                        self.ticket,
+                        self.clock.generation,
+                        self.ready(),
+                    )
             self.pending_receipt = None
         if event and event["state"] != "bound" and event["operation"] != b.operation:
-            if b.scope and event["generation"] == b.generation and event["operation"] == host.operation:
+            if (
+                b.scope
+                and event["generation"] == b.generation
+                and event["operation"] == host.operation
+            ):
                 b.invalidate()
                 b.operation = host.operation
                 b.stage = -1
                 self.motion.cancel()
                 self.pending_receipt = None
+        if msg.get("control") == "stop":
+            host.projection = None
         data = super().sample(dict(msg, control=None))
         if host.qa:
-            data["audit"]["timing"] = [queued,queued,polled,time.monotonic_ns()]
+            data["audit"]["timing"] = [queued, queued, polled, time.monotonic_ns()]
         data["authorized"] = valid and bool(b.scope) and not host.invalid.is_set()
+        pending = host.pending
+        if pending and not valid and not host.preview and "sequence" in data:
+            # A neutral, invisible renderer preview. No command, speech or display scope.
+            data["preview"] = True
+            self.staged = (
+                pending["selection_id"],
+                [data["generation"], data["sequence"]],
+            )
+        data["pending"] = bool(pending)
         data["expiry"] = host.valid_until
         data["audit"].update(ticket=self.ticket, serial=self.motion.serial)
         return data

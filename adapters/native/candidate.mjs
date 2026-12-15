@@ -242,7 +242,7 @@ export class Candidate {
       this.dead ||
       this.hidden ||
       p.hidden ||
-      p.authorized === false ||
+      (p.authorized === false && !p.preview) ||
       p.retired ||
       row.epoch !== this.epoch ||
       (this.canvasAck && (p.generation < this.canvasAck[0] || p.sequence <= this.canvasAck[1]))
@@ -331,7 +331,7 @@ export class Candidate {
       }
       const p = JSON.parse(raw);
       this.response=p;
-      Object.assign(row,{audit:p.audit,poseAt:p.poseAt,motion:p.motion,action:p.motionEvents,
+      Object.assign(row,{preview:!!p.preview,authorized:p.authorized,audit:p.audit,poseAt:p.poseAt,motion:p.motion,action:p.motionEvents,
         voice:p.voiceReply,position:p.position,channels:p.channels});
       row.parsed = now();
       row.motionAck = msg.ack;
@@ -366,6 +366,7 @@ export class Candidate {
         this.bridge.cancel();
         this.notify('advance', identity(row));
       }
+      if (p.preview) await this.notify('visibility',{allowed:false});
       row.renderQueued = now();
       if (!this.present(p, row)) {
         this.notify('rejected', { ...row, hidden: p.hidden ?? false });

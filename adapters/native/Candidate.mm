@@ -149,7 +149,7 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
                       defer:NO];
 #ifdef QG_R30
     _live=YES;
-    _panel.title=@"栖光 · R30 离线候选";
+    _panel.title=@"栖光 · R31 离线候选";
 #else
     _panel.title = @"栖光 · R29 隔离候选";
 #endif
@@ -177,6 +177,9 @@ static NSArray *rect(NSRect r) { return @[ @(r.origin.x), @(r.origin.y), @(r.siz
     };
     _stage = [NSView new];
     _stage.wantsLayer = YES;
+#ifdef QG_R30
+    _stage.layer.opacity = 0;
+#endif
     _panel.contentView = _stage;
     [self place:[_config[@"width"] doubleValue] move:NO];
     _health = [NSTimer scheduledTimerWithTimeInterval:5

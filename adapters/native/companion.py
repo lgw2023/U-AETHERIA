@@ -34,6 +34,8 @@ class Companion(Lease):
                     receipt=receipt["stages"],
                     command=keys["command_id"],
                 )
+            elif hasattr(fixture, "missed"):
+                fixture.missed(keys)
         event = fixture.step(control)
         recv = monotonic_ns()
         commands = []
@@ -128,6 +130,8 @@ class Companion(Lease):
                 )
             elif decision == "close":
                 if packet.get("kind") == "ended" and self.motion.speaking:
+                    if self.motion.override == "Smile":
+                        trigger("Neutral")
                     request["voice"] = dict(
                         generation=self.clock.generation,
                         serial=self.motion.serial,
@@ -149,7 +153,9 @@ class Companion(Lease):
         ):
             self.pending_receipt = (
                 [data["generation"], data["sequence"]],
-                fixture.previous if hasattr(fixture, "previous") else {
+                fixture.projected_keys
+                if hasattr(fixture, "projected_keys")
+                else {
                     k: event[k]
                     for k in ("command_id", "core_epoch", "turn_id", "operation")
                 },
