@@ -87,7 +87,8 @@ export class PixelBridge {
           if (job.cancelled) break;
           continue;
         }
-        if (f.deadline && reply.status !== 'committed' && performance.now() >= f.until) {
+        if (f.deadline && reply.status === 'expired') {
+          f.expired = true;
           this.trace(job, 'expired', t);
           break;
         }

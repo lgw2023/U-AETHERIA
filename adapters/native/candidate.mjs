@@ -417,7 +417,10 @@ export class Candidate {
     const result = this.bridge.offer(frame, row.critical);
     if (row.critical || this.options.pixels === 'serial') {
       const ok = await result;
-      if (!ok && row.until && now()>=row.until) return null;
+      if (!ok && frame.expired) {
+        this.response.authorized=false;
+        return null;
+      }
       if (!ok && row.epoch === this.epoch) throw Error('required commit absent');
       if (!ok) return null;
     }

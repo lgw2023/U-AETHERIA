@@ -79,7 +79,8 @@
         !((w == 186 && h == 248) || (w == 372 && h == 496) || (w == 564 && h == 728)) ||
         (data[@"ticket"] ? [data[@"ticket"] length] != 32
                          : [data[@"pixels"] length] != 4 * ((w * h * 4 + 2) / 3))) {
-        finish(@"rejected");
+        finish(frame[@"deadline"] && CACurrentMediaTime()*1000 >= [frame[@"deadline"] doubleValue]
+               ? @"expired" : @"rejected");
         return;
     }
     const NSUInteger stride = (4 * w + 255) & ~NSUInteger(255);
@@ -218,7 +219,8 @@
           stamp[@"encoded"] = @(CACurrentMediaTime() * 1000);
           dispatch_block_t commit = ^{
             if (self.surface != surface || ![self valid:frame]) {
-                reject(@"retired");
+                reject(frame[@"deadline"] && CACurrentMediaTime()*1000 >= [frame[@"deadline"] doubleValue]
+                       ? @"expired" : @"retired");
                 return;
             }
             [drawable addPresentedHandler:^(id<MTLDrawable> d) {

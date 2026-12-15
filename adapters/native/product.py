@@ -360,7 +360,15 @@ class Product:
                         key == "chat_submit"
                         and result.get("submitted")
                         and not self.hidden
-                        and not self.invalid.is_set()
+                        # A restored conversation can have an invalidated
+                        # history until its first NEW submit. Track only that
+                        # submit, subject to fresh state, identity and validate.
+                        and not self.displaced
+                        and not self.quitting
+                        and (
+                            not self.invalid.is_set()
+                            or (self.identity is None and self.retiring is None)
+                        )
                         and self.chat.scope["character_id"] == self.primary
                     ):
                         self.operation = result["submitted"]
