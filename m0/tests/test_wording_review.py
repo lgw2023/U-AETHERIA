@@ -287,3 +287,18 @@ class DecisionTests(unittest.TestCase):
         self.assertIn('“小杨准备明早填写表格”', check('小杨准备明早填写表格。'))
         for source in ('小杨不准备明早填写表格。', '小杨准备明早签名。', '填写之前要准备。'):
             self.assertNotIn('我把', check(source))
+
+    def test_dual_citations_never_swap_author_or_erase_a_qualification(self):
+        import json
+        user = '我只看了开头。'
+        draft = '我把“只看了开头”说成了“放弃阅读”，是我多想了。'
+        for previous, ok in [('你已经放弃阅读了。', True), ('你也许放弃阅读了。', False),
+                             ('你已经放弃阅读了吗？', False), ('你已经合上书了。', False)]:
+            p = plan_review('你刚才说我放弃阅读了？', {'turns': [turn(user, previous)]})
+            raw = json.dumps(dict(source=previous, decision='revise', owner='你只看了开头。', self=draft))
+            result = p.apply(raw)
+            if ok:
+                self.assertIn('“我只看了开头”', result)
+                self.assertIn('“你已经放弃阅读了”', result)
+            else:
+                self.assertNotIn('我把', result)

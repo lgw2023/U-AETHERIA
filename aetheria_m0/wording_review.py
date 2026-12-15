@@ -138,6 +138,8 @@ class WordingReview:
         owner, reply = fields['owner'].strip(), fields['self'].strip()
         # Optional commentary is a separate field, not a text suffix.
         # Do not discard a supported correction just because it was unasked.
+        if 'user' not in self.targets:
+            owner = ''
         if 'assistant' not in self.targets and decision == 'stand':
             reply = ''
         if (decision not in ('stand', 'revise', 'unsure')
@@ -170,10 +172,24 @@ class WordingReview:
         A gapped excerpt must have two unique ordered anchors.
         """
         quotes = list(_QUOTED.finditer(reply))
-        if not self.paired or len(self.owner) != 1 or len(quotes) != 1:
+        if not self.paired or len(self.owner) != 1 or not 1 <= len(quotes) <= 2:
             return None
+        if len(quotes) == 2:
+            # The object of the contrast and the reported conclusion
+            # have different authors. Restore each from its own source.
+            result = quotes[1]
+            predicate = _REPORT.search(reply, quotes[0].end())
+            words = result[result.lastindex]
+            prior = self.previous.rstrip('。！!')
+            if (not predicate or predicate.end() != result.start()
+                    or not 3 <= len(words) <= len(prior) <= 48
+                    or prior.count(words) != 1 or _BOUNDARY.search(prior)
+                    or _QUOTED.search(prior) or _QUALIFIER.search(prior)
+                    or _SCOPE.search(prior.replace(words, '').removeprefix('你'))):
+                return None
+            reply = reply[:result.start()] + '“' + prior + '”' + reply[result.end():]
         source = self.owner[0].rstrip('。！!')
-        span, = quotes
+        span = quotes[0]
         if (not reply[:span.start()].endswith('把') or not 2 <= len(source) <= 48
                 or _BOUNDARY.search(source) or _QUOTED.search(source)
                 or _QUALIFIER.search(source) or _UNCERTAIN.search(source)
