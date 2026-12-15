@@ -189,6 +189,10 @@ export function speechSubjects(text) {
     if (!checkQuestion.test(part)) continue
     const clauses = part.replace(/[？?]$/u, '').split(/[，,]/u)
     if (clauses.length > 1 && speech.tags.includes(clauses.at(-1))) clauses.pop()
+    while (clauses.length > 2 && new RegExp(speech.alternative, 'u').test(clauses.at(-1)) &&
+           !predicate.test(clauses.at(-1)) && new RegExp(speech.interpretation, 'u').test(clauses.at(-2))) {
+      clauses.pop()
+    }
     const tail = clauses.at(-1)
     let match = predicate.exec(tail)
     if (!match && new RegExp(speech.interpretation, 'u').test(tail)) {
@@ -269,6 +273,7 @@ export function conversationInstructions(archive, text = '', structured = false,
   // display name or copying any identity field into the instruction.
   const identity = structured && archive.identity ? 'identity 是你自己的角色，不用它称呼用户。用第一人称回应对方。' : ''
   const prompt = identity + instructions(archive, text, structured, guidance)
+    + (guidance?.intentOnly ? '此处只有想去的理由。回应这份愿望，勿假定成行、追问现场或排除并存的动机。' : '')
     + (archive.memory?.length
       ? '逐项回答。能确定的保留原有时态。缺依据的部分只说自己不清楚，绝不判断对方有没有讲过，也别解释缺失原因。' : '')
   if (!structured) return prompt

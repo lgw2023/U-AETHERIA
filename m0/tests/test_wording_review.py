@@ -513,3 +513,9 @@ class DecisionTests(unittest.TestCase):
         for text in ('夏天那场歌会，你想去，是因为想听合唱。', '你想去夏天那场歌会，是因为想听合唱。'):
             self.assertTrue(response(text).startswith(text))
             self.assertNotIn('冬天', response(text.replace('夏天', '冬天')))
+
+    def test_parallel_interpretations_do_not_lose_their_governing_speaker(self):
+        from aetheria_m0.speech import subjects
+        self.assertEqual(subjects('你说回来，是在写一个故事，还是觉得我回来了？我有提过回家吗？'),
+                         ('assistant', 'user'))
+        self.assertEqual(subjects('你说回来，是在写故事，还是我提过回家吗？'), ('user',))

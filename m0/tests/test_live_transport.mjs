@@ -699,3 +699,10 @@ test('a role binding never places a configurable display name in system text', a
   assert.match(system, /identity 是你自己的角色/)
   assert.doesNotMatch(system, /测试/)
 })
+
+test('a coordinated interpretation stays under the same speech predicate', async () => {
+  const {speechSubjects} = await import('../../aetheria_m0/live_transport.mjs')
+  assert.deepEqual(speechSubjects('你说回来，是在写一个故事，还是觉得我回来了？我有提过回家吗？'), ['assistant', 'user'])
+  assert.deepEqual(speechSubjects('你说回来，是在写故事，还是我提过回家吗？'), ['user'])
+  assert.match(conversationInstructions(doc, '想去。', true, {intentOnly: true}), /并存的动机/)
+})
